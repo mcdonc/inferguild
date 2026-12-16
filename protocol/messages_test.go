@@ -1,0 +1,261 @@
+package protocol
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+	"time"
+)
+
+// testTime is the doc's example timestamp (welcome.server_time in
+// PROTOCOL.md §1). Fixed, UTC, monotonic-free: round-trips are
+// DeepEqual-stable.
+var testTime = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+// env builds a well-formed envelope for tests.
+func env(typ, mid string) Envelope {
+	return Envelope{V: Version, Type: typ, MID: mid, TS: testTime}
+}
+
+// wireCases are the PROTOCOL.md examples, one per message type, with
+// the elided envelope fields (v, mid, ts) filled in. The want strings
+// are transcribed from the doc; the msgs are the Go types.
+var wireCases = []struct {
+	name string
+	msg  Message
+	want string
+}{
+	{
+		"hello §1",
+		&Hello{
+			Envelope: env(TypeHello, "m_01H"),
+			NodeID:   "n_7f3a",
+			Token:    "ntok_x",
+			Daemon:   DaemonReport{Name: "beadle", Version: "0.1.0", Engine: "llama.cpp b1234", OS: "linux"},
+		},
+		`{"v":1,"type":"hello","mid":"m_01H","ts":"2026-12-20T12:00:00Z",
+		  "node_id":"n_7f3a","token":"ntok_x",
+		  "daemon":{"name":"beadle","version":"0.1.0",
+		            "engine":"llama.cpp b1234","os":"linux"}}`,
+	},
+	{
+		"welcome §1",
+		&Welcome{
+			Envelope:       env(TypeWelcome, "m_02H"),
+			HeartbeatS:     10,
+			CatalogVersion: 14,
+			ServerTime:     testTime,
+		},
+		`{"v":1,"type":"welcome","mid":"m_02H","ts":"2026-12-20T12:00:00Z",
+		  "heartbeat_s":10,"catalog_version":14,
+		  "server_time":"2026-12-20T12:00:00Z"}`,
+	},
+	{
+		"link.request §2",
+		&LinkRequest{Envelope: env(TypeLinkRequest, "m_03H")},
+		`{"v":1,"type":"link.request","mid":"m_03H","ts":"2026-12-20T12:00:00Z"}`,
+	},
+	{
+		"link.pending §2",
+		&LinkPending{
+			Envelope: env(TypeLinkPending, "m_04H"),
+			Code:     "ABCD-1234",
+			URL:      "https://guildhall.example/link/ABCD-1234",
+		},
+		`{"v":1,"type":"link.pending","mid":"m_04H","ts":"2026-12-20T12:00:00Z",
+		  "code":"ABCD-1234","url":"https://guildhall.example/link/ABCD-1234"}`,
+	},
+	{
+		"link.poll §2",
+		&LinkPoll{Envelope: env(TypeLinkPoll, "m_05H")},
+		`{"v":1,"type":"link.poll","mid":"m_05H","ts":"2026-12-20T12:00:00Z"}`,
+	},
+	{
+		"link.granted §2",
+		&LinkGranted{
+			Envelope: env(TypeLinkGranted, "m_06H"),
+			NodeID:   "n_7f3a",
+			Token:    "ntok_x",
+		},
+		`{"v":1,"type":"link.granted","mid":"m_06H","ts":"2026-12-20T12:00:00Z",
+		  "node_id":"n_7f3a","token":"ntok_x"}`,
+	},
+	{
+		"capacity §3",
+		&Capacity{
+			Envelope: env(TypeCapacity, "m_07H"),
+			State:    NodeStateActive,
+			GPU:      GPUReport{Name: "AMD Radeon 7900 XTX", Backend: "vulkan", VRAMTotalMB: 24564, VRAMFreeMB: 4100},
+			Bench:    map[string]float64{"qwen3-14b-q4_tok_s": 31},
+			Models:   []ModelSlot{{ID: "qwen3-14b-q4", Digest: "sha256:9f2c", SlotsFree: 2}},
+			Queue:    QueueReport{Depth: 1},
+			Tiers:    []string{"open"},
+		},
+		`{"v":1,"type":"capacity","mid":"m_07H","ts":"2026-12-20T12:00:00Z",
+		  "state":"active",
+		  "gpu":{"name":"AMD Radeon 7900 XTX","backend":"vulkan",
+		         "vram_total_mb":24564,"vram_free_mb":4100},
+		  "bench":{"qwen3-14b-q4_tok_s":31},
+		  "models":[{"id":"qwen3-14b-q4","digest":"sha256:9f2c","slots_free":2}],
+		  "queue":{"depth":1},
+		  "tiers":["open"]}`,
+	},
+	{
+		"catalog.update §4",
+		&CatalogUpdate{
+			Envelope:       env(TypeCatalogUpdate, "m_08H"),
+			CatalogVersion: 14,
+			Signature:      "ed25519:sig",
+			Catalog: Catalog{Models: []ModelEntry{{
+				ID: "qwen3-14b-q4", Quant: "q4_k_m", Context: 32768,
+				Price:   Price{InPer1k: 0.00006, OutPer1k: 0.0006},
+				TierMin: "t3", EngineBuildMin: 1234,
+				Files: []ModelFile{{Name: "model-00001-of-00002.gguf", SHA256: "9f2c",
+					Bytes: 10485760000, URL: "https://guildhall.example/w/x"}},
+			}}},
+		},
+		`{"v":1,"type":"catalog.update","mid":"m_08H","ts":"2026-12-20T12:00:00Z",
+		  "catalog_version":14,"signature":"ed25519:sig",
+		  "catalog":{"models":[
+		    {"id":"qwen3-14b-q4","quant":"q4_k_m","context":32768,
+		     "price":{"in_per_1k":0.00006,"out_per_1k":0.0006},
+		     "tier_min":"t3","engine_build_min":1234,
+		     "files":[{"name":"model-00001-of-00002.gguf","sha256":"9f2c",
+		               "bytes":10485760000,"url":"https://guildhall.example/w/x"}]}]}}`,
+	},
+	{
+		"job.start §5",
+		&JobStart{
+			Envelope: env(TypeJobStart, "m_09H"),
+			Job:      "j_01H",
+			Model:    "qwen3-14b-q4",
+			Tier:     "open",
+			Request: ChatRequest{
+				Messages:    []ChatMessage{{Role: "user", Content: "hi"}},
+				Temperature: 0.7,
+				MaxTokens:   1024,
+				Stream:      true,
+			},
+		},
+		`{"v":1,"type":"job.start","mid":"m_09H","ts":"2026-12-20T12:00:00Z",
+		  "job":"j_01H","model":"qwen3-14b-q4","tier":"open",
+		  "request":{"messages":[{"role":"user","content":"hi"}],
+		             "temperature":0.7,"max_tokens":1024,"stream":true}}`,
+	},
+	{
+		"job.reject §5",
+		&JobReject{Envelope: env(TypeJobReject, "m_10H"), Reason: CodeOverloaded},
+		`{"v":1,"type":"job.reject","mid":"m_10H","ts":"2026-12-20T12:00:00Z",
+		  "reason":"overloaded"}`,
+	},
+	{
+		"job.cancel §5",
+		&JobCancel{Envelope: env(TypeJobCancel, "m_11H"), Job: "j_01H"},
+		`{"v":1,"type":"job.cancel","mid":"m_11H","ts":"2026-12-20T12:00:00Z",
+		  "job":"j_01H"}`,
+	},
+	{
+		"stream.delta text §5",
+		&StreamDelta{Envelope: env(TypeStreamDelta, "m_12H"), Job: "j_01H", Text: "Hello"},
+		`{"v":1,"type":"stream.delta","mid":"m_12H","ts":"2026-12-20T12:00:00Z",
+		  "job":"j_01H","text":"Hello"}`,
+	},
+	{
+		"stream.delta reasoning §5",
+		&StreamDelta{Envelope: env(TypeStreamDelta, "m_13H"), Job: "j_01H", Reasoning: "thinking"},
+		`{"v":1,"type":"stream.delta","mid":"m_13H","ts":"2026-12-20T12:00:00Z",
+		  "job":"j_01H","reasoning":"thinking"}`,
+	},
+	{
+		"stream.delta tool_call §5",
+		&StreamDelta{Envelope: env(TypeStreamDelta, "m_14H"), Job: "j_01H",
+			ToolCall: json.RawMessage(`{"id":"call_1","name":"get_weather"}`)},
+		`{"v":1,"type":"stream.delta","mid":"m_14H","ts":"2026-12-20T12:00:00Z",
+		  "job":"j_01H","tool_call":{"id":"call_1","name":"get_weather"}}`,
+	},
+	{
+		"stream.done §5",
+		&StreamDone{
+			Envelope:     env(TypeStreamDone, "m_15H"),
+			Job:          "j_01H",
+			FinishReason: "stop",
+			UsageReport:  UsageReport{PromptTokens: 91, OutputTokens: 40},
+		},
+		`{"v":1,"type":"stream.done","mid":"m_15H","ts":"2026-12-20T12:00:00Z",
+		  "job":"j_01H","finish_reason":"stop",
+		  "usage_report":{"prompt_tokens":91,"output_tokens":40}}`,
+	},
+	{
+		"stream.error §5",
+		&StreamError{Envelope: env(TypeStreamError, "m_16H"), Job: "j_01H",
+			Code: CodeEngineError, Message: "engine died"},
+		`{"v":1,"type":"stream.error","mid":"m_16H","ts":"2026-12-20T12:00:00Z",
+		  "job":"j_01H","code":"engine_error","message":"engine died"}`,
+	},
+	{
+		"error §7",
+		&Error{Envelope: env(TypeError, "m_17H"), Code: CodeUnsupportedVersion},
+		`{"v":1,"type":"error","mid":"m_17H","ts":"2026-12-20T12:00:00Z",
+		  "code":"unsupported_version"}`,
+	},
+}
+
+// assertWire marshals msg and compares it to want as JSON values
+// (field-for-field: same key sets, same values) — number formatting
+// like 6e-05 vs 0.00006 is not a wire difference.
+func assertWire(t *testing.T, name, want string, msg Message) {
+	t.Helper()
+	b, err := Marshal(msg)
+	if err != nil {
+		t.Fatalf("%s: Marshal: %v", name, err)
+	}
+	var gotV, wantV any
+	if err := json.Unmarshal(b, &gotV); err != nil {
+		t.Fatalf("%s: marshaled frame is not JSON: %v\nframe: %s", name, err, b)
+	}
+	if err := json.Unmarshal([]byte(want), &wantV); err != nil {
+		t.Fatalf("%s: test bug — want is not JSON: %v", name, err)
+	}
+	if !reflect.DeepEqual(wantV, gotV) {
+		t.Fatalf("%s: wire mismatch:\n got: %s\nwant: %s", name, b, want)
+	}
+}
+
+// TestWireGolden pins every message type's encoding to the
+// PROTOCOL.md examples, envelope included.
+func TestWireGolden(t *testing.T) {
+	for _, tc := range wireCases {
+		assertWire(t, tc.name, tc.want, tc.msg)
+	}
+}
+
+// roundTrip marshals msg, decodes the frame, and checks the result
+// equals the original — no field lost, none invented.
+func roundTrip(t *testing.T, name string, msg Message) Message {
+	t.Helper()
+	b, err := Marshal(msg)
+	if err != nil {
+		t.Fatalf("%s: Marshal: %v", name, err)
+	}
+	got, err := Decode(b)
+	if err != nil {
+		t.Fatalf("%s: Decode: %v", name, err)
+	}
+	if !reflect.DeepEqual(msg, got) {
+		t.Fatalf("%s: round trip mismatch:\n got: %#v\nwant: %#v", name, got, msg)
+	}
+	return got
+}
+
+// TestRoundTrip runs every wire case through Marshal → Decode.
+func TestRoundTrip(t *testing.T) {
+	for _, tc := range wireCases {
+		roundTrip(t, tc.name, tc.msg)
+	}
+}
+
+// TestRoundTripUnknown: an Unknown frame survives a round trip — a
+// future relay may forward frames it does not understand.
+func TestRoundTripUnknown(t *testing.T) {
+	roundTrip(t, "unknown", &Unknown{Envelope: env("model.load", "m_18H")})
+}

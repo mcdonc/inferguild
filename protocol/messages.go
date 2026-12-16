@@ -1,0 +1,306 @@
+package protocol
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Wire type names (PROTOCOL.md §§1–7). §8 reserves further names —
+// model.load and model.unload read as message types; they arrive here
+// as *Unknown and are ignored, which is exactly the rule.
+const (
+	TypeHello         = "hello"
+	TypeWelcome       = "welcome"
+	TypeLinkRequest   = "link.request"
+	TypeLinkPending   = "link.pending"
+	TypeLinkPoll      = "link.poll"
+	TypeLinkGranted   = "link.granted"
+	TypeCapacity      = "capacity"
+	TypeCatalogUpdate = "catalog.update"
+	TypeJobStart      = "job.start"
+	TypeJobReject     = "job.reject"
+	TypeJobCancel     = "job.cancel"
+	TypeStreamDelta   = "stream.delta"
+	TypeStreamDone    = "stream.done"
+	TypeStreamError   = "stream.error"
+	TypeError         = "error"
+)
+
+// Node states (PROTOCOL.md §3, capacity.state). Local-first is a
+// protocol-level guarantee: the beadle MUST enter paused whenever the
+// member's own load needs the GPU.
+const (
+	NodeStateActive   = "active"
+	NodeStatePaused   = "paused"
+	NodeStateDraining = "draining"
+)
+
+// Error codes (PROTOCOL.md §7). Session-level errors close the
+// connection; job-level errors fail that job only.
+const (
+	CodeUnsupportedVersion = "unsupported_version"
+	CodeAuthFailed         = "auth_failed"
+	CodeBadMessage         = "bad_message"
+	CodeModelUnavailable   = "model_unavailable"
+	CodeEngineError        = "engine_error"
+	CodeOverloaded         = "overloaded"
+	CodeCatalogInvalid     = "catalog_invalid"
+	CodeInternal           = "internal"
+)
+
+// Hello is the first frame a linked beadle sends on connect
+// (PROTOCOL.md §1). A first-time node without a token uses the linking
+// flow (§2) instead of sending Hello with one. daemon.engine is the
+// llama.cpp build string; the guildhall routes against its build
+// number (engine_build_min, §4).
+type Hello struct {
+	Envelope
+	NodeID string       `json:"node_id"`
+	Token  string       `json:"token"`
+	Daemon DaemonReport `json:"daemon"`
+}
+
+// DaemonReport is the software inventory a beadle reports in hello.
+type DaemonReport struct {
+	Name    string `json:"name"`    // "beadle"
+	Version string `json:"version"` // daemon version, stamped at build
+	Engine  string `json:"engine"`  // e.g. "llama.cpp b1234"
+	OS      string `json:"os"`      // e.g. "linux"
+}
+
+// Welcome is the guildhall's reply to an accepted hello (§1).
+type Welcome struct {
+	Envelope
+	HeartbeatS     int       `json:"heartbeat_s"`
+	CatalogVersion int       `json:"catalog_version"`
+	ServerTime     time.Time `json:"server_time"`
+}
+
+// LinkRequest opens the device-flow linking (§2): a node that has never
+// been linked, or whose token was revoked, asks for human approval.
+// The doc leaves its payload unspecified — the connection itself is
+// the linking session; link.pending carries the human-facing code.
+type LinkRequest struct {
+	Envelope
+}
+
+// LinkPending is the guildhall's reply to link.request (§2): the code
+// and URL the beadle displays for a signed-in member to approve.
+type LinkPending struct {
+	Envelope
+	Code string `json:"code"`
+	URL  string `json:"url"`
+}
+
+// LinkPoll asks the guildhall whether the pending link was approved
+// (§2). Payload unspecified in the doc, like link.request: the
+// connection scopes the poll to the link it opened.
+type LinkPoll struct {
+	Envelope
+}
+
+// LinkGranted is the reply once a member approves the link (§2): the
+// node's identity and token. From then on the node authenticates with
+// hello.
+type LinkGranted struct {
+	Envelope
+	NodeID string `json:"node_id"`
+	Token  string `json:"token"`
+}
+
+// Capacity is the beadle's advertisement, sent every heartbeat_s and
+// immediately on change (§3). Routing decisions are made from this
+// message alone.
+type Capacity struct {
+	Envelope
+	State  string             `json:"state"` // NodeStateActive | NodeStatePaused | NodeStateDraining
+	GPU    GPUReport          `json:"gpu"`
+	Bench  map[string]float64 `json:"bench"` // "<model>_tok_s" → measured self-benchmark
+	Models []ModelSlot        `json:"models"`
+	Queue  QueueReport        `json:"queue"`
+	Tiers  []string           `json:"tiers"`
+}
+
+// GPUReport is measured, vendor-neutral capability (§3): what the node
+// is, not what its nameplate says.
+type GPUReport struct {
+	Name        string `json:"name"`
+	Backend     string `json:"backend"` // cpu | vulkan | cuda12 | metal | rocm
+	VRAMTotalMB int    `json:"vram_total_mb"`
+	VRAMFreeMB  int    `json:"vram_free_mb"`
+}
+
+// ModelSlot is one loaded model in a capacity advertisement. Digest is
+// the manifest digest of the exact verified artifact in memory; a
+// model missing from the signed catalog invalidates the whole
+// advertisement. SlotsFree is concurrent-session headroom (KV-cache
+// proxy) — the real-time admission signal.
+type ModelSlot struct {
+	ID        string `json:"id"`
+	Digest    string `json:"digest"`
+	SlotsFree int    `json:"slots_free"`
+}
+
+// QueueReport is the node's own queue depth.
+type QueueReport struct {
+	Depth int `json:"depth"`
+}
+
+// CatalogUpdate is the guildhall's full Book-of-Rates snapshot, sent
+// on connect and on every change (§4 — catalogs are small). The
+// beadle MUST verify the signature and every file hash before loading
+// (verification itself is a later subissue; here signature is an
+// opaque string, e.g. "ed25519:...").
+type CatalogUpdate struct {
+	Envelope
+	CatalogVersion int     `json:"catalog_version"`
+	Signature      string  `json:"signature"`
+	Catalog        Catalog `json:"catalog"`
+}
+
+// Catalog is the signed model list.
+type Catalog struct {
+	Models []ModelEntry `json:"models"`
+}
+
+// ModelEntry is one catalog model. TierMin is a performance class
+// (VRAM band + expected tok/s band), not a vendor name.
+// EngineBuildMin is the llama.cpp build that first supports this
+// architecture and quant; see §4 for both compatibility rules.
+type ModelEntry struct {
+	ID             string      `json:"id"`
+	Quant          string      `json:"quant"`
+	Context        int         `json:"context"`
+	Price          Price       `json:"price"`
+	TierMin        string      `json:"tier_min"`
+	EngineBuildMin int         `json:"engine_build_min"`
+	Files          []ModelFile `json:"files"`
+}
+
+// Price is groats at face value per thousand tokens.
+type Price struct {
+	InPer1k  float64 `json:"in_per_1k"`
+	OutPer1k float64 `json:"out_per_1k"`
+}
+
+// ModelFile is one weights shard, content-addressed.
+type ModelFile struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+	Bytes  int64  `json:"bytes"`
+	URL    string `json:"url"`
+}
+
+// JobStart routes one client request to a node (§5). Request is the
+// client's OpenAI chat-completions body; the gateway resolved its
+// model to a catalog ID before dispatch (there is deliberately no
+// model field inside ChatRequest).
+type JobStart struct {
+	Envelope
+	Job     string      `json:"job"`
+	Model   string      `json:"model"`
+	Tier    string      `json:"tier"`
+	Request ChatRequest `json:"request"`
+}
+
+// ChatRequest is the OpenAI chat-completions body the beadle maps onto
+// the local engine (§5). Phase 0 carries the parameters the spike
+// uses; other OpenAI sampling parameters are currently dropped on
+// decode — widen this struct when a client needs them. Content is
+// text-only in phase 0.
+type ChatRequest struct {
+	Messages    []ChatMessage `json:"messages"`
+	Temperature float64       `json:"temperature"`
+	MaxTokens   int           `json:"max_tokens"`
+	Stream      bool          `json:"stream"`
+}
+
+// ChatMessage is one entry of the request's message list.
+type ChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// JobReject declines a job.start (§5): a race with the node's own
+// capacity. The doc's payload is the reason alone; the rejected
+// job.start is correlated by the envelope's mid (ids are opaque and
+// per-sender — a reply quotes the request's mid).
+type JobReject struct {
+	Envelope
+	Reason string `json:"reason"` // e.g. CodeOverloaded
+}
+
+// JobCancel tells the beadle the client went away (§5). The beadle
+// aborts the engine request and emits nothing further for that job.
+type JobCancel struct {
+	Envelope
+	Job string `json:"job"`
+}
+
+// StreamDelta is one normalized output event (§5) — the beadle does
+// not relay SSE bytes. Exactly one of Text, Reasoning, ToolCall is
+// set per the doc's examples; the fields coexist so a future delta
+// may carry more than one. ToolCall is raw JSON: the doc leaves its
+// shape unspecified ("{…}").
+type StreamDelta struct {
+	Envelope
+	Job       string          `json:"job"`
+	Text      string          `json:"text,omitempty"`
+	Reasoning string          `json:"reasoning,omitempty"`
+	ToolCall  json.RawMessage `json:"tool_call,omitempty"`
+}
+
+// StreamDone terminates a successful stream (§5). UsageReport is the
+// node's own count — informational only; the gateway counts tokens
+// itself and is the metering authority.
+type StreamDone struct {
+	Envelope
+	Job          string      `json:"job"`
+	FinishReason string      `json:"finish_reason"` // e.g. "stop"
+	UsageReport  UsageReport `json:"usage_report"`
+}
+
+// UsageReport is the node's own token count, for audit only.
+type UsageReport struct {
+	PromptTokens int `json:"prompt_tokens"`
+	OutputTokens int `json:"output_tokens"`
+}
+
+// StreamError fails one job (§5) — a job-level error; the session
+// stays open.
+type StreamError struct {
+	Envelope
+	Job     string `json:"job"`
+	Code    string `json:"code"` // a §7 code
+	Message string `json:"message"`
+}
+
+// Error is a typed protocol error, either direction (§7). A
+// session-level error closes the connection; a job-level error fails
+// that job only.
+type Error struct {
+	Envelope
+	Code    string `json:"code"` // a Code* constant
+	Message string `json:"message,omitempty"`
+}
+
+// messageTypes maps wire type names to fresh message values — the
+// Decode registry. Every v1 type is here; unregistered names decode
+// to Unknown and are ignored (forward compatibility).
+var messageTypes = map[string]func() Message{
+	TypeHello:         func() Message { return &Hello{} },
+	TypeWelcome:       func() Message { return &Welcome{} },
+	TypeLinkRequest:   func() Message { return &LinkRequest{} },
+	TypeLinkPending:   func() Message { return &LinkPending{} },
+	TypeLinkPoll:      func() Message { return &LinkPoll{} },
+	TypeLinkGranted:   func() Message { return &LinkGranted{} },
+	TypeCapacity:      func() Message { return &Capacity{} },
+	TypeCatalogUpdate: func() Message { return &CatalogUpdate{} },
+	TypeJobStart:      func() Message { return &JobStart{} },
+	TypeJobReject:     func() Message { return &JobReject{} },
+	TypeJobCancel:     func() Message { return &JobCancel{} },
+	TypeStreamDelta:   func() Message { return &StreamDelta{} },
+	TypeStreamDone:    func() Message { return &StreamDone{} },
+	TypeStreamError:   func() Message { return &StreamError{} },
+	TypeError:         func() Message { return &Error{} },
+}
