@@ -52,6 +52,7 @@ const (
 	DefaultRestartMinBackoff = 1 * time.Second
 	DefaultRestartMaxBackoff = 30 * time.Second
 	DefaultRequestTimeout    = 10 * time.Second
+	DefaultBenchTimeout      = 60 * time.Second
 	DefaultStableUptime      = time.Minute
 )
 
@@ -88,8 +89,12 @@ type Config struct {
 	// something the beadle could measure honestly at runtime.
 	Identity string
 
-	// URL is an external engine's base URL — the dev shape. When
-	// set, Command is not used: the engine is not ours to spawn.
+	// URL is an external engine's base URL — the dev shape, serving
+	// exactly one model (the mock engine). When set, Command is not
+	// used: the engine is not ours to spawn. Multi-model is spawn
+	// mode's shape: there, /slots is per process, so per-model
+	// slots_free stays honest; one shared /slots behind N models
+	// would overclaim the pool N times.
 	URL string
 
 	// Command is the engine binary and its leading arguments —
@@ -106,7 +111,15 @@ type Config struct {
 	RestartMinBackoff time.Duration // first child-restart delay; default 1s
 	RestartMaxBackoff time.Duration // child-restart cap; default 30s
 	StableUptime      time.Duration // uptime that resets restart backoff; default 1m
-	RequestTimeout    time.Duration // per HTTP request; default 10s
+	RequestTimeout    time.Duration // per probe request; default 10s
+	// BenchTimeout bounds one self-benchmark request, separately
+	// from RequestTimeout: probes want to fail fast, while a
+	// slow-but-healthy CPU engine generating benchTokens can take
+	// tens of seconds. A timeout there must not read as "broken"
+	// when the honest verdict is "slow" — the rate feeds routing,
+	// and judging throughput is the guildhall's job (§6), not this
+	// loop's.
+	BenchTimeout time.Duration // per self-benchmark request; default 60s
 
 	Log *slog.Logger // default: discard (main installs one)
 }
@@ -132,6 +145,9 @@ func (c *Config) setDefaults() {
 	if c.RequestTimeout <= 0 {
 		c.RequestTimeout = DefaultRequestTimeout
 	}
+	if c.BenchTimeout <= 0 {
+		c.BenchTimeout = DefaultBenchTimeout
+	}
 	for i := range c.Models {
 		if c.Models[i].Parallel < 1 {
 			c.Models[i].Parallel = 1
@@ -154,6 +170,15 @@ func (c *Config) validate() error {
 	if len(c.Models) == 0 {
 		return errors.New("engine: no models configured")
 	}
+	if c.URL != "" && len(c.Models) > 1 {
+		return errors.New("engine: url mode serves exactly one model (the dev shape) — multi-model is spawn mode's, where each model has its own process and slots")
+	}
+	return c.validateModels()
+}
+
+// validateModels checks the model list itself: unique non-empty ids,
+// and — spawn mode only — a weights path and a port for every model.
+func (c *Config) validateModels() error {
 	seen := map[string]bool{}
 	for i, m := range c.Models {
 		if m.ID == "" {
@@ -257,8 +282,8 @@ func (s *Supervisor) Run(ctx context.Context) error {
 }
 
 // deriveEndpoints builds the probe list: the configured URL in dev
-// (one engine, every model), one 127.0.0.1 port per child in spawn
-// mode — the node anatomy's N engine processes.
+// (one engine, its one model), one 127.0.0.1 port per child in
+// spawn mode — the node anatomy's N engine processes.
 func (s *Supervisor) deriveEndpoints() []endpoint {
 	if s.cfg.URL != "" {
 		return []endpoint{{baseURL: strings.TrimSuffix(s.cfg.URL, "/"), models: s.cfg.Models}}
@@ -385,12 +410,17 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 			results[m.ID+"_tok_s"] = rate
 		}
 	}
+	benchErr := strings.Join(errs, "; ")
 	s.mu.Lock()
+	// A retry that lands the same verdict as the last attempt is not
+	// advertisement content — no poke for it, or a persistently
+	// failing benchmark would out-of-band-advertise at probe cadence.
+	changed := s.benchOK != (len(errs) == 0) || s.benchErr != benchErr || !equalRates(s.bench, results)
 	s.bench = results
 	s.benchOK = len(errs) == 0
-	s.benchErr = strings.Join(errs, "; ")
+	s.benchErr = benchErr
 	s.mu.Unlock()
-	s.recompute(true) // new rates are advertisement content
+	s.recompute(changed)
 }
 
 // benchmarkModel measures one model's generation rate: a
@@ -402,7 +432,7 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 // measures nothing. A /health-200 engine that cannot generate
 // fails here — the deep check the shallow probe cannot make.
 func (s *Supervisor) benchmarkModel(ctx context.Context, baseURL string, m ModelSpec) (float64, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.RequestTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.BenchTimeout)
 	defer cancel()
 
 	body, err := json.Marshal(map[string]any{
@@ -544,6 +574,19 @@ func equalStrings(a, b []string) bool {
 	}
 	for i := range a {
 		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// equalRates compares two benchmark rate maps for content equality.
+func equalRates(a, b map[string]float64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if w, ok := b[k]; !ok || v != w {
 			return false
 		}
 	}

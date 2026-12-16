@@ -200,8 +200,9 @@ func TestLoadEngineConfig(t *testing.T) {
 }
 
 // TestWaitShutdown pins the exit paths: a signal cancels both Runs
-// and a clean nil comes back; a configuration error from one side is
-// fatal, not swallowed.
+// and a clean nil comes back; a configuration error from one side
+// is fatal and cancels the peer immediately — the shape a live
+// dialer (which only returns on cancellation) must not deadlock.
 func TestWaitShutdown(t *testing.T) {
 	t.Run("signal", func(t *testing.T) {
 		dialDone := make(chan error, 1)
@@ -219,18 +220,23 @@ func TestWaitShutdown(t *testing.T) {
 		}
 	})
 
-	t.Run("engine config error is fatal", func(t *testing.T) {
+	t.Run("engine config error is fatal while the dialer keeps running", func(t *testing.T) {
 		dialDone := make(chan error, 1)
 		engDone := make(chan error, 1)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		go func() {
-			dialDone <- ctx.Err() // the dialer unwound politely
-			engDone <- errors.New("engine: no identity configured")
+			<-ctx.Done() // a live dialer returns only on cancellation
+			dialDone <- ctx.Err()
 		}()
-		sig := make(chan os.Signal, 1)
+		go func() { engDone <- errors.New("engine: no identity configured") }()
+		sig := make(chan os.Signal, 1) // no signal: the error path must not need one
+		start := time.Now()
 		if err := waitShutdown(sig, cancel, dialDone, engDone); err == nil {
-			t.Error("engine configuration error swallowed — startup must fail")
+			t.Fatal("engine configuration error swallowed — startup must fail")
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Errorf("exit took %v — a Run error must cancel the peer immediately, not wait it out", elapsed)
 		}
 	})
 }

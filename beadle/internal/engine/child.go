@@ -82,7 +82,13 @@ func (c *child) run(ctx context.Context) {
 			}
 			continue
 		}
-		c.setCmd(cmd)
+		c.setCmd(cmd) // before anything else: stopChildren must find it
+		if ctx.Err() != nil {
+			// Cancellation raced the spawn — stopChildren may have
+			// passed this child while cmd was still nil. Kill it here;
+			// Wait reaps below, and the loop exits on the ctx check.
+			_ = cmd.Process.Kill()
+		}
 		started := time.Now()
 		err := cmd.Wait()
 		c.setCmd(nil)
@@ -151,12 +157,17 @@ func (s *Supervisor) childArgs(m ModelSpec) []string {
 // a driver error — is the member's real clue when the node flips
 // unhealthy. One lineLog per spawn; exec's copy goroutine is the
 // only writer, and Wait retires it before the next spawn's writer
-// exists.
+// exists. A line longer than maxLine flushes truncated rather than
+// buffering without bound — a chatty engine must not grow the
+// beadle's memory.
 type lineLog struct {
 	log   *slog.Logger
 	model string
 	buf   []byte
 }
+
+// maxLine bounds one forwarded stderr line.
+const maxLine = 4 << 10
 
 // Write implements io.Writer, flushing at newlines.
 func (w *lineLog) Write(p []byte) (int, error) {
@@ -164,14 +175,27 @@ func (w *lineLog) Write(p []byte) (int, error) {
 	for {
 		i := bytes.IndexByte(w.buf, '\n')
 		if i < 0 {
-			break
+			if len(w.buf) > maxLine {
+				// No newline in sight: emit truncated and reset, so a
+				// chatty engine cannot grow the buffer without bound.
+				w.emit(len(w.buf))
+				w.buf = w.buf[:0]
+			}
+			return len(p), nil
 		}
-		if line := strings.TrimSpace(string(w.buf[:i])); line != "" {
-			w.log.Warn("engine stderr", "model", w.model, "line", line)
-		}
+		w.emit(i)
 		w.buf = w.buf[i+1:]
 	}
-	return len(p), nil
+}
+
+// emit logs buf[:n] as one line, capped at maxLine.
+func (w *lineLog) emit(n int) {
+	if n > maxLine {
+		n = maxLine
+	}
+	if line := strings.TrimSpace(string(w.buf[:n])); line != "" {
+		w.log.Warn("engine stderr", "model", w.model, "line", line)
+	}
 }
 
 // sleepCtx waits for d, reporting false if ctx ended it first.

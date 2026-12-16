@@ -129,7 +129,7 @@ type LinkGranted struct {
 // message alone.
 type Capacity struct {
 	Envelope
-	State  string             `json:"state"` // NodeStateActive | NodeStatePaused | NodeStateDraining
+	State  string             `json:"state"` // NodeStateActive | NodeStatePaused | NodeStateDraining | NodeStateUnhealthy
 	GPU    GPUReport          `json:"gpu"`
 	Bench  map[string]float64 `json:"bench"` // "<model>_tok_s" → measured self-benchmark
 	Models []ModelSlot        `json:"models"`

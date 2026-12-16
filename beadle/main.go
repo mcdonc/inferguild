@@ -106,38 +106,43 @@ func main() {
 	fmt.Fprintln(os.Stderr, "beadle: shut down")
 }
 
-// waitShutdown owns main's exit. Both Run goroutines end only on
-// cancellation or a configuration error, and a configuration error
-// on either side is fatal: retrying a misconfiguration (a bad
-// guildhall URL, an unusable engine config) hides it. A signal
-// cancels both; the engine supervisor kills its children on the way
-// out, and a clean shutdown waits bounded for both to unwind — no
-// orphaned engine on a beadle exit.
+// waitShutdown owns main's exit. Each Run's outcome is forwarded
+// as it lands: a Run that returns on its own is a configuration
+// error (both loops otherwise run until cancelled), and it must
+// cancel the other side at once — the dialer never returns while
+// it is healthy, so waiting for both before acting would hang the
+// exit path. A signal cancels both; the engine supervisor kills
+// its children on the way out, and a clean shutdown waits bounded
+// for both to unwind — no orphaned engine on a beadle exit.
 func waitShutdown(sig <-chan os.Signal, cancel context.CancelFunc, dialDone, engDone <-chan error) error {
-	finished := make(chan error, 1)
-	go func() {
-		var err error
-		for _, ch := range []<-chan error{dialDone, engDone} {
-			if r := <-ch; r != nil && !errors.Is(r, context.Canceled) && err == nil {
-				err = r
-			}
-		}
-		finished <- err
-	}()
+	results := make(chan error, 2)
+	for _, ch := range []<-chan error{dialDone, engDone} {
+		go func(ch <-chan error) { results <- <-ch }(ch)
+	}
 
-	select {
-	case err := <-finished:
-		cancel() // one Run returned on its own; stop the other
-		return err
-	case <-sig:
-		cancel()
+	remaining := 2
+	var firstErr error
+	var timeout <-chan time.Time
+	for remaining > 0 {
 		select {
-		case err := <-finished:
-			return err
-		case <-time.After(10 * time.Second):
-			return errors.New("shutdown timed out waiting for the dialer and the engine supervisor")
+		case err := <-results:
+			remaining--
+			if err != nil && !errors.Is(err, context.Canceled) && firstErr == nil {
+				firstErr = err
+				cancel() // a Run failed on its own; stop the other now
+			}
+		case <-sig:
+			cancel()
+			sig = nil // swallow later signals; draining from here
+			timeout = time.After(10 * time.Second)
+		case <-timeout:
+			if firstErr != nil {
+				return firstErr
+			}
+			return fmt.Errorf("shutdown timed out with %d component(s) still running", remaining)
 		}
 	}
+	return firstErr
 }
 
 // daemonReport is hello's inventory (PROTOCOL.md §1): the daemon's

@@ -207,7 +207,7 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 		tokens = defaultMaxTokens
 	}
 	if req.Stream {
-		e.streamCompletion(w, req, tokens)
+		e.streamCompletion(w, r, req, tokens)
 		return
 	}
 	e.writeCompletion(w, req, tokens)
@@ -287,10 +287,21 @@ type streamChoice struct {
 // usage-only chunk, then [DONE]. Job serving — a later subissue —
 // relays this shape; the benchmark does not use it, but the mock
 // speaks it so that subissue inherits a tested engine, not a stub.
-func (e *Engine) streamCompletion(w http.ResponseWriter, req chatRequest, tokens int) {
+// A client that disconnects mid-stream stops the stream: the write
+// side notices through the request context (bounded tokens or not,
+// nobody writes to a dead connection on purpose).
+func (e *Engine) streamCompletion(w http.ResponseWriter, r *http.Request, req chatRequest, tokens int) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "engine_error",
+			"mockengine: streaming unsupported by this connection")
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
-	flusher := w.(http.Flusher)
 	for i := 0; i < tokens; i++ {
+		if err := r.Context().Err(); err != nil {
+			return
+		}
 		chunk := streamChunk{
 			ID: "chatcmpl-" + req.Model, Object: "chat.completion.chunk",
 			Created: time.Now().Unix(), Model: req.Model,

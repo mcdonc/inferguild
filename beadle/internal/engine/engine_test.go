@@ -41,12 +41,16 @@ func (b *syncBuffer) String() string {
 
 // startMock serves one mock engine, paced by a per-token delay so
 // the self-benchmark measures a real rate.
-func startMock(t *testing.T) (*mockengine.Engine, *httptest.Server) {
+func startMock(t *testing.T, mutate func(*mockengine.Config)) (*mockengine.Engine, *httptest.Server) {
 	t.Helper()
-	e, err := mockengine.New(mockengine.Config{
+	cfg := mockengine.Config{
 		Models:     []mockengine.Model{{ID: testModel, Parallel: 2}},
 		TokenDelay: time.Millisecond,
-	})
+	}
+	if mutate != nil {
+		mutate(&cfg)
+	}
+	e, err := mockengine.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +116,7 @@ func stateIs(s *engine.Supervisor, state string) bool {
 // the honest facts — active, the model with its slots, a measured
 // rate — plus the stub fields the capacity subissue owns.
 func TestURLModeAdvertisesActive(t *testing.T) {
-	_, srv := startMock(t)
+	_, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
 	stop := runSupervisor(t, s)
 
@@ -149,7 +153,7 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 // probe plus re-benchmark — returns the node to active with a
 // fresh rate.
 func TestHealthFlipAlertsAndRecovers(t *testing.T) {
-	e, srv := startMock(t)
+	e, srv := startMock(t, nil)
 	logBuf := &syncBuffer{}
 	cfg := urlConfig(srv.URL)
 	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
@@ -189,7 +193,7 @@ func TestHealthFlipAlertsAndRecovers(t *testing.T) {
 // models still advertise (the engine is up), and the problem is
 // named in the log.
 func TestBenchFailureIsUnhealthyWhileHealthIsGreen(t *testing.T) {
-	e, srv := startMock(t)
+	e, srv := startMock(t, nil)
 	e.SetGenerating(false)
 	logBuf := &syncBuffer{}
 	cfg := urlConfig(srv.URL)
@@ -219,12 +223,36 @@ func TestBenchFailureIsUnhealthyWhileHealthIsGreen(t *testing.T) {
 	stop()
 }
 
+// TestSlowEngineBenchmarkedNotBroken pins the timeout split: a
+// generation slower than RequestTimeout (a slow-but-healthy CPU
+// engine, paced here) still benchmarks successfully under
+// BenchTimeout and the node reaches active — the honest verdict for
+// slow is a low rate, not unhealthy.
+func TestSlowEngineBenchmarkedNotBroken(t *testing.T) {
+	_, srv := startMock(t, func(c *mockengine.Config) {
+		c.TokenDelay = 30 * time.Millisecond // 50 tokens ≈ 1.5s
+	})
+	cfg := urlConfig(srv.URL)
+	cfg.RequestTimeout = 200 * time.Millisecond // probes stay snappy
+	cfg.BenchTimeout = 10 * time.Second         // the bench gets room
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	poll(t, "active with a measured (slow) rate", 5*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+	c := s.Capacity()
+	if rate := c.Bench[testModel+"_tok_s"]; rate <= 0 || rate > 40 {
+		t.Errorf("bench = %v, want a measured slow rate (≤ 40 tok/s)", rate)
+	}
+	stop()
+}
+
 // TestSlotsFallbackToConfiguredParallel pins the fallback: an
 // engine without /slots (older builds, or a stub) is healthy, and
 // slots_free reads the configured Parallel — honest for a node with
 // no jobs yet.
 func TestSlotsFallbackToConfiguredParallel(t *testing.T) {
-	e, _ := startMock(t)
+	e, _ := startMock(t, nil)
 	noSlots := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/slots") {
 			http.NotFound(w, r)
@@ -265,6 +293,9 @@ func TestConfigErrors(t *testing.T) {
 		"url and command both":    func(c *engine.Config) { c.URL, c.Command = "http://x", []string{"bin"} },
 		"no models":               func(c *engine.Config) { c.Models = nil },
 		"duplicate model id":      func(c *engine.Config) { c.Models = append(c.Models, c.Models[0]) },
+		"url mode with two models": func(c *engine.Config) {
+			c.Models = append(c.Models, engine.ModelSpec{ID: "m2", Parallel: 1})
+		},
 		"spawn model without path": func(c *engine.Config) {
 			c.Models = []engine.ModelSpec{{ID: "m", Port: 8101}}
 		},
@@ -295,7 +326,7 @@ func TestConfigErrors(t *testing.T) {
 // state transition makes a Changes token readable — the signal main
 // forwards to the dialer's out-of-band advertisement.
 func TestChangesPokedOnStateFlip(t *testing.T) {
-	e, srv := startMock(t)
+	e, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
 	stop := runSupervisor(t, s)
 
@@ -328,7 +359,7 @@ func TestChangesPokedOnStateFlip(t *testing.T) {
 // corrupt the supervisor's next advertisement through a returned
 // frame — Capacity hands out copies, never its own slices or maps.
 func TestCapacitySnapshotIsolation(t *testing.T) {
-	_, srv := startMock(t)
+	_, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
 	stop := runSupervisor(t, s)
 	poll(t, "active with content to mutate", 2*time.Second, func() bool {

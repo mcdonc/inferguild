@@ -32,8 +32,13 @@ Conventions:
 
 ```
 offline → linking → active ⇄ paused
+                     ⇅ unhealthy (engine down; still connected)
                   ↘ draining → offline
 ```
+
+`unhealthy` stays inside the connected states on purpose (§3): the
+node keeps advertising, which is how the guildhall tells a broken
+engine from a dead process.
 
 1. Beadle connects and sends `hello`.
 2. Guildhall replies `welcome` (or closes with `unsupported_version` /
