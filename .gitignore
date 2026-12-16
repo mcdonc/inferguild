@@ -11,3 +11,6 @@ devenv.local.yaml
 
 # In-flight worktrees (workon skill) — never format or lint into them
 .worktrees/
+
+# Stamped binaries (make build)
+bin/

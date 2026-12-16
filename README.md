@@ -9,7 +9,7 @@ hours to the club. When you want AI, you call a normal API, and a
 member's machine does the work. A ledger keeps track of who has helped
 whom. No money changes hands.
 
-> **Status:** design only, no code yet. The phase-0 plan is a
+> **Status:** phase 0 — building the spike. The plan is a
 > checklist in
 > [issue #1](https://github.com/mcdonc/inferguild/issues/1).
 > The member's joining story: [docs/JOINING.md](docs/JOINING.md).

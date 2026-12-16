@@ -10,19 +10,20 @@
   languages.go.enable = true;
 
   # The phase-0 inner loop: guildhall, beadle, and a mock engine.
-  # Placeholder commands until #2 lands the Go module, then wire to
-  # `go run`. The dev beadle points at the mock engine URL — the beadle
+  # Placeholder commands until a follow-up subissue wires them to
+  # `go run` (the #2 mains print and exit — they cannot be long-running
+  # processes yet). The dev beadle points at the mock engine URL — the beadle
   # wraps the *class* "a local OpenAI-compatible inference server", so
   # an external engine in dev is architecturally honest (issue #3;
   # DESIGN: node anatomy). The beadle-spawns-its-engine path belongs to
   # the e2e pinned real-engine lane, not to this loop.
   processes = {
     guildhall.exec = ''
-      echo "guildhall: placeholder — wire to 'go run ./guildhall' when #2 lands"
+      echo "guildhall: placeholder — the 'go run ./guildhall' wiring is a follow-up subissue"
       exec ${pkgs.coreutils}/bin/sleep infinity
     '';
     beadle.exec = ''
-      echo "beadle: placeholder — wire to 'go run ./beadle' when #2 lands (dev config: engine URL = mock-engine)"
+      echo "beadle: placeholder — the 'go run ./beadle' wiring is a follow-up subissue (dev config: engine URL = mock-engine)"
       exec ${pkgs.coreutils}/bin/sleep infinity
     '';
     mock-engine.exec = ''
@@ -38,7 +39,7 @@
     gofmt = {
       enable = true;
       name = "gofmt";
-      description = "Format Go sources (no-op until #2 lands)";
+      description = "Format Go sources";
       entry = "${pkgs.go}/bin/gofmt -l -w";
       files = "\\.go$";
       language = "system";
@@ -47,12 +48,12 @@
     go-vet = {
       enable = true;
       name = "go-vet";
-      description = "go vet (skipped until #2 lands go.mod)";
+      description = "go vet";
       entry = "${pkgs.writeShellScript "go-vet-hook" ''
         if [ -f go.mod ]; then
           ${pkgs.go}/bin/go vet ./...
         else
-          echo "go-vet: no go module yet (#2) — skipping"
+          echo "go-vet: no go.mod at the repo root — skipping"
         fi
       ''}";
       files = "\\.go$";
@@ -108,7 +109,7 @@
         if [ -f go.mod ]; then
           ${pkgs.golangci-lint}/bin/golangci-lint run
         else
-          echo "golangci-lint: no go module yet (#2) — config verified, run skipped"
+          echo "golangci-lint: no go.mod at the repo root — config verified, run skipped"
         fi
       ''}";
       # golangci-lint is a built-in hook id in git-hooks.nix; its default
@@ -125,7 +126,7 @@
       if [ -f go.mod ]; then
         go build ./...
       else
-        echo "inferguild:build — no go module yet (#2); nothing to build"
+        echo "inferguild:build — no go.mod at the repo root; nothing to build"
       fi
     '';
 
@@ -139,16 +140,20 @@
       if [ ''${#go_files[@]} -gt 0 ]; then
         ${pkgs.go}/bin/gofmt -l -w "''${go_files[@]}"
       else
-        echo "inferguild:fmt — no .go files yet (#2); nothing to format"
+        echo "inferguild:fmt — no .go files found; nothing to format"
       fi
     '';
   };
 
   # https://devenv.sh/basics/
+  # The banner goes to stderr on purpose: `devenv shell -- <cmd>`
+  # must keep stdout clean for the command itself, or anything that
+  # captures it (the CI gofmt gate) captures the banner too — that
+  # was review finding #1 / a real red CI run on PR #5.
   enterShell = ''
-    echo "inferguild devenv — the phase-0 inner loop"
-    echo "  devenv up                 # guildhall + beadle + mock-engine (placeholders until #2)"
-    echo "  devenv tasks run          # inferguild:build, inferguild:fmt"
+    echo "inferguild devenv — the phase-0 inner loop" >&2
+    echo "  devenv up                 # guildhall + beadle + mock-engine (placeholders — wiring is a follow-up subissue)" >&2
+    echo "  devenv tasks run          # inferguild:build, inferguild:fmt" >&2
   '';
 
   # https://devenv.sh/tests/
