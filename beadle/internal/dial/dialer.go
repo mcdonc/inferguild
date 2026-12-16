@@ -23,6 +23,13 @@ const (
 	DefaultPingInterval = 20 * time.Second
 )
 
+// maxHeartbeatS bounds the wire's heartbeat_s before it reaches the
+// time.Duration arithmetic: past it a welcome is rejected instead
+// of trusted (see decodeWelcome). A heartbeat of a day is already
+// nonsense; the point of the bound is that the failure mode past it
+// is a crash, not a bad cadence.
+const maxHeartbeatS = 86400
+
 // Config tunes a Dialer. Every timing is injectable so tests run in
 // milliseconds instead of PROTOCOL.md's seconds. The zero value is
 // completed by defaults in New.
@@ -121,9 +128,9 @@ func New(cfg Config) *Dialer {
 // guildhall proved itself reachable, so a later drop is a fresh
 // outage that starts at the 1s floor. The edge this leaves open —
 // a guildhall that completes handshakes but dies immediately —
-// holds the beadle at the floor, which is bounded by design: the
-// floor itself (PROTOCOL.md's chosen minimum, jittered) is the
-// storm limit.
+// holds the beadle at the floor, which is bounded: with full jitter
+// over [0, floor) the mean reconnect rate is twice the floor rate,
+// and the floor is PROTOCOL.md's chosen minimum, jittered.
 //
 // Run returns ctx.Err() once cancelled, or a configuration error
 // without retrying: an empty URL, node id, or token can never
@@ -202,12 +209,16 @@ func fullJitter(b time.Duration) time.Duration {
 }
 
 // stubCapacity is the phase-0 advertisement: the frame discipline is
-// real, the content is honest about what a beadle without engine
-// integration knows — nothing measured, nothing loaded, an empty
-// queue, open tier only (§3: "in phase 0 every node serves open
-// only"). Backend claims cpu, the weakest tier, so the stub never
-// overclaims capability. The capacity umbrella item (self-benchmark,
-// real GPU probe, models from the engine) replaces this function.
+// real, and every field but one is honest about what a beadle
+// without engine integration knows — nothing measured, nothing
+// loaded, an empty queue, open tier only (§3: "in phase 0 every node
+// serves open only"), backend cpu (the weakest tier, never an
+// overclaim). The exception is state: active claims "may take work"
+// (§3) and this beadle can take none — its engine is unwired. Phase 0
+// keeps active because nothing routes yet (the registry stores, it
+// does not act) and the dev loop wants a visibly live node; the
+// capacity umbrella item owns the honest value once the engine
+// exists and a router can act on the field.
 func stubCapacity() *protocol.Capacity {
 	return &protocol.Capacity{
 		State: protocol.NodeStateActive,

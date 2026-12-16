@@ -3,6 +3,7 @@ package dial
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -46,8 +47,11 @@ func (e *rejectedError) Error() string {
 // schedule, not faster); a session that welcomed and then died
 // returns ran=true with the death's error.
 func (d *Dialer) connect(ctx context.Context) (ran bool, err error) {
-	// Tie the connection to the run's lifetime: a cancelled run
-	// tears down the dial or the session, wherever it is.
+	// Dial's ctx bounds the HTTP handshake; the connection itself is
+	// torn down by the session's own machinery — Read(s.ctx) aborts
+	// when the run is cancelled, and cleanup's CloseNow unblocks
+	// anything wedged — so a cancelled run tears the session down
+	// wherever it is, dial included.
 	dctx, dcancel := context.WithCancel(ctx)
 	defer dcancel()
 
@@ -136,6 +140,17 @@ func (s *session) decodeWelcome(typ websocket.MessageType, b []byte) error {
 		if m.HeartbeatS <= 0 {
 			return errors.New("welcome without a heartbeat_s; cannot advertise capacity")
 		}
+		if m.HeartbeatS > maxHeartbeatS {
+			// A wire-controlled int cannot reach the time.Duration
+			// multiplication's overflow unchecked — a heartbeat near
+			// math.MaxInt64 seconds wraps negative, and NewTicker panics
+			// on non-positive intervals, killing the process from this
+			// session's goroutine. A day is already nonsense for a
+			// heartbeat; anything past it is a broken guildhall, and
+			// broken guildhalls get a retry, not a crash.
+			return fmt.Errorf("welcome heartbeat_s=%d is not sane (max %d)",
+				m.HeartbeatS, maxHeartbeatS)
+		}
 		s.heartbeat = time.Duration(m.HeartbeatS) * time.Second
 		if h := s.d.cfg.Heartbeat; h > 0 {
 			s.heartbeat = h // test override: sub-second cadence
@@ -221,16 +236,25 @@ func (s *session) capacityLoop() {
 // advertise builds and sends one capacity frame. MID and TS are
 // per-send facts, so the session stamps them on a copy of whatever
 // Config.Capacity returned — a caller's cached value is never
-// mutated, and two ticks never share a mid.
+// mutated, and two ticks never share a mid. A nil return is skipped
+// with a log line: the callback is pluggable, and a crash in the
+// capacity goroutine would kill the process — the same reason
+// decodeWelcome bounds the wire's heartbeat_s.
 func (s *session) advertise() {
-	c := *s.d.cfg.Capacity()
-	c.Envelope = protocol.Envelope{
+	c := s.d.cfg.Capacity()
+	if c == nil {
+		s.d.log.Warn("capacity callback returned nil; advertisement skipped",
+			"node_id", s.d.cfg.NodeID)
+		return
+	}
+	frame := *c
+	frame.Envelope = protocol.Envelope{
 		V:    protocol.Version,
 		Type: protocol.TypeCapacity,
 		MID:  s.d.nextMID(),
 		TS:   s.d.cfg.Now().UTC(),
 	}
-	if err := s.send(&c); err != nil {
+	if err := s.send(&frame); err != nil {
 		s.d.log.Debug("capacity send failed", "node_id", s.d.cfg.NodeID, "err", err)
 	}
 }

@@ -618,6 +618,49 @@ func TestHalfOpenDetection(t *testing.T) {
 	stop()
 }
 
+// TestWireHeartbeatHonored pins the wire cadence end-to-end: with
+// no Config override, the beadle advertises on welcome.heartbeat_s —
+// the fake's welcome says 1s, so a second capacity frame arrives
+// only if the wire value (not a free-running or override-driven
+// ticker) drives the loop. One test at the wire's own one-second
+// granularity.
+func TestWireHeartbeatHonored(t *testing.T) {
+	var capacity atomic.Int64
+	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		f.readHello(conn)
+		f.send(conn, welcomeFrame())
+		rctx, rcancel := context.WithCancel(context.Background())
+		defer rcancel()
+		go func() { <-f.hold; rcancel() }()
+		for {
+			typ, b, err := conn.Read(rctx)
+			if err != nil {
+				return
+			}
+			if typ != websocket.MessageText {
+				continue
+			}
+			if msg, derr := protocol.Decode(b); derr == nil {
+				if _, ok := msg.(*protocol.Capacity); ok {
+					capacity.Add(1)
+				}
+			}
+		}
+	})
+	cfg := testConfig()
+	cfg.URL = f.url()
+	cfg.Heartbeat = 0 // honor the wire: the fake's welcome says 1s
+	d := dial.New(cfg)
+	stop := runDialer(t, d)
+	poll(t, "a second capacity on the wire heartbeat", 3*time.Second, func() bool {
+		return capacity.Load() >= 2
+	})
+	if f.conns.Load() != 1 {
+		t.Errorf("connections = %d, want 1", f.conns.Load())
+	}
+	stop()
+}
+
 // TestConfigErrors pins fail-fast: an empty URL, node id, or token
 // returns an error instead of retrying forever.
 func TestConfigErrors(t *testing.T) {
