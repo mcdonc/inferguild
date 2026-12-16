@@ -12,6 +12,9 @@ import (
 // DeepEqual-stable.
 var testTime = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 
+// ptr is a test convenience for ChatRequest's pointer fields.
+func ptr[T any](v T) *T { return &v }
+
 // env builds a well-formed envelope for tests.
 func env(typ, mid string) Envelope {
 	return Envelope{V: Version, Type: typ, MID: mid, TS: testTime}
@@ -131,10 +134,10 @@ var wireCases = []struct {
 			Model:    "qwen3-14b-q4",
 			Tier:     "open",
 			Request: ChatRequest{
-				Messages:    []ChatMessage{{Role: "user", Content: "hi"}},
-				Temperature: 0.7,
-				MaxTokens:   1024,
-				Stream:      true,
+				Messages:    []ChatMessage{{Role: "user", Content: json.RawMessage(`"hi"`)}},
+				Temperature: ptr(0.7),
+				MaxTokens:   ptr(1024),
+				Stream:      ptr(true),
 			},
 		},
 		`{"v":1,"type":"job.start","mid":"m_09H","ts":"2026-12-20T12:00:00Z",
@@ -144,9 +147,9 @@ var wireCases = []struct {
 	},
 	{
 		"job.reject §5",
-		&JobReject{Envelope: env(TypeJobReject, "m_10H"), Reason: CodeOverloaded},
+		&JobReject{Envelope: env(TypeJobReject, "m_10H"), Job: "j_01H", Reason: CodeOverloaded},
 		`{"v":1,"type":"job.reject","mid":"m_10H","ts":"2026-12-20T12:00:00Z",
-		  "reason":"overloaded"}`,
+		  "job":"j_01H","reason":"overloaded"}`,
 	},
 	{
 		"job.cancel §5",
@@ -230,7 +233,11 @@ func TestWireGolden(t *testing.T) {
 }
 
 // roundTrip marshals msg, decodes the frame, and checks the result
-// equals the original — no field lost, none invented.
+// equals the original — no field lost, none invented. DeepEqual is
+// stable here because the test payloads are compact, escape-free
+// JSON: encoding/json re-compacts RawMessage payloads (and HTML-
+// escapes <, >, & in them), so whitespace- or escape-bearing raw
+// payloads round-trip semantically equal, not byte-equal.
 func roundTrip(t *testing.T, name string, msg Message) Message {
 	t.Helper()
 	b, err := Marshal(msg)
@@ -254,8 +261,34 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
-// TestRoundTripUnknown: an Unknown frame survives a round trip — a
-// future relay may forward frames it does not understand.
+// TestRoundTripUnknown: an unknown frame survives Decode → Marshal →
+// Decode with its payload verbatim — a relay can forward what it does
+// not understand.
 func TestRoundTripUnknown(t *testing.T) {
-	roundTrip(t, "unknown", &Unknown{Envelope: env("model.load", "m_18H")})
+	frame := []byte(`{"v":1,"type":"model.load","mid":"m_18H","ts":"2026-12-20T12:00:00Z","model":"qwen3-14b-q4"}`)
+	m, err := Decode(frame)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	u, ok := m.(*Unknown)
+	if !ok {
+		t.Fatalf("decoded to %T, want *Unknown", m)
+	}
+	if string(u.Frame) != string(frame) {
+		t.Fatalf("payload not kept verbatim:\n got: %s\nwant: %s", u.Frame, frame)
+	}
+	b, err := Marshal(m)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if string(b) != string(frame) {
+		t.Fatalf("Marshal did not forward the frame verbatim:\n got: %s\nwant: %s", b, frame)
+	}
+	got, err := Decode(b)
+	if err != nil {
+		t.Fatalf("re-Decode: %v", err)
+	}
+	if !reflect.DeepEqual(m, got) {
+		t.Fatalf("round trip mismatch:\n got: %#v\nwant: %#v", got, m)
+	}
 }

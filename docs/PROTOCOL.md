@@ -186,9 +186,9 @@ sampling parameters; `model` is resolved by the gateway to a catalog
 id before dispatch). The beadle maps it onto the local engine.
 
 If the beadle cannot take the job (race with its own capacity), it
-replies `job.reject` `{"reason": "overloaded"}` and the gateway
-reroutes. A node that routinely rejects is deprioritized — routing
-policy, not protocol.
+replies `job.reject` `{"job": "j_01H...", "reason": "overloaded"}`
+and the gateway reroutes that job. A node that routinely rejects is
+deprioritized — routing policy, not protocol.
 
 ### Stream events — beadle → guildhall
 

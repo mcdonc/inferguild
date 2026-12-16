@@ -1,7 +1,12 @@
 package protocol
 
 import (
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -66,6 +71,78 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 	if d.Job != "j_01H" || d.Text != "Hello" || d.Reasoning != "" || d.ToolCall != nil {
 		t.Fatalf("stream.delta: got %+v", *d)
 	}
+
+	// welcome and hello are printed with their envelopes in the doc —
+	// decode those exactly as printed too.
+	m, err = Decode([]byte(`{"v": 1, "type": "welcome", "mid": "m_02H",
+	 "ts": "2026-12-20T12:00:00Z", "heartbeat_s": 10, "catalog_version": 14,
+	 "server_time": "2026-12-20T12:00:00Z"}`))
+	if err != nil {
+		t.Fatalf("welcome: %v", err)
+	}
+	w, ok := m.(*Welcome)
+	if !ok {
+		t.Fatalf("welcome: decoded to %T, want *Welcome", m)
+	}
+	if w.HeartbeatS != 10 || w.CatalogVersion != 14 {
+		t.Fatalf("welcome: got %+v", *w)
+	}
+
+	// capacity, link.pending, stream.done, stream.error as printed —
+	// envelope fields elided by the doc.
+	m, err = Decode([]byte(`{"type": "link.pending", "code": "ABCD-1234",
+	 "url": "https://guildhall.example/link/ABCD-1234"}`))
+	if err != nil {
+		t.Fatalf("link.pending: %v", err)
+	}
+	lp, ok := m.(*LinkPending)
+	if !ok || lp.Code != "ABCD-1234" {
+		t.Fatalf("link.pending: got %T %+v", m, m)
+	}
+
+	m, err = Decode([]byte(`{"type": "capacity", "mid": "m_03H", "state": "active",
+	 "gpu": {"name": "AMD Radeon 7900 XTX", "backend": "vulkan",
+	          "vram_total_mb": 24564, "vram_free_mb": 4100},
+	 "bench": {"qwen3-14b-q4_tok_s": 31},
+	 "models": [{"id": "qwen3-14b-q4", "digest": "sha256:9f2c", "slots_free": 2}],
+	 "queue": {"depth": 1}, "tiers": ["open"]}`))
+	if err != nil {
+		t.Fatalf("capacity: %v", err)
+	}
+	c, ok := m.(*Capacity)
+	if !ok {
+		t.Fatalf("capacity: decoded to %T, want *Capacity", m)
+	}
+	if c.State != NodeStateActive || c.GPU.Backend != "vulkan" ||
+		c.Models[0].SlotsFree != 2 || c.Queue.Depth != 1 {
+		t.Fatalf("capacity: got %+v", *c)
+	}
+
+	m, err = Decode([]byte(`{"type": "stream.done", "job": "j_01H", "finish_reason": "stop",
+	 "usage_report": {"prompt_tokens": 91, "output_tokens": 40}}`))
+	if err != nil {
+		t.Fatalf("stream.done: %v", err)
+	}
+	sd, ok := m.(*StreamDone)
+	if !ok {
+		t.Fatalf("stream.done: decoded to %T, want *StreamDone", m)
+	}
+	if sd.FinishReason != "stop" || sd.UsageReport.OutputTokens != 40 {
+		t.Fatalf("stream.done: got %+v", *sd)
+	}
+
+	m, err = Decode([]byte(`{"type": "stream.error", "job": "j_01H", "code": "engine_error",
+	 "message": "engine died"}`))
+	if err != nil {
+		t.Fatalf("stream.error: %v", err)
+	}
+	se, ok := m.(*StreamError)
+	if !ok {
+		t.Fatalf("stream.error: decoded to %T, want *StreamError", m)
+	}
+	if se.Code != CodeEngineError {
+		t.Fatalf("stream.error: got %+v", *se)
+	}
 }
 
 // TestDecodeUnknownMessageType: an unregistered message type — §8's
@@ -125,6 +202,10 @@ func TestDecodeBadFrames(t *testing.T) {
 	cases := []string{
 		`not json at all`,
 		`[1,2,3]`,
+		`null`,
+		`{}`,
+		`{"v":1,"mid":"m","ts":"2026-12-20T12:00:00Z"}`,
+		`{"v":1,"type":"","mid":"m","ts":"2026-12-20T12:00:00Z"}`,
 		`{"v":1,"type":"welcome","mid":"m","ts":"2026-12-20T12:00:00Z","heartbeat_s":"ten"}`,
 		`{"v":1,"type":"capacity","mid":"m","ts":"2026-12-20T12:00:00Z","models":[{"slots_free":"two"}]}`,
 	}
@@ -183,6 +264,8 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 		{"empty type", &Hello{Envelope: Envelope{V: Version, MID: "m_1", TS: testTime}}},
 		{"wrong version", &Hello{Envelope: Envelope{V: Version + 1, Type: TypeHello, MID: "m_1", TS: testTime}}},
 		{"unregistered type", &Hello{Envelope: env("helloo", "m_1"), Token: "t"}},
+		{"cross-labeled struct", &Welcome{Envelope: env(TypeHello, "m_1")}},
+		{"Unknown with registered type", &Unknown{Envelope: env(TypeHello, "m_1")}},
 	}
 	for _, tc := range cases {
 		if _, err := Marshal(tc.msg); err == nil {
@@ -194,5 +277,116 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 	// may forward frames it does not understand.
 	if _, err := Marshal(&Unknown{Envelope: env("model.load", "m_2")}); err != nil {
 		t.Fatalf("Unknown rejected: %v", err)
+	}
+}
+
+// TestRegistryComplete pins the Type* constants and the Decode
+// registry against drift: a new type without a decoder entry would
+// silently degrade to *Unknown, and a stale entry would decode types
+// nothing constructs. The test parses messages.go's const block, so
+// adding a Type* const without wiring it fails here, not in
+// production.
+func TestRegistryComplete(t *testing.T) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "messages.go", nil, 0)
+	if err != nil {
+		t.Fatalf("test bug — cannot parse messages.go: %v", err)
+	}
+	wireNames := map[string]bool{}
+	for _, decl := range f.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			if len(vs.Values) != len(vs.Names) {
+				t.Fatalf("test bug — grouped const values in messages.go are not supported")
+			}
+			for i, name := range vs.Names {
+				if !strings.HasPrefix(name.Name, "Type") {
+					continue
+				}
+				lit, ok := vs.Values[i].(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					t.Fatalf("test bug — Type const %s is not a string literal", name.Name)
+				}
+				wireNames[strings.Trim(lit.Value, "\"%")] = true
+			}
+		}
+	}
+	if len(wireNames) != len(messageTypes) {
+		t.Fatalf("%d Type* consts in messages.go, %d messageTypes entries — drift", len(wireNames), len(messageTypes))
+	}
+	for name := range wireNames {
+		if _, ok := messageTypes[name]; !ok {
+			t.Errorf("Type const %q has no messageTypes entry", name)
+		}
+	}
+	for name := range messageTypes {
+		if !wireNames[name] {
+			t.Errorf("messageTypes entry %q matches no Type const", name)
+		}
+	}
+}
+
+// TestChatRequestPassthrough: request is the client's OpenAI body
+// relayed verbatim (§5) — unknown sampling parameters survive decode
+// and re-encode, absent known parameters stay absent (no fabricated
+// temperature=0), and multimodal content arrays pass through.
+func TestChatRequestPassthrough(t *testing.T) {
+	in := `{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+		 "job":"j_1","model":"q","tier":"open",
+		 "request":{"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],
+		            "max_tokens":100,"top_p":0.9,"seed":7}}`
+	m, err := Decode([]byte(in))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js, ok := m.(*JobStart)
+	if !ok {
+		t.Fatalf("decoded to %T, want *JobStart", m)
+	}
+	if js.Request.Temperature != nil {
+		t.Fatalf("temperature fabricated: %v", *js.Request.Temperature)
+	}
+	if js.Request.MaxTokens == nil || *js.Request.MaxTokens != 100 {
+		t.Fatalf("max_tokens: %v", js.Request.MaxTokens)
+	}
+	if len(js.Request.unknown) != 2 || js.Request.unknown["top_p"] == nil || js.Request.unknown["seed"] == nil {
+		t.Fatalf("unknown fields not captured: %v", js.Request.unknown)
+	}
+
+	b, err := Marshal(js)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	var relay map[string]any
+	if err := json.Unmarshal(b, &relay); err != nil {
+		t.Fatalf("marshaled frame is not JSON: %v", err)
+	}
+	req := relay["request"].(map[string]any)
+	if _, ok := req["temperature"]; ok {
+		t.Fatalf("absent temperature fabricated on relay: %s", b)
+	}
+	if req["top_p"] != 0.9 || req["seed"] != float64(7) {
+		t.Fatalf("unknown fields dropped on relay: %s", b)
+	}
+	msgs := req["messages"].([]any)
+	content := msgs[0].(map[string]any)["content"].([]any)
+	if content[0].(map[string]any)["text"] != "hi" {
+		t.Fatalf("multimodal content mangled: %s", b)
+	}
+
+	// And the relayed frame decodes back to the same message.
+	got, err := Decode(b)
+	if err != nil {
+		t.Fatalf("re-Decode: %v", err)
+	}
+	if !reflect.DeepEqual(js, got) {
+		t.Fatalf("round trip mismatch:\n got: %#v\nwant: %#v", got, js)
 	}
 }

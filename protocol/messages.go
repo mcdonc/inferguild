@@ -204,29 +204,89 @@ type JobStart struct {
 }
 
 // ChatRequest is the OpenAI chat-completions body the beadle maps onto
-// the local engine (§5). Phase 0 carries the parameters the spike
-// uses; other OpenAI sampling parameters are currently dropped on
-// decode — widen this struct when a client needs them. Content is
-// text-only in phase 0.
+// the local engine (§5). The doc says request IS the client's body —
+// so unknown fields are preserved on decode and re-emitted on encode
+// (custom JSON below): "receivers MUST ignore unknown fields" must not
+// become "relays drop them". The known sampling parameters are
+// pointers so an absent field stays absent — fabricating temperature=0
+// on relay would change engine behavior. The gateway resolved the
+// body's model to a catalog ID before dispatch, so there is
+// deliberately no model field here.
 type ChatRequest struct {
 	Messages    []ChatMessage `json:"messages"`
-	Temperature float64       `json:"temperature"`
-	MaxTokens   int           `json:"max_tokens"`
-	Stream      bool          `json:"stream"`
+	Temperature *float64      `json:"temperature,omitempty"`
+	MaxTokens   *int          `json:"max_tokens,omitempty"`
+	Stream      *bool         `json:"stream,omitempty"`
+
+	// unknown holds every other field of the client's body, verbatim,
+	// so Marshal can re-emit it. Relayed, never interpreted.
+	unknown map[string]json.RawMessage `json:"-"`
 }
 
-// ChatMessage is one entry of the request's message list.
+// knownRequestFields is the set ChatRequest interprets itself;
+// everything else in the body lands in unknown.
+var knownRequestFields = map[string]bool{
+	"messages": true, "temperature": true, "max_tokens": true, "stream": true,
+}
+
+// UnmarshalJSON decodes the known fields and captures the rest.
+func (r *ChatRequest) UnmarshalJSON(b []byte) error {
+	type plain ChatRequest // no methods: no recursion
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*r = ChatRequest(p)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return err
+	}
+	for name := range knownRequestFields {
+		delete(fields, name)
+	}
+	if len(fields) == 0 {
+		fields = nil // absent and empty must compare equal
+	}
+	r.unknown = fields
+	return nil
+}
+
+// MarshalJSON emits the known fields plus the preserved unknown ones.
+func (r ChatRequest) MarshalJSON() ([]byte, error) {
+	type plain ChatRequest
+	b, err := json.Marshal(plain(r))
+	if err != nil {
+		return nil, err
+	}
+	if len(r.unknown) == 0 {
+		return b, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return nil, err
+	}
+	for name, v := range r.unknown {
+		fields[name] = v
+	}
+	return json.Marshal(fields)
+}
+
+// ChatMessage is one entry of the request's message list. Content is
+// raw JSON: text in phase 0, multimodal arrays pass through for the
+// engine mapping to handle.
 type ChatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
 }
 
 // JobReject declines a job.start (§5): a race with the node's own
-// capacity. The doc's payload is the reason alone; the rejected
-// job.start is correlated by the envelope's mid (ids are opaque and
-// per-sender — a reply quotes the request's mid).
+// capacity. Job identifies the rejected request — every other
+// job-scoped message carries it, and the gateway needs it to reroute.
+// (Doc amendment, review finding: the original example omitted it,
+// leaving reject correlation to an unstated mid-echo convention.)
 type JobReject struct {
 	Envelope
+	Job    string `json:"job"`
 	Reason string `json:"reason"` // e.g. CodeOverloaded
 }
 
