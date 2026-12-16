@@ -152,7 +152,8 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 - **Model catalog** (the "Book of Rates"): guild-approved models with
   per-GPU-tier quantization profiles (e.g. qwen-14b-q4 for any
   4090-class card); weights distributed BitTorrent-style with signed
-  manifests.
+  manifests; exposed as `GET /v1/models` — see
+  [Client integration](#client-integration--a-guild-is-a-provider).
 - **Credits** ("groats"): the mutual-credit ledger described above —
   append-only, double-entry Postgres, per-token metering plus a small
   VRAM-reservation fee, floors instead of floats.
@@ -300,14 +301,82 @@ serving-node hole starts to close for real. FHE may eventually matter
 for tiny models. Written down, not pretended — same bucket as debt
 settlement.
 
+## Client integration — a guild is a provider
+
+The guild speaks the OpenAI-compatible API, so every existing client
+works — including coding agents such as pi. The mapping is one-to-one:
+
+| guild concept                     | client concept                                       |
+| --------------------------------- | ---------------------------------------------------- |
+| the guild                         | a provider entry (base URL + member token)           |
+| the Book of Rates                 | the model list — `GET /v1/models`                    |
+| model + quant + queue class       | the model ID (`qwen3-32b-q4`, `qwen3-14b-q4-spot`)   |
+| interactive vs. spot queues       | sibling entries; spot ranked below interactive       |
+| groat pricing                     | the model's cost metadata                            |
+
+**Day one, zero client code** (pi's `models.json`; the same shape works
+for any OpenAI-compatible client):
+
+```json
+{
+  "providers": {
+    "inferguild": {
+      "baseUrl": "https://guildhall.yourguild.org/v1",
+      "api": "openai-completions",
+      "apiKey": "$GUILD_TOKEN",
+      "models": [
+        { "id": "qwen3-32b-q4", "name": "Qwen3 32B Q4",
+          "contextWindow": 32768, "maxTokens": 8192,
+          "cost": { "input": 0.06, "output": 0.6 } },
+        { "id": "qwen3-14b-q4-spot", "name": "Qwen3 14B Q4 · spot",
+          "cost": { "input": 0.02, "output": 0.2 } }
+      ]
+    }
+  }
+}
+```
+
+**The live version** is a small provider extension with `refreshModels`
+polling the guildhall: the catalog republishes every time the model
+picker opens. Conventions for `GET /v1/models` — the Book of Rates as
+an API:
+
+- **IDs are the routing contract** — boring on purpose: base model +
+  quant, plus a `-spot` suffix for the preemptible queue class.
+- **Labels leak live state** (clients that render them, e.g. pi's
+  `label`): nodes hot, queue depth — `Qwen3 14B Q4 · 11 nodes hot ·
+  queue 0s`.
+- **Rank** places spot siblings below their interactive twins in
+  pickers and search.
+- **Cost is published at groat face value.** Clients that meter
+  per-session cost (pi's footer) then display the running tab in real
+  currency — watching your tab burn in the status line is a feature.
+- Extra `x-guild-*` fields (rates, queue metadata) are ignored by
+  standard clients and free for guild tooling.
+
+What the model picker will *not* show, and where it lives instead:
+
+| Concern                                  | Surface                              |
+| ---------------------------------------- | ------------------------------------ |
+| balance, floor, earnings, serving state  | `guild status` (beadle CLI)          |
+| sensitivity tier (local/trusted/open)    | client policy, per request           |
+| who served you                           | the receipts log, post hoc           |
+| membership in several guilds             | several providers — a longer picker  |
+
+Federation, rendered in the client: join two guilds and they are two
+provider entries; guild-prefixed addressing
+(`--model inferguild:qwen3-32b-q4`) routes between them for free.
+
 ## Roadmap
 
 - **Phase 0 — the spike (weeks):** Headscale overlay + llama.cpp on
   member boxes + a tiny Go gateway exposing one OpenAI-compatible
-  endpoint + **the mutual-credit ledger with spend-into-debt** (Postgres
-  until a spreadsheet suffices, a spreadsheet until it doesn't). 5–20
-  friends, curated model list, manual trust. Kill criterion: if usage
-  doesn't stick after ~3 months, archive with pride.
+  endpoint and `GET /v1/models` (the catalog as an API — every existing
+  client, including coding agents, works day one) + **the mutual-credit
+  ledger with spend-into-debt** (Postgres until a spreadsheet suffices,
+  a spreadsheet until it doesn't). 5–20 friends, curated model list,
+  manual trust. Kill criterion: if usage doesn't stick after ~3 months,
+  archive with pride.
 - **Phase 1:** beadle agent binary, heartbeats, router with locality,
    placement policy, and interactive/spot queues, sensitivity-tier
    routing, torrented signed weights, receipt credits, replay
