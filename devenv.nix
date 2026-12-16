@@ -10,20 +10,21 @@
   languages.go.enable = true;
 
   # The phase-0 inner loop: guildhall, beadle, and a mock engine.
-  # Placeholder commands until a follow-up subissue wires them to
-  # `go run` (the #2 mains print and exit — they cannot be long-running
-  # processes yet). The dev beadle points at the mock engine URL — the beadle
-  # wraps the *class* "a local OpenAI-compatible inference server", so
-  # an external engine in dev is architecturally honest (issue #3;
-  # DESIGN: node anatomy). The beadle-spawns-its-engine path belongs to
-  # the e2e pinned real-engine lane, not to this loop.
+  # The guildhall is live (issue #8): `go run ./guildhall` serving the
+  # /node WebSocket endpoint with the dev tokens file — a committed
+  # localhost fixture, not a secret. The beadle and mock-engine remain
+  # placeholders until their subissues; the dev beadle will point at
+  # the mock engine URL — the beadle wraps the *class* "a local
+  # OpenAI-compatible inference server", so an external engine in dev
+  # is architecturally honest (issue #3; DESIGN: node anatomy). The
+  # beadle-spawns-its-engine path belongs to the e2e pinned real-engine
+  # lane, not to this loop.
   processes = {
     guildhall.exec = ''
-      echo "guildhall: placeholder — the 'go run ./guildhall' wiring is a follow-up subissue"
-      exec ${pkgs.coreutils}/bin/sleep infinity
+      exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json
     '';
     beadle.exec = ''
-      echo "beadle: placeholder — the 'go run ./beadle' wiring is a follow-up subissue (dev config: engine URL = mock-engine)"
+      echo "beadle: placeholder — its subissue wires it to `go run ./beadle` (dev config: engine URL = mock-engine, guildhall = ws://127.0.0.1:8080/node, tokens from dev/tokens.json)" >&2
       exec ${pkgs.coreutils}/bin/sleep infinity
     '';
     mock-engine.exec = ''
@@ -152,7 +153,7 @@
   # was review finding #1 / a real red CI run on PR #5.
   enterShell = ''
     echo "inferguild devenv — the phase-0 inner loop" >&2
-    echo "  devenv up                 # guildhall + beadle + mock-engine (placeholders — wiring is a follow-up subissue)" >&2
+    echo "  devenv up                 # guildhall (live: ws://127.0.0.1:8080/node) + beadle + mock-engine (placeholders)" >&2
     echo "  devenv tasks run          # inferguild:build, inferguild:fmt" >&2
   '';
 

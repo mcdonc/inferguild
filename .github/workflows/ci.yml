@@ -61,13 +61,14 @@ jobs:
 
       # The #2 acceptance criterion: the build produces working
       # binaries. make build is the stamped (ldflags) path; running
-      # both binaries is the smoke test — they print name + version
-      # and exit 0.
+      # the binaries is the smoke test. beadle still prints and exits;
+      # guildhall now serves (#8), so its smoke run is -version —
+      # a serving main must not hang CI.
       - name: make build + smoke-run the binaries
         run: |
           devenv shell -- bash -c '
             set -e
             make build
             bin/beadle
-            bin/guildhall
+            bin/guildhall -version
           '
