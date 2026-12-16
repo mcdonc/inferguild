@@ -21,7 +21,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mcdonc/inferguild/guildhall/internal/hub"
+	"github.com/mcdonc/inferguild/internal/hub"
 )
 
 // version is stamped at build time by the Makefile via

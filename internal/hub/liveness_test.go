@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mcdonc/inferguild/guildhall/internal/hub"
+	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/protocol"
 )
 

@@ -12,20 +12,23 @@
   # The phase-0 inner loop: guildhall, beadle, and a mock engine.
   # The guildhall is live (issue #8): `go run ./guildhall` serving the
   # /node WebSocket endpoint with the dev tokens file — a committed
-  # localhost fixture, not a secret. The beadle and mock-engine remain
-  # placeholders until their subissues; the dev beadle will point at
-  # the mock engine URL — the beadle wraps the *class* "a local
-  # OpenAI-compatible inference server", so an external engine in dev
-  # is architecturally honest (issue #3; DESIGN: node anatomy). The
-  # beadle-spawns-its-engine path belongs to the e2e pinned real-engine
-  # lane, not to this loop.
+  # localhost fixture, not a secret. The beadle is live too (issue
+  # #12): it dials the guildhall, authenticates as n_dev_1 with the
+  # same tokens file, and advertises capacity on the welcome
+  # heartbeat — its own reconnect backoff covers the guildhall not
+  # being up yet, which is why process order needs no dependency
+  # wiring. The mock engine remains a placeholder until its subissue;
+  # the dev beadle will point at the mock engine URL — the beadle
+  # wraps the *class* "a local OpenAI-compatible inference server",
+  # so an external engine in dev is architecturally honest (issue #3;
+  # DESIGN: node anatomy). The beadle-spawns-its-engine path belongs
+  # to the e2e pinned real-engine lane, not to this loop.
   processes = {
     guildhall.exec = ''
       exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json
     '';
     beadle.exec = ''
-      echo "beadle: placeholder — its subissue wires it to `go run ./beadle` (dev config: engine URL = mock-engine, guildhall = ws://127.0.0.1:8080/node, tokens from dev/tokens.json)" >&2
-      exec ${pkgs.coreutils}/bin/sleep infinity
+      exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json
     '';
     mock-engine.exec = ''
       echo "mock-engine: placeholder — stub llama-server (becomes the e2e mock lane)"
@@ -153,7 +156,7 @@
   # was review finding #1 / a real red CI run on PR #5.
   enterShell = ''
     echo "inferguild devenv — the phase-0 inner loop" >&2
-    echo "  devenv up                 # guildhall (live: ws://127.0.0.1:8080/node) + beadle + mock-engine (placeholders)" >&2
+    echo "  devenv up                 # guildhall + beadle (live: ws://127.0.0.1:8080/node) + mock-engine (placeholder)" >&2
     echo "  devenv tasks run          # inferguild:build, inferguild:fmt" >&2
   '';
 
