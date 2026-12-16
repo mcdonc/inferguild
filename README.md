@@ -191,6 +191,23 @@ versioned catalog.
   absence-in-the-code discipline as the no-logging rule, applied to
   model identity. Cost is trivial: hashing 20GB takes a minute, once
   per download, cached — never per request.
+- **Distribution is source-agnostic:** because every piece checks
+  against the signed manifest, the beadle can pull weights from
+  anywhere — the HF CDN, the guildhall, or a swarm — and never trust
+  the source. Phase 0 is plain HTTPS from the guildhall (20GB × 20
+  members is one-time and trivial); the swarm is a phase-1 graduation.
+- **The manifest is the torrent.** The guild is a swarm by
+  construction — every node holding a loaded model holds the exact
+  verified bytes — and the manifest is a BitTorrent v2 metainfo file
+  in disguise. That prices the third idle member resource: **uplink**.
+  Seeding exposes no plaintext (public artifacts, zero privacy
+  surface), making it the safest earning channel for GPU-less members.
+  NAT is the same problem as token transport: the guildhall introduces
+  peers through their existing dial-out connections, so the phase-2
+  hole-punch machinery pays twice — once for tokens, once for weight
+  chunks. Honest limits: home uplinks are slow (a swarm needs depth to
+  beat a CDN), and some ISPs shape torrent traffic — uTP and rate caps
+  belong in the beadle defaults.
 - **Attestation before routing:** capacity ads carry the verified
   manifest digest; the guildhall routes only to nodes whose loaded set
   is a subset of the signed catalog, and meters at the manifest's
