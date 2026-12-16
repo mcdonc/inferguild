@@ -102,7 +102,7 @@
     golangci-lint = {
       enable = true;
       name = "golangci-lint";
-      description = "golangci-lint — dupl on runtime code (tests excluded); config verified every commit";
+      description = "golangci-lint — dupl on runtime code (tests excluded), file-length cap on all files (#9); config verified every commit";
       entry = "${pkgs.writeShellScript "golangci-lint-hook" ''
         set -e
         ${pkgs.golangci-lint}/bin/golangci-lint config verify
