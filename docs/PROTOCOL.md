@@ -93,8 +93,9 @@ made from this message alone.
 ```json
 {"v": 1, "type": "capacity", "mid": "m_03H...",
  "state": "active",
- "gpu": {"name": "RTX 4090", "vram_total_mb": 24564,
-         "vram_free_mb": 4100},
+ "gpu": {"name": "AMD Radeon 7900 XTX", "backend": "vulkan",
+         "vram_total_mb": 24564, "vram_free_mb": 4100},
+ "bench": {"qwen3-14b-q4_tok_s": 31},
  "models": [
    {"id": "qwen3-14b-q4", "digest": "sha256:9f2c...",
     "slots_free": 2}
@@ -111,6 +112,12 @@ made from this message alone.
   artifact in memory. A model missing from the signed catalog makes
   the whole advertisement invalid — the guildhall meters and routes
   only against catalog digests.
+- `gpu.backend` and `bench`: **measured, vendor-neutral capability.**
+  The routing signal is what the node *is* (self-benchmarked tok/s on
+  a reference model), not what its nameplate says — a Vulkan 7900
+  XTX and a badly-cooled 4090 both report honestly. Driver-level
+  queries are for choosing the bundle at install; the engine's own
+  slot/KV reporting is the admission signal.
 - `tiers`: which sensitivity tiers this node will serve. In phase 0
   every node serves `open` only. The field exists now so that trusted
   and legal-risk tiering later needs no protocol change.

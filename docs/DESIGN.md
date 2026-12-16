@@ -220,6 +220,68 @@ versioned catalog.
   The approval regime governs only what the guild vouches for, routes
   to, and prices — a guarantor of its catalog, not a walled garden on
   member hardware.
+- **Tiers are performance classes, not vendor names.** A Book of
+  Rates entry declares a VRAM band plus an expected tok/s band per
+  quant ("t3: 16–24GB, ~25–40 tok/s on a 14B-q4"). The same table
+  feeds throughput plausibility and admission, and it makes
+  NVIDIA/AMD/Intel nodes commensurable: a Vulkan 7900 XTX simply
+  self-sorts by measured groats-per-token, exactly as a slow 4090
+  does. Capacity ads carry `gpu.backend` and a self-benchmarked rate,
+  not nameplate assumptions.
+
+### Beadle distribution
+
+The guildhall serves the beadle itself: it is already the trust
+anchor, already has TLS, and already holds the guild key that signs
+catalog manifests — the same key signs release checksums. (GitHub
+Releases becomes a mirror if the software goes public; it is never a
+member dependency.) The release unit is a **signed bundle per
+backend**:
+
+| Bundle | Contains | Who gets it |
+| ------ | -------- | ----------- |
+| `cuda` | beadle + llama-server (CUDA) + runtime libs | NVIDIA, working driver |
+| `vulkan` | beadle + llama-server (Vulkan) | **the universal default** — AMD, Intel, unknown, NVIDIA-without-CUDA |
+| `rocm` | beadle + llama-server (ROCm/HIP) | AMD on Linux, ROCm detected — opt-in acceleration |
+| `metal` | beadle + llama-server (Metal) | Apple (unified-memory Macs are excellent nodes) |
+| `cpu` | beadle + llama-server (CPU) | the moderation/embedding tier |
+
+The installer (`curl -fsSL https://guildhall.example/install.sh | sh`)
+prints what it will do and asks first, then:
+
+- **Detects hardware through the API it will actually run on.**
+  `vulkaninfo --summary` is the matched probe for the Vulkan default
+  (if Vulkan sees the GPU, llama.cpp Vulkan can use it);
+  `nvidia-smi -L` offers the CUDA bundle; `/dev/kfd` plus `rocm-smi`
+  on Linux offers the ROCm bundle; `lspci` is the always-available
+  fallback enumeration.
+- **Never asks the member to install a vendor SDK.** The bundle
+  carries the runtime; ROCm's HIP-SDK install burden is precisely why
+  Vulkan is the default.
+- **Gates on a self-benchmark, not the nameplate**: a 50-token
+  measured run decides the node's throughput class (and rejects
+  too-slow cards, aisathome-style). Measured reality also feeds the
+  capacity ad.
+- Installs a user-level systemd unit by default (**no sudo**,
+  `loginctl enable-linger` so serving outlives logout), or a hardened
+  system unit whose sandboxing (`ProtectSystem=strict`,
+  `ProtectHome=yes`, `NoNewPrivileges`, read-only except the models
+  directory) makes the RAM-only privacy claims kernel-enforced facts.
+- Updates by re-running the script: swaps the bundle, **keeps token,
+  settings, and models**.
+
+Vendor-specific signals, for when local-first auto-detection wants
+them (phase 0 ships `beadle pause` + engine slot pressure, both
+portable):
+
+| Signal | NVIDIA | AMD | Intel | Universal |
+| ------ | ------ | --- | ----- | --------- |
+| GPU presence | `nvidia-smi -L` | `lspci` | `lspci` | `lspci -nn` (VGA/3D), `vulkaninfo --summary` |
+| Utilization (local-first) | `nvidia-smi --query-gpu=utilization.gpu` | amdgpu sysfs: `/sys/class/drm/card*/device/gpu_busy_percent` (kernel-maintained, no ROCm needed) | `intel_gpu_top` if present | `beadle pause`; engine slot pressure |
+| VRAM | nvidia-smi query | sysfs `mem_info_vram_total` | vulkaninfo memory heaps | llama-server slot/KV headroom — the actual admission signal |
+
+Principle: **driver queries are for choosing the bundle; the truth is
+the self-benchmark and the engine's own slot reporting.**
 
 ### The token-utility boundary (a design rule)
 
