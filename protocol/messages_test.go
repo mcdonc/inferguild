@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -88,7 +89,7 @@ var wireCases = []struct {
 		&Capacity{
 			Envelope: env(TypeCapacity, "m_07H"),
 			State:    NodeStateActive,
-			GPU:      GPUReport{Name: "AMD Radeon 7900 XTX", Backend: "vulkan", VRAMTotalMB: 24564, VRAMFreeMB: 4100},
+			GPU:      GPUReport{Name: "AMD Radeon 7900 XTX", Backend: "vulkan", MemoryModel: MemoryModelDiscrete, VRAMTotalMB: 24564, VRAMFreeMB: 4100},
 			Bench:    map[string]float64{"qwen3-14b-q4_tok_s": 31},
 			Models:   []ModelSlot{{ID: "qwen3-14b-q4", Digest: "sha256:9f2c", SlotsFree: 2}},
 			Queue:    QueueReport{Depth: 1},
@@ -97,6 +98,7 @@ var wireCases = []struct {
 		`{"v":1,"type":"capacity","mid":"m_07H","ts":"2026-12-20T12:00:00Z",
 		  "state":"active",
 		  "gpu":{"name":"AMD Radeon 7900 XTX","backend":"vulkan",
+		         "memory_model":"discrete",
 		         "vram_total_mb":24564,"vram_free_mb":4100},
 		  "bench":{"qwen3-14b-q4_tok_s":31},
 		  "models":[{"id":"qwen3-14b-q4","digest":"sha256:9f2c","slots_free":2}],
@@ -229,6 +231,51 @@ func assertWire(t *testing.T, name, want string, msg Message) {
 func TestWireGolden(t *testing.T) {
 	for _, tc := range wireCases {
 		assertWire(t, tc.name, tc.want, tc.msg)
+	}
+}
+
+// TestCapacityMemoryModel pins both values of gpu.memory_model and
+// the omitempty contract: the unified value a Mac node sends decodes
+// and reads back, and an unset model omits the field (the wire's
+// absent) — "" must never appear on the wire.
+func TestCapacityMemoryModel(t *testing.T) {
+	m, err := Decode([]byte(`{"v":1,"type":"capacity","mid":"m_07H","ts":"2026-12-20T12:00:00Z",
+		"state":"active",
+		"gpu":{"name":"Apple M3 Max","backend":"metal","memory_model":"unified",
+		       "vram_total_mb":40960,"vram_free_mb":8192}}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	c, ok := m.(*Capacity)
+	if !ok {
+		t.Fatalf("decoded to %T, want *Capacity", m)
+	}
+	if c.GPU.MemoryModel != MemoryModelUnified || c.GPU.EffectiveMemoryModel() != MemoryModelUnified {
+		t.Fatalf("memory_model = %q, want %q", c.GPU.MemoryModel, MemoryModelUnified)
+	}
+
+	b, err := Marshal(&Capacity{
+		Envelope: env(TypeCapacity, "m_07H"),
+		State:    NodeStateActive,
+		GPU:      GPUReport{Name: "Apple M3 Max", Backend: "metal", MemoryModel: MemoryModelUnified, VRAMTotalMB: 40960, VRAMFreeMB: 8192},
+	})
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if !strings.Contains(string(b), `"memory_model":"unified"`) {
+		t.Fatalf("unified not on the wire: %s", b)
+	}
+
+	b, err = Marshal(&Capacity{
+		Envelope: env(TypeCapacity, "m_07H"),
+		State:    NodeStateActive,
+		GPU:      GPUReport{Name: "Test GPU", Backend: "cpu", VRAMTotalMB: 100, VRAMFreeMB: 50},
+	})
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if strings.Contains(string(b), "memory_model") {
+		t.Fatalf("unset memory_model emitted a value: %s", b)
 	}
 }
 

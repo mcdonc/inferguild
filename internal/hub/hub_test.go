@@ -264,7 +264,7 @@ func testCapacity(state string) *protocol.Capacity {
 			MID: "m_c2", TS: time.Now().UTC(),
 		},
 		State: state,
-		GPU:   protocol.GPUReport{Name: "Test GPU", Backend: "cpu", VRAMTotalMB: 100, VRAMFreeMB: 50},
+		GPU:   protocol.GPUReport{Name: "Test GPU", Backend: "cpu", MemoryModel: protocol.MemoryModelDiscrete, VRAMTotalMB: 100, VRAMFreeMB: 50},
 		Bench: map[string]float64{"m-q4_tok_s": 31},
 		Models: []protocol.ModelSlot{
 			{ID: "m-q4", Digest: "sha256:ab", SlotsFree: 2},
@@ -319,6 +319,9 @@ func TestSessionHappyPath(t *testing.T) {
 	}
 	if n.Capacity.GPU.Name != "Test GPU" || n.Capacity.GPU.Backend != "cpu" {
 		t.Errorf("registry capacity.gpu = %+v", n.Capacity.GPU)
+	}
+	if n.Capacity.GPU.MemoryModel != protocol.MemoryModelDiscrete {
+		t.Errorf("registry capacity.gpu.memory_model = %q, want %q", n.Capacity.GPU.MemoryModel, protocol.MemoryModelDiscrete)
 	}
 	if len(n.Capacity.Models) != 1 || n.Capacity.Models[0].SlotsFree != 2 {
 		t.Errorf("registry capacity.models = %+v", n.Capacity.Models)
@@ -505,6 +508,48 @@ func TestInvalidCapacityState(t *testing.T) {
 	if !n.Connected {
 		t.Error("session died on an invalid capacity state")
 	}
+}
+
+// TestInvalidCapacityMemoryModel pins that a gpu.memory_model outside
+// §3's value space is a bad message: replied, not stored, session
+// alive. The wire's absent is valid — an N−1 beadle's frame stores.
+func TestInvalidCapacityMemoryModel(t *testing.T) {
+	h, srv := startTestHub(t, nil)
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c)
+
+	bad := testCapacity(protocol.NodeStateActive)
+	bad.GPU.MemoryModel = "bogus"
+	c.send(t, bad)
+	expectError(t, c, protocol.CodeBadMessage)
+
+	n, _ := nodeState(t, h, testNodeID)
+	if n.Capacity != nil {
+		t.Errorf("invalid memory_model stored anyway: %+v", n.Capacity.GPU)
+	}
+	if !n.Connected {
+		t.Error("session died on an invalid memory_model")
+	}
+
+	absent := testCapacity(protocol.NodeStateActive)
+	absent.GPU.MemoryModel = ""
+	c.send(t, absent)
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return n.Capacity != nil && n.Capacity.GPU.MemoryModel == ""
+	})
+
+	// A unified (Mac) node's advertisement stores its value through
+	// the real WebSocket path — the accept branch, not just the rejects.
+	unified := testCapacity(protocol.NodeStateActive)
+	unified.GPU.Backend = "metal"
+	unified.GPU.MemoryModel = protocol.MemoryModelUnified
+	c.send(t, unified)
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return n.Capacity != nil && n.Capacity.GPU.MemoryModel == protocol.MemoryModelUnified
+	})
 }
 
 // TestRegistryStateTransitions pins the §1 lifecycle the registry

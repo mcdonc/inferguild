@@ -174,6 +174,10 @@ func (s *session) handle(msg protocol.Message) {
 			s.sendError(protocol.CodeBadMessage, "capacity state must be active, paused, or draining")
 			return
 		}
+		if !validMemoryModel(m.GPU.MemoryModel) {
+			s.sendError(protocol.CodeBadMessage, "capacity gpu.memory_model must be discrete or unified")
+			return
+		}
 		s.hub.updateCapacity(s, m)
 		s.hub.touch(s)
 	default:
@@ -193,6 +197,19 @@ func validState(s string) bool {
 	return s == protocol.NodeStateActive ||
 		s == protocol.NodeStatePaused ||
 		s == protocol.NodeStateDraining
+}
+
+// validMemoryModel reports whether m is one of §3's gpu.memory_model
+// values, with the wire's absent (a beadle that predates the field,
+// per the N−1 rule) accepted as discrete. Same value policy as
+// validState: a value the doc never defined is not something later
+// subissues should find stored in the registry. A future protocol
+// version that adds a model ships with the version bump, not as an
+// ignored value here.
+func validMemoryModel(m string) bool {
+	return m == "" ||
+		m == protocol.MemoryModelDiscrete ||
+		m == protocol.MemoryModelUnified
 }
 
 // pingLoop is §1.4 liveness: a native WebSocket ping every interval;

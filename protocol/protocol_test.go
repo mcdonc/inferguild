@@ -168,7 +168,9 @@ func TestDecodeUnknownMessageType(t *testing.T) {
 // TestDecodeIgnoresUnknownFields: a capacity advertisement carrying
 // unknown fields — including every reserved §8 field name — decodes
 // with all known fields intact. The ignore-unknown-fields rule is
-// pinned here, not assumed from encoding/json.
+// pinned here, not assumed from encoding/json. The gpu object also
+// predates gpu.memory_model: absence decodes as the zero value, and
+// EffectiveMemoryModel reads that as discrete.
 func TestDecodeIgnoresUnknownFields(t *testing.T) {
 	m, err := Decode([]byte(`{
 		"v":1,"type":"capacity","mid":"m_1","ts":"2026-12-20T12:00:00Z",
@@ -191,6 +193,8 @@ func TestDecodeIgnoresUnknownFields(t *testing.T) {
 	}
 	if c.State != NodeStateActive || c.Queue.Depth != 1 || len(c.Models) != 1 ||
 		c.Models[0].SlotsFree != 2 || c.GPU.VRAMFreeMB != 4100 ||
+		c.GPU.MemoryModel != "" ||
+		c.GPU.EffectiveMemoryModel() != MemoryModelDiscrete ||
 		c.Bench["qwen3-14b-q4_tok_s"] != 31 {
 		t.Fatalf("known fields corrupted by unknown fields: %+v", *c)
 	}
