@@ -1,0 +1,158 @@
+{ pkgs
+, lib
+, config
+, ...
+}:
+
+{
+  # The Go toolchain. devenv.lock pins nixpkgs, so dev and CI get the
+  # identical toolchain (issue #3: "identical in dev and CI").
+  languages.go.enable = true;
+
+  # The phase-0 inner loop: guildhall, beadle, and a mock engine.
+  # Placeholder commands until #2 lands the Go module, then wire to
+  # `go run`. The dev beadle points at the mock engine URL — the beadle
+  # wraps the *class* "a local OpenAI-compatible inference server", so
+  # an external engine in dev is architecturally honest (issue #3;
+  # DESIGN: node anatomy). The beadle-spawns-its-engine path belongs to
+  # the e2e pinned real-engine lane, not to this loop.
+  processes = {
+    guildhall.exec = ''
+      echo "guildhall: placeholder — wire to 'go run ./guildhall' when #2 lands"
+      exec ${pkgs.coreutils}/bin/sleep infinity
+    '';
+    beadle.exec = ''
+      echo "beadle: placeholder — wire to 'go run ./beadle' when #2 lands (dev config: engine URL = mock-engine)"
+      exec ${pkgs.coreutils}/bin/sleep infinity
+    '';
+    mock-engine.exec = ''
+      echo "mock-engine: placeholder — stub llama-server (becomes the e2e mock lane)"
+      exec ${pkgs.coreutils}/bin/sleep infinity
+    '';
+  };
+
+  # https://devenv.sh/git-hooks/
+  git-hooks.hooks = {
+    nixpkgs-fmt.enable = true;
+
+    gofmt = {
+      enable = true;
+      name = "gofmt";
+      description = "Format Go sources (no-op until #2 lands)";
+      entry = "${pkgs.go}/bin/gofmt -l -w";
+      files = "\\.go$";
+      language = "system";
+    };
+
+    go-vet = {
+      enable = true;
+      name = "go-vet";
+      description = "go vet (skipped until #2 lands go.mod)";
+      entry = "${pkgs.writeShellScript "go-vet-hook" ''
+        if [ -f go.mod ]; then
+          ${pkgs.go}/bin/go vet ./...
+        else
+          echo "go-vet: no go module yet (#2) — skipping"
+        fi
+      ''}";
+      files = "\\.go$";
+      language = "system";
+    };
+
+    gocyclo = {
+      enable = true;
+      name = "gocyclo";
+      description = "Cyclomatic complexity gate (fail over 15, runtime code only)";
+      entry = "${pkgs.writeShellScript "gocyclo-hook" ''
+        # Runtime code only: table-driven tests legitimately nest
+        # (cases × subtests × branches), so _test.go is out of scope.
+        declare -a runtime=()
+        for f in "$@"; do
+          case "$f" in
+            *_test.go) ;;
+            *) runtime+=("$f") ;;
+          esac
+        done
+        if [ ''${#runtime[@]} -eq 0 ]; then
+          exit 0
+        fi
+        # Fail closed on tool errors: gocyclo 0.6.0 exits 0 with the
+        # message on *stderr* when it cannot read a file, so an
+        # stdout-only check would pass the gate on IO errors.
+        tmp=$(mktemp)
+        out=$(${pkgs.gocyclo}/bin/gocyclo -over 15 "''${runtime[@]}" 2>"$tmp"); rc=$?
+        if [ -s "$tmp" ]; then
+          cat "$tmp" >&2
+          echo "gocyclo: tool error — failing closed" >&2
+          rm -f "$tmp"
+          exit 1
+        fi
+        rm -f "$tmp"
+        if [ -n "$out" ] || [ $rc -ne 0 ]; then
+          echo "gocyclo: runtime functions over complexity 15:"
+          echo "$out"
+          exit 1
+        fi
+      ''}";
+      files = "\\.go$";
+      language = "system";
+    };
+
+    golangci-lint = {
+      enable = true;
+      name = "golangci-lint";
+      description = "golangci-lint — dupl on runtime code (tests excluded); config verified every commit";
+      entry = "${pkgs.writeShellScript "golangci-lint-hook" ''
+        set -e
+        ${pkgs.golangci-lint}/bin/golangci-lint config verify
+        if [ -f go.mod ]; then
+          ${pkgs.golangci-lint}/bin/golangci-lint run
+        else
+          echo "golangci-lint: no go module yet (#2) — config verified, run skipped"
+        fi
+      ''}";
+      # golangci-lint is a built-in hook id in git-hooks.nix; its default
+      # files filter ("\\.go$") would skip non-Go commits — override so
+      # the config is verified on every commit, as the description says.
+      always_run = true;
+      language = "system";
+    };
+  };
+
+  # https://devenv.sh/tasks/
+  tasks = {
+    "inferguild:build".exec = ''
+      if [ -f go.mod ]; then
+        go build ./...
+      else
+        echo "inferguild:build — no go module yet (#2); nothing to build"
+      fi
+    '';
+
+    "inferguild:fmt".exec = ''
+      # Prune (don't filter) trees we must never touch: .devenv, .git,
+      # and .worktrees — in-flight worktrees hold other branches' files
+      # and gofmt -w would rewrite them (review finding #1).
+      mapfile -t go_files < <(find . \
+        \( -name .devenv -o -name .git -o -name .worktrees \) -prune \
+        -o -name '*.go' -print)
+      if [ ''${#go_files[@]} -gt 0 ]; then
+        ${pkgs.go}/bin/gofmt -l -w "''${go_files[@]}"
+      else
+        echo "inferguild:fmt — no .go files yet (#2); nothing to format"
+      fi
+    '';
+  };
+
+  # https://devenv.sh/basics/
+  enterShell = ''
+    echo "inferguild devenv — the phase-0 inner loop"
+    echo "  devenv up                 # guildhall + beadle + mock-engine (placeholders until #2)"
+    echo "  devenv tasks run          # inferguild:build, inferguild:fmt"
+  '';
+
+  # https://devenv.sh/tests/
+  enterTest = ''
+    go version
+  '';
+}

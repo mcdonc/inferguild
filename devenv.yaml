@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://devenv.sh/devenv.schema.json
+inputs:
+  git-hooks:
+    url: github:cachix/git-hooks.nix
+    inputs:
+      nixpkgs:
+        follows: nixpkgs
+  nixpkgs:
+    url: github:cachix/devenv-nixpkgs/rolling
+
+# devenv.lock pins these inputs, so dev and CI share the identical
+# environment (including the Go toolchain).
+
+# Follow-up for #3: a personal cachix cache for our build artifacts
+# (needs a cachix.org account + auth token — see devenv.sh/binary-caching):
+# cachix:
+#   inferguild:
+#     url: https://app.cachix.org/cache/inferguild

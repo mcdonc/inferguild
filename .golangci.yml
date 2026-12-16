@@ -1,0 +1,33 @@
+# golangci-lint — the consolidation home for linting as code lands (#2+).
+# Currently enabled: duplicate-code detection only.
+#
+# Scope decision (issue #3): the auditability gates run on *runtime
+# code only* — test files are excluded for both dupl (here) and the
+# gocyclo pre-commit hook. Test duplication and nesting are often
+# deliberate: table-driven cases, parallel positive/negative paths,
+# and the auditability argument that justifies the gates doesn't
+# apply the same way to tests.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - dupl
+
+  settings:
+    dupl:
+      # Token count; lower = more findings. 100 catches real copy-paste
+      # at small-codebase scale. The protocol/ message types are similar
+      # *by design* (envelope-shaped structs) — if they trip dupl once
+      # #2 lands, add a path exclusion for protocol/ rather than
+      # raising the threshold.
+      threshold: 100
+
+  exclusions:
+    rules:
+      # Runtime code only.
+      - path: _test\.go
+        linters:
+          - dupl
+
+# verified by the pre-commit hook on every commit, and by CI (devenv test)
