@@ -281,7 +281,7 @@ portable):
 | Signal | NVIDIA | AMD | Intel | Universal |
 | ------ | ------ | --- | ----- | --------- |
 | GPU presence | `nvidia-smi -L` | `lspci` | `lspci` | `lspci -nn` (VGA/3D), `vulkaninfo --summary` |
-| Utilization (local-first) | `nvidia-smi --query-gpu=utilization.gpu` | amdgpu sysfs: `/sys/class/drm/card*/device/gpu_busy_percent` (kernel-maintained, no ROCm needed) | `intel_gpu_top` if present | `beadle pause`; engine slot pressure |
+| Utilization (local-first) | `nvidia-smi --query-gpu=utilization.gpu` | amdgpu sysfs: `/sys/class/drm/card*/device/gpu_busy_percent` (kernel-maintained, no ROCm needed) | `intel_gpu_top` if present | contention probe (TTFT collapse) + `beadle pause` |
 | VRAM | nvidia-smi query | sysfs `mem_info_vram_total` | vulkaninfo memory heaps | llama-server slot/KV headroom — the actual admission signal |
 
 Principle: **driver queries are for choosing the bundle; the truth is
@@ -348,6 +348,20 @@ The member-side environment (kernel/driver updates) is the one
 surface the bundle cannot pin — the self-benchmark doubles as the
 engine health check: a broken engine flips the node to `unhealthy`
 and alerts the member instead of failing mid-job.
+
+**Local-first, stated honestly: the outcome is universal, the trigger
+speed is not.** The beadle never holds the GPU hostage — stopping new
+guild work is instant (it owns its queue), and memory frees within a
+grace period after pause (unload; reload in 30–120s when the coast
+clears). Noticing that the member is busy: a **contention probe** — a
+single-token generation every ~30s while serving — detects foreign
+load by its own collapse in time-to-first-token, and works on every
+card (NVIDIA, AMD, Intel, Apple) because it measures through the
+engine rather than asking a vendor API. Driver-sourced triggers
+(`nvidia-smi`, amdgpu sysfs `gpu_busy_percent`) are phase-1
+accelerators where they exist, not the mechanism; `beadle pause`
+always works everywhere. The README promises the outcome, not the
+trigger.
 
 ### The token-utility boundary (a design rule)
 

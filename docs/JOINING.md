@@ -60,9 +60,10 @@ The installer does the rest, checking with you before each step:
 
 The program sits quietly in the background. When your computer is
 idle, it answers other members' requests, and your tab earns credit
-back — which pays for your own usage later. The moment you start a
-game or real work, it steps aside on its own. You never notice it.
-You can also just tell it to knock it off: `beadle pause`.
+back — which pays for your own usage later. When you start a game or
+real work, it notices within moments, steps aside on its own, and
+gives the memory back — and you can always just tell it to knock it
+off: `beadle pause`.
 
 ## 6. Checking in
 

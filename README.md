@@ -31,8 +31,10 @@ whom. No money changes hands.
    **guildhall**), offers spare GPU hours, and streams answers back.
    It dials *out* — no open ports, no VPN, works behind any home
    router.
-3. **Your own computer always wins.** If you start gaming or working,
-   the beadle pauses club work until your GPU is free again. Members
+3. **Your own computer always wins.** The beadle never holds your GPU
+   hostage: when your own work needs the GPU, it notices within
+   moments, stops taking guild work, and frees the model's memory —
+   and you can always tell it directly (`beadle pause`). Members
    lend dead hours, never live ones.
 4. **It runs a tab, not a market.** Every account starts at zero.
    Using the club takes your balance negative, down to a personal
