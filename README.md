@@ -12,6 +12,7 @@ whom. No money changes hands.
 > **Status:** design only, no code yet. The phase-0 plan is a
 > checklist in
 > [issue #1](https://github.com/mcdonc/inferguild/issues/1).
+> The member's joining story: [docs/JOINING.md](docs/JOINING.md).
 > Full design notes: [docs/DESIGN.md](docs/DESIGN.md).
 >
 > **Name:** the project is the loom; each deployment is *an* inferguild
