@@ -143,7 +143,7 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   is local-first.
 - **Router:** model → node matching with locality (hot models stay
   loaded, sessions pin to the node holding the KV cache),
-  credit-weighted queueing.
+  credit-weighted queueing — see [Routing](#routing).
 - **Model catalog** (the "Book of Rates"): guild-approved models with
   per-GPU-tier quantization profiles (e.g. qwen-14b-q4 for any
   4090-class card); weights distributed BitTorrent-style with signed
@@ -158,6 +158,46 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 - **Multi-node models** (70B+ via pipeline parallelism) are a phase-3
   stretch goal, not the core. The catalog defines what fits on one
   member box.
+
+## Routing
+
+The router stays dumb on purpose: it routes on **declared properties
+only** — model, context length, max tokens, sensitivity tier, priority.
+It never guesses task difficulty, because a request that looks casual
+may be an interactive session where 12 tok/s feels broken.
+Capability-matching lives in three other layers:
+
+1. **Tier pricing does the matching.** The Book of Rates prices
+   big-tier tokens above small-tier tokens, so a dual-5090 owner loads
+   what only that rig can serve and a 3060 earns what its card can
+   attract. Hardware self-sorts by groats-per-token; the router holds
+   no opinion about hardware.
+2. **Two queues.** *Interactive*: full rate, sticky sessions pinned to
+   the fastest node with the model hot — first token and tok/s matter.
+   *Background (spot)*: discounted, preemptible, low priority, runs on
+   **any idle node, strong or weak**. The split is efficient, not just
+   tidy: decode is bandwidth-bound and batches well, so one 5090 rig
+   serving 30 concurrent streams beats 30 single-stream 3060s (weights
+   resident once, bandwidth amortized across the batch) — interactive
+   traffic wants to *concentrate*. A batch job is one long patient
+   stream that doesn't care about 15 tok/s or being restarted later —
+   background traffic wants to *scatter* into surplus, and the 3060 in
+   a student's closet becomes a productive spot-market citizen.
+3. **Placement policy.** A node loads the highest-tier model it can
+   hold with headroom; popular small models replicate on small cards.
+   This is what keeps a big rig from squatting VRAM on an 8B when it is
+   the only place a 32B/70B quant fits. KV-cache headroom is the
+   real-time admission signal: a 3060 serving a 14B has room for 2–3
+   concurrent short sessions, the 5090 rig has dozens — another reason
+   interactive traffic prefers it.
+
+Side benefit: a ~200W small box is a genuinely efficient home for
+patient work — matching delay-tolerant jobs to small cards lowers the
+guild's watts-per-groat.
+
+If "effort" ever belongs in the loop, it is client-side and advisory:
+a tiny local classifier suggesting the tier for a prompt, overruleable
+by the user — never the router silently downgrading anyone.
 
 ## Privacy model
 
@@ -227,10 +267,11 @@ settlement.
   until a spreadsheet suffices, a spreadsheet until it doesn't). 5–20
   friends, curated model list, manual trust. Kill criterion: if usage
   doesn't stick after ~3 months, archive with pride.
-- **Phase 1:** beadle agent binary, heartbeats, router with locality and
-  queue priorities, sensitivity-tier routing, torrented signed weights,
-  receipt credits, replay spot-checks, canary leak tests, moderation
-  tier, client secret-scanning before send.
+- **Phase 1:** beadle agent binary, heartbeats, router with locality,
+   placement policy, and interactive/spot queues, sensitivity-tier
+   routing, torrented signed weights, receipt credits, replay
+   spot-checks, canary leak tests, moderation tier, client
+   secret-scanning before send.
 - **Phase 2:** direct P2P QUIC with hole punching + relay fallback,
   session pinning, popularity-based model replication, node trust
   scores.
@@ -273,6 +314,7 @@ settlement.
 | moot           | a members' assembly / governance vote       |
 | treasury       | where settled cash lands (deferred)         |
 | canary         | fake secret routed to a node to test leaks  |
+| spot queue     | discounted, preemptible background queue    |
 
 ## License
 
