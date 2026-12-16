@@ -1,0 +1,236 @@
+# The beadle ↔ guildhall protocol
+
+This is the wire contract between a **beadle** (the node agent) and a
+**guildhall** (the guild's server). It is deliberately
+language-agnostic: either side may be rewritten without the other
+noticing, so long as the versioning rules below are honored. The
+protocol is the commitment; the implementations are disposable.
+
+Conventions:
+
+- **Transport:** one outbound WebSocket over TLS, beadle → guildhall,
+  at `wss://<guildhall>/node`. The beadle always dials out; it never
+  accepts connections. Reconnect with exponential backoff (1s → 30s,
+  forever). All frames are single JSON objects, UTF-8, snake_case
+  fields.
+- **Envelope:** every message carries `v` (protocol version, integer),
+  `type`, `mid` (opaque message id), `ts` (ISO 8601 UTC).
+- **Forward compatibility:** receivers MUST ignore unknown fields and
+  unknown message types. This rule is what makes the N−1 policy work.
+- **Versioning:** the guildhall accepts the current protocol version
+  and the one before it. The beadle sends its version in `hello`; the
+  guildhall either proceeds at a common version (`welcome.v`) or
+  replies `error{code: "unsupported_version"}` and closes.
+- **IDs:** opaque strings, unique per sender. Tokens are bearer
+  secrets: never logged, never echoed.
+
+## 1. Session lifecycle
+
+```
+offline → linking → active ⇄ paused
+                  ↘ draining → offline
+```
+
+1. Beadle connects and sends `hello`.
+2. Guildhall replies `welcome` (or closes with `unsupported_version` /
+   `auth_failed`).
+3. Steady state: the beadle sends `capacity` every 10s and on change;
+   the guildhall sends `catalog.update` when the catalog changes and
+   `job.start` when routing a request to this node.
+4. Native WebSocket pings every 20s; a node missing 3 pings is
+   considered offline. Jobs in flight when a connection dies are
+   abandoned: the guildhall fails the client streams and meters what
+   was delivered. **No job resumption in v1** — explicit non-goal.
+5. Graceful shutdown: the beadle sends `state: "draining"`, finishes
+   in-flight jobs, closes.
+
+### hello — beadle → guildhall
+
+```json
+{"v": 1, "type": "hello", "mid": "m_01H...",
+ "node_id": "n_7f3a...", "token": "ntok_...",
+ "daemon": {"name": "beadle", "version": "0.1.0",
+            "engine": "llama.cpp b1234", "os": "linux"}}
+```
+
+A first-time node without a token uses the linking flow (§2) instead
+of sending `hello` with one.
+
+### welcome — guildhall → beadle
+
+```json
+{"v": 1, "type": "welcome", "mid": "m_02H...",
+ "heartbeat_s": 10, "catalog_version": 14,
+ "server_time": "2026-12-20T12:00:00Z"}
+```
+
+## 2. Linking a new node (device flow)
+
+A node that has never been linked — or whose token was revoked — asks
+for a human approval:
+
+1. The beadle sends `link.request`.
+2. The guildhall replies `link.pending` with a code and a URL:
+   `{"type": "link.pending", "code": "ABCD-1234",
+     "url": "https://guildhall.example/link/ABCD-1234"}`.
+3. The beadle displays the URL. A signed-in member approves it in the
+   browser (binding the node to their account).
+4. The beadle polls with `link.poll`; on approval the guildhall
+   replies `link.granted`:
+   `{"type": "link.granted", "node_id": "n_7f3a...",
+     "token": "ntok_..."}`.
+5. From then on the node authenticates with `hello`.
+
+Phase-0 shortcut: the guildhall operator may mint a token manually and
+configure the beadle with it directly. The device flow is the target
+shape; the paste is a convenience, not a second mechanism.
+
+## 3. Capacity advertisement — beadle → guildhall
+
+Sent every 10s and immediately on any change. Routing decisions are
+made from this message alone.
+
+```json
+{"v": 1, "type": "capacity", "mid": "m_03H...",
+ "state": "active",
+ "gpu": {"name": "RTX 4090", "vram_total_mb": 24564,
+         "vram_free_mb": 4100},
+ "models": [
+   {"id": "qwen3-14b-q4", "digest": "sha256:9f2c...",
+    "slots_free": 2}
+ ],
+ "queue": {"depth": 1},
+ "tiers": ["open"]}
+```
+
+- `state`: `active` (may take work), `paused` (local use has the GPU;
+  the guildhall must not route here), or `draining` (finishing only).
+  **Local-first is a protocol-level guarantee:** the beadle MUST enter
+  `paused` whenever the member's own load needs the GPU.
+- `models[].digest`: the manifest digest of the exact verified
+  artifact in memory. A model missing from the signed catalog makes
+  the whole advertisement invalid — the guildhall meters and routes
+  only against catalog digests.
+- `tiers`: which sensitivity tiers this node will serve. In phase 0
+  every node serves `open` only. The field exists now so that trusted
+  and legal-risk tiering later needs no protocol change.
+- `slots_free`: concurrent-session headroom (KV-cache proxy) — the
+  real-time admission signal.
+
+## 4. Catalog — guildhall → beadle
+
+The signed catalog is the Book of Rates. Full snapshot on connect and
+on every change (catalogs are small):
+
+```json
+{"v": 1, "type": "catalog.update", "mid": "m_04H...",
+ "catalog_version": 14,
+ "signature": "ed25519:...",
+ "catalog": {
+   "models": [
+     {"id": "qwen3-14b-q4", "quant": "q4_k_m",
+      "context": 32768,
+      "price": {"in_per_1k": 0.00006, "out_per_1k": 0.0006},
+      "gpu_tier_min": "rtx3060",
+      "files": [{"name": "model-00001-of-00002.gguf",
+                 "sha256": "9f2c...", "bytes": 10485760000,
+                 "url": "https://guildhall.example/w/..."}]}
+   ]
+ }}
+```
+
+The beadle MUST verify the signature and every file hash before
+loading, and MUST refuse to serve a model whose files do not match the
+signed manifest. Weight download is out-of-band HTTPS in phase 0
+(torrent swarm later — also out-of-band; the swarm never speaks this
+protocol).
+
+## 5. Jobs
+
+### job.start — guildhall → beadle
+
+```json
+{"v": 1, "type": "job.start", "mid": "m_05H...", "job": "j_01H...",
+ "model": "qwen3-14b-q4", "tier": "open",
+ "request": {
+   "messages": [{"role": "user", "content": "…"}],
+   "temperature": 0.7, "max_tokens": 1024, "stream": true}}
+```
+
+`request` is the client's OpenAI chat-completions body (messages and
+sampling parameters; `model` is resolved by the gateway to a catalog
+id before dispatch). The beadle maps it onto the local engine.
+
+If the beadle cannot take the job (race with its own capacity), it
+replies `job.reject` `{"reason": "overloaded"}` and the gateway
+reroutes. A node that routinely rejects is deprioritized — routing
+policy, not protocol.
+
+### Stream events — beadle → guildhall
+
+The beadle normalizes engine output into events (it does not relay
+SSE bytes; SSE is a client-facing wire detail, not the guild's
+contract):
+
+```json
+{"type": "stream.delta", "job": "j_01H...", "text": "Hello"}
+{"type": "stream.delta", "job": "j_01H...", "reasoning": "…"}
+{"type": "stream.delta", "job": "j_01H...", "tool_call": {…}}
+{"type": "stream.done",  "job": "j_01H...", "finish_reason": "stop",
+ "usage_report": {"prompt_tokens": 91, "output_tokens": 40}}
+{"type": "stream.error", "job": "j_01H...", "code": "engine_error",
+ "message": "…"}
+```
+
+`usage_report` is the node's own count, **informational only**. The
+gateway counts tokens itself and is the metering authority — node
+reports are kept for audit, never used for credit.
+
+### job.cancel — guildhall → beadle
+
+```json
+{"type": "job.cancel", "job": "j_01H..."}
+```
+
+The client went away. The beadle aborts the engine request and emits
+nothing further for that job. Exactly one of `stream.done` /
+`stream.error` terminates a *successful* stream; a cancelled job needs
+neither — the gateway finalizes metering from what it relayed.
+
+## 6. Metering and credit (gateway-side semantics)
+
+Stated here because the protocol makes them enforceable:
+
+- **Delivery-based credit:** the gateway credits a node for output
+  that actually reached the client, from its own count.
+- **Self-dealing denial:** the gateway knows which member owns which
+  node; work served to yourself is metered and earns nothing.
+- **Throughput plausibility:** answers faster than the model-on-GPU
+  class allows are voided. This check reads the same stream events —
+  no extra protocol.
+- Signed receipts (requester + node) arrive with phase-2 direct P2P
+  transport, when the gateway stops being the relay. Reserved field:
+  `receipt.sig`.
+
+## 7. Errors
+
+Typed `error` messages, either direction: `unsupported_version`,
+`auth_failed`, `bad_message`, `model_unavailable`, `engine_error`,
+`overloaded`, `catalog_invalid`, `internal`. Session-level errors
+close the connection; job-level errors fail that job only.
+
+## 8. Reserved for later (implementations must ignore these fields)
+
+`spot` / `preempt` (phase-1 queue classes), `peer` (federation
+provenance), `receipt.sig`, `p2p` (phase-2 endpoint hints for direct
+client↔node transport), `seed` (swarm participation). The
+ignore-unknown-fields rule is the mechanism: v1 software must keep
+working when these appear.
+
+## Non-goals
+
+No job resumption across reconnects. No node↔node messages. No
+guildhall↔guildhall federation transport (peering is a separate
+contract). No weights transfer inside this protocol. No per-user
+state anywhere on the serving side — the token-utility boundary is a
+protocol invariant, not just a design preference.
