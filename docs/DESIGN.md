@@ -337,6 +337,39 @@ guild discipline:
   the engine may run as its own unprivileged user, separate from the
   agent's.
 
+### Development environment and builds
+
+**Nix is for makers; tarballs are for members.** No volunteer machine
+ ever needs Nix — artifacts stay plain, static, and checksummed, and
+ Nix/devenv lives entirely on the build side.
+
+- **devenv for the dev environment.** One declarative file: the Go
+  toolchain, pre-commit hooks, a **PostgreSQL service** for the
+  ledger, and `processes` for guildhall + beadle + a mock engine —
+  `devenv up` runs the entire phase-0 inner loop. The official
+  GitHub Actions integration reuses the same environment in CI, with
+  binary caching built in. (devenv 2.0's `machines` is a possible
+  future home for the guildhall VPS itself.)
+- **Go artifacts stay boring.** With the no-cgo rule,
+  cross-compiling the beadle and guildhall is plain `GOOS`/`GOARCH`
+  from Linux. Phase 0: `go build` in the devenv shell plus a
+  `sha256sum` + guild-key signature script; GoReleaser later, when
+  releases get frequent.
+- **Engines are built by Nix, pinned.** llama.cpp upstream maintains
+  its own `flake.nix` (CUDA-capable) and nixpkgs' `llama-cpp` has
+  `cudaSupport`; our requirement is a pinned build at *our* commit
+  (`fetchFromGitHub` at a fixed rev + override), per backend
+  (cpu/vulkan/cuda12; metal on a macOS runner; rocm later). The
+  derivation hash anchors `engine_build_min` and the signed
+  `SHA256SUMS`; cachix caches the heavy CUDA closures.
+- **Honest caveats:** CUDA-in-Nix builds are large and slow on first
+  run (cache them); the Metal engine needs a macOS builder; verify
+  the engine matrix at the pinned rev before trusting the pipeline —
+  make that the first CI job.
+- **Optional gift for NixOS friends:** a flake output
+  `packages.beadle` for a declarative install — convenience, never a
+  requirement.
+
 ### Node anatomy
 
 One beadle per *node*, not per model-serve — a hierarchy the protocol
