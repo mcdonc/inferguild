@@ -88,7 +88,7 @@ var wireCases = []struct {
 		&Capacity{
 			Envelope: env(TypeCapacity, "m_07H"),
 			State:    NodeStateActive,
-			GPU:      GPUReport{Name: "AMD Radeon 7900 XTX", Backend: "vulkan", VRAMTotalMB: 24564, VRAMFreeMB: 4100},
+			GPU:      GPUReport{Name: "AMD Radeon 7900 XTX", Backend: "vulkan", MemoryModel: MemoryModelDiscrete, VRAMTotalMB: 24564, VRAMFreeMB: 4100},
 			Bench:    map[string]float64{"qwen3-14b-q4_tok_s": 31},
 			Models:   []ModelSlot{{ID: "qwen3-14b-q4", Digest: "sha256:9f2c", SlotsFree: 2}},
 			Queue:    QueueReport{Depth: 1},
@@ -97,6 +97,7 @@ var wireCases = []struct {
 		`{"v":1,"type":"capacity","mid":"m_07H","ts":"2026-12-20T12:00:00Z",
 		  "state":"active",
 		  "gpu":{"name":"AMD Radeon 7900 XTX","backend":"vulkan",
+		         "memory_model":"discrete",
 		         "vram_total_mb":24564,"vram_free_mb":4100},
 		  "bench":{"qwen3-14b-q4_tok_s":31},
 		  "models":[{"id":"qwen3-14b-q4","digest":"sha256:9f2c","slots_free":2}],

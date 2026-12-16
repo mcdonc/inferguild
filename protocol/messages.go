@@ -36,6 +36,17 @@ const (
 	NodeStateDraining = "draining"
 )
 
+// GPU memory models (PROTOCOL.md §3, gpu.memory_model). Discrete is a
+// card with its own VRAM. Unified is a GPU without a pool of its own
+// (Apple): the OS grants it a share of system memory, and the VRAM
+// fields then report that allocation and its headroom, never
+// whole-system free RAM. Absent means discrete; a unified node MUST
+// send the field.
+const (
+	MemoryModelDiscrete = "discrete"
+	MemoryModelUnified  = "unified"
+)
+
 // Error codes (PROTOCOL.md §7). Session-level errors close the
 // connection; job-level errors fail that job only.
 const (
@@ -66,7 +77,7 @@ type DaemonReport struct {
 	Name    string `json:"name"`    // "beadle"
 	Version string `json:"version"` // daemon version, stamped at build
 	Engine  string `json:"engine"`  // e.g. "llama.cpp b1234"
-	OS      string `json:"os"`      // e.g. "linux"
+	OS      string `json:"os"`      // e.g. "linux", "darwin"
 }
 
 // Welcome is the guildhall's reply to an accepted hello (§1).
@@ -123,10 +134,12 @@ type Capacity struct {
 }
 
 // GPUReport is measured, vendor-neutral capability (§3): what the node
-// is, not what its nameplate says.
+// is, not what its nameplate says. MemoryModel says what the VRAM
+// fields mean — see the MemoryModel* constants.
 type GPUReport struct {
 	Name        string `json:"name"`
-	Backend     string `json:"backend"` // cpu | vulkan | cuda12 | metal | rocm
+	Backend     string `json:"backend"`      // cpu | vulkan | cuda12 | metal | rocm
+	MemoryModel string `json:"memory_model"` // MemoryModelDiscrete | MemoryModelUnified; absent = discrete
 	VRAMTotalMB int    `json:"vram_total_mb"`
 	VRAMFreeMB  int    `json:"vram_free_mb"`
 }

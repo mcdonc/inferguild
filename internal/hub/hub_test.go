@@ -264,7 +264,7 @@ func testCapacity(state string) *protocol.Capacity {
 			MID: "m_c2", TS: time.Now().UTC(),
 		},
 		State: state,
-		GPU:   protocol.GPUReport{Name: "Test GPU", Backend: "cpu", VRAMTotalMB: 100, VRAMFreeMB: 50},
+		GPU:   protocol.GPUReport{Name: "Test GPU", Backend: "cpu", MemoryModel: protocol.MemoryModelDiscrete, VRAMTotalMB: 100, VRAMFreeMB: 50},
 		Bench: map[string]float64{"m-q4_tok_s": 31},
 		Models: []protocol.ModelSlot{
 			{ID: "m-q4", Digest: "sha256:ab", SlotsFree: 2},
