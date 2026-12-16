@@ -4,7 +4,9 @@ This is the wire contract between a **beadle** (the node agent) and a
 **guildhall** (the guild's server). It is deliberately
 language-agnostic: either side may be rewritten without the other
 noticing, so long as the versioning rules below are honored. The
-protocol is the commitment; the implementations are disposable.
+initial reference implementation is Go; this contract stays
+language-agnostic so any port remains possible. The protocol is the
+commitment; the implementations are disposable.
 
 Conventions:
 

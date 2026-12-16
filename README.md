@@ -115,7 +115,7 @@ The full threat table, the disclosure ladder, and the deferred pieces:
 
 ## Plan
 
-- **Phase 0 — the spike:** a few weekends of code — guildhall, beadle,
+- **Phase 0 — the spike:** a few weekends of Go — guildhall, beadle,
   and the ledger. 5–20 friends, two or three models, manual trust.
   [The checklist.](https://github.com/mcdonc/inferguild/issues/1)
 - **Phase 1:** hardening — trust tiers, spot checks, torrent

@@ -664,9 +664,12 @@ ignore them, exactly as designed.
 
 ## Roadmap
 
-- **Phase 0 — the spike (weeks):** a fresh build (implementation
-  language deferred — the protocol is the commitment; see issue #1) —
-  **guildhall and beadle from the first commit, in our own
+- **Phase 0 — the spike (weeks):** a fresh **Go** build — decided:
+  the beadle's single-static-binary distribution, the cross-platform
+  backend bundles, and the aisathome reference stack all point one
+  way; `docs/PROTOCOL.md` remains the portability guarantee for any
+  future port — **guildhall and
+  beadle from the first commit, in our own
   vocabulary** — nodes run
   llama.cpp and dial out to the guildhall over WebSocket/TLS (no VPN
   overlay, no open ports), one OpenAI-compatible endpoint plus
