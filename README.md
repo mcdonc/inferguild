@@ -347,7 +347,7 @@ settlement.
 | -------------- | ------------------------------------------- |
 | beadle         | the node agent binary                       |
 | guildhall      | the control plane                           |
-| groats         | credit units (mutual credit, spend-into-debt) |
+| groats         | credit units (mutual credit, spend-into-debt); from the fourpenny coin — "the big penny" that became the byword for a trifle |
 | floor          | per-member credit limit, set by the moot    |
 | Book of Rates  | the model catalog and price list            |
 | sharpened      | a cheating node (doctored goods)            |
