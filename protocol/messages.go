@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -205,15 +206,21 @@ type JobStart struct {
 
 // ChatRequest is the OpenAI chat-completions body the beadle maps onto
 // the local engine (§5). The doc says request IS the client's body —
-// so unknown fields are preserved on decode and re-emitted on encode
+// so fields this package does not interpret are preserved on decode
+// and re-emitted on encode, at the top level and inside messages[]
 // (custom JSON below): "receivers MUST ignore unknown fields" must not
 // become "relays drop them". The known sampling parameters are
-// pointers so an absent field stays absent — fabricating temperature=0
-// on relay would change engine behavior. The gateway resolved the
-// body's model to a catalog ID before dispatch, so there is
-// deliberately no model field here.
+// pointers so an absent field stays absent — fabricating
+// temperature=0 on relay would change engine behavior. The gateway
+// resolved the body's model to a catalog ID before dispatch, so there
+// is deliberately no model field here.
+//
+// Known keys are matched case-insensitively (encoding/json's own
+// rule) and re-emitted in canonical lowercase: a client that sent
+// "Temperature" gets a normalized key, never a duplicate. An empty
+// messages list is not a valid request; it relays as absent.
 type ChatRequest struct {
-	Messages    []ChatMessage `json:"messages"`
+	Messages    []ChatMessage `json:"messages,omitempty"`
 	Temperature *float64      `json:"temperature,omitempty"`
 	MaxTokens   *int          `json:"max_tokens,omitempty"`
 	Stream      *bool         `json:"stream,omitempty"`
@@ -223,8 +230,9 @@ type ChatRequest struct {
 	unknown map[string]json.RawMessage `json:"-"`
 }
 
-// knownRequestFields is the set ChatRequest interprets itself;
-// everything else in the body lands in unknown.
+// knownRequestFields is the set ChatRequest interprets itself (keys
+// matched case-insensitively); everything else in the body lands in
+// unknown.
 var knownRequestFields = map[string]bool{
 	"messages": true, "temperature": true, "max_tokens": true, "stream": true,
 }
@@ -237,17 +245,11 @@ func (r *ChatRequest) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*r = ChatRequest(p)
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(b, &fields); err != nil {
+	unknown, err := splitUnknown(b, knownRequestFields)
+	if err != nil {
 		return err
 	}
-	for name := range knownRequestFields {
-		delete(fields, name)
-	}
-	if len(fields) == 0 {
-		fields = nil // absent and empty must compare equal
-	}
-	r.unknown = fields
+	r.unknown = unknown
 	return nil
 }
 
@@ -258,25 +260,83 @@ func (r ChatRequest) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(r.unknown) == 0 {
+	return mergeUnknown(b, r.unknown)
+}
+
+// ChatMessage is one entry of the request's message list. Content is
+// raw JSON: text in phase 0, multimodal arrays pass through for the
+// engine mapping to handle. Uninterpreted fields — tool_calls, name,
+// tool_call_id, … — are preserved and re-emitted like ChatRequest's.
+type ChatMessage struct {
+	Role    string          `json:"role,omitempty"`
+	Content json.RawMessage `json:"content,omitempty"`
+
+	unknown map[string]json.RawMessage `json:"-"`
+}
+
+var knownMessageFields = map[string]bool{"role": true, "content": true}
+
+// UnmarshalJSON decodes the known fields and captures the rest.
+func (m *ChatMessage) UnmarshalJSON(b []byte) error {
+	type plain ChatMessage
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*m = ChatMessage(p)
+	unknown, err := splitUnknown(b, knownMessageFields)
+	if err != nil {
+		return err
+	}
+	m.unknown = unknown
+	return nil
+}
+
+// MarshalJSON emits the known fields plus the preserved unknown ones.
+func (m ChatMessage) MarshalJSON() ([]byte, error) {
+	type plain ChatMessage
+	b, err := json.Marshal(plain(m))
+	if err != nil {
+		return nil, err
+	}
+	return mergeUnknown(b, m.unknown)
+}
+
+// splitUnknown returns every field of the JSON object b whose
+// lowercase name is not in known, verbatim. Keys matching known
+// fields case-insensitively belong to the known side — encoding/
+// json's own matching rule — so they never survive into the unknown
+// set and cannot duplicate on re-encode.
+func splitUnknown(b []byte, known map[string]bool) (map[string]json.RawMessage, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return nil, err
+	}
+	for name := range fields {
+		if known[strings.ToLower(name)] {
+			delete(fields, name)
+		}
+	}
+	if len(fields) == 0 {
+		return nil, nil // absent and empty must compare equal
+	}
+	return fields, nil
+}
+
+// mergeUnknown re-emits the fields captured by splitUnknown
+// alongside the encoded known ones.
+func mergeUnknown(b []byte, unknown map[string]json.RawMessage) ([]byte, error) {
+	if len(unknown) == 0 {
 		return b, nil
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(b, &fields); err != nil {
 		return nil, err
 	}
-	for name, v := range r.unknown {
+	for name, v := range unknown {
 		fields[name] = v
 	}
 	return json.Marshal(fields)
-}
-
-// ChatMessage is one entry of the request's message list. Content is
-// raw JSON: text in phase 0, multimodal arrays pass through for the
-// engine mapping to handle.
-type ChatMessage struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
 }
 
 // JobReject declines a job.start (§5): a race with the node's own

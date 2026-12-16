@@ -73,12 +73,18 @@ type Unknown struct {
 // types) or silently field-stripped (a struct labeled with the wrong
 // known type decodes with every field lost) — send errors with no
 // downstream symptom — so they are caught here at the sender instead.
-// A decoded *Unknown re-marshals its original frame verbatim; a
-// hand-built one is envelope-only.
+// A decoded *Unknown re-emits its original frame verbatim — fidelity
+// over validation: a relay forwards frames of a protocol version this
+// build does not speak, too (version policy is the session layer's
+// call, not a relay's). A hand-built Unknown is envelope-only and
+// fully checked.
 func Marshal(m Message) ([]byte, error) {
-	b, err := frameBytes(m)
+	if u, ok := m.(*Unknown); ok && len(u.Frame) > 0 {
+		return forwardFrame(u)
+	}
+	b, err := json.Marshal(m)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("protocol: encode: %w", err)
 	}
 	var env Envelope
 	if err := json.Unmarshal(b, &env); err != nil {
@@ -93,18 +99,20 @@ func Marshal(m Message) ([]byte, error) {
 	return b, nil
 }
 
-// frameBytes returns the bytes to send for m: an Unknown decoded from
-// a real frame forwards it verbatim; everything else encodes through
-// encoding/json.
-func frameBytes(m Message) ([]byte, error) {
-	if u, ok := m.(*Unknown); ok && len(u.Frame) > 0 {
-		return u.Frame, nil
+// forwardFrame re-emits a decoded frame's original bytes. The
+// envelope is not re-validated — the bytes are not this build's to
+// rewrite — but the label check stands: a frame whose type this build
+// knows would not have decoded to Unknown. The bytes are copied, so
+// the caller cannot corrupt the message by mutating the result.
+func forwardFrame(u *Unknown) ([]byte, error) {
+	var env Envelope
+	if err := json.Unmarshal(u.Frame, &env); err != nil {
+		return nil, fmt.Errorf("protocol: frame is not a message: %w", err)
 	}
-	b, err := json.Marshal(m)
-	if err != nil {
-		return nil, fmt.Errorf("protocol: encode: %w", err)
+	if err := checkLabel(u, env); err != nil {
+		return nil, err
 	}
-	return b, nil
+	return append([]byte(nil), u.Frame...), nil
 }
 
 // checkEnvelope enforces the fields every frame carries.

@@ -314,7 +314,7 @@ func TestRegistryComplete(t *testing.T) {
 				if !ok || lit.Kind != token.STRING {
 					t.Fatalf("test bug — Type const %s is not a string literal", name.Name)
 				}
-				wireNames[strings.Trim(lit.Value, "\"%")] = true
+				wireNames[strings.Trim(lit.Value, "\"")] = true
 			}
 		}
 	}
@@ -336,11 +336,14 @@ func TestRegistryComplete(t *testing.T) {
 // TestChatRequestPassthrough: request is the client's OpenAI body
 // relayed verbatim (§5) — unknown sampling parameters survive decode
 // and re-encode, absent known parameters stay absent (no fabricated
-// temperature=0), and multimodal content arrays pass through.
+// temperature=0 or messages:null), and multimodal content arrays and
+// uninterpreted message fields (tool_calls, name) pass through.
 func TestChatRequestPassthrough(t *testing.T) {
 	in := `{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
 		 "job":"j_1","model":"q","tier":"open",
-		 "request":{"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],
+		 "request":{"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]},
+		                          {"role":"assistant","content":"hello",
+		                           "tool_calls":[{"id":"c1"}],"name":"alice"}],
 		            "max_tokens":100,"top_p":0.9,"seed":7}}`
 	m, err := Decode([]byte(in))
 	if err != nil {
@@ -358,6 +361,13 @@ func TestChatRequestPassthrough(t *testing.T) {
 	}
 	if len(js.Request.unknown) != 2 || js.Request.unknown["top_p"] == nil || js.Request.unknown["seed"] == nil {
 		t.Fatalf("unknown fields not captured: %v", js.Request.unknown)
+	}
+	if len(js.Request.Messages) != 2 {
+		t.Fatalf("messages: %v", js.Request.Messages)
+	}
+	msg := js.Request.Messages[1]
+	if len(msg.unknown) != 2 || msg.unknown["tool_calls"] == nil || msg.unknown["name"] == nil {
+		t.Fatalf("message unknown fields not captured: %v", msg.unknown)
 	}
 
 	b, err := Marshal(js)
@@ -380,6 +390,10 @@ func TestChatRequestPassthrough(t *testing.T) {
 	if content[0].(map[string]any)["text"] != "hi" {
 		t.Fatalf("multimodal content mangled: %s", b)
 	}
+	assistant := msgs[1].(map[string]any)
+	if assistant["name"] != "alice" || assistant["tool_calls"] == nil {
+		t.Fatalf("message fields dropped on relay: %s", b)
+	}
 
 	// And the relayed frame decodes back to the same message.
 	got, err := Decode(b)
@@ -388,5 +402,46 @@ func TestChatRequestPassthrough(t *testing.T) {
 	}
 	if !reflect.DeepEqual(js, got) {
 		t.Fatalf("round trip mismatch:\n got: %#v\nwant: %#v", got, js)
+	}
+}
+
+// TestChatRequestCaseVariantKeys: a body with a case-variant known key
+// ("Temperature") decodes into the known field — encoding/json's own
+// case-insensitive rule — and re-emits as one canonical lowercase key,
+// never as a duplicate. An absent messages list stays absent.
+func TestChatRequestCaseVariantKeys(t *testing.T) {
+	m, err := Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+		 "job":"j_1","model":"q","tier":"open",
+		 "request":{"Temperature":0.7,"max_tokens":100}}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js, ok := m.(*JobStart)
+	if !ok {
+		t.Fatalf("decoded to %T, want *JobStart", m)
+	}
+	if js.Request.Temperature == nil || *js.Request.Temperature != 0.7 {
+		t.Fatalf("case-variant key not decoded: %v", js.Request.Temperature)
+	}
+	if js.Request.unknown != nil {
+		t.Fatalf("case-variant key survived into unknown: %v", js.Request.unknown)
+	}
+	b, err := Marshal(js)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	var relay map[string]any
+	if err := json.Unmarshal(b, &relay); err != nil {
+		t.Fatalf("marshaled frame is not JSON: %v", err)
+	}
+	req := relay["request"].(map[string]any)
+	if req["temperature"] != 0.7 {
+		t.Fatalf("canonical key wrong: %s", b)
+	}
+	if _, ok := req["Temperature"]; ok {
+		t.Fatalf("duplicate case-variant key on relay: %s", b)
+	}
+	if _, ok := req["messages"]; ok {
+		t.Fatalf("absent messages fabricated on relay: %s", b)
 	}
 }

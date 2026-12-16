@@ -263,7 +263,8 @@ func TestRoundTrip(t *testing.T) {
 
 // TestRoundTripUnknown: an unknown frame survives Decode → Marshal →
 // Decode with its payload verbatim — a relay can forward what it does
-// not understand.
+// not understand, including frames of a protocol version this build
+// does not speak.
 func TestRoundTripUnknown(t *testing.T) {
 	frame := []byte(`{"v":1,"type":"model.load","mid":"m_18H","ts":"2026-12-20T12:00:00Z","model":"qwen3-14b-q4"}`)
 	m, err := Decode(frame)
@@ -290,5 +291,20 @@ func TestRoundTripUnknown(t *testing.T) {
 	}
 	if !reflect.DeepEqual(m, got) {
 		t.Fatalf("round trip mismatch:\n got: %#v\nwant: %#v", got, m)
+	}
+
+	// A future-version frame forwards verbatim too — version policy
+	// is the session layer's call, not a relay's.
+	future := []byte(`{"v":2,"type":"peer","mid":"m_19H","ts":"2026-12-20T12:00:00Z"}`)
+	m2, err := Decode(future)
+	if err != nil {
+		t.Fatalf("Decode future version: %v", err)
+	}
+	b2, err := Marshal(m2)
+	if err != nil {
+		t.Fatalf("Marshal future version: %v", err)
+	}
+	if string(b2) != string(future) {
+		t.Fatalf("future-version frame not forwarded verbatim:\n got: %s\nwant: %s", b2, future)
 	}
 }
