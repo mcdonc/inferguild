@@ -1,18 +1,25 @@
 # golangci-lint — the consolidation home for linting as code lands (#2+).
-# Currently enabled: duplicate-code detection only.
+# Enabled: duplicate-code detection and the file-length cap (#9).
 #
-# Scope decision (issue #3): the auditability gates run on *runtime
-# code only* — test files are excluded for both dupl (here) and the
-# gocyclo pre-commit hook. Test duplication and nesting are often
-# deliberate: table-driven cases, parallel positive/negative paths,
-# and the auditability argument that justifies the gates doesn't
-# apply the same way to tests.
+# Scope decision (issue #3): dupl and the gocyclo pre-commit hook run on
+# *runtime code only* — test files are excluded from both. Test
+# duplication and nesting are often deliberate: table-driven cases,
+# parallel positive/negative paths, and the auditability argument that
+# justifies those gates doesn't apply the same way to tests.
+#
+# Scope decision (issue #9): the file-length cap applies to test files
+# too. Length is a readability gate, not a nesting or duplication gate —
+# a 1000-line test file wants splitting as much as runtime code does.
+# The limit is 1000 because the golangci-lint team benchmarked filen's
+# original 500-line default across real projects and found it too
+# small (golangci-lint PR #5081).
 version: "2"
 
 linters:
   default: none
   enable:
     - dupl
+    - revive
 
   settings:
     dupl:
@@ -22,6 +29,13 @@ linters:
       # #2 lands, add a path exclusion for protocol/ rather than
       # raising the threshold.
       threshold: 100
+    revive:
+      # Exactly one rule — a non-empty rules list runs only the listed
+      # rules, so no other revive diagnostics appear.
+      rules:
+        - name: file-length-limit
+          arguments:
+            - max: 1000
 
   exclusions:
     rules:
