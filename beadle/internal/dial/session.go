@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -15,8 +16,8 @@ import (
 // session is one guildhall connection from dial to close. The
 // handshake's outcome decides Run's backoff bookkeeping (connect
 // reports whether steady state was reached), and the loops after it
-// — capacity, ping, read — all stop on the session context, which
-// cleanup cancels exactly once per session.
+// — capacity, ping, read, drain watch — all stop on the session
+// context, which cleanup cancels exactly once per session.
 type session struct {
 	d         *Dialer
 	conn      *websocket.Conn
@@ -28,6 +29,15 @@ type session struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	closeOnce sync.Once
+
+	// Job state. draining flips on Drain (§1.5): every advertisement
+	// after it says draining, every job.start is rejected. jobs maps a
+	// job id to its cancel; inflight counts running handlers, which
+	// Drain waits on (bounded by Config.DrainWait).
+	draining atomic.Bool
+	jobsMu   sync.Mutex
+	jobs     map[string]context.CancelFunc
+	inflight sync.WaitGroup
 }
 
 // errLinked marks a session that ended because the §2 device flow
@@ -69,7 +79,7 @@ func (d *Dialer) connect(ctx context.Context) (ran bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	s := &session{d: d, conn: conn}
+	s := &session{d: d, conn: conn, jobs: make(map[string]context.CancelFunc)}
 	s.ctx, s.cancel = context.WithCancel(dctx)
 	defer s.cleanup()
 	ran, err = s.run() // both are this function's named returns
@@ -121,6 +131,7 @@ func (s *session) run() (handshakeOK bool, err error) {
 		"heartbeat_s", s.heartbeat)
 	go s.capacityLoop()
 	go s.pingLoop()
+	go s.drainWatch()
 	return true, s.readLoop()
 }
 
@@ -307,10 +318,9 @@ func (s *session) decodeWelcome(typ websocket.MessageType, b []byte) error {
 // the guildhall's pings underneath this loop (§1.4's node side of
 // liveness, by construction: a beadle that reads is a beadle that
 // pongs). Bad frames and unknown types are logged, not fatal — the
-// ignore rule (Conventions: Forward compatibility) — and job.*,
-// stream.*, and catalog.update frames wait for their subissues.
-// The loop returns when the connection dies, which is Run's signal
-// to redial.
+// ignore rule (Conventions: Forward compatibility). The loop
+// returns when the connection dies, which is Run's signal to
+// redial.
 func (s *session) readLoop() error {
 	for {
 		typ, b, err := s.conn.Read(s.ctx)
@@ -337,18 +347,22 @@ func (s *session) readLoop() error {
 	}
 }
 
-// handle dispatches one decoded guildhall frame. Phase 0 ignores
-// everything — unknown types per the forward-compatibility rule,
-// known-but-unhandled types (job.*, stream.*, catalog.update) until
-// their subissues — but an error frame gets a log line: a
-// session-level error precedes the close that follows it, and the
-// code is the operator's clue. The linking session's frames are the
-// §2 half: a re-minted pending (the old code expired) re-displays,
-// and link.granted stores the identity and ends the session.
+// handle dispatches one decoded guildhall frame. job.start and
+// job.cancel are the job path (§5). The linking session's frames
+// are the §2 half: a re-minted pending (the old code expired)
+// re-displays, and link.granted stores the identity and ends the
+// session. Everything else — unknown types per the
+// forward-compatibility rule, catalog.update until its subissue —
+// is logged at most: a session-level error frame precedes the close
+// that follows it, and the code is the operator's clue.
 func (s *session) handle(msg protocol.Message) {
 	switch m := msg.(type) {
 	case *protocol.Error:
 		s.d.log.Warn("guildhall error", "code", m.Code, "message", m.Message)
+	case *protocol.JobStart:
+		s.startJob(m)
+	case *protocol.JobCancel:
+		s.cancelJob(m.Job)
 	case *protocol.CatalogUpdate:
 		s.d.log.Debug("catalog update received; catalog subissue owns it",
 			"catalog_version", m.CatalogVersion)
@@ -398,6 +412,123 @@ func (s *session) linkGranted(m *protocol.LinkGranted) {
 	s.cancel()
 }
 
+// startJob runs one job on its own goroutine (§5): the handler gets
+// a context canceled by job.cancel and by session death, and emits
+// stream.* frames the session stamps and sends. A beadle that is
+// draining — or was never wired with a Jobs handler — rejects the
+// job instead; job-level, never session-level (§7).
+func (s *session) startJob(job *protocol.JobStart) {
+	if reason := s.rejectReason(); reason != "" {
+		s.sendStamped(&protocol.JobReject{Job: job.Job, Reason: reason})
+		return
+	}
+	jctx, cancel := context.WithCancel(s.ctx)
+	s.jobsMu.Lock()
+	s.jobs[job.Job] = cancel
+	s.jobsMu.Unlock()
+	s.inflight.Add(1)
+	go func() {
+		defer s.inflight.Done()
+		defer func() {
+			s.jobsMu.Lock()
+			delete(s.jobs, job.Job)
+			s.jobsMu.Unlock()
+		}()
+		s.d.cfg.Jobs(jctx, job, func(m protocol.Message) {
+			if err := s.sendStamped(m); err != nil {
+				s.d.log.Debug("job event send failed",
+					"job", job.Job, "err", err)
+			}
+		})
+	}()
+}
+
+// rejectReason is why a job.start cannot run here: "draining" (§1.5,
+// the shutdown path) or "unwired" (no Jobs handler configured — the
+// same honesty as daemon.engine's "unwired"). Empty means run it.
+func (s *session) rejectReason() string {
+	if s.draining.Load() {
+		return "draining"
+	}
+	if s.d.cfg.Jobs == nil {
+		return "unwired"
+	}
+	return ""
+}
+
+// cancelJob aborts one job: the handler's context ends, the engine
+// request aborts, and nothing further is emitted (§5).
+func (s *session) cancelJob(jobID string) {
+	s.jobsMu.Lock()
+	cancel, ok := s.jobs[jobID]
+	if ok {
+		delete(s.jobs, jobID)
+	}
+	s.jobsMu.Unlock()
+	if ok {
+		cancel()
+	}
+}
+
+// sendStamped stamps one emitted job frame with its envelope (mid,
+// ts — the session's, per sender) and sends it. The handler builds
+// the message and its fields; only the envelope is the session's to
+// fill (the advertise pattern). The type switch is the whole set a
+// Jobs handler may emit.
+func (s *session) sendStamped(m protocol.Message) error {
+	env := protocol.Envelope{
+		V:   protocol.Version,
+		MID: s.d.nextMID(),
+		TS:  s.d.cfg.Now().UTC(),
+	}
+	switch v := m.(type) {
+	case *protocol.StreamDelta:
+		env.Type = protocol.TypeStreamDelta
+		v.Envelope = env
+	case *protocol.StreamDone:
+		env.Type = protocol.TypeStreamDone
+		v.Envelope = env
+	case *protocol.StreamError:
+		env.Type = protocol.TypeStreamError
+		v.Envelope = env
+	case *protocol.JobReject:
+		env.Type = protocol.TypeJobReject
+		v.Envelope = env
+	default:
+		return fmt.Errorf("dial: job handler emitted %T; want stream.* or job.reject", m)
+	}
+	return s.send(m)
+}
+
+// drainWatch watches for Drain (§1.5). On the signal: flip to
+// draining, advertise it once immediately (§1.3's on-change half —
+// the cadence loop alone can wait a full heartbeat to say it), wait
+// (bounded) for in-flight jobs, then end the session. Run sees the
+// drained dialer and returns instead of redialing.
+func (s *session) drainWatch() {
+	select {
+	case <-s.ctx.Done():
+		return
+	case <-s.d.drainCh:
+	}
+	s.draining.Store(true)
+	s.advertise()
+	finished := make(chan struct{})
+	go func() {
+		s.inflight.Wait()
+		close(finished)
+	}()
+	timer := time.NewTimer(s.d.cfg.DrainWait)
+	defer timer.Stop()
+	select {
+	case <-finished:
+	case <-timer.C:
+		s.d.log.Warn("drain timed out with jobs in flight; closing",
+			"node_id", s.d.cfg.NodeID)
+	}
+	s.cancel()
+}
+
 // capacityLoop is §3's cadence: one advertisement immediately after
 // welcome — the registry's state and last-seen start with it — then
 // one every heartbeat_s, plus one per Notify poke (§1.3's "and on
@@ -427,7 +558,9 @@ func (s *session) capacityLoop() {
 // mutated, and two ticks never share a mid. A nil return is skipped
 // with a log line: the callback is pluggable, and a crash in the
 // capacity goroutine would kill the process — the same reason
-// decodeWelcome bounds the wire's heartbeat_s.
+// decodeWelcome bounds the wire's heartbeat_s. Draining overrides
+// the advertised state (§1.5): a node that is shutting down says
+// so, whatever the underlying callback claims.
 func (s *session) advertise() {
 	c := s.d.cfg.Capacity()
 	if c == nil {
@@ -436,6 +569,9 @@ func (s *session) advertise() {
 		return
 	}
 	frame := *c
+	if s.draining.Load() {
+		frame.State = protocol.NodeStateDraining
+	}
 	frame.Envelope = protocol.Envelope{
 		V:    protocol.Version,
 		Type: protocol.TypeCapacity,

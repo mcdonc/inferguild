@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -16,7 +17,9 @@ import (
 // Defaults from PROTOCOL.md: reconnect backoff 1s → 30s, forever
 // (Conventions: Transport), welcome within 10s of hello (§1 — the
 // guildhall's own handshake timeout mirrored back at it), pings
-// every 20s (§1.4's cadence, applied outbound — see doc.go).
+// every 20s (§1.4's cadence, applied outbound — see doc.go). The
+// drain wait bounds §1.5's "finishes in-flight jobs": a job that
+// cannot finish in 10s is abandoned, not waited out forever.
 const (
 	DefaultMinBackoff   = 1 * time.Second
 	DefaultMaxBackoff   = 30 * time.Second
@@ -28,6 +31,10 @@ const (
 	// approval shows up promptly, rarely enough that a slow human
 	// does not generate traffic. Inject LinkPollInterval for tests.
 	DefaultLinkPollInterval = 2 * time.Second
+
+	// DefaultDrainWait bounds §1.5's "finishes in-flight jobs": a job
+	// that cannot finish in 10s is abandoned, not waited out forever.
+	DefaultDrainWait = 10 * time.Second
 )
 
 // maxHeartbeatS bounds the wire's heartbeat_s before it reaches the
@@ -63,6 +70,17 @@ const maxHeartbeatS = 86400
 // OnLinkPending displays the code and URL a member must approve
 // (called from the session goroutine; a nil callback logs the code
 // and URL at Info — they are human-facing, not secrets).
+//
+// Jobs executes one job.start: it runs on its own goroutine with a
+// context canceled by job.cancel and by session death — a
+// generation whose guildhall link is gone is abandoned (§1.4) and
+// the engine request aborted with it. It emits stream.* messages
+// minus their envelope; the session stamps mid/ts on send (the
+// Capacity pattern). Nil rejects every job with reason "unwired" —
+// the phase-0 honesty of a beadle without an engine.
+//
+// DrainWait bounds §1.5's draining shutdown: how long Drain lets
+// in-flight jobs finish before the session closes anyway.
 type Config struct {
 	URL              string                            // ws://<guildhall>/node
 	NodeID           string                            // hello's node_id (manual mode)
@@ -70,8 +88,10 @@ type Config struct {
 	Credentials      Credentials                       // node identity; nil = NodeID/Token pair
 	Daemon           protocol.DaemonReport             // hello's inventory
 	Capacity         func() *protocol.Capacity         // advertisement content; default stub
+	Jobs             func(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message))
 	OnLinkPending    func(code, url string)            // display the §2 approval URL
 	LinkPollInterval time.Duration                     // §2 poll cadence; default 2s
+	DrainWait        time.Duration                     // Drain's in-flight bound; default 10s
 	MinBackoff       time.Duration                     // first retry delay; default 1s
 	MaxBackoff       time.Duration                     // retry cap; default 30s
 	Jitter           func(time.Duration) time.Duration // full jitter by default
@@ -81,11 +101,14 @@ type Config struct {
 	PingTimeout      time.Duration                     // per-ping pong deadline; default PingInterval
 	MaxMisses        int                               // consecutive missed pings before redial; default 3
 	Now              func() time.Time                  // clock; default time.Now
-	Log              *slog.Logger                      // default: discard (main installs one)
+	Log          *slog.Logger                      // default: discard (main installs one)
 }
 
 // setDefaults completes the zero fields.
 func (c *Config) setDefaults() {
+	if c.DrainWait <= 0 {
+		c.DrainWait = DefaultDrainWait
+	}
 	if c.MinBackoff <= 0 {
 		c.MinBackoff = DefaultMinBackoff
 	}
@@ -128,22 +151,27 @@ func (c *Config) setDefaults() {
 
 // Dialer maintains one guildhall connection: dial, hello (or the §2
 // linking flow when no identity is stored), capacity on the
-// heartbeat and on change (Notify), and reconnect with backoff
-// until the context is cancelled. Create with New; run with Run.
+// heartbeat and on change (Notify), jobs as the guildhall routes
+// them, and reconnect with backoff until the context is cancelled
+// or Drain is called. Create with New; run with Run; drain with
+// Drain; notify with Notify.
 type Dialer struct {
 	cfg   Config
 	log   *slog.Logger
 	creds Credentials // resolved in New: Config.Credentials, or Static over NodeID/Token
 
-	seq  atomic.Int64  // message ids for frames this dialer sends
-	poke chan struct{} // Notify's handoff to the live session's capacity loop
+	seq       atomic.Int64  // message ids for frames this dialer sends
+	poke      chan struct{} // Notify's handoff to the live session's capacity loop
+	drainCh   chan struct{} // Drain's handoff: closed once, watched by every session
+	drainOnce sync.Once
 }
 
-// New builds a Dialer, completing cfg's zero fields with the
+// New builds a Dialer, completing cfg's zero values with the
 // PROTOCOL.md-derived defaults.
 func New(cfg Config) *Dialer {
 	cfg.setDefaults()
-	d := &Dialer{cfg: cfg, log: cfg.Log, poke: make(chan struct{}, 1)}
+	d := &Dialer{cfg: cfg, log: cfg.Log,
+		poke: make(chan struct{}, 1), drainCh: make(chan struct{})}
 	if cfg.Credentials != nil {
 		d.creds = cfg.Credentials
 	} else {
@@ -178,6 +206,27 @@ func (d *Dialer) nodeID() string {
 		return id
 	}
 	return "(linking)"
+}
+
+// Drain asks for a draining shutdown (§1.5): the live session
+// advertises state draining — one immediate advertisement (§1.3's
+// on-change half) and every cadence tick after — rejects new
+// job.start frames, waits up to Config.DrainWait for in-flight jobs
+// to finish, then closes. Run returns nil after the session ends
+// instead of redialing; called between sessions, it just stops the
+// redial loop. Idempotent.
+func (d *Dialer) Drain() {
+	d.drainOnce.Do(func() { close(d.drainCh) })
+}
+
+// drained reports whether Drain has been called.
+func (d *Dialer) drained() bool {
+	select {
+	case <-d.drainCh:
+		return true
+	default:
+		return false
+	}
 }
 
 // Run connects and stays connected until ctx is done, redialing
@@ -216,7 +265,17 @@ func (d *Dialer) Run(ctx context.Context) error {
 
 	failures := 0
 	for {
+		if d.drained() {
+			// Drain while disconnected (or mid-backoff): nothing to
+			// drain, nothing to advertise — just stop.
+			return nil
+		}
 		ran, err := d.connect(ctx)
+		if d.drained() {
+			// The session drained itself out on Drain's signal — the
+			// clean §1.5 exit, not an outage.
+			return nil
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -249,6 +308,8 @@ func (d *Dialer) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-d.drainCh:
+			return nil
 		case <-time.After(wait):
 		}
 	}
