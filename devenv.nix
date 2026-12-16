@@ -62,11 +62,23 @@
     gocyclo = {
       enable = true;
       name = "gocyclo";
-      description = "Cyclomatic complexity gate (fail over 15)";
+      description = "Cyclomatic complexity gate (fail over 15, runtime code only)";
       entry = "${pkgs.writeShellScript "gocyclo-hook" ''
-        out=$(${pkgs.gocyclo}/bin/gocyclo -over 15 "$@")
+        # Runtime code only: table-driven tests legitimately nest
+        # (cases × subtests × branches), so _test.go is out of scope.
+        declare -a runtime=()
+        for f in "$@"; do
+          case "$f" in
+            *_test.go) ;;
+            *) runtime+=("$f") ;;
+          esac
+        done
+        if [ ''${#runtime[@]} -eq 0 ]; then
+          exit 0
+        fi
+        out=$(${pkgs.gocyclo}/bin/gocyclo -over 15 "''${runtime[@]}")
         if [ -n "$out" ]; then
-          echo "gocyclo: functions over complexity 15:"
+          echo "gocyclo: runtime functions over complexity 15:"
           echo "$out"
           exit 1
         fi

@@ -1,10 +1,11 @@
 # golangci-lint — the consolidation home for linting as code lands (#2+).
 # Currently enabled: duplicate-code detection only.
 #
-# Scope decision (issue #3): dupl runs on *runtime code only* — test
-# files are excluded. Test duplication is often deliberate
-# (table-driven cases, parallel positive/negative paths), and the
-# auditability argument that justifies the complexity gate doesn't
+# Scope decision (issue #3): the auditability gates run on *runtime
+# code only* — test files are excluded for both dupl (here) and the
+# gocyclo pre-commit hook. Test duplication and nesting are often
+# deliberate: table-driven cases, parallel positive/negative paths,
+# and the auditability argument that justifies the gates doesn't
 # apply the same way to tests.
 version: "2"
 
