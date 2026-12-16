@@ -35,7 +35,7 @@ go. That limit is your fairness line.
 One command:
 
 ```
-curl -fsSL https://guildhall.example/join.sh | sh
+curl -fsSL https://guildhall.example/beadle.sh | sh
 ```
 
 The installer does the rest, checking with you before each step:

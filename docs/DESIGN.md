@@ -248,7 +248,7 @@ backend**:
 | `metal` | beadle + llama-server (Metal) | Apple (unified-memory Macs are excellent nodes) |
 | `cpu` | beadle + llama-server (CPU) | the moderation/embedding tier |
 
-The installer (`curl -fsSL https://guildhall.example/join.sh | sh`)
+The installer (`curl -fsSL https://guildhall.example/beadle.sh | sh`)
 prints what it will do and asks first, then:
 
 - **Detects hardware through the API it will actually run on.**
