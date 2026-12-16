@@ -19,3 +19,13 @@
 // Tokens are bearer secrets: never logged, never echoed (pinned by
 // tests).
 package hub
+
+//
+// The package lives at the repository root's internal/ tree (moved
+// from guildhall/internal/hub by issue #12): Go's internal rule would
+// otherwise forbid the beadle's acceptance tests from importing it,
+// and the phase-0 contract they pin — a real hub and a real dialer
+// in one process — is exactly the two-sides-of-one-wire guarantee
+// the protocol exists to make. Runtime imports stay a guildhall
+// concern by convention; the visibility Go enforces is
+// module-internal either way.
