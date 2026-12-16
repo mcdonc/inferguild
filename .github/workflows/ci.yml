@@ -19,13 +19,14 @@ jobs:
         with:
           name: devenv
 
-      # Pinned to the devenv rev recorded in devenv.lock, so the CLI that
-      # interprets the lock is identical between dev and CI (review
-      # finding #2 — "identical in dev and CI" is only true if the tool
-      # matches too, not just the shell).
+      # CI's devenv CLI is pinned to the rev recorded in devenv.lock,
+      # derived mechanically so the pin rides with the lock (devenv
+      # update moves it automatically — no hand-maintained invariant).
+      # This makes CI reproducible; dev machines may run a different
+      # CLI version — the *shell* (lock-pinned) is what's identical.
       - name: Install devenv
         shell: bash
-        run: nix profile add github:cachix/devenv/e3f2634a300e0a638d8968863d83aa17b8b0d97a
+        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
 
       - name: Build the devenv shell, run git hooks and enterTest
         run: devenv test
