@@ -283,6 +283,52 @@ portable):
 Principle: **driver queries are for choosing the bundle; the truth is
 the self-benchmark and the engine's own slot reporting.**
 
+### Node anatomy
+
+One beadle per *node*, not per model-serve — a hierarchy the protocol
+already encodes:
+
+```
+one beadle                identity, token, WS connection, local-first, secrets
+  └── N engine processes      one llama-server per LOADED model, 127.0.0.1
+        └── M slots                concurrent sessions sharing that model
+```
+
+- The capacity ad's `models[]` array and `slots_free` mean exactly
+  this: different models are different engine processes; concurrent
+  sessions of the same model share one process (`--parallel` slots).
+- The beadle is a singleton per box on purpose: one token and one
+  `hello`, one local-first pause authority (two beadles would each
+  read the other's work as foreign load), one systemd unit, one set
+  of checksums.
+- The local constraint is VRAM arithmetic — the same check the
+  guildhall cross-examines in capacity ads: a 24GB card holds one 32B,
+  or two 14Bs, or a 14B plus an 8B. The beadle keeps that arithmetic
+  honest across its engine children.
+- **Who decides what loads phases cleanly.** Phase 0 is static — one
+  or two catalog models chosen at install. Phase 1 is dynamic: the
+  guildhall's placement policy requests loads via `model.load` /
+  `model.unload` (reserved fields, no version bump), or the beadle
+  adapts to observed demand. The pattern is proven twice in the wild —
+  llama-swap (on-demand model swapping, one hot at a time) and
+  NVIDIA's Personal-AI-Router (in the prior-art list) — so the beadle
+  is llama-swap plus the guild dial-out plus the metering discipline.
+
+The beadle wraps **"a local OpenAI-compatible inference server"** —
+the *class*, not the instance, so the engine stays swappable by
+construction. llama.cpp is the only sensible default: every backend
+exists (the vendor-neutral bundle table depends on it), it is a
+single binary shaped exactly for per-process-per-model supervision,
+and its GGUF-quant ecosystem matches the manifest-per-quant catalog.
+vLLM is the wrong tool for volunteers (CUDA-centric, heavy,
+operator-shaped); the engine abstraction leaves that door open for a
+big-tier node someday. One strictness rule: **guild-routed serving
+only from engines the beadle itself loaded and hash-verified** — a
+member's existing Ollama or mlx-lm server can serve *them*, but its
+slots join the guild only once the beadle can verify the weights
+against the signed manifest. The model-ID-is-a-guarantee rule
+outranks convenience.
+
 ### The token-utility boundary (a design rule)
 
 **The guild is a token utility; agency lives at the edge.** Inference is
@@ -650,7 +696,7 @@ The three designs of the same consumer hardware:
   dormant; the cautionary tale (charity supply, chained-stranger
   reliability). Read its wiki on privacy failure modes.
 - Lineage: time banks and babysitting co-ops (the monetary design),
-  BOINC, Folding@home, Tailscale/Headscale,
+  BOINC, Folding@home, Tailscale/Headscale, llama-swap,
   [NVIDIA/Personal-AI-Router](https://github.com/NVIDIA/Personal-AI-Router).
 
 *Empty-lane note: GitHub searches for the concept itself — "gpu
