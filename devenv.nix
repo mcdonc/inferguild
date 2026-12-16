@@ -1,0 +1,94 @@
+{ pkgs
+, lib
+, config
+, ...
+}:
+
+{
+  # The Go toolchain. devenv.lock pins nixpkgs, so dev and CI get the
+  # identical toolchain (issue #3: "identical in dev and CI").
+  languages.go.enable = true;
+
+  # The phase-0 inner loop: guildhall, beadle, and a mock engine.
+  # Placeholder commands until #2 lands the Go module, then wire to
+  # `go run`. The dev beadle points at the mock engine URL — the beadle
+  # wraps the *class* "a local OpenAI-compatible inference server", so
+  # an external engine in dev is architecturally honest (issue #3;
+  # DESIGN: node anatomy). The beadle-spawns-its-engine path belongs to
+  # the e2e pinned real-engine lane, not to this loop.
+  processes = {
+    guildhall.exec = ''
+      echo "guildhall: placeholder — wire to 'go run ./guildhall' when #2 lands"
+      exec ${pkgs.coreutils}/bin/sleep infinity
+    '';
+    beadle.exec = ''
+      echo "beadle: placeholder — wire to 'go run ./beadle' when #2 lands (dev config: engine URL = mock-engine)"
+      exec ${pkgs.coreutils}/bin/sleep infinity
+    '';
+    mock-engine.exec = ''
+      echo "mock-engine: placeholder — stub llama-server (becomes the e2e mock lane)"
+      exec ${pkgs.coreutils}/bin/sleep infinity
+    '';
+  };
+
+  # https://devenv.sh/git-hooks/
+  git-hooks.hooks = {
+    nixpkgs-fmt.enable = true;
+
+    gofmt = {
+      enable = true;
+      name = "gofmt";
+      description = "Format Go sources (no-op until #2 lands)";
+      entry = "gofmt -l -w";
+      files = "\\.go$";
+      language = "system";
+    };
+
+    go-vet = {
+      enable = true;
+      name = "go-vet";
+      description = "go vet (skipped until #2 lands go.mod)";
+      entry = "${pkgs.writeShellScript "go-vet-hook" ''
+        if [ -f go.mod ]; then
+          go vet ./...
+        else
+          echo "go-vet: no go module yet (#2) — skipping"
+        fi
+      ''}";
+      files = "\\.go$";
+      language = "system";
+    };
+  };
+
+  # https://devenv.sh/tasks/
+  tasks = {
+    "inferguild:build".exec = ''
+      if [ -f go.mod ]; then
+        go build ./...
+      else
+        echo "inferguild:build — no go module yet (#2); nothing to build"
+      fi
+    '';
+
+    "inferguild:fmt".exec = ''
+      go_files=$(find . -name '*.go' -not -path './.devenv/*' -not -path './.git/*' -print)
+      if [ -n "$go_files" ]; then
+        gofmt -l -w $go_files
+      else
+        echo "inferguild:fmt — no .go files yet (#2); nothing to format"
+      fi
+    '';
+  };
+
+  # https://devenv.sh/basics/
+  enterShell = ''
+    echo "inferguild devenv — the phase-0 inner loop"
+    echo "  devenv up                 # guildhall + beadle + mock-engine (placeholders until #2)"
+    echo "  devenv tasks run          # inferguild:build, inferguild:fmt"
+  '';
+
+  # https://devenv.sh/tests/
+  enterTest = ''
+    go version
+  '';
+}
