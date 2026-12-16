@@ -329,6 +329,22 @@ slots join the guild only once the beadle can verify the weights
 against the signed manifest. The model-ID-is-a-guarantee rule
 outranks convenience.
 
+**Engine compatibility is established at build time, not runtime.**
+The signed bundle makes the beadle and its engine an atomic unit:
+the pair is e2e-tested (mock-engine lane for protocol, pinned
+real-engine lane for behavior — chat-template rendering, slot
+reporting, reasoning, prefill) before signing, and updated together,
+so engine version cannot drift from beadle version. The catalog
+declares `engine_build_min` per model; the beadle refuses to load
+above its build, the guildhall will not route below it — an
+old-bundle node degrades to the models it can serve, never bricks.
+Old engine + new quant = graceful refusal; new engine + old quant =
+fine, so upgrade pressure comes only from wanting the new models.
+The member-side environment (kernel/driver updates) is the one
+surface the bundle cannot pin — the self-benchmark doubles as the
+engine health check: a broken engine flips the node to `unhealthy`
+and alerts the member instead of failing mid-job.
+
 ### The token-utility boundary (a design rule)
 
 **The guild is a token utility; agency lives at the edge.** Inference is

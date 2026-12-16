@@ -138,7 +138,8 @@ on every change (catalogs are small):
      {"id": "qwen3-14b-q4", "quant": "q4_k_m",
       "context": 32768,
       "price": {"in_per_1k": 0.00006, "out_per_1k": 0.0006},
-      "gpu_tier_min": "rtx3060",
+      "tier_min": "t3",
+      "engine_build_min": 1234,
       "files": [{"name": "model-00001-of-00002.gguf",
                  "sha256": "9f2c...", "bytes": 10485760000,
                  "url": "https://guildhall.example/w/..."}]}
@@ -151,6 +152,18 @@ loading, and MUST refuse to serve a model whose files do not match the
 signed manifest. Weight download is out-of-band HTTPS in phase 0
 (torrent swarm later — also out-of-band; the swarm never speaks this
 protocol).
+
+Two compatibility fields, enforced at both ends:
+
+- `tier_min` is a **performance class** (VRAM band + expected tok/s
+  band), not a vendor name — AMD, Intel, and NVIDIA nodes are
+  commensurable by measurement.
+- `engine_build_min` is the llama.cpp build that first supports the
+  model's architecture and quant. The beadle MUST NOT load a model
+  whose required build exceeds its pinned engine; the guildhall MUST
+  NOT dispatch a model to a node whose `hello` reported a lower
+  build. Old engine + new quant = graceful refusal (never advertised);
+  new engine + old quant = fine.
 
 ## 5. Jobs
 
@@ -215,6 +228,12 @@ Stated here because the protocol makes them enforceable:
 - **Throughput plausibility:** answers faster than the model-on-GPU
   class allows are voided. This check reads the same stream events —
   no extra protocol.
+- **Replay spot-checks compare same-build pairs** (or fuzzily):
+  llama.cpp inference is deterministic per build, but kernels differ
+  numerically across builds — a routine engine upgrade must not look
+  like model substitution. Compare nodes reporting the same
+  `hello.daemon.engine` build; guilds wanting bit-reproducible audits
+  may pin an exact build network-wide (strict mode).
 - Signed receipts (requester + node) arrive with phase-2 direct P2P
   transport, when the gateway stops being the relay. Reserved field:
   `receipt.sig`.
