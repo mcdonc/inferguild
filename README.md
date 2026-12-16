@@ -152,11 +152,72 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   append-only, double-entry Postgres, per-token metering plus a small
   VRAM-reservation fee, floors instead of floats.
 - **Privacy:** no FHE/MPC at usable speeds, so prompts are visible to
-  serving nodes. Tiered trust, no-log/diskless node options, and an
-  optional local-classifier moderation tier.
+  serving nodes — see the [Privacy model](#privacy-model) for the honest
+  threat table and the layered answer: trust tiers, no-log/diskless
+  defaults, and an optional local-classifier moderation tier.
 - **Multi-node models** (70B+ via pipeline parallelism) are a phase-3
   stretch goal, not the core. The catalog defines what fits on one
   member box.
+
+## Privacy model
+
+The one unavoidable hole, stated plainly: **the serving node sees the
+plaintext prompt and the full response.** No cryptography fixes this on
+consumer hardware today — FHE runs transformers orders of magnitude too
+slow, MPC requires the multi-hop choreography this design avoids, and
+confidential-compute TEEs exist only on datacenter silicon, not on a
+4090. Petals hit the same wall and answered with "private swarms among
+people you trust" — a hint about where the real answer lives.
+
+Who sees what, by default:
+
+| Party                     | Sees                                                     |
+| ------------------------- | -------------------------------------------------------- |
+| Serving node              | full plaintext of prompt + response — *(the hole)*      |
+| Relay (fallback transport)| ciphertext + packet sizes only                           |
+| Guildhall (control plane) | metadata: who, when, model, token counts, balances       |
+| ISP / unrelated members   | nothing (E2E-encrypted transport)                        |
+| Requester                 | the serving node's identity, tier, and declared policies |
+
+Everything except the first row is boring engineering and a
+non-negotiable default — E2E transport makes the hole *one member*
+instead of everyone in the path.
+
+- **Privacy is a routing problem.** Requests carry a sensitivity tier:
+  *local* (never leaves your machine — the gateway has a local-only
+  mode), *trusted* (nodes endorsed by you or by members you endorse; at
+  20–100 people, "I know Dana" *is* a trust system), *open* (anywhere
+  in the guild). The guild never needs your secrets — it needs your
+  casual inference.
+- **The beadle is structurally hard to snoop with.** The default build
+  has no content-logging code path at all — "no logs" is an absence in
+  the code, not a promise in a config file. RAM-only handling,
+  containerized, no outbound network beyond the guild transport,
+  reproducible builds + signed binaries. Policy claims (no-log,
+  diskless, single-tenant) are claims, not proofs — and the docs say so.
+- **Enforcement is social, plus one test: canaries.** Real identity,
+  retention = `sharpened` (expulsion), and periodic canary requests — a
+  unique fake secret routed through a specific node; if the marker ever
+  surfaces, the leak is identified. Symmetric transparency: nodes see
+  your prompts; you always see who served you.
+- **Client guard features, built early:** secret-scanning before send
+  (entropy + pattern checks — people paste API keys into prompts
+  constantly; the highest privacy value per line of code in the system)
+  and local scrubbing for the paranoid tier (placeholder substitution,
+  remapped on return).
+
+Moderation vs. privacy: a node's local classifier gate sees the prompt,
+but runs in the same trust domain that already sees everything — a human
+never does, the output is a boolean, and it is never logged. It adds a
+legal shield for operators, not new exposure.
+
+### Deferred: closing the hole
+
+If member hardware ever gains attested execution — confidential-compute
+consumer cards, or one rented TEE node serving the trusted tier — the
+serving-node hole starts to close for real. FHE may eventually matter
+for tiny models. Written down, not pretended — same bucket as debt
+settlement.
 
 ## Roadmap
 
@@ -167,8 +228,9 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   friends, curated model list, manual trust. Kill criterion: if usage
   doesn't stick after ~3 months, archive with pride.
 - **Phase 1:** beadle agent binary, heartbeats, router with locality and
-  queue priorities, torrented signed weights, receipt credits, replay
-  spot-checks, moderation tier.
+  queue priorities, sensitivity-tier routing, torrented signed weights,
+  receipt credits, replay spot-checks, canary leak tests, moderation
+  tier, client secret-scanning before send.
 - **Phase 2:** direct P2P QUIC with hole punching + relay fallback,
   session pinning, popularity-based model replication, node trust
   scores.
@@ -210,6 +272,7 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 | sharpened      | a cheating node (doctored goods)            |
 | moot           | a members' assembly / governance vote       |
 | treasury       | where settled cash lands (deferred)         |
+| canary         | fake secret routed to a node to test leaks  |
 
 ## License
 
