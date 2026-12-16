@@ -161,8 +161,13 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   [The catalog is content-addressed](#the-catalog-is-content-addressed)
   and [Client integration](#client-integration--a-guild-is-a-provider).
 - **Credits** ("groats"): the mutual-credit ledger described above —
-  append-only, double-entry Postgres, per-token metering plus a small
-  VRAM-reservation fee, floors instead of floats.
+  append-only, double-entry **SQLite** (`modernc.org/sqlite`, pure Go,
+  no cgo — the static-binary property survives), per-token metering
+  plus a small VRAM-reservation fee, floors instead of floats. The
+  journal is the source of truth: balances replay from it, so the
+  storage engine is swappable by replay if a guild ever outgrows
+  SQLite (multi-process HA, metering in the thousands per second, or
+  the phase gate).
 - **Privacy:** no FHE/MPC at usable speeds, so prompts are visible to
   serving nodes — see the [Privacy model](#privacy-model) for the honest
   threat table and the layered answer: trust tiers, no-log/diskless
@@ -344,9 +349,10 @@ guild discipline:
  Nix/devenv lives entirely on the build side.
 
 - **devenv for the dev environment.** One declarative file: the Go
-  toolchain, pre-commit hooks, a **PostgreSQL service** for the
-  ledger, and `processes` for guildhall + beadle + a mock engine —
-  `devenv up` runs the entire phase-0 inner loop. The official
+  toolchain, pre-commit hooks, and `processes` for guildhall + beadle
+  + a mock engine — `devenv up` runs the entire phase-0 inner loop.
+  No database service to start: the ledger is embedded SQLite, so
+  there is nothing to boot. The official
   GitHub Actions integration reuses the same environment in CI, with
   binary caching built in. (devenv 2.0's `machines` is a possible
   future home for the guildhall VPS itself.)
@@ -758,8 +764,9 @@ ignore them, exactly as designed.
   overlay, no open ports), one OpenAI-compatible endpoint plus
   `GET /v1/models` (every existing client, including coding agents,
   works day one), and **the mutual-credit ledger with spend-into-debt**
-  (Postgres until a spreadsheet suffices, a spreadsheet until it
-  doesn't). aisathome's `protocol/PROTOCOL.md` and `docs/credit.md` are
+  (append-only **SQLite** journal — `modernc.org/sqlite`, pure Go, no
+  cgo; WAL mode, a single serialized writer, nightly `VACUUM INTO` or
+  litestream). aisathome's `protocol/PROTOCOL.md` and `docs/credit.md` are
   the **reference spec, not a dependency**: lift the patterns
   (delivery-based credit, self-dealing denial, throughput plausibility
   checks, gateway-authoritative token counting, account-linking device
