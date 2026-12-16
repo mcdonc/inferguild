@@ -1,0 +1,328 @@
+package hub
+
+import (
+	"log/slog"
+	"net/http"
+	"sort"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// StateOffline is the registry state of a node whose connection is
+// gone. PROTOCOL.md §1's lifecycle puts offline outside the capacity
+// advertisement (active/paused/draining are what a node advertises;
+// offline is what the registry concludes).
+const StateOffline = "offline"
+
+// Defaults from PROTOCOL.md: capacity cadence 10s (§1.3, advertised
+// as welcome.heartbeat_s), native pings every 20s with 3 misses →
+// offline (§1.4). The handshake gets a hello within 10s or the dial
+// is not a beadle.
+const (
+	DefaultHeartbeatS       = 10
+	DefaultPingInterval     = 20 * time.Second
+	DefaultMaxMisses        = 3
+	DefaultHandshakeTimeout = 10 * time.Second
+
+	// defaultReadLimit bounds one inbound frame. The protocol's
+	// largest v1 frame is a capacity advertisement — a few models,
+	// well under 32 KiB — but 1 MiB leaves room for honest growth
+	// without inviting memory abuse. A frame over the limit fails the
+	// connection (websocket.ErrMessageTooBig): the session layer
+	// cannot bad_message-reply to bytes it was not given.
+	defaultReadLimit = 1 << 20
+)
+
+// Config tunes a Hub. Every timing is injectable so tests run in
+// milliseconds instead of PROTOCOL.md's seconds. The zero value is
+// completed by defaults in New; Tokens is the phase-0 manual-minting
+// shortcut (PROTOCOL.md §2): node_id → token. An empty map
+// authenticates nobody — every hello gets auth_failed.
+type Config struct {
+	Tokens           map[string]string // node_id → token
+	HeartbeatS       int               // advertised in welcome; default 10
+	PingInterval     time.Duration     // between pings; default 20s
+	PingTimeout      time.Duration     // per-ping pong deadline; default PingInterval
+	MaxMisses        int               // consecutive missed pings before offline; default 3
+	HandshakeTimeout time.Duration     // waiting for hello after upgrade; default 10s
+	ReadLimit        int64             // max bytes of one inbound frame; default 1 MiB
+	Now              func() time.Time  // clock; default time.Now
+	Log              *slog.Logger      // default: discard (main installs one)
+}
+
+// setDefaults completes the zero fields from the Default* constants.
+func (c *Config) setDefaults() {
+	if c.HeartbeatS <= 0 {
+		c.HeartbeatS = DefaultHeartbeatS
+	}
+	if c.PingInterval <= 0 {
+		c.PingInterval = DefaultPingInterval
+	}
+	if c.PingTimeout <= 0 {
+		c.PingTimeout = c.PingInterval
+	}
+	if c.MaxMisses <= 0 {
+		c.MaxMisses = DefaultMaxMisses
+	}
+	if c.HandshakeTimeout <= 0 {
+		c.HandshakeTimeout = DefaultHandshakeTimeout
+	}
+	if c.ReadLimit <= 0 {
+		c.ReadLimit = defaultReadLimit
+	}
+	if c.Now == nil {
+		c.Now = time.Now
+	}
+	if c.Log == nil {
+		c.Log = slog.New(slog.DiscardHandler)
+	}
+}
+
+// Node is a registry snapshot: one node's identity, lifecycle state,
+// last capacity advertisement, and when it was last heard from. Get
+// and Nodes return deep copies — the Capacity map and slices are
+// copies too — so callers cannot race the session that owns the live
+// values. State is "" until the first capacity advertisement, a
+// protocol.NodeState* while connected, and StateOffline once the
+// connection is gone.
+type Node struct {
+	ID        string
+	Connected bool
+	State     string
+	LastSeen  time.Time
+	Capacity  *protocol.Capacity
+}
+
+// entry is the registry's live record: the snapshot (node) plus the
+// session that owns it, nil once disconnected.
+type entry struct {
+	node    Node
+	session *session
+}
+
+// Hub owns the node registry and the /node endpoint. Create with New;
+// mount Handler; query Get/Nodes; shut down with Close.
+type Hub struct {
+	cfg Config
+	log *slog.Logger
+
+	mu       sync.Mutex
+	closed   bool
+	nodes    map[string]*entry     // node_id → entry
+	sessions map[*session]struct{} // live sessions, from track to dropSession
+	done     sync.WaitGroup        // running session goroutines
+
+	mid atomic.Int64 // message ids for frames this hub sends
+}
+
+// New builds a Hub, completing cfg's zero fields with the
+// PROTOCOL.md-derived defaults.
+func New(cfg Config) *Hub {
+	cfg.setDefaults()
+	return &Hub{
+		cfg:      cfg,
+		log:      cfg.Log,
+		nodes:    make(map[string]*entry),
+		sessions: make(map[*session]struct{}),
+	}
+}
+
+// Handler serves the /node WebSocket endpoint: one session per dial.
+// Mount it at any path — the protocol is scoped by the connection,
+// not the URL. Origin checking stays at coder/websocket's secure
+// default: beadle is a non-browser dialer and sends no Origin header,
+// and token auth in hello — not the browser-origin rule — is this
+// protocol's gate.
+func (h *Hub) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.isClosed() {
+			// Shutting down: refuse the upgrade outright rather than
+			// accept a session Close would have to chase.
+			http.Error(w, "guildhall is shutting down", http.StatusServiceUnavailable)
+			return
+		}
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			// Accept already answered the handshake with an HTTP
+			// error; nothing this layer can add.
+			h.log.Debug("node upgrade failed", "remote", r.RemoteAddr, "err", err)
+			return
+		}
+		s := newSession(h, conn, r.RemoteAddr)
+		if !h.track(s) {
+			// Close ran between the pre-check and now: refuse the
+			// dial instead of leaving an untracked session behind.
+			conn.CloseNow()
+			return
+		}
+		go func() {
+			defer h.done.Done()
+			s.run()
+		}()
+	})
+}
+
+// isClosed reports whether Close has begun.
+func (h *Hub) isClosed() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.closed
+}
+
+// track marks s as live before its goroutine exists — inside the same
+// mutex critical section Close takes, so a session is either in
+// Close's halt snapshot or refused outright; nothing is added while
+// Close waits. done.Add rides the same lock: the WaitGroup's Add
+// happens-before Wait via the mutex handoff (Add after the goroutine
+// could start, unsynchronized, would race Wait's counter read).
+func (h *Hub) track(s *session) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return false
+	}
+	h.sessions[s] = struct{}{}
+	h.done.Add(1)
+	return true
+}
+
+// Get returns a deep copy of one node's registry snapshot.
+func (h *Hub) Get(id string) (Node, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	e, ok := h.nodes[id]
+	if !ok {
+		return Node{}, false
+	}
+	return e.node.snapshot(), true
+}
+
+// Nodes returns deep copies of every registry entry, sorted by ID.
+func (h *Hub) Nodes() []Node {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]Node, 0, len(h.nodes))
+	for _, e := range h.nodes {
+		out = append(out, e.node.snapshot())
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// Close disconnects every session and waits for their cleanup: the
+// registry shows every node offline when it returns, and dials that
+// arrive after it begins are refused. For tests and shutdown.
+func (h *Hub) Close() {
+	h.mu.Lock()
+	h.closed = true
+	sessions := make([]*session, 0, len(h.sessions))
+	for s := range h.sessions {
+		sessions = append(sessions, s)
+	}
+	h.mu.Unlock()
+	for _, s := range sessions {
+		s.halt()
+	}
+	h.done.Wait()
+}
+
+// nextMID returns a message id for a frame this hub sends: opaque and
+// unique per sender is the envelope's whole requirement.
+func (h *Hub) nextMID() string {
+	return "gh_" + strconv.FormatInt(h.mid.Add(1), 10)
+}
+
+// register installs s as node_id's live session, returning the session
+// it replaced (nil if none). A replaced session is halted by the
+// caller — reconnect-beats-waiting: a beadle's new dial takes over
+// immediately instead of losing the race to a half-dead connection.
+// track owns sessions-set membership; this only owns the node entry.
+func (h *Hub) register(s *session) (replaced *session) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if e, ok := h.nodes[s.nodeID]; ok {
+		replaced = e.session
+	}
+	h.nodes[s.nodeID] = &entry{
+		node:    Node{ID: s.nodeID, Connected: true},
+		session: s,
+	}
+	return replaced
+}
+
+// updateCapacity records s's advertisement: state, GPU, models, slots
+// — the whole frame, stored for later subissues, never acted on. Only
+// the owning session writes it.
+func (h *Hub) updateCapacity(s *session, c *protocol.Capacity) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if e, ok := h.nodes[s.nodeID]; ok && e.session == s {
+		e.node.State = c.State
+		e.node.Capacity = copyCapacity(c)
+		e.node.LastSeen = h.cfg.Now()
+	}
+}
+
+// touch records that s was heard from (a pong, or any valid frame).
+func (h *Hub) touch(s *session) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if e, ok := h.nodes[s.nodeID]; ok && e.session == s {
+		e.node.LastSeen = h.cfg.Now()
+	}
+}
+
+// dropSession removes s from the hub and marks its node offline —
+// unless another session already took the entry over (replaced
+// sessions must not clobber their successor: the session-identity
+// check is what makes replacement race-free).
+func (h *Hub) dropSession(s *session) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.sessions, s)
+	if e, ok := h.nodes[s.nodeID]; ok && e.session == s {
+		e.session = nil
+		e.node.Connected = false
+		e.node.State = StateOffline
+	}
+}
+
+// snapshot deep-copies a registry Node: the Capacity frame's map and
+// slices are copied so no caller can mutate what the next caller
+// reads.
+func (n Node) snapshot() Node {
+	out := n
+	out.Capacity = copyCapacity(n.Capacity)
+	return out
+}
+
+// copyCapacity deep-copies a capacity advertisement. A nil
+// advertisement copies as nil.
+func copyCapacity(c *protocol.Capacity) *protocol.Capacity {
+	if c == nil {
+		return nil
+	}
+	out := *c
+	out.Bench = copyStringFloatMap(c.Bench)
+	out.Models = append([]protocol.ModelSlot(nil), c.Models...)
+	out.Tiers = append([]string(nil), c.Tiers...)
+	return &out
+}
+
+// copyStringFloatMap copies a bench map (nil preserves as nil).
+func copyStringFloatMap(m map[string]float64) map[string]float64 {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]float64, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
