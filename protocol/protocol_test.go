@@ -278,6 +278,43 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 	if _, err := Marshal(&Unknown{Envelope: env("model.load", "m_2")}); err != nil {
 		t.Fatalf("Unknown rejected: %v", err)
 	}
+
+	// Frame-carrying Unknowns are validated against the frame's own
+	// envelope, not the struct's claim about it.
+	e := env("model.load", "m_2")
+	frameMisuse := []struct {
+		name string
+		msg  Message
+	}{
+		{
+			"frame of a registered type",
+			&Unknown{Envelope: e, Frame: []byte(`{"v":1,"type":"job.start","mid":"m_2","ts":"2026-12-20T12:00:00Z"}`)},
+		},
+		{
+			"envelope disagrees with frame",
+			&Unknown{Envelope: e, Frame: []byte(`{"v":1,"type":"peer","mid":"m_9","ts":"2026-12-20T12:00:00Z"}`)},
+		},
+		{
+			"frame without a type",
+			&Unknown{Envelope: e, Frame: []byte(`{"x":1}`)},
+		},
+	}
+	for _, tc := range frameMisuse {
+		if _, err := Marshal(tc.msg); err == nil {
+			t.Fatalf("%s: Marshal succeeded, want an error", tc.name)
+		}
+	}
+
+	// The one legitimate Frame-carrying form — envelope matching the
+	// frame, type unregistered — forwards verbatim.
+	fwd := &Unknown{Envelope: Envelope{V: 2, Type: "peer", MID: "m_2", TS: testTime}, Frame: []byte(`{"v":2,"type":"peer","mid":"m_2","ts":"2026-12-20T12:00:00Z"}`)}
+	b, err := Marshal(fwd)
+	if err != nil {
+		t.Fatalf("forwarding Unknown rejected: %v", err)
+	}
+	if string(b) != string(fwd.Frame) {
+		t.Fatalf("not verbatim: %s", b)
+	}
 }
 
 // TestRegistryComplete pins the Type* constants and the Decode
@@ -443,5 +480,104 @@ func TestChatRequestCaseVariantKeys(t *testing.T) {
 	}
 	if _, ok := req["messages"]; ok {
 		t.Fatalf("absent messages fabricated on relay: %s", b)
+	}
+}
+
+// TestChatRequestFoldVariantKeys: a key that Unicode-folds onto a
+// known field (U+017F long s → "stream") belongs to the known side —
+// encoding/json folds it into the struct field — and must not survive
+// into unknown, or the relay would emit two keys.
+func TestChatRequestFoldVariantKeys(t *testing.T) {
+	m, err := Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+		 "job":"j_1","model":"q","tier":"open",
+		 "request":{"\u017ftream":true}}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js, ok := m.(*JobStart)
+	if !ok {
+		t.Fatalf("decoded to %T, want *JobStart", m)
+	}
+	if js.Request.Stream == nil || !*js.Request.Stream {
+		t.Fatalf("fold-variant key not decoded into the known field: %v", js.Request.Stream)
+	}
+	if js.Request.unknown != nil {
+		t.Fatalf("fold-variant key survived into unknown: %v", js.Request.unknown)
+	}
+	b, err := Marshal(js)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	var relay map[string]any
+	if err := json.Unmarshal(b, &relay); err != nil {
+		t.Fatalf("marshaled frame is not JSON: %v", err)
+	}
+	req := relay["request"].(map[string]any)
+	if req["stream"] != true {
+		t.Fatalf("canonical key wrong: %s", b)
+	}
+	for _, duplicate := range []string{"\u017ftream", "ſtream"} {
+		if _, ok := req[duplicate]; ok {
+			t.Fatalf("duplicate fold-variant key on relay: %s", b)
+		}
+	}
+}
+
+// TestChatMessageNormalizations pins the documented edge behavior:
+// content:null is preserved verbatim (the canonical value on
+// assistant tool_calls messages), message-level case-variant keys
+// re-emit canonically, and an empty messages list relays as absent.
+func TestChatMessageNormalizations(t *testing.T) {
+	m, err := Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+		 "job":"j_1","model":"q","tier":"open",
+		 "request":{"messages":[{"Role":"assistant","content":null}]}}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js, ok := m.(*JobStart)
+	if !ok {
+		t.Fatalf("decoded to %T, want *JobStart", m)
+	}
+	if len(js.Request.Messages) != 1 || js.Request.Messages[0].Role != "assistant" {
+		t.Fatalf("messages: %+v", js.Request.Messages)
+	}
+	if js.Request.Messages[0].Content == nil || string(js.Request.Messages[0].Content) != "null" {
+		t.Fatalf("content:null not preserved: %q", js.Request.Messages[0].Content)
+	}
+	b, err := Marshal(js)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	var relay map[string]any
+	if err := json.Unmarshal(b, &relay); err != nil {
+		t.Fatalf("marshaled frame is not JSON: %v", err)
+	}
+	msgs := relay["request"].(map[string]any)["messages"].([]any)
+	msg := msgs[0].(map[string]any)
+	if _, ok := msg["Role"]; ok {
+		t.Fatalf("case-variant message key duplicated: %s", b)
+	}
+	if msg["role"] != "assistant" || msg["content"] != nil {
+		t.Fatalf("message mangled on relay: %s", b)
+	}
+
+	// An empty messages list relays as absent (documented in
+	// ChatRequest): not a valid request, not fabricated either.
+	m, err = Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+		 "job":"j_1","model":"q","tier":"open",
+		 "request":{"messages":[]}}`))
+	if err != nil {
+		t.Fatalf("Decode empty messages: %v", err)
+	}
+	js = m.(*JobStart)
+	b, err = Marshal(js)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if err := json.Unmarshal(b, &relay); err != nil {
+		t.Fatalf("marshaled frame is not JSON: %v", err)
+	}
+	if _, ok := relay["request"].(map[string]any)["messages"]; ok {
+		t.Fatalf("empty messages fabricated on relay: %s", b)
 	}
 }

@@ -215,10 +215,15 @@ type JobStart struct {
 // resolved the body's model to a catalog ID before dispatch, so there
 // is deliberately no model field here.
 //
-// Known keys are matched case-insensitively (encoding/json's own
+// Known keys are matched case-insensitively (encoding/json's folding
 // rule) and re-emitted in canonical lowercase: a client that sent
-// "Temperature" gets a normalized key, never a duplicate. An empty
-// messages list is not a valid request; it relays as absent.
+// "Temperature" gets a normalized key, never a duplicate. Edge
+// normalizations of invalid shapes, documented here so the comments
+// match behavior at every level: an empty messages list is not a
+// valid request and relays as absent (so a "messages":[] body is not
+// round-trip-identical); "request":null and messages:[null] relay
+// as {} and [{}]; role:"" relays as absent; content:null is preserved
+// verbatim.
 type ChatRequest struct {
 	Messages    []ChatMessage `json:"messages,omitempty"`
 	Temperature *float64      `json:"temperature,omitempty"`
@@ -302,18 +307,18 @@ func (m ChatMessage) MarshalJSON() ([]byte, error) {
 	return mergeUnknown(b, m.unknown)
 }
 
-// splitUnknown returns every field of the JSON object b whose
-// lowercase name is not in known, verbatim. Keys matching known
-// fields case-insensitively belong to the known side — encoding/
-// json's own matching rule — so they never survive into the unknown
-// set and cannot duplicate on re-encode.
+// splitUnknown returns every field of the JSON object b that does
+// not match a known field, verbatim. Matching uses strings.EqualFold
+// — encoding/json's own case-insensitive folding rule — so a key
+// that fills a known field never survives into the unknown set and
+// cannot duplicate on re-encode.
 func splitUnknown(b []byte, known map[string]bool) (map[string]json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(b, &fields); err != nil {
 		return nil, err
 	}
 	for name := range fields {
-		if known[strings.ToLower(name)] {
+		if matchesKnown(name, known) {
 			delete(fields, name)
 		}
 	}
@@ -321,6 +326,16 @@ func splitUnknown(b []byte, known map[string]bool) (map[string]json.RawMessage, 
 		return nil, nil // absent and empty must compare equal
 	}
 	return fields, nil
+}
+
+// matchesKnown reports whether name folds onto any known field name.
+func matchesKnown(name string, known map[string]bool) bool {
+	for k := range known {
+		if strings.EqualFold(name, k) {
+			return true
+		}
+	}
+	return false
 }
 
 // mergeUnknown re-emits the fields captured by splitUnknown

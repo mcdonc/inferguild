@@ -76,8 +76,9 @@ type Unknown struct {
 // A decoded *Unknown re-emits its original frame verbatim — fidelity
 // over validation: a relay forwards frames of a protocol version this
 // build does not speak, too (version policy is the session layer's
-// call, not a relay's). A hand-built Unknown is envelope-only and
-// fully checked.
+// call, not a relay's). A hand-built Unknown is checked either way:
+// envelope-only ones through the full path above, Frame-carrying ones
+// in forwardFrame against the frame's own envelope.
 func Marshal(m Message) ([]byte, error) {
 	if u, ok := m.(*Unknown); ok && len(u.Frame) > 0 {
 		return forwardFrame(u)
@@ -99,20 +100,39 @@ func Marshal(m Message) ([]byte, error) {
 	return b, nil
 }
 
-// forwardFrame re-emits a decoded frame's original bytes. The
-// envelope is not re-validated — the bytes are not this build's to
-// rewrite — but the label check stands: a frame whose type this build
-// knows would not have decoded to Unknown. The bytes are copied, so
-// the caller cannot corrupt the message by mutating the result.
+// forwardFrame re-emits a frame's original bytes. The frame's own
+// envelope governs: the type must be present and unregistered (a
+// frame whose type this build knows would not have decoded to
+// Unknown), and the struct's envelope must agree with the frame's —
+// for decoded frames that holds by construction, and a disagreement
+// means the caller is about to emit bytes that do not match the
+// message it claims to hold. Nothing else is re-validated: the bytes
+// are not this build's to rewrite, and a relay forwards future-
+// version and otherwise-odd frames — fidelity over validation. The
+// bytes are copied, so the caller cannot corrupt the message by
+// mutating the result.
 func forwardFrame(u *Unknown) ([]byte, error) {
 	var env Envelope
 	if err := json.Unmarshal(u.Frame, &env); err != nil {
 		return nil, fmt.Errorf("protocol: frame is not a message: %w", err)
 	}
-	if err := checkLabel(u, env); err != nil {
-		return nil, err
+	if env.Type == "" {
+		return nil, fmt.Errorf("protocol: frame has no type")
+	}
+	if _, registered := messageTypes[env.Type]; registered {
+		return nil, fmt.Errorf("protocol: Unknown with registered type %q — construct the concrete message instead", env.Type)
+	}
+	if !sameEnvelope(u.Envelope, env) {
+		return nil, fmt.Errorf("protocol: Unknown envelope does not match its frame")
 	}
 	return append([]byte(nil), u.Frame...), nil
+}
+
+// sameEnvelope reports whether two envelopes describe the same frame.
+// TS compares by instant: the same bytes parsed twice can carry
+// different zone representations.
+func sameEnvelope(a, b Envelope) bool {
+	return a.V == b.V && a.Type == b.Type && a.MID == b.MID && a.TS.Equal(b.TS)
 }
 
 // checkEnvelope enforces the fields every frame carries.
