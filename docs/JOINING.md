@@ -35,7 +35,7 @@ go. That limit is your fairness line.
 One command:
 
 ```
-curl -fsSL https://guild.example/join.sh | sh
+curl -fsSL https://guildhall.example/join.sh | sh
 ```
 
 The installer does the rest, checking with you before each step:
@@ -65,8 +65,9 @@ You can also just tell it to knock it off: `beadle pause`.
 
 ## 6. Checking in
 
-One command — `guild status` — shows your balance, your limit, and
-what your machine has been up to. If you ever run your tab down to
+One command — `guild status`, or your account page — shows your
+balance, your limit, and what your machine has been up to. If you ever
+run your tab down to
 the limit, the choices are simple: wait, help more, or (in some
 guilds) chip in a few dollars a month like club dues.
 
@@ -91,6 +92,6 @@ friends run on hardware they already own.
 | the installer | backend bundles, hardware detection, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |
 | "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |
 | checked model downloads | signed catalog, verify-before-load — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall-to-beadle) |
-| steps aside on its own | local-first pause — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--beadle-to-guildhall) |
+| steps aside on its own | local-first pause — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--beadle--guildhall) |
 | the tab and its limit | spend-into-debt, floors, delivery-based credit — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
 | `guild status` | the beadle CLI's status surface — [DESIGN: client integration](DESIGN.md#client-integration--a-guild-is-a-provider) |

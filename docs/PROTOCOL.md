@@ -14,7 +14,9 @@ Conventions:
   forever). All frames are single JSON objects, UTF-8, snake_case
   fields.
 - **Envelope:** every message carries `v` (protocol version, integer),
-  `type`, `mid` (opaque message id), `ts` (ISO 8601 UTC).
+  `type`, `mid` (opaque message id), `ts` (ISO 8601 UTC). Examples
+  below omit `v`, `mid`, and `ts` for brevity; every real message
+  carries them.
 - **Forward compatibility:** receivers MUST ignore unknown fields and
   unknown message types. This rule is what makes the N−1 policy work.
 - **Versioning:** the guildhall accepts the current protocol version

@@ -84,10 +84,11 @@ whom. No money changes hands.
 - The beadle has no logging code at all. "No logs" is an absence in
   the program, not a promise in a config file.
 - The guild is **private, not anonymous**: members are protected from
-  *each other*, not from lawful process. The guildhall keeps only
-  metadata, publishes a transparency report, and can identify a member
-  under a valid court order — which is also what keeps investigators
-  away from volunteers' doors.
+  *each other*, not from lawful process. The guildhall never stores
+  content — in its first version it relays streams without keeping
+  them, and later it won't even see them — publishes a transparency
+  report, and can identify a member under a valid court order, which
+  is also what keeps investigators away from volunteers' doors.
 - One hard line, no shades of gray: an always-on narrow classifier
   refuses and reports categorically illegal content (CSAM above all).
 
@@ -109,7 +110,7 @@ The full threat table, the disclosure ladder, and the deferred pieces:
 
 ## Plan
 
-- **Phase 0 — the spike:** a few weekends of Go — guildhall, beadle,
+- **Phase 0 — the spike:** a few weekends of code — guildhall, beadle,
   and the ledger. 5–20 friends, two or three models, manual trust.
   [The checklist.](https://github.com/mcdonc/inferguild/issues/1)
 - **Phase 1:** hardening — trust tiers, spot checks, torrent

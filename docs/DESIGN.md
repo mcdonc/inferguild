@@ -153,8 +153,9 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   loaded, sessions pin to the node holding the KV cache),
   credit-weighted queueing — see [Routing](#routing).
 - **Model catalog** (the "Book of Rates"): guild-approved models with
-  per-GPU-tier quantization profiles (e.g. qwen-14b-q4 for any
-  4090-class card), distributed BitTorrent-style — see
+  performance-class quantization profiles (e.g. qwen3-14b-q4 for any
+  16–24GB card), distributed via signed manifests (plain HTTPS first,
+  swarm later) — see
   [The catalog is content-addressed](#the-catalog-is-content-addressed)
   and [Client integration](#client-integration--a-guild-is-a-provider).
 - **Credits** ("groats"): the mutual-credit ledger described above —
@@ -172,7 +173,8 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 
 "Approved by the guild" is not a vibe — it is a **signature over
 bytes**. A Book of Rates entry is a manifest: exact file hashes of
-every weight shard, quant profile, context limit, and price, signed by
+every weight shard, quant profile, performance tier, context limit,
+price, and engine build floor, signed by
 the guild. Catalog changes are moot actions (phase 0: the founder
 curates, the guildhall holds the key); nodes auto-update to the signed,
 versioned catalog.
@@ -246,7 +248,7 @@ backend**:
 | `metal` | beadle + llama-server (Metal) | Apple (unified-memory Macs are excellent nodes) |
 | `cpu` | beadle + llama-server (CPU) | the moderation/embedding tier |
 
-The installer (`curl -fsSL https://guildhall.example/install.sh | sh`)
+The installer (`curl -fsSL https://guildhall.example/join.sh | sh`)
 prints what it will do and asks first, then:
 
 - **Detects hardware through the API it will actually run on.**
@@ -515,7 +517,7 @@ they have vouched to tolerate.
 
 | Request                                  | Answer                                                       |
 | ---------------------------------------- | ------------------------------------------------------------ |
-| content of a member's requests           | "we never had it" — structurally true                         |
+| content of a member's requests           | "not retained" — streams are relayed transiently in phase 0/1, nothing stored; structurally never held once phase-2 direct transport lands |
 | who made these requests, at these times  | comply, through counsel, per valid process; notify the member where permitted |
 | emergencies (imminent-harm claims)       | a written policy the moot sets *before* it is needed          |
 | everything else                          | a transparency report — publish the count, even when it is zero |
@@ -599,7 +601,7 @@ What the model picker will *not* show, and where it lives instead:
 
 | Concern                                  | Surface                              |
 | ---------------------------------------- | ------------------------------------ |
-| balance, floor, earnings, serving state  | `guild status` (beadle CLI)          |
+| balance, floor, earnings, serving state  | `guild status` (beadle CLI or account page) |
 | sensitivity tier (local/trusted/open)    | client policy, per request           |
 | who served you                           | the receipts log, post hoc           |
 | membership in several guilds             | several providers — a longer picker  |
@@ -646,8 +648,10 @@ ignore them, exactly as designed.
 
 ## Roadmap
 
-- **Phase 0 — the spike (weeks):** a fresh Go build — **guildhall and
-  beadle from the first commit, in our own vocabulary** — nodes run
+- **Phase 0 — the spike (weeks):** a fresh build (implementation
+  language deferred — the protocol is the commitment; see issue #1) —
+  **guildhall and beadle from the first commit, in our own
+  vocabulary** — nodes run
   llama.cpp and dial out to the guildhall over WebSocket/TLS (no VPN
   overlay, no open ports), one OpenAI-compatible endpoint plus
   `GET /v1/models` (every existing client, including coding agents,
