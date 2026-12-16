@@ -162,9 +162,9 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   credit-weighted queueing — see [Routing](#routing).
 - **Model catalog** (the "Book of Rates"): guild-approved models with
   per-GPU-tier quantization profiles (e.g. qwen-14b-q4 for any
-  4090-class card); weights distributed BitTorrent-style with signed
-  manifests; exposed as `GET /v1/models` — see
-  [Client integration](#client-integration--a-guild-is-a-provider).
+  4090-class card), distributed BitTorrent-style — see
+  [The catalog is content-addressed](#the-catalog-is-content-addressed)
+  and [Client integration](#client-integration--a-guild-is-a-provider).
 - **Credits** ("groats"): the mutual-credit ledger described above —
   append-only, double-entry Postgres, per-token metering plus a small
   VRAM-reservation fee, floors instead of floats.
@@ -175,6 +175,42 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 - **Multi-node models** (70B+ via pipeline parallelism) are a phase-3
   stretch goal, not the core. The catalog defines what fits on one
   member box.
+
+### The catalog is content-addressed
+
+"Approved by the guild" is not a vibe — it is a **signature over
+bytes**. A Book of Rates entry is a manifest: exact file hashes of
+every weight shard, quant profile, context limit, and price, signed by
+the guild. Catalog changes are moot actions (phase 0: the founder
+curates, the guildhall holds the key); nodes auto-update to the signed,
+versioned catalog.
+
+- **The beadle loads only what it can verify:** fetch → hash against
+  the signed manifest → refuse on mismatch. No code path serves
+  guild-routed traffic from an unverified local file — the same
+  absence-in-the-code discipline as the no-logging rule, applied to
+  model identity. Cost is trivial: hashing 20GB takes a minute, once
+  per download, cached — never per request.
+- **Attestation before routing:** capacity ads carry the verified
+  manifest digest; the guildhall routes only to nodes whose loaded set
+  is a subset of the signed catalog, and meters at the manifest's
+  tier. Unverifiable claim → no routing, no credit.
+- **Against a modified beadle** (signatures stop bad weights, not
+  lying code): per-tier throughput plausibility (an 8B impersonating a
+  32B is ~3× too fast — a detectable anomaly, not a physics
+  violation), VRAM arithmetic cross-checks (claiming a 32B Q4 loaded
+  *and* 20GB free on 24GB is self-contradiction in the same capacity
+  ad), and replay spot-checks (same prompt, two nodes, temperature 0 —
+  substitution diverges systematically). Caught = `sharpened`, credit
+  voided.
+- **Why it's load-bearing:** the model ID is the routing contract, the
+  pricing contract, and part of the legal posture. Substituting an 8B
+  under a 32B's name is 4× credit inflation — the cheapest cheat in
+  the system, so the catalog is the counter.
+- **Local-first cuts both ways:** a member's own use may run anything.
+  The approval regime governs only what the guild vouches for, routes
+  to, and prices — a guarantor of its catalog, not a walled garden on
+  member hardware.
 
 ### The token-utility boundary (a design rule)
 
