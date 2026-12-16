@@ -39,7 +39,7 @@
       enable = true;
       name = "gofmt";
       description = "Format Go sources (no-op until #2 lands)";
-      entry = "gofmt -l -w";
+      entry = "${pkgs.go}/bin/gofmt -l -w";
       files = "\\.go$";
       language = "system";
     };
@@ -50,7 +50,7 @@
       description = "go vet (skipped until #2 lands go.mod)";
       entry = "${pkgs.writeShellScript "go-vet-hook" ''
         if [ -f go.mod ]; then
-          go vet ./...
+          ${pkgs.go}/bin/go vet ./...
         else
           echo "go-vet: no go module yet (#2) — skipping"
         fi
@@ -76,8 +76,19 @@
         if [ ''${#runtime[@]} -eq 0 ]; then
           exit 0
         fi
-        out=$(${pkgs.gocyclo}/bin/gocyclo -over 15 "''${runtime[@]}")
-        if [ -n "$out" ]; then
+        # Fail closed on tool errors: gocyclo 0.6.0 exits 0 with the
+        # message on *stderr* when it cannot read a file, so an
+        # stdout-only check would pass the gate on IO errors.
+        tmp=$(mktemp)
+        out=$(${pkgs.gocyclo}/bin/gocyclo -over 15 "''${runtime[@]}" 2>"$tmp"); rc=$?
+        if [ -s "$tmp" ]; then
+          cat "$tmp" >&2
+          echo "gocyclo: tool error — failing closed" >&2
+          rm -f "$tmp"
+          exit 1
+        fi
+        rm -f "$tmp"
+        if [ -n "$out" ] || [ $rc -ne 0 ]; then
           echo "gocyclo: runtime functions over complexity 15:"
           echo "$out"
           exit 1
@@ -119,9 +130,14 @@
     '';
 
     "inferguild:fmt".exec = ''
-      go_files=$(find . -name '*.go' -not -path './.devenv/*' -not -path './.git/*' -print)
-      if [ -n "$go_files" ]; then
-        gofmt -l -w $go_files
+      # Prune (don't filter) trees we must never touch: .devenv, .git,
+      # and .worktrees — in-flight worktrees hold other branches' files
+      # and gofmt -w would rewrite them (review finding #1).
+      mapfile -t go_files < <(find . \
+        \( -name .devenv -o -name .git -o -name .worktrees \) -prune \
+        -o -name '*.go' -print)
+      if [ ''${#go_files[@]} -gt 0 ]; then
+        ${pkgs.go}/bin/gofmt -l -w "''${go_files[@]}"
       else
         echo "inferguild:fmt — no .go files yet (#2); nothing to format"
       fi

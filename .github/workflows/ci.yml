@@ -9,17 +9,23 @@ jobs:
   devenv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      # Actions pinned by commit SHA (tags are movable); the tag is kept
+      # as a comment for readability. Review finding #3.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
-      - uses: cachix/cachix-action@v16
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
         with:
           name: devenv
 
+      # Pinned to the devenv rev recorded in devenv.lock, so the CLI that
+      # interprets the lock is identical between dev and CI (review
+      # finding #2 — "identical in dev and CI" is only true if the tool
+      # matches too, not just the shell).
       - name: Install devenv
         shell: bash
-        run: nix profile add nixpkgs#devenv
+        run: nix profile add github:cachix/devenv/e3f2634a300e0a638d8968863d83aa17b8b0d97a
 
       - name: Build the devenv shell, run git hooks and enterTest
         run: devenv test
