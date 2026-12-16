@@ -1,31 +1,87 @@
 # infershare
 
-A members' **guild** for shared LLM inference: members pool consumer GPUs
-(a Linux box with a 4090, a Mac with unified memory, ...) and spend earned
-credits to run open models through one OpenAI-compatible API.
+Software for small, self-hosted **inference guilds**: groups of ~20–100
+friends who pool consumer GPUs (a Linux box with a 4090, a closet of
+ex-mining 3090s, a MacBook used as a seeder) and pay each other in
+**mutual credit** through one OpenAI-compatible API.
 
 > **Status:** pre-phase-0. Design notes only; no code yet.
+> **First spike:** the mutual-credit ledger — see
+> [Economics](#economics-v1--mutual-credit-spend-into-debt).
 >
-> **Name:** "Infershare" is the provisional working name, chosen for instant
-> legibility. Distinctive launch-name candidates held in reserve: *Needfire*,
-> *Longhall*, *Guildmoot*. Internal component names follow a guild theme —
-> see [Glossary](#glossary-guild-theme).
+> **Name:** "Infershare" is the provisional working name, chosen for
+> instant legibility. Distinctive launch-name candidates held in reserve:
+> *Needfire*, *Longhall*, *Guildmoot*. Internal component names follow a
+> guild theme — see [Glossary](#glossary-guild-theme).
+
+## What infershare is (and is not)
+
+Infershare is **a tool, not an institution** — loom software, not a weaving
+guild. Any group that trusts each other can form a guild with it. It is
+deliberately not:
+
+- a company, a marketplace, or a network of strangers,
+- a way for suppliers to earn money — groats never convert back to cash,
+- one big central guild — the target is many small ones, optionally
+  federated later.
+
+If a guild someday wants thousands of strangers, real-money settlement,
+and an operator, that's a different project (see the graveyard: Petals,
+exo) — this software shouldn't block them, but it isn't built for them.
 
 ## Why
 
-- Frontier inference is consolidating into a few providers; pricing and
-  access are out of members' control.
-- A guild of member-supplied hardware gives resilience, privacy tiers,
-  community curation, and access that doesn't depend on a payment processor
-  or any one company's pricing decisions.
-- Honest economics: a donated 4090-hour is worth roughly $0.30–0.50 against
-  hosted APIs. The durable value is independence and community, not cheapness
-  alone.
+- Frontier inference is consolidating into a few providers; a guild gives
+  members resilience, privacy tiers, community curation, and access that
+  doesn't depend on a payment processor or one company's pricing.
+- The cost basis is **electricity on sunk member capital**: ~$0.15 per
+  serving hour for a 4090 → ~$0.30/M tokens raw node cost, before anyone
+  donates labor or takes a margin.
+- The tradable value comes from members **differing**: in *time* (idle GPU
+  hours never coincide with demand hours — the babysitting-co-op
+  insight: Berlin's box serves California at 2pm, California's serves
+  Berlin at 2am), in *hardware* (suppliers, consumers, and prosumers are
+  all load-bearing roles), in *models* (shared hot memory across
+  machines), and in *place* (your GPU is at home; the guild is your
+  endpoint from anywhere).
+- **Local-first is a feature, not a competitor:** for plain chat, a good
+  local setup wins. The guild only has to win at the edges — away from
+  home, burst jobs, other models, other modalities.
+
+## Economics (v1) — mutual credit, spend into debt
+
+The first thing to build is the ledger, and the ledger is a mutual-credit
+system, like a babysitting co-op or a time bank:
+
+- Every account starts at **zero**.
+- **Spending sends you negative.** You don't need credits to spend — you
+  need the community's trust. The constraint is a per-member **floor**
+  (e.g. −5 groats, set by the moot, grown with tenure and reputation).
+- **Earning pulls you back toward zero**, on requester-signed receipts
+  for completed streams.
+- All balances sum to ≈ 0. Every positive balance is someone's debt: no
+  minting sink, no float to reserve, nothing to back.
+- **No money in or out** in v1 — groats never convert to cash. Dues are
+  a per-guild option (money *into* a club is fine; cash-out never is).
+- **Earning does not require a GPU.** The Book of Rates prices what a
+  guild actually needs: seeding model-weight torrents (disk/bandwidth —
+  the biggest data movement in the system), CPU-class work (moderation
+  tier, embeddings, the small-model tier), and labor (catalog curation,
+  replay spot-check audits, docs, onboarding).
+- **Verification:** receipts signed by both parties, plus random replay
+  spot-checks. No blockchain, no ZK — boring accounting plus sampling.
+- **Nobody hands their GPU over:** the beadle is local-first, the
+  member's own use always preempts guild work. Suppliers sell dead
+  hours, never live ones.
+
+Honest limit: this works at 20–100 people because defaulting means losing
+the group. Beyond that it needs strangers' mechanisms — money both ways,
+real governance, an operator — which are out of scope on purpose.
 
 ## Architecture sketch
 
 ```
-┌────────── CONTROL PLANE (cheap, trusted, central) ──────────┐
+┌────────── CONTROL PLANE (cheap, trusted, per-guild) ───────┐
 │ auth · node registry · model catalog · router/scheduler ·   │
 │ credit ledger · telemetry                                   │
 └──────▲──────────────────────────────────────▲───────────────┘
@@ -36,69 +92,81 @@ credits to run open models through one OpenAI-compatible API.
   └──────────┘  tokens, not weights     └──────────┘
 ```
 
-- **Only metadata flows through the cloud; prompts and tokens flow
-  peer-to-peer.** The control plane is a registry and a ledger — it can run
-  on a $5 VPS.
+- **Only metadata flows through the guildhall; prompts and tokens flow
+  peer-to-peer.** The control plane is a registry and a ledger — it can
+  run on a $5 VPS.
 - **Node agent** ("the beadle"): single static binary (Go), wraps
   llama.cpp / vLLM / ollama behind a local OpenAI-compatible endpoint,
-  advertises capacity (GPU, free VRAM, loaded models, queue depth), and is
-  **local-first** — the member's own GPU use always preempts guild work.
-- **Router:** model → node matching with locality (hot models stay loaded,
-  sessions pin to the node holding the KV cache), credit-weighted queueing.
+  advertises capacity (GPU, free VRAM, loaded models, queue depth), and
+  is local-first.
+- **Router:** model → node matching with locality (hot models stay
+  loaded, sessions pin to the node holding the KV cache),
+  credit-weighted queueing.
 - **Model catalog** (the "Book of Rates"): guild-approved models with
-  per-GPU-tier quantization profiles (e.g. qwen-14b-q4 for any 4090-class
-  card); weights distributed BitTorrent-style with signed manifests.
-- **Credits** ("groats"): append-only double-entry ledger in Postgres with
-  periodically published Merkle roots for auditability. Per-token metering
-  plus a small VRAM-reservation fee. Earnings are receipt-based (requester
-  and node both sign each completed stream). Verification by random replay
-  spot-checks — no blockchain, no ZK, boring accounting plus sampling.
+  per-GPU-tier quantization profiles (e.g. qwen-14b-q4 for any
+  4090-class card); weights distributed BitTorrent-style with signed
+  manifests.
+- **Credits** ("groats"): the mutual-credit ledger described above —
+  append-only, double-entry Postgres, per-token metering plus a small
+  VRAM-reservation fee, floors instead of floats.
 - **Privacy:** no FHE/MPC at usable speeds, so prompts are visible to
-  serving nodes. Tiered trust, no-log/diskless node options, and an optional
-  local-classifier moderation tier for nodes that require it.
+  serving nodes. Tiered trust, no-log/diskless node options, and an
+  optional local-classifier moderation tier.
 - **Multi-node models** (70B+ via pipeline parallelism) are a phase-3
-  stretch goal, not the core. The catalog defines what fits on one member
-  box, and there is a rapidly improving selection of 7B–34B models that fit.
+  stretch goal, not the core. The catalog defines what fits on one
+  member box.
 
 ## Roadmap
 
-- **Phase 0 (weeks):** Headscale overlay + llama.cpp on member boxes + a
-  tiny Go gateway exposing one OpenAI-compatible endpoint + a Postgres
-  credit table + a Discord. ~20 people, curated model list, manual trust.
-  Question to answer: do members actually donate and consume?
+- **Phase 0 — the spike (weeks):** Headscale overlay + llama.cpp on
+  member boxes + a tiny Go gateway exposing one OpenAI-compatible
+  endpoint + **the mutual-credit ledger with spend-into-debt** (Postgres
+  until a spreadsheet suffices, a spreadsheet until it doesn't). 5–20
+  friends, curated model list, manual trust. Kill criterion: if usage
+  doesn't stick after ~3 months, archive with pride.
 - **Phase 1:** beadle agent binary, heartbeats, router with locality and
   queue priorities, torrented signed weights, receipt credits, replay
   spot-checks, moderation tier.
-- **Phase 2:** direct P2P QUIC with hole punching + relay fallback, session
-  pinning, popularity-based model replication, node trust scores.
+- **Phase 2:** direct P2P QUIC with hole punching + relay fallback,
+  session pinning, popularity-based model replication, node trust
+  scores.
 - **Phase 3 (optional):** multi-node sharding for 70B+, embeddings/vision
-  workloads, burst-to-commercial-API fallback routing when guild capacity
-  is dry.
+  workloads, federation between guilds.
 
 ## Prior art to study
 
 - [inference.club](https://inference.club) — distributed inference on
-  consumer hardware, one OpenAI-compatible API; started from three RTX
-  desktops in a bedroom. Closest cousin.
-- [Inferoute](https://www.inferoute.com) — independent GPU machines → one
-  API; a small client sits beside the engine you already run.
-- [inference.exchange](https://inference.exchange) — marketplace routing by
-  price, quantization, and trust.
-- [Fasten Share](https://www.fastenshare.com) — local model operators ↔
-  consumers with metering and credit settlement.
-- Lineage: Petals, exo, BOINC, Folding@home, Tailscale/Headscale.
+  consumer hardware, one OpenAI-compatible API; closest commercial
+  cousin, and its [node agent](https://github.com/inference-club/inference-club-agent)
+  is open source.
+- [aisathome/aisathome](https://github.com/aisathome/aisathome) — open
+  AI on volunteers' GPUs: gateway + node in Go. Tiny, active, nearly this
+  exact design.
+- [Trac-Systems/openmayhem](https://github.com/Trac-Systems/openmayhem) —
+  decentralized inference router for consumer hardware (Rust).
+- [b4rtaz/distributed-llama](https://github.com/b4rtaz/distributed-llama),
+  [evilsocket/cake](https://github.com/evilsocket/cake),
+  [llm-d](https://github.com/llm-d/llm-d) — engines and sharding to
+  wrap, not write.
+- [bigscience-workshop/petals](https://github.com/bigscience-workshop/petals) —
+  dormant; the cautionary tale (charity supply, chained-stranger
+  reliability). Read its wiki on privacy failure modes.
+- [Nathan Schneider: an inference cooperative for academic AI](https://nathanschneider.info/2026/06/an-inference-cooperative-for-academic-ai) —
+  the closest thing to a founding document for the co-op model.
+- Lineage: time banks and babysitting co-ops (the monetary design),
+  BOINC, Folding@home, Tailscale/Headscale, [NVIDIA/Personal-AI-Router](https://github.com/NVIDIA/Personal-AI-Router).
 
 ## Glossary (guild theme)
 
-| Term           | Meaning                              |
-| -------------- | ------------------------------------ |
-| beadle         | the node agent binary                |
-| guildhall      | the control plane                    |
-| groats         | credit units                         |
-| Book of Rates  | the model catalog                    |
-| sharpened      | a cheating node (doctored goods)     |
-| moot           | a members' assembly / governance vote |
-| needfire       | the founding story (see README lore) |
+| Term           | Meaning                                     |
+| -------------- | ------------------------------------------- |
+| beadle         | the node agent binary                       |
+| guildhall      | the control plane                           |
+| groats         | credit units (mutual credit, spend-into-debt) |
+| floor          | per-member credit limit, set by the moot    |
+| Book of Rates  | the model catalog and price list            |
+| sharpened      | a cheating node (doctored goods)            |
+| moot           | a members' assembly / governance vote       |
 
 ## License
 
