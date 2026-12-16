@@ -64,9 +64,11 @@ func TestDecodeWelcomeWireCadence(t *testing.T) {
 // rejection happens before the time.Duration arithmetic — the value
 // that used to wrap negative and panic NewTicker.
 func TestDecodeWelcomeRejectsBadHeartbeats(t *testing.T) {
-	// math.MaxInt is typed, so the literal stays portable to 32-bit
-	// builds — and it is the exact value that wraps the Duration
-	// arithmetic negative on each platform.
+	// math.MaxInt is an untyped constant with a platform-dependent
+	// value, so the literal compiles on 32- and 64-bit alike; on
+	// 64-bit it is the exact value that wraps the Duration
+	// arithmetic negative, and on 32-bit the maxHeartbeatS bound
+	// catches it first — the rejection is what must hold on both.
 	for _, heartbeatS := range []int{0, -1, maxHeartbeatS + 1, math.MaxInt} {
 		if _, err := decode(t, Config{}, welcomeBytes(t, heartbeatS)); err == nil {
 			t.Errorf("heartbeat_s=%d: want rejection, got nil", heartbeatS)
