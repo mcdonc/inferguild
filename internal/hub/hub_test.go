@@ -539,6 +539,17 @@ func TestInvalidCapacityMemoryModel(t *testing.T) {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Capacity != nil && n.Capacity.GPU.MemoryModel == ""
 	})
+
+	// A unified (Mac) node's advertisement stores its value through
+	// the real WebSocket path — the accept branch, not just the rejects.
+	unified := testCapacity(protocol.NodeStateActive)
+	unified.GPU.Backend = "metal"
+	unified.GPU.MemoryModel = protocol.MemoryModelUnified
+	c.send(t, unified)
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return n.Capacity != nil && n.Capacity.GPU.MemoryModel == protocol.MemoryModelUnified
+	})
 }
 
 // TestRegistryStateTransitions pins the §1 lifecycle the registry
