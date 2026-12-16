@@ -23,6 +23,8 @@ deliberately not:
 
 - a company, a marketplace, or a network of strangers,
 - a way for suppliers to earn money — groats never convert back to cash,
+- an anonymity network — members are private from each other, not from
+  lawful process (see [Lawfulness](#lawfulness)),
 - a compute platform or code-execution host — no per-user VMs or
   containers on serving nodes; the guild sells tokens, not
   environments,
@@ -300,6 +302,63 @@ consumer cards, or one rented TEE node serving the trusted tier — the
 serving-node hole starts to close for real. FHE may eventually matter
 for tiny models. Written down, not pretended — same bucket as debt
 settlement.
+
+## Lawfulness
+
+The privacy model makes the guild **private, not anonymous**: members
+are protected from each other, not from lawful process. That is a
+values decision, stated plainly: **the guild is not a shield against
+the law and will not try to be.** Blinded identity, requester
+anonymity, and untraceable credits would fail legally in most
+jurisdictions, would recast the software's maintainers as facilitation
+infrastructure, and would select for exactly the members who need the
+shield. The honest pitch is independence from pricing and platform
+power, not independence from society.
+
+Three actors, three exposures:
+
+- **The requester owns his request.** The guild adds nothing to his
+capabilities — he could run the identical quantized model locally with
+no witnesses. What the guild changes is that other people briefly see
+the plaintext; the problem to solve is the bystander, not the asker.
+- **The serving member is a bystander**, holding the intermediary
+posture: no knowledge (the router chooses), no retention (RAM-only, no
+content code path — nothing to hand over, nothing to later possess),
+good-faith screening available (the moderation tier), and a lawful
+interlocutor for investigators to talk to instead of him. The
+sensitivity tiers double as **legal-risk tiers**: a nervous member
+serves trusted-tier requests only — endorsed members whose traffic
+they have vouched to tolerate.
+- **The guildhall answers to a disclosure ladder:**
+
+| Request                                  | Answer                                                       |
+| ---------------------------------------- | ------------------------------------------------------------ |
+| content of a member's requests           | "we never had it" — structurally true                         |
+| who made these requests, at these times  | comply, through counsel, per valid process; notify the member where permitted |
+| emergencies (imminent-harm claims)       | a written policy the moot sets *before* it is needed          |
+| everything else                          | a transparency report — publish the count, even when it is zero |
+
+A responsive, boring, lawful guild is precisely what keeps
+investigations at the guildhall instead of at volunteers' doors.
+
+**The categorical wall: CSAM.** One narrow class has no shades of gray
+— CSAM above all — where transient processing is criminally
+radioactive in most jurisdictions and volunteers get no philosophical
+exemptions. The beadle's categorically-illegal classifier defaults
+**on**: a hard-coded narrow list (not politics, not weapons, not
+drugs), boolean output, refuse and never log content. A match *event*
+is recorded; content is not. The reporting mechanism is *the* thing
+real counsel writes. Weapons text is not in this class: lawful speech
+in most jurisdictions, the requester's own affair — and the guildhall
+can identify him when lawfully asked.
+
+This is the second, independent argument for the debt-settlement
+section's phase gate: ~20 friends is a shared rig with an AUP everyone
+read; ~300 members needs a legal entity, a counsel-written AUP, and
+the ladder as actual policy.
+
+*Design analysis, not legal advice — US-flavored and
+jurisdiction-specific; get counsel at the phase gate.*
 
 ## Client integration — a guild is a provider
 
