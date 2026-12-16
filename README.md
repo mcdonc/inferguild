@@ -129,20 +129,29 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 ## Architecture sketch
 
 ```
-┌────────── CONTROL PLANE (cheap, trusted, per-guild) ───────┐
+  clients ── HTTPS, OpenAI-compatible ──┐
+                                       ▼
+┌────────── GUILDHALL (cheap, trusted, per-guild) ────────────┐
 │ auth · node registry · model catalog · router/scheduler ·   │
 │ credit ledger · telemetry                                   │
 └──────▲──────────────────────────────────────▲───────────────┘
-       │ heartbeats, capacity ads, receipts   │
+       │ outbound WebSocket/TLS               │
   ┌────┴─────┐                         ┌─────┴────┐
-  │ node A   │ ◄── P2P QUIC / ────────► │ node B   │
-  │ 4090 box │     WireGuard            │ 4090 box │
-  └──────────┘  tokens, not weights     └──────────┘
+  │ beadle A │ ◄── phase 2: direct ───► │ beadle B │
+  │ 4090 box │     QUIC + hole punch    │ 4090 box │
+  └──────────┘                          └──────────┘
 ```
 
-- **Only metadata flows through the guildhall; prompts and tokens flow
-  peer-to-peer.** The control plane is a registry and a ledger — it can
-  run on a $5 VPS.
+- **Nodes dial out.** The beadle connects to the guildhall over
+  outbound WebSocket/TLS — no open ports, no VPN overlay, NAT-proof
+  (the aisathome pattern, adopted natively; Headscale/WireGuard
+  dropped). In phase 0/1 the guildhall relays token streams — the
+  trusted-operator model: a known member, like whoever runs the guild's
+  chat server. Token streams are small (a guild's day fits in a few
+  hundred MB), so relay bandwidth is trivial. The metadata-only
+  guildhall with direct client↔node QUIC is the phase-2 graduation.
+  Either way the control plane is a registry, a router, and a ledger —
+  it runs on a $5 VPS.
 - **Node agent** ("the beadle"): single static binary (Go), wraps
   llama.cpp / vLLM / ollama behind a local OpenAI-compatible endpoint,
   advertises capacity (GPU, free VRAM, loaded models, queue depth),
@@ -189,9 +198,10 @@ strangers' workloads on volunteer home machines; they put user files at
 rest on nodes, widening the privacy hole from "the node sees your
 plaintext" to "the node stores your life" (and hitting disk, which the
 hardened beadle forbids); they pin state, killing the spot queue's
-scatter-to-idle property; and staged context at the gateway would turn
-the guildhall back into a content terminator, whose one job is to stay
-metadata-only.
+scatter-to-idle property; and staged context at the gateway would give
+the guildhall per-user state — stateless relay of streams is one thing
+(phase 0/1, see the transport note), holding member context is another
+entirely.
 
 Members who want agent workspaces enroll a **personal node** — their own
 box serving their own container environment alongside inference.
@@ -255,17 +265,20 @@ people you trust" — a hint about where the real answer lives.
 
 Who sees what, by default:
 
-| Party                     | Sees                                                     |
-| ------------------------- | -------------------------------------------------------- |
-| Serving node              | full plaintext of prompt + response — *(the hole)*      |
-| Relay (fallback transport)| ciphertext + packet sizes only                           |
-| Guildhall (control plane) | metadata: who, when, model, token counts, balances       |
-| ISP / unrelated members   | nothing (E2E-encrypted transport)                        |
-| Requester                 | the serving node's identity, tier, and declared policies |
+| Party                       | Sees                                                     |
+| --------------------------- | -------------------------------------------------------- |
+| Serving node                | full plaintext of prompt + response — *(the hole)*      |
+| Guildhall (phase 0/1 relay) | plaintext while relaying — trusted-operator model        |
+| Guildhall (phase 2)         | metadata only: who, when, model, counts, balances        |
+| Relay (phase-2 fallback)    | ciphertext + packet sizes only                           |
+| ISP / unrelated members     | nothing (TLS transport)                                  |
+| Requester                   | the serving node's identity, tier, and declared policies |
 
-Everything except the first row is boring engineering and a
-non-negotiable default — E2E transport makes the hole *one member*
-instead of everyone in the path.
+Honest accounting: with the outbound-WebSocket relay, the hole is the
+serving node *plus the guildhall operator* — a known, trusted member at
+guild scale, like whoever runs the guild's chat server. The
+metadata-only guildhall is the phase-2 graduation, not a phase-0
+pretense. (The `local` sensitivity tier stays truly local either way.)
 
 - **Privacy is a routing problem.** Requests carry a sensitivity tier:
   *local* (never leaves your machine — the gateway has a local-only
@@ -464,22 +477,28 @@ ignore them, exactly as designed.
 
 ## Roadmap
 
-- **Phase 0 — the spike (weeks):** Headscale overlay + llama.cpp on
-  member boxes + a tiny Go gateway exposing one OpenAI-compatible
-  endpoint and `GET /v1/models` (the catalog as an API — every existing
-  client, including coding agents, works day one) + **the mutual-credit
-  ledger with spend-into-debt** (Postgres until a spreadsheet suffices,
-  a spreadsheet until it doesn't). 5–20 friends, curated model list,
-  manual trust. Kill criterion: if usage doesn't stick after ~3 months,
-  archive with pride.
-- **Phase 1:** beadle agent binary, heartbeats, router with locality,
-   placement policy, and interactive/spot queues, sensitivity-tier
-   routing, torrented signed weights, receipt credits, replay
-   spot-checks, canary leak tests, moderation tier, client
-   secret-scanning before send.
-- **Phase 2:** direct P2P QUIC with hole punching + relay fallback,
-  session pinning, popularity-based model replication, node trust
-  scores.
+- **Phase 0 — the spike (weeks):** a fresh Go build — **guildhall and
+  beadle from the first commit, in our own vocabulary** — nodes run
+  llama.cpp and dial out to the guildhall over WebSocket/TLS (no VPN
+  overlay, no open ports), one OpenAI-compatible endpoint plus
+  `GET /v1/models` (every existing client, including coding agents,
+  works day one), and **the mutual-credit ledger with spend-into-debt**
+  (Postgres until a spreadsheet suffices, a spreadsheet until it
+  doesn't). aisathome's `protocol/PROTOCOL.md` and `docs/credit.md` are
+  the **reference spec, not a dependency**: lift the patterns
+  (delivery-based credit, self-dealing denial, throughput plausibility
+  checks, gateway-authoritative token counting, account-linking device
+  flow, N−1 protocol versioning), write our own code. 5–20 friends,
+  curated model list, manual trust. Kill criterion: if usage doesn't
+  stick after ~3 months, archive with pride.
+- **Phase 1:** beadle maturation — heartbeats, capacity ads,
+   local-first preemption; router with locality, placement policy, and
+   interactive/spot queues, sensitivity-tier routing, torrented signed
+   weights, receipt credits, replay spot-checks, canary leak tests,
+   moderation tier, client secret-scanning before send.
+- **Phase 2:** direct client↔node QUIC with hole punching — the
+  guildhall graduates to metadata-only + blind relay fallback, session
+  pinning, popularity-based model replication, node trust scores.
 - **Phase 3 (optional):** multi-node sharding for 70B+, embeddings/vision
   workloads, federation between guilds.
 
