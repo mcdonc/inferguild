@@ -1,4 +1,4 @@
-# infershare
+# inferguild
 
 Software for small, self-hosted **inference guilds**: groups of ~20–100
 friends who pool consumer GPUs (a Linux box with a 4090, a closet of
@@ -9,14 +9,15 @@ ex-mining 3090s, a MacBook used as a seeder) and pay each other in
 > **First spike:** the mutual-credit ledger — see
 > [Economics](#economics-v1--mutual-credit-spend-into-debt).
 >
-> **Name:** "Infershare" is the provisional working name, chosen for
-> instant legibility. Distinctive launch-name candidates held in reserve:
-> *Needfire*, *Longhall*, *Guildmoot*. Internal component names follow a
-> guild theme — see [Glossary](#glossary-guild-theme).
+> **Name:** **inferguild** — the project is the loom: software for
+> running an inference guild, and each deployment *is* an inferguild
+> ("spin one up for your friends"). Distinctive launch-name candidates
+> remain in reserve: *Needfire*, *Longhall*, *Guildmoot*. Component
+> names follow the guild theme — see [Glossary](#glossary-guild-theme).
 
-## What infershare is (and is not)
+## What inferguild is (and is not)
 
-Infershare is **a tool, not an institution** — loom software, not a weaving
+inferguild is **a tool, not an institution** — loom software, not a weaving
 guild. Any group that trusts each other can form a guild with it. It is
 deliberately not:
 
@@ -168,7 +169,7 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 **The guild is a token utility; agency lives at the edge.** Inference is
 served as a pure function — messages in, tokens out, nothing per-user
 persists on the serving side. The OpenAI-compatible shape is deliberate:
-it is why any node can serve anyone, and it slots Infershare into the API
+it is why any node can serve anyone, and it slots inferguild into the API
 leg of the existing agent ecosystem (local harnesses like Claude Code,
 aider, OpenCode keep their own context and call out for tokens).
 
