@@ -63,6 +63,7 @@ system, like a babysitting co-op or a time bank:
   minting sink, no float to reserve, nothing to back.
 - **No money in or out** in v1 — groats never convert to cash. Dues are
   a per-guild option (money *into* a club is fine; cash-out never is).
+  Cash settlement of tabs is [deferred](#debt-settlement-deferred).
 - **Earning does not require a GPU.** The Book of Rates prices what a
   guild actually needs: seeding model-weight torrents (disk/bandwidth —
   the biggest data movement in the system), CPU-class work (moderation
@@ -77,6 +78,47 @@ system, like a babysitting co-op or a time bank:
 Honest limit: this works at 20–100 people because defaulting means losing
 the group. Beyond that it needs strangers' mechanisms — money both ways,
 real governance, an operator — which are out of scope on purpose.
+
+### Debt settlement (deferred)
+
+GPU-less members who hit their floor will eventually want to pay cash to
+clear their tab. That is the natural revenue model — the tithe gate, made
+retroactive: run a tab, then settle it. **Deferred**: the spike needs only
+spend-into-debt and receipts; settlement needs a treasury, and a treasury
+changes what the guild legally is.
+
+Design notes for when it arrives:
+
+```
+consumer   balance −5.0 (at the floor, cut off)
+           pays the treasury $6.00   (5 groats × 1.2)
+           balance  0.0              → headroom restored
+
+supplier   +5.0 unchanged — groats still only buy inference
+
+system     net groat supply +5.0     ·   treasury cash $6.00
+```
+
+- Settling extinguishes debt but not the supplier's credit, so net groat
+  supply goes positive — and the cash that extinguished the debt becomes
+  exactly its backing. The reserve's job is **reinsurance**: rent
+  commercial capacity during a supply drought so groats stay spendable.
+- **Cash goes to the treasury, never to a member.** The instant money
+  routes to a supplier, this is a marketplace with extra steps. That rule
+  is the guild/marketplace line.
+- **Settle at face plus a small premium**, sanity-checked against hosted
+  APIs — the settlement rate is the guild's retail price; above market,
+  consumers churn silently.
+- **Demurrage is the treasury's spending rule:** release reserve at the
+  decay rate (~3%/month) to fund the guildhall and the fallback budget.
+- **Settling vs. dues:** settling clears a balance; dues raise the floor —
+  a paid credit line, the guild selling the one asset it uniquely has
+  (trust).
+- Once cash flows regularly, the guild is an organization that takes
+  money: 20 friends = a split VPS bill; 300 members = bank account, legal
+  shape, and an afternoon of a lawyer. One-way scrip avoids money
+  transmission, not organization-hood. Keep settlement a ledger entry and
+  a treasury address, nothing more.
 
 ## Architecture sketch
 
@@ -167,6 +209,7 @@ real governance, an operator — which are out of scope on purpose.
 | Book of Rates  | the model catalog and price list            |
 | sharpened      | a cheating node (doctored goods)            |
 | moot           | a members' assembly / governance vote       |
+| treasury       | where settled cash lands (deferred)         |
 
 ## License
 
