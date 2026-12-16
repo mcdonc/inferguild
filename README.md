@@ -363,9 +363,45 @@ What the model picker will *not* show, and where it lives instead:
 | who served you                           | the receipts log, post hoc           |
 | membership in several guilds             | several providers — a longer picker  |
 
-Federation, rendered in the client: join two guilds and they are two
-provider entries; guild-prefixed addressing
-(`--model inferguild:qwen3-32b-q4`) routes between them for free.
+### When guilds peer
+
+Federation is nearly invisible to client config: peering happens behind
+the guildhall, and `/v1/models` just changes shape. The rendering rules:
+
+- **Merge by ID.** A model both guilds serve is one entry, deeper — the
+  router gains a source policy (local first, then peer by price and
+  queue), and the label tells the truth:
+  `Qwen3 32B Q4 · 2 local + 9 via Northguild · queue 0s`.
+- **Distinct entries only when terms differ** — a model only the peer
+  has, or a different price or queue class. This is the real prize:
+  **capability union, not capacity sum** — a 20-person guild gains the
+  peer's long tail (their dual-5090 member's 70B) without merging,
+  buying hardware, or sharing governance. Provenance lives in labels;
+  IDs stay boring.
+- **Provenance marks the trust boundary.** Federated capacity serves
+  the *open* tier and only the open tier, unless peering carries
+  cross-guild endorsement. `via Northguild · open tier` is the client
+  seeing the boundary it is about to cross; local and trusted requests
+  never route to federated capacity.
+- **The member experience stays single-guild.** One token, one ledger,
+  debited in your own groats at your own Book of Rates — the session
+  footer still meters *your* tab. Behind the peering link it is
+  wholesale: treasuries settle between themselves on their own schedule
+  (the deferred debt-settlement design, reappearing at the guild
+  boundary).
+- **The list stays alive.** When the peer link drops, federated entries
+  vanish — the catalog is a reachability signal, not a brochure. A
+  session pinned to a federated model degrades to local capacity (or
+  fails honestly) rather than hanging.
+- **Direct membership overlaps cleanly.** A model reachable both ways
+  appears once per provider; prefix addressing disambiguates and rank
+  demotes the worse deal. Direct membership stays interesting for
+  price arbitrage or trust; federation covers the casual case.
+
+The peering itself is a moot decision — which guilds, what trust level,
+what exchange rate — and `x-guild-*` fields carry the result
+(`"x-guild-peer": "northguild"`) for guild tooling. Standard clients
+ignore them, exactly as designed.
 
 ## Roadmap
 
