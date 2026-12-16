@@ -88,6 +88,10 @@
           echo "golangci-lint: no go module yet (#2) — config verified, run skipped"
         fi
       ''}";
+      # golangci-lint is a built-in hook id in git-hooks.nix; its default
+      # files filter ("\\.go$") would skip non-Go commits — override so
+      # the config is verified on every commit, as the description says.
+      always_run = true;
       language = "system";
     };
   };
