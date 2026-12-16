@@ -58,6 +58,22 @@
       files = "\\.go$";
       language = "system";
     };
+
+    gocyclo = {
+      enable = true;
+      name = "gocyclo";
+      description = "Cyclomatic complexity gate (fail over 15)";
+      entry = "${pkgs.writeShellScript "gocyclo-hook" ''
+        out=$(${pkgs.gocyclo}/bin/gocyclo -over 15 "$@")
+        if [ -n "$out" ]; then
+          echo "gocyclo: functions over complexity 15:"
+          echo "$out"
+          exit 1
+        fi
+      ''}";
+      files = "\\.go$";
+      language = "system";
+    };
   };
 
   # https://devenv.sh/tasks/
