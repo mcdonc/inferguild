@@ -1,610 +1,143 @@
 # inferguild
 
-Software for small, self-hosted **inference guilds**: groups of ~20–100
-friends who pool consumer GPUs (a Linux box with a 4090, a closet of
-ex-mining 3090s, a MacBook used as a seeder) and pay each other in
-**mutual credit** through one OpenAI-compatible API.
+Software for a small, private AI club: a few dozen friends pool the
+GPUs they already own and share them fairly, through one
+OpenAI-compatible API.
 
-> **Status:** pre-phase-0. Design notes only; no code yet.
-> **First spike:** the mutual-credit ledger — see
-> [Economics](#economics-v1--mutual-credit-spend-into-debt).
+You run a small program on your machine. It offers your GPU's idle
+hours to the club. When you want AI, you call a normal API, and a
+member's machine does the work. A ledger keeps track of who has helped
+whom. No money changes hands.
+
+> **Status:** design only, no code yet. The phase-0 plan is a
+> checklist in
+> [issue #1](https://github.com/mcdonc/inferguild/issues/1).
+> Full design notes: [docs/DESIGN.md](docs/DESIGN.md).
 >
-> **Name:** **inferguild** — the project is the loom: software for
-> running an inference guild, and each deployment *is* an inferguild
-> ("spin one up for your friends"). Distinctive launch-name candidates
-> remain in reserve: *Needfire*, *Longhall*, *Guildmoot*. Component
-> names follow the guild theme — see [Glossary](#glossary-guild-theme).
+> **Name:** the project is the loom; each deployment is *an* inferguild
+> ("spin one up for your friends"). Distinctive launch names held in
+> reserve: *Needfire*, *Longhall*, *Guildmoot*.
 
-## What inferguild is (and is not)
+## How it works
 
-inferguild is **a tool, not an institution** — loom software, not a weaving
-guild. Any group that trusts each other can form a guild with it. It is
-deliberately not:
+1. **One API.** Anything that speaks the OpenAI chat API can use the
+   guild — curl, apps, coding agents like Claude Code or pi. You ask
+   for a model by name, like on any hosted service.
+2. **Member machines do the work.** Each member runs a small agent,
+   called the **beadle**, next to `llama.cpp` on their computer. It
+   phones home to the club's server (the **guildhall**), offers spare
+   GPU hours, and streams answers back. It dials *out* — no open
+   ports, no VPN, works behind any home router.
+3. **Your own computer always wins.** If you start gaming or working,
+   the beadle pauses club work until your GPU is free again. Members
+   lend dead hours, never live ones.
+4. **It runs a tab, not a market.** Every account starts at zero.
+   Using the club takes your balance negative, down to a personal
+   limit (your **floor**). Serving tokens, seeding model downloads, or
+   doing club chores earns it back. No member can ever cash out — the
+   ledger exists so sharing stays fair between friends, not to create
+   income.
+5. **Only checked models are served.** The club keeps a signed catalog
+   (the **Book of Rates**): which models, which quantizations, which
+   GPUs they fit, and the price. A machine may only serve catalog
+   models, verified by file hash — so `qwen3-32b-q4` is a guarantee,
+   not a label.
+6. **Members set the rules.** Prices, floors, the catalog, and policy
+   are decided by the members' meeting (the **moot**) and run by a
+   trusted member on a $5 server.
+7. **Small on purpose.** All of this works because the group knows
+   each other — at club size, a defaulted tab means losing your
+   friends' trust. Tools for strangers — real money, an operator,
+   lawyers at scale — are out of scope by design.
 
-- a company, a marketplace, or a network of strangers,
-- a way for suppliers to earn money — groats never convert back to cash,
-- an anonymity network — members are private from each other, not from
-  lawful process (see [Lawfulness](#lawfulness)),
-- a compute platform or code-execution host — no per-user VMs or
-  containers on serving nodes; the guild sells tokens, not
-  environments,
-- one big central guild — the target is many small ones, optionally
-  federated later.
-
-If a guild someday wants thousands of strangers, real-money settlement,
-and an operator, that's a different project (see the graveyard: Petals,
-exo) — this software shouldn't block them, but it isn't built for them.
-
-## Why
-
-- Frontier inference is consolidating into a few providers; a guild gives
-  members resilience, privacy tiers, community curation, and access that
-  doesn't depend on a payment processor or one company's pricing.
-- The cost basis is **electricity on sunk member capital**: ~$0.15 per
-  serving hour for a 4090 → ~$0.30/M tokens raw node cost, before anyone
-  donates labor or takes a margin.
-- The tradable value comes from members **differing**: in *time* (idle GPU
-  hours never coincide with demand hours — the babysitting-co-op
-  insight: Berlin's box serves California at 2pm, California's serves
-  Berlin at 2am), in *hardware* (suppliers, consumers, and prosumers are
-  all load-bearing roles), in *models* (shared hot memory across
-  machines), and in *place* (your GPU is at home; the guild is your
-  endpoint from anywhere).
-- **Local-first is a feature, not a competitor:** for plain chat, a good
-  local setup wins. The guild only has to win at the edges — away from
-  home, burst jobs, other models, other modalities.
-
-## Economics (v1) — mutual credit, spend into debt
-
-The first thing to build is the ledger, and the ledger is a mutual-credit
-system, like a babysitting co-op or a time bank:
-
-- Every account starts at **zero**.
-- **Spending sends you negative.** You don't need credits to spend — you
-  need the community's trust. The constraint is a per-member **floor**
-  (e.g. −5 groats, set by the moot, grown with tenure and reputation).
-- **Earning pulls you back toward zero**, on requester-signed receipts
-  for completed streams.
-- All balances sum to ≈ 0. Every positive balance is someone's debt: no
-  minting sink, no float to reserve, nothing to back.
-- **No money in or out** in v1 — groats never convert to cash. Dues are
-  a per-guild option (money *into* a club is fine; cash-out never is).
-  Cash settlement of tabs is [deferred](#debt-settlement-deferred).
-- **Earning does not require a GPU.** The Book of Rates prices what a
-  guild actually needs: seeding model-weight torrents (disk/bandwidth —
-  the biggest data movement in the system), CPU-class work (moderation
-  tier, embeddings, the small-model tier), and labor (catalog curation,
-  replay spot-check audits, docs, onboarding).
-- **Verification:** receipts signed by both parties, plus random replay
-  spot-checks. No blockchain, no ZK — boring accounting plus sampling.
-- **Nobody hands their GPU over:** the beadle is local-first, the
-  member's own use always preempts guild work. Suppliers sell dead
-  hours, never live ones.
-
-Honest limit: this works at 20–100 people because defaulting means losing
-the group. Beyond that it needs strangers' mechanisms — money both ways,
-real governance, an operator — which are out of scope on purpose.
-
-### Debt settlement (deferred)
-
-GPU-less members who hit their floor will eventually want to pay cash to
-clear their tab. That is the natural revenue model — the tithe gate, made
-retroactive: run a tab, then settle it. **Deferred**: the spike needs only
-spend-into-debt and receipts; settlement needs a treasury, and a treasury
-changes what the guild legally is.
-
-Design notes for when it arrives:
-
-```
-consumer   balance −5.0 (at the floor, cut off)
-           pays the treasury $6.00   (5 groats × 1.2)
-           balance  0.0              → headroom restored
-
-supplier   +5.0 unchanged — groats still only buy inference
-
-system     net groat supply +5.0     ·   treasury cash $6.00
-```
-
-- Settling extinguishes debt but not the supplier's credit, so net groat
-  supply goes positive — and the cash that extinguished the debt becomes
-  exactly its backing. The reserve's job is **reinsurance**: rent
-  commercial capacity during a supply drought so groats stay spendable.
-- **Cash goes to the treasury, never to a member.** The instant money
-  routes to a supplier, this is a marketplace with extra steps. That rule
-  is the guild/marketplace line.
-- **Settle at face plus a small premium**, sanity-checked against hosted
-  APIs — the settlement rate is the guild's retail price; above market,
-  consumers churn silently.
-- **Demurrage is the treasury's spending rule:** release reserve at the
-  decay rate (~3%/month) to fund the guildhall and the fallback budget.
-- **Settling vs. dues:** settling clears a balance; dues raise the floor —
-  a paid credit line, the guild selling the one asset it uniquely has
-  (trust).
-- Once cash flows regularly, the guild is an organization that takes
-  money: 20 friends = a split VPS bill; 300 members = bank account, legal
-  shape, and an afternoon of a lawyer. One-way scrip avoids money
-  transmission, not organization-hood. Keep settlement a ledger entry and
-  a treasury address, nothing more.
-
-## Architecture sketch
+## The parts
 
 ```
   clients ── HTTPS, OpenAI-compatible ──┐
                                        ▼
-┌────────── GUILDHALL (cheap, trusted, per-guild) ────────────┐
-│ auth · node registry · model catalog · router/scheduler ·   │
-│ credit ledger · telemetry                                   │
+┌────────── GUILDHALL (one trusted member, a $5 VPS) ─────────┐
+│  sign-in · model catalog · routing · the ledger             │
 └──────▲──────────────────────────────────────▲───────────────┘
-       │ outbound WebSocket/TLS               │
-  ┌────┴─────┐                         ┌─────┴────┐
-  │ beadle A │ ◄── phase 2: direct ───► │ beadle B │
-  │ 4090 box │     QUIC + hole punch    │ 4090 box │
+       │ outbound WebSocket (no ports, no VPN) │
+  ┌────┴─────┐                          ┌─────┴────┐
+  │ beadle A │ ◄── later: direct ──────► │ beadle B │
+  │ 4090 box │     peer-to-peer link     │ 4090 box │
   └──────────┘                          └──────────┘
 ```
 
-- **Nodes dial out.** The beadle connects to the guildhall over
-  outbound WebSocket/TLS — no open ports, no VPN overlay, NAT-proof
-  (the aisathome pattern, adopted natively; Headscale/WireGuard
-  dropped). In phase 0/1 the guildhall relays token streams — the
-  trusted-operator model: a known member, like whoever runs the guild's
-  chat server. Token streams are small (a guild's day fits in a few
-  hundred MB), so relay bandwidth is trivial. The metadata-only
-  guildhall with direct client↔node QUIC is the phase-2 graduation.
-  Either way the control plane is a registry, a router, and a ledger —
-  it runs on a $5 VPS.
-- **Node agent** ("the beadle"): single static binary (Go), wraps
-  llama.cpp / vLLM / ollama behind a local OpenAI-compatible endpoint,
-  advertises capacity (GPU, free VRAM, loaded models, queue depth),
-  runs only catalog models and never executes unapproved code, and is
-  local-first.
-- **Router:** model → node matching with locality (hot models stay
-  loaded, sessions pin to the node holding the KV cache),
-  credit-weighted queueing — see [Routing](#routing).
-- **Model catalog** (the "Book of Rates"): guild-approved models with
-  per-GPU-tier quantization profiles (e.g. qwen-14b-q4 for any
-  4090-class card), distributed BitTorrent-style — see
-  [The catalog is content-addressed](#the-catalog-is-content-addressed)
-  and [Client integration](#client-integration--a-guild-is-a-provider).
-- **Credits** ("groats"): the mutual-credit ledger described above —
-  append-only, double-entry Postgres, per-token metering plus a small
-  VRAM-reservation fee, floors instead of floats.
-- **Privacy:** no FHE/MPC at usable speeds, so prompts are visible to
-  serving nodes — see the [Privacy model](#privacy-model) for the honest
-  threat table and the layered answer: trust tiers, no-log/diskless
-  defaults, and an optional local-classifier moderation tier.
-- **Multi-node models** (70B+ via pipeline parallelism) are a phase-3
-  stretch goal, not the core. The catalog defines what fits on one
-  member box.
+| Part          | What it is                                              |
+| ------------- | ------------------------------------------------------- |
+| beadle        | the agent a member runs; serves the guild, never logs content |
+| guildhall     | the club's small server — sign-in, routing, the ledger  |
+| groats        | the ledger's units — spend into debt, earn back         |
+| floor         | how negative your balance may go, set by the moot       |
+| Book of Rates | the signed model catalog: files, quants, prices         |
+| moot          | the members' meeting — sets prices, floors, rules       |
 
-### The catalog is content-addressed
+## Privacy and law, honestly
 
-"Approved by the guild" is not a vibe — it is a **signature over
-bytes**. A Book of Rates entry is a manifest: exact file hashes of
-every weight shard, quant profile, context limit, and price, signed by
-the guild. Catalog changes are moot actions (phase 0: the founder
-curates, the guildhall holds the key); nodes auto-update to the signed,
-versioned catalog.
+- **The member whose machine serves your request can see it.** No
+  encryption fixes that on home GPUs today. So every request carries a
+  *sensitivity tier*: **local** (never leaves your machine),
+  **trusted** (only members you vouch for), or **open** (any member).
+- The beadle has no logging code at all. "No logs" is an absence in
+  the program, not a promise in a config file.
+- The guild is **private, not anonymous**: members are protected from
+  *each other*, not from lawful process. The guildhall keeps only
+  metadata, publishes a transparency report, and can identify a member
+  under a valid court order — which is also what keeps investigators
+  away from volunteers' doors.
+- One hard line, no shades of gray: an always-on narrow classifier
+  refuses and reports categorically illegal content (CSAM above all).
 
-- **The beadle loads only what it can verify:** fetch → hash against
-  the signed manifest → refuse on mismatch. No code path serves
-  guild-routed traffic from an unverified local file — the same
-  absence-in-the-code discipline as the no-logging rule, applied to
-  model identity. Cost is trivial: hashing 20GB takes a minute, once
-  per download, cached — never per request.
-- **Distribution is source-agnostic:** because every piece checks
-  against the signed manifest, the beadle can pull weights from
-  anywhere — the HF CDN, the guildhall, or a swarm — and never trust
-  the source. Phase 0 is plain HTTPS from the guildhall (20GB × 20
-  members is one-time and trivial); the swarm is a phase-1 graduation.
-- **The manifest is the torrent.** The guild is a swarm by
-  construction — every node holding a loaded model holds the exact
-  verified bytes — and the manifest is a BitTorrent v2 metainfo file
-  in disguise. That prices the third idle member resource: **uplink**.
-  Seeding exposes no plaintext (public artifacts, zero privacy
-  surface), making it the safest earning channel for GPU-less members.
-  NAT is the same problem as token transport: the guildhall introduces
-  peers through their existing dial-out connections, so the phase-2
-  hole-punch machinery pays twice — once for tokens, once for weight
-  chunks. Honest limits: home uplinks are slow (a swarm needs depth to
-  beat a CDN), and some ISPs shape torrent traffic — uTP and rate caps
-  belong in the beadle defaults.
-- **Attestation before routing:** capacity ads carry the verified
-  manifest digest; the guildhall routes only to nodes whose loaded set
-  is a subset of the signed catalog, and meters at the manifest's
-  tier. Unverifiable claim → no routing, no credit.
-- **Against a modified beadle** (signatures stop bad weights, not
-  lying code): per-tier throughput plausibility (an 8B impersonating a
-  32B is ~3× too fast — a detectable anomaly, not a physics
-  violation), VRAM arithmetic cross-checks (claiming a 32B Q4 loaded
-  *and* 20GB free on 24GB is self-contradiction in the same capacity
-  ad), and replay spot-checks (same prompt, two nodes, temperature 0 —
-  substitution diverges systematically). Caught = `sharpened`, credit
-  voided.
-- **Why it's load-bearing:** the model ID is the routing contract, the
-  pricing contract, and part of the legal posture. Substituting an 8B
-  under a 32B's name is 4× credit inflation — the cheapest cheat in
-  the system, so the catalog is the counter.
-- **Local-first cuts both ways:** a member's own use may run anything.
-  The approval regime governs only what the guild vouches for, routes
-  to, and prices — a guarantor of its catalog, not a walled garden on
-  member hardware.
+The full threat table, the disclosure ladder, and the deferred pieces:
+[DESIGN.md — privacy](docs/DESIGN.md#privacy-model) and
+[DESIGN.md — lawfulness](docs/DESIGN.md#lawfulness).
 
-### The token-utility boundary (a design rule)
+## Why bother
 
-**The guild is a token utility; agency lives at the edge.** Inference is
-served as a pure function — messages in, tokens out, nothing per-user
-persists on the serving side. The OpenAI-compatible shape is deliberate:
-it is why any node can serve anyone, and it slots inferguild into the API
-leg of the existing agent ecosystem (local harnesses like Claude Code,
-aider, OpenCode keep their own context and call out for tokens).
+- Frontier inference is consolidating into a few companies. A guild is
+  independent of their prices, their payment processors, and their
+  product decisions.
+- The real cost is electricity on machines people already own —
+  roughly $0.30 per million tokens, at parity with the cheapest
+  hosted APIs, with no margin and no capital to pay off.
+- Pooling pays because members *differ*: my GPU is idle while I sleep,
+  yours is idle while you work. Together we cover each other around
+  the clock — the babysitting-co-op trick, applied to silicon.
 
-| Context                          | Where it lives                                        |
-| -------------------------------- | ----------------------------------------------------- |
-| Conversation                     | client-side, resent per request                       |
-| Files / RAG                      | client-side — chunked and embedded via the guild's embedding tier; computation is guilded, files stay home |
-| Software installs / code exec    | the member's own machine — the harness runs at the edge |
-| Session KV                       | memory-resident on one pinned node — an optimization, not a workspace |
+## Plan
 
-Per-user VMs or containers on serving nodes are rejected on purpose:
-they break the beadle's never-execute-unapproved-code property and put
-strangers' workloads on volunteer home machines; they put user files at
-rest on nodes, widening the privacy hole from "the node sees your
-plaintext" to "the node stores your life" (and hitting disk, which the
-hardened beadle forbids); they pin state, killing the spot queue's
-scatter-to-idle property; and staged context at the gateway would give
-the guildhall per-user state — stateless relay of streams is one thing
-(phase 0/1, see the transport note), holding member context is another
-entirely.
+- **Phase 0 — the spike:** a few weekends of Go — guildhall, beadle,
+  and the ledger. 5–20 friends, two or three models, manual trust.
+  [The checklist.](https://github.com/mcdonc/inferguild/issues/1)
+- **Phase 1:** hardening — trust tiers, spot checks, torrent
+  distribution, leak canaries.
+- **Phase 2:** direct peer-to-peer transport, so the guildhall stops
+  relaying content.
+- **Phase 3 (optional):** 70B+ models sharded across machines,
+  federation between guilds.
 
-Members who want agent workspaces enroll a **personal node** — their own
-box serving their own container environment alongside inference.
-Bring-your-own trust domain, zero new guild risk. A hosted-workspace tier
-(sandboxed, separate AUP) would be a different product, not something
-routing ever sprinkles onto member machines.
+**Kill criterion, agreed up front:** if real usage doesn't stick after
+three months, archive the project with pride.
 
-Legitimate server-side state, when it comes: prompt caching on the pinned
-session node (charge less per cached token), and at most guildhall-side
-object storage streamed into prompts (phase-2 optional, execution-free).
+## Closest cousins
 
-## Routing
+- [aisathome](https://github.com/aisathome/aisathome) — a working
+  volunteer network for open models on home GPUs; our engineering
+  reference. Their credit measures work done; ours trades work
+  between members.
+- [inference.club](https://inference.club) — the commercial version of
+  the same hardware.
+- [Petals](https://github.com/bigscience-workshop/petals) — the famous
+  predecessor; dormant. The cautionary tale.
+- As far as we can find, nobody has built the mutual-credit version.
+  That's this project.
 
-The router stays dumb on purpose: it routes on **declared properties
-only** — model, context length, max tokens, sensitivity tier, priority.
-It never guesses task difficulty, because a request that looks casual
-may be an interactive session where 12 tok/s feels broken.
-Capability-matching lives in three other layers:
+Full comparison and the empty-lane note:
+[DESIGN.md — prior art](docs/DESIGN.md#prior-art-to-study).
 
-1. **Tier pricing does the matching.** The Book of Rates prices
-   big-tier tokens above small-tier tokens, so a dual-5090 owner loads
-   what only that rig can serve and a 3060 earns what its card can
-   attract. Hardware self-sorts by groats-per-token; the router holds
-   no opinion about hardware.
-2. **Two queues.** *Interactive*: full rate, sticky sessions pinned to
-   the fastest node with the model hot — first token and tok/s matter.
-   *Background (spot)*: discounted, preemptible, low priority, runs on
-   **any idle node, strong or weak**. The split is efficient, not just
-   tidy: decode is bandwidth-bound and batches well, so one 5090 rig
-   serving 30 concurrent streams beats 30 single-stream 3060s (weights
-   resident once, bandwidth amortized across the batch) — interactive
-   traffic wants to *concentrate*. A batch job is one long patient
-   stream that doesn't care about 15 tok/s or being restarted later —
-   background traffic wants to *scatter* into surplus, and the 3060 in
-   a student's closet becomes a productive spot-market citizen.
-3. **Placement policy.** A node loads the highest-tier model it can
-   hold with headroom; popular small models replicate on small cards.
-   This is what keeps a big rig from squatting VRAM on an 8B when it is
-   the only place a 32B/70B quant fits. KV-cache headroom is the
-   real-time admission signal: a 3060 serving a 14B has room for 2–3
-   concurrent short sessions, the 5090 rig has dozens — another reason
-   interactive traffic prefers it.
-
-Side benefit: a ~200W small box is a genuinely efficient home for
-patient work — matching delay-tolerant jobs to small cards lowers the
-guild's watts-per-groat.
-
-If "effort" ever belongs in the loop, it is client-side and advisory:
-a tiny local classifier suggesting the tier for a prompt, overruleable
-by the user — never the router silently downgrading anyone.
-
-## Privacy model
-
-The one unavoidable hole, stated plainly: **the serving node sees the
-plaintext prompt and the full response.** No cryptography fixes this on
-consumer hardware today — FHE runs transformers orders of magnitude too
-slow, MPC requires the multi-hop choreography this design avoids, and
-confidential-compute TEEs exist only on datacenter silicon, not on a
-4090. Petals hit the same wall and answered with "private swarms among
-people you trust" — a hint about where the real answer lives.
-
-Who sees what, by default:
-
-| Party                       | Sees                                                     |
-| --------------------------- | -------------------------------------------------------- |
-| Serving node                | full plaintext of prompt + response — *(the hole)*      |
-| Guildhall (phase 0/1 relay) | plaintext while relaying — trusted-operator model        |
-| Guildhall (phase 2)         | metadata only: who, when, model, counts, balances        |
-| Relay (phase-2 fallback)    | ciphertext + packet sizes only                           |
-| ISP / unrelated members     | nothing (TLS transport)                                  |
-| Requester                   | the serving node's identity, tier, and declared policies |
-
-Honest accounting: with the outbound-WebSocket relay, the hole is the
-serving node *plus the guildhall operator* — a known, trusted member at
-guild scale, like whoever runs the guild's chat server. The
-metadata-only guildhall is the phase-2 graduation, not a phase-0
-pretense. (The `local` sensitivity tier stays truly local either way.)
-
-- **Privacy is a routing problem.** Requests carry a sensitivity tier:
-  *local* (never leaves your machine — the gateway has a local-only
-  mode), *trusted* (nodes endorsed by you or by members you endorse; at
-  20–100 people, "I know Dana" *is* a trust system), *open* (anywhere
-  in the guild). The guild never needs your secrets — it needs your
-  casual inference.
-- **The beadle is structurally hard to snoop with.** The default build
-  has no content-logging code path at all — "no logs" is an absence in
-  the code, not a promise in a config file. RAM-only handling,
-  containerized, no outbound network beyond the guild transport,
-  reproducible builds + signed binaries. Policy claims (no-log,
-  diskless, single-tenant) are claims, not proofs — and the docs say so.
-- **Enforcement is social, plus one test: canaries.** Real identity,
-  retention = `sharpened` (expulsion), and periodic canary requests — a
-  unique fake secret routed through a specific node; if the marker ever
-  surfaces, the leak is identified. Symmetric transparency: nodes see
-  your prompts; you always see who served you.
-- **Client guard features, built early:** secret-scanning before send
-  (entropy + pattern checks — people paste API keys into prompts
-  constantly; the highest privacy value per line of code in the system)
-  and local scrubbing for the paranoid tier (placeholder substitution,
-  remapped on return).
-
-Moderation vs. privacy: a node's local classifier gate sees the prompt,
-but runs in the same trust domain that already sees everything — a human
-never does, the output is a boolean, and it is never logged. It adds a
-legal shield for operators, not new exposure.
-
-### Deferred: closing the hole
-
-If member hardware ever gains attested execution — confidential-compute
-consumer cards, or one rented TEE node serving the trusted tier — the
-serving-node hole starts to close for real. FHE may eventually matter
-for tiny models. Written down, not pretended — same bucket as debt
-settlement.
-
-## Lawfulness
-
-The privacy model makes the guild **private, not anonymous**: members
-are protected from each other, not from lawful process. That is a
-values decision, stated plainly: **the guild is not a shield against
-the law and will not try to be.** Blinded identity, requester
-anonymity, and untraceable credits would fail legally in most
-jurisdictions, would recast the software's maintainers as facilitation
-infrastructure, and would select for exactly the members who need the
-shield. The honest pitch is independence from pricing and platform
-power, not independence from society.
-
-Three actors, three exposures:
-
-- **The requester owns his request.** The guild adds nothing to his
-capabilities — he could run the identical quantized model locally with
-no witnesses. What the guild changes is that other people briefly see
-the plaintext; the problem to solve is the bystander, not the asker.
-- **The serving member is a bystander**, holding the intermediary
-posture: no knowledge (the router chooses), no retention (RAM-only, no
-content code path — nothing to hand over, nothing to later possess),
-good-faith screening available (the moderation tier), and a lawful
-interlocutor for investigators to talk to instead of him. The
-sensitivity tiers double as **legal-risk tiers**: a nervous member
-serves trusted-tier requests only — endorsed members whose traffic
-they have vouched to tolerate.
-- **The guildhall answers to a disclosure ladder:**
-
-| Request                                  | Answer                                                       |
-| ---------------------------------------- | ------------------------------------------------------------ |
-| content of a member's requests           | "we never had it" — structurally true                         |
-| who made these requests, at these times  | comply, through counsel, per valid process; notify the member where permitted |
-| emergencies (imminent-harm claims)       | a written policy the moot sets *before* it is needed          |
-| everything else                          | a transparency report — publish the count, even when it is zero |
-
-A responsive, boring, lawful guild is precisely what keeps
-investigations at the guildhall instead of at volunteers' doors.
-
-**The categorical wall: CSAM.** One narrow class has no shades of gray
-— CSAM above all — where transient processing is criminally
-radioactive in most jurisdictions and volunteers get no philosophical
-exemptions. The beadle's categorically-illegal classifier defaults
-**on**: a hard-coded narrow list (not politics, not weapons, not
-drugs), boolean output, refuse and never log content. A match *event*
-is recorded; content is not. The reporting mechanism is *the* thing
-real counsel writes. Weapons text is not in this class: lawful speech
-in most jurisdictions, the requester's own affair — and the guildhall
-can identify him when lawfully asked.
-
-This is the second, independent argument for the debt-settlement
-section's phase gate: ~20 friends is a shared rig with an AUP everyone
-read; ~300 members needs a legal entity, a counsel-written AUP, and
-the ladder as actual policy.
-
-*Design analysis, not legal advice — US-flavored and
-jurisdiction-specific; get counsel at the phase gate.*
-
-## Client integration — a guild is a provider
-
-The guild speaks the OpenAI-compatible API, so every existing client
-works — including coding agents such as pi. The mapping is one-to-one:
-
-| guild concept                     | client concept                                       |
-| --------------------------------- | ---------------------------------------------------- |
-| the guild                         | a provider entry (base URL + member token)           |
-| the Book of Rates                 | the model list — `GET /v1/models`                    |
-| model + quant + queue class       | the model ID (`qwen3-32b-q4`, `qwen3-14b-q4-spot`)   |
-| interactive vs. spot queues       | sibling entries; spot ranked below interactive       |
-| groat pricing                     | the model's cost metadata                            |
-
-**Day one, zero client code** (pi's `models.json`; the same shape works
-for any OpenAI-compatible client):
-
-```json
-{
-  "providers": {
-    "inferguild": {
-      "baseUrl": "https://guildhall.yourguild.org/v1",
-      "api": "openai-completions",
-      "apiKey": "$GUILD_TOKEN",
-      "models": [
-        { "id": "qwen3-32b-q4", "name": "Qwen3 32B Q4",
-          "contextWindow": 32768, "maxTokens": 8192,
-          "cost": { "input": 0.06, "output": 0.6 } },
-        { "id": "qwen3-14b-q4-spot", "name": "Qwen3 14B Q4 · spot",
-          "cost": { "input": 0.02, "output": 0.2 } }
-      ]
-    }
-  }
-}
-```
-
-**The live version** is a small provider extension with `refreshModels`
-polling the guildhall: the catalog republishes every time the model
-picker opens. Conventions for `GET /v1/models` — the Book of Rates as
-an API:
-
-- **IDs are the routing contract** — boring on purpose: base model +
-  quant, plus a `-spot` suffix for the preemptible queue class.
-- **Labels leak live state** (clients that render them, e.g. pi's
-  `label`): nodes hot, queue depth — `Qwen3 14B Q4 · 11 nodes hot ·
-  queue 0s`.
-- **Rank** places spot siblings below their interactive twins in
-  pickers and search.
-- **Cost is published at groat face value.** Clients that meter
-  per-session cost (pi's footer) then display the running tab in real
-  currency — watching your tab burn in the status line is a feature.
-- Extra `x-guild-*` fields (rates, queue metadata) are ignored by
-  standard clients and free for guild tooling.
-
-What the model picker will *not* show, and where it lives instead:
-
-| Concern                                  | Surface                              |
-| ---------------------------------------- | ------------------------------------ |
-| balance, floor, earnings, serving state  | `guild status` (beadle CLI)          |
-| sensitivity tier (local/trusted/open)    | client policy, per request           |
-| who served you                           | the receipts log, post hoc           |
-| membership in several guilds             | several providers — a longer picker  |
-
-### When guilds peer
-
-Federation is nearly invisible to client config: peering happens behind
-the guildhall, and `/v1/models` just changes shape. The rendering rules:
-
-- **Merge by ID.** A model both guilds serve is one entry, deeper — the
-  router gains a source policy (local first, then peer by price and
-  queue), and the label tells the truth:
-  `Qwen3 32B Q4 · 2 local + 9 via Northguild · queue 0s`.
-- **Distinct entries only when terms differ** — a model only the peer
-  has, or a different price or queue class. This is the real prize:
-  **capability union, not capacity sum** — a 20-person guild gains the
-  peer's long tail (their dual-5090 member's 70B) without merging,
-  buying hardware, or sharing governance. Provenance lives in labels;
-  IDs stay boring.
-- **Provenance marks the trust boundary.** Federated capacity serves
-  the *open* tier and only the open tier, unless peering carries
-  cross-guild endorsement. `via Northguild · open tier` is the client
-  seeing the boundary it is about to cross; local and trusted requests
-  never route to federated capacity.
-- **The member experience stays single-guild.** One token, one ledger,
-  debited in your own groats at your own Book of Rates — the session
-  footer still meters *your* tab. Behind the peering link it is
-  wholesale: treasuries settle between themselves on their own schedule
-  (the deferred debt-settlement design, reappearing at the guild
-  boundary).
-- **The list stays alive.** When the peer link drops, federated entries
-  vanish — the catalog is a reachability signal, not a brochure. A
-  session pinned to a federated model degrades to local capacity (or
-  fails honestly) rather than hanging.
-- **Direct membership overlaps cleanly.** A model reachable both ways
-  appears once per provider; prefix addressing disambiguates and rank
-  demotes the worse deal. Direct membership stays interesting for
-  price arbitrage or trust; federation covers the casual case.
-
-The peering itself is a moot decision — which guilds, what trust level,
-what exchange rate — and `x-guild-*` fields carry the result
-(`"x-guild-peer": "northguild"`) for guild tooling. Standard clients
-ignore them, exactly as designed.
-
-## Roadmap
-
-- **Phase 0 — the spike (weeks):** a fresh Go build — **guildhall and
-  beadle from the first commit, in our own vocabulary** — nodes run
-  llama.cpp and dial out to the guildhall over WebSocket/TLS (no VPN
-  overlay, no open ports), one OpenAI-compatible endpoint plus
-  `GET /v1/models` (every existing client, including coding agents,
-  works day one), and **the mutual-credit ledger with spend-into-debt**
-  (Postgres until a spreadsheet suffices, a spreadsheet until it
-  doesn't). aisathome's `protocol/PROTOCOL.md` and `docs/credit.md` are
-  the **reference spec, not a dependency**: lift the patterns
-  (delivery-based credit, self-dealing denial, throughput plausibility
-  checks, gateway-authoritative token counting, account-linking device
-  flow, N−1 protocol versioning), write our own code. 5–20 friends,
-  curated model list, manual trust. Kill criterion: if usage doesn't
-  stick after ~3 months, archive with pride.
-- **Phase 1:** beadle maturation — heartbeats, capacity ads,
-   local-first preemption; router with locality, placement policy, and
-   interactive/spot queues, sensitivity-tier routing, torrented signed
-   weights, receipt credits, replay spot-checks, canary leak tests,
-   moderation tier, client secret-scanning before send.
-- **Phase 2:** direct client↔node QUIC with hole punching — the
-  guildhall graduates to metadata-only + blind relay fallback, session
-  pinning, popularity-based model replication, node trust scores.
-- **Phase 3 (optional):** multi-node sharding for 70B+, embeddings/vision
-  workloads, federation between guilds.
-
-## Prior art to study
-
-The three designs of the same consumer hardware:
-
-|                    | [aisathome](https://github.com/aisathome/aisathome) | [inference.club](https://inference.club) | inferguild |
-| ------------------ | ---------------------------------------------------- | ----------------------------------------- | ---------- |
-| model of the world | BOINC for LLMs — charity + reputation               | a service you join                        | a co-op you *are* |
-| economics          | earned credit, unspendable                          | paid service                              | mutual credit, spend-into-debt |
-| who runs it        | one operator, one network                           | a company                                 | any group of friends, BYO |
-
-- [aisathome/aisathome](https://github.com/aisathome/aisathome) — **the
-  closest cousin, and the engineering spike already built**: a Go
-  gateway and node agent, OpenAI-compatible, NAT traversal via
-  outbound WebSocket (no VPN), queueing with preemption, and a metering
-  anti-fraud regime worth studying closely — gateway-counted tokens,
-  credit only for value that reached the client, **no credit for
-  self-served answers** (kills the colluding-pair mint), throughput
-  plausibility checks. A working anchor tenant (prove2me, Lean theorem
-  proving). Apache-2.0, non-commercial. Its credit is BOINC
-  cobblestones — a *thermometer* (a physics-anchored measure of work),
-  not a *currency*: unspendable, no floors, no spend-into-debt. That
-  difference is inferguild's thesis. Read `docs/credit.md` and
-  `protocol/PROTOCOL.md` first.
-- [inference.club](https://inference.club) — the commercial cousin;
-  its [node agent](https://github.com/inference-club/inference-club-agent)
-  is open source.
-- [Credit Commons Society](https://creditcommonssociety.org/mutual-credit) —
-  protocols for federated mutual credit between trusted groups: the
-  prior art for the deferred inter-guild settlement.
-- [Nathan Schneider: an inference cooperative for academic AI](https://nathanschneider.info/2026/06/an-inference-cooperative-for-academic-ai) —
-  the closest thing to a founding document for the co-op model.
-- [Trac-Systems/openmayhem](https://github.com/Trac-Systems/openmayhem) —
-  decentralized inference router for consumer hardware (Rust).
-- [b4rtaz/distributed-llama](https://github.com/b4rtaz/distributed-llama),
-  [evilsocket/cake](https://github.com/evilsocket/cake),
-  [llm-d](https://github.com/llm-d/llm-d) — engines and sharding to
-  wrap, not write.
-- [bigscience-workshop/petals](https://github.com/bigscience-workshop/petals) —
-  dormant; the cautionary tale (charity supply, chained-stranger
-  reliability). Read its wiki on privacy failure modes.
-- Lineage: time banks and babysitting co-ops (the monetary design),
-  BOINC, Folding@home, Tailscale/Headscale,
-  [NVIDIA/Personal-AI-Router](https://github.com/NVIDIA/Personal-AI-Router).
-
-*Empty-lane note: GitHub searches for the concept itself — "gpu
-friends sharing", "mutual credit compute", "compute time bank" —
-return zero repositories. The engineering exists; the economics and
-the guild-in-a-box packaging do not. That is the project.*
-
-## Glossary (guild theme)
+## Glossary
 
 | Term           | Meaning                                     |
 | -------------- | ------------------------------------------- |
