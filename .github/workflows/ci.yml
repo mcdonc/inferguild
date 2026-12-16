@@ -36,17 +36,37 @@ jobs:
 
       # The Go gate from #2: vet, format check (fail on diff), test —
       # all inside the same lock-pinned shell as the build above.
+      # The gofmt check runs its whole pipeline inside one
+      # `devenv shell -- bash -c` so the captured stdout is gofmt's
+      # alone, and it propagates gofmt's exit code (parse errors) and
+      # prunes the same trees the inferguild:fmt task prunes.
       - name: go vet ./...
         run: devenv shell -- go vet ./...
 
       - name: gofmt -l (fail on diff)
         run: |
-          files="$(devenv shell -- gofmt -l .)"
-          if [ -n "$files" ]; then
-            echo "::error::gofmt found unformatted files"
-            echo "$files"
-            exit 1
-          fi
+          devenv shell -- bash -c '
+            set -e
+            files="$(find . \( -name .devenv -o -name .git -o -name .worktrees \) -prune \
+              -o -name "*.go" -print | xargs -r gofmt -l)"
+            if [ -n "$files" ]; then
+              echo "::error::gofmt found unformatted files"
+              echo "$files"
+              exit 1
+            fi
+          '
 
       - name: go test ./...
         run: devenv shell -- go test ./...
+
+      # The #2 acceptance criterion: the build produces working
+      # binaries. make build is the stamped (ldflags) path; running
+      # both binaries is the smoke test — they print name + version
+      # and exit 0.
+      - name: make build + smoke-run the binaries
+        run: |
+          devenv shell -- bash -c '
+            make build
+            bin/beadle
+            bin/guildhall
+          '

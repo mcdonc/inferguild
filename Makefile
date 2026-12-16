@@ -9,7 +9,9 @@
 # git describe: exact tag, or short SHA when untagged, "dev" outside
 # a git checkout. Export VERSION to override.
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -X main.version=$(VERSION)
+# Lazy (=, not :=) so git describe runs only when a build actually
+# uses LDFLAGS, not on every make invocation.
+LDFLAGS = -X main.version=$(VERSION)
 
 .PHONY: build
 build:
