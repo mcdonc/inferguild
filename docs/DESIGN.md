@@ -287,6 +287,56 @@ portable):
 Principle: **driver queries are for choosing the bundle; the truth is
 the self-benchmark and the engine's own slot reporting.**
 
+### Engine distribution
+
+The engine never links into the beadle — **no cgo, ever**: the beadle
+stays a single static binary (`CGO_ENABLED=0`) and llama-server stays
+a supervised subprocess, which is how every working precedent does it
+(Ollama, aisathome, llama-swap). Two layers, Ollama's pattern with
+guild discipline:
+
+- **Embedded fallback engine.** `go:embed` a CPU llama-server (and
+  Metal, in the macOS beadle build — small, universal on Macs) inside
+  the beadle binary; extracted to the engines directory at first run,
+  hash-verified, then exec'd. The beadle always has an engine: the
+  self-benchmark runs before backend selection, the moderation/CPU
+  tier is servable, and install never strands on an edge case.
+- **Backend bundles from the release channel.** `vulkan` (~20MB —
+  SPIR-V is baked at build time, runtime needs only the system's
+  `libvulkan` loader), `cuda12` (~1GB with libcudart/libcublas/
+  libcublasLt, redistributed under NVIDIA's terms; the host needs only
+  the driver), `rocm`; fetched per detected hardware and verified
+  against the signed checksums. The beadle launches the child with
+  `LD_LIBRARY_PATH` at the bundle's `lib/` — **no system CUDA, ever**.
+
+```
+~/.local/share/inferguild/
+  beadle                              # static Go binary, CPU/Metal engine embedded
+  engines/
+    cpu-b4321/llama-server            # extracted from go:embed
+    vulkan-b4321/llama-server         # fetched per hardware
+    cuda12-b4321/llama-server
+    cuda12-b4321/lib/                 # libcudart, libcublas, libcublasLt
+  models/...
+```
+
+- **Engines are built by us, pinned.** A CI matrix at a pinned
+  llama.cpp commit, per backend, producing archives + `SHA256SUMS`
+  signed with the guild key. Official llama.cpp releases (now Ubuntu
+  CPU + CUDA 12) are a reference, never a dependency: the guild needs
+  pinned, manifested builds with Vulkan included — and the build
+  number *is* `engine_build_min`.
+- **Detection order, per Ollama's scar tissue:** CUDA when
+  `nvidia-smi` clearly shows a supported driver, else Vulkan (if the
+  loader sees a GPU), else the embedded CPU engine — with an explicit
+  config override, because Vulkan discovery and CUDA precedence can
+  fight (ollama #16508). Vulkan driver quality varies in the field;
+  the self-benchmark gates a flaky install into `unhealthy` rather
+  than routing to it.
+- **Defense in depth for the hardened mode** (aisathome's pattern):
+  the engine may run as its own unprivileged user, separate from the
+  agent's.
+
 ### Node anatomy
 
 One beadle per *node*, not per model-serve — a hierarchy the protocol
