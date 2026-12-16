@@ -485,13 +485,35 @@ ignore them, exactly as designed.
 
 ## Prior art to study
 
-- [inference.club](https://inference.club) — distributed inference on
-  consumer hardware, one OpenAI-compatible API; closest commercial
-  cousin, and its [node agent](https://github.com/inference-club/inference-club-agent)
+The three designs of the same consumer hardware:
+
+|                    | [aisathome](https://github.com/aisathome/aisathome) | [inference.club](https://inference.club) | inferguild |
+| ------------------ | ---------------------------------------------------- | ----------------------------------------- | ---------- |
+| model of the world | BOINC for LLMs — charity + reputation               | a service you join                        | a co-op you *are* |
+| economics          | earned credit, unspendable                          | paid service                              | mutual credit, spend-into-debt |
+| who runs it        | one operator, one network                           | a company                                 | any group of friends, BYO |
+
+- [aisathome/aisathome](https://github.com/aisathome/aisathome) — **the
+  closest cousin, and the engineering spike already built**: a Go
+  gateway and node agent, OpenAI-compatible, NAT traversal via
+  outbound WebSocket (no VPN), queueing with preemption, and a metering
+  anti-fraud regime worth studying closely — gateway-counted tokens,
+  credit only for value that reached the client, **no credit for
+  self-served answers** (kills the colluding-pair mint), throughput
+  plausibility checks. A working anchor tenant (prove2me, Lean theorem
+  proving). Apache-2.0, non-commercial. Its credit is BOINC
+  cobblestones — a *thermometer* (a physics-anchored measure of work),
+  not a *currency*: unspendable, no floors, no spend-into-debt. That
+  difference is inferguild's thesis. Read `docs/credit.md` and
+  `protocol/PROTOCOL.md` first.
+- [inference.club](https://inference.club) — the commercial cousin;
+  its [node agent](https://github.com/inference-club/inference-club-agent)
   is open source.
-- [aisathome/aisathome](https://github.com/aisathome/aisathome) — open
-  AI on volunteers' GPUs: gateway + node in Go. Tiny, active, nearly this
-  exact design.
+- [Credit Commons Society](https://creditcommonssociety.org/mutual-credit) —
+  protocols for federated mutual credit between trusted groups: the
+  prior art for the deferred inter-guild settlement.
+- [Nathan Schneider: an inference cooperative for academic AI](https://nathanschneider.info/2026/06/an-inference-cooperative-for-academic-ai) —
+  the closest thing to a founding document for the co-op model.
 - [Trac-Systems/openmayhem](https://github.com/Trac-Systems/openmayhem) —
   decentralized inference router for consumer hardware (Rust).
 - [b4rtaz/distributed-llama](https://github.com/b4rtaz/distributed-llama),
@@ -501,10 +523,14 @@ ignore them, exactly as designed.
 - [bigscience-workshop/petals](https://github.com/bigscience-workshop/petals) —
   dormant; the cautionary tale (charity supply, chained-stranger
   reliability). Read its wiki on privacy failure modes.
-- [Nathan Schneider: an inference cooperative for academic AI](https://nathanschneider.info/2026/06/an-inference-cooperative-for-academic-ai) —
-  the closest thing to a founding document for the co-op model.
 - Lineage: time banks and babysitting co-ops (the monetary design),
-  BOINC, Folding@home, Tailscale/Headscale, [NVIDIA/Personal-AI-Router](https://github.com/NVIDIA/Personal-AI-Router).
+  BOINC, Folding@home, Tailscale/Headscale,
+  [NVIDIA/Personal-AI-Router](https://github.com/NVIDIA/Personal-AI-Router).
+
+*Empty-lane note: GitHub searches for the concept itself — "gpu
+friends sharing", "mutual credit compute", "compute time bank" —
+return zero repositories. The engineering exists; the economics and
+the guild-in-a-box packaging do not. That is the project.*
 
 ## Glossary (guild theme)
 
