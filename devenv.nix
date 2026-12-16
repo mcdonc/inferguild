@@ -74,6 +74,22 @@
       files = "\\.go$";
       language = "system";
     };
+
+    golangci-lint = {
+      enable = true;
+      name = "golangci-lint";
+      description = "golangci-lint — dupl on runtime code (tests excluded); config verified every commit";
+      entry = "${pkgs.writeShellScript "golangci-lint-hook" ''
+        set -e
+        ${pkgs.golangci-lint}/bin/golangci-lint config verify
+        if [ -f go.mod ]; then
+          ${pkgs.golangci-lint}/bin/golangci-lint run
+        else
+          echo "golangci-lint: no go module yet (#2) — config verified, run skipped"
+        fi
+      ''}";
+      language = "system";
+    };
   };
 
   # https://devenv.sh/tasks/
