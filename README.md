@@ -22,6 +22,9 @@ deliberately not:
 
 - a company, a marketplace, or a network of strangers,
 - a way for suppliers to earn money — groats never convert back to cash,
+- a compute platform or code-execution host — no per-user VMs or
+  containers on serving nodes; the guild sells tokens, not
+  environments,
 - one big central guild — the target is many small ones, optionally
   federated later.
 
@@ -139,8 +142,9 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   run on a $5 VPS.
 - **Node agent** ("the beadle"): single static binary (Go), wraps
   llama.cpp / vLLM / ollama behind a local OpenAI-compatible endpoint,
-  advertises capacity (GPU, free VRAM, loaded models, queue depth), and
-  is local-first.
+  advertises capacity (GPU, free VRAM, loaded models, queue depth),
+  runs only catalog models and never executes unapproved code, and is
+  local-first.
 - **Router:** model → node matching with locality (hot models stay
   loaded, sessions pin to the node holding the KV cache),
   credit-weighted queueing — see [Routing](#routing).
@@ -158,6 +162,42 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 - **Multi-node models** (70B+ via pipeline parallelism) are a phase-3
   stretch goal, not the core. The catalog defines what fits on one
   member box.
+
+### The token-utility boundary (a design rule)
+
+**The guild is a token utility; agency lives at the edge.** Inference is
+served as a pure function — messages in, tokens out, nothing per-user
+persists on the serving side. The OpenAI-compatible shape is deliberate:
+it is why any node can serve anyone, and it slots Infershare into the API
+leg of the existing agent ecosystem (local harnesses like Claude Code,
+aider, OpenCode keep their own context and call out for tokens).
+
+| Context                          | Where it lives                                        |
+| -------------------------------- | ----------------------------------------------------- |
+| Conversation                     | client-side, resent per request                       |
+| Files / RAG                      | client-side — chunked and embedded via the guild's embedding tier; computation is guilded, files stay home |
+| Software installs / code exec    | the member's own machine — the harness runs at the edge |
+| Session KV                       | memory-resident on one pinned node — an optimization, not a workspace |
+
+Per-user VMs or containers on serving nodes are rejected on purpose:
+they break the beadle's never-execute-unapproved-code property and put
+strangers' workloads on volunteer home machines; they put user files at
+rest on nodes, widening the privacy hole from "the node sees your
+plaintext" to "the node stores your life" (and hitting disk, which the
+hardened beadle forbids); they pin state, killing the spot queue's
+scatter-to-idle property; and staged context at the gateway would turn
+the guildhall back into a content terminator, whose one job is to stay
+metadata-only.
+
+Members who want agent workspaces enroll a **personal node** — their own
+box serving their own container environment alongside inference.
+Bring-your-own trust domain, zero new guild risk. A hosted-workspace tier
+(sandboxed, separate AUP) would be a different product, not something
+routing ever sprinkles onto member machines.
+
+Legitimate server-side state, when it comes: prompt caching on the pinned
+session node (charge less per cached token), and at most guildhall-side
+object storage streamed into prompts (phase-2 optional, execution-free).
 
 ## Routing
 
@@ -315,6 +355,7 @@ settlement.
 | treasury       | where settled cash lands (deferred)         |
 | canary         | fake secret routed to a node to test leaks  |
 | spot queue     | discounted, preemptible background queue    |
+| personal node  | a member's own box hosting their own agent workspace |
 
 ## License
 
