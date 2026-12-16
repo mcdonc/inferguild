@@ -171,7 +171,7 @@ func (s *session) handle(msg protocol.Message) {
 	switch m := msg.(type) {
 	case *protocol.Capacity:
 		if !validState(m.State) {
-			s.sendError(protocol.CodeBadMessage, "capacity state must be active, paused, or draining")
+			s.sendError(protocol.CodeBadMessage, "capacity state must be active, paused, draining, or unhealthy")
 			return
 		}
 		if !validMemoryModel(m.GPU.MemoryModel) {
@@ -192,11 +192,14 @@ func (s *session) handle(msg protocol.Message) {
 // *types*, and a state the doc never defined is not something later
 // subissues should find stored in the registry. A future protocol
 // version that adds a state ships with the version bump, not as an
-// ignored value here.
+// ignored value here. (unhealthy, the engine-down state, arrived
+// with the engine supervisor subissue — the doc amendment and this
+// list moved together.)
 func validState(s string) bool {
 	return s == protocol.NodeStateActive ||
 		s == protocol.NodeStatePaused ||
-		s == protocol.NodeStateDraining
+		s == protocol.NodeStateDraining ||
+		s == protocol.NodeStateUnhealthy
 }
 
 // validMemoryModel reports whether m is one of §3's gpu.memory_model

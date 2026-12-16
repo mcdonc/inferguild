@@ -35,10 +35,12 @@ const maxHeartbeatS = 86400
 // completed by defaults in New.
 //
 // Capacity supplies the advertisement content: called once
-// immediately after welcome and then on every heartbeat tick, from
-// the session's capacity goroutine alone. Phase 0's default is the
-// honest stub (stubCapacity); the capacity umbrella item replaces
-// the function with real measurement.
+// immediately after welcome, then on every heartbeat tick and on
+// every Notify poke, from the session's capacity goroutine alone.
+// The default is the honest stub (stubCapacity) for a dialer wired
+// alone; beadle main wires the engine supervisor's snapshot over
+// it (#16), and the capacity umbrella item replaces the GPU/queue
+// stubs that snapshot still carries.
 //
 // Heartbeat overrides welcome.heartbeat_s when positive. The wire
 // value is whole seconds — right for production, useless for tests,
@@ -101,20 +103,38 @@ func (c *Config) setDefaults() {
 }
 
 // Dialer maintains one guildhall connection: dial, hello, capacity
-// on the heartbeat, and reconnect with backoff until the context is
-// cancelled. Create with New; run with Run.
+// on the heartbeat and on change (Notify), and reconnect with
+// backoff until the context is cancelled. Create with New; run
+// with Run.
 type Dialer struct {
 	cfg Config
 	log *slog.Logger
 
-	seq atomic.Int64 // message ids for frames this dialer sends
+	seq  atomic.Int64  // message ids for frames this dialer sends
+	poke chan struct{} // Notify's handoff to the live session's capacity loop
 }
 
 // New builds a Dialer, completing cfg's zero fields with the
 // PROTOCOL.md-derived defaults.
 func New(cfg Config) *Dialer {
 	cfg.setDefaults()
-	return &Dialer{cfg: cfg, log: cfg.Log}
+	return &Dialer{cfg: cfg, log: cfg.Log, poke: make(chan struct{}, 1)}
+}
+
+// Notify asks for an out-of-band advertisement. PROTOCOL.md §1.3
+// sends capacity "every heartbeat_s and on change"; the heartbeat
+// loop covers the first half, and this covers the second — the
+// engine supervisor calls it when its snapshot flips, so an
+// unhealthy node reaches the guildhall within milliseconds instead
+// of waiting out the heartbeat. Non-blocking with a one-token
+// buffer: notifies with no live session park one token that the
+// next session's first advertisement drains, and notifies while one
+// is pending coalesce. One extra frame at worst, never a lost flip.
+func (d *Dialer) Notify() {
+	select {
+	case d.poke <- struct{}{}:
+	default:
+	}
 }
 
 // Run connects and stays connected until ctx is done, redialing
@@ -208,17 +228,18 @@ func fullJitter(b time.Duration) time.Duration {
 	return time.Duration(rand.Int64N(int64(b)))
 }
 
-// stubCapacity is the phase-0 advertisement: the frame discipline is
-// real, and every field but one is honest about what a beadle
-// without engine integration knows — nothing measured, nothing
-// loaded, an empty queue, open tier only (§3: "in phase 0 every node
-// serves open only"), backend cpu (the weakest tier, never an
-// overclaim). The exception is state: active claims "may take work"
-// (§3) and this beadle can take none — its engine is unwired. Phase 0
-// keeps active because nothing routes yet (the registry stores, it
-// does not act) and the dev loop wants a visibly live node; the
-// capacity umbrella item owns the honest value once the engine
-// exists and a router can act on the field.
+// stubCapacity is the no-engine advertisement: the frame discipline
+// is real, and every field is honest about what a dialer wired
+// without a supervisor knows — nothing measured, nothing loaded, an
+// empty queue, open tier only (§3: "in phase 0 every node serves
+// open only"), backend cpu (the weakest tier, never an overclaim).
+// State is the one claim that outruns the evidence — active says
+// "may take work" and this dialer can take none — kept because
+// nothing routes on it yet and the dial tests want a visibly live
+// node. It no longer ships in the beadle (main wires the engine
+// supervisor's snapshot, #16); it stays the dialer's default so a
+// standalone dialer — the library, the dial tests — still
+// advertises something true.
 func stubCapacity() *protocol.Capacity {
 	return &protocol.Capacity{
 		State: protocol.NodeStateActive,

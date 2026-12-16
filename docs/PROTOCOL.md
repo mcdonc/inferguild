@@ -110,9 +110,15 @@ made from this message alone.
 ```
 
 - `state`: `active` (may take work), `paused` (local use has the GPU;
-  the guildhall must not route here), or `draining` (finishing only).
+  the guildhall must not route here), `draining` (finishing only), or
+  `unhealthy` (the node's engine is down).
   **Local-first is a protocol-level guarantee:** the beadle MUST enter
   `paused` whenever the member's own load needs the GPU.
+  **Health is honest too:** a beadle whose engine is broken MUST NOT
+  advertise `active`. It advertises `unhealthy` and alerts its member
+  locally, and the guildhall MUST NOT route to an `unhealthy` node.
+  The connection stays up: the advertisement is how the guildhall
+  tells a broken engine from a dead process.
 - `models[].digest`: the manifest digest of the exact verified
   artifact in memory. A model missing from the signed catalog makes
   the whole advertisement invalid — the guildhall meters and routes

@@ -29,11 +29,15 @@ const (
 
 // Node states (PROTOCOL.md §3, capacity.state). Local-first is a
 // protocol-level guarantee: the beadle MUST enter paused whenever the
-// member's own load needs the GPU.
+// member's own load needs the GPU. Unhealthy is health's guarantee:
+// a beadle whose engine is broken MUST NOT advertise active — the
+// guildhall must not route to it, and the connection stays up, which
+// is how the guildhall tells a broken engine from a dead process.
 const (
-	NodeStateActive   = "active"
-	NodeStatePaused   = "paused"
-	NodeStateDraining = "draining"
+	NodeStateActive    = "active"
+	NodeStatePaused    = "paused"
+	NodeStateDraining  = "draining"
+	NodeStateUnhealthy = "unhealthy"
 )
 
 // GPU memory models (PROTOCOL.md §3, gpu.memory_model). Discrete is a

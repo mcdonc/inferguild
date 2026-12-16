@@ -1,0 +1,280 @@
+package mockengine_test
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/mockengine"
+)
+
+// startMock serves one engine behind httptest, with the toggles the
+// supervisor tests also use.
+func startMock(t *testing.T, mutate func(*mockengine.Config)) (*mockengine.Engine, *httptest.Server) {
+	t.Helper()
+	cfg := mockengine.Config{Models: []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}}}
+	if mutate != nil {
+		mutate(&cfg)
+	}
+	e, err := mockengine.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(e.Handler())
+	t.Cleanup(srv.Close)
+	return e, srv
+}
+
+// TestHealthToggle pins the shallow-probe surface: 200 ok while
+// healthy, 503 after SetHealthy(false), 200 again after recovery.
+func TestHealthToggle(t *testing.T) {
+	e, srv := startMock(t, nil)
+	for _, ok := range []bool{true, false, true} {
+		e.SetHealthy(ok)
+		resp, err := http.Get(srv.URL + "/health")
+		if err != nil {
+			t.Fatalf("GET /health: %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if want := map[bool]int{true: 200, false: 503}[ok]; resp.StatusCode != want {
+			t.Errorf("SetHealthy(%v): status %d, want %d (body %s)", ok, resp.StatusCode, want, body)
+		}
+	}
+}
+
+// TestSlotsAndModels pins the shape the supervisor counts and lists:
+// the slot array is one entry per configured parallel slot, all
+// free; the model list names the configured ids.
+func TestSlotsAndModels(t *testing.T) {
+	_, srv := startMock(t, func(c *mockengine.Config) {
+		c.Models = []mockengine.Model{{ID: "m-a", Parallel: 2}, {ID: "m-b", Parallel: 1}}
+	})
+
+	resp, err := http.Get(srv.URL + "/slots")
+	if err != nil {
+		t.Fatalf("GET /slots: %v", err)
+	}
+	var slots []struct {
+		ID           int  `json:"id"`
+		IsProcessing bool `json:"is_processing"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&slots); err != nil {
+		t.Fatalf("decode slots: %v", err)
+	}
+	resp.Body.Close()
+	if len(slots) != 3 {
+		t.Fatalf("slots = %d, want 3 (2+1 parallel)", len(slots))
+	}
+	for i, s := range slots {
+		if s.IsProcessing {
+			t.Errorf("slot %d is_processing, want idle", i)
+		}
+	}
+
+	resp, err = http.Get(srv.URL + "/v1/models")
+	if err != nil {
+		t.Fatalf("GET /v1/models: %v", err)
+	}
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		t.Fatalf("decode models: %v", err)
+	}
+	resp.Body.Close()
+	if len(list.Data) != 2 || list.Data[0].ID != "m-a" || list.Data[1].ID != "m-b" {
+		t.Errorf("models = %+v, want m-a and m-b", list.Data)
+	}
+}
+
+// chat posts one completion body to the mock.
+func chat(t *testing.T, srv *httptest.Server, body string) (int, []byte) {
+	t.Helper()
+	resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST /v1/chat/completions: %v", err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b
+}
+
+// TestChatCompletionWhole pins the benchmark's contract: max_tokens
+// controls the count, usage.completion_tokens reports it exactly,
+// and the content carries one word per token. An unknown model is
+// 404; a generation-disabled engine is 500 while /health stays 200.
+func TestChatCompletionWhole(t *testing.T) {
+	e, srv := startMock(t, nil)
+
+	code, b := chat(t, srv, `{"model":"mock-8b-q4","messages":[{"role":"user","content":"bench"}],"max_tokens":7}`)
+	if code != http.StatusOK {
+		t.Fatalf("status %d, want 200 (body %s)", code, b)
+	}
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+		Usage struct {
+			CompletionTokens int `json:"completion_tokens"`
+			PromptTokens     int `json:"prompt_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("decode completion: %v", err)
+	}
+	if out.Usage.CompletionTokens != 7 {
+		t.Errorf("completion_tokens = %d, want 7", out.Usage.CompletionTokens)
+	}
+	if out.Usage.PromptTokens < 1 {
+		t.Errorf("prompt_tokens = %d, want at least 1", out.Usage.PromptTokens)
+	}
+	if got := strings.Count(out.Choices[0].Message.Content, "mock"); got != 7 {
+		t.Errorf("content has %d tokens, want 7", got)
+	}
+
+	code, _ = chat(t, srv, `{"model":"nope","messages":[{"role":"user","content":"x"}]}`)
+	if code != http.StatusNotFound {
+		t.Errorf("unknown model: status %d, want 404", code)
+	}
+
+	e.SetGenerating(false)
+	code, _ = chat(t, srv, `{"model":"mock-8b-q4","messages":[{"role":"user","content":"x"}]}`)
+	if code != http.StatusInternalServerError {
+		t.Errorf("generation disabled: status %d, want 500", code)
+	}
+	if code, _ := func() (int, []byte) {
+		resp, err := http.Get(srv.URL + "/health")
+		if err != nil {
+			t.Fatalf("GET /health: %v", err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}(); code != http.StatusOK {
+		t.Error("generation failure must not break /health — that split is the point")
+	}
+}
+
+// TestChatCompletionStream pins the SSE wire: a delta chunk per
+// token, the last carrying finish_reason, a usage-only chunk, and
+// [DONE] as the final line.
+func TestChatCompletionStream(t *testing.T) {
+	_, srv := startMock(t, nil)
+	resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json",
+		strings.NewReader(`{"model":"mock-8b-q4","messages":[{"role":"user","content":"x"}],"max_tokens":4,"stream":true}`))
+	if err != nil {
+		t.Fatalf("POST stream: %v", err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("content-type %q, want text/event-stream", ct)
+	}
+
+	var events []string
+	sc := bufio.NewScanner(resp.Body)
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.HasPrefix(line, "data: ") {
+			events = append(events, strings.TrimPrefix(line, "data: "))
+		}
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("scan stream: %v", err)
+	}
+	if len(events) < 5 {
+		t.Fatalf("events = %d, want at least 5 (4 tokens + usage + DONE)", len(events))
+	}
+	if events[len(events)-1] != "[DONE]" {
+		t.Errorf("last event %q, want [DONE]", events[len(events)-1])
+	}
+	tokens := 0
+	var finish string
+	for _, ev := range events[:len(events)-2] {
+		var chunk struct {
+			Choices []struct {
+				Delta struct {
+					Content string `json:"content"`
+				} `json:"delta"`
+				FinishReason string `json:"finish_reason"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal([]byte(ev), &chunk); err != nil {
+			t.Fatalf("decode chunk %q: %v", ev, err)
+		}
+		tokens++
+		if len(chunk.Choices) == 1 && chunk.Choices[0].FinishReason != "" {
+			finish = chunk.Choices[0].FinishReason
+		}
+	}
+	if tokens != 4 {
+		t.Errorf("delta chunks = %d, want 4", tokens)
+	}
+	if finish != "stop" {
+		t.Errorf("finish_reason = %q, want stop", finish)
+	}
+	var usageChunk struct {
+		Usage struct {
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal([]byte(events[len(events)-2]), &usageChunk); err != nil {
+		t.Fatalf("decode usage chunk: %v", err)
+	}
+	if usageChunk.Usage.CompletionTokens != 4 {
+		t.Errorf("usage completion_tokens = %d, want 4", usageChunk.Usage.CompletionTokens)
+	}
+}
+
+// TestTokenDelayPacesGeneration pins the pacing knob the benchmark
+// measures against: a whole completion of N tokens takes at least
+// N × TokenDelay.
+func TestTokenDelayPacesGeneration(t *testing.T) {
+	_, srv := startMock(t, func(c *mockengine.Config) {
+		c.TokenDelay = 3 * time.Millisecond
+	})
+	start := time.Now()
+	code, _ := chat(t, srv, `{"model":"mock-8b-q4","messages":[{"role":"user","content":"x"}],"max_tokens":10}`)
+	if code != http.StatusOK {
+		t.Fatalf("status %d, want 200", code)
+	}
+	if elapsed := time.Since(start); elapsed < 30*time.Millisecond {
+		t.Errorf("10 tokens at 3ms took %v — pacing not applied", elapsed)
+	}
+}
+
+// TestNewRequiresModels pins fail-fast on an empty or id-less model
+// list: an engine serving nothing cannot answer the benchmark.
+func TestNewRequiresModels(t *testing.T) {
+	for name, cfg := range map[string]mockengine.Config{
+		"no models": {},
+		"empty id":  {Models: []mockengine.Model{{ID: "", Parallel: 1}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := mockengine.New(cfg); err == nil {
+				t.Error("want error, got nil")
+			}
+		})
+	}
+}
+
+// TestBodyDecodeErrors pins the 400s: a body that is not JSON or not
+// an object of the right shape is rejected, not guessed at.
+func TestBodyDecodeErrors(t *testing.T) {
+	_, srv := startMock(t, nil)
+	for _, body := range []string{"not json", `[1,2,3]`} {
+		code, _ := chat(t, srv, body)
+		if code != http.StatusBadRequest {
+			t.Errorf("body %q: status %d, want 400", body, code)
+		}
+	}
+}

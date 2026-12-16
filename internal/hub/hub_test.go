@@ -508,6 +508,15 @@ func TestInvalidCapacityState(t *testing.T) {
 	if !n.Connected {
 		t.Error("session died on an invalid capacity state")
 	}
+
+	// unhealthy is §3's engine-down state (the supervisor subissue's
+	// amendment): it stores like any other — the accept branch, not
+	// just the rejects.
+	c.send(t, testCapacity(protocol.NodeStateUnhealthy))
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return n.State == protocol.NodeStateUnhealthy
+	})
 }
 
 // TestInvalidCapacityMemoryModel pins that a gpu.memory_model outside
@@ -563,6 +572,7 @@ func TestRegistryStateTransitions(t *testing.T) {
 	for _, state := range []string{
 		protocol.NodeStateActive,
 		protocol.NodeStatePaused,
+		protocol.NodeStateUnhealthy,
 		protocol.NodeStateActive,
 		protocol.NodeStateDraining,
 	} {
