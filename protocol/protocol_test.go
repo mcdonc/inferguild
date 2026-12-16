@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestDecodeRegistry pins the wire-type → Go-type registry: every v1
@@ -287,6 +288,11 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 		msg  Message
 	}{
 		{
+			"envelope ts disagrees with frame",
+			&Unknown{Envelope: Envelope{V: 2, Type: "peer", MID: "m_2", TS: testTime.Add(time.Minute)},
+				Frame: []byte(`{"v":2,"type":"peer","mid":"m_2","ts":"2026-12-20T12:00:00Z"}`)},
+		},
+		{
 			"frame of a registered type",
 			&Unknown{Envelope: e, Frame: []byte(`{"v":1,"type":"job.start","mid":"m_2","ts":"2026-12-20T12:00:00Z"}`)},
 		},
@@ -306,13 +312,16 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 	}
 
 	// The one legitimate Frame-carrying form — envelope matching the
-	// frame, type unregistered — forwards verbatim.
-	fwd := &Unknown{Envelope: Envelope{V: 2, Type: "peer", MID: "m_2", TS: testTime}, Frame: []byte(`{"v":2,"type":"peer","mid":"m_2","ts":"2026-12-20T12:00:00Z"}`)}
+	// frame, type unregistered — forwards verbatim. The frame's ts is
+	// the same instant in a +01:00 offset: sameEnvelope compares by
+	// instant, so zone-represented envelopes forward too.
+	fwdFrame := []byte(`{"v":2,"type":"peer","mid":"m_2","ts":"2026-12-20T13:00:00+01:00"}`)
+	fwd := &Unknown{Envelope: Envelope{V: 2, Type: "peer", MID: "m_2", TS: testTime}, Frame: fwdFrame}
 	b, err := Marshal(fwd)
 	if err != nil {
 		t.Fatalf("forwarding Unknown rejected: %v", err)
 	}
-	if string(b) != string(fwd.Frame) {
+	if string(b) != string(fwdFrame) {
 		t.Fatalf("not verbatim: %s", b)
 	}
 }
@@ -516,10 +525,8 @@ func TestChatRequestFoldVariantKeys(t *testing.T) {
 	if req["stream"] != true {
 		t.Fatalf("canonical key wrong: %s", b)
 	}
-	for _, duplicate := range []string{"\u017ftream", "ſtream"} {
-		if _, ok := req[duplicate]; ok {
-			t.Fatalf("duplicate fold-variant key on relay: %s", b)
-		}
+	if _, ok := req["\u017ftream"]; ok {
+		t.Fatalf("duplicate fold-variant key on relay: %s", b)
 	}
 }
 
@@ -579,5 +586,51 @@ func TestChatMessageNormalizations(t *testing.T) {
 	}
 	if _, ok := relay["request"].(map[string]any)["messages"]; ok {
 		t.Fatalf("empty messages fabricated on relay: %s", b)
+	}
+
+	// The remaining documented normalizations: messages:[null] relays
+	// as [{}], a message with role:"" relays without the key, and
+	// request:null relays as {}.
+	m, err = Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+		 "job":"j_1","model":"q","tier":"open",
+		 "request":{"messages":[null,{"role":"","content":"hi"}]}}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js = m.(*JobStart)
+	b, err = Marshal(js)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if err := json.Unmarshal(b, &relay); err != nil {
+		t.Fatalf("marshaled frame is not JSON: %v", err)
+	}
+	msgs = relay["request"].(map[string]any)["messages"].([]any)
+	if len(msgs) != 2 || len(msgs[0].(map[string]any)) != 0 {
+		t.Fatalf("messages:[null] not relayed as [{}]: %s", b)
+	}
+	if _, ok := msgs[1].(map[string]any)["role"]; ok {
+		t.Fatalf("role:\"\" fabricated on relay: %s", b)
+	}
+	if msgs[1].(map[string]any)["content"] != "hi" {
+		t.Fatalf("content lost on relay: %s", b)
+	}
+
+	m, err = Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+		 "job":"j_1","model":"q","tier":"open",
+		 "request":null}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js = m.(*JobStart)
+	b, err = Marshal(js)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if err := json.Unmarshal(b, &relay); err != nil {
+		t.Fatalf("marshaled frame is not JSON: %v", err)
+	}
+	if req := relay["request"].(map[string]any); len(req) != 0 {
+		t.Fatalf("request:null not relayed as {}: %s", b)
 	}
 }

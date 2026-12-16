@@ -307,4 +307,24 @@ func TestRoundTripUnknown(t *testing.T) {
 	if string(b2) != string(future) {
 		t.Fatalf("future-version frame not forwarded verbatim:\n got: %s\nwant: %s", b2, future)
 	}
+
+	// A case-variant of a registered type ("Job.Start") is not the
+	// registered name — the registry is exact-match — so it decodes to
+	// *Unknown and must forward verbatim, not be rejected as a
+	// registered type.
+	cased := []byte(`{"v":1,"type":"Job.Start","mid":"m_20H","ts":"2026-12-20T12:00:00Z"}`)
+	m3, err := Decode(cased)
+	if err != nil {
+		t.Fatalf("Decode case-variant type: %v", err)
+	}
+	if _, ok := m3.(*Unknown); !ok {
+		t.Fatalf("case-variant type decoded to %T, want *Unknown", m3)
+	}
+	b3, err := Marshal(m3)
+	if err != nil {
+		t.Fatalf("Marshal case-variant type: %v", err)
+	}
+	if string(b3) != string(cased) {
+		t.Fatalf("case-variant type not forwarded verbatim:\n got: %s\nwant: %s", b3, cased)
+	}
 }
