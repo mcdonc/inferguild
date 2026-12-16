@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
@@ -397,7 +398,9 @@ func (b *syncBuffer) String() string {
 func TestAuthFailures(t *testing.T) {
 	var logBuf syncBuffer
 	_, srv := startTestHub(t, func(cfg *hub.Config) {
-		cfg.Log = slog.New(slog.NewTextHandler(&logBuf, nil))
+		// Debug level: the hub's session-end lines are Debug, and
+		// the pin is "never logged" — so they must be captured.
+		cfg.Log = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	})
 
 	c := dialNode(t, srv, true)
@@ -587,16 +590,38 @@ func TestDuplicateDialReplaces(t *testing.T) {
 	})
 }
 
-// TestHandshakeNotHello pins that a well-formed non-hello first frame
-// ends the dial: bad_message, close, no registry entry.
-func TestHandshakeNotHello(t *testing.T) {
-	h, srv := startTestHub(t, nil)
-	c := dialNode(t, srv, true)
-	c.send(t, testCapacity(protocol.NodeStateActive))
-	expectError(t, c, protocol.CodeBadMessage)
-	c.recvErr(t, 2*time.Second)
-	if _, ok := nodeState(t, h, testNodeID); ok {
-		t.Error("node registered without a hello")
+// TestHandshakeBadFirstFrame pins every first-frame failure branch
+// of the handshake: a well-formed non-hello, garbage JSON, and a
+// binary frame all get bad_message, close, and no registry entry.
+func TestHandshakeBadFirstFrame(t *testing.T) {
+	cases := []struct {
+		name string
+		send func(c *testClient)
+	}{
+		{
+			name: "well-formed non-hello",
+			send: func(c *testClient) { c.send(t, testCapacity(protocol.NodeStateActive)) },
+		},
+		{
+			name: "garbage JSON",
+			send: func(c *testClient) { c.sendRaw(t, []byte("not json at all")) },
+		},
+		{
+			name: "binary frame",
+			send: func(c *testClient) { c.sendBinary(t, []byte("binary")) },
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, srv := startTestHub(t, nil)
+			c := dialNode(t, srv, true)
+			tc.send(c)
+			expectError(t, c, protocol.CodeBadMessage)
+			c.recvErr(t, 2*time.Second)
+			if nodes := h.Nodes(); len(nodes) != 0 {
+				t.Errorf("node registered without a hello: %+v", nodes)
+			}
+		})
 	}
 }
 
@@ -611,6 +636,24 @@ func TestHandshakeTimeout(t *testing.T) {
 	if nodes := h.Nodes(); len(nodes) != 0 {
 		t.Errorf("registry not empty: %+v", nodes)
 	}
+}
+
+// TestCloseDuringHandshake pins the shutdown hang the round-1 review
+// found: a session mid-handshake is tracked from the dial, so Close
+// halts it instead of waiting out its handshake timeout. (Close is
+// idempotent; the cleanup's second Close returns immediately.)
+func TestCloseDuringHandshake(t *testing.T) {
+	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.HandshakeTimeout = 400 * time.Millisecond
+	})
+	c := dialNode(t, srv, true) // dials, sends no hello
+
+	start := time.Now()
+	h.Close()
+	if elapsed := time.Since(start); elapsed > 300*time.Millisecond {
+		t.Fatalf("Close blocked %v — near the 400ms handshake timeout (the hang shape)", elapsed)
+	}
+	c.recvErr(t, 2*time.Second) // the dial is cut, not parked
 }
 
 // TestHubClose pins shutdown: Close disconnects every session, marks
@@ -648,4 +691,50 @@ func TestEmptyTokensRejectEveryone(t *testing.T) {
 	c.send(t, testHello(testNodeID, testToken))
 	expectError(t, c, protocol.CodeAuthFailed)
 	c.recvErr(t, 2*time.Second)
+}
+
+// TestCloseRefusesNewDials pins the post-Close gate: a hub that has
+// begun closing answers the upgrade with a refusal, not a live
+// session.
+func TestCloseRefusesNewDials(t *testing.T) {
+	h, srv := startTestHub(t, nil)
+	h.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, _, err := websocket.Dial(ctx, srv.URL+"/node", nil)
+	if err == nil {
+		t.Fatal("dial succeeded on a closed hub")
+	}
+	if !errors.Is(err, websocket.ErrBadStatus) {
+		t.Errorf("want ErrBadStatus (non-101 answer), got %v", err)
+	}
+}
+
+// TestOversizeFrameKillsSession pins the read-limit exception to
+// "bad frames error without killing the session": a frame over
+// ReadLimit cannot be bad_message-replied (the hub was never given
+// the bytes), so the session ends — documented in hub.go's
+// defaultReadLimit comment.
+func TestOversizeFrameKillsSession(t *testing.T) {
+	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.ReadLimit = 512 // big enough for hello and welcome, small enough to trip
+	})
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c)
+
+	big := mustJSON(map[string]any{
+		"v": 1, "type": "future.thing", "mid": "m_big",
+		"ts":   time.Now().UTC().Format(time.RFC3339Nano),
+		"pad1": strings.Repeat("x", 300),
+		"pad2": strings.Repeat("y", 300),
+	})
+	c.sendRaw(t, big)
+	// No error frame is possible — the hub never saw the message.
+	c.recvErr(t, 2*time.Second)
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return !n.Connected && n.State == hub.StateOffline
+	})
 }

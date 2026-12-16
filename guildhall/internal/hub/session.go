@@ -183,6 +183,12 @@ func (s *session) handle(msg protocol.Message) {
 }
 
 // validState reports whether s is one of PROTOCOL.md §3's states.
+// This is a deliberate value policy, not a forward-compatibility
+// break: the ignore-unknown rule covers unknown *fields* and
+// *types*, and a state the doc never defined is not something later
+// subissues should find stored in the registry. A future protocol
+// version that adds a state ships with the version bump, not as an
+// ignored value here.
 func validState(s string) bool {
 	return s == protocol.NodeStateActive ||
 		s == protocol.NodeStatePaused ||
@@ -211,6 +217,12 @@ func (s *session) pingLoop() {
 				misses = 0
 				s.hub.touch(s) // a pong is being heard from
 				continue
+			}
+			if s.ctx.Err() != nil {
+				// The session is ending (halt or shutdown cancelled
+				// the ping) — that is not the node's miss; leave the
+				// log and the registry to cleanup.
+				return
 			}
 			misses++
 			if misses >= s.hub.cfg.MaxMisses {

@@ -113,8 +113,9 @@ type Hub struct {
 	log *slog.Logger
 
 	mu       sync.Mutex
+	closed   bool
 	nodes    map[string]*entry     // node_id → entry
-	sessions map[*session]struct{} // live sessions
+	sessions map[*session]struct{} // live sessions, from track to dropSession
 	done     sync.WaitGroup        // running session goroutines
 
 	mid atomic.Int64 // message ids for frames this hub sends
@@ -140,6 +141,12 @@ func New(cfg Config) *Hub {
 // protocol's gate.
 func (h *Hub) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.isClosed() {
+			// Shutting down: refuse the upgrade outright rather than
+			// accept a session Close would have to chase.
+			http.Error(w, "guildhall is shutting down", http.StatusServiceUnavailable)
+			return
+		}
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			// Accept already answered the handshake with an HTTP
@@ -148,12 +155,41 @@ func (h *Hub) Handler() http.Handler {
 			return
 		}
 		s := newSession(h, conn, r.RemoteAddr)
-		h.done.Add(1)
+		if !h.track(s) {
+			// Close ran between the pre-check and now: refuse the
+			// dial instead of leaving an untracked session behind.
+			conn.CloseNow()
+			return
+		}
 		go func() {
 			defer h.done.Done()
 			s.run()
 		}()
 	})
+}
+
+// isClosed reports whether Close has begun.
+func (h *Hub) isClosed() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.closed
+}
+
+// track marks s as live before its goroutine exists — inside the same
+// mutex critical section Close takes, so a session is either in
+// Close's halt snapshot or refused outright; nothing is added while
+// Close waits. done.Add rides the same lock: the WaitGroup's Add
+// happens-before Wait via the mutex handoff (Add after the goroutine
+// could start, unsynchronized, would race Wait's counter read).
+func (h *Hub) track(s *session) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return false
+	}
+	h.sessions[s] = struct{}{}
+	h.done.Add(1)
+	return true
 }
 
 // Get returns a deep copy of one node's registry snapshot.
@@ -180,10 +216,11 @@ func (h *Hub) Nodes() []Node {
 }
 
 // Close disconnects every session and waits for their cleanup: the
-// registry shows every node offline when it returns. For tests and
-// shutdown.
+// registry shows every node offline when it returns, and dials that
+// arrive after it begins are refused. For tests and shutdown.
 func (h *Hub) Close() {
 	h.mu.Lock()
+	h.closed = true
 	sessions := make([]*session, 0, len(h.sessions))
 	for s := range h.sessions {
 		sessions = append(sessions, s)
@@ -205,6 +242,7 @@ func (h *Hub) nextMID() string {
 // it replaced (nil if none). A replaced session is halted by the
 // caller — reconnect-beats-waiting: a beadle's new dial takes over
 // immediately instead of losing the race to a half-dead connection.
+// track owns sessions-set membership; this only owns the node entry.
 func (h *Hub) register(s *session) (replaced *session) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -215,7 +253,6 @@ func (h *Hub) register(s *session) (replaced *session) {
 		node:    Node{ID: s.nodeID, Connected: true},
 		session: s,
 	}
-	h.sessions[s] = struct{}{}
 	return replaced
 }
 

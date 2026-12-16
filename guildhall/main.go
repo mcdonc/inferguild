@@ -83,9 +83,11 @@ func main() {
 }
 
 // loadTokens reads the phase-0 tokens file: a JSON object of node_id
-// → token. The values are bearer secrets: this file is the dev
-// fixture, not production auth — the linking flow (PROTOCOL.md §2) is
-// the target shape.
+// → token. Empty node ids or token values are rejected — an empty
+// secret would authenticate a node that sends nothing, which is a
+// silent hole, not a shortcut. The values are bearer secrets: this
+// file is the dev fixture, not production auth — the linking flow
+// (PROTOCOL.md §2) is the target shape.
 func loadTokens(path string) (map[string]string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -94,6 +96,11 @@ func loadTokens(path string) (map[string]string, error) {
 	var tokens map[string]string
 	if err := json.Unmarshal(b, &tokens); err != nil {
 		return nil, fmt.Errorf("parse tokens file %s: %w", path, err)
+	}
+	for id, token := range tokens {
+		if id == "" || token == "" {
+			return nil, fmt.Errorf("tokens file %s: empty node id or token", path)
+		}
 	}
 	return tokens, nil
 }
