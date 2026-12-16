@@ -48,8 +48,9 @@ whom. No money changes hands.
    models, verified by file hash — so `qwen3-32b-q4` is a guarantee,
    not a label.
 6. **Members set the rules.** Prices, floors, the catalog, and policy
-   are decided by the members' meeting (the **moot**) and run by a
-   trusted member on a $5 server.
+   are decided at the members' meeting (the **moot**). A trusted
+   member runs the software that carries them out — the guildhall, a
+   small server that costs about $5 a month to host.
 7. **Small on purpose.** All of this works because the group knows
    each other — at club size, a defaulted tab means losing your
    friends' trust. Tools for strangers — real money, an operator,
