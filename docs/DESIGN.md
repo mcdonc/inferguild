@@ -144,11 +144,13 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   guildhall with direct client↔node QUIC is the phase-2 graduation.
   Either way the control plane is a registry, a router, and a ledger —
   it runs on a $5 VPS.
-- **Node agent** ("the beadle"): single static binary (Go), wraps
-  llama.cpp / vLLM / ollama behind a local OpenAI-compatible endpoint,
-  advertises capacity (GPU, free VRAM, loaded models, queue depth),
-  runs only catalog models and never executes unapproved code, and is
-  local-first.
+- **Node agent** ("the beadle"): a single binary that *bundles and
+  supervises* its engine — llama.cpp ships inside the beadle's
+  release bundle, one engine process per loaded model (see
+  [Node anatomy](#node-anatomy)) — advertises capacity (GPU, backend,
+  measured throughput, loaded models, queue depth), runs only
+  catalog models it loaded and hash-verified itself, never executes
+  unapproved code, and is local-first.
 - **Router:** model → node matching with locality (hot models stay
   loaded, sessions pin to the node holding the KV cache),
   credit-weighted queueing — see [Routing](#routing).

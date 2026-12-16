@@ -24,11 +24,13 @@ whom. No money changes hands.
 1. **One API.** Anything that speaks the OpenAI chat API can use the
    guild — curl, apps, coding agents like Claude Code or pi. You ask
    for a model by name, like on any hosted service.
-2. **Member machines do the work.** Each member runs a small agent,
-   called the **beadle**, next to `llama.cpp` on their computer. It
-   phones home to the club's server (the **guildhall**), offers spare
-   GPU hours, and streams answers back. It dials *out* — no open
-   ports, no VPN, works behind any home router.
+2. **Member machines do the work.** Each member runs a small program
+   called the **beadle**. It ships with its own engine (llama.cpp)
+   inside — installs it, runs it, updates it — so nothing else needs
+   to be installed. It phones home to the club's server (the
+   **guildhall**), offers spare GPU hours, and streams answers back.
+   It dials *out* — no open ports, no VPN, works behind any home
+   router.
 3. **Your own computer always wins.** If you start gaming or working,
    the beadle pauses club work until your GPU is free again. Members
    lend dead hours, never live ones.
