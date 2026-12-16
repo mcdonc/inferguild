@@ -123,14 +123,13 @@ made from this message alone.
   XTX and a badly-cooled 4090 both report honestly. Driver-level
   queries are for choosing the bundle at install; the engine's own
   slot/KV reporting is the admission signal.
-- `gpu.memory_model`: `discrete` (a card with its own VRAM) or
-  `unified` (the GPU has no memory of its own; the OS grants it a
-  share of system memory, as on Apple). On a unified node,
+- `gpu.memory_model`: `discrete` or `unified`. Discrete is a card with
+  its own VRAM. Unified is a GPU without a pool of its own, as on
+  Apple: the OS grants it a share of system memory. On a unified node,
   `vram_total_mb` is that allocation and `vram_free_mb` is its
-  headroom. They are never whole-system free RAM, which the member's
-  own apps are also using. Absent means `discrete`; a unified node
-  MUST send the field. Admission arithmetic does not change:
-  `slots_free` stays the real-time signal.
+  headroom. Neither field ever reports whole-system free RAM. Free
+  RAM is not reserved for the GPU. Absent means `discrete`, and a
+  unified node MUST send the field.
 - `tiers`: which sensitivity tiers this node will serve. In phase 0
   every node serves `open` only. The field exists now so that trusted
   and legal-risk tiering later needs no protocol change.
@@ -169,7 +168,7 @@ protocol).
 Two compatibility fields, enforced at both ends:
 
 - `tier_min` is a **performance class** (VRAM band + expected tok/s
-  band), not a vendor name — AMD, Intel, NVIDIA, and Apple nodes are
+  band), not a vendor name. AMD, Intel, NVIDIA, and Apple nodes are
   commensurable by measurement.
 - `engine_build_min` is the llama.cpp build that first supports the
   model's architecture and quant. The beadle MUST NOT load a model
