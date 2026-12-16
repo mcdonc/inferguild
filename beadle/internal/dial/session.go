@@ -141,13 +141,13 @@ func (s *session) decodeWelcome(typ websocket.MessageType, b []byte) error {
 			return errors.New("welcome without a heartbeat_s; cannot advertise capacity")
 		}
 		if m.HeartbeatS > maxHeartbeatS {
-			// A wire-controlled int cannot reach the time.Duration
-			// multiplication's overflow unchecked — a heartbeat near
-			// math.MaxInt64 seconds wraps negative, and NewTicker panics
-			// on non-positive intervals, killing the process from this
-			// session's goroutine. A day is already nonsense for a
-			// heartbeat; anything past it is a broken guildhall, and
-			// broken guildhalls get a retry, not a crash.
+			// The bound runs before the multiplication: a heartbeat near
+			// math.MaxInt seconds wraps the time.Duration arithmetic
+			// negative, and NewTicker panics on non-positive intervals —
+			// in this session's goroutine, killing the whole process. A
+			// day is already nonsense for a heartbeat; past it the
+			// welcome is broken, and a broken guildhall gets a retry,
+			// not a crash.
 			return fmt.Errorf("welcome heartbeat_s=%d is not sane (max %d)",
 				m.HeartbeatS, maxHeartbeatS)
 		}

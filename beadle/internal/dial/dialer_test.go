@@ -622,8 +622,9 @@ func TestHalfOpenDetection(t *testing.T) {
 // no Config override, the beadle advertises on welcome.heartbeat_s —
 // the fake's welcome says 1s, so a second capacity frame arrives
 // only if the wire value (not a free-running or override-driven
-// ticker) drives the loop. One test at the wire's own one-second
-// granularity.
+// ticker) drives the loop. This test alone would not catch a
+// dropped seconds conversion; session_internal_test.go's
+// TestDecodeWelcomeWireCadence owns that half of the pair.
 func TestWireHeartbeatHonored(t *testing.T) {
 	var capacity atomic.Int64
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
@@ -657,6 +658,32 @@ func TestWireHeartbeatHonored(t *testing.T) {
 	})
 	if f.conns.Load() != 1 {
 		t.Errorf("connections = %d, want 1", f.conns.Load())
+	}
+	stop()
+}
+
+// TestNilCapacityCallbackSkipped pins the nil guard: a Capacity
+// callback returning nil is logged and skipped, not a nil-dereference
+// panic in the capacity goroutine — which would kill the whole test
+// process, so this test passing at all is the assertion.
+func TestNilCapacityCallbackSkipped(t *testing.T) {
+	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		f.readHello(conn)
+		f.send(conn, welcomeFrame())
+		<-f.hold // keep the session alive; nothing more to do
+	})
+	logBuf := &syncBuffer{}
+	cfg := testConfig()
+	cfg.URL = f.url()
+	cfg.Log = newLogger(logBuf)
+	cfg.Capacity = func() *protocol.Capacity { return nil }
+	d := dial.New(cfg)
+	stop := runDialer(t, d)
+	poll(t, "the nil-capacity warning", 2*time.Second, func() bool {
+		return strings.Contains(logBuf.String(), "returned nil")
+	})
+	if f.conns.Load() != 1 {
+		t.Errorf("connections = %d, want 1 — a nil advertisement must not end the session", f.conns.Load())
 	}
 	stop()
 }

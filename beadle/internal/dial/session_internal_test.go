@@ -2,6 +2,7 @@ package dial
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 	"time"
 
@@ -35,8 +36,10 @@ func decode(t *testing.T, cfg Config, b []byte) (time.Duration, error) {
 
 // TestDecodeWelcomeWireCadence pins the contract the Config override
 // hides from every behavioral test: with no override, the wire's
-// heartbeat_s — in seconds — is the capacity cadence (finding: the
-// override path was the only tested one).
+// heartbeat_s — in seconds — is the capacity cadence. This is the
+// test that catches a dropped seconds conversion; the e2e
+// TestWireHeartbeatHonored would not (a 1ns storm still delivers
+// frames) — the pair covers it, and this file owns the math.
 func TestDecodeWelcomeWireCadence(t *testing.T) {
 	for _, tc := range []struct {
 		heartbeatS int
@@ -61,7 +64,10 @@ func TestDecodeWelcomeWireCadence(t *testing.T) {
 // rejection happens before the time.Duration arithmetic — the value
 // that used to wrap negative and panic NewTicker.
 func TestDecodeWelcomeRejectsBadHeartbeats(t *testing.T) {
-	for _, heartbeatS := range []int{0, -1, maxHeartbeatS + 1, 1 << 62} {
+	// math.MaxInt is typed, so the literal stays portable to 32-bit
+	// builds — and it is the exact value that wraps the Duration
+	// arithmetic negative on each platform.
+	for _, heartbeatS := range []int{0, -1, maxHeartbeatS + 1, math.MaxInt} {
 		if _, err := decode(t, Config{}, welcomeBytes(t, heartbeatS)); err == nil {
 			t.Errorf("heartbeat_s=%d: want rejection, got nil", heartbeatS)
 		}
