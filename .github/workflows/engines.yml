@@ -278,8 +278,8 @@ jobs:
           # cuda12 engine in nix/engines.nix): nine plain entries, each
           # compiling both SASS and PTX, so both lists must show all
           # nine. The digits-only grep is deliberate: plain matrix
-          # entries 120 and 121 compile to family SASS named sm_120a
-          # and sm_121a, and the check compares the plain matrix
+          # entries 120 and 121 compile to family SASS and PTX named
+          # sm_120a and sm_121a, and the check compares the plain matrix
           # numbers. When the toolkit pin moves, recompute from the new
           # cudaPackages' flags.cmakeCudaArchitecturesString.
           cuobjdump=$(nix build --no-link --print-out-paths .#cuobjdump --accept-flake-config)/bin/cuobjdump
