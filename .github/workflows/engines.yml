@@ -31,8 +31,19 @@ on:
     tags:
       - 'engine-v*'
 
+# Read-only by default; the release job grants itself contents:write.
+# A workflow-level write grant would hand it to every verify job too
+# (review finding: the added per-job block was redundant while this
+# said write).
 permissions:
-  contents: write # the release job attaches artifacts to a release
+  contents: read
+
+# A nightly and a dispatch can overlap; queue them instead of racing
+# the release upload (the release job's --clobber makes a concurrent
+# pair genuinely racy, not just slow).
+concurrency:
+  group: engines-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   # THE FIRST JOB: the matrix builds and passes its smokes before
@@ -389,7 +400,7 @@ jobs:
     # engine-sign.sh — an unverifyable set fails the job.
     needs: [verify-linux, verify-cuda, verify-macos]
     permissions:
-      contents: write # attaches artifacts to a release; the verify jobs need none
+      contents: write # attaches artifacts to a release
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

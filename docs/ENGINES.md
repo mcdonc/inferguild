@@ -48,7 +48,7 @@ nix build .#archive-metal      # on an aarch64-darwin machine
 ```
 
 `go build ./...` needs none of this. The flake exists for engines
-only; the Go side is Nix-free by design.
+only. The Go side is Nix-free by design.
 
 ## The archives
 
@@ -149,10 +149,10 @@ archives. It writes, next to the tarballs:
 - `SHA256SUMS.sig` — the key's ed25519 signature over `SHA256SUMS`.
 
 A member verifies a download. The public key comes from the
-repository (`keys/guild-engine-signing.pub`) or a copy already
-trusted. The key shipped inside the release is a convenience copy
-only: an attacker who can swap the archives can swap that key too,
-so it cannot be the thing that vouches for them.
+repository (`keys/guild-engine-signing.pub`) or from a copy the
+member already trusts. The key shipped inside the release is a
+convenience copy. An attacker who can swap the archives can swap
+that key too, so the in-release key cannot vouch for them.
 
 ```bash
 openssl pkeyutl -verify -pubin -inkey guild-engine-signing.pub \
