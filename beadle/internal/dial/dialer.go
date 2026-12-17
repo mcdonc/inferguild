@@ -50,11 +50,17 @@ const maxHeartbeatS = 86400
 //
 // Capacity supplies the advertisement content: called once
 // immediately after welcome, then on every heartbeat tick and on
-// every Notify poke, from the session's capacity goroutine alone.
-// The default is the honest stub (stubCapacity) for a dialer wired
-// alone; beadle main wires the engine supervisor's snapshot over
-// it (#16), and the capacity umbrella item replaces the GPU/queue
-// stubs that snapshot still carries.
+// every Notify poke, from the session's capacity goroutine (plus
+// one immediate call from drainWatch's flip, §1.5). Required —
+// §1.3 sends capacity on every heartbeat and on change, so a
+// dialer with nothing to advertise is a misconfiguration, and Run
+// says so instead of inventing content. Beadle main wires the
+// engine supervisor's snapshot, which composes the supervisor's
+// own facts with the GPU probe (#21). The frame it returns is
+// §3-validated before it goes on the wire; a nil return skips
+// that one advertisement with a log line. The session stamps
+// queue.depth itself — the live job count lives where the session
+// can read it under one lock.
 //
 // Heartbeat overrides welcome.heartbeat_s when positive. The wire
 // value is whole seconds — right for production, useless for tests,
@@ -87,7 +93,7 @@ type Config struct {
 	Token            string                    // phase-0 manual token (§2)
 	Credentials      Credentials               // node identity; nil = NodeID/Token pair
 	Daemon           protocol.DaemonReport     // hello's inventory
-	Capacity         func() *protocol.Capacity // advertisement content; default stub
+	Capacity         func() *protocol.Capacity // advertisement content; required — Run errors without it
 	Jobs             func(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message))
 	OnLinkPending    func(code, url string)            // display the §2 approval URL
 	LinkPollInterval time.Duration                     // §2 poll cadence; default 2s
@@ -138,9 +144,6 @@ func (c *Config) setDefaults() {
 	if c.LinkPollInterval <= 0 {
 		c.LinkPollInterval = DefaultLinkPollInterval
 	}
-	if c.Capacity == nil {
-		c.Capacity = stubCapacity
-	}
 	if c.Now == nil {
 		c.Now = time.Now
 	}
@@ -183,15 +186,17 @@ func New(cfg Config) *Dialer {
 // Notify asks for an out-of-band advertisement. PROTOCOL.md §1.3
 // sends capacity "every heartbeat_s and on change"; the heartbeat
 // loop covers the first half, and this covers the second — the
-// engine supervisor calls it when its snapshot flips, so an
-// unhealthy node reaches the guildhall within milliseconds instead
-// of waiting out the heartbeat. Non-blocking with a one-token
-// buffer: notifies with no live session park one token that the
-// next session's first advertisement drains, and notifies while one
-// is pending coalesce. One extra frame at worst, never a lost flip.
-// A linking session has no capacity loop to poke — the supervisor's
-// flips wait for the authenticated session, which advertises its
-// first capacity immediately.
+// engine supervisor calls it when its snapshot flips (an unhealthy
+// node reaches the guildhall within milliseconds instead of
+// waiting out the heartbeat), and the session itself calls it when
+// the queue crosses idle↔busy (#21: the depth is advertisement
+// content). Non-blocking with a one-token buffer: notifies with no
+// live session park one token that the next session's first
+// advertisement drains, and notifies while one is pending coalesce.
+// One extra frame at worst, never a lost flip. A linking session
+// has no capacity loop to poke — the supervisor's flips wait for
+// the authenticated session, which advertises its first capacity
+// immediately.
 func (d *Dialer) Notify() {
 	select {
 	case d.poke <- struct{}{}:
@@ -245,14 +250,22 @@ func (d *Dialer) drained() bool {
 // and the floor is PROTOCOL.md's chosen minimum, jittered.
 //
 // Run returns ctx.Err() once cancelled, or a configuration error
-// without retrying: an empty URL, or (in manual mode — no
-// Credentials) an empty node id or token, can never succeed, so
-// retrying it would only hide the misconfiguration. With
-// Credentials set an absent identity is not an error: the dialer
-// links (§2).
+// without retrying: an empty URL, a missing capacity source, or (in
+// manual mode — no Credentials) an empty node id or token, can
+// never succeed, so retrying it would only hide the misconfiguration.
+// With Credentials set an absent identity is not an error: the
+// dialer links (§2).
 func (d *Dialer) Run(ctx context.Context) error {
 	if d.cfg.URL == "" {
 		return fmt.Errorf("dial: no guildhall URL configured")
+	}
+	// The advertisement content is as required as the URL: §1.3
+	// sends capacity every heartbeat and on change, and the stub
+	// that once stood here is gone (#21) — a dialer with no source
+	// has nothing honest to advertise, so it says so instead of
+	// inventing content or staying silent.
+	if d.cfg.Capacity == nil {
+		return fmt.Errorf("dial: no capacity source configured (§1.3: every node advertises)")
 	}
 	if d.cfg.Credentials == nil {
 		if d.cfg.NodeID == "" {
@@ -357,27 +370,6 @@ func fullJitter(b time.Duration) time.Duration {
 		return 0
 	}
 	return time.Duration(rand.Int64N(int64(b)))
-}
-
-// stubCapacity is the no-engine advertisement: the frame discipline
-// is real, and every field is honest about what a dialer wired
-// without a supervisor knows — nothing measured, nothing loaded, an
-// empty queue, open tier only (§3: "in phase 0 every node serves
-// open only"), backend cpu (the weakest tier, never an overclaim).
-// State is the one claim that outruns the evidence — active says
-// "may take work" and this dialer can take none — kept because
-// nothing routes on it yet and the dial tests want a visibly live
-// node. It no longer ships in the beadle (main wires the engine
-// supervisor's snapshot, #16); it stays the dialer's default so a
-// standalone dialer — the library, the dial tests — still
-// advertises something true.
-func stubCapacity() *protocol.Capacity {
-	return &protocol.Capacity{
-		State: protocol.NodeStateActive,
-		GPU:   protocol.GPUReport{Name: "unprobed", Backend: "cpu"},
-		Queue: protocol.QueueReport{},
-		Tiers: []string{"open"},
-	}
 }
 
 // nextMID returns a message id for a frame this dialer sends: opaque

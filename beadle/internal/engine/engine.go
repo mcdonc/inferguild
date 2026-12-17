@@ -20,8 +20,12 @@
 // self-benchmark, not the nameplate". Both must pass before the
 // node may advertise active; a broken engine flips the node to
 // unhealthy and alerts the member instead of failing mid-job. The
-// engine never links in: no cgo, the beadle stays a static binary
-// (DESIGN: engine distribution).
+// advertisement's GPU label is assembled the same way — the
+// engine's own device report where it offers one, a probe over OS
+// facts otherwise — never a nameplate guess (#21); queue.depth is
+// stamped by the dialer's session per frame, from its own job
+// book. The engine never links in: no cgo, the beadle stays a
+// static binary (DESIGN: engine distribution).
 package engine
 
 import (
@@ -37,6 +41,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -106,6 +111,19 @@ type Config struct {
 	// Models is the static phase-0 model list. Required, both modes.
 	Models []ModelSpec
 
+	// GPUProbe labels the node's GPU for the advertisement (§3's gpu
+	// object): name, backend, memory model, VRAM fields. Called from
+	// the dialer's capacity goroutine whenever a frame is built,
+	// with the device the engine reported about itself (the mock
+	// reports a cpu device; real llama-server reports none yet).
+	// Injected per the house pattern: main installs gpu.OS, tests
+	// install fixed reports. Required (Run's validate rejects its
+	// absence): without a probe the memory model is absent, which
+	// reads as discrete through §3's N−1 rule — wrong on a unified
+	// node, and §3 says a unified node MUST send the field. The
+	// same rule the dialer applies to a missing Capacity source.
+	GPUProbe gpu.Probe
+
 	HealthInterval    time.Duration // between health probes; default 5s
 	BenchInterval     time.Duration // between self-benchmarks; default 10m
 	RestartMinBackoff time.Duration // first child-restart delay; default 1s
@@ -160,6 +178,9 @@ func (c *Config) setDefaults() {
 func (c *Config) validate() error {
 	if c.Identity == "" {
 		return errors.New("engine: no identity configured (hello.daemon.engine must be honest, not empty)")
+	}
+	if c.GPUProbe == nil {
+		return errors.New("engine: no GPU probe configured (§3: the gpu object is required, and only the probe knows the memory model)")
 	}
 	if c.URL == "" && len(c.Command) == 0 {
 		return errors.New("engine: neither url nor command configured")
@@ -229,6 +250,7 @@ type Supervisor struct {
 	bench          map[string]float64
 	benchOK        bool
 	benchErr       string
+	device         gpu.Device // the first reported engine device; zero when none reports
 
 	changes chan struct{}
 	benchMu sync.Mutex // one benchmark attempt at a time
@@ -323,11 +345,19 @@ func (s *Supervisor) deriveEndpoints() []endpoint {
 func (s *Supervisor) probe(ctx context.Context) {
 	var models []protocol.ModelSlot
 	var problems []string
+	var device gpu.Device
 	for _, ep := range s.endpoints {
-		free, err := s.probeEndpoint(ctx, ep.baseURL)
+		free, dev, err := s.probeEndpoint(ctx, ep.baseURL)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("engine at %s: %v", ep.baseURL, err))
 			continue
+		}
+		// The first endpoint that reports a device labels the node
+		// (deterministic in endpoint order). Endpoints that report
+		// nothing — real llama-server today — leave the field to the
+		// next one, and finally to the OS probe.
+		if device == (gpu.Device{}) && dev != (gpu.Device{}) {
+			device = dev
 		}
 		for _, m := range ep.models {
 			slots := m.Parallel // fallback: no /slots answer, no jobs yet
@@ -344,8 +374,9 @@ func (s *Supervisor) probe(ctx context.Context) {
 	if len(problems) > 0 {
 		s.bench, s.benchOK, s.benchErr = nil, false, ""
 	}
-	changed := !equalModels(s.models, models)
+	changed := !equalModels(s.models, models) || s.device != device
 	s.models = models
+	s.device = device
 	s.mu.Unlock()
 	s.recompute(changed)
 
@@ -361,16 +392,29 @@ func (s *Supervisor) probe(ctx context.Context) {
 // /slots, when it answers, gives the free-slot count (llama-server's
 // slot reporting; the mock speaks the same shape). A missing or
 // unreadable /slots is not a health failure: the caller falls back
-// to the configured Parallel, honest for a node with no jobs.
-func (s *Supervisor) probeEndpoint(ctx context.Context, baseURL string) (freeSlots int, err error) {
-	if err := s.getJSON(ctx, http.MethodGet, baseURL+"/health", &struct{}{}); err != nil {
-		return 0, fmt.Errorf("health probe: %w", err)
+// to the configured Parallel, honest for a node with no jobs. /health
+// may also carry the engine's own device report (the mock's cpu
+// device; real llama-server sends none) — the caller prefers it for
+// the advertisement's gpu.name/backend over OS labeling.
+func (s *Supervisor) probeEndpoint(ctx context.Context, baseURL string) (freeSlots int, dev gpu.Device, err error) {
+	var health struct {
+		Status string `json:"status"`
+		Device *struct {
+			Name    string `json:"name"`
+			Backend string `json:"backend"`
+		} `json:"device"`
+	}
+	if err := s.getJSON(ctx, http.MethodGet, baseURL+"/health", &health); err != nil {
+		return 0, gpu.Device{}, fmt.Errorf("health probe: %w", err)
+	}
+	if health.Device != nil {
+		dev = gpu.Device{Name: health.Device.Name, Backend: health.Device.Backend}
 	}
 	var slots []struct {
 		IsProcessing bool `json:"is_processing"`
 	}
 	if err := s.getJSON(ctx, http.MethodGet, baseURL+"/slots", &slots); err != nil {
-		return -1, nil // healthy; slots unknown
+		return -1, dev, nil // healthy; slots unknown
 	}
 	free := 0
 	for _, sl := range slots {
@@ -378,7 +422,7 @@ func (s *Supervisor) probeEndpoint(ctx context.Context, baseURL string) (freeSlo
 			free++
 		}
 	}
-	return free, nil
+	return free, dev, nil
 }
 
 // getJSON performs one bounded JSON request and decodes the body
@@ -553,29 +597,49 @@ func (s *Supervisor) recompute(contentChanged bool) {
 
 // Capacity builds the advertisement the dialer sends: the
 // supervisor's honest facts — state, models with slots, the
-// benchmark rate — plus the fields the capacity umbrella item owns
-// (GPU, queue), still honest placeholders and marked so. Called
-// from the dialer's capacity goroutine; safe against the loops.
+// benchmark rate — plus the GPU label from Config.GPUProbe over
+// the engine-reported device (issue #21: the umbrella's honest
+// values, replacing the stubs #16 shipped). Queue.depth is the
+// one field the dialer's session stamps per frame — it owns the
+// job book the count and the idle↔busy crossing share, so a
+// crossing-poked frame can never carry the pre-crossing depth
+// (session.advertise). Called from the dialer's capacity
+// goroutine; safe against the loops.
 func (s *Supervisor) Capacity() *protocol.Capacity {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	c := &protocol.Capacity{
-		State: s.state,
-		// GPU: unprobed until the capacity subissue measures it —
-		// the dial's stub values, never an overclaim.
-		GPU:   protocol.GPUReport{Name: "unprobed", Backend: "cpu"},
-		Bench: make(map[string]float64, len(s.bench)),
+	state := s.state
+	models := append([]protocol.ModelSlot(nil), s.models...)
+	bench := make(map[string]float64, len(s.bench))
+	for k, v := range s.bench {
+		bench[k] = v
+	}
+	device := s.device
+	s.mu.Unlock()
+
+	// The probe runs outside the supervisor lock: a first measure
+	// can run seconds of OS labeling commands, and the health loop
+	// must not wait on it.
+	//
+	// The nil check is a defensive floor for a caller that bypasses
+	// Run's validate (a required seam misused, not a supported
+	// mode): the engine-reported device alone, zero VRAM.
+	gpuReport := protocol.GPUReport{Name: device.Name, Backend: device.Backend}
+	if s.cfg.GPUProbe != nil {
+		gpuReport = s.cfg.GPUProbe(device)
+	}
+	return &protocol.Capacity{
+		State: state,
+		GPU:   gpuReport,
+		Bench: bench,
 		// models[].digest stays empty until the catalog subissue
 		// verifies weights; an empty digest reads as unverified,
 		// which today is the truth.
-		Models: append([]protocol.ModelSlot(nil), s.models...),
-		Queue:  protocol.QueueReport{}, // the queue exists when jobs do
-		Tiers:  []string{"open"},       // phase 0: every node serves open only
+		Models: models,
+		// Queue.depth is stamped by the dialer's session (see the
+		// method doc); the supervisor has no queue of its own.
+		Queue: protocol.QueueReport{},
+		Tiers: []string{"open"}, // phase 0: every node serves open only
 	}
-	for k, v := range s.bench {
-		c.Bench[k] = v
-	}
-	return c
 }
 
 // Changes yields a token whenever the advertisement content moved —

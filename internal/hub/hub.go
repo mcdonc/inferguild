@@ -38,13 +38,13 @@ const (
 	DefaultMaxMisses        = 3
 	DefaultHandshakeTimeout = 10 * time.Second
 
-	// defaultReadLimit bounds one inbound frame. The protocol's
-	// largest v1 frame is a capacity advertisement — a few models,
-	// well under 32 KiB — but 1 MiB leaves room for honest growth
-	// without inviting memory abuse. A frame over the limit fails the
-	// connection (websocket.ErrMessageTooBig): the session layer
-	// cannot bad_message-reply to bytes it was not given.
-	defaultReadLimit = 1 << 20
+	// defaultReadLimit bounds one inbound frame. The guild's own
+	// limit (protocol.MaxFrameBytes) is the hub's default: enough for
+	// real advertisements without inviting memory abuse. A frame over
+	// the limit fails the connection (websocket.ErrMessageTooBig):
+	// the session layer cannot bad_message-reply to bytes it was
+	// not given.
+	defaultReadLimit = protocol.MaxFrameBytes
 )
 
 // Config tunes a Hub. Every timing is injectable so tests run in

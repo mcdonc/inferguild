@@ -17,6 +17,7 @@ import (
 
 	"github.com/mcdonc/inferguild/beadle/internal/dial"
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/beadle/internal/jobs"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/mockengine"
@@ -95,10 +96,15 @@ func startE2E(t *testing.T) *e2eStack {
 	capture := &engineCapture{body: make(chan string, 8)}
 	engineS := httptest.NewServer(capture.wrap(eng.Handler()))
 
+	// main's wiring shape (#21): the supervisor composes the
+	// advertisement — its own facts plus the GPU probe over the
+	// engine-reported device; the session stamps queue.depth per
+	// frame. The resolver order is main's, unclosed over.
 	sup := engine.New(engine.Config{
 		Identity:       e2eIdentity,
 		URL:            engineS.URL,
 		Models:         []engine.ModelSpec{{ID: e2eModel, Parallel: 2}},
+		GPUProbe:       gpu.OS,
 		HealthInterval: 10 * time.Millisecond,
 		BenchInterval:  time.Hour, // one startup benchmark; the cadence is #16's own test's job
 		Log:            discardLogger(),
@@ -429,4 +435,96 @@ func TestE2ENodeDeathFailsClient(t *testing.T) {
 	if strings.Contains(joined, "[DONE]") {
 		t.Fatalf("[DONE] after node death: %v", payloads)
 	}
+}
+
+// TestE2ECapacityIsTheRealAdvertisement pins #21's acceptance: the
+// registry's stored frame is assembled from real state — the mock's
+// reported device as the GPU label, the loaded model with its
+// slots, a measured bench entry, the queue depth at zero — and the
+// depth rises to one with an in-flight job and back to zero when it
+// finishes. The whole wiring is main's: supervisor, gpu.OS probe,
+// runner counter, dialer, real hub.
+func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
+	s := startE2E(t)
+
+	// The stored frame at rest. The first frame can take seconds on a
+	// dev box — gpu.OS's one-time label measurement (system_profiler
+	// on a mac) — so the bound is generous; CI's Linux probes are
+	// instant.
+	var frame *protocol.Capacity
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if n, ok := s.hub.Get(e2eNodeID); ok && n.Capacity != nil {
+			frame = n.Capacity
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if frame == nil {
+		t.Fatal("the registry never stored a capacity frame")
+	}
+	// The mock engine reports a cpu device in /health; the probe
+	// prefers it — and, the engine having claimed its hardware, the
+	// OS's VRAM is not sent: the numbers describe silicon the engine
+	// did not claim. Deterministic on every host, GPU-bearing or not.
+	if frame.GPU.Name != "cpu" || frame.GPU.Backend != "cpu" {
+		t.Errorf("gpu = %+v, want the mock's reported cpu device", frame.GPU)
+	}
+	if frame.GPU.VRAMTotalMB != 0 || frame.GPU.VRAMFreeMB != 0 {
+		t.Errorf("gpu vram = %d/%d, want 0/0 — the engine claimed its hardware", frame.GPU.VRAMTotalMB, frame.GPU.VRAMFreeMB)
+	}
+	if got := frame.GPU.EffectiveMemoryModel(); got != protocol.MemoryModelDiscrete && got != protocol.MemoryModelUnified {
+		t.Errorf("memory model = %q, not one of §3's", got)
+	}
+	if rate := frame.Bench[e2eModel+"_tok_s"]; rate <= 0 {
+		t.Errorf("bench[%s_tok_s] = %v, want the measured startup rate", e2eModel, rate)
+	}
+	if len(frame.Models) != 1 || frame.Models[0].ID != e2eModel || frame.Models[0].SlotsFree != 2 {
+		t.Errorf("models = %+v, want %s with 2 free slots", frame.Models, e2eModel)
+	}
+	if frame.Models[0].Digest != "" {
+		t.Errorf("digest = %q, want empty until the catalog subissue", frame.Models[0].Digest)
+	}
+	if frame.Queue.Depth != 0 {
+		t.Errorf("queue depth = %d, want 0 at rest", frame.Queue.Depth)
+	}
+	if len(frame.Tiers) != 1 || frame.Tiers[0] != "open" {
+		t.Errorf("tiers = %v, want [open]", frame.Tiers)
+	}
+
+	// The depth rises with an in-flight job: a long streaming
+	// request holds the queue open long enough to observe.
+	streamed := make(chan error, 1)
+	go func() {
+		resp, err := http.Post(s.srv.URL+"/v1/chat/completions", "application/json",
+			strings.NewReader(chatBodyE2E(e2eModel, "hello queue", true, `"max_tokens":200`)))
+		if err != nil {
+			streamed <- err
+			return
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		streamed <- nil
+	}()
+	waitQueueDepth(t, s.hub, 1)
+	if err := <-streamed; err != nil {
+		t.Fatalf("streaming request: %v", err)
+	}
+	waitQueueDepth(t, s.hub, 0)
+}
+
+// waitQueueDepth polls the registry until the node's advertisement
+// reports the wanted queue depth — the poke and the 25ms heartbeat
+// both land it within the bound.
+func waitQueueDepth(t *testing.T, h *hub.Hub, want int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if n, ok := h.Get(e2eNodeID); ok && n.Capacity != nil && n.Capacity.Queue.Depth == want {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	n, _ := h.Get(e2eNodeID)
+	t.Fatalf("queue depth never reached %d (last frame: %+v)", want, n.Capacity)
 }

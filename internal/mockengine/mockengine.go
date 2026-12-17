@@ -106,7 +106,7 @@ func (e *Engine) Stats() Stats {
 
 // Handler returns the engine's HTTP surface, llama-server's shapes:
 //
-//	GET  /health               {"status":"ok"} or 503
+//	GET  /health               {"status":"ok","device":{"name":"cpu","backend":"cpu"}} or 503
 //	GET  /slots                [{"id":0,"is_processing":false},…]
 //	GET  /v1/models            the OpenAI model list
 //	POST /v1/chat/completions  an OpenAI completion, stream and whole
@@ -122,15 +122,32 @@ func (e *Engine) Handler() http.Handler {
 // handleHealth is the shallow probe's target: 200 while SetHealthy
 // says so. llama-server answers 200 once the model is loaded; the
 // mock has no load time to simulate, so the toggle is the whole
-// behavior.
+// behavior. The body also carries the engine's own device report
+// — the beadle's advertisement prefers it for gpu.name/backend
+// (§3: as the engine really runs them; real llama-server offers no
+// report yet, which leaves the OS probe to label). The mock is a
+// CPU engine and says so.
 func (e *Engine) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	if !e.healthy.Load() {
 		writeError(w, http.StatusServiceUnavailable, "engine_error",
 			"mockengine: health disabled (injected failure)")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	writeJSON(w, http.StatusOK, struct {
+		Status string `json:"status"`
+		Device device `json:"device"`
+	}{Status: "ok", Device: cpuDevice})
 }
+
+// device is the engine's self-report: what it runs on. gpu.Device's
+// wire shape, on the engine surface.
+type device struct {
+	Name    string `json:"name"`
+	Backend string `json:"backend"`
+}
+
+// cpuDevice is the mock's truth: it generates on the CPU.
+var cpuDevice = device{Name: "cpu", Backend: "cpu"}
 
 // slot is one entry of GET /slots — llama-server's shape, trimmed to
 // the field the supervisor counts. is_processing false means the

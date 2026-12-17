@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -65,10 +66,18 @@ func urlConfig(url string) engine.Config {
 		Identity:       "mock-engine b0",
 		URL:            url,
 		Models:         []engine.ModelSpec{{ID: testModel, Parallel: 2}},
+		GPUProbe:       testProbe,
 		HealthInterval: 15 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
 		RequestTimeout: 2 * time.Second,
 	}
+}
+
+// testProbe is the tests' stand-in for main's gpu.OS: it forwards
+// the engine's reported device and fixes the memory model discrete
+// — deterministic on every host, the same merge shape.
+func testProbe(dev gpu.Device) protocol.GPUReport {
+	return protocol.GPUReport{Name: dev.Name, Backend: dev.Backend, MemoryModel: protocol.MemoryModelDiscrete}
 }
 
 // runSupervisor runs s until the test ends, returning a stop that
@@ -130,10 +139,15 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	if rate := c.Bench[testModel+"_tok_s"]; rate <= 0 {
 		t.Errorf("bench[%s_tok_s] = %v, want a measured rate", testModel, rate)
 	}
-	// The stub half, pinned through the supervisor like the dial's
-	// stub was: never an overclaim.
-	if c.GPU.Name != "unprobed" || c.GPU.Backend != "cpu" {
-		t.Errorf("stub GPU = %+v, want unprobed/cpu", c.GPU)
+	// The mock engine reports a cpu device in /health; the probe
+	// forwards it — the honest dev label (gpu.OS does the same
+	// merge, with the platform's memory model where the tests fix
+	// discrete).
+	if c.GPU.Name != "cpu" || c.GPU.Backend != "cpu" {
+		t.Errorf("GPU = %+v, want the mock's cpu device", c.GPU)
+	}
+	if c.GPU.MemoryModel != protocol.MemoryModelDiscrete {
+		t.Errorf("memory model = %q, want discrete (the probe's platform shape)", c.GPU.MemoryModel)
 	}
 	if c.Queue.Depth != 0 || len(c.Tiers) != 1 || c.Tiers[0] != "open" {
 		t.Errorf("queue/tiers = %+v/%v, want 0/[open]", c.Queue, c.Tiers)
@@ -281,14 +295,17 @@ func TestConfigErrors(t *testing.T) {
 		Identity: "x",
 		Command:  []string{"/bin/llama-server"},
 		Models:   []engine.ModelSpec{{ID: "m", Path: "/m.gguf", Port: 8101, Parallel: 1}},
+		GPUProbe: testProbe,
 	}
 	url := engine.Config{
 		Identity: "x",
 		URL:      "http://127.0.0.1:1",
 		Models:   []engine.ModelSpec{{ID: "m", Parallel: 1}},
+		GPUProbe: testProbe,
 	}
 	for name, mutate := range map[string]func(*engine.Config){
 		"no identity":             func(c *engine.Config) { c.Identity = "" },
+		"no gpu probe":            func(c *engine.Config) { c.GPUProbe = nil },
 		"neither url nor command": func(c *engine.Config) { c.URL, c.Command = "", nil },
 		"url and command both":    func(c *engine.Config) { c.URL, c.Command = "http://x", []string{"bin"} },
 		"no models":               func(c *engine.Config) { c.Models = nil },
@@ -385,6 +402,50 @@ func TestCapacitySnapshotIsolation(t *testing.T) {
 	}
 	if next.Bench[testModel+"_tok_s"] <= 0 {
 		t.Errorf("bench leaked: %v", next.Bench)
+	}
+	stop()
+}
+
+// TestGPUProbeInjected pins the injected-probe path — the unified
+// semantics of #21's acceptance on any platform: a probe reporting
+// the wired limit and its headroom lands in the advertisement
+// verbatim, and the engine-reported device reaches the probe as its
+// argument (the mock's cpu device — "as the engine really runs
+// them").
+func TestGPUProbeInjected(t *testing.T) {
+	_, srv := startMock(t, nil)
+	var gotDev gpu.Device
+	unified := gpu.Probe(func(dev gpu.Device) protocol.GPUReport {
+		gotDev = dev
+		return protocol.GPUReport{
+			Name:        "Apple M2 Max",
+			Backend:     "metal",
+			MemoryModel: protocol.MemoryModelUnified,
+			VRAMTotalMB: 12288, // the OS-granted wired limit
+			VRAMFreeMB:  8192,  // its headroom
+		}
+	})
+	cfg := urlConfig(srv.URL)
+	cfg.GPUProbe = unified
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	poll(t, "active so a device was reported", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+
+	c := s.Capacity()
+	if gotDev != (gpu.Device{Name: "cpu", Backend: "cpu"}) {
+		t.Errorf("probe's device argument = %+v, want the mock's cpu device", gotDev)
+	}
+	if c.GPU.Name != "Apple M2 Max" || c.GPU.Backend != "metal" {
+		t.Errorf("GPU = %+v, want the probe's report verbatim", c.GPU)
+	}
+	if c.GPU.MemoryModel != protocol.MemoryModelUnified {
+		t.Errorf("memory model = %q, want unified", c.GPU.MemoryModel)
+	}
+	if c.GPU.VRAMTotalMB != 12288 || c.GPU.VRAMFreeMB != 8192 {
+		t.Errorf("vram = %d/%d, want the wired limit and its headroom",
+			c.GPU.VRAMTotalMB, c.GPU.VRAMFreeMB)
 	}
 	stop()
 }
