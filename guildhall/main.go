@@ -2,14 +2,16 @@
 // catalog, request routing, and the ledger (see README and
 // docs/DESIGN.md).
 //
-// What exists today (issues #8 and #20): the /node WebSocket
+// What exists today (issues #8, #17, #20): the /node WebSocket
 // endpoint — hello/welcome session setup, the node registry, and
-// liveness — plus node identity: the §2 device flow (link.request →
-// link.pending → approval → link.granted), tokens minted into the
+// liveness — the OpenAI-facing chat endpoint POST /v1/chat/completions,
+// the relay that dispatches jobs to nodes and streams their answers
+// back as SSE — and node identity: the §2 device flow (link.request
+// → link.pending → approval → link.granted), tokens minted into the
 // tokens file, and the operator approval surface
 // (POST /link/{code}/approve; "guildhall link approve" posts to it).
-// The OpenAI-facing HTTP endpoints, the catalog push, and routing
-// are later subissues; see issue #1, the phase-0 checklist.
+// GET /v1/models, the catalog push, member auth, and the ledger are
+// later subissues; see issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -30,6 +32,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/relay"
 )
 
 // version is stamped at build time by the Makefile via
@@ -44,7 +47,7 @@ func main() {
 		os.Exit(runLink(os.Args[2:]))
 	}
 
-	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain ws:// in dev; TLS is a later subissue)")
+	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain http/ws in dev; TLS is a later subissue)")
 	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token; link.granted mints into it — 0600)")
 	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
@@ -77,10 +80,14 @@ func main() {
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	h := hub.New(hub.Config{Store: store, LinkBaseURL: base, Log: log})
+	// New attaches the relay to the hub: node frames route to jobs,
+	// node deaths fail the jobs they carried.
+	r := relay.New(relay.Config{Hub: h, Log: log})
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
+	mux.Handle("/v1/chat/completions", r.Handler())
 	srv := &http.Server{Handler: mux}
 
 	// Bind before logging: "listening" must be a fact, not a hope —
@@ -93,7 +100,7 @@ func main() {
 	}
 	errCh := make(chan error, 1)
 	go func() {
-		fmt.Fprintf(os.Stderr, "guildhall %s listening on ws://%s/node (tokens: %s); link approvals at POST %s/link/<code>/approve\n",
+		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node (ws), /v1/chat/completions (http) (tokens: %s); link approvals at POST %s/link/<code>/approve\n",
 			version, ln.Addr(), *tokensPath, base)
 		errCh <- srv.Serve(ln)
 	}()
@@ -114,7 +121,7 @@ func main() {
 	if err := srv.Shutdown(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: shutdown: %v\n", err)
 	}
-	h.Close() // disconnect the nodes; registry marks them offline
+	h.Close() // disconnect the nodes; registry marks them offline; in-flight jobs fail (§1.4)
 	fmt.Fprintln(os.Stderr, "guildhall: shut down")
 }
 

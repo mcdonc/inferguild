@@ -3,18 +3,20 @@
 // back over an outbound connection to the guildhall (see README and
 // docs/DESIGN.md).
 //
-// What exists today (issues #12, #16, and #20): the guildhall link —
-// hello, capacity advertisement on the welcome heartbeat and on
-// change, reconnect with backoff — the engine supervisor behind the
-// advertisement (an external engine URL in dev, a spawned
+// What exists today (issues #12, #16, #17, #20): the guildhall
+// link — hello, capacity advertisement on the welcome heartbeat and
+// on change, reconnect with backoff — the engine supervisor behind
+// the advertisement (an external engine URL in dev, a spawned
 // llama-server per model otherwise, health-probed and
-// self-benchmarked before the node may say active), and node
-// identity: a beadle with no token runs the §2 device flow
-// (link.request → link.pending → poll → link.granted), stores the
-// granted identity under -state, and discards it for relinking when
-// the guildhall rejects it. Honest capacity measurement beyond the
-// supervisor's report, TLS, and job serving are later subissues; see
-// issue #1, the phase-0 checklist.
+// self-benchmarked before the node may say active), job serving: a
+// job.start runs against the engine its model resolves to and its
+// answer streams back as guild events, with draining on shutdown
+// (§1.5) — and node identity: a beadle with no token runs the §2
+// device flow (link.request → link.pending → poll → link.granted),
+// stores the granted identity under -state, and discards it for
+// relinking when the guildhall rejects it. Honest capacity
+// measurement beyond the supervisor's report and TLS are later
+// subissues; see issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -34,6 +36,7 @@ import (
 	"github.com/mcdonc/inferguild/beadle/internal/creds"
 	"github.com/mcdonc/inferguild/beadle/internal/dial"
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/beadle/internal/jobs"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -80,6 +83,10 @@ func main() {
 		Models:   engCfg.Models,
 		Log:      log,
 	})
+	// The job half (§5): each job.start resolves its model to the
+	// engine endpoint serving it — the supervisor's map — and its
+	// answer becomes guild stream events.
+	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: log})
 	cfg := dial.Config{
 		URL:         *guildhallURL,
 		NodeID:      *nodeID,
@@ -87,6 +94,7 @@ func main() {
 		Credentials: ident,
 		Daemon:      daemonReport(engCfg.Identity),
 		Capacity:    sup.Capacity,
+		Jobs:        runner.Run,
 		Log:         log,
 	}
 	if linking {
@@ -116,7 +124,7 @@ func main() {
 	}
 	fmt.Fprintf(os.Stderr, "beadle %s linking to %s as %s (engine %s)\n",
 		version, *guildhallURL, as, engCfg.Identity)
-	if err := waitShutdown(sig, cancel, dialDone, engDone); err != nil {
+	if err := waitShutdown(sig, d, cancel, dialDone, engDone); err != nil {
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
 		os.Exit(1)
 	}
@@ -128,50 +136,69 @@ func main() {
 // error (both loops otherwise run until cancelled), and it must
 // cancel the other side at once — the dialer never returns while
 // it is healthy, so waiting for both before acting would hang the
-// exit path. A signal cancels both; the engine supervisor kills
-// its children on the way out, and a clean shutdown waits bounded
-// for both to unwind — no orphaned engine on a beadle exit.
-func waitShutdown(sig <-chan os.Signal, cancel context.CancelFunc, dialDone, engDone <-chan error) error {
+// exit path.
+//
+// A signal drains (§1.5): the dialer advertises draining, rejects
+// new jobs, and finishes its in-flight ones — the engine stays up
+// until the dialer is done, because those jobs generate on it; only
+// then does cancel() stop the supervisor (which kills its children).
+// The bound keeps a wedged drain from hanging the exit.
+func waitShutdown(sig <-chan os.Signal, d drainer, cancel context.CancelFunc, dialDone, engDone <-chan error) error {
 	results := make(chan error, 2)
-	for _, ch := range []<-chan error{dialDone, engDone} {
+	for _, ch := range []<-chan error{engDone} {
 		go func(ch <-chan error) { results <- <-ch }(ch)
 	}
 
-	remaining := 2
+	remaining := 1 // the engine; the dialer is waited for directly
 	var firstErr error
 	var timeout <-chan time.Time
 	for remaining > 0 {
 		select {
+		case err := <-dialDone:
+			// The dialer is gone — drained after a signal (nil), or
+			// failed on its own. Either way the engine has nothing
+			// left to serve: stop it.
+			if err != nil && !errors.Is(err, context.Canceled) && firstErr == nil {
+				firstErr = err
+			}
+			cancel()
 		case err := <-results:
 			remaining--
 			if err != nil && !errors.Is(err, context.Canceled) && firstErr == nil {
 				firstErr = err
-				cancel() // a Run failed on its own; stop the other now
-				// The exit bound is not signal-only: a Run that ignored
-				// the cancellation could otherwise hang this drain.
+				cancel()
 				timeout = time.After(10 * time.Second)
 			}
 		case <-sig:
-			cancel()
+			// §1.5: drain, don't drop. The bound covers a drain that
+			// cannot finish; past it the engine dies with the dialer.
+			d.Drain()
 			sig = nil // swallow later signals; draining from here
-			timeout = time.After(10 * time.Second)
+			timeout = time.After(dial.DefaultDrainWait + 5*time.Second)
 		case <-timeout:
 			if firstErr != nil {
 				return firstErr
 			}
-			return fmt.Errorf("shutdown timed out with %d component(s) still running", remaining)
+			return fmt.Errorf("shutdown timed out with %d component(s) still running", remaining+1)
 		}
 	}
 	return firstErr
 }
 
+// drainer is what a signal does to the dialer (§1.5): ask it to
+// drain. An interface so waitShutdown's test can observe the ask
+// without a live guildhall.
+type drainer interface {
+	Drain()
+}
+
 // daemonReport is hello's inventory (PROTOCOL.md §1): the daemon's
-// own name and version, the engine identity from the engine config,
-// and the OS. The identity is config-supplied on purpose (see
-// engine.Config.Identity): "llama.cpp b1234" in production,
-// "mock-engine b0" in dev — the build number that anchors
-// engine_build_min is the pinned bundle's fact, not something the
-// beadle could measure honestly at runtime.
+// own name and version, the engine build string, and the OS. The
+// engine identity is a config fact (engine.Config.Identity —
+// "llama.cpp b1234" in production, "mock-engine b0" in dev), not
+// something the beadle could measure honestly at runtime; the
+// guildhall routes against engine build numbers, so a made-up value
+// would poison future routing.
 func daemonReport(engineIdentity string) protocol.DaemonReport {
 	return protocol.DaemonReport{
 		Name:    "beadle",
@@ -254,21 +281,22 @@ func loadToken(path, nodeID string) (string, error) {
 }
 
 // engineFile is the on-disk half of engine.Config: the parts an
-// operator sets. The supervisor's timings and log stay code-owned —
-// a config file that could silently retune the health cadence is a
-// debugging trap, not a feature.
+// operator writes down — identity, the external engine URL or the
+// engine command, and the static phase-0 model list. The runtime
+// half — defaults, timings, endpoint derivation — is engine.Config's
+// own, at Run: here the goal is a file a member can read and edit
+// without learning the Go types.
 type engineFile struct {
 	Identity string             `json:"identity"`
-	URL      string             `json:"url,omitempty"`
-	Command  []string           `json:"command,omitempty"`
+	URL      string             `json:"url"`
+	Command  []string           `json:"command"`
 	Models   []engine.ModelSpec `json:"models"`
 }
 
-// loadEngineConfig reads the engine config and checks its file-level
-// shape, naming the file in every error. Field-level validation —
-// ids, ports, paths — is engine.Config's own, at Run: here the goal
-// is that an unusable file dies at startup with the path in the
-// message, where the operator sees it.
+// loadEngineConfig reads and sanity-checks the engine config — the
+// misconfigurations an operator should hear about at startup, not
+// mid-dial: a missing identity, neither engine mode, both at once,
+// no models.
 func loadEngineConfig(path string) (engineFile, error) {
 	var cfg engineFile
 	b, err := os.ReadFile(path)
@@ -287,6 +315,11 @@ func loadEngineConfig(path string) (engineFile, error) {
 		return cfg, fmt.Errorf("engine config %s: url and command are mutually exclusive", path)
 	case len(cfg.Models) == 0:
 		return cfg, fmt.Errorf("engine config %s: no models", path)
+	}
+	for _, m := range cfg.Models {
+		if m.ID == "" {
+			return cfg, fmt.Errorf("engine config %s: model without an id", path)
+		}
 	}
 	return cfg, nil
 }

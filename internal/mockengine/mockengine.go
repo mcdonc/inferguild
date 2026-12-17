@@ -52,6 +52,15 @@ const defaultMaxTokens = 16
 // tokens from the response's usage, not from this string.
 const tokenText = "mock"
 
+// Stats reports the generation counters the e2e lane asserts on:
+// generations started, and streams abandoned mid-generation by a
+// client walking away — the engine-side proof that a job.cancel
+// propagated all the way through the beadle's HTTP request.
+type Stats struct {
+	Started  int64
+	Canceled int64
+}
+
 // Engine is the stub server. Create with New; serve Handler; flip
 // health and generation with SetHealthy and SetGenerating. The
 // toggles are atomics the handlers read per request, so any
@@ -60,6 +69,8 @@ type Engine struct {
 	cfg        Config
 	healthy    atomic.Bool
 	generating atomic.Bool
+	started    atomic.Int64
+	canceled   atomic.Int64
 }
 
 // New builds an Engine serving cfg's models, healthy and generating.
@@ -87,6 +98,11 @@ func (e *Engine) SetHealthy(ok bool) { e.healthy.Store(ok) }
 // engine that cannot generate is what the self-benchmark catches
 // and the health probe cannot.
 func (e *Engine) SetGenerating(ok bool) { e.generating.Store(ok) }
+
+// Stats reports the generation counters (see Stats).
+func (e *Engine) Stats() Stats {
+	return Stats{Started: e.started.Load(), Canceled: e.canceled.Load()}
+}
 
 // Handler returns the engine's HTTP surface, llama-server's shapes:
 //
@@ -206,6 +222,7 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 	if tokens <= 0 {
 		tokens = defaultMaxTokens
 	}
+	e.started.Add(1)
 	if req.Stream {
 		e.streamCompletion(w, r, req, tokens)
 		return
@@ -300,6 +317,7 @@ func (e *Engine) streamCompletion(w http.ResponseWriter, r *http.Request, req ch
 	w.Header().Set("Content-Type", "text/event-stream")
 	for i := 0; i < tokens; i++ {
 		if err := r.Context().Err(); err != nil {
+			e.canceled.Add(1)
 			return
 		}
 		chunk := streamChunk{

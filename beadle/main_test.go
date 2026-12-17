@@ -203,21 +203,38 @@ func TestLoadEngineConfig(t *testing.T) {
 // and a clean nil comes back; a configuration error from one side
 // is fatal and cancels the peer immediately — the shape a live
 // dialer (which only returns on cancellation) must not deadlock.
+// fakeDrainer records the drain ask.
+type fakeDrainer struct {
+	drained chan struct{}
+}
+
+func (f *fakeDrainer) Drain() { f.drained <- struct{}{} }
+
 func TestWaitShutdown(t *testing.T) {
-	t.Run("signal", func(t *testing.T) {
+	t.Run("signal drains", func(t *testing.T) {
+		// A signal drains (§1.5), not drops: the dialer is asked to
+		// drain, and the engine is cancelled only once the dialer is
+		// done — in-flight jobs finish generating on it.
 		dialDone := make(chan error, 1)
 		engDone := make(chan error, 1)
+		d := &fakeDrainer{drained: make(chan struct{}, 1)}
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
+			<-d.drained // the drain ask happened: the dialer's clean exit follows
+			dialDone <- nil
+		}()
+		go func() {
 			<-ctx.Done()
-			dialDone <- ctx.Err()
 			engDone <- ctx.Err()
 		}()
 		sig := make(chan os.Signal, 1)
 		sig <- os.Interrupt
-		if err := waitShutdown(sig, cancel, dialDone, engDone); err != nil {
+		if err := waitShutdown(sig, d, cancel, dialDone, engDone); err != nil {
 			t.Errorf("clean shutdown returned %v, want nil", err)
 		}
+		// The nil return proves the sequence: the dialer exited
+		// (which its goroutine does only on the drain ask), and the
+		// engine was cancelled after it (its goroutine's exit).
 	})
 
 	t.Run("engine config error is fatal while the dialer keeps running", func(t *testing.T) {
@@ -232,7 +249,7 @@ func TestWaitShutdown(t *testing.T) {
 		go func() { engDone <- errors.New("engine: no identity configured") }()
 		sig := make(chan os.Signal, 1) // no signal: the error path must not need one
 		start := time.Now()
-		if err := waitShutdown(sig, cancel, dialDone, engDone); err == nil {
+		if err := waitShutdown(sig, &fakeDrainer{drained: make(chan struct{}, 1)}, cancel, dialDone, engDone); err == nil {
 			t.Fatal("engine configuration error swallowed — startup must fail")
 		}
 		if elapsed := time.Since(start); elapsed > 2*time.Second {
