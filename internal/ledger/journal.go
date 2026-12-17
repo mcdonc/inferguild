@@ -23,6 +23,7 @@ type Entry struct {
 	Job    string // provenance, when the entry came from a relayed job
 	Node   string
 	Model  string
+	ID     int64 // the read half: Entries fills it; Append assigns it and returns it separately
 }
 
 // Append writes one journal entry and returns its id — the only way
@@ -74,6 +75,25 @@ func (s *Store) Balance(member string) (int64, error) {
 		return 0, fmt.Errorf("ledger: balance for %s: %w", member, err)
 	}
 	return bal, nil
+}
+
+// Entries is the journal's read: every entry in append order,
+// ids filled — the shape #34's tests and the later member-facing
+// surfaces read. The list is whole; callers paginate when it
+// grows.
+func (s *Store) Entries() ([]Entry, error) {
+	rows, err := s.q.ListJournal(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("ledger: entries: %w", err)
+	}
+	out := make([]Entry, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Entry{
+			ID: r.Entry, Debit: r.Debit, Credit: r.Credit, Groats: r.Groats,
+			Kind: r.Kind, Job: r.Job, Node: r.Node, Model: r.Model,
+		})
+	}
+	return out, nil
 }
 
 // ReplayBalances rebuilds every balance from the journal alone, in

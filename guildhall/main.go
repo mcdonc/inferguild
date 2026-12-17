@@ -53,8 +53,11 @@ func main() {
 	}
 
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain http/ws in dev; TLS is a later subissue)")
-	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token; link.granted mints into it — 0600)")
-	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33), the journal's writers land with #34–#36)")
+	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token or {token, member}; link.granted mints into it — 0600)")
+	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33) and spend entries (#34))")
+	rate := flag.Int64("rate", 1, "groats per 1,000 tokens — the default rate for every model (per-model rates arrive with the Book of Rates)")
+	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the moot's number, curated by the founder in phase 0")
+	maxTokens := flag.Int("max-tokens", 2048, "worst-case tokens a request that omits max_tokens is priced at in the floor check")
 	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
@@ -97,9 +100,10 @@ func main() {
 	}
 
 	// The ledger store (issue #32) opens before the relay and the
-	// serve loop: the relay writes #33's metering rows through it,
-	// and no request may arrive before the store is ready. The
-	// journal's writers (#34–#36) are still pending.
+	// serve loop: the relay writes #33's metering rows and #34's
+	// spend entries through it, and no request may arrive before
+	// the store is ready. The journal's remaining writers (#35–#36)
+	// are still pending.
 	led, err := openLedger(*ledgerPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
@@ -108,8 +112,14 @@ func main() {
 
 	// New attaches the relay to the hub: node frames route to jobs,
 	// node deaths fail the jobs they carried — and every terminal
-	// job's metering row lands in the ledger (#33).
-	r := relay.New(relay.Config{Hub: h, Ledger: led, Log: log})
+	// job's metering row lands in the ledger (#33) beside its spend
+	// entry (#34): the floor gate before dispatch, the double entry
+	// at stream end, the serving node's member credited through
+	// the same tokens file the hub authenticates against.
+	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
+		Billing: &relay.Billing{
+			RateDefault: *rate, FloorDefault: *floor, MaxTokens: int64(*maxTokens),
+		}})
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
@@ -163,7 +173,7 @@ func openLedger(path string) (*ledger.Store, error) {
 		s.Close()
 		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "guildhall: ledger open: %s (metering rows from the relay, #33; journal writers #34–#36 pending)\n", path)
+	fmt.Fprintf(os.Stderr, "guildhall: ledger open: %s (metering rows #33, spend entries #34; writers #35–#36 pending)\n", path)
 	return s, nil
 }
 

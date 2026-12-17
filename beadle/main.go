@@ -55,6 +55,7 @@ import (
 	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/beadle/internal/jobs"
 	"github.com/mcdonc/inferguild/beadle/internal/pause"
+	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -477,25 +478,24 @@ func resolveIdentity(nodeID, tokensPath, stateDir string) (token string, stored 
 	}
 }
 
-// loadToken reads this node's token from the phase-0 tokens file —
-// the same JSON object of node_id → token the guildhall reads, so
-// one dev fixture serves both sides. An empty node id or token value
-// is rejected: an empty secret would authenticate nothing, and a
-// beadle that auth-fails forever on a bad file should fail at
-// startup instead. The value is a bearer secret: never logged.
+// loadToken reads this node's token from the phase-0 tokens file
+// through identity's loader, so one fixture serves both sides of
+// the dial: flat node_id → token values and the entry-object
+// shape with member bindings — the guildhall's reads accept both,
+// and a beadle must not choke on a file its guildhall rewrote
+// rich. An empty node id or token value is rejected: an empty
+// secret would authenticate nothing, and a beadle that
+// auth-fails forever on a bad file should fail at startup
+// instead. The value is a bearer secret: never logged.
 func loadToken(path, nodeID string) (string, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("read tokens file: %w", err)
-	}
-	var tokens map[string]string
-	if err := json.Unmarshal(b, &tokens); err != nil {
-		return "", fmt.Errorf("parse tokens file %s: %w", path, err)
-	}
 	if nodeID == "" {
 		return "", fmt.Errorf("empty node id")
 	}
-	token, ok := tokens[nodeID]
+	store, err := identity.OpenFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read tokens file: %w", err)
+	}
+	token, _, ok := store.Lookup(nodeID)
 	if !ok || token == "" {
 		return "", fmt.Errorf("tokens file %s: no token for node %q", path, nodeID)
 	}

@@ -1,0 +1,141 @@
+package relay
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// Billing is #34's phase-0 price seam: groats per K-token, one rate
+// per model with a default, the floor a member without a floors row
+// falls back to, and the worst-case token budget a request that
+// omits max_tokens is priced at — never zero, because an absent cap
+// is a big cap, not a free one. The Book of Rates replaces the rate
+// half with signed-manifest prices later; the posting path and the
+// floor rule do not change when it does. nil on the Config: no
+// floor check and no journal posting — #33's metering behavior,
+// unchanged.
+type Billing struct {
+	Rates        map[string]int64 // groats per 1,000 tokens, per model; an explicit entry wins, 0 included
+	RateDefault  int64            // groats per 1,000 tokens when the model has no rate entry
+	FloorDefault int64            // groats, ≤ 0, when the member has no floors row
+	MaxTokens    int64            // worst-case tokens when the request omits max_tokens
+}
+
+// rate is the model's groats per K-token.
+func (b *Billing) rate(model string) int64 {
+	if r, ok := b.Rates[model]; ok {
+		return r
+	}
+	return b.RateDefault
+}
+
+// cost prices a delivered count at the model's rate: count ×
+// groats-per-K, rounded up — a nonzero delivery at a nonzero rate
+// always costs at least one grot. A zero rate (a free model) or a
+// zero count prices at zero.
+func (b *Billing) cost(model string, tokens int64) int64 {
+	r := b.rate(model)
+	if r <= 0 || tokens <= 0 {
+		return 0
+	}
+	return (tokens*r + 999) / 1000
+}
+
+// estimate is the pre-flight worst case: the request's max_tokens,
+// or the config budget when the request omits it (or names a
+// non-positive one — the same dodge, the same answer), at the
+// model's rate. The prompt's own tokens are not in it: max_tokens
+// bounds the completion, and phase 0's estimate errs only low, by
+// the prompt, never high — the floor's slack is for that.
+func (b *Billing) estimate(model string, req protocol.ChatRequest) int64 {
+	cap := b.MaxTokens
+	if req.MaxTokens != nil && *req.MaxTokens > 0 {
+		cap = int64(*req.MaxTokens)
+	}
+	return b.cost(model, cap)
+}
+
+// preflight is #34's gate, run before dispatch: price the worst
+// case and reject when balance − estimate would land the member
+// below its floor. The check is a gate, not a lock: two
+// simultaneous requests can both pass it and one debit can land
+// below the floor — the post never refuses, because a served,
+// metered job is always paid for; the *next* request is the one
+// rejected. No pretend transactionality. A member with no floors
+// row is gated at the config default; a balance that cannot be
+// read fails open and loud in the log — the metering insert's own
+// posture, so one broken store does not half-close the gateway.
+func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq protocol.ChatRequest) bool {
+	if r.led == nil || r.cfg.Billing == nil {
+		return true
+	}
+	bal, err := r.led.Balance(member)
+	if err != nil {
+		r.log.Error("balance unread; floor check skipped",
+			"member", member, "err", err)
+		return true
+	}
+	floor := r.cfg.Billing.FloorDefault
+	if f, ok, ferr := r.led.Floor(member); ferr == nil && ok {
+		floor = f
+	}
+	est := r.cfg.Billing.estimate(model, creq)
+	if bal-est < floor {
+		writeHTTPError(w, http.StatusPaymentRequired, "insufficient_quota", "below_floor",
+			fmt.Sprintf("member %s: balance %d groats minus worst-case %d groats for model %s is below your floor of %d groats",
+				member, bal, est, model, floor))
+		return false
+	}
+	return true
+}
+
+// postSpend is #34's posting — the first journal entry the ledger
+// ever writes. At every terminal path the metering row's count is
+// priced and posted as one double entry: debit the requesting
+// member, credit the serving node's member from identity's
+// node→member binding (#20). Both legs carry the metered amount,
+// naive on purpose — delivery-based amounts and self-dealing
+// denial are the credit-rules issue's honesty pass over this same
+// path. A node with no binding (or no identity store) self-deals:
+// debit and credit as the same account, the entry kept for audit,
+// the balance unchanged. A zero cost posts nothing — a free model
+// bills no groats, and the metering row is that job's record. The
+// post never refuses: a job that was served and metered is paid
+// for, so a failed append is loud in the log and nothing else.
+func (r *Relay) postSpend(j *job, tokens int64) {
+	if r.led == nil || r.cfg.Billing == nil {
+		return
+	}
+	groats := r.cfg.Billing.cost(j.model, tokens)
+	if groats == 0 {
+		return
+	}
+	credit := j.member
+	if r.cfg.Identity != nil {
+		if _, m, ok := r.cfg.Identity.Lookup(j.nodeID); ok && m != "" {
+			credit = m
+		}
+	}
+	for _, m := range []string{j.member, credit} {
+		if err := r.led.EnsureMember(m); err != nil {
+			r.log.Error("spend entry not written: member ensure failed",
+				"job", j.id, "member", m, "err", err)
+			return
+		}
+	}
+	if _, err := r.led.Append(ledger.Entry{
+		Debit: j.member, Credit: credit, Groats: groats, Kind: "spend",
+		Job: j.id, Node: j.nodeID, Model: j.model,
+	}); err != nil {
+		// The entry is the billing record — a missing entry is
+		// loud, never silent, and never absorbed into the client's
+		// answer: the job is done, the metering row stands, and the
+		// next request's floor check runs on whatever did land.
+		r.log.Error("spend entry not written", "job", j.id,
+			"member", j.member, "counterparty", credit,
+			"groats", groats, "err", err)
+	}
+}

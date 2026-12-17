@@ -153,6 +153,53 @@ func (q *Queries) InsertMetered(ctx context.Context, arg InsertMeteredParams) er
 	return err
 }
 
+const listJournal = `-- name: ListJournal :many
+SELECT entry, debit, credit, groats, kind, job, node, model FROM journal ORDER BY entry
+`
+
+type ListJournalRow struct {
+	Entry  int64
+	Debit  string
+	Credit string
+	Groats int64
+	Kind   string
+	Job    string
+	Node   string
+	Model  string
+}
+
+func (q *Queries) ListJournal(ctx context.Context) ([]ListJournalRow, error) {
+	rows, err := q.db.QueryContext(ctx, listJournal)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListJournalRow
+	for rows.Next() {
+		var i ListJournalRow
+		if err := rows.Scan(
+			&i.Entry,
+			&i.Debit,
+			&i.Credit,
+			&i.Groats,
+			&i.Kind,
+			&i.Job,
+			&i.Node,
+			&i.Model,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMembers = `-- name: ListMembers :many
 SELECT name FROM members ORDER BY created, name
 `

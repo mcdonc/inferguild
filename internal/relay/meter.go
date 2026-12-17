@@ -224,4 +224,10 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 		r.log.Error("metering row not written", "job", j.id, "node", j.nodeID,
 			"prompt", j.meter.prompt, "output", m.Output, "err", err)
 	}
+	// The spend entry (#34) rides the same funnel: every terminal
+	// path — done, stream.error, client-gone — bills the row's
+	// count, priced through Billing. The entry is posted even when
+	// the row above failed to write: the counts are the meter's,
+	// not the row's.
+	r.postSpend(j, m.Prompt+m.Output)
 }

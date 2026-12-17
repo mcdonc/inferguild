@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -78,7 +79,7 @@ type Config struct {
 	// caller-identity seam the ledger lands on (debit, self-dealing
 	// denial). Default returns "dev": the dev loop has no member auth
 	// (TLS + member API keys are their own subissue). The id rides
-	// the metering row (#33); balances move on it with #34/#35.
+	// the metering row (#33) and the spend entry's debit leg (#34).
 	Identify func(*http.Request) string
 
 	// Ledger is the metering store (#33): every terminal job's row —
@@ -86,6 +87,21 @@ type Config struct {
 	// through it. nil: no ledger — the client is still answered
 	// with the gateway's count, nothing is recorded.
 	Ledger *ledger.Store
+
+	// Identity is the node→member binding the spend's credit leg
+	// reads (#20): the serving node's member is the counterparty
+	// credited at stream end. nil, or a node with no binding: the
+	// entry self-deals — the requesting member both debited and
+	// credited, the entry kept for audit, the balance unchanged
+	// (the credit-rules issue adds the denial).
+	Identity identity.Store
+
+	// Billing is #34's price seam — the rate table, the floor
+	// default, the worst-case budget for requests that omit
+	// max_tokens. With Ledger set it gates dispatch at the floor
+	// and posts the spend double entry at stream end. nil: metering
+	// rows alone, #33's behavior unchanged.
+	Billing *Billing
 
 	// Count is the gateway's token counter (#33) — the metering
 	// authority's measure. Default: ApproxCounter (one token per
@@ -132,6 +148,12 @@ func New(cfg Config) *Relay {
 	}
 	if cfg.Count == nil {
 		cfg.Count = ApproxCounter{}
+	}
+	// A non-positive worst-case budget would price an absent
+	// max_tokens at zero — the exact dodge the estimate exists to
+	// close — so a misconfigured one is replaced, not honored.
+	if cfg.Billing != nil && cfg.Billing.MaxTokens <= 0 {
+		cfg.Billing.MaxTokens = 1024
 	}
 	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log, jobs: make(map[string]*job)}
 	cfg.Hub.Attach(r.onFrame, r.onNodeDown)
@@ -281,6 +303,12 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	member := r.cfg.Identify(req)
+	// The floor gate (#34): worst-case price before dispatch — a
+	// member below its floor is answered here, before any node is
+	// picked or any job.start sent.
+	if !r.preflight(w, member, model, creq) {
+		return
+	}
 	stream := creq.Stream != nil && *creq.Stream
 	respID := r.nextID("chatcmpl-")
 	created := r.cfg.Now().Unix()
