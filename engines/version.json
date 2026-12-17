@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "llama_cpp": {
+    "tag": "v1.2.0",
+    "commit": "7b923e60af99239b876f33c192b736623ab573cf",
+    "build": 13368
+  },
+  "backends": {
+    "cpu": {
+      "system": "x86_64-linux",
+      "build": 13368,
+      "archive_drv": "mf55p2clgfgp1sm3ykr21sx4803qr8ji"
+    },
+    "vulkan": {
+      "system": "x86_64-linux",
+      "build": 13368,
+      "archive_drv": "0vrm61i2zn9gl5wzly71mgj01s3yc5li"
+    },
+    "cuda12": {
+      "system": "x86_64-linux",
+      "build": 13368,
+      "archive_drv": "4bqi6rnhbwcckfrdq3sx4zsq1yi8yc0x"
+    },
+    "metal": {
+      "system": "aarch64-darwin",
+      "build": 13368,
+      "archive_drv": "9k5la49d537r0qhy9n3vzwaq1sxsfafv"
+    }
+  }
+}
