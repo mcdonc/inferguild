@@ -11,8 +11,10 @@ inputs:
 # devenv.lock pins these inputs, so dev and CI share the identical
 # environment (including the Go toolchain).
 
-# Follow-up for #3: a personal cachix cache for our build artifacts
-# (needs a cachix.org account + auth token — see devenv.sh/binary-caching):
+# The engine lane (#19) already pushes its Nix artifacts to the
+# founder's mcdonc cachix cache via the repo's CACHIX_AUTH_TOKEN
+# secret (.github/workflows/engines.yml). This block would additionally
+# pull that cache into the dev shell — see devenv.sh/binary-caching:
 # cachix:
-#   inferguild:
-#     url: https://app.cachix.org/cache/inferguild
+#   mcdonc:
+#     url: https://app.cachix.org/cache/mcdonc

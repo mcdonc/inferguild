@@ -79,9 +79,15 @@ jobs:
           extra_nix_config: |
             build-dir = /nix/build
 
+      # Cachix: pull from the founder's mcdonc cache (the lane's push
+      # target, authorized by CACHIX_AUTH_TOKEN) and the public devenv
+      # cache. Daemon mode pushes paths as they build, so even a
+      # timeout-dead cuda build leaves its completed work cached.
       - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
         with:
-          name: devenv
+          name: mcdonc
+          authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
+          extraPullNames: devenv
 
       - name: Build the cpu and vulkan engines (pinned rev)
         run: nix build .#archive-cpu .#archive-vulkan .#smoke-model --accept-flake-config
@@ -184,18 +190,6 @@ jobs:
             exit 1
           fi
 
-      - name: Push the linux closures to cachix (when the token secret exists)
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: |
-          if [ -z "$CACHIX_AUTH_TOKEN" ]; then
-            echo "cachix: no CACHIX_AUTH_TOKEN secret — pulling only (see docs/ENGINES.md)"
-            exit 0
-          fi
-          nix profile install nixpkgs#cachix
-          cachix push inferguild \
-            $(nix path-info .#archive-cpu .#archive-vulkan --accept-flake-config)
-
       - name: Stage the verified archives
         run: |
           set -euo pipefail
@@ -239,9 +233,15 @@ jobs:
           extra_nix_config: |
             build-dir = /nix/build
 
+      # Cachix: pull from the founder's mcdonc cache (the lane's push
+      # target, authorized by CACHIX_AUTH_TOKEN) and the public devenv
+      # cache. Daemon mode pushes paths as they build, so even a
+      # timeout-dead cuda build leaves its completed work cached.
       - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
         with:
-          name: devenv
+          name: mcdonc
+          authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
+          extraPullNames: devenv
 
       - name: Build the cuda12 engine (pinned rev)
         run: nix build .#archive-cuda12 --accept-flake-config
@@ -272,17 +272,6 @@ jobs:
             | xargs -0 -r readelf --version-info 2>/dev/null \
             | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
           echo "cuda12 bundle glibc floor: $floor"
-
-      - name: Push the cuda12 closure to cachix (when the token secret exists)
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: |
-          if [ -z "$CACHIX_AUTH_TOKEN" ]; then
-            echo "cachix: no CACHIX_AUTH_TOKEN secret — pulling only (see docs/ENGINES.md)"
-            exit 0
-          fi
-          nix profile install nixpkgs#cachix
-          cachix push inferguild $(nix path-info .#archive-cuda12 --accept-flake-config)
 
       - name: Stage the verified archive
         run: |
@@ -318,9 +307,15 @@ jobs:
 
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
+      # Cachix: pull from the founder's mcdonc cache (the lane's push
+      # target, authorized by CACHIX_AUTH_TOKEN) and the public devenv
+      # cache. Daemon mode pushes paths as they build, so even a
+      # timeout-dead cuda build leaves its completed work cached.
       - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
         with:
-          name: devenv
+          name: mcdonc
+          authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
+          extraPullNames: devenv
 
       - name: Build the metal engine (pinned rev)
         run: nix build .#archive-metal .#smoke-model --accept-flake-config
@@ -367,17 +362,6 @@ jobs:
             | tee "$tmp/completion.json"
           grep -q '"completion_tokens":' "$tmp/completion.json"
           kill $srv
-
-      - name: Push the metal closure to cachix (when the token secret exists)
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: |
-          if [ -z "$CACHIX_AUTH_TOKEN" ]; then
-            echo "cachix: no CACHIX_AUTH_TOKEN secret — pulling only (see docs/ENGINES.md)"
-            exit 0
-          fi
-          nix profile install nixpkgs#cachix
-          cachix push inferguild $(nix path-info .#archive-metal --accept-flake-config)
 
       - name: Stage the verified archive
         run: |

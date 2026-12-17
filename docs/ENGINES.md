@@ -199,14 +199,12 @@ handles it). The workflow run also carries the same set as the
 guildhall itself is a later item (the release-channel work). The
 documented path today is the release and its assets.
 
-Caching: the lane pulls from the public `devenv` cache and
-`cache.nixos.org`. Pushing to an `inferguild` cachix cache happens
-only when the repo has a `CACHIX_AUTH_TOKEN` secret, which needs a
-cachix.org account created and the cache named `inferguild`. Until
-then the lane rebuilds from source on each run. The toolchain still
-comes from the public caches, and only the pinned llama.cpp builds
-are cold. With the secret in place, a second run is fast: same pins,
-same hashes, cache hits, no rebuild.
+Caching: the lane pulls from the founder's `mcdonc` cachix cache,
+the public `devenv` cache, and `cache.nixos.org`. It pushes to
+`mcdonc` through the repo's `CACHIX_AUTH_TOKEN` secret, in daemon
+mode — each path uploads as it finishes building, so even a run that
+dies mid-CUDA leaves its completed work cached. A second run of the
+lane is fast: same pins, same hashes, cache hits, no rebuild.
 
 Disk: the runner's stock ~20-25 GB free space cannot hold the CUDA
 closure, so every verify job starts with
