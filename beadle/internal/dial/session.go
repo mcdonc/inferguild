@@ -654,11 +654,11 @@ func (s *session) jobDepth() int {
 	return len(s.jobs)
 }
 
-// maxCapacityFrame is one advertisement's byte budget: the guild's
-// frame limit (protocol.MaxFrameBytes — the hub's default read
-// limit and the job events' cap carry the same number). A frame
-// over it is dropped by the guildhall before it is read, so the
-// dialer never sends one.
+// maxCapacityFrame is one advertisement's byte budget: the hub's
+// default read limit (protocol.MaxFrameBytes — the job events' cap
+// carries the same number, so the three cannot drift). A frame over
+// it is dropped by a default-configured guildhall before it is
+// read, so the dialer never sends one.
 const maxCapacityFrame = protocol.MaxFrameBytes
 
 // validateCapacity holds §3's shape at the wire — the same checks

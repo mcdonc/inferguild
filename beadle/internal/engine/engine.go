@@ -20,12 +20,12 @@
 // self-benchmark, not the nameplate". Both must pass before the
 // node may advertise active; a broken engine flips the node to
 // unhealthy and alerts the member instead of failing mid-job. The
-// advertisement's GPU label and queue depth are assembled the same
-// way — the engine's own device report where it offers one, a
-// probe over OS facts otherwise, and the job runner's counter —
-// never a nameplate guess (#21). The engine never links in: no
-// cgo, the beadle stays a static binary (DESIGN: engine
-// distribution).
+// advertisement's GPU label is assembled the same way — the
+// engine's own device report where it offers one, a probe over OS
+// facts otherwise — never a nameplate guess (#21); queue.depth the
+// dialer's session stamps per frame, from its own job book. The
+// engine never links in: no cgo, the beadle stays a static binary
+// (DESIGN: engine distribution).
 package engine
 
 import (
@@ -620,9 +620,9 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 	// can run seconds of OS labeling commands, and the health loop
 	// must not wait on it.
 	//
-	// The nil-probe branch is unreachable through Run (validate
-	// requires a probe); it exists for direct Capacity() calls in
-	// tests: the engine-reported device alone, zero VRAM.
+	// The nil check is a defensive floor for a caller that bypasses
+	// Run's validate (a required seam misused, not a supported
+	// mode): the engine-reported device alone, zero VRAM.
 	gpuReport := protocol.GPUReport{Name: device.Name, Backend: device.Backend}
 	if s.cfg.GPUProbe != nil {
 		gpuReport = s.cfg.GPUProbe(device)
