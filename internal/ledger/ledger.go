@@ -42,8 +42,9 @@ import (
 const busyTimeout = 5000 * time.Millisecond
 
 // Store is the guildhall's ledger: one SQLite file opened with the
-// phase-0 disciplines (WAL, busy_timeout, foreign_keys) and, because
-// the write discipline is serialization, one connection. Every
+// phase-0 disciplines (WAL, busy_timeout, foreign_keys,
+// recursive_triggers) and, because the write discipline is
+// serialization, one connection. Every
 // method is safe for concurrent use: writes append under the write
 // lock, and the single connection means a statement never observes
 // another's half-done work.
@@ -57,8 +58,9 @@ type Store struct {
 
 // Open creates or opens the ledger at path and brings it to the
 // latest schema version. The pragmas are set per connection (the
-// DSN) and verified after open: WAL, busy_timeout, and foreign keys
-// are facts the store checks, not assumptions it carries.
+// DSN) and verified after open: WAL, busy_timeout, foreign keys,
+// and recursive_triggers are facts the store checks, not
+// assumptions it carries.
 func Open(path string) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("ledger: open needs a path, not an empty string")
