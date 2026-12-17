@@ -59,7 +59,7 @@ jobs:
       - name: Smoke the cpu archive — the pinned build, then a real startup
         run: |
           set -euo pipefail
-          build=$(nix eval --raw .#pin.buildNumber --accept-flake-config)
+          build=$(nix eval --json .#pin.buildNumber --accept-flake-config | jq -r)
           commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
           model=$(nix path-info .#smoke-model --accept-flake-config)
 
@@ -107,7 +107,7 @@ jobs:
       - name: Smoke the vulkan archive — version only
         run: |
           set -euo pipefail
-          build=$(nix eval --raw .#pin.buildNumber --accept-flake-config)
+          build=$(nix eval --json .#pin.buildNumber --accept-flake-config | jq -r)
           commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
           tmp=$(mktemp -d)
           tar xzf "$(nix path-info .#archive-vulkan --accept-flake-config)" -C "$tmp"
@@ -167,6 +167,18 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
+      # The CUDA toolchain closure does not fit the runner's stock
+      # ~20 GB free disk (the first lane run died at 2 MB free, mid
+      # libcublas). Reclaim the preinstalled SDKs the lane never
+      # touches before Nix installs anything.
+      - name: Free disk space for the CUDA closure
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /opt/az /usr/local/share/az 2>/dev/null || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h /
+
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
       - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
@@ -179,7 +191,7 @@ jobs:
       - name: Smoke the cuda12 archive — version only
         run: |
           set -euo pipefail
-          build=$(nix eval --raw .#pin.buildNumber --accept-flake-config)
+          build=$(nix eval --json .#pin.buildNumber --accept-flake-config | jq -r)
           commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
           tmp=$(mktemp -d)
           tar xzf "$(nix path-info .#archive-cuda12 --accept-flake-config)" -C "$tmp"
@@ -237,7 +249,7 @@ jobs:
       - name: Smoke the metal archive — the pinned build, then a real startup
         run: |
           set -euo pipefail
-          build=$(nix eval --raw .#pin.buildNumber --accept-flake-config)
+          build=$(nix eval --json .#pin.buildNumber --accept-flake-config | jq -r)
           commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
           model=$(nix path-info .#smoke-model --accept-flake-config)
 
