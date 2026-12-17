@@ -15,6 +15,30 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
+// TestValidateBillingFlags pins the startup gate on the billing
+// flags: each misconfiguration the economics cannot mean is
+// refused, and the honest defaults pass.
+func TestValidateBillingFlags(t *testing.T) {
+	for name, tc := range map[string]struct {
+		floor, rate, maxTokens int64
+		wantErr                bool
+	}{
+		"defaults":        {-100, 1, 2048, false},
+		"free guild":      {-100, 0, 2048, false},
+		"floor at zero":   {0, 1, 2048, false},
+		"positive floor":  {100, 1, 2048, true},
+		"negative rate":   {-100, -1, 2048, true},
+		"zero budget":     {-100, 1, 0, true},
+		"negative budget": {-100, 1, -5, true},
+	} {
+		err := validateBillingFlags(tc.floor, tc.rate, tc.maxTokens)
+		if gotErr := err != nil; gotErr != tc.wantErr {
+			t.Errorf("%s: validateBillingFlags(%d, %d, %d) = %v, wantErr %t",
+				name, tc.floor, tc.rate, tc.maxTokens, err, tc.wantErr)
+		}
+	}
+}
+
 // TestRunLinkApprove pins the phase-0 approval CLI: it posts the
 // member to the running guildhall's approve route, prints the
 // reply, and reports failure with the route's status. The route's

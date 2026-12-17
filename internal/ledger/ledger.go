@@ -162,16 +162,38 @@ func formatTS(t time.Time) string {
 	return t.UTC().Format(tsLayout)
 }
 
-// schemaSQL is migration v1 — the same file sqlc parses, so the
-// generated queries and the applied schema cannot drift apart.
+// schemaSQL is the store's current schema, whole: sqlc parses
+// this file, so the generated queries and the applied schema
+// cannot drift apart. The store does not execute it — a store
+// reaches this shape by applying the frozen v1 text (schema_v1.sql)
+// and then every later migration, in order; a fresh store applies
+// them all at first open and lands on exactly this schema.
 //
 //go:embed schema.sql
 var schemaSQL string
 
+// schemaV1SQL is migration v1, frozen: the journal exactly as #32
+// shipped it, before the per-job index. Migration texts never
+// change after release — a ledger that already recorded v1 skips
+// it, so an edited v1 would reach only fresh stores. schema.sql is
+// the current schema; this file is history.
+//
+//go:embed schema_v1.sql
+var schemaV1SQL string
+
+// journalJobIndex is migration v2 (#34): one entry per job, when
+// the entry carries one — a double-post on a terminal path refuses
+// instead of double-billing. IF NOT EXISTS keeps a concurrent
+// first-open benign, like every migration. Applied to a ledger
+// that already holds two entries for one job it fails loudly: the
+// data is wrong, and the operator repairs it, not the store.
+const journalJobIndex = `CREATE UNIQUE INDEX IF NOT EXISTS journal_job
+ON journal(job) WHERE job <> ''`
+
 // migrations[i] is schema version i+1, applied inside one
 // transaction together with its version row. The catalog is
 // versioned; the ledger's store is too.
-var migrations = []string{schemaSQL}
+var migrations = []string{schemaV1SQL, journalJobIndex}
 
 func migrate(db *sql.DB) error {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (

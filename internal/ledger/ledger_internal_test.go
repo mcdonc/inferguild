@@ -4,9 +4,11 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The internal pins: the disciplines the database itself enforces
@@ -166,21 +168,24 @@ func TestPragmasVerifiedAtOpen(t *testing.T) {
 // store's methods are not involved in the pin.
 func appliedOnce(s *Store, t *testing.T) {
 	t.Helper()
-	var n, v int64
+	var n int64
 	if err := s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&n); err != nil {
 		t.Fatalf("count schema_migrations: %v", err)
 	}
-	if err := s.db.QueryRow("SELECT MIN(version) FROM schema_migrations").Scan(&v); err != nil {
-		t.Fatalf("read schema_migrations: %v", err)
+	if n != int64(len(migrations)) {
+		t.Fatalf("schema_migrations = %d row(s); want %d — each version recorded once", n, len(migrations))
 	}
-	if n != 1 || v != 1 {
-		t.Fatalf("schema_migrations = %d row(s), v%d; want 1 row, v1", n, v)
+	for v := 1; v <= len(migrations); v++ {
+		var one int
+		if err := s.db.QueryRow("SELECT 1 FROM schema_migrations WHERE version = ?", v).Scan(&one); err != nil {
+			t.Fatalf("read migration v%d: %v", v, err)
+		}
 	}
 }
 
-// TestMigrationsRecordedOnce pins the versioning discipline: v1 is
-// recorded exactly once, and a reopen is a no-op — the version row,
-// not a file's shape, is what says a migration ran.
+// TestMigrationsRecordedOnce pins the versioning discipline: every
+// version is recorded exactly once, and a reopen is a no-op — the
+// version row, not a file's shape, is what says a migration ran.
 func TestMigrationsRecordedOnce(t *testing.T) {
 	s, path := openInternal(t)
 	appliedOnce(s, t)
@@ -193,6 +198,51 @@ func TestMigrationsRecordedOnce(t *testing.T) {
 	}
 	defer s2.Close()
 	appliedOnce(s2, t)
+}
+
+// TestV1LedgerUpgradesToPerJobIndex pins the upgrade path #34's
+// guard depends on: a ledger last opened under v1 alone — the
+// journal before the per-job index — gains the index on its next
+// open, so the double-post refusal reaches existing stores, not
+// only fresh ones.
+func TestV1LedgerUpgradesToPerJobIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v1era.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open v1-era db: %v", err)
+	}
+	if _, err := db.Exec(schemaV1SQL); err != nil {
+		t.Fatalf("apply v1: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		version    INTEGER PRIMARY KEY,
+		applied_at TEXT NOT NULL
+	)`); err != nil {
+		t.Fatalf("create schema_migrations: %v", err)
+	}
+	if _, err := db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)",
+		formatTS(time.Now())); err != nil {
+		t.Fatalf("record v1: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close v1-era db: %v", err)
+	}
+
+	s, err := Open(path) // v2 applies here
+	if err != nil {
+		t.Fatalf("open with v2 pending: %v", err)
+	}
+	defer s.Close()
+	appliedOnce(s, t)
+	if err := s.EnsureMember("alice"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	if _, err := s.Append(Entry{Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j1"}); err != nil {
+		t.Fatalf("first append: %v", err)
+	}
+	if _, err := s.Append(Entry{Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j1"}); err == nil {
+		t.Fatal("second append for the same job: want refusal, got nil — the index did not reach the upgraded ledger")
+	}
 }
 
 // TestConcurrentAppendsNeverBusy pins the write discipline under
@@ -215,7 +265,8 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 		go func(g int) {
 			defer wg.Done()
 			for i := 0; i < each; i++ {
-				e := Entry{Groats: 1, Kind: "spend", Job: "j", Node: "n_1", Model: "m1"}
+				e := Entry{Groats: 1, Kind: "spend",
+					Job: fmt.Sprintf("j_%d_%d", g, i), Node: "n_1", Model: "m1"}
 				if g%2 == 0 {
 					e.Debit, e.Credit = "alice", "bob"
 				} else {
@@ -250,5 +301,78 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 	}
 	if sum != 0 {
 		t.Fatalf("sum of balances = %d; want 0", sum)
+	}
+}
+
+// objectsOf dumps one database's schema objects — everything
+// sqlite_master holds that is not bookkeeping — as comparable
+// strings.
+func objectsOf(t *testing.T, path string) []string {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT type, name, tbl_name, sql FROM sqlite_master
+		WHERE name NOT LIKE 'sqlite_%' AND name != 'schema_migrations'
+		ORDER BY name`)
+	if err != nil {
+		t.Fatalf("read sqlite_master: %v", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var typ, name, tbl, ddl string
+		if err := rows.Scan(&typ, &name, &tbl, &ddl); err != nil {
+			t.Fatalf("scan sqlite_master: %v", err)
+		}
+		out = append(out, typ+"|"+name+"|"+tbl+"|"+ddl)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate sqlite_master: %v", err)
+	}
+	return out
+}
+
+// TestMigrationsComposeToCurrentSchema pins the two-source
+// discipline mechanically: applying every migration, in order, to a
+// fresh database must land on exactly the schema schema.sql
+// describes. The prose in schema.sql says the composition equals
+// the file; this test is the failure that fires when it stops being
+// true.
+func TestMigrationsComposeToCurrentSchema(t *testing.T) {
+	migrated := filepath.Join(t.TempDir(), "migrated.db")
+	db, err := sql.Open("sqlite", migrated)
+	if err != nil {
+		t.Fatalf("open migrated: %v", err)
+	}
+	for _, stmt := range migrations {
+		if _, err := db.Exec(stmt); err != nil {
+			db.Close()
+			t.Fatalf("apply migration: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close migrated: %v", err)
+	}
+
+	described := filepath.Join(t.TempDir(), "described.db")
+	db, err = sql.Open("sqlite", described)
+	if err != nil {
+		t.Fatalf("open described: %v", err)
+	}
+	if _, err := db.Exec(schemaSQL); err != nil {
+		db.Close()
+		t.Fatalf("apply schema.sql: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close described: %v", err)
+	}
+
+	got, want := objectsOf(t, migrated), objectsOf(t, described)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("migrations compose to a different schema than schema.sql:\nmigrations:\n%s\nschema.sql:\n%s",
+			strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

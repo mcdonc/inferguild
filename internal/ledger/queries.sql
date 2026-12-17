@@ -27,6 +27,9 @@ FROM journal;
 -- name: ReplayJournal :many
 SELECT debit, credit, groats FROM journal ORDER BY entry;
 
+-- name: ListJournal :many
+SELECT entry, debit, credit, groats, kind, job, node, model FROM journal ORDER BY entry;
+
 -- name: InsertMetered :exec
 INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
