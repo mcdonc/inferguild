@@ -330,3 +330,74 @@ func (p *framePump) recvCapacity(t *testing.T, d time.Duration) *protocol.Capaci
 	m := p.recvType(t, protocol.TypeCapacity, d)
 	return m.(*protocol.Capacity)
 }
+
+// recvCapacitySkipStreams is recvCapacity tolerating the job's own
+// stream frames between advertisements — the crossing pokes land
+// while a job's events are still in flight.
+func (p *framePump) recvCapacitySkipStreams(t *testing.T, d time.Duration) *protocol.Capacity {
+	t.Helper()
+	deadline := time.After(d)
+	for {
+		select {
+		case fr, ok := <-p.ch:
+			if !ok {
+				t.Fatalf("connection closed while waiting for a capacity frame")
+			}
+			if c, isC := fr.msg.(*protocol.Capacity); isC {
+				return c
+			}
+		case <-deadline:
+			t.Fatalf("no capacity frame within %v", d)
+		}
+	}
+}
+
+// TestJobCrossingPokesAdvertisement pins #21's on-change half for
+// the queue: a job crossing the node from idle to busy — and back
+// to idle — emits an advertisement within milliseconds, not on the
+// heartbeat's schedule (pinned slow here, 10s, so a frame inside
+// 500ms can only be the poke).
+func TestJobCrossingPokesAdvertisement(t *testing.T) {
+	release := make(chan struct{})
+	sawBusy := make(chan struct{})
+	scriptDone := make(chan struct{})
+	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		defer close(scriptDone)
+		if f.readHello(conn) == nil {
+			return
+		}
+		f.send(conn, welcomeFrame())
+		pump := startPump(conn)
+		f.send(conn, jobStartFrame("j_cross"))
+
+		pump.recvCapacity(t, 2*time.Second)                   // the post-welcome ad
+		pump.recvCapacitySkipStreams(t, 500*time.Millisecond) // idle→busy poke
+		sawBusy <- struct{}{}
+		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
+		pump.recvCapacitySkipStreams(t, 500*time.Millisecond) // busy→idle poke
+	})
+	cfg := dialjobConfig(f.url())
+	cfg.Heartbeat = 10 * time.Second // the heartbeat will not fire
+	cfg.Jobs = func(_ context.Context, job *protocol.JobStart, emit func(protocol.Message)) {
+		<-release
+		emit(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
+	}
+	d := dial.New(cfg)
+	stop := runDialer(t, d)
+	defer stop()
+
+	select {
+	case <-sawBusy:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the idle→busy poke never arrived")
+	}
+	close(release)
+	// The script's last assertion (the busy→idle poke) must land
+	// while the session is still alive — a fatal in its goroutine
+	// after the test ends is a panic, not a failure report.
+	select {
+	case <-scriptDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the script never finished — a poke or the done frame is missing")
+	}
+}

@@ -66,11 +66,25 @@ func testConfig() dial.Config {
 	return dial.Config{
 		NodeID:     testNodeID,
 		Token:      testToken,
+		Capacity:   testCapacity,
 		Daemon:     protocol.DaemonReport{Name: "beadle", Version: "test", Engine: "unwired", OS: "linux"},
 		MinBackoff: 5 * time.Millisecond,
 		MaxBackoff: 20 * time.Millisecond,
 		Jitter:     identity(),
 		Heartbeat:  25 * time.Millisecond,
+	}
+}
+
+// testCapacity is the library tests' own advertisement content —
+// the dialer's shipped stub is gone (#21 deleted it), so the tests
+// supply a frame the way main does: a visibly live node with an
+// honest cpu label and nothing loaded.
+func testCapacity() *protocol.Capacity {
+	return &protocol.Capacity{
+		State: protocol.NodeStateActive,
+		GPU:   protocol.GPUReport{Name: "cpu", Backend: "cpu"},
+		Queue: protocol.QueueReport{},
+		Tiers: []string{"open"},
 	}
 }
 
@@ -142,18 +156,18 @@ func TestConnectRegistersNode(t *testing.T) {
 	if n.LastSeen.IsZero() {
 		t.Error("registry LastSeen is zero after the first capacity")
 	}
-	// The stub advertisement's honesty, pinned through the wire:
-	// active, cpu (never an overclaim), nothing measured or loaded,
-	// empty queue, open tier only.
+	// The tests' advertisement, pinned through the wire: active, cpu
+	// (never an overclaim), nothing measured or loaded, empty queue,
+	// open tier only.
 	c := n.Capacity
 	if c == nil {
 		t.Fatal("registry capacity is nil")
 	}
-	if c.GPU.Name != "unprobed" || c.GPU.Backend != "cpu" {
-		t.Errorf("stub GPU = %+v, want unprobed/cpu", c.GPU)
+	if c.GPU.Name != "cpu" || c.GPU.Backend != "cpu" {
+		t.Errorf("test GPU = %+v, want the fixture's cpu/cpu", c.GPU)
 	}
 	if len(c.Models) != 0 || len(c.Bench) != 0 || c.Queue.Depth != 0 {
-		t.Errorf("stub advertises work it cannot do: models=%d bench=%d queue=%d",
+		t.Errorf("fixture advertises work it cannot do: models=%d bench=%d queue=%d",
 			len(c.Models), len(c.Bench), c.Queue.Depth)
 	}
 	if len(c.Tiers) != 1 || c.Tiers[0] != "open" {
@@ -715,6 +729,61 @@ func TestConfigErrors(t *testing.T) {
 				// error here instead — pinned by the prefix check.
 				t.Errorf("want a dial: configuration error, got %v", err)
 			}
+		})
+	}
+}
+
+// TestInvalidCapacityFrameSkipped pins §3's shape validation at the
+// wire: a frame with an unknown state, a tier phase 0 does not
+// serve, or a body over the hub's read limit is never sent — the
+// registry stores nothing from it — while the session itself stays
+// up, and the callback's next good frame lands normally. The
+// pluggable callback can return anything; the dialer is the one
+// that keeps a bad frame off the wire.
+func TestInvalidCapacityFrameSkipped(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*protocol.Capacity)
+	}{
+		{"unknown state", func(c *protocol.Capacity) { c.State = "flying" }},
+		{"wrong tier", func(c *protocol.Capacity) { c.Tiers = []string{"secret"} }},
+		{"oversize frame", func(c *protocol.Capacity) {
+			c.Bench = map[string]float64{strings.Repeat("x", 2<<20): 1}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, srv := startTestHub(t, nil)
+			var bad atomic.Bool
+			bad.Store(true) // bad frames until the flip
+			cfg := testConfig()
+			cfg.URL = srv.URL + "/node"
+			cfg.Capacity = func() *protocol.Capacity {
+				c := testCapacity()
+				if bad.Load() {
+					tc.mutate(c)
+				}
+				return c
+			}
+			d := dial.New(cfg)
+			stop := runDialer(t, d)
+			defer stop()
+
+			poll(t, "node to connect", 2*time.Second, func() bool {
+				n, ok := h.Get(testNodeID)
+				return ok && n.Connected
+			})
+			// Bad frames only: past several heartbeats, nothing
+			// was stored.
+			time.Sleep(100 * time.Millisecond)
+			if n, _ := h.Get(testNodeID); n.Capacity != nil {
+				t.Fatalf("registry stored the invalid frame: %+v", n.Capacity)
+			}
+			// The fix lands on the next beat.
+			bad.Store(false)
+			poll(t, "the good frame to land", 2*time.Second, func() bool {
+				n, _ := h.Get(testNodeID)
+				return n.Capacity != nil && n.State == protocol.NodeStateActive
+			})
 		})
 	}
 }

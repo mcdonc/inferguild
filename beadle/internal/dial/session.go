@@ -2,6 +2,7 @@ package dial
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -440,13 +441,25 @@ func (s *session) startJob(job *protocol.JobStart) {
 	jctx, cancel := context.WithCancel(s.ctx)
 	s.jobs[job.Job] = cancel
 	s.inflight.Add(1)
+	// §1.3's on-change half, generalized to the queue (#21): a
+	// node crossing idle→busy is new advertisement content — the
+	// registry's queue.depth moves — and it must not wait out the
+	// heartbeat to reach the guildhall.
+	busy := len(s.jobs) == 1
 	s.jobsMu.Unlock()
+	if busy {
+		s.d.Notify()
+	}
 	go func() {
 		defer s.inflight.Done()
 		defer func() {
 			s.jobsMu.Lock()
 			delete(s.jobs, job.Job)
+			idle := len(s.jobs) == 0
 			s.jobsMu.Unlock()
+			if idle {
+				s.d.Notify()
+			}
 		}()
 		s.d.cfg.Jobs(jctx, job, func(m protocol.Message) {
 			if err := s.sendStamped(m); err != nil {
@@ -594,9 +607,49 @@ func (s *session) advertise() {
 		MID:  s.d.nextMID(),
 		TS:   s.d.cfg.Now().UTC(),
 	}
+	// The callback is pluggable, so its output is §3-checked at the
+	// wire's edge: a frame that cannot be routed on — an unknown
+	// state, a tier phase 0 does not serve, a body the hub would
+	// drop at its read limit — is skipped loudly, never sent and
+	// never a crash.
+	if err := validateCapacity(&frame); err != nil {
+		s.d.log.Error("capacity frame rejected; advertisement skipped",
+			"node_id", s.d.cfg.NodeID, "err", err)
+		return
+	}
 	if err := s.send(&frame); err != nil {
 		s.d.log.Debug("capacity send failed", "node_id", s.d.cfg.NodeID, "err", err)
 	}
+}
+
+// maxCapacityFrame is one advertisement's byte budget: the hub's
+// default read limit (jobs.go's maxEvent carries the same number —
+// 1 MiB is the guild's own frame limit). A frame over it is
+// dropped by the guildhall before it is read, so the dialer never
+// sends one.
+const maxCapacityFrame = 1 << 20
+
+// validateCapacity holds §3's shape at the wire: the state is one
+// of the four, the tiers are phase 0's ["open"], and the frame
+// fits the hub's read limit.
+func validateCapacity(c *protocol.Capacity) error {
+	switch c.State {
+	case protocol.NodeStateActive, protocol.NodeStatePaused,
+		protocol.NodeStateDraining, protocol.NodeStateUnhealthy:
+	default:
+		return fmt.Errorf("state %q is not one of §3's four", c.State)
+	}
+	if len(c.Tiers) != 1 || c.Tiers[0] != "open" {
+		return fmt.Errorf("tiers %v — phase 0 serves [open] only (§3)", c.Tiers)
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("marshal: %w", err)
+	}
+	if len(b) > maxCapacityFrame {
+		return fmt.Errorf("frame is %d bytes; the hub reads at most %d", len(b), maxCapacityFrame)
+	}
+	return nil
 }
 
 // pingLoop is liveness in the outbound direction (doc.go): a native

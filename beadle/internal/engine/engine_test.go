@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -130,10 +131,15 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	if rate := c.Bench[testModel+"_tok_s"]; rate <= 0 {
 		t.Errorf("bench[%s_tok_s] = %v, want a measured rate", testModel, rate)
 	}
-	// The stub half, pinned through the supervisor like the dial's
-	// stub was: never an overclaim.
-	if c.GPU.Name != "unprobed" || c.GPU.Backend != "cpu" {
-		t.Errorf("stub GPU = %+v, want unprobed/cpu", c.GPU)
+	// The mock engine reports a cpu device in /health; with no
+	// probe injected that report is the whole GPU object — the
+	// honest floor (no memory model = discrete, §3's N−1 rule;
+	// zero VRAM).
+	if c.GPU.Name != "cpu" || c.GPU.Backend != "cpu" {
+		t.Errorf("GPU = %+v, want the mock's cpu device", c.GPU)
+	}
+	if got := c.GPU.EffectiveMemoryModel(); got != protocol.MemoryModelDiscrete {
+		t.Errorf("memory model = %q, want discrete (absent, the N−1 rule)", got)
 	}
 	if c.Queue.Depth != 0 || len(c.Tiers) != 1 || c.Tiers[0] != "open" {
 		t.Errorf("queue/tiers = %+v/%v, want 0/[open]", c.Queue, c.Tiers)
@@ -387,4 +393,61 @@ func TestCapacitySnapshotIsolation(t *testing.T) {
 		t.Errorf("bench leaked: %v", next.Bench)
 	}
 	stop()
+}
+
+// TestGPUProbeInjected pins the injected-probe path — the unified
+// semantics of #21's acceptance on any platform: a probe reporting
+// the wired limit and its headroom lands in the advertisement
+// verbatim, and the engine-reported device reaches the probe as its
+// argument (the mock's cpu device — "as the engine really runs
+// them").
+func TestGPUProbeInjected(t *testing.T) {
+	_, srv := startMock(t, nil)
+	var gotDev gpu.Device
+	unified := gpu.Probe(func(dev gpu.Device) protocol.GPUReport {
+		gotDev = dev
+		return protocol.GPUReport{
+			Name:        "Apple M2 Max",
+			Backend:     "metal",
+			MemoryModel: protocol.MemoryModelUnified,
+			VRAMTotalMB: 12288, // the OS-granted wired limit
+			VRAMFreeMB:  8192,  // its headroom
+		}
+	})
+	cfg := urlConfig(srv.URL)
+	cfg.GPUProbe = unified
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	poll(t, "active so a device was reported", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+
+	c := s.Capacity()
+	if gotDev != (gpu.Device{Name: "cpu", Backend: "cpu"}) {
+		t.Errorf("probe's device argument = %+v, want the mock's cpu device", gotDev)
+	}
+	if c.GPU.Name != "Apple M2 Max" || c.GPU.Backend != "metal" {
+		t.Errorf("GPU = %+v, want the probe's report verbatim", c.GPU)
+	}
+	if c.GPU.MemoryModel != protocol.MemoryModelUnified {
+		t.Errorf("memory model = %q, want unified", c.GPU.MemoryModel)
+	}
+	if c.GPU.VRAMTotalMB != 12288 || c.GPU.VRAMFreeMB != 8192 {
+		t.Errorf("vram = %d/%d, want the wired limit and its headroom",
+			c.GPU.VRAMTotalMB, c.GPU.VRAMFreeMB)
+	}
+	stop()
+}
+
+// TestQueueDepthInjected pins the queue half: the advertisement
+// carries whatever the job path's counter says, without waiting for
+// the probe loops (the composition is not health-gated).
+func TestQueueDepthInjected(t *testing.T) {
+	_, srv := startMock(t, nil)
+	cfg := urlConfig(srv.URL)
+	cfg.QueueDepth = func() int { return 3 }
+	s := engine.New(cfg) // no Run: the counter is read per frame
+	if c := s.Capacity(); c.Queue.Depth != 3 {
+		t.Errorf("queue depth = %d, want 3", c.Queue.Depth)
+	}
 }

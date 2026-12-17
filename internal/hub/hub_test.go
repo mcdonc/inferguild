@@ -329,6 +329,15 @@ func TestSessionHappyPath(t *testing.T) {
 	if n.Capacity.Bench["m-q4_tok_s"] != 31 {
 		t.Errorf("registry capacity.bench = %v", n.Capacity.Bench)
 	}
+	// The full §3 frame round-trips the #8 deep copy — queue depth
+	// and tiers included (the beadle's #21 advertisement is the
+	// whole frame, so the copy must be too).
+	if n.Capacity.Queue.Depth != 1 {
+		t.Errorf("registry capacity.queue = %+v, want depth 1", n.Capacity.Queue)
+	}
+	if len(n.Capacity.Tiers) != 1 || n.Capacity.Tiers[0] != "open" {
+		t.Errorf("registry capacity.tiers = %v, want [open]", n.Capacity.Tiers)
+	}
 	if n.LastSeen.IsZero() {
 		t.Error("registry last-seen is zero")
 	}

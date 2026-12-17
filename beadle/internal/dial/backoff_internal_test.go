@@ -1,10 +1,10 @@
 package dial
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
-
-	"github.com/mcdonc/inferguild/protocol"
 )
 
 // TestBackoffSchedule pins the schedule itself: Min doubled per
@@ -51,23 +51,15 @@ func TestFullJitterBounds(t *testing.T) {
 	}
 }
 
-// TestStubCapacity pins the phase-0 advertisement's honesty directly:
-// the registry test pins it through the wire; this pins the default
-// itself, so a careless edit to the stub fails here with a pointed
-// message instead of there with a registry diff.
-func TestStubCapacity(t *testing.T) {
-	c := stubCapacity()
-	if c.State != protocol.NodeStateActive {
-		t.Errorf("stub state = %q, want active", c.State)
-	}
-	if c.GPU.Backend != "cpu" || c.GPU.Name != "unprobed" {
-		t.Errorf("stub GPU = %+v, want unprobed/cpu", c.GPU)
-	}
-	if len(c.Models) != 0 || len(c.Bench) != 0 || c.Queue.Depth != 0 {
-		t.Errorf("stub advertises work it cannot do: models=%d bench=%d queue=%d",
-			len(c.Models), len(c.Bench), c.Queue.Depth)
-	}
-	if len(c.Tiers) != 1 || c.Tiers[0] != "open" {
-		t.Errorf("stub tiers = %v, want [open] (phase 0)", c.Tiers)
+// TestCapacityRequired pins the stub's deletion (#21): a dialer
+// with no capacity source is a misconfiguration Run names instead
+// of inventing content — the same no-retry contract as a missing
+// URL.
+func TestCapacityRequired(t *testing.T) {
+	cfg := Config{URL: "ws://127.0.0.1:1/node", NodeID: "n_t", Token: "tok_t", Heartbeat: time.Millisecond}
+	d := New(cfg)
+	err := d.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "capacity") {
+		t.Fatalf("Run = %v, want the no-capacity-source configuration error", err)
 	}
 }

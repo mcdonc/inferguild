@@ -3,7 +3,7 @@
 // back over an outbound connection to the guildhall (see README and
 // docs/DESIGN.md).
 //
-// What exists today (issues #12, #16, #17, #20): the guildhall
+// What exists today (issues #12, #16, #17, #20, #21): the guildhall
 // link — hello, capacity advertisement on the welcome heartbeat and
 // on change, reconnect with backoff — the engine supervisor behind
 // the advertisement (an external engine URL in dev, a spawned
@@ -14,9 +14,11 @@
 // (§1.5) — and node identity: a beadle with no token runs the §2
 // device flow (link.request → link.pending → poll → link.granted),
 // stores the granted identity under -state, and discards it for
-// relinking when the guildhall rejects it. Honest capacity
-// measurement beyond the supervisor's report and TLS are later
-// subissues; see issue #1, the phase-0 checklist.
+// relinking when the guildhall rejects it. The advertisement is
+// the honest §3 frame: GPU label from the engine's own device
+// report or a light OS probe, measured bench, loaded models, live
+// queue depth. Manifest digests, attestation cross-examination, and
+// TLS are later subissues; see issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -36,6 +38,7 @@ import (
 	"github.com/mcdonc/inferguild/beadle/internal/creds"
 	"github.com/mcdonc/inferguild/beadle/internal/dial"
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/beadle/internal/jobs"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -76,17 +79,27 @@ func main() {
 	}
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	sup := engine.New(engine.Config{
-		Identity: engCfg.Identity,
-		URL:      engCfg.URL,
-		Command:  engCfg.Command,
-		Models:   engCfg.Models,
-		Log:      log,
+	// The job half (§5) and the advertisement's sources (#21), wired
+	// together: each job.start resolves its model to the engine
+	// endpoint serving it — the supervisor's map — and its answer
+	// becomes guild stream events; the runner's in-flight count
+	// becomes the advertisement's queue.depth. The two constructions
+	// reference each other, so the resolver closes over the
+	// supervisor variable — assigned before anything runs.
+	var sup *engine.Supervisor
+	runner := jobs.New(jobs.Config{
+		Resolve: func(model string) (string, bool) { return sup.EngineURL(model) },
+		Log:     log,
 	})
-	// The job half (§5): each job.start resolves its model to the
-	// engine endpoint serving it — the supervisor's map — and its
-	// answer becomes guild stream events.
-	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: log})
+	sup = engine.New(engine.Config{
+		Identity:   engCfg.Identity,
+		URL:        engCfg.URL,
+		Command:    engCfg.Command,
+		Models:     engCfg.Models,
+		GPUProbe:   gpu.OS,          // §3's gpu object: engine device, OS label, honest VRAM
+		QueueDepth: runner.Inflight, // §3's queue.depth: the job path's counter
+		Log:        log,
+	})
 	cfg := dial.Config{
 		URL:         *guildhallURL,
 		NodeID:      *nodeID,
