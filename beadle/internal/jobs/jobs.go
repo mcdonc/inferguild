@@ -27,8 +27,9 @@ import (
 )
 
 // maxEvent bounds one SSE line: a content chunk carries at most a
-// few hundred tokens, and 1 MiB is the guild's own frame limit
-// (protocol.MaxFrameBytes).
+// few hundred tokens, and 1 MiB is the hub's default read limit
+// (protocol.MaxFrameBytes — an implementation default the three
+// call sites share).
 const maxEvent = protocol.MaxFrameBytes
 
 // Config tunes a Runner. The zero value is completed in New.

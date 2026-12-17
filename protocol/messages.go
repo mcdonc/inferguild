@@ -54,9 +54,9 @@ const (
 // MaxFrameBytes is the hub's default read limit (1 MiB) — an
 // implementation default, not a wire law PROTOCOL.md states: the
 // hub's ReadLimit is per-instance config, and a hub configured
-// lower drops frames this size. The job events' decode cap and
-// the dialer's advertisement budget carry the same number, so the
-// three cannot drift apart.
+// lower fails the connection on frames this size. The job events'
+// decode cap and the dialer's advertisement budget carry the same
+// number, so the three cannot drift apart.
 const MaxFrameBytes = 1 << 20
 
 // Error codes (PROTOCOL.md §7). Session-level errors close the

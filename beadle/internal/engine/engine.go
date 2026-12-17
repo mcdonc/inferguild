@@ -22,10 +22,10 @@
 // unhealthy and alerts the member instead of failing mid-job. The
 // advertisement's GPU label is assembled the same way — the
 // engine's own device report where it offers one, a probe over OS
-// facts otherwise — never a nameplate guess (#21); queue.depth the
-// dialer's session stamps per frame, from its own job book. The
-// engine never links in: no cgo, the beadle stays a static binary
-// (DESIGN: engine distribution).
+// facts otherwise — never a nameplate guess (#21); queue.depth is
+// stamped by the dialer's session per frame, from its own job
+// book. The engine never links in: no cgo, the beadle stays a
+// static binary (DESIGN: engine distribution).
 package engine
 
 import (
