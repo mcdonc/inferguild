@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -295,6 +296,9 @@ func TestProbeTimeoutIsCollapse(t *testing.T) {
 	defer stop()
 
 	waitActive(t, s)
+	poll(t, "baseline learned (probes sampled)", 2*time.Second, func() bool {
+		return e.Stats().Started >= 4
+	})
 	// So heavy the probe cannot finish: every generation exceeds the
 	// probe's own budget.
 	e.SetTokenDelay(3 * time.Second)
@@ -361,21 +365,31 @@ func TestEngineFlapDoesNotFalseRecover(t *testing.T) {
 // Before the fix the racing bench landed and the ad kept a rate.
 func TestPausedAdDropsInflightBench(t *testing.T) {
 	e, srv := startMock(t, nil)
-	e.SetTokenDelay(20 * time.Millisecond) // a bench (50 tokens) runs ~1s
+	e.SetTokenDelay(3 * time.Millisecond)
 	cfg := probeConfig(srv.URL, nil)
-	cfg.BenchInterval = 60 * time.Millisecond // benches run back-to-back
+	cfg.BenchInterval = 60 * time.Millisecond
 	s := engine.New(cfg)
 	stop := runSupervisor(t, s)
 	defer stop()
 
 	waitActive(t, s)
+	// Slow the engine so one benchmark runs long enough that the
+	// pause provably lands mid-flight: a bench (50 tokens at 40ms)
+	// runs ~2s, benches retry every 60ms, and only one runs at a
+	// time — after 500ms one is certainly in its middle. The probe
+	// (1 token) is unaffected below its collapse threshold.
+	e.SetTokenDelay(40 * time.Millisecond)
+	time.Sleep(500 * time.Millisecond)
 	s.Pause("member said stop", false)
 	poll(t, "paused", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStatePaused)
 	})
-	// Any benchmark in flight when the pause landed has finished by
-	// now; its result must have been dropped, not applied.
-	time.Sleep(1500 * time.Millisecond)
+	// The in-flight benchmark completes within its remaining ~2s
+	// (a bench is 50 tokens at 40ms, and at most 2s of it can be
+	// left when the pause lands); the write — if the bug is back —
+	// happens at that completion, so wait past the worst case and
+	// then judge the advertisement.
+	time.Sleep(2500 * time.Millisecond)
 	if c := s.Capacity(); len(c.Bench) != 0 {
 		t.Fatalf("paused advertisement kept a bench: %+v", c.Bench)
 	}
@@ -409,5 +423,61 @@ func TestFreshSlotReadGatesProbe(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	if got := e.Stats().Started; got != busy {
 		t.Fatalf("probe generated onto a slot the fresh read says is busy: %d → %d", busy, got)
+	}
+}
+
+// TestWarmupTimeoutIsBounded pins the round-2 delta's finding: a
+// warm-up probe that times out is retried at most once — the second
+// consecutive timeout takes the collapse verdict. Without the
+// bound, an auto-paused reload attempt under timeout-level foreign
+// load would never re-park (warm-up absorbing every timeout
+// forever), and the heaviest load would hold VRAM the longest.
+func TestWarmupTimeoutIsBounded(t *testing.T) {
+	// Literal mode (one token per completion) so the collapsed pace
+	// never leaves a 50-token benchmark sleeping through cleanup: the
+	// timeouts under test are the probe's own.
+	e, srv := startMock(t, func(c *mockengine.Config) { c.Literal = "x" })
+	e.SetTokenDelay(3 * time.Millisecond)
+	rec := &probeRecorder{}
+	var s *engine.Supervisor
+	s = engine.New(probeConfig(srv.URL, func(c *engine.Config) {
+		c.ProbeTimeout = 150 * time.Millisecond
+		c.OnContention = func(reason string) {
+			rec.contentionCB(reason)
+			s.Pause(reason, true)
+		}
+		c.OnRecovery = rec.recoveryCB
+	}))
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	waitActive(t, s)
+	// The baseline must be learned before the load lands: a collapse
+	// verdict judges elapsed time against it, and under timeout-level
+	// load no probe ever succeeds enough to learn one.
+	poll(t, "baseline learned (probes sampled)", 2*time.Second, func() bool {
+		return e.Stats().Started >= 4 // the benchmark plus 3+ probes
+	})
+	// Timeout-level load: the active-state verdict fires on the
+	// first judged timeout.
+	e.SetTokenDelay(3 * time.Second)
+	poll(t, "first contention from the timeout", 2*time.Second, func() bool {
+		n, _ := rec.counts()
+		return n >= 1 && stateIs(s, protocol.NodeStatePaused)
+	})
+
+	// Resume sets warm-up (a lifetime boundary); the probes that
+	// follow time out as warm-ups. The first is absorbed; the second
+	// must be judged — a fresh active-state contention report, not
+	// silence. (While auto-paused a judged collapse re-parks instead
+	// of reporting, so the verdict is asserted through the resumed
+	// state; the retry logic is the same code either way.)
+	s.Resume()
+	poll(t, "second contention once the warm-up retry is spent", 3*time.Second, func() bool {
+		n, _ := rec.counts()
+		return n >= 2
+	})
+	if _, r := rec.counts(); r != 0 {
+		t.Fatal("recovery reported under timeout-level load")
 	}
 }

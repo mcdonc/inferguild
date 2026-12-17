@@ -225,3 +225,82 @@ func statModTime(t *testing.T, path string) time.Time {
 	}
 	return fi.ModTime()
 }
+
+// TestSpawnModeManualUpgradeParksAttempt pins the upgrade path's
+// spawn-mode half, which the URL-mode upgrade test cannot reach: a
+// manual pause landing while an auto pause's reload attempt has its
+// children UP must kill them — the member's command frees the VRAM
+// the attempt holds, the kind moves (the probe parks), and the
+// advertisement drops the attempt's models. OnRecovery is wired to
+// a recorder only (no resume), so the attempt stays up determin-
+// istically until the member's pause lands on it.
+func TestSpawnModeManualUpgradeParksAttempt(t *testing.T) {
+	t.Setenv("ENGINE_CHILD", "1")
+	dir := t.TempDir()
+	pidfile := filepath.Join(dir, "pid")
+	paceFile := filepath.Join(dir, "pace")
+	t.Setenv("ENGINE_CHILD_PIDFILE", pidfile)
+	t.Setenv("ENGINE_CHILD_PACE", paceFile)
+	writePace(t, paceFile, time.Millisecond)
+
+	model := childModel(t, freePort(t))
+	var mu sync.Mutex
+	contentions, recoveries := 0, 0
+	var s *engine.Supervisor
+	s = engine.New(pauseSpawnConfig(model, func(c *engine.Config) {
+		c.OnContention = func(reason string) {
+			mu.Lock()
+			contentions++
+			mu.Unlock()
+			s.Pause(reason, true)
+		}
+		c.OnRecovery = func() { // recorder only: the attempt stays up
+			mu.Lock()
+			recoveries++
+			mu.Unlock()
+		}
+	}))
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	poll(t, "active with the spawned child serving", 3*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+	writePace(t, paceFile, 400*time.Millisecond)
+	poll(t, "auto-paused, child parked", 3*time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return contentions >= 1 && stateIs(s, protocol.NodeStatePaused)
+	})
+
+	// The coast clears: a reload attempt comes up, its probes are
+	// clean (recovery reported — recorded, not acted on), and the
+	// attempt's child STAYS UP. That is the state the member's
+	// pause must land on.
+	writePace(t, paceFile, time.Millisecond)
+	poll(t, "reload attempt up and clean (recovery reported, not acted on)",
+		5*time.Second, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return recoveries >= 1 && alive(childPID(t, pidfile))
+		})
+
+	// The member's command, on top of the probe pause with the
+	// attempt's children up.
+	s.Pause("beadle pause requested", false)
+	poll(t, "upgrade parks the attempt's child", 2*time.Second, func() bool {
+		return !alive(childPID(t, pidfile))
+	})
+	if c := s.Capacity(); len(c.Models) != 0 {
+		t.Fatalf("upgraded ad kept the attempt's models: %+v", c.Models)
+	}
+	if !stateIs(s, protocol.NodeStatePaused) {
+		t.Fatal("upgrade did not hold the pause")
+	}
+	mu.Lock()
+	r := recoveries
+	mu.Unlock()
+	if r == 0 {
+		t.Fatal("precondition failed: no recovery preceded the upgrade")
+	}
+}

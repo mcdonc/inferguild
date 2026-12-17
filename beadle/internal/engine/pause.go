@@ -30,6 +30,11 @@ import (
 func (s *Supervisor) Pause(reason string, auto bool) {
 	s.mu.Lock()
 	if s.paused {
+		// The kind moves even when the pause already holds: from
+		// auto to manual (the member's upgrade) it parks the probe
+		// and any running attempt; the reverse cannot arrive through
+		// main's wiring — the authority refuses AutoPause unless
+		// active, so a manual pause never silently downgrades.
 		s.pauseAuto = auto
 		s.pauseReason = reason
 		s.probeEpoch++

@@ -81,8 +81,11 @@ const ttftLearn = 3
 // the supervisor's probeMu.
 type ttft struct {
 	samples []time.Duration
-	epoch   int  // supervisor probeEpoch this baseline was last warmed in
-	warmup  bool // next successful probe carries no verdict (see probeMeasure)
+	// warmup: the next successful probe carries no verdict (see
+	// probeMeasure). warmupTimeouts counts consecutive warm-up probes
+	// that timed out — one is a cold start, two is load.
+	warmup         bool
+	warmupTimeouts int
 	// lastElapsed carries a collapse verdict's elapsed time to the
 	// report's reason string (probeMeasure → reportCollapse).
 	lastElapsed time.Duration
@@ -190,12 +193,24 @@ func (s *Supervisor) probeMeasure(ctx context.Context, b *ttft, baseURL string, 
 		// measures a freshly (re)loaded or restarted engine's cold
 		// start, which is unrepresentative by definition — folding it
 		// would let one cold (or flap-recovering) sample poison the
-		// median the verdicts judge against. A warm-up that times out
-		// is retried (the flag stays set); one that succeeds clears it.
-		if !timedOut {
+		// median the verdicts judge against. A warm-up that succeeds
+		// clears the flag; one that times out is retried — but only
+		// once. A second consecutive timeout is judged as the
+		// collapse it is: otherwise an auto-paused reload attempt
+		// under timeout-level load would never re-park, and the
+		// heaviest foreign load would hold VRAM the longest.
+		if timedOut {
+			b.warmupTimeouts++
+			if b.warmupTimeouts > 1 {
+				b.warmup = false // fall through: judged below
+			} else {
+				return verdictNone
+			}
+		} else {
 			b.warmup = false
+			b.warmupTimeouts = 0
+			return verdictNone
 		}
-		return verdictNone
 	}
 	if timedOut || s.collapsed(b, elapsed) {
 		// Not ready: a timeout during learning is not a verdict. A
@@ -203,6 +218,7 @@ func (s *Supervisor) probeMeasure(ctx context.Context, b *ttft, baseURL string, 
 		if !b.ready() {
 			return verdictNone
 		}
+		b.warmupTimeouts = 0
 		b.lastElapsed = elapsed
 		return verdictCollapse
 	}
@@ -224,6 +240,7 @@ func (s *Supervisor) syncProbeEpoch() {
 	s.recoverRun = 0
 	for _, b := range s.ttft {
 		b.warmup = true
+		b.warmupTimeouts = 0 // the one-absorbed-timeout allowance is per warm-up period
 	}
 }
 
@@ -301,7 +318,10 @@ func (s *Supervisor) probeTarget() (baseURL string, model ModelSpec, ok bool) {
 // freeSlots takes one endpoint's current free-slot count — the
 // probe-time read the placement rule needs fresh (the health
 // probe's cached answer can be an interval old). A read that fails
-// returns -1: the caller skips, judging nothing.
+// returns -1: the caller skips, judging nothing. (Consequence,
+// accepted: an engine whose /slots breaks while generation still
+// works silences the probe — no verdict either way until /slots
+// answers again.)
 func (s *Supervisor) freeSlots(ctx context.Context, baseURL string) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.RequestTimeout)
 	defer cancel()

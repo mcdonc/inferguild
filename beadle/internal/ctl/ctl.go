@@ -114,7 +114,12 @@ func Listen(path string, log *slog.Logger, handle func(Request) Response) (*Serv
 }
 
 // clearStaleSocket applies Listen's ownership rules to whatever is
-// at path (see Listen). Absent is fine.
+// at path (see Listen). Absent is fine. Narrow race, accepted: two
+// daemons starting at the same moment over a stale socket can both
+// pass the dial check and the second remove wins — the singleton
+// rule is enforced best-effort here, structurally by the install
+// (one unit per box); the common case, a second start against a
+// long-running first, is refused cleanly.
 func clearStaleSocket(path string) error {
 	fi, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {

@@ -595,9 +595,16 @@ func (f engineFile) validateLocalFirst(path string) error {
 		return fmt.Errorf("engine config %s: probe_collapse must exceed 1 (zero = the default)", path)
 	case f.ProbeRecoverCount < 0 || (f.ProbeRecoverCount > 0 && f.ProbeRecoverCount < 1):
 		return fmt.Errorf("engine config %s: probe_recover_count must be at least 1 (zero = the default)", path)
+	case f.PauseDrainS > maxPauseDrainS:
+		return fmt.Errorf("engine config %s: pause_drain_s must be at most %ds — the CLI's reply budget (ctl.ResponseTimeout) is 30s, and a grace period past it answers `beadle pause` with a timeout while the daemon does exactly what it was configured to do", path, maxPauseDrainS)
 	}
 	return nil
 }
+
+// maxPauseDrainS bounds pause_drain_s against the control channel's
+// reply budget: the CLI waits for the transition's effects (the
+// drain included), so the two must stay related.
+const maxPauseDrainS = 25
 
 // showLink is the member-facing half of the §2 flow: the URL a
 // member approves this node at, printed while the beadle polls.
