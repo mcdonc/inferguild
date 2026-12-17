@@ -55,6 +55,10 @@
           archive-vulkan = engines.archives.vulkan;
           engines-cuda12 = engines.engines.cuda12;
           archive-cuda12 = engines.archives.cuda12;
+          # The pinned toolkit's cuobjdump, for the lane's cuda12
+          # smoke: it asserts the archive's fatbin carries every
+          # architecture of the pinned matrix (issue #30).
+          cuobjdump = (pkgsFor system).cudaPackages_12_9.cuda_cuobjdump;
         }));
     };
 }

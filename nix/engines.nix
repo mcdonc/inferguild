@@ -112,10 +112,35 @@ let
     # nixpkgs' default cudaPackages is on a later major; the bundle
     # backend is named cuda12, so the toolkit is pinned to the last of
     # the 12 series. Driver side: any 12.x-capable driver.
-    cuda12 = engine {
+    #
+    # nvcc compiles a .cu file once per target architecture, and the
+    # passes run serially inside one nvcc process. nixpkgs pins the
+    # matrix to cudaPackages_12_9's list (nine targets: 75, 80, 86,
+    # 89, 90, 100, 103, 120, 121; a plain entry compiles both SASS
+    # and PTX). CI's nix leaves build-cores at the default of 1
+    # (install-nix-action sets max-jobs only), so the lane's make is
+    # -j1 and every pass runs one at a time (issue #30: the two-hour
+    # cold build). CMAKE_CUDA_FLAGS=-t0 gives nvcc one thread per CPU
+    # and runs the per-architecture passes on them. Measured on the
+    # pinned source with this nvcc (12.9.86): ggml-cuda.cu 37.5s
+    # serial became 13.1s at -t4 (the runner's four vCPUs), and
+    # mmvq.cu 10:58 became 3:06. Memory stays bounded because -j1
+    # keeps one nvcc in flight and the heaviest single pass measured
+    # 1.9 GB. nvcc 12.9 has no --jobserver (CUDA 13 adds it); when the
+    # toolkit pin moves to a 13.x line, add it so nvcc's threads
+    # share make's slots if build-cores rises above 1. nixpkgs'
+    # llama-cpp sets no CMAKE_CUDA_FLAGS, so this is the option's
+    # only definition. The lane's cuobjdump smoke asserts the fatbin
+    # still carries every architecture of the matrix: a parallel pass
+    # dropping a target is the one failure -t0 could hide.
+    cuda12 = (engine {
       cudaSupport = true;
       cudaPackages = pkgs.cudaPackages_12_9;
-    };
+    }).overrideAttrs (prev: {
+      cmakeFlags = prev.cmakeFlags ++ [
+        (lib.cmakeFeature "CMAKE_CUDA_FLAGS" "-t0")
+      ];
+    });
 
     # Apple. Metal is llama-cpp's darwin default; aarch64-darwin only,
     # which is also what the macOS runner is.

@@ -246,7 +246,7 @@ jobs:
       - name: Build the cuda12 engine (pinned rev)
         run: nix build .#archive-cuda12 --accept-flake-config
 
-      - name: Smoke the cuda12 archive — version only
+      - name: Smoke the cuda12 archive — version and fatbin coverage
         run: |
           set -euo pipefail
           # The expected self-report, composed from the committed
@@ -268,6 +268,27 @@ jobs:
           # the CUDA runtime being bundled is checked structurally:
           ls "$tmp/cuda12-b$build/lib" | grep -q 'libcudart'
           ls "$tmp/cuda12-b$build/lib" | grep -q 'libcublas'
+          # The fatbin coverage check (issue #30): the cuda12 engine
+          # compiles with nvcc -t0 (the per-architecture passes on
+          # separate threads), and the one failure that parallelism
+          # could hide is a dropped architecture. cuobjdump lists what
+          # the bundle actually carries. The expected set is
+          # cudaPackages_12_9's default matrix (see the cuda12 engine
+          # in nix/engines.nix): nine plain entries, each compiling
+          # both SASS and PTX, so both lists must show all nine. When
+          # the toolkit pin moves, recompute from the new
+          # cudaPackages' flags.cmakeCudaArchitecturesString.
+          cuobjdump=$(nix path-info .#cuobjdump --accept-flake-config)/bin/cuobjdump
+          fatbin="$tmp/cuda12-b$build/libggml-cuda.so"
+          test -f "$fatbin"
+          want="sm_100 sm_103 sm_120 sm_121 sm_75 sm_80 sm_86 sm_89 sm_90"
+          got_elf=$("$cuobjdump" --list-elf "$fatbin" | grep -oE 'sm_[0-9]+' | sort -u | tr '\n' ' ')
+          got_elf=${got_elf% }
+          got_ptx=$("$cuobjdump" --list-ptx "$fatbin" | grep -cE '^PTX file')
+          echo "cuda12 fatbin SASS architectures: $got_elf"
+          echo "cuda12 fatbin PTX entries: $got_ptx"
+          [ "$got_elf" = "$want" ]
+          [ "$got_ptx" -eq 9 ]
           floor=$(find "$tmp/cuda12-b$build" -type f -print0 \
             | xargs -0 -r readelf --version-info 2>/dev/null \
             | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
