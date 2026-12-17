@@ -337,7 +337,8 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 					Usage: usage,
 				}); err != nil {
 					// The client vanished mid-body: discard the staged
-					// bytes (nothing was delivered), cancel at the node,
+					// bytes (nothing was delivered), cancel at the node
+					// (best effort, harmless — the node already finished),
 					// and keep the report that arrived (§5: reports are
 					// audit data, even on a job the client abandoned).
 					return r.clientGone(j, &ev.UsageReport)

@@ -9,9 +9,15 @@ import (
 
 // Counter is the gateway's token measure — issue #33, PROTOCOL.md
 // §5's metering authority. The relay calls Prompt once per request,
-// on the body it parsed itself, and Output once per finalized job,
-// on the delivered output's byte totals. The node's usage_report is
-// never an input here: the authority counts, it does not ask.
+// on the body it parsed itself, and Output at finalization, on the
+// delivered output's byte totals (it may call Output more than once
+// with the same totals — the usage chunk, the row, the log;
+// implementations must stay pure). The node's usage_report is never
+// an input here: the authority counts, it does not ask. The seam
+// swaps counting arithmetic, not tokenizers: Output receives byte
+// totals, not text, and a real tokenizer would need the delivered
+// text itself — an interface change, deliberately out of phase 0
+// (the gateway would have to retain content it now discards).
 type Counter interface {
 	// Prompt counts the request's messages as the gateway relayed
 	// them — role, content, and the preserved unknown fields. §5:
@@ -35,8 +41,7 @@ type Counter interface {
 // as exact. Bytes, not words, on purpose: a node controls its own
 // output text, and a word count would let whitespace-free output
 // pass as one token; bytes do not negotiate with the text that
-// carries them. Swappable for a real tokenizer without the relay
-// knowing.
+// carries them.
 type ApproxCounter struct{}
 
 // Prompt counts the re-rendered message JSON: role, content, and
@@ -188,8 +193,10 @@ func usageOf(prompt, output int64) Usage {
 // insert: the cost of one row, and the journal writers that follow
 // (#34–#36) must keep the store's write path as short. Every
 // terminal path lands here. The exceptions: a job.reject that
-// reroutes (nothing was delivered — the reroute's job carries its
-// own row) and a dispatch failure (the node never saw the job). A
+// reroutes (nothing was delivered — the next attempt's job carries
+// its own row; a request whose every attempt rejected fails having
+// delivered nothing, and writes no row either) and a dispatch
+// failure (the node never saw the job). A
 // nil store keeps the client answered and the row unwritten: the
 // ledger is optional until its writers grow (#34–#36 read this
 // row).
