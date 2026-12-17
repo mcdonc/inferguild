@@ -87,7 +87,10 @@ whom. No money changes hands.
   *sensitivity tier*: **local** (never leaves your machine),
   **trusted** (only members you vouch for), or **open** (any member).
 - The beadle has no logging code at all. "No logs" is an absence in
-  the program, not a promise in a config file.
+  the program, not a promise in a config file. The tests keep it
+  absent: a canary job's markers must never appear in a log line, on
+  stderr, or in a file, and the content-handling packages may not
+  call file-writing APIs.
 - The guild is **private, not anonymous**: members are protected from
   *each other*, not from lawful process. The guildhall never stores
   content — in its first version it relays streams without keeping

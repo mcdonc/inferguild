@@ -30,7 +30,8 @@ import (
 // as environment, not protocol: ENGINE_CHILD_MARKER (append one
 // line per spawn), ENGINE_CHILD_PIDFILE (write the pid),
 // ENGINE_CHILD_CRASH (exit before serving), ENGINE_CHILD_STDERR
-// (print one line to stderr).
+// (print one line to stderr), ENGINE_CHILD_ARGV (record the
+// supervisor's argv, before parsing).
 func TestEngineChildProcess(t *testing.T) {
 	if os.Getenv("ENGINE_CHILD") != "1" {
 		t.Skip("child role: spawned by the spawn-mode tests in this file")
@@ -39,6 +40,13 @@ func TestEngineChildProcess(t *testing.T) {
 	modelPath := fs.String("m", "", "weights path; the id is its basename minus .gguf")
 	port := fs.Int("port", 0, "listen port")
 	parallel := fs.Int("parallel", 1, "slots")
+	// The supervisor appends the RAM-only silencing flags (#23) to
+	// every child's argv; the mock engine ignores them, but the
+	// FlagSet must know them or parsing exits.
+	fs.Bool("log-disable", false, "llama-server's logging off switch; ignored by the mock")
+	if argvFile := os.Getenv("ENGINE_CHILD_ARGV"); argvFile != "" {
+		_ = os.WriteFile(argvFile, []byte(strings.Join(flag.Args(), "\n")), 0o644)
+	}
 	if err := fs.Parse(flag.Args()); err != nil {
 		os.Exit(3)
 	}
@@ -253,4 +261,37 @@ func TestSpawnModeStderrForwarded(t *testing.T) {
 		t.Error("the forwarded line is not tagged as engine stderr")
 	}
 	stop()
+}
+
+// TestSpawnModeArgvCarriesSilencingFlags pins the RAM-only argv
+// (#23): a spawned child's real command line carries --log-disable
+// — the switch that keeps the engine's own logging, prompts
+// included, off — and never --log-file, the switch that would
+// point it at disk. The child helper records the argv it received
+// before parsing it; the supervisor under test built that argv.
+func TestSpawnModeArgvCarriesSilencingFlags(t *testing.T) {
+	t.Setenv("ENGINE_CHILD", "1")
+	argvFile := filepath.Join(t.TempDir(), "argv")
+	t.Setenv("ENGINE_CHILD_ARGV", argvFile)
+
+	model := childModel(t, freePort(t))
+	s := engine.New(spawnConfig(model))
+	stop := runSupervisor(t, s)
+	poll(t, "child spawned", 3*time.Second, func() bool {
+		b, err := os.ReadFile(argvFile)
+		return err == nil && strings.Contains(string(b), "-m")
+	})
+	stop()
+
+	b, err := os.ReadFile(argvFile)
+	if err != nil {
+		t.Fatalf("read argv: %v", err)
+	}
+	argv := string(b)
+	if !strings.Contains(argv, "--log-disable") {
+		t.Errorf("child argv lacks --log-disable:\n%s", argv)
+	}
+	if strings.Contains(argv, "--log-file") {
+		t.Errorf("child argv carries --log-file:\n%s", argv)
+	}
 }

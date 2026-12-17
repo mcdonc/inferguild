@@ -17,8 +17,15 @@
 // relinking when the guildhall rejects it. The advertisement is
 // the honest §3 frame: GPU label from the engine's own device
 // report or a light OS probe, measured bench, loaded models, live
-// queue depth. Manifest digests, attestation cross-examination, and
-// TLS are later subissues; see issue #1, the phase-0 checklist.
+// queue depth.
+//
+// The RAM-only discipline (#23) makes the privacy claim structural:
+// content-handling packages carry no file-writing code (a test scans
+// them), the engine child launches with its logging silenced, core
+// dumps are disarmed, and a canary test runs a marked job end to
+// end — the markers must reach the client and appear nowhere else.
+// Manifest digests, attestation cross-examination, and TLS are
+// later subissues; see issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -61,6 +68,13 @@ func main() {
 	if *showVersion {
 		fmt.Println("beadle", version)
 		return
+	}
+	// RAM-only discipline, first thing after the flag check (#23):
+	// a core dump is RAM on disk, so disarm it for this process and
+	// every engine child — limits are inherited — before anything
+	// else runs. Best effort; the details are in corelimit_unix.go.
+	if err := limitCoreDumps(); err != nil {
+		fmt.Fprintf(os.Stderr, "beadle: core dumps not disarmed: %v\n", err)
 	}
 	token, ident, linking, err := resolveIdentity(*nodeID, *tokensPath, *stateDir)
 	if err != nil {

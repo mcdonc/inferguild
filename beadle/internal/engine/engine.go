@@ -194,7 +194,39 @@ func (c *Config) validate() error {
 	if c.URL != "" && len(c.Models) > 1 {
 		return errors.New("engine: url mode serves exactly one model (the dev shape) — multi-model is spawn mode's, where each model has its own process and slots")
 	}
+	if c.URL == "" {
+		if err := c.validateNoDiskLogs(); err != nil {
+			return err
+		}
+	}
 	return c.validateModels()
+}
+
+// diskLogFlags are engine flags that point the engine's own logging
+// at a file — the one argv shape the RAM-only discipline must refuse
+// (#23): the beadle cannot control what the engine binary does, but
+// it can decline to launch one aimed at disk. Bare and =value forms
+// both count.
+var diskLogFlags = []string{"--log-file"}
+
+// validateNoDiskLogs refuses disk-writing log flags wherever an
+// operator could add them: the configured leading arguments and any
+// model's own Args. The beadle's on-disk state is config, the token,
+// engines, and models — an engine log file is none of those, and a
+// chatty engine log is a content code path to disk.
+func (c *Config) validateNoDiskLogs() error {
+	argv := append([]string(nil), c.Command[1:]...)
+	for _, m := range c.Models {
+		argv = append(argv, m.Args...)
+	}
+	for _, a := range argv {
+		for _, flag := range diskLogFlags {
+			if a == flag || strings.HasPrefix(a, flag+"=") {
+				return fmt.Errorf("engine: %s sends the engine's log to a file — the beadle's on-disk state is config, the token, engines, and models (RAM-only, #23)", a)
+			}
+		}
+	}
+	return nil
 }
 
 // validateModels checks the model list itself: unique non-empty ids,

@@ -42,6 +42,13 @@ type Config struct {
 	// supervisor's self-benchmark measure a real rate instead of
 	// dividing by microseconds.
 	TokenDelay time.Duration
+
+	// Literal, when non-empty, is the exact text every completion
+	// answers with — one chunk when streaming. The RAM-only canary
+	// test (#23) sets it: a unique marker the mock could never
+	// produce by echoing the prompt, so the response path carries
+	// its own string to hunt for. Zero keeps the token stream.
+	Literal string
 }
 
 // defaultMaxTokens is what the mock answers when a request leaves
@@ -239,6 +246,12 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 	if tokens <= 0 {
 		tokens = defaultMaxTokens
 	}
+	// A literal reply (#23) is one chunk: the whole text, finish,
+	// usage, [DONE]. Usage reports one completion token — the honest
+	// count for text the config fixed.
+	if e.cfg.Literal != "" {
+		tokens = 1
+	}
 	e.started.Add(1)
 	if req.Stream {
 		e.streamCompletion(w, r, req, tokens)
@@ -340,7 +353,7 @@ func (e *Engine) streamCompletion(w http.ResponseWriter, r *http.Request, req ch
 		chunk := streamChunk{
 			ID: "chatcmpl-" + req.Model, Object: "chat.completion.chunk",
 			Created: time.Now().Unix(), Model: req.Model,
-			Choices: []streamChoice{{Delta: assistantMessage{Role: "assistant", Content: tokenText}}},
+			Choices: []streamChoice{{Delta: assistantMessage{Role: "assistant", Content: e.chunkText()}}},
 		}
 		if i == tokens-1 {
 			chunk.Choices[0].FinishReason = "stop"
@@ -362,8 +375,22 @@ func (e *Engine) streamCompletion(w http.ResponseWriter, r *http.Request, req ch
 	flusher.Flush()
 }
 
-// content is the generated text: tokens count of tokenText.
+// chunkText is one streamed delta's content: the configured
+// literal in its single chunk (handleChat collapses a literal reply
+// to one token), or the per-chunk token.
+func (e *Engine) chunkText() string {
+	if e.cfg.Literal != "" {
+		return e.cfg.Literal
+	}
+	return tokenText
+}
+
+// content is the generated text of a whole completion: the
+// configured literal or tokens count of tokenText.
 func (e *Engine) content(tokens int) string {
+	if e.cfg.Literal != "" {
+		return e.cfg.Literal
+	}
 	return strings.TrimSpace(strings.Repeat(tokenText+" ", tokens))
 }
 

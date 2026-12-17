@@ -583,6 +583,28 @@ pretense. (The `local` sensitivity tier stays truly local either way.)
   and local scrubbing for the paranoid tier (placeholder substitution,
   remapped on return).
 
+What the build itself enforces (issue #23): the no-log claim is
+tested, not merely stated. A source-discipline test fails the build
+if a content-handling package names a write-capable file API. The
+dialer, the engine supervisor, and the job runner are the
+content-handling packages. The beadle's on-disk state stays what it
+was: config, the token, engines, and models. A canary test runs a
+full job with unique marker strings in the prompt and the completion.
+The markers must reach the client. They must appear in no log line, on
+no stderr, and in no file under the beadle's state directory. The
+token rides the same assertions. The engine child launches with its
+own logging silenced. The beadle refuses an engine config that
+points the engine's log at a file. The beadle also sets `RLIMIT_CORE`
+to 0 for itself and its children: a core dump is RAM on disk.
+
+Beyond the beadle's code paths: swap can copy RAM to disk, and
+hibernation writes all of RAM to disk. Those are OS properties, not
+program behaviors. A userland process cannot refuse them. A member
+who wants them closed too encrypts swap and disables hibernation (the
+hardened install item notes how). Policy claims (no-log, diskless,
+single-tenant) are claims, not proofs. The caveat stays attached to
+the claim.
+
 Moderation vs. privacy: a node's local classifier gate sees the prompt,
 but runs in the same trust domain that already sees everything — a human
 never does, the output is a boolean, and it is never logged. It adds a

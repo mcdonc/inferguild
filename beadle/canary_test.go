@@ -1,0 +1,319 @@
+package main_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mcdonc/inferguild/beadle/internal/creds"
+	"github.com/mcdonc/inferguild/beadle/internal/dial"
+	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/beadle/internal/jobs"
+	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/mockengine"
+	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// The RAM-only canary (#23): the local, in-repo ancestor of the
+// guild's phase-1 canary requests. One full job runs through the
+// real stack — hub, relay, dialer, supervisor, jobs runner, mock
+// engine — carrying two unique markers: one in the prompt (the
+// request path), one in the completion (the response path; the mock
+// engine's Literal reply is configured with it, so the marker never
+// appears in the request). The markers must reach their rightful
+// destinations — the engine sees the prompt, the client sees the
+// completion — and appear nowhere else: not in the beadle's captured
+// log output, not on stderr, not in any file under the beadle's
+// state directory, before or after the run. The token rides the same
+// assertions: the Conventions rule (never logged, never echoed)
+// pinned beside the content rule.
+//
+// The same discipline, by construction: the beadle's one slog logger
+// (main wires exactly one into dial, engine, and jobs) writes to a
+// RAM buffer at debug level, and os.Stderr is swapped to a pipe for
+// the run — a component printing directly instead of logging lands
+// in the capture too.
+
+const (
+	canaryNodeID   = "n_canary"
+	canaryToken    = "ntok_canary_secret"
+	canaryModel    = "mock-8b-q4"
+	canaryIdentity = "mock-canary b0"
+)
+
+func TestCanaryMarkersStayInRAM(t *testing.T) {
+	promptMarker := marker(t, "prompt")
+	completionMarker := marker(t, "completion")
+
+	// The beadle's whole on-disk state, as a linked node keeps it:
+	// the granted identity (node.json, written once by Save) and the
+	// engine config — the sanctioned set, nothing derived from
+	// traffic. The walk after the job must find both byte-identical
+	// and nothing new.
+	stateDir := t.TempDir()
+	ident, err := creds.Open(filepath.Join(stateDir, "node.json"))
+	if err != nil {
+		t.Fatalf("open creds: %v", err)
+	}
+	if err := ident.Save(canaryNodeID, canaryToken); err != nil {
+		t.Fatalf("store identity: %v", err)
+	}
+	engineCfg := fmt.Sprintf(`{"identity":%q,"url":"http://127.0.0.1:8099","models":[{"id":%q,"parallel":2}]}`,
+		canaryIdentity, canaryModel)
+	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(engineCfg), 0o600); err != nil {
+		t.Fatalf("write engine config: %v", err)
+	}
+	before := treeSnapshot(t, stateDir)
+
+	// The captured sinks: one logger shared by the beadle's three
+	// components, and the process's stderr pointed at a pipe.
+	var logs canaryBuffer
+	beadleLog := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	restoreStderr := swapStderr(t)
+
+	// The stack, e2e's shape with canary wiring: the mock engine
+	// answers with the completion marker, and the dialer
+	// authenticates from the state dir's stored identity.
+	h := hub.New(hub.Config{Tokens: map[string]string{canaryNodeID: canaryToken}})
+	r := relay.New(relay.Config{Hub: h})
+	mux := http.NewServeMux()
+	mux.Handle("/node", h.Handler())
+	mux.Handle("/v1/chat/completions", r.Handler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	eng, err := mockengine.New(mockengine.Config{
+		Models:     []mockengine.Model{{ID: canaryModel, Parallel: 2}},
+		TokenDelay: time.Millisecond,
+		Literal:    completionMarker,
+	})
+	if err != nil {
+		t.Fatalf("mockengine: %v", err)
+	}
+	capture := &engineCapture{body: make(chan string, 8)}
+	engineS := httptest.NewServer(capture.wrap(eng.Handler()))
+	t.Cleanup(engineS.Close)
+
+	sup := engine.New(engine.Config{
+		Identity:       canaryIdentity,
+		URL:            engineS.URL,
+		Models:         []engine.ModelSpec{{ID: canaryModel, Parallel: 2}},
+		HealthInterval: 10 * time.Millisecond,
+		BenchInterval:  time.Hour,
+		Log:            beadleLog,
+	})
+	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: beadleLog})
+	d := dial.New(dial.Config{
+		URL:         srv.URL + "/node",
+		Credentials: ident,
+		Daemon:      protocol.DaemonReport{Name: "beadle", Version: "canary", Engine: canaryIdentity, OS: "linux"},
+		Capacity:    sup.Capacity,
+		Jobs:        runner.Run,
+		MinBackoff:  5 * time.Millisecond,
+		MaxBackoff:  20 * time.Millisecond,
+		Jitter:      identity(),
+		Heartbeat:   25 * time.Millisecond,
+		Log:         beadleLog,
+	})
+	go func() {
+		for range sup.Changes() {
+			d.Notify()
+		}
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	dialDone := make(chan error, 1)
+	engDone := make(chan error, 1)
+	go func() { dialDone <- d.Run(ctx) }()
+	go func() { engDone <- sup.Run(ctx) }()
+	waitActive(t, h, canaryNodeID)
+
+	// The job itself: a streaming request whose prompt carries the
+	// request marker.
+	resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json",
+		strings.NewReader(chatBodyE2E(canaryModel, "please answer about "+promptMarker, true)))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	var reply strings.Builder
+	for _, p := range ssePayloads(t, resp) {
+		if p == "[DONE]" {
+			continue
+		}
+		_, c, _ := decodeChoice(t, p)
+		reply.WriteString(c)
+	}
+
+	// Positive controls first — content flows where it should. The
+	// completion marker reaches the client; the prompt marker
+	// reached the engine (scan the capture the e2e way: the startup
+	// benchmark's request is in the channel too).
+	if !strings.Contains(reply.String(), completionMarker) {
+		t.Errorf("the completion marker never reached the client: %q", reply.String())
+	}
+	sawPrompt := false
+	deadline := time.After(2 * time.Second)
+	for !sawPrompt {
+		for i := len(capture.body); i > 0; i-- {
+			if strings.Contains(<-capture.body, promptMarker) {
+				sawPrompt = true
+			}
+		}
+		if sawPrompt {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("the prompt marker never reached the engine")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+
+	// Shut the stack down inside the capture window, so shutdown
+	// paths are asserted too — then stop capturing.
+	cancel()
+	for _, ch := range []<-chan error{dialDone, engDone} {
+		select {
+		case <-ch:
+		case <-time.After(2 * time.Second):
+			t.Errorf("component did not stop")
+		}
+	}
+	stderr := restoreStderr()
+	after := treeSnapshot(t, stateDir)
+
+	// The assertions: neither marker — nor the token — in the
+	// beadle's log output, on stderr, or in the state directory.
+	for name, got := range map[string]string{
+		"beadle log": logs.String(),
+		"stderr":     stderr,
+	} {
+		for _, secret := range []string{promptMarker, completionMarker, canaryToken} {
+			if strings.Contains(got, secret) {
+				t.Errorf("%s carries %q", name, secret)
+			}
+		}
+	}
+	if len(before) != len(after) {
+		t.Errorf("state dir file count %d → %d; a file was created or removed under it", len(before), len(after))
+	}
+	for rel, fp := range after {
+		if before[rel] != fp {
+			t.Errorf("state file %q changed: was %s, now %s", rel, before[rel], fp)
+		}
+	}
+}
+
+// marker builds one unique canary string. Random, so a stale leak
+// from an earlier run can never satisfy this one.
+func marker(t *testing.T, kind string) string {
+	t.Helper()
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatalf("marker: %v", err)
+	}
+	return "canary-" + kind + "-" + hex.EncodeToString(b[:])
+}
+
+// canaryBuffer is a mutex-guarded bytes.Buffer: the three
+// components' log writers append concurrently.
+type canaryBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *canaryBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *canaryBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// swapStderr points os.Stderr at a pipe and returns the restore
+// function; restore returns everything captured. Writes that go
+// through the os.Stderr variable are in scope — fmt.Fprintf, a
+// logger defaulting to stderr, a stray print. The runtime's own fd 2
+// output (a panic) bypasses the variable and the beadle's code
+// paths alike; that is outside what this discipline claims.
+func swapStderr(t *testing.T) func() string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	old := os.Stderr
+	os.Stderr = w
+	var captured canaryBuffer
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&captured, r)
+		close(done)
+	}()
+	return func() string {
+		os.Stderr = old
+		_ = w.Close()
+		<-done
+		_ = r.Close()
+		return captured.String()
+	}
+}
+
+// treeSnapshot fingerprints every file under root — size, mtime,
+// SHA-256 — so a created, removed, or modified file (content or
+// touch) shows up as a map diff.
+func treeSnapshot(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(b)
+		out[rel] = fmt.Sprintf("size=%d mtime=%d sha256=%s",
+			len(b), info.ModTime().UnixNano(), hex.EncodeToString(sum[:]))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", root, err)
+	}
+	return out
+}
