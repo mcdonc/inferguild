@@ -50,6 +50,17 @@ nix build .#archive-metal      # on an aarch64-darwin machine
 `go build ./...` needs none of this. The flake exists for engines
 only. The Go side is Nix-free by design.
 
+The cuda12 engine compiles with `nvcc -t0`. nvcc builds each `.cu`
+file once per target architecture, and the pinned matrix has nine
+targets. CI's nix leaves build-cores at the default of one. Both
+the files and their per-architecture passes compiled one at a time.
+`-t0` gives nvcc one thread per CPU and runs the per-architecture
+passes on them. Measured on the pinned source at four threads,
+`ggml-cuda.cu` went from 37.5s to 13.1s and `mmvq.cu` from 10:58 to
+3:06. The flag changes only build scheduling. The lane's fatbin
+check asserts every architecture of the pinned matrix is present in
+the bundle.
+
 ## The archives
 
 Each backend builds one tarball, laid out the way the beadle's
@@ -182,7 +193,9 @@ pinned rev before trusting the pipeline.** The jobs:
    and prints the glibc floor.
 2. `verify-cuda` — builds `cuda12` (the long job) and asserts the
    version. No startup smoke: the runner has no NVIDIA GPU. The
-   bundled CUDA runtime is checked structurally.
+   bundled CUDA runtime is checked structurally, and cuobjdump
+   asserts the fatbin carries every architecture of the pinned
+   matrix.
 3. `verify-macos` — builds `metal` on the arm64 macOS runner. The
    runner has real Metal hardware, so this is a full startup smoke.
 4. `release` — needs all three. Stages the four archives, signs the
