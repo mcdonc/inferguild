@@ -35,36 +35,48 @@ var contentPackages = []string{
 }
 
 // bannedIdentifiers is the ban list, one place for all of it: every
-// stdlib way a content-handling package could reach disk. os and
-// syscall carry the file, directory, and mutation calls. os.Stdin,
-// os.Stdout, and os.Stderr are banned because writing the process's
-// own files bypasses the slog handler and the beadle's log
-// discipline. io/ioutil is the deprecated spelling of the same
-// calls. os.Pipe and os.NewFile are banned because they mint *os.File
-// values outside the read paths.
+// stdlib and golang.org/x/sys way a content-handling package could
+// reach disk. os carries the file, directory, and mutation calls.
+// os.Stdin, os.Stdout, and os.Stderr are banned because writing the
+// process's own files bypasses the slog handler and the beadle's log
+// discipline. io/ioutil is the deprecated spelling of the same calls.
+// os.Pipe and os.NewFile are banned because they mint *os.File values
+// outside the read paths. syscall and golang.org/x/sys/unix carry the
+// raw escape hatch; x/sys is not a dependency today, but it is one
+// `go get` away, and the scan must not be defeated by adding it.
 //
-// The set is closed for the stdlib: with these identifiers
+// The set is closed for those packages: with these identifiers
 // unnameable, a content package cannot construct a writable file
 // handle, and therefore cannot redirect a child's stdio into a file
 // or pass one through exec.Cmd.ExtraFiles (scanned below as well) —
 // the remaining sources of *os.File, os.Open and os.ReadFile, are
 // read-only. The read side stays legal: reading is not the leak.
-// The residual holes are documented: a file handle passed INTO a
-// content package from outside is wiring, and the canary test
-// catches actual writes; an argv shell redirect is behavior, and
-// the canary catches that too. This scan is the tripwire, not the
-// proof.
+//
+// The residual holes are real and deliberate: a write can be
+// laundered through a helper package outside the banned set (the
+// scan guards these packages' imports, not the whole module graph),
+// and a shell redirect (exec.Command("sh", "-c", "x > f")) in a code
+// path the canary does not exercise is behavior, not an identifier —
+// neither layer sees it. This scan is the tripwire on the code; the
+// canary proves the exercised paths. Neither is a proof of the
+// whole program, and neither claims to be.
 var bannedIdentifiers = map[string][]string{
 	"os": {
 		"Create", "CreateTemp", "WriteFile", "OpenFile",
 		"Pipe", "NewFile",
-		"Mkdir", "MkdirAll", "Remove", "RemoveAll", "Rename",
+		"Mkdir", "MkdirAll", "MkdirTemp", "Remove", "RemoveAll", "Rename",
 		"Truncate", "Link", "Symlink",
 		"Stdin", "Stdout", "Stderr",
 	},
 	"io/ioutil": {"Create", "TempFile", "TempDir", "WriteFile"},
 	"syscall": {
 		"Open", "Creat", "Write",
+		"Mkdir", "Mkdirat", "Unlink", "Unlinkat", "Rename", "Renameat",
+		"Link", "Linkat", "Symlink", "Symlinkat", "Truncate", "Ftruncate",
+		"Dup", "Dup2", "Dup3",
+	},
+	"golang.org/x/sys/unix": {
+		"Open", "Openat", "Creat", "Write", "Pwrite",
 		"Mkdir", "Mkdirat", "Unlink", "Unlinkat", "Rename", "Renameat",
 		"Link", "Linkat", "Symlink", "Symlinkat", "Truncate", "Ftruncate",
 		"Dup", "Dup2", "Dup3",
@@ -168,7 +180,7 @@ func scanFile(fset *token.FileSet, path string, f *ast.File) []string {
 			// os.OpenFile with provably read-only flags is the one
 			// allowed form of a banned call; the flags argument is
 			// still ordinary code and gets scanned.
-			if ipath == "os" && ident == "OpenFile" && readOnlyFlags(node) {
+			if ipath == "os" && ident == "OpenFile" && readOnlyFlags(node, locals) {
 				return true
 			}
 			report(sel.Pos(), ipath+"."+ident)
@@ -216,10 +228,12 @@ func bannedSelector(locals map[string]string, sel *ast.SelectorExpr) (ipath, ide
 
 // readOnlyFlags reports whether an os.OpenFile call's flags argument
 // is provably read-only: the literal 0 or a bare os.O_RDONLY (the
-// zero flag itself). Anything else — a variable, arithmetic, any
-// other O_* constant — reads as write-capable, the conservative
-// verdict a static scan can give.
-func readOnlyFlags(call *ast.CallExpr) bool {
+// zero flag itself), with the qualifier checked against the file's
+// own os import so a lookalike constant from another package cannot
+// pass the gate. Anything else — a variable, arithmetic, any other
+// O_* constant — reads as write-capable, the conservative verdict a
+// static scan can give.
+func readOnlyFlags(call *ast.CallExpr, locals map[string]string) bool {
 	if len(call.Args) < 2 {
 		return false
 	}
@@ -227,7 +241,11 @@ func readOnlyFlags(call *ast.CallExpr) bool {
 	case *ast.BasicLit:
 		return a.Kind == token.INT && a.Value == "0"
 	case *ast.SelectorExpr:
-		return a.Sel != nil && a.Sel.Name == "O_RDONLY"
+		if a.Sel == nil || a.Sel.Name != "O_RDONLY" {
+			return false
+		}
+		x, ok := a.X.(*ast.Ident)
+		return ok && locals[x.Name] == "os"
 	}
 	return false
 }

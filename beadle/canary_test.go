@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -60,11 +61,13 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	promptMarker := marker(t, "prompt")
 	completionMarker := marker(t, "completion")
 
-	// The beadle's whole on-disk state, as a linked node keeps it:
-	// the granted identity (node.json, written once by Save) and the
-	// engine config — the sanctioned set, nothing derived from
-	// traffic. The walk after the job must find both byte-identical
-	// and nothing new.
+	// The beadle's whole on-disk state, the linked shape: the granted
+	// identity (node.json, written once by Save) and the engine
+	// config. The stack below builds its engine config in code — the
+	// files exist for the walk: the sanctioned set, byte-identical
+	// after the run, nothing new beside it. Nothing derived from
+	// traffic may land here; today nothing writes here at all, which
+	// is exactly what the walk must keep true.
 	stateDir := t.TempDir()
 	ident, err := creds.Open(filepath.Join(stateDir, "node.json"))
 	if err != nil {
@@ -81,10 +84,11 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	before := treeSnapshot(t, stateDir)
 
 	// The captured sinks: one logger shared by the beadle's three
-	// components, and the process's stderr pointed at a pipe.
+	// components, and the process's standard streams pointed at
+	// pipes — see swapStdStreams for the exact scope.
 	var logs canaryBuffer
 	beadleLog := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	restoreStderr := swapStderr(t)
+	restoreStreams := swapStdStreams(t)
 
 	// The stack, e2e's shape with canary wiring: the mock engine
 	// answers with the completion marker, and the dialer
@@ -198,14 +202,16 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 			t.Errorf("component did not stop")
 		}
 	}
-	stderr := restoreStderr()
+	stderr, stdout := restoreStreams()
 	after := treeSnapshot(t, stateDir)
 
 	// The assertions: neither marker — nor the token — in the
-	// beadle's log output, on stderr, or in the state directory.
+	// beadle's log output, on either standard stream, or in the state
+	// directory.
 	for name, got := range map[string]string{
 		"beadle log": logs.String(),
 		"stderr":     stderr,
+		"stdout":     stdout,
 	} {
 		for _, secret := range []string{promptMarker, completionMarker, canaryToken} {
 			if strings.Contains(got, secret) {
@@ -253,34 +259,69 @@ func (b *canaryBuffer) String() string {
 	return b.buf.String()
 }
 
-// swapStderr points os.Stderr at a pipe and returns the restore
-// function; restore returns everything captured. Writes that go
-// through the os.Stderr variable are in scope — fmt.Fprintf, a
-// logger defaulting to stderr, a stray print. The runtime's own fd 2
-// output (a panic) bypasses the variable and the beadle's code
-// paths alike; that is outside what this discipline claims.
-func swapStderr(t *testing.T) func() string {
+// swapStdStreams points the process's standard streams at pipes
+// and returns the restore function; restore returns what each
+// captured. The capture is everything a beadle component can reach
+// without opening a file: the os.Stderr and os.Stdout variables
+// (fmt.Fprintf, fmt.Println), the log package's default writer, and
+// slog's default logger — the last two bind their output at package
+// init, so the variable swap alone would miss them. What stays
+// outside: the runtime's own fd 2 output (a panic), which bypasses
+// the variables and the beadle's code paths alike — outside what
+// this discipline claims. Restore is idempotent and registered as a
+// t.Cleanup: a t.Fatal mid-test must not leave the streams pointed
+// at dead pipes for the rest of the package.
+func swapStdStreams(t *testing.T) (restore func() (stderr, stdout string)) {
 	t.Helper()
-	r, w, err := os.Pipe()
+	rErr, wErr, err := os.Pipe()
 	if err != nil {
-		t.Fatalf("pipe: %v", err)
+		t.Fatalf("stderr pipe: %v", err)
 	}
-	old := os.Stderr
-	os.Stderr = w
-	var captured canaryBuffer
-	done := make(chan struct{})
+	rOut, wOut, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("stdout pipe: %v", err)
+	}
+	oldErr, oldOut := os.Stderr, os.Stdout
+	oldLog, oldSlog := log.Writer(), slog.Default()
+	os.Stderr, os.Stdout = wErr, wOut
+	log.SetOutput(wErr)
+	var capErr, capOut canaryBuffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&capWriter{buf: &capErr}, nil)))
+	doneErr, doneOut := make(chan struct{}), make(chan struct{})
 	go func() {
-		_, _ = io.Copy(&captured, r)
-		close(done)
+		_, _ = io.Copy(&capErr, rErr)
+		close(doneErr)
 	}()
-	return func() string {
-		os.Stderr = old
-		_ = w.Close()
-		<-done
-		_ = r.Close()
-		return captured.String()
+	go func() {
+		_, _ = io.Copy(&capOut, rOut)
+		close(doneOut)
+	}()
+	var once sync.Once
+	var stderrText, stdoutText string
+	restore = func() (string, string) {
+		once.Do(func() {
+			os.Stderr, os.Stdout = oldErr, oldOut
+			log.SetOutput(oldLog)
+			slog.SetDefault(oldSlog)
+			_ = wErr.Close()
+			_ = wOut.Close()
+			<-doneErr
+			<-doneOut
+			_ = rErr.Close()
+			_ = rOut.Close()
+			stderrText, stdoutText = capErr.String(), capOut.String()
+		})
+		return stderrText, stdoutText
 	}
+	t.Cleanup(func() { _, _ = restore() })
+	return restore
 }
+
+// capWriter adapts a canaryBuffer to slog's handler writer
+// interface — the slog default logger's capture during the swap.
+type capWriter struct{ buf *canaryBuffer }
+
+func (w capWriter) Write(p []byte) (int, error) { return w.buf.Write(p) }
 
 // treeSnapshot fingerprints every file under root — size, mtime,
 // SHA-256 — so a created, removed, or modified file (content or

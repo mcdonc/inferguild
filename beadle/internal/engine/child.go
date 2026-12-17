@@ -167,12 +167,12 @@ func (s *Supervisor) childArgs(m ModelSpec) []string {
 // engine's own complaint remains the member's real clue.
 //
 // The flags are chosen against llama.cpp's server options table
-// (--log-disable; the disk-writing opposite is --log-file, which
-// validate refuses wherever an operator might add it). The
-// pinned-engine CI lane — the engine-builds item — re-verifies the
-// choice against the artifact when that item lands; until then the
-// mock engine is the build this is verified against, and a test
-// pins the argv itself.
+// (--log-disable). validate refuses the engine's known disk-writing
+// switches (--log-file, --slot-save-path) wherever an operator might
+// add them. The pinned-engine CI lane — the engine-builds item —
+// re-verifies the choice against the artifact when that item lands;
+// until then the mock engine is the build this is verified against,
+// and a test pins the argv itself.
 var silencingArgs = []string{"--log-disable"}
 
 // lineLog forwards a child's stderr into the supervisor's log, one

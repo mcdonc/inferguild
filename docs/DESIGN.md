@@ -592,14 +592,21 @@ was: config, the token, engines, and models. A canary test runs a
 full job with unique marker strings in the prompt and the completion.
 The markers must reach the client. They must appear in no log line, on
 no stderr, and in no file under the beadle's state directory. The
-token rides the same assertions. The engine child launches with its
-own logging silenced. The beadle refuses an engine config that
-points the engine's log at a file. The beadle also sets `RLIMIT_CORE`
-to 0 for itself and its children: a core dump is RAM on disk.
+token rides the same assertions. The walk compares two snapshots, so
+a file created and deleted between them escapes it; the log capture
+and the source scan carry the rest of the discipline. The engine
+child launches with its own logging silenced. The beadle refuses an
+engine config that points the engine at disk (`--log-file`,
+`--slot-save-path` — the KV cache is prompt-derived content). The
+beadle also refuses core dumps for itself and its children:
+`RLIMIT_CORE` 0, plus `PR_SET_DUMPABLE` 0 on Linux. The second
+matters because systemd's core dump handler is a pipe, and the
+kernel does not consult RLIMIT_CORE for pipes.
 
-Beyond the beadle's code paths: swap can copy RAM to disk, and
-hibernation writes all of RAM to disk. Those are OS properties, not
-program behaviors. A userland process cannot refuse them. A member
+Beyond the beadle's code paths: swap can copy RAM to disk,
+hibernation writes all of RAM to disk, and crash reporters outside
+the kernel's core-dump path (macOS ReportCrash, Windows WER) write
+where they please. Those are OS properties, not program behaviors. A userland process cannot refuse them. A member
 who wants them closed too encrypts swap and disables hibernation (the
 hardened install item notes how). Policy claims (no-log, diskless,
 single-tenant) are claims, not proofs. The caveat stays attached to

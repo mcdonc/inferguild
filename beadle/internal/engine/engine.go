@@ -195,34 +195,38 @@ func (c *Config) validate() error {
 		return errors.New("engine: url mode serves exactly one model (the dev shape) — multi-model is spawn mode's, where each model has its own process and slots")
 	}
 	if c.URL == "" {
-		if err := c.validateNoDiskLogs(); err != nil {
+		if err := c.validateNoDiskWrites(); err != nil {
 			return err
 		}
 	}
 	return c.validateModels()
 }
 
-// diskLogFlags are engine flags that point the engine's own logging
-// at a file — the one argv shape the RAM-only discipline must refuse
-// (#23): the beadle cannot control what the engine binary does, but
-// it can decline to launch one aimed at disk. Bare and =value forms
-// both count.
-var diskLogFlags = []string{"--log-file"}
+// diskWriteFlags are the engine's known disk-writing switches — the
+// argv shapes the RAM-only discipline refuses (#23). --log-file
+// points the engine's own logging at a file. --slot-save-path
+// persists the slots' KV cache, which is prompt-derived content, to
+// disk. The list is the switches verified against llama.cpp's server
+// options today; a switch that lands later is a bug report against
+// this list, not a design change. Bare and =value forms both count.
+var diskWriteFlags = []string{"--log-file", "--slot-save-path"}
 
-// validateNoDiskLogs refuses disk-writing log flags wherever an
+// validateNoDiskWrites refuses disk-writing engine flags wherever an
 // operator could add them: the configured leading arguments and any
 // model's own Args. The beadle's on-disk state is config, the token,
-// engines, and models — an engine log file is none of those, and a
-// chatty engine log is a content code path to disk.
-func (c *Config) validateNoDiskLogs() error {
+// engines, and models — an engine log file or a slot cache is none
+// of those, and both are content code paths to disk. The beadle
+// cannot control what the engine binary does; it can decline to
+// launch one aimed at disk.
+func (c *Config) validateNoDiskWrites() error {
 	argv := append([]string(nil), c.Command[1:]...)
 	for _, m := range c.Models {
 		argv = append(argv, m.Args...)
 	}
 	for _, a := range argv {
-		for _, flag := range diskLogFlags {
+		for _, flag := range diskWriteFlags {
 			if a == flag || strings.HasPrefix(a, flag+"=") {
-				return fmt.Errorf("engine: %s sends the engine's log to a file — the beadle's on-disk state is config, the token, engines, and models (RAM-only, #23)", a)
+				return fmt.Errorf("engine: %s writes to disk — the beadle's on-disk state is config, the token, engines, and models (RAM-only, #23)", a)
 			}
 		}
 	}
