@@ -302,6 +302,12 @@ func TestConfigErrors(t *testing.T) {
 		"spawn model without port": func(c *engine.Config) {
 			c.Models = []engine.ModelSpec{{ID: "m", Path: "/m.gguf"}}
 		},
+		"spawn models sharing a port": func(c *engine.Config) {
+			c.Models = []engine.ModelSpec{
+				{ID: "m1", Path: "/m1.gguf", Port: 8101},
+				{ID: "m2", Path: "/m2.gguf", Port: 8101},
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := spawn

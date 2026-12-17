@@ -179,15 +179,16 @@ func (c *Config) validate() error {
 // validateModels checks the model list itself: unique non-empty ids,
 // and — spawn mode only — a weights path and a port for every model.
 func (c *Config) validateModels() error {
-	seen := map[string]bool{}
+	seenIDs := map[string]bool{}
+	seenPorts := map[int]bool{}
 	for i, m := range c.Models {
 		if m.ID == "" {
 			return fmt.Errorf("engine: model %d has no id", i)
 		}
-		if seen[m.ID] {
+		if seenIDs[m.ID] {
 			return fmt.Errorf("engine: duplicate model id %q", m.ID)
 		}
-		seen[m.ID] = true
+		seenIDs[m.ID] = true
 		if c.URL == "" {
 			if m.Path == "" {
 				return fmt.Errorf("engine: model %q has no path (spawn mode passes it as -m)", m.ID)
@@ -195,6 +196,14 @@ func (c *Config) validateModels() error {
 			if m.Port <= 0 || m.Port > 65535 {
 				return fmt.Errorf("engine: model %q has no usable port (spawn mode)", m.ID)
 			}
+			// Two models on one port would share one engine: both would
+			// advertise its slots and the second child would crash-loop
+			// on the bind — the overclaim this package exists to refuse,
+			// hiding as a restart policy. Ports are identity in spawn mode.
+			if seenPorts[m.Port] {
+				return fmt.Errorf("engine: models share port %d — each spawn-mode model needs its own", m.Port)
+			}
+			seenPorts[m.Port] = true
 		}
 	}
 	return nil
@@ -227,9 +236,10 @@ type Supervisor struct {
 	wg sync.WaitGroup // children (spawn mode), waited on Run's exit
 }
 
-// endpoint is one probed engine URL. URL mode has one endpoint
-// shared by every model (the mock is one engine); spawn mode has
-// one per model, at that child's port.
+// endpoint is one probed engine URL: the configured URL in dev (one
+// engine, its one model), one 127.0.0.1 port per child in spawn mode
+// (validate keeps the ports unique, so one endpoint is one process
+// and per-model slots_free stays honest).
 type endpoint struct {
 	baseURL string
 	models  []ModelSpec
@@ -412,9 +422,11 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 	}
 	benchErr := strings.Join(errs, "; ")
 	s.mu.Lock()
-	// A retry that lands the same verdict as the last attempt is not
-	// advertisement content — no poke for it, or a persistently
-	// failing benchmark would out-of-band-advertise at probe cadence.
+	// A retry that lands the same verdict and the same rates as the
+	// last attempt is not advertisement content — no poke for it, or
+	// an all-failing benchmark would out-of-band-advertise at probe
+	// cadence. A partially-succeeding retry (one model measured a
+	// fresh rate) does poke: the rates moved. Bounded either way.
 	changed := s.benchOK != (len(errs) == 0) || s.benchErr != benchErr || !equalRates(s.bench, results)
 	s.bench = results
 	s.benchOK = len(errs) == 0

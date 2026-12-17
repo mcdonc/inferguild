@@ -38,7 +38,9 @@ offline → linking → active ⇄ paused
 
 `unhealthy` stays inside the connected states on purpose (§3): the
 node keeps advertising, which is how the guildhall tells a broken
-engine from a dead process.
+engine from a dead process. A fresh node is `unhealthy` from its
+first advertisement until its startup self-benchmark passes — it
+has not yet proven it can serve.
 
 1. Beadle connects and sends `hello`.
 2. Guildhall replies `welcome` (or closes with `unsupported_version` /

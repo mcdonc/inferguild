@@ -130,6 +130,9 @@ func waitShutdown(sig <-chan os.Signal, cancel context.CancelFunc, dialDone, eng
 			if err != nil && !errors.Is(err, context.Canceled) && firstErr == nil {
 				firstErr = err
 				cancel() // a Run failed on its own; stop the other now
+				// The exit bound is not signal-only: a Run that ignored
+				// the cancellation could otherwise hang this drain.
+				timeout = time.After(10 * time.Second)
 			}
 		case <-sig:
 			cancel()
