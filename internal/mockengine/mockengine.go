@@ -40,7 +40,9 @@ type Config struct {
 	// streamed and whole alike. Zero generates instantly, which is
 	// fine for protocol tests; a small nonzero value makes the
 	// supervisor's self-benchmark measure a real rate instead of
-	// dividing by microseconds.
+	// dividing by microseconds. Tests that re-pace a running engine
+	// use SetTokenDelay — the contention probe's injectable
+	// time-to-first-token.
 	TokenDelay time.Duration
 
 	// Literal, when non-empty, is the exact text every completion
@@ -78,6 +80,8 @@ type Engine struct {
 	generating atomic.Bool
 	started    atomic.Int64
 	canceled   atomic.Int64
+	tokenDelay atomic.Int64 // Config.TokenDelay, mutable per request (see SetTokenDelay)
+	slotsBusy  atomic.Int64 // slots reported busy (see SetSlotsBusy)
 }
 
 // New builds an Engine serving cfg's models, healthy and generating.
@@ -93,12 +97,26 @@ func New(cfg Config) (*Engine, error) {
 	e := &Engine{cfg: cfg}
 	e.healthy.Store(true)
 	e.generating.Store(true)
+	e.tokenDelay.Store(int64(cfg.TokenDelay))
 	return e, nil
 }
 
 // SetHealthy flips /health between ok and 503 — the shallow-probe
 // failure injection.
 func (e *Engine) SetHealthy(ok bool) { e.healthy.Store(ok) }
+
+// SetTokenDelay re-paces generation after New — the
+// time-to-first-token injection the contention probe's tests use
+// (a baseline learned at one pace, a collapse at another, recovery
+// back at the first). Any goroutine may call it; handlers read the
+// current pace per request.
+func (e *Engine) SetTokenDelay(d time.Duration) { e.tokenDelay.Store(int64(d)) }
+
+// SetSlotsBusy marks the first n slots busy in /slots — the loaded
+// engine's shape. Zero (the default) reports every slot free. The
+// contention probe reads the count and stays off busy slots, so its
+// own queue wait never reads as foreign load.
+func (e *Engine) SetSlotsBusy(n int) { e.slotsBusy.Store(int64(n)) }
 
 // SetGenerating flips chat completions between working and failing
 // while /health stays green — the deep-check failure injection: an
@@ -164,17 +182,23 @@ type slot struct {
 	IsProcessing bool `json:"is_processing"`
 }
 
-// handleSlots reports the engine's slots. The mock never processes
-// (no jobs exist yet), so every slot reads free — the count a
-// healthy, idle engine honestly reports.
+// handleSlots reports the engine's slots. The mock does not run
+// jobs, so every slot reads free by default — the count a healthy,
+// idle engine honestly reports. SetSlotsBusy marks slots busy for
+// the tests that need a loaded engine's shape (the contention
+// probe's "off the serving slots" rule).
 func (e *Engine) handleSlots(w http.ResponseWriter, _ *http.Request) {
 	total := 0
 	for _, m := range e.cfg.Models {
 		total += m.Parallel
 	}
+	busy := int(e.slotsBusy.Load())
+	if busy > total {
+		busy = total
+	}
 	slots := make([]slot, total)
 	for i := range slots {
-		slots[i] = slot{ID: i}
+		slots[i] = slot{ID: i, IsProcessing: i < busy}
 	}
 	writeJSON(w, http.StatusOK, slots)
 }
@@ -297,7 +321,7 @@ type usage struct {
 // and the caller's stopwatch gives the rate — no SSE parsing, no
 // chunk-counting approximation.
 func (e *Engine) writeCompletion(w http.ResponseWriter, req chatRequest, tokens int) {
-	if delay := e.cfg.TokenDelay; delay > 0 {
+	if delay := time.Duration(e.tokenDelay.Load()); delay > 0 {
 		time.Sleep(delay * time.Duration(tokens))
 	}
 	writeJSON(w, http.StatusOK, completionBody{
@@ -360,7 +384,7 @@ func (e *Engine) streamCompletion(w http.ResponseWriter, r *http.Request, req ch
 		}
 		writeSSE(w, chunk)
 		flusher.Flush()
-		if delay := e.cfg.TokenDelay; delay > 0 {
+		if delay := time.Duration(e.tokenDelay.Load()); delay > 0 {
 			time.Sleep(delay)
 		}
 	}

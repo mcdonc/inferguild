@@ -428,8 +428,9 @@ func (s *session) linkGranted(m *protocol.LinkGranted) {
 // startJob runs one job on its own goroutine (§5): the handler gets
 // a context canceled by job.cancel and by session death, and emits
 // stream.* frames the session stamps and sends. A beadle that is
-// draining — or was never wired with a Jobs handler — rejects the
-// job instead; job-level, never session-level (§7).
+// draining — or paused (issue #22), or was never wired with a Jobs
+// handler — rejects the job instead; job-level, never
+// session-level (§7).
 //
 // The reject-check and the WaitGroup Add ride one jobsMu critical
 // section with drainWatch's flip-and-Wait: the Add must not land
@@ -437,12 +438,20 @@ func (s *session) linkGranted(m *protocol.LinkGranted) {
 // panics and kills the beadle), and a job that slips past a drain
 // in progress would be cancelled out from under §1.5's
 // "finishes in-flight jobs". One lock, both sides — hub.track's
-// done.Add pattern, replicated.
+// done.Add pattern, replicated. The pause gate's claim is the
+// same pair against PauseJobs: a job that raced the authority's
+// flip is rejected here, and one that claimed before the hold is
+// counted for the bounded wait.
 func (s *session) startJob(job *protocol.JobStart) {
 	s.jobsMu.Lock()
 	if reason := s.rejectReason(); reason != "" {
 		s.jobsMu.Unlock()
 		s.sendStamped(&protocol.JobReject{Job: job.Job, Reason: reason})
+		return
+	}
+	if !s.d.gate.claim() {
+		s.jobsMu.Unlock()
+		s.sendStamped(&protocol.JobReject{Job: job.Job, Reason: "paused"})
 		return
 	}
 	jctx, cancel := context.WithCancel(s.ctx)
@@ -458,6 +467,7 @@ func (s *session) startJob(job *protocol.JobStart) {
 		s.d.Notify()
 	}
 	go func() {
+		defer s.d.gate.release()
 		defer s.inflight.Done()
 		defer func() {
 			s.jobsMu.Lock()
@@ -477,12 +487,17 @@ func (s *session) startJob(job *protocol.JobStart) {
 	}()
 }
 
-// rejectReason is why a job.start cannot run here: "draining" (§1.5,
-// the shutdown path) or "unwired" (no Jobs handler configured — the
-// same honesty as daemon.engine's "unwired"). Empty means run it.
+// rejectReason is why a job.start cannot run here: "paused"
+// (issue #22 — the local-first authority says this node's GPU is
+// the member's right now), "draining" (§1.5, the shutdown path),
+// or "unwired" (no Jobs handler configured — the same honesty as
+// daemon.engine's "unwired"). Empty means run it.
 func (s *session) rejectReason() string {
 	if s.draining.Load() {
 		return "draining"
+	}
+	if s.d.cfg.Paused != nil && s.d.cfg.Paused() {
+		return "paused"
 	}
 	if s.d.cfg.Jobs == nil {
 		return "unwired"
@@ -594,9 +609,11 @@ func (s *session) capacityLoop() {
 // mutated, and two ticks never share a mid. A nil return is skipped
 // with a log line: the callback is pluggable, and a crash in the
 // capacity goroutine would kill the process — the same reason
-// decodeWelcome bounds the wire's heartbeat_s. Draining overrides
-// the advertised state (§1.5): a node that is shutting down says
-// so, whatever the underlying callback claims.
+// decodeWelcome bounds the wire's heartbeat_s. Draining and paused
+// both override the advertised state (§1.5 and issue #22's §3
+// guarantee): a node that is shutting down says draining, a node
+// whose GPU the member took says paused, whatever the underlying
+// callback claims.
 func (s *session) advertise() {
 	c := s.d.cfg.Capacity()
 	if c == nil {
@@ -605,8 +622,20 @@ func (s *session) advertise() {
 		return
 	}
 	frame := *c
-	if s.draining.Load() {
+	switch {
+	case s.draining.Load():
+		// Draining overrides the advertised state (§1.5): a node
+		// that is shutting down says so, whatever the underlying
+		// callback claims.
 		frame.State = protocol.NodeStateDraining
+	case s.d.cfg.Paused != nil && s.d.cfg.Paused():
+		// Paused overrides it too (issue #22, §3's local-first
+		// guarantee): the authority flipped, and the advertisement
+		// says paused within moments — before the effects' bounded
+		// drain finishes and before the supervisor's snapshot
+		// catches up, the callback may still claim active. The
+		// guildhall must not route here.
+		frame.State = protocol.NodeStatePaused
 	}
 	// The session owns the queue's depth: its job map is where the
 	// count and the crossing detection share one lock, so a

@@ -59,6 +59,20 @@ const (
 	DefaultRequestTimeout    = 10 * time.Second
 	DefaultBenchTimeout      = 60 * time.Second
 	DefaultStableUptime      = time.Minute
+
+	// Contention-probe defaults (issue #22): a single-token
+	// generation every 30s while serving, a collapse judged at 4×
+	// the learned time-to-first-token baseline (with an absolute
+	// floor, so a sub-millisecond baseline cannot make noise read
+	// as collapse), recovery after 2 consecutive clean probes, and
+	// a reload attempt every 30s while auto-paused — the "reload in
+	// 30–120s" shape DESIGN states.
+	DefaultProbeInterval     = 30 * time.Second
+	DefaultProbeCollapse     = 4.0
+	DefaultProbeFloor        = 250 * time.Millisecond
+	DefaultProbeRecoverCount = 2
+	DefaultProbeTimeout      = 10 * time.Second
+	DefaultReloadInterval    = 30 * time.Second
 )
 
 // benchTokens is the self-benchmark's size: DESIGN's "a 50-token
@@ -139,6 +153,30 @@ type Config struct {
 	// loop's.
 	BenchTimeout time.Duration // per self-benchmark request; default 60s
 
+	// Contention-probe wiring (issue #22). OnContention is the
+	// probe's collapse report — the pause authority's AutoPause.
+	// OnRecovery is its recovery report — AutoResume. Either may
+	// be nil: the unwired case. Both are called on the
+	// probe's goroutine; main wires them to the authority, whose
+	// effects run the pause (this supervisor's Pause) — see the
+	// effects note in contention.go.
+	OnContention func(reason string)
+	OnRecovery   func()
+
+	// Probe timings, every one injectable so tests run in
+	// milliseconds. ProbeInterval is the cadence (~30s); ProbeCollapse
+	// is the N× baseline threshold; ProbeFloor is the absolute time
+	// under which a collapse never triggers; ProbeRecoverCount is the
+	// K consecutive clean probes that end an auto pause; ProbeTimeout
+	// bounds one probe request; ReloadInterval is the spawn-mode
+	// reload-attempt cadence while auto-paused.
+	ProbeInterval     time.Duration // default 30s
+	ProbeCollapse     float64       // default 4 (×baseline)
+	ProbeFloor        time.Duration // default 250ms
+	ProbeRecoverCount int           // default 2
+	ProbeTimeout      time.Duration // default 10s
+	ReloadInterval    time.Duration // default 30s
+
 	Log *slog.Logger // default: discard (main installs one)
 }
 
@@ -166,10 +204,36 @@ func (c *Config) setDefaults() {
 	if c.BenchTimeout <= 0 {
 		c.BenchTimeout = DefaultBenchTimeout
 	}
+	c.setProbeDefaults()
 	for i := range c.Models {
 		if c.Models[i].Parallel < 1 {
 			c.Models[i].Parallel = 1
 		}
+	}
+}
+
+// setProbeDefaults completes the contention probe's knobs (issue
+// #22) — split from setDefaults so both stay under the complexity
+// gate: cadence, collapse factor and floor, recovery count, the
+// probe request's timeout, and the reload-attempt cadence.
+func (c *Config) setProbeDefaults() {
+	if c.ProbeInterval <= 0 {
+		c.ProbeInterval = DefaultProbeInterval
+	}
+	if c.ProbeCollapse <= 1 {
+		c.ProbeCollapse = DefaultProbeCollapse
+	}
+	if c.ProbeFloor <= 0 {
+		c.ProbeFloor = DefaultProbeFloor
+	}
+	if c.ProbeRecoverCount < 1 {
+		c.ProbeRecoverCount = DefaultProbeRecoverCount
+	}
+	if c.ProbeTimeout <= 0 {
+		c.ProbeTimeout = DefaultProbeTimeout
+	}
+	if c.ReloadInterval <= 0 {
+		c.ReloadInterval = DefaultReloadInterval
 	}
 }
 
@@ -288,6 +352,42 @@ type Supervisor struct {
 	benchErr       string
 	device         gpu.Device // the first reported engine device; zero when none reports
 
+	// Pause state (issue #22): the supervisor is the effects half
+	// of the pause authority — it stops and restarts serving on
+	// command. paused with auto=false is the member's manual pause
+	// (the probe parks); auto=true is the probe's own (the probe
+	// keeps measuring and ends it on recovery). childrenWanted is
+	// the spawn-mode park gate: a child that exits while it is
+	// false parks instead of restarting, and wake is the channel an
+	// unpark closes to bring them back. reloadTried spaces the
+	// auto-pause reload attempts. probeEpoch counts the
+	// engine-lifetime boundaries (pause, unpark, park-again): the
+	// contention probe uses it to re-warm its baselines after each —
+	// a freshly (re)loaded engine's first generation is warm-up
+	// cost, not evidence about load. runCtx is Run's context, stored
+	// so Pause/Resume — called from the authority's transition
+	// goroutine, not Run's loop — can run a probe at once.
+	paused         bool
+	pauseAuto      bool
+	pauseReason    string
+	childrenWanted bool
+	wake           chan struct{}
+	reloadTried    time.Time
+	probeEpoch     int
+	runCtx         context.Context
+
+	// Contention-probe state (contention.go): one probe at a time
+	// (probeMu), the learned TTFT baselines, the round-robin cursor,
+	// the recovery streak, and the epoch the probe last saw — all
+	// probeMu-held, touched by no other goroutine. (The epoch
+	// itself, probeEpoch above, is mu-held: Pause, Resume, and the
+	// reload-attempt boundaries bump it from the effects goroutine.)
+	probeMu    sync.Mutex
+	ttft       map[string]*ttft
+	probeIdx   int
+	recoverRun int
+	probeSeen  int
+
 	changes chan struct{}
 	benchMu sync.Mutex // one benchmark attempt at a time
 
@@ -315,6 +415,9 @@ func New(cfg Config) *Supervisor {
 		http:    &http.Client{},
 		state:   protocol.NodeStateUnhealthy,
 		changes: make(chan struct{}, 1),
+
+		childrenWanted: true,
+		ttft:           map[string]*ttft{},
 	}
 }
 
@@ -325,11 +428,11 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	if err := s.cfg.validate(); err != nil {
 		return err
 	}
-	// The mutex pairs with EngineURL: jobs resolve endpoints while
-	// the loops below run, and the write happens once, before any
-	// reader can have raced it — under the lock so the race detector
-	// agrees.
+	// runCtx is Resume's reach for an immediate probe (the effects
+	// goroutine has no ctx of its own); endpoints derive under the
+	// lock for the race detector's benefit, as below.
 	s.mu.Lock()
+	s.runCtx = ctx
 	s.endpoints = s.deriveEndpoints()
 	s.mu.Unlock()
 	if s.cfg.URL == "" {
@@ -341,6 +444,8 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	defer healthT.Stop()
 	benchT := time.NewTicker(s.cfg.BenchInterval)
 	defer benchT.Stop()
+	probeT := time.NewTicker(s.cfg.ProbeInterval)
+	defer probeT.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -351,6 +456,8 @@ func (s *Supervisor) Run(ctx context.Context) error {
 			s.probe(ctx)
 		case <-benchT.C:
 			go s.benchmark(ctx)
+		case <-probeT.C:
+			go s.probeContention(ctx)
 		}
 	}
 }
@@ -379,6 +486,9 @@ func (s *Supervisor) deriveEndpoints() []endpoint {
 // recovered probe re-runs the deep check before the node may
 // return to active: the re-benchmark trigger below.
 func (s *Supervisor) probe(ctx context.Context) {
+	if s.probesSuppressed() {
+		return
+	}
 	var models []protocol.ModelSlot
 	var problems []string
 	var device gpu.Device
@@ -406,6 +516,16 @@ func (s *Supervisor) probe(ctx context.Context) {
 	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 
 	s.mu.Lock()
+	if s.probesSuppressedLocked() {
+		// A pause landed while this probe's HTTP was in flight: its
+		// findings describe an engine the pause is killing, and
+		// applying them would repopulate the advertisement's models
+		// after the pause emptied them. The entry check above races
+		// exactly this window; under the lock the pause's writes are
+		// ordered with the probe's, so this one cannot miss.
+		s.mu.Unlock()
+		return
+	}
 	s.healthProblems = problems
 	if len(problems) > 0 {
 		s.bench, s.benchOK, s.benchErr = nil, false, ""
@@ -489,6 +609,9 @@ func (s *Supervisor) getJSON(ctx context.Context, method, url string, out any) e
 // tick can overlap, and the TryLock coalesces them instead of
 // piling requests onto the member's GPU.
 func (s *Supervisor) benchmark(ctx context.Context) {
+	if s.pausedNow() {
+		return // paused: no 50-token churn — the one-token probe is the gauge
+	}
 	if !s.benchMu.TryLock() {
 		return
 	}
@@ -508,6 +631,17 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 	}
 	benchErr := strings.Join(errs, "; ")
 	s.mu.Lock()
+	if s.paused {
+		// A pause landed while this benchmark's generations were in
+		// flight: the result describes an engine the pause is
+		// retiring, and writing it would both keep a bench in the
+		// paused advertisement and let a post-resume node reach active
+		// without re-proving itself (benchOK restored pre-empts the
+		// re-benchmark trigger). Drop it — probe's
+		// probesSuppressedLocked is the same fix for the health half.
+		s.mu.Unlock()
+		return
+	}
 	// A retry that lands the same verdict and the same rates as the
 	// last attempt is not advertisement content — no poke for it, or
 	// an all-failing benchmark would out-of-band-advertise at probe
@@ -595,14 +729,24 @@ func (s *Supervisor) benchPassed() bool {
 func (s *Supervisor) recompute(contentChanged bool) {
 	s.mu.Lock()
 	problems := append([]string(nil), s.healthProblems...)
-	if s.benchErr != "" {
-		problems = append(problems, "self-benchmark failed: "+s.benchErr)
-	} else if !s.benchOK {
-		problems = append(problems, "self-benchmark not yet passed")
-	}
 	state := protocol.NodeStateUnhealthy
-	if len(problems) == 0 {
-		state = protocol.NodeStateActive
+	if s.paused {
+		// A pause out-ranks the derived state (issue #22, §3's
+		// guarantee): the node says paused whatever the engine's
+		// last word was. Bench problems are moot while paused — the
+		// benchmark is off, and it re-proves itself before active
+		// returns; health problems are not (an engine that is down
+		// while paused is still the member's to know about).
+		state = protocol.NodeStatePaused
+	} else {
+		if s.benchErr != "" {
+			problems = append(problems, "self-benchmark failed: "+s.benchErr)
+		} else if !s.benchOK {
+			problems = append(problems, "self-benchmark not yet passed")
+		}
+		if len(problems) == 0 {
+			state = protocol.NodeStateActive
+		}
 	}
 	prevState, prevProblems := s.state, s.problems
 	s.state = state
@@ -611,6 +755,7 @@ func (s *Supervisor) recompute(contentChanged bool) {
 	// unhealthy until it proves itself, and the member does not
 	// need an error line for that.
 	alarm := len(s.healthProblems) > 0 || s.benchErr != ""
+	paused := s.paused
 	s.mu.Unlock()
 
 	if !equalStrings(problems, prevProblems) {
@@ -618,7 +763,10 @@ func (s *Supervisor) recompute(contentChanged bool) {
 		case alarm:
 			s.log.Error("engine unhealthy; serving suspended — check the engine",
 				"problems", strings.Join(problems, "; "))
-		case len(problems) == 0:
+		case len(problems) == 0 && !paused:
+			// While paused an empty problem list is not "serving":
+			// the pause's own line said what stopped, and the member
+			// does not need a contradictory one.
 			s.log.Info("engine healthy; serving")
 		}
 	}

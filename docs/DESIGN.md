@@ -453,8 +453,10 @@ card (NVIDIA, AMD, Intel, Apple) because it measures through the
 engine rather than asking a vendor API. Driver-sourced triggers
 (`nvidia-smi`, amdgpu sysfs `gpu_busy_percent`) are phase-1
 accelerators where they exist, not the mechanism; `beadle pause`
-always works everywhere. The README promises the outcome, not the
-trigger.
+always works everywhere. The command itself speaks to the running
+daemon over a Unix-domain socket in the state dir, opening no port
+(the dial-out rule, kept local). The README promises the outcome,
+not the trigger.
 
 ### The token-utility boundary (a design rule)
 

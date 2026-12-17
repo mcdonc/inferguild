@@ -181,9 +181,12 @@ func TestHealthFlipAlertsAndRecovers(t *testing.T) {
 	poll(t, "unhealthy after the engine dies", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateUnhealthy)
 	})
-	if !strings.Contains(logBuf.String(), "engine unhealthy") {
-		t.Error("the log never alerts the member about the unhealthy engine")
-	}
+	// The alert line is logged after the state flips (recompute logs
+	// outside the lock), so the log is polled, not assumed — the
+	// state's poll can win the race by a tick.
+	poll(t, "the unhealthy alert logged", 2*time.Second, func() bool {
+		return strings.Contains(logBuf.String(), "engine unhealthy")
+	})
 	if c := s.Capacity(); len(c.Models) != 0 {
 		t.Errorf("models = %+v, want none — the engine is gone", c.Models)
 	}
@@ -195,9 +198,9 @@ func TestHealthFlipAlertsAndRecovers(t *testing.T) {
 	if rate := s.Capacity().Bench[testModel+"_tok_s"]; rate <= 0 {
 		t.Error("no fresh benchmark rate after recovery — re-bench missing")
 	}
-	if !strings.Contains(logBuf.String(), "engine healthy") {
-		t.Error("the log never records the recovery")
-	}
+	poll(t, "the recovery logged", 2*time.Second, func() bool {
+		return strings.Contains(logBuf.String(), "engine healthy")
+	})
 	stop()
 }
 

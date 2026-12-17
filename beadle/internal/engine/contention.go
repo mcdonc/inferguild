@@ -1,0 +1,452 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"time"
+)
+
+// The contention probe (issue #22): the portable detector of the
+// member's own load. While the node serves, one single-token
+// generation every ProbeInterval measures the time-to-first-token
+// through the engine itself — no vendor API, which is why it works
+// on every card (the portability claim is structural: the mock
+// engine is the test, and it is an engine, not a driver). A
+// collapse against the learned baseline is foreign load: the probe
+// reports it (OnContention), the pause authority pauses, and this
+// supervisor's Pause parks the children — VRAM freed. When probes
+// recover (OnRecovery), the auto pause ends.
+//
+// Placement ("off the serving slots"): the probe asks one endpoint
+// for one token only when a FRESH /slots read (taken at probe time,
+// not the health probe's cached answer) shows a free slot — never a
+// slot the guild's jobs hold. With every slot busy the tick is
+// skipped: the node is serving, and its own queue's wait is not
+// foreign load. The idle case — no engine serving at all — skips
+// too: no engine, no probe, no GPU touched.
+//
+// Evidence rules, three of them:
+//
+//   - A probe that errors is health's domain, not contention's: no
+//     verdict either way, and the baseline stands (an engine that
+//     flaps must not make the next pace look like recovery). The
+//     next successful probe is a warm-up — it carries no verdict and
+//     leaves no trace — because it measures a restarted engine's
+//     cold start, not load.
+//   - A probe that times out is the deepest collapse: a generation
+//     that cannot finish within ProbeTimeout is heavier than any
+//     N× a baseline could express, so it takes the collapse verdict
+//     (but never folds into the baseline — it would poison the
+//     median). Missing this would make the heaviest foreign load
+//     the least detectable.
+//   - After a lifetime boundary — a pause, an unpark, a re-park
+//     (the supervisor's probeEpoch) — the first successful probe is
+//     also a warm-up: a freshly (re)loaded engine's first
+//     generation is warm-up cost, not evidence about load. Without
+//     this, a spawn-mode reload attempt would be judged by its cold
+//     first token and the auto pause could never auto-resume.
+//
+// While an AUTO pause holds, the probe keeps measuring, because
+// something still serves: URL mode's external engine (not ours to
+// stop), or spawn mode's reload attempts — every ReloadInterval the
+// children are unparked, health is re-probed, and the probe judges
+// the attempt; a collapse parks them again, K clean probes resume.
+// A MANUAL pause parks the probe itself: stickiness — no reading
+// lifts what the member set by hand.
+//
+// The probe rides the Run loop's probe ticker, one attempt at a
+// time (probeMu's TryLock coalesces overlaps — a probe wedged on
+// its timeout does not pile up behind itself).
+
+// probeTokens and probePrompt are the probe's scale: one token, the
+// self-benchmark's request shape at minimum size (#16's machinery,
+// reused). The reply's content does not matter; the clock does.
+const probeTokens = 1
+const probePrompt = "."
+
+// ttftWindow is how many clean probes a baseline keeps, and
+// ttftLearn is how many it needs before it judges: a collapse
+// verdict against a one-sample "baseline" would be noise wearing a
+// verdict's clothes.
+const ttftWindow = 8
+const ttftLearn = 3
+
+// ttft is one endpoint's learned time-to-first-token: the windowed
+// median of clean probes, plus the warm-up bookkeeping. Guarded by
+// the supervisor's probeMu.
+type ttft struct {
+	samples []time.Duration
+	// warmup: the next successful probe carries no verdict (see
+	// probeMeasure). warmupTimeouts counts consecutive warm-up probes
+	// that timed out — one is a cold start, two is load.
+	warmup         bool
+	warmupTimeouts int
+	// lastElapsed carries a collapse verdict's elapsed time to the
+	// report's reason string (probeMeasure → reportCollapse).
+	lastElapsed time.Duration
+}
+
+// sample folds one clean probe into the window.
+func (b *ttft) sample(d time.Duration) {
+	b.samples = append(b.samples, d)
+	if len(b.samples) > ttftWindow {
+		b.samples = b.samples[len(b.samples)-ttftWindow:]
+	}
+}
+
+// ready reports whether the baseline has enough samples to judge.
+func (b *ttft) ready() bool { return len(b.samples) >= ttftLearn }
+
+// median is the baseline's value — the middle sample, robust to a
+// single slow outlier (a GC pause, a scheduler hiccup).
+func (b *ttft) median() time.Duration {
+	if len(b.samples) == 0 {
+		return 0
+	}
+	sorted := append([]time.Duration(nil), b.samples...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	return sorted[len(sorted)/2]
+}
+
+// probeContention is one probe tick: pick a target, take a fresh
+// slot reading, measure, and report by state. See the file comment
+// for the evidence rules.
+func (s *Supervisor) probeContention(ctx context.Context) {
+	if s.cfg.OnContention == nil && s.cfg.OnRecovery == nil {
+		return // unwired: no authority to decide, no GPU to touch
+	}
+	if !s.probeMu.TryLock() {
+		return // the previous probe is still measuring; skip the tick
+	}
+	defer s.probeMu.Unlock()
+
+	s.syncProbeEpoch()
+	paused, auto := s.pausedState()
+	if paused && !auto {
+		return // manual pause: the probe parks (stickiness)
+	}
+	baseURL, model, ok := s.probeTarget()
+	if !ok {
+		s.maybeReloadAttempt()
+		return
+	}
+	// The fresh slot read is the placement rule's teeth: the health
+	// probe's cached count can be a full interval stale, and a guild
+	// job that took the last slot in that window must not turn the
+	// probe's own queue wait into "foreign load".
+	free, err := s.freeSlots(ctx, baseURL)
+	if err != nil || free < 1 {
+		return // no free slot now: off the serving slots, skip the tick
+	}
+	b := s.baselineFor(baseURL)
+	switch s.probeMeasure(ctx, b, baseURL, model) {
+	case verdictCollapse:
+		s.reportCollapse(paused, model, b, b.lastElapsed)
+	case verdictClean:
+		if paused {
+			s.reportClean()
+		}
+	}
+}
+
+// probeVerdict is one probe's outcome, after the evidence rules.
+type probeVerdict int
+
+const (
+	// verdictNone: not evidence — the run is ending, the engine
+	// errored (health's domain), the probe was a warm-up, or a
+	// timeout landed before the baseline could judge.
+	verdictNone probeVerdict = iota
+	// verdictClean: the probe folded into the baseline.
+	verdictClean
+	// verdictCollapse: the probe is foreign load.
+	verdictCollapse
+)
+
+// probeMeasure runs one probe and applies the evidence rules (the
+// file comment's three): engine errors park the verdict and keep
+// the baseline, timeouts are the deepest collapse, warm-ups carry
+// no verdict and leave no trace. The elapsed time of a collapse
+// verdict is left in b.lastElapsed for the report's reason string.
+// probeMu-held.
+func (s *Supervisor) probeMeasure(ctx context.Context, b *ttft, baseURL string, m ModelSpec) probeVerdict {
+	elapsed, err := s.probeModel(ctx, baseURL, m)
+	timedOut := false
+	if err != nil {
+		if ctx.Err() != nil {
+			return verdictNone // the run is ending; not evidence
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			b.warmup = true // an engine error makes the next success a cold re-warm
+			return verdictNone
+		}
+		timedOut = true
+		elapsed = s.cfg.ProbeTimeout // the deepest collapse a probe can report
+	}
+	if b.warmup {
+		// A warm-up probe carries no verdict and leaves no trace: it
+		// measures a freshly (re)loaded or restarted engine's cold
+		// start, which is unrepresentative by definition — folding it
+		// would let one cold (or flap-recovering) sample poison the
+		// median the verdicts judge against. A warm-up that succeeds
+		// clears the flag; one that times out is retried — but only
+		// once. A second consecutive timeout is judged as the
+		// collapse it is: otherwise an auto-paused reload attempt
+		// under timeout-level load would never re-park, and the
+		// heaviest foreign load would hold VRAM the longest.
+		if timedOut {
+			b.warmupTimeouts++
+			if b.warmupTimeouts > 1 {
+				b.warmup = false // fall through: judged below
+			} else {
+				return verdictNone
+			}
+		} else {
+			b.warmup = false
+			b.warmupTimeouts = 0
+			return verdictNone
+		}
+	}
+	if timedOut || s.collapsed(b, elapsed) {
+		// Not ready: a timeout during learning is not a verdict. A
+		// collapsed or timed-out probe never folds into the baseline.
+		if !b.ready() {
+			return verdictNone
+		}
+		b.warmupTimeouts = 0
+		b.lastElapsed = elapsed
+		return verdictCollapse
+	}
+	b.sample(elapsed)
+	return verdictClean
+}
+
+// syncProbeEpoch carries the supervisor's lifetime boundaries into
+// the baselines: when the epoch moved (pause, unpark, re-park),
+// every baseline re-warms — its next sample measures a freshly
+// (re)loaded engine — and the recovery streak starts over, so one
+// cycle's streak cannot shorten the next. probeMu-held.
+func (s *Supervisor) syncProbeEpoch() {
+	ep := s.probeEpochNow()
+	if s.probeSeen == ep {
+		return
+	}
+	s.probeSeen = ep
+	s.recoverRun = 0
+	for _, b := range s.ttft {
+		b.warmup = true
+		b.warmupTimeouts = 0 // the one-absorbed-timeout allowance is per warm-up period
+	}
+}
+
+// reportCollapse is one collapsed (or timed-out) probe's verdict by
+// state: active reports contention (the authority pauses); a
+// paused reload attempt re-parks. A collapsed probe never folds
+// into the baseline. probeMu-held.
+func (s *Supervisor) reportCollapse(paused bool, model ModelSpec, b *ttft, elapsed time.Duration) {
+	s.recoverRun = 0
+	if !paused {
+		if s.cfg.OnContention != nil {
+			s.cfg.OnContention(fmt.Sprintf(
+				"%s: time-to-first-token %s vs %s baseline (%.1fx)",
+				model.ID, elapsed.Round(time.Millisecond), b.median().Round(time.Millisecond), s.cfg.ProbeCollapse))
+		}
+		return
+	}
+	s.parkReloadAttempt()
+}
+
+// reportClean is one clean probe while auto-paused: the Kth in a
+// row reports recovery (the authority resumes). probeMu-held.
+func (s *Supervisor) reportClean() {
+	s.recoverRun++
+	if s.recoverRun >= s.cfg.ProbeRecoverCount && s.cfg.OnRecovery != nil {
+		s.recoverRun = 0
+		s.cfg.OnRecovery()
+	}
+}
+
+// collapsed judges one elapsed probe against a ready baseline: N×
+// the median AND past the absolute floor — a floorless rule would
+// let a 300µs baseline call 1.2ms foreign load.
+func (s *Supervisor) collapsed(b *ttft, elapsed time.Duration) bool {
+	if !b.ready() {
+		return false // still learning: no verdict, no trigger
+	}
+	return elapsed >= time.Duration(s.cfg.ProbeCollapse*float64(b.median())) &&
+		elapsed >= s.cfg.ProbeFloor
+}
+
+// probeTarget picks the next endpoint to measure: one with a live
+// model in the last health probe, round-robin so a multi-model
+// node spreads the load. (The free-slot half of the placement rule
+// is checked fresh at probe time — see probeContention.) No
+// target — idle — is ok=false.
+func (s *Supervisor) probeTarget() (baseURL string, model ModelSpec, ok bool) {
+	s.mu.Lock()
+	slots := make(map[string]bool, len(s.models))
+	for _, m := range s.models {
+		slots[m.ID] = m.SlotsFree > 0
+	}
+	var candidates []endpoint
+	for _, ep := range s.endpoints {
+		for _, m := range ep.models {
+			if slots[m.ID] {
+				candidates = append(candidates, ep)
+				break
+			}
+		}
+	}
+	s.mu.Unlock()
+	if len(candidates) == 0 {
+		return "", ModelSpec{}, false
+	}
+	ep := candidates[s.probeIdx%len(candidates)]
+	s.probeIdx++
+	// One model per endpoint, by construction (URL mode serves
+	// exactly one; spawn mode gives each model its own process and
+	// port), so the endpoint's first model is the model the slot
+	// count named.
+	return ep.baseURL, ep.models[0], true
+}
+
+// freeSlots takes one endpoint's current free-slot count — the
+// probe-time read the placement rule needs fresh (the health
+// probe's cached answer can be an interval old). A read that fails
+// returns -1: the caller skips, judging nothing. (Consequence,
+// accepted: an engine whose /slots breaks while generation still
+// works silences the probe — no verdict either way until /slots
+// answers again.)
+func (s *Supervisor) freeSlots(ctx context.Context, baseURL string) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.RequestTimeout)
+	defer cancel()
+	var slots []struct {
+		IsProcessing bool `json:"is_processing"`
+	}
+	if err := s.getJSON(ctx, http.MethodGet, baseURL+"/slots", &slots); err != nil {
+		return -1, err
+	}
+	free := 0
+	for _, sl := range slots {
+		if !sl.IsProcessing {
+			free++
+		}
+	}
+	return free, nil
+}
+
+// baselineFor returns the endpoint's baseline, creating it on first
+// use. probeMu-held.
+func (s *Supervisor) baselineFor(baseURL string) *ttft {
+	b, ok := s.ttft[baseURL]
+	if !ok {
+		b = &ttft{}
+		s.ttft[baseURL] = b
+	}
+	return b
+}
+
+// maybeReloadAttempt is the spawn-mode auto-pause's recovery try:
+// with no engine serving (the children are parked), every
+// ReloadInterval it unparks them — they reload, the health probe
+// tracks them, the contention probe judges them (after a warm-up
+// sample: the epoch moved). A collapse parks the attempt again;
+// clean probes end the pause. The member just took the GPU, so the
+// first attempt waits a full interval after the pause (Pause
+// resets reloadTried).
+func (s *Supervisor) maybeReloadAttempt() {
+	paused, auto := s.pausedState()
+	if !paused || !auto || s.cfg.URL != "" {
+		return // not an auto-paused spawn-mode node
+	}
+	s.mu.Lock()
+	due := time.Since(s.reloadTried) >= s.cfg.ReloadInterval
+	if due {
+		s.reloadTried = time.Now()
+		s.probeEpoch++ // a fresh attempt is a cold engine: re-warm before judging
+	}
+	s.mu.Unlock()
+	if !due {
+		return
+	}
+	s.unparkChildren()
+	s.log.Info("contention probe: reload attempt — is the coast clear?")
+	if s.runCtx != nil {
+		go s.probe(s.runCtx) // track the attempt's health at once
+	}
+}
+
+// parkReloadAttempt reverses one attempt whose probes still
+// collapse: the children die again (VRAM freed), the models leave
+// the advertisement, and the next attempt waits the interval. The
+// authority's state does not move — it was already auto-paused.
+func (s *Supervisor) parkReloadAttempt() {
+	if s.cfg.URL != "" {
+		return // the external engine is not ours to park
+	}
+	s.mu.Lock()
+	s.childrenWanted = false
+	if s.wake == nil {
+		s.wake = make(chan struct{})
+	}
+	s.reloadTried = time.Now()
+	s.probeEpoch++ // the next attempt is a cold engine: re-warm before judging
+	s.models = nil
+	s.mu.Unlock()
+	s.stopChildren()
+	s.recompute(true)
+	s.log.Info("contention probe: foreign load still present; reload parked")
+}
+
+// probeModel measures one model's time-to-first-token at probe
+// scale: a non-streaming one-token completion, timed wall-clock —
+// benchmarkModel's shape (the response arrives whole with an exact
+// usage count; the clock is time.Now, because a probe measures real
+// time or it measures nothing), at the benchmark's minimum size.
+func (s *Supervisor) probeModel(ctx context.Context, baseURL string, m ModelSpec) (time.Duration, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.ProbeTimeout)
+	defer cancel()
+
+	body, err := json.Marshal(map[string]any{
+		"model":      m.ID,
+		"messages":   []map[string]string{{"role": "user", "content": probePrompt}},
+		"max_tokens": probeTokens,
+		"stream":     false,
+	})
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		baseURL+"/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	start := time.Now()
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("probe request: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("probe status %s", resp.Status)
+	}
+	var out struct {
+		Usage struct {
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return 0, fmt.Errorf("probe response: %w", err)
+	}
+	if out.Usage.CompletionTokens < 1 {
+		return 0, fmt.Errorf("engine reported %d completion tokens", out.Usage.CompletionTokens)
+	}
+	return time.Since(start), nil
+}

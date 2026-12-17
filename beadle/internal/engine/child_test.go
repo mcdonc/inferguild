@@ -74,9 +74,31 @@ func TestEngineChildProcess(t *testing.T) {
 	if err != nil {
 		os.Exit(3)
 	}
-	if err := http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", *port), e.Handler()); err != nil {
+	h := e.Handler()
+	// The pace file is the contention tests' live TTFT injection: a
+	// duration re-read per request, so a running child's pace can be
+	// collapsed and recovered from the parent test without a restart
+	// (the real foreign load never restarts the engine either).
+	if paceFile := os.Getenv("ENGINE_CHILD_PACE"); paceFile != "" {
+		h = pacedHandler(paceFile, e, h)
+	}
+	if err := http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", *port), h); err != nil {
 		os.Exit(3)
 	}
+}
+
+// pacedHandler re-reads the pace file before every request and
+// applies it as the engine's token delay — the child-role half of
+// the contention tests' injection.
+func pacedHandler(paceFile string, e *mockengine.Engine, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if b, err := os.ReadFile(paceFile); err == nil {
+			if d, err := time.ParseDuration(strings.TrimSpace(string(b))); err == nil {
+				e.SetTokenDelay(d)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // childCommand returns the supervisor Command that re-executes this
