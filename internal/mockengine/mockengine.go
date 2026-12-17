@@ -106,7 +106,7 @@ func (e *Engine) Stats() Stats {
 
 // Handler returns the engine's HTTP surface, llama-server's shapes:
 //
-//	GET  /health               {"status":"ok"} or 503
+//	GET  /health               {"status":"ok","device":{"name":"cpu","backend":"cpu"}} or 503
 //	GET  /slots                [{"id":0,"is_processing":false},…]
 //	GET  /v1/models            the OpenAI model list
 //	POST /v1/chat/completions  an OpenAI completion, stream and whole

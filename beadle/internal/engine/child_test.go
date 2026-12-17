@@ -107,6 +107,7 @@ func spawnConfig(model engine.ModelSpec) engine.Config {
 		Identity:          "mock-engine b0",
 		Command:           childCommand(),
 		Models:            []engine.ModelSpec{model},
+		GPUProbe:          testProbe,
 		HealthInterval:    15 * time.Millisecond,
 		BenchInterval:     10 * time.Second,
 		RestartMinBackoff: 10 * time.Millisecond,

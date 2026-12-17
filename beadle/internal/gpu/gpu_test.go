@@ -224,9 +224,10 @@ func TestDarwinWithoutProfilerStillUnified(t *testing.T) {
 }
 
 // TestEngineDeviceOverridesLabel pins the merge rule: the engine's
-// own report of what it runs on wins for name and backend — the
-// engine's truth over the OS label — while the memory model stays
-// the platform's and VRAM stays whatever a source measured.
+// own report of what it runs on is the whole label — name and
+// backend as it runs them, and the OS's VRAM not sent (measured on
+// silicon the engine did not claim; the dev-only shape). The
+// memory model stays the platform's.
 func TestEngineDeviceOverridesLabel(t *testing.T) {
 	cmds := map[string]string{nvidiaQuery: "NVIDIA GeForce RTX 4090, 24564, 4100"}
 	p := newProbe(fakeSources("linux", cmds, nil))
@@ -234,8 +235,8 @@ func TestEngineDeviceOverridesLabel(t *testing.T) {
 	if r.Name != "cpu" || r.Backend != "cpu" {
 		t.Errorf("label = %+v, want the engine's cpu device", r)
 	}
-	if r.VRAMTotalMB != 24564 || r.VRAMFreeMB != 4100 {
-		t.Errorf("vram = %d/%d, want the measured card's", r.VRAMTotalMB, r.VRAMFreeMB)
+	if r.VRAMTotalMB != 0 || r.VRAMFreeMB != 0 {
+		t.Errorf("vram = %d/%d, want 0/0 — the OS's numbers describe other hardware", r.VRAMTotalMB, r.VRAMFreeMB)
 	}
 	if r.MemoryModel != protocol.MemoryModelDiscrete {
 		t.Errorf("memory model = %q, want the platform's", r.MemoryModel)

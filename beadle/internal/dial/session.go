@@ -41,9 +41,16 @@ type session struct {
 	// can land after a Wait began (Go's WaitGroup rule), and §1.5's
 	// "finishes in-flight jobs" holds. Both held by one lock.
 	draining atomic.Bool
-	jobsMu   sync.Mutex
-	jobs     map[string]context.CancelFunc
-	inflight sync.WaitGroup
+	// rejectWarned tracks the advertisement validator's log level:
+	// one Error when a bad streak starts, Debug while it continues
+	// (a callback stuck returning garbage must not fill the log
+	// every heartbeat), false again once a frame passes. Atomic
+	// because drainWatch and the capacity loop can advertise
+	// concurrently.
+	rejectWarned atomic.Bool
+	jobsMu       sync.Mutex
+	jobs         map[string]context.CancelFunc
+	inflight     sync.WaitGroup
 }
 
 // errLinked marks a session that ended because the §2 device flow
@@ -601,6 +608,13 @@ func (s *session) advertise() {
 	if s.draining.Load() {
 		frame.State = protocol.NodeStateDraining
 	}
+	// The session owns the queue's depth: its job map is where the
+	// count and the crossing detection share one lock, so a
+	// crossing-poked frame can never carry the pre-crossing depth
+	// (the runner's own counter would — it is incremented on the
+	// job's goroutine, after the poke). The callback's Queue is
+	// replaced, the way draining replaces State.
+	frame.Queue = protocol.QueueReport{Depth: s.jobDepth()}
 	frame.Envelope = protocol.Envelope{
 		V:    protocol.Version,
 		Type: protocol.TypeCapacity,
@@ -608,36 +622,61 @@ func (s *session) advertise() {
 		TS:   s.d.cfg.Now().UTC(),
 	}
 	// The callback is pluggable, so its output is §3-checked at the
-	// wire's edge: a frame that cannot be routed on — an unknown
-	// state, a tier phase 0 does not serve, a body the hub would
-	// drop at its read limit — is skipped loudly, never sent and
-	// never a crash.
+	// wire's edge — against the same value policy the hub enforces
+	// on arrival: a frame that cannot be routed on — an unknown
+	// state, a memory model outside §3, a tier phase 0 does not
+	// serve, a body the hub would drop at its read limit — is
+	// skipped, never sent. One Error per fresh bad streak, Debug
+	// for the repeats (a callback stuck returning garbage must not
+	// fill the log every heartbeat), reset when a frame passes.
 	if err := validateCapacity(&frame); err != nil {
-		s.d.log.Error("capacity frame rejected; advertisement skipped",
-			"node_id", s.d.cfg.NodeID, "err", err)
+		if s.rejectWarned.CompareAndSwap(false, true) {
+			s.d.log.Error("capacity frame rejected; advertisement skipped",
+				"node_id", s.d.cfg.NodeID, "err", err)
+		} else {
+			s.d.log.Debug("capacity frame rejected; advertisement skipped",
+				"node_id", s.d.cfg.NodeID, "err", err)
+		}
 		return
 	}
+	s.rejectWarned.Store(false)
 	if err := s.send(&frame); err != nil {
 		s.d.log.Debug("capacity send failed", "node_id", s.d.cfg.NodeID, "err", err)
 	}
 }
 
-// maxCapacityFrame is one advertisement's byte budget: the hub's
-// default read limit (jobs.go's maxEvent carries the same number —
-// 1 MiB is the guild's own frame limit). A frame over it is
-// dropped by the guildhall before it is read, so the dialer never
-// sends one.
-const maxCapacityFrame = 1 << 20
+// jobDepth reports how many jobs this session is running now —
+// §3's queue.depth, read under the same lock that guards the map
+// the crossing detection watches.
+func (s *session) jobDepth() int {
+	s.jobsMu.Lock()
+	defer s.jobsMu.Unlock()
+	return len(s.jobs)
+}
 
-// validateCapacity holds §3's shape at the wire: the state is one
-// of the four, the tiers are phase 0's ["open"], and the frame
-// fits the hub's read limit.
+// maxCapacityFrame is one advertisement's byte budget: the guild's
+// frame limit (protocol.MaxFrameBytes — the hub's default read
+// limit and the job events' cap carry the same number). A frame
+// over it is dropped by the guildhall before it is read, so the
+// dialer never sends one.
+const maxCapacityFrame = protocol.MaxFrameBytes
+
+// validateCapacity holds §3's shape at the wire — the same checks
+// the hub applies on arrival, so a bad frame is caught before it
+// costs the connection: the state is one of the four, the memory
+// model is one of §3's (or absent), the tiers are phase 0's
+// ["open"], and the frame fits the guild's frame limit.
 func validateCapacity(c *protocol.Capacity) error {
 	switch c.State {
 	case protocol.NodeStateActive, protocol.NodeStatePaused,
 		protocol.NodeStateDraining, protocol.NodeStateUnhealthy:
 	default:
 		return fmt.Errorf("state %q is not one of §3's four", c.State)
+	}
+	switch c.GPU.MemoryModel {
+	case "", protocol.MemoryModelDiscrete, protocol.MemoryModelUnified:
+	default:
+		return fmt.Errorf("gpu.memory_model %q is not one of §3's", c.GPU.MemoryModel)
 	}
 	if len(c.Tiers) != 1 || c.Tiers[0] != "open" {
 		return fmt.Errorf("tiers %v — phase 0 serves [open] only (§3)", c.Tiers)

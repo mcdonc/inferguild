@@ -356,7 +356,8 @@ func (p *framePump) recvCapacitySkipStreams(t *testing.T, d time.Duration) *prot
 // the queue: a job crossing the node from idle to busy — and back
 // to idle — emits an advertisement within milliseconds, not on the
 // heartbeat's schedule (pinned slow here, 10s, so a frame inside
-// 500ms can only be the poke).
+// 500ms can only be the poke), and the poked frames carry the
+// crossed depth.
 func TestJobCrossingPokesAdvertisement(t *testing.T) {
 	release := make(chan struct{})
 	sawBusy := make(chan struct{})
@@ -370,11 +371,21 @@ func TestJobCrossingPokesAdvertisement(t *testing.T) {
 		pump := startPump(conn)
 		f.send(conn, jobStartFrame("j_cross"))
 
-		pump.recvCapacity(t, 2*time.Second)                   // the post-welcome ad
-		pump.recvCapacitySkipStreams(t, 500*time.Millisecond) // idle→busy poke
+		pump.recvCapacity(t, 2*time.Second) // the post-welcome ad
+		// The poked frames carry the crossed depth, not the
+		// pre-crossing one: the count is read under the same lock the
+		// crossing detection holds — a counter incremented on the
+		// job's own goroutine would race the poke (review finding 2).
+		busy := pump.recvCapacitySkipStreams(t, 500*time.Millisecond) // idle→busy poke
+		if busy.Queue.Depth != 1 {
+			t.Fatalf("poked frame's queue depth = %d, want 1 — the crossing it exists to deliver", busy.Queue.Depth)
+		}
 		sawBusy <- struct{}{}
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
-		pump.recvCapacitySkipStreams(t, 500*time.Millisecond) // busy→idle poke
+		idle := pump.recvCapacitySkipStreams(t, 500*time.Millisecond) // busy→idle poke
+		if idle.Queue.Depth != 0 {
+			t.Fatalf("poked frame's queue depth = %d, want 0 after the last job finished", idle.Queue.Depth)
+		}
 	})
 	cfg := dialjobConfig(f.url())
 	cfg.Heartbeat = 10 * time.Second // the heartbeat will not fire

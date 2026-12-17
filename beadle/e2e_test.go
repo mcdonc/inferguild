@@ -96,26 +96,20 @@ func startE2E(t *testing.T) *e2eStack {
 	capture := &engineCapture{body: make(chan string, 8)}
 	engineS := httptest.NewServer(capture.wrap(eng.Handler()))
 
-	// main's wiring shape (#21): the supervisor composes the whole
+	// main's wiring shape (#21): the supervisor composes the
 	// advertisement — its own facts plus the GPU probe over the
-	// engine-reported device and the runner's in-flight count. The
-	// resolver closes over the supervisor variable, assigned before
-	// anything runs.
-	var sup *engine.Supervisor
-	runner := jobs.New(jobs.Config{
-		Resolve: func(model string) (string, bool) { return sup.EngineURL(model) },
-		Log:     discardLogger(),
-	})
-	sup = engine.New(engine.Config{
+	// engine-reported device; the session stamps queue.depth per
+	// frame. The resolver order is main's, unclosed over.
+	sup := engine.New(engine.Config{
 		Identity:       e2eIdentity,
 		URL:            engineS.URL,
 		Models:         []engine.ModelSpec{{ID: e2eModel, Parallel: 2}},
 		GPUProbe:       gpu.OS,
-		QueueDepth:     runner.Inflight,
 		HealthInterval: 10 * time.Millisecond,
 		BenchInterval:  time.Hour, // one startup benchmark; the cadence is #16's own test's job
 		Log:            discardLogger(),
 	})
+	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: discardLogger()})
 	d := dial.New(dial.Config{
 		URL:        srv.URL + "/node",
 		NodeID:     e2eNodeID,
@@ -453,9 +447,12 @@ func TestE2ENodeDeathFailsClient(t *testing.T) {
 func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 	s := startE2E(t)
 
-	// The stored frame at rest.
+	// The stored frame at rest. The first frame can take seconds on a
+	// dev box — gpu.OS's one-time label measurement (system_profiler
+	// on a mac) — so the bound is generous; CI's Linux probes are
+	// instant.
 	var frame *protocol.Capacity
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if n, ok := s.hub.Get(e2eNodeID); ok && n.Capacity != nil {
 			frame = n.Capacity
@@ -467,14 +464,14 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 		t.Fatal("the registry never stored a capacity frame")
 	}
 	// The mock engine reports a cpu device in /health; the probe
-	// prefers it — gpu.OS labels the rest per platform, and VRAM is
-	// only asserted non-negative: whatever the host measures (or
-	// nothing) is honest.
+	// prefers it — and, the engine having claimed its hardware, the
+	// OS's VRAM is not sent: the numbers describe silicon the engine
+	// did not claim. Deterministic on every host, GPU-bearing or not.
 	if frame.GPU.Name != "cpu" || frame.GPU.Backend != "cpu" {
 		t.Errorf("gpu = %+v, want the mock's reported cpu device", frame.GPU)
 	}
-	if frame.GPU.VRAMTotalMB < 0 || frame.GPU.VRAMFreeMB < 0 {
-		t.Errorf("gpu vram = %d/%d, negative", frame.GPU.VRAMTotalMB, frame.GPU.VRAMFreeMB)
+	if frame.GPU.VRAMTotalMB != 0 || frame.GPU.VRAMFreeMB != 0 {
+		t.Errorf("gpu vram = %d/%d, want 0/0 — the engine claimed its hardware", frame.GPU.VRAMTotalMB, frame.GPU.VRAMFreeMB)
 	}
 	if got := frame.GPU.EffectiveMemoryModel(); got != protocol.MemoryModelDiscrete && got != protocol.MemoryModelUnified {
 		t.Errorf("memory model = %q, not one of §3's", got)

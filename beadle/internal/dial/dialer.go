@@ -50,14 +50,17 @@ const maxHeartbeatS = 86400
 //
 // Capacity supplies the advertisement content: called once
 // immediately after welcome, then on every heartbeat tick and on
-// every Notify poke, from the session's capacity goroutine alone.
-// Required — §1.3 sends capacity on every heartbeat and on change,
-// so a dialer with nothing to advertise is a misconfiguration, and
-// Run says so instead of inventing content. Beadle main wires the
+// every Notify poke, from the session's capacity goroutine (plus
+// one immediate call from drainWatch's flip, §1.5). Required —
+// §1.3 sends capacity on every heartbeat and on change, so a
+// dialer with nothing to advertise is a misconfiguration, and Run
+// says so instead of inventing content. Beadle main wires the
 // engine supervisor's snapshot, which composes the supervisor's
-// own facts with the GPU probe and the job queue's counter (#21).
-// The frame it returns is §3-validated before it goes on the wire;
-// a nil return skips that one advertisement with a log line.
+// own facts with the GPU probe (#21). The frame it returns is
+// §3-validated before it goes on the wire; a nil return skips
+// that one advertisement with a log line. The session stamps
+// queue.depth itself — the live job count lives where the session
+// can read it under one lock.
 //
 // Heartbeat overrides welcome.heartbeat_s when positive. The wire
 // value is whole seconds — right for production, useless for tests,
@@ -90,7 +93,7 @@ type Config struct {
 	Token            string                    // phase-0 manual token (§2)
 	Credentials      Credentials               // node identity; nil = NodeID/Token pair
 	Daemon           protocol.DaemonReport     // hello's inventory
-	Capacity         func() *protocol.Capacity // advertisement content; default stub
+	Capacity         func() *protocol.Capacity // advertisement content; required — Run errors without it
 	Jobs             func(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message))
 	OnLinkPending    func(code, url string)            // display the §2 approval URL
 	LinkPollInterval time.Duration                     // §2 poll cadence; default 2s

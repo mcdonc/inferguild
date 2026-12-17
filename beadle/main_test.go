@@ -15,6 +15,7 @@ import (
 
 	"github.com/mcdonc/inferguild/beadle/internal/dial"
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/protocol"
@@ -75,6 +76,7 @@ func TestEndToEndWiring(t *testing.T) {
 		Identity:       e2eIdentity,
 		URL:            mockSrv.URL,
 		Models:         []engine.ModelSpec{{ID: "mock-8b-q4", Parallel: 2}},
+		GPUProbe:       gpu.OS, // main's wiring: the probe seam is installed, not defaulted
 		HealthInterval: 20 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
 		RequestTimeout: 2 * time.Second,

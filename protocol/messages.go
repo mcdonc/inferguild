@@ -51,6 +51,13 @@ const (
 	MemoryModelUnified  = "unified"
 )
 
+// MaxFrameBytes is the guild's own frame limit (1 MiB): one
+// message, any direction, is at most this many bytes on the wire.
+// The hub's default read limit, the job events' decode cap, and the
+// dialer's advertisement budget all carry this number — one
+// constant so they cannot drift apart.
+const MaxFrameBytes = 1 << 20
+
 // Error codes (PROTOCOL.md §7). Session-level errors close the
 // connection; job-level errors fail that job only.
 const (

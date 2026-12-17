@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/mcdonc/inferguild/beadle/internal/jobs"
 	"github.com/mcdonc/inferguild/internal/mockengine"
@@ -294,62 +293,5 @@ func TestRunAgainstMockengine(t *testing.T) {
 	}
 	if done == nil || done.FinishReason != "stop" || done.UsageReport.OutputTokens == 0 {
 		t.Fatalf("done %+v", done)
-	}
-}
-
-// TestInflightCountsExecutingJobs pins the counter behind §3's
-// queue.depth: zero at rest, one while a job executes (a blocked
-// engine holds it open), back to zero when the job ends — and the
-// resolve-failure path counts too, since the queue's depth is
-// honest about work that arrives and fails.
-func TestInflightCountsExecutingJobs(t *testing.T) {
-	release := make(chan struct{})
-	_, srv := startCaptureEngine(t, func(w http.ResponseWriter, _ *http.Request) {
-		<-release
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"one\"}}]}\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	})
-	r := runner(srv.URL)
-	if r.Inflight() != 0 {
-		t.Fatalf("inflight = %d, want 0 at rest", r.Inflight())
-	}
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for _, m := range collect(context.Background(), r, testJobStart()) {
-			_ = m
-		}
-	}()
-	pollInflight(t, r, 1)
-	close(release)
-	<-done
-	pollInflight(t, r, 0)
-}
-
-// pollInflight waits for the runner's in-flight count to reach want.
-func pollInflight(t *testing.T, r *jobs.Runner, want int) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if r.Inflight() == want {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("inflight = %d, want %d", r.Inflight(), want)
-}
-
-// TestInflightCountsFailedJobs pins the reject path: a model with
-// no engine endpoint still occupies the queue for the length of its
-// attempt — the attempt is short, so the pin is that the counter
-// returns to zero and never goes negative.
-func TestInflightCountsFailedJobs(t *testing.T) {
-	r := jobs.New(jobs.Config{Resolve: func(string) (string, bool) { return "", false }})
-	for range collect(context.Background(), r, testJobStart()) {
-	}
-	if r.Inflight() != 0 {
-		t.Errorf("inflight = %d, want 0 after a failed job", r.Inflight())
 	}
 }

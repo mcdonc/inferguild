@@ -66,10 +66,18 @@ func urlConfig(url string) engine.Config {
 		Identity:       "mock-engine b0",
 		URL:            url,
 		Models:         []engine.ModelSpec{{ID: testModel, Parallel: 2}},
+		GPUProbe:       testProbe,
 		HealthInterval: 15 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
 		RequestTimeout: 2 * time.Second,
 	}
+}
+
+// testProbe is the tests' stand-in for main's gpu.OS: it forwards
+// the engine's reported device and fixes the memory model discrete
+// — deterministic on every host, the same merge shape.
+func testProbe(dev gpu.Device) protocol.GPUReport {
+	return protocol.GPUReport{Name: dev.Name, Backend: dev.Backend, MemoryModel: protocol.MemoryModelDiscrete}
 }
 
 // runSupervisor runs s until the test ends, returning a stop that
@@ -131,15 +139,15 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	if rate := c.Bench[testModel+"_tok_s"]; rate <= 0 {
 		t.Errorf("bench[%s_tok_s] = %v, want a measured rate", testModel, rate)
 	}
-	// The mock engine reports a cpu device in /health; with no
-	// probe injected that report is the whole GPU object — the
-	// honest floor (no memory model = discrete, §3's N−1 rule;
-	// zero VRAM).
+	// The mock engine reports a cpu device in /health; the probe
+	// forwards it — the honest dev label (gpu.OS does the same
+	// merge, with the platform's memory model where the tests fix
+	// discrete).
 	if c.GPU.Name != "cpu" || c.GPU.Backend != "cpu" {
 		t.Errorf("GPU = %+v, want the mock's cpu device", c.GPU)
 	}
-	if got := c.GPU.EffectiveMemoryModel(); got != protocol.MemoryModelDiscrete {
-		t.Errorf("memory model = %q, want discrete (absent, the N−1 rule)", got)
+	if c.GPU.MemoryModel != protocol.MemoryModelDiscrete {
+		t.Errorf("memory model = %q, want discrete (the probe's platform shape)", c.GPU.MemoryModel)
 	}
 	if c.Queue.Depth != 0 || len(c.Tiers) != 1 || c.Tiers[0] != "open" {
 		t.Errorf("queue/tiers = %+v/%v, want 0/[open]", c.Queue, c.Tiers)
@@ -287,14 +295,17 @@ func TestConfigErrors(t *testing.T) {
 		Identity: "x",
 		Command:  []string{"/bin/llama-server"},
 		Models:   []engine.ModelSpec{{ID: "m", Path: "/m.gguf", Port: 8101, Parallel: 1}},
+		GPUProbe: testProbe,
 	}
 	url := engine.Config{
 		Identity: "x",
 		URL:      "http://127.0.0.1:1",
 		Models:   []engine.ModelSpec{{ID: "m", Parallel: 1}},
+		GPUProbe: testProbe,
 	}
 	for name, mutate := range map[string]func(*engine.Config){
 		"no identity":             func(c *engine.Config) { c.Identity = "" },
+		"no gpu probe":            func(c *engine.Config) { c.GPUProbe = nil },
 		"neither url nor command": func(c *engine.Config) { c.URL, c.Command = "", nil },
 		"url and command both":    func(c *engine.Config) { c.URL, c.Command = "http://x", []string{"bin"} },
 		"no models":               func(c *engine.Config) { c.Models = nil },
@@ -437,17 +448,4 @@ func TestGPUProbeInjected(t *testing.T) {
 			c.GPU.VRAMTotalMB, c.GPU.VRAMFreeMB)
 	}
 	stop()
-}
-
-// TestQueueDepthInjected pins the queue half: the advertisement
-// carries whatever the job path's counter says, without waiting for
-// the probe loops (the composition is not health-gated).
-func TestQueueDepthInjected(t *testing.T) {
-	_, srv := startMock(t, nil)
-	cfg := urlConfig(srv.URL)
-	cfg.QueueDepth = func() int { return 3 }
-	s := engine.New(cfg) // no Run: the counter is read per frame
-	if c := s.Capacity(); c.Queue.Depth != 3 {
-		t.Errorf("queue depth = %d, want 3", c.Queue.Depth)
-	}
 }

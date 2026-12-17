@@ -79,27 +79,20 @@ func main() {
 	}
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	// The job half (§5) and the advertisement's sources (#21), wired
-	// together: each job.start resolves its model to the engine
-	// endpoint serving it — the supervisor's map — and its answer
-	// becomes guild stream events; the runner's in-flight count
-	// becomes the advertisement's queue.depth. The two constructions
-	// reference each other, so the resolver closes over the
-	// supervisor variable — assigned before anything runs.
-	var sup *engine.Supervisor
-	runner := jobs.New(jobs.Config{
-		Resolve: func(model string) (string, bool) { return sup.EngineURL(model) },
-		Log:     log,
+	sup := engine.New(engine.Config{
+		Identity: engCfg.Identity,
+		URL:      engCfg.URL,
+		Command:  engCfg.Command,
+		Models:   engCfg.Models,
+		GPUProbe: gpu.OS, // §3's gpu object: engine device, OS label, honest VRAM
+		Log:      log,
 	})
-	sup = engine.New(engine.Config{
-		Identity:   engCfg.Identity,
-		URL:        engCfg.URL,
-		Command:    engCfg.Command,
-		Models:     engCfg.Models,
-		GPUProbe:   gpu.OS,          // §3's gpu object: engine device, OS label, honest VRAM
-		QueueDepth: runner.Inflight, // §3's queue.depth: the job path's counter
-		Log:        log,
-	})
+	// The job half (§5): each job.start resolves its model to the
+	// engine endpoint serving it — the supervisor's map — and its
+	// answer becomes guild stream events. The advertisement's
+	// queue.depth is the session's live job count, stamped per
+	// frame where the count lives (dial.session).
+	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: log})
 	cfg := dial.Config{
 		URL:         *guildhallURL,
 		NodeID:      *nodeID,

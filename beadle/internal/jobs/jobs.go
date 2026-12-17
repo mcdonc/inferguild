@@ -21,15 +21,15 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/mcdonc/inferguild/protocol"
 )
 
 // maxEvent bounds one SSE line: a content chunk carries at most a
-// few hundred tokens, and 1 MiB matches the guild's own frame limit.
-const maxEvent = 1 << 20
+// few hundred tokens, and 1 MiB is the guild's own frame limit
+// (protocol.MaxFrameBytes).
+const maxEvent = protocol.MaxFrameBytes
 
 // Config tunes a Runner. The zero value is completed in New.
 type Config struct {
@@ -50,11 +50,6 @@ type Config struct {
 type Runner struct {
 	cfg Config
 	log *slog.Logger
-	// inflight counts jobs executing now — the advertisement's
-	// queue.depth (§3). The dialer calls Run on its own goroutine,
-	// so the counter is atomic and read from the dialer's capacity
-	// goroutine.
-	inflight atomic.Int64
 }
 
 // New builds a Runner, completing cfg's zero fields.
@@ -71,14 +66,6 @@ func New(cfg Config) *Runner {
 	return &Runner{cfg: cfg, log: cfg.Log}
 }
 
-// Inflight reports how many jobs are executing now — §3's
-// queue.depth, the number the beadle's advertisement carries. Main
-// installs it as the supervisor's QueueDepth seam; the dialer's
-// capacity goroutine is the reader.
-func (r *Runner) Inflight() int {
-	return int(r.inflight.Load())
-}
-
 // Run executes one job against the engine and emits its stream
 // events: stream.delta per engine delta (text, reasoning, tool-call
 // fragments), then exactly one terminal — stream.done after [DONE],
@@ -91,11 +78,6 @@ func (r *Runner) Inflight() int {
 // job.cancel's §5 discipline (a cancelled job needs neither done nor
 // error).
 func (r *Runner) Run(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message)) {
-	// In-flight for the whole attempt, reject paths included: the
-	// queue's depth is honest about work that arrives and fails,
-	// not only work that streams.
-	r.inflight.Add(1)
-	defer r.inflight.Add(-1)
 	r.log.Debug("job started", "job", job.Job, "model", job.Model)
 	baseURL, ok := r.cfg.Resolve(job.Model)
 	if !ok {

@@ -7,8 +7,10 @@
 //
 //   - The engine's own device report wins for name and backend
 //     where it offers one (the mock engine reports a cpu device;
-//     real llama-server offers no report yet). The OS probe labels
-//     only where the engine is silent.
+//     real llama-server offers no report yet). When the engine
+//     claims its hardware, the OS's VRAM numbers are not sent —
+//     they were measured on silicon the engine did not claim —
+//     and the OS probe labels only where the engine is silent.
 //   - The memory model comes from platform shape: unified on Apple
 //     (§3: the OS grants the GPU a share of system memory),
 //     discrete elsewhere. A unified node always sends the field.
@@ -124,16 +126,21 @@ func newProbe(src sources) *osProbe {
 	return &osProbe{src: src}
 }
 
-// probe merges the cached OS label, the engine's device report, and
-// the per-call VRAM source into one §3 gpu object.
+// probe merges the cached OS label, the engine's device report,
+// and the per-call VRAM source into one §3 gpu object. When the
+// engine reports a device, that report is the whole label: name
+// and backend as the engine runs them, VRAM zero — the OS's
+// numbers were measured on silicon the engine did not claim, and
+// an unknown is zero, never a guess.
 func (p *osProbe) probe(dev Device) protocol.GPUReport {
 	p.once.Do(p.measure)
 	r := p.label
-	if dev.Name != "" {
-		r.Name = dev.Name
-	}
-	if dev.Backend != "" {
-		r.Backend = dev.Backend
+	if dev.Name != "" || dev.Backend != "" {
+		// The engine claimed its hardware: its report wins, and the
+		// OS's VRAM (other silicon — the dev-only shape) is not sent.
+		r.Name, r.Backend = dev.Name, dev.Backend
+		r.VRAMTotalMB, r.VRAMFreeMB = 0, 0
+		return r
 	}
 	if p.vram != nil {
 		// A source that stops answering reads as zero — absent

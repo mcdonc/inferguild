@@ -117,15 +117,12 @@ type Config struct {
 	// with the device the engine reported about itself (the mock
 	// reports a cpu device; real llama-server reports none yet).
 	// Injected per the house pattern: main installs gpu.OS, tests
-	// install fixed reports. nil means the engine-reported device
-	// alone — no memory model (absent = discrete, §3's N−1 rule),
-	// zero VRAM — the honest floor.
+	// install fixed reports. Required (Run's validate rejects its
+	// absence): without a probe the memory model is absent, which
+	// reads as discrete through §3's N−1 rule — wrong on a unified
+	// node, and §3 says a unified node MUST send the field. The
+	// same rule the dialer applies to a missing Capacity source.
 	GPUProbe gpu.Probe
-
-	// QueueDepth reports in-flight jobs for the advertisement's
-	// queue.depth (§3). Main installs the job runner's counter;
-	// nil reports 0 — the dialer-wired-alone floor.
-	QueueDepth func() int
 
 	HealthInterval    time.Duration // between health probes; default 5s
 	BenchInterval     time.Duration // between self-benchmarks; default 10m
@@ -181,6 +178,9 @@ func (c *Config) setDefaults() {
 func (c *Config) validate() error {
 	if c.Identity == "" {
 		return errors.New("engine: no identity configured (hello.daemon.engine must be honest, not empty)")
+	}
+	if c.GPUProbe == nil {
+		return errors.New("engine: no GPU probe configured (§3: the gpu object is required, and only the probe knows the memory model)")
 	}
 	if c.URL == "" && len(c.Command) == 0 {
 		return errors.New("engine: neither url nor command configured")
@@ -598,10 +598,13 @@ func (s *Supervisor) recompute(contentChanged bool) {
 // Capacity builds the advertisement the dialer sends: the
 // supervisor's honest facts — state, models with slots, the
 // benchmark rate — plus the GPU label from Config.GPUProbe over
-// the engine-reported device, and the queue depth from
-// Config.QueueDepth (issue #21: the umbrella's honest values,
-// replacing the stubs #16 shipped). Called from the dialer's
-// capacity goroutine; safe against the loops.
+// the engine-reported device (issue #21: the umbrella's honest
+// values, replacing the stubs #16 shipped). Queue.depth is the
+// one field the dialer's session stamps per frame — it owns the
+// job book the count and the idle↔busy crossing share, so a
+// crossing-poked frame can never carry the pre-crossing depth
+// (session.advertise). Called from the dialer's capacity
+// goroutine; safe against the loops.
 func (s *Supervisor) Capacity() *protocol.Capacity {
 	s.mu.Lock()
 	state := s.state
@@ -616,17 +619,13 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 	// The probe runs outside the supervisor lock: a first measure
 	// can run seconds of OS labeling commands, and the health loop
 	// must not wait on it.
-	// GPU without a probe: the engine-reported device alone — no
-	// memory model (absent = discrete, §3's N−1 rule), zero VRAM.
-	// With one, the probe owns the whole object: it already prefers
-	// the engine's device for name and backend.
+	//
+	// The nil-probe branch is unreachable through Run (validate
+	// requires a probe); it exists for direct Capacity() calls in
+	// tests: the engine-reported device alone, zero VRAM.
 	gpuReport := protocol.GPUReport{Name: device.Name, Backend: device.Backend}
 	if s.cfg.GPUProbe != nil {
 		gpuReport = s.cfg.GPUProbe(device)
-	}
-	queue := 0
-	if s.cfg.QueueDepth != nil {
-		queue = s.cfg.QueueDepth()
 	}
 	return &protocol.Capacity{
 		State: state,
@@ -636,8 +635,10 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 		// verifies weights; an empty digest reads as unverified,
 		// which today is the truth.
 		Models: models,
-		Queue:  protocol.QueueReport{Depth: queue},
-		Tiers:  []string{"open"}, // phase 0: every node serves open only
+		// Queue.depth is stamped by the dialer's session (see the
+		// method doc); the supervisor has no queue of its own.
+		Queue: protocol.QueueReport{},
+		Tiers: []string{"open"}, // phase 0: every node serves open only
 	}
 }
 
