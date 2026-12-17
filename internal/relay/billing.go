@@ -113,19 +113,28 @@ func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq prot
 	return true
 }
 
-// postSpend is #34's posting — the first journal entry the ledger
-// ever writes. At every terminal path the metering row's count is
-// priced and posted as one double entry: debit the requesting
-// member, credit the serving node's member from identity's
-// node→member binding (#20). Both legs carry the metered amount,
-// naive on purpose — delivery-based amounts and self-dealing
-// denial are the credit-rules issue's honesty pass over this same
-// path. A node with no binding (or no identity store) self-deals:
-// debit and credit as the same account, the entry kept for audit,
-// the balance unchanged. A zero cost posts nothing — a free model
-// bills no groats, and the metering row is that job's record. The
-// post never refuses: a job that was served and metered is paid
-// for, so a failed append is loud in the log and nothing else.
+// postSpend is the terminal posting (#34, its credit rules
+// refined by #35): the metering row's count is priced and posted
+// as one double entry — debit the requesting member, credit the
+// serving node's member from identity's node→member binding
+// (#20). The credit leg obeys PROTOCOL §6. Its amount is the
+// delivered count — the same number the debit bills, from the
+// same row: a stream abandoned mid-way earns half, a connection
+// that dies mid-stream earns what had been delivered, and the
+// node's usage_report is never an input (it stays in the row,
+// audit data for the plausibility check). The prompt half rides
+// both legs too, by the issue's definition — the number the debit
+// bills — not §6's strictest reading (output only). When the
+// binding names the requesting member itself, both legs post to that one
+// account: the usage is metered and journaled, the balance is
+// unchanged — work served to yourself earns nothing, and the
+// zero-sum invariant holds by construction. A node with no
+// binding (or no identity store) posts the same self-dealt shape:
+// the entry kept for audit, the balance unchanged. A zero cost
+// posts nothing — a free model bills no groats, and the metering
+// row is that job's record. The post never refuses: a job that
+// was served and metered is paid for, so a failed append is loud
+// in the log and nothing else.
 func (r *Relay) postSpend(j *job, tokens int64) {
 	if r.led == nil || r.cfg.Billing == nil {
 		return

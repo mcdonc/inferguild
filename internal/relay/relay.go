@@ -90,10 +90,11 @@ type Config struct {
 
 	// Identity is the node→member binding the spend's credit leg
 	// reads (#20): the serving node's member is the counterparty
-	// credited at stream end. nil, or a node with no binding: the
-	// entry self-deals — the requesting member both debited and
-	// credited, the entry kept for audit, the balance unchanged
-	// (the credit-rules issue adds the denial).
+	// credited at stream end. A binding that names the requesting
+	// member is the self-dealing case (#35): both legs post to that
+	// one account, metered, net zero. nil, or a node with no
+	// binding: the same self-dealt shape — the entry kept for
+	// audit, the balance unchanged.
 	Identity identity.Store
 
 	// Billing is #34's price seam — the rate table, the floor

@@ -190,16 +190,17 @@ func usageOf(prompt, output int64) Usage {
 // the node finished. Called after the client's answer, on the
 // answer's goroutine — streaming answers are flushed per chunk
 // before this runs, and the buffered body's flush lands after the
-// insert: the cost of one row, and the journal writers that follow
-// (#34–#36) must keep the store's write path as short. Every
+// insert: the cost of one row plus one journal entry (#34's
+// posting, #35's credit rules), and the writer that follows (#36)
+// must keep the store's write path as short. Every
 // terminal path lands here. The exceptions: a job.reject that
 // reroutes (nothing was delivered — the next attempt's job carries
 // its own row; a request whose every attempt rejected fails having
 // delivered nothing, and writes no row either) and a dispatch
 // failure (the node never saw the job). A
 // nil store keeps the client answered and the row unwritten: the
-// ledger is optional until its writers grow (#34–#36 read this
-// row).
+// ledger is optional until its writers grow (#36's plausibility
+// check reads this row's node report).
 func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	if r.led == nil {
 		return
