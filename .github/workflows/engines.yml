@@ -47,7 +47,26 @@ jobs:
       # kept as a comment for readability (ci.yml convention).
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
+      # The runner's stock ~20-25 GB free disk is not enough for the
+      # engine closures (the first lane runs died out of space, 2 MB
+      # free mid-libcublas on the CUDA job). Nothing but Nix purges
+      # the preinstalled software the lane never uses and pools the
+      # disk into a compressed Btrfs /nix (~120 GiB on Linux, more on
+      # macOS). witness-carnage forces the purge to finish before the
+      # build starts — the background mode let the build outrun the
+      # reclaim, which is exactly the failure this fixes. Pinned by
+      # commit SHA like every other action here.
+      - uses: wimpysworld/nothing-but-nix@b2574ec1cf1462bee0a34de0fb6ff11ad3c43cb2 # v12
+        with:
+          hatchet-protocol: cleave
+          witness-carnage: true
+
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+        with:
+          # Derivation builds on the reclaimed volume, not the small
+          # system tmp.
+          extra_nix_config: |
+            build-dir = /nix/build
 
       - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
         with:
@@ -167,19 +186,19 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      # The CUDA toolchain closure does not fit the runner's stock
-      # ~20 GB free disk (the first lane run died at 2 MB free, mid
-      # libcublas). Reclaim the preinstalled SDKs the lane never
-      # touches before Nix installs anything.
-      - name: Free disk space for the CUDA closure
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
-            /usr/local/share/boost /opt/az /usr/local/share/az 2>/dev/null || true
-          sudo docker image prune -af >/dev/null 2>&1 || true
-          df -h /
+      # Same treatment as verify-linux, with more force: the CUDA
+      # closure is the one that ran the stock runner out of disk. The
+      # CUDA toolchain plus cublas/cudart and the build dir needs tens
+      # of GB — cleave's ~120 GiB /nix (zstd-compressed) holds it.
+      - uses: wimpysworld/nothing-but-nix@b2574ec1cf1462bee0a34de0fb6ff11ad3c43cb2 # v12
+        with:
+          hatchet-protocol: cleave
+          witness-carnage: true
 
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+        with:
+          extra_nix_config: |
+            build-dir = /nix/build
 
       - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
         with:
@@ -236,6 +255,16 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      # The macOS lane needs the same headroom: cleave strips the
+      # extra Xcodes, the simulators, and the caches (~224-269 GiB
+      # free on current runners) so the Metal build and its closure
+      # fit. The Command Line Tools survive, so git and checkout
+      # keep working.
+      - uses: wimpysworld/nothing-but-nix@b2574ec1cf1462bee0a34de0fb6ff11ad3c43cb2 # v12
+        with:
+          hatchet-protocol: cleave
+          witness-carnage: true
 
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 

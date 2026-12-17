@@ -192,6 +192,15 @@ comes from the public caches; only the pinned llama.cpp builds are
 cold). With the secret in place, a second run is fast: same pins,
 same hashes, cache hits, no rebuild.
 
+Disk: the runner's stock ~20-25 GB free space cannot hold the CUDA
+closure, so every verify job starts with
+[wimpysworld/nothing-but-nix](https://github.com/wimpysworld/nothing-but-nix)
+(`cleave`, synchronous purge, pinned by commit). It removes the
+preinstalled software the lane never uses and pools the disk into a
+compressed Btrfs `/nix` — about 120 GiB on the Linux runners, more
+on macOS. Nix's `build-dir` points at the reclaimed volume on
+Linux, so the builds themselves land there too.
+
 ## What this is not yet
 
 The beadle consumes none of this directly. Fetching backend bundles
