@@ -218,9 +218,10 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	}
 	if err := r.led.InsertMetered(m); err != nil {
 		// The row is the audit foundation — a missing row is loud,
-		// never silent. The store refuses a second row for the same
-		// job, so a double-post on the terminal paths is caught
-		// here, not absorbed.
+		// never silent. A double-post on a terminal path refuses
+		// here, at the row's job key, and the append below refuses
+		// again at the journal's per-job index: the billing writes
+		// are idempotent, never absorbed.
 		r.log.Error("metering row not written", "job", j.id, "node", j.nodeID,
 			"prompt", j.meter.prompt, "output", m.Output, "err", err)
 	}

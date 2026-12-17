@@ -199,6 +199,30 @@ func TestAppendRefusesMalformedEntries(t *testing.T) {
 	}
 }
 
+// TestAppendRefusesSecondEntryForJob pins the journal's per-job
+// idempotency (#34): the relay's terminal funnel is single-shot per
+// job, and a double-post must refuse — the entry is the billing
+// record, and a second one for the same job would double-bill.
+// Entries without a job are exempt: the index is partial, and
+// manual adjustments carry no job.
+func TestAppendRefusesSecondEntryForJob(t *testing.T) {
+	s := openStore(t)
+	for _, m := range []string{"alice", "bob"} {
+		if err := s.EnsureMember(m); err != nil {
+			t.Fatalf("EnsureMember %s: %v", m, err)
+		}
+	}
+	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 1, Kind: "spend", Job: "j1"}); err != nil {
+		t.Fatalf("first append: %v", err)
+	}
+	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 1, Kind: "spend", Job: "j1"}); err == nil {
+		t.Fatal("second append for the same job: want refusal, got nil")
+	}
+	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 1, Kind: "void"}); err != nil {
+		t.Fatalf("jobless append: %v", err)
+	}
+}
+
 // TestRandomizedProjectionEqualsReplay is issue #32's headline pin:
 // after a randomized entry sequence, the SQL projection (Balance)
 // and the from-scratch replay agree to the groat — and the replay

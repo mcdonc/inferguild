@@ -2,6 +2,7 @@ package relay
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -35,11 +36,17 @@ func (b *Billing) rate(model string) int64 {
 // cost prices a delivered count at the model's rate: count ×
 // groats-per-K, rounded up — a nonzero delivery at a nonzero rate
 // always costs at least one grot. A zero rate (a free model) or a
-// zero count prices at zero.
+// zero count prices at zero. A product the integer type cannot
+// hold prices at the ceiling, never at a wrapped negative: the
+// client's max_tokens is unvalidated upstream, and a wrapped
+// estimate would wave an unpriceable worst case through the gate.
 func (b *Billing) cost(model string, tokens int64) int64 {
 	r := b.rate(model)
 	if r <= 0 || tokens <= 0 {
 		return 0
+	}
+	if tokens > (math.MaxInt64-999)/r {
+		return math.MaxInt64
 	}
 	return (tokens*r + 999) / 1000
 }
@@ -79,11 +86,21 @@ func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq prot
 		return true
 	}
 	floor := r.cfg.Billing.FloorDefault
-	if f, ok, ferr := r.led.Floor(member); ferr == nil && ok {
+	if f, ok, ferr := r.led.Floor(member); ferr != nil {
+		// The same posture as the balance read: fail open, loud — a
+		// store that cannot say the moot's number falls back to the
+		// founder's default, in the log, not silently.
+		r.log.Error("floor unread; config default in force",
+			"member", member, "err", ferr)
+	} else if ok {
 		floor = f
 	}
 	est := r.cfg.Billing.estimate(model, creq)
-	if bal-est < floor {
+	// bal < floor + est, not bal − est < floor: est is non-negative
+	// and clamped below the ceiling, and the ledger's floors are ≤ 0,
+	// so the sum cannot wrap — the comparison never overflows on
+	// either side, whatever the client sent.
+	if bal < floor+est {
 		writeHTTPError(w, http.StatusPaymentRequired, "insufficient_quota", "below_floor",
 			fmt.Sprintf("member %s: balance %d groats minus worst-case %d groats for model %s is below your floor of %d groats",
 				member, bal, est, model, floor))
@@ -119,7 +136,13 @@ func (r *Relay) postSpend(j *job, tokens int64) {
 			credit = m
 		}
 	}
-	for _, m := range []string{j.member, credit} {
+	// Both accounts must exist for the append's foreign keys; a
+	// self-dealt entry needs one.
+	parts := []string{j.member}
+	if credit != j.member {
+		parts = append(parts, credit)
+	}
+	for _, m := range parts {
 		if err := r.led.EnsureMember(m); err != nil {
 			r.log.Error("spend entry not written: member ensure failed",
 				"job", j.id, "member", m, "err", err)

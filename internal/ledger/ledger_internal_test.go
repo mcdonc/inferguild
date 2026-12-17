@@ -215,7 +215,8 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 		go func(g int) {
 			defer wg.Done()
 			for i := 0; i < each; i++ {
-				e := Entry{Groats: 1, Kind: "spend", Job: "j", Node: "n_1", Model: "m1"}
+				e := Entry{Groats: 1, Kind: "spend",
+					Job: fmt.Sprintf("j_%d_%d", g, i), Node: "n_1", Model: "m1"}
 				if g%2 == 0 {
 					e.Debit, e.Credit = "alice", "bob"
 				} else {

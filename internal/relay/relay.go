@@ -151,9 +151,10 @@ func New(cfg Config) *Relay {
 	}
 	// A non-positive worst-case budget would price an absent
 	// max_tokens at zero — the exact dodge the estimate exists to
-	// close — so a misconfigured one is replaced, not honored.
+	// close — so a misconfigured one is replaced, not honored. The
+	// substitute is the shipped -max-tokens default.
 	if cfg.Billing != nil && cfg.Billing.MaxTokens <= 0 {
-		cfg.Billing.MaxTokens = 1024
+		cfg.Billing.MaxTokens = 2048
 	}
 	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log, jobs: make(map[string]*job)}
 	cfg.Hub.Attach(r.onFrame, r.onNodeDown)

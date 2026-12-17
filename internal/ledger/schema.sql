@@ -46,6 +46,15 @@ CREATE TABLE IF NOT EXISTS journal (
     model  TEXT NOT NULL DEFAULT ''
 );
 
+-- One entry per job, when the entry carries one: the relay's
+-- terminal funnel is the only writer (#34), and a second post for
+-- the same job — a refactor that reaches a terminal path twice,
+-- a race — must refuse instead of double-billing. Entries without
+-- a job (manual adjustments, later) are exempt.
+
+CREATE UNIQUE INDEX IF NOT EXISTS journal_job
+ON journal(job) WHERE job <> '';
+
 CREATE TRIGGER IF NOT EXISTS journal_no_update
 BEFORE UPDATE ON journal
 BEGIN

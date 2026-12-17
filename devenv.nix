@@ -48,7 +48,9 @@
   # The dev fixture binds both dev nodes to the `beadle` member
   # (the tokens file's entry-object shape) so the credit leg has a
   # counterparty in the loop; the floor and rate defaults are
-  # guildhall's -floor and -rate flags.
+  # guildhall's -floor and -rate flags. The dev member's balance
+  # only descends — when it hits the floor, delete dev/ledger.db
+  # to start the tab over.
   processes = {
     guildhall.exec = ''
       exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json -ledger dev/ledger.db

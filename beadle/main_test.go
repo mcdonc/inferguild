@@ -279,6 +279,21 @@ func TestLoadToken(t *testing.T) {
 		t.Errorf("got token %q, want ntok_b", got)
 	}
 
+	// The entry-object shape — the guildhall's rewrite format, the
+	// shape the dev fixture carries — reads too: one tokens file
+	// serves both sides of the dial, whatever its shape.
+	rich := filepath.Join(dir, "rich.json")
+	if err := os.WriteFile(rich, []byte(`{"n_1": {"token": "ntok_rich", "member": "op"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = loadToken(rich, "n_1")
+	if err != nil {
+		t.Fatalf("rich file: %v", err)
+	}
+	if got != "ntok_rich" {
+		t.Errorf("rich file: got token %q, want ntok_rich", got)
+	}
+
 	for name, tc := range map[string]struct {
 		body   string
 		nodeID string

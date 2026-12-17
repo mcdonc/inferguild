@@ -55,8 +55,8 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain http/ws in dev; TLS is a later subissue)")
 	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token or {token, member}; link.granted mints into it — 0600)")
 	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33) and spend entries (#34))")
-	rate := flag.Int64("rate", 1, "groats per 1,000 tokens — the default rate for every model (per-model rates arrive with the Book of Rates)")
-	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the moot's number, curated by the founder in phase 0")
+	rate := flag.Int64("rate", 1, "groats per 1,000 tokens — the default rate for every model (0: the guild is free, rows but no entries; per-model rates arrive with the Book of Rates)")
+	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the moot's number, curated by the founder in phase 0; ≤ 0")
 	maxTokens := flag.Int("max-tokens", 2048, "worst-case tokens a request that omits max_tokens is priced at in the floor check")
 	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
@@ -65,6 +65,10 @@ func main() {
 	if *showVersion {
 		fmt.Println("guildhall", version)
 		return
+	}
+	if err := validateBillingFlags(*floor, *rate); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		os.Exit(2)
 	}
 	if *tokensPath == "" {
 		fmt.Fprintln(os.Stderr, "guildhall: -tokens is required (phase-0 manual minting or linking target, PROTOCOL.md §2)")
@@ -154,6 +158,20 @@ func main() {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", serveErr)
 		os.Exit(1)
 	}
+}
+
+// validateBillingFlags refuses the misconfigurations a floor or a
+// rate cannot mean: a positive floor is a minimum balance, not a
+// limit, and would 402 every member at balance zero forever; a
+// negative rate would pay members to spend.
+func validateBillingFlags(floor, rate int64) error {
+	if floor > 0 {
+		return fmt.Errorf("-floor is how negative a balance may go (−100, not 100) — it must be ≤ 0")
+	}
+	if rate < 0 {
+		return fmt.Errorf("-rate cannot be negative — a negative rate would pay members to spend")
+	}
+	return nil
 }
 
 // openLedger opens the store at path when one is named and seeds

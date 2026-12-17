@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -428,18 +427,16 @@ func TestGateIsNotALock(t *testing.T) {
 	// The node holds both streams open until both job.starts have
 	// arrived — both pre-flight checks ran at balance 0 — then
 	// answers both, so both debits land.
-	release := make(chan struct{})
-	var started atomic.Int32
 	go func() {
 		var jobs []string
-		released := false
+		answered := false
 		for {
 			m := n.recvMaybe(5 * time.Second)
 			if m == nil {
 				// The read side ended: answer whatever arrived, so a
 				// short count surfaces as a wrong balance, not a
 				// hang.
-				if !released {
+				if !answered {
 					for _, id := range jobs {
 						n.send(&protocol.StreamDone{Job: id, FinishReason: "stop"})
 					}
@@ -452,9 +449,8 @@ func TestGateIsNotALock(t *testing.T) {
 			}
 			jobs = append(jobs, job.Job)
 			n.send(&protocol.StreamDelta{Job: job.Job, Text: "hello guild"})
-			if started.Add(1) == 2 {
-				close(release)
-				released = true
+			if len(jobs) == 2 {
+				answered = true
 				for _, id := range jobs {
 					n.send(&protocol.StreamDone{Job: id, FinishReason: "stop"})
 				}
@@ -499,5 +495,59 @@ func TestGateIsNotALock(t *testing.T) {
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusPaymentRequired {
 		t.Fatalf("status %d, want 402 — the request after the below-floor debit is the one rejected", resp.StatusCode)
+	}
+}
+
+// TestEstimateOverflowClampsToCeiling pins the overflow guard: a
+// max_tokens whose priced product cannot be held in an integer is
+// priced at the ceiling and rejected — never at a wrapped negative
+// that waves an unpriceable worst case through the gate.
+func TestEstimateOverflowClampsToCeiling(t *testing.T) {
+	led := openTestLedger(t)
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -100, MaxTokens: 2048}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false,
+		`"max_tokens":9223372036854775807`))
+	if resp.StatusCode != http.StatusPaymentRequired {
+		t.Fatalf("status %d, want 402 — an unpriceable worst case rejects, it does not wrap through", resp.StatusCode)
+	}
+	if m := n.recvMaybe(200 * time.Millisecond); m != nil {
+		t.Fatalf("node saw %T after a 402 — no dispatch below the floor", m)
+	}
+	if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+		t.Fatalf("balance %d (err %v), want 0", bal, err)
+	}
+}
+
+// TestFloorBoundaryEqualityPasses pins the boundary: balance −
+// estimate exactly at the floor is admitted — the floor is the
+// limit, not a margin.
+func TestFloorBoundaryEqualityPasses(t *testing.T) {
+	led := openTestLedger(t)
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		// Estimate 3 groats (3,000-token budget at 1 per K); the
+		// floor is −3: 0 − 3 = −3 exactly, admitted.
+		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -3, MaxTokens: 3000}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, want 200 — balance minus estimate at exactly the floor passes", resp.StatusCode)
+	}
+	select {
+	case <-jobs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
 	}
 }
