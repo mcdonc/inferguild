@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -300,5 +301,78 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 	}
 	if sum != 0 {
 		t.Fatalf("sum of balances = %d; want 0", sum)
+	}
+}
+
+// objectsOf dumps one database's schema objects — everything
+// sqlite_master holds that is not bookkeeping — as comparable
+// strings.
+func objectsOf(t *testing.T, path string) []string {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT type, name, tbl_name, sql FROM sqlite_master
+		WHERE name NOT LIKE 'sqlite_%' AND name != 'schema_migrations'
+		ORDER BY name`)
+	if err != nil {
+		t.Fatalf("read sqlite_master: %v", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var typ, name, tbl, ddl string
+		if err := rows.Scan(&typ, &name, &tbl, &ddl); err != nil {
+			t.Fatalf("scan sqlite_master: %v", err)
+		}
+		out = append(out, typ+"|"+name+"|"+tbl+"|"+ddl)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate sqlite_master: %v", err)
+	}
+	return out
+}
+
+// TestMigrationsComposeToCurrentSchema pins the two-source
+// discipline mechanically: applying every migration, in order, to a
+// fresh database must land on exactly the schema schema.sql
+// describes. The prose in schema.sql says the composition equals
+// the file; this test is the failure that fires when it stops being
+// true.
+func TestMigrationsComposeToCurrentSchema(t *testing.T) {
+	migrated := filepath.Join(t.TempDir(), "migrated.db")
+	db, err := sql.Open("sqlite", migrated)
+	if err != nil {
+		t.Fatalf("open migrated: %v", err)
+	}
+	for _, stmt := range migrations {
+		if _, err := db.Exec(stmt); err != nil {
+			db.Close()
+			t.Fatalf("apply migration: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close migrated: %v", err)
+	}
+
+	described := filepath.Join(t.TempDir(), "described.db")
+	db, err = sql.Open("sqlite", described)
+	if err != nil {
+		t.Fatalf("open described: %v", err)
+	}
+	if _, err := db.Exec(schemaSQL); err != nil {
+		db.Close()
+		t.Fatalf("apply schema.sql: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close described: %v", err)
+	}
+
+	got, want := objectsOf(t, migrated), objectsOf(t, described)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("migrations compose to a different schema than schema.sql:\nmigrations:\n%s\nschema.sql:\n%s",
+			strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

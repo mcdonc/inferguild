@@ -50,7 +50,8 @@
   # counterparty in the loop; the floor and rate defaults are
   # guildhall's -floor and -rate flags. The dev member's balance
   # only descends — when it hits the floor, delete dev/ledger.db
-  # to start the tab over.
+  # to start the tab over. (A store that ever fails to open on a
+  # migration is deleted the same way: the dev ledger is throwaway.)
   processes = {
     guildhall.exec = ''
       exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json -ledger dev/ledger.db

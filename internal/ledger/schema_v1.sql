@@ -1,12 +1,13 @@
 -- Migration v1, frozen: the journal as #32 shipped it, before #34's
--- per-job index. Never edit this file — a ledger that recorded v1
--- skips its text, so an edit reaches only fresh stores. The current
--- schema is schema.sql; changes ship as new migrations.
+-- per-job index. Never edit the DDL below — a ledger that recorded
+-- v1 skips its text, so an edit reaches only fresh stores, and the
+-- file must stay history. The current schema is schema.sql; changes
+-- ship as new migrations. (The DDL is byte-identical to 69e658b's
+-- schema.sql; only this header and the frozen-prefix note differ.)
 --
--- The ledger's schema (issue #32): one file, two readers — sqlc
--- parses it to type-check queries.sql at generate time, and the
--- store embeds it as migration v1 (migrations apply exactly this
--- text; the file is the only source).
+-- The design notes below are #32's, kept with its DDL: what the
+-- tables mean and why the triggers exist. They describe this file's
+-- tables; schema.sql's header says where each file fits now.
 --
 -- Amounts are integer groats (floors instead of floats, DESIGN's
 -- architecture sketch): an entry's groats are a magnitude that
