@@ -18,6 +18,7 @@ package relay
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -47,6 +48,23 @@ const defaultMaxAttempts = 2
 // take the node's other jobs down with it.
 const eventBuffer = 128
 
+// DefaultJobTimeout is the wall-clock bound on one dispatched job:
+// a node that accepts job.start and never answers (a wedged engine,
+// a hostile beadle) must not pin the client handler until the client
+// gives up. Generous by design — a real slow generation is minutes —
+// and configurable, because the guild sets its own tolerance.
+const DefaultJobTimeout = 5 * time.Minute
+
+// maxBufferedResponse bounds the non-streaming path's accumulation.
+// The streaming path writes chunks as they arrive; stream:false
+// buffers the whole answer in guildhall memory before the client
+// sees a byte, so the one path that accumulates needs an explicit
+// ceiling — a client's max_tokens is relayed to the engine
+// unvalidated (§5: the gateway forwards the body, it does not judge
+// it), and a malicious or buggy node can emit without any limit at
+// all. Past the bound the job fails honestly.
+const maxBufferedResponse = 8 << 20
+
 // Config tunes a Relay. The zero value (Hub aside) is completed in
 // New.
 type Config struct {
@@ -60,6 +78,7 @@ type Config struct {
 	Identify func(*http.Request) string
 
 	MaxAttempts int              // dispatch attempts per request; default 2
+	JobTimeout  time.Duration    // wall-clock bound per dispatched job; default DefaultJobTimeout
 	Now         func() time.Time // clock; default time.Now
 	Log         *slog.Logger     // default: discard (main installs one)
 }
@@ -85,6 +104,9 @@ func New(cfg Config) *Relay {
 	}
 	if cfg.MaxAttempts <= 0 {
 		cfg.MaxAttempts = defaultMaxAttempts
+	}
+	if cfg.JobTimeout <= 0 {
+		cfg.JobTimeout = DefaultJobTimeout
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -176,7 +198,11 @@ func (r *Relay) deliver(jobID string, m protocol.Message) {
 	select {
 	case j.ch <- m:
 	default:
+		// The client is not draining and the queue is full: fail the
+		// job rather than stall the node's session goroutine — and
+		// tell the node to stop generating (nobody is reading).
 		j.kill("relay buffer overflow: client not draining")
+		go r.cancelAtNode(j)
 	}
 }
 
@@ -194,7 +220,13 @@ func (r *Relay) onNodeDown(nodeID string) {
 	}
 	r.mu.Unlock()
 	for _, j := range doomed {
+		// The successor-session race: a job dispatched to the node's
+		// new session can be caught here by the old session's late
+		// cleanup. Cancelling is correct either way — the node's
+		// engine aborts a generation whose client is gone, and a job
+		// the relay no longer tracks must not keep slots busy.
 		j.kill("serving node disconnected")
+		go r.cancelAtNode(j)
 	}
 }
 
@@ -281,11 +313,19 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 }
 
 // readBody reads the request body within the frame-budget bound.
+// Only an over-budget body is 413; any other read error (a client
+// that vanished mid-upload) is a plain bad request.
 func (r *Relay) readBody(w http.ResponseWriter, req *http.Request) ([]byte, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxRequestBody))
 	if err != nil {
-		writeHTTPError(w, http.StatusRequestEntityTooLarge, "invalid_request_error",
-			"request_too_large", "request body exceeds the relay budget")
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeHTTPError(w, http.StatusRequestEntityTooLarge, "invalid_request_error",
+				"request_too_large", "request body exceeds the relay budget")
+			return nil, false
+		}
+		writeHTTPError(w, http.StatusBadRequest, "invalid_request_error",
+			"bad_request", "request body could not be read")
 		return nil, false
 	}
 	return body, true
@@ -328,6 +368,18 @@ func parseChatRequest(w http.ResponseWriter, body []byte) (protocol.ChatRequest,
 // writes.
 func (r *Relay) clientGone(j *job) outcome {
 	r.unregister(j)
+	r.cancelAtNode(j)
+	r.log.Info("client gone; job cancelled", "job", j.id, "node", j.nodeID)
+	return outcomeClientGone
+}
+
+// cancelAtNode sends job.cancel for j, best effort (§5): the client
+// will not read the answer, and the node should stop generating it.
+// Every abandon path uses this — a client that walks away, a job
+// that times out, a relay-side kill — because §6's delivery-based
+// credit pays only for delivered output, and a generation nobody
+// reads earns the node nothing while holding its slots.
+func (r *Relay) cancelAtNode(j *job) {
 	_ = r.hub.Send(j.nodeID, &protocol.JobCancel{
 		Envelope: protocol.Envelope{
 			V: protocol.Version, Type: protocol.TypeJobCancel,
@@ -335,8 +387,6 @@ func (r *Relay) clientGone(j *job) outcome {
 		},
 		Job: j.id,
 	})
-	r.log.Info("client gone; job cancelled", "job", j.id, "node", j.nodeID)
-	return outcomeClientGone
 }
 
 // nextID mints an id with the given prefix.

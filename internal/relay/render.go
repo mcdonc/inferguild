@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -118,30 +119,47 @@ func statusFor(code string) int {
 // for the first event: a failure before any output deserves a real
 // HTTP status, not an error event inside a 200.
 func (r *Relay) renderStream(ctx context.Context, w http.ResponseWriter, j *job, respID string, created int64, model string) outcome {
+	st := &sseState{}
+	// A job has a wall-clock bound: a node that never answers must not
+	// pin this handler until the client gives up (Config.JobTimeout).
+	deadline := time.NewTimer(r.cfg.JobTimeout)
+	defer deadline.Stop()
 	for {
 		select {
 		case m := <-j.ch:
-			out, done := r.streamEvent(w, j, m, respID, created, model)
+			out, done := r.streamEvent(w, st, j, m, respID, created, model)
 			if done {
 				return out
 			}
 		case <-j.dead:
-			r.unregister(j)
-			reason := ""
-			if p := j.reason.Load(); p != nil {
-				reason = *p
-			}
-			if streamOpen(w) {
-				_ = writeRaw(w, sseErrorLine(protocol.CodeInternal, reason))
-			} else {
-				writeHTTPError(w, statusFor(protocol.CodeInternal), "server_error",
-					protocol.CodeInternal, reason)
-			}
-			return outcomeError
+			return r.jobDead(w, st, j)
+		case <-deadline.C:
+			r.log.Warn("chat job timed out", "job", j.id, "node", j.nodeID,
+				"timeout", r.cfg.JobTimeout)
+			r.cancelAtNode(j)
+			return r.jobDead(w, st, j)
 		case <-ctx.Done():
 			return r.clientGone(j)
 		}
 	}
+}
+
+// jobDead renders one job's no-event failure (node death, overflow,
+// timeout): its reason to the client — an SSE error event once the
+// stream began, a real HTTP status before — and outcomeError.
+func (r *Relay) jobDead(w http.ResponseWriter, st *sseState, j *job) outcome {
+	r.unregister(j)
+	reason := "serving node disconnected"
+	if p := j.reason.Load(); p != nil && *p != "" {
+		reason = *p
+	}
+	if streamOpen(st) {
+		_ = writeRaw(w, sseErrorLine(protocol.CodeInternal, reason))
+	} else {
+		writeHTTPError(w, statusFor(protocol.CodeInternal), "server_error",
+			protocol.CodeInternal, reason)
+	}
+	return outcomeError
 }
 
 // streamEvent renders one node event as SSE frames. The second
@@ -150,10 +168,10 @@ func (r *Relay) renderStream(ctx context.Context, w http.ResponseWriter, j *job,
 // caller keeps reading. wrote tracks whether the SSE response began
 // (headers + role chunk) — after that, failures travel as SSE error
 // events; before it, they are honest HTTP statuses.
-func (r *Relay) streamEvent(w http.ResponseWriter, j *job, m protocol.Message, respID string, created int64, model string) (outcome, bool) {
+func (r *Relay) streamEvent(w http.ResponseWriter, st *sseState, j *job, m protocol.Message, respID string, created int64, model string) (outcome, bool) {
 	switch ev := m.(type) {
 	case *protocol.StreamDelta:
-		if err := r.openStream(w, respID, created, model); err != nil {
+		if err := r.openStream(w, st, respID, created, model); err != nil {
 			return r.clientGone(j), true
 		}
 		if err := r.writeChunk(w, sseChunk{
@@ -165,7 +183,7 @@ func (r *Relay) streamEvent(w http.ResponseWriter, j *job, m protocol.Message, r
 		return outcomeNone, false
 
 	case *protocol.StreamDone:
-		if err := r.openStream(w, respID, created, model); err != nil {
+		if err := r.openStream(w, st, respID, created, model); err != nil {
 			return r.clientGone(j), true
 		}
 		finish := ev.FinishReason
@@ -196,7 +214,7 @@ func (r *Relay) streamEvent(w http.ResponseWriter, j *job, m protocol.Message, r
 
 	case *protocol.StreamError:
 		r.unregister(j)
-		if streamOpen(w) {
+		if streamOpen(st) {
 			// Mid-stream: the client already has chunks; an error
 			// event terminates the SSE response (no [DONE] — the
 			// stream did not complete).
@@ -209,7 +227,7 @@ func (r *Relay) streamEvent(w http.ResponseWriter, j *job, m protocol.Message, r
 
 	case *protocol.JobReject:
 		r.unregister(j)
-		if streamOpen(w) {
+		if streamOpen(st) {
 			// A node that streamed and then "rejected" is lying —
 			// fail, never reroute behind output already sent.
 			_ = writeRaw(w, sseErrorLine(protocol.CodeInternal,
@@ -239,6 +257,14 @@ func deltaOf(ev *protocol.StreamDelta) sseDelta {
 // one body is what it gets. A failure mid-buffer is a clean HTTP
 // error (nothing was written).
 func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *job, respID string, created int64, model string) outcome {
+	// The buffered path accumulates the whole answer before the client
+	// sees a byte: bounded in bytes (maxBufferedResponse) and in time
+	// (Config.JobTimeout), the same deadline the streaming path has.
+	// It never opens SSE, so st stays closed — jobDead's HTTP-status
+	// branch is the only one reachable.
+	st := &sseState{}
+	deadline := time.NewTimer(r.cfg.JobTimeout)
+	defer deadline.Stop()
 	var text, reasoning []byte
 	var tools []json.RawMessage
 	for {
@@ -250,6 +276,15 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 				reasoning = append(reasoning, ev.Reasoning...)
 				if len(ev.ToolCall) > 0 {
 					tools = append(tools, ev.ToolCall)
+				}
+				if len(text)+len(reasoning) > maxBufferedResponse {
+					r.unregister(j)
+					r.cancelAtNode(j)
+					writeHTTPError(w, http.StatusBadGateway, "server_error",
+						"response_too_large", "buffered response exceeds the relay budget")
+					r.log.Warn("chat job exceeded the buffered-response budget",
+						"job", j.id, "node", j.nodeID, "bytes", len(text)+len(reasoning))
+					return outcomeError
 				}
 			case *protocol.StreamDone:
 				r.unregister(j)
@@ -285,14 +320,12 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 				return outcomeReject
 			}
 		case <-j.dead:
-			r.unregister(j)
-			reason := ""
-			if p := j.reason.Load(); p != nil {
-				reason = *p
-			}
-			writeHTTPError(w, statusFor(protocol.CodeInternal), "server_error",
-				protocol.CodeInternal, reason)
-			return outcomeError
+			return r.jobDead(w, st, j)
+		case <-deadline.C:
+			r.log.Warn("chat job timed out", "job", j.id, "node", j.nodeID,
+				"timeout", r.cfg.JobTimeout)
+			r.cancelAtNode(j)
+			return r.jobDead(w, st, j)
 		case <-ctx.Done():
 			return r.clientGone(j)
 		}
@@ -387,19 +420,25 @@ func mustJSON(v any) json.RawMessage {
 
 // streamOpen reports whether the SSE response has begun: once the
 // first chunk is out, error reporting switches from HTTP statuses to
-// SSE error events. The header records the fact — openStream sets
-// Content-Type before writing any bytes.
-func streamOpen(w http.ResponseWriter) bool {
-	return w.Header().Get("Content-Type") == "text/event-stream"
+// SSE error events. The job struct records the fact — a bool the
+// render path owns, not a header read after WriteHeader (net/http
+// keeps the map readable today, but a wrapping middleware or a
+// future stdlib change must not decide this endpoint's behavior).
+type sseState struct {
+	opened bool
 }
+
+// streamOpen reports whether w's SSE response began, tracked in st.
+func streamOpen(st *sseState) bool { return st.opened }
 
 // openStream begins the SSE response (headers + the role chunk)
 // once. The render path calls it before every write; the
 // Content-Type header records that it happened.
-func (r *Relay) openStream(w http.ResponseWriter, respID string, created int64, model string) error {
-	if streamOpen(w) {
+func (r *Relay) openStream(w http.ResponseWriter, st *sseState, respID string, created int64, model string) error {
+	if st.opened {
 		return nil
 	}
+	st.opened = true
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)

@@ -33,11 +33,15 @@ type session struct {
 	// Job state. draining flips on Drain (§1.5): every advertisement
 	// after it says draining, every job.start is rejected. jobs maps a
 	// job id to its cancel; inflight counts running handlers, which
-	// Drain waits on (bounded by Config.DrainWait).
-	draining atomic.Bool
-	jobsMu   sync.Mutex
-	jobs     map[string]context.CancelFunc
-	inflight sync.WaitGroup
+	// Drain waits on (bounded by Config.DrainWait). jobsMu makes the
+	// flip-then-Wait and the reject-check-then-Add pair atomic —
+	// Go's WaitGroup rule (no Add after a Wait returned) and §1.5's
+	// "finishes in-flight jobs", both held by one lock.
+	draining       atomic.Bool
+	jobsMu         sync.Mutex
+	jobs           map[string]context.CancelFunc
+	inflight       sync.WaitGroup
+	inflightWaited bool // set when drainWatch's Wait begins, under jobsMu
 }
 
 // errLinked marks a session that ended because the §2 device flow
@@ -417,16 +421,25 @@ func (s *session) linkGranted(m *protocol.LinkGranted) {
 // stream.* frames the session stamps and sends. A beadle that is
 // draining — or was never wired with a Jobs handler — rejects the
 // job instead; job-level, never session-level (§7).
+//
+// The reject-check and the WaitGroup Add ride one jobsMu critical
+// section with drainWatch's flip-and-Wait: the Add must not land
+// after a Wait already returned (Go's WaitGroup rule — violation
+// panics and kills the beadle), and a job that slips past a drain
+// in progress would be cancelled out from under §1.5's
+// "finishes in-flight jobs". One lock, both sides — hub.track's
+// done.Add pattern, replicated.
 func (s *session) startJob(job *protocol.JobStart) {
+	s.jobsMu.Lock()
 	if reason := s.rejectReason(); reason != "" {
+		s.jobsMu.Unlock()
 		s.sendStamped(&protocol.JobReject{Job: job.Job, Reason: reason})
 		return
 	}
 	jctx, cancel := context.WithCancel(s.ctx)
-	s.jobsMu.Lock()
 	s.jobs[job.Job] = cancel
-	s.jobsMu.Unlock()
 	s.inflight.Add(1)
+	s.jobsMu.Unlock()
 	go func() {
 		defer s.inflight.Done()
 		defer func() {
@@ -511,7 +524,10 @@ func (s *session) drainWatch() {
 		return
 	case <-s.d.drainCh:
 	}
+	s.jobsMu.Lock()
 	s.draining.Store(true)
+	s.inflightWaited = true // under the same lock: no Add may land after this Wait
+	s.jobsMu.Unlock()
 	s.advertise()
 	finished := make(chan struct{})
 	go func() {

@@ -77,6 +77,7 @@ func New(cfg Config) *Runner {
 // job.cancel's §5 discipline (a cancelled job needs neither done nor
 // error).
 func (r *Runner) Run(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message)) {
+	r.log.Debug("job started", "job", job.Job, "model", job.Model)
 	baseURL, ok := r.cfg.Resolve(job.Model)
 	if !ok {
 		emit(errEvent(job, "no engine endpoint for model "+job.Model))
@@ -108,6 +109,8 @@ func (r *Runner) Run(ctx context.Context, job *protocol.JobStart, emit func(prot
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		r.log.Warn("engine answered a job with a failure status",
+			"job", job.Job, "model", job.Model, "status", resp.Status)
 		emit(errEvent(job, "engine returned "+resp.Status))
 		return
 	}

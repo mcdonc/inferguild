@@ -66,8 +66,8 @@ func (c *engineCapture) wrap(next http.Handler) http.Handler {
 			return
 		}
 		b, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(b)) // put it back first — a full channel must not strand a consumed body
 		c.body <- string(b)
-		r.Body = io.NopCloser(bytes.NewReader(b)) // put it back — the engine reads it next
 		next.ServeHTTP(w, r)
 	})
 }

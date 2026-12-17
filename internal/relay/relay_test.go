@@ -507,6 +507,7 @@ func TestModelResolution(t *testing.T) {
 	}{
 		{"paused node", protocol.NodeStatePaused, 2},
 		{"draining node", protocol.NodeStateDraining, 2},
+		{"unhealthy node", protocol.NodeStateUnhealthy, 2},
 		{"no free slots", protocol.NodeStateActive, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -716,5 +717,148 @@ func TestToolCallMergeNonStream(t *testing.T) {
 	}
 	if body.Choices[0].FinishReason != "tool_calls" {
 		t.Fatalf("finish %q", body.Choices[0].FinishReason)
+	}
+}
+
+// TestJobTimeoutFailsClient pins the wall-clock bound: a node that
+// accepts job.start and never answers must not pin the handler —
+// the job times out, the client gets an error, and job.cancel is
+// sent so the node stops generating for nobody.
+func TestJobTimeoutFailsClient(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.JobTimeout = 100 * time.Millisecond
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	gotCancel := make(chan string, 1)
+	go func() {
+		for {
+			m := n.recvMaybe(2 * time.Second)
+			if m == nil {
+				return
+			}
+			switch ev := m.(type) {
+			case *protocol.JobStart:
+				// Accept and never answer — the wedged node.
+			case *protocol.JobCancel:
+				gotCancel <- ev.Job
+				return
+			}
+		}
+	}()
+
+	start := time.Now()
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status %d, want 502 (internal — a timed-out job)", resp.StatusCode)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("handler ran %v — the deadline did not bound it", elapsed)
+	}
+	select {
+	case job := <-gotCancel:
+		if job == "" {
+			t.Fatal("job.cancel without a job id")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed-out job was never cancelled at the node")
+	}
+}
+
+// TestBufferedResponseBound pins the buffered path's byte budget: a
+// node that emits past maxBufferedResponse on a stream:false request
+// fails the job instead of growing guildhall memory without limit.
+func TestBufferedResponseBound(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.JobTimeout = 5 * time.Second
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+	gotCancel := make(chan string, 1)
+	go func() {
+		for {
+			m := n.recvMaybe(5 * time.Second)
+			if m == nil {
+				return
+			}
+			switch ev := m.(type) {
+			case *protocol.JobStart:
+				// 100 KiB per delta (under the hub's 1 MiB frame
+				// limit), 100 deltas: 10 MiB total, past the 8 MiB
+				// buffered-response budget, well under the 128-event
+				// relay queue.
+				chunk := strings.Repeat("x", 100<<10)
+				for i := 0; i < 100; i++ {
+					n.send(&protocol.StreamDelta{Job: ev.Job, Text: chunk})
+				}
+			case *protocol.JobCancel:
+				gotCancel <- ev.Job
+				return
+			}
+		}
+	}()
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status %d, want 502 (response_too_large)", resp.StatusCode)
+	}
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if body.Error.Code != "response_too_large" {
+		t.Fatalf("error code %q", body.Error.Code)
+	}
+	select {
+	case <-gotCancel:
+	case <-time.After(2 * time.Second):
+		t.Fatal("oversized job was never cancelled at the node")
+	}
+}
+
+// TestPreStreamErrorGetsRealStatus pins the other half of the error
+// split: a stream.error that arrives before any output is answered
+// with a real HTTP status, not an error event inside a 200 — the
+// path a client's error handling actually distinguishes.
+func TestPreStreamErrorGetsRealStatus(t *testing.T) {
+	h, srv := startRelay(t, nil)
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+	go func() {
+		for {
+			m := n.recvMaybe(2 * time.Second)
+			if m == nil {
+				return
+			}
+			if job, ok := m.(*protocol.JobStart); ok {
+				n.send(&protocol.StreamError{
+					Job: job.Job, Code: protocol.CodeEngineError, Message: "engine exploded",
+				})
+			}
+		}
+	}()
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status %d, want 502 before any stream bytes", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct == "text/event-stream" {
+		t.Fatal("SSE began — the pre-stream error must be a plain HTTP error")
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if body.Error.Code != protocol.CodeEngineError {
+		t.Fatalf("error code %q", body.Error.Code)
 	}
 }
