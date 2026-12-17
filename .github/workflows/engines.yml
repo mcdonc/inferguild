@@ -340,6 +340,10 @@ jobs:
           out=$("$bin" --version 2>&1)
           echo "$out"
           grep -q "version: $ver (build $build, commit $commit)" <<<"$out"
+          # The backends must be IN the bundle: a backend-less bundle
+          # passed the first lane run by loading them from the build
+          # tree's store path — the substituted rerun caught it.
+          ls "$tmp/metal-b$build" | grep -q 'libggml-'
 
           # The mac runner has real Metal hardware: a full startup
           # smoke, not just the version.

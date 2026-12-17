@@ -208,21 +208,34 @@ let
           mkdir -p "$dir/lib"
 
           # The bundle carries llama-server and its dlopen'd ggml
-          # backend libraries (the Metal backend is embedded in the
-          # library, not a dylib, but the flat copy is harmless) —
-          # the program the beadle execs and the backends it loads
-          # from its own directory. The rest of llama.cpp's tools
-          # stay out: makers build them from the flake, the beadle
-          # never execs them, and DESIGN's bundle table lists exactly
-          # llama-server. Store outputs are read-only; the bundle's
-          # copies must be writable for the rewiring pass below.
+          # backend libraries — the program the beadle execs and the
+          # backends it loads from its own directory. The rest of
+          # llama.cpp's tools stay out: makers build them from the
+          # flake, the beadle never execs them, and DESIGN's bundle
+          # table lists exactly llama-server. Store outputs are
+          # read-only; the bundle's copies must be writable for the
+          # rewiring pass below.
+          #
+          # The backend MODULEs are suffixed .so even on macOS (CMake
+          # gives MODULE libraries .so and SHARED libraries .dylib on
+          # Apple platforms), and ggml's loader searches .so — the
+          # first lane run shipped a backend-less metal bundle because
+          # this glob matched *.dylib only; the rerun, substituting the
+          # archive without the build tree, caught it. Both suffixes
+          # are globbed now, .so first because that is what exists.
           cp -L "${drv}/bin/llama-server" "$dir/llama-server"
           chmod u+w "$dir/llama-server"
-          for f in "${drv}/bin"/libggml-*.dylib; do
+          found_backends=0
+          for f in "${drv}/bin"/libggml-*.so "${drv}/bin"/libggml-*.dylib; do
             [ -e "$f" ] || continue
             cp -L "$f" "$dir/$(basename "$f")"
             chmod u+w "$dir/$(basename "$f")"
+            found_backends=1
           done
+          [ "$found_backends" = 1 ] || {
+            echo "engine archive: no ggml backend libraries found in ${drv}/bin" >&2
+            exit 1
+          }
 
           # The store closure of the engine, as a newline-separated
           # list of paths. exportReferencesGraph writes it to the file
