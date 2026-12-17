@@ -50,9 +50,11 @@ let
   # backend. nixpkgs' expression bakes its own pinned version's number;
   # ours must bake the number of OUR pin, or the binary's self-report
   # (llama-server --version) stops being the fact the protocol floors
-  # models against.
+  # models against. The version string derives from the pin's tag, so
+  # moving the pin moves the version with it — no second literal to
+  # forget (review finding: the version lived in two places).
   pinnedOverrides = prevAttrs: {
-    version = "1.2.0";
+    version = lib.removePrefix "v" pin.tag;
     src = llamaSrc;
     npmDepsHash = pin.npmDepsHash;
 
@@ -244,18 +246,27 @@ let
             done
           }
           linkDylibs() {
-            for p in $refs "${drv}"; do
-              if [ -d "$p/lib" ]; then
-                for so in "$p"/lib/*.dylib; do
-                  name=$(basename "$so")
-                  if [ -L "$so" ] && [ ! -e "$dir/lib/$name" ]; then
-                    target=$(basename "$(readlink "$so")")
-                    if [ -e "$dir/lib/$target" ]; then
-                      ln -s "$target" "$dir/lib/$name"
+            # Fixpoint iteration, same reason as the Linux builder's
+            # linkLibs: a symlink chain must survive regardless of
+            # visit order.
+            local p name target created
+            created=1
+            while [ "$created" = 1 ]; do
+              created=0
+              for p in $refs "${drv}"; do
+                if [ -d "$p/lib" ]; then
+                  for so in "$p"/lib/*.dylib; do
+                    name=$(basename "$so")
+                    if [ -L "$so" ] && [ ! -e "$dir/lib/$name" ]; then
+                      target=$(basename "$(readlink "$so")")
+                      if [ -e "$dir/lib/$target" ]; then
+                        ln -s "$target" "$dir/lib/$name"
+                        created=1
+                      fi
                     fi
-                  fi
-                done
-              fi
+                  done
+                fi
+              done
             done
           }
           copyDylibs
@@ -399,22 +410,35 @@ let
             done
           }
           linkLibs() {
-            for p in $refs "${drv}"; do
-              if [ "$p" = "$glibc" ]; then continue; fi
-              for d in lib lib64; do
-                if [ ! -d "$p/$d" ]; then continue; fi
-                for so in "$p"/"$d"/*; do
-                  name=$(basename "$so")
-                  case "$name" in
-                    *.so|*.so.*) ;;
-                    *) continue ;;
-                  esac
-                  if [ -L "$so" ] && [ ! -e "$dir/lib/$name" ]; then
-                    target=$(readlink "$so")
-                    if [ -e "$dir/lib/$(basename "$target")" ]; then
-                      ln -s "$(basename "$target")" "$dir/lib/$name"
+            # Iterate to a fixpoint: a chain (libfoo.so.1 →
+            # libfoo.so.1.2 → real file) can sort so a link is
+            # visited before the link it points at exists. One pass
+            # would drop it silently; the loader would then treat
+            # the missing SONAME as the system's and fail only on
+            # the member machine (review finding). Repeat until a
+            # pass creates no new links.
+            local p name target created
+            created=1
+            while [ "$created" = 1 ]; do
+              created=0
+              for p in $refs "${drv}"; do
+                if [ "$p" = "$glibc" ]; then continue; fi
+                for d in lib lib64; do
+                  if [ ! -d "$p/$d" ]; then continue; fi
+                  for so in "$p"/"$d"/*; do
+                    name=$(basename "$so")
+                    case "$name" in
+                      *.so|*.so.*) ;;
+                      *) continue ;;
+                    esac
+                    if [ -L "$so" ] && [ ! -e "$dir/lib/$name" ]; then
+                      target=$(basename "$(readlink "$so")")
+                      if [ -e "$dir/lib/$target" ]; then
+                        ln -s "$target" "$dir/lib/$name"
+                        created=1
+                      fi
                     fi
-                  fi
+                  done
                 done
               done
             done

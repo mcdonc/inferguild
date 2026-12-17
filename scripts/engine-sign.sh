@@ -19,7 +19,7 @@
 #
 # The key argument may be omitted when ENGINE_SIGNING_KEY is set: a
 # path to a PEM, or the PEM itself (CI passes the secret's content;
-# it is written to a private temp file and shredded after).
+# it is written to a private temp file and removed after).
 #
 # The same key will sign the catalog (the Book of Rates): one guild
 # key, one trust root.

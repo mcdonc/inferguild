@@ -78,8 +78,13 @@ jobs:
       - name: Smoke the cpu archive — the pinned build, then a real startup
         run: |
           set -euo pipefail
-          build=$(nix eval --json .#pin.buildNumber --accept-flake-config | jq -r)
-          commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
+          # The expected self-report, composed from the committed
+          # version map (the freshness check proves the map IS the
+          # pin's): no hardcoded version literal to go stale on a pin
+          # move (review finding).
+          build=$(jq -r .llama_cpp.build engines/version.json)
+          commit=$(jq -r ".llama_cpp.commit[0:7]" engines/version.json)
+          ver=$(jq -r .llama_cpp.tag engines/version.json | sed 's/^v//')
           model=$(nix path-info .#smoke-model --accept-flake-config)
 
           tmp=$(mktemp -d)
@@ -92,7 +97,7 @@ jobs:
           # the engine_build_min anchor being honest.
           out=$("$bin" --version 2>&1)
           echo "$out"
-          grep -q "version: 1.2.0 (build $build, commit $commit)" <<<"$out"
+          grep -q "version: $ver (build $build, commit $commit)" <<<"$out"
 
           # A real startup on the runner's CPU: load the pinned
           # stories260K model, answer /health, generate a completion.
@@ -126,15 +131,20 @@ jobs:
       - name: Smoke the vulkan archive — version only
         run: |
           set -euo pipefail
-          build=$(nix eval --json .#pin.buildNumber --accept-flake-config | jq -r)
-          commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
+          # The expected self-report, composed from the committed
+          # version map (the freshness check proves the map IS the
+          # pin's): no hardcoded version literal to go stale on a pin
+          # move (review finding).
+          build=$(jq -r .llama_cpp.build engines/version.json)
+          commit=$(jq -r ".llama_cpp.commit[0:7]" engines/version.json)
+          ver=$(jq -r .llama_cpp.tag engines/version.json | sed 's/^v//')
           tmp=$(mktemp -d)
           tar xzf "$(nix path-info .#archive-vulkan --accept-flake-config)" -C "$tmp"
           bin="$tmp/vulkan-b$build/llama-server"
           test -x "$bin"
           out=$("$bin" --version 2>&1)
           echo "$out"
-          grep -q "version: 1.2.0 (build $build, commit $commit)" <<<"$out"
+          grep -q "version: $ver (build $build, commit $commit)" <<<"$out"
           # No startup smoke: the runner has no Vulkan ICD (the
           # bundle carries the loader, the member machine supplies
           # the driver). A GPU-less startup would fail for a reason
@@ -142,6 +152,12 @@ jobs:
           # the bundle is checked structurally instead:
           ls "$tmp/vulkan-b$build" | grep -q 'libggml-vulkan'
           ls "$tmp/vulkan-b$build/lib" | grep -q 'libvulkan'
+          # This bundle's glibc floor is its own fact (it measured
+          # 0.0.1 above the cpu one at this pin — review finding):
+          # measure it, don't inherit the cpu number.
+          floor=$(find "$tmp" -type f -print0 | xargs -0 -r readelf --version-info 2>/dev/null \
+            | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "vulkan bundle glibc floor: $floor"
 
       - name: Check engines/version.json freshness (one place holds the pin)
         run: |
@@ -167,9 +183,16 @@ jobs:
       - name: Stage the verified archives
         run: |
           set -euo pipefail
+          # Clean names: the release assets and SHA256SUMS lines
+          # carry the bundle's identity (backend + build), never the
+          # Nix store output hash (review finding: cp of a store path
+          # keeps the hash-prefixed basename).
+          build=$(jq -r .llama_cpp.build engines/version.json)
           mkdir -p out
-          cp -L "$(nix path-info .#archive-cpu --accept-flake-config)" out/
-          cp -L "$(nix path-info .#archive-vulkan --accept-flake-config)" out/
+          cp -L "$(nix path-info .#archive-cpu --accept-flake-config)" \
+            "out/llama-engine-cpu-b$build.tar.gz"
+          cp -L "$(nix path-info .#archive-vulkan --accept-flake-config)" \
+            "out/llama-engine-vulkan-b$build.tar.gz"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -210,20 +233,28 @@ jobs:
       - name: Smoke the cuda12 archive — version only
         run: |
           set -euo pipefail
-          build=$(nix eval --json .#pin.buildNumber --accept-flake-config | jq -r)
-          commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
+          # The expected self-report, composed from the committed
+          # version map (the freshness check proves the map IS the
+          # pin's): no hardcoded version literal to go stale on a pin
+          # move (review finding).
+          build=$(jq -r .llama_cpp.build engines/version.json)
+          commit=$(jq -r ".llama_cpp.commit[0:7]" engines/version.json)
+          ver=$(jq -r .llama_cpp.tag engines/version.json | sed 's/^v//')
           tmp=$(mktemp -d)
           tar xzf "$(nix path-info .#archive-cuda12 --accept-flake-config)" -C "$tmp"
           bin="$tmp/cuda12-b$build/llama-server"
           test -x "$bin"
           out=$("$bin" --version 2>&1)
           echo "$out"
-          grep -q "version: 1.2.0 (build $build, commit $commit)" <<<"$out"
+          grep -q "version: $ver (build $build, commit $commit)" <<<"$out"
           # No startup smoke: the runner has no NVIDIA GPU. --version
           # prints before backend init, so the pin is still asserted;
           # the CUDA runtime being bundled is checked structurally:
           ls "$tmp/cuda12-b$build/lib" | grep -q 'libcudart'
           ls "$tmp/cuda12-b$build/lib" | grep -q 'libcublas'
+          floor=$(find "$tmp" -type f -print0 | xargs -0 -r readelf --version-info 2>/dev/null \
+            | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "cuda12 bundle glibc floor: $floor"
 
       - name: Push the cuda12 closure to cachix (when the token secret exists)
         env:
@@ -240,7 +271,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          cp -L "$(nix path-info .#archive-cuda12 --accept-flake-config)" out/
+          build=$(jq -r .llama_cpp.build engines/version.json)
+          cp -L "$(nix path-info .#archive-cuda12 --accept-flake-config)" \
+            "out/llama-engine-cuda12-b$build.tar.gz"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -278,8 +311,13 @@ jobs:
       - name: Smoke the metal archive — the pinned build, then a real startup
         run: |
           set -euo pipefail
-          build=$(nix eval --json .#pin.buildNumber --accept-flake-config | jq -r)
-          commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
+          # The expected self-report, composed from the committed
+          # version map (the freshness check proves the map IS the
+          # pin's): no hardcoded version literal to go stale on a pin
+          # move (review finding).
+          build=$(jq -r .llama_cpp.build engines/version.json)
+          commit=$(jq -r ".llama_cpp.commit[0:7]" engines/version.json)
+          ver=$(jq -r .llama_cpp.tag engines/version.json | sed 's/^v//')
           model=$(nix path-info .#smoke-model --accept-flake-config)
 
           tmp=$(mktemp -d)
@@ -289,7 +327,7 @@ jobs:
 
           out=$("$bin" --version 2>&1)
           echo "$out"
-          grep -q "version: 1.2.0 (build $build, commit $commit)" <<<"$out"
+          grep -q "version: $ver (build $build, commit $commit)" <<<"$out"
 
           # The mac runner has real Metal hardware: a full startup
           # smoke, not just the version.
@@ -328,7 +366,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          cp -L "$(nix path-info .#archive-metal --accept-flake-config)" out/
+          build=$(jq -r .llama_cpp.build engines/version.json)
+          cp -L "$(nix path-info .#archive-metal --accept-flake-config)" \
+            "out/llama-engine-metal-b$build.tar.gz"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -342,6 +382,8 @@ jobs:
     # signature is verified against the committed public key inside
     # engine-sign.sh — an unverifyable set fails the job.
     needs: [verify-linux, verify-cuda, verify-macos]
+    permissions:
+      contents: write # attaches artifacts to a release; the verify jobs need none
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -384,11 +426,12 @@ jobs:
               --notes "The guild's pinned llama.cpp engine matrix (b$build).
 
           Archives verified by the engines lane before signing.
-          SHA256SUMS is signed with the guild key — verify with the
-          public key in this release, or
-          keys/guild-engine-signing.pub in the repo:
+          SHA256SUMS is signed with the guild's ed25519 key. The
+          trust root is keys/guild-engine-signing.pub in the
+          repository. The public key copied into this release is a
+          convenience for one-download verification only. Verify:
           \`openssl pkeyutl -verify -pubin -inkey guild-engine-signing.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig\`
-          and check the archives with \`sha256sum -c SHA256SUMS\`."
+          then \`sha256sum -c SHA256SUMS\`."
           fi
           gh release upload "$tag" release/* --clobber
 
