@@ -11,12 +11,12 @@ import (
 )
 
 // Metered is one finished job's metering row — the audit pairing
-// PROTOCOL.md §6 names: the gateway's count (the metering authority,
-// #33) beside the node's report (informational only, kept for
-// audit). #34 and #35 post journal entries from the gateway's
-// counts; #36 judges the pair. NodePrompt and NodeOutput are nil
-// when no report arrived — a client-gone job or a dead connection
-// has no report to keep.
+// PROTOCOL.md §5 names: the gateway's count (the metering
+// authority, #33) beside the node's report ("informational only …
+// kept for audit, never used for credit"). #34 and #35 post
+// journal entries from the gateway's counts; #36 judges the pair.
+// NodePrompt and NodeOutput are nil when no report arrived — a
+// client-gone job or a dead connection has no report to keep.
 type Metered struct {
 	Job    string
 	Member string
@@ -27,7 +27,10 @@ type Metered struct {
 	Prompt int64
 	Output int64
 	// NodePrompt and NodeOutput are the node's usage_report. Audit
-	// data, never credit data.
+	// data, never credit data — nil when no report arrived: a dead
+	// connection, a timeout, or a client that walked away mid-stream.
+	// A done whose final chunks could not be written still carries
+	// the report that did arrive.
 	NodePrompt *int64
 	NodeOutput *int64
 }

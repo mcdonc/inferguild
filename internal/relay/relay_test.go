@@ -343,8 +343,13 @@ func TestStreamingHappyPath(t *testing.T) {
 	if role != "assistant" || text.String() != "hello guild" || finish != "stop" {
 		t.Fatalf("role=%q text=%q finish=%q", role, text.String(), finish)
 	}
-	if usage == nil || usage.PromptTokens != 4 || usage.CompletionTokens != 2 {
-		t.Fatalf("usage %+v", usage)
+	// #33: the numbers are the gateway's own count — the request it
+	// parsed, the deltas it delivered. The node's 4/2 report is
+	// ignored here; it rides the log line and the metering row.
+	wantPrompt, wantOutput := wantCounts(t,
+		chatBody("m-q4", "hi", true, `"x_guild":"keep-me"`), "hello ", "guild")
+	if usage == nil || usage.PromptTokens != int(wantPrompt) || usage.CompletionTokens != int(wantOutput) {
+		t.Fatalf("usage %+v, want the gateway's %d/%d", usage, wantPrompt, wantOutput)
 	}
 
 	select {
@@ -412,8 +417,10 @@ func TestNonStreamingHappyPath(t *testing.T) {
 	if body.Choices[0].Message.Content != "one body" || body.Choices[0].FinishReason != "stop" {
 		t.Fatalf("choice: %+v", body.Choices[0])
 	}
-	if body.Usage.PromptTokens != 1 || body.Usage.TotalTokens != 3 {
-		t.Fatalf("usage: %+v", body.Usage)
+	// #33: the gateway's own count, not the node's 1/2 report.
+	wantPrompt, wantOutput := wantCounts(t, chatBody("m-q4", "hi", false), "one ", "body")
+	if body.Usage.PromptTokens != int(wantPrompt) || body.Usage.TotalTokens != int(wantPrompt+wantOutput) {
+		t.Fatalf("usage: %+v, want the gateway's %d/%d", body.Usage, wantPrompt, wantOutput)
 	}
 }
 
@@ -725,14 +732,17 @@ func TestToolCallMergeNonStream(t *testing.T) {
 // the job times out, the client gets an error, and job.cancel is
 // sent so the node stops generating for nobody.
 func TestJobTimeoutFailsClient(t *testing.T) {
+	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.JobTimeout = 100 * time.Millisecond
+		cfg.Ledger = led
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
 	gotCancel := make(chan string, 1)
+	jobIDs := make(chan string, 1)
 	go func() {
 		for {
 			m := n.recvMaybe(2 * time.Second)
@@ -742,6 +752,7 @@ func TestJobTimeoutFailsClient(t *testing.T) {
 			switch ev := m.(type) {
 			case *protocol.JobStart:
 				// Accept and never answer — the wedged node.
+				jobIDs <- ev.Job
 			case *protocol.JobCancel:
 				gotCancel <- ev.Job
 				return
@@ -749,8 +760,9 @@ func TestJobTimeoutFailsClient(t *testing.T) {
 		}
 	}()
 
+	reqBody := chatBody("m-q4", "hi", false)
 	start := time.Now()
-	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	resp := postChat(t, srv, reqBody)
 	if resp.StatusCode != http.StatusBadGateway {
 		t.Fatalf("status %d, want 502 (internal — a timed-out job)", resp.StatusCode)
 	}
@@ -775,19 +787,30 @@ func TestJobTimeoutFailsClient(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed-out job was never cancelled at the node")
 	}
+
+	// #33: the timeout path leaves a row — the prompt it relayed,
+	// no output (nothing was delivered), no report (none arrived).
+	wantPrompt, _ := wantCounts(t, reqBody)
+	row := waitMetered(t, led, <-jobIDs)
+	if row.Prompt != wantPrompt || row.Output != 0 || row.NodePrompt != nil || row.NodeOutput != nil {
+		t.Fatalf("timeout row %+v, want prompt %d, output 0, no report", row, wantPrompt)
+	}
 }
 
 // TestBufferedResponseBound pins the buffered path's byte budget: a
 // node that emits past maxBufferedResponse on a stream:false request
 // fails the job instead of growing guildhall memory without limit.
 func TestBufferedResponseBound(t *testing.T) {
+	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.JobTimeout = 5 * time.Second
+		cfg.Ledger = led
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 	gotCancel := make(chan string, 1)
+	jobIDs := make(chan string, 1)
 	go func() {
 		for {
 			m := n.recvMaybe(5 * time.Second)
@@ -800,6 +823,7 @@ func TestBufferedResponseBound(t *testing.T) {
 				// limit), 100 deltas: 10 MiB total, past the 8 MiB
 				// buffered-response budget, well under the 128-event
 				// relay queue.
+				jobIDs <- ev.Job
 				chunk := strings.Repeat("x", 100<<10)
 				for i := 0; i < 100; i++ {
 					n.send(&protocol.StreamDelta{Job: ev.Job, Text: chunk})
@@ -829,6 +853,13 @@ func TestBufferedResponseBound(t *testing.T) {
 	case <-gotCancel:
 	case <-time.After(2 * time.Second):
 		t.Fatal("oversized job was never cancelled at the node")
+	}
+
+	// #33: the overflow path leaves a row — bytes were generated, but
+	// the client received nothing: output zero, no report.
+	row := waitMetered(t, led, <-jobIDs)
+	if row.Prompt <= 0 || row.Output != 0 || row.NodePrompt != nil {
+		t.Fatalf("overflow row %+v, want prompt counted, output 0, no report", row)
 	}
 }
 

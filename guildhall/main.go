@@ -11,11 +11,11 @@
 // tokens file, and the operator approval surface
 // (POST /link/{code}/approve; "guildhall link approve" posts to it).
 // GET /v1/models, the catalog push, and member auth are later
-// subissues; the ledger's store lands with #32 — SQLite via
+// subissues; the ledger's store landed with #32 — SQLite via
 // modernc.org/sqlite (pure Go, no cgo): members, floors, and the
 // append-only double-entry journal, opened at boot when -ledger
-// names a path and dormant until its writers land (#33–#36). See
-// issue #1, the phase-0 checklist.
+// names a path — and #33's metering rows flow into it from the
+// relay. See issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -54,7 +54,7 @@ func main() {
 
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain http/ws in dev; TLS is a later subissue)")
 	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token; link.granted mints into it — 0600)")
-	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot — dormant until its writers land, #33–#36)")
+	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33), the journal's writers land with #34–#36)")
 	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
@@ -86,15 +86,6 @@ func main() {
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	h := hub.New(hub.Config{Store: store, LinkBaseURL: base, Log: log})
-	// New attaches the relay to the hub: node frames route to jobs,
-	// node deaths fail the jobs they carried.
-	r := relay.New(relay.Config{Hub: h, Log: log})
-
-	mux := http.NewServeMux()
-	mux.Handle("/node", h.Handler())
-	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
-	mux.Handle("/v1/chat/completions", r.Handler())
-	srv := &http.Server{Handler: mux}
 
 	// Bind before logging: "listening" must be a fact, not a hope —
 	// a busy port must fail the startup log with its error, not
@@ -104,21 +95,34 @@ func main() {
 		fmt.Fprintf(os.Stderr, "guildhall: listen %s: %v\n", *addr, err)
 		os.Exit(1)
 	}
+
+	// The ledger store (issue #32) opens before the relay and the
+	// serve loop: the relay writes #33's metering rows through it,
+	// and no request may arrive before the store is ready. The
+	// journal's writers (#34–#36) are still pending.
+	led, err := openLedger(*ledgerPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		os.Exit(1)
+	}
+
+	// New attaches the relay to the hub: node frames route to jobs,
+	// node deaths fail the jobs they carried — and every terminal
+	// job's metering row lands in the ledger (#33).
+	r := relay.New(relay.Config{Hub: h, Ledger: led, Log: log})
+
+	mux := http.NewServeMux()
+	mux.Handle("/node", h.Handler())
+	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
+	mux.Handle("/v1/chat/completions", r.Handler())
+	srv := &http.Server{Handler: mux}
+
 	errCh := make(chan error, 1)
 	go func() {
 		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node (ws), /v1/chat/completions (http) (tokens: %s); link approvals at POST %s/link/<code>/approve\n",
 			version, ln.Addr(), *tokensPath, base)
 		errCh <- srv.Serve(ln)
 	}()
-
-	// The ledger store (issue #32): opened after the listen — the
-	// "listening" log stays a fact — and dormant until its writers
-	// land (#33–#36); nothing reads it yet.
-	led, err := openLedger(*ledgerPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
-		os.Exit(1)
-	}
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -143,10 +147,10 @@ func main() {
 }
 
 // openLedger opens the store at path when one is named and seeds
-// the dev member — the relay's Identify default — so the inner loop
-// is whole the moment the ledger's writers land (#33–#36). An empty
-// path returns a nil store: the ledger is optional until its
-// writers exist.
+// the dev member — the relay's Identify default — so #33's metering
+// rows find their member the moment they land. An empty path
+// returns a nil store: the ledger is optional, and the relay answers
+// with its count either way.
 func openLedger(path string) (*ledger.Store, error) {
 	if path == "" {
 		return nil, nil
@@ -159,7 +163,7 @@ func openLedger(path string) (*ledger.Store, error) {
 		s.Close()
 		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "guildhall: ledger open: %s (dormant until its writers land, #33–#36)\n", path)
+	fmt.Fprintf(os.Stderr, "guildhall: ledger open: %s (metering rows from the relay, #33; journal writers #34–#36 pending)\n", path)
 	return s, nil
 }
 

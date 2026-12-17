@@ -11,9 +11,12 @@
 // The guild's contract ends at the node: the beadle normalizes its
 // engine's output into stream events (§5 — SSE is a client-facing
 // wire detail), and the gateway re-renders its own SSE for the
-// client. Metering is not here yet: the client-facing usage passes
-// through one function (usageFrom) that the ledger's
-// gateway-authoritative metering item replaces.
+// client. Metering is gateway-authoritative (#33, §5): the relay
+// counts the tokens itself — the prompt from the body it parsed,
+// the output from the deltas it delivered — answers the client
+// with its own numbers, and records the audit row (the gateway's
+// count beside the node's report) when Config.Ledger names a
+// store. The node's usage_report never reaches a balance.
 package relay
 
 import (
@@ -28,6 +31,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -74,8 +78,19 @@ type Config struct {
 	// caller-identity seam the ledger lands on (debit, self-dealing
 	// denial). Default returns "dev": the dev loop has no member auth
 	// (TLS + member API keys are their own subissue). The id rides
-	// logs today, credit decisions never.
+	// the metering row (#33); balances move on it with #34/#35.
 	Identify func(*http.Request) string
+
+	// Ledger is the metering store (#33): every terminal job's row —
+	// the gateway's count beside the node's report — is written
+	// through it. nil: no ledger — the client is still answered
+	// with the gateway's count, nothing is recorded.
+	Ledger *ledger.Store
+
+	// Count is the gateway's token counter (#33) — the metering
+	// authority's measure. Default: ApproxCounter (one token per
+	// four bytes, an honestly labeled approximation).
+	Count Counter
 
 	MaxAttempts int              // dispatch attempts per request; default 2
 	JobTimeout  time.Duration    // wall-clock bound per dispatched job; default DefaultJobTimeout
@@ -88,6 +103,7 @@ type Config struct {
 type Relay struct {
 	cfg Config
 	hub *hub.Hub
+	led *ledger.Store
 	log *slog.Logger
 
 	seq atomic.Int64 // message ids, job ids, response ids — one counter, distinct prefixes
@@ -114,7 +130,10 @@ func New(cfg Config) *Relay {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
-	r := &Relay{cfg: cfg, hub: cfg.Hub, log: cfg.Log, jobs: make(map[string]*job)}
+	if cfg.Count == nil {
+		cfg.Count = ApproxCounter{}
+	}
+	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log, jobs: make(map[string]*job)}
 	cfg.Hub.Attach(r.onFrame, r.onNodeDown)
 	return r
 }
@@ -132,11 +151,15 @@ func (r *Relay) Handler() http.Handler {
 }
 
 // job is one in-flight dispatch: the events the node streams for it,
-// and the failure signal for the paths that cannot deliver an event
-// (node death, relay overflow).
+// the failure signal for the paths that cannot deliver an event
+// (node death, relay overflow), and the metering state the terminal
+// paths record (#33).
 type job struct {
 	id       string
 	nodeID   string
+	member   string
+	model    string
+	meter    *meter
 	ch       chan protocol.Message
 	dead     chan struct{} // closed by kill
 	reason   atomic.Pointer[string]
@@ -152,8 +175,8 @@ func (j *job) kill(reason string) {
 
 // register books a job before dispatch, so a node that answers
 // instantly finds its listener.
-func (r *Relay) register(id, nodeID string) *job {
-	j := &job{id: id, nodeID: nodeID,
+func (r *Relay) register(id, nodeID, member, model string, m *meter) *job {
+	j := &job{id: id, nodeID: nodeID, member: member, model: model, meter: m,
 		ch:   make(chan protocol.Message, eventBuffer),
 		dead: make(chan struct{})}
 	r.mu.Lock()
@@ -261,6 +284,11 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 	stream := creq.Stream != nil && *creq.Stream
 	respID := r.nextID("chatcmpl-")
 	created := r.cfg.Now().Unix()
+	// The gateway's prompt count is fixed here, from the body it
+	// parsed itself — the request it is about to relay, whatever
+	// node takes it (#33: prompt tokens from the parsed request,
+	// never the node's word).
+	prompt := r.cfg.Count.Prompt(creq)
 
 	excluded := make(map[string]bool)
 	for attempt := 1; attempt <= r.cfg.MaxAttempts; attempt++ {
@@ -277,7 +305,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		}
 
 		jobID := r.nextID("j_")
-		j := r.register(jobID, nodeID)
+		j := r.register(jobID, nodeID, member, model, newMeter(r.cfg.Count, prompt))
 		r.log.Info("chat job dispatched",
 			"job", jobID, "node", nodeID, "model", model, "member", member)
 		err := r.hub.Send(nodeID, &protocol.JobStart{
@@ -370,10 +398,13 @@ func parseChatRequest(w http.ResponseWriter, body []byte) (protocol.ChatRequest,
 
 // clientGone is the disconnect path: the job is cancelled at its
 // node, best effort (§5), and the request ends without further
-// writes.
-func (r *Relay) clientGone(j *job) outcome {
+// writes. A report that had already arrived (a done whose final
+// chunks could not be written) is kept in the row — §5: reports
+// are audit data. Usually none had.
+func (r *Relay) clientGone(j *job, rep *protocol.UsageReport) outcome {
 	r.unregister(j)
 	r.cancelAtNode(j)
+	r.meterTerminal(j, rep)
 	r.log.Info("client gone; job cancelled", "job", j.id, "node", j.nodeID)
 	return outcomeClientGone
 }

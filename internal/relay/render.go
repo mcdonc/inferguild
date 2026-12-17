@@ -36,25 +36,12 @@ type sseChunk struct {
 	Usage   *Usage      `json:"usage,omitempty"`
 }
 
-// Usage is the client-facing token count.
+// Usage is the client-facing token count. #33: the numbers are
+// the gateway's own (usageOf); the node's report never maps here.
 type Usage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
-}
-
-// usageFrom maps a node's usage_report to the client-facing usage.
-// THE SEAM (issue #17): §5 — the node's count is informational only,
-// and the gateway is the metering authority. Until the ledger's
-// gateway-authoritative token metering item lands, the node's
-// numbers pass through this one function; the ledger replaces it
-// with the gateway's own count and nothing else changes.
-func usageFrom(rep protocol.UsageReport) Usage {
-	return Usage{
-		PromptTokens:     rep.PromptTokens,
-		CompletionTokens: rep.OutputTokens,
-		TotalTokens:      rep.PromptTokens + rep.OutputTokens,
-	}
 }
 
 // message is the non-streaming choice payload.
@@ -140,7 +127,7 @@ func (r *Relay) renderStream(ctx context.Context, w http.ResponseWriter, j *job,
 			r.answerThenCancel(w, st, j)
 			return outcomeError
 		case <-ctx.Done():
-			return r.clientGone(j)
+			return r.clientGone(j, nil)
 		}
 	}
 }
@@ -163,6 +150,7 @@ func (r *Relay) answerThenCancel(w http.ResponseWriter, st *sseState, j *job) {
 			protocol.CodeInternal, reason)
 	}
 	go r.cancelAtNode(j)
+	r.meterTerminal(j, nil)
 }
 
 // jobDead renders one job's no-event failure (node death, overflow,
@@ -180,6 +168,7 @@ func (r *Relay) jobDead(w http.ResponseWriter, st *sseState, j *job) outcome {
 		writeHTTPError(w, statusFor(protocol.CodeInternal), "server_error",
 			protocol.CodeInternal, reason)
 	}
+	r.meterTerminal(j, nil)
 	return outcomeError
 }
 
@@ -193,19 +182,20 @@ func (r *Relay) streamEvent(w http.ResponseWriter, st *sseState, j *job, m proto
 	switch ev := m.(type) {
 	case *protocol.StreamDelta:
 		if err := r.openStream(w, st, respID, created, model); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, nil), true
 		}
 		if err := r.writeChunk(w, sseChunk{
 			ID: respID, Object: "chat.completion.chunk", Created: created, Model: model,
 			Choices: []sseChoice{{Index: 0, Delta: deltaOf(ev)}},
 		}); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, nil), true
 		}
+		j.meter.deliver(ev) // delivered, not generated: the write succeeded
 		return outcomeNone, false
 
 	case *protocol.StreamDone:
 		if err := r.openStream(w, st, respID, created, model); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, &ev.UsageReport), true
 		}
 		finish := ev.FinishReason
 		if finish == "" {
@@ -215,22 +205,24 @@ func (r *Relay) streamEvent(w http.ResponseWriter, st *sseState, j *job, m proto
 			ID: respID, Object: "chat.completion.chunk", Created: created, Model: model,
 			Choices: []sseChoice{{Index: 0, Delta: sseDelta{}, FinishReason: &finish}},
 		}); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, &ev.UsageReport), true
 		}
-		u := usageFrom(ev.UsageReport)
+		u := usageOf(j.meter.prompt, j.meter.outputTokens())
 		if err := r.writeChunk(w, sseChunk{
 			ID: respID, Object: "chat.completion.chunk", Created: created, Model: model,
 			Choices: []sseChoice{}, Usage: &u,
 		}); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, &ev.UsageReport), true
 		}
 		if err := writeRaw(w, "data: [DONE]\n\n"); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, &ev.UsageReport), true
 		}
 		r.unregister(j)
+		r.meterTerminal(j, &ev.UsageReport)
 		r.log.Info("chat job done", "job", j.id, "node", j.nodeID,
-			"prompt_tokens", ev.UsageReport.PromptTokens,
-			"output_tokens", ev.UsageReport.OutputTokens)
+			"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.outputTokens(),
+			"node_prompt_tokens", ev.UsageReport.PromptTokens,
+			"node_output_tokens", ev.UsageReport.OutputTokens)
 		return outcomeDone, true
 
 	case *protocol.StreamError:
@@ -243,16 +235,21 @@ func (r *Relay) streamEvent(w http.ResponseWriter, st *sseState, j *job, m proto
 		} else {
 			writeHTTPError(w, statusFor(ev.Code), "server_error", ev.Code, ev.Message)
 		}
-		r.log.Warn("chat job failed", "job", j.id, "node", j.nodeID, "code", ev.Code)
+		r.meterTerminal(j, nil)
+		r.log.Warn("chat job failed", "job", j.id, "node", j.nodeID, "code", ev.Code,
+			"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.outputTokens())
 		return outcomeError, true
 
 	case *protocol.JobReject:
 		r.unregister(j)
 		if streamOpen(st) {
 			// A node that streamed and then "rejected" is lying —
-			// fail, never reroute behind output already sent.
+			// fail, never reroute behind output already sent. The
+			// output was delivered, so the row is written for what
+			// reached the client (a reject carries no report).
 			_ = writeRaw(w, sseErrorLine(protocol.CodeInternal,
 				"node rejected a job it had begun serving"))
+			r.meterTerminal(j, nil)
 			return outcomeError, true
 		}
 		return outcomeReject, true
@@ -294,6 +291,7 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 		case m := <-j.ch:
 			switch ev := m.(type) {
 			case *protocol.StreamDelta:
+				j.meter.stage(ev)
 				text = append(text, ev.Text...)
 				reasoning = append(reasoning, ev.Reasoning...)
 				if len(ev.ToolCall) > 0 {
@@ -309,6 +307,7 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 						"job", j.id, "node", j.nodeID,
 						"bytes", len(text)+len(reasoning)+toolBytes)
 					go r.cancelAtNode(j)
+					r.meterTerminal(j, nil)
 					return outcomeError
 				}
 			case *protocol.StreamDone:
@@ -317,9 +316,15 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 				if finish == "" {
 					finish = "stop"
 				}
+				// The body states the whole answer's count; the meter
+				// commits the staged half only if the write succeeds —
+				// the buffered body is all-or-nothing, and a failed
+				// write delivered nothing (§5: finalize from what was
+				// relayed).
+				usage := usageOf(j.meter.prompt, j.meter.pendingTokens())
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				_ = json.NewEncoder(w).Encode(completionResponse{
+				if err := json.NewEncoder(w).Encode(completionResponse{
 					ID: respID, Object: "chat.completion", Created: created, Model: model,
 					Choices: []completionChoice{{
 						Index: 0, FinishReason: finish,
@@ -329,16 +334,28 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 							ToolCalls:        mergeToolCalls(tools),
 						},
 					}},
-					Usage: usageFrom(ev.UsageReport),
-				})
+					Usage: usage,
+				}); err != nil {
+					// The client vanished mid-body: discard the staged
+					// bytes (nothing was delivered), cancel at the node
+					// (best effort, harmless — the node already finished),
+					// and keep the report that arrived (§5: reports are
+					// audit data, even on a job the client abandoned).
+					return r.clientGone(j, &ev.UsageReport)
+				}
+				j.meter.commit()
+				r.meterTerminal(j, &ev.UsageReport)
 				r.log.Info("chat job done", "job", j.id, "node", j.nodeID,
-					"prompt_tokens", ev.UsageReport.PromptTokens,
-					"output_tokens", ev.UsageReport.OutputTokens)
+					"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.outputTokens(),
+					"node_prompt_tokens", ev.UsageReport.PromptTokens,
+					"node_output_tokens", ev.UsageReport.OutputTokens)
 				return outcomeDone
 			case *protocol.StreamError:
 				r.unregister(j)
 				writeHTTPError(w, statusFor(ev.Code), "server_error", ev.Code, ev.Message)
-				r.log.Warn("chat job failed", "job", j.id, "node", j.nodeID, "code", ev.Code)
+				r.meterTerminal(j, nil)
+				r.log.Warn("chat job failed", "job", j.id, "node", j.nodeID, "code", ev.Code,
+					"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.outputTokens())
 				return outcomeError
 			case *protocol.JobReject:
 				r.unregister(j)
@@ -353,7 +370,7 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 			r.answerThenCancel(w, st, j)
 			return outcomeError
 		case <-ctx.Done():
-			return r.clientGone(j)
+			return r.clientGone(j, nil)
 		}
 	}
 }

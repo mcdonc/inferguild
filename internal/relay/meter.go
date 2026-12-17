@@ -1,0 +1,227 @@
+package relay
+
+import (
+	"encoding/json"
+
+	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// Counter is the gateway's token measure — issue #33, PROTOCOL.md
+// §5's metering authority. The relay calls Prompt once per request,
+// on the body it parsed itself, and Output at finalization, on the
+// delivered output's byte totals (it may call Output more than once
+// with the same totals — the usage chunk, the row, the log;
+// implementations must stay pure). The node's usage_report is never
+// an input here: the authority counts, it does not ask. The seam
+// swaps counting arithmetic, not tokenizers: Output receives byte
+// totals, not text, and a real tokenizer would need the delivered
+// text itself — an interface change, deliberately out of phase 0
+// (the gateway would have to retain content it now discards).
+type Counter interface {
+	// Prompt counts the request's messages as the gateway relayed
+	// them — role, content, and the preserved unknown fields. §5:
+	// the gateway counts tokens itself, from the request it
+	// parsed — never the node's word.
+	Prompt(req protocol.ChatRequest) int64
+
+	// Output counts one job's delivered output from its byte
+	// totals: text, reasoning, and tool-call fragments. Rounding,
+	// when the implementation approximates, happens here — once
+	// for the whole job, never per delta: a node controls its own
+	// delta fragmentation, and per-delta rounding would let
+	// one-byte deltas inflate the count (each rounds up alone).
+	Output(text, reasoning, toolBytes int64) int64
+}
+
+// ApproxCounter is the phase-0 Counter: one token per four bytes of
+// UTF-8, rounded up — the prompt per message, the output once for
+// the whole delivered total. An approximation, labeled as one — it
+// is not a tokenizer, and nothing downstream may read its numbers
+// as exact. Bytes, not words, on purpose: a node controls its own
+// output text, and a word count would let whitespace-free output
+// pass as one token; bytes do not negotiate with the text that
+// carries them.
+type ApproxCounter struct{}
+
+// Prompt counts the re-rendered message JSON: role, content, and
+// the preserved unknown fields — tool definitions and names ride
+// messages and cost real prompt tokens, and the re-rendered bytes
+// are the gateway's honest proxy for the prompt the engine
+// consumes. Each message rounds up on its own bytes.
+func (ApproxCounter) Prompt(req protocol.ChatRequest) int64 {
+	var n int64
+	for i := range req.Messages {
+		b, err := json.Marshal(req.Messages[i])
+		if err != nil {
+			// A message that cannot re-render still has its raw
+			// half: the role and the content bytes as they arrived.
+			n += approxTokens(req.Messages[i].Role) +
+				approxTokens(string(req.Messages[i].Content))
+			continue
+		}
+		n += approxTokens(string(b))
+	}
+	return n
+}
+
+// Output counts one token per four bytes of the job's delivered
+// output — all fields summed, rounded up once, so a node cannot
+// inflate the count by fragmenting its deltas or by splitting text
+// across fields.
+func (ApproxCounter) Output(text, reasoning, toolBytes int64) int64 {
+	return approxTokensN(text + reasoning + toolBytes)
+}
+
+// approxTokens is the arithmetic: one token per four bytes, rounded
+// up — never a zero count for nonzero bytes.
+func approxTokens(s string) int64 {
+	return approxTokensN(int64(len(s)))
+}
+
+// approxTokensN is approxTokens over a byte count.
+func approxTokensN(n int64) int64 {
+	return (n + 3) / 4
+}
+
+// outBytes is one half of the output count: per-field byte totals.
+// The bytes accumulate as deltas are delivered; the counter turns
+// them into tokens once, at finalization. Counting tokens per delta
+// instead would hand a node that fragments its output a roughly
+// four-times-inflated count — every one-byte delta rounds up on its
+// own — and the gateway's count is what the client is billed and
+// the node paid on.
+type outBytes struct {
+	text      int64
+	reasoning int64
+	tools     int64
+}
+
+// add records one delta's bytes.
+func (o *outBytes) add(d *protocol.StreamDelta) {
+	o.text += int64(len(d.Text))
+	o.reasoning += int64(len(d.Reasoning))
+	o.tools += int64(len(d.ToolCall))
+}
+
+// meter is one job's gateway-authoritative count (#33): the prompt
+// half fixed at dispatch — the request the gateway parsed and
+// relayed itself, whatever node took it — and the output half grown
+// only from deltas actually delivered to the client (§5: the
+// gateway finalizes metering from what it relayed; a stream the
+// client abandons mid-way leaves a partial, final count). The
+// render goroutine owns the meter; no other goroutine touches it.
+type meter struct {
+	counter Counter
+	prompt  int64 // the request's count, fixed at dispatch
+
+	// out is the delivered output's byte totals; staged is the
+	// buffered path's counted-but-undelivered half — committed at
+	// the single body write, discarded on every failure path.
+	out    outBytes
+	staged outBytes
+}
+
+// newMeter fixes the prompt half from the dispatch-time count.
+func newMeter(c Counter, prompt int64) *meter {
+	return &meter{counter: c, prompt: prompt}
+}
+
+// deliver records one delta the client received: the streaming
+// path, after the chunk's write succeeded. Delivered, not
+// generated — output nobody read never reaches this.
+func (m *meter) deliver(d *protocol.StreamDelta) {
+	m.out.add(d)
+}
+
+// stage records one delta the buffered path accumulated. Nothing is
+// delivered until the single completion body is written, so the
+// staged bytes commit when that write succeeds — or are discarded
+// on every failure path, where the client received nothing.
+func (m *meter) stage(d *protocol.StreamDelta) {
+	m.staged.add(d)
+}
+
+// commit moves the staged bytes into the delivered half: the
+// buffered body was written, and its whole content is delivered at
+// once.
+func (m *meter) commit() {
+	m.out.text += m.staged.text
+	m.out.reasoning += m.staged.reasoning
+	m.out.tools += m.staged.tools
+	m.staged = outBytes{}
+}
+
+// outputTokens is the delivered output's token count — the
+// counter's one rounding of the delivered byte totals.
+func (m *meter) outputTokens() int64 {
+	return m.counter.Output(m.out.text, m.out.reasoning, m.out.tools)
+}
+
+// pendingTokens is the count the buffered body is about to claim:
+// delivered plus staged bytes, before the commit.
+func (m *meter) pendingTokens() int64 {
+	return m.counter.Output(
+		m.out.text+m.staged.text,
+		m.out.reasoning+m.staged.reasoning,
+		m.out.tools+m.staged.tools)
+}
+
+// usageOf maps the gateway's own count onto the client-facing
+// OpenAI usage shape. It replaces usageFrom, #17's pass-through
+// seam: the numbers are the metering authority's, and the node's
+// usage_report travels to the log line and the metering row
+// instead — never the response, never a balance. int is 64-bit on
+// guildhall's platforms; a 32-bit build could wrap a stream's
+// usage past 8 GiB of output (the row's counts are int64 and safe)
+// — not a phase-0 target.
+func usageOf(prompt, output int64) Usage {
+	return Usage{
+		PromptTokens:     int(prompt),
+		CompletionTokens: int(output),
+		TotalTokens:      int(prompt + output),
+	}
+}
+
+// meterTerminal records a terminal job's metering row — the audit
+// pairing §5 names: the node's report is kept beside the gateway's
+// count, for audit, never for credit. The report is nil when none
+// arrived: a job that died, timed out, or lost its client before
+// the node finished. Called after the client's answer, on the
+// answer's goroutine — streaming answers are flushed per chunk
+// before this runs, and the buffered body's flush lands after the
+// insert: the cost of one row, and the journal writers that follow
+// (#34–#36) must keep the store's write path as short. Every
+// terminal path lands here. The exceptions: a job.reject that
+// reroutes (nothing was delivered — the next attempt's job carries
+// its own row; a request whose every attempt rejected fails having
+// delivered nothing, and writes no row either) and a dispatch
+// failure (the node never saw the job). A
+// nil store keeps the client answered and the row unwritten: the
+// ledger is optional until its writers grow (#34–#36 read this
+// row).
+func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
+	if r.led == nil {
+		return
+	}
+	m := ledger.Metered{
+		Job:    j.id,
+		Member: j.member,
+		Node:   j.nodeID,
+		Model:  j.model,
+		Prompt: j.meter.prompt,
+		Output: j.meter.outputTokens(),
+	}
+	if rep != nil {
+		p, o := int64(rep.PromptTokens), int64(rep.OutputTokens)
+		m.NodePrompt, m.NodeOutput = &p, &o
+	}
+	if err := r.led.InsertMetered(m); err != nil {
+		// The row is the audit foundation — a missing row is loud,
+		// never silent. The store refuses a second row for the same
+		// job, so a double-post on the terminal paths is caught
+		// here, not absorbed.
+		r.log.Error("metering row not written", "job", j.id, "node", j.nodeID,
+			"prompt", j.meter.prompt, "output", m.Output, "err", err)
+	}
+}
