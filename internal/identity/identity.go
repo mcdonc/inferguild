@@ -90,9 +90,9 @@ func (s *Map) Mint(nodeID, token string) error {
 
 // Bind implements Store. An unknown node is an error, symmetric
 // with Revoke: binding a node that was never minted would create a
-// tokenless entry, and a tokenless entry authenticates nobody while
-// poisoning the file's shape for the next startup (review finding
-// #2).
+// tokenless entry — and in the file store that entry poisons the
+// file's shape for the next startup (review finding #2's scenario;
+// the file-backed Bind carries the same rule).
 func (s *Map) Bind(nodeID, member string) error {
 	if nodeID == "" {
 		return fmt.Errorf("identity: bind needs a node id, not an empty string")

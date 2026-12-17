@@ -46,7 +46,7 @@ func TestBindUnknownNodeErrors(t *testing.T) {
 		t.Error("Map.Bind on an unknown node succeeded")
 	}
 	path := filepath.Join(t.TempDir(), "tokens.json")
-	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"n_1": "ntok_1"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := identity.OpenFile(path)
@@ -56,10 +56,13 @@ func TestBindUnknownNodeErrors(t *testing.T) {
 	if err := s.Bind("n_ghost", "alice"); err == nil {
 		t.Fatal("File.Bind on an unknown node succeeded")
 	}
-	// The rejected Bind must not have written anything: the store
-	// still parses and authenticates its previous content.
-	if _, _, ok := s.Lookup("n_1"); ok {
-		t.Error("a rejected Bind changed the store")
+	// A rejected Bind must leave the file untouched: the real node
+	// still authenticates. This is the pin that distinguishes
+	// "wrote a ghost entry" from "wrote nothing" — a ghost would
+	// break parsing (empty token) and fail this lookup (delta review:
+	// the seeded-empty variant passed under every outcome).
+	if token, _, ok := s.Lookup("n_1"); !ok || token != "ntok_1" {
+		t.Errorf("rejected Bind changed the store: Lookup(n_1) = %q, %v", token, ok)
 	}
 }
 
