@@ -31,10 +31,13 @@
   # way, and the §2 device flow lives in the inferguild:link-lane
   # task against a scratch guildhall — the flow needs a writable
   # tokens file (Mint writes into whatever -tokens points at), never
-  # this loop's committed fixture.
+  # this loop's committed fixture. The ledger store (issue #32) opens
+  # at boot — dev/ledger.db, the dev member seeded — and stays
+  # dormant until its writers land (#33–#36): the store is live in
+  # the loop from day one, the accounting starts with them.
   processes = {
     guildhall.exec = ''
-      exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json
+      exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json -ledger dev/ledger.db
     '';
     beadle.exec = ''
       exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json -engine dev/engine.json
