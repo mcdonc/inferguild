@@ -10,8 +10,12 @@
 // → link.pending → approval → link.granted), tokens minted into the
 // tokens file, and the operator approval surface
 // (POST /link/{code}/approve; "guildhall link approve" posts to it).
-// GET /v1/models, the catalog push, member auth, and the ledger are
-// later subissues; see issue #1, the phase-0 checklist.
+// GET /v1/models, the catalog push, and member auth are later
+// subissues; the ledger's store lands with #32 — SQLite via
+// modernc.org/sqlite (pure Go, no cgo): members, floors, and the
+// append-only double-entry journal, opened at boot when -ledger
+// names a path and dormant until its writers land (#33–#36). See
+// issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -32,6 +36,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/relay"
 )
 
@@ -49,6 +54,7 @@ func main() {
 
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain http/ws in dev; TLS is a later subissue)")
 	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token; link.granted mints into it — 0600)")
+	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot — dormant until its writers land, #33–#36)")
 	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
@@ -105,23 +111,77 @@ func main() {
 		errCh <- srv.Serve(ln)
 	}()
 
+	// The ledger store (issue #32): opened after the listen — the
+	// "listening" log stays a fact — and dormant until its writers
+	// land (#33–#36); nothing reads it yet.
+	led, err := openLedger(*ledgerPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		os.Exit(1)
+	}
+
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	var serveErr error
 	select {
 	case err := <-errCh:
 		if !errors.Is(err, http.ErrServerClosed) {
-			fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
-			os.Exit(1)
+			// A dead server still funnels through the shutdown below:
+			// the ledger closes on every exit path after it is open
+			// (boot failures close inside openLedger; os.Exit skips
+			// defers).
+			serveErr = err
 		}
 	case <-sig:
 	}
 
+	shutdown(srv, h, led)
+	if serveErr != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", serveErr)
+		os.Exit(1)
+	}
+}
+
+// openLedger opens the store at path when one is named and seeds
+// the dev member — the relay's Identify default — so the inner loop
+// is whole the moment the ledger's writers land (#33–#36). An empty
+// path returns a nil store: the ledger is optional until its
+// writers exist.
+func openLedger(path string) (*ledger.Store, error) {
+	if path == "" {
+		return nil, nil
+	}
+	s, err := ledger.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.EnsureMember("dev"); err != nil {
+		s.Close()
+		return nil, err
+	}
+	fmt.Fprintf(os.Stderr, "guildhall: ledger open: %s (dormant until its writers land, #33–#36)\n", path)
+	return s, nil
+}
+
+// shutdown brings the server down in order: the HTTP server stops
+// taking requests, the nodes are disconnected (their in-flight jobs
+// fail client-side, §1.4), and the ledger store closes cleanly.
+// Every exit path after the store opens funnels through here —
+// os.Exit skips defers, so the error path calls this before
+// exiting, not a deferred close. Boot failures before this point
+// have nothing to shut down: openLedger closes its own store.
+func shutdown(srv *http.Server, h *hub.Hub, led *ledger.Store) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: shutdown: %v\n", err)
 	}
-	h.Close() // disconnect the nodes; registry marks them offline; in-flight jobs fail (§1.4)
+	h.Close()
+	if led != nil {
+		if err := led.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "guildhall: ledger close: %v\n", err)
+		}
+	}
 	fmt.Fprintln(os.Stderr, "guildhall: shut down")
 }
 

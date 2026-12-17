@@ -1,0 +1,26 @@
+# sqlc generates internal/ledger/queries — the ledger's typed query
+# layer (#32) — from internal/ledger/schema.sql and queries.sql.
+# The generated Go is committed; `sqlc generate` (in the devenv
+# shell, the version nixpkgs pins) is the only way to change it, and
+# CI fails when the committed code is stale. Engine "sqlite" targets
+# database/sql, so the driver stays modernc.org/sqlite — pure Go,
+# no cgo.
+#
+# Rules the .sql files follow (learned the hard way on sqlc 1.31.1's
+# sqlite parser): every value is a bound parameter — nothing
+# user-derived is ever interpolated into SQL text; keep prose out of
+# the files' bodies (sqlc attaches the comment block above a query
+# to the generated method's doc, so long headers leak into the
+# committed code); and no multi-line comment between the `-- name:`
+# annotation and its query (the parser mangles the generated
+# constant's offsets).
+version: "2"
+sql:
+  - engine: "sqlite"
+    schema: "internal/ledger/schema.sql"
+    queries: "internal/ledger/queries.sql"
+    gen:
+      go:
+        package: "queries"
+        out: "internal/ledger/queries"
+        emit_json_tags: false

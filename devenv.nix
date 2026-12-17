@@ -9,6 +9,14 @@
   # identical toolchain (issue #3: "identical in dev and CI").
   languages.go.enable = true;
 
+  # sqlc generates the ledger's typed query layer (#32): the schema
+  # and the queries live in internal/ledger/*.sql, the generated Go
+  # is committed under internal/ledger/queries/, and `sqlc generate`
+  # (in this shell — same pinned version in dev and CI) is the only
+  # way to change it. CI fails the build when the committed code is
+  # stale, so drift cannot ship.
+  packages = [ pkgs.sqlc ];
+
   # The phase-0 inner loop: guildhall, beadle, and a mock engine.
   # All three are live (issues #8, #12, #16, #17): the guildhall
   # serves /node (the beadle's WebSocket link) and POST
@@ -31,10 +39,13 @@
   # way, and the §2 device flow lives in the inferguild:link-lane
   # task against a scratch guildhall — the flow needs a writable
   # tokens file (Mint writes into whatever -tokens points at), never
-  # this loop's committed fixture.
+  # this loop's committed fixture. The ledger store (issue #32) opens
+  # at boot — dev/ledger.db, the dev member seeded — and stays
+  # dormant until its writers land (#33–#36): the store is live in
+  # the loop from day one, the accounting starts with them.
   processes = {
     guildhall.exec = ''
-      exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json
+      exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json -ledger dev/ledger.db
     '';
     beadle.exec = ''
       exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json -engine dev/engine.json
@@ -128,6 +139,30 @@
       # files filter ("\\.go$") would skip non-Go commits — override so
       # the config is verified on every commit, as the description says.
       always_run = true;
+      language = "system";
+    };
+
+    sqlc = {
+      enable = true;
+      name = "sqlc";
+      description = "Generated ledger queries must be fresh — sqlc generate, fail on diff (#32)";
+      entry = "${pkgs.writeShellScript "sqlc-hook" ''
+        # Regenerate and fail if the committed code drifted: the
+        # generated layer must match queries.sql exactly, or the
+        # compile-time checking it exists for is a fiction. The
+        # regenerate already ran — the fresh files are in the
+        # working tree; the developer stages and commits them.
+        ${pkgs.sqlc}/bin/sqlc generate
+        if ! git diff --exit-code -- internal/ledger/queries/ >/dev/null; then
+          echo "sqlc: internal/ledger/queries/ is stale — the regenerated files are already in your working tree; stage them and commit" >&2
+          git diff -- internal/ledger/queries/ >&2
+          exit 1
+        fi
+      ''}";
+      # devenv.nix and devenv.lock match on purpose: a sqlc version
+      # bump (a nixpkgs input update) can change generated output
+      # without any .sql edit — the hook must fire for it too.
+      files = "^(internal/ledger/.*\\.sql|internal/ledger/queries/.*|sqlc\\.yaml|devenv\\.(nix|lock))$";
       language = "system";
     };
   };

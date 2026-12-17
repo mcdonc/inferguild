@@ -1,0 +1,108 @@
+package ledger
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/ledger/queries"
+)
+
+// Metered is one finished job's metering row — the audit pairing
+// PROTOCOL.md §6 names: the gateway's count (the metering authority,
+// #33) beside the node's report (informational only, kept for
+// audit). #34 and #35 post journal entries from the gateway's
+// counts; #36 judges the pair. NodePrompt and NodeOutput are nil
+// when no report arrived — a client-gone job or a dead connection
+// has no report to keep.
+type Metered struct {
+	Job    string
+	Member string
+	Node   string
+	Model  string
+	// Prompt and Output are the gateway's own count of what it
+	// relayed — the number balances move on.
+	Prompt int64
+	Output int64
+	// NodePrompt and NodeOutput are the node's usage_report. Audit
+	// data, never credit data.
+	NodePrompt *int64
+	NodeOutput *int64
+}
+
+// InsertMetered records a finished job's counts — one row per job,
+// written once (every terminal path calls it; the table refuses
+// UPDATE, DELETE, and REPLACE the same way the journal does, and the
+// primary key refuses a second row for the same job: a double-post
+// on the terminal paths is a bug the store catches, not one it
+// absorbs).
+func (s *Store) InsertMetered(m Metered) error {
+	if m.Job == "" || m.Member == "" || m.Node == "" || m.Model == "" {
+		return fmt.Errorf("ledger: a metered row needs job, member, node, and model, not empty strings")
+	}
+	if m.Prompt < 0 || m.Output < 0 {
+		return fmt.Errorf("ledger: the gateway's counts are non-negative, not %d/%d", m.Prompt, m.Output)
+	}
+	if (m.NodePrompt != nil && *m.NodePrompt < 0) || (m.NodeOutput != nil && *m.NodeOutput < 0) {
+		return fmt.Errorf("ledger: the node's reported counts are non-negative, not %d/%d", deref(m.NodePrompt), deref(m.NodeOutput))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.q.InsertMetered(context.Background(), queries.InsertMeteredParams{
+		Job: m.Job, Member: m.Member, Node: m.Node, Model: m.Model,
+		Prompt: m.Prompt, Output: m.Output,
+		NodePrompt: nullInt64(m.NodePrompt), NodeOutput: nullInt64(m.NodeOutput),
+		Created: formatTS(time.Now()),
+	}); err != nil {
+		return fmt.Errorf("ledger: metered %s: %w", m.Job, err)
+	}
+	return nil
+}
+
+// Metered reads a job's metering row. It returns (nil, nil) when
+// the job was never recorded — an absent row is a fact callers
+// distinguish from a broken store.
+func (s *Store) Metered(job string) (*Metered, error) {
+	if job == "" {
+		return nil, fmt.Errorf("ledger: metered needs a job, not an empty string")
+	}
+	row, err := s.q.GetMetered(context.Background(), job)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("ledger: metered %s: %w", job, err)
+	}
+	return &Metered{
+		Job: row.Job, Member: row.Member, Node: row.Node, Model: row.Model,
+		Prompt: row.Prompt, Output: row.Output,
+		NodePrompt: ptrInt64(row.NodePrompt), NodeOutput: ptrInt64(row.NodeOutput),
+	}, nil
+}
+
+// nullInt64 and ptrInt64 translate between the store's honest
+// nil-means-absent pointers and SQL's NULL, which sqlc models as
+// sql.NullInt64.
+func nullInt64(p *int64) sql.NullInt64 {
+	if p == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *p, Valid: true}
+}
+
+func ptrInt64(n sql.NullInt64) *int64 {
+	if !n.Valid {
+		return nil
+	}
+	v := n.Int64
+	return &v
+}
+
+func deref(p *int64) int64 {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
