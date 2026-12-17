@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -14,6 +15,12 @@ import (
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/protocol"
 )
+
+// ErrNodeOffline is Send's answer when node_id has no live session:
+// never registered, disconnected, or the dispatch raced a reconnect.
+// The caller treats it as a dispatch failure — reroute or fail the
+// client — never as a protocol violation.
+var ErrNodeOffline = errors.New("hub: node is not connected")
 
 // StateOffline is the registry state of a node whose connection is
 // gone. PROTOCOL.md §1's lifecycle puts offline outside the capacity
@@ -64,6 +71,25 @@ type Config struct {
 	ReadLimit        int64             // max bytes of one inbound frame; default 1 MiB
 	Now              func() time.Time  // clock; default time.Now
 	Log              *slog.Logger      // default: discard (main installs one)
+
+	// OnFrame receives every decoded frame the hub does not act on
+	// itself — job.reject, stream.*, link.*, error, unknown types:
+	// the content-blind hand-off the relay mounts on. Capacity is the
+	// hub's own (the registry stores it); a repeat hello or a frame
+	// the relay ignores costs one callback. Called on the session's
+	// read goroutine: a handler must not block (it stalls that
+	// node's frames) and must not call back into the hub.
+	OnFrame func(nodeID string, msg protocol.Message)
+
+	// OnNodeDown is called once for every session that completed its
+	// handshake and then ended — node death, liveness failure,
+	// replacement by a reconnect, or hub Close. PROTOCOL.md §1.4:
+	// jobs in flight on a dead connection are abandoned, so the relay
+	// fails the client streams it had on that node. A replacement
+	// fires this for the old session even though the node stays
+	// online: the old session's jobs are gone regardless. Handshake
+	// failures never fire it — no node identity, nothing routed.
+	OnNodeDown func(nodeID string)
 }
 
 // setDefaults completes the zero fields from the Default* constants.
@@ -140,19 +166,42 @@ type Hub struct {
 	done     sync.WaitGroup        // running session goroutines
 
 	mid atomic.Int64 // message ids for frames this hub sends
+
+	// handlers holds OnFrame/OnNodeDown where session goroutines can
+	// read them without a lock. New seeds it from Config; Attach
+	// replaces it whole — both stores are atomic pointer swaps, so
+	// wiring a relay after New never races a live session.
+	handlers atomic.Pointer[handlers]
+}
+
+// handlers is the immutable callback pair the sessions consult.
+type handlers struct {
+	onFrame    func(nodeID string, msg protocol.Message)
+	onNodeDown func(nodeID string)
 }
 
 // New builds a Hub, completing cfg's zero fields with the
 // PROTOCOL.md-derived defaults.
 func New(cfg Config) *Hub {
 	cfg.setDefaults()
-	return &Hub{
+	h := &Hub{
 		cfg:      cfg,
 		log:      cfg.Log,
 		nodes:    make(map[string]*entry),
 		sessions: make(map[*session]struct{}),
 		links:    make(map[string]*linkState),
 	}
+	h.handlers.Store(&handlers{onFrame: cfg.OnFrame, onNodeDown: cfg.OnNodeDown})
+	return h
+}
+
+// Attach replaces the frame and node-down handlers. The relay calls
+// this from New, because it needs the hub before it can offer the
+// callbacks the hub needs — construction order, undone by one atomic
+// store. Safe to call while sessions run; sessions load the pair per
+// frame, and a swap is visible to the next frame either side reads.
+func (h *Hub) Attach(onFrame func(nodeID string, msg protocol.Message), onNodeDown func(nodeID string)) {
+	h.handlers.Store(&handlers{onFrame: onFrame, onNodeDown: onNodeDown})
 }
 
 // Handler serves the /node WebSocket endpoint: one session per dial.
@@ -258,6 +307,26 @@ func (h *Hub) Close() {
 // unique per sender is the envelope's whole requirement.
 func (h *Hub) nextMID() string {
 	return "gh_" + strconv.FormatInt(h.mid.Add(1), 10)
+}
+
+// Send writes one frame to node_id's live session — the dispatch
+// half of the relay path. The hub stays content-blind: job.start and
+// job.cancel pass through like any other frame, and the caller builds
+// the complete message, envelope included (Marshal's checks apply).
+// ErrNodeOffline means the node has no live session — the routing
+// decision was stale; a write error means the connection died
+// mid-send. coder/websocket serializes writes internally, so Send is
+// safe beside the ping loop and the session's own replies.
+func (h *Hub) Send(nodeID string, msg protocol.Message) error {
+	h.mu.Lock()
+	e, ok := h.nodes[nodeID]
+	if !ok || e.session == nil {
+		h.mu.Unlock()
+		return ErrNodeOffline
+	}
+	s := e.session
+	h.mu.Unlock()
+	return s.send(msg)
 }
 
 // register installs s as node_id's live session, returning the session

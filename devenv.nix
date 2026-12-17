@@ -10,20 +10,18 @@
   languages.go.enable = true;
 
   # The phase-0 inner loop: guildhall, beadle, and a mock engine.
-  # The guildhall is live (issue #8): `go run ./guildhall` serving the
-  # /node WebSocket endpoint with the dev tokens file — a committed
-  # localhost fixture, not a secret. The beadle is live (issue #12)
-  # and now supervises an engine (issue #16): it dials the guildhall,
-  # authenticates as n_dev_1, and advertises capacity on the welcome
-  # heartbeat and on change. The mock engine is live too (issue #16):
-  # the dev engine the beadle points at — an external OpenAI-
-  # compatible server (internal/mockengine behind dev/mockengine), the
-  # shape this file recorded as architecturally honest (issue #3;
-  # DESIGN: node anatomy). dev/engine.json names it and its model;
-  # the beadle's -engine flag defaults to that file. Kill the
-  # mock-engine process under `devenv up` and the guildhall log shows
-  # the node flip to unhealthy — the whole supervision story in one
-  # loop. Process order needs no dependency wiring: the beadle's
+  # All three are live (issues #8, #12, #16, #17): the guildhall
+  # serves /node (the beadle's WebSocket link) and POST
+  # /v1/chat/completions (the OpenAI-facing relay); the beadle dials
+  # in as n_dev_1, supervises the mock engine, advertises capacity on
+  # the welcome heartbeat and on change, and runs the jobs the relay
+  # routes to it — an external engine in dev is architecturally
+  # honest (issue #3; DESIGN: node anatomy). dev/engine.json names
+  # the engine and its model; the beadle's -engine flag defaults to
+  # that file. Kill the mock-engine process under `devenv up` and the
+  # guildhall log shows the node flip to unhealthy; bring it back and
+  # curl the chat endpoint — the whole supervision and relay story in
+  # one loop. Process order needs no dependency wiring: the beadle's
   # reconnect backoff covers the guildhall not being up yet, and its
   # health probe and re-benchmark cover the engine not being up yet.
   # The beadle-spawns-its-engine path (the pinned real engine) is
@@ -39,7 +37,7 @@
       exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json
     '';
     beadle.exec = ''
-      exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json
+      exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json -engine dev/engine.json
     '';
     mock-engine.exec = ''
       exec ${pkgs.go}/bin/go run ./dev/mockengine -addr 127.0.0.1:8081 -model mock-8b-q4 -parallel 2
@@ -242,8 +240,9 @@
   # was review finding #1 / a real red CI run on PR #5.
   enterShell = ''
     echo "inferguild devenv — the phase-0 inner loop" >&2
-    echo "  devenv up                 # guildhall (ws://127.0.0.1:8080/node) + beadle + mock-engine (http://127.0.0.1:8081)" >&2
-    echo "  devenv tasks run          # inferguild:build, inferguild:fmt, inferguild:link-lane" >&2
+    echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + beadle + mock-engine (http://127.0.0.1:8081)" >&2
+    echo "  curl -N http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
+    echo "  devenv tasks run     # inferguild:build, inferguild:fmt, inferguild:link-lane" >&2
   '';
 
   # https://devenv.sh/tests/

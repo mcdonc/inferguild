@@ -267,7 +267,13 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	if err := s.cfg.validate(); err != nil {
 		return err
 	}
+	// The mutex pairs with EngineURL: jobs resolve endpoints while
+	// the loops below run, and the write happens once, before any
+	// reader can have raced it — under the lock so the race detector
+	// agrees.
+	s.mu.Lock()
 	s.endpoints = s.deriveEndpoints()
+	s.mu.Unlock()
 	if s.cfg.URL == "" {
 		s.startChildren(ctx)
 	}

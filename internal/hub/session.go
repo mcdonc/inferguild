@@ -218,8 +218,14 @@ func (s *session) handle(msg protocol.Message) {
 		// ignored like any other unhandled type.
 		s.hub.pollLink(s)
 	default:
-		// *protocol.Unknown lands here too — the ignore path.
+		// *protocol.Unknown lands here too — the ignore rule. Frames
+		// the hub does not act on go to the relay's OnFrame (nil =
+		// the plain ignore). The callback runs on this read
+		// goroutine; handlers that block stall the node's frames.
 		s.hub.touch(s)
+		if onFrame := s.hub.handlers.Load().onFrame; onFrame != nil {
+			onFrame(s.nodeID, msg)
+		}
 	}
 }
 
@@ -417,13 +423,18 @@ func (s *session) halt() {
 // connection, drop any pending link (the connection is the linking
 // session — its death ends the link), and leave the registry
 // consistent (node offline unless a successor session took the entry
-// over).
+// over). OnNodeDown fires for every ended session that reached hello
+// — replacement included: the old session's in-flight jobs are
+// abandoned either way (§1.4).
 func (s *session) cleanup() {
 	s.halt()
 	s.hub.dropSession(s)
 	s.hub.dropLink(s)
 	if s.nodeID != "" {
 		s.hub.log.Info("node disconnected", "node_id", s.nodeID, "remote", s.remote)
+		if onNodeDown := s.hub.handlers.Load().onNodeDown; onNodeDown != nil {
+			onNodeDown(s.nodeID)
+		}
 	}
 }
 
