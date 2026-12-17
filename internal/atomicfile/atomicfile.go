@@ -10,9 +10,13 @@ import (
 	"os"
 )
 
-// Write replaces the file at path with b in one rename: a crash
-// mid-write leaves the old file, never a truncated new one. The
-// temp file is removed on every failure path.
+// Write replaces the file at path with b in one rename. The bytes
+// are fsynced before the rename, so the rename commits real data:
+// on a power loss mid-write the old file survives, and after the
+// rename the new one is complete — ext4's delayed allocation would
+// otherwise let a zero-length file surface after a rename that hit
+// disk before its data did (review finding #3). The temp file is
+// removed on every failure path.
 func Write(path string, b []byte) error {
 	tmp, err := os.CreateTemp(dirOf(path), "tmp-*")
 	if err != nil {
@@ -30,6 +34,10 @@ func Write(path string, b []byte) error {
 	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
 		return fmt.Errorf("atomicfile: write %s: %w", tmpName, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return fmt.Errorf("atomicfile: fsync %s: %w", tmpName, err)
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("atomicfile: close %s: %w", tmpName, err)

@@ -88,15 +88,19 @@ func (s *Map) Mint(nodeID, token string) error {
 	return nil
 }
 
-// Bind implements Store.
+// Bind implements Store. An unknown node is an error, symmetric
+// with Revoke: binding a node that was never minted would create a
+// tokenless entry, and a tokenless entry authenticates nobody while
+// poisoning the file's shape for the next startup (review finding
+// #2).
 func (s *Map) Bind(nodeID, member string) error {
 	if nodeID == "" {
 		return fmt.Errorf("identity: bind needs a node id, not an empty string")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.m == nil {
-		s.m = make(map[string]entry)
+	if _, ok := s.m[nodeID]; !ok {
+		return fmt.Errorf("identity: no node %q to bind", nodeID)
 	}
 	e := s.m[nodeID]
 	e.Member = member
@@ -123,12 +127,14 @@ func (s *Map) Revoke(nodeID string) error {
 // entry-object shape, written 0600 — the file holds bearer secrets —
 // and atomically (a temp file renamed into place).
 //
-// Every operation re-reads the file: the guildhall is the only
-// writer (the approve surface goes through it over HTTP, never
-// around it), but an operator's hand edit — revocation by deleting
-// a line — takes effect at the next hello without a restart. One
-// process writes at a time; the mutex serializes this process's
-// read-modify-write cycles.
+// Every operation re-reads the file: an operator's hand edit —
+// revocation by deleting a line — takes effect at the next hello
+// without a restart. The mutex serializes this process's
+// read-modify-write cycles; it does not fence a second process on
+// the same file — one guildhall per tokens file is a caller
+// obligation, not an enforced invariant (the approve surface going
+// through the running server over HTTP is the design's way of
+// keeping it single-writer).
 type File struct {
 	path string
 	mu   sync.Mutex
@@ -179,7 +185,8 @@ func (s *File) Mint(nodeID, token string) error {
 	return save(s.path, m)
 }
 
-// Bind implements Store.
+// Bind implements Store. Unknown node is an error — see Map.Bind's
+// comment (finding #2): no ghost entries on disk.
 func (s *File) Bind(nodeID, member string) error {
 	if nodeID == "" {
 		return fmt.Errorf("identity: bind needs a node id, not an empty string")
@@ -189,6 +196,9 @@ func (s *File) Bind(nodeID, member string) error {
 	m, err := load(s.path)
 	if err != nil {
 		return err
+	}
+	if _, ok := m[nodeID]; !ok {
+		return fmt.Errorf("identity: no node %q to bind", nodeID)
 	}
 	e := m[nodeID]
 	e.Member = member

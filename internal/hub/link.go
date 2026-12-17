@@ -44,15 +44,13 @@ type linkState struct {
 	expires  time.Time
 }
 
-// startLink mints a fresh code for s, replacing any link s already
-// holds (a repeated link.request re-enters the flow with a new
-// code). It returns the code and the URL the member approves at.
+// startLink mints a fresh code for s. It runs once per session (the
+// handshake path calls it exactly once; a second link.request after
+// the handshake is ignored by handle), so there is no old link to
+// replace — dropLink owns a session's exit cleanup.
 func (h *Hub) startLink(s *session) (code, url string) {
 	code = newLinkCode()
 	h.mu.Lock()
-	if s.link != nil {
-		delete(h.links, s.link.code)
-	}
 	st := &linkState{
 		session: s,
 		code:    code,
@@ -131,6 +129,13 @@ func (h *Hub) pollLink(s *session) {
 	case st.approved:
 		member := st.member
 		delete(h.links, st.code)
+		// Nil the session's link under the same lock: a racing poll
+		// from this session must not find an approved-but-spent
+		// linkState and mint a second identity for it. The library's
+		// close semantics make this unreachable today (data frames
+		// during the close handshake are discarded); this is cheap
+		// hardening against a future refactor (review nit).
+		s.link = nil
 		h.mu.Unlock()
 		s.grantLink(member)
 	default:

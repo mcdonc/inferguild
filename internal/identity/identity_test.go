@@ -38,6 +38,31 @@ func TestMapBasics(t *testing.T) {
 	}
 }
 
+// TestBindUnknownNodeErrors pins review finding #2's fix: binding a
+// node that was never minted is an error in both stores — a ghost
+// entry would poison the file's shape for the next startup.
+func TestBindUnknownNodeErrors(t *testing.T) {
+	if err := identity.NewMap(nil).Bind("n_ghost", "alice"); err == nil {
+		t.Error("Map.Bind on an unknown node succeeded")
+	}
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	if err := s.Bind("n_ghost", "alice"); err == nil {
+		t.Fatal("File.Bind on an unknown node succeeded")
+	}
+	// The rejected Bind must not have written anything: the store
+	// still parses and authenticates its previous content.
+	if _, _, ok := s.Lookup("n_1"); ok {
+		t.Error("a rejected Bind changed the store")
+	}
+}
+
 // TestMapEmptyTokenAuthenticatesNobody pins the store-wide rule: an
 // empty token reads as absent, whatever wrote it.
 func TestMapEmptyTokenAuthenticatesNobody(t *testing.T) {

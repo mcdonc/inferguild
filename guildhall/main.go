@@ -65,7 +65,14 @@ func main() {
 	}
 	base := *linkBase
 	if base == "" {
-		base = "http://" + *addr
+		// A bare ":8080" addr names no host — use the loopback the
+		// guildhall listens on, so the human-facing URL stays usable
+		// without -link-base (review nit).
+		a := *addr
+		if strings.HasPrefix(a, ":") {
+			a = "127.0.0.1" + a
+		}
+		base = "http://" + a
 	}
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -151,7 +158,10 @@ func runLink(args []string) int {
 
 	form := url.Values{"member": {*member}}
 	endpoint := fmt.Sprintf("http://%s/link/%s/approve", *addr, code)
-	resp, err := http.Post(endpoint, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	// Bounded: a wedged guildhall fails the CLI in 10s, not never
+	// (review nit — the default client has no timeout).
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Post(endpoint, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: approve %s: %v\n", code, err)
 		return 1
