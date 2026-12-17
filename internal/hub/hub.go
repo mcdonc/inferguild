@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -41,16 +42,25 @@ const (
 
 // Config tunes a Hub. Every timing is injectable so tests run in
 // milliseconds instead of PROTOCOL.md's seconds. The zero value is
-// completed by defaults in New; Tokens is the phase-0 manual-minting
-// shortcut (PROTOCOL.md §2): node_id → token. An empty map
-// authenticates nobody — every hello gets auth_failed.
+// completed by defaults in New.
+//
+// Store is the node-credential persistence hello authenticates
+// against and link.granted mints into (PROTOCOL.md §2): Lookup /
+// Mint / Bind / Revoke, see internal/identity. When Store is nil,
+// Tokens becomes a Store — the phase-0 manual-minting shortcut's
+// compat view, kept so existing wiring and tests keep working; an
+// empty map authenticates nobody. When Store is set, Tokens is
+// ignored.
 type Config struct {
-	Tokens           map[string]string // node_id → token
+	Tokens           map[string]string // node_id → token; compat view when Store is nil
+	Store            identity.Store    // node credentials; default: a view over Tokens
+	LinkBaseURL      string            // link.pending's URL prefix; default http://127.0.0.1:8080
+	LinkCodeTTL      time.Duration     // how long a link code stays approvable; default 10m
 	HeartbeatS       int               // advertised in welcome; default 10
 	PingInterval     time.Duration     // between pings; default 20s
 	PingTimeout      time.Duration     // per-ping pong deadline; default PingInterval
 	MaxMisses        int               // consecutive missed pings before offline; default 3
-	HandshakeTimeout time.Duration     // waiting for hello after upgrade; default 10s
+	HandshakeTimeout time.Duration     // waiting for hello (or link.request) after upgrade; default 10s
 	ReadLimit        int64             // max bytes of one inbound frame; default 1 MiB
 	Now              func() time.Time  // clock; default time.Now
 	Log              *slog.Logger      // default: discard (main installs one)
@@ -58,6 +68,15 @@ type Config struct {
 
 // setDefaults completes the zero fields from the Default* constants.
 func (c *Config) setDefaults() {
+	if c.Store == nil {
+		c.Store = identity.NewMap(c.Tokens)
+	}
+	if c.LinkBaseURL == "" {
+		c.LinkBaseURL = DefaultLinkBaseURL
+	}
+	if c.LinkCodeTTL <= 0 {
+		c.LinkCodeTTL = DefaultLinkCodeTTL
+	}
 	if c.HeartbeatS <= 0 {
 		c.HeartbeatS = DefaultHeartbeatS
 	}
@@ -107,7 +126,8 @@ type entry struct {
 }
 
 // Hub owns the node registry and the /node endpoint. Create with New;
-// mount Handler; query Get/Nodes; shut down with Close.
+// mount Handler; query Get/Nodes; approve links with ApproveLink;
+// shut down with Close.
 type Hub struct {
 	cfg Config
 	log *slog.Logger
@@ -116,6 +136,7 @@ type Hub struct {
 	closed   bool
 	nodes    map[string]*entry     // node_id → entry
 	sessions map[*session]struct{} // live sessions, from track to dropSession
+	links    map[string]*linkState // link code → pending §2 link
 	done     sync.WaitGroup        // running session goroutines
 
 	mid atomic.Int64 // message ids for frames this hub sends
@@ -130,6 +151,7 @@ func New(cfg Config) *Hub {
 		log:      cfg.Log,
 		nodes:    make(map[string]*entry),
 		sessions: make(map[*session]struct{}),
+		links:    make(map[string]*linkState),
 	}
 }
 

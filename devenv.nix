@@ -28,7 +28,12 @@
   # health probe and re-benchmark cover the engine not being up yet.
   # The beadle-spawns-its-engine path (the pinned real engine) is
   # exercised by the engine package's spawn-mode tests and later the
-  # e2e pinned lane, not by this loop.
+  # e2e pinned lane, not by this loop. Node identity (issue #20)
+  # keeps this loop manual: the dev beadle authenticates the fixture
+  # way, and the §2 device flow lives in the inferguild:link-lane
+  # task against a scratch guildhall — the flow needs a writable
+  # tokens file (Mint writes into whatever -tokens points at), never
+  # this loop's committed fixture.
   processes = {
     guildhall.exec = ''
       exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json
@@ -139,6 +144,82 @@
       fi
     '';
 
+    # The §2 device flow, end to end, against scratch processes
+    # (issue #20): a scratch guildhall with its own tokens file, a
+    # scratch beadle with an empty state dir, and this script as the
+    # approving member. Nothing touches the committed dev fixture —
+    # Mint writes into whatever -tokens points at, so the lane points
+    # it at a temp file. Binaries are built up front and run directly
+    # (not `go run` in the background: a go-run wrapper holds the
+    # task's output pipe and its kill does not reach the child
+    # binary). Run: devenv tasks run inferguild:link-lane
+    "inferguild:link-lane".exec = ''
+      set -e
+      tmp=$(mktemp -d)
+      echo '{}' > "$tmp/tokens.json"
+      addr=127.0.0.1:8091
+      ${pkgs.go}/bin/go build -o "$tmp/guildhall" ./guildhall
+      ${pkgs.go}/bin/go build -o "$tmp/beadle" ./beadle
+      ${pkgs.go}/bin/go build -o "$tmp/mockengine" ./dev/mockengine
+      # A scratch engine config: the lane's node comes up active —
+      # linked AND serving — not unhealthy-because-no-engine.
+      cat > "$tmp/engine.json" <<'ENGINE'
+      {
+        "identity": "mock-engine b0",
+        "url": "http://127.0.0.1:8093",
+        "models": [
+          {"id": "mock-8b-q4", "parallel": 2}
+        ]
+      }
+      ENGINE
+      "$tmp/mockengine" -addr 127.0.0.1:8093 -model mock-8b-q4 -parallel 2 &> "$tmp/mockengine.log" &
+      me=$!
+      "$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" &> "$tmp/guildhall.log" &
+      gh=$!
+      cleanup() { kill "''${me:-}" "''${gh:-}" "''${bd:-}" 2>/dev/null || true; }
+      trap cleanup EXIT
+      up=""
+      for _ in $(seq 1 100); do
+        grep -q listening "$tmp/guildhall.log" && up=1 && break
+        sleep 0.1
+      done
+      if [ -z "$up" ]; then
+        echo "link-lane: the scratch guildhall never came up" >&2
+        cat "$tmp/guildhall.log" >&2
+        exit 1
+      fi
+      "$tmp/beadle" -guildhall "ws://$addr/node" -state "$tmp/beadle-state" -engine "$tmp/engine.json" &> "$tmp/beadle.log" &
+      bd=$!
+      code=""
+      for _ in $(seq 1 200); do
+        code=$(grep -m1 -oE 'code [A-Z0-9-]+' "$tmp/beadle.log" 2>/dev/null | cut -d' ' -f2 || true)
+        [ -n "$code" ] && break
+        sleep 0.1
+      done
+      if [ -z "$code" ]; then
+        echo "link-lane: no link code appeared" >&2
+        cat "$tmp/beadle.log" "$tmp/guildhall.log" >&2
+        exit 1
+      fi
+      echo "link-lane: beadle displayed code $code; approving as member demo" >&2
+      "$tmp/guildhall" link approve "$code" --member demo --addr "$addr"
+      ok=""
+      for _ in $(seq 1 200); do
+        grep -q "guildhall connected" "$tmp/beadle.log" && ok=1 && break
+        sleep 0.1
+      done
+      if [ -z "$ok" ]; then
+        echo "link-lane: the beadle never authenticated after the grant" >&2
+        cat "$tmp/beadle.log" "$tmp/guildhall.log" >&2
+        exit 1
+      fi
+      echo "link-lane: linked, granted, authenticated — the flow works" >&2
+      echo "tokens file after the grant:" >&2
+      cat "$tmp/tokens.json" >&2
+      echo "guildhall log (the registry's view):" >&2
+      cat "$tmp/guildhall.log" >&2
+    '';
+
     "inferguild:fmt".exec = ''
       # Prune (don't filter) trees we must never touch: .devenv, .git,
       # and .worktrees — in-flight worktrees hold other branches' files
@@ -162,7 +243,7 @@
   enterShell = ''
     echo "inferguild devenv — the phase-0 inner loop" >&2
     echo "  devenv up                 # guildhall (ws://127.0.0.1:8080/node) + beadle + mock-engine (http://127.0.0.1:8081)" >&2
-    echo "  devenv tasks run          # inferguild:build, inferguild:fmt" >&2
+    echo "  devenv tasks run          # inferguild:build, inferguild:fmt, inferguild:link-lane" >&2
   '';
 
   # https://devenv.sh/tests/

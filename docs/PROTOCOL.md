@@ -92,6 +92,26 @@ for a human approval:
      "token": "ntok_..."}`.
 5. From then on the node authenticates with `hello`.
 
+Implementation rules (phased in with the flow itself):
+
+- **Polling is answered, not silent.** While no approval exists, a
+  `link.poll` is answered with `link.pending` again — the same code,
+  the same URL. A short-lived code that expires before approval is
+  re-minted: the next poll carries a fresh `link.pending`, and the
+  member uses the new URL.
+- **The connection is the linking session.** The code lives as long
+  as the connection that opened it: a dropped connection ends its
+  link, and approval after that answers "unknown code".
+- **`link.granted` ends the session.** The guildhall closes the
+  connection after sending it; the node reconnects and
+  authenticates with `hello`. A code grants exactly once — after
+  the grant it is spent, and approving it again answers "unknown
+  code".
+- **Phase-0 approval is operator-shaped.** The approval surface is
+  `POST /link/<code>/approve` (the `guildhall link approve <code>
+  --member <name>` CLI posts to it); the member's browser page
+  arrives with sign-in and replaces the CLI, not the route.
+
 Phase-0 shortcut: the guildhall operator may mint a token manually and
 configure the beadle with it directly. The device flow is the target
 shape; the paste is a convenience, not a second mechanism.

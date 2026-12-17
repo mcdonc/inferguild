@@ -2,26 +2,34 @@
 // catalog, request routing, and the ledger (see README and
 // docs/DESIGN.md).
 //
-// What exists today (issue #8): the /node WebSocket endpoint —
-// hello/welcome session setup, the node registry, and liveness. The
-// OpenAI-facing HTTP endpoints, the catalog push, and routing are
-// later subissues; see issue #1, the phase-0 checklist.
+// What exists today (issues #8 and #20): the /node WebSocket
+// endpoint — hello/welcome session setup, the node registry, and
+// liveness — plus node identity: the §2 device flow (link.request →
+// link.pending → approval → link.granted), tokens minted into the
+// tokens file, and the operator approval surface
+// (POST /link/{code}/approve; "guildhall link approve" posts to it).
+// The OpenAI-facing HTTP endpoints, the catalog push, and routing
+// are later subissues; see issue #1, the phase-0 checklist.
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/identity"
 )
 
 // version is stamped at build time by the Makefile via
@@ -29,8 +37,16 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "link" {
+		// "guildhall link approve …" — the phase-0 approval surface,
+		// an HTTP client of the running guildhall, not a second
+		// server. See runLink.
+		os.Exit(runLink(os.Args[2:]))
+	}
+
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain ws:// in dev; TLS is a later subissue)")
-	tokensPath := flag.String("tokens", "", "path to the phase-0 tokens file (JSON: node_id → token)")
+	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token; link.granted mints into it — 0600)")
+	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
 
@@ -39,27 +55,40 @@ func main() {
 		return
 	}
 	if *tokensPath == "" {
-		fmt.Fprintln(os.Stderr, "guildhall: -tokens is required (phase-0 manual minting, PROTOCOL.md §2)")
+		fmt.Fprintln(os.Stderr, "guildhall: -tokens is required (phase-0 manual minting or linking target, PROTOCOL.md §2)")
 		os.Exit(2)
 	}
-	tokens, err := loadTokens(*tokensPath)
+	store, err := identity.OpenFile(*tokensPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(1)
 	}
+	base := *linkBase
+	if base == "" {
+		base = "http://" + *addr
+	}
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	h := hub.New(hub.Config{Tokens: tokens, Log: log})
+	h := hub.New(hub.Config{Store: store, LinkBaseURL: base, Log: log})
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
-	srv := &http.Server{Addr: *addr, Handler: mux}
+	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
+	srv := &http.Server{Handler: mux}
 
+	// Bind before logging: "listening" must be a fact, not a hope —
+	// a busy port must fail the startup log with its error, not
+	// print a line the lane scripts then grep for.
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: listen %s: %v\n", *addr, err)
+		os.Exit(1)
+	}
 	errCh := make(chan error, 1)
 	go func() {
-		fmt.Fprintf(os.Stderr, "guildhall %s listening on ws://%s/node (%d node token(s))\n",
-			version, *addr, len(tokens))
-		errCh <- srv.ListenAndServe()
+		fmt.Fprintf(os.Stderr, "guildhall %s listening on ws://%s/node (tokens: %s); link approvals at POST %s/link/<code>/approve\n",
+			version, ln.Addr(), *tokensPath, base)
+		errCh <- srv.Serve(ln)
 	}()
 
 	sig := make(chan os.Signal, 1)
@@ -82,25 +111,58 @@ func main() {
 	fmt.Fprintln(os.Stderr, "guildhall: shut down")
 }
 
-// loadTokens reads the phase-0 tokens file: a JSON object of node_id
-// → token. Empty node ids or token values are rejected — an empty
-// secret would authenticate a node that sends nothing, which is a
-// silent hole, not a shortcut. The values are bearer secrets: this
-// file is the dev fixture, not production auth — the linking flow
-// (PROTOCOL.md §2) is the target shape.
-func loadTokens(path string) (map[string]string, error) {
-	b, err := os.ReadFile(path)
+// runLink implements "guildhall link approve <code> --member <name>":
+// §2's approval step, operator-shaped in phase 0 (the member's
+// browser page arrives with sign-in). It posts to the running
+// guildhall's approve route — the server stays the only writer of
+// the tokens file, so an approval never races a mint.
+func runLink(args []string) int {
+	fs := flag.NewFlagSet("guildhall link approve", flag.ContinueOnError)
+	member := fs.String("member", "", "member name to bind the node to (required)")
+	addr := fs.String("addr", "127.0.0.1:8080", "the running guildhall's address")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: guildhall link approve <code> --member <name> [--addr host:port]")
+		fs.PrintDefaults()
+	}
+	if len(args) == 0 || args[0] != "approve" {
+		fs.Usage()
+		return 2
+	}
+	// The code is positional and the CLI reads naturally with it
+	// first ("link approve ABCD-1234 --member alice"), but Go's
+	// flag parsing stops at the first positional — so pull a
+	// leading positional out before parsing; a trailing one still
+	// works through fs.Arg.
+	rest := args[1:]
+	var code string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		code, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	if code == "" && fs.NArg() == 1 {
+		code = fs.Arg(0)
+	}
+	if code == "" || *member == "" {
+		fs.Usage()
+		return 2
+	}
+
+	form := url.Values{"member": {*member}}
+	endpoint := fmt.Sprintf("http://%s/link/%s/approve", *addr, code)
+	resp, err := http.Post(endpoint, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
 	if err != nil {
-		return nil, fmt.Errorf("read tokens file: %w", err)
+		fmt.Fprintf(os.Stderr, "guildhall: approve %s: %v\n", code, err)
+		return 1
 	}
-	var tokens map[string]string
-	if err := json.Unmarshal(b, &tokens); err != nil {
-		return nil, fmt.Errorf("parse tokens file %s: %w", path, err)
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	text := strings.TrimSpace(string(body))
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintf(os.Stderr, "guildhall: approve %s: %s: %s\n", code, resp.Status, text)
+		return 1
 	}
-	for id, token := range tokens {
-		if id == "" || token == "" {
-			return nil, fmt.Errorf("tokens file %s: empty node id or token", path)
-		}
-	}
-	return tokens, nil
+	fmt.Println(text)
+	return 0
 }

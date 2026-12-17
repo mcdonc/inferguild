@@ -14,14 +14,17 @@ import (
 )
 
 // session is one beadle dial: the WebSocket connection plus its
-// node_id once hello is accepted. run owns the goroutine lifecycle —
-// the read loop in the session goroutine, the ping loop beside it —
-// and cleanup runs exactly once for every exit path.
+// node_id once hello is accepted — or its pending link while the §2
+// device flow runs (link is nil except while linking). run owns the
+// goroutine lifecycle — the read loop in the session goroutine, the
+// ping loop beside it — and cleanup runs exactly once for every
+// exit path.
 type session struct {
 	hub       *Hub
 	conn      *websocket.Conn
-	remote    string // r.RemoteAddr at upgrade, for pre-hello logs
-	nodeID    string // set by hello
+	remote    string     // r.RemoteAddr at upgrade, for pre-hello logs
+	nodeID    string     // set by hello
+	link      *linkState // set by link.request; nil except while linking
 	ctx       context.Context
 	cancel    context.CancelFunc
 	closeOnce sync.Once
@@ -48,12 +51,12 @@ func (s *session) run() {
 	s.readLoop()
 }
 
-// handshake performs PROTOCOL.md §1 setup: hello within the timeout,
-// then the version rule (AcceptsVersion — N and N−1) and token auth.
-// Failure is a session-level error: reply the error frame and close.
-// A first frame that is not a valid hello ends the dial — there is no
-// session to keep alive yet. (link.request as a first frame is the
-// §2 device flow, out of scope until its subissue.)
+// handshake performs PROTOCOL.md §1 setup: hello within the
+// timeout, then the version rule (AcceptsVersion — N and N−1) and
+// token auth. Failure is a session-level error: reply the error
+// frame and close. A first frame that is neither a valid hello nor
+// a link.request (the §2 device flow's opener) ends the dial —
+// there is no session to keep alive yet.
 func (s *session) handshake() error {
 	ctx, cancel := context.WithTimeout(s.ctx, s.hub.cfg.HandshakeTimeout)
 	defer cancel()
@@ -67,14 +70,39 @@ func (s *session) handshake() error {
 		s.replyClose(protocol.CodeBadMessage, err.Error())
 		return err
 	}
-	hello := msg.(*protocol.Hello)
+	if req, ok := msg.(*protocol.LinkRequest); ok {
+		return s.linkHandshake(req)
+	}
+	return s.helloHandshake(msg.(*protocol.Hello))
+}
+
+// linkHandshake is the §2 opener: a beadle with no token asks to
+// link. The hub mints a code and answers link.pending; the session
+// then polls (link.poll, dispatched from handle) until a member
+// approves or the code expires and re-mints. This session never
+// registers a node — the granted identity authenticates on a fresh
+// connection.
+func (s *session) linkHandshake(req *protocol.LinkRequest) error {
+	if !protocol.AcceptsVersion(req.V) {
+		s.replyClose(protocol.CodeUnsupportedVersion, unsupportedVersionMessage(req.V))
+		return errors.New("unsupported version")
+	}
+	code, url := s.hub.startLink(s)
+	s.hub.log.Info("node linking; waiting for approval",
+		"remote", s.remote, "code", code)
+	return s.sendLinkPending(code, url)
+}
+
+// helloHandshake is the §1 path: version rule, token auth,
+// registration, welcome.
+func (s *session) helloHandshake(hello *protocol.Hello) error {
 	s.nodeID = hello.NodeID
 
 	if !protocol.AcceptsVersion(hello.V) {
 		s.replyClose(protocol.CodeUnsupportedVersion, unsupportedVersionMessage(hello.V))
 		return errors.New("unsupported version")
 	}
-	if !authOK(s.hub.cfg.Tokens, hello) {
+	if !s.authOK(hello) {
 		// No token in the reply or the log — bearer secrets are
 		// never echoed (pinned by tests).
 		s.replyClose(protocol.CodeAuthFailed, "unknown node or bad token")
@@ -108,9 +136,10 @@ func (s *session) handshake() error {
 	return s.send(welcome)
 }
 
-// decodeHandshake validates the first frame as a hello. All failure
-// paths are bad_message: a non-text frame, malformed JSON, or a
-// well-formed frame of another type.
+// decodeHandshake validates the first frame as a hello or a
+// link.request (§2's opener). All failure paths are bad_message: a
+// non-text frame, malformed JSON, or a well-formed frame of another
+// type.
 func (s *session) decodeHandshake(typ websocket.MessageType, b []byte) (protocol.Message, error) {
 	if typ != websocket.MessageText {
 		return nil, errors.New("first frame must be a text message")
@@ -119,10 +148,12 @@ func (s *session) decodeHandshake(typ websocket.MessageType, b []byte) (protocol
 	if err != nil {
 		return nil, errors.New("first frame is not a valid message")
 	}
-	if _, ok := msg.(*protocol.Hello); !ok {
-		return nil, errors.New("first frame must be hello")
+	switch msg.(type) {
+	case *protocol.Hello, *protocol.LinkRequest:
+		return msg, nil
+	default:
+		return nil, errors.New("first frame must be hello or link.request")
 	}
-	return msg, nil
 }
 
 // unsupportedVersionMessage names the version pair without echoing
@@ -180,6 +211,12 @@ func (s *session) handle(msg protocol.Message) {
 		}
 		s.hub.updateCapacity(s, m)
 		s.hub.touch(s)
+	case *protocol.LinkPoll:
+		// The §2 exception: a linking session's poll is answered
+		// (approve → grant, expired → re-mint, else pending again);
+		// a poll from an authenticated session has no link and is
+		// ignored like any other unhandled type.
+		s.hub.pollLink(s)
 	default:
 		// *protocol.Unknown lands here too — the ignore path.
 		s.hub.touch(s)
@@ -270,6 +307,76 @@ func (s *session) send(msg protocol.Message) error {
 	return s.conn.Write(s.ctx, websocket.MessageText, b)
 }
 
+// sendLinkPending replies link.pending{code, url} — the §2 answer
+// both to the opening link.request and to a poll with nothing new
+// to say. A write failure ends the session anyway.
+func (s *session) sendLinkPending(code, url string) error {
+	return s.send(&protocol.LinkPending{
+		Envelope: protocol.Envelope{
+			V: protocol.Version, Type: protocol.TypeLinkPending,
+			MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),
+		},
+		Code: code,
+		URL:  url,
+	})
+}
+
+// grantLink completes an approved link (§2): mint the node identity,
+// persist it and its member binding, hand it over, close. The
+// granted token exists on the wire and in the store — never in a
+// log. Closing ends the linking session; the beadle reconnects and
+// authenticates with hello, which is the flow's "from then on".
+func (s *session) grantLink(member string) {
+	nodeID, token, err := newNodeCredentials()
+	if err != nil {
+		s.failLink(err)
+		return
+	}
+	if err := s.hub.cfg.Store.Mint(nodeID, token); err != nil {
+		s.failLink(err)
+		return
+	}
+	if member != "" {
+		if err := s.hub.cfg.Store.Bind(nodeID, member); err != nil {
+			s.failLink(err)
+			return
+		}
+	}
+	s.hub.log.Info("node linked", "node_id", nodeID, "member", member, "remote", s.remote)
+	err = s.send(&protocol.LinkGranted{
+		Envelope: protocol.Envelope{
+			V: protocol.Version, Type: protocol.TypeLinkGranted,
+			MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),
+		},
+		NodeID: nodeID,
+		Token:  token,
+	})
+	if err != nil {
+		// The peer is gone with its secret still in the store — an
+		// orphaned credential nobody will hello with. Revoke it and
+		// let the beadle's retry relink.
+		if rerr := s.hub.cfg.Store.Revoke(nodeID); rerr != nil {
+			s.hub.log.Error("link grant send failed; orphaned credential",
+				"node_id", nodeID, "revoke_err", rerr)
+		}
+		return
+	}
+	// StatusNormalClosure: the linking session succeeded and is
+	// complete; a policy-violation close would tell the beadle it
+	// failed.
+	if cerr := s.conn.Close(websocket.StatusNormalClosure, "linked"); cerr != nil {
+		s.hub.log.Debug("close after link.granted failed", "remote", s.remote, "err", cerr)
+	}
+}
+
+// failLink reports a grant-time failure (mint or store error) to
+// the linking peer and closes: the beadle's retry re-enters the
+// flow with a fresh code.
+func (s *session) failLink(err error) {
+	s.hub.log.Error("link grant failed", "remote", s.remote, "err", err)
+	s.replyClose(protocol.CodeInternal, "link grant failed")
+}
+
 // sendError replies error{code}. Best effort: if the write fails the
 // session is ending anyway.
 func (s *session) sendError(code, message string) {
@@ -307,22 +414,26 @@ func (s *session) halt() {
 }
 
 // cleanup is the single session exit path: stop the loops, close the
-// connection, and leave the registry consistent (node offline unless
-// a successor session took the entry over).
+// connection, drop any pending link (the connection is the linking
+// session — its death ends the link), and leave the registry
+// consistent (node offline unless a successor session took the entry
+// over).
 func (s *session) cleanup() {
 	s.halt()
 	s.hub.dropSession(s)
+	s.hub.dropLink(s)
 	if s.nodeID != "" {
 		s.hub.log.Info("node disconnected", "node_id", s.nodeID, "remote", s.remote)
 	}
 }
 
-// authOK checks hello's token against the configured node_id → token
-// map: the phase-0 manual-minting shortcut (PROTOCOL.md §2). The
-// comparison is constant-time — a bearer secret's match must not leak
-// through timing. Callers never include the token in replies or logs.
-func authOK(tokens map[string]string, hello *protocol.Hello) bool {
-	want, ok := tokens[hello.NodeID]
+// authOK checks hello's token against the credential store (the
+// compat view of the phase-0 tokens map when Config.Store is nil).
+// The comparison is constant-time — a bearer secret's match must not
+// leak through timing. Callers never include the token in replies or
+// logs.
+func (s *session) authOK(hello *protocol.Hello) bool {
+	want, _, ok := s.hub.cfg.Store.Lookup(hello.NodeID)
 	if !ok {
 		return false
 	}
