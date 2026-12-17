@@ -124,7 +124,11 @@ jobs:
           # The glibc floor the bundle requires, measured from the
           # built libraries — printed for the record (docs/ENGINES.md
           # carries the committed value).
-          floor=$(find "$tmp" -type f -print0 | xargs -0 -r readelf --version-info 2>/dev/null \
+          # Scope the scan to the bundle directory: $tmp also holds
+          # the smoke's own logs and completion JSON, and readelf on
+          # those fails the pipe under pipefail (xargs exits 123).
+          floor=$(find "$tmp/cpu-b$build" -type f -print0 \
+            | xargs -0 -r readelf --version-info 2>/dev/null \
             | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
           echo "cpu bundle glibc floor: $floor"
 
@@ -155,7 +159,8 @@ jobs:
           # This bundle's glibc floor is its own fact (it measured
           # 0.0.1 above the cpu one at this pin — review finding):
           # measure it, don't inherit the cpu number.
-          floor=$(find "$tmp" -type f -print0 | xargs -0 -r readelf --version-info 2>/dev/null \
+          floor=$(find "$tmp/vulkan-b$build" -type f -print0 \
+            | xargs -0 -r readelf --version-info 2>/dev/null \
             | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
           echo "vulkan bundle glibc floor: $floor"
 
@@ -252,7 +257,8 @@ jobs:
           # the CUDA runtime being bundled is checked structurally:
           ls "$tmp/cuda12-b$build/lib" | grep -q 'libcudart'
           ls "$tmp/cuda12-b$build/lib" | grep -q 'libcublas'
-          floor=$(find "$tmp" -type f -print0 | xargs -0 -r readelf --version-info 2>/dev/null \
+          floor=$(find "$tmp/cuda12-b$build" -type f -print0 \
+            | xargs -0 -r readelf --version-info 2>/dev/null \
             | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
           echo "cuda12 bundle glibc floor: $floor"
 
