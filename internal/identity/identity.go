@@ -1,0 +1,275 @@
+// Package identity is the guildhall's node-credential persistence:
+// which nodes may dial (node_id → token, what hello authenticates
+// against) and which member each node is bound to (what link.granted
+// records, the input to self-dealing denial when the ledger lands).
+// It is the store seam behind PROTOCOL.md §2: the phase-0 tokens
+// file is one implementation, the ledger's members table a later one.
+package identity
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"sync"
+
+	"github.com/mcdonc/inferguild/internal/atomicfile"
+)
+
+// Store is the guildhall's node identity persistence. All methods
+// must be safe for concurrent use. Lookup treats an empty token as
+// absent: an empty secret would authenticate nothing (the
+// tokens-file loader's rule, kept here for every store).
+type Store interface {
+	// Lookup returns the node's token and its member ("" when the
+	// node is not bound). ok is false when the node is unknown or
+	// its token is empty.
+	Lookup(nodeID string) (token, member string, ok bool)
+	// Mint records a node's credential — link.granted's persistent
+	// half. Re-minting an existing node replaces its token (a
+	// re-linked node gets a fresh secret).
+	Mint(nodeID, token string) error
+	// Bind records which member a node belongs to.
+	Bind(nodeID, member string) error
+	// Revoke removes a node's credential; the node's next hello
+	// auth-fails. An unknown node revoking is an error — the
+	// operator's typo should not succeed silently.
+	Revoke(nodeID string) error
+}
+
+// entry is one node's stored credential.
+type entry struct {
+	Token  string `json:"token"`
+	Member string `json:"member,omitempty"`
+}
+
+// Map is the in-memory Store: a working store for tests and the dev
+// loop without a file. NewMap copies m — the caller keeps its copy
+// and the store keeps its own; Mint and Bind mutate only the store's
+// view. The zero value is an empty store that authenticates nobody.
+type Map struct {
+	mu sync.RWMutex
+	m  map[string]entry
+}
+
+// NewMap builds a Map over a node_id → token map (the phase-0
+// manual-minting shape). A nil map authenticates nobody.
+func NewMap(m map[string]string) *Map {
+	out := make(map[string]entry, len(m))
+	for id, token := range m {
+		out[id] = entry{Token: token}
+	}
+	return &Map{m: out}
+}
+
+// Lookup implements Store.
+func (s *Map) Lookup(nodeID string) (string, string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, ok := s.m[nodeID]
+	if !ok || e.Token == "" {
+		return "", "", false
+	}
+	return e.Token, e.Member, true
+}
+
+// Mint implements Store.
+func (s *Map) Mint(nodeID, token string) error {
+	if nodeID == "" || token == "" {
+		return fmt.Errorf("identity: mint needs a node id and a token, not empty strings")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m == nil {
+		s.m = make(map[string]entry)
+	}
+	e := s.m[nodeID] // preserve an existing member binding across re-mint
+	e.Token = token
+	s.m[nodeID] = e
+	return nil
+}
+
+// Bind implements Store. An unknown node is an error, symmetric
+// with Revoke: binding a node that was never minted would create a
+// tokenless entry — and in the file store that entry poisons the
+// file's shape for the next startup (review finding #2's scenario;
+// the file-backed Bind carries the same rule).
+func (s *Map) Bind(nodeID, member string) error {
+	if nodeID == "" {
+		return fmt.Errorf("identity: bind needs a node id, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.m[nodeID]; !ok {
+		return fmt.Errorf("identity: no node %q to bind", nodeID)
+	}
+	e := s.m[nodeID]
+	e.Member = member
+	s.m[nodeID] = e
+	return nil
+}
+
+// Revoke implements Store.
+func (s *Map) Revoke(nodeID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.m[nodeID]; !ok {
+		return fmt.Errorf("identity: no node %q to revoke", nodeID)
+	}
+	delete(s.m, nodeID)
+	return nil
+}
+
+// File is the file-backed Store: the tokens file's phase-0 shape
+// (a flat JSON object of node_id → token — dev/tokens.json, the
+// fixture both binaries read) extended with per-node member
+// bindings. Reads accept both shapes: flat string values (no
+// member) and entry objects (token + member). Writes always use the
+// entry-object shape, written 0600 — the file holds bearer secrets —
+// and atomically (a temp file renamed into place).
+//
+// Every operation re-reads the file: an operator's hand edit —
+// revocation by deleting a line — takes effect at the next hello
+// without a restart. The mutex serializes this process's
+// read-modify-write cycles; it does not fence a second process on
+// the same file — one guildhall per tokens file is a caller
+// obligation, not an enforced invariant (the approve surface going
+// through the running server over HTTP is the design's way of
+// keeping it single-writer).
+type File struct {
+	path string
+	mu   sync.Mutex
+}
+
+// OpenFile opens the store at path, validating that the file exists
+// and parses (both shapes) — a bad tokens file should fail the
+// guildhall at startup, not at the first hello.
+func OpenFile(path string) (*File, error) {
+	if _, err := load(path); err != nil {
+		return nil, err
+	}
+	return &File{path: path}, nil
+}
+
+// Lookup implements Store.
+func (s *File) Lookup(nodeID string) (string, string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		// A store that stopped parsing mid-run authenticates
+		// nobody: fail closed, and let the operator see the broken
+		// file through the startup log's cousin — the auth failures.
+		return "", "", false
+	}
+	e, ok := m[nodeID]
+	if !ok || e.Token == "" {
+		return "", "", false
+	}
+	return e.Token, e.Member, true
+}
+
+// Mint implements Store.
+func (s *File) Mint(nodeID, token string) error {
+	if nodeID == "" || token == "" {
+		return fmt.Errorf("identity: mint needs a node id and a token, not empty strings")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return err
+	}
+	e := m[nodeID] // preserve an existing member binding across re-mint
+	e.Token = token
+	m[nodeID] = e
+	return save(s.path, m)
+}
+
+// Bind implements Store. Unknown node is an error — see Map.Bind's
+// comment (finding #2): no ghost entries on disk.
+func (s *File) Bind(nodeID, member string) error {
+	if nodeID == "" {
+		return fmt.Errorf("identity: bind needs a node id, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return err
+	}
+	if _, ok := m[nodeID]; !ok {
+		return fmt.Errorf("identity: no node %q to bind", nodeID)
+	}
+	e := m[nodeID]
+	e.Member = member
+	m[nodeID] = e
+	return save(s.path, m)
+}
+
+// Revoke implements Store.
+func (s *File) Revoke(nodeID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return err
+	}
+	if _, ok := m[nodeID]; !ok {
+		return fmt.Errorf("identity: no node %q to revoke", nodeID)
+	}
+	delete(m, nodeID)
+	return save(s.path, m)
+}
+
+// load reads and validates the file at path, accepting both shapes:
+// {"n_1": "ntok_..."} (the phase-0 fixture) and
+// {"n_1": {"token": "ntok_...", "member": "alice"}}. Empty node ids
+// and empty tokens are rejected — an empty secret would authenticate
+// a node that sends nothing, which is a silent hole, not a shortcut.
+func load(path string) (map[string]entry, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("identity: read %s: %w", path, err)
+	}
+	var flat map[string]string
+	if err := json.Unmarshal(b, &flat); err == nil {
+		return validateFlat(flat)
+	}
+	var rich map[string]entry
+	if err := json.Unmarshal(b, &rich); err != nil {
+		return nil, fmt.Errorf("identity: parse %s: not a tokens file: %w", path, err)
+	}
+	for id, e := range rich {
+		if id == "" || e.Token == "" {
+			return nil, fmt.Errorf("identity: %s: empty node id or token", path)
+		}
+	}
+	return rich, nil
+}
+
+// validateFlat checks the flat shape (the loader's original rules).
+func validateFlat(flat map[string]string) (map[string]entry, error) {
+	out := make(map[string]entry, len(flat))
+	for id, token := range flat {
+		if id == "" || token == "" {
+			return nil, fmt.Errorf("identity: empty node id or token")
+		}
+		out[id] = entry{Token: token}
+	}
+	return out, nil
+}
+
+// save writes the store atomically through internal/atomicfile
+// (0600 — the file holds bearer secrets; a crash mid-write leaves
+// the old file, never a half-written one).
+func save(path string, m map[string]entry) error {
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return fmt.Errorf("identity: encode %s: %w", path, err)
+	}
+	b = append(b, '\n')
+	if err := atomicfile.Write(path, b); err != nil {
+		return fmt.Errorf("identity: write %s: %w", path, err)
+	}
+	return nil
+}

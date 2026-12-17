@@ -1,0 +1,248 @@
+package identity_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/mcdonc/inferguild/internal/identity"
+)
+
+// TestMapBasics pins the in-memory store: lookup, mint (token
+// replaced, member preserved), bind, and revoke of an unknown node.
+func TestMapBasics(t *testing.T) {
+	s := identity.NewMap(map[string]string{"n_1": "ntok_a"})
+	if token, member, ok := s.Lookup("n_1"); !ok || token != "ntok_a" || member != "" {
+		t.Fatalf("Lookup(n_1) = %q, %q, %v; want ntok_a, \"\", true", token, member, ok)
+	}
+	if _, _, ok := s.Lookup("n_2"); ok {
+		t.Fatal("Lookup(n_2) = ok for an unknown node")
+	}
+	if err := s.Mint("n_1", "ntok_b"); err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	if err := s.Bind("n_1", "alice"); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	if token, member, ok := s.Lookup("n_1"); !ok || token != "ntok_b" || member != "alice" {
+		t.Fatalf("Lookup after mint+bind = %q, %q, %v; want ntok_b, alice, true", token, member, ok)
+	}
+	if err := s.Revoke("n_1"); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	if _, _, ok := s.Lookup("n_1"); ok {
+		t.Fatal("Lookup after revoke = ok")
+	}
+	if err := s.Revoke("n_1"); err == nil {
+		t.Fatal("Revoke of an unknown node succeeded")
+	}
+}
+
+// TestBindUnknownNodeErrors pins review finding #2's fix: binding a
+// node that was never minted is an error in both stores — a ghost
+// entry would poison the file's shape for the next startup.
+func TestBindUnknownNodeErrors(t *testing.T) {
+	if err := identity.NewMap(nil).Bind("n_ghost", "alice"); err == nil {
+		t.Error("Map.Bind on an unknown node succeeded")
+	}
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	if err := os.WriteFile(path, []byte(`{"n_1": "ntok_1"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	if err := s.Bind("n_ghost", "alice"); err == nil {
+		t.Fatal("File.Bind on an unknown node succeeded")
+	}
+	// A rejected Bind must leave the file untouched: the real node
+	// still authenticates. This is the pin that distinguishes
+	// "wrote a ghost entry" from "wrote nothing" — a ghost would
+	// break parsing (empty token) and fail this lookup (delta review:
+	// the seeded-empty variant passed under every outcome).
+	if token, _, ok := s.Lookup("n_1"); !ok || token != "ntok_1" {
+		t.Errorf("rejected Bind changed the store: Lookup(n_1) = %q, %v", token, ok)
+	}
+}
+
+// TestMapEmptyTokenAuthenticatesNobody pins the store-wide rule: an
+// empty token reads as absent, whatever wrote it.
+func TestMapEmptyTokenAuthenticatesNobody(t *testing.T) {
+	s := identity.NewMap(nil)
+	if err := s.Mint("n_1", "ntok_a"); err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	if err := s.Mint("n_1", ""); err == nil {
+		t.Fatal("Mint with an empty token succeeded")
+	}
+	if _, _, ok := s.Lookup("n_1"); !ok {
+		t.Fatal("Mint with an empty token clobbered a good credential")
+	}
+	if _, _, ok := identity.NewMap(map[string]string{"n_1": ""}).Lookup("n_1"); ok {
+		t.Fatal("an empty token authenticates")
+	}
+}
+
+// TestFileFlatFixtureCompat pins the phase-0 shape: the committed
+// dev fixture (node_id → token, flat strings) opens, authenticates,
+// and reports no member binding.
+func TestFileFlatFixtureCompat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	if err := os.WriteFile(path, []byte("{\n  \"n_dev_1\": \"ntok_dev1\"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	if token, member, ok := s.Lookup("n_dev_1"); !ok || token != "ntok_dev1" || member != "" {
+		t.Fatalf("Lookup = %q, %q, %v; want ntok_dev1, \"\", true", token, member, ok)
+	}
+	if _, _, ok := s.Lookup("n_dev_2"); ok {
+		t.Fatal("Lookup(n_dev_2) = ok for an unknown node")
+	}
+}
+
+// TestFileMintWriteShapeAndPerms pins the write half: mint and bind
+// persist in the entry-object shape, the file lands 0600, and a
+// second File handle (the same process re-reading, or the next
+// guildhall start) sees the minted node.
+func TestFileMintWriteShapeAndPerms(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	if err := os.WriteFile(path, []byte("{\"n_dev_1\": \"ntok_dev1\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	if err := s.Mint("n_9f2c", "ntok_secret"); err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	if err := s.Bind("n_9f2c", "alice"); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("tokens file permissions = %v; want 0600", perm)
+	}
+
+	again, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("re-open after mint: %v", err)
+	}
+	if token, member, ok := again.Lookup("n_9f2c"); !ok || token != "ntok_secret" || member != "alice" {
+		t.Fatalf("Lookup after re-open = %q, %q, %v; want ntok_secret, alice, true", token, member, ok)
+	}
+	if token, _, ok := again.Lookup("n_dev_1"); !ok || token != "ntok_dev1" {
+		t.Fatalf("flat fixture entry lost by the rich rewrite: %q, %v", token, ok)
+	}
+}
+
+// TestFileRevocationByHandEdit pins the operator's revocation path:
+// deleting a line from the file takes effect at the next lookup,
+// with no restart and no store call.
+func TestFileRevocationByHandEdit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	if err := os.WriteFile(path, []byte("{\"n_1\": \"ntok_a\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := s.Lookup("n_1"); ok {
+		t.Fatal("a hand-deleted token still authenticates")
+	}
+}
+
+// TestFileRevoke pins the store's own revoke: the entry disappears
+// and revoking an unknown node errors.
+func TestFileRevoke(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	if err := s.Mint("n_1", "ntok_a"); err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	if err := s.Revoke("n_1"); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	if _, _, ok := s.Lookup("n_1"); ok {
+		t.Fatal("Lookup after revoke = ok")
+	}
+	if err := s.Revoke("n_1"); err == nil {
+		t.Fatal("Revoke of an unknown node succeeded")
+	}
+}
+
+// TestOpenFileRejectsBadShapes pins startup validation: a missing
+// file, a malformed file, and empty ids or tokens all fail OpenFile.
+func TestOpenFileRejectsBadShapes(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"malformed", "{"},
+		{"empty id", `{"": "ntok_a"}`},
+		{"empty token", `{"n_1": ""}`},
+		{"empty token rich", `{"n_1": {"token": ""}}`},
+	}
+	for _, c := range cases {
+		path := filepath.Join(dir, c.name+".json")
+		if err := os.WriteFile(path, []byte(c.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := identity.OpenFile(path); err == nil {
+			t.Fatalf("OpenFile accepted %s: %s", c.name, c.body)
+		}
+	}
+	if _, err := identity.OpenFile(filepath.Join(dir, "missing.json")); err == nil {
+		t.Fatal("OpenFile accepted a missing file")
+	}
+}
+
+// TestFileMintAtomicNoTempLeftBehind pins the write path's hygiene:
+// a mint leaves exactly the store file in the directory, no temp
+// stragglers.
+func TestFileMintAtomicNoTempLeftBehind(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tokens.json")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	for i := 0; i < 5; i++ {
+		if err := s.Mint("n_1", "ntok_a"); err != nil {
+			t.Fatalf("Mint %d: %v", i, err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "tokens.json" {
+		names := make([]string, len(entries))
+		for i, e := range entries {
+			names[i] = e.Name()
+		}
+		t.Fatalf("directory after mints = %v; want [tokens.json]", names)
+	}
+}

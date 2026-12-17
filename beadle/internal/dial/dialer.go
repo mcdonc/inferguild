@@ -2,6 +2,7 @@ package dial
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -21,6 +22,12 @@ const (
 	DefaultMaxBackoff   = 30 * time.Second
 	DefaultWelcomeWait  = 10 * time.Second
 	DefaultPingInterval = 20 * time.Second
+
+	// DefaultLinkPollInterval is the §2 poll cadence: how often a
+	// linking beadle asks "approved yet?" — often enough that an
+	// approval shows up promptly, rarely enough that a slow human
+	// does not generate traffic. Inject LinkPollInterval for tests.
+	DefaultLinkPollInterval = 2 * time.Second
 )
 
 // maxHeartbeatS bounds the wire's heartbeat_s before it reaches the
@@ -45,22 +52,36 @@ const maxHeartbeatS = 86400
 // Heartbeat overrides welcome.heartbeat_s when positive. The wire
 // value is whole seconds — right for production, useless for tests,
 // which inject a sub-second override here. Zero honors the wire.
+//
+// Credentials is the node identity (§2). Set it and the dialer owns
+// its identity: it links when nothing is stored (link.request →
+// poll → link.granted → Save), and it discards a stored token the
+// guildhall rejects, re-entering the flow instead of retrying a
+// dead secret. Leave it nil and NodeID/Token are the manual pair —
+// the phase-0 paste, kept exactly as it was.
+//
+// OnLinkPending displays the code and URL a member must approve
+// (called from the session goroutine; a nil callback logs the code
+// and URL at Info — they are human-facing, not secrets).
 type Config struct {
-	URL          string                            // ws://<guildhall>/node
-	NodeID       string                            // hello's node_id
-	Token        string                            // phase-0 manual token (§2)
-	Daemon       protocol.DaemonReport             // hello's inventory
-	Capacity     func() *protocol.Capacity         // advertisement content; default stub
-	MinBackoff   time.Duration                     // first retry delay; default 1s
-	MaxBackoff   time.Duration                     // retry cap; default 30s
-	Jitter       func(time.Duration) time.Duration // full jitter by default
-	WelcomeWait  time.Duration                     // hello→welcome deadline; default 10s
-	Heartbeat    time.Duration                     // overrides welcome.heartbeat_s (tests); 0 = wire value
-	PingInterval time.Duration                     // between outbound pings; default 20s
-	PingTimeout  time.Duration                     // per-ping pong deadline; default PingInterval
-	MaxMisses    int                               // consecutive missed pings before redial; default 3
-	Now          func() time.Time                  // clock; default time.Now
-	Log          *slog.Logger                      // default: discard (main installs one)
+	URL              string                            // ws://<guildhall>/node
+	NodeID           string                            // hello's node_id (manual mode)
+	Token            string                            // phase-0 manual token (§2)
+	Credentials      Credentials                       // node identity; nil = NodeID/Token pair
+	Daemon           protocol.DaemonReport             // hello's inventory
+	Capacity         func() *protocol.Capacity         // advertisement content; default stub
+	OnLinkPending    func(code, url string)            // display the §2 approval URL
+	LinkPollInterval time.Duration                     // §2 poll cadence; default 2s
+	MinBackoff       time.Duration                     // first retry delay; default 1s
+	MaxBackoff       time.Duration                     // retry cap; default 30s
+	Jitter           func(time.Duration) time.Duration // full jitter by default
+	WelcomeWait      time.Duration                     // hello→welcome deadline; default 10s
+	Heartbeat        time.Duration                     // overrides welcome.heartbeat_s (tests); 0 = wire value
+	PingInterval     time.Duration                     // between outbound pings; default 20s
+	PingTimeout      time.Duration                     // per-ping pong deadline; default PingInterval
+	MaxMisses        int                               // consecutive missed pings before redial; default 3
+	Now              func() time.Time                  // clock; default time.Now
+	Log              *slog.Logger                      // default: discard (main installs one)
 }
 
 // setDefaults completes the zero fields.
@@ -91,6 +112,9 @@ func (c *Config) setDefaults() {
 	if c.MaxMisses <= 0 {
 		c.MaxMisses = 3
 	}
+	if c.LinkPollInterval <= 0 {
+		c.LinkPollInterval = DefaultLinkPollInterval
+	}
 	if c.Capacity == nil {
 		c.Capacity = stubCapacity
 	}
@@ -102,13 +126,14 @@ func (c *Config) setDefaults() {
 	}
 }
 
-// Dialer maintains one guildhall connection: dial, hello, capacity
-// on the heartbeat and on change (Notify), and reconnect with
-// backoff until the context is cancelled. Create with New; run
-// with Run.
+// Dialer maintains one guildhall connection: dial, hello (or the §2
+// linking flow when no identity is stored), capacity on the
+// heartbeat and on change (Notify), and reconnect with backoff
+// until the context is cancelled. Create with New; run with Run.
 type Dialer struct {
-	cfg Config
-	log *slog.Logger
+	cfg   Config
+	log   *slog.Logger
+	creds Credentials // resolved in New: Config.Credentials, or Static over NodeID/Token
 
 	seq  atomic.Int64  // message ids for frames this dialer sends
 	poke chan struct{} // Notify's handoff to the live session's capacity loop
@@ -118,7 +143,13 @@ type Dialer struct {
 // PROTOCOL.md-derived defaults.
 func New(cfg Config) *Dialer {
 	cfg.setDefaults()
-	return &Dialer{cfg: cfg, log: cfg.Log, poke: make(chan struct{}, 1)}
+	d := &Dialer{cfg: cfg, log: cfg.Log, poke: make(chan struct{}, 1)}
+	if cfg.Credentials != nil {
+		d.creds = cfg.Credentials
+	} else {
+		d.creds = Static{NodeID: cfg.NodeID, Token: cfg.Token}
+	}
+	return d
 }
 
 // Notify asks for an out-of-band advertisement. PROTOCOL.md §1.3
@@ -130,11 +161,23 @@ func New(cfg Config) *Dialer {
 // buffer: notifies with no live session park one token that the
 // next session's first advertisement drains, and notifies while one
 // is pending coalesce. One extra frame at worst, never a lost flip.
+// A linking session has no capacity loop to poke — the supervisor's
+// flips wait for the authenticated session, which advertises its
+// first capacity immediately.
 func (d *Dialer) Notify() {
 	select {
 	case d.poke <- struct{}{}:
 	default:
 	}
+}
+
+// nodeID names this dialer's identity for logs — "(linking)" while
+// the §2 flow runs. Tokens never appear here.
+func (d *Dialer) nodeID() string {
+	if id, _, ok := d.creds.Current(); ok {
+		return id
+	}
+	return "(linking)"
 }
 
 // Run connects and stays connected until ctx is done, redialing
@@ -153,17 +196,22 @@ func (d *Dialer) Notify() {
 // and the floor is PROTOCOL.md's chosen minimum, jittered.
 //
 // Run returns ctx.Err() once cancelled, or a configuration error
-// without retrying: an empty URL, node id, or token can never
-// succeed, so retrying it would only hide the misconfiguration.
+// without retrying: an empty URL, or (in manual mode — no
+// Credentials) an empty node id or token, can never succeed, so
+// retrying it would only hide the misconfiguration. With
+// Credentials set an absent identity is not an error: the dialer
+// links (§2).
 func (d *Dialer) Run(ctx context.Context) error {
 	if d.cfg.URL == "" {
 		return fmt.Errorf("dial: no guildhall URL configured")
 	}
-	if d.cfg.NodeID == "" {
-		return fmt.Errorf("dial: no node id configured")
-	}
-	if d.cfg.Token == "" {
-		return fmt.Errorf("dial: no node token configured (phase-0 manual minting, PROTOCOL.md §2)")
+	if d.cfg.Credentials == nil {
+		if d.cfg.NodeID == "" {
+			return fmt.Errorf("dial: no node id configured")
+		}
+		if d.cfg.Token == "" {
+			return fmt.Errorf("dial: no node token configured (phase-0 manual minting, PROTOCOL.md §2)")
+		}
 	}
 
 	failures := 0
@@ -172,20 +220,31 @@ func (d *Dialer) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		failures++
-		if ran {
+		linked := errors.Is(err, errLinked)
+		switch {
+		case linked:
+			// The §2 flow granted an identity and the session ended
+			// by design: success, not an outage. The next connection
+			// hellos with the stored identity, at the backoff floor.
+			failures = 0
+		case ran:
 			failures = 1
+		default:
+			failures++
 		}
 		wait := d.cfg.Jitter(d.backoff(failures))
-		if failures == 1 {
+		switch {
+		case linked:
+			d.log.Debug("linking session complete; reconnecting to authenticate")
+		case failures == 1:
 			// One Warn per fresh cycle — the operator-facing signal
 			// that the guildhall went away. Later attempts log at
 			// Debug: a long outage must not spam the log.
 			d.log.Warn("guildhall connection lost; retrying",
-				"node_id", d.cfg.NodeID, "err", err, "backoff", wait)
-		} else {
+				"node_id", d.nodeID(), "err", err, "backoff", wait)
+		default:
 			d.log.Debug("guildhall connection attempt failed",
-				"node_id", d.cfg.NodeID, "failures", failures, "err", err)
+				"node_id", d.nodeID(), "failures", failures, "err", err)
 		}
 		select {
 		case <-ctx.Done():

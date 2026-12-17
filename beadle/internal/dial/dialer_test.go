@@ -324,6 +324,12 @@ func TestAuthFailedRetries(t *testing.T) {
 	if strings.Contains(hubLog.String(), testToken) {
 		t.Error("the hub's log contains the token")
 	}
+	// Manual mode (Credentials nil — main's wiring for -node/-tokens):
+	// a rejected token is the operator's fix, not the dialer's. The
+	// relink line would be a lie here — review finding #1's pin.
+	if strings.Contains(dialLog.String(), "re-entering linking") {
+		t.Error("manual mode logged 're-entering linking' — Static must never reach the clear branch")
+	}
 	stop()
 }
 

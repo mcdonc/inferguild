@@ -3,14 +3,18 @@
 // back over an outbound connection to the guildhall (see README and
 // docs/DESIGN.md).
 //
-// What exists today (issues #12 and #16): the guildhall link — hello
-// with the phase-0 manually minted token, capacity advertisement on
-// the welcome heartbeat and on change — and the engine supervisor
-// behind the advertisement: an external engine URL in dev, a spawned
+// What exists today (issues #12, #16, and #20): the guildhall link —
+// hello, capacity advertisement on the welcome heartbeat and on
+// change, reconnect with backoff — the engine supervisor behind the
+// advertisement (an external engine URL in dev, a spawned
 // llama-server per model otherwise, health-probed and
-// self-benchmarked before the node may say active. Honest capacity
-// measurement beyond that, the linking device flow, TLS, and job
-// serving are later subissues; see issue #1, the phase-0 checklist.
+// self-benchmarked before the node may say active), and node
+// identity: a beadle with no token runs the §2 device flow
+// (link.request → link.pending → poll → link.granted), stores the
+// granted identity under -state, and discards it for relinking when
+// the guildhall rejects it. Honest capacity measurement beyond the
+// supervisor's report, TLS, and job serving are later subissues; see
+// issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -22,10 +26,12 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"time"
 
+	"github.com/mcdonc/inferguild/beadle/internal/creds"
 	"github.com/mcdonc/inferguild/beadle/internal/dial"
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
 	"github.com/mcdonc/inferguild/protocol"
@@ -38,8 +44,9 @@ var version = "dev"
 func main() {
 	guildhallURL := flag.String("guildhall", "ws://127.0.0.1:8080/node",
 		"guildhall /node URL (plain ws:// in dev; TLS is a later subissue)")
-	nodeID := flag.String("node", "", "this node's id (must have an entry in the tokens file)")
-	tokensPath := flag.String("tokens", "", "path to the phase-0 tokens file (JSON: node_id → token)")
+	nodeID := flag.String("node", "", "manual mode: this node's id, with -tokens (phase-0 paste, PROTOCOL.md §2)")
+	tokensPath := flag.String("tokens", "", "manual mode: path to the phase-0 tokens file (JSON: node_id → token)")
+	stateDir := flag.String("state", "", "linking mode: state directory; node.json holds the granted identity (0600)")
 	enginePath := flag.String("engine", "dev/engine.json",
 		"path to the engine config (JSON: identity, url or command, models)")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
@@ -49,14 +56,15 @@ func main() {
 		fmt.Println("beadle", version)
 		return
 	}
-	if *nodeID == "" || *tokensPath == "" {
-		fmt.Fprintln(os.Stderr, "beadle: -node and -tokens are required (phase-0 manual minting, PROTOCOL.md §2)")
-		os.Exit(2)
-	}
-	token, err := loadToken(*tokensPath, *nodeID)
+	token, ident, linking, err := resolveIdentity(*nodeID, *tokensPath, *stateDir)
 	if err != nil {
+		code := 1
+		var usage *usageError
+		if errors.As(err, &usage) {
+			code = 2
+		}
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
-		os.Exit(1)
+		os.Exit(code)
 	}
 	engCfg, err := loadEngineConfig(*enginePath)
 	if err != nil {
@@ -72,14 +80,19 @@ func main() {
 		Models:   engCfg.Models,
 		Log:      log,
 	})
-	d := dial.New(dial.Config{
-		URL:      *guildhallURL,
-		NodeID:   *nodeID,
-		Token:    token,
-		Daemon:   daemonReport(engCfg.Identity),
-		Capacity: sup.Capacity,
-		Log:      log,
-	})
+	cfg := dial.Config{
+		URL:         *guildhallURL,
+		NodeID:      *nodeID,
+		Token:       token,
+		Credentials: ident,
+		Daemon:      daemonReport(engCfg.Identity),
+		Capacity:    sup.Capacity,
+		Log:         log,
+	}
+	if linking {
+		cfg.OnLinkPending = showLink
+	}
+	d := dial.New(cfg)
 	// §1.3's "and on change": the supervisor's snapshot flips (a
 	// health flip, a new benchmark rate) become out-of-band
 	// advertisements through the dialer's poke.
@@ -97,8 +110,12 @@ func main() {
 	go func() { dialDone <- d.Run(ctx) }()
 	go func() { engDone <- sup.Run(ctx) }()
 
+	as := *nodeID
+	if linking {
+		as = "(unlinked — device flow, PROTOCOL.md §2)"
+	}
 	fmt.Fprintf(os.Stderr, "beadle %s linking to %s as %s (engine %s)\n",
-		version, *guildhallURL, *nodeID, engCfg.Identity)
+		version, *guildhallURL, as, engCfg.Identity)
 	if err := waitShutdown(sig, cancel, dialDone, engDone); err != nil {
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
 		os.Exit(1)
@@ -164,6 +181,53 @@ func daemonReport(engineIdentity string) protocol.DaemonReport {
 	}
 }
 
+// usageError marks a command-line mistake (exit 2), against an
+// operational failure like an unreadable file (exit 1).
+type usageError struct{ err error }
+
+func (e *usageError) Error() string { return e.err.Error() }
+
+// resolveIdentity picks the credential mode, exactly one: the manual
+// pair (-node/-tokens, the phase-0 paste) or the state-dir identity
+// (-state, PROTOCOL.md §2's device flow). For the manual pair it
+// returns the token and nil Credentials — main hands the pair to
+// dial.Config directly, so dial.New builds the exempt Static and the
+// auth_failed-clearing branch never sees it (review finding #1). For
+// linking mode it returns the stored identity, whose Current()==false
+// starts the flow. linking reports whether the identity can run the
+// flow (the state-dir kind — the manual pair has nothing to link
+// with).
+func resolveIdentity(nodeID, tokensPath, stateDir string) (token string, stored dial.Credentials, linking bool, err error) {
+	manual := nodeID != "" || tokensPath != ""
+	switch {
+	case manual && stateDir != "":
+		return "", nil, false, &usageError{fmt.Errorf(
+			"-node/-tokens (manual) and -state (linking) are separate modes; pick one")}
+	case manual:
+		if nodeID == "" || tokensPath == "" {
+			return "", nil, false, &usageError{fmt.Errorf(
+				"-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)")}
+		}
+		token, err := loadToken(tokensPath, nodeID)
+		if err != nil {
+			return "", nil, false, err
+		}
+		return token, nil, false, nil
+	case stateDir != "":
+		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+			return "", nil, false, fmt.Errorf("state dir: %w", err)
+		}
+		ident, err := creds.Open(filepath.Join(stateDir, "node.json"))
+		if err != nil {
+			return "", nil, false, err
+		}
+		return "", ident, true, nil
+	default:
+		return "", nil, false, &usageError{fmt.Errorf(
+			"requires -node and -tokens (manual, phase-0) or -state (linking, PROTOCOL.md §2)")}
+	}
+}
+
 // loadToken reads this node's token from the phase-0 tokens file —
 // the same JSON object of node_id → token the guildhall reads, so
 // one dev fixture serves both sides. An empty node id or token value
@@ -225,4 +289,11 @@ func loadEngineConfig(path string) (engineFile, error) {
 		return cfg, fmt.Errorf("engine config %s: no models", path)
 	}
 	return cfg, nil
+}
+
+// showLink is the member-facing half of the §2 flow: the URL a
+// member approves this node at, printed while the beadle polls.
+// Codes and URLs are human-facing, not secrets.
+func showLink(code, url string) {
+	fmt.Fprintf(os.Stderr, "beadle: link this node — a member approves at %s (code %s); waiting\n", url, code)
 }
