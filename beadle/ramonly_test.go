@@ -45,12 +45,15 @@ var contentPackages = []string{
 // raw escape hatch; x/sys is not a dependency today, but it is one
 // `go get` away, and the scan must not be defeated by adding it.
 //
-// The set is closed for those packages: with these identifiers
-// unnameable, a content package cannot construct a writable file
-// handle, and therefore cannot redirect a child's stdio into a file
-// or pass one through exec.Cmd.ExtraFiles (scanned below as well) —
-// the remaining sources of *os.File, os.Open and os.ReadFile, are
-// read-only. The read side stays legal: reading is not the leak.
+// The set is closed for those packages' write surface: with these
+// identifiers unnameable, a content package cannot construct a
+// writable file handle (os and x/sys) or write by path (the xattr,
+// fifo, node, and allocation calls), and therefore cannot redirect a
+// child's stdio into a file or pass one through exec.Cmd.ExtraFiles
+// (scanned below as well). The remaining sources of *os.File, os.Open
+// and os.ReadFile, are read-only. The read side stays legal: reading
+// is not the leak. A hole in the list — a write-shaped identifier it
+// misses — is a bug report against this map, not a design change.
 //
 // The residual holes are real and deliberate: a write can be
 // laundered through a helper package outside the banned set (the
@@ -74,12 +77,16 @@ var bannedIdentifiers = map[string][]string{
 		"Mkdir", "Mkdirat", "Unlink", "Unlinkat", "Rename", "Renameat",
 		"Link", "Linkat", "Symlink", "Symlinkat", "Truncate", "Ftruncate",
 		"Dup", "Dup2", "Dup3",
+		"Setxattr", "Removexattr", "Mkfifo", "Mknod", "Mknodat", "Fallocate",
 	},
 	"golang.org/x/sys/unix": {
-		"Open", "Openat", "Creat", "Write", "Pwrite",
+		"Open", "Openat", "Creat", "Write", "Pwrite", "Writev", "Pwritev",
 		"Mkdir", "Mkdirat", "Unlink", "Unlinkat", "Rename", "Renameat",
 		"Link", "Linkat", "Symlink", "Symlinkat", "Truncate", "Ftruncate",
-		"Dup", "Dup2", "Dup3",
+		"Dup", "Dup2", "Dup3", "Fallocate",
+		"Setxattr", "Lsetxattr", "Fsetxattr",
+		"Removexattr", "Lremovexattr", "Fremovexattr",
+		"Mkfifo", "Mknod", "Mknodat",
 	},
 }
 

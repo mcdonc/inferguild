@@ -85,10 +85,17 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 
 	// The captured sinks: one logger shared by the beadle's three
 	// components, and the process's standard streams pointed at
-	// pipes — see swapStdStreams for the exact scope.
+	// pipes — see swapStdStreams for the exact scope. The control
+	// lines are the captures' positive control: if the plumbing
+	// breaks silently, the absence assertions below would pass
+	// vacuously — these must be present or the test fails loud.
+	const stderrControl = "canary-capture-stderr-control"
+	const stdoutControl = "canary-capture-stdout-control"
 	var logs canaryBuffer
 	beadleLog := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	restoreStreams := swapStdStreams(t)
+	fmt.Fprintln(os.Stderr, stderrControl)
+	fmt.Println(stdoutControl)
 
 	// The stack, e2e's shape with canary wiring: the mock engine
 	// answers with the completion marker, and the dialer
@@ -204,6 +211,14 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	}
 	stderr, stdout := restoreStreams()
 	after := treeSnapshot(t, stateDir)
+
+	// The captures' positive control: the plumbing is alive.
+	if !strings.Contains(stderr, stderrControl) {
+		t.Error("the stderr capture is broken (positive control missing) — the absence assertions were vacuous")
+	}
+	if !strings.Contains(stdout, stdoutControl) {
+		t.Error("the stdout capture is broken (positive control missing) — the absence assertions were vacuous")
+	}
 
 	// The assertions: neither marker — nor the token — in the
 	// beadle's log output, on either standard stream, or in the state

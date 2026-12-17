@@ -20,24 +20,28 @@ func TestValidateRefusesDiskWriteFlags(t *testing.T) {
 			}},
 		}
 	}
-	for name, mutate := range map[string]func(*Config){
-		"leading arguments, log-file bare":   func(c *Config) { c.Command = append(c.Command, "--log-file") },
-		"leading arguments, log-file =value": func(c *Config) { c.Command = append(c.Command, "--log-file=/tmp/engine.log") },
-		"leading arguments, slot-save bare":  func(c *Config) { c.Command = append(c.Command, "--slot-save-path") },
-		"model args, log-file bare":          func(c *Config) { c.Models[0].Args = []string{"--log-file"} },
-		"model args, log-file =value":        func(c *Config) { c.Models[0].Args = []string{"--log-file=/tmp/engine.log"} },
-		"model args, slot-save bare":         func(c *Config) { c.Models[0].Args = []string{"--slot-save-path"} },
-		"model args, slot-save =value":       func(c *Config) { c.Models[0].Args = []string{"--slot-save-path=/tmp/slots"} },
+	for _, tc := range []struct {
+		name   string
+		flag   string
+		mutate func(*Config)
+	}{
+		{"leading arguments, log-file bare", "--log-file", func(c *Config) { c.Command = append(c.Command, "--log-file") }},
+		{"leading arguments, log-file =value", "--log-file", func(c *Config) { c.Command = append(c.Command, "--log-file=/tmp/engine.log") }},
+		{"leading arguments, slot-save bare", "--slot-save-path", func(c *Config) { c.Command = append(c.Command, "--slot-save-path") }},
+		{"model args, log-file bare", "--log-file", func(c *Config) { c.Models[0].Args = []string{"--log-file"} }},
+		{"model args, log-file =value", "--log-file", func(c *Config) { c.Models[0].Args = []string{"--log-file=/tmp/engine.log"} }},
+		{"model args, slot-save bare", "--slot-save-path", func(c *Config) { c.Models[0].Args = []string{"--slot-save-path"} }},
+		{"model args, slot-save =value", "--slot-save-path", func(c *Config) { c.Models[0].Args = []string{"--slot-save-path=/tmp/slots"} }},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			cfg := base()
-			mutate(&cfg)
+			tc.mutate(&cfg)
 			err := cfg.validate()
 			if err == nil {
 				t.Fatal("config with a disk-writing engine flag validated")
 			}
-			if !strings.Contains(err.Error(), "RAM-only") || !strings.Contains(err.Error(), "disk") {
-				t.Errorf("error does not name the discipline: %v", err)
+			if !strings.Contains(err.Error(), tc.flag) || !strings.Contains(err.Error(), "RAM-only") {
+				t.Errorf("error does not name the flag and the discipline: %v", err)
 			}
 		})
 	}

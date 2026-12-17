@@ -70,10 +70,10 @@ func main() {
 		return
 	}
 	// RAM-only discipline, first thing after the flag check (#23):
-	// a core dump is RAM on disk, so disarm it for this process and
-	// every engine child — limits and dumpability are both inherited —
-	// before anything else runs. Best effort; the details are in
-	// corelimit_unix.go.
+	// a core dump is RAM on disk, so disarm it for this process
+	// before anything else runs — the engine children inherit the
+	// rlimit half; the dumpable half is this process's own (see
+	// corelimit_unix.go). Best effort.
 	if err := limitCoreDumps(); err != nil {
 		fmt.Fprintf(os.Stderr, "beadle: core dumps not disarmed: %v\n", err)
 	}
