@@ -18,12 +18,38 @@ import (
 // health probe goes quiet while they are parked, so a parked beadle
 // logs nothing. auto marks the probe's pause — the probe keeps
 // measuring through whatever serves and ends it on recovery; a
-// manual pause parks the probe too (stickiness). Idempotent.
-// Called from the authority's transition goroutine.
+// manual pause parks the probe too (stickiness). Called from the
+// authority's transition goroutine.
+//
+// A second call while paused is an UPGRADE, not a no-op: the
+// member's `beadle pause` landing on top of a probe pause turns the
+// stop manual — the kind and reason move (the probe parks, and a
+// spawn-mode reload attempt the auto pause left running dies with
+// the rest). Without this the engine half would keep cycling
+// children into the member's GPU while the node says paused.
 func (s *Supervisor) Pause(reason string, auto bool) {
 	s.mu.Lock()
 	if s.paused {
+		s.pauseAuto = auto
+		s.pauseReason = reason
+		s.probeEpoch++
+		// An auto pause may have a reload attempt's children up; a
+		// manual one frees their VRAM too.
+		park := !auto && s.cfg.URL == "" && s.childrenWanted
+		if park {
+			s.childrenWanted = false
+			if s.wake == nil {
+				s.wake = make(chan struct{})
+			}
+			s.models = nil
+		}
 		s.mu.Unlock()
+		if park {
+			s.stopChildren()
+			s.recompute(true)
+			s.log.Info("pause upgraded to manual; reload attempt's children stopped",
+				"reason", reason)
+		}
 		return
 	}
 	s.paused = true
@@ -43,6 +69,7 @@ func (s *Supervisor) Pause(reason string, auto bool) {
 	s.bench, s.benchOK, s.benchErr = nil, false, ""
 	s.healthProblems = nil
 	s.reloadTried = time.Now() // the first reload attempt waits the interval, not a tick
+	s.probeEpoch++
 	s.mu.Unlock()
 
 	s.stopChildren()
@@ -66,6 +93,7 @@ func (s *Supervisor) Resume() {
 	s.paused = false
 	s.pauseAuto = false
 	s.pauseReason = ""
+	s.probeEpoch++ // the next probes judge a freshly reloaded engine: warm up first
 	s.mu.Unlock()
 	s.unparkChildren()
 
@@ -87,6 +115,14 @@ func (s *Supervisor) pausedState() (paused, auto bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.paused, s.pauseAuto
+}
+
+// probeEpochNow reports the current engine-lifetime epoch — the
+// contention probe's warm-up trigger (contention.go).
+func (s *Supervisor) probeEpochNow() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.probeEpoch
 }
 
 // probesSuppressed is the health probe's pause gate: with the

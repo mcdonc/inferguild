@@ -230,3 +230,184 @@ func TestUnwiredProbeTouchesNothing(t *testing.T) {
 		t.Fatalf("unwired probe generated: %d → %d", before, got)
 	}
 }
+
+// TestManualPauseUpgradesAuto is the review's blocking finding: a
+// member's `beadle pause` landing on top of a probe pause must turn
+// the stop manual at the engine half too — the probe parks (no
+// recovery fires however the pace recovers), and only Resume ends
+// it. Before the fix, the supervisor's Pause early-returned on the
+// second call, the kind stayed auto, and recovery reports kept
+// firing under the member's manual stop.
+func TestManualPauseUpgradesAuto(t *testing.T) {
+	e, srv := startMock(t, nil)
+	e.SetTokenDelay(3 * time.Millisecond)
+	rec := &probeRecorder{}
+	var s *engine.Supervisor
+	s = engine.New(probeConfig(srv.URL, func(c *engine.Config) {
+		c.OnContention = func(reason string) {
+			rec.contentionCB(reason)
+			s.Pause(reason, true) // the authority's effect, as main wires it
+		}
+		c.OnRecovery = rec.recoveryCB
+	}))
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	waitActive(t, s)
+	e.SetTokenDelay(400 * time.Millisecond)
+	poll(t, "contention reported and auto-paused", 2*time.Second, func() bool {
+		n, _ := rec.counts()
+		return n >= 1 && stateIs(s, protocol.NodeStatePaused)
+	})
+
+	// The member's command, on top of the probe's pause.
+	s.Pause("beadle pause requested", false)
+	e.SetTokenDelay(3 * time.Millisecond) // the coast clears under a manual stop
+	time.Sleep(300 * time.Millisecond)    // readings that must not lift it
+	if _, r := rec.counts(); r != 0 {
+		t.Fatal("recovery fired under a manual pause upgraded from auto")
+	}
+	if !stateIs(s, protocol.NodeStatePaused) {
+		t.Fatal("manual upgrade did not hold the pause")
+	}
+
+	s.Resume()
+	poll(t, "active after resume", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+}
+
+// TestProbeTimeoutIsCollapse pins the review's blocking finding's
+// other half: a probe that cannot finish within its budget is the
+// deepest collapse — foreign load heavy enough to push one token
+// past the timeout must trigger contention, not become invisible
+// (the old error path reset the baseline and reported nothing).
+func TestProbeTimeoutIsCollapse(t *testing.T) {
+	e, srv := startMock(t, nil)
+	e.SetTokenDelay(3 * time.Millisecond)
+	rec := &probeRecorder{}
+	s := engine.New(probeConfig(srv.URL, func(c *engine.Config) {
+		c.ProbeTimeout = 250 * time.Millisecond
+		c.OnContention = rec.contentionCB
+		c.OnRecovery = rec.recoveryCB
+	}))
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	waitActive(t, s)
+	// So heavy the probe cannot finish: every generation exceeds the
+	// probe's own budget.
+	e.SetTokenDelay(3 * time.Second)
+	poll(t, "contention reported from the timeout alone", 2*time.Second, func() bool {
+		n, _ := rec.counts()
+		return n >= 1
+	})
+}
+
+// TestEngineFlapDoesNotFalseRecover pins the review's false-recovery
+// repro: while auto-paused under collapsed pace, an engine flap (a
+// probe error) must not reset the baseline — the probes that follow
+// at the still-collapsed pace keep judging against the warm
+// baseline (the first is a re-warm), and no recovery fires. Before
+// the fix the flap reset the baseline, the collapsed pace was
+// re-learned as "normal", and the node resumed under foreign load.
+func TestEngineFlapDoesNotFalseRecover(t *testing.T) {
+	e, srv := startMock(t, nil)
+	e.SetTokenDelay(3 * time.Millisecond)
+	rec := &probeRecorder{}
+	var s *engine.Supervisor
+	s = engine.New(probeConfig(srv.URL, func(c *engine.Config) {
+		c.OnContention = func(reason string) {
+			rec.contentionCB(reason)
+			s.Pause(reason, true)
+		}
+		c.OnRecovery = rec.recoveryCB
+	}))
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	waitActive(t, s)
+	e.SetTokenDelay(400 * time.Millisecond)
+	poll(t, "auto-paused under the collapse", 2*time.Second, func() bool {
+		n, _ := rec.counts()
+		return n >= 1 && stateIs(s, protocol.NodeStatePaused)
+	})
+
+	// The flap: the engine breaks (probes error) and comes back at
+	// the SAME collapsed pace. The baseline must survive it.
+	e.SetGenerating(false)
+	time.Sleep(60 * time.Millisecond)
+	e.SetGenerating(true)
+	time.Sleep(400 * time.Millisecond) // several probes at the collapsed pace
+	if _, r := rec.counts(); r != 0 {
+		t.Fatal("recovery fired from a flap under collapsed pace")
+	}
+	if !stateIs(s, protocol.NodeStatePaused) {
+		t.Fatal("pause did not survive the flap")
+	}
+
+	// The real recovery still works after all that.
+	e.SetTokenDelay(3 * time.Millisecond)
+	poll(t, "recovery after the pace truly recovers", 2*time.Second, func() bool {
+		_, r := rec.counts()
+		return r >= 1
+	})
+}
+
+// TestPausedAdDropsInflightBench pins the review's third finding: a
+// benchmark in flight when the pause lands must not write its
+// result — the paused advertisement carries no bench (the pause
+// retired it), and a resumed node re-proves itself before active.
+// Before the fix the racing bench landed and the ad kept a rate.
+func TestPausedAdDropsInflightBench(t *testing.T) {
+	e, srv := startMock(t, nil)
+	e.SetTokenDelay(20 * time.Millisecond) // a bench (50 tokens) runs ~1s
+	cfg := probeConfig(srv.URL, nil)
+	cfg.BenchInterval = 60 * time.Millisecond // benches run back-to-back
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	waitActive(t, s)
+	s.Pause("member said stop", false)
+	poll(t, "paused", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStatePaused)
+	})
+	// Any benchmark in flight when the pause landed has finished by
+	// now; its result must have been dropped, not applied.
+	time.Sleep(1500 * time.Millisecond)
+	if c := s.Capacity(); len(c.Bench) != 0 {
+		t.Fatalf("paused advertisement kept a bench: %+v", c.Bench)
+	}
+}
+
+// TestFreshSlotReadGatesProbe pins the placement rule's teeth: the
+// probe takes its own /slots reading at probe time, so a slot that
+// went busy after the health probe's cached answer still keeps the
+// probe off it. The health interval here is deliberately slow —
+// the cached answer stays "free" for the whole check, and only the
+// fresh read can explain the silence.
+func TestFreshSlotReadGatesProbe(t *testing.T) {
+	e, srv := startMock(t, nil)
+	e.SetTokenDelay(time.Millisecond)
+	cfg := probeConfig(srv.URL, func(c *engine.Config) {
+		c.OnContention = func(string) {}
+		c.OnRecovery = func() {}
+	})
+	cfg.HealthInterval = 400 * time.Millisecond // the cache stays stale
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	waitActive(t, s)
+	poll(t, "probe generating while slots are free", 2*time.Second, func() bool {
+		return e.Stats().Started >= 3
+	})
+	e.SetSlotsBusy(2) // busy, while the cached answer still says free
+	time.Sleep(150 * time.Millisecond)
+	busy := e.Stats().Started
+	time.Sleep(150 * time.Millisecond)
+	if got := e.Stats().Started; got != busy {
+		t.Fatalf("probe generated onto a slot the fresh read says is busy: %d → %d", busy, got)
+	}
+}

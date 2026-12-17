@@ -131,8 +131,13 @@ func runDaemon() int {
 		// The contention probe's two reports (#22): collapse is the
 		// authority's auto pause, recovery its auto resume. The
 		// authority runs the effects; the supervisor is one of them.
-		OnContention: func(reason string) { auth.AutoPause(reason) },
-		OnRecovery:   func() { auth.AutoResume() },
+		OnContention:      func(reason string) { auth.AutoPause(reason) },
+		OnRecovery:        func() { auth.AutoResume() },
+		ProbeInterval:     engCfg.ProbeInterval(),
+		ProbeCollapse:     engCfg.ProbeCollapse,
+		ProbeFloor:        engCfg.ProbeFloor(),
+		ProbeRecoverCount: engCfg.ProbeRecoverCount,
+		ReloadInterval:    engCfg.ReloadInterval(),
 	})
 	// The job half (§5): each job.start resolves its model to the
 	// engine endpoint serving it — the supervisor's map — and its
@@ -164,7 +169,7 @@ func runDaemon() int {
 	// engine children stop. Resume reverses it: jobs run again, the
 	// children reload, and the startup path re-proves the node
 	// before it may say active.
-	wirePause(auth, d, sup)
+	wirePause(auth, d, sup, engCfg.PauseDrain())
 	// The control socket: beadle pause/resume reach the authority
 	// here. No path means no channel — the log says what is missing.
 	ctlSrv := startControl(*controlPath, *stateDir, auth, log)
@@ -275,13 +280,17 @@ type drainer interface {
 // supervisor. A pause pokes the advertisement first — §1.3's
 // on-change half, so `paused` reaches the guildhall within moments
 // and any job.start that raced the flip is rejected — then waits
-// (bounded) for in-flight jobs, then stops the engine children
-// (VRAM freed). A resume opens the job gate, reloads the children,
-// and lets the supervisor's startup path re-prove the node before
-// the advertisement may say active again. Auto pauses carry the
-// probe's reason and auto flag, so the supervisor knows to keep
-// measuring; manual pauses park the probe (stickiness).
-func wirePause(auth *pause.Authority, d *dial.Dialer, sup *engine.Supervisor) {
+// (bounded by drainWait, the grace period) for in-flight jobs, then
+// stops the engine children (VRAM freed). A resume opens the job
+// gate, reloads the children, and lets the supervisor's startup
+// path re-prove the node before the advertisement may say active
+// again. Auto pauses carry the probe's reason and auto flag, so
+// the supervisor knows to keep measuring; manual pauses park the
+// probe (stickiness).
+func wirePause(auth *pause.Authority, d *dial.Dialer, sup *engine.Supervisor, drainWait time.Duration) {
+	if drainWait <= 0 {
+		drainWait = dial.DefaultDrainWait
+	}
 	auth.SetEffects(func(k pause.Kind, reason string) {
 		if k == pause.KindActive {
 			d.ResumeJobs()
@@ -289,7 +298,7 @@ func wirePause(auth *pause.Authority, d *dial.Dialer, sup *engine.Supervisor) {
 			return
 		}
 		d.Notify()
-		d.PauseJobs(dial.DefaultDrainWait)
+		d.PauseJobs(drainWait)
 		sup.Pause(reason, k == pause.KindAuto)
 	})
 }
@@ -495,15 +504,48 @@ func loadToken(path, nodeID string) (string, error) {
 
 // engineFile is the on-disk half of engine.Config: the parts an
 // operator writes down — identity, the external engine URL or the
-// engine command, and the static phase-0 model list. The runtime
-// half — defaults, timings, endpoint derivation — is engine.Config's
-// own, at Run: here the goal is a file a member can read and edit
-// without learning the Go types.
+// engine command, the static phase-0 model list, and the
+// local-first knobs (issue #22's config task: probe cadence,
+// thresholds, grace period — every value optional, zero or absent
+// meaning the honest default). The runtime half — defaults,
+// timings, endpoint derivation — is engine.Config's own, at Run:
+// here the goal is a file a member can read and edit without
+// learning the Go types.
 type engineFile struct {
 	Identity string             `json:"identity"`
 	URL      string             `json:"url"`
 	Command  []string           `json:"command"`
 	Models   []engine.ModelSpec `json:"models"`
+
+	// Local-first knobs (issue #22), all optional. Durations are
+	// seconds because an operator writes "30", not "30000000000".
+	ProbeIntervalS    float64 `json:"probe_interval_s"`    // probe cadence; default 30
+	ProbeCollapse     float64 `json:"probe_collapse"`      // N× baseline; default 4
+	ProbeFloorMS      int     `json:"probe_floor_ms"`      // absolute floor; default 250
+	ProbeRecoverCount int     `json:"probe_recover_count"` // K clean probes; default 2
+	ReloadIntervalS   float64 `json:"reload_interval_s"`   // spawn-mode reload attempts; default 30
+	PauseDrainS       float64 `json:"pause_drain_s"`       // in-flight grace period; default 10
+}
+
+// ProbeInterval is the probe cadence as a duration (0 = default).
+func (f engineFile) ProbeInterval() time.Duration {
+	return time.Duration(f.ProbeIntervalS * float64(time.Second))
+}
+
+// ProbeFloor is the collapse floor as a duration (0 = default).
+func (f engineFile) ProbeFloor() time.Duration {
+	return time.Duration(f.ProbeFloorMS) * time.Millisecond
+}
+
+// ReloadInterval is the reload-attempt cadence (0 = default).
+func (f engineFile) ReloadInterval() time.Duration {
+	return time.Duration(f.ReloadIntervalS * float64(time.Second))
+}
+
+// PauseDrain is the pause effects' in-flight grace period (0 =
+// the dialer's default).
+func (f engineFile) PauseDrain() time.Duration {
+	return time.Duration(f.PauseDrainS * float64(time.Second))
 }
 
 // loadEngineConfig reads and sanity-checks the engine config — the
@@ -534,7 +576,27 @@ func loadEngineConfig(path string) (engineFile, error) {
 			return cfg, fmt.Errorf("engine config %s: model without an id", path)
 		}
 	}
+	if err := cfg.validateLocalFirst(path); err != nil {
+		return cfg, err
+	}
 	return cfg, nil
+}
+
+// validateLocalFirst refuses the nonsensical local-first knobs at
+// startup, not mid-pause: negative anything, a collapse factor at
+// or below 1 (every probe would read as collapsed), a recovery
+// count below 1 (recovery would fire on a probe that never
+// happened).
+func (f engineFile) validateLocalFirst(path string) error {
+	switch {
+	case f.ProbeIntervalS < 0 || f.ReloadIntervalS < 0 || f.PauseDrainS < 0 || f.ProbeFloorMS < 0:
+		return fmt.Errorf("engine config %s: local-first timings must be zero (default) or positive", path)
+	case f.ProbeCollapse < 0 || (f.ProbeCollapse > 0 && f.ProbeCollapse <= 1):
+		return fmt.Errorf("engine config %s: probe_collapse must exceed 1 (zero = the default)", path)
+	case f.ProbeRecoverCount < 0 || (f.ProbeRecoverCount > 0 && f.ProbeRecoverCount < 1):
+		return fmt.Errorf("engine config %s: probe_recover_count must be at least 1 (zero = the default)", path)
+	}
+	return nil
 }
 
 // showLink is the member-facing half of the §2 flow: the URL a

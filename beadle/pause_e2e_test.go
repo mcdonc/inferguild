@@ -90,7 +90,7 @@ func startPauseStack(t *testing.T) *pauseStack {
 		Paused:   auth.Paused,
 		Log:      log,
 	})
-	wirePause(auth, d, sup)
+	wirePause(auth, d, sup, 0)
 
 	dir := t.TempDir()
 	srv := startControl("", dir, auth, log)

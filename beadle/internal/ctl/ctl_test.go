@@ -3,8 +3,10 @@ package ctl_test
 import (
 	"errors"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,16 +98,18 @@ func TestNoDaemon(t *testing.T) {
 	}
 }
 
-// TestStaleSocketRemovedOnListen pins the daemon's side: a leftover
-// socket from a crashed daemon is removed so the new one can own
-// the path.
+// TestStaleSocketRemovedOnListen pins the daemon's side: a
+// leftover socket from a crashed daemon (nothing answering behind
+// it) is removed so the new one can own the path.
 func TestStaleSocketRemovedOnListen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "beadle.sock")
-	f, err := os.Create(path)
+	// A real stale socket: bind, then close without unlinking.
+	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
+	ln.(*net.UnixListener).SetUnlinkOnClose(false)
+	ln.Close()
 
 	srv, err := ctl.Listen(path, slog.New(slog.DiscardHandler),
 		func(ctl.Request) ctl.Response { return ctl.Response{OK: true, State: "active"} })
@@ -120,6 +124,44 @@ func TestStaleSocketRemovedOnListen(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("socket still present after Close: %v", err)
+	}
+}
+
+// TestListenRefusesLiveDaemon pins the singleton rule's local half:
+// a socket something answers means a daemon owns it — the second
+// one refuses to start, not silently steals the path.
+func TestListenRefusesLiveDaemon(t *testing.T) {
+	path := startCtl(t, func(ctl.Request) ctl.Response { return ctl.Response{OK: true} })
+	_, err := ctl.Listen(path, slog.New(slog.DiscardHandler),
+		func(ctl.Request) ctl.Response { return ctl.Response{OK: true} })
+	if err == nil {
+		t.Fatal("second Listen over a live daemon's socket succeeded")
+	}
+	if !strings.Contains(err.Error(), "already listening") {
+		t.Fatalf("err %v, want the already-listening refusal", err)
+	}
+	// The first daemon still owns the path.
+	if resp, err := ctl.Call(path, "pause"); err != nil || !resp.OK {
+		t.Fatalf("first daemon disturbed: resp %+v err %v", resp, err)
+	}
+}
+
+// TestListenRefusesNonSocket pins the clobber guard: a regular file
+// at the path is refused, not removed — a mistyped -control must not
+// delete a member's file.
+func TestListenRefusesNonSocket(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "beadle.sock")
+	if err := os.WriteFile(path, []byte("member data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ctl.Listen(path, slog.New(slog.DiscardHandler),
+		func(ctl.Request) ctl.Response { return ctl.Response{OK: true} })
+	if err == nil {
+		t.Fatal("Listen over a regular file succeeded")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "member data" {
+		t.Fatalf("file disturbed: %q err %v", b, err)
 	}
 }
 

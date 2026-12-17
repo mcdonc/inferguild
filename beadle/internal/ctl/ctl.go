@@ -36,12 +36,13 @@ const ExchangeTimeout = 2 * time.Second
 
 // ResponseTimeout bounds the wait for the daemon's answer. The
 // answer is written after the command's effects ran, and a pause's
-// effects include the bounded drain of in-flight jobs (the
-// dialer's 10s default) — a member typing `beadle pause` with a
-// job running waits for the memory to actually free, so the budget
-// covers that drain with margin. Past it the CLI reports the
-// daemon as wedged instead of hanging.
-const ResponseTimeout = 15 * time.Second
+// effects include the bounded drain of in-flight jobs (the dialer's
+// 10s default) — a member typing `beadle pause` with a job running
+// waits for the memory to actually free, so the budget covers that
+// drain with margin: enough for a drain that times out (10s) plus a
+// second command queued behind it on the transition lock (10s).
+// Past it the CLI reports the daemon as wedged instead of hanging.
+const ResponseTimeout = 30 * time.Second
 
 // Request is one command from the CLI. Cmd is "pause" or "resume".
 type Request struct {
@@ -79,10 +80,15 @@ type Server struct {
 }
 
 // Listen opens the control socket at path and starts serving.
-// A stale socket from a crashed daemon is removed first — the
-// daemon owns the path, and a leftover file would refuse every
-// future listen. The socket is mode 0600: the state dir is 0700,
-// and the channel stays this user's.
+// Whatever is already at the path is examined before it is
+// touched: a non-socket file is refused (never clobbered — a
+// mis-typed -control must not delete a member's file), a socket
+// something answers is refused (a live daemon owns it — the
+// singleton rule, enforced locally), and only a socket nothing
+// answers is removed — the stale leftover of a crashed daemon,
+// which would otherwise refuse every future listen. The socket is
+// mode 0600: the state dir is 0700, and the channel stays this
+// user's.
 func Listen(path string, log *slog.Logger, handle func(Request) Response) (*Server, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
@@ -90,8 +96,8 @@ func Listen(path string, log *slog.Logger, handle func(Request) Response) (*Serv
 	if handle == nil {
 		return nil, errors.New("ctl: no command handler configured")
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("ctl: remove stale socket: %w", err)
+	if err := clearStaleSocket(path); err != nil {
+		return nil, err
 	}
 	ln, err := net.Listen("unix", path)
 	if err != nil {
@@ -105,6 +111,31 @@ func Listen(path string, log *slog.Logger, handle func(Request) Response) (*Serv
 	s.wg.Add(1)
 	go s.acceptLoop()
 	return s, nil
+}
+
+// clearStaleSocket applies Listen's ownership rules to whatever is
+// at path (see Listen). Absent is fine.
+func clearStaleSocket(path string) error {
+	fi, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("ctl: stat socket: %w", err)
+	}
+	if fi.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("ctl: %s exists and is not a socket — refusing to remove it", path)
+	}
+	if conn, derr := net.DialTimeout("unix", path, ExchangeTimeout); derr == nil {
+		conn.Close()
+		return fmt.Errorf("ctl: a daemon is already listening at %s — one beadle per box", path)
+	}
+	// A socket nothing answers: stale, from a daemon that died
+	// without cleanup. It is ours to remove.
+	if rerr := os.Remove(path); rerr != nil {
+		return fmt.Errorf("ctl: remove stale socket: %w", rerr)
+	}
+	return nil
 }
 
 // Path returns the socket's filesystem path — the CLI's default
@@ -159,7 +190,7 @@ func (s *Server) acceptLoop() {
 // is nothing to resynchronize.
 func (s *Server) serveOne(conn net.Conn) {
 	_ = conn.SetReadDeadline(time.Now().Add(ExchangeTimeout))
-	line, err := bufio.NewReaderSize(conn, MaxLine).ReadString('\n')
+	line, err := readLine(conn)
 	if err != nil {
 		s.log.Debug("ctl request unreadable", "err", err)
 		return
@@ -206,7 +237,7 @@ func Call(path, cmd string) (Response, error) {
 		return Response{}, fmt.Errorf("ctl: write: %w", err)
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(ResponseTimeout))
-	line, err := bufio.NewReaderSize(conn, MaxLine).ReadString('\n')
+	line, err := readLine(conn)
 	if err != nil {
 		return Response{}, fmt.Errorf("ctl: read: %w", err)
 	}
@@ -215,6 +246,22 @@ func Call(path, cmd string) (Response, error) {
 		return Response{}, fmt.Errorf("ctl: response is not JSON: %w", err)
 	}
 	return resp, nil
+}
+
+// readLine reads one newline-terminated line, bounded by MaxLine:
+// ReadSlice fills at most its buffer, so a peer that never sends a
+// newline (or sends a line longer than the bound) is cut off at the
+// limit instead of growing a buffer without bound — which is what
+// ReadString would do.
+func readLine(conn net.Conn) (string, error) {
+	line, err := bufio.NewReaderSize(conn, MaxLine).ReadSlice('\n')
+	if err == bufio.ErrBufferFull {
+		return "", fmt.Errorf("line over %d bytes", MaxLine)
+	}
+	if err != nil {
+		return "", err
+	}
+	return string(line), nil
 }
 
 // Unlink removes the socket at path — the daemon's exit path, so a

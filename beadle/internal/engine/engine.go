@@ -360,7 +360,11 @@ type Supervisor struct {
 	// the spawn-mode park gate: a child that exits while it is
 	// false parks instead of restarting, and wake is the channel an
 	// unpark closes to bring them back. reloadTried spaces the
-	// auto-pause reload attempts. runCtx is Run's context, stored
+	// auto-pause reload attempts. probeEpoch counts the
+	// engine-lifetime boundaries (pause, unpark, park-again): the
+	// contention probe uses it to re-warm its baselines after each —
+	// a freshly (re)loaded engine's first generation is warm-up
+	// cost, not evidence about load. runCtx is Run's context, stored
 	// so Pause/Resume — called from the authority's transition
 	// goroutine, not Run's loop — can run a probe at once.
 	paused         bool
@@ -369,16 +373,20 @@ type Supervisor struct {
 	childrenWanted bool
 	wake           chan struct{}
 	reloadTried    time.Time
+	probeEpoch     int
 	runCtx         context.Context
 
 	// Contention-probe state (contention.go): one probe at a time
-	// (probeMu), the learned TTFT baselines and the round-robin
-	// cursor and recovery streak — all probeMu-held, touched by no
-	// other goroutine.
+	// (probeMu), the learned TTFT baselines, the round-robin cursor,
+	// the recovery streak, and the epoch the probe last saw — all
+	// probeMu-held, touched by no other goroutine. (The epoch
+	// itself, probeEpoch above, is mu-held: Pause, Resume, and the
+	// reload-attempt boundaries bump it from the effects goroutine.)
 	probeMu    sync.Mutex
 	ttft       map[string]*ttft
 	probeIdx   int
 	recoverRun int
+	probeSeen  int
 
 	changes chan struct{}
 	benchMu sync.Mutex // one benchmark attempt at a time
@@ -623,6 +631,17 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 	}
 	benchErr := strings.Join(errs, "; ")
 	s.mu.Lock()
+	if s.paused {
+		// A pause landed while this benchmark's generations were in
+		// flight: the result describes an engine the pause is
+		// retiring, and writing it would both keep a bench in the
+		// paused advertisement and let a post-resume node reach active
+		// without re-proving itself (benchOK restored pre-empts the
+		// re-benchmark trigger). Drop it — probe's
+		// probesSuppressedLocked is the same fix for the health half.
+		s.mu.Unlock()
+		return
+	}
 	// A retry that lands the same verdict and the same rates as the
 	// last attempt is not advertisement content — no poke for it, or
 	// an all-failing benchmark would out-of-band-advertise at probe

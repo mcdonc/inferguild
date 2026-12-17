@@ -173,6 +173,14 @@ func TestSpawnModeAutoPauseCycle(t *testing.T) {
 	if c < 1 {
 		t.Fatalf("no contention report across the attempts: %d", c)
 	}
+	// The re-park is real: with the load still on, a parked window
+	// exists in which the CURRENT attempt's child is dead — the
+	// "VRAM freed again after a re-collapsed attempt" half that the
+	// mtime check alone cannot see (a broken re-park leaves children
+	// running and still passes everything above).
+	poll(t, "re-parked attempt's child dead", 3*time.Second, func() bool {
+		return !alive(childPID(t, pidfile))
+	})
 
 	// The coast clears: the next attempt's probes are clean, the
 	// recovery report fires, the wiring resumes, and the node
