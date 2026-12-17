@@ -56,6 +56,11 @@ The installer does the rest, checking with you before each step:
   machine is too slow to help, it says so honestly and stops — no harm
   done. You can still use the club as in step 3.
 
+More than one computer? Run the same command on each one. Every
+machine shows its own link, and clicking it adds that computer to
+the same account. All your machines earn into the one tab, and each
+one is paused, updated, or uninstalled on its own.
+
 ## 5. Then… nothing
 
 The program sits quietly in the background. When your computer is
@@ -68,7 +73,7 @@ off: `beadle pause`.
 ## 6. Checking in
 
 One command — `guild status`, or your account page — shows your
-balance, your limit, and what your machine has been up to. If you ever
+balance, your limit, and what each of your machines has been up to. If you ever
 run your tab down to
 the limit, the choices are simple: wait, help more, or (in some
 guilds) chip in a few dollars a month like club dues.
@@ -93,6 +98,7 @@ friends run on hardware they already own.
 | use-only membership | API key + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
 | the installer | backend bundles, hardware detection, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |
 | "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |
+| adding another computer | one node per box, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
 | checked model downloads | signed catalog, verify-before-load — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall-to-beadle) |
 | steps aside on its own | local-first pause — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--beadle--guildhall) |
 | the tab and its limit | spend-into-debt, floors, delivery-based credit — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
