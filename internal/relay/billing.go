@@ -97,13 +97,17 @@ func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq prot
 	}
 	est := r.cfg.Billing.estimate(model, creq)
 	// bal < floor + est, not bal − est < floor: est is non-negative
-	// and clamped below the ceiling, and the ledger's floors are ≤ 0,
+	// and clamped at the ceiling, and the ledger's floors are ≤ 0,
 	// so the sum cannot wrap — the comparison never overflows on
 	// either side, whatever the client sent.
 	if bal < floor+est {
+		worst := fmt.Sprintf("worst-case %d groats", est)
+		if est == math.MaxInt64 {
+			worst = "an unpriceable worst case"
+		}
 		writeHTTPError(w, http.StatusPaymentRequired, "insufficient_quota", "below_floor",
-			fmt.Sprintf("member %s: balance %d groats minus worst-case %d groats for model %s is below your floor of %d groats",
-				member, bal, est, model, floor))
+			fmt.Sprintf("member %s: balance %d groats minus %s for model %s is below your floor of %d groats",
+				member, bal, worst, model, floor))
 		return false
 	}
 	return true

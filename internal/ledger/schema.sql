@@ -1,7 +1,8 @@
--- The ledger's schema (issue #32): one file, two readers — sqlc
--- parses it to type-check queries.sql at generate time, and the
--- store embeds it as migration v1 (migrations apply exactly this
--- text; the file is the only source).
+-- The ledger's schema (issue #32): sqlc parses this file to
+-- type-check queries.sql at generate time, so the queries and the
+-- schema cannot drift apart. The store does not execute it — it
+-- applies the frozen migrations (schema_v1.sql, then every later
+-- one) whose composition must equal this file.
 --
 -- Amounts are integer groats (floors instead of floats, DESIGN's
 -- architecture sketch): an entry's groats are a magnitude that

@@ -66,7 +66,7 @@ func main() {
 		fmt.Println("guildhall", version)
 		return
 	}
-	if err := validateBillingFlags(*floor, *rate); err != nil {
+	if err := validateBillingFlags(*floor, *rate, int64(*maxTokens)); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
@@ -160,16 +160,22 @@ func main() {
 	}
 }
 
-// validateBillingFlags refuses the misconfigurations a floor or a
-// rate cannot mean: a positive floor is a minimum balance, not a
-// limit, and would 402 every member at balance zero forever; a
-// negative rate would pay members to spend.
-func validateBillingFlags(floor, rate int64) error {
+// validateBillingFlags refuses the misconfigurations a floor, a
+// rate, or a budget cannot mean: a positive floor is a minimum
+// balance, not a limit, and would 402 every member at balance zero
+// forever; a negative rate would pay members to spend; a
+// non-positive worst-case budget would price every request that
+// omits max_tokens at zero — the exact dodge the estimate exists
+// to close.
+func validateBillingFlags(floor, rate, maxTokens int64) error {
 	if floor > 0 {
 		return fmt.Errorf("-floor is how negative a balance may go (−100, not 100) — it must be ≤ 0")
 	}
 	if rate < 0 {
 		return fmt.Errorf("-rate cannot be negative — a negative rate would pay members to spend")
+	}
+	if maxTokens <= 0 {
+		return fmt.Errorf("-max-tokens is the worst-case budget a request that omits one is priced at — it must be positive")
 	}
 	return nil
 }

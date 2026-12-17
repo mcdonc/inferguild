@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The internal pins: the disciplines the database itself enforces
@@ -166,21 +167,24 @@ func TestPragmasVerifiedAtOpen(t *testing.T) {
 // store's methods are not involved in the pin.
 func appliedOnce(s *Store, t *testing.T) {
 	t.Helper()
-	var n, v int64
+	var n int64
 	if err := s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&n); err != nil {
 		t.Fatalf("count schema_migrations: %v", err)
 	}
-	if err := s.db.QueryRow("SELECT MIN(version) FROM schema_migrations").Scan(&v); err != nil {
-		t.Fatalf("read schema_migrations: %v", err)
+	if n != int64(len(migrations)) {
+		t.Fatalf("schema_migrations = %d row(s); want %d — each version recorded once", n, len(migrations))
 	}
-	if n != 1 || v != 1 {
-		t.Fatalf("schema_migrations = %d row(s), v%d; want 1 row, v1", n, v)
+	for v := 1; v <= len(migrations); v++ {
+		var one int
+		if err := s.db.QueryRow("SELECT 1 FROM schema_migrations WHERE version = ?", v).Scan(&one); err != nil {
+			t.Fatalf("read migration v%d: %v", v, err)
+		}
 	}
 }
 
-// TestMigrationsRecordedOnce pins the versioning discipline: v1 is
-// recorded exactly once, and a reopen is a no-op — the version row,
-// not a file's shape, is what says a migration ran.
+// TestMigrationsRecordedOnce pins the versioning discipline: every
+// version is recorded exactly once, and a reopen is a no-op — the
+// version row, not a file's shape, is what says a migration ran.
 func TestMigrationsRecordedOnce(t *testing.T) {
 	s, path := openInternal(t)
 	appliedOnce(s, t)
@@ -193,6 +197,51 @@ func TestMigrationsRecordedOnce(t *testing.T) {
 	}
 	defer s2.Close()
 	appliedOnce(s2, t)
+}
+
+// TestV1LedgerUpgradesToPerJobIndex pins the upgrade path #34's
+// guard depends on: a ledger last opened under v1 alone — the
+// journal before the per-job index — gains the index on its next
+// open, so the double-post refusal reaches existing stores, not
+// only fresh ones.
+func TestV1LedgerUpgradesToPerJobIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v1era.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open v1-era db: %v", err)
+	}
+	if _, err := db.Exec(schemaV1SQL); err != nil {
+		t.Fatalf("apply v1: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		version    INTEGER PRIMARY KEY,
+		applied_at TEXT NOT NULL
+	)`); err != nil {
+		t.Fatalf("create schema_migrations: %v", err)
+	}
+	if _, err := db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)",
+		formatTS(time.Now())); err != nil {
+		t.Fatalf("record v1: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close v1-era db: %v", err)
+	}
+
+	s, err := Open(path) // v2 applies here
+	if err != nil {
+		t.Fatalf("open with v2 pending: %v", err)
+	}
+	defer s.Close()
+	appliedOnce(s, t)
+	if err := s.EnsureMember("alice"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	if _, err := s.Append(Entry{Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j1"}); err != nil {
+		t.Fatalf("first append: %v", err)
+	}
+	if _, err := s.Append(Entry{Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j1"}); err == nil {
+		t.Fatal("second append for the same job: want refusal, got nil — the index did not reach the upgraded ledger")
+	}
 }
 
 // TestConcurrentAppendsNeverBusy pins the write discipline under
