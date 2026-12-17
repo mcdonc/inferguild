@@ -1,0 +1,620 @@
+// Package engine supervises the beadle's inference engine: a local
+// OpenAI-compatible inference server — llama.cpp's llama-server in
+// production, the mock engine in development. The beadle wraps the
+// class, not the instance (DESIGN: node anatomy), so the supervisor
+// runs in one of two shapes, selected by config:
+//
+//   - URL: an engine the beadle points at but does not own — the dev
+//     inner loop's mock engine. Health is probed; the process is
+//     someone else's.
+//   - Command: an engine the beadle spawns and owns — one child
+//     process per loaded model on 127.0.0.1 (node anatomy: N engine
+//     processes, M slots each), restarted on exit with capped
+//     backoff, reaped on shutdown.
+//
+// One advertisement comes out of either shape. The supervisor's
+// word is health, in two depths: the shallow probe (GET /health,
+// GET /slots — the engine's own slot reporting is the admission
+// signal §3 names) and the self-benchmark — a timed short
+// generation through the engine, DESIGN's "gates on a
+// self-benchmark, not the nameplate". Both must pass before the
+// node may advertise active; a broken engine flips the node to
+// unhealthy and alerts the member instead of failing mid-job. The
+// engine never links in: no cgo, the beadle stays a static binary
+// (DESIGN: engine distribution).
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// Defaults. Health every 5s; the self-benchmark every 10 minutes (a
+// benchmark is real work on the member's GPU, not something to
+// repeat per heartbeat); child restart on the dial's own house
+// schedule (1s → 30s, PROTOCOL.md Conventions); each HTTP request
+// bounded by RequestTimeout. Every one is injectable through
+// Config so tests run in milliseconds.
+const (
+	DefaultHealthInterval    = 5 * time.Second
+	DefaultBenchInterval     = 10 * time.Minute
+	DefaultRestartMinBackoff = 1 * time.Second
+	DefaultRestartMaxBackoff = 30 * time.Second
+	DefaultRequestTimeout    = 10 * time.Second
+	DefaultBenchTimeout      = 60 * time.Second
+	DefaultStableUptime      = time.Minute
+)
+
+// benchTokens is the self-benchmark's size: DESIGN's "a 50-token
+// measured run decides the node's throughput class".
+const benchTokens = 50
+
+// benchPrompt is what the benchmark asks for; the reply's content
+// does not matter, only that the engine generates it.
+const benchPrompt = "Say nothing but 'bench'."
+
+// ModelSpec is one model the beadle is configured to serve. Phase 0
+// is static: the list comes from config, chosen at install (DESIGN:
+// "Who decides what loads"); the catalog subissue inserts
+// verify-before-load ahead of the spawn and the digest into the
+// advertisement. In URL mode only ID and Parallel are used; Path,
+// Port, and Args belong to spawn mode, where one child process
+// serves exactly this model.
+type ModelSpec struct {
+	ID       string   `json:"id"`       // capacity models[].id
+	Path     string   `json:"path"`     // weights file, passed to the child as -m
+	Port     int      `json:"port"`     // the child's 127.0.0.1 listen port
+	Parallel int      `json:"parallel"` // --parallel slots (also the slots_free fallback)
+	Args     []string `json:"args"`     // extra engine flags (context size, …)
+}
+
+// Config tunes a Supervisor. Every timing is injectable so tests
+// run in milliseconds instead of the defaults' seconds.
+type Config struct {
+	// Identity is hello.daemon.engine's value — "llama.cpp b1234" in
+	// production, "mock-engine b0" in dev. Supplied by config on
+	// purpose: the build number that anchors engine_build_min is the
+	// pinned bundle's fact (the CI engine-build subissue), not
+	// something the beadle could measure honestly at runtime.
+	Identity string
+
+	// URL is an external engine's base URL — the dev shape, serving
+	// exactly one model (the mock engine). When set, Command is not
+	// used: the engine is not ours to spawn. Multi-model is spawn
+	// mode's shape: there, /slots is per process, so per-model
+	// slots_free stays honest; one shared /slots behind N models
+	// would overclaim the pool N times.
+	URL string
+
+	// Command is the engine binary and its leading arguments —
+	// ["/path/llama-server", "--host", "127.0.0.1"]. The supervisor
+	// appends each model's flags (-m, --port, --parallel, Args):
+	// llama-server's own interface. One child per Models entry.
+	Command []string
+
+	// Models is the static phase-0 model list. Required, both modes.
+	Models []ModelSpec
+
+	HealthInterval    time.Duration // between health probes; default 5s
+	BenchInterval     time.Duration // between self-benchmarks; default 10m
+	RestartMinBackoff time.Duration // first child-restart delay; default 1s
+	RestartMaxBackoff time.Duration // child-restart cap; default 30s
+	StableUptime      time.Duration // uptime that resets restart backoff; default 1m
+	RequestTimeout    time.Duration // per probe request; default 10s
+	// BenchTimeout bounds one self-benchmark request, separately
+	// from RequestTimeout: probes want to fail fast, while a
+	// slow-but-healthy CPU engine generating benchTokens can take
+	// tens of seconds. A timeout there must not read as "broken"
+	// when the honest verdict is "slow" — the rate feeds routing,
+	// and judging throughput is the guildhall's job (§6), not this
+	// loop's.
+	BenchTimeout time.Duration // per self-benchmark request; default 60s
+
+	Log *slog.Logger // default: discard (main installs one)
+}
+
+// setDefaults completes the zero fields, including each model's
+// Parallel (a missing slots count reads as one slot, never zero).
+func (c *Config) setDefaults() {
+	if c.HealthInterval <= 0 {
+		c.HealthInterval = DefaultHealthInterval
+	}
+	if c.BenchInterval <= 0 {
+		c.BenchInterval = DefaultBenchInterval
+	}
+	if c.RestartMinBackoff <= 0 {
+		c.RestartMinBackoff = DefaultRestartMinBackoff
+	}
+	if c.RestartMaxBackoff <= 0 {
+		c.RestartMaxBackoff = DefaultRestartMaxBackoff
+	}
+	if c.StableUptime <= 0 {
+		c.StableUptime = DefaultStableUptime
+	}
+	if c.RequestTimeout <= 0 {
+		c.RequestTimeout = DefaultRequestTimeout
+	}
+	if c.BenchTimeout <= 0 {
+		c.BenchTimeout = DefaultBenchTimeout
+	}
+	for i := range c.Models {
+		if c.Models[i].Parallel < 1 {
+			c.Models[i].Parallel = 1
+		}
+	}
+}
+
+// validate fails fast on a config that can never succeed — the
+// dial's policy: retrying a misconfiguration only hides it.
+func (c *Config) validate() error {
+	if c.Identity == "" {
+		return errors.New("engine: no identity configured (hello.daemon.engine must be honest, not empty)")
+	}
+	if c.URL == "" && len(c.Command) == 0 {
+		return errors.New("engine: neither url nor command configured")
+	}
+	if c.URL != "" && len(c.Command) > 0 {
+		return errors.New("engine: url and command are mutually exclusive — point at an engine or spawn one, not both")
+	}
+	if len(c.Models) == 0 {
+		return errors.New("engine: no models configured")
+	}
+	if c.URL != "" && len(c.Models) > 1 {
+		return errors.New("engine: url mode serves exactly one model (the dev shape) — multi-model is spawn mode's, where each model has its own process and slots")
+	}
+	return c.validateModels()
+}
+
+// validateModels checks the model list itself: unique non-empty ids,
+// and — spawn mode only — a weights path and a port for every model.
+func (c *Config) validateModels() error {
+	seenIDs := map[string]bool{}
+	seenPorts := map[int]bool{}
+	for i, m := range c.Models {
+		if m.ID == "" {
+			return fmt.Errorf("engine: model %d has no id", i)
+		}
+		if seenIDs[m.ID] {
+			return fmt.Errorf("engine: duplicate model id %q", m.ID)
+		}
+		seenIDs[m.ID] = true
+		if c.URL == "" {
+			if m.Path == "" {
+				return fmt.Errorf("engine: model %q has no path (spawn mode passes it as -m)", m.ID)
+			}
+			if m.Port <= 0 || m.Port > 65535 {
+				return fmt.Errorf("engine: model %q has no usable port (spawn mode)", m.ID)
+			}
+			// Two models on one port would share one engine: both would
+			// advertise its slots and the second child would crash-loop
+			// on the bind — the overclaim this package exists to refuse,
+			// hiding as a restart policy. Ports are identity in spawn mode.
+			if seenPorts[m.Port] {
+				return fmt.Errorf("engine: models share port %d — each spawn-mode model needs its own", m.Port)
+			}
+			seenPorts[m.Port] = true
+		}
+	}
+	return nil
+}
+
+// Supervisor runs the engine and owns the beadle's half of the
+// capacity advertisement: state, models, slots, and the benchmark
+// rate. Create with New, run with Run, hand Capacity to the dialer,
+// and forward Changes to the dialer's out-of-band advertisement.
+type Supervisor struct {
+	cfg  Config
+	log  *slog.Logger
+	http *http.Client
+
+	endpoints []endpoint
+	children  []*child
+
+	mu             sync.Mutex // guards the fields below
+	state          string     // protocol.NodeStateUnhealthy or NodeStateActive
+	problems       []string   // the state's reasons, in log order
+	healthProblems []string
+	models         []protocol.ModelSlot
+	bench          map[string]float64
+	benchOK        bool
+	benchErr       string
+
+	changes chan struct{}
+	benchMu sync.Mutex // one benchmark attempt at a time
+
+	wg sync.WaitGroup // children (spawn mode), waited on Run's exit
+}
+
+// endpoint is one probed engine URL: the configured URL in dev (one
+// engine, its one model), one 127.0.0.1 port per child in spawn mode
+// (validate keeps the ports unique, so one endpoint is one process
+// and per-model slots_free stays honest).
+type endpoint struct {
+	baseURL string
+	models  []ModelSpec
+}
+
+// New builds a Supervisor. It starts nothing — Run does.
+func New(cfg Config) *Supervisor {
+	cfg.setDefaults()
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Supervisor{
+		cfg:     cfg,
+		log:     cfg.Log,
+		http:    &http.Client{},
+		state:   protocol.NodeStateUnhealthy,
+		changes: make(chan struct{}, 1),
+	}
+}
+
+// Run supervises until ctx is done: children in spawn mode, the
+// health probe, the self-benchmark. A configuration error returns
+// before anything starts; after that Run returns only ctx.Err().
+func (s *Supervisor) Run(ctx context.Context) error {
+	if err := s.cfg.validate(); err != nil {
+		return err
+	}
+	s.endpoints = s.deriveEndpoints()
+	if s.cfg.URL == "" {
+		s.startChildren(ctx)
+	}
+
+	s.probe(ctx) // immediate first probe; the startup benchmark rides it
+	healthT := time.NewTicker(s.cfg.HealthInterval)
+	defer healthT.Stop()
+	benchT := time.NewTicker(s.cfg.BenchInterval)
+	defer benchT.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			s.stopChildren()
+			s.wg.Wait()
+			return ctx.Err()
+		case <-healthT.C:
+			s.probe(ctx)
+		case <-benchT.C:
+			go s.benchmark(ctx)
+		}
+	}
+}
+
+// deriveEndpoints builds the probe list: the configured URL in dev
+// (one engine, its one model), one 127.0.0.1 port per child in
+// spawn mode — the node anatomy's N engine processes.
+func (s *Supervisor) deriveEndpoints() []endpoint {
+	if s.cfg.URL != "" {
+		return []endpoint{{baseURL: strings.TrimSuffix(s.cfg.URL, "/"), models: s.cfg.Models}}
+	}
+	eps := make([]endpoint, 0, len(s.cfg.Models))
+	for _, m := range s.cfg.Models {
+		eps = append(eps, endpoint{
+			baseURL: fmt.Sprintf("http://127.0.0.1:%d", m.Port),
+			models:  []ModelSpec{m},
+		})
+	}
+	return eps
+}
+
+// probe is the shallow half of health, every HealthInterval: GET
+// /health and GET /slots per endpoint. A failed probe drops that
+// endpoint's models from the advertisement and invalidates the
+// benchmark — the rate measured an engine that is now gone. A
+// recovered probe re-runs the deep check before the node may
+// return to active: the re-benchmark trigger below.
+func (s *Supervisor) probe(ctx context.Context) {
+	var models []protocol.ModelSlot
+	var problems []string
+	for _, ep := range s.endpoints {
+		free, err := s.probeEndpoint(ctx, ep.baseURL)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("engine at %s: %v", ep.baseURL, err))
+			continue
+		}
+		for _, m := range ep.models {
+			slots := m.Parallel // fallback: no /slots answer, no jobs yet
+			if free >= 0 {
+				slots = free
+			}
+			models = append(models, protocol.ModelSlot{ID: m.ID, SlotsFree: slots})
+		}
+	}
+	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
+
+	s.mu.Lock()
+	s.healthProblems = problems
+	if len(problems) > 0 {
+		s.bench, s.benchOK, s.benchErr = nil, false, ""
+	}
+	changed := !equalModels(s.models, models)
+	s.models = models
+	s.mu.Unlock()
+	s.recompute(changed)
+
+	if len(problems) == 0 && !s.benchPassed() {
+		// Healthy but unproven: the startup benchmark and the
+		// post-recovery re-benchmark both ride this trigger. The
+		// TryLock inside bench keeps attempts from piling up.
+		go s.benchmark(ctx)
+	}
+}
+
+// probeEndpoint checks one engine URL: /health must answer 200;
+// /slots, when it answers, gives the free-slot count (llama-server's
+// slot reporting; the mock speaks the same shape). A missing or
+// unreadable /slots is not a health failure: the caller falls back
+// to the configured Parallel, honest for a node with no jobs.
+func (s *Supervisor) probeEndpoint(ctx context.Context, baseURL string) (freeSlots int, err error) {
+	if err := s.getJSON(ctx, http.MethodGet, baseURL+"/health", &struct{}{}); err != nil {
+		return 0, fmt.Errorf("health probe: %w", err)
+	}
+	var slots []struct {
+		IsProcessing bool `json:"is_processing"`
+	}
+	if err := s.getJSON(ctx, http.MethodGet, baseURL+"/slots", &slots); err != nil {
+		return -1, nil // healthy; slots unknown
+	}
+	free := 0
+	for _, sl := range slots {
+		if !sl.IsProcessing {
+			free++
+		}
+	}
+	return free, nil
+}
+
+// getJSON performs one bounded JSON request and decodes the body
+// into out. A non-200 status is an error carrying it.
+func (s *Supervisor) getJSON(ctx context.Context, method, url string, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.RequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("status %s", resp.Status)
+	}
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// bench is the deep half of health: a timed short generation per
+// model. One attempt at a time — the probe trigger and the interval
+// tick can overlap, and the TryLock coalesces them instead of
+// piling requests onto the member's GPU.
+func (s *Supervisor) benchmark(ctx context.Context) {
+	if !s.benchMu.TryLock() {
+		return
+	}
+	defer s.benchMu.Unlock()
+
+	results := make(map[string]float64)
+	var errs []string
+	for _, ep := range s.endpoints {
+		for _, m := range ep.models {
+			rate, err := s.benchmarkModel(ctx, ep.baseURL, m)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("%s: %v", m.ID, err))
+				continue
+			}
+			results[m.ID+"_tok_s"] = rate
+		}
+	}
+	benchErr := strings.Join(errs, "; ")
+	s.mu.Lock()
+	// A retry that lands the same verdict and the same rates as the
+	// last attempt is not advertisement content — no poke for it, or
+	// an all-failing benchmark would out-of-band-advertise at probe
+	// cadence. A partially-succeeding retry (one model measured a
+	// fresh rate) does poke: the rates moved. Bounded either way.
+	changed := s.benchOK != (len(errs) == 0) || s.benchErr != benchErr || !equalRates(s.bench, results)
+	s.bench = results
+	s.benchOK = len(errs) == 0
+	s.benchErr = benchErr
+	s.mu.Unlock()
+	s.recompute(changed)
+}
+
+// benchmarkModel measures one model's generation rate: a
+// non-streaming completion of benchTokens tokens, timed
+// wall-clock. Non-streaming on purpose — the response arrives whole
+// with an exact usage.completion_tokens, so the rate is a division,
+// not an SSE chunk-counting approximation. The clock is time.Now,
+// not an injectable one: a benchmark measures real time or it
+// measures nothing. A /health-200 engine that cannot generate
+// fails here — the deep check the shallow probe cannot make.
+func (s *Supervisor) benchmarkModel(ctx context.Context, baseURL string, m ModelSpec) (float64, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.BenchTimeout)
+	defer cancel()
+
+	body, err := json.Marshal(map[string]any{
+		"model":      m.ID,
+		"messages":   []map[string]string{{"role": "user", "content": benchPrompt}},
+		"max_tokens": benchTokens,
+		"stream":     false,
+	})
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		baseURL+"/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	start := time.Now()
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("benchmark request: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("benchmark status %s", resp.Status)
+	}
+	var out struct {
+		Usage struct {
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return 0, fmt.Errorf("benchmark response: %w", err)
+	}
+	elapsed := time.Since(start).Seconds()
+	if out.Usage.CompletionTokens <= 0 {
+		return 0, fmt.Errorf("engine reported %d completion tokens", out.Usage.CompletionTokens)
+	}
+	if elapsed <= 0 {
+		return 0, errors.New("benchmark elapsed no time")
+	}
+	return float64(out.Usage.CompletionTokens) / elapsed, nil
+}
+
+// benchPassed reports whether a successful self-benchmark is
+// currently valid.
+func (s *Supervisor) benchPassed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.benchOK
+}
+
+// recompute derives the advertised state from the collected facts —
+// the last probe's health problems and the benchmark's verdict —
+// applies it, and pokes Changes() when the advertisement moved: a
+// state transition always moves it; callers pass contentChanged
+// when models or bench entries did. Log lines ride the problem
+// the member-facing alert: phase 0's alert is a loud local line
+// (Error level — it shows in journalctl and the service status),
+// not notification plumbing.
+func (s *Supervisor) recompute(contentChanged bool) {
+	s.mu.Lock()
+	problems := append([]string(nil), s.healthProblems...)
+	if s.benchErr != "" {
+		problems = append(problems, "self-benchmark failed: "+s.benchErr)
+	} else if !s.benchOK {
+		problems = append(problems, "self-benchmark not yet passed")
+	}
+	state := protocol.NodeStateUnhealthy
+	if len(problems) == 0 {
+		state = protocol.NodeStateActive
+	}
+	prevState, prevProblems := s.state, s.problems
+	s.state = state
+	s.problems = problems
+	// Startup's "not yet passed" is not an alarm: a node boots
+	// unhealthy until it proves itself, and the member does not
+	// need an error line for that.
+	alarm := len(s.healthProblems) > 0 || s.benchErr != ""
+	s.mu.Unlock()
+
+	if !equalStrings(problems, prevProblems) {
+		switch {
+		case alarm:
+			s.log.Error("engine unhealthy; serving suspended — check the engine",
+				"problems", strings.Join(problems, "; "))
+		case len(problems) == 0:
+			s.log.Info("engine healthy; serving")
+		}
+	}
+	if prevState == state && !contentChanged {
+		return
+	}
+	select {
+	case s.changes <- struct{}{}:
+	default: // a change notification is already pending — coalesced
+	}
+}
+
+// Capacity builds the advertisement the dialer sends: the
+// supervisor's honest facts — state, models with slots, the
+// benchmark rate — plus the fields the capacity umbrella item owns
+// (GPU, queue), still honest placeholders and marked so. Called
+// from the dialer's capacity goroutine; safe against the loops.
+func (s *Supervisor) Capacity() *protocol.Capacity {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := &protocol.Capacity{
+		State: s.state,
+		// GPU: unprobed until the capacity subissue measures it —
+		// the dial's stub values, never an overclaim.
+		GPU:   protocol.GPUReport{Name: "unprobed", Backend: "cpu"},
+		Bench: make(map[string]float64, len(s.bench)),
+		// models[].digest stays empty until the catalog subissue
+		// verifies weights; an empty digest reads as unverified,
+		// which today is the truth.
+		Models: append([]protocol.ModelSlot(nil), s.models...),
+		Queue:  protocol.QueueReport{}, // the queue exists when jobs do
+		Tiers:  []string{"open"},       // phase 0: every node serves open only
+	}
+	for k, v := range s.bench {
+		c.Bench[k] = v
+	}
+	return c
+}
+
+// Changes yields a token whenever the advertisement content moved —
+// a state flip, a slot change, a new benchmark rate. Main forwards
+// these to the dialer's out-of-band advertisement (§1.3's "and on
+// change"). The channel holds one token; pending notifications
+// coalesce, which is the semantics an advertisement wants.
+func (s *Supervisor) Changes() <-chan struct{} { return s.changes }
+
+// equalStrings compares two string lists for content equality.
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// equalRates compares two benchmark rate maps for content equality.
+func equalRates(a, b map[string]float64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if w, ok := b[k]; !ok || v != w {
+			return false
+		}
+	}
+	return true
+}
+
+// equalModels compares two slot lists for content equality — the
+// "did the advertisement move" half of recompute.
+func equalModels(a, b []protocol.ModelSlot) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

@@ -216,10 +216,11 @@ func (s *session) handle(msg protocol.Message) {
 
 // capacityLoop is §3's cadence: one advertisement immediately after
 // welcome — the registry's state and last-seen start with it — then
-// one every heartbeat_s. The content comes from Config.Capacity,
-// called on this goroutine alone; the envelope (mid, ts) is stamped
-// per send. A write failure means the connection is gone; the read
-// loop observes it too, and cleanup cancels this loop.
+// one every heartbeat_s, plus one per Notify poke (§1.3's "and on
+// change" half). The content comes from Config.Capacity, called on
+// this goroutine alone; the envelope (mid, ts) is stamped per send.
+// A write failure means the connection is gone; the read loop
+// observes it too, and cleanup cancels this loop.
 func (s *session) capacityLoop() {
 	ticker := time.NewTicker(s.heartbeat)
 	defer ticker.Stop()
@@ -229,6 +230,9 @@ func (s *session) capacityLoop() {
 		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
+		case <-s.d.poke:
+			// An out-of-band advertisement the supervisor asked for
+			// (Dialer.Notify); the loop's next iteration sends it.
 		}
 	}
 }

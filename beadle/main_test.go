@@ -1,10 +1,245 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/mcdonc/inferguild/beadle/internal/dial"
+	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/mockengine"
+	"github.com/mcdonc/inferguild/protocol"
 )
+
+// syncBuffer is a mutex-guarded buffer for loggers read while the
+// wired components' goroutines still write (the dial test suite's
+// pattern).
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// e2eIdentity is the engine identity the end-to-end wiring reports.
+const e2eIdentity = "mock-engine b0"
+
+// TestEndToEndWiring is issue #16's in-process acceptance: a real
+// hub, a real dialer, a real supervisor, a real mock engine — hello
+// carries the real engine string, the registry shows the node active
+// with models and a benchmark rate, and killing the engine flips the
+// node to unhealthy in the guildhall fast enough that only the
+// on-change poke (not the 10s heartbeat) can explain it.
+func TestEndToEndWiring(t *testing.T) {
+	e, err := mockengine.New(mockengine.Config{
+		Models:     []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}},
+		TokenDelay: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mockSrv := httptest.NewServer(e.Handler())
+	t.Cleanup(mockSrv.Close)
+
+	hubLog := &syncBuffer{}
+	h := hub.New(hub.Config{
+		Tokens: map[string]string{"n_e2e": "ntok_e2e"},
+		Log:    slog.New(slog.NewTextHandler(hubLog, nil)),
+	})
+	hubSrv := httptest.NewServer(h.Handler())
+	t.Cleanup(func() {
+		hubSrv.Close()
+		h.Close()
+	})
+
+	sup := engine.New(engine.Config{
+		Identity:       e2eIdentity,
+		URL:            mockSrv.URL,
+		Models:         []engine.ModelSpec{{ID: "mock-8b-q4", Parallel: 2}},
+		HealthInterval: 20 * time.Millisecond,
+		BenchInterval:  10 * time.Second,
+		RequestTimeout: 2 * time.Second,
+	})
+	d := dial.New(dial.Config{
+		URL:      hubSrv.URL + "/node",
+		NodeID:   "n_e2e",
+		Token:    "ntok_e2e",
+		Daemon:   daemonReport(e2eIdentity),
+		Capacity: sup.Capacity,
+	})
+	go func() {
+		for range sup.Changes() {
+			d.Notify()
+		}
+	}()
+
+	supCtx, supCancel := context.WithCancel(context.Background())
+	t.Cleanup(supCancel)
+	go func() { _ = sup.Run(supCtx) }()
+	dialCtx, dialCancel := context.WithCancel(context.Background())
+	t.Cleanup(dialCancel)
+	go func() { _ = d.Run(dialCtx) }()
+
+	poll(t, "node active in the registry", 3*time.Second, func() bool {
+		n, ok := h.Get("n_e2e")
+		return ok && n.Connected && n.State == protocol.NodeStateActive
+	})
+	// hello's engine string, through the real hub: the identity the
+	// daemon report wired, not a placeholder. (slog quotes values
+	// with spaces — engine="mock-engine b0".)
+	if !strings.Contains(hubLog.String(), `engine="`+e2eIdentity+`"`) {
+		t.Errorf("the hub's connect log never names the engine identity %q:\n%s", e2eIdentity, hubLog)
+	}
+	n, _ := h.Get("n_e2e")
+	c := n.Capacity
+	if c == nil {
+		t.Fatal("registry capacity is nil")
+	}
+	if len(c.Models) != 1 || c.Models[0].ID != "mock-8b-q4" || c.Models[0].SlotsFree != 2 {
+		t.Errorf("capacity models = %+v, want the mock model with 2 slots", c.Models)
+	}
+	if c.Bench["mock-8b-q4_tok_s"] <= 0 {
+		t.Errorf("capacity bench = %v, want a measured rate", c.Bench)
+	}
+
+	// The engine dies. The heartbeat here is the hub's default 10s,
+	// so an unhealthy registry entry within a second can only be the
+	// supervisor's flip poking an out-of-band advertisement.
+	e.SetHealthy(false)
+	poll(t, "node unhealthy in the registry after the engine dies", 3*time.Second, func() bool {
+		n, _ := h.Get("n_e2e")
+		return n.State == protocol.NodeStateUnhealthy
+	})
+	if n, _ := h.Get("n_e2e"); !n.Connected {
+		t.Error("the node went offline — an unhealthy engine must keep its connection")
+	}
+
+	// Recovery: probe plus re-benchmark, advertised on change.
+	e.SetHealthy(true)
+	poll(t, "node active again after recovery", 3*time.Second, func() bool {
+		n, _ := h.Get("n_e2e")
+		return n.State == protocol.NodeStateActive
+	})
+	if n, _ := h.Get("n_e2e"); n.Capacity.Bench["mock-8b-q4_tok_s"] <= 0 {
+		t.Error("no fresh benchmark rate after recovery")
+	}
+}
+
+// poll waits for cond to hold, failing the test on deadline.
+func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
+	t.Helper()
+	end := time.Now().Add(deadline)
+	for time.Now().Before(end) {
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Errorf("timed out waiting for %s", what)
+}
+
+// TestLoadEngineConfig pins the file contract: the dev fixture
+// loads, and every unusable shape dies naming the file.
+func TestLoadEngineConfig(t *testing.T) {
+	dir := t.TempDir()
+	valid := filepath.Join(dir, "engine.json")
+	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081","models":[{"id":"m","parallel":2}]}`
+	if err := os.WriteFile(valid, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadEngineConfig(valid)
+	if err != nil {
+		t.Fatalf("valid file: %v", err)
+	}
+	if cfg.Identity != "mock-engine b0" || cfg.URL != "http://127.0.0.1:8081" ||
+		len(cfg.Models) != 1 || cfg.Models[0].ID != "m" || cfg.Models[0].Parallel != 2 {
+		t.Errorf("loaded %+v, want the fixture's values", cfg)
+	}
+
+	for name, body := range map[string]string{
+		"no identity":   `{"url":"http://x","models":[{"id":"m"}]}`,
+		"no engine":     `{"identity":"x","models":[{"id":"m"}]}`,
+		"both modes":    `{"identity":"x","url":"http://x","command":["bin"],"models":[{"id":"m"}]}`,
+		"no models":     `{"identity":"x","url":"http://x"}`,
+		"not an object": `["x"]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(dir, "bad.json")
+			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := loadEngineConfig(path)
+			if err == nil || !strings.Contains(err.Error(), "bad.json") {
+				t.Errorf("want an error naming the file, got %v", err)
+			}
+		})
+	}
+
+	if _, err := loadEngineConfig(filepath.Join(dir, "missing.json")); err == nil {
+		t.Error("missing file: want error, got nil")
+	}
+}
+
+// TestWaitShutdown pins the exit paths: a signal cancels both Runs
+// and a clean nil comes back; a configuration error from one side
+// is fatal and cancels the peer immediately — the shape a live
+// dialer (which only returns on cancellation) must not deadlock.
+func TestWaitShutdown(t *testing.T) {
+	t.Run("signal", func(t *testing.T) {
+		dialDone := make(chan error, 1)
+		engDone := make(chan error, 1)
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			<-ctx.Done()
+			dialDone <- ctx.Err()
+			engDone <- ctx.Err()
+		}()
+		sig := make(chan os.Signal, 1)
+		sig <- os.Interrupt
+		if err := waitShutdown(sig, cancel, dialDone, engDone); err != nil {
+			t.Errorf("clean shutdown returned %v, want nil", err)
+		}
+	})
+
+	t.Run("engine config error is fatal while the dialer keeps running", func(t *testing.T) {
+		dialDone := make(chan error, 1)
+		engDone := make(chan error, 1)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			<-ctx.Done() // a live dialer returns only on cancellation
+			dialDone <- ctx.Err()
+		}()
+		go func() { engDone <- errors.New("engine: no identity configured") }()
+		sig := make(chan os.Signal, 1) // no signal: the error path must not need one
+		start := time.Now()
+		if err := waitShutdown(sig, cancel, dialDone, engDone); err == nil {
+			t.Fatal("engine configuration error swallowed — startup must fail")
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Errorf("exit took %v — a Run error must cancel the peer immediately, not wait it out", elapsed)
+		}
+	})
+}
 
 // TestLoadToken pins the beadle's tokens-file contract: the same
 // JSON object the guildhall reads, from which this node picks its

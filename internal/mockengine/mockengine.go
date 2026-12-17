@@ -1,0 +1,377 @@
+// Package mockengine is a stub llama-server for development and
+// tests: the OpenAI-compatible surface the beadle's engine
+// supervisor consumes, small enough to hold in your head. It serves
+// the endpoints the supervisor probes (/health, /slots,
+// /v1/models) and the chat-completions call the self-benchmark
+// makes, streaming included, so the job-serving subissue can build
+// on it too. The e2e mock lane (umbrella #1, E2E section) reuses
+// this package as its engine stand-in.
+//
+// Two toggles inject the failures the supervisor exists to catch:
+// SetHealthy breaks the shallow probe; SetGenerating leaves /health
+// green while generation fails — the failure the self-benchmark
+// exists to catch, not the probe.
+package mockengine
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// Model is one served model: the id chat-completions requests name,
+// and the slot count a real llama-server would carry for it
+// (--parallel).
+type Model struct {
+	ID       string
+	Parallel int
+}
+
+// Config tunes an Engine. The zero-value Models list is useless on
+// purpose — New rejects it: an engine serving nothing cannot answer
+// the supervisor's benchmark.
+type Config struct {
+	Models []Model
+
+	// TokenDelay paces generation: one delay per output token,
+	// streamed and whole alike. Zero generates instantly, which is
+	// fine for protocol tests; a small nonzero value makes the
+	// supervisor's self-benchmark measure a real rate instead of
+	// dividing by microseconds.
+	TokenDelay time.Duration
+}
+
+// defaultMaxTokens is what the mock answers when a request leaves
+// max_tokens unset (the supervisor's benchmark always sets it).
+const defaultMaxTokens = 16
+
+// tokenText is the one "token" the mock generates. Consumers count
+// tokens from the response's usage, not from this string.
+const tokenText = "mock"
+
+// Engine is the stub server. Create with New; serve Handler; flip
+// health and generation with SetHealthy and SetGenerating. The
+// toggles are atomics the handlers read per request, so any
+// goroutine may flip them.
+type Engine struct {
+	cfg        Config
+	healthy    atomic.Bool
+	generating atomic.Bool
+}
+
+// New builds an Engine serving cfg's models, healthy and generating.
+func New(cfg Config) (*Engine, error) {
+	if len(cfg.Models) == 0 {
+		return nil, fmt.Errorf("mockengine: no models configured")
+	}
+	for _, m := range cfg.Models {
+		if m.ID == "" {
+			return nil, fmt.Errorf("mockengine: model with empty id")
+		}
+	}
+	e := &Engine{cfg: cfg}
+	e.healthy.Store(true)
+	e.generating.Store(true)
+	return e, nil
+}
+
+// SetHealthy flips /health between ok and 503 — the shallow-probe
+// failure injection.
+func (e *Engine) SetHealthy(ok bool) { e.healthy.Store(ok) }
+
+// SetGenerating flips chat completions between working and failing
+// while /health stays green — the deep-check failure injection: an
+// engine that cannot generate is what the self-benchmark catches
+// and the health probe cannot.
+func (e *Engine) SetGenerating(ok bool) { e.generating.Store(ok) }
+
+// Handler returns the engine's HTTP surface, llama-server's shapes:
+//
+//	GET  /health               {"status":"ok"} or 503
+//	GET  /slots                [{"id":0,"is_processing":false},…]
+//	GET  /v1/models            the OpenAI model list
+//	POST /v1/chat/completions  an OpenAI completion, stream and whole
+func (e *Engine) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", e.handleHealth)
+	mux.HandleFunc("GET /slots", e.handleSlots)
+	mux.HandleFunc("GET /v1/models", e.handleModels)
+	mux.HandleFunc("POST /v1/chat/completions", e.handleChat)
+	return mux
+}
+
+// handleHealth is the shallow probe's target: 200 while SetHealthy
+// says so. llama-server answers 200 once the model is loaded; the
+// mock has no load time to simulate, so the toggle is the whole
+// behavior.
+func (e *Engine) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	if !e.healthy.Load() {
+		writeError(w, http.StatusServiceUnavailable, "engine_error",
+			"mockengine: health disabled (injected failure)")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// slot is one entry of GET /slots — llama-server's shape, trimmed to
+// the field the supervisor counts. is_processing false means the
+// slot's KV cache is free.
+type slot struct {
+	ID           int  `json:"id"`
+	IsProcessing bool `json:"is_processing"`
+}
+
+// handleSlots reports the engine's slots. The mock never processes
+// (no jobs exist yet), so every slot reads free — the count a
+// healthy, idle engine honestly reports.
+func (e *Engine) handleSlots(w http.ResponseWriter, _ *http.Request) {
+	total := 0
+	for _, m := range e.cfg.Models {
+		total += m.Parallel
+	}
+	slots := make([]slot, total)
+	for i := range slots {
+		slots[i] = slot{ID: i}
+	}
+	writeJSON(w, http.StatusOK, slots)
+}
+
+// modelData is one entry of the OpenAI model list.
+type modelData struct {
+	ID      string `json:"id"`
+	Object  string `json:"object"`
+	Created int64  `json:"created"`
+	OwnedBy string `json:"owned_by"`
+}
+
+func (e *Engine) handleModels(w http.ResponseWriter, _ *http.Request) {
+	data := make([]modelData, 0, len(e.cfg.Models))
+	for _, m := range e.cfg.Models {
+		data = append(data, modelData{ID: m.ID, Object: "model", OwnedBy: "mockengine"})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
+}
+
+// chatRequest is the request half the mock reads: which model, the
+// prompt, the cap, and the wire mode. Every other field of an OpenAI
+// body (temperature, stop, tools, …) is ignored — the mock
+// generates the same tokens regardless, which is the contract the
+// benchmark needs.
+type chatRequest struct {
+	Model     string        `json:"model"`
+	Messages  []chatMessage `json:"messages"`
+	MaxTokens int           `json:"max_tokens"`
+	Stream    bool          `json:"stream"`
+}
+
+// chatMessage is one entry of the request's message list. Content is
+// a plain string here: the mock's requests are the small, text-only
+// ones the benchmark sends.
+type chatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// modelByID returns the served model with that id, or nil.
+func (e *Engine) modelByID(id string) *Model {
+	for i := range e.cfg.Models {
+		if e.cfg.Models[i].ID == id {
+			return &e.cfg.Models[i]
+		}
+	}
+	return nil
+}
+
+func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
+	var req chatRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request_error",
+			"mockengine: body is not a chat request")
+		return
+	}
+	if e.modelByID(req.Model) == nil {
+		writeError(w, http.StatusNotFound, "invalid_request_error",
+			"mockengine: unknown model "+req.Model)
+		return
+	}
+	if !e.generating.Load() {
+		writeError(w, http.StatusInternalServerError, "engine_error",
+			"mockengine: generation disabled (injected failure)")
+		return
+	}
+	tokens := req.MaxTokens
+	if tokens <= 0 {
+		tokens = defaultMaxTokens
+	}
+	if req.Stream {
+		e.streamCompletion(w, r, req, tokens)
+		return
+	}
+	e.writeCompletion(w, req, tokens)
+}
+
+// completionBody is the OpenAI chat.completion shape — the fields
+// the supervisor reads (usage) plus the ones a client would want.
+type completionBody struct {
+	ID      string             `json:"id"`
+	Object  string             `json:"object"`
+	Created int64              `json:"created"`
+	Model   string             `json:"model"`
+	Choices []completionChoice `json:"choices"`
+	Usage   usage              `json:"usage"`
+}
+
+type completionChoice struct {
+	Index        int              `json:"index"`
+	Message      assistantMessage `json:"message"`
+	FinishReason string           `json:"finish_reason"`
+}
+
+type assistantMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// usage is the OpenAI token count: prompt_tokens and
+// completion_tokens — the engine-side names, not the guild
+// protocol's (prompt_tokens/output_tokens); the beadle translates
+// at the boundary.
+type usage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+}
+
+// writeCompletion answers one whole (non-streaming) completion. The
+// supervisor's benchmark uses this mode on purpose: the response
+// arrives complete, usage.completion_tokens gives the exact count,
+// and the caller's stopwatch gives the rate — no SSE parsing, no
+// chunk-counting approximation.
+func (e *Engine) writeCompletion(w http.ResponseWriter, req chatRequest, tokens int) {
+	if delay := e.cfg.TokenDelay; delay > 0 {
+		time.Sleep(delay * time.Duration(tokens))
+	}
+	writeJSON(w, http.StatusOK, completionBody{
+		ID:      "chatcmpl-" + req.Model,
+		Object:  "chat.completion",
+		Created: time.Now().Unix(),
+		Model:   req.Model,
+		Choices: []completionChoice{{
+			Message:      assistantMessage{Role: "assistant", Content: e.content(tokens)},
+			FinishReason: "stop",
+		}},
+		Usage: usage{PromptTokens: promptTokens(req), CompletionTokens: tokens},
+	})
+}
+
+// streamChunk is one SSE data chunk of a streaming completion.
+type streamChunk struct {
+	ID      string         `json:"id"`
+	Object  string         `json:"object"`
+	Created int64          `json:"created"`
+	Model   string         `json:"model"`
+	Choices []streamChoice `json:"choices"`
+	Usage   *usage         `json:"usage,omitempty"`
+}
+
+type streamChoice struct {
+	Index        int              `json:"index"`
+	Delta        assistantMessage `json:"delta"`
+	FinishReason string           `json:"finish_reason,omitempty"`
+}
+
+// streamCompletion answers one streaming completion on OpenAI's SSE
+// wire: a delta chunk per token (the last carries finish_reason), a
+// usage-only chunk, then [DONE]. Job serving — a later subissue —
+// relays this shape; the benchmark does not use it, but the mock
+// speaks it so that subissue inherits a tested engine, not a stub.
+// A client that disconnects mid-stream stops the stream: the write
+// side notices through the request context (bounded tokens or not,
+// nobody writes to a dead connection on purpose).
+func (e *Engine) streamCompletion(w http.ResponseWriter, r *http.Request, req chatRequest, tokens int) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "engine_error",
+			"mockengine: streaming unsupported by this connection")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	for i := 0; i < tokens; i++ {
+		if err := r.Context().Err(); err != nil {
+			return
+		}
+		chunk := streamChunk{
+			ID: "chatcmpl-" + req.Model, Object: "chat.completion.chunk",
+			Created: time.Now().Unix(), Model: req.Model,
+			Choices: []streamChoice{{Delta: assistantMessage{Role: "assistant", Content: tokenText}}},
+		}
+		if i == tokens-1 {
+			chunk.Choices[0].FinishReason = "stop"
+		}
+		writeSSE(w, chunk)
+		flusher.Flush()
+		if delay := e.cfg.TokenDelay; delay > 0 {
+			time.Sleep(delay)
+		}
+	}
+	writeSSE(w, streamChunk{
+		ID: "chatcmpl-" + req.Model, Object: "chat.completion.chunk",
+		Created: time.Now().Unix(), Model: req.Model,
+		Choices: []streamChoice{},
+		Usage:   &usage{PromptTokens: promptTokens(req), CompletionTokens: tokens},
+	})
+	flusher.Flush()
+	fmt.Fprint(w, "data: [DONE]\n\n")
+	flusher.Flush()
+}
+
+// content is the generated text: tokens count of tokenText.
+func (e *Engine) content(tokens int) string {
+	return strings.TrimSpace(strings.Repeat(tokenText+" ", tokens))
+}
+
+// promptTokens counts the prompt roughly — chars over four, one
+// minimum. The benchmark divides by output tokens; this field only
+// needs to be plausible.
+func promptTokens(req chatRequest) int {
+	chars := 0
+	for _, m := range req.Messages {
+		chars += len(m.Role) + len(m.Content)
+	}
+	if chars < 4 {
+		return 1
+	}
+	return chars / 4
+}
+
+// writeJSON emits one JSON body with its status.
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeSSE emits one SSE data chunk.
+func writeSSE(w http.ResponseWriter, v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(w, "data: %s\n\n", b)
+}
+
+// errorBody is OpenAI's error shape.
+type errorBody struct {
+	Error errorDetail `json:"error"`
+}
+
+type errorDetail struct {
+	Message string `json:"message"`
+	Type    string `json:"type"`
+}
+
+func writeError(w http.ResponseWriter, code int, typ, msg string) {
+	writeJSON(w, code, errorBody{Error: errorDetail{Message: msg, Type: typ}})
+}

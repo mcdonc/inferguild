@@ -12,17 +12,23 @@
   # The phase-0 inner loop: guildhall, beadle, and a mock engine.
   # The guildhall is live (issue #8): `go run ./guildhall` serving the
   # /node WebSocket endpoint with the dev tokens file — a committed
-  # localhost fixture, not a secret. The beadle is live too (issue
-  # #12): it dials the guildhall, authenticates as n_dev_1 with the
-  # same tokens file, and advertises capacity on the welcome
-  # heartbeat — its own reconnect backoff covers the guildhall not
-  # being up yet, which is why process order needs no dependency
-  # wiring. The mock engine remains a placeholder until its subissue;
-  # the dev beadle will point at the mock engine URL — the beadle
-  # wraps the *class* "a local OpenAI-compatible inference server",
-  # so an external engine in dev is architecturally honest (issue #3;
-  # DESIGN: node anatomy). The beadle-spawns-its-engine path belongs
-  # to the e2e pinned real-engine lane, not to this loop.
+  # localhost fixture, not a secret. The beadle is live (issue #12)
+  # and now supervises an engine (issue #16): it dials the guildhall,
+  # authenticates as n_dev_1, and advertises capacity on the welcome
+  # heartbeat and on change. The mock engine is live too (issue #16):
+  # the dev engine the beadle points at — an external OpenAI-
+  # compatible server (internal/mockengine behind dev/mockengine), the
+  # shape this file recorded as architecturally honest (issue #3;
+  # DESIGN: node anatomy). dev/engine.json names it and its model;
+  # the beadle's -engine flag defaults to that file. Kill the
+  # mock-engine process under `devenv up` and the guildhall log shows
+  # the node flip to unhealthy — the whole supervision story in one
+  # loop. Process order needs no dependency wiring: the beadle's
+  # reconnect backoff covers the guildhall not being up yet, and its
+  # health probe and re-benchmark cover the engine not being up yet.
+  # The beadle-spawns-its-engine path (the pinned real engine) is
+  # exercised by the engine package's spawn-mode tests and later the
+  # e2e pinned lane, not by this loop.
   processes = {
     guildhall.exec = ''
       exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json
@@ -31,8 +37,7 @@
       exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json
     '';
     mock-engine.exec = ''
-      echo "mock-engine: placeholder — stub llama-server (becomes the e2e mock lane)"
-      exec ${pkgs.coreutils}/bin/sleep infinity
+      exec ${pkgs.go}/bin/go run ./dev/mockengine -addr 127.0.0.1:8081 -model mock-8b-q4 -parallel 2
     '';
   };
 
@@ -156,7 +161,7 @@
   # was review finding #1 / a real red CI run on PR #5.
   enterShell = ''
     echo "inferguild devenv — the phase-0 inner loop" >&2
-    echo "  devenv up                 # guildhall + beadle (live: ws://127.0.0.1:8080/node) + mock-engine (placeholder)" >&2
+    echo "  devenv up                 # guildhall (ws://127.0.0.1:8080/node) + beadle + mock-engine (http://127.0.0.1:8081)" >&2
     echo "  devenv tasks run          # inferguild:build, inferguild:fmt" >&2
   '';
 

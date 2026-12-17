@@ -9,6 +9,8 @@
 // (tests run in milliseconds), a library Dialer that main wraps
 // thinly, and one session per connection. The dialer always dials
 // out; the beadle never accepts connections (Conventions: Transport).
+// Advertisements flow on the welcome.heartbeat_s cadence and on
+// change (Dialer.Notify) — §1.3's both halves.
 //
 // Liveness is symmetric by design: the guildhall pings the beadle
 // (§1.4 — the beadle answers by reading, which coder/websocket's
