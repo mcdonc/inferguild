@@ -271,11 +271,15 @@ prints what it will do and asks first, then:
   measured run decides the node's throughput class (and rejects
   too-slow cards, aisathome-style). Measured reality also feeds the
   capacity ad.
-- Installs a user-level systemd unit by default (**no sudo**,
-  `loginctl enable-linger` so serving outlives logout), or a hardened
-  system unit whose sandboxing (`ProtectSystem=strict`,
-  `ProtectHome=yes`, `NoNewPrivileges`, read-only except the models
-  directory) makes the RAM-only privacy claims kernel-enforced facts.
+- Installs as root, into a system service. On Linux the script
+  creates a dedicated system user and a system unit, then runs
+  `systemctl enable --now`. On macOS it installs a system
+  LaunchDaemon under `/Library/LaunchDaemons`. Root is needed once,
+  at install; the running beadle never has it. Serving starts at
+  boot with nobody logged in. The unit's sandboxing
+  (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges`,
+  read-only except the models directory) makes the RAM-only privacy
+  claims kernel-enforced facts.
 - Updates by re-running the script: swaps the bundle, **keeps token,
   settings, and models**.
 
@@ -315,7 +319,7 @@ guild discipline:
   `LD_LIBRARY_PATH` at the bundle's `lib/` — **no system CUDA, ever**.
 
 ```
-~/.local/share/inferguild/
+/var/lib/inferguild/                 # Linux; macOS: /Library/Application Support/inferguild
   beadle                              # static Go binary, CPU/Metal engine embedded
   engines/
     cpu-b4321/llama-server            # extracted from go:embed

@@ -44,9 +44,10 @@ The installer does the rest, checking with you before each step:
   and picks the right build of the software for your hardware. The
   same flow whether your card is NVIDIA, AMD, Intel, or a Mac.
 - It installs one small background program (the **beadle**), with its
-  own engine inside — nothing else to install. No admin password
-  needed, and it never opens your computer to the internet — it only
-  makes outgoing calls, like a browser.
+  own engine inside — nothing else to install. It asks for your admin
+  password once and sets the program up as a system service running
+  under its own limited account. It never opens your computer to the
+  internet — it only makes outgoing calls, like a browser.
 - It shows you a link. You click it, you're already signed in from
   step 2, you press "yes, that's my machine." Now the club knows that
   computer is yours.
