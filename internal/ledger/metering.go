@@ -27,7 +27,10 @@ type Metered struct {
 	Prompt int64
 	Output int64
 	// NodePrompt and NodeOutput are the node's usage_report. Audit
-	// data, never credit data.
+	// data, never credit data — nil when no report arrived: a dead
+	// connection, a timeout, or a client that walked away mid-stream.
+	// A done whose final chunks could not be written still carries
+	// the report that did arrive.
 	NodePrompt *int64
 	NodeOutput *int64
 }

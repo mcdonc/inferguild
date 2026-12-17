@@ -127,7 +127,7 @@ func (r *Relay) renderStream(ctx context.Context, w http.ResponseWriter, j *job,
 			r.answerThenCancel(w, st, j)
 			return outcomeError
 		case <-ctx.Done():
-			return r.clientGone(j)
+			return r.clientGone(j, nil)
 		}
 	}
 }
@@ -182,20 +182,20 @@ func (r *Relay) streamEvent(w http.ResponseWriter, st *sseState, j *job, m proto
 	switch ev := m.(type) {
 	case *protocol.StreamDelta:
 		if err := r.openStream(w, st, respID, created, model); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, nil), true
 		}
 		if err := r.writeChunk(w, sseChunk{
 			ID: respID, Object: "chat.completion.chunk", Created: created, Model: model,
 			Choices: []sseChoice{{Index: 0, Delta: deltaOf(ev)}},
 		}); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, nil), true
 		}
 		j.meter.deliver(ev) // delivered, not generated: the write succeeded
 		return outcomeNone, false
 
 	case *protocol.StreamDone:
 		if err := r.openStream(w, st, respID, created, model); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, &ev.UsageReport), true
 		}
 		finish := ev.FinishReason
 		if finish == "" {
@@ -205,22 +205,22 @@ func (r *Relay) streamEvent(w http.ResponseWriter, st *sseState, j *job, m proto
 			ID: respID, Object: "chat.completion.chunk", Created: created, Model: model,
 			Choices: []sseChoice{{Index: 0, Delta: sseDelta{}, FinishReason: &finish}},
 		}); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, &ev.UsageReport), true
 		}
-		u := usageOf(j.meter.prompt, j.meter.output)
+		u := usageOf(j.meter.prompt, j.meter.outputTokens())
 		if err := r.writeChunk(w, sseChunk{
 			ID: respID, Object: "chat.completion.chunk", Created: created, Model: model,
 			Choices: []sseChoice{}, Usage: &u,
 		}); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, &ev.UsageReport), true
 		}
 		if err := writeRaw(w, "data: [DONE]\n\n"); err != nil {
-			return r.clientGone(j), true
+			return r.clientGone(j, &ev.UsageReport), true
 		}
 		r.unregister(j)
 		r.meterTerminal(j, &ev.UsageReport)
 		r.log.Info("chat job done", "job", j.id, "node", j.nodeID,
-			"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.output,
+			"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.outputTokens(),
 			"node_prompt_tokens", ev.UsageReport.PromptTokens,
 			"node_output_tokens", ev.UsageReport.OutputTokens)
 		return outcomeDone, true
@@ -237,16 +237,19 @@ func (r *Relay) streamEvent(w http.ResponseWriter, st *sseState, j *job, m proto
 		}
 		r.meterTerminal(j, nil)
 		r.log.Warn("chat job failed", "job", j.id, "node", j.nodeID, "code", ev.Code,
-			"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.output)
+			"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.outputTokens())
 		return outcomeError, true
 
 	case *protocol.JobReject:
 		r.unregister(j)
 		if streamOpen(st) {
 			// A node that streamed and then "rejected" is lying —
-			// fail, never reroute behind output already sent.
+			// fail, never reroute behind output already sent. The
+			// output was delivered, so the row is written for what
+			// reached the client (a reject carries no report).
 			_ = writeRaw(w, sseErrorLine(protocol.CodeInternal,
 				"node rejected a job it had begun serving"))
+			r.meterTerminal(j, nil)
 			return outcomeError, true
 		}
 		return outcomeReject, true
@@ -309,14 +312,19 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 				}
 			case *protocol.StreamDone:
 				r.unregister(j)
-				j.meter.commit() // the buffered body is delivered whole, now
 				finish := ev.FinishReason
 				if finish == "" {
 					finish = "stop"
 				}
+				// The body states the whole answer's count; the meter
+				// commits the staged half only if the write succeeds —
+				// the buffered body is all-or-nothing, and a failed
+				// write delivered nothing (§5: finalize from what was
+				// relayed).
+				usage := usageOf(j.meter.prompt, j.meter.pendingTokens())
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				_ = json.NewEncoder(w).Encode(completionResponse{
+				if err := json.NewEncoder(w).Encode(completionResponse{
 					ID: respID, Object: "chat.completion", Created: created, Model: model,
 					Choices: []completionChoice{{
 						Index: 0, FinishReason: finish,
@@ -326,11 +334,18 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 							ToolCalls:        mergeToolCalls(tools),
 						},
 					}},
-					Usage: usageOf(j.meter.prompt, j.meter.output),
-				})
+					Usage: usage,
+				}); err != nil {
+					// The client vanished mid-body: discard the staged
+					// bytes (nothing was delivered), cancel at the node,
+					// and keep the report that arrived (§5: reports are
+					// audit data, even on a job the client abandoned).
+					return r.clientGone(j, &ev.UsageReport)
+				}
+				j.meter.commit()
 				r.meterTerminal(j, &ev.UsageReport)
 				r.log.Info("chat job done", "job", j.id, "node", j.nodeID,
-					"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.output,
+					"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.outputTokens(),
 					"node_prompt_tokens", ev.UsageReport.PromptTokens,
 					"node_output_tokens", ev.UsageReport.OutputTokens)
 				return outcomeDone
@@ -339,7 +354,7 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 				writeHTTPError(w, statusFor(ev.Code), "server_error", ev.Code, ev.Message)
 				r.meterTerminal(j, nil)
 				r.log.Warn("chat job failed", "job", j.id, "node", j.nodeID, "code", ev.Code,
-					"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.output)
+					"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.outputTokens())
 				return outcomeError
 			case *protocol.JobReject:
 				r.unregister(j)
@@ -354,7 +369,7 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 			r.answerThenCancel(w, st, j)
 			return outcomeError
 		case <-ctx.Done():
-			return r.clientGone(j)
+			return r.clientGone(j, nil)
 		}
 	}
 }

@@ -398,11 +398,13 @@ func parseChatRequest(w http.ResponseWriter, body []byte) (protocol.ChatRequest,
 
 // clientGone is the disconnect path: the job is cancelled at its
 // node, best effort (§5), and the request ends without further
-// writes.
-func (r *Relay) clientGone(j *job) outcome {
+// writes. A report that had already arrived (a done whose final
+// chunks could not be written) is kept in the row — §5: reports
+// are audit data. Usually none had.
+func (r *Relay) clientGone(j *job, rep *protocol.UsageReport) outcome {
 	r.unregister(j)
 	r.cancelAtNode(j)
-	r.meterTerminal(j, nil)
+	r.meterTerminal(j, rep)
 	r.log.Info("client gone; job cancelled", "job", j.id, "node", j.nodeID)
 	return outcomeClientGone
 }

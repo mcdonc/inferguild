@@ -63,9 +63,11 @@ func wantCounts(t *testing.T, body string, deltas ...string) (prompt, output int
 		t.Fatalf("parse body: %v", err)
 	}
 	prompt = relay.ApproxCounter{}.Prompt(creq)
+	var text int64
 	for _, d := range deltas {
-		output += relay.ApproxCounter{}.Delta(&protocol.StreamDelta{Text: d})
+		text += int64(len(d))
 	}
+	output = relay.ApproxCounter{}.Output(text, 0, 0)
 	return prompt, output
 }
 
@@ -92,22 +94,22 @@ func TestApproxCounterArithmetic(t *testing.T) {
 		t.Fatalf("Prompt = %d, want %d", got, want+second)
 	}
 
-	deltas := []struct {
-		name string
-		d    protocol.StreamDelta
-		want int64
+	outputs := []struct {
+		name                   string
+		text, reasoning, tools int64
+		want                   int64
 	}{
-		{"empty", protocol.StreamDelta{}, 0},
+		{"empty", 0, 0, 0, 0},
 		// 11 bytes of text → 3.
-		{"text", protocol.StreamDelta{Text: "hello guild"}, 3},
-		// 2 bytes + 2 bytes, rounded per field → 2.
-		{"text and reasoning", protocol.StreamDelta{Text: "ab", Reasoning: "cd"}, 2},
+		{"text", int64(len("hello guild")), 0, 0, 3},
+		// 2 + 2 bytes summed, one rounding → 1.
+		{"text and reasoning", 2, 2, 0, 1},
 		// 7 tool-call bytes → 2; tool output counts too.
-		{"tool call", protocol.StreamDelta{ToolCall: json.RawMessage(`{"x":1}`)}, 2},
+		{"tool call", 0, 0, int64(len(`{"x":1}`)), 2},
 	}
-	for _, c := range deltas {
-		if got := counter.Delta(&c.d); got != c.want {
-			t.Fatalf("%s: Delta = %d, want %d", c.name, got, c.want)
+	for _, c := range outputs {
+		if got := counter.Output(c.text, c.reasoning, c.tools); got != c.want {
+			t.Fatalf("%s: Output = %d, want %d", c.name, got, c.want)
 		}
 	}
 }
@@ -402,5 +404,55 @@ func TestNodeDeathMetersDelivered(t *testing.T) {
 	}
 	if row.NodePrompt != nil || row.NodeOutput != nil {
 		t.Fatalf("dead-node row keeps a report: %+v", row)
+	}
+}
+
+// TestMidStreamRejectMetersDelivered pins the lying-reject terminal
+// path (#33 review, F1): a node that streamed output and then
+// "rejected" fails the client outright — and the delivered output
+// is metered, because the client received it.
+func TestMidStreamRejectMetersDelivered(t *testing.T) {
+	led := openTestLedger(t)
+	h, srv := startRelay(t, func(cfg *relay.Config) { cfg.Ledger = led })
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	jobIDs := make(chan string, 1)
+	go func() {
+		for {
+			m := n.recvMaybe(2 * time.Second)
+			if m == nil {
+				return
+			}
+			if job, ok := m.(*protocol.JobStart); ok {
+				jobIDs <- job.Job
+				n.send(&protocol.StreamDelta{Job: job.Job, Text: "delivered output"})
+				n.send(&protocol.JobReject{Job: job.Job, Reason: protocol.CodeOverloaded})
+			}
+		}
+	}()
+
+	body := chatBody("m-q4", "hi", true)
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d — the stream opened before the reject, so SSE carries the error", resp.StatusCode)
+	}
+	joined := strings.Join(ssePayloads(t, resp), "\n")
+	if !strings.Contains(joined, "rejected a job it had begun serving") {
+		t.Fatalf("no lying-reject error event: %s", joined)
+	}
+	if strings.Contains(joined, "[DONE]") {
+		t.Fatalf("[DONE] after a lying reject: %s", joined)
+	}
+
+	wantPrompt, wantOutput := wantCounts(t, body, "delivered output")
+	row := waitMetered(t, led, <-jobIDs)
+	if row.Prompt != wantPrompt || row.Output != wantOutput {
+		t.Fatalf("row counts %d/%d, want the gateway's %d/%d — the output was delivered",
+			row.Prompt, row.Output, wantPrompt, wantOutput)
+	}
+	if row.NodePrompt != nil || row.NodeOutput != nil {
+		t.Fatalf("reject row keeps a report: %+v — a reject carries none", row)
 	}
 }
