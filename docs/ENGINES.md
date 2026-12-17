@@ -1,0 +1,201 @@
+# Engine builds
+
+The guild builds its own llama.cpp. This chapter is the operator's
+view of that pipeline: where the pin lives, what the lane builds, how
+the bundles are laid out and signed, and where later items (install,
+e2e, catalog) plug in. The design context is in
+[DESIGN.md](DESIGN.md) ("Engine distribution", "Development
+environment and builds"); the `engine_build_min` semantics are in
+[PROTOCOL.md](PROTOCOL.md) §4.
+
+## The pin
+
+Engines are built by us, at a pinned upstream revision. The pin lives
+in exactly one place: `nix/engines.nix`. CI, the archives, the
+version map, and this chapter all read it from there. Moving the pin
+is editing that file and nothing else.
+
+The current pin is llama.cpp `v1.2.0` (commit
+`7b923e60af99239b876f33c192b736623ab573cf`). The same commit carries
+the build tag `b13368`, and that number is the build: the binaries
+bake it, `llama-server --version` reports it, and the catalog floors
+models at it. The build number is `engine_build_min`.
+
+Upstream releases are a reference, never a dependency. The guild runs
+bytes it built itself, reproducibly, from the pinned source and the
+locked nixpkgs of `flake.lock`.
+
+## The matrix
+
+One Nix derivation per backend:
+
+| Backend | System | Notes |
+| ------- | ------ | ----- |
+| `cpu` | x86_64-linux | CPU kernels with runtime dispatch (SSE4.2 through Zen 4 variants). BLAS is off: the bundle carries llama.cpp's own kernels only. |
+| `vulkan` | x86_64-linux | SPIR-V is baked at build time. The bundle carries the Vulkan loader; the member machine supplies the driver (the ICD). |
+| `cuda12` | x86_64-linux | CUDA 12.9 toolkit at build time, CUDA 12 runtime bundled, any 12.x-capable driver at run time. "No system CUDA, ever." |
+| `metal` | aarch64-darwin | Apple's GPU API, the macOS runner builds it. Intel Macs are out of the matrix: they lack the GPU power the guild needs. |
+
+rocm is deferred (the scaffold's plan, not this pipeline's gap).
+
+A maker builds any of it locally:
+
+```bash
+nix build .#archive-cpu        # ~60 MB
+nix build .#archive-vulkan
+nix build .#archive-cuda12     # large: the CUDA closure is heavy
+nix build .#archive-metal      # on an aarch64-darwin machine
+```
+
+`go build ./...` needs none of this. The flake exists for engines
+only; the Go side is Nix-free by design.
+
+## The archives
+
+Each backend builds one tarball, laid out the way the beadle's
+engines directory expects:
+
+```
+<backend>-b<build>/
+  llama-server               # the program the beadle execs
+  libggml-*.so               # the dlopen'd ggml backends
+  lib/                       # the runtime libraries
+    libllama-server-impl.so, libggml-base.so.1, ...
+    libcrypto.so.3, libstdc++.so.6, libgomp.so.1, ...
+    (cuda12 only: libcudart, libcublas, libcublasLt)
+```
+
+The build number in the directory name is the bundle's identity.
+`engine_build_min` is a fact about directories like `cpu-b13368`,
+never a floating number.
+
+The bundles run on machines with no Nix store. The builder rewrites
+the binaries' ELF runpaths to `$ORIGIN/lib` and the interpreter to
+the platform's `/lib64/ld-linux-x86-64.so.2`, and ships every
+non-glibc library the binaries load. The `lib/` set is not the Nix
+closure (which is a superset): the builder walks the binaries'
+DT_NEEDED entries and ships exactly the load set. glibc stays out on
+purpose. The member machine's libc is the one the bundle runs
+against.
+
+**The glibc floor.** The Linux bundles are built against the flake's
+nixpkgs glibc (2.44 at the current pin) and reference versioned
+symbols up to **glibc 2.43**. A member machine below that cannot load
+them. Ubuntu 26.04, Fedora 43+, and Arch clear it; Ubuntu 24.04
+(2.39) and Debian 13 (2.41) do not. The verify job prints the
+measured floor on every run so a pin move cannot raise it silently.
+Raising the floor means a conscious doc update here. The likely fix
+for older distros is a second, older-glibc build input or a
+musl-static cpu bundle; that tradeoff is the install item's to make,
+with the go:embed fallback engine in mind.
+
+The tarballs are deterministic: sorted names, zeroed mtime and
+owner, gzip without a timestamp. The same derivation input produces
+the same bytes, so a signed SHA256SUMS stays valid across rebuilds.
+
+## The version map
+
+`engines/version.json` records backend → build number + archive
+derivation hash, plus the pin itself:
+
+```json
+{
+  "llama_cpp": {"tag": "v1.2.0", "commit": "7b923…", "build": 13368},
+  "backends": {
+    "cpu":    {"system": "x86_64-linux",   "build": 13368, "archive_drv": "…"},
+    "vulkan": {"system": "x86_64-linux",   "build": 13368, "archive_drv": "…"},
+    "cuda12": {"system": "x86_64-linux",   "build": 13368, "archive_drv": "…"},
+    "metal":  {"system": "aarch64-darwin", "build": 13368, "archive_drv": "…"}
+  }
+}
+```
+
+The derivation hash anchors the build number to bytes the guild can
+reproduce. Regenerate it with
+`scripts/engine-versions.sh --write` after moving the pin. The verify
+job regenerates it and fails on drift, so the committed map can never
+lag the pin.
+
+The catalog item floors models against the build number
+(`engine_build_min` per model). `hello.daemon.engine` reports the
+same number as the bundle's directory. The guildhall refuses to route
+below it.
+
+## Signing
+
+The same ed25519 key that will sign the catalog signs the engine
+checksums. The public half is committed at
+`keys/guild-engine-signing.pub`. The private half never lands in the
+repository: it is the `ENGINE_SIGNING_KEY` secret on the repo, passed
+to the lane as the PEM itself.
+
+The release job runs `scripts/engine-sign.sh` over the verified
+archives. It writes, next to the tarballs:
+
+- `SHA256SUMS` — sha256 hex, two spaces, filename, one line per
+  archive. `sha256sum -c` compatible.
+- `SHA256SUMS.sig` — the key's ed25519 signature over `SHA256SUMS`.
+
+A member verifies a download:
+
+```bash
+openssl pkeyutl -verify -pubin -inkey guild-engine-signing.pub \
+  -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum -c SHA256SUMS
+```
+
+The script verifies its own signature against the committed public
+key before it finishes, so the lane cannot ship a set that does not
+verify. Rotating the key is: generate a pair, commit the new public
+half, update the secret, re-run the lane.
+
+## The CI lane
+
+`.github/workflows/engines.yml`. Cadence: nightly at 03:17 UTC, tags
+matching `engine-v*`, or manual dispatch. Never per-PR: CUDA builds
+are large and slow, and a PR that breaks `nix/engines.nix` is caught
+by the next nightly.
+
+DESIGN's caveat is the lane's order: **verify the matrix at the
+pinned rev before trusting the pipeline.** The jobs:
+
+1. `verify-linux` — builds `cpu` + `vulkan`, smokes them
+   (`llama-server --version` must report the pin; the cpu engine
+   loads the pinned stories260K model, answers `/health`, and
+   generates a completion), checks the version map's freshness, and
+   prints the glibc floor.
+2. `verify-cuda` — builds `cuda12` (the long job) and asserts the
+   version. No startup smoke: the runner has no NVIDIA GPU. The
+   bundled CUDA runtime is checked structurally.
+3. `verify-macos` — builds `metal` on the arm64 macOS runner. The
+   runner has real Metal hardware, so this is a full startup smoke.
+4. `release` — needs all three. Stages the four archives, signs the
+   SHA256SUMS with the guild key, verifies the signature, and
+   attaches the set (plus the version map and public key) to the
+   per-pin GitHub release.
+
+The e2e real-engine lane points at that release: tag `engine-b13368`
+on this repository, assets
+`https://github.com/mcdonc/inferguild/releases/download/engine-b13368/<file>`
+(the repo is private: download with a token, `gh release download`
+handles it). The workflow run also carries the same set as the
+`engine-release` artifact for 90 days. Serving the bundles from the
+guildhall itself is a later item (the release-channel work); the
+documented path today is the release and its assets.
+
+Caching: the lane pulls from the public `devenv` cache and
+`cache.nixos.org`. Pushing to an `inferguild` cachix cache happens
+only when the repo has a `CACHIX_AUTH_TOKEN` secret, which needs a
+cachix.org account created and the cache named `inferguild`. Until
+then the lane rebuilds from source on each run (the toolchain still
+comes from the public caches; only the pinned llama.cpp builds are
+cold). With the secret in place, a second run is fast: same pins,
+same hashes, cache hits, no rebuild.
+
+## What this is not yet
+
+The beadle consumes none of this directly. Fetching backend bundles
+at install is the install item, `go:embed` fallback engines included.
+Serving the bundles from the guildhall is the release-channel item.
+`engine_build_min` per model in the catalog is the catalog item; this
+pipeline mints the number that item floors with.

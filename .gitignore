@@ -14,3 +14,8 @@ devenv.local.yaml
 
 # Stamped binaries (make build)
 bin/
+
+# Flake build results (nix build .#…)
+result
+result-*
+

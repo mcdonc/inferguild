@@ -1,0 +1,358 @@
+# engines.yml — the CI engine lane (issue #19).
+#
+# The build half of the engine story: the pinned llama.cpp matrix of
+# nix/engines.nix, built as per-backend archives, verified, signed
+# with the guild key, and attached to a per-pin GitHub release.
+#
+# DESIGN's caveat is the lane's shape: "verify the engine matrix at
+# the pinned rev before trusting the pipeline — make that the first
+# CI job." The verify-* jobs build and smoke the whole matrix; the
+# release job needs every one of them and only ever signs artifacts
+# a verify job produced.
+#
+# Cadence: nightly, tag-triggered (engine-v*), or manual dispatch —
+# not per-PR. CUDA builds are large and slow (DESIGN: "Honest
+# caveats"); a PR that breaks engines.nix is caught by the next
+# nightly, or by a dispatch while the PR is open.
+#
+# The Go side never runs here: this lane touches no .go file, and
+# ci.yml's `go build ./...` stays Nix-free (issue #19's acceptance:
+# the Go gate is untouched).
+
+name: engines
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Nightly at 03:17 UTC — off the top of the hour, off the top of
+    # the night, less contention for shared runner capacity.
+    - cron: '17 3 * * *'
+  push:
+    tags:
+      - 'engine-v*'
+
+permissions:
+  contents: write # the release job attaches artifacts to a release
+
+jobs:
+  # THE FIRST JOB: the matrix builds and passes its smokes before
+  # anything downstream may trust it. cpu + vulkan are quick; cuda12
+  # and metal have their own jobs so one slow backend does not hide a
+  # fast failure.
+  verify-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      # Actions pinned by commit SHA (tags are movable); the tag is
+      # kept as a comment for readability (ci.yml convention).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+
+      - name: Build the cpu and vulkan engines (pinned rev)
+        run: nix build .#archive-cpu .#archive-vulkan .#smokeModel --accept-flake-config
+
+      - name: Smoke the cpu archive — the pinned build, then a real startup
+        run: |
+          set -euo pipefail
+          build=$(nix eval --raw .#pin.buildNumber --accept-flake-config)
+          commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
+          model=$(nix path-info .#smokeModel --accept-flake-config)
+
+          tmp=$(mktemp -d)
+          tar xzf "$(nix path-info .#archive-cpu --accept-flake-config)" -C "$tmp"
+          bin="$tmp/cpu-b$build/llama-server"
+          test -x "$bin"
+
+          # --version prints and exits before any backend init: the
+          # build number the binary bakes must be the pin's. This is
+          # the engine_build_min anchor being honest.
+          out=$("$bin" --version 2>&1)
+          echo "$out"
+          grep -q "version: 1.2.0 (build $build, commit $commit)" <<<"$out"
+
+          # A real startup on the runner's CPU: load the pinned
+          # stories260K model, answer /health, generate a completion.
+          "$bin" -m "$model" --host 127.0.0.1 --port 8901 > "$tmp/server.log" 2>&1 &
+          srv=$!
+          trap 'kill $srv 2>/dev/null || true' EXIT
+          up=""
+          for _ in $(seq 1 120); do
+            curl -sf http://127.0.0.1:8901/health > /dev/null && up=1 && break
+            sleep 1
+          done
+          if [ -z "$up" ]; then
+            echo "::error::cpu engine never answered /health"
+            cat "$tmp/server.log"
+            exit 1
+          fi
+          curl -sf http://127.0.0.1:8901/v1/chat/completions \
+            -H 'Content-Type: application/json' \
+            -d '{"model":"stories260K","messages":[{"role":"user","content":"Say OK."}],"max_tokens":8,"stream":false}' \
+            | tee "$tmp/completion.json"
+          grep -q '"completion_tokens":' "$tmp/completion.json"
+          kill $srv
+
+          # The glibc floor the bundle requires, measured from the
+          # built libraries — printed for the record (docs/ENGINES.md
+          # carries the committed value).
+          floor=$(find "$tmp" -type f -print0 | xargs -0 -r readelf --version-info 2>/dev/null \
+            | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "cpu bundle glibc floor: $floor"
+
+      - name: Smoke the vulkan archive — version only
+        run: |
+          set -euo pipefail
+          build=$(nix eval --raw .#pin.buildNumber --accept-flake-config)
+          commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
+          tmp=$(mktemp -d)
+          tar xzf "$(nix path-info .#archive-vulkan --accept-flake-config)" -C "$tmp"
+          bin="$tmp/vulkan-b$build/llama-server"
+          test -x "$bin"
+          out=$("$bin" --version 2>&1)
+          echo "$out"
+          grep -q "version: 1.2.0 (build $build, commit $commit)" <<<"$out"
+          # No startup smoke: the runner has no Vulkan ICD (the
+          # bundle carries the loader, the member machine supplies
+          # the driver). A GPU-less startup would fail for a reason
+          # that is not the build's. The backend being present in
+          # the bundle is checked structurally instead:
+          ls "$tmp/vulkan-b$build" | grep -q 'libggml-vulkan'
+          ls "$tmp/vulkan-b$build/lib" | grep -q 'libvulkan'
+
+      - name: Check engines/version.json freshness (one place holds the pin)
+        run: |
+          set -euo pipefail
+          ./scripts/engine-versions.sh > /tmp/version-fresh.json
+          if ! diff -u engines/version.json /tmp/version-fresh.json; then
+            echo "::error::engines/version.json is stale — run scripts/engine-versions.sh --write"
+            exit 1
+          fi
+
+      - name: Push the linux closures to cachix (when the token secret exists)
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          if [ -z "$CACHIX_AUTH_TOKEN" ]; then
+            echo "cachix: no CACHIX_AUTH_TOKEN secret — pulling only (see docs/ENGINES.md)"
+            exit 0
+          fi
+          nix profile install nixpkgs#cachix
+          cachix push inferguild \
+            $(nix path-info .#archive-cpu .#archive-vulkan --accept-flake-config)
+
+      - name: Stage the verified archives
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp -L "$(nix path-info .#archive-cpu --accept-flake-config)" out/
+          cp -L "$(nix path-info .#archive-vulkan --accept-flake-config)" out/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: engine-archives-linux
+          path: out/
+          retention-days: 7
+
+  verify-cuda:
+    # The heavy backend in its own job: the CUDA closure is large and
+    # the build is slow (DESIGN: "CUDA-in-Nix builds are large and
+    # slow on first run"). Nothing else waits on it except release.
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+
+      - name: Build the cuda12 engine (pinned rev)
+        run: nix build .#archive-cuda12 --accept-flake-config
+
+      - name: Smoke the cuda12 archive — version only
+        run: |
+          set -euo pipefail
+          build=$(nix eval --raw .#pin.buildNumber --accept-flake-config)
+          commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
+          tmp=$(mktemp -d)
+          tar xzf "$(nix path-info .#archive-cuda12 --accept-flake-config)" -C "$tmp"
+          bin="$tmp/cuda12-b$build/llama-server"
+          test -x "$bin"
+          out=$("$bin" --version 2>&1)
+          echo "$out"
+          grep -q "version: 1.2.0 (build $build, commit $commit)" <<<"$out"
+          # No startup smoke: the runner has no NVIDIA GPU. --version
+          # prints before backend init, so the pin is still asserted;
+          # the CUDA runtime being bundled is checked structurally:
+          ls "$tmp/cuda12-b$build/lib" | grep -q 'libcudart'
+          ls "$tmp/cuda12-b$build/lib" | grep -q 'libcublas'
+
+      - name: Push the cuda12 closure to cachix (when the token secret exists)
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          if [ -z "$CACHIX_AUTH_TOKEN" ]; then
+            echo "cachix: no CACHIX_AUTH_TOKEN secret — pulling only (see docs/ENGINES.md)"
+            exit 0
+          fi
+          nix profile install nixpkgs#cachix
+          cachix push inferguild $(nix path-info .#archive-cuda12 --accept-flake-config)
+
+      - name: Stage the verified archive
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp -L "$(nix path-info .#archive-cuda12 --accept-flake-config)" out/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: engine-archives-cuda12
+          path: out/
+          retention-days: 7
+
+  verify-macos:
+    # Metal: llama.cpp's darwin default, on the arm64 macOS runner
+    # (DESIGN: "the Metal engine needs a macOS builder").
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+
+      - name: Build the metal engine (pinned rev)
+        run: nix build .#archive-metal .#smokeModel --accept-flake-config
+
+      - name: Smoke the metal archive — the pinned build, then a real startup
+        run: |
+          set -euo pipefail
+          build=$(nix eval --raw .#pin.buildNumber --accept-flake-config)
+          commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
+          model=$(nix path-info .#smokeModel --accept-flake-config)
+
+          tmp=$(mktemp -d)
+          tar xzf "$(nix path-info .#archive-metal --accept-flake-config)" -C "$tmp"
+          bin="$tmp/metal-b$build/llama-server"
+          test -x "$bin"
+
+          out=$("$bin" --version 2>&1)
+          echo "$out"
+          grep -q "version: 1.2.0 (build $build, commit $commit)" <<<"$out"
+
+          # The mac runner has real Metal hardware: a full startup
+          # smoke, not just the version.
+          "$bin" -m "$model" --host 127.0.0.1 --port 8902 > "$tmp/server.log" 2>&1 &
+          srv=$!
+          trap 'kill $srv 2>/dev/null || true' EXIT
+          up=""
+          for _ in $(seq 1 120); do
+            curl -sf http://127.0.0.1:8902/health > /dev/null && up=1 && break
+            sleep 1
+          done
+          if [ -z "$up" ]; then
+            echo "::error::metal engine never answered /health"
+            cat "$tmp/server.log"
+            exit 1
+          fi
+          curl -sf http://127.0.0.1:8902/v1/chat/completions \
+            -H 'Content-Type: application/json' \
+            -d '{"model":"stories260K","messages":[{"role":"user","content":"Say OK."}],"max_tokens":8,"stream":false}' \
+            | tee "$tmp/completion.json"
+          grep -q '"completion_tokens":' "$tmp/completion.json"
+          kill $srv
+
+      - name: Push the metal closure to cachix (when the token secret exists)
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          if [ -z "$CACHIX_AUTH_TOKEN" ]; then
+            echo "cachix: no CACHIX_AUTH_TOKEN secret — pulling only (see docs/ENGINES.md)"
+            exit 0
+          fi
+          nix profile install nixpkgs#cachix
+          cachix push inferguild $(nix path-info .#archive-metal --accept-flake-config)
+
+      - name: Stage the verified archive
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp -L "$(nix path-info .#archive-metal --accept-flake-config)" out/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: engine-archives-macos
+          path: out/
+          retention-days: 7
+
+  release:
+    # Only after every verify job passed: sign the verified artifacts
+    # with the guild key and attach them to the per-pin release. The
+    # signature is verified against the committed public key inside
+    # engine-sign.sh — an unverifyable set fails the job.
+    needs: [verify-linux, verify-cuda, verify-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Download the verified archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Stage, sign, and verify the artifact set
+        env:
+          ENGINE_SIGNING_KEY: ${{ secrets.ENGINE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          # The archives from the verify jobs; the committed version
+          # map and public key ship alongside them so one download is
+          # a complete, self-verifying set. No nix in this job — the
+          # build number comes from the committed map.
+          find artifacts -name '*.tar.gz' -exec cp {} release/ \;
+          cp engines/version.json release/
+          cp keys/guild-engine-signing.pub release/
+          test "$(ls release/*.tar.gz | wc -l)" -eq 4
+
+          ./scripts/engine-sign.sh release
+          ls -la release/
+
+      - name: Attach the artifact set to the per-pin release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          build=$(jq -r .llama_cpp.build engines/version.json)
+          tag="engine-b$build"
+          echo "release tag: $tag"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --title "engine b$build (llama.cpp pinned)" \
+              --notes "The guild's pinned llama.cpp engine matrix (b$build).
+
+          Archives verified by the engines lane before signing.
+          SHA256SUMS is signed with the guild key — verify with the
+          public key in this release, or
+          keys/guild-engine-signing.pub in the repo:
+          \`openssl pkeyutl -verify -pubin -inkey guild-engine-signing.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig\`
+          and check the archives with \`sha256sum -c SHA256SUMS\`."
+          fi
+          gh release upload "$tag" release/* --clobber
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: engine-release
+          path: release/
+          retention-days: 90
