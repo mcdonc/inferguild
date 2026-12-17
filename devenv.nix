@@ -9,6 +9,14 @@
   # identical toolchain (issue #3: "identical in dev and CI").
   languages.go.enable = true;
 
+  # sqlc generates the ledger's typed query layer (#32): the schema
+  # and the queries live in internal/ledger/*.sql, the generated Go
+  # is committed under internal/ledger/queries/, and `sqlc generate`
+  # (in this shell — same pinned version in dev and CI) is the only
+  # way to change it. CI fails the build when the committed code is
+  # stale, so drift cannot ship.
+  packages = [ pkgs.sqlc ];
+
   # The phase-0 inner loop: guildhall, beadle, and a mock engine.
   # All three are live (issues #8, #12, #16, #17): the guildhall
   # serves /node (the beadle's WebSocket link) and POST
@@ -131,6 +139,25 @@
       # files filter ("\\.go$") would skip non-Go commits — override so
       # the config is verified on every commit, as the description says.
       always_run = true;
+      language = "system";
+    };
+
+    sqlc = {
+      enable = true;
+      name = "sqlc";
+      description = "Generated ledger queries must be fresh — sqlc generate, fail on diff (#32)";
+      entry = "${pkgs.writeShellScript "sqlc-hook" ''
+        # Regenerate and fail if the committed code drifted: the
+        # generated layer must match queries.sql exactly, or the
+        # compile-time checking it exists for is a fiction.
+        ${pkgs.sqlc}/bin/sqlc generate
+        if ! git diff --exit-code -- internal/ledger/queries/ >/dev/null; then
+          echo "sqlc: internal/ledger/queries/ is stale — run 'sqlc generate' (in the devenv shell) and commit the result" >&2
+          git diff -- internal/ledger/queries/ >&2
+          exit 1
+        fi
+      ''}";
+      files = "^(internal/ledger/.*\\.sql|internal/ledger/queries/.*|sqlc\\.yaml)$";
       language = "system";
     };
   };

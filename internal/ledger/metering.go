@@ -1,10 +1,13 @@
 package ledger
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/mcdonc/inferguild/internal/ledger/queries"
 )
 
 // Metered is one finished job's metering row — the audit pairing
@@ -31,9 +34,10 @@ type Metered struct {
 
 // InsertMetered records a finished job's counts — one row per job,
 // written once (every terminal path calls it; the table refuses
-// UPDATE and DELETE the same way the journal does, and the primary
-// key refuses a second row for the same job: a double-post on the
-// terminal paths is a bug the store catches, not one it absorbs).
+// UPDATE, DELETE, and REPLACE the same way the journal does, and the
+// primary key refuses a second row for the same job: a double-post
+// on the terminal paths is a bug the store catches, not one it
+// absorbs).
 func (s *Store) InsertMetered(m Metered) error {
 	if m.Job == "" || m.Member == "" || m.Node == "" || m.Model == "" {
 		return fmt.Errorf("ledger: a metered row needs job, member, node, and model, not empty strings")
@@ -46,9 +50,12 @@ func (s *Store) InsertMetered(m Metered) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.Exec(
-		"INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		m.Job, m.Member, m.Node, m.Model, m.Prompt, m.Output, m.NodePrompt, m.NodeOutput, formatTS(time.Now())); err != nil {
+	if err := s.q.InsertMetered(context.Background(), queries.InsertMeteredParams{
+		Job: m.Job, Member: m.Member, Node: m.Node, Model: m.Model,
+		Prompt: m.Prompt, Output: m.Output,
+		NodePrompt: nullInt64(m.NodePrompt), NodeOutput: nullInt64(m.NodeOutput),
+		Created: formatTS(time.Now()),
+	}); err != nil {
 		return fmt.Errorf("ledger: metered %s: %w", m.Job, err)
 	}
 	return nil
@@ -61,26 +68,36 @@ func (s *Store) Metered(job string) (*Metered, error) {
 	if job == "" {
 		return nil, fmt.Errorf("ledger: metered needs a job, not an empty string")
 	}
-	var m Metered
-	var np, no sql.NullInt64
-	err := s.db.QueryRow(
-		"SELECT job, member, node, model, prompt, output, node_prompt, node_output FROM metered_jobs WHERE job = ?",
-		job).Scan(&m.Job, &m.Member, &m.Node, &m.Model, &m.Prompt, &m.Output, &np, &no)
+	row, err := s.q.GetMetered(context.Background(), job)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("ledger: metered %s: %w", job, err)
 	}
-	if np.Valid {
-		v := np.Int64
-		m.NodePrompt = &v
+	return &Metered{
+		Job: row.Job, Member: row.Member, Node: row.Node, Model: row.Model,
+		Prompt: row.Prompt, Output: row.Output,
+		NodePrompt: ptrInt64(row.NodePrompt), NodeOutput: ptrInt64(row.NodeOutput),
+	}, nil
+}
+
+// nullInt64 and ptrInt64 translate between the store's honest
+// nil-means-absent pointers and SQL's NULL, which sqlc models as
+// sql.NullInt64.
+func nullInt64(p *int64) sql.NullInt64 {
+	if p == nil {
+		return sql.NullInt64{}
 	}
-	if no.Valid {
-		v := no.Int64
-		m.NodeOutput = &v
+	return sql.NullInt64{Int64: *p, Valid: true}
+}
+
+func ptrInt64(n sql.NullInt64) *int64 {
+	if !n.Valid {
+		return nil
 	}
-	return &m, nil
+	v := n.Int64
+	return &v
 }
 
 func deref(p *int64) int64 {

@@ -4,6 +4,14 @@
 // journal is the source of truth — balances are a projection, so the
 // storage engine stays swappable by replay.
 //
+// The query layer is generated: sqlc compiles internal/ledger/
+// queries.sql against schema.sql — the single source, embedded as
+// migration v1 — and emits internal/ledger/queries, so placeholders,
+// column names, and types are checked at generate time, never at
+// runtime. The hand-rolled half is the discipline around the
+// queries: the DSN pragmas (verified at open, not assumed), the
+// write lock, and the migration machinery.
+//
 // The append-only discipline is enforced by the database, not by
 // convention (the #23 house rule, applied to accounting): UPDATE,
 // DELETE, and REPLACE on journal rows are refused by triggers that
@@ -24,6 +32,7 @@
 package ledger
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -31,7 +40,10 @@ import (
 	"sync"
 	"time"
 
+	_ "embed"              // schema.sql — migration v1 rides the binary, not the disk
 	_ "modernc.org/sqlite" // registers the "sqlite" driver: pure Go, no cgo
+
+	"github.com/mcdonc/inferguild/internal/ledger/queries"
 )
 
 // busyTimeout is the cross-process patience: a lock held by another
@@ -44,12 +56,12 @@ const busyTimeout = 5000 * time.Millisecond
 // Store is the guildhall's ledger: one SQLite file opened with the
 // phase-0 disciplines (WAL, busy_timeout, foreign_keys,
 // recursive_triggers) and, because the write discipline is
-// serialization, one connection. Every
-// method is safe for concurrent use: writes append under the write
-// lock, and the single connection means a statement never observes
-// another's half-done work.
+// serialization, one connection. Every method is safe for concurrent
+// use: writes append under the write lock, and the single connection
+// means a statement never observes another's half-done work.
 type Store struct {
 	db *sql.DB
+	q  *queries.Queries
 	// mu is the write discipline's convention; the single connection
 	// is its enforcement. Both exist so the rule is visible in the
 	// code and true in the pool.
@@ -58,9 +70,9 @@ type Store struct {
 
 // Open creates or opens the ledger at path and brings it to the
 // latest schema version. The pragmas are set per connection (the
-// DSN) and verified after open: WAL, busy_timeout, foreign keys,
-// and recursive_triggers are facts the store checks, not
-// assumptions it carries.
+// DSN) and verified after open: WAL, busy_timeout, foreign keys, and
+// recursive_triggers are facts the store checks, not assumptions it
+// carries.
 func Open(path string) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("ledger: open needs a path, not an empty string")
@@ -91,7 +103,7 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("ledger: open %s: %w", path, err)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, q: queries.New(db)}, nil
 }
 
 // Close closes the store. The WAL is checkpointed by the driver on
@@ -150,12 +162,16 @@ func formatTS(t time.Time) string {
 	return t.UTC().Format(tsLayout)
 }
 
+// schemaSQL is migration v1 — the same file sqlc parses, so the
+// generated queries and the applied schema cannot drift apart.
+//
+//go:embed schema.sql
+var schemaSQL string
+
 // migrations[i] is schema version i+1, applied inside one
 // transaction together with its version row. The catalog is
-// versioned; the ledger's store is too. v1 is the phase-0 ledger:
-// members, floors, the journal, and the metering rows the writers
-// (#33–#36) fill.
-var migrations = []string{v1Schema}
+// versioned; the ledger's store is too.
+var migrations = []string{schemaSQL}
 
 func migrate(db *sql.DB) error {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -200,79 +216,6 @@ func migrate(db *sql.DB) error {
 	return nil
 }
 
-// v1Schema is the ledger's first shape. Amounts are integer groats
-// (floors instead of floats, DESIGN's architecture sketch): an
-// entry's groats are a magnitude that moves from debit to credit,
-// so direction is explicit and zero is representable (a metered job
-// that delivered nothing). kind is the entry's reason — the writers
-// own the vocabulary ("spend", "earn", "void", fees later) — so an
-// entry always says what it was for. job, node, and model carry the
-// provenance when the entry came from a relayed job.
-//
-// A floor is negative or zero: mutual credit starts at zero and
-// spends down; a floor above zero would be a minimum balance, not a
-// limit. Members are keyed by name — the phase-0 id (the relay's
-// Identify returns one; identity binds nodes to them).
-const v1Schema = `
-CREATE TABLE IF NOT EXISTS members (
-	name    TEXT PRIMARY KEY,
-	created TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS floors (
-	member TEXT NOT NULL PRIMARY KEY REFERENCES members(name) ON DELETE CASCADE,
-	groats INTEGER NOT NULL CHECK (groats <= 0)
-);
-
-CREATE TABLE IF NOT EXISTS journal (
-	entry  INTEGER PRIMARY KEY AUTOINCREMENT,
-	ts     TEXT NOT NULL,
-	debit  TEXT NOT NULL REFERENCES members(name),
-	credit TEXT NOT NULL REFERENCES members(name),
-	groats INTEGER NOT NULL CHECK (groats >= 0),
-	kind   TEXT NOT NULL,
-	job    TEXT NOT NULL DEFAULT '',
-	node   TEXT NOT NULL DEFAULT '',
-	model  TEXT NOT NULL DEFAULT ''
-);
-
-CREATE TRIGGER IF NOT EXISTS journal_no_update
-BEFORE UPDATE ON journal
-BEGIN
-	SELECT RAISE(ABORT, 'ledger: the journal is append-only');
-END;
-
-CREATE TRIGGER IF NOT EXISTS journal_no_delete
-BEFORE DELETE ON journal
-BEGIN
-	SELECT RAISE(ABORT, 'ledger: the journal is append-only');
-END;
-
-CREATE TABLE IF NOT EXISTS metered_jobs (
-	job         TEXT PRIMARY KEY,
-	member      TEXT NOT NULL REFERENCES members(name),
-	node        TEXT NOT NULL,
-	model       TEXT NOT NULL,
-	prompt      INTEGER NOT NULL,
-	output      INTEGER NOT NULL,
-	node_prompt INTEGER,
-	node_output INTEGER,
-	created     TEXT NOT NULL
-);
-
-CREATE TRIGGER IF NOT EXISTS metered_jobs_no_update
-BEFORE UPDATE ON metered_jobs
-BEGIN
-	SELECT RAISE(ABORT, 'ledger: metered rows are written once');
-END;
-
-CREATE TRIGGER IF NOT EXISTS metered_jobs_no_delete
-BEFORE DELETE ON metered_jobs
-BEGIN
-	SELECT RAISE(ABORT, 'ledger: metered rows are written once');
-END;
-`
-
 // EnsureMember records a member idempotently. The relay's Identify
 // names a member per request ("dev" in the dev loop) and the guild
 // grows one member at a time; a member with no floor row uses the
@@ -283,8 +226,9 @@ func (s *Store) EnsureMember(name string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.Exec("INSERT OR IGNORE INTO members (name, created) VALUES (?, ?)",
-		name, formatTS(time.Now())); err != nil {
+	if err := s.q.EnsureMember(context.Background(), queries.EnsureMemberParams{
+		Name: name, Created: formatTS(time.Now()),
+	}); err != nil {
 		return fmt.Errorf("ledger: ensure member %s: %w", name, err)
 	}
 	return nil
@@ -292,23 +236,11 @@ func (s *Store) EnsureMember(name string) error {
 
 // Members lists the member names in creation order.
 func (s *Store) Members() ([]string, error) {
-	rows, err := s.db.Query("SELECT name FROM members ORDER BY created, name")
+	names, err := s.q.ListMembers(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("ledger: members: %w", err)
 	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, fmt.Errorf("ledger: members: %w", err)
-		}
-		out = append(out, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("ledger: members: %w", err)
-	}
-	return out, nil
+	return names, nil
 }
 
 // SetFloor records a member's floor — the moot's number, negative or
@@ -323,9 +255,9 @@ func (s *Store) SetFloor(member string, groats int64) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.Exec(
-		"INSERT INTO floors (member, groats) VALUES (?, ?) ON CONFLICT(member) DO UPDATE SET groats = excluded.groats",
-		member, groats); err != nil {
+	if err := s.q.SetFloor(context.Background(), queries.SetFloorParams{
+		Member: member, Groats: groats,
+	}); err != nil {
 		return fmt.Errorf("ledger: floor %d for %s: %w", groats, member, err)
 	}
 	return nil
@@ -338,8 +270,7 @@ func (s *Store) Floor(member string) (groats int64, ok bool, err error) {
 	if member == "" {
 		return 0, false, fmt.Errorf("ledger: floor needs a member, not an empty string")
 	}
-	var g int64
-	err = s.db.QueryRow("SELECT groats FROM floors WHERE member = ?", member).Scan(&g)
+	g, err := s.q.GetFloor(context.Background(), member)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}

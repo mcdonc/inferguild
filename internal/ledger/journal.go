@@ -1,8 +1,11 @@
 package ledger
 
 import (
+	"context"
 	"fmt"
 	"time"
+
+	"github.com/mcdonc/inferguild/internal/ledger/queries"
 )
 
 // Entry is one double-entry line: groats move from debit to credit.
@@ -25,7 +28,7 @@ type Entry struct {
 // Append writes one journal entry and returns its id — the only way
 // journal rows appear. The database's foreign keys refuse a ghost
 // member, and the entry is committed whole: an appended entry never
-// changes (the triggers refuse UPDATE and DELETE).
+// changes (the triggers refuse UPDATE, DELETE, and REPLACE).
 func (s *Store) Append(e Entry) (int64, error) {
 	if e.Debit == "" || e.Credit == "" {
 		return 0, fmt.Errorf("ledger: an entry needs debit and credit members, not empty strings")
@@ -38,15 +41,18 @@ func (s *Store) Append(e Entry) (int64, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(
-		"INSERT INTO journal (ts, debit, credit, groats, kind, job, node, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-		formatTS(time.Now()), e.Debit, e.Credit, e.Groats, e.Kind, e.Job, e.Node, e.Model)
+	id, err := s.q.AppendEntry(context.Background(), queries.AppendEntryParams{
+		Ts:     formatTS(time.Now()),
+		Debit:  e.Debit,
+		Credit: e.Credit,
+		Groats: e.Groats,
+		Kind:   e.Kind,
+		Job:    e.Job,
+		Node:   e.Node,
+		Model:  e.Model,
+	})
 	if err != nil {
 		return 0, fmt.Errorf("ledger: append %s → %s %d (%s): %w", e.Debit, e.Credit, e.Groats, e.Kind, err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, fmt.Errorf("ledger: append %s → %s %d: entry id: %w", e.Debit, e.Credit, e.Groats, err)
 	}
 	return id, nil
 }
@@ -61,11 +67,9 @@ func (s *Store) Balance(member string) (int64, error) {
 	if member == "" {
 		return 0, fmt.Errorf("ledger: balance needs a member, not an empty string")
 	}
-	var bal int64
-	err := s.db.QueryRow(
-		`SELECT COALESCE(SUM(CASE WHEN credit = ? THEN groats ELSE 0 END), 0)
-		      - COALESCE(SUM(CASE WHEN debit  = ? THEN groats ELSE 0 END), 0)
-		 FROM journal`, member, member).Scan(&bal)
+	bal, err := s.q.BalanceOf(context.Background(), queries.BalanceOfParams{
+		Credit: member, Debit: member,
+	})
 	if err != nil {
 		return 0, fmt.Errorf("ledger: balance for %s: %w", member, err)
 	}
@@ -78,23 +82,14 @@ func (s *Store) Balance(member string) (int64, error) {
 // absent from the map has no journal entries (Balance returns 0 for
 // it); the map's values sum to zero after any well-formed sequence.
 func (s *Store) ReplayBalances() (map[string]int64, error) {
-	rows, err := s.db.Query("SELECT debit, credit, groats FROM journal ORDER BY entry")
+	rows, err := s.q.ReplayJournal(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("ledger: replay: %w", err)
 	}
-	defer rows.Close()
-	out := make(map[string]int64)
-	for rows.Next() {
-		var debit, credit string
-		var groats int64
-		if err := rows.Scan(&debit, &credit, &groats); err != nil {
-			return nil, fmt.Errorf("ledger: replay: %w", err)
-		}
-		out[debit] -= groats
-		out[credit] += groats
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("ledger: replay: %w", err)
+	out := make(map[string]int64, len(rows))
+	for _, r := range rows {
+		out[r.Debit] -= r.Groats
+		out[r.Credit] += r.Groats
 	}
 	return out, nil
 }

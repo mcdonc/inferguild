@@ -1,0 +1,17 @@
+# sqlc generates internal/ledger/queries — the ledger's typed query
+# layer (#32) — from internal/ledger/schema.sql and queries.sql.
+# The generated Go is committed; `sqlc generate` (in the devenv
+# shell, the version nixpkgs pins) is the only way to change it, and
+# CI fails when the committed code is stale. Engine "sqlite" targets
+# database/sql, so the driver stays modernc.org/sqlite — pure Go,
+# no cgo.
+version: "2"
+sql:
+  - engine: "sqlite"
+    schema: "internal/ledger/schema.sql"
+    queries: "internal/ledger/queries.sql"
+    gen:
+      go:
+        package: "queries"
+        out: "internal/ledger/queries"
+        emit_json_tags: false
