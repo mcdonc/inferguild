@@ -82,12 +82,12 @@ const maxHeartbeatS = 86400
 // DrainWait bounds §1.5's draining shutdown: how long Drain lets
 // in-flight jobs finish before the session closes anyway.
 type Config struct {
-	URL              string                            // ws://<guildhall>/node
-	NodeID           string                            // hello's node_id (manual mode)
-	Token            string                            // phase-0 manual token (§2)
-	Credentials      Credentials                       // node identity; nil = NodeID/Token pair
-	Daemon           protocol.DaemonReport             // hello's inventory
-	Capacity         func() *protocol.Capacity         // advertisement content; default stub
+	URL              string                    // ws://<guildhall>/node
+	NodeID           string                    // hello's node_id (manual mode)
+	Token            string                    // phase-0 manual token (§2)
+	Credentials      Credentials               // node identity; nil = NodeID/Token pair
+	Daemon           protocol.DaemonReport     // hello's inventory
+	Capacity         func() *protocol.Capacity // advertisement content; default stub
 	Jobs             func(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message))
 	OnLinkPending    func(code, url string)            // display the §2 approval URL
 	LinkPollInterval time.Duration                     // §2 poll cadence; default 2s
@@ -101,7 +101,7 @@ type Config struct {
 	PingTimeout      time.Duration                     // per-ping pong deadline; default PingInterval
 	MaxMisses        int                               // consecutive missed pings before redial; default 3
 	Now              func() time.Time                  // clock; default time.Now
-	Log          *slog.Logger                      // default: discard (main installs one)
+	Log              *slog.Logger                      // default: discard (main installs one)
 }
 
 // setDefaults completes the zero fields.
@@ -279,32 +279,9 @@ func (d *Dialer) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		linked := errors.Is(err, errLinked)
-		switch {
-		case linked:
-			// The §2 flow granted an identity and the session ended
-			// by design: success, not an outage. The next connection
-			// hellos with the stored identity, at the backoff floor.
-			failures = 0
-		case ran:
-			failures = 1
-		default:
-			failures++
-		}
+		failures = d.nextFailureCount(failures, ran, err)
 		wait := d.cfg.Jitter(d.backoff(failures))
-		switch {
-		case linked:
-			d.log.Debug("linking session complete; reconnecting to authenticate")
-		case failures == 1:
-			// One Warn per fresh cycle — the operator-facing signal
-			// that the guildhall went away. Later attempts log at
-			// Debug: a long outage must not spam the log.
-			d.log.Warn("guildhall connection lost; retrying",
-				"node_id", d.nodeID(), "err", err, "backoff", wait)
-		default:
-			d.log.Debug("guildhall connection attempt failed",
-				"node_id", d.nodeID(), "failures", failures, "err", err)
-		}
+		d.logRetry(failures, ran, err, wait)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -312,6 +289,40 @@ func (d *Dialer) Run(ctx context.Context) error {
 			return nil
 		case <-time.After(wait):
 		}
+	}
+}
+
+// nextFailureCount folds one connect outcome into the backoff
+// counter: a linking session that ended by design (§2 granted an
+// identity — the next connection authenticates with it) resets to
+// the floor as success; a connection that reached steady state
+// resets to 1 (the guildhall proved itself reachable — a later drop
+// is a fresh outage); anything else compounds.
+func (d *Dialer) nextFailureCount(failures int, ran bool, err error) int {
+	switch {
+	case errors.Is(err, errLinked):
+		return 0
+	case ran:
+		return 1
+	default:
+		return failures + 1
+	}
+}
+
+// logRetry reports one retry decision: one Warn per fresh outage
+// cycle (the operator-facing signal), Debug for the rest — a long
+// outage must not spam the log. A linking session that ended by
+// design is a Debug note, not an outage.
+func (d *Dialer) logRetry(failures int, ran bool, err error, wait time.Duration) {
+	switch {
+	case errors.Is(err, errLinked):
+		d.log.Debug("linking session complete; reconnecting to authenticate")
+	case failures == 1:
+		d.log.Warn("guildhall connection lost; retrying",
+			"node_id", d.nodeID(), "err", err, "backoff", wait)
+	default:
+		d.log.Debug("guildhall connection attempt failed",
+			"node_id", d.nodeID(), "failures", failures, "err", err)
 	}
 }
 
