@@ -106,8 +106,8 @@ func main() {
 	// The ledger store (issue #32) opens before the relay and the
 	// serve loop: the relay writes #33's metering rows and #34's
 	// spend entries through it, and no request may arrive before
-	// the store is ready. The journal's remaining writers (#35–#36)
-	// are still pending.
+	// the store is ready. The journal's remaining writer (#36,
+	// throughput plausibility) is still pending.
 	led, err := openLedger(*ledgerPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
@@ -197,7 +197,7 @@ func openLedger(path string) (*ledger.Store, error) {
 		s.Close()
 		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "guildhall: ledger open: %s (metering rows #33, spend entries #34; writers #35–#36 pending)\n", path)
+	fmt.Fprintf(os.Stderr, "guildhall: ledger open: %s (metering rows #33, spend entries #34, credit rules #35; writer #36 pending)\n", path)
 	return s, nil
 }
 

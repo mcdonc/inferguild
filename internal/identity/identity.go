@@ -1,7 +1,8 @@
 // Package identity is the guildhall's node-credential persistence:
 // which nodes may dial (node_id → token, what hello authenticates
 // against) and which member each node is bound to (what link.granted
-// records, the input to self-dealing denial when the ledger lands).
+// records, the input to the posting path's credit leg and its
+// self-dealing denial, #35).
 // It is the store seam behind PROTOCOL.md §2: the phase-0 tokens
 // file is one implementation, the ledger's members table a later one.
 package identity
