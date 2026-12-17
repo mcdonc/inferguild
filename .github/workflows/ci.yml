@@ -34,6 +34,17 @@ jobs:
       - name: Run project tasks (go build ./...)
         run: devenv tasks run inferguild:build
 
+      # The ledger's query layer is generated (sqlc, #32) and the
+      # generated Go is committed: a queries.sql edit without a
+      # regenerate is drift. Checked before the test gates — the
+      # cheap check fails fast, before minutes of test time. sqlc
+      # is pinned by devenv.lock (same version in dev and CI), so
+      # fresh generation must be a no-op.
+      - name: sqlc generate (fail on stale generated code)
+        run: |
+          devenv shell -- sqlc generate
+          git diff --exit-code -- internal/ledger/queries/
+
       # The Go gate from #2: vet, format check (fail on diff), test —
       # all inside the same lock-pinned shell as the build above.
       # The gofmt check runs its whole pipeline inside one
@@ -58,15 +69,6 @@ jobs:
 
       - name: go test ./...
         run: devenv shell -- go test ./...
-
-      # The ledger's query layer is generated (sqlc, #32) and the
-      # generated Go is committed: a queries.sql edit without a
-      # regenerate is drift. sqlc is pinned by devenv.lock (same
-      # version in dev and CI), so fresh generation must be a no-op.
-      - name: sqlc generate (fail on stale generated code)
-        run: |
-          devenv shell -- sqlc generate
-          git diff --exit-code -- internal/ledger/queries/
 
       # The #2 acceptance criterion: the build produces working
       # binaries. make build is the stamped (ldflags) path; running

@@ -1,10 +1,5 @@
 -- The ledger's queries (issue #32). sqlc compiles these against
--- schema.sql: placeholders, column names, and types are checked at
--- generate time, and the generated Go is committed. Every value is
--- a bound parameter: nothing user-derived is ever interpolated into
--- SQL text. (sqlc's sqlite parser mangles queries preceded by
--- multi-line comments, so keep annotations directly above each
--- query and prose up here only.)
+-- schema.sql; see sqlc.yaml for the rules this file follows.
 
 -- name: EnsureMember :exec
 INSERT OR IGNORE INTO members (name, created) VALUES (?, ?);

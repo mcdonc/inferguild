@@ -149,15 +149,20 @@
       entry = "${pkgs.writeShellScript "sqlc-hook" ''
         # Regenerate and fail if the committed code drifted: the
         # generated layer must match queries.sql exactly, or the
-        # compile-time checking it exists for is a fiction.
+        # compile-time checking it exists for is a fiction. The
+        # regenerate already ran — the fresh files are in the
+        # working tree; the developer stages and commits them.
         ${pkgs.sqlc}/bin/sqlc generate
         if ! git diff --exit-code -- internal/ledger/queries/ >/dev/null; then
-          echo "sqlc: internal/ledger/queries/ is stale — run 'sqlc generate' (in the devenv shell) and commit the result" >&2
+          echo "sqlc: internal/ledger/queries/ is stale — the regenerated files are already in your working tree; stage them and commit" >&2
           git diff -- internal/ledger/queries/ >&2
           exit 1
         fi
       ''}";
-      files = "^(internal/ledger/.*\\.sql|internal/ledger/queries/.*|sqlc\\.yaml)$";
+      # devenv.nix and devenv.lock match on purpose: a sqlc version
+      # bump (a nixpkgs input update) can change generated output
+      # without any .sql edit — the hook must fire for it too.
+      files = "^(internal/ledger/.*\\.sql|internal/ledger/queries/.*|sqlc\\.yaml|devenv\\.(nix|lock))$";
       language = "system";
     };
   };
