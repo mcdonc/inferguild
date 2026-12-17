@@ -54,14 +54,14 @@ jobs:
           name: devenv
 
       - name: Build the cpu and vulkan engines (pinned rev)
-        run: nix build .#archive-cpu .#archive-vulkan .#smokeModel --accept-flake-config
+        run: nix build .#archive-cpu .#archive-vulkan .#smoke-model --accept-flake-config
 
       - name: Smoke the cpu archive — the pinned build, then a real startup
         run: |
           set -euo pipefail
           build=$(nix eval --raw .#pin.buildNumber --accept-flake-config)
           commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
-          model=$(nix path-info .#smokeModel --accept-flake-config)
+          model=$(nix path-info .#smoke-model --accept-flake-config)
 
           tmp=$(mktemp -d)
           tar xzf "$(nix path-info .#archive-cpu --accept-flake-config)" -C "$tmp"
@@ -232,14 +232,14 @@ jobs:
           name: devenv
 
       - name: Build the metal engine (pinned rev)
-        run: nix build .#archive-metal .#smokeModel --accept-flake-config
+        run: nix build .#archive-metal .#smoke-model --accept-flake-config
 
       - name: Smoke the metal archive — the pinned build, then a real startup
         run: |
           set -euo pipefail
           build=$(nix eval --raw .#pin.buildNumber --accept-flake-config)
           commit=$(nix eval --raw .#pin.buildCommit --accept-flake-config)
-          model=$(nix path-info .#smokeModel --accept-flake-config)
+          model=$(nix path-info .#smoke-model --accept-flake-config)
 
           tmp=$(mktemp -d)
           tar xzf "$(nix path-info .#archive-metal --accept-flake-config)" -C "$tmp"

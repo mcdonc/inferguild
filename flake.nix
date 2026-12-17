@@ -42,7 +42,10 @@
 
       packages = forAllSystems (system:
         let engines = enginesFor system; in
-        if system == "aarch64-darwin" then {
+        {
+          # The pinned tiny GGUF the lane's startup smokes load.
+          smoke-model = engines.smokeModel;
+        } // (if system == "aarch64-darwin" then {
           engines-metal = engines.engines.metal;
           archive-metal = engines.archives.metal;
         } else {
@@ -52,6 +55,6 @@
           archive-vulkan = engines.archives.vulkan;
           engines-cuda12 = engines.engines.cuda12;
           archive-cuda12 = engines.archives.cuda12;
-        });
+        }));
     };
 }
