@@ -52,13 +52,14 @@ only. The Go side is Nix-free by design.
 
 The cuda12 engine compiles with `nvcc -t0`. nvcc builds each `.cu`
 file once per target architecture, and the pinned matrix has nine
-targets. CI's nix leaves build-cores at the default of one, so both
+targets. CI's nix leaves build-cores at the default of one. Both
 the files and their per-architecture passes compiled one at a time.
 `-t0` gives nvcc one thread per CPU and runs the per-architecture
-passes on them. Measured on the pinned source, `ggml-cuda.cu` went
-from 37.5 seconds to 13.1 and `mmvq.cu` from 10:58 to 3:06 at four
-threads. The flag changes only build scheduling. The lane's fatbin
-check proves the architecture set is unchanged.
+passes on them. Measured on the pinned source at four threads,
+`ggml-cuda.cu` went from 37.5s to 13.1s and `mmvq.cu` from 10:58 to
+3:06. The flag changes only build scheduling. The lane's fatbin
+check asserts every architecture of the pinned matrix is present in
+the bundle.
 
 ## The archives
 

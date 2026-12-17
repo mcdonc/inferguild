@@ -131,8 +131,7 @@ let
     # share make's slots if build-cores rises above 1. nixpkgs'
     # llama-cpp sets no CMAKE_CUDA_FLAGS, so this is the option's
     # only definition. The lane's cuobjdump smoke asserts the fatbin
-    # still carries every architecture of the matrix: a parallel pass
-    # dropping a target is the one failure -t0 could hide.
+    # still carries every architecture of the matrix.
     cuda12 = (engine {
       cudaSupport = true;
       cudaPackages = pkgs.cudaPackages_12_9;
