@@ -122,8 +122,10 @@ func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq prot
 // same row: a stream abandoned mid-way earns half, a connection
 // that dies mid-stream earns what had been delivered, and the
 // node's usage_report is never an input (it stays in the row,
-// audit data for the plausibility check). When the binding names
-// the requesting member itself, both legs post to that one
+// audit data for the plausibility check). The prompt half rides
+// both legs too, by the issue's definition — the number the debit
+// bills — not §6's strictest reading (output only). When the
+// binding names the requesting member itself, both legs post to that one
 // account: the usage is metered and journaled, the balance is
 // unchanged — work served to yourself earns nothing, and the
 // zero-sum invariant holds by construction. A node with no

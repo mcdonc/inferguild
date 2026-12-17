@@ -199,8 +199,8 @@ func usageOf(prompt, output int64) Usage {
 // delivered nothing, and writes no row either) and a dispatch
 // failure (the node never saw the job). A
 // nil store keeps the client answered and the row unwritten: the
-// ledger is optional until its writers grow (the posting reads this
-// row's count; #36's plausibility check reads the node's report).
+// ledger is optional until its writers grow (#36's plausibility
+// check reads this row's node report).
 func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	if r.led == nil {
 		return

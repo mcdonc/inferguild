@@ -226,6 +226,7 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 	waitActive(t, h, "n_a")
 
 	jobIDs := make(chan string, 1)
+	hold := make(chan struct{}) // closed at teardown so the pump exits, not leaks
 	go func() {
 		for {
 			m := n.recvMaybe(2 * time.Second)
@@ -235,7 +236,8 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 			if job, ok := m.(*protocol.JobStart); ok {
 				jobIDs <- job.Job
 				n.send(&protocol.StreamDelta{Job: job.Job, Text: "partial"})
-				select {} // hold the stream open until the test kills us
+				<-hold // hold the stream open until the test kills the node, then end
+				return
 			}
 		}
 	}()
@@ -254,6 +256,7 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 		t.Fatal("the content chunk never arrived")
 	}
 	n.close()
+	close(hold) // the pump's next recv on the dead connection ends it
 
 	wantPrompt, wantOutput := wantCounts(t, body, "partial")
 	row := waitMetered(t, led, <-jobIDs)
