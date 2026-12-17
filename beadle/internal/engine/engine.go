@@ -194,7 +194,43 @@ func (c *Config) validate() error {
 	if c.URL != "" && len(c.Models) > 1 {
 		return errors.New("engine: url mode serves exactly one model (the dev shape) — multi-model is spawn mode's, where each model has its own process and slots")
 	}
+	if c.URL == "" {
+		if err := c.validateNoDiskWrites(); err != nil {
+			return err
+		}
+	}
 	return c.validateModels()
+}
+
+// diskWriteFlags are the engine's known disk-writing switches — the
+// argv shapes the RAM-only discipline refuses (#23). --log-file
+// points the engine's own logging at a file. --slot-save-path
+// persists the slots' KV cache, which is prompt-derived content, to
+// disk. The list is the switches verified against llama.cpp's server
+// options today; a switch that lands later is a bug report against
+// this list, not a design change. Bare and =value forms both count.
+var diskWriteFlags = []string{"--log-file", "--slot-save-path"}
+
+// validateNoDiskWrites refuses disk-writing engine flags wherever an
+// operator could add them: the configured leading arguments and any
+// model's own Args. The beadle's on-disk state is config, the token,
+// engines, and models — an engine log file or a slot cache is none
+// of those, and both are content code paths to disk. The beadle
+// cannot control what the engine binary does; it can decline to
+// launch one aimed at disk.
+func (c *Config) validateNoDiskWrites() error {
+	argv := append([]string(nil), c.Command[1:]...)
+	for _, m := range c.Models {
+		argv = append(argv, m.Args...)
+	}
+	for _, a := range argv {
+		for _, flag := range diskWriteFlags {
+			if a == flag || strings.HasPrefix(a, flag+"=") {
+				return fmt.Errorf("engine: %s writes to disk — the beadle's on-disk state is config, the token, engines, and models (RAM-only, #23)", a)
+			}
+		}
+	}
+	return nil
 }
 
 // validateModels checks the model list itself: unique non-empty ids,

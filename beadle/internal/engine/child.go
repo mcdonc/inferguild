@@ -141,16 +141,39 @@ func (c *child) resetFailures() {
 }
 
 // childArgs builds one model's engine command line: the configured
-// leading arguments plus the model's own flags — llama-server's
-// interface (-m, --port, --parallel), so the configured binary is
-// invoked exactly as production invokes it.
+// leading arguments, the RAM-only silencing flags, and the model's
+// own flags — llama-server's interface (-m, --port, --parallel), so
+// the configured binary is invoked exactly as production invokes it.
 func (s *Supervisor) childArgs(m ModelSpec) []string {
 	args := append([]string(nil), s.cfg.Command[1:]...)
+	// RAM-only discipline (#23): the engine's own logging is off,
+	// so nothing it prints can carry a member's traffic into the
+	// beadle's log through the lineLog below.
+	args = append(args, silencingArgs...)
 	args = append(args, "-m", m.Path)
 	args = append(args, "--port", strconv.Itoa(m.Port))
 	args = append(args, "--parallel", strconv.Itoa(m.Parallel))
 	return append(args, m.Args...)
 }
+
+// silencingArgs are the launch flags every spawned engine carries,
+// the argv half of the RAM-only discipline (#23). --log-disable is
+// llama.cpp's own switch for its logging: startup, slot, and
+// request logs — prompts included at verbose levels — all off, so
+// the engine prints nothing that could carry a member's traffic.
+// The stderr the engine still writes (a build that ignores the
+// flag, a crash note) stays wired to the in-memory lineLog below:
+// it lands in RAM and in the beadle's log, never on disk, and the
+// engine's own complaint remains the member's real clue.
+//
+// The flags are chosen against llama.cpp's server options table
+// (--log-disable). validate refuses the engine's known disk-writing
+// switches (--log-file, --slot-save-path) wherever an operator might
+// add them. The pinned-engine CI lane — the engine-builds item —
+// re-verifies the choice against the artifact when that item lands;
+// until then the mock engine is the build this is verified against,
+// and a test pins the argv itself.
+var silencingArgs = []string{"--log-disable"}
 
 // lineLog forwards a child's stderr into the supervisor's log, one
 // line per write: the engine's own complaint — a failed model load,

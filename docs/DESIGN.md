@@ -583,6 +583,42 @@ pretense. (The `local` sensitivity tier stays truly local either way.)
   and local scrubbing for the paranoid tier (placeholder substitution,
   remapped on return).
 
+What the build itself enforces (issue #23): the no-log claim is
+tested, not merely stated. A source-discipline test fails the build
+if a content-handling package names a write-capable file API. The
+dialer, the engine supervisor, and the job runner are the
+content-handling packages. The beadle's on-disk state stays what it
+was: config, the token, engines, and models. A canary test runs a
+full job with unique marker strings in the prompt and the completion.
+The markers must reach the client. They must appear in no log line, on
+no stderr, and in no file under the beadle's state directory. The
+token rides the same assertions. The walk compares two snapshots. A
+file created and deleted between them escapes it. The log capture
+and the source scan carry the rest of the discipline. The engine
+child launches with its own logging silenced. The beadle refuses an
+engine config that points the engine at disk (`--log-file`,
+`--slot-save-path` — the KV cache is prompt-derived content). The
+beadle also refuses core dumps for itself: `RLIMIT_CORE` 0, plus
+`PR_SET_DUMPABLE` 0 on Linux. The second matters because systemd's
+core dump handler is a pipe, and the kernel does not consult
+RLIMIT_CORE for pipes. The engine children inherit the rlimit, so
+file-pattern cores stay blocked for them too. They do not inherit
+the dumpable flag: execve resets it, and a parent cannot keep an
+exec'd child non-dumpable. A crashing child on a
+piped-`core_pattern` system can still reach systemd-coredump, and
+closing that is the hardened install item's job (`coredump.conf`
+`Storage=none`).
+
+Beyond the beadle's code paths: swap can copy RAM to disk,
+hibernation writes all of RAM to disk, and crash reporters outside
+the kernel's core-dump path (macOS ReportCrash, Windows WER) write
+where they please. Those are OS properties, not program behaviors.
+A userland process cannot refuse them. A member
+who wants them closed too encrypts swap and disables hibernation (the
+hardened install item notes how). Policy claims (no-log, diskless,
+single-tenant) are claims, not proofs. The caveat stays attached to
+the claim.
+
 Moderation vs. privacy: a node's local classifier gate sees the prompt,
 but runs in the same trust domain that already sees everything — a human
 never does, the output is a boolean, and it is never logged. It adds a
