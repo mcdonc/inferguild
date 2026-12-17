@@ -98,24 +98,3 @@ func (s *Store) ReplayBalances() (map[string]int64, error) {
 	}
 	return out, nil
 }
-
-// entryCount exists for the discipline tests: the concurrency pin
-// asserts every appended entry survived, which the zero-sum alone
-// cannot see (a lost entry leaves the projection and the replay
-// agreeing on the wrong number).
-func (s *Store) entryCount() (int64, error) {
-	var n int64
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM journal").Scan(&n); err != nil {
-		return 0, fmt.Errorf("ledger: entry count: %w", err)
-	}
-	return n, nil
-}
-
-// meteredCount is entryCount's twin for the metering table.
-func (s *Store) meteredCount() (int64, error) {
-	var n int64
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM metered_jobs").Scan(&n); err != nil {
-		return 0, fmt.Errorf("ledger: metered count: %w", err)
-	}
-	return n, nil
-}

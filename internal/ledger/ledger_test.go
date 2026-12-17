@@ -139,6 +139,22 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 	if got, _ := s.Balance("alice"); got != -2 {
 		t.Fatalf("Balance(alice) after same-account entry = %d; want -2", got)
 	}
+	// Zero is representable — a metered job that delivered nothing
+	// still posts its entry (the schema's CHECK is groats >= 0, and
+	// the zero-sum keeps holding).
+	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 0, Kind: "spend", Job: "j4", Node: "n_1", Model: "m1"}); err != nil {
+		t.Fatalf("Append zero: %v", err)
+	}
+	for _, tc := range []struct {
+		member string
+		want   int64
+	}{
+		{"alice", -2}, {"bob", 2},
+	} {
+		if got, _ := s.Balance(tc.member); got != tc.want {
+			t.Fatalf("Balance(%s) after zero entry = %d; want %d", tc.member, got, tc.want)
+		}
+	}
 	zeroSum(t, s)
 }
 
@@ -249,6 +265,17 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 	}
 	if !maps.Equal(replay, replay2) {
 		t.Fatalf("replay after reopen differs: %v vs %v", replay, replay2)
+	}
+}
+
+// TestOpenRefusesDSNMetacharacters pins the path guard: the path is
+// interpolated into a file: DSN, and '?', '#', or '%' would
+// silently address the wrong file — a wrong ledger, not an error.
+func TestOpenRefusesDSNMetacharacters(t *testing.T) {
+	for _, name := range []string{"wei?rd.db", "ha#sh.db", "pct%2F.db"} {
+		if _, err := ledger.Open(filepath.Join(t.TempDir(), name)); err == nil {
+			t.Errorf("Open accepted %q; want a refusal — DSN metacharacters must not pass silently", name)
+		}
 	}
 }
 

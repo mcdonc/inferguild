@@ -5,10 +5,13 @@
 // storage engine stays swappable by replay.
 //
 // The append-only discipline is enforced by the database, not by
-// convention (the #23 house rule, applied to accounting): UPDATE and
-// DELETE on journal rows are refused by triggers that RAISE(ABORT).
-// Metering rows get the same refusal — they are written once, on the
-// terminal path, and never rewritten.
+// convention (the #23 house rule, applied to accounting): UPDATE,
+// DELETE, and REPLACE on journal rows are refused by triggers that
+// RAISE(ABORT) — recursive_triggers is on, so REPLACE's implicit
+// delete fires the guard too. Metering rows get the same refusal —
+// they are written once, on the terminal path, and never rewritten.
+// DDL (DROP TRIGGER, DROP TABLE) is file ownership, outside the
+// store's promise.
 //
 // The store sits behind seams the relay already names —
 // relay.Config.Identify (the caller-identity seam; "dev" in the dev
@@ -31,10 +34,11 @@ import (
 	_ "modernc.org/sqlite" // registers the "sqlite" driver: pure Go, no cgo
 )
 
-// busyTimeout is the cross-process patience. The guildhall is the
-// only writer, but an operator's sqlite3 may peek at the same file,
-// and a second guildhall on the same path must fail loudly in 5s,
-// not wedge silently forever.
+// busyTimeout is the cross-process patience: a lock held by another
+// process (an operator's sqlite3 peek, a second guildhall
+// misconfigured onto the same path) is waited out for up to 5s, then
+// the wait fails loudly instead of wedging. In-process it does
+// nothing — the single connection serializes everything.
 const busyTimeout = 5000 * time.Millisecond
 
 // Store is the guildhall's ledger: one SQLite file opened with the
@@ -59,7 +63,14 @@ func Open(path string) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("ledger: open needs a path, not an empty string")
 	}
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)",
+	// The path is interpolated into a file: DSN, so its
+	// metacharacters would silently address the wrong file: "a?b"
+	// opens "a", "%2F" percent-decodes. Failing loudly beats the
+	// wrong ledger.
+	if strings.ContainsAny(path, "?#%") {
+		return nil, fmt.Errorf("ledger: open %q: a path may not contain '?', '#', or '%%' — they are DSN metacharacters", path)
+	}
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)",
 		path, busyTimeout.Milliseconds())
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -90,9 +101,11 @@ func (s *Store) Close() error {
 	return nil
 }
 
-// verifyPragmas checks the three disciplines at open: journal_mode
-// is WAL, busy_timeout is what was asked, and foreign keys are on.
-// A wrong setting is a boot failure, not a degraded mode.
+// verifyPragmas checks the four disciplines at open: journal_mode
+// is WAL, busy_timeout is what was asked, foreign keys are on, and
+// recursive_triggers is on (the append-only guards must fire on
+// REPLACE's implicit delete). A wrong setting is a boot failure,
+// not a degraded mode.
 func verifyPragmas(db *sql.DB) error {
 	var mode string
 	if err := db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
@@ -114,6 +127,13 @@ func verifyPragmas(db *sql.DB) error {
 	}
 	if fk != 1 {
 		return fmt.Errorf("foreign_keys is %d, want 1", fk)
+	}
+	var rt int
+	if err := db.QueryRow("PRAGMA recursive_triggers").Scan(&rt); err != nil {
+		return fmt.Errorf("read recursive_triggers: %w", err)
+	}
+	if rt != 1 {
+		return fmt.Errorf("recursive_triggers is %d, want 1", rt)
 	}
 	return nil
 }
@@ -162,7 +182,11 @@ func migrate(db *sql.DB) error {
 			tx.Rollback()
 			return fmt.Errorf("apply migration v%d: %w", version, err)
 		}
-		if _, err := tx.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+		// The version row rides the DDL's transaction. OR IGNORE keeps
+		// a concurrent first-open benign — two processes that both see
+		// v1 unapplied: the DDL is IF NOT EXISTS, and the loser's
+		// version row is the winner's.
+		if _, err := tx.Exec("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
 			version, formatTS(time.Now())); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("record migration v%d: %w", version, err)

@@ -127,8 +127,9 @@ func main() {
 	case err := <-errCh:
 		if !errors.Is(err, http.ErrServerClosed) {
 			// A dead server still funnels through the shutdown below:
-			// the ledger closes on every exit path, not just the
-			// polite one (os.Exit skips defers).
+			// the ledger closes on every exit path after it is open
+			// (boot failures close inside openLedger; os.Exit skips
+			// defers).
 			serveErr = err
 		}
 	case <-sig:
@@ -165,8 +166,10 @@ func openLedger(path string) (*ledger.Store, error) {
 // shutdown brings the server down in order: the HTTP server stops
 // taking requests, the nodes are disconnected (their in-flight jobs
 // fail client-side, §1.4), and the ledger store closes cleanly.
-// Every exit path funnels through here — os.Exit skips defers, so
-// the error paths call this before exiting, not a deferred close.
+// Every exit path after the store opens funnels through here —
+// os.Exit skips defers, so the error path calls this before
+// exiting, not a deferred close. Boot failures before this point
+// have nothing to shut down: openLedger closes its own store.
 func shutdown(srv *http.Server, h *hub.Hub, led *ledger.Store) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

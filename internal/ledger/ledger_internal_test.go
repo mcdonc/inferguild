@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,6 +14,26 @@ import (
 // foreign keys, the pragmas, and the write discipline under load.
 // They reach into s.db on purpose: the point is that raw SQL cannot
 // get around what the store promises.
+
+// entryCount and meteredCount exist for the discipline pins: the
+// concurrency test asserts every appended entry survived, which the
+// zero-sum alone cannot see (a lost entry leaves the projection and
+// the replay agreeing on the wrong number).
+func entryCount(s *Store) (int64, error) {
+	var n int64
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM journal").Scan(&n); err != nil {
+		return 0, fmt.Errorf("ledger: entry count: %w", err)
+	}
+	return n, nil
+}
+
+func meteredCount(s *Store) (int64, error) {
+	var n int64
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM metered_jobs").Scan(&n); err != nil {
+		return 0, fmt.Errorf("ledger: metered count: %w", err)
+	}
+	return n, nil
+}
 
 func openInternal(t *testing.T) (*Store, string) {
 	t.Helper()
@@ -26,35 +47,40 @@ func openInternal(t *testing.T) (*Store, string) {
 }
 
 // TestJournalTriggersRefuseRewrites pins the append-only discipline
-// where it lives: in the database. An UPDATE or DELETE on a journal
-// row fails with the trigger's error — enforced, not promised.
+// where it lives: in the database. UPDATE, DELETE, and REPLACE on a
+// journal row all fail with the trigger's error — REPLACE's implicit
+// delete fires the guard only because recursive_triggers is on, so
+// the INSERT OR REPLACE idiom cannot rewrite accounting history.
 func TestJournalTriggersRefuseRewrites(t *testing.T) {
 	s, _ := openInternal(t)
 	if err := s.EnsureMember("alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	if _, err := s.Append(Entry{Debit: "alice", Credit: "alice", Groats: 5, Kind: "spend", Job: "j1", Node: "n_1", Model: "m1"}); err != nil {
+	id, err := s.Append(Entry{Debit: "alice", Credit: "alice", Groats: 5, Kind: "spend", Job: "j1", Node: "n_1", Model: "m1"})
+	if err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	for _, q := range []string{
 		"UPDATE journal SET groats = 0",
 		"DELETE FROM journal",
+		fmt.Sprintf("INSERT OR REPLACE INTO journal (entry, ts, debit, credit, groats, kind) VALUES (%d, 't2', 'alice', 'alice', 999, 'hacked')", id),
 	} {
 		if _, err := s.db.Exec(q); err == nil || !strings.Contains(err.Error(), "append-only") {
 			t.Fatalf("%q = %v; want the append-only trigger's refusal", q, err)
 		}
 	}
-	// The refused rewrite left the entry as it was appended.
+	// The refused rewrites left the entry as it was appended.
 	if bal, err := s.Balance("alice"); err != nil || bal != 0 {
 		t.Fatalf("Balance after refused rewrites = %d, %v; want 0", bal, err)
 	}
-	if n, err := s.entryCount(); err != nil || n != 1 {
+	if n, err := entryCount(s); err != nil || n != 1 {
 		t.Fatalf("entryCount = %d, %v; want 1", n, err)
 	}
 }
 
 // TestMeteredTriggersRefuseRewrites gives metered rows the same
-// pin: written once on the terminal path, never rewritten.
+// pin: written once on the terminal path, never rewritten — by
+// UPDATE, DELETE, or the REPLACE idiom.
 func TestMeteredTriggersRefuseRewrites(t *testing.T) {
 	s, _ := openInternal(t)
 	if err := s.EnsureMember("dev"); err != nil {
@@ -66,12 +92,13 @@ func TestMeteredTriggersRefuseRewrites(t *testing.T) {
 	for _, q := range []string{
 		"UPDATE metered_jobs SET prompt = 999",
 		"DELETE FROM metered_jobs",
+		"INSERT OR REPLACE INTO metered_jobs (job, member, node, model, prompt, output, created) VALUES ('job-1', 'dev', 'n_1', 'm1', 999, 999, 't2')",
 	} {
 		if _, err := s.db.Exec(q); err == nil || !strings.Contains(err.Error(), "written once") {
 			t.Fatalf("%q = %v; want the written-once trigger's refusal", q, err)
 		}
 	}
-	if n, err := s.meteredCount(); err != nil || n != 1 {
+	if n, err := meteredCount(s); err != nil || n != 1 {
 		t.Fatalf("meteredCount = %d, %v; want 1", n, err)
 	}
 }
@@ -98,12 +125,13 @@ func TestForeignKeysRefuseGhostMembers(t *testing.T) {
 
 // TestPragmasVerifiedAtOpen pins both halves of "verified at open,
 // not assumed": the store's own connection carries WAL, the busy
-// timeout, and foreign keys — and a connection opened without the
-// DSN pragmas fails verification instead of passing silently.
+// timeout, foreign keys, and recursive triggers — and a connection
+// opened without the DSN pragmas fails verification instead of
+// passing silently.
 func TestPragmasVerifiedAtOpen(t *testing.T) {
 	s, _ := openInternal(t)
 	var mode string
-	var bt, fk int
+	var bt, fk, rt int
 	if err := s.db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
 		t.Fatalf("journal_mode: %v", err)
 	}
@@ -113,9 +141,12 @@ func TestPragmasVerifiedAtOpen(t *testing.T) {
 	if err := s.db.QueryRow("PRAGMA foreign_keys").Scan(&fk); err != nil {
 		t.Fatalf("foreign_keys: %v", err)
 	}
-	if mode != "wal" || int64(bt) != busyTimeout.Milliseconds() || fk != 1 {
-		t.Fatalf("pragmas = %q, %dms, fk=%d; want wal, %dms, fk=1",
-			mode, bt, fk, busyTimeout.Milliseconds())
+	if err := s.db.QueryRow("PRAGMA recursive_triggers").Scan(&rt); err != nil {
+		t.Fatalf("recursive_triggers: %v", err)
+	}
+	if mode != "wal" || int64(bt) != busyTimeout.Milliseconds() || fk != 1 || rt != 1 {
+		t.Fatalf("pragmas = %q, %dms, fk=%d, rt=%d; want wal, %dms, fk=1, rt=1",
+			mode, bt, fk, rt, busyTimeout.Milliseconds())
 	}
 
 	// A connection opened without the DSN pragmas must fail
@@ -202,7 +233,7 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 	for err := range errs {
 		t.Fatalf("concurrent Append: %v", err)
 	}
-	if n, err := s.entryCount(); err != nil || n != goroutines*each {
+	if n, err := entryCount(s); err != nil || n != goroutines*each {
 		t.Fatalf("entryCount = %d, %v; want %d (a lost write is a lost entry)", n, err, goroutines*each)
 	}
 	// 4 goroutines each way, 1 groat per entry: net zero movement.
