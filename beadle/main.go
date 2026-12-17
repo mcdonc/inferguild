@@ -3,21 +3,27 @@
 // back over an outbound connection to the guildhall (see README and
 // docs/DESIGN.md).
 //
-// What exists today (issues #12, #16, #17, #20, #21): the guildhall
-// link — hello, capacity advertisement on the welcome heartbeat and
-// on change, reconnect with backoff — the engine supervisor behind
-// the advertisement (an external engine URL in dev, a spawned
-// llama-server per model otherwise, health-probed and
+// What exists today (issues #12, #16, #17, #20, #21, #22): the
+// guildhall link — hello, capacity advertisement on the welcome
+// heartbeat and on change, reconnect with backoff — the engine
+// supervisor behind the advertisement (an external engine URL in
+// dev, a spawned llama-server per model otherwise, health-probed and
 // self-benchmarked before the node may say active), job serving: a
 // job.start runs against the engine its model resolves to and its
 // answer streams back as guild events, with draining on shutdown
-// (§1.5) — and node identity: a beadle with no token runs the §2
-// device flow (link.request → link.pending → poll → link.granted),
-// stores the granted identity under -state, and discards it for
-// relinking when the guildhall rejects it. The advertisement is
-// the honest §3 frame: GPU label from the engine's own device
-// report or a light OS probe, measured bench, loaded models, live
-// queue depth.
+// (§1.5) — node identity: a beadle with no token runs the §2 device
+// flow (link.request → link.pending → poll → link.granted), stores
+// the granted identity under -state, and discards it for relinking
+// when the guildhall rejects it — and local-first pause (#22): a
+// pause authority with two ways in (the member's `beadle pause` /
+// `beadle resume` CLI over a Unix-domain control socket, sticky; and
+// the contention probe — a single-token generation every ~30s whose
+// time-to-first-token collapse is foreign load, auto-resuming when
+// probes recover), whose effects stop new jobs, finish in-flight
+// work bounded, free VRAM, and advertise `paused` out-of-band. The
+// advertisement is the honest §3 frame: GPU label from the engine's
+// own device report or a light OS probe, measured bench, loaded
+// models, live queue depth.
 //
 // The RAM-only discipline (#23) makes the privacy claim structural:
 // content-handling packages carry no file-writing code (a test scans
@@ -43,10 +49,12 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/beadle/internal/creds"
+	"github.com/mcdonc/inferguild/beadle/internal/ctl"
 	"github.com/mcdonc/inferguild/beadle/internal/dial"
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
 	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/beadle/internal/jobs"
+	"github.com/mcdonc/inferguild/beadle/internal/pause"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -55,6 +63,23 @@ import (
 var version = "dev"
 
 func main() {
+	// CLI subcommands first (issue #22): `beadle pause` and
+	// `beadle resume` are one-shot control-channel clients, not the
+	// daemon — they never dial the guildhall or touch the engine.
+	if len(os.Args) > 1 {
+		if run, ok := controlCommands[os.Args[1]]; ok {
+			os.Exit(run(os.Args[2:]))
+		}
+	}
+	os.Exit(runDaemon())
+}
+
+// runDaemon is the beadle proper: flags in, identity and engine
+// config resolved, the pause authority wired between the dialer
+// and the engine supervisor, the control socket opened, both Run
+// loops started, and the signal-driven shutdown waited out. It
+// returns the process's exit code.
+func runDaemon() int {
 	guildhallURL := flag.String("guildhall", "ws://127.0.0.1:8080/node",
 		"guildhall /node URL (plain ws:// in dev; TLS is a later subissue)")
 	nodeID := flag.String("node", "", "manual mode: this node's id, with -tokens (phase-0 paste, PROTOCOL.md §2)")
@@ -62,12 +87,13 @@ func main() {
 	stateDir := flag.String("state", "", "linking mode: state directory; node.json holds the granted identity (0600)")
 	enginePath := flag.String("engine", "dev/engine.json",
 		"path to the engine config (JSON: identity, url or command, models)")
+	controlPath := flag.String("control", "", "Unix-domain control socket for beadle pause/resume; default <state dir>/beadle.sock")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
 
 	if *showVersion {
 		fmt.Println("beadle", version)
-		return
+		return 0
 	}
 	// RAM-only discipline, first thing after the flag check (#23):
 	// a core dump is RAM on disk, so disarm it for this process
@@ -85,15 +111,16 @@ func main() {
 			code = 2
 		}
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
-		os.Exit(code)
+		return code
 	}
 	engCfg, err := loadEngineConfig(*enginePath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	auth := pause.New(log)
 	sup := engine.New(engine.Config{
 		Identity: engCfg.Identity,
 		URL:      engCfg.URL,
@@ -101,6 +128,11 @@ func main() {
 		Models:   engCfg.Models,
 		GPUProbe: gpu.OS, // §3's gpu object: engine device, OS label, honest VRAM
 		Log:      log,
+		// The contention probe's two reports (#22): collapse is the
+		// authority's auto pause, recovery its auto resume. The
+		// authority runs the effects; the supervisor is one of them.
+		OnContention: func(reason string) { auth.AutoPause(reason) },
+		OnRecovery:   func() { auth.AutoResume() },
 	})
 	// The job half (§5): each job.start resolves its model to the
 	// engine endpoint serving it — the supervisor's map — and its
@@ -116,22 +148,46 @@ func main() {
 		Daemon:      daemonReport(engCfg.Identity),
 		Capacity:    sup.Capacity,
 		Jobs:        runner.Run,
-		Log:         log,
+		// The session consults the authority twice (#22): the
+		// advertisement's paused state and the job.start rejection.
+		Paused: auth.Paused,
+		Log:    log,
 	}
 	if linking {
 		cfg.OnLinkPending = showLink
 	}
 	d := dial.New(cfg)
+	// The pause effects, in the order issue #22 states them: the
+	// paused advertisement leaves within moments (the on-change
+	// poke, ahead of the effects' own drain), jobs that raced the
+	// flip are rejected, in-flight work finishes bounded, then the
+	// engine children stop. Resume reverses it: jobs run again, the
+	// children reload, and the startup path re-proves the node
+	// before it may say active.
+	wirePause(auth, d, sup)
+	// The control socket: beadle pause/resume reach the authority
+	// here. No path means no channel — the log says what is missing.
+	ctlSrv := startControl(*controlPath, *stateDir, auth, log)
+	if ctlSrv != nil {
+		defer ctlSrv.Close()
+	}
 	// §1.3's "and on change": the supervisor's snapshot flips (a
-	// health flip, a new benchmark rate) become out-of-band
-	// advertisements through the dialer's poke.
+	// health flip, a new benchmark rate) and the authority's
+	// transitions become out-of-band advertisements through the
+	// dialer's poke.
+	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		for range sup.Changes() {
-			d.Notify()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-sup.Changes():
+				d.Notify()
+			case <-auth.Changes():
+				d.Notify()
+			}
 		}
 	}()
-
-	ctx, cancel := context.WithCancel(context.Background())
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	dialDone := make(chan error, 1)
@@ -147,9 +203,10 @@ func main() {
 		version, *guildhallURL, as, engCfg.Identity)
 	if err := waitShutdown(sig, d, cancel, dialDone, engDone); err != nil {
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
 	fmt.Fprintln(os.Stderr, "beadle: shut down")
+	return 0
 }
 
 // waitShutdown owns main's exit. Each Run's outcome is forwarded
@@ -211,6 +268,141 @@ func waitShutdown(sig <-chan os.Signal, d drainer, cancel context.CancelFunc, di
 // without a live guildhall.
 type drainer interface {
 	Drain()
+}
+
+// wirePause installs the pause authority's effects (#22): what a
+// transition does to the dialer's job path and the engine
+// supervisor. A pause pokes the advertisement first — §1.3's
+// on-change half, so `paused` reaches the guildhall within moments
+// and any job.start that raced the flip is rejected — then waits
+// (bounded) for in-flight jobs, then stops the engine children
+// (VRAM freed). A resume opens the job gate, reloads the children,
+// and lets the supervisor's startup path re-prove the node before
+// the advertisement may say active again. Auto pauses carry the
+// probe's reason and auto flag, so the supervisor knows to keep
+// measuring; manual pauses park the probe (stickiness).
+func wirePause(auth *pause.Authority, d *dial.Dialer, sup *engine.Supervisor) {
+	auth.SetEffects(func(k pause.Kind, reason string) {
+		if k == pause.KindActive {
+			d.ResumeJobs()
+			sup.Resume()
+			return
+		}
+		d.Notify()
+		d.PauseJobs(dial.DefaultDrainWait)
+		sup.Pause(reason, k == pause.KindAuto)
+	})
+}
+
+// startControl opens the control socket for `beadle pause` and
+// `beadle resume` — the member's manual reach into the running
+// daemon, over a Unix-domain file in the state dir (no listening
+// port; the dial-out rule's spirit, kept local). A nil return with
+// no error means no path was configured, which the log names: the
+// manual-mode dev shape has no state dir, and a member who wants
+// pause there passes -control.
+func startControl(controlPath, stateDir string, auth *pause.Authority, log *slog.Logger) *ctl.Server {
+	path, err := socketPath(controlPath, stateDir)
+	if err != nil {
+		log.Info("no control socket; beadle pause needs -control or -state",
+			"err", err)
+		return nil
+	}
+	srv, err := ctl.Listen(path, log, controlHandler(auth))
+	if err != nil {
+		log.Error("control socket failed; beadle pause will not work",
+			"path", path, "err", err)
+		return nil
+	}
+	log.Info("control socket listening", "path", path)
+	return srv
+}
+
+// controlHandler answers the CLI's commands: pause and resume hit
+// the authority, and every answer reports the state the authority
+// landed on. The effects (the drain, the children) run inside the
+// call — the CLI's reply arrives when the transition is done, which
+// is what a member typing `beadle pause` wants to know.
+func controlHandler(auth *pause.Authority) func(ctl.Request) ctl.Response {
+	return func(req ctl.Request) ctl.Response {
+		switch req.Cmd {
+		case "pause":
+			auth.Pause("beadle pause requested")
+			return controlState(auth)
+		case "resume":
+			auth.Resume()
+			return controlState(auth)
+		}
+		return ctl.Response{OK: false, Error: "unknown command " + req.Cmd}
+	}
+}
+
+// controlState reports where the authority stands after a command.
+func controlState(auth *pause.Authority) ctl.Response {
+	if auth.Paused() {
+		return ctl.Response{
+			OK:     true,
+			State:  protocol.NodeStatePaused,
+			Kind:   auth.Kind().String(),
+			Reason: auth.Reason(),
+		}
+	}
+	return ctl.Response{OK: true, State: protocol.NodeStateActive}
+}
+
+// socketPath resolves the control socket's location: the explicit
+// flag, else the state dir's beadle.sock. Manual mode (no state
+// dir) has no default — the dial-out-only dev shape owns no path
+// until an operator picks one.
+func socketPath(controlPath, stateDir string) (string, error) {
+	if controlPath != "" {
+		return controlPath, nil
+	}
+	if stateDir != "" {
+		return filepath.Join(stateDir, "beadle.sock"), nil
+	}
+	return "", errors.New("no -control and no -state (the default socket is <state dir>/beadle.sock)")
+}
+
+// controlCommands are the CLI subcommands that talk to a running
+// daemon instead of becoming one: verb → the flags-then-socket run.
+var controlCommands = map[string]func(args []string) int{
+	"pause":  func(args []string) int { return runControl("pause", args) },
+	"resume": func(args []string) int { return runControl("resume", args) },
+}
+
+// runControl is the CLI half of `beadle pause` / `beadle resume`:
+// speak one command to the daemon's control socket, print the
+// state it landed on, and exit. No daemon is a clear error, not a
+// hang and not a silence — exit 1, the socket's path named.
+func runControl(cmd string, args []string) int {
+	fs := flag.NewFlagSet("beadle "+cmd, flag.ContinueOnError)
+	stateDir := fs.String("state", "", "state directory (its beadle.sock is the default control socket)")
+	controlPath := fs.String("control", "", "control socket path, overriding -state's default")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	path, err := socketPath(*controlPath, *stateDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
+		return 2
+	}
+	resp, err := ctl.Call(path, cmd)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
+		return 1
+	}
+	if !resp.OK {
+		fmt.Fprintf(os.Stderr, "beadle: %s: %s\n", cmd, resp.Error)
+		return 1
+	}
+	if resp.State == protocol.NodeStatePaused {
+		fmt.Fprintf(os.Stderr, "beadle: paused (%s — %s)\n", resp.Kind, resp.Reason)
+	} else {
+		fmt.Fprintln(os.Stderr, "beadle: active — serving")
+	}
+	return 0
 }
 
 // daemonReport is hello's inventory (PROTOCOL.md §1): the daemon's

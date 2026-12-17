@@ -62,14 +62,24 @@ func (c *child) setCmd(cmd *exec.Cmd) {
 }
 
 // run is the child's loop: spawn, wait for the exit, restart on the
-// capped backoff. It returns when ctx is done — after stopChildren
-// or the loop's own ctx checks have killed the process, so a
-// beadle exit leaves no orphaned llama-server.
+// capped backoff. While the children are not wanted (a pause), the
+// loop parks instead of restarting — Resume's unpark closes the
+// wake channel and the spawn happens at once, with no crash backoff
+// (a deliberate stop is not a failure). It returns when ctx is
+// done — after stopChildren or the loop's own ctx checks have
+// killed the process, so a beadle exit leaves no orphaned
+// llama-server, and a pause kills only what it parked.
 func (c *child) run(ctx context.Context) {
 	defer c.s.wg.Done()
 	for {
 		if ctx.Err() != nil {
 			return
+		}
+		if !c.s.childWanted() {
+			if !c.s.awaitChildrenWanted(ctx) {
+				return
+			}
+			continue // freshly unparked: spawn now, not after a backoff
 		}
 		cmd := exec.Command(c.s.cfg.Command[0], c.s.childArgs(c.spec)...)
 		cmd.SysProcAttr = sysProcAttr()
@@ -83,10 +93,11 @@ func (c *child) run(ctx context.Context) {
 			continue
 		}
 		c.setCmd(cmd) // before anything else: stopChildren must find it
-		if ctx.Err() != nil {
-			// Cancellation raced the spawn — stopChildren may have
-			// passed this child while cmd was still nil. Kill it here;
-			// Wait reaps below, and the loop exits on the ctx check.
+		if ctx.Err() != nil || !c.s.childWanted() {
+			// Cancellation or a pause raced the spawn — stopChildren
+			// may have passed this child while cmd was still nil.
+			// Kill it here; Wait reaps below, and the loop exits on
+			// the ctx check or parks on the wanted check.
 			_ = cmd.Process.Kill()
 		}
 		started := time.Now()
@@ -94,6 +105,14 @@ func (c *child) run(ctx context.Context) {
 		c.setCmd(nil)
 		if ctx.Err() != nil {
 			return // shutdown killed it; nothing to restart
+		}
+		if !c.s.childWanted() {
+			// The pause killed it (a parked loop's exit is expected,
+			// not a failure: no backoff, no counter).
+			if !c.s.awaitChildrenWanted(ctx) {
+				return
+			}
+			continue
 		}
 		// A child that stayed up past StableUptime earned a reset:
 		// its next failure is a fresh incident, not the tail of a

@@ -88,13 +88,22 @@ const maxHeartbeatS = 86400
 // DrainWait bounds §1.5's draining shutdown: how long Drain lets
 // in-flight jobs finish before the session closes anyway.
 type Config struct {
-	URL              string                    // ws://<guildhall>/node
-	NodeID           string                    // hello's node_id (manual mode)
-	Token            string                    // phase-0 manual token (§2)
-	Credentials      Credentials               // node identity; nil = NodeID/Token pair
-	Daemon           protocol.DaemonReport     // hello's inventory
-	Capacity         func() *protocol.Capacity // advertisement content; required — Run errors without it
-	Jobs             func(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message))
+	URL         string                    // ws://<guildhall>/node
+	NodeID      string                    // hello's node_id (manual mode)
+	Token       string                    // phase-0 manual token (§2)
+	Credentials Credentials               // node identity; nil = NodeID/Token pair
+	Daemon      protocol.DaemonReport     // hello's inventory
+	Capacity    func() *protocol.Capacity // advertisement content; required — Run errors without it
+	Jobs        func(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message))
+	// Paused reports whether the local-first pause authority has
+	// paused this node (issue #22). Consulted twice, both on the
+	// session's goroutines: every advertisement while it holds
+	// carries state paused — §3's "the guildhall must not route
+	// here", flipped within moments through the on-change poke —
+	// and every job.start is rejected with reason "paused".
+	// Between the authority's flip and the effects' bounded drain
+	// the jobGate backstops the racing start. Nil = never paused.
+	Paused           func() bool
 	OnLinkPending    func(code, url string)            // display the §2 approval URL
 	LinkPollInterval time.Duration                     // §2 poll cadence; default 2s
 	DrainWait        time.Duration                     // Drain's in-flight bound; default 10s
@@ -167,6 +176,7 @@ type Dialer struct {
 	poke      chan struct{} // Notify's handoff to the live session's capacity loop
 	drainCh   chan struct{} // Drain's handoff: closed once, watched by every session
 	drainOnce sync.Once
+	gate      *jobGate // the pause path's job book (issue #22): hold, claim, drain
 }
 
 // New builds a Dialer, completing cfg's zero values with the
@@ -174,7 +184,7 @@ type Dialer struct {
 func New(cfg Config) *Dialer {
 	cfg.setDefaults()
 	d := &Dialer{cfg: cfg, log: cfg.Log,
-		poke: make(chan struct{}, 1), drainCh: make(chan struct{})}
+		poke: make(chan struct{}, 1), drainCh: make(chan struct{}), gate: newJobGate()}
 	if cfg.Credentials != nil {
 		d.creds = cfg.Credentials
 	} else {
@@ -232,6 +242,31 @@ func (d *Dialer) drained() bool {
 	default:
 		return false
 	}
+}
+
+// PauseJobs is the pause authority's grip on the job path
+// (issue #22): it holds the gate — every job.start that arrives
+// after it is rejected with reason "paused" — and waits, bounded
+// by timeout, for the in-flight jobs to finish. Clean means true;
+// a drain that timed out leaves the jobs running and reports
+// false (the pause effects continue — the bound exists so a
+// wedged job cannot hold VRAM hostage). Safe from any goroutine;
+// sessions come and go under reconnect, the gate does not.
+func (d *Dialer) PauseJobs(timeout time.Duration) bool {
+	d.gate.hold()
+	ok := d.gate.wait(timeout)
+	if !ok {
+		d.log.Warn("pause drain timed out with jobs in flight",
+			"node_id", d.nodeID())
+	}
+	return ok
+}
+
+// ResumeJobs opens the gate the pause held: job.start frames run
+// again. The resume effects' first step — the node serves the
+// moment its engine is back, not a heartbeat later.
+func (d *Dialer) ResumeJobs() {
+	d.gate.open()
 }
 
 // Run connects and stays connected until ctx is done, redialing
