@@ -23,6 +23,7 @@ import (
 	"github.com/mcdonc/inferguild/beadle/internal/creds"
 	"github.com/mcdonc/inferguild/beadle/internal/dial"
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/beadle/internal/jobs"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/mockengine"
@@ -124,6 +125,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		Identity:       canaryIdentity,
 		URL:            engineS.URL,
 		Models:         []engine.ModelSpec{{ID: canaryModel, Parallel: 2}},
+		GPUProbe:       gpu.OS, // main's wiring shape (#21)
 		HealthInterval: 10 * time.Millisecond,
 		BenchInterval:  time.Hour,
 		Log:            beadleLog,
