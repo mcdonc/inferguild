@@ -201,6 +201,11 @@ func (r *Relay) deliver(jobID string, m protocol.Message) {
 		// The client is not draining and the queue is full: fail the
 		// job rather than stall the node's session goroutine — and
 		// tell the node to stop generating (nobody is reading).
+		// Unregistering first stops the amplification: without it,
+		// every further delta for the dead job would spawn another
+		// cancel goroutine and another frame until the node's abort
+		// landed.
+		r.unregister(j)
 		j.kill("relay buffer overflow: client not draining")
 		go r.cancelAtNode(j)
 	}

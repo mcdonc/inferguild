@@ -34,14 +34,15 @@ type session struct {
 	// after it says draining, every job.start is rejected. jobs maps a
 	// job id to its cancel; inflight counts running handlers, which
 	// Drain waits on (bounded by Config.DrainWait). jobsMu makes the
-	// flip-then-Wait and the reject-check-then-Add pair atomic —
-	// Go's WaitGroup rule (no Add after a Wait returned) and §1.5's
-	// "finishes in-flight jobs", both held by one lock.
-	draining       atomic.Bool
-	jobsMu         sync.Mutex
-	jobs           map[string]context.CancelFunc
-	inflight       sync.WaitGroup
-	inflightWaited bool // set when drainWatch's Wait begins, under jobsMu
+	// flip and the reject-check-then-Add pair atomic: a job either
+	// completes its critical section before the flip (counted before
+	// drainWatch's Wait) or sees draining and is rejected — no Add
+	// can land after a Wait began (Go's WaitGroup rule), and §1.5's
+	// "finishes in-flight jobs" holds. Both held by one lock.
+	draining atomic.Bool
+	jobsMu   sync.Mutex
+	jobs     map[string]context.CancelFunc
+	inflight sync.WaitGroup
 }
 
 // errLinked marks a session that ended because the §2 device flow
@@ -526,7 +527,6 @@ func (s *session) drainWatch() {
 	}
 	s.jobsMu.Lock()
 	s.draining.Store(true)
-	s.inflightWaited = true // under the same lock: no Add may land after this Wait
 	s.jobsMu.Unlock()
 	s.advertise()
 	finished := make(chan struct{})

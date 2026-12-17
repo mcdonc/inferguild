@@ -136,12 +136,33 @@ func (r *Relay) renderStream(ctx context.Context, w http.ResponseWriter, j *job,
 		case <-deadline.C:
 			r.log.Warn("chat job timed out", "job", j.id, "node", j.nodeID,
 				"timeout", r.cfg.JobTimeout)
-			r.cancelAtNode(j)
-			return r.jobDead(w, st, j)
+			j.kill("job timed out after " + r.cfg.JobTimeout.String())
+			r.answerThenCancel(w, st, j)
+			return outcomeError
 		case <-ctx.Done():
 			return r.clientGone(j)
 		}
 	}
+}
+
+// answerThenCancel writes the client's failure answer first, then
+// cancels the job at its node from a goroutine: the cancel's write
+// has no deadline of its own, and a node that stopped reading after
+// accepting the job (the hostile-beadle shape) must not delay the
+// answer the client already earned.
+func (r *Relay) answerThenCancel(w http.ResponseWriter, st *sseState, j *job) {
+	r.unregister(j)
+	reason := ""
+	if p := j.reason.Load(); p != nil {
+		reason = *p
+	}
+	if streamOpen(st) {
+		_ = writeRaw(w, sseErrorLine(protocol.CodeInternal, reason))
+	} else {
+		writeHTTPError(w, statusFor(protocol.CodeInternal), "server_error",
+			protocol.CodeInternal, reason)
+	}
+	go r.cancelAtNode(j)
 }
 
 // jobDead renders one job's no-event failure (node death, overflow,
@@ -267,6 +288,7 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 	defer deadline.Stop()
 	var text, reasoning []byte
 	var tools []json.RawMessage
+	toolBytes := 0
 	for {
 		select {
 		case m := <-j.ch:
@@ -276,14 +298,17 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 				reasoning = append(reasoning, ev.Reasoning...)
 				if len(ev.ToolCall) > 0 {
 					tools = append(tools, ev.ToolCall)
+					toolBytes += len(ev.ToolCall)
 				}
-				if len(text)+len(reasoning) > maxBufferedResponse {
+				if len(text)+len(reasoning)+toolBytes > maxBufferedResponse {
 					r.unregister(j)
-					r.cancelAtNode(j)
+					j.kill("buffered response exceeds the relay budget")
 					writeHTTPError(w, http.StatusBadGateway, "server_error",
 						"response_too_large", "buffered response exceeds the relay budget")
 					r.log.Warn("chat job exceeded the buffered-response budget",
-						"job", j.id, "node", j.nodeID, "bytes", len(text)+len(reasoning))
+						"job", j.id, "node", j.nodeID,
+						"bytes", len(text)+len(reasoning)+toolBytes)
+					go r.cancelAtNode(j)
 					return outcomeError
 				}
 			case *protocol.StreamDone:
@@ -324,8 +349,9 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 		case <-deadline.C:
 			r.log.Warn("chat job timed out", "job", j.id, "node", j.nodeID,
 				"timeout", r.cfg.JobTimeout)
-			r.cancelAtNode(j)
-			return r.jobDead(w, st, j)
+			j.kill("job timed out after " + r.cfg.JobTimeout.String())
+			r.answerThenCancel(w, st, j)
+			return outcomeError
 		case <-ctx.Done():
 			return r.clientGone(j)
 		}

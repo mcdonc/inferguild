@@ -757,6 +757,16 @@ func TestJobTimeoutFailsClient(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("handler ran %v — the deadline did not bound it", elapsed)
 	}
+	var body struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if !strings.Contains(body.Error.Message, "timed out") {
+		t.Fatalf("timeout reported as %q — the client must tell a timeout from a disconnect", body.Error.Message)
+	}
 	select {
 	case job := <-gotCancel:
 		if job == "" {
@@ -814,6 +824,59 @@ func TestBufferedResponseBound(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&body)
 	if body.Error.Code != "response_too_large" {
 		t.Fatalf("error code %q", body.Error.Code)
+	}
+	select {
+	case <-gotCancel:
+	case <-time.After(2 * time.Second):
+		t.Fatal("oversized job was never cancelled at the node")
+	}
+}
+
+// TestBufferedResponseBoundTools pins the byte budget against the
+// bypass the delta review found: tool-call fragments accumulate
+// alongside text, so a tools-only flood must trip the same budget.
+func TestBufferedResponseBoundTools(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.JobTimeout = 5 * time.Second
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+	gotCancel := make(chan string, 1)
+	go func() {
+		for {
+			m := n.recvMaybe(5 * time.Second)
+			if m == nil {
+				return
+			}
+			switch ev := m.(type) {
+			case *protocol.JobStart:
+				// 100 KiB tool fragments (under the hub's frame
+				// limit), no text at all: 100 fragments = ~10 MiB.
+				// Valid JSON — a string literal the size of the rest.
+				frag := json.RawMessage(`"` + strings.Repeat("x", 100<<10) + `"`)
+				for i := 0; i < 100; i++ {
+					n.send(&protocol.StreamDelta{Job: ev.Job, ToolCall: frag})
+				}
+			case *protocol.JobCancel:
+				gotCancel <- ev.Job
+				return
+			}
+		}
+	}()
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status %d, want 502 (response_too_large)", resp.StatusCode)
+	}
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+	if body.Error.Code != "response_too_large" {
+		t.Fatalf("error code %q — the tools bypass tripped no budget", body.Error.Code)
 	}
 	select {
 	case <-gotCancel:
