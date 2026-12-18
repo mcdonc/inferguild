@@ -183,14 +183,36 @@ func TestLoadEngineConfig(t *testing.T) {
 		t.Errorf("loaded %+v, want the fixture's values", cfg)
 	}
 
+	// Attach mode (#80): the URL-mode shape with neither path nor
+	// source is the member's own engine — it boots, and its models
+	// are refused per catalog pass, never fetched.
+	attach := filepath.Join(dir, "attach.json")
+	if err := os.WriteFile(attach, []byte(`{"identity":"attached engine","url":"http://127.0.0.1:8000","models":[{"id":"qwen3-32b"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	attachCfg, err := loadEngineConfig(attach)
+	if err != nil {
+		t.Fatalf("attach config: %v", err)
+	}
+	locs := modelLocations(attachCfg)
+	if len(locs) != 1 || !locs[0].Attached {
+		t.Errorf("modelLocations(attach) = %+v, want one Attached loc", locs)
+	}
+	spawnCfg := engineFile{Command: []string{"bin"}, Models: []engine.ModelSpec{{ID: "m", Path: "m.gguf", Port: 8093}}}
+	for _, loc := range modelLocations(spawnCfg) {
+		if loc.Attached {
+			t.Errorf("modelLocations(spawn) = %+v, want no Attached loc", loc)
+		}
+	}
+
 	for name, body := range map[string]string{
 		"no identity":             `{"url":"http://x","models":[{"id":"m"}]}`,
 		"no engine":               `{"identity":"x","models":[{"id":"m"}]}`,
 		"both modes":              `{"identity":"x","url":"http://x","command":["bin"],"models":[{"id":"m"}]}`,
 		"no models":               `{"identity":"x","url":"http://x"}`,
 		"not an object":           ` ["x"]`,
-		"url mode, no source":     `{"identity":"x","url":"http://x","models":[{"id":"m","parallel":2}]}`,
 		"spawn mode, source stub": `{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf","port":8093,"parallel":2,"source":"m.gguf"}]}`,
+		"spawn mode, neither":     `{"identity":"x","command":["bin"],"models":[{"id":"m","port":8093}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(dir, "bad.json")

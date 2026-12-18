@@ -393,21 +393,28 @@ The flags:
   probes health, benchmarks, meters guild jobs, and pauses. It
   never spawns or restarts the process.
 - `--model ID` names a model the engine serves. Attach mode serves
-  one model today (#81 lifts the cap). A re-run keeps an existing
-  config's models.
+  one model for now: the installer refuses a second until #81 lifts
+  the cap. A re-run keeps an existing config's models.
 - `--engine-identity S` labels the engine, such as `vllm 0.8` or
-  `radiance 1.4`. The default is an existing config's identity, or
-  `attached engine`.
+  `radiance 1.4`. Labels are printable ASCII. The default is an
+  existing config's identity, or `attached engine`.
 
 Local-first holds in both modes. The member's own use goes straight
 to their engine at localhost and never passes the guildhall. The
 contention probe measures through the engine, so pause works the
 same way against any server.
 
-The trust gate is the same verify-before-load rule (#43): a model
-the catalog cannot verify never advertises and never serves. The
-assurance ladder for attached nodes (hash-verified,
-challenge-verified, declared) is #79's design work.
+The trust gate is the same verify-before-load rule (#43). Until the
+assurance ladder lands (#79), an attached model has no local
+artifact to hash: the verifier refuses it per catalog pass, and the
+node advertises nothing. The ladder (hash-verified,
+challenge-verified, declared) is attached models' path to an
+advertisement.
+
+Plain installers refuse the crossing in both directions. A bundle
+install over an attach config is refused, and an attach install
+over a guild-built config is refused: each mode's models belong to
+the other's layout.
 
 ## What this is not yet
 

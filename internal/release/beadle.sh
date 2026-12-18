@@ -88,16 +88,19 @@ while [ $# -gt 0 ]; do
 	--no-service) NO_SERVICE=1 ;;
 	--engine-url)
 		[ $# -ge 2 ] || die "--engine-url needs a URL"
+		[ -n "$2" ] || die "--engine-url needs a non-empty URL"
 		ENGINE_URL=$2
 		shift
 		;;
 	--engine-identity)
 		[ $# -ge 2 ] || die "--engine-identity needs a string"
+		[ -n "$2" ] || die "--engine-identity needs a non-empty string"
 		ENGINE_IDENTITY_GIVEN=$2
 		shift
 		;;
 	--model)
 		[ $# -ge 2 ] || die "--model needs a model id"
+		[ -n "$2" ] || die "--model needs a non-empty model id"
 		MODELS_ARGS="$MODELS_ARGS $2"
 		shift
 		;;
@@ -164,6 +167,30 @@ http://* | https://*) ENGINE_MODE=attach ;;
 *) die "--engine-url must be http(s): $ENGINE_URL" ;;
 esac
 ENGINE_URL=${ENGINE_URL%/}
+
+# printable_ascii refuses a string carrying anything outside
+# printable ASCII: control characters (a newline among them) would
+# inject into the JSON this installer writes, and the config labels
+# are byte-compared and hashed downstream.
+printable_ascii() { # <string> — empty output when every byte is printable
+	printf '%s' "$1" | LC_ALL=C tr -d '\40-\176'
+}
+if [ "$ENGINE_MODE" = attach ]; then
+	[ -n "${ENGINE_URL#*://}" ] || die "--engine-url needs a host: $ENGINE_URL"
+	[ -z "$(printable_ascii "$ENGINE_URL")" ] || die "--engine-url must be printable ASCII"
+	if [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
+		case $ENGINE_IDENTITY_GIVEN in
+		*'"'* | *'\\'*) die "--engine-identity must not contain quotes or backslashes" ;;
+		esac
+		[ -z "$(printable_ascii "$ENGINE_IDENTITY_GIVEN")" ] || die "--engine-identity must be printable ASCII"
+	fi
+	for m in $MODELS_ARGS; do
+		case $m in
+		*" "* | *'"'* | *'\\'*) die "--model ids must not contain spaces, quotes, or backslashes: $m" ;;
+		esac
+		[ -z "$(printable_ascii "$m")" ] || die "--model ids must be printable ASCII: $m"
+	done
+fi
 if [ -z "$ENGINE_URL" ] && [ -n "$MODELS_ARGS" ]; then
 	die "--model needs --engine-url: attach mode names the models your engine serves"
 fi
@@ -349,35 +376,50 @@ fi
 # the --model flags and must not be empty), and the URL itself.
 RESOLVED_IDENTITY=""
 if [ "$ENGINE_MODE" = attach ]; then
-	case $ENGINE_IDENTITY_GIVEN in
-	"" | *'"'* | *'\\'*) ;;
-	*) RESOLVED_IDENTITY=$ENGINE_IDENTITY_GIVEN ;;
-	esac
-	if [ -n "$ENGINE_IDENTITY_GIVEN" ] && [ -z "$RESOLVED_IDENTITY" ]; then
-		die "--engine-identity must not contain quotes or backslashes"
-	fi
-	if [ -z "$RESOLVED_IDENTITY" ] && [ -n "$EXISTING_IDENTITY" ]; then
+	if [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
+		RESOLVED_IDENTITY=$ENGINE_IDENTITY_GIVEN
+	elif [ -n "$EXISTING_IDENTITY" ]; then
+		# A preserved identity passes the same guards as a given one:
+		# the config is member-owned, and a hand-edited label is
+		# refused loudly, not re-embedded unvalidated.
+		case $EXISTING_IDENTITY in
+		*'"'* | *'\\'*) die "$ENGINE_JSON's identity must not contain quotes or backslashes" ;;
+		esac
+		[ -z "$(printable_ascii "$EXISTING_IDENTITY")" ] || die "$ENGINE_JSON's identity must be printable ASCII"
 		RESOLVED_IDENTITY=$EXISTING_IDENTITY
-	fi
-	if [ -z "$RESOLVED_IDENTITY" ]; then
+	else
 		RESOLVED_IDENTITY="attached engine"
 	fi
 	case $MODELS_BLOCK in
 	"" | '  "models": [
   ]')
 		[ -n "$MODELS_ARGS" ] || die "attach mode needs at least one model your engine serves — add --model ID"
+		[ "$(set -- $MODELS_ARGS; echo $#)" -le 1 ] ||
+			die "attach mode serves exactly one model for now (#81 lifts the cap) — the installer refuses a second"
 		MODELS_BLOCK='  "models": ['
 		for m in $MODELS_ARGS; do
-			case $m in
-			*'"'* | *'\\'*) die "model ids must not contain quotes or backslashes: $m" ;;
-			esac
 			MODELS_BLOCK="$MODELS_BLOCK
     {\"id\": \"$m\"},"
 		done
 		MODELS_BLOCK="${MODELS_BLOCK%,}
   ]"
 		;;
+	*)
+		# A kept block is the member's, but it must still be a config
+		# the daemon boots: one model (the URL-mode cap, #81), and no
+		# spawn-mode path entries — those name guild-bundle layout this
+		# install does not have.
+		[ "$(printf '%s\n' "$MODELS_BLOCK" | grep -c '"id":')" -le 1 ] ||
+			die "$ENGINE_JSON carries more than one model — attach mode serves exactly one for now (#81 lifts the cap); trim the block to one model"
+		case $MODELS_BLOCK in
+		*'"path"'* | *'"port"'* | *'"source"'*)
+			die "$ENGINE_JSON's models name local paths or ports — that is guild-built mode's shape; attach mode wants your engine's model ids"
+			;;
+		esac
+		;;
 	esac
+elif [ -f "$ENGINE_JSON" ] && grep -q '"url":' "$ENGINE_JSON"; then
+	die "$ENGINE_JSON is attach mode (a url key) — re-run with --engine-url to keep attaching; the bundle install would rewrite it into a config its models cannot boot"
 fi
 
 info "verified: signature + checksums pass — installing"
@@ -401,17 +443,10 @@ $SUDO mkdir -p "$INSTALL_ROOT/usr/local/bin" "$INSTALL_ROOT$ETC_DIR" \
 # points at the new one; a half-updated disk never names two live
 # engines). The engines directory is entirely the release channel's
 # product — the member's models live in models/ — so a clean
-# replace never discards member state.
+# replace never discards member state. Attach mode installs no
+# bundle: the engines directory stays the release channel's product,
+# and nothing in it names a live engine.
 if [ "$ENGINE_MODE" = bundle ]; then
-	# Swap the bundle: the new build directory is REPLACED, not merged
-	# (tar over an existing dir would leave stale members of an older
-	# layout beside the new ones — exactly what happens when this
-	# installer's own layout change lands on an existing b<build> dir),
-	# then the older build directories go away (the new engine.json
-	# points at the new one; a half-updated disk never names two live
-	# engines). The engines directory is entirely the release channel's
-	# product — the member's models live in models/ — so a clean
-	# replace never discards member state.
 	$SUDO rm -rf "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND-b$ENGINE_BUILD"
 	$SUDO tar -xzf "$tmp/$ENGINE_FILE" -C "$INSTALL_ROOT$STATE_DIR/engines"
 	for old in "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND"-b*; do

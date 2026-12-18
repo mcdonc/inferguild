@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -451,6 +452,47 @@ func TestFetchFetchesThenVerifies(t *testing.T) {
 	}
 	if _, _, ok := store.Verified("m"); ok {
 		t.Fatal("fetched bytes that fail the manifest hash verified anyway")
+	}
+}
+
+// TestAttachedModelRefusesWithoutFetching pins attach mode's gate
+// (#80): a path-less URL-mode model has no local artifact, so the
+// catalog pass refuses it — never advertised, never job-resolvable,
+// and never a fetch (the fetcher would land in whatever an empty
+// destination resolves to). The assurance ladder (#79) is the
+// model's only path out.
+func TestAttachedModelRefusesWithoutFetching(t *testing.T) {
+	f := newFixture(t)
+	fetched := 0
+	store, err := verify.New(verify.Config{
+		KeyPath: filepath.Join(f.dir, "guild.pub"),
+		Build:   0,
+		Models:  []verify.ModelLoc{{ID: "mock-8b-q4", Attached: true}},
+		Fetch: func(url, dest string) error {
+			fetched++
+			return fmt.Errorf("attach mode must never fetch: %s -> %s", url, dest)
+		},
+		Hash: f.hashes.hash,
+		Log:  discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("verify.New: %v", err)
+	}
+	signed := f.mustSign(1, f.entries)
+	passes := store.Passes()
+	if err := store.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err != nil {
+		t.Fatalf("SetCatalog: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if !store.WaitPass(ctx, passes) {
+		t.Fatal("the verification pass never landed")
+	}
+	if _, _, ok := store.Verified("mock-8b-q4"); ok {
+		t.Error("an attached model verified with no local artifact — the gate is not fail-closed")
+	}
+	if fetched != 0 {
+		t.Errorf("the verifier fetched %d shard(s) for an attached model — attach mode must never fetch", fetched)
 	}
 }
 

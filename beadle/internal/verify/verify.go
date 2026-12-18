@@ -70,13 +70,17 @@ const (
 //   - Source (external-engine lane) names a local file that stands
 //     in for the manifest URL — the mock engine serves no weights,
 //     so the dev lane hands the hasher a real local file instead.
-//     The hash binds that file, not whatever weights the external
-//     engine actually holds in memory — dev-lane honesty, not a
-//     production guarantee. Single-file manifests only.
+//   - Attached (URL mode) marks a model whose weights live inside
+//     the member's own engine: no local artifact exists, so nothing
+//     is fetched or hashed. Such a model is refused per catalog
+//     pass — fail-closed, never advertised — until the assurance
+//     ladder (#79) gives attached models a verification path.
+//     Single-file manifests only.
 type ModelLoc struct {
-	ID     string
-	Base   string // spawn mode: the weights path config names (dir anchor)
-	Source string // external-engine lane: the local file hashed in place
+	ID       string
+	Base     string // spawn mode: the weights path config names (dir anchor)
+	Source   string // external-engine lane: the local file hashed in place
+	Attached bool   // URL mode: the engine holds the weights; nothing local to hash
 }
 
 // Config tunes a Store. KeyPath is required — a beadle that cannot
@@ -345,6 +349,9 @@ func (s *Store) apply(job catalogJob) {
 // graceful refusal (§4: old engine + new quant = never advertised,
 // never a crash).
 func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (verification, error) {
+	if loc.Attached {
+		return verification{}, fmt.Errorf("attach mode: the engine holds the weights and there is no local artifact to hash — the assurance ladder (#79) is the path to an advertisement")
+	}
 	entry, ok := entries[loc.ID]
 	if !ok {
 		return verification{}, fmt.Errorf("no catalog entry")

@@ -157,14 +157,20 @@ cp "$tmp/keep.tar.gz" "$rel/llama-engine-cpu-b$build.tar.gz"
 echo "release-lane: attach mode — the beadle points at an engine the member runs" >&2
 att="$tmp/root-attach"
 BEADLE_INSTALL_ROOT="$att" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
-  --model qwen3-32b --model gpt-oss-20b "http://$addr" &> "$tmp/attach.log" ||
+  --model qwen3-32b "http://$addr" &> "$tmp/attach.log" ||
   fail "the attach install failed: $(cat "$tmp/attach.log")"
 grep -q "attach to your engine at http://127.0.0.1:8000" "$tmp/attach.log" \
   || fail "the attach install did not name the attach path: $(cat "$tmp/attach.log")"
 test ! -e "$att/var/lib/inferguild/engines" || fail "attach mode installed a bundle"
-jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached engine" and (.models | length) == 2 and .models[0].id == "qwen3-32b" and ((.command // []) | length) == 0' \
+jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached engine" and (.models | length) == 1 and .models[0].id == "qwen3-32b" and ((.command // []) | length) == 0' \
   "$att/var/lib/inferguild/engine.json" > /dev/null \
   || fail "the attach engine config is wrong: $(cat "$att/var/lib/inferguild/engine.json")"
+echo "release-lane: attach mode refuses a second model (the URL-mode cap, #81)" >&2
+if BEADLE_INSTALL_ROOT="$tmp/root-attach2" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
+    --model qwen3-32b --model gpt-oss-20b "http://$addr" &> "$tmp/attach-cap.log"; then
+  fail "the installer accepted two --model flags"
+fi
+grep -q "exactly one model" "$tmp/attach-cap.log" || fail "the cap refusal did not name the cap: $(cat "$tmp/attach-cap.log")"
 
 echo "release-lane: the installed beadle dials — the unit's ExecStart, run under the test root" >&2
 # The unit's ExecStart is exactly this command with unprefixed

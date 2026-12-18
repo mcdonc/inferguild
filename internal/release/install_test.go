@@ -265,7 +265,7 @@ func TestInstallerAttachesToTheMembersEngine(t *testing.T) {
 
 	code, out := runInstaller(t, srv.URL, root, "", "--yes",
 		"--engine-url", "http://127.0.0.1:8000/",
-		"--model", "qwen3-32b", "--model", "gpt-oss-20b")
+		"--model", "qwen3-32b")
 	if code != 0 {
 		t.Fatalf("exit = %d\n%s", code, out)
 	}
@@ -312,8 +312,8 @@ func TestInstallerAttachesToTheMembersEngine(t *testing.T) {
 	if cfg.Identity != "attached engine" {
 		t.Errorf("identity = %q, want the default", cfg.Identity)
 	}
-	if len(cfg.Models) != 2 {
-		t.Fatalf("models = %v, want the two --model ids", cfg.Models)
+	if len(cfg.Models) != 1 {
+		t.Fatalf("models = %v, want the one --model id (the URL-mode cap, #81)", cfg.Models)
 	}
 	var first struct {
 		ID string `json:"id"`
@@ -382,6 +382,9 @@ func TestInstallerAttachKeepsExistingModels(t *testing.T) {
 	if len(cfg.Models) != 1 {
 		t.Errorf("models = %v, want the existing config's kept", cfg.Models)
 	}
+	if !strings.Contains(string(raw), `"parallel": 4`) {
+		t.Errorf("kept model lost its extra fields:\n%s", raw)
+	}
 }
 
 // TestInstallerAttachRequiresAModel pins the fail-closed fresh
@@ -425,6 +428,74 @@ func TestInstallerModelNeedsAttachURL(t *testing.T) {
 		t.Errorf("refusal does not name --engine-url:\n%s", out)
 	}
 	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+}
+
+// TestInstallerAttachCapsAtOneModel pins the cap at the installer:
+// URL mode serves one model (#81 lifts it), so a second --model is a
+// refusal, not a config the daemon would reject at boot.
+func TestInstallerAttachCapsAtOneModel(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b", "--model", "gpt-oss-20b")
+	if code == 0 {
+		t.Fatalf("a second --model installed anyway:\n%s", out)
+	}
+	if !strings.Contains(out, "exactly one model") {
+		t.Errorf("refusal does not name the cap:\n%s", out)
+	}
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+}
+
+// TestInstallerBundleRefusesAttachConfig pins the crossing in the
+// other direction (#80): a bundle install over an attach config
+// would rewrite it into a command-mode config whose kept models
+// cannot boot — the plain installer refuses instead.
+func TestInstallerBundleRefusesAttachConfig(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "var", "lib", "inferguild")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := `{
+  "identity": "attached engine",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "qwen3-32b"}
+  ]
+}
+`
+	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes")
+	if code == 0 {
+		t.Fatalf("a bundle install over an attach config succeeded:\n%s", out)
+	}
+	if !strings.Contains(out, "attach mode") {
+		t.Errorf("refusal does not name attach mode:\n%s", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != existing {
+		t.Error("the refusal disturbed the member's config")
+	}
 }
 
 // TestInstallerRefusesTamperedArtifact is the acceptance pin: a
