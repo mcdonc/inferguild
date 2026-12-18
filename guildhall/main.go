@@ -26,7 +26,13 @@
 // surface authenticates Bearer member keys (a separate keys file,
 // hashes only on disk, minted and revoked by the operator CLI
 // "guildhall key"), the /node dial keeps its node tokens (#20), and
-// -tls-cert/-tls-key serve https/wss from one listener. The
+// -tls-cert/-tls-key serve https/wss from one listener.
+// #54 makes the guildhall the release channel: -release-dir names a
+// CI-staged, guild-key-signed bundle set (beadle tarballs per
+// platform, engine bundles per backend, signed SHA256SUMS) that is
+// verified whole at boot and served at stable URLs (/release/<file>
+// and /release/manifest.json), with the beadle.sh installer served
+// at /beadle.sh carrying the hall's own URL. The
 // beadle's verify-before-load is a later subissue. See issue #1, the
 // phase-0 checklist.
 package main
@@ -55,6 +61,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/release"
 )
 
 // version is stamped at build time by the Makefile via
@@ -88,7 +95,8 @@ func main() {
 	tlsKeyPath := flag.String("tls-key", "", "path to the TLS private key (PEM)")
 	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33), spend entries (#34), and plausibility verdicts (#36))")
 	catalogPath := flag.String("catalog", "", "path to the founder-curated catalog file (JSON: version + model manifests, PROTOCOL.md §4; loaded, signed, and published to nodes as catalog.update — a model with a manifest entry is priced and banded by it)")
-	catalogKeyPath := flag.String("catalog-key", "", "path to the guild's ed25519 signing key (PKCS#8 PEM, owner-only 0600; signs the catalog — mint one with 'guildhall catalog keygen')")
+	catalogKeyPath := flag.String("catalog-key", "", "path to the guild's ed25519 signing key (PKCS#8 PEM, owner-only 0600; signs the catalog — mint one with 'guildhall catalog keygen'; with -release-dir, the same key also verifies the release set — one guild key, one trust root)")
+	releaseDir := flag.String("release-dir", "", "path to the CI-staged release dir (beadle + engine bundles, signed SHA256SUMS, staged public key; enables the release channel: /beadle.sh and /release/<file> at stable URLs) — needs -catalog-key, the key whose signature the set must carry")
 	rate := flag.Int64("rate", 1, "groats per 1,000 tokens — the default rate for every model (0: the guild is free, rows but no entries; per-model rates arrive with the Book of Rates)")
 	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the moot's number, curated by the founder in phase 0; ≤ 0")
 	maxTokens := flag.Int("max-tokens", 2048, "worst-case tokens a request that omits max_tokens is priced at in the floor check")
@@ -101,33 +109,48 @@ func main() {
 		fmt.Println("guildhall", version)
 		return
 	}
-	if err := validateBillingFlags(*floor, *rate, int64(*maxTokens), *maxTokS); err != nil {
+	if err := validateBootFlags(*tokensPath, *auth, *memberKeysPath, *catalogPath, *catalogKeyPath, *releaseDir, *tlsCert, *tlsKeyPath,
+		*floor, *rate, int64(*maxTokens), *maxTokS); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
-		os.Exit(2)
-	}
-	if *tokensPath == "" {
-		fmt.Fprintln(os.Stderr, "guildhall: -tokens is required (phase-0 manual minting or linking target, PROTOCOL.md §2)")
-		os.Exit(2)
-	}
-	if *auth && *memberKeysPath == "" {
-		fmt.Fprintln(os.Stderr, "guildhall: -auth is on but -member-keys names no store — mint a key ('guildhall key issue --member <name>') or pass -auth=false for the dev loop")
-		os.Exit(2)
-	}
-	if (*catalogPath == "") != (*catalogKeyPath == "") {
-		fmt.Fprintln(os.Stderr, "guildhall: -catalog and -catalog-key name the pair (the file the founder curates, the key that signs it) — give both or neither")
-		os.Exit(2)
-	}
-	if (*tlsCert == "") != (*tlsKeyPath == "") {
-		fmt.Fprintln(os.Stderr, "guildhall: -tls-cert and -tls-key name the pair (the chain the listener serves, the key that unlocks it) — give both or neither")
 		os.Exit(2)
 	}
 	os.Exit(runServer(serverCfg{
 		addr: *addr, tokensPath: *tokensPath, ledgerPath: *ledgerPath,
 		catalogPath: *catalogPath, catalogKeyPath: *catalogKeyPath,
-		rate: *rate, floor: *floor, maxTokens: int64(*maxTokens), maxTokS: *maxTokS,
+		releaseDir: *releaseDir,
+		rate:       *rate, floor: *floor, maxTokens: int64(*maxTokens), maxTokS: *maxTokS,
 		linkBase: *linkBase, auth: *auth, memberKeysPath: *memberKeysPath,
 		tlsCert: *tlsCert, tlsKeyPath: *tlsKeyPath,
 	}))
+}
+
+// validateBootFlags refuses the boot misconfigurations no flag
+// combination can mean: the billing gates (validateBillingFlags),
+// the stores a mode needs, and the pairs a feature needs — a catalog
+// without its key, a TLS listener without its key, and a release dir
+// without the guild key that must have signed what it serves. The
+// key alone (no catalog) is valid: the release channel needs it too.
+func validateBootFlags(tokensPath string, auth bool, memberKeysPath, catalogPath, catalogKeyPath, releaseDir, tlsCert, tlsKeyPath string,
+	floor, rate, maxTokens int64, maxTokS float64) error {
+	if err := validateBillingFlags(floor, rate, maxTokens, maxTokS); err != nil {
+		return err
+	}
+	if tokensPath == "" {
+		return fmt.Errorf("-tokens is required (phase-0 manual minting or linking target, PROTOCOL.md §2)")
+	}
+	if auth && memberKeysPath == "" {
+		return fmt.Errorf("-auth is on but -member-keys names no store — mint a key ('guildhall key issue --member <name>') or pass -auth=false for the dev loop")
+	}
+	if catalogPath != "" && catalogKeyPath == "" {
+		return fmt.Errorf("-catalog needs -catalog-key (the founder curates the file, the key signs it)")
+	}
+	if (tlsCert == "") != (tlsKeyPath == "") {
+		return fmt.Errorf("-tls-cert and -tls-key name the pair (the chain the listener serves, the key that unlocks it) — give both or neither")
+	}
+	if releaseDir != "" && catalogKeyPath == "" {
+		return fmt.Errorf("-release-dir needs -catalog-key — the same guild key that signs the catalog must have signed the release set (one guild key, one trust root)")
+	}
+	return nil
 }
 
 // serverCfg is the resolved command line — the values runServer
@@ -138,6 +161,7 @@ type serverCfg struct {
 	ledgerPath     string
 	catalogPath    string
 	catalogKeyPath string
+	releaseDir     string
 	linkBase       string
 	auth           bool
 	memberKeysPath string
@@ -222,18 +246,28 @@ func runServer(cfg serverCfg) int {
 		RateDefault: cfg.rate, FloorDefault: cfg.floor, MaxTokens: cfg.maxTokens,
 		BandDefault: cfg.maxTokS,
 	}
-	if cat != nil {
-		billing.Catalog = cat
-	}
+	billing.Catalog = relayCatalogOf(cat)
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
 		Billing: billing, Identify: identifyOf(keys, led, log)})
 	warnFreeGuildhall(cfg.auth, led)
+
+	// The release channel (#54): opened after the catalog — the same
+	// guild key verifies both — and before the listener mounts its
+	// routes. Open verifies the whole set (signature, hashes, the
+	// staged public half); a set that cannot prove itself refuses the
+	// boot, exactly like a bad catalog file does.
+	rel, err := openRelease(cfg, log)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		return 1
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
 	mux.Handle("/v1/chat/completions", r.Handler())
 	mux.Handle("/v1/models", r.ModelsHandler())
+	mountReleaseChannel(mux, rel, base, log)
 	srv := &http.Server{Handler: mux}
 
 	errCh := make(chan error, 1)
@@ -246,8 +280,8 @@ func runServer(cfg serverCfg) int {
 		if keys != nil {
 			authMode = "member keys: " + cfg.memberKeysPath
 		}
-		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node%s, /v1/chat/completions and /v1/models (%s) (tokens: %s, auth: %s); link approvals at POST %s/link/<code>/approve\n",
-			version, ln.Addr(), ws, scheme, cfg.tokensPath, authMode, base)
+		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node%s, /v1/chat/completions and /v1/models (%s) (tokens: %s, auth: %s); link approvals at POST %s/link/<code>/approve%s\n",
+			version, ln.Addr(), ws, scheme, cfg.tokensPath, authMode, base, releaseNote(rel))
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)
 			return
@@ -283,6 +317,66 @@ func runServer(cfg serverCfg) int {
 		return 1
 	}
 	return 0
+}
+
+// mountReleaseChannel registers #54's stable URLs on the
+// guildhall's mux: the installer at /beadle.sh — stamped with the
+// hall's own base, so the piped install needs no argument — and the
+// verified set under /release/. rel nil (no -release-dir) registers
+// nothing: the channel's absence is the valid dev shape. A base that
+// fails the stamp guard is never injected: the operator hears a boot
+// warning, and the served script demands an explicit URL instead.
+func mountReleaseChannel(mux *http.ServeMux, rel *release.Channel, base string, log *slog.Logger) {
+	if rel == nil {
+		return
+	}
+	origin := base
+	if !release.SafeOrigin(origin) {
+		log.Warn("release channel: the base URL is not stampable — /beadle.sh will demand an explicit URL",
+			"base", origin)
+		origin = ""
+	}
+	mux.Handle("/release/{file}", rel.Handler())
+	mux.Handle("/beadle.sh", rel.InstallerHandler(origin))
+}
+
+// relayCatalogOf wraps a *catalog.Service as the relay's Catalog
+// without the nil-interface trap (catalogOf's hub-side twin): a nil
+// pointer in a non-nil interface would have the relay pricing
+// against a dead service.
+func relayCatalogOf(cat *catalog.Service) relay.Catalog {
+	if cat == nil {
+		return nil
+	}
+	return cat
+}
+
+// openRelease opens the release channel (#54) when -release-dir
+// names one, and returns nil,nil when it does not — a guildhall
+// without a release dir serves no /beadle.sh and no /release/, and
+// that is the valid shape for a dev or memberless deployment. The
+// key is the catalog key: the same guild key that signs the catalog
+// must have signed the release set, so a mismatched or missing key
+// fails the boot here, before the channel could serve a byte.
+func openRelease(cfg serverCfg, log *slog.Logger) (*release.Channel, error) {
+	if cfg.releaseDir == "" {
+		return nil, nil
+	}
+	ch, err := release.Open(release.Config{Dir: cfg.releaseDir, KeyPath: cfg.catalogKeyPath})
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(os.Stderr, "guildhall: release channel open: %s (serving /beadle.sh and /release/<file>; the set is verified against the guild key at boot)\n", cfg.releaseDir)
+	return ch, nil
+}
+
+// releaseNote is the boot line's release-channel segment: the
+// installer's URL when the channel is open, nothing when not.
+func releaseNote(rel *release.Channel) string {
+	if rel == nil {
+		return ""
+	}
+	return "; release channel at GET /beadle.sh and /release/<file>"
 }
 
 // warnFreeGuildhall says the one line an authed ledgerless guildhall

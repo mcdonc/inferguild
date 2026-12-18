@@ -583,7 +583,8 @@ func (f engineFile) PauseDrain() time.Duration {
 // loadEngineConfig reads and sanity-checks the engine config — the
 // misconfigurations an operator should hear about at startup, not
 // mid-dial: a missing identity, neither engine mode, both at once,
-// no models.
+// no models (url mode; the installer's fresh spawn-mode config may
+// carry none until models are provisioned, #54).
 func loadEngineConfig(path string) (engineFile, error) {
 	var cfg engineFile
 	b, err := os.ReadFile(path)
@@ -600,7 +601,7 @@ func loadEngineConfig(path string) (engineFile, error) {
 		return cfg, fmt.Errorf("engine config %s: neither url nor command", path)
 	case cfg.URL != "" && len(cfg.Command) > 0:
 		return cfg, fmt.Errorf("engine config %s: url and command are mutually exclusive", path)
-	case len(cfg.Models) == 0:
+	case cfg.URL != "" && len(cfg.Models) == 0:
 		return cfg, fmt.Errorf("engine config %s: no models", path)
 	}
 	for i, m := range cfg.Models {

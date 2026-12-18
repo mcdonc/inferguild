@@ -352,6 +352,31 @@ func TestConfigErrors(t *testing.T) {
 	}
 }
 
+// TestSpawnModeWithoutModelsIsOnline pins the installer's fresh
+// shape (#54): a spawn-mode config with no models boots and reaches
+// active — the node is online with an engine and nothing to serve
+// until models are provisioned. Active-with-empty-capacity is
+// deliberate, not an oversight: nothing configured means nothing to
+// benchmark (no bench to fail) and no routing target (the relay
+// dispatches by advertised model), so "unhealthy" would be a lie.
+func TestSpawnModeWithoutModelsIsOnline(t *testing.T) {
+	s := engine.New(engine.Config{
+		Identity: "llama.cpp b13368",
+		Command:  []string{"/bin/llama-server"},
+		Models:   nil,
+		GPUProbe: testProbe,
+		Verifier: newStubVerifier(),
+	})
+	stop := runSupervisor(t, s)
+	poll(t, "active without models", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+	if c := s.Capacity(); len(c.Models) != 0 {
+		t.Errorf("capacity models = %+v, want none", c.Models)
+	}
+	stop()
+}
+
 // TestChangesPokedOnStateFlip pins the notification wire: every
 // state transition makes a Changes token readable — the signal main
 // forwards to the dialer's out-of-band advertisement.

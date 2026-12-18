@@ -411,7 +411,10 @@ jobs:
     # Only after every verify job passed: sign the verified artifacts
     # with the guild key and attach them to the per-pin release. The
     # signature is verified against the committed public key inside
-    # engine-sign.sh — an unverifyable set fails the job.
+    # engine-sign.sh — an unverifyable set fails the job. The beadle
+    # binaries (#54) are staged here too, before the signing, so the
+    # release set is one self-verifying whole: engines, beadles, one
+    # SHA256SUMS, one signature.
     needs: [verify-linux, verify-cuda, verify-macos]
     permissions:
       contents: write # attaches artifacts to a release
@@ -420,11 +423,35 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
+      # The Go toolchain is nix-provisioned like everything else in
+      # this lane (.#go, flake output) — no host toolchain, same
+      # pinned nixpkgs as the engine matrix.
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
       - name: Download the verified archives
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
           merge-multiple: true
+
+      # The beadle binaries the release channel serves (#54): one
+      # tarball per GOOS/GOARCH, member name `beadle`, version-stamped
+      # like the Makefile stamps them. engine-sign.sh covers them —
+      # its set is every *.tar.gz in the dir.
+      - name: Build the beadle binaries for every served platform
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          go=$(nix build --no-link --print-out-paths .#go --accept-flake-config)/bin/go
+          version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
+          for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            goos=${platform%/*}; goarch=${platform#*/}
+            tmp=$(mktemp -d)
+            CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch "$go" build -trimpath \
+              -ldflags "-X main.version=$version" -o "$tmp/beadle" ./beadle
+            tar czf "release/beadle-$goos-$goarch.tar.gz" -C "$tmp" beadle
+          done
+          printf '%s\n' "$version" > release/beadle.version
 
       - name: Stage, sign, and verify the artifact set
         env:
@@ -439,7 +466,7 @@ jobs:
           find artifacts -name '*.tar.gz' -exec cp {} release/ \;
           cp engines/version.json release/
           cp keys/guild-engine-signing.pub release/
-          test "$(ls release/*.tar.gz | wc -l)" -eq 4
+          test "$(ls release/*.tar.gz | wc -l)" -eq 8
 
           ./scripts/engine-sign.sh release
           ls -la release/

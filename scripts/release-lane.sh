@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# release lane — the release channel's end-to-end story against the
+# real binaries (issue #54): a release set staged and signed the way
+# CI stages and signs it (engine-sign.sh, openssl, the guild key),
+# the guildhall serving it from -release-dir, the beadle.sh installer
+# running against it under BEADLE_INSTALL_ROOT, and the installed
+# beadle dialing, requesting a link, and being approved — the unit's
+# own ExecStart line, run directly with the test root prefixed.
+#
+# Pinned here: every served artifact matches the signed SHA256SUMS
+# (fetch, then sha256sum -c), the installer refuses a tampered
+# artifact with nothing installed, a guildhall refuses to boot on a
+# tampered dir, -release-dir demands -catalog-key, and the manifest
+# advertises the staged bundle set.
+#
+# The engine bundle here is a stub: the lane proves the channel
+# (serving, verification, install, dial), not the engine — the real
+# per-backend bundles are the engines lane's product (issue #19).
+#
+# Requires the devenv shell: the Go toolchain is nix-provisioned.
+set -euo pipefail
+if [ -z "${DEVENV_ROOT:-}" ]; then
+  echo "release-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- release-lane)" >&2
+  exit 127
+fi
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+tmp=$(mktemp -d)
+cleanup() {
+	rm -rf "$tmp"
+	kill "${me:-}" "${gh:-}" "${gh2:-}" "${bd:-}" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
+build=$(jq -r .llama_cpp.build engines/version.json)
+addr=127.0.0.1:8094
+
+fail() { echo "release-lane: FAIL: $*" >&2; exit 1; }
+
+echo "release-lane: building the stamped binaries" >&2
+go build -ldflags "-X main.version=$version" -o "$tmp/guildhall" ./guildhall
+go build -ldflags "-X main.version=$version" -o "$tmp/beadle" ./beadle
+
+echo "release-lane: staging the release set (beadle per platform, engine bundle, version map)" >&2
+rel="$tmp/release"
+mkdir -p "$rel"
+for platform in linux/amd64 linux/arm64; do
+  goos=${platform%/*}
+  goarch=${platform#*/}
+  pack="$tmp/pack-$goos-$goarch"
+  mkdir -p "$pack"
+  CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
+    go build -trimpath -ldflags "-X main.version=$version" -o "$pack/beadle" ./beadle
+  tar czf "$rel/beadle-$goos-$goarch.tar.gz" -C "$pack" beadle
+done
+printf '%s\n' "$version" > "$rel/beadle.version"
+cp engines/version.json "$rel/version.json"
+
+# The engine bundle fixture, laid out exactly like the real archive
+# (nix/engines.nix): <backend>-b<build>/llama-server.
+pack="$tmp/pack-engine/cpu-b$build"
+mkdir -p "$pack"
+printf '#!/bin/sh\nexit 0\n' > "$pack/llama-server"
+chmod +x "$pack/llama-server"
+tar czf "$rel/llama-engine-cpu-b$build.tar.gz" -C "$tmp/pack-engine" "cpu-b$build"
+
+echo "release-lane: signing the set with the guild key (engine-sign.sh, the production path)" >&2
+"$tmp/guildhall" catalog keygen -o "$tmp/key.pem" > "$rel/guild-engine-signing.pub" 2>/dev/null
+ENGINE_SIGNING_KEY="$tmp/key.pem" ENGINE_SIGNING_PUB="$rel/guild-engine-signing.pub" \
+  ./scripts/engine-sign.sh "$rel"
+
+echo "release-lane: booting the guildhall as the release channel" >&2
+echo '{}' > "$tmp/tokens.json"
+"$tmp/guildhall" -addr "$addr" -auth=false -tokens "$tmp/tokens.json" \
+  -release-dir "$rel" -catalog-key "$tmp/key.pem" &> "$tmp/guildhall.log" &
+gh=$!
+up=""
+for _ in $(seq 1 100); do
+  grep -q "listening" "$tmp/guildhall.log" && up=1 && break
+  sleep 0.1
+done
+[ -n "$up" ] || fail "the guildhall never came up: $(cat "$tmp/guildhall.log")"
+grep -q "release channel open" "$tmp/guildhall.log" || fail "no release-channel boot line: $(cat "$tmp/guildhall.log")"
+
+echo "release-lane: the installer's URL is stamped into the served script" >&2
+script="$tmp/beadle.sh"
+curl -fsSL "http://$addr/beadle.sh" -o "$script"
+grep -q "__GUILDHALL_URL__" "$script" && fail "the served script still carries the placeholder"
+grep -q "http://$addr" "$script" || fail "the served script does not carry the hall's URL"
+
+echo "release-lane: every served artifact matches the signed SHA256SUMS" >&2
+dl="$tmp/dl"
+mkdir -p "$dl"
+for f in "$rel"/*; do
+  curl -fsSL "http://$addr/release/$(basename "$f")" -o "$dl/$(basename "$f")"
+done
+( cd "$dl" && sha256sum -c SHA256SUMS > /dev/null ) || fail "served artifacts do not match the signed sums"
+
+echo "release-lane: the manifest advertises the staged bundle set" >&2
+curl -fsSL "http://$addr/release/manifest.json" | jq -e \
+  --arg v "$version" --argjson b "$build" \
+  '.beadle.version == $v
+   and (.beadle.platforms | map(.os + "/" + .arch) | sort) == ["linux/amd64", "linux/arm64"]
+   and .engines.build == $b
+   and (.engines.backends | map(.backend)) == ["cpu"]' \
+  > /dev/null || fail "manifest does not advertise the staged set"
+
+echo "release-lane: -release-dir without -catalog-key is refused" >&2
+if "$tmp/guildhall" -addr 127.0.0.1:8095 -auth=false -tokens "$tmp/tokens.json" \
+    -release-dir "$rel" 2> "$tmp/nogate.log"; then
+  fail "the guildhall booted with -release-dir but no -catalog-key"
+fi
+grep -q "needs -catalog-key" "$tmp/nogate.log" || fail "the pairing gate's message is missing: $(cat "$tmp/nogate.log")"
+
+echo "release-lane: a tampered release dir refuses the boot" >&2
+bad="$tmp/bad-release"
+cp -r "$rel" "$bad"
+printf 'x' >> "$bad/llama-engine-cpu-b$build.tar.gz"
+"$tmp/guildhall" -addr 127.0.0.1:8096 -auth=false -tokens "$tmp/tokens.json" \
+  -release-dir "$bad" -catalog-key "$tmp/key.pem" &> "$tmp/tampered.log" &
+gh2=$!
+sleep 1
+kill -0 "$gh2" 2>/dev/null && fail "the guildhall booted on a tampered dir"
+grep -q "sha256 mismatch" "$tmp/tampered.log" || fail "the tampered boot did not name the mismatch: $(cat "$tmp/tampered.log")"
+
+echo "release-lane: running the installer under the test root" >&2
+inst="$tmp/root"
+BEADLE_INSTALL_ROOT="$inst" sh "$script" --yes "http://$addr" &> "$tmp/install.log" ||
+  fail "the installer failed: $(cat "$tmp/install.log")"
+grep -q "verified: signature + checksums pass" "$tmp/install.log" || fail "no verification line: $(cat "$tmp/install.log")"
+test -x "$inst/usr/local/bin/inferguild-beadle" || fail "the beadle binary did not install"
+test -f "$inst/var/lib/inferguild/engines/cpu-b$build/llama-server" || fail "the engine bundle did not extract"
+grep -q "User=inferguild-beadle" "$inst/etc/systemd/system/inferguild-beadle.service" \
+  || fail "the unit does not name the dedicated user"
+
+echo "release-lane: a tampered artifact refuses the install, touching nothing" >&2
+cp "$rel/llama-engine-cpu-b$build.tar.gz" "$tmp/keep.tar.gz"
+printf 'x' >> "$rel/llama-engine-cpu-b$build.tar.gz"
+if BEADLE_INSTALL_ROOT="$tmp/root2" sh "$script" --yes "http://$addr" &> "$tmp/tamper-install.log"; then
+  fail "the installer accepted a tampered artifact"
+fi
+grep -q "checksum does not match" "$tmp/tamper-install.log" \
+  || fail "the installer did not name the checksum refusal: $(cat "$tmp/tamper-install.log")"
+test -f "$inst/usr/local/bin/inferguild-beadle" || fail "the refusal disturbed the earlier install"
+cp "$tmp/keep.tar.gz" "$rel/llama-engine-cpu-b$build.tar.gz"
+
+echo "release-lane: the installed beadle dials — the unit's ExecStart, run under the test root" >&2
+# The unit's ExecStart is exactly this command with unprefixed
+# paths; under the test root the same line runs against the staged
+# install (the systemd-enable path itself is exercised on a real
+# member machine, not in this lane).
+exec_line=$(sed -n 's/^ExecStart=//p' "$inst/etc/systemd/system/inferguild-beadle.service")
+exec_line=$(printf '%s' "$exec_line" | sed \
+  -e "s|/usr/local/bin|$inst/usr/local/bin|g" \
+  -e "s|/var/lib/inferguild|$inst/var/lib/inferguild|g" \
+  -e "s|/etc/inferguild|$inst/etc/inferguild|g")
+eval "$exec_line" &> "$tmp/beadle.log" &
+bd=$!
+code=""
+for _ in $(seq 1 200); do
+  code=$(grep -m1 -oE 'code [A-Z0-9-]+' "$tmp/beadle.log" 2>/dev/null | cut -d' ' -f2 || true)
+  [ -n "$code" ] && break
+  sleep 0.1
+done
+[ -n "$code" ] || fail "the installed beadle never requested a link: $(cat "$tmp/beadle.log")"
+echo "release-lane: approving the machine (code $code) as member demo" >&2
+"$tmp/guildhall" link approve "$code" --member demo --addr "$addr" > /dev/null
+ok=""
+for _ in $(seq 1 200); do
+  grep -q "guildhall connected" "$tmp/beadle.log" && ok=1 && break
+  sleep 0.1
+done
+[ -n "$ok" ] || fail "the installed beadle never authenticated after the grant: $(cat "$tmp/beadle.log" "$tmp/guildhall.log")"
+
+echo "release-lane: install, verify, serve, dial — the release channel works end to end" >&2
