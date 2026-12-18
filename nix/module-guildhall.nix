@@ -350,8 +350,8 @@ in
         message = "services.guildhall: backup.keep must be at least one — retention never deletes the only copy.";
       }
       {
-        assertion = cfg.backup.enable -> builtins.match "([[:digit:]]+(ns|us|ms|s|m|h))+" cfg.backup.interval != null;
-        message = ''services.guildhall: backup.interval must be a Go duration with units ("24h", "30m") — a unit-less or unparseable string exits 2 at boot.'';
+        assertion = cfg.backup.enable -> builtins.match "([[:digit:]]+(\\.[[:digit:]]+)?(ns|us|ms|s|m|h))+" cfg.backup.interval != null;
+        message = ''services.guildhall: backup.interval must be a Go duration with units ("24h", "1.5h", "30m") — a unit-less or unparseable string exits 2 at boot, and so does any value under the server's one-minute floor.'';
       }
     ];
 
