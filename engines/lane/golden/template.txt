@@ -1,0 +1,5 @@
+<|im_start|>system
+You are a storyteller.<|im_end|>
+<|im_start|>user
+Say OK.<|im_end|>
+<|im_start|>assistant
