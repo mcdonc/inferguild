@@ -178,21 +178,11 @@ fetch_to beadle.version beadle.version
 BEADLE_VER=$(head -n1 "$tmp/beadle.version")
 
 # The installed version, when there is one — the update story.
-OLD_VER=""
-if [ -x "$INSTALL_ROOT$BIN" ]; then
-	OLD_VER=$("$INSTALL_ROOT$BIN" -version 2>/dev/null | awk '{print $2}') || OLD_VER=""
-fi
-
-# ---------------------------------------------------------------- plan
-if [ -n "$OLD_VER" ]; then
-	info "updating: beadle $OLD_VER -> ${BEADLE_VER:-current set} on Linux/$GOARCH"
-else
-	info "installing: beadle ${BEADLE_VER:-current set} on Linux/$GOARCH"
-fi
-info "engine: $ENGINE_BACKEND bundle, llama.cpp b$ENGINE_BUILD (detected on this machine)"
+# Read only after verification passes (below): a pre-existing binary
+# is executed only once the download is proven to be the guild's.
 
 MODE="system service ($SERVICE, enabled at boot)"
-[ "$NO_SERVICE" = 1 ] && MODE="files only (--no-service: systemd untouched)"
+[ "$NO_SERVICE" = 1 ] && MODE="files only (--no-service: no unit staged, no service)"
 [ -n "$INSTALL_ROOT" ] && MODE="files only (BEADLE_INSTALL_ROOT: no user, no systemd)"
 
 info "this will:"
@@ -202,7 +192,7 @@ info "  3. install the $ENGINE_BACKEND engine bundle to $STATE_DIR/engines/"
 info "  4. pin the guild's public key at $ETC_DIR/guild.pub"
 info "  5. write $STATE_DIR/engine.json (an existing one keeps its models)"
 info "  6. set it up as a $MODE"
-info "the beadle dials out only (like a browser) — it never opens a port; the guild's work pauses when yours needs the GPU (beadle pause)"
+info "the beadle dials out only (like a browser) — it never opens a port; the guild's work pauses when yours needs the GPU (inferguild-beadle pause)"
 
 if [ "$ASSUME_YES" != 1 ]; then
 	# stdin is the script itself under `curl | sh` — the answer must
@@ -238,13 +228,50 @@ for f in "$ENGINE_FILE" "$BEADLE_FILE"; do
 	line=$(sums_line "$f") || die "$f is not in the signed SHA256SUMS — refusing"
 	printf '%s\n' "$line" >>"$tmp/verified.sums"
 done
+# The version files are metadata CI pins too when the set was signed
+# by a current engine-sign.sh; older sets may not list them.
+for f in version.json beadle.version; do
+	line=$(sums_line "$f") || line=""
+	if [ -n "$line" ]; then
+		fetch_to "$f" "$f"
+		printf '%s\n' "$line" >>"$tmp/verified.sums"
+	fi
+done
 (cd "$tmp" && sha256sum -c verified.sums >/dev/null 2>&1) ||
 	die "an artifact's checksum does not match the signed SHA256SUMS — the download is corrupted or tampered; refusing (nothing was installed)"
 
+# The pre-existing beadle, now that the download is proven — the
+# update story's "old" side.
+OLD_VER=""
+if [ -x "$INSTALL_ROOT$BIN" ]; then
+	OLD_VER=$("$INSTALL_ROOT$BIN" -version 2>/dev/null | awk '{print $2}') || OLD_VER=""
+fi
+if [ -n "$OLD_VER" ]; then
+	info "updating: beadle $OLD_VER -> $BEADLE_VER on Linux/$GOARCH"
+else
+	info "installing: beadle $BEADLE_VER on Linux/$GOARCH"
+fi
+info "engine: $ENGINE_BACKEND bundle, llama.cpp b$ENGINE_BUILD (detected on this machine)"
+
 tar -tzf "$tmp/$ENGINE_FILE" | grep -q "^$ENGINE_BACKEND-b$ENGINE_BUILD/llama-server\$" ||
 	die "the engine bundle's layout is not <backend>-b<build>/llama-server — refusing an unexpected archive"
+tar -tzf "$tmp/$ENGINE_FILE" | grep -qE '(^|/)\.\.(/|$)' &&
+	die "the engine bundle contains relative-parent paths — refusing"
 tar -xzf "$tmp/$BEADLE_FILE" -C "$tmp"
 [ -f "$tmp/beadle" ] || die "the beadle archive does not contain the beadle binary — refusing"
+
+# The engine config's shape is checked BEFORE anything on disk is
+# touched: a non-conforming existing config aborts here, with the
+# old bundle and binary intact (the config is the one file this
+# installer shares with the member's own edits).
+ENGINE_JSON="$INSTALL_ROOT$STATE_DIR/engine.json"
+if [ -f "$ENGINE_JSON" ]; then
+	MODELS_BLOCK=$(sed -n '/^  "models": \[$/,/^\  \]$/p' "$ENGINE_JSON") || MODELS_BLOCK=""
+	[ -n "$MODELS_BLOCK" ] || die "$ENGINE_JSON exists but does not match the installer's shape — its models belong in a two-line 'models: [ ... ]' block; restore that shape and re-run"
+else
+	MODELS_BLOCK='  "models": [
+  ]'
+fi
 
 info "verified: signature + checksums pass — installing"
 
@@ -272,14 +299,8 @@ $SUDO install -m 644 "$tmp/guild.pub" "$INSTALL_ROOT$ETC_DIR/guild.pub"
 # bundle; an existing config keeps its models (the member's model
 # list survives updates). The file's shape is the installer's own —
 # the models block sits between `  "models": [` and `  ]`.
-ENGINE_JSON="$INSTALL_ROOT$STATE_DIR/engine.json"
-if [ -f "$ENGINE_JSON" ]; then
-	MODELS_BLOCK=$(sed -n '/^  "models": \[$/,/^\  \]$/p' "$ENGINE_JSON") || MODELS_BLOCK=""
-	[ -n "$MODELS_BLOCK" ] || die "$ENGINE_JSON exists but does not match the installer's shape — its models belong in a two-line 'models: [ ... ]' block; restore that shape and re-run"
-else
-	MODELS_BLOCK='  "models": [
-  ]'
-fi
+MODELS_BLOCK=${MODELS_BLOCK:-'  "models": [
+  ]'}
 {
 	echo '{'
 	echo '  "identity": "llama.cpp b'"$ENGINE_BUILD"'",'
@@ -290,12 +311,18 @@ fi
 $SUDO install -m 644 "$tmp/engine.json" "$ENGINE_JSON"
 
 # The dedicated unprivileged user and the unit (DESIGN: root is
-# needed once, at install; the running beadle never has it).
+# needed once, at install; the running beadle never has it). The
+# unit file is staged wherever the service will be set up, and only
+# there: --no-service leaves /etc/systemd alone entirely.
 SKIP_SERVICE=0
 [ -n "$INSTALL_ROOT" ] && SKIP_SERVICE=1
 [ "$NO_SERVICE" = 1 ] && SKIP_SERVICE=1
+WRITE_UNIT=1
+[ "$NO_SERVICE" = 1 ] && WRITE_UNIT=0
 HAD_UNIT=0
-[ -f "$INSTALL_ROOT$UNIT_FILE" ] && HAD_UNIT=1
+if [ "$WRITE_UNIT" = 1 ] && [ -f "$INSTALL_ROOT$UNIT_FILE" ]; then
+	HAD_UNIT=1
+fi
 
 if [ "$SKIP_SERVICE" = 0 ]; then
 	NOLOGIN=/usr/sbin/nologin
@@ -332,7 +359,9 @@ fi
 	echo "[Install]"
 	echo "WantedBy=multi-user.target"
 } >"$tmp/unit"
-$SUDO install -m 644 "$tmp/unit" "$INSTALL_ROOT$UNIT_FILE"
+if [ "$WRITE_UNIT" = 1 ]; then
+	$SUDO install -m 644 "$tmp/unit" "$INSTALL_ROOT$UNIT_FILE"
+fi
 
 if [ "$SKIP_SERVICE" = 0 ]; then
 	$SUDO systemctl daemon-reload

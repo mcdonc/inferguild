@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,7 +90,7 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	mux := http.NewServeMux()
-	mountReleaseChannel(mux, ch, "https://hall.example")
+	mountReleaseChannel(mux, ch, "https://hall.example", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
@@ -125,7 +126,7 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 // the dev loop's valid posture.
 func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	mux := http.NewServeMux()
-	mountReleaseChannel(mux, nil, "https://hall.example")
+	mountReleaseChannel(mux, nil, "https://hall.example", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
@@ -163,3 +164,37 @@ func TestOpenReleaseRequiresTheGuildKey(t *testing.T) {
 
 // sortNames keeps the fixture writer honest if it grows.
 var _ = sort.Strings
+
+// TestMountReleaseChannelRefusesUnstampableOrigin pins the stamp
+// guard: a base with shell metacharacters is never injected into the
+// served script — the installer keeps its placeholder and demands an
+// explicit URL instead.
+func TestMountReleaseChannelRefusesUnstampableOrigin(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(t.TempDir(), "guild.pem")
+	stageReleaseFixture(t, dir, keyPath)
+	ch, err := release.Open(release.Config{Dir: dir, KeyPath: keyPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mountReleaseChannel(mux, ch, "https://hall.example/$(reboot)", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Get(srv.URL + "/beadle.sh") //nolint:noctx // test
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, want 200 (unstamped fallback)", resp.StatusCode)
+	}
+	if strings.Contains(string(body), "$(reboot)") {
+		t.Error("the injected base reached the served script")
+	}
+	if !strings.Contains(string(body), release.OriginPlaceholder) {
+		t.Error("the script kept no placeholder — it cannot demand an explicit URL")
+	}
+}

@@ -64,9 +64,18 @@ archives=("$dir"/*.tar.gz)
 shopt -u nullglob
 [ ${#archives[@]} -gt 0 ] || die "no *.tar.gz in $dir"
 
+# The set's version facts are pinned beside the archives when staged:
+# version.json (the engine map) and beadle.version (the beadle stamp)
+# feed the manifest and every update check, so they sign with the
+# set. Missing is fine (a bare-archive signing still works).
+extras=()
+for f in version.json beadle.version; do
+	[ -f "$dir/$f" ] && extras+=("$f")
+done
+
 cd "$dir"
 rm -f SHA256SUMS SHA256SUMS.sig
-sha256sum -- *.tar.gz | sort -k2 > SHA256SUMS
+sha256sum -- *.tar.gz "${extras[@]}" | sort -k2 > SHA256SUMS
 
 openssl pkeyutl -sign -inkey "$key" -rawin -in SHA256SUMS -out SHA256SUMS.sig \
   || die "signing failed (is the key an ed25519 PEM?)"
@@ -75,4 +84,6 @@ openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in SHA256SUMS \
   -sigfile SHA256SUMS.sig \
   || die "signature does not verify against the committed public key"
 
-echo "engine-sign: signed ${#archives[@]} archive(s) in $dir; signature verified against $pub"
+count=${#archives[@]}
+[ ${#extras[@]} -gt 0 ] && count=$((count + ${#extras[@]}))
+echo "engine-sign: signed $count file(s) in $dir; signature verified against $pub"

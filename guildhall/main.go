@@ -51,6 +51,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -267,7 +268,7 @@ func runServer(cfg serverCfg) int {
 	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
 	mux.Handle("/v1/chat/completions", r.Handler())
 	mux.Handle("/v1/models", r.ModelsHandler())
-	mountReleaseChannel(mux, rel, base)
+	mountReleaseChannel(mux, rel, base, log)
 	srv := &http.Server{Handler: mux}
 
 	errCh := make(chan error, 1)
@@ -319,17 +320,31 @@ func runServer(cfg serverCfg) int {
 	return 0
 }
 
+// safeOriginPattern is what the installer's URL may be stamped as:
+// a URL-shaped string with no shell metacharacters. The stamped copy
+// becomes root-executing sh on member machines, so a base carrying
+// quotes, command substitutions, or newlines is refused the stamp —
+// the served script keeps its placeholder and demands an explicit
+// URL argument instead of shipping operator-typed code.
+var safeOriginPattern = regexp.MustCompile(`^[A-Za-z0-9.:/_+-]+$`)
+
 // mountReleaseChannel registers #54's stable URLs on the
 // guildhall's mux: the installer at /beadle.sh — stamped with the
 // hall's own base, so the piped install needs no argument — and the
 // verified set under /release/. rel nil (no -release-dir) registers
 // nothing: the channel's absence is the valid dev shape.
-func mountReleaseChannel(mux *http.ServeMux, rel *release.Channel, base string) {
+func mountReleaseChannel(mux *http.ServeMux, rel *release.Channel, base string, log *slog.Logger) {
 	if rel == nil {
 		return
 	}
+	origin := base
+	if !safeOriginPattern.MatchString(origin) {
+		log.Warn("release channel: the base URL is not stampable — /beadle.sh will demand an explicit URL",
+			"base", origin)
+		origin = ""
+	}
 	mux.Handle("/release/{file}", rel.Handler())
-	mux.Handle("/beadle.sh", rel.InstallerHandler(base))
+	mux.Handle("/beadle.sh", rel.InstallerHandler(origin))
 }
 
 // relayCatalogOf wraps a *catalog.Service as the relay's Catalog
@@ -354,7 +369,7 @@ func openRelease(cfg serverCfg, log *slog.Logger) (*release.Channel, error) {
 	if cfg.releaseDir == "" {
 		return nil, nil
 	}
-	ch, err := release.Open(release.Config{Dir: cfg.releaseDir, KeyPath: cfg.catalogKeyPath, Log: log})
+	ch, err := release.Open(release.Config{Dir: cfg.releaseDir, KeyPath: cfg.catalogKeyPath})
 	if err != nil {
 		return nil, err
 	}

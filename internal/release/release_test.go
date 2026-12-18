@@ -102,11 +102,12 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 		mutate(files)
 	}
 
-	// engine-sign.sh's contract: one sha256sum text line per archive,
-	// sorted by name; the ed25519 signature over the exact bytes.
+	// engine-sign.sh's contract: one sha256sum text line per pinned
+	// file — the archives plus the staged version facts — sorted by
+	// name; the ed25519 signature over the exact bytes.
 	var names []string
 	for name := range files {
-		if strings.HasSuffix(name, ".tar.gz") {
+		if strings.HasSuffix(name, ".tar.gz") || name == "version.json" || name == "beadle.version" {
 			names = append(names, name)
 		}
 	}
@@ -237,7 +238,7 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 		t.Fatalf("beadle.sh: status %d, want 200", code)
 	}
 	if !strings.Contains(string(script), "https://hall.example") ||
-		strings.Contains(string(script), originPlaceholder) {
+		strings.Contains(string(script), OriginPlaceholder) {
 		t.Error("beadle.sh: the origin was not stamped in (or the placeholder leaked)")
 	}
 }
@@ -434,8 +435,8 @@ func TestOpenRefusesMissingPieces(t *testing.T) {
 	for name, want := range map[string]string{
 		"SHA256SUMS":               "no SHA256SUMS",
 		"SHA256SUMS.sig":           "no SHA256SUMS.sig",
-		"version.json":             "no version.json",
-		"beadle.version":           "no beadle.version",
+		"version.json":             "lists version.json but it is not staged",
+		"beadle.version":           "lists beadle.version but it is not staged",
 		"guild-engine-signing.pub": "(CI stages it beside the artifacts)",
 	} {
 		_, err := openWith(t, remove(name))
@@ -456,6 +457,22 @@ func TestManifestRefusesBeadleVersionWithoutArchives(t *testing.T) {
 	_, err := openWith(t, f)
 	if err == nil || !strings.Contains(err.Error(), "no beadle-*.tar.gz staged") {
 		t.Errorf("err = %v, want the debris refusal", err)
+	}
+}
+
+// TestOpenVerifiesPinnedMetadata pins the version files' integrity:
+// when the set pins them in SHA256SUMS (a current engine-sign.sh),
+// a swapped version.json refuses the boot — the manifest and the
+// update checks only read pinned facts.
+func TestOpenVerifiesPinnedMetadata(t *testing.T) {
+	f := stageSet(t, nil)
+	if err := os.WriteFile(filepath.Join(f.dir, "version.json"),
+		[]byte(`{"schema":1,"llama_cpp":{"tag":"v9.9.9","commit":"evil","build":99999},"backends":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := openWith(t, f)
+	if err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
+		t.Errorf("swapped version.json: err = %v, want a mismatch refusal", err)
 	}
 }
 

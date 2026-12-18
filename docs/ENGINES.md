@@ -233,7 +233,9 @@ The set carries the engine bundles per backend
 (`llama-engine-<backend>-b<build>.tar.gz`), the beadle tarballs per
 platform (`beadle-<goos>-<goarch>.tar.gz`, staged by the release
 job above), CI's `version.json`, and the `beadle.version` stamp.
-The manifest advertises the current bundle set: the beadle version,
+The version files sign with the set: they feed the manifest and
+every update check, so they are pinned in `SHA256SUMS` too. The
+manifest advertises the current bundle set: the beadle version,
 the pinned llama.cpp build, and every bundle's file, hash, and size.
 An update check compares a running beadle against that frame. Old
 beadles keep serving meanwhile; the relay floors dispatch with
@@ -244,7 +246,7 @@ hall's own URL stamped in. `curl -fsSL https://<guildhall>/beadle.sh | sh`
 prints what it will do and asks first. It detects the hardware
 through the probe the engine will actually run on (`nvidia-smi -L`,
 `vulkaninfo --summary`, `/dev/kfd` plus `rocm-smi`, `cpu` as the
-fallback), picks the bundle from the manifest, verifies the guild
+fallback), picks the bundle from the signed sums, verifies the guild
 signature and the checksums, and only then installs: the binary to
 `/usr/local/bin/inferguild-beadle`, the bundle to
 `/var/lib/inferguild/engines/`, the public key to

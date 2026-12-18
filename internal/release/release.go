@@ -50,13 +50,15 @@ import (
 //go:embed beadle.sh
 var installerSrc []byte
 
-// originPlaceholder inside beadle.sh is replaced with the
+// OriginPlaceholder inside beadle.sh is replaced with the
 // guildhall's own public base URL before serving, so
 // `curl -fsSL https://<guildhall>/beadle.sh | sh` needs no argument:
 // the script defaults to the hall it was fetched from. A script run
 // from a checkout (placeholder unreplaced) demands the URL as an
-// argument instead of guessing.
-const originPlaceholder = "__GUILDHALL_URL__"
+// argument instead of guessing. Exported: the guildhall's stamp guard
+// (mountReleaseChannel) falls back to the placeholder when a base is
+// not safe to inject.
+const OriginPlaceholder = "__GUILDHALL_URL__"
 
 // The metadata files a release dir may hold beside the signed
 // archives. SHA256SUMS and its signature are the trust core;
@@ -78,13 +80,6 @@ var metadataFiles = map[string]bool{
 type Config struct {
 	Dir     string
 	KeyPath string
-	Log     logger
-}
-
-// logger is the slice of *slog.Logger this package uses (the house
-// injectable pattern; tests pass a quiet stub).
-type logger interface {
-	Warn(msg string, args ...any)
 }
 
 // Channel is an opened, fully verified release set ready to serve.
@@ -97,7 +92,6 @@ type Channel struct {
 // SHA256SUMS at Open time, or one of the metadata files.
 type artifact struct {
 	path    string
-	size    int64
 	modtime time.Time
 }
 
@@ -133,9 +127,6 @@ func Open(cfg Config) (*Channel, error) {
 	man, err := buildManifest(cfg.Dir, sums)
 	if err != nil {
 		return nil, err
-	}
-	if cfg.Log != nil {
-		cfg.Log.Warn("release channel open", "dir", cfg.Dir, "artifacts", len(sums))
 	}
 	return &Channel{artifacts: arts, manifest: man}, nil
 }
@@ -216,7 +207,7 @@ func (c *Channel) Handler() http.Handler {
 // needs no argument. base is the operator-facing origin the hall
 // advertises (the same base link approvals use).
 func (c *Channel) InstallerHandler(base string) http.Handler {
-	script := strings.ReplaceAll(string(installerSrc), originPlaceholder, base)
+	script := strings.ReplaceAll(string(installerSrc), OriginPlaceholder, base)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !getOrHead(r) {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -276,7 +267,7 @@ func readSums(dir string) (map[string]string, error) {
 		hash, name, ok := strings.Cut(line, "  ")
 		if !ok || !catalog.IsSha256Hex(hash) || name == "" ||
 			strings.Contains(name, "/") || name != filepath.Base(name) ||
-			sums[name] != "" {
+			name == "." || name == ".." || sums[name] != "" {
 			return nil, fmt.Errorf("release: SHA256SUMS line %d: not sha256sum text format for a unique flat name: %q", i+1, line)
 		}
 		sums[name] = hash
@@ -349,6 +340,9 @@ func hashAll(dir string, sums map[string]string) error {
 	for name, want := range sums {
 		sum, err := fileSha256(filepath.Join(dir, name))
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("release: %s: listed in SHA256SUMS but not staged", name)
+			}
 			return fmt.Errorf("release: %s: %w", name, err)
 		}
 		if sum != want {
@@ -549,14 +543,14 @@ func sortRefs(refs []bundleRef) {
 	sort.Slice(refs, func(i, j int) bool { return refs[i].File < refs[j].File })
 }
 
-// statArtifact records one servable file's size and modtime for
-// ServeContent.
+// statArtifact records one servable file's path and modtime for
+// ServeContent (the size comes from the reader).
 func statArtifact(dir, name string) (artifact, error) {
 	st, err := os.Stat(filepath.Join(dir, name))
 	if err != nil {
 		return artifact{}, fmt.Errorf("release: %s: %w", name, err)
 	}
-	return artifact{path: filepath.Join(dir, name), size: st.Size(), modtime: st.ModTime()}, nil
+	return artifact{path: filepath.Join(dir, name), modtime: st.ModTime()}, nil
 }
 
 // sumsNames is the trust core every channel serves beside the

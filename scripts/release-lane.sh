@@ -26,7 +26,10 @@ fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 tmp=$(mktemp -d)
-cleanup() { kill "${me:-}" "${gh:-}" "${gh2:-}" "${bd:-}" 2>/dev/null || true; }
+cleanup() {
+	rm -rf "$tmp"
+	kill "${me:-}" "${gh:-}" "${gh2:-}" "${bd:-}" 2>/dev/null || true
+}
 trap cleanup EXIT
 
 version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)

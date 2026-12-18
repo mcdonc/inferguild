@@ -355,8 +355,10 @@ func TestConfigErrors(t *testing.T) {
 // TestSpawnModeWithoutModelsIsOnline pins the installer's fresh
 // shape (#54): a spawn-mode config with no models boots and reaches
 // active — the node is online with an engine and nothing to serve
-// until models are provisioned, advertising empty capacity, not a
-// permanent unhealthy.
+// until models are provisioned. Active-with-empty-capacity is
+// deliberate, not an oversight: nothing configured means nothing to
+// benchmark (no bench to fail) and no routing target (the relay
+// dispatches by advertised model), so "unhealthy" would be a lie.
 func TestSpawnModeWithoutModelsIsOnline(t *testing.T) {
 	s := engine.New(engine.Config{
 		Identity: "llama.cpp b13368",
