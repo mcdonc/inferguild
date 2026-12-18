@@ -87,9 +87,11 @@ jobs:
 
   # The NixOS flake (issues #19, #77): the guildhall package builds
   # and the module's eval check passes. The build proves the vendor
-  # hash stays honest; `nix flake check` runs the module check
+  # hash stays honest; `nix flake check` evaluates the module check
   # (nix/check-module.nix — the rendered unit asserted at eval
-  # time), which also builds the module's default package.
+  # time). The two cover both package stamps between them: the
+  # git-stamped build here, the module default ("unstable") only
+  # differs by that stamp.
   flake:
     runs-on: ubuntu-latest
     steps:
@@ -98,10 +100,10 @@ jobs:
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
       - name: Build the guildhall package
-        run: nix build .#guildhall --accept-flake-config
+        run: nix build .#guildhall
 
       - name: Check the flake (the guildhall module's eval check)
-        run: nix flake check --accept-flake-config
+        run: nix flake check
 
   # The mock lane (issue #57): the e2e harness's hermetic half, as
   # its own job — real guildhall, real beadle, real supervisor around

@@ -37,6 +37,24 @@ let
   cfg = eval.config;
   svc = cfg.systemd.services.guildhall;
   exec = svc.serviceConfig.ExecStart;
+
+  # The minimal shape: enable only — auth off, no member keys, no
+  # TLS, no catalog, no release dir. The conditional half of the
+  # flag line: what must be absent.
+  evalMin = nixpkgs.lib.nixosSystem {
+    inherit system;
+    modules = [
+      self.nixosModules.guildhall
+      {
+        services.guildhall = {
+          enable = true;
+          auth = false;
+          memberKeysFile = null;
+        };
+      }
+    ];
+  };
+  execMin = evalMin.config.systemd.services.guildhall.serviceConfig.ExecStart;
   # The rendered unit file — the text systemd actually reads, not
   # just the serviceConfig attrs (the preStart prefix and the
   # ExecStart line continuation render here, and only here).
@@ -66,7 +84,7 @@ assert lib.hasInfix " -backup-keep 14" exec;
 assert lib.hasInfix " -rate 1" exec;
 assert lib.hasInfix " -floor -100" exec;
 assert lib.hasInfix " -max-tokens 2048" exec;
-assert lib.hasInfix " -max-tok-s 1000000" exec;
+assert lib.hasSuffix " -max-tok-s 1000000.000000" exec;
 
 # The unit boots with the system, as the hardened service user:
 # unprivileged user, no privilege escalation, strict filesystem,
@@ -78,8 +96,28 @@ assert svc.serviceConfig.NoNewPrivileges or false == true;
 assert svc.serviceConfig.ProtectSystem == "strict";
 assert svc.serviceConfig.CapabilityBoundingSet == [ "" ];
 assert svc.serviceConfig.ReadWritePaths == [ "/var/lib/guildhall" ];
+assert svc.serviceConfig.Restart == "on-failure";
+assert svc.serviceConfig.UMask == "0077";
+assert svc.serviceConfig.RestrictAddressFamilies == [
+  "AF_INET"
+  "AF_INET6"
+  "AF_UNIX"
+];
+assert cfg.systemd.services.guildhall.after == [ "network.target" ];
 assert cfg.networking.firewall.allowedTCPPorts == [ 443 ];
 assert cfg.users.users.guildhall.isSystemUser or false == true;
+assert cfg.users.users.guildhall.uid or 0 == 982;
+
+# The minimal shape: the conditional flags are exactly the ones the
+# unset options imply — no member keys (auth off, store null), no
+# TLS, no catalog, no release dir, no link base.
+assert lib.hasInfix " -auth=false" execMin;
+assert !lib.hasInfix " -member-keys" execMin;
+assert !lib.hasInfix " -tls-cert" execMin;
+assert !lib.hasInfix " -catalog" execMin;
+assert !lib.hasInfix " -release-dir" execMin;
+assert !lib.hasInfix " -link-base" execMin;
+assert lib.hasInfix " -backup-dir /var/lib/guildhall/backups" execMin;
 
 # The rendered unit file: the seeding runs as root (exactly one "+"
 # prefix — NixOS's preStart attr renders WITHOUT one, so the module

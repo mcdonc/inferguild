@@ -15,10 +15,12 @@
 #     releaseDir = "/srv/inferguild-release";
 #   };
 #
-# Secret files (tokens, member keys, the catalog key) are paths the
-# operator provisions — owned by the service user, mode 0600. Files
-# from a secret manager (sops-nix, agenix) work the same way.
-# Member keys are minted with the packaged CLI:
+# Secret files (member keys, the catalog key) are paths the operator
+# provisions — owned by the service user, mode 0600. Files from a
+# secret manager (sops-nix, agenix) work for those: the server only
+# reads them. The tokens store is different: link.granted mints into
+# it at runtime, so it is state, not a provisioned secret — it stays
+# inside the state dir. Member keys are minted with the packaged CLI:
 #
 #   guildhall key issue --member alice --keys /var/lib/guildhall/member-keys.json
 #
@@ -32,6 +34,15 @@
 
 let
   cfg = config.services.guildhall;
+
+  # Quote a systemd ExecStart argument when it holds anything outside
+  # the unambiguous set. ExecStart is argv, not a shell line; inside
+  # systemd double quotes only backslash and double quote are
+  # special, and both are escaped here.
+  escapeExecArg =
+    s:
+    if builtins.match "[[:alnum:]@:_.+/:=-]*" s != null then s
+    else "\"" + lib.replaceStrings [ "\\" "\"" ] [ "\\\\" "\\\"" ] s + "\"";
 
   # The listen port, for the openFirewall option. The last
   # colon-separated segment of the address: "0.0.0.0:443", ":443",
@@ -54,28 +65,29 @@ let
   tokensSeeded = toString cfg.tokensFile == tokensDefault;
 
   # The guildhall's whole configuration is its flag line — the module
-  # renders the command from the options above. No quoting: a systemd
-  # ExecStart is argv, not a shell line, and these paths are
-  # operator-set paths without spaces.
+  # renders the command from the options above. systemd ExecStart is
+  # argv, not a shell line; escapeSystemdExecArg quotes an argument
+  # only when the value needs it, so paths with spaces still arrive
+  # whole.
   memberKeysPath =
     if cfg.memberKeysFile != null then toString cfg.memberKeysFile else toString (cfg.dataDir + "/member-keys.json");
 
   args = lib.concatStringsSep " \\\n    " (
     [
-      "-addr ${cfg.listenAddress}"
-      "-ledger ${toString cfg.dataDir}/ledger.db"
-      "-tokens ${toString cfg.tokensFile}"
+      "-addr ${escapeExecArg cfg.listenAddress}"
+      "-ledger ${escapeExecArg (toString cfg.dataDir + "/ledger.db")}"
+      "-tokens ${escapeExecArg (toString cfg.tokensFile)}"
     ]
     ++ lib.optionals (cfg.memberKeysFile != null || cfg.auth) [
-      "-member-keys ${memberKeysPath}"
+      "-member-keys ${escapeExecArg memberKeysPath}"
     ]
     ++ lib.optional (!cfg.auth) "-auth=false"
     ++ lib.optionals (cfg.tlsCertFile != null) [
-      "-tls-cert ${toString cfg.tlsCertFile}"
-      "-tls-key ${toString cfg.tlsKeyFile}"
+      "-tls-cert ${escapeExecArg (toString cfg.tlsCertFile)}"
+      "-tls-key ${escapeExecArg (toString cfg.tlsKeyFile)}"
     ]
     ++ lib.optionals (cfg.catalogFile != null) [
-      "-catalog ${toString cfg.catalogFile}"
+      "-catalog ${escapeExecArg (toString cfg.catalogFile)}"
     ]
     ++ lib.optionals (cfg.catalogKeyFile != null) [
       "-catalog-key ${toString cfg.catalogKeyFile}"
@@ -165,10 +177,11 @@ in
       defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/tokens.json";
       description = ''
         The node-token store the device flow mints into (PROTOCOL
-        §2) — the guildhall refuses to boot without it, reads it,
-        and writes minted bindings into it, so the service user must
-        own it. The default store inside dataDir is seeded empty by
-        the module; an operator-set path must exist before boot.
+        §2). This is state, not a provisioned secret: the server
+        mints into it at runtime (link.granted), so it must stay
+        inside dataDir (asserted) — a secret-manager-rendered file
+        can never work here. The default store is seeded empty by
+        the module.
       '';
     };
 
@@ -215,8 +228,9 @@ in
       description = ''
         The guild's ed25519 signing key (PKCS#8 PEM, 0600) — signs
         the catalog and verifies the release set (#42, #54). Mint one
-        with `guildhall catalog keygen`. Valid without a catalogFile:
-        the release channel needs it too.
+        with `guildhall catalog keygen`. Valid without a catalogFile
+        (the release channel needs it too); with neither set, the
+        flag is inert.
       '';
     };
 
@@ -305,14 +319,46 @@ in
         assertion = cfg.releaseDir != null -> cfg.catalogKeyFile != null;
         message = "services.guildhall: releaseDir requires catalogKeyFile — the same guild key that signs the catalog must have signed the release set.";
       }
+      {
+        assertion = lib.hasPrefix (toString cfg.dataDir + "/") (toString cfg.tokensFile);
+        message = ''
+          services.guildhall: tokensFile must live inside dataDir (${toString cfg.dataDir}) — it is state, not a provisioned secret: link.granted mints into it at runtime, and ProtectSystem=strict leaves everything outside the state dir read-only.
+        '';
+      }
+      {
+        assertion = cfg.rate >= 0;
+        message = "services.guildhall: rate must not be negative — the guildhall refuses to boot.";
+      }
+      {
+        assertion = cfg.floor <= 0;
+        message = "services.guildhall: floor must be zero or negative (spend-into-debt) — the guildhall refuses to boot.";
+      }
+      {
+        assertion = cfg.maxTokens > 0;
+        message = "services.guildhall: maxTokens must be positive — the guildhall refuses to boot.";
+      }
+      {
+        assertion = cfg.maxTokS >= 0;
+        message = "services.guildhall: maxTokS must not be negative (0: unjudged) — the guildhall refuses to boot.";
+      }
+      {
+        assertion = cfg.backup.keep >= 1;
+        message = "services.guildhall: backup.keep must be at least one — retention never deletes the only copy.";
+      }
     ];
 
     users.users.${cfg.user} = {
       isSystemUser = true;
       group = cfg.group;
+      # Pinned so a host's user churn never strands dataDir ownership
+      # on a shifted uid. 982 sits below the human range; change both
+      # together.
+      uid = 982;
       description = "inferguild guildhall service user";
     };
-    users.groups.${cfg.group} = { };
+    users.groups.${cfg.group} = {
+      gid = 982;
+    };
 
     networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall [ port ];
 
@@ -327,8 +373,8 @@ in
       # `guildhall key issue`), and the empty tokens store (boot
       # refuses without it too, and link.granted mints into it, so
       # the service user owns both). Only the default stores inside
-      # the state dir are seeded; operator-set paths are the
-      # operator's files. The seeding must run as root (install
+      # the state dir are seeded; operator-set member-key paths are
+      # the operator's files. The seeding must run as root (install
       # -o/-g), and NixOS's preStart attr renders WITHOUT the root
       # prefix — the "+" on ExecStartPre below is what defers the
       # privilege drop until after the seeding.
@@ -337,10 +383,14 @@ in
         ExecStartPre = [
           "+${
             pkgs.writeShellScript "guildhall-prestart" ''
+              set -eu
               install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg (toString cfg.dataDir)}
+              # Create when missing, then own and lock regardless: a
+              # stray root run or a restored backup must not leave a
+              # store unwritable for the service user (tokens are
+              # minted into at runtime).
               seed() {
-                [ -e "$1" ] && return 0
-                printf '{}' > "$1"
+                [ -e "$1" ] || printf '{}' > "$1"
                 chown ${lib.escapeShellArg cfg.user}:${lib.escapeShellArg cfg.group} "$1"
                 chmod 0600 "$1"
               }
