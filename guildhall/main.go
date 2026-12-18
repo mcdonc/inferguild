@@ -44,6 +44,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -226,6 +227,7 @@ func runServer(cfg serverCfg) int {
 	}
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
 		Billing: billing, Identify: identifyOf(keys, led, log)})
+	warnFreeGuildhall(cfg.auth, led)
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
@@ -283,6 +285,17 @@ func runServer(cfg serverCfg) int {
 	return 0
 }
 
+// warnFreeGuildhall says the one line an authed ledgerless guildhall
+// needs heard (#53 review): the surface is gated but the service is
+// free — every request authenticates and meters nothing. The ledger
+// is optional by design (the free guild is a valid shape), so this
+// is a warning at boot, not a refusal.
+func warnFreeGuildhall(auth bool, led *ledger.Store) {
+	if auth && led == nil {
+		fmt.Fprintln(os.Stderr, "guildhall: auth is on but -ledger names no store — requests authenticate yet meter and bill nothing (every request is free); pass -ledger to bill")
+	}
+}
+
 // openCatalog loads the Book of Rates when the flags name it, and
 // returns nil,nil when they name nothing — no catalog is a valid
 // guildhall (the flags' seam serves every model). A bad file, a
@@ -326,9 +339,16 @@ func linkBaseURL(addr, base string, tlsOn bool) string {
 // identifyOf builds the relay's Identify seam (#53): the member-key
 // store's word on the presented Bearer key, plus the ledger member
 // it names — a first request from a fresh key EnsureMembers the
-// account before any row or entry can carry the name. keys nil (the
-// dev loop's -auth=false) returns nil: relay.New's default answers
-// ("dev", true), and the seam stays as #17 and #33 built it.
+// account before any row or entry can carry the name. When the
+// ensure fails (a broken store), the member keeps full service and
+// nothing bills: the floor gate reads an absent balance, the row
+// and the entry die on the members foreign key, and the error logs
+// a request leaves behind are the loudness — the post never refuses
+// (#34's rule). The stricter road, a 503 on ensure failure, stays
+// out: it would let a ledger outage take the guild's whole surface
+// down. keys nil (the dev loop's -auth=false) returns nil:
+// relay.New's default answers ("dev", true), and the seam stays as
+// #17 and #33 built it.
 func identifyOf(keys *memberkey.File, led *ledger.Store, log *slog.Logger) func(*http.Request) (string, bool) {
 	if keys == nil {
 		return nil
@@ -531,7 +551,12 @@ func runKeyIssue(args []string) int {
 		fmt.Fprintf(os.Stderr, "guildhall: key issue: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(os.Stderr, "guildhall: key issued for %s — printed once, never stored; the file holds only its hash\n", *member)
+	// The resolved path rides the message: a mint from the wrong
+	// directory creates a store the running server is not reading,
+	// and every request 401s with no hint why — unless the operator
+	// can see which file holds the hash (review finding).
+	path, _ := filepath.Abs(*keys)
+	fmt.Fprintf(os.Stderr, "guildhall: key issued for %s in %s — printed once, never stored; the file holds only its hash\n", *member, path)
 	fmt.Println(key)
 	return 0
 }
@@ -573,6 +598,8 @@ func runKeyRevoke(args []string) int {
 		fmt.Fprintf(os.Stderr, "guildhall: key revoke: %v\n", err)
 		return 1
 	}
+	path, _ := filepath.Abs(*keys)
+	fmt.Fprintf(os.Stderr, "guildhall: revoked one key from %s\n", path)
 	fmt.Println("revoked — the key stops answering at the next request")
 	return 0
 }

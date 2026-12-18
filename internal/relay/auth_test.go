@@ -110,13 +110,29 @@ func TestAuthRequiredBeforeRouter(t *testing.T) {
 
 // TestAuth401HasNoOracle pins the fixed answer: a missing header, a
 // wrong scheme, and an unknown key produce byte-identical bodies —
-// nothing in the reply distinguishes one failure from another.
+// nothing in the reply distinguishes one failure from another. The
+// unknown-key case runs through a real store's lookup, so a revoked
+// key and a never-issued one are the same test subject, not a
+// constant stub.
 func TestAuth401HasNoOracle(t *testing.T) {
+	keys := memberkey.NewMap(nil)
+	if _, err := keys.Issue("ghost"); err != nil {
+		t.Fatalf("issue: %v", err)
+	}
 	_, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Identify = deny
+		cfg.Identify = lookupFrom(keys, nil)
 	})
+	// mk_gone is never minted; mk_real existed and was revoked —
+	// both must render the identical body.
+	real, err := keys.Issue("alice")
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	if err := keys.Revoke(real); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
 	var first []byte
-	for i, auth := range []string{"", "Basic dXNlcjpwYXNz", "Bearer mk_nope"} {
+	for i, auth := range []string{"", "Basic dXNlcjpwYXNz", "Bearer mk_gone", "Bearer " + real} {
 		resp := postChatAuth(t, srv, chatBody("m-q4", "hi", false), auth)
 		b := bodyOf(t, resp)
 		if i == 0 {

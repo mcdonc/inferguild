@@ -92,6 +92,9 @@ func TestKeyIssueRevokeCLI(t *testing.T) {
 	if key == "" {
 		t.Fatalf("issue printed no key: %q", out)
 	}
+	if !strings.Contains(out, path) {
+		t.Fatalf("issue output %q does not name the store %q — a wrong-directory mint must be discoverable", out, path)
+	}
 	// The server's view of the file resolves the printed key.
 	srv, err := memberkey.OpenFile(path)
 	if err != nil {

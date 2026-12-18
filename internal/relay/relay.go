@@ -184,8 +184,10 @@ func (r *Relay) Handler() http.Handler {
 // one gate both client-facing handlers share (#53). ok false writes
 // the 401 itself: one fixed message whether the key was missing,
 // malformed, unknown, or revoked (no oracle), WWW-Authenticate to
-// name the scheme a correct client should retry with. The /node
-// route never passes through here: node tokens (#20) are a
+// name the scheme a correct client should retry with. It runs after
+// the handler's method check (a wrong method is 405 with no key
+// check) and before the body is read or the router consulted. The
+// /node route never passes through here: node tokens (#20) are a
 // different credential for a different surface.
 func (r *Relay) authMember(w http.ResponseWriter, req *http.Request) (string, bool) {
 	member, ok := r.cfg.Identify(req)

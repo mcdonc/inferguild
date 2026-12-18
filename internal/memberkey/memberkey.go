@@ -179,7 +179,10 @@ func (s *File) Issue(member string) (string, error) {
 
 // Lookup implements the shared method set; see Map.Lookup. A file
 // that stopped parsing authenticates nobody: fail closed, and the
-// auth failures in the log are the operator's signal.
+// auth failures in the log are the operator's signal. The write
+// lock covers the read too — every request's auth serializes
+// behind this mutex plus one disk read (phase-0 scale, deliberate:
+// the fresh read is what makes revocation immediate).
 func (s *File) Lookup(presented string) (string, bool) {
 	if presented == "" {
 		return "", false
