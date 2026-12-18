@@ -86,12 +86,11 @@ jobs:
           '
 
   # The NixOS flake (issues #19, #77): the guildhall package builds
-  # and the module's eval check passes. The build proves the vendor
-  # hash stays honest; `nix flake check` evaluates the module check
-  # (nix/check-module.nix — the rendered unit asserted at eval
-  # time). The two cover both package stamps between them: the
-  # git-stamped build here, the module default ("unstable") only
-  # differs by that stamp.
+  # and the module's eval check passes. The build step compiles the
+  # git-stamped package (the vendor hash's proof); `nix flake check`
+  # evaluates the module check (nix/check-module.nix — the rendered
+  # unit asserted at eval time). The module's default package differs
+  # from the built one only in the version stamp.
   flake:
     runs-on: ubuntu-latest
     steps:

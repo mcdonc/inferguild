@@ -36,13 +36,17 @@ let
   cfg = config.services.guildhall;
 
   # Quote a systemd ExecStart argument when it holds anything outside
-  # the unambiguous set. ExecStart is argv, not a shell line; inside
-  # systemd double quotes only backslash and double quote are
-  # special, and both are escaped here.
+  # the unambiguous set. ExecStart is argv, not a shell line, but
+  # specifier expansion applies inside quotes too (%X specifiers and
+  # ${VAR}), so % and $ are doubled along with escaping backslash and
+  # double quote.
   escapeExecArg =
     s:
     if builtins.match "[[:alnum:]@:_.+/:=-]*" s != null then s
-    else "\"" + lib.replaceStrings [ "\\" "\"" ] [ "\\\\" "\\\"" ] s + "\"";
+    else
+      "\""
+      + lib.replaceStrings [ "\\" "\"" "%" "$" ] [ "\\\\" "\\\"" "%%" "$$" ] s
+      + "\"";
 
   # The listen port, for the openFirewall option. The last
   # colon-separated segment of the address: "0.0.0.0:443", ":443",
@@ -66,8 +70,8 @@ let
 
   # The guildhall's whole configuration is its flag line — the module
   # renders the command from the options above. systemd ExecStart is
-  # argv, not a shell line; escapeSystemdExecArg quotes an argument
-  # only when the value needs it, so paths with spaces still arrive
+  # argv, not a shell line; escapeExecArg quotes an argument only
+  # when the value needs it, so paths with spaces still arrive
   # whole.
   memberKeysPath =
     if cfg.memberKeysFile != null then toString cfg.memberKeysFile else toString (cfg.dataDir + "/member-keys.json");
@@ -90,13 +94,13 @@ let
       "-catalog ${escapeExecArg (toString cfg.catalogFile)}"
     ]
     ++ lib.optionals (cfg.catalogKeyFile != null) [
-      "-catalog-key ${toString cfg.catalogKeyFile}"
+      "-catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
     ]
-    ++ lib.optional (cfg.releaseDir != null) "-release-dir ${toString cfg.releaseDir}"
-    ++ lib.optional (cfg.linkBase != null) "-link-base ${cfg.linkBase}"
+    ++ lib.optional (cfg.releaseDir != null) "-release-dir ${escapeExecArg (toString cfg.releaseDir)}"
+    ++ lib.optional (cfg.linkBase != null) "-link-base ${escapeExecArg cfg.linkBase}"
     ++ lib.optionals cfg.backup.enable [
-      "-backup-dir ${backupDir}"
-      "-backup-interval ${cfg.backup.interval}"
+      "-backup-dir ${escapeExecArg backupDir}"
+      "-backup-interval ${escapeExecArg cfg.backup.interval}"
       "-backup-keep ${toString cfg.backup.keep}"
     ]
     ++ [
@@ -320,7 +324,7 @@ in
         message = "services.guildhall: releaseDir requires catalogKeyFile — the same guild key that signs the catalog must have signed the release set.";
       }
       {
-        assertion = lib.hasPrefix (toString cfg.dataDir + "/") (toString cfg.tokensFile);
+        assertion = lib.hasPrefix (toString cfg.dataDir + "/") (toString cfg.tokensFile) && !lib.hasInfix "/.." (toString cfg.tokensFile);
         message = ''
           services.guildhall: tokensFile must live inside dataDir (${toString cfg.dataDir}) — it is state, not a provisioned secret: link.granted mints into it at runtime, and ProtectSystem=strict leaves everything outside the state dir read-only.
         '';
@@ -342,8 +346,12 @@ in
         message = "services.guildhall: maxTokS must not be negative (0: unjudged) — the guildhall refuses to boot.";
       }
       {
-        assertion = cfg.backup.keep >= 1;
+        assertion = cfg.backup.enable -> cfg.backup.keep >= 1;
         message = "services.guildhall: backup.keep must be at least one — retention never deletes the only copy.";
+      }
+      {
+        assertion = cfg.backup.enable -> builtins.match "([[:digit:]]+(ns|us|ms|s|m|h))+" cfg.backup.interval != null;
+        message = ''services.guildhall: backup.interval must be a Go duration with units ("24h", "30m") — a unit-less or unparseable string exits 2 at boot.'';
       }
     ];
 
@@ -388,7 +396,9 @@ in
               # Create when missing, then own and lock regardless: a
               # stray root run or a restored backup must not leave a
               # store unwritable for the service user (tokens are
-              # minted into at runtime).
+              # minted into at runtime). A read-only bind mount parked
+              # at a default store path fails here loudly — put
+              # provisioned files on memberKeysFile instead.
               seed() {
                 [ -e "$1" ] || printf '{}' > "$1"
                 chown ${lib.escapeShellArg cfg.user}:${lib.escapeShellArg cfg.group} "$1"
