@@ -28,9 +28,14 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		// The catalog's word on m-ok: its digest is sha256:ok. m-bad
-		// is not in the catalog at all — the same refusal either way.
-		"m-ok": {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
+		// The catalog's word: m-ok's digest is sha256:ok. m-forg is
+		// LISTED — the headline fraud, foreign bytes under the signed
+		// name. m-empty is listed with an empty digest: the pre-#43
+		// beadle's shape, nothing to attest. m-bad is not in the
+		// catalog at all. Every refusal path, one advertisement.
+		"m-ok":    {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
+		"m-forg":  {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
+		"m-empty": {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
@@ -40,8 +45,10 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseSlots(protocol.NodeStateActive, []protocol.ModelSlot{
-		{ID: "m-bad", SlotsFree: 1, Digest: "sha256:lying"}, // bytes the guild never signed
-		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok"},
+		{ID: "m-bad", SlotsFree: 1, Digest: "sha256:lying"},  // unlisted
+		{ID: "m-forg", SlotsFree: 1, Digest: "sha256:lying"}, // listed, foreign bytes
+		{ID: "m-empty", SlotsFree: 1},                        // listed, no digest claimed
+		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok"},      // the honest slot
 	})
 	waitActive(t, h, "n_a")
 
@@ -49,26 +56,28 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 	// not produce a job.start; the cataloged one must.
 	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
 
-	// The unknown-digest model: no dispatch, the client sees the
-	// honest model_not_found — the truth is in the guildhall's log,
-	// not the client's error.
-	resp := postChat(t, srv, chatBody("m-bad", "hi", true))
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("unknown digest: status %d, want 404 model_not_found", resp.StatusCode)
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	select {
-	case j := <-jobs:
-		t.Fatalf("the unknown-digest slot was dispatched anyway: job %s", j.Job)
-	case <-time.After(150 * time.Millisecond):
+	// Every refused shape: no dispatch, the client sees the honest
+	// model_not_found — the truth is in the guildhall's log, not the
+	// client's error.
+	for _, model := range []string{"m-bad", "m-forg", "m-empty"} {
+		resp := postChat(t, srv, chatBody(model, "hi", true))
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("%s: status %d, want 404 model_not_found", model, resp.StatusCode)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		select {
+		case j := <-jobs:
+			t.Fatalf("%s was dispatched anyway: job %s", model, j.Job)
+		case <-time.After(150 * time.Millisecond):
+		}
 	}
 
 	// The cataloged model on the same node: routes normally.
-	resp = postChat(t, srv, chatBody("m-ok", "hi", true))
-	if resp.StatusCode != 200 {
-		t.Fatalf("cataloged model: status %d, want 200", resp.StatusCode)
+	resp2 := postChat(t, srv, chatBody("m-ok", "hi", true))
+	if resp2.StatusCode != 200 {
+		t.Fatalf("cataloged model: status %d, want 200", resp2.StatusCode)
 	}
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+	if _, err := io.Copy(io.Discard, resp2.Body); err != nil {
 		t.Fatalf("drain SSE: %v", err)
 	}
 	select {

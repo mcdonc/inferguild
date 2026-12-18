@@ -50,6 +50,13 @@ func (r *Relay) pickNode(model string, excluded map[string]bool) (string, bool) 
 // guildhall's log, because the client sees only the honest
 // model_not_found — and it names the sharpened vocabulary: an
 // unknown digest names bytes the guild never signed.
+//
+// Like the pricing seam, the gate is one live read of the Book of
+// Rates: a catalog reloading between this read, the estimate's
+// price read, and the post's price read can judge one dispatch
+// against two snapshots. That non-atomicity is the accepted shape
+// (Billing.Catalog's doc): a snapshot captured at dispatch would be
+// state for phase-0's worth.
 func (r *Relay) attest(nodeID, model, digest string) bool {
 	b := r.cfg.Billing
 	if b == nil || b.Catalog == nil {
