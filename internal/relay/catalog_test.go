@@ -2,6 +2,7 @@ package relay_test
 
 import (
 	"io"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -19,13 +20,14 @@ import (
 type fakeEntry struct {
 	price   protocol.Price
 	ceiling float64
+	digest  string // the manifest digest the entry attests (#44); empty: no entry shape
 }
 
-// fakeRates implements relay.Catalog: per-model manifest prices and
-// ceilings, the shape the real catalog service answers with. Set
-// replaces an entry under the same lock Pricing reads — the
-// repricing test drives it mid-suite, the way the real service's
-// watch reloads behind the founder's edit.
+// fakeRates implements relay.Catalog: per-model manifest prices,
+// ceilings, and digests — the shape the real catalog service
+// answers with. Set replaces an entry under the same lock Pricing
+// reads — the repricing and liveness tests drive it mid-suite, the
+// way the real service's watch reloads behind the founder's edit.
 type fakeRates struct {
 	mu      sync.Mutex
 	entries map[string]fakeEntry
@@ -40,6 +42,18 @@ func (f *fakeRates) Pricing(model string) (protocol.Price, float64, bool) {
 		return protocol.Price{}, 0, false
 	}
 	return e.price, e.ceiling, true
+}
+
+// Advertised implements relay.Catalog's attestation half (#44): the
+// advertised digest must be the entry's.
+func (f *fakeRates) Advertised(model, digest string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, ok := f.entries[model]
+	if !ok || e.digest == "" {
+		return false
+	}
+	return e.digest == digest
 }
 
 // set replaces one model's entry.
@@ -70,7 +84,7 @@ func TestManifestPriceBillsInOut(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		// Rates that would bill very differently if the halves
 		// were crossed or the flags answered instead.
-		"m-man": {price: protocol.Price{InPer1k: 600, OutPer1k: 300}, ceiling: 1e9},
+		"m-man": {price: protocol.Price{InPer1k: 600, OutPer1k: 300}, ceiling: 1e9, digest: "sha256:man"},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
@@ -79,7 +93,7 @@ func TestManifestPriceBillsInOut(t *testing.T) {
 			BandDefault: 1e9, Catalog: cat}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertise(protocol.NodeStateActive, "m-man", 1)
+	n.advertiseDigest(protocol.NodeStateActive, "m-man", 1, "sha256:man")
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-man", "hi", true)
@@ -121,7 +135,7 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-man": {price: protocol.Price{InPer1k: 250, OutPer1k: 250}, ceiling: 1e-6},
+		"m-man": {price: protocol.Price{InPer1k: 250, OutPer1k: 250}, ceiling: 1e-6, digest: "sha256:band"},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
@@ -132,7 +146,7 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 			BandDefault: 1e9, Catalog: cat}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertise(protocol.NodeStateActive, "m-man", 1)
+	n.advertiseDigest(protocol.NodeStateActive, "m-man", 1, "sha256:band")
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-man", "hi", true)
@@ -165,45 +179,65 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 	}
 }
 
-// TestUnlistedModelFallsBackToFlags pins the seam's retirement
-// boundary: with a catalog set, a model the catalog does not list
-// is priced and banded by the flags — the catalog and the flags
-// coexist per model.
-func TestUnlistedModelFallsBackToFlags(t *testing.T) {
+// TestUncatalogedModelIsUnroutableAndListedRoutes pins #44's gate
+// against the flag seam it retires: with a catalog set, a model the
+// catalog does not list is not routed at all — there is no digest
+// to attest — while a listed model on the same node keeps routing.
+// (The flags still serve the no-catalog configuration entirely;
+// that seam is #34/#36's own tests.)
+func TestUncatalogedModelIsUnroutableAndListedRoutes(t *testing.T) {
 	led := openTestLedger(t)
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-man": {price: protocol.Price{InPer1k: 999, OutPer1k: 999}, ceiling: 999},
+		"m-man": {price: protocol.Price{InPer1k: 999, OutPer1k: 999}, ceiling: 999, digest: "sha256:man"},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
+		cfg.Identity = identity.NewMap(testTokens)
 		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 100,
 			BandDefault: 1e9, Catalog: cat}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertise(protocol.NodeStateActive, "m-q4", 1) // not in the catalog
+	// One node, two slots: the cataloged model and one the catalog
+	// has never heard of.
+	n.advertiseSlots(protocol.NodeStateActive, []protocol.ModelSlot{
+		{ID: "m-q4", SlotsFree: 1},
+		{ID: "m-man", SlotsFree: 1, Digest: "sha256:man"},
+	})
 	waitActive(t, h, "n_a")
 
-	body := chatBody("m-q4", "hi", true)
+	// The uncataloged model: unroutable — no digest to attest, the
+	// guild does not have what the client asked for. One job-loop
+	// reader serves both phases: the 404 must not have produced a
+	// job.start, the listed dispatch's must.
 	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
-	resp := postChat(t, srv, body)
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("uncataloged model: status %d, want 404 model_not_found", resp.StatusCode)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	select {
+	case j := <-jobs:
+		t.Fatalf("the uncataloged model was dispatched anyway: job %s", j.Job)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// The listed model on the same node: routes, and bills at its
+	// manifest price — the gate skips the slot, never the node.
+	resp = postChat(t, srv, chatBody("m-man", "hi", true))
 	if resp.StatusCode != 200 {
-		t.Fatalf("status %d", resp.StatusCode)
+		t.Fatalf("listed model: status %d, want 200", resp.StatusCode)
 	}
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 		t.Fatalf("drain SSE: %v", err)
 	}
-
 	select {
 	case job := <-jobs:
 		row := waitMetered(t, led, job.Job)
-		if row.Sharpened {
-			t.Fatal("an unlisted model was judged at a catalog band it has no entry for")
-		}
 		es := waitEntries(t, led, 1)
-		want := groatsFor(row.Prompt+row.Output, 250)
-		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-q4", want)
+		want := groatsInOut(row.Prompt, row.Output, 999, 999)
+		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-man", want)
 	case <-time.After(2 * time.Second):
-		t.Fatal("node never saw the job.start")
+		t.Fatal("the listed model never saw the job.start")
 	}
 }
 
@@ -215,7 +249,7 @@ func TestUnlistedModelFallsBackToFlags(t *testing.T) {
 func TestReloadRepricesWithoutRestart(t *testing.T) {
 	led := openTestLedger(t)
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-man": {price: protocol.Price{InPer1k: 100, OutPer1k: 100}, ceiling: 1e9},
+		"m-man": {price: protocol.Price{InPer1k: 100, OutPer1k: 100}, ceiling: 1e9, digest: "sha256:reload"},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
@@ -223,7 +257,7 @@ func TestReloadRepricesWithoutRestart(t *testing.T) {
 			BandDefault: 1e9, Catalog: cat}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertise(protocol.NodeStateActive, "m-man", 1)
+	n.advertiseDigest(protocol.NodeStateActive, "m-man", 1, "sha256:reload")
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-man", "hi", true)
@@ -260,7 +294,7 @@ func TestReloadRepricesWithoutRestart(t *testing.T) {
 	first := recvJob(t, jobs)
 
 	// The founder's change — same relay, same node, new price.
-	cat.set("m-man", fakeEntry{price: protocol.Price{InPer1k: 300, OutPer1k: 300}, ceiling: 1e9})
+	cat.set("m-man", fakeEntry{price: protocol.Price{InPer1k: 300, OutPer1k: 300}, ceiling: 1e9, digest: "sha256:reload"})
 
 	resp = postChat(t, srv, body)
 	if resp.StatusCode != 200 {

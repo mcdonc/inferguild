@@ -371,7 +371,6 @@ func (s *Store) verifyFiles(loc ModelLoc, entry protocol.ModelEntry) (verificati
 
 	var v verification
 	stamps := make([]fileStamp, 0, len(entry.Files))
-	var lines strings.Builder
 	for i, f := range entry.Files {
 		// The manifest names the shard; the name is not trusted for
 		// shape even though the signer saw it — a separator or a ".."
@@ -397,17 +396,20 @@ func (s *Store) verifyFiles(loc ModelLoc, entry protocol.ModelEntry) (verificati
 				sum, f.SHA256)
 		}
 		stamps = append(stamps, stamp)
-		// The digest's canonical domain: name, hash, size — the
-		// artifact's identity, not its transport (the URL is
-		// deliberately absent: the same bytes from another source are
-		// the same artifact). The separators cannot appear in a valid
-		// name, hashes are fixed-width hex, sizes are digits — the
-		// field split is unambiguous, so two distinct manifests
-		// cannot hash alike.
-		fmt.Fprintf(&lines, "%s\x00%s\x00%d\n", f.Name, strings.ToLower(f.SHA256), f.Bytes)
 	}
-	sum := sha256.Sum256([]byte(lines.String()))
-	v.digest = "sha256:" + hex.EncodeToString(sum[:])
+	// The ad's digest is the shared manifest digest — the same
+	// function the guildhall recomputes at its attestation gate
+	// (#44): both sides derive it from the signed manifest's files,
+	// so a match names exactly the bytes the guild signed and this
+	// store hashed. Its canonical domain (name, hash, size per line)
+	// is unambiguous because the name validation above refuses the
+	// separators; the URL is deliberately absent — the artifact's
+	// identity is its bytes, not its transport.
+	digest, ok := catalog.ManifestDigest(&entry)
+	if !ok {
+		return verification{}, fmt.Errorf("catalog entry has no files")
+	}
+	v.digest = digest
 	// The artifact is the path that was actually hashed — never a
 	// second resolution: the directory could have changed between
 	// the loop and here, and the child loads what the hash vouched

@@ -3,14 +3,23 @@ package catalog
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/mcdonc/inferguild/protocol"
 )
+
+// DigestPrefix is the capacity ad's digest field's algorithm tag —
+// §3's "sha256:..." shape. The wire stays algorithm-labeled: a
+// future digest is a new prefix, never a silent change under the
+// same string.
+const DigestPrefix = "sha256:"
 
 // DefaultWatchInterval is how often the service stats the catalog
 // file for the founder's edits. Polling, not inotify: no new
@@ -136,6 +145,50 @@ func (s *Service) Pricing(model string) (protocol.Price, float64, bool) {
 		}
 	}
 	return protocol.Price{}, 0, false
+}
+
+// Advertised answers the relay's attestation gate (#44, §3): is
+// this advertised digest the manifest's for that model? The digest
+// is recomputed from the signed entry's files at call time — a live
+// read, so a republished catalog re-answers the gate for new
+// dispatches without a reconnect, the same liveness Pricing has.
+// False when the catalog has no entry for the model, or the entry
+// has no files (an entry the beadle could never have hashed): a
+// digest naming bytes the guild never signed is exactly the claim
+// this gate refuses to route.
+func (s *Service) Advertised(model, digest string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.cur.Catalog.Models {
+		if s.cur.Catalog.Models[i].ID != model {
+			continue
+		}
+		d, ok := ManifestDigest(&s.cur.Catalog.Models[i])
+		return ok && strings.EqualFold(d, digest)
+	}
+	return false
+}
+
+// ManifestDigest is the digest a verified beadle advertises for a
+// model (§3's models[].digest): sha256 over the manifest's canonical
+// domain — one line per file, name, hash, and size joined with NUL
+// and terminated with newline, in manifest order — prefixed
+// "sha256:". The URL is deliberately absent: the artifact's
+// identity is its bytes, not its transport. ok is false for an
+// entry with no files — there is no artifact to name. The beadle
+// computes the same digest over the same files at verify time, so
+// the guildhall's recomputation here is the check: a digest that
+// does not match names bytes the guild never signed.
+func ManifestDigest(m *protocol.ModelEntry) (string, bool) {
+	if m == nil || len(m.Files) == 0 {
+		return "", false
+	}
+	var lines strings.Builder
+	for _, f := range m.Files {
+		fmt.Fprintf(&lines, "%s\x00%s\x00%d\n", f.Name, strings.ToLower(f.SHA256), f.Bytes)
+	}
+	sum := sha256.Sum256([]byte(lines.String()))
+	return DigestPrefix + hex.EncodeToString(sum[:]), true
 }
 
 // OnChange registers fn to run after every reload that publishes a

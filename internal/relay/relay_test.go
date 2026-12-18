@@ -105,12 +105,26 @@ func (n *fakeNode) pump() {
 
 // advertise sends one capacity frame: state, one model, its slots.
 func (n *fakeNode) advertise(state, model string, slots int) {
+	n.advertiseSlots(state, []protocol.ModelSlot{{ID: model, SlotsFree: slots}})
+}
+
+// advertiseDigest sends one capacity frame whose slot carries a
+// manifest digest — the shape a #43 beadle sends and the digest
+// gate reads.
+func (n *fakeNode) advertiseDigest(state, model string, slots int, digest string) {
+	n.advertiseSlots(state, []protocol.ModelSlot{{ID: model, SlotsFree: slots, Digest: digest}})
+}
+
+// advertiseSlots sends one capacity frame with a full slot list —
+// the multi-model shape the digest gate's tests need (one slot the
+// catalog attests, one it refuses).
+func (n *fakeNode) advertiseSlots(state string, slots []protocol.ModelSlot) {
 	n.send(&protocol.Capacity{
 		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeCapacity,
 			MID: "n_c", TS: time.Now().UTC()},
 		State:  state,
 		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
-		Models: []protocol.ModelSlot{{ID: model, SlotsFree: slots}},
+		Models: slots,
 		Queue:  protocol.QueueReport{},
 		Tiers:  []string{"open"},
 	})

@@ -105,7 +105,10 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	// signed manifest like production's do.
 	cl := newCatalogLoop(t, canaryModel)
 	h := hub.New(hub.Config{Tokens: map[string]string{canaryNodeID: canaryToken}, Catalog: cl.Hub})
-	r := relay.New(relay.Config{Hub: h})
+	// The relay runs the attestation gate over the same Book of
+	// Rates the hub publishes (#44): the node's advertised digests
+	// route only where the signed catalog confirms them.
+	r := relay.New(relay.Config{Hub: h, Billing: &relay.Billing{Catalog: cl.Rates}})
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mux.Handle("/v1/chat/completions", r.Handler())
