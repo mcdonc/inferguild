@@ -19,13 +19,17 @@ type Catalog interface {
 }
 
 // PublishCatalog sends the current catalog to every connected node
-// — §4's on-change half, and the whole point of "catalogs are
-// small": a full snapshot republished, not a delta to compute. The
-// catalog service's OnChange wires here (main does it). A session
-// that dies mid-send is logged, not failed: its node's reconnect
-// handshake gets the same catalog with its welcome. Sessions still
-// in their handshake are skipped — their welcome will carry the
-// new version and their on-connect update follows it.
+// whose handshake is complete — §4's on-change half, and the whole
+// point of "catalogs are small": a full snapshot republished, not
+// a delta to compute. The catalog service's OnChange wires here
+// (main does it). A session that dies mid-send is logged, not
+// failed: its node's reconnect handshake gets the same catalog
+// with its welcome. Sessions still in their handshake are skipped:
+// their welcome and on-connect update are built from a fresh
+// Snapshot on the session's own goroutine, so the version the
+// welcome names and the body that follows it stay in order — a
+// publish interleaved ahead of them could deliver the new version
+// before the welcome that names it.
 func (h *Hub) PublishCatalog() {
 	c := h.cfg.Catalog
 	if c == nil {
@@ -47,7 +51,7 @@ func (h *Hub) PublishCatalog() {
 	h.mu.Lock()
 	sessions := make([]*session, 0, len(h.nodes))
 	for _, e := range h.nodes {
-		if e.session != nil {
+		if e.session != nil && e.session.ready() {
 			sessions = append(sessions, e.session)
 		}
 	}

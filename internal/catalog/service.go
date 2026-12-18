@@ -71,13 +71,18 @@ func Open(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, err := Load(cfg.Path)
-	if err != nil {
-		return nil, err
-	}
+	// Stat before load, like Reload: the stamp must never be newer
+	// than the content it describes. An edit landing between the
+	// stat and the read leaves the stamp older than the bytes, and
+	// the next tick reloads them — the other order would stamp new
+	// metadata over old content and silently skip the edit.
 	st, err := os.Stat(cfg.Path)
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %s: %w", cfg.Path, err)
+	}
+	d, err := Load(cfg.Path)
+	if err != nil {
+		return nil, err
 	}
 	signed, err := Sign(d, key)
 	if err != nil {
@@ -122,7 +127,10 @@ func (s *Service) Pricing(model string) (protocol.Price, float64, bool) {
 		if s.cur.Catalog.Models[i].ID == model {
 			e := s.cur.Catalog.Models[i]
 			// The tier is validated at load (Validate rejects
-			// unknown classes), so the lookup is total here.
+			// unknown classes), so the lookup is total for the real
+			// service; a hand-rolled implementation naming an
+			// unknown class reads as ceiling 0 — unjudged, the
+			// defensive zero.
 			t, _ := TierOf(e.TierMin)
 			return e.Price, t.TokSMax, true
 		}

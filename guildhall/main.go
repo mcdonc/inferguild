@@ -133,7 +133,11 @@ func runServer(cfg serverCfg) int {
 	// node trusts what this guildhall would publish. Open before
 	// the hub and relay so both can hold it; the file watch starts
 	// after the listener is up.
-	cat := openCatalog(cfg, log)
+	cat, err := openCatalog(cfg, log)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		return 1
+	}
 	base := linkBaseURL(cfg.addr, cfg.linkBase)
 	h := hub.New(hub.Config{Store: store, LinkBaseURL: base, Log: log, Catalog: catalogOf(cat)})
 
@@ -223,23 +227,23 @@ func runServer(cfg serverCfg) int {
 }
 
 // openCatalog loads the Book of Rates when the flags name it, and
-// returns nil when they name nothing — no catalog is a valid
+// returns nil,nil when they name nothing — no catalog is a valid
 // guildhall (the flags' seam serves every model). A bad file, a
-// bad key, or a loose key mode exits: no node may trust a
-// guildhall that could not sign what it holds.
-func openCatalog(cfg serverCfg, log *slog.Logger) *catalog.Service {
+// bad key, or a loose key mode is the error: no node may trust a
+// guildhall that could not sign what it holds. The caller prints
+// and exits, like its other boot failures.
+func openCatalog(cfg serverCfg, log *slog.Logger) (*catalog.Service, error) {
 	if cfg.catalogPath == "" {
-		return nil
+		return nil, nil
 	}
 	cat, err := catalog.Open(catalog.Config{Path: cfg.catalogPath, KeyPath: cfg.catalogKeyPath, Log: log})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
-		os.Exit(1)
+		return nil, err
 	}
 	v, body, _ := cat.Snapshot()
 	fmt.Fprintf(os.Stderr, "guildhall: catalog open: %s (version %d, %d models; republished to nodes on change)\n",
 		cfg.catalogPath, v, len(body.Models))
-	return cat
+	return cat, nil
 }
 
 // linkBaseURL resolves -link-base: the flag when given, else the

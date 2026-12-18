@@ -36,7 +36,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/mcdonc/inferguild/internal/atomicfile"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -203,7 +202,11 @@ func Load(path string) (Document, error) {
 // root). The key is a bearer-grade secret, so the file follows the
 // tokens file's discipline: owner-only. A looser mode is refused
 // here, at startup, where the operator sees it — a key the whole
-// machine can read is a trust root anyone can borrow.
+// machine can read is a trust root anyone can borrow. Stat follows
+// symlinks, so a link to a 0600 key passes the check, and a
+// stat→read gap exists — the phase-0 posture is a local,
+// single-operator file; a stricter key source (an agent, a KMS) is
+// a later concern.
 func LoadPrivateKey(path string) (ed25519.PrivateKey, error) {
 	st, err := os.Stat(path)
 	if err != nil {
@@ -237,28 +240,50 @@ func parsePrivateKey(path string, b []byte) (ed25519.PrivateKey, error) {
 }
 
 // GenerateKey mints a fresh guild signing key: the private half at
-// path (PKCS#8 PEM, written atomically at 0600), the public half
+// path (PKCS#8 PEM, created exclusively at 0600), the public half
 // returned as PEM — the founder pins the public key where members
 // verify catalogs, and the beadle's verify-before-load issue reads
-// it next. An existing file at path is refused: silently rotating
-// the trust root under a catalog that nodes still verify would
-// strand every published manifest, so rotation is a deliberate
-// move (take the old key aside first).
+// it next. The create is O_EXCL, so the existing-file refusal is
+// the filesystem's, not a stat-and-hope race: two simultaneous
+// mints cannot both win, and a key that appears between check and
+// write cannot be clobbered. A truncated key from a crash mid-write
+// fails LoadPrivateKey's parse at the next boot — loud, and the
+// operator regenerates. Rotation is a deliberate move (take the old
+// key aside first).
 func GenerateKey(path string) ([]byte, error) {
-	if _, err := os.Stat(path); err == nil {
-		return nil, fmt.Errorf("catalog: key %s already exists — the guild key is the trust root; rotate deliberately, not by accident", path)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if os.IsExist(err) {
+			return nil, fmt.Errorf("catalog: key %s already exists — the guild key is the trust root; rotate deliberately, not by accident", path)
+		}
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
 	}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
+		f.Close()
+		os.Remove(path)
 		return nil, fmt.Errorf("catalog: keygen: %w", err)
 	}
 	der, err := x509.MarshalPKCS8PrivateKey(priv)
 	if err != nil {
+		f.Close()
+		os.Remove(path)
 		return nil, fmt.Errorf("catalog: keygen: %w", err)
 	}
 	privPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-	if err := atomicfile.Write(path, privPEM); err != nil {
-		return nil, err
+	if _, err := f.Write(privPEM); err != nil {
+		f.Close()
+		os.Remove(path)
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(path)
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(path)
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
 	}
 	pubDER, err := x509.MarshalPKIXPublicKey(pub)
 	if err != nil {

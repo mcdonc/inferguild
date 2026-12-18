@@ -2,6 +2,7 @@ package relay_test
 
 import (
 	"io"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,25 +15,38 @@ import (
 // --- price and band flow from its catalog entry; the flags serve
 // --- the models the catalog does not list.
 
-// fakeRates implements relay.Catalog: per-model manifest prices and
-// ceilings, the shape the real catalog service answers with.
-type fakeRates struct {
-	entries map[string]fakeEntry
-}
-
 // fakeEntry is one model's fake manifest pricing.
 type fakeEntry struct {
 	price   protocol.Price
 	ceiling float64
 }
 
+// fakeRates implements relay.Catalog: per-model manifest prices and
+// ceilings, the shape the real catalog service answers with. Set
+// replaces an entry under the same lock Pricing reads — the
+// repricing test drives it mid-suite, the way the real service's
+// watch reloads behind the founder's edit.
+type fakeRates struct {
+	mu      sync.Mutex
+	entries map[string]fakeEntry
+}
+
 // Pricing implements relay.Catalog.
 func (f *fakeRates) Pricing(model string) (protocol.Price, float64, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	e, ok := f.entries[model]
 	if !ok {
 		return protocol.Price{}, 0, false
 	}
 	return e.price, e.ceiling, true
+}
+
+// set replaces one model's entry.
+func (f *fakeRates) set(model string, e fakeEntry) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.entries[model] = e
 }
 
 // groatsInOut restates the in/out posting rule where it is pinned:
@@ -190,5 +204,85 @@ func TestUnlistedModelFallsBackToFlags(t *testing.T) {
 		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-q4", want)
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
+	}
+}
+
+// TestReloadRepricesWithoutRestart pins the headline seam claim: a
+// catalog entry's price is read live at request time — change the
+// entry and the next job bills the new number, no relay rebuild.
+// (The real path is the service's watch reload; the fake's set
+// stands in for it at the same seam.)
+func TestReloadRepricesWithoutRestart(t *testing.T) {
+	led := openTestLedger(t)
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-man": {price: protocol.Price{InPer1k: 100, OutPer1k: 100}, ceiling: 1e9},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -1000000, MaxTokens: 100,
+			BandDefault: 1e9, Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-man", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-man", "hi", true)
+	jobs := make(chan *protocol.JobStart, 4)
+	go func() {
+		want := 2
+		for {
+			m := n.recvMaybe(5 * time.Second)
+			if m == nil {
+				return
+			}
+			job, ok := m.(*protocol.JobStart)
+			if !ok {
+				continue
+			}
+			jobs <- job
+			n.send(&protocol.StreamDelta{Job: job.Job, Text: "hello guild"})
+			n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
+			want--
+			if want == 0 {
+				return
+			}
+		}
+	}()
+
+	// First job at 100/100.
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("first job: status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	first := <-jobs
+
+	// The founder's change — same relay, same node, new price.
+	cat.set("m-man", fakeEntry{price: protocol.Price{InPer1k: 300, OutPer1k: 300}, ceiling: 1e9})
+
+	resp = postChat(t, srv, body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("second job: status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	second := <-jobs
+
+	// The first row billed the old price, the second the new — and
+	// the numbers differ, which is the point.
+	es := waitEntries(t, led, 2)
+	row1 := waitMetered(t, led, first.Job)
+	want1 := groatsInOut(row1.Prompt, row1.Output, 100, 100)
+	row2 := waitMetered(t, led, second.Job)
+	want2 := groatsInOut(row2.Prompt, row2.Output, 300, 300)
+	if want1 == want2 {
+		t.Fatalf("the two prices coincide (%d) — pick rates that differ", want1)
+	}
+	if es[0].Groats != want1 || es[1].Groats != want2 {
+		t.Fatalf("groats = %d then %d, want %d then %d — the reload repriced the seam",
+			es[0].Groats, es[1].Groats, want1, want2)
 	}
 }
