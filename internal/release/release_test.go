@@ -92,7 +92,8 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 		"beadle-linux-arm64.tar.gz": tarGz(t,
 			tarEntry{name: "beadle", mode: 0o755, body: "#!/bin/sh\necho \"beadle v0.1.0-test\"\n"}),
 		"llama-engine-cpu-b13368.tar.gz": tarGz(t,
-			tarEntry{name: "cpu-b13368/llama-server", mode: 0o755, body: "#!/bin/sh\nexec true\n"},
+			tarEntry{name: "cpu-b13368/bin/llama-server", mode: 0o755, body: "#!/bin/sh\nexec true\n"},
+			tarEntry{name: "cpu-b13368/bin/llama-server-run", mode: 0o755, body: "#!/bin/sh\nexec \"$0\" \"$@\"\n"},
 			tarEntry{name: "cpu-b13368/lib/libggml.so", mode: 0o644, body: "fake-lib"}),
 		"version.json":             []byte(`{"schema":1,"llama_cpp":{"tag":"v1.2.0","commit":"7b923e60af99239b876f33c192b736623ab573cf","build":13368},"backends":{}}`),
 		"beadle.version":           []byte("v0.1.0-3-gf0a2f63\n"),
@@ -367,7 +368,7 @@ func TestOpenRefusesForeignPinnedPub(t *testing.T) {
 // the dir — a release dir is CI's staged set or it is nothing.
 func TestOpenRefusesUncoveredFiles(t *testing.T) {
 	f := stageSet(t, nil)
-	extra := tarGz(t, tarEntry{name: "vulkan-b13368/llama-server", mode: 0o755, body: "x"})
+	extra := tarGz(t, tarEntry{name: "vulkan-b13368/bin/llama-server", mode: 0o755, body: "x"})
 	if err := os.WriteFile(filepath.Join(f.dir, "llama-engine-vulkan-b13368.tar.gz"), extra, 0o644); err != nil {
 		t.Fatal(err)
 	}

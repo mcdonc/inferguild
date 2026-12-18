@@ -58,11 +58,17 @@ printf '%s\n' "$version" > "$rel/beadle.version"
 cp engines/version.json "$rel/version.json"
 
 # The engine bundle fixture, laid out exactly like the real archive
-# (nix/engines.nix): <backend>-b<build>/llama-server.
-pack="$tmp/pack-engine/cpu-b$build"
+# (nix/engines.nix, issue #64): <backend>-b<build>/bin/llama-server
+# (the engine) and bin/llama-server-run (the wrapper the beadle
+# execs). The stub is a shell script, so the wrapper execs it
+# directly — the lane proves the channel (serving, verification,
+# install, dial), not the loader; the real per-backend bundles are
+# the engines lane's product (issue #19).
+pack="$tmp/pack-engine/cpu-b$build/bin"
 mkdir -p "$pack"
 printf '#!/bin/sh\nexit 0\n' > "$pack/llama-server"
-chmod +x "$pack/llama-server"
+printf '#!/bin/sh\nexec "$(dirname -- "$0")/llama-server" "$@"\n' > "$pack/llama-server-run"
+chmod +x "$pack/llama-server" "$pack/llama-server-run"
 tar czf "$rel/llama-engine-cpu-b$build.tar.gz" -C "$tmp/pack-engine" "cpu-b$build"
 
 echo "release-lane: signing the set with the guild key (engine-sign.sh, the production path)" >&2
@@ -130,7 +136,10 @@ BEADLE_INSTALL_ROOT="$inst" sh "$script" --yes "http://$addr" &> "$tmp/install.l
   fail "the installer failed: $(cat "$tmp/install.log")"
 grep -q "verified: signature + checksums pass" "$tmp/install.log" || fail "no verification line: $(cat "$tmp/install.log")"
 test -x "$inst/usr/local/bin/inferguild-beadle" || fail "the beadle binary did not install"
-test -f "$inst/var/lib/inferguild/engines/cpu-b$build/llama-server" || fail "the engine bundle did not extract"
+test -f "$inst/var/lib/inferguild/engines/cpu-b$build/bin/llama-server" || fail "the engine bundle did not extract"
+test -x "$inst/var/lib/inferguild/engines/cpu-b$build/bin/llama-server-run" || fail "the engine bundle's wrapper did not extract"
+grep -q "bin/llama-server-run" "$inst/var/lib/inferguild/engine.json" \
+	|| fail "the engine config does not exec the bundle's wrapper"
 grep -q "User=inferguild-beadle" "$inst/etc/systemd/system/inferguild-beadle.service" \
   || fail "the unit does not name the dedicated user"
 

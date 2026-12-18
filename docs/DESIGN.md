@@ -356,17 +356,21 @@ guild discipline:
   `libvulkan` loader), `cuda12` (~1GB with libcudart/libcublas/
   libcublasLt, redistributed under NVIDIA's terms; the host needs only
   the driver), `rocm`; fetched per detected hardware and verified
-  against the signed checksums. The beadle launches the child with
-  `LD_LIBRARY_PATH` at the bundle's `lib/` — **no system CUDA, ever**.
+  against the signed checksums. The bundle carries its own loader and
+  glibc: the wrapper execs the bundle's `ld-linux` with
+  `--library-path` into the bundle, so the host's libc is irrelevant
+  and the only host-side loads are the driver libraries — **no
+  system CUDA, ever** (issue #64).
 
 ```
 /var/lib/inferguild/                 # Linux; macOS: /Library/Application Support/inferguild
   beadle                              # static Go binary, CPU/Metal engine embedded
   engines/
-    cpu-b4321/llama-server            # extracted from go:embed
-    vulkan-b4321/llama-server         # fetched per hardware
-    cuda12-b4321/llama-server
-    cuda12-b4321/lib/                 # libcudart, libcublas, libcublasLt
+    cpu-b4321/bin/llama-server-run    # the wrapper the beadle execs
+    cpu-b4321/bin/llama-server        # extracted from go:embed
+    vulkan-b4321/bin/llama-server-run # fetched per hardware
+    cuda12-b4321/bin/llama-server-run
+    cuda12-b4321/lib/                 # ld-linux, libc, libcudart, libcublas, libcublasLt
   models/...
 ```
 

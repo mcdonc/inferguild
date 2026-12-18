@@ -256,8 +256,10 @@ else
 fi
 info "engine: $ENGINE_BACKEND bundle, llama.cpp b$ENGINE_BUILD (detected on this machine)"
 
-tar -tzf "$tmp/$ENGINE_FILE" | grep -q "^$ENGINE_BACKEND-b$ENGINE_BUILD/llama-server\$" ||
-	die "the engine bundle's layout is not <backend>-b<build>/llama-server — refusing an unexpected archive"
+tar -tzf "$tmp/$ENGINE_FILE" | grep -q "^$ENGINE_BACKEND-b$ENGINE_BUILD/bin/llama-server\$" ||
+	die "the engine bundle's layout is not <backend>-b<build>/bin/llama-server — refusing an unexpected archive"
+tar -tzf "$tmp/$ENGINE_FILE" | grep -q "^$ENGINE_BACKEND-b$ENGINE_BUILD/bin/llama-server-run\$" ||
+	die "the engine bundle carries no bin/llama-server-run wrapper — refusing an unexpected archive"
 tar -tzf "$tmp/$ENGINE_FILE" | grep -qE '(^|/)\.\.(/|$)' &&
 	die "the engine bundle contains relative-parent paths — refusing"
 tar -xzf "$tmp/$BEADLE_FILE" -C "$tmp"
@@ -300,11 +302,14 @@ $SUDO install -m 644 "$tmp/guild.pub" "$INSTALL_ROOT$ETC_DIR/guild.pub"
 
 # The engine config: identity and command follow the installed
 # bundle; MODELS_BLOCK was settled by the pre-install shape check
-# (an existing config's models block, or the fresh empty one).
+# (an existing config's models block, or the fresh empty one). The
+# command execs the wrapper (bin/llama-server-run), which launches
+# the engine through the bundle's own loader and libc — the host's
+# glibc never enters the process (issue #64).
 {
 	echo '{'
 	echo '  "identity": "llama.cpp b'"$ENGINE_BUILD"'",'
-	echo '  "command": ["'"$STATE_DIR"'/engines/'"$ENGINE_BACKEND-b$ENGINE_BUILD"'/llama-server"],'
+	echo '  "command": ["'"$STATE_DIR"'/engines/'"$ENGINE_BACKEND-b$ENGINE_BUILD"'/bin/llama-server-run"],'
 	printf '%s\n' "$MODELS_BLOCK"
 	echo '}'
 } >"$tmp/engine.json"

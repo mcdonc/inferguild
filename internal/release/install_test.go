@@ -146,7 +146,7 @@ func TestInstallerInstallsTheVerifiedSet(t *testing.T) {
 		t.Error("installed binary is not byte-for-byte the archive's beadle")
 	}
 
-	engineBin := filepath.Join(root, "var/lib/inferguild/engines/cpu-b13368/llama-server")
+	engineBin := filepath.Join(root, "var/lib/inferguild/engines/cpu-b13368/bin/llama-server")
 	if _, err := os.Stat(engineBin); err != nil {
 		t.Fatalf("engine bundle not extracted: %v\n%s", err, out)
 	}
@@ -174,7 +174,7 @@ func TestInstallerInstallsTheVerifiedSet(t *testing.T) {
 	if cfg.Identity != "llama.cpp b13368" {
 		t.Errorf("identity = %q, want the bundle's build", cfg.Identity)
 	}
-	if len(cfg.Command) != 1 || !strings.HasSuffix(cfg.Command[0], "engines/cpu-b13368/llama-server") {
+	if len(cfg.Command) != 1 || !strings.HasSuffix(cfg.Command[0], "engines/cpu-b13368/bin/llama-server-run") {
 		t.Errorf("command = %v, want the extracted bundle's llama-server", cfg.Command)
 	}
 	if len(cfg.Models) != 0 {
@@ -208,7 +208,8 @@ func TestInstallerInstallsTheVerifiedSet(t *testing.T) {
 func TestInstallerPicksTheDetectedBackend(t *testing.T) {
 	f := stageSet(t, func(files map[string][]byte) {
 		files["llama-engine-cuda12-b13368.tar.gz"] = tarGz(t,
-			tarEntry{name: "cuda12-b13368/llama-server", mode: 0o755, body: "x"},
+			tarEntry{name: "cuda12-b13368/bin/llama-server", mode: 0o755, body: "x"},
+			tarEntry{name: "cuda12-b13368/bin/llama-server-run", mode: 0o755, body: "#!/bin/sh\nexec \"$0\" \"$@\"\n"},
 			tarEntry{name: "cuda12-b13368/lib/libcudart.so", mode: 0o644, body: "x"})
 	})
 	ch, err := openWith(t, f)
@@ -238,7 +239,7 @@ func TestInstallerPicksTheDetectedBackend(t *testing.T) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Command) != 1 || !strings.HasSuffix(cfg.Command[0], "engines/cuda12-b13368/llama-server") {
+	if len(cfg.Command) != 1 || !strings.HasSuffix(cfg.Command[0], "engines/cuda12-b13368/bin/llama-server-run") {
 		t.Errorf("command = %v, want the cuda12 bundle's llama-server", cfg.Command)
 	}
 }
@@ -373,7 +374,7 @@ func TestInstallerUpdateKeepsModelsAndSwapsBundle(t *testing.T) {
 		t.Fatalf("updated engine config does not parse: %v\n%s", err, raw)
 	}
 	if cfg.Identity != "llama.cpp b13368" ||
-		len(cfg.Command) != 1 || !strings.HasSuffix(cfg.Command[0], "engines/cpu-b13368/llama-server") {
+		len(cfg.Command) != 1 || !strings.HasSuffix(cfg.Command[0], "engines/cpu-b13368/bin/llama-server-run") {
 		t.Errorf("config did not follow the new bundle: identity %q command %v", cfg.Identity, cfg.Command)
 	}
 	if len(cfg.Models) != 1 {
