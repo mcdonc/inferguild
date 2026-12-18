@@ -52,15 +52,35 @@
   # only descends — when it hits the floor, delete dev/ledger.db
   # to start the tab over. (A store that ever fails to open on a
   # migration is deleted the same way: the dev ledger is throwaway.)
+  # The Book of Rates (#42) is in the loop too: dev/catalog.json is
+  # the founder-curated fixture (mock-8b-q4 at t1, in 1 / out 2 groats
+  # per K), and the guildhall's -catalog/-catalog-key pair loads it,
+  # signs it, and pushes it to the beadle as PROTOCOL.md §4's
+  # catalog.update — the beadle's verify-before-load is the next
+  # issue, so it logs the arrival for now. The key is minted on
+  # first run and gitignored: dev-only trust root, never committed.
+  # The catalog prices the loop: a manifest entry's halves bill both
+  # legs of the spend entry, and its tier band — not the flags — is
+  # mock-8b-q4's plausibility ceiling (see the mock-engine's pacing
+  # note below).
   processes = {
     guildhall.exec = ''
-      exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json -ledger dev/ledger.db
+      # The catalog key (#42) is minted on first run — dev-only, never
+      # committed, the same fixture discipline as the dev tokens.
+      if [ ! -f dev/catalog-key.pem ]; then
+        ${pkgs.go}/bin/go run ./guildhall catalog keygen -o dev/catalog-key.pem >&2
+      fi
+      exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json -ledger dev/ledger.db -catalog dev/catalog.json -catalog-key dev/catalog-key.pem
     '';
     beadle.exec = ''
       exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json -engine dev/engine.json
     '';
     mock-engine.exec = ''
-      exec ${pkgs.go}/bin/go run ./dev/mockengine -addr 127.0.0.1:8081 -model mock-8b-q4 -parallel 2
+      # 25ms per token ≈ 40 tok/s: honestly inside the t1 tier band the
+      # dev catalog prices mock-8b-q4 at, so the plausibility check
+      # judges real numbers in dev — the mock earns its credit instead
+      # of being voided for impossible speed.
+      exec ${pkgs.go}/bin/go run ./dev/mockengine -addr 127.0.0.1:8081 -model mock-8b-q4 -parallel 2 -token-delay 25ms
     '';
   };
 
@@ -262,6 +282,18 @@
       cat "$tmp/guildhall.log" >&2
     '';
 
+    # The Book of Rates end to end (issue #42): scripts/catalog-lane.sh
+    # builds the real binaries and runs the catalog's whole story —
+    # keygen, boot with -catalog/-catalog-key, catalog.update on
+    # connect, a chat request served through the stack, and an edit
+    # to the catalog file republished to the connected beadle
+    # without a restart. Nothing touches the committed dev fixture:
+    # the lane works in a temp dir with its own minted key. Run:
+    # devenv tasks run inferguild:catalog-lane
+    "inferguild:catalog-lane".exec = ''
+      ${pkgs.bash}/bin/bash scripts/catalog-lane.sh
+    '';
+
     "inferguild:fmt".exec = ''
       # Prune (don't filter) trees we must never touch: .devenv, .git,
       # and .worktrees — in-flight worktrees hold other branches' files
@@ -286,7 +318,7 @@
     echo "inferguild devenv — the phase-0 inner loop" >&2
     echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + beadle + mock-engine (http://127.0.0.1:8081)" >&2
     echo "  curl -N http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
-    echo "  devenv tasks run     # inferguild:build, inferguild:fmt, inferguild:link-lane" >&2
+    echo "  devenv tasks run     # inferguild:build, inferguild:fmt, inferguild:link-lane, inferguild:catalog-lane" >&2
   '';
 
   # https://devenv.sh/tests/

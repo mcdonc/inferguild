@@ -364,10 +364,14 @@ func (s *session) readLoop() error {
 // job.cancel are the job path (§5). The linking session's frames
 // are the §2 half: a re-minted pending (the old code expired)
 // re-displays, and link.granted stores the identity and ends the
-// session. Everything else — unknown types per the
-// forward-compatibility rule, catalog.update until its subissue —
-// is logged at most: a session-level error frame precedes the close
-// that follows it, and the code is the operator's clue.
+// session. catalog.update is the Book of Rates arriving (#42): it
+// is logged for the operator — the beadle's verify-before-load,
+// which refuses unsigned or tampered catalogs and serves only
+// hashed files, is its own issue, so nothing is loaded from it
+// yet. Everything else — unknown types per the
+// forward-compatibility rule — is logged at most: a session-level
+// error frame precedes the close that follows it, and the code is
+// the operator's clue.
 func (s *session) handle(msg protocol.Message) {
 	switch m := msg.(type) {
 	case *protocol.Error:
@@ -377,8 +381,8 @@ func (s *session) handle(msg protocol.Message) {
 	case *protocol.JobCancel:
 		s.cancelJob(m.Job)
 	case *protocol.CatalogUpdate:
-		s.d.log.Debug("catalog update received; catalog subissue owns it",
-			"catalog_version", m.CatalogVersion)
+		s.d.log.Info("catalog update received; verification is a later issue, nothing loaded",
+			"catalog_version", m.CatalogVersion, "models", len(m.Catalog.Models))
 	case *protocol.LinkPending:
 		if !s.linking {
 			return

@@ -10,12 +10,17 @@
 // → link.pending → approval → link.granted), tokens minted into the
 // tokens file, and the operator approval surface
 // (POST /link/{code}/approve; "guildhall link approve" posts to it).
-// GET /v1/models, the catalog push, and member auth are later
-// subissues; the ledger's store landed with #32 — SQLite via
-// modernc.org/sqlite (pure Go, no cgo): members, floors, and the
-// append-only double-entry journal, opened at boot when -ledger
-// names a path — and #33's metering rows flow into it from the
-// relay. See issue #1, the phase-0 checklist.
+// The ledger's store landed with #32 — SQLite via modernc.org/sqlite
+// (pure Go, no cgo): members, floors, and the append-only double-entry
+// journal, opened at boot when -ledger names a path — and #33's
+// metering rows flow into it from the relay. The Book of Rates landed
+// with #42: the founder-curated catalog file (-catalog) signed with
+// the guild's ed25519 key (-catalog-key, "guildhall catalog keygen"
+// mints one) and published to nodes as §4's catalog.update — full
+// snapshot on connect, republished on change — with the relay's
+// prices and plausibility bands flowing from the manifest entries.
+// GET /v1/models, the beadle's verify-before-load, and member auth
+// are later subissues. See issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -35,6 +40,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -52,14 +58,21 @@ func main() {
 		// server. See runLink.
 		os.Exit(runLink(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "catalog" {
+		// "guildhall catalog keygen …" — the founder's key mint, a
+		// local file operation, not a server. See runCatalog.
+		os.Exit(runCatalog(os.Args[2:]))
+	}
 
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain http/ws in dev; TLS is a later subissue)")
 	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token or {token, member}; link.granted mints into it — 0600)")
 	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33), spend entries (#34), and plausibility verdicts (#36))")
+	catalogPath := flag.String("catalog", "", "path to the founder-curated catalog file (JSON: version + model manifests, PROTOCOL.md §4; loaded, signed, and published to nodes as catalog.update — a model with a manifest entry is priced and banded by it)")
+	catalogKeyPath := flag.String("catalog-key", "", "path to the guild's ed25519 signing key (PKCS#8 PEM, owner-only 0600; signs the catalog — mint one with 'guildhall catalog keygen')")
 	rate := flag.Int64("rate", 1, "groats per 1,000 tokens — the default rate for every model (0: the guild is free, rows but no entries; per-model rates arrive with the Book of Rates)")
 	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the moot's number, curated by the founder in phase 0; ≤ 0")
 	maxTokens := flag.Int("max-tokens", 2048, "worst-case tokens a request that omits max_tokens is priced at in the floor check")
-	maxTokS := flag.Float64("max-tok-s", 1e6, "tokens per second — the plausibility ceiling for models without a band entry: a measured delivery rate above it voids the job's credit (0: unjudged). The default is the test tier, generous enough that the mock engine's instant replies pass; the manifest's performance-class tier replaces it later")
+	maxTokS := flag.Float64("max-tok-s", 1e6, "tokens per second — the plausibility ceiling for models without a catalog entry: a measured delivery rate above it voids the job's credit (0: unjudged). The default is the test tier, generous enough that the mock engine's instant replies pass; a model with a manifest entry is banded at its performance-class tier instead")
 	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
@@ -76,33 +89,61 @@ func main() {
 		fmt.Fprintln(os.Stderr, "guildhall: -tokens is required (phase-0 manual minting or linking target, PROTOCOL.md §2)")
 		os.Exit(2)
 	}
-	store, err := identity.OpenFile(*tokensPath)
+	if (*catalogPath == "") != (*catalogKeyPath == "") {
+		fmt.Fprintln(os.Stderr, "guildhall: -catalog and -catalog-key name the pair (the file the founder curates, the key that signs it) — give both or neither")
+		os.Exit(2)
+	}
+	os.Exit(runServer(serverCfg{
+		addr: *addr, tokensPath: *tokensPath, ledgerPath: *ledgerPath,
+		catalogPath: *catalogPath, catalogKeyPath: *catalogKeyPath,
+		rate: *rate, floor: *floor, maxTokens: int64(*maxTokens), maxTokS: *maxTokS,
+		linkBase: *linkBase,
+	}))
+}
+
+// serverCfg is the resolved command line — the values runServer
+// boots from. main validates them; runServer consumes them.
+type serverCfg struct {
+	addr           string
+	tokensPath     string
+	ledgerPath     string
+	catalogPath    string
+	catalogKeyPath string
+	linkBase       string
+	rate           int64
+	floor          int64
+	maxTokens      int64
+	maxTokS        float64
+}
+
+// runServer boots and serves: the tokens store, the catalog, the
+// hub, the ledger, the relay, the watch, the listener — in that
+// order, so no request can arrive before its writer is ready. It
+// returns the process's exit code; boot failures print and exit
+// inside it (os.Exit semantics per path, as before the split).
+func runServer(cfg serverCfg) int {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store, err := identity.OpenFile(cfg.tokensPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
-	base := *linkBase
-	if base == "" {
-		// A bare ":8080" addr names no host — use the loopback the
-		// guildhall listens on, so the human-facing URL stays usable
-		// without -link-base (review nit).
-		a := *addr
-		if strings.HasPrefix(a, ":") {
-			a = "127.0.0.1" + a
-		}
-		base = "http://" + a
-	}
-
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	h := hub.New(hub.Config{Store: store, LinkBaseURL: base, Log: log})
+	// The catalog (issue #42): loaded, validated, and signed at
+	// boot — a bad file or a loose key mode fails here, before any
+	// node trusts what this guildhall would publish. Open before
+	// the hub and relay so both can hold it; the file watch starts
+	// after the listener is up.
+	cat := openCatalog(cfg, log)
+	base := linkBaseURL(cfg.addr, cfg.linkBase)
+	h := hub.New(hub.Config{Store: store, LinkBaseURL: base, Log: log, Catalog: catalogOf(cat)})
 
 	// Bind before logging: "listening" must be a fact, not a hope —
 	// a busy port must fail the startup log with its error, not
 	// print a line the lane scripts then grep for.
-	ln, err := net.Listen("tcp", *addr)
+	ln, err := net.Listen("tcp", cfg.addr)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: listen %s: %v\n", *addr, err)
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "guildhall: listen %s: %v\n", cfg.addr, err)
+		return 1
 	}
 
 	// The ledger store (issue #32) opens before the relay and the
@@ -110,10 +151,10 @@ func main() {
 	// entries, and #36's plausibility verdicts through it, and no
 	// request may arrive before the store is ready — the journal's
 	// phase-0 writers have all landed.
-	led, err := openLedger(*ledgerPath)
+	led, err := openLedger(cfg.ledgerPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
 
 	// New attaches the relay to the hub: node frames route to jobs,
@@ -123,12 +164,20 @@ func main() {
 	// at stream end, the serving node's member credited through
 	// the same tokens file the hub authenticates against — and
 	// #36's plausibility verdict on the credit leg, measured on
-	// the gateway's own count and clock.
+	// the gateway's own count and clock. #42's Book of Rates rides
+	// the same billing seam: a model with a manifest entry is
+	// priced at the manifest's halves and banded at its tier —
+	// the flags serve the models the catalog does not list, so
+	// the posting path and the floor rule are the ones #34 built.
+	billing := &relay.Billing{
+		RateDefault: cfg.rate, FloorDefault: cfg.floor, MaxTokens: cfg.maxTokens,
+		BandDefault: cfg.maxTokS,
+	}
+	if cat != nil {
+		billing.Catalog = cat
+	}
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
-		Billing: &relay.Billing{
-			RateDefault: *rate, FloorDefault: *floor, MaxTokens: int64(*maxTokens),
-			BandDefault: *maxTokS,
-		}})
+		Billing: billing})
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
@@ -139,9 +188,16 @@ func main() {
 	errCh := make(chan error, 1)
 	go func() {
 		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node (ws), /v1/chat/completions (http) (tokens: %s); link approvals at POST %s/link/<code>/approve\n",
-			version, ln.Addr(), *tokensPath, base)
+			version, ln.Addr(), cfg.tokensPath, base)
 		errCh <- srv.Serve(ln)
 	}()
+
+	// The catalog watch (§4's on-change half): the founder's edit
+	// to the catalog file reloads, re-signs, and republishes to
+	// every connected node — no restart. The context ends in
+	// shutdown, before the hub closes the sessions it would
+	// publish to.
+	watchCancel := startCatalogWatch(cat, h)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -158,11 +214,60 @@ func main() {
 	case <-sig:
 	}
 
-	shutdown(srv, h, led)
+	shutdown(watchCancel, srv, h, led)
 	if serveErr != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", serveErr)
+		return 1
+	}
+	return 0
+}
+
+// openCatalog loads the Book of Rates when the flags name it, and
+// returns nil when they name nothing — no catalog is a valid
+// guildhall (the flags' seam serves every model). A bad file, a
+// bad key, or a loose key mode exits: no node may trust a
+// guildhall that could not sign what it holds.
+func openCatalog(cfg serverCfg, log *slog.Logger) *catalog.Service {
+	if cfg.catalogPath == "" {
+		return nil
+	}
+	cat, err := catalog.Open(catalog.Config{Path: cfg.catalogPath, KeyPath: cfg.catalogKeyPath, Log: log})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(1)
 	}
+	v, body, _ := cat.Snapshot()
+	fmt.Fprintf(os.Stderr, "guildhall: catalog open: %s (version %d, %d models; republished to nodes on change)\n",
+		cfg.catalogPath, v, len(body.Models))
+	return cat
+}
+
+// linkBaseURL resolves -link-base: the flag when given, else the
+// loopback the guildhall listens on. A bare ":8080" addr names no
+// host — the loopback keeps the human-facing URL usable without
+// -link-base (review nit).
+func linkBaseURL(addr, base string) string {
+	if base != "" {
+		return base
+	}
+	if strings.HasPrefix(addr, ":") {
+		addr = "127.0.0.1" + addr
+	}
+	return "http://" + addr
+}
+
+// startCatalogWatch runs §4's on-change half: the founder's edit
+// to the catalog file reloads, re-signs, and republishes to every
+// connected node — no restart. The returned cancel ends the watch
+// (shutdown calls it before the hub closes the sessions it would
+// publish to).
+func startCatalogWatch(cat *catalog.Service, h *hub.Hub) context.CancelFunc {
+	ctx, cancel := context.WithCancel(context.Background())
+	if cat != nil {
+		cat.OnChange(h.PublishCatalog)
+		go cat.Run(ctx)
+	}
+	return cancel
 }
 
 // validateBillingFlags refuses the misconfigurations a floor, a
@@ -210,14 +315,27 @@ func openLedger(path string) (*ledger.Store, error) {
 	return s, nil
 }
 
-// shutdown brings the server down in order: the HTTP server stops
+// catalogOf wraps a *catalog.Service as the hub's Catalog without
+// the nil-interface trap: a nil *catalog.Service assigned straight
+// to the interface field would make a non-nil interface holding a
+// nil pointer, and the hub would call into it.
+func catalogOf(cat *catalog.Service) hub.Catalog {
+	if cat == nil {
+		return nil
+	}
+	return cat
+}
+
+// shutdown brings the server down in order: the catalog watch
+// stops first (nothing left to publish), the HTTP server stops
 // taking requests, the nodes are disconnected (their in-flight jobs
 // fail client-side, §1.4), and the ledger store closes cleanly.
 // Every exit path after the store opens funnels through here —
 // os.Exit skips defers, so the error path calls this before
 // exiting, not a deferred close. Boot failures before this point
 // have nothing to shut down: openLedger closes its own store.
-func shutdown(srv *http.Server, h *hub.Hub, led *ledger.Store) {
+func shutdown(watchCancel func(), srv *http.Server, h *hub.Hub, led *ledger.Store) {
+	watchCancel()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
@@ -230,6 +348,39 @@ func shutdown(srv *http.Server, h *hub.Hub, led *ledger.Store) {
 		}
 	}
 	fmt.Fprintln(os.Stderr, "guildhall: shut down")
+}
+
+// runCatalog implements "guildhall catalog keygen": mints the
+// guild's ed25519 signing key — the catalog's trust root and the
+// same key discipline the engine-signing script holds (DESIGN:
+// one guild key, one trust root). The private key is written
+// owner-only and atomically; the public half prints to stdout as
+// PEM, for the founder to pin wherever members verify catalogs
+// (the beadle reads it with its verify-before-load, the next
+// issue). An existing key file is refused: rotating the trust
+// root is a deliberate act, not a re-run.
+func runCatalog(args []string) int {
+	fs := flag.NewFlagSet("guildhall catalog keygen", flag.ContinueOnError)
+	out := fs.String("o", "catalog-key.pem", "output path for the private key (PKCS#8 PEM, written 0600)")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: guildhall catalog keygen [-o key.pem]")
+		fs.PrintDefaults()
+	}
+	if len(args) == 0 || args[0] != "keygen" {
+		fs.Usage()
+		return 2
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	pub, err := catalog.GenerateKey(*out)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: keygen: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(os.Stderr, "guildhall: key written: %s (0600) — the private half never leaves the guildhall\n", *out)
+	fmt.Println(string(pub))
+	return 0
 }
 
 // runLink implements "guildhall link approve <code> --member <name>":

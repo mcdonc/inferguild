@@ -113,7 +113,7 @@ var wireCases = []struct {
 			Signature:      "ed25519:sig",
 			Catalog: Catalog{Models: []ModelEntry{{
 				ID: "qwen3-14b-q4", Quant: "q4_k_m", Context: 32768,
-				Price:   Price{InPer1k: 0.00006, OutPer1k: 0.0006},
+				Price:   Price{InPer1k: 6, OutPer1k: 60},
 				TierMin: "t3", EngineBuildMin: 1234,
 				Files: []ModelFile{{Name: "model-00001-of-00002.gguf", SHA256: "9f2c",
 					Bytes: 10485760000, URL: "https://guildhall.example/w/x"}},
@@ -123,7 +123,7 @@ var wireCases = []struct {
 		  "catalog_version":14,"signature":"ed25519:sig",
 		  "catalog":{"models":[
 		    {"id":"qwen3-14b-q4","quant":"q4_k_m","context":32768,
-		     "price":{"in_per_1k":0.00006,"out_per_1k":0.0006},
+		     "price":{"in_per_1k":6,"out_per_1k":60},
 		     "tier_min":"t3","engine_build_min":1234,
 		     "files":[{"name":"model-00001-of-00002.gguf","sha256":"9f2c",
 		               "bytes":10485760000,"url":"https://guildhall.example/w/x"}]}]}}`,

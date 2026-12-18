@@ -1,0 +1,279 @@
+package catalog
+
+import (
+	"context"
+	"crypto/ed25519"
+	"fmt"
+	"log/slog"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// DefaultWatchInterval is how often the service stats the catalog
+// file for the founder's edits. Polling, not inotify: no new
+// dependency, works over every filesystem the guildhall runs on,
+// and catalogs change by human hands — seconds are the right
+// latency class.
+const DefaultWatchInterval = 5 * time.Second
+
+// Config tunes a Service. The zero path fields are errors, not
+// defaults: an unnamed catalog is a misconfiguration, and an
+// unsigned catalog is nothing at all.
+type Config struct {
+	Path          string        // the founder-curated catalog file (required)
+	KeyPath       string        // the guild key, ed25519 PKCS#8 PEM, owner-only (required)
+	WatchInterval time.Duration // file poll interval; default DefaultWatchInterval
+	Log           *slog.Logger  // default: discard (main installs one)
+}
+
+// Service is the guildhall's held catalog: the file the founder
+// curates, loaded, validated, and signed with the guild key —
+// re-signed and re-published whenever the file changes. Create with
+// Open; the hub reads Snapshot (welcome's catalog_version and §4's
+// publishable body), the relay reads Pricing (the billing seam's
+// manifest half), and Run watches the file so an edit reaches
+// connected nodes without a guildhall restart.
+type Service struct {
+	path     string
+	key      ed25519.PrivateKey
+	log      *slog.Logger
+	interval time.Duration
+
+	mu    sync.RWMutex // guards cur and stamp; Snapshot/Pricing read under RLock
+	cur   Signed
+	stamp stamp // the loaded file's stat, to notice edits
+
+	onChangeMu sync.Mutex
+	onChange   []func()
+}
+
+// stamp is the file state a reload keys off.
+type stamp struct {
+	mtime time.Time
+	size  int64
+}
+
+// Open loads the catalog file and the guild key, signs the document,
+// and returns the service holding the signed snapshot. A bad file,
+// a bad key, or a loose key mode fails here — at boot, loudly,
+// before any node trusts what this guildhall would publish.
+func Open(cfg Config) (*Service, error) {
+	if cfg.Path == "" {
+		return nil, fmt.Errorf("catalog: no catalog file named — -catalog is required with -catalog-key")
+	}
+	if cfg.KeyPath == "" {
+		return nil, fmt.Errorf("catalog: no key file named — -catalog-key is required with -catalog")
+	}
+	key, err := LoadPrivateKey(cfg.KeyPath)
+	if err != nil {
+		return nil, err
+	}
+	d, err := Load(cfg.Path)
+	if err != nil {
+		return nil, err
+	}
+	st, err := os.Stat(cfg.Path)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: %s: %w", cfg.Path, err)
+	}
+	signed, err := Sign(d, key)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.WatchInterval <= 0 {
+		cfg.WatchInterval = DefaultWatchInterval
+	}
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Service{
+		path:     cfg.Path,
+		key:      key,
+		log:      cfg.Log,
+		interval: cfg.WatchInterval,
+		cur:      signed,
+		stamp:    stamp{mtime: st.ModTime(), size: st.Size()},
+	}, nil
+}
+
+// Snapshot returns the current signed catalog: version, body,
+// signature — catalog.update's payload halves, from one atomic
+// read, so a concurrent reload cannot split a welcome from the
+// catalog that follows it. The body is a copy; a caller cannot
+// corrupt the published catalog through it.
+func (s *Service) Snapshot() (int, protocol.Catalog, string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cur.Version, copyCatalog(s.cur.Catalog), s.cur.Signature
+}
+
+// Pricing answers the relay's billing seam: the model's manifest
+// price and the tok/s ceiling of its performance-class tier — the
+// manifest's price in and out halves, the tier table's band top.
+// ok is false when the catalog has no entry for the model, and the
+// caller falls back to the flag seam.
+func (s *Service) Pricing(model string) (protocol.Price, float64, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.cur.Catalog.Models {
+		if s.cur.Catalog.Models[i].ID == model {
+			e := s.cur.Catalog.Models[i]
+			// The tier is validated at load (Validate rejects
+			// unknown classes), so the lookup is total here.
+			t, _ := TierOf(e.TierMin)
+			return e.Price, t.TokSMax, true
+		}
+	}
+	return protocol.Price{}, 0, false
+}
+
+// OnChange registers fn to run after every reload that publishes a
+// new snapshot. The hub's publish call lands here (main wires it);
+// fn runs on the reloader's goroutine, after the new snapshot is
+// readable — a publisher that reads Snapshot sees the change that
+// fired it.
+func (s *Service) OnChange(fn func()) {
+	s.onChangeMu.Lock()
+	defer s.onChangeMu.Unlock()
+	s.onChange = append(s.onChange, fn)
+}
+
+// Run watches the catalog file until ctx ends: every interval it
+// stats the file, and a changed mtime or size triggers Reload —
+// the founder's edit reaching connected nodes as catalog.update
+// without a restart. A failed reload is loud in the log and keeps
+// the last good snapshot: a broken file must not blank the Book of
+// Rates.
+func (s *Service) Run(ctx context.Context) {
+	t := time.NewTicker(s.interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if !s.changed() {
+				continue
+			}
+			if _, err := s.Reload(); err != nil {
+				s.log.Error("catalog reload failed; last snapshot stands", "path", s.path, "err", err)
+			}
+		}
+	}
+}
+
+// changed reports whether the file's stat moved since the load.
+func (s *Service) changed() bool {
+	st, err := os.Stat(s.path)
+	if err != nil {
+		s.log.Error("catalog file stat failed", "path", s.path, "err", err)
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return st.ModTime() != s.stamp.mtime || st.Size() != s.stamp.size
+}
+
+// Reload re-reads the catalog file. A changed file is validated,
+// re-signed, and swapped in as the current snapshot, and the
+// OnChange callbacks fire; the return says whether a new snapshot
+// was published. The version is the curation discipline: a catalog
+// change is a new version (the founder bumps it), so a reloaded
+// document at the same version with different content is refused —
+// nodes comparing catalog_version would otherwise miss the change —
+// and a version older than the published one is refused too:
+// catalogs do not go backward. A reload that fails in any way
+// keeps the current snapshot; the error names the file's problem.
+func (s *Service) Reload() (bool, error) {
+	// Stat before load: the stamp must never be newer than the
+	// content it describes. An edit that lands between the stat and
+	// the read leaves an older stamp over newer bytes, and the next
+	// tick reloads again — the other order could stamp a newer
+	// mtime over older bytes and silently skip the edit.
+	st, err := os.Stat(s.path)
+	if err != nil {
+		return false, fmt.Errorf("catalog: %s: %w", s.path, err)
+	}
+	d, err := Load(s.path)
+	if err != nil {
+		return false, err
+	}
+
+	s.mu.Lock()
+	if d.Version < s.cur.Version {
+		err := fmt.Errorf("catalog: %s is version %d, older than the published %d — catalogs do not go backward",
+			s.path, d.Version, s.cur.Version)
+		s.mu.Unlock()
+		return false, err
+	}
+	if d.Version == s.cur.Version {
+		if s.sameBytes(d) {
+			// Same content at the same version: nothing to publish.
+			// The stamp still moves, so Run does not re-read the
+			// same bytes every tick.
+			s.stamp = stamp{mtime: st.ModTime(), size: st.Size()}
+			s.mu.Unlock()
+			return false, nil
+		}
+		err := fmt.Errorf("catalog: %s changed at version %d without a bump — a catalog change is a new version (bump the version)", s.path, d.Version)
+		s.mu.Unlock()
+		return false, err
+	}
+	signed, err := Sign(d, s.key)
+	if err != nil {
+		s.mu.Unlock()
+		return false, fmt.Errorf("catalog: %s: %w", s.path, err)
+	}
+	s.cur = signed
+	s.stamp = stamp{mtime: st.ModTime(), size: st.Size()}
+	s.mu.Unlock()
+
+	s.fire()
+	return true, nil
+}
+
+// sameBytes reports whether d's canonical form is the same bytes
+// the current snapshot signed — the honest "no change" check,
+// measured in the signature's own domain.
+func (s *Service) sameBytes(d Document) bool {
+	b, err := canonical(d.Version, protocol.Catalog{Models: d.Models})
+	if err != nil {
+		return false
+	}
+	cur, err := canonical(s.cur.Version, s.cur.Catalog)
+	if err != nil {
+		return false
+	}
+	return string(b) == string(cur)
+}
+
+// fire runs the OnChange callbacks outside the snapshot lock — a
+// publisher reads Snapshot in its callback, and the write lock is
+// not reentrant.
+func (s *Service) fire() {
+	s.onChangeMu.Lock()
+	fns := make([]func(), len(s.onChange))
+	copy(fns, s.onChange)
+	s.onChangeMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
+
+// copyCatalog deep-copies a catalog body: the entries and their
+// file lists, so a Snapshot caller's writes cannot reach the
+// published snapshot.
+func copyCatalog(c protocol.Catalog) protocol.Catalog {
+	if c.Models == nil {
+		return protocol.Catalog{}
+	}
+	out := protocol.Catalog{Models: make([]protocol.ModelEntry, len(c.Models))}
+	for i, m := range c.Models {
+		out.Models[i] = m
+		out.Models[i].Files = append([]protocol.ModelFile(nil), m.Files...)
+	}
+	return out
+}

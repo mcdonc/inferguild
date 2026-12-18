@@ -182,7 +182,7 @@ on every change (catalogs are small):
    "models": [
      {"id": "qwen3-14b-q4", "quant": "q4_k_m",
       "context": 32768,
-      "price": {"in_per_1k": 0.00006, "out_per_1k": 0.0006},
+      "price": {"in_per_1k": 6, "out_per_1k": 60},
       "tier_min": "t3",
       "engine_build_min": 1234,
       "files": [{"name": "model-00001-of-00002.gguf",

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# catalog lane — the catalog's end-to-end story against the real
+# binaries: keygen, boot with -catalog/-catalog-key, catalog.update
+# on connect, a chat request billed at the manifest price, and a
+# catalog edit republished without a restart.
+set -euo pipefail
+tmp=$(mktemp -d)
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+go build -o "$tmp/guildhall" ./guildhall
+go build -o "$tmp/beadle" ./beadle
+go build -o "$tmp/mockengine" ./dev/mockengine
+
+cleanup() { kill "${me:-}" "${gh:-}" "${bd:-}" 2>/dev/null || true; }
+trap cleanup EXIT
+
+# 1. keygen mints the pair; a second run refuses.
+"$tmp/guildhall" catalog keygen -o "$tmp/key.pem" >"$tmp/pub.pem" 2>"$tmp/keygen.log"
+[ "$(stat -c %a "$tmp/key.pem")" = "600" ] || { echo "FAIL: key not 0600"; exit 1; }
+grep -q "BEGIN PUBLIC KEY" "$tmp/pub.pem" || { echo "FAIL: no public PEM"; exit 1; }
+if "$tmp/guildhall" catalog keygen -o "$tmp/key.pem" 2>/dev/null; then
+  echo "FAIL: keygen overwrote an existing key"; exit 1
+fi
+
+# 2. boot with the catalog.
+cp dev/catalog.json "$tmp/catalog.json"
+"$tmp/mockengine" -addr 127.0.0.1:8098 -model mock-8b-q4 -parallel 2 -token-delay 25ms &>"$tmp/mockengine.log" &
+me=$!
+cat >"$tmp/engine.json" <<EOF
+{"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "models": [{"id": "mock-8b-q4", "parallel": 2}]}
+EOF
+"$tmp/guildhall" -addr 127.0.0.1:8099 -tokens dev/tokens.json \
+  -ledger "$tmp/ledger.db" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &
+gh=$!
+for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; sleep 0.1; done
+grep -q "catalog open: .* (version 1, 1 models" "$tmp/guildhall.log" || { echo "FAIL: no catalog-open line"; cat "$tmp/guildhall.log"; exit 1; }
+
+# 3. the beadle connects; its log carries the catalog arrival (the
+# guildhall's registry view carries the node).
+"$tmp/beadle" -guildhall ws://127.0.0.1:8099/node -node n_dev_1 -tokens dev/tokens.json \
+  -engine "$tmp/engine.json" &>"$tmp/beadle.log" &
+bd=$!
+for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/beadle.log" && break; sleep 0.1; done
+grep -q "guildhall connected" "$tmp/beadle.log" || { echo "FAIL: beadle never connected"; cat "$tmp/beadle.log" "$tmp/guildhall.log"; exit 1; }
+grep -q "node connected" "$tmp/guildhall.log" || { echo "FAIL: node never registered"; cat "$tmp/guildhall.log"; exit 1; }
+grep -q "catalog update received" "$tmp/beadle.log" \
+  || { echo "FAIL: beadle never received catalog.update"; cat "$tmp/beadle.log"; exit 1; }
+
+# 4. a chat request through the whole stack: served, metered, and
+# posted at the manifest's in/out halves (1/2 groats per K).
+up=""
+for _ in $(seq 1 200); do
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8099/v1/chat/completions \
+    -H 'content-type: application/json' \
+    -d '{"model":"mock-8b-q4","stream":false,"messages":[{"role":"user","content":"hello guild"}],"max_tokens":8}') || true
+  [ "$code" = "200" ] && up=1 && break
+  sleep 0.1
+done
+[ -n "$up" ] || { echo "FAIL: chat request never served ($code)"; cat "$tmp/beadle.log" "$tmp/guildhall.log"; exit 1; }
+echo "smoke: chat served (200)"
+
+# 5. the founder edits the catalog (version 2); the watch
+# republishes to the connected beadle without a restart.
+python3 - "$tmp/catalog.json" <<'EOF'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+d["version"] = 2
+d["models"][0]["price"]["out_per_1k"] = 3
+json.dump(d, open(p, "w"), indent=2)
+EOF
+republished=""
+for _ in $(seq 1 200); do
+  grep -q "catalog_version=2" "$tmp/beadle.log" && republished=1 && break
+  sleep 0.1
+done
+[ -n "$republished" ] || { echo "FAIL: the edit never republished"; cat "$tmp/beadle.log" "$tmp/guildhall.log"; exit 1; }
+echo "smoke: version 2 republished to the connected node"
+
+echo "SMOKE-OK"

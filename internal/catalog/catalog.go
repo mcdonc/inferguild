@@ -1,0 +1,348 @@
+// Package catalog is the guildhall's Book of Rates (issue #42,
+// DESIGN: "The catalog is content-addressed"): the founder-curated
+// file of model manifests, versioned, signed with the guild's
+// ed25519 key, and published to nodes over the existing WebSocket
+// as PROTOCOL.md §4's catalog.update — full snapshot on connect and
+// on every change, because catalogs are small. "Approved by the
+// guild" is a signature over bytes, not a vibe: the manifest is the
+// routing contract, the pricing contract, and part of the legal
+// posture, so this package is the counter to the cheapest cheat in
+// the system (an 8B under a 32B's name).
+//
+// The split of duties: the Service here loads, validates, and signs
+// the document and watches the file for the founder's edits; the
+// hub publishes the signed snapshot (welcome's catalog_version, §1;
+// catalog.update on connect and on change, §4); the relay reads
+// prices and plausibility bands from the manifest entries — the
+// seams #34 and #36 stood in for. The beadle's half — verify the
+// signature and every file hash before loading — is the next
+// issue; here the signature is minted and round-trip-verified in
+// tests.
+//
+// Curation anchors: engine_build_min is the pinned llama.cpp
+// build number engines/version.json records (#19 — the same file
+// the beadle's bundle discipline pins), and tier_min draws from
+// the tier table below.
+package catalog
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/mcdonc/inferguild/internal/atomicfile"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// SigPrefix is the signature field's algorithm tag — §4's
+// "ed25519:..." shape. The wire stays algorithm-labeled: a future
+// signing algorithm is a new prefix, never a silent change under
+// the same string.
+const SigPrefix = "ed25519:"
+
+// Tier is one performance class: a VRAM band plus an expected tok/s
+// band (DESIGN: "Tiers are performance classes, not vendor names" —
+// AMD, Intel, NVIDIA, and Apple nodes are commensurable by
+// measurement, never by nameplate). TokSMax is #36's plausibility
+// ceiling — the band the gateway voids above; TokSMin is the slow
+// end a later admission gate reads. Both ends stay generous: the
+// void is for the impossible, not the impressive, and a table that
+// voids honest hardware is worse than no table.
+type Tier struct {
+	ID        string
+	VRAMMinMB int     // less VRAM than this does not hold the class's quants
+	VRAMMaxMB int     // 0: no ceiling (the top of the table)
+	TokSMin   float64 // the slow end of the expected band
+	TokSMax   float64 // the fast end — the plausibility ceiling (#36)
+}
+
+// tiers is the phase-0 tier table. One anchor is DESIGN's own
+// example ("t3: 16–24GB, ~25–40 tok/s on a 14B-q4"); the rest scale
+// around it, ceilings at roughly twice a class's honest high end —
+// an 8B impersonating a 32B runs ~3× the 32B's rate and lands far
+// above t3's ceiling, while a well-cooled card stays inside its
+// own class. The table is code on purpose: the same table feeds the
+// plausibility check and the manifest's tier pricing, so the check
+// and the prices stay commensurable.
+var tiers = map[string]Tier{
+	"t1": {ID: "t1", VRAMMinMB: 0, VRAMMaxMB: 8192, TokSMin: 1, TokSMax: 250},
+	"t2": {ID: "t2", VRAMMinMB: 8192, VRAMMaxMB: 16384, TokSMin: 5, TokSMax: 150},
+	"t3": {ID: "t3", VRAMMinMB: 16384, VRAMMaxMB: 24576, TokSMin: 25, TokSMax: 100},
+	"t4": {ID: "t4", VRAMMinMB: 24576, VRAMMaxMB: 49152, TokSMin: 5, TokSMax: 60},
+	"t5": {ID: "t5", VRAMMinMB: 49152, VRAMMaxMB: 0, TokSMin: 1, TokSMax: 40},
+}
+
+// TierOf returns the performance class with that id.
+func TierOf(id string) (Tier, bool) {
+	t, ok := tiers[id]
+	return t, ok
+}
+
+// Document is the founder-curated catalog file (DESIGN: catalog
+// changes are moot actions; phase 0: the founder curates, the
+// guildhall holds the key): the version plus the model manifests.
+// The file never carries a signature — the guildhall signs the
+// canonical form at publish time with the guild key, so what nodes
+// verify is exactly what was loaded, and a hand edit of a published
+// file cannot forge an approval.
+type Document struct {
+	Version int                   `json:"version"`
+	Models  []protocol.ModelEntry `json:"models"`
+}
+
+// Validate checks the curation invariants: the version exists and
+// is at least 1 (0 is welcome's no-catalog placeholder), ids are
+// unique, prices are non-negative integer groats, the tier is one
+// of the table's classes, and every model is content-addressed —
+// at least one file with a 64-hex sha256, a size, and a source.
+// The point is the same as identity's file loader: a bad catalog
+// fails at startup, loudly, not at the first node that trusts it.
+func Validate(d Document) error {
+	if d.Version < 1 {
+		return fmt.Errorf("catalog: version %d — the catalog is versioned from 1 (0 is welcome's no-catalog placeholder)", d.Version)
+	}
+	ids := make(map[string]bool, len(d.Models))
+	for i := range d.Models {
+		m := &d.Models[i]
+		if m.ID == "" {
+			return fmt.Errorf("catalog: model %d has an empty id", i)
+		}
+		if ids[m.ID] {
+			return fmt.Errorf("catalog: model %q appears twice — ids are the routing and pricing contract", m.ID)
+		}
+		ids[m.ID] = true
+		if m.Quant == "" {
+			return fmt.Errorf("catalog: model %q has an empty quant", m.ID)
+		}
+		if m.Context <= 0 {
+			return fmt.Errorf("catalog: model %q has context %d — a context limit is positive", m.ID, m.Context)
+		}
+		if m.Price.InPer1k < 0 || m.Price.OutPer1k < 0 {
+			return fmt.Errorf("catalog: model %q has a negative price — groats per K-token never pay members to spend", m.ID)
+		}
+		if _, ok := TierOf(m.TierMin); !ok {
+			return fmt.Errorf("catalog: model %q names performance class %q — not one of the table's t1–t5", m.ID, m.TierMin)
+		}
+		if m.EngineBuildMin < 0 {
+			return fmt.Errorf("catalog: model %q has engine_build_min %d — a build floor is never negative", m.ID, m.EngineBuildMin)
+		}
+		if err := validateFiles(m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateFiles checks one manifest's files: at least one shard,
+// each named, hashed as 64 hex characters, sized, and sourced.
+func validateFiles(m *protocol.ModelEntry) error {
+	if len(m.Files) == 0 {
+		return fmt.Errorf("catalog: model %q has no files — a manifest is content-addressed or it is nothing", m.ID)
+	}
+	for j := range m.Files {
+		f := &m.Files[j]
+		if f.Name == "" {
+			return fmt.Errorf("catalog: model %q file %d has an empty name", m.ID, j)
+		}
+		if !isSha256Hex(f.SHA256) {
+			return fmt.Errorf("catalog: model %q file %q sha256 %q is not 64 hex characters", m.ID, f.Name, f.SHA256)
+		}
+		if f.Bytes <= 0 {
+			return fmt.Errorf("catalog: model %q file %q has bytes %d — a shard has a size", m.ID, f.Name, f.Bytes)
+		}
+		if f.URL == "" {
+			return fmt.Errorf("catalog: model %q file %q has no url — the beadle needs a source to fetch and hash against", m.ID, f.Name)
+		}
+	}
+	return nil
+}
+
+// isSha256Hex reports whether s is a bare sha256 hex digest — §4's
+// files[].sha256 shape (64 hex characters, case-insensitive; the
+// capacity ad's digest carries the "sha256:" prefix, the manifest
+// does not).
+func isSha256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !('0' <= c && c <= '9') && !('a' <= c && c <= 'f') && !('A' <= c && c <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// Load reads and validates the catalog file at path.
+func Load(path string) (Document, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return Document{}, fmt.Errorf("catalog: %s: %w", path, err)
+	}
+	var d Document
+	if err := json.Unmarshal(b, &d); err != nil {
+		return Document{}, fmt.Errorf("catalog: %s: %w", path, err)
+	}
+	if err := Validate(d); err != nil {
+		return Document{}, fmt.Errorf("catalog: %s: %w", path, err)
+	}
+	return d, nil
+}
+
+// LoadPrivateKey reads the guild's catalog signing key: an ed25519
+// private key in PKCS#8 PEM — the same key form
+// scripts/engine-sign.sh signs engine checksums with (DESIGN: "the
+// same key signs release checksums" — one guild key, one trust
+// root). The key is a bearer-grade secret, so the file follows the
+// tokens file's discipline: owner-only. A looser mode is refused
+// here, at startup, where the operator sees it — a key the whole
+// machine can read is a trust root anyone can borrow.
+func LoadPrivateKey(path string) (ed25519.PrivateKey, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+	}
+	if st.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("catalog: key %s is mode %04o — a bearer-grade secret is owner-only (chmod 600)", path, st.Mode().Perm())
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+	}
+	return parsePrivateKey(path, b)
+}
+
+// parsePrivateKey decodes the PEM and the PKCS#8 inside it.
+func parsePrivateKey(path string, b []byte) (ed25519.PrivateKey, error) {
+	blk, _ := pem.Decode(b)
+	if blk == nil || blk.Type != "PRIVATE KEY" {
+		return nil, fmt.Errorf("catalog: key %s is not a PEM PRIVATE KEY (openssl genpkey -algorithm ed25519, or guildhall catalog keygen)", path)
+	}
+	k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+	}
+	ed, ok := k.(ed25519.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("catalog: key %s holds a %T key, want ed25519", path, k)
+	}
+	return ed, nil
+}
+
+// GenerateKey mints a fresh guild signing key: the private half at
+// path (PKCS#8 PEM, written atomically at 0600), the public half
+// returned as PEM — the founder pins the public key where members
+// verify catalogs, and the beadle's verify-before-load issue reads
+// it next. An existing file at path is refused: silently rotating
+// the trust root under a catalog that nodes still verify would
+// strand every published manifest, so rotation is a deliberate
+// move (take the old key aside first).
+func GenerateKey(path string) ([]byte, error) {
+	if _, err := os.Stat(path); err == nil {
+		return nil, fmt.Errorf("catalog: key %s already exists — the guild key is the trust root; rotate deliberately, not by accident", path)
+	}
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: keygen: %w", err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: keygen: %w", err)
+	}
+	privPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	if err := atomicfile.Write(path, privPEM); err != nil {
+		return nil, err
+	}
+	pubDER, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: keygen: %w", err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), nil
+}
+
+// Signed is the publishable catalog: the document's version and
+// manifests in the wire's Catalog shape, plus the guild key's
+// signature over both. What Sign mints, Verify checks, and the hub
+// publishes — one shape end to end.
+type Signed struct {
+	Version   int
+	Catalog   protocol.Catalog
+	Signature string // SigPrefix + base64
+}
+
+// signedDoc is the canonical signing domain: exactly the fields of
+// a catalog.update frame the signature must cover — the version (a
+// replay cannot relabel content at another version) and the whole
+// catalog body (a tampered file hash, price, or tier fails) —
+// encoded as one deterministic JSON object. encoding/json emits
+// struct fields in declaration order and the catalog holds no
+// maps, so the encoding is stable; the signer here and a verifier
+// anywhere that walks the same field order agree on the bytes.
+type signedDoc struct {
+	CatalogVersion int              `json:"catalog_version"`
+	Catalog        protocol.Catalog `json:"catalog"`
+}
+
+// canonical returns the signed domain's bytes for a version and
+// catalog.
+func canonical(version int, c protocol.Catalog) ([]byte, error) {
+	return json.Marshal(signedDoc{CatalogVersion: version, Catalog: c})
+}
+
+// Sign validates the document and signs its canonical form with
+// the guild key. The signature is SigPrefix + base64 — §4's wire
+// shape.
+func Sign(d Document, key ed25519.PrivateKey) (Signed, error) {
+	if err := Validate(d); err != nil {
+		return Signed{}, err
+	}
+	if len(key) != ed25519.PrivateKeySize {
+		return Signed{}, fmt.Errorf("catalog: signing key is %d bytes, want %d — not an ed25519 private key", len(key), ed25519.PrivateKeySize)
+	}
+	cat := protocol.Catalog{Models: d.Models}
+	b, err := canonical(d.Version, cat)
+	if err != nil {
+		return Signed{}, fmt.Errorf("catalog: canonical encode: %w", err)
+	}
+	sig := ed25519.Sign(key, b)
+	return Signed{
+		Version:   d.Version,
+		Catalog:   cat,
+		Signature: SigPrefix + base64.StdEncoding.EncodeToString(sig),
+	}, nil
+}
+
+// Verify checks a Signed against the guild's public key: the
+// signature must be a well-formed ed25519 signature over the
+// canonical form of exactly this version and catalog. A tampered
+// body, a moved version, an unsigned catalog, or the wrong key
+// fails — the round trip Sign → Verify is what this issue pins;
+// the beadle's verify-before-load lands the same check on the
+// receiving side.
+func Verify(s Signed, pub ed25519.PublicKey) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("catalog: public key is %d bytes, want %d — not an ed25519 public key", len(pub), ed25519.PublicKeySize)
+	}
+	if !strings.HasPrefix(s.Signature, SigPrefix) {
+		return fmt.Errorf("catalog: signature is not %s-prefixed — unsigned or foreign (PROTOCOL.md §4)", SigPrefix)
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s.Signature, SigPrefix))
+	if err != nil || len(raw) != ed25519.SignatureSize {
+		return fmt.Errorf("catalog: signature is not an ed25519 signature")
+	}
+	b, err := canonical(s.Version, s.Catalog)
+	if err != nil {
+		return fmt.Errorf("catalog: canonical encode: %w", err)
+	}
+	if !ed25519.Verify(pub, b, raw) {
+		return fmt.Errorf("catalog: signature does not verify — tampered catalog or wrong key")
+	}
+	return nil
+}
