@@ -164,7 +164,7 @@ func checkTemplate(ctx context.Context, base string, gold *goldens) error {
 // seed and temperature and max_tokens, pinned threads — the content
 // must be the golden, byte for byte.
 func checkCompletion(ctx context.Context, base string, gold *goldens) error {
-	resp, err := chat(ctx, base, completionBody(false), false)
+	resp, err := chat(ctx, base, completionBody(false))
 	if err != nil {
 		return err
 	}
@@ -255,7 +255,7 @@ func checkPrefill(ctx context.Context, base string) (*engineTimings, error) {
 	body := fmt.Sprintf(
 		`{"model":%q,"messages":[{"role":"user","content":"Once upon a time, in a land far away, there lived a prefill probe %d."}],"max_tokens":%d,"temperature":0,"seed":%d,"stream":false}`,
 		pinnedModelID, time.Now().UnixNano(), pinnedTokens, pinnedSeed)
-	resp, err := chat(ctx, base, body, false)
+	resp, err := chat(ctx, base, body)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +282,7 @@ func checkPrefill(ctx context.Context, base string) (*engineTimings, error) {
 // must come back split — the inside of the tags as reasoning_content,
 // everything after them as content — exactly, both halves.
 func checkReasoning(ctx context.Context, base string) error {
-	resp, err := chat(ctx, base, reasoningBody(false), false)
+	resp, err := chat(ctx, base, reasoningBody(false))
 	if err != nil {
 		return err
 	}
@@ -360,7 +360,7 @@ type chatResponse struct {
 }
 
 // chat POSTs one completion body and decodes the response.
-func chat(ctx context.Context, base, body string, stream bool) (*chatResponse, error) {
+func chat(ctx context.Context, base, body string) (*chatResponse, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", strings.NewReader(body))
 	if err != nil {
 		return nil, err

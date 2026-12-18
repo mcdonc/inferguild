@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
@@ -124,10 +127,14 @@ func runSelftest(log *slog.Logger) error {
 
 // supervisorRefusesActive runs a real supervisor in URL mode against
 // one of the stubs and asserts the verdict: wantUnhealthy expects the
-// green-health stub to flip unhealthy (its benchmark fails — the
-// case the self-benchmark exists to catch), and !wantUnhealthy
-// expects the dead-health stub to never reach active.
+// green-health stub to flip unhealthy BECAUSE ITS BENCHMARK FAILED —
+// the member-facing alert must name the self-benchmark, so a future
+// supervisor that misattributes the failure still fails this control
+// — and !wantUnhealthy expects the dead-health stub to never reach
+// active.
 func supervisorRefusesActive(ctx context.Context, stubURL string, log *slog.Logger, wantUnhealthy bool) error {
+	capture := &logCapture{}
+	supLog := slog.New(capture)
 	sup := engine.New(engine.Config{
 		Identity:       "engine-lane-stub b0",
 		URL:            stubURL,
@@ -138,7 +145,7 @@ func supervisorRefusesActive(ctx context.Context, stubURL string, log *slog.Logg
 		BenchInterval:  20 * time.Millisecond,
 		RequestTimeout: time.Second,
 		BenchTimeout:   time.Second,
-		Log:            log,
+		Log:            supLog,
 	})
 	done := make(chan error, 1)
 	runCtx, cancel := context.WithCancel(ctx)
@@ -162,7 +169,62 @@ func supervisorRefusesActive(ctx context.Context, stubURL string, log *slog.Logg
 	if wantUnhealthy && !sawUnhealthy {
 		return fmt.Errorf("supervisor never flipped unhealthy against the green-health broken engine")
 	}
+	if wantUnhealthy {
+		if !capture.saidBenchmarkFailed() {
+			return fmt.Errorf("the unhealthy alert never named the self-benchmark (alerts seen: %s)", capture.summary())
+		}
+	}
 	return nil
+}
+
+// logCapture is the slog handler the selftest points the supervisor
+// at: it records the member-facing alert lines so the negative
+// control can assert WHY the node went unhealthy, not just that it
+// did.
+type logCapture struct {
+	mu     sync.Mutex
+	alerts []string
+}
+
+func (c *logCapture) Enabled(_ context.Context, _ slog.Level) bool { return true }
+
+func (c *logCapture) Handle(_ context.Context, r slog.Record) error {
+	if !strings.Contains(r.Message, "engine unhealthy") {
+		return nil
+	}
+	params := strings.Builder{}
+	r.Attrs(func(a slog.Attr) bool {
+		params.WriteString(a.Value.String())
+		return true
+	})
+	c.mu.Lock()
+	c.alerts = append(c.alerts, params.String())
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *logCapture) WithAttrs(attrs []slog.Attr) slog.Handler { return c }
+
+func (c *logCapture) WithGroup(name string) slog.Handler { return c }
+
+func (c *logCapture) saidBenchmarkFailed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, a := range c.alerts {
+		if strings.Contains(a, "self-benchmark failed") {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *logCapture) summary() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.alerts) == 0 {
+		return "none"
+	}
+	return strings.Join(c.alerts, " | ")
 }
 
 // acceptAllVerifier is the selftest's trust-gate stand-in: the
@@ -185,8 +247,12 @@ type stub struct {
 	url    string
 }
 
-// brokenStubRoutes: green health, broken everything else — the exact
-// shape a shallow health check waves through and a benchmark catches.
+// brokenStubRoutes: green health, broken behavior — the exact
+// shape a shallow health check waves through and a benchmark
+// catches. The behavioral routes answer 200 with plausible but
+// WRONG payloads, so the suite's decode-and-compare machinery is
+// what fails, not the transport: the selftest pins that the checks
+// catch a lying engine, not a dead socket.
 func brokenStubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -194,14 +260,33 @@ func brokenStubRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("/slots", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		// Not an array: the shape the probe decodes fail on.
+		// Not an array: the shape the probe decodes fails on.
 		fmt.Fprint(w, `{"slots":"all of them, honest"}`)
 	})
-	// Every behavioral route: an error the checks must read as
-	// failure.
-	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, `{"error":"stub: deliberately broken"}`, http.StatusInternalServerError)
+	mux.HandleFunc("/apply-template", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"prompt":"<wrong> template"}`)
 	})
+	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(headerBody(req), `"stream":true`) {
+			// Stream: shaped SSE whose text lies, [DONE] included.
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n"+
+				"data: {\"choices\":[{\"delta\":{\"content\":\"stub\"}}]}\n\n"+
+				"data: [DONE]\n\n")
+			return
+		}
+		// Non-stream: a shaped body whose every field lies — wrong
+		// content, wrong usage, no timings.
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"stub says no"},"finish_reason":"stop"}],"usage":{"prompt_tokens":0,"completion_tokens":0}}`)
+	})
+}
+
+// headerBody re-reads a small request body (the stub's callers send
+// tiny JSON; the chat handlers need the stream flag from it).
+func headerBody(req *http.Request) string {
+	b, _ := io.ReadAll(io.LimitReader(req.Body, 4096))
+	return string(b)
 }
 
 // deadStubRoutes: the obvious broken build — health fails.

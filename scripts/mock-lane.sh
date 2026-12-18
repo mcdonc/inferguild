@@ -65,7 +65,7 @@ grep -q "catalog open" "$tmp/guildhall.log" || fail "guildhall never opened its 
 bd=$!
 for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/beadle.log" && break; sleep 0.1; done
 grep -q "guildhall connected" "$tmp/beadle.log" || fail "beadle never connected"
-chat() { curl -s -X POST "http://$gh_addr/v1/chat/completions" -H 'content-type: application/json' -d "$1"; }
+chat() { curl -s -m 30 -X POST "http://$gh_addr/v1/chat/completions" -H 'content-type: application/json' -d "$1"; }
 
 # The node advertises only after the supervisor's first probe and
 # benchmark pass — connected is not serving. Every chat below waits
@@ -83,7 +83,7 @@ serve_ok() { # $1 = request body; echoes the response once it is a served one
 # 3. the meter's before picture: the seeded dev member's numbers,
 # before any chat, read through the account status route (#55) with
 # the node's own token.
-status() { curl -s "http://$gh_addr/account/status" -H "X-Guild-Node: n_dev_1" -H "Authorization: GuildNode ntok_dev1_localhost_only"; }
+status() { curl -s -m 30 "http://$gh_addr/account/status" -H "X-Guild-Node: n_dev_1" -H "Authorization: GuildNode ntok_dev1_localhost_only"; }
 before=$(status)
 [ -n "$before" ] || fail "account status never answered"
 echo "before: $before"

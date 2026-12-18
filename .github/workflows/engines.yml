@@ -8,20 +8,17 @@
 # the pinned rev before trusting the pipeline — make that the first
 # CI job." The verify-* jobs build and smoke the whole matrix; the
 # release job needs every one of them and only ever signs artifacts
-# a verify job produced. Issue #57 adds the behavior lane: verify-linux
-# runs the engine lane (the pinned bundle through the real supervisor:
-# goldens, slots, reasoning, prefill) and the mock lane re-runs beside
-# it — the release job requires both, so a bundle is signed only when
-# the pair was green on exactly the artifacts being signed.
+# a verify job produced. Issue #57 adds the behavior half: the
+# verify-linux job runs the engine lane (the pinned bundle through
+# the real supervisor: goldens, slots, reasoning, prefill) and the
+# mock-lane job re-runs the hermetic lane at the signed commit — the
+# release job requires both, so a bundle is signed only when the
+# pair was green on exactly the artifacts being signed.
 #
 # Cadence: nightly, tag-triggered (engine-v*), or manual dispatch —
 # not per-PR. CUDA builds are large and slow (DESIGN: "Honest
 # caveats"); a PR that breaks engines.nix is caught by the next
 # nightly, or by a dispatch while the PR is open.
-#
-# The Go side never runs here: this lane touches no .go file, and
-# ci.yml's `go build ./...` stays Nix-free (issue #19's acceptance:
-# the Go gate is untouched).
 
 name: engines
 
@@ -463,8 +460,6 @@ jobs:
       - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
         with:
           name: devenv
-        env:
-          CACHIX_AUTH_TOKEN: '${{ secrets.CACHIX_AUTH_TOKEN }}'
 
       - name: Install devenv
         shell: bash
