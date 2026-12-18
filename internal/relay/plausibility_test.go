@@ -2,12 +2,16 @@ package relay_test
 
 import (
 	"bufio"
+	"context"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/protocol"
@@ -490,27 +494,40 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 // TestSlowClientDoesNotStretchTheWindow pins the round-1 fix's
 // behavioral property: a client that reads slower than the node
 // produces must not dilute the measurement. The node streams
-// 256 KiB back-to-back; the client reads nothing for 2.5s, so the
-// render goroutine's writes back-pressure on the kernel buffers —
-// under the old client-paced stamping the window would stretch
-// past a second and a substituted node would pass; stamped at
-// arrival, the window is the node's send span and the verdict
-// fires.
+// 200 KiB back-to-back; the client reads nothing for 2.5s. The
+// sockets carry small buffers — the accepted connections get a
+// small send buffer, the client dials with a small receive buffer —
+// so the render goroutine's writes back-pressure deterministically,
+// whatever the host's kernel autotuning would otherwise absorb:
+// under the old client-paced stamping the write-completion window
+// would stretch to the client's pause (~2.5s, ~20k tok/s, under the
+// band) and a substituted node would pass; stamped at arrival, the
+// window is the node's send span and the verdict fires.
 func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
 	if err := idm.Bind("n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
-	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Ledger = led
-		cfg.Identity = idm
-		// 50k tok/s: far above the ~25k a client-paced window would
-		// read, far below the hundreds of thousands the node's send
-		// span gives.
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
-			BandDefault: 5e4}
-	})
+	h := hub.New(hub.Config{Tokens: testTokens})
+	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: idm,
+		Billing: &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			// 50k tok/s: far above the ~20k a client-paced window
+			// would read, far below the hundreds of thousands the
+			// node's send span gives.
+			BandDefault: 5e4}})
+	mux := http.NewServeMux()
+	mux.Handle("/node", h.Handler())
+	mux.Handle("/v1/chat/completions", r.Handler())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	srv := httptest.NewUnstartedServer(mux)
+	srv.Listener = tinySendListener{ln}
+	srv.Start()
+	t.Cleanup(srv.Close)
+
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
@@ -525,7 +542,7 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 			}
 			if job, ok := m.(*protocol.JobStart); ok {
 				jobIDs <- job.Job
-				for i := 0; i < 128; i++ {
+				for i := 0; i < 100; i++ {
 					n.send(&protocol.StreamDelta{Job: job.Job, Text: text})
 				}
 				n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
@@ -533,8 +550,27 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 		}
 	}()
 
+	// The client dials with a small receive buffer: the server's
+	// writes wait on this client's reads.
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			if tc, ok := c.(*net.TCPConn); ok {
+				tc.SetReadBuffer(tinyBuf)
+			}
+			return c, nil
+		},
+	}}
 	body := chatBody("m-q4", "hi", true)
-	resp := postChat(t, srv, body)
+	resp, err := client.Post(srv.URL+"/v1/chat/completions",
+		"application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
@@ -544,6 +580,9 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 1<<16), 1<<20)
 	for sc.Scan() {
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("drain SSE: %v", err)
 	}
 
 	job := <-jobIDs
@@ -558,4 +597,25 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 	if bal, err := led.Balance("op"); err != nil || bal != 0 {
 		t.Fatalf("op earned %d (err %v), want 0 — the node produced faster than the band allows", bal, err)
 	}
+}
+
+// tinyBuf is the deliberately small socket buffer that makes
+// client-paced writes back-pressure deterministically.
+const tinyBuf = 8 << 10
+
+// tinySendListener hands every accepted connection a small send
+// buffer — a slow client then stalls the server's writes on any
+// kernel, instead of the kernel absorbing megabytes before the
+// client's pace matters.
+type tinySendListener struct{ net.Listener }
+
+func (l tinySendListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	if tc, ok := c.(*net.TCPConn); ok {
+		tc.SetWriteBuffer(tinyBuf)
+	}
+	return c, nil
 }
