@@ -310,6 +310,9 @@ func TestModelsNoCatalogEmpty(t *testing.T) {
 	if list.Object != "list" {
 		t.Fatalf("object %q, want list", list.Object)
 	}
+	if list.Data == nil {
+		t.Fatal("data is null — an empty list must render as [], not null")
+	}
 	if len(list.Data) != 0 {
 		t.Fatalf("%d entries, want an empty list — no Book of Rates, nothing to publish", len(list.Data))
 	}

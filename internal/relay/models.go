@@ -13,8 +13,10 @@ package relay
 //     suffix is reserved for the phase-1 queue class).
 //   - The label leaks live state for clients that render it: how
 //     many nodes are hot (connected, active, advertising the
-//     model's manifest digest — the same test the router applies
-//     at dispatch) and how many jobs the hot nodes report queued.
+//     model's manifest digest — hot in the issue's sense, the
+//     model loaded; a fully booked guild can read "N nodes hot"
+//     and still 404 at dispatch, which wants a free slot too) and
+//     how many jobs the hot nodes report queued.
 //   - rank is present and stable: the founder's curation order,
 //     so pickers and search keep a deterministic order and the
 //     spot siblings of phase 1 have a slot to sort below their
@@ -37,6 +39,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -80,6 +83,7 @@ type modelObject struct {
 func (r *Relay) ModelsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
 			writeHTTPError(w, http.StatusMethodNotAllowed, "invalid_request_error",
 				"method_not_allowed", "GET /v1/models only")
 			return
@@ -117,13 +121,17 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 }
 
 // hotNodes counts the nodes hot for model — connected, active,
-// advertising the model under its manifest digest, the same
-// shape the router would dispatch to — and sums the queue depths
-// those nodes report. A slot whose digest fails the attestation
-// gate counts for nothing here, exactly as it routes for nothing
-// (#44); unlike the routing path the refusal is not logged — a
-// picker poll would spam the log for a state the operator already
-// hears about at dispatch time.
+// advertising the model under its manifest digest. Hot is the
+// issue's definition, the model loaded and attested — deliberately
+// not dispatchability: the router also wants a free slot
+// (router.go), so a guild whose hot nodes are all booked reads "N
+// nodes hot" and still 404s at dispatch. The label answers "who
+// holds the model"; the router answers "who can take a job". A
+// slot whose digest fails the attestation gate counts for nothing
+// here, exactly as it routes for nothing (#44); unlike the routing
+// path the refusal is not logged — a picker poll would spam the
+// log for a state the operator already hears about at dispatch
+// time.
 func (r *Relay) hotNodes(model string) (nodes, queue int) {
 	for _, n := range r.hub.Nodes() {
 		if !n.Connected || n.State != protocol.NodeStateActive || n.Capacity == nil {
@@ -173,8 +181,9 @@ func modelLabel(id string, nodes, queue int) string {
 // prettyModel renders a manifest id as a display name: dashes to
 // spaces, digit-led segments uppercased whole (sizes and quants —
 // 14b, 8x7b, q4), word-led segments capitalized (qwen3 → Qwen3).
-// Deterministic, boring, presentation-only — the id stays the
-// routing contract.
+// Capitalization decodes the first rune whole, so a non-ASCII id
+// garbles no bytes — the id stays the routing contract and the
+// label stays valid JSON, whatever the founder named a model.
 func prettyModel(id string) string {
 	segs := strings.Split(id, "-")
 	for i, s := range segs {
@@ -185,7 +194,11 @@ func prettyModel(id string) string {
 			segs[i] = strings.ToUpper(s)
 			continue
 		}
-		segs[i] = strings.ToUpper(s[:1]) + s[1:]
+		r, size := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && size <= 1 {
+			continue // nothing decodable to capitalize
+		}
+		segs[i] = strings.ToUpper(s[:size]) + s[size:]
 	}
 	return strings.Join(segs, " ")
 }
