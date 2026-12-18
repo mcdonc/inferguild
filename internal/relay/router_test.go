@@ -100,6 +100,130 @@ func followUp(t *testing.T, srv *httptest.Server) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 }
 
+// waitAdvertised polls until nodeID's advertisement carries model
+// with exactly free slots (free < 0: until the model is gone).
+func waitAdvertised(t *testing.T, h *hub.Hub, nodeID, model string, free int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if n, ok := h.Get(nodeID); ok && n.Capacity != nil {
+			for _, ms := range n.Capacity.Models {
+				if ms.ID == model && (free < 0 || ms.SlotsFree == free) {
+					return
+				}
+			}
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatalf("node %s never advertised %s with free=%d", nodeID, model, free)
+}
+
+// TestPinnedHomeKeepsPinWhileFull pins the keep case in the pin's
+// lifetime: the home going hot-but-full does not break the pin — the
+// one request takes capacity elsewhere, and the follow-up after a
+// slot frees lands back home, where the KV cache stayed warm.
+func TestPinnedHomeKeepsPinWhileFull(t *testing.T) {
+	w := pinFixture(t, nil)
+
+	// The home fills up: the model stays hot, no slot is free.
+	w.nB.advertiseDigest(protocol.NodeStateActive, "m-q4", 0, "sha256:ok")
+	waitAdvertised(t, w.hub, "n_b", "m-q4", 0)
+
+	followUp(t, w.srv)
+	select {
+	case <-w.jobsA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the full home's request never took the other node's capacity")
+	}
+	noJob(t, w.jobsB, "the full home took a job")
+
+	// A slot frees at home: the session comes back.
+	w.nB.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	waitAdvertised(t, w.hub, "n_b", "m-q4", 2)
+
+	followUp(t, w.srv)
+	select {
+	case <-w.jobsB:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the pin did not survive the full detour — the follow-up never landed home")
+	}
+}
+
+// TestColdHomeGetsNoDispatch pins the cold break: a home that stops
+// advertising the model receives no dispatch for it, and the request
+// reroutes to a node that still serves it.
+func TestColdHomeGetsNoDispatch(t *testing.T) {
+	w := pinFixture(t, nil)
+
+	// The home unloads the model — a different one takes its place.
+	w.nB.advertiseDigest(protocol.NodeStateActive, "m-other", 2, "sha256:ok")
+	waitAdvertised(t, w.hub, "n_b", "m-q4", -1)
+
+	followUp(t, w.srv)
+	select {
+	case <-w.jobsA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the request never rerouted off the cold home")
+	}
+	noJob(t, w.jobsB, "the cold home took the job")
+}
+
+// TestGateRefusedHomeForfeitsThePin pins the gate break: a catalog
+// floor raised above the home's build ends the session there — the
+// follow-ups route fresh (and stay on the compliant node even after
+// the floor drops again), instead of walking back into a refusal.
+func TestGateRefusedHomeForfeitsThePin(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-q4": {digest: "sha256:ok"},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	// The home: build 500 — enough for no floor, not for 1000.
+	nHome := dialFakeNode(t, srv, "n_b", "mock-engine b500")
+	nHome.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	waitActive(t, h, "n_b")
+	jobsHome := serveEvents(nHome, []string{"hi"}, protocol.UsageReport{}, "stop")
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("first request: status %d, want 200", resp.StatusCode)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	select {
+	case <-jobsHome:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the first request never reached n_b")
+	}
+
+	// The compliant backup comes up.
+	nAlt := dialFakeNode(t, srv, "n_a", "llama.cpp b2000")
+	nAlt.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	waitActive(t, h, "n_a")
+	jobsAlt := serveEvents(nAlt, []string{"hi"}, protocol.UsageReport{}, "stop")
+
+	// The founder raises the floor above the home's build.
+	cat.set("m-q4", fakeEntry{digest: "sha256:ok", buildMin: 1000})
+
+	followUp(t, srv)
+	select {
+	case <-jobsAlt:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the follow-up never moved off the gate-refused home")
+	}
+	noJob(t, jobsHome, "the below-floor home took the follow-up")
+
+	// The floor drops back: the session does not walk home again —
+	// the pin was forfeited, and the fresh scan keeps n_a.
+	cat.set("m-q4", fakeEntry{digest: "sha256:ok"})
+	followUp(t, srv)
+	select {
+	case <-jobsAlt:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the follow-up walked back to the forfeited home")
+	}
+}
+
 // TestSessionPinSticksFollowUpsToTheHotNode pins the interactive
 // queue's stickiness (DESIGN: Routing): a member's follow-up request
 // for the same model lands back on the node where the KV cache is

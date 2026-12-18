@@ -102,10 +102,10 @@ type DaemonReport struct {
 // floor — fail-closed, the same direction as every other refusal in
 // the protocol.
 func ParseEngineBuild(identity string) int {
-	// The build token is "b" + digits, whole — the first such field
-	// wins. An identity like "llama.cpp b1234 (vulkan)" carries the
-	// number as its own word; a suffix after it is honest config,
-	// not a different build.
+	// The build token is "b" + digits as a whole field — the first
+	// such field wins. A sign survives Atoi ("b+12" reads as 12) and
+	// a capital B is not a token ("B1234" reads as no build); the
+	// identities real engines carry never use either.
 	for _, field := range strings.Fields(identity) {
 		if len(field) < 2 || field[0] != 'b' {
 			continue

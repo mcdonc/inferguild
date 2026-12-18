@@ -389,6 +389,8 @@ func TestParseEngineBuild(t *testing.T) {
 		"engine":                 0,
 		"engine b":               0,
 		"engine bx4":             0,
+		"engine b+12":            12, // a sign survives Atoi — pinned, not blessed
+		"engine B1234":           0,  // a capital B is not the build token
 		"":                       0,
 	}
 	for identity, want := range cases {
