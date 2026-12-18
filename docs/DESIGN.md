@@ -307,8 +307,10 @@ prints what it will do and asks first, then:
   capacity ad.
 - Installs as root, into a system service. On Linux the script
   creates a dedicated system user and a system unit, then runs
-  `systemctl enable --now`. On macOS it installs a system
-  LaunchDaemon under `/Library/LaunchDaemons`. Root is needed once,
+  `systemctl enable --now`. Phase 0 ships this Linux path only.
+  Phase 1 adds the macOS path: a system LaunchDaemon under
+  `/Library/LaunchDaemons` with the same install-time elevation and
+  unprivileged runtime. Root is needed once,
   at install; the running beadle never has it. Serving starts at
   boot with nobody logged in. The unit's sandboxing
   (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges`,

@@ -124,7 +124,9 @@ The full threat table, the disclosure ladder, and the deferred pieces:
   and the ledger. 5–20 friends, two or three models, manual trust.
   [The checklist.](https://github.com/mcdonc/inferguild/issues/1)
 - **Phase 1:** hardening — trust tiers, spot checks, torrent
-  distribution, leak canaries.
+  distribution, leak canaries. macOS support moves here too: the
+  LaunchDaemon install path and the Mac pass over the docs.
+  Phase 0 installs and documents Linux only.
 - **Phase 2:** direct peer-to-peer transport, so the guildhall stops
   relaying content.
 - **Phase 3 (optional):** 70B+ models sharded across machines,
