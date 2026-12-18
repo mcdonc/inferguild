@@ -36,15 +36,12 @@ fail() { echo "mock-lane: FAIL: $*" >&2; exit 1; }
 gh_addr=127.0.0.1:8096
 me_addr=127.0.0.1:8097
 
-# The lane's tokens fixture: the node maps to the dev member, because
-# with -auth=false the gateway bills the dev member (the auth-on path
-# bills the Bearer key's member). Both sides read this file, so the
-# account status route (#55) reads the same member the metering rows
-# land on — the pin must not compare two different accounts.
-tokens="$tmp/tokens.json"
-cat >"$tokens" <<'EOF'
-{"n_dev_1": {"token": "ntok_lane_localhost_only", "member": "dev"}}
-EOF
+# The tokens fixture is dev/tokens.json itself: the node maps to the
+# member beadle, and with -auth=false the gateway's client-side
+# member is dev — the double entry's two halves, two members, the
+# shape the meter pin below reads (the serving member's numbers
+# through the account status route, #55).
+tokens=dev/tokens.json
 
 # 1. the catalog trust boundary: a fresh key, the guildhall signing
 # the dev catalog, the beadle verifying against the pinned public
@@ -86,7 +83,7 @@ serve_ok() { # $1 = request body; echoes the response once it is a served one
 # 3. the meter's before picture: the seeded dev member's numbers,
 # before any chat, read through the account status route (#55) with
 # the node's own token.
-status() { curl -s "http://$gh_addr/account/status" -H "X-Guild-Node: n_dev_1" -H "Authorization: GuildNode ntok_lane_localhost_only"; }
+status() { curl -s "http://$gh_addr/account/status" -H "X-Guild-Node: n_dev_1" -H "Authorization: GuildNode ntok_dev1_localhost_only"; }
 before=$(status)
 [ -n "$before" ] || fail "account status never answered"
 echo "before: $before"
@@ -123,17 +120,20 @@ assert u.get("completion_tokens") == 4, f"usage {u!r}"
 EOF
 echo "non-stream: content and usage pinned"
 
-# 6. the meter: the member's balance moved by exactly the groats the
-# two completed chats bill — the dial → chat → meter cycle's last
-# leg, read through the account status route (#55). The window may
-# post a beat after the response, so poll.
+# 6. the meter: the serving member's earnings moved by exactly the
+# groats the two completed chats credit — the dial → chat → meter
+# cycle's last leg, read through the account status route (#55). The
+# window may post a beat after the response, so poll.
 #
 # The numbers, for the record: dev/catalog.json prices mock-8b-q4 at
 # 1 groat in / 2 groats out per 1k tokens; the gateway's
 # ApproxCounter counts the request's re-rendered message and the 16
 # delivered bytes; Billing.cost rounds up once over the whole job —
 # ceil((in·1 + out·2)/1000) — so each of these small chats is 1
-# grot, and the two together move the balance by exactly 2. Re-pin
+# grot, and the two together credit the node's member exactly 2.
+# The client half of the double entry is dev's spend, net zero
+# across the whole journal (the balance read: earnings ARE the
+# member's balance movement here — beadle carries no spends). Re-pin
 # if the fixture's prompt, max_tokens, or price moves.
 delta=""
 for _ in $(seq 1 100); do
@@ -141,33 +141,34 @@ for _ in $(seq 1 100); do
   delta=$(python3 -c "
 import json, sys
 b, a = json.loads('''$before'''), json.loads('''$after''')
-print(a['balance'] - b['balance'])" 2>/dev/null || true)
+if a['earnings'] == a['balance']:
+    print(a['earnings'] - b['earnings'])" 2>/dev/null || true)
   [ "$delta" = "2" ] && break
   sleep 0.1
 done
-[ "$delta" = "2" ] || fail "balance moved by '$delta' groats, want exactly 2 (before: $before after: $after)"
-echo "meter: two chats billed exactly 2 groats (before: $before)"
+[ "$delta" = "2" ] || fail "earnings moved by '$delta' groats, want exactly 2 (before: $before after: $after)"
+echo "meter: two chats credited the serving member exactly 2 groats"
 
 # 7. a client walking away mid-stream: the beadle must survive the
 # abandoned job and serve the next chat (the cancel propagated —
 # the engine-side half is the Go e2e test's assertion; here the
-# daemon's survival is the pin). The abandoned stream also bills
-# what was delivered before the walk-away — a real charge, and one
-# the meter pin above deliberately does not cover: its size depends
-# on how much landed before the disconnect, so it comes after the
-# exact assertion.
+# daemon's survival is the pin). The abandoned stream bills what
+# was delivered before the walk-away, and the survival chat bills
+# its own grot — both real charges, and neither is pinned to an
+# exact size (how much landed before the disconnect is timing, not
+# protocol), so this section asserts growth, not a number.
 curl -s --max-time 1 -X POST "http://$gh_addr/v1/chat/completions" -H 'content-type: application/json' \
   -d '{"model":"mock-8b-q4","stream":true,"messages":[{"role":"user","content":"hello guild"}],"max_tokens":400}' >/dev/null || true
 after_cancel=$(chat '{"model":"mock-8b-q4","stream":false,"messages":[{"role":"user","content":"still there"}],"max_tokens":4}')
 echo "$after_cancel" | grep -q '"completion_tokens":4' || fail "daemon did not survive an abandoned stream"
 final=$(status)
 echo "final: $final"
-python3 - "$after" "$final" <<'EOF' || fail "abandoned stream never billed"
+python3 - "$after" "$final" "$before" <<'EOF' || fail "abandoned stream never billed"
 import json, sys
-mid, fin = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+mid, fin, before = json.loads(sys.argv[1]), json.loads(sys.argv[2]), json.loads(sys.argv[3])
 assert fin['balance'] > mid['balance'], f"abandoned stream billed nothing: {mid['balance']} -> {fin['balance']}"
-assert fin['earnings'] == fin['balance'] - json.loads('''$before''')['balance'], "earnings must equal the credited total"
+assert fin['earnings'] == fin['balance'] - before['balance'], "earnings must equal the credited total"
 EOF
-echo "meter: abandoned stream billed for its delivered bytes"
+echo "meter: the abandoned stream and its survival chat billed"
 
 echo "SMOKE-OK"

@@ -198,12 +198,60 @@ pinned rev before trusting the pipeline.** The jobs:
    matrix.
 3. `verify-macos` — builds `metal` on the arm64 macOS runner. The
    runner has real Metal hardware, so this is a full startup smoke.
-4. `release` — needs all three. Builds the beadle tarballs for
-   every served platform (linux/amd64, linux/arm64, darwin/amd64,
-   darwin/arm64, through the flake's `.#go` toolchain), stages all
-   eight archives with the version map and public key, signs the
-   SHA256SUMS with the guild key, verifies the signature, and
-   attaches the set to the per-pin GitHub release.
+4. `release` — needs all of the above plus `mock-lane`. Builds the
+   beadle tarballs for every served platform (linux/amd64,
+   linux/arm64, darwin/amd64, darwin/arm64, through the flake's
+   `.#go` toolchain), stages all eight archives with the version map
+   and public key, signs the SHA256SUMS with the guild key, verifies
+   the signature, and attaches the set to the per-pin GitHub
+   release.
+
+## The behavior lane
+
+Issue #57's e2e harness is the test half of the signing gate: a
+bundle is signed only when both lanes were green on exactly the
+artifacts being signed.
+
+The **mock lane** (`scripts/mock-lane.sh`, the `mock-lane` job in
+both workflows) runs on every push and again in the engines workflow
+at the commit a release signs. Real guildhall, real beadle, real
+supervisor, fake engine: the dial → chat → meter cycle pinned to its
+protocol facts — the SSE shape, the exact text, the usage counts,
+survival of an abandoned stream, and the ledger's exact credits.
+
+The **behavior lane** (`go run ./beadle/e2elane`, inside
+`verify-linux`) runs the pinned cpu bundle through the real engine
+supervisor in spawn mode. The supervisor spawns the bundle's
+llama-server, gates the spawn on a freshly minted signed catalog, and
+only a benchmarked, healthy node may serve the suite. The checks:
+
+- **Template** — `/apply-template` renders the pinned messages, and
+  the render must equal `engines/lane/golden/template.txt` byte for
+  byte. The goldens pin what the pinned GGUF's own chat template
+  produces.
+- **Completion** — greedy decoding (temperature 0, seed pinned,
+  `--threads` pinned so core count cannot move the arithmetic) must
+  reproduce `engines/lane/golden/completion.txt` exactly, streamed
+  and not.
+- **Slots** — `/slots` reports one slot per configured session, ids
+  in order, each with a context.
+- **Reasoning** — a grammar-forced emission containing `<think>`
+  markers must come back split: the inside of the tags as
+  `reasoning_content`, the rest as content, streamed and not.
+- **Prefill** — a fresh prompt must prefill above a generous floor;
+  the measured rate is recorded in the lane report artifact, not
+  asserted.
+
+The lane fails a pinned build loudly, and it proves its own
+detection: `-selftest` runs the same checks against a deliberately
+broken engine stand-in, where every check must fail and no
+supervisor may reach active. A check that passes against the broken
+stand-in fails the lane. The pinned cpu archive is the only bundle
+the behavior lane executes; vulkan and cuda12 are smoked structurally
+(see the GPU-less runner caveat, issue #57).
+
+Moving the pin regenerates the goldens: run the lane with
+`-write-golden`, review the diff, and commit it with the pin move.
 
 The e2e real-engine lane points at that release: tag `engine-b13368`
 on this repository, assets

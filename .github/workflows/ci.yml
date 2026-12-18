@@ -85,6 +85,30 @@ jobs:
             bin/guildhall -version
           '
 
+  # The mock lane (issue #57): the e2e harness's hermetic half, as
+  # its own job — real guildhall, real beadle, real supervisor around
+  # the fake llama-server, pinned to the dial → chat → meter cycle's
+  # protocol facts. Every push runs it; the signing gate in
+  # engines.yml runs it again at the commit it signs (both lanes
+  # green on exactly the artifacts being signed).
+  mock-lane:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+
+      - name: Install devenv
+        shell: bash
+        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
+
+      - name: Run the mock lane (dial → chat → meter, pinned)
+        run: devenv shell -- mock-lane
+
   # The release channel's end-to-end lane (issue #54): binaries
   # built, a release set staged and signed the way CI signs it, the
   # guildhall serving it, the installer running, and the installed

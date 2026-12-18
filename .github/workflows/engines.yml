@@ -8,7 +8,11 @@
 # the pinned rev before trusting the pipeline — make that the first
 # CI job." The verify-* jobs build and smoke the whole matrix; the
 # release job needs every one of them and only ever signs artifacts
-# a verify job produced.
+# a verify job produced. Issue #57 adds the behavior lane: verify-linux
+# runs the engine lane (the pinned bundle through the real supervisor:
+# goldens, slots, reasoning, prefill) and the mock lane re-runs beside
+# it — the release job requires both, so a bundle is signed only when
+# the pair was green on exactly the artifacts being signed.
 #
 # Cadence: nightly, tag-triggered (engine-v*), or manual dispatch —
 # not per-PR. CUDA builds are large and slow (DESIGN: "Honest
@@ -148,6 +152,42 @@ jobs:
             | xargs -0 -r readelf --version-info 2>/dev/null \
             | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
           echo "cpu bundle glibc floor: $floor"
+
+      - name: Run the engine lane against the cpu bundle (issue #57)
+        run: |
+          set -euo pipefail
+          # The behavior lane (issue #57): the pinned bundle's
+          # llama-server, launched by the real engine supervisor and
+          # driven through the checks a mock cannot lie about —
+          # template and completion goldens, slots, reasoning-marker
+          # extraction, prefill timing. Goldens are checked in; the
+          # lane's report (timings included) is printed here and
+          # attached as an artifact. The lane's driver is Go,
+          # nix-provisioned like the release job's builds.
+          go=$(nix build --no-link --print-out-paths .#go --accept-flake-config)/bin/go
+          lane="$RUNNER_TEMP/engine-lane"
+          "$go" build -o "$lane" ./beadle/e2elane
+
+          # The negative control first: the suite must fail against a
+          # deliberately broken engine stand-in — the proof that a
+          # broken bundle fails this lane rather than passing it.
+          "$lane" -selftest
+
+          build=$(jq -r .llama_cpp.build engines/version.json)
+          model=$(nix path-info .#smoke-model --accept-flake-config)
+          tmp=$(mktemp -d)
+          tar xzf "$(nix path-info .#archive-cpu --accept-flake-config)" -C "$tmp"
+          "$lane" -llama-server "$tmp/cpu-b$build/llama-server" -model "$model" \
+            -golden engines/lane/golden
+          cat lane-out/lane-report.json
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() # a failed lane's report is the diagnosis
+        with:
+          name: engine-lane-report
+          path: lane-out/lane-report.json
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Smoke the vulkan archive — version only
         run: |
@@ -407,6 +447,32 @@ jobs:
           path: out/
           retention-days: 7
 
+  # The mock lane at the commit the release signs (issue #57's gate:
+  # "both lanes green on exactly the artifacts being signed"). The
+  # same script ci.yml runs on every push, re-run here so the
+  # nightly/tag/dispatch carries its own green — a signing commit
+  # never leans on an earlier run's verdict.
+  mock-lane:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+        env:
+          CACHIX_AUTH_TOKEN: '${{ secrets.CACHIX_AUTH_TOKEN }}'
+
+      - name: Install devenv
+        shell: bash
+        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
+
+      - name: Run the mock lane (dial → chat → meter, pinned)
+        run: devenv shell -- mock-lane
+
   release:
     # Only after every verify job passed: sign the verified artifacts
     # with the guild key and attach them to the per-pin release. The
@@ -415,7 +481,7 @@ jobs:
     # binaries (#54) are staged here too, before the signing, so the
     # release set is one self-verifying whole: engines, beadles, one
     # SHA256SUMS, one signature.
-    needs: [verify-linux, verify-cuda, verify-macos]
+    needs: [verify-linux, verify-cuda, verify-macos, mock-lane]
     permissions:
       contents: write # attaches artifacts to a release
     runs-on: ubuntu-latest
