@@ -364,14 +364,13 @@ func (s *session) readLoop() error {
 // job.cancel are the job path (§5). The linking session's frames
 // are the §2 half: a re-minted pending (the old code expired)
 // re-displays, and link.granted stores the identity and ends the
-// session. catalog.update is the Book of Rates arriving (#42): it
-// is logged for the operator — the beadle's verify-before-load,
-// which refuses unsigned or tampered catalogs and serves only
-// hashed files, is its own issue, so nothing is loaded from it
-// yet. Everything else — unknown types per the
-// forward-compatibility rule — is logged at most: a session-level
-// error frame precedes the close that follows it, and the code is
-// the operator's clue.
+// session. catalog.update is the Book of Rates arriving (#43): it
+// goes to Config.Catalog — signature checked first, then every
+// configured model gated on the manifest — and a refused catalog
+// is logged, not applied: the last accepted one stays in force.
+// Everything else — unknown types per the forward-compatibility
+// rule — is logged at most: a session-level error frame precedes
+// the close that follows it, and the code is the operator's clue.
 func (s *session) handle(msg protocol.Message) {
 	switch m := msg.(type) {
 	case *protocol.Error:
@@ -381,8 +380,7 @@ func (s *session) handle(msg protocol.Message) {
 	case *protocol.JobCancel:
 		s.cancelJob(m.Job)
 	case *protocol.CatalogUpdate:
-		s.d.log.Info("catalog update received; verification is a later issue, nothing loaded",
-			"catalog_version", m.CatalogVersion, "models", len(m.Catalog.Models))
+		s.catalog(m)
 	case *protocol.LinkPending:
 		if !s.linking {
 			return
@@ -400,6 +398,24 @@ func (s *session) handle(msg protocol.Message) {
 		}
 		s.linkGranted(m)
 	default:
+	}
+}
+
+// catalog hands one catalog.update to the verifier (#43). No
+// callback wired is the fail-closed shape: the catalog is refused
+// by absence — nothing verifies, so nothing loads, advertises, or
+// serves. A refused catalog (bad signature, wrong key) is an error
+// return, not a session error: the connection is fine, the payload
+// is not to be trusted.
+func (s *session) catalog(m *protocol.CatalogUpdate) {
+	if s.d.cfg.Catalog == nil {
+		s.d.log.Warn("catalog update refused; no verifier wired — no model may load",
+			"catalog_version", m.CatalogVersion, "models", len(m.Catalog.Models))
+		return
+	}
+	if err := s.d.cfg.Catalog(m.CatalogVersion, m.Catalog, m.Signature); err != nil {
+		s.d.log.Warn("catalog update refused",
+			"catalog_version", m.CatalogVersion, "models", len(m.Catalog.Models), "err", err)
 	}
 }
 

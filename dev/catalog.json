@@ -1,5 +1,5 @@
 {
-  "note": "dev fixture, not real curation: files[].url names the shape §4 requires (the guildhall, DESIGN's phase-0 source) but the guildhall serves no weights in phase 0, and the sha256 names no real bytes — weight serving is the release-channel issue, the beadle's hash check its successor",
+  "note": "dev fixture, not real curation: files[].url names the shape §4 requires (the guildhall, DESIGN's phase-0 source) but the guildhall serves no weights in phase 0 — the beadle hashes dev/weights/mock-8b-q4.gguf (the local source in dev/engine.json stands in for the download) against this manifest, and the hash names those committed bytes",
   "version": 1,
   "models": [
     {
@@ -12,8 +12,8 @@
       "files": [
         {
           "name": "mock-8b-q4.gguf",
-          "sha256": "ebaea3b2481d981ccbda8b8d24012e19c8cd00ff41a8d3262182f1605512fd3f",
-          "bytes": 4718592,
+          "sha256": "32254b331f8b379606e50b7ff1aef6b05e775abed4161e42261d06994e02f324",
+          "bytes": 124,
           "url": "http://127.0.0.1:8080/w/mock-8b-q4.gguf"
         }
       ]

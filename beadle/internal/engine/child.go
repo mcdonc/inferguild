@@ -72,16 +72,11 @@ func (c *child) setCmd(cmd *exec.Cmd) {
 func (c *child) run(ctx context.Context) {
 	defer c.s.wg.Done()
 	for {
-		if ctx.Err() != nil {
+		artifact, ok := c.spawnArtifact(ctx)
+		if !ok {
 			return
 		}
-		if !c.s.childWanted() {
-			if !c.s.awaitChildrenWanted(ctx) {
-				return
-			}
-			continue // freshly unparked: spawn now, not after a backoff
-		}
-		cmd := exec.Command(c.s.cfg.Command[0], c.s.childArgs(c.spec)...)
+		cmd := exec.Command(c.s.cfg.Command[0], c.s.childArgs(c.spec, artifact)...)
 		cmd.SysProcAttr = sysProcAttr()
 		cmd.Stderr = &lineLog{log: c.s.log, model: c.spec.ID}
 		if err := cmd.Start(); err != nil {
@@ -129,6 +124,78 @@ func (c *child) run(ctx context.Context) {
 	}
 }
 
+// gatesClear blocks until every spawn gate is open — the park
+// checks, in pause order: the member's park first (a pause outranks
+// anything), then the verification gate (#43, §4): a child spawns
+// only for a model the signed catalog vouches for —
+// verify-before-load, literally: no verified manifest, no weights
+// in VRAM, no process. Each wake re-reads both gates, so a catalog
+// landing mid-run unparks the loop at once, and a pause during the
+// wait parks it. False means the run is over (ctx ended).
+func (c *child) gatesClear(ctx context.Context) bool {
+	for {
+		if ctx.Err() != nil {
+			return false
+		}
+		if !c.s.childWanted() {
+			if !c.s.awaitChildrenWanted(ctx) {
+				return false
+			}
+			continue // freshly unparked: re-read the gates
+		}
+		if _, _, ok := c.s.cfg.Verifier.Verified(c.spec.ID); !ok {
+			if !c.s.awaitVerifiedFor(ctx, c.spec.ID) {
+				return false
+			}
+			continue // freshly verified (or refused) — re-read the gates
+		}
+		return true
+	}
+}
+
+// spawnArtifact blocks on the gates and returns the verified
+// artifact with its gate's blessing — one read of the verifier
+// authorizes the spawn and names the file, so there is no window
+// between the check and the argv in which a revoked verification
+// could leave the child loading the configured path blind. False
+// means the run is over.
+func (c *child) spawnArtifact(ctx context.Context) (artifact string, ok bool) {
+	for {
+		if !c.gatesClear(ctx) {
+			return "", false
+		}
+		if _, artifact, ok := c.s.cfg.Verifier.Verified(c.spec.ID); ok {
+			return artifact, true
+		}
+		// The gate opened and the artifact vanished between the two
+		// verifier reads (a catalog pass revoked this model): re-park
+		// and re-read, never spawn on a miss.
+		if !c.s.awaitVerifiedFor(ctx, c.spec.ID) {
+			return "", false
+		}
+	}
+}
+
+// awaitVerifiedFor parks one child's restart loop until its model
+// verifies (a catalog arrived and moved the verified set) or ctx
+// ends — the spawn-side half of verify-before-load (#43), shaped
+// like awaitChildrenWanted. True means re-check the gates; false
+// means the run is over. A wake that moved nothing (a refusal that
+// left this model unverified) re-waits on the fresh generation
+// instead of spinning.
+func (s *Supervisor) awaitVerifiedFor(ctx context.Context, model string) bool {
+	gen := s.cfg.Verifier.Generation()
+	for {
+		if !s.cfg.Verifier.Wait(ctx, gen) {
+			return false
+		}
+		gen = s.cfg.Verifier.Generation()
+		if _, _, ok := s.cfg.Verifier.Verified(model); ok {
+			return true
+		}
+	}
+}
+
 // noteExit records one failed exit-or-start and returns the restart
 // delay: failures consecutive failures at doubling from
 // RestartMinBackoff, capped at RestartMaxBackoff — the dial's own
@@ -162,14 +229,18 @@ func (c *child) resetFailures() {
 // childArgs builds one model's engine command line: the configured
 // leading arguments, the RAM-only silencing flags, and the model's
 // own flags — llama-server's interface (-m, --port, --parallel), so
-// the configured binary is invoked exactly as production invokes it.
-func (s *Supervisor) childArgs(m ModelSpec) []string {
+// the configured binary is invoked exactly as production invokes
+// it. The -m path is artifact, the verified shard the spawn gate's
+// own verifier read vouched for (#43) — never the configured path:
+// a config path naming an unhashed file is exactly the
+// unverified-local-file path §4 refuses.
+func (s *Supervisor) childArgs(m ModelSpec, artifact string) []string {
 	args := append([]string(nil), s.cfg.Command[1:]...)
 	// RAM-only discipline (#23): the engine's own logging is off,
 	// so nothing it prints can carry a member's traffic into the
 	// beadle's log through the lineLog below.
 	args = append(args, silencingArgs...)
-	args = append(args, "-m", m.Path)
+	args = append(args, "-m", artifact)
 	args = append(args, "--port", strconv.Itoa(m.Port))
 	args = append(args, "--parallel", strconv.Itoa(m.Parallel))
 	return append(args, m.Args...)

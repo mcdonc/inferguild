@@ -149,7 +149,7 @@ func validateFiles(m *protocol.ModelEntry) error {
 		if f.Name == "" {
 			return fmt.Errorf("catalog: model %q file %d has an empty name", m.ID, j)
 		}
-		if !isSha256Hex(f.SHA256) {
+		if !IsSha256Hex(f.SHA256) {
 			return fmt.Errorf("catalog: model %q file %q sha256 %q is not 64 hex characters", m.ID, f.Name, f.SHA256)
 		}
 		if f.Bytes <= 0 {
@@ -162,11 +162,13 @@ func validateFiles(m *protocol.ModelEntry) error {
 	return nil
 }
 
-// isSha256Hex reports whether s is a bare sha256 hex digest — §4's
+// IsSha256Hex reports whether s is a bare sha256 hex digest — §4's
 // files[].sha256 shape (64 hex characters, case-insensitive; the
 // capacity ad's digest carries the "sha256:" prefix, the manifest
-// does not).
-func isSha256Hex(s string) bool {
+// does not). Exported because the beadle re-checks manifest shape
+// at verify time: the signature is trusted for who said a thing,
+// not for how it was spelled.
+func IsSha256Hex(s string) bool {
 	if len(s) != 64 {
 		return false
 	}
@@ -233,6 +235,33 @@ func parsePrivateKey(path string, b []byte) (ed25519.PrivateKey, error) {
 		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
 	}
 	ed, ok := k.(ed25519.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("catalog: key %s holds a %T key, want ed25519", path, k)
+	}
+	return ed, nil
+}
+
+// LoadPublicKey reads the guild key's public half: an ed25519
+// public key in PKIX PEM — the half GenerateKey prints and the
+// founder pins where members verify. This is the beadle's half of
+// the trust root (the verify-before-load issue): a node that pins
+// this file refuses every catalog the matching private key did not
+// sign. Mode is not checked — a public key is not a secret; it may
+// sit world-readable where the token files may not.
+func LoadPublicKey(path string) (ed25519.PublicKey, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+	}
+	blk, _ := pem.Decode(b)
+	if blk == nil || blk.Type != "PUBLIC KEY" {
+		return nil, fmt.Errorf("catalog: key %s is not a PEM PUBLIC KEY (the half 'guildhall catalog keygen' prints)", path)
+	}
+	k, err := x509.ParsePKIXPublicKey(blk.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+	}
+	ed, ok := k.(ed25519.PublicKey)
 	if !ok {
 		return nil, fmt.Errorf("catalog: key %s holds a %T key, want ed25519", path, k)
 	}

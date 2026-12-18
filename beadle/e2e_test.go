@@ -48,7 +48,8 @@ type e2eStack struct {
 	engine  *mockengine.Engine
 	engineS *httptest.Server
 	capture *engineCapture
-	stop    func() // stops dialer and supervisor
+	cl      *catalogLoop // the trust boundary's fixture (#43)
+	stop    func()       // stops dialer and supervisor
 }
 
 // engineCapture records the last engine request body — the fidelity
@@ -79,7 +80,13 @@ func (c *engineCapture) wrap(next http.Handler) http.Handler {
 func startE2E(t *testing.T) *e2eStack {
 	t.Helper()
 
-	h := hub.New(hub.Config{Tokens: map[string]string{e2eNodeID: e2eToken}})
+	// The trust boundary in the loop (#43): the signed catalog the
+	// hub publishes, the guild key's public half pinned in the
+	// store, and every gate (advertisement, job resolution) reading
+	// it — the dev shape with the real machinery.
+	cl := newCatalogLoop(t, e2eModel)
+
+	h := hub.New(hub.Config{Tokens: map[string]string{e2eNodeID: e2eToken}, Catalog: cl.Hub})
 	r := relay.New(relay.Config{Hub: h})
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
@@ -105,6 +112,7 @@ func startE2E(t *testing.T) *e2eStack {
 		URL:            engineS.URL,
 		Models:         []engine.ModelSpec{{ID: e2eModel, Parallel: 2}},
 		GPUProbe:       gpu.OS,
+		Verifier:       cl.Store, // no verified manifest, no advertisement (#43)
 		HealthInterval: 10 * time.Millisecond,
 		BenchInterval:  time.Hour, // one startup benchmark; the cadence is #16's own test's job
 		Log:            discardLogger(),
@@ -117,6 +125,7 @@ func startE2E(t *testing.T) *e2eStack {
 		Daemon:     protocol.DaemonReport{Name: "beadle", Version: "e2e", Engine: e2eIdentity, OS: "linux"},
 		Capacity:   sup.Capacity,
 		Jobs:       runner.Run,
+		Catalog:    cl.Store.SetCatalog, // every catalog.update is signature-checked, then hashed (#43)
 		MinBackoff: 5 * time.Millisecond,
 		MaxBackoff: 20 * time.Millisecond,
 		Jitter:     identity(),
@@ -155,6 +164,7 @@ func startE2E(t *testing.T) *e2eStack {
 	}
 	s := &e2eStack{
 		hub: h, srv: srv, engine: eng, engineS: engineS, capture: capture,
+		cl:   cl,
 		stop: stop,
 	}
 	t.Cleanup(s.stop)
@@ -482,8 +492,8 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 	if len(frame.Models) != 1 || frame.Models[0].ID != e2eModel || frame.Models[0].SlotsFree != 2 {
 		t.Errorf("models = %+v, want %s with 2 free slots", frame.Models, e2eModel)
 	}
-	if frame.Models[0].Digest != "" {
-		t.Errorf("digest = %q, want empty until the catalog subissue", frame.Models[0].Digest)
+	if frame.Models[0].Digest != s.cl.Digest {
+		t.Errorf("digest = %q, want the manifest's %q — the ad carries the verified artifact's identity (#43)", frame.Models[0].Digest, s.cl.Digest)
 	}
 	if frame.Queue.Depth != 0 {
 		t.Errorf("queue depth = %d, want 0 at rest", frame.Queue.Depth)

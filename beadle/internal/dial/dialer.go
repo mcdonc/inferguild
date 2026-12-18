@@ -103,7 +103,18 @@ type Config struct {
 	// and every job.start is rejected with reason "paused".
 	// Between the authority's flip and the effects' bounded drain
 	// the jobGate backstops the racing start. Nil = never paused.
-	Paused           func() bool
+	Paused func() bool
+
+	// Catalog receives the guildhall's Book of Rates (#43, §4): every
+	// catalog.update passes through it, signature check first — a
+	// refused catalog returns an error and the previously accepted
+	// one stays in force. The callback owns what acceptance means
+	// downstream (main hands it verify.Store.SetCatalog, whose
+	// verified set drives the engine gates). Nil = no verifier: the
+	// catalog is refused by absence, and no model may verify — the
+	// fail-closed shape (nothing loaded from an unverifiable
+	// catalog, ever).
+	Catalog          func(version int, cat protocol.Catalog, signature string) error
 	OnLinkPending    func(code, url string)            // display the §2 approval URL
 	LinkPollInterval time.Duration                     // §2 poll cadence; default 2s
 	DrainWait        time.Duration                     // Drain's in-flight bound; default 10s

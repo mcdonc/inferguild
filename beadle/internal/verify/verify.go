@@ -1,0 +1,692 @@
+// Package verify is the beadle's half of the trust boundary
+// (issue #43, DESIGN: "The beadle loads only what it can verify"):
+// it receives the guildhall's signed catalog, checks the ed25519
+// signature against the pinned guild key, and — per model — checks
+// the build floor, fetches any missing shard, hashes every shard
+// against the manifest, and only then hands out the manifest digest
+// the capacity advertisement carries (§3: models[].digest is the
+// manifest digest of the exact verified artifact in memory).
+//
+// The refusal rules are §4's MUSTs, all fail-closed: an unsigned,
+// tampered, wrong-key, or version-regressing catalog is refused
+// whole (the last accepted one stays in force); a model with no
+// catalog entry, a build floor above the pinned engine's build, a
+// manifest name that is not a bare shard name, or one mismatched
+// byte in one shard is never verified — never advertised, never
+// spawned, never resolvable for a job. No code path serves
+// guild-routed traffic from an unverified local file; the engine
+// supervisor consults this store at every gate (advertisement,
+// spawn, job resolution).
+//
+// The cost discipline: hashing is once per download, cached —
+// never per request, never per heartbeat. Verified() is a pure
+// cache read; the hash runs on the worker's catalog pass and only
+// for files whose stat differs from the verified stamp. The stamp
+// is kernel-managed identity (inode, ctime) plus size and mtime —
+// a substituted file with a restored mtime still misses, because
+// ctime moves with the write and cannot be set back.
+package verify
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// Defaults for the worker's fetches. The timeout bounds one shard
+// download — real shards run tens of GB, so the default is generous
+// (the fetch runs on this package's worker, never on the session's
+// read loop, so a long download wedges nothing); the size limit
+// only stops a lying URL from streaming forever.
+const (
+	DefaultFetchTimeout = 30 * time.Minute
+	FetchLimit          = 128 << 30
+)
+
+// ModelLoc is where one configured model's weights live on this
+// node — the on-disk half of engine.ModelSpec, translated by main:
+//
+//   - Base (spawn mode) anchors the shard directory: each manifest
+//     file resolves beside it, and the verified first shard is the
+//     file the engine child loads (-m). A config Path naming some
+//     other file is exactly the unverified-local-file hole this
+//     package exists to close, so the child never loads Base itself
+//     — only a manifest-named, hashed shard.
+//   - Source (external-engine lane) names a local file that stands
+//     in for the manifest URL — the mock engine serves no weights,
+//     so the dev lane hands the hasher a real local file instead.
+//     The hash binds that file, not whatever weights the external
+//     engine actually holds in memory — dev-lane honesty, not a
+//     production guarantee. Single-file manifests only.
+type ModelLoc struct {
+	ID     string
+	Base   string // spawn mode: the weights path config names (dir anchor)
+	Source string // external-engine lane: the local file hashed in place
+}
+
+// Config tunes a Store. KeyPath is required — a beadle that cannot
+// verify refuses every model, and one with no pinned key could
+// never verify anything, so New fails at startup where the operator
+// sees it (the tokens-file discipline: a misconfiguration fails
+// loudly, not at the first routed job).
+type Config struct {
+	KeyPath      string        // the guild key's public half, PKIX PEM (required)
+	Build        int           // the pinned engine's build (hello.daemon.engine's bNNN)
+	Models       []ModelLoc    // the configured models' on-disk locations
+	Fetch        FetchFunc     // default: HTTPS GET to a temp file, atomic rename, FetchTimeout-bounded
+	Hash         HashFunc      // default: streaming sha256; injectable so the cache test can count
+	FetchTimeout time.Duration // per-shard download bound; default DefaultFetchTimeout
+	Log          *slog.Logger  // default: discard (main installs one)
+}
+
+// FetchFunc fetches one manifest file from url to dest. Dest's
+// directory exists; the implementation writes atomically (temp +
+// rename), because a torn download that fails its hash must not
+// leave a plausible-looking file at the real path — the hash
+// refuses it either way, but the next boot should see no file and
+// fetch again, not half a shard.
+type FetchFunc func(url, dest string) error
+
+// HashFunc hashes one file to its sha256 hex digest.
+type HashFunc func(path string) (string, error)
+
+// Store is the verified-catalog state: the trusted manifests, the
+// per-model verification results (digest + loadable artifact), the
+// change broadcast the engine supervisor waits on, and the worker
+// that runs each catalog's verification pass. Create with New; feed
+// with SetCatalog (the dial session's catalog.update handler); read
+// with Verified; wait with Wait.
+type Store struct {
+	cfg Config
+	log *slog.Logger
+	pub ed25519.PublicKey
+
+	jobs chan catalogJob // the worker's queue: full snapshots, FIFO
+
+	mu        sync.Mutex
+	gen       uint64                  // bumps when the verified set moves
+	passes    uint64                  // bumps when the worker finishes a pass
+	waitCh    chan struct{}           // closed-and-replaced on each pass end
+	version   int                     // the accepted catalog's version; 0: none
+	signature string                  // the accepted snapshot's signature (same-version detection)
+	verified  map[string]verification // id → digest/artifact/stamps
+
+	fetch FetchFunc
+	hash  HashFunc
+}
+
+// catalogJob is one accepted snapshot the worker must verify: the
+// version and signature it was accepted under (apply re-checks them
+// against the high-water — a job queued behind a newer acceptance
+// is superseded, never applied) and the trusted manifests, by model
+// id.
+type catalogJob struct {
+	version   int
+	signature string
+	entries   map[string]protocol.ModelEntry
+}
+
+// verification is one model's passing result: the ad's digest, the
+// file the engine child loads, and the stamp each verified shard
+// carried — the cache key that keeps re-verification to changed
+// files only.
+type verification struct {
+	digest   string
+	artifact string      // manifest files[0]'s hashed path (the child's -m)
+	stamps   []fileStamp // parallel to the manifest's files
+}
+
+// fileStamp is one verified shard's kernel-managed identity — inode
+// and ctime move when the file is written, and neither can be set
+// back by the process that moved them — plus size, mtime, and the
+// manifest hash the bytes verified against. A cache hit requires
+// all six to match, which is what makes a substituted-and-restored
+// file a miss. Honest residual: filesystems that aggregate
+// same-tick writes to one ctime leave a window for a substitution
+// landed inside the original write's tick — a stat cache is drift
+// protection with a forgery cost, not attestation; the durable
+// counters to a member substituting bytes on their own box live
+// guildhall-side (the plausibility band, the later attestation
+// half), not here.
+type fileStamp struct {
+	path  string
+	ino   uint64
+	ctime int64
+	size  int64
+	mtime int64
+	want  string
+}
+
+// New loads the pinned guild key and starts the worker. No catalog
+// is accepted yet — Verified fails for every model until the first
+// signature-checked catalog lands and its pass completes.
+func New(cfg Config) (*Store, error) {
+	if cfg.KeyPath == "" {
+		return nil, fmt.Errorf("verify: no guild key pinned — -catalog-key is required (a beadle that cannot verify serves nothing)")
+	}
+	pub, err := catalog.LoadPublicKey(cfg.KeyPath)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.FetchTimeout <= 0 {
+		cfg.FetchTimeout = DefaultFetchTimeout
+	}
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	s := &Store{
+		cfg:    cfg,
+		log:    cfg.Log,
+		pub:    pub,
+		waitCh: make(chan struct{}),
+		jobs:   make(chan catalogJob, 16),
+		hash:   cfg.Hash,
+	}
+	if cfg.Fetch == nil {
+		s.fetch = s.fetchHTTPS
+	} else {
+		s.fetch = cfg.Fetch
+	}
+	if s.hash == nil {
+		s.hash = hashFile
+	}
+	go s.work()
+	return s, nil
+}
+
+// SetCatalog accepts or refuses one full catalog snapshot (§4's
+// catalog.update payload). The signature is checked here, against
+// the pinned key, and the version against monotonicity — an
+// unsigned catalog, a tampered body, one from an unknown key, a
+// version regression, or the same version with different bytes is
+// refused whole: the previously accepted catalog stays in force,
+// and no entry of the refused one is trusted.
+//
+// An accepted snapshot is handed to the worker, whose pass gates
+// each configured model (entry present, build floor, shard hashes —
+// the last cached by the stamps) and then applies the results: the
+// verified set moves, the generation bumps, and every waiter — the
+// supervisor's probe, the parked children — re-reads its gate. The
+// pass runs off the session's read loop on purpose: a first
+// download hashes gigabytes, and the hub's ping schedule must never
+// wait on a shard.
+func (s *Store) SetCatalog(version int, cat protocol.Catalog, signature string) error {
+	signed := catalog.Signed{Version: version, Catalog: cat, Signature: signature}
+	if err := catalog.Verify(signed, s.pub); err != nil {
+		s.log.Warn("catalog refused",
+			"catalog_version", version, "models", len(cat.Models), "err", err)
+		return err
+	}
+
+	s.mu.Lock()
+	refuse := ""
+	switch {
+	case version < 1:
+		refuse = "catalog versions start at 1"
+	case s.version > version:
+		refuse = fmt.Sprintf("version %d is behind the accepted %d — regression", version, s.version)
+	case s.version == version && s.signature != signature:
+		refuse = fmt.Sprintf("version %d already accepted with different bytes", version)
+	}
+	s.mu.Unlock()
+	if refuse != "" {
+		err := errors.New(refuse)
+		s.log.Warn("catalog refused",
+			"catalog_version", version, "models", len(cat.Models), "err", err)
+		return err
+	}
+
+	entries := make(map[string]protocol.ModelEntry, len(cat.Models))
+	for _, m := range cat.Models {
+		entries[m.ID] = m
+	}
+	// The queue first, the high-water second: a snapshot that cannot
+	// be queued (a full buffer) must not move the version forward —
+	// the node would refuse everything older while never applying it.
+	// The session's read loop serializes callers, so the gate above
+	// and the record below cannot interleave.
+	select {
+	case s.jobs <- catalogJob{version: version, signature: signature, entries: entries}:
+	default:
+		// The buffer holds full snapshots, which are small; it is sized
+		// for a hub republishing on every human-paced catalog edit
+		// while a multi-hour shard pass runs. Overflow is refused and
+		// self-heals on the next republish.
+		err := errors.New("verification queue full — catalogs arriving faster than shards verify")
+		s.log.Warn("catalog refused",
+			"catalog_version", version, "models", len(cat.Models), "err", err)
+		return err
+	}
+	s.mu.Lock()
+	// The high-water moves at acceptance: a newer snapshot's pass
+	// may still be running (or queued), but anything older that
+	// arrives from here on is a regression against it.
+	s.version, s.signature = version, signature
+	s.mu.Unlock()
+	return nil
+}
+
+// work is the worker: one verification pass at a time, in arrival
+// order — FIFO, so the latest snapshot always lands last.
+func (s *Store) work() {
+	for job := range s.jobs {
+		s.apply(job)
+	}
+}
+
+// apply runs one pass: every configured model's gate (entry, build
+// floor, shard hashes — the last cached by the stamps), then the
+// results under the lock. A job that the enqueue-time high-water
+// has superseded (a newer snapshot was accepted while this one
+// waited) is dropped before it can write state — FIFO means it
+// would otherwise land last and roll the store back. The pass ends
+// with a broadcast whether or not anything was applied: a move
+// wakes the gates with new answers; a moveless pass tells the
+// waiters nothing changed.
+func (s *Store) apply(job catalogJob) {
+	verified := make(map[string]verification, len(s.cfg.Models))
+	var served, refused []string
+	for _, loc := range s.cfg.Models {
+		v, err := s.check(loc, job.entries)
+		if err != nil {
+			s.log.Info("model not verified; it will not load or advertise",
+				"model", loc.ID, "catalog_version", job.version, "reason", err)
+			refused = append(refused, loc.ID)
+			continue
+		}
+		verified[loc.ID] = v
+		served = append(served, loc.ID)
+	}
+
+	s.mu.Lock()
+	superseded := job.version < s.version ||
+		(job.version == s.version && job.signature != s.signature)
+	if !superseded {
+		if !sameVerified(s.verified, verified) {
+			s.gen++
+		}
+		s.verified = verified
+	}
+	s.passes++
+	close(s.waitCh)
+	s.waitCh = make(chan struct{})
+	s.mu.Unlock()
+
+	if superseded {
+		s.log.Info("catalog pass superseded; results dropped",
+			"catalog_version", job.version, "accepted_version", s.version)
+		return
+	}
+	s.log.Info("catalog verified",
+		"catalog_version", job.version, "models", len(job.entries),
+		"verified", strings.Join(served, ","),
+		"refused", strings.Join(refused, ","))
+}
+
+// check runs one model's full gate against the trusted manifests:
+// the entry exists, the build floor does not exceed the pinned
+// engine's build, and every manifest shard hashes clean. An error
+// on any leg names the leg, and the model stays unverified —
+// graceful refusal (§4: old engine + new quant = never advertised,
+// never a crash).
+func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (verification, error) {
+	entry, ok := entries[loc.ID]
+	if !ok {
+		return verification{}, fmt.Errorf("no catalog entry")
+	}
+	if entry.EngineBuildMin > s.cfg.Build {
+		return verification{}, fmt.Errorf("build floor %d above the pinned engine's build %d",
+			entry.EngineBuildMin, s.cfg.Build)
+	}
+	return s.verifyFiles(loc, entry)
+}
+
+// verifyFiles resolves, fetches when missing, hashes, and stamps
+// every manifest shard. One mismatched byte refuses the model: the
+// error names the shard and both digests, and no partial result is
+// kept — no partial loads, no "trust the source".
+func (s *Store) verifyFiles(loc ModelLoc, entry protocol.ModelEntry) (verification, error) {
+	if len(entry.Files) == 0 {
+		return verification{}, fmt.Errorf("catalog entry has no files")
+	}
+	if loc.Source != "" && len(entry.Files) > 1 {
+		return verification{}, fmt.Errorf("local source covers one file, the manifest has %d", len(entry.Files))
+	}
+
+	var v verification
+	stamps := make([]fileStamp, 0, len(entry.Files))
+	var lines strings.Builder
+	for i, f := range entry.Files {
+		// The manifest names the shard; the name is not trusted for
+		// shape even though the signer saw it — a separator or a ".."
+		// in it would walk out of the shard directory, and one with a
+		// record or field separator would make two manifests hash to
+		// the same digest below.
+		if err := validShardName(f.Name); err != nil {
+			return verification{}, fmt.Errorf("shard name %q: %w", f.Name, err)
+		}
+		if !catalog.IsSha256Hex(f.SHA256) {
+			return verification{}, fmt.Errorf("shard %s: manifest hash is not 64 hex characters", f.Name)
+		}
+		path := s.resolve(loc, f.Name, i == 0)
+		if err := s.ensure(path, f); err != nil {
+			return verification{}, fmt.Errorf("shard %s: %w", f.Name, err)
+		}
+		stamp, sum, err := s.hashUnchanged(path, f)
+		if err != nil {
+			return verification{}, fmt.Errorf("shard %s: %w", f.Name, err)
+		}
+		if !strings.EqualFold(sum, f.SHA256) {
+			return verification{}, fmt.Errorf("sha256 %s does not match the manifest's %s — one mismatched byte refuses the model",
+				sum, f.SHA256)
+		}
+		stamps = append(stamps, stamp)
+		// The digest's canonical domain: name, hash, size — the
+		// artifact's identity, not its transport (the URL is
+		// deliberately absent: the same bytes from another source are
+		// the same artifact). The separators cannot appear in a valid
+		// name, hashes are fixed-width hex, sizes are digits — the
+		// field split is unambiguous, so two distinct manifests
+		// cannot hash alike.
+		fmt.Fprintf(&lines, "%s\x00%s\x00%d\n", f.Name, strings.ToLower(f.SHA256), f.Bytes)
+	}
+	sum := sha256.Sum256([]byte(lines.String()))
+	v.digest = "sha256:" + hex.EncodeToString(sum[:])
+	// The artifact is the path that was actually hashed — never a
+	// second resolution: the directory could have changed between
+	// the loop and here, and the child loads what the hash vouched
+	// for or nothing.
+	v.artifact = stamps[0].path
+	v.stamps = stamps
+	return v, nil
+}
+
+// resolve maps one manifest file to its on-disk path: beside the
+// configured weights path (spawn mode), or the local source file
+// itself (external-engine lane — the source is the artifact; its
+// name on disk need not match the manifest's). The first shard is
+// the loadable artifact, so a spawn-mode path whose file name
+// differs from the manifest's first shard still resolves: the
+// child loads the manifest's file, never the configured path blind.
+func (s *Store) resolve(loc ModelLoc, name string, first bool) string {
+	if loc.Base != "" {
+		p := filepath.Join(filepath.Dir(loc.Base), name)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+		if first && filepath.Base(loc.Base) != name {
+			// The single artifact the operator already downloaded, under
+			// whatever name — its content still hashes against the
+			// manifest before it may load.
+			return loc.Base
+		}
+		return p
+	}
+	return loc.Source
+}
+
+// validShardName refuses any manifest name that is not a bare shard
+// name: separators would walk out of the shard directory through
+// filepath.Join (the drive colon included, on the windows build),
+// and NUL or newline would forge the digest domain's field and
+// record separators.
+func validShardName(name string) error {
+	switch {
+	case name == "":
+		return errors.New("empty shard name")
+	case name == "." || name == "..":
+		return errors.New("shard name is a directory alias")
+	case strings.ContainsAny(name, "/\\:\x00\n\r"):
+		return errors.New("contains a path or record separator — a manifest names bare shard files")
+	}
+	return nil
+}
+
+// ensure puts the shard on disk: already there (done), or fetched
+// from its manifest URL into place. The fetcher is phase-0's
+// out-of-band download (§4: plain HTTPS); the source is never
+// trusted — the hash after the fetch is the whole verdict.
+func (s *Store) ensure(path string, f protocol.ModelFile) error {
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return s.fetch(f.URL, path)
+}
+
+// hashUnchanged hashes one shard unless its kernel identity still
+// matches the stamp it last verified under, for the same expected
+// hash — the cache that keeps verification to once per download.
+// Runs only on the worker's pass (§4 republishes on every change);
+// never on the read path, never per heartbeat.
+//
+// The returned stamp describes the bytes the hash actually read:
+// the file is stat'd before and re-stat'd after the hash, and a
+// difference is an error — the model refuses rather than carrying a
+// stamp for bytes the hash never saw. A cache hit returns the
+// manifest hash itself: the stamp is the record that these exact
+// bytes already passed against it.
+func (s *Store) hashUnchanged(path string, f protocol.ModelFile) (fileStamp, string, error) {
+	before, err := statStamp(path, strings.ToLower(f.SHA256))
+	if err != nil {
+		return fileStamp{}, "", err
+	}
+	if s.stamped(before) {
+		return before, before.want, nil
+	}
+	sum, err := s.hash(path)
+	if err != nil {
+		return fileStamp{}, "", err
+	}
+	after, err := statStamp(path, strings.ToLower(f.SHA256))
+	if err != nil {
+		return fileStamp{}, "", err
+	}
+	if after != before {
+		return fileStamp{}, "", errors.New("file changed while hashing — refusing to stamp bytes the hash never saw")
+	}
+	return after, sum, nil
+}
+
+// stamped reports whether an identical stamp is in the verified
+// set — a previous pass's record of a file that hashed clean.
+func (s *Store) stamped(st fileStamp) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range s.verified {
+		for _, p := range v.stamps {
+			if p == st {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Verified reports model's verification: the manifest digest the
+// capacity advertisement carries (§3) and the artifact path the
+// engine child loads. A pure cache read — no stat, no hash, no I/O
+// of any kind — because the advertisement heartbeat reads it every
+// ten seconds, and hashing is once per download, not per
+// heartbeat. False for a model with no accepted catalog entry, a
+// refused build floor, or any unverified shard.
+func (s *Store) Verified(model string) (digest, artifact string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.verified[model]
+	return v.digest, v.artifact, ok
+}
+
+// Generation is the current verification generation: the wait
+// token for Wait. A generation passes when a catalog pass moves the
+// verified set.
+func (s *Store) Generation() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gen
+}
+
+// Wait blocks until the generation passes gen or ctx ends. True
+// means re-check Verified. The engine supervisor's probe and every
+// parked child's spawn gate wait here, so a catalog arriving
+// mid-run flips the advertisement and the spawn set without a
+// restart. The close-and-replace broadcast is pause.go's wake
+// channel shape: one close wakes every waiter.
+func (s *Store) Wait(ctx context.Context, gen uint64) bool {
+	return s.await(ctx, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.gen > gen
+	})
+}
+
+// Passes is how many verification passes the worker has completed —
+// the completion token for WaitPass. SetCatalog only enqueues; the
+// pass lands later.
+func (s *Store) Passes() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.passes
+}
+
+// WaitPass blocks until completed passes exceed n or ctx ends —
+// the test and operator shape for "wait until the catalog I just
+// fed has been verified".
+func (s *Store) WaitPass(ctx context.Context, n uint64) bool {
+	return s.await(ctx, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.passes > n
+	})
+}
+
+// await polls check after each broadcast wake; false only when ctx
+// ends.
+func (s *Store) await(ctx context.Context, check func() bool) bool {
+	for {
+		if check() {
+			return true
+		}
+		s.mu.Lock()
+		ch := s.waitCh
+		s.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ch:
+		}
+	}
+}
+
+// sameVerified compares two verified sets for content equality —
+// the moved test under the lock. Digests and artifacts name the
+// outcome; a refusal list change shows up as an id gaining or
+// losing its entry. The catalog version is deliberately absent:
+// a price edit republishes at a new version but changes no digest,
+// so the gates' world did not move and no child wakes.
+func sameVerified(a, b map[string]verification) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id, va := range a {
+		vb, ok := b[id]
+		if !ok || va.digest != vb.digest || va.artifact != vb.artifact {
+			return false
+		}
+	}
+	return true
+}
+
+// fetchHTTPS is the default FetchFunc: stream the URL to a temp
+// file in dest's directory, bounded by the fetch timeout and the
+// size limit, then rename into place — atomic, so a torn download
+// never sits at the real path looking like a cached artifact.
+// Plain HTTPS is §4's phase-0 source (out-of-band by design); the
+// hash after the fetch, not the transport, is the trust.
+func (s *Store) fetchHTTPS(url, dest string) error {
+	client := &http.Client{Timeout: s.cfg.FetchTimeout}
+	resp, err := client.Get(url)
+	if err != nil {
+		return fmt.Errorf("fetch %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("fetch %s: status %s", url, resp.Status)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".fetch-*")
+	if err != nil {
+		return fmt.Errorf("fetch %s: %w", url, err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := func() { tmp.Close(); os.Remove(tmpPath) }
+	if _, err := io.Copy(tmp, io.LimitReader(resp.Body, FetchLimit)); err != nil {
+		cleanup()
+		return fmt.Errorf("fetch %s: %w", url, err)
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("fetch %s: %w", url, err)
+	}
+	if err := os.Rename(tmpPath, dest); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("fetch %s: %w", url, err)
+	}
+	return nil
+}
+
+// hashFile streams path through sha256 — streaming, because a
+// weight shard dwarfs any buffer the reader might pick.
+func hashFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, bufio.NewReaderSize(f, 1<<20)); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// ParseEngineBuild extracts the pinned engine's build number from
+// the identity hello.daemon.engine carries ("llama.cpp b1234",
+// "mock-engine b0") — the number engine_build_min floors against
+// (ENGINES.md: the build number is engine_build_min). The build is
+// a config fact on purpose, not something measured at runtime; an
+// identity without one reads as build 0, which floors out every
+// model with a positive floor — fail-closed, the same direction as
+// every other refusal here.
+func ParseEngineBuild(identity string) int {
+	// The build token is "b" + digits, whole — the first such field
+	// wins. An identity like "llama.cpp b1234 (vulkan)" carries the
+	// number as its own word; a suffix after it is honest config,
+	// not a different build.
+	for _, field := range strings.Fields(identity) {
+		if len(field) < 2 || field[0] != 'b' {
+			continue
+		}
+		n, err := strconv.Atoi(field[1:])
+		if err == nil && n >= 0 {
+			return n
+		}
+	}
+	return 0
+}

@@ -3,7 +3,7 @@
 // back over an outbound connection to the guildhall (see README and
 // docs/DESIGN.md).
 //
-// What exists today (issues #12, #16, #17, #20, #21, #22): the
+// What exists today (issues #12, #16, #17, #20, #21, #22, #43): the
 // guildhall link — hello, capacity advertisement on the welcome
 // heartbeat and on change, reconnect with backoff — the engine
 // supervisor behind the advertisement (an external engine URL in
@@ -14,13 +14,20 @@
 // (§1.5) — node identity: a beadle with no token runs the §2 device
 // flow (link.request → link.pending → poll → link.granted), stores
 // the granted identity under -state, and discards it for relinking
-// when the guildhall rejects it — and local-first pause (#22): a
+// when the guildhall rejects it — local-first pause (#22): a
 // pause authority with two ways in (the member's `beadle pause` /
 // `beadle resume` CLI over a Unix-domain control socket, sticky; and
 // the contention probe — a single-token generation every ~30s whose
 // time-to-first-token collapse is foreign load, auto-resuming when
 // probes recover), whose effects stop new jobs, finish in-flight
-// work bounded, free VRAM, and advertise `paused` out-of-band. The
+// work bounded, free VRAM, and advertise `paused` out-of-band — and
+// verify-before-load (#43, §4's MUSTs): every catalog.update is
+// signature-checked against the guild key's pinned public half
+// (-catalog-key), every configured model gated on the manifest
+// (present, build floor met, every shard sha256'd — fetched when
+// missing, cached once per download) before it may load, advertise
+// (with the manifest digest, §3), or resolve for a job. No code path
+// serves guild-routed traffic from an unverified local file. The
 // advertisement is the honest §3 frame: GPU label from the engine's
 // own device report or a light OS probe, measured bench, loaded
 // models, live queue depth.
@@ -55,6 +62,7 @@ import (
 	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/beadle/internal/jobs"
 	"github.com/mcdonc/inferguild/beadle/internal/pause"
+	"github.com/mcdonc/inferguild/beadle/internal/verify"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -88,6 +96,8 @@ func runDaemon() int {
 	stateDir := flag.String("state", "", "linking mode: state directory; node.json holds the granted identity (0600)")
 	enginePath := flag.String("engine", "dev/engine.json",
 		"path to the engine config (JSON: identity, url or command, models)")
+	catalogKeyPath := flag.String("catalog-key", "",
+		"path to the guild catalog key's public half (PKCS#8/PKIX PEM; the founder pins it where members verify — no key, no model loads: §4's verify-before-load)")
 	controlPath := flag.String("control", "", "Unix-domain control socket for beadle pause/resume; default <state dir>/beadle.sock")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
@@ -119,8 +129,24 @@ func runDaemon() int {
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
 		return 1
 	}
-
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	// The trust boundary (#43, §4): every configured model is gated
+	// on the signed catalog before it may load, advertise, or serve.
+	// Without a pinned key nothing can verify — a beadle that cannot
+	// verify serves nothing, so a missing key is a startup refusal,
+	// not a degraded boot (DESIGN: "the model-ID-is-a-guarantee rule
+	// outranks convenience").
+	store, err := verify.New(verify.Config{
+		KeyPath: *catalogKeyPath,
+		Build:   verify.ParseEngineBuild(engCfg.Identity),
+		Models:  modelLocations(engCfg.Models),
+		Log:     log,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
+		return 1
+	}
+
 	auth := pause.New(log)
 	sup := engine.New(engine.Config{
 		Identity: engCfg.Identity,
@@ -128,6 +154,7 @@ func runDaemon() int {
 		Command:  engCfg.Command,
 		Models:   engCfg.Models,
 		GPUProbe: gpu.OS, // §3's gpu object: engine device, OS label, honest VRAM
+		Verifier: store,  // #43: no verified manifest, no load, no advertisement, no job
 		Log:      log,
 		// The contention probe's two reports (#22): collapse is the
 		// authority's auto pause, recovery its auto resume. The
@@ -154,6 +181,11 @@ func runDaemon() int {
 		Daemon:      daemonReport(engCfg.Identity),
 		Capacity:    sup.Capacity,
 		Jobs:        runner.Run,
+		// The catalog gate (#43): every catalog.update is signature-
+		// checked against the pinned guild key, then every model's
+		// shards re-verified (cached) — the store's moves drive the
+		// engine's gates.
+		Catalog: store.SetCatalog,
 		// The session consults the authority twice (#22): the
 		// advertisement's paused state and the job.start rejection.
 		Paused: auth.Paused,
@@ -571,15 +603,49 @@ func loadEngineConfig(path string) (engineFile, error) {
 	case len(cfg.Models) == 0:
 		return cfg, fmt.Errorf("engine config %s: no models", path)
 	}
-	for _, m := range cfg.Models {
+	for i, m := range cfg.Models {
 		if m.ID == "" {
-			return cfg, fmt.Errorf("engine config %s: model without an id", path)
+			return cfg, fmt.Errorf("engine config %s: model %d without an id", path, i)
+		}
+		if err := cfg.checkLanes(m, path); err != nil {
+			return cfg, err
 		}
 	}
 	if err := cfg.validateLocalFirst(path); err != nil {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// checkLanes refuses the verification lanes' mix-ups (#43): spawn
+// mode anchors its shards at the weights path; the external-engine
+// lane hashes a local source file in place of a manifest-URL
+// download. A source beside a path is the mix-up — the real fetch
+// would be silently ignored — and a model with neither a source nor
+// a path has nothing on disk to hash: the verifier would fetch
+// every pass into whatever the empty destination resolves to, so
+// the refusal is loud here, not a slow leak at verify time.
+func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
+	if m.Source != "" && m.Path != "" {
+		return fmt.Errorf("engine config %s: model %q names source %q beside a weights path — the local source stub is the external-engine lane's; spawn mode fetches from the manifest url", path, m.ID, m.Source)
+	}
+	if m.Source == "" && m.Path == "" {
+		return fmt.Errorf("engine config %s: model %q names neither path nor source — there is nothing on disk to verify against", path, m.ID)
+	}
+	return nil
+}
+
+// modelLocations translates the engine config's model list into
+// the verifier's on-disk locations (#43): the weights path anchors
+// the shard directory (spawn mode), the local source stands in for
+// the manifest URL (the external-engine lane — the mock serves no
+// weights, so dev hashes a real local file instead).
+func modelLocations(models []engine.ModelSpec) []verify.ModelLoc {
+	locs := make([]verify.ModelLoc, 0, len(models))
+	for _, m := range models {
+		locs = append(locs, verify.ModelLoc{ID: m.ID, Base: m.Path, Source: m.Source})
+	}
+	return locs
 }
 
 // validateLocalFirst refuses the nonsensical local-first knobs at

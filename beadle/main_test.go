@@ -62,9 +62,13 @@ func TestEndToEndWiring(t *testing.T) {
 	t.Cleanup(mockSrv.Close)
 
 	hubLog := &syncBuffer{}
+	// The catalog loop (#43): the gates read the signed manifest like
+	// production's do.
+	cl := newCatalogLoop(t, "mock-8b-q4")
 	h := hub.New(hub.Config{
-		Tokens: map[string]string{"n_e2e": "ntok_e2e"},
-		Log:    slog.New(slog.NewTextHandler(hubLog, nil)),
+		Tokens:  map[string]string{"n_e2e": "ntok_e2e"},
+		Catalog: cl.Hub,
+		Log:     slog.New(slog.NewTextHandler(hubLog, nil)),
 	})
 	hubSrv := httptest.NewServer(h.Handler())
 	t.Cleanup(func() {
@@ -76,7 +80,8 @@ func TestEndToEndWiring(t *testing.T) {
 		Identity:       e2eIdentity,
 		URL:            mockSrv.URL,
 		Models:         []engine.ModelSpec{{ID: "mock-8b-q4", Parallel: 2}},
-		GPUProbe:       gpu.OS, // main's wiring: the probe seam is installed, not defaulted
+		GPUProbe:       gpu.OS,   // main's wiring: the probe seam is installed, not defaulted
+		Verifier:       cl.Store, // the gates read the signed manifest (#43)
 		HealthInterval: 20 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
 		RequestTimeout: 2 * time.Second,
@@ -87,6 +92,7 @@ func TestEndToEndWiring(t *testing.T) {
 		Token:    "ntok_e2e",
 		Daemon:   daemonReport(e2eIdentity),
 		Capacity: sup.Capacity,
+		Catalog:  cl.Store.SetCatalog,
 	})
 	go func() {
 		for range sup.Changes() {
@@ -164,7 +170,7 @@ func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
 func TestLoadEngineConfig(t *testing.T) {
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "engine.json")
-	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081","models":[{"id":"m","parallel":2}]}`
+	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081","models":[{"id":"m","parallel":2,"source":"m.gguf"}]}`
 	if err := os.WriteFile(valid, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -178,11 +184,13 @@ func TestLoadEngineConfig(t *testing.T) {
 	}
 
 	for name, body := range map[string]string{
-		"no identity":   `{"url":"http://x","models":[{"id":"m"}]}`,
-		"no engine":     `{"identity":"x","models":[{"id":"m"}]}`,
-		"both modes":    `{"identity":"x","url":"http://x","command":["bin"],"models":[{"id":"m"}]}`,
-		"no models":     `{"identity":"x","url":"http://x"}`,
-		"not an object": `["x"]`,
+		"no identity":             `{"url":"http://x","models":[{"id":"m"}]}`,
+		"no engine":               `{"identity":"x","models":[{"id":"m"}]}`,
+		"both modes":              `{"identity":"x","url":"http://x","command":["bin"],"models":[{"id":"m"}]}`,
+		"no models":               `{"identity":"x","url":"http://x"}`,
+		"not an object":           ` ["x"]`,
+		"url mode, no source":     `{"identity":"x","url":"http://x","models":[{"id":"m","parallel":2}]}`,
+		"spawn mode, source stub": `{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf","port":8093,"parallel":2,"source":"m.gguf"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(dir, "bad.json")

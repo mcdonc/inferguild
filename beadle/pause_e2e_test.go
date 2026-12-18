@@ -54,9 +54,13 @@ func startPauseStack(t *testing.T) *pauseStack {
 
 	logBuf := &syncBuffer{}
 	log := slog.New(slog.NewTextHandler(logBuf, nil))
+	// The catalog loop (#43): the gates read the signed manifest like
+	// production's do.
+	cl := newCatalogLoop(t, "mock-8b-q4")
 	h := hub.New(hub.Config{
-		Tokens: map[string]string{"n_p22": "ntok_p22"},
-		Log:    log,
+		Tokens:  map[string]string{"n_p22": "ntok_p22"},
+		Catalog: cl.Hub,
+		Log:     log,
 	})
 	hubSrv := httptest.NewServer(h.Handler())
 	t.Cleanup(func() {
@@ -79,6 +83,7 @@ func startPauseStack(t *testing.T) *pauseStack {
 		ProbeTimeout:      2 * time.Second,
 		OnContention:      func(reason string) { auth.AutoPause(reason) },
 		OnRecovery:        func() { auth.AutoResume() },
+		Verifier:          cl.Store, // no verified manifest, no advertisement (#43)
 		Log:               log,
 	})
 	d := dial.New(dial.Config{
@@ -87,6 +92,7 @@ func startPauseStack(t *testing.T) *pauseStack {
 		Token:    "ntok_p22",
 		Daemon:   daemonReport(e2eIdentity),
 		Capacity: sup.Capacity,
+		Catalog:  cl.Store.SetCatalog,
 		Paused:   auth.Paused,
 		Log:      log,
 	})
