@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -27,9 +28,9 @@ func (f *failingWriter) WriteHeader(int)           {}
 // fragmenting one-byte deltas — each would round up on its own, a
 // 4× lever on what the client is billed and the node paid.
 func TestMeterFragmentationDoesNotInflate(t *testing.T) {
-	whole := newMeter(ApproxCounter{}, 0)
+	whole := newMeter(ApproxCounter{}, 0, time.Now)
 	whole.deliver(&protocol.StreamDelta{Text: strings.Repeat("x", 1<<20)})
-	fragged := newMeter(ApproxCounter{}, 0)
+	fragged := newMeter(ApproxCounter{}, 0, time.Now)
 	for i := 0; i < 1<<20; i++ {
 		fragged.deliver(&protocol.StreamDelta{Text: "x"})
 	}
@@ -54,7 +55,7 @@ func TestBufferedDoneWriteFailureMetersNothing(t *testing.T) {
 	}
 	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
 	r := New(Config{Hub: h, Ledger: led})
-	j := r.register("j_fail", "n_x", "dev", "m-q4", newMeter(r.cfg.Count, 10))
+	j := r.register("j_fail", "n_x", "dev", "m-q4", newMeter(r.cfg.Count, 10, r.cfg.Now))
 	j.ch <- &protocol.StreamDelta{Job: "j_fail", Text: "staged but never delivered"}
 	j.ch <- &protocol.StreamDone{Job: "j_fail", FinishReason: "stop",
 		UsageReport: protocol.UsageReport{PromptTokens: 91, OutputTokens: 40}}
@@ -109,7 +110,7 @@ func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 	}
 	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
 	r := New(Config{Hub: h, Ledger: led})
-	j := r.register("j_sf", "n_x", "dev", "m-q4", newMeter(r.cfg.Count, 10))
+	j := r.register("j_sf", "n_x", "dev", "m-q4", newMeter(r.cfg.Count, 10, r.cfg.Now))
 	j.ch <- &protocol.StreamDelta{Job: "j_sf", Text: "delivered"}
 	j.ch <- &protocol.StreamDone{Job: "j_sf", FinishReason: "stop",
 		UsageReport: protocol.UsageReport{PromptTokens: 91, OutputTokens: 40}}

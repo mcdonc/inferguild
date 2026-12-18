@@ -23,6 +23,19 @@ type Billing struct {
 	RateDefault  int64            // groats per 1,000 tokens when the model has no rate entry
 	FloorDefault int64            // groats, ≤ 0, when the member has no floors row
 	MaxTokens    int64            // worst-case tokens when the request omits max_tokens
+
+	// Bands is #36's plausibility seam: per-model ceilings in
+	// delivered tokens per second. An answer whose measured rate
+	// exceeds the ceiling has its credit leg voided — the cheapest
+	// cheat is substitution, an 8B under a 32B's name, ~3× too
+	// fast. The manifest's performance-class tier replaces the
+	// seam later; the check's shape does not change. An explicit
+	// entry wins; BandDefault serves models without one; a
+	// non-positive ceiling (the unset default) judges nothing —
+	// void only what a band says is impossible, and the ceiling is
+	// generous: the void is for the impossible, not the impressive.
+	Bands       map[string]float64
+	BandDefault float64
 }
 
 // rate is the model's groats per K-token.
@@ -113,8 +126,36 @@ func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq prot
 	return true
 }
 
+// sharpened is #36's verdict: was this job's measured delivery
+// rate above the model's band ceiling? The measurement is the
+// gateway's alone — delivered output tokens over the relay's own
+// first-to-last delta window — never the node's count (its
+// usage_report is audit data) and never its clock (the envelope
+// timestamps are never read). No band, no window (a one-delta
+// answer), or no delivered output is not judged; a rate exactly at
+// the ceiling is inside it.
+func (b *Billing) sharpened(model string, m *meter) bool {
+	ceiling := b.BandDefault
+	if c, ok := b.Bands[model]; ok {
+		ceiling = c
+	}
+	if ceiling <= 0 {
+		return false
+	}
+	w, ok := m.window()
+	if !ok {
+		return false
+	}
+	tokens := m.outputTokens()
+	if tokens <= 0 {
+		return false
+	}
+	return float64(tokens)/w.Seconds() > ceiling
+}
+
 // postSpend is the terminal posting (#34, its credit rules
-// refined by #35): the metering row's count is priced and posted
+// refined by #35, its plausibility verdict by #36): the metering
+// row's count is priced and posted
 // as one double entry — debit the requesting member, credit the
 // serving node's member from identity's node→member binding
 // (#20). The credit leg obeys PROTOCOL §6. Its amount is the
@@ -125,17 +166,22 @@ func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq prot
 // audit data for the plausibility check). The prompt half rides
 // both legs too, by the issue's definition — the number the debit
 // bills — not §6's strictest reading (output only). When the
-// binding names the requesting member itself, both legs post to that one
+// binding names
+// the requesting member itself, both legs post to that one
 // account: the usage is metered and journaled, the balance is
 // unchanged — work served to yourself earns nothing, and the
 // zero-sum invariant holds by construction. A node with no
 // binding (or no identity store) posts the same self-dealt shape:
-// the entry kept for audit, the balance unchanged. A zero cost
-// posts nothing — a free model bills no groats, and the metering
-// row is that job's record. The post never refuses: a job that
-// was served and metered is paid for, so a failed append is loud
-// in the log and nothing else.
-func (r *Relay) postSpend(j *job, tokens int64) {
+// the entry kept for audit, the balance unchanged. A measured
+// rate above the band voids the credit leg: the entry posts with
+// Voided set — the debit stands, the counterparty's balance never
+// moves, and the replayed balances dip below zero by the voided
+// groats (the burn, honest: no minting sink absorbs fraud). A
+// zero cost posts nothing — a free model bills no groats, and the
+// metering row is that job's record. The post never refuses: a
+// job that was served and metered is paid for, so a failed
+// append is loud in the log and nothing else.
+func (r *Relay) postSpend(j *job, tokens int64, voided bool) {
 	if r.led == nil || r.cfg.Billing == nil {
 		return
 	}
@@ -164,7 +210,7 @@ func (r *Relay) postSpend(j *job, tokens int64) {
 	}
 	if _, err := r.led.Append(ledger.Entry{
 		Debit: j.member, Credit: credit, Groats: groats, Kind: "spend",
-		Job: j.id, Node: j.nodeID, Model: j.model,
+		Job: j.id, Node: j.nodeID, Model: j.model, Voided: voided,
 	}); err != nil {
 		// The entry is the billing record — a missing entry is
 		// loud, never silent, and never absorbed into the client's

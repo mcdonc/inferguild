@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS journal (
     kind   TEXT NOT NULL,
     job    TEXT NOT NULL DEFAULT '',
     node   TEXT NOT NULL DEFAULT '',
-    model  TEXT NOT NULL DEFAULT ''
+    model  TEXT NOT NULL DEFAULT '',
+    voided INTEGER NOT NULL DEFAULT 0
 );
 
 -- One entry per job, when the entry carries one: the relay's
@@ -77,7 +78,8 @@ CREATE TABLE IF NOT EXISTS metered_jobs (
     output      INTEGER NOT NULL,
     node_prompt INTEGER,
     node_output INTEGER,
-    created     TEXT NOT NULL
+    created     TEXT NOT NULL,
+    sharpened   INTEGER NOT NULL DEFAULT 0
 );
 
 -- Metering rows are written once, on the terminal path (#33's

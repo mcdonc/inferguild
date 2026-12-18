@@ -11,8 +11,8 @@ import (
 )
 
 const appendEntry = `-- name: AppendEntry :one
-INSERT INTO journal (ts, debit, credit, groats, kind, job, node, model)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO journal (ts, debit, credit, groats, kind, job, node, model, voided)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING entry
 `
 
@@ -25,6 +25,7 @@ type AppendEntryParams struct {
 	Job    string
 	Node   string
 	Model  string
+	Voided int64
 }
 
 func (q *Queries) AppendEntry(ctx context.Context, arg AppendEntryParams) (int64, error) {
@@ -37,6 +38,7 @@ func (q *Queries) AppendEntry(ctx context.Context, arg AppendEntryParams) (int64
 		arg.Job,
 		arg.Node,
 		arg.Model,
+		arg.Voided,
 	)
 	var entry int64
 	err := row.Scan(&entry)
@@ -44,7 +46,7 @@ func (q *Queries) AppendEntry(ctx context.Context, arg AppendEntryParams) (int64
 }
 
 const balanceOf = `-- name: BalanceOf :one
-SELECT COALESCE(SUM(CASE WHEN credit = ? THEN groats ELSE 0 END), 0)
+SELECT COALESCE(SUM(CASE WHEN credit = ? AND voided = 0 THEN groats ELSE 0 END), 0)
      - COALESCE(SUM(CASE WHEN debit  = ? THEN groats ELSE 0 END), 0)
 FROM journal
 `
@@ -90,7 +92,7 @@ func (q *Queries) GetFloor(ctx context.Context, member string) (int64, error) {
 }
 
 const getMetered = `-- name: GetMetered :one
-SELECT job, member, node, model, prompt, output, node_prompt, node_output
+SELECT job, member, node, model, prompt, output, node_prompt, node_output, sharpened
 FROM metered_jobs WHERE job = ?
 `
 
@@ -103,6 +105,7 @@ type GetMeteredRow struct {
 	Output     int64
 	NodePrompt sql.NullInt64
 	NodeOutput sql.NullInt64
+	Sharpened  int64
 }
 
 func (q *Queries) GetMetered(ctx context.Context, job string) (GetMeteredRow, error) {
@@ -117,13 +120,14 @@ func (q *Queries) GetMetered(ctx context.Context, job string) (GetMeteredRow, er
 		&i.Output,
 		&i.NodePrompt,
 		&i.NodeOutput,
+		&i.Sharpened,
 	)
 	return i, err
 }
 
 const insertMetered = `-- name: InsertMetered :exec
-INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created, sharpened)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertMeteredParams struct {
@@ -136,6 +140,7 @@ type InsertMeteredParams struct {
 	NodePrompt sql.NullInt64
 	NodeOutput sql.NullInt64
 	Created    string
+	Sharpened  int64
 }
 
 func (q *Queries) InsertMetered(ctx context.Context, arg InsertMeteredParams) error {
@@ -149,12 +154,13 @@ func (q *Queries) InsertMetered(ctx context.Context, arg InsertMeteredParams) er
 		arg.NodePrompt,
 		arg.NodeOutput,
 		arg.Created,
+		arg.Sharpened,
 	)
 	return err
 }
 
 const listJournal = `-- name: ListJournal :many
-SELECT entry, debit, credit, groats, kind, job, node, model FROM journal ORDER BY entry
+SELECT entry, debit, credit, groats, kind, job, node, model, voided FROM journal ORDER BY entry
 `
 
 type ListJournalRow struct {
@@ -166,6 +172,7 @@ type ListJournalRow struct {
 	Job    string
 	Node   string
 	Model  string
+	Voided int64
 }
 
 func (q *Queries) ListJournal(ctx context.Context) ([]ListJournalRow, error) {
@@ -186,6 +193,7 @@ func (q *Queries) ListJournal(ctx context.Context) ([]ListJournalRow, error) {
 			&i.Job,
 			&i.Node,
 			&i.Model,
+			&i.Voided,
 		); err != nil {
 			return nil, err
 		}
@@ -228,13 +236,14 @@ func (q *Queries) ListMembers(ctx context.Context) ([]string, error) {
 }
 
 const replayJournal = `-- name: ReplayJournal :many
-SELECT debit, credit, groats FROM journal ORDER BY entry
+SELECT debit, credit, groats, voided FROM journal ORDER BY entry
 `
 
 type ReplayJournalRow struct {
 	Debit  string
 	Credit string
 	Groats int64
+	Voided int64
 }
 
 func (q *Queries) ReplayJournal(ctx context.Context) ([]ReplayJournalRow, error) {
@@ -246,7 +255,12 @@ func (q *Queries) ReplayJournal(ctx context.Context) ([]ReplayJournalRow, error)
 	var items []ReplayJournalRow
 	for rows.Next() {
 		var i ReplayJournalRow
-		if err := rows.Scan(&i.Debit, &i.Credit, &i.Groats); err != nil {
+		if err := rows.Scan(
+			&i.Debit,
+			&i.Credit,
+			&i.Groats,
+			&i.Voided,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

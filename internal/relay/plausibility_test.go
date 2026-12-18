@@ -1,0 +1,359 @@
+package relay_test
+
+import (
+	"io"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// --- #36: throughput plausibility — answers faster than the class
+// --- allows earn nothing (PROTOCOL §6, on the credit leg #35 posts)
+
+// The bands in these tests are deliberately absurd — 1e-6 tok/s
+// voids any multi-delta stream the test can produce, 1e9 admits
+// any — so the verdicts are deterministic whatever the machine's
+// real timing; the arithmetic at realistic rates is pinned in the
+// internal tests.
+
+// TestTooFastEarnsNothing pins the core: a job whose measured
+// delivery rate exceeds the band posts a voided credit — the
+// member's debit stands, the node's balance is unchanged, the row
+// and the journal entry carry the verdict, and the replayed
+// balances dip below zero by exactly the voided groats (the burn).
+func TestTooFastEarnsNothing(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			BandDefault: 1e-6}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-q4", "hi", true)
+	jobs := serveEvents(n, []string{"hello", " guild"}, protocol.UsageReport{}, "stop")
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+
+	select {
+	case job := <-jobs:
+		row := waitMetered(t, led, job.Job)
+		if !row.Sharpened {
+			t.Fatal("the row does not carry the sharpened verdict")
+		}
+		es := waitEntries(t, led, 1)
+		g := groatsFor(row.Prompt+row.Output, 250)
+		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-q4", g)
+		if !es[0].Voided {
+			t.Fatal("the entry does not carry the voided credit")
+		}
+		if bal, err := led.Balance("dev"); err != nil || bal != -g {
+			t.Fatalf("dev balance %d (err %v), want −%d — the debit stands", bal, err, g)
+		}
+		if bal, err := led.Balance("op"); err != nil || bal != 0 {
+			t.Fatalf("op earned %d (err %v), want 0 — too fast earns nothing", bal, err)
+		}
+		bals, err := led.ReplayBalances()
+		if err != nil {
+			t.Fatalf("replay: %v", err)
+		}
+		var sum int64
+		for _, v := range bals {
+			sum += v
+		}
+		if sum != -g {
+			t.Fatalf("balances sum to %d, want −%d — the burn dips the supply by the voided groats", sum, g)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+	}
+}
+
+// TestPlausibleSpeedEarnsNormally is the regression guard: a stream
+// inside the band posts the ordinary credit-rules entry — the check
+// must not void honest nodes.
+func TestPlausibleSpeedEarnsNormally(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			BandDefault: 1e9}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-q4", "hi", true)
+	jobs := serveEvents(n, []string{"hello", " guild"}, protocol.UsageReport{}, "stop")
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+
+	select {
+	case job := <-jobs:
+		row := waitMetered(t, led, job.Job)
+		if row.Sharpened {
+			t.Fatal("an inside-band stream was marked sharpened")
+		}
+		es := waitEntries(t, led, 1)
+		g := groatsFor(row.Prompt+row.Output, 250)
+		if es[0].Voided {
+			t.Fatal("an inside-band stream had its credit voided")
+		}
+		if bal, err := led.Balance("op"); err != nil || bal != g {
+			t.Fatalf("op earned %d (err %v), want %d — plausible speed earns normally", bal, err, g)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+	}
+}
+
+// TestOneDeltaNotJudged pins the short-stream rule: a one-delta
+// answer posts normally even under an absurdly tight band — a rate
+// needs a window.
+func TestOneDeltaNotJudged(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			BandDefault: 1e-6}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	jobIDs := make(chan string, 1)
+	go func() {
+		for {
+			m := n.recvMaybe(2 * time.Second)
+			if m == nil {
+				return
+			}
+			if job, ok := m.(*protocol.JobStart); ok {
+				jobIDs <- job.Job
+				// One delta, then done: no window, no verdict.
+				n.send(&protocol.StreamDelta{Job: job.Job, Text: "hello guild"})
+				n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
+			}
+		}
+	}()
+
+	body := chatBody("m-q4", "hi", true)
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+
+	row := waitMetered(t, led, <-jobIDs)
+	if row.Sharpened {
+		t.Fatal("a one-delta answer was judged — a rate needs a window")
+	}
+	es := waitEntries(t, led, 1)
+	g := groatsFor(row.Prompt+row.Output, 250)
+	if es[0].Voided {
+		t.Fatal("a one-delta answer had its credit voided")
+	}
+	if bal, err := led.Balance("op"); err != nil || bal != g {
+		t.Fatalf("op earned %d (err %v), want %d — short streams post normally", bal, err, g)
+	}
+}
+
+// TestLyingReportChangesNoVerdict pins the measurement's
+// gateway-side rule: a node that reports an absurd usage_report
+// changes nothing — the verdict reads the gateway's count, and the
+// discrepancy stays in the row for the audit.
+func TestLyingReportChangesNoVerdict(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			BandDefault: 1e9}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-q4", "hi", true)
+	// The report is absurd — a billion tokens against a two-word
+	// exchange. If the report were the measurement, the rate would
+	// void the node; the gateway's count says the stream is slow.
+	jobs := serveEvents(n, []string{"hello", " guild"},
+		protocol.UsageReport{PromptTokens: 999999999, OutputTokens: 999999999}, "stop")
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+
+	select {
+	case job := <-jobs:
+		row := waitMetered(t, led, job.Job)
+		if row.NodeOutput == nil || *row.NodeOutput != 999999999 {
+			t.Fatalf("row report %v, want the node's billion kept for audit", row.NodeOutput)
+		}
+		if row.Sharpened {
+			t.Fatal("the report framed an honest stream — the measurement is the gateway's count")
+		}
+		es := waitEntries(t, led, 1)
+		g := groatsFor(row.Prompt+row.Output, 250)
+		if es[0].Voided {
+			t.Fatal("the report voided an honest stream")
+		}
+		if bal, err := led.Balance("op"); err != nil || bal != g {
+			t.Fatalf("op earned %d (err %v), want %d", bal, err, g)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+	}
+}
+
+// TestBufferedStreamIsJudged pins the buffered half: stream:false
+// accumulates deltas before the single body write, and the window
+// stamps the arrivals — substitution via the buffered path earns
+// nothing either.
+func TestBufferedStreamIsJudged(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			BandDefault: 1e-6}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-q4", "hi", false)
+	jobs := serveEvents(n, []string{"hello", " guild", " streamed"}, protocol.UsageReport{}, "stop")
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+
+	select {
+	case job := <-jobs:
+		row := waitMetered(t, led, job.Job)
+		if !row.Sharpened {
+			t.Fatal("the buffered stream was not judged — the window stamps staged arrivals")
+		}
+		es := waitEntries(t, led, 1)
+		if !es[0].Voided {
+			t.Fatal("the buffered stream's credit was not voided")
+		}
+		if bal, err := led.Balance("op"); err != nil || bal != 0 {
+			t.Fatalf("op earned %d (err %v), want 0", bal, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+	}
+}
+
+// TestVerdictRecordedPerNodeAndCounted pins the sharpened mark's
+// bookkeeping: the verdict is recorded per node — two voided jobs
+// on the tight-band model, one honest job on the loose-band model —
+// and the count comes off the journal.
+func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	if err := idm.Bind("n_b", "op2"); err != nil {
+		t.Fatalf("bind n_b: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			Bands: map[string]float64{"m-q4": 1e-6, "m-5": 1e9}}
+	})
+	na := dialFakeNode(t, srv, "n_a")
+	na.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+	nb := dialFakeNode(t, srv, "n_b")
+	nb.advertise(protocol.NodeStateActive, "m-5", 1)
+	waitActive(t, h, "n_b")
+
+	jobsA := serveEvents(na, []string{"hello", " guild"}, protocol.UsageReport{}, "stop")
+	jobsB := serveEvents(nb, []string{"one", " body"}, protocol.UsageReport{}, "stop")
+	for i := 0; i < 2; i++ {
+		resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("request %d: status %d", i, resp.StatusCode)
+		}
+	}
+	resp := postChat(t, srv, chatBody("m-5", "hi", false))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("honest request: status %d", resp.StatusCode)
+	}
+	<-jobsA
+	<-jobsA
+	<-jobsB
+
+	es := waitEntries(t, led, 3)
+	var sharpenedN, honestN int
+	for _, e := range es {
+		switch {
+		case e.Voided && e.Node == "n_a":
+			sharpenedN++
+		case !e.Voided && e.Node == "n_b":
+			honestN++
+		}
+	}
+	if sharpenedN != 2 {
+		t.Fatalf("n_a has %d voided entries, want 2 — the verdict is recorded per node", sharpenedN)
+	}
+	if honestN != 1 {
+		t.Fatalf("n_b has %d honest entries, want 1", honestN)
+	}
+	if bal, err := led.Balance("op"); err != nil || bal != 0 {
+		t.Fatalf("op earned %d (err %v), want 0 — both sharpened jobs earned nothing", bal, err)
+	}
+	if bal, err := led.Balance("op2"); err != nil || bal <= 0 {
+		t.Fatalf("op2 earned %d (err %v), want the honest job's groats", bal, err)
+	}
+}

@@ -335,7 +335,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		}
 
 		jobID := r.nextID("j_")
-		j := r.register(jobID, nodeID, member, model, newMeter(r.cfg.Count, prompt))
+		j := r.register(jobID, nodeID, member, model, newMeter(r.cfg.Count, prompt, r.cfg.Now))
 		r.log.Info("chat job dispatched",
 			"job", jobID, "node", nodeID, "model", model, "member", member)
 		err := r.hub.Send(nodeID, &protocol.JobStart{

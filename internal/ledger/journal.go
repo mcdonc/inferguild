@@ -23,6 +23,7 @@ type Entry struct {
 	Job    string // provenance, when the entry came from a relayed job
 	Node   string
 	Model  string
+	Voided bool  // #36: the credit leg earned nothing — a burn, audit-visible
 	ID     int64 // the read half: Entries fills it; Append assigns it and returns it separately
 }
 
@@ -40,6 +41,10 @@ func (s *Store) Append(e Entry) (int64, error) {
 	if e.Groats < 0 {
 		return 0, fmt.Errorf("ledger: an entry's groats are a magnitude (debit → credit), not %d", e.Groats)
 	}
+	var voided int64
+	if e.Voided {
+		voided = 1
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id, err := s.q.AppendEntry(context.Background(), queries.AppendEntryParams{
@@ -51,6 +56,7 @@ func (s *Store) Append(e Entry) (int64, error) {
 		Job:    e.Job,
 		Node:   e.Node,
 		Model:  e.Model,
+		Voided: voided,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("ledger: append %s → %s %d (%s): %w", e.Debit, e.Credit, e.Groats, e.Kind, err)
@@ -61,9 +67,13 @@ func (s *Store) Append(e Entry) (int64, error) {
 // Balance is a member's balance as the SQL projection over the
 // journal. Negative is what the member owes the guild's other
 // members (spending); positive is what they owe the member
-// (earning). Nothing stores a balance — ReplayBalances is the
-// source of truth this projection must always agree with, and
-// because neither is a stored number, neither can drift.
+// (earning). A voided entry's credit leg counts nowhere: the
+// debit stands, the counterparty earned nothing, and the burn is
+// the sum dipping below zero (DESIGN's "All balances sum to ≈ 0" —
+// the ≈ is the voided credit). Nothing stores a balance —
+// ReplayBalances is the source of truth this projection must
+// always agree with, and because neither is a stored number,
+// neither can drift.
 func (s *Store) Balance(member string) (int64, error) {
 	if member == "" {
 		return 0, fmt.Errorf("ledger: balance needs a member, not an empty string")
@@ -91,6 +101,7 @@ func (s *Store) Entries() ([]Entry, error) {
 		out = append(out, Entry{
 			ID: r.Entry, Debit: r.Debit, Credit: r.Credit, Groats: r.Groats,
 			Kind: r.Kind, Job: r.Job, Node: r.Node, Model: r.Model,
+			Voided: r.Voided != 0,
 		})
 	}
 	return out, nil
@@ -100,7 +111,9 @@ func (s *Store) Entries() ([]Entry, error) {
 // entry order — the proof the store is swappable by replay: the
 // storage engine is a detail, the journal is the truth. A member
 // absent from the map has no journal entries (Balance returns 0 for
-// it); the map's values sum to zero after any well-formed sequence.
+// it); with no voided entries the map's values sum to zero, and a
+// voided credit dips the sum below zero by exactly its groats —
+// the burn, honest because no minting sink absorbs it.
 func (s *Store) ReplayBalances() (map[string]int64, error) {
 	rows, err := s.q.ReplayJournal(context.Background())
 	if err != nil {
@@ -109,7 +122,9 @@ func (s *Store) ReplayBalances() (map[string]int64, error) {
 	out := make(map[string]int64, len(rows))
 	for _, r := range rows {
 		out[r.Debit] -= r.Groats
-		out[r.Credit] += r.Groats
+		if r.Voided == 0 {
+			out[r.Credit] += r.Groats
+		}
 	}
 	return out, nil
 }

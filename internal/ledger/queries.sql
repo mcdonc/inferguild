@@ -15,25 +15,25 @@ ON CONFLICT (member) DO UPDATE SET groats = excluded.groats;
 SELECT groats FROM floors WHERE member = ?;
 
 -- name: AppendEntry :one
-INSERT INTO journal (ts, debit, credit, groats, kind, job, node, model)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO journal (ts, debit, credit, groats, kind, job, node, model, voided)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING entry;
 
 -- name: BalanceOf :one
-SELECT COALESCE(SUM(CASE WHEN credit = ? THEN groats ELSE 0 END), 0)
+SELECT COALESCE(SUM(CASE WHEN credit = ? AND voided = 0 THEN groats ELSE 0 END), 0)
      - COALESCE(SUM(CASE WHEN debit  = ? THEN groats ELSE 0 END), 0)
 FROM journal;
 
 -- name: ReplayJournal :many
-SELECT debit, credit, groats FROM journal ORDER BY entry;
+SELECT debit, credit, groats, voided FROM journal ORDER BY entry;
 
 -- name: ListJournal :many
-SELECT entry, debit, credit, groats, kind, job, node, model FROM journal ORDER BY entry;
+SELECT entry, debit, credit, groats, kind, job, node, model, voided FROM journal ORDER BY entry;
 
 -- name: InsertMetered :exec
-INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created, sharpened)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetMetered :one
-SELECT job, member, node, model, prompt, output, node_prompt, node_output
+SELECT job, member, node, model, prompt, output, node_prompt, node_output, sharpened
 FROM metered_jobs WHERE job = ?;
