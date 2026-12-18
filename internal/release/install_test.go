@@ -480,49 +480,59 @@ func TestInstallerRefusesNewlineIdentity(t *testing.T) {
 }
 
 // TestInstallerRefusesTwoIdsOnOneLine pins the delta round's IMP-2:
-// a hand-edited kept block holding two ids on one line passed the
-// old line-count cap and installed a config the installer must
-// refuse (the daemon itself boots two attach models — the cap is
-// the installer's). The fixture uses the spaced-colon hand-edit
-// style; the cap counts occurrences, whitespace-tolerantly.
+// a hand-edited kept block holding two ids passed the old line-count
+// cap and installed a config the installer must refuse (the daemon
+// itself boots two attach models — the cap is the installer's). Two
+// hand-edit shapes, both counted by the whitespace-tolerant,
+// line-flattened occurrence count: two ids on one line with spaces
+// around the colon, and an id split across a line boundary (the
+// shape that motivated the flatten — grep counts lines, so without
+// it the split block counts zero and installs).
 func TestInstallerRefusesTwoIdsOnOneLine(t *testing.T) {
-	f := stageSet(t, nil)
-	ch, err := openWith(t, f)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	srv := serve(t, ch)
-	root := t.TempDir()
-	stateDir := filepath.Join(root, "var", "lib", "inferguild")
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	existing := `{
+	for name, block := range map[string]string{
+		"spaced colon, one line": `{"id" : "a"}, {"id" : "b"}`,
+		"split across lines":     "{\"id\"\n: \"a\"}, {\"id\"\n: \"b\"}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := stageSet(t, nil)
+			ch, err := openWith(t, f)
+			if err != nil {
+				t.Fatalf("open: %v", err)
+			}
+			srv := serve(t, ch)
+			root := t.TempDir()
+			stateDir := filepath.Join(root, "var", "lib", "inferguild")
+			if err := os.MkdirAll(stateDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			existing := `{
   "identity": "attached engine",
   "url": "http://127.0.0.1:8000",
   "models": [
-    {"id" : "a"}, {"id" : "b"}
+    ` + block + `
   ]
 }
 `
-	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(existing), 0o644); err != nil {
-		t.Fatal(err)
-	}
+			if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(existing), 0o644); err != nil {
+				t.Fatal(err)
+			}
 
-	code, out := runInstaller(t, srv.URL, root, "", "--yes",
-		"--engine-url", "http://127.0.0.1:8000")
-	if code == 0 {
-		t.Fatalf("a two-ids-on-one-line block installed anyway:\n%s", out)
-	}
-	if !strings.Contains(out, "exactly one model") {
-		t.Errorf("refusal does not name the cap:\n%s", out)
-	}
-	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(raw) != existing {
-		t.Error("the refusal disturbed the member's config")
+			code, out := runInstaller(t, srv.URL, root, "", "--yes",
+				"--engine-url", "http://127.0.0.1:8000")
+			if code == 0 {
+				t.Fatalf("a two-id block installed anyway:\n%s", out)
+			}
+			if !strings.Contains(out, "exactly one model") {
+				t.Errorf("refusal does not name the cap:\n%s", out)
+			}
+			raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(raw) != existing {
+				t.Error("the refusal disturbed the member's config")
+			}
+		})
 	}
 }
 
