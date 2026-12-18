@@ -11,12 +11,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mcdonc/inferguild/beadle/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -28,17 +30,47 @@ import (
 // is the point, not the model.
 type catalogLoop struct {
 	Store   *verify.Store
-	Hub     hub.Catalog // hub.Config.Catalog: the signed snapshot, republished on change by the hub itself
-	Weights string      // the local file the external-engine lane hashes in place of a download
-	Digest  string      // the manifest digest the verified advertisement carries
+	Hub     hub.Catalog   // hub.Config.Catalog: the signed snapshot, republished on change by the hub itself
+	Rates   relay.Catalog // the relay's seams over the same snapshot (#42 pricing, #44 attestation)
+	Weights string        // the local file the external-engine lane hashes in place of a download
+	Digest  string        // the manifest digest the verified advertisement carries
 }
 
 // staticHubCatalog is the hub-side catalog service stand-in: one
-// signed snapshot, forever.
+// signed snapshot, forever — and the relay's seams over it, the
+// pricing half (#42) and the attestation half (#44), so the e2e
+// stack runs the real gates end to end.
 type staticHubCatalog struct{ signed catalog.Signed }
 
 func (c staticHubCatalog) Snapshot() (int, protocol.Catalog, string) {
 	return c.signed.Version, c.signed.Catalog, c.signed.Signature
+}
+
+// Pricing answers the billing seam: the entry's halves at its
+// tier's ceiling.
+func (c staticHubCatalog) Pricing(model string) (protocol.Price, float64, bool) {
+	for i := range c.signed.Catalog.Models {
+		if c.signed.Catalog.Models[i].ID != model {
+			continue
+		}
+		e := c.signed.Catalog.Models[i]
+		t, _ := catalog.TierOf(e.TierMin)
+		return e.Price, t.TokSMax, true
+	}
+	return protocol.Price{}, 0, false
+}
+
+// Advertised answers the attestation gate: the advertised digest is
+// the signed manifest's, recomputed live.
+func (c staticHubCatalog) Advertised(model, digest string) bool {
+	for i := range c.signed.Catalog.Models {
+		if c.signed.Catalog.Models[i].ID != model {
+			continue
+		}
+		d, ok := catalog.ManifestDigest(&c.signed.Catalog.Models[i])
+		return ok && strings.EqualFold(d, digest)
+	}
+	return false
 }
 
 // newCatalogLoop mints the key, writes the weights, signs the
@@ -109,5 +141,5 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 	if !ok {
 		t.Fatal("the fixture catalog did not verify its model")
 	}
-	return &catalogLoop{Store: store, Hub: staticHubCatalog{signed}, Weights: weights, Digest: digest}
+	return &catalogLoop{Store: store, Hub: staticHubCatalog{signed}, Rates: staticHubCatalog{signed}, Weights: weights, Digest: digest}
 }

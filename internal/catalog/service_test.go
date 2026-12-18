@@ -3,15 +3,19 @@ package catalog_test
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/protocol"
 )
 
 // openFixture writes a catalog file and key into a temp dir, opens
@@ -264,4 +268,48 @@ func parsePub(t *testing.T, pemBytes []byte) ed25519.PublicKey {
 		t.Fatalf("public key is %T, want ed25519", pub)
 	}
 	return ed
+}
+
+// TestManifestDigestAndAdvertised pin the attestation gate's seam
+// (#44): the digest recomputed from the signed entry's files is the
+// documented canonical domain, and Advertised answers it live —
+// the model's digest matches, a foreign digest does not, an
+// unlisted model does not, and a file-less entry attests nothing.
+func TestManifestDigestAndAdvertised(t *testing.T) {
+	s, _, _ := openFixture(t, 1)
+
+	// The formula, restated where it is pinned: one line per file —
+	// name, NUL, hash, NUL, size, newline — sha256'd, "sha256:"
+	// prefixed. The URL is absent: the artifact's identity is its
+	// bytes, not its transport.
+	d, ok := catalog.ManifestDigest(&protocol.ModelEntry{Files: []protocol.ModelFile{{
+		Name: "mock-8b-q4.gguf", SHA256: strings.Repeat("9f2c", 16), Bytes: 1048576,
+	}}})
+	if !ok {
+		t.Fatal("a filed entry has no digest")
+	}
+	h := sha256.Sum256([]byte("mock-8b-q4.gguf\x00" + strings.Repeat("9f2c", 16) + "\x001048576\n"))
+	if want := "sha256:" + hex.EncodeToString(h[:]); d != want {
+		t.Fatalf("digest = %q, want %q", d, want)
+	}
+	if _, ok := catalog.ManifestDigest(&protocol.ModelEntry{}); ok {
+		t.Fatal("a file-less entry has a digest")
+	}
+
+	// The service answers the gate from the signed entry.
+	if !s.Advertised("mock-8b-q4", d) {
+		t.Fatal("the manifest's own digest does not attest")
+	}
+	if !s.Advertised("mock-8b-q4", strings.ToUpper(d)) {
+		t.Fatal("digest case is significant — the wire is case-insensitive hex")
+	}
+	if s.Advertised("mock-8b-q4", "sha256:"+strings.Repeat("0", 64)) {
+		t.Fatal("a foreign digest attested")
+	}
+	if s.Advertised("not-in-catalog", d) {
+		t.Fatal("an unlisted model attested")
+	}
+	if s.Advertised("", "") {
+		t.Fatal("an empty model attested")
+	}
 }

@@ -307,6 +307,15 @@ func TestDigestIsTheManifests(t *testing.T) {
 	if d2, _, _ := f.store.Verified("mock-8b-q4"); d2 != digest {
 		t.Fatalf("digest moved across versions: %q then %q", digest, d2)
 	}
+
+	// The guildhall's attestation gate (#44) recomputes the digest
+	// from the signed entry with the shared function — the two sides
+	// must name the same artifact or the gate refuses what the
+	// beadle honestly verified.
+	gd, ok := catalog.ManifestDigest(&f.entries[0])
+	if !ok || gd != digest {
+		t.Fatalf("catalog.ManifestDigest = %q, %v; want the beadle's %q", gd, ok, digest)
+	}
 }
 
 func TestVerificationIsOncePerDownload(t *testing.T) {

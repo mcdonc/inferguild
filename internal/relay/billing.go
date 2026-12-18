@@ -9,19 +9,31 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// Catalog is the Book of Rates as the billing seam reads it (#42,
-// the manifest half of the issue): a model with a manifest entry
-// is priced at the manifest's price — integer groats per 1,000
-// tokens, in and out halves — and banded at its performance-class
-// tier's tok/s ceiling. The catalog service (internal/catalog)
-// implements it. nil keeps the flag seam (#34's rates, #36's
-// bands) in force; a model the catalog does not list falls back to
-// the same flags, so a catalog and the flags coexist per model.
+// Catalog is the Book of Rates as the relay reads it (#42's
+// manifest half, #44's attestation half): a model with a manifest
+// entry is priced at the manifest's price — integer groats per
+// 1,000 tokens, in and out halves — banded at its performance-class
+// tier's tok/s ceiling, and its advertised digest checked against
+// the entry at dispatch. The catalog service (internal/catalog)
+// implements it. nil keeps the flag seam (#34's rates, #36's bands)
+// and skips the digest gate (no Book of Rates, nothing to attest
+// against — the pre-catalog world); a model the catalog does not
+// list falls back to the same flags on price and band, and is
+// simply unroutable on digest, so a catalog and the flags coexist
+// per model.
 type Catalog interface {
 	// Pricing returns the model's manifest price and plausibility
 	// ceiling. ok is false when the catalog has no entry for the
 	// model.
 	Pricing(model string) (price protocol.Price, tokSCeiling float64, ok bool)
+
+	// Advertised answers the attestation gate (#44, §3): is this
+	// advertised digest the signed manifest's for that model? An
+	// unknown digest names bytes the guild never signed — the slot
+	// claiming it is unroutable. Live at call time: a republished
+	// catalog re-answers the gate for new dispatches without a
+	// reconnect.
+	Advertised(model, digest string) bool
 }
 
 // Billing is #34's phase-0 price seam, half-retired by #42's Book
