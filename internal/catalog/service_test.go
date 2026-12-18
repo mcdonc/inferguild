@@ -103,6 +103,24 @@ func TestPricingAnswersTheSeam(t *testing.T) {
 	}
 }
 
+// TestFloorAnswersTheSeam pins the admission gate's read (#62): the
+// model's tier floor is its class's TokSMin, and an unlisted model
+// names no floor — the gate judges nothing.
+func TestFloorAnswersTheSeam(t *testing.T) {
+	s, _, _ := openFixture(t, 1)
+	floor, ok := s.Floor("mock-8b-q4")
+	if !ok {
+		t.Fatal("the catalog's own model is not found")
+	}
+	tier, ok := catalog.TierOf("t3")
+	if !ok || floor != tier.TokSMin {
+		t.Fatalf("floor = %v, want tier t3's TokSMin %v", floor, tier.TokSMin)
+	}
+	if _, ok := s.Floor("not-in-catalog"); ok {
+		t.Fatal("an unlisted model answered the floor seam")
+	}
+}
+
 // TestReloadPublishesTheChange pins the wire's other half: the
 // founder edits the file with a version bump, Reload swaps the
 // signed snapshot, and the OnChange callbacks fire.

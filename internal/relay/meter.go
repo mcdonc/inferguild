@@ -139,6 +139,16 @@ type meter struct {
 	firstDelta time.Time
 	lastDelta  time.Time
 	deltas     int64
+
+	// arrived is every stamped delta's byte totals, and first is
+	// the first stamp's — both under windowMu with the stamps, both
+	// owned by the read goroutine alone. The decode measurement
+	// (#62) reads arrived-minus-first: the node's production
+	// timeline as the gateway saw it, independent of what the
+	// client stayed to receive (a delivery freeze or a failed body
+	// write is the client's story, not the node's speed).
+	arrived outBytes
+	first   outBytes
 }
 
 // newMeter fixes the prompt half from the dispatch-time count.
@@ -155,7 +165,9 @@ func (m *meter) saw(d *protocol.StreamDelta) {
 	defer m.windowMu.Unlock()
 	if m.deltas == 0 {
 		m.firstDelta = t
+		m.first.add(d)
 	}
+	m.arrived.add(d)
 	m.lastDelta = t
 	m.deltas++
 }
@@ -166,6 +178,12 @@ func (m *meter) saw(d *protocol.StreamDelta) {
 func (m *meter) window() (time.Duration, bool) {
 	m.windowMu.Lock()
 	defer m.windowMu.Unlock()
+	return m.windowLocked()
+}
+
+// windowLocked is window's rule for callers already under windowMu
+// — one copy of the too-short-to-judge invariant.
+func (m *meter) windowLocked() (time.Duration, bool) {
 	if m.deltas < 2 {
 		return 0, false
 	}
@@ -174,6 +192,51 @@ func (m *meter) window() (time.Duration, bool) {
 		return 0, false
 	}
 	return w, true
+}
+
+// decode is the admission gate's measurement (#62): the node's
+// arrived output tokens after the first delta, over the relay's own
+// first-to-last arrival window — #36's delivery rate with the
+// prefill-shaped half removed. The numerator is what the node
+// PRODUCED (every stamped delta's bytes), not what the client
+// stayed to receive: a stalled client, a failed body write, or a
+// timeout must not freeze the count while the window runs on, and a
+// buffered answer that never committed must still measure — the
+// node whose buffered answers never complete is exactly who this
+// gate must hear about. Everything the window measures happened
+// after the first delta landed, which is why a huge prompt with a
+// small reply cannot read as slow: the prompt's prefill is over
+// before the window begins. Fewer than two deltas (no window) or
+// no bytes after the first (a reply that fit in the first chunk —
+// a buffering node's shape) is no measurement: too short to judge
+// is not judged, the window's own rule.
+func (m *meter) decode() (int64, time.Duration, bool) {
+	m.windowMu.Lock()
+	defer m.windowMu.Unlock()
+	w, ok := m.windowLocked()
+	if !ok {
+		return 0, 0, false
+	}
+	// Arrived-minus-first, floored at zero per field: the floor is
+	// defense, never arithmetic — saw only ever adds.
+	after := outBytes{
+		text:      maxZero(m.arrived.text - m.first.text),
+		reasoning: maxZero(m.arrived.reasoning - m.first.reasoning),
+		tools:     maxZero(m.arrived.tools - m.first.tools),
+	}
+	toks := m.counter.Output(after.text, after.reasoning, after.tools)
+	if toks <= 0 {
+		return 0, 0, false
+	}
+	return toks, w, true
+}
+
+// maxZero floors one byte count at zero.
+func maxZero(n int64) int64 {
+	if n < 0 {
+		return 0
+	}
+	return n
 }
 
 // deliver records one delta the client received: the streaming
@@ -255,6 +318,10 @@ func usageOf(prompt, output int64) Usage {
 // ledger is optional, and this funnel is where its writers all
 // land — the row and the entry, or nothing.
 func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
+	// #62's decode sample files before the ledger's early return:
+	// the admission gate's measurement is the gateway's own, kept
+	// whether or not a store is configured.
+	r.recordDecode(j)
 	if r.led == nil {
 		return
 	}

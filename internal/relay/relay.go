@@ -134,6 +134,8 @@ type Relay struct {
 	mu   sync.Mutex
 	jobs map[string]*job   // job id → in-flight job
 	pins map[pinKey]string // member+model → pinned node id (#46); guarded by mu
+
+	adm *admission // measured decode rates per node+model — the admission gate's feed (#62)
 }
 
 // New builds a Relay and attaches it to the hub: node frames route
@@ -165,7 +167,8 @@ func New(cfg Config) *Relay {
 		cfg.Billing.MaxTokens = 2048
 	}
 	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log,
-		jobs: make(map[string]*job), pins: make(map[pinKey]string)}
+		jobs: make(map[string]*job), pins: make(map[pinKey]string),
+		adm: newAdmission(cfg.Now)}
 	cfg.Hub.Attach(r.onFrame, r.onNodeDown)
 	return r
 }

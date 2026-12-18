@@ -92,6 +92,18 @@ func (c staticHubCatalog) BuildMin(model string) (int, bool) {
 	return 0, false
 }
 
+// Floor answers the admission gate's seam (#62): the entry's
+// tier's TokSMin, from the same signed snapshot.
+func (c staticHubCatalog) Floor(model string) (float64, bool) {
+	for i := range c.signed.Catalog.Models {
+		if c.signed.Catalog.Models[i].ID == model {
+			t, _ := catalog.TierOf(c.signed.Catalog.Models[i].TierMin)
+			return t.TokSMin, true
+		}
+	}
+	return 0, false
+}
+
 // newCatalogLoop mints the key, writes the weights, signs the
 // catalog, and pre-accepts it in the store — the state a beadle
 // reaches moments after its first catalog.update.

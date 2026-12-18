@@ -196,6 +196,27 @@ func (s *Service) BuildMin(model string) (int, bool) {
 	return 0, false
 }
 
+// Floor answers the relay's admission gate (#62): the model's
+// tier's TokSMin — the slow end of the performance class's expected
+// tok/s band, the floor a node's measured decode rate must keep to
+// hold its session pins. Live at call time, like the other seam
+// reads. ok is false when the catalog has no entry for the model,
+// and the gate judges nothing.
+func (s *Service) Floor(model string) (float64, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.cur.Catalog.Models {
+		if s.cur.Catalog.Models[i].ID == model {
+			t, ok := TierOf(s.cur.Catalog.Models[i].TierMin)
+			if !ok {
+				return 0, false // unreachable for a validated catalog; the defensive zero names no floor
+			}
+			return t.TokSMin, true
+		}
+	}
+	return 0, false
+}
+
 // ManifestDigest is the digest a verified beadle advertises for a
 // model (§3's models[].digest): sha256 over the manifest's canonical
 // domain — one line per file, name, hash, and size joined with NUL
