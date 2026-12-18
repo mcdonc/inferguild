@@ -33,6 +33,11 @@ type Metered struct {
 	// the report that did arrive.
 	NodePrompt *int64
 	NodeOutput *int64
+	// Sharpened is #36's verdict on this row: the measured delivery
+	// rate exceeded the model's band, so the job's credit leg was
+	// voided. Recorded per node — the sharpened vocabulary exists
+	// from day one; routing consequences are later issues.
+	Sharpened bool
 }
 
 // InsertMetered records a finished job's counts — one row per job,
@@ -51,13 +56,17 @@ func (s *Store) InsertMetered(m Metered) error {
 	if (m.NodePrompt != nil && *m.NodePrompt < 0) || (m.NodeOutput != nil && *m.NodeOutput < 0) {
 		return fmt.Errorf("ledger: the node's reported counts are non-negative, not %d/%d", deref(m.NodePrompt), deref(m.NodeOutput))
 	}
+	var sharpened int64
+	if m.Sharpened {
+		sharpened = 1
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.q.InsertMetered(context.Background(), queries.InsertMeteredParams{
 		Job: m.Job, Member: m.Member, Node: m.Node, Model: m.Model,
 		Prompt: m.Prompt, Output: m.Output,
 		NodePrompt: nullInt64(m.NodePrompt), NodeOutput: nullInt64(m.NodeOutput),
-		Created: formatTS(time.Now()),
+		Created: formatTS(time.Now()), Sharpened: sharpened,
 	}); err != nil {
 		return fmt.Errorf("ledger: metered %s: %w", m.Job, err)
 	}
@@ -82,6 +91,7 @@ func (s *Store) Metered(job string) (*Metered, error) {
 		Job: row.Job, Member: row.Member, Node: row.Node, Model: row.Model,
 		Prompt: row.Prompt, Output: row.Output,
 		NodePrompt: ptrInt64(row.NodePrompt), NodeOutput: ptrInt64(row.NodeOutput),
+		Sharpened: row.Sharpened != 0,
 	}, nil
 }
 

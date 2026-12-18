@@ -97,11 +97,13 @@ type Config struct {
 	// audit, the balance unchanged.
 	Identity identity.Store
 
-	// Billing is #34's price seam — the rate table, the floor
-	// default, the worst-case budget for requests that omit
-	// max_tokens. With Ledger set it gates dispatch at the floor
-	// and posts the spend double entry at stream end. nil: metering
-	// rows alone, #33's behavior unchanged.
+	// Billing is the price and plausibility seam — #34's rate
+	// table, floor default, and worst-case budget for requests
+	// that omit max_tokens; #36's per-model tok/s ceilings. With
+	// Ledger set it gates dispatch at the floor and posts the spend
+	// double entry at stream end, its credit leg under the
+	// plausibility verdict. nil: metering rows alone, #33's
+	// behavior unchanged.
 	Billing *Billing
 
 	// Count is the gateway's token counter (#33) — the metering
@@ -219,29 +221,48 @@ func (r *Relay) unregister(j *job) {
 // onFrame routes node frames to the jobs they belong to. Called on
 // the hub's session read goroutine: it must not block (a full queue
 // kills the job instead) and it never calls back into the hub.
+// Deltas stamp the job's plausibility window here, at arrival —
+// the node's production timeline on the gateway's clock, before
+// the render goroutine's client writes can stretch it (#36: the
+// window measures the node, not the client's read pace). The stamp
+// lands before the queue, so a delta is always stamped before any
+// count of it can exist — and the delta that overflows the queue
+// still stamps, like every other arrival.
 func (r *Relay) onFrame(nodeID string, m protocol.Message) {
+	var jobID string
 	switch msg := m.(type) {
 	case *protocol.StreamDelta:
-		r.deliver(msg.Job, m)
+		jobID = msg.Job
 	case *protocol.StreamDone:
-		r.deliver(msg.Job, m)
+		jobID = msg.Job
 	case *protocol.StreamError:
-		r.deliver(msg.Job, m)
+		jobID = msg.Job
 	case *protocol.JobReject:
-		r.deliver(msg.Job, m)
+		jobID = msg.Job
+	default:
+		return
 	}
-}
-
-// deliver queues one event for its job. A full queue means the
-// client is not draining: the job dies with an honest reason rather
-// than stalling the node's session goroutine.
-func (r *Relay) deliver(jobID string, m protocol.Message) {
-	r.mu.Lock()
-	j := r.jobs[jobID]
-	r.mu.Unlock()
+	j := r.jobOf(jobID)
 	if j == nil {
 		return // a frame for a finished job — the node was late
 	}
+	if d, ok := m.(*protocol.StreamDelta); ok {
+		j.meter.saw(d)
+	}
+	r.deliverTo(j, m)
+}
+
+// jobOf looks up an in-flight job.
+func (r *Relay) jobOf(jobID string) *job {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.jobs[jobID]
+}
+
+// deliverTo queues one event for its job. A full queue means the
+// client is not draining: the job dies with an honest reason rather
+// than stalling the node's session goroutine.
+func (r *Relay) deliverTo(j *job, m protocol.Message) {
 	select {
 	case j.ch <- m:
 	default:
@@ -335,7 +356,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		}
 
 		jobID := r.nextID("j_")
-		j := r.register(jobID, nodeID, member, model, newMeter(r.cfg.Count, prompt))
+		j := r.register(jobID, nodeID, member, model, newMeter(r.cfg.Count, prompt, r.cfg.Now))
 		r.log.Info("chat job dispatched",
 			"job", jobID, "node", nodeID, "model", model, "member", member)
 		err := r.hub.Send(nodeID, &protocol.JobStart{

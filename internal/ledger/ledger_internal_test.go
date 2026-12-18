@@ -304,9 +304,22 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 	}
 }
 
+// ddlNorm makes one DDL text comparable: whitespace runs become
+// single spaces, and the space sqlite leaves before an
+// ALTER-appended comma goes away. Token-structural, still strict
+// about everything real.
+func ddlNorm(ddl string) string {
+	joined := strings.Join(strings.Fields(ddl), " ")
+	joined = strings.ReplaceAll(joined, " ,", ",")
+	return strings.ReplaceAll(joined, " )", ")")
+}
+
 // objectsOf dumps one database's schema objects — everything
 // sqlite_master holds that is not bookkeeping — as comparable
-// strings.
+// strings. DDL text is whitespace-normalized: sqlite stores a
+// CREATE as its source wrote it but appends ALTER-added columns
+// inline, so byte comparison would flag equivalent schemas;
+// token comparison still catches every real drift.
 func objectsOf(t *testing.T, path string) []string {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)
@@ -327,7 +340,7 @@ func objectsOf(t *testing.T, path string) []string {
 		if err := rows.Scan(&typ, &name, &tbl, &ddl); err != nil {
 			t.Fatalf("scan sqlite_master: %v", err)
 		}
-		out = append(out, typ+"|"+name+"|"+tbl+"|"+ddl)
+		out = append(out, typ+"|"+name+"|"+tbl+"|"+ddlNorm(ddl))
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatalf("iterate sqlite_master: %v", err)

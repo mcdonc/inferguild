@@ -223,6 +223,51 @@ func TestAppendRefusesSecondEntryForJob(t *testing.T) {
 	}
 }
 
+// TestVoidedEntryBurnsCredit pins #36's accounting: a voided
+// entry moves the debit leg and not the credit leg — the member
+// pays, the counterparty earns nothing, and the replayed balances
+// sum dips below zero by exactly the voided groats. The burn is
+// honest: no minting sink absorbs it (DESIGN's "All balances sum
+// to ≈ 0" — the ≈ is the voided credit).
+func TestVoidedEntryBurnsCredit(t *testing.T) {
+	s := openStore(t)
+	for _, m := range []string{"alice", "bob"} {
+		if err := s.EnsureMember(m); err != nil {
+			t.Fatalf("EnsureMember %s: %v", m, err)
+		}
+	}
+	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 5, Kind: "spend"}); err != nil {
+		t.Fatalf("honest append: %v", err)
+	}
+	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 3, Kind: "spend", Voided: true}); err != nil {
+		t.Fatalf("voided append: %v", err)
+	}
+	if got, err := s.Balance("alice"); err != nil || got != -8 {
+		t.Fatalf("Balance(alice) = %d, %v; want −8 — both debit legs stand", got, err)
+	}
+	if got, err := s.Balance("bob"); err != nil || got != 5 {
+		t.Fatalf("Balance(bob) = %d, %v; want 5 — the voided credit earned nothing", got, err)
+	}
+	bals, err := s.ReplayBalances()
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	var sum int64
+	for _, v := range bals {
+		sum += v
+	}
+	if sum != -3 {
+		t.Fatalf("replay sums to %d, want −3 — the burn dips the supply by the voided groats", sum)
+	}
+	es, err := s.Entries()
+	if err != nil || len(es) != 2 {
+		t.Fatalf("Entries = %v (err %v), want two", es, err)
+	}
+	if es[0].Voided || !es[1].Voided {
+		t.Fatalf("voided flags = %v, %v; want false then true", es[0].Voided, es[1].Voided)
+	}
+}
+
 // TestRandomizedProjectionEqualsReplay is issue #32's headline pin:
 // after a randomized entry sequence, the SQL projection (Balance)
 // and the from-scratch replay agree to the groat — and the replay
@@ -242,6 +287,7 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 	}
 	rng := rand.New(rand.NewPCG(32, 32))
 	const n = 500
+	var burned int64
 	for i := 0; i < n; i++ {
 		e := ledger.Entry{
 			Debit:  members[rng.IntN(len(members))],
@@ -251,6 +297,14 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 			Job:    fmt.Sprintf("job-%d", i),
 			Node:   "n_1",
 			Model:  "m1",
+			// A quarter of the entries carry #36's voided credit:
+			// the projection-vs-replay equivalence must hold under
+			// burns, and the sum must dip by exactly the burned
+			// groats.
+			Voided: rng.IntN(4) == 0,
+		}
+		if e.Voided {
+			burned += e.Groats
 		}
 		if _, err := s.Append(e); err != nil {
 			t.Fatalf("Append %d: %v", i, err)
@@ -271,8 +325,8 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 		}
 		sum += bal
 	}
-	if sum != 0 {
-		t.Fatalf("sum of balances = %d; want 0", sum)
+	if sum != -burned {
+		t.Fatalf("sum of balances = %d; want −%d — the voided credits, burned", sum, burned)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close: %v", err)

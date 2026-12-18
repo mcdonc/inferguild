@@ -23,6 +23,7 @@ type Journal struct {
 	Job    string
 	Node   string
 	Model  string
+	Voided int64
 }
 
 type Member struct {
@@ -40,4 +41,5 @@ type MeteredJob struct {
 	NodePrompt sql.NullInt64
 	NodeOutput sql.NullInt64
 	Created    string
+	Sharpened  int64
 }

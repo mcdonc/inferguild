@@ -2,6 +2,8 @@ package relay
 
 import (
 	"encoding/json"
+	"sync"
+	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/protocol"
@@ -110,26 +112,75 @@ func (o *outBytes) add(d *protocol.StreamDelta) {
 // only from deltas actually delivered to the client (§5: the
 // gateway finalizes metering from what it relayed; a stream the
 // client abandons mid-way leaves a partial, final count). The
-// render goroutine owns the meter; no other goroutine touches it.
+// render goroutine owns the counts; the window's stamps arrive
+// from the hub's read goroutine, under windowMu.
 type meter struct {
 	counter Counter
-	prompt  int64 // the request's count, fixed at dispatch
+	prompt  int64            // the request's count, fixed at dispatch
+	now     func() time.Time // the gateway's clock — #36's window is measured on it, never the node's
 
 	// out is the delivered output's byte totals; staged is the
 	// buffered path's counted-but-undelivered half — committed at
 	// the single body write, discarded on every failure path.
 	out    outBytes
 	staged outBytes
+
+	// The plausibility window (#36): the relay's own receive times
+	// of the node's deltas, first to last — the node's production
+	// timeline as the gateway saw it, stamped at arrival in
+	// onFrame, on the gateway's clock, before any client write can
+	// stretch it: a slow-reading client slows the client, not the
+	// measurement. The node's envelope timestamps are never read:
+	// its clock is audit data like its count. Stamps come from the
+	// hub's read goroutine while the counts are owned by the render
+	// goroutine, so the window carries its own lock; both read it
+	// only at the terminal, after arrivals have stopped mattering.
+	windowMu   sync.Mutex
+	firstDelta time.Time
+	lastDelta  time.Time
+	deltas     int64
 }
 
 // newMeter fixes the prompt half from the dispatch-time count.
-func newMeter(c Counter, prompt int64) *meter {
-	return &meter{counter: c, prompt: prompt}
+func newMeter(c Counter, prompt int64, now func() time.Time) *meter {
+	return &meter{counter: c, prompt: prompt, now: now}
+}
+
+// saw stamps the plausibility window with one delta the relay
+// received from the node — called from onFrame at arrival, on the
+// hub's read goroutine, for both render paths alike.
+func (m *meter) saw(d *protocol.StreamDelta) {
+	t := m.now()
+	m.windowMu.Lock()
+	defer m.windowMu.Unlock()
+	if m.deltas == 0 {
+		m.firstDelta = t
+	}
+	m.lastDelta = t
+	m.deltas++
+}
+
+// window is the plausibility rate's denominator: first received
+// delta to last. A single delta (or none) leaves no window — too
+// short to judge is not judged.
+func (m *meter) window() (time.Duration, bool) {
+	m.windowMu.Lock()
+	defer m.windowMu.Unlock()
+	if m.deltas < 2 {
+		return 0, false
+	}
+	w := m.lastDelta.Sub(m.firstDelta)
+	if w <= 0 {
+		return 0, false
+	}
+	return w, true
 }
 
 // deliver records one delta the client received: the streaming
 // path, after the chunk's write succeeded. Delivered, not
-// generated — output nobody read never reaches this.
+// generated — output nobody read never reaches this. The window
+// was already stamped at arrival; the counts are the client-side
+// half, and only this half is delivery-gated.
 func (m *meter) deliver(d *protocol.StreamDelta) {
 	m.out.add(d)
 }
@@ -137,7 +188,9 @@ func (m *meter) deliver(d *protocol.StreamDelta) {
 // stage records one delta the buffered path accumulated. Nothing is
 // delivered until the single completion body is written, so the
 // staged bytes commit when that write succeeds — or are discarded
-// on every failure path, where the client received nothing.
+// on every failure path, where the client received nothing. The
+// window was already stamped at arrival either way: the node's
+// production timeline exists whether or not the client stayed.
 func (m *meter) stage(d *protocol.StreamDelta) {
 	m.staged.add(d)
 }
@@ -191,27 +244,33 @@ func usageOf(prompt, output int64) Usage {
 // answer's goroutine — streaming answers are flushed per chunk
 // before this runs, and the buffered body's flush lands after the
 // insert: the cost of one row plus one journal entry (#34's
-// posting, #35's credit rules), and the writer that follows (#36)
-// must keep the store's write path as short. Every
+// posting, #35's credit rules, #36's verdict marking both) —
+// keep the store's write path as short. Every
 // terminal path lands here. The exceptions: a job.reject that
 // reroutes (nothing was delivered — the next attempt's job carries
 // its own row; a request whose every attempt rejected fails having
 // delivered nothing, and writes no row either) and a dispatch
 // failure (the node never saw the job). A
 // nil store keeps the client answered and the row unwritten: the
-// ledger is optional until its writers grow (#36's plausibility
-// check reads this row's node report).
+// ledger is optional, and this funnel is where its writers all
+// land — the row and the entry, or nothing.
 func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	if r.led == nil {
 		return
 	}
+	// #36's verdict runs before the writes it marks: the gateway's
+	// own count and clock are the measurement, and both the row and
+	// the journal entry carry the result — the node's report and
+	// timestamps are never inputs.
+	sharpened := r.cfg.Billing != nil && r.cfg.Billing.sharpened(j.model, j.meter)
 	m := ledger.Metered{
-		Job:    j.id,
-		Member: j.member,
-		Node:   j.nodeID,
-		Model:  j.model,
-		Prompt: j.meter.prompt,
-		Output: j.meter.outputTokens(),
+		Job:       j.id,
+		Member:    j.member,
+		Node:      j.nodeID,
+		Model:     j.model,
+		Prompt:    j.meter.prompt,
+		Output:    j.meter.outputTokens(),
+		Sharpened: sharpened,
 	}
 	if rep != nil {
 		p, o := int64(rep.PromptTokens), int64(rep.OutputTokens)
@@ -226,10 +285,11 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 		r.log.Error("metering row not written", "job", j.id, "node", j.nodeID,
 			"prompt", j.meter.prompt, "output", m.Output, "err", err)
 	}
-	// The spend entry (#34) rides the same funnel: every terminal
-	// path — done, stream.error, client-gone — bills the row's
+	// The spend entry (#34) rides the same funnel, its credit leg
+	// under #36's verdict: every terminal path — done, stream.error,
+	// client-gone — bills the row's
 	// count, priced through Billing. The entry is posted even when
 	// the row above failed to write: the counts are the meter's,
 	// not the row's.
-	r.postSpend(j, m.Prompt+m.Output)
+	r.postSpend(j, m.Prompt+m.Output, sharpened)
 }

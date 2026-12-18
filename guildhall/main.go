@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -54,10 +55,11 @@ func main() {
 
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain http/ws in dev; TLS is a later subissue)")
 	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token or {token, member}; link.granted mints into it — 0600)")
-	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33) and spend entries (#34))")
+	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33), spend entries (#34), and plausibility verdicts (#36))")
 	rate := flag.Int64("rate", 1, "groats per 1,000 tokens — the default rate for every model (0: the guild is free, rows but no entries; per-model rates arrive with the Book of Rates)")
 	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the moot's number, curated by the founder in phase 0; ≤ 0")
 	maxTokens := flag.Int("max-tokens", 2048, "worst-case tokens a request that omits max_tokens is priced at in the floor check")
+	maxTokS := flag.Float64("max-tok-s", 1e6, "tokens per second — the plausibility ceiling for models without a band entry: a measured delivery rate above it voids the job's credit (0: unjudged). The default is the test tier, generous enough that the mock engine's instant replies pass; the manifest's performance-class tier replaces it later")
 	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
@@ -66,7 +68,7 @@ func main() {
 		fmt.Println("guildhall", version)
 		return
 	}
-	if err := validateBillingFlags(*floor, *rate, int64(*maxTokens)); err != nil {
+	if err := validateBillingFlags(*floor, *rate, int64(*maxTokens), *maxTokS); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
@@ -104,10 +106,10 @@ func main() {
 	}
 
 	// The ledger store (issue #32) opens before the relay and the
-	// serve loop: the relay writes #33's metering rows and #34's
-	// spend entries through it, and no request may arrive before
-	// the store is ready. The journal's remaining writer (#36,
-	// throughput plausibility) is still pending.
+	// serve loop: the relay writes #33's metering rows, #34's spend
+	// entries, and #36's plausibility verdicts through it, and no
+	// request may arrive before the store is ready — the journal's
+	// phase-0 writers have all landed.
 	led, err := openLedger(*ledgerPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
@@ -119,10 +121,13 @@ func main() {
 	// job's metering row lands in the ledger (#33) beside its spend
 	// entry (#34): the floor gate before dispatch, the double entry
 	// at stream end, the serving node's member credited through
-	// the same tokens file the hub authenticates against.
+	// the same tokens file the hub authenticates against — and
+	// #36's plausibility verdict on the credit leg, measured on
+	// the gateway's own count and clock.
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
 		Billing: &relay.Billing{
 			RateDefault: *rate, FloorDefault: *floor, MaxTokens: int64(*maxTokens),
+			BandDefault: *maxTokS,
 		}})
 
 	mux := http.NewServeMux()
@@ -161,13 +166,14 @@ func main() {
 }
 
 // validateBillingFlags refuses the misconfigurations a floor, a
-// rate, or a budget cannot mean: a positive floor is a minimum
-// balance, not a limit, and would 402 every member at balance zero
-// forever; a negative rate would pay members to spend; a
-// non-positive worst-case budget would price every request that
-// omits max_tokens at zero — the exact dodge the estimate exists
-// to close.
-func validateBillingFlags(floor, rate, maxTokens int64) error {
+// rate, a budget, or a band cannot mean: a positive floor is a
+// minimum balance, not a limit, and would 402 every member at
+// balance zero forever; a negative rate would pay members to
+// spend; a non-positive worst-case budget would price every
+// request that omits max_tokens at zero — the exact dodge the
+// estimate exists to close; a negative or non-finite band ceiling
+// is silently unjudged otherwise (0 alone means unjudged).
+func validateBillingFlags(floor, rate, maxTokens int64, maxTokS float64) error {
 	if floor > 0 {
 		return fmt.Errorf("-floor is how negative a balance may go (−100, not 100) — it must be ≤ 0")
 	}
@@ -176,6 +182,9 @@ func validateBillingFlags(floor, rate, maxTokens int64) error {
 	}
 	if maxTokens <= 0 {
 		return fmt.Errorf("-max-tokens is the worst-case budget a request that omits one is priced at — it must be positive")
+	}
+	if math.IsNaN(maxTokS) || math.IsInf(maxTokS, 0) || maxTokS < 0 {
+		return fmt.Errorf("-max-tok-s is the plausibility ceiling in tokens per second — it must be zero (unjudged) or a positive finite number")
 	}
 	return nil
 }
@@ -197,7 +206,7 @@ func openLedger(path string) (*ledger.Store, error) {
 		s.Close()
 		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "guildhall: ledger open: %s (metering rows #33, spend entries #34, credit rules #35; writer #36 pending)\n", path)
+	fmt.Fprintf(os.Stderr, "guildhall: ledger open: %s (metering rows #33, spend entries #34, credit rules #35, plausibility voids #36)\n", path)
 	return s, nil
 }
 

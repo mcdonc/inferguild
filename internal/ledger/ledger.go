@@ -190,10 +190,23 @@ var schemaV1SQL string
 const journalJobIndex = `CREATE UNIQUE INDEX IF NOT EXISTS journal_job
 ON journal(job) WHERE job <> ''`
 
+// plausibilityColumns is migration v3 (#36): the verdict columns.
+// journal.voided marks an entry whose credit leg earned nothing —
+// a throughput-plausibility burn: the debit stands, the credit is
+// audit-only, and the balances sum dips below zero by the voided
+// amount. metered_jobs.sharpened marks the row the verdict was
+// measured on, recorded per node.
+const plausibilityColumns = `ALTER TABLE journal ADD COLUMN voided INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
+
 // migrations[i] is schema version i+1, applied inside one
 // transaction together with its version row. The catalog is
-// versioned; the ledger's store is too.
-var migrations = []string{schemaV1SQL, journalJobIndex}
+// versioned; the ledger's store is too. Concurrency: the v1/v2
+// DDL is IF NOT EXISTS, so the loser of two processes racing a
+// fresh store's first open is benign; v3's ALTERs have no such
+// form, and its loser fails Open loudly (duplicate column) — a
+// boot failure to fix, never corruption.
+var migrations = []string{schemaV1SQL, journalJobIndex, plausibilityColumns}
 
 func migrate(db *sql.DB) error {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
