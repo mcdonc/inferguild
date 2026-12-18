@@ -76,8 +76,9 @@ itself: a nightly `VACUUM INTO` (the `-backup-interval`, one day by
 default) writes a consistent copy of the store to a timestamped file.
 The copy is correct even while requests append to the journal. No
 second process or timer is involved. The guildhall creates the
-directory at boot (0700) and refuses to boot if it cannot write
-there. The first snapshot runs at boot, and the interval ticks after.
+directory at boot if it is missing (0700) and refuses to boot if it
+cannot write there. A directory that already exists is left as it
+is, so check its permissions when you make it by hand. The first snapshot runs at boot, and the interval ticks after.
 
 Retention keeps the newest `-backup-keep` snapshots (14 by default)
 and prunes the rest after each snapshot. The newest snapshot always
@@ -93,8 +94,8 @@ operator's existing tooling: a cron line is the whole setup.
 
 The guildhall writes and prunes the local snapshots. Moving them off
 the VPS is the cron's job. `scp` works the same way. A failed
-snapshot is logged and the guildhall keeps serving; phase 0 has no
-alarm path, so watch the log the way the guild's other logs are
+snapshot is logged and the guildhall keeps serving. Phase 0 has no
+alarm path. Watch the log the way the guild's other logs are
 watched.
 
 A backup that has never been restored is a rumor, not a backup, so

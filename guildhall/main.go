@@ -683,9 +683,11 @@ func catalogOf(cat *catalog.Service) hub.Catalog {
 
 // shutdown brings the server down in order: the catalog watch
 // stops first (nothing left to publish), the backup loop is
-// cancelled and joined next (an in-flight snapshot finishes or the
-// join gives up after 5s — either way the ledger never closes under
-// a live snapshot), the HTTP server stops taking requests, the
+// cancelled and joined next (an in-flight snapshot finishes, or
+// the join gives up after 5s — past that cap, the ledger's close
+// itself waits out a still-running VACUUM, which is what actually
+// keeps the ledger from closing under a live snapshot), the HTTP
+// server stops taking requests, the
 // nodes are disconnected (their in-flight jobs fail client-side,
 // §1.4), and the ledger store closes cleanly.
 // Every exit path after the store opens funnels through here —
