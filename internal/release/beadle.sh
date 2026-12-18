@@ -45,8 +45,9 @@
 #   --engine-identity S   the engine's identity string (default: an
 #                         existing config's identity, else "attached
 #                         engine")
-#   --model ID            a model your engine serves (repeatable;
-#                         required on a fresh install)
+#   --model ID            a model your engine serves (one only until
+#                         #81 lifts the cap; required on a fresh
+#                         install)
 #
 # Test seams (documented, for the lane and CI):
 #   BEADLE_INSTALL_ROOT=<dir>   install under this root instead of /
@@ -77,7 +78,7 @@ info() { echo "$PROG: $*" >&2; }
 
 usage() {
 	echo "usage: sh $PROG [--yes] [--no-service] [--engine-url URL] [" \
-		"--engine-identity S] [--model ID] ... [https://guildhall-url]" >&2
+		"--engine-identity S] [--model ID] [https://guildhall-url]" >&2
 }
 
 # ---------------------------------------------------------------- args
@@ -101,6 +102,10 @@ while [ $# -gt 0 ]; do
 	--model)
 		[ $# -ge 2 ] || die "--model needs a model id"
 		[ -n "$2" ] || die "--model needs a non-empty model id"
+		case $2 in
+		*[[:space:]]*) die "--model ids must not contain whitespace: $2" ;;
+		*'"'* | *'\\'*) die "--model ids must not contain quotes or backslashes: $2" ;;
+		esac
 		MODELS_ARGS="$MODELS_ARGS $2"
 		shift
 		;;
@@ -168,27 +173,24 @@ http://* | https://*) ENGINE_MODE=attach ;;
 esac
 ENGINE_URL=${ENGINE_URL%/}
 
-# printable_ascii refuses a string carrying anything outside
-# printable ASCII: control characters (a newline among them) would
-# inject into the JSON this installer writes, and the config labels
-# are byte-compared and hashed downstream.
-printable_ascii() { # <string> — empty output when every byte is printable
-	printf '%s' "$1" | LC_ALL=C tr -d '\40-\176'
+# printable_ascii prints the count of bytes outside printable ASCII
+# in its argument: 0 means clean. The count, not a -z test on the
+# residue — command substitution strips trailing newlines, so a
+# lone-newline string would look clean to an emptiness check.
+printable_ascii() { # <string>
+	printf '%s' "$1" | LC_ALL=C tr -d '\40-\176' | wc -c
 }
 if [ "$ENGINE_MODE" = attach ]; then
 	[ -n "${ENGINE_URL#*://}" ] || die "--engine-url needs a host: $ENGINE_URL"
-	[ -z "$(printable_ascii "$ENGINE_URL")" ] || die "--engine-url must be printable ASCII"
+	[ "$(printable_ascii "$ENGINE_URL")" -eq 0 ] || die "--engine-url must be printable ASCII"
 	if [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
 		case $ENGINE_IDENTITY_GIVEN in
 		*'"'* | *'\\'*) die "--engine-identity must not contain quotes or backslashes" ;;
 		esac
-		[ -z "$(printable_ascii "$ENGINE_IDENTITY_GIVEN")" ] || die "--engine-identity must be printable ASCII"
+		[ "$(printable_ascii "$ENGINE_IDENTITY_GIVEN")" -eq 0 ] || die "--engine-identity must be printable ASCII"
 	fi
 	for m in $MODELS_ARGS; do
-		case $m in
-		*" "* | *'"'* | *'\\'*) die "--model ids must not contain spaces, quotes, or backslashes: $m" ;;
-		esac
-		[ -z "$(printable_ascii "$m")" ] || die "--model ids must be printable ASCII: $m"
+		[ "$(printable_ascii "$m")" -eq 0 ] || die "--model ids must be printable ASCII: $m"
 	done
 fi
 if [ -z "$ENGINE_URL" ] && [ -n "$MODELS_ARGS" ]; then
@@ -385,7 +387,7 @@ if [ "$ENGINE_MODE" = attach ]; then
 		case $EXISTING_IDENTITY in
 		*'"'* | *'\\'*) die "$ENGINE_JSON's identity must not contain quotes or backslashes" ;;
 		esac
-		[ -z "$(printable_ascii "$EXISTING_IDENTITY")" ] || die "$ENGINE_JSON's identity must be printable ASCII"
+		[ "$(printable_ascii "$EXISTING_IDENTITY")" -eq 0 ] || die "$ENGINE_JSON's identity must be printable ASCII"
 		RESOLVED_IDENTITY=$EXISTING_IDENTITY
 	else
 		RESOLVED_IDENTITY="attached engine"
@@ -393,14 +395,23 @@ if [ "$ENGINE_MODE" = attach ]; then
 	case $MODELS_BLOCK in
 	"" | '  "models": [
   ]')
-		[ -n "$MODELS_ARGS" ] || die "attach mode needs at least one model your engine serves — add --model ID"
-		[ "$(set -- $MODELS_ARGS; echo $#)" -le 1 ] ||
+		# The word count, not -n: a whitespace-only --model leaves
+		# MODELS_ARGS non-empty but zero words, and the config would
+		# come out empty (the daemon refuses it at boot).
+		set -f
+		set -- $MODELS_ARGS
+		count=$#
+		set +f
+		[ "$count" -ge 1 ] || die "attach mode needs at least one model your engine serves — add --model ID"
+		[ "$count" -le 1 ] ||
 			die "attach mode serves exactly one model for now (#81 lifts the cap) — the installer refuses a second"
 		MODELS_BLOCK='  "models": ['
+		set -f
 		for m in $MODELS_ARGS; do
 			MODELS_BLOCK="$MODELS_BLOCK
     {\"id\": \"$m\"},"
 		done
+		set +f
 		MODELS_BLOCK="${MODELS_BLOCK%,}
   ]"
 		;;
@@ -408,9 +419,10 @@ if [ "$ENGINE_MODE" = attach ]; then
 		# A kept block is the member's, but it must still be a config
 		# the daemon boots: one model (the URL-mode cap, #81), and no
 		# spawn-mode path entries — those name guild-bundle layout this
-		# install does not have.
-		[ "$(printf '%s\n' "$MODELS_BLOCK" | grep -c '"id":')" -le 1 ] ||
-			die "$ENGINE_JSON carries more than one model — attach mode serves exactly one for now (#81 lifts the cap); trim the block to one model"
+		# install does not have. The cap counts occurrences, not lines:
+		# a hand-edited block may hold two ids on one line.
+		[ "$(printf '%s\n' "$MODELS_BLOCK" | grep -o '"id":' | wc -l)" -le 1 ] ||
+			die "$ENGINE_JSON carries more than one model — attach mode serves exactly one model for now (#81 lifts the cap); trim the block to one model"
 		case $MODELS_BLOCK in
 		*'"path"'* | *'"port"'* | *'"source"'*)
 			die "$ENGINE_JSON's models name local paths or ports — that is guild-built mode's shape; attach mode wants your engine's model ids"

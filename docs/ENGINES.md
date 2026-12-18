@@ -411,6 +411,11 @@ node advertises nothing. The ladder (hash-verified,
 challenge-verified, declared) is attached models' path to an
 advertisement.
 
+An attach config that names a local weights path verifies that
+artifact like guild-built mode does: the guild's bytes, the
+member's engine. The installer never writes that shape, and it
+refuses one in a kept block.
+
 Plain installers refuse the crossing in both directions. A bundle
 install over an attach config is refused, and an attach install
 over a guild-built config is refused: each mode's models belong to

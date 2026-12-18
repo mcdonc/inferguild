@@ -430,6 +430,100 @@ func TestInstallerModelNeedsAttachURL(t *testing.T) {
 	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
 }
 
+// TestInstallerRefusesWhitespaceModel pins the delta round's BLK-1:
+// a whitespace-only --model is non-empty, but word-splitting sees
+// zero words — the old -n check let an empty models block install
+// successfully and the daemon crash-loop at boot.
+func TestInstallerRefusesWhitespaceModel(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000", "--model", " ")
+	if code == 0 {
+		t.Fatalf("a whitespace-only --model installed anyway:\n%s", out)
+	}
+	if !strings.Contains(out, "must not contain whitespace") {
+		t.Errorf("refusal does not name the whitespace guard:\n%s", out)
+	}
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+}
+
+// TestInstallerRefusesNewlineIdentity pins the delta round's IMP-1:
+// command substitution strips trailing newlines, so a lone-newline
+// string passed the old emptiness check and wrote JSON the daemon
+// cannot parse. The guard now counts the residue's bytes.
+func TestInstallerRefusesNewlineIdentity(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--engine-identity", "vllm\n0.8", "--model", "qwen3-32b")
+	if code == 0 {
+		t.Fatalf("a newline-bearing identity installed anyway:\n%s", out)
+	}
+	if !strings.Contains(out, "printable ASCII") {
+		t.Errorf("refusal does not name the character guard:\n%s", out)
+	}
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+}
+
+// TestInstallerRefusesTwoIdsOnOneLine pins the delta round's IMP-2:
+// a hand-edited kept block holding two ids on one line passed the
+// old line-count cap and installed a config the daemon refuses at
+// boot. The cap now counts occurrences.
+func TestInstallerRefusesTwoIdsOnOneLine(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "var", "lib", "inferguild")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := `{
+  "identity": "attached engine",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "a"}, {"id": "b"}
+  ]
+}
+`
+	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000")
+	if code == 0 {
+		t.Fatalf("a two-ids-on-one-line block installed anyway:\n%s", out)
+	}
+	if !strings.Contains(out, "exactly one model") {
+		t.Errorf("refusal does not name the cap:\n%s", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != existing {
+		t.Error("the refusal disturbed the member's config")
+	}
+}
+
 // TestInstallerAttachCapsAtOneModel pins the cap at the installer:
 // URL mode serves one model (#81 lifts it), so a second --model is a
 // refusal, not a config the daemon would reject at boot.
