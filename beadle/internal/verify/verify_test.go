@@ -123,14 +123,24 @@ func newFixture(t *testing.T) *fixture {
 }
 
 // accept signs the fixture's current entries at version and hands
-// the snapshot to the store.
+// the snapshot to the store, then waits out the worker's pass —
+// SetCatalog enqueues, the pass lands asynchronously.
 func (f *fixture) accept(version int, entries []protocol.ModelEntry) error {
 	doc := catalog.Document{Version: version, Models: entries}
 	signed, err := catalog.Sign(doc, f.priv)
 	if err != nil {
 		f.t.Fatalf("catalog.Sign: %v", err)
 	}
-	return f.store.SetCatalog(signed.Version, signed.Catalog, signed.Signature)
+	passes := f.store.Passes()
+	if err := f.store.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if !f.store.WaitPass(ctx, passes) {
+		f.t.Fatal("the verification pass never landed")
+	}
+	return nil
 }
 
 func TestCatalogSignatureGatesEverything(t *testing.T) {
@@ -157,9 +167,11 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	if err := f.store.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err == nil {
 		t.Fatal("a catalog from an unknown key was accepted")
 	}
+	// The later monotonicity checks sign against these.
+	old := f.mustSign(1, f.entries)
 
-	// Nothing verified through any of it — no load path exists for
-	// a model without an accepted catalog behind it.
+	// Nothing verified through the refusals — no load path exists
+	// for a model without an accepted catalog behind it.
 	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
 		t.Fatal("a model verified with no accepted catalog")
 	}
@@ -177,6 +189,47 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	}
 	if digest == "" || artifact != f.file {
 		t.Fatalf("Verified = %q, %q; want a digest and the shard path", digest, artifact)
+	}
+
+	// The carry-over pin (§4): a refused catalog leaves the last
+	// accepted one in force. A snapshot signed over the honest v1
+	// bytes at version 2, then sent with a tampered body and that
+	// signature: the signature no longer covers the body — refused,
+	// and v1's verification survives untouched.
+	before := f.hashes.count()
+	honest2 := f.mustSign(2, f.entries)
+	tamperedBody := deepCopyEntries(f.entries)
+	tamperedBody[0].Files[0].SHA256 = flipHexByte(tamperedBody[0].Files[0].SHA256)
+	if err := f.store.SetCatalog(honest2.Version, protocol.Catalog{Models: tamperedBody}, honest2.Signature); err == nil {
+		t.Fatal("the tampered v2 was accepted")
+	}
+	digest2, _, ok := f.store.Verified("mock-8b-q4")
+	if !ok || digest2 != digest {
+		t.Fatalf("after a refused catalog: verified=%v digest=%q, want the accepted v1's %q", ok, digest2, digest)
+	}
+	if got := f.hashes.count(); got != before {
+		t.Fatalf("%d hashes ran for a refused catalog — a refusal touches no files", got-before)
+	}
+
+	// Monotonicity: with v2 accepted, the older validly-signed
+	// snapshot is a regression — refused. And a same-version,
+	// different-bytes snapshot: one of the two lies, and the store
+	// cannot tell which — refused.
+	if err := f.accept(2, f.entries); err != nil {
+		t.Fatalf("accept v2: %v", err)
+	}
+	if err := f.store.SetCatalog(old.Version, old.Catalog, old.Signature); err == nil {
+		t.Fatal("a version regression was accepted")
+	}
+	tamperedV2 := deepCopyEntries(f.entries)
+	tamperedV2[0].Quant = "q8_0"
+	resigned := f.mustSign(2, tamperedV2)
+	if err := f.store.SetCatalog(resigned.Version, resigned.Catalog, resigned.Signature); err == nil {
+		t.Fatal("a same-version different-bytes catalog was accepted")
+	}
+	digest3, _, ok := f.store.Verified("mock-8b-q4")
+	if !ok || digest3 != digest {
+		t.Fatalf("verified=%v digest=%q after the refusals, want v1's %q", ok, digest3, digest)
 	}
 }
 
@@ -348,9 +401,16 @@ func TestFetchFetchesThenVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The shard is missing: fetched from the manifest's url, then
-	// hashed — fetch, verify, load, in that order.
+	// hashed — fetch, verify, load, in that order. The pass is the
+	// worker's; wait it out before reading its results.
+	passes := store.Passes()
 	if err := store.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err != nil {
 		t.Fatalf("accept: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if !store.WaitPass(ctx, passes) {
+		t.Fatal("the verification pass never landed")
 	}
 	if fetches != 1 {
 		t.Fatalf("%d fetches, want 1", fetches)
@@ -371,8 +431,12 @@ func TestFetchFetchesThenVerifies(t *testing.T) {
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
+	passes = store.Passes()
 	if err := store.SetCatalog(signed2.Version, signed2.Catalog, signed2.Signature); err != nil {
 		t.Fatalf("accept: %v", err)
+	}
+	if !store.WaitPass(ctx, passes) {
+		t.Fatal("the second pass never landed")
 	}
 	if _, _, ok := store.Verified("m"); ok {
 		t.Fatal("fetched bytes that fail the manifest hash verified anyway")

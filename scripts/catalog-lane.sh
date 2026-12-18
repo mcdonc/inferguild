@@ -50,8 +50,8 @@ bd=$!
 for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/beadle.log" && break; sleep 0.1; done
 grep -q "guildhall connected" "$tmp/beadle.log" || { echo "FAIL: beadle never connected"; cat "$tmp/beadle.log" "$tmp/guildhall.log"; exit 1; }
 grep -q "node connected" "$tmp/guildhall.log" || { echo "FAIL: node never registered"; cat "$tmp/guildhall.log"; exit 1; }
-grep -q "catalog accepted" "$tmp/beadle.log" \
-  || { echo "FAIL: beadle never accepted the catalog"; cat "$tmp/beadle.log"; exit 1; }
+grep -q "catalog verified" "$tmp/beadle.log" \
+  || { echo "FAIL: beadle never verified the catalog"; cat "$tmp/beadle.log"; exit 1; }
 
 # 4. a chat request through the whole stack: served, metered, and
 # posted at the manifest's in/out halves (1/2 groats per K).

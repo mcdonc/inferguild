@@ -72,10 +72,11 @@ func (c *child) setCmd(cmd *exec.Cmd) {
 func (c *child) run(ctx context.Context) {
 	defer c.s.wg.Done()
 	for {
-		if !c.gatesClear(ctx) {
+		artifact, ok := c.spawnArtifact(ctx)
+		if !ok {
 			return
 		}
-		cmd := exec.Command(c.s.cfg.Command[0], c.s.childArgs(c.spec)...)
+		cmd := exec.Command(c.s.cfg.Command[0], c.s.childArgs(c.spec, artifact)...)
 		cmd.SysProcAttr = sysProcAttr()
 		cmd.Stderr = &lineLog{log: c.s.log, model: c.spec.ID}
 		if err := cmd.Start(); err != nil {
@@ -152,6 +153,29 @@ func (c *child) gatesClear(ctx context.Context) bool {
 	}
 }
 
+// spawnArtifact blocks on the gates and returns the verified
+// artifact with its gate's blessing — one read of the verifier
+// authorizes the spawn and names the file, so there is no window
+// between the check and the argv in which a revoked verification
+// could leave the child loading the configured path blind. False
+// means the run is over.
+func (c *child) spawnArtifact(ctx context.Context) (artifact string, ok bool) {
+	for {
+		if !c.gatesClear(ctx) {
+			return "", false
+		}
+		if _, artifact, ok := c.s.cfg.Verifier.Verified(c.spec.ID); ok {
+			return artifact, true
+		}
+		// The gate opened and the artifact vanished between the two
+		// verifier reads (a catalog pass revoked this model): re-park
+		// and re-read, never spawn on a miss.
+		if !c.s.awaitVerifiedFor(ctx, c.spec.ID) {
+			return "", false
+		}
+	}
+}
+
 // awaitVerifiedFor parks one child's restart loop until its model
 // verifies (a catalog arrived and moved the verified set) or ctx
 // ends — the spawn-side half of verify-before-load (#43), shaped
@@ -206,35 +230,20 @@ func (c *child) resetFailures() {
 // leading arguments, the RAM-only silencing flags, and the model's
 // own flags — llama-server's interface (-m, --port, --parallel), so
 // the configured binary is invoked exactly as production invokes
-// it. The -m path is the verified artifact, never the configured
-// path blind (#43): the manifest names the exact shard, and the
-// spawn gate above refuses to run this method for an unverified
-// model, so the lookup below cannot honestly miss.
-func (s *Supervisor) childArgs(m ModelSpec) []string {
+// it. The -m path is artifact, the verified shard the spawn gate's
+// own verifier read vouched for (#43) — never the configured path:
+// a config path naming an unhashed file is exactly the
+// unverified-local-file path §4 refuses.
+func (s *Supervisor) childArgs(m ModelSpec, artifact string) []string {
 	args := append([]string(nil), s.cfg.Command[1:]...)
 	// RAM-only discipline (#23): the engine's own logging is off,
 	// so nothing it prints can carry a member's traffic into the
 	// beadle's log through the lineLog below.
 	args = append(args, silencingArgs...)
-	args = append(args, "-m", s.loadPath(m))
+	args = append(args, "-m", artifact)
 	args = append(args, "--port", strconv.Itoa(m.Port))
 	args = append(args, "--parallel", strconv.Itoa(m.Parallel))
 	return append(args, m.Args...)
-}
-
-// loadPath is the weights path one child loads: the verified
-// artifact the manifest vouches for. The configured Path is an
-// anchor for where shards live, not a load decision — a config
-// path naming an unhashed file is exactly the unverified-local-
-// file path §4 refuses. The defensive fallback returns the config
-// path only where the gate above would already have refused to
-// spawn (a caller bypassing the gate is a bug, not a supported
-// mode).
-func (s *Supervisor) loadPath(m ModelSpec) string {
-	if _, artifact, ok := s.cfg.Verifier.Verified(m.ID); ok {
-		return artifact
-	}
-	return m.Path
 }
 
 // silencingArgs are the launch flags every spawned engine carries,

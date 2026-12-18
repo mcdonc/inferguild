@@ -72,8 +72,10 @@
       # The catalog key (#42) is minted on first run — dev-only, never
       # committed, the same fixture discipline as the dev tokens. The
       # public half lands beside it: the beadle pins it (-catalog-key)
-      # and refuses every catalog the private half did not sign.
-      if [ ! -f dev/catalog-key.pem ]; then
+      # and refuses every catalog the private half did not sign. Both
+      # halves are deleted together to re-mint — a pub half without
+      # its key pins a key nobody holds.
+      if [ ! -f dev/catalog-key.pem ] || [ ! -f dev/catalog.pub ]; then
         ${pkgs.go}/bin/go run ./guildhall catalog keygen -o dev/catalog-key.pem > dev/catalog.pub 2>/dev/null
       fi
       exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json -ledger dev/ledger.db -catalog dev/catalog.json -catalog-key dev/catalog-key.pem

@@ -100,6 +100,52 @@ func TestSpawnGateWaitsForVerification(t *testing.T) {
 	stop()
 }
 
+// TestSlotChurnDoesNotUnproveTheNode pins the bench invalidation's
+// keying (#43): slots_free moves with every job the engine serves,
+// and a slot movement is not a reason to un-prove the node — the
+// benchmark's validity hangs on the verified artifact's identity,
+// not the live load. A node whose slots churn while healthy stays
+// active; the flapping shape (every movement dropping the bench and
+// flipping §3's routing signal off) is what this test refuses.
+func TestSlotChurnDoesNotUnproveTheNode(t *testing.T) {
+	eng, srv := startMock(t, nil)
+	s := engine.New(urlConfig(srv.URL))
+	stop := runSupervisor(t, s)
+
+	poll(t, "active before the churn", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+	// The engine's slots churn: busy, free, busy — the shape of a
+	// node serving guild jobs. Every probe sees a different slot
+	// count; the model's identity never moves. The state is sampled
+	// mid-churn on purpose: the bug this pins is a flap DURING load,
+	// invisible once the churn stops and the re-bench lands.
+	unhealthy := 0
+	flip := 0
+	deadline := time.Now().Add(400 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if flip%2 == 0 {
+			eng.SetSlotsBusy(2)
+		} else {
+			eng.SetSlotsBusy(0)
+		}
+		flip++
+		time.Sleep(20 * time.Millisecond) // several health ticks' worth
+		if stateIs(s, protocol.NodeStateUnhealthy) {
+			unhealthy++
+		}
+	}
+	eng.SetSlotsBusy(0)
+	if unhealthy > 0 {
+		t.Fatalf("the node went unhealthy in %d of %d samples while its slots churned — slot movement un-proved a healthy node", unhealthy, flip)
+	}
+	c := s.Capacity()
+	if rate := c.Bench[testModel+"_tok_s"]; rate <= 0 {
+		t.Errorf("bench = %v after the churn — slot movement must not invalidate a rate the artifact still backs", c.Bench)
+	}
+	stop()
+}
+
 // TestUnverifiedBenchIsNotMeasured is the work-side pin: the self-
 // benchmark's 50-token generation is real work on the member's GPU,
 // and the rate of a model that may not serve measures nothing the

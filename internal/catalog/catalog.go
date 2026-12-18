@@ -149,7 +149,7 @@ func validateFiles(m *protocol.ModelEntry) error {
 		if f.Name == "" {
 			return fmt.Errorf("catalog: model %q file %d has an empty name", m.ID, j)
 		}
-		if !isSha256Hex(f.SHA256) {
+		if !IsSha256Hex(f.SHA256) {
 			return fmt.Errorf("catalog: model %q file %q sha256 %q is not 64 hex characters", m.ID, f.Name, f.SHA256)
 		}
 		if f.Bytes <= 0 {
@@ -162,11 +162,13 @@ func validateFiles(m *protocol.ModelEntry) error {
 	return nil
 }
 
-// isSha256Hex reports whether s is a bare sha256 hex digest — §4's
+// IsSha256Hex reports whether s is a bare sha256 hex digest — §4's
 // files[].sha256 shape (64 hex characters, case-insensitive; the
 // capacity ad's digest carries the "sha256:" prefix, the manifest
-// does not).
-func isSha256Hex(s string) bool {
+// does not). Exported because the beadle re-checks manifest shape
+// at verify time: the signature is trusted for who said a thing,
+// not for how it was spelled.
+func IsSha256Hex(s string) bool {
 	if len(s) != 64 {
 		return false
 	}

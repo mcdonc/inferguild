@@ -170,7 +170,7 @@ func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
 func TestLoadEngineConfig(t *testing.T) {
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "engine.json")
-	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081","models":[{"id":"m","parallel":2}]}`
+	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081","models":[{"id":"m","parallel":2,"source":"m.gguf"}]}`
 	if err := os.WriteFile(valid, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -184,11 +184,13 @@ func TestLoadEngineConfig(t *testing.T) {
 	}
 
 	for name, body := range map[string]string{
-		"no identity":   `{"url":"http://x","models":[{"id":"m"}]}`,
-		"no engine":     `{"identity":"x","models":[{"id":"m"}]}`,
-		"both modes":    `{"identity":"x","url":"http://x","command":["bin"],"models":[{"id":"m"}]}`,
-		"no models":     `{"identity":"x","url":"http://x"}`,
-		"not an object": `["x"]`,
+		"no identity":             `{"url":"http://x","models":[{"id":"m"}]}`,
+		"no engine":               `{"identity":"x","models":[{"id":"m"}]}`,
+		"both modes":              `{"identity":"x","url":"http://x","command":["bin"],"models":[{"id":"m"}]}`,
+		"no models":               `{"identity":"x","url":"http://x"}`,
+		"not an object":           ` ["x"]`,
+		"url mode, no source":     `{"identity":"x","url":"http://x","models":[{"id":"m","parallel":2}]}`,
+		"spawn mode, source stub": `{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf","port":8093,"parallel":2,"source":"m.gguf"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(dir, "bad.json")

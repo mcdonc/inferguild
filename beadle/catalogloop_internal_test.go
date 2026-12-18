@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/mcdonc/inferguild/beadle/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
@@ -93,8 +95,15 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
 	}
+	// SetCatalog enqueues; the worker's pass lands the verification.
+	passes := store.Passes()
 	if err := store.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err != nil {
 		t.Fatalf("accept: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if !store.WaitPass(ctx, passes) {
+		t.Fatal("the fixture's verification pass never landed")
 	}
 	digest, _, ok := store.Verified(modelID)
 	if !ok {

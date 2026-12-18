@@ -124,9 +124,11 @@ type ModelSpec struct {
 	// Source is the external-engine lane's local weights file — the
 	// fetch stub (#43): the mock engine serves no weights, so dev
 	// hands the verifier a real local file to hash in place of a
-	// manifest-URL download. Ignored in spawn mode (which fetches
-	// from the manifest url); main refuses the mix-up at config
-	// load.
+	// manifest-URL download. The hash binds that file, not whatever
+	// weights the external engine actually holds in memory — a
+	// dev-lane convenience, not a production guarantee. Ignored in
+	// spawn mode (which fetches from the manifest url); main refuses
+	// the mix-up at config load.
 	Source string `json:"source"`
 }
 
@@ -588,12 +590,18 @@ func (s *Supervisor) probe(ctx context.Context) {
 		s.bench, s.benchOK, s.benchErr = nil, false, ""
 	}
 	changed := !equalModels(s.models, models) || s.device != device
-	// A moved model list invalidates the benchmark too (#43): the
+	// A moved verified set invalidates the benchmark too (#43): the
 	// rates measured the verified set as it was — a model that just
 	// verified has no rate, and a model that lost verification has a
-	// rate for a model that may no longer serve. The re-benchmark
-	// trigger below re-proves the fresh set before active returns.
-	if changed && len(problems) == 0 {
+	// rate for a model that may no longer serve. Keyed on identity
+	// (id + digest), never on the live slot counts: slots move with
+	// every job the engine serves, and a slot-count change is not a
+	// reason to un-prove the node — a rate measured an hour ago is
+	// still the rate of the same verified artifact. Without this
+	// keying, a serving node flaps unhealthy under load: every slot
+	// movement would drop the bench, recompute would read "not yet
+	// passed", and §3 would bar routing until the re-bench landed.
+	if !equalModelIdentity(s.models, models) && len(problems) == 0 {
 		s.bench, s.benchOK, s.benchErr = nil, false, ""
 	}
 	s.models = models
@@ -964,6 +972,22 @@ func equalModels(a, b []protocol.ModelSlot) bool {
 	}
 	for i := range a {
 		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// equalModelIdentity compares two slot lists for identity equality:
+// id and digest — which verified artifact each names. Slot counts
+// are deliberately excluded: they move with every job, and the
+// benchmark's validity hangs on the artifact, not the load (#43).
+func equalModelIdentity(a, b []protocol.ModelSlot) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].Digest != b[i].Digest {
 			return false
 		}
 	}
