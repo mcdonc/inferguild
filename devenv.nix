@@ -56,24 +56,30 @@
   # the founder-curated fixture (mock-8b-q4 at t1, in 1 / out 2 groats
   # per K), and the guildhall's -catalog/-catalog-key pair loads it,
   # signs it, and pushes it to the beadle as PROTOCOL.md §4's
-  # catalog.update — the beadle's verify-before-load is the next
-  # issue, so it logs the arrival for now. The key is minted on
-  # first run and gitignored: dev-only trust root, never committed.
-  # The catalog prices the loop: a manifest entry's halves bill both
-  # legs of the spend entry, and its tier band — not the flags — is
-  # mock-8b-q4's plausibility ceiling (see the mock-engine's pacing
-  # note below).
+  # catalog.update — and the beadle's verify-before-load (#43) gates
+  # on it: the signature against the pinned public half, then every
+  # shard hashed (dev/weights/mock-8b-q4.gguf, the local source in
+  # dev/engine.json standing in for the download) before the model
+  # may load, advertise, or serve a job. No verified catalog, no
+  # model — the guildhall routes nothing to an unverified node. The
+  # key is minted on first run and gitignored: dev-only trust root,
+  # never committed. The catalog prices the loop: a manifest entry's
+  # halves bill both legs of the spend entry, and its tier band — not
+  # the flags — is mock-8b-q4's plausibility ceiling (see the
+  # mock-engine's pacing note below).
   processes = {
     guildhall.exec = ''
       # The catalog key (#42) is minted on first run — dev-only, never
-      # committed, the same fixture discipline as the dev tokens.
+      # committed, the same fixture discipline as the dev tokens. The
+      # public half lands beside it: the beadle pins it (-catalog-key)
+      # and refuses every catalog the private half did not sign.
       if [ ! -f dev/catalog-key.pem ]; then
-        ${pkgs.go}/bin/go run ./guildhall catalog keygen -o dev/catalog-key.pem >&2
+        ${pkgs.go}/bin/go run ./guildhall catalog keygen -o dev/catalog-key.pem > dev/catalog.pub 2>/dev/null
       fi
       exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json -ledger dev/ledger.db -catalog dev/catalog.json -catalog-key dev/catalog-key.pem
     '';
     beadle.exec = ''
-      exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json -engine dev/engine.json
+      exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json -engine dev/engine.json -catalog-key dev/catalog.pub
     '';
     mock-engine.exec = ''
       # 25ms per token ≈ 40 tok/s: honestly inside the t1 tier band the
@@ -224,19 +230,26 @@
       ${pkgs.go}/bin/go build -o "$tmp/beadle" ./beadle
       ${pkgs.go}/bin/go build -o "$tmp/mockengine" ./dev/mockengine
       # A scratch engine config: the lane's node comes up active —
-      # linked AND serving — not unhealthy-because-no-engine.
+      # linked AND serving — not unhealthy-because-no-engine. The
+      # catalog loop (#43) is in the lane too: the guildhall signs
+      # the fixture manifest, the beadle pins the public half, and
+      # the model loads only after the signature and the shard hash
+      # pass (the committed fixture weights, hashed in place of a
+      # download).
+      ${pkgs.go}/bin/go run ./guildhall catalog keygen -o "$tmp/key.pem" > "$tmp/pub.pem" 2>/dev/null
+      cp dev/catalog.json "$tmp/catalog.json"
       cat > "$tmp/engine.json" <<'ENGINE'
       {
         "identity": "mock-engine b0",
         "url": "http://127.0.0.1:8093",
         "models": [
-          {"id": "mock-8b-q4", "parallel": 2}
+          {"id": "mock-8b-q4", "parallel": 2, "source": "dev/weights/mock-8b-q4.gguf"}
         ]
       }
       ENGINE
       "$tmp/mockengine" -addr 127.0.0.1:8093 -model mock-8b-q4 -parallel 2 &> "$tmp/mockengine.log" &
       me=$!
-      "$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" &> "$tmp/guildhall.log" &
+      "$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &> "$tmp/guildhall.log" &
       gh=$!
       cleanup() { kill "''${me:-}" "''${gh:-}" "''${bd:-}" 2>/dev/null || true; }
       trap cleanup EXIT
@@ -250,7 +263,7 @@
         cat "$tmp/guildhall.log" >&2
         exit 1
       fi
-      "$tmp/beadle" -guildhall "ws://$addr/node" -state "$tmp/beadle-state" -engine "$tmp/engine.json" &> "$tmp/beadle.log" &
+      "$tmp/beadle" -guildhall "ws://$addr/node" -state "$tmp/beadle-state" -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" &> "$tmp/beadle.log" &
       bd=$!
       code=""
       for _ in $(seq 1 200); do

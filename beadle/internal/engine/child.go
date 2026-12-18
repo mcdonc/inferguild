@@ -72,14 +72,8 @@ func (c *child) setCmd(cmd *exec.Cmd) {
 func (c *child) run(ctx context.Context) {
 	defer c.s.wg.Done()
 	for {
-		if ctx.Err() != nil {
+		if !c.gatesClear(ctx) {
 			return
-		}
-		if !c.s.childWanted() {
-			if !c.s.awaitChildrenWanted(ctx) {
-				return
-			}
-			continue // freshly unparked: spawn now, not after a backoff
 		}
 		cmd := exec.Command(c.s.cfg.Command[0], c.s.childArgs(c.spec)...)
 		cmd.SysProcAttr = sysProcAttr()
@@ -129,6 +123,55 @@ func (c *child) run(ctx context.Context) {
 	}
 }
 
+// gatesClear blocks until every spawn gate is open — the park
+// checks, in pause order: the member's park first (a pause outranks
+// anything), then the verification gate (#43, §4): a child spawns
+// only for a model the signed catalog vouches for —
+// verify-before-load, literally: no verified manifest, no weights
+// in VRAM, no process. Each wake re-reads both gates, so a catalog
+// landing mid-run unparks the loop at once, and a pause during the
+// wait parks it. False means the run is over (ctx ended).
+func (c *child) gatesClear(ctx context.Context) bool {
+	for {
+		if ctx.Err() != nil {
+			return false
+		}
+		if !c.s.childWanted() {
+			if !c.s.awaitChildrenWanted(ctx) {
+				return false
+			}
+			continue // freshly unparked: re-read the gates
+		}
+		if _, _, ok := c.s.cfg.Verifier.Verified(c.spec.ID); !ok {
+			if !c.s.awaitVerifiedFor(ctx, c.spec.ID) {
+				return false
+			}
+			continue // freshly verified (or refused) — re-read the gates
+		}
+		return true
+	}
+}
+
+// awaitVerifiedFor parks one child's restart loop until its model
+// verifies (a catalog arrived and moved the verified set) or ctx
+// ends — the spawn-side half of verify-before-load (#43), shaped
+// like awaitChildrenWanted. True means re-check the gates; false
+// means the run is over. A wake that moved nothing (a refusal that
+// left this model unverified) re-waits on the fresh generation
+// instead of spinning.
+func (s *Supervisor) awaitVerifiedFor(ctx context.Context, model string) bool {
+	gen := s.cfg.Verifier.Generation()
+	for {
+		if !s.cfg.Verifier.Wait(ctx, gen) {
+			return false
+		}
+		gen = s.cfg.Verifier.Generation()
+		if _, _, ok := s.cfg.Verifier.Verified(model); ok {
+			return true
+		}
+	}
+}
+
 // noteExit records one failed exit-or-start and returns the restart
 // delay: failures consecutive failures at doubling from
 // RestartMinBackoff, capped at RestartMaxBackoff — the dial's own
@@ -162,17 +205,36 @@ func (c *child) resetFailures() {
 // childArgs builds one model's engine command line: the configured
 // leading arguments, the RAM-only silencing flags, and the model's
 // own flags — llama-server's interface (-m, --port, --parallel), so
-// the configured binary is invoked exactly as production invokes it.
+// the configured binary is invoked exactly as production invokes
+// it. The -m path is the verified artifact, never the configured
+// path blind (#43): the manifest names the exact shard, and the
+// spawn gate above refuses to run this method for an unverified
+// model, so the lookup below cannot honestly miss.
 func (s *Supervisor) childArgs(m ModelSpec) []string {
 	args := append([]string(nil), s.cfg.Command[1:]...)
 	// RAM-only discipline (#23): the engine's own logging is off,
 	// so nothing it prints can carry a member's traffic into the
 	// beadle's log through the lineLog below.
 	args = append(args, silencingArgs...)
-	args = append(args, "-m", m.Path)
+	args = append(args, "-m", s.loadPath(m))
 	args = append(args, "--port", strconv.Itoa(m.Port))
 	args = append(args, "--parallel", strconv.Itoa(m.Parallel))
 	return append(args, m.Args...)
+}
+
+// loadPath is the weights path one child loads: the verified
+// artifact the manifest vouches for. The configured Path is an
+// anchor for where shards live, not a load decision — a config
+// path naming an unhashed file is exactly the unverified-local-
+// file path §4 refuses. The defensive fallback returns the config
+// path only where the gate above would already have refused to
+// spawn (a caller bypassing the gate is a bug, not a supported
+// mode).
+func (s *Supervisor) loadPath(m ModelSpec) string {
+	if _, artifact, ok := s.cfg.Verifier.Verified(m.ID); ok {
+		return artifact
+	}
+	return m.Path
 }
 
 // silencingArgs are the launch flags every spawned engine carries,

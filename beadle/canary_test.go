@@ -100,8 +100,11 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 
 	// The stack, e2e's shape with canary wiring: the mock engine
 	// answers with the completion marker, and the dialer
-	// authenticates from the state dir's stored identity.
-	h := hub.New(hub.Config{Tokens: map[string]string{canaryNodeID: canaryToken}})
+	// authenticates from the state dir's stored identity. The
+	// catalog loop is in the stack too (#43): the gates read the
+	// signed manifest like production's do.
+	cl := newCatalogLoop(t, canaryModel)
+	h := hub.New(hub.Config{Tokens: map[string]string{canaryNodeID: canaryToken}, Catalog: cl.Hub})
 	r := relay.New(relay.Config{Hub: h})
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
@@ -125,7 +128,8 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		Identity:       canaryIdentity,
 		URL:            engineS.URL,
 		Models:         []engine.ModelSpec{{ID: canaryModel, Parallel: 2}},
-		GPUProbe:       gpu.OS, // main's wiring shape (#21)
+		GPUProbe:       gpu.OS,   // main's wiring shape (#21)
+		Verifier:       cl.Store, // the gates read the signed manifest (#43)
 		HealthInterval: 10 * time.Millisecond,
 		BenchInterval:  time.Hour,
 		Log:            beadleLog,
@@ -137,6 +141,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		Daemon:      protocol.DaemonReport{Name: "beadle", Version: "canary", Engine: canaryIdentity, OS: "linux"},
 		Capacity:    sup.Capacity,
 		Jobs:        runner.Run,
+		Catalog:     cl.Store.SetCatalog,
 		MinBackoff:  5 * time.Millisecond,
 		MaxBackoff:  20 * time.Millisecond,
 		Jitter:      identity(),

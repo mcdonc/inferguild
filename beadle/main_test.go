@@ -62,9 +62,13 @@ func TestEndToEndWiring(t *testing.T) {
 	t.Cleanup(mockSrv.Close)
 
 	hubLog := &syncBuffer{}
+	// The catalog loop (#43): the gates read the signed manifest like
+	// production's do.
+	cl := newCatalogLoop(t, "mock-8b-q4")
 	h := hub.New(hub.Config{
-		Tokens: map[string]string{"n_e2e": "ntok_e2e"},
-		Log:    slog.New(slog.NewTextHandler(hubLog, nil)),
+		Tokens:  map[string]string{"n_e2e": "ntok_e2e"},
+		Catalog: cl.Hub,
+		Log:     slog.New(slog.NewTextHandler(hubLog, nil)),
 	})
 	hubSrv := httptest.NewServer(h.Handler())
 	t.Cleanup(func() {
@@ -76,7 +80,8 @@ func TestEndToEndWiring(t *testing.T) {
 		Identity:       e2eIdentity,
 		URL:            mockSrv.URL,
 		Models:         []engine.ModelSpec{{ID: "mock-8b-q4", Parallel: 2}},
-		GPUProbe:       gpu.OS, // main's wiring: the probe seam is installed, not defaulted
+		GPUProbe:       gpu.OS,   // main's wiring: the probe seam is installed, not defaulted
+		Verifier:       cl.Store, // the gates read the signed manifest (#43)
 		HealthInterval: 20 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
 		RequestTimeout: 2 * time.Second,
@@ -87,6 +92,7 @@ func TestEndToEndWiring(t *testing.T) {
 		Token:    "ntok_e2e",
 		Daemon:   daemonReport(e2eIdentity),
 		Capacity: sup.Capacity,
+		Catalog:  cl.Store.SetCatalog,
 	})
 	go func() {
 		for range sup.Changes() {

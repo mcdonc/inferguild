@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # catalog lane — the catalog's end-to-end story against the real
 # binaries: keygen, boot with -catalog/-catalog-key, catalog.update
-# on connect, a chat request billed at the manifest price, and a
-# catalog edit republished without a restart.
+# on connect, the beadle's verify-before-load (signature against
+# the pinned public half, shard hashed against the manifest), a
+# chat request billed at the manifest price, and a catalog edit
+# republished without a restart.
 set -euo pipefail
 tmp=$(mktemp -d)
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,8 +28,11 @@ fi
 cp dev/catalog.json "$tmp/catalog.json"
 "$tmp/mockengine" -addr 127.0.0.1:8098 -model mock-8b-q4 -parallel 2 -token-delay 25ms &>"$tmp/mockengine.log" &
 me=$!
+# The beadle's lane stub (#43): the local source stands in for the
+# manifest-URL download — the fixture weights, hashed against the
+# catalog, before the model may load or advertise.
 cat >"$tmp/engine.json" <<EOF
-{"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "models": [{"id": "mock-8b-q4", "parallel": 2}]}
+{"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "models": [{"id": "mock-8b-q4", "parallel": 2, "source": "dev/weights/mock-8b-q4.gguf"}]}
 EOF
 "$tmp/guildhall" -addr 127.0.0.1:8099 -tokens dev/tokens.json \
   -ledger "$tmp/ledger.db" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &
@@ -35,16 +40,18 @@ gh=$!
 for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; sleep 0.1; done
 grep -q "catalog open: .* (version 1, 1 models" "$tmp/guildhall.log" || { echo "FAIL: no catalog-open line"; cat "$tmp/guildhall.log"; exit 1; }
 
-# 3. the beadle connects; its log carries the catalog arrival (the
-# guildhall's registry view carries the node).
+# 3. the beadle connects, verifies the catalog's signature against
+# the pinned public half, hashes the source file against the
+# manifest, and only then loads and advertises (the guildhall's
+# registry view carries the node).
 "$tmp/beadle" -guildhall ws://127.0.0.1:8099/node -node n_dev_1 -tokens dev/tokens.json \
-  -engine "$tmp/engine.json" &>"$tmp/beadle.log" &
+  -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" &>"$tmp/beadle.log" &
 bd=$!
 for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/beadle.log" && break; sleep 0.1; done
 grep -q "guildhall connected" "$tmp/beadle.log" || { echo "FAIL: beadle never connected"; cat "$tmp/beadle.log" "$tmp/guildhall.log"; exit 1; }
 grep -q "node connected" "$tmp/guildhall.log" || { echo "FAIL: node never registered"; cat "$tmp/guildhall.log"; exit 1; }
-grep -q "catalog update received" "$tmp/beadle.log" \
-  || { echo "FAIL: beadle never received catalog.update"; cat "$tmp/beadle.log"; exit 1; }
+grep -q "catalog accepted" "$tmp/beadle.log" \
+  || { echo "FAIL: beadle never accepted the catalog"; cat "$tmp/beadle.log"; exit 1; }
 
 # 4. a chat request through the whole stack: served, metered, and
 # posted at the manifest's in/out halves (1/2 groats per K).

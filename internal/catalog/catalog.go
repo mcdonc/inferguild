@@ -239,6 +239,33 @@ func parsePrivateKey(path string, b []byte) (ed25519.PrivateKey, error) {
 	return ed, nil
 }
 
+// LoadPublicKey reads the guild key's public half: an ed25519
+// public key in PKIX PEM — the half GenerateKey prints and the
+// founder pins where members verify. This is the beadle's half of
+// the trust root (the verify-before-load issue): a node that pins
+// this file refuses every catalog the matching private key did not
+// sign. Mode is not checked — a public key is not a secret; it may
+// sit world-readable where the token files may not.
+func LoadPublicKey(path string) (ed25519.PublicKey, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+	}
+	blk, _ := pem.Decode(b)
+	if blk == nil || blk.Type != "PUBLIC KEY" {
+		return nil, fmt.Errorf("catalog: key %s is not a PEM PUBLIC KEY (the half 'guildhall catalog keygen' prints)", path)
+	}
+	k, err := x509.ParsePKIXPublicKey(blk.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+	}
+	ed, ok := k.(ed25519.PublicKey)
+	if !ok {
+		return nil, fmt.Errorf("catalog: key %s holds a %T key, want ed25519", path, k)
+	}
+	return ed, nil
+}
+
 // GenerateKey mints a fresh guild signing key: the private half at
 // path (PKCS#8 PEM, created exclusively at 0600), the public half
 // returned as PEM — the founder pins the public key where members

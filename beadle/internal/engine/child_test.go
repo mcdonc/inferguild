@@ -138,6 +138,7 @@ func spawnConfig(model engine.ModelSpec) engine.Config {
 		Command:           childCommand(),
 		Models:            []engine.ModelSpec{model},
 		GPUProbe:          testProbe,
+		Verifier:          newStubVerifier(model.ID), // the gate is required; the stub vouches for the test model
 		HealthInterval:    15 * time.Millisecond,
 		BenchInterval:     10 * time.Second,
 		RestartMinBackoff: 10 * time.Millisecond,

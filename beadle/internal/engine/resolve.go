@@ -11,6 +11,19 @@ package engine
 // The job runner is the caller (beadle/internal/jobs): it resolves
 // each job.start's model to the engine that serves it.
 func (s *Supervisor) EngineURL(model string) (string, bool) {
+	// The verification gate (#43, §4): no guild-routed job reaches an
+	// engine for a model the signed catalog does not vouch for — the
+	// resolution gate is the last one behind the advertisement and
+	// the spawn, and the one that matters if a catalog update refuses
+	// a model that is still loaded (its process stays until a pause
+	// or shutdown — dynamic unload is phase 1 — but it serves no new
+	// guild traffic).
+	if s.cfg.Verifier == nil {
+		return "", false // fail-closed: no verifier, no service (Run's validate refuses this config; the defensive floor)
+	}
+	if _, _, ok := s.cfg.Verifier.Verified(model); !ok {
+		return "", false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, ep := range s.endpoints {

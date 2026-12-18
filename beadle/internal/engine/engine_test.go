@@ -67,6 +67,7 @@ func urlConfig(url string) engine.Config {
 		URL:            url,
 		Models:         []engine.ModelSpec{{ID: testModel, Parallel: 2}},
 		GPUProbe:       testProbe,
+		Verifier:       newStubVerifier(testModel), // the gate is required; the stub vouches for the test model
 		HealthInterval: 15 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
 		RequestTimeout: 2 * time.Second,
@@ -152,8 +153,8 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	if c.Queue.Depth != 0 || len(c.Tiers) != 1 || c.Tiers[0] != "open" {
 		t.Errorf("queue/tiers = %+v/%v, want 0/[open]", c.Queue, c.Tiers)
 	}
-	if c.Models[0].Digest != "" {
-		t.Errorf("digest = %q, want empty until the catalog subissue", c.Models[0].Digest)
+	if digest := c.Models[0].Digest; digest == "" {
+		t.Errorf("digest = %q, want the verified manifest digest (#43)", digest)
 	}
 	if err := stop(); err != nil && err != context.Canceled {
 		t.Errorf("Run returned %v, want context.Canceled", err)
@@ -299,16 +300,19 @@ func TestConfigErrors(t *testing.T) {
 		Command:  []string{"/bin/llama-server"},
 		Models:   []engine.ModelSpec{{ID: "m", Path: "/m.gguf", Port: 8101, Parallel: 1}},
 		GPUProbe: testProbe,
+		Verifier: newStubVerifier("m"),
 	}
 	url := engine.Config{
 		Identity: "x",
 		URL:      "http://127.0.0.1:1",
 		Models:   []engine.ModelSpec{{ID: "m", Parallel: 1}},
 		GPUProbe: testProbe,
+		Verifier: newStubVerifier("m"),
 	}
 	for name, mutate := range map[string]func(*engine.Config){
 		"no identity":             func(c *engine.Config) { c.Identity = "" },
 		"no gpu probe":            func(c *engine.Config) { c.GPUProbe = nil },
+		"no verifier":             func(c *engine.Config) { c.Verifier = nil },
 		"neither url nor command": func(c *engine.Config) { c.URL, c.Command = "", nil },
 		"url and command both":    func(c *engine.Config) { c.URL, c.Command = "http://x", []string{"bin"} },
 		"no models":               func(c *engine.Config) { c.Models = nil },

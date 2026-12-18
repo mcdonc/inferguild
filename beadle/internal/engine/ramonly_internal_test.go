@@ -17,7 +17,8 @@ func TestValidateRefusesDiskWriteFlags(t *testing.T) {
 		return Config{
 			Identity: "mock-engine b0",
 			Command:  []string{"/path/llama-server", "--host", "127.0.0.1"},
-			GPUProbe: gpu.OS, // required since #21; the label is not this test's concern
+			GPUProbe: gpu.OS,     // required since #21; the label is not this test's concern
+			Verifier: stubGate{}, // required since #43; the gate is not this test's concern
 			Models: []ModelSpec{{
 				ID: "mock-8b-q4", Path: "mock-8b-q4.gguf", Port: 8081, Parallel: 2,
 			}},

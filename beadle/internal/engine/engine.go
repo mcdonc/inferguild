@@ -83,19 +83,51 @@ const benchTokens = 50
 // does not matter, only that the engine generates it.
 const benchPrompt = "Say nothing but 'bench'."
 
+// Verifier is the catalog-verification gate (#43, PROTOCOL.md §4):
+// the beadle's half of the trust boundary. Every path that would
+// load, advertise, or serve a model consults it, and every answer
+// is fail-closed — an unverified model is never advertised, never
+// spawned, never resolvable for a job, whatever the engine's own
+// health says. verify.Store implements it; the interface is local
+// so this package keeps no import of the verifier (the same shape
+// as hub.Catalog).
+type Verifier interface {
+	// Verified reports model's verification: the manifest digest the
+	// advertisement carries (§3's models[].digest) and the weights
+	// path the child loads. Pure cache read — the heartbeat calls it
+	// every few seconds, and hashing is once per download.
+	Verified(model string) (digest, artifact string, ok bool)
+
+	// Generation is the current verification generation; Wait blocks
+	// until it passes gen or ctx ends. The probe loop and the parked
+	// children wait here, so a catalog arriving mid-run flips the
+	// advertisement and the spawn set without a restart.
+	Generation() uint64
+	Wait(ctx context.Context, gen uint64) bool
+}
+
 // ModelSpec is one model the beadle is configured to serve. Phase 0
 // is static: the list comes from config, chosen at install (DESIGN:
-// "Who decides what loads"); the catalog subissue inserts
-// verify-before-load ahead of the spawn and the digest into the
-// advertisement. In URL mode only ID and Parallel are used; Path,
-// Port, and Args belong to spawn mode, where one child process
-// serves exactly this model.
+// "Who decides what loads"). Config is where the model is allowed
+// to live — not what loads: the verifier's manifest names the exact
+// artifact, and the child loads the verified shard beside Path,
+// never Path blind (#43). In URL mode only ID and Parallel are
+// used; Path, Port, and Args belong to spawn mode, where one child
+// process serves exactly this model.
 type ModelSpec struct {
 	ID       string   `json:"id"`       // capacity models[].id
-	Path     string   `json:"path"`     // weights file, passed to the child as -m
+	Path     string   `json:"path"`     // spawn mode: anchors the weights dir; the verified shard beside it is what -m loads
 	Port     int      `json:"port"`     // the child's 127.0.0.1 listen port
 	Parallel int      `json:"parallel"` // --parallel slots (also the slots_free fallback)
 	Args     []string `json:"args"`     // extra engine flags (context size, …)
+
+	// Source is the external-engine lane's local weights file — the
+	// fetch stub (#43): the mock engine serves no weights, so dev
+	// hands the verifier a real local file to hash in place of a
+	// manifest-URL download. Ignored in spawn mode (which fetches
+	// from the manifest url); main refuses the mix-up at config
+	// load.
+	Source string `json:"source"`
 }
 
 // Config tunes a Supervisor. Every timing is injectable so tests
@@ -137,6 +169,15 @@ type Config struct {
 	// node, and §3 says a unified node MUST send the field. The
 	// same rule the dialer applies to a missing Capacity source.
 	GPUProbe gpu.Probe
+
+	// Verifier is the catalog gate (#43): no model loads, advertises,
+	// or resolves for a job without a passing check against the
+	// signed manifest. Required (Run's validate rejects its absence)
+	// for the same fail-closed reason the probe is: a supervisor
+	// wired without its trust boundary would advertise whatever
+	// config named — the exact unverified-local-file path §4
+	// refuses. main installs verify.Store; tests install a stub.
+	Verifier Verifier
 
 	HealthInterval    time.Duration // between health probes; default 5s
 	BenchInterval     time.Duration // between self-benchmarks; default 10m
@@ -245,6 +286,9 @@ func (c *Config) validate() error {
 	}
 	if c.GPUProbe == nil {
 		return errors.New("engine: no GPU probe configured (§3: the gpu object is required, and only the probe knows the memory model)")
+	}
+	if c.Verifier == nil {
+		return errors.New("engine: no verifier configured (§4: a model without catalog verification never loads, advertises, or serves)")
 	}
 	if c.URL == "" && len(c.Command) == 0 {
 		return errors.New("engine: neither url nor command configured")
@@ -438,6 +482,12 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	if s.cfg.URL == "" {
 		s.startChildren(ctx)
 	}
+	// The verifier's watch (#43): children spawn only when their
+	// model verifies, and the first verified catalog usually arrives
+	// after Run started — the watch re-probes on every verification
+	// move so the advertisement flips within moments of the catalog,
+	// not on the next health tick.
+	go s.watchVerify(ctx)
 
 	s.probe(ctx) // immediate first probe; the startup benchmark rides it
 	healthT := time.NewTicker(s.cfg.HealthInterval)
@@ -459,6 +509,19 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		case <-probeT.C:
 			go s.probeContention(ctx)
 		}
+	}
+}
+
+// watchVerify re-probes on every verification move (#43): a catalog
+// landing (or a model losing verification) changes the verified
+// set, and the next probe is what turns that into advertisement
+// content. Parked children hold their own Wait — the verifier's
+// broadcast wakes them directly; nothing here pokes them.
+func (s *Supervisor) watchVerify(ctx context.Context) {
+	gen := s.cfg.Verifier.Generation()
+	for s.cfg.Verifier.Wait(ctx, gen) {
+		gen = s.cfg.Verifier.Generation()
+		s.probe(ctx)
 	}
 }
 
@@ -505,13 +568,7 @@ func (s *Supervisor) probe(ctx context.Context) {
 		if device == (gpu.Device{}) && dev != (gpu.Device{}) {
 			device = dev
 		}
-		for _, m := range ep.models {
-			slots := m.Parallel // fallback: no /slots answer, no jobs yet
-			if free >= 0 {
-				slots = free
-			}
-			models = append(models, protocol.ModelSlot{ID: m.ID, SlotsFree: slots})
-		}
+		models = append(models, s.verifiedSlots(free, ep.models)...)
 	}
 	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
 
@@ -531,6 +588,14 @@ func (s *Supervisor) probe(ctx context.Context) {
 		s.bench, s.benchOK, s.benchErr = nil, false, ""
 	}
 	changed := !equalModels(s.models, models) || s.device != device
+	// A moved model list invalidates the benchmark too (#43): the
+	// rates measured the verified set as it was — a model that just
+	// verified has no rate, and a model that lost verification has a
+	// rate for a model that may no longer serve. The re-benchmark
+	// trigger below re-proves the fresh set before active returns.
+	if changed && len(problems) == 0 {
+		s.bench, s.benchOK, s.benchErr = nil, false, ""
+	}
 	s.models = models
 	s.device = device
 	s.mu.Unlock()
@@ -542,6 +607,31 @@ func (s *Supervisor) probe(ctx context.Context) {
 		// TryLock inside bench keeps attempts from piling up.
 		go s.benchmark(ctx)
 	}
+}
+
+// verifiedSlots is one endpoint's advertisement models (#43): the
+// configured models the catalog vouches for, each with its manifest
+// digest (§3's models[].digest — the identity of the exact verified
+// artifact in memory) and the free-slot count. The verification
+// gate lives here, at the source: a model the catalog does not
+// vouch for is in no frame at all, so the guildhall cannot route to
+// it — the §3 rule (a model missing from the signed catalog
+// invalidates the whole advertisement) enforced where the frame is
+// built, not downstream where a frame might already have moved.
+func (s *Supervisor) verifiedSlots(free int, ms []ModelSpec) []protocol.ModelSlot {
+	var slots []protocol.ModelSlot
+	for _, m := range ms {
+		digest, _, ok := s.cfg.Verifier.Verified(m.ID)
+		if !ok {
+			continue
+		}
+		n := m.Parallel // fallback: no /slots answer, no jobs yet
+		if free >= 0 {
+			n = free
+		}
+		slots = append(slots, protocol.ModelSlot{ID: m.ID, Digest: digest, SlotsFree: n})
+	}
+	return slots
 }
 
 // probeEndpoint checks one engine URL: /health must answer 200;
@@ -621,6 +711,13 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 	var errs []string
 	for _, ep := range s.endpoints {
 		for _, m := range ep.models {
+			// Refused models are not benchmarked (#43): a 50-token
+			// generation on the member's GPU is real work, and the rate
+			// of a model that may not serve measures nothing the
+			// guildhall may route against.
+			if _, _, ok := s.cfg.Verifier.Verified(m.ID); !ok {
+				continue
+			}
 			rate, err := s.benchmarkModel(ctx, ep.baseURL, m)
 			if err != nil {
 				errs = append(errs, fmt.Sprintf("%s: %v", m.ID, err))
@@ -815,9 +912,9 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 		State: state,
 		GPU:   gpuReport,
 		Bench: bench,
-		// models[].digest stays empty until the catalog subissue
-		// verifies weights; an empty digest reads as unverified,
-		// which today is the truth.
+		// models[].digest is the manifest digest of the exact verified
+		// artifact in memory (§3) — the probe wrote it at the gate, and
+		// only verified models are in the list at all (#43).
 		Models: models,
 		// Queue.depth is stamped by the dialer's session (see the
 		// method doc); the supervisor has no queue of its own.

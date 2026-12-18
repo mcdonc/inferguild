@@ -1,0 +1,104 @@
+package main_test
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/mcdonc/inferguild/beadle/internal/verify"
+	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// catalogLoop is the test stand-in for the founder's half of the
+// trust boundary (#43): a real guild key, a real signed catalog
+// over a real (tiny) weights file, and the store pinned to the
+// public half — the whole chain the beadle's gates read, with none
+// of it faked. The weights are bytes that hash fast; the machinery
+// is the point, not the model.
+type catalogLoop struct {
+	Store   *verify.Store
+	Hub     hub.Catalog // hub.Config.Catalog: the signed snapshot, republished on change by the hub itself
+	Weights string      // the local file the external-engine lane hashes in place of a download
+	Digest  string      // the manifest digest the verified advertisement carries
+}
+
+// staticHubCatalog is the hub-side catalog service stand-in: one
+// signed snapshot, forever.
+type staticHubCatalog struct{ signed catalog.Signed }
+
+func (c staticHubCatalog) Snapshot() (int, protocol.Catalog, string) {
+	return c.signed.Version, c.signed.Catalog, c.signed.Signature
+}
+
+// newCatalogLoop mints the key, writes the weights, signs the
+// catalog, and pre-accepts it in the store — the state a beadle
+// reaches moments after its first catalog.update.
+func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
+	t.Helper()
+
+	dir := t.TempDir()
+	weights := filepath.Join(dir, modelID+".gguf")
+	weightsBytes := []byte("e2e weights — the hash is the verdict, not the bytes")
+	if err := os.WriteFile(weights, weightsBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(weightsBytes)
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubDER, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubPath := filepath.Join(dir, "guild.pub")
+	if err := os.WriteFile(pubPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	entry := protocol.ModelEntry{
+		ID:      modelID,
+		Quant:   "q4_0",
+		Context: 8192,
+		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+		TierMin: "t1",
+		Files: []protocol.ModelFile{{
+			Name:   modelID + ".gguf",
+			SHA256: hex.EncodeToString(sum[:]),
+			Bytes:  int64(len(weightsBytes)),
+			URL:    "https://guildhall.example/w/" + modelID + ".gguf",
+		}},
+	}
+	signed, err := catalog.Sign(catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}}, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := verify.New(verify.Config{
+		KeyPath: pubPath,
+		Build:   0, // the test identities are b0
+		Models:  []verify.ModelLoc{{ID: modelID, Source: weights}},
+		Log:     slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatalf("verify.New: %v", err)
+	}
+	if err := store.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	digest, _, ok := store.Verified(modelID)
+	if !ok {
+		t.Fatal("the fixture catalog did not verify its model")
+	}
+	return &catalogLoop{Store: store, Hub: staticHubCatalog{signed}, Weights: weights, Digest: digest}
+}
