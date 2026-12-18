@@ -60,6 +60,14 @@ func (c staticHubCatalog) Pricing(model string) (protocol.Price, float64, bool) 
 	return protocol.Price{}, 0, false
 }
 
+// Entries answers the models-list seam (#45): the signed snapshot's
+// manifests, copied, in curation order.
+func (c staticHubCatalog) Entries() []protocol.ModelEntry {
+	out := make([]protocol.ModelEntry, len(c.signed.Catalog.Models))
+	copy(out, c.signed.Catalog.Models)
+	return out
+}
+
 // Advertised answers the attestation gate: the advertised digest is
 // the signed manifest's, recomputed live.
 func (c staticHubCatalog) Advertised(model, digest string) bool {
