@@ -1,13 +1,24 @@
 {
-  # The engine-build flake (issue #19). The dev shell stays devenv's
-  # (devenv.yaml/devenv.lock); this flake exists to build the pinned
-  # llama.cpp matrix of nix/engines.nix against its own locked nixpkgs,
-  # in CI and on any maker's machine:
+  # The engine-build flake (issue #19) — and, since #77, the NixOS
+  # deployment flake: the guildhall package and its NixOS module.
+  # The dev shell stays devenv's (devenv.yaml/devenv.lock); this
+  # flake builds the pinned llama.cpp matrix of nix/engines.nix
+  # against its own locked nixpkgs, in CI and on any maker's machine:
   #
   #   nix build .#archive-cpu
   #   nix build .#archive-vulkan
   #   nix build .#archive-cuda12      # large; the CUDA closure is heavy
   #   nix build .#archive-metal       # on an aarch64-darwin machine
+  #
+  # The NixOS half (issue #77): the guildhall package and its module,
+  # declarative install and configuration — the pilot host (#74) is a
+  # single NixOS configuration.
+  #
+  #   nix build .#guildhall
+  #   nixosModules.guildhall   # services.guildhall.enable = true;
+  #
+  # The beadle module joins it under the same flake (#76); the two
+  # modules are independent.
   #
   # Go code never needs this flake: `go build ./...` is Nix-free.
   description = "inferguild engine builds — the pinned llama.cpp matrix (nix/engines.nix)";
@@ -40,9 +51,35 @@
     {
       inherit pin;
 
+      # The guildhall NixOS module (issue #77). System-independent:
+      # a module attrset, evaluated wherever the consumer's NixOS
+      # configuration is evaluated. The module's default package
+      # builds through the consumer's nixpkgs; a consumer wanting
+      # the git-stamped build sets
+      # services.guildhall.package to the packages output below.
+      nixosModules.guildhall = import ./nix/module-guildhall.nix;
+
+      # The module's eval-level check: a test configuration rendered
+      # and asserted at evaluation time — the unit, its flags, its
+      # hardening. `nix flake check` runs it.
+      checks = forAllSystems (system:
+        let pkgs = pkgsFor system; in
+        {
+          guildhall-module = pkgs.callPackage ./nix/check-module.nix {
+            inherit self nixpkgs system;
+          };
+        });
+
       packages = forAllSystems (system:
         let engines = enginesFor system; in
         {
+          # The guildhall package (issue #77), stamped with the git
+          # rev. The NixOS module's default build stamps "unstable"
+          # instead — override services.guildhall.package with this
+          # output for the stamped one.
+          guildhall = (pkgsFor system).callPackage ./nix/guildhall.nix {
+            version = self.shortRev or self.dirtyShortRev or "unknown";
+          };
           # The pinned tiny GGUF the lane's startup smokes load.
           smoke-model = engines.smokeModel;
           # The pinned Go toolchain (this flake's own nixpkgs), for

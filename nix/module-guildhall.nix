@@ -1,0 +1,459 @@
+# The guildhall NixOS module (issue #77): declarative install and
+# configuration of the guildhall — the OpenAI-compatible surface, the
+# mutual-credit ledger, and the release channel (#53, #54, #56).
+#
+# A minimal deployment:
+#
+#   services.guildhall = {
+#     enable = true;
+#     listenAddress = "0.0.0.0:443";
+#     openFirewall = true;
+#     tlsCertFile = "/etc/guildhall/fullchain.pem";
+#     tlsKeyFile = "/etc/guildhall/key.pem";
+#     catalogFile = "/etc/guildhall/catalog.json";
+#     catalogKeyFile = "/etc/guildhall/catalog-key.pem";
+#     releaseDir = "/srv/inferguild-release";
+#   };
+#
+# Secret files (member keys, the catalog key) are paths the operator
+# provisions — owned by the service user, mode 0600. Files from a
+# secret manager (sops-nix, agenix) work for those: the server only
+# reads them. The tokens store is different: link.granted mints into
+# it at runtime, so it is state, not a provisioned secret — it stays
+# inside the state dir. Member keys are minted with the packaged CLI:
+#
+#   guildhall key issue --member alice --keys /var/lib/guildhall/member-keys.json
+#
+# The beadle module (#76) joins this one under the same flake; the
+# two are independent — enabling one never requires the other.
+{ config
+, lib
+, pkgs
+, ...
+}:
+
+let
+  cfg = config.services.guildhall;
+
+  # Quote a systemd ExecStart argument when it holds anything outside
+  # the unambiguous set. ExecStart is argv, not a shell line, but
+  # specifier expansion applies inside quotes too (%X specifiers and
+  # ${VAR}), so % and $ are doubled along with escaping backslash and
+  # double quote.
+  escapeExecArg =
+    s:
+    if builtins.match "[[:alnum:]@:_.+/:=-]*" s != null then s
+    else
+      "\""
+      + lib.replaceStrings [ "\\" "\"" "%" "$" ] [ "\\\\" "\\\"" "%%" "$$" ] s
+      + "\"";
+
+  # The listen port, for the openFirewall option. The last
+  # colon-separated segment of the address: "0.0.0.0:443", ":443",
+  # and "[::1]:443" all resolve to 443.
+  port = lib.toInt (lib.last (lib.splitString ":" cfg.listenAddress));
+
+  # The backup dir lives inside the state dir by default; an
+  # override outside it needs its own writable path (systemd
+  # ProtectSystem=strict makes everything else read-only).
+  backupDir = toString cfg.backup.dir;
+  backupDirOutside = !lib.hasPrefix (toString cfg.dataDir + "/") backupDir;
+
+  # The member-keys store the module seeds when it is the default
+  # one inside the state dir (the guildhall refuses to boot without
+  # it when auth is on). An operator-set path is the operator's
+  # file — the module never writes there.
+  memberKeysDefault = toString (cfg.dataDir + "/member-keys.json");
+  memberKeysSeeded = cfg.memberKeysFile == null || toString cfg.memberKeysFile == memberKeysDefault;
+  tokensDefault = toString (cfg.dataDir + "/tokens.json");
+  tokensSeeded = toString cfg.tokensFile == tokensDefault;
+
+  # The guildhall's whole configuration is its flag line — the module
+  # renders the command from the options above. systemd ExecStart is
+  # argv, not a shell line; escapeExecArg quotes an argument only
+  # when the value needs it, so paths with spaces still arrive
+  # whole.
+  memberKeysPath =
+    if cfg.memberKeysFile != null then toString cfg.memberKeysFile else toString (cfg.dataDir + "/member-keys.json");
+
+  args = lib.concatStringsSep " \\\n    " (
+    [
+      "-addr ${escapeExecArg cfg.listenAddress}"
+      "-ledger ${escapeExecArg (toString cfg.dataDir + "/ledger.db")}"
+      "-tokens ${escapeExecArg (toString cfg.tokensFile)}"
+    ]
+    ++ lib.optionals (cfg.memberKeysFile != null || cfg.auth) [
+      "-member-keys ${escapeExecArg memberKeysPath}"
+    ]
+    ++ lib.optional (!cfg.auth) "-auth=false"
+    ++ lib.optionals (cfg.tlsCertFile != null) [
+      "-tls-cert ${escapeExecArg (toString cfg.tlsCertFile)}"
+      "-tls-key ${escapeExecArg (toString cfg.tlsKeyFile)}"
+    ]
+    ++ lib.optionals (cfg.catalogFile != null) [
+      "-catalog ${escapeExecArg (toString cfg.catalogFile)}"
+    ]
+    ++ lib.optionals (cfg.catalogKeyFile != null) [
+      "-catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
+    ]
+    ++ lib.optional (cfg.releaseDir != null) "-release-dir ${escapeExecArg (toString cfg.releaseDir)}"
+    ++ lib.optional (cfg.linkBase != null) "-link-base ${escapeExecArg cfg.linkBase}"
+    ++ lib.optionals cfg.backup.enable [
+      "-backup-dir ${escapeExecArg backupDir}"
+      "-backup-interval ${escapeExecArg cfg.backup.interval}"
+      "-backup-keep ${toString cfg.backup.keep}"
+    ]
+    ++ [
+      "-rate ${toString cfg.rate}"
+      "-floor ${toString cfg.floor}"
+      "-max-tokens ${toString cfg.maxTokens}"
+      "-max-tok-s ${toString cfg.maxTokS}"
+    ]
+  );
+in
+{
+  options.services.guildhall = {
+    enable = lib.mkEnableOption "the guildhall — inferguild's OpenAI-compatible surface, ledger, and release channel";
+
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.callPackage ./guildhall.nix { };
+      defaultText = lib.literalExpression "pkgs.callPackage ./guildhall.nix { }";
+      description = ''
+        The guildhall package to run. Override with the flake's own
+        output to get the git-stamped build:
+        `inputs.inferguild.packages.''${pkgs.system}.guildhall`.
+      '';
+    };
+
+    dataDir = lib.mkOption {
+      type = lib.types.path;
+      default = "/var/lib/guildhall";
+      description = ''
+        The guildhall's state directory: the ledger store, the default
+        member-keys and tokens stores, and the default backup dir.
+        Created and owned by the service user.
+      '';
+    };
+
+    user = lib.mkOption {
+      type = lib.types.str;
+      default = "guildhall";
+      description = "The unprivileged system user the guildhall runs as.";
+    };
+
+    group = lib.mkOption {
+      type = lib.types.str;
+      default = "guildhall";
+      description = "The group of the service user.";
+    };
+
+    listenAddress = lib.mkOption {
+      type = lib.types.str;
+      default = "127.0.0.1:8080";
+      description = ''
+        The listen address (`host:port`). Behind a fronting TLS proxy,
+        loopback on a plain port is the shape; a direct TLS listener
+        needs the cert and key pair below.
+      '';
+    };
+
+    openFirewall = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Open the listen port in the firewall. Only useful with a publicly bound listenAddress.";
+    };
+
+    auth = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Member-key auth on the OpenAI surface (#53). The dev loop's
+        `-auth=false` — a guildhall that answers unauthenticated
+        requests — has no place in a NixOS service; set this false
+        only for throwaway test instances.
+      '';
+    };
+
+    tokensFile = lib.mkOption {
+      type = lib.types.path;
+      default = cfg.dataDir + "/tokens.json";
+      defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/tokens.json";
+      description = ''
+        The node-token store the device flow mints into (PROTOCOL
+        §2). This is state, not a provisioned secret: the server
+        mints into it at runtime (link.granted), so it must stay
+        inside dataDir (asserted) — a secret-manager-rendered file
+        can never work here. The default store is seeded empty by
+        the module.
+      '';
+    };
+
+    memberKeysFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = cfg.dataDir + "/member-keys.json";
+      defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/member-keys.json";
+      description = ''
+        The member-keys store — key hashes only, never the keys.
+        The default store inside dataDir is seeded empty by the
+        module; mint keys into it with `guildhall key issue`. An
+        operator-set path must exist before boot. Set to `null`
+        together with `auth = false` for a guildhall with no member
+        keys at all.
+      '';
+    };
+
+    tlsCertFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "The TLS certificate chain (PEM). Set both this and tlsKeyFile for a direct https/wss listener; an ACME fronting proxy is the other road (#53).";
+    };
+
+    tlsKeyFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = "The TLS private key (PEM). Must be set together with tlsCertFile.";
+    };
+
+    catalogFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        The founder-curated catalog (JSON, PROTOCOL §4) — the Book of
+        Rates the guildhall signs and publishes as catalog.update.
+        Requires catalogKeyFile. The deployed catalog lives in
+        deploy/catalog.json.
+      '';
+    };
+
+    catalogKeyFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        The guild's ed25519 signing key (PKCS#8 PEM, 0600) — signs
+        the catalog and verifies the release set (#42, #54). Mint one
+        with `guildhall catalog keygen`. Valid without a catalogFile
+        (the release channel needs it too); with neither set, the
+        flag is inert.
+      '';
+    };
+
+    releaseDir = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        The CI-staged release dir — beadle and engine bundles, the
+        signed SHA256SUMS, the staged public key (#54). Serves
+        /beadle.sh and /release/&#60;file&#62;. Requires
+        catalogKeyFile.
+      '';
+    };
+
+    linkBase = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        The base URL link approvals carry (`link.pending`). Default:
+        the guildhall's own (`http://&#60;addr&#62;`). Set it to the
+        public https URL members can reach.
+      '';
+    };
+
+    rate = lib.mkOption {
+      type = lib.types.int;
+      default = 1;
+      description = "Groats per 1,000 tokens — the default rate for models without a catalog entry (0: the guild is free).";
+    };
+
+    floor = lib.mkOption {
+      type = lib.types.int;
+      default = -100;
+      description = "The spend-into-debt floor for members without a floors row (#34). Zero or negative.";
+    };
+
+    maxTokens = lib.mkOption {
+      type = lib.types.int;
+      default = 2048;
+      description = "The worst-case token count a request without max_tokens is priced at in the floor check.";
+    };
+
+    maxTokS = lib.mkOption {
+      type = lib.types.float;
+      default = 1.0e6;
+      description = "The throughput-plausibility ceiling for models without a catalog entry (#36); a model with a manifest entry is banded by its tier instead.";
+    };
+
+    backup = {
+      enable = lib.mkEnableOption "nightly ledger snapshots (the guildhall's own VACUUM INTO — a consistent copy under live writes, #56)" // {
+        default = true;
+      };
+
+      dir = lib.mkOption {
+        type = lib.types.path;
+        default = cfg.dataDir + "/backups";
+        defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/backups";
+        description = "The snapshot directory. The guildhall snapshots itself — no separate timer, one less moving part.";
+      };
+
+      interval = lib.mkOption {
+        type = lib.types.str;
+        default = "24h";
+        description = "Time between snapshots (a Go duration). The floor is one minute.";
+      };
+
+      keep = lib.mkOption {
+        type = lib.types.int;
+        default = 14;
+        description = "Snapshots kept; older ones are pruned after each snapshot. The newest always survives.";
+      };
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = (cfg.tlsCertFile != null) == (cfg.tlsKeyFile != null);
+        message = "services.guildhall: tlsCertFile and tlsKeyFile name the pair — set both or neither.";
+      }
+      {
+        assertion = cfg.catalogFile != null -> cfg.catalogKeyFile != null;
+        message = "services.guildhall: catalogFile requires catalogKeyFile — the founder curates the file, the key signs it.";
+      }
+      {
+        assertion = cfg.releaseDir != null -> cfg.catalogKeyFile != null;
+        message = "services.guildhall: releaseDir requires catalogKeyFile — the same guild key that signs the catalog must have signed the release set.";
+      }
+      {
+        assertion = lib.hasPrefix (toString cfg.dataDir + "/") (toString cfg.tokensFile) && !lib.hasInfix "/.." (toString cfg.tokensFile);
+        message = ''
+          services.guildhall: tokensFile must live inside dataDir (${toString cfg.dataDir}) — it is state, not a provisioned secret: link.granted mints into it at runtime, and ProtectSystem=strict leaves everything outside the state dir read-only.
+        '';
+      }
+      {
+        assertion = cfg.rate >= 0;
+        message = "services.guildhall: rate must not be negative — the guildhall refuses to boot.";
+      }
+      {
+        assertion = cfg.floor <= 0;
+        message = "services.guildhall: floor must be zero or negative (spend-into-debt) — the guildhall refuses to boot.";
+      }
+      {
+        assertion = cfg.maxTokens > 0;
+        message = "services.guildhall: maxTokens must be positive — the guildhall refuses to boot.";
+      }
+      {
+        assertion = cfg.maxTokS >= 0;
+        message = "services.guildhall: maxTokS must not be negative (0: unjudged) — the guildhall refuses to boot.";
+      }
+      {
+        assertion = cfg.backup.enable -> cfg.backup.keep >= 1;
+        message = "services.guildhall: backup.keep must be at least one — retention never deletes the only copy.";
+      }
+      {
+        assertion = cfg.backup.enable -> builtins.match "([[:digit:]]+(\\.[[:digit:]]+)?(ns|us|ms|s|m|h))+" cfg.backup.interval != null;
+        message = ''services.guildhall: backup.interval must be a Go duration with units ("24h", "1.5h", "30m") — a unit-less or unparseable string exits 2 at boot, and so does any value under the server's one-minute floor.'';
+      }
+    ];
+
+    users.users.${cfg.user} = {
+      isSystemUser = true;
+      group = cfg.group;
+      # Pinned so a host's user churn never strands dataDir ownership
+      # on a shifted uid. 982 sits below the human range; change both
+      # together.
+      uid = 982;
+      description = "inferguild guildhall service user";
+    };
+    users.groups.${cfg.group} = {
+      gid = 982;
+    };
+
+    networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall [ port ];
+
+    systemd.services.guildhall = {
+      description = "inferguild guildhall — the OpenAI surface, the ledger, the release channel";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network.target" ];
+
+      # State the guildhall expects but never creates: the state
+      # dir, the empty member-keys store (auth is on by default and
+      # boot refuses without it — mint the first key into it with
+      # `guildhall key issue`), and the empty tokens store (boot
+      # refuses without it too, and link.granted mints into it, so
+      # the service user owns both). Only the default stores inside
+      # the state dir are seeded; operator-set member-key paths are
+      # the operator's files. The seeding must run as root (install
+      # -o/-g), and NixOS's preStart attr renders WITHOUT the root
+      # prefix — the "+" on ExecStartPre below is what defers the
+      # privilege drop until after the seeding.
+
+      serviceConfig = {
+        ExecStartPre = [
+          "+${
+            pkgs.writeShellScript "guildhall-prestart" ''
+              set -eu
+              install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg (toString cfg.dataDir)}
+              # Create when missing, then own and lock regardless: a
+              # stray root run or a restored backup must not leave a
+              # store unwritable for the service user (tokens are
+              # minted into at runtime). A read-only bind mount parked
+              # at a default store path fails here loudly — put
+              # provisioned files on memberKeysFile instead.
+              seed() {
+                [ -e "$1" ] || printf '{}' > "$1"
+                chown ${lib.escapeShellArg cfg.user}:${lib.escapeShellArg cfg.group} "$1"
+                chmod 0600 "$1"
+              }
+              ${lib.optionalString tokensSeeded "seed ${lib.escapeShellArg tokensDefault}"}
+              ${lib.optionalString ((cfg.memberKeysFile != null || cfg.auth) && memberKeysSeeded) "seed ${lib.escapeShellArg memberKeysDefault}"}
+              ${lib.optionalString (backupDirOutside && cfg.backup.enable) ''
+                install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg backupDir}
+              ''}
+            ''
+          }"
+        ];
+        Type = "simple";
+        ExecStart = "${cfg.package}/bin/guildhall \\\n    ${args}";
+        User = cfg.user;
+        Group = cfg.group;
+        Restart = "on-failure";
+        RestartSec = 5;
+        UMask = "0077";
+
+        # The #72 unit's hardening, carried over: the guildhall is a
+        # network server holding the guild's ledger — its writable
+        # footprint is the state dir alone, everything else
+        # read-only or hidden.
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        LockPersonality = true;
+        RestrictSUIDSGID = true;
+        RestrictRealtime = true;
+        CapabilityBoundingSet = [ "" ];
+        SystemCallArchitectures = "native";
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_UNIX"
+        ];
+        ReadWritePaths =
+          [ (toString cfg.dataDir) ]
+          ++ lib.optional (backupDirOutside && cfg.backup.enable) backupDir;
+      };
+    };
+
+    # The operator's CLI on PATH — key minting (`guildhall key
+    # issue`), the catalog key (`guildhall catalog keygen`), and the
+    # link approval (`guildhall link approve`).
+    environment.systemPackages = [ cfg.package ];
+  };
+}
