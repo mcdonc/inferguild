@@ -361,7 +361,7 @@ func (s *Supervisor) baselineFor(baseURL string) *ttft {
 // resets reloadTried).
 func (s *Supervisor) maybeReloadAttempt() {
 	paused, auto := s.pausedState()
-	if !paused || !auto || s.cfg.URL != "" {
+	if !paused || !auto || s.cfg.attach() {
 		return // not an auto-paused spawn-mode node
 	}
 	s.mu.Lock()
@@ -386,7 +386,7 @@ func (s *Supervisor) maybeReloadAttempt() {
 // the advertisement, and the next attempt waits the interval. The
 // authority's state does not move — it was already auto-paused.
 func (s *Supervisor) parkReloadAttempt() {
-	if s.cfg.URL != "" {
+	if s.cfg.attach() {
 		return // the external engine is not ours to park
 	}
 	s.mu.Lock()

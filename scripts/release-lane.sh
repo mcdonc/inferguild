@@ -165,12 +165,13 @@ test ! -e "$att/var/lib/inferguild/engines" || fail "attach mode installed a bun
 jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and (.models | length) == 1 and .models[0].id == "qwen3-32b" and ((.command // []) | length) == 0' \
   "$att/var/lib/inferguild/engine.json" > /dev/null \
   || fail "the attach engine config is wrong: $(cat "$att/var/lib/inferguild/engine.json")"
-echo "release-lane: attach mode refuses a second model (the URL-mode cap, #81)" >&2
-if BEADLE_INSTALL_ROOT="$tmp/root-attach2" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
-    --model qwen3-32b --model gpt-oss-20b "http://$addr" &> "$tmp/attach-cap.log"; then
-  fail "the installer accepted two --model flags"
-fi
-grep -q "exactly one model" "$tmp/attach-cap.log" || fail "the cap refusal did not name the cap: $(cat "$tmp/attach-cap.log")"
+echo "release-lane: attach mode takes several models behind the one URL (the map, #81)" >&2
+BEADLE_INSTALL_ROOT="$tmp/root-attach2" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
+  --model qwen3-32b --model gpt-oss-20b "http://$addr" &> "$tmp/attach-map.log" \
+  || fail "the multi-model attach install failed: $(cat "$tmp/attach-map.log")"
+jq -e '.url == "http://127.0.0.1:8000" and (.models | length) == 2 and .models[0].id == "qwen3-32b" and .models[1].id == "gpt-oss-20b"' \
+  "$tmp/root-attach2/var/lib/inferguild/engine.json" > /dev/null \
+  || fail "the multi-model attach config is wrong: $(cat "$tmp/root-attach2/var/lib/inferguild/engine.json")"
 
 echo "release-lane: the installed beadle dials — the unit's ExecStart, run under the test root" >&2
 # The unit's ExecStart is exactly this command with unprefixed

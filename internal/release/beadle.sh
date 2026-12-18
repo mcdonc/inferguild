@@ -44,8 +44,8 @@
 #   --engine-url URL      the engine's base URL (http or https)
 #   --engine-identity S   the engine's identity string (default: an
 #                         existing config's identity, else "attached")
-#   --model ID            a model your engine serves (one only until
-#                         #81 lifts the cap; required on a fresh
+#   --model ID            a model your engine serves (repeatable:
+#                         one entry per id, #81; required on a fresh
 #                         install)
 #
 # Test seams (documented, for the lane and CI):
@@ -417,8 +417,6 @@ if [ "$ENGINE_MODE" = attach ]; then
 		count=$#
 		set +f
 		[ "$count" -ge 1 ] || die "attach mode needs at least one model your engine serves — add --model ID"
-		[ "$count" -le 1 ] ||
-			die "attach mode serves exactly one model for now (#81 lifts the cap) — the installer refuses a second"
 		MODELS_BLOCK='  "models": ['
 		set -f
 		for m in $MODELS_ARGS; do
@@ -431,15 +429,11 @@ if [ "$ENGINE_MODE" = attach ]; then
 		;;
 	*)
 		# A kept block is the member's, but it must still be a config
-		# the daemon boots: one model (the URL-mode cap, #81), and no
-		# spawn-mode path entries — those name guild-bundle layout this
-		# install does not have. The cap counts occurrences, not lines,
-		# and tolerates spaces around the colon: a hand-edited block may
-		# hold two ids on one line, written as {"id" : "a"}, {"id" : "b"}.
-		# The block is flattened first — grep counts lines, and an id
-		# split across a line boundary would otherwise count zero.
-		[ "$(printf '%s\n' "$MODELS_BLOCK" | tr '\n\t' '  ' | grep -Eo '"id"[[:space:]]*:' | wc -l)" -le 1 ] ||
-			die "$ENGINE_JSON carries more than one model — attach mode serves exactly one model for now (#81 lifts the cap); trim the block to one model"
+		# the daemon boots: no spawn-mode path entries — those name
+		# guild-bundle layout this install does not have. Several ids
+		# and per-model url keys are fine (#81's map): the daemon
+		# groups the ids behind the one --engine-url and accepts a
+		# model's own url beside them.
 		case $MODELS_BLOCK in
 		*'"path"'* | *'"port"'* | *'"source"'*)
 			die "$ENGINE_JSON's models name local paths or ports — that is guild-built mode's shape; attach mode wants your engine's model ids"

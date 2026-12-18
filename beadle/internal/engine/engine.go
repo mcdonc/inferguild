@@ -7,6 +7,9 @@
 //   - URL: attach mode — the member's own engine, already running
 //     (vLLM, Radiance, llama-server, Ollama; the mock engine in
 //     development). Health is probed; the process is someone else's.
+//     The model→URL map (#81) covers both attached shapes: a model
+//     per engine process (vLLM — several base URLs) and several ids
+//     behind one port (Radiance's swap-on-demand fleet).
 //   - Command: an engine the beadle spawns and owns — one child
 //     process per loaded model on 127.0.0.1 (node anatomy: N engine
 //     processes, M slots each), restarted on exit with capped
@@ -103,12 +106,14 @@ type Verifier interface {
 // "Who decides what loads"). Config is where the model is allowed
 // to live — not what loads: the verifier's manifest names the exact
 // artifact, and the child loads the verified shard beside Path,
-// never Path blind (#43). In URL mode only ID is used: the slots
-// are the engine's, so the concurrency is Config.Parallel, never
-// the model's (#82). Path, Port, and Args belong to spawn mode,
-// where one child process serves exactly this model.
+// never Path blind (#43). In URL mode only ID and URL are used:
+// the slots are the engine's (#82), so the concurrency is
+// Config.Parallel, never the model's. Path, Port, Parallel, and
+// Args belong to spawn mode, where one child process serves
+// exactly this model.
 type ModelSpec struct {
 	ID       string   `json:"id"`       // capacity models[].id
+	URL      string   `json:"url"`      // attach mode: this model's engine base URL; empty resolves to the shared Config.URL (#81)
 	Path     string   `json:"path"`     // spawn mode: anchors the weights dir; the verified shard beside it is what -m loads
 	Port     int      `json:"port"`     // the child's 127.0.0.1 listen port
 	Parallel int      `json:"parallel"` // spawn mode: the child's --parallel (its /slots size, and the slots_free fallback)
@@ -139,12 +144,16 @@ type Config struct {
 	// advertisement prefers the engine's own answer to /version.
 	Identity string
 
-	// URL is an external engine's base URL — attach mode: the
-	// member's own engine, already running (the mock in dev). The
-	// engine is not ours to spawn. Attach serves exactly one model
-	// for now (#81 lifts the cap). Attached slots are the engine's
-	// own (#82): one /slots answer, or Parallel below, covers every
-	// model the engine serves.
+	// URL is attach mode's shared engine base URL — the member's own
+	// engine, already running (the mock in dev). It is the map's
+	// default (#81): a model that names no URL of its own resolves
+	// to it, so one entry covers several ids behind one port (the
+	// Radiance shape). A model may name its own URL instead — one
+	// process per model (the vLLM shape) — and the shared URL may be
+	// empty when every model does. The engine is not ours to spawn:
+	// health, benchmark, contention, and pause all measure through
+	// it. Each URL's slots are that engine's own (#82): one /slots
+	// answer, or Parallel below, covers every model behind it.
 	URL string
 
 	// Parallel is attach mode's engine-level concurrency (#82): the
@@ -167,9 +176,10 @@ type Config struct {
 	// llama-server's own interface. One child per Models entry.
 	Command []string
 
-	// Models is the static phase-0 model list. Attach mode needs one
-	// for now (#81); spawn mode may carry none (the installer's
-	// fresh shape, #54), and its models need a path and a port each.
+	// Models is the static phase-0 model list. Attach mode takes the
+	// map's ids (#81) — several, each with its own URL or the shared
+	// one; spawn mode may carry none (the installer's fresh shape,
+	// #54), and its models need a path and a port each.
 	Models []ModelSpec
 
 	// GPUProbe labels the node's GPU for the advertisement (§3's gpu
@@ -308,27 +318,41 @@ func (c *Config) validate() error {
 	if c.Verifier == nil {
 		return errors.New("engine: no verifier configured (§4: a model without catalog verification never loads, advertises, or serves)")
 	}
-	if c.URL == "" && len(c.Command) == 0 {
+	attach := c.attach()
+	if !attach && len(c.Command) == 0 {
 		return errors.New("engine: neither url nor command configured")
 	}
-	if c.URL != "" && len(c.Command) > 0 {
+	if attach && len(c.Command) > 0 {
 		return errors.New("engine: url and command are mutually exclusive — point at an engine or spawn one, not both")
 	}
 	// Spawn mode may carry no models — the installer's fresh shape
 	// (#54): online with an engine, nothing to serve, until models
-	// are provisioned. Attach mode keeps the one-model rule (#81).
-	if c.URL != "" && len(c.Models) == 0 {
+	// are provisioned. Attach mode serves the map's ids (#81).
+	if attach && len(c.Models) == 0 {
 		return errors.New("engine: no models configured")
 	}
-	if c.URL != "" && len(c.Models) > 1 {
-		return errors.New("engine: attach mode serves exactly one model for now (#81 lifts the cap) — multi-model today is spawn mode's, where each model has its own process and slots")
-	}
-	if c.URL == "" {
+	if !attach {
 		if err := c.validateNoDiskWrites(); err != nil {
 			return err
 		}
 	}
 	return c.validateModels()
+}
+
+// attach reports attach mode: a shared URL or any model naming its
+// own (#81's map). Spawn mode is the complement — a command and no
+// URL anywhere; validate refuses the mixes, so the two shapes stay
+// disjoint.
+func (c *Config) attach() bool {
+	if c.URL != "" {
+		return true
+	}
+	for _, m := range c.Models {
+		if m.URL != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // diskWriteFlags are the engine's known disk-writing switches — the
@@ -362,11 +386,15 @@ func (c *Config) validateNoDiskWrites() error {
 	return nil
 }
 
-// validateModels checks the model list itself: unique non-empty ids,
-// and — spawn mode only — a weights path and a port for every model.
+// validateModels checks the model list itself: unique non-empty ids;
+// — spawn mode only — a weights path and a port for every model;
+// and — attach mode only — a URL for every model, its own or the
+// shared one (#81's map: an id that resolves to neither is
+// unprovable and unprovable ids must die at startup).
 func (c *Config) validateModels() error {
 	seenIDs := map[string]bool{}
 	seenPorts := map[int]bool{}
+	attach := c.attach()
 	for i, m := range c.Models {
 		if m.ID == "" {
 			return fmt.Errorf("engine: model %d has no id", i)
@@ -375,7 +403,12 @@ func (c *Config) validateModels() error {
 			return fmt.Errorf("engine: duplicate model id %q", m.ID)
 		}
 		seenIDs[m.ID] = true
-		if c.URL == "" {
+		if attach {
+			if m.URL == "" && c.URL == "" {
+				return fmt.Errorf("engine: model %q names no url and the config has no shared one — the map needs one or the other (#81)", m.ID)
+			}
+		}
+		if !attach {
 			if m.Path == "" {
 				return fmt.Errorf("engine: model %q has no path (spawn mode passes it as -m)", m.ID)
 			}
@@ -468,8 +501,10 @@ type Supervisor struct {
 	wg sync.WaitGroup // children (spawn mode), waited on Run's exit
 }
 
-// endpoint is one probed engine URL: the attach engine's URL (one
-// engine, its one model), one 127.0.0.1 port per child in spawn mode
+// endpoint is one probed engine URL. Attach mode groups the map's
+// models by resolved URL (#81): ids sharing a URL share its probe
+// and its slot counts, and a process-per-model engine (vLLM) is one
+// endpoint per URL. Spawn mode is one 127.0.0.1 port per child
 // (validate keeps the ports unique, so one endpoint is one process
 // and per-model slots_free stays honest). parallel is the endpoint's
 // slots_free fallback (#82): attach mode's configured engine
@@ -488,7 +523,7 @@ func New(cfg Config) *Supervisor {
 	}
 	family, version := protocol.ParseEngineIdentity(cfg.Identity)
 	mode := protocol.EngineModeGuildBuilt
-	if cfg.URL != "" {
+	if cfg.attach() {
 		mode = protocol.EngineModeAttached
 	}
 	return &Supervisor{
@@ -514,6 +549,9 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	if err := s.cfg.validate(); err != nil {
 		return err
 	}
+	// attach is read once below; validate has already refused the
+	// mixed shapes, so the two modes stay disjoint from here on.
+	attach := s.cfg.attach()
 	// runCtx is Resume's reach for an immediate probe (the effects
 	// goroutine has no ctx of its own); endpoints derive under the
 	// lock for the race detector's benefit, as below.
@@ -521,7 +559,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	s.runCtx = ctx
 	s.endpoints = s.deriveEndpoints()
 	s.mu.Unlock()
-	if s.cfg.URL == "" {
+	if !attach {
 		s.startChildren(ctx)
 	}
 	// The verifier's watch (#43): children spawn only when their
@@ -567,24 +605,44 @@ func (s *Supervisor) watchVerify(ctx context.Context) {
 	}
 }
 
-// deriveEndpoints builds the probe list: the attach engine's URL
-// (one engine, its one model), one 127.0.0.1 port per child in
-// spawn mode — the node anatomy's N engine processes.
+// deriveEndpoints builds the probe list: attach mode's models
+// grouped by resolved URL — the model's own, else the shared one
+// (#81's map; first-seen order preserved) — and one 127.0.0.1 port
+// per child in spawn mode, the node anatomy's N engine processes.
 func (s *Supervisor) deriveEndpoints() []endpoint {
-	if s.cfg.URL != "" {
-		return []endpoint{{
-			baseURL:  strings.TrimSuffix(s.cfg.URL, "/"),
-			parallel: s.cfg.Parallel,
-			models:   s.cfg.Models,
-		}}
+	if !s.cfg.attach() {
+		eps := make([]endpoint, 0, len(s.cfg.Models))
+		for _, m := range s.cfg.Models {
+			eps = append(eps, endpoint{
+				baseURL:  fmt.Sprintf("http://127.0.0.1:%d", m.Port),
+				parallel: m.Parallel,
+				models:   []ModelSpec{m},
+			})
+		}
+		return eps
 	}
+	// Attach mode's map (#81): models grouped by resolved URL — the
+	// model's own, else the shared one (first-seen order preserved).
+	// parallel is the endpoint's engine-level concurrency fallback
+	// (#82): the config's Parallel covers an engine that speaks no
+	// /slots, whatever ids it serves.
 	eps := make([]endpoint, 0, len(s.cfg.Models))
+	idx := map[string]int{}
 	for _, m := range s.cfg.Models {
-		eps = append(eps, endpoint{
-			baseURL:  fmt.Sprintf("http://127.0.0.1:%d", m.Port),
-			parallel: m.Parallel,
-			models:   []ModelSpec{m},
-		})
+		u := m.URL
+		if u == "" {
+			u = s.cfg.URL
+		}
+		// All trailing slashes go, not just one: http://x:8000// must
+		// group with http://x:8000 (one engine, one probe), and the
+		// scheme's // is safe — TrimRight only eats from the end.
+		u = strings.TrimRight(u, "/")
+		if i, ok := idx[u]; ok {
+			eps[i].models = append(eps[i].models, m)
+			continue
+		}
+		idx[u] = len(eps)
+		eps = append(eps, endpoint{baseURL: u, parallel: s.cfg.Parallel, models: []ModelSpec{m}})
 	}
 	return eps
 }
@@ -702,31 +760,36 @@ func (s *Supervisor) verifiedSlots(free, parallel int, ms []ModelSpec) []protoco
 // attach mode re-reads the engine's own answer every probe — the
 // member owns the engine and may restart it at a different version
 // between heartbeats — and falls back to the config label's half
-// when the engine offers none. Spawn mode keeps the config fact:
-// the pinned bundle's build is never a runtime measurement.
+// when the engine offers none. With the map (#81) the first
+// endpoint that answers labels the ad, deterministic in endpoint
+// order — the device rule's shape. Spawn mode keeps the config
+// fact: the pinned bundle's build is never a runtime measurement.
 func (s *Supervisor) effectiveEngineVersion(ctx context.Context) string {
 	s.mu.Lock()
 	current := s.engineVersion
 	s.mu.Unlock()
-	if s.cfg.URL == "" {
+	if !s.cfg.attach() {
 		return current
 	}
-	if v, ok := s.probeEngineVersion(ctx); ok {
-		return v
+	for _, ep := range s.endpoints {
+		if v, ok := s.probeEngineVersion(ctx, ep.baseURL); ok {
+			return v
+		}
 	}
 	return current
 }
 
-// probeEngineVersion asks the attach engine what it is (#83): GET
-// /version — vLLM's self-report shape ("version": "0.8.5"); an
-// engine that speaks no such endpoint reports nothing about itself.
-// A missing or unreadable answer is not a health problem: the
-// advertisement falls back to the config label's version half.
-func (s *Supervisor) probeEngineVersion(ctx context.Context) (string, bool) {
+// probeEngineVersion asks the attach engine at baseURL what it is
+// (#83): GET /version — vLLM's self-report shape ("version":
+// "0.8.5"); an engine that speaks no such endpoint reports nothing
+// about itself. A missing or unreadable answer is not a health
+// problem: the advertisement falls back to the config label's
+// version half.
+func (s *Supervisor) probeEngineVersion(ctx context.Context, baseURL string) (string, bool) {
 	var body struct {
 		Version string `json:"version"`
 	}
-	url := strings.TrimSuffix(s.cfg.URL, "/") + "/version"
+	url := strings.TrimRight(baseURL, "/") + "/version"
 	if err := s.getJSON(ctx, http.MethodGet, url, &body); err != nil || body.Version == "" {
 		return "", false
 	}

@@ -17,8 +17,12 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// testModel is the one model the URL-mode tests serve.
-const testModel = "mock-8b-q4"
+// testModel is the one model the URL-mode tests serve; secondModel
+// joins it in the map tests (#81).
+const (
+	testModel   = "mock-8b-q4"
+	secondModel = "mock-70b-q4"
+)
 
 // syncBuffer is a mutex-guarded buffer for loggers read while the
 // supervisor's goroutines still write (the dial test suite's
@@ -415,6 +419,86 @@ func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	}
 }
 
+// TestAttachMapManyModelsOneURL pins the Radiance shape (#81):
+// several ids behind one port — the shared URL is the map's
+// default, the ids share its probe and slot counts, and the
+// advertisement carries both with measured rates.
+func TestAttachMapManyModelsOneURL(t *testing.T) {
+	_, srv := startMock(t, func(c *mockengine.Config) {
+		c.Models = []mockengine.Model{
+			{ID: testModel, Parallel: 2},
+			{ID: secondModel, Parallel: 2},
+		}
+	})
+	cfg := urlConfig(srv.URL)
+	cfg.Models = []engine.ModelSpec{
+		{ID: testModel, Parallel: 2},
+		{ID: secondModel, Parallel: 2},
+	}
+	cfg.Verifier = newStubVerifier(testModel, secondModel)
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	poll(t, "active with both map ids", 5*time.Second, func() bool {
+		c := s.Capacity()
+		return c.State == protocol.NodeStateActive && len(c.Models) == 2
+	})
+	c := s.Capacity()
+	if c.Models[0].ID != secondModel || c.Models[1].ID != testModel {
+		t.Errorf("models = %+v, want both map ids sorted", c.Models)
+	}
+	for _, m := range c.Models {
+		// The mock's /slots answers for the whole engine: 2 parallel
+		// per model, 4 free. Sharing that count is the shape — one
+		// URL is one probe, and its ids share what it reports.
+		if m.SlotsFree != 4 {
+			t.Errorf("%s slots = %d, want the shared endpoint's 4", m.ID, m.SlotsFree)
+		}
+		if c.Bench[m.ID+"_tok_s"] <= 0 {
+			t.Errorf("%s has no measured rate", m.ID)
+		}
+	}
+	if u, ok := s.EngineURL(secondModel); !ok || u != srv.URL {
+		t.Errorf("EngineURL(%s) = %q, %v; want the shared URL", secondModel, u, ok)
+	}
+	stop()
+}
+
+// TestAttachMapModelPerURL pins the vLLM shape (#81): one model per
+// engine process — each id names its own URL, the shared one stays
+// empty, each URL is probed on its own, and a dead URL drops only
+// its own id from the advertisement. The node flips unhealthy with
+// it: the N-engine semantics spawn mode's per-child ports already
+// have, inherited unchanged.
+func TestAttachMapModelPerURL(t *testing.T) {
+	_, srv1 := startMock(t, nil) // serves testModel
+	_, srv2 := startMock(t, func(c *mockengine.Config) {
+		c.Models = []mockengine.Model{{ID: secondModel, Parallel: 3}}
+	})
+	cfg := urlConfig(srv1.URL)
+	cfg.URL = "" // the map's per-model half only (#81)
+	cfg.Models = []engine.ModelSpec{
+		{ID: testModel, URL: srv1.URL, Parallel: 2},
+		{ID: secondModel, URL: srv2.URL, Parallel: 3},
+	}
+	cfg.Verifier = newStubVerifier(testModel, secondModel)
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	poll(t, "active with both per-URL models", 5*time.Second, func() bool {
+		c := s.Capacity()
+		return c.State == protocol.NodeStateActive && len(c.Models) == 2
+	})
+	if u, ok := s.EngineURL(secondModel); !ok || u != srv2.URL {
+		t.Errorf("EngineURL(%s) = %q, %v; want its own URL", secondModel, u, ok)
+	}
+	srv2.Close()
+	poll(t, "the dead URL's id dropped", 2*time.Second, func() bool {
+		c := s.Capacity()
+		return c.State == protocol.NodeStateUnhealthy &&
+			len(c.Models) == 1 && c.Models[0].ID == testModel
+	})
+	stop()
+}
+
 // TestConfigErrors pins fail-fast: a config that can never succeed
 // returns an error from Run without starting anything.
 func TestConfigErrors(t *testing.T) {
@@ -440,8 +524,14 @@ func TestConfigErrors(t *testing.T) {
 		"url and command both":    func(c *engine.Config) { c.URL, c.Command = "http://x", []string{"bin"} },
 		"no models":               func(c *engine.Config) { c.Models = nil },
 		"duplicate model id":      func(c *engine.Config) { c.Models = append(c.Models, c.Models[0]) },
-		"url mode with two models": func(c *engine.Config) {
-			c.Models = append(c.Models, engine.ModelSpec{ID: "m2", Parallel: 1})
+		"model with neither url": func(c *engine.Config) {
+			// The map's hole (#81): a sibling names its own URL, the
+			// shared one is empty, and this model resolves to neither.
+			c.URL = ""
+			c.Models = []engine.ModelSpec{
+				{ID: "m1", URL: "http://a", Parallel: 1},
+				{ID: "m2", Parallel: 1},
+			}
 		},
 		"spawn model without path": func(c *engine.Config) {
 			c.Models = []engine.ModelSpec{{ID: "m", Port: 8101}}
