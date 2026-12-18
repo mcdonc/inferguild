@@ -207,13 +207,14 @@
   # https://devenv.sh/scripts/
   # The dev-loop entry points (issue #50). Each command is a thin
   # pointer at a file under scripts/, and no logic lives inline
-  # here. The same file runs directly from a checkout
-  # (scripts/build.sh). Outside the devenv shell the scripts
-  # refuse to run: the toolchain is nix-provisioned and exists
-  # only inside the shell, so a host go or gofmt would half-run a
-  # build or reformat unpinned. $DEVENV_ROOT pins the wiring to
-  # the working tree, so edits to the files apply without
-  # rebuilding the shell.
+  # here. Each file also runs directly from a checkout
+  # (scripts/build.sh). Every run needs the devenv shell: the
+  # toolchain is nix-provisioned and exists only there. Each
+  # script opens with a DEVENV_ROOT guard and refuses a run from
+  # anywhere else. A host go would half-run a cgo build, and a
+  # host gofmt would reformat with unpinned rules. $DEVENV_ROOT
+  # pins the wiring to the working tree, so edits to the files
+  # apply without rebuilding the shell.
   scripts = {
     build.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/build.sh" "$@"
