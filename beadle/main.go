@@ -517,10 +517,16 @@ func runStatus(args []string) int {
 		servingOK = true
 	}
 	acct, err := statusLedger(*guildhall, *nodeID, *tokensPath, *stateDir)
+	var usage *usageError
 	switch {
 	case err == nil:
 		printAccount(acct)
 		ledgerOK = true
+	case errors.As(err, &usage):
+		// A miscombination of modes is a command-line mistake, like
+		// the daemon's own resolveIdentity: exit 2.
+		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
+		return 2
 	case errors.Is(err, errNoIdentity):
 		fmt.Fprintf(os.Stderr, "beadle: ledger: no node identity (pass -state, or -node and -tokens) — balance, floor, and earnings unavailable\n")
 	default:
@@ -601,7 +607,7 @@ func statusIdentity(nodeID, tokensPath, stateDir string) (id, token string, ok b
 	manual := nodeID != "" || tokensPath != ""
 	switch {
 	case manual && stateDir != "":
-		return "", "", false, errors.New("-node/-tokens (manual) and -state (linking) are separate modes; pick one")
+		return "", "", false, &usageError{errors.New("-node/-tokens (manual) and -state (linking) are separate modes; pick one")}
 	case manual:
 		if nodeID == "" || tokensPath == "" {
 			return "", "", false, errors.New("-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)")
@@ -630,7 +636,9 @@ func statusIdentity(nodeID, tokensPath, stateDir string) (id, token string, ok b
 // false means the guildhall cannot hear this node right now — the
 // state is still the node's own truth, printed with the fact named.
 func printServing(resp ctl.Response) {
-	fmt.Fprintf(statusOut, "\nnode:     %s\n", resp.NodeID)
+	if resp.NodeID != "" {
+		fmt.Fprintf(statusOut, "\nnode:     %s\n", resp.NodeID)
+	}
 	state := resp.State
 	if state == "" {
 		state = "unknown"

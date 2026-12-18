@@ -247,7 +247,9 @@ func (d *Dialer) nodeID() string {
 // node. Connected reports whether a hello'd session is up to carry
 // it right now; a linking or redialing node reports its state with
 // Connected false, which is the honest shape — the engine snapshot
-// exists even when the guildhall cannot hear it.
+// exists even when the guildhall cannot hear it. Unlike advertise,
+// the answer is not §3-validated — a broken capacity callback's
+// state is printed as the node's own word, not skipped.
 type Serving struct {
 	NodeID    string
 	State     string
@@ -263,11 +265,16 @@ func (d *Dialer) Serving() Serving {
 	if id, _, ok := d.creds.Current(); ok {
 		sv.NodeID = id
 	}
-	if c := d.cfg.Capacity(); c != nil {
-		sv.State = c.State
-		sv.Models = make([]string, 0, len(c.Models))
-		for _, m := range c.Models {
-			sv.Models = append(sv.Models, m.ID)
+	// The callback is required at Run, but Serving is reachable
+	// before Run validates it (a wired-but-not-run dialer) — and a
+	// panic here would kill the daemon answering `beadle status`.
+	if d.cfg.Capacity != nil {
+		if c := d.cfg.Capacity(); c != nil {
+			sv.State = c.State
+			sv.Models = make([]string, 0, len(c.Models))
+			for _, m := range c.Models {
+				sv.Models = append(sv.Models, m.ID)
+			}
 		}
 	}
 	s := d.cur.Load()

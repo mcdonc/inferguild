@@ -380,12 +380,13 @@ func releaseNote(rel *release.Channel) string {
 	return "; release channel at GET /beadle.sh and /release/<file>"
 }
 
-// accountNote is the boot line's account-surface segment: the CLI
-// route's name when the page is mounted (a key store exists), a
-// quiet nothing in the auth-off dev loop.
+// accountNote is the boot line's account-surface segment: the
+// routes that are actually mounted, named. With a key store both
+// routes serve; without one the page is not mounted and is not
+// claimed — "listening" is a fact, not a hope.
 func accountNote(keys *memberkey.File) string {
-	if keys == nil {
-		return ""
+	if keys != nil {
+		return "; account page at GET /account (member key), CLI numbers at GET /account/status (node token)"
 	}
 	return "; CLI numbers at GET /account/status (node token)"
 }
@@ -495,7 +496,7 @@ func serveHTTP(srv *http.Server, ln net.Listener, cfg serverCfg, keys *memberkey
 		if keys != nil {
 			authMode = "member keys: " + cfg.memberKeysPath
 		}
-		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node%s, /v1/chat/completions and /v1/models (%s) (tokens: %s, auth: %s); link approvals at POST %s/link/<code>/approve%s; account page at GET /account (member key)%s\n",
+		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node%s, /v1/chat/completions and /v1/models (%s) (tokens: %s, auth: %s); link approvals at POST %s/link/<code>/approve%s%s\n",
 			version, ln.Addr(), ws, scheme, cfg.tokensPath, authMode, base, releaseNote(rel), accountNote(keys))
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)

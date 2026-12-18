@@ -173,9 +173,10 @@ func TestAccountPageAuth(t *testing.T) {
 
 // TestAccountStatusRoute pins the CLI's skin: the node token
 // (#20) authenticates, the binding names the account, the JSON
-// carries the same numbers the page renders — and every wrong
-// credential is the same 401. A member key is not a node token
-// (two credential kinds, no cross-use).
+// carries the same numbers the page renders — the ledger half
+// alone, sized to what the CLI reads — and every wrong credential
+// is the same 401. A member key is not a node token (two
+// credential kinds, no cross-use).
 func TestAccountStatusRoute(t *testing.T) {
 	s := startAccountStack(t)
 
@@ -201,9 +202,24 @@ func TestAccountStatusRoute(t *testing.T) {
 	if v.Member != "alice" || v.Balance != -19 || v.Floor != -50 || v.Earnings != 0 {
 		t.Errorf("view = %+v, want alice's numbers", v)
 	}
-	// The node table lists alice's own node; bob's never appears.
-	if len(v.Nodes) != 1 || v.Nodes[0].ID != "n_a" {
-		t.Errorf("nodes = %+v, want only n_a", v.Nodes)
+	// The node inventory stays out of this route's body — the CLI's
+	// serving block is the beadle's own, and the body must not scale
+	// with the guild under the client's read cap.
+	if len(v.Nodes) != 0 {
+		t.Errorf("status body carries nodes = %+v, want the ledger numbers alone", v.Nodes)
+	}
+
+	// The page is where the node inventory lives: alice's own node
+	// row (linked, never dialed — offline), never bob's.
+	status, pageBody := getAccount(t, s.srv.URL+"/account", "Bearer "+s.alice)
+	if status != http.StatusOK {
+		t.Fatalf("alice's page status %d, want 200:\n%s", status, pageBody)
+	}
+	if !strings.Contains(pageBody, "n_a") || !strings.Contains(pageBody, "offline") {
+		t.Errorf("alice's page lacks her node row:\n%s", pageBody)
+	}
+	if strings.Contains(pageBody, "n_b") {
+		t.Errorf("alice's page lists bob's node:\n%s", pageBody)
 	}
 
 	// Wrong token, unknown node, missing id, wrong scheme: the same

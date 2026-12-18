@@ -216,12 +216,20 @@ func (s *Server) serveOne(conn net.Conn) {
 }
 
 // reply writes one response as a JSON line, on a fresh write
-// deadline set after the handler's effects.
+// deadline set after the handler's effects. A response over
+// MaxLine is logged loudly before it is sent: the CLI's read is
+// bounded by the same number, so an oversized answer is a wedged
+// exchange both ends can name — the daemon's log must not be the
+// silent half of that failure.
 func (s *Server) reply(conn net.Conn, resp Response) {
 	b, err := json.Marshal(resp)
 	if err != nil {
 		s.log.Error("ctl response unmarshalable", "err", err)
 		return
+	}
+	if len(b)+1 > MaxLine {
+		s.log.Error("ctl response over the line limit; the CLI will fail to read it",
+			"bytes", len(b), "limit", MaxLine)
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(ExchangeTimeout))
 	if _, err := conn.Write(append(b, '\n')); err != nil {

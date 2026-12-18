@@ -249,8 +249,8 @@ func TestRunControlCLI(t *testing.T) {
 	auth := pause.New(nil)
 	// The handler reads the dialer for the status command; this test
 	// exercises pause/resume only, so a dialer with nothing running
-	// behind it is the honest shape (no Run, no session, Serving
-	// tolerates the absent capacity source).
+	// behind it is the honest shape (no Run, no session, and no
+	// capacity source — which Serving guards, never dereferences).
 	d := dial.New(dial.Config{NodeID: "n_p22", Token: "ntok_p22"})
 	srv := startControl("", dir, auth, d, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if srv == nil {

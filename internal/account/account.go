@@ -13,15 +13,20 @@
 //     the node token (#20 — the credential the CLI finds on the
 //     linked node it runs on; a member key never travels to a
 //     node). The member resolves through the node's binding in the
-//     identity store, the same binding the credit leg reads.
+//     identity store, the same binding the credit leg reads. The
+//     JSON carries the ledger numbers alone — the CLI's serving
+//     block is the beadle's own, read locally, and the node
+//     inventory is the page's to render; a route whose body scales
+//     with the guild keeps that scaling where the reader is.
 //
-// Both render the same projection, built once per request: balances
-// replayed from the append-only journal through the sqlc query
-// layer (#32) — no stored balance is read, because none exists —
-// and serving states read from the hub's registry, the capacity
-// advertisements the nodes themselves advertised (§3). A guildhall
-// without a ledger serves neither: numbers it cannot derive are
-// numbers it must not invent.
+// Both routes render the same projection, built once per request:
+// balances replayed from the append-only journal through the sqlc
+// query layer (#32) — no stored balance is read, because none
+// exists — and serving states read from the hub's registry, the
+// capacity advertisements the nodes themselves advertised (§3). A
+// guildhall without a ledger refuses both with 503: numbers it
+// cannot derive are numbers it must not invent, and a zero-filled
+// page would read as a paid-up account.
 //
 // The page shows only the authenticated member's own numbers — the
 // member the credential names is the only account either route can
@@ -69,9 +74,9 @@ type NodeView struct {
 	Queue     int      `json:"queue_depth"`
 }
 
-// View is the whole projection: one member's numbers plus
-// the nodes that member's account links. The JSON route encodes it
-// verbatim; the page renders it as HTML.
+// View is the whole projection: one member's numbers plus the
+// nodes that member's account links. The page renders it as HTML;
+// the status route encodes the ledger half alone (see statusBody).
 type View struct {
 	Member   string     `json:"member"`
 	Balance  int64      `json:"balance"`
@@ -146,6 +151,17 @@ func (s *Surface) memberNodes(member string) []NodeView {
 	return out
 }
 
+// statusBody is the ledger numbers' wire shape — the status
+// route's answer, sized to what its one consumer reads. The node
+// inventory stays out: it scales with the guild, and the CLI's
+// serving block is the beadle's own.
+type statusBody struct {
+	Member   string `json:"member"`
+	Balance  int64  `json:"balance"`
+	Floor    int64  `json:"floor"`
+	Earnings int64  `json:"earnings"`
+}
+
 // StatusHandler serves GET /account/status — the CLI's skin,
 // authenticated with the node token (#20). The node's member
 // binding names the account; an unbound node has no numbers to see.
@@ -173,7 +189,7 @@ func (s *Surface) StatusHandler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(v)
+		_ = enc.Encode(statusBody{Member: v.Member, Balance: v.Balance, Floor: v.Floor, Earnings: v.Earnings})
 	})
 }
 
@@ -187,13 +203,14 @@ func (s *Surface) StatusHandler() http.Handler {
 func nodeAuth(w http.ResponseWriter, req *http.Request, store identity.Store) (string, bool) {
 	nodeID := req.Header.Get("X-Guild-Node")
 	scheme, rest, _ := strings.Cut(req.Header.Get("Authorization"), " ")
+	tok := strings.TrimSpace(rest)
 	if !strings.EqualFold(scheme, "GuildNode") || nodeID == "" {
 		w.Header().Set("WWW-Authenticate", `GuildNode realm="guildhall"`)
 		http.Error(w, "unknown node or bad token", http.StatusUnauthorized)
 		return "", false
 	}
 	want, _, ok := store.Lookup(nodeID)
-	if !ok || subtle.ConstantTimeCompare([]byte(rest), []byte(want)) != 1 {
+	if !ok || subtle.ConstantTimeCompare([]byte(tok), []byte(want)) != 1 {
 		w.Header().Set("WWW-Authenticate", `GuildNode realm="guildhall"`)
 		http.Error(w, "unknown node or bad token", http.StatusUnauthorized)
 		return "", false
