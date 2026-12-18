@@ -198,19 +198,64 @@ pinned rev before trusting the pipeline.** The jobs:
    matrix.
 3. `verify-macos` — builds `metal` on the arm64 macOS runner. The
    runner has real Metal hardware, so this is a full startup smoke.
-4. `release` — needs all three. Stages the four archives, signs the
+4. `release` — needs all three. Builds the beadle tarballs for
+   every served platform (linux/amd64, linux/arm64, darwin/amd64,
+   darwin/arm64, through the flake's `.#go` toolchain), stages all
+   eight archives with the version map and public key, signs the
    SHA256SUMS with the guild key, verifies the signature, and
-   attaches the set (plus the version map and public key) to the
-   per-pin GitHub release.
+   attaches the set to the per-pin GitHub release.
 
 The e2e real-engine lane points at that release: tag `engine-b13368`
 on this repository, assets
 `https://github.com/mcdonc/inferguild/releases/download/engine-b13368/<file>`
 (the repo is private: download with a token, `gh release download`
 handles it). The workflow run also carries the same set as the
-`engine-release` artifact for 90 days. Serving the bundles from the
-guildhall itself is a later item (the release-channel work). The
-documented path today is the release and its assets.
+`engine-release` artifact for 90 days. GitHub Releases is a mirror;
+the channel members install from is the guildhall's, below.
+
+## The release channel
+
+The guildhall is the release channel (issue #54). With
+`-release-dir <dir>` it serves CI's staged set at stable URLs:
+`/release/<file>` for every artifact, `/release/manifest.json` for
+the advertised bundle set, and `/beadle.sh` for the installer. The
+flag needs `-catalog-key`. The same guild key that signs the catalog
+must have signed the set's `SHA256SUMS`. One key, one trust root.
+
+The guildhall verifies the whole dir at boot, before it serves a
+byte. The signature must verify. Every listed artifact must hash
+exactly. The dir may hold nothing unlisted. The staged
+`guild-engine-signing.pub` must be this hall's own public half. Any
+failure refuses the boot. What CI signed is byte-for-byte what
+members download.
+
+The set carries the engine bundles per backend
+(`llama-engine-<backend>-b<build>.tar.gz`), the beadle tarballs per
+platform (`beadle-<goos>-<goarch>.tar.gz`, staged by the release
+job above), CI's `version.json`, and the `beadle.version` stamp.
+The manifest advertises the current bundle set: the beadle version,
+the pinned llama.cpp build, and every bundle's file, hash, and size.
+An update check compares a running beadle against that frame. Old
+beadles keep serving meanwhile; the relay floors dispatch with
+`engine_build_min` (PROTOCOL.md §4).
+
+The installer is `beadle.sh`, served at `/beadle.sh` with the
+hall's own URL stamped in. `curl -fsSL https://<guildhall>/beadle.sh | sh`
+prints what it will do and asks first. It detects the hardware
+through the probe the engine will actually run on (`nvidia-smi -L`,
+`vulkaninfo --summary`, `/dev/kfd` plus `rocm-smi`, `cpu` as the
+fallback), picks the bundle from the manifest, verifies the guild
+signature and the checksums, and only then installs: the binary to
+`/usr/local/bin/inferguild-beadle`, the bundle to
+`/var/lib/inferguild/engines/`, the public key to
+`/etc/inferguild/guild.pub`, and the sandboxed systemd unit under
+the dedicated `inferguild-beadle` user. It never asks for a vendor
+SDK. Re-running it updates in place and keeps the token, settings,
+and models.
+
+`scripts/release-lane.sh` runs the whole story end to end against
+scratch processes, and CI runs it as the release-channel job in
+ci.yml.
 
 Caching: the lane pulls from the founder's `mcdonc` cachix cache,
 the public `devenv` cache, and `cache.nixos.org`. It pushes to
@@ -230,8 +275,9 @@ Linux, so the builds themselves land there too.
 
 ## What this is not yet
 
-The beadle consumes none of this directly. Fetching backend bundles
-at install is the install item, `go:embed` fallback engines included.
-Serving the bundles from the guildhall is the release-channel item.
-`engine_build_min` per model in the catalog is the catalog item. This
-pipeline mints the number that item floors with.
+The beadle consumes none of this directly, except through the
+installer. The `go:embed` fallback engine is a later subissue. The
+beadle's own update check against the manifest is not built; the
+manifest is its data. `engine_build_min` per model in the catalog is
+the catalog item. This pipeline mints the number that item floors
+with.

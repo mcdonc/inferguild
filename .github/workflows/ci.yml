@@ -84,3 +84,26 @@ jobs:
             bin/beadle -version
             bin/guildhall -version
           '
+
+  # The release channel's end-to-end lane (issue #54): binaries
+  # built, a release set staged and signed the way CI signs it, the
+  # guildhall serving it, the installer running, and the installed
+  # beadle dialing and being approved. The acceptance's "runs end to
+  # end, installs, and the beadle dials — pinned in CI".
+  release-channel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+
+      - name: Install devenv
+        shell: bash
+        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
+
+      - name: Run the release-channel lane (install + dial, end to end)
+        run: devenv shell -- release-lane

@@ -156,7 +156,9 @@ type Config struct {
 	// llama-server's own interface. One child per Models entry.
 	Command []string
 
-	// Models is the static phase-0 model list. Required, both modes.
+	// Models is the static phase-0 model list. URL mode needs one
+	// (the dev shape); spawn mode may carry none (the installer's
+	// fresh shape, #54), and its models need a path and a port each.
 	Models []ModelSpec
 
 	// GPUProbe labels the node's GPU for the advertisement (§3's gpu
@@ -298,7 +300,10 @@ func (c *Config) validate() error {
 	if c.URL != "" && len(c.Command) > 0 {
 		return errors.New("engine: url and command are mutually exclusive — point at an engine or spawn one, not both")
 	}
-	if len(c.Models) == 0 {
+	// Spawn mode may carry no models — the installer's fresh shape
+	// (#54): online with an engine, nothing to serve, until models
+	// are provisioned. URL mode keeps the one-model rule.
+	if c.URL != "" && len(c.Models) == 0 {
 		return errors.New("engine: no models configured")
 	}
 	if c.URL != "" && len(c.Models) > 1 {

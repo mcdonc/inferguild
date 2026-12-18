@@ -32,13 +32,17 @@ key_arg=${2:-}
 [ -n "$dir" ] && [ -d "$dir" ] || die "usage: $0 <artifact-dir> [private-key.pem]"
 # Absolute before any cd below changes the working directory.
 root="$(cd "$(dirname "$0")/.." && pwd)"
-pub="$root/keys/guild-engine-signing.pub"
+# The trust root the set is verified against: the committed public
+# half. ENGINE_SIGNING_PUB overrides it — the release lane (#54)
+# mints its own scratch key and stages its own public half; CI never
+# sets it (the secret and the committed pub are one pair).
+pub=${ENGINE_SIGNING_PUB:-$root/keys/guild-engine-signing.pub}
 [ -f "$pub" ] || die "no public key at $pub (run from the repo, or pass an repo checkout)"
 
 # Resolve the private key: argument, or ENGINE_SIGNING_KEY as path or
 # PEM content.
 tmpkey=""
-cleanup() { [ -n "$tmpkey" ] && rm -f "$tmpkey"; }
+cleanup() { [ -z "$tmpkey" ] || rm -f "$tmpkey"; }
 trap cleanup EXIT
 key=""
 if [ -n "$key_arg" ]; then

@@ -45,6 +45,10 @@
         {
           # The pinned tiny GGUF the lane's startup smokes load.
           smoke-model = engines.smokeModel;
+          # The pinned Go toolchain (this flake's own nixpkgs), for
+          # the release job's beadle staging (#54): cross-compiles
+          # the CGO-free beadle for every served platform.
+          go = (pkgsFor system).go;
         } // (if system == "aarch64-darwin" then {
           engines-metal = engines.engines.metal;
           archive-metal = engines.archives.metal;

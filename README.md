@@ -75,7 +75,7 @@ whom. No money changes hands.
 | Part          | What it is                                              |
 | ------------- | ------------------------------------------------------- |
 | beadle        | the agent a member runs; serves the guild, never logs content |
-| guildhall     | the club's small server — sign-in, routing, the ledger  |
+| guildhall     | the club's small server — sign-in, routing, the ledger, the release channel |
 | groats        | the ledger's units — spend into debt, earn back         |
 | floor         | how negative your balance may go, set by the moot       |
 | common box    | the club's account — surplus sweeps in, members at their floor draw out |
