@@ -154,7 +154,7 @@ func TestAbsentMaxTokensPricedAtDefault(t *testing.T) {
 
 // TestFloorRowOverridesConfigDefault pins the floor's source: a
 // floors row in the members table beats the config default — the
-// moot's per-member number over the founder's blanket one.
+// assembly's per-member number over the founder's blanket one.
 func TestFloorRowOverridesConfigDefault(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {

@@ -46,7 +46,7 @@ blessing a new entry, fetch it once and hash it.
 
 ## Prices and bands
 
-Prices are the founder's moot (DESIGN: catalog changes are moot
+Prices are the founder's assembly (DESIGN: catalog changes are assembly
 actions): integer groats per 1,000 tokens, the out half at twice the
 in half. `engine_build_min` is the pin's build number
 (`engines/version.json`); a model never floors below it.
