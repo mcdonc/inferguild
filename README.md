@@ -78,6 +78,7 @@ whom. No money changes hands.
 | guildhall     | the club's small server — sign-in, routing, the ledger  |
 | groats        | the ledger's units — spend into debt, earn back         |
 | floor         | how negative your balance may go, set by the moot       |
+| common box    | the club's account — surplus sweeps in, members at their floor draw out |
 | Book of Rates | the signed model catalog: files, quants, prices         |
 | moot          | the members' meeting — sets prices, floors, rules       |
 
@@ -156,6 +157,7 @@ Full comparison and the empty-lane note:
 | guildhall      | the control plane                           |
 | groats         | credit units (mutual credit, spend-into-debt); from the fourpenny coin — "the big penny" that became the byword for a trifle |
 | floor          | per-member credit limit, set by the moot    |
+| common box     | the club's own account — opt-out surplus sweeps in each cycle, distributed floor-first |
 | Book of Rates  | the model catalog and price list            |
 | sharpened      | a cheating node (doctored goods)            |
 | moot           | a members' assembly / governance vote       |
