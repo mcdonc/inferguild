@@ -481,8 +481,10 @@ func TestInstallerRefusesNewlineIdentity(t *testing.T) {
 
 // TestInstallerRefusesTwoIdsOnOneLine pins the delta round's IMP-2:
 // a hand-edited kept block holding two ids on one line passed the
-// old line-count cap and installed a config the daemon refuses at
-// boot. The cap now counts occurrences.
+// old line-count cap and installed a config the installer must
+// refuse (the daemon itself boots two attach models — the cap is
+// the installer's). The fixture uses the spaced-colon hand-edit
+// style; the cap counts occurrences, whitespace-tolerantly.
 func TestInstallerRefusesTwoIdsOnOneLine(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
@@ -499,7 +501,7 @@ func TestInstallerRefusesTwoIdsOnOneLine(t *testing.T) {
   "identity": "attached engine",
   "url": "http://127.0.0.1:8000",
   "models": [
-    {"id": "a"}, {"id": "b"}
+    {"id" : "a"}, {"id" : "b"}
   ]
 }
 `

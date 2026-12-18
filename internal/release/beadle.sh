@@ -76,6 +76,15 @@ MODELS_ARGS=""
 die() { echo "$PROG: $*" >&2; exit 1; }
 info() { echo "$PROG: $*" >&2; }
 
+# printable_ascii prints the count of bytes outside printable ASCII
+# in its argument: 0 means clean. The count, not a -z test on the
+# residue — command substitution strips trailing newlines, so a
+# lone-newline string would look clean to an emptiness check.
+# Defined early: the argument loop below calls it while parsing.
+printable_ascii() { # <string>
+	printf '%s' "$1" | LC_ALL=C tr -d '\40-\176' | wc -c
+}
+
 usage() {
 	echo "usage: sh $PROG [--yes] [--no-service] [--engine-url URL] [" \
 		"--engine-identity S] [--model ID] [https://guildhall-url]" >&2
@@ -106,6 +115,10 @@ while [ $# -gt 0 ]; do
 		*[[:space:]]*) die "--model ids must not contain whitespace: $2" ;;
 		*'"'* | *'\\'*) die "--model ids must not contain quotes or backslashes: $2" ;;
 		esac
+		# Checked on the quoted argument, never on a word-split
+		# expansion: an id may carry glob metacharacters, and a loop
+		# over the unquoted list would expand them against the cwd.
+		[ "$(printable_ascii "$2")" -eq 0 ] || die "--model ids must be printable ASCII"
 		MODELS_ARGS="$MODELS_ARGS $2"
 		shift
 		;;
@@ -189,9 +202,6 @@ if [ "$ENGINE_MODE" = attach ]; then
 		esac
 		[ "$(printable_ascii "$ENGINE_IDENTITY_GIVEN")" -eq 0 ] || die "--engine-identity must be printable ASCII"
 	fi
-	for m in $MODELS_ARGS; do
-		[ "$(printable_ascii "$m")" -eq 0 ] || die "--model ids must be printable ASCII: $m"
-	done
 fi
 if [ -z "$ENGINE_URL" ] && [ -n "$MODELS_ARGS" ]; then
 	die "--model needs --engine-url: attach mode names the models your engine serves"
@@ -419,9 +429,10 @@ if [ "$ENGINE_MODE" = attach ]; then
 		# A kept block is the member's, but it must still be a config
 		# the daemon boots: one model (the URL-mode cap, #81), and no
 		# spawn-mode path entries — those name guild-bundle layout this
-		# install does not have. The cap counts occurrences, not lines:
-		# a hand-edited block may hold two ids on one line.
-		[ "$(printf '%s\n' "$MODELS_BLOCK" | grep -o '"id":' | wc -l)" -le 1 ] ||
+		# install does not have. The cap counts occurrences, not lines,
+		# and tolerates spaces around the colon: a hand-edited block may
+		# hold two ids on one line, written as {"id" : "a"}, {"id" : "b"}.
+		[ "$(printf '%s\n' "$MODELS_BLOCK" | grep -Eo '"id"[[:space:]]*:' | wc -l)" -le 1 ] ||
 			die "$ENGINE_JSON carries more than one model — attach mode serves exactly one model for now (#81 lifts the cap); trim the block to one model"
 		case $MODELS_BLOCK in
 		*'"path"'* | *'"port"'* | *'"source"'*)
