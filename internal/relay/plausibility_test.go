@@ -377,7 +377,8 @@ func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	if err := idm.Bind("n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
-	// ~20 tok/s paced; inside at 60, impossible at 5.
+	// ~27 tok/s paced; the band sits ~2× above it. The impossible
+	// side is pinned by the absurd-band tests.
 	band := 60.0
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
@@ -500,9 +501,10 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 // so the render goroutine's writes back-pressure deterministically,
 // whatever the host's kernel autotuning would otherwise absorb:
 // under the old client-paced stamping the write-completion window
-// would stretch to the client's pause (~2.5s, ~20k tok/s, under the
-// band) and a substituted node would pass; stamped at arrival, the
-// window is the node's send span and the verdict fires.
+// would stretch to the client's pause plus its slow drain
+// (~4.5s, ~11k tok/s, well under the band) and a substituted node
+// would pass; stamped at arrival, the window is the node's send
+// span and the verdict fires.
 func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
