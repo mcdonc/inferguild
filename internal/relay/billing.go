@@ -42,6 +42,13 @@ type Catalog interface {
 	// the model: no manifest, no floor known to the gate.
 	BuildMin(model string) (build int, ok bool)
 
+	// Floor returns the model's tier-band floor (#62): the slow end
+	// of its performance class's expected tok/s band — the number
+	// the admission gate compares a node's measured decode rate
+	// against. ok is false when the catalog has no entry for the
+	// model: no manifest, no floor known to the gate.
+	Floor(model string) (tokSMin float64, ok bool)
+
 	// Entries returns the catalog's whole published list — the Book
 	// of Rates' manifests in the founder's curation order, copied.
 	// The models endpoint (#45) serves them verbatim: the id is the

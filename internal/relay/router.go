@@ -88,8 +88,10 @@ const (
 // death, on a reroute (the home refused this job), when the node
 // stops advertising the model (it went cold), or when a gate refuses
 // the home (a floor the catalog raised, a digest it stopped
-// attesting — the guild's word about that node changed, so the
-// session moves the way a reroute moves it). Hot but out of free
+// attesting — the guild's word about that node changed — or a
+// measured decode rate under the model's tier floor, #62: the
+// node's own performance disqualified it), so the session moves the
+// way a reroute moves it. Hot but out of free
 // slots keeps the pin: the cache is still warm, and the next request
 // with a free slot lands home — this request scans for capacity
 // elsewhere. The spot queue is phase 1; nothing here pins for it.
@@ -107,11 +109,15 @@ const (
 // seam the billing half keeps for flags).
 //
 // The router stays dumb on purpose: declared properties only —
-// model, build, capacity, pin (DESIGN, Routing). No task-difficulty
-// guessing, no hardware opinions; tier pricing does the matching.
+// model, build, capacity, pin (DESIGN, Routing) — plus the one
+// measured property, the decode rate the admission gate reads (#62):
+// a measurement of the node's own serving, not a guess about the
+// task. No task-difficulty guessing, no nameplate hardware
+// opinions; tier pricing does the matching.
 func (r *Relay) pickNode(member, model string, excluded map[string]bool) (string, bool) {
 	nodes := r.hub.Nodes()
 	floor, floorOK := r.buildFloor(model)
+	minRate, minRateOK := r.decodeFloor(model)
 
 	home := "" // the node the pin branch already judged; the scan skips it
 	if pinned, ok := r.pinOf(member, model); ok {
@@ -120,7 +126,7 @@ func (r *Relay) pickNode(member, model string, excluded map[string]bool) (string
 		hot := found && servesModel(n, model)
 		v := vSkip
 		if hot {
-			v = r.judge(n, model, floor, floorOK)
+			v = r.judge(n, model, floor, floorOK, minRate, minRateOK)
 		}
 		switch {
 		case excluded[pinned]:
@@ -145,7 +151,7 @@ func (r *Relay) pickNode(member, model string, excluded map[string]bool) (string
 	}
 
 	for _, n := range nodes {
-		if excluded[n.ID] || n.ID == home || r.judge(n, model, floor, floorOK) != vRoute {
+		if excluded[n.ID] || n.ID == home || r.judge(n, model, floor, floorOK, minRate, minRateOK) != vRoute {
 			continue
 		}
 		r.setPinIfAbsent(member, model, n.ID)
@@ -181,10 +187,11 @@ func servesModel(n hub.Node, model string) bool {
 }
 
 // judge applies the dispatch gates to one node: the model hot with a
-// free slot, the slot's digest attested (#44), and the node's engine
-// build at or above the model's floor (§4). Called once per node per
-// pick — a refusal logs here, once.
-func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool) nodeVerdict {
+// free slot, the slot's digest attested (#44), the node's engine
+// build at or above the model's floor (§4), and the node's measured
+// decode rate at or above the model's tier floor (#62). Called once
+// per node per pick — a refusal logs here, once.
+func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate float64, minRateOK bool) nodeVerdict {
 	if !servesModel(n, model) {
 		return vSkip
 	}
@@ -192,6 +199,14 @@ func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool) nodeVer
 		r.log.Warn("node skipped for routing: engine build is below the model's engine_build_min",
 			"node_id", n.ID, "model", model, "build", n.EngineBuild, "engine_build_min", floor)
 		return vGated
+	}
+	if minRateOK {
+		if rate, samples, toks, slow := r.adm.gated(n.ID, model, minRate); slow {
+			r.log.Warn("node skipped for routing: measured decode rate is below the model's tier floor",
+				"node_id", n.ID, "model", model, "tok_s", rate,
+				"samples", samples, "decode_tokens", toks, "tok_s_min", minRate)
+			return vGated
+		}
 	}
 	free := false
 	for _, ms := range n.Capacity.Models {
@@ -219,6 +234,18 @@ func (r *Relay) buildFloor(model string) (floor int, floorOK bool) {
 		return 0, false
 	}
 	return b.Catalog.BuildMin(model)
+}
+
+// decodeFloor reads the model's tier-band floor — the tier table's
+// TokSMin, the slow end a measured decode rate must keep (#62). No
+// catalog configured: no floor is known, the admission gate judges
+// nothing — the same seam the build floor and the digest gate keep.
+func (r *Relay) decodeFloor(model string) (minRate float64, ok bool) {
+	b := r.cfg.Billing
+	if b == nil || b.Catalog == nil {
+		return 0, false
+	}
+	return b.Catalog.Floor(model)
 }
 
 // attest is the digest gate (#44): a slot routes only when the

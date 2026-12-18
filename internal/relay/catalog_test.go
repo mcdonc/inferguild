@@ -22,8 +22,10 @@ import (
 type fakeEntry struct {
 	price    protocol.Price
 	ceiling  float64
-	digest   string // the manifest digest the entry attests (#44); empty: no entry shape
-	buildMin int    // the entry's engine_build_min (#46); 0: no floor
+	floor    float64 // the tier floor the admission gate reads (#62); meaningful only with hasFloor
+	hasFloor bool    // false: the entry names no tier floor — the gate judges nothing
+	digest   string  // the manifest digest the entry attests (#44); empty: no entry shape
+	buildMin int     // the entry's engine_build_min (#46); 0: no floor
 }
 
 // fakeRates implements relay.Catalog: per-model manifest prices,
@@ -68,6 +70,17 @@ func (f *fakeRates) BuildMin(model string) (int, bool) {
 		return 0, false
 	}
 	return e.buildMin, true
+}
+
+// Floor implements relay.Catalog's tier-floor half (#62).
+func (f *fakeRates) Floor(model string) (float64, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, ok := f.entries[model]
+	if !ok || !e.hasFloor {
+		return 0, false
+	}
+	return e.floor, true
 }
 
 // Entries implements relay.Catalog's list half (#45): the fake's

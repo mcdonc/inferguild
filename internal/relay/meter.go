@@ -139,6 +139,14 @@ type meter struct {
 	firstDelta time.Time
 	lastDelta  time.Time
 	deltas     int64
+
+	// first is the first stamped delta's byte totals — the
+	// prefill-shaped half the decode measurement (#62) subtracts:
+	// tokens arrive in it at the prefill's payoff speed, not at the
+	// decode cadence, so they must not count in the decode rate's
+	// numerator. Guarded by windowMu with the stamps (saw runs on
+	// the hub's read goroutine; decode reads at the terminal).
+	first outBytes
 }
 
 // newMeter fixes the prompt half from the dispatch-time count.
@@ -155,6 +163,7 @@ func (m *meter) saw(d *protocol.StreamDelta) {
 	defer m.windowMu.Unlock()
 	if m.deltas == 0 {
 		m.firstDelta = t
+		m.first.add(d)
 	}
 	m.lastDelta = t
 	m.deltas++
@@ -174,6 +183,50 @@ func (m *meter) window() (time.Duration, bool) {
 		return 0, false
 	}
 	return w, true
+}
+
+// decode is the admission gate's measurement (#62): delivered
+// output tokens after the first delta, over the relay's own
+// first-to-last delta window — #36's delivery rate with the
+// prefill-shaped half removed. The first delta's tokens arrive at
+// the prefill's payoff speed and are excluded from the numerator;
+// everything the window measures happened after the first delta
+// landed, which is why a huge prompt with a small reply cannot
+// read as slow: the prompt's prefill is over before the window
+// begins. Fewer than two deltas (no window) or no tokens after the
+// first (a reply that fit in the first chunk — a buffering node's
+// shape) is no measurement: too short to judge is not judged, the
+// window's own rule.
+func (m *meter) decode() (int64, time.Duration, bool) {
+	m.windowMu.Lock()
+	first := m.first
+	m.windowMu.Unlock()
+	w, ok := m.window()
+	if !ok {
+		return 0, 0, false
+	}
+	// Delivered-minus-first, floored at zero per field: a client
+	// that left before the first delta was delivered leaves the
+	// delivered totals under the first's, and a negative byte count
+	// is no measurement's numerator.
+	after := outBytes{
+		text:      maxZero(m.out.text - first.text),
+		reasoning: maxZero(m.out.reasoning - first.reasoning),
+		tools:     maxZero(m.out.tools - first.tools),
+	}
+	toks := m.counter.Output(after.text, after.reasoning, after.tools)
+	if toks <= 0 {
+		return 0, 0, false
+	}
+	return toks, w, true
+}
+
+// maxZero floors one byte count at zero.
+func maxZero(n int64) int64 {
+	if n < 0 {
+		return 0
+	}
+	return n
 }
 
 // deliver records one delta the client received: the streaming
@@ -255,6 +308,10 @@ func usageOf(prompt, output int64) Usage {
 // ledger is optional, and this funnel is where its writers all
 // land — the row and the entry, or nothing.
 func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
+	// #62's decode sample files before the ledger's early return:
+	// the admission gate's measurement is the gateway's own, kept
+	// whether or not a store is configured.
+	r.recordDecode(j)
 	if r.led == nil {
 		return
 	}
