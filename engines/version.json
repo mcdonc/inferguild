@@ -9,17 +9,17 @@
     "cpu": {
       "system": "x86_64-linux",
       "build": 13368,
-      "archive_drv": "nlmz9fqwrmgy3jkb7vinx6rb0b8wzwzf"
+      "archive_drv": "17lfppcfjqnq8lk770brffra91ym7ghi"
     },
     "vulkan": {
       "system": "x86_64-linux",
       "build": 13368,
-      "archive_drv": "nmgjqhdz7wymbx09y74zblnb1mmvpndc"
+      "archive_drv": "rfgnn6lvdbvb7cyn8g2qzz0xqqxkc959"
     },
     "cuda12": {
       "system": "x86_64-linux",
       "build": 13368,
-      "archive_drv": "sfpla285ny1bpl78ij3z8wqdv47dyhb6"
+      "archive_drv": "1i6a2hz415jj6nwd36d8xwiabxi8cblz"
     },
     "metal": {
       "system": "aarch64-darwin",

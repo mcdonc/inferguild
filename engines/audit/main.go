@@ -67,8 +67,12 @@ func run() int {
 	if loader != "" {
 		fmt.Printf("engine-audit: bundled loader %s\n", loader)
 	}
-	fmt.Printf("engine-audit: %d ELF members audited, allowlist %v\n",
-		len(elfFiles(*bundle)), allowlist[b])
+	elves, elfErr := elfFiles(*bundle)
+	count := len(elves)
+	if elfErr != nil {
+		count = 0
+	}
+	fmt.Printf("engine-audit: %d ELF members audited, allowlist %v\n", count, allowPatterns(b))
 	if len(violations) > 0 {
 		for _, v := range violations {
 			fmt.Printf("engine-audit: VIOLATION: %s\n", v)

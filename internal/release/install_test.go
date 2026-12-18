@@ -385,6 +385,51 @@ func TestInstallerUpdateKeepsModelsAndSwapsBundle(t *testing.T) {
 	}
 }
 
+// TestInstallerReplacesTheSameBuildDirectory pins the review
+// finding behind the replace-not-merge swap: when the layout changes
+// but the build number does not (this PR's own rollout), the same
+// named bundle directory exists on disk with the OLD flat layout. A
+// merge (tar over the dir) would strand the stale root llama-server
+// and backends beside the new bin/ members, executable at exactly
+// the path every pre-PR config named. The installer removes the
+// same-named directory before extraction, so nothing survives.
+func TestInstallerReplacesTheSameBuildDirectory(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	state := filepath.Join(root, "var/lib/inferguild")
+	stale := filepath.Join(state, "engines", "cpu-b13368")
+	if err := os.MkdirAll(stale, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The old flat layout, at the same build number the new archive
+	// carries: a root llama-server and a root backend.
+	for _, member := range []string{"llama-server", "libggml-cpu-x64.so"} {
+		if err := os.WriteFile(filepath.Join(stale, member), []byte("old"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes")
+	if code != 0 {
+		t.Fatalf("exit = %d\n%s", code, out)
+	}
+	for _, gone := range []string{"llama-server", "libggml-cpu-x64.so"} {
+		if _, err := os.Stat(filepath.Join(stale, gone)); !os.IsNotExist(err) {
+			t.Errorf("stale old-layout member %s survived the same-build update", gone)
+		}
+	}
+	for _, want := range []string{"bin/llama-server", "bin/llama-server-run"} {
+		if _, err := os.Stat(filepath.Join(stale, filepath.FromSlash(want))); err != nil {
+			t.Errorf("new-layout member %s missing after the update: %v", want, err)
+		}
+	}
+}
+
 // TestInstallerRequiresURL pins the no-guess rule: a script run from
 // a checkout (placeholder unstamped) with no argument refuses
 // instead of inventing a guildhall.

@@ -559,7 +559,8 @@ let
           # libc, the bundle's lib/ as the only library path (issue #64).
           set -eu
           dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-          unset LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT LD_DEBUG LD_PROFILE LD_BIND_NOW
+          unset LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT \
+            LD_TRACE_LOADED_OBJECTS LD_PROFILE LD_BIND_NOW
           exec "$dir/../lib/${loaderName}" --library-path "$dir/../lib" "$dir/llama-server" "$@"
           WRAPPER
                     chmod +x "$dir/bin/llama-server-run"
@@ -600,7 +601,15 @@ let
                     for f in "$dir"/lib/*; do
                       [ -e "$f" ] || continue
                       if [ -L "$f" ]; then
-                        r="$dir/lib/$(basename "$(readlink "$f")")"
+                        # Walk the symlink chain to its end: a SONAME
+                        # link may point at an intermediate link, and
+                        # pruning on the first hop's target would
+                        # delete the DT_NEEDED name itself when that
+                        # intermediate is what survived.
+                        r="$f"
+                        while [ -L "$r" ]; do
+                          r="$dir/lib/$(basename "$(readlink "$r")")"
+                        done
                         [ -n "''${seen[$r]:-}" ] || rm "$f"
                       else
                         [ -n "''${seen[$f]:-}" ] || rm "$f"

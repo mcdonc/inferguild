@@ -94,8 +94,8 @@ something loads, transitively.
 **Hermetic libc.** The Linux bundles launch through their own
 loader (issue #64). `bin/llama-server-run` execs
 `lib/ld-linux-x86-64.so.2 --library-path lib` on
-`bin/llama-server`, so the process loads the bundle's glibc and
-libstdc++, never the host's. The wrapper drops any stray host
+`bin/llama-server`. The process therefore loads the bundle's glibc
+and libstdc++, never the host's. The wrapper drops any stray host
 `LD_*` variable before the exec. `exec` keeps the PID, so the
 supervisor's signal handling sees the engine, not the wrapper. A
 bundle that passes the audit runs on a host of any vintage: the
@@ -125,11 +125,11 @@ ELF must resolve inside the bundle or appear on the allowlist. The
 launch shape itself is pinned too: the loader and libc in `lib/`,
 the engine and an executable wrapper in `bin/`. A violation fails
 the audit, the audit fails the lane, and the release job needs the
-lane green, so an unhermetic build cannot be signed. The audit
-`-selftest`s first: a deliberately broken bundle must fail it
-before it judges the real one. The retired glibc-floor measurement
-printed a version and hoped; the audit is the stronger claim that
-replaces it.
+lane green. An unhermetic build cannot be signed. The cpu job runs
+the audit's `-selftest` before it judges the real bundle: a
+deliberately broken bundle must fail the audit. The retired
+glibc-floor measurement printed a version and hoped. The audit is
+the stronger claim that replaces it.
 
 The metal bundle keeps the flat macOS layout: dyld is the
 platform's, and there is no loader to ship. The phase-1 mac pass
@@ -216,12 +216,12 @@ pinned rev before trusting the pipeline.** The jobs:
 
 1. `verify-linux` — builds `cpu` + `vulkan`, audits them (the
    structural gate: every DT_NEEDED resolves in-bundle or on the
-   driver allowlist; the launch shape is whole), and smokes them
-   (`--version` through the wrapper must report the pin — the
-   runner's older glibc makes that launch the old-host proof — and
-   the cpu engine loads the pinned stories260K model, answers
-   `/health`, and generates a completion). It checks the version
-   map's freshness.
+   driver allowlist; the launch shape is whole), and smokes them.
+   `--version` through the wrapper must report the pin. The
+   runner's glibc is older than the build's, so that launch is the
+   old-host proof itself. The cpu engine then loads the pinned
+   stories260K model, answers `/health`, and generates a
+   completion. The job checks the version map's freshness.
 2. `verify-cuda` — builds `cuda12` (the long job), audits it, and
    asserts the version through the wrapper. No startup smoke: the
    runner has no NVIDIA GPU. The bundled CUDA runtime is checked

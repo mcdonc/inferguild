@@ -289,9 +289,16 @@ fi
 $SUDO mkdir -p "$INSTALL_ROOT/usr/local/bin" "$INSTALL_ROOT$ETC_DIR" \
 	"$INSTALL_ROOT$STATE_DIR/engines" "$INSTALL_ROOT$UNIT_DIR"
 
-# Swap the bundle first: same backend, new build directory, then the
-# old build directory goes away (the new engine.json points at the
-# new one; a half-updated disk never names two live engines).
+# Swap the bundle: the new build directory is REPLACED, not merged
+# (tar over an existing dir would leave stale members of an older
+# layout beside the new ones — exactly what happens when this
+# installer's own layout change lands on an existing b<build> dir),
+# then the older build directories go away (the new engine.json
+# points at the new one; a half-updated disk never names two live
+# engines). The engines directory is entirely the release channel's
+# product — the member's models live in models/ — so a clean
+# replace never discards member state.
+$SUDO rm -rf "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND-b$ENGINE_BUILD"
 $SUDO tar -xzf "$tmp/$ENGINE_FILE" -C "$INSTALL_ROOT$STATE_DIR/engines"
 for old in "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND"-b*; do
 	[ "$old" = "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND-b$ENGINE_BUILD" ] && continue

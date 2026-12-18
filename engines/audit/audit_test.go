@@ -29,9 +29,68 @@ func TestAllowedPinsTheDriverSeam(t *testing.T) {
 		{CPU, "libc.so.6", false},    // libc ships in the bundle
 	}
 	for _, c := range cases {
-		if got := allowed(c.b, c.name); got != c.want {
-			t.Errorf("allowed(%s, %q) = %v, want %v", c.b, c.name, got, c.want)
+		if got := allowedHost(c.b, c.name); got != c.want {
+			t.Errorf("allowedHost(%s, %q) = %v, want %v", c.b, c.name, got, c.want)
 		}
+	}
+}
+
+// TestForbiddenMemberPinsTheAntiShadowRule is the other direction of
+// the allowlist: a driver library must never SHIP. libcuda in a
+// cuda12 bundle would shadow the host's and break the driver seam;
+// libvulkan is the documented exception (the bundle ships the
+// loader); a name off every list is uninteresting here.
+func TestForbiddenMemberPinsTheAntiShadowRule(t *testing.T) {
+	cases := []struct {
+		b    Backend
+		name string
+		want bool
+	}{
+		{CUDA12, "libcuda.so.1", true},        // the exact SONAME the seam names
+		{CUDA12, "libcuda.so.1.890", false},   // an exact entry matches exactly
+		{CUDA12, "libcudart.so.12", false},    // the runtime is the bundle's to carry
+		{ROCm, "libhsa-runtime64.so.1", true}, // the rocm glob family
+		{Vulkan, "libvulkan.so.1", false},     // the loader may ship (the ICD does not)
+		{CPU, "libcuda.so.1", true},           // the rule is global: no bundle carries a driver
+	}
+	for _, c := range cases {
+		if got := forbiddenMember(c.b, c.name); got != c.want {
+			t.Errorf("forbiddenMember(%s, %q) = %v, want %v", c.b, c.name, got, c.want)
+		}
+	}
+}
+
+// TestCheckFailsAShippedDriverBundle pins the anti-shadow rule end to
+// end: a bundle whose lib/ carries libcuda.so.1 fails the cuda12
+// audit even though every DT_NEEDED resolves — resolution never
+// blesses a member the backend must not carry.
+func TestCheckFailsAShippedDriverBundle(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skipf("the fixture plants a linux ELF (running %s/%s)", runtime.GOOS, runtime.GOARCH)
+	}
+	dir := t.TempDir()
+	for _, sub := range []string{"bin", "lib"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server"), []byte("stub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server-run"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"libc.so.6", "ld-linux-x86-64.so.2"} {
+		if err := os.WriteFile(filepath.Join(dir, "lib", n), []byte("stub"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lib", "libcuda.so.1"), []byte("stub"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	vs := check(dir, CUDA12)
+	if len(vs) == 0 {
+		t.Fatal("a bundle shipping libcuda.so.1 passed the cuda12 audit")
 	}
 }
 
@@ -44,10 +103,6 @@ func TestCheckOnARealBundle(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skipf("the fixture plants a linux ELF (running %s/%s)", runtime.GOOS, runtime.GOARCH)
 	}
-	if os.Geteuid() == 0 {
-		t.Skip("running as root would blur the executable-bit pin")
-	}
-
 	stage := func(t *testing.T) string {
 		t.Helper()
 		dir := t.TempDir()
