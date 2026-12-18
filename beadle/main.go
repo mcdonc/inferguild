@@ -610,7 +610,7 @@ func statusIdentity(nodeID, tokensPath, stateDir string) (id, token string, ok b
 		return "", "", false, &usageError{errors.New("-node/-tokens (manual) and -state (linking) are separate modes; pick one")}
 	case manual:
 		if nodeID == "" || tokensPath == "" {
-			return "", "", false, errors.New("-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)")
+			return "", "", false, &usageError{errors.New("-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)")}
 		}
 		tok, err := loadToken(tokensPath, nodeID)
 		if err != nil {

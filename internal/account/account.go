@@ -124,10 +124,11 @@ func (s *Surface) ViewOf(member string) (View, error) {
 func (s *Surface) memberNodes(member string) []NodeView {
 	bindings, err := s.Nodes.List()
 	if err != nil {
-		// An unreadable store lists no nodes; the numbers stand.
-		// The status route's own reads surface the same broken file
-		// at its auth seam — this page must not render half a
-		// member's inventory as if it were whole.
+		// An unreadable store lists no nodes; the numbers stand. A
+		// page that rendered half a member's inventory as if it were
+		// whole would lie more quietly than one that renders none —
+		// and the route's auth seam (Lookup) fails the same broken
+		// file loudly at the 401 the next request earns.
 		return []NodeView{}
 	}
 	out := []NodeView{}
