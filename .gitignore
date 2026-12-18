@@ -26,3 +26,9 @@ dev/ledger.db*
 # and the public half the dev beadle pins (#43)
 dev/catalog-key.pem
 dev/catalog.pub
+
+# The engine lane's report artifact: a lane run writes lane-out/ in
+# the working directory (local runs and CI alike; the goldens live
+# in engines/lane/golden)
+lane-out/
+
