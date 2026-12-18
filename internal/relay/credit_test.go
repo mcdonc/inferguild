@@ -269,10 +269,10 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 }
 
 // TestEarnedTotalIsCreditLegs pins the earnings replay: a member's
-// earned total is the sum of their credit legs over the journal —
-// the query the guild status item will surface to members later,
-// computed here from the journal alone. Dev both spends (twice) and
-// earns (once, from their own node); op only earns.
+// earned total is the sum of their unvoided credit legs over the
+// journal — the query the guild status item will surface to members
+// later, computed here from the journal alone. Dev both spends
+// (twice) and earns (once, from their own node); op only earns.
 func TestEarnedTotalIsCreditLegs(t *testing.T) {
 	led := openTestLedger(t)
 	// Two nodes, two models: n_a serves m-q4 and belongs to op; n_b
@@ -320,11 +320,16 @@ func TestEarnedTotalIsCreditLegs(t *testing.T) {
 	}
 
 	// The earned and spent totals, replayed from the journal alone:
-	// a member's earned total is the sum of their credit legs.
-	earned, spent := map[string]int64{}, map[string]int64{}
+	// a member's earned total is the sum of their credit legs —
+	// the unvoided ones (#36): a voided credit is a burn, not an
+	// earning.
+	spent := map[string]int64{}
+	earned := map[string]int64{}
 	for _, e := range es {
 		spent[e.Debit] += e.Groats
-		earned[e.Credit] += e.Groats
+		if !e.Voided {
+			earned[e.Credit] += e.Groats
+		}
 	}
 	pA, oA := wantCounts(t, bodyA, "hello guild")
 	pB, oB := wantCounts(t, bodyB, "one body")
