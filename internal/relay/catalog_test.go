@@ -3,6 +3,8 @@ package relay_test
 import (
 	"io"
 	"net/http"
+	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -54,6 +56,30 @@ func (f *fakeRates) Advertised(model, digest string) bool {
 		return false
 	}
 	return e.digest == digest
+}
+
+// Entries implements relay.Catalog's list half (#45): the fake's
+// models in a fixed order — map iteration would randomize it, and
+// the rank tests pin order.
+func (f *fakeRates) Entries() []protocol.ModelEntry {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ids := make([]string, 0, len(f.entries))
+	for id := range f.entries {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]protocol.ModelEntry, 0, len(ids))
+	for _, id := range ids {
+		e := f.entries[id]
+		out = append(out, protocol.ModelEntry{
+			ID: id, Quant: "q4", Context: 32768,
+			Price: e.price, TierMin: "t3", Files: []protocol.ModelFile{
+				{Name: "model.gguf", SHA256: strings.Repeat("ab", 32), Bytes: 1, URL: "https://weights"},
+			},
+		})
+	}
+	return out
 }
 
 // set replaces one model's entry.

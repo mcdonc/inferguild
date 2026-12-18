@@ -147,6 +147,16 @@ func (s *Service) Pricing(model string) (protocol.Price, float64, bool) {
 	return protocol.Price{}, 0, false
 }
 
+// Entries implements the relay's models-list seam (#45): the
+// published manifests in curation order, copied, from one atomic
+// read — the same snapshot Pricing reads, so the list, the prices,
+// and the attestation gate always answer from the same Book of
+// Rates.
+func (s *Service) Entries() []protocol.ModelEntry {
+	_, c, _ := s.Snapshot()
+	return c.Models
+}
+
 // Advertised answers the relay's attestation gate (#44, §3): is
 // this advertised digest the manifest's for that model? The digest
 // is recomputed from the signed entry's files at call time — a live

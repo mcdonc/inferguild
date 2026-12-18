@@ -27,7 +27,7 @@ var testTokens = map[string]string{
 
 // startRelay mounts a real hub and a real relay on one server — the
 // guildhall shape: /node for the beadle, /v1/chat/completions for
-// the client.
+// the client, /v1/models for the picker (#45).
 func startRelay(t *testing.T, mutate func(*relay.Config)) (*hub.Hub, *httptest.Server) {
 	t.Helper()
 	h := hub.New(hub.Config{Tokens: testTokens})
@@ -39,6 +39,7 @@ func startRelay(t *testing.T, mutate func(*relay.Config)) (*hub.Hub, *httptest.S
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mux.Handle("/v1/chat/completions", r.Handler())
+	mux.Handle("/v1/models", r.ModelsHandler())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return h, srv

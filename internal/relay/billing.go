@@ -34,6 +34,13 @@ type Catalog interface {
 	// catalog re-answers the gate for new dispatches without a
 	// reconnect.
 	Advertised(model, digest string) bool
+
+	// Entries returns the catalog's whole published list — the Book
+	// of Rates' manifests in the founder's curation order, copied.
+	// The models endpoint (#45) serves them verbatim: the id is the
+	// routing contract, the price the rate halves. Live at call
+	// time, like Pricing; empty when no catalog is configured.
+	Entries() []protocol.ModelEntry
 }
 
 // Billing is #34's phase-0 price seam, half-retired by #42's Book

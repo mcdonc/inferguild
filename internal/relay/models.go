@@ -1,0 +1,191 @@
+package relay
+
+// The models endpoint (issue #45): GET /v1/models, the Book of
+// Rates as an API, beside the chat endpoint. DESIGN's client-
+// integration conventions govern it — the guild is an
+// OpenAI-compatible provider, so every existing client (coding
+// agents included) reads the model list and picks from it.
+//
+// What each entry carries, and why:
+//
+//   - The id is the manifest's id, verbatim — the routing
+//     contract, boring on purpose (base model + quant; the -spot
+//     suffix is reserved for the phase-1 queue class).
+//   - The label leaks live state for clients that render it: how
+//     many nodes are hot (connected, active, advertising the
+//     model's manifest digest — the same test the router applies
+//     at dispatch) and how many jobs the hot nodes report queued.
+//   - rank is present and stable: the founder's curation order,
+//     so pickers and search keep a deterministic order and the
+//     spot siblings of phase 1 have a slot to sort below their
+//     interactive twins.
+//   - Cost is published at groat face value — the manifest price,
+//     no conversion, no hiding — in x-guild-* fields. Standard
+//     clients ignore unknown fields (the OpenAI tolerance rule,
+//     both ways); guild tooling reads the rates directly.
+//
+// The list serves the catalog, not the registry: a model with
+// manifest entry lists even with zero hot nodes (the picker shows
+// what the guild offers; dispatching to it is the router's 404),
+// and a node advertising a model the catalog does not list never
+// appears (its digest names bytes the guild never signed — #44's
+// gate, applied to the display surface too). No catalog
+// configured: an empty list — an honest nothing.
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// modelsOwnedBy is the entries' owned_by: the guild itself — every
+// catalog model is guild-approved by construction (the signed Book
+// of Rates), so there is no finer owner to name.
+const modelsOwnedBy = "inferguild"
+
+// modelsList is the OpenAI list shape: object "list" wrapping the
+// data array.
+type modelsList struct {
+	Object string        `json:"object"`
+	Data   []modelObject `json:"data"`
+}
+
+// modelObject is one OpenAI model entry with the guild's additive
+// extensions. The first four fields are the OpenAI contract; the
+// rest are additive — standard clients ignore them, guild tooling
+// reads them.
+type modelObject struct {
+	ID      string `json:"id"`
+	Object  string `json:"object"`
+	Created int64  `json:"created"`
+	OwnedBy string `json:"owned_by"`
+
+	Label string `json:"label"` // live state for clients that render it
+	Rank  int    `json:"rank"`  // stable order; spot sorts below interactive
+
+	// The rate details, at groat face value — the manifest price's
+	// in and out halves, integer groats per 1,000 tokens.
+	XGuildPriceInPer1k  int64 `json:"x-guild-price-in-per-1k"`
+	XGuildPriceOutPer1k int64 `json:"x-guild-price-out-per-1k"`
+
+	XGuildNodes      int `json:"x-guild-nodes"`       // nodes hot
+	XGuildQueueDepth int `json:"x-guild-queue-depth"` // jobs queued at the hot nodes
+}
+
+// ModelsHandler serves GET /v1/models. Mount beside the chat
+// endpoint; the guildhall's mux owns the paths.
+func (r *Relay) ModelsHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			writeHTTPError(w, http.StatusMethodNotAllowed, "invalid_request_error",
+				"method_not_allowed", "GET /v1/models only")
+			return
+		}
+		r.serveModels(w)
+	})
+}
+
+// serveModels renders the list: one read of the Book of Rates, one
+// live-count pass over the registry.
+func (r *Relay) serveModels(w http.ResponseWriter) {
+	var entries []protocol.ModelEntry
+	if b := r.cfg.Billing; b != nil && b.Catalog != nil {
+		entries = b.Catalog.Entries()
+	}
+	created := r.cfg.Now().Unix()
+	data := make([]modelObject, 0, len(entries))
+	for i, e := range entries {
+		nodes, queue := r.hotNodes(e.ID)
+		data = append(data, modelObject{
+			ID:                  e.ID,
+			Object:              "model",
+			Created:             created,
+			OwnedBy:             modelsOwnedBy,
+			Label:               modelLabel(e.ID, nodes, queue),
+			Rank:                i,
+			XGuildPriceInPer1k:  e.Price.InPer1k,
+			XGuildPriceOutPer1k: e.Price.OutPer1k,
+			XGuildNodes:         nodes,
+			XGuildQueueDepth:    queue,
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(modelsList{Object: "list", Data: data})
+}
+
+// hotNodes counts the nodes hot for model — connected, active,
+// advertising the model under its manifest digest, the same
+// shape the router would dispatch to — and sums the queue depths
+// those nodes report. A slot whose digest fails the attestation
+// gate counts for nothing here, exactly as it routes for nothing
+// (#44); unlike the routing path the refusal is not logged — a
+// picker poll would spam the log for a state the operator already
+// hears about at dispatch time.
+func (r *Relay) hotNodes(model string) (nodes, queue int) {
+	for _, n := range r.hub.Nodes() {
+		if !n.Connected || n.State != protocol.NodeStateActive || n.Capacity == nil {
+			continue
+		}
+		for _, ms := range n.Capacity.Models {
+			if ms.ID != model || !r.catalogAdvertised(model, ms.Digest) {
+				continue
+			}
+			nodes++
+			queue += n.Capacity.Queue.Depth
+			break // one hot slot per node is all the label needs
+		}
+	}
+	return nodes, queue
+}
+
+// catalogAdvertised is attest without the log: the Book of Rates'
+// word on one digest, for callers that ask in bulk (the models
+// list) rather than at a dispatch they can name.
+func (r *Relay) catalogAdvertised(model, digest string) bool {
+	b := r.cfg.Billing
+	if b == nil || b.Catalog == nil {
+		return true
+	}
+	return b.Catalog.Advertised(model, digest)
+}
+
+// modelLabel renders one entry's client-facing label: the display
+// name with the live state leaked in (DESIGN: "Labels leak live
+// state" — `Qwen3 14B Q4 · 11 nodes hot · queue 0s`). The queue
+// figure is the ads' own queue report, a job count, not seconds —
+// the wire carries no wait estimate to render. Zero hot nodes
+// keeps the full form: the label says plainly what a dispatch
+// would find.
+func modelLabel(id string, nodes, queue int) string {
+	var b strings.Builder
+	b.WriteString(prettyModel(id))
+	fmt.Fprintf(&b, " · %d node", nodes)
+	if nodes != 1 {
+		b.WriteByte('s')
+	}
+	fmt.Fprintf(&b, " hot · queue %d", queue)
+	return b.String()
+}
+
+// prettyModel renders a manifest id as a display name: dashes to
+// spaces, digit-led segments uppercased whole (sizes and quants —
+// 14b, 8x7b, q4), word-led segments capitalized (qwen3 → Qwen3).
+// Deterministic, boring, presentation-only — the id stays the
+// routing contract.
+func prettyModel(id string) string {
+	segs := strings.Split(id, "-")
+	for i, s := range segs {
+		if s == "" {
+			continue
+		}
+		if s[0] >= '0' && s[0] <= '9' {
+			segs[i] = strings.ToUpper(s)
+			continue
+		}
+		segs[i] = strings.ToUpper(s[:1]) + s[1:]
+	}
+	return strings.Join(segs, " ")
+}

@@ -19,7 +19,10 @@
 // mints one) and published to nodes as §4's catalog.update — full
 // snapshot on connect, republished on change — with the relay's
 // prices and plausibility bands flowing from the manifest entries.
-// GET /v1/models, the beadle's verify-before-load, and member auth
+// #45 opens the Book of Rates to clients: GET /v1/models lists the
+// catalog verbatim — boring ids, labels leaking live state (nodes
+// hot, queue depth), rank, and the price at groat face value in
+// x-guild fields. The beadle's verify-before-load and member auth
 // are later subissues. See issue #1, the phase-0 checklist.
 package main
 
@@ -187,11 +190,12 @@ func runServer(cfg serverCfg) int {
 	mux.Handle("/node", h.Handler())
 	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
 	mux.Handle("/v1/chat/completions", r.Handler())
+	mux.Handle("/v1/models", r.ModelsHandler())
 	srv := &http.Server{Handler: mux}
 
 	errCh := make(chan error, 1)
 	go func() {
-		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node (ws), /v1/chat/completions (http) (tokens: %s); link approvals at POST %s/link/<code>/approve\n",
+		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node (ws), /v1/chat/completions and /v1/models (http) (tokens: %s); link approvals at POST %s/link/<code>/approve\n",
 			version, ln.Addr(), cfg.tokensPath, base)
 		errCh <- srv.Serve(ln)
 	}()
