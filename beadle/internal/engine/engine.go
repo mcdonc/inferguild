@@ -843,7 +843,7 @@ func (s *Supervisor) recompute(contentChanged bool) {
 	if s.paused {
 		// A pause out-ranks the derived state (issue #22, §3's
 		// guarantee): the node says paused whatever the engine's
-		// last word was. Bench problems are moot while paused — the
+		// last word was. Bench problems don't matter while paused — the
 		// benchmark is off, and it re-proves itself before active
 		// returns; health problems are not (an engine that is down
 		// while paused is still the member's to know about).

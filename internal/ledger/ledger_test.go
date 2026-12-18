@@ -66,7 +66,7 @@ func TestMembersPersistAcrossReopen(t *testing.T) {
 }
 
 // TestFloors pins the floor rules of issue #32: a floor is negative
-// or zero, it lives on a member that exists, it can change (the moot
+// or zero, it lives on a member that exists, it can change (the assembly
 // moves it), and absence is a distinct fact the caller resolves
 // against its own default.
 func TestFloors(t *testing.T) {
@@ -87,7 +87,7 @@ func TestFloors(t *testing.T) {
 	if g, ok, err := s.Floor("dev"); err != nil || ok || g != 0 {
 		t.Fatalf("Floor(dev) = %d, %v, %v; want 0, false, nil", g, ok, err)
 	}
-	// The moot moves a floor.
+	// The assembly moves a floor.
 	if err := s.SetFloor("alice", -10); err != nil {
 		t.Fatalf("SetFloor again: %v", err)
 	}

@@ -84,7 +84,7 @@ func TierOf(id string) (Tier, bool) {
 }
 
 // Document is the founder-curated catalog file (DESIGN: catalog
-// changes are moot actions; phase 0: the founder curates, the
+// changes are assembly actions; phase 0: the founder curates, the
 // guildhall holds the key): the version plus the model manifests.
 // The file never carries a signature — the guildhall signs the
 // canonical form at publish time with the guild key, so what nodes

@@ -58,7 +58,7 @@ type Surface struct {
 	Nodes        identity.Store
 	Ledger       *ledger.Store
 	Hub          *hub.Hub
-	FloorDefault int64 // the moot's number, for members without a floors row
+	FloorDefault int64 // the assembly's number, for members without a floors row
 }
 
 // NodeView is one linked node's row: who it is and where it

@@ -4,7 +4,7 @@
 > is the full design record: positioning, economics, architecture,
 > routing, privacy, lawfulness, client integration, federation,
 > roadmap, and prior art. Vocabulary (beadle, guildhall, groats, floor,
-> moot) is defined in the
+> assembly) is defined in the
 > [README glossary](../README.md#glossary-guild-theme).
 
 ## What inferguild is (and is not)
@@ -54,7 +54,7 @@ system, like a babysitting co-op or a time bank:
 - Every account starts at **zero**.
 - **Spending sends you negative.** You don't need credits to spend — you
   need the community's trust. The constraint is a per-member **floor**
-  (e.g. −5 groats, set by the moot, grown with tenure and reputation).
+  (e.g. −5 groats, set by the assembly, grown with tenure and reputation).
 - **Earning pulls you back toward zero**, on requester-signed receipts
   for completed streams.
 - All balances sum to ≈ 0. Every positive balance is someone's debt: no
@@ -63,23 +63,23 @@ system, like a babysitting co-op or a time bank:
   another member. The ledger writes one entry: the giver's balance goes
   down and the receiver's goes up. The total is unchanged, and no floor
   moves. A gift passes the giver's claim on the club to the receiver. It
-  does not promise the giver's own GPU. Gifts are free, and the moot is
+  does not promise the giver's own GPU. Gifts are free, and the assembly is
   the usual place to make one. Selling groats for cash is not a gift.
   That line is drawn in the [settlement notes](#debt-settlement-deferred).
 - **The common box is the club's own account.** A member can gift into
   it like any other gift. At each cycle the guildhall sweeps positive
   balances into the box. A member contributes by default. Opting out is
-  a public choice the moot can see. The opt-out keeps the default a
-  norm rather than a tax. The moot sets the cycle, the sweep size, and
+  a public choice the assembly can see. The opt-out keeps the default a
+  norm rather than a tax. The assembly sets the cycle, the sweep size, and
   any amount a member keeps. Distribution is a standing rule, not a
   vote per gift: members at their floor draw first. When the box is
-  rich and nobody is at the floor, the moot spends it on Book of Rates
+  rich and nobody is at the floor, the assembly spends it on Book of Rates
   labor (seeding, audits, curation). A box that keeps growing is the
   sign that supply outruns demand. Swept groats reach members who will
   spend them, and that spending is what suppliers earn from. A member
   with cash can donate to the box once the treasury exists. See the
   [settlement notes](#debt-settlement-deferred). Phase 0:
-  the founder runs the sweep by hand at moot night, with the books open.
+  the founder runs the sweep by hand at assembly night, with the books open.
 - **No money in or out** in v1 — groats never convert to cash. Dues are
   a per-guild option (money *into* a club is fine; cash-out never is).
   Cash settlement of tabs is [deferred](#debt-settlement-deferred).
@@ -128,7 +128,7 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 - **Gifts keep that line. Sales break it.** A gift between members moves
   groats only, so no money reaches a member. A sale moves groats for
   cash. That is cash-out through a side door, and the ledger cannot see
-  the cash. The moot enforces this rule, not the accounting.
+  the cash. The assembly enforces this rule, not the accounting.
 - **Settle at face plus a small premium**, sanity-checked against hosted
   APIs — the settlement rate is the guild's retail price; above market,
   consumers churn silently.
@@ -140,7 +140,7 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   backs its own. In a supply drought the treasury can rent commercial
   capacity to honor what the box hands out. A donation cannot be aimed:
   the box pays out by its standing rule. Phase 0: the founder's dues
-  bucket and a hand-written mint entry at moot night.
+  bucket and a hand-written mint entry at assembly night.
 - **Demurrage is the treasury's spending rule:** release reserve at the
   decay rate (~3%/month) to fund the guildhall and the fallback budget.
 - **Settling vs. dues:** settling clears a balance; dues raise the floor —
@@ -216,7 +216,7 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 bytes**. A Book of Rates entry is a manifest: exact file hashes of
 every weight shard, quant profile, performance tier, context limit,
 price, and engine build floor, signed by
-the guild. Catalog changes are moot actions (phase 0: the founder
+the guild. Catalog changes are assembly actions (phase 0: the founder
 curates, the guildhall holds the key); nodes auto-update to the signed,
 versioned catalog.
 
@@ -707,7 +707,7 @@ they have vouched to tolerate.
 | ---------------------------------------- | ------------------------------------------------------------ |
 | content of a member's requests           | "not retained" — streams are relayed transiently in phase 0/1, nothing stored; structurally never held once phase-2 direct transport lands |
 | who made these requests, at these times  | comply, through counsel, per valid process; notify the member where permitted |
-| emergencies (imminent-harm claims)       | a written policy the moot sets *before* it is needed          |
+| emergencies (imminent-harm claims)       | a written policy the assembly sets *before* it is needed          |
 | everything else                          | a transparency report — publish the count, even when it is zero |
 
 A responsive, boring, lawful guild is precisely what keeps
@@ -829,7 +829,7 @@ the guildhall, and `/v1/models` just changes shape. The rendering rules:
   demotes the worse deal. Direct membership stays interesting for
   price arbitrage or trust; federation covers the casual case.
 
-The peering itself is a moot decision — which guilds, what trust level,
+The peering itself is an assembly decision — which guilds, what trust level,
 what exchange rate — and `x-guild-*` fields carry the result
 (`"x-guild-peer": "northguild"`) for guild tooling. Standard clients
 ignore them, exactly as designed.

@@ -209,7 +209,7 @@ func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq prot
 	floor := r.cfg.Billing.FloorDefault
 	if f, ok, ferr := r.led.Floor(member); ferr != nil {
 		// The same posture as the balance read: fail open, loud — a
-		// store that cannot say the moot's number falls back to the
+		// store that cannot say the assembly's number falls back to the
 		// founder's default, in the log, not silently.
 		r.log.Error("floor unread; config default in force",
 			"member", member, "err", ferr)

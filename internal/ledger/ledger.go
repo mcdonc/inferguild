@@ -254,7 +254,7 @@ func migrate(db *sql.DB) error {
 // EnsureMember records a member idempotently. The relay's Identify
 // names a member per request ("dev" in the dev loop) and the guild
 // grows one member at a time; a member with no floor row uses the
-// caller's default (config's moot number — #34's seam).
+// caller's default (config's assembly number — #34's seam).
 func (s *Store) EnsureMember(name string) error {
 	if name == "" {
 		return fmt.Errorf("ledger: member needs a name, not an empty string")
@@ -278,7 +278,7 @@ func (s *Store) Members() ([]string, error) {
 	return names, nil
 }
 
-// SetFloor records a member's floor — the moot's number, negative or
+// SetFloor records a member's floor — the assembly's number, negative or
 // zero. The member must exist: a floor on a ghost member is an
 // operator typo and must not succeed silently.
 func (s *Store) SetFloor(member string, groats int64) error {
@@ -299,7 +299,7 @@ func (s *Store) SetFloor(member string, groats int64) error {
 }
 
 // Floor reads a member's per-member floor. ok is false when no floor
-// row exists — the caller then applies its default (the moot's
+// row exists — the caller then applies its default (the assembly's
 // number from config).
 func (s *Store) Floor(member string) (groats int64, ok bool, err error) {
 	if member == "" {

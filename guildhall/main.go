@@ -99,7 +99,7 @@ func main() {
 	catalogKeyPath := flag.String("catalog-key", "", "path to the guild's ed25519 signing key (PKCS#8 PEM, owner-only 0600; signs the catalog — mint one with 'guildhall catalog keygen'; with -release-dir, the same key also verifies the release set — one guild key, one trust root)")
 	releaseDir := flag.String("release-dir", "", "path to the CI-staged release dir (beadle + engine bundles, signed SHA256SUMS, staged public key; enables the release channel: /beadle.sh and /release/<file> at stable URLs) — needs -catalog-key, the key whose signature the set must carry")
 	rate := flag.Int64("rate", 1, "groats per 1,000 tokens — the default rate for every model (0: the guild is free, rows but no entries; per-model rates arrive with the Book of Rates)")
-	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the moot's number, curated by the founder in phase 0; ≤ 0")
+	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the assembly's number, curated by the founder in phase 0; ≤ 0")
 	maxTokens := flag.Int("max-tokens", 2048, "worst-case tokens a request that omits max_tokens is priced at in the floor check")
 	maxTokS := flag.Float64("max-tok-s", 1e6, "tokens per second — the plausibility ceiling for models without a catalog entry: a measured delivery rate above it voids the job's credit (0: unjudged). The default is the test tier, generous enough that the mock engine's instant replies pass; a model with a manifest entry is banded at its performance-class tier instead")
 	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")

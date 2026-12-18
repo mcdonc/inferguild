@@ -49,7 +49,7 @@ whom. No money changes hands.
    models, verified by file hash — so `qwen3-32b-q4` is a guarantee,
    not a label.
 6. **Members set the rules.** Prices, floors, the catalog, and policy
-   are decided at the members' meeting (the **moot**). A trusted
+   are decided at the members' meeting (the **assembly**). A trusted
    member runs the software that carries them out — the guildhall, a
    small server that costs about $5 a month to host.
 7. **Small on purpose.** All of this works because the group knows
@@ -77,10 +77,10 @@ whom. No money changes hands.
 | beadle        | the agent a member runs; serves the guild, never logs content |
 | guildhall     | the club's small server — sign-in, routing, the ledger, the release channel |
 | groats        | the ledger's units — spend into debt, earn back         |
-| floor         | how negative your balance may go, set by the moot       |
+| floor         | how negative your balance may go, set by the assembly   |
 | common box    | the club's account — surplus sweeps in, members at their floor draw out |
 | Book of Rates | the signed model catalog: files, quants, prices         |
-| moot          | the members' meeting — sets prices, floors, rules       |
+| assembly      | the members' meeting — sets prices, floors, rules       |
 
 ## Privacy and law, honestly
 
@@ -158,11 +158,11 @@ Full comparison and the empty-lane note:
 | beadle         | the node agent binary                       |
 | guildhall      | the control plane                           |
 | groats         | credit units (mutual credit, spend-into-debt); from the fourpenny coin — "the big penny" that became the byword for a trifle |
-| floor          | per-member credit limit, set by the moot    |
+| floor          | per-member credit limit, set by the assembly |
 | common box     | the club's own account — opt-out surplus sweeps in each cycle, distributed floor-first |
 | Book of Rates  | the model catalog and price list            |
 | sharpened      | a cheating node (doctored goods)            |
-| moot           | a members' assembly / governance vote       |
+| assembly       | a members' meeting / governance vote        |
 | treasury       | where settled cash lands (deferred)         |
 | canary         | fake secret routed to a node to test leaks  |
 | spot queue     | discounted, preemptible background queue    |
