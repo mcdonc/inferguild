@@ -159,6 +159,9 @@ func validateBootFlags(tokensPath string, auth bool, memberKeysPath, catalogPath
 		if backupInterval <= 0 {
 			return fmt.Errorf("-backup-interval is %s; a snapshot cadence must be positive", backupInterval)
 		}
+		if backupInterval < time.Minute {
+			return fmt.Errorf("-backup-interval is %s; the floor is one minute — anything smaller is a snapshot storm", backupInterval)
+		}
 		if backupKeep < 1 {
 			return fmt.Errorf("-backup-keep is %d; retention never deletes the only copy, so at least one snapshot is kept", backupKeep)
 		}
@@ -235,6 +238,17 @@ func runServer(cfg serverCfg) int {
 		return 1
 	}
 
+	// The backup dir (issue #56) is proven at boot, before the
+	// ledger opens: created (0700 — the snapshots are money) and
+	// probed writable. A typo'd or unwritable path fails the boot,
+	// not the nightly snapshot months later.
+	if cfg.backupDir != "" {
+		if err := ensureBackupDir(cfg.backupDir); err != nil {
+			fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+			return 1
+		}
+	}
+
 	// The ledger store (issue #32) opens before the relay and the
 	// serve loop: the relay writes #33's metering rows, #34's spend
 	// entries, and #36's plausibility verdicts through it, and no
@@ -298,7 +312,7 @@ func runServer(cfg serverCfg) int {
 	// shutdown, before the hub closes the sessions it would
 	// publish to.
 	watchCancel := startCatalogWatch(cat, h)
-	backupCancel := startBackupLoop(led, cfg, log)
+	backupCancel, backupDone := startBackupLoop(led, cfg, log)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -315,7 +329,7 @@ func runServer(cfg serverCfg) int {
 	case <-sig:
 	}
 
-	shutdown(watchCancel, backupCancel, srv, h, led)
+	shutdown(watchCancel, backupCancel, backupDone, srv, h, led)
 	if serveErr != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", serveErr)
 		return 1
@@ -531,14 +545,18 @@ func serveHTTP(srv *http.Server, ln net.Listener, cfg serverCfg, keys *memberkey
 // up for a minute has a backup for that minute — and the interval
 // ticks after. A failed snapshot or prune is logged, never fatal:
 // a backup problem must not take the serving guildhall down, and
-// the previous snapshots stand. The returned cancel ends the loop;
-// shutdown calls it before the ledger closes.
-func startBackupLoop(led *ledger.Store, cfg serverCfg, log *slog.Logger) context.CancelFunc {
+// the previous snapshots stand. The returned cancel ends the loop
+// and the done channel closes when it has fully stopped (an
+// in-flight snapshot included) — shutdown cancels, then joins, so
+// the ledger never closes under a live snapshot.
+func startBackupLoop(led *ledger.Store, cfg serverCfg, log *slog.Logger) (context.CancelFunc, <-chan struct{}) {
 	if cfg.backupDir == "" {
-		return func() {}
+		return func() {}, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		snapshot := func() {
 			path, err := led.Snapshot(cfg.backupDir)
 			if err != nil {
@@ -562,7 +580,35 @@ func startBackupLoop(led *ledger.Store, cfg serverCfg, log *slog.Logger) context
 			}
 		}
 	}()
-	return cancel
+	return cancel, done
+}
+
+// ensureBackupDir creates the backup dir when missing (0700 — the
+// snapshots are money) and proves it writable with a probe file,
+// removed again. A dir that passes boot is one the nightly loop can
+// write.
+func ensureBackupDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("backup dir %s: %w", dir, err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("backup dir %s: %w", dir, err)
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("backup dir %s is not a directory", dir)
+	}
+	probe, err := os.CreateTemp(dir, ".backup-probe-*")
+	if err != nil {
+		return fmt.Errorf("backup dir %s is not writable: %w", dir, err)
+	}
+	name := probe.Name()
+	if err := probe.Close(); err != nil {
+		os.Remove(name)
+		return fmt.Errorf("backup dir %s is not writable: %w", dir, err)
+	}
+	os.Remove(name)
+	return nil
 }
 
 // startCatalogWatch runs §4's on-change half: the founder's edit
@@ -636,18 +682,26 @@ func catalogOf(cat *catalog.Service) hub.Catalog {
 }
 
 // shutdown brings the server down in order: the catalog watch
-// stops first (nothing left to publish), the backup loop stops
-// next (its snapshots are done once the ledger is closed), the
-// HTTP server stops taking requests, the nodes are disconnected
-// (their in-flight jobs fail client-side, §1.4), and the ledger
-// store closes cleanly.
+// stops first (nothing left to publish), the backup loop is
+// cancelled and joined next (an in-flight snapshot finishes or the
+// join gives up after 5s — either way the ledger never closes under
+// a live snapshot), the HTTP server stops taking requests, the
+// nodes are disconnected (their in-flight jobs fail client-side,
+// §1.4), and the ledger store closes cleanly.
 // Every exit path after the store opens funnels through here —
 // os.Exit skips defers, so the error path calls this before
 // exiting, not a deferred close. Boot failures before this point
 // have nothing to shut down: openLedger closes its own store.
-func shutdown(watchCancel, backupCancel func(), srv *http.Server, h *hub.Hub, led *ledger.Store) {
+func shutdown(watchCancel, backupCancel func(), backupDone <-chan struct{}, srv *http.Server, h *hub.Hub, led *ledger.Store) {
 	watchCancel()
 	backupCancel()
+	if backupDone != nil {
+		select {
+		case <-backupDone:
+		case <-time.After(5 * time.Second):
+			fmt.Fprintf(os.Stderr, "guildhall: shutdown: the backup loop did not stop in 5s; continuing\n")
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {

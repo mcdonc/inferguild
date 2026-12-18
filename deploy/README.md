@@ -75,26 +75,37 @@ with `-backup-dir /var/lib/inferguild/backups` and it snapshots
 itself: a nightly `VACUUM INTO` (the `-backup-interval`, one day by
 default) writes a consistent copy of the store to a timestamped file.
 The copy is correct even while requests append to the journal. No
-second process or timer is involved. Retention keeps the newest
-`-backup-keep` snapshots (14 by default) and prunes the rest after
-each snapshot. The newest snapshot always survives a prune.
+second process or timer is involved. The guildhall creates the
+directory at boot (0700) and refuses to boot if it cannot write
+there. The first snapshot runs at boot, and the interval ticks after.
 
-The snapshot is one plain SQLite file, so the off-host copy is the
-operator's existing tooling — a cron line is the whole setup:
+Retention keeps the newest `-backup-keep` snapshots (14 by default)
+and prunes the rest after each snapshot. The newest snapshot always
+survives a prune. Files in the backup dir whose names do not parse as
+snapshot names are never pruned and never counted.
+
+The snapshot is one plain SQLite file. The off-host copy is the
+operator's existing tooling: a cron line is the whole setup.
 
 ```
 17 3 * * * rclone copy /var/lib/inferguild/backups remote:guildhall-ledger
 ```
 
 The guildhall writes and prunes the local snapshots. Moving them off
-the VPS is the cron's job. `scp` works the same way.
+the VPS is the cron's job. `scp` works the same way. A failed
+snapshot is logged and the guildhall keeps serving; phase 0 has no
+alarm path, so watch the log the way the guild's other logs are
+watched.
 
 A backup that has never been restored is a rumor, not a backup, so
 the restore path is tested, not described. `make restore-drill` seeds
 a store, snapshots it, restores the snapshot into an empty
 directory, checks every balance against a journal replay, and serves
 the account surface from the restored store. CI runs the same drill
-on every push. Run the target by hand before trusting a backup, and
-after restoring for real: an empty data dir, the latest snapshot
-copied onto the ledger's path, `guildhall -ledger <that path> ...`
+on every push.
+
+Run the target by hand before trusting a backup. For a real restore,
+start from an empty data dir: the dead store's `-wal` and `-shm`
+files must not sit beside the restored file. Copy the latest snapshot
+onto the ledger's path and start the guildhall with `-ledger` on it
 again.

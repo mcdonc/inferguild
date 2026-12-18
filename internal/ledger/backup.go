@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -31,14 +32,26 @@ const (
 	snapshotLayout = "20060102T150405.000000000Z"
 )
 
+// now is the snapshot clock, a variable so tests can pin it — the
+// collision test steps the clock backwards on purpose.
+var now = func() time.Time { return time.Now() }
+
+// snapshotName is a snapshot's file name: prefix, fixed-width UTC
+// timestamp, suffix.
+func snapshotName(t time.Time) string {
+	return snapshotPrefix + t.UTC().Format(snapshotLayout) + snapshotSuffix
+}
+
 // Snapshot writes a consistent copy of the store into dir and
 // returns its path. VACUUM INTO refuses an existing target, so the
 // nanosecond timestamp keeps two snapshots distinct as well as
-// ordered. The store's write lock is held for the duration: the
-// snapshot serializes behind the appends, the same discipline as
-// every write. A failed VACUUM INTO can leave a partial target
-// file; it is removed, because a half snapshot in the backup dir is
-// worse than no snapshot — retention would happily keep it.
+// ordered. A name collision (a clock stepped backwards — NTP
+// corrections and VM restores both do it) is refused before the
+// Exec, so a failed snapshot can never delete the snapshot already
+// sitting at that name: the only file this call ever removes is one
+// its own failed VACUUM INTO created. The store's write lock is
+// held for the duration: the snapshot serializes behind the
+// appends, the same discipline as every write.
 func (s *Store) Snapshot(dir string) (string, error) {
 	if dir == "" {
 		return "", fmt.Errorf("ledger: snapshot needs a directory, not an empty string")
@@ -50,11 +63,18 @@ func (s *Store) Snapshot(dir string) (string, error) {
 	if !fi.IsDir() {
 		return "", fmt.Errorf("ledger: snapshot dir %s is not a directory", dir)
 	}
-	dest := filepath.Join(dir, snapshotPrefix+time.Now().UTC().Format(snapshotLayout)+snapshotSuffix)
+	dest := filepath.Join(dir, snapshotName(now()))
+	if _, err := os.Stat(dest); err == nil {
+		return "", fmt.Errorf("ledger: snapshot %s: the name is taken (a clock stepped backwards?) — the file there is left alone", dest)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("ledger: snapshot %s: %w", dest, err)
+	}
 	s.mu.Lock()
 	_, err = s.db.Exec("VACUUM INTO ?", dest)
 	s.mu.Unlock()
 	if err != nil {
+		// The name was free when we started, so whatever sits there
+		// now is this call's partial output — safe to remove.
 		_ = os.Remove(dest)
 		return "", fmt.Errorf("ledger: snapshot %s: %w", dest, err)
 	}
@@ -110,7 +130,10 @@ func Restore(snapshot, dest string) error {
 	// The verify: the copy must open as this store. On a foreign or
 	// truncated file Open fails, and the unusable copy is removed —
 	// the drill fails loudly, never "restored" into a store that
-	// cannot boot.
+	// cannot boot. Open also brings the copy's schema current, so a
+	// snapshot from an older store version is migrated here, at
+	// restore time — a deliberate choice, and one to revisit before
+	// any future migration that destroys data.
 	s, err := Open(dest)
 	if err != nil {
 		_ = os.Remove(dest)
@@ -119,20 +142,39 @@ func Restore(snapshot, dest string) error {
 	if err := s.Close(); err != nil {
 		return fmt.Errorf("ledger: restore %s → %s: %w", snapshot, dest, err)
 	}
+	// The copy is durable only when its directory entry is: fsync
+	// the parent directory, the same care the file itself got.
+	if d, err := os.Open(filepath.Dir(dest)); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
 	return nil
 }
 
 // PruneSnapshots keeps the newest keep snapshots in dir and deletes
-// the rest. Retention cannot delete the only copy: keep must be at
-// least 1, and deletion runs only when there are more snapshots
-// than keep, so the newest one always survives.
+// the rest. Only names that parse as this store's snapshot layout
+// count: an operator's own file in the backup dir (a note, a
+// foreign copy) is neither pruned nor allowed to push a real
+// snapshot out of the keep window. Retention cannot delete the only
+// copy: keep must be at least 1, and deletion runs only when there
+// are more snapshots than keep, so the newest one always survives.
 func PruneSnapshots(dir string, keep int) error {
 	if keep < 1 {
 		return fmt.Errorf("ledger: prune needs keep >= 1, not %d — retention never deletes the only copy", keep)
 	}
-	files, err := filepath.Glob(filepath.Join(dir, snapshotPrefix+"*"+snapshotSuffix))
+	matches, err := filepath.Glob(filepath.Join(dir, snapshotPrefix+"*"+snapshotSuffix))
 	if err != nil {
 		return fmt.Errorf("ledger: prune %s: %w", dir, err)
+	}
+	var files []string
+	for _, f := range matches {
+		ts := filepath.Base(f)
+		ts = strings.TrimPrefix(ts, snapshotPrefix)
+		ts = strings.TrimSuffix(ts, snapshotSuffix)
+		if _, err := time.Parse(snapshotLayout, ts); err != nil {
+			continue // not ours: a foreign file is neither deleted nor counted
+		}
+		files = append(files, f)
 	}
 	if len(files) <= keep {
 		return nil
