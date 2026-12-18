@@ -171,12 +171,15 @@ func TestAdmissionHealthyHomeKeepsItsPins(t *testing.T) {
 	}
 }
 
-// TestAdmissionGateMeasuresATimeoutNode pins the gate's worst case
-// (the review's buffered-path hole): a node too slow to ever finish
-// a stream:false job — every request burns the job timeout — files
-// its partial production as samples. A timeout is a measurement,
-// not a silence: after the hysteresis fills, the pinned home loses
-// the session exactly like a slow-but-completing node would.
+// TestAdmissionGateMeasuresATimeoutNode pins the timeout-path
+// mechanism (the review's buffered-path hole): a stream:false job
+// that never completes still files its partial production as a
+// sample — a timeout is a measurement, not a silence. The node here
+// bursts then wedges, so its filed samples are fast and eviction
+// comes from the fixture's everything-gates floor; the steadily-slow
+// producer's eviction is the tracker tests' arithmetic. What this
+// pins is that the timeout path measures at all, so a real slow
+// node's timeouts count toward the same hysteresis.
 func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {digest: "sha256:ok", hasFloor: true, floor: 1e9},

@@ -43,9 +43,13 @@ import (
 // Residuals, named: a node whose whole reply fits in the first
 // delta never produces a measurement (never gated — it also cannot
 // stream a real session), and a node can pad its arrived bytes with
-// junk to look faster than it decodes — safe here (fast is the
-// direction this gate ignores), and priced elsewhere (junk output
-// is billed and lands in #36's plausibility check).
+// junk to look faster than it decodes, keeping its pins while every
+// buffered answer burns its timeout. Streaming, that junk is billed
+// and lands in #36's plausibility check; on a buffered answer that
+// never commits it is priced nowhere. Accepted for phase 0: the
+// gate's target is honest-but-broken hardware, a padding node earns
+// nothing (credit pays only delivered output), and the operator
+// sees the 502s (#22, #55).
 //
 // Constants, not config — the same posture as the tier table the
 // floor comes from. The numbers are generous on purpose: the floor
@@ -110,13 +114,11 @@ func (a *admission) record(nodeID, model string, toks int64, secs float64) {
 	k := admitKey{nodeID, model}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := a.now()
-	s := pruneDecode(append(a.samples[k], decodeSample{at: now, toks: toks, secs: secs}), now)
-	if len(s) == 0 {
-		delete(a.samples, k) // dead cells go away: the map stays node-sized, not history-sized
-	} else {
-		a.samples[k] = s
-	}
+	// The fresh sample is stamped now, so pruning here can never
+	// empty the ring — only gated's touch can; the map's dead cells
+	// go away on the next verdict read.
+	a.samples[k] = pruneDecode(append(a.samples[k],
+		decodeSample{at: a.now(), toks: toks, secs: secs}), a.now())
 }
 
 // gated answers the admission gate for one node+model against the

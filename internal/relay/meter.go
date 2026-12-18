@@ -178,6 +178,12 @@ func (m *meter) saw(d *protocol.StreamDelta) {
 func (m *meter) window() (time.Duration, bool) {
 	m.windowMu.Lock()
 	defer m.windowMu.Unlock()
+	return m.windowLocked()
+}
+
+// windowLocked is window's rule for callers already under windowMu
+// — one copy of the too-short-to-judge invariant.
+func (m *meter) windowLocked() (time.Duration, bool) {
 	if m.deltas < 2 {
 		return 0, false
 	}
@@ -196,19 +202,19 @@ func (m *meter) window() (time.Duration, bool) {
 // stayed to receive: a stalled client, a failed body write, or a
 // timeout must not freeze the count while the window runs on, and a
 // buffered answer that never committed must still measure — the
-// always-times-out node is exactly the node this gate exists to
-// evict. Everything the window measures happened after the first
-// delta landed, which is why a huge prompt with a small reply
-// cannot read as slow: the prompt's prefill is over before the
-// window begins. Fewer than two deltas (no window) or no bytes
-// after the first (a reply that fit in the first chunk — a
-// buffering node's shape) is no measurement: too short to judge is
-// not judged, the window's own rule.
+// node whose buffered answers never complete is exactly who this
+// gate must hear about. Everything the window measures happened
+// after the first delta landed, which is why a huge prompt with a
+// small reply cannot read as slow: the prompt's prefill is over
+// before the window begins. Fewer than two deltas (no window) or
+// no bytes after the first (a reply that fit in the first chunk —
+// a buffering node's shape) is no measurement: too short to judge
+// is not judged, the window's own rule.
 func (m *meter) decode() (int64, time.Duration, bool) {
 	m.windowMu.Lock()
 	defer m.windowMu.Unlock()
-	w := m.lastDelta.Sub(m.firstDelta)
-	if m.deltas < 2 || w <= 0 {
+	w, ok := m.windowLocked()
+	if !ok {
 		return 0, 0, false
 	}
 	// Arrived-minus-first, floored at zero per field: the floor is
