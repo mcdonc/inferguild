@@ -207,7 +207,10 @@ func (s *Service) Floor(model string) (float64, bool) {
 	defer s.mu.RUnlock()
 	for i := range s.cur.Catalog.Models {
 		if s.cur.Catalog.Models[i].ID == model {
-			t, _ := TierOf(s.cur.Catalog.Models[i].TierMin)
+			t, ok := TierOf(s.cur.Catalog.Models[i].TierMin)
+			if !ok {
+				return 0, false // unreachable for a validated catalog; the defensive zero names no floor
+			}
 			return t.TokSMin, true
 		}
 	}

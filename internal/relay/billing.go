@@ -83,7 +83,10 @@ type Billing struct {
 	// fast. A manifest entry's tier is the model's ceiling when the
 	// catalog is set (the same tier table DESIGN's tier pricing
 	// feeds, so the check and the prices stay commensurable); the
-	// map and default serve models without an entry. A non-positive
+	// map and default serve models without an entry. The table's
+	// slow end is different: TokSMin is the admission gate's floor
+	// (#62) and reads from the catalog alone — no flag-seam
+	// fallback, no floor without a Book of Rates. A non-positive
 	// ceiling (the unset default) judges nothing — void only what a
 	// band says is impossible, and the ceiling is generous: the
 	// void is for the impossible, not the impressive.

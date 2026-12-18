@@ -87,7 +87,7 @@ func admissionFixture(t *testing.T, floor float64) (*hub.Hub, *httptest.Server, 
 // home serves until the hysteresis is full — three measured jobs —
 // and the next request routes elsewhere. The pin does not come
 // back: a gated node stops attracting pins, and the node the
-// session moved to has no samples, so the same floor cannot gate it.
+// session moved to keeps serving while it measures honestly.
 func TestAdmissionGateEvictsTheSlowPinnedHome(t *testing.T) {
 	_, srv, nA, jobsB := admissionFixture(t, 1e9)
 	jobsA := make(chan *protocol.JobStart, 8)
@@ -116,8 +116,9 @@ func TestAdmissionGateEvictsTheSlowPinnedHome(t *testing.T) {
 	}
 	noJob(t, jobsB, "the gated home took a job after all")
 
-	// The new home keeps the session: it measures fresh, above a
-	// floor nothing meets only once it is slow — which it is not.
+	// The new home keeps the session: it measures honestly, far
+	// under a floor only genuine slowness can meet, for as long as
+	// this test watches.
 	followUp(t, srv)
 	select {
 	case <-jobsA:
@@ -168,4 +169,79 @@ func TestAdmissionHealthyHomeKeepsItsPins(t *testing.T) {
 			t.Fatalf("follow-up %d never reached the healthy home", i+1)
 		}
 	}
+}
+
+// TestAdmissionGateMeasuresATimeoutNode pins the gate's worst case
+// (the review's buffered-path hole): a node too slow to ever finish
+// a stream:false job — every request burns the job timeout — files
+// its partial production as samples. A timeout is a measurement,
+// not a silence: after the hysteresis fills, the pinned home loses
+// the session exactly like a slow-but-completing node would.
+func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-q4": {digest: "sha256:ok", hasFloor: true, floor: 1e9},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+		cfg.JobTimeout = 200 * time.Millisecond
+	})
+
+	// The home: a decode stream's worth of deltas, then silence —
+	// never a done, so every buffered job hits the timeout.
+	nB := dialFakeNode(t, srv, "n_b")
+	nB.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	waitActive(t, h, "n_b")
+	jobsB := make(chan *protocol.JobStart, 8)
+	go func() {
+		for {
+			m := nB.recvMaybe(4 * time.Second)
+			if m == nil {
+				return
+			}
+			job, ok := m.(*protocol.JobStart)
+			if !ok {
+				continue
+			}
+			jobsB <- job
+			nB.send(&protocol.StreamDelta{Job: job.Job, Text: "x"})
+			for i := 0; i < 4; i++ {
+				time.Sleep(2 * time.Millisecond)
+				nB.send(&protocol.StreamDelta{Job: job.Job, Text: string(make([]byte, 32))})
+			}
+		}
+	}()
+
+	// The pin forms on n_b with the first timed-out request, and two
+	// more requests fill the hysteresis. Each answers 502.
+	for i := 0; i < 3; i++ {
+		resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+		if resp.StatusCode != http.StatusBadGateway {
+			t.Fatalf("request %d: status %d, want 502 (the node never finishes)", i+1, resp.StatusCode)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		select {
+		case <-jobsB:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("request %d never reached the home", i+1)
+		}
+	}
+
+	// The gate has its evidence from the timeouts. The compliant
+	// backup takes the next request; the stalled home sees nothing.
+	nA := dialFakeNode(t, srv, "n_a")
+	nA.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	waitActive(t, h, "n_a")
+	jobsA := serveEvents(nA, []string{"hi"}, protocol.UsageReport{}, "stop")
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("after eviction: status %d, want 200 from the backup", resp.StatusCode)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	select {
+	case <-jobsA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the request never moved off the always-times-out home")
+	}
+	noJob(t, jobsB, "the stalled home took a job after all")
 }

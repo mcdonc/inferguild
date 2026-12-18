@@ -22,9 +22,9 @@ func clockSeq(t0 time.Time, steps ...time.Duration) func() time.Time {
 }
 
 // TestDecodeRateExcludesTheFirstDelta pins #62's numerator: the
-// decode measurement counts delivered output tokens after the
-// first delta, over the first-to-last window. Nine deltas of four
-// bytes 100ms apart: nine delivered tokens, one of them the first
+// decode measurement counts arrived output tokens after the first
+// delta, over the first-to-last window. Nine deltas of four
+// bytes 100ms apart: nine arrived tokens, one of them the first
 // delta's — eight decode tokens over 800ms.
 func TestDecodeRateExcludesTheFirstDelta(t *testing.T) {
 	m := newMeter(ApproxCounter{}, 0, clockSeq(time.Unix(1000, 0),
@@ -104,17 +104,34 @@ func TestDecodeNoMeasurement(t *testing.T) {
 		t.Error("a reply with nothing after the first delta is not measured")
 	}
 
-	// Nothing delivered (staged, never committed): the delivered
-	// totals sit under the first delta's, and a negative count is
-	// no measurement.
+	// Never delivered (staged, never committed — a buffered answer
+	// that times out or fails its body write): the node's production
+	// timeline exists whether or not the client stayed, and the
+	// always-times-out node is exactly who this gate must measure.
+	// Arrived 8 bytes, first 4: one decode token over 100ms.
 	undelivered := newMeter(ApproxCounter{}, 0, clockSeq(time.Unix(1000, 0),
 		100*time.Millisecond, 100*time.Millisecond))
 	undelivered.saw(delta("abcd"))
 	undelivered.stage(delta("abcd"))
 	undelivered.saw(delta("abcd"))
 	undelivered.stage(delta("abcd"))
-	if _, _, ok := undelivered.decode(); ok {
-		t.Error("undelivered-only output is not measured")
+	toks, w, ok := undelivered.decode()
+	if !ok || toks != 1 || w != 100*time.Millisecond {
+		t.Errorf("never-delivered output measured %d/%v (ok %v), want 1 token/100ms — production, not delivery, is the node's speed", toks, w, ok)
+	}
+
+	// A stalled client: only the first delta delivered, the rest
+	// queued behind it. The arrived bytes still measure the node —
+	// the window may not extend over time the numerator forgot.
+	queued := newMeter(ApproxCounter{}, 0, clockSeq(time.Unix(1000, 0),
+		100*time.Millisecond, 100*time.Millisecond, 100*time.Millisecond))
+	queued.saw(delta("abcd"))
+	queued.deliver(delta("abcd"))
+	queued.saw(delta("abcd"))
+	queued.saw(delta("abcd"))
+	toks, w, ok = queued.decode()
+	if !ok || toks != 2 || w != 200*time.Millisecond {
+		t.Errorf("queued-behind-a-slow-client measured %d/%v (ok %v), want 2 tokens/200ms", toks, w, ok)
 	}
 }
 

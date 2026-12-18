@@ -19,12 +19,16 @@ import (
 // The gate evicts the broken, not the modest, and never the merely
 // cold:
 //
-//   - Decode rate only. The measured rate is delivered tokens after
-//     the first delta over the relay's own first-to-last delta
-//     window — #36's delivery rate minus the prefill-shaped half.
-//     A huge prompt with a small reply must not read as slow: the
-//     prompt's prefill all happens before the first delta arrives,
-//     so it never enters the window (meter.decode).
+//   - Decode rate only. The measured rate is the node's arrived
+//     output tokens after the first delta over the relay's own
+//     first-to-last arrival window — #36's delivery rate minus the
+//     prefill-shaped half (meter.decode). Arrived, not delivered:
+//     the numerator is the node's production timeline, so a stalled
+//     client or a failed body write cannot freeze the count while
+//     the window runs on, and a buffered answer that never commits
+//     still measures. A huge prompt with a small reply must not
+//     read as slow: the prompt's prefill all happens before the
+//     first delta arrives, so it never enters the window.
 //   - Hysteresis before gating. The verdict is the time-weighted
 //     mean of a small recent ring of samples, and it only judges
 //     once enough samples carrying enough decode tokens exist —
@@ -35,6 +39,13 @@ import (
 //     unjudged: the first job after idle must be allowed to
 //     measure. The void is for the impossible (#36's ceiling); the
 //     gate is for the measurably unusable.
+//
+// Residuals, named: a node whose whole reply fits in the first
+// delta never produces a measurement (never gated — it also cannot
+// stream a real session), and a node can pad its arrived bytes with
+// junk to look faster than it decodes — safe here (fast is the
+// direction this gate ignores), and priced elsewhere (junk output
+// is billed and lands in #36's plausibility check).
 //
 // Constants, not config — the same posture as the tier table the
 // floor comes from. The numbers are generous on purpose: the floor
@@ -100,8 +111,12 @@ func (a *admission) record(nodeID, model string, toks int64, secs float64) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := a.now()
-	s := append(a.samples[k], decodeSample{at: now, toks: toks, secs: secs})
-	a.samples[k] = pruneDecode(s, now)
+	s := pruneDecode(append(a.samples[k], decodeSample{at: now, toks: toks, secs: secs}), now)
+	if len(s) == 0 {
+		delete(a.samples, k) // dead cells go away: the map stays node-sized, not history-sized
+	} else {
+		a.samples[k] = s
+	}
 }
 
 // gated answers the admission gate for one node+model against the
@@ -123,7 +138,11 @@ func (a *admission) gated(nodeID, model string, floor float64) (rate float64, sa
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := pruneDecode(a.samples[k], a.now())
-	a.samples[k] = s
+	if len(s) == 0 {
+		delete(a.samples, k)
+	} else {
+		a.samples[k] = s
+	}
 	if len(s) < decodeMinSamples {
 		return 0, len(s), 0, false
 	}
@@ -163,7 +182,7 @@ func pruneDecode(s []decodeSample, now time.Time) []decodeSample {
 // measurement is the gateway's own and is kept whether or not a
 // store is configured. A job with no decode measurement — a
 // one-delta answer, a reply that never got past the first chunk, a
-// delivered-less-than-first failure — files nothing.
+// zero-length window — files nothing.
 func (r *Relay) recordDecode(j *job) {
 	toks, secs, ok := j.meter.decode()
 	if !ok {

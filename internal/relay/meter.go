@@ -140,13 +140,15 @@ type meter struct {
 	lastDelta  time.Time
 	deltas     int64
 
-	// first is the first stamped delta's byte totals — the
-	// prefill-shaped half the decode measurement (#62) subtracts:
-	// tokens arrive in it at the prefill's payoff speed, not at the
-	// decode cadence, so they must not count in the decode rate's
-	// numerator. Guarded by windowMu with the stamps (saw runs on
-	// the hub's read goroutine; decode reads at the terminal).
-	first outBytes
+	// arrived is every stamped delta's byte totals, and first is
+	// the first stamp's — both under windowMu with the stamps, both
+	// owned by the read goroutine alone. The decode measurement
+	// (#62) reads arrived-minus-first: the node's production
+	// timeline as the gateway saw it, independent of what the
+	// client stayed to receive (a delivery freeze or a failed body
+	// write is the client's story, not the node's speed).
+	arrived outBytes
+	first   outBytes
 }
 
 // newMeter fixes the prompt half from the dispatch-time count.
@@ -165,6 +167,7 @@ func (m *meter) saw(d *protocol.StreamDelta) {
 		m.firstDelta = t
 		m.first.add(d)
 	}
+	m.arrived.add(d)
 	m.lastDelta = t
 	m.deltas++
 }
@@ -185,34 +188,35 @@ func (m *meter) window() (time.Duration, bool) {
 	return w, true
 }
 
-// decode is the admission gate's measurement (#62): delivered
-// output tokens after the first delta, over the relay's own
-// first-to-last delta window — #36's delivery rate with the
-// prefill-shaped half removed. The first delta's tokens arrive at
-// the prefill's payoff speed and are excluded from the numerator;
-// everything the window measures happened after the first delta
-// landed, which is why a huge prompt with a small reply cannot
-// read as slow: the prompt's prefill is over before the window
-// begins. Fewer than two deltas (no window) or no tokens after the
-// first (a reply that fit in the first chunk — a buffering node's
-// shape) is no measurement: too short to judge is not judged, the
-// window's own rule.
+// decode is the admission gate's measurement (#62): the node's
+// arrived output tokens after the first delta, over the relay's own
+// first-to-last arrival window — #36's delivery rate with the
+// prefill-shaped half removed. The numerator is what the node
+// PRODUCED (every stamped delta's bytes), not what the client
+// stayed to receive: a stalled client, a failed body write, or a
+// timeout must not freeze the count while the window runs on, and a
+// buffered answer that never committed must still measure — the
+// always-times-out node is exactly the node this gate exists to
+// evict. Everything the window measures happened after the first
+// delta landed, which is why a huge prompt with a small reply
+// cannot read as slow: the prompt's prefill is over before the
+// window begins. Fewer than two deltas (no window) or no bytes
+// after the first (a reply that fit in the first chunk — a
+// buffering node's shape) is no measurement: too short to judge is
+// not judged, the window's own rule.
 func (m *meter) decode() (int64, time.Duration, bool) {
 	m.windowMu.Lock()
-	first := m.first
-	m.windowMu.Unlock()
-	w, ok := m.window()
-	if !ok {
+	defer m.windowMu.Unlock()
+	w := m.lastDelta.Sub(m.firstDelta)
+	if m.deltas < 2 || w <= 0 {
 		return 0, 0, false
 	}
-	// Delivered-minus-first, floored at zero per field: a client
-	// that left before the first delta was delivered leaves the
-	// delivered totals under the first's, and a negative byte count
-	// is no measurement's numerator.
+	// Arrived-minus-first, floored at zero per field: the floor is
+	// defense, never arithmetic — saw only ever adds.
 	after := outBytes{
-		text:      maxZero(m.out.text - first.text),
-		reasoning: maxZero(m.out.reasoning - first.reasoning),
-		tools:     maxZero(m.out.tools - first.tools),
+		text:      maxZero(m.arrived.text - m.first.text),
+		reasoning: maxZero(m.arrived.reasoning - m.first.reasoning),
+		tools:     maxZero(m.arrived.tools - m.first.tools),
 	}
 	toks := m.counter.Output(after.text, after.reasoning, after.tools)
 	if toks <= 0 {
