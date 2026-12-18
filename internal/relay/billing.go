@@ -9,15 +9,34 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// Billing is #34's phase-0 price seam: groats per K-token, one rate
-// per model with a default, the floor a member without a floors row
-// falls back to, and the worst-case token budget a request that
-// omits max_tokens is priced at — never zero, because an absent cap
-// is a big cap, not a free one. The Book of Rates replaces the rate
-// half with signed-manifest prices later; the posting path and the
-// floor rule do not change when it does. nil on the Config: no
-// floor check and no journal posting — #33's metering behavior,
-// unchanged.
+// Catalog is the Book of Rates as the billing seam reads it (#42,
+// the manifest half of the issue): a model with a manifest entry
+// is priced at the manifest's price — integer groats per 1,000
+// tokens, in and out halves — and banded at its performance-class
+// tier's tok/s ceiling. The catalog service (internal/catalog)
+// implements it. nil keeps the flag seam (#34's rates, #36's
+// bands) in force; a model the catalog does not list falls back to
+// the same flags, so a catalog and the flags coexist per model.
+type Catalog interface {
+	// Pricing returns the model's manifest price and plausibility
+	// ceiling. ok is false when the catalog has no entry for the
+	// model.
+	Pricing(model string) (price protocol.Price, tokSCeiling float64, ok bool)
+}
+
+// Billing is #34's phase-0 price seam, half-retired by #42's Book
+// of Rates: groats per K-token, one rate per model with a default,
+// the floor a member without a floors row falls back to, and the
+// worst-case token budget a request that omits max_tokens is
+// priced at — never zero, because an absent cap is a big cap, not
+// a free one. With Catalog set, a model with a manifest entry is
+// priced and banded from the manifest — the rate table and band
+// map serve the models the catalog does not list — and the
+// posting path and the floor rule do not change (#34's promise,
+// kept): the gate still prices the worst case before dispatch, and
+// the post still bills the metered row as one double entry. nil on
+// the Config: no floor check and no journal posting — #33's
+// metering behavior, unchanged.
 type Billing struct {
 	Rates        map[string]int64 // groats per 1,000 tokens, per model; an explicit entry wins, 0 included
 	RateDefault  int64            // groats per 1,000 tokens when the model has no rate entry
@@ -28,54 +47,117 @@ type Billing struct {
 	// delivered tokens per second. An answer whose measured rate
 	// exceeds the ceiling has its credit leg voided — the cheapest
 	// cheat is substitution, an 8B under a 32B's name, ~3× too
-	// fast. The manifest's performance-class tier replaces the
-	// seam later; the check's shape does not change. An explicit
-	// entry wins; BandDefault serves models without one; a
-	// non-positive ceiling (the unset default) judges nothing —
-	// void only what a band says is impossible, and the ceiling is
-	// generous: the void is for the impossible, not the impressive.
+	// fast. A manifest entry's tier is the model's ceiling when the
+	// catalog is set (the same tier table DESIGN's tier pricing
+	// feeds, so the check and the prices stay commensurable); the
+	// map and default serve models without an entry. A non-positive
+	// ceiling (the unset default) judges nothing — void only what a
+	// band says is impossible, and the ceiling is generous: the
+	// void is for the impossible, not the impressive.
 	Bands       map[string]float64
 	BandDefault float64
+
+	// Catalog is the Book of Rates (#42): manifest prices and tier
+	// bands, read live at each decision — the estimate's price, the
+	// verdict's ceiling, the post's price each read the Book of
+	// Rates as it stands when that decision runs, so a reload
+	// reprices without a restart. A reload mid-job can therefore
+	// price the estimate at the old catalog and the post at the
+	// new: separate decisions, not one atomic read (a job priced
+	// atomically across a live catalog would need a snapshot
+	// captured at dispatch — not worth the state in phase 0).
+	// nil: the flag seam alone.
+	Catalog Catalog
 }
 
-// rate is the model's groats per K-token.
-func (b *Billing) rate(model string) int64 {
-	if r, ok := b.Rates[model]; ok {
-		return r
+// price is the model's manifest price: the catalog entry's in and
+// out halves when the catalog lists the model, the flag seam's
+// single rate doubled into both halves otherwise — one shape for
+// every caller, whichever source answered.
+func (b *Billing) price(model string) protocol.Price {
+	if b.Catalog != nil {
+		if p, _, ok := b.Catalog.Pricing(model); ok {
+			return p
+		}
 	}
-	return b.RateDefault
+	r := b.RateDefault
+	if v, ok := b.Rates[model]; ok {
+		r = v
+	}
+	return protocol.Price{InPer1k: r, OutPer1k: r}
 }
 
-// cost prices a delivered count at the model's rate: count ×
-// groats-per-K, rounded up — a nonzero delivery at a nonzero rate
-// always costs at least one grot. A zero rate (a free model) or a
-// zero count prices at zero. A product the integer type cannot
-// hold prices at the ceiling, never at a wrapped negative: the
-// client's max_tokens is unvalidated upstream, and a wrapped
-// estimate would wave an unpriceable worst case through the gate.
-func (b *Billing) cost(model string, tokens int64) int64 {
-	r := b.rate(model)
-	if r <= 0 || tokens <= 0 {
+// ceiling is the model's plausibility ceiling: the manifest
+// entry's tier band when the catalog lists the model, the flag
+// seam otherwise.
+func (b *Billing) ceiling(model string) float64 {
+	if b.Catalog != nil {
+		if _, c, ok := b.Catalog.Pricing(model); ok {
+			return c
+		}
+	}
+	if c, ok := b.Bands[model]; ok {
+		return c
+	}
+	return b.BandDefault
+}
+
+// mulClamp multiplies two non-negative counts, clamped at the
+// integer ceiling: a product the type cannot hold is priced at
+// MaxInt64, never at a wrapped negative — the client's
+// max_tokens is unvalidated upstream, and a wrapped estimate
+// would wave an unpriceable worst case through the gate.
+func mulClamp(a, b int64) int64 {
+	if a <= 0 || b <= 0 {
 		return 0
 	}
-	if tokens > (math.MaxInt64-999)/r {
+	if a > math.MaxInt64/b {
 		return math.MaxInt64
 	}
-	return (tokens*r + 999) / 1000
+	return a * b
+}
+
+// cost prices a delivered pair at the model's price: prompt ×
+// in-per-K + output × out-per-K, rounded up once over the sum —
+// a nonzero delivery at a nonzero price always costs at least
+// one grot, and one rounding over the whole job is the node's
+// defense: per-field rounding would let fragmentation inflate the
+// count. A zero price (a free model) or zero counts price at
+// zero. The in half prices the prompt, the out half the
+// completion — the manifest's halves, and the flag seam's single
+// rate lands in both, which is why the seam's old single-count
+// pins still hold.
+func (b *Billing) cost(model string, prompt, output int64) int64 {
+	p := b.price(model)
+	g := mulClamp(prompt, p.InPer1k)
+	if o := mulClamp(output, p.OutPer1k); o > math.MaxInt64-g {
+		g = math.MaxInt64
+	} else {
+		g += o
+	}
+	if g <= 0 {
+		return 0
+	}
+	if g > math.MaxInt64-999 {
+		return math.MaxInt64
+	}
+	return (g + 999) / 1000
 }
 
 // estimate is the pre-flight worst case: the request's max_tokens,
 // or the config budget when the request omits it (or names a
-// non-positive one — the same dodge, the same answer), at the
-// model's rate. The prompt's own tokens are not in it: max_tokens
-// bounds the completion, and phase 0's estimate errs only low, by
-// the prompt, never high — the floor's slack is for that.
+// non-positive one — the same dodge, the same answer), priced at
+// the model's out-per-K — max_tokens bounds the completion, and
+// the completion is the out half's to price. The prompt's own
+// tokens are not in it: phase 0's estimate errs only low, by the
+// prompt (and by the in half's margin over the out, when they
+// differ), never high — the floor's slack is for that.
 func (b *Billing) estimate(model string, req protocol.ChatRequest) int64 {
 	cap := b.MaxTokens
 	if req.MaxTokens != nil && *req.MaxTokens > 0 {
 		cap = int64(*req.MaxTokens)
 	}
-	return b.cost(model, cap)
+	return b.cost(model, 0, cap)
 }
 
 // preflight is #34's gate, run before dispatch: price the worst
@@ -131,14 +213,12 @@ func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq prot
 // gateway's alone — delivered output tokens over the relay's own
 // first-to-last delta window — never the node's count (its
 // usage_report is audit data) and never its clock (the envelope
-// timestamps are never read). No band, no window (a one-delta
-// answer), or no delivered output is not judged; a rate exactly at
-// the ceiling is inside it.
+// timestamps are never read). The ceiling is the model's manifest
+// tier band when the catalog lists it, the flag seam otherwise.
+// No band, no window (a one-delta answer), or no delivered output
+// is not judged; a rate exactly at the ceiling is inside it.
 func (b *Billing) sharpened(model string, m *meter) bool {
-	ceiling := b.BandDefault
-	if c, ok := b.Bands[model]; ok {
-		ceiling = c
-	}
+	ceiling := b.ceiling(model)
 	if ceiling <= 0 {
 		return false
 	}
@@ -154,8 +234,10 @@ func (b *Billing) sharpened(model string, m *meter) bool {
 }
 
 // postSpend is the terminal posting (#34, its credit rules
-// refined by #35, its plausibility verdict by #36): the metering
-// row's count is priced and posted
+// refined by #35, its plausibility verdict by #36, its prices by
+// #42's manifest halves): the metering row's counts are priced —
+// prompt at the in-per-K half, output at the out-per-K half — and
+// posted
 // as one double entry — debit the requesting member, credit the
 // serving node's member from identity's node→member binding
 // (#20). The credit leg obeys PROTOCOL §6. Its amount is the
@@ -185,11 +267,11 @@ func (b *Billing) sharpened(model string, m *meter) bool {
 // metering row is that job's record. The post never refuses: a
 // job that was served and metered is paid for, so a failed
 // append is loud in the log and nothing else.
-func (r *Relay) postSpend(j *job, tokens int64, voided bool) {
+func (r *Relay) postSpend(j *job, prompt, output int64, voided bool) {
 	if r.led == nil || r.cfg.Billing == nil {
 		return
 	}
-	groats := r.cfg.Billing.cost(j.model, tokens)
+	groats := r.cfg.Billing.cost(j.model, prompt, output)
 	if groats == 0 {
 		return
 	}

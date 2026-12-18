@@ -1,0 +1,313 @@
+package catalog_test
+
+import (
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// fixtureDoc is a valid one-model document.
+func fixtureDoc(version int) catalog.Document {
+	return catalog.Document{
+		Version: version,
+		Models: []protocol.ModelEntry{{
+			ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
+			Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
+			// DESIGN's tier anchor: t3 is 16–24GB, ~25–40 tok/s.
+			TierMin:        "t3",
+			EngineBuildMin: 0,
+			Files: []protocol.ModelFile{{
+				Name:   "mock-8b-q4.gguf",
+				SHA256: strings.Repeat("9f2c", 16),
+				Bytes:  1048576,
+				URL:    "https://guildhall.example/w/mock-8b-q4.gguf",
+			}},
+		}},
+	}
+}
+
+// genKey mints an in-memory key pair.
+func genKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	return pub, priv
+}
+
+// signFixture signs fixtureDoc's shape at version.
+func signFixture(t *testing.T, version int, key ed25519.PrivateKey) catalog.Signed {
+	t.Helper()
+	s, err := catalog.Sign(fixtureDoc(version), key)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	return s
+}
+
+// TestSignVerifyRoundTrip pins the acceptance round trip: a
+// document signed with the guild key verifies against the public
+// key — signature prefixed, version and body intact.
+func TestSignVerifyRoundTrip(t *testing.T) {
+	pub, priv := genKey(t)
+	s := signFixture(t, 14, priv)
+	if s.Version != 14 {
+		t.Fatalf("signed version = %d, want 14", s.Version)
+	}
+	if !strings.HasPrefix(s.Signature, catalog.SigPrefix) {
+		t.Fatalf("signature %q is not %s-prefixed (§4's wire shape)", s.Signature, catalog.SigPrefix)
+	}
+	if len(s.Catalog.Models) != 1 || s.Catalog.Models[0].ID != "mock-8b-q4" {
+		t.Fatalf("signed catalog = %+v", s.Catalog.Models)
+	}
+	if err := catalog.Verify(s, pub); err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+}
+
+// TestTamperedCatalogFails pins the other acceptance half: a
+// tampered body, a moved version, an unsigned catalog, a malformed
+// signature, and the wrong key all fail verification.
+func TestTamperedCatalogFails(t *testing.T) {
+	pub, priv := genKey(t)
+	s := signFixture(t, 14, priv)
+
+	// A tampered price.
+	tamperedPrice := s
+	tamperedPrice.Catalog.Models[0].Price.OutPer1k = 99
+	if err := catalog.Verify(tamperedPrice, pub); err == nil {
+		t.Fatal("a tampered price verified — the signature covers the body's bytes")
+	}
+
+	// A tampered file hash.
+	tamperedHash := s
+	tamperedHash.Catalog.Models[0].Files[0].SHA256 = strings.Repeat("ab12", 16)
+	if err := catalog.Verify(tamperedHash, pub); err == nil {
+		t.Fatal("a tampered file hash verified")
+	}
+
+	// A moved version: same bytes relabeled.
+	moved := s
+	moved.Version = 15
+	if err := catalog.Verify(moved, pub); err == nil {
+		t.Fatal("a version relabel verified — the signature covers the version")
+	}
+
+	// Unsigned.
+	unsigned := s
+	unsigned.Signature = ""
+	if err := catalog.Verify(unsigned, pub); err == nil {
+		t.Fatal("an unsigned catalog verified")
+	}
+
+	// Malformed signatures.
+	for _, bad := range []string{"not-a-sig", catalog.SigPrefix + "!!!", catalog.SigPrefix + "AAAA"} {
+		malformed := s
+		malformed.Signature = bad
+		if err := catalog.Verify(malformed, pub); err == nil {
+			t.Fatalf("malformed signature %q verified", bad)
+		}
+	}
+
+	// The wrong key.
+	otherPub, _ := genKey(t)
+	if err := catalog.Verify(s, otherPub); err == nil {
+		t.Fatal("a signature verified against a key that did not sign it")
+	}
+}
+
+// TestSignRejectsInvalidDocuments pins sign's input gate: a
+// document Validate refuses is never signed, so nothing unverified
+// reaches the wire through this path.
+func TestSignRejectsInvalidDocuments(t *testing.T) {
+	_, priv := genKey(t)
+	bad := fixtureDoc(1)
+	bad.Models[0].TierMin = "t9"
+	if _, err := catalog.Sign(bad, priv); err == nil {
+		t.Fatal("a document with an unknown tier was signed")
+	}
+	// A key of the wrong size is refused too, not panic-level
+	// trust in the caller.
+	if _, err := catalog.Sign(fixtureDoc(1), ed25519.PrivateKey(make([]byte, 8))); err == nil {
+		t.Fatal("a non-ed25519 key signed a catalog")
+	}
+}
+
+// TestValidate pins the curation invariants: every field the
+// manifest's contracts hang on, each failing loudly by name.
+func TestValidate(t *testing.T) {
+	cases := []struct {
+		name string
+		mut  func(*catalog.Document)
+		want string
+	}{
+		{"version 0", func(d *catalog.Document) { d.Version = 0 }, "versioned from 1"},
+		{"duplicate id", func(d *catalog.Document) {
+			d.Models = append(d.Models, d.Models[0])
+		}, "appears twice"},
+		{"empty id", func(d *catalog.Document) { d.Models[0].ID = "" }, "empty id"},
+		{"empty quant", func(d *catalog.Document) { d.Models[0].Quant = "" }, "empty quant"},
+		{"zero context", func(d *catalog.Document) { d.Models[0].Context = 0 }, "context"},
+		{"negative in price", func(d *catalog.Document) { d.Models[0].Price.InPer1k = -1 }, "negative price"},
+		{"unknown tier", func(d *catalog.Document) { d.Models[0].TierMin = "t6" }, "performance class"},
+		{"negative build floor", func(d *catalog.Document) { d.Models[0].EngineBuildMin = -1 }, "engine_build_min"},
+		{"no files", func(d *catalog.Document) { d.Models[0].Files = nil }, "no files"},
+		{"empty file name", func(d *catalog.Document) { d.Models[0].Files[0].Name = "" }, "empty name"},
+		{"short file hash", func(d *catalog.Document) { d.Models[0].Files[0].SHA256 = "9f2c" }, "64 hex"},
+		{"non-hex file hash", func(d *catalog.Document) { d.Models[0].Files[0].SHA256 = strings.Repeat("zz", 32) }, "64 hex"},
+		{"zero file bytes", func(d *catalog.Document) { d.Models[0].Files[0].Bytes = 0 }, "a size"},
+		{"empty file url", func(d *catalog.Document) { d.Models[0].Files[0].URL = "" }, "no url"},
+	}
+	for _, c := range cases {
+		d := fixtureDoc(1)
+		c.mut(&d)
+		err := catalog.Validate(d)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want one naming %q", c.name, err, c.want)
+		}
+	}
+	// The fixture itself validates, and an empty model list is a
+	// valid catalog — a guild with nothing approved yet.
+	if err := catalog.Validate(fixtureDoc(1)); err != nil {
+		t.Fatalf("fixture does not validate: %v", err)
+	}
+	if err := catalog.Validate(catalog.Document{Version: 1}); err != nil {
+		t.Fatalf("an empty catalog does not validate: %v", err)
+	}
+}
+
+// TestLoad reads a real file: the good fixture parses, and a
+// malformed or invalid one fails with the path in the error.
+func TestLoad(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "catalog.json")
+	b, err := json.Marshal(fixtureDoc(3))
+	if err != nil {
+		t.Fatalf("marshal fixture: %v", err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatalf("write catalog: %v", err)
+	}
+	d, err := catalog.Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if d.Version != 3 || len(d.Models) != 1 {
+		t.Fatalf("loaded = %+v", d)
+	}
+
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatalf("write broken catalog: %v", err)
+	}
+	if _, err := catalog.Load(path); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("broken file: err = %v, want one naming %s", err, path)
+	}
+
+	if _, err := catalog.Load(filepath.Join(dir, "missing.json")); err == nil {
+		t.Fatal("a missing file loaded")
+	}
+}
+
+// TestKeyFileDiscipline pins the key's 0600 discipline: a key file
+// the group or the world can read is refused, and an owner-only
+// one loads.
+func TestKeyFileDiscipline(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "key.pem")
+	_, priv := genKey(t)
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		t.Fatalf("marshal key: %v", err)
+	}
+	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+
+	if err := os.WriteFile(path, pemBytes, 0o644); err != nil {
+		t.Fatalf("write loose key: %v", err)
+	}
+	if _, err := catalog.LoadPrivateKey(path); err == nil {
+		t.Fatal("a group-readable key loaded — a bearer-grade secret is owner-only")
+	}
+
+	// WriteFile does not chmod an existing file, so the tight key
+	// goes to a fresh path.
+	path = filepath.Join(dir, "key-tight.pem")
+	if err := os.WriteFile(path, pemBytes, 0o600); err != nil {
+		t.Fatalf("write tight key: %v", err)
+	}
+	if k, err := catalog.LoadPrivateKey(path); err != nil || len(k) != ed25519.PrivateKeySize {
+		t.Fatalf("owner-only key: %v, len %d", err, len(k))
+	}
+}
+
+// TestKeyFileFormat pins what LoadPrivateKey accepts: PKCS#8 PEM
+// ed25519 only — an RSA key or a non-PEM file is refused with the
+// path in the error.
+func TestKeyFileFormat(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "key.pem")
+
+	if err := os.WriteFile(path, []byte("not a pem"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if _, err := catalog.LoadPrivateKey(path); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("non-PEM: err = %v, want one naming %s", err, path)
+	}
+}
+
+// TestGenerateKey pins the keygen's contract: a fresh key at the
+// path (owner-only, PKCS#8 PEM), the public half returned as PEM,
+// and an existing path refused — rotation is deliberate, never an
+// accident of re-running the command.
+func TestGenerateKey(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "key.pem")
+
+	pubPEM, err := catalog.GenerateKey(path)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if st.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("generated key is mode %04o — a bearer-grade secret is owner-only", st.Mode().Perm())
+	}
+
+	// The private half loads, and signs something the public half
+	// verifies: the pair GenerateKey returned is a working pair.
+	priv, err := catalog.LoadPrivateKey(path)
+	if err != nil {
+		t.Fatalf("load generated key: %v", err)
+	}
+	s := signFixture(t, 1, priv)
+	blk, _ := pem.Decode(pubPEM)
+	if blk == nil {
+		t.Fatalf("public half is not PEM: %q", pubPEM)
+	}
+	pub, err := x509.ParsePKIXPublicKey(blk.Bytes)
+	if err != nil {
+		t.Fatalf("parse public half: %v", err)
+	}
+	ed, ok := pub.(ed25519.PublicKey)
+	if !ok {
+		t.Fatalf("public half is %T, want ed25519", pub)
+	}
+	if err := catalog.Verify(s, ed); err != nil {
+		t.Fatalf("generated pair does not sign and verify: %v", err)
+	}
+
+	// A second run refuses to clobber the trust root.
+	if _, err := catalog.GenerateKey(path); err == nil {
+		t.Fatal("keygen overwrote an existing key — the guild key is the trust root")
+	}
+}

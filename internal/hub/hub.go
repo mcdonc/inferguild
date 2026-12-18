@@ -61,6 +61,7 @@ const (
 type Config struct {
 	Tokens           map[string]string // node_id → token; compat view when Store is nil
 	Store            identity.Store    // node credentials; default: a view over Tokens
+	Catalog          Catalog           // the held Book of Rates; nil: no catalog, welcome carries 0 (§4's §1 half)
 	LinkBaseURL      string            // link.pending's URL prefix; default http://127.0.0.1:8080
 	LinkCodeTTL      time.Duration     // how long a link code stays approvable; default 10m
 	HeartbeatS       int               // advertised in welcome; default 10

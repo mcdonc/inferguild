@@ -22,9 +22,10 @@ import (
 type session struct {
 	hub       *Hub
 	conn      *websocket.Conn
-	remote    string     // r.RemoteAddr at upgrade, for pre-hello logs
-	nodeID    string     // set by hello
-	link      *linkState // set by link.request; nil except while linking
+	remote    string        // r.RemoteAddr at upgrade, for pre-hello logs
+	nodeID    string        // set by hello
+	link      *linkState    // set by link.request; nil except while linking
+	readyCh   chan struct{} // closed when the handshake's frames are out — publishes may target the session from then on
 	ctx       context.Context
 	cancel    context.CancelFunc
 	closeOnce sync.Once
@@ -33,7 +34,23 @@ type session struct {
 // newSession builds a session with its lifecycle context.
 func newSession(h *Hub, conn *websocket.Conn, remote string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &session{hub: h, conn: conn, remote: remote, ctx: ctx, cancel: cancel}
+	return &session{hub: h, conn: conn, remote: remote, readyCh: make(chan struct{}), ctx: ctx, cancel: cancel}
+}
+
+// ready reports whether the handshake's frames are out — welcome
+// sent, the on-connect catalog.update after it. A publish that
+// targets a mid-handshake session could interleave ahead of those
+// frames: catalog.update before the welcome that names its
+// version, or a new version ahead of the session's own older
+// snapshot. Ready is the gate that keeps a node's first catalog
+// experience in order.
+func (s *session) ready() bool {
+	select {
+	case <-s.readyCh:
+		return true
+	default:
+		return false
+	}
 }
 
 // run drives a session to its end: handshake, then the steady-state
@@ -119,13 +136,27 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 		"daemon", hello.Daemon.Name, "daemon_version", hello.Daemon.Version,
 		"engine", hello.Daemon.Engine, "os", hello.Daemon.OS)
 
+	// The catalog (§4): welcome names the version, then the full
+	// signed snapshot follows — catalogs are small, so connect
+	// carries the whole Book of Rates, not a delta. Snapshot is one
+	// atomic read: the welcome's version and the update that
+	// follows it describe the same instant even if the founder's
+	// edit lands between them. No catalog configured (nil, or
+	// version 0): the placeholder 0, nothing published.
+	var catalogVer int
+	var catalogBody protocol.Catalog
+	var catalogSig string
+	if c := s.hub.cfg.Catalog; c != nil {
+		catalogVer, catalogBody, catalogSig = c.Snapshot()
+	}
+
 	welcome := &protocol.Welcome{
 		Envelope: protocol.Envelope{
 			V: protocol.Version, Type: protocol.TypeWelcome,
 			MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),
 		},
 		HeartbeatS:     s.hub.cfg.HeartbeatS,
-		CatalogVersion: 0, // the catalog subissue owns the real value
+		CatalogVersion: catalogVer,
 		ServerTime:     s.hub.cfg.Now().UTC(),
 	}
 	// welcome.v is the common version (PROTOCOL.md, Conventions:
@@ -133,7 +164,28 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 	// 1, so the common version is always protocol.Version; when v2
 	// ships, accepting a v1 hello means replying at v1 — a change
 	// protocol.Marshal's v==Version check will gate deliberately.
-	return s.send(welcome)
+	if err := s.send(welcome); err != nil {
+		return err
+	}
+	if catalogVer > 0 {
+		if err := s.send(&protocol.CatalogUpdate{
+			Envelope: protocol.Envelope{
+				V: protocol.Version, Type: protocol.TypeCatalogUpdate,
+				MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),
+			},
+			CatalogVersion: catalogVer,
+			Signature:      catalogSig,
+			Catalog:        catalogBody,
+		}); err != nil {
+			return err
+		}
+	}
+	// The handshake's frames are out, in order: welcome first, the
+	// on-connect catalog.update after it. From here publishes may
+	// target this session — anything they add lands after what the
+	// node has already read.
+	close(s.readyCh)
+	return nil
 }
 
 // decodeHandshake validates the first frame as a hello or a

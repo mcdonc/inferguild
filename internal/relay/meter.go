@@ -291,5 +291,5 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	// count, priced through Billing. The entry is posted even when
 	// the row above failed to write: the counts are the meter's,
 	// not the row's.
-	r.postSpend(j, m.Prompt+m.Output, sharpened)
+	r.postSpend(j, m.Prompt, m.Output, sharpened)
 }

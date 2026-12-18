@@ -217,10 +217,15 @@ type ModelEntry struct {
 	Files          []ModelFile `json:"files"`
 }
 
-// Price is groats at face value per thousand tokens.
+// Price is the manifest's price in integer groats per thousand
+// tokens — the ledger's unit, one grot being the smallest move a
+// balance can make — in and out halves (the in half prices the
+// prompt, the out half the completion). §4's original example
+// carried fractional numbers that predate the groats; the integers
+// are the reconciliation, the field names unchanged.
 type Price struct {
-	InPer1k  float64 `json:"in_per_1k"`
-	OutPer1k float64 `json:"out_per_1k"`
+	InPer1k  int64 `json:"in_per_1k"`
+	OutPer1k int64 `json:"out_per_1k"`
 }
 
 // ModelFile is one weights shard, content-addressed.

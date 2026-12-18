@@ -1,0 +1,302 @@
+package relay_test
+
+import (
+	"io"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// --- #42: the manifest half of the billing seam — a model's
+// --- price and band flow from its catalog entry; the flags serve
+// --- the models the catalog does not list.
+
+// fakeEntry is one model's fake manifest pricing.
+type fakeEntry struct {
+	price   protocol.Price
+	ceiling float64
+}
+
+// fakeRates implements relay.Catalog: per-model manifest prices and
+// ceilings, the shape the real catalog service answers with. Set
+// replaces an entry under the same lock Pricing reads — the
+// repricing test drives it mid-suite, the way the real service's
+// watch reloads behind the founder's edit.
+type fakeRates struct {
+	mu      sync.Mutex
+	entries map[string]fakeEntry
+}
+
+// Pricing implements relay.Catalog.
+func (f *fakeRates) Pricing(model string) (protocol.Price, float64, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, ok := f.entries[model]
+	if !ok {
+		return protocol.Price{}, 0, false
+	}
+	return e.price, e.ceiling, true
+}
+
+// set replaces one model's entry.
+func (f *fakeRates) set(model string, e fakeEntry) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.entries[model] = e
+}
+
+// groatsInOut restates the in/out posting rule where it is pinned:
+// prompt × in-per-K + output × out-per-K, rounded up once.
+func groatsInOut(prompt, output, in, out int64) int64 {
+	if prompt <= 0 && output <= 0 {
+		return 0
+	}
+	return (prompt*in + output*out + 999) / 1000
+}
+
+// TestManifestPriceBillsInOut pins the manifest's price halves: a
+// model with a catalog entry bills the prompt at in-per-K and the
+// output at out-per-K — the entry's numbers, not the flags'.
+func TestManifestPriceBillsInOut(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		// Rates that would bill very differently if the halves
+		// were crossed or the flags answered instead.
+		"m-man": {price: protocol.Price{InPer1k: 600, OutPer1k: 300}, ceiling: 1e9},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -100, MaxTokens: 100,
+			BandDefault: 1e9, Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-man", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-man", "hi", true)
+	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+
+	select {
+	case job := <-jobs:
+		row := waitMetered(t, led, job.Job)
+		wantPrompt, wantOutput := wantCounts(t, body, "hello guild")
+		want := groatsInOut(wantPrompt, wantOutput, 600, 300)
+		es := waitEntries(t, led, 1)
+		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-man", want)
+		if bal, err := led.Balance("dev"); err != nil || bal != -want {
+			t.Fatalf("dev balance %d (err %v), want −%d", bal, err, want)
+		}
+		if bal, err := led.Balance("op"); err != nil || bal != want {
+			t.Fatalf("op balance %d (err %v), want %d — the manifest's halves bill both legs", bal, err, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+	}
+}
+
+// TestManifestBandIsTheCeiling pins the tier half: a model with a
+// catalog entry is judged at its entry's ceiling, and an answer
+// faster than the band voids its credit — the flag default the same
+// entry overrides.
+func TestManifestBandIsTheCeiling(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-man": {price: protocol.Price{InPer1k: 250, OutPer1k: 250}, ceiling: 1e-6},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		// BandDefault is the loose flag; the entry's tight tier
+		// band must win for a listed model.
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			BandDefault: 1e9, Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-man", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-man", "hi", true)
+	jobs := serveEvents(n, []string{"hello", " guild"}, protocol.UsageReport{}, "stop")
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+
+	select {
+	case job := <-jobs:
+		row := waitMetered(t, led, job.Job)
+		if !row.Sharpened {
+			t.Fatal("the row does not carry the sharpened verdict — the entry's tier band is the ceiling")
+		}
+		es := waitEntries(t, led, 1)
+		want := groatsInOut(row.Prompt, row.Output, 250, 250)
+		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-man", want)
+		if !es[0].Voided {
+			t.Fatal("the entry does not carry the voided credit")
+		}
+		if bal, err := led.Balance("op"); err != nil || bal != 0 {
+			t.Fatalf("op earned %d (err %v), want 0 — faster than the tier band earns nothing", bal, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+	}
+}
+
+// TestUnlistedModelFallsBackToFlags pins the seam's retirement
+// boundary: with a catalog set, a model the catalog does not list
+// is priced and banded by the flags — the catalog and the flags
+// coexist per model.
+func TestUnlistedModelFallsBackToFlags(t *testing.T) {
+	led := openTestLedger(t)
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-man": {price: protocol.Price{InPer1k: 999, OutPer1k: 999}, ceiling: 999},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 100,
+			BandDefault: 1e9, Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1) // not in the catalog
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-q4", "hi", true)
+	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+
+	select {
+	case job := <-jobs:
+		row := waitMetered(t, led, job.Job)
+		if row.Sharpened {
+			t.Fatal("an unlisted model was judged at a catalog band it has no entry for")
+		}
+		es := waitEntries(t, led, 1)
+		want := groatsFor(row.Prompt+row.Output, 250)
+		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-q4", want)
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+	}
+}
+
+// TestReloadRepricesWithoutRestart pins the headline seam claim: a
+// catalog entry's price is read live at request time — change the
+// entry and the next job bills the new number, no relay rebuild.
+// (The real path is the service's watch reload; the fake's set
+// stands in for it at the same seam.)
+func TestReloadRepricesWithoutRestart(t *testing.T) {
+	led := openTestLedger(t)
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-man": {price: protocol.Price{InPer1k: 100, OutPer1k: 100}, ceiling: 1e9},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -1000000, MaxTokens: 100,
+			BandDefault: 1e9, Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-man", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-man", "hi", true)
+	jobs := make(chan *protocol.JobStart, 4)
+	go func() {
+		want := 2
+		for {
+			m := n.recvMaybe(5 * time.Second)
+			if m == nil {
+				return
+			}
+			job, ok := m.(*protocol.JobStart)
+			if !ok {
+				continue
+			}
+			jobs <- job
+			n.send(&protocol.StreamDelta{Job: job.Job, Text: "hello guild"})
+			n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
+			want--
+			if want == 0 {
+				return
+			}
+		}
+	}()
+
+	// First job at 100/100.
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("first job: status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	first := recvJob(t, jobs)
+
+	// The founder's change — same relay, same node, new price.
+	cat.set("m-man", fakeEntry{price: protocol.Price{InPer1k: 300, OutPer1k: 300}, ceiling: 1e9})
+
+	resp = postChat(t, srv, body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("second job: status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	second := recvJob(t, jobs)
+
+	// The first row billed the old price, the second the new — and
+	// the numbers differ, which is the point.
+	es := waitEntries(t, led, 2)
+	row1 := waitMetered(t, led, first.Job)
+	want1 := groatsInOut(row1.Prompt, row1.Output, 100, 100)
+	row2 := waitMetered(t, led, second.Job)
+	want2 := groatsInOut(row2.Prompt, row2.Output, 300, 300)
+	if want1 == want2 {
+		t.Fatalf("the two prices coincide (%d) — pick rates that differ", want1)
+	}
+	if es[0].Groats != want1 || es[1].Groats != want2 {
+		t.Fatalf("groats = %d then %d, want %d then %d — the reload repriced the seam",
+			es[0].Groats, es[1].Groats, want1, want2)
+	}
+}
+
+// recvJob reads one dispatched job with the package's standard
+// timeout — a regression that prevents job.start fails here with a
+// message instead of hanging the suite.
+func recvJob(t *testing.T, jobs <-chan *protocol.JobStart) *protocol.JobStart {
+	t.Helper()
+	select {
+	case j := <-jobs:
+		return j
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+		return nil
+	}
+}

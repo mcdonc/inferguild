@@ -21,3 +21,6 @@ result-*
 
 # The dev loop's ledger store (the dev guildhall's -ledger; issue #32)
 dev/ledger.db*
+
+# The dev loop's catalog key (minted on first `devenv up`; issue #42)
+dev/catalog-key.pem

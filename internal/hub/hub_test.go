@@ -299,7 +299,7 @@ func TestSessionHappyPath(t *testing.T) {
 		t.Errorf("welcome.heartbeat_s = %d, want %d (default)", w.HeartbeatS, hub.DefaultHeartbeatS)
 	}
 	if w.CatalogVersion != 0 {
-		t.Errorf("welcome.catalog_version = %d, want 0 (no catalog subissue yet)", w.CatalogVersion)
+		t.Errorf("welcome.catalog_version = %d, want 0 (no catalog configured — #42's zero placeholder)", w.CatalogVersion)
 	}
 	if w.ServerTime.IsZero() {
 		t.Error("welcome.server_time is zero")
