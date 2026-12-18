@@ -59,9 +59,16 @@ type fakeNode struct {
 	seq    atomic.Int64
 }
 
-// dialFakeNode connects and completes §1's handshake.
-func dialFakeNode(t *testing.T, srv *httptest.Server, nodeID string) *fakeNode {
+// dialFakeNode connects and completes §1's handshake. engine is the
+// daemon.engine identity hello reports (default "mock" — no build
+// token, build 0); the build-floor tests pass "llama.cpp b1337"
+// shapes.
+func dialFakeNode(t *testing.T, srv *httptest.Server, nodeID string, engine ...string) *fakeNode {
 	t.Helper()
+	eng := "mock"
+	if len(engine) > 0 {
+		eng = engine[0]
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, srv.URL+"/node", nil)
@@ -75,7 +82,7 @@ func dialFakeNode(t *testing.T, srv *httptest.Server, nodeID string) *fakeNode {
 		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeHello,
 			MID: "n_1", TS: time.Now().UTC()},
 		NodeID: nodeID, Token: testTokens[nodeID],
-		Daemon: protocol.DaemonReport{Name: "beadle", Version: "test", Engine: "mock", OS: "linux"},
+		Daemon: protocol.DaemonReport{Name: "beadle", Version: "test", Engine: eng, OS: "linux"},
 	})
 	welcome := n.recv(2 * time.Second)
 	if _, ok := welcome.(*protocol.Welcome); !ok {

@@ -81,6 +81,17 @@ func (c staticHubCatalog) Advertised(model, digest string) bool {
 	return false
 }
 
+// BuildMin answers the build-floor gate (#46): the entry's
+// engine_build_min, from the same signed snapshot.
+func (c staticHubCatalog) BuildMin(model string) (int, bool) {
+	for i := range c.signed.Catalog.Models {
+		if c.signed.Catalog.Models[i].ID == model {
+			return c.signed.Catalog.Models[i].EngineBuildMin, true
+		}
+	}
+	return 0, false
+}
+
 // newCatalogLoop mints the key, writes the weights, signs the
 // catalog, and pre-accepts it in the store — the state a beadle
 // reaches moments after its first catalog.update.

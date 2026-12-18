@@ -18,11 +18,12 @@ import (
 // --- price and band flow from its catalog entry; the flags serve
 // --- the models the catalog does not list.
 
-// fakeEntry is one model's fake manifest pricing.
+// fakeEntry is one model's fake manifest.
 type fakeEntry struct {
-	price   protocol.Price
-	ceiling float64
-	digest  string // the manifest digest the entry attests (#44); empty: no entry shape
+	price    protocol.Price
+	ceiling  float64
+	digest   string // the manifest digest the entry attests (#44); empty: no entry shape
+	buildMin int    // the entry's engine_build_min (#46); 0: no floor
 }
 
 // fakeRates implements relay.Catalog: per-model manifest prices,
@@ -56,6 +57,17 @@ func (f *fakeRates) Advertised(model, digest string) bool {
 		return false
 	}
 	return e.digest == digest
+}
+
+// BuildMin implements relay.Catalog's build-floor half (#46, §4).
+func (f *fakeRates) BuildMin(model string) (int, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, ok := f.entries[model]
+	if !ok {
+		return 0, false
+	}
+	return e.buildMin, true
 }
 
 // Entries implements relay.Catalog's list half (#45): the fake's

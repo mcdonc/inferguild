@@ -375,3 +375,25 @@ func TestRoundTripUnknown(t *testing.T) {
 		t.Fatalf("case-variant type not forwarded verbatim:\n got: %s\nwant: %s", b3, cased)
 	}
 }
+
+// TestParseEngineBuild pins the daemon.engine build grammar: "b" +
+// digits as a whole field, first match wins, and an identity with no
+// build token reads as 0 — the fail-closed floor (§4: the guildhall
+// MUST NOT dispatch below engine_build_min; build 0 floors out every
+// positive floor).
+func TestParseEngineBuild(t *testing.T) {
+	cases := map[string]int{
+		"llama.cpp b1234":        1234,
+		"mock-engine b0":         0,
+		"llama.cpp b1234 vulkan": 1234,
+		"engine":                 0,
+		"engine b":               0,
+		"engine bx4":             0,
+		"":                       0,
+	}
+	for identity, want := range cases {
+		if got := ParseEngineBuild(identity); got != want {
+			t.Errorf("ParseEngineBuild(%q) = %d, want %d", identity, got, want)
+		}
+	}
+}

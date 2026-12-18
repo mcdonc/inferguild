@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -90,6 +91,31 @@ type DaemonReport struct {
 	Version string `json:"version"` // daemon version, stamped at build
 	Engine  string `json:"engine"`  // e.g. "llama.cpp b1234"
 	OS      string `json:"os"`      // e.g. "linux", "darwin"
+}
+
+// ParseEngineBuild extracts the build number from the engine identity
+// string hello.daemon.engine carries ("llama.cpp b1234", "mock-engine
+// b0") — the number engine_build_min floors against (§4; ENGINES.md:
+// the build number is engine_build_min). The build is a reported
+// config fact, not something measured at runtime; an identity without
+// one reads as build 0, which floors out every model with a positive
+// floor — fail-closed, the same direction as every other refusal in
+// the protocol.
+func ParseEngineBuild(identity string) int {
+	// The build token is "b" + digits, whole — the first such field
+	// wins. An identity like "llama.cpp b1234 (vulkan)" carries the
+	// number as its own word; a suffix after it is honest config,
+	// not a different build.
+	for _, field := range strings.Fields(identity) {
+		if len(field) < 2 || field[0] != 'b' {
+			continue
+		}
+		n, err := strconv.Atoi(field[1:])
+		if err == nil && n >= 0 {
+			return n
+		}
+	}
+	return 0
 }
 
 // Welcome is the guildhall's reply to an accepted hello (§1).

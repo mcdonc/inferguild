@@ -1,47 +1,185 @@
 package relay
 
 import (
+	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// pickNode chooses the node for one dispatch: an active, connected
-// node whose advertisement carries the model with a free slot —
-// and whose slot's digest the signed catalog confirms (#44, §3's
-// "a model missing from the signed catalog makes the whole
-// advertisement invalid"). §3: "routing decisions are made from
-// this message alone" — the capacity advertisement, plus the Book
-// of Rates that says what its digests mean. Nodes() is sorted by
-// id, so the choice is deterministic; excluded holds the nodes
-// that already rejected or failed this request (reroute
-// bookkeeping).
-//
-// The digest gate is routing-only, per the issue: an unverified
-// slot never receives a job.start, and a node's cataloged slots
-// keep routing — the gate skips the slot, not the node. Without a
-// catalog configured there is nothing to attest against: every
-// slot routes, the pre-catalog world (the same seam the billing
-// half keeps for flags).
-//
-// This is the placeholder the router subissue replaces — session
-// pinning, engine_build_min, placement policy, deprioritizing
-// rejectors (DESIGN: Routing — "the router stays dumb on purpose:
-// declared properties only").
-func (r *Relay) pickNode(model string, excluded map[string]bool) (string, bool) {
-	for _, n := range r.hub.Nodes() {
-		if excluded[n.ID] || !n.Connected || n.State != protocol.NodeStateActive || n.Capacity == nil {
-			continue
-		}
-		for _, ms := range n.Capacity.Models {
-			if ms.ID != model || ms.SlotsFree <= 0 {
-				continue
-			}
-			if !r.attest(n.ID, model, ms.Digest) {
-				continue
-			}
-			return n.ID, true
+// pinKey is one session pin: the member and model a pin belongs to.
+// The model is part of the key because the pin's worth is the hot KV
+// cache for *that* model — a member switching models has changed the
+// subject, and the next pick pins afresh.
+type pinKey struct {
+	member, model string
+}
+
+// pinOf returns the node a member+model pair is pinned to.
+func (r *Relay) pinOf(member, model string) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	id, ok := r.pins[pinKey{member, model}]
+	return id, ok
+}
+
+// setPin pins member+model to nodeID, replacing whatever was there.
+func (r *Relay) setPin(member, model, nodeID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pins[pinKey{member, model}] = nodeID
+}
+
+// dropPin removes the member+model pin — but only if it still points
+// at nodeID. Two concurrent requests for the same member+model can
+// pin different nodes (one rerouted while the other's pick landed);
+// the stale dropper must not clobber the newer pin.
+func (r *Relay) dropPin(member, model, nodeID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k := pinKey{member, model}
+	if r.pins[k] == nodeID {
+		delete(r.pins, k)
+	}
+}
+
+// dropPinsToLocked removes every pin naming nodeID — the node-down
+// sweep. r.mu must be held.
+func (r *Relay) dropPinsToLocked(nodeID string) {
+	for k, id := range r.pins {
+		if id == nodeID {
+			delete(r.pins, k)
 		}
 	}
+}
+
+// pickNode chooses the node for one dispatch: the member's pinned
+// node when it can still take the model, else the first active,
+// connected node whose advertisement carries the model with a free
+// slot — and whose slot's digest the signed catalog confirms (#44,
+// §3's "a model missing from the signed catalog makes the whole
+// advertisement invalid"), and whose hello-reported engine build
+// meets the model's engine_build_min (§4: "the guildhall MUST NOT
+// dispatch a model to a node whose hello reported a lower build").
+// §3: "routing decisions are made from this message alone" — the
+// capacity advertisement, plus the Book of Rates that says what its
+// digests and build floors mean. Nodes() is sorted by id, so a fresh
+// pick is deterministic; excluded holds the nodes that already
+// rejected or failed this request (reroute bookkeeping).
+//
+// The pin (#46) is in-memory and interactive-queue-only: a member's
+// follow-up request for the same model lands back on the node where
+// the model is hot, because first token and tok/s matter (DESIGN:
+// Routing — the KV cache is the point). The pin breaks on node
+// death, on a reroute (the home refused this job), or when the node
+// stops advertising the model (it went cold). Hot but out of free
+// slots keeps the pin: the cache is still warm, and the next request
+// with a free slot lands home — this request scans for capacity
+// elsewhere. The spot queue is phase 1; nothing here pins for it.
+//
+// The gates are routing-only, per their issues: an unverified slot
+// never receives a job.start, a node below the build floor never
+// sees the model's job, and a node's cataloged slots keep routing —
+// the gates skip the slot or the node, never the registry. Without
+// a catalog configured there is nothing to attest against and no
+// floor to read: every slot routes, the pre-catalog world (the same
+// seam the billing half keeps for flags).
+//
+// The router stays dumb on purpose: declared properties only —
+// model, build, capacity, pin (DESIGN, Routing). No task-difficulty
+// guessing, no hardware opinions; tier pricing does the matching.
+func (r *Relay) pickNode(member, model string, excluded map[string]bool) (string, bool) {
+	nodes := r.hub.Nodes()
+	floor, floorOK := r.buildFloor(model)
+
+	if pinned, ok := r.pinOf(member, model); ok {
+		n, found := nodeByID(nodes, pinned)
+		switch {
+		case excluded[pinned]:
+			// The home refused or failed this very job: it has
+			// forfeited the session for now. Drop the pin and scan.
+			r.dropPin(member, model, pinned)
+		case found && servesModel(n, model) && r.routable(n, model, floor, floorOK):
+			return pinned, true
+		case found && servesModel(n, model):
+			// Hot but no usable slot right now: keep the home, take
+			// capacity wherever it is this once.
+		default:
+			// Dead, inactive, or the model went cold there.
+			r.dropPin(member, model, pinned)
+		}
+	}
+
+	for _, n := range nodes {
+		if excluded[n.ID] || !r.routable(n, model, floor, floorOK) {
+			continue
+		}
+		r.setPin(member, model, n.ID)
+		return n.ID, true
+	}
 	return "", false
+}
+
+// nodeByID finds one node in a Nodes() snapshot.
+func nodeByID(nodes []hub.Node, id string) (hub.Node, bool) {
+	for _, n := range nodes {
+		if n.ID == id {
+			return n, true
+		}
+	}
+	return hub.Node{}, false
+}
+
+// servesModel reports whether the node is alive, active, and still
+// advertising the model at all — "hot" in the pin's sense: the
+// weights are loaded, whatever the slot count says. A model that
+// vanished from the advertisement went cold, and the pin with it.
+func servesModel(n hub.Node, model string) bool {
+	if !n.Connected || n.State != protocol.NodeStateActive || n.Capacity == nil {
+		return false
+	}
+	for _, ms := range n.Capacity.Models {
+		if ms.ID == model {
+			return true
+		}
+	}
+	return false
+}
+
+// routable applies the dispatch gates to one node: the model hot
+// with a free slot, the slot's digest attested (#44), and the node's
+// engine build at or above the model's floor (§4). It is called once
+// per node per pick, so a refusal logs once — the operator's clue is
+// here, in the guildhall's log, because the client sees only the
+// honest model_not_found.
+func (r *Relay) routable(n hub.Node, model string, floor int, floorOK bool) bool {
+	if !servesModel(n, model) {
+		return false
+	}
+	if floorOK && n.EngineBuild < floor {
+		r.log.Warn("node skipped for routing: engine build is below the model's engine_build_min",
+			"node_id", n.ID, "model", model, "build", n.EngineBuild, "engine_build_min", floor)
+		return false
+	}
+	for _, ms := range n.Capacity.Models {
+		if ms.ID != model || ms.SlotsFree <= 0 {
+			continue
+		}
+		if !r.attest(n.ID, model, ms.Digest) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// buildFloor reads the model's engine_build_min from the Book of
+// Rates (§4's guildhall half). No catalog configured: no floor is
+// known, the gate passes everything.
+func (r *Relay) buildFloor(model string) (floor int, floorOK bool) {
+	b := r.cfg.Billing
+	if b == nil || b.Catalog == nil {
+		return 0, false
+	}
+	return b.Catalog.BuildMin(model)
 }
 
 // attest is the digest gate (#44): a slot routes only when the
