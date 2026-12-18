@@ -2,9 +2,9 @@
 #
 # Version stamping: -ldflags "-X main.version=..." into both binaries'
 # main.version vars. Run inside the devenv shell (the pinned Go
-# toolchain); `go build ./...` (the inferguild:build task, CI) checks
-# compilation but discards binaries — this target is the one that
-# produces stamped ones.
+# toolchain); `go build ./...` (scripts/build.sh, the CI build step)
+# checks compilation but discards binaries — this target is the one
+# that produces stamped ones.
 
 # git describe: exact tag, or short SHA when untagged, "dev" outside
 # a git checkout. Export VERSION to override.

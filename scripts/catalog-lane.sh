@@ -4,8 +4,13 @@
 # on connect, the beadle's verify-before-load (signature against
 # the pinned public half, shard hashed against the manifest), a
 # chat request billed at the manifest price, and a catalog edit
-# republished without a restart.
+# republished without a restart. Requires the devenv shell: the
+# Go toolchain is nix-provisioned.
 set -euo pipefail
+if [ -z "${DEVENV_ROOT:-}" ]; then
+  echo "catalog-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- catalog-lane)" >&2
+  exit 127
+fi
 tmp=$(mktemp -d)
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"

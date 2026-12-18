@@ -36,10 +36,10 @@
   # exercised by the engine package's spawn-mode tests and later the
   # e2e pinned lane, not by this loop. Node identity (issue #20)
   # keeps this loop manual: the dev beadle authenticates the fixture
-  # way, and the §2 device flow lives in the inferguild:link-lane
-  # task against a scratch guildhall — the flow needs a writable
-  # tokens file (Mint writes into whatever -tokens points at), never
-  # this loop's committed fixture. The ledger store (issue #32) opens
+  # way, and the §2 device flow lives in scripts/link-lane.sh
+  # against a scratch guildhall. The flow needs a writable tokens
+  # file (Mint writes into whatever -tokens points at), never this
+  # loop's committed fixture. The ledger store (issue #32) opens
   # at boot — dev/ledger.db, the dev member seeded — and takes the
   # relay's writes: metering rows (#33), spend entries (#34 — the
   # dev member debits, the beadle node's bound member earns); the
@@ -204,123 +204,29 @@
     };
   };
 
-  # https://devenv.sh/tasks/
-  tasks = {
-    "inferguild:build".exec = ''
-      if [ -f go.mod ]; then
-        go build ./...
-      else
-        echo "inferguild:build — no go.mod at the repo root; nothing to build"
-      fi
+  # https://devenv.sh/scripts/
+  # The dev-loop entry points (issue #50). Each command is a thin
+  # pointer at a file under scripts/, and no logic lives inline
+  # here. Each file also runs directly from a checkout
+  # (scripts/build.sh). Every run needs the devenv shell: the
+  # toolchain is nix-provisioned and exists only there. Each
+  # script opens with a DEVENV_ROOT guard and refuses a run from
+  # anywhere else. A host go would half-run a cgo build, and a
+  # host gofmt would reformat with unpinned rules. $DEVENV_ROOT
+  # pins the wiring to the working tree, so edits to the files
+  # apply without rebuilding the shell.
+  scripts = {
+    build.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/build.sh" "$@"
     '';
-
-    # The §2 device flow, end to end, against scratch processes
-    # (issue #20): a scratch guildhall with its own tokens file, a
-    # scratch beadle with an empty state dir, and this script as the
-    # approving member. Nothing touches the committed dev fixture —
-    # Mint writes into whatever -tokens points at, so the lane points
-    # it at a temp file. Binaries are built up front and run directly
-    # (not `go run` in the background: a go-run wrapper holds the
-    # task's output pipe and its kill does not reach the child
-    # binary). Run: devenv tasks run inferguild:link-lane
-    "inferguild:link-lane".exec = ''
-      set -e
-      tmp=$(mktemp -d)
-      echo '{}' > "$tmp/tokens.json"
-      addr=127.0.0.1:8091
-      ${pkgs.go}/bin/go build -o "$tmp/guildhall" ./guildhall
-      ${pkgs.go}/bin/go build -o "$tmp/beadle" ./beadle
-      ${pkgs.go}/bin/go build -o "$tmp/mockengine" ./dev/mockengine
-      # A scratch engine config: the lane's node comes up active —
-      # linked AND serving — not unhealthy-because-no-engine. The
-      # catalog loop (#43) is in the lane too: the guildhall signs
-      # the fixture manifest, the beadle pins the public half, and
-      # the model loads only after the signature and the shard hash
-      # pass (the committed fixture weights, hashed in place of a
-      # download).
-      ${pkgs.go}/bin/go run ./guildhall catalog keygen -o "$tmp/key.pem" > "$tmp/pub.pem" 2>/dev/null
-      cp dev/catalog.json "$tmp/catalog.json"
-      cat > "$tmp/engine.json" <<'ENGINE'
-      {
-        "identity": "mock-engine b0",
-        "url": "http://127.0.0.1:8093",
-        "models": [
-          {"id": "mock-8b-q4", "parallel": 2, "source": "dev/weights/mock-8b-q4.gguf"}
-        ]
-      }
-      ENGINE
-      "$tmp/mockengine" -addr 127.0.0.1:8093 -model mock-8b-q4 -parallel 2 &> "$tmp/mockengine.log" &
-      me=$!
-      "$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &> "$tmp/guildhall.log" &
-      gh=$!
-      cleanup() { kill "''${me:-}" "''${gh:-}" "''${bd:-}" 2>/dev/null || true; }
-      trap cleanup EXIT
-      up=""
-      for _ in $(seq 1 100); do
-        grep -q listening "$tmp/guildhall.log" && up=1 && break
-        sleep 0.1
-      done
-      if [ -z "$up" ]; then
-        echo "link-lane: the scratch guildhall never came up" >&2
-        cat "$tmp/guildhall.log" >&2
-        exit 1
-      fi
-      "$tmp/beadle" -guildhall "ws://$addr/node" -state "$tmp/beadle-state" -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" &> "$tmp/beadle.log" &
-      bd=$!
-      code=""
-      for _ in $(seq 1 200); do
-        code=$(grep -m1 -oE 'code [A-Z0-9-]+' "$tmp/beadle.log" 2>/dev/null | cut -d' ' -f2 || true)
-        [ -n "$code" ] && break
-        sleep 0.1
-      done
-      if [ -z "$code" ]; then
-        echo "link-lane: no link code appeared" >&2
-        cat "$tmp/beadle.log" "$tmp/guildhall.log" >&2
-        exit 1
-      fi
-      echo "link-lane: beadle displayed code $code; approving as member demo" >&2
-      "$tmp/guildhall" link approve "$code" --member demo --addr "$addr"
-      ok=""
-      for _ in $(seq 1 200); do
-        grep -q "guildhall connected" "$tmp/beadle.log" && ok=1 && break
-        sleep 0.1
-      done
-      if [ -z "$ok" ]; then
-        echo "link-lane: the beadle never authenticated after the grant" >&2
-        cat "$tmp/beadle.log" "$tmp/guildhall.log" >&2
-        exit 1
-      fi
-      echo "link-lane: linked, granted, authenticated — the flow works" >&2
-      echo "tokens file after the grant:" >&2
-      cat "$tmp/tokens.json" >&2
-      echo "guildhall log (the registry's view):" >&2
-      cat "$tmp/guildhall.log" >&2
+    fmt.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/fmt.sh" "$@"
     '';
-
-    # The Book of Rates end to end (issue #42): scripts/catalog-lane.sh
-    # builds the real binaries and runs the catalog's whole story —
-    # keygen, boot with -catalog/-catalog-key, catalog.update on
-    # connect, a chat request served through the stack, and an edit
-    # to the catalog file republished to the connected beadle
-    # without a restart. Nothing touches the committed dev fixture:
-    # the lane works in a temp dir with its own minted key. Run:
-    # devenv tasks run inferguild:catalog-lane
-    "inferguild:catalog-lane".exec = ''
-      ${pkgs.bash}/bin/bash scripts/catalog-lane.sh
+    link-lane.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/link-lane.sh" "$@"
     '';
-
-    "inferguild:fmt".exec = ''
-      # Prune (don't filter) trees we must never touch: .devenv, .git,
-      # and .worktrees — in-flight worktrees hold other branches' files
-      # and gofmt -w would rewrite them (review finding #1).
-      mapfile -t go_files < <(find . \
-        \( -name .devenv -o -name .git -o -name .worktrees \) -prune \
-        -o -name '*.go' -print)
-      if [ ''${#go_files[@]} -gt 0 ]; then
-        ${pkgs.go}/bin/gofmt -l -w "''${go_files[@]}"
-      else
-        echo "inferguild:fmt — no .go files found; nothing to format"
-      fi
+    catalog-lane.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/catalog-lane.sh" "$@"
     '';
   };
 
@@ -333,7 +239,7 @@
     echo "inferguild devenv — the phase-0 inner loop" >&2
     echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + beadle + mock-engine (http://127.0.0.1:8081)" >&2
     echo "  curl -N http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
-    echo "  devenv tasks run     # inferguild:build, inferguild:fmt, inferguild:link-lane, inferguild:catalog-lane" >&2
+    echo "  build / fmt / link-lane / catalog-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
   '';
 
   # https://devenv.sh/tests/
