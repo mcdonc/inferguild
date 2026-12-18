@@ -31,8 +31,8 @@ jobs:
       - name: Build the devenv shell, run git hooks and enterTest
         run: devenv test
 
-      - name: Run project tasks (go build ./...)
-        run: devenv tasks run inferguild:build
+      - name: Build (go build ./...)
+        run: devenv shell -- build
 
       # The ledger's query layer is generated (sqlc, #32) and the
       # generated Go is committed: a queries.sql edit without a
@@ -50,7 +50,7 @@ jobs:
       # The gofmt check runs its whole pipeline inside one
       # `devenv shell -- bash -c` so the captured stdout is gofmt's
       # alone, and it propagates gofmt's exit code (parse errors) and
-      # prunes the same trees the inferguild:fmt task prunes.
+      # prunes the same trees scripts/fmt.sh prunes.
       - name: go vet ./...
         run: devenv shell -- go vet ./...
 
