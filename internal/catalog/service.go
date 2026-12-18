@@ -174,6 +174,11 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 // changed reports whether the file's stat moved since the load.
+// mtime plus size is the trigger: a replacement that preserves
+// both — a mtime-preserving rename, or an equal-length edit inside
+// one mtime tick — stays invisible until one of them moves. Good
+// enough for hand edits; a content hash per tick is the heavier
+// answer if a founder ever hits the blind spot.
 func (s *Service) changed() bool {
 	st, err := os.Stat(s.path)
 	if err != nil {
@@ -228,6 +233,9 @@ func (s *Service) Reload() (bool, error) {
 		}
 		err := fmt.Errorf("catalog: %s changed at version %d without a bump — a catalog change is a new version (bump the version)", s.path, d.Version)
 		s.mu.Unlock()
+		// The stamp does not move on a refusal: Run re-reads and
+		// re-logs this every interval until the founder bumps — loud
+		// by design, the error naming the fix.
 		return false, err
 	}
 	signed, err := Sign(d, s.key)

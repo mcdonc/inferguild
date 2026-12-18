@@ -257,7 +257,7 @@ func TestReloadRepricesWithoutRestart(t *testing.T) {
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 		t.Fatalf("drain SSE: %v", err)
 	}
-	first := <-jobs
+	first := recvJob(t, jobs)
 
 	// The founder's change — same relay, same node, new price.
 	cat.set("m-man", fakeEntry{price: protocol.Price{InPer1k: 300, OutPer1k: 300}, ceiling: 1e9})
@@ -269,7 +269,7 @@ func TestReloadRepricesWithoutRestart(t *testing.T) {
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 		t.Fatalf("drain SSE: %v", err)
 	}
-	second := <-jobs
+	second := recvJob(t, jobs)
 
 	// The first row billed the old price, the second the new — and
 	// the numbers differ, which is the point.
@@ -284,5 +284,19 @@ func TestReloadRepricesWithoutRestart(t *testing.T) {
 	if es[0].Groats != want1 || es[1].Groats != want2 {
 		t.Fatalf("groats = %d then %d, want %d then %d — the reload repriced the seam",
 			es[0].Groats, es[1].Groats, want1, want2)
+	}
+}
+
+// recvJob reads one dispatched job with the package's standard
+// timeout — a regression that prevents job.start fails here with a
+// message instead of hanging the suite.
+func recvJob(t *testing.T, jobs <-chan *protocol.JobStart) *protocol.JobStart {
+	t.Helper()
+	select {
+	case j := <-jobs:
+		return j
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+		return nil
 	}
 }
