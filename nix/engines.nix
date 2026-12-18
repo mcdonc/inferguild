@@ -180,25 +180,46 @@ let
   # ---- archives -------------------------------------------------------
   #
   # One tarball per backend, laid out the way the beadle's engines
-  # directory expects (DESIGN: engine distribution):
+  # directory expects (DESIGN: engine distribution; issue #64's
+  # hermetic layout):
   #
-  #   <backend>-b<build>/llama-server        (the program the beadle execs)
-  #   <backend>-b<build>/lib/                (runtime libraries)
+  #   <backend>-b<build>/bin/llama-server      (the engine binary)
+  #   <backend>-b<build>/bin/libggml-*.so      (the dlopen'd ggml backends)
+  #   <backend>-b<build>/bin/llama-server-run  (the wrapper the beadle execs)
+  #   <backend>-b<build>/lib/                  (runtime libraries)
   #
   # The build number in the directory name is the bundle's identity:
   # engine_build_min is a fact about directories like cpu-b13368, never
   # a floating number (DESIGN: "the build number *is*
   # engine_build_min").
   #
-  # v1.2.0's ggml searches the executable's own directory for dynamic
-  # backends, so the binary layout needs no environment wiring. The
+  # The backends sit next to the binary because the pinned ggml
+  # searches the executable's own directory for dynamic backends. The
   # lib/ member carries the runtime shared libraries of the Nix build
-  # (the ggml backend libraries, the Vulkan loader, the CUDA runtime),
-  # and the builder rewrites the binaries' library search paths — ELF
-  # runpaths on Linux, Mach-O load commands on macOS — to point inside
-  # the bundle, so it runs on a member machine with no Nix store. The
-  # member machine's C runtime stays out of the bundle: glibc and
-  # libSystem are the platform's to provide.
+  # (the ggml base libraries, the Vulkan loader, the CUDA runtime) —
+  # and, since issue #64, the loader and the core of glibc too: the
+  # wrapper launches the engine through lib/ld-linux with
+  # --library-path into the bundle, so the member machine's glibc is
+  # irrelevant and the only dynamic dependencies outside the bundle
+  # are the driver libraries (libcuda.so.1 and friends — the audit's
+  # allowlist). The builder rewrites the binaries' library search
+  # paths — ELF runpaths on Linux, Mach-O load commands on macOS —
+  # to point inside the bundle, so it runs on a member machine with
+  # no Nix store. On macOS the platform's libSystem stays out (it is
+  # never a store path); the metal bundle keeps the flat layout and
+  # its host loader until the phase-1 mac pass.
+
+  # The bundled loader's name and the PT_INTERP path the Linux
+  # binaries carry (issue #64). x86_64 today; aarch64-linux ships
+  # through the same builder when the matrix grows that backend.
+  # Evaluated lazily: the darwin builder never touches these.
+  loaderName =
+    if pkgs.stdenv.hostPlatform.isx86_64 then "ld-linux-x86-64.so.2"
+    else if pkgs.stdenv.hostPlatform.isAarch64 then "ld-linux-aarch64.so.1"
+    else throw "engine archive: unsupported linux arch";
+  interpPath =
+    if pkgs.stdenv.hostPlatform.isx86_64 then "/lib64/ld-linux-x86-64.so.2"
+    else "/lib/ld-linux-aarch64.so.1";
 
   # The tarball step is shared; only the library rewiring differs by
   # platform.
@@ -214,10 +235,6 @@ let
         # sanctioned way to see a derivation's runtime references from
         # inside a builder.
         exportReferencesGraph = [ "closure" drv ];
-        # glibc is excluded from the bundle on Linux (see the builder);
-        # on macOS the platform's libSystem is never a store path, so
-        # there is nothing to exclude. Evaluated lazily per platform.
-        glibc = if pkgs.stdenv.buildPlatform.isLinux then "${pkgs.glibc}" else "/nonexistent";
         passthru = { inherit drv backend; };
         meta = {
           description = "inferguild llama.cpp ${backend} engine bundle (pinned ${pin.tag})";
@@ -396,170 +413,225 @@ let
             --numeric-owner -C "$stage" -c "${backend}-b${toString pin.buildNumber}" \
             | gzip -n > "$out"
         '' else ''
-          set -euo pipefail
-          stage=$(mktemp -d)
-          dir=$stage/${backend}-b${toString pin.buildNumber}
-          mkdir -p "$dir/lib"
+                    set -euo pipefail
+                    stage=$(mktemp -d)
+                    dir=$stage/${backend}-b${toString pin.buildNumber}
+                    mkdir -p "$dir/bin" "$dir/lib"
 
-          # The bundle carries llama-server and its dlopen'd ggml
-          # backend libraries — the program the beadle execs and the
-          # backends it loads from its own directory. The rest of
-          # llama.cpp's tools stay out: makers build them from the
-          # flake, the beadle never execs them, and DESIGN's bundle
-          # table lists exactly llama-server. Store outputs are
-          # read-only; the bundle's copies must be writable for the
-          # rewiring pass below.
-          cp -L "${drv}/bin/llama-server" "$dir/llama-server"
-          chmod u+w "$dir/llama-server"
-          for f in "${drv}/bin"/libggml-*.so; do
-            [ -e "$f" ] || continue
-            cp -L "$f" "$dir/$(basename "$f")"
-            chmod u+w "$dir/$(basename "$f")"
-          done
+                    # The bundle carries the engine and its dlopen'd ggml
+                    # backend libraries in bin/ — the pinned ggml searches the
+                    # executable's own directory for the backends — and the
+                    # runtime libraries in lib/. The rest of llama.cpp's tools
+                    # stay out: makers build them from the flake, the beadle
+                    # never execs them, and DESIGN's bundle table lists exactly
+                    # llama-server. Store outputs are read-only; the bundle's
+                    # copies must be writable for the rewiring pass below.
+                    cp -L "${drv}/bin/llama-server" "$dir/bin/llama-server"
+                    chmod u+w "$dir/bin/llama-server"
+                    found_backends=0
+                    for f in "${drv}/bin"/libggml-*.so; do
+                      [ -e "$f" ] || continue
+                      cp -L "$f" "$dir/bin/$(basename "$f")"
+                      chmod u+w "$dir/bin/$(basename "$f")"
+                      found_backends=1
+                    done
+                    [ "$found_backends" = 1 ] || {
+                      echo "engine archive: no ggml backend libraries found in ${drv}/bin" >&2
+                      exit 1
+                    }
 
-          # Runtime libraries from the closure, minus glibc: the member
-          # machine's libc is the one the bundle runs against.
-          # Everything else (libstdc++, libgomp, the ggml backend
-          # libraries, the CUDA runtime, the Vulkan loader) ships.
-          # Versioned libraries arrive as a real file plus a chain of
-          # same-directory symlinks (libggml.so.1.3.0 real,
-          # libggml.so.1 → it, libggml.so → that) — the SONAME the
-          # binaries load is the symlink, so real files copy in the
-          # first pass and the links are recreated in the second,
-          # after their targets exist.
-          copyLibs() {
-            for p in $refs "${drv}"; do
-              if [ "$p" = "$glibc" ]; then continue; fi
-              for d in lib lib64; do
-                if [ ! -d "$p/$d" ]; then continue; fi
-                for so in "$p"/"$d"/*; do
-                  name=$(basename "$so")
-                  case "$name" in
-                    *.so|*.so.*) ;;
-                    *) continue ;;
-                  esac
-                  if [ -f "$so" ] && [ ! -L "$so" ]; then
-                    cp -L "$so" "$dir/lib/$name"
-                    chmod u+w "$dir/lib/$name"
-                  fi
-                done
-              done
-            done
-          }
-          linkLibs() {
-            # Iterate to a fixpoint: a chain (libfoo.so.1 →
-            # libfoo.so.1.2 → real file) can sort so a link is
-            # visited before the link it points at exists. One pass
-            # would drop it silently; the loader would then treat
-            # the missing SONAME as the system's and fail only on
-            # the member machine (review finding). Repeat until a
-            # pass creates no new links.
-            local p name target created
-            created=1
-            while [ "$created" = 1 ]; do
-              created=0
-              for p in $refs "${drv}"; do
-                if [ "$p" = "$glibc" ]; then continue; fi
-                for d in lib lib64; do
-                  if [ ! -d "$p/$d" ]; then continue; fi
-                  for so in "$p"/"$d"/*; do
-                    name=$(basename "$so")
-                    case "$name" in
-                      *.so|*.so.*) ;;
-                      *) continue ;;
-                    esac
-                    if [ -L "$so" ] && [ ! -e "$dir/lib/$name" ]; then
-                      target=$(basename "$(readlink "$so")")
-                      if [ -e "$dir/lib/$target" ]; then
-                        ln -s "$target" "$dir/lib/$name"
-                        created=1
+                    # Runtime libraries from the closure, glibc's core included:
+                    # the bundle launches through its own loader (issue #64), so
+                    # the member machine's libc is no longer part of the
+                    # contract. Everything ships — libstdc++, libgomp, the ggml
+                    # base libraries, the CUDA runtime, the Vulkan loader, and
+                    # now ld-linux, libc, libm and the glibc stubs — and the
+                    # prune pass below drops everything nothing loads (glibc's
+                    # NSS modules, the sanitizer libraries, the rest of the
+                    # closure superset). Versioned libraries arrive as a real
+                    # file plus a chain of same-directory symlinks (libggml.so.1
+                    # → libggml.so.1.3.0 real) — the SONAME the binaries load is
+                    # the symlink, so real files copy in the first pass and the
+                    # links are recreated in the second, after their targets
+                    # exist.
+                    copyLibs() {
+                      for p in $refs "${drv}"; do
+                        for d in lib lib64; do
+                          if [ ! -d "$p/$d" ]; then continue; fi
+                          for so in "$p"/"$d"/*; do
+                            name=$(basename "$so")
+                            case "$name" in
+                              *.so|*.so.*) ;;
+                              *) continue ;;
+                            esac
+                            if [ -f "$so" ] && [ ! -L "$so" ]; then
+                              cp -L "$so" "$dir/lib/$name"
+                              chmod u+w "$dir/lib/$name"
+                            fi
+                          done
+                        done
+                      done
+                    }
+                    linkLibs() {
+                      # Iterate to a fixpoint: a chain (libfoo.so.1 →
+                      # libfoo.so.1.2 → real file) can sort so a link is
+                      # visited before the link it points at exists. One pass
+                      # would drop it silently; the loader would then treat
+                      # the missing SONAME as the system's and fail only on
+                      # the member machine (review finding). Repeat until a
+                      # pass creates no new links.
+                      local p name target created
+                      created=1
+                      while [ "$created" = 1 ]; do
+                        created=0
+                        for p in $refs "${drv}"; do
+                          for d in lib lib64; do
+                            if [ ! -d "$p/$d" ]; then continue; fi
+                            for so in "$p"/"$d"/*; do
+                              name=$(basename "$so")
+                              case "$name" in
+                                *.so|*.so.*) ;;
+                                *) continue ;;
+                              esac
+                              if [ -L "$so" ] && [ ! -e "$dir/lib/$name" ]; then
+                                target=$(basename "$(readlink "$so")")
+                                if [ -e "$dir/lib/$target" ]; then
+                                  ln -s "$target" "$dir/lib/$name"
+                                  created=1
+                                fi
+                              fi
+                            done
+                          done
+                        done
+                      done
+                    }
+                    # The store closure of the engine, as a newline-separated
+                    # list of paths. exportReferencesGraph writes it to the file
+                    # ./closure in the build directory — a file, never a shell
+                    # variable (referencing $closure would be an unbound-variable
+                    # error under set -u, silently empty in weaker modes).
+                    refs=$(cat ./closure)
+                    copyLibs
+                    linkLibs
+
+                    # ELF fixups: the store paths baked at build time are
+                    # meaningless on a member machine. The engine and its
+                    # backends in bin/ point at lib/ through $ORIGIN/../lib;
+                    # the libraries' peers resolve through $ORIGIN. The
+                    # interpreter becomes the platform's canonical loader path
+                    # (the Nix glibc's ld-linux is a /nix/store path that does
+                    # not exist there) — it is also never used at launch, since
+                    # the wrapper execs the bundle's own loader explicitly; the
+                    # platform path only keeps direct execs honest on a host
+                    # that could otherwise resolve it. Only ELF files are
+                    # touched: a stray script in bin/ must not fail the patch,
+                    # and --set-interpreter is a no-op (with an error) on
+                    # shared libraries, which is fine.
+                    isElf() { head -c4 "$1" | od -An -tx1 | grep -q '7f 45 4c 46'; }
+                    for f in "$dir"/bin/*; do
+                      [ -f "$f" ] && [ ! -L "$f" ] || continue
+                      isElf "$f" || continue
+                      patchelf --set-rpath '$ORIGIN/../lib' "$f"
+                      patchelf --set-interpreter "${interpPath}" "$f" 2>/dev/null || true
+                    done
+                    for f in "$dir"/lib/*; do
+                      [ -f "$f" ] && [ ! -L "$f" ] || continue
+                      isElf "$f" || continue
+                      # The loader is the one ELF patchelf must never touch:
+                      # rewriting its dynamic section corrupts it (the patched
+                      # copy segfaults on launch). It needs no runpath — the
+                      # wrapper hands it --library-path explicitly.
+                      [ "$(basename "$f")" = "${loaderName}" ] && continue
+                      patchelf --set-rpath '$ORIGIN' "$f"
+                    done
+
+                    # The hermetic launcher (issue #64): the beadle execs this
+                    # wrapper, and the wrapper execs the bundle's own loader
+                    # with the bundle's lib/ as the library path — the host's
+                    # glibc never enters the process, which is what makes the
+                    # bundle run on hosts older than the build. exec keeps the
+                    # PID, so the supervisor's signal handling reaches the
+                    # engine unchanged. A stray host LD_* must not steer the
+                    # engine's loads, so the wrapper drops it.
+                    cat > "$dir/bin/llama-server-run" <<'WRAPPER'
+          #!/bin/sh
+          # Launch the engine hermetically: the bundle's own loader and
+          # libc, the bundle's lib/ as the only library path (issue #64).
+          set -eu
+          dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          unset LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT \
+            LD_TRACE_LOADED_OBJECTS LD_PROFILE LD_BIND_NOW
+          exec "$dir/../lib/${loaderName}" --library-path "$dir/../lib" "$dir/llama-server" "$@"
+          WRAPPER
+                    chmod +x "$dir/bin/llama-server-run"
+
+                    # Prune lib/ to what the bundle actually loads: walk
+                    # DT_NEEDED from every ELF in bin/ (the engine and the
+                    # dlopen'd ggml backends), keeping each lib/ name something
+                    # needs — transitively, because a kept library has needs of
+                    # its own. With the glibc core shipped, a needed name that
+                    # is still not in lib/ is the member machine's driver
+                    # (libcuda) or its ICD stack: exactly the split the bundle
+                    # wants, and exactly what the lane audit allowlists. This
+                    # drops glibc's NSS modules, the gcc runtime suite's
+                    # sanitizer libraries, and anything else the closure scan
+                    # pulled in but nothing loads — the closure is a superset
+                    # of the load set, not the load set.
+                    declare -A seen
+                    scan() {
+                      local f=$1 n p r
+                      for n in $(patchelf --print-needed "$f"); do
+                        p="$dir/lib/$n"
+                        [ -e "$p" ] || continue
+                        r=$p
+                        while [ -L "$r" ]; do
+                          r="$dir/lib/$(basename "$(readlink "$r")")"
+                        done
+                        if [ -z "''${seen[$r]:-}" ]; then
+                          seen[$r]=1
+                          if isElf "$r"; then scan "$r"; fi
+                        fi
+                      done
+                    }
+                    for f in "$dir"/bin/*; do
+                      [ -f "$f" ] && [ ! -L "$f" ] || continue
+                      isElf "$f" || continue
+                      scan "$f"
+                    done
+                    for f in "$dir"/lib/*; do
+                      [ -e "$f" ] || continue
+                      if [ -L "$f" ]; then
+                        # Walk the symlink chain to its end: a SONAME
+                        # link may point at an intermediate link, and
+                        # pruning on the first hop's target would
+                        # delete the DT_NEEDED name itself when that
+                        # intermediate is what survived.
+                        r="$f"
+                        while [ -L "$r" ]; do
+                          r="$dir/lib/$(basename "$(readlink "$r")")"
+                        done
+                        [ -n "''${seen[$r]:-}" ] || rm "$f"
+                      else
+                        [ -n "''${seen[$f]:-}" ] || rm "$f"
                       fi
-                    fi
-                  done
-                done
-              done
-            done
-          }
-          # The store closure of the engine, as a newline-separated
-          # list of paths. exportReferencesGraph writes it to the file
-          # ./closure in the build directory — a file, never a shell
-          # variable (referencing $closure would be an unbound-variable
-          # error under set -u, silently empty in weaker modes).
-          refs=$(cat ./closure)
-          copyLibs
-          linkLibs
+                    done
 
-          # ELF fixups: the store paths baked at build time are
-          # meaningless on a member machine. Runpaths point inside
-          # the bundle ($ORIGIN/lib for the binaries, $ORIGIN for the
-          # libraries' peers), and the interpreter becomes the
-          # platform's — the Nix glibc's ld-linux is a /nix/store path
-          # that does not exist there. Only ELF files are touched: a
-          # stray script in bin/ must not fail the patch, and
-          # --set-interpreter is a no-op (with an error) on shared
-          # libraries, which is fine.
-          isElf() { head -c4 "$1" | od -An -tx1 | grep -q '7f 45 4c 46'; }
-          interp=/lib64/ld-linux-x86-64.so.2
-          for f in "$dir"/*; do
-            [ -f "$f" ] && [ ! -L "$f" ] || continue
-            isElf "$f" || continue
-            patchelf --set-rpath '$ORIGIN/lib' "$f"
-            patchelf --set-interpreter "$interp" "$f" 2>/dev/null || true
-          done
-          for f in "$dir"/lib/*; do
-            [ -f "$f" ] && [ ! -L "$f" ] || continue
-            isElf "$f" || continue
-            patchelf --set-rpath '$ORIGIN' "$f"
-          done
+                    # The loader is the launch path's load-bearing member, and
+                    # nothing DT_NEEDEDs it by name in every backend: if the
+                    # prune walked nothing that needs it, it is gone — refuse
+                    # the build rather than stage a bundle that cannot boot.
+                    [ -e "$dir/lib/${loaderName}" ] || {
+                      echo "engine archive: the bundled loader (${loaderName}) was pruned — refusing" >&2
+                      exit 1
+                    }
 
-          # Prune lib/ to what the bundle actually loads: walk
-          # DT_NEEDED from every ELF in the bundle root (the binaries
-          # and the dlopen'd ggml backends), keeping each lib/ name
-          # something needs — transitively, because a kept library has
-          # needs of its own. A needed name that is not in lib/ is the
-          # system's (glibc) or the member machine's driver (libcuda):
-          # that is exactly the split the bundle wants. This drops the
-          # gcc runtime suite's sanitizer libraries and anything else
-          # the closure scan pulled in but nothing loads — the closure
-          # is a superset of the load set, not the load set.
-          declare -A seen
-          scan() {
-            local f=$1 n p r
-            for n in $(patchelf --print-needed "$f"); do
-              p="$dir/lib/$n"
-              [ -e "$p" ] || continue
-              r=$p
-              while [ -L "$r" ]; do
-                r="$dir/lib/$(basename "$(readlink "$r")")"
-              done
-              if [ -z "''${seen[$r]:-}" ]; then
-                seen[$r]=1
-                if isElf "$r"; then scan "$r"; fi
-              fi
-            done
-          }
-          for f in "$dir"/*; do
-            [ -f "$f" ] && [ ! -L "$f" ] || continue
-            isElf "$f" || continue
-            scan "$f"
-          done
-          for f in "$dir"/lib/*; do
-            [ -e "$f" ] || continue
-            if [ -L "$f" ]; then
-              r="$dir/lib/$(basename "$(readlink "$f")")"
-              [ -n "''${seen[$r]:-}" ] || rm "$f"
-            else
-              [ -n "''${seen[$f]:-}" ] || rm "$f"
-            fi
-          done
-
-          # The archive itself — deterministic (sorted names, zeroed
-          # mtime/owner, gzip without a timestamp): the same derivation
-          # input always produces the same bytes, so the signed
-          # SHA256SUMS stays valid across rebuilds.
-          tar --sort=name --mtime='@0' --owner=0 --group=0 \
-            --numeric-owner -C "$stage" -c "${backend}-b${toString pin.buildNumber}" \
-            | gzip -n > "$out"
+                    # The archive itself — deterministic (sorted names, zeroed
+                    # mtime/owner, gzip without a timestamp): the same derivation
+                    # input always produces the same bytes, so the signed
+                    # SHA256SUMS stays valid across rebuilds.
+                    tar --sort=name --mtime='@0' --owner=0 --group=0 \
+                      --numeric-owner -C "$stage" -c "${backend}-b${toString pin.buildNumber}" \
+                      | gzip -n > "$out"
         ''
       );
 

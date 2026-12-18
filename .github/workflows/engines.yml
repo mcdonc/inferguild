@@ -93,7 +93,7 @@ jobs:
       - name: Build the cpu and vulkan engines (pinned rev)
         run: nix build .#archive-cpu .#archive-vulkan .#smoke-model --accept-flake-config
 
-      - name: Smoke the cpu archive — the pinned build, then a real startup
+      - name: Smoke the cpu archive — the audit, the pinned build, then a real startup
         run: |
           set -euo pipefail
           # The expected self-report, composed from the committed
@@ -107,7 +107,29 @@ jobs:
 
           tmp=$(mktemp -d)
           tar xzf "$(nix path-info .#archive-cpu --accept-flake-config)" -C "$tmp"
-          bin="$tmp/cpu-b$build/llama-server"
+          bundle="$tmp/cpu-b$build"
+
+          # The lane driver and the audit (issue #64), both Go, both
+          # nix-provisioned like every toolchain in this lane.
+          go=$(nix build --no-link --print-out-paths .#go --accept-flake-config)/bin/go
+          "$go" build -o "$RUNNER_TEMP/engine-audit" ./engines/audit
+
+          # The audit selftest first: a deliberately broken bundle
+          # must fail, the repaired one must pass — the proof that a
+          # broken bundle fails the audit rather than slipping by.
+          "$RUNNER_TEMP/engine-audit" -selftest
+
+          # The structural gate: every DT_NEEDED of every shipped ELF
+          # resolves inside the bundle or on the driver allowlist, and
+          # the launch shape (loader, libc, engine, wrapper) is whole.
+          "$RUNNER_TEMP/engine-audit" -bundle "$bundle" -backend cpu
+
+          # The functional gate: launch through the bundle's own
+          # loader and libc via the wrapper. The runner's glibc is
+          # older than the build's, so this --version is the
+          # old-host proof itself: the host's libc never enters the
+          # process.
+          bin="$bundle/bin/llama-server-run"
           test -x "$bin"
 
           # --version prints and exits before any backend init: the
@@ -139,17 +161,6 @@ jobs:
           grep -q '"completion_tokens":' "$tmp/completion.json"
           kill $srv
 
-          # The glibc floor the bundle requires, measured from the
-          # built libraries — printed for the record (docs/ENGINES.md
-          # carries the committed value).
-          # Scope the scan to the bundle directory: $tmp also holds
-          # the smoke's own logs and completion JSON, and readelf on
-          # those fails the pipe under pipefail (xargs exits 123).
-          floor=$(find "$tmp/cpu-b$build" -type f -print0 \
-            | xargs -0 -r readelf --version-info 2>/dev/null \
-            | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
-          echo "cpu bundle glibc floor: $floor"
-
       - name: Run the engine lane against the cpu bundle (issue #57)
         run: |
           set -euo pipefail
@@ -174,7 +185,7 @@ jobs:
           model=$(nix path-info .#smoke-model --accept-flake-config)
           tmp=$(mktemp -d)
           tar xzf "$(nix path-info .#archive-cpu --accept-flake-config)" -C "$tmp"
-          "$lane" -llama-server "$tmp/cpu-b$build/llama-server" -model "$model" \
+          "$lane" -llama-server "$tmp/cpu-b$build/bin/llama-server-run" -model "$model" \
             -golden engines/lane/golden
           cat lane-out/lane-report.json
 
@@ -186,7 +197,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Smoke the vulkan archive — version only
+      - name: Smoke the vulkan archive — the audit and the version
         run: |
           set -euo pipefail
           # The expected self-report, composed from the committed
@@ -198,7 +209,19 @@ jobs:
           ver=$(jq -r .llama_cpp.tag engines/version.json | sed 's/^v//')
           tmp=$(mktemp -d)
           tar xzf "$(nix path-info .#archive-vulkan --accept-flake-config)" -C "$tmp"
-          bin="$tmp/vulkan-b$build/llama-server"
+          bundle="$tmp/vulkan-b$build"
+
+          # The structural gate, same as the cpu bundle's (issue
+          # #64): the wrapper launch shape whole, every DT_NEEDED
+          # resolved in-bundle or on the vulkan allowlist.
+          go=$(nix build --no-link --print-out-paths .#go --accept-flake-config)/bin/go
+          "$go" build -o "$RUNNER_TEMP/engine-audit" ./engines/audit
+          "$RUNNER_TEMP/engine-audit" -bundle "$bundle" -backend vulkan
+
+          # Launch through the bundle's own loader and libc via the
+          # wrapper: the version asserts the pin on the runner's
+          # older glibc, the same old-host proof as the cpu smoke.
+          bin="$bundle/bin/llama-server-run"
           test -x "$bin"
           out=$("$bin" --version 2>&1)
           echo "$out"
@@ -208,15 +231,8 @@ jobs:
           # the driver). A GPU-less startup would fail for a reason
           # that is not the build's. The backend being present in
           # the bundle is checked structurally instead:
-          ls "$tmp/vulkan-b$build" | grep -q 'libggml-vulkan'
-          ls "$tmp/vulkan-b$build/lib" | grep -q 'libvulkan'
-          # This bundle's glibc floor is its own fact (it measured
-          # 0.0.1 above the cpu one at this pin — review finding):
-          # measure it, don't inherit the cpu number.
-          floor=$(find "$tmp/vulkan-b$build" -type f -print0 \
-            | xargs -0 -r readelf --version-info 2>/dev/null \
-            | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
-          echo "vulkan bundle glibc floor: $floor"
+          ls "$bundle/bin" | grep -q 'libggml-vulkan'
+          ls "$bundle/lib" | grep -q 'libvulkan'
 
       - name: Check engines/version.json freshness (one place holds the pin)
         run: |
@@ -283,7 +299,7 @@ jobs:
       - name: Build the cuda12 engine (pinned rev)
         run: nix build .#archive-cuda12 --accept-flake-config
 
-      - name: Smoke the cuda12 archive — version and fatbin coverage
+      - name: Smoke the cuda12 archive — the audit, the version, fatbin coverage
         run: |
           set -euo pipefail
           # The expected self-report, composed from the committed
@@ -295,7 +311,17 @@ jobs:
           ver=$(jq -r .llama_cpp.tag engines/version.json | sed 's/^v//')
           tmp=$(mktemp -d)
           tar xzf "$(nix path-info .#archive-cuda12 --accept-flake-config)" -C "$tmp"
-          bin="$tmp/cuda12-b$build/llama-server"
+          bundle="$tmp/cuda12-b$build"
+
+          # The structural gate (issue #64): the launch shape whole,
+          # every DT_NEEDED resolved in-bundle or on the cuda
+          # allowlist (libcuda.so.1 is the one expected host edge —
+          # libggml-cuda links the driver API directly).
+          go=$(nix build --no-link --print-out-paths .#go --accept-flake-config)/bin/go
+          "$go" build -o "$RUNNER_TEMP/engine-audit" ./engines/audit
+          "$RUNNER_TEMP/engine-audit" -bundle "$bundle" -backend cuda12
+
+          bin="$bundle/bin/llama-server-run"
           test -x "$bin"
           out=$("$bin" --version 2>&1)
           echo "$out"
@@ -303,8 +329,8 @@ jobs:
           # No startup smoke: the runner has no NVIDIA GPU. --version
           # prints before backend init, so the pin is still asserted;
           # the CUDA runtime being bundled is checked structurally:
-          ls "$tmp/cuda12-b$build/lib" | grep -q 'libcudart'
-          ls "$tmp/cuda12-b$build/lib" | grep -q 'libcublas'
+          ls "$bundle/lib" | grep -q 'libcudart'
+          ls "$bundle/lib" | grep -q 'libcublas'
           # The fatbin coverage check (issue #30): a structural smoke
           # that the bundle carries the whole pinned matrix. A dropped
           # pass fails nvcc loudly, so this is belt and braces; the
@@ -320,7 +346,7 @@ jobs:
           # numbers. When the toolkit pin moves, recompute from the new
           # cudaPackages' flags.cmakeCudaArchitecturesString.
           cuobjdump=$(nix build --no-link --print-out-paths .#cuobjdump --accept-flake-config)/bin/cuobjdump
-          fatbin="$tmp/cuda12-b$build/libggml-cuda.so"
+          fatbin="$bundle/bin/libggml-cuda.so"
           test -f "$fatbin"
           want="sm_100 sm_103 sm_120 sm_121 sm_75 sm_80 sm_86 sm_89 sm_90"
           got_elf=$("$cuobjdump" --list-elf "$fatbin" | grep -oE 'sm_[0-9]+' | sort -u | tr '\n' ' ')
@@ -331,10 +357,6 @@ jobs:
           echo "cuda12 fatbin PTX architectures: $got_ptx"
           [ "$got_elf" = "$want" ]
           [ "$got_ptx" = "$want" ]
-          floor=$(find "$tmp/cuda12-b$build" -type f -print0 \
-            | xargs -0 -r readelf --version-info 2>/dev/null \
-            | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
-          echo "cuda12 bundle glibc floor: $floor"
 
       - name: Stage the verified archive
         run: |

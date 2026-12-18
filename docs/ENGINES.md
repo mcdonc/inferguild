@@ -68,9 +68,12 @@ engines directory expects:
 
 ```
 <backend>-b<build>/
-  llama-server               # the program the beadle execs
-  libggml-*.so               # the dlopen'd ggml backends
-  lib/                       # the runtime libraries
+  bin/
+    llama-server               # the engine binary
+    llama-server-run           # the wrapper the beadle execs
+    libggml-*.so               # the dlopen'd ggml backends
+  lib/                         # the runtime libraries
+    ld-linux-x86-64.so.2, libc.so.6, libm.so.6, ...
     libllama-server-impl.so, libggml-base.so.1, ...
     libcrypto.so.3, libstdc++.so.6, libgomp.so.1, ...
     (cuda12 only: libcudart, libcublas, libcublasLt)
@@ -80,32 +83,57 @@ The build number in the directory name is the bundle's identity.
 `engine_build_min` is a fact about directories like `cpu-b13368`,
 never a floating number.
 
-The bundles run on machines with no Nix store. The builder rewrites
-the binaries' ELF runpaths to `$ORIGIN/lib` and the interpreter to
-the platform's `/lib64/ld-linux-x86-64.so.2`, and ships every
-non-glibc library the binaries load. The `lib/` set is not the Nix
-closure (which is a superset): the builder walks the binaries'
-DT_NEEDED entries and ships exactly the load set. glibc stays out on
-purpose. The member machine's libc is the one the bundle runs
-against.
+The engine and its backends live in `bin/` together: the pinned
+ggml searches the executable's own directory for dynamic backends.
+The builder rewrites the ELF runpaths (`$ORIGIN/../lib` for the
+`bin/` members, `$ORIGIN` for `lib/`), and ships the load set the
+binaries' DT_NEEDED entries compute. The `lib/` set is not the Nix
+closure (which is a superset): the prune pass keeps exactly what
+something loads, transitively.
 
-**The glibc floor.** The Linux bundles are built against the flake's
-nixpkgs glibc (2.44 at the current pin). Each bundle references
-versioned symbols up to its own measured floor:
+**Hermetic libc.** The Linux bundles launch through their own
+loader (issue #64). `bin/llama-server-run` execs
+`lib/ld-linux-x86-64.so.2 --library-path lib` on
+`bin/llama-server`. The process therefore loads the bundle's glibc
+and libstdc++, never the host's. The wrapper drops any stray host
+`LD_*` variable before the exec. `exec` keeps the PID, so the
+supervisor's signal handling sees the engine, not the wrapper. A
+bundle that passes the audit runs on a host of any vintage: the
+host's glibc version is no longer a compatibility fact. The only
+loads that resolve outside the bundle are the driver libraries.
 
-- cpu: **glibc 2.43**
-- cuda12: **glibc 2.43**
-- vulkan: **glibc 2.44** (libggml-vulkan references a 2.44 symbol)
+**The driver allowlist and the audit.** What may resolve on the
+host is a named list, per backend, enforced on every build:
 
-A member machine below a bundle's floor cannot load it. Ubuntu 26.04
-(glibc 2.43) clears the cpu and cuda12 bundles but not the vulkan
-one. Fedora 44+ and Arch (rolling, 2.44+) clear all three. Ubuntu
-24.04 (2.39) and Debian 13 (2.41) clear none. Every Linux smoke
-measures its own bundle's floor and prints it, so a pin move cannot
-raise a floor silently. Raising a floor means a conscious doc update
-here. The likely fix for older distros is a second, older-glibc
-build input or a musl-static cpu bundle. That tradeoff is the
-install item's to make, with the go:embed fallback engine in mind.
+- `cpu`: nothing — the bundle is self-contained.
+- `vulkan`: `libvulkan.so.1` (the bundle ships the loader anyway;
+  the member machine supplies the ICD).
+- `cuda12`: `libcuda.so.1` — `libggml-cuda` links the driver API
+directly, so it is a real DT_NEEDED edge.
+- `rocm` (deferred): `libhsa-*`.
+
+The ICD stack is the wider host surface. Mesa's Vulkan ICD pulls
+host LLVM, libdrm, and the X11/Wayland libraries it was built
+against. NVIDIA's ICD pulls the rest of the driver userland. Those
+loads happen through runtime dlopen from the driver libraries
+themselves, never as a DT_NEEDED of a shipped file, so they are
+named here rather than enforced.
+
+The audit (`engines/audit`, run by the lane on every extracted
+archive) is the structural gate. Every DT_NEEDED of every shipped
+ELF must resolve inside the bundle or appear on the allowlist. The
+launch shape itself is pinned too: the loader and libc in `lib/`,
+the engine and an executable wrapper in `bin/`. A violation fails
+the audit, the audit fails the lane, and the release job needs the
+lane green. An unhermetic build cannot be signed. The cpu job runs
+the audit's `-selftest` before it judges the real bundle: a
+deliberately broken bundle must fail the audit. The retired
+glibc-floor measurement printed a version and hoped. The audit is
+the stronger claim that replaces it.
+
+The metal bundle keeps the flat macOS layout: dyld is the
+platform's, and there is no loader to ship. The phase-1 mac pass
+can audit it symmetrically.
 
 The tarballs are deterministic: sorted names, zeroed mtime and
 owner, gzip without a timestamp. The same derivation input produces
@@ -186,16 +214,19 @@ by the next nightly.
 DESIGN's caveat is the lane's order: **verify the matrix at the
 pinned rev before trusting the pipeline.** The jobs:
 
-1. `verify-linux` — builds `cpu` + `vulkan`, smokes them
-   (`llama-server --version` must report the pin, and the cpu engine
-   loads the pinned stories260K model, answers `/health`, and
-   generates a completion). It checks the version map's freshness
-   and prints the glibc floor.
-2. `verify-cuda` — builds `cuda12` (the long job) and asserts the
-   version. No startup smoke: the runner has no NVIDIA GPU. The
-   bundled CUDA runtime is checked structurally, and cuobjdump
-   asserts the fatbin carries every architecture of the pinned
-   matrix.
+1. `verify-linux` — builds `cpu` + `vulkan`, audits them (the
+   structural gate: every DT_NEEDED resolves in-bundle or on the
+   driver allowlist; the launch shape is whole), and smokes them.
+   `--version` through the wrapper must report the pin. The
+   runner's glibc is older than the build's, so that launch is the
+   old-host proof itself. The cpu engine then loads the pinned
+   stories260K model, answers `/health`, and generates a
+   completion. The job checks the version map's freshness.
+2. `verify-cuda` — builds `cuda12` (the long job), audits it, and
+   asserts the version through the wrapper. No startup smoke: the
+   runner has no NVIDIA GPU. The bundled CUDA runtime is checked
+   structurally, and cuobjdump asserts the fatbin carries every
+   architecture of the pinned matrix.
 3. `verify-macos` — builds `metal` on the arm64 macOS runner. The
    runner has real Metal hardware, so this is a full startup smoke.
 4. `release` — needs all of the above plus `mock-lane`. Builds the
@@ -222,8 +253,10 @@ survival of an abandoned stream, and the ledger's exact credits.
 The **behavior lane** is the driver at `beadle/e2elane`, built and
 run by `verify-linux`. It drives the pinned cpu bundle through the
 real engine supervisor in spawn mode. The supervisor spawns the
-bundle's llama-server and gates the spawn on a freshly minted signed
-catalog. Only a benchmarked, healthy node may serve the suite.
+bundle's wrapper (`bin/llama-server-run`, which launches the
+engine through the bundled loader) and gates the spawn on a
+freshly minted signed catalog. Only a benchmarked, healthy node
+may serve the suite.
 The checks:
 
 - **Template** — `/apply-template` renders the pinned messages, and
