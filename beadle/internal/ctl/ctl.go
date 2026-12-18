@@ -51,13 +51,20 @@ type Request struct {
 
 // Response is the daemon's answer: OK carries the verdict, State
 // and Reason report where the pause authority landed ("active" or
-// "paused", and why it paused), Error explains a refusal.
+// "paused", and why it paused), Error explains a refusal. The
+// status command (#55) fills the serving-state fields: NodeID,
+// Connected, State (the same derivation the next capacity frame
+// carries), Models (loaded ids), QueueDepth (the live job count).
 type Response struct {
-	OK     bool   `json:"ok"`
-	State  string `json:"state,omitempty"`  // "active" | "paused"
-	Kind   string `json:"kind,omitempty"`   // pause kind: "manual" | "auto"
-	Reason string `json:"reason,omitempty"` // why the pause happened
-	Error  string `json:"error,omitempty"`  // why the command was refused
+	OK         bool     `json:"ok"`
+	State      string   `json:"state,omitempty"`       // "active" | "paused" | "draining" | "unhealthy"
+	Kind       string   `json:"kind,omitempty"`        // pause kind: "manual" | "auto"
+	Reason     string   `json:"reason,omitempty"`      // why the pause happened
+	Error      string   `json:"error,omitempty"`       // why the command was refused
+	NodeID     string   `json:"node_id,omitempty"`     // status: this node's id (empty while linking)
+	Connected  bool     `json:"connected,omitempty"`   // status: a hello'd session is up
+	Models     []string `json:"models,omitempty"`      // status: loaded model ids
+	QueueDepth int      `json:"queue_depth,omitempty"` // status: jobs in flight
 }
 
 // ErrNoDaemon marks a connect failure — no socket, or nothing
@@ -209,12 +216,20 @@ func (s *Server) serveOne(conn net.Conn) {
 }
 
 // reply writes one response as a JSON line, on a fresh write
-// deadline set after the handler's effects.
+// deadline set after the handler's effects. A response over
+// MaxLine is logged loudly before it is sent: the CLI's read is
+// bounded by the same number, so an oversized answer is a wedged
+// exchange both ends can name — the daemon's log must not be the
+// silent half of that failure.
 func (s *Server) reply(conn net.Conn, resp Response) {
 	b, err := json.Marshal(resp)
 	if err != nil {
 		s.log.Error("ctl response unmarshalable", "err", err)
 		return
+	}
+	if len(b)+1 > MaxLine {
+		s.log.Error("ctl response over the line limit; the CLI will fail to read it",
+			"bytes", len(b), "limit", MaxLine)
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(ExchangeTimeout))
 	if _, err := conn.Write(append(b, '\n')); err != nil {

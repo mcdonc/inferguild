@@ -852,3 +852,19 @@ func (b *lockedBuffer) String() string {
 	defer b.mu.Unlock()
 	return b.buf.String()
 }
+
+// TestServingWithoutCapacitySource pins the status read's guard
+// (#55): Serving is reachable from the control socket before Run
+// ever validates Config.Capacity, and a panic there would kill the
+// daemon answering `beadle status`. A dialer wired with no capacity
+// source reports the honest nothing.
+func TestServingWithoutCapacitySource(t *testing.T) {
+	d := dial.New(dial.Config{NodeID: "n_1", Token: "tok"})
+	sv := d.Serving()
+	if sv.Connected || sv.State != "" || len(sv.Models) != 0 || sv.Depth != 0 {
+		t.Errorf("Serving with no capacity source = %+v, want the empty honest shape", sv)
+	}
+	if sv.NodeID != "n_1" {
+		t.Errorf("Serving NodeID = %q, want n_1", sv.NodeID)
+	}
+}

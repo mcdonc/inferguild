@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"sync"
 
 	"github.com/mcdonc/inferguild/internal/atomicfile"
@@ -35,6 +36,18 @@ type Store interface {
 	// auth-fails. An unknown node revoking is an error — the
 	// operator's typo should not succeed silently.
 	Revoke(nodeID string) error
+	// List returns every stored node with its member binding, sorted
+	// by node id — the account surface's inventory of a member's
+	// linked nodes (#55). Tokens never appear here.
+	List() ([]Binding, error)
+}
+
+// Binding names one stored node and the member it belongs to
+// (empty when unbound). The List read's shape — the account page
+// filters it by member; no credential material is carried.
+type Binding struct {
+	NodeID string
+	Member string
 }
 
 // entry is one node's stored credential.
@@ -118,6 +131,18 @@ func (s *Map) Revoke(nodeID string) error {
 	}
 	delete(s.m, nodeID)
 	return nil
+}
+
+// List implements Store.
+func (s *Map) List() ([]Binding, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Binding, 0, len(s.m))
+	for id, e := range s.m {
+		out = append(out, Binding{NodeID: id, Member: e.Member})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].NodeID < out[j].NodeID })
+	return out, nil
 }
 
 // File is the file-backed Store: the tokens file's phase-0 shape
@@ -220,6 +245,25 @@ func (s *File) Revoke(nodeID string) error {
 	}
 	delete(m, nodeID)
 	return save(s.path, m)
+}
+
+// List implements Store. A file that stopped parsing lists nobody:
+// the account page renders an empty node table rather than a
+// partial one, and the auth failures in the log name the broken
+// file (the Lookup rule, kept here).
+func (s *File) List() ([]Binding, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Binding, 0, len(m))
+	for id, e := range m {
+		out = append(out, Binding{NodeID: id, Member: e.Member})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].NodeID < out[j].NodeID })
+	return out, nil
 }
 
 // load reads and validates the file at path, accepting both shapes:

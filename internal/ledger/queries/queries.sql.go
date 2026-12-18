@@ -63,6 +63,17 @@ func (q *Queries) BalanceOf(ctx context.Context, arg BalanceOfParams) (int64, er
 	return column_1, err
 }
 
+const earningsOf = `-- name: EarningsOf :one
+SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0
+`
+
+func (q *Queries) EarningsOf(ctx context.Context, credit string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, earningsOf, credit)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const ensureMember = `-- name: EnsureMember :exec
 
 INSERT OR IGNORE INTO members (name, created) VALUES (?, ?)

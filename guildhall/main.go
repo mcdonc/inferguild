@@ -55,6 +55,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/account"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
@@ -267,27 +268,14 @@ func runServer(cfg serverCfg) int {
 	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
 	mux.Handle("/v1/chat/completions", r.Handler())
 	mux.Handle("/v1/models", r.ModelsHandler())
+	// The account surface (#55): the ledger's read skins. The page
+	// is mounted only when a key store exists — no keys, no skin for
+	// member keys; the status route stands on the node tokens (#20)
+	// and answers a ledgerless guildhall with its own 503.
+	mountAccountSurface(mux, keys, store, led, h, cfg.floor)
 	mountReleaseChannel(mux, rel, base, log)
 	srv := &http.Server{Handler: mux}
-
-	errCh := make(chan error, 1)
-	go func() {
-		scheme, ws := "http", " (ws)"
-		authMode := "off (-auth=false, dev loop)"
-		if cfg.tlsCert != "" {
-			scheme, ws = "https", " (wss)"
-		}
-		if keys != nil {
-			authMode = "member keys: " + cfg.memberKeysPath
-		}
-		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node%s, /v1/chat/completions and /v1/models (%s) (tokens: %s, auth: %s); link approvals at POST %s/link/<code>/approve%s\n",
-			version, ln.Addr(), ws, scheme, cfg.tokensPath, authMode, base, releaseNote(rel))
-		if cfg.tlsCert != "" {
-			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)
-			return
-		}
-		errCh <- srv.Serve(ln)
-	}()
+	errCh := serveHTTP(srv, ln, cfg, keys, base, rel)
 
 	// The catalog watch (§4's on-change half): the founder's edit
 	// to the catalog file reloads, re-signs, and republishes to
@@ -340,6 +328,19 @@ func mountReleaseChannel(mux *http.ServeMux, rel *release.Channel, base string, 
 	mux.Handle("/beadle.sh", rel.InstallerHandler(origin))
 }
 
+// mountAccountSurface registers #55's routes on the guildhall's
+// mux: the member-key page at GET /account and the node-token JSON
+// the beadle's status CLI reads at GET /account/status. keys nil
+// (the dev loop's -auth=false) mounts the status route alone — no
+// key store, no skin for member keys.
+func mountAccountSurface(mux *http.ServeMux, keys *memberkey.File, nodes identity.Store, led *ledger.Store, h *hub.Hub, floorDefault int64) {
+	acct := &account.Surface{Keys: keys, Nodes: nodes, Ledger: led, Hub: h, FloorDefault: floorDefault}
+	if keys != nil {
+		mux.Handle("GET /account", acct.PageHandler())
+	}
+	mux.Handle("GET /account/status", acct.StatusHandler())
+}
+
 // relayCatalogOf wraps a *catalog.Service as the relay's Catalog
 // without the nil-interface trap (catalogOf's hub-side twin): a nil
 // pointer in a non-nil interface would have the relay pricing
@@ -377,6 +378,17 @@ func releaseNote(rel *release.Channel) string {
 		return ""
 	}
 	return "; release channel at GET /beadle.sh and /release/<file>"
+}
+
+// accountNote is the boot line's account-surface segment: the
+// routes that are actually mounted, named. With a key store both
+// routes serve; without one the page is not mounted and is not
+// claimed — "listening" is a fact, not a hope.
+func accountNote(keys *memberkey.File) string {
+	if keys != nil {
+		return "; account page at GET /account (member key), CLI numbers at GET /account/status (node token)"
+	}
+	return "; CLI numbers at GET /account/status (node token)"
 }
 
 // warnFreeGuildhall says the one line an authed ledgerless guildhall
@@ -466,6 +478,33 @@ func identifyOf(keys *memberkey.File, led *ledger.Store, log *slog.Logger) func(
 		}
 		return member, true
 	}
+}
+
+// serveHTTP announces the listener (the boot line is the lane
+// scripts' sync point, so it prints only after net.Listen bound —
+// "listening" is a fact, not a hope) and serves until the server
+// stops. The returned channel carries Serve's outcome: a listener
+// that fails mid-run funnels through shutdown like a signal does.
+func serveHTTP(srv *http.Server, ln net.Listener, cfg serverCfg, keys *memberkey.File, base string, rel *release.Channel) <-chan error {
+	errCh := make(chan error, 1)
+	go func() {
+		scheme, ws := "http", " (ws)"
+		authMode := "off (-auth=false, dev loop)"
+		if cfg.tlsCert != "" {
+			scheme, ws = "https", " (wss)"
+		}
+		if keys != nil {
+			authMode = "member keys: " + cfg.memberKeysPath
+		}
+		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node%s, /v1/chat/completions and /v1/models (%s) (tokens: %s, auth: %s); link approvals at POST %s/link/<code>/approve%s%s\n",
+			version, ln.Addr(), ws, scheme, cfg.tokensPath, authMode, base, releaseNote(rel), accountNote(keys))
+		if cfg.tlsCert != "" {
+			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)
+			return
+		}
+		errCh <- srv.Serve(ln)
+	}()
+	return errCh
 }
 
 // startCatalogWatch runs §4's on-change half: the founder's edit

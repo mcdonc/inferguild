@@ -24,6 +24,9 @@ SELECT COALESCE(SUM(CASE WHEN credit = ? AND voided = 0 THEN groats ELSE 0 END),
      - COALESCE(SUM(CASE WHEN debit  = ? THEN groats ELSE 0 END), 0)
 FROM journal;
 
+-- name: EarningsOf :one
+SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0;
+
 -- name: ReplayJournal :many
 SELECT debit, credit, groats, voided FROM journal ORDER BY entry;
 
