@@ -360,6 +360,67 @@ compressed Btrfs `/nix` of about 120 GiB on the Linux runners (more
 on macOS). Nix's `build-dir` points at the reclaimed volume on
 Linux, so the builds themselves land there too.
 
+## Attach mode: an engine the member already runs
+
+Attach mode is the installer's second path (issue #80). The member
+already runs an OpenAI-compatible engine: vLLM, Radiance,
+llama-server, or Ollama. The beadle points at it instead of
+installing a bundle:
+
+```sh
+curl -fsSL https://<guildhall>/beadle.sh | sh -s -- \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b
+```
+
+The engine config carries both shapes. Command mode spawns the
+guild's bundle. Attach mode names a URL the beadle probes but never
+owns:
+
+```json
+{
+  "identity": "attached engine",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "qwen3-32b"}
+  ]
+}
+```
+
+The flags:
+
+- `--engine-url URL` selects attach mode. The engine stays the
+  member's: its lifecycle, its weights, its formats. The beadle
+  probes health, benchmarks, meters guild jobs, and pauses. It
+  never spawns or restarts the process.
+- `--model ID` names a model the engine serves. Attach mode serves
+  one model for now: the installer refuses a second until #81 lifts
+  the cap. A re-run keeps an existing config's models.
+- `--engine-identity S` labels the engine, such as `vllm 0.8` or
+  `radiance 1.4`. Labels are printable ASCII. The default is an
+  existing config's identity, or `attached engine`.
+
+Local-first holds in both modes. The member's own use goes straight
+to their engine at localhost and never passes the guildhall. The
+contention probe measures through the engine, so pause works the
+same way against any server.
+
+The trust gate is the same verify-before-load rule (#43). Until the
+assurance ladder lands (#79), an attached model has no local
+artifact to hash: the verifier refuses it per catalog pass, and the
+node advertises nothing. The ladder (hash-verified,
+challenge-verified, declared) is attached models' path to an
+advertisement.
+
+An attach config that names a local weights path verifies that
+artifact like guild-built mode does: the guild's bytes, the
+member's engine. The installer never writes that shape, and it
+refuses one in a kept block.
+
+Plain installers refuse the crossing in both directions. A bundle
+install over an attach config is refused, and an attach install
+over a guild-built config is refused: each mode's models belong to
+the other's layout.
+
 ## What this is not yet
 
 The beadle consumes none of this directly, except through the

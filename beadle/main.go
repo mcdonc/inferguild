@@ -6,9 +6,10 @@
 // What exists today (issues #12, #16, #17, #20, #21, #22, #43,
 // #55): the guildhall link — hello, capacity advertisement on the
 // welcome heartbeat and on change, reconnect with backoff — the
-// engine supervisor behind the advertisement (an external engine URL in
-// dev, a spawned llama-server per model otherwise, health-probed and
-// self-benchmarked before the node may say active), job serving: a
+// engine supervisor behind the advertisement (attach mode: the
+// member's own engine URL — vLLM, Radiance, llama-server, Ollama;
+// guild-built mode: a spawned llama-server per model — health-probed
+// and self-benchmarked before the node may say active), job serving: a
 // job.start runs against the engine its model resolves to and its
 // answer streams back as guild events, with draining on shutdown
 // (§1.5) — node identity: a beadle with no token runs the §2 device
@@ -150,7 +151,7 @@ func runDaemon() int {
 	store, err := verify.New(verify.Config{
 		KeyPath: *catalogKeyPath,
 		Build:   verify.ParseEngineBuild(engCfg.Identity),
-		Models:  modelLocations(engCfg.Models),
+		Models:  modelLocations(engCfg),
 		Log:     log,
 	})
 	if err != nil {
@@ -841,16 +842,24 @@ func loadEngineConfig(path string) (engineFile, error) {
 // mode anchors its shards at the weights path; the external-engine
 // lane hashes a local source file in place of a manifest-URL
 // download. A source beside a path is the mix-up — the real fetch
-// would be silently ignored — and a model with neither a source nor
-// a path has nothing on disk to hash: the verifier would fetch
-// every pass into whatever the empty destination resolves to, so
-// the refusal is loud here, not a slow leak at verify time.
+// would be silently ignored. Spawn mode's neither-nor still refuses
+// here: with no base and no source the verifier would fetch every
+// pass into whatever the empty destination resolves to, so the
+// refusal is loud at startup. URL mode's neither-nor is attach mode
+// (the engine holds the weights) and boots; its models are refused
+// per catalog pass, never fetched.
 func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 	if m.Source != "" && m.Path != "" {
 		return fmt.Errorf("engine config %s: model %q names source %q beside a weights path — the local source stub is the external-engine lane's; spawn mode fetches from the manifest url", path, m.ID, m.Source)
 	}
 	if m.Source == "" && m.Path == "" {
-		return fmt.Errorf("engine config %s: model %q names neither path nor source — there is nothing on disk to verify against", path, m.ID)
+		if f.URL == "" {
+			return fmt.Errorf("engine config %s: model %q names neither path nor source — there is nothing on disk to verify against", path, m.ID)
+		}
+		// Attach mode: the engine holds the weights, so no local
+		// artifact exists. Nothing is fetched or hashed for such a
+		// model — the verifier refuses it per catalog pass, and the
+		// assurance ladder (#79) is its only path to an advertisement.
 	}
 	return nil
 }
@@ -859,11 +868,18 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 // the verifier's on-disk locations (#43): the weights path anchors
 // the shard directory (spawn mode), the local source stands in for
 // the manifest URL (the external-engine lane — the mock serves no
-// weights, so dev hashes a real local file instead).
-func modelLocations(models []engine.ModelSpec) []verify.ModelLoc {
-	locs := make([]verify.ModelLoc, 0, len(models))
-	for _, m := range models {
-		locs = append(locs, verify.ModelLoc{ID: m.ID, Base: m.Path, Source: m.Source})
+// weights, so dev hashes a real local file instead), and a
+// path-less model in URL mode is attached — the engine holds the
+// weights, the verifier holds nothing.
+func modelLocations(f engineFile) []verify.ModelLoc {
+	locs := make([]verify.ModelLoc, 0, len(f.Models))
+	for _, m := range f.Models {
+		locs = append(locs, verify.ModelLoc{
+			ID:       m.ID,
+			Base:     m.Path,
+			Source:   m.Source,
+			Attached: f.URL != "" && m.Path == "" && m.Source == "",
+		})
 	}
 	return locs
 }
