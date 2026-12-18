@@ -67,3 +67,34 @@ guildhall -catalog deploy/catalog.json -catalog-key keys/catalog.pem ...
 
 `dev/catalog.json` stays the test fixture. The mock model and these
 three never share a file.
+
+## Ledger backups (issue #56)
+
+The ledger is money, so it survives disk death. Start the guildhall
+with `-backup-dir /var/lib/inferguild/backups` and it snapshots
+itself: a nightly `VACUUM INTO` (the `-backup-interval`, one day by
+default) writes a consistent copy of the store to a timestamped file.
+The copy is correct even while requests append to the journal. No
+second process or timer is involved. Retention keeps the newest
+`-backup-keep` snapshots (14 by default) and prunes the rest after
+each snapshot. The newest snapshot always survives a prune.
+
+The snapshot is one plain SQLite file, so the off-host copy is the
+operator's existing tooling — a cron line is the whole setup:
+
+```
+17 3 * * * rclone copy /var/lib/inferguild/backups remote:guildhall-ledger
+```
+
+The guildhall writes and prunes the local snapshots. Moving them off
+the VPS is the cron's job. `scp` works the same way.
+
+A backup that has never been restored is a rumor, not a backup, so
+the restore path is tested, not described. `make restore-drill` seeds
+a store, snapshots it, restores the snapshot into an empty
+directory, checks every balance against a journal replay, and serves
+the account surface from the restored store. CI runs the same drill
+on every push. Run the target by hand before trusting a backup, and
+after restoring for real: an empty data dir, the latest snapshot
+copied onto the ledger's path, `guildhall -ledger <that path> ...`
+again.
