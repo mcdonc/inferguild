@@ -17,3 +17,12 @@ LDFLAGS = -X main.version=$(VERSION)
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/beadle ./beadle
 	go build -ldflags "$(LDFLAGS)" -o bin/guildhall ./guildhall
+
+# The restore drill (issue #56): seed a store, snapshot it, restore
+# it into an empty dir, replay-check the numbers, and serve the
+# account surface from the restored store. The same test CI runs
+# (`go test ./...`); this target runs it by hand, so an operator can
+# prove a backup before trusting it.
+.PHONY: restore-drill
+restore-drill:
+	go test ./guildhall -run TestRestoreDrill -count=1 -v

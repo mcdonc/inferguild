@@ -95,6 +95,9 @@ func main() {
 	tlsCert := flag.String("tls-cert", "", "path to the TLS certificate chain (PEM) — with -tls-key, one listener serves https/wss; operator-provided certs (ACME stays out: a fronting proxy is the other road)")
 	tlsKeyPath := flag.String("tls-key", "", "path to the TLS private key (PEM)")
 	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33), spend entries (#34), and plausibility verdicts (#36))")
+	backupDir := flag.String("backup-dir", "", "directory for nightly ledger snapshots (VACUUM INTO — a consistent copy even under live writes; the guildhall snapshots itself, one less moving part; empty: no backups)")
+	backupInterval := flag.Duration("backup-interval", 24*time.Hour, "time between ledger snapshots when -backup-dir is set (the nightly cadence; the first snapshot runs at boot)")
+	backupKeep := flag.Int("backup-keep", 14, "snapshots kept in -backup-dir; older ones are pruned after each snapshot (the newest always survives — retention never deletes the only copy)")
 	catalogPath := flag.String("catalog", "", "path to the founder-curated catalog file (JSON: version + model manifests, PROTOCOL.md §4; loaded, signed, and published to nodes as catalog.update — a model with a manifest entry is priced and banded by it)")
 	catalogKeyPath := flag.String("catalog-key", "", "path to the guild's ed25519 signing key (PKCS#8 PEM, owner-only 0600; signs the catalog — mint one with 'guildhall catalog keygen'; with -release-dir, the same key also verifies the release set — one guild key, one trust root)")
 	releaseDir := flag.String("release-dir", "", "path to the CI-staged release dir (beadle + engine bundles, signed SHA256SUMS, staged public key; enables the release channel: /beadle.sh and /release/<file> at stable URLs) — needs -catalog-key, the key whose signature the set must carry")
@@ -111,7 +114,7 @@ func main() {
 		return
 	}
 	if err := validateBootFlags(*tokensPath, *auth, *memberKeysPath, *catalogPath, *catalogKeyPath, *releaseDir, *tlsCert, *tlsKeyPath,
-		*floor, *rate, int64(*maxTokens), *maxTokS); err != nil {
+		*floor, *rate, int64(*maxTokens), *maxTokS, *backupDir, *backupInterval, *backupKeep); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
@@ -122,6 +125,7 @@ func main() {
 		rate:       *rate, floor: *floor, maxTokens: int64(*maxTokens), maxTokS: *maxTokS,
 		linkBase: *linkBase, auth: *auth, memberKeysPath: *memberKeysPath,
 		tlsCert: *tlsCert, tlsKeyPath: *tlsKeyPath,
+		backupDir: *backupDir, backupInterval: *backupInterval, backupKeep: *backupKeep,
 	}))
 }
 
@@ -132,7 +136,7 @@ func main() {
 // without the guild key that must have signed what it serves. The
 // key alone (no catalog) is valid: the release channel needs it too.
 func validateBootFlags(tokensPath string, auth bool, memberKeysPath, catalogPath, catalogKeyPath, releaseDir, tlsCert, tlsKeyPath string,
-	floor, rate, maxTokens int64, maxTokS float64) error {
+	floor, rate, maxTokens int64, maxTokS float64, backupDir string, backupInterval time.Duration, backupKeep int) error {
 	if err := validateBillingFlags(floor, rate, maxTokens, maxTokS); err != nil {
 		return err
 	}
@@ -150,6 +154,17 @@ func validateBootFlags(tokensPath string, auth bool, memberKeysPath, catalogPath
 	}
 	if releaseDir != "" && catalogKeyPath == "" {
 		return fmt.Errorf("-release-dir needs -catalog-key — the same guild key that signs the catalog must have signed the release set (one guild key, one trust root)")
+	}
+	if backupDir != "" {
+		if backupInterval <= 0 {
+			return fmt.Errorf("-backup-interval is %s; a snapshot cadence must be positive", backupInterval)
+		}
+		if backupInterval < time.Minute {
+			return fmt.Errorf("-backup-interval is %s; the floor is one minute — anything smaller is a snapshot storm", backupInterval)
+		}
+		if backupKeep < 1 {
+			return fmt.Errorf("-backup-keep is %d; retention never deletes the only copy, so at least one snapshot is kept", backupKeep)
+		}
 	}
 	return nil
 }
@@ -172,6 +187,9 @@ type serverCfg struct {
 	floor          int64
 	maxTokens      int64
 	maxTokS        float64
+	backupDir      string
+	backupInterval time.Duration
+	backupKeep     int
 }
 
 // runServer boots and serves: the tokens store, the catalog, the
@@ -218,6 +236,17 @@ func runServer(cfg serverCfg) int {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: listen %s: %v\n", cfg.addr, err)
 		return 1
+	}
+
+	// The backup dir (issue #56) is proven at boot, before the
+	// ledger opens: created (0700 — the snapshots are money) and
+	// probed writable. A typo'd or unwritable path fails the boot,
+	// not the nightly snapshot months later.
+	if cfg.backupDir != "" {
+		if err := ensureBackupDir(cfg.backupDir); err != nil {
+			fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+			return 1
+		}
 	}
 
 	// The ledger store (issue #32) opens before the relay and the
@@ -283,6 +312,7 @@ func runServer(cfg serverCfg) int {
 	// shutdown, before the hub closes the sessions it would
 	// publish to.
 	watchCancel := startCatalogWatch(cat, h)
+	backupCancel, backupDone := startBackupLoop(led, cfg, log)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -299,7 +329,7 @@ func runServer(cfg serverCfg) int {
 	case <-sig:
 	}
 
-	shutdown(watchCancel, srv, h, led)
+	shutdown(watchCancel, backupCancel, backupDone, srv, h, led)
 	if serveErr != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", serveErr)
 		return 1
@@ -507,6 +537,80 @@ func serveHTTP(srv *http.Server, ln net.Listener, cfg serverCfg, keys *memberkey
 	return errCh
 }
 
+// startBackupLoop runs issue #56's nightly snapshot: VACUUM INTO a
+// timestamped file in the backup dir, then retention prunes to the
+// newest -backup-keep. The loop takes the issue's "one less moving
+// part" option: the guildhall snapshots itself, no systemd timer.
+// The first snapshot runs immediately — a guildhall that has been
+// up for a minute has a backup for that minute — and the interval
+// ticks after. A failed snapshot or prune is logged, never fatal:
+// a backup problem must not take the serving guildhall down, and
+// the previous snapshots stand. The returned cancel ends the loop
+// and the done channel closes when it has fully stopped (an
+// in-flight snapshot included) — shutdown cancels, then joins, so
+// the ledger never closes under a live snapshot.
+func startBackupLoop(led *ledger.Store, cfg serverCfg, log *slog.Logger) (context.CancelFunc, <-chan struct{}) {
+	if cfg.backupDir == "" {
+		return func() {}, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		snapshot := func() {
+			path, err := led.Snapshot(cfg.backupDir)
+			if err != nil {
+				log.Error("ledger snapshot failed; the previous snapshots stand", "err", err)
+				return
+			}
+			log.Info("ledger snapshot written", "path", path)
+			if err := ledger.PruneSnapshots(cfg.backupDir, cfg.backupKeep); err != nil {
+				log.Error("ledger snapshot prune failed", "dir", cfg.backupDir, "keep", cfg.backupKeep, "err", err)
+			}
+		}
+		snapshot()
+		ticker := time.NewTicker(cfg.backupInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				snapshot()
+			}
+		}
+	}()
+	return cancel, done
+}
+
+// ensureBackupDir creates the backup dir when missing (0700 — the
+// snapshots are money) and proves it writable with a probe file,
+// removed again. A dir that passes boot is one the nightly loop can
+// write.
+func ensureBackupDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("backup dir %s: %w", dir, err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("backup dir %s: %w", dir, err)
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("backup dir %s is not a directory", dir)
+	}
+	probe, err := os.CreateTemp(dir, ".backup-probe-*")
+	if err != nil {
+		return fmt.Errorf("backup dir %s is not writable: %w", dir, err)
+	}
+	name := probe.Name()
+	if err := probe.Close(); err != nil {
+		os.Remove(name)
+		return fmt.Errorf("backup dir %s is not writable: %w", dir, err)
+	}
+	os.Remove(name)
+	return nil
+}
+
 // startCatalogWatch runs §4's on-change half: the founder's edit
 // to the catalog file reloads, re-signs, and republishes to every
 // connected node — no restart. The returned cancel ends the watch
@@ -578,15 +682,28 @@ func catalogOf(cat *catalog.Service) hub.Catalog {
 }
 
 // shutdown brings the server down in order: the catalog watch
-// stops first (nothing left to publish), the HTTP server stops
-// taking requests, the nodes are disconnected (their in-flight jobs
-// fail client-side, §1.4), and the ledger store closes cleanly.
+// stops first (nothing left to publish), the backup loop is
+// cancelled and joined next (an in-flight snapshot finishes, or
+// the join gives up after 5s — past that cap, the ledger's close
+// itself waits out a still-running VACUUM, which is what actually
+// keeps the ledger from closing under a live snapshot), the HTTP
+// server stops taking requests, the
+// nodes are disconnected (their in-flight jobs fail client-side,
+// §1.4), and the ledger store closes cleanly.
 // Every exit path after the store opens funnels through here —
 // os.Exit skips defers, so the error path calls this before
 // exiting, not a deferred close. Boot failures before this point
 // have nothing to shut down: openLedger closes its own store.
-func shutdown(watchCancel func(), srv *http.Server, h *hub.Hub, led *ledger.Store) {
+func shutdown(watchCancel, backupCancel func(), backupDone <-chan struct{}, srv *http.Server, h *hub.Hub, led *ledger.Store) {
 	watchCancel()
+	backupCancel()
+	if backupDone != nil {
+		select {
+		case <-backupDone:
+		case <-time.After(5 * time.Second):
+			fmt.Fprintf(os.Stderr, "guildhall: shutdown: the backup loop did not stop in 5s; continuing\n")
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
