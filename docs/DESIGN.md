@@ -301,6 +301,11 @@ prints what it will do and asks first, then:
 - **Never asks the member to install a vendor SDK.** The bundle
   carries the runtime; ROCm's HIP-SDK install burden is precisely why
   Vulkan is the default.
+- **Never installs or repairs a driver.** The probe reads what is
+  present. The self-benchmark proves the driver works: a broken
+  install fails the benchmark, and the machine serves CPU or not at
+  all. Driver setup is the member's job, done on their own operating
+  system before the installer runs.
 - **Gates on a self-benchmark, not the nameplate**: a 50-token
   measured run decides the node's throughput class (and rejects
   too-slow cards, aisathome-style). Measured reality also feeds the
