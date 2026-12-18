@@ -866,10 +866,10 @@ func (f engineFile) checkModes(path string) error {
 	return nil
 }
 
-// validateModels checks the file's model list: every model has an
-// id, a URL in attach mode (its own or the shared one, #81's map —
-// an id that resolves to neither is unprovable), and a coherent
-// verification lane (checkLanes).
+// validateModels checks the file's model list: every model has a
+// unique id, a URL in attach mode (its own or the shared one, #81's
+// map — an id that resolves to neither is unprovable), and a
+// coherent verification lane (checkLanes).
 func (f engineFile) validateModels(path string) error {
 	attach := f.urlMode()
 	seen := map[string]bool{}

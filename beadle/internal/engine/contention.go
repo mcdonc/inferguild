@@ -283,22 +283,32 @@ func (s *Supervisor) collapsed(b *ttft, elapsed time.Duration) bool {
 }
 
 // probeTarget picks the next endpoint to measure: one with a live
-// model in the last health probe, round-robin so a multi-model
-// node spreads the load. (The free-slot half of the placement rule
-// is checked fresh at probe time — see probeContention.) No
-// target — idle — is ok=false.
+// model in the last health probe, round-robin so a multi-model node
+// spreads the load across its ids as well as its URLs (#81). (The
+// free-slot half of the placement rule is checked fresh at probe
+// time — see probeContention.) No target — idle — is ok=false.
 func (s *Supervisor) probeTarget() (baseURL string, model ModelSpec, ok bool) {
 	s.mu.Lock()
 	slots := make(map[string]bool, len(s.models))
 	for _, m := range s.models {
 		slots[m.ID] = m.SlotsFree > 0
 	}
-	var candidates []endpoint
+	type target struct {
+		url   string
+		model ModelSpec
+	}
+	var candidates []target
 	for _, ep := range s.endpoints {
 		for _, m := range ep.models {
+			// The slot map is the advertisement's verified models
+			// (verifiedSlots wrote it), so a qualifying id is one the
+			// catalog vouches for — the probe generates against it and
+			// the #43 gate holds here too. Grouped endpoints (#81)
+			// carry several ids per URL; each qualifying id is its own
+			// candidate, so the round-robin spreads within the group
+			// as well as across endpoints.
 			if slots[m.ID] {
-				candidates = append(candidates, ep)
-				break
+				candidates = append(candidates, target{url: ep.baseURL, model: m})
 			}
 		}
 	}
@@ -306,13 +316,9 @@ func (s *Supervisor) probeTarget() (baseURL string, model ModelSpec, ok bool) {
 	if len(candidates) == 0 {
 		return "", ModelSpec{}, false
 	}
-	ep := candidates[s.probeIdx%len(candidates)]
+	t := candidates[s.probeIdx%len(candidates)]
 	s.probeIdx++
-	// One model per endpoint, by construction (URL mode serves
-	// exactly one; spawn mode gives each model its own process and
-	// port), so the endpoint's first model is the model the slot
-	// count named.
-	return ep.baseURL, ep.models[0], true
+	return t.url, t.model, true
 }
 
 // freeSlots takes one endpoint's current free-slot count — the

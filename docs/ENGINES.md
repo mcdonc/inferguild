@@ -375,11 +375,11 @@ curl -fsSL https://<guildhall>/beadle.sh | sh -s -- \
 ```
 
 The engine config carries both shapes. Command mode spawns the
-guild's bundle. Attach mode names a URL the beadle probes but never
-owns, and its models are a map (#81): each id resolves to its own
-`url`, or to the shared one when it names none. One URL with
-several ids covers a swap-on-demand fleet (Radiance); a url per id
-covers engines that serve one model per process (vLLM):
+guild's bundle. Attach mode points at a URL the beadle probes but
+never owns. Its models are a map (#81): each id resolves to its own
+`url`, or to the shared one when it has none. One URL with several
+ids covers a swap-on-demand fleet (Radiance). A url per id covers
+engines that serve one model per process (vLLM):
 
 ```json
 {
@@ -406,8 +406,8 @@ covers engines that serve one model per process (vLLM):
 Each distinct URL is probed on its own, like spawn mode's per-child
 ports. Ids sharing a URL share its slot counts. A URL that stops
 answering drops its own ids from the advertisement, and the node
-flips unhealthy with it — the same N-engine semantics spawn mode
-already has.
+goes unhealthy with it. Spawn mode has the same N-engine rule: one
+dead child takes the whole node with it.
 
 The flags:
 
@@ -415,10 +415,10 @@ The flags:
   member's: its lifecycle, its weights, its formats. The beadle
   probes health, benchmarks, meters guild jobs, and pauses. It
   never spawns or restarts the process.
-- `--model ID` names a model the engine serves. Repeat the flag
-  for several ids behind the one URL (#81); the config entries
-  resolve to `--engine-url` unless a hand edit gives a model its
-  own `url`. A re-run keeps an existing config's models.
+- `--model ID` is a model the engine serves. Repeat the flag for
+  several ids behind the one URL (#81). Each entry resolves to
+  `--engine-url` unless a hand edit gives the model its own `url`.
+  A re-run keeps an existing config's models.
 - `--engine-identity S` labels the engine, such as `vllm 0.8` or
   `radiance 1.4`. Labels are printable ASCII. The default is an
   existing config's identity, or `attached`. The label's first word
