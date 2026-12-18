@@ -32,5 +32,3 @@ dev/catalog.pub
 # in engines/lane/golden)
 lane-out/
 
-# Reviewer output landing in the worktree
-/review.md

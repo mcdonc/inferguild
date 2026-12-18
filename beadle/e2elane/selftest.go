@@ -260,8 +260,11 @@ func brokenStubRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("/slots", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		// Not an array: the shape the probe decodes fails on.
-		fmt.Fprint(w, `{"slots":"all of them, honest"}`)
+		// A well-formed array whose every assertion-relevant field is
+		// wrong: ids out of order, no context — the check must decode
+		// this and fail on its own assertions, not on transport or
+		// decode errors.
+		fmt.Fprint(w, `[{"id":1,"n_ctx":0},{"id":0,"n_ctx":0}]`)
 	})
 	mux.HandleFunc("/apply-template", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -269,7 +272,7 @@ func brokenStubRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if strings.Contains(headerBody(req), `"stream":true`) {
+		if strings.Contains(requestBody(req), `"stream":true`) {
 			// Stream: shaped SSE whose text lies, [DONE] included.
 			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n"+
 				"data: {\"choices\":[{\"delta\":{\"content\":\"stub\"}}]}\n\n"+
@@ -282,9 +285,9 @@ func brokenStubRoutes(mux *http.ServeMux) {
 	})
 }
 
-// headerBody re-reads a small request body (the stub's callers send
-// tiny JSON; the chat handlers need the stream flag from it).
-func headerBody(req *http.Request) string {
+// requestBody re-reads a small request body (the stub's callers
+// send tiny JSON; the chat handlers need the stream flag from it).
+func requestBody(req *http.Request) string {
 	b, _ := io.ReadAll(io.LimitReader(req.Body, 4096))
 	return string(b)
 }
