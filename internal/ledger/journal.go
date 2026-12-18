@@ -128,3 +128,21 @@ func (s *Store) ReplayBalances() (map[string]int64, error) {
 	}
 	return out, nil
 }
+
+// Earnings is a member's credited total: every non-voided credit
+// leg that names the member, summed — what serving others has paid
+// them, the number the account surface shows beside the balance
+// (#55). Like Balance it is a projection over the journal alone; a
+// member with no entries has earned 0. A self-dealt entry (the
+// member on both legs) counts here and nets to nothing on the
+// balance — the audit entry exists, the account does not move.
+func (s *Store) Earnings(member string) (int64, error) {
+	if member == "" {
+		return 0, fmt.Errorf("ledger: earnings needs a member, not an empty string")
+	}
+	e, err := s.q.EarningsOf(context.Background(), member)
+	if err != nil {
+		return 0, fmt.Errorf("ledger: earnings for %s: %w", member, err)
+	}
+	return e, nil
+}

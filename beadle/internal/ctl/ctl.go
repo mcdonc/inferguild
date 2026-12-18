@@ -51,13 +51,20 @@ type Request struct {
 
 // Response is the daemon's answer: OK carries the verdict, State
 // and Reason report where the pause authority landed ("active" or
-// "paused", and why it paused), Error explains a refusal.
+// "paused", and why it paused), Error explains a refusal. The
+// status command (#55) fills the serving-state fields: NodeID,
+// Connected, State (the same derivation the next capacity frame
+// carries), Models (loaded ids), QueueDepth (the live job count).
 type Response struct {
-	OK     bool   `json:"ok"`
-	State  string `json:"state,omitempty"`  // "active" | "paused"
-	Kind   string `json:"kind,omitempty"`   // pause kind: "manual" | "auto"
-	Reason string `json:"reason,omitempty"` // why the pause happened
-	Error  string `json:"error,omitempty"`  // why the command was refused
+	OK         bool     `json:"ok"`
+	State      string   `json:"state,omitempty"`       // "active" | "paused" | "draining" | "unhealthy"
+	Kind       string   `json:"kind,omitempty"`        // pause kind: "manual" | "auto"
+	Reason     string   `json:"reason,omitempty"`      // why the pause happened
+	Error      string   `json:"error,omitempty"`       // why the command was refused
+	NodeID     string   `json:"node_id,omitempty"`     // status: this node's id (empty while linking)
+	Connected  bool     `json:"connected,omitempty"`   // status: a hello'd session is up
+	Models     []string `json:"models,omitempty"`      // status: loaded model ids
+	QueueDepth int      `json:"queue_depth,omitempty"` // status: jobs in flight
 }
 
 // ErrNoDaemon marks a connect failure — no socket, or nothing

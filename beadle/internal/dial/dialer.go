@@ -177,7 +177,8 @@ func (c *Config) setDefaults() {
 // heartbeat and on change (Notify), jobs as the guildhall routes
 // them, and reconnect with backoff until the context is cancelled
 // or Drain is called. Create with New; run with Run; drain with
-// Drain; notify with Notify.
+// Drain; notify with Notify; read the node's own serving state with
+// Serving (#55's status CLI).
 type Dialer struct {
 	cfg   Config
 	log   *slog.Logger
@@ -188,6 +189,8 @@ type Dialer struct {
 	drainCh   chan struct{} // Drain's handoff: closed once, watched by every session
 	drainOnce sync.Once
 	gate      *jobGate // the pause path's job book (issue #22): hold, claim, drain
+
+	cur atomic.Pointer[session] // the live hello'd session, nil between dials
 }
 
 // New builds a Dialer, completing cfg's zero values with the
@@ -232,6 +235,53 @@ func (d *Dialer) nodeID() string {
 		return id
 	}
 	return "(linking)"
+}
+
+// Serving is the node's own serving state (#55): what the next
+// capacity frame would carry, derived from the same sources
+// advertise() reads in the same override order — the capacity
+// callback's snapshot (state, loaded models), the session's live
+// job count (the queue depth), draining, and the pause authority.
+// One derivation, two skins: what `beadle status` prints is what
+// the guildhall's registry holds, never a second opinion about the
+// node. Connected reports whether a hello'd session is up to carry
+// it right now; a linking or redialing node reports its state with
+// Connected false, which is the honest shape — the engine snapshot
+// exists even when the guildhall cannot hear it.
+type Serving struct {
+	NodeID    string
+	State     string
+	Models    []string
+	Depth     int
+	Connected bool
+}
+
+// Serving reads the current state; see the type's doc. Safe from
+// any goroutine — every source it reads is already goroutine-safe.
+func (d *Dialer) Serving() Serving {
+	sv := Serving{}
+	if id, _, ok := d.creds.Current(); ok {
+		sv.NodeID = id
+	}
+	if c := d.cfg.Capacity(); c != nil {
+		sv.State = c.State
+		sv.Models = make([]string, 0, len(c.Models))
+		for _, m := range c.Models {
+			sv.Models = append(sv.Models, m.ID)
+		}
+	}
+	s := d.cur.Load()
+	sv.Connected = s != nil
+	switch {
+	case s != nil && s.draining.Load():
+		sv.State = protocol.NodeStateDraining
+	case d.cfg.Paused != nil && d.cfg.Paused():
+		sv.State = protocol.NodeStatePaused
+	}
+	if s != nil {
+		sv.Depth = s.jobDepth()
+	}
+	return sv
 }
 
 // Drain asks for a draining shutdown (§1.5): the live session

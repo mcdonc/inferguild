@@ -99,7 +99,7 @@ func startPauseStack(t *testing.T) *pauseStack {
 	wirePause(auth, d, sup, 0)
 
 	dir := t.TempDir()
-	srv := startControl("", dir, auth, log)
+	srv := startControl("", dir, auth, d, log)
 	if srv == nil {
 		t.Fatal("control socket did not start")
 	}
@@ -247,7 +247,12 @@ func TestRunControlCLI(t *testing.T) {
 	}
 
 	auth := pause.New(nil)
-	srv := startControl("", dir, auth, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	// The handler reads the dialer for the status command; this test
+	// exercises pause/resume only, so a dialer with nothing running
+	// behind it is the honest shape (no Run, no session, Serving
+	// tolerates the absent capacity source).
+	d := dial.New(dial.Config{NodeID: "n_p22", Token: "ntok_p22"})
+	srv := startControl("", dir, auth, d, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if srv == nil {
 		t.Fatal("control socket did not start")
 	}

@@ -407,3 +407,73 @@ func TestMeteredRows(t *testing.T) {
 		}
 	}
 }
+
+// TestEarningsMatchesJournal pins the account surface's earnings
+// number (#55): every non-voided credit leg the member holds,
+// summed — a projection over the journal alone, agreeing with what
+// a replay of the credit legs adds up to. A voided credit earns
+// nothing (the burn), and a member with no entries has earned 0.
+func TestEarningsMatchesJournal(t *testing.T) {
+	s := openStore(t)
+	for _, m := range []string{"alice", "bob", "dev"} {
+		if err := s.EnsureMember(m); err != nil {
+			t.Fatalf("EnsureMember %s: %v", m, err)
+		}
+	}
+	appends := []ledger.Entry{
+		{Debit: "alice", Credit: "bob", Groats: 5, Kind: "spend"},
+		{Debit: "alice", Credit: "bob", Groats: 3, Kind: "spend", Voided: true},
+		{Debit: "bob", Credit: "alice", Groats: 2, Kind: "spend"},
+		{Debit: "dev", Credit: "bob", Groats: 4, Kind: "spend"},
+		// A self-dealt job: the entry exists for audit, the balance
+		// nets to nothing, and the credit leg still counts as earned.
+		{Debit: "bob", Credit: "bob", Groats: 6, Kind: "spend"},
+	}
+	for i, e := range appends {
+		if _, err := s.Append(e); err != nil {
+			t.Fatalf("append #%d: %v", i, err)
+		}
+	}
+	// The replay is the definition; Earnings must agree with it.
+	replay, err := s.ReplayBalances()
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	es, err := s.Entries()
+	if err != nil {
+		t.Fatalf("entries: %v", err)
+	}
+	earned := make(map[string]int64)
+	for _, e := range es {
+		if !e.Voided {
+			earned[e.Credit] += e.Groats
+		}
+	}
+	for _, m := range []string{"alice", "bob", "dev"} {
+		got, err := s.Earnings(m)
+		if err != nil {
+			t.Fatalf("Earnings(%s): %v", m, err)
+		}
+		if got != earned[m] {
+			t.Errorf("Earnings(%s) = %d, want %d — the credit legs the replay counts",
+				m, got, earned[m])
+		}
+		if bal, err := s.Balance(m); err != nil || bal != replay[m] {
+			t.Errorf("Balance(%s) = %d, %v; replay says %d", m, bal, err, replay[m])
+		}
+	}
+	// bob's numbers, stated: 5 + 4 + 6 earned (the voided 3 earns
+	// nothing), balance 5 + 4 + 6 − 2 = 13.
+	if got, _ := s.Earnings("bob"); got != 15 {
+		t.Errorf("Earnings(bob) = %d, want 15", got)
+	}
+	// The balance nets the self-dealt entry to nothing and pays the
+	// debit leg: 5 + 4 − 2 = 7.
+	if got, _ := s.Balance("bob"); got != 7 {
+		t.Errorf("Balance(bob) = %d, want 7", got)
+	}
+	// No member, no numbers: an empty name is refused, not zero.
+	if _, err := s.Earnings(""); err == nil {
+		t.Error("Earnings(\"\") = nil error, want a refusal")
+	}
+}

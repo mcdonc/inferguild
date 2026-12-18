@@ -139,6 +139,11 @@ func (s *session) run() (handshakeOK bool, err error) {
 		}
 		return true, err
 	}
+	// The handshake's frames are out and the guildhall has this node
+	// registered: the session is the dialer's live one — Serving
+	// reads its job book for the status CLI (#55). connect runs one
+	// session at a time, so the swap cannot race a successor.
+	s.d.cur.Store(s)
 	s.d.log.Info("guildhall connected",
 		"node_id", s.nodeID, "url", s.d.cfg.URL,
 		"heartbeat_s", s.heartbeat)
@@ -792,8 +797,11 @@ func (s *session) send(msg protocol.Message) error {
 }
 
 // cleanup is the single session exit path: cancel the loops, close
-// the connection. Run's connect defers this.
+// the connection, and clear the dialer's live-session pointer
+// unless a successor session already took the slot. Run's connect
+// defers this.
 func (s *session) cleanup() {
+	s.d.cur.CompareAndSwap(s, nil)
 	s.closeOnce.Do(func() {
 		s.cancel()
 		s.conn.CloseNow()

@@ -246,3 +246,58 @@ func TestFileMintAtomicNoTempLeftBehind(t *testing.T) {
 		t.Fatalf("directory after mints = %v; want [tokens.json]", names)
 	}
 }
+
+// TestListBindings pins the account surface's inventory read (#55):
+// every stored node with its member binding, sorted by node id, no
+// token material in the rows — for both stores.
+func TestListBindings(t *testing.T) {
+	// The in-memory store.
+	m := identity.NewMap(map[string]string{"n_2": "ntok_b", "n_1": "ntok_a"})
+	if err := m.Bind("n_1", "alice"); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	got, err := m.List()
+	if err != nil {
+		t.Fatalf("Map.List: %v", err)
+	}
+	want := []identity.Binding{{NodeID: "n_1", Member: "alice"}, {NodeID: "n_2"}}
+	if len(got) != len(want) {
+		t.Fatalf("Map.List = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("Map.List[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+
+	// The file store, over the rich shape the guildhall writes.
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	body := `{"n_2": {"token": "ntok_b", "member": "bob"}, "n_1": {"token": "ntok_a"}}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	got, err = f.List()
+	if err != nil {
+		t.Fatalf("File.List: %v", err)
+	}
+	want = []identity.Binding{{NodeID: "n_1"}, {NodeID: "n_2", Member: "bob"}}
+	if len(got) != len(want) {
+		t.Fatalf("File.List = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("File.List[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+
+	// An empty store lists an empty slice, not nil.
+	empty := identity.NewMap(nil)
+	got, err = empty.List()
+	if err != nil || got == nil || len(got) != 0 {
+		t.Errorf("empty Map.List = %+v, %v; want an empty slice", got, err)
+	}
+}

@@ -3,10 +3,10 @@
 // back over an outbound connection to the guildhall (see README and
 // docs/DESIGN.md).
 //
-// What exists today (issues #12, #16, #17, #20, #21, #22, #43): the
-// guildhall link — hello, capacity advertisement on the welcome
-// heartbeat and on change, reconnect with backoff — the engine
-// supervisor behind the advertisement (an external engine URL in
+// What exists today (issues #12, #16, #17, #20, #21, #22, #43,
+// #55): the guildhall link — hello, capacity advertisement on the
+// welcome heartbeat and on change, reconnect with backoff — the
+// engine supervisor behind the advertisement (an external engine URL in
 // dev, a spawned llama-server per model otherwise, health-probed and
 // self-benchmarked before the node may say active), job serving: a
 // job.start runs against the engine its model resolves to and its
@@ -20,7 +20,12 @@
 // the contention probe — a single-token generation every ~30s whose
 // time-to-first-token collapse is foreign load, auto-resuming when
 // probes recover), whose effects stop new jobs, finish in-flight
-// work bounded, free VRAM, and advertise `paused` out-of-band — and
+// work bounded, free VRAM, and advertise `paused` out-of-band —
+// `beadle status` (#55, the member-facing `guild status`): the
+// member's ledger numbers (balance, floor, earnings) fetched from
+// the guildhall's account route with the node's own token, beside
+// the serving state read from the daemon's control socket — the
+// same derivation the capacity frame carries — and
 // verify-before-load (#43, §4's MUSTs): every catalog.update is
 // signature-checked against the guild key's pinned public half
 // (-catalog-key), every configured model gated on the manifest
@@ -47,11 +52,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -72,9 +80,12 @@ import (
 var version = "dev"
 
 func main() {
-	// CLI subcommands first (issue #22): `beadle pause` and
-	// `beadle resume` are one-shot control-channel clients, not the
-	// daemon — they never dial the guildhall or touch the engine.
+	// CLI subcommands first (issues #22, #55): `beadle pause`,
+	// `beadle resume`, and `beadle status` are one-shot clients, not
+	// the daemon — pause/resume speak to the control socket only;
+	// status reads the control socket and the guildhall's account
+	// route. None of them dial the guildhall as the daemon would or
+	// touch the engine.
 	if len(os.Args) > 1 {
 		if run, ok := controlCommands[os.Args[1]]; ok {
 			os.Exit(run(os.Args[2:]))
@@ -203,9 +214,10 @@ func runDaemon() int {
 	// children reload, and the startup path re-proves the node
 	// before it may say active.
 	wirePause(auth, d, sup, engCfg.PauseDrain())
-	// The control socket: beadle pause/resume reach the authority
-	// here. No path means no channel — the log says what is missing.
-	ctlSrv := startControl(*controlPath, *stateDir, auth, log)
+	// The control socket: beadle pause/resume/status reach the
+	// daemon here. No path means no channel — the log says what is
+	// missing.
+	ctlSrv := startControl(*controlPath, *stateDir, auth, d, log)
 	if ctlSrv != nil {
 		defer ctlSrv.Close()
 	}
@@ -336,21 +348,21 @@ func wirePause(auth *pause.Authority, d *dial.Dialer, sup *engine.Supervisor, dr
 	})
 }
 
-// startControl opens the control socket for `beadle pause` and
-// `beadle resume` — the member's manual reach into the running
-// daemon, over a Unix-domain file in the state dir (no listening
-// port; the dial-out rule's spirit, kept local). A nil return with
-// no error means no path was configured, which the log names: the
-// manual-mode dev shape has no state dir, and a member who wants
-// pause there passes -control.
-func startControl(controlPath, stateDir string, auth *pause.Authority, log *slog.Logger) *ctl.Server {
+// startControl opens the control socket for `beadle pause`,
+// `beadle resume`, and `beadle status` — the member's manual reach
+// into the running daemon, over a Unix-domain file in the state dir
+// (no listening port; the dial-out rule's spirit, kept local). A
+// nil return with no error means no path was configured, which the
+// log names: the manual-mode dev shape has no state dir, and a
+// member who wants pause there passes -control.
+func startControl(controlPath, stateDir string, auth *pause.Authority, d *dial.Dialer, log *slog.Logger) *ctl.Server {
 	path, err := socketPath(controlPath, stateDir)
 	if err != nil {
 		log.Info("no control socket; beadle pause needs -control or -state",
 			"err", err)
 		return nil
 	}
-	srv, err := ctl.Listen(path, log, controlHandler(auth))
+	srv, err := ctl.Listen(path, log, controlHandler(auth, d))
 	if err != nil {
 		log.Error("control socket failed; beadle pause will not work",
 			"path", path, "err", err)
@@ -364,8 +376,11 @@ func startControl(controlPath, stateDir string, auth *pause.Authority, log *slog
 // the authority, and every answer reports the state the authority
 // landed on. The effects (the drain, the children) run inside the
 // call — the CLI's reply arrives when the transition is done, which
-// is what a member typing `beadle pause` wants to know.
-func controlHandler(auth *pause.Authority) func(ctl.Request) ctl.Response {
+// is what a member typing `beadle pause` wants to know. Status
+// (#55) reads the dialer's Serving — the same derivation the next
+// capacity frame carries, never a second opinion — and answers at
+// once (no drain runs behind it).
+func controlHandler(auth *pause.Authority, d *dial.Dialer) func(ctl.Request) ctl.Response {
 	return func(req ctl.Request) ctl.Response {
 		switch req.Cmd {
 		case "pause":
@@ -374,6 +389,16 @@ func controlHandler(auth *pause.Authority) func(ctl.Request) ctl.Response {
 		case "resume":
 			auth.Resume()
 			return controlState(auth)
+		case "status":
+			sv := d.Serving()
+			return ctl.Response{
+				OK:         true,
+				State:      sv.State,
+				NodeID:     sv.NodeID,
+				Connected:  sv.Connected,
+				Models:     sv.Models,
+				QueueDepth: sv.Depth,
+			}
 		}
 		return ctl.Response{OK: false, Error: "unknown command " + req.Cmd}
 	}
@@ -407,10 +432,13 @@ func socketPath(controlPath, stateDir string) (string, error) {
 }
 
 // controlCommands are the CLI subcommands that talk to a running
-// daemon instead of becoming one: verb → the flags-then-socket run.
+// daemon instead of becoming one: verb → the flags-then-run pair.
+// pause/resume are control-socket clients; status is that plus the
+// guildhall's account route (#55).
 var controlCommands = map[string]func(args []string) int{
 	"pause":  func(args []string) int { return runControl("pause", args) },
 	"resume": func(args []string) int { return runControl("resume", args) },
+	"status": runStatus,
 }
 
 // runControl is the CLI half of `beadle pause` / `beadle resume`:
@@ -446,6 +474,189 @@ func runControl(cmd string, args []string) int {
 	}
 	return 0
 }
+
+// statusAccount is the ledger half's shape, decoded from the
+// guildhall's GET /account/status (#55). Nodes are the page's
+// business — the CLI's serving block is the beadle's own, read
+// locally.
+type statusAccount struct {
+	Member   string `json:"member"`
+	Balance  int64  `json:"balance"`
+	Floor    int64  `json:"floor"`
+	Earnings int64  `json:"earnings"`
+}
+
+// runStatus is the CLI half of `beadle status` (issue #55 — the
+// member-facing `guild status`): two halves, one boring report.
+// The serving half reads the running daemon's control socket, whose
+// answer is the dialer's own Serving — the same derivation the next
+// capacity frame carries. The ledger half fetches the member's
+// numbers from the guildhall's account route, authenticated with
+// this node's token (the credential a linked node holds; the
+// member key stays on the machines that call the OpenAI surface).
+// Either half may fail alone — the report prints what it got and
+// names what it could not; only both failing is a failed command.
+func runStatus(args []string) int {
+	fs := flag.NewFlagSet("beadle status", flag.ContinueOnError)
+	stateDir := fs.String("state", "", "state directory (its beadle.sock is the default control socket; its node.json the ledger half's identity)")
+	controlPath := fs.String("control", "", "control socket path, overriding -state's default")
+	guildhall := fs.String("guildhall", "http://127.0.0.1:8080", "the guildhall's HTTP base URL (https when it serves TLS)")
+	nodeID := fs.String("node", "", "manual mode: this node's id, with -tokens (phase-0 paste, PROTOCOL.md §2)")
+	tokensPath := fs.String("tokens", "", "manual mode: path to the phase-0 tokens file")
+	fs.SetOutput(os.Stderr)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	servingOK, ledgerOK := false, false
+	resp, err := statusServing(*controlPath, *stateDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "beadle: serving: %v\n", err)
+	} else {
+		printServing(resp)
+		servingOK = true
+	}
+	acct, err := statusLedger(*guildhall, *nodeID, *tokensPath, *stateDir)
+	switch {
+	case err == nil:
+		printAccount(acct)
+		ledgerOK = true
+	case errors.Is(err, errNoIdentity):
+		fmt.Fprintf(os.Stderr, "beadle: ledger: no node identity (pass -state, or -node and -tokens) — balance, floor, and earnings unavailable\n")
+	default:
+		fmt.Fprintf(os.Stderr, "beadle: ledger: %v\n", err)
+	}
+	if !servingOK && !ledgerOK {
+		return 1
+	}
+	return 0
+}
+
+// statusServing asks the daemon for its serving state over the
+// control socket — the same channel `beadle pause` speaks, the
+// same resolution of -control and -state's default.
+func statusServing(controlPath, stateDir string) (ctl.Response, error) {
+	path, err := socketPath(controlPath, stateDir)
+	if err != nil {
+		return ctl.Response{}, err
+	}
+	resp, err := ctl.Call(path, "status")
+	if err != nil {
+		return ctl.Response{}, err
+	}
+	if !resp.OK {
+		return ctl.Response{}, errors.New(resp.Error)
+	}
+	return resp, nil
+}
+
+// statusLedger fetches the member's numbers from the guildhall.
+// An identity configured but unusable (a bad tokens file, an
+// unlinked state dir) is an error; no identity configured at all
+// is errNoIdentity — the half is skipped, not failed.
+func statusLedger(guildhall, nodeID, tokensPath, stateDir string) (statusAccount, error) {
+	id, tok, ok, err := statusIdentity(nodeID, tokensPath, stateDir)
+	if err != nil {
+		return statusAccount{}, err
+	}
+	if !ok {
+		return statusAccount{}, errNoIdentity
+	}
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(guildhall, "/")+"/account/status", nil)
+	if err != nil {
+		return statusAccount{}, err
+	}
+	req.Header.Set("X-Guild-Node", id)
+	req.Header.Set("Authorization", "GuildNode "+tok)
+	// Bounded: a wedged guildhall fails the CLI in 10s, not never
+	// (runLink's budget, kept).
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return statusAccount{}, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode != http.StatusOK {
+		return statusAccount{}, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+	var acct statusAccount
+	if err := json.Unmarshal(body, &acct); err != nil {
+		return statusAccount{}, fmt.Errorf("reply is not account JSON: %w", err)
+	}
+	return acct, nil
+}
+
+// errNoIdentity marks "no identity configured": the ledger half has
+// nothing to authenticate with and is skipped with a note, not a
+// failure — the serving half stands on its own.
+var errNoIdentity = errors.New("no node identity configured")
+
+// statusIdentity resolves the node credential the ledger half
+// authenticates with — the same two modes the daemon accepts
+// (resolveIdentity), flattened to the id-and-token pair the HTTP
+// route wants: the manual pair (-node/-tokens) or the state dir's
+// granted identity (node.json, PROTOCOL.md §2).
+func statusIdentity(nodeID, tokensPath, stateDir string) (id, token string, ok bool, err error) {
+	manual := nodeID != "" || tokensPath != ""
+	switch {
+	case manual && stateDir != "":
+		return "", "", false, errors.New("-node/-tokens (manual) and -state (linking) are separate modes; pick one")
+	case manual:
+		if nodeID == "" || tokensPath == "" {
+			return "", "", false, errors.New("-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)")
+		}
+		tok, err := loadToken(tokensPath, nodeID)
+		if err != nil {
+			return "", "", false, err
+		}
+		return nodeID, tok, true, nil
+	case stateDir != "":
+		f, err := creds.Open(filepath.Join(stateDir, "node.json"))
+		if err != nil {
+			return "", "", false, err
+		}
+		id, tok, ok := f.Current()
+		if !ok {
+			return "", "", false, fmt.Errorf("no linked identity in %s (the node has not completed the §2 flow)", stateDir)
+		}
+		return id, tok, true, nil
+	default:
+		return "", "", false, nil
+	}
+}
+
+// printServing draws the serving half of the report. Connected
+// false means the guildhall cannot hear this node right now — the
+// state is still the node's own truth, printed with the fact named.
+func printServing(resp ctl.Response) {
+	fmt.Fprintf(statusOut, "\nnode:     %s\n", resp.NodeID)
+	state := resp.State
+	if state == "" {
+		state = "unknown"
+	}
+	if !resp.Connected {
+		state += " (not connected to the guildhall)"
+	}
+	fmt.Fprintf(statusOut, "serving:  %s\n", state)
+	fmt.Fprintf(statusOut, "models:   %s\n", strings.Join(resp.Models, ", "))
+	fmt.Fprintf(statusOut, "queue:    %d jobs\n", resp.QueueDepth)
+}
+
+// printAccount draws the ledger half: the member's numbers, the
+// balance the journal replays to and the floor the dispatch gate
+// enforces — a member below its floor sees both numbers, not an
+// error (#55's acceptance).
+func printAccount(acct statusAccount) {
+	fmt.Fprintf(statusOut, "\nmember:   %s\n", acct.Member)
+	fmt.Fprintf(statusOut, "balance:  %d groats\n", acct.Balance)
+	fmt.Fprintf(statusOut, "floor:    %d groats\n", acct.Floor)
+	fmt.Fprintf(statusOut, "earnings: %d groats\n", acct.Earnings)
+}
+
+// statusOut is the status report's writer; a var so tests capture
+// the report without a subprocess.
+var statusOut io.Writer = os.Stdout
 
 // daemonReport is hello's inventory (PROTOCOL.md §1): the daemon's
 // own name and version, the engine build string, and the OS. The
