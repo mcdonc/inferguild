@@ -186,13 +186,6 @@ http://* | https://*) ENGINE_MODE=attach ;;
 esac
 ENGINE_URL=${ENGINE_URL%/}
 
-# printable_ascii prints the count of bytes outside printable ASCII
-# in its argument: 0 means clean. The count, not a -z test on the
-# residue — command substitution strips trailing newlines, so a
-# lone-newline string would look clean to an emptiness check.
-printable_ascii() { # <string>
-	printf '%s' "$1" | LC_ALL=C tr -d '\40-\176' | wc -c
-}
 if [ "$ENGINE_MODE" = attach ]; then
 	[ -n "${ENGINE_URL#*://}" ] || die "--engine-url needs a host: $ENGINE_URL"
 	[ "$(printable_ascii "$ENGINE_URL")" -eq 0 ] || die "--engine-url must be printable ASCII"
@@ -432,7 +425,9 @@ if [ "$ENGINE_MODE" = attach ]; then
 		# install does not have. The cap counts occurrences, not lines,
 		# and tolerates spaces around the colon: a hand-edited block may
 		# hold two ids on one line, written as {"id" : "a"}, {"id" : "b"}.
-		[ "$(printf '%s\n' "$MODELS_BLOCK" | grep -Eo '"id"[[:space:]]*:' | wc -l)" -le 1 ] ||
+		# The block is flattened first — grep counts lines, and an id
+		# split across a line boundary would otherwise count zero.
+		[ "$(printf '%s\n' "$MODELS_BLOCK" | tr '\n\t' '  ' | grep -Eo '"id"[[:space:]]*:' | wc -l)" -le 1 ] ||
 			die "$ENGINE_JSON carries more than one model — attach mode serves exactly one model for now (#81 lifts the cap); trim the block to one model"
 		case $MODELS_BLOCK in
 		*'"path"'* | *'"port"'* | *'"source"'*)
