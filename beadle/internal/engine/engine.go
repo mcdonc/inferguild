@@ -601,7 +601,7 @@ func (s *Supervisor) probe(ctx context.Context) {
 	// keying, a serving node flaps unhealthy under load: every slot
 	// movement would drop the bench, recompute would read "not yet
 	// passed", and §3 would bar routing until the re-bench landed.
-	if !equalModelIdentity(s.models, models) && len(problems) == 0 {
+	if !equalModelIdentity(s.models, models) || s.device != device {
 		s.bench, s.benchOK, s.benchErr = nil, false, ""
 	}
 	s.models = models

@@ -132,10 +132,14 @@ type Store struct {
 }
 
 // catalogJob is one accepted snapshot the worker must verify: the
-// trusted manifests, by model id.
+// version and signature it was accepted under (apply re-checks them
+// against the high-water — a job queued behind a newer acceptance
+// is superseded, never applied) and the trusted manifests, by model
+// id.
 type catalogJob struct {
-	version int
-	entries map[string]protocol.ModelEntry
+	version   int
+	signature string
+	entries   map[string]protocol.ModelEntry
 }
 
 // verification is one model's passing result: the ad's digest, the
@@ -252,15 +256,30 @@ func (s *Store) SetCatalog(version int, cat protocol.Catalog, signature string) 
 	for _, m := range cat.Models {
 		entries[m.ID] = m
 	}
+	// The queue first, the high-water second: a snapshot that cannot
+	// be queued (a full buffer) must not move the version forward —
+	// the node would refuse everything older while never applying it.
+	// The session's read loop serializes callers, so the gate above
+	// and the record below cannot interleave.
 	select {
-	case s.jobs <- catalogJob{version: version, entries: entries}:
-		return nil
+	case s.jobs <- catalogJob{version: version, signature: signature, entries: entries}:
 	default:
+		// The buffer holds full snapshots, which are small; it is sized
+		// for a hub republishing on every human-paced catalog edit
+		// while a multi-hour shard pass runs. Overflow is refused and
+		// self-heals on the next republish.
 		err := errors.New("verification queue full — catalogs arriving faster than shards verify")
 		s.log.Warn("catalog refused",
 			"catalog_version", version, "models", len(cat.Models), "err", err)
 		return err
 	}
+	s.mu.Lock()
+	// The high-water moves at acceptance: a newer snapshot's pass
+	// may still be running (or queued), but anything older that
+	// arrives from here on is a regression against it.
+	s.version, s.signature = version, signature
+	s.mu.Unlock()
+	return nil
 }
 
 // work is the worker: one verification pass at a time, in arrival
@@ -273,9 +292,13 @@ func (s *Store) work() {
 
 // apply runs one pass: every configured model's gate (entry, build
 // floor, shard hashes — the last cached by the stamps), then the
-// results under the lock. The pass ends with a broadcast whether or
-// not the verified set moved: a move wakes the gates with new
-// answers; a moveless pass just tells the waiters nothing changed.
+// results under the lock. A job that the enqueue-time high-water
+// has superseded (a newer snapshot was accepted while this one
+// waited) is dropped before it can write state — FIFO means it
+// would otherwise land last and roll the store back. The pass ends
+// with a broadcast whether or not anything was applied: a move
+// wakes the gates with new answers; a moveless pass tells the
+// waiters nothing changed.
 func (s *Store) apply(job catalogJob) {
 	verified := make(map[string]verification, len(s.cfg.Models))
 	var served, refused []string
@@ -292,22 +315,28 @@ func (s *Store) apply(job catalogJob) {
 	}
 
 	s.mu.Lock()
-	moved := !sameVerified(s.verified, verified)
-	s.version = job.version
-	s.verified = verified
-	if moved {
-		s.gen++
+	superseded := job.version < s.version ||
+		(job.version == s.version && job.signature != s.signature)
+	if !superseded {
+		if !sameVerified(s.verified, verified) {
+			s.gen++
+		}
+		s.verified = verified
 	}
 	s.passes++
 	close(s.waitCh)
 	s.waitCh = make(chan struct{})
 	s.mu.Unlock()
 
+	if superseded {
+		s.log.Info("catalog pass superseded; results dropped",
+			"catalog_version", job.version, "accepted_version", s.version)
+		return
+	}
 	s.log.Info("catalog verified",
 		"catalog_version", job.version, "models", len(job.entries),
 		"verified", strings.Join(served, ","),
-		"refused", strings.Join(refused, ","),
-		"moved", moved)
+		"refused", strings.Join(refused, ","))
 }
 
 // check runs one model's full gate against the trusted manifests:
@@ -414,15 +443,16 @@ func (s *Store) resolve(loc ModelLoc, name string, first bool) string {
 
 // validShardName refuses any manifest name that is not a bare shard
 // name: separators would walk out of the shard directory through
-// filepath.Join, and NUL or newline would forge the digest domain's
-// field and record separators.
+// filepath.Join (the drive colon included, on the windows build),
+// and NUL or newline would forge the digest domain's field and
+// record separators.
 func validShardName(name string) error {
 	switch {
 	case name == "":
 		return errors.New("empty shard name")
 	case name == "." || name == "..":
 		return errors.New("shard name is a directory alias")
-	case strings.ContainsAny(name, "/\\\x00\n\r"):
+	case strings.ContainsAny(name, "/\\:\x00\n\r"):
 		return errors.New("contains a path or record separator — a manifest names bare shard files")
 	}
 	return nil

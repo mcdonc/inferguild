@@ -620,16 +620,17 @@ func loadEngineConfig(path string) (engineFile, error) {
 // checkLanes refuses the verification lanes' mix-ups (#43): spawn
 // mode anchors its shards at the weights path; the external-engine
 // lane hashes a local source file in place of a manifest-URL
-// download. A source in spawn mode is a lane mix-up — the real
-// fetch would be silently ignored — and a URL-mode model with
-// neither a source nor a path has nothing on disk to hash, so the
-// refusal is loud here, not a stat error mid-verify.
+// download. A source beside a path is the mix-up — the real fetch
+// would be silently ignored — and a model with neither a source nor
+// a path has nothing on disk to hash: the verifier would fetch
+// every pass into whatever the empty destination resolves to, so
+// the refusal is loud here, not a slow leak at verify time.
 func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
-	if f.URL == "" && m.Source != "" {
-		return fmt.Errorf("engine config %s: model %q names source %q — the local source stub is the external-engine lane's; spawn mode fetches from the manifest url", path, m.ID, m.Source)
+	if m.Source != "" && m.Path != "" {
+		return fmt.Errorf("engine config %s: model %q names source %q beside a weights path — the local source stub is the external-engine lane's; spawn mode fetches from the manifest url", path, m.ID, m.Source)
 	}
-	if f.URL != "" && m.Source == "" && m.Path == "" {
-		return fmt.Errorf("engine config %s: model %q names neither path nor source — the external-engine lane hashes a local file; there is nothing on disk to verify against", path, m.ID)
+	if m.Source == "" && m.Path == "" {
+		return fmt.Errorf("engine config %s: model %q names neither path nor source — there is nothing on disk to verify against", path, m.ID)
 	}
 	return nil
 }

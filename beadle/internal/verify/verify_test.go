@@ -435,7 +435,9 @@ func TestFetchFetchesThenVerifies(t *testing.T) {
 	if err := store.SetCatalog(signed2.Version, signed2.Catalog, signed2.Signature); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	if !store.WaitPass(ctx, passes) {
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel2()
+	if !store.WaitPass(ctx2, passes) {
 		t.Fatal("the second pass never landed")
 	}
 	if _, _, ok := store.Verified("m"); ok {
@@ -457,6 +459,45 @@ func TestParseEngineBuild(t *testing.T) {
 		if got := verify.ParseEngineBuild(identity); got != want {
 			t.Errorf("ParseEngineBuild(%q) = %d, want %d", identity, got, want)
 		}
+	}
+}
+
+// TestSupersededPassDropsResults pins the apply-time high-water
+// check: two snapshots accepted back to back — the second refusing
+// the model — must land as v3's refusal, not as the stale v2's
+// verification. FIFO alone would apply v2 last if v3's pass ran
+// first; the supersession check is what keeps the newest accepted
+// snapshot the one in force.
+func TestSupersededPassDropsResults(t *testing.T) {
+	f := newFixture(t)
+	if err := f.accept(1, f.entries); err != nil {
+		t.Fatalf("accept v1: %v", err)
+	}
+
+	// v2 verifies the model; v3 floors it above the engine's build.
+	// Both accepted (their signatures are honest); enqueued back to
+	// back so v2's pass can never finish before v3 is queued.
+	refusing := deepCopyEntries(f.entries)
+	refusing[0].EngineBuildMin = 9999
+	v2 := f.mustSign(2, f.entries)
+	v3 := f.mustSign(3, refusing)
+	passes := f.store.Passes()
+	for _, s := range []catalog.Signed{v2, v3} {
+		if err := f.store.SetCatalog(s.Version, s.Catalog, s.Signature); err != nil {
+			t.Fatalf("accept v%d: %v", s.Version, err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	// Two passes land: v2's (superseded) and v3's (applied).
+	if !f.store.WaitPass(ctx, passes+1) {
+		t.Fatal("the queued passes never landed")
+	}
+	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+		t.Fatal("the superseded v2's verification outlived the accepted v3's refusal — a stale pass rolled the store back")
+	}
+	if v := f.store.Generation(); v == 0 {
+		t.Fatal("the accepted v3 never moved the generation")
 	}
 }
 
