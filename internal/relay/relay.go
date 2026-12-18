@@ -224,21 +224,32 @@ func (r *Relay) unregister(j *job) {
 // Deltas stamp the job's plausibility window here, at arrival —
 // the node's production timeline on the gateway's clock, before
 // the render goroutine's client writes can stretch it (#36: the
-// window measures the node, not the client's read pace).
+// window measures the node, not the client's read pace). The stamp
+// lands before the queue, so a delta is always stamped before any
+// count of it can exist — and the delta that overflows the queue
+// still stamps, like every other arrival.
 func (r *Relay) onFrame(nodeID string, m protocol.Message) {
+	var jobID string
 	switch msg := m.(type) {
 	case *protocol.StreamDelta:
-		r.deliver(msg.Job, m)
-		if j := r.jobOf(msg.Job); j != nil {
-			j.meter.saw(msg)
-		}
+		jobID = msg.Job
 	case *protocol.StreamDone:
-		r.deliver(msg.Job, m)
+		jobID = msg.Job
 	case *protocol.StreamError:
-		r.deliver(msg.Job, m)
+		jobID = msg.Job
 	case *protocol.JobReject:
-		r.deliver(msg.Job, m)
+		jobID = msg.Job
+	default:
+		return
 	}
+	j := r.jobOf(jobID)
+	if j == nil {
+		return // a frame for a finished job — the node was late
+	}
+	if d, ok := m.(*protocol.StreamDelta); ok {
+		j.meter.saw(d)
+	}
+	r.deliverTo(j, m)
 }
 
 // jobOf looks up an in-flight job.
@@ -248,14 +259,10 @@ func (r *Relay) jobOf(jobID string) *job {
 	return r.jobs[jobID]
 }
 
-// deliver queues one event for its job. A full queue means the
+// deliverTo queues one event for its job. A full queue means the
 // client is not draining: the job dies with an honest reason rather
 // than stalling the node's session goroutine.
-func (r *Relay) deliver(jobID string, m protocol.Message) {
-	j := r.jobOf(jobID)
-	if j == nil {
-		return // a frame for a finished job — the node was late
-	}
+func (r *Relay) deliverTo(j *job, m protocol.Message) {
 	select {
 	case j.ch <- m:
 	default:

@@ -1,8 +1,10 @@
 package relay_test
 
 import (
+	"bufio"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -361,8 +363,10 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 // TestPacedStreamJudgedAtRealisticBand pins the integration the
 // absurd bands cannot: a realistically paced stream, judged at a
 // realistic band, through the real render path. Deltas arrive
-// ~50ms apart — 12 bytes over 3 intervals ≈ 20 tok/s — and the
-// band brackets the rate with 3× margins both ways.
+// ~50ms apart — 16 bytes over three intervals is 4 tokens in
+// ~150ms ≈ 27 tok/s — and the band sits ~2× above it: loose
+// enough for scheduling jitter, tight enough that the absurd-band
+// void tests bracket the other side.
 func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -480,5 +484,78 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
+	}
+}
+
+// TestSlowClientDoesNotStretchTheWindow pins the round-1 fix's
+// behavioral property: a client that reads slower than the node
+// produces must not dilute the measurement. The node streams
+// 256 KiB back-to-back; the client reads nothing for 2.5s, so the
+// render goroutine's writes back-pressure on the kernel buffers —
+// under the old client-paced stamping the window would stretch
+// past a second and a substituted node would pass; stamped at
+// arrival, the window is the node's send span and the verdict
+// fires.
+func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		// 50k tok/s: far above the ~25k a client-paced window would
+		// read, far below the hundreds of thousands the node's send
+		// span gives.
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			BandDefault: 5e4}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	text := strings.Repeat("a", 2048)
+	jobIDs := make(chan string, 1)
+	go func() {
+		for {
+			m := n.recvMaybe(5 * time.Second)
+			if m == nil {
+				return
+			}
+			if job, ok := m.(*protocol.JobStart); ok {
+				jobIDs <- job.Job
+				for i := 0; i < 128; i++ {
+					n.send(&protocol.StreamDelta{Job: job.Job, Text: text})
+				}
+				n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
+			}
+		}
+	}()
+
+	body := chatBody("m-q4", "hi", true)
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	// Read nothing for a while: the node has long finished sending;
+	// the relay's writes wait on this client.
+	time.Sleep(2500 * time.Millisecond)
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<16), 1<<20)
+	for sc.Scan() {
+	}
+
+	job := <-jobIDs
+	row := waitMetered(t, led, job)
+	if !row.Sharpened {
+		t.Fatal("a slow-reading client diluted the measurement — the window is the node's, not the client's")
+	}
+	es := waitEntries(t, led, 1)
+	if !es[0].Voided {
+		t.Fatal("the slow client saved the too-fast node — the credit was not voided")
+	}
+	if bal, err := led.Balance("op"); err != nil || bal != 0 {
+		t.Fatalf("op earned %d (err %v), want 0 — the node produced faster than the band allows", bal, err)
 	}
 }

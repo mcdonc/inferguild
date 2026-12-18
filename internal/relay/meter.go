@@ -112,7 +112,8 @@ func (o *outBytes) add(d *protocol.StreamDelta) {
 // only from deltas actually delivered to the client (§5: the
 // gateway finalizes metering from what it relayed; a stream the
 // client abandons mid-way leaves a partial, final count). The
-// render goroutine owns the meter; no other goroutine touches it.
+// render goroutine owns the counts; the window's stamps arrive
+// from the hub's read goroutine, under windowMu.
 type meter struct {
 	counter Counter
 	prompt  int64            // the request's count, fixed at dispatch
