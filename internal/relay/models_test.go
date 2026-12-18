@@ -276,7 +276,8 @@ func TestModelsStandardClientTolerance(t *testing.T) {
 }
 
 // TestModelsMethodNotAllowed pins the method gate: the endpoint is
-// a read, GET only, answered in the OpenAI error shape.
+// a read, GET only, answered in the OpenAI error shape — with the
+// Allow header naming the one method that works.
 func TestModelsMethodNotAllowed(t *testing.T) {
 	_, srv := startRelay(t, nil)
 	resp, err := http.Post(srv.URL+"/v1/models", "application/json", strings.NewReader("{}"))
@@ -286,6 +287,9 @@ func TestModelsMethodNotAllowed(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Fatalf("status %d, want 405", resp.StatusCode)
+	}
+	if allow := resp.Header.Get("Allow"); allow != http.MethodGet {
+		t.Fatalf("Allow %q, want GET", allow)
 	}
 	var body struct {
 		Error struct {
