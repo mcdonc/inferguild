@@ -77,10 +77,14 @@ type Config struct {
 
 	// Identify maps a client request to a member id — the
 	// caller-identity seam the ledger lands on (debit, self-dealing
-	// denial). Default returns "dev": the dev loop has no member auth
-	// (TLS + member API keys are their own subissue). The id rides
-	// the metering row (#33) and the spend entry's debit leg (#34).
-	Identify func(*http.Request) string
+	// denial) and, since #53, the member-key gate: ok false rejects
+	// the request with 401 before the router, before the body is
+	// read, before any node is picked — one fixed answer for a
+	// missing, malformed, unknown, and revoked key (no oracle).
+	// Default returns ("dev", true): the dev loop runs with auth
+	// explicitly disabled (-auth=false). The id rides the metering
+	// row (#33) and the spend entry's debit leg (#34).
+	Identify func(*http.Request) (member string, ok bool)
 
 	// Ledger is the metering store (#33): every terminal job's row —
 	// the gateway's count beside the node's report — is written
@@ -135,7 +139,7 @@ type Relay struct {
 // to jobs here, and node deaths fail the jobs they carried.
 func New(cfg Config) *Relay {
 	if cfg.Identify == nil {
-		cfg.Identify = func(*http.Request) string { return "dev" }
+		cfg.Identify = func(*http.Request) (string, bool) { return "dev", true }
 	}
 	if cfg.MaxAttempts <= 0 {
 		cfg.MaxAttempts = defaultMaxAttempts
@@ -174,6 +178,24 @@ func (r *Relay) Handler() http.Handler {
 		}
 		r.serveChat(w, req)
 	})
+}
+
+// authMember resolves the request's member through Identify — the
+// one gate both client-facing handlers share (#53). ok false writes
+// the 401 itself: one fixed message whether the key was missing,
+// malformed, unknown, or revoked (no oracle), WWW-Authenticate to
+// name the scheme a correct client should retry with. The /node
+// route never passes through here: node tokens (#20) are a
+// different credential for a different surface.
+func (r *Relay) authMember(w http.ResponseWriter, req *http.Request) (string, bool) {
+	member, ok := r.cfg.Identify(req)
+	if !ok {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
+		writeHTTPError(w, http.StatusUnauthorized, "invalid_request_error",
+			"invalid_api_key", "invalid or missing member key")
+		return "", false
+	}
+	return member, true
 }
 
 // job is one in-flight dispatch: the events the node streams for it,
@@ -314,9 +336,16 @@ const (
 	outcomeClientGone                // client disconnected mid-render
 )
 
-// serveChat runs one client request end to end: parse, resolve,
-// dispatch (with the one reroute), render.
+// serveChat runs one client request end to end: authenticate,
+// parse, resolve, dispatch (with the one reroute), render. Auth
+// runs first — a 401 answers before the body is read, the model
+// resolved, or the router consulted; the request's size and shape
+// are no business of a caller without a key.
 func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
+	member, ok := r.authMember(w, req)
+	if !ok {
+		return
+	}
 	body, ok := r.readBody(w, req)
 	if !ok {
 		return
@@ -325,7 +354,6 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	member := r.cfg.Identify(req)
 	// The floor gate (#34): worst-case price before dispatch — a
 	// member below its floor is answered here, before any node is
 	// picked or any job.start sent.

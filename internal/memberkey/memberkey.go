@@ -1,0 +1,297 @@
+// Package memberkey is the guildhall's client-credential persistence
+// (issue #53): which member a Bearer key names — what the
+// OpenAI-facing surface (POST /v1/chat/completions, GET /v1/models)
+// authenticates against. It is deliberately a second store beside
+// internal/identity (the node tokens #20's dials authenticate with):
+// two credential kinds, two files, no cross-use — a node token never
+// opens the client surface and a member key never dials /node.
+//
+// A key is an opaque random string (mk_ + 32 random bytes, hex). The
+// file holds only the key's SHA-256 hash — never the key itself —
+// so a read of the file (backup leak, curious operator) yields no
+// usable credential. High-entropy keys need no salt; the hash is
+// the whole storage story. The plaintext is printed once at issue
+// and lives only in the member's client config.
+//
+// Every lookup re-reads the file, the same discipline identity.File
+// holds: a revocation — the CLI's, or the operator's hand edit that
+// deletes a line — takes effect at the next request with no restart
+// and no cache to go stale. A file that stopped parsing
+// authenticates nobody (fail closed).
+package memberkey
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/atomicfile"
+)
+
+// Prefix begins every member key: recognizable in a config file, a
+// log line pasted by mistake, or a secret-scanning pass — and
+// useless without its random half.
+const Prefix = "mk_"
+
+// entry is one key's stored shape, keyed by the key's SHA-256 hex.
+type entry struct {
+	Member string `json:"member"`
+	Issued string `json:"issued,omitempty"` // RFC 3339, set at issue; audit only
+}
+
+// Map is the in-memory store: tests and the dev loop without a
+// file. NewMap copies m — the caller keeps its copy, the store its
+// own. The zero value is an empty store that authenticates nobody.
+type Map struct {
+	mu sync.RWMutex
+	m  map[string]entry // sha256 hex → entry
+}
+
+// NewMap builds a Map over a hash → member map (the shape the file
+// stores). A nil map authenticates nobody.
+func NewMap(m map[string]string) *Map {
+	out := make(map[string]entry, len(m))
+	for h, member := range m {
+		out[h] = entry{Member: member}
+	}
+	return &Map{m: out}
+}
+
+// Issue mints a key for member and records its hash. The plaintext
+// is returned once — nothing in the store can reproduce it.
+func (s *Map) Issue(member string) (string, error) {
+	key, h, err := generate(member)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m == nil {
+		s.m = make(map[string]entry)
+	}
+	s.m[h] = entry{Member: member, Issued: now()}
+	return key, nil
+}
+
+// Lookup resolves one presented key to its member. ok is false for
+// an unknown, revoked, or empty key — every failure is the same
+// failure, and the caller answers every one of them with the same
+// 401 (no oracle).
+func (s *Map) Lookup(presented string) (string, bool) {
+	if presented == "" {
+		return "", false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, ok := s.m[hash(presented)]
+	if !ok || e.Member == "" {
+		return "", false
+	}
+	return e.Member, true
+}
+
+// Revoke deletes a key by its plaintext. An unknown key is an
+// error — the operator's typo should not succeed silently
+// (identity.Store's rule, kept here).
+func (s *Map) Revoke(presented string) error {
+	if presented == "" {
+		return fmt.Errorf("memberkey: revoke needs a key, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := hash(presented)
+	if _, ok := s.m[h]; !ok {
+		return fmt.Errorf("memberkey: no such key to revoke")
+	}
+	delete(s.m, h)
+	return nil
+}
+
+// File is the file-backed store: a JSON object of sha256 hex →
+// {member, issued}, written 0600 (the hashes are not secrets, the
+// members they name are — and the shape stays uniform with the
+// tokens file, whose bearer entries share the discipline) and
+// atomically, through internal/atomicfile.
+//
+// Every operation re-reads the file: the CLI mints and revokes
+// out-of-band, and the running guildhall sees each change at the
+// next request — one writer per file is a caller obligation, but
+// unlike the tokens file the writer here is always the CLI (the
+// server only reads), so the atomic writes never race a server-side
+// mint.
+type File struct {
+	path string
+	mu   sync.Mutex
+}
+
+// OpenFile opens the store at path, validating that the file exists
+// and parses — a bad keys file fails the guildhall at startup, not
+// at the first request (identity.OpenFile's rule, kept here).
+func OpenFile(path string) (*File, error) {
+	if _, err := load(path); err != nil {
+		return nil, err
+	}
+	return &File{path: path}, nil
+}
+
+// CreateFile opens the store at path, creating an empty file when
+// none exists — the CLI's issue path: the first key mints the file.
+// An existing file must still parse. The server never uses this: an
+// authed guildhall names an existing store or fails at boot (a
+// typo'd path must not boot into a guildhall that authenticates
+// nobody).
+func CreateFile(path string) (*File, error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		if err := save(path, map[string]entry{}); err != nil {
+			return nil, err
+		}
+		return &File{path: path}, nil
+	}
+	return OpenFile(path)
+}
+
+// Issue implements the shared method set; see Map.Issue.
+func (s *File) Issue(member string) (string, error) {
+	key, h, err := generate(member)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return "", err
+	}
+	m[h] = entry{Member: member, Issued: now()}
+	if err := save(s.path, m); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
+// Lookup implements the shared method set; see Map.Lookup. A file
+// that stopped parsing authenticates nobody: fail closed, and the
+// auth failures in the log are the operator's signal.
+func (s *File) Lookup(presented string) (string, bool) {
+	if presented == "" {
+		return "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return "", false
+	}
+	e, ok := m[hash(presented)]
+	if !ok || e.Member == "" {
+		return "", false
+	}
+	return e.Member, true
+}
+
+// Revoke implements the shared method set; see Map.Revoke.
+func (s *File) Revoke(presented string) error {
+	if presented == "" {
+		return fmt.Errorf("memberkey: revoke needs a key, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return err
+	}
+	h := hash(presented)
+	if _, ok := m[h]; !ok {
+		return fmt.Errorf("memberkey: no such key to revoke")
+	}
+	delete(m, h)
+	return save(s.path, m)
+}
+
+// Bearer extracts one presented key from the request's
+// Authorization header (RFC 6750): the scheme is case-insensitive,
+// anything that is not a bearer scheme is not a key. No key is not
+// an error — the caller's 401 is the same for a missing, malformed,
+// unknown, and revoked key (no oracle).
+func Bearer(req *http.Request) (string, bool) {
+	h := req.Header.Get("Authorization")
+	scheme, rest, _ := strings.Cut(h, " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	tok := strings.TrimSpace(rest)
+	if tok == "" {
+		return "", false
+	}
+	return tok, true
+}
+
+// generate mints one key for member: the plaintext (returned once)
+// and its storage hash. The member must be named — a key bound to
+// no member would authenticate requests to an empty account.
+func generate(member string) (key, hashHex string, err error) {
+	if member == "" {
+		return "", "", fmt.Errorf("memberkey: issue needs a member, not an empty string")
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", "", fmt.Errorf("memberkey: mint: %w", err)
+	}
+	key = Prefix + hex.EncodeToString(raw)
+	return key, hash(key), nil
+}
+
+// hash is the storage form of a key: SHA-256, hex. No salt — the
+// keys are 256 bits of CSPRNG output, and a salt would buy nothing
+// against a file leak that cannot guess them anyway.
+func hash(presented string) string {
+	sum := sha256.Sum256([]byte(presented))
+	return hex.EncodeToString(sum[:])
+}
+
+// now is the issue timestamp's clock; a var for tests.
+var now = func() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// load reads and validates the file at path. Empty members are
+// rejected at load, not at lookup — a memberless entry would
+// authenticate a valid key to an empty account, a silent hole the
+// loader closes (the tokens-file loader's rule for empty tokens).
+func load(path string) (map[string]entry, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("memberkey: read %s: %w", path, err)
+	}
+	var m map[string]entry
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("memberkey: parse %s: not a member-keys file: %w", path, err)
+	}
+	for h, e := range m {
+		if h == "" || e.Member == "" {
+			return nil, fmt.Errorf("memberkey: %s: empty hash or member", path)
+		}
+	}
+	return m, nil
+}
+
+// save writes the store atomically through internal/atomicfile
+// (0600; a crash mid-write leaves the old file, never a half-written
+// one).
+func save(path string, m map[string]entry) error {
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return fmt.Errorf("memberkey: encode %s: %w", path, err)
+	}
+	b = append(b, '\n')
+	if err := atomicfile.Write(path, b); err != nil {
+		return fmt.Errorf("memberkey: write %s: %w", path, err)
+	}
+	return nil
+}

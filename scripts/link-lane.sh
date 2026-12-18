@@ -42,7 +42,7 @@ cat > "$tmp/engine.json" <<'ENGINE'
 ENGINE
 "$tmp/mockengine" -addr 127.0.0.1:8093 -model mock-8b-q4 -parallel 2 &> "$tmp/mockengine.log" &
 me=$!
-"$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &> "$tmp/guildhall.log" &
+"$tmp/guildhall" -addr "$addr" -auth=false -tokens "$tmp/tokens.json" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &> "$tmp/guildhall.log" &
 gh=$!
 cleanup() { kill "${me:-}" "${gh:-}" "${bd:-}" 2>/dev/null || true; }
 trap cleanup EXIT

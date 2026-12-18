@@ -78,7 +78,10 @@
       if [ ! -f dev/catalog-key.pem ] || [ ! -f dev/catalog.pub ]; then
         ${pkgs.go}/bin/go run ./guildhall catalog keygen -o dev/catalog-key.pem > dev/catalog.pub 2>/dev/null
       fi
-      exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -tokens dev/tokens.json -ledger dev/ledger.db -catalog dev/catalog.json -catalog-key dev/catalog-key.pem
+      # -auth=false is the dev loop's explicit posture (#53): member
+      # keys are the production default, and the loop opts out by
+      # naming the flag, never by silence.
+      exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -auth=false -tokens dev/tokens.json -ledger dev/ledger.db -catalog dev/catalog.json -catalog-key dev/catalog-key.pem
     '';
     beadle.exec = ''
       exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json -engine dev/engine.json -catalog-key dev/catalog.pub

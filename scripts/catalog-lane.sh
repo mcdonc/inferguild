@@ -39,7 +39,7 @@ me=$!
 cat >"$tmp/engine.json" <<EOF
 {"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "models": [{"id": "mock-8b-q4", "parallel": 2, "source": "dev/weights/mock-8b-q4.gguf"}]}
 EOF
-"$tmp/guildhall" -addr 127.0.0.1:8099 -tokens dev/tokens.json \
+"$tmp/guildhall" -addr 127.0.0.1:8099 -auth=false -tokens dev/tokens.json \
   -ledger "$tmp/ledger.db" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &
 gh=$!
 for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; sleep 0.1; done

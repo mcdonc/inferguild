@@ -22,8 +22,13 @@
 // #45 opens the Book of Rates to clients: GET /v1/models lists the
 // catalog verbatim — boring ids, labels leaking live state (nodes
 // hot, queue depth), rank, and the price at groat face value in
-// x-guild fields. The beadle's verify-before-load and member auth
-// are later subissues. See issue #1, the phase-0 checklist.
+// x-guild fields. #53 closes the loop the other side: the OpenAI
+// surface authenticates Bearer member keys (a separate keys file,
+// hashes only on disk, minted and revoked by the operator CLI
+// "guildhall key"), the /node dial keeps its node tokens (#20), and
+// -tls-cert/-tls-key serve https/wss from one listener. The
+// beadle's verify-before-load is a later subissue. See issue #1, the
+// phase-0 checklist.
 package main
 
 import (
@@ -47,6 +52,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/relay"
 )
 
@@ -66,9 +72,19 @@ func main() {
 		// local file operation, not a server. See runCatalog.
 		os.Exit(runCatalog(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "key" {
+		// "guildhall key issue|revoke …" — the operator's member-key
+		// mint (#53), a local file operation against the keys file,
+		// not a server. See runKey.
+		os.Exit(runKey(os.Args[2:]))
+	}
 
-	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain http/ws in dev; TLS is a later subissue)")
+	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
 	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token or {token, member}; link.granted mints into it — 0600)")
+	auth := flag.Bool("auth", true, "member-key auth on the OpenAI surface (Bearer keys from -member-keys; a request without a valid key gets 401). The dev loop passes -auth=false explicitly — auth is the default, not the silent mode")
+	memberKeysPath := flag.String("member-keys", "", "path to the member-keys file (JSON of key-hash → {member, issued}, 0600 — hashes only, never the keys; mint with 'guildhall key issue --member <name>')")
+	tlsCert := flag.String("tls-cert", "", "path to the TLS certificate chain (PEM) — with -tls-key, one listener serves https/wss; operator-provided certs (ACME stays out: a fronting proxy is the other road)")
+	tlsKeyPath := flag.String("tls-key", "", "path to the TLS private key (PEM)")
 	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33), spend entries (#34), and plausibility verdicts (#36))")
 	catalogPath := flag.String("catalog", "", "path to the founder-curated catalog file (JSON: version + model manifests, PROTOCOL.md §4; loaded, signed, and published to nodes as catalog.update — a model with a manifest entry is priced and banded by it)")
 	catalogKeyPath := flag.String("catalog-key", "", "path to the guild's ed25519 signing key (PKCS#8 PEM, owner-only 0600; signs the catalog — mint one with 'guildhall catalog keygen')")
@@ -92,15 +108,24 @@ func main() {
 		fmt.Fprintln(os.Stderr, "guildhall: -tokens is required (phase-0 manual minting or linking target, PROTOCOL.md §2)")
 		os.Exit(2)
 	}
+	if *auth && *memberKeysPath == "" {
+		fmt.Fprintln(os.Stderr, "guildhall: -auth is on but -member-keys names no store — mint a key ('guildhall key issue --member <name>') or pass -auth=false for the dev loop")
+		os.Exit(2)
+	}
 	if (*catalogPath == "") != (*catalogKeyPath == "") {
 		fmt.Fprintln(os.Stderr, "guildhall: -catalog and -catalog-key name the pair (the file the founder curates, the key that signs it) — give both or neither")
+		os.Exit(2)
+	}
+	if (*tlsCert == "") != (*tlsKeyPath == "") {
+		fmt.Fprintln(os.Stderr, "guildhall: -tls-cert and -tls-key name the pair (the chain the listener serves, the key that unlocks it) — give both or neither")
 		os.Exit(2)
 	}
 	os.Exit(runServer(serverCfg{
 		addr: *addr, tokensPath: *tokensPath, ledgerPath: *ledgerPath,
 		catalogPath: *catalogPath, catalogKeyPath: *catalogKeyPath,
 		rate: *rate, floor: *floor, maxTokens: int64(*maxTokens), maxTokS: *maxTokS,
-		linkBase: *linkBase,
+		linkBase: *linkBase, auth: *auth, memberKeysPath: *memberKeysPath,
+		tlsCert: *tlsCert, tlsKeyPath: *tlsKeyPath,
 	}))
 }
 
@@ -113,6 +138,10 @@ type serverCfg struct {
 	catalogPath    string
 	catalogKeyPath string
 	linkBase       string
+	auth           bool
+	memberKeysPath string
+	tlsCert        string
+	tlsKeyPath     string
 	rate           int64
 	floor          int64
 	maxTokens      int64
@@ -131,6 +160,18 @@ func runServer(cfg serverCfg) int {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return 1
 	}
+	// The member-key store (#53): opened when auth is on — an authed
+	// guildhall without its keys file is a boot failure, not an
+	// open door. The file lives beside the tokens file by the same
+	// rule: two credential kinds, two stores, no cross-use.
+	var keys *memberkey.File
+	if cfg.auth {
+		keys, err = memberkey.OpenFile(cfg.memberKeysPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+			return 1
+		}
+	}
 	// The catalog (issue #42): loaded, validated, and signed at
 	// boot — a bad file or a loose key mode fails here, before any
 	// node trusts what this guildhall would publish. Open before
@@ -141,7 +182,7 @@ func runServer(cfg serverCfg) int {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return 1
 	}
-	base := linkBaseURL(cfg.addr, cfg.linkBase)
+	base := linkBaseURL(cfg.addr, cfg.linkBase, cfg.tlsCert != "")
 	h := hub.New(hub.Config{Store: store, LinkBaseURL: base, Log: log, Catalog: catalogOf(cat)})
 
 	// Bind before logging: "listening" must be a fact, not a hope —
@@ -184,7 +225,7 @@ func runServer(cfg serverCfg) int {
 		billing.Catalog = cat
 	}
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
-		Billing: billing})
+		Billing: billing, Identify: identifyOf(keys, led, log)})
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
@@ -195,8 +236,20 @@ func runServer(cfg serverCfg) int {
 
 	errCh := make(chan error, 1)
 	go func() {
-		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node (ws), /v1/chat/completions and /v1/models (http) (tokens: %s); link approvals at POST %s/link/<code>/approve\n",
-			version, ln.Addr(), cfg.tokensPath, base)
+		scheme, ws := "http", " (ws)"
+		authMode := "off (-auth=false, dev loop)"
+		if cfg.tlsCert != "" {
+			scheme, ws = "https", " (wss)"
+		}
+		if keys != nil {
+			authMode = "member keys: " + cfg.memberKeysPath
+		}
+		fmt.Fprintf(os.Stderr, "guildhall %s listening on %s: /node%s, /v1/chat/completions and /v1/models (%s) (tokens: %s, auth: %s); link approvals at POST %s/link/<code>/approve\n",
+			version, ln.Addr(), ws, scheme, cfg.tokensPath, authMode, base)
+		if cfg.tlsCert != "" {
+			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)
+			return
+		}
 		errCh <- srv.Serve(ln)
 	}()
 
@@ -251,17 +304,54 @@ func openCatalog(cfg serverCfg, log *slog.Logger) (*catalog.Service, error) {
 }
 
 // linkBaseURL resolves -link-base: the flag when given, else the
-// loopback the guildhall listens on. A bare ":8080" addr names no
-// host — the loopback keeps the human-facing URL usable without
-// -link-base (review nit).
-func linkBaseURL(addr, base string) string {
+// listener the guildhall serves. A bare ":8080" addr names no host
+// — the loopback keeps the human-facing URL usable without
+// -link-base (review nit). The scheme follows the listener: a
+// guildhall serving TLS advertises https links (link.pending rides
+// the same URL, so the scheme must be the one a browser can open).
+func linkBaseURL(addr, base string, tlsOn bool) string {
 	if base != "" {
 		return base
 	}
 	if strings.HasPrefix(addr, ":") {
 		addr = "127.0.0.1" + addr
 	}
-	return "http://" + addr
+	scheme := "http"
+	if tlsOn {
+		scheme = "https"
+	}
+	return scheme + "://" + addr
+}
+
+// identifyOf builds the relay's Identify seam (#53): the member-key
+// store's word on the presented Bearer key, plus the ledger member
+// it names — a first request from a fresh key EnsureMembers the
+// account before any row or entry can carry the name. keys nil (the
+// dev loop's -auth=false) returns nil: relay.New's default answers
+// ("dev", true), and the seam stays as #17 and #33 built it.
+func identifyOf(keys *memberkey.File, led *ledger.Store, log *slog.Logger) func(*http.Request) (string, bool) {
+	if keys == nil {
+		return nil
+	}
+	return func(req *http.Request) (string, bool) {
+		tok, ok := memberkey.Bearer(req)
+		if !ok {
+			return "", false
+		}
+		member, ok := keys.Lookup(tok)
+		if !ok {
+			return "", false
+		}
+		if led != nil {
+			// Loud, not fatal: the metering insert and the floor
+			// gate surface a broken store at their own seams; the
+			// request still gets its member name.
+			if err := led.EnsureMember(member); err != nil {
+				log.Error("ledger member not ensured", "member", member, "err", err)
+			}
+		}
+		return member, true
+	}
 }
 
 // startCatalogWatch runs §4's on-change half: the founder's edit
@@ -391,6 +481,102 @@ func runCatalog(args []string) int {
 	return 0
 }
 
+// runKey implements "guildhall key issue" and "guildhall key
+// revoke": the operator's member-key surface (#53), a local file
+// operation against the keys file — never the running server. The
+// server only reads the file, and every lookup re-reads it, so a
+// mint or revocation here takes effect at the next request with no
+// restart and no race.
+func runKey(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: guildhall key issue --member <name> [--keys keys.json]\n       guildhall key revoke <key> [--keys keys.json]")
+		return 2
+	}
+	switch args[0] {
+	case "issue":
+		return runKeyIssue(args[1:])
+	case "revoke":
+		return runKeyRevoke(args[1:])
+	default:
+		fmt.Fprintln(os.Stderr, "usage: guildhall key issue --member <name> [--keys keys.json]\n       guildhall key revoke <key> [--keys keys.json]")
+		return 2
+	}
+}
+
+// runKeyIssue mints one member key and prints it to stdout — the
+// only time the plaintext exists outside the member's client
+// config; the keys file holds its hash alone.
+func runKeyIssue(args []string) int {
+	fs := flag.NewFlagSet("guildhall key issue", flag.ContinueOnError)
+	member := fs.String("member", "", "member name to bind the key to (required)")
+	keys := fs.String("keys", "dev/keys.json", "path to the member-keys file (0600, created when missing)")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: guildhall key issue --member <name> [--keys keys.json]")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *member == "" {
+		fs.Usage()
+		return 2
+	}
+	store, err := memberkey.CreateFile(*keys)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: key issue: %v\n", err)
+		return 1
+	}
+	key, err := store.Issue(*member)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: key issue: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(os.Stderr, "guildhall: key issued for %s — printed once, never stored; the file holds only its hash\n", *member)
+	fmt.Println(key)
+	return 0
+}
+
+// runKeyRevoke deletes one key by its plaintext: the same string
+// the issue printed. The next request carrying it gets 401 — the
+// store keeps no cache, so the revocation cannot go stale.
+func runKeyRevoke(args []string) int {
+	fs := flag.NewFlagSet("guildhall key revoke", flag.ContinueOnError)
+	keys := fs.String("keys", "dev/keys.json", "path to the member-keys file")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: guildhall key revoke <key> [--keys keys.json]")
+		fs.PrintDefaults()
+	}
+	// The key is positional and reads naturally first ("key revoke
+	// mk_…"), but Go's flag parsing stops at the first positional —
+	// pull it out before parsing, as runLink does.
+	rest := args
+	var key string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		key, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	if key == "" && fs.NArg() == 1 {
+		key = fs.Arg(0)
+	}
+	if key == "" {
+		fs.Usage()
+		return 2
+	}
+	store, err := memberkey.OpenFile(*keys)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: key revoke: %v\n", err)
+		return 1
+	}
+	if err := store.Revoke(key); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: key revoke: %v\n", err)
+		return 1
+	}
+	fmt.Println("revoked — the key stops answering at the next request")
+	return 0
+}
+
 // runLink implements "guildhall link approve <code> --member <name>":
 // §2's approval step, operator-shaped in phase 0 (the member's
 // browser page arrives with sign-in). It posts to the running
@@ -400,6 +586,7 @@ func runLink(args []string) int {
 	fs := flag.NewFlagSet("guildhall link approve", flag.ContinueOnError)
 	member := fs.String("member", "", "member name to bind the node to (required)")
 	addr := fs.String("addr", "127.0.0.1:8080", "the running guildhall's address")
+	scheme := fs.String("scheme", "http", "the guildhall's scheme (https when it serves TLS)")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: guildhall link approve <code> --member <name> [--addr host:port]")
 		fs.PrintDefaults()
@@ -430,7 +617,7 @@ func runLink(args []string) int {
 	}
 
 	form := url.Values{"member": {*member}}
-	endpoint := fmt.Sprintf("http://%s/link/%s/approve", *addr, code)
+	endpoint := fmt.Sprintf("%s://%s/link/%s/approve", *scheme, *addr, code)
 	// Bounded: a wedged guildhall fails the CLI in 10s, not never
 	// (review nit — the default client has no timeout).
 	client := &http.Client{Timeout: 10 * time.Second}
