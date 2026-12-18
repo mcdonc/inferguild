@@ -23,6 +23,11 @@
 #      creates the inferguild-beadle system user and unit and runs
 #      `systemctl enable --now`
 #
+#   --engine-url selects the second path (issue #80): no bundle is
+#   downloaded or installed — the beadle points at an OpenAI-
+#   compatible engine the member already runs (vLLM, Radiance,
+#   llama-server, Ollama). The engine stays the member's.
+#
 # Re-running the script updates in place: the bundle and binary are
 # swapped, the token, settings, and models stay (DESIGN "Updates by
 # re-running the script").
@@ -33,6 +38,15 @@
 #   -h, --help     this text
 #   [URL]          the guildhall's base URL (default: the hall that
 #                  served this script)
+#
+# Attach mode (issue #80) — skip the engine bundle, point the beadle
+# at an OpenAI-compatible engine you already run:
+#   --engine-url URL      the engine's base URL (http or https)
+#   --engine-identity S   the engine's identity string (default: an
+#                         existing config's identity, else "attached
+#                         engine")
+#   --model ID            a model your engine serves (repeatable;
+#                         required on a fresh install)
 #
 # Test seams (documented, for the lane and CI):
 #   BEADLE_INSTALL_ROOT=<dir>   install under this root instead of /
@@ -53,12 +67,17 @@ ASSUME_YES=0
 NO_SERVICE=0
 GUILDHALL=${GUILDHALL:-__GUILDHALL_URL__}
 SUDO=""
+ENGINE_MODE=bundle
+ENGINE_URL=
+ENGINE_IDENTITY_GIVEN=
+MODELS_ARGS=""
 
 die() { echo "$PROG: $*" >&2; exit 1; }
 info() { echo "$PROG: $*" >&2; }
 
 usage() {
-	echo "usage: sh $PROG [--yes] [--no-service] [https://guildhall-url]" >&2
+	echo "usage: sh $PROG [--yes] [--no-service] [--engine-url URL] [" \
+		"--engine-identity S] [--model ID] ... [https://guildhall-url]" >&2
 }
 
 # ---------------------------------------------------------------- args
@@ -67,6 +86,21 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	--yes | -y) ASSUME_YES=1 ;;
 	--no-service) NO_SERVICE=1 ;;
+	--engine-url)
+		[ $# -ge 2 ] || die "--engine-url needs a URL"
+		ENGINE_URL=$2
+		shift
+		;;
+	--engine-identity)
+		[ $# -ge 2 ] || die "--engine-identity needs a string"
+		ENGINE_IDENTITY_GIVEN=$2
+		shift
+		;;
+	--model)
+		[ $# -ge 2 ] || die "--model needs a model id"
+		MODELS_ARGS="$MODELS_ARGS $2"
+		shift
+		;;
 	-h | --help) usage; exit 0 ;;
 	--) shift; break ;;
 	-*) usage; die "unknown option: $1" ;;
@@ -121,6 +155,22 @@ aarch64 | arm64) GOARCH=arm64 ;;
 esac
 BEADLE_FILE="beadle-linux-$GOARCH.tar.gz"
 
+# Attach mode (issue #80): --engine-url points the beadle at an
+# engine the member already runs; nothing else attaches. The other
+# attach flags hang off that one.
+case $ENGINE_URL in
+"") ;;
+http://* | https://*) ENGINE_MODE=attach ;;
+*) die "--engine-url must be http(s): $ENGINE_URL" ;;
+esac
+ENGINE_URL=${ENGINE_URL%/}
+if [ -z "$ENGINE_URL" ] && [ -n "$MODELS_ARGS" ]; then
+	die "--model needs --engine-url: attach mode names the models your engine serves"
+fi
+if [ -z "$ENGINE_URL" ] && [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
+	die "--engine-identity needs --engine-url"
+fi
+
 # ------------------------------------------------------------ detection
 # Detect hardware through the API the engine will actually run on.
 # Each probe guards itself: a missing tool is a missing capability,
@@ -169,8 +219,10 @@ pick_bundle() {
 	done
 	die "no engine bundle matches this machine and the guildhall serves none — the guild may not have staged your backend yet"
 }
-pick_bundle
-ENGINE_BUILD=$(printf '%s\n' "$ENGINE_FILE" | sed 's/.*-b\([0-9]*\)\.tar\.gz/\1/')
+if [ "$ENGINE_MODE" = bundle ]; then
+	pick_bundle
+	ENGINE_BUILD=$(printf '%s\n' "$ENGINE_FILE" | sed 's/.*-b\([0-9]*\)\.tar\.gz/\1/')
+fi
 
 sums_line "$BEADLE_FILE" >/dev/null 2>&1 ||
 	die "the guildhall serves no beadle for Linux/$GOARCH yet ($BEADLE_FILE missing from its release set)"
@@ -188,7 +240,11 @@ MODE="system service ($SERVICE, enabled at boot)"
 info "this will:"
 info "  1. verify the download against the guild's signed SHA256SUMS (openssl, sha256)"
 info "  2. install the beadle binary to $BIN"
-info "  3. install the $ENGINE_BACKEND engine bundle to $STATE_DIR/engines/"
+if [ "$ENGINE_MODE" = bundle ]; then
+	info "  3. install the $ENGINE_BACKEND engine bundle to $STATE_DIR/engines/"
+else
+	info "  3. attach to your engine at $ENGINE_URL — no bundle installed, your engine stays yours"
+fi
 info "  4. pin the guild's public key at $ETC_DIR/guild.pub"
 info "  5. write $STATE_DIR/engine.json (an existing one keeps its models)"
 info "  6. set it up as a $MODE"
@@ -216,7 +272,9 @@ fi
 # signature over the sums, then each artifact's hash. A tampered
 # artifact aborts here, with the system untouched. Downloads keep
 # their release names so sha256sum -c can check them by name.
-fetch_to "$ENGINE_FILE" "$ENGINE_FILE"
+if [ "$ENGINE_MODE" = bundle ]; then
+	fetch_to "$ENGINE_FILE" "$ENGINE_FILE"
+fi
 fetch_to "$BEADLE_FILE" "$BEADLE_FILE"
 
 openssl pkeyutl -verify -pubin -inkey "$tmp/guild.pub" -rawin \
@@ -224,7 +282,9 @@ openssl pkeyutl -verify -pubin -inkey "$tmp/guild.pub" -rawin \
 	die "the guild's signature over SHA256SUMS does NOT verify — the download is not the guild's; refusing (nothing was installed)"
 
 : >"$tmp/verified.sums"
-for f in "$ENGINE_FILE" "$BEADLE_FILE"; do
+VERIFY_FILES="$BEADLE_FILE"
+[ "$ENGINE_MODE" = bundle ] && VERIFY_FILES="$ENGINE_FILE $BEADLE_FILE"
+for f in $VERIFY_FILES; do
 	line=$(sums_line "$f") || die "$f is not in the signed SHA256SUMS — refusing"
 	printf '%s\n' "$line" >>"$tmp/verified.sums"
 done
@@ -254,14 +314,17 @@ if [ -n "$OLD_VER" ]; then
 else
 	info "installing: beadle $BEADLE_VER on Linux/$GOARCH"
 fi
-info "engine: $ENGINE_BACKEND bundle, llama.cpp b$ENGINE_BUILD (detected on this machine)"
-
-tar -tzf "$tmp/$ENGINE_FILE" | grep -q "^$ENGINE_BACKEND-b$ENGINE_BUILD/bin/llama-server\$" ||
-	die "the engine bundle's layout is not <backend>-b<build>/bin/llama-server — refusing an unexpected archive"
-tar -tzf "$tmp/$ENGINE_FILE" | grep -q "^$ENGINE_BACKEND-b$ENGINE_BUILD/bin/llama-server-run\$" ||
-	die "the engine bundle carries no bin/llama-server-run wrapper — refusing an unexpected archive"
-tar -tzf "$tmp/$ENGINE_FILE" | grep -qE '(^|/)\.\.(/|$)' &&
-	die "the engine bundle contains relative-parent paths — refusing"
+if [ "$ENGINE_MODE" = bundle ]; then
+	info "engine: $ENGINE_BACKEND bundle, llama.cpp b$ENGINE_BUILD (detected on this machine)"
+	tar -tzf "$tmp/$ENGINE_FILE" | grep -q "^$ENGINE_BACKEND-b$ENGINE_BUILD/bin/llama-server\$" ||
+		die "the engine bundle's layout is not <backend>-b<build>/bin/llama-server — refusing an unexpected archive"
+	tar -tzf "$tmp/$ENGINE_FILE" | grep -q "^$ENGINE_BACKEND-b$ENGINE_BUILD/bin/llama-server-run\$" ||
+		die "the engine bundle carries no bin/llama-server-run wrapper — refusing an unexpected archive"
+	tar -tzf "$tmp/$ENGINE_FILE" | grep -qE '(^|/)\.\.(/|$)' &&
+		die "the engine bundle contains relative-parent paths — refusing"
+else
+	info "engine: attach mode — the beadle points at $ENGINE_URL"
+fi
 tar -xzf "$tmp/$BEADLE_FILE" -C "$tmp"
 [ -f "$tmp/beadle" ] || die "the beadle archive does not contain the beadle binary — refusing"
 
@@ -270,12 +333,51 @@ tar -xzf "$tmp/$BEADLE_FILE" -C "$tmp"
 # old bundle and binary intact (the config is the one file this
 # installer shares with the member's own edits).
 ENGINE_JSON="$INSTALL_ROOT$STATE_DIR/engine.json"
+EXISTING_IDENTITY=""
 if [ -f "$ENGINE_JSON" ]; then
 	MODELS_BLOCK=$(sed -n '/^  "models": \[$/,/^\  \]$/p' "$ENGINE_JSON") || MODELS_BLOCK=""
 	[ -n "$MODELS_BLOCK" ] || die "$ENGINE_JSON exists but does not match the installer's shape — its models belong in a two-line 'models: [ ... ]' block; restore that shape and re-run"
+	EXISTING_IDENTITY=$(awk -F'"' '/^  "identity": "/ {print $4; exit}' "$ENGINE_JSON")
 else
 	MODELS_BLOCK='  "models": [
   ]'
+fi
+
+# Attach mode resolves the config's three facts here: the identity
+# (the flag, else the existing config's, else the default), the
+# models (an existing config's block wins; a fresh one is built from
+# the --model flags and must not be empty), and the URL itself.
+RESOLVED_IDENTITY=""
+if [ "$ENGINE_MODE" = attach ]; then
+	case $ENGINE_IDENTITY_GIVEN in
+	"" | *'"'* | *'\\'*) ;;
+	*) RESOLVED_IDENTITY=$ENGINE_IDENTITY_GIVEN ;;
+	esac
+	if [ -n "$ENGINE_IDENTITY_GIVEN" ] && [ -z "$RESOLVED_IDENTITY" ]; then
+		die "--engine-identity must not contain quotes or backslashes"
+	fi
+	if [ -z "$RESOLVED_IDENTITY" ] && [ -n "$EXISTING_IDENTITY" ]; then
+		RESOLVED_IDENTITY=$EXISTING_IDENTITY
+	fi
+	if [ -z "$RESOLVED_IDENTITY" ]; then
+		RESOLVED_IDENTITY="attached engine"
+	fi
+	case $MODELS_BLOCK in
+	"" | '  "models": [
+  ]')
+		[ -n "$MODELS_ARGS" ] || die "attach mode needs at least one model your engine serves — add --model ID"
+		MODELS_BLOCK='  "models": ['
+		for m in $MODELS_ARGS; do
+			case $m in
+			*'"'* | *'\\'*) die "model ids must not contain quotes or backslashes: $m" ;;
+			esac
+			MODELS_BLOCK="$MODELS_BLOCK
+    {\"id\": \"$m\"},"
+		done
+		MODELS_BLOCK="${MODELS_BLOCK%,}
+  ]"
+		;;
+	esac
 fi
 
 info "verified: signature + checksums pass — installing"
@@ -286,8 +388,10 @@ if [ -z "$INSTALL_ROOT" ] && [ "$(id -u)" != 0 ]; then
 	SUDO=sudo
 fi
 
+ENGINE_DIR=""
+[ "$ENGINE_MODE" = bundle ] && ENGINE_DIR="$INSTALL_ROOT$STATE_DIR/engines"
 $SUDO mkdir -p "$INSTALL_ROOT/usr/local/bin" "$INSTALL_ROOT$ETC_DIR" \
-	"$INSTALL_ROOT$STATE_DIR/engines" "$INSTALL_ROOT$UNIT_DIR"
+	"$INSTALL_ROOT$STATE_DIR" $ENGINE_DIR "$INSTALL_ROOT$UNIT_DIR"
 
 # Swap the bundle: the new build directory is REPLACED, not merged
 # (tar over an existing dir would leave stale members of an older
@@ -298,28 +402,50 @@ $SUDO mkdir -p "$INSTALL_ROOT/usr/local/bin" "$INSTALL_ROOT$ETC_DIR" \
 # engines). The engines directory is entirely the release channel's
 # product — the member's models live in models/ — so a clean
 # replace never discards member state.
-$SUDO rm -rf "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND-b$ENGINE_BUILD"
-$SUDO tar -xzf "$tmp/$ENGINE_FILE" -C "$INSTALL_ROOT$STATE_DIR/engines"
-for old in "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND"-b*; do
-	[ "$old" = "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND-b$ENGINE_BUILD" ] && continue
-	[ -d "$old" ] && $SUDO rm -rf "$old"
-done
+if [ "$ENGINE_MODE" = bundle ]; then
+	# Swap the bundle: the new build directory is REPLACED, not merged
+	# (tar over an existing dir would leave stale members of an older
+	# layout beside the new ones — exactly what happens when this
+	# installer's own layout change lands on an existing b<build> dir),
+	# then the older build directories go away (the new engine.json
+	# points at the new one; a half-updated disk never names two live
+	# engines). The engines directory is entirely the release channel's
+	# product — the member's models live in models/ — so a clean
+	# replace never discards member state.
+	$SUDO rm -rf "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND-b$ENGINE_BUILD"
+	$SUDO tar -xzf "$tmp/$ENGINE_FILE" -C "$INSTALL_ROOT$STATE_DIR/engines"
+	for old in "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND"-b*; do
+		[ "$old" = "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND-b$ENGINE_BUILD" ] && continue
+		[ -d "$old" ] && $SUDO rm -rf "$old"
+	done
+fi
 $SUDO install -m 755 "$tmp/beadle" "$INSTALL_ROOT$BIN"
 $SUDO install -m 644 "$tmp/guild.pub" "$INSTALL_ROOT$ETC_DIR/guild.pub"
 
-# The engine config: identity and command follow the installed
-# bundle; MODELS_BLOCK was settled by the pre-install shape check
-# (an existing config's models block, or the fresh empty one). The
-# command execs the wrapper (bin/llama-server-run), which launches
-# the engine through the bundle's own loader and libc — the host's
-# glibc never enters the process (issue #64).
-{
-	echo '{'
-	echo '  "identity": "llama.cpp b'"$ENGINE_BUILD"'",'
-	echo '  "command": ["'"$STATE_DIR"'/engines/'"$ENGINE_BACKEND-b$ENGINE_BUILD"'/bin/llama-server-run"],'
-	printf '%s\n' "$MODELS_BLOCK"
-	echo '}'
-} >"$tmp/engine.json"
+# The engine config: command mode's identity and command follow the
+# installed bundle; attach mode's identity resolves above and the URL
+# is the member's own. MODELS_BLOCK was settled by the pre-install
+# shape check (an existing config's models block, or the fresh one).
+# Command mode execs the wrapper (bin/llama-server-run), which
+# launches the engine through the bundle's own loader and libc — the
+# host's glibc never enters the process (issue #64).
+if [ "$ENGINE_MODE" = attach ]; then
+	{
+		echo '{'
+		echo '  "identity": "'"$RESOLVED_IDENTITY"'",'
+		echo '  "url": "'"$ENGINE_URL"'",'
+		printf '%s\n' "$MODELS_BLOCK"
+		echo '}'
+	} >"$tmp/engine.json"
+else
+	{
+		echo '{'
+		echo '  "identity": "llama.cpp b'"$ENGINE_BUILD"'",'
+		echo '  "command": ["'"$STATE_DIR"'/engines/'"$ENGINE_BACKEND-b$ENGINE_BUILD"'/bin/llama-server-run"],'
+		printf '%s\n' "$MODELS_BLOCK"
+		echo '}'
+	} >"$tmp/engine.json"
+fi
 $SUDO install -m 644 "$tmp/engine.json" "$ENGINE_JSON"
 
 # The dedicated unprivileged user and the unit (DESIGN: root is
