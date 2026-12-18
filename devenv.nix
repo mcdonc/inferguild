@@ -36,10 +36,10 @@
   # exercised by the engine package's spawn-mode tests and later the
   # e2e pinned lane, not by this loop. Node identity (issue #20)
   # keeps this loop manual: the dev beadle authenticates the fixture
-  # way, and the §2 device flow lives in
-  # scripts/link-lane.sh against a scratch guildhall — the flow needs a writable
-  # tokens file (Mint writes into whatever -tokens points at), never
-  # this loop's committed fixture. The ledger store (issue #32) opens
+  # way, and the §2 device flow lives in scripts/link-lane.sh
+  # against a scratch guildhall. The flow needs a writable tokens
+  # file (Mint writes into whatever -tokens points at), never this
+  # loop's committed fixture. The ledger store (issue #32) opens
   # at boot — dev/ledger.db, the dev member seeded — and takes the
   # relay's writes: metering rows (#33), spend entries (#34 — the
   # dev member debits, the beadle node's bound member earns); the
@@ -205,13 +205,15 @@
   };
 
   # https://devenv.sh/scripts/
-  # The dev-loop entry points (issue #50): each command is a thin
-  # pointer at a file under scripts/ — no logic inline here. The
-  # same file runs directly from a checkout (scripts/build.sh);
-  # outside the devenv shell the toolchain commands fail with
-  # "command not found" — by design (the toolchain is
-  # nix-provisioned). $DEVENV_ROOT pins the wiring to the working
-  # tree, so edits to the files apply without rebuilding the shell.
+  # The dev-loop entry points (issue #50). Each command is a thin
+  # pointer at a file under scripts/, and no logic lives inline
+  # here. The same file runs directly from a checkout
+  # (scripts/build.sh). Outside the devenv shell the scripts
+  # refuse to run: the toolchain is nix-provisioned and exists
+  # only inside the shell, so a host go or gofmt would half-run a
+  # build or reformat unpinned. $DEVENV_ROOT pins the wiring to
+  # the working tree, so edits to the files apply without
+  # rebuilding the shell.
   scripts = {
     build.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/build.sh" "$@"

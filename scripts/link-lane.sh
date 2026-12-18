@@ -7,10 +7,13 @@
 # lane points it at a temp file. Binaries are built up front and
 # run directly (not `go run` in the background: a go-run wrapper
 # holds the lane's output pipe and its kill does not reach the
-# child binary). Run: link-lane in the devenv shell, or
-# scripts/link-lane.sh — the Go toolchain only exists inside the
-# shell (nix-provisioned).
+# child binary). Run: link-lane in the devenv shell — the Go
+# toolchain is nix-provisioned and exists only there.
 set -euo pipefail
+if [ -z "${DEVENV_ROOT:-}" ]; then
+  echo "link-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- link-lane)" >&2
+  exit 127
+fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 tmp=$(mktemp -d)
