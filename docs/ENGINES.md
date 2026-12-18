@@ -233,13 +233,14 @@ The set carries the engine bundles per backend
 (`llama-engine-<backend>-b<build>.tar.gz`), the beadle tarballs per
 platform (`beadle-<goos>-<goarch>.tar.gz`, staged by the release
 job above), CI's `version.json`, and the `beadle.version` stamp.
-The version files sign with the set: they feed the manifest and
-every update check, so they are pinned in `SHA256SUMS` too. The
-manifest advertises the current bundle set: the beadle version,
-the pinned llama.cpp build, and every bundle's file, hash, and size.
-An update check compares a running beadle against that frame. Old
-beadles keep serving meanwhile; the relay floors dispatch with
-`engine_build_min` (PROTOCOL.md §4).
+The version files feed the manifest and every update check. A
+current `engine-sign.sh` pins them in `SHA256SUMS`; a set signed by
+an older one carries them unpinned, and the installer skips their
+check. The manifest advertises the current bundle set: the beadle
+version, the pinned llama.cpp build, and every bundle's file, hash,
+and size. An update check compares a running beadle against that
+frame. Old beadles keep serving meanwhile; the relay floors
+dispatch with `engine_build_min` (PROTOCOL.md §4).
 
 The installer is `beadle.sh`, served at `/beadle.sh` with the
 hall's own URL stamped in. `curl -fsSL https://<guildhall>/beadle.sh | sh`

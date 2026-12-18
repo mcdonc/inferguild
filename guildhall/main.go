@@ -51,7 +51,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -320,25 +319,19 @@ func runServer(cfg serverCfg) int {
 	return 0
 }
 
-// safeOriginPattern is what the installer's URL may be stamped as:
-// a URL-shaped string with no shell metacharacters. The stamped copy
-// becomes root-executing sh on member machines, so a base carrying
-// quotes, command substitutions, or newlines is refused the stamp —
-// the served script keeps its placeholder and demands an explicit
-// URL argument instead of shipping operator-typed code.
-var safeOriginPattern = regexp.MustCompile(`^[A-Za-z0-9.:/_+-]+$`)
-
 // mountReleaseChannel registers #54's stable URLs on the
 // guildhall's mux: the installer at /beadle.sh — stamped with the
 // hall's own base, so the piped install needs no argument — and the
 // verified set under /release/. rel nil (no -release-dir) registers
-// nothing: the channel's absence is the valid dev shape.
+// nothing: the channel's absence is the valid dev shape. A base that
+// fails the stamp guard is never injected: the operator hears a boot
+// warning, and the served script demands an explicit URL instead.
 func mountReleaseChannel(mux *http.ServeMux, rel *release.Channel, base string, log *slog.Logger) {
 	if rel == nil {
 		return
 	}
 	origin := base
-	if !safeOriginPattern.MatchString(origin) {
+	if !release.SafeOrigin(origin) {
 		log.Warn("release channel: the base URL is not stampable — /beadle.sh will demand an explicit URL",
 			"base", origin)
 		origin = ""

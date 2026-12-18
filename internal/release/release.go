@@ -34,6 +34,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,10 +56,23 @@ var installerSrc []byte
 // `curl -fsSL https://<guildhall>/beadle.sh | sh` needs no argument:
 // the script defaults to the hall it was fetched from. A script run
 // from a checkout (placeholder unreplaced) demands the URL as an
-// argument instead of guessing. Exported: the guildhall's stamp guard
-// (mountReleaseChannel) falls back to the placeholder when a base is
-// not safe to inject.
+// argument instead of guessing. An unsafe base (SafeOrigin false)
+// is never stamped: the placeholder stays, and the script demands
+// an explicit URL instead of shipping shell code into a root shell.
 const OriginPlaceholder = "__GUILDHALL_URL__"
+
+// safeOriginPattern is what may be stamped into the installer: a
+// URL-shaped string with no shell metacharacters. The stamped copy
+// becomes root-executing sh on member machines.
+var safeOriginPattern = regexp.MustCompile(`^[A-Za-z0-9.:/_+-]+$`)
+
+// SafeOrigin says whether a base URL may be stamped into beadle.sh.
+// The guildhall warns (and serves the unstamped script) when its
+// configured base fails this; InstallerHandler enforces it too, so
+// the stamp site is safe for every caller.
+func SafeOrigin(base string) bool {
+	return safeOriginPattern.MatchString(base)
+}
 
 // The metadata files a release dir may hold beside the signed
 // archives. SHA256SUMS and its signature are the trust core;
@@ -205,9 +219,15 @@ func (c *Channel) Handler() http.Handler {
 // InstallerHandler serves GET /beadle.sh with the guildhall's own
 // public base URL stamped in as the default, so the piped install
 // needs no argument. base is the operator-facing origin the hall
-// advertises (the same base link approvals use).
+// advertises (the same base link approvals use). An empty or unsafe
+// base is never stamped: the served script keeps its placeholder and
+// demands an explicit URL argument — operator-typed shell code does
+// not ship to member machines.
 func (c *Channel) InstallerHandler(base string) http.Handler {
-	script := strings.ReplaceAll(string(installerSrc), OriginPlaceholder, base)
+	script := string(installerSrc)
+	if base != "" && SafeOrigin(base) {
+		script = strings.ReplaceAll(script, OriginPlaceholder, base)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !getOrHead(r) {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -340,9 +360,8 @@ func hashAll(dir string, sums map[string]string) error {
 	for name, want := range sums {
 		sum, err := fileSha256(filepath.Join(dir, name))
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("release: %s: listed in SHA256SUMS but not staged", name)
-			}
+			// Unstaged-but-listed is refused earlier, by checkCoverage's
+			// own stat; anything unreadable here is a read error.
 			return fmt.Errorf("release: %s: %w", name, err)
 		}
 		if sum != want {

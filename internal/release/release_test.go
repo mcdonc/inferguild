@@ -476,4 +476,35 @@ func TestOpenVerifiesPinnedMetadata(t *testing.T) {
 	}
 }
 
+// TestInstallerHandlerNeverStampsAnUnsafeBase pins the stamp-site
+// guard: an empty or shell-unsafe base leaves the placeholder in the
+// served script, which then demands an explicit URL — operator-typed
+// code never ships to a member's root shell.
+func TestInstallerHandlerNeverStampsAnUnsafeBase(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, base := range map[string]string{"empty": "", "injection": "https://hall.example/$(reboot)"} {
+		t.Run(name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.Handle("/beadle.sh", ch.InstallerHandler(base))
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+
+			code, body := get(t, srv, "/beadle.sh")
+			if code != http.StatusOK {
+				t.Fatalf("status %d, want 200", code)
+			}
+			if !strings.Contains(string(body), OriginPlaceholder) {
+				t.Error("the placeholder is gone — the script cannot demand an explicit URL")
+			}
+			if base != "" && strings.Contains(string(body), "$(reboot)") {
+				t.Error("the unsafe base reached the served script")
+			}
+		})
+	}
+}
+
 var _ = http.MethodGet // keep the net/http import if fixture helpers grow

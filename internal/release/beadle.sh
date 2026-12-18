@@ -229,11 +229,14 @@ for f in "$ENGINE_FILE" "$BEADLE_FILE"; do
 	printf '%s\n' "$line" >>"$tmp/verified.sums"
 done
 # The version files are metadata CI pins too when the set was signed
-# by a current engine-sign.sh; older sets may not list them.
+# by a current engine-sign.sh; older sets may not list them. One is
+# already in $tmp (beadle.version, fetched for the plan) — reuse it
+# rather than refetching, so the displayed version and the verified
+# one are the same bytes.
 for f in version.json beadle.version; do
 	line=$(sums_line "$f") || line=""
 	if [ -n "$line" ]; then
-		fetch_to "$f" "$f"
+		[ -f "$tmp/$f" ] || fetch_to "$f" "$f"
 		printf '%s\n' "$line" >>"$tmp/verified.sums"
 	fi
 done
@@ -296,11 +299,8 @@ $SUDO install -m 755 "$tmp/beadle" "$INSTALL_ROOT$BIN"
 $SUDO install -m 644 "$tmp/guild.pub" "$INSTALL_ROOT$ETC_DIR/guild.pub"
 
 # The engine config: identity and command follow the installed
-# bundle; an existing config keeps its models (the member's model
-# list survives updates). The file's shape is the installer's own —
-# the models block sits between `  "models": [` and `  ]`.
-MODELS_BLOCK=${MODELS_BLOCK:-'  "models": [
-  ]'}
+# bundle; MODELS_BLOCK was settled by the pre-install shape check
+# (an existing config's models block, or the fresh empty one).
 {
 	echo '{'
 	echo '  "identity": "llama.cpp b'"$ENGINE_BUILD"'",'
@@ -386,4 +386,4 @@ else
 	info "  $BIN -guildhall $NODE_URL -state $STATE_DIR -engine $STATE_DIR/engine.json -catalog-key $ETC_DIR/guild.pub"
 fi
 
-info "done — the beadle dials the guild at $NODE_URL; pause it any time with: beadle pause"
+info "done — the beadle is on the guild at $NODE_URL; pause it any time with: inferguild-beadle pause"
