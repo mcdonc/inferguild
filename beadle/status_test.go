@@ -495,10 +495,12 @@ func TestRunStatusExitCodes(t *testing.T) {
 		}
 	})
 
-	t.Run("a daemon without a linked identity: serving answers, ledger errors", func(t *testing.T) {
+	t.Run("daemon_without_identity", func(t *testing.T) {
 		// A state dir whose daemon runs but whose §2 flow never
 		// completed (no node.json): the serving half answers, the
 		// ledger half is an error, and the command still reports.
+		// The name stays short on purpose — it becomes the control
+		// socket's path, and Unix socket paths are bounded.
 		dir := t.TempDir()
 		fake, err := ctl.Listen(filepath.Join(dir, "beadle.sock"), nil,
 			func(ctl.Request) ctl.Response { return ctl.Response{OK: true, State: protocol.NodeStateActive} })
