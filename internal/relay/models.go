@@ -79,13 +79,18 @@ type modelObject struct {
 }
 
 // ModelsHandler serves GET /v1/models. Mount beside the chat
-// endpoint; the guildhall's mux owns the paths.
+// endpoint; the guildhall's mux owns the paths. The same member-key
+// gate guards both client-facing routes (#53): the Book of Rates
+// leaks live state, so it is no more public than the chat surface.
 func (r *Relay) ModelsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
 			writeHTTPError(w, http.StatusMethodNotAllowed, "invalid_request_error",
 				"method_not_allowed", "GET /v1/models only")
+			return
+		}
+		if _, ok := r.authMember(w, req); !ok {
 			return
 		}
 		r.serveModels(w)
