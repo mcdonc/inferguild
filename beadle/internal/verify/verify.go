@@ -40,7 +40,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -669,26 +668,12 @@ func hashFile(path string) (string, error) {
 }
 
 // ParseEngineBuild extracts the pinned engine's build number from
-// the identity hello.daemon.engine carries ("llama.cpp b1234",
-// "mock-engine b0") — the number engine_build_min floors against
-// (ENGINES.md: the build number is engine_build_min). The build is
-// a config fact on purpose, not something measured at runtime; an
-// identity without one reads as build 0, which floors out every
-// model with a positive floor — fail-closed, the same direction as
-// every other refusal here.
+// the identity config carries ("llama.cpp b1234", "mock-engine b0")
+// — the same grammar hello.daemon.engine speaks on the wire; see
+// protocol.ParseEngineBuild. The build is a config fact on purpose,
+// not something measured at runtime; an identity without one reads
+// as build 0, which floors out every model with a positive floor —
+// fail-closed, the same direction as every other refusal here.
 func ParseEngineBuild(identity string) int {
-	// The build token is "b" + digits, whole — the first such field
-	// wins. An identity like "llama.cpp b1234 (vulkan)" carries the
-	// number as its own word; a suffix after it is honest config,
-	// not a different build.
-	for _, field := range strings.Fields(identity) {
-		if len(field) < 2 || field[0] != 'b' {
-			continue
-		}
-		n, err := strconv.Atoi(field[1:])
-		if err == nil && n >= 0 {
-			return n
-		}
-	}
-	return 0
+	return protocol.ParseEngineBuild(identity)
 }

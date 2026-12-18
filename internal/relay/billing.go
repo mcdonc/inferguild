@@ -35,6 +35,13 @@ type Catalog interface {
 	// reconnect.
 	Advertised(model, digest string) bool
 
+	// BuildMin returns the model's engine_build_min (§4): the
+	// llama.cpp build that first supports its architecture and quant
+	// — the floor the dispatch gate compares a node's hello-reported
+	// build against. ok is false when the catalog has no entry for
+	// the model: no manifest, no floor known to the gate.
+	BuildMin(model string) (build int, ok bool)
+
 	// Entries returns the catalog's whole published list — the Book
 	// of Rates' manifests in the founder's curation order, copied.
 	// The models endpoint (#45) serves them verbatim: the id is the

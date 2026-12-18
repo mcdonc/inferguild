@@ -136,13 +136,17 @@ func (c *Config) setDefaults() {
 // copies too — so callers cannot race the session that owns the live
 // values. State is "" until the first capacity advertisement, a
 // protocol.NodeState* while connected, and StateOffline once the
-// connection is gone.
+// connection is gone. EngineBuild is the build number hello's
+// daemon.engine reported (§4 — the guildhall floors dispatches
+// against it); 0 when the identity named no build, which floors out
+// every model with a positive engine_build_min.
 type Node struct {
-	ID        string
-	Connected bool
-	State     string
-	LastSeen  time.Time
-	Capacity  *protocol.Capacity
+	ID          string
+	Connected   bool
+	State       string
+	LastSeen    time.Time
+	EngineBuild int
+	Capacity    *protocol.Capacity
 }
 
 // entry is the registry's live record: the snapshot (node) plus the
@@ -342,7 +346,7 @@ func (h *Hub) register(s *session) (replaced *session) {
 		replaced = e.session
 	}
 	h.nodes[s.nodeID] = &entry{
-		node:    Node{ID: s.nodeID, Connected: true},
+		node:    Node{ID: s.nodeID, Connected: true, EngineBuild: s.engineBuild},
 		session: s,
 	}
 	return replaced

@@ -132,7 +132,8 @@ type Relay struct {
 	seq atomic.Int64 // message ids, job ids, response ids — one counter, distinct prefixes
 
 	mu   sync.Mutex
-	jobs map[string]*job // job id → in-flight job
+	jobs map[string]*job   // job id → in-flight job
+	pins map[pinKey]string // member+model → pinned node id (#46); guarded by mu
 }
 
 // New builds a Relay and attaches it to the hub: node frames route
@@ -163,7 +164,8 @@ func New(cfg Config) *Relay {
 	if cfg.Billing != nil && cfg.Billing.MaxTokens <= 0 {
 		cfg.Billing.MaxTokens = 2048
 	}
-	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log, jobs: make(map[string]*job)}
+	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log,
+		jobs: make(map[string]*job), pins: make(map[pinKey]string)}
 	cfg.Hub.Attach(r.onFrame, r.onNodeDown)
 	return r
 }
@@ -315,6 +317,7 @@ func (r *Relay) onNodeDown(nodeID string) {
 			doomed = append(doomed, j)
 		}
 	}
+	r.dropPinsToLocked(nodeID) // node death breaks its session pins (#46)
 	r.mu.Unlock()
 	for _, j := range doomed {
 		// The successor-session race: a job dispatched to the node's
@@ -372,8 +375,15 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 	prompt := r.cfg.Count.Prompt(creq)
 
 	excluded := make(map[string]bool)
+	// reroute marks a node as refused for this request and breaks the
+	// session pin that pointed at it (#46): a home that rejected or
+	// lost the job does not get the follow-ups either.
+	reroute := func(nodeID string) {
+		excluded[nodeID] = true
+		r.dropPin(member, model, nodeID)
+	}
 	for attempt := 1; attempt <= r.cfg.MaxAttempts; attempt++ {
-		nodeID, ok := r.pickNode(model, excluded)
+		nodeID, ok := r.pickNode(member, model, excluded)
 		if !ok {
 			if attempt == 1 {
 				// Nothing in the registry serves the model at all —
@@ -403,7 +413,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 			// The pick was stale — the node died or reconnected
 			// between snapshot and send. Same remedy as a reject.
 			r.unregister(j)
-			excluded[nodeID] = true
+			reroute(nodeID)
 			r.log.Warn("dispatch failed", "job", jobID, "node", nodeID, "err", err)
 			continue
 		}
@@ -411,13 +421,13 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		if stream {
 			out := r.renderStream(req.Context(), w, j, respID, created, model)
 			if out == outcomeReject {
-				excluded[nodeID] = true
+				reroute(nodeID)
 				continue
 			}
 			return
 		}
 		if out := r.renderBuffered(req.Context(), w, j, respID, created, model); out == outcomeReject {
-			excluded[nodeID] = true
+			reroute(nodeID)
 			continue
 		}
 		return

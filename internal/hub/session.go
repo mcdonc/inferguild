@@ -20,15 +20,16 @@ import (
 // ping loop beside it — and cleanup runs exactly once for every
 // exit path.
 type session struct {
-	hub       *Hub
-	conn      *websocket.Conn
-	remote    string        // r.RemoteAddr at upgrade, for pre-hello logs
-	nodeID    string        // set by hello
-	link      *linkState    // set by link.request; nil except while linking
-	readyCh   chan struct{} // closed when the handshake's frames are out — publishes may target the session from then on
-	ctx       context.Context
-	cancel    context.CancelFunc
-	closeOnce sync.Once
+	hub         *Hub
+	conn        *websocket.Conn
+	remote      string        // r.RemoteAddr at upgrade, for pre-hello logs
+	nodeID      string        // set by hello
+	engineBuild int           // daemon.engine's build number, set by hello (§4)
+	link        *linkState    // set by link.request; nil except while linking
+	readyCh     chan struct{} // closed when the handshake's frames are out — publishes may target the session from then on
+	ctx         context.Context
+	cancel      context.CancelFunc
+	closeOnce   sync.Once
 }
 
 // newSession builds a session with its lifecycle context.
@@ -114,6 +115,7 @@ func (s *session) linkHandshake(req *protocol.LinkRequest) error {
 // registration, welcome.
 func (s *session) helloHandshake(hello *protocol.Hello) error {
 	s.nodeID = hello.NodeID
+	s.engineBuild = protocol.ParseEngineBuild(hello.Daemon.Engine)
 
 	if !protocol.AcceptsVersion(hello.V) {
 		s.replyClose(protocol.CodeUnsupportedVersion, unsupportedVersionMessage(hello.V))

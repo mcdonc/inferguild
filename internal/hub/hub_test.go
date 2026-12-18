@@ -802,3 +802,43 @@ func TestOversizeFrameKillsSession(t *testing.T) {
 		return !n.Connected && n.State == hub.StateOffline
 	})
 }
+
+// TestHelloEngineBuildRecorded pins §4's "the guildhall routes
+// against hello's build number": the registry snapshot carries the
+// build daemon.engine reported, it refreshes when the node
+// reconnects, and an identity without a build token records 0 — the
+// fail-closed floor.
+func TestHelloEngineBuildRecorded(t *testing.T) {
+	h, srv := startTestHub(t, nil)
+
+	hl := testHello(testNodeID, testToken)
+	hl.Daemon.Engine = "llama.cpp b1337"
+	c := dialNode(t, srv, true)
+	c.send(t, hl)
+	expectWelcome(t, c)
+	waitFor(t, 2*time.Second, func() bool {
+		n, ok := nodeState(t, h, testNodeID)
+		return ok && n.EngineBuild == 1337
+	})
+
+	// The same node reconnects with a newer engine: the fresh hello's
+	// build replaces the old one.
+	hl.Daemon.Engine = "llama.cpp b2000"
+	c2 := dialNode(t, srv, true)
+	c2.send(t, hl)
+	expectWelcome(t, c2)
+	waitFor(t, 2*time.Second, func() bool {
+		n, ok := nodeState(t, h, testNodeID)
+		return ok && n.EngineBuild == 2000
+	})
+
+	c3 := dialNode(t, srv, true)
+	hl2 := testHello("n_other", "ntok_other_node")
+	hl2.Daemon.Engine = "engine-without-a-build"
+	c3.send(t, hl2)
+	expectWelcome(t, c3)
+	waitFor(t, 2*time.Second, func() bool {
+		n, ok := nodeState(t, h, "n_other")
+		return ok && n.EngineBuild == 0
+	})
+}
