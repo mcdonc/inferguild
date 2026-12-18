@@ -6,9 +6,10 @@
 // What exists today (issues #12, #16, #17, #20, #21, #22, #43,
 // #55): the guildhall link — hello, capacity advertisement on the
 // welcome heartbeat and on change, reconnect with backoff — the
-// engine supervisor behind the advertisement (an external engine URL in
-// dev, a spawned llama-server per model otherwise, health-probed and
-// self-benchmarked before the node may say active), job serving: a
+// engine supervisor behind the advertisement (attach mode: the
+// member's own engine URL — vLLM, Radiance, llama-server, Ollama;
+// guild-built mode: a spawned llama-server per model — health-probed
+// and self-benchmarked before the node may say active), job serving: a
 // job.start runs against the engine its model resolves to and its
 // answer streams back as guild events, with draining on shutdown
 // (§1.5) — node identity: a beadle with no token runs the §2 device

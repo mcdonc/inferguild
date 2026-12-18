@@ -137,7 +137,7 @@ func (p *osProbe) probe(dev Device) protocol.GPUReport {
 	r := p.label
 	if dev.Name != "" || dev.Backend != "" {
 		// The engine claimed its hardware: its report wins, and the
-		// OS's VRAM (other silicon — the dev-only shape) is not sent.
+		// OS's VRAM (silicon the engine did not claim) is not sent.
 		r.Name, r.Backend = dev.Name, dev.Backend
 		r.VRAMTotalMB, r.VRAMFreeMB = 0, 0
 		return r

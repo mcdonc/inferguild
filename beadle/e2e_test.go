@@ -83,7 +83,7 @@ func startE2E(t *testing.T) *e2eStack {
 	// The trust boundary in the loop (#43): the signed catalog the
 	// hub publishes, the guild key's public half pinned in the
 	// store, and every gate (advertisement, job resolution) reading
-	// it — the dev shape with the real machinery.
+	// it — attach mode with the real machinery.
 	cl := newCatalogLoop(t, e2eModel)
 
 	h := hub.New(hub.Config{Tokens: map[string]string{e2eNodeID: e2eToken}, Catalog: cl.Hub})

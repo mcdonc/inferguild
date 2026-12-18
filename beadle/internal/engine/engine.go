@@ -4,9 +4,9 @@
 // class, not the instance (DESIGN: node anatomy), so the supervisor
 // runs in one of two shapes, selected by config:
 //
-//   - URL: an engine the beadle points at but does not own — the dev
-//     inner loop's mock engine. Health is probed; the process is
-//     someone else's.
+//   - URL: attach mode — the member's own engine, already running
+//     (vLLM, Radiance, llama-server, Ollama; the mock engine in
+//     development). Health is probed; the process is someone else's.
 //   - Command: an engine the beadle spawns and owns — one child
 //     process per loaded model on 127.0.0.1 (node anatomy: N engine
 //     processes, M slots each), restarted on exit with capped
@@ -142,12 +142,11 @@ type Config struct {
 	// something the beadle could measure honestly at runtime.
 	Identity string
 
-	// URL is an external engine's base URL — the dev shape, serving
-	// exactly one model (the mock engine). When set, Command is not
-	// used: the engine is not ours to spawn. Multi-model is spawn
-	// mode's shape: there, /slots is per process, so per-model
-	// slots_free stays honest; one shared /slots behind N models
-	// would overclaim the pool N times.
+	// URL is an external engine's base URL — attach mode: the
+	// member's own engine, already running (the mock in dev). The
+	// engine is not ours to spawn. Attach serves exactly one model
+	// for now (#81 lifts the cap); multi-model is spawn mode's,
+	// where /slots is per process and slots_free stays honest.
 	URL string
 
 	// Command is the engine binary and its leading arguments —
@@ -156,8 +155,8 @@ type Config struct {
 	// llama-server's own interface. One child per Models entry.
 	Command []string
 
-	// Models is the static phase-0 model list. URL mode needs one
-	// (the dev shape); spawn mode may carry none (the installer's
+	// Models is the static phase-0 model list. Attach mode needs one
+	// for now (#81); spawn mode may carry none (the installer's
 	// fresh shape, #54), and its models need a path and a port each.
 	Models []ModelSpec
 
@@ -302,12 +301,12 @@ func (c *Config) validate() error {
 	}
 	// Spawn mode may carry no models — the installer's fresh shape
 	// (#54): online with an engine, nothing to serve, until models
-	// are provisioned. URL mode keeps the one-model rule.
+	// are provisioned. Attach mode keeps the one-model rule (#81).
 	if c.URL != "" && len(c.Models) == 0 {
 		return errors.New("engine: no models configured")
 	}
 	if c.URL != "" && len(c.Models) > 1 {
-		return errors.New("engine: url mode serves exactly one model (the dev shape) — multi-model is spawn mode's, where each model has its own process and slots")
+		return errors.New("engine: attach mode serves exactly one model for now (#81 lifts the cap) — multi-model today is spawn mode's, where each model has its own process and slots")
 	}
 	if c.URL == "" {
 		if err := c.validateNoDiskWrites(); err != nil {
@@ -445,7 +444,7 @@ type Supervisor struct {
 	wg sync.WaitGroup // children (spawn mode), waited on Run's exit
 }
 
-// endpoint is one probed engine URL: the configured URL in dev (one
+// endpoint is one probed engine URL: the attach engine's URL (one
 // engine, its one model), one 127.0.0.1 port per child in spawn mode
 // (validate keeps the ports unique, so one endpoint is one process
 // and per-model slots_free stays honest).
@@ -532,7 +531,7 @@ func (s *Supervisor) watchVerify(ctx context.Context) {
 	}
 }
 
-// deriveEndpoints builds the probe list: the configured URL in dev
+// deriveEndpoints builds the probe list: the attach engine's URL
 // (one engine, its one model), one 127.0.0.1 port per child in
 // spawn mode — the node anatomy's N engine processes.
 func (s *Supervisor) deriveEndpoints() []endpoint {
