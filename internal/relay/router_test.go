@@ -1,9 +1,13 @@
 package relay_test
 
 import (
+	"bytes"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -101,15 +105,30 @@ func followUp(t *testing.T, srv *httptest.Server) {
 }
 
 // waitAdvertised polls until nodeID's advertisement carries model
-// with exactly free slots (free < 0: until the model is gone).
+// with exactly free slots. free < 0 polls the absence half: until
+// the model is gone from the advertisement — returning on a snapshot
+// that still shows it would unsynchronize the caller.
 func waitAdvertised(t *testing.T, h *hub.Hub, nodeID, model string, free int) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if n, ok := h.Get(nodeID); ok && n.Capacity != nil {
-			for _, ms := range n.Capacity.Models {
-				if ms.ID == model && (free < 0 || ms.SlotsFree == free) {
+			if free < 0 {
+				absent := true
+				for _, ms := range n.Capacity.Models {
+					if ms.ID == model {
+						absent = false
+						break
+					}
+				}
+				if absent {
 					return
+				}
+			} else {
+				for _, ms := range n.Capacity.Models {
+					if ms.ID == model && ms.SlotsFree == free {
+						return
+					}
 				}
 			}
 		}
@@ -221,6 +240,68 @@ func TestGateRefusedHomeForfeitsThePin(t *testing.T) {
 	case <-jobsAlt:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the follow-up walked back to the forfeited home")
+	}
+}
+
+// syncBuffer is a mutex-guarded bytes.Buffer — the relay's logger
+// writes from request goroutines; the test reads between requests.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// TestGateRefusalLogsOncePerPick pins the log discipline the pin
+// branch's restructure exists for: a gate-refused home is judged at
+// most once per pick, so a refusal logs once — not once per branch
+// that looks at the node. Two warns for one request is the old
+// shape (pin branch and scan both judging the home); this test fails
+// under it.
+func TestGateRefusalLogsOncePerPick(t *testing.T) {
+	var buf syncBuffer
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-q4": {digest: "sha256:ok"},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+		cfg.Log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	})
+	n := dialFakeNode(t, srv, "n_a", "mock-engine b500")
+	n.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	waitActive(t, h, "n_a")
+	serveEvents(n, []string{"hi"}, protocol.UsageReport{}, "stop")
+
+	// No floor yet: the pick is silent.
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("no-floor request: status %d, want 200", resp.StatusCode)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if warns := strings.Count(buf.String(), "skipped for routing"); warns != 0 {
+		t.Fatalf("the no-floor pick logged %d routing refusals, want 0", warns)
+	}
+
+	// The floor rises above the home's build; the follow-up is
+	// refused, honestly, and says so exactly once.
+	cat.set("m-q4", fakeEntry{digest: "sha256:ok", buildMin: 1000})
+	resp2 := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp2.StatusCode != http.StatusNotFound {
+		t.Fatalf("above-floor request: status %d, want 404", resp2.StatusCode)
+	}
+	_, _ = io.Copy(io.Discard, resp2.Body)
+	if warns := strings.Count(buf.String(), "skipped for routing"); warns != 1 {
+		t.Fatalf("the gate-refused pick logged %d routing refusals, want 1", warns)
 	}
 }
 

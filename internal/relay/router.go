@@ -21,17 +21,11 @@ func (r *Relay) pinOf(member, model string) (string, bool) {
 	return id, ok
 }
 
-// setPin pins member+model to nodeID, replacing whatever was there.
-func (r *Relay) setPin(member, model, nodeID string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.pins[pinKey{member, model}] = nodeID
-}
-
 // setPinIfAbsent pins member+model to nodeID only when no pin is
 // there. The scan's fallback dispatch must not steal a kept home:
 // when the home is hot but full, the pin survives the detour, and
-// the next free slot takes the member back.
+// the next free slot takes the member back. A fresh or forfeited
+// session gets the scan's pick as its new home.
 func (r *Relay) setPinIfAbsent(member, model, nodeID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
