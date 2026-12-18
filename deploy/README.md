@@ -11,9 +11,9 @@ re-signs on change.
 
 | id | model | weights | tier | why |
 |---|---|---|---|---|
-| `qwen3-4b-q4` | Qwen3-4B-Instruct-2507 | Q4_K_M, 2.3 GiB | t1 | CPU-viable — any member machine serves it |
-| `llama3.1-8b-q4` | Llama 3.1 8B Instruct | Q4_K_M, 4.6 GiB | t2 | the workhorse; ~30–40 tok/s on a t2 GPU |
-| `qwen2.5-14b-q4` | Qwen2.5 14B Instruct | IQ4_XS, 7.6 GiB | t2 | the tier's edge; ~15–20 tok/s on a t2 GPU |
+| `qwen3-4b-q4` | Qwen3-4B-Instruct-2507 | Q4_K_M, 2.3 GiB | t1 | CPU-viable, served by any member machine |
+| `llama3.1-8b-q4` | Llama 3.1 8B Instruct | Q4_K_M, 4.6 GiB | t2 | the workhorse, ~30–40 tok/s on a t2 GPU |
+| `qwen2.5-14b-q4` | Qwen2.5 14B Instruct | IQ4_XS, 7.6 GiB | t2 | the tier's edge, ~15–20 tok/s on a t2 GPU |
 
 All three are straight instruct models. No thinking models: the
 gateway meters every token, and invisible `<think>` output would bill
@@ -51,19 +51,19 @@ actions): integer groats per 1,000 tokens, the out half at twice the
 in half. `engine_build_min` is the pin's build number
 (`engines/version.json`); a model never floors below it.
 
-Tier floors follow #61's shape. The bands themselves stay the tier
-table's generous defaults until the serving machine's self-benchmark
-has measured real tok/s on the pilot hardware — the benchmark and the
-plausibility ceiling (#36) must agree, so the pilot's first HITL pass
-is what confirms these entries, and a measured band that disagrees
-with the table is a catalog edit, not a code change.
+Tier floors follow #61's shape. The bands stay the tier table's
+generous defaults for now. The serving machine's self-benchmark has
+yet to measure real tok/s, and the pilot's first HITL pass is what
+confirms these entries. The benchmark and the plausibility ceiling
+(#36) must agree. A measured band that disagrees with the table is a
+catalog edit, not a code change.
 
 ## Deploying
 
 ```
-guildhall catalog keygen --out keys/catalog.pem   # once; 0600
+guildhall catalog keygen -o keys/catalog.pem   # once; 0600
 guildhall -catalog deploy/catalog.json -catalog-key keys/catalog.pem ...
 ```
 
-`dev/catalog.json` stays the test fixture; the mock model and these
+`dev/catalog.json` stays the test fixture. The mock model and these
 three never share a file.
