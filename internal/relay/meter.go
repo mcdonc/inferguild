@@ -2,6 +2,7 @@ package relay
 
 import (
 	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -125,9 +126,15 @@ type meter struct {
 
 	// The plausibility window (#36): the relay's own receive times
 	// of the node's deltas, first to last — the node's production
-	// timeline as the gateway saw it, on the gateway's clock. The
-	// node's envelope timestamps are never read: its clock is
-	// audit data like its count.
+	// timeline as the gateway saw it, stamped at arrival in
+	// onFrame, on the gateway's clock, before any client write can
+	// stretch it: a slow-reading client slows the client, not the
+	// measurement. The node's envelope timestamps are never read:
+	// its clock is audit data like its count. Stamps come from the
+	// hub's read goroutine while the counts are owned by the render
+	// goroutine, so the window carries its own lock; both read it
+	// only at the terminal, after arrivals have stopped mattering.
+	windowMu   sync.Mutex
 	firstDelta time.Time
 	lastDelta  time.Time
 	deltas     int64
@@ -139,11 +146,12 @@ func newMeter(c Counter, prompt int64, now func() time.Time) *meter {
 }
 
 // saw stamps the plausibility window with one delta the relay
-// received from the node — the streaming path's chunks and the
-// buffered path's accumulation land here alike, so both paths are
-// judged.
+// received from the node — called from onFrame at arrival, on the
+// hub's read goroutine, for both render paths alike.
 func (m *meter) saw(d *protocol.StreamDelta) {
 	t := m.now()
+	m.windowMu.Lock()
+	defer m.windowMu.Unlock()
 	if m.deltas == 0 {
 		m.firstDelta = t
 	}
@@ -155,6 +163,8 @@ func (m *meter) saw(d *protocol.StreamDelta) {
 // delta to last. A single delta (or none) leaves no window — too
 // short to judge is not judged.
 func (m *meter) window() (time.Duration, bool) {
+	m.windowMu.Lock()
+	defer m.windowMu.Unlock()
 	if m.deltas < 2 {
 		return 0, false
 	}
@@ -167,9 +177,10 @@ func (m *meter) window() (time.Duration, bool) {
 
 // deliver records one delta the client received: the streaming
 // path, after the chunk's write succeeded. Delivered, not
-// generated — output nobody read never reaches this.
+// generated — output nobody read never reaches this. The window
+// was already stamped at arrival; the counts are the client-side
+// half, and only this half is delivery-gated.
 func (m *meter) deliver(d *protocol.StreamDelta) {
-	m.saw(d)
 	m.out.add(d)
 }
 
@@ -177,10 +188,9 @@ func (m *meter) deliver(d *protocol.StreamDelta) {
 // delivered until the single completion body is written, so the
 // staged bytes commit when that write succeeds — or are discarded
 // on every failure path, where the client received nothing. The
-// window stamps the arrival either way: the node's production
-// timeline exists whether or not the client stayed.
+// window was already stamped at arrival either way: the node's
+// production timeline exists whether or not the client stayed.
 func (m *meter) stage(d *protocol.StreamDelta) {
-	m.saw(d)
 	m.staged.add(d)
 }
 

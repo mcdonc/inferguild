@@ -173,10 +173,14 @@ func (b *Billing) sharpened(model string, m *meter) bool {
 // zero-sum invariant holds by construction. A node with no
 // binding (or no identity store) posts the same self-dealt shape:
 // the entry kept for audit, the balance unchanged. A measured
-// rate above the band voids the credit leg: the entry posts with
-// Voided set — the debit stands, the counterparty's balance never
-// moves, and the replayed balances dip below zero by the voided
-// groats (the burn, honest: no minting sink absorbs fraud). A
+// rate above the band voids the credit leg — but only when there
+// is one: a void denies an earner, and a self-dealt entry has
+// none, so it posts unvoided and the #35 net-zero stands (the
+// verdict still lives on the row, sharpened per node). A voided
+// entry posts with Voided set — the debit stands, the
+// counterparty's balance never moves, and the replayed balances
+// dip below zero by the voided groats (the burn, honest: no
+// minting sink absorbs fraud). A
 // zero cost posts nothing — a free model bills no groats, and the
 // metering row is that job's record. The post never refuses: a
 // job that was served and metered is paid for, so a failed
@@ -195,6 +199,9 @@ func (r *Relay) postSpend(j *job, tokens int64, voided bool) {
 			credit = m
 		}
 	}
+	// A self-dealt entry has no earner to deny: the void targets
+	// the credit leg, and there is none.
+	voided = voided && credit != j.member
 	// Both accounts must exist for the append's foreign keys; a
 	// self-dealt entry needs one.
 	parts := []string{j.member}

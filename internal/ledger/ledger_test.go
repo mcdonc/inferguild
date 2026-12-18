@@ -287,6 +287,7 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 	}
 	rng := rand.New(rand.NewPCG(32, 32))
 	const n = 500
+	var burned int64
 	for i := 0; i < n; i++ {
 		e := ledger.Entry{
 			Debit:  members[rng.IntN(len(members))],
@@ -296,6 +297,14 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 			Job:    fmt.Sprintf("job-%d", i),
 			Node:   "n_1",
 			Model:  "m1",
+			// A quarter of the entries carry #36's voided credit:
+			// the projection-vs-replay equivalence must hold under
+			// burns, and the sum must dip by exactly the burned
+			// groats.
+			Voided: rng.IntN(4) == 0,
+		}
+		if e.Voided {
+			burned += e.Groats
 		}
 		if _, err := s.Append(e); err != nil {
 			t.Fatalf("Append %d: %v", i, err)
@@ -316,8 +325,8 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 		}
 		sum += bal
 	}
-	if sum != 0 {
-		t.Fatalf("sum of balances = %d; want 0", sum)
+	if sum != -burned {
+		t.Fatalf("sum of balances = %d; want −%d — the voided credits, burned", sum, burned)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close: %v", err)

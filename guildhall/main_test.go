@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,20 +22,24 @@ import (
 func TestValidateBillingFlags(t *testing.T) {
 	for name, tc := range map[string]struct {
 		floor, rate, maxTokens int64
+		maxTokS                float64
 		wantErr                bool
 	}{
-		"defaults":        {-100, 1, 2048, false},
-		"free guild":      {-100, 0, 2048, false},
-		"floor at zero":   {0, 1, 2048, false},
-		"positive floor":  {100, 1, 2048, true},
-		"negative rate":   {-100, -1, 2048, true},
-		"zero budget":     {-100, 1, 0, true},
-		"negative budget": {-100, 1, -5, true},
+		"defaults":       {-100, 1, 2048, 1e6, false},
+		"free guild":     {-100, 0, 2048, 1e6, false},
+		"floor at zero":  {0, 1, 2048, 1e6, false},
+		"band at zero":   {-100, 1, 2048, 0, false},
+		"positive floor": {100, 1, 2048, 1e6, true},
+		"negative rate":  {-100, -1, 2048, 1e6, true},
+		"zero budget":    {-100, 1, 0, 1e6, true},
+		"negative band":  {-100, 1, 2048, -1, true},
+		"nan band":       {-100, 1, 2048, math.NaN(), true},
+		"infinite band":  {-100, 1, 2048, math.Inf(1), true},
 	} {
-		err := validateBillingFlags(tc.floor, tc.rate, tc.maxTokens)
+		err := validateBillingFlags(tc.floor, tc.rate, tc.maxTokens, tc.maxTokS)
 		if gotErr := err != nil; gotErr != tc.wantErr {
-			t.Errorf("%s: validateBillingFlags(%d, %d, %d) = %v, wantErr %t",
-				name, tc.floor, tc.rate, tc.maxTokens, err, tc.wantErr)
+			t.Errorf("%s: validateBillingFlags(%d, %d, %d, %v) = %v, wantErr %t",
+				name, tc.floor, tc.rate, tc.maxTokens, tc.maxTokS, err, tc.wantErr)
 		}
 	}
 }

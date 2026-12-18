@@ -33,6 +33,7 @@ func TestSharpenedArithmetic(t *testing.T) {
 	// 700ms — 8/0.7 ≈ 11.43 tok/s.
 	m := clockAt(time.Unix(1000, 0), 100*time.Millisecond)
 	for i := 0; i < 8; i++ {
+		m.saw(delta("abcd"))
 		m.deliver(delta("abcd"))
 	}
 	b := &Billing{}
@@ -60,6 +61,7 @@ func TestSharpenedNeedsAWindow(t *testing.T) {
 
 	// One delta: no window, no verdict.
 	one := clockAt(time.Unix(1000, 0), 100*time.Millisecond)
+	one.saw(delta("abcd"))
 	one.deliver(delta("abcd"))
 	if b.sharpened("m-q4", one) {
 		t.Error("a one-delta answer is not judged")
@@ -67,7 +69,9 @@ func TestSharpenedNeedsAWindow(t *testing.T) {
 
 	// Deltas but nothing delivered: no count, no verdict.
 	staged := clockAt(time.Unix(1000, 0), 100*time.Millisecond)
+	staged.saw(delta("abcd"))
 	staged.stage(delta("abcd"))
+	staged.saw(delta("abcd"))
 	staged.stage(delta("abcd"))
 	if b.sharpened("m-q4", staged) {
 		t.Error("undelivered-only deltas have no count to judge")
@@ -75,7 +79,9 @@ func TestSharpenedNeedsAWindow(t *testing.T) {
 
 	// No band at all: unjudged.
 	multi := clockAt(time.Unix(1000, 0), 100*time.Millisecond)
+	multi.saw(delta("abcd"))
 	multi.deliver(delta("abcd"))
+	multi.saw(delta("abcd"))
 	multi.deliver(delta("abcd"))
 	nob := &Billing{}
 	if nob.sharpened("m-q4", multi) {
@@ -88,7 +94,9 @@ func TestSharpenedNeedsAWindow(t *testing.T) {
 // nothing.
 func TestSharpenedBandPerModel(t *testing.T) {
 	m := clockAt(time.Unix(1000, 0), 100*time.Millisecond)
+	m.saw(delta("abcd"))
 	m.deliver(delta("abcd"))
+	m.saw(delta("abcd"))
 	m.deliver(delta("abcd"))
 	b := &Billing{
 		BandDefault: 1e-6, // voids everything multi-delta
@@ -109,17 +117,17 @@ func TestSharpenedBandPerModel(t *testing.T) {
 // same instant are no window; two apart are.
 func TestMeterWindow(t *testing.T) {
 	same := clockAt(time.Unix(1000, 0), 0)
-	same.deliver(delta("abcd"))
-	same.deliver(delta("abcd"))
+	same.saw(delta("abcd"))
+	same.saw(delta("abcd"))
 	if w, ok := same.window(); ok {
 		t.Errorf("window = %v, want none — zero elapsed is not a rate", w)
 	}
 	apart := clockAt(time.Unix(1000, 0), 50*time.Millisecond)
-	apart.deliver(delta("abcd"))
+	apart.saw(delta("abcd"))
 	if _, ok := apart.window(); ok {
 		t.Error("one delta is no window")
 	}
-	apart.deliver(delta("abcd"))
+	apart.saw(delta("abcd"))
 	w, ok := apart.window()
 	if !ok || w != 50*time.Millisecond {
 		t.Errorf("window = %v (ok %v), want 50ms", w, ok)

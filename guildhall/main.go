@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -54,7 +55,7 @@ func main() {
 
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address (plain http/ws in dev; TLS is a later subissue)")
 	tokensPath := flag.String("tokens", "", "path to the tokens file (JSON: node_id → token or {token, member}; link.granted mints into it — 0600)")
-	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33) and spend entries (#34))")
+	ledgerPath := flag.String("ledger", "", "path to the ledger store (SQLite: members, floors, the append-only journal; the dev member is seeded at boot; the relay writes metering rows (#33), spend entries (#34), and plausibility verdicts (#36))")
 	rate := flag.Int64("rate", 1, "groats per 1,000 tokens — the default rate for every model (0: the guild is free, rows but no entries; per-model rates arrive with the Book of Rates)")
 	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the moot's number, curated by the founder in phase 0; ≤ 0")
 	maxTokens := flag.Int("max-tokens", 2048, "worst-case tokens a request that omits max_tokens is priced at in the floor check")
@@ -67,7 +68,7 @@ func main() {
 		fmt.Println("guildhall", version)
 		return
 	}
-	if err := validateBillingFlags(*floor, *rate, int64(*maxTokens)); err != nil {
+	if err := validateBillingFlags(*floor, *rate, int64(*maxTokens), *maxTokS); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
@@ -165,13 +166,14 @@ func main() {
 }
 
 // validateBillingFlags refuses the misconfigurations a floor, a
-// rate, or a budget cannot mean: a positive floor is a minimum
-// balance, not a limit, and would 402 every member at balance zero
-// forever; a negative rate would pay members to spend; a
-// non-positive worst-case budget would price every request that
-// omits max_tokens at zero — the exact dodge the estimate exists
-// to close.
-func validateBillingFlags(floor, rate, maxTokens int64) error {
+// rate, a budget, or a band cannot mean: a positive floor is a
+// minimum balance, not a limit, and would 402 every member at
+// balance zero forever; a negative rate would pay members to
+// spend; a non-positive worst-case budget would price every
+// request that omits max_tokens at zero — the exact dodge the
+// estimate exists to close; a negative or non-finite band ceiling
+// is silently unjudged otherwise (0 alone means unjudged).
+func validateBillingFlags(floor, rate, maxTokens int64, maxTokS float64) error {
 	if floor > 0 {
 		return fmt.Errorf("-floor is how negative a balance may go (−100, not 100) — it must be ≤ 0")
 	}
@@ -180,6 +182,9 @@ func validateBillingFlags(floor, rate, maxTokens int64) error {
 	}
 	if maxTokens <= 0 {
 		return fmt.Errorf("-max-tokens is the worst-case budget a request that omits one is priced at — it must be positive")
+	}
+	if math.IsNaN(maxTokS) || math.IsInf(maxTokS, 0) || maxTokS < 0 {
+		return fmt.Errorf("-max-tok-s is the plausibility ceiling in tokens per second — it must be zero (unjudged) or a positive finite number")
 	}
 	return nil
 }

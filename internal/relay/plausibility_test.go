@@ -357,3 +357,128 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 		t.Fatalf("op2 earned %d (err %v), want the honest job's groats", bal, err)
 	}
 }
+
+// TestPacedStreamJudgedAtRealisticBand pins the integration the
+// absurd bands cannot: a realistically paced stream, judged at a
+// realistic band, through the real render path. Deltas arrive
+// ~50ms apart — 12 bytes over 3 intervals ≈ 20 tok/s — and the
+// band brackets the rate with 3× margins both ways.
+func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	// ~20 tok/s paced; inside at 60, impossible at 5.
+	band := 60.0
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			BandDefault: band}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	jobIDs := make(chan string, 1)
+	go func() {
+		for {
+			m := n.recvMaybe(5 * time.Second)
+			if m == nil {
+				return
+			}
+			if job, ok := m.(*protocol.JobStart); ok {
+				jobIDs <- job.Job
+				for _, text := range []string{"abcd", "efgh", "ijkl", "mnop"} {
+					n.send(&protocol.StreamDelta{Job: job.Job, Text: text})
+					time.Sleep(50 * time.Millisecond)
+				}
+				n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
+			}
+		}
+	}()
+
+	body := chatBody("m-q4", "hi", true)
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+
+	job := <-jobIDs
+	row := waitMetered(t, led, job)
+	if row.Sharpened {
+		t.Fatalf("a ~20 tok/s stream was voided at a 60 tok/s band — the paced rate is inside")
+	}
+	es := waitEntries(t, led, 1)
+	if es[0].Voided {
+		t.Fatal("the paced stream's credit was voided")
+	}
+	if bal, err := led.Balance("op"); err != nil || bal != groatsFor(row.Prompt+row.Output, 250) {
+		t.Fatalf("op earned %d (err %v), want the paced job's groats", bal, err)
+	}
+}
+
+// TestSelfDealtVerdictKeepsNetZero pins the self-dealt + sharpened
+// case: a void denies an earner, and a self-dealt entry has none —
+// the verdict lands on the row (sharpened, recorded per node), the
+// entry posts unvoided, and #35's net-zero stands.
+func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
+	led := openTestLedger(t)
+	// n_a belongs to dev, the requester: whatever it earns, it
+	// earns from itself.
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "dev"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+			BandDefault: 1e-6}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-q4", "hi", true)
+	jobs := serveEvents(n, []string{"hello", " guild"}, protocol.UsageReport{}, "stop")
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+
+	select {
+	case job := <-jobs:
+		row := waitMetered(t, led, job.Job)
+		if !row.Sharpened {
+			t.Fatal("the row does not carry the verdict — it is recorded per node whatever the entry does")
+		}
+		es := waitEntries(t, led, 1)
+		if es[0].Voided {
+			t.Fatal("a self-dealt entry was voided — there is no earner to deny")
+		}
+		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+			t.Fatalf("dev balance %d (err %v), want 0 — #35's net-zero stands under the verdict", bal, err)
+		}
+		bals, err := led.ReplayBalances()
+		if err != nil {
+			t.Fatalf("replay: %v", err)
+		}
+		var sum int64
+		for _, v := range bals {
+			sum += v
+		}
+		if sum != 0 {
+			t.Fatalf("balances sum to %d, want 0 — no burn without an earner", sum)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+	}
+}
