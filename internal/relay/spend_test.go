@@ -49,17 +49,33 @@ func waitEntries(t *testing.T, s *ledger.Store, n int) []ledger.Entry {
 }
 
 // wantSpendEntry pins one spend entry's whole shape.
-func wantSpendEntry(t *testing.T, e ledger.Entry, debit, credit, job, node, model string, groats int64) {
+func wantSpendEntry(
+	t *testing.T,
+	e ledger.Entry,
+	debit, credit, job, node, model string,
+	groats int64,
+) {
 	t.Helper()
 	if e.Debit != debit || e.Credit != credit || e.Kind != "spend" ||
 		e.Job != job || e.Node != node || e.Model != model || e.Groats != groats {
-		t.Fatalf("entry = %+v, want spend %s → %s, %d groats, job %s on %s (%s)",
-			e, debit, credit, groats, job, node, model)
+		t.Fatalf(
+			"entry = %+v, want spend %s → %s, %d groats, job %s on %s (%s)",
+			e,
+			debit,
+			credit,
+			groats,
+			job,
+			node,
+			model,
+		)
 	}
 }
 
 // errorEnvelope decodes one OpenAI error body.
-func errorEnvelope(t *testing.T, resp *http.Response) (message, typ, code string) {
+func errorEnvelope(
+	t *testing.T,
+	resp *http.Response,
+) (message, typ, code string) {
 	t.Helper()
 	var e struct {
 		Error struct {
@@ -82,7 +98,11 @@ func TestFloorRejectsBeforeDispatch(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: 0, MaxTokens: 500}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: 0,
+			MaxTokens:    500,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -97,9 +117,17 @@ func TestFloorRejectsBeforeDispatch(t *testing.T) {
 	}
 	msg, typ, code := errorEnvelope(t, resp)
 	if code != "below_floor" || typ != "insufficient_quota" {
-		t.Fatalf("envelope = %q/%q, want code below_floor, type insufficient_quota", code, typ)
+		t.Fatalf(
+			"envelope = %q/%q, want code below_floor, type insufficient_quota",
+			code,
+			typ,
+		)
 	}
-	for _, want := range []string{"balance 0 groats", "m-q4", "floor of 0 groats"} {
+	for _, want := range []string{
+		"balance 0 groats",
+		"m-q4",
+		"floor of 0 groats",
+	} {
 		if !strings.Contains(msg, want) {
 			t.Fatalf("message %q does not name %q", msg, want)
 		}
@@ -128,12 +156,21 @@ func TestAbsentMaxTokensPricedAtDefault(t *testing.T) {
 		// 4,000-token budget at 1 grot per K: an absent cap prices
 		// at 4 groats; a member at floor −3 passes only with a cap
 		// small enough to price at 1.
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -3, MaxTokens: 4000}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -3,
+			MaxTokens:    4000,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false, `"max_tokens":1000`))
 	if resp.StatusCode != http.StatusOK {
@@ -148,7 +185,11 @@ func TestAbsentMaxTokensPricedAtDefault(t *testing.T) {
 
 	resp = postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("uncapped request: status %d, want 402 — an absent cap prices at the default, not zero", resp.StatusCode)
+		t.Fatalf(
+			"uncapped request: status %d, want 402 — an absent cap prices at the "+
+				"default, not zero",
+			resp.StatusCode,
+		)
 	}
 }
 
@@ -161,16 +202,28 @@ func TestFloorRowOverridesConfigDefault(t *testing.T) {
 		cfg.Ledger = led
 		// Estimate 3 groats (3,000-token budget at 1 per K): above
 		// a default floor of −10, below a floors row of −2.
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -10, MaxTokens: 3000}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -10,
+			MaxTokens:    3000,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d, want 200 — the config default floor admits the request", resp.StatusCode)
+		t.Fatalf(
+			"status %d, want 200 — the config default floor admits the request",
+			resp.StatusCode,
+		)
 	}
 	select {
 	case <-jobs:
@@ -183,7 +236,10 @@ func TestFloorRowOverridesConfigDefault(t *testing.T) {
 	}
 	resp = postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("status %d, want 402 — the floors row tightens past the estimate", resp.StatusCode)
+		t.Fatalf(
+			"status %d, want 402 — the floors row tightens past the estimate",
+			resp.StatusCode,
+		)
 	}
 }
 
@@ -200,14 +256,23 @@ func TestSpendPostsDoubleEntry(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -100, MaxTokens: 2048}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    2048,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-q4", "hi", true)
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
@@ -221,15 +286,28 @@ func TestSpendPostsDoubleEntry(t *testing.T) {
 		row := waitMetered(t, led, job.Job)
 		es := waitEntries(t, led, 1)
 		if len(es) != 1 {
-			t.Fatalf("journal holds %d entries, want exactly one — the entry is never updated", len(es))
+			t.Fatalf(
+				"journal holds %d entries, want exactly one — the entry is never updated",
+				len(es),
+			)
 		}
 		want := groatsFor(row.Prompt+row.Output, 1)
 		wantSpendEntry(t, es[0], "dev", "op", job.Job, "n_a", "m-q4", want)
 		if bal, err := led.Balance("dev"); err != nil || bal != -want {
-			t.Fatalf("dev balance %d (err %v), want −%d — spending goes negative", bal, err, want)
+			t.Fatalf(
+				"dev balance %d (err %v), want −%d — spending goes negative",
+				bal,
+				err,
+				want,
+			)
 		}
 		if bal, err := led.Balance("op"); err != nil || bal != want {
-			t.Fatalf("op balance %d (err %v), want %d — the counterparty earns it back", bal, err, want)
+			t.Fatalf(
+				"op balance %d (err %v), want %d — the counterparty earns it back",
+				bal,
+				err,
+				want,
+			)
 		}
 		bals, err := led.ReplayBalances()
 		if err != nil {
@@ -240,7 +318,10 @@ func TestSpendPostsDoubleEntry(t *testing.T) {
 			sum += v
 		}
 		if sum != 0 {
-			t.Fatalf("balances sum to %d after one entry, want 0 — the schema's invariant", sum)
+			t.Fatalf(
+				"balances sum to %d after one entry, want 0 — the schema's invariant",
+				sum,
+			)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
@@ -255,14 +336,23 @@ func TestUnboundNodeSelfDeals(t *testing.T) {
 	// No Identity on the config: n_a has no binding.
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -100, MaxTokens: 2048}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    2048,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-q4", "hi", true)
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
@@ -278,7 +368,11 @@ func TestUnboundNodeSelfDeals(t *testing.T) {
 		want := groatsFor(row.Prompt+row.Output, 1)
 		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "n_a", "m-q4", want)
 		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
-			t.Fatalf("balance %d (err %v), want 0 — a self-dealt entry moves nothing", bal, err)
+			t.Fatalf(
+				"balance %d (err %v), want 0 — a self-dealt entry moves nothing",
+				bal,
+				err,
+			)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
@@ -292,7 +386,11 @@ func TestStreamErrorPostsSpend(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -318,7 +416,10 @@ func TestStreamErrorPostsSpend(t *testing.T) {
 	body := chatBody("m-q4", "hi", true)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d — the stream opened before the error, so SSE carries it", resp.StatusCode)
+		t.Fatalf(
+			"status %d — the stream opened before the error, so SSE carries it",
+			resp.StatusCode,
+		)
 	}
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 		t.Fatalf("drain SSE: %v", err)
@@ -338,7 +439,11 @@ func TestClientGonePostsSpend(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -418,7 +523,11 @@ func TestGateIsNotALock(t *testing.T) {
 		// Estimate 3 groats (12-token budget at 250 per K), floor
 		// −3: each request alone passes at balance 0; two served
 		// jobs bill 3 each and land the balance at −6.
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -3, MaxTokens: 12}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -3,
+			MaxTokens:    12,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -438,7 +547,9 @@ func TestGateIsNotALock(t *testing.T) {
 				// hang.
 				if !answered {
 					for _, id := range jobs {
-						n.send(&protocol.StreamDone{Job: id, FinishReason: "stop"})
+						n.send(
+							&protocol.StreamDone{Job: id, FinishReason: "stop"},
+						)
 					}
 				}
 				return
@@ -482,19 +593,31 @@ func TestGateIsNotALock(t *testing.T) {
 	close(statuses)
 	for st := range statuses {
 		if st != http.StatusOK {
-			t.Fatalf("a gated request was answered %d — both checks ran before either debit landed", st)
+			t.Fatalf(
+				"a gated request was answered %d — both checks ran before either debit "+
+					"landed",
+				st,
+			)
 		}
 	}
 
 	waitEntries(t, led, 2)
 	if bal, err := led.Balance("dev"); err != nil || bal != -6 {
-		t.Fatalf("balance %d (err %v), want −6 — below the floor: the post never refuses", bal, err)
+		t.Fatalf(
+			"balance %d (err %v), want −6 — below the floor: the post never refuses",
+			bal,
+			err,
+		)
 	}
 
 	// The gate holds for whoever comes next: −6 − 3 < −3.
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("status %d, want 402 — the request after the below-floor debit is the one rejected", resp.StatusCode)
+		t.Fatalf(
+			"status %d, want 402 — the request after the below-floor debit is the "+
+				"one rejected",
+			resp.StatusCode,
+		)
 	}
 }
 
@@ -506,7 +629,11 @@ func TestEstimateOverflowClampsToCeiling(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -100, MaxTokens: 2048}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    2048,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -515,7 +642,11 @@ func TestEstimateOverflowClampsToCeiling(t *testing.T) {
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false,
 		`"max_tokens":9223372036854775807`))
 	if resp.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("status %d, want 402 — an unpriceable worst case rejects, it does not wrap through", resp.StatusCode)
+		t.Fatalf(
+			"status %d, want 402 — an unpriceable worst case rejects, it does not "+
+				"wrap through",
+			resp.StatusCode,
+		)
 	}
 	if m := n.recvMaybe(200 * time.Millisecond); m != nil {
 		t.Fatalf("node saw %T after a 402 — no dispatch below the floor", m)
@@ -534,16 +665,28 @@ func TestFloorBoundaryEqualityPasses(t *testing.T) {
 		cfg.Ledger = led
 		// Estimate 3 groats (3,000-token budget at 1 per K); the
 		// floor is −3: 0 − 3 = −3 exactly, admitted.
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -3, MaxTokens: 3000}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -3,
+			MaxTokens:    3000,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d, want 200 — balance minus estimate at exactly the floor passes", resp.StatusCode)
+		t.Fatalf(
+			"status %d, want 200 — balance minus estimate at exactly the floor passes",
+			resp.StatusCode,
+		)
 	}
 	select {
 	case <-jobs:
@@ -577,12 +720,28 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 		cfg.Identity = idm
 		cfg.AssuranceFloor = protocol.AssuranceChallengeVerified
 		cfg.Challenges = verdicts
-		cfg.Billing = &relay.Billing{Catalog: cat, FloorDefault: -100, MaxTokens: 2048}
+		cfg.Billing = &relay.Billing{
+			Catalog:      cat,
+			FloorDefault: -100,
+			MaxTokens:    2048,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	advertiseRung(t, h, n, protocol.NodeStateActive, protocol.AssuranceDeclared, "")
+	advertiseRung(
+		t,
+		h,
+		n,
+		protocol.NodeStateActive,
+		protocol.AssuranceDeclared,
+		"",
+	)
 	waitActive(t, h, "n_a")
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 
 	// The mint routes the declared slot at the challenge rung; the
 	// spend bills the override.
@@ -598,7 +757,11 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 	es := waitEntries(t, led, 1)
 	wantChallenge := (row.Prompt*3 + row.Output*6 + 999) / 1000
 	if es[0].Groats != wantChallenge {
-		t.Fatalf("minted spend = %d groats, want %d at the challenge override", es[0].Groats, wantChallenge)
+		t.Fatalf(
+			"minted spend = %d groats, want %d at the challenge override",
+			es[0].Groats,
+			wantChallenge,
+		)
 	}
 
 	// The override drops off the Book of Rates; the same request

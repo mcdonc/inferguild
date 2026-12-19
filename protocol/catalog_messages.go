@@ -1,0 +1,154 @@
+package protocol
+
+// CatalogUpdate is the guildhall's full Book-of-Rates snapshot, sent
+// on connect and on every change (§4 — catalogs are small). The
+// beadle MUST verify the signature and every file hash before loading
+// (verification itself is a later subissue; here signature is an
+// opaque string, e.g. "ed25519:...").
+type CatalogUpdate struct {
+	Envelope
+	CatalogVersion int     `json:"catalog_version"`
+	Signature      string  `json:"signature"`
+	Catalog        Catalog `json:"catalog"`
+}
+
+// Catalog is the signed model list.
+type Catalog struct {
+	Models []ModelEntry `json:"models"`
+}
+
+// Container formats an ArtifactSet may name (§4). GGUF is the
+// single-file container llama.cpp loads. Rad is the Radiance
+// swap-on-demand engine's container — also one file per model.
+// Safetensors is vLLM's weights format: an index plus the shards it
+// names, hashed as one set because the engine loads them as one
+// set (#89 — the attached-node containers the ladder's hash rung
+// can reach).
+const (
+	ContainerGGUF        = "gguf"
+	ContainerRad         = "rad"
+	ContainerSafetensors = "safetensors"
+)
+
+// ModelEntry is one catalog model. TierMin is a performance class
+// (VRAM band + expected tok/s band), not a vendor name.
+// EngineBuildMin is the llama.cpp build that first supports this
+// architecture and quant; see §4 for both compatibility rules.
+// Artifacts carries the attached-node containers (#89): the same
+// model identity as Files, in the formats the members' own engines
+// load — an entry is identity-level, one id naming every container
+// the guild stands behind for that model. Absent on an entry that
+// blesses the guild-built container only.
+type ModelEntry struct {
+	ID             string         `json:"id"`
+	Quant          string         `json:"quant"`
+	Context        int            `json:"context"`
+	Price          Price          `json:"price"`
+	TierMin        string         `json:"tier_min"`
+	EngineBuildMin int            `json:"engine_build_min"`
+	Files          []ModelFile    `json:"files"`
+	Artifacts      []ArtifactSet  `json:"artifacts,omitempty"`
+	Rates          *EntryRates    `json:"rates,omitempty"`
+	Challenge      *ChallengeSpec `json:"challenge,omitempty"`
+}
+
+// EntryRates is the per-rung pricing (#92): what a slot bills at
+// when its assurance rung is the named one. The entry's base Price
+// is the declared rung's rate; an override here serves a stronger
+// rung — the challenge-verified capture earned the guild's verdict,
+// the hash-verified bytes carried the manifest's digest, and the
+// guild may price the stronger guarantee differently. An absent
+// override serves the base Price, so a founder prices per rung
+// only where the guild's policy says the rung is worth a different
+// number. Published to nodes and clients with the rest of the
+// entry — pricing is the public contract.
+type EntryRates struct {
+	Challenge *Price `json:"challenge,omitempty"`
+	Hash      *Price `json:"hash,omitempty"`
+}
+
+// Override returns the rung's rate override: the price the entry
+// carries for the named assurance rung, ok false when it carries
+// none — the base Price serves that rung. Declared never
+// overrides: the base price is declared's rate. One lookup for
+// every reader of the per-rung pricing (#92).
+func (r *EntryRates) Override(rung string) (Price, bool) {
+	if r == nil {
+		return Price{}, false
+	}
+	switch rung {
+	case AssuranceChallengeVerified:
+		if r.Challenge != nil {
+			return *r.Challenge, true
+		}
+	case AssuranceHashVerified:
+		if r.Hash != nil {
+			return *r.Hash, true
+		}
+	}
+	return Price{}, false
+}
+
+// ChallengeSpec is the challenge rung's behavioral reference (#92):
+// what the true model answers, per probe id of the guild's signed
+// probe file (#90), judged within the tolerance band its quant
+// class pins (catalog.BandOf). A canary reference names the
+// expected completion text; a logprob reference names one logprob
+// per generated token, in generation order — the values compare
+// positionally, because token spellings drift across engines
+// (llama.cpp and vLLM detokenize differently) while the logprob
+// profile is the model's own voice.
+//
+// This is guildhall-side material: the guildhall's publish path
+// strips it from the signed catalog, because a node holding the
+// answers could special-case the probes — and a proxy that knows
+// the expected capture wins the ladder's game without ever
+// running the model. What ships is the probes (#90's dispatch) and
+// the verdict; what never ships is the answer key.
+type ChallengeSpec struct {
+	References []ChallengeReference `json:"references"`
+}
+
+// ChallengeReference is one probe's answer key: the probe id it
+// belongs to, and exactly one evidence kind — the canary's
+// expected text, or the logprob profile's expected values.
+type ChallengeReference struct {
+	Probe    string    `json:"probe"`
+	Canary   string    `json:"canary,omitempty"`
+	Logprobs []float64 `json:"logprobs,omitempty"`
+}
+
+// ArtifactSet is one attached-node container's manifest (#89): the
+// format, and the content-addressed files that make the artifact up
+// — one container file for gguf and rad, the index plus its shards
+// for safetensors. The set is the hash rung's contract for an
+// attached engine: a member declares which container their engine
+// loads and where it lies on disk, and the beadle hashes the set in
+// place against these lines. Set files carry no URL obligation —
+// the beadle never fetches an attached set (the engine already
+// holds the weights, and fetched bytes would vouch for weights the
+// engine never loaded); the canonical source is the member's
+// declaration, not the guild's transport.
+type ArtifactSet struct {
+	Format string      `json:"format"`
+	Files  []ModelFile `json:"files"`
+}
+
+// Price is the manifest's price in integer groats per thousand
+// tokens — the ledger's unit, one grot being the smallest move a
+// balance can make — in and out halves (the in half prices the
+// prompt, the out half the completion). §4's original example
+// carried fractional numbers that predate the groats; the integers
+// are the reconciliation, the field names unchanged.
+type Price struct {
+	InPer1k  int64 `json:"in_per_1k"`
+	OutPer1k int64 `json:"out_per_1k"`
+}
+
+// ModelFile is one weights shard, content-addressed.
+type ModelFile struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+	Bytes  int64  `json:"bytes"`
+	URL    string `json:"url"`
+}

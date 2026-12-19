@@ -152,10 +152,11 @@ type Config struct {
 	// four bytes, an honestly labeled approximation).
 	Count Counter
 
-	MaxAttempts int              // dispatch attempts per request; default 2
-	JobTimeout  time.Duration    // wall-clock bound per dispatched job; default DefaultJobTimeout
-	Now         func() time.Time // clock; default time.Now
-	Log         *slog.Logger     // default: discard (main installs one)
+	MaxAttempts int // dispatch attempts per request; default 2
+	// wall-clock bound per dispatched job; default DefaultJobTimeout
+	JobTimeout time.Duration
+	Now        func() time.Time // clock; default time.Now
+	Log        *slog.Logger     // default: discard (main installs one)
 }
 
 // Relay is the endpoint. New wires it to the hub (frame and
@@ -166,13 +167,15 @@ type Relay struct {
 	led *ledger.Store
 	log *slog.Logger
 
-	seq atomic.Int64 // message ids, job ids, response ids — one counter, distinct prefixes
+	// message ids, job ids, response ids — one counter, distinct prefixes
+	seq atomic.Int64
 
 	mu   sync.Mutex
 	jobs map[string]*job   // job id → in-flight job
 	pins map[pinKey]string // member+model → pinned node id (#46); guarded by mu
 
-	adm *admission // measured decode rates per node+model — the admission gate's feed (#62)
+	// measured decode rates per node+model — the admission gate's feed (#62)
+	adm *admission
 }
 
 // New builds a Relay and attaches it to the hub: node frames route
@@ -221,8 +224,13 @@ func New(cfg Config) *Relay {
 func (r *Relay) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
-			writeHTTPError(w, http.StatusMethodNotAllowed, "invalid_request_error",
-				"method_not_allowed", "POST /v1/chat/completions only")
+			writeHTTPError(
+				w,
+				http.StatusMethodNotAllowed,
+				"invalid_request_error",
+				"method_not_allowed",
+				"POST /v1/chat/completions only",
+			)
 			return
 		}
 		r.serveChat(w, req)
@@ -238,7 +246,10 @@ func (r *Relay) Handler() http.Handler {
 // check) and before the body is read or the router consulted. The
 // /node route never passes through here: node tokens (#20) are a
 // different credential for a different surface.
-func (r *Relay) authMember(w http.ResponseWriter, req *http.Request) (string, bool) {
+func (r *Relay) authMember(
+	w http.ResponseWriter,
+	req *http.Request,
+) (string, bool) {
 	member, ok := r.cfg.Identify(req)
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
@@ -278,10 +289,20 @@ func (j *job) kill(reason string) {
 // register books a job before dispatch, so a node that answers
 // instantly finds its listener. rung is the routed slot's effective
 // rung — the spend bills at that rung's rate (#92).
-func (r *Relay) register(id, nodeID, member, model, rung string, m *meter) *job {
-	j := &job{id: id, nodeID: nodeID, member: member, model: model, rung: rung, meter: m,
-		ch:   make(chan protocol.Message, eventBuffer),
-		dead: make(chan struct{})}
+func (r *Relay) register(
+	id, nodeID, member, model, rung string,
+	m *meter,
+) *job {
+	j := &job{
+		id:     id,
+		nodeID: nodeID,
+		member: member,
+		model:  model,
+		rung:   rung,
+		meter:  m,
+		ch:     make(chan protocol.Message, eventBuffer),
+		dead:   make(chan struct{}),
+	}
 	r.mu.Lock()
 	r.jobs[id] = j
 	r.mu.Unlock()
@@ -456,9 +477,27 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		}
 
 		jobID := r.nextID("j_")
-		j := r.register(jobID, nodeID, member, model, rung, newMeter(r.cfg.Count, prompt, r.cfg.Now))
-		r.log.Info("chat job dispatched",
-			"job", jobID, "node", nodeID, "model", model, "member", member, "assurance", rung)
+		j := r.register(
+			jobID,
+			nodeID,
+			member,
+			model,
+			rung,
+			newMeter(r.cfg.Count, prompt, r.cfg.Now),
+		)
+		r.log.Info(
+			"chat job dispatched",
+			"job",
+			jobID,
+			"node",
+			nodeID,
+			"model",
+			model,
+			"member",
+			member,
+			"assurance",
+			rung,
+		)
 		err := r.hub.Send(nodeID, &protocol.JobStart{
 			Envelope: protocol.Envelope{
 				V: protocol.Version, Type: protocol.TypeJobStart,
@@ -474,7 +513,15 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 			// between snapshot and send. Same remedy as a reject.
 			r.unregister(j)
 			reroute(nodeID)
-			r.log.Warn("dispatch failed", "job", jobID, "node", nodeID, "err", err)
+			r.log.Warn(
+				"dispatch failed",
+				"job",
+				jobID,
+				"node",
+				nodeID,
+				"err",
+				err,
+			)
 			continue
 		}
 
@@ -486,14 +533,26 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 			}
 			return
 		}
-		if out := r.renderBuffered(req.Context(), w, j, respID, created, model); out == outcomeReject {
+		if out := r.renderBuffered(
+			req.Context(),
+			w,
+			j,
+			respID,
+			created,
+			model,
+		); out == outcomeReject {
 			reroute(nodeID)
 			continue
 		}
 		return
 	}
-	writeHTTPError(w, http.StatusServiceUnavailable, "server_error", "overloaded",
-		"no node could take the job")
+	writeHTTPError(
+		w,
+		http.StatusServiceUnavailable,
+		"server_error",
+		"overloaded",
+		"no node could take the job",
+	)
 }
 
 // requestAssuranceFloor resolves one request's dispatch floor (#84):
@@ -502,17 +561,29 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 // policy for their own request, never loosen it. ok false writes the
 // 400: an unknown word is a client error, and the reply names the
 // rungs a correct client sends.
-func (r *Relay) requestAssuranceFloor(w http.ResponseWriter, req *http.Request) (string, bool) {
+func (r *Relay) requestAssuranceFloor(
+	w http.ResponseWriter,
+	req *http.Request,
+) (string, bool) {
 	asked := req.Header.Get(HeaderAssuranceMin)
 	if asked == "" {
 		return r.cfg.AssuranceFloor, true
 	}
 	if protocol.AssuranceRank(asked) < 0 {
-		writeHTTPError(w, http.StatusBadRequest, "invalid_request_error",
-			"bad_request", HeaderAssuranceMin+" must be declared, challenge-verified, or hash-verified")
+		writeHTTPError(
+			w,
+			http.StatusBadRequest,
+			"invalid_request_error",
+			"bad_request",
+			HeaderAssuranceMin+" must be declared, challenge-verified, or hash-verified",
+		)
 		return "", false
 	}
-	if protocol.AssuranceRank(asked) > protocol.AssuranceRank(r.cfg.AssuranceFloor) {
+	if protocol.AssuranceRank(
+		asked,
+	) > protocol.AssuranceRank(
+		r.cfg.AssuranceFloor,
+	) {
 		return asked, true
 	}
 	return r.cfg.AssuranceFloor, true
@@ -521,13 +592,21 @@ func (r *Relay) requestAssuranceFloor(w http.ResponseWriter, req *http.Request) 
 // readBody reads the request body within the frame-budget bound.
 // Only an over-budget body is 413; any other read error (a client
 // that vanished mid-upload) is a plain bad request.
-func (r *Relay) readBody(w http.ResponseWriter, req *http.Request) ([]byte, bool) {
+func (r *Relay) readBody(
+	w http.ResponseWriter,
+	req *http.Request,
+) ([]byte, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxRequestBody))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeHTTPError(w, http.StatusRequestEntityTooLarge, "invalid_request_error",
-				"request_too_large", "request body exceeds the relay budget")
+			writeHTTPError(
+				w,
+				http.StatusRequestEntityTooLarge,
+				"invalid_request_error",
+				"request_too_large",
+				"request body exceeds the relay budget",
+			)
 			return nil, false
 		}
 		writeHTTPError(w, http.StatusBadRequest, "invalid_request_error",
@@ -541,7 +620,10 @@ func (r *Relay) readBody(w http.ResponseWriter, req *http.Request) ([]byte, bool
 // the gateway before dispatch — protocol.ChatRequest carries it
 // deliberately not), the messages, and the whole body through
 // ChatRequest's preserving decode so unknown fields survive.
-func parseChatRequest(w http.ResponseWriter, body []byte) (protocol.ChatRequest, string, bool) {
+func parseChatRequest(
+	w http.ResponseWriter,
+	body []byte,
+) (protocol.ChatRequest, string, bool) {
 	var head struct {
 		Model string `json:"model"`
 	}

@@ -29,11 +29,15 @@ import (
 // of it faked. The weights are bytes that hash fast; the machinery
 // is the point, not the model.
 type catalogLoop struct {
-	Store   *verify.Store
-	Hub     hub.Catalog   // hub.Config.Catalog: the signed snapshot, republished on change by the hub itself
-	Rates   relay.Catalog // the relay's seams over the same snapshot (#42 pricing, #44 attestation)
-	Weights string        // the local file the external-engine lane hashes in place of a download
-	Digest  string        // the manifest digest the verified advertisement carries
+	Store *verify.Store
+	// hub.Config.Catalog: the signed snapshot, republished on change by the hub
+	// itself
+	Hub hub.Catalog
+	// the relay's seams over the same snapshot (#42 pricing, #44 attestation)
+	Rates relay.Catalog
+	// the local file the external-engine lane hashes in place of a download
+	Weights string
+	Digest  string // the manifest digest the verified advertisement carries
 }
 
 // staticHubCatalog is the hub-side catalog service stand-in: one
@@ -48,7 +52,9 @@ func (c staticHubCatalog) Snapshot() (int, protocol.Catalog, string) {
 
 // Pricing answers the billing seam: the entry's halves at its
 // tier's ceiling.
-func (c staticHubCatalog) Pricing(model string) (protocol.Price, float64, bool) {
+func (c staticHubCatalog) Pricing(
+	model string,
+) (protocol.Price, float64, bool) {
 	for i := range c.signed.Catalog.Models {
 		if c.signed.Catalog.Models[i].ID != model {
 			continue
@@ -122,7 +128,9 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 
 	dir := t.TempDir()
 	weights := filepath.Join(dir, modelID+".gguf")
-	weightsBytes := []byte("e2e weights — the hash is the verdict, not the bytes")
+	weightsBytes := []byte(
+		"e2e weights — the hash is the verdict, not the bytes",
+	)
 	if err := os.WriteFile(weights, weightsBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +145,11 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 		t.Fatal(err)
 	}
 	pubPath := filepath.Join(dir, "guild.pub")
-	if err := os.WriteFile(pubPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), 0o644); err != nil {
+	if err := os.WriteFile(
+		pubPath,
+		pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,7 +166,10 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 			URL:    "https://guildhall.example/w/" + modelID + ".gguf",
 		}},
 	}
-	signed, err := catalog.Sign(catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}}, priv)
+	signed, err := catalog.Sign(
+		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
+		priv,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +185,11 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 	}
 	// SetCatalog enqueues; the worker's pass lands the verification.
 	passes := store.Passes()
-	if err := store.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err != nil {
+	if err := store.SetCatalog(
+		signed.Version,
+		signed.Catalog,
+		signed.Signature,
+	); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -182,5 +201,11 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 	if !ok {
 		t.Fatal("the fixture catalog did not verify its model")
 	}
-	return &catalogLoop{Store: store, Hub: staticHubCatalog{signed}, Rates: staticHubCatalog{signed}, Weights: weights, Digest: digest}
+	return &catalogLoop{
+		Store:   store,
+		Hub:     staticHubCatalog{signed},
+		Rates:   staticHubCatalog{signed},
+		Weights: weights,
+		Digest:  digest,
+	}
 }

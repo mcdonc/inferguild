@@ -129,7 +129,10 @@ func (a *admission) record(nodeID, model string, toks int64, secs float64) {
 // and token count feed the refusal's log line — the operator's clue
 // lives in the guildhall's log, because the client sees only the
 // honest model_not_found.
-func (a *admission) gated(nodeID, model string, floor float64) (rate float64, samples int, toks int64, slow bool) {
+func (a *admission) gated(
+	nodeID, model string,
+	floor float64,
+) (rate float64, samples int, toks int64, slow bool) {
 	if floor <= 0 {
 		// A floor at or below zero judges nothing, the defensive
 		// zero — the ceiling's own posture on the other end of the

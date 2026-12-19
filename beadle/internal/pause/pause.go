@@ -139,7 +139,11 @@ func (a *Authority) AutoResume() bool {
 // poke lands before the effects start: the advertisement flips
 // immediately (§1.3's on-change half), ahead of the bounded drain
 // the effects run.
-func (a *Authority) transition(to Kind, reason string, gate func(from Kind) bool) bool {
+func (a *Authority) transition(
+	to Kind,
+	reason string,
+	gate func(from Kind) bool,
+) bool {
 	a.transMu.Lock()
 	defer a.transMu.Unlock()
 
@@ -174,8 +178,11 @@ func (a *Authority) logPause(from, to Kind, reason string) {
 	case to == KindActive:
 		a.log.Info("serving resumed", "was", from.String())
 	case from == KindActive && to == KindManual:
-		a.log.Error("serving paused — member command; sticky until beadle resume",
-			"reason", reason)
+		a.log.Error(
+			"serving paused — member command; sticky until beadle resume",
+			"reason",
+			reason,
+		)
 	case from == KindActive && to == KindAuto:
 		a.log.Error("serving paused — local load has the GPU",
 			"reason", reason)

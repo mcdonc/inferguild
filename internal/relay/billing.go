@@ -77,10 +77,13 @@ type Catalog interface {
 // the Config: no floor check and no journal posting — #33's
 // metering behavior, unchanged.
 type Billing struct {
-	Rates        map[string]int64 // groats per 1,000 tokens, per model; an explicit entry wins, 0 included
-	RateDefault  int64            // groats per 1,000 tokens when the model has no rate entry
-	FloorDefault int64            // groats, ≤ 0, when the member has no floors row
-	MaxTokens    int64            // worst-case tokens when the request omits max_tokens
+	// groats per 1,000 tokens, per model; an explicit entry wins, 0 included
+	Rates map[string]int64
+	// groats per 1,000 tokens when the model has no rate entry
+	RateDefault  int64
+	FloorDefault int64 // groats, ≤ 0, when the member has no floors row
+	// worst-case tokens when the request omits max_tokens
+	MaxTokens int64
 
 	// Bands is #36's plausibility seam: per-model ceilings in
 	// delivered tokens per second. An answer whose measured rate
@@ -156,7 +159,10 @@ func (b *Billing) worst(model string) protocol.Price {
 		return p
 	}
 	out := p
-	for _, rung := range []string{protocol.AssuranceChallengeVerified, protocol.AssuranceHashVerified} {
+	for _, rung := range []string{
+		protocol.AssuranceChallengeVerified,
+		protocol.AssuranceHashVerified,
+	} {
 		if r, ok := b.Catalog.Rate(model, rung); ok {
 			if r.InPer1k > out.InPer1k {
 				out.InPer1k = r.InPer1k
@@ -252,7 +258,11 @@ func (b *Billing) estimate(model string, req protocol.ChatRequest) int64 {
 // row is gated at the config default; a balance that cannot be
 // read fails open and loud in the log — the metering insert's own
 // posture, so one broken store does not half-close the gateway.
-func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq protocol.ChatRequest) bool {
+func (r *Relay) preflight(
+	w http.ResponseWriter,
+	member, model string,
+	creq protocol.ChatRequest,
+) bool {
 	if r.led == nil || r.cfg.Billing == nil {
 		return true
 	}
@@ -282,9 +292,21 @@ func (r *Relay) preflight(w http.ResponseWriter, member, model string, creq prot
 		if est == math.MaxInt64 {
 			worst = "an unpriceable worst case"
 		}
-		writeHTTPError(w, http.StatusPaymentRequired, "insufficient_quota", "below_floor",
-			fmt.Sprintf("member %s: balance %d groats minus %s for model %s is below your floor of %d groats",
-				member, bal, worst, model, floor))
+		writeHTTPError(
+			w,
+			http.StatusPaymentRequired,
+			"insufficient_quota",
+			"below_floor",
+			fmt.Sprintf(
+				"member %s: balance %d groats minus %s for model %s is below your "+
+					"floor of %d groats",
+				member,
+				bal,
+				worst,
+				model,
+				floor,
+			),
+		)
 		return false
 	}
 	return true

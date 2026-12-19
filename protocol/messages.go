@@ -252,10 +252,12 @@ type LinkGranted struct {
 // message alone.
 type Capacity struct {
 	Envelope
-	State  string             `json:"state"` // NodeStateActive | NodeStatePaused | NodeStateDraining | NodeStateUnhealthy
-	GPU    GPUReport          `json:"gpu"`
-	Engine EngineReport       `json:"engine"`
-	Bench  map[string]float64 `json:"bench"` // "<model>_tok_s" → measured self-benchmark
+	// NodeStateActive | NodeStatePaused | NodeStateDraining | NodeStateUnhealthy
+	State  string       `json:"state"`
+	GPU    GPUReport    `json:"gpu"`
+	Engine EngineReport `json:"engine"`
+	// "<model>_tok_s" → measured self-benchmark
+	Bench  map[string]float64 `json:"bench"`
 	Models []ModelSlot        `json:"models"`
 	Queue  QueueReport        `json:"queue"`
 	Tiers  []string           `json:"tiers"`
@@ -272,9 +274,11 @@ type Capacity struct {
 // the N−1 rule) decodes to the zero EngineReport, whose EffectiveMode
 // reads as guild-built: every beadle before attach mode was one.
 type EngineReport struct {
-	Family  string `json:"family,omitempty"`  // e.g. "llama.cpp", "vllm", "radiance"
+	// e.g. "llama.cpp", "vllm", "radiance"
+	Family  string `json:"family,omitempty"`
 	Version string `json:"version,omitempty"` // e.g. "b1234", "0.8.5"
-	Mode    string `json:"mode,omitempty"`    // EngineModeGuildBuilt | EngineModeAttached
+	// EngineModeGuildBuilt | EngineModeAttached
+	Mode string `json:"mode,omitempty"`
 }
 
 // EffectiveMode returns the mode a consumer should assume: the
@@ -296,9 +300,11 @@ func (e EngineReport) EffectiveMode() string {
 // omits the field (the wire's absent); EffectiveMemoryModel reads
 // that as discrete.
 type GPUReport struct {
-	Name        string `json:"name"`
-	Backend     string `json:"backend"`                // cpu | vulkan | cuda12 | metal | rocm
-	MemoryModel string `json:"memory_model,omitempty"` // MemoryModelDiscrete | MemoryModelUnified; absent = discrete
+	Name string `json:"name"`
+	// cpu | vulkan | cuda12 | metal | rocm
+	Backend string `json:"backend"`
+	// MemoryModelDiscrete | MemoryModelUnified; absent = discrete
+	MemoryModel string `json:"memory_model,omitempty"`
 	VRAMTotalMB int    `json:"vram_total_mb"`
 	VRAMFreeMB  int    `json:"vram_free_mb"`
 }
@@ -353,159 +359,6 @@ func (ms ModelSlot) EffectiveAssurance() string {
 // QueueReport is the node's own queue depth.
 type QueueReport struct {
 	Depth int `json:"depth"`
-}
-
-// CatalogUpdate is the guildhall's full Book-of-Rates snapshot, sent
-// on connect and on every change (§4 — catalogs are small). The
-// beadle MUST verify the signature and every file hash before loading
-// (verification itself is a later subissue; here signature is an
-// opaque string, e.g. "ed25519:...").
-type CatalogUpdate struct {
-	Envelope
-	CatalogVersion int     `json:"catalog_version"`
-	Signature      string  `json:"signature"`
-	Catalog        Catalog `json:"catalog"`
-}
-
-// Catalog is the signed model list.
-type Catalog struct {
-	Models []ModelEntry `json:"models"`
-}
-
-// Container formats an ArtifactSet may name (§4). GGUF is the
-// single-file container llama.cpp loads. Rad is the Radiance
-// swap-on-demand engine's container — also one file per model.
-// Safetensors is vLLM's weights format: an index plus the shards it
-// names, hashed as one set because the engine loads them as one
-// set (#89 — the attached-node containers the ladder's hash rung
-// can reach).
-const (
-	ContainerGGUF        = "gguf"
-	ContainerRad         = "rad"
-	ContainerSafetensors = "safetensors"
-)
-
-// ModelEntry is one catalog model. TierMin is a performance class
-// (VRAM band + expected tok/s band), not a vendor name.
-// EngineBuildMin is the llama.cpp build that first supports this
-// architecture and quant; see §4 for both compatibility rules.
-// Artifacts carries the attached-node containers (#89): the same
-// model identity as Files, in the formats the members' own engines
-// load — an entry is identity-level, one id naming every container
-// the guild stands behind for that model. Absent on an entry that
-// blesses the guild-built container only.
-type ModelEntry struct {
-	ID             string         `json:"id"`
-	Quant          string         `json:"quant"`
-	Context        int            `json:"context"`
-	Price          Price          `json:"price"`
-	TierMin        string         `json:"tier_min"`
-	EngineBuildMin int            `json:"engine_build_min"`
-	Files          []ModelFile    `json:"files"`
-	Artifacts      []ArtifactSet  `json:"artifacts,omitempty"`
-	Rates          *EntryRates    `json:"rates,omitempty"`
-	Challenge      *ChallengeSpec `json:"challenge,omitempty"`
-}
-
-// EntryRates is the per-rung pricing (#92): what a slot bills at
-// when its assurance rung is the named one. The entry's base Price
-// is the declared rung's rate; an override here serves a stronger
-// rung — the challenge-verified capture earned the guild's verdict,
-// the hash-verified bytes carried the manifest's digest, and the
-// guild may price the stronger guarantee differently. An absent
-// override serves the base Price, so a founder prices per rung
-// only where the guild's policy says the rung is worth a different
-// number. Published to nodes and clients with the rest of the
-// entry — pricing is the public contract.
-type EntryRates struct {
-	Challenge *Price `json:"challenge,omitempty"`
-	Hash      *Price `json:"hash,omitempty"`
-}
-
-// Override returns the rung's rate override: the price the entry
-// carries for the named assurance rung, ok false when it carries
-// none — the base Price serves that rung. Declared never
-// overrides: the base price is declared's rate. One lookup for
-// every reader of the per-rung pricing (#92).
-func (r *EntryRates) Override(rung string) (Price, bool) {
-	if r == nil {
-		return Price{}, false
-	}
-	switch rung {
-	case AssuranceChallengeVerified:
-		if r.Challenge != nil {
-			return *r.Challenge, true
-		}
-	case AssuranceHashVerified:
-		if r.Hash != nil {
-			return *r.Hash, true
-		}
-	}
-	return Price{}, false
-}
-
-// ChallengeSpec is the challenge rung's behavioral reference (#92):
-// what the true model answers, per probe id of the guild's signed
-// probe file (#90), judged within the tolerance band its quant
-// class pins (catalog.BandOf). A canary reference names the
-// expected completion text; a logprob reference names one logprob
-// per generated token, in generation order — the values compare
-// positionally, because token spellings drift across engines
-// (llama.cpp and vLLM detokenize differently) while the logprob
-// profile is the model's own voice.
-//
-// This is guildhall-side material: the guildhall's publish path
-// strips it from the signed catalog, because a node holding the
-// answers could special-case the probes — and a proxy that knows
-// the expected capture wins the ladder's game without ever
-// running the model. What ships is the probes (#90's dispatch) and
-// the verdict; what never ships is the answer key.
-type ChallengeSpec struct {
-	References []ChallengeReference `json:"references"`
-}
-
-// ChallengeReference is one probe's answer key: the probe id it
-// belongs to, and exactly one evidence kind — the canary's
-// expected text, or the logprob profile's expected values.
-type ChallengeReference struct {
-	Probe    string    `json:"probe"`
-	Canary   string    `json:"canary,omitempty"`
-	Logprobs []float64 `json:"logprobs,omitempty"`
-}
-
-// ArtifactSet is one attached-node container's manifest (#89): the
-// format, and the content-addressed files that make the artifact up
-// — one container file for gguf and rad, the index plus its shards
-// for safetensors. The set is the hash rung's contract for an
-// attached engine: a member declares which container their engine
-// loads and where it lies on disk, and the beadle hashes the set in
-// place against these lines. Set files carry no URL obligation —
-// the beadle never fetches an attached set (the engine already
-// holds the weights, and fetched bytes would vouch for weights the
-// engine never loaded); the canonical source is the member's
-// declaration, not the guild's transport.
-type ArtifactSet struct {
-	Format string      `json:"format"`
-	Files  []ModelFile `json:"files"`
-}
-
-// Price is the manifest's price in integer groats per thousand
-// tokens — the ledger's unit, one grot being the smallest move a
-// balance can make — in and out halves (the in half prices the
-// prompt, the out half the completion). §4's original example
-// carried fractional numbers that predate the groats; the integers
-// are the reconciliation, the field names unchanged.
-type Price struct {
-	InPer1k  int64 `json:"in_per_1k"`
-	OutPer1k int64 `json:"out_per_1k"`
-}
-
-// ModelFile is one weights shard, content-addressed.
-type ModelFile struct {
-	Name   string `json:"name"`
-	SHA256 string `json:"sha256"`
-	Bytes  int64  `json:"bytes"`
-	URL    string `json:"url"`
 }
 
 // JobStart routes one client request to a node (§5). Request is the
@@ -628,7 +481,10 @@ func (m ChatMessage) MarshalJSON() ([]byte, error) {
 // — encoding/json's own case-insensitive folding rule — so a key
 // that fills a known field never survives into the unknown set and
 // cannot duplicate on re-encode.
-func splitUnknown(b []byte, known map[string]bool) (map[string]json.RawMessage, error) {
+func splitUnknown(
+	b []byte,
+	known map[string]bool,
+) (map[string]json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(b, &fields); err != nil {
 		return nil, err
@@ -656,7 +512,10 @@ func matchesKnown(name string, known map[string]bool) bool {
 
 // mergeUnknown re-emits the fields captured by splitUnknown
 // alongside the encoded known ones.
-func mergeUnknown(b []byte, unknown map[string]json.RawMessage) ([]byte, error) {
+func mergeUnknown(
+	b []byte,
+	unknown map[string]json.RawMessage,
+) ([]byte, error) {
 	if len(unknown) == 0 {
 		return b, nil
 	}
@@ -777,23 +636,46 @@ func ValidateChallenge(d *ChallengeDispatch) error {
 		return fmt.Errorf("challenge: empty set id")
 	}
 	if len(d.Challenge) > MaxChallengeIDLen {
-		return fmt.Errorf("challenge: set id is %d bytes — the cap is %d", len(d.Challenge), MaxChallengeIDLen)
+		return fmt.Errorf(
+			"challenge: set id is %d bytes — the cap is %d",
+			len(d.Challenge),
+			MaxChallengeIDLen,
+		)
 	}
 	if d.Model == "" {
 		return fmt.Errorf("challenge %s: empty model", d.Challenge)
 	}
 	if len(d.Model) > MaxChallengeIDLen {
-		return fmt.Errorf("challenge %s: model id is %d bytes — the cap is %d", d.Challenge, len(d.Model), MaxChallengeIDLen)
+		return fmt.Errorf(
+			"challenge %s: model id is %d bytes — the cap is %d",
+			d.Challenge,
+			len(d.Model),
+			MaxChallengeIDLen,
+		)
 	}
 	if len(d.Probes) == 0 {
-		return fmt.Errorf("challenge %s: no probes — a set with nothing to answer verifies nothing", d.Challenge)
+		return fmt.Errorf(
+			"challenge %s: no probes — a set with nothing to answer verifies nothing",
+			d.Challenge,
+		)
 	}
 	if len(d.Probes) > MaxChallengeProbes {
-		return fmt.Errorf("challenge %s: %d probes — the cap is %d, and a set past it cannot answer inside one frame", d.Challenge, len(d.Probes), MaxChallengeProbes)
+		return fmt.Errorf(
+			"challenge %s: %d probes — the cap is %d, and a set past it cannot "+
+				"answer inside one frame",
+			d.Challenge,
+			len(d.Probes),
+			MaxChallengeProbes,
+		)
 	}
 	ids := make(map[string]bool, len(d.Probes))
 	for i := range d.Probes {
-		if err := validateChallengeProbe(d.Challenge, i, &d.Probes[i], ids); err != nil {
+		if err := validateChallengeProbe(
+			d.Challenge,
+			i,
+			&d.Probes[i],
+			ids,
+		); err != nil {
 			return err
 		}
 	}
@@ -803,30 +685,70 @@ func ValidateChallenge(d *ChallengeDispatch) error {
 // validateChallengeProbe checks one probe of a set: a unique id, a
 // known kind, a prompt to send, and sampling inside the caps — the
 // per-kind rules live at the end, where the kinds differ.
-func validateChallengeProbe(challenge string, i int, p *ChallengeProbe, ids map[string]bool) error {
+func validateChallengeProbe(
+	challenge string,
+	i int,
+	p *ChallengeProbe,
+	ids map[string]bool,
+) error {
 	if p.ID == "" {
-		return fmt.Errorf("challenge %s: probe %d has an empty id", challenge, i)
+		return fmt.Errorf(
+			"challenge %s: probe %d has an empty id",
+			challenge,
+			i,
+		)
 	}
 	if len(p.ID) > MaxChallengeIDLen {
-		return fmt.Errorf("challenge %s: probe %d id is %d bytes — the cap is %d", challenge, i, len(p.ID), MaxChallengeIDLen)
+		return fmt.Errorf(
+			"challenge %s: probe %d id is %d bytes — the cap is %d",
+			challenge,
+			i,
+			len(p.ID),
+			MaxChallengeIDLen,
+		)
 	}
 	if ids[p.ID] {
-		return fmt.Errorf("challenge %s: probe %q appears twice — result correlation reads the ids", challenge, p.ID)
+		return fmt.Errorf(
+			"challenge %s: probe %q appears twice — result correlation reads the ids",
+			challenge,
+			p.ID,
+		)
 	}
 	ids[p.ID] = true
 	switch p.Kind {
 	case ChallengeLogprob, ChallengeCanary:
 	default:
-		return fmt.Errorf("challenge %s: probe %q is %q — the kinds are logprob and canary", challenge, p.ID, p.Kind)
+		return fmt.Errorf(
+			"challenge %s: probe %q is %q — the kinds are logprob and canary",
+			challenge,
+			p.ID,
+			p.Kind,
+		)
 	}
 	if len(p.Messages) == 0 {
-		return fmt.Errorf("challenge %s: probe %q has no messages — a probe with no prompt generates nothing", challenge, p.ID)
+		return fmt.Errorf(
+			"challenge %s: probe %q has no messages — a probe with no prompt "+
+				"generates nothing",
+			challenge,
+			p.ID,
+		)
 	}
 	if p.MaxTokens < 1 || p.MaxTokens > MaxChallengeTokens {
-		return fmt.Errorf("challenge %s: probe %q asks for %d tokens — the cap is %d", challenge, p.ID, p.MaxTokens, MaxChallengeTokens)
+		return fmt.Errorf(
+			"challenge %s: probe %q asks for %d tokens — the cap is %d",
+			challenge,
+			p.ID,
+			p.MaxTokens,
+			MaxChallengeTokens,
+		)
 	}
 	if p.Temperature != nil && (*p.Temperature < 0 || *p.Temperature > 2) {
-		return fmt.Errorf("challenge %s: probe %q pins temperature %v — outside OpenAI's range", challenge, p.ID, *p.Temperature)
+		return fmt.Errorf(
+			"challenge %s: probe %q pins temperature %v — outside OpenAI's range",
+			challenge,
+			p.ID,
+			*p.Temperature,
+		)
 	}
 	return validateProbeKind(challenge, p)
 }
@@ -837,11 +759,22 @@ func validateProbeKind(challenge string, p *ChallengeProbe) error {
 	switch p.Kind {
 	case ChallengeLogprob:
 		if p.TopLogprobs < 1 || p.TopLogprobs > MaxChallengeTopLogprobs {
-			return fmt.Errorf("challenge %s: probe %q asks for %d alternatives — the cap is %d", challenge, p.ID, p.TopLogprobs, MaxChallengeTopLogprobs)
+			return fmt.Errorf(
+				"challenge %s: probe %q asks for %d alternatives — the cap is %d",
+				challenge,
+				p.ID,
+				p.TopLogprobs,
+				MaxChallengeTopLogprobs,
+			)
 		}
 	case ChallengeCanary:
 		if p.TopLogprobs != 0 {
-			return fmt.Errorf("challenge %s: probe %q is a canary and carries top_logprobs — a canary captures text, not logprobs", challenge, p.ID)
+			return fmt.Errorf(
+				"challenge %s: probe %q is a canary and carries top_logprobs — a "+
+					"canary captures text, not logprobs",
+				challenge,
+				p.ID,
+			)
 		}
 	}
 	return nil

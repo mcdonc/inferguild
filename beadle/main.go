@@ -108,14 +108,36 @@ func main() {
 func runDaemon() int {
 	guildhallURL := flag.String("guildhall", "ws://127.0.0.1:8080/node",
 		"guildhall /node URL (plain ws:// in dev; TLS is a later subissue)")
-	nodeID := flag.String("node", "", "manual mode: this node's id, with -tokens (phase-0 paste, PROTOCOL.md §2)")
-	tokensPath := flag.String("tokens", "", "manual mode: path to the phase-0 tokens file (JSON: node_id → token)")
-	stateDir := flag.String("state", "", "linking mode: state directory; node.json holds the granted identity (0600)")
+	nodeID := flag.String(
+		"node",
+		"",
+		"manual mode: this node's id, with -tokens (phase-0 paste, PROTOCOL.md §2)",
+	)
+	tokensPath := flag.String(
+		"tokens",
+		"",
+		"manual mode: path to the phase-0 tokens file (JSON: node_id → token)",
+	)
+	stateDir := flag.String(
+		"state",
+		"",
+		"linking mode: state directory; node.json holds the granted identity (0600)",
+	)
 	enginePath := flag.String("engine", "dev/engine.json",
 		"path to the engine config (JSON: identity, url or command, models)")
-	catalogKeyPath := flag.String("catalog-key", "",
-		"path to the guild catalog key's public half (PKCS#8/PKIX PEM; the founder pins it where members verify — no key, no model loads: §4's verify-before-load)")
-	controlPath := flag.String("control", "", "Unix-domain control socket for beadle pause/resume; default <state dir>/beadle.sock")
+	catalogKeyPath := flag.String(
+		"catalog-key",
+		"",
+		"path to the guild catalog key's public half (PKCS#8/PKIX PEM; the "+
+			"founder pins it where members verify — no key, no model loads: §4's "+
+			"verify-before-load)",
+	)
+	controlPath := flag.String(
+		"control",
+		"",
+		"Unix-domain control socket for beadle pause/resume; default <state "+
+			"dir>/beadle.sock",
+	)
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
 
@@ -131,7 +153,11 @@ func runDaemon() int {
 	if err := limitCoreDumps(); err != nil {
 		fmt.Fprintf(os.Stderr, "beadle: core dumps not disarmed: %v\n", err)
 	}
-	token, ident, linking, err := resolveIdentity(*nodeID, *tokensPath, *stateDir)
+	token, ident, linking, err := resolveIdentity(
+		*nodeID,
+		*tokensPath,
+		*stateDir,
+	)
 	if err != nil {
 		code := 1
 		var usage *usageError
@@ -165,9 +191,12 @@ func runDaemon() int {
 		URL:      engCfg.URL,
 		Command:  engCfg.Command,
 		Models:   engCfg.Models,
-		Parallel: engCfg.Parallel, // #82: the attach engine's concurrency, the no-/slots fallback
-		GPUProbe: gpu.OS,          // §3's gpu object: engine device, OS label, honest VRAM
-		Verifier: store,           // #43: no verified manifest, no load, no advertisement, no job
+		// #82: the attach engine's concurrency, the no-/slots fallback
+		Parallel: engCfg.Parallel,
+		// §3's gpu object: engine device, OS label, honest VRAM
+		GPUProbe: gpu.OS,
+		// #43: no verified manifest, no load, no advertisement, no job
+		Verifier: store,
 		Log:      log,
 		// The contention probe's two reports (#22): collapse is the
 		// authority's auto pause, recovery its auto resume. The
@@ -287,7 +316,12 @@ func runDaemon() int {
 // until the dialer is done, because those jobs generate on it; only
 // then does cancel() stop the supervisor (which kills its children).
 // The bound keeps a wedged drain from hanging the exit.
-func waitShutdown(sig <-chan os.Signal, d drainer, cancel context.CancelFunc, dialDone, engDone <-chan error) error {
+func waitShutdown(
+	sig <-chan os.Signal,
+	d drainer,
+	cancel context.CancelFunc,
+	dialDone, engDone <-chan error,
+) error {
 	results := make(chan error, 2)
 	for _, ch := range []<-chan error{engDone} {
 		go func(ch <-chan error) { results <- <-ch }(ch)
@@ -302,13 +336,15 @@ func waitShutdown(sig <-chan os.Signal, d drainer, cancel context.CancelFunc, di
 			// The dialer is gone — drained after a signal (nil), or
 			// failed on its own. Either way the engine has nothing
 			// left to serve: stop it.
-			if err != nil && !errors.Is(err, context.Canceled) && firstErr == nil {
+			if err != nil && !errors.Is(err, context.Canceled) &&
+				firstErr == nil {
 				firstErr = err
 			}
 			cancel()
 		case err := <-results:
 			remaining--
-			if err != nil && !errors.Is(err, context.Canceled) && firstErr == nil {
+			if err != nil && !errors.Is(err, context.Canceled) &&
+				firstErr == nil {
 				firstErr = err
 				cancel()
 				timeout = time.After(10 * time.Second)
@@ -323,7 +359,10 @@ func waitShutdown(sig <-chan os.Signal, d drainer, cancel context.CancelFunc, di
 			if firstErr != nil {
 				return firstErr
 			}
-			return fmt.Errorf("shutdown timed out with %d component(s) still running", remaining+1)
+			return fmt.Errorf(
+				"shutdown timed out with %d component(s) still running",
+				remaining+1,
+			)
 		}
 	}
 	return firstErr
@@ -348,7 +387,12 @@ type drainer interface {
 // again. Auto pauses carry the probe's reason and auto flag, so
 // the supervisor knows to keep measuring; manual pauses park the
 // probe (stickiness).
-func wirePause(auth *pause.Authority, d *dial.Dialer, sup *engine.Supervisor, drainWait time.Duration) {
+func wirePause(
+	auth *pause.Authority,
+	d *dial.Dialer,
+	sup *engine.Supervisor,
+	drainWait time.Duration,
+) {
 	if drainWait <= 0 {
 		drainWait = dial.DefaultDrainWait
 	}
@@ -371,7 +415,12 @@ func wirePause(auth *pause.Authority, d *dial.Dialer, sup *engine.Supervisor, dr
 // nil return with no error means no path was configured, which the
 // log names: the manual-mode dev shape has no state dir, and a
 // member who wants pause there passes -control.
-func startControl(controlPath, stateDir string, auth *pause.Authority, d *dial.Dialer, log *slog.Logger) *ctl.Server {
+func startControl(
+	controlPath, stateDir string,
+	auth *pause.Authority,
+	d *dial.Dialer,
+	log *slog.Logger,
+) *ctl.Server {
 	path, err := socketPath(controlPath, stateDir)
 	if err != nil {
 		log.Info("no control socket; beadle pause needs -control or -state",
@@ -396,7 +445,10 @@ func startControl(controlPath, stateDir string, auth *pause.Authority, d *dial.D
 // (#55) reads the dialer's Serving — the same derivation the next
 // capacity frame carries, never a second opinion — and answers at
 // once (no drain runs behind it).
-func controlHandler(auth *pause.Authority, d *dial.Dialer) func(ctl.Request) ctl.Response {
+func controlHandler(
+	auth *pause.Authority,
+	d *dial.Dialer,
+) func(ctl.Request) ctl.Response {
 	return func(req ctl.Request) ctl.Response {
 		switch req.Cmd {
 		case "pause":
@@ -444,7 +496,9 @@ func socketPath(controlPath, stateDir string) (string, error) {
 	if stateDir != "" {
 		return filepath.Join(stateDir, "beadle.sock"), nil
 	}
-	return "", errors.New("no -control and no -state (the default socket is <state dir>/beadle.sock)")
+	return "", errors.New(
+		"no -control and no -state (the default socket is <state dir>/beadle.sock)",
+	)
 }
 
 // controlCommands are the CLI subcommands that talk to a running
@@ -463,8 +517,16 @@ var controlCommands = map[string]func(args []string) int{
 // hang and not a silence — exit 1, the socket's path named.
 func runControl(cmd string, args []string) int {
 	fs := flag.NewFlagSet("beadle "+cmd, flag.ContinueOnError)
-	stateDir := fs.String("state", "", "state directory (its beadle.sock is the default control socket)")
-	controlPath := fs.String("control", "", "control socket path, overriding -state's default")
+	stateDir := fs.String(
+		"state",
+		"",
+		"state directory (its beadle.sock is the default control socket)",
+	)
+	controlPath := fs.String(
+		"control",
+		"",
+		"control socket path, overriding -state's default",
+	)
 	fs.SetOutput(os.Stderr)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -484,7 +546,12 @@ func runControl(cmd string, args []string) int {
 		return 1
 	}
 	if resp.State == protocol.NodeStatePaused {
-		fmt.Fprintf(os.Stderr, "beadle: paused (%s — %s)\n", resp.Kind, resp.Reason)
+		fmt.Fprintf(
+			os.Stderr,
+			"beadle: paused (%s — %s)\n",
+			resp.Kind,
+			resp.Reason,
+		)
 	} else {
 		fmt.Fprintln(os.Stderr, "beadle: active — serving")
 	}
@@ -514,11 +581,32 @@ type statusAccount struct {
 // names what it could not; only both failing is a failed command.
 func runStatus(args []string) int {
 	fs := flag.NewFlagSet("beadle status", flag.ContinueOnError)
-	stateDir := fs.String("state", "", "state directory (its beadle.sock is the default control socket; its node.json the ledger half's identity)")
-	controlPath := fs.String("control", "", "control socket path, overriding -state's default")
-	guildhall := fs.String("guildhall", "http://127.0.0.1:8080", "the guildhall's HTTP base URL (https when it serves TLS)")
-	nodeID := fs.String("node", "", "manual mode: this node's id, with -tokens (phase-0 paste, PROTOCOL.md §2)")
-	tokensPath := fs.String("tokens", "", "manual mode: path to the phase-0 tokens file")
+	stateDir := fs.String(
+		"state",
+		"",
+		"state directory (its beadle.sock is the default control socket; its "+
+			"node.json the ledger half's identity)",
+	)
+	controlPath := fs.String(
+		"control",
+		"",
+		"control socket path, overriding -state's default",
+	)
+	guildhall := fs.String(
+		"guildhall",
+		"http://127.0.0.1:8080",
+		"the guildhall's HTTP base URL (https when it serves TLS)",
+	)
+	nodeID := fs.String(
+		"node",
+		"",
+		"manual mode: this node's id, with -tokens (phase-0 paste, PROTOCOL.md §2)",
+	)
+	tokensPath := fs.String(
+		"tokens",
+		"",
+		"manual mode: path to the phase-0 tokens file",
+	)
 	fs.SetOutput(os.Stderr)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -544,7 +632,11 @@ func runStatus(args []string) int {
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
 		return 2
 	case errors.Is(err, errNoIdentity):
-		fmt.Fprintf(os.Stderr, "beadle: ledger: no node identity (pass -state, or -node and -tokens) — balance, floor, and earnings unavailable\n")
+		fmt.Fprintf(
+			os.Stderr,
+			"beadle: ledger: no node identity (pass -state, or -node and -tokens) — "+
+				"balance, floor, and earnings unavailable\n",
+		)
 	default:
 		fmt.Fprintf(os.Stderr, "beadle: ledger: %v\n", err)
 	}
@@ -576,7 +668,9 @@ func statusServing(controlPath, stateDir string) (ctl.Response, error) {
 // An identity configured but unusable (a bad tokens file, an
 // unlinked state dir) is an error; no identity configured at all
 // is errNoIdentity — the half is skipped, not failed.
-func statusLedger(guildhall, nodeID, tokensPath, stateDir string) (statusAccount, error) {
+func statusLedger(
+	guildhall, nodeID, tokensPath, stateDir string,
+) (statusAccount, error) {
 	id, tok, ok, err := statusIdentity(nodeID, tokensPath, stateDir)
 	if err != nil {
 		return statusAccount{}, err
@@ -584,7 +678,11 @@ func statusLedger(guildhall, nodeID, tokensPath, stateDir string) (statusAccount
 	if !ok {
 		return statusAccount{}, errNoIdentity
 	}
-	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(guildhall, "/")+"/account/status", nil)
+	req, err := http.NewRequest(
+		http.MethodGet,
+		strings.TrimRight(guildhall, "/")+"/account/status",
+		nil,
+	)
 	if err != nil {
 		return statusAccount{}, err
 	}
@@ -600,7 +698,11 @@ func statusLedger(guildhall, nodeID, tokensPath, stateDir string) (statusAccount
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != http.StatusOK {
-		return statusAccount{}, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return statusAccount{}, fmt.Errorf(
+			"%s: %s",
+			resp.Status,
+			strings.TrimSpace(string(body)),
+		)
 	}
 	var acct statusAccount
 	if err := json.Unmarshal(body, &acct); err != nil {
@@ -619,14 +721,24 @@ var errNoIdentity = errors.New("no node identity configured")
 // (resolveIdentity), flattened to the id-and-token pair the HTTP
 // route wants: the manual pair (-node/-tokens) or the state dir's
 // granted identity (node.json, PROTOCOL.md §2).
-func statusIdentity(nodeID, tokensPath, stateDir string) (id, token string, ok bool, err error) {
+func statusIdentity(
+	nodeID, tokensPath, stateDir string,
+) (id, token string, ok bool, err error) {
 	manual := nodeID != "" || tokensPath != ""
 	switch {
 	case manual && stateDir != "":
-		return "", "", false, &usageError{errors.New("-node/-tokens (manual) and -state (linking) are separate modes; pick one")}
+		return "", "", false, &usageError{
+			errors.New(
+				"-node/-tokens (manual) and -state (linking) are separate modes; pick one",
+			),
+		}
 	case manual:
 		if nodeID == "" || tokensPath == "" {
-			return "", "", false, &usageError{errors.New("-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)")}
+			return "", "", false, &usageError{
+				errors.New(
+					"-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)",
+				),
+			}
 		}
 		tok, err := loadToken(tokensPath, nodeID)
 		if err != nil {
@@ -640,7 +752,10 @@ func statusIdentity(nodeID, tokensPath, stateDir string) (id, token string, ok b
 		}
 		id, tok, ok := f.Current()
 		if !ok {
-			return "", "", false, fmt.Errorf("no linked identity in %s (the node has not completed the §2 flow)", stateDir)
+			return "", "", false, fmt.Errorf(
+				"no linked identity in %s (the node has not completed the §2 flow)",
+				stateDir,
+			)
 		}
 		return id, tok, true, nil
 	default:
@@ -714,16 +829,20 @@ func (e *usageError) Error() string { return e.err.Error() }
 // starts the flow. linking reports whether the identity can run the
 // flow (the state-dir kind — the manual pair has nothing to link
 // with).
-func resolveIdentity(nodeID, tokensPath, stateDir string) (token string, stored dial.Credentials, linking bool, err error) {
+func resolveIdentity(
+	nodeID, tokensPath, stateDir string,
+) (token string, stored dial.Credentials, linking bool, err error) {
 	manual := nodeID != "" || tokensPath != ""
 	switch {
 	case manual && stateDir != "":
 		return "", nil, false, &usageError{fmt.Errorf(
-			"-node/-tokens (manual) and -state (linking) are separate modes; pick one")}
+			"-node/-tokens (manual) and -state (linking) are separate modes; pick one",
+		)}
 	case manual:
 		if nodeID == "" || tokensPath == "" {
 			return "", nil, false, &usageError{fmt.Errorf(
-				"-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)")}
+				"-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)",
+			)}
 		}
 		token, err := loadToken(tokensPath, nodeID)
 		if err != nil {
@@ -741,7 +860,9 @@ func resolveIdentity(nodeID, tokensPath, stateDir string) (token string, stored 
 		return "", ident, true, nil
 	default:
 		return "", nil, false, &usageError{fmt.Errorf(
-			"requires -node and -tokens (manual, phase-0) or -state (linking, PROTOCOL.md §2)")}
+			"requires -node and -tokens (manual, phase-0) or -state (linking, " +
+				"PROTOCOL.md §2)",
+		)}
 	}
 }
 
@@ -764,7 +885,11 @@ func loadToken(path, nodeID string) (string, error) {
 	}
 	token, _, ok := store.Lookup(nodeID)
 	if !ok || token == "" {
-		return "", fmt.Errorf("tokens file %s: no token for node %q", path, nodeID)
+		return "", fmt.Errorf(
+			"tokens file %s: no token for node %q",
+			path,
+			nodeID,
+		)
 	}
 	return token, nil
 }
@@ -773,5 +898,10 @@ func loadToken(path, nodeID string) (string, error) {
 // member approves this node at, printed while the beadle polls.
 // Codes and URLs are human-facing, not secrets.
 func showLink(code, url string) {
-	fmt.Fprintf(os.Stderr, "beadle: link this node — a member approves at %s (code %s); waiting\n", url, code)
+	fmt.Fprintf(
+		os.Stderr,
+		"beadle: link this node — a member approves at %s (code %s); waiting\n",
+		url,
+		code,
+	)
 }

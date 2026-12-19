@@ -27,7 +27,12 @@ func TestFileLifecycle(t *testing.T) {
 	}
 	nodeID, token, ok := f.Current()
 	if !ok || nodeID != "n_9f2c" || token != "ntok_secret" {
-		t.Fatalf("Current = %q, %q, %v; want n_9f2c, ntok_secret, true", nodeID, token, ok)
+		t.Fatalf(
+			"Current = %q, %q, %v; want n_9f2c, ntok_secret, true",
+			nodeID,
+			token,
+			ok,
+		)
 	}
 
 	if err := f.Clear(); err != nil {
@@ -121,6 +126,10 @@ func TestSaveRejectsEmpty(t *testing.T) {
 		t.Fatal("Save with an empty node id succeeded")
 	}
 	if nodeID, _, ok := f.Current(); !ok || nodeID != "n_1" {
-		t.Fatalf("Current after rejected saves = %q, %v; want n_1, true", nodeID, ok)
+		t.Fatalf(
+			"Current after rejected saves = %q, %v; want n_1, true",
+			nodeID,
+			ok,
+		)
 	}
 }

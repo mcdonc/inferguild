@@ -87,7 +87,8 @@ type Engine struct {
 	generating atomic.Bool
 	started    atomic.Int64
 	canceled   atomic.Int64
-	tokenDelay atomic.Int64 // Config.TokenDelay, mutable per request (see SetTokenDelay)
+	// Config.TokenDelay, mutable per request (see SetTokenDelay)
+	tokenDelay atomic.Int64
 	slotsBusy  atomic.Int64 // slots reported busy (see SetSlotsBusy)
 }
 
@@ -155,9 +156,12 @@ func (e *Engine) Stats() Stats {
 
 // Handler returns the engine's HTTP surface, llama-server's shapes:
 //
-//	GET  /health               {"status":"ok","device":{"name":"cpu","backend":"cpu"}} or 503
+//	GET  /health               the device object (or 503):
+//	                           {"status":"ok","device":{"name":"cpu",
+//	                            "backend":"cpu"}}
 //	GET  /slots                [{"id":0,"is_processing":false},…]
-//	GET  /version              {"version":"…"} — the self-report #83 probes; Config.Version "" removes the route
+//	GET  /version              {"version":"…"} — the self-report #83
+//	                           probes; Config.Version "" removes the route
 //	GET  /v1/models            the OpenAI model list
 //	POST /v1/chat/completions  an OpenAI completion, stream and whole,
 //	                           with logprobs when asked (#91)
@@ -251,7 +255,10 @@ type modelData struct {
 func (e *Engine) handleModels(w http.ResponseWriter, _ *http.Request) {
 	data := make([]modelData, 0, len(e.cfg.Models))
 	for _, m := range e.cfg.Models {
-		data = append(data, modelData{ID: m.ID, Object: "model", OwnedBy: "mockengine"})
+		data = append(
+			data,
+			modelData{ID: m.ID, Object: "model", OwnedBy: "mockengine"},
+		)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
@@ -382,7 +389,10 @@ func buildLogprobs(n, topK int) *choiceLogprobs {
 	}
 	content := make([]contentToken, n)
 	for i := range content {
-		t := contentToken{Token: fmt.Sprintf("tok%d", i), Logprob: tokenLogprob(i)}
+		t := contentToken{
+			Token:   fmt.Sprintf("tok%d", i),
+			Logprob: tokenLogprob(i),
+		}
 		for j := 0; j < topK; j++ {
 			t.TopLogprobs = append(t.TopLogprobs, altToken{
 				Token:   fmt.Sprintf("alt%d", j),
@@ -415,12 +425,19 @@ type usage struct {
 // chunk-counting approximation. The challenge runner reads it too
 // (#91): a request that asked for logprobs gets the capture on
 // every choice.
-func (e *Engine) writeCompletion(w http.ResponseWriter, req chatRequest, tokens int) {
+func (e *Engine) writeCompletion(
+	w http.ResponseWriter,
+	req chatRequest,
+	tokens int,
+) {
 	if delay := time.Duration(e.tokenDelay.Load()); delay > 0 {
 		time.Sleep(delay * time.Duration(tokens))
 	}
 	choice := completionChoice{
-		Message:      assistantMessage{Role: "assistant", Content: e.content(tokens)},
+		Message: assistantMessage{
+			Role:    "assistant",
+			Content: e.content(tokens),
+		},
 		FinishReason: "stop",
 	}
 	if req.Logprobs {
@@ -432,7 +449,10 @@ func (e *Engine) writeCompletion(w http.ResponseWriter, req chatRequest, tokens 
 		Created: time.Now().Unix(),
 		Model:   req.Model,
 		Choices: []completionChoice{choice},
-		Usage:   usage{PromptTokens: promptTokens(req), CompletionTokens: tokens},
+		Usage: usage{
+			PromptTokens:     promptTokens(req),
+			CompletionTokens: tokens,
+		},
 	})
 }
 
@@ -460,7 +480,12 @@ type streamChoice struct {
 // A client that disconnects mid-stream stops the stream: the write
 // side notices through the request context (bounded tokens or not,
 // nobody writes to a dead connection on purpose).
-func (e *Engine) streamCompletion(w http.ResponseWriter, r *http.Request, req chatRequest, tokens int) {
+func (e *Engine) streamCompletion(
+	w http.ResponseWriter,
+	r *http.Request,
+	req chatRequest,
+	tokens int,
+) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "engine_error",
@@ -476,7 +501,14 @@ func (e *Engine) streamCompletion(w http.ResponseWriter, r *http.Request, req ch
 		chunk := streamChunk{
 			ID: "chatcmpl-" + req.Model, Object: "chat.completion.chunk",
 			Created: time.Now().Unix(), Model: req.Model,
-			Choices: []streamChoice{{Delta: assistantMessage{Role: "assistant", Content: e.chunkText()}}},
+			Choices: []streamChoice{
+				{
+					Delta: assistantMessage{
+						Role:    "assistant",
+						Content: e.chunkText(),
+					},
+				},
+			},
 		}
 		if i == tokens-1 {
 			chunk.Choices[0].FinishReason = "stop"
@@ -491,7 +523,10 @@ func (e *Engine) streamCompletion(w http.ResponseWriter, r *http.Request, req ch
 		ID: "chatcmpl-" + req.Model, Object: "chat.completion.chunk",
 		Created: time.Now().Unix(), Model: req.Model,
 		Choices: []streamChoice{},
-		Usage:   &usage{PromptTokens: promptTokens(req), CompletionTokens: tokens},
+		Usage: &usage{
+			PromptTokens:     promptTokens(req),
+			CompletionTokens: tokens,
+		},
 	})
 	flusher.Flush()
 	fmt.Fprint(w, "data: [DONE]\n\n")

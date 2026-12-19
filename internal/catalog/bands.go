@@ -29,13 +29,38 @@ type Band struct {
 // serving engines, while a q4 GGUF shifts every logprob by its
 // quantization noise.
 var bands = map[string]Band{
-	"bf16": {MaxTokenDelta: 0.35, MaxMeanDelta: 0.12, MinTokenRatio: 0.9, MaxTokenRatio: 1.15},
-	"iq8r": {MaxTokenDelta: 0.60, MaxMeanDelta: 0.20, MinTokenRatio: 0.7, MaxTokenRatio: 1.5},
+	"bf16": {
+		MaxTokenDelta: 0.35,
+		MaxMeanDelta:  0.12,
+		MinTokenRatio: 0.9,
+		MaxTokenRatio: 1.15,
+	},
+	"iq8r": {
+		MaxTokenDelta: 0.60,
+		MaxMeanDelta:  0.20,
+		MinTokenRatio: 0.7,
+		MaxTokenRatio: 1.5,
+	},
 	// GGUF quants: q2 through q8 and their k-quant siblings — the
 	// loosest honest class, quantization noise included by design.
-	"gguf":    {MaxTokenDelta: 1.20, MaxMeanDelta: 0.40, MinTokenRatio: 0.5, MaxTokenRatio: 2.0},
-	"iqr-v4":  {MaxTokenDelta: 0.80, MaxMeanDelta: 0.30, MinTokenRatio: 0.6, MaxTokenRatio: 1.7},
-	"exl3-v3": {MaxTokenDelta: 0.90, MaxMeanDelta: 0.35, MinTokenRatio: 0.6, MaxTokenRatio: 1.8},
+	"gguf": {
+		MaxTokenDelta: 1.20,
+		MaxMeanDelta:  0.40,
+		MinTokenRatio: 0.5,
+		MaxTokenRatio: 2.0,
+	},
+	"iqr-v4": {
+		MaxTokenDelta: 0.80,
+		MaxMeanDelta:  0.30,
+		MinTokenRatio: 0.6,
+		MaxTokenRatio: 1.7,
+	},
+	"exl3-v3": {
+		MaxTokenDelta: 0.90,
+		MaxMeanDelta:  0.35,
+		MinTokenRatio: 0.6,
+		MaxTokenRatio: 1.8,
+	},
 }
 
 // bandOfClass returns the table's row for a quant class name.
@@ -70,7 +95,8 @@ func quantClass(quant string) (string, bool) {
 	// than landing in the loosest class.
 	case q == "iq8_0" || q == "iq8_1" || q == "iq8_s" || q == "iq8_i":
 		return "gguf", true
-	case strings.HasPrefix(q, "q"), strings.HasPrefix(q, "iq") && !strings.HasPrefix(q, "iq8"):
+	case strings.HasPrefix(q, "q"),
+		strings.HasPrefix(q, "iq") && !strings.HasPrefix(q, "iq8"):
 		return "gguf", true
 	}
 	return "", false

@@ -77,9 +77,17 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	if err := ident.Save(canaryNodeID, canaryToken); err != nil {
 		t.Fatalf("store identity: %v", err)
 	}
-	engineCfg := fmt.Sprintf(`{"identity":%q,"url":"http://127.0.0.1:8099","parallel":2,"models":[{"id":%q}]}`,
-		canaryIdentity, canaryModel)
-	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(engineCfg), 0o600); err != nil {
+	engineCfg := fmt.Sprintf(
+		`{"identity":%q,"url":"http://127.0.0.1:8099","parallel":2,`+
+			`"models":[{"id":%q}]}`,
+		canaryIdentity,
+		canaryModel,
+	)
+	if err := os.WriteFile(
+		filepath.Join(stateDir, "engine.json"),
+		[]byte(engineCfg),
+		0o600,
+	); err != nil {
 		t.Fatalf("write engine config: %v", err)
 	}
 	before := treeSnapshot(t, stateDir)
@@ -93,7 +101,12 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	const stderrControl = "canary-capture-stderr-control"
 	const stdoutControl = "canary-capture-stdout-control"
 	var logs canaryBuffer
-	beadleLog := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	beadleLog := slog.New(
+		slog.NewTextHandler(
+			&logs,
+			&slog.HandlerOptions{Level: slog.LevelDebug},
+		),
+	)
 	restoreStreams := swapStdStreams(t)
 	fmt.Fprintln(os.Stderr, stderrControl)
 	fmt.Println(stdoutControl)
@@ -104,11 +117,18 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	// catalog loop is in the stack too (#43): the gates read the
 	// signed manifest like production's do.
 	cl := newCatalogLoop(t, canaryModel)
-	h := hub.New(hub.Config{Tokens: map[string]string{canaryNodeID: canaryToken}, Catalog: cl.Hub})
+	h := hub.New(
+		hub.Config{
+			Tokens:  map[string]string{canaryNodeID: canaryToken},
+			Catalog: cl.Hub,
+		},
+	)
 	// The relay runs the attestation gate over the same Book of
 	// Rates the hub publishes (#44): the node's advertised digests
 	// route only where the signed catalog confirms them.
-	r := relay.New(relay.Config{Hub: h, Billing: &relay.Billing{Catalog: cl.Rates}})
+	r := relay.New(
+		relay.Config{Hub: h, Billing: &relay.Billing{Catalog: cl.Rates}},
+	)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mux.Handle("/v1/chat/completions", r.Handler())
@@ -141,15 +161,20 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	d := dial.New(dial.Config{
 		URL:         srv.URL + "/node",
 		Credentials: ident,
-		Daemon:      protocol.DaemonReport{Name: "beadle", Version: "canary", Engine: canaryIdentity, OS: "linux"},
-		Capacity:    sup.Capacity,
-		Jobs:        runner.Run,
-		Catalog:     cl.Store.SetCatalog,
-		MinBackoff:  5 * time.Millisecond,
-		MaxBackoff:  20 * time.Millisecond,
-		Jitter:      identity(),
-		Heartbeat:   25 * time.Millisecond,
-		Log:         beadleLog,
+		Daemon: protocol.DaemonReport{
+			Name:    "beadle",
+			Version: "canary",
+			Engine:  canaryIdentity,
+			OS:      "linux",
+		},
+		Capacity:   sup.Capacity,
+		Jobs:       runner.Run,
+		Catalog:    cl.Store.SetCatalog,
+		MinBackoff: 5 * time.Millisecond,
+		MaxBackoff: 20 * time.Millisecond,
+		Jitter:     identity(),
+		Heartbeat:  25 * time.Millisecond,
+		Log:        beadleLog,
 	})
 	go func() {
 		for range sup.Changes() {
@@ -166,8 +191,13 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 
 	// The job itself: a streaming request whose prompt carries the
 	// request marker.
-	resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json",
-		strings.NewReader(chatBodyE2E(canaryModel, "please answer about "+promptMarker, true)))
+	resp, err := http.Post(
+		srv.URL+"/v1/chat/completions",
+		"application/json",
+		strings.NewReader(
+			chatBodyE2E(canaryModel, "please answer about "+promptMarker, true),
+		),
+	)
 	if err != nil {
 		t.Fatalf("POST: %v", err)
 	}
@@ -189,7 +219,10 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	// reached the engine (scan the capture the e2e way: the startup
 	// benchmark's request is in the channel too).
 	if !strings.Contains(reply.String(), completionMarker) {
-		t.Errorf("the completion marker never reached the client: %q", reply.String())
+		t.Errorf(
+			"the completion marker never reached the client: %q",
+			reply.String(),
+		)
 	}
 	sawPrompt := false
 	deadline := time.After(2 * time.Second)
@@ -224,10 +257,16 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 
 	// The captures' positive control: the plumbing is alive.
 	if !strings.Contains(stderr, stderrControl) {
-		t.Error("the stderr capture is broken (positive control missing) — the absence assertions were vacuous")
+		t.Error(
+			"the stderr capture is broken (positive control missing) — the absence " +
+				"assertions were vacuous",
+		)
 	}
 	if !strings.Contains(stdout, stdoutControl) {
-		t.Error("the stdout capture is broken (positive control missing) — the absence assertions were vacuous")
+		t.Error(
+			"the stdout capture is broken (positive control missing) — the absence " +
+				"assertions were vacuous",
+		)
 	}
 
 	// The assertions: neither marker — nor the token — in the
@@ -245,11 +284,20 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		}
 	}
 	if len(before) != len(after) {
-		t.Errorf("state dir file count %d → %d; a file was created or removed under it", len(before), len(after))
+		t.Errorf(
+			"state dir file count %d → %d; a file was created or removed under it",
+			len(before),
+			len(after),
+		)
 	}
 	for rel, fp := range after {
 		if before[rel] != fp {
-			t.Errorf("state file %q changed: was %s, now %s", rel, before[rel], fp)
+			t.Errorf(
+				"state file %q changed: was %s, now %s",
+				rel,
+				before[rel],
+				fp,
+			)
 		}
 	}
 }
@@ -311,7 +359,9 @@ func swapStdStreams(t *testing.T) (restore func() (stderr, stdout string)) {
 	os.Stderr, os.Stdout = wErr, wOut
 	log.SetOutput(wErr)
 	var capErr, capOut canaryBuffer
-	slog.SetDefault(slog.New(slog.NewTextHandler(&capWriter{buf: &capErr}, nil)))
+	slog.SetDefault(
+		slog.New(slog.NewTextHandler(&capWriter{buf: &capErr}, nil)),
+	)
 	doneErr, doneOut := make(chan struct{}), make(chan struct{})
 	go func() {
 		_, _ = io.Copy(&capErr, rErr)
@@ -354,30 +404,33 @@ func (w capWriter) Write(p []byte) (int, error) { return w.buf.Write(p) }
 func treeSnapshot(t *testing.T, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
+	err := filepath.WalkDir(
+		root,
+		func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			sum := sha256.Sum256(b)
+			out[rel] = fmt.Sprintf("size=%d mtime=%d sha256=%s",
+				len(b), info.ModTime().UnixNano(), hex.EncodeToString(sum[:]))
 			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(b)
-		out[rel] = fmt.Sprintf("size=%d mtime=%d sha256=%s",
-			len(b), info.ModTime().UnixNano(), hex.EncodeToString(sum[:]))
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		t.Fatalf("walk %s: %v", root, err)
 	}

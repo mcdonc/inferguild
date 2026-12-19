@@ -57,7 +57,9 @@ func TestSharpenedArithmetic(t *testing.T) {
 // TestSharpenedNeedsAWindow pins the not-judged rules: one delta,
 // no delivered output, or no band posts normally.
 func TestSharpenedNeedsAWindow(t *testing.T) {
-	b := &Billing{BandDefault: 1e-6} // absurdly tight: only the rules can save these
+	b := &Billing{
+		BandDefault: 1e-6,
+	} // absurdly tight: only the rules can save these
 
 	// One delta: no window, no verdict.
 	one := clockAt(time.Unix(1000, 0), 100*time.Millisecond)

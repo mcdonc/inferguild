@@ -19,10 +19,18 @@ func TestAllowedPinsTheDriverSeam(t *testing.T) {
 		want bool
 	}{
 		{CUDA12, "libcuda.so.1", true},
-		{CUDA12, "libcublas.so.12", false}, // the runtime ships; the driver does not
+		{
+			CUDA12,
+			"libcublas.so.12",
+			false,
+		}, // the runtime ships; the driver does not
 		{CUDA12, "libnvidia-ml.so.1", false},
 		{Vulkan, "libvulkan.so.1", true},
-		{Vulkan, "libLLVM-19.so.1", false}, // the ICD's pulls are runtime dlopens, never DT_NEEDED
+		{
+			Vulkan,
+			"libLLVM-19.so.1",
+			false,
+		}, // the ICD's pulls are runtime dlopens, never DT_NEEDED
 		{ROCm, "libhsa-runtime64.so.1", true},
 		{ROCm, "libroc.so.1", false},
 		{CPU, "libcuda.so.1", false}, // the portable floor allows nothing
@@ -30,7 +38,13 @@ func TestAllowedPinsTheDriverSeam(t *testing.T) {
 	}
 	for _, c := range cases {
 		if got := allowedHost(c.b, c.name); got != c.want {
-			t.Errorf("allowedHost(%s, %q) = %v, want %v", c.b, c.name, got, c.want)
+			t.Errorf(
+				"allowedHost(%s, %q) = %v, want %v",
+				c.b,
+				c.name,
+				got,
+				c.want,
+			)
 		}
 	}
 }
@@ -46,16 +60,38 @@ func TestForbiddenMemberPinsTheAntiShadowRule(t *testing.T) {
 		name string
 		want bool
 	}{
-		{CUDA12, "libcuda.so.1", true},        // the exact SONAME the seam names
-		{CUDA12, "libcuda.so.1.890", false},   // an exact entry matches exactly
-		{CUDA12, "libcudart.so.12", false},    // the runtime is the bundle's to carry
+		{
+			CUDA12,
+			"libcuda.so.1",
+			true,
+		}, // the exact SONAME the seam names
+		{CUDA12, "libcuda.so.1.890", false}, // an exact entry matches exactly
+		{
+			CUDA12,
+			"libcudart.so.12",
+			false,
+		}, // the runtime is the bundle's to carry
 		{ROCm, "libhsa-runtime64.so.1", true}, // the rocm glob family
-		{Vulkan, "libvulkan.so.1", false},     // the loader may ship (the ICD does not)
-		{CPU, "libcuda.so.1", true},           // the rule is global: no bundle carries a driver
+		{
+			Vulkan,
+			"libvulkan.so.1",
+			false,
+		}, // the loader may ship (the ICD does not)
+		{
+			CPU,
+			"libcuda.so.1",
+			true,
+		}, // the rule is global: no bundle carries a driver
 	}
 	for _, c := range cases {
 		if got := forbiddenMember(c.b, c.name); got != c.want {
-			t.Errorf("forbiddenMember(%s, %q) = %v, want %v", c.b, c.name, got, c.want)
+			t.Errorf(
+				"forbiddenMember(%s, %q) = %v, want %v",
+				c.b,
+				c.name,
+				got,
+				c.want,
+			)
 		}
 	}
 }
@@ -66,7 +102,11 @@ func TestForbiddenMemberPinsTheAntiShadowRule(t *testing.T) {
 // blesses a member the backend must not carry.
 func TestCheckFailsAShippedDriverBundle(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skipf("the fixture plants a linux ELF (running %s/%s)", runtime.GOOS, runtime.GOARCH)
+		t.Skipf(
+			"the fixture plants a linux ELF (running %s/%s)",
+			runtime.GOOS,
+			runtime.GOARCH,
+		)
 	}
 	dir := t.TempDir()
 	for _, sub := range []string{"bin", "lib"} {
@@ -74,18 +114,34 @@ func TestCheckFailsAShippedDriverBundle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server"), []byte("stub"), 0o755); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "bin", "llama-server"),
+		[]byte("stub"),
+		0o755,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server-run"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "bin", "llama-server-run"),
+		[]byte("#!/bin/sh\nexit 0\n"),
+		0o755,
+	); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"libc.so.6", "ld-linux-x86-64.so.2"} {
-		if err := os.WriteFile(filepath.Join(dir, "lib", n), []byte("stub"), 0o644); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(dir, "lib", n),
+			[]byte("stub"),
+			0o644,
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "lib", "libcuda.so.1"), []byte("stub"), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "lib", "libcuda.so.1"),
+		[]byte("stub"),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	vs := check(dir, CUDA12)
@@ -101,7 +157,11 @@ func TestCheckFailsAShippedDriverBundle(t *testing.T) {
 // loader, libc, or the wrapper.
 func TestCheckOnARealBundle(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skipf("the fixture plants a linux ELF (running %s/%s)", runtime.GOOS, runtime.GOARCH)
+		t.Skipf(
+			"the fixture plants a linux ELF (running %s/%s)",
+			runtime.GOOS,
+			runtime.GOARCH,
+		)
 	}
 	stage := func(t *testing.T) string {
 		t.Helper()
@@ -124,14 +184,26 @@ func TestCheckOnARealBundle(t *testing.T) {
 
 	t.Run("unmet needs fail", func(t *testing.T) {
 		dir := stage(t)
-		if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server"), body, 0o755); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(dir, "bin", "llama-server"),
+			body,
+			0o755,
+		); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server-run"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(dir, "bin", "llama-server-run"),
+			[]byte("#!/bin/sh\nexit 0\n"),
+			0o755,
+		); err != nil {
 			t.Fatal(err)
 		}
 		for _, n := range needed { // loader, libc, the rest of the layout
-			if err := os.WriteFile(filepath.Join(dir, "lib", n), []byte("stub"), 0o644); err != nil {
+			if err := os.WriteFile(
+				filepath.Join(dir, "lib", n),
+				[]byte("stub"),
+				0o644,
+			); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -146,14 +218,26 @@ func TestCheckOnARealBundle(t *testing.T) {
 
 	t.Run("satisfied needs pass", func(t *testing.T) {
 		dir := stage(t)
-		if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server"), body, 0o755); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(dir, "bin", "llama-server"),
+			body,
+			0o755,
+		); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server-run"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(dir, "bin", "llama-server-run"),
+			[]byte("#!/bin/sh\nexit 0\n"),
+			0o755,
+		); err != nil {
 			t.Fatal(err)
 		}
 		for _, n := range needed {
-			if err := os.WriteFile(filepath.Join(dir, "lib", n), []byte("stub"), 0o644); err != nil {
+			if err := os.WriteFile(
+				filepath.Join(dir, "lib", n),
+				[]byte("stub"),
+				0o644,
+			); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -163,16 +247,33 @@ func TestCheckOnARealBundle(t *testing.T) {
 	})
 
 	t.Run("layout pins fail a shapeless bundle", func(t *testing.T) {
-		for _, drop := range []string{"bin/llama-server", "bin/llama-server-run", "lib/ld-linux-x86-64.so.2", "lib/libc.so.6"} {
+		for _, drop := range []string{
+			"bin/llama-server",
+			"bin/llama-server-run",
+			"lib/ld-linux-x86-64.so.2",
+			"lib/libc.so.6",
+		} {
 			dir := stage(t)
-			if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server"), body, 0o755); err != nil {
+			if err := os.WriteFile(
+				filepath.Join(dir, "bin", "llama-server"),
+				body,
+				0o755,
+			); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server-run"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			if err := os.WriteFile(
+				filepath.Join(dir, "bin", "llama-server-run"),
+				[]byte("#!/bin/sh\nexit 0\n"),
+				0o755,
+			); err != nil {
 				t.Fatal(err)
 			}
 			for _, n := range append(needed, "ld-linux-x86-64.so.2") {
-				if err := os.WriteFile(filepath.Join(dir, "lib", n), []byte("stub"), 0o644); err != nil {
+				if err := os.WriteFile(
+					filepath.Join(dir, "lib", n),
+					[]byte("stub"),
+					0o644,
+				); err != nil {
 					t.Fatal(err)
 				}
 			}

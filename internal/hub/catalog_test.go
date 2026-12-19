@@ -34,14 +34,25 @@ func newFakeCatalog(v int) *fakeCatalog {
 			Price:          protocol.Price{InPer1k: 1, OutPer1k: 2},
 			TierMin:        "t1",
 			EngineBuildMin: 0,
-			Files:          []protocol.ModelFile{{Name: "mock-8b-q4.gguf", SHA256: "abc", Bytes: 1, URL: "http://127.0.0.1:8080/w/x"}},
+			Files: []protocol.ModelFile{
+				{
+					Name:   "mock-8b-q4.gguf",
+					SHA256: "abc",
+					Bytes:  1,
+					URL:    "http://127.0.0.1:8080/w/x",
+				},
+			},
 		}}},
 	}
 }
 
 // expectCatalogUpdate reads one frame and pins it as a
 // catalog.update for the fake's current state.
-func expectCatalogUpdate(t *testing.T, c *testClient, f *fakeCatalog) *protocol.CatalogUpdate {
+func expectCatalogUpdate(
+	t *testing.T,
+	c *testClient,
+	f *fakeCatalog,
+) *protocol.CatalogUpdate {
 	t.Helper()
 	msg := c.recvFrame(t, 2*time.Second)
 	u, ok := msg.(*protocol.CatalogUpdate)
@@ -55,7 +66,10 @@ func expectCatalogUpdate(t *testing.T, c *testClient, f *fakeCatalog) *protocol.
 		t.Errorf("signature = %q, want the catalog's %q", u.Signature, f.sig)
 	}
 	if len(u.Catalog.Models) != 1 || u.Catalog.Models[0].ID != "mock-8b-q4" {
-		t.Errorf("catalog.models = %+v, want the one-model Book of Rates", u.Catalog.Models)
+		t.Errorf(
+			"catalog.models = %+v, want the one-model Book of Rates",
+			u.Catalog.Models,
+		)
 	}
 	return u
 }
@@ -75,7 +89,10 @@ func TestCatalogOnConnect(t *testing.T) {
 	c.send(t, testHello(testNodeID, testToken))
 	w := expectWelcome(t, c)
 	if w.CatalogVersion != 14 {
-		t.Errorf("welcome.catalog_version = %d, want 14 — welcome names the held catalog", w.CatalogVersion)
+		t.Errorf(
+			"welcome.catalog_version = %d, want 14 — welcome names the held catalog",
+			w.CatalogVersion,
+		)
 	}
 	expectCatalogUpdate(t, c, f)
 }
@@ -91,7 +108,10 @@ func TestNoCatalogNoUpdate(t *testing.T) {
 	c.send(t, testHello(testNodeID, testToken))
 	w := expectWelcome(t, c)
 	if w.CatalogVersion != 0 {
-		t.Errorf("welcome.catalog_version = %d, want 0 — no catalog configured", w.CatalogVersion)
+		t.Errorf(
+			"welcome.catalog_version = %d, want 0 — no catalog configured",
+			w.CatalogVersion,
+		)
 	}
 	c.recvNothing(t, 200*time.Millisecond)
 }
@@ -122,7 +142,10 @@ func TestCatalogRepublishes(t *testing.T) {
 	b.send(t, testHello("n_other", "ntok_other_node"))
 	w := expectWelcome(t, b)
 	if w.CatalogVersion != 2 {
-		t.Fatalf("late node's welcome.catalog_version = %d, want 2", w.CatalogVersion)
+		t.Fatalf(
+			"late node's welcome.catalog_version = %d, want 2",
+			w.CatalogVersion,
+		)
 	}
 	expectCatalogUpdate(t, b, f)
 }

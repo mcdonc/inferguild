@@ -23,20 +23,29 @@ import (
 type session struct {
 	hub         *Hub
 	conn        *websocket.Conn
-	remote      string        // r.RemoteAddr at upgrade, for pre-hello logs
-	nodeID      string        // set by hello
-	engineBuild int           // daemon.engine's build number, set by hello (§4)
-	link        *linkState    // set by link.request; nil except while linking
-	readyCh     chan struct{} // closed when the handshake's frames are out — publishes may target the session from then on
-	ctx         context.Context
-	cancel      context.CancelFunc
-	closeOnce   sync.Once
+	remote      string     // r.RemoteAddr at upgrade, for pre-hello logs
+	nodeID      string     // set by hello
+	engineBuild int        // daemon.engine's build number, set by hello (§4)
+	link        *linkState // set by link.request; nil except while linking
+	// closed when the handshake's frames are out — publishes may target the
+	// session from then on
+	readyCh   chan struct{}
+	ctx       context.Context
+	cancel    context.CancelFunc
+	closeOnce sync.Once
 }
 
 // newSession builds a session with its lifecycle context.
 func newSession(h *Hub, conn *websocket.Conn, remote string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &session{hub: h, conn: conn, remote: remote, readyCh: make(chan struct{}), ctx: ctx, cancel: cancel}
+	return &session{
+		hub:     h,
+		conn:    conn,
+		remote:  remote,
+		readyCh: make(chan struct{}),
+		ctx:     ctx,
+		cancel:  cancel,
+	}
 }
 
 // ready reports whether the handshake's frames are out — welcome
@@ -103,7 +112,10 @@ func (s *session) handshake() error {
 // connection.
 func (s *session) linkHandshake(req *protocol.LinkRequest) error {
 	if !protocol.AcceptsVersion(req.V) {
-		s.replyClose(protocol.CodeUnsupportedVersion, unsupportedVersionMessage(req.V))
+		s.replyClose(
+			protocol.CodeUnsupportedVersion,
+			unsupportedVersionMessage(req.V),
+		)
 		return errors.New("unsupported version")
 	}
 	code, url := s.hub.startLink(s)
@@ -119,7 +131,10 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 	s.engineBuild = protocol.ParseEngineBuild(hello.Daemon.Engine)
 
 	if !protocol.AcceptsVersion(hello.V) {
-		s.replyClose(protocol.CodeUnsupportedVersion, unsupportedVersionMessage(hello.V))
+		s.replyClose(
+			protocol.CodeUnsupportedVersion,
+			unsupportedVersionMessage(hello.V),
+		)
 		return errors.New("unsupported version")
 	}
 	if !s.authOK(hello) {
@@ -195,7 +210,10 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 // link.request (§2's opener). All failure paths are bad_message: a
 // non-text frame, malformed JSON, or a well-formed frame of another
 // type.
-func (s *session) decodeHandshake(typ websocket.MessageType, b []byte) (protocol.Message, error) {
+func (s *session) decodeHandshake(
+	typ websocket.MessageType,
+	b []byte,
+) (protocol.Message, error) {
 	if typ != websocket.MessageText {
 		return nil, errors.New("first frame must be a text message")
 	}
@@ -216,8 +234,12 @@ func (s *session) decodeHandshake(typ websocket.MessageType, b []byte) (protocol
 // the accepted set is "1" alone (v0 never existed); the message
 // shape is version-agnostic so it stays correct at v2.
 func unsupportedVersionMessage(v int) string {
-	return "protocol v" + strconv.Itoa(v) + " not supported (this guildhall speaks v" +
-		strconv.Itoa(protocol.Version) + ")"
+	return "protocol v" + strconv.Itoa(
+		v,
+	) + " not supported (this guildhall speaks v" +
+		strconv.Itoa(
+			protocol.Version,
+		) + ")"
 }
 
 // readLoop receives every steady-state frame. Pings, pongs, and close
@@ -259,15 +281,24 @@ func (s *session) handle(msg protocol.Message) {
 	switch m := msg.(type) {
 	case *protocol.Capacity:
 		if !validState(m.State) {
-			s.sendError(protocol.CodeBadMessage, "capacity state must be active, paused, draining, or unhealthy")
+			s.sendError(
+				protocol.CodeBadMessage,
+				"capacity state must be active, paused, draining, or unhealthy",
+			)
 			return
 		}
 		if !validMemoryModel(m.GPU.MemoryModel) {
-			s.sendError(protocol.CodeBadMessage, "capacity gpu.memory_model must be discrete or unified")
+			s.sendError(
+				protocol.CodeBadMessage,
+				"capacity gpu.memory_model must be discrete or unified",
+			)
 			return
 		}
 		if !validEngineMode(m.Engine.Mode) {
-			s.sendError(protocol.CodeBadMessage, "capacity engine.mode must be guild-built or attached")
+			s.sendError(
+				protocol.CodeBadMessage,
+				"capacity engine.mode must be guild-built or attached",
+			)
 			return
 		}
 		if err := duplicateModelSlots(m); err != nil {
@@ -285,7 +316,10 @@ func (s *session) handle(msg protocol.Message) {
 		// named — and hands it to the scheduler's callback; the
 		// verdict is the scheduler's word, never this frame's.
 		if m.Challenge == "" || m.Model == "" {
-			s.sendError(protocol.CodeBadMessage, "challenge.result must name its set and model")
+			s.sendError(
+				protocol.CodeBadMessage,
+				"challenge.result must name its set and model",
+			)
 			return
 		}
 		s.hub.touch(s)
@@ -323,7 +357,11 @@ func duplicateModelSlots(c *protocol.Capacity) error {
 			continue
 		}
 		if seen[ms.ID] {
-			return fmt.Errorf("capacity models[] names %s twice — one slot per model, or the billed rung is ambiguous", ms.ID)
+			return fmt.Errorf(
+				"capacity models[] names %s twice — one slot per model, or the billed "+
+					"rung is ambiguous",
+				ms.ID,
+			)
 		}
 		seen[ms.ID] = true
 	}
@@ -349,19 +387,37 @@ func (s *session) capacityRungsValid(m *protocol.Capacity) bool {
 	guildBuilt := m.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt
 	for _, ms := range m.Models {
 		if !validAssurance(ms.Assurance) {
-			s.sendError(protocol.CodeBadMessage, "capacity models[].assurance must be hash-verified, challenge-verified, or declared")
+			s.sendError(
+				protocol.CodeBadMessage,
+				"capacity models[].assurance must be hash-verified, challenge-verified,"+
+					" or declared",
+			)
 			return false
 		}
 		if ms.Assurance == protocol.AssuranceChallengeVerified {
-			s.sendError(protocol.CodeBadMessage, "capacity models[].assurance challenge-verified is the guildhall's verdict to mint (§9) — a beadle never sends it")
+			s.sendError(
+				protocol.CodeBadMessage,
+				"capacity models[].assurance challenge-verified is the guildhall's "+
+					"verdict to mint (§9) — a beadle never sends it",
+			)
 			return false
 		}
-		if guildBuilt && ms.EffectiveAssurance() != protocol.AssuranceHashVerified {
-			s.sendError(protocol.CodeBadMessage, "capacity models[].assurance declared on a guild-built engine — a guild-built model is hash-verified or not advertised (#43)")
+		if guildBuilt &&
+			ms.EffectiveAssurance() != protocol.AssuranceHashVerified {
+			s.sendError(
+				protocol.CodeBadMessage,
+				"capacity models[].assurance declared on a guild-built engine — a "+
+					"guild-built model is hash-verified or not advertised (#43)",
+			)
 			return false
 		}
 		if !guildBuilt && ms.Assurance == "" {
-			s.sendError(protocol.CodeBadMessage, "capacity models[].assurance is required on an attached engine — absent reads hash-verified, and only a guild-built beadle's own hash backs that claim")
+			s.sendError(
+				protocol.CodeBadMessage,
+				"capacity models[].assurance is required on an attached engine — "+
+					"absent reads hash-verified, and only a guild-built beadle's own hash "+
+					"backs that claim",
+			)
 			return false
 		}
 	}
@@ -511,7 +567,15 @@ func (s *session) grantLink(member string) {
 			return
 		}
 	}
-	s.hub.log.Info("node linked", "node_id", nodeID, "member", member, "remote", s.remote)
+	s.hub.log.Info(
+		"node linked",
+		"node_id",
+		nodeID,
+		"member",
+		member,
+		"remote",
+		s.remote,
+	)
 	err = s.send(&protocol.LinkGranted{
 		Envelope: protocol.Envelope{
 			V: protocol.Version, Type: protocol.TypeLinkGranted,
@@ -534,7 +598,13 @@ func (s *session) grantLink(member string) {
 	// complete; a policy-violation close would tell the beadle it
 	// failed.
 	if cerr := s.conn.Close(websocket.StatusNormalClosure, "linked"); cerr != nil {
-		s.hub.log.Debug("close after link.granted failed", "remote", s.remote, "err", cerr)
+		s.hub.log.Debug(
+			"close after link.granted failed",
+			"remote",
+			s.remote,
+			"err",
+			cerr,
+		)
 	}
 }
 
@@ -558,7 +628,15 @@ func (s *session) sendError(code, message string) {
 		Message: message,
 	})
 	if err != nil {
-		s.hub.log.Debug("error reply failed", "node_id", s.nodeID, "code", code, "err", err)
+		s.hub.log.Debug(
+			"error reply failed",
+			"node_id",
+			s.nodeID,
+			"code",
+			code,
+			"err",
+			err,
+		)
 	}
 }
 
@@ -569,7 +647,15 @@ func (s *session) replyClose(code, message string) {
 	s.sendError(code, message)
 	err := s.conn.Close(websocket.StatusPolicyViolation, code)
 	if err != nil {
-		s.hub.log.Debug("close after session error failed", "node_id", s.nodeID, "code", code, "err", err)
+		s.hub.log.Debug(
+			"close after session error failed",
+			"node_id",
+			s.nodeID,
+			"code",
+			code,
+			"err",
+			err,
+		)
 	}
 }
 
@@ -594,7 +680,13 @@ func (s *session) cleanup() {
 	s.hub.dropSession(s)
 	s.hub.dropLink(s)
 	if s.nodeID != "" {
-		s.hub.log.Info("node disconnected", "node_id", s.nodeID, "remote", s.remote)
+		s.hub.log.Info(
+			"node disconnected",
+			"node_id",
+			s.nodeID,
+			"remote",
+			s.remote,
+		)
 		if onNodeDown := s.hub.handlers.Load().onNodeDown; onNodeDown != nil {
 			onNodeDown(s.nodeID)
 		}

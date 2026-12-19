@@ -242,7 +242,9 @@ func Bearer(req *http.Request) (string, bool) {
 // no member would authenticate requests to an empty account.
 func generate(member string) (key, hashHex string, err error) {
 	if member == "" {
-		return "", "", fmt.Errorf("memberkey: issue needs a member, not an empty string")
+		return "", "", fmt.Errorf(
+			"memberkey: issue needs a member, not an empty string",
+		)
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -274,7 +276,11 @@ func load(path string) (map[string]entry, error) {
 	}
 	var m map[string]entry
 	if err := json.Unmarshal(b, &m); err != nil {
-		return nil, fmt.Errorf("memberkey: parse %s: not a member-keys file: %w", path, err)
+		return nil, fmt.Errorf(
+			"memberkey: parse %s: not a member-keys file: %w",
+			path,
+			err,
+		)
 	}
 	for h, e := range m {
 		if h == "" || e.Member == "" {

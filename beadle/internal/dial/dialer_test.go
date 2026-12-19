@@ -56,7 +56,9 @@ func (b *syncBuffer) String() string {
 
 // newLogger builds a Debug-level text logger into buf.
 func newLogger(buf *syncBuffer) *slog.Logger {
-	return slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	return slog.New(
+		slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}),
+	)
 }
 
 // testConfig builds the dialer config used against the real hub:
@@ -64,10 +66,15 @@ func newLogger(buf *syncBuffer) *slog.Logger {
 // Tests pass the hub's URL separately.
 func testConfig() dial.Config {
 	return dial.Config{
-		NodeID:     testNodeID,
-		Token:      testToken,
-		Capacity:   testCapacity,
-		Daemon:     protocol.DaemonReport{Name: "beadle", Version: "test", Engine: "unwired", OS: "linux"},
+		NodeID:   testNodeID,
+		Token:    testToken,
+		Capacity: testCapacity,
+		Daemon: protocol.DaemonReport{
+			Name:    "beadle",
+			Version: "test",
+			Engine:  "unwired",
+			OS:      "linux",
+		},
 		MinBackoff: 5 * time.Millisecond,
 		MaxBackoff: 20 * time.Millisecond,
 		Jitter:     identity(),
@@ -90,7 +97,10 @@ func testCapacity() *protocol.Capacity {
 
 // startTestHub mounts a real hub behind a real httptest server —
 // the acceptance shape from issue #12: a real guildhall, not a fake.
-func startTestHub(t *testing.T, mutate func(*hub.Config)) (*hub.Hub, *httptest.Server) {
+func startTestHub(
+	t *testing.T,
+	mutate func(*hub.Config),
+) (*hub.Hub, *httptest.Server) {
 	t.Helper()
 	cfg := hub.Config{Tokens: map[string]string{testNodeID: testToken}}
 	if mutate != nil {
@@ -167,8 +177,12 @@ func TestConnectRegistersNode(t *testing.T) {
 		t.Errorf("test GPU = %+v, want the fixture's cpu/cpu", c.GPU)
 	}
 	if len(c.Models) != 0 || len(c.Bench) != 0 || c.Queue.Depth != 0 {
-		t.Errorf("fixture advertises work it cannot do: models=%d bench=%d queue=%d",
-			len(c.Models), len(c.Bench), c.Queue.Depth)
+		t.Errorf(
+			"fixture advertises work it cannot do: models=%d bench=%d queue=%d",
+			len(c.Models),
+			len(c.Bench),
+			c.Queue.Depth,
+		)
 	}
 	if len(c.Tiers) != 1 || c.Tiers[0] != "open" {
 		t.Errorf("stub tiers = %v, want [open] (phase 0)", c.Tiers)
@@ -226,7 +240,9 @@ func TestHeartbeatCadence(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	b, _ := h.Get(testNodeID)
 	if !b.LastSeen.Equal(a.LastSeen) {
-		t.Error("LastSeen advanced with a 10s heartbeat — cadence is not honored")
+		t.Error(
+			"LastSeen advanced with a 10s heartbeat — cadence is not honored",
+		)
 	}
 	stop2()
 }
@@ -269,7 +285,10 @@ func TestRetryAfterDialFailure(t *testing.T) {
 		t.Errorf("only %d dial attempts in 500ms — not retrying", got)
 	}
 	if got > 40 {
-		t.Errorf("%d dial attempts in 500ms — retrying faster than the schedule", got)
+		t.Errorf(
+			"%d dial attempts in 500ms — retrying faster than the schedule",
+			got,
+		)
 	}
 	if err := stop(); err != nil && err != context.Canceled {
 		t.Errorf("Run returned %v, want context.Canceled", err)
@@ -282,7 +301,8 @@ func TestRetryAfterDialFailure(t *testing.T) {
 // time, not on a compounding schedule.
 func TestBackoffResetsAfterCleanSession(t *testing.T) {
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
-		if hello := f.readHello(conn); hello != nil && hello.NodeID != testNodeID {
+		if hello := f.readHello(conn); hello != nil &&
+			hello.NodeID != testNodeID {
 			f.t.Errorf("hello node_id = %q, want %q", hello.NodeID, testNodeID)
 		}
 		f.send(conn, welcomeFrame())
@@ -300,7 +320,11 @@ func TestBackoffResetsAfterCleanSession(t *testing.T) {
 	// Floor resets each time: ~25 attempts in 250ms. Compounding
 	// (10+20+40+80...) gives at most 7.
 	if got < 15 {
-		t.Errorf("only %d connections in 250ms — backoff is compounding across clean sessions", got)
+		t.Errorf(
+			"only %d connections in 250ms — backoff is compounding across clean "+
+				"sessions",
+			got,
+		)
 	}
 	if got > 60 {
 		t.Errorf("%d connections in 250ms — faster than the floor", got)
@@ -329,7 +353,9 @@ func TestAuthFailedRetries(t *testing.T) {
 		return strings.Count(hubLog.String(), "auth failed") >= 3
 	})
 	if !strings.Contains(dialLog.String(), protocol.CodeAuthFailed) {
-		t.Error("the dialer's log never names auth_failed — the operator's clue is missing")
+		t.Error(
+			"the dialer's log never names auth_failed — the operator's clue is missing",
+		)
 	}
 	// Bearer secrecy, both sides.
 	if strings.Contains(dialLog.String(), testToken) {
@@ -342,7 +368,10 @@ func TestAuthFailedRetries(t *testing.T) {
 	// a rejected token is the operator's fix, not the dialer's. The
 	// relink line would be a lie here — review finding #1's pin.
 	if strings.Contains(dialLog.String(), "re-entering linking") {
-		t.Error("manual mode logged 're-entering linking' — Static must never reach the clear branch")
+		t.Error(
+			"manual mode logged 're-entering linking' — Static must never reach the " +
+				"clear branch",
+		)
 	}
 	stop()
 }
@@ -353,14 +382,20 @@ func TestAuthFailedRetries(t *testing.T) {
 // registry of the new hub shows it active again.
 func TestGuildhallRestart(t *testing.T) {
 	var current atomic.Value
-	hub1 := hub.New(hub.Config{Tokens: map[string]string{testNodeID: testToken}})
+	hub1 := hub.New(
+		hub.Config{Tokens: map[string]string{testNodeID: testToken}},
+	)
 	current.Store(hub1.Handler())
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		current.Load().(http.Handler).ServeHTTP(w, r)
-	}))
+	srv := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			current.Load().(http.Handler).ServeHTTP(w, r)
+		}),
+	)
 	t.Cleanup(srv.Close)
 
-	hub2 := hub.New(hub.Config{Tokens: map[string]string{testNodeID: testToken}})
+	hub2 := hub.New(
+		hub.Config{Tokens: map[string]string{testNodeID: testToken}},
+	)
 	cfg := testConfig()
 	cfg.URL = srv.URL + "/node"
 	d := dial.New(cfg)
@@ -400,18 +435,23 @@ type fakeGuildhall struct {
 }
 
 // startFake serves one script per connection.
-func startFake(t *testing.T, script func(*fakeGuildhall, *websocket.Conn)) *fakeGuildhall {
+func startFake(
+	t *testing.T,
+	script func(*fakeGuildhall, *websocket.Conn),
+) *fakeGuildhall {
 	t.Helper()
 	f := &fakeGuildhall{t: t, script: script, hold: make(chan struct{})}
-	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		f.conns.Add(1)
-		f.script(f, conn)
-		conn.CloseNow()
-	}))
+	f.srv = httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			f.conns.Add(1)
+			f.script(f, conn)
+			conn.CloseNow()
+		}),
+	)
 	t.Cleanup(func() {
 		close(f.hold)
 		f.srv.Close()
@@ -480,7 +520,12 @@ func (f *fakeGuildhall) sendRaw(conn *websocket.Conn, b []byte) {
 func welcomeFrame() *protocol.Welcome {
 	now := time.Now().UTC()
 	return &protocol.Welcome{
-		Envelope:       protocol.Envelope{V: protocol.Version, Type: protocol.TypeWelcome, MID: "fake_w", TS: now},
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeWelcome,
+			MID:  "fake_w",
+			TS:   now,
+		},
 		HeartbeatS:     1,
 		CatalogVersion: 0,
 		ServerTime:     now,
@@ -490,9 +535,14 @@ func welcomeFrame() *protocol.Welcome {
 // errorFrame is §7's session-level rejection.
 func errorFrame(code string) *protocol.Error {
 	return &protocol.Error{
-		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeError, MID: "fake_e", TS: time.Now().UTC()},
-		Code:     code,
-		Message:  "fake guildhall rejection",
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeError,
+			MID:  "fake_e",
+			TS:   time.Now().UTC(),
+		},
+		Code:    code,
+		Message: "fake guildhall rejection",
 	}
 }
 
@@ -501,7 +551,9 @@ func errorFrame(code string) *protocol.Error {
 // unsupported_version (§7) and for a welcome at a version this
 // build cannot speak (the N−1 rule read from the beadle's side).
 func TestRejectedHelloRetries(t *testing.T) {
-	for name, reply := range map[string]func(f *fakeGuildhall, conn *websocket.Conn){
+	for name, reply := range map[string]func(
+		f *fakeGuildhall, conn *websocket.Conn,
+	){
 		"unsupported_version error": func(f *fakeGuildhall, conn *websocket.Conn) {
 			f.readHello(conn)
 			f.send(conn, errorFrame(protocol.CodeUnsupportedVersion))
@@ -524,8 +576,11 @@ func TestRejectedHelloRetries(t *testing.T) {
 		"first frame is not welcome": func(f *fakeGuildhall, conn *websocket.Conn) {
 			f.readHello(conn)
 			f.send(conn, &protocol.Capacity{
-				Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeCapacity, MID: "fake_c", TS: time.Now().UTC()},
-				State:    protocol.NodeStateActive,
+				Envelope: protocol.Envelope{
+					V: protocol.Version, Type: protocol.TypeCapacity,
+					MID: "fake_c", TS: time.Now().UTC(),
+				},
+				State: protocol.NodeStateActive,
 			})
 			conn.Close(websocket.StatusNormalClosure, "")
 		},
@@ -571,12 +626,23 @@ func TestBadFramesNotFatal(t *testing.T) {
 		f.readHello(conn)
 		f.send(conn, welcomeFrame())
 		// Junk on the wire, both failure shapes at once.
-		wctx, wcancel := context.WithTimeout(context.Background(), 2*time.Second)
+		wctx, wcancel := context.WithTimeout(
+			context.Background(),
+			2*time.Second,
+		)
 		defer wcancel()
-		if err := conn.Write(wctx, websocket.MessageText, []byte("this is not json")); err != nil {
+		if err := conn.Write(
+			wctx,
+			websocket.MessageText,
+			[]byte("this is not json"),
+		); err != nil {
 			f.t.Errorf("write garbage: %v", err)
 		}
-		if err := conn.Write(wctx, websocket.MessageBinary, []byte{0x00, 0x01}); err != nil {
+		if err := conn.Write(
+			wctx,
+			websocket.MessageBinary,
+			[]byte{0x00, 0x01},
+		); err != nil {
 			f.t.Errorf("write binary: %v", err)
 		}
 		// Read until the session ends; count capacity frames.
@@ -606,7 +672,10 @@ func TestBadFramesNotFatal(t *testing.T) {
 		return capacity.Load() >= 3
 	})
 	if f.conns.Load() != 1 {
-		t.Errorf("connections = %d, want 1 — the session should survive bad frames", f.conns.Load())
+		t.Errorf(
+			"connections = %d, want 1 — the session should survive bad frames",
+			f.conns.Load(),
+		)
 	}
 	stop()
 }
@@ -673,9 +742,14 @@ func TestWireHeartbeatHonored(t *testing.T) {
 	cfg.Heartbeat = 0 // honor the wire: the fake's welcome says 1s
 	d := dial.New(cfg)
 	stop := runDialer(t, d)
-	poll(t, "a second capacity on the wire heartbeat", 3*time.Second, func() bool {
-		return capacity.Load() >= 2
-	})
+	poll(
+		t,
+		"a second capacity on the wire heartbeat",
+		3*time.Second,
+		func() bool {
+			return capacity.Load() >= 2
+		},
+	)
 	if f.conns.Load() != 1 {
 		t.Errorf("connections = %d, want 1", f.conns.Load())
 	}
@@ -703,7 +777,10 @@ func TestNilCapacityCallbackSkipped(t *testing.T) {
 		return strings.Contains(logBuf.String(), "returned nil")
 	})
 	if f.conns.Load() != 1 {
-		t.Errorf("connections = %d, want 1 — a nil advertisement must not end the session", f.conns.Load())
+		t.Errorf(
+			"connections = %d, want 1 — a nil advertisement must not end the session",
+			f.conns.Load(),
+		)
 	}
 	stop()
 }
@@ -721,7 +798,10 @@ func TestConfigErrors(t *testing.T) {
 			cfg.URL = "ws://127.0.0.1:1/node" // would fail if dialed
 			mutate(&cfg)
 			d := dial.New(cfg)
-			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			ctx, cancel := context.WithTimeout(
+				context.Background(),
+				100*time.Millisecond,
+			)
 			defer cancel()
 			err := d.Run(ctx)
 			if err == nil || !strings.Contains(err.Error(), "dial: ") {
@@ -746,7 +826,9 @@ func TestInvalidCapacityFrameSkipped(t *testing.T) {
 		mutate func(*protocol.Capacity)
 	}{
 		{"unknown state", func(c *protocol.Capacity) { c.State = "flying" }},
-		{"bad memory model", func(c *protocol.Capacity) { c.GPU.MemoryModel = "spectrum" }},
+		{"bad memory model", func(c *protocol.Capacity) {
+			c.GPU.MemoryModel = "spectrum"
+		}},
 		{"wrong tier", func(c *protocol.Capacity) { c.Tiers = []string{"secret"} }},
 		{"oversize frame", func(c *protocol.Capacity) {
 			c.Bench = map[string]float64{strings.Repeat("x", 2<<20): 1}
@@ -814,11 +896,21 @@ func TestRejectedFrameLogsOncePerStreak(t *testing.T) {
 	stop := runDialer(t, d)
 	defer stop()
 
-	count := func() int { return strings.Count(logBuf.String(), "capacity frame rejected") }
-	poll(t, "the streak's first Error", 2*time.Second, func() bool { return count() == 1 })
+	count := func() int {
+		return strings.Count(logBuf.String(), "capacity frame rejected")
+	}
+	poll(
+		t,
+		"the streak's first Error",
+		2*time.Second,
+		func() bool { return count() == 1 },
+	)
 	time.Sleep(80 * time.Millisecond) // several heartbeats of bad frames
 	if got := count(); got != 1 {
-		t.Errorf("logged %d rejections during the streak, want 1 (Debug stays quiet)", got)
+		t.Errorf(
+			"logged %d rejections during the streak, want 1 (Debug stays quiet)",
+			got,
+		)
 	}
 
 	bad.Store(false) // a good frame resets the streak
@@ -827,7 +919,12 @@ func TestRejectedFrameLogsOncePerStreak(t *testing.T) {
 		return n.Capacity != nil
 	})
 	bad.Store(true) // a new streak earns one fresh Error
-	poll(t, "the second streak's Error", 2*time.Second, func() bool { return count() == 2 })
+	poll(
+		t,
+		"the second streak's Error",
+		2*time.Second,
+		func() bool { return count() == 2 },
+	)
 	if got := count(); got > 2 {
 		t.Errorf("logged %d rejections total, want 2 (one per streak)", got)
 	}
@@ -862,7 +959,10 @@ func TestServingWithoutCapacitySource(t *testing.T) {
 	d := dial.New(dial.Config{NodeID: "n_1", Token: "tok"})
 	sv := d.Serving()
 	if sv.Connected || sv.State != "" || len(sv.Models) != 0 || sv.Depth != 0 {
-		t.Errorf("Serving with no capacity source = %+v, want the empty honest shape", sv)
+		t.Errorf(
+			"Serving with no capacity source = %+v, want the empty honest shape",
+			sv,
+		)
 	}
 	if sv.NodeID != "n_1" {
 		t.Errorf("Serving NodeID = %q, want n_1", sv.NodeID)

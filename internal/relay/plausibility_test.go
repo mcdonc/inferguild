@@ -40,15 +40,24 @@ func TestTooFastEarnsNothing(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
-			BandDefault: 1e-6}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+			BandDefault:  1e-6,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-q4", "hi", true)
-	jobs := serveEvents(n, []string{"hello", " guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello", " guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
@@ -70,10 +79,19 @@ func TestTooFastEarnsNothing(t *testing.T) {
 			t.Fatal("the entry does not carry the voided credit")
 		}
 		if bal, err := led.Balance("dev"); err != nil || bal != -g {
-			t.Fatalf("dev balance %d (err %v), want −%d — the debit stands", bal, err, g)
+			t.Fatalf(
+				"dev balance %d (err %v), want −%d — the debit stands",
+				bal,
+				err,
+				g,
+			)
 		}
 		if bal, err := led.Balance("op"); err != nil || bal != 0 {
-			t.Fatalf("op earned %d (err %v), want 0 — too fast earns nothing", bal, err)
+			t.Fatalf(
+				"op earned %d (err %v), want 0 — too fast earns nothing",
+				bal,
+				err,
+			)
 		}
 		bals, err := led.ReplayBalances()
 		if err != nil {
@@ -84,7 +102,12 @@ func TestTooFastEarnsNothing(t *testing.T) {
 			sum += v
 		}
 		if sum != -g {
-			t.Fatalf("balances sum to %d, want −%d — the burn dips the supply by the voided groats", sum, g)
+			t.Fatalf(
+				"balances sum to %d, want −%d — the burn dips the supply by the voided "+
+					"groats",
+				sum,
+				g,
+			)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
@@ -103,15 +126,24 @@ func TestPlausibleSpeedEarnsNormally(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
-			BandDefault: 1e9}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+			BandDefault:  1e9,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-q4", "hi", true)
-	jobs := serveEvents(n, []string{"hello", " guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello", " guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
@@ -132,7 +164,12 @@ func TestPlausibleSpeedEarnsNormally(t *testing.T) {
 			t.Fatal("an inside-band stream had its credit voided")
 		}
 		if bal, err := led.Balance("op"); err != nil || bal != g {
-			t.Fatalf("op earned %d (err %v), want %d — plausible speed earns normally", bal, err, g)
+			t.Fatalf(
+				"op earned %d (err %v), want %d — plausible speed earns normally",
+				bal,
+				err,
+				g,
+			)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
@@ -151,8 +188,12 @@ func TestOneDeltaNotJudged(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
-			BandDefault: 1e-6}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+			BandDefault:  1e-6,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -193,7 +234,12 @@ func TestOneDeltaNotJudged(t *testing.T) {
 		t.Fatal("a one-delta answer had its credit voided")
 	}
 	if bal, err := led.Balance("op"); err != nil || bal != g {
-		t.Fatalf("op earned %d (err %v), want %d — short streams post normally", bal, err, g)
+		t.Fatalf(
+			"op earned %d (err %v), want %d — short streams post normally",
+			bal,
+			err,
+			g,
+		)
 	}
 }
 
@@ -210,8 +256,12 @@ func TestLyingReportChangesNoVerdict(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
-			BandDefault: 1e9}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+			BandDefault:  1e9,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -221,8 +271,15 @@ func TestLyingReportChangesNoVerdict(t *testing.T) {
 	// The report is absurd — a billion tokens against a two-word
 	// exchange. If the report were the measurement, the rate would
 	// void the node; the gateway's count says the stream is slow.
-	jobs := serveEvents(n, []string{"hello", " guild"},
-		protocol.UsageReport{PromptTokens: 999999999, OutputTokens: 999999999}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello", " guild"},
+		protocol.UsageReport{
+			PromptTokens: 999999999,
+			OutputTokens: 999999999,
+		},
+		"stop",
+	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
@@ -235,10 +292,16 @@ func TestLyingReportChangesNoVerdict(t *testing.T) {
 	case job := <-jobs:
 		row := waitMetered(t, led, job.Job)
 		if row.NodeOutput == nil || *row.NodeOutput != 999999999 {
-			t.Fatalf("row report %v, want the node's billion kept for audit", row.NodeOutput)
+			t.Fatalf(
+				"row report %v, want the node's billion kept for audit",
+				row.NodeOutput,
+			)
 		}
 		if row.Sharpened {
-			t.Fatal("the report framed an honest stream — the measurement is the gateway's count")
+			t.Fatal(
+				"the report framed an honest stream — the measurement is the gateway's " +
+					"count",
+			)
 		}
 		es := waitEntries(t, led, 1)
 		g := groatsFor(row.Prompt+row.Output, 250)
@@ -266,15 +329,24 @@ func TestBufferedStreamIsJudged(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
-			BandDefault: 1e-6}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+			BandDefault:  1e-6,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-q4", "hi", false)
-	jobs := serveEvents(n, []string{"hello", " guild", " streamed"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello", " guild", " streamed"},
+		protocol.UsageReport{},
+		"stop",
+	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
@@ -284,7 +356,9 @@ func TestBufferedStreamIsJudged(t *testing.T) {
 	case job := <-jobs:
 		row := waitMetered(t, led, job.Job)
 		if !row.Sharpened {
-			t.Fatal("the buffered stream was not judged — the window stamps staged arrivals")
+			t.Fatal(
+				"the buffered stream was not judged — the window stamps staged arrivals",
+			)
 		}
 		es := waitEntries(t, led, 1)
 		if !es[0].Voided {
@@ -314,8 +388,12 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
-			Bands: map[string]float64{"m-q4": 1e-6, "m-5": 1e9}}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+			Bands:        map[string]float64{"m-q4": 1e-6, "m-5": 1e9},
+		}
 	})
 	na := dialFakeNode(t, srv, "n_a")
 	na.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -324,8 +402,18 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 	nb.advertise(protocol.NodeStateActive, "m-5", 1)
 	waitActive(t, h, "n_b")
 
-	jobsA := serveEvents(na, []string{"hello", " guild"}, protocol.UsageReport{}, "stop")
-	jobsB := serveEvents(nb, []string{"one", " body"}, protocol.UsageReport{}, "stop")
+	jobsA := serveEvents(
+		na,
+		[]string{"hello", " guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
+	jobsB := serveEvents(
+		nb,
+		[]string{"one", " body"},
+		protocol.UsageReport{},
+		"stop",
+	)
 	for i := 0; i < 2; i++ {
 		resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 		if resp.StatusCode != http.StatusOK {
@@ -351,16 +439,27 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 		}
 	}
 	if sharpenedN != 2 {
-		t.Fatalf("n_a has %d voided entries, want 2 — the verdict is recorded per node", sharpenedN)
+		t.Fatalf(
+			"n_a has %d voided entries, want 2 — the verdict is recorded per node",
+			sharpenedN,
+		)
 	}
 	if honestN != 1 {
 		t.Fatalf("n_b has %d honest entries, want 1", honestN)
 	}
 	if bal, err := led.Balance("op"); err != nil || bal != 0 {
-		t.Fatalf("op earned %d (err %v), want 0 — both sharpened jobs earned nothing", bal, err)
+		t.Fatalf(
+			"op earned %d (err %v), want 0 — both sharpened jobs earned nothing",
+			bal,
+			err,
+		)
 	}
 	if bal, err := led.Balance("op2"); err != nil || bal <= 0 {
-		t.Fatalf("op2 earned %d (err %v), want the honest job's groats", bal, err)
+		t.Fatalf(
+			"op2 earned %d (err %v), want the honest job's groats",
+			bal,
+			err,
+		)
 	}
 }
 
@@ -383,8 +482,12 @@ func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
-			BandDefault: band}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+			BandDefault:  band,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -420,13 +523,17 @@ func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	job := <-jobIDs
 	row := waitMetered(t, led, job)
 	if row.Sharpened {
-		t.Fatalf("a ~20 tok/s stream was voided at a 60 tok/s band — the paced rate is inside")
+		t.Fatalf(
+			"a ~20 tok/s stream was voided at a 60 tok/s band — the paced rate is " +
+				"inside",
+		)
 	}
 	es := waitEntries(t, led, 1)
 	if es[0].Voided {
 		t.Fatal("the paced stream's credit was voided")
 	}
-	if bal, err := led.Balance("op"); err != nil || bal != groatsFor(row.Prompt+row.Output, 250) {
+	if bal, err := led.Balance("op"); err != nil ||
+		bal != groatsFor(row.Prompt+row.Output, 250) {
 		t.Fatalf("op earned %d (err %v), want the paced job's groats", bal, err)
 	}
 }
@@ -446,15 +553,24 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
-			BandDefault: 1e-6}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+			BandDefault:  1e-6,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-q4", "hi", true)
-	jobs := serveEvents(n, []string{"hello", " guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello", " guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
@@ -467,14 +583,23 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 	case job := <-jobs:
 		row := waitMetered(t, led, job.Job)
 		if !row.Sharpened {
-			t.Fatal("the row does not carry the verdict — it is recorded per node whatever the entry does")
+			t.Fatal(
+				"the row does not carry the verdict — it is recorded per node whatever " +
+					"the entry does",
+			)
 		}
 		es := waitEntries(t, led, 1)
 		if es[0].Voided {
-			t.Fatal("a self-dealt entry was voided — there is no earner to deny")
+			t.Fatal(
+				"a self-dealt entry was voided — there is no earner to deny",
+			)
 		}
 		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
-			t.Fatalf("dev balance %d (err %v), want 0 — #35's net-zero stands under the verdict", bal, err)
+			t.Fatalf(
+				"dev balance %d (err %v), want 0 — #35's net-zero stands under the verdict",
+				bal,
+				err,
+			)
 		}
 		bals, err := led.ReplayBalances()
 		if err != nil {
@@ -485,7 +610,10 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 			sum += v
 		}
 		if sum != 0 {
-			t.Fatalf("balances sum to %d, want 0 — no burn without an earner", sum)
+			t.Fatalf(
+				"balances sum to %d, want 0 — no burn without an earner",
+				sum,
+			)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
@@ -513,11 +641,15 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 	}
 	h := hub.New(hub.Config{Tokens: testTokens})
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: idm,
-		Billing: &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+		Billing: &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
 			// 50k tok/s: far above the ~20k a client-paced window
 			// would read, far below the hundreds of thousands the
 			// node's send span gives.
-			BandDefault: 5e4}})
+			BandDefault: 5e4,
+		}})
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mux.Handle("/v1/chat/completions", r.Handler())
@@ -555,7 +687,9 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 	// The client dials with a small receive buffer: the server's
 	// writes wait on this client's reads.
 	client := &http.Client{Transport: &http.Transport{
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		DialContext: func(
+			ctx context.Context, network, addr string,
+		) (net.Conn, error) {
 			c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 			if err != nil {
 				return nil, err
@@ -590,14 +724,24 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 	job := <-jobIDs
 	row := waitMetered(t, led, job)
 	if !row.Sharpened {
-		t.Fatal("a slow-reading client diluted the measurement — the window is the node's, not the client's")
+		t.Fatal(
+			"a slow-reading client diluted the measurement — the window is the " +
+				"node's, not the client's",
+		)
 	}
 	es := waitEntries(t, led, 1)
 	if !es[0].Voided {
-		t.Fatal("the slow client saved the too-fast node — the credit was not voided")
+		t.Fatal(
+			"the slow client saved the too-fast node — the credit was not voided",
+		)
 	}
 	if bal, err := led.Balance("op"); err != nil || bal != 0 {
-		t.Fatalf("op earned %d (err %v), want 0 — the node produced faster than the band allows", bal, err)
+		t.Fatalf(
+			"op earned %d (err %v), want 0 — the node produced faster than the band "+
+				"allows",
+			bal,
+			err,
+		)
 	}
 }
 

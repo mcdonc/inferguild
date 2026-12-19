@@ -33,28 +33,57 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 		// name. m-empty is listed with an empty digest: the pre-#43
 		// beadle's shape, nothing to attest. m-bad is not in the
 		// catalog at all. Every refusal path, one advertisement.
-		"m-ok":    {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
-		"m-forg":  {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
-		"m-empty": {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
+		"m-ok": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:ok",
+		},
+		"m-forg": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:ok",
+		},
+		"m-empty": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:ok",
+		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -100, MaxTokens: 100,
-			BandDefault: 1e9, Catalog: cat}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    100,
+			BandDefault:  1e9,
+			Catalog:      cat,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseSlots(protocol.NodeStateActive, []protocol.ModelSlot{
-		{ID: "m-bad", SlotsFree: 1, Digest: "sha256:lying"},  // unlisted
-		{ID: "m-forg", SlotsFree: 1, Digest: "sha256:lying"}, // listed, foreign bytes
-		{ID: "m-empty", SlotsFree: 1},                        // listed, no digest claimed
-		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok"},      // the honest slot
+		{ID: "m-bad", SlotsFree: 1, Digest: "sha256:lying"}, // unlisted
+		{
+			ID:        "m-forg",
+			SlotsFree: 1,
+			Digest:    "sha256:lying",
+		}, // listed, foreign bytes
+		{
+			ID:        "m-empty",
+			SlotsFree: 1,
+		}, // listed, no digest claimed
+		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok"}, // the honest slot
 	})
 	waitActive(t, h, "n_a")
 
 	// One job-loop reader for both phases: the refused dispatch must
 	// not produce a job.start; the cataloged one must.
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 
 	// Every refused shape: no dispatch, the client sees the honest
 	// model_not_found — the truth is in the guildhall's log, not the
@@ -62,7 +91,11 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 	for _, model := range []string{"m-bad", "m-forg", "m-empty"} {
 		resp := postChat(t, srv, chatBody(model, "hi", true))
 		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("%s: status %d, want 404 model_not_found", model, resp.StatusCode)
+			t.Fatalf(
+				"%s: status %d, want 404 model_not_found",
+				model,
+				resp.StatusCode,
+			)
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		select {
@@ -107,8 +140,13 @@ func TestRepublishedCatalogRoutesNewDispatches(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -100, MaxTokens: 100,
-			BandDefault: 1e9, Catalog: cat}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    100,
+			BandDefault:  1e9,
+			Catalog:      cat,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseDigest(protocol.NodeStateActive, "m-new", 1, "sha256:new")
@@ -119,7 +157,10 @@ func TestRepublishedCatalogRoutesNewDispatches(t *testing.T) {
 	jobs := serveEvents(n, []string{"first"}, protocol.UsageReport{}, "stop")
 	resp := postChat(t, srv, chatBody("m-new", "hi", true))
 	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("pre-republish: status %d, want 404 model_not_found", resp.StatusCode)
+		t.Fatalf(
+			"pre-republish: status %d, want 404 model_not_found",
+			resp.StatusCode,
+		)
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	select {
@@ -131,7 +172,14 @@ func TestRepublishedCatalogRoutesNewDispatches(t *testing.T) {
 	// The founder publishes the entry — the reload that republishes
 	// catalog.update to the node. Same node, same advertisement, no
 	// reconnect: the next dispatch routes.
-	cat.set("m-new", fakeEntry{price: protocol.Price{InPer1k: 3, OutPer1k: 4}, ceiling: 1e9, digest: "sha256:new"})
+	cat.set(
+		"m-new",
+		fakeEntry{
+			price:   protocol.Price{InPer1k: 3, OutPer1k: 4},
+			ceiling: 1e9,
+			digest:  "sha256:new",
+		},
+	)
 	resp = postChat(t, srv, chatBody("m-new", "hi", true))
 	if resp.StatusCode != 200 {
 		t.Fatalf("post-republish: status %d, want 200", resp.StatusCode)
@@ -159,17 +207,29 @@ func TestNoCatalogSkipsTheGate(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = identity.NewMap(testTokens)
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -100, MaxTokens: 100}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    100,
+		}
 		// Billing.Catalog nil: no Book of Rates.
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseDigest(protocol.NodeStateActive, "m-any", 1, "sha256:whatever")
 	waitActive(t, h, "n_a")
 
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 	resp := postChat(t, srv, chatBody("m-any", "hi", true))
 	if resp.StatusCode != 200 {
-		t.Fatalf("status %d, want 200 — the pre-catalog seam still routes", resp.StatusCode)
+		t.Fatalf(
+			"status %d, want 200 — the pre-catalog seam still routes",
+			resp.StatusCode,
+		)
 	}
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 		t.Fatalf("drain SSE: %v", err)

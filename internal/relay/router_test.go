@@ -164,7 +164,9 @@ func TestPinnedHomeKeepsPinWhileFull(t *testing.T) {
 	select {
 	case <-w.jobsB:
 	case <-time.After(2 * time.Second):
-		t.Fatal("the pin did not survive the full detour — the follow-up never landed home")
+		t.Fatal(
+			"the pin did not survive the full detour — the follow-up never landed home",
+		)
 	}
 }
 
@@ -202,7 +204,12 @@ func TestGateRefusedHomeForfeitsThePin(t *testing.T) {
 	nHome := dialFakeNode(t, srv, "n_b", "mock-engine b500")
 	nHome.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_b")
-	jobsHome := serveEvents(nHome, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobsHome := serveEvents(
+		nHome,
+		[]string{"hi"},
+		protocol.UsageReport{},
+		"stop",
+	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
@@ -275,7 +282,12 @@ func TestGateRefusalLogsOncePerPick(t *testing.T) {
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
-		cfg.Log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		cfg.Log = slog.New(
+			slog.NewTextHandler(
+				&buf,
+				&slog.HandlerOptions{Level: slog.LevelWarn},
+			),
+		)
 	})
 	n := dialFakeNode(t, srv, "n_a", "mock-engine b500")
 	n.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
@@ -301,7 +313,10 @@ func TestGateRefusalLogsOncePerPick(t *testing.T) {
 	}
 	_, _ = io.Copy(io.Discard, resp2.Body)
 	if warns := strings.Count(buf.String(), "skipped for routing"); warns != 1 {
-		t.Fatalf("the gate-refused pick logged %d routing refusals, want 1", warns)
+		t.Fatalf(
+			"the gate-refused pick logged %d routing refusals, want 1",
+			warns,
+		)
 	}
 }
 
@@ -359,7 +374,10 @@ func TestBuildFloorGatesDispatch(t *testing.T) {
 	// Below the floor: the honest 404, and no job.start anywhere.
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("below floor: status %d, want 404 model_not_found", resp.StatusCode)
+		t.Fatalf(
+			"below floor: status %d, want 404 model_not_found",
+			resp.StatusCode,
+		)
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	noJob(t, jobsLow, "below-floor node took the job")
@@ -407,14 +425,26 @@ func TestBuildFloorSparesAttachedNodes(t *testing.T) {
 	t.Run("attached routes", func(t *testing.T) {
 		h, srv := newRelay(t)
 		n := dialFakeNode(t, srv, "n_a", "vllm 0.8.5")
-		n.advertiseEngine(protocol.NodeStateActive, "m-q4", 1, "sha256:ok",
-			protocol.EngineReport{Family: "vllm", Version: "0.8.5", Mode: protocol.EngineModeAttached})
+		n.advertiseEngine(
+			protocol.NodeStateActive,
+			"m-q4",
+			1,
+			"sha256:ok",
+			protocol.EngineReport{
+				Family:  "vllm",
+				Version: "0.8.5",
+				Mode:    protocol.EngineModeAttached,
+			},
+		)
 		waitActive(t, h, "n_a")
 		jobs := serveEvents(n, []string{"hi"}, protocol.UsageReport{}, "stop")
 
 		resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("attached below floor: status %d, want 200", resp.StatusCode)
+			t.Fatalf(
+				"attached below floor: status %d, want 200",
+				resp.StatusCode,
+			)
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		select {
@@ -428,14 +458,26 @@ func TestBuildFloorSparesAttachedNodes(t *testing.T) {
 	t.Run("guild-built gates", func(t *testing.T) {
 		h, srv := newRelay(t)
 		n := dialFakeNode(t, srv, "n_a", "mock")
-		n.advertiseEngine(protocol.NodeStateActive, "m-q4", 1, "sha256:ok",
-			protocol.EngineReport{Family: "mock-engine", Version: "b0", Mode: protocol.EngineModeGuildBuilt})
+		n.advertiseEngine(
+			protocol.NodeStateActive,
+			"m-q4",
+			1,
+			"sha256:ok",
+			protocol.EngineReport{
+				Family:  "mock-engine",
+				Version: "b0",
+				Mode:    protocol.EngineModeGuildBuilt,
+			},
+		)
 		waitActive(t, h, "n_a")
 		jobs := serveEvents(n, []string{"hi"}, protocol.UsageReport{}, "stop")
 
 		resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("guild-built below floor: status %d, want 404 model_not_found", resp.StatusCode)
+			t.Fatalf(
+				"guild-built below floor: status %d, want 404 model_not_found",
+				resp.StatusCode,
+			)
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		noJob(t, jobs, "the guild-built below-floor node took the job")
@@ -452,7 +494,10 @@ func TestBuildFloorSparesAttachedNodes(t *testing.T) {
 
 		resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("pre-#83 beadle below floor: status %d, want 404 model_not_found", resp.StatusCode)
+			t.Fatalf(
+				"pre-#83 beadle below floor: status %d, want 404 model_not_found",
+				resp.StatusCode,
+			)
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		noJob(t, jobs, "the no-engine-object node took the job")

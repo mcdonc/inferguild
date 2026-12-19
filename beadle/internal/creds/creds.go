@@ -70,11 +70,17 @@ func (f *File) Current() (string, string, bool) {
 // replaced.
 func (f *File) Save(nodeID, token string) error {
 	if nodeID == "" || token == "" {
-		return fmt.Errorf("creds: an identity needs a node id and a token, not empty strings")
+		return fmt.Errorf(
+			"creds: an identity needs a node id and a token, not empty strings",
+		)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	b, err := json.MarshalIndent(nodeFile{NodeID: nodeID, Token: token}, "", "  ")
+	b, err := json.MarshalIndent(
+		nodeFile{NodeID: nodeID, Token: token},
+		"",
+		"  ",
+	)
 	if err != nil {
 		return fmt.Errorf("creds: encode %s: %w", f.path, err)
 	}

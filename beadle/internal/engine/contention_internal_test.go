@@ -40,7 +40,10 @@ func TestProbeTargetPrunesStaleBaselines(t *testing.T) {
 		{ID: "a", Parallel: 1},
 		{ID: "b", Parallel: 1},
 	}}}
-	s.models = []protocol.ModelSlot{{ID: "a", SlotsFree: 1}, {ID: "b", SlotsFree: 1}}
+	s.models = []protocol.ModelSlot{
+		{ID: "a", SlotsFree: 1},
+		{ID: "b", SlotsFree: 1},
+	}
 	s.mu.Unlock()
 
 	s.probeMu.Lock()

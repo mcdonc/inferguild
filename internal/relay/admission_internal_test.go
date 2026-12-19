@@ -41,7 +41,10 @@ func TestDecodeRateExcludesTheFirstDelta(t *testing.T) {
 		t.Fatal("a nine-delta answer has a decode measurement")
 	}
 	if toks != 8 {
-		t.Fatalf("decode tokens = %d, want 8 — the first delta's token is not decode", toks)
+		t.Fatalf(
+			"decode tokens = %d, want 8 — the first delta's token is not decode",
+			toks,
+		)
 	}
 	if w != 800*time.Millisecond {
 		t.Fatalf("window = %v, want 800ms", w)
@@ -58,7 +61,11 @@ func TestDecodePrefillDoesNotMoveTheRate(t *testing.T) {
 		100 * time.Millisecond, 100 * time.Millisecond, 100 * time.Millisecond,
 	}
 	stream := func(prefill time.Duration) *meter {
-		m := newMeter(ApproxCounter{}, 0, clockSeq(time.Unix(1000, 0).Add(prefill), steps...))
+		m := newMeter(
+			ApproxCounter{},
+			0,
+			clockSeq(time.Unix(1000, 0).Add(prefill), steps...),
+		)
 		for i := 0; i <= len(steps); i++ {
 			d := delta("abcd")
 			m.saw(d)
@@ -83,7 +90,11 @@ func TestDecodePrefillDoesNotMoveTheRate(t *testing.T) {
 // delivered is no measurement — too short to judge is not judged.
 func TestDecodeNoMeasurement(t *testing.T) {
 	// One delta: no window.
-	one := newMeter(ApproxCounter{}, 0, clockSeq(time.Unix(1000, 0), 100*time.Millisecond))
+	one := newMeter(
+		ApproxCounter{},
+		0,
+		clockSeq(time.Unix(1000, 0), 100*time.Millisecond),
+	)
 	d := delta("abcd")
 	one.saw(d)
 	one.deliver(d)
@@ -117,7 +128,13 @@ func TestDecodeNoMeasurement(t *testing.T) {
 	undelivered.stage(delta("abcd"))
 	toks, w, ok := undelivered.decode()
 	if !ok || toks != 1 || w != 100*time.Millisecond {
-		t.Errorf("never-delivered output measured %d/%v (ok %v), want 1 token/100ms — production, not delivery, is the node's speed", toks, w, ok)
+		t.Errorf(
+			"never-delivered output measured %d/%v (ok %v), want 1 token/100ms — "+
+				"production, not delivery, is the node's speed",
+			toks,
+			w,
+			ok,
+		)
 	}
 
 	// A stalled client: only the first delta delivered, the rest
@@ -131,7 +148,12 @@ func TestDecodeNoMeasurement(t *testing.T) {
 	queued.saw(delta("abcd"))
 	toks, w, ok = queued.decode()
 	if !ok || toks != 2 || w != 200*time.Millisecond {
-		t.Errorf("queued-behind-a-slow-client measured %d/%v (ok %v), want 2 tokens/200ms", toks, w, ok)
+		t.Errorf(
+			"queued-behind-a-slow-client measured %d/%v (ok %v), want 2 tokens/200ms",
+			toks,
+			w,
+			ok,
+		)
 	}
 }
 
@@ -155,7 +177,12 @@ func TestAdmissionColdStartIsNeverGated(t *testing.T) {
 	// An absurd floor stands in for a broken table: whatever the
 	// floor says, a node with no samples is not judged.
 	if _, n, _, slow := a.gated("n_a", "m-q4", 1e9); slow || n != 0 {
-		t.Fatalf("a cold node gated (%v, %d samples) — the first job after idle must be allowed to measure", slow, n)
+		t.Fatalf(
+			"a cold node gated (%v, %d samples) — the first job after idle must be "+
+				"allowed to measure",
+			slow,
+			n,
+		)
 	}
 }
 
@@ -170,7 +197,10 @@ func TestAdmissionHysteresisNeedsSamples(t *testing.T) {
 	a.record("n_a", "m-q4", slowToks, slowSecs)
 	clk.advance(time.Second)
 	if _, n, _, slow := a.gated("n_a", "m-q4", 10); slow {
-		t.Fatalf("two samples gated — the hysteresis floor is %d", decodeMinSamples)
+		t.Fatalf(
+			"two samples gated — the hysteresis floor is %d",
+			decodeMinSamples,
+		)
 	} else if n != 2 {
 		t.Fatalf("samples = %d, want 2", n)
 	}
@@ -198,7 +228,12 @@ func TestAdmissionHysteresisNeedsTokens(t *testing.T) {
 		a.record("n_a", "m-q4", 4, slowSecs)
 	}
 	if _, n, toks, slow := a.gated("n_a", "m-q4", 10); slow {
-		t.Fatalf("%d samples carrying %d tokens gated — the token floor is %d", n, toks, decodeMinTokens)
+		t.Fatalf(
+			"%d samples carrying %d tokens gated — the token floor is %d",
+			n,
+			toks,
+			decodeMinTokens,
+		)
 	}
 
 	// Enough tiny samples eventually carry enough tokens (the ring
@@ -224,8 +259,14 @@ func TestAdmissionHealthyNodeIsNeverGated(t *testing.T) {
 		clk.advance(time.Second)
 		a.record("n_a", "m-q4", 240, 8) // 30 tok/s, floor 10
 	}
-	if _, n, _, slow := a.gated("n_a", "m-q4", 10); slow || n != decodeMaxSamples {
-		t.Fatalf("a healthy node gated (%v) or the ring miscounted (%d samples, want %d)", slow, n, decodeMaxSamples)
+	if _, n, _, slow := a.gated("n_a", "m-q4", 10); slow ||
+		n != decodeMaxSamples {
+		t.Fatalf(
+			"a healthy node gated (%v) or the ring miscounted (%d samples, want %d)",
+			slow,
+			n,
+			decodeMaxSamples,
+		)
 	}
 }
 
@@ -237,7 +278,10 @@ func TestAdmissionExactlyAtFloorIsInside(t *testing.T) {
 		a.record("n_a", "m-q4", 80, 8) // 10 tok/s, floor 10
 	}
 	if _, _, _, slow := a.gated("n_a", "m-q4", 10); slow {
-		t.Fatal("a rate exactly at the floor gated — at the floor is inside it, #36's own rule")
+		t.Fatal(
+			"a rate exactly at the floor gated — at the floor is inside it, #36's " +
+				"own rule",
+		)
 	}
 }
 
@@ -255,7 +299,12 @@ func TestAdmissionRecoversWhenSamplesAgeOut(t *testing.T) {
 	// recent, so nothing is judged — the node may measure again.
 	clk.advance(decodeWindow + time.Minute)
 	if _, n, _, slow := a.gated("n_a", "m-q4", 10); slow || n != 0 {
-		t.Fatalf("a gated-then-idle node stayed gated (%v, %d samples) — stale samples must age out", slow, n)
+		t.Fatalf(
+			"a gated-then-idle node stayed gated (%v, %d samples) — stale samples "+
+				"must age out",
+			slow,
+			n,
+		)
 	}
 }
 

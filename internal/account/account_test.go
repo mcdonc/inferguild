@@ -30,8 +30,19 @@ type accountStack struct {
 
 // newSurface builds the surface over the stack's pieces — the shape
 // guildhall main wires at boot.
-func newSurface(keys *memberkey.File, nodes identity.Store, led *ledger.Store, h *hub.Hub) *account.Surface {
-	return &account.Surface{Keys: keys, Nodes: nodes, Ledger: led, Hub: h, FloorDefault: -100}
+func newSurface(
+	keys *memberkey.File,
+	nodes identity.Store,
+	led *ledger.Store,
+	h *hub.Hub,
+) *account.Surface {
+	return &account.Surface{
+		Keys:         keys,
+		Nodes:        nodes,
+		Ledger:       led,
+		Hub:          h,
+		FloorDefault: -100,
+	}
 }
 
 func startAccountStack(t *testing.T) *accountStack {
@@ -63,7 +74,9 @@ func startAccountStack(t *testing.T) *accountStack {
 		t.Fatalf("set floor: %v", err)
 	}
 
-	idm := identity.NewMap(map[string]string{"n_a": "ntok_a", "n_b": "ntok_b", "n_u": "ntok_u"})
+	idm := identity.NewMap(
+		map[string]string{"n_a": "ntok_a", "n_b": "ntok_b", "n_u": "ntok_u"},
+	)
 	if err := idm.Bind("n_a", "alice"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
@@ -148,7 +161,8 @@ func TestAccountPageShowsOwnNumbersOnly(t *testing.T) {
 			t.Errorf("bob's page lacks %q:\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "alice") || strings.Contains(body, "-19") || strings.Contains(body, "-50") {
+	if strings.Contains(body, "alice") || strings.Contains(body, "-19") ||
+		strings.Contains(body, "-50") {
 		t.Errorf("bob's page leaks alice's numbers:\n%s", body)
 	}
 }
@@ -180,7 +194,11 @@ func TestAccountPageAuth(t *testing.T) {
 func TestAccountStatusRoute(t *testing.T) {
 	s := startAccountStack(t)
 
-	req, err := http.NewRequest(http.MethodGet, s.srv.URL+"/account/status", nil)
+	req, err := http.NewRequest(
+		http.MethodGet,
+		s.srv.URL+"/account/status",
+		nil,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,20 +211,28 @@ func TestAccountStatusRoute(t *testing.T) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status route for n_a: %d, want 200:\n%s", resp.StatusCode, body)
+		t.Fatalf(
+			"status route for n_a: %d, want 200:\n%s",
+			resp.StatusCode,
+			body,
+		)
 	}
 	var v account.View
 	if err := json.Unmarshal(body, &v); err != nil {
 		t.Fatalf("decode: %v\n%s", err, body)
 	}
-	if v.Member != "alice" || v.Balance != -19 || v.Floor != -50 || v.Earnings != 0 {
+	if v.Member != "alice" || v.Balance != -19 || v.Floor != -50 ||
+		v.Earnings != 0 {
 		t.Errorf("view = %+v, want alice's numbers", v)
 	}
 	// The node inventory stays out of this route's body — the CLI's
 	// serving block is the beadle's own, and the body must not scale
 	// with the guild under the client's read cap.
 	if len(v.Nodes) != 0 {
-		t.Errorf("status body carries nodes = %+v, want the ledger numbers alone", v.Nodes)
+		t.Errorf(
+			"status body carries nodes = %+v, want the ledger numbers alone",
+			v.Nodes,
+		)
 	}
 
 	// The page is where the node inventory lives: alice's own node
@@ -215,7 +241,8 @@ func TestAccountStatusRoute(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("alice's page status %d, want 200:\n%s", status, pageBody)
 	}
-	if !strings.Contains(pageBody, "n_a") || !strings.Contains(pageBody, "offline") {
+	if !strings.Contains(pageBody, "n_a") ||
+		!strings.Contains(pageBody, "offline") {
 		t.Errorf("alice's page lacks her node row:\n%s", pageBody)
 	}
 	if strings.Contains(pageBody, "n_b") {
@@ -235,7 +262,11 @@ func TestAccountStatusRoute(t *testing.T) {
 		{"member key on the node route", "n_a", "Bearer " + s.alice},
 		{"no scheme", "n_a", "ntok_a"},
 	} {
-		req, err := http.NewRequest(http.MethodGet, s.srv.URL+"/account/status", nil)
+		req, err := http.NewRequest(
+			http.MethodGet,
+			s.srv.URL+"/account/status",
+			nil,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,7 +281,12 @@ func TestAccountStatusRoute(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized {
-			t.Errorf("%s: status %d, want 401 (body %q)", tc.name, resp.StatusCode, body)
+			t.Errorf(
+				"%s: status %d, want 401 (body %q)",
+				tc.name,
+				resp.StatusCode,
+				body,
+			)
 		}
 	}
 
@@ -266,7 +302,11 @@ func TestAccountStatusRoute(t *testing.T) {
 	body, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("unbound node: status %d, want 403 (body %q)", resp.StatusCode, body)
+		t.Errorf(
+			"unbound node: status %d, want 403 (body %q)",
+			resp.StatusCode,
+			body,
+		)
 	}
 }
 
@@ -289,7 +329,13 @@ func TestAccountWithoutLedgerIsUnavailable(t *testing.T) {
 	}
 	h := hub.New(hub.Config{Store: idm})
 	t.Cleanup(h.Close)
-	acct := &account.Surface{Keys: keys, Nodes: idm, Ledger: nil, Hub: h, FloorDefault: -100}
+	acct := &account.Surface{
+		Keys:         keys,
+		Nodes:        idm,
+		Ledger:       nil,
+		Hub:          h,
+		FloorDefault: -100,
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /account", acct.PageHandler())
 	mux.Handle("GET /account/status", acct.StatusHandler())

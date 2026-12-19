@@ -56,13 +56,18 @@ type Request struct {
 // Connected, State (the same derivation the next capacity frame
 // carries), Models (loaded ids), QueueDepth (the live job count).
 type Response struct {
-	OK         bool     `json:"ok"`
-	State      string   `json:"state,omitempty"`       // "active" | "paused" | "draining" | "unhealthy"
-	Kind       string   `json:"kind,omitempty"`        // pause kind: "manual" | "auto"
-	Reason     string   `json:"reason,omitempty"`      // why the pause happened
-	Error      string   `json:"error,omitempty"`       // why the command was refused
-	NodeID     string   `json:"node_id,omitempty"`     // status: this node's id (empty while linking)
-	Connected  bool     `json:"connected,omitempty"`   // status: a hello'd session is up
+	OK bool `json:"ok"`
+	// "active" | "paused" | "draining" | "unhealthy"
+	State string `json:"state,omitempty"`
+	// pause kind: "manual" | "auto"
+	Kind   string `json:"kind,omitempty"`
+	Reason string `json:"reason,omitempty"` // why the pause happened
+	// why the command was refused
+	Error string `json:"error,omitempty"`
+	// status: this node's id (empty while linking)
+	NodeID string `json:"node_id,omitempty"`
+	// status: a hello'd session is up
+	Connected  bool     `json:"connected,omitempty"`
 	Models     []string `json:"models,omitempty"`      // status: loaded model ids
 	QueueDepth int      `json:"queue_depth,omitempty"` // status: jobs in flight
 }
@@ -96,7 +101,11 @@ type Server struct {
 // which would otherwise refuse every future listen. The socket is
 // mode 0600: the state dir is 0700, and the channel stays this
 // user's.
-func Listen(path string, log *slog.Logger, handle func(Request) Response) (*Server, error) {
+func Listen(
+	path string,
+	log *slog.Logger,
+	handle func(Request) Response,
+) (*Server, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
@@ -114,7 +123,13 @@ func Listen(path string, log *slog.Logger, handle func(Request) Response) (*Serv
 		ln.Close()
 		return nil, fmt.Errorf("ctl: socket mode: %w", err)
 	}
-	s := &Server{path: path, ln: ln, log: log, handle: handle, stop: make(chan struct{})}
+	s := &Server{
+		path:   path,
+		ln:     ln,
+		log:    log,
+		handle: handle,
+		stop:   make(chan struct{}),
+	}
 	s.wg.Add(1)
 	go s.acceptLoop()
 	return s, nil
@@ -136,11 +151,17 @@ func clearStaleSocket(path string) error {
 		return fmt.Errorf("ctl: stat socket: %w", err)
 	}
 	if fi.Mode()&os.ModeSocket == 0 {
-		return fmt.Errorf("ctl: %s exists and is not a socket — refusing to remove it", path)
+		return fmt.Errorf(
+			"ctl: %s exists and is not a socket — refusing to remove it",
+			path,
+		)
 	}
 	if conn, derr := net.DialTimeout("unix", path, ExchangeTimeout); derr == nil {
 		conn.Close()
-		return fmt.Errorf("ctl: a daemon is already listening at %s — one beadle per box", path)
+		return fmt.Errorf(
+			"ctl: a daemon is already listening at %s — one beadle per box",
+			path,
+		)
 	}
 	// A socket nothing answers: stale, from a daemon that died
 	// without cleanup. It is ours to remove.
@@ -162,7 +183,8 @@ func (s *Server) Close() error {
 		close(s.stop)
 		err = s.ln.Close()
 		s.wg.Wait()
-		if rerr := os.Remove(s.path); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+		if rerr := os.Remove(s.path); rerr != nil &&
+			!errors.Is(rerr, os.ErrNotExist) {
 			s.log.Debug("ctl socket not removed", "err", rerr)
 		}
 	})
@@ -209,7 +231,13 @@ func (s *Server) serveOne(conn net.Conn) {
 	}
 	var req Request
 	if err := json.Unmarshal([]byte(line), &req); err != nil {
-		s.reply(conn, Response{OK: false, Error: "ctl: request is not JSON: " + err.Error()})
+		s.reply(
+			conn,
+			Response{
+				OK:    false,
+				Error: "ctl: request is not JSON: " + err.Error(),
+			},
+		)
 		return
 	}
 	s.reply(conn, s.handle(req))
@@ -228,8 +256,13 @@ func (s *Server) reply(conn net.Conn, resp Response) {
 		return
 	}
 	if len(b)+1 > MaxLine {
-		s.log.Error("ctl response over the line limit; the CLI will fail to read it",
-			"bytes", len(b), "limit", MaxLine)
+		s.log.Error(
+			"ctl response over the line limit; the CLI will fail to read it",
+			"bytes",
+			len(b),
+			"limit",
+			MaxLine,
+		)
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(ExchangeTimeout))
 	if _, err := conn.Write(append(b, '\n')); err != nil {

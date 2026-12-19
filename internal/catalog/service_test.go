@@ -32,7 +32,13 @@ func openFixture(t *testing.T, v int) (*catalog.Service, string, []byte) {
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
-	s, err := catalog.Open(catalog.Config{Path: path, KeyPath: keyPath, WatchInterval: 5 * time.Millisecond})
+	s, err := catalog.Open(
+		catalog.Config{
+			Path:          path,
+			KeyPath:       keyPath,
+			WatchInterval: 5 * time.Millisecond,
+		},
+	)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -64,7 +70,10 @@ func TestOpenSignsTheDocument(t *testing.T) {
 		t.Fatalf("snapshot models = %+v", cat.Models)
 	}
 	pub := parsePub(t, pubPEM)
-	if err := catalog.Verify(catalog.Signed{Version: v, Catalog: cat, Signature: sig}, pub); err != nil {
+	if err := catalog.Verify(
+		catalog.Signed{Version: v, Catalog: cat, Signature: sig},
+		pub,
+	); err != nil {
 		t.Fatalf("the snapshot does not verify: %v", err)
 	}
 }
@@ -77,8 +86,12 @@ func TestSnapshotIsACopy(t *testing.T) {
 	cat.Models[0].Price.OutPer1k = 999
 	cat.Models[0].Files[0].SHA256 = "tampered"
 	_, cat2, _ := s.Snapshot()
-	if cat2.Models[0].Price.OutPer1k != 2 || cat2.Models[0].Files[0].SHA256 == "tampered" {
-		t.Fatalf("a Snapshot caller's writes reached the published catalog: %+v", cat2.Models[0])
+	if cat2.Models[0].Price.OutPer1k != 2 ||
+		cat2.Models[0].Files[0].SHA256 == "tampered" {
+		t.Fatalf(
+			"a Snapshot caller's writes reached the published catalog: %+v",
+			cat2.Models[0],
+		)
 	}
 }
 
@@ -96,7 +109,11 @@ func TestPricingAnswersTheSeam(t *testing.T) {
 	}
 	tier, ok := catalog.TierOf("t3")
 	if !ok || ceiling != tier.TokSMax {
-		t.Fatalf("ceiling = %v, want tier t3's TokSMax %v", ceiling, tier.TokSMax)
+		t.Fatalf(
+			"ceiling = %v, want tier t3's TokSMax %v",
+			ceiling,
+			tier.TokSMax,
+		)
 	}
 	if _, _, ok := s.Pricing("not-in-catalog"); ok {
 		t.Fatal("an unlisted model answered the pricing seam")
@@ -134,7 +151,11 @@ func TestReloadPublishesTheChange(t *testing.T) {
 
 	// An unchanged reload publishes nothing.
 	if published, err := s.Reload(); published || err != nil {
-		t.Fatalf("unchanged reload: published=%v err=%v, want false nil", published, err)
+		t.Fatalf(
+			"unchanged reload: published=%v err=%v, want false nil",
+			published,
+			err,
+		)
 	}
 
 	writeCatalog(t, path, 2)
@@ -146,7 +167,10 @@ func TestReloadPublishesTheChange(t *testing.T) {
 	if v != 2 {
 		t.Fatalf("version = %d, want 2 — the bump is the change", v)
 	}
-	if err := catalog.Verify(catalog.Signed{Version: v, Catalog: cat, Signature: sig}, parsePub(t, pubPEM)); err != nil {
+	if err := catalog.Verify(
+		catalog.Signed{Version: v, Catalog: cat, Signature: sig},
+		parsePub(t, pubPEM),
+	); err != nil {
 		t.Fatalf("the reloaded snapshot does not verify: %v", err)
 	}
 	select {
@@ -172,7 +196,11 @@ func TestReloadVersionDiscipline(t *testing.T) {
 	d.Models[0].Price.OutPer1k = 9
 	writeDoc(t, path, d)
 	if published, err := s.Reload(); err == nil || published {
-		t.Fatalf("same-version change: published=%v err=%v, want refused", published, err)
+		t.Fatalf(
+			"same-version change: published=%v err=%v, want refused",
+			published,
+			err,
+		)
 	}
 	if v, _, _ := s.Snapshot(); v != 2 {
 		t.Fatalf("a refused reload moved the version to %d", v)
@@ -181,7 +209,11 @@ func TestReloadVersionDiscipline(t *testing.T) {
 	// A regression: version 1 after 2 was published.
 	writeCatalog(t, path, 1)
 	if published, err := s.Reload(); err == nil || published {
-		t.Fatalf("regression: published=%v err=%v, want refused", published, err)
+		t.Fatalf(
+			"regression: published=%v err=%v, want refused",
+			published,
+			err,
+		)
 	}
 
 	// A broken file keeps the snapshot.
@@ -193,7 +225,11 @@ func TestReloadVersionDiscipline(t *testing.T) {
 	}
 	v, cat, _ := s.Snapshot()
 	if v != 2 || cat.Models[0].Price.OutPer1k != 2 {
-		t.Fatalf("a failed reload dropped the last good snapshot: v=%d price=%d", v, cat.Models[0].Price.OutPer1k)
+		t.Fatalf(
+			"a failed reload dropped the last good snapshot: v=%d price=%d",
+			v,
+			cat.Models[0].Price.OutPer1k,
+		)
 	}
 }
 
@@ -238,22 +274,36 @@ func TestOpenRefusesBadConfig(t *testing.T) {
 		t.Fatalf("generate key: %v", err)
 	}
 
-	if _, err := catalog.Open(catalog.Config{Path: "", KeyPath: keyPath}); err == nil {
+	if _, err := catalog.Open(
+		catalog.Config{Path: "", KeyPath: keyPath},
+	); err == nil {
 		t.Fatal("a service opened without a catalog file")
 	}
-	if _, err := catalog.Open(catalog.Config{Path: path, KeyPath: ""}); err == nil {
+	if _, err := catalog.Open(
+		catalog.Config{Path: path, KeyPath: ""},
+	); err == nil {
 		t.Fatal("a service opened without a key file")
 	}
-	if _, err := catalog.Open(catalog.Config{Path: path, KeyPath: filepath.Join(dir, "no.pem")}); err == nil {
+	if _, err := catalog.Open(
+		catalog.Config{Path: path, KeyPath: filepath.Join(dir, "no.pem")},
+	); err == nil {
 		t.Fatal("a service opened with a missing key")
 	}
-	if _, err := catalog.Open(catalog.Config{Path: filepath.Join(dir, "no.json"), KeyPath: keyPath}); err == nil {
+	if _, err := catalog.Open(
+		catalog.Config{Path: filepath.Join(dir, "no.json"), KeyPath: keyPath},
+	); err == nil {
 		t.Fatal("a service opened with a missing catalog")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bad.json"), []byte(`{"version":0}`), 0o600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "bad.json"),
+		[]byte(`{"version":0}`),
+		0o600,
+	); err != nil {
 		t.Fatalf("write bad catalog: %v", err)
 	}
-	if _, err := catalog.Open(catalog.Config{Path: filepath.Join(dir, "bad.json"), KeyPath: keyPath}); err == nil {
+	if _, err := catalog.Open(
+		catalog.Config{Path: filepath.Join(dir, "bad.json"), KeyPath: keyPath},
+	); err == nil {
 		t.Fatal("a service opened over an invalid catalog")
 	}
 }
@@ -300,13 +350,22 @@ func TestManifestDigestAndAdvertised(t *testing.T) {
 	// name, NUL, hash, NUL, size, newline — sha256'd, "sha256:"
 	// prefixed. The URL is absent: the artifact's identity is its
 	// bytes, not its transport.
-	d, ok := catalog.ManifestDigest(&protocol.ModelEntry{Files: []protocol.ModelFile{{
-		Name: "mock-8b-q4.gguf", SHA256: strings.Repeat("9f2c", 16), Bytes: 1048576,
-	}}})
+	d, ok := catalog.ManifestDigest(
+		&protocol.ModelEntry{Files: []protocol.ModelFile{{
+			Name: "mock-8b-q4.gguf", SHA256: strings.Repeat("9f2c", 16), Bytes: 1048576,
+		}}},
+	)
 	if !ok {
 		t.Fatal("a filed entry has no digest")
 	}
-	h := sha256.Sum256([]byte("mock-8b-q4.gguf\x00" + strings.Repeat("9f2c", 16) + "\x001048576\n"))
+	h := sha256.Sum256(
+		[]byte(
+			"mock-8b-q4.gguf\x00" + strings.Repeat(
+				"9f2c",
+				16,
+			) + "\x001048576\n",
+		),
+	)
 	if want := "sha256:" + hex.EncodeToString(h[:]); d != want {
 		t.Fatalf("digest = %q, want %q", d, want)
 	}
@@ -344,11 +403,23 @@ func TestAdvertisedAcrossArtifacts(t *testing.T) {
 	doc := fixtureDoc(1)
 	doc.Models[0].Artifacts = []protocol.ArtifactSet{
 		{Format: "safetensors", Files: []protocol.ModelFile{
-			{Name: "model.safetensors.index.json", SHA256: strings.Repeat("11", 32), Bytes: 1024},
-			{Name: "model-00001-of-00002.safetensors", SHA256: strings.Repeat("22", 32), Bytes: 4 << 30},
+			{
+				Name:   "model.safetensors.index.json",
+				SHA256: strings.Repeat("11", 32),
+				Bytes:  1024,
+			},
+			{
+				Name:   "model-00001-of-00002.safetensors",
+				SHA256: strings.Repeat("22", 32),
+				Bytes:  4 << 30,
+			},
 		}},
 		{Format: "rad", Files: []protocol.ModelFile{
-			{Name: "mock-8b-q4.rad", SHA256: strings.Repeat("44", 32), Bytes: 5 << 30},
+			{
+				Name:   "mock-8b-q4.rad",
+				SHA256: strings.Repeat("44", 32),
+				Bytes:  5 << 30,
+			},
 		}},
 	}
 	b, err := json.Marshal(doc)
@@ -369,7 +440,9 @@ func TestAdvertisedAcrossArtifacts(t *testing.T) {
 	for _, c := range []struct {
 		what  string
 		files []protocol.ModelFile
-	}{{"the guild-built files set", doc.Models[0].Files}, {"the safetensors set", doc.Models[0].Artifacts[0].Files}, {"the .rad container", doc.Models[0].Artifacts[1].Files}} {
+	}{{"the guild-built files set", doc.Models[0].Files},
+		{"the safetensors set", doc.Models[0].Artifacts[0].Files},
+		{"the .rad container", doc.Models[0].Artifacts[1].Files}} {
 		d, ok := catalog.FilesDigest(c.files)
 		if !ok {
 			t.Fatalf("%s: no digest", c.what)

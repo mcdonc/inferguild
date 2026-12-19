@@ -68,7 +68,9 @@ func (c *engineCapture) wrap(next http.Handler) http.Handler {
 			return
 		}
 		b, _ := io.ReadAll(r.Body)
-		r.Body = io.NopCloser(bytes.NewReader(b)) // put it back first — a full channel must not strand a consumed body
+		r.Body = io.NopCloser(
+			bytes.NewReader(b),
+		) // put it back first — a full channel must not strand a consumed body
 		c.body <- string(b)
 		next.ServeHTTP(w, r)
 	})
@@ -86,11 +88,18 @@ func startE2E(t *testing.T) *e2eStack {
 	// it — attach mode with the real machinery.
 	cl := newCatalogLoop(t, e2eModel)
 
-	h := hub.New(hub.Config{Tokens: map[string]string{e2eNodeID: e2eToken}, Catalog: cl.Hub})
+	h := hub.New(
+		hub.Config{
+			Tokens:  map[string]string{e2eNodeID: e2eToken},
+			Catalog: cl.Hub,
+		},
+	)
 	// The relay runs the attestation gate over the same Book of
 	// Rates the hub publishes (#44): the node's advertised digests
 	// route only where the signed catalog confirms them.
-	r := relay.New(relay.Config{Hub: h, Billing: &relay.Billing{Catalog: cl.Rates}})
+	r := relay.New(
+		relay.Config{Hub: h, Billing: &relay.Billing{Catalog: cl.Rates}},
+	)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mux.Handle("/v1/chat/completions", r.Handler())
@@ -117,18 +126,27 @@ func startE2E(t *testing.T) *e2eStack {
 		GPUProbe:       gpu.OS,
 		Verifier:       cl.Store, // no verified manifest, no advertisement (#43)
 		HealthInterval: 10 * time.Millisecond,
-		BenchInterval:  time.Hour, // one startup benchmark; the cadence is #16's own test's job
-		Log:            discardLogger(),
+		// one startup benchmark; the cadence is #16's own test's job
+		BenchInterval: time.Hour,
+		Log:           discardLogger(),
 	})
-	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: discardLogger()})
+	runner := jobs.New(
+		jobs.Config{Resolve: sup.EngineURL, Log: discardLogger()},
+	)
 	d := dial.New(dial.Config{
-		URL:        srv.URL + "/node",
-		NodeID:     e2eNodeID,
-		Token:      e2eToken,
-		Daemon:     protocol.DaemonReport{Name: "beadle", Version: "e2e", Engine: e2eIdentity, OS: "linux"},
-		Capacity:   sup.Capacity,
-		Jobs:       runner.Run,
-		Catalog:    cl.Store.SetCatalog, // every catalog.update is signature-checked, then hashed (#43)
+		URL:    srv.URL + "/node",
+		NodeID: e2eNodeID,
+		Token:  e2eToken,
+		Daemon: protocol.DaemonReport{
+			Name:    "beadle",
+			Version: "e2e",
+			Engine:  e2eIdentity,
+			OS:      "linux",
+		},
+		Capacity: sup.Capacity,
+		Jobs:     runner.Run,
+		// every catalog.update is signature-checked, then hashed (#43)
+		Catalog:    cl.Store.SetCatalog,
 		MinBackoff: 5 * time.Millisecond,
 		MaxBackoff: 20 * time.Millisecond,
 		Jitter:     identity(),
@@ -187,7 +205,11 @@ func discardLogger() *slog.Logger {
 // chatBodyE2E builds a client request body; extra appends more
 // members (the fidelity fixture's unknown field).
 func chatBodyE2E(model, content string, stream bool, extra ...string) string {
-	s := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":%q}]`, model, content)
+	s := fmt.Sprintf(
+		`{"model":%q,"messages":[{"role":"user","content":%q}]`,
+		model,
+		content,
+	)
 	if stream {
 		s += `,"stream":true`
 	}
@@ -249,7 +271,8 @@ func waitActive(t *testing.T, h *hub.Hub, nodeID string) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if n, ok := h.Get(nodeID); ok && n.Connected && n.State == protocol.NodeStateActive {
+		if n, ok := h.Get(nodeID); ok && n.Connected &&
+			n.State == protocol.NodeStateActive {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)
@@ -276,8 +299,13 @@ func mockReply(n int) string {
 func TestE2EStreamingThroughBeadle(t *testing.T) {
 	s := startE2E(t)
 
-	resp, err := http.Post(s.srv.URL+"/v1/chat/completions", "application/json",
-		strings.NewReader(chatBodyE2E(e2eModel, "hello guild", true, `"x_guild":"fidelity"`)))
+	resp, err := http.Post(
+		s.srv.URL+"/v1/chat/completions",
+		"application/json",
+		strings.NewReader(
+			chatBodyE2E(e2eModel, "hello guild", true, `"x_guild":"fidelity"`),
+		),
+	)
 	if err != nil {
 		t.Fatalf("POST: %v", err)
 	}
@@ -291,7 +319,10 @@ func TestE2EStreamingThroughBeadle(t *testing.T) {
 
 	payloads := ssePayloads(t, resp)
 	if len(payloads) < 4 {
-		t.Fatalf("want role+content+finish+usage+[DONE], got %d payloads", len(payloads))
+		t.Fatalf(
+			"want role+content+finish+usage+[DONE], got %d payloads",
+			len(payloads),
+		)
 	}
 	if payloads[len(payloads)-1] != "[DONE]" {
 		t.Fatalf("last payload %q", payloads[len(payloads)-1])
@@ -325,7 +356,11 @@ func TestE2EStreamingThroughBeadle(t *testing.T) {
 		for i := 0; i < scan; i++ {
 			body := <-s.capture.body
 			hasAll := true
-			for _, want := range []string{`"x_guild":"fidelity"`, `"model":"mock-8b-q4"`, `"stream":true`} {
+			for _, want := range []string{
+				`"x_guild":"fidelity"`,
+				`"model":"mock-8b-q4"`,
+				`"stream":true`,
+			} {
 				if !strings.Contains(body, want) {
 					hasAll = false
 					break
@@ -377,7 +412,8 @@ func TestE2ENonStreaming(t *testing.T) {
 	if len(body.Choices) != 1 {
 		t.Fatalf("choices: %d", len(body.Choices))
 	}
-	if body.Choices[0].Message.Content != mockReply(16) || body.Choices[0].FinishReason != "stop" {
+	if body.Choices[0].Message.Content != mockReply(16) ||
+		body.Choices[0].FinishReason != "stop" {
 		t.Fatalf("choice %+v", body.Choices[0])
 	}
 	if body.Usage.CompletionTokens != 16 {
@@ -393,9 +429,14 @@ func TestE2EClientDisconnectCancelsEngine(t *testing.T) {
 	s := startE2E(t)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
 		s.srv.URL+"/v1/chat/completions",
-		strings.NewReader(chatBodyE2E(e2eModel, "one two three four five six seven", true)))
+		strings.NewReader(
+			chatBodyE2E(e2eModel, "one two three four five six seven", true),
+		),
+	)
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
@@ -427,8 +468,13 @@ func TestE2EClientDisconnectCancelsEngine(t *testing.T) {
 func TestE2ENodeDeathFailsClient(t *testing.T) {
 	s := startE2E(t)
 
-	resp, err := http.Post(s.srv.URL+"/v1/chat/completions", "application/json",
-		strings.NewReader(chatBodyE2E(e2eModel, "one two three four five six seven", true)))
+	resp, err := http.Post(
+		s.srv.URL+"/v1/chat/completions",
+		"application/json",
+		strings.NewReader(
+			chatBodyE2E(e2eModel, "one two three four five six seven", true),
+		),
+	)
 	if err != nil {
 		t.Fatalf("POST: %v", err)
 	}
@@ -484,19 +530,38 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 		t.Errorf("gpu = %+v, want the mock's reported cpu device", frame.GPU)
 	}
 	if frame.GPU.VRAMTotalMB != 0 || frame.GPU.VRAMFreeMB != 0 {
-		t.Errorf("gpu vram = %d/%d, want 0/0 — the engine claimed its hardware", frame.GPU.VRAMTotalMB, frame.GPU.VRAMFreeMB)
+		t.Errorf(
+			"gpu vram = %d/%d, want 0/0 — the engine claimed its hardware",
+			frame.GPU.VRAMTotalMB,
+			frame.GPU.VRAMFreeMB,
+		)
 	}
-	if got := frame.GPU.EffectiveMemoryModel(); got != protocol.MemoryModelDiscrete && got != protocol.MemoryModelUnified {
-		t.Errorf("memory model = %q, not one of §3's", got)
+	mm := frame.GPU.EffectiveMemoryModel()
+	if mm != protocol.MemoryModelDiscrete && mm != protocol.MemoryModelUnified {
+		t.Errorf("memory model = %q, not one of §3's", mm)
 	}
 	if rate := frame.Bench[e2eModel+"_tok_s"]; rate <= 0 {
-		t.Errorf("bench[%s_tok_s] = %v, want the measured startup rate", e2eModel, rate)
+		t.Errorf(
+			"bench[%s_tok_s] = %v, want the measured startup rate",
+			e2eModel,
+			rate,
+		)
 	}
-	if len(frame.Models) != 1 || frame.Models[0].ID != e2eModel || frame.Models[0].SlotsFree != 2 {
-		t.Errorf("models = %+v, want %s with 2 free slots", frame.Models, e2eModel)
+	if len(frame.Models) != 1 || frame.Models[0].ID != e2eModel ||
+		frame.Models[0].SlotsFree != 2 {
+		t.Errorf(
+			"models = %+v, want %s with 2 free slots",
+			frame.Models,
+			e2eModel,
+		)
 	}
 	if frame.Models[0].Digest != s.cl.Digest {
-		t.Errorf("digest = %q, want the manifest's %q — the ad carries the verified artifact's identity (#43)", frame.Models[0].Digest, s.cl.Digest)
+		t.Errorf(
+			"digest = %q, want the manifest's %q — the ad carries the verified "+
+				"artifact's identity (#43)",
+			frame.Models[0].Digest,
+			s.cl.Digest,
+		)
 	}
 	if frame.Queue.Depth != 0 {
 		t.Errorf("queue depth = %d, want 0 at rest", frame.Queue.Depth)
@@ -509,8 +574,13 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 	// request holds the queue open long enough to observe.
 	streamed := make(chan error, 1)
 	go func() {
-		resp, err := http.Post(s.srv.URL+"/v1/chat/completions", "application/json",
-			strings.NewReader(chatBodyE2E(e2eModel, "hello queue", true, `"max_tokens":200`)))
+		resp, err := http.Post(
+			s.srv.URL+"/v1/chat/completions",
+			"application/json",
+			strings.NewReader(
+				chatBodyE2E(e2eModel, "hello queue", true, `"max_tokens":200`),
+			),
+		)
 		if err != nil {
 			streamed <- err
 			return
@@ -533,7 +603,8 @@ func waitQueueDepth(t *testing.T, h *hub.Hub, want int) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if n, ok := h.Get(e2eNodeID); ok && n.Capacity != nil && n.Capacity.Queue.Depth == want {
+		if n, ok := h.Get(e2eNodeID); ok && n.Capacity != nil &&
+			n.Capacity.Queue.Depth == want {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)

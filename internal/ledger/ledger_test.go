@@ -115,10 +115,26 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 5, Kind: "spend", Job: "j1", Node: "n_1", Model: "m1"}); err != nil {
+	if _, err := s.Append(ledger.Entry{
+		Debit:  "alice",
+		Credit: "bob",
+		Groats: 5,
+		Kind:   "spend",
+		Job:    "j1",
+		Node:   "n_1",
+		Model:  "m1",
+	}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
-	if _, err := s.Append(ledger.Entry{Debit: "bob", Credit: "alice", Groats: 3, Kind: "earn", Job: "j2", Node: "n_1", Model: "m1"}); err != nil {
+	if _, err := s.Append(ledger.Entry{
+		Debit:  "bob",
+		Credit: "alice",
+		Groats: 3,
+		Kind:   "earn",
+		Job:    "j2",
+		Node:   "n_1",
+		Model:  "m1",
+	}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	for _, tc := range []struct {
@@ -128,12 +144,26 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 		{"alice", -2}, {"bob", 2},
 	} {
 		if got, err := s.Balance(tc.member); err != nil || got != tc.want {
-			t.Fatalf("Balance(%s) = %d, %v; want %d, nil", tc.member, got, err, tc.want)
+			t.Fatalf(
+				"Balance(%s) = %d, %v; want %d, nil",
+				tc.member,
+				got,
+				err,
+				tc.want,
+			)
 		}
 	}
 	// The self-dealing shape: both legs on one account. The entry
 	// exists for audit; the balance does not move.
-	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "alice", Groats: 4, Kind: "spend", Job: "j3", Node: "n_1", Model: "m1"}); err != nil {
+	if _, err := s.Append(ledger.Entry{
+		Debit:  "alice",
+		Credit: "alice",
+		Groats: 4,
+		Kind:   "spend",
+		Job:    "j3",
+		Node:   "n_1",
+		Model:  "m1",
+	}); err != nil {
 		t.Fatalf("Append same-account: %v", err)
 	}
 	if got, _ := s.Balance("alice"); got != -2 {
@@ -142,7 +172,15 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 	// Zero is representable — a metered job that delivered nothing
 	// still posts its entry (the schema's CHECK is groats >= 0, and
 	// the zero-sum keeps holding).
-	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 0, Kind: "spend", Job: "j4", Node: "n_1", Model: "m1"}); err != nil {
+	if _, err := s.Append(ledger.Entry{
+		Debit:  "alice",
+		Credit: "bob",
+		Groats: 0,
+		Kind:   "spend",
+		Job:    "j4",
+		Node:   "n_1",
+		Model:  "m1",
+	}); err != nil {
 		t.Fatalf("Append zero: %v", err)
 	}
 	for _, tc := range []struct {
@@ -152,7 +190,12 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 		{"alice", -2}, {"bob", 2},
 	} {
 		if got, _ := s.Balance(tc.member); got != tc.want {
-			t.Fatalf("Balance(%s) after zero entry = %d; want %d", tc.member, got, tc.want)
+			t.Fatalf(
+				"Balance(%s) after zero entry = %d; want %d",
+				tc.member,
+				got,
+				tc.want,
+			)
 		}
 	}
 	zeroSum(t, s)
@@ -212,13 +255,27 @@ func TestAppendRefusesSecondEntryForJob(t *testing.T) {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 1, Kind: "spend", Job: "j1"}); err != nil {
+	if _, err := s.Append(ledger.Entry{
+		Debit:  "alice",
+		Credit: "bob",
+		Groats: 1,
+		Kind:   "spend",
+		Job:    "j1",
+	}); err != nil {
 		t.Fatalf("first append: %v", err)
 	}
-	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 1, Kind: "spend", Job: "j1"}); err == nil {
+	if _, err := s.Append(ledger.Entry{
+		Debit:  "alice",
+		Credit: "bob",
+		Groats: 1,
+		Kind:   "spend",
+		Job:    "j1",
+	}); err == nil {
 		t.Fatal("second append for the same job: want refusal, got nil")
 	}
-	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 1, Kind: "void"}); err != nil {
+	if _, err := s.Append(
+		ledger.Entry{Debit: "alice", Credit: "bob", Groats: 1, Kind: "void"},
+	); err != nil {
 		t.Fatalf("jobless append: %v", err)
 	}
 }
@@ -236,17 +293,33 @@ func TestVoidedEntryBurnsCredit(t *testing.T) {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 5, Kind: "spend"}); err != nil {
+	if _, err := s.Append(
+		ledger.Entry{Debit: "alice", Credit: "bob", Groats: 5, Kind: "spend"},
+	); err != nil {
 		t.Fatalf("honest append: %v", err)
 	}
-	if _, err := s.Append(ledger.Entry{Debit: "alice", Credit: "bob", Groats: 3, Kind: "spend", Voided: true}); err != nil {
+	if _, err := s.Append(ledger.Entry{
+		Debit:  "alice",
+		Credit: "bob",
+		Groats: 3,
+		Kind:   "spend",
+		Voided: true,
+	}); err != nil {
 		t.Fatalf("voided append: %v", err)
 	}
 	if got, err := s.Balance("alice"); err != nil || got != -8 {
-		t.Fatalf("Balance(alice) = %d, %v; want −8 — both debit legs stand", got, err)
+		t.Fatalf(
+			"Balance(alice) = %d, %v; want −8 — both debit legs stand",
+			got,
+			err,
+		)
 	}
 	if got, err := s.Balance("bob"); err != nil || got != 5 {
-		t.Fatalf("Balance(bob) = %d, %v; want 5 — the voided credit earned nothing", got, err)
+		t.Fatalf(
+			"Balance(bob) = %d, %v; want 5 — the voided credit earned nothing",
+			got,
+			err,
+		)
 	}
 	bals, err := s.ReplayBalances()
 	if err != nil {
@@ -257,14 +330,21 @@ func TestVoidedEntryBurnsCredit(t *testing.T) {
 		sum += v
 	}
 	if sum != -3 {
-		t.Fatalf("replay sums to %d, want −3 — the burn dips the supply by the voided groats", sum)
+		t.Fatalf(
+			"replay sums to %d, want −3 — the burn dips the supply by the voided groats",
+			sum,
+		)
 	}
 	es, err := s.Entries()
 	if err != nil || len(es) != 2 {
 		t.Fatalf("Entries = %v (err %v), want two", es, err)
 	}
 	if es[0].Voided || !es[1].Voided {
-		t.Fatalf("voided flags = %v, %v; want false then true", es[0].Voided, es[1].Voided)
+		t.Fatalf(
+			"voided flags = %v, %v; want false then true",
+			es[0].Voided,
+			es[1].Voided,
+		)
 	}
 }
 
@@ -321,12 +401,21 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 			t.Fatalf("Balance(%s): %v", m, err)
 		}
 		if bal != replay[m] {
-			t.Fatalf("projection disagrees with replay: %s: %d vs %d", m, bal, replay[m])
+			t.Fatalf(
+				"projection disagrees with replay: %s: %d vs %d",
+				m,
+				bal,
+				replay[m],
+			)
 		}
 		sum += bal
 	}
 	if sum != -burned {
-		t.Fatalf("sum of balances = %d; want −%d — the voided credits, burned", sum, burned)
+		t.Fatalf(
+			"sum of balances = %d; want −%d — the voided credits, burned",
+			sum,
+			burned,
+		)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -352,7 +441,11 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 func TestOpenRefusesDSNMetacharacters(t *testing.T) {
 	for _, name := range []string{"wei?rd.db", "ha#sh.db", "pct%2F.db"} {
 		if _, err := ledger.Open(filepath.Join(t.TempDir(), name)); err == nil {
-			t.Errorf("Open accepted %q; want a refusal — DSN metacharacters must not pass silently", name)
+			t.Errorf(
+				"Open accepted %q; want a refusal — DSN metacharacters must not pass "+
+					"silently",
+				name,
+			)
 		}
 	}
 }
@@ -377,19 +470,34 @@ func TestMeteredRows(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("Metered(job-1) = %v, %v; want a row", got, err)
 	}
-	if got.Prompt != 10 || got.Output != 20 || got.NodePrompt == nil || *got.NodePrompt != 9001 || got.NodeOutput != nil {
-		t.Fatalf("Metered(job-1) = %+v; want the counts as written (node output absent)", got)
+	if got.Prompt != 10 || got.Output != 20 || got.NodePrompt == nil ||
+		*got.NodePrompt != 9001 ||
+		got.NodeOutput != nil {
+		t.Fatalf(
+			"Metered(job-1) = %+v; want the counts as written (node output absent)",
+			got,
+		)
 	}
 	// A job with no report keeps nil, not a zero.
-	if err := s.InsertMetered(ledger.Metered{Job: "job-2", Member: "dev", Node: "n_1", Model: "m1", Prompt: 1, Output: 2}); err != nil {
+	if err := s.InsertMetered(ledger.Metered{
+		Job:    "job-2",
+		Member: "dev",
+		Node:   "n_1",
+		Model:  "m1",
+		Prompt: 1,
+		Output: 2,
+	}); err != nil {
 		t.Fatalf("InsertMetered: %v", err)
 	}
 	got, err = s.Metered("job-2")
-	if err != nil || got == nil || got.NodePrompt != nil || got.NodeOutput != nil {
+	if err != nil || got == nil || got.NodePrompt != nil ||
+		got.NodeOutput != nil {
 		t.Fatalf("Metered(job-2) = %+v, %v; want nil node counts", got, err)
 	}
 	// One row per job: the terminal paths must not double-post.
-	if err := s.InsertMetered(ledger.Metered{Job: "job-2", Member: "dev", Node: "n_1", Model: "m1"}); err == nil {
+	if err := s.InsertMetered(
+		ledger.Metered{Job: "job-2", Member: "dev", Node: "n_1", Model: "m1"},
+	); err == nil {
 		t.Fatal("InsertMetered accepted a second row for job-2")
 	}
 	// An unknown job is absent, not an error.
@@ -400,7 +508,8 @@ func TestMeteredRows(t *testing.T) {
 	for name, m := range map[string]ledger.Metered{
 		"empty job":    {Member: "dev", Node: "n", Model: "m"},
 		"ghost member": {Job: "job-3", Member: "ghost", Node: "n", Model: "m"},
-		"negative":     {Job: "job-4", Member: "dev", Node: "n", Model: "m", Prompt: -1},
+		"negative": {Job: "job-4", Member: "dev", Node: "n", Model: "m",
+			Prompt: -1},
 	} {
 		if err := s.InsertMetered(m); err == nil {
 			t.Errorf("InsertMetered accepted a %s row", name)
@@ -455,11 +564,21 @@ func TestEarningsMatchesJournal(t *testing.T) {
 			t.Fatalf("Earnings(%s): %v", m, err)
 		}
 		if got != earned[m] {
-			t.Errorf("Earnings(%s) = %d, want %d — the credit legs the replay counts",
-				m, got, earned[m])
+			t.Errorf(
+				"Earnings(%s) = %d, want %d — the credit legs the replay counts",
+				m,
+				got,
+				earned[m],
+			)
 		}
 		if bal, err := s.Balance(m); err != nil || bal != replay[m] {
-			t.Errorf("Balance(%s) = %d, %v; replay says %d", m, bal, err, replay[m])
+			t.Errorf(
+				"Balance(%s) = %d, %v; replay says %d",
+				m,
+				bal,
+				err,
+				replay[m],
+			)
 		}
 	}
 	// bob's numbers, stated: 5 + 4 + 6 earned (the voided 3 earns

@@ -30,7 +30,11 @@ func TestClientGoneCreditsDeliveredOnly(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -93,10 +97,20 @@ func TestClientGoneCreditsDeliveredOnly(t *testing.T) {
 	g := groatsFor(wantPrompt+wantOutput, 250)
 	wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-q4", g)
 	if bal, err := led.Balance("op"); err != nil || bal != g {
-		t.Fatalf("op earned %d (err %v), want %d — credit for the delivered tokens only", bal, err, g)
+		t.Fatalf(
+			"op earned %d (err %v), want %d — credit for the delivered tokens only",
+			bal,
+			err,
+			g,
+		)
 	}
 	if bal, err := led.Balance("dev"); err != nil || bal != -g {
-		t.Fatalf("dev balance %d (err %v), want −%d — debited the same partial count", bal, err, g)
+		t.Fatalf(
+			"dev balance %d (err %v), want −%d — debited the same partial count",
+			bal,
+			err,
+			g,
+		)
 	}
 }
 
@@ -114,14 +128,23 @@ func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-q4", "hi", true)
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
@@ -137,7 +160,11 @@ func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
 		g := groatsFor(row.Prompt+row.Output, 250)
 		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-q4", g)
 		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
-			t.Fatalf("dev balance %d (err %v), want 0 — self-served answers earn nothing", bal, err)
+			t.Fatalf(
+				"dev balance %d (err %v), want 0 — self-served answers earn nothing",
+				bal,
+				err,
+			)
 		}
 		bals, err := led.ReplayBalances()
 		if err != nil {
@@ -148,7 +175,10 @@ func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
 			sum += v
 		}
 		if sum != 0 {
-			t.Fatalf("balances sum to %d, want 0 — the zero-sum invariant holds", sum)
+			t.Fatalf(
+				"balances sum to %d, want 0 — the zero-sum invariant holds",
+				sum,
+			)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
@@ -169,7 +199,11 @@ func TestLyingNodeEarnsNothingExtra(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -192,14 +226,22 @@ func TestLyingNodeEarnsNothingExtra(t *testing.T) {
 		// The lie stays in the row — audit data, never credit data.
 		if row.NodePrompt == nil || *row.NodePrompt != 9999 ||
 			row.NodeOutput == nil || *row.NodeOutput != 9999 {
-			t.Fatalf("row report %v/%v, want the node's 9999/9999 kept for audit",
-				row.NodePrompt, row.NodeOutput)
+			t.Fatalf(
+				"row report %v/%v, want the node's 9999/9999 kept for audit",
+				row.NodePrompt,
+				row.NodeOutput,
+			)
 		}
 		es := waitEntries(t, led, 1)
 		g := groatsFor(wantPrompt+wantOutput, 250)
 		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-q4", g)
 		if bal, err := led.Balance("op"); err != nil || bal != g {
-			t.Fatalf("op earned %d (err %v), want %d — the report inflated nothing", bal, err, g)
+			t.Fatalf(
+				"op earned %d (err %v), want %d — the report inflated nothing",
+				bal,
+				err,
+				g,
+			)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
@@ -219,14 +261,20 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
 	jobIDs := make(chan string, 1)
-	hold := make(chan struct{}) // closed at teardown so the pump exits, not leaks
+	hold := make(
+		chan struct{},
+	) // closed at teardown so the pump exits, not leaks
 	go func() {
 		for {
 			m := n.recvMaybe(2 * time.Second)
@@ -264,7 +312,12 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 	g := groatsFor(wantPrompt+wantOutput, 250)
 	wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-q4", g)
 	if bal, err := led.Balance("op"); err != nil || bal != g {
-		t.Fatalf("op earned %d (err %v), want %d — what was delivered at the death, no more", bal, err, g)
+		t.Fatalf(
+			"op earned %d (err %v), want %d — what was delivered at the death, no more",
+			bal,
+			err,
+			g,
+		)
 	}
 }
 
@@ -288,7 +341,11 @@ func TestEarnedTotalIsCreditLegs(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Billing = &relay.Billing{RateDefault: 250, FloorDefault: -100, MaxTokens: 12}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  250,
+			FloorDefault: -100,
+			MaxTokens:    12,
+		}
 	})
 	na := dialFakeNode(t, srv, "n_a")
 	na.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -298,8 +355,18 @@ func TestEarnedTotalIsCreditLegs(t *testing.T) {
 	waitActive(t, h, "n_b")
 
 	bodyA, bodyB := chatBody("m-q4", "hi", false), chatBody("m-5", "hi", false)
-	jobsA := serveEvents(na, []string{"hello guild"}, protocol.UsageReport{}, "stop")
-	jobsB := serveEvents(nb, []string{"one body"}, protocol.UsageReport{}, "stop")
+	jobsA := serveEvents(
+		na,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
+	jobsB := serveEvents(
+		nb,
+		[]string{"one body"},
+		protocol.UsageReport{},
+		"stop",
+	)
 
 	for _, body := range []string{bodyA, bodyB} {
 		resp := postChat(t, srv, body)
@@ -335,16 +402,29 @@ func TestEarnedTotalIsCreditLegs(t *testing.T) {
 	pB, oB := wantCounts(t, bodyB, "one body")
 	gA, gB := groatsFor(pA+oA, 250), groatsFor(pB+oB, 250)
 	if earned["op"] != gA {
-		t.Fatalf("op earned %d, want %d — the credit legs sum", earned["op"], gA)
+		t.Fatalf(
+			"op earned %d, want %d — the credit legs sum",
+			earned["op"],
+			gA,
+		)
 	}
 	if earned["dev"] != gB {
-		t.Fatalf("dev earned %d, want %d — the self-served leg, nothing else", earned["dev"], gB)
+		t.Fatalf(
+			"dev earned %d, want %d — the self-served leg, nothing else",
+			earned["dev"],
+			gB,
+		)
 	}
 	if spent["dev"] != gA+gB {
 		t.Fatalf("dev spent %d, want %d — both debit legs", spent["dev"], gA+gB)
 	}
 	if bal, err := led.Balance("dev"); err != nil || bal != gB-(gA+gB) {
-		t.Fatalf("dev balance %d (err %v), want %d — earned minus spent", bal, err, gB-(gA+gB))
+		t.Fatalf(
+			"dev balance %d (err %v), want %d — earned minus spent",
+			bal,
+			err,
+			gB-(gA+gB),
+		)
 	}
 	if bal, err := led.Balance("op"); err != nil || bal != gA {
 		t.Fatalf("op balance %d (err %v), want %d", bal, err, gA)

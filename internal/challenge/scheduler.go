@@ -180,9 +180,12 @@ func (s *Scheduler) tick() {
 			s.log.Info("challenge sets rotated", "models", n)
 		}
 	}
-	checked := make(map[string]bool) // the curation cross-check runs once per model per tick
+	checked := make(
+		map[string]bool,
+	) // the curation cross-check runs once per model per tick
 	for _, node := range s.hub.Nodes() {
-		if !node.Connected || node.State != protocol.NodeStateActive || node.Capacity == nil {
+		if !node.Connected || node.State != protocol.NodeStateActive ||
+			node.Capacity == nil {
 			continue
 		}
 		seen := make(map[string]bool, len(node.Capacity.Models))
@@ -203,7 +206,11 @@ func (s *Scheduler) tick() {
 // every tick; silence is the refusal, and the re-dispatch is the
 // scheduler's whole answer to it. checked dedupes the tick's
 // curation cross-check to one warning per model.
-func (s *Scheduler) dispatchIfDue(nodeID, model string, now time.Time, checked map[string]bool) {
+func (s *Scheduler) dispatchIfDue(
+	nodeID, model string,
+	now time.Time,
+	checked map[string]bool,
+) {
 	set, ok := s.cfg.Store.Current(model)
 	if !ok {
 		return // no set for the model: nothing to ask
@@ -222,8 +229,13 @@ func (s *Scheduler) dispatchIfDue(nodeID, model string, now time.Time, checked m
 		refs, _ := s.cfg.Profiles.References(model)
 		for id := range refs {
 			if !dispatched[id] {
-				s.log.Warn("challenge reference names a probe the set does not dispatch",
-					"model", model, "probe", id)
+				s.log.Warn(
+					"challenge reference names a probe the set does not dispatch",
+					"model",
+					model,
+					"probe",
+					id,
+				)
 			}
 		}
 	}
@@ -240,12 +252,30 @@ func (s *Scheduler) dispatchIfDue(nodeID, model string, now time.Time, checked m
 		MID: s.nextMID(), TS: now.UTC(),
 	}
 	if err := s.hub.Send(nodeID, &d); err != nil {
-		s.log.Debug("challenge dispatch failed",
-			"node_id", nodeID, "challenge", set.Challenge, "model", model, "err", err)
+		s.log.Debug(
+			"challenge dispatch failed",
+			"node_id",
+			nodeID,
+			"challenge",
+			set.Challenge,
+			"model",
+			model,
+			"err",
+			err,
+		)
 		return
 	}
-	s.log.Info("challenge dispatched",
-		"node_id", nodeID, "challenge", set.Challenge, "model", model, "probes", len(set.Probes))
+	s.log.Info(
+		"challenge dispatched",
+		"node_id",
+		nodeID,
+		"challenge",
+		set.Challenge,
+		"model",
+		model,
+		"probes",
+		len(set.Probes),
+	)
 }
 
 // OnResult records the verdict one answer earns. A result for a set
@@ -289,7 +319,10 @@ func (s *Scheduler) OnResult(nodeID string, res *protocol.ChallengeResult) {
 // band (#92). A probe with no reference is judged structurally
 // alone; a reference without a band (an unmapped quant) fails
 // closed and says so.
-func (s *Scheduler) judge(set protocol.ChallengeDispatch, res *protocol.ChallengeResult) (bool, string, string) {
+func (s *Scheduler) judge(
+	set protocol.ChallengeDispatch,
+	res *protocol.ChallengeResult,
+) (bool, string, string) {
 	asked := make(map[string]bool, len(set.Probes))
 	for i := range set.Probes {
 		asked[set.Probes[i].ID] = true
@@ -331,7 +364,9 @@ func (s *Scheduler) judge(set protocol.ChallengeDispatch, res *protocol.Challeng
 			continue // no answer key: structural alone
 		}
 		if !bandOK {
-			return false, "reference cannot be judged: the quant class has no band", r.Probe
+			return false,
+				"reference cannot be judged: the quant class has no band",
+				r.Probe
 		}
 		if ok, reason := judgeProbe(&ref, band, r); !ok {
 			return false, reason, r.Probe

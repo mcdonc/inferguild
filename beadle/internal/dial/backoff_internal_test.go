@@ -10,7 +10,12 @@ import (
 // TestBackoffSchedule pins the schedule itself: Min doubled per
 // consecutive failure, capped at Max.
 func TestBackoffSchedule(t *testing.T) {
-	d := New(Config{MinBackoff: 10 * time.Millisecond, MaxBackoff: 40 * time.Millisecond})
+	d := New(
+		Config{
+			MinBackoff: 10 * time.Millisecond,
+			MaxBackoff: 40 * time.Millisecond,
+		},
+	)
 	want := []time.Duration{10, 20, 40, 40, 40, 40, 40}
 	for i, w := range want {
 		if got := d.backoff(i + 1); got != w*time.Millisecond {
@@ -25,7 +30,12 @@ func TestBackoffSchedule(t *testing.T) {
 	def := New(Config{})
 	for i, w := range []time.Duration{1, 2, 4, 8, 16, 30, 30} {
 		if got := def.backoff(i + 1); got != w*time.Second {
-			t.Errorf("default backoff(%d) = %v, want %v", i+1, got, w*time.Second)
+			t.Errorf(
+				"default backoff(%d) = %v, want %v",
+				i+1,
+				got,
+				w*time.Second,
+			)
 		}
 	}
 }
@@ -56,10 +66,18 @@ func TestFullJitterBounds(t *testing.T) {
 // of inventing content — the same no-retry contract as a missing
 // URL.
 func TestCapacityRequired(t *testing.T) {
-	cfg := Config{URL: "ws://127.0.0.1:1/node", NodeID: "n_t", Token: "tok_t", Heartbeat: time.Millisecond}
+	cfg := Config{
+		URL:       "ws://127.0.0.1:1/node",
+		NodeID:    "n_t",
+		Token:     "tok_t",
+		Heartbeat: time.Millisecond,
+	}
 	d := New(cfg)
 	err := d.Run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "capacity") {
-		t.Fatalf("Run = %v, want the no-capacity-source configuration error", err)
+		t.Fatalf(
+			"Run = %v, want the no-capacity-source configuration error",
+			err,
+		)
 	}
 }

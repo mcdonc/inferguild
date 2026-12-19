@@ -32,7 +32,11 @@ func TestLimitCoreDumpsPinsTheCall(t *testing.T) {
 		t.Fatalf("limitCoreDumps: %v", err)
 	}
 	if gotResource != syscall.RLIMIT_CORE {
-		t.Fatalf("resource %d, want RLIMIT_CORE (%d)", gotResource, syscall.RLIMIT_CORE)
+		t.Fatalf(
+			"resource %d, want RLIMIT_CORE (%d)",
+			gotResource,
+			syscall.RLIMIT_CORE,
+		)
 	}
 	if gotRlim == nil {
 		t.Fatal("no rlimit passed")
@@ -41,6 +45,10 @@ func TestLimitCoreDumpsPinsTheCall(t *testing.T) {
 		t.Fatalf("rlimit %+v, want soft and hard both 0", *gotRlim)
 	}
 	if dumpableCalls != 1 {
-		t.Fatalf("dumpable belt called %d times, want 1 — the piped-core_pattern defense dropped", dumpableCalls)
+		t.Fatalf(
+			"dumpable belt called %d times, want 1 — the piped-core_pattern defense "+
+				"dropped",
+			dumpableCalls,
+		)
 	}
 }

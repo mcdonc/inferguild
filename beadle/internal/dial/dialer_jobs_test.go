@@ -62,7 +62,11 @@ func startPump(conn *websocket.Conn) *framePump {
 // capacity heartbeat's advertisements — the cadence never stops for
 // a script. Fails on timeout, a closed connection, or a different
 // non-capacity frame first.
-func (p *framePump) recvType(t *testing.T, want string, d time.Duration) protocol.Message {
+func (p *framePump) recvType(
+	t *testing.T,
+	want string,
+	d time.Duration,
+) protocol.Message {
 	t.Helper()
 	deadline := time.After(d)
 	for {
@@ -95,7 +99,10 @@ func (p *framePump) recvNothingJob(t *testing.T, d time.Duration) {
 				return
 			}
 			if fr.env.Type != protocol.TypeCapacity {
-				t.Fatalf("frame after cancel: %s — §5 promises silence", fr.env.Type)
+				t.Fatalf(
+					"frame after cancel: %s — §5 promises silence",
+					fr.env.Type,
+				)
 			}
 		case <-deadline:
 			return
@@ -115,8 +122,10 @@ func jobStartFrame(jobID string) *protocol.JobStart {
 		Model: "mock-1",
 		Tier:  "open",
 		Request: protocol.ChatRequest{
-			Messages: []protocol.ChatMessage{{Role: "user", Content: []byte(`"hi"`)}},
-			Stream:   &stream,
+			Messages: []protocol.ChatMessage{
+				{Role: "user", Content: []byte(`"hi"`)},
+			},
+			Stream: &stream,
 		},
 	}
 }
@@ -154,16 +163,28 @@ func TestJobStartRunsAndEmits(t *testing.T) {
 		pump := startPump(conn)
 		f.send(conn, jobStartFrame("j_9"))
 
-		delta := pump.recvType(t, protocol.TypeStreamDelta, 2*time.Second).(*protocol.StreamDelta)
+		delta := pump.recvType(
+			t,
+			protocol.TypeStreamDelta,
+			2*time.Second,
+		).(*protocol.StreamDelta)
 		if delta.Job != "j_9" || delta.Text != "part one" {
 			t.Errorf("delta %+v", delta)
 		}
 		if delta.MID == "" || delta.TS.IsZero() || delta.V != protocol.Version {
-			t.Errorf("delta envelope not stamped by the session: %+v", delta.Envelope)
+			t.Errorf(
+				"delta envelope not stamped by the session: %+v",
+				delta.Envelope,
+			)
 		}
 
-		done := pump.recvType(t, protocol.TypeStreamDone, 2*time.Second).(*protocol.StreamDone)
-		if done.Job != "j_9" || done.FinishReason != "stop" || done.UsageReport.PromptTokens != 3 {
+		done := pump.recvType(
+			t,
+			protocol.TypeStreamDone,
+			2*time.Second,
+		).(*protocol.StreamDone)
+		if done.Job != "j_9" || done.FinishReason != "stop" ||
+			done.UsageReport.PromptTokens != 3 {
 			t.Errorf("done %+v", done)
 		}
 	})
@@ -192,7 +213,11 @@ func TestJobCancelAbortsJob(t *testing.T) {
 	})
 
 	cfg := dialjobConfig(f.url())
-	cfg.Jobs = func(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message)) {
+	cfg.Jobs = func(
+		ctx context.Context,
+		job *protocol.JobStart,
+		emit func(protocol.Message),
+	) {
 		started <- struct{}{}
 		select {
 		case <-ctx.Done():
@@ -225,7 +250,11 @@ func TestJobStartRejectedWhenUnwired(t *testing.T) {
 		f.send(conn, welcomeFrame())
 		pump := startPump(conn)
 		f.send(conn, jobStartFrame("j_2"))
-		rej := pump.recvType(t, protocol.TypeJobReject, 2*time.Second).(*protocol.JobReject)
+		rej := pump.recvType(
+			t,
+			protocol.TypeJobReject,
+			2*time.Second,
+		).(*protocol.JobReject)
 		if rej.Job != "j_2" || rej.Reason != "unwired" {
 			t.Errorf("reject %+v", rej)
 		}
@@ -251,7 +280,11 @@ func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {
 		pump := startPump(conn)
 		f.send(conn, jobStartFrame("j_3"))
 
-		delta := pump.recvType(t, protocol.TypeStreamDelta, 2*time.Second).(*protocol.StreamDelta)
+		delta := pump.recvType(
+			t,
+			protocol.TypeStreamDelta,
+			2*time.Second,
+		).(*protocol.StreamDelta)
 		if delta.Text != "before drain" {
 			t.Errorf("delta text %q", delta.Text)
 		}
@@ -285,13 +318,21 @@ func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {
 		}
 
 		f.send(conn, jobStartFrame("j_4"))
-		rej := pump.recvType(t, protocol.TypeJobReject, 2*time.Second).(*protocol.JobReject)
+		rej := pump.recvType(
+			t,
+			protocol.TypeJobReject,
+			2*time.Second,
+		).(*protocol.JobReject)
 		if rej.Job != "j_4" || rej.Reason != "draining" {
 			t.Errorf("reject %+v", rej)
 		}
 
 		close(release) // let the in-flight job finish
-		done := pump.recvType(t, protocol.TypeStreamDone, 2*time.Second).(*protocol.StreamDone)
+		done := pump.recvType(
+			t,
+			protocol.TypeStreamDone,
+			2*time.Second,
+		).(*protocol.StreamDone)
 		if done.Job != "j_3" || done.FinishReason != "stop" {
 			t.Errorf("in-flight done %+v", done)
 		}
@@ -299,7 +340,11 @@ func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {
 
 	cfg := dialjobConfig(f.url())
 	cfg.DrainWait = 2 * time.Second
-	cfg.Jobs = func(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message)) {
+	cfg.Jobs = func(
+		ctx context.Context,
+		job *protocol.JobStart,
+		emit func(protocol.Message),
+	) {
 		emit(&protocol.StreamDelta{Job: job.Job, Text: "before drain"})
 		<-release
 		emit(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
@@ -325,7 +370,10 @@ func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {
 
 // recvCapacity returns the next capacity advertisement, skipping
 // other frames.
-func (p *framePump) recvCapacity(t *testing.T, d time.Duration) *protocol.Capacity {
+func (p *framePump) recvCapacity(
+	t *testing.T,
+	d time.Duration,
+) *protocol.Capacity {
 	t.Helper()
 	m := p.recvType(t, protocol.TypeCapacity, d)
 	return m.(*protocol.Capacity)
@@ -334,7 +382,10 @@ func (p *framePump) recvCapacity(t *testing.T, d time.Duration) *protocol.Capaci
 // recvCapacitySkipStreams is recvCapacity tolerating the job's own
 // stream frames between advertisements — the crossing pokes land
 // while a job's events are still in flight.
-func (p *framePump) recvCapacitySkipStreams(t *testing.T, d time.Duration) *protocol.Capacity {
+func (p *framePump) recvCapacitySkipStreams(
+	t *testing.T,
+	d time.Duration,
+) *protocol.Capacity {
 	t.Helper()
 	deadline := time.After(d)
 	for {
@@ -376,20 +427,37 @@ func TestJobCrossingPokesAdvertisement(t *testing.T) {
 		// pre-crossing one: the count is read under the same lock the
 		// crossing detection holds — a counter incremented on the
 		// job's own goroutine would race the poke (review finding 2).
-		busy := pump.recvCapacitySkipStreams(t, 500*time.Millisecond) // idle→busy poke
+		busy := pump.recvCapacitySkipStreams(
+			t,
+			500*time.Millisecond,
+		) // idle→busy poke
 		if busy.Queue.Depth != 1 {
-			t.Fatalf("poked frame's queue depth = %d, want 1 — the crossing it exists to deliver", busy.Queue.Depth)
+			t.Fatalf(
+				"poked frame's queue depth = %d, want 1 — the crossing it exists to "+
+					"deliver",
+				busy.Queue.Depth,
+			)
 		}
 		sawBusy <- struct{}{}
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
-		idle := pump.recvCapacitySkipStreams(t, 500*time.Millisecond) // busy→idle poke
+		idle := pump.recvCapacitySkipStreams(
+			t,
+			500*time.Millisecond,
+		) // busy→idle poke
 		if idle.Queue.Depth != 0 {
-			t.Fatalf("poked frame's queue depth = %d, want 0 after the last job finished", idle.Queue.Depth)
+			t.Fatalf(
+				"poked frame's queue depth = %d, want 0 after the last job finished",
+				idle.Queue.Depth,
+			)
 		}
 	})
 	cfg := dialjobConfig(f.url())
 	cfg.Heartbeat = 10 * time.Second // the heartbeat will not fire
-	cfg.Jobs = func(_ context.Context, job *protocol.JobStart, emit func(protocol.Message)) {
+	cfg.Jobs = func(
+		_ context.Context,
+		job *protocol.JobStart,
+		emit func(protocol.Message),
+	) {
 		<-release
 		emit(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
 	}
@@ -409,6 +477,8 @@ func TestJobCrossingPokesAdvertisement(t *testing.T) {
 	select {
 	case <-scriptDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("the script never finished — a poke or the done frame is missing")
+		t.Fatal(
+			"the script never finished — a poke or the done frame is missing",
+		)
 	}
 }

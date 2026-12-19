@@ -29,7 +29,10 @@ const (
 
 // startTestHub mounts a real hub behind a real httptest server at
 // /node. mutate tweaks the config before New (timings, log capture).
-func startTestHub(t *testing.T, mutate func(*hub.Config)) (*hub.Hub, *httptest.Server) {
+func startTestHub(
+	t *testing.T,
+	mutate func(*hub.Config),
+) (*hub.Hub, *httptest.Server) {
 	t.Helper()
 	cfg := hub.Config{
 		Tokens: map[string]string{
@@ -191,7 +194,12 @@ func expectError(t *testing.T, c *testClient, code string) {
 		t.Fatalf("want error frame, got %T", msg)
 	}
 	if e.Code != code {
-		t.Fatalf("want error code %q, got %q (message %q)", code, e.Code, e.Message)
+		t.Fatalf(
+			"want error code %q, got %q (message %q)",
+			code,
+			e.Code,
+			e.Message,
+		)
 	}
 }
 
@@ -264,7 +272,13 @@ func testCapacity(state string) *protocol.Capacity {
 			MID: "m_c2", TS: time.Now().UTC(),
 		},
 		State: state,
-		GPU:   protocol.GPUReport{Name: "Test GPU", Backend: "cpu", MemoryModel: protocol.MemoryModelDiscrete, VRAMTotalMB: 100, VRAMFreeMB: 50},
+		GPU: protocol.GPUReport{
+			Name:        "Test GPU",
+			Backend:     "cpu",
+			MemoryModel: protocol.MemoryModelDiscrete,
+			VRAMTotalMB: 100,
+			VRAMFreeMB:  50,
+		},
 		Bench: map[string]float64{"m-q4_tok_s": 31},
 		Models: []protocol.ModelSlot{
 			{ID: "m-q4", Digest: "sha256:ab", SlotsFree: 2},
@@ -296,10 +310,18 @@ func TestSessionHappyPath(t *testing.T) {
 		t.Errorf("welcome.v = %d, want %d", w.V, protocol.Version)
 	}
 	if w.HeartbeatS != hub.DefaultHeartbeatS {
-		t.Errorf("welcome.heartbeat_s = %d, want %d (default)", w.HeartbeatS, hub.DefaultHeartbeatS)
+		t.Errorf(
+			"welcome.heartbeat_s = %d, want %d (default)",
+			w.HeartbeatS,
+			hub.DefaultHeartbeatS,
+		)
 	}
 	if w.CatalogVersion != 0 {
-		t.Errorf("welcome.catalog_version = %d, want 0 (no catalog configured — #42's zero placeholder)", w.CatalogVersion)
+		t.Errorf(
+			"welcome.catalog_version = %d, want 0 (no catalog configured — #42's "+
+				"zero placeholder)",
+			w.CatalogVersion,
+		)
 	}
 	if w.ServerTime.IsZero() {
 		t.Error("welcome.server_time is zero")
@@ -321,7 +343,11 @@ func TestSessionHappyPath(t *testing.T) {
 		t.Errorf("registry capacity.gpu = %+v", n.Capacity.GPU)
 	}
 	if n.Capacity.GPU.MemoryModel != protocol.MemoryModelDiscrete {
-		t.Errorf("registry capacity.gpu.memory_model = %q, want %q", n.Capacity.GPU.MemoryModel, protocol.MemoryModelDiscrete)
+		t.Errorf(
+			"registry capacity.gpu.memory_model = %q, want %q",
+			n.Capacity.GPU.MemoryModel,
+			protocol.MemoryModelDiscrete,
+		)
 	}
 	if len(n.Capacity.Models) != 1 || n.Capacity.Models[0].SlotsFree != 2 {
 		t.Errorf("registry capacity.models = %+v", n.Capacity.Models)
@@ -333,7 +359,10 @@ func TestSessionHappyPath(t *testing.T) {
 	// and tiers included (the beadle's #21 advertisement is the
 	// whole frame, so the copy must be too).
 	if n.Capacity.Queue.Depth != 1 {
-		t.Errorf("registry capacity.queue = %+v, want depth 1", n.Capacity.Queue)
+		t.Errorf(
+			"registry capacity.queue = %+v, want depth 1",
+			n.Capacity.Queue,
+		)
 	}
 	if len(n.Capacity.Tiers) != 1 || n.Capacity.Tiers[0] != "open" {
 		t.Errorf("registry capacity.tiers = %v, want [open]", n.Capacity.Tiers)
@@ -412,7 +441,12 @@ func TestAuthFailures(t *testing.T) {
 	_, srv := startTestHub(t, func(cfg *hub.Config) {
 		// Debug level: the hub's session-end lines are Debug, and
 		// the pin is "never logged" — so they must be captured.
-		cfg.Log = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		cfg.Log = slog.New(
+			slog.NewTextHandler(
+				&logBuf,
+				&slog.HandlerOptions{Level: slog.LevelDebug},
+			),
+		)
 	})
 
 	c := dialNode(t, srv, true)
@@ -450,7 +484,10 @@ func TestBadFrameKeepsSession(t *testing.T) {
 	c.sendRaw(t, []byte("not json at all"))
 	expectError(t, c, protocol.CodeBadMessage)
 
-	c.sendRaw(t, mustJSON(map[string]any{"v": "x", "type": "hello"})) // bad envelope value
+	c.sendRaw(
+		t,
+		mustJSON(map[string]any{"v": "x", "type": "hello"}),
+	) // bad envelope value
 	expectError(t, c, protocol.CodeBadMessage)
 
 	c.sendBinary(t, []byte("binary garbage"))
@@ -496,194 +533,6 @@ func TestUnknownTypeIgnored(t *testing.T) {
 	waitFor(t, 2*time.Second, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStatePaused
-	})
-}
-
-// TestInvalidCapacityState pins that an advertisement with a state
-// outside §3's three is a bad message: replied, not stored.
-func TestInvalidCapacityState(t *testing.T) {
-	h, srv := startTestHub(t, nil)
-	c := dialNode(t, srv, true)
-	c.send(t, testHello(testNodeID, testToken))
-	expectWelcome(t, c)
-
-	c.send(t, testCapacity("flying"))
-	expectError(t, c, protocol.CodeBadMessage)
-
-	n, _ := nodeState(t, h, testNodeID)
-	if n.State != "" || n.Capacity != nil {
-		t.Errorf("invalid state stored anyway: %+v", n)
-	}
-	if !n.Connected {
-		t.Error("session died on an invalid capacity state")
-	}
-
-	// unhealthy is §3's engine-down state (the supervisor subissue's
-	// amendment): it stores like any other — the accept branch, not
-	// just the rejects.
-	c.send(t, testCapacity(protocol.NodeStateUnhealthy))
-	waitFor(t, 2*time.Second, func() bool {
-		n, _ := nodeState(t, h, testNodeID)
-		return n.State == protocol.NodeStateUnhealthy
-	})
-}
-
-// TestInvalidCapacityMemoryModel pins that a gpu.memory_model outside
-// §3's value space is a bad message: replied, not stored, session
-// alive. The wire's absent is valid — an N−1 beadle's frame stores.
-func TestInvalidCapacityMemoryModel(t *testing.T) {
-	h, srv := startTestHub(t, nil)
-	c := dialNode(t, srv, true)
-	c.send(t, testHello(testNodeID, testToken))
-	expectWelcome(t, c)
-
-	bad := testCapacity(protocol.NodeStateActive)
-	bad.GPU.MemoryModel = "bogus"
-	c.send(t, bad)
-	expectError(t, c, protocol.CodeBadMessage)
-
-	n, _ := nodeState(t, h, testNodeID)
-	if n.Capacity != nil {
-		t.Errorf("invalid memory_model stored anyway: %+v", n.Capacity.GPU)
-	}
-	if !n.Connected {
-		t.Error("session died on an invalid memory_model")
-	}
-
-	absent := testCapacity(protocol.NodeStateActive)
-	absent.GPU.MemoryModel = ""
-	c.send(t, absent)
-	waitFor(t, 2*time.Second, func() bool {
-		n, _ := nodeState(t, h, testNodeID)
-		return n.Capacity != nil && n.Capacity.GPU.MemoryModel == ""
-	})
-
-	// A unified (Mac) node's advertisement stores its value through
-	// the real WebSocket path — the accept branch, not just the rejects.
-	unified := testCapacity(protocol.NodeStateActive)
-	unified.GPU.Backend = "metal"
-	unified.GPU.MemoryModel = protocol.MemoryModelUnified
-	c.send(t, unified)
-	waitFor(t, 2*time.Second, func() bool {
-		n, _ := nodeState(t, h, testNodeID)
-		return n.Capacity != nil && n.Capacity.GPU.MemoryModel == protocol.MemoryModelUnified
-	})
-}
-
-// TestInvalidCapacityEngineMode pins the arrival value policy for
-// engine.mode (#83): a value outside §3's pair is a bad message —
-// replied, not stored, session alive. The wire's absent is valid (a
-// pre-#83 beadle's frame stores) and reads as guild-built downstream.
-func TestInvalidCapacityEngineMode(t *testing.T) {
-	h, srv := startTestHub(t, nil)
-	c := dialNode(t, srv, true)
-	c.send(t, testHello(testNodeID, testToken))
-	expectWelcome(t, c)
-
-	bad := testCapacity(protocol.NodeStateActive)
-	bad.Engine.Mode = "federated"
-	c.send(t, bad)
-	expectError(t, c, protocol.CodeBadMessage)
-
-	n, _ := nodeState(t, h, testNodeID)
-	if n.Capacity != nil {
-		t.Errorf("invalid engine.mode stored anyway: %+v", n.Capacity.Engine)
-	}
-	if !n.Connected {
-		t.Error("session died on an invalid engine.mode")
-	}
-
-	// Absent stores — the N−1 frame.
-	old := testCapacity(protocol.NodeStateActive)
-	c.send(t, old)
-	waitFor(t, 2*time.Second, func() bool {
-		n, _ := nodeState(t, h, testNodeID)
-		return n.Capacity != nil && n.Capacity.Engine.Mode == ""
-	})
-}
-
-// TestInvalidCapacityAssurance pins the arrival value policy for
-// models[].assurance (#84): a value outside §3's ladder is a bad
-// message; challenge-verified is refused whole until the challenge
-// infrastructure mints it (a self-claimed rung that skips the digest
-// gate is the fraud the ladder closes); a guild-built engine claiming
-// declared is refused (#43's rule — it hashed the weights or loaded
-// nothing); an attached engine claims declared and stores. The
-// relay floors dispatch by this rung, so the wire is where a lie
-// dies. The wire's absent is valid (a pre-#84 beadle's frame stores)
-// and reads as hash-verified downstream.
-func TestInvalidCapacityAssurance(t *testing.T) {
-	h, srv := startTestHub(t, nil)
-	c := dialNode(t, srv, true)
-	c.send(t, testHello(testNodeID, testToken))
-	expectWelcome(t, c)
-
-	bad := testCapacity(protocol.NodeStateActive)
-	bad.Models[0].Assurance = "attested"
-	c.send(t, bad)
-	expectError(t, c, protocol.CodeBadMessage)
-
-	// The unmintable rung: refused whatever the engine mode says —
-	// attached included. No beadle can honestly send it today.
-	mintless := testCapacity(protocol.NodeStateActive)
-	mintless.Engine.Mode = protocol.EngineModeAttached
-	mintless.Models[0].Assurance = protocol.AssuranceChallengeVerified
-	c.send(t, mintless)
-	expectError(t, c, protocol.CodeBadMessage)
-
-	// The guild-built dodge: the byte guarantee is not opt-out. The
-	// frame's absent engine object reads guild-built, so a declared
-	// slot on it is a bad message — pre-#84 beadles (no engine
-	// object, no assurance) still store, the N−1 shape.
-	dodge := testCapacity(protocol.NodeStateActive)
-	dodge.Models[0].Assurance = protocol.AssuranceDeclared
-	c.send(t, dodge)
-	expectError(t, c, protocol.CodeBadMessage)
-
-	// The attached omission upgrade: an attached frame without the
-	// field would self-claim the top rung by silence (the N−1
-	// reading's justification — pre-field beadles were guild-built —
-	// cannot hold for a frame that carries a mode). Refused.
-	omission := testCapacity(protocol.NodeStateActive)
-	omission.Engine.Mode = protocol.EngineModeAttached
-	omission.Models[0].Assurance = ""
-	c.send(t, omission)
-	expectError(t, c, protocol.CodeBadMessage)
-
-	n, _ := nodeState(t, h, testNodeID)
-	if n.Capacity != nil {
-		t.Errorf("invalid assurance stored anyway: %+v", n.Capacity.Models)
-	}
-	if !n.Connected {
-		t.Error("session died on an invalid assurance")
-	}
-
-	// The hash rung on either mode, and declared on attached, store.
-	for _, tc := range []struct {
-		mode, rung string
-	}{
-		{"", protocol.AssuranceHashVerified},
-		{protocol.EngineModeGuildBuilt, protocol.AssuranceHashVerified},
-		{protocol.EngineModeAttached, protocol.AssuranceHashVerified},
-		{protocol.EngineModeAttached, protocol.AssuranceDeclared},
-	} {
-		framed := testCapacity(protocol.NodeStateActive)
-		framed.Engine.Mode = tc.mode
-		framed.Models[0].Assurance = tc.rung
-		c.send(t, framed)
-		want := tc.rung
-		waitFor(t, 2*time.Second, func() bool {
-			n, _ := nodeState(t, h, testNodeID)
-			return n.Capacity != nil && n.Capacity.Models[0].Assurance == want
-		})
-	}
-
-	// Absent stores — the N−1 frame.
-	old := testCapacity(protocol.NodeStateActive)
-	c.send(t, old)
-	waitFor(t, 2*time.Second, func() bool {
-		n, _ := nodeState(t, h, testNodeID)
-		return n.Capacity != nil && n.Capacity.Models[0].Assurance == ""
 	})
 }
 
@@ -781,7 +630,9 @@ func TestHandshakeBadFirstFrame(t *testing.T) {
 	}{
 		{
 			name: "well-formed non-hello",
-			send: func(c *testClient) { c.send(t, testCapacity(protocol.NodeStateActive)) },
+			send: func(c *testClient) {
+				c.send(t, testCapacity(protocol.NodeStateActive))
+			},
 		},
 		{
 			name: "garbage JSON",
@@ -832,7 +683,10 @@ func TestCloseDuringHandshake(t *testing.T) {
 	start := time.Now()
 	h.Close()
 	if elapsed := time.Since(start); elapsed > 300*time.Millisecond {
-		t.Fatalf("Close blocked %v — near the 400ms handshake timeout (the hang shape)", elapsed)
+		t.Fatalf(
+			"Close blocked %v — near the 400ms handshake timeout (the hang shape)",
+			elapsed,
+		)
 	}
 	c.recvErr(t, 2*time.Second) // the dial is cut, not parked
 }

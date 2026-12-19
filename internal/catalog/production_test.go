@@ -35,19 +35,36 @@ func TestProductionCatalogLoads(t *testing.T) {
 		t.Fatalf("the production catalog does not load: %v", err)
 	}
 	if len(doc.Models) != 3 {
-		t.Fatalf("the production catalog blesses %d models, want 3", len(doc.Models))
+		t.Fatalf(
+			"the production catalog blesses %d models, want 3",
+			len(doc.Models),
+		)
 	}
 	want := []string{"qwen3-4b-q4", "llama3.1-8b-q4", "qwen2.5-14b-q4"}
 	for i, id := range want {
 		m := doc.Models[i]
 		if m.ID != id {
-			t.Fatalf("model %d is %q, want %q (curation order is the models list's order)", i, m.ID, id)
+			t.Fatalf(
+				"model %d is %q, want %q (curation order is the models list's order)",
+				i,
+				m.ID,
+				id,
+			)
 		}
 		if m.TierMin != "t1" && m.TierMin != "t2" {
-			t.Fatalf("model %q names tier %q — the production book stays inside what the guild's hardware can serve (t1/t2)", m.ID, m.TierMin)
+			t.Fatalf(
+				"model %q names tier %q — the production book stays inside what the "+
+					"guild's hardware can serve (t1/t2)",
+				m.ID,
+				m.TierMin,
+			)
 		}
 		if len(m.Files) != 1 {
-			t.Fatalf("model %q has %d files — the production entries are single-file quants", m.ID, len(m.Files))
+			t.Fatalf(
+				"model %q has %d files — the production entries are single-file quants",
+				m.ID,
+				len(m.Files),
+			)
 		}
 	}
 }
@@ -68,7 +85,10 @@ func TestProductionCatalogFloorsAtTheEnginePin(t *testing.T) {
 		t.Fatalf("parse engines/version.json: %v", err)
 	}
 	if v.LlamaCPP.Build <= 0 {
-		t.Fatalf("engines/version.json records build %d — no pin, nothing to floor against", v.LlamaCPP.Build)
+		t.Fatalf(
+			"engines/version.json records build %d — no pin, nothing to floor against",
+			v.LlamaCPP.Build,
+		)
 	}
 	doc, err := catalog.Load(productionPath)
 	if err != nil {
@@ -76,7 +96,12 @@ func TestProductionCatalogFloorsAtTheEnginePin(t *testing.T) {
 	}
 	for _, m := range doc.Models {
 		if m.EngineBuildMin != v.LlamaCPP.Build {
-			t.Fatalf("model %q floors at build %d, want the pin's %d", m.ID, m.EngineBuildMin, v.LlamaCPP.Build)
+			t.Fatalf(
+				"model %q floors at build %d, want the pin's %d",
+				m.ID,
+				m.EngineBuildMin,
+				v.LlamaCPP.Build,
+			)
 		}
 	}
 }
@@ -92,7 +117,9 @@ func TestProductionCatalogPricesAndBands(t *testing.T) {
 	if _, err := catalog.GenerateKey(keyPath); err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
-	s, err := catalog.Open(catalog.Config{Path: productionPath, KeyPath: keyPath})
+	s, err := catalog.Open(
+		catalog.Config{Path: productionPath, KeyPath: keyPath},
+	)
 	if err != nil {
 		t.Fatalf("open the production catalog: %v", err)
 	}
@@ -107,17 +134,31 @@ func TestProductionCatalogPricesAndBands(t *testing.T) {
 	for id, want := range entries {
 		price, ceiling, ok := s.Pricing(id)
 		if !ok {
-			t.Fatalf("Pricing(%q) not found — the relay would bill this model at the flag seam instead of its manifest", id)
+			t.Fatalf(
+				"Pricing(%q) not found — the relay would bill this model at the flag "+
+					"seam instead of its manifest",
+				id,
+			)
 		}
 		if price != want.Price {
-			t.Fatalf("Pricing(%q) = %+v, want the manifest's %+v", id, price, want.Price)
+			t.Fatalf(
+				"Pricing(%q) = %+v, want the manifest's %+v",
+				id,
+				price,
+				want.Price,
+			)
 		}
 		tier, ok := catalog.TierOf(want.TierMin)
 		if !ok {
 			t.Fatalf("model %q names unknown tier %q", id, want.TierMin)
 		}
 		if ceiling != tier.TokSMax {
-			t.Fatalf("Pricing(%q) ceiling = %v, want the tier table's band top %v", id, ceiling, tier.TokSMax)
+			t.Fatalf(
+				"Pricing(%q) ceiling = %v, want the tier table's band top %v",
+				id,
+				ceiling,
+				tier.TokSMax,
+			)
 		}
 	}
 }

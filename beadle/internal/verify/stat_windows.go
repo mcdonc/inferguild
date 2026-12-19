@@ -13,5 +13,10 @@ func statStamp(path, want string) (fileStamp, error) {
 	if err != nil {
 		return fileStamp{}, err
 	}
-	return fileStamp{path: path, size: st.Size(), mtime: st.ModTime().UnixNano(), want: want}, nil
+	return fileStamp{
+		path:  path,
+		size:  st.Size(),
+		mtime: st.ModTime().UnixNano(),
+		want:  want,
+	}, nil
 }

@@ -52,8 +52,11 @@ func (s *Supervisor) Pause(reason string, auto bool) {
 		if park {
 			s.stopChildren()
 			s.recompute(true)
-			s.log.Info("pause upgraded to manual; reload attempt's children stopped",
-				"reason", reason)
+			s.log.Info(
+				"pause upgraded to manual; reload attempt's children stopped",
+				"reason",
+				reason,
+			)
 		}
 		return
 	}
@@ -73,7 +76,8 @@ func (s *Supervisor) Pause(reason string, auto bool) {
 	}
 	s.bench, s.benchOK, s.benchErr = nil, false, ""
 	s.healthProblems = nil
-	s.reloadTried = time.Now() // the first reload attempt waits the interval, not a tick
+	// the first reload attempt waits the interval, not a tick
+	s.reloadTried = time.Now()
 	s.probeEpoch++
 	s.mu.Unlock()
 
@@ -98,7 +102,8 @@ func (s *Supervisor) Resume() {
 	s.paused = false
 	s.pauseAuto = false
 	s.pauseReason = ""
-	s.probeEpoch++ // the next probes judge a freshly reloaded engine: warm up first
+	// the next probes judge a freshly reloaded engine: warm up first
+	s.probeEpoch++
 	s.mu.Unlock()
 	s.unparkChildren()
 

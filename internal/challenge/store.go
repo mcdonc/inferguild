@@ -64,10 +64,15 @@ type modelSets struct {
 // boot, loudly, not at the first dispatch.
 func validate(d document) error {
 	if d.Version < 1 {
-		return fmt.Errorf("challenges: version %d — the probe file is versioned from 1", d.Version)
+		return fmt.Errorf(
+			"challenges: version %d — the probe file is versioned from 1",
+			d.Version,
+		)
 	}
 	if len(d.Models) == 0 {
-		return fmt.Errorf("challenges: no models — a probe file with nothing to ask is nothing at all")
+		return fmt.Errorf(
+			"challenges: no models — a probe file with nothing to ask is nothing at all",
+		)
 	}
 	seen := make(map[string]bool, len(d.Models))
 	for _, m := range d.Models {
@@ -75,18 +80,29 @@ func validate(d document) error {
 			return fmt.Errorf("challenges: a model entry has an empty id")
 		}
 		if seen[m.Model] {
-			return fmt.Errorf("challenges: model %q appears twice — the verdict is keyed on the model id", m.Model)
+			return fmt.Errorf(
+				"challenges: model %q appears twice — the verdict is keyed on the model id",
+				m.Model,
+			)
 		}
 		seen[m.Model] = true
 		if len(m.Variants) == 0 {
-			return fmt.Errorf("challenges: model %q carries no variants — rotation needs a pool to cycle", m.Model)
+			return fmt.Errorf(
+				"challenges: model %q carries no variants — rotation needs a pool to cycle",
+				m.Model,
+			)
 		}
 		for i, v := range m.Variants {
 			probe := protocol.ChallengeDispatch{
 				Challenge: setIDPrefix + "load", Model: m.Model, Probes: v,
 			}
 			if err := protocol.ValidateChallenge(&probe); err != nil {
-				return fmt.Errorf("challenges: model %q variant %d: %w", m.Model, i, err)
+				return fmt.Errorf(
+					"challenges: model %q variant %d: %w",
+					m.Model,
+					i,
+					err,
+				)
 			}
 		}
 	}
@@ -136,8 +152,11 @@ func Open(cfg StoreConfig) (*Store, error) {
 		return nil, fmt.Errorf("challenges: no probe file named")
 	}
 	if len(cfg.Key) != ed25519.PrivateKeySize {
-		return nil, fmt.Errorf("challenges: signing key is %d bytes, want %d — not an ed25519 private key",
-			len(cfg.Key), ed25519.PrivateKeySize)
+		return nil, fmt.Errorf(
+			"challenges: signing key is %d bytes, want %d — not an ed25519 private key",
+			len(cfg.Key),
+			ed25519.PrivateKeySize,
+		)
 	}
 	b, err := os.ReadFile(cfg.Path)
 	if err != nil {
@@ -153,7 +172,11 @@ func Open(cfg StoreConfig) (*Store, error) {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
-	s := &Store{log: cfg.Log, key: cfg.Key, sets: make(map[string]*liveSet, len(d.Models))}
+	s := &Store{
+		log:  cfg.Log,
+		key:  cfg.Key,
+		sets: make(map[string]*liveSet, len(d.Models)),
+	}
 	for _, m := range d.Models {
 		ls := &liveSet{variants: m.Variants}
 		if ls.cur, err = s.signSet(m.Model, ls); err != nil {
@@ -169,7 +192,10 @@ func Open(cfg StoreConfig) (*Store, error) {
 // canonical form. The probes were validated at load, so the
 // signing gate cannot fail on shape; the error returns cover the
 // id mint and the key.
-func (s *Store) signSet(model string, ls *liveSet) (protocol.ChallengeDispatch, error) {
+func (s *Store) signSet(
+	model string,
+	ls *liveSet,
+) (protocol.ChallengeDispatch, error) {
 	id, err := newSetID()
 	if err != nil {
 		return protocol.ChallengeDispatch{}, err

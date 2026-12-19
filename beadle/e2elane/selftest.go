@@ -60,15 +60,27 @@ func runSelftest(log *slog.Logger) error {
 	// detect the breakage — the one verdict the selftest refuses.
 	behaviorChecks := []check{
 		{"slots", func() error { return checkSlots(ctx, broken.url, 2) }},
-		{"template", func() error { return checkTemplate(ctx, broken.url, gold) }},
-		{"completion", func() error { return checkCompletion(ctx, broken.url, gold) }},
-		{"completion-stream", func() error { return checkCompletionStream(ctx, broken.url, gold) }},
+		{
+			"template",
+			func() error { return checkTemplate(ctx, broken.url, gold) },
+		},
+		{
+			"completion",
+			func() error { return checkCompletion(ctx, broken.url, gold) },
+		},
+		{
+			"completion-stream",
+			func() error { return checkCompletionStream(ctx, broken.url, gold) },
+		},
 		{"prefill", func() error {
 			_, err := checkPrefill(ctx, broken.url)
 			return err
 		}},
 		{"reasoning", func() error { return checkReasoning(ctx, broken.url) }},
-		{"reasoning-stream", func() error { return checkReasoningStream(ctx, broken.url) }},
+		{
+			"reasoning-stream",
+			func() error { return checkReasoningStream(ctx, broken.url) },
+		},
 	}
 
 	var failures []string
@@ -76,11 +88,24 @@ func runSelftest(log *slog.Logger) error {
 		err := c.run()
 		report.add(c.name, err)
 		if err == nil {
-			failures = append(failures, fmt.Sprintf("check %s PASSED against the broken engine — the lane's detection is broken", c.name))
+			failures = append(
+				failures,
+				fmt.Sprintf(
+					"check %s PASSED against the broken engine — the lane's detection is "+
+						"broken",
+					c.name,
+				),
+			)
 			log.Error("selftest: detection failure", "check", c.name)
 			continue
 		}
-		log.Info("selftest: check failed as required", "check", c.name, "err", err)
+		log.Info(
+			"selftest: check failed as required",
+			"check",
+			c.name,
+			"err",
+			err,
+		)
 	}
 
 	// Health, against the dead stub: a pass here means the shallow
@@ -90,9 +115,19 @@ func runSelftest(log *slog.Logger) error {
 	healthErr := checkHealth(ctx, dead.url)
 	report.add("health", healthErr)
 	if healthErr == nil {
-		failures = append(failures, "check health PASSED against the dead engine — the lane's detection is broken")
+		failures = append(
+			failures,
+			"check health PASSED against the dead engine — the lane's detection is "+
+				"broken",
+		)
 	} else {
-		log.Info("selftest: check failed as required", "check", "health", "err", healthErr)
+		log.Info(
+			"selftest: check failed as required",
+			"check",
+			"health",
+			"err",
+			healthErr,
+		)
 	}
 
 	// The supervisor half: green-health-broken-behavior must flip
@@ -105,7 +140,11 @@ func runSelftest(log *slog.Logger) error {
 		report.add("supervisor-broken-unhealthy", err)
 	} else {
 		report.add("supervisor-broken-unhealthy", nil)
-		log.Info("selftest: supervisor flipped unhealthy as required", "stub", "broken")
+		log.Info(
+			"selftest: supervisor flipped unhealthy as required",
+			"stub",
+			"broken",
+		)
 	}
 	if err := supervisorRefusesActive(ctx, dead.url, log, false); err != nil {
 		failures = append(failures, err.Error())
@@ -119,9 +158,16 @@ func runSelftest(log *slog.Logger) error {
 		for _, f := range failures {
 			fmt.Fprintf(os.Stderr, "engine-lane: selftest: %s\n", f)
 		}
-		return fmt.Errorf("selftest: the lane cannot detect a broken engine (%d detection failures)", len(failures))
+		return fmt.Errorf(
+			"selftest: the lane cannot detect a broken engine (%d detection failures)",
+			len(failures),
+		)
 	}
-	fmt.Fprintf(os.Stderr, "engine-lane: selftest passed — every check fails against the broken engine, no supervisor reaches active\n")
+	fmt.Fprintf(
+		os.Stderr,
+		"engine-lane: selftest passed — every check fails against the broken "+
+			"engine, no supervisor reaches active\n",
+	)
 	return nil
 }
 
@@ -132,7 +178,12 @@ func runSelftest(log *slog.Logger) error {
 // supervisor that misattributes the failure still fails this control
 // — and !wantUnhealthy expects the dead-health stub to never reach
 // active.
-func supervisorRefusesActive(ctx context.Context, stubURL string, log *slog.Logger, wantUnhealthy bool) error {
+func supervisorRefusesActive(
+	ctx context.Context,
+	stubURL string,
+	log *slog.Logger,
+	wantUnhealthy bool,
+) error {
 	capture := &logCapture{}
 	supLog := slog.New(capture)
 	sup := engine.New(engine.Config{
@@ -158,7 +209,9 @@ func supervisorRefusesActive(ctx context.Context, stubURL string, log *slog.Logg
 		c := sup.Capacity()
 		if c != nil {
 			if c.State == protocol.NodeStateActive {
-				return fmt.Errorf("supervisor advertised active against a broken engine")
+				return fmt.Errorf(
+					"supervisor advertised active against a broken engine",
+				)
 			}
 			if c.State == protocol.NodeStateUnhealthy {
 				sawUnhealthy = true
@@ -167,11 +220,16 @@ func supervisorRefusesActive(ctx context.Context, stubURL string, log *slog.Logg
 		time.Sleep(20 * time.Millisecond)
 	}
 	if wantUnhealthy && !sawUnhealthy {
-		return fmt.Errorf("supervisor never flipped unhealthy against the green-health broken engine")
+		return fmt.Errorf(
+			"supervisor never flipped unhealthy against the green-health broken engine",
+		)
 	}
 	if wantUnhealthy {
 		if !capture.saidBenchmarkFailed() {
-			return fmt.Errorf("the unhealthy alert never named the self-benchmark (alerts seen: %s)", capture.summary())
+			return fmt.Errorf(
+				"the unhealthy alert never named the self-benchmark (alerts seen: %s)",
+				capture.summary(),
+			)
 		}
 	}
 	return nil
@@ -186,7 +244,12 @@ type logCapture struct {
 	alerts []string
 }
 
-func (c *logCapture) Enabled(_ context.Context, _ slog.Level) bool { return true }
+func (c *logCapture) Enabled(
+	_ context.Context,
+	_ slog.Level,
+) bool {
+	return true
+}
 
 func (c *logCapture) Handle(_ context.Context, r slog.Record) error {
 	if !strings.Contains(r.Message, "engine unhealthy") {
@@ -232,13 +295,20 @@ func (c *logCapture) summary() string {
 // machinery, not the catalog gate, so the gate here simply opens.
 type acceptAllVerifier struct{}
 
-func (acceptAllVerifier) Verified(model string) (digest, artifact, assurance string, ok bool) {
+func (acceptAllVerifier) Verified(
+	model string,
+) (digest, artifact, assurance string, ok bool) {
 	return "sha256:stub", "/dev/null", protocol.AssuranceHashVerified, true
 }
 
 func (acceptAllVerifier) Generation() uint64 { return 1 }
 
-func (acceptAllVerifier) Wait(ctx context.Context, gen uint64) bool { return true }
+func (acceptAllVerifier) Wait(
+	ctx context.Context,
+	gen uint64,
+) bool {
+	return true
+}
 
 // stub is the deliberately broken engine stand-in: real HTTP, wrong
 // behavior, every route shape-shaped.
@@ -266,23 +336,37 @@ func brokenStubRoutes(mux *http.ServeMux) {
 		// decode errors.
 		fmt.Fprint(w, `[{"id":1,"n_ctx":0},{"id":0,"n_ctx":0}]`)
 	})
-	mux.HandleFunc("/apply-template", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"prompt":"<wrong> template"}`)
-	})
-	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, req *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if strings.Contains(requestBody(req), `"stream":true`) {
-			// Stream: shaped SSE whose text lies, [DONE] included.
-			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n"+
-				"data: {\"choices\":[{\"delta\":{\"content\":\"stub\"}}]}\n\n"+
-				"data: [DONE]\n\n")
-			return
-		}
-		// Non-stream: a shaped body whose every field lies — wrong
-		// content, wrong usage, no timings.
-		fmt.Fprint(w, `{"choices":[{"message":{"content":"stub says no"},"finish_reason":"stop"}],"usage":{"prompt_tokens":0,"completion_tokens":0}}`)
-	})
+	mux.HandleFunc(
+		"/apply-template",
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"prompt":"<wrong> template"}`)
+		},
+	)
+	mux.HandleFunc(
+		"/v1/chat/completions",
+		func(w http.ResponseWriter, req *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if strings.Contains(requestBody(req), `"stream":true`) {
+				// Stream: shaped SSE whose text lies, [DONE] included.
+				fmt.Fprint(
+					w,
+					"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n"+
+						"data: {\"choices\":[{\"delta\":{\"content\":\"stub\"}}]}\n\n"+
+						"data: [DONE]\n\n",
+				)
+				return
+			}
+			// Non-stream: a shaped body whose every field lies — wrong
+			// content, wrong usage, no timings.
+			fmt.Fprint(
+				w,
+				`{"choices":[{"message":{"content":"stub says no"},`+
+					`"finish_reason":"stop"}],"usage":{"prompt_tokens":0,`+
+					`"completion_tokens":0}}`,
+			)
+		},
+	)
 }
 
 // requestBody re-reads a small request body (the stub's callers

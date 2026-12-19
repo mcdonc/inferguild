@@ -44,7 +44,11 @@ func TestPauseAdvertisesAndRejects(t *testing.T) {
 		}
 
 		f.send(conn, jobStartFrame("j_p1"))
-		rej := pump.recvType(t, protocol.TypeJobReject, 2*time.Second).(*protocol.JobReject)
+		rej := pump.recvType(
+			t,
+			protocol.TypeJobReject,
+			2*time.Second,
+		).(*protocol.JobReject)
 		if rej.Job != "j_p1" || rej.Reason != "paused" {
 			t.Fatalf("reject %+v, want reason paused", rej)
 		}
@@ -57,7 +61,11 @@ func TestPauseAdvertisesAndRejects(t *testing.T) {
 		}
 
 		f.send(conn, jobStartFrame("j_p2"))
-		done := pump.recvType(t, protocol.TypeStreamDone, 2*time.Second).(*protocol.StreamDone)
+		done := pump.recvType(
+			t,
+			protocol.TypeStreamDone,
+			2*time.Second,
+		).(*protocol.StreamDone)
 		if done.Job != "j_p2" {
 			t.Fatalf("done %+v", done)
 		}
@@ -65,7 +73,11 @@ func TestPauseAdvertisesAndRejects(t *testing.T) {
 
 	cfg := dialjobConfig(f.url())
 	cfg.Heartbeat = time.Second // the cadence must not be what carries the flip
-	cfg.Jobs = func(_ context.Context, job *protocol.JobStart, emit func(protocol.Message)) {
+	cfg.Jobs = func(
+		_ context.Context,
+		job *protocol.JobStart,
+		emit func(protocol.Message),
+	) {
 		emit(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
 	}
 	cfg.Paused = paused.Load
@@ -90,7 +102,11 @@ func TestPauseJobsDrainsInflight(t *testing.T) {
 		f.send(conn, jobStartFrame("j_d1"))
 		<-held // the gate is up — main saw the handler start and held it
 		f.send(conn, jobStartFrame("j_d2"))
-		rej := pump.recvType(t, protocol.TypeJobReject, 2*time.Second).(*protocol.JobReject)
+		rej := pump.recvType(
+			t,
+			protocol.TypeJobReject,
+			2*time.Second,
+		).(*protocol.JobReject)
 		if rej.Job != "j_d2" || rej.Reason != "paused" {
 			t.Fatalf("reject %+v, want reason paused", rej)
 		}
@@ -100,7 +116,11 @@ func TestPauseJobsDrainsInflight(t *testing.T) {
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
 	})
 	cfg := dialjobConfig(f.url())
-	cfg.Jobs = func(_ context.Context, job *protocol.JobStart, emit func(protocol.Message)) {
+	cfg.Jobs = func(
+		_ context.Context,
+		job *protocol.JobStart,
+		emit func(protocol.Message),
+	) {
 		started <- struct{}{}
 		<-released
 		emit(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
@@ -151,7 +171,11 @@ func TestPauseJobsTimesOut(t *testing.T) {
 	})
 
 	cfg := dialjobConfig(f.url())
-	cfg.Jobs = func(ctx context.Context, job *protocol.JobStart, _ func(protocol.Message)) {
+	cfg.Jobs = func(
+		ctx context.Context,
+		job *protocol.JobStart,
+		_ func(protocol.Message),
+	) {
 		started <- struct{}{}
 		select {
 		case <-gate:

@@ -159,7 +159,8 @@ func TestControlSocketPauseResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pause over the control socket: %v", err)
 	}
-	if !resp.OK || resp.State != protocol.NodeStatePaused || resp.Kind != "manual" {
+	if !resp.OK || resp.State != protocol.NodeStatePaused ||
+		resp.Kind != "manual" {
 		t.Fatalf("pause response %+v", resp)
 	}
 	poll(t, "node paused in the registry", 3*time.Second, func() bool {
@@ -167,7 +168,10 @@ func TestControlSocketPauseResume(t *testing.T) {
 		return st == protocol.NodeStatePaused
 	})
 	if st, conn := s.registryState(); !conn {
-		t.Fatalf("connection dropped while paused (state %s) — §3 keeps it up", st)
+		t.Fatalf(
+			"connection dropped while paused (state %s) — §3 keeps it up",
+			st,
+		)
 	}
 
 	resp, err = ctl.Call(path, "resume")
@@ -252,7 +256,13 @@ func TestRunControlCLI(t *testing.T) {
 	// behind it is the honest shape (no Run, no session, and no
 	// capacity source — which Serving guards, never dereferences).
 	d := dial.New(dial.Config{NodeID: "n_p22", Token: "ntok_p22"})
-	srv := startControl("", dir, auth, d, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	srv := startControl(
+		"",
+		dir,
+		auth,
+		d,
+		slog.New(slog.NewTextHandler(os.Stderr, nil)),
+	)
 	if srv == nil {
 		t.Fatal("control socket did not start")
 	}

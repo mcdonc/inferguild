@@ -189,8 +189,11 @@ func (p *osProbe) measure() {
 // per-call source. ok is false when the tool is absent or answers
 // nothing usable.
 func (p *osProbe) nvidia() (name string, vram func() (int, int), ok bool) {
-	out, err := p.src.run("nvidia-smi", "--query-gpu=name,memory.total,memory.free",
-		"--format=csv,noheader,nounits")
+	out, err := p.src.run(
+		"nvidia-smi",
+		"--query-gpu=name,memory.total,memory.free",
+		"--format=csv,noheader,nounits",
+	)
 	if err != nil {
 		return "", nil, false
 	}
@@ -199,8 +202,11 @@ func (p *osProbe) nvidia() (name string, vram func() (int, int), ok bool) {
 		return "", nil, false
 	}
 	query := func() (int, int) {
-		out, err := p.src.run("nvidia-smi", "--query-gpu=name,memory.total,memory.free",
-			"--format=csv,noheader,nounits")
+		out, err := p.src.run(
+			"nvidia-smi",
+			"--query-gpu=name,memory.total,memory.free",
+			"--format=csv,noheader,nounits",
+		)
 		if err != nil {
 			return 0, 0
 		}

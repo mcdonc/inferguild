@@ -21,7 +21,11 @@ import (
 // logprob profile is the model's own voice. Generation divergence
 // at temperature 0 is bounded by the band's token ratio, compared
 // over the shorter of the two sequences.
-func judgeProbe(ref *protocol.ChallengeReference, band catalog.Band, res *protocol.ProbeResult) (bool, string) {
+func judgeProbe(
+	ref *protocol.ChallengeReference,
+	band catalog.Band,
+	res *protocol.ProbeResult,
+) (bool, string) {
 	if ref.Canary != "" {
 		return judgeCanary(ref.Canary, res)
 	}
@@ -49,7 +53,11 @@ func judgeCanary(want string, res *protocol.ProbeResult) (bool, string) {
 // compared position within MaxTokenDelta, the mean |Δ| over the
 // window within MaxMeanDelta. nats, positionally, in generation
 // order.
-func judgeLogprobs(want []float64, band catalog.Band, res *protocol.ProbeResult) (bool, string) {
+func judgeLogprobs(
+	want []float64,
+	band catalog.Band,
+	res *protocol.ProbeResult,
+) (bool, string) {
 	if len(want) == 0 {
 		return false, "reference carries no profile"
 	}
@@ -59,7 +67,10 @@ func judgeLogprobs(want []float64, band catalog.Band, res *protocol.ProbeResult)
 	}
 	ratio := float64(len(got)) / float64(len(want))
 	if ratio < band.MinTokenRatio || ratio > band.MaxTokenRatio {
-		return false, fmt.Sprintf("token count ratio %.2f outside the band", ratio)
+		return false, fmt.Sprintf(
+			"token count ratio %.2f outside the band",
+			ratio,
+		)
 	}
 	n := len(got)
 	if len(want) < n {
@@ -80,10 +91,17 @@ func judgeLogprobs(want []float64, band catalog.Band, res *protocol.ProbeResult)
 		// decoder refuses NaN literals and out-of-range exponents
 		// today; the guard is defense in depth, not a wire rule.)
 		if math.IsNaN(d) || math.IsInf(d, 0) {
-			return false, fmt.Sprintf("token %d drifted past the per-token band", i)
+			return false, fmt.Sprintf(
+				"token %d drifted past the per-token band",
+				i,
+			)
 		}
 		if d > band.MaxTokenDelta {
-			return false, fmt.Sprintf("token %d drifted %.2f past the per-token band", i, d)
+			return false, fmt.Sprintf(
+				"token %d drifted %.2f past the per-token band",
+				i,
+				d,
+			)
 		}
 		sum += d
 	}

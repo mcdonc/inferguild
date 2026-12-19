@@ -29,7 +29,11 @@ func TestStampRefusesSubstitutedBytes(t *testing.T) {
 	if err := os.WriteFile(file, content, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(file, time.Unix(1_000_000, 0), time.Unix(1_000_000, 0)); err != nil {
+	if err := os.Chtimes(
+		file,
+		time.Unix(1_000_000, 0),
+		time.Unix(1_000_000, 0),
+	); err != nil {
 		t.Fatal(err)
 	}
 	st, err := statStamp(file, "aabb")
@@ -51,7 +55,11 @@ func TestStampRefusesSubstitutedBytes(t *testing.T) {
 	if err := os.WriteFile(file, forged, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(file, time.Unix(1_000_000, 0), time.Unix(1_000_000, 0)); err != nil {
+	if err := os.Chtimes(
+		file,
+		time.Unix(1_000_000, 0),
+		time.Unix(1_000_000, 0),
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -60,7 +68,10 @@ func TestStampRefusesSubstitutedBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if after == st {
-		t.Fatal("a substituted file carried the honest file's stamp — the cache would vouch for bytes it never hashed")
+		t.Fatal(
+			"a substituted file carried the honest file's stamp — the cache would " +
+				"vouch for bytes it never hashed",
+		)
 	}
 }
 
@@ -81,7 +92,10 @@ func TestHashUnchangedRefusesMidHashMutation(t *testing.T) {
 		}
 		return "deadbeef", nil
 	}}
-	if _, _, err := s.hashUnchanged(file, protocol.ModelFile{SHA256: "aabb"}); err == nil {
+	if _, _, err := s.hashUnchanged(
+		file,
+		protocol.ModelFile{SHA256: "aabb"},
+	); err == nil {
 		t.Fatal("bytes mutated during the hash were stamped")
 	}
 }
@@ -91,14 +105,16 @@ func TestHashUnchangedRefusesMidHashMutation(t *testing.T) {
 // is an error, and nothing is written on failure.
 func TestFetchHTTPSAtomicAndHonest(t *testing.T) {
 	dir := t.TempDir()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/good":
-			_, _ = w.Write([]byte("shard bytes"))
-		case "/bad":
-			http.Error(w, "no such shard", http.StatusNotFound)
-		}
-	}))
+	srv := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/good":
+				_, _ = w.Write([]byte("shard bytes"))
+			case "/bad":
+				http.Error(w, "no such shard", http.StatusNotFound)
+			}
+		}),
+	)
 	t.Cleanup(srv.Close)
 	s := &Store{cfg: Config{FetchTimeout: 5 * time.Second}}
 
@@ -116,7 +132,11 @@ func TestFetchHTTPSAtomicAndHonest(t *testing.T) {
 	}
 	for _, e := range entries {
 		if e.Name() != "shard.gguf" {
-			t.Errorf("fetch left %s behind — a torn download must not look like a cached artifact", e.Name())
+			t.Errorf(
+				"fetch left %s behind — a torn download must not look like a cached "+
+					"artifact",
+				e.Name(),
+			)
 		}
 	}
 

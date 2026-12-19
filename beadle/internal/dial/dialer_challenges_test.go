@@ -28,12 +28,16 @@ func challengeDispatchFrame(challengeID string) *protocol.ChallengeDispatch {
 		Probes: []protocol.ChallengeProbe{
 			{
 				ID: "p1", Kind: protocol.ChallengeLogprob,
-				Messages:  []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"profile"`)}},
+				Messages: []protocol.ChatMessage{
+					{Role: "user", Content: json.RawMessage(`"profile"`)},
+				},
 				MaxTokens: 8, Temperature: &zero, TopLogprobs: 2,
 			},
 			{
 				ID: "p2", Kind: protocol.ChallengeCanary,
-				Messages:  []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"canary"`)}},
+				Messages: []protocol.ChatMessage{
+					{Role: "user", Content: json.RawMessage(`"canary"`)},
+				},
 				MaxTokens: 4,
 			},
 		},
@@ -45,7 +49,10 @@ func challengeDispatchFrame(challengeID string) *protocol.ChallengeDispatch {
 func resultFor(d *protocol.ChallengeDispatch) *protocol.ChallengeResult {
 	res := &protocol.ChallengeResult{Challenge: d.Challenge, Model: d.Model}
 	for _, p := range d.Probes {
-		res.Probes = append(res.Probes, protocol.ProbeResult{Probe: p.ID, FinishReason: "stop"})
+		res.Probes = append(
+			res.Probes,
+			protocol.ProbeResult{Probe: p.ID, FinishReason: "stop"},
+		)
 	}
 	return res
 }
@@ -53,7 +60,13 @@ func resultFor(d *protocol.ChallengeDispatch) *protocol.ChallengeResult {
 // waitDrainingAd reads frames until the advertisement says draining
 // — Drain's first effect is that out-of-band frame, and everything
 // a drain-skips test does waits for it.
-func waitDrainingAd(t *testing.T, p *framePump, f *fakeGuildhall, conn *websocket.Conn, next func()) {
+func waitDrainingAd(
+	t *testing.T,
+	p *framePump,
+	f *fakeGuildhall,
+	conn *websocket.Conn,
+	next func(),
+) {
 	t.Helper()
 	deadline := time.After(2 * time.Second)
 	for {
@@ -62,7 +75,8 @@ func waitDrainingAd(t *testing.T, p *framePump, f *fakeGuildhall, conn *websocke
 			if !ok {
 				t.Fatal("connection closed while waiting for the draining ad")
 			}
-			if c, isC := fr.msg.(*protocol.Capacity); isC && c.State == protocol.NodeStateDraining {
+			if c, isC := fr.msg.(*protocol.Capacity); isC &&
+				c.State == protocol.NodeStateDraining {
 				next()
 				return
 			}
@@ -85,20 +99,32 @@ func TestChallengeDispatchRunsAndEmits(t *testing.T) {
 		pump := startPump(conn)
 		f.send(conn, challengeDispatchFrame("ch_9"))
 
-		res := pump.recvType(t, protocol.TypeChallengeResult, 2*time.Second).(*protocol.ChallengeResult)
+		res := pump.recvType(
+			t,
+			protocol.TypeChallengeResult,
+			2*time.Second,
+		).(*protocol.ChallengeResult)
 		if res.Challenge != "ch_9" || res.Model != "mock-1" {
 			t.Errorf("result identity: %+v", res)
 		}
-		if len(res.Probes) != 2 || res.Probes[0].Probe != "p1" || res.Probes[1].Probe != "p2" {
+		if len(res.Probes) != 2 || res.Probes[0].Probe != "p1" ||
+			res.Probes[1].Probe != "p2" {
 			t.Errorf("probe results: %+v", res.Probes)
 		}
 		if res.MID == "" || res.TS.IsZero() || res.V != protocol.Version {
-			t.Errorf("result envelope not stamped by the session: %+v", res.Envelope)
+			t.Errorf(
+				"result envelope not stamped by the session: %+v",
+				res.Envelope,
+			)
 		}
 	})
 
 	cfg := dialjobConfig(f.url())
-	cfg.Challenges = func(ctx context.Context, d *protocol.ChallengeDispatch, emit func(protocol.Message)) {
+	cfg.Challenges = func(
+		ctx context.Context,
+		d *protocol.ChallengeDispatch,
+		emit func(protocol.Message),
+	) {
 		emit(resultFor(d))
 	}
 	d := dial.New(cfg)
@@ -140,7 +166,11 @@ func TestChallengeSkippedWhenPaused(t *testing.T) {
 	})
 
 	cfg := dialjobConfig(f.url())
-	cfg.Challenges = func(ctx context.Context, d *protocol.ChallengeDispatch, emit func(protocol.Message)) {
+	cfg.Challenges = func(
+		ctx context.Context,
+		d *protocol.ChallengeDispatch,
+		emit func(protocol.Message),
+	) {
 		t.Error("a paused beadle ran a challenge set")
 	}
 	cfg.Paused = func() bool { return true }
@@ -166,7 +196,11 @@ func TestChallengeSkippedWhenDraining(t *testing.T) {
 	})
 
 	cfg := dialjobConfig(f.url())
-	cfg.Challenges = func(ctx context.Context, d *protocol.ChallengeDispatch, emit func(protocol.Message)) {
+	cfg.Challenges = func(
+		ctx context.Context,
+		d *protocol.ChallengeDispatch,
+		emit func(protocol.Message),
+	) {
 		t.Error("a draining beadle ran a challenge set")
 	}
 	dd = dial.New(cfg)
@@ -183,14 +217,23 @@ func TestChallengeSkippedWhenDraining(t *testing.T) {
 // message-too-big close.
 func TestChallengeDispatchOverDefaultReadLimit(t *testing.T) {
 	big := challengeDispatchFrame("ch_big")
-	prompt := strings.Repeat("challenge prompt filler — ", 1600) // ~42 KB of content
-	big.Probes[0].Messages = []protocol.ChatMessage{{Role: "user", Content: mustJSON(t, prompt)}}
+	prompt := strings.Repeat(
+		"challenge prompt filler — ",
+		1600,
+	) // ~42 KB of content
+	big.Probes[0].Messages = []protocol.ChatMessage{
+		{Role: "user", Content: mustJSON(t, prompt)},
+	}
 	frame, err := json.Marshal(big)
 	if err != nil {
 		t.Fatalf("marshal dispatch: %v", err)
 	}
 	if len(frame) <= 32*1024 {
-		t.Fatalf("fixture is only %d bytes; it must exceed the 32 KiB default it guards against", len(frame))
+		t.Fatalf(
+			"fixture is only %d bytes; it must exceed the 32 KiB default it guards "+
+				"against",
+			len(frame),
+		)
 	}
 
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
@@ -201,14 +244,22 @@ func TestChallengeDispatchOverDefaultReadLimit(t *testing.T) {
 		pump := startPump(conn)
 		f.send(conn, big)
 
-		res := pump.recvType(t, protocol.TypeChallengeResult, 2*time.Second).(*protocol.ChallengeResult)
+		res := pump.recvType(
+			t,
+			protocol.TypeChallengeResult,
+			2*time.Second,
+		).(*protocol.ChallengeResult)
 		if res.Challenge != "ch_big" {
 			t.Errorf("result identity: %+v", res)
 		}
 	})
 
 	cfg := dialjobConfig(f.url())
-	cfg.Challenges = func(ctx context.Context, d *protocol.ChallengeDispatch, emit func(protocol.Message)) {
+	cfg.Challenges = func(
+		ctx context.Context,
+		d *protocol.ChallengeDispatch,
+		emit func(protocol.Message),
+	) {
 		emit(resultFor(d))
 	}
 	d := dial.New(cfg)

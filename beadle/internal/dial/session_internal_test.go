@@ -16,7 +16,12 @@ import (
 func welcomeBytes(t *testing.T, heartbeatS int) []byte {
 	t.Helper()
 	w := &protocol.Welcome{
-		Envelope:   protocol.Envelope{V: protocol.Version, Type: protocol.TypeWelcome, MID: "w", TS: time.Now().UTC()},
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeWelcome,
+			MID:  "w",
+			TS:   time.Now().UTC(),
+		},
 		HeartbeatS: heartbeatS,
 		ServerTime: time.Now().UTC(),
 	}
@@ -54,7 +59,12 @@ func TestDecodeWelcomeWireCadence(t *testing.T) {
 			t.Fatalf("heartbeat_s=%d: %v", tc.heartbeatS, err)
 		}
 		if got != tc.want {
-			t.Errorf("heartbeat_s=%d: cadence = %v, want %v", tc.heartbeatS, got, tc.want)
+			t.Errorf(
+				"heartbeat_s=%d: cadence = %v, want %v",
+				tc.heartbeatS,
+				got,
+				tc.want,
+			)
 		}
 	}
 }
@@ -75,7 +85,11 @@ func TestDecodeWelcomeRejectsBadHeartbeats(t *testing.T) {
 		}
 	}
 	// The boundary itself is accepted.
-	if got, err := decode(t, Config{}, welcomeBytes(t, maxHeartbeatS)); err != nil {
+	if got, err := decode(
+		t,
+		Config{},
+		welcomeBytes(t, maxHeartbeatS),
+	); err != nil {
 		t.Fatalf("heartbeat_s=maxHeartbeatS: %v", err)
 	} else if got != time.Duration(maxHeartbeatS)*time.Second {
 		t.Errorf("heartbeat_s=maxHeartbeatS: cadence = %v", got)
@@ -85,7 +99,11 @@ func TestDecodeWelcomeRejectsBadHeartbeats(t *testing.T) {
 // TestDecodeWelcomeOverride pins the override's precedence: a
 // positive Config.Heartbeat replaces the wire value.
 func TestDecodeWelcomeOverride(t *testing.T) {
-	got, err := decode(t, Config{Heartbeat: 25 * time.Millisecond}, welcomeBytes(t, 10))
+	got, err := decode(
+		t,
+		Config{Heartbeat: 25 * time.Millisecond},
+		welcomeBytes(t, 10),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

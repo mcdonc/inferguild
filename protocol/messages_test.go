@@ -36,7 +36,12 @@ var wireCases = []struct {
 			Envelope: env(TypeHello, "m_01H"),
 			NodeID:   "n_7f3a",
 			Token:    "ntok_x",
-			Daemon:   DaemonReport{Name: "beadle", Version: "0.1.0", Engine: "llama.cpp b1234", OS: "linux"},
+			Daemon: DaemonReport{
+				Name:    "beadle",
+				Version: "0.1.0",
+				Engine:  "llama.cpp b1234",
+				OS:      "linux",
+			},
 		},
 		`{"v":1,"type":"hello","mid":"m_01H","ts":"2026-12-20T12:00:00Z",
 		  "node_id":"n_7f3a","token":"ntok_x",
@@ -90,12 +95,24 @@ var wireCases = []struct {
 		&Capacity{
 			Envelope: env(TypeCapacity, "m_07H"),
 			State:    NodeStateActive,
-			GPU:      GPUReport{Name: "AMD Radeon 7900 XTX", Backend: "vulkan", MemoryModel: MemoryModelDiscrete, VRAMTotalMB: 24564, VRAMFreeMB: 4100},
-			Engine:   EngineReport{Family: "llama.cpp", Version: "b1234", Mode: EngineModeGuildBuilt},
-			Bench:    map[string]float64{"qwen3-14b-q4_tok_s": 31},
-			Models:   []ModelSlot{{ID: "qwen3-14b-q4", Digest: "sha256:9f2c", SlotsFree: 2}},
-			Queue:    QueueReport{Depth: 1},
-			Tiers:    []string{"open"},
+			GPU: GPUReport{
+				Name:        "AMD Radeon 7900 XTX",
+				Backend:     "vulkan",
+				MemoryModel: MemoryModelDiscrete,
+				VRAMTotalMB: 24564,
+				VRAMFreeMB:  4100,
+			},
+			Engine: EngineReport{
+				Family:  "llama.cpp",
+				Version: "b1234",
+				Mode:    EngineModeGuildBuilt,
+			},
+			Bench: map[string]float64{"qwen3-14b-q4_tok_s": 31},
+			Models: []ModelSlot{
+				{ID: "qwen3-14b-q4", Digest: "sha256:9f2c", SlotsFree: 2},
+			},
+			Queue: QueueReport{Depth: 1},
+			Tiers: []string{"open"},
 		},
 		`{"v":1,"type":"capacity","mid":"m_07H","ts":"2026-12-20T12:00:00Z",
 		  "state":"active",
@@ -118,8 +135,10 @@ var wireCases = []struct {
 				ID: "qwen3-14b-q4", Quant: "q4_k_m", Context: 32768,
 				Price:   Price{InPer1k: 6, OutPer1k: 60},
 				TierMin: "t3", EngineBuildMin: 1234,
-				Files: []ModelFile{{Name: "model-00001-of-00002.gguf", SHA256: "9f2c",
-					Bytes: 10485760000, URL: "https://guildhall.example/w/x"}},
+				Files: []ModelFile{
+					{Name: "model-00001-of-00002.gguf", SHA256: "9f2c",
+						Bytes: 10485760000, URL: "https://guildhall.example/w/x"},
+				},
 			}}},
 		},
 		`{"v":1,"type":"catalog.update","mid":"m_08H","ts":"2026-12-20T12:00:00Z",
@@ -129,7 +148,8 @@ var wireCases = []struct {
 		     "price":{"in_per_1k":6,"out_per_1k":60},
 		     "tier_min":"t3","engine_build_min":1234,
 		     "files":[{"name":"model-00001-of-00002.gguf","sha256":"9f2c",
-		               "bytes":10485760000,"url":"https://guildhall.example/w/x"}]}]}}`,
+		               "bytes":10485760000,
+		               "url":"https://guildhall.example/w/x"}]}]}}`,
 	},
 	{
 		"job.start §5",
@@ -139,7 +159,9 @@ var wireCases = []struct {
 			Model:    "qwen3-14b-q4",
 			Tier:     "open",
 			Request: ChatRequest{
-				Messages:    []ChatMessage{{Role: "user", Content: json.RawMessage(`"hi"`)}},
+				Messages: []ChatMessage{
+					{Role: "user", Content: json.RawMessage(`"hi"`)},
+				},
 				Temperature: ptr(0.7),
 				MaxTokens:   ptr(1024),
 				Stream:      ptr(true),
@@ -152,7 +174,11 @@ var wireCases = []struct {
 	},
 	{
 		"job.reject §5",
-		&JobReject{Envelope: env(TypeJobReject, "m_10H"), Job: "j_01H", Reason: CodeOverloaded},
+		&JobReject{
+			Envelope: env(TypeJobReject, "m_10H"),
+			Job:      "j_01H",
+			Reason:   CodeOverloaded,
+		},
 		`{"v":1,"type":"job.reject","mid":"m_10H","ts":"2026-12-20T12:00:00Z",
 		  "job":"j_01H","reason":"overloaded"}`,
 	},
@@ -171,17 +197,26 @@ var wireCases = []struct {
 			Signature: "ed25519:9f2c",
 			Probes: []ChallengeProbe{
 				{
-					ID:          "p_profile",
-					Kind:        ChallengeLogprob,
-					Messages:    []ChatMessage{{Role: "user", Content: json.RawMessage(`"repeat after me: alpha beta"`)}},
+					ID:   "p_profile",
+					Kind: ChallengeLogprob,
+					Messages: []ChatMessage{
+						{
+							Role: "user",
+							Content: json.RawMessage(
+								`"repeat after me: alpha beta"`,
+							),
+						},
+					},
 					MaxTokens:   16,
 					Temperature: ptr(0.0),
 					TopLogprobs: 3,
 				},
 				{
-					ID:        "p_canary",
-					Kind:      ChallengeCanary,
-					Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"say gamma"`)}},
+					ID:   "p_canary",
+					Kind: ChallengeCanary,
+					Messages: []ChatMessage{
+						{Role: "user", Content: json.RawMessage(`"say gamma"`)},
+					},
 					MaxTokens: 8,
 				},
 			},
@@ -207,7 +242,13 @@ var wireCases = []struct {
 					Probe:        "p_profile",
 					FinishReason: "stop",
 					Logprobs: []TokenLogprob{
-						{Token: "alpha", Logprob: -0.31, Top: []TopLogprob{{Token: "Alpha", Logprob: -1.7}}},
+						{
+							Token:   "alpha",
+							Logprob: -0.31,
+							Top: []TopLogprob{
+								{Token: "Alpha", Logprob: -1.7},
+							},
+						},
 						{Token: " beta", Logprob: -0.08},
 					},
 					UsageReport: UsageReport{PromptTokens: 9, OutputTokens: 2},
@@ -229,7 +270,8 @@ var wireCases = []struct {
 		  "challenge":"ch_01H","model":"qwen3-14b-q4",
 		  "probes":[
 			   {"probe":"p_profile","finish_reason":"stop",
-				"logprobs":[{"token":"alpha","logprob":-0.31,"top":[{"token":"Alpha","logprob":-1.7}]},
+				"logprobs":[{"token":"alpha","logprob":-0.31,
+				  "top":[{"token":"Alpha","logprob":-1.7}]},
 				            {"token":" beta","logprob":-0.08}],
 				"usage_report":{"prompt_tokens":9,"output_tokens":2}},
 			   {"probe":"p_canary","finish_reason":"stop","text":"gamma",
@@ -239,13 +281,21 @@ var wireCases = []struct {
 	},
 	{
 		"stream.delta text §5",
-		&StreamDelta{Envelope: env(TypeStreamDelta, "m_12H"), Job: "j_01H", Text: "Hello"},
+		&StreamDelta{
+			Envelope: env(TypeStreamDelta, "m_12H"),
+			Job:      "j_01H",
+			Text:     "Hello",
+		},
 		`{"v":1,"type":"stream.delta","mid":"m_12H","ts":"2026-12-20T12:00:00Z",
 		  "job":"j_01H","text":"Hello"}`,
 	},
 	{
 		"stream.delta reasoning §5",
-		&StreamDelta{Envelope: env(TypeStreamDelta, "m_13H"), Job: "j_01H", Reasoning: "thinking"},
+		&StreamDelta{
+			Envelope:  env(TypeStreamDelta, "m_13H"),
+			Job:       "j_01H",
+			Reasoning: "thinking",
+		},
 		`{"v":1,"type":"stream.delta","mid":"m_13H","ts":"2026-12-20T12:00:00Z",
 		  "job":"j_01H","reasoning":"thinking"}`,
 	},
@@ -317,10 +367,14 @@ func TestWireGolden(t *testing.T) {
 // and reads back, and an unset model omits the field (the wire's
 // absent) — "" must never appear on the wire.
 func TestCapacityMemoryModel(t *testing.T) {
-	m, err := Decode([]byte(`{"v":1,"type":"capacity","mid":"m_07H","ts":"2026-12-20T12:00:00Z",
+	m, err := Decode(
+		[]byte(
+			`{"v":1,"type":"capacity","mid":"m_07H","ts":"2026-12-20T12:00:00Z",
 		"state":"active",
 		"gpu":{"name":"Apple M3 Max","backend":"metal","memory_model":"unified",
-		       "vram_total_mb":40960,"vram_free_mb":8192}}`))
+		       "vram_total_mb":40960,"vram_free_mb":8192}}`,
+		),
+	)
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
@@ -328,14 +382,25 @@ func TestCapacityMemoryModel(t *testing.T) {
 	if !ok {
 		t.Fatalf("decoded to %T, want *Capacity", m)
 	}
-	if c.GPU.MemoryModel != MemoryModelUnified || c.GPU.EffectiveMemoryModel() != MemoryModelUnified {
-		t.Fatalf("memory_model = %q, want %q", c.GPU.MemoryModel, MemoryModelUnified)
+	if c.GPU.MemoryModel != MemoryModelUnified ||
+		c.GPU.EffectiveMemoryModel() != MemoryModelUnified {
+		t.Fatalf(
+			"memory_model = %q, want %q",
+			c.GPU.MemoryModel,
+			MemoryModelUnified,
+		)
 	}
 
 	b, err := Marshal(&Capacity{
 		Envelope: env(TypeCapacity, "m_07H"),
 		State:    NodeStateActive,
-		GPU:      GPUReport{Name: "Apple M3 Max", Backend: "metal", MemoryModel: MemoryModelUnified, VRAMTotalMB: 40960, VRAMFreeMB: 8192},
+		GPU: GPUReport{
+			Name:        "Apple M3 Max",
+			Backend:     "metal",
+			MemoryModel: MemoryModelUnified,
+			VRAMTotalMB: 40960,
+			VRAMFreeMB:  8192,
+		},
 	})
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
@@ -347,7 +412,12 @@ func TestCapacityMemoryModel(t *testing.T) {
 	b, err = Marshal(&Capacity{
 		Envelope: env(TypeCapacity, "m_07H"),
 		State:    NodeStateActive,
-		GPU:      GPUReport{Name: "Test GPU", Backend: "cpu", VRAMTotalMB: 100, VRAMFreeMB: 50},
+		GPU: GPUReport{
+			Name:        "Test GPU",
+			Backend:     "cpu",
+			VRAMTotalMB: 100,
+			VRAMFreeMB:  50,
+		},
 	})
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
@@ -374,7 +444,12 @@ func roundTrip(t *testing.T, name string, msg Message) Message {
 		t.Fatalf("%s: Decode: %v", name, err)
 	}
 	if !reflect.DeepEqual(msg, got) {
-		t.Fatalf("%s: round trip mismatch:\n got: %#v\nwant: %#v", name, got, msg)
+		t.Fatalf(
+			"%s: round trip mismatch:\n got: %#v\nwant: %#v",
+			name,
+			got,
+			msg,
+		)
 	}
 	return got
 }
@@ -391,7 +466,10 @@ func TestRoundTrip(t *testing.T) {
 // not understand, including frames of a protocol version this build
 // does not speak.
 func TestRoundTripUnknown(t *testing.T) {
-	frame := []byte(`{"v":1,"type":"model.load","mid":"m_18H","ts":"2026-12-20T12:00:00Z","model":"qwen3-14b-q4"}`)
+	frame := []byte(
+		`{"v":1,"type":"model.load","mid":"m_18H","ts":"2026-12-20T12:00:00Z",` +
+			`"model":"qwen3-14b-q4"}`,
+	)
 	m, err := Decode(frame)
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
@@ -401,14 +479,22 @@ func TestRoundTripUnknown(t *testing.T) {
 		t.Fatalf("decoded to %T, want *Unknown", m)
 	}
 	if string(u.Frame) != string(frame) {
-		t.Fatalf("payload not kept verbatim:\n got: %s\nwant: %s", u.Frame, frame)
+		t.Fatalf(
+			"payload not kept verbatim:\n got: %s\nwant: %s",
+			u.Frame,
+			frame,
+		)
 	}
 	b, err := Marshal(m)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
 	if string(b) != string(frame) {
-		t.Fatalf("Marshal did not forward the frame verbatim:\n got: %s\nwant: %s", b, frame)
+		t.Fatalf(
+			"Marshal did not forward the frame verbatim:\n got: %s\nwant: %s",
+			b,
+			frame,
+		)
 	}
 	got, err := Decode(b)
 	if err != nil {
@@ -420,7 +506,9 @@ func TestRoundTripUnknown(t *testing.T) {
 
 	// A future-version frame forwards verbatim too — version policy
 	// is the session layer's call, not a relay's.
-	future := []byte(`{"v":2,"type":"peer","mid":"m_19H","ts":"2026-12-20T12:00:00Z"}`)
+	future := []byte(
+		`{"v":2,"type":"peer","mid":"m_19H","ts":"2026-12-20T12:00:00Z"}`,
+	)
 	m2, err := Decode(future)
 	if err != nil {
 		t.Fatalf("Decode future version: %v", err)
@@ -430,14 +518,20 @@ func TestRoundTripUnknown(t *testing.T) {
 		t.Fatalf("Marshal future version: %v", err)
 	}
 	if string(b2) != string(future) {
-		t.Fatalf("future-version frame not forwarded verbatim:\n got: %s\nwant: %s", b2, future)
+		t.Fatalf(
+			"future-version frame not forwarded verbatim:\n got: %s\nwant: %s",
+			b2,
+			future,
+		)
 	}
 
 	// A case-variant of a registered type ("Job.Start") is not the
 	// registered name — the registry is exact-match — so it decodes to
 	// *Unknown and must forward verbatim, not be rejected as a
 	// registered type.
-	cased := []byte(`{"v":1,"type":"Job.Start","mid":"m_20H","ts":"2026-12-20T12:00:00Z"}`)
+	cased := []byte(
+		`{"v":1,"type":"Job.Start","mid":"m_20H","ts":"2026-12-20T12:00:00Z"}`,
+	)
 	m3, err := Decode(cased)
 	if err != nil {
 		t.Fatalf("Decode case-variant type: %v", err)
@@ -450,7 +544,11 @@ func TestRoundTripUnknown(t *testing.T) {
 		t.Fatalf("Marshal case-variant type: %v", err)
 	}
 	if string(b3) != string(cased) {
-		t.Fatalf("case-variant type not forwarded verbatim:\n got: %s\nwant: %s", b3, cased)
+		t.Fatalf(
+			"case-variant type not forwarded verbatim:\n got: %s\nwant: %s",
+			b3,
+			cased,
+		)
 	}
 }
 
@@ -511,11 +609,17 @@ func TestParseEngineIdentity(t *testing.T) {
 // before attach mode was one; the explicit modes survive decode.
 func TestEngineReportEffectiveMode(t *testing.T) {
 	if got := (EngineReport{}).EffectiveMode(); got != EngineModeGuildBuilt {
-		t.Errorf("zero EngineReport mode = %q, want %q", got, EngineModeGuildBuilt)
+		t.Errorf(
+			"zero EngineReport mode = %q, want %q",
+			got,
+			EngineModeGuildBuilt,
+		)
 	}
 	for _, mode := range []string{EngineModeGuildBuilt, EngineModeAttached} {
 		var er EngineReport
-		b, err := json.Marshal(EngineReport{Family: "vllm", Version: "0.8.5", Mode: mode})
+		b, err := json.Marshal(
+			EngineReport{Family: "vllm", Version: "0.8.5", Mode: mode},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -542,15 +646,25 @@ func TestCapacityEngineWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), `"engine":{"family":"vllm","mode":"attached"}`) {
+	if !strings.Contains(
+		string(b),
+		`"engine":{"family":"vllm","mode":"attached"}`,
+	) {
 		t.Errorf("engine object missing or misshaped: %s", b)
 	}
 	var c Capacity
-	if err := json.Unmarshal([]byte(`{"v":1,"type":"capacity","mid":"m_2H","ts":"2026-12-20T12:00:00Z","state":"active"}`), &c); err != nil {
+	if err := json.Unmarshal(
+		[]byte(`{"v":1,"type":"capacity","mid":"m_2H",`+
+			`"ts":"2026-12-20T12:00:00Z","state":"active"}`),
+		&c,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if c.Engine.EffectiveMode() != EngineModeGuildBuilt {
-		t.Errorf("absent engine object mode = %q, want guild-built", c.Engine.EffectiveMode())
+		t.Errorf(
+			"absent engine object mode = %q, want guild-built",
+			c.Engine.EffectiveMode(),
+		)
 	}
 }
 
@@ -562,9 +676,17 @@ func TestCapacityEngineWire(t *testing.T) {
 // decode, and the zero value never leaks into a rank comparison.
 func TestModelSlotEffectiveAssurance(t *testing.T) {
 	if got := (ModelSlot{}).EffectiveAssurance(); got != AssuranceHashVerified {
-		t.Errorf("zero ModelSlot assurance = %q, want %q", got, AssuranceHashVerified)
+		t.Errorf(
+			"zero ModelSlot assurance = %q, want %q",
+			got,
+			AssuranceHashVerified,
+		)
 	}
-	for _, rung := range []string{AssuranceHashVerified, AssuranceChallengeVerified, AssuranceDeclared} {
+	for _, rung := range []string{
+		AssuranceHashVerified,
+		AssuranceChallengeVerified,
+		AssuranceDeclared,
+	} {
 		var ms ModelSlot
 		b, err := json.Marshal(ModelSlot{ID: "m", Assurance: rung})
 		if err != nil {
@@ -597,11 +719,25 @@ func TestAssuranceRank(t *testing.T) {
 	challenge := AssuranceRank(AssuranceChallengeVerified)
 	hash := AssuranceRank(AssuranceHashVerified)
 	if declared >= challenge || challenge >= hash {
-		t.Errorf("want declared < challenge-verified < hash-verified, got %d < %d < %d", declared, challenge, hash)
+		t.Errorf(
+			"want declared < challenge-verified < hash-verified, got %d < %d < %d",
+			declared,
+			challenge,
+			hash,
+		)
 	}
-	for _, unknown := range []string{"", "attested", "HASH-VERIFIED", "hash_verified"} {
+	for _, unknown := range []string{
+		"",
+		"attested",
+		"HASH-VERIFIED",
+		"hash_verified",
+	} {
 		if got := AssuranceRank(unknown); got >= 0 {
-			t.Errorf("AssuranceRank(%q) = %d, want below every floor", unknown, got)
+			t.Errorf(
+				"AssuranceRank(%q) = %d, want below every floor",
+				unknown,
+				got,
+			)
 		}
 	}
 }
@@ -616,12 +752,16 @@ func challengeSet() *ChallengeDispatch {
 		Probes: []ChallengeProbe{
 			{
 				ID: "p1", Kind: ChallengeLogprob,
-				Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"profile"`)}},
+				Messages: []ChatMessage{
+					{Role: "user", Content: json.RawMessage(`"profile"`)},
+				},
 				MaxTokens: 16, Temperature: &zero, TopLogprobs: 3,
 			},
 			{
 				ID: "p2", Kind: ChallengeCanary,
-				Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"canary"`)}},
+				Messages: []ChatMessage{
+					{Role: "user", Content: json.RawMessage(`"canary"`)},
+				},
 				MaxTokens: 8,
 			},
 		},
@@ -640,7 +780,9 @@ func TestValidateChallenge(t *testing.T) {
 	for i := 0; i <= MaxChallengeProbes; i++ {
 		tooMany.Probes = append(tooMany.Probes, ChallengeProbe{
 			ID: fmt.Sprintf("extra%d", i), Kind: ChallengeCanary,
-			Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"x"`)}},
+			Messages: []ChatMessage{
+				{Role: "user", Content: json.RawMessage(`"x"`)},
+			},
 			MaxTokens: 1,
 		})
 	}
@@ -656,19 +798,68 @@ func TestValidateChallenge(t *testing.T) {
 		{"empty model", func(d *ChallengeDispatch) { d.Model = "" }},
 		{"no probes", func(d *ChallengeDispatch) { d.Probes = nil }},
 		{"empty probe id", func(d *ChallengeDispatch) { d.Probes[0].ID = "" }},
-		{"duplicate probe id", func(d *ChallengeDispatch) { d.Probes[1].ID = d.Probes[0].ID }},
-		{"unknown kind", func(d *ChallengeDispatch) { d.Probes[0].Kind = "attention" }},
-		{"no messages", func(d *ChallengeDispatch) { d.Probes[0].Messages = nil }},
-		{"zero max_tokens", func(d *ChallengeDispatch) { d.Probes[0].MaxTokens = 0 }},
-		{"max_tokens past the cap", func(d *ChallengeDispatch) { d.Probes[0].MaxTokens = MaxChallengeTokens + 1 }},
-		{"temperature below the range", func(d *ChallengeDispatch) { neg := -0.5; d.Probes[0].Temperature = &neg }},
-		{"temperature above the range", func(d *ChallengeDispatch) { big := 2.5; d.Probes[0].Temperature = &big }},
-		{"logprob probe without alternatives", func(d *ChallengeDispatch) { d.Probes[0].TopLogprobs = 0 }},
-		{"alternatives past the cap", func(d *ChallengeDispatch) { d.Probes[0].TopLogprobs = MaxChallengeTopLogprobs + 1 }},
-		{"canary carrying alternatives", func(d *ChallengeDispatch) { d.Probes[1].TopLogprobs = 2 }},
-		{"probe id past the cap", func(d *ChallengeDispatch) { d.Probes[0].ID = strings.Repeat("i", MaxChallengeIDLen+1) }},
-		{"set id past the cap", func(d *ChallengeDispatch) { d.Challenge = strings.Repeat("c", MaxChallengeIDLen+1) }},
-		{"model id past the cap", func(d *ChallengeDispatch) { d.Model = strings.Repeat("m", MaxChallengeIDLen+1) }},
+		{
+			"duplicate probe id",
+			func(d *ChallengeDispatch) { d.Probes[1].ID = d.Probes[0].ID },
+		},
+		{
+			"unknown kind",
+			func(d *ChallengeDispatch) { d.Probes[0].Kind = "attention" },
+		},
+		{
+			"no messages",
+			func(d *ChallengeDispatch) { d.Probes[0].Messages = nil },
+		},
+		{
+			"zero max_tokens",
+			func(d *ChallengeDispatch) { d.Probes[0].MaxTokens = 0 },
+		},
+		{
+			"max_tokens past the cap",
+			func(d *ChallengeDispatch) {
+				d.Probes[0].MaxTokens = MaxChallengeTokens + 1
+			},
+		},
+		{
+			"temperature below the range",
+			func(d *ChallengeDispatch) { neg := -0.5; d.Probes[0].Temperature = &neg },
+		},
+		{
+			"temperature above the range",
+			func(d *ChallengeDispatch) { big := 2.5; d.Probes[0].Temperature = &big },
+		},
+		{
+			"logprob probe without alternatives",
+			func(d *ChallengeDispatch) { d.Probes[0].TopLogprobs = 0 },
+		},
+		{
+			"alternatives past the cap",
+			func(d *ChallengeDispatch) {
+				d.Probes[0].TopLogprobs = MaxChallengeTopLogprobs + 1
+			},
+		},
+		{
+			"canary carrying alternatives",
+			func(d *ChallengeDispatch) { d.Probes[1].TopLogprobs = 2 },
+		},
+		{
+			"probe id past the cap",
+			func(d *ChallengeDispatch) {
+				d.Probes[0].ID = strings.Repeat("i", MaxChallengeIDLen+1)
+			},
+		},
+		{
+			"set id past the cap",
+			func(d *ChallengeDispatch) {
+				d.Challenge = strings.Repeat("c", MaxChallengeIDLen+1)
+			},
+		},
+		{
+			"model id past the cap",
+			func(d *ChallengeDispatch) {
+				d.Model = strings.Repeat("m", MaxChallengeIDLen+1)
+			},
+		},
 	}
 	for _, tc := range cases {
 		d := challengeSet()
@@ -692,7 +883,10 @@ func TestChallengeResultFitsOneFrame(t *testing.T) {
 		for j := 0; j < MaxChallengeTokens; j++ {
 			tl := TokenLogprob{Token: fat, Logprob: -0.123456}
 			for k := 0; k < MaxChallengeTopLogprobs; k++ {
-				tl.Top = append(tl.Top, TopLogprob{Token: fat, Logprob: -1.123456})
+				tl.Top = append(
+					tl.Top,
+					TopLogprob{Token: fat, Logprob: -1.123456},
+				)
 			}
 			pr.Logprobs = append(pr.Logprobs, tl)
 		}
@@ -703,6 +897,10 @@ func TestChallengeResultFitsOneFrame(t *testing.T) {
 		t.Fatalf("marshal: %v", err)
 	}
 	if len(b) >= MaxFrameBytes {
-		t.Fatalf("worst-case result frame is %d bytes; the hub reads at most %d", len(b), MaxFrameBytes)
+		t.Fatalf(
+			"worst-case result frame is %d bytes; the hub reads at most %d",
+			len(b),
+			MaxFrameBytes,
+		)
 	}
 }

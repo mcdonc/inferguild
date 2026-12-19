@@ -89,7 +89,9 @@ func (s *Map) Lookup(nodeID string) (string, string, bool) {
 // Mint implements Store.
 func (s *Map) Mint(nodeID, token string) error {
 	if nodeID == "" || token == "" {
-		return fmt.Errorf("identity: mint needs a node id and a token, not empty strings")
+		return fmt.Errorf(
+			"identity: mint needs a node id and a token, not empty strings",
+		)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -141,7 +143,10 @@ func (s *Map) List() ([]Binding, error) {
 	for id, e := range s.m {
 		out = append(out, Binding{NodeID: id, Member: e.Member})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].NodeID < out[j].NodeID })
+	sort.Slice(
+		out,
+		func(i, j int) bool { return out[i].NodeID < out[j].NodeID },
+	)
 	return out, nil
 }
 
@@ -197,7 +202,9 @@ func (s *File) Lookup(nodeID string) (string, string, bool) {
 // Mint implements Store.
 func (s *File) Mint(nodeID, token string) error {
 	if nodeID == "" || token == "" {
-		return fmt.Errorf("identity: mint needs a node id and a token, not empty strings")
+		return fmt.Errorf(
+			"identity: mint needs a node id and a token, not empty strings",
+		)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -262,7 +269,10 @@ func (s *File) List() ([]Binding, error) {
 	for id, e := range m {
 		out = append(out, Binding{NodeID: id, Member: e.Member})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].NodeID < out[j].NodeID })
+	sort.Slice(
+		out,
+		func(i, j int) bool { return out[i].NodeID < out[j].NodeID },
+	)
 	return out, nil
 }
 
@@ -282,7 +292,11 @@ func load(path string) (map[string]entry, error) {
 	}
 	var rich map[string]entry
 	if err := json.Unmarshal(b, &rich); err != nil {
-		return nil, fmt.Errorf("identity: parse %s: not a tokens file: %w", path, err)
+		return nil, fmt.Errorf(
+			"identity: parse %s: not a tokens file: %w",
+			path,
+			err,
+		)
 	}
 	for id, e := range rich {
 		if id == "" || e.Token == "" {

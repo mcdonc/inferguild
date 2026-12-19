@@ -59,19 +59,28 @@ const (
 // empty map authenticates nobody. When Store is set, Tokens is
 // ignored.
 type Config struct {
-	Tokens           map[string]string // node_id → token; compat view when Store is nil
-	Store            identity.Store    // node credentials; default: a view over Tokens
-	Catalog          Catalog           // the held Book of Rates; nil: no catalog, welcome carries 0 (§4's §1 half)
-	LinkBaseURL      string            // link.pending's URL prefix; default http://127.0.0.1:8080
-	LinkCodeTTL      time.Duration     // how long a link code stays approvable; default 10m
-	HeartbeatS       int               // advertised in welcome; default 10
-	PingInterval     time.Duration     // between pings; default 20s
-	PingTimeout      time.Duration     // per-ping pong deadline; default PingInterval
-	MaxMisses        int               // consecutive missed pings before offline; default 3
-	HandshakeTimeout time.Duration     // waiting for hello (or link.request) after upgrade; default 10s
-	ReadLimit        int64             // max bytes of one inbound frame; default 1 MiB
-	Now              func() time.Time  // clock; default time.Now
-	Log              *slog.Logger      // default: discard (main installs one)
+	// node_id → token; compat view when Store is nil
+	Tokens map[string]string
+	// node credentials; default: a view over Tokens
+	Store identity.Store
+	// the held Book of Rates; nil: no catalog, welcome carries 0 (§4's §1 half)
+	Catalog Catalog
+	// link.pending's URL prefix; default http://127.0.0.1:8080
+	LinkBaseURL string
+	// how long a link code stays approvable; default 10m
+	LinkCodeTTL  time.Duration
+	HeartbeatS   int           // advertised in welcome; default 10
+	PingInterval time.Duration // between pings; default 20s
+	// per-ping pong deadline; default PingInterval
+	PingTimeout time.Duration
+	// consecutive missed pings before offline; default 3
+	MaxMisses int
+	// waiting for hello (or link.request) after upgrade; default 10s
+	HandshakeTimeout time.Duration
+	// max bytes of one inbound frame; default 1 MiB
+	ReadLimit int64
+	Now       func() time.Time // clock; default time.Now
+	Log       *slog.Logger     // default: discard (main installs one)
 
 	// OnFrame receives every decoded frame the hub does not act on
 	// itself — job.reject, stream.*, link.*, error, unknown types:
@@ -213,7 +222,9 @@ func New(cfg Config) *Hub {
 		sessions: make(map[*session]struct{}),
 		links:    make(map[string]*linkState),
 	}
-	h.handlers.Store(&handlers{onFrame: cfg.OnFrame, onNodeDown: cfg.OnNodeDown})
+	h.handlers.Store(
+		&handlers{onFrame: cfg.OnFrame, onNodeDown: cfg.OnNodeDown},
+	)
 	return h
 }
 
@@ -222,7 +233,10 @@ func New(cfg Config) *Hub {
 // callbacks the hub needs — construction order, undone by one atomic
 // store. Safe to call while sessions run; sessions load the pair per
 // frame, and a swap is visible to the next frame either side reads.
-func (h *Hub) Attach(onFrame func(nodeID string, msg protocol.Message), onNodeDown func(nodeID string)) {
+func (h *Hub) Attach(
+	onFrame func(nodeID string, msg protocol.Message),
+	onNodeDown func(nodeID string),
+) {
 	h.handlers.Store(&handlers{onFrame: onFrame, onNodeDown: onNodeDown})
 }
 
@@ -237,14 +251,24 @@ func (h *Hub) Handler() http.Handler {
 		if h.isClosed() {
 			// Shutting down: refuse the upgrade outright rather than
 			// accept a session Close would have to chase.
-			http.Error(w, "guildhall is shutting down", http.StatusServiceUnavailable)
+			http.Error(
+				w,
+				"guildhall is shutting down",
+				http.StatusServiceUnavailable,
+			)
 			return
 		}
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			// Accept already answered the handshake with an HTTP
 			// error; nothing this layer can add.
-			h.log.Debug("node upgrade failed", "remote", r.RemoteAddr, "err", err)
+			h.log.Debug(
+				"node upgrade failed",
+				"remote",
+				r.RemoteAddr,
+				"err",
+				err,
+			)
 			return
 		}
 		s := newSession(h, conn, r.RemoteAddr)
@@ -363,7 +387,11 @@ func (h *Hub) register(s *session) (replaced *session) {
 		replaced = e.session
 	}
 	h.nodes[s.nodeID] = &entry{
-		node:    Node{ID: s.nodeID, Connected: true, EngineBuild: s.engineBuild},
+		node: Node{
+			ID:          s.nodeID,
+			Connected:   true,
+			EngineBuild: s.engineBuild,
+		},
 		session: s,
 	}
 	return replaced

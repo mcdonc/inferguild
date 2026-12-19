@@ -105,7 +105,9 @@ func forbiddenMember(_ Backend, name string) bool {
 
 // matchEntry: entries are exact names or trailing-* globs (libhsa-*).
 func matchEntry(pattern, name string) bool {
-	return pattern == name || (strings.HasSuffix(pattern, "*") && strings.HasPrefix(name, strings.TrimSuffix(pattern, "*")))
+	return pattern == name ||
+		(strings.HasSuffix(pattern, "*") &&
+			strings.HasPrefix(name, strings.TrimSuffix(pattern, "*")))
 }
 
 // allowPatterns returns the backend's allowlist patterns, for the
@@ -159,8 +161,11 @@ func check(bundleDir string, b Backend) []string {
 		name := member[strings.Index(member, "/")+1:]
 		if forbiddenMember(b, name) {
 			bad = append(bad, fmt.Sprintf(
-				"%s: driver library %q must never ship in the bundle — it would shadow the host's",
-				member, name))
+				"%s: driver library %q must never ship in the bundle — it would shadow "+
+					"the host's",
+				member,
+				name,
+			))
 		}
 	}
 
@@ -183,7 +188,10 @@ func check(bundleDir string, b Backend) []string {
 			default:
 				bad = append(bad, fmt.Sprintf(
 					"%s: DT_NEEDED %q resolves neither in the bundle nor on the %s allowlist",
-					rel, n, b))
+					rel,
+					n,
+					b,
+				))
 			}
 		}
 	}
@@ -210,7 +218,9 @@ func layoutPins(bundleDir string) error {
 	if _, err := findLoader(filepath.Join(bundleDir, "lib")); err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(bundleDir, "lib", "libc.so.6")); err != nil {
+	if _, err := os.Stat(
+		filepath.Join(bundleDir, "lib", "libc.so.6"),
+	); err != nil {
 		return fmt.Errorf("the bundle does not carry libc.so.6: %w", err)
 	}
 	return nil
@@ -223,7 +233,9 @@ func findLoader(lib string) (string, error) {
 		return "", err
 	}
 	if len(matches) == 0 {
-		return "", fmt.Errorf("the bundle does not carry a loader (lib/ld-linux-*.so.*)")
+		return "", fmt.Errorf(
+			"the bundle does not carry a loader (lib/ld-linux-*.so.*)",
+		)
 	}
 	return filepath.Base(matches[0]), nil
 }
@@ -251,32 +263,35 @@ func entries(bundleDir, sub string) ([]string, error) {
 // it could not read.
 func elfFiles(bundleDir string) ([]string, error) {
 	var out []string
-	err := filepath.WalkDir(bundleDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() || !d.Type().IsRegular() {
-			return nil
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		magic := make([]byte, 4)
-		_, rerr := io.ReadFull(f, magic)
-		f.Close()
-		if rerr != nil && rerr != io.ErrUnexpectedEOF {
-			return rerr
-		}
-		if rerr == nil && isElfMagic(magic) {
-			rel, rerr := filepath.Rel(bundleDir, path)
-			if rerr != nil {
+	err := filepath.WalkDir(
+		bundleDir,
+		func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !d.Type().IsRegular() {
+				return nil
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			magic := make([]byte, 4)
+			_, rerr := io.ReadFull(f, magic)
+			f.Close()
+			if rerr != nil && rerr != io.ErrUnexpectedEOF {
 				return rerr
 			}
-			out = append(out, rel)
-		}
-		return nil
-	})
+			if rerr == nil && isElfMagic(magic) {
+				rel, rerr := filepath.Rel(bundleDir, path)
+				if rerr != nil {
+					return rerr
+				}
+				out = append(out, rel)
+			}
+			return nil
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

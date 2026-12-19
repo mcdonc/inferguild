@@ -47,7 +47,11 @@ func TestLineLogTruncates(t *testing.T) {
 			t.Fatalf("Write: %d, %v", n, err)
 		}
 		if strings.Count(buf.String(), "engine stderr") != 1 {
-			t.Fatalf("forwarded %d lines, want 1 (truncated):\n%s", strings.Count(buf.String(), "engine stderr"), buf)
+			t.Fatalf(
+				"forwarded %d lines, want 1 (truncated):\n%s",
+				strings.Count(buf.String(), "engine stderr"),
+				buf,
+			)
 		}
 		if !strings.Contains(buf.String(), strings.Repeat("x", 32)) {
 			t.Error("the truncated line lost its content")
@@ -68,7 +72,11 @@ func TestLineLogTruncates(t *testing.T) {
 		_, _ = w.Write([]byte("the tail\n"))
 		lines := strings.Count(buf.String(), "engine stderr")
 		if lines != 2 {
-			t.Fatalf("forwarded %d lines, want 2 (truncated head + tail):%s", lines, buf)
+			t.Fatalf(
+				"forwarded %d lines, want 2 (truncated head + tail):%s",
+				lines,
+				buf,
+			)
 		}
 		if !strings.Contains(buf.String(), "the tail") {
 			t.Error("the post-truncation tail was dropped")

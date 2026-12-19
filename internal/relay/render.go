@@ -85,7 +85,8 @@ type errorBody struct {
 func writeHTTPError(w http.ResponseWriter, status int, typ, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(errorBody{Error: errorDetail{Message: msg, Type: typ, Code: code}})
+	_ = json.NewEncoder(w).
+		Encode(errorBody{Error: errorDetail{Message: msg, Type: typ, Code: code}})
 }
 
 // statusFor maps a §7 code from a stream.error to the client-facing
@@ -105,7 +106,14 @@ func statusFor(code string) int {
 // (chat.completion.chunk frames on text/event-stream). Headers wait
 // for the first event: a failure before any output deserves a real
 // HTTP status, not an error event inside a 200.
-func (r *Relay) renderStream(ctx context.Context, w http.ResponseWriter, j *job, respID string, created int64, model string) outcome {
+func (r *Relay) renderStream(
+	ctx context.Context,
+	w http.ResponseWriter,
+	j *job,
+	respID string,
+	created int64,
+	model string,
+) outcome {
 	st := &sseState{}
 	// A job has a wall-clock bound: a node that never answers must not
 	// pin this handler until the client gives up (Config.JobTimeout).
@@ -178,7 +186,15 @@ func (r *Relay) jobDead(w http.ResponseWriter, st *sseState, j *job) outcome {
 // caller keeps reading. wrote tracks whether the SSE response began
 // (headers + role chunk) — after that, failures travel as SSE error
 // events; before it, they are honest HTTP statuses.
-func (r *Relay) streamEvent(w http.ResponseWriter, st *sseState, j *job, m protocol.Message, respID string, created int64, model string) (outcome, bool) {
+func (r *Relay) streamEvent(
+	w http.ResponseWriter,
+	st *sseState,
+	j *job,
+	m protocol.Message,
+	respID string,
+	created int64,
+	model string,
+) (outcome, bool) {
 	switch ev := m.(type) {
 	case *protocol.StreamDelta:
 		if err := r.openStream(w, st, respID, created, model); err != nil {
@@ -274,7 +290,14 @@ func deltaOf(ev *protocol.StreamDelta) sseDelta {
 // same events, accumulated — the client asked for no stream, and
 // one body is what it gets. A failure mid-buffer is a clean HTTP
 // error (nothing was written).
-func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *job, respID string, created int64, model string) outcome {
+func (r *Relay) renderBuffered(
+	ctx context.Context,
+	w http.ResponseWriter,
+	j *job,
+	respID string,
+	created int64,
+	model string,
+) outcome {
 	// The buffered path accumulates the whole answer before the client
 	// sees a byte: bounded in bytes (maxBufferedResponse) and in time
 	// (Config.JobTimeout), the same deadline the streaming path has.
@@ -354,8 +377,10 @@ func (r *Relay) renderBuffered(ctx context.Context, w http.ResponseWriter, j *jo
 				r.unregister(j)
 				writeHTTPError(w, statusFor(ev.Code), "server_error", ev.Code, ev.Message)
 				r.meterTerminal(j, nil)
-				r.log.Warn("chat job failed", "job", j.id, "node", j.nodeID, "code", ev.Code,
-					"prompt_tokens", j.meter.prompt, "output_tokens", j.meter.outputTokens())
+				r.log.Warn("chat job failed",
+					"job", j.id, "node", j.nodeID, "code", ev.Code,
+					"prompt_tokens", j.meter.prompt,
+					"output_tokens", j.meter.outputTokens())
 				return outcomeError
 			case *protocol.JobReject:
 				r.unregister(j)
@@ -448,7 +473,9 @@ func concatFunction(a, b json.RawMessage) (json.RawMessage, bool) {
 		fa.Name = fb.Name
 	}
 	fa.Arguments += fb.Arguments
-	return mustJSON(map[string]any{"name": fa.Name, "arguments": fa.Arguments}), true
+	return mustJSON(
+		map[string]any{"name": fa.Name, "arguments": fa.Arguments},
+	), true
 }
 
 // mustJSON marshals or returns a null literal — render paths, where
@@ -477,7 +504,13 @@ func streamOpen(st *sseState) bool { return st.opened }
 // openStream begins the SSE response (headers + the role chunk)
 // once. The render path calls it before every write; the
 // Content-Type header records that it happened.
-func (r *Relay) openStream(w http.ResponseWriter, st *sseState, respID string, created int64, model string) error {
+func (r *Relay) openStream(
+	w http.ResponseWriter,
+	st *sseState,
+	respID string,
+	created int64,
+	model string,
+) error {
 	if st.opened {
 		return nil
 	}
@@ -521,9 +554,14 @@ func writeRaw(w http.ResponseWriter, s string) error {
 // sseErrorLine builds the mid-stream error event: an error object
 // and no [DONE] — the stream did not complete.
 func sseErrorLine(code, msg string) string {
-	b, err := json.Marshal(errorBody{Error: errorDetail{Message: msg, Type: "server_error", Code: code}})
+	b, err := json.Marshal(
+		errorBody{
+			Error: errorDetail{Message: msg, Type: "server_error", Code: code},
+		},
+	)
 	if err != nil {
-		return "data: {\"error\":{\"message\":\"relay error\",\"type\":\"server_error\"}}\n\n"
+		return "data: {\"error\":{\"message\":\"relay error\"," +
+			"\"type\":\"server_error\"}}\n\n"
 	}
 	return "data: " + string(b) + "\n\n"
 }

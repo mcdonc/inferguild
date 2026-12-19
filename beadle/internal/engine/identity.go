@@ -40,12 +40,16 @@ func (s *Supervisor) effectiveEngineVersion(ctx context.Context) string {
 // about itself. A missing or unreadable answer is not a health
 // problem: the advertisement falls back to the config label's
 // version half.
-func (s *Supervisor) probeEngineVersion(ctx context.Context, baseURL string) (string, bool) {
+func (s *Supervisor) probeEngineVersion(
+	ctx context.Context,
+	baseURL string,
+) (string, bool) {
 	var body struct {
 		Version string `json:"version"`
 	}
 	url := strings.TrimRight(baseURL, "/") + "/version"
-	if err := s.getJSON(ctx, http.MethodGet, url, &body); err != nil || body.Version == "" {
+	if err := s.getJSON(ctx, http.MethodGet, url, &body); err != nil ||
+		body.Version == "" {
 		return "", false
 	}
 	return body.Version, true

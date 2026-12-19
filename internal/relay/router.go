@@ -62,9 +62,11 @@ func (r *Relay) dropPinsToLocked(nodeID string) {
 type nodeVerdict int
 
 const (
-	vSkip  nodeVerdict = iota // nothing usable: not hot, or hot but out of free slots (transient)
-	vGated                    // a free slot exists, but the floor or the digest gate refuses it
-	vRoute                    // a free slot, attested, at or above the build floor
+	// nothing usable: not hot, or hot but out of free slots (transient)
+	vSkip nodeVerdict = iota
+	// a free slot exists, but the floor or the digest gate refuses it
+	vGated
+	vRoute // a free slot, attested, at or above the build floor
 )
 
 // pickNode chooses the node for one dispatch: the member's pinned
@@ -127,7 +129,11 @@ const (
 // a measurement of the node's own serving, not a guess about the
 // task. No task-difficulty guessing, no nameplate hardware
 // opinions; tier pricing does the matching.
-func (r *Relay) pickNode(member, model string, excluded map[string]bool, assurFloor string) (nodeID, rung string, ok bool) {
+func (r *Relay) pickNode(
+	member, model string,
+	excluded map[string]bool,
+	assurFloor string,
+) (nodeID, rung string, ok bool) {
 	nodes := r.hub.Nodes()
 	floor, floorOK := r.buildFloor(model)
 	minRate, minRateOK := r.decodeFloor(model)
@@ -139,7 +145,15 @@ func (r *Relay) pickNode(member, model string, excluded map[string]bool, assurFl
 		hot := found && servesModel(n, model)
 		v, rung := vSkip, ""
 		if hot {
-			v, rung = r.judge(n, model, floor, floorOK, minRate, minRateOK, assurFloor)
+			v, rung = r.judge(
+				n,
+				model,
+				floor,
+				floorOK,
+				minRate,
+				minRateOK,
+				assurFloor,
+			)
 		}
 		switch {
 		case excluded[pinned]:
@@ -167,7 +181,15 @@ func (r *Relay) pickNode(member, model string, excluded map[string]bool, assurFl
 		if excluded[n.ID] || n.ID == home {
 			continue
 		}
-		v, rung := r.judge(n, model, floor, floorOK, minRate, minRateOK, assurFloor)
+		v, rung := r.judge(
+			n,
+			model,
+			floor,
+			floorOK,
+			minRate,
+			minRateOK,
+			assurFloor,
+		)
 		if v != vRoute {
 			continue
 		}
@@ -192,7 +214,8 @@ func nodeByID(nodes []hub.Node, id string) (hub.Node, bool) {
 // weights are loaded, whatever the slot count says. A model that
 // vanished from the advertisement went cold, and the pin with it.
 func servesModel(n hub.Node, model string) bool {
-	if !n.Connected || n.State != protocol.NodeStateActive || n.Capacity == nil {
+	if !n.Connected || n.State != protocol.NodeStateActive ||
+		n.Capacity == nil {
 		return false
 	}
 	for _, ms := range n.Capacity.Models {
@@ -224,21 +247,57 @@ func servesModel(n hub.Node, model string) bool {
 // therefore log twice. assurFloor is the
 // resolved rung word (requestAssuranceFloor): validated, never
 // empty.
-func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate float64, minRateOK bool, assurFloor string) (nodeVerdict, string) {
+func (r *Relay) judge(
+	n hub.Node,
+	model string,
+	floor int,
+	floorOK bool,
+	minRate float64,
+	minRateOK bool,
+	assurFloor string,
+) (nodeVerdict, string) {
 	if !servesModel(n, model) {
 		return vSkip, ""
 	}
-	if floorOK && n.Capacity.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt && n.EngineBuild < floor {
-		r.log.Warn("node skipped for routing: engine build is below the model's engine_build_min",
-			"node_id", n.ID, "model", model, "build", n.EngineBuild, "engine_build_min", floor,
-			"engine_family", n.Capacity.Engine.Family, "engine_version", n.Capacity.Engine.Version)
+	if floorOK &&
+		n.Capacity.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt &&
+		n.EngineBuild < floor {
+		r.log.Warn(
+			"node skipped for routing: engine build is below the model's "+
+				"engine_build_min",
+			"node_id",
+			n.ID,
+			"model",
+			model,
+			"build",
+			n.EngineBuild,
+			"engine_build_min",
+			floor,
+			"engine_family",
+			n.Capacity.Engine.Family,
+			"engine_version",
+			n.Capacity.Engine.Version,
+		)
 		return vGated, ""
 	}
 	if minRateOK {
 		if rate, samples, toks, slow := r.adm.gated(n.ID, model, minRate); slow {
-			r.log.Warn("node skipped for routing: measured decode rate is below the model's tier floor",
-				"node_id", n.ID, "model", model, "tok_s", rate,
-				"samples", samples, "decode_tokens", toks, "tok_s_min", minRate)
+			r.log.Warn(
+				"node skipped for routing: measured decode rate is below the model's "+
+					"tier floor",
+				"node_id",
+				n.ID,
+				"model",
+				model,
+				"tok_s",
+				rate,
+				"samples",
+				samples,
+				"decode_tokens",
+				toks,
+				"tok_s_min",
+				minRate,
+			)
 			return vGated, ""
 		}
 	}
@@ -250,8 +309,17 @@ func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate
 		}
 		rung := r.mintedRung(n, model, ms.EffectiveAssurance())
 		if protocol.AssuranceRank(rung) < floorRank {
-			r.log.Warn("node skipped for routing: assurance is below the policy floor",
-				"node_id", n.ID, "model", model, "assurance", rung, "assurance_floor", assurFloor)
+			r.log.Warn(
+				"node skipped for routing: assurance is below the policy floor",
+				"node_id",
+				n.ID,
+				"model",
+				model,
+				"assurance",
+				rung,
+				"assurance_floor",
+				assurFloor,
+			)
 			gated = true
 			continue
 		}
@@ -259,7 +327,8 @@ func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate
 		// claiming hashed bytes must name a digest the signed catalog
 		// confirms. The other rungs claim no bytes — nothing here is
 		// attestable, and the rung alone (floored above) is the claim.
-		if rung == protocol.AssuranceHashVerified && !r.attest(n.ID, model, ms.Digest) {
+		if rung == protocol.AssuranceHashVerified &&
+			!r.attest(n.ID, model, ms.Digest) {
 			gated = true
 			continue
 		}
@@ -283,8 +352,13 @@ func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate
 // already outranks the challenge, and a failed, lapsed, or absent
 // verdict changes nothing, never the ad's own claim.
 func (r *Relay) mintedRung(n hub.Node, model, rung string) string {
-	if protocol.AssuranceRank(rung) < protocol.AssuranceRank(protocol.AssuranceChallengeVerified) &&
-		r.cfg.Challenges != nil && r.cfg.Challenges.Passing(n.ID, model) {
+	if protocol.AssuranceRank(
+		rung,
+	) < protocol.AssuranceRank(
+		protocol.AssuranceChallengeVerified,
+	) &&
+		r.cfg.Challenges != nil &&
+		r.cfg.Challenges.Passing(n.ID, model) {
 		return protocol.AssuranceChallengeVerified
 	}
 	return rung
@@ -334,7 +408,14 @@ func (r *Relay) attest(nodeID, model, digest string) bool {
 	if b.Catalog.Advertised(model, digest) {
 		return true
 	}
-	r.log.Warn("slot ignored for routing: advertised digest is not in the signed catalog",
-		"node_id", nodeID, "model", model, "digest", digest)
+	r.log.Warn(
+		"slot ignored for routing: advertised digest is not in the signed catalog",
+		"node_id",
+		nodeID,
+		"model",
+		model,
+		"digest",
+		digest,
+	)
 	return false
 }

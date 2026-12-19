@@ -70,10 +70,18 @@ func getModels(t *testing.T, srv *httptest.Server) modelsResp {
 
 // advertiseQueued sends one capacity frame with slots and a queue
 // depth — the shape the label's live-state reads.
-func (n *fakeNode) advertiseQueued(state string, depth int, slots []protocol.ModelSlot) {
+func (n *fakeNode) advertiseQueued(
+	state string,
+	depth int,
+	slots []protocol.ModelSlot,
+) {
 	n.send(&protocol.Capacity{
-		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeCapacity,
-			MID: "n_q", TS: time.Now().UTC()},
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeCapacity,
+			MID:  "n_q",
+			TS:   time.Now().UTC(),
+		},
 		State:  state,
 		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
 		Models: slots,
@@ -104,8 +112,16 @@ func TestModelsListServesCatalog(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		// fakeRates orders entries by id: m-alpha first, m-beta
 		// second — the ranks below follow that curation order.
-		"m-alpha": {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:alpha"},
-		"m-beta":  {price: protocol.Price{InPer1k: 3, OutPer1k: 30}, ceiling: 1e9, digest: "sha256:beta"},
+		"m-alpha": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:alpha",
+		},
+		"m-beta": {
+			price:   protocol.Price{InPer1k: 3, OutPer1k: 30},
+			ceiling: 1e9,
+			digest:  "sha256:beta",
+		},
 	}}
 	_, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
@@ -134,18 +150,36 @@ func TestModelsListServesCatalog(t *testing.T) {
 			t.Fatalf("%s: owned_by %q", e.ID, e.OwnedBy)
 		}
 		if e.Rank != i {
-			t.Fatalf("%s: rank %d, want %d — stable curation order", e.ID, e.Rank, i)
+			t.Fatalf(
+				"%s: rank %d, want %d — stable curation order",
+				e.ID,
+				e.Rank,
+				i,
+			)
 		}
 		// Cost at groat face value: the manifest price, exactly —
 		// no conversion, no fallback to the flag seam.
-		want := []protocol.Price{{InPer1k: 1, OutPer1k: 2}, {InPer1k: 3, OutPer1k: 30}}[i]
-		if e.XGuildPriceInPer1k != want.InPer1k || e.XGuildPriceOutPer1k != want.OutPer1k {
-			t.Fatalf("%s: price %d/%d, want manifest %d/%d groats",
-				e.ID, e.XGuildPriceInPer1k, e.XGuildPriceOutPer1k, want.InPer1k, want.OutPer1k)
+		want := []protocol.Price{
+			{InPer1k: 1, OutPer1k: 2}, {InPer1k: 3, OutPer1k: 30},
+		}[i]
+		if e.XGuildPriceInPer1k != want.InPer1k ||
+			e.XGuildPriceOutPer1k != want.OutPer1k {
+			t.Fatalf(
+				"%s: price %d/%d, want manifest %d/%d groats",
+				e.ID,
+				e.XGuildPriceInPer1k,
+				e.XGuildPriceOutPer1k,
+				want.InPer1k,
+				want.OutPer1k,
+			)
 		}
 		if e.XGuildNodes != 0 || e.XGuildQueueDepth != 0 {
-			t.Fatalf("%s: live state %d nodes/%d queued, want zero — nothing is connected",
-				e.ID, e.XGuildNodes, e.XGuildQueueDepth)
+			t.Fatalf(
+				"%s: live state %d nodes/%d queued, want zero — nothing is connected",
+				e.ID,
+				e.XGuildNodes,
+				e.XGuildQueueDepth,
+			)
 		}
 	}
 
@@ -168,8 +202,16 @@ func TestModelsListServesCatalog(t *testing.T) {
 // catalog does not list never appears.
 func TestModelsLabelLeaksLiveState(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-ok":   {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
-		"m-forg": {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
+		"m-ok": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:ok",
+		},
+		"m-forg": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:ok",
+		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
@@ -192,7 +234,10 @@ func TestModelsLabelLeaksLiveState(t *testing.T) {
 
 	list := getModels(t, srv)
 	if len(list.Data) != 2 {
-		t.Fatalf("%d entries, want the catalog's 2 — m-rogue is nobody's to list", len(list.Data))
+		t.Fatalf(
+			"%d entries, want the catalog's 2 — m-rogue is nobody's to list",
+			len(list.Data),
+		)
 	}
 	ok := entryOf(t, list, "m-ok")
 	if want := "M Ok · 2 nodes hot · queue 7"; ok.Label != want {
@@ -215,7 +260,11 @@ func TestModelsLabelLeaksLiveState(t *testing.T) {
 // nothing, so it is not hot.
 func TestModelsLabelSingularNode(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-ok": {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
+		"m-ok": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:ok",
+		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
@@ -240,8 +289,11 @@ func TestModelsLabelSingularNode(t *testing.T) {
 
 	ok := entryOf(t, getModels(t, srv), "m-ok")
 	if want := "M Ok · 1 node hot · queue 2"; ok.Label != want {
-		t.Fatalf("label %q, want %q — paused n_b is not hot and its queue is not the guild's",
-			ok.Label, want)
+		t.Fatalf(
+			"label %q, want %q — paused n_b is not hot and its queue is not the guild's",
+			ok.Label,
+			want,
+		)
 	}
 }
 
@@ -251,7 +303,11 @@ func TestModelsLabelSingularNode(t *testing.T) {
 // are additive only, ignorable by any standard client.
 func TestModelsStandardClientTolerance(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-alpha": {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:alpha"},
+		"m-alpha": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:alpha",
+		},
 	}}
 	_, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
@@ -280,7 +336,11 @@ func TestModelsStandardClientTolerance(t *testing.T) {
 // Allow header naming the one method that works.
 func TestModelsMethodNotAllowed(t *testing.T) {
 	_, srv := startRelay(t, nil)
-	resp, err := http.Post(srv.URL+"/v1/models", "application/json", strings.NewReader("{}"))
+	resp, err := http.Post(
+		srv.URL+"/v1/models",
+		"application/json",
+		strings.NewReader("{}"),
+	)
 	if err != nil {
 		t.Fatalf("POST: %v", err)
 	}
@@ -300,7 +360,8 @@ func TestModelsMethodNotAllowed(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode error body: %v", err)
 	}
-	if body.Error.Code != "method_not_allowed" || body.Error.Type != "invalid_request_error" {
+	if body.Error.Code != "method_not_allowed" ||
+		body.Error.Type != "invalid_request_error" {
 		t.Fatalf("error %+v, want the OpenAI-shaped method refusal", body.Error)
 	}
 }
@@ -318,6 +379,9 @@ func TestModelsNoCatalogEmpty(t *testing.T) {
 		t.Fatal("data is null — an empty list must render as [], not null")
 	}
 	if len(list.Data) != 0 {
-		t.Fatalf("%d entries, want an empty list — no Book of Rates, nothing to publish", len(list.Data))
+		t.Fatalf(
+			"%d entries, want an empty list — no Book of Rates, nothing to publish",
+			len(list.Data),
+		)
 	}
 }

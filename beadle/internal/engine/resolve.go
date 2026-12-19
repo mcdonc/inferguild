@@ -20,7 +20,9 @@ func (s *Supervisor) EngineURL(model string) (string, bool) {
 	// or shutdown — dynamic unload is phase 1 — but it serves no new
 	// guild traffic).
 	if s.cfg.Verifier == nil {
-		return "", false // fail-closed: no verifier, no service (Run's validate refuses this config; the defensive floor)
+		// fail-closed: no verifier, no service (Run's validate refuses this config;
+		// the defensive floor)
+		return "", false
 	}
 	if _, _, _, ok := s.cfg.Verifier.Verified(model); !ok {
 		return "", false

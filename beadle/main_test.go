@@ -86,10 +86,11 @@ func TestEndToEndWiring(t *testing.T) {
 	})
 
 	sup := engine.New(engine.Config{
-		Identity:       e2eIdentity,
-		URL:            mockSrv.URL,
-		Models:         []engine.ModelSpec{{ID: "mock-8b-q4", Parallel: 2}},
-		GPUProbe:       gpu.OS,   // main's wiring: the probe seam is installed, not defaulted
+		Identity: e2eIdentity,
+		URL:      mockSrv.URL,
+		Models:   []engine.ModelSpec{{ID: "mock-8b-q4", Parallel: 2}},
+		// main's wiring: the probe seam is installed, not defaulted
+		GPUProbe:       gpu.OS,
 		Verifier:       cl.Store, // the gates read the signed manifest (#43)
 		HealthInterval: 20 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
@@ -124,15 +125,23 @@ func TestEndToEndWiring(t *testing.T) {
 	// daemon report wired, not a placeholder. (slog quotes values
 	// with spaces — engine="mock-engine b0".)
 	if !strings.Contains(hubLog.String(), `engine="`+e2eIdentity+`"`) {
-		t.Errorf("the hub's connect log never names the engine identity %q:\n%s", e2eIdentity, hubLog)
+		t.Errorf(
+			"the hub's connect log never names the engine identity %q:\n%s",
+			e2eIdentity,
+			hubLog,
+		)
 	}
 	n, _ := h.Get("n_e2e")
 	c := n.Capacity
 	if c == nil {
 		t.Fatal("registry capacity is nil")
 	}
-	if len(c.Models) != 1 || c.Models[0].ID != "mock-8b-q4" || c.Models[0].SlotsFree != 2 {
-		t.Errorf("capacity models = %+v, want the mock model with 2 slots", c.Models)
+	if len(c.Models) != 1 || c.Models[0].ID != "mock-8b-q4" ||
+		c.Models[0].SlotsFree != 2 {
+		t.Errorf(
+			"capacity models = %+v, want the mock model with 2 slots",
+			c.Models,
+		)
 	}
 	if c.Bench["mock-8b-q4_tok_s"] <= 0 {
 		t.Errorf("capacity bench = %v, want a measured rate", c.Bench)
@@ -142,12 +151,19 @@ func TestEndToEndWiring(t *testing.T) {
 	// so an unhealthy registry entry within a second can only be the
 	// supervisor's flip poking an out-of-band advertisement.
 	e.SetHealthy(false)
-	poll(t, "node unhealthy in the registry after the engine dies", 3*time.Second, func() bool {
-		n, _ := h.Get("n_e2e")
-		return n.State == protocol.NodeStateUnhealthy
-	})
+	poll(
+		t,
+		"node unhealthy in the registry after the engine dies",
+		3*time.Second,
+		func() bool {
+			n, _ := h.Get("n_e2e")
+			return n.State == protocol.NodeStateUnhealthy
+		},
+	)
 	if n, _ := h.Get("n_e2e"); !n.Connected {
-		t.Error("the node went offline — an unhealthy engine must keep its connection")
+		t.Error(
+			"the node went offline — an unhealthy engine must keep its connection",
+		)
 	}
 
 	// Recovery: probe plus re-benchmark, advertised on change.
@@ -179,7 +195,8 @@ func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
 func TestLoadEngineConfig(t *testing.T) {
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "engine.json")
-	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081","parallel":2,"models":[{"id":"m","source":"m.gguf"}]}`
+	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
+		`"parallel":2,"models":[{"id":"m","source":"m.gguf"}]}`
 	if err := os.WriteFile(valid, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -187,8 +204,10 @@ func TestLoadEngineConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid file: %v", err)
 	}
-	if cfg.Identity != "mock-engine b0" || cfg.URL != "http://127.0.0.1:8081" || cfg.Parallel != 2 ||
-		len(cfg.Models) != 1 || cfg.Models[0].ID != "m" {
+	if cfg.Identity != "mock-engine b0" || cfg.URL != "http://127.0.0.1:8081" ||
+		cfg.Parallel != 2 ||
+		len(cfg.Models) != 1 ||
+		cfg.Models[0].ID != "m" {
 		t.Errorf("loaded %+v, want the fixture's values", cfg)
 	}
 
@@ -198,7 +217,12 @@ func TestLoadEngineConfig(t *testing.T) {
 	// parallel (#82) is the shape's concurrency: the slots_free
 	// fallback when the engine speaks no /slots.
 	attach := filepath.Join(dir, "attach.json")
-	if err := os.WriteFile(attach, []byte(`{"identity":"attached engine","url":"http://127.0.0.1:8000","parallel":4,"models":[{"id":"qwen3-32b"}]}`), 0o644); err != nil {
+	if err := os.WriteFile(
+		attach,
+		[]byte(`{"identity":"attached engine","url":"http://127.0.0.1:8000",`+
+			`"parallel":4,"models":[{"id":"qwen3-32b"}]}`),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	attachCfg, err := loadEngineConfig(attach)
@@ -217,25 +241,46 @@ func TestLoadEngineConfig(t *testing.T) {
 	// shape) and a url per model with no shared one (the vLLM shape)
 	// both load, and every path-less model in them is attached.
 	radiance := filepath.Join(dir, "radiance.json")
-	if err := os.WriteFile(radiance, []byte(`{"identity":"radiance 1.4","url":"http://127.0.0.1:8000","models":[{"id":"qwen3-32b"},{"id":"gpt-oss-20b"}]}`), 0o644); err != nil {
+	if err := os.WriteFile(
+		radiance,
+		[]byte(`{"identity":"radiance 1.4","url":"http://127.0.0.1:8000",`+
+			`"models":[{"id":"qwen3-32b"},{"id":"gpt-oss-20b"}]}`),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	vllm := filepath.Join(dir, "vllm.json")
-	if err := os.WriteFile(vllm, []byte(`{"identity":"vllm 0.8","models":[{"id":"qwen3-32b","url":"http://127.0.0.1:8000"},{"id":"llama-3.3-70b","url":"http://127.0.0.1:8001"}]}`), 0o644); err != nil {
+	if err := os.WriteFile(
+		vllm,
+		[]byte(`{"identity":"vllm 0.8","models":[{"id":"qwen3-32b",`+
+			`"url":"http://127.0.0.1:8000"},{"id":"llama-3.3-70b",`+
+			`"url":"http://127.0.0.1:8001"}]}`),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	for name, path := range map[string]string{"radiance shape": radiance, "vllm shape": vllm} {
+	for name, path := range map[string]string{
+		"radiance shape": radiance,
+		"vllm shape":     vllm,
+	} {
 		cfg, err := loadEngineConfig(path)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		for _, loc := range modelLocations(cfg) {
 			if !loc.Attached {
-				t.Errorf("modelLocations(%s) = %+v, want every path-less model attached", name, locs)
+				t.Errorf(
+					"modelLocations(%s) = %+v, want every path-less model attached",
+					name,
+					locs,
+				)
 			}
 		}
 	}
-	spawnCfg := engineFile{Command: []string{"bin"}, Models: []engine.ModelSpec{{ID: "m", Path: "m.gguf", Port: 8093}}}
+	spawnCfg := engineFile{
+		Command: []string{"bin"},
+		Models:  []engine.ModelSpec{{ID: "m", Path: "m.gguf", Port: 8093}},
+	}
 	for _, loc := range modelLocations(spawnCfg) {
 		if loc.Attached {
 			t.Errorf("modelLocations(spawn) = %+v, want no Attached loc", loc)
@@ -247,7 +292,13 @@ func TestLoadEngineConfig(t *testing.T) {
 	// in loads, and the location carries both to the verifier — the
 	// hash rung's declaration, not the declared rung's silence.
 	container := filepath.Join(dir, "container.json")
-	if err := os.WriteFile(container, []byte(`{"identity":"vllm 0.8","models":[{"id":"qwen3-32b","url":"http://127.0.0.1:8000","container":"safetensors","path":"/home/m/.cache/hf/snapshots/8dcd"}]}`), 0o644); err != nil {
+	if err := os.WriteFile(
+		container,
+		[]byte(`{"identity":"vllm 0.8","models":[{"id":"qwen3-32b",`+
+			`"url":"http://127.0.0.1:8000","container":"safetensors",`+
+			`"path":"/home/m/.cache/hf/snapshots/8dcd"}]}`),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	containerCfg, err := loadEngineConfig(container)
@@ -255,28 +306,49 @@ func TestLoadEngineConfig(t *testing.T) {
 		t.Fatalf("container config: %v", err)
 	}
 	locs = modelLocations(containerCfg)
-	if len(locs) != 1 || locs[0].Container != "safetensors" || locs[0].Base != "/home/m/.cache/hf/snapshots/8dcd" || locs[0].Attached {
-		t.Errorf("modelLocations(container) = %+v, want the container and directory carried, not Attached", locs)
+	if len(locs) != 1 || locs[0].Container != "safetensors" ||
+		locs[0].Base != "/home/m/.cache/hf/snapshots/8dcd" ||
+		locs[0].Attached {
+		t.Errorf(
+			"modelLocations(container) = %+v, want the container and directory "+
+				"carried, not Attached",
+			locs,
+		)
 	}
 
 	for name, body := range map[string]string{
-		"no identity":                  `{"url":"http://x","models":[{"id":"m"}]}`,
-		"no engine":                    `{"identity":"x","models":[{"id":"m"}]}`,
-		"both modes":                   `{"identity":"x","url":"http://x","command":["bin"],"models":[{"id":"m"}]}`,
-		"no models":                    `{"identity":"x","url":"http://x"}`,
-		"not an object":                ` ["x"]`,
-		"negative parallel":            `{"identity":"x","url":"http://x","parallel":-1,"models":[{"id":"m"}]}`,
-		"attach, model parallel":       `{"identity":"x","url":"http://x","models":[{"id":"m","parallel":2}]}`,
-		"spawn mode, parallel":         `{"identity":"x","command":["bin"],"parallel":4,"models":[{"id":"m","path":"m.gguf","port":8093}]}`,
-		"spawn mode, source stub":      `{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf","port":8093,"parallel":2,"source":"m.gguf"}]}`,
-		"spawn mode, neither":          `{"identity":"x","command":["bin"],"models":[{"id":"m","port":8093}]}`,
-		"duplicate model id":           `{"identity":"x","url":"http://x","models":[{"id":"m"},{"id":"m"}]}`,
-		"per-model url beside command": `{"identity":"x","command":["bin"],"models":[{"id":"m","url":"http://a","path":"m.gguf","port":8093}]}`,
-		"map hole":                     `{"identity":"x","models":[{"id":"a","url":"http://a"},{"id":"b"}]}`,
-		"spawn mode, container":        `{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf","port":8093,"container":"safetensors"}]}`,
-		"container without path":       `{"identity":"x","url":"http://x","models":[{"id":"m","container":"safetensors"}]}`,
-		"container beside source":      `{"identity":"x","url":"http://x","models":[{"id":"m","source":"m.gguf","container":"safetensors"}]}`,
-		"unknown container":            `{"identity":"x","url":"http://x","models":[{"id":"m","path":"/w","container":"onnx"}]}`,
+		"no identity": `{"url":"http://x","models":[{"id":"m"}]}`,
+		"no engine":   `{"identity":"x","models":[{"id":"m"}]}`,
+		"both modes": `{"identity":"x","url":"http://x",` +
+			`"command":["bin"],"models":[{"id":"m"}]}`,
+		"no models":     `{"identity":"x","url":"http://x"}`,
+		"not an object": ` ["x"]`,
+		"negative parallel": `{"identity":"x","url":"http://x",` +
+			`"parallel":-1,"models":[{"id":"m"}]}`,
+		"attach, model parallel": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","parallel":2}]}`,
+		"spawn mode, parallel": `{"identity":"x","command":["bin"],` +
+			`"parallel":4,"models":[{"id":"m","path":"m.gguf","port":8093}]}`,
+		"spawn mode, source stub": `{"identity":"x","command":["bin"],` +
+			`"models":[{"id":"m","path":"m.gguf","port":8093,"parallel":2,` +
+			`"source":"m.gguf"}]}`,
+		"spawn mode, neither": `{"identity":"x","command":["bin"],` +
+			`"models":[{"id":"m","port":8093}]}`,
+		"duplicate model id": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m"},{"id":"m"}]}`,
+		"per-model url beside command": `{"identity":"x","command":["bin"],` +
+			`"models":[{"id":"m","url":"http://a","path":"m.gguf","port":8093}]}`,
+		"map hole": `{"identity":"x","models":[{"id":"a",` +
+			`"url":"http://a"},{"id":"b"}]}`,
+		"spawn mode, container": `{"identity":"x","command":["bin"],` +
+			`"models":[{"id":"m","path":"m.gguf","port":8093,` +
+			`"container":"safetensors"}]}`,
+		"container without path": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","container":"safetensors"}]}`,
+		"container beside source": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","source":"m.gguf","container":"safetensors"}]}`,
+		"unknown container": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","path":"/w","container":"onnx"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(dir, "bad.json")
@@ -333,25 +405,43 @@ func TestWaitShutdown(t *testing.T) {
 		// engine was cancelled after it (its goroutine's exit).
 	})
 
-	t.Run("engine config error is fatal while the dialer keeps running", func(t *testing.T) {
-		dialDone := make(chan error, 1)
-		engDone := make(chan error, 1)
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		go func() {
-			<-ctx.Done() // a live dialer returns only on cancellation
-			dialDone <- ctx.Err()
-		}()
-		go func() { engDone <- errors.New("engine: no identity configured") }()
-		sig := make(chan os.Signal, 1) // no signal: the error path must not need one
-		start := time.Now()
-		if err := waitShutdown(sig, &fakeDrainer{drained: make(chan struct{}, 1)}, cancel, dialDone, engDone); err == nil {
-			t.Fatal("engine configuration error swallowed — startup must fail")
-		}
-		if elapsed := time.Since(start); elapsed > 2*time.Second {
-			t.Errorf("exit took %v — a Run error must cancel the peer immediately, not wait it out", elapsed)
-		}
-	})
+	t.Run(
+		"engine config error is fatal while the dialer keeps running",
+		func(t *testing.T) {
+			dialDone := make(chan error, 1)
+			engDone := make(chan error, 1)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go func() {
+				<-ctx.Done() // a live dialer returns only on cancellation
+				dialDone <- ctx.Err()
+			}()
+			go func() { engDone <- errors.New("engine: no identity configured") }()
+			sig := make(
+				chan os.Signal,
+				1,
+			) // no signal: the error path must not need one
+			start := time.Now()
+			if err := waitShutdown(
+				sig,
+				&fakeDrainer{drained: make(chan struct{}, 1)},
+				cancel,
+				dialDone,
+				engDone,
+			); err == nil {
+				t.Fatal(
+					"engine configuration error swallowed — startup must fail",
+				)
+			}
+			if elapsed := time.Since(start); elapsed > 2*time.Second {
+				t.Errorf(
+					"exit took %v — a Run error must cancel the peer immediately, not "+
+						"wait it out",
+					elapsed,
+				)
+			}
+		},
+	)
 }
 
 // TestLoadToken pins the beadle's tokens-file contract: the same
@@ -362,7 +452,11 @@ func TestWaitShutdown(t *testing.T) {
 func TestLoadToken(t *testing.T) {
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "valid.json")
-	if err := os.WriteFile(valid, []byte(`{"n_1": "ntok_a", "n_2": "ntok_b"}`), 0o600); err != nil {
+	if err := os.WriteFile(
+		valid,
+		[]byte(`{"n_1": "ntok_a", "n_2": "ntok_b"}`),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadToken(valid, "n_2")
@@ -377,7 +471,11 @@ func TestLoadToken(t *testing.T) {
 	// shape the dev fixture carries — reads too: one tokens file
 	// serves both sides of the dial, whatever its shape.
 	rich := filepath.Join(dir, "rich.json")
-	if err := os.WriteFile(rich, []byte(`{"n_1": {"token": "ntok_rich", "member": "op"}}`), 0o600); err != nil {
+	if err := os.WriteFile(
+		rich,
+		[]byte(`{"n_1": {"token": "ntok_rich", "member": "op"}}`),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	got, err = loadToken(rich, "n_1")
@@ -430,8 +528,11 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(keyPath,
-		pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubPEM}), 0o644); err != nil {
+	if err := os.WriteFile(
+		keyPath,
+		pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubPEM}),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -448,14 +549,17 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 	sha := hex.EncodeToString(sum[:])
 	entry := protocol.ModelEntry{
 		ID: "m", Quant: "q4_0", Context: 8192, TierMin: "t1",
-		EngineBuildMin: 9999, // the guild bundle's floor; an attached store skips it (#83)
+		// the guild bundle's floor; an attached store skips it (#83)
+		EngineBuildMin: 9999,
 		Files: []protocol.ModelFile{{
 			Name: "model.gguf", SHA256: sha, Bytes: int64(len(weights)),
 			URL: "https://guildhall.example/w/model.gguf",
 		}},
-		Artifacts: []protocol.ArtifactSet{{Format: "gguf", Files: []protocol.ModelFile{
-			{Name: "model.gguf", SHA256: sha, Bytes: int64(len(weights))},
-		}}},
+		Artifacts: []protocol.ArtifactSet{
+			{Format: "gguf", Files: []protocol.ModelFile{
+				{Name: "model.gguf", SHA256: sha, Bytes: int64(len(weights))},
+			}},
+		},
 	}
 
 	// The map shape the review caught: no shared url, a per-model url.
@@ -463,7 +567,11 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 	// shape, resolved beside its directory like spawn mode's.
 	// loadEngineConfig, then verifierConfig — runDaemon's exact path.
 	cfgPath := filepath.Join(dir, "engine.json")
-	body := fmt.Sprintf(`{"identity":"vllm 0.8","models":[{"id":"m","url":"http://127.0.0.1:8000","path":%q}]}`, file)
+	body := fmt.Sprintf(
+		`{"identity":"vllm 0.8","models":[{"id":"m",`+
+			`"url":"http://127.0.0.1:8000","path":%q}]}`,
+		file,
+	)
 	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -473,17 +581,27 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 	}
 	vcfg := verifierConfig(cfg, keyPath, slog.New(slog.DiscardHandler))
 	if !vcfg.Attached {
-		t.Fatal("a per-model-URL map built a non-attached store — engine_build_min would floor it and ensure would fetch")
+		t.Fatal(
+			"a per-model-URL map built a non-attached store — engine_build_min " +
+				"would floor it and ensure would fetch",
+		)
 	}
 
 	accept := func(t *testing.T, store *verify.Store) {
 		t.Helper()
-		signed, err := catalog.Sign(catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}}, priv)
+		signed, err := catalog.Sign(
+			catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
+			priv,
+		)
 		if err != nil {
 			t.Fatalf("catalog.Sign: %v", err)
 		}
 		passes := store.Passes()
-		if err := store.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err != nil {
+		if err := store.SetCatalog(
+			signed.Version,
+			signed.Catalog,
+			signed.Signature,
+		); err != nil {
 			t.Fatalf("SetCatalog: %v", err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -508,7 +626,12 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 	accept(t, store)
 	digest, _, assurance, ok := store.Verified("m")
 	if !ok || assurance != protocol.AssuranceHashVerified {
-		t.Fatalf("the map-shaped attach store did not verify hash-verified (ok=%v assurance=%q)", ok, assurance)
+		t.Fatalf(
+			"the map-shaped attach store did not verify hash-verified (ok=%v "+
+				"assurance=%q)",
+			ok,
+			assurance,
+		)
 	}
 	if want, _ := catalog.ManifestDigest(&entry); digest != want {
 		t.Errorf("digest = %q, want the files set's %q", digest, want)
@@ -534,7 +657,10 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 		t.Fatal("a missing weights file verified on a map-shaped attach store")
 	}
 	if fetched != 0 {
-		t.Errorf("the verifier fetched %d time(s) — attach mode never fetches", fetched)
+		t.Errorf(
+			"the verifier fetched %d time(s) — attach mode never fetches",
+			fetched,
+		)
 	}
 
 	// The attach flag's table: the shared url and the per-model map
@@ -545,7 +671,8 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 	}{
 		{`{"identity":"x","url":"http://x","models":[{"id":"m"}]}`, true},
 		{`{"identity":"x","models":[{"id":"m","url":"http://x"}]}`, true},
-		{`{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf"}]}`, false},
+		{`{"identity":"x","command":["bin"],` +
+			`"models":[{"id":"m","path":"m.gguf"}]}`, false},
 	} {
 		p := filepath.Join(dir, "flag.json")
 		if err := os.WriteFile(p, []byte(c.body), 0o644); err != nil {
@@ -555,7 +682,9 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.body, err)
 		}
-		if got := verifierConfig(cfg, keyPath, slog.New(slog.DiscardHandler)).Attached; got != c.want {
+		if got := verifierConfig(
+			cfg, keyPath, slog.New(slog.DiscardHandler),
+		).Attached; got != c.want {
 			t.Errorf("attach flag for %s = %v, want %v", c.body, got, c.want)
 		}
 	}

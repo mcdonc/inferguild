@@ -14,9 +14,10 @@ import (
 // catalog, a refused build floor, or a mismatched shard produces
 // through the real store.
 type stubVerifier struct {
-	mu   sync.Mutex
-	ok   map[string]string // model → manifest digest
-	rung map[string]string // model → the verified rung (#84); absent reads hash-verified
+	mu sync.Mutex
+	ok map[string]string // model → manifest digest
+	// model → the verified rung (#84); absent reads hash-verified
+	rung map[string]string
 	gen  uint64
 	wait chan struct{}
 }
@@ -24,7 +25,11 @@ type stubVerifier struct {
 // newStubVerifier verifies exactly the named models, each with a
 // fixed stub digest.
 func newStubVerifier(models ...string) *stubVerifier {
-	v := &stubVerifier{ok: map[string]string{}, rung: map[string]string{}, wait: make(chan struct{})}
+	v := &stubVerifier{
+		ok:   map[string]string{},
+		rung: map[string]string{},
+		wait: make(chan struct{}),
+	}
 	for _, m := range models {
 		v.ok[m] = "sha256:stub-" + m
 	}
@@ -45,7 +50,9 @@ func (v *stubVerifier) setRung(model, rung string) {
 // Verified is the interface's read half: pure cache lookup. The
 // stub's models verify at the hash rung unless setRung named another
 // — the rung the real store derives per lane.
-func (v *stubVerifier) Verified(model string) (digest, artifact, assurance string, ok bool) {
+func (v *stubVerifier) Verified(
+	model string,
+) (digest, artifact, assurance string, ok bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	d, ok := v.ok[model]

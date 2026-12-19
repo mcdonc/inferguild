@@ -56,7 +56,11 @@ func waitMetered(t *testing.T, s *ledger.Store, job string) *ledger.Metered {
 // body and its delta texts — the same ApproxCounter the relay
 // defaults to (#33). The arithmetic itself is pinned in
 // TestApproxCounterArithmetic.
-func wantCounts(t *testing.T, body string, deltas ...string) (prompt, output int64) {
+func wantCounts(
+	t *testing.T,
+	body string,
+	deltas ...string,
+) (prompt, output int64) {
 	t.Helper()
 	var creq protocol.ChatRequest
 	if err := json.Unmarshal([]byte(body), &creq); err != nil {
@@ -83,7 +87,11 @@ func TestApproxCounterArithmetic(t *testing.T) {
 	}}
 	want := (int64(len(`{"role":"user","content":"hi"}`)) + 3) / 4
 	if got := counter.Prompt(req); got != want {
-		t.Fatalf("Prompt = %d, want %d — the re-rendered bytes at one token per four", got, want)
+		t.Fatalf(
+			"Prompt = %d, want %d — the re-rendered bytes at one token per four",
+			got,
+			want,
+		)
 	}
 	// Two messages count both.
 	req.Messages = append(req.Messages, protocol.ChatMessage{
@@ -151,9 +159,14 @@ func TestLyingNodeEarnsGatewayCount(t *testing.T) {
 			usage = u.Usage
 		}
 	}
-	if usage == nil || usage.PromptTokens != int(wantPrompt) || usage.CompletionTokens != int(wantOutput) {
-		t.Fatalf("usage %+v, want the gateway's %d/%d — not the node's 9999/9999",
-			usage, wantPrompt, wantOutput)
+	if usage == nil || usage.PromptTokens != int(wantPrompt) ||
+		usage.CompletionTokens != int(wantOutput) {
+		t.Fatalf(
+			"usage %+v, want the gateway's %d/%d — not the node's 9999/9999",
+			usage,
+			wantPrompt,
+			wantOutput,
+		)
 	}
 
 	select {
@@ -167,8 +180,11 @@ func TestLyingNodeEarnsGatewayCount(t *testing.T) {
 		// for credit.
 		if row.NodePrompt == nil || *row.NodePrompt != 9999 ||
 			row.NodeOutput == nil || *row.NodeOutput != 9999 {
-			t.Fatalf("row report %v/%v, want the node's 9999/9999 kept for audit",
-				row.NodePrompt, row.NodeOutput)
+			t.Fatalf(
+				"row report %v/%v, want the node's 9999/9999 kept for audit",
+				row.NodePrompt,
+				row.NodeOutput,
+			)
 		}
 		if row.Member != "dev" || row.Node != "n_a" || row.Model != "m-q4" {
 			t.Fatalf("row provenance %+v", row)
@@ -207,8 +223,14 @@ func TestLyingNodeBufferedEarnsGatewayCount(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&comp); err != nil {
 		t.Fatalf("decode completion: %v", err)
 	}
-	if comp.Usage.PromptTokens != int(wantPrompt) || comp.Usage.TotalTokens != int(wantPrompt+wantOutput) {
-		t.Fatalf("usage %+v, want the gateway's %d/%d", comp.Usage, wantPrompt, wantOutput)
+	if comp.Usage.PromptTokens != int(wantPrompt) ||
+		comp.Usage.TotalTokens != int(wantPrompt+wantOutput) {
+		t.Fatalf(
+			"usage %+v, want the gateway's %d/%d",
+			comp.Usage,
+			wantPrompt,
+			wantOutput,
+		)
 	}
 
 	select {
@@ -218,7 +240,8 @@ func TestLyingNodeBufferedEarnsGatewayCount(t *testing.T) {
 			t.Fatalf("row counts %d/%d, want the gateway's %d/%d",
 				row.Prompt, row.Output, wantPrompt, wantOutput)
 		}
-		if row.NodePrompt == nil || *row.NodePrompt != 9999 || row.NodeOutput == nil {
+		if row.NodePrompt == nil || *row.NodePrompt != 9999 ||
+			row.NodeOutput == nil {
 			t.Fatalf("row report %v/%v, want the node's 9999 kept for audit",
 				row.NodePrompt, row.NodeOutput)
 		}
@@ -295,11 +318,19 @@ func TestClientGoneMetersPartialDelivery(t *testing.T) {
 	wantPrompt, wantOutput := wantCounts(t, body, "first")
 	row := waitMetered(t, led, <-jobIDs)
 	if row.Prompt != wantPrompt || row.Output != wantOutput {
-		t.Fatalf("row counts %d/%d, want the gateway's %d/%d — one delta delivered",
-			row.Prompt, row.Output, wantPrompt, wantOutput)
+		t.Fatalf(
+			"row counts %d/%d, want the gateway's %d/%d — one delta delivered",
+			row.Prompt,
+			row.Output,
+			wantPrompt,
+			wantOutput,
+		)
 	}
 	if row.NodePrompt != nil || row.NodeOutput != nil {
-		t.Fatalf("client-gone row keeps a report: %+v — the node never sent one", row)
+		t.Fatalf(
+			"client-gone row keeps a report: %+v — the node never sent one",
+			row,
+		)
 	}
 }
 
@@ -333,7 +364,10 @@ func TestStreamErrorMetersPartialOutput(t *testing.T) {
 	body := chatBody("m-q4", "hi", true)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d — the stream opened before the error, so SSE carries it", resp.StatusCode)
+		t.Fatalf(
+			"status %d — the stream opened before the error, so SSE carries it",
+			resp.StatusCode,
+		)
 	}
 	joined := strings.Join(ssePayloads(t, resp), "\n")
 	if !strings.Contains(joined, "engine exploded") {
@@ -346,8 +380,13 @@ func TestStreamErrorMetersPartialOutput(t *testing.T) {
 	wantPrompt, wantOutput := wantCounts(t, body, "partial ", "words")
 	row := waitMetered(t, led, <-jobIDs)
 	if row.Prompt != wantPrompt || row.Output != wantOutput {
-		t.Fatalf("row counts %d/%d, want the gateway's %d/%d — the deltas before the error",
-			row.Prompt, row.Output, wantPrompt, wantOutput)
+		t.Fatalf(
+			"row counts %d/%d, want the gateway's %d/%d — the deltas before the error",
+			row.Prompt,
+			row.Output,
+			wantPrompt,
+			wantOutput,
+		)
 	}
 	if row.NodePrompt != nil || row.NodeOutput != nil {
 		t.Fatalf("error row keeps a report: %+v", row)
@@ -399,8 +438,14 @@ func TestNodeDeathMetersDelivered(t *testing.T) {
 	wantPrompt, wantOutput := wantCounts(t, body, "partial")
 	row := waitMetered(t, led, <-jobIDs)
 	if row.Prompt != wantPrompt || row.Output != wantOutput {
-		t.Fatalf("row counts %d/%d, want the gateway's %d/%d — what was delivered at the death",
-			row.Prompt, row.Output, wantPrompt, wantOutput)
+		t.Fatalf(
+			"row counts %d/%d, want the gateway's %d/%d — what was delivered at the "+
+				"death",
+			row.Prompt,
+			row.Output,
+			wantPrompt,
+			wantOutput,
+		)
 	}
 	if row.NodePrompt != nil || row.NodeOutput != nil {
 		t.Fatalf("dead-node row keeps a report: %+v", row)
@@ -427,8 +472,18 @@ func TestMidStreamRejectMetersDelivered(t *testing.T) {
 			}
 			if job, ok := m.(*protocol.JobStart); ok {
 				jobIDs <- job.Job
-				n.send(&protocol.StreamDelta{Job: job.Job, Text: "delivered output"})
-				n.send(&protocol.JobReject{Job: job.Job, Reason: protocol.CodeOverloaded})
+				n.send(
+					&protocol.StreamDelta{
+						Job:  job.Job,
+						Text: "delivered output",
+					},
+				)
+				n.send(
+					&protocol.JobReject{
+						Job:    job.Job,
+						Reason: protocol.CodeOverloaded,
+					},
+				)
 			}
 		}
 	}()
@@ -436,7 +491,10 @@ func TestMidStreamRejectMetersDelivered(t *testing.T) {
 	body := chatBody("m-q4", "hi", true)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d — the stream opened before the reject, so SSE carries the error", resp.StatusCode)
+		t.Fatalf(
+			"status %d — the stream opened before the reject, so SSE carries the error",
+			resp.StatusCode,
+		)
 	}
 	joined := strings.Join(ssePayloads(t, resp), "\n")
 	if !strings.Contains(joined, "rejected a job it had begun serving") {
@@ -449,8 +507,13 @@ func TestMidStreamRejectMetersDelivered(t *testing.T) {
 	wantPrompt, wantOutput := wantCounts(t, body, "delivered output")
 	row := waitMetered(t, led, <-jobIDs)
 	if row.Prompt != wantPrompt || row.Output != wantOutput {
-		t.Fatalf("row counts %d/%d, want the gateway's %d/%d — the output was delivered",
-			row.Prompt, row.Output, wantPrompt, wantOutput)
+		t.Fatalf(
+			"row counts %d/%d, want the gateway's %d/%d — the output was delivered",
+			row.Prompt,
+			row.Output,
+			wantPrompt,
+			wantOutput,
+		)
 	}
 	if row.NodePrompt != nil || row.NodeOutput != nil {
 		t.Fatalf("reject row keeps a report: %+v — a reject carries none", row)

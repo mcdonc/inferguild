@@ -54,7 +54,9 @@ func snapshotName(t time.Time) string {
 // appends, the same discipline as every write.
 func (s *Store) Snapshot(dir string) (string, error) {
 	if dir == "" {
-		return "", fmt.Errorf("ledger: snapshot needs a directory, not an empty string")
+		return "", fmt.Errorf(
+			"ledger: snapshot needs a directory, not an empty string",
+		)
 	}
 	fi, err := os.Stat(dir)
 	if err != nil {
@@ -65,7 +67,11 @@ func (s *Store) Snapshot(dir string) (string, error) {
 	}
 	dest := filepath.Join(dir, snapshotName(now()))
 	if _, err := os.Stat(dest); err == nil {
-		return "", fmt.Errorf("ledger: snapshot %s: the name is taken (a clock stepped backwards?) — the file there is left alone", dest)
+		return "", fmt.Errorf(
+			"ledger: snapshot %s: the name is taken (a clock stepped backwards?) — "+
+				"the file there is left alone",
+			dest,
+		)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("ledger: snapshot %s: %w", dest, err)
 	}
@@ -91,16 +97,25 @@ func (s *Store) Snapshot(dir string) (string, error) {
 // 0600: the file is money.
 func Restore(snapshot, dest string) error {
 	if snapshot == "" || dest == "" {
-		return fmt.Errorf("ledger: restore needs a snapshot and a destination, not empty strings")
+		return fmt.Errorf(
+			"ledger: restore needs a snapshot and a destination, not empty strings",
+		)
 	}
 	if snapshot == dest {
-		return fmt.Errorf("ledger: restore %s: the snapshot and the destination are the same file", dest)
+		return fmt.Errorf(
+			"ledger: restore %s: the snapshot and the destination are the same file",
+			dest,
+		)
 	}
 	if _, err := os.Stat(snapshot); err != nil {
 		return fmt.Errorf("ledger: restore %s: %w", snapshot, err)
 	}
 	if _, err := os.Stat(dest); err == nil {
-		return fmt.Errorf("ledger: restore %s: the destination exists — a restore goes into an empty path, never over a store", dest)
+		return fmt.Errorf(
+			"ledger: restore %s: the destination exists — a restore goes into an "+
+				"empty path, never over a store",
+			dest,
+		)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("ledger: restore destination %s: %w", dest, err)
 	}
@@ -121,11 +136,21 @@ func Restore(snapshot, dest string) error {
 	if err := dst.Sync(); err != nil {
 		dst.Close()
 		_ = os.Remove(dest)
-		return fmt.Errorf("ledger: restore %s → %s: sync: %w", snapshot, dest, err)
+		return fmt.Errorf(
+			"ledger: restore %s → %s: sync: %w",
+			snapshot,
+			dest,
+			err,
+		)
 	}
 	if err := dst.Close(); err != nil {
 		_ = os.Remove(dest)
-		return fmt.Errorf("ledger: restore %s → %s: close: %w", snapshot, dest, err)
+		return fmt.Errorf(
+			"ledger: restore %s → %s: close: %w",
+			snapshot,
+			dest,
+			err,
+		)
 	}
 	// The verify: the copy must open as this store. On a foreign or
 	// truncated file Open fails, and the unusable copy is removed —
@@ -137,7 +162,12 @@ func Restore(snapshot, dest string) error {
 	s, err := Open(dest)
 	if err != nil {
 		_ = os.Remove(dest)
-		return fmt.Errorf("ledger: restore %s → %s: the copy is not a usable ledger store: %w", snapshot, dest, err)
+		return fmt.Errorf(
+			"ledger: restore %s → %s: the copy is not a usable ledger store: %w",
+			snapshot,
+			dest,
+			err,
+		)
 	}
 	if err := s.Close(); err != nil {
 		return fmt.Errorf("ledger: restore %s → %s: %w", snapshot, dest, err)
@@ -160,9 +190,15 @@ func Restore(snapshot, dest string) error {
 // are more snapshots than keep, so the newest one always survives.
 func PruneSnapshots(dir string, keep int) error {
 	if keep < 1 {
-		return fmt.Errorf("ledger: prune needs keep >= 1, not %d — retention never deletes the only copy", keep)
+		return fmt.Errorf(
+			"ledger: prune needs keep >= 1, not %d — retention never deletes the "+
+				"only copy",
+			keep,
+		)
 	}
-	matches, err := filepath.Glob(filepath.Join(dir, snapshotPrefix+"*"+snapshotSuffix))
+	matches, err := filepath.Glob(
+		filepath.Join(dir, snapshotPrefix+"*"+snapshotSuffix),
+	)
 	if err != nil {
 		return fmt.Errorf("ledger: prune %s: %w", dir, err)
 	}

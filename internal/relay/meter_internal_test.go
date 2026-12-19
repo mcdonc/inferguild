@@ -18,9 +18,14 @@ import (
 // the client-gone shape, without a socket.
 type failingWriter struct{ header http.Header }
 
-func (f *failingWriter) Header() http.Header       { return f.header }
-func (f *failingWriter) Write([]byte) (int, error) { return 0, errors.New("client gone") }
-func (f *failingWriter) WriteHeader(int)           {}
+func (f *failingWriter) Header() http.Header { return f.header }
+
+func (f *failingWriter) Write(
+	[]byte,
+) (int, error) {
+	return 0, errors.New("client gone")
+}
+func (f *failingWriter) WriteHeader(int) {}
 
 // TestMeterFragmentationDoesNotInflate pins the count's structural
 // defense (#33 review, F3): the meter accumulates delivered bytes and
@@ -35,7 +40,12 @@ func TestMeterFragmentationDoesNotInflate(t *testing.T) {
 		fragged.deliver(&protocol.StreamDelta{Text: "x"})
 	}
 	if got, want := fragged.outputTokens(), whole.outputTokens(); got != want {
-		t.Fatalf("fragmentation inflated the count: %d tokens vs %d — the meter must round the byte total once, never per delta", got, want)
+		t.Fatalf(
+			"fragmentation inflated the count: %d tokens vs %d — the meter must "+
+				"round the byte total once, never per delta",
+			got,
+			want,
+		)
 	}
 }
 
@@ -55,8 +65,16 @@ func TestBufferedDoneWriteFailureMetersNothing(t *testing.T) {
 	}
 	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
 	r := New(Config{Hub: h, Ledger: led})
-	j := r.register("j_fail", "n_x", "dev", "m-q4", "", newMeter(r.cfg.Count, 10, r.cfg.Now))
-	j.ch <- &protocol.StreamDelta{Job: "j_fail", Text: "staged but never delivered"}
+	j := r.register(
+		"j_fail",
+		"n_x",
+		"dev",
+		"m-q4",
+		"",
+		newMeter(r.cfg.Count, 10, r.cfg.Now),
+	)
+	j.ch <- &protocol.StreamDelta{Job: "j_fail",
+		Text: "staged but never delivered"}
 	j.ch <- &protocol.StreamDone{Job: "j_fail", FinishReason: "stop",
 		UsageReport: protocol.UsageReport{PromptTokens: 91, OutputTokens: 40}}
 
@@ -67,13 +85,27 @@ func TestBufferedDoneWriteFailureMetersNothing(t *testing.T) {
 	}
 	row, err := led.Metered("j_fail")
 	if err != nil || row == nil {
-		t.Fatalf("row = %v, %v — the failed write must still leave exactly one", row, err)
+		t.Fatalf(
+			"row = %v, %v — the failed write must still leave exactly one",
+			row,
+			err,
+		)
 	}
 	if row.Prompt != 10 || row.Output != 0 {
-		t.Fatalf("row counts %d/%d, want 10/0 — staged bytes were never delivered", row.Prompt, row.Output)
+		t.Fatalf(
+			"row counts %d/%d, want 10/0 — staged bytes were never delivered",
+			row.Prompt,
+			row.Output,
+		)
 	}
-	if row.NodePrompt == nil || *row.NodePrompt != 91 || row.NodeOutput == nil || *row.NodeOutput != 40 {
-		t.Fatalf("row report %v/%v, want the node's 91/40 kept for audit", row.NodePrompt, row.NodeOutput)
+	if row.NodePrompt == nil || *row.NodePrompt != 91 ||
+		row.NodeOutput == nil ||
+		*row.NodeOutput != 40 {
+		t.Fatalf(
+			"row report %v/%v, want the node's 91/40 kept for audit",
+			row.NodePrompt,
+			row.NodeOutput,
+		)
 	}
 }
 
@@ -110,7 +142,14 @@ func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 	}
 	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
 	r := New(Config{Hub: h, Ledger: led})
-	j := r.register("j_sf", "n_x", "dev", "m-q4", "", newMeter(r.cfg.Count, 10, r.cfg.Now))
+	j := r.register(
+		"j_sf",
+		"n_x",
+		"dev",
+		"m-q4",
+		"",
+		newMeter(r.cfg.Count, 10, r.cfg.Now),
+	)
 	j.ch <- &protocol.StreamDelta{Job: "j_sf", Text: "delivered"}
 	j.ch <- &protocol.StreamDone{Job: "j_sf", FinishReason: "stop",
 		UsageReport: protocol.UsageReport{PromptTokens: 91, OutputTokens: 40}}
@@ -124,13 +163,27 @@ func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 	}
 	row, err := led.Metered("j_sf")
 	if err != nil || row == nil {
-		t.Fatalf("row = %v, %v — the failed write must still leave exactly one", row, err)
+		t.Fatalf(
+			"row = %v, %v — the failed write must still leave exactly one",
+			row,
+			err,
+		)
 	}
 	if row.Prompt != 10 || row.Output != 3 {
-		t.Fatalf("row counts %d/%d, want 10/3 — the delta was delivered (9 bytes at one token per four)",
-			row.Prompt, row.Output)
+		t.Fatalf(
+			"row counts %d/%d, want 10/3 — the delta was delivered (9 bytes at one "+
+				"token per four)",
+			row.Prompt,
+			row.Output,
+		)
 	}
-	if row.NodePrompt == nil || *row.NodePrompt != 91 || row.NodeOutput == nil || *row.NodeOutput != 40 {
-		t.Fatalf("row report %v/%v, want the node's 91/40 kept for audit", row.NodePrompt, row.NodeOutput)
+	if row.NodePrompt == nil || *row.NodePrompt != 91 ||
+		row.NodeOutput == nil ||
+		*row.NodeOutput != 40 {
+		t.Fatalf(
+			"row report %v/%v, want the node's 91/40 kept for audit",
+			row.NodePrompt,
+			row.NodeOutput,
+		)
 	}
 }

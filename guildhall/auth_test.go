@@ -80,7 +80,9 @@ func TestKeyIssueRevokeCLI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
 	var key string
 	out := captureOutput(t, func() {
-		if exit := runKey([]string{"issue", "--member", "alice", "--keys", path}); exit != 0 {
+		if exit := runKey(
+			[]string{"issue", "--member", "alice", "--keys", path},
+		); exit != 0 {
 			t.Fatalf("issue exit = %d, want 0", exit)
 		}
 	})
@@ -93,7 +95,12 @@ func TestKeyIssueRevokeCLI(t *testing.T) {
 		t.Fatalf("issue printed no key: %q", out)
 	}
 	if !strings.Contains(out, path) {
-		t.Fatalf("issue output %q does not name the store %q — a wrong-directory mint must be discoverable", out, path)
+		t.Fatalf(
+			"issue output %q does not name the store %q — a wrong-directory mint "+
+				"must be discoverable",
+			out,
+			path,
+		)
 	}
 	// The server's view of the file resolves the printed key.
 	srv, err := memberkey.OpenFile(path)
@@ -111,8 +118,12 @@ func TestKeyIssueRevokeCLI(t *testing.T) {
 	if fi.Mode().Perm() != 0o600 {
 		t.Fatalf("keys file permissions = %v; want 0600", fi.Mode().Perm())
 	}
-	if b, err := os.ReadFile(path); err != nil || strings.Contains(string(b), key) {
-		t.Fatalf("keys file holds the plaintext (err %v) — hashes only, ever", err)
+	if b, err := os.ReadFile(path); err != nil ||
+		strings.Contains(string(b), key) {
+		t.Fatalf(
+			"keys file holds the plaintext (err %v) — hashes only, ever",
+			err,
+		)
 	}
 
 	out = captureOutput(t, func() {
@@ -127,7 +138,10 @@ func TestKeyIssueRevokeCLI(t *testing.T) {
 		t.Fatal("the server's handle still resolves a revoked key")
 	}
 	if exit := runKey([]string{"revoke", key, "--keys", path}); exit != 1 {
-		t.Fatalf("second revoke exit = %d, want 1 (unknown key must not succeed silently)", exit)
+		t.Fatalf(
+			"second revoke exit = %d, want 1 (unknown key must not succeed silently)",
+			exit,
+		)
 	}
 }
 
@@ -157,7 +171,11 @@ func TestIdentifyOfWiring(t *testing.T) {
 	t.Cleanup(func() { led.Close() })
 	identify := identifyOf(keys, led, slog.Default())
 
-	req, _ := http.NewRequest(http.MethodPost, "http://x/v1/chat/completions", nil)
+	req, _ := http.NewRequest(
+		http.MethodPost,
+		"http://x/v1/chat/completions",
+		nil,
+	)
 	req.Header.Set("Authorization", "Bearer "+key)
 	member, ok := identify(req)
 	if !ok || member != "alice" {
@@ -182,12 +200,20 @@ func TestIdentifyOfWiring(t *testing.T) {
 // member-keys file is a boot failure, not an open door.
 func TestAuthedBootNeedsKeysFile(t *testing.T) {
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
-	if err := os.WriteFile(tokensPath, []byte(`{"n_1": "tok_1"}`), 0o600); err != nil {
+	if err := os.WriteFile(
+		tokensPath,
+		[]byte(`{"n_1": "tok_1"}`),
+		0o600,
+	); err != nil {
 		t.Fatalf("write tokens: %v", err)
 	}
 	cfg := serverCfg{addr: "127.0.0.1:0", tokensPath: tokensPath, auth: true}
 	if code := runServer(cfg); code != 1 {
-		t.Fatalf("exit = %d, want 1 — an authed guildhall without its keys file must not boot", code)
+		t.Fatalf(
+			"exit = %d, want 1 — an authed guildhall without its keys file must not "+
+				"boot",
+			code,
+		)
 	}
 }
 
@@ -197,7 +223,11 @@ func TestAuthedBootNeedsKeysFile(t *testing.T) {
 // client surface beside it refuses unkeyed requests.
 func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
-	if err := os.WriteFile(tokensPath, []byte(`{"n_a": "ntok_a_secret"}`), 0o600); err != nil {
+	if err := os.WriteFile(
+		tokensPath,
+		[]byte(`{"n_a": "ntok_a_secret"}`),
+		0o600,
+	); err != nil {
 		t.Fatalf("write tokens: %v", err)
 	}
 	idm, err := identity.OpenFile(tokensPath)
@@ -212,7 +242,9 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	}
 	// The client surface runs the real seam — an authed Identify
 	// with nobody issued a key: every unkeyed request is refused.
-	r := relay.New(relay.Config{Hub: h, Identify: identifyOf(keys, nil, slog.Default())})
+	r := relay.New(
+		relay.Config{Hub: h, Identify: identifyOf(keys, nil, slog.Default())},
+	)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
@@ -231,10 +263,19 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	}
 	defer conn.CloseNow()
 	hello, _ := protocol.Marshal(&protocol.Hello{
-		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeHello,
-			MID: "n_1", TS: time.Now().UTC()},
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeHello,
+			MID:  "n_1",
+			TS:   time.Now().UTC(),
+		},
 		NodeID: "n_a", Token: "ntok_a_secret",
-		Daemon: protocol.DaemonReport{Name: "beadle", Version: "test", Engine: "mock", OS: "linux"},
+		Daemon: protocol.DaemonReport{
+			Name:    "beadle",
+			Version: "test",
+			Engine:  "mock",
+			OS:      "linux",
+		},
 	})
 	if err := conn.Write(ctx, websocket.MessageText, hello); err != nil {
 		t.Fatalf("write hello: %v", err)
@@ -256,14 +297,23 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 		{http.MethodPost, "/v1/chat/completions"},
 		{http.MethodGet, "/v1/models"},
 	} {
-		req, _ := http.NewRequest(tc.method, srv.URL+tc.path, strings.NewReader("{}"))
+		req, _ := http.NewRequest(
+			tc.method,
+			srv.URL+tc.path,
+			strings.NewReader("{}"),
+		)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatalf("%s %s: %v", tc.method, tc.path, err)
 		}
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusUnauthorized {
-			t.Fatalf("%s %s: status %d, want 401", tc.method, tc.path, resp.StatusCode)
+			t.Fatalf(
+				"%s %s: status %d, want 401",
+				tc.method,
+				tc.path,
+				resp.StatusCode,
+			)
 		}
 	}
 }
@@ -278,7 +328,11 @@ func TestLinkBaseURLFollowsTLS(t *testing.T) {
 	if got := linkBaseURL(":8443", "", true); got != "https://127.0.0.1:8443" {
 		t.Fatalf("tls listener: %q", got)
 	}
-	if got := linkBaseURL(":8443", "https://guild.example", true); got != "https://guild.example" {
+	if got := linkBaseURL(
+		":8443",
+		"https://guild.example",
+		true,
+	); got != "https://guild.example" {
 		t.Fatalf("the flag still wins: %q", got)
 	}
 }
@@ -302,7 +356,13 @@ func selfSignedCert(t *testing.T) ([]byte, []byte) {
 		DNSNames:              []string{"localhost"},
 		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	der, err := x509.CreateCertificate(
+		rand.Reader,
+		&tmpl,
+		&tmpl,
+		&key.PublicKey,
+		key,
+	)
 	if err != nil {
 		t.Fatalf("create certificate: %v", err)
 	}
@@ -341,7 +401,9 @@ func TestTLSServesTheSameSurface(t *testing.T) {
 		t.Fatalf("issue: %v", err)
 	}
 	h := hub.New(hub.Config{})
-	r := relay.New(relay.Config{Hub: h, Identify: identifyOf(keys, nil, slog.Default())})
+	r := relay.New(
+		relay.Config{Hub: h, Identify: identifyOf(keys, nil, slog.Default())},
+	)
 	mux := http.NewServeMux()
 	mux.Handle("/v1/models", r.ModelsHandler())
 
@@ -350,11 +412,17 @@ func TestTLSServesTheSameSurface(t *testing.T) {
 		t.Fatalf("listen: %v", err)
 	}
 	srv := &http.Server{Handler: mux}
-	go srv.ServeTLS(ln, certPath, keyPath) //nolint:errcheck — the test reads through the client
+	go srv.ServeTLS(
+		ln,
+		certPath,
+		keyPath,
+	) //nolint:errcheck — the test reads through the client
 	t.Cleanup(func() { srv.Close() })
 
 	client := &http.Client{Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // a self-signed test cert, verified nowhere
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: true,
+		}, // a self-signed test cert, verified nowhere
 	}}
 	url := "https://" + ln.Addr().String() + "/v1/models"
 	resp, err := client.Get(url)

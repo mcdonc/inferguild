@@ -21,7 +21,17 @@ func TestRestoredJournalStaysAppendOnly(t *testing.T) {
 	if err := s.EnsureMember("alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	id, err := s.Append(Entry{Debit: "alice", Credit: "alice", Groats: 5, Kind: "spend", Job: "j1", Node: "n_1", Model: "m1"})
+	id, err := s.Append(
+		Entry{
+			Debit:  "alice",
+			Credit: "alice",
+			Groats: 5,
+			Kind:   "spend",
+			Job:    "j1",
+			Node:   "n_1",
+			Model:  "m1",
+		},
+	)
 	if err != nil {
 		t.Fatalf("Append: %v", err)
 	}
@@ -44,17 +54,28 @@ func TestRestoredJournalStaysAppendOnly(t *testing.T) {
 	for _, q := range []string{
 		"UPDATE journal SET groats = 0",
 		"DELETE FROM journal",
-		"INSERT OR REPLACE INTO journal (entry, ts, debit, credit, groats, kind) VALUES (" +
+		"INSERT OR REPLACE INTO journal (entry, ts, debit, credit, " +
+			"groats, kind) VALUES (" +
 			strconv.FormatInt(id, 10) + ", 't2', 'alice', 'alice', 999, 'hacked')",
 	} {
-		if _, err := r.db.Exec(q); err == nil || !strings.Contains(err.Error(), "append-only") {
-			t.Fatalf("restored store: %q = %v; want the append-only trigger's refusal", q, err)
+		if _, err := r.db.Exec(q); err == nil ||
+			!strings.Contains(err.Error(), "append-only") {
+			t.Fatalf(
+				"restored store: %q = %v; want the append-only trigger's refusal",
+				q,
+				err,
+			)
 		}
 	}
 	// The entry survived the refused rewrites whole.
 	entries, err := r.Entries()
 	if err != nil || len(entries) != 1 || entries[0].Groats != 5 {
-		t.Fatalf("restored entries after refused rewrites = %+v, %v; want the one original entry", entries, err)
+		t.Fatalf(
+			"restored entries after refused rewrites = %+v, %v; want the one "+
+				"original entry",
+			entries,
+			err,
+		)
 	}
 }
 
@@ -82,7 +103,10 @@ func TestSnapshotRefusesACollidingName(t *testing.T) {
 	}
 	_, err := s.Snapshot(dir)
 	if err == nil || !strings.Contains(err.Error(), "name is taken") {
-		t.Fatalf("Snapshot over a taken name = %v; want the collision refusal", err)
+		t.Fatalf(
+			"Snapshot over a taken name = %v; want the collision refusal",
+			err,
+		)
 	}
 	got, err := os.ReadFile(taken)
 	if err != nil || string(got) != "an older snapshot" {
@@ -137,7 +161,11 @@ func TestPruneSnapshotsSkipsForeignFiles(t *testing.T) {
 	if err := os.WriteFile(only, []byte("x"), 0o600); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir2, "ledger-zzz.db"), []byte("x"), 0o600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir2, "ledger-zzz.db"),
+		[]byte("x"),
+		0o600,
+	); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	if err := PruneSnapshots(dir2, 1); err != nil {
