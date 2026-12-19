@@ -167,6 +167,31 @@ jobs:
           echo "--- stub strings"
           grep -aoE "[A-Za-z_/]*ggml[-_a-z]*" "$bundle/bin/llama-server" 2>/dev/null | sort -u | head -15 || true
           grep -aoE "/[A-Za-z0-9_/.-]{4,}" "$bundle/bin/llama-server" 2>/dev/null | sort -u | head -15 || true
+          # A/B: the same bundle from the runner's home volume instead
+          # of the nothing-but-nix Btrfs TMPDIR, with strace on the
+          # scan. If the home-volume run answers /health and the
+          # TMPDIR one does not, the mount is the variable; strace
+          # shows whether the scan even reads the variants' directory.
+          ab=$(mktemp -d /home/runner/smoke.XXXX 2>/dev/null || mktemp -d)
+          tar xzf "$(nix path-info .#archive-cpu --accept-flake-config)" -C "$ab"
+          abb="$ab/cpu-b$build"
+          command -v strace >/dev/null || sudo apt-get install -y -qq strace >/dev/null 2>&1 || true
+          if command -v strace >/dev/null; then
+            strace -f -e trace=openat,statx,readlink,getdents64 -o "$ab/strace.log" \
+              timeout 12 "$abb/lib/ld-linux-x86-64.so.2" --library-path "$abb/lib" "$abb/bin/llama-server" -m "$model" --port 8904 -lv 4 >/dev/null 2>&1 || true
+            echo "--- strace: open/read attempts under the bundle bin dir"
+            grep -a "bin" "$ab/strace.log" | grep -a "cpu-b" | head -25 || echo "(none)"
+            echo "--- strace: libggml-cpu mention count"
+            grep -ac "libggml-cpu" "$ab/strace.log" || true
+          fi
+          GGML_BACKEND_PATH="$abb/bin" "$abb/bin/llama-server-run" -m "$model" --host 127.0.0.1 --port 8905 > "$ab/server.log" 2>&1 &
+          abp=$!
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8905/health >/dev/null && echo "--- A/B: the home-volume run ANSWERED /health" && break
+            sleep 1
+          done
+          kill $abp 2>/dev/null || true
+          tail -5 "$ab/server.log" || true
           GGML_BACKEND_PATH="$bundle/bin" "$bin" -m "$model" --host 127.0.0.1 --port 8901 -lv 4 > "$tmp/server.log" 2>&1 &
           srv=$!
           trap 'kill $srv 2>/dev/null || true' EXIT
