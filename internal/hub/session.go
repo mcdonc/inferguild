@@ -274,7 +274,12 @@ func (s *session) handle(msg protocol.Message) {
 		// fraud the ladder exists to close); a guild-built engine
 		// claims hash-verified or nothing (#43's rule, the invariant
 		// the N−1 reading rests on — the beadle loaded and hashed the
-		// weights itself).
+		// weights itself); and an attached engine MUST state its rung
+		// explicitly — the absent field reads hash-verified for the
+		// pre-field beadles, all of them guild-built, so silence on an
+		// attached frame would claim the byte guarantee by omission
+		// (the same shape as gpu.memory_model's MUST on unified
+		// nodes).
 		guildBuilt := m.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt
 		for _, ms := range m.Models {
 			if !validAssurance(ms.Assurance) {
@@ -287,6 +292,10 @@ func (s *session) handle(msg protocol.Message) {
 			}
 			if guildBuilt && ms.EffectiveAssurance() != protocol.AssuranceHashVerified {
 				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance declared on a guild-built engine — a guild-built model is hash-verified or not advertised (#43)")
+				return
+			}
+			if !guildBuilt && ms.Assurance == "" {
+				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance is required on an attached engine — absent reads hash-verified, and only a guild-built beadle's own hash backs that claim")
 				return
 			}
 		}

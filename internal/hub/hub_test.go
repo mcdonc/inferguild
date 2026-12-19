@@ -640,6 +640,16 @@ func TestInvalidCapacityAssurance(t *testing.T) {
 	c.send(t, dodge)
 	expectError(t, c, protocol.CodeBadMessage)
 
+	// The attached omission upgrade: an attached frame without the
+	// field would self-claim the top rung by silence (the N−1
+	// reading's justification — pre-field beadles were guild-built —
+	// cannot hold for a frame that carries a mode). Refused.
+	omission := testCapacity(protocol.NodeStateActive)
+	omission.Engine.Mode = protocol.EngineModeAttached
+	omission.Models[0].Assurance = ""
+	c.send(t, omission)
+	expectError(t, c, protocol.CodeBadMessage)
+
 	n, _ := nodeState(t, h, testNodeID)
 	if n.Capacity != nil {
 		t.Errorf("invalid assurance stored anyway: %+v", n.Capacity.Models)

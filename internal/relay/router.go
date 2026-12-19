@@ -213,7 +213,7 @@ func servesModel(n hub.Node, model string) bool {
 // rate at or above the model's tier floor (#62). Called once
 // per node per pick; a node-level refusal logs here, once, and a
 // per-slot refusal (the assurance floor, the digest gate) logs at
-// its slot — a node serving the model through two endpoints can
+// its slot — a node advertising the model in several slots can
 // therefore log twice. assurFloor is the
 // resolved rung word (requestAssuranceFloor): validated, never
 // empty.

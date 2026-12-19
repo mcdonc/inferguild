@@ -162,14 +162,18 @@ made from this message alone.
   rung yet, and the guildhall refuses the value at arrival — a
   beadle that sends it gets a bad message, not a stored claim.
   `declared` is the catalog's word alone: the id is cataloged and
-  the member stands behind what their engine loaded — an attached
-  model's only rung until the challenge infrastructure lands. A
-  guild-built engine claims `hash-verified` on every model, or the
-  guildhall refuses the frame: it loaded and hashed the weights
-  itself (#43), so any other rung is a lie the N−1 reading would
-  reward. Absent means `hash-verified`: every beadle before the
-  field was guild-built. A value outside the ladder is a bad
-  message.
+  the member stands behind what their engine loaded — the rung for
+  an attached model with no local artifact, until the challenge
+  infrastructure gives attached models a stronger one. A guild-built
+  engine claims `hash-verified` on every model, or the guildhall
+  refuses the frame: it loaded and hashed the weights itself
+  (#43), so any other rung is a lie the N−1 reading would reward.
+  Absent means `hash-verified`: every beadle before the field was
+  guild-built. An attached node MUST send the field — silence there
+  would claim the byte guarantee by omission (the same shape as
+  `gpu.memory_model`'s MUST on unified nodes), so the guildhall
+  refuses an attached frame without it. A value outside the ladder
+  is a bad message.
   The guildhall MUST NOT dispatch a model whose advertised rung is
   below the dispatch floor. The floor is the stricter of the moot's
   configured floor and the requester's `x-guild-assurance-min`

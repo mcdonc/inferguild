@@ -326,14 +326,15 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 	}
 }
 
-// TestMixedRungSlotsRouteTheProvableOne pins the per-slot loop
-// (router.go's judge): one node advertising the same model at two
-// rungs routes only through a slot that clears both the floor and
-// its own claim's proof. The declared slot gates under a hash floor;
-// the attested hash slot takes the job. Slots in the other order
-// (hash claim with a foreign digest first, declared second) all
-// gate — every free slot refused is vGated, the honest 404.
-func TestMixedRungSlotsRouteTheProvableOne(t *testing.T) {
+// TestMixedRungSlotsGateAndRoute pins the per-slot loop's two
+// halves (router.go's judge): under a hash floor, the loop gates a
+// declared slot and still routes the attested hash slot beside it —
+// and when every free slot fails its own claim's proof, the whole
+// node gates. (The positive half cannot tell which slot took the
+// job — job.start names no slot — but a bug that routed the declared
+// slot would still have to survive TestHashRungNeedsAttestedDigest's
+// single-slot refusals to reach a 200 here.)
+func TestMixedRungSlotsGateAndRoute(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
 	}}

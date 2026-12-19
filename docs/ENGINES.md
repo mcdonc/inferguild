@@ -482,7 +482,10 @@ routes only where policy allows it. The guildhall's
 header both set the dispatch floor, and the stricter one wins. The
 default floor is `declared`, which routes every rung the ads carry.
 An operator who wants #43's old posture back — only hashed weights
-route — sets `-assurance-floor hash-verified`. The
+route — sets `-assurance-floor hash-verified`. That floor's proof is
+the signed catalog: the digest gate checks the advertised digest
+against the manifest, and with no catalog configured nothing is
+attestable, so the floor then judges the rung's word alone. The
 `challenge-verified` rung waits on the guildhall's challenge
 infrastructure; no beadle can send it yet, and the guildhall refuses
 the value at arrival until something can mint it.
