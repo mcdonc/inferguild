@@ -24,7 +24,9 @@ func selfTest() error {
 	}
 	donor, ok := donorELF()
 	if !ok {
-		return fmt.Errorf("no dynamic ELF donor found (tried the audit binary and /bin/sh)")
+		return fmt.Errorf(
+			"no dynamic ELF donor found (tried the audit binary and /bin/sh)",
+		)
 	}
 	dir, err := os.MkdirTemp("", "engine-audit-selftest")
 	if err != nil {
@@ -42,7 +44,9 @@ func selfTest() error {
 	// carries no unresolved dependency — the audit also pins the
 	// launch shape the bundled loader needs.
 	if failsNot(dir) {
-		return fmt.Errorf("an empty bundle passed the audit — the layout pins are dead")
+		return fmt.Errorf(
+			"an empty bundle passed the audit — the layout pins are dead",
+		)
 	}
 
 	// 2. The negative control: the engine stand-in is a dynamic
@@ -53,7 +57,10 @@ func selfTest() error {
 		return err
 	}
 	if failsNot(dir) {
-		return fmt.Errorf("a bundle with unmet DT_NEEDED entries passed: %v", needed)
+		return fmt.Errorf(
+			"a bundle with unmet DT_NEEDED entries passed: %v",
+			needed,
+		)
 	}
 
 	// 3. The repair: one stub per unmet need plus the loader the
@@ -118,14 +125,24 @@ func plantUnmet(dir, donor string) ([]string, error) {
 		return nil, err
 	}
 	if len(needed) == 0 {
-		return nil, fmt.Errorf("the planted ELF carries no DT_NEEDED — the negative control is vacuous")
+		return nil, fmt.Errorf(
+			"the planted ELF carries no DT_NEEDED — the negative control is vacuous",
+		)
 	}
 	wrapper := "#!/bin/sh\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(dir, "bin", "llama-server-run"), []byte(wrapper), 0o755); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "bin", "llama-server-run"),
+		[]byte(wrapper),
+		0o755,
+	); err != nil {
 		return nil, err
 	}
 	for _, name := range []string{"libc.so.6", "ld-linux-x86-64.so.2"} {
-		if err := os.WriteFile(filepath.Join(dir, "lib", name), []byte("stub"), 0o644); err != nil {
+		if err := os.WriteFile(
+			filepath.Join(dir, "lib", name),
+			[]byte("stub"),
+			0o644,
+		); err != nil {
 			return nil, err
 		}
 	}

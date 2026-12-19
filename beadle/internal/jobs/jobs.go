@@ -40,7 +40,8 @@ type Config struct {
 	// an advertisement this beadle no longer backs.
 	Resolve func(model string) (baseURL string, ok bool)
 
-	Client *http.Client // default: no timeout — generation is long; cancellation is ctx's job
+	// default: no timeout — generation is long; cancellation is ctx's job
+	Client *http.Client
 	Now    func() time.Time
 	Log    *slog.Logger // default: discard (main installs one)
 }
@@ -78,7 +79,11 @@ func New(cfg Config) *Runner {
 // A ctx that ends before the stream does emits nothing further —
 // job.cancel's §5 discipline (a cancelled job needs neither done nor
 // error).
-func (r *Runner) Run(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message)) {
+func (r *Runner) Run(
+	ctx context.Context,
+	job *protocol.JobStart,
+	emit func(protocol.Message),
+) {
 	r.log.Debug("job started", "job", job.Job, "model", job.Model)
 	baseURL, ok := r.cfg.Resolve(job.Model)
 	if !ok {
@@ -150,7 +155,12 @@ func engineBody(job *protocol.JobStart) ([]byte, error) {
 // data: {chunk} lines ending in data: [DONE]. The stream's own error
 // payloads (data: {"error": …}) fail the job; EOF without [DONE] is
 // an engine death mid-stream, not a completion.
-func (r *Runner) runSSE(ctx context.Context, job *protocol.JobStart, resp *http.Response, emit func(protocol.Message)) {
+func (r *Runner) runSSE(
+	ctx context.Context,
+	job *protocol.JobStart,
+	resp *http.Response,
+	emit func(protocol.Message),
+) {
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64<<10), maxEvent)
 
@@ -172,7 +182,13 @@ func (r *Runner) runSSE(ctx context.Context, job *protocol.JobStart, resp *http.
 			if finish == "" {
 				finish = "stop"
 			}
-			emit(&protocol.StreamDone{Job: job.Job, FinishReason: finish, UsageReport: usage})
+			emit(
+				&protocol.StreamDone{
+					Job:          job.Job,
+					FinishReason: finish,
+					UsageReport:  usage,
+				},
+			)
 			return
 		}
 		var c engineChunk
@@ -211,7 +227,11 @@ func (r *Runner) runSSE(ctx context.Context, job *protocol.JobStart, resp *http.
 // runJSON handles an engine that answered one JSON body instead of
 // SSE (a nonconforming engine, or one that ignored stream:true):
 // one delta with the whole text, then done.
-func (r *Runner) runJSON(job *protocol.JobStart, resp *http.Response, emit func(protocol.Message)) {
+func (r *Runner) runJSON(
+	job *protocol.JobStart,
+	resp *http.Response,
+	emit func(protocol.Message),
+) {
 	var body struct {
 		Choices []struct {
 			Message struct {
@@ -225,7 +245,9 @@ func (r *Runner) runJSON(job *protocol.JobStart, resp *http.Response, emit func(
 			CompletionTokens int `json:"completion_tokens"`
 		} `json:"usage"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxEvent)).Decode(&body); err != nil {
+	if err := json.NewDecoder(
+		io.LimitReader(resp.Body, maxEvent),
+	).Decode(&body); err != nil {
 		emit(errEvent(job, "bad engine response: "+err.Error()))
 		return
 	}
@@ -250,14 +272,24 @@ func (r *Runner) runJSON(job *protocol.JobStart, resp *http.Response, emit func(
 			OutputTokens: body.Usage.CompletionTokens,
 		}
 	}
-	emit(&protocol.StreamDone{Job: job.Job, FinishReason: finish, UsageReport: usage})
+	emit(
+		&protocol.StreamDone{
+			Job:          job.Job,
+			FinishReason: finish,
+			UsageReport:  usage,
+		},
+	)
 }
 
 // emitDeltas turns one engine delta into events: text and reasoning
 // each carry their own field; a tool_calls array becomes one event
 // per fragment, raw (the doc leaves the shape unspecified; the relay
 // passes fragments through, and phase 0 engines do not emit them).
-func (r *Runner) emitDeltas(job *protocol.JobStart, d *engineDelta, emit func(protocol.Message)) {
+func (r *Runner) emitDeltas(
+	job *protocol.JobStart,
+	d *engineDelta,
+	emit func(protocol.Message),
+) {
 	if d.Content != "" {
 		emit(&protocol.StreamDelta{Job: job.Job, Text: d.Content})
 	}

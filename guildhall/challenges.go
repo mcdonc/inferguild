@@ -34,12 +34,21 @@ func openChallenges(cfg serverCfg, log *slog.Logger) (*challenge.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := challenge.Open(challenge.StoreConfig{Path: cfg.challengesPath, Key: key, Log: log})
+	st, err := challenge.Open(
+		challenge.StoreConfig{Path: cfg.challengesPath, Key: key, Log: log},
+	)
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "guildhall: challenges open: %s (%d models; spot checks every %s, sets rotate every %s)\n",
-		cfg.challengesPath, st.Size(), cfg.challengeInterval, cfg.challengeRotate)
+	fmt.Fprintf(
+		os.Stderr,
+		"guildhall: challenges open: %s (%d models; spot checks every %s, sets "+
+			"rotate every %s)\n",
+		cfg.challengesPath,
+		st.Size(),
+		cfg.challengeInterval,
+		cfg.challengeRotate,
+	)
 	return st, nil
 }
 
@@ -50,12 +59,18 @@ func openChallenges(cfg serverCfg, log *slog.Logger) (*challenge.Store, error) {
 // answer keys judges structure alone: Profiles reads the private
 // view, and every reference the founder records sharpens the
 // verdict without a restart.
-func challengeSchedulerOf(st *challenge.Store, profiles challenge.Profiles, cfg serverCfg, log *slog.Logger) *challenge.Scheduler {
+func challengeSchedulerOf(
+	st *challenge.Store,
+	profiles challenge.Profiles,
+	cfg serverCfg,
+	log *slog.Logger,
+) *challenge.Scheduler {
 	if st == nil {
 		return nil
 	}
 	return challenge.New(challenge.SchedulerConfig{
-		Store: st, Profiles: profiles, Interval: cfg.challengeInterval, RotateEvery: cfg.challengeRotate,
+		Store: st, Profiles: profiles,
+		Interval: cfg.challengeInterval, RotateEvery: cfg.challengeRotate,
 		Log: log,
 	})
 }
@@ -75,7 +90,9 @@ func challengeProfilesOf(cat *catalog.Service) challenge.Profiles {
 // OnChallenge callback without the nil-interface trap (catalogOf's
 // shape): nil scheduler, nil callback — the hub touches and drops
 // the frames.
-func challengeCallbackOf(s *challenge.Scheduler) func(string, *protocol.ChallengeResult) {
+func challengeCallbackOf(
+	s *challenge.Scheduler,
+) func(string, *protocol.ChallengeResult) {
 	if s == nil {
 		return nil
 	}

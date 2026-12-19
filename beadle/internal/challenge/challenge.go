@@ -114,7 +114,11 @@ func New(cfg Config) *Runner {
 // cannot fully attribute. A ctx that ends mid-run also emits
 // nothing: the engine request aborts, and a capture cut short would
 // read as a verdict the guildhall cannot place.
-func (r *Runner) Run(ctx context.Context, d *protocol.ChallengeDispatch, emit func(protocol.Message)) {
+func (r *Runner) Run(
+	ctx context.Context,
+	d *protocol.ChallengeDispatch,
+	emit func(protocol.Message),
+) {
 	if r.cfg.Verify == nil {
 		r.log.Warn("challenge dispatch refused; no verifier wired",
 			"challenge", d.Challenge, "model", d.Model)
@@ -163,7 +167,11 @@ func (r *Runner) Run(ctx context.Context, d *protocol.ChallengeDispatch, emit fu
 // runProbe executes one probe against the engine and returns its
 // outcome. An engine failure is recorded on the probe, never raised:
 // the set still answers, and the guildhall judges the holes.
-func (r *Runner) runProbe(ctx context.Context, baseURL, model string, p *protocol.ChallengeProbe) protocol.ProbeResult {
+func (r *Runner) runProbe(
+	ctx context.Context,
+	baseURL, model string,
+	p *protocol.ChallengeProbe,
+) protocol.ProbeResult {
 	res := protocol.ProbeResult{Probe: p.ID}
 	body, err := probeBody(model, p)
 	if err != nil {
@@ -204,9 +212,12 @@ func (r *Runner) runProbe(ctx context.Context, baseURL, model string, p *protoco
 	}
 	res.FinishReason = cap.finish
 	if p.Kind == protocol.ChallengeCanary {
-		res.Text = cap.text // the canary's answer is the capture; a logprob probe's text is implicit in its tokens
+		// the canary's answer is the capture; a logprob probe's text is implicit in
+		// its tokens
+		res.Text = cap.text
 	} else {
-		res.Logprobs = cap.logprobs // a canary captures text, not logprobs — engine noise is not evidence
+		// a canary captures text, not logprobs — engine noise is not evidence
+		res.Logprobs = cap.logprobs
 	}
 	res.UsageReport = cap.usage
 	return res
@@ -235,7 +246,11 @@ func (r *Runner) budgeted(res protocol.ProbeResult) protocol.ProbeResult {
 	return protocol.ProbeResult{
 		Probe:       res.Probe,
 		UsageReport: res.UsageReport,
-		Error:       fmt.Sprintf("probe outcome is %d bytes; the per-probe budget is %d", len(b), maxProbeCapture),
+		Error: fmt.Sprintf(
+			"probe outcome is %d bytes; the per-probe budget is %d",
+			len(b),
+			maxProbeCapture,
+		),
 	}
 }
 
@@ -322,7 +337,10 @@ func (c *choiceLogprobs) content() []protocol.TokenLogprob {
 	for _, t := range c.Content {
 		tl := protocol.TokenLogprob{Token: t.Token, Logprob: t.Logprob}
 		for _, a := range t.TopLogprobs {
-			tl.Top = append(tl.Top, protocol.TopLogprob{Token: a.Token, Logprob: a.Logprob})
+			tl.Top = append(
+				tl.Top,
+				protocol.TopLogprob{Token: a.Token, Logprob: a.Logprob},
+			)
 		}
 		out = append(out, tl)
 	}

@@ -52,9 +52,12 @@ const (
 	// the assistant turn open for the forced emission.
 	thinkTemplate = "{%- for message in messages -%}" +
 		"{%- if message.reasoning_content -%}" +
-		"{{- '<|im_start|>' + message['role'] + '\\n<think>\\n' + message['reasoning_content'] + '\\n</think>\\n' + message['content'] + '<|im_end|>\\n' -}}" +
+		"{{- '<|im_start|>' + message['role'] + '\\n<think>\\n' + " +
+		"message['reasoning_content'] + '\\n</think>\\n' + " +
+		"message['content'] + '<|im_end|>\\n' -}}" +
 		"{%- else -%}" +
-		"{{- '<|im_start|>' + message['role'] + '\\n' + message['content'] + '<|im_end|>\\n' -}}" +
+		"{{- '<|im_start|>' + message['role'] + '\\n' + " +
+		"message['content'] + '<|im_end|>\\n' -}}" +
 		"{%- endif -%}" +
 		"{%- endfor -%}" +
 		"{%- if add_generation_prompt -%}" +
@@ -85,7 +88,12 @@ func loadGoldens(dir string, write bool) (*goldens, error) {
 			if write {
 				b = nil
 			} else {
-				return nil, fmt.Errorf("golden %s missing (re-pin with -write-golden after a deliberate engine move): %w", p, err)
+				return nil, fmt.Errorf(
+					"golden %s missing (re-pin with -write-golden after a deliberate "+
+						"engine move): %w",
+					p,
+					err,
+				)
 			}
 		}
 		switch n {
@@ -118,7 +126,12 @@ func (g *goldens) put() error {
 		if err := os.WriteFile(path, p.b, 0o644); err != nil {
 			return err
 		}
-		fmt.Fprintf(os.Stderr, "engine-lane: golden written: %s (%d bytes)\n", path, len(p.b))
+		fmt.Fprintf(
+			os.Stderr,
+			"engine-lane: golden written: %s (%d bytes)\n",
+			path,
+			len(p.b),
+		)
 	}
 	return nil
 }
@@ -145,8 +158,11 @@ func checkTemplate(ctx context.Context, base string, gold *goldens) error {
 	var out struct {
 		Prompt string `json:"prompt"`
 	}
-	body := fmt.Sprintf(`{"messages":[{"role":"system","content":%q},{"role":"user","content":%q}]}`,
-		systemPrompt, userPrompt)
+	body := fmt.Sprintf(
+		`{"messages":[{"role":"system","content":%q},{"role":"user","content":%q}]}`,
+		systemPrompt,
+		userPrompt,
+	)
 	if err := postJSON(ctx, base+"/apply-template", body, &out); err != nil {
 		return err
 	}
@@ -155,7 +171,11 @@ func checkTemplate(ctx context.Context, base string, gold *goldens) error {
 		return nil
 	}
 	if out.Prompt != string(gold.template) {
-		return fmt.Errorf("rendered prompt drifted from the golden:\n got: %q\nwant: %q", out.Prompt, string(gold.template))
+		return fmt.Errorf(
+			"rendered prompt drifted from the golden:\n got: %q\nwant: %q",
+			out.Prompt,
+			string(gold.template),
+		)
 	}
 	return nil
 }
@@ -172,8 +192,13 @@ func checkCompletion(ctx context.Context, base string, gold *goldens) error {
 		return fmt.Errorf("choices = %d, want 1", len(resp.Choices))
 	}
 	content := resp.Choices[0].Message.Content
-	if resp.Usage.PromptTokens <= 0 || resp.Usage.CompletionTokens != pinnedTokens {
-		return fmt.Errorf("usage = %+v, want prompt > 0 and completion == %d", resp.Usage, pinnedTokens)
+	if resp.Usage.PromptTokens <= 0 ||
+		resp.Usage.CompletionTokens != pinnedTokens {
+		return fmt.Errorf(
+			"usage = %+v, want prompt > 0 and completion == %d",
+			resp.Usage,
+			pinnedTokens,
+		)
 	}
 	if resp.Timings == nil {
 		return errors.New("no timings block in the completion response")
@@ -183,7 +208,11 @@ func checkCompletion(ctx context.Context, base string, gold *goldens) error {
 		return nil
 	}
 	if content != string(gold.completion) {
-		return fmt.Errorf("completion drifted from the golden:\n got: %q\nwant: %q", content, string(gold.completion))
+		return fmt.Errorf(
+			"completion drifted from the golden:\n got: %q\nwant: %q",
+			content,
+			string(gold.completion),
+		)
 	}
 	return nil
 }
@@ -191,7 +220,11 @@ func checkCompletion(ctx context.Context, base string, gold *goldens) error {
 // checkCompletionStream pins the same generation over the SSE path:
 // the deltas must concatenate to the golden text — the path job
 // serving relays.
-func checkCompletionStream(ctx context.Context, base string, gold *goldens) error {
+func checkCompletionStream(
+	ctx context.Context,
+	base string,
+	gold *goldens,
+) error {
 	text, err := streamText(ctx, base, completionBody(true))
 	if err != nil {
 		return err
@@ -202,7 +235,11 @@ func checkCompletionStream(ctx context.Context, base string, gold *goldens) erro
 		return nil
 	}
 	if text != string(gold.completion) {
-		return fmt.Errorf("streamed completion drifted from the golden:\n got: %q\nwant: %q", text, string(gold.completion))
+		return fmt.Errorf(
+			"streamed completion drifted from the golden:\n got: %q\nwant: %q",
+			text,
+			string(gold.completion),
+		)
 	}
 	return nil
 }
@@ -227,7 +264,11 @@ func checkSlots(ctx context.Context, base string, parallel int) error {
 			return fmt.Errorf("slot %d has id %d", i, s.ID)
 		}
 		if s.NCtx <= 0 {
-			return fmt.Errorf("slot %d carries no context (n_ctx = %d)", i, s.NCtx)
+			return fmt.Errorf(
+				"slot %d carries no context (n_ctx = %d)",
+				i,
+				s.NCtx,
+			)
 		}
 	}
 	return nil
@@ -253,8 +294,14 @@ func checkHealth(ctx context.Context, base string) error {
 // recorded number is the artifact, the floor the only assertion.
 func checkPrefill(ctx context.Context, base string) (*engineTimings, error) {
 	body := fmt.Sprintf(
-		`{"model":%q,"messages":[{"role":"user","content":"Once upon a time, in a land far away, there lived a prefill probe %d."}],"max_tokens":%d,"temperature":0,"seed":%d,"stream":false}`,
-		pinnedModelID, time.Now().UnixNano(), pinnedTokens, pinnedSeed)
+		`{"model":%q,"messages":[{"role":"user","content":"Once upon a time, in `+
+			`a land far away, there lived a prefill probe %d."}],"max_tokens":%d,`+
+			`"temperature":0,"seed":%d,"stream":false}`,
+		pinnedModelID,
+		time.Now().UnixNano(),
+		pinnedTokens,
+		pinnedSeed,
+	)
 	resp, err := chat(ctx, base, body)
 	if err != nil {
 		return nil, err
@@ -264,10 +311,18 @@ func checkPrefill(ctx context.Context, base string) (*engineTimings, error) {
 		return nil, errors.New("no timings block in the prefill response")
 	}
 	if t.PromptN <= 0 || t.PromptMS <= 0 {
-		return nil, fmt.Errorf("prefill timings = %+v, want prompt_n and prompt_ms > 0", t)
+		return nil, fmt.Errorf(
+			"prefill timings = %+v, want prompt_n and prompt_ms > 0",
+			t,
+		)
 	}
 	if t.PromptPerSecond < prefillFloor {
-		return nil, fmt.Errorf("prefill %.1f tok/s is under the %d tok/s floor (timings: %+v)", t.PromptPerSecond, prefillFloor, t)
+		return nil, fmt.Errorf(
+			"prefill %.1f tok/s is under the %d tok/s floor (timings: %+v)",
+			t.PromptPerSecond,
+			prefillFloor,
+			t,
+		)
 	}
 	return &engineTimings{
 		PromptN:            t.PromptN,
@@ -291,8 +346,13 @@ func checkReasoning(ctx context.Context, base string) error {
 	}
 	m := resp.Choices[0].Message
 	if m.ReasoningContent != reasoningWant || m.Content != reasoningContentGap {
-		return fmt.Errorf("reasoning split drifted:\n reasoning: %q (want %q)\n content: %q (want %q)",
-			m.ReasoningContent, reasoningWant, m.Content, reasoningContentGap)
+		return fmt.Errorf(
+			"reasoning split drifted:\n reasoning: %q (want %q)\n content: %q (want %q)",
+			m.ReasoningContent,
+			reasoningWant,
+			m.Content,
+			reasoningContentGap,
+		)
 	}
 	return nil
 }
@@ -306,8 +366,14 @@ func checkReasoningStream(ctx context.Context, base string) error {
 		return err
 	}
 	if reasoning != reasoningWant || text != reasoningContentGap {
-		return fmt.Errorf("streamed reasoning split drifted:\n reasoning: %q (want %q)\n content: %q (want %q)",
-			reasoning, reasoningWant, text, reasoningContentGap)
+		return fmt.Errorf(
+			"streamed reasoning split drifted:\n reasoning: %q (want %q)\n content: "+
+				"%q (want %q)",
+			reasoning,
+			reasoningWant,
+			text,
+			reasoningContentGap,
+		)
 	}
 	return nil
 }
@@ -316,15 +382,28 @@ func checkReasoningStream(ctx context.Context, base string) error {
 // bodies for the stream and non-stream pins.
 func completionBody(stream bool) string {
 	return fmt.Sprintf(
-		`{"model":%q,"messages":[{"role":"user","content":%q}],"max_tokens":%d,"temperature":0,"seed":%d,"stream":%t}`,
-		pinnedModelID, storyPrompt, pinnedTokens, pinnedSeed, stream)
+		`{"model":%q,"messages":[{"role":"user","content":%q}],"max_tokens":%d,`+
+			`"temperature":0,"seed":%d,"stream":%t}`,
+		pinnedModelID,
+		storyPrompt,
+		pinnedTokens,
+		pinnedSeed,
+		stream,
+	)
 }
 
 // reasoningBody is the grammar-forced request.
 func reasoningBody(stream bool) string {
 	return fmt.Sprintf(
-		`{"model":%q,"messages":[{"role":"user","content":%q}],"max_tokens":%d,"temperature":0,"seed":%d,"grammar":%q,"stream":%t}`,
-		pinnedModelID, userPrompt, pinnedTokens*4, pinnedSeed, reasoningGrammar, stream)
+		`{"model":%q,"messages":[{"role":"user","content":%q}],"max_tokens":%d,`+
+			`"temperature":0,"seed":%d,"grammar":%q,"stream":%t}`,
+		pinnedModelID,
+		userPrompt,
+		pinnedTokens*4,
+		pinnedSeed,
+		reasoningGrammar,
+		stream,
+	)
 }
 
 // engineTimings is the recorded prefill artifact's shape.
@@ -361,7 +440,12 @@ type chatResponse struct {
 
 // chat POSTs one completion body and decodes the response.
 func chat(ctx context.Context, base, body string) (*chatResponse, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", strings.NewReader(body))
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		base+"/v1/chat/completions",
+		strings.NewReader(body),
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -374,7 +458,11 @@ func chat(ctx context.Context, base, body string) (*chatResponse, error) {
 	defer httpResp.Body.Close()
 	if httpResp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(httpResp.Body, 512))
-		return nil, fmt.Errorf("chat: status %d: %s", httpResp.StatusCode, string(b))
+		return nil, fmt.Errorf(
+			"chat: status %d: %s",
+			httpResp.StatusCode,
+			string(b),
+		)
 	}
 	var out chatResponse
 	if err := json.NewDecoder(httpResp.Body).Decode(&out); err != nil {
@@ -391,14 +479,22 @@ func streamText(ctx context.Context, base, body string) (string, error) {
 
 // streamReasoning drains one SSE stream into its concatenated
 // reasoning and content halves.
-func streamReasoning(ctx context.Context, base, body string) (string, string, error) {
+func streamReasoning(
+	ctx context.Context,
+	base, body string,
+) (string, string, error) {
 	return stream(ctx, base, body)
 }
 
 // stream drains an SSE chat completion: content and reasoning deltas
 // concatenated, the [DONE] sentinel required.
 func stream(ctx context.Context, base, body string) (string, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", strings.NewReader(body))
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		base+"/v1/chat/completions",
+		strings.NewReader(body),
+	)
 	if err != nil {
 		return "", "", err
 	}
@@ -411,7 +507,11 @@ func stream(ctx context.Context, base, body string) (string, string, error) {
 	defer httpResp.Body.Close()
 	if httpResp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(httpResp.Body, 512))
-		return "", "", fmt.Errorf("stream: status %d: %s", httpResp.StatusCode, string(b))
+		return "", "", fmt.Errorf(
+			"stream: status %d: %s",
+			httpResp.StatusCode,
+			string(b),
+		)
 	}
 	var text, reasoning strings.Builder
 	sc := bufio.NewScanner(httpResp.Body)
@@ -466,7 +566,12 @@ func getJSON(ctx context.Context, url string, out any) error {
 	defer httpResp.Body.Close()
 	if httpResp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(httpResp.Body, 512))
-		return fmt.Errorf("GET %s: status %d: %s", url, httpResp.StatusCode, string(b))
+		return fmt.Errorf(
+			"GET %s: status %d: %s",
+			url,
+			httpResp.StatusCode,
+			string(b),
+		)
 	}
 	if err := json.NewDecoder(httpResp.Body).Decode(out); err != nil {
 		return fmt.Errorf("decode %s: %w", url, err)
@@ -476,7 +581,12 @@ func getJSON(ctx context.Context, url string, out any) error {
 
 // postJSON is a POST with a decode.
 func postJSON(ctx context.Context, url, body string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader([]byte(body)))
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		url,
+		bytes.NewReader([]byte(body)),
+	)
 	if err != nil {
 		return err
 	}
@@ -489,7 +599,12 @@ func postJSON(ctx context.Context, url, body string, out any) error {
 	defer httpResp.Body.Close()
 	if httpResp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(httpResp.Body, 512))
-		return fmt.Errorf("POST %s: status %d: %s", url, httpResp.StatusCode, string(b))
+		return fmt.Errorf(
+			"POST %s: status %d: %s",
+			url,
+			httpResp.StatusCode,
+			string(b),
+		)
 	}
 	if err := json.NewDecoder(httpResp.Body).Decode(out); err != nil {
 		return fmt.Errorf("decode %s: %w", url, err)

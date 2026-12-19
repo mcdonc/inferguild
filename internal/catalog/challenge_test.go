@@ -35,7 +35,8 @@ func TestBandOfMapsQuantClasses(t *testing.T) {
 	// bf16's.
 	bf, _ := catalog.BandOf("bf16")
 	gg, _ := catalog.BandOf("q4_k_m")
-	if gg.MaxTokenDelta <= bf.MaxTokenDelta || gg.MaxMeanDelta <= bf.MaxMeanDelta {
+	if gg.MaxTokenDelta <= bf.MaxTokenDelta ||
+		gg.MaxMeanDelta <= bf.MaxMeanDelta {
 		t.Error("the gguf band is not looser than bf16's")
 	}
 }
@@ -62,7 +63,9 @@ func TestValidateAcceptsWellCuratedChallengeData(t *testing.T) {
 
 func TestValidateRefusesBadChallengeData(t *testing.T) {
 	for name, mutate := range map[string]func(*catalog.Document){
-		"empty spec": func(d *catalog.Document) { d.Models[0].Challenge = &protocol.ChallengeSpec{} },
+		"empty spec": func(d *catalog.Document) {
+			d.Models[0].Challenge = &protocol.ChallengeSpec{}
+		},
 		"empty probe id": func(d *catalog.Document) {
 			d.Models[0].Challenge.References[0].Probe = ""
 		},
@@ -108,10 +111,17 @@ func TestSignCoversThePublishedViewOnly(t *testing.T) {
 	}
 	e := signed.Catalog.Models[0]
 	if e.Challenge != nil {
-		t.Error("the published entry carries the answer key — a node holding it could special-case the probes")
+		t.Error(
+			"the published entry carries the answer key — a node holding it could " +
+				"special-case the probes",
+		)
 	}
-	if e.Rates == nil || e.Rates.Challenge == nil || e.Rates.Challenge.InPer1k != 3 {
-		t.Error("the published entry lost its per-rung rates — pricing is the public contract")
+	if e.Rates == nil || e.Rates.Challenge == nil ||
+		e.Rates.Challenge.InPer1k != 3 {
+		t.Error(
+			"the published entry lost its per-rung rates — pricing is the public " +
+				"contract",
+		)
 	}
 	if err := catalog.Verify(signed, pub); err != nil {
 		t.Fatalf("the published view does not verify: %v", err)
@@ -180,14 +190,17 @@ func TestServiceSeamsAnswerFromTheRightViews(t *testing.T) {
 	}
 
 	// The pricing seam reads the published view's overrides.
-	if p, ok := svc.Rate("mock-8b-q4", protocol.AssuranceChallengeVerified); !ok || p.InPer1k != 3 {
+	if p, ok := svc.Rate("mock-8b-q4", protocol.AssuranceChallengeVerified); !ok ||
+		p.InPer1k != 3 {
 		t.Errorf("Rate(challenge) = %+v, %t", p, ok)
 	}
 	if _, ok := svc.Rate("mock-8b-q4", protocol.AssuranceHashVerified); ok {
 		t.Error("an unset override produced a rate")
 	}
 	if _, ok := svc.Rate("mock-8b-q4", protocol.AssuranceDeclared); ok {
-		t.Error("declared produced an override — the base price is declared's rate")
+		t.Error(
+			"declared produced an override — the base price is declared's rate",
+		)
 	}
 	if _, ok := svc.Rate("other-model", protocol.AssuranceChallengeVerified); ok {
 		t.Error("an uncovered model produced a rate")
@@ -213,13 +226,16 @@ func TestReloadRefreshesReferencesWithoutABump(t *testing.T) {
 	if published {
 		t.Error("a references-only edit published a new catalog")
 	}
-	if refs, ok := svc.References("mock-8b-q4"); !ok || refs["p_canary"].Canary != "gamma, then delta" {
+	if refs, ok := svc.References("mock-8b-q4"); !ok ||
+		refs["p_canary"].Canary != "gamma, then delta" {
 		t.Errorf("the private view kept the stale answer key (ok %t)", ok)
 	}
 	// And the published view stays verbatim what it was.
 	_, cat, sig := svc.Snapshot()
 	b, _ := json.Marshal(cat.Models[0].ID)
 	if !strings.Contains(string(b), "mock-8b-q4") || sig == "" {
-		t.Error("the published snapshot degraded across a references-only reload")
+		t.Error(
+			"the published snapshot degraded across a references-only reload",
+		)
 	}
 }

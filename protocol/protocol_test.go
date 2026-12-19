@@ -49,7 +49,11 @@ func TestDecodeRegistry(t *testing.T) {
 // printed — without the elided v/mid/ts envelope fields — proving the
 // doc's literal frames parse.
 func TestDecodeDocExamplesBare(t *testing.T) {
-	m, err := Decode([]byte(`{"type": "link.granted", "node_id": "n_7f3a", "token": "ntok_x"}`))
+	m, err := Decode(
+		[]byte(
+			`{"type": "link.granted", "node_id": "n_7f3a", "token": "ntok_x"}`,
+		),
+	)
 	if err != nil {
 		t.Fatalf("link.granted: %v", err)
 	}
@@ -61,7 +65,9 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 		t.Fatalf("link.granted: got %+v", *g)
 	}
 
-	m, err = Decode([]byte(`{"type": "stream.delta", "job": "j_01H", "text": "Hello"}`))
+	m, err = Decode(
+		[]byte(`{"type": "stream.delta", "job": "j_01H", "text": "Hello"}`),
+	)
 	if err != nil {
 		t.Fatalf("stream.delta: %v", err)
 	}
@@ -69,7 +75,8 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 	if !ok {
 		t.Fatalf("stream.delta: decoded to %T, want *StreamDelta", m)
 	}
-	if d.Job != "j_01H" || d.Text != "Hello" || d.Reasoning != "" || d.ToolCall != nil {
+	if d.Job != "j_01H" || d.Text != "Hello" || d.Reasoning != "" ||
+		d.ToolCall != nil {
 		t.Fatalf("stream.delta: got %+v", *d)
 	}
 
@@ -101,12 +108,14 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 		t.Fatalf("link.pending: got %T %+v", m, m)
 	}
 
-	m, err = Decode([]byte(`{"type": "capacity", "mid": "m_03H", "state": "active",
+	m, err = Decode(
+		[]byte(`{"type": "capacity", "mid": "m_03H", "state": "active",
 	 "gpu": {"name": "AMD Radeon 7900 XTX", "backend": "vulkan",
 	          "vram_total_mb": 24564, "vram_free_mb": 4100},
 	 "bench": {"qwen3-14b-q4_tok_s": 31},
 	 "models": [{"id": "qwen3-14b-q4", "digest": "sha256:9f2c", "slots_free": 2}],
-	 "queue": {"depth": 1}, "tiers": ["open"]}`))
+	 "queue": {"depth": 1}, "tiers": ["open"]}`),
+	)
 	if err != nil {
 		t.Fatalf("capacity: %v", err)
 	}
@@ -119,8 +128,10 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 		t.Fatalf("capacity: got %+v", *c)
 	}
 
-	m, err = Decode([]byte(`{"type": "stream.done", "job": "j_01H", "finish_reason": "stop",
-	 "usage_report": {"prompt_tokens": 91, "output_tokens": 40}}`))
+	m, err = Decode(
+		[]byte(`{"type": "stream.done", "job": "j_01H", "finish_reason": "stop",
+	 "usage_report": {"prompt_tokens": 91, "output_tokens": 40}}`),
+	)
 	if err != nil {
 		t.Fatalf("stream.done: %v", err)
 	}
@@ -132,8 +143,10 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 		t.Fatalf("stream.done: got %+v", *sd)
 	}
 
-	m, err = Decode([]byte(`{"type": "stream.error", "job": "j_01H", "code": "engine_error",
-	 "message": "engine died"}`))
+	m, err = Decode(
+		[]byte(`{"type": "stream.error", "job": "j_01H", "code": "engine_error",
+	 "message": "engine died"}`),
+	)
 	if err != nil {
 		t.Fatalf("stream.error: %v", err)
 	}
@@ -152,7 +165,8 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 // that "ignore" is the default outcome, not an error path.
 func TestDecodeUnknownMessageType(t *testing.T) {
 	m, err := Decode([]byte(`{"v":1,"type":"model.load","mid":"m_1",
-	                          "ts":"2026-12-20T12:00:00Z","model":"qwen3-14b-q4"}`))
+	                          "ts":"2026-12-20T12:00:00Z",
+	                          "model":"qwen3-14b-q4"}`))
 	if err != nil {
 		t.Fatalf("Decode of an unknown message type errored: %v", err)
 	}
@@ -175,7 +189,8 @@ func TestDecodeIgnoresUnknownFields(t *testing.T) {
 	m, err := Decode([]byte(`{
 		"v":1,"type":"capacity","mid":"m_1","ts":"2026-12-20T12:00:00Z",
 		"state":"active",
-		"gpu":{"name":"7900 XTX","backend":"vulkan","vram_total_mb":24564,"vram_free_mb":4100},
+		"gpu":{"name":"7900 XTX","backend":"vulkan",
+		       "vram_total_mb":24564,"vram_free_mb":4100},
 		"bench":{"qwen3-14b-q4_tok_s":31},
 		"models":[{"id":"qwen3-14b-q4","digest":"sha256:9f2c","slots_free":2}],
 		"queue":{"depth":1},
@@ -211,8 +226,10 @@ func TestDecodeBadFrames(t *testing.T) {
 		`{}`,
 		`{"v":1,"mid":"m","ts":"2026-12-20T12:00:00Z"}`,
 		`{"v":1,"type":"","mid":"m","ts":"2026-12-20T12:00:00Z"}`,
-		`{"v":1,"type":"welcome","mid":"m","ts":"2026-12-20T12:00:00Z","heartbeat_s":"ten"}`,
-		`{"v":1,"type":"capacity","mid":"m","ts":"2026-12-20T12:00:00Z","models":[{"slots_free":"two"}]}`,
+		`{"v":1,"type":"welcome","mid":"m","ts":"2026-12-20T12:00:00Z",` +
+			`"heartbeat_s":"ten"}`,
+		`{"v":1,"type":"capacity","mid":"m","ts":"2026-12-20T12:00:00Z",` +
+			`"models":[{"slots_free":"two"}]}`,
 	}
 	for _, wire := range cases {
 		if _, err := Decode([]byte(wire)); err == nil {
@@ -245,7 +262,13 @@ func TestAcceptsVersion(t *testing.T) {
 	}
 	for _, tc := range cases {
 		if got := accepts(tc.cur, tc.v); got != tc.want {
-			t.Fatalf("accepts(cur=%d, v=%d) = %v, want %v", tc.cur, tc.v, got, tc.want)
+			t.Fatalf(
+				"accepts(cur=%d, v=%d) = %v, want %v",
+				tc.cur,
+				tc.v,
+				got,
+				tc.want,
+			)
 		}
 	}
 }
@@ -255,7 +278,12 @@ func TestAcceptsVersion(t *testing.T) {
 // ignored downstream, so Marshal is where it must fail.
 func TestMarshalValidatesEnvelope(t *testing.T) {
 	good := env(TypeHello, "m_1")
-	hello := &Hello{Envelope: good, NodeID: "n_1", Token: "t", Daemon: DaemonReport{Name: "beadle"}}
+	hello := &Hello{
+		Envelope: good,
+		NodeID:   "n_1",
+		Token:    "t",
+		Daemon:   DaemonReport{Name: "beadle"},
+	}
 	if _, err := Marshal(hello); err != nil {
 		t.Fatalf("well-formed hello rejected: %v", err)
 	}
@@ -264,13 +292,40 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 		name string
 		msg  Message
 	}{
-		{"missing mid", &Hello{Envelope: Envelope{V: Version, Type: TypeHello, TS: testTime}}},
-		{"zero ts", &Hello{Envelope: Envelope{V: Version, Type: TypeHello, MID: "m_1"}}},
-		{"empty type", &Hello{Envelope: Envelope{V: Version, MID: "m_1", TS: testTime}}},
-		{"wrong version", &Hello{Envelope: Envelope{V: Version + 1, Type: TypeHello, MID: "m_1", TS: testTime}}},
-		{"unregistered type", &Hello{Envelope: env("helloo", "m_1"), Token: "t"}},
+		{
+			"missing mid",
+			&Hello{
+				Envelope: Envelope{V: Version, Type: TypeHello, TS: testTime},
+			},
+		},
+		{
+			"zero ts",
+			&Hello{Envelope: Envelope{V: Version, Type: TypeHello, MID: "m_1"}},
+		},
+		{
+			"empty type",
+			&Hello{Envelope: Envelope{V: Version, MID: "m_1", TS: testTime}},
+		},
+		{
+			"wrong version",
+			&Hello{
+				Envelope: Envelope{
+					V:    Version + 1,
+					Type: TypeHello,
+					MID:  "m_1",
+					TS:   testTime,
+				},
+			},
+		},
+		{
+			"unregistered type",
+			&Hello{Envelope: env("helloo", "m_1"), Token: "t"},
+		},
 		{"cross-labeled struct", &Welcome{Envelope: env(TypeHello, "m_1")}},
-		{"Unknown with registered type", &Unknown{Envelope: env(TypeHello, "m_1")}},
+		{
+			"Unknown with registered type",
+			&Unknown{Envelope: env(TypeHello, "m_1")},
+		},
 	}
 	for _, tc := range cases {
 		if _, err := Marshal(tc.msg); err == nil {
@@ -280,7 +335,9 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 
 	// A deliberately constructed Unknown is allowed through — a relay
 	// may forward frames it does not understand.
-	if _, err := Marshal(&Unknown{Envelope: env("model.load", "m_2")}); err != nil {
+	if _, err := Marshal(
+		&Unknown{Envelope: env("model.load", "m_2")},
+	); err != nil {
 		t.Fatalf("Unknown rejected: %v", err)
 	}
 
@@ -293,16 +350,35 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 	}{
 		{
 			"envelope ts disagrees with frame",
-			&Unknown{Envelope: Envelope{V: 2, Type: "peer", MID: "m_2", TS: testTime.Add(time.Minute)},
-				Frame: []byte(`{"v":2,"type":"peer","mid":"m_2","ts":"2026-12-20T12:00:00Z"}`)},
+			&Unknown{
+				Envelope: Envelope{
+					V:    2,
+					Type: "peer",
+					MID:  "m_2",
+					TS:   testTime.Add(time.Minute),
+				},
+				Frame: []byte(
+					`{"v":2,"type":"peer","mid":"m_2","ts":"2026-12-20T12:00:00Z"}`,
+				),
+			},
 		},
 		{
 			"frame of a registered type",
-			&Unknown{Envelope: e, Frame: []byte(`{"v":1,"type":"job.start","mid":"m_2","ts":"2026-12-20T12:00:00Z"}`)},
+			&Unknown{
+				Envelope: e,
+				Frame: []byte(
+					`{"v":1,"type":"job.start","mid":"m_2","ts":"2026-12-20T12:00:00Z"}`,
+				),
+			},
 		},
 		{
 			"envelope disagrees with frame",
-			&Unknown{Envelope: e, Frame: []byte(`{"v":1,"type":"peer","mid":"m_9","ts":"2026-12-20T12:00:00Z"}`)},
+			&Unknown{
+				Envelope: e,
+				Frame: []byte(
+					`{"v":1,"type":"peer","mid":"m_9","ts":"2026-12-20T12:00:00Z"}`,
+				),
+			},
 		},
 		{
 			"frame without a type",
@@ -319,8 +395,13 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 	// frame, type unregistered — forwards verbatim. The frame's ts is
 	// the same instant in a +01:00 offset: sameEnvelope compares by
 	// instant, so zone-represented envelopes forward too.
-	fwdFrame := []byte(`{"v":2,"type":"peer","mid":"m_2","ts":"2026-12-20T13:00:00+01:00"}`)
-	fwd := &Unknown{Envelope: Envelope{V: 2, Type: "peer", MID: "m_2", TS: testTime}, Frame: fwdFrame}
+	fwdFrame := []byte(
+		`{"v":2,"type":"peer","mid":"m_2","ts":"2026-12-20T13:00:00+01:00"}`,
+	)
+	fwd := &Unknown{
+		Envelope: Envelope{V: 2, Type: "peer", MID: "m_2", TS: testTime},
+		Frame:    fwdFrame,
+	}
 	b, err := Marshal(fwd)
 	if err != nil {
 		t.Fatalf("forwarding Unknown rejected: %v", err)
@@ -354,7 +435,9 @@ func TestRegistryComplete(t *testing.T) {
 				continue
 			}
 			if len(vs.Values) != len(vs.Names) {
-				t.Fatalf("test bug — grouped const values in messages.go are not supported")
+				t.Fatalf(
+					"test bug — grouped const values in messages.go are not supported",
+				)
 			}
 			for i, name := range vs.Names {
 				if !strings.HasPrefix(name.Name, "Type") {
@@ -362,14 +445,21 @@ func TestRegistryComplete(t *testing.T) {
 				}
 				lit, ok := vs.Values[i].(*ast.BasicLit)
 				if !ok || lit.Kind != token.STRING {
-					t.Fatalf("test bug — Type const %s is not a string literal", name.Name)
+					t.Fatalf(
+						"test bug — Type const %s is not a string literal",
+						name.Name,
+					)
 				}
 				wireNames[strings.Trim(lit.Value, "\"")] = true
 			}
 		}
 	}
 	if len(wireNames) != len(messageTypes) {
-		t.Fatalf("%d Type* consts in messages.go, %d messageTypes entries — drift", len(wireNames), len(messageTypes))
+		t.Fatalf(
+			"%d Type* consts in messages.go, %d messageTypes entries — drift",
+			len(wireNames),
+			len(messageTypes),
+		)
 	}
 	for name := range wireNames {
 		if _, ok := messageTypes[name]; !ok {
@@ -391,7 +481,8 @@ func TestRegistryComplete(t *testing.T) {
 func TestChatRequestPassthrough(t *testing.T) {
 	in := `{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
 		 "job":"j_1","model":"q","tier":"open",
-		 "request":{"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]},
+		 "request":{"messages":[{"role":"user",
+		  "content":[{"type":"text","text":"hi"}]},
 		                          {"role":"assistant","content":"hello",
 		                           "tool_calls":[{"id":"c1"}],"name":"alice"}],
 		            "max_tokens":100,"top_p":0.9,"seed":7}}`
@@ -409,14 +500,16 @@ func TestChatRequestPassthrough(t *testing.T) {
 	if js.Request.MaxTokens == nil || *js.Request.MaxTokens != 100 {
 		t.Fatalf("max_tokens: %v", js.Request.MaxTokens)
 	}
-	if len(js.Request.unknown) != 2 || js.Request.unknown["top_p"] == nil || js.Request.unknown["seed"] == nil {
+	if len(js.Request.unknown) != 2 || js.Request.unknown["top_p"] == nil ||
+		js.Request.unknown["seed"] == nil {
 		t.Fatalf("unknown fields not captured: %v", js.Request.unknown)
 	}
 	if len(js.Request.Messages) != 2 {
 		t.Fatalf("messages: %v", js.Request.Messages)
 	}
 	msg := js.Request.Messages[1]
-	if len(msg.unknown) != 2 || msg.unknown["tool_calls"] == nil || msg.unknown["name"] == nil {
+	if len(msg.unknown) != 2 || msg.unknown["tool_calls"] == nil ||
+		msg.unknown["name"] == nil {
 		t.Fatalf("message unknown fields not captured: %v", msg.unknown)
 	}
 
@@ -460,9 +553,13 @@ func TestChatRequestPassthrough(t *testing.T) {
 // case-insensitive rule — and re-emits as one canonical lowercase key,
 // never as a duplicate. An absent messages list stays absent.
 func TestChatRequestCaseVariantKeys(t *testing.T) {
-	m, err := Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+	m, err := Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
 		 "job":"j_1","model":"q","tier":"open",
-		 "request":{"Temperature":0.7,"max_tokens":100}}`))
+		 "request":{"Temperature":0.7,"max_tokens":100}}`,
+		),
+	)
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
@@ -474,7 +571,10 @@ func TestChatRequestCaseVariantKeys(t *testing.T) {
 		t.Fatalf("case-variant key not decoded: %v", js.Request.Temperature)
 	}
 	if js.Request.unknown != nil {
-		t.Fatalf("case-variant key survived into unknown: %v", js.Request.unknown)
+		t.Fatalf(
+			"case-variant key survived into unknown: %v",
+			js.Request.unknown,
+		)
 	}
 	b, err := Marshal(js)
 	if err != nil {
@@ -501,9 +601,13 @@ func TestChatRequestCaseVariantKeys(t *testing.T) {
 // encoding/json folds it into the struct field — and must not survive
 // into unknown, or the relay would emit two keys.
 func TestChatRequestFoldVariantKeys(t *testing.T) {
-	m, err := Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+	m, err := Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
 		 "job":"j_1","model":"q","tier":"open",
-		 "request":{"\u017ftream":true}}`))
+		 "request":{"\u017ftream":true}}`,
+		),
+	)
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
@@ -512,10 +616,16 @@ func TestChatRequestFoldVariantKeys(t *testing.T) {
 		t.Fatalf("decoded to %T, want *JobStart", m)
 	}
 	if js.Request.Stream == nil || !*js.Request.Stream {
-		t.Fatalf("fold-variant key not decoded into the known field: %v", js.Request.Stream)
+		t.Fatalf(
+			"fold-variant key not decoded into the known field: %v",
+			js.Request.Stream,
+		)
 	}
 	if js.Request.unknown != nil {
-		t.Fatalf("fold-variant key survived into unknown: %v", js.Request.unknown)
+		t.Fatalf(
+			"fold-variant key survived into unknown: %v",
+			js.Request.unknown,
+		)
 	}
 	b, err := Marshal(js)
 	if err != nil {
@@ -539,9 +649,13 @@ func TestChatRequestFoldVariantKeys(t *testing.T) {
 // assistant tool_calls messages), message-level case-variant keys
 // re-emit canonically, and an empty messages list relays as absent.
 func TestChatMessageNormalizations(t *testing.T) {
-	m, err := Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+	m, err := Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
 		 "job":"j_1","model":"q","tier":"open",
-		 "request":{"messages":[{"Role":"assistant","content":null}]}}`))
+		 "request":{"messages":[{"Role":"assistant","content":null}]}}`,
+		),
+	)
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
@@ -549,11 +663,16 @@ func TestChatMessageNormalizations(t *testing.T) {
 	if !ok {
 		t.Fatalf("decoded to %T, want *JobStart", m)
 	}
-	if len(js.Request.Messages) != 1 || js.Request.Messages[0].Role != "assistant" {
+	if len(js.Request.Messages) != 1 ||
+		js.Request.Messages[0].Role != "assistant" {
 		t.Fatalf("messages: %+v", js.Request.Messages)
 	}
-	if js.Request.Messages[0].Content == nil || string(js.Request.Messages[0].Content) != "null" {
-		t.Fatalf("content:null not preserved: %q", js.Request.Messages[0].Content)
+	if js.Request.Messages[0].Content == nil ||
+		string(js.Request.Messages[0].Content) != "null" {
+		t.Fatalf(
+			"content:null not preserved: %q",
+			js.Request.Messages[0].Content,
+		)
 	}
 	b, err := Marshal(js)
 	if err != nil {
@@ -574,9 +693,13 @@ func TestChatMessageNormalizations(t *testing.T) {
 
 	// An empty messages list relays as absent (documented in
 	// ChatRequest): not a valid request, not fabricated either.
-	m, err = Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+	m, err = Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
 		 "job":"j_1","model":"q","tier":"open",
-		 "request":{"messages":[]}}`))
+		 "request":{"messages":[]}}`,
+		),
+	)
 	if err != nil {
 		t.Fatalf("Decode empty messages: %v", err)
 	}
@@ -595,9 +718,13 @@ func TestChatMessageNormalizations(t *testing.T) {
 	// The remaining documented normalizations: messages:[null] relays
 	// as [{}], a message with role:"" relays without the key, and
 	// request:null relays as {}.
-	m, err = Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+	m, err = Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
 		 "job":"j_1","model":"q","tier":"open",
-		 "request":{"messages":[null,{"role":"","content":"hi"}]}}`))
+		 "request":{"messages":[null,{"role":"","content":"hi"}]}}`,
+		),
+	)
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
 	}
@@ -620,9 +747,13 @@ func TestChatMessageNormalizations(t *testing.T) {
 		t.Fatalf("content lost on relay: %s", b)
 	}
 
-	m, err = Decode([]byte(`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+	m, err = Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
 		 "job":"j_1","model":"q","tier":"open",
-		 "request":null}`))
+		 "request":null}`,
+		),
+	)
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
 	}

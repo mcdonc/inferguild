@@ -36,23 +36,44 @@ func stageReleaseFixture(t *testing.T, dir, keyPath string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "guild-engine-signing.pub"), pubPEM, 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "guild-engine-signing.pub"),
+		pubPEM,
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "beadle.version"), []byte("v0.1.0-test\n"), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "beadle.version"),
+		[]byte("v0.1.0-test\n"),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "version.json"),
-		[]byte(`{"schema":1,"llama_cpp":{"tag":"v1.2.0","commit":"7b923e60af99239b876f33c192b736623ab573cf","build":13368},"backends":{}}`), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "version.json"),
+		[]byte(`{"schema":1,"llama_cpp":{"tag":"v1.2.0",`+
+			`"commit":"7b923e60af99239b876f33c192b736623ab573cf",`+
+			`"build":13368},"backends":{}}`),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	archive := filepath.Join(dir, "llama-engine-cpu-b13368.tar.gz")
-	if err := os.WriteFile(archive, []byte("fake gzip bytes\n"), 0o644); err != nil {
+	if err := os.WriteFile(
+		archive,
+		[]byte("fake gzip bytes\n"),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	// A beadle tarball too: the version stamp is only valid beside
 	// one (the debris rule).
-	if err := os.WriteFile(filepath.Join(dir, "beadle-linux-amd64.tar.gz"), []byte("fake tarball\n"), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "beadle-linux-amd64.tar.gz"),
+		[]byte("fake tarball\n"),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	sum, err := os.ReadFile(archive)
@@ -68,10 +89,18 @@ func stageReleaseFixture(t *testing.T, dir, keyPath string) {
 		t.Fatal(err)
 	}
 	sig := ed25519.Sign(priv, []byte(sums))
-	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(sums), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "SHA256SUMS"),
+		[]byte(sums),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS.sig"), sig, 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "SHA256SUMS.sig"),
+		sig,
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -90,7 +119,12 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	mux := http.NewServeMux()
-	mountReleaseChannel(mux, ch, "https://hall.example", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	mountReleaseChannel(
+		mux,
+		ch,
+		"https://hall.example",
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
@@ -111,7 +145,9 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 			t.Errorf("%s: body lacks %q", path, want)
 		}
 	}
-	resp, err := http.Get(srv.URL + "/release/secret.pem") //nolint:noctx // test
+	resp, err := http.Get(
+		srv.URL + "/release/secret.pem",
+	) //nolint:noctx // test
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +162,12 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 // the dev loop's valid posture.
 func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	mux := http.NewServeMux()
-	mountReleaseChannel(mux, nil, "https://hall.example", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	mountReleaseChannel(
+		mux,
+		nil,
+		"https://hall.example",
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
@@ -149,7 +190,9 @@ func TestOpenReleaseRequiresTheGuildKey(t *testing.T) {
 	keyPath := filepath.Join(t.TempDir(), "guild.pem")
 	stageReleaseFixture(t, dir, keyPath)
 
-	if _, err := release.Open(release.Config{Dir: dir, KeyPath: keyPath}); err != nil {
+	if _, err := release.Open(
+		release.Config{Dir: dir, KeyPath: keyPath},
+	); err != nil {
 		t.Fatalf("own key: %v", err)
 	}
 	other := filepath.Join(t.TempDir(), "other.pem")
@@ -178,7 +221,12 @@ func TestMountReleaseChannelRefusesUnstampableOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mountReleaseChannel(mux, ch, "https://hall.example/$(reboot)", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	mountReleaseChannel(
+		mux,
+		ch,
+		"https://hall.example/$(reboot)",
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
@@ -195,6 +243,8 @@ func TestMountReleaseChannelRefusesUnstampableOrigin(t *testing.T) {
 		t.Error("the injected base reached the served script")
 	}
 	if !strings.Contains(string(body), release.OriginPlaceholder) {
-		t.Error("the script kept no placeholder — it cannot demand an explicit URL")
+		t.Error(
+			"the script kept no placeholder — it cannot demand an explicit URL",
+		)
 	}
 }

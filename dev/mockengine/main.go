@@ -19,12 +19,29 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", "127.0.0.1:8081", "listen address (the beadle's engine url points here)")
-	model := flag.String("model", "mock-8b-q4", "the model id this engine serves")
+	addr := flag.String(
+		"addr",
+		"127.0.0.1:8081",
+		"listen address (the beadle's engine url points here)",
+	)
+	model := flag.String(
+		"model",
+		"mock-8b-q4",
+		"the model id this engine serves",
+	)
 	parallel := flag.Int("parallel", 2, "slots (concurrent sessions)")
-	version := flag.String("version", "0.9.1", "the /version self-report the beadle's advertisement carries (#83); empty removes the route")
-	tokenDelay := flag.Duration("token-delay", 0,
-		"per-token generation delay; a nonzero value paces the beadle's self-benchmark")
+	version := flag.String(
+		"version",
+		"0.9.1",
+		"the /version self-report the beadle's advertisement carries (#83); "+
+			"empty removes the route",
+	)
+	tokenDelay := flag.Duration(
+		"token-delay",
+		0,
+		"per-token generation delay; a nonzero value paces the beadle's "+
+			"self-benchmark",
+	)
 	flag.Parse()
 
 	e, err := mockengine.New(mockengine.Config{
@@ -36,7 +53,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "mockengine: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Fprintf(os.Stderr, "mockengine serving http://%s (model %s, %d slots, token-delay %s)\n",
-		*addr, *model, *parallel, tokenDelay.String())
+	fmt.Fprintf(
+		os.Stderr,
+		"mockengine serving http://%s (model %s, %d slots, token-delay %s)\n",
+		*addr,
+		*model,
+		*parallel,
+		tokenDelay.String(),
+	)
 	log.Fatal(http.ListenAndServe(*addr, e.Handler()))
 }

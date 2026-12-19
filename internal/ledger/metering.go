@@ -48,13 +48,25 @@ type Metered struct {
 // absorbs).
 func (s *Store) InsertMetered(m Metered) error {
 	if m.Job == "" || m.Member == "" || m.Node == "" || m.Model == "" {
-		return fmt.Errorf("ledger: a metered row needs job, member, node, and model, not empty strings")
+		return fmt.Errorf(
+			"ledger: a metered row needs job, member, node, and model, not empty " +
+				"strings",
+		)
 	}
 	if m.Prompt < 0 || m.Output < 0 {
-		return fmt.Errorf("ledger: the gateway's counts are non-negative, not %d/%d", m.Prompt, m.Output)
+		return fmt.Errorf(
+			"ledger: the gateway's counts are non-negative, not %d/%d",
+			m.Prompt,
+			m.Output,
+		)
 	}
-	if (m.NodePrompt != nil && *m.NodePrompt < 0) || (m.NodeOutput != nil && *m.NodeOutput < 0) {
-		return fmt.Errorf("ledger: the node's reported counts are non-negative, not %d/%d", deref(m.NodePrompt), deref(m.NodeOutput))
+	if (m.NodePrompt != nil && *m.NodePrompt < 0) ||
+		(m.NodeOutput != nil && *m.NodeOutput < 0) {
+		return fmt.Errorf(
+			"ledger: the node's reported counts are non-negative, not %d/%d",
+			deref(m.NodePrompt),
+			deref(m.NodeOutput),
+		)
 	}
 	var sharpened int64
 	if m.Sharpened {
@@ -78,7 +90,9 @@ func (s *Store) InsertMetered(m Metered) error {
 // distinguish from a broken store.
 func (s *Store) Metered(job string) (*Metered, error) {
 	if job == "" {
-		return nil, fmt.Errorf("ledger: metered needs a job, not an empty string")
+		return nil, fmt.Errorf(
+			"ledger: metered needs a job, not an empty string",
+		)
 	}
 	row, err := s.q.GetMetered(context.Background(), job)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -90,7 +104,9 @@ func (s *Store) Metered(job string) (*Metered, error) {
 	return &Metered{
 		Job: row.Job, Member: row.Member, Node: row.Node, Model: row.Model,
 		Prompt: row.Prompt, Output: row.Output,
-		NodePrompt: ptrInt64(row.NodePrompt), NodeOutput: ptrInt64(row.NodeOutput),
+		NodePrompt: ptrInt64(
+			row.NodePrompt,
+		), NodeOutput: ptrInt64(row.NodeOutput),
 		Sharpened: row.Sharpened != 0,
 	}, nil
 }

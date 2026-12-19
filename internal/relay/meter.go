@@ -116,8 +116,9 @@ func (o *outBytes) add(d *protocol.StreamDelta) {
 // from the hub's read goroutine, under windowMu.
 type meter struct {
 	counter Counter
-	prompt  int64            // the request's count, fixed at dispatch
-	now     func() time.Time // the gateway's clock — #36's window is measured on it, never the node's
+	prompt  int64 // the request's count, fixed at dispatch
+	// the gateway's clock — #36's window is measured on it, never the node's
+	now func() time.Time
 
 	// out is the delivered output's byte totals; staged is the
 	// buffered path's counted-but-undelivered half — committed at
@@ -329,7 +330,8 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	// own count and clock are the measurement, and both the row and
 	// the journal entry carry the result — the node's report and
 	// timestamps are never inputs.
-	sharpened := r.cfg.Billing != nil && r.cfg.Billing.sharpened(j.model, j.meter)
+	sharpened := r.cfg.Billing != nil &&
+		r.cfg.Billing.sharpened(j.model, j.meter)
 	m := ledger.Metered{
 		Job:       j.id,
 		Member:    j.member,

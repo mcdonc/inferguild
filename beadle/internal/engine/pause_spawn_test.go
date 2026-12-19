@@ -16,7 +16,10 @@ import (
 // pauseSpawnConfig is spawnConfig with the contention probe's test
 // timings (probe ticks in milliseconds, reload attempts shortly
 // behind them) and a mutate hook for the probe wiring.
-func pauseSpawnConfig(model engine.ModelSpec, mutate func(*engine.Config)) engine.Config {
+func pauseSpawnConfig(
+	model engine.ModelSpec,
+	mutate func(*engine.Config),
+) engine.Config {
 	cfg := spawnConfig(model)
 	cfg.ProbeInterval = 15 * time.Millisecond
 	cfg.ProbeFloor = time.Millisecond
@@ -53,9 +56,14 @@ func TestSpawnModePauseFreesVRAM(t *testing.T) {
 	s := engine.New(spawnConfig(model))
 	stop := runSupervisor(t, s)
 
-	poll(t, "active with the spawned child serving", 3*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	poll(
+		t,
+		"active with the spawned child serving",
+		3*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		},
+	)
 	pid := childPID(t, pidfile)
 	if !alive(pid) {
 		t.Fatalf("child pid %d is not running", pid)
@@ -78,13 +86,20 @@ func TestSpawnModePauseFreesVRAM(t *testing.T) {
 		t.Fatal("child respawned while paused — the park gate failed")
 	}
 	if got := statModTime(t, pidfile); !got.Equal(stamped) {
-		t.Fatal("pidfile rewritten while paused — a child respawned and died again")
+		t.Fatal(
+			"pidfile rewritten while paused — a child respawned and died again",
+		)
 	}
 
 	s.Resume()
-	poll(t, "active after resume (model reloaded and re-proven)", 5*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	poll(
+		t,
+		"active after resume (model reloaded and re-proven)",
+		5*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		},
+	)
 	if c := s.Capacity(); len(c.Models) != 1 {
 		t.Fatalf("models after resume: %+v, want the reloaded model", c.Models)
 	}
@@ -131,9 +146,14 @@ func TestSpawnModeAutoPauseCycle(t *testing.T) {
 	stop := runSupervisor(t, s)
 	defer stop()
 
-	poll(t, "active with the spawned child serving", 3*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	poll(
+		t,
+		"active with the spawned child serving",
+		3*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		},
+	)
 	pid := childPID(t, pidfile)
 	if !alive(pid) {
 		t.Fatalf("child pid %d is not running", pid)
@@ -148,7 +168,12 @@ func TestSpawnModeAutoPauseCycle(t *testing.T) {
 		defer mu.Unlock()
 		return contentions >= 1 && stateIs(s, protocol.NodeStatePaused)
 	})
-	poll(t, "child parked (VRAM freed)", 2*time.Second, func() bool { return !alive(pid) })
+	poll(
+		t,
+		"child parked (VRAM freed)",
+		2*time.Second,
+		func() bool { return !alive(pid) },
+	)
 
 	// Reload attempts while the load stays: the child comes up, the
 	// probe collapses on it, the attempt parks. The pause holds —
@@ -263,9 +288,14 @@ func TestSpawnModeManualUpgradeParksAttempt(t *testing.T) {
 	stop := runSupervisor(t, s)
 	defer stop()
 
-	poll(t, "active with the spawned child serving", 3*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	poll(
+		t,
+		"active with the spawned child serving",
+		3*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		},
+	)
 	writePace(t, paceFile, 400*time.Millisecond)
 	poll(t, "auto-paused, child parked", 3*time.Second, func() bool {
 		mu.Lock()

@@ -16,7 +16,12 @@ import (
 // testChallengeResult is a well-addressed result frame.
 func testChallengeResult(challenge, model string) *protocol.ChallengeResult {
 	return &protocol.ChallengeResult{
-		Envelope:  protocol.Envelope{V: protocol.Version, Type: protocol.TypeChallengeResult, MID: "n_cr", TS: time.Now().UTC()},
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeChallengeResult,
+			MID:  "n_cr",
+			TS:   time.Now().UTC(),
+		},
 		Challenge: challenge,
 		Model:     model,
 		Probes: []protocol.ProbeResult{{
@@ -87,7 +92,9 @@ func TestChallengeResultBadAddressing(t *testing.T) {
 	} {
 		h, srv := startTestHub(t, func(cfg *hub.Config) {
 			cfg.OnChallenge = func(string, *protocol.ChallengeResult) {
-				t.Error("a badly addressed result reached the scheduler callback")
+				t.Error(
+					"a badly addressed result reached the scheduler callback",
+				)
 			}
 		})
 		c := dialNode(t, srv, true)
@@ -99,7 +106,11 @@ func TestChallengeResultBadAddressing(t *testing.T) {
 
 		n, _ := nodeState(t, h, testNodeID)
 		if !n.Connected {
-			t.Fatalf("challenge/model %q/%q: the session died on a bad result", tc.challenge, tc.model)
+			t.Fatalf(
+				"challenge/model %q/%q: the session died on a bad result",
+				tc.challenge,
+				tc.model,
+			)
 		}
 	}
 }
@@ -119,7 +130,12 @@ func TestDuplicateModelSlotRefused(t *testing.T) {
 	dup.Engine.Mode = protocol.EngineModeAttached
 	dup.Models = []protocol.ModelSlot{
 		{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
-		{ID: "m-q4", Digest: "sha256:ok", Assurance: protocol.AssuranceHashVerified, SlotsFree: 1},
+		{
+			ID:        "m-q4",
+			Digest:    "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified,
+			SlotsFree: 1,
+		},
 	}
 	c.send(t, dup)
 	expectError(t, c, protocol.CodeBadMessage)
@@ -137,7 +153,12 @@ func TestDuplicateModelSlotRefused(t *testing.T) {
 	ok.Engine.Mode = protocol.EngineModeAttached
 	ok.Models = []protocol.ModelSlot{
 		{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
-		{ID: "m-q4x", Digest: "sha256:ok", Assurance: protocol.AssuranceHashVerified, SlotsFree: 1},
+		{
+			ID:        "m-q4x",
+			Digest:    "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified,
+			SlotsFree: 1,
+		},
 	}
 	c.send(t, ok)
 	waitFor(t, 2*time.Second, func() bool {

@@ -83,8 +83,13 @@ func TestLinkFlowGrantsAndRegisters(t *testing.T) {
 	if !ok {
 		t.Fatalf("want link.granted, got %+v", granted)
 	}
-	if !strings.HasPrefix(g.NodeID, "n_") || !strings.HasPrefix(g.Token, "ntok_") {
-		t.Fatalf("granted identity %q/%q is not the n_/ntok_ shape", g.NodeID, g.Token)
+	if !strings.HasPrefix(g.NodeID, "n_") ||
+		!strings.HasPrefix(g.Token, "ntok_") {
+		t.Fatalf(
+			"granted identity %q/%q is not the n_/ntok_ shape",
+			g.NodeID,
+			g.Token,
+		)
 	}
 	c.recvErr(t, 2*time.Second)
 
@@ -95,7 +100,12 @@ func TestLinkFlowGrantsAndRegisters(t *testing.T) {
 	}
 	token, member, ok := store.Lookup(g.NodeID)
 	if !ok || token != g.Token || member != "alice" {
-		t.Fatalf("store after grant = %q, %q, %v; want the granted token, alice, true", token, member, ok)
+		t.Fatalf(
+			"store after grant = %q, %q, %v; want the granted token, alice, true",
+			token,
+			member,
+			ok,
+		)
 	}
 
 	c2 := dialNode(t, srv, true)
@@ -182,7 +192,10 @@ func TestLinkCodeExpiryRemints(t *testing.T) {
 	c.send(t, testLinkPoll())
 	if g, ok := c.recvFrame(t, 2*time.Second).(*protocol.LinkGranted); !ok {
 		_ = g
-		t.Fatalf("want link.granted after approving the re-minted code, got a non-granted reply")
+		t.Fatalf(
+			"want link.granted after approving the re-minted code, got a " +
+				"non-granted reply",
+		)
 	}
 }
 
@@ -207,7 +220,12 @@ func TestLinkDiesWithConnection(t *testing.T) {
 func TestLinkSecretsNeverLogged(t *testing.T) {
 	var logBuf syncBuffer
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
-		cfg.Log = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		cfg.Log = slog.New(
+			slog.NewTextHandler(
+				&logBuf,
+				&slog.HandlerOptions{Level: slog.LevelDebug},
+			),
+		)
 	})
 
 	c := dialNode(t, srv, true)
@@ -220,7 +238,8 @@ func TestLinkSecretsNeverLogged(t *testing.T) {
 	g := c.recvFrame(t, 2*time.Second).(*protocol.LinkGranted)
 	c.recvErr(t, 2*time.Second)
 
-	if log := logBuf.String(); strings.Contains(log, g.Token) || strings.Contains(log, testToken) {
+	if log := logBuf.String(); strings.Contains(log, g.Token) ||
+		strings.Contains(log, testToken) {
 		t.Errorf("token leaked into logs:\n%s", log)
 	}
 }
@@ -261,11 +280,16 @@ func TestLinkApproveHandler(t *testing.T) {
 	})
 	approve := httptest.NewServer(http.StripPrefix("", muxForApprove(h)))
 	t.Cleanup(approve.Close)
-	approveURL := func(code string) string { return approve.URL + "/link/" + code + "/approve" }
+	approveURL := func(code string) string {
+		return approve.URL + "/link/" + code + "/approve"
+	}
 	_ = srv
 
 	// Unknown code.
-	resp, err := http.PostForm(approveURL("NOPE-0000"), map[string][]string{"member": {"alice"}})
+	resp, err := http.PostForm(
+		approveURL("NOPE-0000"),
+		map[string][]string{"member": {"alice"}},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +324,10 @@ func TestLinkApproveHandler(t *testing.T) {
 	}
 
 	// Approve through the route the CLI posts to.
-	resp, err = http.PostForm(approveURL(p.Code), map[string][]string{"member": {"alice"}})
+	resp, err = http.PostForm(
+		approveURL(p.Code),
+		map[string][]string{"member": {"alice"}},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +347,10 @@ func TestLinkApproveHandler(t *testing.T) {
 	c2.send(t, testLinkRequest())
 	p2 := c2.recvFrame(t, 2*time.Second).(*protocol.LinkPending)
 	time.Sleep(30 * time.Millisecond)
-	resp, err = http.PostForm(approveURL(p2.Code), map[string][]string{"member": {"alice"}})
+	resp, err = http.PostForm(
+		approveURL(p2.Code),
+		map[string][]string{"member": {"alice"}},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

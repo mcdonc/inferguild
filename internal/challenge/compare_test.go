@@ -40,7 +40,8 @@ func TestCanaryComparesNormalized(t *testing.T) {
 	if ok, _ := judgeCanary("delta", res); ok {
 		t.Error("different words passed the canary")
 	}
-	if ok, reason := judgeCanary("gamma", &protocol.ProbeResult{Probe: "p"}); ok || reason == "" {
+	if ok, reason := judgeCanary("gamma", &protocol.ProbeResult{Probe: "p"}); ok ||
+		reason == "" {
 		t.Error("an empty capture was not refused honestly")
 	}
 }
@@ -95,7 +96,11 @@ func TestLogprobProfileCountRatio(t *testing.T) {
 		t.Error("a 2.25x capture passed the ratio ceiling")
 	}
 	// Within the ratio, the window is the shorter sequence.
-	if ok, _ := judgeLogprobs(ref, gguf, resultWithLogprobs(-0.1, -0.1, -0.1)); !ok {
+	if ok, _ := judgeLogprobs(
+		ref,
+		gguf,
+		resultWithLogprobs(-0.1, -0.1, -0.1),
+	); !ok {
 		t.Error("a within-ratio capture failed")
 	}
 }

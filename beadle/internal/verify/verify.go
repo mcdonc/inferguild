@@ -87,11 +87,16 @@ const (
 //     vouch for weights it never loaded) — and the model verifies
 //     hash-verified with the set's manifest digest.
 type ModelLoc struct {
-	ID        string
-	Base      string // spawn mode: the weights path config names (dir anchor); the container lane: the directory the declared container's files live in
-	Source    string // external-engine lane: the local file hashed in place
-	Attached  bool   // URL mode: the engine holds the weights; nothing local to hash
-	Container string // URL mode with a weights directory (#89): the catalog artifact set's format the engine loads
+	ID string
+	// spawn mode: the weights path config names (dir anchor); the container lane:
+	// the directory the declared container's files live in
+	Base   string
+	Source string // external-engine lane: the local file hashed in place
+	// URL mode: the engine holds the weights; nothing local to hash
+	Attached bool
+	// URL mode with a weights directory (#89): the catalog artifact set's format
+	// the engine loads
+	Container string
 }
 
 // Config tunes a Store. KeyPath is required — a beadle that cannot
@@ -100,14 +105,20 @@ type ModelLoc struct {
 // sees it (the tokens-file discipline: a misconfiguration fails
 // loudly, not at the first routed job).
 type Config struct {
-	KeyPath      string        // the guild key's public half, PKIX PEM (required)
-	Build        int           // the pinned engine's build (hello.daemon.engine's bNNN)
-	Attached     bool          // URL mode (#80): the engine is the member's, so engine_build_min — the guild bundle's fact — floors nothing (#83)
-	Models       []ModelLoc    // the configured models' on-disk locations
-	Fetch        FetchFunc     // default: HTTPS GET to a temp file, atomic rename, FetchTimeout-bounded
-	Hash         HashFunc      // default: streaming sha256; injectable so the cache test can count
-	FetchTimeout time.Duration // per-shard download bound; default DefaultFetchTimeout
-	Log          *slog.Logger  // default: discard (main installs one)
+	KeyPath string // the guild key's public half, PKIX PEM (required)
+	// the pinned engine's build (hello.daemon.engine's bNNN)
+	Build int
+	// URL mode (#80): the engine is the member's, so engine_build_min — the guild
+	// bundle's fact — floors nothing (#83)
+	Attached bool
+	Models   []ModelLoc // the configured models' on-disk locations
+	// default: HTTPS GET to a temp file, atomic rename, FetchTimeout-bounded
+	Fetch FetchFunc
+	// default: streaming sha256; injectable so the cache test can count
+	Hash HashFunc
+	// per-shard download bound; default DefaultFetchTimeout
+	FetchTimeout time.Duration
+	Log          *slog.Logger // default: discard (main installs one)
 }
 
 // FetchFunc fetches one manifest file from url to dest. Dest's
@@ -134,12 +145,13 @@ type Store struct {
 
 	jobs chan catalogJob // the worker's queue: full snapshots, FIFO
 
-	mu        sync.Mutex
-	gen       uint64                  // bumps when the verified set moves
-	passes    uint64                  // bumps when the worker finishes a pass
-	waitCh    chan struct{}           // closed-and-replaced on each pass end
-	version   int                     // the accepted catalog's version; 0: none
-	signature string                  // the accepted snapshot's signature (same-version detection)
+	mu      sync.Mutex
+	gen     uint64        // bumps when the verified set moves
+	passes  uint64        // bumps when the worker finishes a pass
+	waitCh  chan struct{} // closed-and-replaced on each pass end
+	version int           // the accepted catalog's version; 0: none
+	// the accepted snapshot's signature (same-version detection)
+	signature string
 	verified  map[string]verification // id → digest/artifact/stamps
 
 	fetch FetchFunc
@@ -167,9 +179,10 @@ type catalogJob struct {
 // bytes were hashed, but nothing spawns — the engine loads its own
 // weights.
 type verification struct {
-	digest    string
-	artifact  string      // manifest files[0]'s hashed path (the child's -m)
-	assurance string      // the ad's rung: hash-verified here, declared for attached
+	digest   string
+	artifact string // manifest files[0]'s hashed path (the child's -m)
+	// the ad's rung: hash-verified here, declared for attached
+	assurance string
 	stamps    []fileStamp // parallel to the manifest's files
 }
 
@@ -199,7 +212,10 @@ type fileStamp struct {
 // signature-checked catalog lands and its pass completes.
 func New(cfg Config) (*Store, error) {
 	if cfg.KeyPath == "" {
-		return nil, fmt.Errorf("verify: no guild key pinned — -catalog-key is required (a beadle that cannot verify serves nothing)")
+		return nil, fmt.Errorf(
+			"verify: no guild key pinned — -catalog-key is required (a beadle that " +
+				"cannot verify serves nothing)",
+		)
 	}
 	pub, err := catalog.LoadPublicKey(cfg.KeyPath)
 	if err != nil {
@@ -247,8 +263,16 @@ func New(cfg Config) (*Store, error) {
 // pass runs off the session's read loop on purpose: a first
 // download hashes gigabytes, and the hub's ping schedule must never
 // wait on a shard.
-func (s *Store) SetCatalog(version int, cat protocol.Catalog, signature string) error {
-	signed := catalog.Signed{Version: version, Catalog: cat, Signature: signature}
+func (s *Store) SetCatalog(
+	version int,
+	cat protocol.Catalog,
+	signature string,
+) error {
+	signed := catalog.Signed{
+		Version:   version,
+		Catalog:   cat,
+		Signature: signature,
+	}
 	if err := catalog.Verify(signed, s.pub); err != nil {
 		s.log.Warn("catalog refused",
 			"catalog_version", version, "models", len(cat.Models), "err", err)
@@ -261,9 +285,16 @@ func (s *Store) SetCatalog(version int, cat protocol.Catalog, signature string) 
 	case version < 1:
 		refuse = "catalog versions start at 1"
 	case s.version > version:
-		refuse = fmt.Sprintf("version %d is behind the accepted %d — regression", version, s.version)
+		refuse = fmt.Sprintf(
+			"version %d is behind the accepted %d — regression",
+			version,
+			s.version,
+		)
 	case s.version == version && s.signature != signature:
-		refuse = fmt.Sprintf("version %d already accepted with different bytes", version)
+		refuse = fmt.Sprintf(
+			"version %d already accepted with different bytes",
+			version,
+		)
 	}
 	s.mu.Unlock()
 	if refuse != "" {
@@ -283,13 +314,17 @@ func (s *Store) SetCatalog(version int, cat protocol.Catalog, signature string) 
 	// The session's read loop serializes callers, so the gate above
 	// and the record below cannot interleave.
 	select {
-	case s.jobs <- catalogJob{version: version, signature: signature, entries: entries}:
+	case s.jobs <- catalogJob{
+		version: version, signature: signature, entries: entries,
+	}:
 	default:
 		// The buffer holds full snapshots, which are small; it is sized
 		// for a hub republishing on every human-paced catalog edit
 		// while a multi-hour shard pass runs. Overflow is refused and
 		// self-heals on the next republish.
-		err := errors.New("verification queue full — catalogs arriving faster than shards verify")
+		err := errors.New(
+			"verification queue full — catalogs arriving faster than shards verify",
+		)
 		s.log.Warn("catalog refused",
 			"catalog_version", version, "models", len(cat.Models), "err", err)
 		return err
@@ -371,7 +406,10 @@ func (s *Store) apply(job catalogJob) {
 // any leg names the leg, and the model stays unverified — graceful
 // refusal (§4: old engine + new quant = never advertised, never a
 // crash).
-func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (verification, error) {
+func (s *Store) check(
+	loc ModelLoc,
+	entries map[string]protocol.ModelEntry,
+) (verification, error) {
 	entry, ok := entries[loc.ID]
 	if !ok {
 		return verification{}, fmt.Errorf("no catalog entry")
@@ -405,8 +443,11 @@ func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (ver
 		return s.verifyContainer(loc, entry)
 	}
 	if !s.cfg.Attached && entry.EngineBuildMin > s.cfg.Build {
-		return verification{}, fmt.Errorf("build floor %d above the pinned engine's build %d",
-			entry.EngineBuildMin, s.cfg.Build)
+		return verification{}, fmt.Errorf(
+			"build floor %d above the pinned engine's build %d",
+			entry.EngineBuildMin,
+			s.cfg.Build,
+		)
 	}
 	return s.verifyFiles(loc, entry)
 }
@@ -421,7 +462,10 @@ func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (ver
 // loaded), and loading them is the engine's own act. One missing or
 // mismatched file refuses the model — fail-closed, no partial
 // verdicts.
-func (s *Store) verifyContainer(loc ModelLoc, entry protocol.ModelEntry) (verification, error) {
+func (s *Store) verifyContainer(
+	loc ModelLoc,
+	entry protocol.ModelEntry,
+) (verification, error) {
 	var set *protocol.ArtifactSet
 	for i := range entry.Artifacts {
 		if entry.Artifacts[i].Format == loc.Container {
@@ -430,15 +474,28 @@ func (s *Store) verifyContainer(loc ModelLoc, entry protocol.ModelEntry) (verifi
 		}
 	}
 	if set == nil {
-		return verification{}, fmt.Errorf("no %s artifact set in the catalog entry", loc.Container)
+		return verification{}, fmt.Errorf(
+			"no %s artifact set in the catalog entry",
+			loc.Container,
+		)
 	}
 	if loc.Base == "" {
-		return verification{}, fmt.Errorf("no weights directory named — a container set is hashed where it lies")
+		return verification{}, fmt.Errorf(
+			"no weights directory named — a container set is hashed where it lies",
+		)
 	}
 	if st, err := os.Stat(loc.Base); err != nil {
-		return verification{}, fmt.Errorf("weights directory %s: %w", loc.Base, err)
+		return verification{}, fmt.Errorf(
+			"weights directory %s: %w",
+			loc.Base,
+			err,
+		)
 	} else if !st.IsDir() {
-		return verification{}, fmt.Errorf("weights path %s is a file, not a directory — the container lane anchors the directory the container lies in", loc.Base)
+		return verification{}, fmt.Errorf(
+			"weights path %s is a file, not a directory — the container lane "+
+				"anchors the directory the container lies in",
+			loc.Base,
+		)
 	}
 	var v verification
 	stamps := make([]fileStamp, 0, len(set.Files))
@@ -454,25 +511,41 @@ func (s *Store) verifyContainer(loc ModelLoc, entry protocol.ModelEntry) (verifi
 			return verification{}, fmt.Errorf("set file %q: %w", f.Name, err)
 		}
 		if !catalog.IsSha256Hex(f.SHA256) {
-			return verification{}, fmt.Errorf("set file %s: manifest hash is not 64 hex characters", f.Name)
+			return verification{}, fmt.Errorf(
+				"set file %s: manifest hash is not 64 hex characters",
+				f.Name,
+			)
 		}
 		path := filepath.Join(loc.Base, f.Name)
 		if _, err := os.Stat(path); err != nil {
-			return verification{}, fmt.Errorf("set file %s: %w — the declared container must be on disk: attach mode never fetches", f.Name, err)
+			return verification{}, fmt.Errorf(
+				"set file %s: %w — the declared container must be on disk: attach mode "+
+					"never fetches",
+				f.Name,
+				err,
+			)
 		}
 		stamp, sum, err := s.hashUnchanged(path, *f)
 		if err != nil {
 			return verification{}, fmt.Errorf("set file %s: %w", f.Name, err)
 		}
 		if !strings.EqualFold(sum, f.SHA256) {
-			return verification{}, fmt.Errorf("set file %s: sha256 %s does not match the manifest's %s — one mismatched byte refuses the model",
-				f.Name, sum, f.SHA256)
+			return verification{}, fmt.Errorf(
+				"set file %s: sha256 %s does not match the manifest's %s — one "+
+					"mismatched byte refuses the model",
+				f.Name,
+				sum,
+				f.SHA256,
+			)
 		}
 		stamps = append(stamps, stamp)
 	}
 	digest, ok := catalog.FilesDigest(set.Files)
 	if !ok {
-		return verification{}, fmt.Errorf("catalog entry has no %s artifact files", loc.Container)
+		return verification{}, fmt.Errorf(
+			"catalog entry has no %s artifact files",
+			loc.Container,
+		)
 	}
 	v.digest = digest
 	v.stamps = stamps
@@ -487,12 +560,18 @@ func (s *Store) verifyContainer(loc ModelLoc, entry protocol.ModelEntry) (verifi
 // every manifest shard. One mismatched byte refuses the model: the
 // error names the shard and both digests, and no partial result is
 // kept — no partial loads, no "trust the source".
-func (s *Store) verifyFiles(loc ModelLoc, entry protocol.ModelEntry) (verification, error) {
+func (s *Store) verifyFiles(
+	loc ModelLoc,
+	entry protocol.ModelEntry,
+) (verification, error) {
 	if len(entry.Files) == 0 {
 		return verification{}, fmt.Errorf("catalog entry has no files")
 	}
 	if loc.Source != "" && len(entry.Files) > 1 {
-		return verification{}, fmt.Errorf("local source covers one file, the manifest has %d", len(entry.Files))
+		return verification{}, fmt.Errorf(
+			"local source covers one file, the manifest has %d",
+			len(entry.Files),
+		)
 	}
 
 	var v verification
@@ -508,7 +587,10 @@ func (s *Store) verifyFiles(loc ModelLoc, entry protocol.ModelEntry) (verificati
 			return verification{}, fmt.Errorf("shard name %q: %w", f.Name, err)
 		}
 		if !catalog.IsSha256Hex(f.SHA256) {
-			return verification{}, fmt.Errorf("shard %s: manifest hash is not 64 hex characters", f.Name)
+			return verification{}, fmt.Errorf(
+				"shard %s: manifest hash is not 64 hex characters",
+				f.Name,
+			)
 		}
 		path := s.resolve(loc, f.Name, i == 0)
 		if err := s.ensure(path, f); err != nil {
@@ -519,8 +601,12 @@ func (s *Store) verifyFiles(loc ModelLoc, entry protocol.ModelEntry) (verificati
 			return verification{}, fmt.Errorf("shard %s: %w", f.Name, err)
 		}
 		if !strings.EqualFold(sum, f.SHA256) {
-			return verification{}, fmt.Errorf("sha256 %s does not match the manifest's %s — one mismatched byte refuses the model",
-				sum, f.SHA256)
+			return verification{}, fmt.Errorf(
+				"sha256 %s does not match the manifest's %s — one mismatched byte "+
+					"refuses the model",
+				sum,
+				f.SHA256,
+			)
 		}
 		stamps = append(stamps, stamp)
 	}
@@ -589,7 +675,10 @@ func (s *Store) ensure(path string, f protocol.ModelFile) error {
 		return err
 	}
 	if s.cfg.Attached {
-		return fmt.Errorf("missing on disk — attach mode never fetches: the engine already holds the weights")
+		return fmt.Errorf(
+			"missing on disk — attach mode never fetches: the engine already holds " +
+				"the weights",
+		)
 	}
 	return s.fetch(f.URL, path)
 }
@@ -606,7 +695,10 @@ func (s *Store) ensure(path string, f protocol.ModelFile) error {
 // stamp for bytes the hash never saw. A cache hit returns the
 // manifest hash itself: the stamp is the record that these exact
 // bytes already passed against it.
-func (s *Store) hashUnchanged(path string, f protocol.ModelFile) (fileStamp, string, error) {
+func (s *Store) hashUnchanged(
+	path string,
+	f protocol.ModelFile,
+) (fileStamp, string, error) {
 	before, err := statStamp(path, strings.ToLower(f.SHA256))
 	if err != nil {
 		return fileStamp{}, "", err
@@ -623,7 +715,9 @@ func (s *Store) hashUnchanged(path string, f protocol.ModelFile) (fileStamp, str
 		return fileStamp{}, "", err
 	}
 	if after != before {
-		return fileStamp{}, "", errors.New("file changed while hashing — refusing to stamp bytes the hash never saw")
+		return fileStamp{}, "", errors.New(
+			"file changed while hashing — refusing to stamp bytes the hash never saw",
+		)
 	}
 	return after, sum, nil
 }
@@ -652,7 +746,9 @@ func (s *Store) stamped(st fileStamp) bool {
 // heartbeat reads it every ten seconds, and hashing is once per
 // download, not per heartbeat. False for a model with no accepted
 // catalog entry, a refused build floor, or any unverified shard.
-func (s *Store) Verified(model string) (digest, artifact, assurance string, ok bool) {
+func (s *Store) Verified(
+	model string,
+) (digest, artifact, assurance string, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.verified[model]
@@ -742,7 +838,8 @@ func sameVerified(a, b map[string]verification) bool {
 	}
 	for id, va := range a {
 		vb, ok := b[id]
-		if !ok || va.digest != vb.digest || va.artifact != vb.artifact || va.assurance != vb.assurance {
+		if !ok || va.digest != vb.digest || va.artifact != vb.artifact ||
+			va.assurance != vb.assurance {
 			return false
 		}
 	}

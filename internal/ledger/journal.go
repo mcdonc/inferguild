@@ -23,8 +23,9 @@ type Entry struct {
 	Job    string // provenance, when the entry came from a relayed job
 	Node   string
 	Model  string
-	Voided bool  // #36: the credit leg earned nothing — a burn, audit-visible
-	ID     int64 // the read half: Entries fills it; Append assigns it and returns it separately
+	Voided bool // #36: the credit leg earned nothing — a burn, audit-visible
+	// the read half: Entries fills it; Append assigns it and returns it separately
+	ID int64
 }
 
 // Append writes one journal entry and returns its id — the only way
@@ -33,13 +34,18 @@ type Entry struct {
 // changes (the triggers refuse UPDATE, DELETE, and REPLACE).
 func (s *Store) Append(e Entry) (int64, error) {
 	if e.Debit == "" || e.Credit == "" {
-		return 0, fmt.Errorf("ledger: an entry needs debit and credit members, not empty strings")
+		return 0, fmt.Errorf(
+			"ledger: an entry needs debit and credit members, not empty strings",
+		)
 	}
 	if e.Kind == "" {
 		return 0, fmt.Errorf("ledger: an entry needs a kind — what it is for")
 	}
 	if e.Groats < 0 {
-		return 0, fmt.Errorf("ledger: an entry's groats are a magnitude (debit → credit), not %d", e.Groats)
+		return 0, fmt.Errorf(
+			"ledger: an entry's groats are a magnitude (debit → credit), not %d",
+			e.Groats,
+		)
 	}
 	var voided int64
 	if e.Voided {
@@ -59,7 +65,14 @@ func (s *Store) Append(e Entry) (int64, error) {
 		Voided: voided,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("ledger: append %s → %s %d (%s): %w", e.Debit, e.Credit, e.Groats, e.Kind, err)
+		return 0, fmt.Errorf(
+			"ledger: append %s → %s %d (%s): %w",
+			e.Debit,
+			e.Credit,
+			e.Groats,
+			e.Kind,
+			err,
+		)
 	}
 	return id, nil
 }
@@ -76,7 +89,9 @@ func (s *Store) Append(e Entry) (int64, error) {
 // neither can drift.
 func (s *Store) Balance(member string) (int64, error) {
 	if member == "" {
-		return 0, fmt.Errorf("ledger: balance needs a member, not an empty string")
+		return 0, fmt.Errorf(
+			"ledger: balance needs a member, not an empty string",
+		)
 	}
 	bal, err := s.q.BalanceOf(context.Background(), queries.BalanceOfParams{
 		Credit: member, Debit: member,
@@ -138,7 +153,9 @@ func (s *Store) ReplayBalances() (map[string]int64, error) {
 // balance — the audit entry exists, the account does not move.
 func (s *Store) Earnings(member string) (int64, error) {
 	if member == "" {
-		return 0, fmt.Errorf("ledger: earnings needs a member, not an empty string")
+		return 0, fmt.Errorf(
+			"ledger: earnings needs a member, not an empty string",
+		)
 	}
 	e, err := s.q.EarningsOf(context.Background(), member)
 	if err != nil {

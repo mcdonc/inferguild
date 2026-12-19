@@ -120,10 +120,16 @@ func forwardFrame(u *Unknown) ([]byte, error) {
 		return nil, fmt.Errorf("protocol: frame has no type")
 	}
 	if _, registered := messageTypes[env.Type]; registered {
-		return nil, fmt.Errorf("protocol: Unknown with registered type %q — construct the concrete message instead", env.Type)
+		return nil, fmt.Errorf(
+			"protocol: Unknown with registered type %q — construct the concrete "+
+				"message instead",
+			env.Type,
+		)
 	}
 	if !sameEnvelope(u.Envelope, env) {
-		return nil, fmt.Errorf("protocol: Unknown envelope does not match its frame")
+		return nil, fmt.Errorf(
+			"protocol: Unknown envelope does not match its frame",
+		)
 	}
 	return append([]byte(nil), u.Frame...), nil
 }
@@ -157,16 +163,29 @@ func checkEnvelope(env Envelope) error {
 func checkLabel(m Message, env Envelope) error {
 	if u, ok := m.(*Unknown); ok {
 		if _, registered := messageTypes[u.Type]; registered {
-			return fmt.Errorf("protocol: Unknown with registered type %q — construct the concrete message instead", u.Type)
+			return fmt.Errorf(
+				"protocol: Unknown with registered type %q — construct the concrete "+
+					"message instead",
+				u.Type,
+			)
 		}
 		return nil
 	}
 	newMessage, ok := messageTypes[env.Type]
 	if !ok {
-		return fmt.Errorf("protocol: unregistered message type %q — receivers silently ignore unknown types", env.Type)
+		return fmt.Errorf(
+			"protocol: unregistered message type %q — receivers silently ignore "+
+				"unknown types",
+			env.Type,
+		)
 	}
 	if reflect.TypeOf(m) != reflect.TypeOf(newMessage()) {
-		return fmt.Errorf("protocol: %T labeled %q — cross-labeled messages decode with silent field loss", m, env.Type)
+		return fmt.Errorf(
+			"protocol: %T labeled %q — cross-labeled messages decode with silent "+
+				"field loss",
+			m,
+			env.Type,
+		)
 	}
 	return nil
 }
@@ -196,7 +215,10 @@ func Decode(b []byte) (Message, error) {
 	}
 	newMessage, ok := messageTypes[env.Type]
 	if !ok {
-		return &Unknown{Envelope: env, Frame: append(json.RawMessage(nil), b...)}, nil
+		return &Unknown{
+			Envelope: env,
+			Frame:    append(json.RawMessage(nil), b...),
+		}, nil
 	}
 	m := newMessage()
 	if err := json.Unmarshal(b, m); err != nil {

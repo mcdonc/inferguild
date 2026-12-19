@@ -46,7 +46,10 @@ func (b *syncBuffer) String() string {
 
 // startMock serves one mock engine, paced by a per-token delay so
 // the self-benchmark measures a real rate.
-func startMock(t *testing.T, mutate func(*mockengine.Config)) (*mockengine.Engine, *httptest.Server) {
+func startMock(
+	t *testing.T,
+	mutate func(*mockengine.Config),
+) (*mockengine.Engine, *httptest.Server) {
 	t.Helper()
 	cfg := mockengine.Config{
 		Models:     []mockengine.Model{{ID: testModel, Parallel: 2}},
@@ -68,11 +71,13 @@ func startMock(t *testing.T, mutate func(*mockengine.Config)) (*mockengine.Engin
 // urlConfig builds a fast-timing URL-mode supervisor config.
 func urlConfig(url string) engine.Config {
 	return engine.Config{
-		Identity:       "mock-engine b0",
-		URL:            url,
-		Models:         []engine.ModelSpec{{ID: testModel, Parallel: 2}},
-		GPUProbe:       testProbe,
-		Verifier:       newStubVerifier(testModel), // the gate is required; the stub vouches for the test model
+		Identity: "mock-engine b0",
+		URL:      url,
+		Models:   []engine.ModelSpec{{ID: testModel, Parallel: 2}},
+		GPUProbe: testProbe,
+		Verifier: newStubVerifier(
+			testModel,
+		), // the gate is required; the stub vouches for the test model
 		HealthInterval: 15 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
 		RequestTimeout: 2 * time.Second,
@@ -83,7 +88,11 @@ func urlConfig(url string) engine.Config {
 // the engine's reported device and fixes the memory model discrete
 // — deterministic on every host, the same merge shape.
 func testProbe(dev gpu.Device) protocol.GPUReport {
-	return protocol.GPUReport{Name: dev.Name, Backend: dev.Backend, MemoryModel: protocol.MemoryModelDiscrete}
+	return protocol.GPUReport{
+		Name:        dev.Name,
+		Backend:     dev.Backend,
+		MemoryModel: protocol.MemoryModelDiscrete,
+	}
 }
 
 // runSupervisor runs s until the test ends, returning a stop that
@@ -141,17 +150,30 @@ func TestAttachEngineIdentityReported(t *testing.T) {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	c := s.Capacity()
-	want := protocol.EngineReport{Family: "mock-engine", Version: "0.9.1", Mode: protocol.EngineModeAttached}
+	want := protocol.EngineReport{
+		Family:  "mock-engine",
+		Version: "0.9.1",
+		Mode:    protocol.EngineModeAttached,
+	}
 	if c.Engine != want {
-		t.Errorf("Engine = %+v, want %+v (the probed version replaces the config's b0)", c.Engine, want)
+		t.Errorf(
+			"Engine = %+v, want %+v (the probed version replaces the config's b0)",
+			c.Engine,
+			want,
+		)
 	}
 
 	// The engine restarted at a new version: the next probe's
 	// advertisement carries its word, not the config's.
 	e.SetVersion("1.2.0")
-	poll(t, "the reported version to follow the engine's restart", 2*time.Second, func() bool {
-		return s.Capacity().Engine.Version == "1.2.0"
-	})
+	poll(
+		t,
+		"the reported version to follow the engine's restart",
+		2*time.Second,
+		func() bool {
+			return s.Capacity().Engine.Version == "1.2.0"
+		},
+	)
 	stop()
 }
 
@@ -168,7 +190,11 @@ func TestAttachEngineIdentityFallback(t *testing.T) {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	c := s.Capacity()
-	want := protocol.EngineReport{Family: "mock-engine", Version: "b0", Mode: protocol.EngineModeAttached}
+	want := protocol.EngineReport{
+		Family:  "mock-engine",
+		Version: "b0",
+		Mode:    protocol.EngineModeAttached,
+	}
 	if c.Engine != want {
 		t.Errorf("Engine = %+v, want %+v (the config fallback)", c.Engine, want)
 	}
@@ -184,12 +210,18 @@ func TestSpawnEngineIdentityIsConfig(t *testing.T) {
 	s := engine.New(engine.Config{
 		Identity: "llama.cpp b4321",
 		Command:  []string{"/bin/llama-server"},
-		Models:   []engine.ModelSpec{{ID: "m", Path: "/w/m.gguf", Port: freePort(t)}},
+		Models: []engine.ModelSpec{
+			{ID: "m", Path: "/w/m.gguf", Port: freePort(t)},
+		},
 		GPUProbe: testProbe,
 		Verifier: newStubVerifier("m"),
 	})
 	c := s.Capacity()
-	want := protocol.EngineReport{Family: "llama.cpp", Version: "b4321", Mode: protocol.EngineModeGuildBuilt}
+	want := protocol.EngineReport{
+		Family:  "llama.cpp",
+		Version: "b4321",
+		Mode:    protocol.EngineModeGuildBuilt,
+	}
 	if c.Engine != want {
 		t.Errorf("Engine = %+v, want %+v", c.Engine, want)
 	}
@@ -208,7 +240,8 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	c := s.Capacity()
-	if len(c.Models) != 1 || c.Models[0].ID != testModel || c.Models[0].SlotsFree != 2 {
+	if len(c.Models) != 1 || c.Models[0].ID != testModel ||
+		c.Models[0].SlotsFree != 2 {
 		t.Errorf("models = %+v, want one %s with 2 slots", c.Models, testModel)
 	}
 	if rate := c.Bench[testModel+"_tok_s"]; rate <= 0 {
@@ -222,7 +255,10 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 		t.Errorf("GPU = %+v, want the mock's cpu device", c.GPU)
 	}
 	if c.GPU.MemoryModel != protocol.MemoryModelDiscrete {
-		t.Errorf("memory model = %q, want discrete (the probe's platform shape)", c.GPU.MemoryModel)
+		t.Errorf(
+			"memory model = %q, want discrete (the probe's platform shape)",
+			c.GPU.MemoryModel,
+		)
 	}
 	if c.Queue.Depth != 0 || len(c.Tiers) != 1 || c.Tiers[0] != "open" {
 		t.Errorf("queue/tiers = %+v/%v, want 0/[open]", c.Queue, c.Tiers)
@@ -263,7 +299,10 @@ func TestAdvertisedRungIsTheVerifiers(t *testing.T) {
 		t.Fatalf("models = %+v, want one", c.Models)
 	}
 	if rung := c.Models[0].Assurance; rung != protocol.AssuranceDeclared {
-		t.Errorf("assurance = %q, want declared — the ad stamps the verifier's rung", rung)
+		t.Errorf(
+			"assurance = %q, want declared — the ad stamps the verifier's rung",
+			rung,
+		)
 	}
 	if err := stop(); err != nil && err != context.Canceled {
 		t.Errorf("Run returned %v, want context.Canceled", err)
@@ -334,7 +373,10 @@ func TestBenchFailureIsUnhealthyWhileHealthIsGreen(t *testing.T) {
 		t.Errorf("state = %q, want unhealthy — generation is broken", c.State)
 	}
 	if len(c.Models) != 1 {
-		t.Errorf("models = %+v, want the model listed — the engine is up", c.Models)
+		t.Errorf(
+			"models = %+v, want the model listed — the engine is up",
+			c.Models,
+		)
 	}
 	if len(c.Bench) != 0 {
 		t.Errorf("bench = %v, want empty — nothing was measured", c.Bench)
@@ -344,9 +386,14 @@ func TestBenchFailureIsUnhealthyWhileHealthIsGreen(t *testing.T) {
 	}
 
 	e.SetGenerating(true)
-	poll(t, "active once the engine generates again", 2*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	poll(
+		t,
+		"active once the engine generates again",
+		2*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		},
+	)
 	stop()
 }
 
@@ -381,13 +428,15 @@ func TestSlowEngineBenchmarkedNotBroken(t *testing.T) {
 // model process. A missing Parallel reads as one slot, never zero.
 func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 	e, _ := startMock(t, nil)
-	noSlots := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/slots") {
-			http.NotFound(w, r)
-			return
-		}
-		e.Handler().ServeHTTP(w, r)
-	}))
+	noSlots := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/slots") {
+				http.NotFound(w, r)
+				return
+			}
+			e.Handler().ServeHTTP(w, r)
+		}),
+	)
 	t.Cleanup(noSlots.Close)
 
 	t.Run("configured engine concurrency", func(t *testing.T) {
@@ -401,7 +450,11 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 		})
 		c := s.Capacity()
 		if len(c.Models) != 1 || c.Models[0].SlotsFree != 4 {
-			t.Errorf("models = %+v, want %s with 4 slots (the engine-level fallback)", c.Models, testModel)
+			t.Errorf(
+				"models = %+v, want %s with 4 slots (the engine-level fallback)",
+				c.Models,
+				testModel,
+			)
 		}
 	})
 	t.Run("default is one slot", func(t *testing.T) {
@@ -413,7 +466,11 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 		})
 		c := s.Capacity()
 		if len(c.Models) != 1 || c.Models[0].SlotsFree != 1 {
-			t.Errorf("models = %+v, want %s with 1 slot (no concurrency configured)", c.Models, testModel)
+			t.Errorf(
+				"models = %+v, want %s with 1 slot (no concurrency configured)",
+				c.Models,
+				testModel,
+			)
 		}
 	})
 }
@@ -428,16 +485,20 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	e, _ := startMock(t, nil)
 	var swapIn sync.Once
-	parked := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/slots") {
-			http.NotFound(w, r) // vLLM's shape: no slot reporting at all
-			return
-		}
-		if strings.HasSuffix(r.URL.Path, "/v1/chat/completions") {
-			swapIn.Do(func() { time.Sleep(300 * time.Millisecond) }) // the model loads on first use
-		}
-		e.Handler().ServeHTTP(w, r)
-	}))
+	parked := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/slots") {
+				http.NotFound(w, r) // vLLM's shape: no slot reporting at all
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/v1/chat/completions") {
+				swapIn.Do(
+					func() { time.Sleep(300 * time.Millisecond) },
+				) // the model loads on first use
+			}
+			e.Handler().ServeHTTP(w, r)
+		}),
+	)
 	t.Cleanup(parked.Close)
 
 	cfg := urlConfig(parked.URL)
@@ -445,12 +506,23 @@ func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	s := engine.New(cfg)
 	stop := runSupervisor(t, s)
 	defer stop()
-	poll(t, "active with the parked model swapped in", 5*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	poll(
+		t,
+		"active with the parked model swapped in",
+		5*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		},
+	)
 	c := s.Capacity()
-	if len(c.Models) != 1 || c.Models[0].ID != testModel || c.Models[0].SlotsFree != 3 {
-		t.Errorf("models = %+v, want %s advertised with 3 slots (parked is advertiseable; the fallback is the engine's)", c.Models, testModel)
+	if len(c.Models) != 1 || c.Models[0].ID != testModel ||
+		c.Models[0].SlotsFree != 3 {
+		t.Errorf(
+			"models = %+v, want %s advertised with 3 slots (parked is "+
+				"advertiseable; the fallback is the engine's)",
+			c.Models,
+			testModel,
+		)
 	}
 }
 
@@ -486,14 +558,23 @@ func TestAttachMapManyModelsOneURL(t *testing.T) {
 		// per model, 4 free. Sharing that count is the shape — one
 		// URL is one probe, and its ids share what it reports.
 		if m.SlotsFree != 4 {
-			t.Errorf("%s slots = %d, want the shared endpoint's 4", m.ID, m.SlotsFree)
+			t.Errorf(
+				"%s slots = %d, want the shared endpoint's 4",
+				m.ID,
+				m.SlotsFree,
+			)
 		}
 		if c.Bench[m.ID+"_tok_s"] <= 0 {
 			t.Errorf("%s has no measured rate", m.ID)
 		}
 	}
 	if u, ok := s.EngineURL(secondModel); !ok || u != srv.URL {
-		t.Errorf("EngineURL(%s) = %q, %v; want the shared URL", secondModel, u, ok)
+		t.Errorf(
+			"EngineURL(%s) = %q, %v; want the shared URL",
+			secondModel,
+			u,
+			ok,
+		)
 	}
 	stop()
 }
@@ -540,7 +621,9 @@ func TestConfigErrors(t *testing.T) {
 	spawn := engine.Config{
 		Identity: "x",
 		Command:  []string{"/bin/llama-server"},
-		Models:   []engine.ModelSpec{{ID: "m", Path: "/m.gguf", Port: 8101, Parallel: 1}},
+		Models: []engine.ModelSpec{
+			{ID: "m", Path: "/m.gguf", Port: 8101, Parallel: 1},
+		},
 		GPUProbe: testProbe,
 		Verifier: newStubVerifier("m"),
 	}
@@ -552,13 +635,19 @@ func TestConfigErrors(t *testing.T) {
 		Verifier: newStubVerifier("m"),
 	}
 	for name, mutate := range map[string]func(*engine.Config){
-		"no identity":             func(c *engine.Config) { c.Identity = "" },
-		"no gpu probe":            func(c *engine.Config) { c.GPUProbe = nil },
-		"no verifier":             func(c *engine.Config) { c.Verifier = nil },
-		"neither url nor command": func(c *engine.Config) { c.URL, c.Command = "", nil },
-		"url and command both":    func(c *engine.Config) { c.URL, c.Command = "http://x", []string{"bin"} },
-		"no models":               func(c *engine.Config) { c.Models = nil },
-		"duplicate model id":      func(c *engine.Config) { c.Models = append(c.Models, c.Models[0]) },
+		"no identity":  func(c *engine.Config) { c.Identity = "" },
+		"no gpu probe": func(c *engine.Config) { c.GPUProbe = nil },
+		"no verifier":  func(c *engine.Config) { c.Verifier = nil },
+		"neither url nor command": func(c *engine.Config) {
+			c.URL, c.Command = "", nil
+		},
+		"url and command both": func(c *engine.Config) {
+			c.URL, c.Command = "http://x", []string{"bin"}
+		},
+		"no models": func(c *engine.Config) { c.Models = nil },
+		"duplicate model id": func(c *engine.Config) {
+			c.Models = append(c.Models, c.Models[0])
+		},
 		"model with neither url": func(c *engine.Config) {
 			// The map's hole (#81): a sibling names its own URL, the
 			// shared one is empty, and this model resolves to neither.
@@ -596,7 +685,10 @@ func TestConfigErrors(t *testing.T) {
 			}
 			mutate(&cfg)
 			s := engine.New(cfg)
-			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+			ctx, cancel := context.WithTimeout(
+				context.Background(),
+				100*time.Millisecond,
+			)
 			defer cancel()
 			err := s.Run(ctx)
 			if err == nil || !strings.Contains(err.Error(), "engine: ") {
@@ -723,7 +815,10 @@ func TestGPUProbeInjected(t *testing.T) {
 
 	c := s.Capacity()
 	if gotDev != (gpu.Device{Name: "cpu", Backend: "cpu"}) {
-		t.Errorf("probe's device argument = %+v, want the mock's cpu device", gotDev)
+		t.Errorf(
+			"probe's device argument = %+v, want the mock's cpu device",
+			gotDev,
+		)
 	}
 	if c.GPU.Name != "Apple M2 Max" || c.GPU.Backend != "metal" {
 		t.Errorf("GPU = %+v, want the probe's report verbatim", c.GPU)

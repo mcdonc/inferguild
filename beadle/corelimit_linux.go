@@ -12,7 +12,15 @@ import "syscall"
 var prctl = func(option, arg2, arg3, arg4, arg5 uintptr) error {
 	// The sixth syscall slot is prctl's unused fifth argument; prctl
 	// reads five, Syscall6 passes six, zero fills the difference.
-	_, _, errno := syscall.Syscall6(syscall.SYS_PRCTL, option, arg2, arg3, arg4, arg5, 0)
+	_, _, errno := syscall.Syscall6(
+		syscall.SYS_PRCTL,
+		option,
+		arg2,
+		arg3,
+		arg4,
+		arg5,
+		0,
+	)
 	if errno != 0 {
 		return errno
 	}

@@ -27,8 +27,9 @@ import (
 // thresholds, grace period — every value optional, zero or absent
 // meaning the honest default). The URL half is a map (#81): a
 // shared top-level url that attached models resolve to, a per-model
-// url for engines that serve one model per process, either or both. The runtime half — defaults,
-// timings, endpoint derivation — is engine.Config's own, at Run:
+// url for engines that serve one model per process, either or
+// both. The runtime half — defaults, timings, endpoint derivation —
+// is engine.Config's own, at Run:
 // here the goal is a file a member can read and edit without
 // learning the Go types.
 type engineFile struct {
@@ -46,12 +47,18 @@ type engineFile struct {
 
 	// Local-first knobs (issue #22), all optional. Durations are
 	// seconds because an operator writes "30", not "30000000000".
-	ProbeIntervalS    float64 `json:"probe_interval_s"`    // probe cadence; default 30
-	ProbeCollapse     float64 `json:"probe_collapse"`      // N× baseline; default 4
-	ProbeFloorMS      int     `json:"probe_floor_ms"`      // absolute floor; default 250
-	ProbeRecoverCount int     `json:"probe_recover_count"` // K clean probes; default 2
-	ReloadIntervalS   float64 `json:"reload_interval_s"`   // spawn-mode reload attempts; default 30
-	PauseDrainS       float64 `json:"pause_drain_s"`       // in-flight grace period; default 10
+	// probe cadence; default 30
+	ProbeIntervalS float64 `json:"probe_interval_s"`
+	// N× baseline; default 4
+	ProbeCollapse float64 `json:"probe_collapse"`
+	// absolute floor; default 250
+	ProbeFloorMS int `json:"probe_floor_ms"`
+	// K clean probes; default 2
+	ProbeRecoverCount int `json:"probe_recover_count"`
+	// spawn-mode reload attempts; default 30
+	ReloadIntervalS float64 `json:"reload_interval_s"`
+	// in-flight grace period; default 10
+	PauseDrainS float64 `json:"pause_drain_s"`
 }
 
 // ProbeInterval is the probe cadence as a duration (0 = default).
@@ -108,22 +115,43 @@ func loadEngineConfig(path string) (engineFile, error) {
 func (f engineFile) checkModes(path string) error {
 	switch {
 	case f.Identity == "":
-		return fmt.Errorf("engine config %s: no identity (hello.daemon.engine must be honest)", path)
+		return fmt.Errorf(
+			"engine config %s: no identity (hello.daemon.engine must be honest)",
+			path,
+		)
 	case !f.urlMode() && len(f.Command) == 0:
 		return fmt.Errorf("engine config %s: neither url nor command", path)
 	case f.urlMode() && len(f.Command) > 0:
-		return fmt.Errorf("engine config %s: url and command are mutually exclusive", path)
+		return fmt.Errorf(
+			"engine config %s: url and command are mutually exclusive",
+			path,
+		)
 	case f.urlMode() && len(f.Models) == 0:
 		return fmt.Errorf("engine config %s: no models", path)
 	case f.Parallel < 0:
-		return fmt.Errorf("engine config %s: parallel %d is negative", path, f.Parallel)
+		return fmt.Errorf(
+			"engine config %s: parallel %d is negative",
+			path,
+			f.Parallel,
+		)
 	case !f.urlMode() && f.Parallel != 0:
-		return fmt.Errorf("engine config %s: parallel is attach mode's knob (the engine's slots, #82) — command mode sizes each child with its model's parallel", path)
+		return fmt.Errorf(
+			"engine config %s: parallel is attach mode's knob (the engine's slots, "+
+				"#82) — command mode sizes each child with its model's parallel",
+			path,
+		)
 	}
 	if f.urlMode() {
 		for i, m := range f.Models {
 			if m.Parallel != 0 {
-				return fmt.Errorf("engine config %s: model %d (%q) sets parallel — attach slots are the engine's (#82): set parallel at the config's top level, not on the model", path, i, m.ID)
+				return fmt.Errorf(
+					"engine config %s: model %d (%q) sets parallel — attach slots are the "+
+						"engine's (#82): set parallel at the config's top level, not on the "+
+						"model",
+					path,
+					i,
+					m.ID,
+				)
 			}
 		}
 	}
@@ -139,14 +167,27 @@ func (f engineFile) validateModels(path string) error {
 	seen := map[string]bool{}
 	for i, m := range f.Models {
 		if m.ID == "" {
-			return fmt.Errorf("engine config %s: model %d without an id", path, i)
+			return fmt.Errorf(
+				"engine config %s: model %d without an id",
+				path,
+				i,
+			)
 		}
 		if seen[m.ID] {
-			return fmt.Errorf("engine config %s: duplicate model id %q", path, m.ID)
+			return fmt.Errorf(
+				"engine config %s: duplicate model id %q",
+				path,
+				m.ID,
+			)
 		}
 		seen[m.ID] = true
 		if attach && m.URL == "" && f.URL == "" {
-			return fmt.Errorf("engine config %s: model %q names no url and the config has no shared one — the map needs one or the other (#81)", path, m.ID)
+			return fmt.Errorf(
+				"engine config %s: model %q names no url and the config has no shared "+
+					"one — the map needs one or the other (#81)",
+				path,
+				m.ID,
+			)
 		}
 		if err := f.checkLanes(m, path); err != nil {
 			return err
@@ -191,27 +232,67 @@ func (f engineFile) urlMode() bool {
 // here where the operator's eye still is.
 func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 	if m.Source != "" && m.Path != "" {
-		return fmt.Errorf("engine config %s: model %q names source %q beside a weights path — the local source stub is the external-engine lane's; spawn mode fetches from the manifest url", path, m.ID, m.Source)
+		return fmt.Errorf(
+			"engine config %s: model %q names source %q beside a weights path — the "+
+				"local source stub is the external-engine lane's; spawn mode fetches "+
+				"from the manifest url",
+			path,
+			m.ID,
+			m.Source,
+		)
 	}
 	if m.Container != "" {
 		if !f.urlMode() {
-			return fmt.Errorf("engine config %s: model %q names container %q in spawn mode — the container lane is attach mode's; spawn mode loads what the manifest's files name", path, m.ID, m.Container)
+			return fmt.Errorf(
+				"engine config %s: model %q names container %q in spawn mode — the "+
+					"container lane is attach mode's; spawn mode loads what the manifest's "+
+					"files name",
+				path,
+				m.ID,
+				m.Container,
+			)
 		}
 		if m.Source != "" {
-			return fmt.Errorf("engine config %s: model %q names container %q beside source %q — one weights lane per model", path, m.ID, m.Container, m.Source)
+			return fmt.Errorf(
+				"engine config %s: model %q names container %q beside source %q — one "+
+					"weights lane per model",
+				path,
+				m.ID,
+				m.Container,
+				m.Source,
+			)
 		}
 		if m.Path == "" {
-			return fmt.Errorf("engine config %s: model %q names container %q without a path — name the directory the container lies in", path, m.ID, m.Container)
+			return fmt.Errorf(
+				"engine config %s: model %q names container %q without a path — name "+
+					"the directory the container lies in",
+				path,
+				m.ID,
+				m.Container,
+			)
 		}
 		switch m.Container {
-		case protocol.ContainerGGUF, protocol.ContainerRad, protocol.ContainerSafetensors:
+		case protocol.ContainerGGUF,
+			protocol.ContainerRad,
+			protocol.ContainerSafetensors:
 		default:
-			return fmt.Errorf("engine config %s: model %q names container %q — the containers the catalog blesses are gguf, rad, and safetensors", path, m.ID, m.Container)
+			return fmt.Errorf(
+				"engine config %s: model %q names container %q — the containers the "+
+					"catalog blesses are gguf, rad, and safetensors",
+				path,
+				m.ID,
+				m.Container,
+			)
 		}
 	}
 	if m.Source == "" && m.Path == "" {
 		if !f.urlMode() {
-			return fmt.Errorf("engine config %s: model %q names neither path nor source — there is nothing on disk to verify against", path, m.ID)
+			return fmt.Errorf(
+				"engine config %s: model %q names neither path nor source — there is "+
+					"nothing on disk to verify against",
+				path,
+				m.ID,
+			)
 		}
 		// Attach mode: the engine holds the weights, so no local
 		// artifact exists. Nothing is fetched or hashed for such a
@@ -254,14 +335,33 @@ func modelLocations(f engineFile) []verify.ModelLoc {
 // happened).
 func (f engineFile) validateLocalFirst(path string) error {
 	switch {
-	case f.ProbeIntervalS < 0 || f.ReloadIntervalS < 0 || f.PauseDrainS < 0 || f.ProbeFloorMS < 0:
-		return fmt.Errorf("engine config %s: local-first timings must be zero (default) or positive", path)
+	case f.ProbeIntervalS < 0 || f.ReloadIntervalS < 0 || f.PauseDrainS < 0 ||
+		f.ProbeFloorMS < 0:
+		return fmt.Errorf(
+			"engine config %s: local-first timings must be zero (default) or positive",
+			path,
+		)
 	case f.ProbeCollapse < 0 || (f.ProbeCollapse > 0 && f.ProbeCollapse <= 1):
-		return fmt.Errorf("engine config %s: probe_collapse must exceed 1 (zero = the default)", path)
-	case f.ProbeRecoverCount < 0 || (f.ProbeRecoverCount > 0 && f.ProbeRecoverCount < 1):
-		return fmt.Errorf("engine config %s: probe_recover_count must be at least 1 (zero = the default)", path)
+		return fmt.Errorf(
+			"engine config %s: probe_collapse must exceed 1 (zero = the default)",
+			path,
+		)
+	case f.ProbeRecoverCount < 0 || (f.ProbeRecoverCount > 0 &&
+		f.ProbeRecoverCount < 1):
+		return fmt.Errorf(
+			"engine config %s: probe_recover_count must be at least 1 (zero = the "+
+				"default)",
+			path,
+		)
 	case f.PauseDrainS > maxPauseDrainS:
-		return fmt.Errorf("engine config %s: pause_drain_s must be at most %ds — the CLI's reply budget (ctl.ResponseTimeout) is 30s, and a grace period past it answers `beadle pause` with a timeout while the daemon does exactly what it was configured to do", path, maxPauseDrainS)
+		return fmt.Errorf(
+			"engine config %s: pause_drain_s must be at most %ds — the CLI's reply "+
+				"budget (ctl.ResponseTimeout) is 30s, and a grace period past it "+
+				"answers `beadle pause` with a timeout while the daemon does exactly "+
+				"what it was configured to do",
+			path,
+			maxPauseDrainS,
+		)
 	}
 	return nil
 }
@@ -276,7 +376,11 @@ func (f engineFile) validateLocalFirst(path string) error {
 // url map alike. runDaemon and the wiring test build the store
 // through this one constructor, so the wiring the test pins is the
 // wiring production runs.
-func verifierConfig(f engineFile, keyPath string, log *slog.Logger) verify.Config {
+func verifierConfig(
+	f engineFile,
+	keyPath string,
+	log *slog.Logger,
+) verify.Config {
 	return verify.Config{
 		KeyPath:  keyPath,
 		Build:    verify.ParseEngineBuild(f.Identity),

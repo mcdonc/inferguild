@@ -74,7 +74,8 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 	// an all-failing benchmark would out-of-band-advertise at probe
 	// cadence. A partially-succeeding retry (one model measured a
 	// fresh rate) does poke: the rates moved. Bounded either way.
-	changed := s.benchOK != (len(errs) == 0) || s.benchErr != benchErr || !equalRates(s.bench, results)
+	changed := s.benchOK != (len(errs) == 0) || s.benchErr != benchErr ||
+		!equalRates(s.bench, results)
 	s.bench = results
 	s.benchOK = len(errs) == 0
 	s.benchErr = benchErr
@@ -90,13 +91,19 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 // not an injectable one: a benchmark measures real time or it
 // measures nothing. A /health-200 engine that cannot generate
 // fails here — the deep check the shallow probe cannot make.
-func (s *Supervisor) benchmarkModel(ctx context.Context, baseURL string, m ModelSpec) (float64, error) {
+func (s *Supervisor) benchmarkModel(
+	ctx context.Context,
+	baseURL string,
+	m ModelSpec,
+) (float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.BenchTimeout)
 	defer cancel()
 
 	body, err := json.Marshal(map[string]any{
-		"model":      m.ID,
-		"messages":   []map[string]string{{"role": "user", "content": benchPrompt}},
+		"model": m.ID,
+		"messages": []map[string]string{
+			{"role": "user", "content": benchPrompt},
+		},
 		"max_tokens": benchTokens,
 		"stream":     false,
 	})
@@ -129,7 +136,10 @@ func (s *Supervisor) benchmarkModel(ctx context.Context, baseURL string, m Model
 	}
 	elapsed := time.Since(start).Seconds()
 	if out.Usage.CompletionTokens <= 0 {
-		return 0, fmt.Errorf("engine reported %d completion tokens", out.Usage.CompletionTokens)
+		return 0, fmt.Errorf(
+			"engine reported %d completion tokens",
+			out.Usage.CompletionTokens,
+		)
 	}
 	if elapsed <= 0 {
 		return 0, errors.New("benchmark elapsed no time")

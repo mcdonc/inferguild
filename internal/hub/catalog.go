@@ -61,7 +61,15 @@ func (h *Hub) PublishCatalog() {
 	h.mu.Unlock()
 	for _, s := range sessions {
 		if err := s.send(msg); err != nil {
-			h.log.Debug("catalog publish failed", "node_id", s.nodeID, "version", version, "err", err)
+			h.log.Debug(
+				"catalog publish failed",
+				"node_id",
+				s.nodeID,
+				"version",
+				version,
+				"err",
+				err,
+			)
 		}
 	}
 }

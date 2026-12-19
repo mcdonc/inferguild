@@ -12,7 +12,11 @@ import (
 // tables — the parse tests run without the hardware. Commands not
 // in the table fail (the tool is absent); files not in the table
 // fail (the sysfs node is absent).
-func fakeSources(goos string, cmds map[string]string, files map[string]string) sources {
+func fakeSources(
+	goos string,
+	cmds map[string]string,
+	files map[string]string,
+) sources {
 	return sources{
 		goos: goos,
 		run: func(name string, args ...string) (string, error) {
@@ -33,7 +37,8 @@ func fakeSources(goos string, cmds map[string]string, files map[string]string) s
 
 // nvidiaQuery is the probe's nvidia-smi invocation, spelled out for
 // the fake command tables.
-const nvidiaQuery = "nvidia-smi --query-gpu=name,memory.total,memory.free --format=csv,noheader,nounits"
+const nvidiaQuery = "nvidia-smi --query-gpu=name,memory.total,memory.free " +
+	"--format=csv,noheader,nounits"
 
 // TestNoSourcesLabelsCPUAndZeroVRAM pins the honest floor: no tool
 // answers, so the probe labels cpu with no memory-model override
@@ -49,7 +54,11 @@ func TestNoSourcesLabelsCPUAndZeroVRAM(t *testing.T) {
 		t.Errorf("memory model = %q, want discrete", r.MemoryModel)
 	}
 	if r.VRAMTotalMB != 0 || r.VRAMFreeMB != 0 {
-		t.Errorf("vram = %d/%d, want 0/0 — nothing was measured", r.VRAMTotalMB, r.VRAMFreeMB)
+		t.Errorf(
+			"vram = %d/%d, want 0/0 — nothing was measured",
+			r.VRAMTotalMB,
+			r.VRAMFreeMB,
+		)
 	}
 }
 
@@ -58,7 +67,9 @@ func TestNoSourcesLabelsCPUAndZeroVRAM(t *testing.T) {
 // source whose numbers move reports the moved numbers, and one
 // that stops answering falls back to zero (absent beats stale).
 func TestNvidiaLabelAndFreshVRAM(t *testing.T) {
-	cmds := map[string]string{nvidiaQuery: "NVIDIA GeForce RTX 4090, 24564, 4100"}
+	cmds := map[string]string{
+		nvidiaQuery: "NVIDIA GeForce RTX 4090, 24564, 4100",
+	}
 	p := newProbe(fakeSources("linux", cmds, nil))
 
 	first := p.probe(Device{})
@@ -69,19 +80,30 @@ func TestNvidiaLabelAndFreshVRAM(t *testing.T) {
 		t.Errorf("memory model = %q, want discrete", first.MemoryModel)
 	}
 	if first.VRAMTotalMB != 24564 || first.VRAMFreeMB != 4100 {
-		t.Errorf("vram = %d/%d, want 24564/4100", first.VRAMTotalMB, first.VRAMFreeMB)
+		t.Errorf(
+			"vram = %d/%d, want 24564/4100",
+			first.VRAMTotalMB,
+			first.VRAMFreeMB,
+		)
 	}
 
 	cmds[nvidiaQuery] = "NVIDIA GeForce RTX 4090, 24564, 1200"
 	second := p.probe(Device{})
 	if second.VRAMFreeMB != 1200 {
-		t.Errorf("vram free = %d, want 1200 — VRAM is per-call", second.VRAMFreeMB)
+		t.Errorf(
+			"vram free = %d, want 1200 — VRAM is per-call",
+			second.VRAMFreeMB,
+		)
 	}
 
 	delete(cmds, nvidiaQuery)
 	third := p.probe(Device{})
 	if third.VRAMTotalMB != 0 || third.VRAMFreeMB != 0 {
-		t.Errorf("vram = %d/%d, want 0/0 after the tool vanished", third.VRAMTotalMB, third.VRAMFreeMB)
+		t.Errorf(
+			"vram = %d/%d, want 0/0 after the tool vanished",
+			third.VRAMTotalMB,
+			third.VRAMFreeMB,
+		)
 	}
 	if third.Name != "NVIDIA GeForce RTX 4090" || third.Backend != "cuda12" {
 		t.Errorf("label = %+v, want the cached one — labels do not move", third)
@@ -115,7 +137,11 @@ func TestAmdSysfs(t *testing.T) {
 		t.Errorf("label = %+v, want the sysfs name over vulkan", r)
 	}
 	if r.VRAMTotalMB != 25600 || r.VRAMFreeMB != 20480 {
-		t.Errorf("vram = %d/%d, want 25600/20480 (bytes→MiB, total−used)", r.VRAMTotalMB, r.VRAMFreeMB)
+		t.Errorf(
+			"vram = %d/%d, want 25600/20480 (bytes→MiB, total−used)",
+			r.VRAMTotalMB,
+			r.VRAMFreeMB,
+		)
 	}
 
 	files["/sys/class/drm/card0/device/mem_info_vram_used"] = "not a number"
@@ -130,7 +156,8 @@ func TestAmdSysfs(t *testing.T) {
 // sent.
 func TestVulkanNameNoVRAM(t *testing.T) {
 	cmds := map[string]string{
-		"vulkaninfo --summary": "Devices:\n========\nGPU0:\n\tapiVersion  = 1.3.204\n\tdeviceName  = \"AMD Radeon RX 7900 XTX (RADV)\"\n",
+		"vulkaninfo --summary": "Devices:\n========\nGPU0:\n\tapiVersion  = " +
+			"1.3.204\n\tdeviceName  = \"AMD Radeon RX 7900 XTX (RADV)\"\n",
 	}
 	p := newProbe(fakeSources("linux", cmds, nil))
 	r := p.probe(Device{})
@@ -138,7 +165,11 @@ func TestVulkanNameNoVRAM(t *testing.T) {
 		t.Errorf("label = %+v, want the summary name over vulkan", r)
 	}
 	if r.VRAMTotalMB != 0 || r.VRAMFreeMB != 0 {
-		t.Errorf("vram = %d/%d, want 0/0 — heap layout is not card VRAM", r.VRAMTotalMB, r.VRAMFreeMB)
+		t.Errorf(
+			"vram = %d/%d, want 0/0 — heap layout is not card VRAM",
+			r.VRAMTotalMB,
+			r.VRAMFreeMB,
+		)
 	}
 }
 
@@ -174,8 +205,12 @@ func TestSourcePreference(t *testing.T) {
 			"/sys/class/drm/card0/device/mem_info_vram_used":  "536870912",
 		},
 	).probe(Device{})
-	if r.Backend != "vulkan" || r.Name != "" || r.VRAMTotalMB != 2048 || r.VRAMFreeMB != 1536 {
-		t.Errorf("probe = %+v, want sysfs second (vulkan, no name, its own vram)", r)
+	if r.Backend != "vulkan" || r.Name != "" || r.VRAMTotalMB != 2048 ||
+		r.VRAMFreeMB != 1536 {
+		t.Errorf(
+			"probe = %+v, want sysfs second (vulkan, no name, its own vram)",
+			r,
+		)
 	}
 
 	// Without either, vulkaninfo labels the name; VRAM stays zero.
@@ -194,7 +229,8 @@ func TestSourcePreference(t *testing.T) {
 // read, and whole-system free RAM is never sent.
 func TestDarwinUnifiedNeverGuesses(t *testing.T) {
 	cmds := map[string]string{
-		"system_profiler SPDisplaysDataType -json": `{"SPDisplaysDataType":[{"_items":[{"sppci_model":"Apple M2 Max"}]}]}`,
+		"system_profiler SPDisplaysDataType -json": `{"SPDisplaysDataType":[` +
+			`{"_items":[{"sppci_model":"Apple M2 Max"}]}]}`,
 	}
 	p := newProbe(fakeSources("darwin", cmds, nil))
 	r := p.probe(Device{})
@@ -205,7 +241,11 @@ func TestDarwinUnifiedNeverGuesses(t *testing.T) {
 		t.Errorf("label = %+v, want the profiler's device over metal", r)
 	}
 	if r.VRAMTotalMB != 0 || r.VRAMFreeMB != 0 {
-		t.Errorf("vram = %d/%d, want 0/0 — the wired limit is not readable", r.VRAMTotalMB, r.VRAMFreeMB)
+		t.Errorf(
+			"vram = %d/%d, want 0/0 — the wired limit is not readable",
+			r.VRAMTotalMB,
+			r.VRAMFreeMB,
+		)
 	}
 }
 
@@ -216,7 +256,10 @@ func TestDarwinWithoutProfilerStillUnified(t *testing.T) {
 	p := newProbe(fakeSources("darwin", nil, nil))
 	r := p.probe(Device{})
 	if r.MemoryModel != protocol.MemoryModelUnified {
-		t.Errorf("memory model = %q, want unified from platform shape", r.MemoryModel)
+		t.Errorf(
+			"memory model = %q, want unified from platform shape",
+			r.MemoryModel,
+		)
 	}
 	if r.Backend != "cpu" {
 		t.Errorf("backend = %q, want cpu with no device found", r.Backend)
@@ -229,14 +272,20 @@ func TestDarwinWithoutProfilerStillUnified(t *testing.T) {
 // silicon the engine did not claim; the dev-only shape). The
 // memory model stays the platform's.
 func TestEngineDeviceOverridesLabel(t *testing.T) {
-	cmds := map[string]string{nvidiaQuery: "NVIDIA GeForce RTX 4090, 24564, 4100"}
+	cmds := map[string]string{
+		nvidiaQuery: "NVIDIA GeForce RTX 4090, 24564, 4100",
+	}
 	p := newProbe(fakeSources("linux", cmds, nil))
 	r := p.probe(Device{Name: "cpu", Backend: "cpu"})
 	if r.Name != "cpu" || r.Backend != "cpu" {
 		t.Errorf("label = %+v, want the engine's cpu device", r)
 	}
 	if r.VRAMTotalMB != 0 || r.VRAMFreeMB != 0 {
-		t.Errorf("vram = %d/%d, want 0/0 — the OS's numbers describe other hardware", r.VRAMTotalMB, r.VRAMFreeMB)
+		t.Errorf(
+			"vram = %d/%d, want 0/0 — the OS's numbers describe other hardware",
+			r.VRAMTotalMB,
+			r.VRAMFreeMB,
+		)
 	}
 	if r.MemoryModel != protocol.MemoryModelDiscrete {
 		t.Errorf("memory model = %q, want the platform's", r.MemoryModel)
@@ -248,7 +297,8 @@ func TestEngineDeviceOverridesLabel(t *testing.T) {
 func TestEngineDeviceOnDarwinKeepsUnified(t *testing.T) {
 	p := newProbe(fakeSources("darwin", nil, nil))
 	r := p.probe(Device{Name: "cpu", Backend: "cpu"})
-	if r.MemoryModel != protocol.MemoryModelUnified || r.Name != "cpu" || r.Backend != "cpu" {
+	if r.MemoryModel != protocol.MemoryModelUnified || r.Name != "cpu" ||
+		r.Backend != "cpu" {
 		t.Errorf("probe = %+v, want unified with the engine's device", r)
 	}
 }

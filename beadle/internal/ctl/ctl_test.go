@@ -34,7 +34,12 @@ func TestPauseResumeRoundTrip(t *testing.T) {
 		switch req.Cmd {
 		case "pause":
 			paused = true
-			return ctl.Response{OK: true, State: "paused", Kind: "manual", Reason: "beadle pause requested"}
+			return ctl.Response{
+				OK:     true,
+				State:  "paused",
+				Kind:   "manual",
+				Reason: "beadle pause requested",
+			}
 		case "resume":
 			paused = false
 			return ctl.Response{OK: true, State: "active"}
@@ -111,8 +116,13 @@ func TestStaleSocketRemovedOnListen(t *testing.T) {
 	ln.(*net.UnixListener).SetUnlinkOnClose(false)
 	ln.Close()
 
-	srv, err := ctl.Listen(path, slog.New(slog.DiscardHandler),
-		func(ctl.Request) ctl.Response { return ctl.Response{OK: true, State: "active"} })
+	srv, err := ctl.Listen(
+		path,
+		slog.New(slog.DiscardHandler),
+		func(ctl.Request) ctl.Response {
+			return ctl.Response{OK: true, State: "active"}
+		},
+	)
 	if err != nil {
 		t.Fatalf("listen over stale socket: %v", err)
 	}
@@ -131,7 +141,10 @@ func TestStaleSocketRemovedOnListen(t *testing.T) {
 // a socket something answers means a daemon owns it — the second
 // one refuses to start, not silently steals the path.
 func TestListenRefusesLiveDaemon(t *testing.T) {
-	path := startCtl(t, func(ctl.Request) ctl.Response { return ctl.Response{OK: true} })
+	path := startCtl(
+		t,
+		func(ctl.Request) ctl.Response { return ctl.Response{OK: true} },
+	)
 	_, err := ctl.Listen(path, slog.New(slog.DiscardHandler),
 		func(ctl.Request) ctl.Response { return ctl.Response{OK: true} })
 	if err == nil {
@@ -171,7 +184,9 @@ func TestListenRefusesNonSocket(t *testing.T) {
 // side's ExchangeTimeout.
 func TestSlowEffectsStillAnswer(t *testing.T) {
 	path := startCtl(t, func(ctl.Request) ctl.Response {
-		time.Sleep(3 * time.Second) // past ExchangeTimeout, under ResponseTimeout
+		time.Sleep(
+			3 * time.Second,
+		) // past ExchangeTimeout, under ResponseTimeout
 		return ctl.Response{OK: true, State: "paused", Kind: "manual"}
 	})
 	resp, err := ctl.Call(path, "pause")
@@ -187,8 +202,13 @@ func TestSlowEffectsStillAnswer(t *testing.T) {
 // command is a no-daemon error, not a wedged socket.
 func TestCloseStopsServing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "beadle.sock")
-	srv, err := ctl.Listen(path, slog.New(slog.DiscardHandler),
-		func(ctl.Request) ctl.Response { return ctl.Response{OK: true, State: "active"} })
+	srv, err := ctl.Listen(
+		path,
+		slog.New(slog.DiscardHandler),
+		func(ctl.Request) ctl.Response {
+			return ctl.Response{OK: true, State: "active"}
+		},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

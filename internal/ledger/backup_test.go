@@ -88,7 +88,12 @@ func TestSnapshotIsConsistentUnderLiveWrites(t *testing.T) {
 	zeroSum(t, copied)
 	n := snapshotEntryCount(t, copied)
 	if n < before || n > after {
-		t.Fatalf("snapshot holds %d entries, want between %d and %d", n, before, after)
+		t.Fatalf(
+			"snapshot holds %d entries, want between %d and %d",
+			n,
+			before,
+			after,
+		)
 	}
 }
 
@@ -123,7 +128,10 @@ func TestSnapshotNamesOrderChronologically(t *testing.T) {
 		t.Fatalf("Snapshot #2: %v", err)
 	}
 	if first == second {
-		t.Fatalf("two snapshots share a path %s — timestamps must distinguish them", first)
+		t.Fatalf(
+			"two snapshots share a path %s — timestamps must distinguish them",
+			first,
+		)
 	}
 	if strings.Compare(filepath.Base(first), filepath.Base(second)) >= 0 {
 		t.Fatalf("names %s then %s do not order chronologically", first, second)
@@ -161,7 +169,13 @@ func TestRestoreRebuildsTheLedger(t *testing.T) {
 		t.Fatalf("SetFloor: %v", err)
 	}
 	for i := 0; i < 5; i++ {
-		if _, err := s.Append(ledger.Entry{Debit: "dev", Credit: "alice", Groats: int64(i + 1), Kind: "spend", Job: "j" + string(rune('a'+i))}); err != nil {
+		if _, err := s.Append(ledger.Entry{
+			Debit:  "dev",
+			Credit: "alice",
+			Groats: int64(i + 1),
+			Kind:   "spend",
+			Job:    "j" + string(rune('a'+i)),
+		}); err != nil {
 			t.Fatalf("Append #%d: %v", i, err)
 		}
 	}
@@ -204,7 +218,11 @@ func TestRestoreRebuildsTheLedger(t *testing.T) {
 		t.Fatalf("Entries restored: %v", err)
 	}
 	if len(gotEntries) != len(wantEntries) {
-		t.Fatalf("restored holds %d entries, want %d", len(gotEntries), len(wantEntries))
+		t.Fatalf(
+			"restored holds %d entries, want %d",
+			len(gotEntries),
+			len(wantEntries),
+		)
 	}
 	for i, e := range gotEntries {
 		if e.ID != wantEntries[i].ID || e.Debit != wantEntries[i].Debit ||
@@ -215,11 +233,22 @@ func TestRestoreRebuildsTheLedger(t *testing.T) {
 	// The restore kept writing possible: an append on the restored
 	// store lands and replays — a restored ledger is a working
 	// ledger, not a museum piece.
-	if _, err := r.Append(ledger.Entry{Debit: "dev", Credit: "alice", Groats: 99, Kind: "spend", Job: "post-restore"}); err != nil {
+	if _, err := r.Append(ledger.Entry{
+		Debit:  "dev",
+		Credit: "alice",
+		Groats: 99,
+		Kind:   "spend",
+		Job:    "post-restore",
+	}); err != nil {
 		t.Fatalf("Append on restored store: %v", err)
 	}
 	if bal, err := r.Balance("dev"); err != nil || bal != wantBals["dev"]-99 {
-		t.Fatalf("Balance after post-restore append = %d, %v; want %d", bal, err, wantBals["dev"]-99)
+		t.Fatalf(
+			"Balance after post-restore append = %d, %v; want %d",
+			bal,
+			err,
+			wantBals["dev"]-99,
+		)
 	}
 }
 
@@ -234,7 +263,10 @@ func TestRestoreRefusals(t *testing.T) {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	if err := ledger.Restore(filepath.Join(dir, "absent.db"), filepath.Join(dir, "x.db")); err == nil {
+	if err := ledger.Restore(
+		filepath.Join(dir, "absent.db"),
+		filepath.Join(dir, "x.db"),
+	); err == nil {
 		t.Fatal("Restore from an absent snapshot succeeded; want a refusal")
 	}
 	existing := filepath.Join(dir, "already-there.db")
@@ -242,10 +274,14 @@ func TestRestoreRefusals(t *testing.T) {
 		t.Fatalf("seed dest: %v", err)
 	}
 	if err := ledger.Restore(snap, existing); err == nil {
-		t.Fatal("Restore over an existing destination succeeded; want a refusal")
+		t.Fatal(
+			"Restore over an existing destination succeeded; want a refusal",
+		)
 	}
 	if err := ledger.Restore(snap, snap); err == nil {
-		t.Fatal("Restore with the snapshot as its own destination succeeded; want a refusal")
+		t.Fatal(
+			"Restore with the snapshot as its own destination succeeded; want a refusal",
+		)
 	}
 	if err := ledger.Restore(snap, ""); err == nil {
 		t.Fatal("Restore to an empty destination succeeded; want a refusal")
@@ -259,7 +295,11 @@ func TestRestoreRefusals(t *testing.T) {
 func TestRestoreRefusesANonLedgerFile(t *testing.T) {
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "fake.db")
-	if err := os.WriteFile(fake, []byte("this is not a database"), 0o600); err != nil {
+	if err := os.WriteFile(
+		fake,
+		[]byte("this is not a database"),
+		0o600,
+	); err != nil {
 		t.Fatalf("seed fake: %v", err)
 	}
 	dest := filepath.Join(dir, "dest.db")
@@ -291,7 +331,11 @@ func TestPruneSnapshots(t *testing.T) {
 	}
 	for _, gone := range snaps[:1] {
 		if _, err := os.Stat(gone); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("the oldest snapshot %s survived a keep=2 prune: %v", gone, err)
+			t.Fatalf(
+				"the oldest snapshot %s survived a keep=2 prune: %v",
+				gone,
+				err,
+			)
 		}
 	}
 	for _, kept := range snaps[1:] {
@@ -321,7 +365,10 @@ func TestPruneSnapshots(t *testing.T) {
 	}
 	entries, _ = os.ReadDir(dir)
 	if len(entries) != 1 {
-		t.Fatalf("keep=1 prune left %d files, want 1 — the newest", len(entries))
+		t.Fatalf(
+			"keep=1 prune left %d files, want 1 — the newest",
+			len(entries),
+		)
 	}
 
 	if err := ledger.PruneSnapshots(dir, 0); err == nil {

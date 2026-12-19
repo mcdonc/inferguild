@@ -110,12 +110,22 @@ func startStatusStack(t *testing.T) *statusStack {
 		}
 		return member, true
 	}
-	billing := &relay.Billing{RateDefault: 1, FloorDefault: -100, MaxTokens: 2048}
+	billing := &relay.Billing{
+		RateDefault:  1,
+		FloorDefault: -100,
+		MaxTokens:    2048,
+	}
 	billing.Catalog = cl.Rates
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: idm,
 		Billing: billing, Identify: identify, Log: log})
 
-	acct := &account.Surface{Keys: keys, Nodes: idm, Ledger: led, Hub: h, FloorDefault: -100}
+	acct := &account.Surface{
+		Keys:         keys,
+		Nodes:        idm,
+		Ledger:       led,
+		Hub:          h,
+		FloorDefault: -100,
+	}
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mux.Handle("/v1/chat/completions", r.Handler())
@@ -138,9 +148,11 @@ func startStatusStack(t *testing.T) *statusStack {
 
 	auth := pause.New(log)
 	sup := engine.New(engine.Config{
-		Identity:       e2eIdentity,
-		URL:            engSrv.URL,
-		Models:         []engine.ModelSpec{{ID: stModel, Parallel: 2, Source: cl.Weights}},
+		Identity: e2eIdentity,
+		URL:      engSrv.URL,
+		Models: []engine.ModelSpec{
+			{ID: stModel, Parallel: 2, Source: cl.Weights},
+		},
 		GPUProbe:       gpu.OS,
 		Verifier:       cl.Store,
 		HealthInterval: 10 * time.Millisecond,
@@ -211,7 +223,12 @@ func startStatusStack(t *testing.T) *statusStack {
 }
 
 // statusPoll waits for cond to hold, failing the test on deadline.
-func statusPoll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
+func statusPoll(
+	t *testing.T,
+	what string,
+	deadline time.Duration,
+	cond func() bool,
+) {
 	t.Helper()
 	end := time.Now().Add(deadline)
 	for time.Now().Before(end) {
@@ -237,8 +254,16 @@ func runStatusCapture(args []string) (int, string) {
 // OpenAI surface, the model routed to the stack's node.
 func (s *statusStack) postChat(t *testing.T) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodPost, s.srv.URL+"/v1/chat/completions",
-		strings.NewReader(fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"hello guild"}]}`, stModel)))
+	req, err := http.NewRequest(
+		http.MethodPost,
+		s.srv.URL+"/v1/chat/completions",
+		strings.NewReader(
+			fmt.Sprintf(
+				`{"model":%q,"messages":[{"role":"user","content":"hello guild"}]}`,
+				stModel,
+			),
+		),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,32 +305,53 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 	// (two credit legs — one job's groat leaves no room below zero
 	// for the below-floor state later in the flow).
 	s.postChat(t)
-	statusPoll(t, "the first spend entry in the journal", 5*time.Second, func() bool {
-		bal, err := s.led.Balance(stSpender)
-		return err == nil && bal < 0
-	})
+	statusPoll(
+		t,
+		"the first spend entry in the journal",
+		5*time.Second,
+		func() bool {
+			bal, err := s.led.Balance(stSpender)
+			return err == nil && bal < 0
+		},
+	)
 	s.postChat(t)
-	statusPoll(t, "the second spend entry in the journal", 5*time.Second, func() bool {
-		e := earnedBy(t, s.led, stEarner)
-		return e >= 2
-	})
+	statusPoll(
+		t,
+		"the second spend entry in the journal",
+		5*time.Second,
+		func() bool {
+			e := earnedBy(t, s.led, stEarner)
+			return e >= 2
+		},
+	)
 	replay, err := s.led.ReplayBalances()
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
 	wantEarn := earnedBy(t, s.led, stEarner)
 	if wantEarn <= 0 {
-		t.Fatalf("earner's credit legs sum to %d — the job must credit, not void", wantEarn)
+		t.Fatalf(
+			"earner's credit legs sum to %d — the job must credit, not void",
+			wantEarn,
+		)
 	}
 	if replay[stEarner] != wantEarn {
-		t.Fatalf("earner balance %d, want its earnings %d (no other entries exist)",
-			replay[stEarner], wantEarn)
+		t.Fatalf(
+			"earner balance %d, want its earnings %d (no other entries exist)",
+			replay[stEarner],
+			wantEarn,
+		)
 	}
 
 	// The tokens file the CLI reads in manual mode: the entry-object
 	// shape the guildhall itself writes.
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
-	body := fmt.Sprintf(`{%q: {"token": %q, "member": %q}}`, stNodeID, stToken, stEarner)
+	body := fmt.Sprintf(
+		`{%q: {"token": %q, "member": %q}}`,
+		stNodeID,
+		stToken,
+		stEarner,
+	)
 	if err := os.WriteFile(tokensPath, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -334,28 +380,34 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 		// The daemon's word (the control socket) and the
 		// guildhall's word (the registry's last advertisement)
 		// must say the same thing — one derivation, two skins.
-		statusPoll(t, "control-socket state to agree with the registry", 5*time.Second, func() bool {
-			resp, err := ctl.Call(s.sock, "status")
-			if err != nil || !resp.OK {
-				return false
-			}
-			n, ok := s.hub.Get(stNodeID)
-			if !ok || n.Capacity == nil {
-				return false
-			}
-			if resp.State != n.State || resp.QueueDepth != n.Capacity.Queue.Depth {
-				return false
-			}
-			if len(resp.Models) != len(n.Capacity.Models) {
-				return false
-			}
-			for i, m := range n.Capacity.Models {
-				if resp.Models[i] != m.ID {
+		statusPoll(
+			t,
+			"control-socket state to agree with the registry",
+			5*time.Second,
+			func() bool {
+				resp, err := ctl.Call(s.sock, "status")
+				if err != nil || !resp.OK {
 					return false
 				}
-			}
-			return true
-		})
+				n, ok := s.hub.Get(stNodeID)
+				if !ok || n.Capacity == nil {
+					return false
+				}
+				if resp.State != n.State ||
+					resp.QueueDepth != n.Capacity.Queue.Depth {
+					return false
+				}
+				if len(resp.Models) != len(n.Capacity.Models) {
+					return false
+				}
+				for i, m := range n.Capacity.Models {
+					if resp.Models[i] != m.ID {
+						return false
+					}
+				}
+				return true
+			},
+		)
 		code, report := runStatusCapture([]string{
 			"-guildhall", s.srv.URL, "-control", s.sock,
 			"-node", stNodeID, "-tokens", tokensPath,
@@ -402,7 +454,11 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 			"-node", stNodeID, "-tokens", tokensPath,
 		})
 		if code != 0 {
-			t.Fatalf("exit %d, want 0 — a below-floor member is a fact, not a failure:\n%s", code, report)
+			t.Fatalf(
+				"exit %d, want 0 — a below-floor member is a fact, not a failure:\n%s",
+				code,
+				report,
+			)
 		}
 		for _, want := range []string{
 			fmt.Sprintf("balance:  %d groats", bal),
@@ -452,7 +508,12 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 func TestRunStatusExitCodes(t *testing.T) {
 	s := startStatusStack(t)
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
-	body := fmt.Sprintf(`{%q: {"token": %q, "member": %q}}`, stNodeID, stToken, stEarner)
+	body := fmt.Sprintf(
+		`{%q: {"token": %q, "member": %q}}`,
+		stNodeID,
+		stToken,
+		stEarner,
+	)
 	if err := os.WriteFile(tokensPath, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -502,8 +563,13 @@ func TestRunStatusExitCodes(t *testing.T) {
 		// The name stays short on purpose — it becomes the control
 		// socket's path, and Unix socket paths are bounded.
 		dir := t.TempDir()
-		fake, err := ctl.Listen(filepath.Join(dir, "beadle.sock"), nil,
-			func(ctl.Request) ctl.Response { return ctl.Response{OK: true, State: protocol.NodeStateActive} })
+		fake, err := ctl.Listen(
+			filepath.Join(dir, "beadle.sock"),
+			nil,
+			func(ctl.Request) ctl.Response {
+				return ctl.Response{OK: true, State: protocol.NodeStateActive}
+			},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -513,7 +579,11 @@ func TestRunStatusExitCodes(t *testing.T) {
 			"-state", dir,
 		})
 		if code != 0 {
-			t.Fatalf("exit %d, want 0 — the serving half answers:\n%s", code, report)
+			t.Fatalf(
+				"exit %d, want 0 — the serving half answers:\n%s",
+				code,
+				report,
+			)
 		}
 		if !strings.Contains(report, "serving:") {
 			t.Errorf("no serving block:\n%s", report)

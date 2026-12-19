@@ -23,13 +23,19 @@ func testJobStart(jobID string) *protocol.JobStart {
 		Model: "m-q4",
 		Tier:  "open",
 		Request: protocol.ChatRequest{
-			Messages: []protocol.ChatMessage{{Role: "user", Content: []byte(`"hello"`)}},
+			Messages: []protocol.ChatMessage{
+				{Role: "user", Content: []byte(`"hello"`)},
+			},
 		},
 	}
 }
 
 // connectNode dials, handshakes, and returns the ready client.
-func connectNode(t *testing.T, srv *httptest.Server, nodeID string) *testClient {
+func connectNode(
+	t *testing.T,
+	srv *httptest.Server,
+	nodeID string,
+) *testClient {
 	t.Helper()
 	c := dialNode(t, srv, true)
 	c.send(t, testHello(nodeID, testToken))
@@ -67,7 +73,10 @@ func TestSendDeliversToLiveSession(t *testing.T) {
 func TestSendToNodeWithoutSession(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 
-	if err := h.Send("n_nope", testJobStart("j_1")); !errors.Is(err, hub.ErrNodeOffline) {
+	if err := h.Send("n_nope", testJobStart("j_1")); !errors.Is(
+		err,
+		hub.ErrNodeOffline,
+	) {
 		t.Fatalf("unknown node: want ErrNodeOffline, got %v", err)
 	}
 
@@ -77,7 +86,10 @@ func TestSendToNodeWithoutSession(t *testing.T) {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected
 	})
-	if err := h.Send(testNodeID, testJobStart("j_1")); !errors.Is(err, hub.ErrNodeOffline) {
+	if err := h.Send(testNodeID, testJobStart("j_1")); !errors.Is(
+		err,
+		hub.ErrNodeOffline,
+	) {
 		t.Fatalf("disconnected node: want ErrNodeOffline, got %v", err)
 	}
 }
@@ -142,8 +154,11 @@ func TestOnFrameReceivesUnhandledFrames(t *testing.T) {
 	})
 	rec.waitForFrame(t, testNodeID+":hello")
 	if got := len(rec.recorded()); got != 1 {
-		t.Fatalf("want exactly the delta recorded (capacity is the hub's own), got %d: %v",
-			got, rec.recorded())
+		t.Fatalf(
+			"want exactly the delta recorded (capacity is the hub's own), got %d: %v",
+			got,
+			rec.recorded(),
+		)
 	}
 	_ = h
 }
@@ -211,7 +226,11 @@ func TestOnNodeDownFiresOnDisconnect(t *testing.T) {
 	})
 	c := connectNode(t, srv, testNodeID)
 	c.close()
-	waitFor(t, 2*time.Second, func() bool { return down.count(testNodeID) == 1 })
+	waitFor(
+		t,
+		2*time.Second,
+		func() bool { return down.count(testNodeID) == 1 },
+	)
 
 	// A second disconnect does not double-fire: one session, one call.
 	waitFor(t, 2*time.Second, func() bool {
@@ -237,13 +256,18 @@ func TestOnNodeDownFiresOnReplacement(t *testing.T) {
 
 	c2 := connectNode(t, srv, testNodeID) // duplicate dial: replaces c1
 	c2.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, 2*time.Second, func() bool { return down.count(testNodeID) == 1 })
+	waitFor(
+		t,
+		2*time.Second,
+		func() bool { return down.count(testNodeID) == 1 },
+	)
 
 	// The node stays online through the swap — the replaced session's
 	// end is a notification, not a registry transition.
 	waitFor(t, 2*time.Second, func() bool {
 		n, ok := nodeState(t, h, testNodeID)
-		return ok && n.Connected && n.State == protocol.NodeStateActive && n.Capacity != nil
+		return ok && n.Connected && n.State == protocol.NodeStateActive &&
+			n.Capacity != nil
 	})
 }
 
@@ -267,7 +291,11 @@ func TestAttachRewiresHandlers(t *testing.T) {
 	})
 	rec.waitForFrame(t, testNodeID+":after attach")
 	c.close()
-	waitFor(t, 2*time.Second, func() bool { return down.count(testNodeID) == 1 })
+	waitFor(
+		t,
+		2*time.Second,
+		func() bool { return down.count(testNodeID) == 1 },
+	)
 }
 
 // TestOnFrameNilIsPlainIgnore pins the default: no callback, no

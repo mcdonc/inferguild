@@ -69,16 +69,36 @@ func TestAttachedContainers(t *testing.T) {
 		{
 			Format: "safetensors",
 			Files: []protocol.ModelFile{
-				{Name: "model.safetensors.index.json", SHA256: strings.Repeat("11", 32), Bytes: 1024},
-				{Name: "model-00001-of-00002.safetensors", SHA256: strings.Repeat("22", 32), Bytes: 4 << 30},
-				{Name: "model-00002-of-00002.safetensors", SHA256: strings.Repeat("33", 32), Bytes: 3 << 30},
+				{
+					Name:   "model.safetensors.index.json",
+					SHA256: strings.Repeat("11", 32),
+					Bytes:  1024,
+				},
+				{
+					Name:   "model-00001-of-00002.safetensors",
+					SHA256: strings.Repeat("22", 32),
+					Bytes:  4 << 30,
+				},
+				{
+					Name:   "model-00002-of-00002.safetensors",
+					SHA256: strings.Repeat("33", 32),
+					Bytes:  3 << 30,
+				},
 			},
 		},
 		{Format: "rad", Files: []protocol.ModelFile{
-			{Name: "mock-8b-q4.rad", SHA256: strings.Repeat("44", 32), Bytes: 5 << 30},
+			{
+				Name:   "mock-8b-q4.rad",
+				SHA256: strings.Repeat("44", 32),
+				Bytes:  5 << 30,
+			},
 		}},
 		{Format: "gguf", Files: []protocol.ModelFile{
-			{Name: "mock-8b-q4-q8.gguf", SHA256: strings.Repeat("55", 32), Bytes: 9 << 30},
+			{
+				Name:   "mock-8b-q4-q8.gguf",
+				SHA256: strings.Repeat("55", 32),
+				Bytes:  9 << 30,
+			},
 		}},
 	}
 	if err := catalog.Validate(doc); err != nil {
@@ -99,17 +119,29 @@ func TestAttachedContainers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, err := catalog.LoadPublicKey(writeTemp(t, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})))
+	pub, err := catalog.LoadPublicKey(
+		writeTemp(
+			t,
+			pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}),
+		),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Catalog.Models[0].ID != "mock-8b-q4" || len(s.Catalog.Models[0].Artifacts) != 3 {
-		t.Fatalf("the signed catalog lost the attached containers: %+v", s.Catalog.Models[0])
+	if s.Catalog.Models[0].ID != "mock-8b-q4" ||
+		len(s.Catalog.Models[0].Artifacts) != 3 {
+		t.Fatalf(
+			"the signed catalog lost the attached containers: %+v",
+			s.Catalog.Models[0],
+		)
 	}
 	tampered := s.Catalog.Models[0].Artifacts[1].Files[0].SHA256
 	s.Catalog.Models[0].Artifacts[1].Files[0].SHA256 = strings.Repeat("ff", 32)
 	if err := catalog.Verify(s, pub); err == nil {
-		t.Fatal("a tampered .rad hash verified — the signature does not cover the attached containers")
+		t.Fatal(
+			"a tampered .rad hash verified — the signature does not cover the " +
+				"attached containers",
+		)
 	}
 	s.Catalog.Models[0].Artifacts[1].Files[0].SHA256 = tampered
 	if err := catalog.Verify(s, pub); err != nil {
@@ -128,7 +160,11 @@ func genKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 }
 
 // signFixture signs fixtureDoc's shape at version.
-func signFixture(t *testing.T, version int, key ed25519.PrivateKey) catalog.Signed {
+func signFixture(
+	t *testing.T,
+	version int,
+	key ed25519.PrivateKey,
+) catalog.Signed {
 	t.Helper()
 	s, err := catalog.Sign(fixtureDoc(version), key)
 	if err != nil {
@@ -147,7 +183,11 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 		t.Fatalf("signed version = %d, want 14", s.Version)
 	}
 	if !strings.HasPrefix(s.Signature, catalog.SigPrefix) {
-		t.Fatalf("signature %q is not %s-prefixed (§4's wire shape)", s.Signature, catalog.SigPrefix)
+		t.Fatalf(
+			"signature %q is not %s-prefixed (§4's wire shape)",
+			s.Signature,
+			catalog.SigPrefix,
+		)
 	}
 	if len(s.Catalog.Models) != 1 || s.Catalog.Models[0].ID != "mock-8b-q4" {
 		t.Fatalf("signed catalog = %+v", s.Catalog.Models)
@@ -168,7 +208,9 @@ func TestTamperedCatalogFails(t *testing.T) {
 	tamperedPrice := s
 	tamperedPrice.Catalog.Models[0].Price.OutPer1k = 99
 	if err := catalog.Verify(tamperedPrice, pub); err == nil {
-		t.Fatal("a tampered price verified — the signature covers the body's bytes")
+		t.Fatal(
+			"a tampered price verified — the signature covers the body's bytes",
+		)
 	}
 
 	// A tampered file hash.
@@ -193,7 +235,11 @@ func TestTamperedCatalogFails(t *testing.T) {
 	}
 
 	// Malformed signatures.
-	for _, bad := range []string{"not-a-sig", catalog.SigPrefix + "!!!", catalog.SigPrefix + "AAAA"} {
+	for _, bad := range []string{
+		"not-a-sig",
+		catalog.SigPrefix + "!!!",
+		catalog.SigPrefix + "AAAA",
+	} {
 		malformed := s
 		malformed.Signature = bad
 		if err := catalog.Verify(malformed, pub); err == nil {
@@ -220,7 +266,10 @@ func TestSignRejectsInvalidDocuments(t *testing.T) {
 	}
 	// A key of the wrong size is refused too, not panic-level
 	// trust in the caller.
-	if _, err := catalog.Sign(fixtureDoc(1), ed25519.PrivateKey(make([]byte, 8))); err == nil {
+	if _, err := catalog.Sign(
+		fixtureDoc(1),
+		ed25519.PrivateKey(make([]byte, 8)),
+	); err == nil {
 		t.Fatal("a non-ed25519 key signed a catalog")
 	}
 }
@@ -233,22 +282,76 @@ func TestValidate(t *testing.T) {
 		mut  func(*catalog.Document)
 		want string
 	}{
-		{"version 0", func(d *catalog.Document) { d.Version = 0 }, "versioned from 1"},
+		{
+			"version 0",
+			func(d *catalog.Document) { d.Version = 0 },
+			"versioned from 1",
+		},
 		{"duplicate id", func(d *catalog.Document) {
 			d.Models = append(d.Models, d.Models[0])
 		}, "appears twice"},
-		{"empty id", func(d *catalog.Document) { d.Models[0].ID = "" }, "empty id"},
-		{"empty quant", func(d *catalog.Document) { d.Models[0].Quant = "" }, "empty quant"},
-		{"zero context", func(d *catalog.Document) { d.Models[0].Context = 0 }, "context"},
-		{"negative in price", func(d *catalog.Document) { d.Models[0].Price.InPer1k = -1 }, "negative price"},
-		{"unknown tier", func(d *catalog.Document) { d.Models[0].TierMin = "t6" }, "performance class"},
-		{"negative build floor", func(d *catalog.Document) { d.Models[0].EngineBuildMin = -1 }, "engine_build_min"},
-		{"no files", func(d *catalog.Document) { d.Models[0].Files = nil }, "no files"},
-		{"empty file name", func(d *catalog.Document) { d.Models[0].Files[0].Name = "" }, "empty file name"},
-		{"short file hash", func(d *catalog.Document) { d.Models[0].Files[0].SHA256 = "9f2c" }, "64 hex"},
-		{"non-hex file hash", func(d *catalog.Document) { d.Models[0].Files[0].SHA256 = strings.Repeat("zz", 32) }, "64 hex"},
-		{"zero file bytes", func(d *catalog.Document) { d.Models[0].Files[0].Bytes = 0 }, "a size"},
-		{"empty file url", func(d *catalog.Document) { d.Models[0].Files[0].URL = "" }, "no url"},
+		{
+			"empty id",
+			func(d *catalog.Document) { d.Models[0].ID = "" },
+			"empty id",
+		},
+		{
+			"empty quant",
+			func(d *catalog.Document) { d.Models[0].Quant = "" },
+			"empty quant",
+		},
+		{
+			"zero context",
+			func(d *catalog.Document) { d.Models[0].Context = 0 },
+			"context",
+		},
+		{
+			"negative in price",
+			func(d *catalog.Document) { d.Models[0].Price.InPer1k = -1 },
+			"negative price",
+		},
+		{
+			"unknown tier",
+			func(d *catalog.Document) { d.Models[0].TierMin = "t6" },
+			"performance class",
+		},
+		{
+			"negative build floor",
+			func(d *catalog.Document) { d.Models[0].EngineBuildMin = -1 },
+			"engine_build_min",
+		},
+		{
+			"no files",
+			func(d *catalog.Document) { d.Models[0].Files = nil },
+			"no files",
+		},
+		{
+			"empty file name",
+			func(d *catalog.Document) { d.Models[0].Files[0].Name = "" },
+			"empty file name",
+		},
+		{
+			"short file hash",
+			func(d *catalog.Document) { d.Models[0].Files[0].SHA256 = "9f2c" },
+			"64 hex",
+		},
+		{
+			"non-hex file hash",
+			func(d *catalog.Document) {
+				d.Models[0].Files[0].SHA256 = strings.Repeat("zz", 32)
+			},
+			"64 hex",
+		},
+		{
+			"zero file bytes",
+			func(d *catalog.Document) { d.Models[0].Files[0].Bytes = 0 },
+			"a size",
+		},
+		{
+			"empty file url",
+			func(d *catalog.Document) { d.Models[0].Files[0].URL = "" },
+			"no url",
+		},
 		{"unknown artifact format", func(d *catalog.Document) {
 			d.Models[0].Artifacts = badSet("onnx")
 		}, "gguf, rad, and safetensors"},
@@ -331,7 +434,8 @@ func TestLoad(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatalf("write broken catalog: %v", err)
 	}
-	if _, err := catalog.Load(path); err == nil || !strings.Contains(err.Error(), path) {
+	if _, err := catalog.Load(path); err == nil ||
+		!strings.Contains(err.Error(), path) {
 		t.Fatalf("broken file: err = %v, want one naming %s", err, path)
 	}
 
@@ -357,7 +461,9 @@ func TestKeyFileDiscipline(t *testing.T) {
 		t.Fatalf("write loose key: %v", err)
 	}
 	if _, err := catalog.LoadPrivateKey(path); err == nil {
-		t.Fatal("a group-readable key loaded — a bearer-grade secret is owner-only")
+		t.Fatal(
+			"a group-readable key loaded — a bearer-grade secret is owner-only",
+		)
 	}
 
 	// WriteFile does not chmod an existing file, so the tight key
@@ -366,7 +472,8 @@ func TestKeyFileDiscipline(t *testing.T) {
 	if err := os.WriteFile(path, pemBytes, 0o600); err != nil {
 		t.Fatalf("write tight key: %v", err)
 	}
-	if k, err := catalog.LoadPrivateKey(path); err != nil || len(k) != ed25519.PrivateKeySize {
+	if k, err := catalog.LoadPrivateKey(path); err != nil ||
+		len(k) != ed25519.PrivateKeySize {
 		t.Fatalf("owner-only key: %v, len %d", err, len(k))
 	}
 }
@@ -381,7 +488,8 @@ func TestKeyFileFormat(t *testing.T) {
 	if err := os.WriteFile(path, []byte("not a pem"), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := catalog.LoadPrivateKey(path); err == nil || !strings.Contains(err.Error(), path) {
+	if _, err := catalog.LoadPrivateKey(path); err == nil ||
+		!strings.Contains(err.Error(), path) {
 		t.Fatalf("non-PEM: err = %v, want one naming %s", err, path)
 	}
 }
@@ -403,7 +511,10 @@ func TestGenerateKey(t *testing.T) {
 		t.Fatalf("stat: %v", err)
 	}
 	if st.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("generated key is mode %04o — a bearer-grade secret is owner-only", st.Mode().Perm())
+		t.Fatalf(
+			"generated key is mode %04o — a bearer-grade secret is owner-only",
+			st.Mode().Perm(),
+		)
 	}
 
 	// The private half loads, and signs something the public half
@@ -431,7 +542,9 @@ func TestGenerateKey(t *testing.T) {
 
 	// A second run refuses to clobber the trust root.
 	if _, err := catalog.GenerateKey(path); err == nil {
-		t.Fatal("keygen overwrote an existing key — the guild key is the trust root")
+		t.Fatal(
+			"keygen overwrote an existing key — the guild key is the trust root",
+		)
 	}
 }
 
@@ -445,7 +558,8 @@ func challengeFixture() *protocol.ChallengeDispatch {
 	zero := 0.0
 	var templated protocol.ChatMessage
 	if err := json.Unmarshal(
-		[]byte(`{"role":"user","content":"profile <prompt> & more","x_template":"guild-v1"}`),
+		[]byte(`{"role":"user","content":"profile <prompt> & more",`+
+			`"x_template":"guild-v1"}`),
 		&templated); err != nil {
 		panic(err)
 	}
@@ -460,7 +574,9 @@ func challengeFixture() *protocol.ChallengeDispatch {
 			},
 			{
 				ID: "p2", Kind: protocol.ChallengeCanary,
-				Messages:  []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"canary prompt"`)}},
+				Messages: []protocol.ChatMessage{
+					{Role: "user", Content: json.RawMessage(`"canary prompt"`)},
+				},
 				MaxTokens: 8,
 			},
 		},
@@ -469,7 +585,11 @@ func challengeFixture() *protocol.ChallengeDispatch {
 
 // signChallenge signs the fixture set and stores the signature on
 // it, the guildhall's rotation-time shape.
-func signChallenge(t *testing.T, d *protocol.ChallengeDispatch, key ed25519.PrivateKey) {
+func signChallenge(
+	t *testing.T,
+	d *protocol.ChallengeDispatch,
+	key ed25519.PrivateKey,
+) {
 	t.Helper()
 	sig, err := catalog.SignChallenge(d, key)
 	if err != nil {
@@ -516,7 +636,9 @@ func TestChallengeSignatureFailures(t *testing.T) {
 	// A swapped prompt: the capture would vouch for a different one.
 	swapped := *d
 	swapped.Probes = append([]protocol.ChallengeProbe(nil), d.Probes...)
-	swapped.Probes[1].Messages = []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"different prompt"`)}}
+	swapped.Probes[1].Messages = []protocol.ChatMessage{
+		{Role: "user", Content: json.RawMessage(`"different prompt"`)},
+	}
 	if err := catalog.VerifyChallenge(&swapped, pub); err == nil {
 		t.Fatal("a swapped prompt verified — the signature covers the probes")
 	}
@@ -550,6 +672,9 @@ func TestSignChallengeRejectsBadSets(t *testing.T) {
 	d := challengeFixture()
 	d.Probes[0].Kind = "attention"
 	if _, err := catalog.SignChallenge(d, priv); err == nil {
-		t.Fatal("a bad set signed — the signature must never bless a dispatch the beadle refuses")
+		t.Fatal(
+			"a bad set signed — the signature must never bless a dispatch the " +
+				"beadle refuses",
+		)
 	}
 }

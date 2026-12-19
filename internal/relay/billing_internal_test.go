@@ -49,14 +49,23 @@ func TestPriceForServesTheRungsRate(t *testing.T) {
 		want        protocol.Price
 	}{
 		{"m-q4", protocol.AssuranceDeclared, protocol.Price{InPer1k: 1, OutPer1k: 2}},
-		{"m-q4", protocol.AssuranceChallengeVerified, protocol.Price{InPer1k: 3, OutPer1k: 6}},
-		{"m-q4", protocol.AssuranceHashVerified, protocol.Price{InPer1k: 1, OutPer1k: 2}},
+		{"m-q4", protocol.AssuranceChallengeVerified,
+			protocol.Price{InPer1k: 3, OutPer1k: 6}},
+		{"m-q4", protocol.AssuranceHashVerified,
+			protocol.Price{InPer1k: 1, OutPer1k: 2}},
 		{"m-q4", "", protocol.Price{InPer1k: 1, OutPer1k: 2}},
 		{"m-q4", "whatever", protocol.Price{InPer1k: 1, OutPer1k: 2}},
-		{"off-book", protocol.AssuranceChallengeVerified, protocol.Price{InPer1k: 7, OutPer1k: 7}},
+		{"off-book", protocol.AssuranceChallengeVerified,
+			protocol.Price{InPer1k: 7, OutPer1k: 7}},
 	} {
 		if got := b.priceFor(tc.model, tc.rung); got != tc.want {
-			t.Errorf("priceFor(%q, %q) = %+v, want %+v", tc.model, tc.rung, got, tc.want)
+			t.Errorf(
+				"priceFor(%q, %q) = %+v, want %+v",
+				tc.model,
+				tc.rung,
+				got,
+				tc.want,
+			)
 		}
 	}
 }
@@ -79,7 +88,10 @@ func TestWorstIsPerHalf(t *testing.T) {
 	// The estimate prices the worst case's out half.
 	req := protocol.ChatRequest{MaxTokens: intp(3000)}
 	if got := b.estimate("m-q4", req); got != 27 {
-		t.Fatalf("estimate = %d, want 27 (3,000 tokens at the worst out-per-K)", got)
+		t.Fatalf(
+			"estimate = %d, want 27 (3,000 tokens at the worst out-per-K)",
+			got,
+		)
 	}
 }
 
@@ -95,7 +107,11 @@ func TestCostAtTheRung(t *testing.T) {
 		},
 	}}
 	base := costP(b.priceFor("m-q4", protocol.AssuranceDeclared), 1000, 1000)
-	rung := costP(b.priceFor("m-q4", protocol.AssuranceChallengeVerified), 1000, 1000)
+	rung := costP(
+		b.priceFor("m-q4", protocol.AssuranceChallengeVerified),
+		1000,
+		1000,
+	)
 	if base != 3 { // (1000×1 + 1000×2) / 1000, rounded up once
 		t.Fatalf("base cost = %d, want 3", base)
 	}

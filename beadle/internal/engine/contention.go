@@ -178,7 +178,12 @@ const (
 // no verdict and leave no trace. The elapsed time of a collapse
 // verdict is left in b.lastElapsed for the report's reason string.
 // probeMu-held.
-func (s *Supervisor) probeMeasure(ctx context.Context, b *ttft, baseURL string, m ModelSpec) probeVerdict {
+func (s *Supervisor) probeMeasure(
+	ctx context.Context,
+	b *ttft,
+	baseURL string,
+	m ModelSpec,
+) probeVerdict {
 	elapsed, err := s.probeModel(ctx, baseURL, m)
 	timedOut := false
 	if err != nil {
@@ -244,7 +249,8 @@ func (s *Supervisor) syncProbeEpoch() {
 	s.recoverRun = 0
 	for _, b := range s.ttft {
 		b.warmup = true
-		b.warmupTimeouts = 0 // the one-absorbed-timeout allowance is per warm-up period
+		// the one-absorbed-timeout allowance is per warm-up period
+		b.warmupTimeouts = 0
 	}
 }
 
@@ -252,13 +258,22 @@ func (s *Supervisor) syncProbeEpoch() {
 // state: active reports contention (the authority pauses); a
 // paused reload attempt re-parks. A collapsed probe never folds
 // into the baseline. probeMu-held.
-func (s *Supervisor) reportCollapse(paused bool, model ModelSpec, b *ttft, elapsed time.Duration) {
+func (s *Supervisor) reportCollapse(
+	paused bool,
+	model ModelSpec,
+	b *ttft,
+	elapsed time.Duration,
+) {
 	s.recoverRun = 0
 	if !paused {
 		if s.cfg.OnContention != nil {
 			s.cfg.OnContention(fmt.Sprintf(
 				"%s: time-to-first-token %s vs %s baseline (%.1fx)",
-				model.ID, elapsed.Round(time.Millisecond), b.median().Round(time.Millisecond), s.cfg.ProbeCollapse))
+				model.ID,
+				elapsed.Round(time.Millisecond),
+				b.median().Round(time.Millisecond),
+				s.cfg.ProbeCollapse,
+			))
 		}
 		return
 	}
@@ -313,7 +328,10 @@ func (s *Supervisor) probeTarget() (baseURL string, model ModelSpec, ok bool) {
 			// candidate, so the round-robin spreads within the group
 			// as well as across endpoints.
 			if slots[m.ID] {
-				candidates = append(candidates, target{url: ep.baseURL, model: m})
+				candidates = append(
+					candidates,
+					target{url: ep.baseURL, model: m},
+				)
 				// The baseline set mirrors the live, verified serving
 				// set: an id that lost verification or left the config
 				// has its samples pruned below, so a re-verified return
@@ -352,13 +370,21 @@ func (s *Supervisor) probeTarget() (baseURL string, model ModelSpec, ok bool) {
 // accepted: an engine whose /slots breaks while generation still
 // works silences the probe — no verdict either way until /slots
 // answers again.)
-func (s *Supervisor) freeSlots(ctx context.Context, baseURL string) (int, error) {
+func (s *Supervisor) freeSlots(
+	ctx context.Context,
+	baseURL string,
+) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.RequestTimeout)
 	defer cancel()
 	var slots []struct {
 		IsProcessing bool `json:"is_processing"`
 	}
-	if err := s.getJSON(ctx, http.MethodGet, baseURL+"/slots", &slots); err != nil {
+	if err := s.getJSON(
+		ctx,
+		http.MethodGet,
+		baseURL+"/slots",
+		&slots,
+	); err != nil {
 		return -1, err
 	}
 	free := 0
@@ -448,13 +474,19 @@ func (s *Supervisor) parkReloadAttempt() {
 // benchmarkModel's shape (the response arrives whole with an exact
 // usage count; the clock is time.Now, because a probe measures real
 // time or it measures nothing), at the benchmark's minimum size.
-func (s *Supervisor) probeModel(ctx context.Context, baseURL string, m ModelSpec) (time.Duration, error) {
+func (s *Supervisor) probeModel(
+	ctx context.Context,
+	baseURL string,
+	m ModelSpec,
+) (time.Duration, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.ProbeTimeout)
 	defer cancel()
 
 	body, err := json.Marshal(map[string]any{
-		"model":      m.ID,
-		"messages":   []map[string]string{{"role": "user", "content": probePrompt}},
+		"model": m.ID,
+		"messages": []map[string]string{
+			{"role": "user", "content": probePrompt},
+		},
 		"max_tokens": probeTokens,
 		"stream":     false,
 	})
@@ -486,7 +518,10 @@ func (s *Supervisor) probeModel(ctx context.Context, baseURL string, m ModelSpec
 		return 0, fmt.Errorf("probe response: %w", err)
 	}
 	if out.Usage.CompletionTokens < 1 {
-		return 0, fmt.Errorf("engine reported %d completion tokens", out.Usage.CompletionTokens)
+		return 0, fmt.Errorf(
+			"engine reported %d completion tokens",
+			out.Usage.CompletionTokens,
+		)
 	}
 	return time.Since(start), nil
 }

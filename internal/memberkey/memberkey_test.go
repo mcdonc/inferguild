@@ -89,11 +89,17 @@ func TestFileNeverStoresPlaintext(t *testing.T) {
 		t.Fatalf("read file: %v", err)
 	}
 	if strings.Contains(string(b), key) {
-		t.Fatal("the keys file contains the plaintext key — the one thing it must never hold")
+		t.Fatal(
+			"the keys file contains the plaintext key — the one thing it must never " +
+				"hold",
+		)
 	}
 	sum := sha256.Sum256([]byte(key))
 	if !strings.Contains(string(b), hex.EncodeToString(sum[:])) {
-		t.Fatal("the keys file does not carry the key's hash — revocation and lookup would have nothing to match")
+		t.Fatal(
+			"the keys file does not carry the key's hash — revocation and lookup " +
+				"would have nothing to match",
+		)
 	}
 	// 0600: the members a hash names are private too.
 	if perm := mustMode(t, path).Perm(); perm != 0o600 {
@@ -137,7 +143,10 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 	}
 	// The server's next request fails — immediately, no restart.
 	if _, ok := srv.Lookup(key); ok {
-		t.Fatal("a revoked key still answered after a cross-handle revoke — something cached the allow")
+		t.Fatal(
+			"a revoked key still answered after a cross-handle revoke — something " +
+				"cached the allow",
+		)
 	}
 }
 
@@ -203,7 +212,9 @@ func TestFileFailsClosed(t *testing.T) {
 		t.Fatalf("corrupt: %v", err)
 	}
 	if _, ok := s.Lookup(key); ok {
-		t.Fatal("a corrupted keys file still authenticated — lookup must fail closed")
+		t.Fatal(
+			"a corrupted keys file still authenticated — lookup must fail closed",
+		)
 	}
 }
 
@@ -254,7 +265,14 @@ func TestBearer(t *testing.T) {
 		}
 		got, ok := memberkey.Bearer(r)
 		if ok != c.ok || (ok && got != c.want) {
-			t.Fatalf("Bearer(%q) = %q, %v; want %q, %v", c.auth, got, ok, c.want, c.ok)
+			t.Fatalf(
+				"Bearer(%q) = %q, %v; want %q, %v",
+				c.auth,
+				got,
+				ok,
+				c.want,
+				c.ok,
+			)
 		}
 	}
 }

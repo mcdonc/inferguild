@@ -25,7 +25,10 @@ var setCoreLimit = syscall.Setrlimit
 // gets a stderr line, not a refused start — a beadle that serves with
 // core dumps possible beats one that refuses to run.
 func limitCoreDumps() error {
-	if err := setCoreLimit(syscall.RLIMIT_CORE, &syscall.Rlimit{Cur: 0, Max: 0}); err != nil {
+	if err := setCoreLimit(
+		syscall.RLIMIT_CORE,
+		&syscall.Rlimit{Cur: 0, Max: 0},
+	); err != nil {
 		return err
 	}
 	return setDumpable()

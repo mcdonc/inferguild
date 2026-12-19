@@ -64,9 +64,14 @@ func (r *probeRecorder) counts() (int, int) {
 // baseline-learning precondition: the node is serving.
 func waitActive(t *testing.T, s *engine.Supervisor) {
 	t.Helper()
-	poll(t, "node active (baseline learning precondition)", 2*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	poll(
+		t,
+		"node active (baseline learning precondition)",
+		2*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		},
+	)
 }
 
 // TestProbeCollapseAutoPauses is the acceptance the issue pins: with
@@ -93,7 +98,11 @@ func TestProbeCollapseAutoPauses(t *testing.T) {
 		return n >= 1
 	})
 	if n, r := rec.counts(); r != 0 {
-		t.Fatalf("recovery reported while collapsed: contention=%d recovery=%d", n, r)
+		t.Fatalf(
+			"recovery reported while collapsed: contention=%d recovery=%d",
+			n,
+			r,
+		)
 	}
 }
 
@@ -156,7 +165,11 @@ func TestManualPauseParksProbe(t *testing.T) {
 	e.SetTokenDelay(3 * time.Millisecond)
 	time.Sleep(60 * time.Millisecond)
 	if n, r := rec.counts(); n != 0 || r != 0 {
-		t.Fatalf("manual pause did not park the probe: contention=%d recovery=%d", n, r)
+		t.Fatalf(
+			"manual pause did not park the probe: contention=%d recovery=%d",
+			n,
+			r,
+		)
 	}
 }
 
@@ -178,7 +191,10 @@ func TestPauseAdvertisementHoldsFacts(t *testing.T) {
 	})
 	c := s.Capacity()
 	if len(c.Models) != 1 || c.Models[0].ID != testModel {
-		t.Fatalf("paused URL-mode ad dropped the external engine's models: %+v", c.Models)
+		t.Fatalf(
+			"paused URL-mode ad dropped the external engine's models: %+v",
+			c.Models,
+		)
 	}
 	if len(c.Bench) != 0 {
 		t.Fatalf("paused ad kept a benchmark: %+v", c.Bench)
@@ -235,22 +251,24 @@ func TestProbeSkipsUnverifiedInGroup(t *testing.T) {
 		}
 	})
 	var unverified, verified atomic.Int64
-	counting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/chat/completions" {
-			var body struct {
-				Model string `json:"model"`
+	counting := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/chat/completions" {
+				var body struct {
+					Model string `json:"model"`
+				}
+				b, _ := io.ReadAll(r.Body)
+				r.Body = io.NopCloser(bytes.NewReader(b))
+				_ = json.Unmarshal(b, &body)
+				if body.Model == secondModel {
+					unverified.Add(1)
+				} else if body.Model == testModel {
+					verified.Add(1)
+				}
 			}
-			b, _ := io.ReadAll(r.Body)
-			r.Body = io.NopCloser(bytes.NewReader(b))
-			_ = json.Unmarshal(b, &body)
-			if body.Model == secondModel {
-				unverified.Add(1)
-			} else if body.Model == testModel {
-				verified.Add(1)
-			}
-		}
-		e.Handler().ServeHTTP(w, r)
-	}))
+			e.Handler().ServeHTTP(w, r)
+		}),
+	)
 	t.Cleanup(counting.Close)
 
 	cfg := probeConfig(counting.URL, nil)
@@ -258,7 +276,9 @@ func TestProbeSkipsUnverifiedInGroup(t *testing.T) {
 		{ID: secondModel, Parallel: 2}, // the group's first id: unverified
 		{ID: testModel, Parallel: 2},
 	}
-	cfg.Verifier = newStubVerifier(testModel) // the catalog vouches for one id only
+	cfg.Verifier = newStubVerifier(
+		testModel,
+	) // the catalog vouches for one id only
 	cfg.OnContention = func(string) {}
 	cfg.OnRecovery = func() {}
 	s := engine.New(cfg)
@@ -322,8 +342,10 @@ func TestManualPauseUpgradesAuto(t *testing.T) {
 
 	// The member's command, on top of the probe's pause.
 	s.Pause("beadle pause requested", false)
-	e.SetTokenDelay(3 * time.Millisecond) // the coast clears under a manual stop
-	time.Sleep(300 * time.Millisecond)    // readings that must not lift it
+	e.SetTokenDelay(
+		3 * time.Millisecond,
+	) // the coast clears under a manual stop
+	time.Sleep(300 * time.Millisecond) // readings that must not lift it
 	if _, r := rec.counts(); r != 0 {
 		t.Fatal("recovery fired under a manual pause upgraded from auto")
 	}
@@ -361,10 +383,15 @@ func TestProbeTimeoutIsCollapse(t *testing.T) {
 	// So heavy the probe cannot finish: every generation exceeds the
 	// probe's own budget.
 	e.SetTokenDelay(3 * time.Second)
-	poll(t, "contention reported from the timeout alone", 2*time.Second, func() bool {
-		n, _ := rec.counts()
-		return n >= 1
-	})
+	poll(
+		t,
+		"contention reported from the timeout alone",
+		2*time.Second,
+		func() bool {
+			n, _ := rec.counts()
+			return n >= 1
+		},
+	)
 }
 
 // TestEngineFlapDoesNotFalseRecover pins the review's false-recovery
@@ -411,10 +438,15 @@ func TestEngineFlapDoesNotFalseRecover(t *testing.T) {
 
 	// The real recovery still works after all that.
 	e.SetTokenDelay(3 * time.Millisecond)
-	poll(t, "recovery after the pace truly recovers", 2*time.Second, func() bool {
-		_, r := rec.counts()
-		return r >= 1
-	})
+	poll(
+		t,
+		"recovery after the pace truly recovers",
+		2*time.Second,
+		func() bool {
+			_, r := rec.counts()
+			return r >= 1
+		},
+	)
 }
 
 // TestPausedAdDropsInflightBench pins the review's third finding: a
@@ -473,15 +505,24 @@ func TestFreshSlotReadGatesProbe(t *testing.T) {
 	defer stop()
 
 	waitActive(t, s)
-	poll(t, "probe generating while slots are free", 2*time.Second, func() bool {
-		return e.Stats().Started >= 3
-	})
+	poll(
+		t,
+		"probe generating while slots are free",
+		2*time.Second,
+		func() bool {
+			return e.Stats().Started >= 3
+		},
+	)
 	e.SetSlotsBusy(2) // busy, while the cached answer still says free
 	time.Sleep(150 * time.Millisecond)
 	busy := e.Stats().Started
 	time.Sleep(150 * time.Millisecond)
 	if got := e.Stats().Started; got != busy {
-		t.Fatalf("probe generated onto a slot the fresh read says is busy: %d → %d", busy, got)
+		t.Fatalf(
+			"probe generated onto a slot the fresh read says is busy: %d → %d",
+			busy,
+			got,
+		)
 	}
 }
 
@@ -532,10 +573,15 @@ func TestWarmupTimeoutIsBounded(t *testing.T) {
 	// of reporting, so the verdict is asserted through the resumed
 	// state; the retry logic is the same code either way.)
 	s.Resume()
-	poll(t, "second contention once the warm-up retry is spent", 3*time.Second, func() bool {
-		n, _ := rec.counts()
-		return n >= 2
-	})
+	poll(
+		t,
+		"second contention once the warm-up retry is spent",
+		3*time.Second,
+		func() bool {
+			n, _ := rec.counts()
+			return n >= 2
+		},
+	)
 	if _, r := rec.counts(); r != 0 {
 		t.Fatal("recovery reported under timeout-level load")
 	}

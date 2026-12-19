@@ -94,7 +94,10 @@ func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
 	if err != nil {
 		return nil, err
 	}
-	signed, err := catalog.Sign(catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}}, priv)
+	signed, err := catalog.Sign(
+		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
+		priv,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("sign catalog: %w", err)
 	}
@@ -112,7 +115,11 @@ func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
 		return fail(err)
 	}
 	pubPath := filepath.Join(dir, "guild.pub")
-	if err := os.WriteFile(pubPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), 0o644); err != nil {
+	if err := os.WriteFile(
+		pubPath,
+		pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}),
+		0o644,
+	); err != nil {
 		return fail(err)
 	}
 	store, err := verify.New(verify.Config{
@@ -125,7 +132,11 @@ func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
 		return fail(fmt.Errorf("verify.New: %w", err))
 	}
 	passes := store.Passes()
-	if err := store.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err != nil {
+	if err := store.SetCatalog(
+		signed.Version,
+		signed.Catalog,
+		signed.Signature,
+	); err != nil {
 		return fail(fmt.Errorf("accept catalog: %w", err))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -134,7 +145,13 @@ func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
 		return fail(fmt.Errorf("the lane's catalog never verified"))
 	}
 	if digest, _, _, ok := store.Verified(modelID); !ok {
-		return fail(fmt.Errorf("the lane's catalog did not verify %s (digest %v)", modelID, digest))
+		return fail(
+			fmt.Errorf(
+				"the lane's catalog did not verify %s (digest %v)",
+				modelID,
+				digest,
+			),
+		)
 	}
 	return &guild{identity: pin.identity(), dir: dir, store: store}, nil
 }
@@ -153,8 +170,18 @@ type superviseStart struct {
 // server with the determinism flags, the model's own chat template
 // rendering (so the template golden pins what the pinned GGUF
 // carries), and the slot count the slots check asserts.
-func (g *guild) supervisePhaseA(ctx context.Context, cfg *laneConfig, log *slog.Logger) (*superviseStart, error) {
-	cmd := []string{cfg.llamaBin, "--host", "127.0.0.1", "--threads", fmt.Sprint(cfg.threads)}
+func (g *guild) supervisePhaseA(
+	ctx context.Context,
+	cfg *laneConfig,
+	log *slog.Logger,
+) (*superviseStart, error) {
+	cmd := []string{
+		cfg.llamaBin,
+		"--host",
+		"127.0.0.1",
+		"--threads",
+		fmt.Sprint(cfg.threads),
+	}
 	return g.startSupervisor(ctx, cfg, cmd, log)
 }
 
@@ -164,7 +191,11 @@ func (g *guild) supervisePhaseA(ctx context.Context, cfg *laneConfig, log *slog.
 // not the model's — the reasoning check pins the server's
 // extraction behavior, which needs a template that declares the
 // markers; the model's own template pins separately in phase A.
-func (g *guild) supervisePhaseB(ctx context.Context, cfg *laneConfig, log *slog.Logger) (*superviseStart, error) {
+func (g *guild) supervisePhaseB(
+	ctx context.Context,
+	cfg *laneConfig,
+	log *slog.Logger,
+) (*superviseStart, error) {
 	cmd := []string{
 		cfg.llamaBin, "--host", "127.0.0.1",
 		"--threads", fmt.Sprint(cfg.threads),
@@ -180,7 +211,12 @@ func (g *guild) supervisePhaseB(ctx context.Context, cfg *laneConfig, log *slog.
 // verifier as the spawn gate, and the production GPU probe. The
 // child's port is picked free so concurrent lane runs cannot
 // collide.
-func (g *guild) startSupervisor(ctx context.Context, cfg *laneConfig, cmd []string, log *slog.Logger) (*superviseStart, error) {
+func (g *guild) startSupervisor(
+	ctx context.Context,
+	cfg *laneConfig,
+	cmd []string,
+	log *slog.Logger,
+) (*superviseStart, error) {
 	port, err := freePort()
 	if err != nil {
 		return nil, err
@@ -224,7 +260,8 @@ func (g *guild) startSupervisor(ctx context.Context, cfg *laneConfig, cmd []stri
 func waitActive(sup *engine.Supervisor, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if c := sup.Capacity(); c != nil && c.State == protocol.NodeStateActive {
+		if c := sup.Capacity(); c != nil &&
+			c.State == protocol.NodeStateActive {
 			return nil
 		}
 		time.Sleep(200 * time.Millisecond)

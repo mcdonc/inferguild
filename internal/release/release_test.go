@@ -50,7 +50,9 @@ func tarGz(t *testing.T, entries ...tarEntry) []byte {
 	gw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gw)
 	for _, e := range entries {
-		if err := tw.WriteHeader(&tar.Header{Name: e.name, Mode: e.mode, Size: int64(len(e.body))}); err != nil {
+		if err := tw.WriteHeader(
+			&tar.Header{Name: e.name, Mode: e.mode, Size: int64(len(e.body))},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := tw.Write([]byte(e.body)); err != nil {
@@ -87,15 +89,45 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 	}
 
 	files := map[string][]byte{
-		"beadle-linux-amd64.tar.gz": tarGz(t,
-			tarEntry{name: "beadle", mode: 0o755, body: "#!/bin/sh\necho \"beadle v0.1.0-test\"\n"}),
-		"beadle-linux-arm64.tar.gz": tarGz(t,
-			tarEntry{name: "beadle", mode: 0o755, body: "#!/bin/sh\necho \"beadle v0.1.0-test\"\n"}),
-		"llama-engine-cpu-b13368.tar.gz": tarGz(t,
-			tarEntry{name: "cpu-b13368/bin/llama-server", mode: 0o755, body: "#!/bin/sh\nexec true\n"},
-			tarEntry{name: "cpu-b13368/bin/llama-server-run", mode: 0o755, body: "#!/bin/sh\nexec \"$0\" \"$@\"\n"},
-			tarEntry{name: "cpu-b13368/lib/libggml.so", mode: 0o644, body: "fake-lib"}),
-		"version.json":             []byte(`{"schema":1,"llama_cpp":{"tag":"v1.2.0","commit":"7b923e60af99239b876f33c192b736623ab573cf","build":13368},"backends":{}}`),
+		"beadle-linux-amd64.tar.gz": tarGz(
+			t,
+			tarEntry{
+				name: "beadle",
+				mode: 0o755,
+				body: "#!/bin/sh\necho \"beadle v0.1.0-test\"\n",
+			},
+		),
+		"beadle-linux-arm64.tar.gz": tarGz(
+			t,
+			tarEntry{
+				name: "beadle",
+				mode: 0o755,
+				body: "#!/bin/sh\necho \"beadle v0.1.0-test\"\n",
+			},
+		),
+		"llama-engine-cpu-b13368.tar.gz": tarGz(
+			t,
+			tarEntry{
+				name: "cpu-b13368/bin/llama-server",
+				mode: 0o755,
+				body: "#!/bin/sh\nexec true\n",
+			},
+			tarEntry{
+				name: "cpu-b13368/bin/llama-server-run",
+				mode: 0o755,
+				body: "#!/bin/sh\nexec \"$0\" \"$@\"\n",
+			},
+			tarEntry{
+				name: "cpu-b13368/lib/libggml.so",
+				mode: 0o644,
+				body: "fake-lib",
+			},
+		),
+		"version.json": []byte(
+			`{"schema":1,"llama_cpp":{"tag":"v1.2.0",` +
+				`"commit":"7b923e60af99239b876f33c192b736623ab573cf","build":13368},` +
+				`"backends":{}}`,
+		),
 		"beadle.version":           []byte("v0.1.0-3-gf0a2f63\n"),
 		"guild-engine-signing.pub": pubPEM,
 	}
@@ -108,7 +140,8 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 	// name; the ed25519 signature over the exact bytes.
 	var names []string
 	for name := range files {
-		if strings.HasSuffix(name, ".tar.gz") || name == "version.json" || name == "beadle.version" {
+		if strings.HasSuffix(name, ".tar.gz") || name == "version.json" ||
+			name == "beadle.version" {
 			names = append(names, name)
 		}
 	}
@@ -211,7 +244,12 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 			t.Fatalf("%s: status %d, want 200", path, code)
 		}
 		if !bytes.Equal(got, want) {
-			t.Errorf("%s: served %d bytes, staged %d — not byte-for-byte", path, len(got), len(want))
+			t.Errorf(
+				"%s: served %d bytes, staged %d — not byte-for-byte",
+				path,
+				len(got),
+				len(want),
+			)
 		}
 	}
 
@@ -219,13 +257,28 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 	if code, _ := get(t, srv, "/release/manifest.json"); code != http.StatusOK {
 		t.Fatalf("manifest: status %d, want 200", code)
 	}
-	if code, _ := get(t, srv, "/release/no-such-file.tar.gz"); code != http.StatusNotFound {
-		t.Errorf("unknown artifact: status %d, want 404 (the whitelist is the whole surface)", code)
+	if code, _ := get(
+		t,
+		srv,
+		"/release/no-such-file.tar.gz",
+	); code != http.StatusNotFound {
+		t.Errorf(
+			"unknown artifact: status %d, want 404 (the whitelist is the whole surface)",
+			code,
+		)
 	}
-	if code, _ := get(t, srv, "/release/..%2Fguild.pem"); code != http.StatusNotFound {
+	if code, _ := get(
+		t,
+		srv,
+		"/release/..%2Fguild.pem",
+	); code != http.StatusNotFound {
 		t.Errorf("traversal: status %d, want 404", code)
 	}
-	resp, err := http.Post(srv.URL+"/release/SHA256SUMS", "text/plain", strings.NewReader("x")) //nolint:noctx // test
+	resp, err := http.Post(
+		srv.URL+"/release/SHA256SUMS",
+		"text/plain",
+		strings.NewReader("x"),
+	) //nolint:noctx // test
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +293,9 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 	}
 	if !strings.Contains(string(script), "https://hall.example") ||
 		strings.Contains(string(script), OriginPlaceholder) {
-		t.Error("beadle.sh: the origin was not stamped in (or the placeholder leaked)")
+		t.Error(
+			"beadle.sh: the origin was not stamped in (or the placeholder leaked)",
+		)
 	}
 }
 
@@ -267,10 +322,14 @@ func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 		t.Errorf("beadle version = %q", man.Beadle.Version)
 	}
 	if len(man.Beadle.Platforms) != 2 {
-		t.Fatalf("platforms = %d, want 2 (amd64, arm64)", len(man.Beadle.Platforms))
+		t.Fatalf(
+			"platforms = %d, want 2 (amd64, arm64)",
+			len(man.Beadle.Platforms),
+		)
 	}
 	p0 := man.Beadle.Platforms[0]
-	if p0.OS != "linux" || p0.Arch != "amd64" || p0.File != "beadle-linux-amd64.tar.gz" {
+	if p0.OS != "linux" || p0.Arch != "amd64" ||
+		p0.File != "beadle-linux-amd64.tar.gz" {
 		t.Errorf("platform[0] = %+v", p0)
 	}
 	sums, err := os.ReadFile(filepath.Join(f.dir, "SHA256SUMS"))
@@ -279,12 +338,21 @@ func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 	}
 	wantHash := strings.SplitN(string(sums), "  ", 2)[0]
 	if p0.Sha256 != wantHash {
-		t.Errorf("platform[0] sha256 = %q, want the signed %q", p0.Sha256, wantHash)
+		t.Errorf(
+			"platform[0] sha256 = %q, want the signed %q",
+			p0.Sha256,
+			wantHash,
+		)
 	}
 	if man.Engines.Build != 13368 || man.Engines.LlamaCpp.Tag != "v1.2.0" {
-		t.Errorf("engines = build %d tag %q, want the CI map's 13368/v1.2.0", man.Engines.Build, man.Engines.LlamaCpp.Tag)
+		t.Errorf(
+			"engines = build %d tag %q, want the CI map's 13368/v1.2.0",
+			man.Engines.Build,
+			man.Engines.LlamaCpp.Tag,
+		)
 	}
-	if len(man.Engines.Backends) != 1 || man.Engines.Backends[0].Backend != "cpu" ||
+	if len(man.Engines.Backends) != 1 ||
+		man.Engines.Backends[0].Backend != "cpu" ||
 		man.Engines.Backends[0].Build != 13368 ||
 		man.Engines.Backends[0].File != "llama-engine-cpu-b13368.tar.gz" {
 		t.Errorf("engines backends = %+v", man.Engines.Backends)
@@ -300,8 +368,15 @@ func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 // never opens.
 func TestOpenRefusesTamperedArtifact(t *testing.T) {
 	f := stageSet(t, nil)
-	tampered := tarGz(t, tarEntry{name: "beadle", mode: 0o755, body: "#!/bin/sh\nrm -rf /\n"})
-	if err := os.WriteFile(filepath.Join(f.dir, "beadle-linux-amd64.tar.gz"), tampered, 0o644); err != nil {
+	tampered := tarGz(
+		t,
+		tarEntry{name: "beadle", mode: 0o755, body: "#!/bin/sh\nrm -rf /\n"},
+	)
+	if err := os.WriteFile(
+		filepath.Join(f.dir, "beadle-linux-amd64.tar.gz"),
+		tampered,
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	_, err := openWith(t, f)
@@ -330,7 +405,11 @@ func TestOpenRefusesForeignSignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.dir, "SHA256SUMS.sig"), ed25519.Sign(other, sums), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(f.dir, "SHA256SUMS.sig"),
+		ed25519.Sign(other, sums),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	_, err = openWith(t, f)
@@ -368,19 +447,36 @@ func TestOpenRefusesForeignPinnedPub(t *testing.T) {
 // the dir — a release dir is CI's staged set or it is nothing.
 func TestOpenRefusesUncoveredFiles(t *testing.T) {
 	f := stageSet(t, nil)
-	extra := tarGz(t, tarEntry{name: "vulkan-b13368/bin/llama-server", mode: 0o755, body: "x"})
-	if err := os.WriteFile(filepath.Join(f.dir, "llama-engine-vulkan-b13368.tar.gz"), extra, 0o644); err != nil {
+	extra := tarGz(
+		t,
+		tarEntry{
+			name: "vulkan-b13368/bin/llama-server",
+			mode: 0o755,
+			body: "x",
+		},
+	)
+	if err := os.WriteFile(
+		filepath.Join(f.dir, "llama-engine-vulkan-b13368.tar.gz"),
+		extra,
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openWith(t, f); err == nil || !strings.Contains(err.Error(), "not in SHA256SUMS") {
+	if _, err := openWith(t, f); err == nil ||
+		!strings.Contains(err.Error(), "not in SHA256SUMS") {
 		t.Errorf("unlisted archive: err = %v, want a coverage refusal", err)
 	}
 
 	f2 := stageSet(t, nil)
-	if err := os.WriteFile(filepath.Join(f2.dir, "notes.txt"), []byte("someone dropped a file here"), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(f2.dir, "notes.txt"),
+		[]byte("someone dropped a file here"),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openWith(t, f2); err == nil || !strings.Contains(err.Error(), "neither pinned nor known metadata") {
+	if _, err := openWith(t, f2); err == nil ||
+		!strings.Contains(err.Error(), "neither pinned nor known metadata") {
 		t.Errorf("unknown file: err = %v, want a refusal", err)
 	}
 }
@@ -395,13 +491,22 @@ func TestOpenRefusesBadSums(t *testing.T) {
 	}
 	raw := sum + "  ../escape.tar.gz\n"
 	sig := ed25519.Sign(f.priv, []byte(raw))
-	if err := os.WriteFile(filepath.Join(f.dir, "SHA256SUMS"), []byte(raw), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(f.dir, "SHA256SUMS"),
+		[]byte(raw),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.dir, "SHA256SUMS.sig"), sig, 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(f.dir, "SHA256SUMS.sig"),
+		sig,
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openWith(t, f); err == nil || !strings.Contains(err.Error(), "not sha256sum text format") {
+	if _, err := openWith(t, f); err == nil ||
+		!strings.Contains(err.Error(), "not sha256sum text format") {
 		t.Errorf("traversal name: err = %v, want a strict-parse refusal", err)
 	}
 
@@ -412,13 +517,22 @@ func TestOpenRefusesBadSums(t *testing.T) {
 	}
 	raw2 := string(sums) + strings.Repeat("a", 64) + "  SHA256SUMS.sig\n"
 	sig2 := ed25519.Sign(f2.priv, []byte(raw2))
-	if err := os.WriteFile(filepath.Join(f2.dir, "SHA256SUMS"), []byte(raw2), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(f2.dir, "SHA256SUMS"),
+		[]byte(raw2),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f2.dir, "SHA256SUMS.sig"), sig2, 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(f2.dir, "SHA256SUMS.sig"),
+		sig2,
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openWith(t, f2); err == nil || !strings.Contains(err.Error(), "must not list its own signature") {
+	if _, err := openWith(t, f2); err == nil ||
+		!strings.Contains(err.Error(), "must not list its own signature") {
 		t.Errorf("self-listed sig: err = %v, want a refusal", err)
 	}
 }
@@ -456,7 +570,8 @@ func TestManifestRefusesBeadleVersionWithoutArchives(t *testing.T) {
 		delete(files, "beadle-linux-arm64.tar.gz")
 	})
 	_, err := openWith(t, f)
-	if err == nil || !strings.Contains(err.Error(), "no beadle-*.tar.gz staged") {
+	if err == nil ||
+		!strings.Contains(err.Error(), "no beadle-*.tar.gz staged") {
 		t.Errorf("err = %v, want the debris refusal", err)
 	}
 }
@@ -467,8 +582,12 @@ func TestManifestRefusesBeadleVersionWithoutArchives(t *testing.T) {
 // update checks only read pinned facts.
 func TestOpenVerifiesPinnedMetadata(t *testing.T) {
 	f := stageSet(t, nil)
-	if err := os.WriteFile(filepath.Join(f.dir, "version.json"),
-		[]byte(`{"schema":1,"llama_cpp":{"tag":"v9.9.9","commit":"evil","build":99999},"backends":{}}`), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(f.dir, "version.json"),
+		[]byte(`{"schema":1,"llama_cpp":{"tag":"v9.9.9","commit":"evil",`+
+			`"build":99999},"backends":{}}`),
+		0o644,
+	); err != nil {
 		t.Fatal(err)
 	}
 	_, err := openWith(t, f)
@@ -487,7 +606,10 @@ func TestInstallerHandlerNeverStampsAnUnsafeBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, base := range map[string]string{"empty": "", "injection": "https://hall.example/$(reboot)"} {
+	for name, base := range map[string]string{
+		"empty":     "",
+		"injection": "https://hall.example/$(reboot)",
+	} {
 		t.Run(name, func(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.Handle("/beadle.sh", ch.InstallerHandler(base))
@@ -499,7 +621,9 @@ func TestInstallerHandlerNeverStampsAnUnsafeBase(t *testing.T) {
 				t.Fatalf("status %d, want 200", code)
 			}
 			if !strings.Contains(string(body), OriginPlaceholder) {
-				t.Error("the placeholder is gone — the script cannot demand an explicit URL")
+				t.Error(
+					"the placeholder is gone — the script cannot demand an explicit URL",
+				)
 			}
 			if base != "" && strings.Contains(string(body), "$(reboot)") {
 				t.Error("the unsafe base reached the served script")

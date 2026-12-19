@@ -21,7 +21,10 @@ type fakeHub struct {
 }
 
 func newFakeHub(nodes ...hub.Node) *fakeHub {
-	return &fakeHub{nodes: nodes, sent: make(map[string][]*protocol.ChallengeDispatch)}
+	return &fakeHub{
+		nodes: nodes,
+		sent:  make(map[string][]*protocol.ChallengeDispatch),
+	}
 }
 
 func (f *fakeHub) Send(nodeID string, msg protocol.Message) error {
@@ -80,7 +83,10 @@ func TestTickDispatchesToActiveCoveredNodes(t *testing.T) {
 	sched.tick()
 
 	if len(h.sent["n_active"]) != 1 {
-		t.Fatalf("the active covered node got %d dispatches, want 1", len(h.sent["n_active"]))
+		t.Fatalf(
+			"the active covered node got %d dispatches, want 1",
+			len(h.sent["n_active"]),
+		)
 	}
 	for _, id := range []string{"n_paused", "n_draining", "n_dead", "n_other"} {
 		if len(h.sent[id]) != 0 {
@@ -103,7 +109,10 @@ func TestTickRepeatedUntilAnswered(t *testing.T) {
 	sched.tick()
 	sched.tick()
 	if len(h.sent["n_a"]) != 2 {
-		t.Fatalf("a silent node heard %d sets in two ticks, want 2 (re-dispatch on silence)", len(h.sent["n_a"]))
+		t.Fatalf(
+			"a silent node heard %d sets in two ticks, want 2 (re-dispatch on silence)",
+			len(h.sent["n_a"]),
+		)
 	}
 	// The node answers; the same instant's next tick must not
 	// re-dispatch.
@@ -117,7 +126,10 @@ func TestTickRepeatedUntilAnswered(t *testing.T) {
 	clock.advance(2 * time.Hour)
 	sched.tick()
 	if got := len(h.sent["n_a"]); got != 3 {
-		t.Errorf("no steady-state spot check after the interval (%d sends)", got)
+		t.Errorf(
+			"no steady-state spot check after the interval (%d sends)",
+			got,
+		)
 	}
 }
 
@@ -220,7 +232,11 @@ func TestTickRotatesOnCadence(t *testing.T) {
 	}
 	last := h.sent["n_a"][len(h.sent["n_a"])-1]
 	if last.Challenge != rotated.Challenge {
-		t.Errorf("the node was sent set %q, want the rotated %q", last.Challenge, rotated.Challenge)
+		t.Errorf(
+			"the node was sent set %q, want the rotated %q",
+			last.Challenge,
+			rotated.Challenge,
+		)
 	}
 }
 
@@ -232,7 +248,10 @@ func wholeResultFor(set protocol.ChallengeDispatch) *protocol.ChallengeResult {
 		res.Probes = append(res.Probes, protocol.ProbeResult{
 			Probe:        p.ID,
 			FinishReason: "stop",
-			UsageReport:  protocol.UsageReport{PromptTokens: 5, OutputTokens: 1},
+			UsageReport: protocol.UsageReport{
+				PromptTokens: 5,
+				OutputTokens: 1,
+			},
 		})
 	}
 	return res
@@ -247,7 +266,14 @@ func TestDispatchedSetVerifies(t *testing.T) {
 	priv, pub := testKey(t)
 	st := openFixture(t, fixtureDoc(), priv)
 	clock := &fakeClock{t: time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)}
-	sched := New(SchedulerConfig{Store: st, Interval: time.Hour, RotateEvery: 24 * time.Hour, Now: clock.Now})
+	sched := New(
+		SchedulerConfig{
+			Store:       st,
+			Interval:    time.Hour,
+			RotateEvery: 24 * time.Hour,
+			Now:         clock.Now,
+		},
+	)
 	h := newFakeHub(nodeAt("n_a", protocol.NodeStateActive, true, "m-q4"))
 	sched.Attach(h)
 	sched.tick()
@@ -266,11 +292,17 @@ type fakeProfiles struct {
 	hasBand bool
 }
 
-func (f *fakeProfiles) References(model string) (map[string]protocol.ChallengeReference, bool) {
+func (f *fakeProfiles) References(
+	model string,
+) (map[string]protocol.ChallengeReference, bool) {
 	return f.refs, true
 }
 
-func (f *fakeProfiles) Band(string) (catalog.Band, bool) { return f.band, f.hasBand }
+func (f *fakeProfiles) Band(
+	string,
+) (catalog.Band, bool) {
+	return f.band, f.hasBand
+}
 
 // banded attaches the gguf band and an answer key to a scheduler.
 func banded(sched *Scheduler, refs map[string]protocol.ChallengeReference) {
@@ -318,7 +350,10 @@ func TestCanaryMismatchFailsTheSet(t *testing.T) {
 func TestLogprobProfileJudgedWithinBand(t *testing.T) {
 	_, sched, _ := newTestScheduler(t)
 	banded(sched, map[string]protocol.ChallengeReference{
-		"p_profile": {Probe: "p_profile", Logprobs: []float64{-0.31, -0.08, -1.02}},
+		"p_profile": {
+			Probe:    "p_profile",
+			Logprobs: []float64{-0.31, -0.08, -1.02},
+		},
 	})
 	set, _ := sched.cfg.Store.Current("m-q4")
 	res := wholeResultFor(set)
@@ -336,7 +371,11 @@ func TestLogprobProfileJudgedWithinBand(t *testing.T) {
 	res = wholeResultFor(set)
 	for i := range res.Probes {
 		if res.Probes[i].Probe == "p_profile" {
-			res.Probes[i].Logprobs = lp(-0.31, -0.08, -3.7) // the far tail of another model
+			res.Probes[i].Logprobs = lp(
+				-0.31,
+				-0.08,
+				-3.7,
+			) // the far tail of another model
 		}
 	}
 	sched.OnResult("n_a", res)
@@ -398,7 +437,9 @@ func TestResultWithUnknownProbeIDFails(t *testing.T) {
 func TestOrphanReferenceWarnsAndStructuralStillPasses(t *testing.T) {
 	var buf lockedBuffer
 	_, sched, _ := newTestScheduler(t)
-	sched.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	sched.log = slog.New(
+		slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}),
+	)
 	banded(sched, map[string]protocol.ChallengeReference{
 		"p_canary": {Probe: "p_canary", Canary: "gamma"},
 		"p_typo":   {Probe: "p_typo", Canary: "the founder's typo"},
@@ -407,7 +448,10 @@ func TestOrphanReferenceWarnsAndStructuralStillPasses(t *testing.T) {
 	sched.Attach(h)
 	sched.tick()
 
-	if n := strings.Count(buf.String(), "challenge reference names a probe the set does not dispatch"); n != 1 {
+	if n := strings.Count(
+		buf.String(),
+		"challenge reference names a probe the set does not dispatch",
+	); n != 1 {
 		t.Fatalf("the orphan reference warned %d times in one tick, want 1", n)
 	}
 	if !strings.Contains(buf.String(), "p_typo") {
@@ -432,7 +476,9 @@ func TestOrphanReferenceWarnsAndStructuralStillPasses(t *testing.T) {
 func TestCleanKeyWarnsNothing(t *testing.T) {
 	var buf lockedBuffer
 	_, sched, _ := newTestScheduler(t)
-	sched.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	sched.log = slog.New(
+		slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}),
+	)
 	banded(sched, map[string]protocol.ChallengeReference{
 		"p_canary":  {Probe: "p_canary", Canary: "gamma"},
 		"p_profile": {Probe: "p_profile", Logprobs: []float64{-0.31}},
@@ -441,7 +487,10 @@ func TestCleanKeyWarnsNothing(t *testing.T) {
 	sched.Attach(h)
 	sched.tick()
 
-	if n := strings.Count(buf.String(), "challenge reference names a probe"); n != 0 {
+	if n := strings.Count(
+		buf.String(),
+		"challenge reference names a probe",
+	); n != 0 {
 		t.Errorf("a clean answer key warned %d times, want 0", n)
 	}
 }

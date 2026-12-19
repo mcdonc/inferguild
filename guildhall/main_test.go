@@ -45,8 +45,16 @@ func TestValidateBillingFlags(t *testing.T) {
 	} {
 		err := validateBillingFlags(tc.floor, tc.rate, tc.maxTokens, tc.maxTokS)
 		if gotErr := err != nil; gotErr != tc.wantErr {
-			t.Errorf("%s: validateBillingFlags(%d, %d, %d, %v) = %v, wantErr %t",
-				name, tc.floor, tc.rate, tc.maxTokens, tc.maxTokS, err, tc.wantErr)
+			t.Errorf(
+				"%s: validateBillingFlags(%d, %d, %d, %v) = %v, wantErr %t",
+				name,
+				tc.floor,
+				tc.rate,
+				tc.maxTokens,
+				tc.maxTokS,
+				err,
+				tc.wantErr,
+			)
 		}
 	}
 }
@@ -57,14 +65,61 @@ func TestValidateBillingFlags(t *testing.T) {
 // gets a chance to swallow a typo.
 func TestAssuranceFloorFlagValidation(t *testing.T) {
 	for _, word := range []string{
-		protocol.AssuranceDeclared, protocol.AssuranceChallengeVerified, protocol.AssuranceHashVerified,
+		protocol.AssuranceDeclared,
+		protocol.AssuranceChallengeVerified,
+		protocol.AssuranceHashVerified,
 	} {
-		if err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, word, "", 0, 0); err != nil {
+		if err := validateBootFlags(
+			"t",
+			false,
+			"",
+			"",
+			"",
+			"",
+			"",
+			"",
+			-100,
+			1,
+			2048,
+			1e6,
+			"",
+			0,
+			1,
+			word,
+			"",
+			0,
+			0,
+		); err != nil {
 			t.Errorf("assurance floor %q: %v", word, err)
 		}
 	}
-	for _, word := range []string{"", "attested", "HASH-VERIFIED", "hash-verifed"} {
-		err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, word, "", 0, 0)
+	for _, word := range []string{
+		"",
+		"attested",
+		"HASH-VERIFIED",
+		"hash-verifed",
+	} {
+		err := validateBootFlags(
+			"t",
+			false,
+			"",
+			"",
+			"",
+			"",
+			"",
+			"",
+			-100,
+			1,
+			2048,
+			1e6,
+			"",
+			0,
+			1,
+			word,
+			"",
+			0,
+			0,
+		)
 		if err == nil {
 			t.Errorf("assurance floor %q was accepted", word)
 		}
@@ -77,23 +132,123 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 // zeroed cadence fails loudly at startup, not at the first tick.
 func TestChallengesFlagValidation(t *testing.T) {
 	// No probe file named: every cadence is irrelevant, no key needed.
-	if err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, "declared", "", 0, 0); err != nil {
+	if err := validateBootFlags(
+		"t",
+		false,
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		-100,
+		1,
+		2048,
+		1e6,
+		"",
+		0,
+		1,
+		"declared",
+		"",
+		0,
+		0,
+	); err != nil {
 		t.Errorf("no probe file: %v", err)
 	}
 	// The file with its key and honest cadences passes.
-	if err := validateBootFlags("t", false, "", "", "k", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, "declared", "ch.json", time.Hour, 24*time.Hour); err != nil {
+	if err := validateBootFlags(
+		"t",
+		false,
+		"",
+		"",
+		"k",
+		"",
+		"",
+		"",
+		-100,
+		1,
+		2048,
+		1e6,
+		"",
+		0,
+		1,
+		"declared",
+		"ch.json",
+		time.Hour,
+		24*time.Hour,
+	); err != nil {
 		t.Errorf("probe file with key: %v", err)
 	}
 	// The file without the key is refused — the same guild key signs
 	// the catalog, the release set, and every challenge set.
-	if err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, "declared", "ch.json", time.Hour, 24*time.Hour); err == nil {
+	if err := validateBootFlags(
+		"t",
+		false,
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		-100,
+		1,
+		2048,
+		1e6,
+		"",
+		0,
+		1,
+		"declared",
+		"ch.json",
+		time.Hour,
+		24*time.Hour,
+	); err == nil {
 		t.Error("probe file without -catalog-key was accepted")
 	}
 	// The cadences must be positive.
-	if err := validateBootFlags("t", false, "", "", "k", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, "declared", "ch.json", 0, 24*time.Hour); err == nil {
+	if err := validateBootFlags(
+		"t",
+		false,
+		"",
+		"",
+		"k",
+		"",
+		"",
+		"",
+		-100,
+		1,
+		2048,
+		1e6,
+		"",
+		0,
+		1,
+		"declared",
+		"ch.json",
+		0,
+		24*time.Hour,
+	); err == nil {
 		t.Error("zero -challenge-interval was accepted")
 	}
-	if err := validateBootFlags("t", false, "", "", "k", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, "declared", "ch.json", time.Hour, 0); err == nil {
+	if err := validateBootFlags(
+		"t",
+		false,
+		"",
+		"",
+		"k",
+		"",
+		"",
+		"",
+		-100,
+		1,
+		2048,
+		1e6,
+		"",
+		0,
+		1,
+		"declared",
+		"ch.json",
+		time.Hour,
+		0,
+	); err == nil {
 		t.Error("zero -challenge-rotate was accepted")
 	}
 }
@@ -119,7 +274,16 @@ func TestRunLinkApprove(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stdout = w
-	exit := runLink([]string{"approve", code, "--member", "alice", "--addr", strings.TrimPrefix(srv.URL, "http://")})
+	exit := runLink(
+		[]string{
+			"approve",
+			code,
+			"--member",
+			"alice",
+			"--addr",
+			strings.TrimPrefix(srv.URL, "http://"),
+		},
+	)
 	os.Stdout = oldStdout
 	w.Close()
 	out := make([]byte, 512)
@@ -128,7 +292,8 @@ func TestRunLinkApprove(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("exit = %d, want 0", exit)
 	}
-	if got := string(out[:n]); !strings.Contains(got, "approved") || !strings.Contains(got, "alice") {
+	if got := string(out[:n]); !strings.Contains(got, "approved") ||
+		!strings.Contains(got, "alice") {
 		t.Fatalf("output = %q; want the approval naming alice", got)
 	}
 }
@@ -155,7 +320,9 @@ func TestRunLinkApproveFailures(t *testing.T) {
 		})
 	}
 
-	exit := runLink([]string{"approve", "NOPE-0000", "--member", "alice", "--addr", addr})
+	exit := runLink(
+		[]string{"approve", "NOPE-0000", "--member", "alice", "--addr", addr},
+	)
 	if exit != 1 {
 		t.Fatalf("unknown code: exit = %d, want 1", exit)
 	}
@@ -239,10 +406,42 @@ func TestRestoreDrill(t *testing.T) {
 		t.Fatalf("SetFloor: %v", err)
 	}
 	seed := []ledger.Entry{
-		{Debit: "dev", Credit: "alice", Groats: 30, Kind: "spend", Job: "drill-1", Node: "n_1", Model: "m1"},
-		{Debit: "dev", Credit: "alice", Groats: 12, Kind: "spend", Job: "drill-2", Node: "n_1", Model: "m1"},
-		{Debit: "alice", Credit: "dev", Groats: 40, Kind: "earn", Node: "n_1", Model: "m1"},
-		{Debit: "dev", Credit: "alice", Groats: 7, Kind: "void", Job: "drill-3", Node: "n_1", Model: "m1", Voided: true},
+		{
+			Debit:  "dev",
+			Credit: "alice",
+			Groats: 30,
+			Kind:   "spend",
+			Job:    "drill-1",
+			Node:   "n_1",
+			Model:  "m1",
+		},
+		{
+			Debit:  "dev",
+			Credit: "alice",
+			Groats: 12,
+			Kind:   "spend",
+			Job:    "drill-2",
+			Node:   "n_1",
+			Model:  "m1",
+		},
+		{
+			Debit:  "alice",
+			Credit: "dev",
+			Groats: 40,
+			Kind:   "earn",
+			Node:   "n_1",
+			Model:  "m1",
+		},
+		{
+			Debit:  "dev",
+			Credit: "alice",
+			Groats: 7,
+			Kind:   "void",
+			Job:    "drill-3",
+			Node:   "n_1",
+			Model:  "m1",
+			Voided: true,
+		},
 	}
 	for i, e := range seed {
 		if _, err := led.Append(e); err != nil {
@@ -295,7 +494,12 @@ func TestRestoreDrill(t *testing.T) {
 			t.Fatalf("Balance(%s) restored: %v", m, err)
 		}
 		if got != want {
-			t.Fatalf("restored Balance(%s) = %d, want %d (projection disagrees with replay)", m, got, want)
+			t.Fatalf(
+				"restored Balance(%s) = %d, want %d (projection disagrees with replay)",
+				m,
+				got,
+				want,
+			)
 		}
 	}
 	gotEntries, err := restored.Entries()
@@ -303,10 +507,16 @@ func TestRestoreDrill(t *testing.T) {
 		t.Fatalf("Entries restored: %v", err)
 	}
 	if len(gotEntries) != len(wantEntries) {
-		t.Fatalf("restored holds %d entries, want %d", len(gotEntries), len(wantEntries))
+		t.Fatalf(
+			"restored holds %d entries, want %d",
+			len(gotEntries),
+			len(wantEntries),
+		)
 	}
 	for i, e := range gotEntries {
-		if e.ID != wantEntries[i].ID || e.Kind != wantEntries[i].Kind || e.Groats != wantEntries[i].Groats || e.Voided != wantEntries[i].Voided {
+		if e.ID != wantEntries[i].ID || e.Kind != wantEntries[i].Kind ||
+			e.Groats != wantEntries[i].Groats ||
+			e.Voided != wantEntries[i].Voided {
 			t.Fatalf("restored entry #%d = %+v, want %+v", i, e, wantEntries[i])
 		}
 	}
@@ -332,7 +542,12 @@ func TestRestoreDrill(t *testing.T) {
 	if err := nodes.Bind("n_1", "dev"); err != nil {
 		t.Fatalf("Bind: %v", err)
 	}
-	acct := &account.Surface{Nodes: nodes, Ledger: restored, Hub: hub.New(hub.Config{}), FloorDefault: -100}
+	acct := &account.Surface{
+		Nodes:        nodes,
+		Ledger:       restored,
+		Hub:          hub.New(hub.Config{}),
+		FloorDefault: -100,
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /account/status", acct.StatusHandler())
 	srv := httptest.NewServer(mux)
@@ -363,12 +578,25 @@ func TestRestoreDrill(t *testing.T) {
 		t.Fatalf("decode status: %v", err)
 	}
 	if got.Member != "dev" || got.Balance != wantBals["dev"] {
-		t.Fatalf("status = %s %d, want dev %d", got.Member, got.Balance, wantBals["dev"])
+		t.Fatalf(
+			"status = %s %d, want dev %d",
+			got.Member,
+			got.Balance,
+			wantBals["dev"],
+		)
 	}
 	if got.Floor != -100 {
-		t.Fatalf("status floor = %d, want -100 (the seeded floors row rode the snapshot)", got.Floor)
+		t.Fatalf(
+			"status floor = %d, want -100 (the seeded floors row rode the snapshot)",
+			got.Floor,
+		)
 	}
 	if got.Earnings != wantEntries[2].Groats {
-		t.Fatalf("status earnings = %d, want %d (dev's only credit leg; the voided burn pays nothing)", got.Earnings, wantEntries[2].Groats)
+		t.Fatalf(
+			"status earnings = %d, want %d (dev's only credit leg; the voided burn "+
+				"pays nothing)",
+			got.Earnings,
+			wantEntries[2].Groats,
+		)
 	}
 }

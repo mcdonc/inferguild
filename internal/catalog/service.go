@@ -32,8 +32,9 @@ const DefaultWatchInterval = 5 * time.Second
 // defaults: an unnamed catalog is a misconfiguration, and an
 // unsigned catalog is nothing at all.
 type Config struct {
-	Path          string        // the founder-curated catalog file (required)
-	KeyPath       string        // the guild key, ed25519 PKCS#8 PEM, owner-only (required)
+	Path string // the founder-curated catalog file (required)
+	// the guild key, ed25519 PKCS#8 PEM, owner-only (required)
+	KeyPath       string
 	WatchInterval time.Duration // file poll interval; default DefaultWatchInterval
 	Log           *slog.Logger  // default: discard (main installs one)
 }
@@ -59,10 +60,13 @@ type Service struct {
 	log      *slog.Logger
 	interval time.Duration
 
-	mu    sync.RWMutex          // guards cur, priv, and stamp; the seams read under RLock
-	cur   Signed                // the published view: references stripped, this body is signed
-	priv  []protocol.ModelEntry // the private view: the founder's entries, answer key included
-	stamp stamp                 // the loaded file's stat, to notice edits
+	// guards cur, priv, and stamp; the seams read under RLock
+	mu sync.RWMutex
+	// the published view: references stripped, this body is signed
+	cur Signed
+	// the private view: the founder's entries, answer key included
+	priv  []protocol.ModelEntry
+	stamp stamp // the loaded file's stat, to notice edits
 
 	onChangeMu sync.Mutex
 	onChange   []func()
@@ -80,10 +84,14 @@ type stamp struct {
 // before any node trusts what this guildhall would publish.
 func Open(cfg Config) (*Service, error) {
 	if cfg.Path == "" {
-		return nil, fmt.Errorf("catalog: no catalog file named — -catalog is required with -catalog-key")
+		return nil, fmt.Errorf(
+			"catalog: no catalog file named — -catalog is required with -catalog-key",
+		)
 	}
 	if cfg.KeyPath == "" {
-		return nil, fmt.Errorf("catalog: no key file named — -catalog-key is required with -catalog")
+		return nil, fmt.Errorf(
+			"catalog: no key file named — -catalog-key is required with -catalog",
+		)
 	}
 	key, err := LoadPrivateKey(cfg.KeyPath)
 	if err != nil {
@@ -191,7 +199,8 @@ func (s *Service) Advertised(model, digest string) bool {
 			return true
 		}
 		for k := range e.Artifacts {
-			if d, ok := FilesDigest(e.Artifacts[k].Files); ok && strings.EqualFold(d, digest) {
+			if d, ok := FilesDigest(e.Artifacts[k].Files); ok &&
+				strings.EqualFold(d, digest) {
 				return true
 			}
 		}
@@ -230,7 +239,8 @@ func (s *Service) Floor(model string) (float64, bool) {
 		if s.cur.Catalog.Models[i].ID == model {
 			t, ok := TierOf(s.cur.Catalog.Models[i].TierMin)
 			if !ok {
-				return 0, false // unreachable for a validated catalog; the defensive zero names no floor
+				// unreachable for a validated catalog; the defensive zero names no floor
+				return 0, false
 			}
 			return t.TokSMin, true
 		}
@@ -264,7 +274,9 @@ func (s *Service) Rate(model, rung string) (protocol.Price, bool) {
 // every probe of the set is judged structurally alone (#90's
 // rule). The references are copies; a caller cannot reach the
 // held view through them.
-func (s *Service) References(model string) (map[string]protocol.ChallengeReference, bool) {
+func (s *Service) References(
+	model string,
+) (map[string]protocol.ChallengeReference, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for i := range s.priv {
@@ -274,7 +286,10 @@ func (s *Service) References(model string) (map[string]protocol.ChallengeReferen
 		if s.priv[i].Challenge == nil {
 			return nil, false
 		}
-		out := make(map[string]protocol.ChallengeReference, len(s.priv[i].Challenge.References))
+		out := make(
+			map[string]protocol.ChallengeReference,
+			len(s.priv[i].Challenge.References),
+		)
 		for j := range s.priv[i].Challenge.References {
 			r := s.priv[i].Challenge.References[j]
 			r.Logprobs = append([]float64(nil), r.Logprobs...)
@@ -332,7 +347,13 @@ func FilesDigest(files []protocol.ModelFile) (string, bool) {
 	}
 	var lines strings.Builder
 	for _, f := range files {
-		fmt.Fprintf(&lines, "%s\x00%s\x00%d\n", f.Name, strings.ToLower(f.SHA256), f.Bytes)
+		fmt.Fprintf(
+			&lines,
+			"%s\x00%s\x00%d\n",
+			f.Name,
+			strings.ToLower(f.SHA256),
+			f.Bytes,
+		)
 	}
 	sum := sha256.Sum256([]byte(lines.String()))
 	return DigestPrefix + hex.EncodeToString(sum[:]), true
@@ -367,7 +388,13 @@ func (s *Service) Run(ctx context.Context) {
 				continue
 			}
 			if _, err := s.Reload(); err != nil {
-				s.log.Error("catalog reload failed; last snapshot stands", "path", s.path, "err", err)
+				s.log.Error(
+					"catalog reload failed; last snapshot stands",
+					"path",
+					s.path,
+					"err",
+					err,
+				)
 			}
 		}
 	}
@@ -417,8 +444,13 @@ func (s *Service) Reload() (bool, error) {
 
 	s.mu.Lock()
 	if d.Version < s.cur.Version {
-		err := fmt.Errorf("catalog: %s is version %d, older than the published %d — catalogs do not go backward",
-			s.path, d.Version, s.cur.Version)
+		err := fmt.Errorf(
+			"catalog: %s is version %d, older than the published %d — catalogs do "+
+				"not go backward",
+			s.path,
+			d.Version,
+			s.cur.Version,
+		)
 		s.mu.Unlock()
 		return false, err
 	}
@@ -433,10 +465,19 @@ func (s *Service) Reload() (bool, error) {
 			s.priv = d.Models
 			s.stamp = stamp{mtime: st.ModTime(), size: st.Size()}
 			s.mu.Unlock()
-			s.log.Info("catalog answer key refreshed; the published catalog is unchanged", "path", s.path)
+			s.log.Info(
+				"catalog answer key refreshed; the published catalog is unchanged",
+				"path",
+				s.path,
+			)
 			return false, nil
 		}
-		err := fmt.Errorf("catalog: %s changed at version %d without a bump — a catalog change is a new version (bump the version)", s.path, d.Version)
+		err := fmt.Errorf(
+			"catalog: %s changed at version %d without a bump — a catalog change is "+
+				"a new version (bump the version)",
+			s.path,
+			d.Version,
+		)
 		s.mu.Unlock()
 		// The stamp does not move on a refusal: Run re-reads and
 		// re-logs this every interval until the founder bumps — loud
@@ -463,7 +504,10 @@ func (s *Service) Reload() (bool, error) {
 // a references-only edit (#92) compares equal and refreshes the
 // private view without a version bump.
 func (s *Service) sameBytes(d Document) bool {
-	b, err := canonical(d.Version, protocol.Catalog{Models: publishable(d.Models)})
+	b, err := canonical(
+		d.Version,
+		protocol.Catalog{Models: publishable(d.Models)},
+	)
 	if err != nil {
 		return false
 	}

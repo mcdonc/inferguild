@@ -15,9 +15,14 @@ import (
 
 // startMock serves one engine behind httptest, with the toggles the
 // supervisor tests also use.
-func startMock(t *testing.T, mutate func(*mockengine.Config)) (*mockengine.Engine, *httptest.Server) {
+func startMock(
+	t *testing.T,
+	mutate func(*mockengine.Config),
+) (*mockengine.Engine, *httptest.Server) {
 	t.Helper()
-	cfg := mockengine.Config{Models: []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}}}
+	cfg := mockengine.Config{
+		Models: []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}},
+	}
 	if mutate != nil {
 		mutate(&cfg)
 	}
@@ -43,7 +48,13 @@ func TestHealthToggle(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if want := map[bool]int{true: 200, false: 503}[ok]; resp.StatusCode != want {
-			t.Errorf("SetHealthy(%v): status %d, want %d (body %s)", ok, resp.StatusCode, want, body)
+			t.Errorf(
+				"SetHealthy(%v): status %d, want %d (body %s)",
+				ok,
+				resp.StatusCode,
+				want,
+				body,
+			)
 		}
 	}
 }
@@ -53,7 +64,10 @@ func TestHealthToggle(t *testing.T) {
 // free; the model list names the configured ids.
 func TestSlotsAndModels(t *testing.T) {
 	_, srv := startMock(t, func(c *mockengine.Config) {
-		c.Models = []mockengine.Model{{ID: "m-a", Parallel: 2}, {ID: "m-b", Parallel: 1}}
+		c.Models = []mockengine.Model{
+			{ID: "m-a", Parallel: 2},
+			{ID: "m-b", Parallel: 1},
+		}
 	})
 
 	resp, err := http.Get(srv.URL + "/slots")
@@ -90,7 +104,8 @@ func TestSlotsAndModels(t *testing.T) {
 		t.Fatalf("decode models: %v", err)
 	}
 	resp.Body.Close()
-	if len(list.Data) != 2 || list.Data[0].ID != "m-a" || list.Data[1].ID != "m-b" {
+	if len(list.Data) != 2 || list.Data[0].ID != "m-a" ||
+		list.Data[1].ID != "m-b" {
 		t.Errorf("models = %+v, want m-a and m-b", list.Data)
 	}
 }
@@ -98,7 +113,11 @@ func TestSlotsAndModels(t *testing.T) {
 // chat posts one completion body to the mock.
 func chat(t *testing.T, srv *httptest.Server, body string) (int, []byte) {
 	t.Helper()
-	resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json", strings.NewReader(body))
+	resp, err := http.Post(
+		srv.URL+"/v1/chat/completions",
+		"application/json",
+		strings.NewReader(body),
+	)
 	if err != nil {
 		t.Fatalf("POST /v1/chat/completions: %v", err)
 	}
@@ -114,7 +133,12 @@ func chat(t *testing.T, srv *httptest.Server, body string) (int, []byte) {
 func TestChatCompletionWhole(t *testing.T) {
 	e, srv := startMock(t, nil)
 
-	code, b := chat(t, srv, `{"model":"mock-8b-q4","messages":[{"role":"user","content":"bench"}],"max_tokens":7}`)
+	code, b := chat(
+		t,
+		srv,
+		`{"model":"mock-8b-q4","messages":[{"role":"user","content":"bench"}],`+
+			`"max_tokens":7}`,
+	)
 	if code != http.StatusOK {
 		t.Fatalf("status %d, want 200 (body %s)", code, b)
 	}
@@ -142,13 +166,21 @@ func TestChatCompletionWhole(t *testing.T) {
 		t.Errorf("content has %d tokens, want 7", got)
 	}
 
-	code, _ = chat(t, srv, `{"model":"nope","messages":[{"role":"user","content":"x"}]}`)
+	code, _ = chat(
+		t,
+		srv,
+		`{"model":"nope","messages":[{"role":"user","content":"x"}]}`,
+	)
 	if code != http.StatusNotFound {
 		t.Errorf("unknown model: status %d, want 404", code)
 	}
 
 	e.SetGenerating(false)
-	code, _ = chat(t, srv, `{"model":"mock-8b-q4","messages":[{"role":"user","content":"x"}]}`)
+	code, _ = chat(
+		t,
+		srv,
+		`{"model":"mock-8b-q4","messages":[{"role":"user","content":"x"}]}`,
+	)
 	if code != http.StatusInternalServerError {
 		t.Errorf("generation disabled: status %d, want 500", code)
 	}
@@ -161,7 +193,9 @@ func TestChatCompletionWhole(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, b
 	}(); code != http.StatusOK {
-		t.Error("generation failure must not break /health — that split is the point")
+		t.Error(
+			"generation failure must not break /health — that split is the point",
+		)
 	}
 }
 
@@ -170,13 +204,22 @@ func TestChatCompletionWhole(t *testing.T) {
 // [DONE] as the final line.
 func TestChatCompletionStream(t *testing.T) {
 	_, srv := startMock(t, nil)
-	resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json",
-		strings.NewReader(`{"model":"mock-8b-q4","messages":[{"role":"user","content":"x"}],"max_tokens":4,"stream":true}`))
+	resp, err := http.Post(
+		srv.URL+"/v1/chat/completions",
+		"application/json",
+		strings.NewReader(
+			`{"model":"mock-8b-q4","messages":[{"role":"user","content":"x"}],`+
+				`"max_tokens":4,"stream":true}`,
+		),
+	)
 	if err != nil {
 		t.Fatalf("POST stream: %v", err)
 	}
 	defer resp.Body.Close()
-	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(
+		ct,
+		"text/event-stream",
+	) {
 		t.Fatalf("content-type %q, want text/event-stream", ct)
 	}
 
@@ -192,7 +235,10 @@ func TestChatCompletionStream(t *testing.T) {
 		t.Fatalf("scan stream: %v", err)
 	}
 	if len(events) < 5 {
-		t.Fatalf("events = %d, want at least 5 (4 tokens + usage + DONE)", len(events))
+		t.Fatalf(
+			"events = %d, want at least 5 (4 tokens + usage + DONE)",
+			len(events),
+		)
 	}
 	if events[len(events)-1] != "[DONE]" {
 		t.Errorf("last event %q, want [DONE]", events[len(events)-1])
@@ -227,11 +273,17 @@ func TestChatCompletionStream(t *testing.T) {
 			CompletionTokens int `json:"completion_tokens"`
 		} `json:"usage"`
 	}
-	if err := json.Unmarshal([]byte(events[len(events)-2]), &usageChunk); err != nil {
+	if err := json.Unmarshal(
+		[]byte(events[len(events)-2]),
+		&usageChunk,
+	); err != nil {
 		t.Fatalf("decode usage chunk: %v", err)
 	}
 	if usageChunk.Usage.CompletionTokens != 4 {
-		t.Errorf("usage completion_tokens = %d, want 4", usageChunk.Usage.CompletionTokens)
+		t.Errorf(
+			"usage completion_tokens = %d, want 4",
+			usageChunk.Usage.CompletionTokens,
+		)
 	}
 }
 
@@ -243,7 +295,12 @@ func TestTokenDelayPacesGeneration(t *testing.T) {
 		c.TokenDelay = 3 * time.Millisecond
 	})
 	start := time.Now()
-	code, _ := chat(t, srv, `{"model":"mock-8b-q4","messages":[{"role":"user","content":"x"}],"max_tokens":10}`)
+	code, _ := chat(
+		t,
+		srv,
+		`{"model":"mock-8b-q4","messages":[{"role":"user","content":"x"}],`+
+			`"max_tokens":10}`,
+	)
 	if code != http.StatusOK {
 		t.Fatalf("status %d, want 200", code)
 	}
@@ -287,7 +344,12 @@ func TestBodyDecodeErrors(t *testing.T) {
 func TestChatCompletionLogprobs(t *testing.T) {
 	_, srv := startMock(t, nil)
 
-	code, b := chat(t, srv, `{"model":"mock-8b-q4","messages":[{"role":"user","content":"profile"}],"max_tokens":4,"logprobs":true,"top_logprobs":2}`)
+	code, b := chat(
+		t,
+		srv,
+		`{"model":"mock-8b-q4","messages":[{"role":"user","content":"profile"}],`+
+			`"max_tokens":4,"logprobs":true,"top_logprobs":2}`,
+	)
 	if code != http.StatusOK {
 		t.Fatalf("status %d, want 200 (body %s)", code, b)
 	}
@@ -319,15 +381,24 @@ func TestChatCompletionLogprobs(t *testing.T) {
 	if first.Token != "tok0" || first.Logprob != -0.1 {
 		t.Fatalf("first entry: %+v, want tok0 at -0.1", first)
 	}
-	if len(first.TopLogprobs) != 2 || first.TopLogprobs[0].Token != "alt0" || first.TopLogprobs[0].Logprob != -0.6 {
+	if len(first.TopLogprobs) != 2 || first.TopLogprobs[0].Token != "alt0" ||
+		first.TopLogprobs[0].Logprob != -0.6 {
 		t.Fatalf("alternatives: %+v", first.TopLogprobs)
 	}
 	if content[3].Logprob != -0.4 { // -0.1 * (1 + 3 mod 7)
-		t.Fatalf("fourth entry logprob = %v, want -0.4 (the series is fixed)", content[3].Logprob)
+		t.Fatalf(
+			"fourth entry logprob = %v, want -0.4 (the series is fixed)",
+			content[3].Logprob,
+		)
 	}
 
 	// No ask, no logprobs — the field is absent, not empty.
-	code, b = chat(t, srv, `{"model":"mock-8b-q4","messages":[{"role":"user","content":"plain"}],"max_tokens":2}`)
+	code, b = chat(
+		t,
+		srv,
+		`{"model":"mock-8b-q4","messages":[{"role":"user","content":"plain"}],`+
+			`"max_tokens":2}`,
+	)
 	if code != http.StatusOK {
 		t.Fatalf("status %d (body %s)", code, b)
 	}

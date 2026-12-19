@@ -41,20 +41,36 @@ func TestUnverifiedModelIsNeverAdvertised(t *testing.T) {
 	})
 	c := s.Capacity()
 	if len(c.Models) != 0 || len(c.Bench) != 0 {
-		t.Errorf("models/bench = %+v/%+v, want empty — an unverified model is never advertised, never benchmarked", c.Models, c.Bench)
+		t.Errorf(
+			"models/bench = %+v/%+v, want empty — an unverified model is never "+
+				"advertised, never benchmarked",
+			c.Models,
+			c.Bench,
+		)
 	}
 	if url, ok := s.EngineURL(testModel); ok {
-		t.Errorf("EngineURL(%q) = %q, refused — an unverified model resolves for no job", testModel, url)
+		t.Errorf(
+			"EngineURL(%q) = %q, refused — an unverified model resolves for no job",
+			testModel,
+			url,
+		)
 	}
 
 	// The catalog lands (SetCatalog's move: the verified set changes,
 	// the waiters wake) — the model appears with its manifest digest,
 	// without anyone touching the supervisor.
 	v.set(testModel, "sha256:manifest")
-	poll(t, "the verified model in the advertisement", 2*time.Second, func() bool {
-		c := s.Capacity()
-		return len(c.Models) == 1 && c.Models[0].Digest == "sha256:manifest" && c.Bench[testModel+"_tok_s"] > 0
-	})
+	poll(
+		t,
+		"the verified model in the advertisement",
+		2*time.Second,
+		func() bool {
+			c := s.Capacity()
+			return len(c.Models) == 1 &&
+				c.Models[0].Digest == "sha256:manifest" &&
+				c.Bench[testModel+"_tok_s"] > 0
+		},
+	)
 	if _, ok := s.EngineURL(testModel); !ok {
 		t.Error("a verified model does not resolve for jobs")
 	}
@@ -79,7 +95,8 @@ func TestSpawnGateWaitsForVerification(t *testing.T) {
 	// Several restart-loop passes: the gate holds the whole time.
 	deadline := time.Now().Add(300 * time.Millisecond)
 	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(marker); err == nil && strings.TrimSpace(string(b)) != "" {
+		if b, err := os.ReadFile(marker); err == nil &&
+			strings.TrimSpace(string(b)) != "" {
 			t.Fatalf("an unverified model spawned an engine child:\n%s", b)
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -89,12 +106,18 @@ func TestSpawnGateWaitsForVerification(t *testing.T) {
 	}
 
 	v.set(model.ID, "sha256:manifest")
-	poll(t, "active after the catalog verifies the model", 3*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	poll(
+		t,
+		"active after the catalog verifies the model",
+		3*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		},
+	)
 	// The loaded artifact is the manifest's, not the configured path
 	// blind — the child's -m names the verified shard.
-	if b, err := os.ReadFile(marker); err != nil || strings.Count(strings.TrimSpace(string(b)), "spawn") < 1 {
+	if b, err := os.ReadFile(marker); err != nil ||
+		strings.Count(strings.TrimSpace(string(b)), "spawn") < 1 {
 		t.Fatalf("the verified model never spawned: %v", err)
 	}
 	stop()
@@ -137,11 +160,20 @@ func TestSlotChurnDoesNotUnproveTheNode(t *testing.T) {
 	}
 	eng.SetSlotsBusy(0)
 	if unhealthy > 0 {
-		t.Fatalf("the node went unhealthy in %d of %d samples while its slots churned — slot movement un-proved a healthy node", unhealthy, flip)
+		t.Fatalf(
+			"the node went unhealthy in %d of %d samples while its slots churned — "+
+				"slot movement un-proved a healthy node",
+			unhealthy,
+			flip,
+		)
 	}
 	c := s.Capacity()
 	if rate := c.Bench[testModel+"_tok_s"]; rate <= 0 {
-		t.Errorf("bench = %v after the churn — slot movement must not invalidate a rate the artifact still backs", c.Bench)
+		t.Errorf(
+			"bench = %v after the churn — slot movement must not invalidate a rate "+
+				"the artifact still backs",
+			c.Bench,
+		)
 	}
 	stop()
 }
@@ -164,19 +196,21 @@ func TestUnverifiedBenchIsNotMeasured(t *testing.T) {
 	// channel: the health and slot probes are filtered out, so any
 	// delivery is a generation — a refused model generates nothing.
 	requests := make(chan string, 64)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/chat/completions" {
+	srv := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/v1/chat/completions" {
+				eng.Handler().ServeHTTP(w, r)
+				return
+			}
+			b, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			select {
+			case requests <- string(b):
+			default:
+			}
 			eng.Handler().ServeHTTP(w, r)
-			return
-		}
-		b, _ := io.ReadAll(r.Body)
-		r.Body = io.NopCloser(bytes.NewReader(b))
-		select {
-		case requests <- string(b):
-		default:
-		}
-		eng.Handler().ServeHTTP(w, r)
-	}))
+		}),
+	)
 	t.Cleanup(srv.Close)
 
 	cfg := urlConfig(srv.URL)

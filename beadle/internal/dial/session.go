@@ -20,13 +20,17 @@ import (
 // — capacity, ping, read, drain watch — all stop on the session
 // context, which cleanup cancels exactly once per session.
 type session struct {
-	d         *Dialer
-	conn      *websocket.Conn
-	heartbeat time.Duration // capacity cadence: welcome.heartbeat_s, or Config's override
-	nodeID    string        // hello's node_id ("" while linking)
-	linking   bool          // set by a §2 linkHandshake; poll loop runs instead of capacity
-	linkCode  string        // the current pending code — changes when the hub re-mints
-	linked    bool          // set when link.granted is stored: run returns errLinked
+	d    *Dialer
+	conn *websocket.Conn
+	// capacity cadence: welcome.heartbeat_s, or Config's override
+	heartbeat time.Duration
+	nodeID    string // hello's node_id ("" while linking)
+	// set by a §2 linkHandshake; poll loop runs instead of capacity
+	linking bool
+	// the current pending code — changes when the hub re-mints
+	linkCode string
+	// set when link.granted is stored: run returns errLinked
+	linked    bool
 	ctx       context.Context
 	cancel    context.CancelFunc
 	closeOnce sync.Once
@@ -105,7 +109,8 @@ func (d *Dialer) connect(ctx context.Context) (ran bool, err error) {
 	defer s.cleanup()
 	ran, err = s.run() // both are this function's named returns
 	var re *rejectedError
-	if errors.As(err, &re) && re.code == protocol.CodeAuthFailed && d.cfg.Credentials != nil {
+	if errors.As(err, &re) && re.code == protocol.CodeAuthFailed &&
+		d.cfg.Credentials != nil {
 		// A stored token the guildhall rejects is a spent identity:
 		// discard it and link again (§2 — "a node that has never
 		// been linked — or whose token was revoked"), not an
@@ -424,13 +429,29 @@ func (s *session) handle(msg protocol.Message) {
 // is not to be trusted.
 func (s *session) catalog(m *protocol.CatalogUpdate) {
 	if s.d.cfg.Catalog == nil {
-		s.d.log.Warn("catalog update refused; no verifier wired — no model may load",
-			"catalog_version", m.CatalogVersion, "models", len(m.Catalog.Models))
+		s.d.log.Warn(
+			"catalog update refused; no verifier wired — no model may load",
+			"catalog_version",
+			m.CatalogVersion,
+			"models",
+			len(m.Catalog.Models),
+		)
 		return
 	}
-	if err := s.d.cfg.Catalog(m.CatalogVersion, m.Catalog, m.Signature); err != nil {
-		s.d.log.Warn("catalog update refused",
-			"catalog_version", m.CatalogVersion, "models", len(m.Catalog.Models), "err", err)
+	if err := s.d.cfg.Catalog(
+		m.CatalogVersion,
+		m.Catalog,
+		m.Signature,
+	); err != nil {
+		s.d.log.Warn(
+			"catalog update refused",
+			"catalog_version",
+			m.CatalogVersion,
+			"models",
+			len(m.Catalog.Models),
+			"err",
+			err,
+		)
 	}
 }
 
@@ -456,7 +477,11 @@ func (s *session) linkGranted(m *protocol.LinkGranted) {
 	}
 	s.nodeID = m.NodeID
 	s.linked = true
-	s.d.log.Info("node linked; reconnecting to authenticate", "node_id", m.NodeID)
+	s.d.log.Info(
+		"node linked; reconnecting to authenticate",
+		"node_id",
+		m.NodeID,
+	)
 	s.cancel()
 }
 
@@ -480,14 +505,23 @@ func (s *session) challenge(d *protocol.ChallengeDispatch) {
 	s.jobsMu.Lock()
 	reason := s.challengeRefused()
 	if reason == "" && !s.d.gate.claim() {
-		reason = "paused" // the flip landed between Paused() and here (issue #22's gate)
+		// the flip landed between Paused() and here (issue #22's gate)
+		reason = "paused"
 	}
 	if reason == "" {
 		s.inflight.Add(1) // the drain wait counts this set, as it counts a job
 	}
 	s.jobsMu.Unlock()
 	if reason != "" {
-		s.d.log.Info("challenge skipped", "challenge", d.Challenge, "model", d.Model, "reason", reason)
+		s.d.log.Info(
+			"challenge skipped",
+			"challenge",
+			d.Challenge,
+			"model",
+			d.Model,
+			"reason",
+			reason,
+		)
 		return
 	}
 	cctx, cancel := context.WithCancel(s.ctx)
@@ -639,7 +673,10 @@ func (s *session) sendStamped(m protocol.Message) error {
 		env.Type = protocol.TypeChallengeResult
 		v.Envelope = env
 	default:
-		return fmt.Errorf("dial: handler emitted %T; want stream.*, job.reject, or challenge.result", m)
+		return fmt.Errorf(
+			"dial: handler emitted %T; want stream.*, job.reject, or challenge.result",
+			m,
+		)
 	}
 	return s.send(m)
 }
@@ -765,7 +802,13 @@ func (s *session) advertise() {
 	}
 	s.rejectWarned.Store(false)
 	if err := s.send(&frame); err != nil {
-		s.d.log.Debug("capacity send failed", "node_id", s.d.cfg.NodeID, "err", err)
+		s.d.log.Debug(
+			"capacity send failed",
+			"node_id",
+			s.d.cfg.NodeID,
+			"err",
+			err,
+		)
 	}
 }
 
@@ -801,7 +844,10 @@ func validateCapacity(c *protocol.Capacity) error {
 	switch c.GPU.MemoryModel {
 	case "", protocol.MemoryModelDiscrete, protocol.MemoryModelUnified:
 	default:
-		return fmt.Errorf("gpu.memory_model %q is not one of §3's", c.GPU.MemoryModel)
+		return fmt.Errorf(
+			"gpu.memory_model %q is not one of §3's",
+			c.GPU.MemoryModel,
+		)
 	}
 	switch c.Engine.Mode {
 	case "", protocol.EngineModeGuildBuilt, protocol.EngineModeAttached:
@@ -816,7 +862,11 @@ func validateCapacity(c *protocol.Capacity) error {
 		return fmt.Errorf("marshal: %w", err)
 	}
 	if len(b) > maxCapacityFrame {
-		return fmt.Errorf("frame is %d bytes; the hub reads at most %d", len(b), maxCapacityFrame)
+		return fmt.Errorf(
+			"frame is %d bytes; the hub reads at most %d",
+			len(b),
+			maxCapacityFrame,
+		)
 	}
 	return nil
 }

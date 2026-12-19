@@ -31,7 +31,9 @@ func entryCount(s *Store) (int64, error) {
 
 func meteredCount(s *Store) (int64, error) {
 	var n int64
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM metered_jobs").Scan(&n); err != nil {
+	if err := s.db.QueryRow(
+		"SELECT COUNT(*) FROM metered_jobs",
+	).Scan(&n); err != nil {
 		return 0, fmt.Errorf("ledger: metered count: %w", err)
 	}
 	return n, nil
@@ -58,16 +60,31 @@ func TestJournalTriggersRefuseRewrites(t *testing.T) {
 	if err := s.EnsureMember("alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	id, err := s.Append(Entry{Debit: "alice", Credit: "alice", Groats: 5, Kind: "spend", Job: "j1", Node: "n_1", Model: "m1"})
+	id, err := s.Append(
+		Entry{
+			Debit:  "alice",
+			Credit: "alice",
+			Groats: 5,
+			Kind:   "spend",
+			Job:    "j1",
+			Node:   "n_1",
+			Model:  "m1",
+		},
+	)
 	if err != nil {
 		t.Fatalf("Append: %v", err)
 	}
 	for _, q := range []string{
 		"UPDATE journal SET groats = 0",
 		"DELETE FROM journal",
-		fmt.Sprintf("INSERT OR REPLACE INTO journal (entry, ts, debit, credit, groats, kind) VALUES (%d, 't2', 'alice', 'alice', 999, 'hacked')", id),
+		fmt.Sprintf(
+			"INSERT OR REPLACE INTO journal (entry, ts, debit, credit, "+
+				"groats, kind) VALUES (%d, 't2', 'alice', 'alice', 999, 'hacked')",
+			id,
+		),
 	} {
-		if _, err := s.db.Exec(q); err == nil || !strings.Contains(err.Error(), "append-only") {
+		if _, err := s.db.Exec(q); err == nil ||
+			!strings.Contains(err.Error(), "append-only") {
 			t.Fatalf("%q = %v; want the append-only trigger's refusal", q, err)
 		}
 	}
@@ -88,15 +105,24 @@ func TestMeteredTriggersRefuseRewrites(t *testing.T) {
 	if err := s.EnsureMember("dev"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	if err := s.InsertMetered(Metered{Job: "job-1", Member: "dev", Node: "n_1", Model: "m1", Prompt: 1, Output: 2}); err != nil {
+	if err := s.InsertMetered(Metered{
+		Job:    "job-1",
+		Member: "dev",
+		Node:   "n_1",
+		Model:  "m1",
+		Prompt: 1,
+		Output: 2,
+	}); err != nil {
 		t.Fatalf("InsertMetered: %v", err)
 	}
 	for _, q := range []string{
 		"UPDATE metered_jobs SET prompt = 999",
 		"DELETE FROM metered_jobs",
-		"INSERT OR REPLACE INTO metered_jobs (job, member, node, model, prompt, output, created) VALUES ('job-1', 'dev', 'n_1', 'm1', 999, 999, 't2')",
+		"INSERT OR REPLACE INTO metered_jobs (job, member, node, model, prompt, " +
+			"output, created) VALUES ('job-1', 'dev', 'n_1', 'm1', 999, 999, 't2')",
 	} {
-		if _, err := s.db.Exec(q); err == nil || !strings.Contains(err.Error(), "written once") {
+		if _, err := s.db.Exec(q); err == nil ||
+			!strings.Contains(err.Error(), "written once") {
 			t.Fatalf("%q = %v; want the written-once trigger's refusal", q, err)
 		}
 	}
@@ -116,12 +142,22 @@ func TestForeignKeysRefuseGhostMembers(t *testing.T) {
 		}
 	}
 	if _, err := s.db.Exec(
-		"INSERT INTO journal (ts, debit, credit, groats, kind) VALUES ('t', 'ghost', 'alice', 1, 'spend')"); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
-		t.Fatalf("journal insert with ghost member = %v; want a FOREIGN KEY refusal", err)
+		"INSERT INTO journal (ts, debit, credit, groats, kind) VALUES ('t', " +
+			"'ghost', 'alice', 1, 'spend')",
+	); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+		t.Fatalf(
+			"journal insert with ghost member = %v; want a FOREIGN KEY refusal",
+			err,
+		)
 	}
 	if _, err := s.db.Exec(
-		"INSERT INTO metered_jobs (job, member, node, model, prompt, output, created) VALUES ('job-1', 'ghost', 'n_1', 'm1', 1, 2, 't')"); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
-		t.Fatalf("metered insert with ghost member = %v; want a FOREIGN KEY refusal", err)
+		"INSERT INTO metered_jobs (job, member, node, model, prompt, output, " +
+			"created) VALUES ('job-1', 'ghost', 'n_1', 'm1', 1, 2, 't')",
+	); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+		t.Fatalf(
+			"metered insert with ghost member = %v; want a FOREIGN KEY refusal",
+			err,
+		)
 	}
 }
 
@@ -146,14 +182,18 @@ func TestPragmasVerifiedAtOpen(t *testing.T) {
 	if err := s.db.QueryRow("PRAGMA recursive_triggers").Scan(&rt); err != nil {
 		t.Fatalf("recursive_triggers: %v", err)
 	}
-	if mode != "wal" || int64(bt) != busyTimeout.Milliseconds() || fk != 1 || rt != 1 {
+	if mode != "wal" || int64(bt) != busyTimeout.Milliseconds() || fk != 1 ||
+		rt != 1 {
 		t.Fatalf("pragmas = %q, %dms, fk=%d, rt=%d; want wal, %dms, fk=1, rt=1",
 			mode, bt, fk, rt, busyTimeout.Milliseconds())
 	}
 
 	// A connection opened without the DSN pragmas must fail
 	// verification: a degraded mode is a boot failure.
-	bare, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "bare.db"))
+	bare, err := sql.Open(
+		"sqlite",
+		"file:"+filepath.Join(t.TempDir(), "bare.db"),
+	)
 	if err != nil {
 		t.Fatalf("open bare: %v", err)
 	}
@@ -169,15 +209,23 @@ func TestPragmasVerifiedAtOpen(t *testing.T) {
 func appliedOnce(s *Store, t *testing.T) {
 	t.Helper()
 	var n int64
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&n); err != nil {
+	if err := s.db.QueryRow(
+		"SELECT COUNT(*) FROM schema_migrations",
+	).Scan(&n); err != nil {
 		t.Fatalf("count schema_migrations: %v", err)
 	}
 	if n != int64(len(migrations)) {
-		t.Fatalf("schema_migrations = %d row(s); want %d — each version recorded once", n, len(migrations))
+		t.Fatalf(
+			"schema_migrations = %d row(s); want %d — each version recorded once",
+			n,
+			len(migrations),
+		)
 	}
 	for v := 1; v <= len(migrations); v++ {
 		var one int
-		if err := s.db.QueryRow("SELECT 1 FROM schema_migrations WHERE version = ?", v).Scan(&one); err != nil {
+		if err := s.db.QueryRow(
+			"SELECT 1 FROM schema_migrations WHERE version = ?", v,
+		).Scan(&one); err != nil {
 			t.Fatalf("read migration v%d: %v", v, err)
 		}
 	}
@@ -220,8 +268,10 @@ func TestV1LedgerUpgradesToPerJobIndex(t *testing.T) {
 	)`); err != nil {
 		t.Fatalf("create schema_migrations: %v", err)
 	}
-	if _, err := db.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)",
-		formatTS(time.Now())); err != nil {
+	if _, err := db.Exec(
+		"INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)",
+		formatTS(time.Now()),
+	); err != nil {
 		t.Fatalf("record v1: %v", err)
 	}
 	if err := db.Close(); err != nil {
@@ -237,11 +287,18 @@ func TestV1LedgerUpgradesToPerJobIndex(t *testing.T) {
 	if err := s.EnsureMember("alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	if _, err := s.Append(Entry{Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j1"}); err != nil {
+	if _, err := s.Append(
+		Entry{Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j1"},
+	); err != nil {
 		t.Fatalf("first append: %v", err)
 	}
-	if _, err := s.Append(Entry{Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j1"}); err == nil {
-		t.Fatal("second append for the same job: want refusal, got nil — the index did not reach the upgraded ledger")
+	if _, err := s.Append(
+		Entry{Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j1"},
+	); err == nil {
+		t.Fatal(
+			"second append for the same job: want refusal, got nil — the index did " +
+				"not reach the upgraded ledger",
+		)
 	}
 }
 
@@ -285,7 +342,12 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 		t.Fatalf("concurrent Append: %v", err)
 	}
 	if n, err := entryCount(s); err != nil || n != goroutines*each {
-		t.Fatalf("entryCount = %d, %v; want %d (a lost write is a lost entry)", n, err, goroutines*each)
+		t.Fatalf(
+			"entryCount = %d, %v; want %d (a lost write is a lost entry)",
+			n,
+			err,
+			goroutines*each,
+		)
 	}
 	// 4 goroutines each way, 1 groat per entry: net zero movement.
 	var sum int64
@@ -385,7 +447,11 @@ func TestMigrationsComposeToCurrentSchema(t *testing.T) {
 
 	got, want := objectsOf(t, migrated), objectsOf(t, described)
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("migrations compose to a different schema than schema.sql:\nmigrations:\n%s\nschema.sql:\n%s",
-			strings.Join(got, "\n"), strings.Join(want, "\n"))
+		t.Fatalf(
+			"migrations compose to a different schema than "+
+				"schema.sql:\nmigrations:\n%s\nschema.sql:\n%s",
+			strings.Join(got, "\n"),
+			strings.Join(want, "\n"),
+		)
 	}
 }

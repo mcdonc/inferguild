@@ -24,18 +24,42 @@ func fixtureDoc() document {
 			Variants: [][]protocol.ChallengeProbe{
 				{
 					{ID: "p_profile", Kind: protocol.ChallengeLogprob,
-						Messages:  []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"Repeat after me: alpha beta gamma."`)}},
+						Messages: []protocol.ChatMessage{
+							{
+								Role: "user",
+								Content: json.RawMessage(
+									`"Repeat after me: alpha beta gamma."`,
+								),
+							},
+						},
 						MaxTokens: 24, Temperature: &zero, TopLogprobs: 5},
 					{ID: "p_canary", Kind: protocol.ChallengeCanary,
-						Messages:  []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"Say gamma."`)}},
+						Messages: []protocol.ChatMessage{
+							{
+								Role:    "user",
+								Content: json.RawMessage(`"Say gamma."`),
+							},
+						},
 						MaxTokens: 8},
 				},
 				{
 					{ID: "p_profile_b", Kind: protocol.ChallengeLogprob,
-						Messages:  []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"Count: one two three."`)}},
+						Messages: []protocol.ChatMessage{
+							{
+								Role: "user",
+								Content: json.RawMessage(
+									`"Count: one two three."`,
+								),
+							},
+						},
 						MaxTokens: 16, Temperature: &zero, TopLogprobs: 3},
 					{ID: "p_canary_b", Kind: protocol.ChallengeCanary,
-						Messages:  []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"Say three."`)}},
+						Messages: []protocol.ChatMessage{
+							{
+								Role:    "user",
+								Content: json.RawMessage(`"Say three."`),
+							},
+						},
 						MaxTokens: 8},
 				},
 			},
@@ -104,28 +128,41 @@ func TestOpenSignsTheLiveSet(t *testing.T) {
 func TestOpenRefusesBadFiles(t *testing.T) {
 	priv, _ := testKey(t)
 	for name, mutate := range map[string]func(*document){
-		"version zero":    func(d *document) { d.Version = 0 },
-		"no models":       func(d *document) { d.Models = nil },
-		"empty model id":  func(d *document) { d.Models[0].Model = "" },
-		"duplicate model": func(d *document) { d.Models = append(d.Models, d.Models[0]) },
-		"no variants":     func(d *document) { d.Models[0].Variants = nil },
-		"empty variant":   func(d *document) { d.Models[0].Variants[0] = nil },
-		"bad probe":       func(d *document) { d.Models[0].Variants[0][0].TopLogprobs = 0 },
-		"bad tokens":      func(d *document) { d.Models[0].Variants[0][0].MaxTokens = protocol.MaxChallengeTokens + 1 },
+		"version zero":   func(d *document) { d.Version = 0 },
+		"no models":      func(d *document) { d.Models = nil },
+		"empty model id": func(d *document) { d.Models[0].Model = "" },
+		"duplicate model": func(d *document) {
+			d.Models = append(d.Models, d.Models[0])
+		},
+		"no variants":   func(d *document) { d.Models[0].Variants = nil },
+		"empty variant": func(d *document) { d.Models[0].Variants[0] = nil },
+		"bad probe": func(d *document) {
+			d.Models[0].Variants[0][0].TopLogprobs = 0
+		},
+		"bad tokens": func(d *document) {
+			d.Models[0].Variants[0][0].MaxTokens = protocol.MaxChallengeTokens + 1
+		},
 	} {
 		d := fixtureDoc()
 		mutate(&d)
-		if _, err := Open(StoreConfig{Path: writeFixture(t, d), Key: priv}); err == nil {
+		if _, err := Open(
+			StoreConfig{Path: writeFixture(t, d), Key: priv},
+		); err == nil {
 			t.Errorf("%s: the file was accepted", name)
 		}
 	}
 }
 
 func TestOpenRefusesWrongKey(t *testing.T) {
-	if _, err := Open(StoreConfig{Path: writeFixture(t, fixtureDoc()), Key: nil}); err == nil {
+	if _, err := Open(
+		StoreConfig{Path: writeFixture(t, fixtureDoc()), Key: nil},
+	); err == nil {
 		t.Error("a wrong-size key was accepted")
 	}
-	if _, err := Open(StoreConfig{Path: "", Key: ed25519.PrivateKey(make([]byte, ed25519.PrivateKeySize))}); err == nil {
+	if _, err := Open(StoreConfig{
+		Path: "",
+		Key:  ed25519.PrivateKey(make([]byte, ed25519.PrivateKeySize)),
+	}); err == nil {
 		t.Error("an unnamed file was accepted")
 	}
 }
@@ -144,7 +181,10 @@ func TestRotateAdvancesVariantAndResigns(t *testing.T) {
 		t.Error("rotation kept the set id — a replayed answer would land")
 	}
 	if after.Probes[0].ID != "p_profile_b" {
-		t.Errorf("rotation did not advance the variant; first probe is %q", after.Probes[0].ID)
+		t.Errorf(
+			"rotation did not advance the variant; first probe is %q",
+			after.Probes[0].ID,
+		)
 	}
 	if err := catalog.VerifyChallenge(&after, pub); err != nil {
 		t.Fatalf("the rotated set does not verify: %v", err)
@@ -156,7 +196,10 @@ func TestRotateAdvancesVariantAndResigns(t *testing.T) {
 	}
 	wrapped, _ := st.Current("m-q4")
 	if wrapped.Probes[0].ID != "p_profile" {
-		t.Errorf("the pool did not wrap; first probe is %q", wrapped.Probes[0].ID)
+		t.Errorf(
+			"the pool did not wrap; first probe is %q",
+			wrapped.Probes[0].ID,
+		)
 	}
 	if wrapped.Challenge == after.Challenge {
 		t.Error("the wrapped rotation reused the set id")

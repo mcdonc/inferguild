@@ -76,7 +76,9 @@ func (c *child) run(ctx context.Context) {
 		if !ok {
 			return
 		}
-		cmd := exec.Command(c.s.cfg.Command[0], c.s.childArgs(c.spec, artifact)...)
+		cmd := exec.Command(
+			c.s.cfg.Command[0],
+			c.s.childArgs(c.spec, artifact)...)
 		cmd.SysProcAttr = sysProcAttr()
 		cmd.Stderr = &lineLog{log: c.s.log, model: c.spec.ID}
 		if err := cmd.Start(); err != nil {

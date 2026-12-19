@@ -22,7 +22,12 @@ func statStamp(path, want string) (fileStamp, error) {
 		// size+mtime+want. The dev and production hosts (linux, mac)
 		// all carry Stat_t; this branch is a portability floor, not a
 		// supported weakening.
-		return fileStamp{path: path, size: st.Size(), mtime: st.ModTime().UnixNano(), want: want}, nil
+		return fileStamp{
+			path:  path,
+			size:  st.Size(),
+			mtime: st.ModTime().UnixNano(),
+			want:  want,
+		}, nil
 	}
 	return fileStamp{
 		path:  path,

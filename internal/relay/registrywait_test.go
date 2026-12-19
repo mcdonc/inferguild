@@ -20,7 +20,8 @@ func waitActive(t *testing.T, h *hub.Hub, nodeID string) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if n, ok := h.Get(nodeID); ok && n.Connected && n.State == protocol.NodeStateActive {
+		if n, ok := h.Get(nodeID); ok && n.Connected &&
+			n.State == protocol.NodeStateActive {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)
@@ -35,11 +36,17 @@ func waitActive(t *testing.T, h *hub.Hub, nodeID string) {
 // slot content waits here: without it, the request routes on the
 // previous frame — the CI flake TestMixedRungSlotsGateAndRoute
 // showed (want 404, got 200 on the stale attested slot).
-func waitSlots(t *testing.T, h *hub.Hub, nodeID string, want []protocol.ModelSlot) {
+func waitSlots(
+	t *testing.T,
+	h *hub.Hub,
+	nodeID string,
+	want []protocol.ModelSlot,
+) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if n, ok := h.Get(nodeID); ok && n.Connected && slotsMatch(n.Capacity, want) {
+		if n, ok := h.Get(nodeID); ok && n.Connected &&
+			slotsMatch(n.Capacity, want) {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)

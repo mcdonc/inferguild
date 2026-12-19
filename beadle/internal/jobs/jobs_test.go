@@ -32,7 +32,11 @@ func testJobStart() *protocol.JobStart {
 
 // collect runs one job and returns the emitted events (messages
 // arrive without envelopes; the dial session stamps those).
-func collect(ctx context.Context, r *jobs.Runner, job *protocol.JobStart) []protocol.Message {
+func collect(
+	ctx context.Context,
+	r *jobs.Runner,
+	job *protocol.JobStart,
+) []protocol.Message {
 	var mu sync.Mutex
 	var out []protocol.Message
 	r.Run(ctx, job, func(m protocol.Message) {
@@ -58,25 +62,31 @@ func (l *lastEngineBody) get() []byte {
 
 // startCaptureEngine serves scripted chat responses and records the
 // request body.
-func startCaptureEngine(t *testing.T, chat http.HandlerFunc) (*lastEngineBody, *httptest.Server) {
+func startCaptureEngine(
+	t *testing.T,
+	chat http.HandlerFunc,
+) (*lastEngineBody, *httptest.Server) {
 	t.Helper()
 	cap := &lastEngineBody{}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
-		b := make([]byte, 0, 1024)
-		buf := make([]byte, 1024)
-		for {
-			n, err := r.Body.Read(buf)
-			b = append(b, buf[:n]...)
-			if err != nil {
-				break
+	mux.HandleFunc(
+		"/v1/chat/completions",
+		func(w http.ResponseWriter, r *http.Request) {
+			b := make([]byte, 0, 1024)
+			buf := make([]byte, 1024)
+			for {
+				n, err := r.Body.Read(buf)
+				b = append(b, buf[:n]...)
+				if err != nil {
+					break
+				}
 			}
-		}
-		cap.mu.Lock()
-		cap.body = b
-		cap.mu.Unlock()
-		chat(w, r)
-	})
+			cap.mu.Lock()
+			cap.body = b
+			cap.mu.Unlock()
+			chat(w, r)
+		},
+	)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return cap, srv
@@ -97,17 +107,23 @@ func runner(url string) *jobs.Runner {
 // stream.done carrying the finish reason and the engine's usage
 // count. No envelope — the session owns mid/ts.
 func TestRunNormalizesSSE(t *testing.T) {
-	_, srv := startCaptureEngine(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		for _, piece := range []string{`{"choices":[{"index":0,"delta":{"role":"assistant"}}]}`,
-			`{"choices":[{"index":0,"delta":{"content":"hello "}}]}`,
-			`{"choices":[{"index":0,"delta":{"content":"guild"}}]}`,
-			`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
-			`{"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":2}}`} {
-			fmt.Fprintf(w, "data: %s\n\n", piece)
-		}
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	})
+	_, srv := startCaptureEngine(
+		t,
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			for _, piece := range []string{
+				`{"choices":[{"index":0,"delta":{"role":"assistant"}}]}`,
+				`{"choices":[{"index":0,"delta":{"content":"hello "}}]}`,
+				`{"choices":[{"index":0,"delta":{"content":"guild"}}]}`,
+				`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+				`{"choices":[],"usage":{"prompt_tokens":2,` +
+					`"completion_tokens":2}}`,
+			} {
+				fmt.Fprintf(w, "data: %s\n\n", piece)
+			}
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		},
+	)
 
 	events := collect(context.Background(), runner(srv.URL), testJobStart())
 	var text strings.Builder
@@ -117,7 +133,10 @@ func TestRunNormalizesSSE(t *testing.T) {
 		case *protocol.StreamDelta:
 			text.WriteString(ev.Text)
 			if ev.MID != "" || ev.Type != "" {
-				t.Fatalf("delta carries envelope fields; the session stamps those: %+v", ev.Envelope)
+				t.Fatalf(
+					"delta carries envelope fields; the session stamps those: %+v",
+					ev.Envelope,
+				)
 			}
 		case *protocol.StreamDone:
 			done = ev
@@ -134,7 +153,8 @@ func TestRunNormalizesSSE(t *testing.T) {
 	if done.FinishReason != "stop" {
 		t.Fatalf("finish %q", done.FinishReason)
 	}
-	if done.UsageReport.PromptTokens != 2 || done.UsageReport.OutputTokens != 2 {
+	if done.UsageReport.PromptTokens != 2 ||
+		done.UsageReport.OutputTokens != 2 {
 		t.Fatalf("usage %+v", done.UsageReport)
 	}
 	if done.Job != "j_1" {
@@ -148,22 +168,42 @@ func TestRunNormalizesSSE(t *testing.T) {
 // needs deltas to emit (a non-streaming client is buffered at the
 // gateway, not here).
 func TestEngineRequestBody(t *testing.T) {
-	cap, srv := startCaptureEngine(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: %s\n\n", `{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`)
-		fmt.Fprintf(w, "data: %s\n\n", `{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":0}}`)
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	})
+	cap, srv := startCaptureEngine(
+		t,
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(
+				w,
+				"data: %s\n\n",
+				`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+			)
+			fmt.Fprintf(
+				w,
+				"data: %s\n\n",
+				`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":0}}`,
+			)
+			fmt.Fprint(w, "data: [DONE]\n\n")
+		},
+	)
 
 	job := testJobStart()
 	// An unknown client field, decoded the way the relay decodes it.
-	if err := json.Unmarshal([]byte(`{"x_guild_note":"keep me","user":"pinned-1","messages":[{"role":"user","content":"hi"}],"stream":false}`), &job.Request); err != nil {
+	if err := json.Unmarshal(
+		[]byte(`{"x_guild_note":"keep me","user":"pinned-1",`+
+			`"messages":[{"role":"user","content":"hi"}],"stream":false}`),
+		&job.Request,
+	); err != nil {
 		t.Fatalf("decode client body: %v", err)
 	}
 	collect(context.Background(), runner(srv.URL), job)
 
 	body := string(cap.get())
-	for _, want := range []string{`"x_guild_note":"keep me"`, `"user":"pinned-1"`, `"model":"mock-8b-q4"`, `"stream":true`} {
+	for _, want := range []string{
+		`"x_guild_note":"keep me"`,
+		`"user":"pinned-1"`,
+		`"model":"mock-8b-q4"`,
+		`"stream":true`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("engine body missing %s: %s", want, body)
 		}
@@ -178,9 +218,12 @@ func TestEngineRequestBody(t *testing.T) {
 // without [DONE] (the engine died mid-stream). An unresolvable model
 // fails the same way — the advertisement this job rode is gone.
 func TestRunEngineError(t *testing.T) {
-	_, srv := startCaptureEngine(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "boom", http.StatusBadGateway)
-	})
+	_, srv := startCaptureEngine(
+		t,
+		func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "boom", http.StatusBadGateway)
+		},
+	)
 	events := collect(context.Background(), runner(srv.URL), testJobStart())
 	if len(events) != 1 {
 		t.Fatalf("want one event, got %d", len(events))
@@ -189,30 +232,42 @@ func TestRunEngineError(t *testing.T) {
 	if !ok {
 		t.Fatalf("want stream.error, got %T", events[0])
 	}
-	if e.Code != protocol.CodeEngineError || !strings.Contains(e.Message, "502") {
+	if e.Code != protocol.CodeEngineError ||
+		!strings.Contains(e.Message, "502") {
 		t.Fatalf("error %+v", e)
 	}
 
-	_, srv2 := startCaptureEngine(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: %s\n\n", `{"choices":[{"index":0,"delta":{"content":"partial"}}]}`)
-		// EOF — no [DONE], no error: the engine vanished.
-	})
+	_, srv2 := startCaptureEngine(
+		t,
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(
+				w,
+				"data: %s\n\n",
+				`{"choices":[{"index":0,"delta":{"content":"partial"}}]}`,
+			)
+			// EOF — no [DONE], no error: the engine vanished.
+		},
+	)
 	events = collect(context.Background(), runner(srv2.URL), testJobStart())
 	if len(events) != 2 {
 		t.Fatalf("want delta + error, got %d", len(events))
 	}
-	if e, ok := events[1].(*protocol.StreamError); !ok || !strings.Contains(e.Message, "[DONE]") {
+	if e, ok := events[1].(*protocol.StreamError); !ok ||
+		!strings.Contains(e.Message, "[DONE]") {
 		t.Fatalf("want EOF error naming the missing [DONE], got %+v", events[1])
 	}
 
 	// No endpoint for the model: the job fails, the session stays.
-	unresolved := jobs.New(jobs.Config{Resolve: func(string) (string, bool) { return "", false }})
+	unresolved := jobs.New(
+		jobs.Config{Resolve: func(string) (string, bool) { return "", false }},
+	)
 	events = collect(context.Background(), unresolved, testJobStart())
 	if len(events) != 1 {
 		t.Fatalf("want one event, got %d", len(events))
 	}
-	if e, ok := events[0].(*protocol.StreamError); !ok || !strings.Contains(e.Message, "mock-8b-q4") {
+	if e, ok := events[0].(*protocol.StreamError); !ok ||
+		!strings.Contains(e.Message, "mock-8b-q4") {
 		t.Fatalf("want unresolvable-model error, got %+v", events[0])
 	}
 }
@@ -220,10 +275,19 @@ func TestRunEngineError(t *testing.T) {
 // TestRunJSONEngine pins the fallback: an engine that answers one
 // JSON body instead of SSE still becomes delta + done.
 func TestRunJSONEngine(t *testing.T) {
-	_, srv := startCaptureEngine(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"index":0,"message":{"role":"assistant","content":"whole reply"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2}}`))
-	})
+	_, srv := startCaptureEngine(
+		t,
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(
+				[]byte(
+					`{"choices":[{"index":0,"message":{"role":"assistant",` +
+						`"content":"whole reply"},"finish_reason":"stop"}],` +
+						`"usage":{"prompt_tokens":1,"completion_tokens":2}}`,
+				),
+			)
+		},
+	)
 	events := collect(context.Background(), runner(srv.URL), testJobStart())
 	if len(events) != 2 {
 		t.Fatalf("want delta + done, got %d", len(events))
@@ -243,21 +307,32 @@ func TestRunJSONEngine(t *testing.T) {
 // §1.4) emits nothing further — no done, no error.
 func TestRunCancelledEmitsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	_, srv := startCaptureEngine(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: %s\n\n", `{"choices":[{"index":0,"delta":{"content":"one"}}]}`)
-		cancel() // the client walks away mid-stream
-		// The next read fails with the request context; the runner
-		// must observe ctx and stop without a terminal event.
-		<-r.Context().Done()
-	})
+	_, srv := startCaptureEngine(
+		t,
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(
+				w,
+				"data: %s\n\n",
+				`{"choices":[{"index":0,"delta":{"content":"one"}}]}`,
+			)
+			cancel() // the client walks away mid-stream
+			// The next read fails with the request context; the runner
+			// must observe ctx and stop without a terminal event.
+			<-r.Context().Done()
+		},
+	)
 	events := collect(ctx, runner(srv.URL), testJobStart())
 	for _, m := range events {
 		if _, ok := m.(*protocol.StreamError); ok {
-			t.Fatalf("cancelled job emitted stream.error (§5: neither done nor error)")
+			t.Fatalf(
+				"cancelled job emitted stream.error (§5: neither done nor error)",
+			)
 		}
 		if _, ok := m.(*protocol.StreamDone); ok {
-			t.Fatalf("cancelled job emitted stream.done (§5: neither done nor error)")
+			t.Fatalf(
+				"cancelled job emitted stream.done (§5: neither done nor error)",
+			)
 		}
 	}
 }
@@ -291,7 +366,8 @@ func TestRunAgainstMockengine(t *testing.T) {
 	if !strings.HasPrefix(text.String(), "mock") || text.String() == "" {
 		t.Fatalf("reply %q", text.String())
 	}
-	if done == nil || done.FinishReason != "stop" || done.UsageReport.OutputTokens == 0 {
+	if done == nil || done.FinishReason != "stop" ||
+		done.UsageReport.OutputTokens == 0 {
 		t.Fatalf("done %+v", done)
 	}
 }

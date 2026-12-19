@@ -21,7 +21,11 @@ import (
 
 // linkConfig builds the linking-mode config: file credentials with
 // nothing stored, a display hook, and millisecond timings.
-func linkConfig(t *testing.T, credsPath string, onLink func(code, url string)) dial.Config {
+func linkConfig(
+	t *testing.T,
+	credsPath string,
+	onLink func(code, url string),
+) dial.Config {
 	t.Helper()
 	f, err := creds.Open(credsPath)
 	if err != nil {
@@ -39,7 +43,11 @@ func linkConfig(t *testing.T, credsPath string, onLink func(code, url string)) d
 // startLinkHub mounts a hub whose credential store is an
 // identity.File at storePath, behind an httptest server, and
 // returns them with the store.
-func startLinkHub(t *testing.T, storePath string, mutate func(*hub.Config)) (*hub.Hub, *nodestore.File, *httptest.Server) {
+func startLinkHub(
+	t *testing.T,
+	storePath string,
+	mutate func(*hub.Config),
+) (*hub.Hub, *nodestore.File, *httptest.Server) {
 	t.Helper()
 	store, err := nodestore.OpenFile(storePath)
 	if err != nil {
@@ -120,7 +128,11 @@ func TestLinkFlowEndToEnd(t *testing.T) {
 	// test, through the hub's approval seam) approves.
 	display := lc.next(t)
 	if !strings.Contains(display.url, "/link/"+display.code) {
-		t.Errorf("displayed url %q does not name the code %q", display.url, display.code)
+		t.Errorf(
+			"displayed url %q does not name the code %q",
+			display.url,
+			display.code,
+		)
 	}
 	if err := h.ApproveLink(display.code, "alice"); err != nil {
 		t.Fatalf("ApproveLink: %v", err)
@@ -151,10 +163,18 @@ func TestLinkFlowEndToEnd(t *testing.T) {
 	}
 	nodeID, token, ok := stored.Current()
 	if !ok || nodeID == "" || token == "" {
-		t.Fatalf("stored identity = %q, ok=%v; want a full identity", nodeID, ok)
+		t.Fatalf(
+			"stored identity = %q, ok=%v; want a full identity",
+			nodeID,
+			ok,
+		)
 	}
 	if _, member, ok := store.Lookup(nodeID); !ok || member != "alice" {
-		t.Fatalf("store binding after grant = %q, %v; want alice, true", member, ok)
+		t.Fatalf(
+			"store binding after grant = %q, %v; want alice, true",
+			member,
+			ok,
+		)
 	}
 
 	// The granted token exists on the wire and in the two files —
@@ -189,9 +209,11 @@ func TestLinkRevokedTokenRelinks(t *testing.T) {
 	var current atomic.Value
 	hub1 := hub.New(hub.Config{Store: store})
 	current.Store(hub1.Handler())
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		current.Load().(http.Handler).ServeHTTP(w, r)
-	}))
+	srv := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			current.Load().(http.Handler).ServeHTTP(w, r)
+		}),
+	)
 	t.Cleanup(srv.Close)
 	hub2 := hub.New(hub.Config{Store: store})
 

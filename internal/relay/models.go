@@ -74,8 +74,9 @@ type modelObject struct {
 	XGuildPriceInPer1k  int64 `json:"x-guild-price-in-per-1k"`
 	XGuildPriceOutPer1k int64 `json:"x-guild-price-out-per-1k"`
 
-	XGuildNodes      int `json:"x-guild-nodes"`       // nodes hot
-	XGuildQueueDepth int `json:"x-guild-queue-depth"` // jobs queued at the hot nodes
+	XGuildNodes int `json:"x-guild-nodes"` // nodes hot
+	// jobs queued at the hot nodes
+	XGuildQueueDepth int `json:"x-guild-queue-depth"`
 }
 
 // ModelsHandler serves GET /v1/models. Mount beside the chat
@@ -86,8 +87,13 @@ func (r *Relay) ModelsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
-			writeHTTPError(w, http.StatusMethodNotAllowed, "invalid_request_error",
-				"method_not_allowed", "GET /v1/models only")
+			writeHTTPError(
+				w,
+				http.StatusMethodNotAllowed,
+				"invalid_request_error",
+				"method_not_allowed",
+				"GET /v1/models only",
+			)
 			return
 		}
 		if _, ok := r.authMember(w, req); !ok {
@@ -139,7 +145,8 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 // time.
 func (r *Relay) hotNodes(model string) (nodes, queue int) {
 	for _, n := range r.hub.Nodes() {
-		if !n.Connected || n.State != protocol.NodeStateActive || n.Capacity == nil {
+		if !n.Connected || n.State != protocol.NodeStateActive ||
+			n.Capacity == nil {
 			continue
 		}
 		for _, ms := range n.Capacity.Models {

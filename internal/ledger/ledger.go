@@ -40,7 +40,8 @@ import (
 	"sync"
 	"time"
 
-	_ "embed"              // schema.sql — migration v1 rides the binary, not the disk
+	// schema.sql — migration v1 rides the binary, not the disk
+	_ "embed"
 	_ "modernc.org/sqlite" // registers the "sqlite" driver: pure Go, no cgo
 
 	"github.com/mcdonc/inferguild/internal/ledger/queries"
@@ -82,10 +83,18 @@ func Open(path string) (*Store, error) {
 	// opens "a", "%2F" percent-decodes. Failing loudly beats the
 	// wrong ledger.
 	if strings.ContainsAny(path, "?#%") {
-		return nil, fmt.Errorf("ledger: open %q: a path may not contain '?', '#', or '%%' — they are DSN metacharacters", path)
+		return nil, fmt.Errorf(
+			"ledger: open %q: a path may not contain '?', '#', or '%%' — they are "+
+				"DSN metacharacters",
+			path,
+		)
 	}
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)",
-		path, busyTimeout.Milliseconds())
+	dsn := fmt.Sprintf(
+		"file:%s?_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma="+
+			"foreign_keys(1)&_pragma=recursive_triggers(1)",
+		path,
+		busyTimeout.Milliseconds(),
+	)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: open %s: %w", path, err)
@@ -196,8 +205,10 @@ ON journal(job) WHERE job <> ''`
 // audit-only, and the balances sum dips below zero by the voided
 // amount. metered_jobs.sharpened marks the row the verdict was
 // measured on, recorded per node.
-const plausibilityColumns = `ALTER TABLE journal ADD COLUMN voided INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
+const plausibilityColumns = `ALTER TABLE journal
+	ADD COLUMN voided INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;
+`
 
 // migrations[i] is schema version i+1, applied inside one
 // transaction together with its version row. The catalog is
@@ -218,7 +229,11 @@ func migrate(db *sql.DB) error {
 	for i, stmt := range migrations {
 		version := int64(i + 1)
 		var one int
-		err := db.QueryRow("SELECT 1 FROM schema_migrations WHERE version = ?", version).Scan(&one)
+		err := db.QueryRow(
+			"SELECT 1 FROM schema_migrations WHERE version = ?",
+			version,
+		).
+			Scan(&one)
 		switch {
 		case err == nil:
 			continue // already applied
@@ -239,8 +254,11 @@ func migrate(db *sql.DB) error {
 		// a concurrent first-open benign — two processes that both see
 		// v1 unapplied: the DDL is IF NOT EXISTS, and the loser's
 		// version row is the winner's.
-		if _, err := tx.Exec("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-			version, formatTS(time.Now())); err != nil {
+		if _, err := tx.Exec(
+			"INSERT OR IGNORE INTO schema_migrations"+
+				" (version, applied_at) VALUES (?, ?)",
+			version, formatTS(time.Now()),
+		); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("record migration v%d: %w", version, err)
 		}
@@ -286,7 +304,12 @@ func (s *Store) SetFloor(member string, groats int64) error {
 		return fmt.Errorf("ledger: floor needs a member, not an empty string")
 	}
 	if groats > 0 {
-		return fmt.Errorf("ledger: floor %d for %s: a floor is negative or zero — accounts start at zero and spend down", groats, member)
+		return fmt.Errorf(
+			"ledger: floor %d for %s: a floor is negative or zero — accounts start "+
+				"at zero and spend down",
+			groats,
+			member,
+		)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -303,7 +326,9 @@ func (s *Store) SetFloor(member string, groats int64) error {
 // number from config).
 func (s *Store) Floor(member string) (groats int64, ok bool, err error) {
 	if member == "" {
-		return 0, false, fmt.Errorf("ledger: floor needs a member, not an empty string")
+		return 0, false, fmt.Errorf(
+			"ledger: floor needs a member, not an empty string",
+		)
 	}
 	g, err := s.q.GetFloor(context.Background(), member)
 	if errors.Is(err, sql.ErrNoRows) {

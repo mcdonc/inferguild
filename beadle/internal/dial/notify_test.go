@@ -88,7 +88,10 @@ func TestNotifyCoalescesWhileDisconnected(t *testing.T) {
 	// and no third: the heartbeat is 10s and nothing else pokes.
 	time.Sleep(150 * time.Millisecond)
 	if got := capacity.Load(); got != 2 {
-		t.Errorf("advertisements = %d, want 2 — pokes must coalesce, not double-send", got)
+		t.Errorf(
+			"advertisements = %d, want 2 — pokes must coalesce, not double-send",
+			got,
+		)
 	}
 	stop()
 }

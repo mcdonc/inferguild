@@ -39,7 +39,12 @@ func serveDecodeJobs(n *fakeNode, seen chan *protocol.JobStart) {
 			n.send(&protocol.StreamDelta{Job: job.Job, Text: "x"})
 			for i := 0; i < 4; i++ {
 				time.Sleep(2 * time.Millisecond)
-				n.send(&protocol.StreamDelta{Job: job.Job, Text: string(make([]byte, 32))})
+				n.send(
+					&protocol.StreamDelta{
+						Job:  job.Job,
+						Text: string(make([]byte, 32)),
+					},
+				)
 			}
 			n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
 		}
@@ -51,7 +56,10 @@ func serveDecodeJobs(n *fakeNode, seen chan *protocol.JobStart) {
 // pin forms there, and that job leaves the first sample), then
 // brings up n_a — which sorts first — advertising the same model.
 // n_a has no reader: the test attaches exactly one.
-func admissionFixture(t *testing.T, floor float64) (*hub.Hub, *httptest.Server, *fakeNode, chan *protocol.JobStart) {
+func admissionFixture(
+	t *testing.T,
+	floor float64,
+) (*hub.Hub, *httptest.Server, *fakeNode, chan *protocol.JobStart) {
 	t.Helper()
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {digest: "sha256:ok", hasFloor: true, floor: floor},
@@ -102,7 +110,11 @@ func TestAdmissionGateEvictsTheSlowPinnedHome(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatalf("follow-up %d never reached the pinned home", i+1)
 		}
-		noJob(t, jobsA, "the healthy backup took a job while the home was still admitted")
+		noJob(
+			t,
+			jobsA,
+			"the healthy backup took a job while the home was still admitted",
+		)
 	}
 
 	// The third follow-up is the eviction: the hysteresis is full
@@ -145,7 +157,10 @@ func TestAdmissionColdNodeIsNeverGated(t *testing.T) {
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d, want 200 — a cold node must be allowed to measure", resp.StatusCode)
+		t.Fatalf(
+			"status %d, want 200 — a cold node must be allowed to measure",
+			resp.StatusCode,
+		)
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	select {
@@ -159,7 +174,10 @@ func TestAdmissionColdNodeIsNeverGated(t *testing.T) {
 // issue's acceptance: a node measuring above the floor keeps its
 // session pins indefinitely, whatever the gate is watching.
 func TestAdmissionHealthyHomeKeepsItsPins(t *testing.T) {
-	_, srv, _, jobsB := admissionFixture(t, 1) // 1 tok/s: any real stream clears it
+	_, srv, _, jobsB := admissionFixture(
+		t,
+		1,
+	) // 1 tok/s: any real stream clears it
 
 	for i := 0; i < 5; i++ {
 		followUp(t, srv)
@@ -209,7 +227,12 @@ func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
 			nB.send(&protocol.StreamDelta{Job: job.Job, Text: "x"})
 			for i := 0; i < 4; i++ {
 				time.Sleep(2 * time.Millisecond)
-				nB.send(&protocol.StreamDelta{Job: job.Job, Text: string(make([]byte, 32))})
+				nB.send(
+					&protocol.StreamDelta{
+						Job:  job.Job,
+						Text: string(make([]byte, 32)),
+					},
+				)
 			}
 		}
 	}()
@@ -219,7 +242,11 @@ func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 		if resp.StatusCode != http.StatusBadGateway {
-			t.Fatalf("request %d: status %d, want 502 (the node never finishes)", i+1, resp.StatusCode)
+			t.Fatalf(
+				"request %d: status %d, want 502 (the node never finishes)",
+				i+1,
+				resp.StatusCode,
+			)
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		select {
@@ -238,7 +265,10 @@ func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("after eviction: status %d, want 200 from the backup", resp.StatusCode)
+		t.Fatalf(
+			"after eviction: status %d, want 200 from the backup",
+			resp.StatusCode,
+		)
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	select {

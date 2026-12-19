@@ -72,9 +72,27 @@ type Tier struct {
 // and the prices stay commensurable.
 var tiers = map[string]Tier{
 	"t1": {ID: "t1", VRAMMinMB: 0, VRAMMaxMB: 8192, TokSMin: 1, TokSMax: 250},
-	"t2": {ID: "t2", VRAMMinMB: 8192, VRAMMaxMB: 16384, TokSMin: 5, TokSMax: 150},
-	"t3": {ID: "t3", VRAMMinMB: 16384, VRAMMaxMB: 24576, TokSMin: 25, TokSMax: 100},
-	"t4": {ID: "t4", VRAMMinMB: 24576, VRAMMaxMB: 49152, TokSMin: 5, TokSMax: 60},
+	"t2": {
+		ID:        "t2",
+		VRAMMinMB: 8192,
+		VRAMMaxMB: 16384,
+		TokSMin:   5,
+		TokSMax:   150,
+	},
+	"t3": {
+		ID:        "t3",
+		VRAMMinMB: 16384,
+		VRAMMaxMB: 24576,
+		TokSMin:   25,
+		TokSMax:   100,
+	},
+	"t4": {
+		ID:        "t4",
+		VRAMMinMB: 24576,
+		VRAMMaxMB: 49152,
+		TokSMin:   5,
+		TokSMax:   60,
+	},
 	"t5": {ID: "t5", VRAMMinMB: 49152, VRAMMaxMB: 0, TokSMin: 1, TokSMax: 40},
 }
 
@@ -109,7 +127,11 @@ type Document struct {
 // fails at startup, loudly, not at the first node that trusts it.
 func Validate(d Document) error {
 	if d.Version < 1 {
-		return fmt.Errorf("catalog: version %d — the catalog is versioned from 1 (0 is welcome's no-catalog placeholder)", d.Version)
+		return fmt.Errorf(
+			"catalog: version %d — the catalog is versioned from 1 (0 is welcome's "+
+				"no-catalog placeholder)",
+			d.Version,
+		)
 	}
 	ids := make(map[string]bool, len(d.Models))
 	for i := range d.Models {
@@ -118,23 +140,45 @@ func Validate(d Document) error {
 			return fmt.Errorf("catalog: model %d has an empty id", i)
 		}
 		if ids[m.ID] {
-			return fmt.Errorf("catalog: model %q appears twice — ids are the routing and pricing contract", m.ID)
+			return fmt.Errorf(
+				"catalog: model %q appears twice — ids are the routing and pricing "+
+					"contract",
+				m.ID,
+			)
 		}
 		ids[m.ID] = true
 		if m.Quant == "" {
 			return fmt.Errorf("catalog: model %q has an empty quant", m.ID)
 		}
 		if m.Context <= 0 {
-			return fmt.Errorf("catalog: model %q has context %d — a context limit is positive", m.ID, m.Context)
+			return fmt.Errorf(
+				"catalog: model %q has context %d — a context limit is positive",
+				m.ID,
+				m.Context,
+			)
 		}
 		if m.Price.InPer1k < 0 || m.Price.OutPer1k < 0 {
-			return fmt.Errorf("catalog: model %q has a negative price — groats per K-token never pay members to spend", m.ID)
+			return fmt.Errorf(
+				"catalog: model %q has a negative price — groats per K-token never pay "+
+					"members to spend",
+				m.ID,
+			)
 		}
 		if _, ok := TierOf(m.TierMin); !ok {
-			return fmt.Errorf("catalog: model %q names performance class %q — not one of the table's t1–t5", m.ID, m.TierMin)
+			return fmt.Errorf(
+				"catalog: model %q names performance class %q — not one of the table's "+
+					"t1–t5",
+				m.ID,
+				m.TierMin,
+			)
 		}
 		if m.EngineBuildMin < 0 {
-			return fmt.Errorf("catalog: model %q has engine_build_min %d — a build floor is never negative", m.ID, m.EngineBuildMin)
+			return fmt.Errorf(
+				"catalog: model %q has engine_build_min %d — a build floor is never "+
+					"negative",
+				m.ID,
+				m.EngineBuildMin,
+			)
 		}
 		if err := validateFiles(m); err != nil {
 			return err
@@ -169,7 +213,12 @@ func validateRates(m *protocol.ModelEntry) error {
 			continue
 		}
 		if p.InPer1k < 0 || p.OutPer1k < 0 {
-			return fmt.Errorf("catalog: model %q has a negative %s rate — groats per K-token never pay members to spend", m.ID, name)
+			return fmt.Errorf(
+				"catalog: model %q has a negative %s rate — groats per K-token never "+
+					"pay members to spend",
+				m.ID,
+				name,
+			)
 		}
 	}
 	return nil
@@ -186,26 +235,57 @@ func validateChallenge(m *protocol.ModelEntry) error {
 		return nil
 	}
 	if len(m.Challenge.References) == 0 {
-		return fmt.Errorf("catalog: model %q carries an empty challenge spec — references or nothing", m.ID)
+		return fmt.Errorf(
+			"catalog: model %q carries an empty challenge spec — references or nothing",
+			m.ID,
+		)
 	}
 	seen := make(map[string]bool, len(m.Challenge.References))
 	for i := range m.Challenge.References {
 		r := &m.Challenge.References[i]
 		if r.Probe == "" {
-			return fmt.Errorf("catalog: model %q challenge reference %d has an empty probe id", m.ID, i)
+			return fmt.Errorf(
+				"catalog: model %q challenge reference %d has an empty probe id",
+				m.ID,
+				i,
+			)
 		}
 		if len(r.Probe) > protocol.MaxChallengeIDLen {
-			return fmt.Errorf("catalog: model %q challenge reference %d probe id is %d bytes — the cap is %d", m.ID, i, len(r.Probe), protocol.MaxChallengeIDLen)
+			return fmt.Errorf(
+				"catalog: model %q challenge reference %d probe id is %d bytes — the "+
+					"cap is %d",
+				m.ID,
+				i,
+				len(r.Probe),
+				protocol.MaxChallengeIDLen,
+			)
 		}
 		if seen[r.Probe] {
-			return fmt.Errorf("catalog: model %q challenge reference %q appears twice — one answer key per probe", m.ID, r.Probe)
+			return fmt.Errorf(
+				"catalog: model %q challenge reference %q appears twice — one answer "+
+					"key per probe",
+				m.ID,
+				r.Probe,
+			)
 		}
 		seen[r.Probe] = true
 		if r.Canary != "" == (len(r.Logprobs) > 0) {
-			return fmt.Errorf("catalog: model %q challenge reference %q names both evidences or neither — a canary's text or a logprob profile, never both", m.ID, r.Probe)
+			return fmt.Errorf(
+				"catalog: model %q challenge reference %q names both evidences or "+
+					"neither — a canary's text or a logprob profile, never both",
+				m.ID,
+				r.Probe,
+			)
 		}
 		if len(r.Logprobs) > protocol.MaxChallengeTokens {
-			return fmt.Errorf("catalog: model %q challenge reference %q carries %d logprobs — the cap is the probe token cap %d", m.ID, r.Probe, len(r.Logprobs), protocol.MaxChallengeTokens)
+			return fmt.Errorf(
+				"catalog: model %q challenge reference %q carries %d logprobs — the "+
+					"cap is the probe token cap %d",
+				m.ID,
+				r.Probe,
+				len(r.Logprobs),
+				protocol.MaxChallengeTokens,
+			)
 		}
 	}
 	return nil
@@ -225,19 +305,41 @@ func validateArtifacts(m *protocol.ModelEntry) error {
 	for k := range m.Artifacts {
 		a := &m.Artifacts[k]
 		switch a.Format {
-		case protocol.ContainerGGUF, protocol.ContainerRad, protocol.ContainerSafetensors:
+		case protocol.ContainerGGUF,
+			protocol.ContainerRad,
+			protocol.ContainerSafetensors:
 			if formats[a.Format] {
-				return fmt.Errorf("catalog: model %q carries two %s artifact sets — one set per format, or the hash rung's verdict is ambiguous", m.ID, a.Format)
+				return fmt.Errorf(
+					"catalog: model %q carries two %s artifact sets — one set per format, "+
+						"or the hash rung's verdict is ambiguous",
+					m.ID,
+					a.Format,
+				)
 			}
 			formats[a.Format] = true
 		default:
-			return fmt.Errorf("catalog: model %q names artifact format %q — the containers the guild stands behind are gguf, rad, and safetensors", m.ID, a.Format)
+			return fmt.Errorf(
+				"catalog: model %q names artifact format %q — the containers the guild "+
+					"stands behind are gguf, rad, and safetensors",
+				m.ID,
+				a.Format,
+			)
 		}
 		if a.Format != protocol.ContainerSafetensors && len(a.Files) != 1 {
-			return fmt.Errorf("catalog: model %q carries %d files in its %s set — a container is one file", m.ID, len(a.Files), a.Format)
+			return fmt.Errorf(
+				"catalog: model %q carries %d files in its %s set — a container is one "+
+					"file",
+				m.ID,
+				len(a.Files),
+				a.Format,
+			)
 		}
 		if a.Format == protocol.ContainerSafetensors && len(a.Files) == 0 {
-			return fmt.Errorf("catalog: model %q carries no files in its safetensors set — a manifest is content-addressed or it is nothing", m.ID)
+			return fmt.Errorf(
+				"catalog: model %q carries no files in its safetensors set — a "+
+					"manifest is content-addressed or it is nothing",
+				m.ID,
+			)
 		}
 		for j := range a.Files {
 			if err := validateFile(m.ID, j, &a.Files[j], false); err != nil {
@@ -252,7 +354,11 @@ func validateArtifacts(m *protocol.ModelEntry) error {
 // each named, hashed as 64 hex characters, sized, and sourced.
 func validateFiles(m *protocol.ModelEntry) error {
 	if len(m.Files) == 0 {
-		return fmt.Errorf("catalog: model %q has no files — a manifest is content-addressed or it is nothing", m.ID)
+		return fmt.Errorf(
+			"catalog: model %q has no files — a manifest is content-addressed or it "+
+				"is nothing",
+			m.ID,
+		)
 	}
 	for j := range m.Files {
 		if err := validateFile(m.ID, j, &m.Files[j], true); err != nil {
@@ -268,18 +374,38 @@ func validateFiles(m *protocol.ModelEntry) error {
 // attached set is hashed where it lies, so its url stays optional.
 // The name is held to ValidShardName here, guild-side: a name the
 // whole fleet would refuse at verify time is a signature wasted.
-func validateFile(id string, j int, f *protocol.ModelFile, urlRequired bool) error {
+func validateFile(
+	id string,
+	j int,
+	f *protocol.ModelFile,
+	urlRequired bool,
+) error {
 	if err := ValidShardName(f.Name); err != nil {
 		return fmt.Errorf("catalog: model %q file %d: %w", id, j, err)
 	}
 	if !IsSha256Hex(f.SHA256) {
-		return fmt.Errorf("catalog: model %q file %q sha256 %q is not 64 hex characters", id, f.Name, f.SHA256)
+		return fmt.Errorf(
+			"catalog: model %q file %q sha256 %q is not 64 hex characters",
+			id,
+			f.Name,
+			f.SHA256,
+		)
 	}
 	if f.Bytes <= 0 {
-		return fmt.Errorf("catalog: model %q file %q has bytes %d — a shard has a size", id, f.Name, f.Bytes)
+		return fmt.Errorf(
+			"catalog: model %q file %q has bytes %d — a shard has a size",
+			id,
+			f.Name,
+			f.Bytes,
+		)
 	}
 	if urlRequired && f.URL == "" {
-		return fmt.Errorf("catalog: model %q file %q has no url — the beadle needs a source to fetch and hash against", id, f.Name)
+		return fmt.Errorf(
+			"catalog: model %q file %q has no url — the beadle needs a source to "+
+				"fetch and hash against",
+			id,
+			f.Name,
+		)
 	}
 	return nil
 }
@@ -299,7 +425,9 @@ func ValidShardName(name string) error {
 	case name == "." || name == "..":
 		return errors.New("file name is a directory alias")
 	case strings.ContainsAny(name, "/\\:\x00\n\r"):
-		return errors.New("contains a path or record separator — a manifest names bare files")
+		return errors.New(
+			"contains a path or record separator — a manifest names bare files",
+		)
 	}
 	return nil
 }
@@ -316,7 +444,8 @@ func IsSha256Hex(s string) bool {
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !('0' <= c && c <= '9') && !('a' <= c && c <= 'f') && !('A' <= c && c <= 'F') {
+		if !('0' <= c && c <= '9') && !('a' <= c && c <= 'f') &&
+			!('A' <= c && c <= 'F') {
 			return false
 		}
 	}
@@ -357,7 +486,12 @@ func LoadPrivateKey(path string) (ed25519.PrivateKey, error) {
 		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
 	}
 	if st.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("catalog: key %s is mode %04o — a bearer-grade secret is owner-only (chmod 600)", path, st.Mode().Perm())
+		return nil, fmt.Errorf(
+			"catalog: key %s is mode %04o — a bearer-grade secret is owner-only "+
+				"(chmod 600)",
+			path,
+			st.Mode().Perm(),
+		)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -370,7 +504,11 @@ func LoadPrivateKey(path string) (ed25519.PrivateKey, error) {
 func parsePrivateKey(path string, b []byte) (ed25519.PrivateKey, error) {
 	blk, _ := pem.Decode(b)
 	if blk == nil || blk.Type != "PRIVATE KEY" {
-		return nil, fmt.Errorf("catalog: key %s is not a PEM PRIVATE KEY (openssl genpkey -algorithm ed25519, or guildhall catalog keygen)", path)
+		return nil, fmt.Errorf(
+			"catalog: key %s is not a PEM PRIVATE KEY (openssl genpkey -algorithm "+
+				"ed25519, or guildhall catalog keygen)",
+			path,
+		)
 	}
 	k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
 	if err != nil {
@@ -378,7 +516,11 @@ func parsePrivateKey(path string, b []byte) (ed25519.PrivateKey, error) {
 	}
 	ed, ok := k.(ed25519.PrivateKey)
 	if !ok {
-		return nil, fmt.Errorf("catalog: key %s holds a %T key, want ed25519", path, k)
+		return nil, fmt.Errorf(
+			"catalog: key %s holds a %T key, want ed25519",
+			path,
+			k,
+		)
 	}
 	return ed, nil
 }
@@ -397,7 +539,11 @@ func LoadPublicKey(path string) (ed25519.PublicKey, error) {
 	}
 	blk, _ := pem.Decode(b)
 	if blk == nil || blk.Type != "PUBLIC KEY" {
-		return nil, fmt.Errorf("catalog: key %s is not a PEM PUBLIC KEY (the half 'guildhall catalog keygen' prints)", path)
+		return nil, fmt.Errorf(
+			"catalog: key %s is not a PEM PUBLIC KEY (the half 'guildhall catalog "+
+				"keygen' prints)",
+			path,
+		)
 	}
 	k, err := x509.ParsePKIXPublicKey(blk.Bytes)
 	if err != nil {
@@ -405,7 +551,11 @@ func LoadPublicKey(path string) (ed25519.PublicKey, error) {
 	}
 	ed, ok := k.(ed25519.PublicKey)
 	if !ok {
-		return nil, fmt.Errorf("catalog: key %s holds a %T key, want ed25519", path, k)
+		return nil, fmt.Errorf(
+			"catalog: key %s holds a %T key, want ed25519",
+			path,
+			k,
+		)
 	}
 	return ed, nil
 }
@@ -425,7 +575,11 @@ func GenerateKey(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if os.IsExist(err) {
-			return nil, fmt.Errorf("catalog: key %s already exists — the guild key is the trust root; rotate deliberately, not by accident", path)
+			return nil, fmt.Errorf(
+				"catalog: key %s already exists — the guild key is the trust root; "+
+					"rotate deliberately, not by accident",
+				path,
+			)
 		}
 		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
 	}
@@ -460,7 +614,9 @@ func GenerateKey(path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("catalog: keygen: %w", err)
 	}
-	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), nil
+	return pem.EncodeToMemory(
+		&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER},
+	), nil
 }
 
 // Signed is the publishable catalog: the document's version and
@@ -516,7 +672,11 @@ func Sign(d Document, key ed25519.PrivateKey) (Signed, error) {
 		return Signed{}, err
 	}
 	if len(key) != ed25519.PrivateKeySize {
-		return Signed{}, fmt.Errorf("catalog: signing key is %d bytes, want %d — not an ed25519 private key", len(key), ed25519.PrivateKeySize)
+		return Signed{}, fmt.Errorf(
+			"catalog: signing key is %d bytes, want %d — not an ed25519 private key",
+			len(key),
+			ed25519.PrivateKeySize,
+		)
 	}
 	cat := protocol.Catalog{Models: publishable(d.Models)}
 	b, err := canonical(d.Version, cat)
@@ -540,12 +700,22 @@ func Sign(d Document, key ed25519.PrivateKey) (Signed, error) {
 // receiving side.
 func Verify(s Signed, pub ed25519.PublicKey) error {
 	if len(pub) != ed25519.PublicKeySize {
-		return fmt.Errorf("catalog: public key is %d bytes, want %d — not an ed25519 public key", len(pub), ed25519.PublicKeySize)
+		return fmt.Errorf(
+			"catalog: public key is %d bytes, want %d — not an ed25519 public key",
+			len(pub),
+			ed25519.PublicKeySize,
+		)
 	}
 	if !strings.HasPrefix(s.Signature, SigPrefix) {
-		return fmt.Errorf("catalog: signature is not %s-prefixed — unsigned or foreign (PROTOCOL.md §4)", SigPrefix)
+		return fmt.Errorf(
+			"catalog: signature is not %s-prefixed — unsigned or foreign "+
+				"(PROTOCOL.md §4)",
+			SigPrefix,
+		)
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s.Signature, SigPrefix))
+	raw, err := base64.StdEncoding.DecodeString(
+		strings.TrimPrefix(s.Signature, SigPrefix),
+	)
 	if err != nil || len(raw) != ed25519.SignatureSize {
 		return fmt.Errorf("catalog: signature is not an ed25519 signature")
 	}
@@ -554,7 +724,9 @@ func Verify(s Signed, pub ed25519.PublicKey) error {
 		return fmt.Errorf("catalog: canonical encode: %w", err)
 	}
 	if !ed25519.Verify(pub, b, raw) {
-		return fmt.Errorf("catalog: signature does not verify — tampered catalog or wrong key")
+		return fmt.Errorf(
+			"catalog: signature does not verify — tampered catalog or wrong key",
+		)
 	}
 	return nil
 }
@@ -578,7 +750,13 @@ type signedChallengeDoc struct {
 // challengeCanonical returns the signed domain's bytes for a
 // dispatch.
 func challengeCanonical(d *protocol.ChallengeDispatch) ([]byte, error) {
-	return json.Marshal(signedChallengeDoc{Challenge: d.Challenge, Model: d.Model, Probes: d.Probes})
+	return json.Marshal(
+		signedChallengeDoc{
+			Challenge: d.Challenge,
+			Model:     d.Model,
+			Probes:    d.Probes,
+		},
+	)
 }
 
 // SignChallenge validates the set's shape and signs its canonical
@@ -586,12 +764,19 @@ func challengeCanonical(d *protocol.ChallengeDispatch) ([]byte, error) {
 // signature the dispatch's signature field carries. The guildhall
 // calls this at rotation time (#90); a set past ValidateChallenge
 // is refused here, before a signature can bless it.
-func SignChallenge(d *protocol.ChallengeDispatch, key ed25519.PrivateKey) (string, error) {
+func SignChallenge(
+	d *protocol.ChallengeDispatch,
+	key ed25519.PrivateKey,
+) (string, error) {
 	if err := protocol.ValidateChallenge(d); err != nil {
 		return "", err
 	}
 	if len(key) != ed25519.PrivateKeySize {
-		return "", fmt.Errorf("catalog: signing key is %d bytes, want %d — not an ed25519 private key", len(key), ed25519.PrivateKeySize)
+		return "", fmt.Errorf(
+			"catalog: signing key is %d bytes, want %d — not an ed25519 private key",
+			len(key),
+			ed25519.PrivateKeySize,
+		)
 	}
 	b, err := challengeCanonical(d)
 	if err != nil {
@@ -606,23 +791,40 @@ func SignChallenge(d *protocol.ChallengeDispatch, key ed25519.PrivateKey) (strin
 // so one trust root covers both artifacts a beadle acts on. A
 // tampered probe list, a re-labeled set, or a foreign key fails;
 // the beadle refuses the set whole and answers nothing.
-func VerifyChallenge(d *protocol.ChallengeDispatch, pub ed25519.PublicKey) error {
+func VerifyChallenge(
+	d *protocol.ChallengeDispatch,
+	pub ed25519.PublicKey,
+) error {
 	if len(pub) != ed25519.PublicKeySize {
-		return fmt.Errorf("catalog: public key is %d bytes, want %d — not an ed25519 public key", len(pub), ed25519.PublicKeySize)
+		return fmt.Errorf(
+			"catalog: public key is %d bytes, want %d — not an ed25519 public key",
+			len(pub),
+			ed25519.PublicKeySize,
+		)
 	}
 	if !strings.HasPrefix(d.Signature, SigPrefix) {
-		return fmt.Errorf("catalog: challenge signature is not %s-prefixed — unsigned or foreign (PROTOCOL.md §9)", SigPrefix)
+		return fmt.Errorf(
+			"catalog: challenge signature is not %s-prefixed — unsigned or foreign "+
+				"(PROTOCOL.md §9)",
+			SigPrefix,
+		)
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(d.Signature, SigPrefix))
+	raw, err := base64.StdEncoding.DecodeString(
+		strings.TrimPrefix(d.Signature, SigPrefix),
+	)
 	if err != nil || len(raw) != ed25519.SignatureSize {
-		return fmt.Errorf("catalog: challenge signature is not an ed25519 signature")
+		return fmt.Errorf(
+			"catalog: challenge signature is not an ed25519 signature",
+		)
 	}
 	b, err := challengeCanonical(d)
 	if err != nil {
 		return fmt.Errorf("catalog: canonical encode: %w", err)
 	}
 	if !ed25519.Verify(pub, b, raw) {
-		return fmt.Errorf("catalog: challenge signature does not verify — tampered set or wrong key")
+		return fmt.Errorf(
+			"catalog: challenge signature does not verify — tampered set or wrong key",
+		)
 	}
 	return nil
 }

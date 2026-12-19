@@ -37,7 +37,10 @@ func deny(*http.Request) (string, bool) { return "", false }
 // both carry a foreign key on the members table. led may be nil
 // (the guildhall without -ledger). The path is per-request with no
 // cache — the same wiring the server runs.
-func lookupFrom(keys *memberkey.Map, led *ledger.Store) func(*http.Request) (string, bool) {
+func lookupFrom(
+	keys *memberkey.Map,
+	led *ledger.Store,
+) func(*http.Request) (string, bool) {
 	return func(req *http.Request) (string, bool) {
 		tok, ok := memberkey.Bearer(req)
 		if !ok {
@@ -60,7 +63,11 @@ func lookupFrom(keys *memberkey.Map, led *ledger.Store) func(*http.Request) (str
 
 // postChatAuth sends one client request with an explicit
 // Authorization header ("" sends none).
-func postChatAuth(t *testing.T, srv *httptest.Server, body, auth string) *http.Response {
+func postChatAuth(
+	t *testing.T,
+	srv *httptest.Server,
+	body, auth string,
+) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, srv.URL+"/v1/chat/completions",
 		strings.NewReader(body))
@@ -132,7 +139,12 @@ func TestAuth401HasNoOracle(t *testing.T) {
 		t.Fatalf("revoke: %v", err)
 	}
 	var first []byte
-	for i, auth := range []string{"", "Basic dXNlcjpwYXNz", "Bearer mk_gone", "Bearer " + real} {
+	for i, auth := range []string{
+		"",
+		"Basic dXNlcjpwYXNz",
+		"Bearer mk_gone",
+		"Bearer " + real,
+	} {
 		resp := postChatAuth(t, srv, chatBody("m-q4", "hi", false), auth)
 		b := bodyOf(t, resp)
 		if i == 0 {
@@ -143,8 +155,13 @@ func TestAuth401HasNoOracle(t *testing.T) {
 			continue
 		}
 		if !bytes.Equal(first, b) {
-			t.Fatalf("401 body for %q differs from the missing-header body — an oracle:\n%s\nvs\n%s",
-				auth, first, b)
+			t.Fatalf(
+				"401 body for %q differs from the missing-header body — an "+
+					"oracle:\n%s\nvs\n%s",
+				auth,
+				first,
+				b,
+			)
 		}
 	}
 	if got := respWwwAuth(t, srv); got != `Bearer realm="guildhall"` {
@@ -180,13 +197,22 @@ func TestValidKeyMeteredAndDebited(t *testing.T) {
 		cfg.Ledger = led
 		cfg.Identity = idm
 		cfg.Identify = lookupFrom(keys, led)
-		cfg.Billing = &relay.Billing{RateDefault: 1, FloorDefault: -100, MaxTokens: 2048}
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    2048,
+		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
 	resp := postChatAuth(t, srv, chatBody("m-q4", "hi", true), "Bearer "+key)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d, want 200 for the valid key", resp.StatusCode)
@@ -199,13 +225,22 @@ func TestValidKeyMeteredAndDebited(t *testing.T) {
 	case job := <-jobs:
 		row := waitMetered(t, led, job.Job)
 		if row.Member != "alice" {
-			t.Fatalf("metering row names %q, want alice — the key's member", row.Member)
+			t.Fatalf(
+				"metering row names %q, want alice — the key's member",
+				row.Member,
+			)
 		}
 		es := waitEntries(t, led, 1)
 		want := groatsFor(row.Prompt+row.Output, 1)
 		wantSpendEntry(t, es[0], "alice", "op", job.Job, "n_a", "m-q4", want)
 		if bal, err := led.Balance("alice"); err != nil || bal != -want {
-			t.Fatalf("alice balance %d (err %v), want −%d — the debit landed on the key's member", bal, err, want)
+			t.Fatalf(
+				"alice balance %d (err %v), want −%d — the debit landed on the key's "+
+					"member",
+				bal,
+				err,
+				want,
+			)
 		}
 		if bal, err := led.Balance("op"); err != nil || bal != want {
 			t.Fatalf("op balance %d (err %v), want %d", bal, err, want)
@@ -220,7 +255,10 @@ func TestValidKeyMeteredAndDebited(t *testing.T) {
 	}
 	resp = postChatAuth(t, srv, chatBody("m-q4", "hi", false), "Bearer "+key)
 	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("post-revoke status %d, want 401 — the allow must not survive in a cache", resp.StatusCode)
+		t.Fatalf(
+			"post-revoke status %d, want 401 — the allow must not survive in a cache",
+			resp.StatusCode,
+		)
 	}
 }
 

@@ -37,15 +37,27 @@ func TestEngineChildProcess(t *testing.T) {
 		t.Skip("child role: spawned by the spawn-mode tests in this file")
 	}
 	fs := flag.NewFlagSet("engine-child", flag.ExitOnError)
-	modelPath := fs.String("m", "", "weights path; the id is its basename minus .gguf")
+	modelPath := fs.String(
+		"m",
+		"",
+		"weights path; the id is its basename minus .gguf",
+	)
 	port := fs.Int("port", 0, "listen port")
 	parallel := fs.Int("parallel", 1, "slots")
 	// The supervisor appends the RAM-only silencing flags (#23) to
 	// every child's argv; the mock engine ignores them, but the
 	// FlagSet must know them or parsing exits.
-	fs.Bool("log-disable", false, "llama-server's logging off switch; ignored by the mock")
+	fs.Bool(
+		"log-disable",
+		false,
+		"llama-server's logging off switch; ignored by the mock",
+	)
 	if argvFile := os.Getenv("ENGINE_CHILD_ARGV"); argvFile != "" {
-		_ = os.WriteFile(argvFile, []byte(strings.Join(flag.Args(), "\n")), 0o644)
+		_ = os.WriteFile(
+			argvFile,
+			[]byte(strings.Join(flag.Args(), "\n")),
+			0o644,
+		)
 	}
 	if err := fs.Parse(flag.Args()); err != nil {
 		os.Exit(3)
@@ -54,7 +66,11 @@ func TestEngineChildProcess(t *testing.T) {
 		fmt.Fprintln(os.Stderr, msg)
 	}
 	if marker := os.Getenv("ENGINE_CHILD_MARKER"); marker != "" {
-		f, err := os.OpenFile(marker, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		f, err := os.OpenFile(
+			marker,
+			os.O_APPEND|os.O_CREATE|os.O_WRONLY,
+			0o644,
+		)
 		if err == nil {
 			fmt.Fprintln(f, "spawn")
 			f.Close()
@@ -82,7 +98,10 @@ func TestEngineChildProcess(t *testing.T) {
 	if paceFile := os.Getenv("ENGINE_CHILD_PACE"); paceFile != "" {
 		h = pacedHandler(paceFile, e, h)
 	}
-	if err := http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", *port), h); err != nil {
+	if err := http.ListenAndServe(
+		fmt.Sprintf("127.0.0.1:%d", *port),
+		h,
+	); err != nil {
 		os.Exit(3)
 	}
 }
@@ -90,7 +109,11 @@ func TestEngineChildProcess(t *testing.T) {
 // pacedHandler re-reads the pace file before every request and
 // applies it as the engine's token delay — the child-role half of
 // the contention tests' injection.
-func pacedHandler(paceFile string, e *mockengine.Engine, next http.Handler) http.Handler {
+func pacedHandler(
+	paceFile string,
+	e *mockengine.Engine,
+	next http.Handler,
+) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if b, err := os.ReadFile(paceFile); err == nil {
 			if d, err := time.ParseDuration(strings.TrimSpace(string(b))); err == nil {
@@ -127,18 +150,25 @@ func childModel(t *testing.T, port int) engine.ModelSpec {
 	if err := os.WriteFile(path, []byte("not really gguf"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return engine.ModelSpec{ID: "mock-8b-q4", Path: path, Port: port, Parallel: 2}
+	return engine.ModelSpec{
+		ID:       "mock-8b-q4",
+		Path:     path,
+		Port:     port,
+		Parallel: 2,
+	}
 }
 
 // spawnConfig builds a fast-timing spawn-mode config against the
 // re-exec child.
 func spawnConfig(model engine.ModelSpec) engine.Config {
 	return engine.Config{
-		Identity:          "mock-engine b0",
-		Command:           childCommand(),
-		Models:            []engine.ModelSpec{model},
-		GPUProbe:          testProbe,
-		Verifier:          newStubVerifier(model.ID), // the gate is required; the stub vouches for the test model
+		Identity: "mock-engine b0",
+		Command:  childCommand(),
+		Models:   []engine.ModelSpec{model},
+		GPUProbe: testProbe,
+		Verifier: newStubVerifier(
+			model.ID,
+		), // the gate is required; the stub vouches for the test model
 		HealthInterval:    15 * time.Millisecond,
 		BenchInterval:     10 * time.Second,
 		RestartMinBackoff: 10 * time.Millisecond,
@@ -165,9 +195,14 @@ func TestSpawnModeServesAndRecovers(t *testing.T) {
 	s := engine.New(spawnConfig(model))
 	stop := runSupervisor(t, s)
 
-	poll(t, "active with the spawned child serving", 3*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	poll(
+		t,
+		"active with the spawned child serving",
+		3*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		},
+	)
 	c := s.Capacity()
 	if len(c.Models) != 1 || c.Models[0].SlotsFree != 2 {
 		t.Errorf("models = %+v, want the child model with 2 slots", c.Models)
@@ -185,13 +220,23 @@ func TestSpawnModeServesAndRecovers(t *testing.T) {
 		t.Fatalf("child pid %d is not running", pid)
 	}
 	syscall.Kill(pid, syscall.SIGKILL)
-	poll(t, "dead child observed", 2*time.Second, func() bool { return !alive(pid) })
+	poll(
+		t,
+		"dead child observed",
+		2*time.Second,
+		func() bool { return !alive(pid) },
+	)
 
 	// The restart loop brings the engine back and the re-benchmark
 	// re-proves it: active again without anyone touching the beadle.
-	poll(t, "active again after the child is restarted", 4*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	poll(
+		t,
+		"active again after the child is restarted",
+		4*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		},
+	)
 	stop()
 }
 
@@ -251,10 +296,16 @@ func TestSpawnModeCrashLoopBackoff(t *testing.T) {
 		t.Errorf("only %d spawns in 400ms — not restarting", spawns)
 	}
 	if spawns > 40 {
-		t.Errorf("%d spawns in 400ms — restarting faster than the schedule", spawns)
+		t.Errorf(
+			"%d spawns in 400ms — restarting faster than the schedule",
+			spawns,
+		)
 	}
 	if stateIs(s, protocol.NodeStateActive) {
-		t.Error("state = active with a crash-looping engine — never proven, never advertised")
+		t.Error(
+			"state = active with a crash-looping engine — never proven, never " +
+				"advertised",
+		)
 	}
 	stop()
 }

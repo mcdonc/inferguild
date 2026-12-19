@@ -28,7 +28,10 @@ var testTokens = map[string]string{
 // startRelay mounts a real hub and a real relay on one server — the
 // guildhall shape: /node for the beadle, /v1/chat/completions for
 // the client, /v1/models for the picker (#45).
-func startRelay(t *testing.T, mutate func(*relay.Config)) (*hub.Hub, *httptest.Server) {
+func startRelay(
+	t *testing.T,
+	mutate func(*relay.Config),
+) (*hub.Hub, *httptest.Server) {
 	t.Helper()
 	h := hub.New(hub.Config{Tokens: testTokens})
 	cfg := relay.Config{Hub: h}
@@ -63,7 +66,12 @@ type fakeNode struct {
 // daemon.engine identity hello reports (default "mock" — no build
 // token, build 0); the build-floor tests pass "llama.cpp b1337"
 // shapes.
-func dialFakeNode(t *testing.T, srv *httptest.Server, nodeID string, engine ...string) *fakeNode {
+func dialFakeNode(
+	t *testing.T,
+	srv *httptest.Server,
+	nodeID string,
+	engine ...string,
+) *fakeNode {
 	t.Helper()
 	eng := "mock"
 	if len(engine) > 0 {
@@ -79,10 +87,19 @@ func dialFakeNode(t *testing.T, srv *httptest.Server, nodeID string, engine ...s
 		frames: make(chan protocol.Message, 64), gone: make(chan struct{})}
 	go n.pump()
 	n.send(&protocol.Hello{
-		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeHello,
-			MID: "n_1", TS: time.Now().UTC()},
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeHello,
+			MID:  "n_1",
+			TS:   time.Now().UTC(),
+		},
 		NodeID: nodeID, Token: testTokens[nodeID],
-		Daemon: protocol.DaemonReport{Name: "beadle", Version: "test", Engine: eng, OS: "linux"},
+		Daemon: protocol.DaemonReport{
+			Name:    "beadle",
+			Version: "test",
+			Engine:  eng,
+			OS:      "linux",
+		},
 	})
 	welcome := n.recv(2 * time.Second)
 	if _, ok := welcome.(*protocol.Welcome); !ok {
@@ -119,8 +136,15 @@ func (n *fakeNode) advertise(state, model string, slots int) {
 // advertiseDigest sends one capacity frame whose slot carries a
 // manifest digest — the shape a #43 beadle sends and the digest
 // gate reads.
-func (n *fakeNode) advertiseDigest(state, model string, slots int, digest string) {
-	n.advertiseSlots(state, []protocol.ModelSlot{{ID: model, SlotsFree: slots, Digest: digest}})
+func (n *fakeNode) advertiseDigest(
+	state, model string,
+	slots int,
+	digest string,
+) {
+	n.advertiseSlots(
+		state,
+		[]protocol.ModelSlot{{ID: model, SlotsFree: slots, Digest: digest}},
+	)
 }
 
 // advertiseEngine sends one capacity frame carrying the engine
@@ -129,16 +153,32 @@ func (n *fakeNode) advertiseDigest(state, model string, slots int, digest string
 // rung (the hub refuses absent on attached, #84's arrival check),
 // and a stated hash rung with a digest is the shape either mode's
 // honest beadle sends.
-func (n *fakeNode) advertiseEngine(state, model string, slots int, digest string, engine protocol.EngineReport) {
+func (n *fakeNode) advertiseEngine(
+	state, model string,
+	slots int,
+	digest string,
+	engine protocol.EngineReport,
+) {
 	n.send(&protocol.Capacity{
-		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeCapacity,
-			MID: "n_c", TS: time.Now().UTC()},
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeCapacity,
+			MID:  "n_c",
+			TS:   time.Now().UTC(),
+		},
 		State:  state,
 		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
 		Engine: engine,
-		Models: []protocol.ModelSlot{{ID: model, SlotsFree: slots, Digest: digest, Assurance: protocol.AssuranceHashVerified}},
-		Queue:  protocol.QueueReport{},
-		Tiers:  []string{"open"},
+		Models: []protocol.ModelSlot{
+			{
+				ID:        model,
+				SlotsFree: slots,
+				Digest:    digest,
+				Assurance: protocol.AssuranceHashVerified,
+			},
+		},
+		Queue: protocol.QueueReport{},
+		Tiers: []string{"open"},
 	})
 }
 
@@ -147,8 +187,12 @@ func (n *fakeNode) advertiseEngine(state, model string, slots int, digest string
 // catalog attests, one it refuses).
 func (n *fakeNode) advertiseSlots(state string, slots []protocol.ModelSlot) {
 	n.send(&protocol.Capacity{
-		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeCapacity,
-			MID: "n_c", TS: time.Now().UTC()},
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeCapacity,
+			MID:  "n_c",
+			TS:   time.Now().UTC(),
+		},
 		State:  state,
 		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
 		Models: slots,
@@ -239,7 +283,11 @@ func postChat(t *testing.T, srv *httptest.Server, body string) *http.Response {
 // chatBody builds a client request body; extra appends more members
 // (unknown fields, the fidelity fixtures).
 func chatBody(model, content string, stream bool, extra ...string) string {
-	s := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":%q}]`, model, content)
+	s := fmt.Sprintf(
+		`{"model":%q,"messages":[{"role":"user","content":%q}]`,
+		model,
+		content,
+	)
 	if stream {
 		s += `,"stream":true`
 	}
@@ -297,7 +345,12 @@ func decodeChoice(t *testing.T, payload string) (string, string, string) {
 // serveEvents runs the node's whole job loop: answer every job.start
 // with the given deltas and a done carrying the given usage. Returns
 // the received job.start frames (in order) through a channel.
-func serveEvents(n *fakeNode, texts []string, usage protocol.UsageReport, finish string) chan *protocol.JobStart {
+func serveEvents(
+	n *fakeNode,
+	texts []string,
+	usage protocol.UsageReport,
+	finish string,
+) chan *protocol.JobStart {
 	seen := make(chan *protocol.JobStart, 8)
 	go func() {
 		for {
@@ -313,7 +366,13 @@ func serveEvents(n *fakeNode, texts []string, usage protocol.UsageReport, finish
 			for _, text := range texts {
 				n.send(&protocol.StreamDelta{Job: job.Job, Text: text})
 			}
-			n.send(&protocol.StreamDone{Job: job.Job, FinishReason: finish, UsageReport: usage})
+			n.send(
+				&protocol.StreamDone{
+					Job:          job.Job,
+					FinishReason: finish,
+					UsageReport:  usage,
+				},
+			)
 		}
 	}()
 	return seen
@@ -329,9 +388,18 @@ func TestStreamingHappyPath(t *testing.T) {
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 2)
 	waitActive(t, h, "n_a")
-	jobs := serveEvents(n, []string{"hello ", "guild"}, protocol.UsageReport{PromptTokens: 4, OutputTokens: 2}, "stop")
+	jobs := serveEvents(
+		n,
+		[]string{"hello ", "guild"},
+		protocol.UsageReport{PromptTokens: 4, OutputTokens: 2},
+		"stop",
+	)
 
-	resp := postChat(t, srv, chatBody("m-q4", "hi", true, `"x_guild":"keep-me"`))
+	resp := postChat(
+		t,
+		srv,
+		chatBody("m-q4", "hi", true, `"x_guild":"keep-me"`),
+	)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
@@ -340,7 +408,10 @@ func TestStreamingHappyPath(t *testing.T) {
 	}
 	payloads := ssePayloads(t, resp)
 	if len(payloads) < 4 {
-		t.Fatalf("want role+content+finish+usage+[DONE], got %d payloads", len(payloads))
+		t.Fatalf(
+			"want role+content+finish+usage+[DONE], got %d payloads",
+			len(payloads),
+		)
 	}
 	last := payloads[len(payloads)-1]
 	if last != "[DONE]" {
@@ -367,7 +438,8 @@ func TestStreamingHappyPath(t *testing.T) {
 			usage = u.Usage
 		}
 	}
-	if role != "assistant" || text.String() != "hello guild" || finish != "stop" {
+	if role != "assistant" || text.String() != "hello guild" ||
+		finish != "stop" {
 		t.Fatalf("role=%q text=%q finish=%q", role, text.String(), finish)
 	}
 	// #33: the numbers are the gateway's own count — the request it
@@ -375,8 +447,14 @@ func TestStreamingHappyPath(t *testing.T) {
 	// ignored here; it rides the log line and the metering row.
 	wantPrompt, wantOutput := wantCounts(t,
 		chatBody("m-q4", "hi", true, `"x_guild":"keep-me"`), "hello ", "guild")
-	if usage == nil || usage.PromptTokens != int(wantPrompt) || usage.CompletionTokens != int(wantOutput) {
-		t.Fatalf("usage %+v, want the gateway's %d/%d", usage, wantPrompt, wantOutput)
+	if usage == nil || usage.PromptTokens != int(wantPrompt) ||
+		usage.CompletionTokens != int(wantOutput) {
+		t.Fatalf(
+			"usage %+v, want the gateway's %d/%d",
+			usage,
+			wantPrompt,
+			wantOutput,
+		)
 	}
 
 	select {
@@ -414,7 +492,12 @@ func TestNonStreamingHappyPath(t *testing.T) {
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
-	serveEvents(n, []string{"one ", "body"}, protocol.UsageReport{PromptTokens: 1, OutputTokens: 2}, "stop")
+	serveEvents(
+		n,
+		[]string{"one ", "body"},
+		protocol.UsageReport{PromptTokens: 1, OutputTokens: 2},
+		"stop",
+	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusOK {
@@ -441,13 +524,25 @@ func TestNonStreamingHappyPath(t *testing.T) {
 	if body.Object != "chat.completion" || len(body.Choices) != 1 {
 		t.Fatalf("shape: %+v", body)
 	}
-	if body.Choices[0].Message.Content != "one body" || body.Choices[0].FinishReason != "stop" {
+	if body.Choices[0].Message.Content != "one body" ||
+		body.Choices[0].FinishReason != "stop" {
 		t.Fatalf("choice: %+v", body.Choices[0])
 	}
 	// #33: the gateway's own count, not the node's 1/2 report.
-	wantPrompt, wantOutput := wantCounts(t, chatBody("m-q4", "hi", false), "one ", "body")
-	if body.Usage.PromptTokens != int(wantPrompt) || body.Usage.TotalTokens != int(wantPrompt+wantOutput) {
-		t.Fatalf("usage: %+v, want the gateway's %d/%d", body.Usage, wantPrompt, wantOutput)
+	wantPrompt, wantOutput := wantCounts(
+		t,
+		chatBody("m-q4", "hi", false),
+		"one ",
+		"body",
+	)
+	if body.Usage.PromptTokens != int(wantPrompt) ||
+		body.Usage.TotalTokens != int(wantPrompt+wantOutput) {
+		t.Fatalf(
+			"usage: %+v, want the gateway's %d/%d",
+			body.Usage,
+			wantPrompt,
+			wantOutput,
+		)
 	}
 }
 
@@ -474,7 +569,12 @@ func TestRejectReroutesOnce(t *testing.T) {
 			}
 		}
 	}()
-	serveEvents(nB, []string{"served ", "by b"}, protocol.UsageReport{PromptTokens: 2, OutputTokens: 2}, "stop")
+	serveEvents(
+		nB,
+		[]string{"served ", "by b"},
+		protocol.UsageReport{PromptTokens: 2, OutputTokens: 2},
+		"stop",
+	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusOK {
@@ -488,7 +588,8 @@ func TestRejectReroutesOnce(t *testing.T) {
 		} `json:"choices"`
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&body)
-	if len(body.Choices) != 1 || body.Choices[0].Message.Content != "served by b" {
+	if len(body.Choices) != 1 ||
+		body.Choices[0].Message.Content != "served by b" {
 		t.Fatalf("body %+v", body)
 	}
 }
@@ -558,7 +659,10 @@ func TestModelResolution(t *testing.T) {
 
 			resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 			if resp.StatusCode != http.StatusNotFound {
-				t.Fatalf("status %d, want 404 — nothing routable", resp.StatusCode)
+				t.Fatalf(
+					"status %d, want 404 — nothing routable",
+					resp.StatusCode,
+				)
 			}
 		})
 	}
@@ -709,12 +813,33 @@ func TestToolCallMergeNonStream(t *testing.T) {
 				return
 			}
 			if job, ok := m.(*protocol.JobStart); ok {
-				n.send(&protocol.StreamDelta{Job: job.Job, ToolCall: json.RawMessage(
-					`{"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"q\":"}}`)})
-				n.send(&protocol.StreamDelta{Job: job.Job, ToolCall: json.RawMessage(
-					`{"index":0,"function":{"arguments":"\"guild\"}"}}`)})
-				n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "tool_calls",
-					UsageReport: protocol.UsageReport{PromptTokens: 3, OutputTokens: 5}})
+				n.send(
+					&protocol.StreamDelta{
+						Job: job.Job,
+						ToolCall: json.RawMessage(
+							`{"index":0,"id":"call_1","type":"function",` +
+								`"function":{"name":"lookup","arguments":"{\"q\":"}}`,
+						),
+					},
+				)
+				n.send(
+					&protocol.StreamDelta{
+						Job: job.Job,
+						ToolCall: json.RawMessage(
+							`{"index":0,"function":{"arguments":"\"guild\"}"}}`,
+						),
+					},
+				)
+				n.send(
+					&protocol.StreamDone{
+						Job:          job.Job,
+						FinishReason: "tool_calls",
+						UsageReport: protocol.UsageReport{
+							PromptTokens: 3,
+							OutputTokens: 5,
+						},
+					},
+				)
 			}
 		}
 	}()
@@ -791,7 +916,10 @@ func TestJobTimeoutFailsClient(t *testing.T) {
 	start := time.Now()
 	resp := postChat(t, srv, reqBody)
 	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status %d, want 502 (internal — a timed-out job)", resp.StatusCode)
+		t.Fatalf(
+			"status %d, want 502 (internal — a timed-out job)",
+			resp.StatusCode,
+		)
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("handler ran %v — the deadline did not bound it", elapsed)
@@ -804,7 +932,10 @@ func TestJobTimeoutFailsClient(t *testing.T) {
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&body)
 	if !strings.Contains(body.Error.Message, "timed out") {
-		t.Fatalf("timeout reported as %q — the client must tell a timeout from a disconnect", body.Error.Message)
+		t.Fatalf(
+			"timeout reported as %q — the client must tell a timeout from a disconnect",
+			body.Error.Message,
+		)
 	}
 	select {
 	case job := <-gotCancel:
@@ -819,167 +950,12 @@ func TestJobTimeoutFailsClient(t *testing.T) {
 	// no output (nothing was delivered), no report (none arrived).
 	wantPrompt, _ := wantCounts(t, reqBody)
 	row := waitMetered(t, led, <-jobIDs)
-	if row.Prompt != wantPrompt || row.Output != 0 || row.NodePrompt != nil || row.NodeOutput != nil {
-		t.Fatalf("timeout row %+v, want prompt %d, output 0, no report", row, wantPrompt)
-	}
-}
-
-// TestBufferedResponseBound pins the buffered path's byte budget: a
-// node that emits past maxBufferedResponse on a stream:false request
-// fails the job instead of growing guildhall memory without limit.
-func TestBufferedResponseBound(t *testing.T) {
-	led := openTestLedger(t)
-	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.JobTimeout = 5 * time.Second
-		cfg.Ledger = led
-	})
-	n := dialFakeNode(t, srv, "n_a")
-	n.advertise(protocol.NodeStateActive, "m-q4", 1)
-	waitActive(t, h, "n_a")
-	gotCancel := make(chan string, 1)
-	jobIDs := make(chan string, 1)
-	go func() {
-		for {
-			m := n.recvMaybe(5 * time.Second)
-			if m == nil {
-				return
-			}
-			switch ev := m.(type) {
-			case *protocol.JobStart:
-				// 100 KiB per delta (under the hub's 1 MiB frame
-				// limit), 100 deltas: 10 MiB total, past the 8 MiB
-				// buffered-response budget, well under the 128-event
-				// relay queue.
-				jobIDs <- ev.Job
-				chunk := strings.Repeat("x", 100<<10)
-				for i := 0; i < 100; i++ {
-					n.send(&protocol.StreamDelta{Job: ev.Job, Text: chunk})
-				}
-			case *protocol.JobCancel:
-				gotCancel <- ev.Job
-				return
-			}
-		}
-	}()
-
-	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
-	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status %d, want 502 (response_too_large)", resp.StatusCode)
-	}
-	var body struct {
-		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&body)
-	if body.Error.Code != "response_too_large" {
-		t.Fatalf("error code %q", body.Error.Code)
-	}
-	select {
-	case <-gotCancel:
-	case <-time.After(2 * time.Second):
-		t.Fatal("oversized job was never cancelled at the node")
-	}
-
-	// #33: the overflow path leaves a row — bytes were generated, but
-	// the client received nothing: output zero, no report.
-	row := waitMetered(t, led, <-jobIDs)
-	if row.Prompt <= 0 || row.Output != 0 || row.NodePrompt != nil {
-		t.Fatalf("overflow row %+v, want prompt counted, output 0, no report", row)
-	}
-}
-
-// TestBufferedResponseBoundTools pins the byte budget against the
-// bypass the delta review found: tool-call fragments accumulate
-// alongside text, so a tools-only flood must trip the same budget.
-func TestBufferedResponseBoundTools(t *testing.T) {
-	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.JobTimeout = 5 * time.Second
-	})
-	n := dialFakeNode(t, srv, "n_a")
-	n.advertise(protocol.NodeStateActive, "m-q4", 1)
-	waitActive(t, h, "n_a")
-	gotCancel := make(chan string, 1)
-	go func() {
-		for {
-			m := n.recvMaybe(5 * time.Second)
-			if m == nil {
-				return
-			}
-			switch ev := m.(type) {
-			case *protocol.JobStart:
-				// 100 KiB tool fragments (under the hub's frame
-				// limit), no text at all: 100 fragments = ~10 MiB.
-				// Valid JSON — a string literal the size of the rest.
-				frag := json.RawMessage(`"` + strings.Repeat("x", 100<<10) + `"`)
-				for i := 0; i < 100; i++ {
-					n.send(&protocol.StreamDelta{Job: ev.Job, ToolCall: frag})
-				}
-			case *protocol.JobCancel:
-				gotCancel <- ev.Job
-				return
-			}
-		}
-	}()
-
-	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
-	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status %d, want 502 (response_too_large)", resp.StatusCode)
-	}
-	var body struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&body)
-	if body.Error.Code != "response_too_large" {
-		t.Fatalf("error code %q — the tools bypass tripped no budget", body.Error.Code)
-	}
-	select {
-	case <-gotCancel:
-	case <-time.After(2 * time.Second):
-		t.Fatal("oversized job was never cancelled at the node")
-	}
-}
-
-// TestPreStreamErrorGetsRealStatus pins the other half of the error
-// split: a stream.error that arrives before any output is answered
-// with a real HTTP status, not an error event inside a 200 — the
-// path a client's error handling actually distinguishes.
-func TestPreStreamErrorGetsRealStatus(t *testing.T) {
-	h, srv := startRelay(t, nil)
-	n := dialFakeNode(t, srv, "n_a")
-	n.advertise(protocol.NodeStateActive, "m-q4", 1)
-	waitActive(t, h, "n_a")
-	go func() {
-		for {
-			m := n.recvMaybe(2 * time.Second)
-			if m == nil {
-				return
-			}
-			if job, ok := m.(*protocol.JobStart); ok {
-				n.send(&protocol.StreamError{
-					Job: job.Job, Code: protocol.CodeEngineError, Message: "engine exploded",
-				})
-			}
-		}
-	}()
-
-	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
-	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status %d, want 502 before any stream bytes", resp.StatusCode)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct == "text/event-stream" {
-		t.Fatal("SSE began — the pre-stream error must be a plain HTTP error")
-	}
-	var body struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&body)
-	if body.Error.Code != protocol.CodeEngineError {
-		t.Fatalf("error code %q", body.Error.Code)
+	if row.Prompt != wantPrompt || row.Output != 0 || row.NodePrompt != nil ||
+		row.NodeOutput != nil {
+		t.Fatalf(
+			"timeout row %+v, want prompt %d, output 0, no report",
+			row,
+			wantPrompt,
+		)
 	}
 }

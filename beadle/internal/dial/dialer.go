@@ -88,13 +88,18 @@ const maxHeartbeatS = 86400
 // DrainWait bounds §1.5's draining shutdown: how long Drain lets
 // in-flight jobs finish before the session closes anyway.
 type Config struct {
-	URL         string                    // ws://<guildhall>/node
-	NodeID      string                    // hello's node_id (manual mode)
-	Token       string                    // phase-0 manual token (§2)
-	Credentials Credentials               // node identity; nil = NodeID/Token pair
-	Daemon      protocol.DaemonReport     // hello's inventory
-	Capacity    func() *protocol.Capacity // advertisement content; required — Run errors without it
-	Jobs        func(ctx context.Context, job *protocol.JobStart, emit func(protocol.Message))
+	URL         string                // ws://<guildhall>/node
+	NodeID      string                // hello's node_id (manual mode)
+	Token       string                // phase-0 manual token (§2)
+	Credentials Credentials           // node identity; nil = NodeID/Token pair
+	Daemon      protocol.DaemonReport // hello's inventory
+	// advertisement content; required — Run errors without it
+	Capacity func() *protocol.Capacity
+	Jobs     func(
+		ctx context.Context,
+		job *protocol.JobStart,
+		emit func(protocol.Message),
+	)
 	// Paused reports whether the local-first pause authority has
 	// paused this node (issue #22). Consulted twice, both on the
 	// session's goroutines: every advertisement while it holds
@@ -127,20 +132,36 @@ type Config struct {
 	// silence is the refusal, and no rung is judged from it. Nil =
 	// no runner wired: dispatches are ignored (the pre-challenge
 	// beadle's shape, and the unwired honesty of jobs.Config).
-	Challenges       func(ctx context.Context, d *protocol.ChallengeDispatch, emit func(protocol.Message))
-	OnLinkPending    func(code, url string)            // display the §2 approval URL
-	LinkPollInterval time.Duration                     // §2 poll cadence; default 2s
-	DrainWait        time.Duration                     // Drain's in-flight bound; default 10s
-	MinBackoff       time.Duration                     // first retry delay; default 1s
-	MaxBackoff       time.Duration                     // retry cap; default 30s
-	Jitter           func(time.Duration) time.Duration // full jitter by default
-	WelcomeWait      time.Duration                     // hello→welcome deadline; default 10s
-	Heartbeat        time.Duration                     // overrides welcome.heartbeat_s (tests); 0 = wire value
-	PingInterval     time.Duration                     // between outbound pings; default 20s
-	PingTimeout      time.Duration                     // per-ping pong deadline; default PingInterval
-	MaxMisses        int                               // consecutive missed pings before redial; default 3
-	Now              func() time.Time                  // clock; default time.Now
-	Log              *slog.Logger                      // default: discard (main installs one)
+	Challenges func(
+		ctx context.Context,
+		d *protocol.ChallengeDispatch,
+		emit func(protocol.Message),
+	)
+	OnLinkPending func(
+		code,
+		url string,
+	) // display the §2 approval URL
+	// §2 poll cadence; default 2s
+	LinkPollInterval time.Duration
+	// Drain's in-flight bound; default 10s
+	DrainWait time.Duration
+	// first retry delay; default 1s
+	MinBackoff time.Duration
+	MaxBackoff time.Duration                     // retry cap; default 30s
+	Jitter     func(time.Duration) time.Duration // full jitter by default
+	// hello→welcome deadline; default 10s
+	WelcomeWait time.Duration
+	// overrides welcome.heartbeat_s (tests); 0 = wire value
+	Heartbeat time.Duration
+	// between outbound pings; default 20s
+	PingInterval time.Duration
+	// per-ping pong deadline; default PingInterval
+	PingTimeout time.Duration
+	// consecutive missed pings before redial; default 3
+	MaxMisses int
+	Now       func() time.Time // clock; default time.Now
+	// default: discard (main installs one)
+	Log *slog.Logger
 }
 
 // setDefaults completes the zero fields.
@@ -193,13 +214,15 @@ func (c *Config) setDefaults() {
 // Drain; notify with Notify; read the node's own serving state with
 // Serving (#55's status CLI).
 type Dialer struct {
-	cfg   Config
-	log   *slog.Logger
-	creds Credentials // resolved in New: Config.Credentials, or Static over NodeID/Token
+	cfg Config
+	log *slog.Logger
+	// resolved in New: Config.Credentials, or Static over NodeID/Token
+	creds Credentials
 
-	seq       atomic.Int64  // message ids for frames this dialer sends
-	poke      chan struct{} // Notify's handoff to the live session's capacity loop
-	drainCh   chan struct{} // Drain's handoff: closed once, watched by every session
+	seq  atomic.Int64  // message ids for frames this dialer sends
+	poke chan struct{} // Notify's handoff to the live session's capacity loop
+	// Drain's handoff: closed once, watched by every session
+	drainCh   chan struct{}
 	drainOnce sync.Once
 	gate      *jobGate // the pause path's job book (issue #22): hold, claim, drain
 
@@ -211,7 +234,10 @@ type Dialer struct {
 func New(cfg Config) *Dialer {
 	cfg.setDefaults()
 	d := &Dialer{cfg: cfg, log: cfg.Log,
-		poke: make(chan struct{}, 1), drainCh: make(chan struct{}), gate: newJobGate()}
+		poke: make(
+			chan struct{},
+			1,
+		), drainCh: make(chan struct{}), gate: newJobGate()}
 	if cfg.Credentials != nil {
 		d.creds = cfg.Credentials
 	} else {
@@ -381,14 +407,18 @@ func (d *Dialer) Run(ctx context.Context) error {
 	// has nothing honest to advertise, so it says so instead of
 	// inventing content or staying silent.
 	if d.cfg.Capacity == nil {
-		return fmt.Errorf("dial: no capacity source configured (§1.3: every node advertises)")
+		return fmt.Errorf(
+			"dial: no capacity source configured (§1.3: every node advertises)",
+		)
 	}
 	if d.cfg.Credentials == nil {
 		if d.cfg.NodeID == "" {
 			return fmt.Errorf("dial: no node id configured")
 		}
 		if d.cfg.Token == "" {
-			return fmt.Errorf("dial: no node token configured (phase-0 manual minting, PROTOCOL.md §2)")
+			return fmt.Errorf(
+				"dial: no node token configured (phase-0 manual minting, PROTOCOL.md §2)",
+			)
 		}
 	}
 
@@ -442,7 +472,12 @@ func (d *Dialer) nextFailureCount(failures int, ran bool, err error) int {
 // cycle (the operator-facing signal), Debug for the rest — a long
 // outage must not spam the log. A linking session that ended by
 // design is a Debug note, not an outage.
-func (d *Dialer) logRetry(failures int, ran bool, err error, wait time.Duration) {
+func (d *Dialer) logRetry(
+	failures int,
+	ran bool,
+	err error,
+	wait time.Duration,
+) {
 	switch {
 	case errors.Is(err, errLinked):
 		d.log.Debug("linking session complete; reconnecting to authenticate")

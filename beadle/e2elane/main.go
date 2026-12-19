@@ -95,16 +95,68 @@ func main() {
 
 func run(args []string) error {
 	cfg := &laneConfig{}
-	flag.BoolVar(&cfg.selftest, "selftest", false, "negative control: the suite must fail against a deliberately broken engine")
-	flag.BoolVar(&cfg.writeGolden, "write-golden", false, "write the golden files instead of comparing (re-pin after a deliberate engine move)")
-	flag.StringVar(&cfg.llamaBin, "llama-server", "", "path to the pinned llama-server (real mode, required)")
-	flag.StringVar(&cfg.model, "model", "", "path to the pinned smoke model GGUF (real mode, required)")
-	flag.StringVar(&cfg.modelID, "model-id", "stories260K", "catalog model id the lane serves")
-	flag.StringVar(&cfg.goldenDir, "golden", defaultGolden, "directory holding the golden files")
-	flag.StringVar(&cfg.outDir, "out", defaultOut, "directory for the lane report and timing artifact")
-	flag.StringVar(&cfg.versionJSON, "version-json", defaultVersion, "engines/version.json — the pin the lane reads its build number from")
-	flag.IntVar(&cfg.threads, "threads", defaultThreads, "llama-server --threads (pinned: greedy decode must not depend on core count)")
-	flag.IntVar(&cfg.parallel, "parallel", defaultParallel, "llama-server --parallel slots")
+	flag.BoolVar(
+		&cfg.selftest,
+		"selftest",
+		false,
+		"negative control: the suite must fail against a deliberately broken engine",
+	)
+	flag.BoolVar(
+		&cfg.writeGolden,
+		"write-golden",
+		false,
+		"write the golden files instead of comparing (re-pin after a deliberate "+
+			"engine move)",
+	)
+	flag.StringVar(
+		&cfg.llamaBin,
+		"llama-server",
+		"",
+		"path to the pinned llama-server (real mode, required)",
+	)
+	flag.StringVar(
+		&cfg.model,
+		"model",
+		"",
+		"path to the pinned smoke model GGUF (real mode, required)",
+	)
+	flag.StringVar(
+		&cfg.modelID,
+		"model-id",
+		"stories260K",
+		"catalog model id the lane serves",
+	)
+	flag.StringVar(
+		&cfg.goldenDir,
+		"golden",
+		defaultGolden,
+		"directory holding the golden files",
+	)
+	flag.StringVar(
+		&cfg.outDir,
+		"out",
+		defaultOut,
+		"directory for the lane report and timing artifact",
+	)
+	flag.StringVar(
+		&cfg.versionJSON,
+		"version-json",
+		defaultVersion,
+		"engines/version.json — the pin the lane reads its build number from",
+	)
+	flag.IntVar(
+		&cfg.threads,
+		"threads",
+		defaultThreads,
+		"llama-server --threads (pinned: greedy decode must not depend on core "+
+			"count)",
+	)
+	flag.IntVar(
+		&cfg.parallel,
+		"parallel",
+		defaultParallel,
+		"llama-server --parallel slots",
+	)
 	flag.IntVar(&cfg.ctx, "ctx", defaultCtx, "llama-server --ctx-size")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -151,7 +203,13 @@ func runReal(cfg *laneConfig, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	log.Info("phase A: the model's own template", "build", pin.LlamaCPP.Build, "identity", g.identity)
+	log.Info(
+		"phase A: the model's own template",
+		"build",
+		pin.LlamaCPP.Build,
+		"identity",
+		g.identity,
+	)
 	supA, err := g.supervisePhaseA(ctx, cfg, log)
 	if err != nil {
 		return err
@@ -192,14 +250,27 @@ type check struct {
 // records every result. A check failure is recorded, not fatal — the
 // lane wants the whole suite's verdict in one report — but finish
 // fails the lane if any check failed.
-func phaseAChecks(ctx context.Context, base string, cfg *laneConfig, gold *goldens, report *report, log *slog.Logger) {
+func phaseAChecks(
+	ctx context.Context,
+	base string,
+	cfg *laneConfig,
+	gold *goldens,
+	report *report,
+	log *slog.Logger,
+) {
 	var timings *engineTimings
 	runs := []check{
 		{"health", func() error { return checkHealth(ctx, base) }},
 		{"slots", func() error { return checkSlots(ctx, base, cfg.parallel) }},
 		{"template", func() error { return checkTemplate(ctx, base, gold) }},
-		{"completion", func() error { return checkCompletion(ctx, base, gold) }},
-		{"completion-stream", func() error { return checkCompletionStream(ctx, base, gold) }},
+		{
+			"completion",
+			func() error { return checkCompletion(ctx, base, gold) },
+		},
+		{
+			"completion-stream",
+			func() error { return checkCompletionStream(ctx, base, gold) },
+		},
 		{"prefill", func() error {
 			var err error
 			timings, err = checkPrefill(ctx, base)
@@ -213,10 +284,18 @@ func phaseAChecks(ctx context.Context, base string, cfg *laneConfig, gold *golde
 }
 
 // phaseBChecks runs the reasoning-marker extraction suite.
-func phaseBChecks(ctx context.Context, base string, report *report, log *slog.Logger) {
+func phaseBChecks(
+	ctx context.Context,
+	base string,
+	report *report,
+	log *slog.Logger,
+) {
 	runs := []check{
 		{"reasoning", func() error { return checkReasoning(ctx, base) }},
-		{"reasoning-stream", func() error { return checkReasoningStream(ctx, base) }},
+		{
+			"reasoning-stream",
+			func() error { return checkReasoningStream(ctx, base) },
+		},
 	}
 	runChecks(report, log, runs)
 }
@@ -249,9 +328,19 @@ func finish(report *report, outDir string, gold *goldens) error {
 		return err
 	}
 	if len(report.failed()) > 0 {
-		return fmt.Errorf("%d/%d checks failed (report: %s)", len(report.failed()), report.total, path)
+		return fmt.Errorf(
+			"%d/%d checks failed (report: %s)",
+			len(report.failed()),
+			report.total,
+			path,
+		)
 	}
-	fmt.Fprintf(os.Stderr, "engine-lane: all %d checks passed (report: %s)\n", report.total, path)
+	fmt.Fprintf(
+		os.Stderr,
+		"engine-lane: all %d checks passed (report: %s)\n",
+		report.total,
+		path,
+	)
 	return nil
 }
 
@@ -276,12 +365,20 @@ type checkResult struct {
 }
 
 func newReport(pin *enginePin, model string) *report {
-	return &report{Build: pin.LlamaCPP.Build, Tag: pin.LlamaCPP.Tag, Commit: pin.LlamaCPP.Commit, Model: model}
+	return &report{
+		Build:  pin.LlamaCPP.Build,
+		Tag:    pin.LlamaCPP.Tag,
+		Commit: pin.LlamaCPP.Commit,
+		Model:  model,
+	}
 }
 
 // add records one verdict.
 func (r *report) add(name string, err error) {
-	r.Checks = append(r.Checks, checkResult{Name: name, OK: err == nil, Err: errorText(err)})
+	r.Checks = append(
+		r.Checks,
+		checkResult{Name: name, OK: err == nil, Err: errorText(err)},
+	)
 	r.total++
 }
 

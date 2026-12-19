@@ -107,12 +107,17 @@ func TestContentPackagesStayRAMOnly(t *testing.T) {
 	for _, pkg := range contentPackages {
 		entries, err := os.ReadDir(pkg)
 		if err != nil {
-			t.Fatalf("read %s: %v (this test must run from the beadle directory)", pkg, err)
+			t.Fatalf(
+				"read %s: %v (this test must run from the beadle directory)",
+				pkg,
+				err,
+			)
 		}
 		scanned := 0
 		for _, e := range entries {
 			name := e.Name()
-			if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			if e.IsDir() || !strings.HasSuffix(name, ".go") ||
+				strings.HasSuffix(name, "_test.go") {
 				continue
 			}
 			scanned++
@@ -127,7 +132,10 @@ func TestContentPackagesStayRAMOnly(t *testing.T) {
 		// A package that scans nothing would pass vacuously — a
 		// renamed file or package must fail loudly, not silently.
 		if scanned == 0 {
-			t.Fatalf("%s: no non-test .go files found — the scan would pass vacuously", pkg)
+			t.Fatalf(
+				"%s: no non-test .go files found — the scan would pass vacuously",
+				pkg,
+			)
 		}
 	}
 	for _, v := range violations {
@@ -147,8 +155,11 @@ func scanFile(fset *token.FileSet, path string, f *ast.File) []string {
 			return
 		}
 		violations = append(violations, fmt.Sprintf(
-			"%s: %s — banned in a content-handling package (RAM-only, #23); if this is not a content path, argue it in exemptions",
-			fset.Position(pos), ident))
+			"%s: %s — banned in a content-handling package (RAM-only, #23); if this "+
+				"is not a content path, argue it in exemptions",
+			fset.Position(pos),
+			ident,
+		))
 	}
 
 	locals := map[string]string{}
@@ -168,7 +179,9 @@ func scanFile(fset *token.FileSet, path string, f *ast.File) []string {
 	}
 	if _, dot := locals["."]; dot {
 		violations = append(violations, fmt.Sprintf(
-			"%s: dot-import of a banned package defeats the scan", fset.Position(f.Pos())))
+			"%s: dot-import of a banned package defeats the scan",
+			fset.Position(f.Pos()),
+		))
 	}
 
 	// handled marks selector positions already judged at their call
@@ -218,7 +231,10 @@ func scanFile(fset *token.FileSet, path string, f *ast.File) []string {
 // bannedSelector reports whether sel names a banned identifier: X
 // is the local name of a banned import and Sel is on that package's
 // list.
-func bannedSelector(locals map[string]string, sel *ast.SelectorExpr) (ipath, ident string, banned bool) {
+func bannedSelector(
+	locals map[string]string,
+	sel *ast.SelectorExpr,
+) (ipath, ident string, banned bool) {
 	x, ok := sel.X.(*ast.Ident)
 	if !ok {
 		return "", "", false

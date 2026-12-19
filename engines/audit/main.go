@@ -37,9 +37,22 @@ func main() {
 
 func run() int {
 	bundle := flag.String("bundle", "", "extracted bundle directory to audit")
-	backend := flag.String("backend", "", "bundle backend: cpu, vulkan, cuda12, rocm")
-	selftest := flag.Bool("selftest", false, "run the audit against deliberately broken fixtures")
-	flag.Usage = func() { fmt.Fprintln(os.Stderr, "engine-audit [-bundle DIR -backend NAME | -selftest]") }
+	backend := flag.String(
+		"backend",
+		"",
+		"bundle backend: cpu, vulkan, cuda12, rocm",
+	)
+	selftest := flag.Bool(
+		"selftest",
+		false,
+		"run the audit against deliberately broken fixtures",
+	)
+	flag.Usage = func() {
+		fmt.Fprintln(
+			os.Stderr,
+			"engine-audit [-bundle DIR -backend NAME | -selftest]",
+		)
+	}
 	flag.Parse()
 
 	if *selftest {
@@ -47,7 +60,10 @@ func run() int {
 			fmt.Fprintf(os.Stderr, "engine-audit: SELFTEST FAIL: %v\n", err)
 			return 1
 		}
-		fmt.Println("engine-audit: selftest passed — a broken bundle fails, a repaired one passes")
+		fmt.Println(
+			"engine-audit: selftest passed — a broken bundle fails, a repaired one " +
+				"passes",
+		)
 		return 0
 	}
 
@@ -57,7 +73,11 @@ func run() int {
 	}
 	b := Backend(*backend)
 	if _, ok := allowlist[b]; !ok {
-		fmt.Fprintf(os.Stderr, "engine-audit: unknown backend %q (want cpu, vulkan, cuda12, rocm)\n", *backend)
+		fmt.Fprintf(
+			os.Stderr,
+			"engine-audit: unknown backend %q (want cpu, vulkan, cuda12, rocm)\n",
+			*backend,
+		)
 		return 2
 	}
 
@@ -72,7 +92,11 @@ func run() int {
 	if elfErr != nil {
 		count = 0
 	}
-	fmt.Printf("engine-audit: %d ELF members audited, allowlist %v\n", count, allowPatterns(b))
+	fmt.Printf(
+		"engine-audit: %d ELF members audited, allowlist %v\n",
+		count,
+		allowPatterns(b),
+	)
 	if len(violations) > 0 {
 		for _, v := range violations {
 			fmt.Printf("engine-audit: VIOLATION: %s\n", v)
@@ -80,7 +104,10 @@ func run() int {
 		fmt.Printf("engine-audit: FAIL: %d violation(s)\n", len(violations))
 		return 1
 	}
-	fmt.Println("engine-audit: PASS — every DT_NEEDED resolves in-bundle or on the driver allowlist")
+	fmt.Println(
+		"engine-audit: PASS — every DT_NEEDED resolves in-bundle or on the " +
+			"driver allowlist",
+	)
 	return 0
 }
 

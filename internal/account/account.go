@@ -94,7 +94,9 @@ type View struct {
 func (s *Surface) ViewOf(member string) (View, error) {
 	v := View{Member: member}
 	if s.Ledger == nil {
-		return v, fmt.Errorf("account: no ledger is open (-ledger names no store)")
+		return v, fmt.Errorf(
+			"account: no ledger is open (-ledger names no store)",
+		)
 	}
 	bal, err := s.Ledger.Balance(member)
 	if err != nil {
@@ -170,7 +172,11 @@ func (s *Surface) StatusHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
-			http.Error(w, "GET /account/status only", http.StatusMethodNotAllowed)
+			http.Error(
+				w,
+				"GET /account/status only",
+				http.StatusMethodNotAllowed,
+			)
 			return
 		}
 		nodeID, ok := nodeAuth(w, req, s.Nodes)
@@ -179,7 +185,11 @@ func (s *Surface) StatusHandler() http.Handler {
 		}
 		_, member, _ := s.Nodes.Lookup(nodeID)
 		if member == "" {
-			http.Error(w, "node is not linked to a member account", http.StatusForbidden)
+			http.Error(
+				w,
+				"node is not linked to a member account",
+				http.StatusForbidden,
+			)
 			return
 		}
 		v, err := s.ViewOf(member)
@@ -190,7 +200,14 @@ func (s *Surface) StatusHandler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(statusBody{Member: v.Member, Balance: v.Balance, Floor: v.Floor, Earnings: v.Earnings})
+		_ = enc.Encode(
+			statusBody{
+				Member:   v.Member,
+				Balance:  v.Balance,
+				Floor:    v.Floor,
+				Earnings: v.Earnings,
+			},
+		)
 	})
 }
 
@@ -201,7 +218,11 @@ func (s *Surface) StatusHandler() http.Handler {
 // mistaken for node identity. Comparison is constant-time, and
 // every failure is the same 401 (no oracle): unknown node, empty
 // token, and wrong token are indistinguishable from the outside.
-func nodeAuth(w http.ResponseWriter, req *http.Request, store identity.Store) (string, bool) {
+func nodeAuth(
+	w http.ResponseWriter,
+	req *http.Request,
+	store identity.Store,
+) (string, bool) {
 	nodeID := req.Header.Get("X-Guild-Node")
 	scheme, rest, _ := strings.Cut(req.Header.Get("Authorization"), " ")
 	tok := strings.TrimSpace(rest)
@@ -232,13 +253,21 @@ func (s *Surface) PageHandler() http.Handler {
 		tok, ok := memberkey.Bearer(req)
 		if !ok {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
-			http.Error(w, "invalid or missing member key", http.StatusUnauthorized)
+			http.Error(
+				w,
+				"invalid or missing member key",
+				http.StatusUnauthorized,
+			)
 			return
 		}
 		member, ok := s.Keys.Lookup(tok)
 		if !ok {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
-			http.Error(w, "invalid or missing member key", http.StatusUnauthorized)
+			http.Error(
+				w,
+				"invalid or missing member key",
+				http.StatusUnauthorized,
+			)
 			return
 		}
 		v, err := s.ViewOf(member)
@@ -257,18 +286,27 @@ func (s *Surface) PageHandler() http.Handler {
 func Render(v View) string {
 	var b strings.Builder
 	b.WriteString("<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n")
-	b.WriteString("<title>guildhall — " + html.EscapeString(v.Member) + "</title>\n")
+	b.WriteString(
+		"<title>guildhall — " + html.EscapeString(v.Member) + "</title>\n",
+	)
 	b.WriteString("</head>\n<body>\n<h1>guild status</h1>\n<dl>\n")
 	fmt.Fprintf(&b, "<dt>member</dt><dd>%s</dd>\n", html.EscapeString(v.Member))
 	fmt.Fprintf(&b, "<dt>balance</dt><dd>%d groats</dd>\n", v.Balance)
 	fmt.Fprintf(&b, "<dt>floor</dt><dd>%d groats</dd>\n", v.Floor)
 	fmt.Fprintf(&b, "<dt>earnings</dt><dd>%d groats</dd>\n", v.Earnings)
 	b.WriteString("</dl>\n<h2>nodes</h2>\n<table>\n")
-	b.WriteString("<tr><th>node</th><th>state</th><th>models</th><th>queue</th></tr>\n")
+	b.WriteString(
+		"<tr><th>node</th><th>state</th><th>models</th><th>queue</th></tr>\n",
+	)
 	for _, n := range v.Nodes {
-		fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%d</td></tr>\n",
-			html.EscapeString(n.ID), html.EscapeString(n.State),
-			html.EscapeString(strings.Join(n.Models, ", ")), n.Queue)
+		fmt.Fprintf(
+			&b,
+			"<tr><td>%s</td><td>%s</td><td>%s</td><td>%d</td></tr>\n",
+			html.EscapeString(n.ID),
+			html.EscapeString(n.State),
+			html.EscapeString(strings.Join(n.Models, ", ")),
+			n.Queue,
+		)
 	}
 	b.WriteString("</table>\n</body>\n</html>\n")
 	return b.String()

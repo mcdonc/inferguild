@@ -150,7 +150,10 @@ func Open(cfg Config) (*Channel, error) {
 // beadle version stamp). checkCoverage has already ruled out
 // anything else in the dir, so a metadata name that is absent is
 // simply not staged, and anything else is an error.
-func indexArtifacts(dir string, sums map[string]string) (map[string]artifact, error) {
+func indexArtifacts(
+	dir string,
+	sums map[string]string,
+) (map[string]artifact, error) {
 	arts := make(map[string]artifact, len(sums)+len(metadataFiles))
 	for _, name := range sumsNames() {
 		a, err := statArtifact(dir, name)
@@ -205,9 +208,15 @@ func (c *Channel) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		f, err := os.Open(a.path) //nolint:gosec // path is built from the verified whitelist
+		f, err := os.Open(
+			a.path,
+		) //nolint:gosec // path is built from the verified whitelist
 		if err != nil {
-			http.Error(w, "release: artifact unread", http.StatusServiceUnavailable)
+			http.Error(
+				w,
+				"release: artifact unread",
+				http.StatusServiceUnavailable,
+			)
 			return
 		}
 		defer f.Close()
@@ -246,7 +255,12 @@ func getOrHead(r *http.Request) bool {
 // serveBytes writes an in-memory artifact with a hard nosniff (a
 // served script must never be sniffed into something executable
 // another way).
-func serveBytes(w http.ResponseWriter, r *http.Request, b []byte, ctype string) {
+func serveBytes(
+	w http.ResponseWriter,
+	r *http.Request,
+	b []byte,
+	ctype string,
+) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Type", ctype+"; charset=utf-8")
 	http.ServeContent(w, r, "", time.Time{}, strings.NewReader(string(b)))
@@ -262,7 +276,10 @@ func dirFileNames(dir string) ([]string, error) {
 	var names []string
 	for _, e := range entries {
 		if e.IsDir() {
-			return nil, fmt.Errorf("release: %s: subdirectories do not belong in a release dir", e.Name())
+			return nil, fmt.Errorf(
+				"release: %s: subdirectories do not belong in a release dir",
+				e.Name(),
+			)
 		}
 		names = append(names, e.Name())
 	}
@@ -277,18 +294,32 @@ func dirFileNames(dir string) ([]string, error) {
 func readSums(dir string) (map[string]string, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
 	if err != nil {
-		return nil, fmt.Errorf("release: no SHA256SUMS in the release dir (CI stages it, engine-sign.sh writes it): %w", err)
+		return nil, fmt.Errorf(
+			"release: no SHA256SUMS in the release dir (CI stages it, "+
+				"engine-sign.sh writes it): %w",
+			err,
+		)
 	}
 	sums := map[string]string{}
-	for i, line := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n") {
+	for i, line := range strings.Split(
+		strings.TrimRight(string(raw), "\n"), "\n",
+	) {
 		if line == "" {
-			return nil, fmt.Errorf("release: SHA256SUMS line %d: empty line", i+1)
+			return nil, fmt.Errorf(
+				"release: SHA256SUMS line %d: empty line",
+				i+1,
+			)
 		}
 		hash, name, ok := strings.Cut(line, "  ")
 		if !ok || !catalog.IsSha256Hex(hash) || name == "" ||
 			strings.Contains(name, "/") || name != filepath.Base(name) ||
 			name == "." || name == ".." || sums[name] != "" {
-			return nil, fmt.Errorf("release: SHA256SUMS line %d: not sha256sum text format for a unique flat name: %q", i+1, line)
+			return nil, fmt.Errorf(
+				"release: SHA256SUMS line %d: not sha256sum text format for a unique "+
+					"flat name: %q",
+				i+1,
+				line,
+			)
 		}
 		sums[name] = hash
 	}
@@ -309,10 +340,18 @@ func checkCoverage(dir string, names []string, sums map[string]string) error {
 			continue
 		}
 		if strings.HasSuffix(n, ".tar.gz") && sums[n] == "" {
-			return fmt.Errorf("release: %s is not in SHA256SUMS — the dir was staged or edited outside engine-sign.sh", n)
+			return fmt.Errorf(
+				"release: %s is not in SHA256SUMS — the dir was staged or edited "+
+					"outside engine-sign.sh",
+				n,
+			)
 		}
-		if !strings.HasSuffix(n, ".tar.gz") && sums[n] == "" && !metadataFiles[n] {
-			return fmt.Errorf("release: %s is neither pinned nor known metadata — refuse the dir", n)
+		if !strings.HasSuffix(n, ".tar.gz") && sums[n] == "" &&
+			!metadataFiles[n] {
+			return fmt.Errorf(
+				"release: %s is neither pinned nor known metadata — refuse the dir",
+				n,
+			)
 		}
 	}
 	if sums["SHA256SUMS.sig"] != "" {
@@ -320,7 +359,10 @@ func checkCoverage(dir string, names []string, sums map[string]string) error {
 	}
 	for name := range sums {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			return fmt.Errorf("release: SHA256SUMS lists %s but it is not staged", name)
+			return fmt.Errorf(
+				"release: SHA256SUMS lists %s but it is not staged",
+				name,
+			)
 		}
 	}
 	return nil
@@ -337,7 +379,11 @@ func verifySignature(keyPath, dir string) (ed25519.PublicKey, error) {
 	}
 	sig, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS.sig"))
 	if err != nil {
-		return nil, fmt.Errorf("release: no SHA256SUMS.sig in the release dir (engine-sign.sh writes it): %w", err)
+		return nil, fmt.Errorf(
+			"release: no SHA256SUMS.sig in the release dir (engine-sign.sh writes "+
+				"it): %w",
+			err,
+		)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
 	if err != nil {
@@ -348,7 +394,10 @@ func verifySignature(keyPath, dir string) (ed25519.PublicKey, error) {
 		return nil, fmt.Errorf("release: guild key is not ed25519")
 	}
 	if !ed25519.Verify(pub, raw, sig) {
-		return nil, fmt.Errorf("release: SHA256SUMS signature does not verify against the guild key — not this guild's release set")
+		return nil, fmt.Errorf(
+			"release: SHA256SUMS signature does not verify against the guild key — " +
+				"not this guild's release set",
+		)
 	}
 	return pub, nil
 }
@@ -365,7 +414,12 @@ func hashAll(dir string, sums map[string]string) error {
 			return fmt.Errorf("release: %s: %w", name, err)
 		}
 		if sum != want {
-			return fmt.Errorf("release: %s: sha256 mismatch (signed %s, found %s) — refuse the artifact", name, want, sum)
+			return fmt.Errorf(
+				"release: %s: sha256 mismatch (signed %s, found %s) — refuse the artifact",
+				name,
+				want,
+				sum,
+			)
 		}
 	}
 	return nil
@@ -380,10 +434,16 @@ func checkPinnedPub(dir string, pub ed25519.PublicKey) error {
 	path := filepath.Join(dir, "guild-engine-signing.pub")
 	staged, err := catalog.LoadPublicKey(path)
 	if err != nil {
-		return fmt.Errorf("release: %w (CI stages it beside the artifacts)", err)
+		return fmt.Errorf(
+			"release: %w (CI stages it beside the artifacts)",
+			err,
+		)
 	}
 	if !staged.Equal(pub) {
-		return fmt.Errorf("release: staged guild-engine-signing.pub is not this guildhall's key — the installer would pin a foreign trust root")
+		return fmt.Errorf(
+			"release: staged guild-engine-signing.pub is not this guildhall's key — " +
+				"the installer would pin a foreign trust root",
+		)
 	}
 	return nil
 }
@@ -460,18 +520,27 @@ func buildManifest(dir string, sums map[string]string) ([]byte, error) {
 			return nil, err
 		}
 	} else if fileExists(filepath.Join(dir, "beadle.version")) {
-		return nil, fmt.Errorf("release: beadle.version present but no beadle-*.tar.gz staged")
+		return nil, fmt.Errorf(
+			"release: beadle.version present but no beadle-*.tar.gz staged",
+		)
 	}
 	backends := parseEngineNames(sums)
 	man := Manifest{
 		Schema: 1,
 		Beadle: beadleEntry{Version: beadleVer, Platforms: platforms},
 		Engines: enginesRef{
-			Build:    vm.LlamaCpp.Build,
-			LlamaCpp: llamaCpp{Tag: vm.LlamaCpp.Tag, Commit: vm.LlamaCpp.Commit},
+			Build: vm.LlamaCpp.Build,
+			LlamaCpp: llamaCpp{
+				Tag:    vm.LlamaCpp.Tag,
+				Commit: vm.LlamaCpp.Commit,
+			},
 			Backends: backends,
 		},
-		Sums: sumsRef{File: "SHA256SUMS", Sig: "SHA256SUMS.sig", Key: "guild-engine-signing.pub"},
+		Sums: sumsRef{
+			File: "SHA256SUMS",
+			Sig:  "SHA256SUMS.sig",
+			Key:  "guild-engine-signing.pub",
+		},
 	}
 	sortRefs(man.Beadle.Platforms)
 	sortRefs(man.Engines.Backends)
@@ -487,13 +556,18 @@ func readVersionMap(dir string) (versionMap, error) {
 	var vm versionMap
 	raw, err := os.ReadFile(filepath.Join(dir, "version.json"))
 	if err != nil {
-		return vm, fmt.Errorf("release: no version.json in the release dir (CI stages it): %w", err)
+		return vm, fmt.Errorf(
+			"release: no version.json in the release dir (CI stages it): %w",
+			err,
+		)
 	}
 	if err := json.Unmarshal(raw, &vm); err != nil {
 		return vm, fmt.Errorf("release: version.json: %w", err)
 	}
 	if vm.LlamaCpp.Build <= 0 || vm.LlamaCpp.Tag == "" {
-		return vm, fmt.Errorf("release: version.json carries no llama_cpp build/tag — not a CI-staged map")
+		return vm, fmt.Errorf(
+			"release: version.json carries no llama_cpp build/tag — not a CI-staged map",
+		)
 	}
 	return vm, nil
 }
@@ -503,11 +577,17 @@ func readVersionMap(dir string) (versionMap, error) {
 func readBeadleVersion(dir string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "beadle.version"))
 	if err != nil {
-		return "", fmt.Errorf("release: beadle archives staged but no beadle.version (CI stamps it): %w", err)
+		return "", fmt.Errorf(
+			"release: beadle archives staged but no beadle.version (CI stamps it): %w",
+			err,
+		)
 	}
 	v := strings.TrimSpace(string(raw))
 	if v == "" || len(v) > 100 || strings.ContainsAny(v, " \n\r\t") {
-		return "", fmt.Errorf("release: beadle.version is not one short version line: %q", v)
+		return "", fmt.Errorf(
+			"release: beadle.version is not one short version line: %q",
+			v,
+		)
 	}
 	return v, nil
 }
@@ -521,11 +601,17 @@ func parseBeadleNames(sums map[string]string) []bundleRef {
 		if !ok || !strings.HasPrefix(rest, "beadle-") {
 			continue
 		}
-		osName, arch, ok := strings.Cut(strings.TrimPrefix(rest, "beadle-"), "-")
+		osName, arch, ok := strings.Cut(
+			strings.TrimPrefix(rest, "beadle-"),
+			"-",
+		)
 		if !ok || osName == "" || arch == "" || strings.Contains(arch, "-") {
 			continue
 		}
-		refs = append(refs, bundleRef{OS: osName, Arch: arch, File: name, Sha256: sums[name]})
+		refs = append(
+			refs,
+			bundleRef{OS: osName, Arch: arch, File: name, Sha256: sums[name]},
+		)
 	}
 	return refs
 }
@@ -592,7 +678,9 @@ func mapKeys(sums map[string]string) []string {
 
 // fileSha256 hashes one file (sha256sum text-compatible hex).
 func fileSha256(path string) (string, error) {
-	f, err := os.Open(path) //nolint:gosec // path is built from the verified whitelist
+	f, err := os.Open(
+		path,
+	) //nolint:gosec // path is built from the verified whitelist
 	if err != nil {
 		return "", err
 	}

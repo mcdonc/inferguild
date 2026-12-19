@@ -17,8 +17,10 @@ func TestValidateRefusesDiskWriteFlags(t *testing.T) {
 		return Config{
 			Identity: "mock-engine b0",
 			Command:  []string{"/path/llama-server", "--host", "127.0.0.1"},
-			GPUProbe: gpu.OS,     // required since #21; the label is not this test's concern
-			Verifier: stubGate{}, // required since #43; the gate is not this test's concern
+			// required since #21; the label is not this test's concern
+			GPUProbe: gpu.OS,
+			// required since #43; the gate is not this test's concern
+			Verifier: stubGate{},
 			Models: []ModelSpec{{
 				ID: "mock-8b-q4", Path: "mock-8b-q4.gguf", Port: 8081, Parallel: 2,
 			}},
@@ -29,13 +31,27 @@ func TestValidateRefusesDiskWriteFlags(t *testing.T) {
 		flag   string
 		mutate func(*Config)
 	}{
-		{"leading arguments, log-file bare", "--log-file", func(c *Config) { c.Command = append(c.Command, "--log-file") }},
-		{"leading arguments, log-file =value", "--log-file", func(c *Config) { c.Command = append(c.Command, "--log-file=/tmp/engine.log") }},
-		{"leading arguments, slot-save bare", "--slot-save-path", func(c *Config) { c.Command = append(c.Command, "--slot-save-path") }},
-		{"model args, log-file bare", "--log-file", func(c *Config) { c.Models[0].Args = []string{"--log-file"} }},
-		{"model args, log-file =value", "--log-file", func(c *Config) { c.Models[0].Args = []string{"--log-file=/tmp/engine.log"} }},
-		{"model args, slot-save bare", "--slot-save-path", func(c *Config) { c.Models[0].Args = []string{"--slot-save-path"} }},
-		{"model args, slot-save =value", "--slot-save-path", func(c *Config) { c.Models[0].Args = []string{"--slot-save-path=/tmp/slots"} }},
+		{"leading arguments, log-file bare", "--log-file", func(c *Config) {
+			c.Command = append(c.Command, "--log-file")
+		}},
+		{"leading arguments, log-file =value", "--log-file", func(c *Config) {
+			c.Command = append(c.Command, "--log-file=/tmp/engine.log")
+		}},
+		{"leading arguments, slot-save bare", "--slot-save-path", func(c *Config) {
+			c.Command = append(c.Command, "--slot-save-path")
+		}},
+		{"model args, log-file bare", "--log-file", func(c *Config) {
+			c.Models[0].Args = []string{"--log-file"}
+		}},
+		{"model args, log-file =value", "--log-file", func(c *Config) {
+			c.Models[0].Args = []string{"--log-file=/tmp/engine.log"}
+		}},
+		{"model args, slot-save bare", "--slot-save-path", func(c *Config) {
+			c.Models[0].Args = []string{"--slot-save-path"}
+		}},
+		{"model args, slot-save =value", "--slot-save-path", func(c *Config) {
+			c.Models[0].Args = []string{"--slot-save-path=/tmp/slots"}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := base()
@@ -44,8 +60,12 @@ func TestValidateRefusesDiskWriteFlags(t *testing.T) {
 			if err == nil {
 				t.Fatal("config with a disk-writing engine flag validated")
 			}
-			if !strings.Contains(err.Error(), tc.flag) || !strings.Contains(err.Error(), "RAM-only") {
-				t.Errorf("error does not name the flag and the discipline: %v", err)
+			if !strings.Contains(err.Error(), tc.flag) ||
+				!strings.Contains(err.Error(), "RAM-only") {
+				t.Errorf(
+					"error does not name the flag and the discipline: %v",
+					err,
+				)
 			}
 		})
 	}
