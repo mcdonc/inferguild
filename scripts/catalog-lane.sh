@@ -37,7 +37,7 @@ me=$!
 # manifest-URL download — the fixture weights, hashed against the
 # catalog, before the model may load or advertise.
 cat >"$tmp/engine.json" <<EOF
-{"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "models": [{"id": "mock-8b-q4", "parallel": 2, "source": "dev/weights/mock-8b-q4.gguf"}]}
+{"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "parallel": 2, "models": [{"id": "mock-8b-q4", "source": "dev/weights/mock-8b-q4.gguf"}]}
 EOF
 "$tmp/guildhall" -addr 127.0.0.1:8099 -auth=false -tokens dev/tokens.json \
   -ledger "$tmp/ledger.db" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &

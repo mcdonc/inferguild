@@ -352,6 +352,7 @@ func TestInstallerAttachKeepsExistingModels(t *testing.T) {
 	existing := `{
   "identity": "vllm 0.8.1",
   "url": "http://127.0.0.1:8000",
+  "parallel": 4,
   "models": [
     {"id": "qwen3-32b", "args": ["--max-model-len", "32768"]}
   ]
@@ -378,6 +379,9 @@ func TestInstallerAttachKeepsExistingModels(t *testing.T) {
 	}
 	if cfg.Identity != "vllm 0.8.1" {
 		t.Errorf("identity = %q, want the existing config's kept", cfg.Identity)
+	}
+	if !strings.Contains(string(raw), `"parallel": 4,`) {
+		t.Errorf("the member's top-level parallel was dropped (#82):\n%s", raw)
 	}
 	if len(cfg.Models) != 1 {
 		t.Errorf("models = %v, want the existing config's kept", cfg.Models)

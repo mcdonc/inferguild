@@ -856,9 +856,11 @@ func (f engineFile) checkModes(path string) error {
 	case f.URL == "" && f.Parallel != 0:
 		return fmt.Errorf("engine config %s: parallel is attach mode's knob (the engine's slots, #82) — command mode sizes each child with its model's parallel", path)
 	}
-	for i, m := range f.Models {
-		if f.URL != "" && m.Parallel != 0 {
-			return fmt.Errorf("engine config %s: model %d (%q) sets parallel — attach slots are the engine's (#82): set parallel at the config's top level, not on the model", path, i, m.ID)
+	if f.URL != "" {
+		for i, m := range f.Models {
+			if m.Parallel != 0 {
+				return fmt.Errorf("engine config %s: model %d (%q) sets parallel — attach slots are the engine's (#82): set parallel at the config's top level, not on the model", path, i, m.ID)
+			}
 		}
 	}
 	return nil

@@ -423,8 +423,8 @@ guild job.
 Local-first holds in both modes. The member's own use goes straight
 to their engine at localhost and never passes the guildhall. The
 manual pause stops and restarts guild serving against any server.
-The automatic contention pause is narrower: it reads `/slots` to
-pick a measurement slot, so an engine without that endpoint has no
+The automatic contention pause is narrower. It reads `/slots` to
+pick a measurement slot. An engine without that endpoint has no
 automatic pause. The manual pause covers those engines.
 
 The trust gate is the same verify-before-load rule (#43). Until the
