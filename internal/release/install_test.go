@@ -489,6 +489,10 @@ func TestInstallerAttachKeepsExistingModels(t *testing.T) {
 	}
 }
 
+// TestInstallerBundleRefusesAttachConfig pins the crossing in the
+// other direction (#80): a bundle install over an attach config
+// would rewrite it into a command-mode config whose kept models
+// cannot boot — the plain installer refuses instead.
 func TestInstallerBundleRefusesAttachConfig(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)

@@ -205,10 +205,9 @@ ON journal(job) WHERE job <> ''`
 // audit-only, and the balances sum dips below zero by the voided
 // amount. metered_jobs.sharpened marks the row the verdict was
 // measured on, recorded per node.
-const plausibilityColumns = `ALTER TABLE journal
-	ADD COLUMN voided INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;
-`
+const plausibilityColumns = `ALTER TABLE journal ADD COLUMN voided` +
+	` INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 
 // migrations[i] is schema version i+1, applied inside one
 // transaction together with its version row. The catalog is

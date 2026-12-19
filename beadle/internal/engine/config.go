@@ -337,8 +337,3 @@ func (c *Config) validateModels() error {
 	}
 	return nil
 }
-
-// Supervisor runs the engine and owns the beadle's half of the
-// capacity advertisement: state, models, slots, and the benchmark
-// rate. Create with New, run with Run, hand Capacity to the dialer,
-// and forward Changes to the dialer's out-of-band advertisement.

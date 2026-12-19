@@ -717,5 +717,3 @@ func TestWaitWakesOnSet(t *testing.T) {
 	}
 	cancel()
 }
-
-// --- helpers ---

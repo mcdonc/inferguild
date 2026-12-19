@@ -536,6 +536,8 @@ func TestUnknownTypeIgnored(t *testing.T) {
 	})
 }
 
+// TestRegistryStateTransitions pins the §1 lifecycle the registry
+// records: active ⇄ paused → draining, then offline on disconnect.
 func TestRegistryStateTransitions(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)

@@ -195,6 +195,3 @@ func TestInvalidCapacityAssurance(t *testing.T) {
 		return n.Capacity != nil && n.Capacity.Models[0].Assurance == ""
 	})
 }
-
-// TestRegistryStateTransitions pins the §1 lifecycle the registry
-// records: active ⇄ paused → draining, then offline on disconnect.
