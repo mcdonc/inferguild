@@ -1,27 +1,33 @@
 {
-  # The engine-build flake (issue #19) — and, since #77, the NixOS
-  # deployment flake: the guildhall package and its NixOS module.
-  # The dev shell stays devenv's (devenv.yaml/devenv.lock); this
-  # flake builds the pinned llama.cpp matrix of nix/engines.nix
-  # against its own locked nixpkgs, in CI and on any maker's machine:
+  # The engine-build flake (issue #19) — and, since #77 and #76, the
+  # NixOS deployment flake: the guildhall and beadle packages and
+  # their modules. The dev shell stays devenv's
+  # (devenv.yaml/devenv.lock); this flake builds the pinned
+  # llama.cpp matrix of nix/engines.nix against its own locked
+  # nixpkgs, in CI and on any maker's machine:
   #
   #   nix build .#archive-cpu
   #   nix build .#archive-vulkan
   #   nix build .#archive-cuda12      # large; the CUDA closure is heavy
   #   nix build .#archive-metal       # on an aarch64-darwin machine
   #
-  # The NixOS half (issue #77): the guildhall package and its module,
-  # declarative install and configuration — the pilot host (#74) is a
-  # single NixOS configuration.
+  # The NixOS half (issues #77, #76): the guildhall and beadle
+  # packages and their modules, declarative install and
+  # configuration — the pilot host (#74) is a single NixOS
+  # configuration.
   #
   #   nix build .#guildhall
+  #   nix build .#beadle
   #   nixosModules.guildhall   # services.guildhall.enable = true;
+  #   nixosModules.beadle      # services.beadle.enable = true;
   #
-  # The beadle module joins it under the same flake (#76); the two
-  # modules are independent.
+  # The two modules are independent; the beadle's engine comes from
+  # the same pinned matrix below (nix/engines.nix), selected by
+  # services.beadle.backend — engine bundles from the Nix closure,
+  # not the release channel (#54).
   #
   # Go code never needs this flake: `go build ./...` is Nix-free.
-  description = "inferguild engine builds — the pinned llama.cpp matrix (nix/engines.nix)";
+  description = "inferguild engine builds and NixOS deployment — the pinned llama.cpp matrix, the beadle and guildhall packages and modules";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -59,13 +65,21 @@
       # services.guildhall.package to the packages output below.
       nixosModules.guildhall = import ./nix/module-guildhall.nix;
 
-      # The module's eval-level check: a test configuration rendered
-      # and asserted at evaluation time — the unit, its flags, its
-      # hardening. `nix flake check` runs it.
+      # The beadle NixOS module (issue #76). System-independent like
+      # the guildhall's; the two are independent — enabling one never
+      # requires the other.
+      nixosModules.beadle = import ./nix/module-beadle.nix;
+
+      # The module's eval-level checks: a test configuration each,
+      # rendered and asserted at evaluation time — the units, their
+      # flags, their hardening. `nix flake check` runs both.
       checks = forAllSystems (system:
         let pkgs = pkgsFor system; in
         {
           guildhall-module = pkgs.callPackage ./nix/check-module.nix {
+            inherit self nixpkgs system;
+          };
+          beadle-module = pkgs.callPackage ./nix/check-module-beadle.nix {
             inherit self nixpkgs system;
           };
         });
@@ -78,6 +92,11 @@
           # instead — override services.guildhall.package with this
           # output for the stamped one.
           guildhall = (pkgsFor system).callPackage ./nix/guildhall.nix {
+            version = self.shortRev or self.dirtyShortRev or "unknown";
+          };
+          # The beadle package (issue #76), stamped like the guildhall's.
+          # The beadle module's default build stamps "unstable" instead.
+          beadle = (pkgsFor system).callPackage ./nix/beadle.nix {
             version = self.shortRev or self.dirtyShortRev or "unknown";
           };
           # The pinned tiny GGUF the lane's startup smokes load.

@@ -85,12 +85,12 @@ jobs:
             bin/guildhall -version
           '
 
-  # The NixOS flake (issues #19, #77): the guildhall package builds
-  # and the module's eval check passes. The build step compiles the
-  # git-stamped package (the vendor hash's proof); `nix flake check`
-  # evaluates the module check (nix/check-module.nix — the rendered
-  # unit asserted at eval time). The module's default package differs
-  # from the built one only in the version stamp.
+  # The NixOS flake (issues #19, #77, #76): the guildhall and beadle
+  # packages build and the modules' eval checks pass. The build steps
+  # compile the git-stamped packages (the vendor hash's proof); `nix
+  # flake check` evaluates the module checks (nix/check-module*.nix —
+  # the rendered units asserted at eval time). The modules' default
+  # packages differ from the built ones only in the version stamp.
   flake:
     runs-on: ubuntu-latest
     steps:
@@ -98,10 +98,10 @@ jobs:
 
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
-      - name: Build the guildhall package
-        run: nix build .#guildhall
+      - name: Build the guildhall and beadle packages
+        run: nix build .#guildhall .#beadle
 
-      - name: Check the flake (the guildhall module's eval check)
+      - name: Check the flake (the modules' eval checks)
         run: nix flake check
 
   # The mock lane (issue #57): the e2e harness's hermetic half, as
