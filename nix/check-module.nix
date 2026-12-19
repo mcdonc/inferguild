@@ -65,8 +65,8 @@ let
 
   # The pairing assertion fires: challenges without the guild key
   # must fail evaluation. Forcing config.assertions evaluates the
-  # failed entries without reaching the toplevel that throws — so
-  # the check reads the failure instead of crashing the eval.
+  # failed entries without reaching the toplevel that throws. The
+  # check reads the failure instead of crashing the eval.
   evalBad = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -160,9 +160,9 @@ assert lib.hasInfix " -backup-dir /var/lib/guildhall/backups" execMin;
 # The negative shape: exactly the challenges/catalog-key pairing
 # assertion fails, and no other module assertion does. (A bare
 # nixosSystem eval also carries NixOS's own fileSystems/loader
-# failures in config.assertions — those are outside this check.)
+# failures in config.assertions. Those are outside this check.)
 assert lib.length badAssertions == 1;
-assert lib.hasInfix "challenges requires catalogKeyFile" (lib.head badAssertions).message;
+assert lib.hasInfix "challenges.enable requires catalogKeyFile" (lib.head badAssertions).message;
 
 # The rendered unit file: the seeding runs as root (exactly one "+"
 # prefix — NixOS's preStart attr renders WITHOUT one, so the module

@@ -20,8 +20,9 @@
 # provisions — owned by the service user, mode 0600. Files from a
 # secret manager (sops-nix, agenix) work for those: the server only
 # reads them. The challenge probe file (challenges.file, #90) is a
-# third one: the server reads it once at boot and holds it in
-# memory, never writing back — the same secret-manager story works. The tokens store is different: link.granted mints into
+# third one. The server reads it once at boot and holds it in
+# memory, never writing back. A secret manager can render it the
+# same way. The tokens store is different: link.granted mints into
 # it at runtime, so it is state, not a provisioned secret — it stays
 # inside the state dir. Member keys are minted with the packaged CLI:
 #
@@ -302,7 +303,7 @@ in
       description = ''
         The moot's dispatch floor (#84): the assurance rung an
         advertised model must meet before the relay sends it a job.
-        `declared` routes every rung the ads carry; raise it to
+        `declared` routes every rung the ads carry. Raise it to
         `hash-verified` for the old verify-before-load posture. A
         requester may tighten the floor per request
         (X-Guild-Assurance-Min), never loosen it.
@@ -343,8 +344,9 @@ in
         description = ''
           The founder-curated probe pool (JSON, PROTOCOL §9): per
           model, the variants the signed sets cycle through.
-          Operator-provisioned and read-only — the store holds it in
-          memory, nothing is written back. Requires catalogKeyFile.
+          Operator-provisioned and read-only. The store holds the
+          file in memory and writes nothing back. Requires
+          catalogKeyFile.
         '';
       };
 
@@ -378,7 +380,7 @@ in
       }
       {
         assertion = cfg.challenges.enable -> cfg.catalogKeyFile != null;
-        message = "services.guildhall: challenges requires catalogKeyFile — the same guild key that signs the catalog signs every challenge set.";
+        message = "services.guildhall: challenges.enable requires catalogKeyFile — the same guild key that signs the catalog signs every challenge set.";
       }
       {
         assertion = cfg.challenges.enable -> cfg.challenges.file != null;
@@ -415,12 +417,18 @@ in
         message = ''services.guildhall: backup.interval must be a Go duration with units ("24h", "1.5h", "30m") — a unit-less or unparseable string exits 2 at boot, and so does any value under the server's one-minute floor.'';
       }
       {
-        assertion = cfg.challenges.enable -> builtins.match "([[:digit:]]+(\\.[[:digit:]]+)?(ns|us|ms|s|m|h))+" cfg.challenges.interval != null;
-        message = ''services.guildhall: challenges.interval must be a Go duration with units ("1h", "30m") — a unit-less or unparseable string exits 2 at boot.'';
+        assertion =
+          cfg.challenges.enable
+          -> builtins.match "([[:digit:]]+(\\.[[:digit:]]+)?(ns|us|ms|s|m|h))+" cfg.challenges.interval != null
+          && builtins.match "(0+(\\.0*)?(ns|us|ms|s|m|h))+" cfg.challenges.interval == null;
+        message = ''services.guildhall: challenges.interval must be a positive Go duration with units ("1h", "30m") — a unit-less or unparseable string exits 2 at boot, and so does zero.'';
       }
       {
-        assertion = cfg.challenges.enable -> builtins.match "([[:digit:]]+(\\.[[:digit:]]+)?(ns|us|ms|s|m|h))+" cfg.challenges.rotate != null;
-        message = ''services.guildhall: challenges.rotate must be a Go duration with units ("24h", "12h") — a unit-less or unparseable string exits 2 at boot.'';
+        assertion =
+          cfg.challenges.enable
+          -> builtins.match "([[:digit:]]+(\\.[[:digit:]]+)?(ns|us|ms|s|m|h))+" cfg.challenges.rotate != null
+          && builtins.match "(0+(\\.0*)?(ns|us|ms|s|m|h))+" cfg.challenges.rotate == null;
+        message = ''services.guildhall: challenges.rotate must be a positive Go duration with units ("24h", "12h") — a unit-less or unparseable string exits 2 at boot, and so does zero.'';
       }
     ];
 
