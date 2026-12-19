@@ -1,8 +1,6 @@
 package catalog_test
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -17,12 +15,6 @@ import (
 // path, exercised where every build can see it.
 
 const productionPath = "../../deploy/catalog.json"
-
-type enginesVersion struct {
-	LlamaCPP struct {
-		Build int `json:"build"`
-	} `json:"llama_cpp"`
-}
 
 // TestProductionCatalogLoads pins the curation invariants on the
 // committed file: it is a valid Document with the three blessed
@@ -69,39 +61,27 @@ func TestProductionCatalogLoads(t *testing.T) {
 	}
 }
 
-// TestProductionCatalogFloorsAtTheEnginePin pins the build floor
-// against the pin itself: every entry's engine_build_min equals the
-// build number engines/version.json records for the pinned
-// llama.cpp. A floor below the pin lets an old engine load what it
-// was never tested with; a floor above it advertises a model no
-// engine can serve.
-func TestProductionCatalogFloorsAtTheEnginePin(t *testing.T) {
-	b, err := os.ReadFile("../../engines/version.json")
-	if err != nil {
-		t.Fatalf("read engines/version.json: %v", err)
-	}
-	var v enginesVersion
-	if err := json.Unmarshal(b, &v); err != nil {
-		t.Fatalf("parse engines/version.json: %v", err)
-	}
-	if v.LlamaCPP.Build <= 0 {
-		t.Fatalf(
-			"engines/version.json records build %d — no pin, nothing to floor against",
-			v.LlamaCPP.Build,
-		)
-	}
+// TestProductionCatalogPriceShape pins the pricing half of the
+// curation on the committed file: positive integer groats, the out
+// half at twice the in half, and a real context — the founder's
+// edits fail CI here, loudly (the load/loads-and-tiers halves live
+// in TestProductionCatalogLoads).
+func TestProductionCatalogPriceShape(t *testing.T) {
 	doc, err := catalog.Load(productionPath)
 	if err != nil {
 		t.Fatalf("the production catalog does not load: %v", err)
 	}
 	for _, m := range doc.Models {
-		if m.EngineBuildMin != v.LlamaCPP.Build {
+		if m.Price.InPer1k <= 0 || m.Price.OutPer1k != 2*m.Price.InPer1k {
 			t.Fatalf(
-				"model %q floors at build %d, want the pin's %d",
+				"model %q prices at in=%d out=%d — positive integers, out at twice in",
 				m.ID,
-				m.EngineBuildMin,
-				v.LlamaCPP.Build,
+				m.Price.InPer1k,
+				m.Price.OutPer1k,
 			)
+		}
+		if m.Context <= 0 {
+			t.Fatalf("model %q carries no context", m.ID)
 		}
 	}
 }

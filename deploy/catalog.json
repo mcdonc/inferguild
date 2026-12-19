@@ -1,53 +1,95 @@
 {
-  "version": 1,
-  "models": [
+ "version": 1,
+ "models": [
+  {
+   "id": "qwen3-4b-q4",
+   "quant": "q4_k_m",
+   "context": 16384,
+   "price": {
+    "in_per_1k": 1,
+    "out_per_1k": 2
+   },
+   "tier_min": "t1",
+   "files": [
     {
-      "id": "qwen3-4b-q4",
-      "quant": "q4_k_m",
-      "context": 16384,
-      "price": {"in_per_1k": 1, "out_per_1k": 2},
-      "tier_min": "t1",
-      "engine_build_min": 13368,
-      "files": [
-        {
-          "name": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
-          "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
-          "bytes": 2497281120,
-          "url": "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
-        }
-      ]
-    },
-    {
-      "id": "llama3.1-8b-q4",
-      "quant": "q4_k_m",
-      "context": 16384,
-      "price": {"in_per_1k": 2, "out_per_1k": 4},
-      "tier_min": "t2",
-      "engine_build_min": 13368,
-      "files": [
-        {
-          "name": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
-          "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
-          "bytes": 4920739232,
-          "url": "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf"
-        }
-      ]
-    },
-    {
-      "id": "qwen2.5-14b-q4",
-      "quant": "iq4_xs",
-      "context": 8192,
-      "price": {"in_per_1k": 4, "out_per_1k": 8},
-      "tier_min": "t2",
-      "engine_build_min": 13368,
-      "files": [
-        {
-          "name": "Qwen2.5-14B-Instruct-IQ4_XS.gguf",
-          "sha256": "f801ede3d9e8d2a438f0ca0db2a18957815e27709fda1499a9332335420768ee",
-          "bytes": 8119840896,
-          "url": "https://huggingface.co/bartowski/Qwen2.5-14B-Instruct-GGUF/resolve/main/Qwen2.5-14B-Instruct-IQ4_XS.gguf"
-        }
-      ]
+     "name": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+     "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+     "bytes": 2497281120,
+     "url": "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
     }
-  ]
+   ],
+   "artifacts": [
+    {
+     "format": "gguf",
+     "files": [
+      {
+       "name": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+       "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+       "bytes": 2497281120
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "llama3.1-8b-q4",
+   "quant": "q4_k_m",
+   "context": 16384,
+   "price": {
+    "in_per_1k": 2,
+    "out_per_1k": 4
+   },
+   "tier_min": "t2",
+   "files": [
+    {
+     "name": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+     "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
+     "bytes": 4920739232,
+     "url": "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf"
+    }
+   ],
+   "artifacts": [
+    {
+     "format": "gguf",
+     "files": [
+      {
+       "name": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+       "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
+       "bytes": 4920739232
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "qwen2.5-14b-q4",
+   "quant": "iq4_xs",
+   "context": 8192,
+   "price": {
+    "in_per_1k": 4,
+    "out_per_1k": 8
+   },
+   "tier_min": "t2",
+   "files": [
+    {
+     "name": "Qwen2.5-14B-Instruct-IQ4_XS.gguf",
+     "sha256": "f801ede3d9e8d2a438f0ca0db2a18957815e27709fda1499a9332335420768ee",
+     "bytes": 8119840896,
+     "url": "https://huggingface.co/bartowski/Qwen2.5-14B-Instruct-GGUF/resolve/main/Qwen2.5-14B-Instruct-IQ4_XS.gguf"
+    }
+   ],
+   "artifacts": [
+    {
+     "format": "gguf",
+     "files": [
+      {
+       "name": "Qwen2.5-14B-Instruct-IQ4_XS.gguf",
+       "sha256": "f801ede3d9e8d2a438f0ca0db2a18957815e27709fda1499a9332335420768ee",
+       "bytes": 8119840896
+      }
+     ]
+    }
+   ]
+  }
+ ]
 }

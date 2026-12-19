@@ -72,7 +72,7 @@ func startPauseStack(t *testing.T) *pauseStack {
 	sup := engine.New(engine.Config{
 		Identity:          e2eIdentity,
 		URL:               mockSrv.URL,
-		Models:            []engine.ModelSpec{{ID: "mock-8b-q4", Parallel: 2}},
+		Models:            []engine.ModelSpec{{ID: "mock-8b-q4"}},
 		GPUProbe:          gpu.OS,
 		HealthInterval:    20 * time.Millisecond,
 		BenchInterval:     10 * time.Second,

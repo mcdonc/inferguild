@@ -97,17 +97,6 @@ func (c staticHubCatalog) Advertised(model, digest string) bool {
 	return false
 }
 
-// BuildMin answers the build-floor gate (#46): the entry's
-// engine_build_min, from the same signed snapshot.
-func (c staticHubCatalog) BuildMin(model string) (int, bool) {
-	for i := range c.signed.Catalog.Models {
-		if c.signed.Catalog.Models[i].ID == model {
-			return c.signed.Catalog.Models[i].EngineBuildMin, true
-		}
-	}
-	return 0, false
-}
-
 // Floor answers the admission gate's seam (#62): the entry's
 // tier's TokSMin, from the same signed snapshot.
 func (c staticHubCatalog) Floor(model string) (float64, bool) {
@@ -165,6 +154,14 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 			Bytes:  int64(len(weightsBytes)),
 			URL:    "https://guildhall.example/w/" + modelID + ".gguf",
 		}},
+		Artifacts: []protocol.ArtifactSet{{
+			Format: "gguf",
+			Files: []protocol.ModelFile{{
+				Name:   modelID + ".gguf",
+				SHA256: hex.EncodeToString(sum[:]),
+				Bytes:  int64(len(weightsBytes)),
+			}},
+		}},
 	}
 	signed, err := catalog.Sign(
 		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
@@ -176,9 +173,12 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 
 	store, err := verify.New(verify.Config{
 		KeyPath: pubPath,
-		Build:   0, // the test identities are b0
-		Models:  []verify.ModelLoc{{ID: modelID, Source: weights}},
-		Log:     slog.New(slog.DiscardHandler),
+		Models: []verify.ModelLoc{{
+			ID:        modelID,
+			Base:      dir,
+			Container: "gguf",
+		}},
+		Log: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
@@ -197,7 +197,7 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 	if !store.WaitPass(ctx, passes) {
 		t.Fatal("the fixture's verification pass never landed")
 	}
-	digest, _, _, ok := store.Verified(modelID)
+	digest, _, ok := store.Verified(modelID)
 	if !ok {
 		t.Fatal("the fixture catalog did not verify its model")
 	}

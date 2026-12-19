@@ -221,13 +221,33 @@ func TestModelsLabelLeaksLiveState(t *testing.T) {
 	// does not list at all.
 	n_a := dialFakeNode(t, srv, "n_a")
 	n_a.advertiseQueued(protocol.NodeStateActive, 3, []protocol.ModelSlot{
-		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok"},
+		{
+			ID:        "m-ok",
+			SlotsFree: 1,
+			Digest:    "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified,
+		},
 	})
 	n_b := dialFakeNode(t, srv, "n_b")
 	n_b.advertiseQueued(protocol.NodeStateActive, 4, []protocol.ModelSlot{
-		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok"},
-		{ID: "m-forg", SlotsFree: 1, Digest: "sha256:lying"},
-		{ID: "m-rogue", SlotsFree: 1, Digest: "sha256:lying"},
+		{
+			ID:        "m-ok",
+			SlotsFree: 1,
+			Digest:    "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified,
+		},
+		{
+			ID:        "m-forg",
+			SlotsFree: 1,
+			Digest:    "sha256:lying",
+			Assurance: protocol.AssuranceHashVerified,
+		},
+		{
+			ID:        "m-rogue",
+			SlotsFree: 1,
+			Digest:    "sha256:lying",
+			Assurance: protocol.AssuranceHashVerified,
+		},
 	})
 	waitActive(t, h, "n_a")
 	waitActive(t, h, "n_b")
@@ -271,11 +291,21 @@ func TestModelsLabelSingularNode(t *testing.T) {
 	})
 	n_a := dialFakeNode(t, srv, "n_a")
 	n_a.advertiseQueued(protocol.NodeStateActive, 2, []protocol.ModelSlot{
-		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok"},
+		{
+			ID:        "m-ok",
+			SlotsFree: 1,
+			Digest:    "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified,
+		},
 	})
 	n_b := dialFakeNode(t, srv, "n_b")
 	n_b.advertiseQueued(protocol.NodeStatePaused, 5, []protocol.ModelSlot{
-		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok"},
+		{
+			ID:        "m-ok",
+			SlotsFree: 1,
+			Digest:    "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified,
+		},
 	})
 	waitActive(t, h, "n_a")
 	// n_b is paused, deliberately: wait for its ad to land (the

@@ -281,7 +281,12 @@ func testCapacity(state string) *protocol.Capacity {
 		},
 		Bench: map[string]float64{"m-q4_tok_s": 31},
 		Models: []protocol.ModelSlot{
-			{ID: "m-q4", Digest: "sha256:ab", SlotsFree: 2},
+			{
+				ID:        "m-q4",
+				Digest:    "sha256:ab",
+				Assurance: protocol.AssuranceHashVerified,
+				SlotsFree: 2,
+			},
 		},
 		Queue: protocol.QueueReport{Depth: 1},
 		Tiers: []string{"open"},

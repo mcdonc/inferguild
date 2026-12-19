@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,21 +22,11 @@ import (
 // guildhall's policy floor's call, not this gate's.
 func TestAttachedModelVerifiesDeclared(t *testing.T) {
 	f := newFixture(t)
-	fetched := 0
 	store, err := verify.New(verify.Config{
 		KeyPath: filepath.Join(f.dir, "guild.pub"),
-		Build:   0,
-		Models:  []verify.ModelLoc{{ID: "mock-8b-q4", Attached: true}},
-		Fetch: func(url, dest string) error {
-			fetched++
-			return fmt.Errorf(
-				"attach mode must never fetch: %s -> %s",
-				url,
-				dest,
-			)
-		},
-		Hash: f.hashes.hash,
-		Log:  discardLogger(),
+		Models:  []verify.ModelLoc{{ID: "mock-8b-q4"}},
+		Hash:    f.hashes.hash,
+		Log:     discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
@@ -56,29 +45,20 @@ func TestAttachedModelVerifiesDeclared(t *testing.T) {
 	if !store.WaitPass(ctx, passes) {
 		t.Fatal("the verification pass never landed")
 	}
-	digest, artifact, assurance, ok := store.Verified("mock-8b-q4")
+	digest, assurance, ok := store.Verified("mock-8b-q4")
 	if !ok {
 		t.Fatal(
 			"a cataloged attached model did not verify at the declared rung",
 		)
 	}
-	if digest != "" || artifact != "" {
+	if digest != "" {
 		t.Errorf(
-			"declared verification named digest %q artifact %q — want both empty: "+
-				"nothing was hashed or loaded",
+			"declared verification named digest %q — want empty: nothing was hashed",
 			digest,
-			artifact,
 		)
 	}
 	if assurance != protocol.AssuranceDeclared {
 		t.Errorf("assurance = %q, want declared", assurance)
-	}
-	if fetched != 0 {
-		t.Errorf(
-			"the verifier fetched %d shard(s) for an attached model — attach mode "+
-				"must never fetch",
-			fetched,
-		)
 	}
 
 	// The intersection rule (#79): the catalog's word is the whole
@@ -86,13 +66,9 @@ func TestAttachedModelVerifiesDeclared(t *testing.T) {
 	// advertised, whatever the engine's health says.
 	store2, err := verify.New(verify.Config{
 		KeyPath: filepath.Join(f.dir, "guild.pub"),
-		Build:   0,
-		Models:  []verify.ModelLoc{{ID: "not-in-catalog", Attached: true}},
-		Fetch: func(url, dest string) error {
-			return fmt.Errorf("attach mode must never fetch")
-		},
-		Hash: f.hashes.hash,
-		Log:  discardLogger(),
+		Models:  []verify.ModelLoc{{ID: "not-in-catalog"}},
+		Hash:    f.hashes.hash,
+		Log:     discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
@@ -110,7 +86,7 @@ func TestAttachedModelVerifiesDeclared(t *testing.T) {
 	if !store2.WaitPass(ctx2, passes) {
 		t.Fatal("the second pass never landed")
 	}
-	if _, _, _, ok := store2.Verified("not-in-catalog"); ok {
+	if _, _, ok := store2.Verified("not-in-catalog"); ok {
 		t.Error(
 			"an uncataloged attached model verified — the intersection gate is not " +
 				"fail-closed",
@@ -169,23 +145,12 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 		},
 	}
 
-	fetched := 0
 	newStore := func(model string) *verify.Store {
 		t.Helper()
 		store, err := verify.New(verify.Config{
-			KeyPath:  filepath.Join(f.dir, "guild.pub"),
-			Build:    0,
-			Attached: true,
+			KeyPath: filepath.Join(f.dir, "guild.pub"),
 			Models: []verify.ModelLoc{
 				{ID: "mock-8b-q4", Base: snap, Container: model},
-			},
-			Fetch: func(url, dest string) error {
-				fetched++
-				return fmt.Errorf(
-					"attach mode must never fetch: %s -> %s",
-					url,
-					dest,
-				)
 			},
 			Hash: f.hashes.hash,
 			Log:  discardLogger(),
@@ -223,7 +188,7 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 	entries[0].Artifacts = []protocol.ArtifactSet{set}
 	store := newStore("safetensors")
 	accept(store, entries)
-	digest, artifact, assurance, ok := store.Verified("mock-8b-q4")
+	digest, assurance, ok := store.Verified("mock-8b-q4")
 	if !ok {
 		t.Fatal("a declared container set did not verify")
 	}
@@ -231,23 +196,10 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 	if digest != want {
 		t.Errorf("digest = %q, want the set's manifest digest %q", digest, want)
 	}
-	if artifact != "" {
-		t.Errorf(
-			"artifact = %q, want empty: nothing spawns in attach mode",
-			artifact,
-		)
-	}
 	if assurance != protocol.AssuranceHashVerified {
 		t.Errorf(
 			"assurance = %q, want hash-verified: the declared bytes were hashed",
 			assurance,
-		)
-	}
-	if fetched != 0 {
-		t.Errorf(
-			"the verifier fetched %d file(s) for a declared container — attach mode "+
-				"must never fetch",
-			fetched,
 		)
 	}
 
@@ -271,14 +223,8 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 	}
 	store = newStore("safetensors")
 	accept(store, entries)
-	if _, _, _, ok := store.Verified("mock-8b-q4"); ok {
+	if _, _, ok := store.Verified("mock-8b-q4"); ok {
 		t.Fatal("a container with a missing shard verified")
-	}
-	if fetched != 0 {
-		t.Errorf(
-			"the missing shard was fetched %d time(s) — attach mode never fetches",
-			fetched,
-		)
 	}
 
 	// A tampered shard refuses the model.
@@ -291,7 +237,7 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 	}
 	store = newStore("safetensors")
 	accept(store, entries)
-	if _, _, _, ok := store.Verified("mock-8b-q4"); ok {
+	if _, _, ok := store.Verified("mock-8b-q4"); ok {
 		t.Fatal("a tampered container shard verified")
 	}
 
@@ -300,7 +246,7 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 	// format at all.
 	store = newStore("rad")
 	accept(store, entries)
-	if _, _, _, ok := store.Verified("mock-8b-q4"); ok {
+	if _, _, ok := store.Verified("mock-8b-q4"); ok {
 		t.Fatal(
 			"a model verified against a container format its entry does not carry",
 		)
@@ -324,7 +270,7 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 	)
 	store = newStore("rad")
 	accept(store, entries)
-	digest, _, assurance, ok = store.Verified("mock-8b-q4")
+	digest, assurance, ok = store.Verified("mock-8b-q4")
 	if !ok || assurance != protocol.AssuranceHashVerified {
 		t.Fatalf(
 			"a .rad container did not verify hash-verified (ok=%v assurance=%q)",
@@ -335,50 +281,5 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 	want, _ = catalog.FilesDigest(entries[0].Artifacts[1].Files)
 	if digest != want {
 		t.Errorf(".rad digest = %q, want %q", digest, want)
-	}
-}
-
-// TestAttachedPathLaneNeverFetches pins the honesty rule on the
-// plain attached hash lane too: an attach config that names a local
-// weights path hashes what lies there, and a missing shard is a
-// refusal — never a download that would vouch for weights the
-// member's engine never loaded.
-func TestAttachedPathLaneNeverFetches(t *testing.T) {
-	f := newFixture(t)
-	if err := os.Remove(f.file); err != nil {
-		t.Fatal(err)
-	}
-	fetched := 0
-	store, err := verify.New(verify.Config{
-		KeyPath:  filepath.Join(f.dir, "guild.pub"),
-		Build:    0,
-		Attached: true,
-		Models:   []verify.ModelLoc{{ID: "mock-8b-q4", Base: f.file}},
-		Fetch: func(url, dest string) error {
-			fetched++
-			return fmt.Errorf(
-				"attach mode must never fetch: %s -> %s",
-				url,
-				dest,
-			)
-		},
-		Hash: f.hashes.hash,
-		Log:  discardLogger(),
-	})
-	if err != nil {
-		t.Fatalf("verify.New: %v", err)
-	}
-	if err := f.acceptWith(store, 1, f.entries); err != nil {
-		t.Fatalf("accept: %v", err)
-	}
-	if _, _, _, ok := store.Verified("mock-8b-q4"); ok {
-		t.Fatal("an attached model with a missing weights file verified")
-	}
-	if fetched != 0 {
-		t.Errorf(
-			"the verifier fetched %d shard(s) on an attached node — attach mode "+
-				"never fetches",
-			fetched,
-		)
 	}
 }

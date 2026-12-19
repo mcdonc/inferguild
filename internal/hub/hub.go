@@ -155,9 +155,8 @@ func (c *Config) setDefaults() {
 // values. State is "" until the first capacity advertisement, a
 // protocol.NodeState* while connected, and StateOffline once the
 // connection is gone. EngineBuild is the build number hello's
-// daemon.engine reported (§4 — the guildhall floors dispatches
-// against it); 0 when the identity named no build, which floors out
-// every model with a positive engine_build_min.
+// daemon.engine reported, when its identity names one — a reported
+// fact now (§3), floored against nothing (#110).
 type Node struct {
 	ID          string
 	Connected   bool

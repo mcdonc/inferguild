@@ -7,12 +7,12 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"log/slog"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -23,52 +23,20 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// enginePin is the slice of engines/version.json the lane reads:
-// the build number is the pin's own fact, and the identity string
-// the supervisor advertises must agree with it (PROTOCOL.md §4's
-// engine_build_min anchor). The lane hardcodes no version literal —
-// moving the pin moves everything the lane knows with it.
-type enginePin struct {
-	Schema   int `json:"schema"`
-	LlamaCPP struct {
-		Tag    string `json:"tag"`
-		Commit string `json:"commit"`
-		Build  int    `json:"build"`
-	} `json:"llama_cpp"`
-}
-
-func readPin(path string) (*enginePin, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	var p enginePin
-	if err := json.Unmarshal(b, &p); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
-	}
-	if p.LlamaCPP.Build <= 0 {
-		return nil, fmt.Errorf("%s: llama_cpp.build missing", path)
-	}
-	return &p, nil
-}
-
-func (p *enginePin) identity() string {
-	return fmt.Sprintf("llama.cpp b%d", p.LlamaCPP.Build)
-}
-
 // guild is the lane's minted trust fixture: a fresh ed25519 pair, a
 // signed catalog naming the smoke model's true digest, and the
-// verifier store the supervisor's spawn gate consults. Nothing here
-// is stubbed — it is the same signature check and shard hash the
-// production beadle runs, exercised end to end so the lane's child
-// spawns through the real gate.
+// verifier store the supervisor's gate consults. Nothing here is
+// stubbed — it is the same signature check and container hash the
+// production beadle runs, exercised end to end: the lane declares
+// the gguf container the smoke model lies in, and the hash rung
+// verifies the real weights in place.
 type guild struct {
 	identity string
 	dir      string
 	store    *verify.Store
 }
 
-func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
+func mintGuild(identity, modelID, modelPath string) (*guild, error) {
 	// The model's true digest: the catalog must name the file the lane
 	// was handed, or the verifier would hash a different artifact than
 	// the one the child loads.
@@ -77,17 +45,24 @@ func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
 		return nil, err
 	}
 	entry := protocol.ModelEntry{
-		ID:             modelID,
-		Quant:          "smoke",
-		Context:        defaultCtx,
-		Price:          protocol.Price{InPer1k: 1, OutPer1k: 1},
-		TierMin:        "t1",
-		EngineBuildMin: pin.LlamaCPP.Build,
+		ID:      modelID,
+		Quant:   "smoke",
+		Context: defaultCtx,
+		Price:   protocol.Price{InPer1k: 1, OutPer1k: 1},
+		TierMin: "t1",
 		Files: []protocol.ModelFile{{
 			Name:   filepath.Base(modelPath),
 			SHA256: hex.EncodeToString(sum[:]),
 			Bytes:  size,
 			URL:    "https://lane.invalid/" + filepath.Base(modelPath),
+		}},
+		Artifacts: []protocol.ArtifactSet{{
+			Format: "gguf",
+			Files: []protocol.ModelFile{{
+				Name:   filepath.Base(modelPath),
+				SHA256: hex.EncodeToString(sum[:]),
+				Bytes:  size,
+			}},
 		}},
 	}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -124,9 +99,12 @@ func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
 	}
 	store, err := verify.New(verify.Config{
 		KeyPath: pubPath,
-		Build:   pin.LlamaCPP.Build,
-		Models:  []verify.ModelLoc{{ID: modelID, Base: modelPath}},
-		Log:     slog.New(slog.DiscardHandler),
+		Models: []verify.ModelLoc{{
+			ID:        modelID,
+			Base:      filepath.Dir(modelPath),
+			Container: "gguf",
+		}},
+		Log: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		return fail(fmt.Errorf("verify.New: %w", err))
@@ -144,7 +122,7 @@ func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
 	if !store.WaitPass(ctx, passes) {
 		return fail(fmt.Errorf("the lane's catalog never verified"))
 	}
-	if digest, _, _, ok := store.Verified(modelID); !ok {
+	if digest, _, ok := store.Verified(modelID); !ok {
 		return fail(
 			fmt.Errorf(
 				"the lane's catalog did not verify %s (digest %v)",
@@ -153,13 +131,13 @@ func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
 			),
 		)
 	}
-	return &guild{identity: pin.identity(), dir: dir, store: store}, nil
+	return &guild{identity: identity, dir: dir, store: store}, nil
 }
 
 func (g *guild) close() { os.RemoveAll(g.dir) }
 
-// superviseStart is one live supervisor phase: the spawned child's
-// port, the supervisor itself, and the stop that reaps both.
+// superviseStart is one live supervisor phase: the lane-run engine's
+// port, the supervisor attached to it, and the stop that reaps both.
 type superviseStart struct {
 	sup  *engine.Supervisor
 	port int
@@ -177,10 +155,9 @@ func (g *guild) supervisePhaseA(
 ) (*superviseStart, error) {
 	cmd := []string{
 		cfg.llamaBin,
-		"--host",
-		"127.0.0.1",
-		"--threads",
-		fmt.Sprint(cfg.threads),
+		"-m", cfg.model,
+		"--host", "127.0.0.1",
+		"--threads", fmt.Sprint(cfg.threads),
 	}
 	return g.startSupervisor(ctx, cfg, cmd, log)
 }
@@ -197,7 +174,8 @@ func (g *guild) supervisePhaseB(
 	log *slog.Logger,
 ) (*superviseStart, error) {
 	cmd := []string{
-		cfg.llamaBin, "--host", "127.0.0.1",
+		cfg.llamaBin, "-m", cfg.model,
+		"--host", "127.0.0.1",
 		"--threads", fmt.Sprint(cfg.threads),
 		"--reasoning-format", "deepseek",
 		"--chat-template", thinkTemplate,
@@ -205,12 +183,11 @@ func (g *guild) supervisePhaseB(
 	return g.startSupervisor(ctx, cfg, cmd, log)
 }
 
-// startSupervisor spawns one supervised child of the pinned engine:
-// the model flags the supervisor appends itself (-m the verified
-// shard, --port, --parallel, the phase's --ctx-size), the minted
-// verifier as the spawn gate, and the production GPU probe. The
-// child's port is picked free so concurrent lane runs cannot
-// collide.
+// startSupervisor runs one instance of the pinned engine itself —
+// attach-only (#110): the lane is the engine's operator now, the
+// supervisor attaches to its URL and meters it the way production
+// meters a member's engine. The engine's port is picked free so
+// concurrent lane runs cannot collide, and stop reaps the process.
 func (g *guild) startSupervisor(
 	ctx context.Context,
 	cfg *laneConfig,
@@ -221,17 +198,25 @@ func (g *guild) startSupervisor(
 	if err != nil {
 		return nil, err
 	}
-	spec := engine.ModelSpec{
-		ID:       cfg.modelID,
-		Path:     cfg.model,
-		Port:     port,
-		Parallel: cfg.parallel,
-		Args:     []string{"--ctx-size", fmt.Sprint(cfg.ctx)},
+	argv := append(append([]string{}, cmd...),
+		"--port", fmt.Sprint(port),
+		"--parallel", fmt.Sprint(cfg.parallel),
+		"--ctx-size", fmt.Sprint(cfg.ctx),
+	)
+	eng := exec.Command(argv[0], argv[1:]...)
+	eng.Stdout = os.Stderr
+	eng.Stderr = os.Stderr
+	if err := eng.Start(); err != nil {
+		return nil, fmt.Errorf("start %s: %w", argv[0], err)
 	}
+	engDone := make(chan error, 1)
+	go func() { engDone <- eng.Wait() }()
+
 	sup := engine.New(engine.Config{
 		Identity:       g.identity,
-		Command:        cmd,
-		Models:         []engine.ModelSpec{spec},
+		URL:            fmt.Sprintf("http://127.0.0.1:%d", port),
+		Parallel:       cfg.parallel,
+		Models:         []engine.ModelSpec{{ID: cfg.modelID}},
 		GPUProbe:       gpu.OS,
 		Verifier:       g.store,
 		HealthInterval: 500 * time.Millisecond,
@@ -245,10 +230,16 @@ func (g *guild) startSupervisor(
 	go func() { done <- sup.Run(runCtx) }()
 	stop := func() {
 		cancel()
+		eng.Process.Kill()
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
 			log.Error("supervisor did not stop in time")
+		}
+		select {
+		case <-engDone:
+		case <-time.After(5 * time.Second):
+			log.Error("engine did not exit in time")
 		}
 	}
 	return &superviseStart{sup: sup, port: port, stop: stop}, nil

@@ -1,8 +1,6 @@
 package verify
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -97,54 +95,5 @@ func TestHashUnchangedRefusesMidHashMutation(t *testing.T) {
 		protocol.ModelFile{SHA256: "aabb"},
 	); err == nil {
 		t.Fatal("bytes mutated during the hash were stamped")
-	}
-}
-
-// TestFetchHTTPSAtomicAndHonest covers the default fetcher: success
-// lands the bytes at the real path with no temp leftovers, a non-200
-// is an error, and nothing is written on failure.
-func TestFetchHTTPSAtomicAndHonest(t *testing.T) {
-	dir := t.TempDir()
-	srv := httptest.NewServer(
-		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch r.URL.Path {
-			case "/good":
-				_, _ = w.Write([]byte("shard bytes"))
-			case "/bad":
-				http.Error(w, "no such shard", http.StatusNotFound)
-			}
-		}),
-	)
-	t.Cleanup(srv.Close)
-	s := &Store{cfg: Config{FetchTimeout: 5 * time.Second}}
-
-	dest := filepath.Join(dir, "shard.gguf")
-	if err := s.fetchHTTPS(srv.URL+"/good", dest); err != nil {
-		t.Fatalf("fetch: %v", err)
-	}
-	b, err := os.ReadFile(dest)
-	if err != nil || string(b) != "shard bytes" {
-		t.Fatalf("fetched bytes = %q, %v; want the served shard", b, err)
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if e.Name() != "shard.gguf" {
-			t.Errorf(
-				"fetch left %s behind — a torn download must not look like a cached "+
-					"artifact",
-				e.Name(),
-			)
-		}
-	}
-
-	if err := s.fetchHTTPS(srv.URL+"/bad", dest); err == nil {
-		t.Fatal("a non-200 fetch succeeded")
-	}
-	// The failure did not touch the good shard already in place.
-	if b, err := os.ReadFile(dest); err != nil || string(b) != "shard bytes" {
-		t.Fatalf("failed fetch disturbed the cached shard: %q, %v", b, err)
 	}
 }

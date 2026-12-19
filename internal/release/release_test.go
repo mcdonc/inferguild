@@ -105,29 +105,6 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 				body: "#!/bin/sh\necho \"beadle v0.1.0-test\"\n",
 			},
 		),
-		"llama-engine-cpu-b13368.tar.gz": tarGz(
-			t,
-			tarEntry{
-				name: "cpu-b13368/bin/llama-server",
-				mode: 0o755,
-				body: "#!/bin/sh\nexec true\n",
-			},
-			tarEntry{
-				name: "cpu-b13368/bin/llama-server-run",
-				mode: 0o755,
-				body: "#!/bin/sh\nexec \"$0\" \"$@\"\n",
-			},
-			tarEntry{
-				name: "cpu-b13368/lib/libggml.so",
-				mode: 0o644,
-				body: "fake-lib",
-			},
-		),
-		"version.json": []byte(
-			`{"schema":1,"llama_cpp":{"tag":"v1.2.0",` +
-				`"commit":"7b923e60af99239b876f33c192b736623ab573cf","build":13368},` +
-				`"backends":{}}`,
-		),
 		"beadle.version":           []byte("v0.1.0-3-gf0a2f63\n"),
 		"guild-engine-signing.pub": pubPEM,
 	}
@@ -136,12 +113,11 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 	}
 
 	// engine-sign.sh's contract: one sha256sum text line per pinned
-	// file — the archives plus the staged version facts — sorted by
+	// file — the archives plus the beadle version stamp — sorted by
 	// name; the ed25519 signature over the exact bytes.
 	var names []string
 	for name := range files {
-		if strings.HasSuffix(name, ".tar.gz") || name == "version.json" ||
-			name == "beadle.version" {
+		if strings.HasSuffix(name, ".tar.gz") || name == "beadle.version" {
 			names = append(names, name)
 		}
 	}
@@ -225,14 +201,12 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 	srv := serve(t, ch)
 
 	staged := map[string]string{
-		"/release/beadle-linux-amd64.tar.gz":      "beadle-linux-amd64.tar.gz",
-		"/release/beadle-linux-arm64.tar.gz":      "beadle-linux-arm64.tar.gz",
-		"/release/llama-engine-cpu-b13368.tar.gz": "llama-engine-cpu-b13368.tar.gz",
-		"/release/SHA256SUMS":                     "SHA256SUMS",
-		"/release/SHA256SUMS.sig":                 "SHA256SUMS.sig",
-		"/release/version.json":                   "version.json",
-		"/release/beadle.version":                 "beadle.version",
-		"/release/guild-engine-signing.pub":       "guild-engine-signing.pub",
+		"/release/beadle-linux-amd64.tar.gz": "beadle-linux-amd64.tar.gz",
+		"/release/beadle-linux-arm64.tar.gz": "beadle-linux-arm64.tar.gz",
+		"/release/SHA256SUMS":                "SHA256SUMS",
+		"/release/SHA256SUMS.sig":            "SHA256SUMS.sig",
+		"/release/beadle.version":            "beadle.version",
+		"/release/guild-engine-signing.pub":  "guild-engine-signing.pub",
 	}
 	for path, name := range staged {
 		want, err := os.ReadFile(filepath.Join(f.dir, name))
@@ -344,19 +318,6 @@ func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 			wantHash,
 		)
 	}
-	if man.Engines.Build != 13368 || man.Engines.LlamaCpp.Tag != "v1.2.0" {
-		t.Errorf(
-			"engines = build %d tag %q, want the CI map's 13368/v1.2.0",
-			man.Engines.Build,
-			man.Engines.LlamaCpp.Tag,
-		)
-	}
-	if len(man.Engines.Backends) != 1 ||
-		man.Engines.Backends[0].Backend != "cpu" ||
-		man.Engines.Backends[0].Build != 13368 ||
-		man.Engines.Backends[0].File != "llama-engine-cpu-b13368.tar.gz" {
-		t.Errorf("engines backends = %+v", man.Engines.Backends)
-	}
 	if man.Sums.File != "SHA256SUMS" || man.Sums.Sig != "SHA256SUMS.sig" ||
 		man.Sums.Key != "guild-engine-signing.pub" {
 		t.Errorf("sums refs = %+v", man.Sums)
@@ -449,14 +410,10 @@ func TestOpenRefusesUncoveredFiles(t *testing.T) {
 	f := stageSet(t, nil)
 	extra := tarGz(
 		t,
-		tarEntry{
-			name: "vulkan-b13368/bin/llama-server",
-			mode: 0o755,
-			body: "x",
-		},
+		tarEntry{name: "beadle", mode: 0o755, body: "x"},
 	)
 	if err := os.WriteFile(
-		filepath.Join(f.dir, "llama-engine-vulkan-b13368.tar.gz"),
+		filepath.Join(f.dir, "beadle-darwin-arm64.tar.gz"),
 		extra,
 		0o644,
 	); err != nil {
@@ -538,7 +495,7 @@ func TestOpenRefusesBadSums(t *testing.T) {
 }
 
 // TestOpenRefusesMissingPieces walks the incomplete-set cases: no
-// sums, no signature, no version map, and no beadle version stamp.
+// sums, no signature, and no beadle version stamp.
 func TestOpenRefusesMissingPieces(t *testing.T) {
 	remove := func(name string) *fixture {
 		f := stageSet(t, nil)
@@ -550,7 +507,6 @@ func TestOpenRefusesMissingPieces(t *testing.T) {
 	for name, want := range map[string]string{
 		"SHA256SUMS":               "no SHA256SUMS",
 		"SHA256SUMS.sig":           "no SHA256SUMS.sig",
-		"version.json":             "lists version.json but it is not staged",
 		"beadle.version":           "lists beadle.version but it is not staged",
 		"guild-engine-signing.pub": "(CI stages it beside the artifacts)",
 	} {
@@ -576,23 +532,22 @@ func TestManifestRefusesBeadleVersionWithoutArchives(t *testing.T) {
 	}
 }
 
-// TestOpenVerifiesPinnedMetadata pins the version files' integrity:
-// when the set pins them in SHA256SUMS (a current engine-sign.sh),
-// a swapped version.json refuses the boot — the manifest and the
-// update checks only read pinned facts.
+// TestOpenVerifiesPinnedMetadata pins the version stamp's
+// integrity: beadle.version is pinned in SHA256SUMS (a current
+// engine-sign.sh), so a swapped stamp refuses the boot — the
+// manifest and the update checks only read pinned facts.
 func TestOpenVerifiesPinnedMetadata(t *testing.T) {
 	f := stageSet(t, nil)
 	if err := os.WriteFile(
-		filepath.Join(f.dir, "version.json"),
-		[]byte(`{"schema":1,"llama_cpp":{"tag":"v9.9.9","commit":"evil",`+
-			`"build":99999},"backends":{}}`),
+		filepath.Join(f.dir, "beadle.version"),
+		[]byte("v9.9.9-evil\n"),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
 	}
 	_, err := openWith(t, f)
 	if err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
-		t.Errorf("swapped version.json: err = %v, want a mismatch refusal", err)
+		t.Errorf("swapped beadle.version: err = %v, want a mismatch refusal", err)
 	}
 }
 

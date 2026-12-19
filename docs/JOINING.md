@@ -34,12 +34,18 @@ go. That limit is your fairness line.
 
 ## 4. If you have a computer with a graphics card, you can also help
 
+One install, your engine, the club's beadle. Attach-only (#110): the
+club ships the beadle, you bring the engine.
+
 Helping means running one small background program on that machine:
 the **beadle**. The beadle answers club requests through an engine,
 and there are two ways to get one. Pick the path that matches what
 your machine already has.
 
-### Path one: you already run an AI server — attach it
+### You already run an AI server — attach it
+
+Attach-only (#110): this is the one path. There is no bundle to
+install instead — the club ships the beadle, you bring the engine.
 
 Maybe you serve your own models with vLLM, Radiance, Ollama, or
 llama-server. Keep it exactly as it is, and point the club's beadle
@@ -74,9 +80,10 @@ curl -fsSL https://guildhall.example/beadle.sh | sh -s -- \
     - Name the weights folder in the config. The folder must hold
       the artifact set the club's catalog names for that model, and
       the beadle checks every file that set lists, in place. Nothing
-      is uploaded, and the model then carries the same tamper-check
-      the club's own downloads get. A file the set names but the
-      folder lacks refuses the model.
+      is uploaded, and the model then carries the club's tamper
+      guarantee — the same signature that stands behind the catalog
+      itself. A file the set names but the folder lacks refuses the
+      model.
     - Keep answering the club's test questions. From time to time the
       club sends your engine a signed question and compares the
       answer against the real model's reference answers. A model that
@@ -85,35 +92,6 @@ curl -fsSL https://guildhall.example/beadle.sh | sh -s -- \
   from step 2, you press "yes, that's my machine." Now the club knows
   that computer is yours.
 
-### Path two: you have nothing yet — install the club's bundle
-
-One command:
-
-```
-curl -fsSL https://guildhall.example/beadle.sh | sh
-```
-
-The installer does the rest, checking with you before each step:
-
-- It looks at your machine: what graphics card, how much free disk.
-  It picks the right build of the software for your hardware. The
-  same flow whether your card is NVIDIA, AMD, Intel, or a Mac.
-- It installs the beadle with the club's own engine inside. Nothing
-  else to install. It asks for your admin password once and sets the
-  program up as a system service running under its own limited
-  account. It never opens your computer to the internet. It only
-  makes outgoing calls, like a browser.
-- It shows you a link. You click it, you're already signed in from
-  step 2, you press "yes, that's my machine." Now the club knows that
-  computer is yours.
-- It downloads one or two of the models the club uses, a few
-  gigabytes each. Every download is checked against tampering on
-  arrival. That byte check is what vouches for every model you
-  serve.
-- It runs a quick speed test: *how fast is your card, really?* If
-  your machine is too slow to help, it says so honestly and stops.
-  No harm done. You can still use the club as in step 3.
-
 ### Either way
 
 More than one computer? Run the same command on each one. Every
@@ -121,27 +99,25 @@ machine shows its own link, and clicking it adds that computer to
 the same account. All your machines earn into the one tab, and each
 one is paused, updated, or uninstalled on its own.
 
-Changed your mind later? Re-run the installer. It refuses to mix the
-two setups on one machine. The club's bundle does not land on a
-machine that attached its own engine. An attach install does not
-land on a machine running the bundle.
+Changed engines later? Point the beadle at the new one: re-run the
+installer with the new `--engine-url`, and the club follows your
+engine. The old URL's models leave the offer; the new engine's
+arrive.
 
 ## 5. Then… nothing
 
 The program sits quietly in the background. When your computer is
 idle, it answers other members' requests, and your tab earns credit
 back. The credit pays for your own usage later. When you start a
-game or real work, it steps aside. On the bundle path it also frees
-the model's memory. On the attach path your engine keeps its memory,
-and the beadle stops sending it club work. You can always tell it to
-knock it off: `beadle pause`.
+game or real work, it steps aside: your engine keeps its memory,
+and the beadle stops sending it club work. You can always tell it
+to knock it off: `beadle pause`.
 
-The same rules hold on both paths. Your own use of your own machine
-never touches the club: the engine serves you at localhost, and the
-beadle adds club load only when you're idle. One difference: the
-automatic step-aside listens through the engine's own slot reporting,
-and some engines (vLLM) don't offer it. On those machines the manual
-`beadle pause` is the off switch.
+Your own use of your own machine never touches the club: the engine
+serves you at localhost, and the beadle adds club load only when
+you're idle. One limit: the automatic step-aside listens through the
+engine's own slot reporting, and some engines (vLLM) don't offer it.
+On those machines the manual `beadle pause` is the off switch.
 
 ## 6. Checking in
 
@@ -172,11 +148,11 @@ friends run on hardware they already own.
 | ---- | ---------------------------- |
 | invite + house rules | private guild, real identity, AUP — [DESIGN: lawfulness](DESIGN.md#lawfulness) |
 | use-only membership | API key + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
-| two paths at install | attach your engine, or install the guild bundle — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
-| the installer | backend bundles, hardware detection, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |
+| one path at install | attach your engine — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
+| the installer | verification before writes, the attach config, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |
 | "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |
 | adding another computer | one node per box, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
-| checked model downloads | signed catalog, verify-before-load — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--beadle) |
+| a model the guild vouches for | the assurance ladder: declared, or in-place container hashing (#89) — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--beadle) |
 | named weights on an attached model | in-place hashing against the catalog's artifact set — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs) |
 | the club's test questions | signed, rotating challenges and spot checks — [PROTOCOL §9](PROTOCOL.md#9-challenges--guildhall--beadle) |
 | "offered only where your word is enough" | the assurance ladder and the dispatch floor — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--beadle--guildhall) |

@@ -22,8 +22,7 @@ func fixtureDoc(version int) catalog.Document {
 			ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
 			Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 			// DESIGN's tier anchor: t3 is 16–24GB, ~25–40 tok/s.
-			TierMin:        "t3",
-			EngineBuildMin: 0,
+			TierMin: "t3",
 			Files: []protocol.ModelFile{{
 				Name:   "mock-8b-q4.gguf",
 				SHA256: strings.Repeat("9f2c", 16),
@@ -314,11 +313,6 @@ func TestValidate(t *testing.T) {
 			"unknown tier",
 			func(d *catalog.Document) { d.Models[0].TierMin = "t6" },
 			"performance class",
-		},
-		{
-			"negative build floor",
-			func(d *catalog.Document) { d.Models[0].EngineBuildMin = -1 },
-			"engine_build_min",
 		},
 		{
 			"no files",

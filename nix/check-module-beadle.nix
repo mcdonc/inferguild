@@ -1,17 +1,18 @@
-# The beadle module's eval-level check (issue #76): a test
-# configuration is evaluated against the real module, and the facts a
-# NixOS config renders are asserted IN Nix — the flag line the options
-# produce, the engine config's exact JSON bytes, the unit's hardening,
-# the user it creates. A broken module fails the evaluation itself
-# (`nix flake check` never gets past eval); the runCommand is the
-# green stamp.
+# The beadle module's eval-level check (issue #76): test
+# configurations are evaluated against the real module, and the
+# facts a NixOS config renders are asserted IN Nix — the flag line
+# the options produce, the engine config's exact JSON bytes, the
+# unit's hardening, the user it creates. A broken module fails the
+# evaluation itself (`nix flake check` never gets past eval); the
+# runCommand is the green stamp.
 #
 # The engine-config assertion is identity-by-hash: the check renders
 # the expected JSON with the same pkgs instance the module evaluated
 # under, and the ExecStart must carry THAT derivation's store path.
 # Different bytes would hash to a different path and fail the
 # assertion — content and wiring are pinned together, with no
-# import-from-derivation.
+# import-from-derivation. Attach-only (#110): the rendered config is
+# the URL map, never a command.
 { lib
 , runCommand
 , self
@@ -22,8 +23,9 @@
 
 let
   # The deployed shape: every surface of the module set at once —
-  # vulkan backend, manual paste identity (nodeId + tokenFile), two
-  # models, one with its own parallel and engine args.
+  # manual paste identity (nodeId + tokenFile), a shared engine URL,
+  # two models (one with its own url, one declaring the container it
+  # loads), and a parallel override.
   eval = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -33,21 +35,17 @@ let
           enable = true;
           guildhallUrl = "https://guild.example.com";
           catalogKeyFile = "/etc/inferguild/guild.pub";
-          backend = "vulkan";
+          engineUrl = "http://127.0.0.1:8000";
+          engineIdentity = "vllm 0.8.5";
+          parallel = 3;
           nodeId = "n_abc123";
           tokenFile = "/run/secrets/inferguild-tokens.json";
           models = [
-            {
-              id = "qwen3-8b-q4";
-              path = "/var/lib/inferguild/models/qwen3-8b-q4";
-              port = 8081;
-              parallel = 2;
-              args = [ "-c" "32768" ];
-            }
+            { id = "qwen3-8b-q4"; url = "http://127.0.0.1:8001"; }
             {
               id = "smoke-1b-q4";
-              path = "/var/lib/inferguild/models/smoke-1b-q4";
-              port = 8082;
+              container = "gguf";
+              path = "/srv/models/smoke-1b-q4";
             }
           ];
         };
@@ -62,34 +60,26 @@ let
   # rendering below must hash-match the module's, so it renders with
   # the very same pkgs, not a second import.
   evalPkgs = eval.pkgs;
-  engines = import ./engines.nix { pkgs = evalPkgs; lib = nixpkgs.lib; };
 
   # The engine config the module should have rendered, byte for byte.
   expectedEngine = evalPkgs.writeText "beadle-engine.json" (builtins.toJSON {
-    identity = "llama.cpp b${toString engines.pin.buildNumber}";
-    command = [ "${engines.engines.vulkan}/bin/llama-server" ];
+    identity = "vllm 0.8.5";
+    parallel = 3;
     models = [
-      {
-        id = "qwen3-8b-q4";
-        path = "/var/lib/inferguild/models/qwen3-8b-q4";
-        port = 8081;
-        parallel = 2;
-        args = [ "-c" "32768" ];
-      }
+      { id = "qwen3-8b-q4"; url = "http://127.0.0.1:8001"; }
       {
         id = "smoke-1b-q4";
-        path = "/var/lib/inferguild/models/smoke-1b-q4";
-        port = 8082;
-        parallel = 1;
-        args = [ ];
+        container = "gguf";
+        path = "/srv/models/smoke-1b-q4";
       }
     ];
+    url = "http://127.0.0.1:8000";
   });
 
   # The minimal shape: enable plus the two required options — the
-  # linking device flow (no nodeId/tokenFile), the cpu backend, no
-  # models. The conditional half of the flag line: what must be
-  # absent.
+  # linking device flow (no nodeId/tokenFile), the shared engine URL
+  # default identity. The conditional half of the flag line: what
+  # must be absent.
   evalMin = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -104,23 +94,19 @@ let
     ];
   };
   execMin = evalMin.config.systemd.services.beadle.serviceConfig.ExecStart;
-  minEngines = import ./engines.nix {
-    pkgs = evalMin.pkgs;
-    lib = nixpkgs.lib;
-  };
   expectedEngineMin = evalMin.pkgs.writeText "beadle-engine.json"
     (builtins.toJSON {
-      identity = "llama.cpp b${toString minEngines.pin.buildNumber}";
-      command = [ "${minEngines.engines.cpu}/bin/llama-server" ];
+      identity = "attached";
+      parallel = 1;
       models = [ ];
     });
 
   # The negative shape: three of the module's guards fire together,
   # and no other module assertion does — the token pairing (manual
-  # mode needs both options), the RAM-only args guard (a disk-writing
-  # engine switch), and the identity guard (a foreign enginePackage
-  # without its own engineIdentity would wear the pin's build
-  # number). Forcing config.assertions evaluates the failed entries
+  # mode needs both options), the URL-map hole (no shared engine URL
+  # and a model with no url of its own), and the container lane's
+  # declaration rule (a container without its directory has nothing
+  # to hash). Forcing config.assertions evaluates the failed entries
   # without reaching the toplevel that throws; the check reads the
   # failures instead of crashing the eval.
   evalBad = nixpkgs.lib.nixosSystem {
@@ -133,21 +119,10 @@ let
           guildhallUrl = "https://guild.example.com";
           catalogKeyFile = "/etc/inferguild/guild.pub";
           nodeId = "n_abc123";
-          enginePackage = nixpkgs.legacyPackages.${system}.hello;
           models = [
             {
               id = "qwen3-8b-q4";
-              path = "/var/lib/inferguild/models/qwen3-8b-q4";
-              port = 8081;
-              # All four flag×form combos pinned: bare and =value
-              # spellings of both refused switches, so a pattern
-              # regressing to =only or bare-only fails the eval.
-              args = [
-                "--log-file"
-                "--log-file=/tmp/llama.log"
-                "--slot-save-path"
-                "--slot-save-path=/var/tmp/slots"
-              ];
+              container = "gguf";
             }
           ];
         };
@@ -195,7 +170,7 @@ assert lib.hasInfix " -tokens /run/secrets/inferguild-tokens.json" exec;
 # The unit boots with the system, as the hardened service user:
 # unprivileged user, no privilege escalation, strict filesystem,
 # empty capability set, writable footprint the state dir alone — and
-# no PrivateDevices: the engine children need the GPU devices.
+# no PrivateDevices: the metered engine needs the GPU devices.
 assert svc.serviceConfig.User == "inferguild-beadle";
 assert svc.serviceConfig.Group == "inferguild-beadle";
 assert svc.serviceConfig.NoNewPrivileges or false == true;
@@ -218,8 +193,8 @@ assert cfg.users.users.inferguild-beadle.isSystemUser or false == true;
 assert cfg.users.users.inferguild-beadle.uid or 0 == 983;
 
 # The minimal shape: ws (not wss) from an http base, the derived
-# /node suffix, no manual-mode flags, the cpu engine from the empty
-# backend default, an empty model list — the fresh install's shape.
+# /node suffix, no manual-mode flags, the default identity and
+# parallel, an empty model list — the fresh install's shape.
 assert lib.hasInfix " -guildhall ws://hall.lan:8080/node" execMin;
 assert !lib.hasInfix " -node " execMin;
 assert !lib.hasInfix " -tokens " execMin;
@@ -229,7 +204,7 @@ assert argAfter " -engine " execMin == toString expectedEngineMin;
 assert lib.hasInfix "\"models\":[]" (expectedEngineMin.text);
 
 # The negative shape: exactly the three guards above fail — the
-# token pairing, the disk-writing args, the foreign engine identity —
+# token pairing, the URL-map hole, the container declaration rule —
 # and no other module assertion does. (A bare nixosSystem eval also
 # carries NixOS's own fileSystems/loader failures in
 # config.assertions. Those are outside this check.)
@@ -238,8 +213,8 @@ assert lib.all
   (sub: lib.any (a: lib.hasInfix sub a.message) badAssertions)
   [
     "nodeId and tokenFile name the pair"
-    "disk-writing switches"
-    "enginePackage requires engineIdentity"
+    "the map (#81) needs one or the other"
+    "there is nothing to hash otherwise"
   ];
 
 # The rendered unit file: the dir seeding runs as root (exactly one

@@ -73,7 +73,7 @@ func urlConfig(url string) engine.Config {
 	return engine.Config{
 		Identity: "mock-engine b0",
 		URL:      url,
-		Models:   []engine.ModelSpec{{ID: testModel, Parallel: 2}},
+		Models:   []engine.ModelSpec{{ID: testModel}},
 		GPUProbe: testProbe,
 		Verifier: newStubVerifier(
 			testModel,
@@ -201,18 +201,15 @@ func TestAttachEngineIdentityFallback(t *testing.T) {
 	stop()
 }
 
-// TestSpawnEngineIdentityIsConfig pins the guild-built half (#83):
-// spawn mode's identity is the pinned bundle's config fact, mode
-// guild-built, version the bundle's build — the supervisor probes
-// nothing there. New alone carries the facts into the advertisement;
-// Run is not needed for a config-derived report.
-func TestSpawnEngineIdentityIsConfig(t *testing.T) {
+// TestAttachedIdentityFallback pins the identity fallback half
+// (#83): before the first probe, the advertisement's version is the
+// config label's — hello carries the config string because it is
+// sent before any probe. Mode is attached, always (#110).
+func TestAttachedIdentityFallback(t *testing.T) {
 	s := engine.New(engine.Config{
 		Identity: "llama.cpp b4321",
-		Command:  []string{"/bin/llama-server"},
-		Models: []engine.ModelSpec{
-			{ID: "m", Path: "/w/m.gguf", Port: freePort(t)},
-		},
+		URL:      "http://127.0.0.1:1",
+		Models:   []engine.ModelSpec{{ID: "m"}},
 		GPUProbe: testProbe,
 		Verifier: newStubVerifier("m"),
 	})
@@ -220,7 +217,7 @@ func TestSpawnEngineIdentityIsConfig(t *testing.T) {
 	want := protocol.EngineReport{
 		Family:  "llama.cpp",
 		Version: "b4321",
-		Mode:    protocol.EngineModeGuildBuilt,
+		Mode:    protocol.EngineModeAttached,
 	}
 	if c.Engine != want {
 		t.Errorf("Engine = %+v, want %+v", c.Engine, want)
@@ -539,8 +536,8 @@ func TestAttachMapManyModelsOneURL(t *testing.T) {
 	})
 	cfg := urlConfig(srv.URL)
 	cfg.Models = []engine.ModelSpec{
-		{ID: testModel, Parallel: 2},
-		{ID: secondModel, Parallel: 2},
+		{ID: testModel},
+		{ID: secondModel},
 	}
 	cfg.Verifier = newStubVerifier(testModel, secondModel)
 	s := engine.New(cfg)
@@ -593,8 +590,8 @@ func TestAttachMapModelPerURL(t *testing.T) {
 	cfg := urlConfig(srv1.URL)
 	cfg.URL = "" // the map's per-model half only (#81)
 	cfg.Models = []engine.ModelSpec{
-		{ID: testModel, URL: srv1.URL, Parallel: 2},
-		{ID: secondModel, URL: srv2.URL, Parallel: 3},
+		{ID: testModel, URL: srv1.URL},
+		{ID: secondModel, URL: srv2.URL},
 	}
 	cfg.Verifier = newStubVerifier(testModel, secondModel)
 	s := engine.New(cfg)
@@ -618,19 +615,10 @@ func TestAttachMapModelPerURL(t *testing.T) {
 // TestConfigErrors pins fail-fast: a config that can never succeed
 // returns an error from Run without starting anything.
 func TestConfigErrors(t *testing.T) {
-	spawn := engine.Config{
-		Identity: "x",
-		Command:  []string{"/bin/llama-server"},
-		Models: []engine.ModelSpec{
-			{ID: "m", Path: "/m.gguf", Port: 8101, Parallel: 1},
-		},
-		GPUProbe: testProbe,
-		Verifier: newStubVerifier("m"),
-	}
 	url := engine.Config{
 		Identity: "x",
 		URL:      "http://127.0.0.1:1",
-		Models:   []engine.ModelSpec{{ID: "m", Parallel: 1}},
+		Models:   []engine.ModelSpec{{ID: "m"}},
 		GPUProbe: testProbe,
 		Verifier: newStubVerifier("m"),
 	}
@@ -638,13 +626,7 @@ func TestConfigErrors(t *testing.T) {
 		"no identity":  func(c *engine.Config) { c.Identity = "" },
 		"no gpu probe": func(c *engine.Config) { c.GPUProbe = nil },
 		"no verifier":  func(c *engine.Config) { c.Verifier = nil },
-		"neither url nor command": func(c *engine.Config) {
-			c.URL, c.Command = "", nil
-		},
-		"url and command both": func(c *engine.Config) {
-			c.URL, c.Command = "http://x", []string{"bin"}
-		},
-		"no models": func(c *engine.Config) { c.Models = nil },
+		"no models":    func(c *engine.Config) { c.Models = nil },
 		"duplicate model id": func(c *engine.Config) {
 			c.Models = append(c.Models, c.Models[0])
 		},
@@ -653,36 +635,13 @@ func TestConfigErrors(t *testing.T) {
 			// shared one is empty, and this model resolves to neither.
 			c.URL = ""
 			c.Models = []engine.ModelSpec{
-				{ID: "m1", URL: "http://a", Parallel: 1},
-				{ID: "m2", Parallel: 1},
-			}
-		},
-		"per-model url beside command": func(c *engine.Config) {
-			// A model's own url is attach mode's field (#81); beside a
-			// command it is the mix-up the mutual-exclusion rule
-			// refuses — the config claims both shapes at once.
-			c.URL = ""
-			c.Command = []string{"bin"}
-			c.Models = []engine.ModelSpec{{ID: "m", URL: "http://a", Parallel: 1}}
-		},
-		"spawn model without path": func(c *engine.Config) {
-			c.Models = []engine.ModelSpec{{ID: "m", Port: 8101}}
-		},
-		"spawn model without port": func(c *engine.Config) {
-			c.Models = []engine.ModelSpec{{ID: "m", Path: "/m.gguf"}}
-		},
-		"spawn models sharing a port": func(c *engine.Config) {
-			c.Models = []engine.ModelSpec{
-				{ID: "m1", Path: "/m1.gguf", Port: 8101},
-				{ID: "m2", Path: "/m2.gguf", Port: 8101},
+				{ID: "m1", URL: "http://a"},
+				{ID: "m2"},
 			}
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cfg := spawn
-			if !strings.Contains(name, "spawn") {
-				cfg = url
-			}
+			cfg := url
 			mutate(&cfg)
 			s := engine.New(cfg)
 			ctx, cancel := context.WithTimeout(
@@ -698,31 +657,6 @@ func TestConfigErrors(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestSpawnModeWithoutModelsIsOnline pins the installer's fresh
-// shape (#54): a spawn-mode config with no models boots and reaches
-// active — the node is online with an engine and nothing to serve
-// until models are provisioned. Active-with-empty-capacity is
-// deliberate, not an oversight: nothing configured means nothing to
-// benchmark (no bench to fail) and no routing target (the relay
-// dispatches by advertised model), so "unhealthy" would be a lie.
-func TestSpawnModeWithoutModelsIsOnline(t *testing.T) {
-	s := engine.New(engine.Config{
-		Identity: "llama.cpp b13368",
-		Command:  []string{"/bin/llama-server"},
-		Models:   nil,
-		GPUProbe: testProbe,
-		Verifier: newStubVerifier(),
-	})
-	stop := runSupervisor(t, s)
-	poll(t, "active without models", 2*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
-	if c := s.Capacity(); len(c.Models) != 0 {
-		t.Errorf("capacity models = %+v, want none", c.Models)
-	}
-	stop()
 }
 
 // TestChangesPokedOnStateFlip pins the notification wire: every

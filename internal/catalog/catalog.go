@@ -19,10 +19,11 @@
 // issue; here the signature is minted and round-trip-verified in
 // tests.
 //
-// Curation anchors: engine_build_min is the pinned llama.cpp
-// build number engines/version.json records (#19 — the same file
-// the beadle's bundle discipline pins), and tier_min draws from
-// the tier table below.
+// Curation anchors: tier_min draws from the tier table below, and
+// the Artifacts container sets (#89) are the formats the guild
+// stands behind — gguf, rad, and safetensors, the containers the
+// members' engines load (#110: the guild curates model identities,
+// never engines).
 package catalog
 
 import (
@@ -170,14 +171,6 @@ func Validate(d Document) error {
 					"t1–t5",
 				m.ID,
 				m.TierMin,
-			)
-		}
-		if m.EngineBuildMin < 0 {
-			return fmt.Errorf(
-				"catalog: model %q has engine_build_min %d — a build floor is never "+
-					"negative",
-				m.ID,
-				m.EngineBuildMin,
 			)
 		}
 		if err := validateFiles(m); err != nil {

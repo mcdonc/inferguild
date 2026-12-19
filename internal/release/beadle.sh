@@ -1,5 +1,6 @@
 #!/bin/sh
-# beadle.sh — the inferguild one-command installer (issue #54).
+# beadle.sh — the inferguild one-command installer (issue #54,
+# attach-only since #110).
 #
 #   curl -fsSL https://<guildhall>/beadle.sh | sh
 #
@@ -8,29 +9,23 @@
 #
 #   1. prints what it will do and asks first (from /dev/tty — stdin
 #      is the script itself under `curl | sh`)
-#   2. detects the hardware through the API it will actually run on
-#      (DESIGN "Beadle distribution"): nvidia-smi offers the cuda12
-#      bundle, vulkaninfo --summary the vulkan default, /dev/kfd
-#      plus rocm-smi the rocm bundle, cpu is the always-there
-#      fallback — and it never asks for a vendor SDK: the bundle
-#      carries the runtime
-#   3. downloads the chosen bundle, the beadle binary for this
-#      platform, the signed SHA256SUMS and its guild-key signature,
-#      and verifies all of it BEFORE anything is installed; a
-#      tampered artifact aborts with nothing changed
-#   4. installs the binary, the bundle, the pinned public key, and
-#      the engine config (keeping an existing config's models), then
-#      creates the inferguild-beadle system user and unit and runs
-#      `systemctl enable --now`
+#   2. downloads the beadle binary for this platform, the signed
+#      SHA256SUMS and its guild-key signature, and verifies all of
+#      it BEFORE anything is installed; a tampered artifact aborts
+#      with nothing changed
+#   3. installs the binary and the pinned public key, writes the
+#      attach-mode engine config (keeping an existing config's
+#      models), then creates the inferguild-beadle system user and
+#      unit and runs `systemctl enable --now`
 #
-#   --engine-url selects the second path (issue #80): no bundle is
-#   downloaded or installed — the beadle points at an OpenAI-
-#   compatible engine the member already runs (vLLM, Radiance,
-#   llama-server, Ollama). The engine stays the member's.
+# There is no engine bundle: the beadle meters an engine you run
+# (#110) — llama-server, vLLM, Radiance, Ollama, oMLX, llama-swap.
+# The engine stays yours; the beadle dials the guildhall and offers
+# its idle hours.
 #
-# Re-running the script updates in place: the bundle and binary are
-# swapped, the token, settings, and models stay (DESIGN "Updates by
-# re-running the script").
+# Re-running the script updates in place: the binary is swapped, the
+# token, settings, and models stay (DESIGN "Updates by re-running
+# the script").
 #
 # Options:
 #   --yes          skip the confirmation (CI, automation)
@@ -39,14 +34,13 @@
 #   [URL]          the guildhall's base URL (default: the hall that
 #                  served this script)
 #
-# Attach mode (issue #80) — skip the engine bundle, point the beadle
-# at an OpenAI-compatible engine you already run:
+# The engine — required on a fresh install:
 #   --engine-url URL      the engine's base URL (http or https)
 #   --engine-identity S   the engine's identity string (default: an
 #                         existing config's identity, else "attached")
 #   --model ID            a model your engine serves (repeatable:
-#                         one entry per id, #81; required on a fresh
-#                         install)
+#                         one entry per id, #81; an existing config's
+#                         models are kept)
 #
 # Test seams (documented, for the lane and CI):
 #   BEADLE_INSTALL_ROOT=<dir>   install under this root instead of /
@@ -67,7 +61,6 @@ ASSUME_YES=0
 NO_SERVICE=0
 GUILDHALL=${GUILDHALL:-__GUILDHALL_URL__}
 SUDO=""
-ENGINE_MODE=bundle
 ENGINE_URL=
 ENGINE_IDENTITY_GIVEN=
 MODELS_ARGS=""
@@ -85,7 +78,7 @@ printable_ascii() { # <string>
 }
 
 usage() {
-	echo "usage: sh $PROG [--yes] [--no-service] [--engine-url URL] [" \
+	echo "usage: sh $PROG [--yes] [--no-service] --engine-url URL [" \
 		"--engine-identity S] [--model ID] [https://guildhall-url]" >&2
 }
 
@@ -154,16 +147,36 @@ https) WS_SCHEME=wss ;;
 esac
 NODE_URL="$WS_SCHEME://${GUILDHALL#*://}/node"
 
+# The engine is the whole point (#110): the beadle meters one you
+# run. Attach-only means --engine-url is not a mode switch — it is
+# the install.
+case $ENGINE_URL in
+http://* | https://*) ;;
+*)
+	usage
+	die "--engine-url URL is required — attach-only (#110): the beadle meters an engine you run, it never installs one; point it at your llama-server, vLLM, Radiance, Ollama, or oMLX"
+	;;
+esac
+ENGINE_URL=${ENGINE_URL%/}
+[ -n "${ENGINE_URL#*://}" ] || die "--engine-url needs a host: $ENGINE_URL"
+[ "$(printable_ascii "$ENGINE_URL")" -eq 0 ] || die "--engine-url must be printable ASCII"
+if [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
+	case $ENGINE_IDENTITY_GIVEN in
+	*'"'* | *'\\'*) die "--engine-identity must not contain quotes or backslashes" ;;
+	esac
+	[ "$(printable_ascii "$ENGINE_IDENTITY_GIVEN")" -eq 0 ] || die "--engine-identity must be printable ASCII"
+fi
+
 # ---------------------------------------------------------------- deps
 for cmd in tar sha256sum openssl awk sed grep mktemp id uname; do
-	command -v "$cmd" >/dev/null 2>&1 || die "$cmd is required to install and verify the bundle"
+	command -v "$cmd" >/dev/null 2>&1 || die "$cmd is required to install and verify the download"
 done
 if command -v curl >/dev/null 2>&1; then
 	fetch() { curl -fsSL "$1" -o "$2"; }
 elif command -v wget >/dev/null 2>&1; then
 	fetch() { wget -qO "$2" "$1"; }
 else
-	die "curl or wget is required to download the bundle"
+	die "curl or wget is required to download the release"
 fi
 
 # ------------------------------------------------------------- platform
@@ -175,47 +188,6 @@ aarch64 | arm64) GOARCH=arm64 ;;
 esac
 BEADLE_FILE="beadle-linux-$GOARCH.tar.gz"
 
-# Attach mode (issue #80): --engine-url points the beadle at an
-# engine the member already runs; nothing else attaches. The other
-# attach flags hang off that one.
-case $ENGINE_URL in
-"") ;;
-http://* | https://*) ENGINE_MODE=attach ;;
-*) die "--engine-url must be http(s): $ENGINE_URL" ;;
-esac
-ENGINE_URL=${ENGINE_URL%/}
-
-if [ "$ENGINE_MODE" = attach ]; then
-	[ -n "${ENGINE_URL#*://}" ] || die "--engine-url needs a host: $ENGINE_URL"
-	[ "$(printable_ascii "$ENGINE_URL")" -eq 0 ] || die "--engine-url must be printable ASCII"
-	if [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
-		case $ENGINE_IDENTITY_GIVEN in
-		*'"'* | *'\\'*) die "--engine-identity must not contain quotes or backslashes" ;;
-		esac
-		[ "$(printable_ascii "$ENGINE_IDENTITY_GIVEN")" -eq 0 ] || die "--engine-identity must be printable ASCII"
-	fi
-fi
-if [ -z "$ENGINE_URL" ] && [ -n "$MODELS_ARGS" ]; then
-	die "--model needs --engine-url: attach mode names the models your engine serves"
-fi
-if [ -z "$ENGINE_URL" ] && [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
-	die "--engine-identity needs --engine-url"
-fi
-
-# ------------------------------------------------------------ detection
-# Detect hardware through the API the engine will actually run on.
-# Each probe guards itself: a missing tool is a missing capability,
-# never an error — the fallback is always cpu.
-have_gpu_cuda() {
-	command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1
-}
-have_gpu_vulkan() {
-	command -v vulkaninfo >/dev/null 2>&1 && vulkaninfo --summary 2>/dev/null | grep -q "deviceName"
-}
-have_gpu_rocm() {
-	[ -e /dev/kfd ] && command -v rocm-smi >/dev/null 2>&1
-}
-
 tmp=$(mktemp -d)
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
@@ -225,8 +197,8 @@ fetch_to() { # <remote-file> <local-name>
 	[ -s "$tmp/$2" ] || die "$GUILDHALL/release/$1 came back empty"
 }
 
-# The signed sums are the index: every bundle this hall serves is
-# one of its lines, so bundle selection is a lookup, not a guess.
+# The signed sums are the index: every artifact this hall serves is
+# one of its lines.
 fetch_to SHA256SUMS SHA256SUMS
 fetch_to SHA256SUMS.sig SHA256SUMS.sig
 fetch_to guild-engine-signing.pub guild.pub
@@ -235,34 +207,10 @@ sums_line() { # <exact-file-name> — the sums line for one artifact
 	awk -v f="$1" '$2 == f && substr($0, 65, 2) == "  " {print; found=1; exit} END {exit !found}' "$tmp/SHA256SUMS"
 }
 
-pick_bundle() {
-	for backend in cuda12 vulkan rocm cpu; do
-		case $backend in
-		cuda12) have_gpu_cuda || continue ;;
-		vulkan) have_gpu_vulkan || continue ;;
-		rocm) have_gpu_rocm || continue ;;
-		esac
-		# Names carry the build: llama-engine-<backend>-b<build>.tar.gz.
-		line=$(awk -v f="llama-engine-$backend-b" '$2 ~ (f "[0-9]+\\.tar\\.gz") {print; found=1; exit} END {exit !found}' "$tmp/SHA256SUMS") || continue
-		ENGINE_FILE=$(printf '%s\n' "$line" | awk '{print $2}')
-		ENGINE_BACKEND=$backend
-		return 0
-	done
-	die "no engine bundle matches this machine and the guildhall serves none — the guild may not have staged your backend yet"
-}
-if [ "$ENGINE_MODE" = bundle ]; then
-	pick_bundle
-	ENGINE_BUILD=$(printf '%s\n' "$ENGINE_FILE" | sed 's/.*-b\([0-9]*\)\.tar\.gz/\1/')
-fi
-
 sums_line "$BEADLE_FILE" >/dev/null 2>&1 ||
 	die "the guildhall serves no beadle for Linux/$GOARCH yet ($BEADLE_FILE missing from its release set)"
 fetch_to beadle.version beadle.version
 BEADLE_VER=$(head -n1 "$tmp/beadle.version")
-
-# The installed version, when there is one — the update story.
-# Read only after verification passes (below): a pre-existing binary
-# is executed only once the download is proven to be the guild's.
 
 MODE="system service ($SERVICE, enabled at boot)"
 [ "$NO_SERVICE" = 1 ] && MODE="files only (--no-service: no unit staged, no service)"
@@ -271,11 +219,7 @@ MODE="system service ($SERVICE, enabled at boot)"
 info "this will:"
 info "  1. verify the download against the guild's signed SHA256SUMS (openssl, sha256)"
 info "  2. install the beadle binary to $BIN"
-if [ "$ENGINE_MODE" = bundle ]; then
-	info "  3. install the $ENGINE_BACKEND engine bundle to $STATE_DIR/engines/"
-else
-	info "  3. attach to your engine at $ENGINE_URL — no bundle installed, your engine stays yours"
-fi
+info "  3. attach to your engine at $ENGINE_URL — no bundle installed, your engine stays yours"
 info "  4. pin the guild's public key at $ETC_DIR/guild.pub"
 info "  5. write $STATE_DIR/engine.json (an existing one keeps its models)"
 info "  6. set it up as a $MODE"
@@ -303,9 +247,6 @@ fi
 # signature over the sums, then each artifact's hash. A tampered
 # artifact aborts here, with the system untouched. Downloads keep
 # their release names so sha256sum -c can check them by name.
-if [ "$ENGINE_MODE" = bundle ]; then
-	fetch_to "$ENGINE_FILE" "$ENGINE_FILE"
-fi
 fetch_to "$BEADLE_FILE" "$BEADLE_FILE"
 
 openssl pkeyutl -verify -pubin -inkey "$tmp/guild.pub" -rawin \
@@ -313,24 +254,17 @@ openssl pkeyutl -verify -pubin -inkey "$tmp/guild.pub" -rawin \
 	die "the guild's signature over SHA256SUMS does NOT verify — the download is not the guild's; refusing (nothing was installed)"
 
 : >"$tmp/verified.sums"
-VERIFY_FILES="$BEADLE_FILE"
-[ "$ENGINE_MODE" = bundle ] && VERIFY_FILES="$ENGINE_FILE $BEADLE_FILE"
-for f in $VERIFY_FILES; do
-	line=$(sums_line "$f") || die "$f is not in the signed SHA256SUMS — refusing"
+line=$(sums_line "$BEADLE_FILE") || die "$BEADLE_FILE is not in the signed SHA256SUMS — refusing"
+printf '%s\n' "$line" >>"$tmp/verified.sums"
+# The version stamp is metadata CI pins too when the set was signed
+# by a current engine-sign.sh; older sets may not list it. One is
+# already in $tmp (fetched for the plan) — reuse it rather than
+# refetching, so the displayed version and the verified one are the
+# same bytes.
+line=$(sums_line "beadle.version") || line=""
+if [ -n "$line" ]; then
 	printf '%s\n' "$line" >>"$tmp/verified.sums"
-done
-# The version files are metadata CI pins too when the set was signed
-# by a current engine-sign.sh; older sets may not list them. One is
-# already in $tmp (beadle.version, fetched for the plan) — reuse it
-# rather than refetching, so the displayed version and the verified
-# one are the same bytes.
-for f in version.json beadle.version; do
-	line=$(sums_line "$f") || line=""
-	if [ -n "$line" ]; then
-		[ -f "$tmp/$f" ] || fetch_to "$f" "$f"
-		printf '%s\n' "$line" >>"$tmp/verified.sums"
-	fi
-done
+fi
 (cd "$tmp" && sha256sum -c verified.sums >/dev/null 2>&1) ||
 	die "an artifact's checksum does not match the signed SHA256SUMS — the download is corrupted or tampered; refusing (nothing was installed)"
 
@@ -345,24 +279,14 @@ if [ -n "$OLD_VER" ]; then
 else
 	info "installing: beadle $BEADLE_VER on Linux/$GOARCH"
 fi
-if [ "$ENGINE_MODE" = bundle ]; then
-	info "engine: $ENGINE_BACKEND bundle, llama.cpp b$ENGINE_BUILD (detected on this machine)"
-	tar -tzf "$tmp/$ENGINE_FILE" | grep -q "^$ENGINE_BACKEND-b$ENGINE_BUILD/bin/llama-server\$" ||
-		die "the engine bundle's layout is not <backend>-b<build>/bin/llama-server — refusing an unexpected archive"
-	tar -tzf "$tmp/$ENGINE_FILE" | grep -q "^$ENGINE_BACKEND-b$ENGINE_BUILD/bin/llama-server-run\$" ||
-		die "the engine bundle carries no bin/llama-server-run wrapper — refusing an unexpected archive"
-	tar -tzf "$tmp/$ENGINE_FILE" | grep -qE '(^|/)\.\.(/|$)' &&
-		die "the engine bundle contains relative-parent paths — refusing"
-else
-	info "engine: attach mode — the beadle points at $ENGINE_URL"
-fi
+info "engine: attach mode — the beadle points at $ENGINE_URL"
 tar -xzf "$tmp/$BEADLE_FILE" -C "$tmp"
 [ -f "$tmp/beadle" ] || die "the beadle archive does not contain the beadle binary — refusing"
 
 # The engine config's shape is checked BEFORE anything on disk is
 # touched: a non-conforming existing config aborts here, with the
-# old bundle and binary intact (the config is the one file this
-# installer shares with the member's own edits).
+# old binary intact (the config is the one file this installer
+# shares with the member's own edits).
 ENGINE_JSON="$INSTALL_ROOT$STATE_DIR/engine.json"
 EXISTING_IDENTITY=""
 EXISTING_PARALLEL=""
@@ -373,8 +297,7 @@ if [ -f "$ENGINE_JSON" ]; then
 	# A top-level parallel (#82) is the member's concurrency fact, in
 	# the same class as the identity: the rewritten config keeps it
 	# instead of silently dropping it. Read only from the head of the
-	# file, above the models block — a model-level parallel is the old
-	# shape, refused below, never mistaken for this one.
+	# file, above the models block.
 	EXISTING_PARALLEL=$(sed -n '1,/^  "models": \[/p' "$ENGINE_JSON" \
 		| grep -Eo '"parallel"[[:space:]]*:[[:space:]]*[0-9]+' \
 		| grep -Eo '[0-9]+$') || EXISTING_PARALLEL=""
@@ -386,93 +309,89 @@ else
   ]'
 fi
 
-# Attach mode resolves the config's three facts here: the identity
-# (the flag, else the existing config's, else the default), the
-# models (an existing config's block wins; a fresh one is built from
-# the --model flags and must not be empty), and the URL itself.
+# The config's three facts resolve here: the identity (the flag,
+# else the existing config's, else the default), the models (an
+# existing config's block wins; a fresh one is built from the
+# --model flags and must not be empty), and the URL itself.
 RESOLVED_IDENTITY=""
-if [ "$ENGINE_MODE" = attach ]; then
-	if [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
-		RESOLVED_IDENTITY=$ENGINE_IDENTITY_GIVEN
-	elif [ -n "$EXISTING_IDENTITY" ]; then
-		# A preserved identity passes the same guards as a given one:
-		# the config is member-owned, and a hand-edited label is
-		# refused loudly, not re-embedded unvalidated.
-		case $EXISTING_IDENTITY in
-		*'"'* | *'\\'*) die "$ENGINE_JSON's identity must not contain quotes or backslashes" ;;
-		esac
-		[ "$(printable_ascii "$EXISTING_IDENTITY")" -eq 0 ] || die "$ENGINE_JSON's identity must be printable ASCII"
-		RESOLVED_IDENTITY=$EXISTING_IDENTITY
-	else
-		RESOLVED_IDENTITY="attached"
-	fi
-	case $MODELS_BLOCK in
-	"" | '  "models": [
+if [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
+	RESOLVED_IDENTITY=$ENGINE_IDENTITY_GIVEN
+elif [ -n "$EXISTING_IDENTITY" ]; then
+	# A preserved identity passes the same guards as a given one:
+	# the config is member-owned, and a hand-edited label is
+	# refused loudly, not re-embedded unvalidated.
+	case $EXISTING_IDENTITY in
+	*'"'* | *'\\'*) die "$ENGINE_JSON's identity must not contain quotes or backslashes" ;;
+	esac
+	[ "$(printable_ascii "$EXISTING_IDENTITY")" -eq 0 ] || die "$ENGINE_JSON's identity must be printable ASCII"
+	RESOLVED_IDENTITY=$EXISTING_IDENTITY
+else
+	RESOLVED_IDENTITY="attached"
+fi
+case $MODELS_BLOCK in
+"" | '  "models": [
   ]')
-		# The word count, not -n: a whitespace-only --model leaves
-		# MODELS_ARGS non-empty but zero words, and the config would
-		# come out empty (the daemon refuses it at boot).
-		set -f
-		set -- $MODELS_ARGS
-		count=$#
-		set +f
-		[ "$count" -ge 1 ] || die "attach mode needs at least one model your engine serves — add --model ID"
-		# A repeated id is a config the daemon refuses at boot
-		# (duplicate model ids); refuse it here, at install.
-		seen=
-		set -f
-		for m in $MODELS_ARGS; do
-			for dup in $seen; do
-				[ "$m" = "$dup" ] && die "--model repeats $m — one entry per id"
-			done
-			seen="$seen $m"
+	# The word count, not -n: a whitespace-only --model leaves
+	# MODELS_ARGS non-empty but zero words, and the config would
+	# come out empty (the daemon refuses it at boot).
+	set -f
+	set -- $MODELS_ARGS
+	count=$#
+	set +f
+	[ "$count" -ge 1 ] || die "attach mode needs at least one model your engine serves — add --model ID"
+	# A repeated id is a config the daemon refuses at boot
+	# (duplicate model ids); refuse it here, at install.
+	seen=
+	set -f
+	for m in $MODELS_ARGS; do
+		for dup in $seen; do
+			[ "$m" = "$dup" ] && die "--model repeats $m — one entry per id"
 		done
-		set +f
-		MODELS_BLOCK='  "models": ['
-		set -f
-		for m in $MODELS_ARGS; do
-			MODELS_BLOCK="$MODELS_BLOCK
+		seen="$seen $m"
+	done
+	set +f
+	MODELS_BLOCK='  "models": ['
+	set -f
+	for m in $MODELS_ARGS; do
+		MODELS_BLOCK="$MODELS_BLOCK
     {\"id\": \"$m\"},"
-		done
-		set +f
-		MODELS_BLOCK="${MODELS_BLOCK%,}
+	done
+	set +f
+	MODELS_BLOCK="${MODELS_BLOCK%,}
   ]"
-		;;
-	*)
-		# A kept block is the member's, but it must still be a config
-		# the daemon boots: no spawn-mode path entries — those name
-		# guild-bundle layout this install does not have. Several ids
-		# and per-model url keys are fine (#81's map): the daemon
-		# groups the ids behind the one --engine-url and accepts a
-		# model's own url beside them.
-		# A repeated id inside the block is still a config the daemon
-		# refuses at boot, so the id values are extracted and counted:
-		# the block is flattened first — grep counts lines, and an id
-		# split across a line boundary would otherwise be missed.
-		seen=
-		set -f
-		for m in $(printf '%s\n' "$MODELS_BLOCK" | tr '\n\t' '  ' |
-			grep -Eo '"id"[[:space:]]*:[[:space:]]*"[^"]*"' |
-			sed 's/.*"id"[[:space:]]*:[[:space:]]*"//; s/"$//'); do
-			for dup in $seen; do
-				[ "$m" = "$dup" ] && die "$ENGINE_JSON repeats model id $m — one entry per id"
-			done
-			seen="$seen $m"
+	;;
+*)
+	# A kept block is the member's, but it must still be a config
+	# the daemon boots: no spawn-era keys — path, port, and source
+	# named guild-bundle layout that no longer exists (#110). Several
+	# ids and per-model url keys are fine (#81's map): the daemon
+	# groups the ids behind the one --engine-url and accepts a
+	# model's own url beside them. A repeated id inside the block is
+	# still a config the daemon refuses at boot, so the id values
+	# are extracted and counted: the block is flattened first — grep
+	# counts lines, and an id split across a line boundary would
+	# otherwise be missed.
+	seen=
+	set -f
+	for m in $(printf '%s\n' "$MODELS_BLOCK" | tr '\n\t' '  ' |
+		grep -Eo '"id"[[:space:]]*:[[:space:]]*"[^"]*"' |
+		sed 's/.*"id"[[:space:]]*:[[:space:]]*"//; s/"$//'); do
+		for dup in $seen; do
+			[ "$m" = "$dup" ] && die "$ENGINE_JSON repeats model id $m — one entry per id"
 		done
-		set +f
-		case $MODELS_BLOCK in
-		*'"path"'* | *'"port"'* | *'"source"'*)
-			die "$ENGINE_JSON's models name local paths or ports — that is guild-built mode's shape; attach mode wants your engine's model ids"
-			;;
-		*'"parallel"'*)
-			die "$ENGINE_JSON's models carry a parallel — attach slots are the engine's (#82): move parallel to the config's top level, beside url"
-			;;
-		esac
+		seen="$seen $m"
+	done
+	set +f
+	case $MODELS_BLOCK in
+	*'"port"'* | *'"source"'* | *'"command"'*)
+		die "$ENGINE_JSON's models name ports, sources, or a command — that is the retired spawn mode's shape (#110); attach mode wants your engine's model ids (a container's path is fine, #89)"
+		;;
+	*'"parallel"'*)
+		die "$ENGINE_JSON's models carry a parallel — attach slots are the engine's (#82): move parallel to the config's top level, beside url"
 		;;
 	esac
-elif [ -f "$ENGINE_JSON" ] && grep -Eq '"url"[[:space:]]*:' "$ENGINE_JSON"; then
-	die "$ENGINE_JSON is attach mode (a url key) — re-run with --engine-url to keep attaching; the bundle install would rewrite it into a config its models cannot boot"
-fi
+	;;
+esac
 
 info "verified: signature + checksums pass — installing"
 
@@ -482,60 +401,25 @@ if [ -z "$INSTALL_ROOT" ] && [ "$(id -u)" != 0 ]; then
 	SUDO=sudo
 fi
 
-ENGINE_DIR=""
-[ "$ENGINE_MODE" = bundle ] && ENGINE_DIR="$INSTALL_ROOT$STATE_DIR/engines"
 $SUDO mkdir -p "$INSTALL_ROOT/usr/local/bin" "$INSTALL_ROOT$ETC_DIR" \
-	"$INSTALL_ROOT$STATE_DIR" $ENGINE_DIR "$INSTALL_ROOT$UNIT_DIR"
+	"$INSTALL_ROOT$STATE_DIR" "$INSTALL_ROOT$UNIT_DIR"
 
-# Swap the bundle: the new build directory is REPLACED, not merged
-# (tar over an existing dir would leave stale members of an older
-# layout beside the new ones — exactly what happens when this
-# installer's own layout change lands on an existing b<build> dir),
-# then the older build directories go away (the new engine.json
-# points at the new one; a half-updated disk never names two live
-# engines). The engines directory is entirely the release channel's
-# product — the member's models live in models/ — so a clean
-# replace never discards member state. Attach mode installs no
-# bundle: the engines directory stays the release channel's product,
-# and nothing in it names a live engine.
-if [ "$ENGINE_MODE" = bundle ]; then
-	$SUDO rm -rf "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND-b$ENGINE_BUILD"
-	$SUDO tar -xzf "$tmp/$ENGINE_FILE" -C "$INSTALL_ROOT$STATE_DIR/engines"
-	for old in "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND"-b*; do
-		[ "$old" = "$INSTALL_ROOT$STATE_DIR/engines/$ENGINE_BACKEND-b$ENGINE_BUILD" ] && continue
-		[ -d "$old" ] && $SUDO rm -rf "$old"
-	done
-fi
 $SUDO install -m 755 "$tmp/beadle" "$INSTALL_ROOT$BIN"
 $SUDO install -m 644 "$tmp/guild.pub" "$INSTALL_ROOT$ETC_DIR/guild.pub"
 
-# The engine config: command mode's identity and command follow the
-# installed bundle; attach mode's identity resolves above and the URL
-# is the member's own. MODELS_BLOCK was settled by the pre-install
+# The engine config: attach mode's identity resolves above and the
+# URL is the member's own. MODELS_BLOCK was settled by the pre-install
 # shape check (an existing config's models block, or the fresh one).
-# Command mode execs the wrapper (bin/llama-server-run), which
-# launches the engine through the bundle's own loader and libc — the
-# host's glibc never enters the process (issue #64).
-if [ "$ENGINE_MODE" = attach ]; then
-	{
-		echo '{'
-		echo '  "identity": "'"$RESOLVED_IDENTITY"'",'
-		echo '  "url": "'"$ENGINE_URL"'",'
-		if [ -n "$EXISTING_PARALLEL" ]; then
-			echo '  "parallel": '"$EXISTING_PARALLEL"','
-		fi
-		printf '%s\n' "$MODELS_BLOCK"
-		echo '}'
-	} >"$tmp/engine.json"
-else
-	{
-		echo '{'
-		echo '  "identity": "llama.cpp b'"$ENGINE_BUILD"'",'
-		echo '  "command": ["'"$STATE_DIR"'/engines/'"$ENGINE_BACKEND-b$ENGINE_BUILD"'/bin/llama-server-run"],'
-		printf '%s\n' "$MODELS_BLOCK"
-		echo '}'
-	} >"$tmp/engine.json"
-fi
+{
+	echo '{'
+	echo '  "identity": "'"$RESOLVED_IDENTITY"'",'
+	echo '  "url": "'"$ENGINE_URL"'",'
+	if [ -n "$EXISTING_PARALLEL" ]; then
+		echo '  "parallel": '"$EXISTING_PARALLEL"','
+	fi
+	printf '%s\n' "$MODELS_BLOCK"
+	echo '}'
+} >"$tmp/engine.json"
 $SUDO install -m 644 "$tmp/engine.json" "$ENGINE_JSON"
 
 # The dedicated unprivileged user and the unit (DESIGN: root is
@@ -569,9 +453,8 @@ fi
 	echo ""
 	echo "[Service]"
 	echo "Type=simple"
-	# The unit's shape is identical in every mode: the dedicated
-	# unprivileged user runs the beadle in production, and an
-	# INSTALL_ROOT copy is a fixture, never a booted unit.
+	# The dedicated unprivileged user runs the beadle in production,
+	# and an INSTALL_ROOT copy is a fixture, never a booted unit.
 	echo "User=$USER_NAME"
 	echo "Group=$USER_NAME"
 	echo "ExecStart=$BIN -guildhall $NODE_URL -state $STATE_DIR -engine $STATE_DIR/engine.json -catalog-key $ETC_DIR/guild.pub"

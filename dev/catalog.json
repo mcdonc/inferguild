@@ -1,22 +1,24 @@
 {
-  "note": "dev fixture, not real curation: files[].url names the shape §4 requires (the guildhall, DESIGN's phase-0 source) but the guildhall serves no weights in phase 0 — the beadle hashes dev/weights/mock-8b-q4.gguf (the local source in dev/engine.json stands in for the download) against this manifest, and the hash names those committed bytes",
-  "version": 1,
-  "models": [
+ "note": "dev fixture, not real curation: files[].url names the shape \u00a74 requires (the guildhall, DESIGN's phase-0 source) but the guildhall serves no weights in phase 0 \u2014 the beadle hashes dev/weights/mock-8b-q4.gguf (the local source in dev/engine.json stands in for the download) against this manifest, and the hash names those committed bytes",
+ "version": 1,
+ "models": [
+  {
+   "id": "mock-8b-q4",
+   "quant": "q4_0",
+   "context": 8192,
+   "price": {
+    "in_per_1k": 1,
+    "out_per_1k": 2
+   },
+   "tier_min": "t1",
+   "files": [
     {
-      "id": "mock-8b-q4",
-      "quant": "q4_0",
-      "context": 8192,
-      "price": {"in_per_1k": 1, "out_per_1k": 2},
-      "tier_min": "t1",
-      "engine_build_min": 0,
-      "files": [
-        {
-          "name": "mock-8b-q4.gguf",
-          "sha256": "32254b331f8b379606e50b7ff1aef6b05e775abed4161e42261d06994e02f324",
-          "bytes": 124,
-          "url": "http://127.0.0.1:8080/w/mock-8b-q4.gguf"
-        }
-      ]
+     "name": "mock-8b-q4.gguf",
+     "sha256": "32254b331f8b379606e50b7ff1aef6b05e775abed4161e42261d06994e02f324",
+     "bytes": 124,
+     "url": "http://127.0.0.1:8080/w/mock-8b-q4.gguf"
     }
-  ]
+   ]
+  }
+ ]
 }

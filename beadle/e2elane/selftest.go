@@ -53,7 +53,7 @@ func runSelftest(log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	report := newReport(&enginePin{}, "stub")
+	report := newReport("stub-engine", "stub")
 
 	// Every behavioral check runs against the green-health broken
 	// stub, where each must fail. A pass would mean the lane cannot
@@ -189,7 +189,7 @@ func supervisorRefusesActive(
 	sup := engine.New(engine.Config{
 		Identity:       "engine-lane-stub b0",
 		URL:            stubURL,
-		Models:         []engine.ModelSpec{{ID: "stub-model", Parallel: 2}},
+		Models:         []engine.ModelSpec{{ID: "stub-model"}},
 		GPUProbe:       gpu.OS,
 		Verifier:       acceptAllVerifier{},
 		HealthInterval: 20 * time.Millisecond,
@@ -297,8 +297,8 @@ type acceptAllVerifier struct{}
 
 func (acceptAllVerifier) Verified(
 	model string,
-) (digest, artifact, assurance string, ok bool) {
-	return "sha256:stub", "/dev/null", protocol.AssuranceHashVerified, true
+) (digest, assurance string, ok bool) {
+	return "sha256:stub", protocol.AssuranceHashVerified, true
 }
 
 func (acceptAllVerifier) Generation() uint64 { return 1 }

@@ -50,25 +50,8 @@ func stageReleaseFixture(t *testing.T, dir, keyPath string) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(
-		filepath.Join(dir, "version.json"),
-		[]byte(`{"schema":1,"llama_cpp":{"tag":"v1.2.0",`+
-			`"commit":"7b923e60af99239b876f33c192b736623ab573cf",`+
-			`"build":13368},"backends":{}}`),
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
-	archive := filepath.Join(dir, "llama-engine-cpu-b13368.tar.gz")
-	if err := os.WriteFile(
-		archive,
-		[]byte("fake gzip bytes\n"),
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
-	// A beadle tarball too: the version stamp is only valid beside
-	// one (the debris rule).
+	// A beadle tarball: the version stamp is only valid beside one
+	// (the debris rule).
 	if err := os.WriteFile(
 		filepath.Join(dir, "beadle-linux-amd64.tar.gz"),
 		[]byte("fake tarball\n"),
@@ -76,14 +59,8 @@ func stageReleaseFixture(t *testing.T, dir, keyPath string) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	sum, err := os.ReadFile(archive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := sha256.Sum256(sum)
 	bh := sha256.Sum256([]byte("fake tarball\n"))
-	sums := hex.EncodeToString(h[:]) + "  llama-engine-cpu-b13368.tar.gz\n" +
-		hex.EncodeToString(bh[:]) + "  beadle-linux-amd64.tar.gz\n"
+	sums := hex.EncodeToString(bh[:]) + "  beadle-linux-amd64.tar.gz\n"
 	priv, err := catalog.LoadPrivateKey(keyPath)
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +107,7 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 
 	for path, want := range map[string]string{
 		"/beadle.sh":          "https://hall.example",
-		"/release/SHA256SUMS": "llama-engine-cpu-b13368.tar.gz",
+		"/release/SHA256SUMS": "beadle-linux-amd64.tar.gz",
 	} {
 		resp, err := http.Get(srv.URL + path) //nolint:noctx // test
 		if err != nil {

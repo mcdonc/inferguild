@@ -52,7 +52,7 @@ func (v *stubVerifier) setRung(model, rung string) {
 // — the rung the real store derives per lane.
 func (v *stubVerifier) Verified(
 	model string,
-) (digest, artifact, assurance string, ok bool) {
+) (digest, assurance string, ok bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	d, ok := v.ok[model]
@@ -60,7 +60,7 @@ func (v *stubVerifier) Verified(
 	if rung == "" {
 		rung = protocol.AssuranceHashVerified
 	}
-	return d, "/weights/" + model, rung, ok
+	return d, rung, ok
 }
 
 // set moves the verified set and broadcasts — SetCatalog's shape:

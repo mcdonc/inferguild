@@ -374,17 +374,16 @@ func duplicateModelSlots(c *protocol.Capacity) error {
 // rung is the guildhall's mint, earned through §9's verdicts (#90's
 // scheduler), never a beadle's claim (a self-claimed rung that
 // skips the digest gate is the exact fraud the ladder exists to
-// close); a guild-built engine claims hash-verified or nothing
-// (#43's rule, the invariant the N−1 reading rests on — the
-// beadle loaded and hashed the weights itself); and an attached
-// engine MUST state its rung explicitly — the absent field reads
-// hash-verified for the pre-field beadles, all of them
-// guild-built, so silence on an attached frame would claim the
-// byte guarantee by omission (the same shape as
-// gpu.memory_model's MUST on unified nodes). Each refusal replies
-// bad_message and returns false; a clean frame returns true.
+// close); and every engine MUST state its rung explicitly — the
+// absent field reads hash-verified for the pre-field beadles, so
+// silence would claim the byte guarantee by omission (the same
+// shape as gpu.memory_model's MUST on unified nodes). Attach-only
+// (#110): there is no guild-built special case left — every frame
+// is attached, and the ladder is the container hash (#89), the
+// guildhall's challenge (#9), or the declared word. Each refusal
+// replies bad_message and returns false; a clean frame returns
+// true.
 func (s *session) capacityRungsValid(m *protocol.Capacity) bool {
-	guildBuilt := m.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt
 	for _, ms := range m.Models {
 		if !validAssurance(ms.Assurance) {
 			s.sendError(
@@ -402,21 +401,12 @@ func (s *session) capacityRungsValid(m *protocol.Capacity) bool {
 			)
 			return false
 		}
-		if guildBuilt &&
-			ms.EffectiveAssurance() != protocol.AssuranceHashVerified {
+		if ms.Assurance == "" {
 			s.sendError(
 				protocol.CodeBadMessage,
-				"capacity models[].assurance declared on a guild-built engine — a "+
-					"guild-built model is hash-verified or not advertised (#43)",
-			)
-			return false
-		}
-		if !guildBuilt && ms.Assurance == "" {
-			s.sendError(
-				protocol.CodeBadMessage,
-				"capacity models[].assurance is required on an attached engine — "+
-					"absent reads hash-verified, and only a guild-built beadle's own hash "+
-					"backs that claim",
+				"capacity models[].assurance is required — absent reads "+
+					"hash-verified, and only a beadle's own container hash backs that "+
+					"claim",
 			)
 			return false
 		}
@@ -454,14 +444,16 @@ func validMemoryModel(m string) bool {
 }
 
 // validEngineMode reports whether m is one of §3's engine.mode
-// values (#83), with the wire's absent (a beadle that predates the
-// field, per the N−1 rule) accepted as guild-built. Same value
-// policy as validState: a value the doc never defined is not
-// something later subissues should find stored in the registry.
+// values, with the wire's absent (a beadle that predates the field,
+// per the N−1 rule) accepted as attached — attach-only (#110), the
+// only mode there is. Same value policy as validState: a value the
+// doc never defined is not something later subissues should find
+// stored in the registry. The retired guild-built value is refused:
+// the frames that carried it are the distribution this issue
+// retires, and a stored guild-built mode would read as a node the
+// guildhall can floor by build number.
 func validEngineMode(m string) bool {
-	return m == "" ||
-		m == protocol.EngineModeGuildBuilt ||
-		m == protocol.EngineModeAttached
+	return m == "" || m == protocol.EngineModeAttached
 }
 
 // validAssurance reports whether a is one of §3's models[].assurance

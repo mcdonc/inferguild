@@ -37,7 +37,7 @@ cat > "$tmp/engine.json" <<'ENGINE'
   "url": "http://127.0.0.1:8093",
   "parallel": 2,
   "models": [
-    {"id": "mock-8b-q4", "source": "dev/weights/mock-8b-q4.gguf"}
+    {"id": "mock-8b-q4"}
   ]
 }
 ENGINE

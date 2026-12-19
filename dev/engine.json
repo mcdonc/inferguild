@@ -3,6 +3,6 @@
   "url": "http://127.0.0.1:8081",
   "parallel": 2,
   "models": [
-    {"id": "mock-8b-q4", "source": "dev/weights/mock-8b-q4.gguf"}
+    {"id": "mock-8b-q4"}
   ]
 }

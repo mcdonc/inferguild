@@ -21,21 +21,20 @@ import (
 )
 
 // engineFile is the on-disk half of engine.Config: the parts an
-// operator writes down — identity, the external engine URLs or the
-// engine command, the static phase-0 model list, and the
-// local-first knobs (issue #22's config task: probe cadence,
-// thresholds, grace period — every value optional, zero or absent
-// meaning the honest default). The URL half is a map (#81): a
-// shared top-level url that attached models resolve to, a per-model
-// url for engines that serve one model per process, either or
-// both. The runtime half — defaults, timings, endpoint derivation —
-// is engine.Config's own, at Run:
+// operator writes down — identity, the member's engine URLs, the
+// static phase-0 model list, and the local-first knobs (issue #22's
+// config task: probe cadence, thresholds, grace period — every
+// value optional, zero or absent meaning the honest default). The
+// URL half is a map (#81): a shared top-level url that attached
+// models resolve to, a per-model url for engines that serve one
+// model per process, either or both. The runtime half — defaults,
+// timings, endpoint derivation — is engine.Config's own, at Run:
 // here the goal is a file a member can read and edit without
 // learning the Go types.
 type engineFile struct {
 	Identity string             `json:"identity"`
 	URL      string             `json:"url"`
-	Command  []string           `json:"command"`
+	Command  []string           `json:"command"` // refused: attach-only (#110)
 	Models   []engine.ModelSpec `json:"models"`
 
 	// Parallel is attach mode's engine-level concurrency (#82): the
@@ -55,8 +54,6 @@ type engineFile struct {
 	ProbeFloorMS int `json:"probe_floor_ms"`
 	// K clean probes; default 2
 	ProbeRecoverCount int `json:"probe_recover_count"`
-	// spawn-mode reload attempts; default 30
-	ReloadIntervalS float64 `json:"reload_interval_s"`
 	// in-flight grace period; default 10
 	PauseDrainS float64 `json:"pause_drain_s"`
 }
@@ -71,11 +68,6 @@ func (f engineFile) ProbeFloor() time.Duration {
 	return time.Duration(f.ProbeFloorMS) * time.Millisecond
 }
 
-// ReloadInterval is the reload-attempt cadence (0 = default).
-func (f engineFile) ReloadInterval() time.Duration {
-	return time.Duration(f.ReloadIntervalS * float64(time.Second))
-}
-
 // PauseDrain is the pause effects' in-flight grace period (0 =
 // the dialer's default).
 func (f engineFile) PauseDrain() time.Duration {
@@ -84,9 +76,8 @@ func (f engineFile) PauseDrain() time.Duration {
 
 // loadEngineConfig reads and sanity-checks the engine config — the
 // misconfigurations an operator should hear about at startup, not
-// mid-dial: a missing identity, neither engine mode, both at once,
-// no models (url mode; the installer's fresh spawn-mode config may
-// carry none until models are provisioned, #54).
+// mid-dial: a missing identity, no engine url anywhere, a refused
+// command, no models.
 func loadEngineConfig(path string) (engineFile, error) {
 	var cfg engineFile
 	b, err := os.ReadFile(path)
@@ -108,10 +99,10 @@ func loadEngineConfig(path string) (engineFile, error) {
 	return cfg, nil
 }
 
-// checkModes refuses the engine-mode misconfigurations: the shapes
-// that can never boot, plus attach mode's own knob rules (#82).
-// The modes read the map (#81): a shared url or any model naming
-// its own is attach mode.
+// checkModes refuses the misconfigurations a config can carry: a
+// missing identity, the refused command key (#110 — the beadle
+// meters an engine you run, it never spawns one), no url anywhere,
+// no models, and parallel's own knob rules (#82).
 func (f engineFile) checkModes(path string) error {
 	switch {
 	case f.Identity == "":
@@ -119,14 +110,19 @@ func (f engineFile) checkModes(path string) error {
 			"engine config %s: no identity (hello.daemon.engine must be honest)",
 			path,
 		)
-	case !f.urlMode() && len(f.Command) == 0:
-		return fmt.Errorf("engine config %s: neither url nor command", path)
-	case f.urlMode() && len(f.Command) > 0:
+	case len(f.Command) > 0:
 		return fmt.Errorf(
-			"engine config %s: url and command are mutually exclusive",
+			"engine config %s: command is refused — attach-only (#110): the beadle "+
+				"meters an engine you run, it never spawns one; set url",
 			path,
 		)
-	case f.urlMode() && len(f.Models) == 0:
+	case !f.urlMode():
+		return fmt.Errorf(
+			"engine config %s: no url — the map needs a shared url or a per-model "+
+				"one (#81)",
+			path,
+		)
+	case len(f.Models) == 0:
 		return fmt.Errorf("engine config %s: no models", path)
 	case f.Parallel < 0:
 		return fmt.Errorf(
@@ -134,36 +130,15 @@ func (f engineFile) checkModes(path string) error {
 			path,
 			f.Parallel,
 		)
-	case !f.urlMode() && f.Parallel != 0:
-		return fmt.Errorf(
-			"engine config %s: parallel is attach mode's knob (the engine's slots, "+
-				"#82) — command mode sizes each child with its model's parallel",
-			path,
-		)
-	}
-	if f.urlMode() {
-		for i, m := range f.Models {
-			if m.Parallel != 0 {
-				return fmt.Errorf(
-					"engine config %s: model %d (%q) sets parallel — attach slots are the "+
-						"engine's (#82): set parallel at the config's top level, not on the "+
-						"model",
-					path,
-					i,
-					m.ID,
-				)
-			}
-		}
 	}
 	return nil
 }
 
 // validateModels checks the file's model list: every model has a
-// unique id, a URL in attach mode (its own or the shared one, #81's
-// map — an id that resolves to neither is unprovable), and a
-// coherent verification lane (checkLanes).
+// unique id, a URL (its own or the shared one, #81's map — an id
+// that resolves to neither is unprovable), and a coherent
+// verification lane (checkLanes).
 func (f engineFile) validateModels(path string) error {
-	attach := f.urlMode()
 	seen := map[string]bool{}
 	for i, m := range f.Models {
 		if m.ID == "" {
@@ -181,7 +156,7 @@ func (f engineFile) validateModels(path string) error {
 			)
 		}
 		seen[m.ID] = true
-		if attach && m.URL == "" && f.URL == "" {
+		if m.URL == "" && f.URL == "" {
 			return fmt.Errorf(
 				"engine config %s: model %q names no url and the config has no shared "+
 					"one — the map needs one or the other (#81)",
@@ -196,9 +171,9 @@ func (f engineFile) validateModels(path string) error {
 	return nil
 }
 
-// urlMode reports attach mode at file level: a shared top-level
-// url or any model naming its own (#81's map). Spawn mode is the
-// complement, and checkModes refuses the mixes.
+// urlMode reports the map at file level: a shared top-level url or
+// any model naming its own (#81's map). checkModes refuses a config
+// with neither.
 func (f engineFile) urlMode() bool {
 	if f.URL != "" {
 		return true
@@ -211,57 +186,28 @@ func (f engineFile) urlMode() bool {
 	return false
 }
 
-// checkLanes refuses the verification lanes' mix-ups (#43): spawn
-// mode anchors its shards at the weights path; the external-engine
-// lane hashes a local source file in place of a manifest-URL
-// download. A source beside a path is the mix-up — the real fetch
-// would be silently ignored. Spawn mode's neither-nor still refuses
-// here: with no base and no source the verifier would fetch every
-// pass into whatever the empty destination resolves to, so the
-// refusal is loud at startup. URL mode's neither-nor is attach mode
-// (the engine holds the weights) and boots; its models verify at the
-// declared rung (#84), never fetched.
-//
-// The container lane (#89) is attach mode's hash rung, and its
-// company rules are the same fail-loud shape: a container in spawn
-// mode is the guild-built engine loading a member-declared
-// directory — refused; a container beside a source is two weights
-// lanes on one model — refused; a container without a path has
-// nothing to hash — refused; and a format outside the catalog's
-// three is a typo the catalog would refuse later, so it is refused
-// here where the operator's eye still is.
+// checkLanes checks the container lane (#89), attach mode's hash
+// rung: a container without a path has nothing to hash — refused;
+// a path without a container names weights nothing reads — refused
+// (the declared rung is the honest shape for a model the beadle
+// holds nothing for); and a format outside the catalog's three is
+// a typo the catalog would refuse later, so it is refused here
+// where the operator's eye still is. Plain attach (neither) is the
+// declared rung (#84): the engine holds the weights, the catalog's
+// word is the whole claim, and the guildhall's policy floor
+// decides whether it routes.
 func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
-	if m.Source != "" && m.Path != "" {
+	if m.Container == "" && m.Path != "" {
 		return fmt.Errorf(
-			"engine config %s: model %q names source %q beside a weights path — the "+
-				"local source stub is the external-engine lane's; spawn mode fetches "+
-				"from the manifest url",
+			"engine config %s: model %q names path %q without a container — a bare "+
+				"path hashes nothing; declare the container the engine loads (#89) or "+
+				"drop the path",
 			path,
 			m.ID,
-			m.Source,
+			m.Path,
 		)
 	}
 	if m.Container != "" {
-		if !f.urlMode() {
-			return fmt.Errorf(
-				"engine config %s: model %q names container %q in spawn mode — the "+
-					"container lane is attach mode's; spawn mode loads what the manifest's "+
-					"files name",
-				path,
-				m.ID,
-				m.Container,
-			)
-		}
-		if m.Source != "" {
-			return fmt.Errorf(
-				"engine config %s: model %q names container %q beside source %q — one "+
-					"weights lane per model",
-				path,
-				m.ID,
-				m.Container,
-				m.Source,
-			)
-		}
 		if m.Path == "" {
 			return fmt.Errorf(
 				"engine config %s: model %q names container %q without a path — name "+
@@ -285,43 +231,21 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 			)
 		}
 	}
-	if m.Source == "" && m.Path == "" {
-		if !f.urlMode() {
-			return fmt.Errorf(
-				"engine config %s: model %q names neither path nor source — there is "+
-					"nothing on disk to verify against",
-				path,
-				m.ID,
-			)
-		}
-		// Attach mode: the engine holds the weights, so no local
-		// artifact exists. Nothing is fetched or hashed for such a
-		// model — the catalog's word is the whole claim, the model
-		// advertises at the declared rung (#84), and the guildhall's
-		// policy floor decides whether it routes.
-	}
 	return nil
 }
 
 // modelLocations translates the engine config's model list into
-// the verifier's on-disk locations (#43): the weights path anchors
-// the shard directory (spawn mode), the local source stands in for
-// the manifest URL (the external-engine lane — the mock serves no
-// weights, so dev hashes a real local file instead), a path-less
-// model in URL mode is attached — the engine holds the weights, the
-// verifier holds nothing — and an attached model that names a
+// the verifier's on-disk locations: an attached model that names a
 // container (#89) points at the directory the container lies in,
-// hashed in place for the hash rung. Attached reads the map
-// (#81): the model's own url makes it attached as surely as the
-// shared one.
+// hashed in place for the hash rung; a path-less model is the
+// declared rung — the engine holds the weights, the verifier holds
+// nothing.
 func modelLocations(f engineFile) []verify.ModelLoc {
 	locs := make([]verify.ModelLoc, 0, len(f.Models))
 	for _, m := range f.Models {
 		locs = append(locs, verify.ModelLoc{
 			ID:        m.ID,
 			Base:      m.Path,
-			Source:    m.Source,
-			Attached:  f.urlMode() && m.Path == "" && m.Source == "",
 			Container: m.Container,
 		})
 	}
@@ -335,8 +259,7 @@ func modelLocations(f engineFile) []verify.ModelLoc {
 // happened).
 func (f engineFile) validateLocalFirst(path string) error {
 	switch {
-	case f.ProbeIntervalS < 0 || f.ReloadIntervalS < 0 || f.PauseDrainS < 0 ||
-		f.ProbeFloorMS < 0:
+	case f.ProbeIntervalS < 0 || f.PauseDrainS < 0 || f.ProbeFloorMS < 0:
 		return fmt.Errorf(
 			"engine config %s: local-first timings must be zero (default) or positive",
 			path,
@@ -367,26 +290,19 @@ func (f engineFile) validateLocalFirst(path string) error {
 }
 
 // verifierConfig translates the engine config into the verifier's
-// tuning (#43): the pinned key, the pinned build, the models' on-disk
-// locations, and the attach flag — urlMode, the same map-aware
-// definition the supervisor and the config layer use. One definition
-// of attach mode answers for the whole daemon: engine_build_min
-// floors guild-built nodes only (#83), and the never-fetch rule
-// covers every attached shape (#89) — a shared url and a per-model
-// url map alike. runDaemon and the wiring test build the store
-// through this one constructor, so the wiring the test pins is the
-// wiring production runs.
+// tuning (#43): the pinned key and the models' on-disk locations.
+// runDaemon and the wiring test build the store through this one
+// constructor, so the wiring the test pins is the wiring production
+// runs.
 func verifierConfig(
 	f engineFile,
 	keyPath string,
 	log *slog.Logger,
 ) verify.Config {
 	return verify.Config{
-		KeyPath:  keyPath,
-		Build:    verify.ParseEngineBuild(f.Identity),
-		Attached: f.urlMode(),
-		Models:   modelLocations(f),
-		Log:      log,
+		KeyPath: keyPath,
+		Models:  modelLocations(f),
+		Log:     log,
 	}
 }
 

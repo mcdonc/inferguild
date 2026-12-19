@@ -27,10 +27,12 @@ a model `/v1/models` advertises and nobody can answer.
 ## Hashes and sizes
 
 The `sha256` and `bytes` values come from the source repos' LFS
-metadata, which stores the sha256 of the exact object bytes. The
-first real download re-proves them: the beadle hashes every weight
-against the manifest before load (#43) and refuses a mismatch. Single
-file per model; no shards.
+metadata, which stores the sha256 of the exact object bytes. They
+are the content-addressing core: the entry's gguf artifact set
+(#89) names the same file (no url — attach mode never fetches), and
+a member declaring the container gets it hashed in place — one
+mismatched byte refuses the model. Single file per model; no
+shards.
 
 ## Sources
 
@@ -40,16 +42,17 @@ file per model; no shards.
 - `bartowski/Meta-Llama-3.1-8B-Instruct-GGUF`,
   `bartowski/Qwen2.5-14B-Instruct-GGUF` — the standard quant mirrors.
 
-The urls are external mirrors, per the phase-0 rule that the
-guildhall serves no weights. A dead url is a dead model: before
-blessing a new entry, fetch it once and hash it.
+The urls are external mirrors, recorded for the member's
+convenience — the guildhall serves no weights, and attach mode
+never fetches. Before blessing a new entry, fetch it once and hash
+it: the recorded sha256 is what members' declared containers are
+held to.
 
 ## Prices and bands
 
 Prices are the founder's assembly (DESIGN: catalog changes are assembly
 actions): integer groats per 1,000 tokens, the out half at twice the
-in half. `engine_build_min` is the pin's build number
-(`engines/version.json`); a model never floors below it.
+in half.
 
 Tier floors follow #61's shape. The bands stay the tier table's
 generous defaults for now. The serving machine's self-benchmark has

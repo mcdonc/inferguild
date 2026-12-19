@@ -55,14 +55,12 @@ const (
 	MemoryModelUnified  = "unified"
 )
 
-// Engine modes (§3 capacity.engine.mode). Guild-built is spawn
-// mode: the beadle spawned the guild's pinned llama.cpp bundle and
-// hash-verified the weights (#43) — the only shape engine_build_min
-// speaks about (#83). Attached is URL mode: the member's own engine,
-// already running (#79); its identity is reported, not installed.
+// Engine mode (§3 capacity.engine.mode). Attach-only (#110): every
+// beadle meters an engine the member runs — its identity is
+// reported, not installed. The value stays on the wire so a frame
+// always names what it advertises.
 const (
-	EngineModeGuildBuilt = "guild-built"
-	EngineModeAttached   = "attached"
+	EngineModeAttached = "attached"
 )
 
 // Assurance levels (§3 models[].assurance) — #79's trust ladder, one
@@ -271,25 +269,25 @@ type Capacity struct {
 // config label, the version the engine's own answer to /version
 // where it offers one, the config's word where it does not. A frame
 // without the engine object (a beadle that predates the field, per
-// the N−1 rule) decodes to the zero EngineReport, whose EffectiveMode
-// reads as guild-built: every beadle before attach mode was one.
+// the N−1 rule) decodes to the zero EngineReport, whose
+// EffectiveMode still reads attached: attach-only (#110), there is
+// no other kind.
 type EngineReport struct {
 	// e.g. "llama.cpp", "vllm", "radiance"
 	Family  string `json:"family,omitempty"`
 	Version string `json:"version,omitempty"` // e.g. "b1234", "0.8.5"
-	// EngineModeGuildBuilt | EngineModeAttached
-	Mode string `json:"mode,omitempty"`
+	Mode    string `json:"mode,omitempty"`    // EngineModeAttached
 }
 
 // EffectiveMode returns the mode a consumer should assume: the
-// wire's absent (the zero value after decode — a beadle that predates
-// the field, per the N−1 rule) reads as guild-built. Compare against
-// this, never against Mode == EngineModeGuildBuilt, which
-// misclassifies absent frames — the same shape as GPUReport's
-// EffectiveMemoryModel.
+// wire's absent (the zero value after decode — a beadle that
+// predates the field, per the N−1 rule) reads attached, the only
+// mode there is. Compare against this, never against
+// Mode == EngineModeAttached, which misclassifies absent frames —
+// the same shape as GPUReport's EffectiveMemoryModel.
 func (e EngineReport) EffectiveMode() string {
 	if e.Mode == "" {
-		return EngineModeGuildBuilt
+		return EngineModeAttached
 	}
 	return e.Mode
 }

@@ -1,10 +1,10 @@
-# The beadle NixOS module (issue #76): declarative install and
-# configuration of the beadle — the node agent that dials the
-# guildhall, supervises the engine, and serves the member's idle GPU
-# hours. The NixOS expression of the same outcome as the install
-# script's unit (#72): a dedicated unprivileged system user, the
-# hardened unit, serving from boot. No install script, no
-# hand-edited unit.
+# The beadle NixOS module (issue #76, attach-only since #110):
+# declarative install and configuration of the beadle — the node
+# agent that dials the guildhall, meters the member's engine, and
+# serves the member's idle GPU hours. The NixOS expression of the
+# same outcome as the install script's unit (#72): a dedicated
+# unprivileged system user, the hardened unit, serving from boot. No
+# install script, no hand-edited unit.
 #
 # A minimal deployment:
 #
@@ -12,24 +12,21 @@
 #     enable = true;
 #     guildhallUrl = "https://guild.example.com";
 #     catalogKeyFile = "/etc/inferguild/guild.pub";
-#     backend = "vulkan";
+#     engineUrl = "http://127.0.0.1:8000";
 #     models = [
-#       {
-#         id = "qwen3-8b-q4";
-#         path = "/var/lib/inferguild/models/qwen3-8b-q4";
-#         port = 8081;
-#       }
+#       { id = "qwen3-8b-q4"; }
+#       { id = "llama-3.3-70b"; url = "http://127.0.0.1:8001"; }
 #     ];
 #   };
 #
 # The module renders the beadle's engine config from the options
-# into a store file — nothing under /etc to hand-edit. The engine
-# comes from the Nix closure too: nix/engines.nix's pinned llama.cpp
-# derivation for the chosen backend, selected by `backend`. On NixOS
-# the store supplies the loader and the CUDA runtime, so the
-# checksummed release-channel archives (#54) and their hermetic
-# wrapper (#64) have no role here — that machinery is for member
-# machines without a Nix store.
+# into a store file — nothing under /etc to hand-edit. Attach-only
+# (#110): the beadle meters an engine the member runs; the module
+# never spawns one, so there is no engine derivation in this module
+# and no backend to choose. A model that names a container (#89)
+# points at the directory the container lies in — hashed in place
+# for the hash rung; keep such directories outside /home (the unit
+# hides it).
 #
 # Identity works both ways (#20). The default is the linking device
 # flow: the beadle dials unlinked, prints the approval link into the
@@ -54,34 +51,9 @@
 let
   cfg = config.services.beadle;
 
-  # The pinned engine matrix (issue #19), built through the
-  # consumer's nixpkgs. Forcing `engines.engines.${cfg.backend}`
-  # pulls the chosen llama.cpp derivation into the system closure;
-  # the pin's build number renders the identity.
-  engines = import ./engines.nix { inherit pkgs lib; };
-
-  # The engine derivation for the chosen backend. Overridable per
-  # option; cuda12 needs the consumer's allowUnfree (the toolkit is
-  # the only unfree software the matrix evaluates).
-  engine =
-    if cfg.enginePackage != null
-    then cfg.enginePackage
-    else engines.engines.${cfg.backend};
-
-  # hello.daemon.engine's value — the family the club records and
-  # the build number engine_build_min floors guild-built nodes at
-  # (#83). The pin is the honest stamp for the derivation the flake
-  # ships; an overridden enginePackage sets engineIdentity too.
-  engineIdentity =
-    if cfg.engineIdentity != null
-    then cfg.engineIdentity
-    else "llama.cpp b${toString engines.pin.buildNumber}";
-
   # Quote a systemd ExecStart argument when it holds anything outside
-  # the unambiguous set. ExecStart is argv, not a shell line, but
-  # specifier expansion applies inside quotes too (%X specifiers and
-  # ${VAR}), so % and $ are doubled along with escaping backslash and
-  # double quote.
+  # the unambiguous set. ExecStart is argv, not a shell line;
+  # escapeExecArg quotes an argument only when the value needs it.
   escapeExecArg =
     s:
     if builtins.match "[[:alnum:]@:_.+/:=-]*" s != null then s
@@ -108,27 +80,13 @@ let
     in
     "${scheme}://${builtins.head hostPath}${prefix}/node";
 
-  # The models dir lives inside the state dir by default; an
-  # override outside it needs its own writable path (systemd
-  # ProtectSystem=strict makes everything else read-only, and the
-  # verifier fetches weight shards beside the configured path —
-  # writes there are the beadle's own).
-  modelsDir = toString cfg.modelsDir;
-  modelsDirOutside = !lib.hasPrefix (toString cfg.stateDir + "/") modelsDir;
-
   # The node token (#20): manual mode is both flags or neither —
   # the pairing is the paste path; nulls mean the device flow.
   manualMode = cfg.nodeId != null && cfg.tokenFile != null;
 
   # The beadle's whole configuration is its flag line and the
   # rendered engine config — the module builds both from the options
-  # above. systemd ExecStart is argv, not a shell line;
-  # escapeExecArg quotes an argument only when the value needs it.
-  # Manual mode never passes -state: the beadle refuses the manual
-  # pair and -state together (resolveIdentity's two modes), so the
-  # state dir enters as the control socket's home alone — pause and
-  # status keep working, and node.json is simply not a thing this
-  # mode owns.
+  # above.
   args = lib.concatStringsSep " \\\n    " (
     [
       "-guildhall ${escapeExecArg nodeUrl}"
@@ -145,76 +103,34 @@ let
     ]
   );
 
-  # The beadle refuses duplicate ids, unusable ports, and paths
-  # outside the models home at boot; the module asserts them here,
-  # so a broken config fails the switch, not the first dial.
+  # The beadle refuses duplicate ids at boot; the module asserts
+  # them here, so a broken config fails the switch, not the first
+  # dial.
   allModelsUnique =
     let ids = map (m: m.id) cfg.models;
     in lib.length ids == lib.length (lib.unique ids);
 
-  allPortsUsable = lib.all
-    (m: m.port >= 1 && m.port <= 65535)
-    cfg.models
-  && allUniqueBy (m: m.port) cfg.models;
-
-  allUniqueBy = f: list:
-    let keys = map f list;
-    in lib.length keys == lib.length (lib.unique keys);
-
-  allPathsInside = lib.all
-    (m:
-      lib.hasPrefix (modelsDir + "/") (toString m.path)
-      && !lib.hasInfix "/.." (toString m.path))
-    cfg.models;
-
-  # The RAM-only discipline (#23): the beadle refuses the engine's
-  # known disk-writing switches wherever an operator could add them
-  # — the model args are the one place this module writes into the
-  # command line. Bare and =value forms both count (builtins.match is
-  # a full-string ERE, so .* is what lets the =value spelling
-  # through), like the binary's own refusal — the list must move
-  # with internal/engine/config.go's diskWriteFlags.
-  noDiskWriteArgs = lib.all
-    (a:
-      builtins.match "--log-file.*" a == null
-      && builtins.match "--slot-save-path.*" a == null)
-    (lib.concatMap (m: m.args) cfg.models);
-
-  # ProtectHome=true hides /home and /root wholesale, and
-  # ReadWritePaths cannot undo it — any of the unit's paths living
-  # there passes eval and fails at boot. Paths are dirs and files
-  # alike; optional ones are checked when set.
-  underProtectedHome = p:
-    let s = toString p;
-    in lib.hasPrefix "/home/" s || s == "/home"
-      || lib.hasPrefix "/root/" s || s == "/root";
-
-  noPathUnderProtectedHome =
-    !underProtectedHome cfg.stateDir
-    && !underProtectedHome cfg.modelsDir
-    && !(cfg.tokenFile != null && underProtectedHome cfg.tokenFile)
-    && !(cfg.catalogKeyFile != null && underProtectedHome cfg.catalogKeyFile);
-
   # The engine config, rendered from the options into the store —
-  # the file the install script would have written to
-  # $STATE_DIR/engine.json, only now a store path the unit reads and
-  # the next switch replaces. Spawn mode is the shape: the pinned
-  # llama-server's absolute store path is the command, and each
-  # model's weights dir anchors the verifier's shard cache.
-  engineConfig = pkgs.writeText "beadle-engine.json" (builtins.toJSON {
-    identity = engineIdentity;
-    command = [ "${engine}/bin/llama-server" ];
+  # the file the installer would have written to
+  # $STATE_DIR/engine.json, only now a store path the unit reads.
+  # Attach mode is the shape (#110): the engine's URL, the identity
+  # label, and the model map — ids with their own url or the shared
+  # one, and the optional container declaration (#89).
+  engineConfig = pkgs.writeText "beadle-engine.json" (builtins.toJSON ({
+    identity = cfg.engineIdentity;
+    parallel = cfg.parallel;
     models = map
-      (m: {
-        inherit (m) id port parallel args;
-        path = toString m.path;
-      })
+      (m:
+        { inherit (m) id; }
+          // (if m.url != null then { inherit (m) url; } else { })
+          // (if m.container != null then { inherit (m) container; } else { })
+          // (if m.path != null then { inherit (m) path; } else { }))
       cfg.models;
-  });
+  } // (if cfg.engineUrl != null then { url = cfg.engineUrl; } else { })));
 in
 {
   options.services.beadle = {
-    enable = lib.mkEnableOption "the beadle — inferguild's node agent: it dials the guildhall, supervises the pinned engine, and serves idle GPU hours to the guild";
+    enable = lib.mkEnableOption "the beadle — inferguild's node agent: it dials the guildhall, meters the member's engine, and serves idle GPU hours to the guild";
 
     package = lib.mkOption {
       type = lib.types.package;
@@ -234,7 +150,8 @@ in
         The guildhall's base URL (`http://` or `https://` — the same
         base `beadle status -guildhall` takes). The module derives
         the `/node` websocket URL from it: http upgrades to ws,
-        https to wss. Required when the service is enabled.
+        https to wss. A reverse-proxy path prefix survives. Required
+        when the service is enabled.
       '';
     };
 
@@ -243,10 +160,9 @@ in
       default = "/var/lib/inferguild";
       description = ''
         The beadle's state directory: node.json holds the granted
-        identity (0600, written by the device flow), beadle.sock is
-        the control socket (`beadle pause`, `beadle status`), and
-        models/ — the default modelsDir — sits inside it. Created
-        and owned by the service user.
+        identity (0600, written by the device flow) and beadle.sock
+        is the control socket (`beadle pause`, `beadle status`).
+        Created and owned by the service user.
       '';
     };
 
@@ -294,63 +210,46 @@ in
       description = ''
         The guild catalog key's public half (PKCS#8/PKIX PEM) — the
         key the beadle pins to verify every catalog and challenge
-        before a model may load, advertise, or serve (#43, §4). The
-        install script fetches it from the guildhall and pins it;
+        before a model may advertise or serve (#43, §4). The install
+        script fetches it from the guildhall and pins it;
         declaratively the founder distributes it out-of-band (a
         store path, a provisioned file). Required when the service
         is enabled: without it the beadle refuses to boot.
       '';
     };
 
-    backend = lib.mkOption {
-      type = lib.types.enum [ "cpu" "vulkan" "cuda12" ];
-      default = "cpu";
-      description = ''
-        The pinned engine build (nix/engines.nix's llama.cpp
-        matrix) the beadle execs. cpu is the portable floor. vulkan
-        is for vendor-neutral GPUs; the member machine supplies the
-        driver's ICD. cuda12 is for NVIDIA, with the CUDA runtime
-        inside the closure. Evaluating cuda12 requires
-        `nixpkgs.config.allowUnfree` (the CUDA toolkit); it is the
-        only backend that does.
-      '';
-    };
-
-    enginePackage = lib.mkOption {
-      type = lib.types.nullOr lib.types.package;
+    engineUrl = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
       default = null;
       description = ''
-        The engine derivation the beadle execs, overriding the
-        `backend` selection. Set engineIdentity alongside it: the
-        default identity stamps nix/engines.nix's pinned build
-        number, and a different engine must not wear the pin's
-        number.
+        The member engine's base URL (http:// or https://) — the
+        OpenAI-compatible server the beadle meters (llama-server,
+        vLLM, Radiance, Ollama, oMLX, llama-swap). The model map's
+        default (#81): a model that names no url of its own resolves
+        to it. Required unless every model names its own url.
       '';
     };
 
     engineIdentity = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
+      type = lib.types.str;
+      default = "attached";
       description = ''
-        The engine identity string (`hello.daemon.engine`,
-        `llama.cpp b13368` by default — family plus build number).
-        Override when enginePackage is not the flake's pinned
-        build: the build number in the identity is what
-        engine_build_min floors guild-built models at.
+        The engine identity string hello.daemon.engine carries —
+        family plus optional version ("llama.cpp b4321", "vllm
+        0.8.5"). The family is the label's first field; the version
+        is only a fallback, the advertisement prefers the engine's
+        own answer to /version. A one-word label keeps the wire's
+        version empty.
       '';
     };
 
-    modelsDir = lib.mkOption {
-      type = lib.types.path;
-      default = cfg.stateDir + "/models";
-      defaultText = lib.literalExpression "''${config.services.beadle.stateDir}/models";
+    parallel = lib.mkOption {
+      type = lib.types.int;
+      default = 1;
       description = ''
-        The weights home: every configured model's path lives under
-        it (asserted), the unit creates it, and — together with the
-        state dir — it is the only place on disk the beadle may
-        write. The verifier fetches each model's shards beside its
-        path, hash-checked against the signed catalog, so the
-        directory must stay writable.
+        The engine-level concurrency (#82): the slots_free every
+        model advertises when the engine speaks no /slots. One, the
+        honest default, never zero.
       '';
     };
 
@@ -361,48 +260,44 @@ in
             type = lib.types.nonEmptyStr;
             description = "The model id as the catalog names it (capacity models[].id).";
           };
+          url = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            description = ''
+              This model's own engine base URL — one process per
+              model (the vLLM shape). Empty resolves to the shared
+              engineUrl (#81's map).
+            '';
+          };
+          container = lib.mkOption {
+            type = lib.types.nullOr lib.types.str;
+            default = null;
+            description = ''
+              The catalog container format the engine loads — gguf,
+              rad, or safetensors (#89). Declaring one raises the
+              model's assurance rung: the beadle hashes the signed
+              set in place, and the ad claims hash-verified instead
+              of declared. Empty keeps the declared rung.
+            '';
+          };
           path = lib.mkOption {
-            type = lib.types.path;
+            type = lib.types.nullOr lib.types.path;
+            default = null;
             description = ''
-              The weights directory under modelsDir. The verified
-              shard the catalog's artifact set names is what the
-              engine loads — the verifier fetches and hashes it
-              beside this path, never loading it blind.
-            '';
-          };
-          port = lib.mkOption {
-            type = lib.types.port;
-            description = ''
-              The child's 127.0.0.1 listen port. One per model —
-              one process serves one model, and ports are identity
-              in spawn mode.
-            '';
-          };
-          parallel = lib.mkOption {
-            type = lib.types.int;
-            default = 1;
-            description = "The child's --parallel (its /slots size and the slots_free fallback).";
-          };
-          args = lib.mkOption {
-            type = lib.types.listOf lib.types.str;
-            default = [ ];
-            description = ''
-              Extra engine flags for this model's command line
-              (context size and the like). The engine's known
-              disk-writing switches (`--log-file`,
-              `--slot-save-path`) are refused here and by the
-              beadle's own config load — the RAM-only discipline
-              (#23) has no on-disk exception to hand out.
+              The directory the declared container lies in (an HF
+              snapshot directory, say) — required when container is
+              set, meaningless without it. Keep it outside /home:
+              the unit hides that tree. Readable is enough — nothing
+              here is ever written.
             '';
           };
         };
       });
       default = [ ];
       description = ''
-        The models this node serves — spawn mode, one llama-server
-        child per entry. The empty list is the fresh install's
-        shape: the node links and advertises nothing until models
-        are configured.
+        The models this node serves — the URL map's ids (#81). The
+        empty list is the fresh install's shape: the node links and
+        advertises nothing until models are configured.
       '';
     };
   };
@@ -426,28 +321,24 @@ in
         message = ''services.beadle: nodeId and tokenFile name the pair — set both (manual paste, #20) or neither (the linking device flow).'';
       }
       {
+        assertion = cfg.engineUrl != null || lib.all (m: m.url != null) cfg.models;
+        message = ''services.beadle: engineUrl is required unless every model names its own url — the map (#81) needs one or the other.'';
+      }
+      {
+        assertion = lib.all (m: m.container != null -> m.path != null) cfg.models;
+        message = ''services.beadle: a model naming a container needs the directory it lies in — there is nothing to hash otherwise (#89).'';
+      }
+      {
+        assertion = lib.all (m: m.path != null -> m.container != null) cfg.models;
+        message = ''services.beadle: a model naming a path needs the container it declares — a bare path hashes nothing, and the beadle refuses the half declaration at boot (#89).'';
+      }
+      {
         assertion = allModelsUnique;
         message = "services.beadle: model ids must be unique — one entry per id (the beadle refuses duplicates at boot).";
       }
       {
-        assertion = allPortsUsable;
-        message = "services.beadle: each model needs its own port in 1–65535 — ports are identity in spawn mode, and two models on one port crash-loop the second child.";
-      }
-      {
-        assertion = allPathsInside;
-        message = ''services.beadle: every model's path must live under modelsDir (${modelsDir}) — it is the writable weights home; ProtectSystem=strict leaves everything else read-only.'';
-      }
-      {
-        assertion = noPathUnderProtectedHome;
-        message = "services.beadle: stateDir, modelsDir, tokenFile, and catalogKeyFile must not live under /home or /root — ProtectHome=true hides both from the unit, and ReadWritePaths cannot undo that; pick locations outside them.";
-      }
-      {
-        assertion = noDiskWriteArgs;
-        message = "services.beadle: model args refuse the engine's disk-writing switches (--log-file, --slot-save-path) — the RAM-only discipline (#23).";
-      }
-      {
-        assertion = cfg.enginePackage != null -> cfg.engineIdentity != null;
-        message = "services.beadle: enginePackage requires engineIdentity — the default identity stamps nix/engines.nix's pinned build number, and a foreign engine must not wear it: engine_build_min floors models on that number (#83).";
+        assertion = cfg.stateDir != null && !lib.hasPrefix "/home" (toString cfg.stateDir);
+        message = "services.beadle: stateDir must not live under /home — ProtectHome=true hides that tree from the unit; pick a location outside it.";
       }
     ];
 
@@ -458,9 +349,9 @@ in
       # ownership on a shifted uid. 983 sits below the human range
       # beside the guildhall's 982; change both together.
       uid = 983;
-      # The install script's --home-dir STATE_DIR (#72): the
-      # engine's shader caches and any $HOME lookups land in the
-      # one writable place, not in an unwritable NixOS default.
+      # The install script's --home-dir STATE_DIR (#72): any $HOME
+      # lookup lands in the one writable place, not in an unwritable
+      # NixOS default.
       home = cfg.stateDir;
       description = "inferguild beadle service user";
     };
@@ -475,26 +366,16 @@ in
       wants = [ "network-online.target" ];
 
       # State the beadle expects but never creates: the state dir
-      # (node.json, beadle.sock), the models home, and each
-      # configured model's weights directory — the verifier fetches
-      # shards INTO the model's path, and a missing directory fails
-      # the first fetch ENOENT (nothing on the verify path does
-      # MkdirAll). All of it must exist writable for the service
-      # user before the first dial. The seeding runs as root
-      # (install -o/-g), and NixOS's preStart attr renders WITHOUT
-      # the root prefix — the "+" on ExecStartPre below is what
-      # defers the privilege drop until after the seeding.
-
+      # (node.json, beadle.sock). The seeding runs as root (install
+      # -o/-g), and NixOS's preStart attr renders WITHOUT the root
+      # prefix — the "+" on ExecStartPre below is what defers the
+      # privilege drop until after the seeding.
       serviceConfig = {
         ExecStartPre = [
           "+${
             pkgs.writeShellScript "beadle-prestart" ''
               set -eu
               install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg (toString cfg.stateDir)}
-              install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg modelsDir}
-              ${lib.concatStringsSep "\n" (map
-                (m: "install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg (toString m.path)}")
-                cfg.models)}
             ''
           }"
         ];
@@ -509,13 +390,13 @@ in
         UMask = "0077";
 
         # The #72 unit's hardening, carried over. PrivateDevices is
-        # deliberately absent: the engine children need the GPU
-        # devices (/dev/nvidia*, /dev/dri, /dev/kfd), and hiding
-        # them would hide the machine's whole reason to join. The
-        # writable footprint is the state dir (models included by
-        # default); everything else is read-only, so the engine
-        # holds weights it fetched under the catalog's hash rule
-        # and nothing else.
+        # deliberately absent: the engine the beadle meters needs
+        # the GPU devices (/dev/nvidia*, /dev/dri, /dev/kfd), and
+        # hiding them would hide the machine's whole reason to join.
+        # The writable footprint is the state dir; everything else
+        # is read-only — the beadle hashes a member-declared
+        # container in place (#89) and writes nothing outside the
+        # state dir.
         NoNewPrivileges = true;
         ProtectSystem = "strict";
         ProtectHome = true;
@@ -536,9 +417,7 @@ in
           "AF_INET6"
           "AF_UNIX"
         ];
-        ReadWritePaths =
-          [ (toString cfg.stateDir) ]
-          ++ lib.optional modelsDirOutside modelsDir;
+        ReadWritePaths = [ (toString cfg.stateDir) ];
       };
     };
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -60,19 +61,27 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 			Catalog:      cat,
 		}
 	})
+	// Every slot states its rung (#110: required everywhere): the
+	// hash-verified slots claim the byte guarantee over their digest
+	// — the gate the attestation test exists for — and m-empty is
+	// the declared shape, listed with nothing hashed.
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseSlots(protocol.NodeStateActive, []protocol.ModelSlot{
-		{ID: "m-bad", SlotsFree: 1, Digest: "sha256:lying"}, // unlisted
+		{ID: "m-bad", SlotsFree: 1, Digest: "sha256:lying",
+			Assurance: protocol.AssuranceHashVerified}, // unlisted
 		{
 			ID:        "m-forg",
 			SlotsFree: 1,
 			Digest:    "sha256:lying",
+			Assurance: protocol.AssuranceHashVerified,
 		}, // listed, foreign bytes
 		{
 			ID:        "m-empty",
 			SlotsFree: 1,
-		}, // listed, no digest claimed
-		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok"}, // the honest slot
+			Assurance: protocol.AssuranceDeclared,
+		}, // listed, nothing hashed
+		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified}, // the honest slot
 	})
 	waitActive(t, h, "n_a")
 
@@ -88,7 +97,7 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 	// Every refused shape: no dispatch, the client sees the honest
 	// model_not_found — the truth is in the guildhall's log, not the
 	// client's error.
-	for _, model := range []string{"m-bad", "m-forg", "m-empty"} {
+	for _, model := range []string{"m-bad", "m-forg"} {
 		resp := postChat(t, srv, chatBody(model, "hi", true))
 		if resp.StatusCode != http.StatusNotFound {
 			t.Fatalf(
@@ -105,6 +114,27 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 		}
 	}
 
+	// The declared slot routes at its rung (#110): listed, no digest
+	// claimed, no bytes attested — the catalog lists it, the default
+	// price meters it.
+	respEmpty := postChat(t, srv, chatBody("m-empty", "hi", true))
+	if respEmpty.StatusCode != 200 {
+		t.Fatalf(
+			"declared listed model: status %d, want 200",
+			respEmpty.StatusCode,
+		)
+	}
+	if _, err := io.Copy(io.Discard, respEmpty.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	var declaredJob string
+	select {
+	case j := <-jobs:
+		declaredJob = j.Job
+	case <-time.After(2 * time.Second):
+		t.Fatal("the declared listed model never saw a job.start")
+	}
+
 	// The cataloged model on the same node: routes normally.
 	resp2 := postChat(t, srv, chatBody("m-ok", "hi", true))
 	if resp2.StatusCode != 200 {
@@ -113,12 +143,24 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 	if _, err := io.Copy(io.Discard, resp2.Body); err != nil {
 		t.Fatalf("drain SSE: %v", err)
 	}
+	var okJob string
 	select {
 	case job := <-jobs:
+		okJob = job.Job
 		row := waitMetered(t, led, job.Job)
 		want := groatsInOut(row.Prompt, row.Output, 1, 2)
-		es := waitEntries(t, led, 1)
-		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-ok", want)
+		es := waitEntries(t, led, 2)
+		// Two dispatches landed: the declared one (the default rate)
+		// and the cataloged one (its manifest price). Entries are
+		// journal order; the assertions pick by model.
+		byJob := map[string]ledger.Entry{}
+		for _, e := range es {
+			byJob[e.Job] = e
+		}
+		wantSpendEntry(
+			t, byJob[declaredJob], "dev", "op", declaredJob, "n_a", "m-empty", 1,
+		)
+		wantSpendEntry(t, byJob[okJob], "dev", "op", okJob, "n_a", "m-ok", want)
 	case <-time.After(2 * time.Second):
 		t.Fatal("the cataloged model never saw the job.start")
 	}

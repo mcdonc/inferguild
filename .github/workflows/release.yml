@@ -1,0 +1,139 @@
+# The release workflow (attach-only, #110): the guild distributes one
+# artifact class — the beadle — for the platforms it serves. There
+# is no engine matrix to build, verify, or sign: every beadle meters
+# an engine the member runs (docs/ENGINES.md's attach chapter), so
+# the release set is beadles, one SHA256SUMS, and the guild key's
+# signature over it.
+#
+# Triggers: nightly (a fresh set always exists), version tags, and
+# manual dispatch. The mock lane re-runs here — a signing commit
+# never leans on an earlier run's verdict (issue #57's gate, kept
+# for the protocol half the mock lane pins).
+name: release
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Nightly at 03:17 UTC — off the top of the hour, off the top of
+    # the night, less contention for shared runner capacity.
+    - cron: '17 3 * * *'
+  push:
+    tags:
+      - 'beadle-v*'
+
+# Read-only by default; the release job grants itself contents:write.
+# A workflow-level write grant would hand it to every job too.
+permissions:
+  contents: read
+
+# A nightly and a dispatch can overlap; queue them instead of racing
+# the release upload (--clobber makes a concurrent pair genuinely
+# racy, not just slow).
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The mock lane at the commit the release signs (issue #57's gate,
+  # attach-only reshaped): the protocol half the mock pins — dial,
+  # advertisement, metering — must be green on exactly the commit
+  # being signed.
+  mock-lane:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+
+      - name: Install devenv
+        shell: bash
+        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
+
+      - name: Run the mock lane (dial → chat → meter, pinned)
+        run: devenv shell -- mock-lane
+
+  release:
+    needs: [mock-lane]
+    permissions:
+      contents: write # attaches artifacts to a release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      # The Go toolchain is nix-provisioned (the flake's .#go output)
+      # — no host toolchain, the same pinned nixpkgs the dev loop
+      # uses.
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      # The beadle binaries the release channel serves (#54): one
+      # tarball per GOOS/GOARCH, member name `beadle`,
+      # version-stamped. Attach-only (#110): there is no engine
+      # archive to stage beside them — the set is beadles, the
+      # version stamp, the public key, and one signed SHA256SUMS.
+      - name: Build the beadle binaries for every served platform
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          go=$(nix build --no-link --print-out-paths .#go --accept-flake-config)/bin/go
+          version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
+          # Normalize the described version to one leading v so the
+          # stamped version, the beadle.version file, and the release
+          # tag all agree. (A beadle-v* tag push is the primary
+          # trigger; actions/checkout's shallow clone leaves describe
+          # at --always there, so the sha shape is the live one — the
+          # normalization covers it and the full-tag shape alike.)
+          version=${version#beadle-}
+          version="v${version#v}"
+          for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            goos=${platform%/*}; goarch=${platform#*/}
+            tmp=$(mktemp -d)
+            CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch "$go" build -trimpath \
+              -ldflags "-X main.version=$version" -o "$tmp/beadle" ./beadle
+            tar czf "release/beadle-$goos-$goarch.tar.gz" -C "$tmp" beadle
+          done
+          printf '%s\n' "$version" > release/beadle.version
+
+      - name: Stage, sign, and verify the artifact set
+        env:
+          ENGINE_SIGNING_KEY: ${{ secrets.ENGINE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp keys/guild-engine-signing.pub release/
+          test "$(ls release/*.tar.gz | wc -l)" -eq 4
+
+          ./scripts/engine-sign.sh release
+          ls -la release/
+
+      - name: Attach the artifact set to the per-version release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(cat release/beadle.version)
+          tag="beadle-$version"
+          echo "release tag: $tag"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --title "beadle $version (attach-only)" \
+              --notes "The guild's beadle agents for every served platform.
+
+          The beadle meters an engine the member runs (attach-only,
+          #110) — no engine bundles ship. SHA256SUMS is signed with
+          the guild's ed25519 key; the trust root is
+          keys/guild-engine-signing.pub in the repository. Verify:
+          \`openssl pkeyutl -verify -pubin -inkey guild-engine-signing.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig\`
+          then \`sha256sum -c SHA256SUMS\`."
+          fi
+          gh release upload "$tag" release/* --clobber
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: beadle-release
+          path: release/
+          retention-days: 90

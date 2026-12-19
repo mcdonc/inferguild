@@ -1,7 +1,8 @@
 // Package release is the guildhall's release channel (issue #54):
-// it serves the signed bundle set CI produced — the beadle binaries
-// per GOOS/GOARCH, the engine bundles per backend, their signed
-// SHA256SUMS, and the beadle.sh installer — at stable URLs.
+// it serves the signed artifact set CI produced — the beadle
+// binaries per GOOS/GOARCH, their signed SHA256SUMS, and the
+// beadle.sh installer — at stable URLs. Attach-only (#110): the set
+// is beadles; no engine bundles exist.
 //
 // The integrity rule is boot-time and total: Open verifies the whole
 // directory before the guildhall serves a byte of it. The signature
@@ -16,10 +17,9 @@
 // hashes before it installs anything; the guildhall's boot check is
 // defense in depth, not the member's trust anchor.)
 //
-// The bundle set itself is CI's product (#19's engines lane stages
-// and signs it; the beadle tarballs are staged beside the engines
-// before signing). This package never signs, never writes: it reads
-// a directory and serves it.
+// The set itself is CI's product (the release workflow builds and
+// signs it). This package never signs, never writes: it reads a
+// directory and serves it.
 package release
 
 import (
@@ -36,7 +36,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -76,14 +75,13 @@ func SafeOrigin(base string) bool {
 
 // The metadata files a release dir may hold beside the signed
 // archives. SHA256SUMS and its signature are the trust core;
-// version.json is the CI engine map (#19), beadle.version the
-// stamped beadle build this set carries, and guild-engine-signing.pub
-// the public half members pin (the installer downloads it; the
-// guildhall proves at boot it is its own key's half).
+// beadle.version is the stamped beadle build this set carries, and
+// guild-engine-signing.pub the public half members pin (the
+// installer downloads it; the guildhall proves at boot it is its
+// own key's half).
 var metadataFiles = map[string]bool{
 	"SHA256SUMS":               true,
 	"SHA256SUMS.sig":           true,
-	"version.json":             true,
 	"beadle.version":           true,
 	"guild-engine-signing.pub": true,
 }
@@ -146,8 +144,8 @@ func Open(cfg Config) (*Channel, error) {
 }
 
 // indexArtifacts builds the served whitelist: the trust trio, every
-// sums-covered archive, and the staged metadata (version.json, the
-// beadle version stamp). checkCoverage has already ruled out
+// sums-covered archive, and the staged metadata (the beadle version
+// stamp). checkCoverage has already ruled out
 // anything else in the dir, so a metadata name that is absent is
 // simply not staged, and anything else is an error.
 func indexArtifacts(
@@ -449,16 +447,15 @@ func checkPinnedPub(dir string, pub ed25519.PublicKey) error {
 }
 
 // Manifest is the advertised bundle set: the current beadle version
-// and engine build with every bundle's stable URL, hash, and size.
-// An update check compares what a beadle runs against this frame —
-// old beadles keep serving (the relay floors dispatch by
-// engine_build_min, PROTOCOL §4); the manifest is how they learn
-// there is a newer bundle to re-run the installer for.
+// with every platform bundle's stable URL, hash, and size. An update
+// check compares what a beadle runs against this frame — the
+// manifest is how a beadle learns there is a newer one to re-run
+// the installer for. Attach-only (#110): the set is beadles; no
+// engine bundles exist to advertise.
 type Manifest struct {
-	Schema  int         `json:"schema"`
-	Beadle  beadleEntry `json:"beadle"`
-	Engines enginesRef  `json:"engines"`
-	Sums    sumsRef     `json:"sums"`
+	Schema int         `json:"schema"`
+	Beadle beadleEntry `json:"beadle"`
+	Sums   sumsRef     `json:"sums"`
 }
 
 type beadleEntry struct {
@@ -466,25 +463,12 @@ type beadleEntry struct {
 	Platforms []bundleRef `json:"platforms"`
 }
 
-type enginesRef struct {
-	Build    int         `json:"build"`
-	LlamaCpp llamaCpp    `json:"llama_cpp"`
-	Backends []bundleRef `json:"backends"`
-}
-
-type llamaCpp struct {
-	Tag    string `json:"tag"`
-	Commit string `json:"commit"`
-}
-
 type bundleRef struct {
-	Backend string `json:"backend,omitempty"`
-	OS      string `json:"os,omitempty"`
-	Arch    string `json:"arch,omitempty"`
-	Build   int    `json:"build,omitempty"`
-	File    string `json:"file"`
-	Sha256  string `json:"sha256"`
-	Bytes   int64  `json:"bytes"`
+	OS     string `json:"os,omitempty"`
+	Arch   string `json:"arch,omitempty"`
+	File   string `json:"file"`
+	Sha256 string `json:"sha256"`
+	Bytes  int64  `json:"bytes"`
 }
 
 type sumsRef struct {
@@ -493,49 +477,24 @@ type sumsRef struct {
 	Key  string `json:"key"`
 }
 
-// versionMap is the slice of CI's engines/version.json (#19) the
-// manifest needs: the pinned llama.cpp identity and the build number
-// that is engine_build_min's anchor.
-type versionMap struct {
-	LlamaCpp struct {
-		Tag    string `json:"tag"`
-		Commit string `json:"commit"`
-		Build  int    `json:"build"`
-	} `json:"llama_cpp"`
-}
-
 // buildManifest derives the advertisement from the verified set:
 // names are parsed back into bundle identities, hashes come straight
 // from the signed sums (already re-verified against the bytes), and
-// the version facts come from CI's staged files.
+// the version fact comes from CI's stamped file.
 func buildManifest(dir string, sums map[string]string) ([]byte, error) {
-	vm, err := readVersionMap(dir)
+	platforms := parseBeadleNames(sums)
+	if len(platforms) == 0 {
+		return nil, fmt.Errorf(
+			"release: no beadle-*.tar.gz staged — the set is beadles (#110)",
+		)
+	}
+	beadleVer, err := readBeadleVersion(dir)
 	if err != nil {
 		return nil, err
 	}
-	platforms := parseBeadleNames(sums)
-	var beadleVer string
-	if len(platforms) > 0 {
-		if beadleVer, err = readBeadleVersion(dir); err != nil {
-			return nil, err
-		}
-	} else if fileExists(filepath.Join(dir, "beadle.version")) {
-		return nil, fmt.Errorf(
-			"release: beadle.version present but no beadle-*.tar.gz staged",
-		)
-	}
-	backends := parseEngineNames(sums)
 	man := Manifest{
 		Schema: 1,
 		Beadle: beadleEntry{Version: beadleVer, Platforms: platforms},
-		Engines: enginesRef{
-			Build: vm.LlamaCpp.Build,
-			LlamaCpp: llamaCpp{
-				Tag:    vm.LlamaCpp.Tag,
-				Commit: vm.LlamaCpp.Commit,
-			},
-			Backends: backends,
-		},
 		Sums: sumsRef{
 			File: "SHA256SUMS",
 			Sig:  "SHA256SUMS.sig",
@@ -543,33 +502,11 @@ func buildManifest(dir string, sums map[string]string) ([]byte, error) {
 		},
 	}
 	sortRefs(man.Beadle.Platforms)
-	sortRefs(man.Engines.Backends)
 	b, err := json.MarshalIndent(man, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("release: manifest: %w", err)
 	}
 	return append(b, '\n'), nil
-}
-
-// readVersionMap loads CI's staged engine version map.
-func readVersionMap(dir string) (versionMap, error) {
-	var vm versionMap
-	raw, err := os.ReadFile(filepath.Join(dir, "version.json"))
-	if err != nil {
-		return vm, fmt.Errorf(
-			"release: no version.json in the release dir (CI stages it): %w",
-			err,
-		)
-	}
-	if err := json.Unmarshal(raw, &vm); err != nil {
-		return vm, fmt.Errorf("release: version.json: %w", err)
-	}
-	if vm.LlamaCpp.Build <= 0 || vm.LlamaCpp.Tag == "" {
-		return vm, fmt.Errorf(
-			"release: version.json carries no llama_cpp build/tag — not a CI-staged map",
-		)
-	}
-	return vm, nil
 }
 
 // readBeadleVersion reads the one-line stamped version of the set's
@@ -612,31 +549,6 @@ func parseBeadleNames(sums map[string]string) []bundleRef {
 			refs,
 			bundleRef{OS: osName, Arch: arch, File: name, Sha256: sums[name]},
 		)
-	}
-	return refs
-}
-
-// parseEngineNames extracts bundle refs from the engine archives:
-// llama-engine-<backend>-b<build>.tar.gz (#19's staged name).
-func parseEngineNames(sums map[string]string) []bundleRef {
-	var refs []bundleRef
-	for name := range sums {
-		rest, ok := strings.CutSuffix(name, ".tar.gz")
-		if !ok || !strings.HasPrefix(rest, "llama-engine-") {
-			continue
-		}
-		spec := strings.TrimPrefix(rest, "llama-engine-")
-		backend, b, ok := strings.Cut(spec, "-b")
-		if !ok || backend == "" {
-			continue
-		}
-		archiveBuild, err := strconv.Atoi(b)
-		if err != nil || archiveBuild <= 0 {
-			continue
-		}
-		refs = append(refs, bundleRef{
-			Backend: backend, Build: archiveBuild, File: name, Sha256: sums[name],
-		})
 	}
 	return refs
 }

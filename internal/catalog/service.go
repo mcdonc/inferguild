@@ -209,23 +209,6 @@ func (s *Service) Advertised(model, digest string) bool {
 	return false
 }
 
-// BuildMin answers the relay's dispatch gate (#46, §4): the model's
-// engine_build_min — the llama.cpp build that first supports its
-// architecture and quant, the floor a node's hello-reported build
-// must meet before the guildhall sends it a job. Live at call time,
-// like Pricing and Advertised. ok is false when the catalog has no
-// entry for the model.
-func (s *Service) BuildMin(model string) (int, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for i := range s.cur.Catalog.Models {
-		if s.cur.Catalog.Models[i].ID == model {
-			return s.cur.Catalog.Models[i].EngineBuildMin, true
-		}
-	}
-	return 0, false
-}
-
 // Floor answers the relay's admission gate (#62): the model's
 // tier's TokSMin — the slow end of the performance class's expected
 // tok/s band, the floor a node's measured decode rate must keep to

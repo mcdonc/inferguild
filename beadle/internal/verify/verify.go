@@ -37,65 +37,38 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// Defaults for the worker's fetches. The timeout bounds one shard
-// download — real shards run tens of GB, so the default is generous
-// (the fetch runs on this package's worker, never on the session's
-// read loop, so a long download wedges nothing); the size limit
-// only stops a lying URL from streaming forever.
-const (
-	DefaultFetchTimeout = 30 * time.Minute
-	FetchLimit          = 128 << 30
-)
-
-// ModelLoc is where one configured model's weights live on this
-// node — the on-disk half of engine.ModelSpec, translated by main:
+// ModelLoc is where one configured model's weights live — the
+// on-disk half of engine.ModelSpec, translated by main. Every model
+// is attached (#110): the engine holds the weights. Two lanes:
 //
-//   - Base (spawn mode) anchors the shard directory: each manifest
-//     file resolves beside it, and the verified first shard is the
-//     file the engine child loads (-m). A config Path naming some
-//     other file is exactly the unverified-local-file hole this
-//     package exists to close, so the child never loads Base itself
-//     — only a manifest-named, hashed shard.
-//   - Source (external-engine lane) names a local file that stands
-//     in for the manifest URL — the mock engine serves no weights,
-//     so the dev lane hands the hasher a real local file instead.
-//     Single-file manifests only: the lane has one file to hash.
-//   - Attached (URL mode) marks a model whose weights live inside
-//     the member's own engine: no local artifact exists, so nothing
-//     is fetched or hashed. The model verifies at the declared rung
-//     (#84): cataloged by the entry gate, advertised with the
-//     catalog's word alone — no digest, no artifact — and routed
-//     only where the guildhall's policy floor allows it. Never a
-//     fetch, whatever the manifest names.
-//   - Container (URL mode with a weights directory, #89) marks the
-//     hash rung for an attached model: the member declares which
-//     catalog container their engine loads ("safetensors", "rad",
-//     "gguf") and Base names the directory it lies in. Every file
-//     the signed set names is hashed in place — never fetched
-//     (the engine already holds the weights; fetched bytes would
-//     vouch for weights it never loaded) — and the model verifies
-//     hash-verified with the set's manifest digest.
+//   - Plain attach: no local artifact exists, so nothing is fetched
+//     or hashed. The model verifies at the declared rung (#84):
+//     cataloged by the entry gate, advertised with the catalog's
+//     word alone — no digest, no artifact — and routed only where
+//     the guildhall's policy floor allows it. Never a fetch,
+//     whatever the manifest names.
+//   - Container (#89): the member declares which catalog container
+//     their engine loads ("safetensors", "rad", "gguf") and Base
+//     names the directory it lies in. Every file the signed set
+//     names is hashed in place — never fetched (the engine already
+//     holds the weights; fetched bytes would vouch for weights it
+//     never loaded) — and the model verifies hash-verified with the
+//     set's manifest digest.
 type ModelLoc struct {
 	ID string
-	// spawn mode: the weights path config names (dir anchor); the container lane:
-	// the directory the declared container's files live in
-	Base   string
-	Source string // external-engine lane: the local file hashed in place
-	// URL mode: the engine holds the weights; nothing local to hash
-	Attached bool
-	// URL mode with a weights directory (#89): the catalog artifact set's format
-	// the engine loads
+	// the container lane: the directory the declared container's
+	// files live in
+	Base string
+	// the catalog artifact set's format the engine loads (#89)
 	Container string
 }
 
@@ -106,34 +79,17 @@ type ModelLoc struct {
 // loudly, not at the first routed job).
 type Config struct {
 	KeyPath string // the guild key's public half, PKIX PEM (required)
-	// the pinned engine's build (hello.daemon.engine's bNNN)
-	Build int
-	// URL mode (#80): the engine is the member's, so engine_build_min — the guild
-	// bundle's fact — floors nothing (#83)
-	Attached bool
-	Models   []ModelLoc // the configured models' on-disk locations
-	// default: HTTPS GET to a temp file, atomic rename, FetchTimeout-bounded
-	Fetch FetchFunc
+	Models  []ModelLoc
 	// default: streaming sha256; injectable so the cache test can count
 	Hash HashFunc
-	// per-shard download bound; default DefaultFetchTimeout
-	FetchTimeout time.Duration
-	Log          *slog.Logger // default: discard (main installs one)
+	Log  *slog.Logger // default: discard (main installs one)
 }
-
-// FetchFunc fetches one manifest file from url to dest. Dest's
-// directory exists; the implementation writes atomically (temp +
-// rename), because a torn download that fails its hash must not
-// leave a plausible-looking file at the real path — the hash
-// refuses it either way, but the next boot should see no file and
-// fetch again, not half a shard.
-type FetchFunc func(url, dest string) error
 
 // HashFunc hashes one file to its sha256 hex digest.
 type HashFunc func(path string) (string, error)
 
 // Store is the verified-catalog state: the trusted manifests, the
-// per-model verification results (digest + loadable artifact), the
+// per-model verification results (digest + assurance rung), the
 // change broadcast the engine supervisor waits on, and the worker
 // that runs each catalog's verification pass. Create with New; feed
 // with SetCatalog (the dial session's catalog.update handler); read
@@ -152,10 +108,9 @@ type Store struct {
 	version int           // the accepted catalog's version; 0: none
 	// the accepted snapshot's signature (same-version detection)
 	signature string
-	verified  map[string]verification // id → digest/artifact/stamps
+	verified  map[string]verification // id → digest/stamps
 
-	fetch FetchFunc
-	hash  HashFunc
+	hash HashFunc
 }
 
 // catalogJob is one accepted snapshot the worker must verify: the
@@ -170,18 +125,16 @@ type catalogJob struct {
 }
 
 // verification is one model's passing result: the ad's digest, the
-// file the engine child loads, the assurance rung the ad claims
-// (#84), and the stamp each verified shard carried — the cache key
-// that keeps re-verification to changed files only. Digest and
-// artifact are empty at the declared rung: the engine holds the
-// weights, and there was nothing to hash or load. The container
-// rung (#89) fills the digest and leaves the artifact empty: the
-// bytes were hashed, but nothing spawns — the engine loads its own
-// weights.
+// assurance rung the ad claims (#84), and the stamp each verified
+// file carried — the cache key that keeps re-verification to
+// changed files only. Digest is empty at the declared rung: the
+// engine holds the weights, and there was nothing to hash. The
+// container rung (#89) fills it: the bytes were hashed in place —
+// the engine loads its own weights.
 type verification struct {
-	digest   string
-	artifact string // manifest files[0]'s hashed path (the child's -m)
-	// the ad's rung: hash-verified here, declared for attached
+	digest string
+	// the ad's rung: hash-verified for a hashed container, declared
+	// for a plain attach
 	assurance string
 	stamps    []fileStamp // parallel to the manifest's files
 }
@@ -221,9 +174,6 @@ func New(cfg Config) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cfg.FetchTimeout <= 0 {
-		cfg.FetchTimeout = DefaultFetchTimeout
-	}
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
@@ -234,11 +184,6 @@ func New(cfg Config) (*Store, error) {
 		waitCh: make(chan struct{}),
 		jobs:   make(chan catalogJob, 16),
 		hash:   cfg.Hash,
-	}
-	if cfg.Fetch == nil {
-		s.fetch = s.fetchHTTPS
-	} else {
-		s.fetch = cfg.Fetch
 	}
 	if s.hash == nil {
 		s.hash = hashFile
@@ -396,16 +341,10 @@ func (s *Store) apply(job catalogJob) {
 }
 
 // check runs one model's full gate against the trusted manifests:
-// the entry exists (every lane — an uncataloged model is never
-// advertised, #79's intersection rule), the build floor does not
-// exceed the pinned engine's build — a guild-built-node leg only
-// (#83): an attached node's engine is the member's, and the floor is
-// the guild bundle's number, so it judges nothing there — and every
-// manifest file hashes clean, in place for a declared container
-// (#89), fetched-then-hashed for the guild-built lane. An error on
-// any leg names the leg, and the model stays unverified — graceful
-// refusal (§4: old engine + new quant = never advertised, never a
-// crash).
+// the entry exists (an uncataloged model is never advertised, #79's
+// intersection rule), and a declared container hashes clean in
+// place (#89). An error names the leg, and the model stays
+// unverified — graceful refusal, never a crash.
 func (s *Store) check(
 	loc ModelLoc,
 	entries map[string]protocol.ModelEntry,
@@ -414,42 +353,23 @@ func (s *Store) check(
 	if !ok {
 		return verification{}, fmt.Errorf("no catalog entry")
 	}
-	if loc.Attached {
-		// The declared rung (#84, #79's ladder): the engine holds the
-		// weights, so there is no artifact to fetch or hash. The
-		// catalog's word is the whole claim — the id is cataloged
-		// (the gate above), the member stands behind what their
-		// engine loaded — and the advertisement says so: no digest,
-		// no artifact, assurance declared. Whether such a model
-		// routes at all is the guildhall's policy floor's call, not
-		// this gate's: the rung exists so a declared-only node can
-		// exist, and the floor is what keeps it out of jobs that
-		// policy refuses it.
-		// The declared rung is answered before the container lane on
-		// purpose: a ModelLoc carrying both would claim the weaker
-		// rung, never a digest over a declaration the config could not
-		// have made (modelLocations only sets Attached when Path is
-		// empty, and the container lane needs a path) — the order
-		// fails safe for a hand-built location that ignores the
-		// constructor.
-		return verification{assurance: protocol.AssuranceDeclared}, nil
-	}
 	if loc.Container != "" {
-		// The hash rung for an attached model that declares its
-		// weights (#89): the set is hashed where it lies, so the ad
-		// claims the byte guarantee over exactly the container the
-		// member named. Attached sets never fetch (verifyContainer's
-		// rule), so the lane runs before files' fetch-or-hash.
+		// The hash rung (#89): the set is hashed where it lies, so
+		// the ad claims the byte guarantee over exactly the container
+		// the member named. Attached sets never fetch (verifyContainer's
+		// rule).
 		return s.verifyContainer(loc, entry)
 	}
-	if !s.cfg.Attached && entry.EngineBuildMin > s.cfg.Build {
-		return verification{}, fmt.Errorf(
-			"build floor %d above the pinned engine's build %d",
-			entry.EngineBuildMin,
-			s.cfg.Build,
-		)
-	}
-	return s.verifyFiles(loc, entry)
+	// The declared rung (#84, #79's ladder): the engine holds the
+	// weights, so there is no artifact to fetch or hash. The
+	// catalog's word is the whole claim — the id is cataloged (the
+	// gate above), the member stands behind what their engine
+	// loaded — and the advertisement says so: no digest, no artifact,
+	// assurance declared. Whether such a model routes at all is the
+	// guildhall's policy floor's call, not this gate's: the rung
+	// exists so a declared-only node can exist, and the floor is
+	// what keeps it out of jobs that policy refuses it.
+	return verification{assurance: protocol.AssuranceDeclared}, nil
 }
 
 // verifyContainer hashes an attached model's declared container set
@@ -556,133 +476,6 @@ func (s *Store) verifyContainer(
 	return v, nil
 }
 
-// verifyFiles resolves, fetches when missing, hashes, and stamps
-// every manifest shard. One mismatched byte refuses the model: the
-// error names the shard and both digests, and no partial result is
-// kept — no partial loads, no "trust the source".
-func (s *Store) verifyFiles(
-	loc ModelLoc,
-	entry protocol.ModelEntry,
-) (verification, error) {
-	if len(entry.Files) == 0 {
-		return verification{}, fmt.Errorf("catalog entry has no files")
-	}
-	if loc.Source != "" && len(entry.Files) > 1 {
-		return verification{}, fmt.Errorf(
-			"local source covers one file, the manifest has %d",
-			len(entry.Files),
-		)
-	}
-
-	var v verification
-	stamps := make([]fileStamp, 0, len(entry.Files))
-	for i, f := range entry.Files {
-		// The manifest names the shard; the name is not trusted for
-		// shape even though the signer signed it — the guild applied
-		// ValidShardName at signing, and this end re-checks: a
-		// separator or a ".." would walk out of the shard directory,
-		// and a record or field separator would make two manifests
-		// hash to the same digest below.
-		if err := catalog.ValidShardName(f.Name); err != nil {
-			return verification{}, fmt.Errorf("shard name %q: %w", f.Name, err)
-		}
-		if !catalog.IsSha256Hex(f.SHA256) {
-			return verification{}, fmt.Errorf(
-				"shard %s: manifest hash is not 64 hex characters",
-				f.Name,
-			)
-		}
-		path := s.resolve(loc, f.Name, i == 0)
-		if err := s.ensure(path, f); err != nil {
-			return verification{}, fmt.Errorf("shard %s: %w", f.Name, err)
-		}
-		stamp, sum, err := s.hashUnchanged(path, f)
-		if err != nil {
-			return verification{}, fmt.Errorf("shard %s: %w", f.Name, err)
-		}
-		if !strings.EqualFold(sum, f.SHA256) {
-			return verification{}, fmt.Errorf(
-				"sha256 %s does not match the manifest's %s — one mismatched byte "+
-					"refuses the model",
-				sum,
-				f.SHA256,
-			)
-		}
-		stamps = append(stamps, stamp)
-	}
-	// The ad's digest is the shared manifest digest — the same
-	// function the guildhall recomputes at its attestation gate
-	// (#44): both sides derive it from the signed manifest's files,
-	// so a match names exactly the bytes the guild signed and this
-	// store hashed. Its canonical domain (name, hash, size per line)
-	// is unambiguous because the name validation above refuses the
-	// separators; the URL is deliberately absent — the artifact's
-	// identity is its bytes, not its transport.
-	digest, ok := catalog.ManifestDigest(&entry)
-	if !ok {
-		return verification{}, fmt.Errorf("catalog entry has no files")
-	}
-	v.digest = digest
-	// The artifact is the path that was actually hashed — never a
-	// second resolution: the directory could have changed between
-	// the loop and here, and the child loads what the hash vouched
-	// for or nothing.
-	v.artifact = stamps[0].path
-	v.stamps = stamps
-	// The rung the ad claims for a hashed model: the byte guarantee.
-	// The declared rung is attached models' and never reaches this
-	// function (check answers it before any file is touched).
-	v.assurance = protocol.AssuranceHashVerified
-	return v, nil
-}
-
-// resolve maps one manifest file to its on-disk path: beside the
-// configured weights path (spawn mode), or the local source file
-// itself (external-engine lane — the source is the artifact; its
-// name on disk need not match the manifest's). The first shard is
-// the loadable artifact, so a spawn-mode path whose file name
-// differs from the manifest's first shard still resolves: the
-// child loads the manifest's file, never the configured path blind.
-func (s *Store) resolve(loc ModelLoc, name string, first bool) string {
-	if loc.Base != "" {
-		p := filepath.Join(filepath.Dir(loc.Base), name)
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-		if first && filepath.Base(loc.Base) != name {
-			// The single artifact the operator already downloaded, under
-			// whatever name — its content still hashes against the
-			// manifest before it may load.
-			return loc.Base
-		}
-		return p
-	}
-	return loc.Source
-}
-
-// ensure puts the shard on disk: already there (done), or fetched
-// from its manifest URL into place. The fetcher is phase-0's
-// out-of-band download (§4: plain HTTPS); the source is never
-// trusted — the hash after the fetch is the whole verdict. An
-// attached store never reaches the fetch: the member's engine
-// already holds the weights, so a download would hash bytes the
-// engine never loaded and hand the byte guarantee to a fiction —
-// a missing shard is a refusal there, not a gap to fill.
-func (s *Store) ensure(path string, f protocol.ModelFile) error {
-	if _, err := os.Stat(path); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	if s.cfg.Attached {
-		return fmt.Errorf(
-			"missing on disk — attach mode never fetches: the engine already holds " +
-				"the weights",
-		)
-	}
-	return s.fetch(f.URL, path)
-}
-
 // hashUnchanged hashes one shard unless its kernel identity still
 // matches the stamp it last verified under, for the same expected
 // hash — the cache that keeps verification to once per download.
@@ -743,16 +536,16 @@ func (s *Store) stamped(st fileStamp) bool {
 // (empty at the declared rung too: the engine holds the weights),
 // and the assurance rung the ad claims (#84). A pure cache read —
 // no stat, no hash, no I/O of any kind — because the advertisement
-// heartbeat reads it every ten seconds, and hashing is once per
-// download, not per heartbeat. False for a model with no accepted
-// catalog entry, a refused build floor, or any unverified shard.
+// heartbeat reads it every few seconds, and hashing is once per
+// container, not per heartbeat. False for a model with no accepted
+// catalog entry or any hash mismatch.
 func (s *Store) Verified(
 	model string,
-) (digest, artifact, assurance string, ok bool) {
+) (digest, assurance string, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.verified[model]
-	return v.digest, v.artifact, v.assurance, ok
+	return v.digest, v.assurance, ok
 }
 
 // PublicKey returns the pinned guild key's public half — the key
@@ -823,64 +616,26 @@ func (s *Store) await(ctx context.Context, check func() bool) bool {
 }
 
 // sameVerified compares two verified sets for content equality —
-// the moved test under the lock. Digests, artifacts, and rungs name
-// the outcome; a refusal list change shows up as an id gaining or
+// the moved test under the lock. Digests and rungs name the
+// outcome; a refusal list change shows up as an id gaining or
 // losing its entry. The assurance term is defensive today: check
-// derives the rung from the fixed config (loc.Attached), so no pass
-// can move it within one store — the term exists for the challenge
-// rung (#79's ladder), which will raise a model's rung across passes
-// when it lands. The catalog version is deliberately absent:
-// a price edit republishes at a new version but changes no digest,
-// so the gates' world did not move and no child wakes.
+// derives the rung from the container declaration, so no pass can
+// move it within one store — the term exists for the challenge
+// rung (#79's ladder), which will raise a model's rung across
+// passes when it lands. The catalog version is deliberately
+// absent: a price edit republishes at a new version but changes no
+// digest, so the gates' world did not move.
 func sameVerified(a, b map[string]verification) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for id, va := range a {
 		vb, ok := b[id]
-		if !ok || va.digest != vb.digest || va.artifact != vb.artifact ||
-			va.assurance != vb.assurance {
+		if !ok || va.digest != vb.digest || va.assurance != vb.assurance {
 			return false
 		}
 	}
 	return true
-}
-
-// fetchHTTPS is the default FetchFunc: stream the URL to a temp
-// file in dest's directory, bounded by the fetch timeout and the
-// size limit, then rename into place — atomic, so a torn download
-// never sits at the real path looking like a cached artifact.
-// Plain HTTPS is §4's phase-0 source (out-of-band by design); the
-// hash after the fetch, not the transport, is the trust.
-func (s *Store) fetchHTTPS(url, dest string) error {
-	client := &http.Client{Timeout: s.cfg.FetchTimeout}
-	resp, err := client.Get(url)
-	if err != nil {
-		return fmt.Errorf("fetch %s: %w", url, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("fetch %s: status %s", url, resp.Status)
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".fetch-*")
-	if err != nil {
-		return fmt.Errorf("fetch %s: %w", url, err)
-	}
-	tmpPath := tmp.Name()
-	cleanup := func() { tmp.Close(); os.Remove(tmpPath) }
-	if _, err := io.Copy(tmp, io.LimitReader(resp.Body, FetchLimit)); err != nil {
-		cleanup()
-		return fmt.Errorf("fetch %s: %w", url, err)
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmpPath)
-		return fmt.Errorf("fetch %s: %w", url, err)
-	}
-	if err := os.Rename(tmpPath, dest); err != nil {
-		os.Remove(tmpPath)
-		return fmt.Errorf("fetch %s: %w", url, err)
-	}
-	return nil
 }
 
 // hashFile streams path through sha256 — streaming, because a
@@ -896,17 +651,4 @@ func hashFile(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// ParseEngineBuild extracts the pinned engine's build number from
-// the identity config carries ("llama.cpp b1234", "mock-engine b0")
-// — the same grammar hello.daemon.engine speaks on the wire; see
-// protocol.ParseEngineBuild. The build is a config fact on purpose,
-// not something measured at runtime; an identity without one reads
-// as build 0, which floors out every model with a positive floor —
-// fail-closed, the same direction as every other refusal here (the
-// refusal is guild-built mode's: Attached stores skip the floor
-// entirely, #83).
-func ParseEngineBuild(identity string) int {
-	return protocol.ParseEngineBuild(identity)
 }

@@ -14,7 +14,7 @@ whom. No money changes hands.
 > [issue #1](https://github.com/mcdonc/inferguild/issues/1).
 > The member's joining story: [docs/JOINING.md](docs/JOINING.md).
 > Full design notes: [docs/DESIGN.md](docs/DESIGN.md).
-> Engine builds (the pinned llama.cpp pipeline): [docs/ENGINES.md](docs/ENGINES.md).
+> Engines (bring your own — the attach contract): [docs/ENGINES.md](docs/ENGINES.md).
 >
 > **Name:** the project is the loom; each deployment is *an* inferguild
 > ("spin one up for your friends"). Distinctive launch names held in
@@ -26,12 +26,12 @@ whom. No money changes hands.
    guild — curl, apps, coding agents like Claude Code or pi. You ask
    for a model by name, like on any hosted service.
 2. **Member machines do the work.** Each member runs a small program
-   called the **beadle**. It ships with its own engine (llama.cpp)
-   inside — installs it, runs it, updates it — so nothing else needs
-   to be installed. It phones home to the club's server (the
-   **guildhall**), offers spare GPU hours, and streams answers back.
-   It dials *out* — no open ports, no VPN, works behind any home
-   router.
+   called the **beadle**. It meters an OpenAI-compatible engine the
+   member already runs — llama-server, vLLM, Radiance, Ollama, oMLX —
+   and nothing else needs installing. It phones home to the club's
+   server (the **guildhall**), offers spare GPU hours, and streams
+   answers back. It dials *out* — no open ports, no VPN, works behind
+   any home router.
 3. **Your own computer always wins.** The beadle never holds your GPU
    hostage: when your own work needs the GPU, it notices within
    moments, stops taking guild work, and frees the model's memory —
@@ -39,20 +39,19 @@ whom. No money changes hands.
    lend dead hours, never live ones.
 4. **It runs a tab, not a market.** Every account starts at zero.
    Using the club takes your balance negative, down to a personal
-   limit (your **floor**). Serving tokens, seeding model downloads, or
-   doing club chores earns it back. No member can ever cash out — the
+   limit (your **floor**). Serving tokens or doing club chores earns
+   it back. No member can ever cash out — the
    ledger exists so sharing stays fair between friends, not to create
    income.
 5. **Only checked models are served.** The club keeps a signed catalog
    (the **Book of Rates**): which models, which quantizations, which
    GPUs they fit, and the price. A machine may only serve catalog
-   models, and each offer carries its own kind of check. The club's
-   own installs verify the weight files byte by byte against the
-   catalog. An attached engine (one you already run, like vLLM or
-   Ollama) earns the same check by naming its weights folder. Either
-   way, the model keeps answering the club's periodic test questions
-   against the real model's reference answers. A model standing on
-   its member's word alone is offered only where the asker accepts
+   models, and each offer carries its own kind of check. Naming the
+   weights folder an attached engine loads lets the beadle verify the
+   files byte by byte against the catalog; the model also keeps
+   answering the club's periodic test questions against the real
+   model's reference answers. A model standing on its member's word
+   alone is offered only where the asker accepts
    that. So `qwen3-32b-q4` is a guarantee, not a label, and the
    catalog says which one.
 6. **Members set the rules.** Prices, floors, the catalog, and policy
@@ -130,9 +129,10 @@ The full threat table, the disclosure ladder, and the deferred pieces:
 - **Phase 0 — the spike:** a few weekends of Go — guildhall, beadle,
   and the ledger. 5–20 friends, two or three models, manual trust.
   [The checklist.](https://github.com/mcdonc/inferguild/issues/1)
-- **Phase 1:** hardening — trust tiers, spot checks, torrent
-  distribution, leak canaries. macOS support moves here too: the
-  LaunchDaemon install path and the Mac pass over the docs.
+- **Phase 1:** hardening — trust tiers, spot checks, the challenge
+  rung, leak canaries. macOS support moves here too: the
+  LaunchDaemon install path and the Mac pass over the docs
+  (#107's installer work starts there).
   Phase 0 installs and documents Linux only.
 - **Phase 2:** direct peer-to-peer transport, so the guildhall stops
   relaying content.

@@ -151,7 +151,7 @@ func startStatusStack(t *testing.T) *statusStack {
 		Identity: e2eIdentity,
 		URL:      engSrv.URL,
 		Models: []engine.ModelSpec{
-			{ID: stModel, Parallel: 2, Source: cl.Weights},
+			{ID: stModel},
 		},
 		GPUProbe:       gpu.OS,
 		Verifier:       cl.Store,

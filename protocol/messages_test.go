@@ -105,7 +105,7 @@ var wireCases = []struct {
 			Engine: EngineReport{
 				Family:  "llama.cpp",
 				Version: "b1234",
-				Mode:    EngineModeGuildBuilt,
+				Mode:    EngineModeAttached,
 			},
 			Bench: map[string]float64{"qwen3-14b-q4_tok_s": 31},
 			Models: []ModelSlot{
@@ -119,7 +119,7 @@ var wireCases = []struct {
 		  "gpu":{"name":"AMD Radeon 7900 XTX","backend":"vulkan",
 		         "memory_model":"discrete",
 		         "vram_total_mb":24564,"vram_free_mb":4100},
-		  "engine":{"family":"llama.cpp","version":"b1234","mode":"guild-built"},
+		  "engine":{"family":"llama.cpp","version":"b1234","mode":"attached"},
 		  "bench":{"qwen3-14b-q4_tok_s":31},
 		  "models":[{"id":"qwen3-14b-q4","digest":"sha256:9f2c","slots_free":2}],
 		  "queue":{"depth":1},
@@ -134,7 +134,7 @@ var wireCases = []struct {
 			Catalog: Catalog{Models: []ModelEntry{{
 				ID: "qwen3-14b-q4", Quant: "q4_k_m", Context: 32768,
 				Price:   Price{InPer1k: 6, OutPer1k: 60},
-				TierMin: "t3", EngineBuildMin: 1234,
+				TierMin: "t3",
 				Files: []ModelFile{
 					{Name: "model-00001-of-00002.gguf", SHA256: "9f2c",
 						Bytes: 10485760000, URL: "https://guildhall.example/w/x"},
@@ -146,7 +146,7 @@ var wireCases = []struct {
 		  "catalog":{"models":[
 		    {"id":"qwen3-14b-q4","quant":"q4_k_m","context":32768,
 		     "price":{"in_per_1k":6,"out_per_1k":60},
-		     "tier_min":"t3","engine_build_min":1234,
+		     "tier_min":"t3",
 		     "files":[{"name":"model-00001-of-00002.gguf","sha256":"9f2c",
 		               "bytes":10485760000,
 		               "url":"https://guildhall.example/w/x"}]}]}}`,
@@ -604,18 +604,18 @@ func TestParseEngineIdentity(t *testing.T) {
 }
 
 // TestEngineReportEffectiveMode pins the N−1 reading of the
-// advertisement's engine object (#83): an absent mode — a beadle
-// that predates the field — is guild-built, because every beadle
-// before attach mode was one; the explicit modes survive decode.
+// advertisement's engine object: an absent mode — a beadle that
+// predates the field — reads attached, the only mode there is
+// (#110); the explicit mode survives decode.
 func TestEngineReportEffectiveMode(t *testing.T) {
-	if got := (EngineReport{}).EffectiveMode(); got != EngineModeGuildBuilt {
+	if got := (EngineReport{}).EffectiveMode(); got != EngineModeAttached {
 		t.Errorf(
 			"zero EngineReport mode = %q, want %q",
 			got,
-			EngineModeGuildBuilt,
+			EngineModeAttached,
 		)
 	}
-	for _, mode := range []string{EngineModeGuildBuilt, EngineModeAttached} {
+	for _, mode := range []string{EngineModeAttached} {
 		var er EngineReport
 		b, err := json.Marshal(
 			EngineReport{Family: "vllm", Version: "0.8.5", Mode: mode},
@@ -636,7 +636,7 @@ func TestEngineReportEffectiveMode(t *testing.T) {
 // the wire (#83): the fields carry omitempty, so an attached engine
 // that says nothing about itself sends only the family and mode —
 // and a frame without the object at all (a pre-#83 beadle) decodes
-// to the zero report whose mode reads guild-built.
+// to the zero report whose mode reads attached (#110).
 func TestCapacityEngineWire(t *testing.T) {
 	b, err := json.Marshal(&Capacity{
 		Envelope: env(TypeCapacity, "m_1H"),
@@ -660,9 +660,9 @@ func TestCapacityEngineWire(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if c.Engine.EffectiveMode() != EngineModeGuildBuilt {
+	if c.Engine.EffectiveMode() != EngineModeAttached {
 		t.Errorf(
-			"absent engine object mode = %q, want guild-built",
+			"absent engine object mode = %q, want attached",
 			c.Engine.EffectiveMode(),
 		)
 	}
@@ -670,10 +670,11 @@ func TestCapacityEngineWire(t *testing.T) {
 
 // TestModelSlotEffectiveAssurance pins the N−1 reading of the
 // advertisement's models[].assurance (#84): an absent field — a
-// beadle that predates it — is hash-verified, because every beadle
-// before the field was guild-built and a guild-built model is
-// hash-verified or not advertised (#43); the explicit rungs survive
-// decode, and the zero value never leaks into a rank comparison.
+// beadle that predates it — reads hash-verified, the rank a rank
+// comparison can safely assume of a frame that got past the hub's
+// required-field gate (#110: the hub refuses absent outright); the
+// explicit rungs survive decode, and the zero value never leaks
+// into a rank comparison.
 func TestModelSlotEffectiveAssurance(t *testing.T) {
 	if got := (ModelSlot{}).EffectiveAssurance(); got != AssuranceHashVerified {
 		t.Errorf(

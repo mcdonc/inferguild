@@ -21,12 +21,11 @@ import (
 // The installer tests run the embedded beadle.sh against a served
 // release channel, installing under BEADLE_INSTALL_ROOT: no sudo, no
 // useradd, no systemctl — the script's documented test seams. What
-// they pin: the verified install layout, the detection order's
-// backend pick, the tamper and bad-signature refusals (nothing is
-// installed after a failed verification), the ask-first rule, the
-// update path (bundle swapped, models kept), and attach mode's two
-// shapes (#80: --engine-url installs no bundle and writes a
-// URL-mode config).
+// they pin: the verified install layout (attach-only, #110 — no
+// engine bundle exists to install), the tamper and bad-signature
+// refusals (nothing is installed after a failed verification), the
+// ask-first rule, the update path (binary swapped, the member's
+// engine facts kept), and the spawn-era config refusal.
 
 // instBeadleBody is the fixture beadle binary's content — a shell
 // script standing in for the real static binary (the installer
@@ -37,7 +36,6 @@ const instBeadleBody = "#!/bin/sh\necho \"beadle v0.1.0-test\"\n"
 type engineConf struct {
 	Identity string            `json:"identity"`
 	URL      string            `json:"url"`
-	Command  []string          `json:"command"`
 	Models   []json.RawMessage `json:"models"`
 }
 
@@ -126,192 +124,10 @@ func mustNotExist(t *testing.T, path string) {
 
 // TestInstallerInstallsTheVerifiedSet is the happy path: verified
 // download, installed layout, the pinned pub, the unit's ExecStart
-// pointed at the hall, and a valid engine config naming the bundle.
+// pointed at the hall, and a URL-mode config naming the member's
+// engine and its models. Attach-only (#110): no engines directory
+// exists, and no bundle is named anywhere.
 func TestInstallerInstallsTheVerifiedSet(t *testing.T) {
-	f := stageSet(t, nil)
-	ch, err := openWith(t, f)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	srv := serve(t, ch)
-	root := t.TempDir()
-
-	code, out := runInstaller(t, srv.URL, root, "", "--yes")
-	if code != 0 {
-		t.Fatalf("exit = %d\n%s", code, out)
-	}
-	if !strings.Contains(out, "cpu bundle") {
-		t.Errorf("output does not name the detected backend:\n%s", out)
-	}
-	if !strings.Contains(out, "verified: signature + checksums pass") {
-		t.Errorf("output does not record the verification:\n%s", out)
-	}
-
-	bin := filepath.Join(root, "usr/local/bin/inferguild-beadle")
-	got, err := os.ReadFile(bin)
-	if err != nil {
-		t.Fatalf("binary not installed: %v\n%s", err, out)
-	}
-	if want := tarBody(
-		t, filepath.Join(f.dir, "beadle-linux-amd64.tar.gz"), "beadle",
-	); string(got) != want {
-		t.Error("installed binary is not byte-for-byte the archive's beadle")
-	}
-
-	engineBin := filepath.Join(
-		root,
-		"var/lib/inferguild/engines/cpu-b13368/bin/llama-server",
-	)
-	if _, err := os.Stat(engineBin); err != nil {
-		t.Fatalf("engine bundle not extracted: %v\n%s", err, out)
-	}
-
-	pub, err := os.ReadFile(filepath.Join(root, "etc/inferguild/guild.pub"))
-	if err != nil {
-		t.Fatalf("public key not pinned: %v\n%s", err, out)
-	}
-	staged, err := os.ReadFile(filepath.Join(f.dir, "guild-engine-signing.pub"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(pub, staged) {
-		t.Error("pinned public half is not the staged one")
-	}
-
-	raw, err := os.ReadFile(
-		filepath.Join(root, "var/lib/inferguild/engine.json"),
-	)
-	if err != nil {
-		t.Fatalf("engine config not written: %v\n%s", err, out)
-	}
-	var cfg engineConf
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatalf("engine config does not parse: %v\n%s", err, raw)
-	}
-	if cfg.Identity != "llama.cpp b13368" {
-		t.Errorf("identity = %q, want the bundle's build", cfg.Identity)
-	}
-	if len(cfg.Command) != 1 ||
-		!strings.HasSuffix(
-			cfg.Command[0],
-			"engines/cpu-b13368/bin/llama-server-run",
-		) {
-		t.Errorf(
-			"command = %v, want the extracted bundle's llama-server",
-			cfg.Command,
-		)
-	}
-	if cfg.URL != "" {
-		t.Errorf(
-			"url = %q, want empty — bundle mode spawns, it does not attach",
-			cfg.URL,
-		)
-	}
-	if len(cfg.Models) != 0 {
-		t.Errorf(
-			"fresh install carries models %v, want none (provisioning is a later step)",
-			cfg.Models,
-		)
-	}
-
-	unit, err := os.ReadFile(
-		filepath.Join(root, "etc/systemd/system/inferguild-beadle.service"),
-	)
-	if err != nil {
-		t.Fatalf("unit not installed: %v\n%s", err, out)
-	}
-	unitText := string(unit)
-	for _, want := range []string{
-		"User=inferguild-beadle",
-		"ExecStart=/usr/local/bin/inferguild-beadle -guildhall ws://" +
-			strings.TrimPrefix(srv.URL, "http://") + "/node",
-		"-state /var/lib/inferguild",
-		"-engine /var/lib/inferguild/engine.json",
-		"-catalog-key /etc/inferguild/guild.pub",
-		"NoNewPrivileges=true",
-		"ProtectSystem=strict",
-		"ReadWritePaths=/var/lib/inferguild",
-	} {
-		if !strings.Contains(unitText, want) {
-			t.Errorf("unit lacks %q:\n%s", want, unitText)
-		}
-	}
-}
-
-// TestInstallerPicksTheDetectedBackend pins the detection order's
-// outcome: a working nvidia-smi offers the cuda12 bundle, and the
-// installer takes it when the hall stages it.
-func TestInstallerPicksTheDetectedBackend(t *testing.T) {
-	f := stageSet(t, func(files map[string][]byte) {
-		files["llama-engine-cuda12-b13368.tar.gz"] = tarGz(
-			t,
-			tarEntry{
-				name: "cuda12-b13368/bin/llama-server",
-				mode: 0o755,
-				body: "x",
-			},
-			tarEntry{
-				name: "cuda12-b13368/bin/llama-server-run",
-				mode: 0o755,
-				body: "#!/bin/sh\nexec \"$0\" \"$@\"\n",
-			},
-			tarEntry{
-				name: "cuda12-b13368/lib/libcudart.so",
-				mode: 0o644,
-				body: "x",
-			},
-		)
-	})
-	ch, err := openWith(t, f)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	srv := serve(t, ch)
-
-	shim := t.TempDir()
-	shimPath := filepath.Join(shim, "nvidia-smi")
-	if err := os.WriteFile(
-		shimPath,
-		[]byte("#!/bin/sh\necho \"GPU 0: Fake CUDA Device\"\n"),
-		0o755,
-	); err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	code, out := runInstaller(t, srv.URL, root, shim, "--yes")
-	if code != 0 {
-		t.Fatalf("exit = %d\n%s", code, out)
-	}
-	if !strings.Contains(out, "cuda12 bundle") {
-		t.Errorf("output does not name the detected cuda12 backend:\n%s", out)
-	}
-	raw, err := os.ReadFile(
-		filepath.Join(root, "var/lib/inferguild/engine.json"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cfg engineConf
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Command) != 1 ||
-		!strings.HasSuffix(
-			cfg.Command[0],
-			"engines/cuda12-b13368/bin/llama-server-run",
-		) {
-		t.Errorf(
-			"command = %v, want the cuda12 bundle's llama-server",
-			cfg.Command,
-		)
-	}
-}
-
-// TestInstallerAttachesToTheMembersEngine pins attach mode's fresh
-// install (#80): --engine-url installs no bundle — the beadle binary,
-// the pinned pub, the unit, and a URL-mode config naming the models
-// the member declared.
-func TestInstallerAttachesToTheMembersEngine(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
 	if err != nil {
@@ -333,7 +149,13 @@ func TestInstallerAttachesToTheMembersEngine(t *testing.T) {
 		t.Errorf("output does not name the attach path:\n%s", out)
 	}
 	if strings.Contains(out, "engine bundle") {
-		t.Errorf("attach mode must not install a bundle:\n%s", out)
+		t.Errorf(
+			"attach-only installs no engine bundle, the output must not name one:\n%s",
+			out,
+		)
+	}
+	if !strings.Contains(out, "verified: signature + checksums pass") {
+		t.Errorf("output does not record the verification:\n%s", out)
 	}
 
 	if _, err := os.Stat(
@@ -345,10 +167,18 @@ func TestInstallerAttachesToTheMembersEngine(t *testing.T) {
 			err,
 		)
 	}
+
 	bin := filepath.Join(root, "usr/local/bin/inferguild-beadle")
-	if _, err := os.Stat(bin); err != nil {
+	got, err := os.ReadFile(bin)
+	if err != nil {
 		t.Fatalf("binary not installed: %v\n%s", err, out)
 	}
+	if want := tarBody(
+		t, filepath.Join(f.dir, "beadle-linux-amd64.tar.gz"), "beadle",
+	); string(got) != want {
+		t.Error("installed binary is not byte-for-byte the archive's beadle")
+	}
+
 	pub, err := os.ReadFile(filepath.Join(root, "etc/inferguild/guild.pub"))
 	if err != nil {
 		t.Fatalf("public key not pinned: %v\n%s", err, out)
@@ -375,12 +205,6 @@ func TestInstallerAttachesToTheMembersEngine(t *testing.T) {
 		t.Errorf(
 			"url = %q, want the member's engine with the trailing slash stripped",
 			cfg.URL,
-		)
-	}
-	if len(cfg.Command) != 0 {
-		t.Errorf(
-			"command = %v, want empty — attach mode spawns nothing",
-			cfg.Command,
 		)
 	}
 	if cfg.Identity != "attached" {
@@ -415,14 +239,56 @@ func TestInstallerAttachesToTheMembersEngine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unit not installed: %v\n%s", err, out)
 	}
-	if !strings.Contains(string(unit), "User=inferguild-beadle") {
-		t.Errorf("attach mode's unit lacks the dedicated user:\n%s", unit)
+	unitText := string(unit)
+	for _, want := range []string{
+		"User=inferguild-beadle",
+		"ExecStart=/usr/local/bin/inferguild-beadle -guildhall ws://" +
+			strings.TrimPrefix(srv.URL, "http://") + "/node",
+		"-state /var/lib/inferguild",
+		"-engine /var/lib/inferguild/engine.json",
+		"-catalog-key /etc/inferguild/guild.pub",
+		"NoNewPrivileges=true",
+		"ProtectSystem=strict",
+		"ReadWritePaths=/var/lib/inferguild",
+	} {
+		if !strings.Contains(unitText, want) {
+			t.Errorf("unit lacks %q:\n%s", want, unitText)
+		}
 	}
 }
 
+// TestInstallerRequiresEngineURL pins attach-only's one rule at the
+// door: with no --engine-url there is nothing to install — the
+// beadle meters an engine the member runs, and the refusal says so
+// instead of leaving a config the daemon would refuse at boot.
+func TestInstallerRequiresEngineURL(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes")
+	if code == 0 {
+		t.Fatalf("installer ran without an engine URL:\n%s", out)
+	}
+	if !strings.Contains(out, "--engine-url URL is required") ||
+		!strings.Contains(out, "attach-only") {
+		t.Errorf(
+			"the refusal does not name the attach-only rule:\n%s",
+			out,
+		)
+	}
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "var/lib/inferguild/engine.json"))
+}
+
 // TestInstallerAttachKeepsExistingModels pins the update path in
-// attach mode: an existing config's models block and identity are
-// the member's facts — a re-run keeps both.
+// attach mode: an existing config's models block, identity, and
+// top-level parallel are the member's facts — a re-run keeps all of
+// them and moves only the URL when asked.
 func TestInstallerAttachKeepsExistingModels(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
@@ -440,7 +306,7 @@ func TestInstallerAttachKeepsExistingModels(t *testing.T) {
   "url": "http://127.0.0.1:8000",
   "parallel": 4,
   "models": [
-    {"id": "qwen3-32b", "args": ["--max-model-len", "32768"]}
+    {"id": "qwen3-32b"}
   ]
 }
 `
@@ -484,16 +350,18 @@ func TestInstallerAttachKeepsExistingModels(t *testing.T) {
 	if len(cfg.Models) != 1 {
 		t.Errorf("models = %v, want the existing config's kept", cfg.Models)
 	}
-	if !strings.Contains(string(raw), `"args": ["--max-model-len", "32768"]`) {
-		t.Errorf("kept model lost its extra fields:\n%s", raw)
+	if !strings.Contains(string(raw), `"qwen3-32b"`) {
+		t.Errorf("models block lost the member's model:\n%s", raw)
 	}
 }
 
-// TestInstallerBundleRefusesAttachConfig pins the crossing in the
-// other direction (#80): a bundle install over an attach config
-// would rewrite it into a command-mode config whose kept models
-// cannot boot — the plain installer refuses instead.
-func TestInstallerBundleRefusesAttachConfig(t *testing.T) {
+// TestInstallerAttachRefusesSpawnEraKeys pins the kept-block guard:
+// a config naming port, source, or command is the retired spawn
+// mode's shape (#110) — the installer refuses it loudly and leaves
+// the member's file untouched. A container's path is NOT refused:
+// the hash lane (#89) is alive, pinned by the kept-config test
+// below.
+func TestInstallerAttachRefusesSpawnEraKeys(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
 	if err != nil {
@@ -506,10 +374,10 @@ func TestInstallerBundleRefusesAttachConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	existing := `{
-  "identity": "attached engine",
+  "identity": "old",
   "url": "http://127.0.0.1:8000",
   "models": [
-    {"id": "qwen3-32b"}
+    {"id": "m", "port": 8093}
   ]
 }
 `
@@ -521,12 +389,20 @@ func TestInstallerBundleRefusesAttachConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out := runInstaller(t, srv.URL, root, "", "--yes")
+	code, out := runInstaller(
+		t,
+		srv.URL,
+		root,
+		"",
+		"--yes",
+		"--engine-url",
+		"http://127.0.0.1:8001",
+	)
 	if code == 0 {
-		t.Fatalf("a bundle install over an attach config succeeded:\n%s", out)
+		t.Fatalf("an install over spawn-era keys succeeded:\n%s", out)
 	}
-	if !strings.Contains(out, "attach mode") {
-		t.Errorf("refusal does not name attach mode:\n%s", out)
+	if !strings.Contains(out, "retired spawn mode") {
+		t.Errorf("refusal does not name the retired shape:\n%s", out)
 	}
 	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
 	if err != nil {
@@ -534,6 +410,67 @@ func TestInstallerBundleRefusesAttachConfig(t *testing.T) {
 	}
 	if string(raw) != existing {
 		t.Error("the refusal disturbed the member's config")
+	}
+}
+
+// TestInstallerKeepsContainerLane pins the regression the review
+// caught: a kept config carrying the #89 hash lane's declaration —
+// container and its directory — must survive the update untouched.
+// The guard refuses port/source/command, never a container's path.
+func TestInstallerKeepsContainerLane(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "var", "lib", "inferguild")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := `{
+  "identity": "llama.cpp b4321",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "qwen3-32b", "container": "gguf",
+     "path": "/srv/models/qwen3-32b"}
+  ]
+}
+`
+	if err := os.WriteFile(
+		filepath.Join(stateDir, "engine.json"),
+		[]byte(existing),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runInstaller(
+		t,
+		srv.URL,
+		root,
+		"",
+		"--yes",
+		"--engine-url",
+		"http://127.0.0.1:8001",
+	)
+	if code != 0 {
+		t.Fatalf("a container-lane config was refused:\n%s", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"container": "gguf"`) ||
+		!strings.Contains(string(raw), "/srv/models/qwen3-32b") {
+		t.Errorf(
+			"the hash lane's declaration did not survive the update:\n%s",
+			raw,
+		)
+	}
+	if !strings.Contains(string(raw), "http://127.0.0.1:8001") {
+		t.Errorf("url = the update's target expected:\n%s", raw)
 	}
 }
 
@@ -562,7 +499,9 @@ func TestInstallerRefusesTamperedArtifact(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	code, out := runInstaller(t, srv.URL, root, "", "--yes")
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b")
 	if code == 0 {
 		t.Fatalf("installer accepted a tampered artifact:\n%s", out)
 	}
@@ -593,7 +532,9 @@ func TestInstallerRefusesBadSignature(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	root := t.TempDir()
-	code, out := runInstaller(t, srv.URL, root, "", "--yes")
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b")
 	if code == 0 {
 		t.Fatalf("installer accepted a foreign signature:\n%s", out)
 	}
@@ -615,7 +556,9 @@ func TestInstallerAsksFirst(t *testing.T) {
 	srv := serve(t, ch)
 	root := t.TempDir()
 
-	code, out := runInstaller(t, srv.URL, root, "")
+	code, out := runInstaller(t, srv.URL, root, "",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b")
 	if code == 0 {
 		t.Fatalf("installer proceeded without a confirmation:\n%s", out)
 	}
@@ -626,162 +569,14 @@ func TestInstallerAsksFirst(t *testing.T) {
 	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
 }
 
-// TestInstallerUpdateKeepsModelsAndSwapsBundle pins the update
-// story: re-running swaps the bundle and binary, drops the old build
-// directory, and keeps an existing engine config's models.
-func TestInstallerUpdateKeepsModelsAndSwapsBundle(t *testing.T) {
-	f := stageSet(t, nil)
-	ch, err := openWith(t, f)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	srv := serve(t, ch)
-	root := t.TempDir()
-
-	if err := os.MkdirAll(
-		filepath.Join(root, "usr/local/bin"),
-		0o755,
-	); err != nil {
-		t.Fatal(err)
-	}
-	state := filepath.Join(root, "var/lib/inferguild")
-	if err := os.MkdirAll(
-		filepath.Join(state, "engines/cpu-b13367"),
-		0o755,
-	); err != nil {
-		t.Fatal(err)
-	}
-	oldBin := filepath.Join(root, "usr/local/bin/inferguild-beadle")
-	if err := os.WriteFile(
-		oldBin,
-		[]byte("#!/bin/sh\necho \"beadle v0.1.0-old\"\n"),
-		0o755,
-	); err != nil {
-		t.Fatal(err)
-	}
-	oldEngines := filepath.Join(state, "engines", "cpu-b13367", "llama-server")
-	if err := os.WriteFile(oldEngines, []byte("old"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	oldConf := "{\n  \"identity\": \"llama.cpp b13367\",\n  \"command\": " +
-		"[\"/var/lib/inferguild/engines/cpu-b13367/llama-server\"],\n  " +
-		"\"models\": [\n    {\"id\": \"qwen3-8b-q4\", \"path\": " +
-		"\"/var/lib/inferguild/models/qwen3-8b-q4.gguf\", \"port\": 8082, " +
-		"\"parallel\": 1}\n  ]\n}\n"
-	if err := os.WriteFile(
-		filepath.Join(state, "engine.json"),
-		[]byte(oldConf),
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
-
-	code, out := runInstaller(t, srv.URL, root, "", "--yes")
-	if code != 0 {
-		t.Fatalf("exit = %d\n%s", code, out)
-	}
-	if !strings.Contains(out, "updating: beadle v0.1.0-old") {
-		t.Errorf("output does not frame the run as an update:\n%s", out)
-	}
-
-	if _, err := os.Stat(
-		filepath.Join(state, "engines/cpu-b13367"),
-	); !os.IsNotExist(err) {
-		t.Error("old engine build directory survived the update")
-	}
-	raw, err := os.ReadFile(filepath.Join(state, "engine.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cfg engineConf
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatalf("updated engine config does not parse: %v\n%s", err, raw)
-	}
-	const wantCmd = "engines/cpu-b13368/bin/llama-server-run"
-	if cfg.Identity != "llama.cpp b13368" ||
-		len(cfg.Command) != 1 ||
-		!strings.HasSuffix(cfg.Command[0], wantCmd) {
-		t.Errorf(
-			"config did not follow the new bundle: identity %q command %v",
-			cfg.Identity,
-			cfg.Command,
-		)
-	}
-	if len(cfg.Models) != 1 {
-		t.Errorf(
-			"models = %d, want the member's one model kept",
-			len(cfg.Models),
-		)
-	}
-	if !strings.Contains(string(raw), "\"qwen3-8b-q4\"") {
-		t.Errorf("models block lost the member's model:\n%s", raw)
-	}
-}
-
-// TestInstallerReplacesTheSameBuildDirectory pins the review
-// finding behind the replace-not-merge swap: when the layout changes
-// but the build number does not (this PR's own rollout), the same
-// named bundle directory exists on disk with the OLD flat layout. A
-// merge (tar over the dir) would strand the stale root llama-server
-// and backends beside the new bin/ members, executable at exactly
-// the path every pre-PR config named. The installer removes the
-// same-named directory before extraction, so nothing survives.
-func TestInstallerReplacesTheSameBuildDirectory(t *testing.T) {
-	f := stageSet(t, nil)
-	ch, err := openWith(t, f)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	srv := serve(t, ch)
-	root := t.TempDir()
-	state := filepath.Join(root, "var/lib/inferguild")
-	stale := filepath.Join(state, "engines", "cpu-b13368")
-	if err := os.MkdirAll(stale, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// The old flat layout, at the same build number the new archive
-	// carries: a root llama-server and a root backend.
-	for _, member := range []string{"llama-server", "libggml-cpu-x64.so"} {
-		if err := os.WriteFile(
-			filepath.Join(stale, member),
-			[]byte("old"),
-			0o755,
-		); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	code, out := runInstaller(t, srv.URL, root, "", "--yes")
-	if code != 0 {
-		t.Fatalf("exit = %d\n%s", code, out)
-	}
-	for _, gone := range []string{"llama-server", "libggml-cpu-x64.so"} {
-		if _, err := os.Stat(filepath.Join(stale, gone)); !os.IsNotExist(err) {
-			t.Errorf(
-				"stale old-layout member %s survived the same-build update",
-				gone,
-			)
-		}
-	}
-	for _, want := range []string{"bin/llama-server", "bin/llama-server-run"} {
-		if _, err := os.Stat(
-			filepath.Join(stale, filepath.FromSlash(want)),
-		); err != nil {
-			t.Errorf(
-				"new-layout member %s missing after the update: %v",
-				want,
-				err,
-			)
-		}
-	}
-}
-
 // TestInstallerRequiresURL pins the no-guess rule: a script run from
 // a checkout (placeholder unstamped) with no argument refuses
 // instead of inventing a guildhall.
 func TestInstallerRequiresURL(t *testing.T) {
 	root := t.TempDir()
-	code, out := runInstaller(t, "", root, "")
+	code, out := runInstaller(t, "", root, "",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b")
 	if code == 0 {
 		t.Fatalf("installer ran with no guildhall URL:\n%s", out)
 	}
