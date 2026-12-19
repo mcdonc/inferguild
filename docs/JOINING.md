@@ -56,22 +56,27 @@ curl -fsSL https://guildhall.example/beadle.sh | sh -s -- \
 - Your engine keeps its own formats. A vLLM server keeps serving
   safetensors, AWQ, and GPTQ. Nothing is converted to the club's GGUF.
 - Repeat `--model` once per model your server should offer the club.
-  vLLM serves one model per process: give each process its own
-  `--engine-url`. Radiance keeps a fleet of models behind one port:
-  one URL, several `--model` flags. A model the fleet has not loaded
-  yet can still be offered. The first request loads it, and that
-  first request is the club's own speed test.
+  All of them sit behind the one `--engine-url`. A server that keeps
+  a separate process per model (vLLM) needs its own port per model:
+  a later hand edit gives each model its own `url` in the config.
+  Radiance keeps a fleet of models behind one port: one URL, several
+  `--model` flags. A model the fleet has not loaded yet can still be
+  offered. The beadle's own speed test is what loads it first, and
+  the load never falls on a guild job.
 - Label the engine so the club knows what it is talking to:
   `--engine-identity "vllm 0.8"`. The name's first word is what the
   club records as the engine family.
 - Your weights never leave your hands. By default the club takes your
-  word for which model each name is, and a model standing on your
-  word alone is offered only to requests that accept that. Two ways
-  to raise a model's standing:
-    - Name the weights folder in the config. The beadle checks every
-      file in place against the club's signed manifest. Nothing is
-      uploaded, and the model then carries the same tamper-check the
-      club's own downloads get.
+  word for which model each name is. A model standing on your word
+  alone is offered only to requests that accept that. Only the names
+  in the club's catalog are offered at all. Two ways to raise a
+  model's standing:
+    - Name the weights folder in the config. The folder must hold
+      the artifact set the club's catalog names for that model, and
+      the beadle checks every file that set lists, in place. Nothing
+      is uploaded, and the model then carries the same tamper-check
+      the club's own downloads get. A file the set names but the
+      folder lacks refuses the model.
     - Keep answering the club's test questions. From time to time the
       club sends your engine a signed question and compares the
       answer against the real model's reference answers. A model that
@@ -103,8 +108,8 @@ The installer does the rest, checking with you before each step:
   computer is yours.
 - It downloads one or two of the models the club uses, a few
   gigabytes each. Every download is checked against tampering on
-  arrival. Every model you serve starts with the club's strongest
-  guarantee, automatically.
+  arrival. That byte check is what vouches for every model you
+  serve.
 - It runs a quick speed test: *how fast is your card, really?* If
   your machine is too slow to help, it says so honestly and stops.
   No harm done. You can still use the club as in step 3.
@@ -126,8 +131,10 @@ land on a machine running the bundle.
 The program sits quietly in the background. When your computer is
 idle, it answers other members' requests, and your tab earns credit
 back. The credit pays for your own usage later. When you start a
-game or real work, it steps aside and gives the memory back. You can
-always tell it to knock it off: `beadle pause`.
+game or real work, it steps aside. On the bundle path it also frees
+the model's memory. On the attach path your engine keeps its memory,
+and the beadle stops sending it club work. You can always tell it to
+knock it off: `beadle pause`.
 
 The same rules hold on both paths. Your own use of your own machine
 never touches the club: the engine serves you at localhost, and the
@@ -169,7 +176,7 @@ friends run on hardware they already own.
 | the installer | backend bundles, hardware detection, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |
 | "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |
 | adding another computer | one node per box, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
-| checked model downloads | signed catalog, verify-before-load — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall-to-beadle) |
+| checked model downloads | signed catalog, verify-before-load — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--beadle) |
 | named weights on an attached model | in-place hashing against the catalog's artifact set — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs) |
 | the club's test questions | signed, rotating challenges and spot checks — [PROTOCOL §9](PROTOCOL.md#9-challenges--guildhall--beadle) |
 | "offered only where your word is enough" | the assurance ladder and the dispatch floor — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--beadle--guildhall) |
