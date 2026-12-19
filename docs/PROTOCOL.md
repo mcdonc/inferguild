@@ -249,11 +249,11 @@ on every change (catalogs are small):
  }}
 ```
 
-The beadle MUST verify the signature and every file hash before
-loading, and MUST refuse to serve a model whose files do not match the
-signed manifest. Weight download is out-of-band HTTPS in phase 0
-(torrent swarm later — also out-of-band; the swarm never speaks this
-protocol).
+The beadle MUST verify the catalog's signature, and MUST refuse to
+advertise a model whose declared container does not match the signed
+manifest (#89). Attach-only (#110): the beadle never fetches weights
+— the member's engine already holds them, and downloaded bytes would
+vouch for weights the engine never loaded.
 
 `artifacts` carries the entry's attached containers (#89): the same
 model identity as `files`, in the formats the members' own engines

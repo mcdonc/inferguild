@@ -39,8 +39,8 @@ whom. No money changes hands.
    lend dead hours, never live ones.
 4. **It runs a tab, not a market.** Every account starts at zero.
    Using the club takes your balance negative, down to a personal
-   limit (your **floor**). Serving tokens, seeding model downloads, or
-   doing club chores earns it back. No member can ever cash out — the
+   limit (your **floor**). Serving tokens or doing club chores earns
+   it back. No member can ever cash out — the
    ledger exists so sharing stays fair between friends, not to create
    income.
 5. **Only checked models are served.** The club keeps a signed catalog
@@ -129,9 +129,10 @@ The full threat table, the disclosure ladder, and the deferred pieces:
 - **Phase 0 — the spike:** a few weekends of Go — guildhall, beadle,
   and the ledger. 5–20 friends, two or three models, manual trust.
   [The checklist.](https://github.com/mcdonc/inferguild/issues/1)
-- **Phase 1:** hardening — trust tiers, spot checks, torrent
-  distribution, leak canaries. macOS support moves here too: the
-  LaunchDaemon install path and the Mac pass over the docs.
+- **Phase 1:** hardening — trust tiers, spot checks, the challenge
+  rung, leak canaries. macOS support moves here too: the
+  LaunchDaemon install path and the Mac pass over the docs
+  (#107's installer work starts there).
   Phase 0 installs and documents Linux only.
 - **Phase 2:** direct peer-to-peer transport, so the guildhall stops
   relaying content.

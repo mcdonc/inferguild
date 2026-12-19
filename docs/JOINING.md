@@ -80,9 +80,10 @@ curl -fsSL https://guildhall.example/beadle.sh | sh -s -- \
     - Name the weights folder in the config. The folder must hold
       the artifact set the club's catalog names for that model, and
       the beadle checks every file that set lists, in place. Nothing
-      is uploaded, and the model then carries the same tamper-check
-      the club's own downloads get. A file the set names but the
-      folder lacks refuses the model.
+      is uploaded, and the model then carries the club's tamper
+      guarantee — the same signature that stands behind the catalog
+      itself. A file the set names but the folder lacks refuses the
+      model.
     - Keep answering the club's test questions. From time to time the
       club sends your engine a signed question and compares the
       answer against the real model's reference answers. A model that
@@ -108,17 +109,15 @@ arrive.
 The program sits quietly in the background. When your computer is
 idle, it answers other members' requests, and your tab earns credit
 back. The credit pays for your own usage later. When you start a
-game or real work, it steps aside. On the bundle path it also frees
-the model's memory. On the attach path your engine keeps its memory,
-and the beadle stops sending it club work. You can always tell it to
-knock it off: `beadle pause`.
+game or real work, it steps aside: your engine keeps its memory,
+and the beadle stops sending it club work. You can always tell it
+to knock it off: `beadle pause`.
 
-The same rules hold on both paths. Your own use of your own machine
-never touches the club: the engine serves you at localhost, and the
-beadle adds club load only when you're idle. One difference: the
-automatic step-aside listens through the engine's own slot reporting,
-and some engines (vLLM) don't offer it. On those machines the manual
-`beadle pause` is the off switch.
+Your own use of your own machine never touches the club: the engine
+serves you at localhost, and the beadle adds club load only when
+you're idle. One limit: the automatic step-aside listens through the
+engine's own slot reporting, and some engines (vLLM) don't offer it.
+On those machines the manual `beadle pause` is the off switch.
 
 ## 6. Checking in
 
@@ -149,11 +148,11 @@ friends run on hardware they already own.
 | ---- | ---------------------------- |
 | invite + house rules | private guild, real identity, AUP — [DESIGN: lawfulness](DESIGN.md#lawfulness) |
 | use-only membership | API key + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
-| two paths at install | attach your engine, or install the guild bundle — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
-| the installer | backend bundles, hardware detection, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |
+| one path at install | attach your engine — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
+| the installer | verification before writes, the attach config, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |
 | "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |
 | adding another computer | one node per box, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
-| checked model downloads | signed catalog, verify-before-load — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--beadle) |
+| a model the guild vouches for | the assurance ladder: declared, or in-place container hashing (#89) — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--beadle) |
 | named weights on an attached model | in-place hashing against the catalog's artifact set — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs) |
 | the club's test questions | signed, rotating challenges and spot checks — [PROTOCOL §9](PROTOCOL.md#9-challenges--guildhall--beadle) |
 | "offered only where your word is enough" | the assurance ladder and the dispatch floor — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--beadle--guildhall) |

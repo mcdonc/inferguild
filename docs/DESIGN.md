@@ -74,7 +74,7 @@ system, like a babysitting co-op or a time bank:
   any amount a member keeps. Distribution is a standing rule, not a
   vote per gift: members at their floor draw first. When the box is
   rich and nobody is at the floor, the assembly spends it on Book of Rates
-  labor (seeding, audits, curation). A box that keeps growing is the
+  labor (audits, curation). A box that keeps growing is the
   sign that supply outruns demand. Swept groats reach members who will
   spend them, and that spending is what suppliers earn from. A member
   with cash can donate to the box once the treasury exists. See the
@@ -84,10 +84,11 @@ system, like a babysitting co-op or a time bank:
   a per-guild option (money *into* a club is fine; cash-out never is).
   Cash settlement of tabs is [deferred](#debt-settlement-deferred).
 - **Earning does not require a GPU.** The Book of Rates prices what a
-  guild actually needs: seeding model-weight torrents (disk/bandwidth —
-  the biggest data movement in the system), CPU-class work (moderation
-  tier, embeddings, the small-model tier), and labor (catalog curation,
-  replay spot-check audits, docs, onboarding).
+  guild actually needs: CPU-class work (moderation tier, embeddings,
+  the small-model tier), and labor (catalog curation, replay
+  spot-check audits, docs, onboarding). (Weight seeding — the
+  distribution era's GPU-less earning channel — retired with #110:
+  the guild moves no weights.)
 - **Verification:** receipts signed by both parties, plus random replay
   spot-checks. No blockchain, no ZK — boring accounting plus sampling.
 - **Nobody hands their GPU over:** the beadle is local-first, the
@@ -178,20 +179,19 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   guildhall with direct client↔node QUIC is the phase-2 graduation.
   Either way the control plane is a registry, a router, and a ledger —
   it runs on a $5 VPS.
-- **Node agent** ("the beadle"): a single binary that *bundles and
-  supervises* its engine — llama.cpp ships inside the beadle's
-  release bundle, one engine process per loaded model (see
-  [Node anatomy](#node-anatomy)) — advertises capacity (GPU, backend,
-  measured throughput, loaded models, queue depth), runs only
-  catalog models it loaded and hash-verified itself, never executes
-  unapproved code, and is local-first.
+- **Node agent** ("the beadle"): a single binary that *meters* the
+  member's own engine — attach-only (#110): it never ships or spawns
+  one (see [Node anatomy](#node-anatomy)) — advertises capacity (GPU,
+  backend, measured throughput, served model ids, queue depth), runs
+  only catalog models at an assurance rung the member earned
+  (declared, or hash-verified over a declared container, #89), and
+  is local-first.
 - **Router:** model → node matching with locality (hot models stay
   loaded, sessions pin to the node holding the KV cache),
   credit-weighted queueing — see [Routing](#routing).
 - **Model catalog** (the "Book of Rates"): guild-approved models with
   performance-class quantization profiles (e.g. qwen3-14b-q4 for any
-  16–24GB card), distributed via signed manifests (plain HTTPS first,
-  swarm later) — see
+  16–24GB card), published as signed container manifests (#89) — see
   [The catalog is content-addressed](#the-catalog-is-content-addressed)
   and [Client integration](#client-integration--a-guild-is-a-provider).
 - **Credits** ("groats"): the mutual-credit ledger described above —
@@ -213,40 +213,37 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 ### The catalog is content-addressed
 
 "Approved by the guild" is not a vibe — it is a **signature over
-bytes**. A Book of Rates entry is a manifest: exact file hashes of
-every weight shard, quant profile, performance tier, context limit,
-price, and engine build floor, signed by
-the guild. Catalog changes are assembly actions (phase 0: the founder
-curates, the guildhall holds the key); nodes auto-update to the signed,
+bytes**. A Book of Rates entry is a set of manifests: exact file
+hashes of every container the guild stands behind for the model
+(gguf, rad, safetensors — #89), the quant profile, performance
+tier, context limit, and price, signed by the guild. Catalog
+changes are assembly actions (phase 0: the founder curates, the
+guildhall holds the key); nodes auto-update to the signed,
 versioned catalog.
 
-- **The beadle loads only what it can verify:** fetch → hash against
-  the signed manifest → refuse on mismatch. No code path serves
-  guild-routed traffic from an unverified local file — the same
-  absence-in-the-code discipline as the no-logging rule, applied to
-  model identity. Cost is trivial: hashing 20GB takes a minute, once
-  per download, cached — never per request.
-- **Distribution is source-agnostic:** because every piece checks
-  against the signed manifest, the beadle can pull weights from
-  anywhere — the HF CDN, the guildhall, or a swarm — and never trust
-  the source. Phase 0 is plain HTTPS from the guildhall (20GB × 20
-  members is one-time and trivial); the swarm is a phase-1 graduation.
-- **The manifest is the torrent.** The guild is a swarm by
-  construction — every node holding a loaded model holds the exact
-  verified bytes — and the manifest is a BitTorrent v2 metainfo file
-  in disguise. That prices the third idle member resource: **uplink**.
-  Seeding exposes no plaintext (public artifacts, zero privacy
-  surface), making it the safest earning channel for GPU-less members.
-  NAT is the same problem as token transport: the guildhall introduces
-  peers through their existing dial-out connections, so the phase-2
-  hole-punch machinery pays twice — once for tokens, once for weight
-  chunks. Honest limits: home uplinks are slow (a swarm needs depth to
-  beat a CDN), and some ISPs shape torrent traffic — uTP and rate caps
-  belong in the beadle defaults.
-- **Attestation before routing:** capacity ads carry the verified
-  manifest digest; the guildhall routes only to nodes whose loaded set
-  is a subset of the signed catalog, and meters at the manifest's
-  tier. Unverifiable claim → no routing, no credit.
+Attach-only (#110) reshaped what the bytes are for. The guild does
+not fetch, move, or store weights — the member's engine already
+holds them. What the signature buys is verification **in place**:
+
+- **The container lane (#89) is the byte guarantee.** A member
+  declares which signed container their engine loads and the
+  directory it lies in; the beadle hashes every file the set names
+  where it lies — never fetched, because fetched bytes would vouch
+  for weights the engine never loaded. The ad then claims
+  hash-verified with the set's manifest digest. Cost is trivial:
+  hashing tens of GB takes a minute, once per container, cached —
+  never per request.
+- **Declared is the honest floor.** A member who names no container
+  advertises at the declared rung (#84): the catalog lists the id,
+  the member stands behind what their engine loaded, and routing
+  policy decides where such a model may serve. The ladder exists
+  precisely so this shape can exist honestly.
+- **Attestation before routing (#44):** capacity ads carry the
+  digest of the exact hashed set; the guildhall recomputes the
+  digest from the signed entry and routes only when they match —
+  and only to models the catalog lists at all (#79's intersection
+  rule, now enforced at pickNode). Unverifiable claim → no routing,
+  no credit.
 - **Against a modified beadle** (signatures stop bad weights, not
   lying code): per-tier throughput plausibility (an 8B impersonating a
   32B is ~3× too fast — a detectable anomaly, not a physics
@@ -389,33 +386,36 @@ test one.
 ### Node anatomy
 
 One beadle per *node*, not per model-serve — a hierarchy the protocol
-already encodes:
+already encodes. Attach-only (#110): the engine processes are the
+member's; the beadle owns none of them.
 
 ```
 one beadle                identity, token, WS connection, local-first, secrets
-  └── N engine processes      one llama-server per LOADED model, 127.0.0.1
-        └── M slots                concurrent sessions sharing that model
+  └── the member's engines    one or more OpenAI-compatible servers, already running
+        └── M slots            the engine's own concurrent-session headroom
 ```
 
 - The capacity ad's `models[]` array and `slots_free` mean exactly
-  this: different models are different engine processes; concurrent
-  sessions of the same model share one process (`--parallel` slots).
+  this: every id the map (#81) names resolves to an engine URL, and
+  its slots are that engine's own (#82) — the `/slots` answer when
+  the engine speaks it, the configured `parallel` when it does not.
 - The beadle is a singleton per box on purpose: one token and one
   `hello`, one local-first pause authority (two beadles would each
   read the other's work as foreign load), one systemd unit, one set
   of checksums.
 - The local constraint is VRAM arithmetic — the same check the
-  guildhall cross-examines in capacity ads: a 24GB card holds one 32B,
-  or two 14Bs, or a 14B plus an 8B. The beadle keeps that arithmetic
-  honest across its engine children.
-- **Who decides what loads phases cleanly.** Phase 0 is static — one
-  or two catalog models chosen at install. Phase 1 is dynamic: the
-  guildhall's placement policy requests loads via `model.load` /
-  `model.unload` (reserved fields, no version bump), or the beadle
-  adapts to observed demand. The pattern is proven twice in the wild —
-  llama-swap (on-demand model swapping, one hot at a time) and
-  NVIDIA's Personal-AI-Router (in the prior-art list) — so the beadle
-  is llama-swap plus the guild dial-out plus the metering discipline.
+  guildhall cross-examines in capacity ads: a 24GB card holds one
+  32B, or two 14Bs, or a 14B plus an 8B. Choosing what stays loaded
+  is the member's and their engine's (llama-swap and friends are
+  the on-demand layer); the beadle meters whatever the engine
+  serves and keeps the arithmetic honest in the ad.
+- **Who decides what loads phases cleanly.** Phase 0 is static —
+  the map's ids, chosen at install. Phase 1 is dynamic: the
+  member's engine gains ids (llama-swap's fleet, a vLLM reload) and
+  the config's map grows by edit; the guildhall's placement policy
+  requests loads via `model.load` / `model.unload` (reserved
+  fields, no version bump) against whatever the member's engines
+  can hold.
 
 The beadle wraps **"a local OpenAI-compatible inference server"** —
 the *class*, not the instance, so the engine stays swappable by
@@ -599,26 +599,19 @@ tested, not merely stated. A source-discipline test fails the build
 if a content-handling package names a write-capable file API. The
 dialer, the engine supervisor, and the job runner are the
 content-handling packages. The beadle's on-disk state stays what it
-was: config, the token, engines, and models. A canary test runs a
+was: config, the token, and models. A canary test runs a
 full job with unique marker strings in the prompt and the completion.
 The markers must reach the client. They must appear in no log line, on
 no stderr, and in no file under the beadle's state directory. The
 token rides the same assertions. The walk compares two snapshots. A
 file created and deleted between them escapes it. The log capture
-and the source scan carry the rest of the discipline. The engine
-child launches with its own logging silenced. The beadle refuses an
-engine config that points the engine at disk (`--log-file`,
-`--slot-save-path` — the KV cache is prompt-derived content). The
-beadle also refuses core dumps for itself: `RLIMIT_CORE` 0, plus
-`PR_SET_DUMPABLE` 0 on Linux. The second matters because systemd's
-core dump handler is a pipe, and the kernel does not consult
-RLIMIT_CORE for pipes. The engine children inherit the rlimit, so
-file-pattern cores stay blocked for them too. They do not inherit
-the dumpable flag: execve resets it, and a parent cannot keep an
-exec'd child non-dumpable. A crashing child on a
-piped-`core_pattern` system can still reach systemd-coredump, and
-closing that is the hardened install item's job (`coredump.conf`
-`Storage=none`).
+and the source scan carry the rest of the discipline. The beadle also refuses core dumps for itself: `RLIMIT_CORE` 0,
+plus `PR_SET_DUMPABLE` 0 on Linux. The second matters because
+systemd's core dump handler is a pipe, and the kernel does not
+consult RLIMIT_CORE for pipes. The member's engine is their own
+process — its logging flags, cache-to-disk choices, and core
+behavior are theirs to configure; the beadle's discipline covers
+the beadle.
 
 Beyond the beadle's code paths: swap can copy RAM to disk,
 hibernation writes all of RAM to disk, and crash reporters outside
@@ -826,9 +819,9 @@ ignore them, exactly as designed.
   stick after ~3 months, archive with pride.
 - **Phase 1:** beadle maturation — heartbeats, capacity ads,
    local-first preemption; router with locality, placement policy, and
-   interactive/spot queues, sensitivity-tier routing, torrented signed
-   weights, receipt credits, replay spot-checks, canary leak tests,
-   moderation tier, client secret-scanning before send.
+   interactive/spot queues, sensitivity-tier routing, receipt credits,
+   replay spot-checks, canary leak tests, moderation tier, client
+   secret-scanning before send.
 - **Phase 2:** direct client↔node QUIC with hole punching — the
   guildhall graduates to metadata-only + blind relay fallback, session
   pinning, popularity-based model replication, node trust scores.
