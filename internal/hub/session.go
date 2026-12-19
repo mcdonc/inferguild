@@ -246,8 +246,10 @@ func (s *session) readLoop() {
 	}
 }
 
-// handle dispatches one decoded frame. Phase 0: capacity is the only
-// frame the hub acts on; everything else — unknown types by the
+// handle dispatches one decoded frame. Capacity is the hub's own
+// (the registry stores it); challenge.result is validated for
+// addressing and forwarded to the challenge scheduler's callback
+// (§9, #90). Everything else — unknown types by the
 // forward-compatibility rule, and known-but-unhandled types (link.*,
 // job.*, stream.*) until their subissues — is ignored without reply.
 // A repeat hello is ignored like the rest: the negotiation already
@@ -267,40 +269,22 @@ func (s *session) handle(msg protocol.Message) {
 			s.sendError(protocol.CodeBadMessage, "capacity engine.mode must be guild-built or attached")
 			return
 		}
-		// The rung cross-checks (#84): an unknown word refuses per
-		// slot; challenge-verified refuses whole until the challenge
-		// infrastructure gives the guildhall a way to prove it (a
-		// self-claimed rung that skips the digest gate is the exact
-		// fraud the ladder exists to close); a guild-built engine
-		// claims hash-verified or nothing (#43's rule, the invariant
-		// the N−1 reading rests on — the beadle loaded and hashed the
-		// weights itself); and an attached engine MUST state its rung
-		// explicitly — the absent field reads hash-verified for the
-		// pre-field beadles, all of them guild-built, so silence on an
-		// attached frame would claim the byte guarantee by omission
-		// (the same shape as gpu.memory_model's MUST on unified
-		// nodes).
-		guildBuilt := m.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt
-		for _, ms := range m.Models {
-			if !validAssurance(ms.Assurance) {
-				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance must be hash-verified, challenge-verified, or declared")
-				return
-			}
-			if ms.Assurance == protocol.AssuranceChallengeVerified {
-				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance challenge-verified has no minter yet — the challenge infrastructure is a later subissue (#79)")
-				return
-			}
-			if guildBuilt && ms.EffectiveAssurance() != protocol.AssuranceHashVerified {
-				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance declared on a guild-built engine — a guild-built model is hash-verified or not advertised (#43)")
-				return
-			}
-			if !guildBuilt && ms.Assurance == "" {
-				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance is required on an attached engine — absent reads hash-verified, and only a guild-built beadle's own hash backs that claim")
-				return
-			}
+		if !s.capacityRungsValid(m) {
+			return
 		}
 		s.hub.updateCapacity(s, m)
 		s.hub.touch(s)
+	case *protocol.ChallengeResult:
+		// §9's answer half (#90): the capture for one dispatched set.
+		// The hub validates the frame's addressing — set id and model
+		// named — and hands it to the scheduler's callback; the
+		// verdict is the scheduler's word, never this frame's.
+		if m.Challenge == "" || m.Model == "" {
+			s.sendError(protocol.CodeBadMessage, "challenge.result must name its set and model")
+			return
+		}
+		s.hub.touch(s)
+		s.hub.onChallenge(s.nodeID, m)
 	case *protocol.LinkPoll:
 		// The §2 exception: a linking session's poll is answered
 		// (approve → grant, expired → re-mint, else pending again);
@@ -317,6 +301,44 @@ func (s *session) handle(msg protocol.Message) {
 			onFrame(s.nodeID, msg)
 		}
 	}
+}
+
+// capacityRungsValid validates §3's per-slot rung rules (#84, #90),
+// the cross-checks that need the whole frame in scope. An unknown
+// word refuses per slot; challenge-verified refuses whole — the
+// rung is the guildhall's mint, earned through §9's verdicts (#90's
+// scheduler), never a beadle's claim (a self-claimed rung that
+// skips the digest gate is the exact fraud the ladder exists to
+// close); a guild-built engine claims hash-verified or nothing
+// (#43's rule, the invariant the N−1 reading rests on — the
+// beadle loaded and hashed the weights itself); and an attached
+// engine MUST state its rung explicitly — the absent field reads
+// hash-verified for the pre-field beadles, all of them
+// guild-built, so silence on an attached frame would claim the
+// byte guarantee by omission (the same shape as
+// gpu.memory_model's MUST on unified nodes). Each refusal replies
+// bad_message and returns false; a clean frame returns true.
+func (s *session) capacityRungsValid(m *protocol.Capacity) bool {
+	guildBuilt := m.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt
+	for _, ms := range m.Models {
+		if !validAssurance(ms.Assurance) {
+			s.sendError(protocol.CodeBadMessage, "capacity models[].assurance must be hash-verified, challenge-verified, or declared")
+			return false
+		}
+		if ms.Assurance == protocol.AssuranceChallengeVerified {
+			s.sendError(protocol.CodeBadMessage, "capacity models[].assurance challenge-verified is the guildhall's verdict to mint (§9) — a beadle never sends it")
+			return false
+		}
+		if guildBuilt && ms.EffectiveAssurance() != protocol.AssuranceHashVerified {
+			s.sendError(protocol.CodeBadMessage, "capacity models[].assurance declared on a guild-built engine — a guild-built model is hash-verified or not advertised (#43)")
+			return false
+		}
+		if !guildBuilt && ms.Assurance == "" {
+			s.sendError(protocol.CodeBadMessage, "capacity models[].assurance is required on an attached engine — absent reads hash-verified, and only a guild-built beadle's own hash backs that claim")
+			return false
+		}
+	}
+	return true
 }
 
 // validState reports whether s is one of PROTOCOL.md §3's states.
