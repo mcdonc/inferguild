@@ -155,11 +155,19 @@ jobs:
           echo "--- LD_DEBUG dlopen trace (12s foreground)"
           LD_DEBUG=libs timeout 12 "$bundle/lib/ld-linux-x86-64.so.2" --library-path "$bundle/lib" "$bundle/bin/llama-server" -m "$model" --port 8903 -lv 4 2> "$tmp/lddebug.log" || true
           grep -a -i "libggml-cpu\|backend" "$tmp/lddebug.log" | head -40 || echo "(no libggml-cpu lines in LD_DEBUG output)"
+          echo "--- lddebug tail"
+          tail -25 "$tmp/lddebug.log" || true
           echo "--- cpuinfo"
           grep -m1 -E "model name|vendor_id" /proc/cpuinfo || true
           echo "--- ulimits"
           ulimit -a || true
-          GGML_BACKEND_DIR="$bundle/bin" "$bin" -m "$model" --host 127.0.0.1 --port 8901 -lv 4 > "$tmp/server.log" 2>&1 &
+          # GGML_BACKEND_PATH is the env name the pin's libggml
+          # carries (strings-proven): point the backend scan at the
+          # variants beside the binary.
+          echo "--- stub strings"
+          grep -aoE "[A-Za-z_/]*ggml[-_a-z]*" "$bundle/bin/llama-server" 2>/dev/null | sort -u | head -15 || true
+          grep -aoE "/[A-Za-z0-9_/.-]{4,}" "$bundle/bin/llama-server" 2>/dev/null | sort -u | head -15 || true
+          GGML_BACKEND_PATH="$bundle/bin" "$bin" -m "$model" --host 127.0.0.1 --port 8901 -lv 4 > "$tmp/server.log" 2>&1 &
           srv=$!
           trap 'kill $srv 2>/dev/null || true' EXIT
           up=""
