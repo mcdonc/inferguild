@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -160,6 +161,81 @@ var wireCases = []struct {
 		&JobCancel{Envelope: env(TypeJobCancel, "m_11H"), Job: "j_01H"},
 		`{"v":1,"type":"job.cancel","mid":"m_11H","ts":"2026-12-20T12:00:00Z",
 		  "job":"j_01H"}`,
+	},
+	{
+		"challenge.dispatch §9",
+		&ChallengeDispatch{
+			Envelope:  env(TypeChallengeDispatch, "m_21H"),
+			Challenge: "ch_01H",
+			Model:     "qwen3-14b-q4",
+			Signature: "ed25519:9f2c",
+			Probes: []ChallengeProbe{
+				{
+					ID:          "p_profile",
+					Kind:        ChallengeLogprob,
+					Messages:    []ChatMessage{{Role: "user", Content: json.RawMessage(`"repeat after me: alpha beta"`)}},
+					MaxTokens:   16,
+					Temperature: ptr(0.0),
+					TopLogprobs: 3,
+				},
+				{
+					ID:        "p_canary",
+					Kind:      ChallengeCanary,
+					Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"say gamma"`)}},
+					MaxTokens: 8,
+				},
+			},
+		},
+		`{"v":1,"type":"challenge.dispatch","mid":"m_21H","ts":"2026-12-20T12:00:00Z",
+		  "challenge":"ch_01H","model":"qwen3-14b-q4","signature":"ed25519:9f2c",
+		  "probes":[
+			   {"id":"p_profile","kind":"logprob",
+				"messages":[{"role":"user","content":"repeat after me: alpha beta"}],
+				"max_tokens":16,"temperature":0,"top_logprobs":3},
+			   {"id":"p_canary","kind":"canary",
+				"messages":[{"role":"user","content":"say gamma"}],
+				"max_tokens":8}]}`,
+	},
+	{
+		"challenge.result §9",
+		&ChallengeResult{
+			Envelope:  env(TypeChallengeResult, "m_22H"),
+			Challenge: "ch_01H",
+			Model:     "qwen3-14b-q4",
+			Probes: []ProbeResult{
+				{
+					Probe:        "p_profile",
+					FinishReason: "stop",
+					Logprobs: []TokenLogprob{
+						{Token: "alpha", Logprob: -0.31, Top: []TopLogprob{{Token: "Alpha", Logprob: -1.7}}},
+						{Token: " beta", Logprob: -0.08},
+					},
+					UsageReport: UsageReport{PromptTokens: 9, OutputTokens: 2},
+				},
+				{
+					Probe:        "p_canary",
+					FinishReason: "stop",
+					Text:         "gamma",
+					UsageReport:  UsageReport{PromptTokens: 5, OutputTokens: 1},
+				},
+				{
+					Probe:       "p_dead",
+					Error:       "engine returned 503 Service Unavailable",
+					UsageReport: UsageReport{},
+				},
+			},
+		},
+		`{"v":1,"type":"challenge.result","mid":"m_22H","ts":"2026-12-20T12:00:00Z",
+		  "challenge":"ch_01H","model":"qwen3-14b-q4",
+		  "probes":[
+			   {"probe":"p_profile","finish_reason":"stop",
+				"logprobs":[{"token":"alpha","logprob":-0.31,"top":[{"token":"Alpha","logprob":-1.7}]},
+				            {"token":" beta","logprob":-0.08}],
+				"usage_report":{"prompt_tokens":9,"output_tokens":2}},
+			   {"probe":"p_canary","finish_reason":"stop","text":"gamma",
+				"usage_report":{"prompt_tokens":5,"output_tokens":1}},
+			   {"probe":"p_dead","usage_report":{"prompt_tokens":0,"output_tokens":0},
+				"error":"engine returned 503 Service Unavailable"}]}`,
 	},
 	{
 		"stream.delta text §5",
@@ -527,5 +603,106 @@ func TestAssuranceRank(t *testing.T) {
 		if got := AssuranceRank(unknown); got >= 0 {
 			t.Errorf("AssuranceRank(%q) = %d, want below every floor", unknown, got)
 		}
+	}
+}
+
+// challengeSet builds a well-formed two-probe set for the validate
+// tests: one logprob probe, one canary.
+func challengeSet() *ChallengeDispatch {
+	zero := 0.0
+	return &ChallengeDispatch{
+		Challenge: "ch_1",
+		Model:     "mock-8b-q4",
+		Probes: []ChallengeProbe{
+			{
+				ID: "p1", Kind: ChallengeLogprob,
+				Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"profile"`)}},
+				MaxTokens: 16, Temperature: &zero, TopLogprobs: 3,
+			},
+			{
+				ID: "p2", Kind: ChallengeCanary,
+				Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"canary"`)}},
+				MaxTokens: 8,
+			},
+		},
+	}
+}
+
+// TestValidateChallenge pins the shape both ends hold a set to: the
+// caps, the kinds, the per-kind fields, and the uniqueness the
+// result correlation reads.
+func TestValidateChallenge(t *testing.T) {
+	if err := ValidateChallenge(challengeSet()); err != nil {
+		t.Fatalf("well-formed set refused: %v", err)
+	}
+
+	tooMany := challengeSet()
+	for i := 0; i <= MaxChallengeProbes; i++ {
+		tooMany.Probes = append(tooMany.Probes, ChallengeProbe{
+			ID: fmt.Sprintf("extra%d", i), Kind: ChallengeCanary,
+			Messages:  []ChatMessage{{Role: "user", Content: json.RawMessage(`"x"`)}},
+			MaxTokens: 1,
+		})
+	}
+	if err := ValidateChallenge(tooMany); err == nil {
+		t.Error("a set past the probe cap passed")
+	}
+
+	cases := []struct {
+		name string
+		mut  func(d *ChallengeDispatch)
+	}{
+		{"empty set id", func(d *ChallengeDispatch) { d.Challenge = "" }},
+		{"empty model", func(d *ChallengeDispatch) { d.Model = "" }},
+		{"no probes", func(d *ChallengeDispatch) { d.Probes = nil }},
+		{"empty probe id", func(d *ChallengeDispatch) { d.Probes[0].ID = "" }},
+		{"duplicate probe id", func(d *ChallengeDispatch) { d.Probes[1].ID = d.Probes[0].ID }},
+		{"unknown kind", func(d *ChallengeDispatch) { d.Probes[0].Kind = "attention" }},
+		{"no messages", func(d *ChallengeDispatch) { d.Probes[0].Messages = nil }},
+		{"zero max_tokens", func(d *ChallengeDispatch) { d.Probes[0].MaxTokens = 0 }},
+		{"max_tokens past the cap", func(d *ChallengeDispatch) { d.Probes[0].MaxTokens = MaxChallengeTokens + 1 }},
+		{"temperature below the range", func(d *ChallengeDispatch) { neg := -0.5; d.Probes[0].Temperature = &neg }},
+		{"temperature above the range", func(d *ChallengeDispatch) { big := 2.5; d.Probes[0].Temperature = &big }},
+		{"logprob probe without alternatives", func(d *ChallengeDispatch) { d.Probes[0].TopLogprobs = 0 }},
+		{"alternatives past the cap", func(d *ChallengeDispatch) { d.Probes[0].TopLogprobs = MaxChallengeTopLogprobs + 1 }},
+		{"canary carrying alternatives", func(d *ChallengeDispatch) { d.Probes[1].TopLogprobs = 2 }},
+		{"probe id past the cap", func(d *ChallengeDispatch) { d.Probes[0].ID = strings.Repeat("i", MaxChallengeIDLen+1) }},
+		{"set id past the cap", func(d *ChallengeDispatch) { d.Challenge = strings.Repeat("c", MaxChallengeIDLen+1) }},
+		{"model id past the cap", func(d *ChallengeDispatch) { d.Model = strings.Repeat("m", MaxChallengeIDLen+1) }},
+	}
+	for _, tc := range cases {
+		d := challengeSet()
+		tc.mut(d)
+		if err := ValidateChallenge(d); err == nil {
+			t.Errorf("%s: bad set passed", tc.name)
+		}
+	}
+}
+
+// TestChallengeResultFitsOneFrame pins the caps' real promise: the
+// worst set the wire allows — every probe a max-length logprob
+// capture with the max alternatives, every token at a fat width —
+// answers in one frame the default-configured hub will read. A cap
+// loosened past this test is a result the hub drops unread.
+func TestChallengeResultFitsOneFrame(t *testing.T) {
+	fat := strings.Repeat("tok", 12) // 36 bytes of token text per entry
+	res := &ChallengeResult{Challenge: "ch_fat", Model: fat}
+	for i := 0; i < MaxChallengeProbes; i++ {
+		pr := ProbeResult{Probe: fat, FinishReason: "stop"}
+		for j := 0; j < MaxChallengeTokens; j++ {
+			tl := TokenLogprob{Token: fat, Logprob: -0.123456}
+			for k := 0; k < MaxChallengeTopLogprobs; k++ {
+				tl.Top = append(tl.Top, TopLogprob{Token: fat, Logprob: -1.123456})
+			}
+			pr.Logprobs = append(pr.Logprobs, tl)
+		}
+		res.Probes = append(res.Probes, pr)
+	}
+	b, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if len(b) >= MaxFrameBytes {
+		t.Fatalf("worst-case result frame is %d bytes; the hub reads at most %d", len(b), MaxFrameBytes)
 	}
 }

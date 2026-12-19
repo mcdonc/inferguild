@@ -278,3 +278,60 @@ func TestBodyDecodeErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestChatCompletionLogprobs pins the capture surface (#91): a
+// request that asks for logprobs gets one entry per generated
+// token — token text, logprob, and the requested alternatives — in
+// a deterministic series, and a request that did not ask gets no
+// logprobs at all.
+func TestChatCompletionLogprobs(t *testing.T) {
+	_, srv := startMock(t, nil)
+
+	code, b := chat(t, srv, `{"model":"mock-8b-q4","messages":[{"role":"user","content":"profile"}],"max_tokens":4,"logprobs":true,"top_logprobs":2}`)
+	if code != http.StatusOK {
+		t.Fatalf("status %d, want 200 (body %s)", code, b)
+	}
+	var out struct {
+		Choices []struct {
+			Logprobs *struct {
+				Content []struct {
+					Token       string  `json:"token"`
+					Logprob     float64 `json:"logprob"`
+					TopLogprobs []struct {
+						Token   string  `json:"token"`
+						Logprob float64 `json:"logprob"`
+					} `json:"top_logprobs"`
+				} `json:"content"`
+			} `json:"logprobs"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("decode completion: %v", err)
+	}
+	if len(out.Choices) != 1 || out.Choices[0].Logprobs == nil {
+		t.Fatalf("no logprobs served: %s", b)
+	}
+	content := out.Choices[0].Logprobs.Content
+	if len(content) != 4 {
+		t.Fatalf("%d capture entries, want 4 (max_tokens)", len(content))
+	}
+	first := content[0]
+	if first.Token != "tok0" || first.Logprob != -0.1 {
+		t.Fatalf("first entry: %+v, want tok0 at -0.1", first)
+	}
+	if len(first.TopLogprobs) != 2 || first.TopLogprobs[0].Token != "alt0" || first.TopLogprobs[0].Logprob != -0.6 {
+		t.Fatalf("alternatives: %+v", first.TopLogprobs)
+	}
+	if content[3].Logprob != -0.4 { // -0.1 * (1 + 3 mod 7)
+		t.Fatalf("fourth entry logprob = %v, want -0.4 (the series is fixed)", content[3].Logprob)
+	}
+
+	// No ask, no logprobs — the field is absent, not empty.
+	code, b = chat(t, srv, `{"model":"mock-8b-q4","messages":[{"role":"user","content":"plain"}],"max_tokens":2}`)
+	if code != http.StatusOK {
+		t.Fatalf("status %d (body %s)", code, b)
+	}
+	if strings.Contains(string(b), `"logprobs"`) {
+		t.Fatalf("an unasked completion served logprobs: %s", b)
+	}
+}

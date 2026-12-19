@@ -173,7 +173,8 @@ made from this message alone.
   would claim the byte guarantee by omission (the same shape as
   `gpu.memory_model`'s MUST on unified nodes), so the guildhall
   refuses an attached frame without it. A value outside the ladder
-  is a bad message.
+  is a bad message. The challenge rung's evidence is §9: a node's
+  captures earn the rung only through the guildhall's verdict.
   The guildhall MUST NOT dispatch a model whose advertised rung is
   below the dispatch floor. The floor is the stricter of the moot's
   configured floor and the requester's `x-guild-assurance-min`
@@ -370,6 +371,100 @@ requests), `peer` (federation provenance), `receipt.sig`, `p2p`
 (phase-2 endpoint hints for direct client↔node transport), `seed`
 (swarm participation). The ignore-unknown-fields rule is the
 mechanism: v1 software must keep working when these appear.
+
+## 9. Challenges — guildhall ↔ beadle
+
+The ladder's challenge rung (#79, #84) is behavioral: does this
+engine answer like the cataloged model? The guildhall asks with a
+challenge.dispatch (#90 owns the rotation and the scheduler). The
+beadle answers with a challenge.result (#91). The guildhall
+compares the capture against the catalog's reference profiles and
+per-quant tolerance bands (#92), and the verdict mints the rung.
+This section pins the wire between the two halves.
+
+### challenge.dispatch — guildhall → beadle
+
+```json
+{"v": 1, "type": "challenge.dispatch", "mid": "m_23H...",
+ "challenge": "ch_01H...",
+ "model": "qwen3-14b-q4",
+ "signature": "ed25519:...",
+ "probes": [
+   {"id": "p_profile", "kind": "logprob",
+    "messages": [{"role": "user", "content": "Repeat after me: alpha beta gamma."}],
+    "max_tokens": 24, "temperature": 0, "top_logprobs": 5},
+   {"id": "p_canary", "kind": "canary",
+    "messages": [{"role": "user", "content": "Say gamma."}],
+    "max_tokens": 8}
+ ]}
+```
+
+- `challenge`: the set's rotation identity. The guildhall accepts
+  results only for the set it currently has out, so a replayed
+  answer lands nowhere.
+- `model`: the catalog id the probes target.
+- `signature`: the guild key's signature over the set's canonical
+  form — the same key and prefix as `catalog.update` (§4). The
+  beadle verifies before it answers, and refuses an unsigned or
+  foreign-signed set whole.
+- `probes`: the fixed requests, at most 8 per set. Each carries:
+  - `id`: unique within the set; the result correlates on it.
+  - `kind`: `logprob` or `canary`.
+  - `messages`: the OpenAI-shaped prompt, what a client would send.
+  - `max_tokens`: the generation cap, at most 64.
+  - `temperature`: the sampling pin, optional. Challenge sets pin 0,
+    where generation is most deterministic.
+  - `top_logprobs`: the alternatives per captured token, at most 5.
+    Required on a `logprob` probe, absent on a `canary` probe.
+
+The caps bound the answer: the worst allowed set answers inside one
+1 MiB frame, the hub's read limit. They also bound the load: a
+challenge set is a handful of short generations, not a workload.
+A set past a cap is a bad set. The guildhall never signs one, and
+the beadle refuses one.
+
+### challenge.result — beadle → guildhall
+
+One frame per dispatch, after every probe has run:
+
+```json
+{"v": 1, "type": "challenge.result", "mid": "m_24H...",
+ "challenge": "ch_01H...",
+ "model": "qwen3-14b-q4",
+ "probes": [
+   {"probe": "p_profile", "finish_reason": "stop",
+    "logprobs": [
+      {"token": "alpha", "logprob": -0.31,
+       "top": [{"token": "Alpha", "logprob": -1.7}]},
+      {"token": " beta", "logprob": -0.08}],
+    "usage_report": {"prompt_tokens": 14, "output_tokens": 2}},
+   {"probe": "p_canary", "finish_reason": "stop", "text": "gamma",
+    "usage_report": {"prompt_tokens": 5, "output_tokens": 1}}
+ ]}
+```
+
+- `logprobs`: the capture, in generation order — each token with
+  its logprob and the alternatives the probe asked for. This is the
+  OpenAI surface's `logprobs` field, which vLLM and llama.cpp both
+  serve; a logprob probe is one whole (non-streaming) completion.
+- `text`: a canary probe's completion. A logprob probe carries no
+  text: the capture's tokens are the evidence.
+- `error`: the probe's honest failure (the engine refused or died
+  mid-probe, or its capture ran past the per-probe capture budget).
+  A failed probe fails the set's verdict for that
+  probe; the other probes still answer.
+- `usage_report`: informational, the same shape and standing as
+  §5's stream events.
+
+The beadle runs a dispatch the way it runs a job, under the same
+rules. Local-first holds: a paused or draining beadle answers
+nothing, and the guildhall re-dispatches later. A set with no
+verifiable signature, a bad shape, or no serving engine answers
+nothing too. Silence is the refusal; the scheduler treats a set
+with no result in its window as one to re-dispatch. The capture
+claims nothing: the rung's word stays the guildhall's, and an
+advertised `challenge-verified` value is refused at arrival (§3)
+until the guildhall can mint it.
 
 ## Non-goals
 

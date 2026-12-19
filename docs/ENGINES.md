@@ -486,9 +486,11 @@ route — sets `-assurance-floor hash-verified`. That floor's proof is
 the signed catalog: the digest gate checks the advertised digest
 against the manifest, and with no catalog configured nothing is
 attestable, so the floor then judges the rung's word alone. The
-`challenge-verified` rung waits on the guildhall's challenge
-infrastructure; no beadle can send it yet, and the guildhall refuses
-the value at arrival until something can mint it. The attached
+`challenge-verified` rung has its beadle half: a beadle answers the
+guildhall's signed probe sets through the engine's OpenAI surface
+(PROTOCOL.md §9, #91). The rung itself still waits on the
+guildhall's verification half (#90): no verdict mints yet, and the
+guildhall refuses the value at arrival until it can. The attached
 node's MUST-send rule has the usual upgrade caveat: a beadle that
 predates the field sends no assurance on an attached frame, and an
 upgraded guildhall refuses its advertisement until the beadle
