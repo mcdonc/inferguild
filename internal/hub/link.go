@@ -97,6 +97,25 @@ func (h *Hub) ApproveLink(code, member string) error {
 	return nil
 }
 
+// LinkCheck reports a link code's standing without approving or
+// re-minting it: nil while the code is live, ErrUnknownLink for one
+// that never existed or was already spent, ErrLinkExpired for one
+// past its TTL. The confirm page's GET (issue #115) renders the
+// honest refusal from this answer; the approval itself stays
+// ApproveLink's to record.
+func (h *Hub) LinkCheck(code string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st, ok := h.links[code]
+	if !ok {
+		return ErrUnknownLink
+	}
+	if !h.cfg.Now().Before(st.expires) {
+		return ErrLinkExpired
+	}
+	return nil
+}
+
 // pollLink answers one link.poll from s. Not yet approved: the
 // pending shape again (the same code — the member still has the same
 // URL). Approved: grant — mint the node identity, persist it, reply
