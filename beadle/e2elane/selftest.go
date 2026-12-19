@@ -53,7 +53,7 @@ func runSelftest(log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	report := newReport(&enginePin{}, "stub")
+	report := newReport("stub-engine", "stub")
 
 	// Every behavioral check runs against the green-health broken
 	// stub, where each must fail. A pass would mean the lane cannot

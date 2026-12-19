@@ -1,6 +1,7 @@
 // Command e2elane is the engine lane's behavior suite (issue #57):
-// the pinned llama-server, launched by the real engine supervisor in
-// spawn mode, driven through the checks a mock cannot lie about —
+// the pinned llama-server, launched by the lane itself and metered
+// by the real engine supervisor in attach mode (#110), driven
+// through the checks a mock cannot lie about —
 // chat-template rendering against golden outputs, slot reporting,
 // reasoning-marker handling, prefill timing — plus a negative
 // control: the same suite run against a deliberately broken engine
@@ -14,8 +15,8 @@
 //
 // Modes:
 //
-//   - real (default): spawn the pinned engine through
-//     engine.Supervisor twice — phase A with the model's own chat
+//   - real (default): run the pinned engine and attach
+//     engine.Supervisor to it twice — phase A with the model's own chat
 //     template (template golden, completion golden, slots, prefill
 //     timing) and phase B with a think-declaring template plus
 //     --reasoning-format deepseek (reasoning-marker extraction,
@@ -32,14 +33,9 @@
 //     against the broken stand-in means the lane's detection is
 //     broken — the lane fails itself.
 //
-// CI wiring: the selftest and the real lane run in engines.yml's
-// verify-linux job, where the cpu bundle they exercise is built;
-// the bundle-signing release job requires the lane's job (issue
-// #57: "the pair must pass before a bundle is signed").
-//
-// The spawn path doubles as the RAM-only argv check (#23): every
-// child the supervisor launches carries the silencing flags, so a
-// pinned build that dropped --log-disable fails the lane at boot.
+// CI wiring: the selftest runs in CI; the real lane runs wherever a
+// maker points -llama-server at a local llama.cpp build — the lane
+// is the engine's operator, and CI distributes no engines (#110).
 package main
 
 import (
@@ -62,7 +58,6 @@ const (
 	defaultCtx      = 2048
 	defaultGolden   = "engines/lane/golden"
 	defaultOut      = "lane-out"
-	defaultVersion  = "engines/version.json"
 
 	// waitActiveTimeout bounds one supervisor phase: model load,
 	// health probe, and the 50-token self-benchmark on the pinned
@@ -80,7 +75,7 @@ type laneConfig struct {
 	modelID     string
 	goldenDir   string
 	outDir      string
-	versionJSON string
+	identity    string
 	threads     int
 	parallel    int
 	ctx         int
@@ -139,10 +134,10 @@ func run(args []string) error {
 		"directory for the lane report and timing artifact",
 	)
 	flag.StringVar(
-		&cfg.versionJSON,
-		"version-json",
-		defaultVersion,
-		"engines/version.json — the pin the lane reads its build number from",
+		&cfg.identity,
+		"identity",
+		"llama.cpp",
+		"the engine identity the attached supervisor advertises",
 	)
 	flag.IntVar(
 		&cfg.threads,
@@ -177,10 +172,6 @@ func runReal(cfg *laneConfig, log *slog.Logger) error {
 			return fmt.Errorf("%s: %w", p, err)
 		}
 	}
-	pin, err := readPin(cfg.versionJSON)
-	if err != nil {
-		return err
-	}
 	gold, err := loadGoldens(cfg.goldenDir, cfg.writeGolden)
 	if err != nil {
 		return err
@@ -193,23 +184,17 @@ func runReal(cfg *laneConfig, log *slog.Logger) error {
 	// naming the smoke model's true digest, and the verifier the
 	// supervisor gates every spawn on — no lane shortcuts into an
 	// unverified load.
-	g, err := mintGuild(pin, cfg.modelID, cfg.model)
+	g, err := mintGuild(cfg.identity, cfg.modelID, cfg.model)
 	if err != nil {
 		return err
 	}
 	defer g.close()
 
-	report := newReport(pin, cfg.modelID)
+	report := newReport(cfg.identity, cfg.modelID)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	log.Info(
-		"phase A: the model's own template",
-		"build",
-		pin.LlamaCPP.Build,
-		"identity",
-		g.identity,
-	)
+	log.Info("phase A: the model's own template", "identity", g.identity)
 	supA, err := g.supervisePhaseA(ctx, cfg, log)
 	if err != nil {
 		return err
@@ -348,13 +333,11 @@ func finish(report *report, outDir string, gold *goldens) error {
 // recorded prefill timings. It is the CI artifact a flaky or drifted
 // lane is diagnosed from.
 type report struct {
-	Build   int            `json:"build"`
-	Tag     string         `json:"tag"`
-	Commit  string         `json:"commit"`
-	Model   string         `json:"model"`
-	Checks  []checkResult  `json:"checks"`
-	Timings *engineTimings `json:"timings,omitempty"`
-	total   int
+	Identity string         `json:"identity"`
+	Model    string         `json:"model"`
+	Checks   []checkResult  `json:"checks"`
+	Timings  *engineTimings `json:"timings,omitempty"`
+	total    int
 }
 
 // checkResult is one check's row.
@@ -364,13 +347,8 @@ type checkResult struct {
 	Err  string `json:"error,omitempty"`
 }
 
-func newReport(pin *enginePin, model string) *report {
-	return &report{
-		Build:  pin.LlamaCPP.Build,
-		Tag:    pin.LlamaCPP.Tag,
-		Commit: pin.LlamaCPP.Commit,
-		Model:  model,
-	}
+func newReport(identity, model string) *report {
+	return &report{Identity: identity, Model: model}
 }
 
 // add records one verdict.

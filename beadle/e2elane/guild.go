@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"log/slog"
@@ -24,39 +23,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// enginePin is the slice of engines/version.json the lane reads:
-// the build number is the pin's own fact, and the identity string
-// the supervisor advertises must agree with it (PROTOCOL.md §4's
-// engine_build_min anchor). The lane hardcodes no version literal —
-// moving the pin moves everything the lane knows with it.
-type enginePin struct {
-	Schema   int `json:"schema"`
-	LlamaCPP struct {
-		Tag    string `json:"tag"`
-		Commit string `json:"commit"`
-		Build  int    `json:"build"`
-	} `json:"llama_cpp"`
-}
-
-func readPin(path string) (*enginePin, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	var p enginePin
-	if err := json.Unmarshal(b, &p); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
-	}
-	if p.LlamaCPP.Build <= 0 {
-		return nil, fmt.Errorf("%s: llama_cpp.build missing", path)
-	}
-	return &p, nil
-}
-
-func (p *enginePin) identity() string {
-	return fmt.Sprintf("llama.cpp b%d", p.LlamaCPP.Build)
-}
-
 // guild is the lane's minted trust fixture: a fresh ed25519 pair, a
 // signed catalog naming the smoke model's true digest, and the
 // verifier store the supervisor's gate consults. Nothing here is
@@ -70,7 +36,7 @@ type guild struct {
 	store    *verify.Store
 }
 
-func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
+func mintGuild(identity, modelID, modelPath string) (*guild, error) {
 	// The model's true digest: the catalog must name the file the lane
 	// was handed, or the verifier would hash a different artifact than
 	// the one the child loads.
@@ -165,7 +131,7 @@ func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
 			),
 		)
 	}
-	return &guild{identity: pin.identity(), dir: dir, store: store}, nil
+	return &guild{identity: identity, dir: dir, store: store}, nil
 }
 
 func (g *guild) close() { os.RemoveAll(g.dir) }

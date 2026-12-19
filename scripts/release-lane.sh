@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
 # release lane — the release channel's end-to-end story against the
-# real binaries (issue #54): a release set staged and signed the way
-# CI stages and signs it (engine-sign.sh, openssl, the guild key),
-# the guildhall serving it from -release-dir, the beadle.sh installer
-# running against it under BEADLE_INSTALL_ROOT, and the installed
-# beadle dialing, requesting a link, and being approved — the unit's
-# own ExecStart line, run directly with the test root prefixed.
+# real binaries (issue #54, attach-only since #110): a release set
+# staged and signed the way CI stages and signs it (engine-sign.sh,
+# openssl, the guild key), the guildhall serving it from
+# -release-dir, the beadle.sh installer running against it under
+# BEADLE_INSTALL_ROOT, and the installed beadle dialing, requesting
+# a link, and being approved — the unit's own ExecStart line, run
+# directly with the test root prefixed.
 #
 # Pinned here: every served artifact matches the signed SHA256SUMS
 # (fetch, then sha256sum -c), the installer refuses a tampered
 # artifact with nothing installed, a guildhall refuses to boot on a
 # tampered dir, -release-dir demands -catalog-key, and the manifest
-# advertises the staged bundle set.
-#
-# The engine bundle here is a stub: the lane proves the channel
-# (serving, verification, install, dial), not the engine — the real
-# per-backend bundles are the engines lane's product (issue #19).
+# advertises the staged beadle set. The set is beadles only — there
+# is no engine bundle to stage or install (#110).
 #
 # Requires the devenv shell: the Go toolchain is nix-provisioned.
 set -euo pipefail
@@ -33,7 +31,6 @@ cleanup() {
 trap cleanup EXIT
 
 version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
-build=$(jq -r .llama_cpp.build engines/version.json)
 addr=127.0.0.1:8094
 
 fail() { echo "release-lane: FAIL: $*" >&2; exit 1; }
@@ -42,7 +39,7 @@ echo "release-lane: building the stamped binaries" >&2
 go build -ldflags "-X main.version=$version" -o "$tmp/guildhall" ./guildhall
 go build -ldflags "-X main.version=$version" -o "$tmp/beadle" ./beadle
 
-echo "release-lane: staging the release set (beadle per platform, engine bundle, version map)" >&2
+echo "release-lane: staging the release set (beadle per platform)" >&2
 rel="$tmp/release"
 mkdir -p "$rel"
 for platform in linux/amd64 linux/arm64; do
@@ -55,21 +52,6 @@ for platform in linux/amd64 linux/arm64; do
   tar czf "$rel/beadle-$goos-$goarch.tar.gz" -C "$pack" beadle
 done
 printf '%s\n' "$version" > "$rel/beadle.version"
-cp engines/version.json "$rel/version.json"
-
-# The engine bundle fixture, laid out exactly like the real archive
-# (nix/engines.nix, issue #64): <backend>-b<build>/bin/llama-server
-# (the engine) and bin/llama-server-run (the wrapper the beadle
-# execs). The stub is a shell script, so the wrapper execs it
-# directly — the lane proves the channel (serving, verification,
-# install, dial), not the loader; the real per-backend bundles are
-# the engines lane's product (issue #19).
-pack="$tmp/pack-engine/cpu-b$build/bin"
-mkdir -p "$pack"
-printf '#!/bin/sh\nexit 0\n' > "$pack/llama-server"
-printf '#!/bin/sh\nexec "$(dirname -- "$0")/llama-server" "$@"\n' > "$pack/llama-server-run"
-chmod +x "$pack/llama-server" "$pack/llama-server-run"
-tar czf "$rel/llama-engine-cpu-b$build.tar.gz" -C "$tmp/pack-engine" "cpu-b$build"
 
 echo "release-lane: signing the set with the guild key (engine-sign.sh, the production path)" >&2
 "$tmp/guildhall" catalog keygen -o "$tmp/key.pem" > "$rel/guild-engine-signing.pub" 2>/dev/null
@@ -103,13 +85,12 @@ for f in "$rel"/*; do
 done
 ( cd "$dl" && sha256sum -c SHA256SUMS > /dev/null ) || fail "served artifacts do not match the signed sums"
 
-echo "release-lane: the manifest advertises the staged bundle set" >&2
+echo "release-lane: the manifest advertises the staged beadle set" >&2
 curl -fsSL "http://$addr/release/manifest.json" | jq -e \
-  --arg v "$version" --argjson b "$build" \
+  --arg v "$version" \
   '.beadle.version == $v
    and (.beadle.platforms | map(.os + "/" + .arch) | sort) == ["linux/amd64", "linux/arm64"]
-   and .engines.build == $b
-   and (.engines.backends | map(.backend)) == ["cpu"]' \
+   and .engines == null' \
   > /dev/null || fail "manifest does not advertise the staged set"
 
 echo "release-lane: -release-dir without -catalog-key is refused" >&2
@@ -122,7 +103,7 @@ grep -q "needs -catalog-key" "$tmp/nogate.log" || fail "the pairing gate's messa
 echo "release-lane: a tampered release dir refuses the boot" >&2
 bad="$tmp/bad-release"
 cp -r "$rel" "$bad"
-printf 'x' >> "$bad/llama-engine-cpu-b$build.tar.gz"
+printf 'x' >> "$bad/beadle-linux-amd64.tar.gz"
 "$tmp/guildhall" -addr 127.0.0.1:8096 -auth=false -tokens "$tmp/tokens.json" \
   -release-dir "$bad" -catalog-key "$tmp/key.pem" &> "$tmp/tampered.log" &
 gh2=$!
@@ -130,29 +111,40 @@ sleep 1
 kill -0 "$gh2" 2>/dev/null && fail "the guildhall booted on a tampered dir"
 grep -q "sha256 mismatch" "$tmp/tampered.log" || fail "the tampered boot did not name the mismatch: $(cat "$tmp/tampered.log")"
 
-echo "release-lane: running the installer under the test root" >&2
+echo "release-lane: running the installer under the test root (attach, #110)" >&2
 inst="$tmp/root"
-BEADLE_INSTALL_ROOT="$inst" sh "$script" --yes "http://$addr" &> "$tmp/install.log" ||
-  fail "the installer failed: $(cat "$tmp/install.log")"
+BEADLE_INSTALL_ROOT="$inst" sh "$script" --yes \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b "http://$addr" \
+  &> "$tmp/install.log" || fail "the installer failed: $(cat "$tmp/install.log")"
 grep -q "verified: signature + checksums pass" "$tmp/install.log" || fail "no verification line: $(cat "$tmp/install.log")"
 test -x "$inst/usr/local/bin/inferguild-beadle" || fail "the beadle binary did not install"
-test -f "$inst/var/lib/inferguild/engines/cpu-b$build/bin/llama-server" || fail "the engine bundle did not extract"
-test -x "$inst/var/lib/inferguild/engines/cpu-b$build/bin/llama-server-run" || fail "the engine bundle's wrapper did not extract"
-grep -q "bin/llama-server-run" "$inst/var/lib/inferguild/engine.json" \
-	|| fail "the engine config does not exec the bundle's wrapper"
+jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and .models[0].id == "qwen3-32b"' \
+  "$inst/var/lib/inferguild/engine.json" > /dev/null \
+  || fail "the installed engine config is wrong: $(cat "$inst/var/lib/inferguild/engine.json")"
 grep -q "User=inferguild-beadle" "$inst/etc/systemd/system/inferguild-beadle.service" \
   || fail "the unit does not name the dedicated user"
 
+echo "release-lane: no --engine-url is refused — attach-only (#110)" >&2
+if BEADLE_INSTALL_ROOT="$tmp/root-nourl" sh "$script" --yes "http://$addr" &> "$tmp/nourl.log"; then
+  fail "the installer ran without an engine URL"
+fi
+grep -q "attach-only" "$tmp/nourl.log" \
+  || fail "the refusal does not name the attach-only rule: $(cat "$tmp/nourl.log")"
+test ! -e "$tmp/root-nourl/usr/local/bin/inferguild-beadle" \
+  || fail "the refused install wrote files"
+
 echo "release-lane: a tampered artifact refuses the install, touching nothing" >&2
-cp "$rel/llama-engine-cpu-b$build.tar.gz" "$tmp/keep.tar.gz"
-printf 'x' >> "$rel/llama-engine-cpu-b$build.tar.gz"
-if BEADLE_INSTALL_ROOT="$tmp/root2" sh "$script" --yes "http://$addr" &> "$tmp/tamper-install.log"; then
+cp "$rel/beadle-linux-amd64.tar.gz" "$tmp/keep.tar.gz"
+printf 'x' >> "$rel/beadle-linux-amd64.tar.gz"
+if BEADLE_INSTALL_ROOT="$tmp/root2" sh "$script" --yes \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b "http://$addr" \
+  &> "$tmp/tamper-install.log"; then
   fail "the installer accepted a tampered artifact"
 fi
 grep -q "checksum does not match" "$tmp/tamper-install.log" \
   || fail "the installer did not name the checksum refusal: $(cat "$tmp/tamper-install.log")"
 test -f "$inst/usr/local/bin/inferguild-beadle" || fail "the refusal disturbed the earlier install"
-cp "$tmp/keep.tar.gz" "$rel/llama-engine-cpu-b$build.tar.gz"
+cp "$tmp/keep.tar.gz" "$rel/beadle-linux-amd64.tar.gz"
 
 echo "release-lane: attach mode — the beadle points at an engine the member runs" >&2
 att="$tmp/root-attach"
