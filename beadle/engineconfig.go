@@ -11,6 +11,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -263,6 +264,26 @@ func (f engineFile) validateLocalFirst(path string) error {
 		return fmt.Errorf("engine config %s: pause_drain_s must be at most %ds — the CLI's reply budget (ctl.ResponseTimeout) is 30s, and a grace period past it answers `beadle pause` with a timeout while the daemon does exactly what it was configured to do", path, maxPauseDrainS)
 	}
 	return nil
+}
+
+// verifierConfig translates the engine config into the verifier's
+// tuning (#43): the pinned key, the pinned build, the models' on-disk
+// locations, and the attach flag — urlMode, the same map-aware
+// definition the supervisor and the config layer use. One definition
+// of attach mode answers for the whole daemon: engine_build_min
+// floors guild-built nodes only (#83), and the never-fetch rule
+// covers every attached shape (#89) — a shared url and a per-model
+// url map alike. runDaemon and the tests build the store through
+// this one constructor, so the wiring the tests pin is the wiring
+// production runs.
+func verifierConfig(f engineFile, keyPath string, log *slog.Logger) verify.Config {
+	return verify.Config{
+		KeyPath:  keyPath,
+		Build:    verify.ParseEngineBuild(f.Identity),
+		Attached: f.urlMode(),
+		Models:   modelLocations(f),
+		Log:      log,
+	}
 }
 
 // maxPauseDrainS bounds pause_drain_s against the control channel's

@@ -148,13 +148,7 @@ func runDaemon() int {
 	// verify serves nothing, so a missing key is a startup refusal,
 	// not a degraded boot (DESIGN: "the model-ID-is-a-guarantee rule
 	// outranks convenience").
-	store, err := verify.New(verify.Config{
-		KeyPath:  *catalogKeyPath,
-		Build:    verify.ParseEngineBuild(engCfg.Identity),
-		Attached: engCfg.URL != "", // #83: engine_build_min floors guild-built nodes only
-		Models:   modelLocations(engCfg),
-		Log:      log,
-	})
+	store, err := verify.New(verifierConfig(engCfg, *catalogKeyPath, log))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
 		return 1

@@ -244,7 +244,7 @@ func TestValidate(t *testing.T) {
 		{"unknown tier", func(d *catalog.Document) { d.Models[0].TierMin = "t6" }, "performance class"},
 		{"negative build floor", func(d *catalog.Document) { d.Models[0].EngineBuildMin = -1 }, "engine_build_min"},
 		{"no files", func(d *catalog.Document) { d.Models[0].Files = nil }, "no files"},
-		{"empty file name", func(d *catalog.Document) { d.Models[0].Files[0].Name = "" }, "empty name"},
+		{"empty file name", func(d *catalog.Document) { d.Models[0].Files[0].Name = "" }, "empty file name"},
 		{"short file hash", func(d *catalog.Document) { d.Models[0].Files[0].SHA256 = "9f2c" }, "64 hex"},
 		{"non-hex file hash", func(d *catalog.Document) { d.Models[0].Files[0].SHA256 = strings.Repeat("zz", 32) }, "64 hex"},
 		{"zero file bytes", func(d *catalog.Document) { d.Models[0].Files[0].Bytes = 0 }, "a size"},
@@ -274,7 +274,11 @@ func TestValidate(t *testing.T) {
 			s := badSet("safetensors")
 			s[0].Files[0].Name = ""
 			d.Models[0].Artifacts = s
-		}, "empty name"},
+		}, "empty file name"},
+		{"file name with separator", func(d *catalog.Document) {
+			d.Models[0].Files[0].Name = "../escape.gguf"
+			d.Models[0].Files[0].SHA256 = strings.Repeat("9f2c", 16)
+		}, "path or record separator"},
 		{"artifact file short hash", func(d *catalog.Document) {
 			s := badSet("safetensors")
 			s[0].Files[0].SHA256 = "9f2c"

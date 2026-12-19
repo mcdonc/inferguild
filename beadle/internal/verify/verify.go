@@ -387,6 +387,13 @@ func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (ver
 		// this gate's: the rung exists so a declared-only node can
 		// exist, and the floor is what keeps it out of jobs that
 		// policy refuses it.
+		// The declared rung is answered before the container lane on
+		// purpose: a ModelLoc carrying both would claim the weaker
+		// rung, never a digest over a declaration the config could not
+		// have made (modelLocations only sets Attached when Path is
+		// empty, and the container lane needs a path) — the order
+		// fails safe for a hand-built location that ignores the
+		// constructor.
 		return verification{assurance: protocol.AssuranceDeclared}, nil
 	}
 	if loc.Container != "" {
@@ -428,15 +435,22 @@ func (s *Store) verifyContainer(loc ModelLoc, entry protocol.ModelEntry) (verifi
 	if loc.Base == "" {
 		return verification{}, fmt.Errorf("no weights directory named — a container set is hashed where it lies")
 	}
+	if st, err := os.Stat(loc.Base); err != nil {
+		return verification{}, fmt.Errorf("weights directory %s: %w", loc.Base, err)
+	} else if !st.IsDir() {
+		return verification{}, fmt.Errorf("weights path %s is a file, not a directory — the container lane anchors the directory the container lies in", loc.Base)
+	}
 	var v verification
 	stamps := make([]fileStamp, 0, len(set.Files))
 	for i := range set.Files {
 		f := &set.Files[i]
 		// The set names bare files inside the declared directory; the
-		// same shape check as files[] applies — a separator or a ".."
-		// would walk out of the directory, and one with a record or
-		// field separator would forge the digest domain below.
-		if err := validShardName(f.Name); err != nil {
+		// same shape rule the guild applied at signing applies here —
+		// the signature is trusted for who said a thing, not for how
+		// it was spelled, and a separator or a ".." would walk out of
+		// the directory while a record or field separator would forge
+		// the digest domain below.
+		if err := catalog.ValidShardName(f.Name); err != nil {
 			return verification{}, fmt.Errorf("set file %q: %w", f.Name, err)
 		}
 		if !catalog.IsSha256Hex(f.SHA256) {
@@ -485,11 +499,12 @@ func (s *Store) verifyFiles(loc ModelLoc, entry protocol.ModelEntry) (verificati
 	stamps := make([]fileStamp, 0, len(entry.Files))
 	for i, f := range entry.Files {
 		// The manifest names the shard; the name is not trusted for
-		// shape even though the signer saw it — a separator or a ".."
-		// in it would walk out of the shard directory, and one with a
-		// record or field separator would make two manifests hash to
-		// the same digest below.
-		if err := validShardName(f.Name); err != nil {
+		// shape even though the signer signed it — the guild applied
+		// ValidShardName at signing, and this end re-checks: a
+		// separator or a ".." would walk out of the shard directory,
+		// and a record or field separator would make two manifests
+		// hash to the same digest below.
+		if err := catalog.ValidShardName(f.Name); err != nil {
 			return verification{}, fmt.Errorf("shard name %q: %w", f.Name, err)
 		}
 		if !catalog.IsSha256Hex(f.SHA256) {
@@ -557,23 +572,6 @@ func (s *Store) resolve(loc ModelLoc, name string, first bool) string {
 		return p
 	}
 	return loc.Source
-}
-
-// validShardName refuses any manifest name that is not a bare shard
-// name: separators would walk out of the shard directory through
-// filepath.Join (the drive colon included, on the windows build),
-// and NUL or newline would forge the digest domain's field and
-// record separators.
-func validShardName(name string) error {
-	switch {
-	case name == "":
-		return errors.New("empty shard name")
-	case name == "." || name == "..":
-		return errors.New("shard name is a directory alias")
-	case strings.ContainsAny(name, "/\\:\x00\n\r"):
-		return errors.New("contains a path or record separator — a manifest names bare shard files")
-	}
-	return nil
 }
 
 // ensure puts the shard on disk: already there (done), or fetched

@@ -32,6 +32,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -200,9 +201,11 @@ func validateFiles(m *protocol.ModelEntry) error {
 // artifact sets' alike. urlRequired is files[]'s contract: the
 // beadle fetches what the guild blesses and hashes what lands. An
 // attached set is hashed where it lies, so its url stays optional.
+// The name is held to ValidShardName here, guild-side: a name the
+// whole fleet would refuse at verify time is a signature wasted.
 func validateFile(id string, j int, f *protocol.ModelFile, urlRequired bool) error {
-	if f.Name == "" {
-		return fmt.Errorf("catalog: model %q file %d has an empty name", id, j)
+	if err := ValidShardName(f.Name); err != nil {
+		return fmt.Errorf("catalog: model %q file %d: %w", id, j, err)
 	}
 	if !IsSha256Hex(f.SHA256) {
 		return fmt.Errorf("catalog: model %q file %q sha256 %q is not 64 hex characters", id, f.Name, f.SHA256)
@@ -212,6 +215,26 @@ func validateFile(id string, j int, f *protocol.ModelFile, urlRequired bool) err
 	}
 	if urlRequired && f.URL == "" {
 		return fmt.Errorf("catalog: model %q file %q has no url — the beadle needs a source to fetch and hash against", id, f.Name)
+	}
+	return nil
+}
+
+// ValidShardName refuses any manifest name that is not a bare file
+// name: separators would walk out of the weights directory through
+// filepath.Join (the drive colon included, on the windows build),
+// and NUL or newline would forge the manifest digest's field and
+// record separators. The rule lives here because both ends need it:
+// Validate refuses such a name before the guild signs it, and the
+// beadle re-checks at verify time — the signature is trusted for who
+// said a thing, not for how it was spelled.
+func ValidShardName(name string) error {
+	switch {
+	case name == "":
+		return errors.New("empty file name")
+	case name == "." || name == "..":
+		return errors.New("file name is a directory alias")
+	case strings.ContainsAny(name, "/\\:\x00\n\r"):
+		return errors.New("contains a path or record separator — a manifest names bare files")
 	}
 	return nil
 }

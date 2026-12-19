@@ -503,7 +503,7 @@ file the signed set names inside that directory, in place. Nothing
 is fetched: the engine already holds the weights, and a download
 would vouch for bytes the engine never loaded. A missing file
 refuses the model. A clean hash advertises `hash-verified` with the
-set's manifest digest (#79's ladder, rung one) instead of
+set's manifest digest (the ladder's hash rung, #79) instead of
 `declared`. The guild's bytes, the member's engine. The installer
 never writes this shape, and it refuses one in a kept block.
 

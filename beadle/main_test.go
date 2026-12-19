@@ -3,7 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -16,6 +23,8 @@ import (
 	"github.com/mcdonc/inferguild/beadle/internal/dial"
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
 	"github.com/mcdonc/inferguild/beadle/internal/gpu"
+	"github.com/mcdonc/inferguild/beadle/internal/verify"
+	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/protocol"
@@ -402,4 +411,159 @@ func TestLoadToken(t *testing.T) {
 	if _, err := loadToken(filepath.Join(dir, "missing.json"), "n_1"); err == nil {
 		t.Error("missing file: want error, got nil")
 	}
+}
+
+// TestVerifierConfigIsMapAware pins the store's wiring through the
+// one constructor production uses (the review's blocking find): the
+// attach flag is urlMode — map-aware — so a per-model-URL config with
+// no shared url builds an attached store. There the never-fetch rule
+// covers the hash lanes (#89: a missing weights file is a refusal,
+// never a download) and engine_build_min floors nothing (#83).
+func TestVerifierConfigIsMapAware(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "guild.pub")
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubPEM, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath,
+		pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubPEM}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	snap := filepath.Join(dir, "snapshot")
+	if err := os.Mkdir(snap, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	weights := []byte("the member's own weights — the hash is the verdict")
+	file := filepath.Join(snap, "model.gguf")
+	if err := os.WriteFile(file, weights, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(weights)
+	sha := hex.EncodeToString(sum[:])
+	entry := protocol.ModelEntry{
+		ID: "m", Quant: "q4_0", Context: 8192, TierMin: "t1",
+		EngineBuildMin: 9999, // the guild bundle's floor; an attached store skips it (#83)
+		Files: []protocol.ModelFile{{
+			Name: "model.gguf", SHA256: sha, Bytes: int64(len(weights)),
+			URL: "https://guildhall.example/w/model.gguf",
+		}},
+		Artifacts: []protocol.ArtifactSet{{Format: "gguf", Files: []protocol.ModelFile{
+			{Name: "model.gguf", SHA256: sha, Bytes: int64(len(weights))},
+		}}},
+	}
+
+	// The map shape the review caught: no shared url, a per-model url.
+	// The path is the weights file itself — the no-container lane's
+	// shape, resolved beside its directory like spawn mode's.
+	// loadEngineConfig, then verifierConfig — runDaemon's exact path.
+	cfgPath := filepath.Join(dir, "engine.json")
+	body := fmt.Sprintf(`{"identity":"vllm 0.8","models":[{"id":"m","url":"http://127.0.0.1:8000","path":%q}]}`, file)
+	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadEngineConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("map config: %v", err)
+	}
+	vcfg := verifierConfig(cfg, keyPath, slog.New(slog.DiscardHandler))
+	if !vcfg.Attached {
+		t.Fatal("a per-model-URL map built a non-attached store — engine_build_min would floor it and ensure would fetch")
+	}
+
+	accept := func(t *testing.T, store *verify.Store) {
+		t.Helper()
+		signed, err := catalog.Sign(catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}}, priv)
+		if err != nil {
+			t.Fatalf("catalog.Sign: %v", err)
+		}
+		passes := store.Passes()
+		if err := store.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err != nil {
+			t.Fatalf("SetCatalog: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if !store.WaitPass(ctx, passes) {
+			t.Fatal("the verification pass never landed")
+		}
+	}
+
+	// Hash lane through the wiring: the floor is skipped (#83) and
+	// the ad carries the files set's digest.
+	fetched := 0
+	storeCfg := vcfg
+	storeCfg.Fetch = func(url, dest string) error {
+		fetched++
+		return fmt.Errorf("attach mode must never fetch: %s -> %s", url, dest)
+	}
+	store, err := verify.New(storeCfg)
+	if err != nil {
+		t.Fatalf("verify.New: %v", err)
+	}
+	accept(t, store)
+	digest, _, assurance, ok := store.Verified("m")
+	if !ok || assurance != protocol.AssuranceHashVerified {
+		t.Fatalf("the map-shaped attach store did not verify hash-verified (ok=%v assurance=%q)", ok, assurance)
+	}
+	if want, _ := catalog.ManifestDigest(&entry); digest != want {
+		t.Errorf("digest = %q, want the files set's %q", digest, want)
+	}
+
+	// A missing weights file refuses the model, and the fetch that
+	// would fill the hole never runs (#89) — through the real wiring,
+	// not a hand-built Attached flag.
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	storeCfg = verifierConfig(cfg, keyPath, slog.New(slog.DiscardHandler))
+	storeCfg.Fetch = func(url, dest string) error {
+		fetched++
+		return fmt.Errorf("attach mode must never fetch: %s -> %s", url, dest)
+	}
+	store, err = verify.New(storeCfg)
+	if err != nil {
+		t.Fatalf("verify.New: %v", err)
+	}
+	accept(t, store)
+	if _, _, _, ok := store.Verified("m"); ok {
+		t.Fatal("a missing weights file verified on a map-shaped attach store")
+	}
+	if fetched != 0 {
+		t.Errorf("the verifier fetched %d time(s) — attach mode never fetches", fetched)
+	}
+
+	// The attach flag's table: the shared url and the per-model map
+	// are attach mode; the spawn command is not.
+	for _, c := range []struct {
+		body string
+		want bool
+	}{
+		{`{"identity":"x","url":"http://x","models":[{"id":"m"}]}`, true},
+		{`{"identity":"x","models":[{"id":"m","url":"http://x"}]}`, true},
+		{`{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf"}]}`, false},
+	} {
+		p := filepath.Join(dir, "flag.json")
+		if err := os.WriteFile(p, []byte(c.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := loadEngineConfig(p)
+		if err != nil {
+			t.Fatalf("%s: %v", c.body, err)
+		}
+		if got := verifierConfig(cfg, keyPath, slog.New(slog.DiscardHandler)).Attached; got != c.want {
+			t.Errorf("attach flag for %s = %v, want %v", c.body, got, c.want)
+		}
+	}
+}
+
+// wantAttach is the expected attach flag for the flag table's
+// configs: the two url shapes are attach mode, the command shape is
+// not.
+func wantAttach(body string) bool {
+	return strings.Contains(body, `"url"`)
 }
