@@ -65,11 +65,11 @@ shopt -u nullglob
 [ ${#archives[@]} -gt 0 ] || die "no *.tar.gz in $dir"
 
 # The set's version facts are pinned beside the archives when staged:
-# version.json (the engine map) and beadle.version (the beadle stamp)
+# beadle.version (the engine map) and beadle.version (the beadle stamp)
 # feed the manifest and every update check, so they sign with the
 # set. Missing is fine (a bare-archive signing still works).
 extras=()
-for f in version.json beadle.version; do
+for f in beadle.version beadle.version; do
 	[ -f "$dir/$f" ] && extras+=("$f")
 done
 

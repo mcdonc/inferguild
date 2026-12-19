@@ -316,6 +316,8 @@ func TestLoadEngineConfig(t *testing.T) {
 			`"url":"http://a"},{"id":"b"}]}`,
 		"container without path": `{"identity":"x","url":"http://x",` +
 			`"models":[{"id":"m","container":"safetensors"}]}`,
+		"path without container": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","path":"/w"}]}`,
 		"unknown container": `{"identity":"x","url":"http://x",` +
 			`"models":[{"id":"m","path":"/w","container":"onnx"}]}`,
 	} {

@@ -329,6 +329,10 @@ in
         message = ''services.beadle: a model naming a container needs the directory it lies in — there is nothing to hash otherwise (#89).'';
       }
       {
+        assertion = lib.all (m: m.path != null -> m.container != null) cfg.models;
+        message = ''services.beadle: a model naming a path needs the container it declares — a bare path hashes nothing, and the beadle refuses the half declaration at boot (#89).'';
+      }
+      {
         assertion = allModelsUnique;
         message = "services.beadle: model ids must be unique — one entry per id (the beadle refuses duplicates at boot).";
       }

@@ -356,9 +356,11 @@ func TestInstallerAttachKeepsExistingModels(t *testing.T) {
 }
 
 // TestInstallerAttachRefusesSpawnEraKeys pins the kept-block guard:
-// a config naming path, port, source, or command is the retired
-// spawn mode's shape (#110) — the installer refuses it loudly and
-// leaves the member's file untouched.
+// a config naming port, source, or command is the retired spawn
+// mode's shape (#110) — the installer refuses it loudly and leaves
+// the member's file untouched. A container's path is NOT refused:
+// the hash lane (#89) is alive, pinned by the kept-config test
+// below.
 func TestInstallerAttachRefusesSpawnEraKeys(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
@@ -375,7 +377,7 @@ func TestInstallerAttachRefusesSpawnEraKeys(t *testing.T) {
   "identity": "old",
   "url": "http://127.0.0.1:8000",
   "models": [
-    {"id": "m", "path": "/var/lib/inferguild/models/m.gguf", "port": 8093}
+    {"id": "m", "port": 8093}
   ]
 }
 `
@@ -408,6 +410,67 @@ func TestInstallerAttachRefusesSpawnEraKeys(t *testing.T) {
 	}
 	if string(raw) != existing {
 		t.Error("the refusal disturbed the member's config")
+	}
+}
+
+// TestInstallerKeepsContainerLane pins the regression the review
+// caught: a kept config carrying the #89 hash lane's declaration —
+// container and its directory — must survive the update untouched.
+// The guard refuses port/source/command, never a container's path.
+func TestInstallerKeepsContainerLane(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "var", "lib", "inferguild")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := `{
+  "identity": "llama.cpp b4321",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "qwen3-32b", "container": "gguf",
+     "path": "/srv/models/qwen3-32b"}
+  ]
+}
+`
+	if err := os.WriteFile(
+		filepath.Join(stateDir, "engine.json"),
+		[]byte(existing),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runInstaller(
+		t,
+		srv.URL,
+		root,
+		"",
+		"--yes",
+		"--engine-url",
+		"http://127.0.0.1:8001",
+	)
+	if code != 0 {
+		t.Fatalf("a container-lane config was refused:\n%s", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"container": "gguf"`) ||
+		!strings.Contains(string(raw), "/srv/models/qwen3-32b") {
+		t.Errorf(
+			"the hash lane's declaration did not survive the update:\n%s",
+			raw,
+		)
+	}
+	if !strings.Contains(string(raw), "http://127.0.0.1:8001") {
+		t.Errorf("url = the update's target expected:\n%s", raw)
 	}
 }
 

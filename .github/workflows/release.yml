@@ -82,11 +82,12 @@ jobs:
           mkdir -p release
           go=$(nix build --no-link --print-out-paths .#go --accept-flake-config)/bin/go
           version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
-          # A beadle-v* tag push is the primary trigger: git describe
-          # then returns exactly that tag, and tag=beadle-$version
-          # would double the prefix. Normalize to one leading v so
-          # the stamped version, the beadle.version file, and the
-          # release tag all agree.
+          # Normalize the described version to one leading v so the
+          # stamped version, the beadle.version file, and the release
+          # tag all agree. (A beadle-v* tag push is the primary
+          # trigger; actions/checkout's shallow clone leaves describe
+          # at --always there, so the sha shape is the live one — the
+          # normalization covers it and the full-tag shape alike.)
           version=${version#beadle-}
           version="v${version#v}"
           for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
