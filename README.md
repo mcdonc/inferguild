@@ -46,8 +46,15 @@ whom. No money changes hands.
 5. **Only checked models are served.** The club keeps a signed catalog
    (the **Book of Rates**): which models, which quantizations, which
    GPUs they fit, and the price. A machine may only serve catalog
-   models, verified by file hash — so `qwen3-32b-q4` is a guarantee,
-   not a label.
+   models, and each offer carries its own kind of check. The club's
+   own installs verify the weight files byte by byte against the
+   catalog. An attached engine (one you already run, like vLLM or
+   Ollama) earns the same check by naming its weights folder. Either
+   way, the model keeps answering the club's periodic test questions
+   against the real model's reference answers. A model standing on
+   its member's word alone is offered only where the asker accepts
+   that. So `qwen3-32b-q4` is a guarantee, not a label, and the
+   catalog says which one.
 6. **Members set the rules.** Prices, floors, the catalog, and policy
    are decided at the members' meeting (the **assembly**). A trusted
    member runs the software that carries them out — the guildhall, a
