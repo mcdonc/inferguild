@@ -64,6 +64,19 @@ let
     cmakeFlags = prevAttrs.cmakeFlags ++ [
       (lib.cmakeFeature "LLAMA_BUILD_NUMBER" (toString pin.buildNumber))
       (lib.cmakeFeature "LLAMA_BUILD_COMMIT" pin.buildCommit)
+      # Empty out nixpkgs' GGML_BACKEND_DIR=$out/bin bake. The pinned
+      # ggml scans that compiled-in directory first and, on a machine
+      # that never built this derivation, finds nothing there — the
+      # param-fit step then loads a model with an empty registry and
+      # dies with "no backends are loaded" before the executable-dir
+      # scan it would otherwise fall back to is ever consulted (the
+      # verify-linux runner smoke caught exactly this; a workstation
+      # with the build closure substituted from cache masked it, since
+      # the scan quietly read the real build's bin/). An empty define
+      # keeps the variable defined but empty: its enumeration fails
+      # harmlessly and the executable's own directory — the bundle's
+      # bin/, where the variants ship — is what gets scanned.
+      (lib.cmakeFeature "GGML_BACKEND_DIR" "")
     ];
 
     # The web UI build takes the build number through the environment
@@ -557,10 +570,20 @@ let
           #!/bin/sh
           # Launch the engine hermetically: the bundle's own loader and
           # libc, the bundle's lib/ as the only library path (issue #64).
+          # The cwd moves into bin/ beside the engine: the pinned ggml
+          # enumerates the current directory for the dlopen'd backend
+          # variants, and the executable-dir scan it would otherwise
+          # fall back on is not reliable inside the hermetic launch —
+          # with no cwd anchor and no GGML_BACKEND_DIR, the scan found
+          # nothing and the param-fit step died on an empty registry
+          # (the verify-linux runner smoke caught this; a machine that
+          # had the build closure in its own store masked it, because
+          # nixpkgs' baked $out/bin path kept answering there).
           set -eu
           dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
           unset LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT \
             LD_TRACE_LOADED_OBJECTS LD_PROFILE LD_BIND_NOW
+          cd -- "$dir"
           exec "$dir/../lib/${loaderName}" --library-path "$dir/../lib" "$dir/llama-server" "$@"
           WRAPPER
                     chmod +x "$dir/bin/llama-server-run"

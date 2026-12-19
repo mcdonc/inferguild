@@ -141,58 +141,12 @@ jobs:
 
           # A real startup on the runner's CPU: load the pinned
           # stories260K model, answer /health, generate a completion.
-          # GGML_BACKEND_DIR points the backend scan at the variants
-          # beside the binary explicitly; the exe-dir scan is the
-          # default, but one runner smoke died with "no backends are
-          # loaded" on a bundle that passes everywhere else — the
-          # diagnostics below (hermetic --list, -lv 4 dlopen errors)
-          # exist to catch that class of failure in the log.
-          ls -la "$bundle/bin" "$bundle/lib"
-          "$bundle/lib/ld-linux-x86-64.so.2" --library-path "$bundle/lib" --list "$bundle/bin/libggml-cpu-x64.so" || true
-          echo "--- backend-env strings"
-          grep -aoE "GGML_BACKEND[A-Z_]*" "$bundle/lib/libggml.so.1.3.0" "$bundle/lib/libllama-server-impl.so" "$bundle/bin/llama-server" 2>/dev/null | sort -u | head -10 || true
-          grep -aoE "ggml_backend_load[a-z_]*" "$bundle/lib/libggml.so.1.3.0" "$bundle/lib/libllama-server-impl.so" 2>/dev/null | sort -u | head -10 || true
-          echo "--- LD_DEBUG dlopen trace (12s foreground)"
-          LD_DEBUG=libs timeout 12 "$bundle/lib/ld-linux-x86-64.so.2" --library-path "$bundle/lib" "$bundle/bin/llama-server" -m "$model" --port 8903 -lv 4 2> "$tmp/lddebug.log" || true
-          grep -a -i "libggml-cpu\|backend" "$tmp/lddebug.log" | head -40 || echo "(no libggml-cpu lines in LD_DEBUG output)"
-          echo "--- lddebug tail"
-          tail -25 "$tmp/lddebug.log" || true
-          echo "--- cpuinfo"
-          grep -m1 -E "model name|vendor_id" /proc/cpuinfo || true
-          echo "--- ulimits"
-          ulimit -a || true
-          # GGML_BACKEND_PATH is the env name the pin's libggml
-          # carries (strings-proven): point the backend scan at the
-          # variants beside the binary.
-          echo "--- stub strings"
-          grep -aoE "[A-Za-z_/]*ggml[-_a-z]*" "$bundle/bin/llama-server" 2>/dev/null | sort -u | head -15 || true
-          grep -aoE "/[A-Za-z0-9_/.-]{4,}" "$bundle/bin/llama-server" 2>/dev/null | sort -u | head -15 || true
-          # A/B: the same bundle from the runner's home volume instead
-          # of the nothing-but-nix Btrfs TMPDIR, with strace on the
-          # scan. If the home-volume run answers /health and the
-          # TMPDIR one does not, the mount is the variable; strace
-          # shows whether the scan even reads the variants' directory.
-          ab=$(mktemp -d /home/runner/smoke.XXXX 2>/dev/null || mktemp -d)
-          tar xzf "$(nix path-info .#archive-cpu --accept-flake-config)" -C "$ab"
-          abb="$ab/cpu-b$build"
-          command -v strace >/dev/null || sudo apt-get install -y -qq strace >/dev/null 2>&1 || true
-          if command -v strace >/dev/null; then
-            strace -f -e trace=openat,statx,readlink,getdents64 -o "$ab/strace.log" \
-              timeout 12 "$abb/lib/ld-linux-x86-64.so.2" --library-path "$abb/lib" "$abb/bin/llama-server" -m "$model" --port 8904 -lv 4 >/dev/null 2>&1 || true
-            echo "--- strace: open/read attempts under the bundle bin dir"
-            grep -a "bin" "$ab/strace.log" | grep -a "cpu-b" | head -25 || echo "(none)"
-            echo "--- strace: libggml-cpu mention count"
-            grep -ac "libggml-cpu" "$ab/strace.log" || true
-          fi
-          GGML_BACKEND_PATH="$abb/bin" "$abb/bin/llama-server-run" -m "$model" --host 127.0.0.1 --port 8905 > "$ab/server.log" 2>&1 &
-          abp=$!
-          for _ in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8905/health >/dev/null && echo "--- A/B: the home-volume run ANSWERED /health" && break
-            sleep 1
-          done
-          kill $abp 2>/dev/null || true
-          tail -5 "$ab/server.log" || true
-          GGML_BACKEND_PATH="$bundle/bin" "$bin" -m "$model" --host 127.0.0.1 --port 8901 -lv 4 > "$tmp/server.log" 2>&1 &
+          # The wrapper cds into bin/, so the ggml scan that
+          # enumerates the current directory finds the variants on any
+          # machine — no build-closure store path is consulted (that
+          # dependence once passed a workstation and died on this
+          # runner: "cpu engine never answered /health").
+          "$bin" -m "$model" --host 127.0.0.1 --port 8901 > "$tmp/server.log" 2>&1 &
           srv=$!
           trap 'kill $srv 2>/dev/null || true' EXIT
           up=""
