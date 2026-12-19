@@ -850,7 +850,7 @@ func validateCapacity(c *protocol.Capacity) error {
 		)
 	}
 	switch c.Engine.Mode {
-	case "", protocol.EngineModeGuildBuilt, protocol.EngineModeAttached:
+	case "", protocol.EngineModeAttached:
 	default:
 		return fmt.Errorf("engine.mode %q is not one of §3's", c.Engine.Mode)
 	}

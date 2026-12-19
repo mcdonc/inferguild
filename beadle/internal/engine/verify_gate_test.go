@@ -5,9 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,10 +16,9 @@ import (
 // The verification gate's supervisor-level pins (#43): a model the
 // catalog does not vouch for is absent from the advertisement, the
 // bench, and job resolution; a catalog landing mid-run flips the
-// advertisement and the spawn set without a restart. The store's
-// own refusal rules (signature, build floor, shard hashes) are
-// pinned in the verify package; this file pins what the gates do
-// with a refusal.
+// advertisement without a restart. The store's own refusal rules
+// (signature, container hashes) are pinned in the verify package;
+// this file pins what the gates do with a refusal.
 
 // TestUnverifiedModelIsNeverAdvertised pins §3 at the source: a
 // refused model is in no frame, so the guildhall cannot route to it
@@ -73,52 +69,6 @@ func TestUnverifiedModelIsNeverAdvertised(t *testing.T) {
 	)
 	if _, ok := s.EngineURL(testModel); !ok {
 		t.Error("a verified model does not resolve for jobs")
-	}
-	stop()
-}
-
-// TestSpawnGateWaitsForVerification pins verify-before-load,
-// literally: no verified manifest, no weights in VRAM, no process —
-// and the catalog's arrival spawns it, no restart, no backoff.
-func TestSpawnGateWaitsForVerification(t *testing.T) {
-	t.Setenv("ENGINE_CHILD", "1")
-	marker := filepath.Join(t.TempDir(), "marker")
-	t.Setenv("ENGINE_CHILD_MARKER", marker)
-
-	model := childModel(t, freePort(t))
-	cfg := spawnConfig(model)
-	v := newStubVerifier() // refused: the pre-catalog world
-	cfg.Verifier = v
-	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
-
-	// Several restart-loop passes: the gate holds the whole time.
-	deadline := time.Now().Add(300 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(marker); err == nil &&
-			strings.TrimSpace(string(b)) != "" {
-			t.Fatalf("an unverified model spawned an engine child:\n%s", b)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if stateIs(s, protocol.NodeStateActive) {
-		t.Fatal("a node with nothing verified says active")
-	}
-
-	v.set(model.ID, "sha256:manifest")
-	poll(
-		t,
-		"active after the catalog verifies the model",
-		3*time.Second,
-		func() bool {
-			return stateIs(s, protocol.NodeStateActive)
-		},
-	)
-	// The loaded artifact is the manifest's, not the configured path
-	// blind — the child's -m names the verified shard.
-	if b, err := os.ReadFile(marker); err != nil ||
-		strings.Count(strings.TrimSpace(string(b)), "spawn") < 1 {
-		t.Fatalf("the verified model never spawned: %v", err)
 	}
 	stop()
 }

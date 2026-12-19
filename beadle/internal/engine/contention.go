@@ -46,18 +46,16 @@ import (
 //     the least detectable.
 //   - After a lifetime boundary — a pause, an unpark, a re-park
 //     (the supervisor's probeEpoch) — the first successful probe is
-//     also a warm-up: a freshly (re)loaded engine's first
-//     generation is warm-up cost, not evidence about load. Without
-//     this, a spawn-mode reload attempt would be judged by its cold
-//     first token and the auto pause could never auto-resume.
+//     also a warm-up: a freshly reloaded engine's first generation
+//     is warm-up cost, not evidence about load. Without this, a
+//     reload's cold first token would be judged as foreign load and
+//     the auto pause could never auto-resume.
 //
-// While an AUTO pause holds, the probe keeps measuring, because
-// something still serves: URL mode's external engine (not ours to
-// stop), or spawn mode's reload attempts — every ReloadInterval the
-// children are unparked, health is re-probed, and the probe judges
-// the attempt; a collapse parks them again, K clean probes resume.
-// A MANUAL pause parks the probe itself: stickiness — no reading
-// lifts what the member set by hand.
+// While an AUTO pause holds, the probe keeps measuring — the
+// engine is not ours to stop, so something still serves: the
+// member's other work, the engine's other clients. K clean probes
+// resume. A MANUAL pause parks the probe itself: stickiness — no
+// reading lifts what the member set by hand.
 //
 // The probe rides the Run loop's probe ticker, one attempt at a
 // time (probeMu's TryLock coalesces overlaps — a probe wedged on
@@ -136,8 +134,7 @@ func (s *Supervisor) probeContention(ctx context.Context) {
 	}
 	baseURL, model, ok := s.probeTarget()
 	if !ok {
-		s.maybeReloadAttempt()
-		return
+		return // nothing serving to probe through
 	}
 	// The fresh slot read is the placement rule's teeth: the health
 	// probe's cached count can be a full interval stale, and a guild
@@ -150,7 +147,7 @@ func (s *Supervisor) probeContention(ctx context.Context) {
 	b := s.baselineFor(baseURL, model.ID)
 	switch s.probeMeasure(ctx, b, baseURL, model) {
 	case verdictCollapse:
-		s.reportCollapse(paused, model, b, b.lastElapsed)
+		s.reportCollapse(model, b, b.lastElapsed)
 	case verdictClean:
 		if paused {
 			s.reportClean()
@@ -199,15 +196,13 @@ func (s *Supervisor) probeMeasure(
 	}
 	if b.warmup {
 		// A warm-up probe carries no verdict and leaves no trace: it
-		// measures a freshly (re)loaded or restarted engine's cold
-		// start, which is unrepresentative by definition — folding it
-		// would let one cold (or flap-recovering) sample poison the
-		// median the verdicts judge against. A warm-up that succeeds
-		// clears the flag; one that times out is retried — but only
-		// once. A second consecutive timeout is judged as the
-		// collapse it is: otherwise an auto-paused reload attempt
-		// under timeout-level load would never re-park, and the
-		// heaviest foreign load would hold VRAM the longest.
+		// measures a freshly reloaded engine's cold start, which is
+		// unrepresentative by definition — folding it would let one
+		// cold (or flap-recovering) sample poison the median the
+		// verdicts judge against. A warm-up that succeeds clears the
+		// flag; one that times out is retried — but only once. A
+		// second consecutive timeout is judged as the collapse it is:
+		// under timeout-level load the pause must not flap open.
 		if timedOut {
 			b.warmupTimeouts++
 			if b.warmupTimeouts > 1 {
@@ -254,30 +249,24 @@ func (s *Supervisor) syncProbeEpoch() {
 	}
 }
 
-// reportCollapse is one collapsed (or timed-out) probe's verdict by
-// state: active reports contention (the authority pauses); a
-// paused reload attempt re-parks. A collapsed probe never folds
-// into the baseline. probeMu-held.
+// reportCollapse is one collapsed (or timed-out) probe's verdict:
+// it reports contention (the authority pauses). A collapsed probe
+// never folds into the baseline. probeMu-held.
 func (s *Supervisor) reportCollapse(
-	paused bool,
 	model ModelSpec,
 	b *ttft,
 	elapsed time.Duration,
 ) {
 	s.recoverRun = 0
-	if !paused {
-		if s.cfg.OnContention != nil {
-			s.cfg.OnContention(fmt.Sprintf(
-				"%s: time-to-first-token %s vs %s baseline (%.1fx)",
-				model.ID,
-				elapsed.Round(time.Millisecond),
-				b.median().Round(time.Millisecond),
-				s.cfg.ProbeCollapse,
-			))
-		}
-		return
+	if s.cfg.OnContention != nil {
+		s.cfg.OnContention(fmt.Sprintf(
+			"%s: time-to-first-token %s vs %s baseline (%.1fx)",
+			model.ID,
+			elapsed.Round(time.Millisecond),
+			b.median().Round(time.Millisecond),
+			s.cfg.ProbeCollapse,
+		))
 	}
-	s.parkReloadAttempt()
 }
 
 // reportClean is one clean probe while auto-paused: the Kth in a
@@ -340,13 +329,11 @@ func (s *Supervisor) probeTarget() (baseURL string, model ModelSpec, ok bool) {
 			}
 		}
 	}
-	// While paused the park empties the advertisement (spawn mode),
-	// so the verified set reads empty and pruning would wipe the
-	// learned baselines every parked window — each reload attempt
-	// would re-learn from zero, and the learning window's cleans
-	// would fire recovery under load. The prune runs only while
-	// serving; an id lost while paused goes at the first serving
-	// tick.
+	// While paused the learned baselines stay: the prune runs only
+	// while serving, so an auto-paused window's cleans keep their
+	// history and the recovery verdict judges against the same
+	// baseline the collapse did. An id lost while paused goes at the
+	// first serving tick.
 	if !s.paused {
 		for k := range s.ttft {
 			if !allowed[k] {
@@ -415,58 +402,6 @@ func (s *Supervisor) baselineFor(baseURL, modelID string) *ttft {
 		s.ttft[k] = b
 	}
 	return b
-}
-
-// maybeReloadAttempt is the spawn-mode auto-pause's recovery try:
-// with no engine serving (the children are parked), every
-// ReloadInterval it unparks them — they reload, the health probe
-// tracks them, the contention probe judges them (after a warm-up
-// sample: the epoch moved). A collapse parks the attempt again;
-// clean probes end the pause. The member just took the GPU, so the
-// first attempt waits a full interval after the pause (Pause
-// resets reloadTried).
-func (s *Supervisor) maybeReloadAttempt() {
-	paused, auto := s.pausedState()
-	if !paused || !auto || s.cfg.attach() {
-		return // not an auto-paused spawn-mode node
-	}
-	s.mu.Lock()
-	due := time.Since(s.reloadTried) >= s.cfg.ReloadInterval
-	if due {
-		s.reloadTried = time.Now()
-		s.probeEpoch++ // a fresh attempt is a cold engine: re-warm before judging
-	}
-	s.mu.Unlock()
-	if !due {
-		return
-	}
-	s.unparkChildren()
-	s.log.Info("contention probe: reload attempt — is the coast clear?")
-	if s.runCtx != nil {
-		go s.probe(s.runCtx) // track the attempt's health at once
-	}
-}
-
-// parkReloadAttempt reverses one attempt whose probes still
-// collapse: the children die again (VRAM freed), the models leave
-// the advertisement, and the next attempt waits the interval. The
-// authority's state does not move — it was already auto-paused.
-func (s *Supervisor) parkReloadAttempt() {
-	if s.cfg.attach() {
-		return // the external engine is not ours to park
-	}
-	s.mu.Lock()
-	s.childrenWanted = false
-	if s.wake == nil {
-		s.wake = make(chan struct{})
-	}
-	s.reloadTried = time.Now()
-	s.probeEpoch++ // the next attempt is a cold engine: re-warm before judging
-	s.models = nil
-	s.mu.Unlock()
-	s.stopChildren()
-	s.recompute(true)
-	s.log.Info("contention probe: foreign load still present; reload parked")
 }
 
 // probeModel measures one model's time-to-first-token at probe

@@ -41,13 +41,6 @@ type Catalog interface {
 	// reconnect.
 	Advertised(model, digest string) bool
 
-	// BuildMin returns the model's engine_build_min (§4): the
-	// llama.cpp build that first supports its architecture and quant
-	// — the floor the dispatch gate compares a node's hello-reported
-	// build against. ok is false when the catalog has no entry for
-	// the model: no manifest, no floor known to the gate.
-	BuildMin(model string) (build int, ok bool)
-
 	// Floor returns the model's tier-band floor (#62): the slow end
 	// of its performance class's expected tok/s band — the number
 	// the admission gate compares a node's measured decode rate

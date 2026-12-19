@@ -78,12 +78,7 @@ const (
 // allows it), and whose slot's digest the signed catalog confirms
 // when the rung claims hashed bytes (#44,
 // §3's "a model missing from the signed catalog makes the whole
-// advertisement invalid"), and whose hello-reported engine build
-// meets the model's engine_build_min (§4: "the guildhall MUST NOT
-// dispatch a model to a node whose hello reported a lower build") —
-// a gate on guild-built nodes only (#83): an attached node's build
-// says nothing about the guild bundle, so the floor never applies
-// to it.
+// advertisement invalid").
 // §3: "routing decisions are made from this message alone" — the
 // capacity advertisement, plus the Book of Rates that says what its
 // digests and build floors mean. Nodes() is sorted by id, so a fresh
@@ -134,8 +129,17 @@ func (r *Relay) pickNode(
 	excluded map[string]bool,
 	assurFloor string,
 ) (nodeID, rung string, ok bool) {
+	// The catalog's membership rule (#79): a model the Book of Rates
+	// does not list is not routable at any rung — the guild cannot
+	// price what it never blessed, and the declared rung is not a
+	// way around the list. No catalog configured: nothing is known,
+	// nothing is refused here.
+	if b := r.cfg.Billing; b != nil && b.Catalog != nil {
+		if _, _, listed := b.Catalog.Pricing(model); !listed {
+			return "", "", false
+		}
+	}
 	nodes := r.hub.Nodes()
-	floor, floorOK := r.buildFloor(model)
 	minRate, minRateOK := r.decodeFloor(model)
 
 	home := "" // the node the pin branch already judged; the scan skips it
@@ -145,15 +149,7 @@ func (r *Relay) pickNode(
 		hot := found && servesModel(n, model)
 		v, rung := vSkip, ""
 		if hot {
-			v, rung = r.judge(
-				n,
-				model,
-				floor,
-				floorOK,
-				minRate,
-				minRateOK,
-				assurFloor,
-			)
+			v, rung = r.judge(n, model, minRate, minRateOK, assurFloor)
 		}
 		switch {
 		case excluded[pinned]:
@@ -181,15 +177,7 @@ func (r *Relay) pickNode(
 		if excluded[n.ID] || n.ID == home {
 			continue
 		}
-		v, rung := r.judge(
-			n,
-			model,
-			floor,
-			floorOK,
-			minRate,
-			minRateOK,
-			assurFloor,
-		)
+		v, rung := r.judge(n, model, minRate, minRateOK, assurFloor)
 		if v != vRoute {
 			continue
 		}
@@ -237,10 +225,8 @@ func servesModel(n hub.Node, model string) bool {
 // here is attestable, and the rung alone (floored above) is the claim),
 // the node's engine
 // build at or above the model's floor (§4) — a guild-built-node gate
-// only (#83): the floor is the pinned llama.cpp bundle's number, and
-// an attached node's engine is the member's, floored on nothing the
-// engine did not say about itself — and the node's measured decode
-// rate at or above the model's tier floor (#62). Called once
+// (#62): the node's measured decode rate at or above the model's
+// tier floor. Called once
 // per node per pick; a node-level refusal logs here, once, and a
 // per-slot refusal (the assurance floor, the digest gate) logs at
 // its slot — a node advertising the model in several slots can
@@ -250,35 +236,12 @@ func servesModel(n hub.Node, model string) bool {
 func (r *Relay) judge(
 	n hub.Node,
 	model string,
-	floor int,
-	floorOK bool,
 	minRate float64,
 	minRateOK bool,
 	assurFloor string,
 ) (nodeVerdict, string) {
 	if !servesModel(n, model) {
 		return vSkip, ""
-	}
-	if floorOK &&
-		n.Capacity.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt &&
-		n.EngineBuild < floor {
-		r.log.Warn(
-			"node skipped for routing: engine build is below the model's "+
-				"engine_build_min",
-			"node_id",
-			n.ID,
-			"model",
-			model,
-			"build",
-			n.EngineBuild,
-			"engine_build_min",
-			floor,
-			"engine_family",
-			n.Capacity.Engine.Family,
-			"engine_version",
-			n.Capacity.Engine.Version,
-		)
-		return vGated, ""
 	}
 	if minRateOK {
 		if rate, samples, toks, slow := r.adm.gated(n.ID, model, minRate); slow {
@@ -362,17 +325,6 @@ func (r *Relay) mintedRung(n hub.Node, model, rung string) string {
 		return protocol.AssuranceChallengeVerified
 	}
 	return rung
-}
-
-// buildFloor reads the model's engine_build_min from the Book of
-// Rates (§4's guildhall half). No catalog configured: no floor is
-// known, the gate passes everything.
-func (r *Relay) buildFloor(model string) (floor int, floorOK bool) {
-	b := r.cfg.Billing
-	if b == nil || b.Catalog == nil {
-		return 0, false
-	}
-	return b.Catalog.BuildMin(model)
 }
 
 // decodeFloor reads the model's tier-band floor — the tier table's

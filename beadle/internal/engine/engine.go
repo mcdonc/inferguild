@@ -1,25 +1,18 @@
-// Package engine supervises the beadle's inference engine: a local
-// OpenAI-compatible inference server — llama.cpp's llama-server in
-// production, the mock engine in development. The beadle wraps the
-// class, not the instance (DESIGN: node anatomy), so the supervisor
-// runs in one of two shapes, selected by config:
+// Package engine supervises the beadle's inference engine: an
+// OpenAI-compatible server the member already runs — llama.cpp's
+// llama-server, vLLM, Radiance, Ollama, oMLX; the mock engine in
+// development. Attach-only (#110): the beadle wraps the class, not
+// the instance (DESIGN: node anatomy), but it never spawns one —
+// health is probed, the process is someone else's. The model→URL
+// map (#81) covers both attached shapes: a model per engine process
+// (vLLM — several base URLs) and several ids behind one port
+// (Radiance's swap-on-demand fleet).
 //
-//   - URL: attach mode — the member's own engine, already running
-//     (vLLM, Radiance, llama-server, Ollama; the mock engine in
-//     development). Health is probed; the process is someone else's.
-//     The model→URL map (#81) covers both attached shapes: a model
-//     per engine process (vLLM — several base URLs) and several ids
-//     behind one port (Radiance's swap-on-demand fleet).
-//   - Command: an engine the beadle spawns and owns — one child
-//     process per loaded model on 127.0.0.1 (node anatomy: N engine
-//     processes, M slots each), restarted on exit with capped
-//     backoff, reaped on shutdown.
-//
-// One advertisement comes out of either shape. The supervisor's
-// word is health, in two depths: the shallow probe (GET /health,
-// GET /slots — the engine's own slot reporting is the admission
-// signal §3 names; an engine that speaks no /slots advertises its
-// configured concurrency, #82) and the self-benchmark — a timed short
+// One advertisement comes out. The supervisor's word is health, in
+// two depths: the shallow probe (GET /health, GET /slots — the
+// engine's own slot reporting is the admission signal §3 names; an
+// engine that speaks no /slots advertises its configured
+// concurrency, #82) and the self-benchmark — a timed short
 // generation through the engine, DESIGN's "gates on a
 // self-benchmark, not the nameplate". Both must pass before the
 // node may advertise active; a broken engine flips the node to
@@ -29,7 +22,7 @@
 // facts otherwise — never a nameplate guess (#21); queue.depth is
 // stamped by the dialer's session per frame, from its own job
 // book. The engine never links in: no cgo, the beadle stays a
-// static binary (DESIGN: engine distribution).
+// static binary.
 package engine
 
 import (
@@ -49,109 +42,78 @@ import (
 
 // Defaults. Health every 5s; the self-benchmark every 10 minutes (a
 // benchmark is real work on the member's GPU, not something to
-// repeat per heartbeat); child restart on the dial's own house
-// schedule (1s → 30s, PROTOCOL.md Conventions); each HTTP request
-// bounded by RequestTimeout. Every one is injectable through
-// Config so tests run in milliseconds.
+// repeat per heartbeat); each HTTP request bounded by
+// RequestTimeout. Every one is injectable through Config so tests
+// run in milliseconds.
 const (
-	DefaultHealthInterval    = 5 * time.Second
-	DefaultBenchInterval     = 10 * time.Minute
-	DefaultRestartMinBackoff = 1 * time.Second
-	DefaultRestartMaxBackoff = 30 * time.Second
-	DefaultRequestTimeout    = 10 * time.Second
-	DefaultBenchTimeout      = 60 * time.Second
-	DefaultStableUptime      = time.Minute
+	DefaultHealthInterval = 5 * time.Second
+	DefaultBenchInterval  = 10 * time.Minute
+
+	DefaultRequestTimeout = 10 * time.Second
+	DefaultBenchTimeout   = 60 * time.Second
 
 	// Contention-probe defaults (issue #22): a single-token
 	// generation every 30s while serving, a collapse judged at 4×
 	// the learned time-to-first-token baseline (with an absolute
 	// floor, so a sub-millisecond baseline cannot make noise read
-	// as collapse), recovery after 2 consecutive clean probes, and
-	// a reload attempt every 30s while auto-paused — the "reload in
-	// 30–120s" shape DESIGN states.
+	// as collapse), and recovery after 2 consecutive clean probes.
 	DefaultProbeInterval     = 30 * time.Second
 	DefaultProbeCollapse     = 4.0
 	DefaultProbeFloor        = 250 * time.Millisecond
 	DefaultProbeRecoverCount = 2
 	DefaultProbeTimeout      = 10 * time.Second
-	DefaultReloadInterval    = 30 * time.Second
 )
 
 // Verifier is the catalog-verification gate (#43, PROTOCOL.md §4):
 // the beadle's half of the trust boundary. Every path that would
-// load, advertise, or serve a model consults it, and every answer
-// is fail-closed — an unverified model is never advertised, never
-// spawned, never resolvable for a job, whatever the engine's own
-// health says. verify.Store implements it; the interface is local
-// so this package keeps no import of the verifier (the same shape
-// as hub.Catalog).
+// advertise or resolve a model for a job consults it, and every
+// answer is fail-closed — an unverified model is never advertised,
+// never resolvable for a job, whatever the engine's own health
+// says. verify.Store implements it; the interface is local so this
+// package keeps no import of the verifier (the same shape as
+// hub.Catalog).
 type Verifier interface {
 	// Verified reports model's verification: the manifest digest the
 	// advertisement carries (§3's models[].digest — empty at the
-	// declared rung, #84: no artifact was hashed), the weights path
-	// the child loads (empty at the declared rung too), and the
-	// assurance rung the advertisement claims (§3's
-	// models[].assurance). Pure cache read — the heartbeat calls it
-	// every few seconds, and hashing is once per download.
-	Verified(model string) (digest, artifact, assurance string, ok bool)
+	// declared rung, #84: no artifact was hashed), and the assurance
+	// rung the advertisement claims (§3's models[].assurance).
+	// Pure cache read — the heartbeat calls it every few seconds,
+	// and hashing is once per container.
+	Verified(model string) (digest, assurance string, ok bool)
 
 	// Generation is the current verification generation; Wait blocks
-	// until it passes gen or ctx ends. The probe loop and the parked
-	// children wait here, so a catalog arriving mid-run flips the
-	// advertisement and the spawn set without a restart.
+	// until it passes gen or ctx ends. The probe loop waits here, so
+	// a catalog arriving mid-run flips the advertisement without a
+	// restart.
 	Generation() uint64
 	Wait(ctx context.Context, gen uint64) bool
 }
 
 // ModelSpec is one model the beadle is configured to serve. Phase 0
 // is static: the list comes from config, chosen at install (DESIGN:
-// "Who decides what loads"). Config is where the model is allowed
-// to live — not what loads: the verifier's manifest names the exact
-// artifact, and the child loads the verified shard beside Path,
-// never Path blind (#43). In URL mode only ID, URL, and the hash
-// lane's Path/Container pair (#89) are used: the slots are the
-// engine's (#82), so the concurrency is Config.Parallel, never the
-// model's. Port, Parallel, and Args belong to spawn mode, where one
-// child process serves exactly this model.
+// "Who decides what loads"). ID and the URL map (#81) are the
+// serving facts; the hash lane's Container/Path pair (#89) is the
+// optional verification upgrade — the slots are the engine's (#82),
+// Config.Parallel, never the model's.
 type ModelSpec struct {
 	ID string `json:"id"` // capacity models[].id
-	// attach mode: this model's engine base URL; empty resolves to the shared
+	// this model's engine base URL; empty resolves to the shared
 	// Config.URL (#81)
 	URL string `json:"url"`
-	// spawn mode: anchors the weights dir; the verified shard beside it is what -m
-	// loads
-	Path string `json:"path"`
-	Port int    `json:"port"` // the child's 127.0.0.1 listen port
-	// spawn mode: the child's --parallel (its /slots size, and the slots_free
-	// fallback)
-	Parallel int      `json:"parallel"`
-	Args     []string `json:"args"` // extra engine flags (context size, …)
 
-	// Source is the external-engine lane's local weights file — the
-	// fetch stub (#43): the mock engine serves no weights, so dev
-	// hands the verifier a real local file to hash in place of a
-	// manifest-URL download. The hash binds that file, not whatever
-	// weights the external engine actually holds in memory — a
-	// dev-lane convenience, not a production guarantee. Ignored in
-	// spawn mode (which fetches from the manifest url); main refuses
-	// the mix-up at config load.
-	Source string `json:"source"`
-
-	// Container is attach mode's hash lane (#89): the catalog
-	// artifact set's format the member's engine loads —
-	// "safetensors" (the index plus its shards), "rad" (one .rad
-	// container), or "gguf" (one container file). Path names the
-	// directory the container lies in (an HF snapshot directory,
-	// say), and the beadle hashes every file the signed set names
-	// inside it — in place, never fetched: the engine already holds
-	// the weights, and the ad then claims hash-verified with the
-	// set's manifest digest instead of the declared rung's word
-	// alone. Empty keeps the plain attach lanes: no path is the
-	// declared rung, a path without a container hashes the entry's
-	// top-level files. Spawn mode refuses the field: the guild-built
-	// engine loads what the manifest's files name, fetched and
-	// verified, never a member-declared directory.
+	// Container is the hash lane (#89): the catalog artifact set's
+	// format the member's engine loads — "safetensors" (the index
+	// plus its shards), "rad" (one .rad container), or "gguf" (one
+	// container file). Path names the directory the container lies
+	// in (an HF snapshot directory, say), and the beadle hashes
+	// every file the signed set names inside it — in place, never
+	// fetched: the engine already holds the weights, and the ad
+	// then claims hash-verified with the set's manifest digest
+	// instead of the declared rung's word alone. Empty keeps the
+	// plain attach lanes: no path is the declared rung, a path
+	// without a container hashes the entry's top-level files.
 	Container string `json:"container"`
+	Path      string `json:"path"`
 }
 
 // Supervisor runs the engine and owns the beadle's half of the
@@ -164,7 +126,6 @@ type Supervisor struct {
 	http *http.Client
 
 	endpoints []endpoint
-	children  []*child
 
 	mu             sync.Mutex // guards the fields below
 	state          string     // protocol.NodeStateUnhealthy or NodeStateActive
@@ -176,48 +137,43 @@ type Supervisor struct {
 	benchErr       string
 	// the first reported engine device; zero when none reports
 	device gpu.Device
-	// the advertisement's engine.version (#83): probed in attach mode, config in
-	// spawn mode
+	// the advertisement's engine.version (#83): probed from the engine on
+	// every probe
 	engineVersion string
 
 	// The advertisement's engine.family and engine.mode (#83) —
 	// config-derived and immutable for the process's life: the family
-	// is Identity's first field, the mode the config shape (URL set
-	// is attached). The version is the mu-held field above because
-	// attach mode re-reads it from the engine on every probe.
+	// is Identity's first field, the mode attached. The version is
+	// the mu-held field above because it is re-read from the engine
+	// on every probe.
 	identityFamily string
 	identityMode   string
 
 	// Pause state (issue #22): the supervisor is the effects half
 	// of the pause authority — it stops and restarts serving on
-	// command. paused with auto=false is the member's manual pause
-	// (the probe parks); auto=true is the probe's own (the probe
-	// keeps measuring and ends it on recovery). childrenWanted is
-	// the spawn-mode park gate: a child that exits while it is
-	// false parks instead of restarting, and wake is the channel an
-	// unpark closes to bring them back. reloadTried spaces the
-	// auto-pause reload attempts. probeEpoch counts the
-	// engine-lifetime boundaries (pause, unpark, park-again): the
-	// contention probe uses it to re-warm its baselines after each —
-	// a freshly (re)loaded engine's first generation is warm-up
-	// cost, not evidence about load. runCtx is Run's context, stored
-	// so Pause/Resume — called from the authority's transition
+	// command. paused with auto=false is the member's manual pause;
+	// auto=true is the probe's own (the probe keeps measuring and
+	// ends it on recovery). The engine is not ours to stop — pause
+	// retires the benchmark and flips the advertisement's state, and
+	// the probe keeps the facts current. probeEpoch counts the
+	// engine-lifetime boundaries (pause, resume): the contention
+	// probe uses it to re-warm its baselines after each — a freshly
+	// (re)loaded engine's first generation is warm-up cost, not
+	// evidence about load. runCtx is Run's context, stored so
+	// Pause/Resume — called from the authority's transition
 	// goroutine, not Run's loop — can run a probe at once.
-	paused         bool
-	pauseAuto      bool
-	pauseReason    string
-	childrenWanted bool
-	wake           chan struct{}
-	reloadTried    time.Time
-	probeEpoch     int
-	runCtx         context.Context
+	paused      bool
+	pauseAuto   bool
+	pauseReason string
+	probeEpoch  int
+	runCtx      context.Context
 
 	// Contention-probe state (contention.go): one probe at a time
 	// (probeMu), the learned TTFT baselines, the round-robin cursor,
 	// the recovery streak, and the epoch the probe last saw — all
 	// probeMu-held, touched by no other goroutine. (The epoch
-	// itself, probeEpoch above, is mu-held: Pause, Resume, and the
-	// reload-attempt boundaries bump it from the effects goroutine.)
+	// itself, probeEpoch above, is mu-held: Pause and Resume bump it
+	// from the effects goroutine.)
 	probeMu    sync.Mutex
 	ttft       map[ttftKey]*ttft
 	probeIdx   int
@@ -226,16 +182,13 @@ type Supervisor struct {
 
 	changes chan struct{}
 	benchMu sync.Mutex // one benchmark attempt at a time
-
-	wg sync.WaitGroup // children (spawn mode), waited on Run's exit
 }
 
-// endpoint is one probed engine URL. Attach mode groups the map's
-// models by resolved URL (#81): ids sharing a URL share its probe
-// and its slot counts, and a process-per-model engine (vLLM) is one
-// endpoint per URL. Spawn mode is one 127.0.0.1 port per child
-// (validate keeps the ports unique, so one endpoint is one process
-// and per-model slots_free stays honest). parallel is the endpoint's
+// endpoint is one probed engine URL. The map's models group by
+// resolved URL (#81): ids sharing a URL share its probe and its
+// slot counts, and a process-per-model engine (vLLM) is one
+// endpoint per URL. parallel is the endpoint's slots_free fallback
+// (#82): the configured engine concurrency.
 // slots_free fallback (#82): attach mode's configured engine
 // concurrency, spawn mode's per-child --parallel.
 type endpoint struct {
@@ -251,10 +204,6 @@ func New(cfg Config) *Supervisor {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
 	family, version := protocol.ParseEngineIdentity(cfg.Identity)
-	mode := protocol.EngineModeGuildBuilt
-	if cfg.attach() {
-		mode = protocol.EngineModeAttached
-	}
 	return &Supervisor{
 		cfg:     cfg,
 		log:     cfg.Log,
@@ -262,25 +211,22 @@ func New(cfg Config) *Supervisor {
 		state:   protocol.NodeStateUnhealthy,
 		changes: make(chan struct{}, 1),
 
-		childrenWanted: true,
-		ttft:           map[ttftKey]*ttft{},
+		ttft: map[ttftKey]*ttft{},
 
 		identityFamily: family,
-		identityMode:   mode,
+		identityMode:   protocol.EngineModeAttached,
 		engineVersion:  version,
 	}
 }
 
-// Run supervises until ctx is done: children in spawn mode, the
-// health probe, the self-benchmark. A configuration error returns
-// before anything starts; after that Run returns only ctx.Err().
+// Run supervises until ctx is done: the health probe, the
+// self-benchmark, the contention probe. A configuration error
+// returns before anything starts; after that Run returns only
+// ctx.Err().
 func (s *Supervisor) Run(ctx context.Context) error {
 	if err := s.cfg.validate(); err != nil {
 		return err
 	}
-	// attach is read once below; validate has already refused the
-	// mixed shapes, so the two modes stay disjoint from here on.
-	attach := s.cfg.attach()
 	// runCtx is Resume's reach for an immediate probe (the effects
 	// goroutine has no ctx of its own); endpoints derive under the
 	// lock for the race detector's benefit, as below.
@@ -288,14 +234,9 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	s.runCtx = ctx
 	s.endpoints = s.deriveEndpoints()
 	s.mu.Unlock()
-	if !attach {
-		s.startChildren(ctx)
-	}
-	// The verifier's watch (#43): children spawn only when their
-	// model verifies, and the first verified catalog usually arrives
-	// after Run started — the watch re-probes on every verification
-	// move so the advertisement flips within moments of the catalog,
-	// not on the next health tick.
+	// The verifier's watch (#89): a catalog landing (or a container
+	// hash finishing) changes the verified set, and the next probe is
+	// what turns that into advertisement content.
 	go s.watchVerify(ctx)
 
 	s.probe(ctx) // immediate first probe; the startup benchmark rides it
@@ -308,8 +249,6 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			s.stopChildren()
-			s.wg.Wait()
 			return ctx.Err()
 		case <-healthT.C:
 			s.probe(ctx)
@@ -321,11 +260,9 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	}
 }
 
-// watchVerify re-probes on every verification move (#43): a catalog
-// landing (or a model losing verification) changes the verified
-// set, and the next probe is what turns that into advertisement
-// content. Parked children hold their own Wait — the verifier's
-// broadcast wakes them directly; nothing here pokes them.
+// watchVerify re-probes on every verification move (#89): a catalog
+// landing (or a container hash finishing) changes the verified set,
+// and the next probe is what turns that into advertisement content.
 func (s *Supervisor) watchVerify(ctx context.Context) {
 	gen := s.cfg.Verifier.Generation()
 	for s.cfg.Verifier.Wait(ctx, gen) {
@@ -334,24 +271,12 @@ func (s *Supervisor) watchVerify(ctx context.Context) {
 	}
 }
 
-// deriveEndpoints builds the probe list: attach mode's models
-// grouped by resolved URL — the model's own, else the shared one
-// (#81's map; first-seen order preserved) — and one 127.0.0.1 port
-// per child in spawn mode, the node anatomy's N engine processes.
+// deriveEndpoints builds the probe list: the map's models grouped
+// by resolved URL — the model's own, else the shared one (#81's
+// map; first-seen order preserved).
 func (s *Supervisor) deriveEndpoints() []endpoint {
-	if !s.cfg.attach() {
-		eps := make([]endpoint, 0, len(s.cfg.Models))
-		for _, m := range s.cfg.Models {
-			eps = append(eps, endpoint{
-				baseURL:  fmt.Sprintf("http://127.0.0.1:%d", m.Port),
-				parallel: m.Parallel,
-				models:   []ModelSpec{m},
-			})
-		}
-		return eps
-	}
-	// Attach mode's map (#81): models grouped by resolved URL — the
-	// model's own, else the shared one (first-seen order preserved).
+	// The map (#81): models grouped by resolved URL — the model's
+	// own, else the shared one (first-seen order preserved).
 	// parallel is the endpoint's engine-level concurrency fallback
 	// (#82): the config's Parallel covers an engine that speaks no
 	// /slots, whatever ids it serves.
@@ -474,10 +399,11 @@ func (s *Supervisor) scanEndpoints(
 	return models, problems, device
 }
 
-// verifiedSlots is one endpoint's advertisement models (#43): the
-// configured models the catalog vouches for, each with its manifest
-// digest (§3's models[].digest — the identity of the exact verified
-// artifact in memory) and the free-slot count. The verification
+// verifiedSlots is one endpoint's advertisement models (#43, #89):
+// the configured models the catalog vouches for, each with its
+// manifest digest (§3's models[].digest — the identity of the exact
+// verified artifact, empty at the declared rung) and the free-slot
+// count. The verification
 // gate lives here, at the source: a model the catalog does not
 // vouch for is in no frame at all, so the guildhall cannot route to
 // it — the §3 rule (a model missing from the signed catalog
@@ -496,7 +422,7 @@ func (s *Supervisor) verifiedSlots(
 ) []protocol.ModelSlot {
 	var slots []protocol.ModelSlot
 	for _, m := range ms {
-		digest, _, assurance, ok := s.cfg.Verifier.Verified(m.ID)
+		digest, assurance, ok := s.cfg.Verifier.Verified(m.ID)
 		if !ok {
 			continue
 		}
@@ -523,7 +449,7 @@ func (s *Supervisor) verifiedSlots(
 // unreadable /slots is not a health failure: the caller falls back
 // to the endpoint's configured concurrency (#82) — engine-level in
 // attach mode (vLLM has no /slots; a swap-on-demand engine's slots
-// are the engine's), the child's --parallel in spawn mode. /health
+// are the engine's). /health
 // may also carry the engine's own device report (the mock's cpu
 // device; real llama-server sends none) — the caller prefers it for
 // the advertisement's gpu.name/backend over OS labeling.
@@ -701,8 +627,8 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 		GPU:   gpuReport,
 		// The advertisement's engine identity (§3, #83): family and
 		// mode are the config facts, the version the engine's own
-		// word in attach mode (probeEngineVersion) and the pinned
-		// bundle's config fact in spawn mode.
+		// word (probeEngineVersion) with the config label as the
+		// fallback before the first probe.
 		Engine: protocol.EngineReport{
 			Family:  s.identityFamily,
 			Version: version,

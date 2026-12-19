@@ -88,7 +88,7 @@ func TestEndToEndWiring(t *testing.T) {
 	sup := engine.New(engine.Config{
 		Identity: e2eIdentity,
 		URL:      mockSrv.URL,
-		Models:   []engine.ModelSpec{{ID: "mock-8b-q4", Parallel: 2}},
+		Models:   []engine.ModelSpec{{ID: "mock-8b-q4"}},
 		// main's wiring: the probe seam is installed, not defaulted
 		GPUProbe:       gpu.OS,
 		Verifier:       cl.Store, // the gates read the signed manifest (#43)
@@ -196,7 +196,7 @@ func TestLoadEngineConfig(t *testing.T) {
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "engine.json")
 	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
-		`"parallel":2,"models":[{"id":"m","source":"m.gguf"}]}`
+		`"parallel":2,"models":[{"id":"m"}]}`
 	if err := os.WriteFile(valid, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -211,9 +211,9 @@ func TestLoadEngineConfig(t *testing.T) {
 		t.Errorf("loaded %+v, want the fixture's values", cfg)
 	}
 
-	// Attach mode (#80): the URL-mode shape with neither path nor
-	// source is the member's own engine — it boots, and its models
-	// are refused per catalog pass, never fetched. The engine-level
+	// Attach-only (#110): the URL shape is the member's own engine —
+	// it boots, and its path-less models are the declared rung (#84),
+	// refused per catalog pass, never fetched. The engine-level
 	// parallel (#82) is the shape's concurrency: the slots_free
 	// fallback when the engine speaks no /slots.
 	attach := filepath.Join(dir, "attach.json")
@@ -233,13 +233,16 @@ func TestLoadEngineConfig(t *testing.T) {
 		t.Errorf("attach parallel = %d, want 4", attachCfg.Parallel)
 	}
 	locs := modelLocations(attachCfg)
-	if len(locs) != 1 || !locs[0].Attached {
-		t.Errorf("modelLocations(attach) = %+v, want one Attached loc", locs)
+	if len(locs) != 1 || locs[0].Container != "" || locs[0].Base != "" {
+		t.Errorf(
+			"modelLocations(attach) = %+v, want one plain declared-rung loc",
+			locs,
+		)
 	}
 
 	// The map (#81): several ids behind the one URL (the Radiance
 	// shape) and a url per model with no shared one (the vLLM shape)
-	// both load, and every path-less model in them is attached.
+	// both load.
 	radiance := filepath.Join(dir, "radiance.json")
 	if err := os.WriteFile(
 		radiance,
@@ -263,27 +266,8 @@ func TestLoadEngineConfig(t *testing.T) {
 		"radiance shape": radiance,
 		"vllm shape":     vllm,
 	} {
-		cfg, err := loadEngineConfig(path)
-		if err != nil {
+		if _, err := loadEngineConfig(path); err != nil {
 			t.Fatalf("%s: %v", name, err)
-		}
-		for _, loc := range modelLocations(cfg) {
-			if !loc.Attached {
-				t.Errorf(
-					"modelLocations(%s) = %+v, want every path-less model attached",
-					name,
-					locs,
-				)
-			}
-		}
-	}
-	spawnCfg := engineFile{
-		Command: []string{"bin"},
-		Models:  []engine.ModelSpec{{ID: "m", Path: "m.gguf", Port: 8093}},
-	}
-	for _, loc := range modelLocations(spawnCfg) {
-		if loc.Attached {
-			t.Errorf("modelLocations(spawn) = %+v, want no Attached loc", loc)
 		}
 	}
 
@@ -307,46 +291,31 @@ func TestLoadEngineConfig(t *testing.T) {
 	}
 	locs = modelLocations(containerCfg)
 	if len(locs) != 1 || locs[0].Container != "safetensors" ||
-		locs[0].Base != "/home/m/.cache/hf/snapshots/8dcd" ||
-		locs[0].Attached {
+		locs[0].Base != "/home/m/.cache/hf/snapshots/8dcd" {
 		t.Errorf(
 			"modelLocations(container) = %+v, want the container and directory "+
-				"carried, not Attached",
+				"carried to the hash lane",
 			locs,
 		)
 	}
 
 	for name, body := range map[string]string{
-		"no identity": `{"url":"http://x","models":[{"id":"m"}]}`,
-		"no engine":   `{"identity":"x","models":[{"id":"m"}]}`,
-		"both modes": `{"identity":"x","url":"http://x",` +
+		"no identity":     `{"url":"http://x","models":[{"id":"m"}]}`,
+		"no url anywhere": `{"identity":"x","models":[{"id":"m"}]}`,
+		"command is refused": `{"identity":"x","url":"http://x",` +
 			`"command":["bin"],"models":[{"id":"m"}]}`,
+		"command alone is refused": `{"identity":"x","command":["bin"],` +
+			`"models":[{"id":"m"}]}`,
 		"no models":     `{"identity":"x","url":"http://x"}`,
 		"not an object": ` ["x"]`,
 		"negative parallel": `{"identity":"x","url":"http://x",` +
 			`"parallel":-1,"models":[{"id":"m"}]}`,
-		"attach, model parallel": `{"identity":"x","url":"http://x",` +
-			`"models":[{"id":"m","parallel":2}]}`,
-		"spawn mode, parallel": `{"identity":"x","command":["bin"],` +
-			`"parallel":4,"models":[{"id":"m","path":"m.gguf","port":8093}]}`,
-		"spawn mode, source stub": `{"identity":"x","command":["bin"],` +
-			`"models":[{"id":"m","path":"m.gguf","port":8093,"parallel":2,` +
-			`"source":"m.gguf"}]}`,
-		"spawn mode, neither": `{"identity":"x","command":["bin"],` +
-			`"models":[{"id":"m","port":8093}]}`,
 		"duplicate model id": `{"identity":"x","url":"http://x",` +
 			`"models":[{"id":"m"},{"id":"m"}]}`,
-		"per-model url beside command": `{"identity":"x","command":["bin"],` +
-			`"models":[{"id":"m","url":"http://a","path":"m.gguf","port":8093}]}`,
 		"map hole": `{"identity":"x","models":[{"id":"a",` +
 			`"url":"http://a"},{"id":"b"}]}`,
-		"spawn mode, container": `{"identity":"x","command":["bin"],` +
-			`"models":[{"id":"m","path":"m.gguf","port":8093,` +
-			`"container":"safetensors"}]}`,
 		"container without path": `{"identity":"x","url":"http://x",` +
 			`"models":[{"id":"m","container":"safetensors"}]}`,
-		"container beside source": `{"identity":"x","url":"http://x",` +
-			`"models":[{"id":"m","source":"m.gguf","container":"safetensors"}]}`,
 		"unknown container": `{"identity":"x","url":"http://x",` +
 			`"models":[{"id":"m","path":"/w","container":"onnx"}]}`,
 	} {
@@ -511,13 +480,12 @@ func TestLoadToken(t *testing.T) {
 	}
 }
 
-// TestVerifierConfigIsMapAware pins the store's wiring through the
-// one constructor production uses (the review's blocking find): the
-// attach flag is urlMode — map-aware — so a per-model-URL config with
-// no shared url builds an attached store. There the never-fetch rule
-// covers the hash lanes (#89: a missing weights file is a refusal,
-// never a download) and engine_build_min floors nothing (#83).
-func TestVerifierConfigIsMapAware(t *testing.T) {
+// TestVerifierConfigWiring pins the store's wiring through the one
+// constructor production uses: the container lane (#89) hashes in
+// place — a missing weights file is a refusal, never a download —
+// and engine_build_min floors nothing (#110: the floor's lane is
+// gone).
+func TestVerifierConfigWiring(t *testing.T) {
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "guild.pub")
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -562,15 +530,15 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 		},
 	}
 
-	// The map shape the review caught: no shared url, a per-model url.
-	// The path is the weights file itself — the no-container lane's
-	// shape, resolved beside its directory like spawn mode's.
-	// loadEngineConfig, then verifierConfig — runDaemon's exact path.
+	// The map shape: no shared url, a per-model url; the model
+	// declares the gguf container its engine loads, hashed in place
+	// (#89). loadEngineConfig, then verifierConfig — runDaemon's
+	// exact path.
 	cfgPath := filepath.Join(dir, "engine.json")
 	body := fmt.Sprintf(
 		`{"identity":"vllm 0.8","models":[{"id":"m",`+
-			`"url":"http://127.0.0.1:8000","path":%q}]}`,
-		file,
+			`"url":"http://127.0.0.1:8000","container":"gguf","path":%q}]}`,
+		snap,
 	)
 	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -580,12 +548,6 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 		t.Fatalf("map config: %v", err)
 	}
 	vcfg := verifierConfig(cfg, keyPath, slog.New(slog.DiscardHandler))
-	if !vcfg.Attached {
-		t.Fatal(
-			"a per-model-URL map built a non-attached store — engine_build_min " +
-				"would floor it and ensure would fetch",
-		)
-	}
 
 	accept := func(t *testing.T, store *verify.Store) {
 		t.Helper()
@@ -611,20 +573,15 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 		}
 	}
 
-	// Hash lane through the wiring: the floor is skipped (#83) and
-	// the ad carries the files set's digest.
-	fetched := 0
-	storeCfg := vcfg
-	storeCfg.Fetch = func(url, dest string) error {
-		fetched++
-		return fmt.Errorf("attach mode must never fetch: %s -> %s", url, dest)
-	}
-	store, err := verify.New(storeCfg)
+	// Hash lane through the wiring: the store's floor is gone
+	// (#110) — EngineBuildMin 9999 in the entry judges nothing — and
+	// the ad carries the container set's digest.
+	store, err := verify.New(vcfg)
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
 	}
 	accept(t, store)
-	digest, _, assurance, ok := store.Verified("m")
+	digest, assurance, ok := store.Verified("m")
 	if !ok || assurance != protocol.AssuranceHashVerified {
 		t.Fatalf(
 			"the map-shaped attach store did not verify hash-verified (ok=%v "+
@@ -633,59 +590,23 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 			assurance,
 		)
 	}
-	if want, _ := catalog.ManifestDigest(&entry); digest != want {
-		t.Errorf("digest = %q, want the files set's %q", digest, want)
+	if want, _ := catalog.FilesDigest(entry.Artifacts[0].Files); digest != want {
+		t.Errorf("digest = %q, want the container set's %q", digest, want)
 	}
 
-	// A missing weights file refuses the model, and the fetch that
-	// would fill the hole never runs (#89) — through the real wiring,
-	// not a hand-built Attached flag.
+	// A missing weights file refuses the model — through the real
+	// wiring: there is no fetch to fill the hole (#89).
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
-	storeCfg = verifierConfig(cfg, keyPath, slog.New(slog.DiscardHandler))
-	storeCfg.Fetch = func(url, dest string) error {
-		fetched++
-		return fmt.Errorf("attach mode must never fetch: %s -> %s", url, dest)
-	}
-	store, err = verify.New(storeCfg)
+	store, err = verify.New(
+		verifierConfig(cfg, keyPath, slog.New(slog.DiscardHandler)),
+	)
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
 	}
 	accept(t, store)
-	if _, _, _, ok := store.Verified("m"); ok {
+	if _, _, ok := store.Verified("m"); ok {
 		t.Fatal("a missing weights file verified on a map-shaped attach store")
-	}
-	if fetched != 0 {
-		t.Errorf(
-			"the verifier fetched %d time(s) — attach mode never fetches",
-			fetched,
-		)
-	}
-
-	// The attach flag's table: the shared url and the per-model map
-	// are attach mode; the spawn command is not.
-	for _, c := range []struct {
-		body string
-		want bool
-	}{
-		{`{"identity":"x","url":"http://x","models":[{"id":"m"}]}`, true},
-		{`{"identity":"x","models":[{"id":"m","url":"http://x"}]}`, true},
-		{`{"identity":"x","command":["bin"],` +
-			`"models":[{"id":"m","path":"m.gguf"}]}`, false},
-	} {
-		p := filepath.Join(dir, "flag.json")
-		if err := os.WriteFile(p, []byte(c.body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := loadEngineConfig(p)
-		if err != nil {
-			t.Fatalf("%s: %v", c.body, err)
-		}
-		if got := verifierConfig(
-			cfg, keyPath, slog.New(slog.DiscardHandler),
-		).Attached; got != c.want {
-			t.Errorf("attach flag for %s = %v, want %v", c.body, got, c.want)
-		}
 	}
 }

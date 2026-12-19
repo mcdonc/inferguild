@@ -129,8 +129,12 @@ func (n *fakeNode) pump() {
 }
 
 // advertise sends one capacity frame: state, one model, its slots.
+// The slot claims hash-verified over its digest — attach-only
+// (#110), every frame states the rung.
 func (n *fakeNode) advertise(state, model string, slots int) {
-	n.advertiseSlots(state, []protocol.ModelSlot{{ID: model, SlotsFree: slots}})
+	n.advertiseSlots(state, []protocol.ModelSlot{{
+		ID: model, SlotsFree: slots, Assurance: protocol.AssuranceHashVerified,
+	}})
 }
 
 // advertiseDigest sends one capacity frame whose slot carries a
@@ -141,10 +145,10 @@ func (n *fakeNode) advertiseDigest(
 	slots int,
 	digest string,
 ) {
-	n.advertiseSlots(
-		state,
-		[]protocol.ModelSlot{{ID: model, SlotsFree: slots, Digest: digest}},
-	)
+	n.advertiseSlots(state, []protocol.ModelSlot{{
+		ID: model, SlotsFree: slots, Digest: digest,
+		Assurance: protocol.AssuranceHashVerified,
+	}})
 }
 
 // advertiseEngine sends one capacity frame carrying the engine

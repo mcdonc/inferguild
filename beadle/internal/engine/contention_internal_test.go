@@ -37,8 +37,8 @@ func TestProbeTargetPrunesStaleBaselines(t *testing.T) {
 	s := New(Config{Identity: "x"})
 	s.mu.Lock()
 	s.endpoints = []endpoint{{baseURL: "http://u", models: []ModelSpec{
-		{ID: "a", Parallel: 1},
-		{ID: "b", Parallel: 1},
+		{ID: "a"},
+		{ID: "b"},
 	}}}
 	s.models = []protocol.ModelSlot{
 		{ID: "a", SlotsFree: 1},

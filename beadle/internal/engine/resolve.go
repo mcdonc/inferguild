@@ -1,9 +1,8 @@
 package engine
 
 // EngineURL returns the base URL serving model: the model→URL map's
-// answer in attach mode (#81 — the model's own URL, else the shared
-// one), the child's 127.0.0.1 port in spawn mode — one endpoint is
-// one process, so per-model resolution stays honest. False means
+// answer (#81 — the model's own URL, else the shared one). False
+// means
 // the model is not configured. Health is deliberately not
 // consulted: routing already happened against the advertised
 // capacity, and a job on a dead engine fails its own stream
@@ -24,7 +23,7 @@ func (s *Supervisor) EngineURL(model string) (string, bool) {
 		// the defensive floor)
 		return "", false
 	}
-	if _, _, _, ok := s.cfg.Verifier.Verified(model); !ok {
+	if _, _, ok := s.cfg.Verifier.Verified(model); !ok {
 		return "", false
 	}
 	s.mu.Lock()

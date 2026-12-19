@@ -150,7 +150,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	sup := engine.New(engine.Config{
 		Identity:       canaryIdentity,
 		URL:            engineS.URL,
-		Models:         []engine.ModelSpec{{ID: canaryModel, Parallel: 2}},
+		Models:         []engine.ModelSpec{{ID: canaryModel}},
 		GPUProbe:       gpu.OS,   // main's wiring shape (#21)
 		Verifier:       cl.Store, // the gates read the signed manifest (#43)
 		HealthInterval: 10 * time.Millisecond,

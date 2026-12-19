@@ -122,7 +122,7 @@ func startE2E(t *testing.T) *e2eStack {
 	sup := engine.New(engine.Config{
 		Identity:       e2eIdentity,
 		URL:            engineS.URL,
-		Models:         []engine.ModelSpec{{ID: e2eModel, Parallel: 2}},
+		Models:         []engine.ModelSpec{{ID: e2eModel}},
 		GPUProbe:       gpu.OS,
 		Verifier:       cl.Store, // no verified manifest, no advertisement (#43)
 		HealthInterval: 10 * time.Millisecond,

@@ -273,8 +273,8 @@ func TestProbeSkipsUnverifiedInGroup(t *testing.T) {
 
 	cfg := probeConfig(counting.URL, nil)
 	cfg.Models = []engine.ModelSpec{
-		{ID: secondModel, Parallel: 2}, // the group's first id: unverified
-		{ID: testModel, Parallel: 2},
+		{ID: secondModel}, // the group's first id: unverified
+		{ID: testModel},
 	}
 	cfg.Verifier = newStubVerifier(
 		testModel,

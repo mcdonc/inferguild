@@ -17,15 +17,11 @@ import (
 // between heartbeats — and falls back to the config label's half
 // when the engine offers none. With the map (#81) the first
 // endpoint that answers labels the ad, deterministic in endpoint
-// order — the device rule's shape. Spawn mode keeps the config
-// fact: the pinned bundle's build is never a runtime measurement.
+// order — the device rule's shape.
 func (s *Supervisor) effectiveEngineVersion(ctx context.Context) string {
 	s.mu.Lock()
 	current := s.engineVersion
 	s.mu.Unlock()
-	if !s.cfg.attach() {
-		return current
-	}
 	for _, ep := range s.endpoints {
 		if v, ok := s.probeEngineVersion(ctx, ep.baseURL); ok {
 			return v

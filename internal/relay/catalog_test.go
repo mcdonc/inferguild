@@ -28,8 +28,6 @@ type fakeEntry struct {
 	hasFloor bool
 	// the manifest digest the entry attests (#44); empty: no entry shape
 	digest string
-	// the entry's engine_build_min (#46); 0: no floor
-	buildMin int
 	// the per-rung overrides (#92); nil: base price everywhere
 	rates *protocol.EntryRates
 }
@@ -76,17 +74,6 @@ func (f *fakeRates) Advertised(model, digest string) bool {
 		return false
 	}
 	return e.digest == digest
-}
-
-// BuildMin implements relay.Catalog's build-floor half (#46, §4).
-func (f *fakeRates) BuildMin(model string) (int, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	e, ok := f.entries[model]
-	if !ok {
-		return 0, false
-	}
-	return e.buildMin, true
 }
 
 // Floor implements relay.Catalog's tier-floor half (#62).
@@ -322,8 +309,13 @@ func TestUncatalogedModelIsUnroutableAndListedRoutes(t *testing.T) {
 	// One node, two slots: the cataloged model and one the catalog
 	// has never heard of.
 	n.advertiseSlots(protocol.NodeStateActive, []protocol.ModelSlot{
-		{ID: "m-q4", SlotsFree: 1},
-		{ID: "m-man", SlotsFree: 1, Digest: "sha256:man"},
+		{ID: "m-q4", SlotsFree: 1, Assurance: protocol.AssuranceDeclared},
+		{
+			ID:        "m-man",
+			SlotsFree: 1,
+			Digest:    "sha256:man",
+			Assurance: protocol.AssuranceHashVerified,
+		},
 	})
 	waitActive(t, h, "n_a")
 

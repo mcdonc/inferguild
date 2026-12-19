@@ -189,7 +189,7 @@ func supervisorRefusesActive(
 	sup := engine.New(engine.Config{
 		Identity:       "engine-lane-stub b0",
 		URL:            stubURL,
-		Models:         []engine.ModelSpec{{ID: "stub-model", Parallel: 2}},
+		Models:         []engine.ModelSpec{{ID: "stub-model"}},
 		GPUProbe:       gpu.OS,
 		Verifier:       acceptAllVerifier{},
 		HealthInterval: 20 * time.Millisecond,
@@ -297,8 +297,8 @@ type acceptAllVerifier struct{}
 
 func (acceptAllVerifier) Verified(
 	model string,
-) (digest, artifact, assurance string, ok bool) {
-	return "sha256:stub", "/dev/null", protocol.AssuranceHashVerified, true
+) (digest, assurance string, ok bool) {
+	return "sha256:stub", protocol.AssuranceHashVerified, true
 }
 
 func (acceptAllVerifier) Generation() uint64 { return 1 }

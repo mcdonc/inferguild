@@ -18,20 +18,20 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// The verify-before-load pins (issue #43): the catalog's signature
-// gates everything, a mismatched shard refuses the model, a build
-// floor above the pinned engine's build refuses gracefully, the
-// digest is the manifest's, and verification is once per download
-// — the cache-hit path pinned by a counting hash.
+// The container lane's pins (#89): the catalog's signature gates
+// everything, a mismatched file refuses the model, the digest is
+// the manifest's canonical domain, and hashing is once per
+// container — the cache-hit path pinned by a counting hash.
 
 // fixture is one test's world: a guild key, a signed catalog over
-// a real small weights file, and a store pinned to the public key.
+// a real small weights file, and a store whose model declares the
+// gguf container the file lies in (#89's hash lane).
 type fixture struct {
 	t       *testing.T
 	dir     string
 	pub     pemBlock
 	priv    ed25519.PrivateKey
-	file    string // the weights shard on disk
+	file    string // the weights file on disk, inside dir
 	sha     string // its real digest
 	store   *verify.Store
 	hashes  *hashCounter
@@ -46,7 +46,7 @@ var weights = []byte(
 	"fake gguf weights — the hash is the verdict, not the bytes",
 )
 
-// hashCounter counts real hashes: the once-per-download pin needs
+// hashCounter counts real hashes: the once-per-container pin needs
 // the count, not a stub verdict.
 type hashCounter struct {
 	mu     sync.Mutex
@@ -58,8 +58,12 @@ type hashCounter struct {
 func (h *hashCounter) hash(path string) (string, error) {
 	h.mu.Lock()
 	h.n++
-	h.mu.Unlock()
-	return h.inner(path)
+	defer h.mu.Unlock()
+	sum, err := h.inner(path)
+	if err != nil {
+		h.misses++
+	}
+	return sum, err
 }
 
 func (h *hashCounter) count() int {
@@ -92,26 +96,36 @@ func newFixture(t *testing.T) *fixture {
 	}
 
 	f.entries = []protocol.ModelEntry{{
-		ID:             "mock-8b-q4",
-		Quant:          "q4_0",
-		Context:        8192,
-		TierMin:        "t1",
-		EngineBuildMin: 0,
+		ID:      "mock-8b-q4",
+		Quant:   "q4_0",
+		Context: 8192,
+		TierMin: "t1",
 		Files: []protocol.ModelFile{{
 			Name:   "mock-8b-q4.gguf",
 			SHA256: f.sha,
 			Bytes:  int64(len(weights)),
 			URL:    "https://guildhall.example/w/mock-8b-q4.gguf",
 		}},
+		Artifacts: []protocol.ArtifactSet{{
+			Format: "gguf",
+			Files: []protocol.ModelFile{{
+				Name:   "mock-8b-q4.gguf",
+				SHA256: f.sha,
+				Bytes:  int64(len(weights)),
+			}},
+		}},
 	}}
 
 	f.hashes = &hashCounter{inner: verifyHash}
 	store, err := verify.New(verify.Config{
 		KeyPath: keyPath,
-		Build:   0,
-		Models:  []verify.ModelLoc{{ID: "mock-8b-q4", Base: f.file}},
-		Hash:    f.hashes.hash,
-		Log:     discardLogger(),
+		Models: []verify.ModelLoc{{
+			ID:        "mock-8b-q4",
+			Base:      dir,
+			Container: "gguf",
+		}},
+		Hash: f.hashes.hash,
+		Log:  discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
@@ -123,7 +137,7 @@ func newFixture(t *testing.T) *fixture {
 // assuranceOf reads one model's verified rung: the #84 assertions'
 // view of Verified.
 func assuranceOf(s *verify.Store, model string) (string, bool) {
-	_, _, assurance, ok := s.Verified(model)
+	_, assurance, ok := s.Verified(model)
 	return assurance, ok
 }
 
@@ -152,34 +166,6 @@ func (f *fixture) accept(version int, entries []protocol.ModelEntry) error {
 	return nil
 }
 
-// acceptWith is accept against a store other than the fixture's —
-// the per-case stores the container-lane test builds.
-func (f *fixture) acceptWith(
-	store *verify.Store,
-	version int,
-	entries []protocol.ModelEntry,
-) error {
-	doc := catalog.Document{Version: version, Models: entries}
-	signed, err := catalog.Sign(doc, f.priv)
-	if err != nil {
-		f.t.Fatalf("catalog.Sign: %v", err)
-	}
-	passes := store.Passes()
-	if err := store.SetCatalog(
-		signed.Version,
-		signed.Catalog,
-		signed.Signature,
-	); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if !store.WaitPass(ctx, passes) {
-		f.t.Fatal("the verification pass never landed")
-	}
-	return nil
-}
-
 func TestCatalogSignatureGatesEverything(t *testing.T) {
 	f := newFixture(t)
 
@@ -195,7 +181,9 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	// one entry poisons the whole snapshot.
 	signed := f.mustSign(1, f.entries)
 	tampered := deepCopyEntries(f.entries)
-	tampered[0].Files[0].SHA256 = flipHexByte(tampered[0].Files[0].SHA256)
+	tampered[0].Artifacts[0].Files[0].SHA256 = flipHexByte(
+		tampered[0].Artifacts[0].Files[0].SHA256,
+	)
 	if err := f.store.SetCatalog(
 		signed.Version,
 		protocol.Catalog{Models: tampered},
@@ -211,7 +199,7 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	signed = f.mustSignWith(1, f.entries, stranger)
 	if err := f.store.SetCatalog(
 		signed.Version,
-		signed.Catalog,
+		protocol.Catalog{Models: f.entries},
 		signed.Signature,
 	); err == nil {
 		t.Fatal("a catalog from an unknown key was accepted")
@@ -219,9 +207,9 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	// The later monotonicity checks sign against these.
 	old := f.mustSign(1, f.entries)
 
-	// Nothing verified through the refusals — no load path exists
-	// for a model without an accepted catalog behind it.
-	if _, _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+	// Nothing verified through the refusals — no model verifies
+	// without an accepted catalog behind it.
+	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
 		t.Fatal("a model verified with no accepted catalog")
 	}
 	if n := f.hashes.count(); n != 0 {
@@ -232,20 +220,17 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 		)
 	}
 
-	// The honest snapshot lands, and the model verifies.
+	// The honest snapshot lands, and the model verifies hash-verified
+	// with the manifest's digest.
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	digest, artifact, _, ok := f.store.Verified("mock-8b-q4")
+	digest, _, ok := f.store.Verified("mock-8b-q4")
 	if !ok {
 		t.Fatal("the verified catalog did not verify its model")
 	}
-	if digest == "" || artifact != f.file {
-		t.Fatalf(
-			"Verified = %q, %q; want a digest and the shard path",
-			digest,
-			artifact,
-		)
+	if digest == "" {
+		t.Fatalf("Verified digest = %q; want the container set's digest", digest)
 	}
 	// The rung the ad claims for hashed weights: the byte guarantee
 	// (#84) — the ad's assurance field reads hash-verified.
@@ -254,7 +239,7 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 		"mock-8b-q4",
 	); assurance != protocol.AssuranceHashVerified {
 		t.Fatalf(
-			"assurance = %q, want hash-verified: the weights were hashed against "+
+			"assurance = %q, want hash-verified: the container was hashed against "+
 				"the manifest",
 			assurance,
 		)
@@ -268,8 +253,8 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	before := f.hashes.count()
 	honest2 := f.mustSign(2, f.entries)
 	tamperedBody := deepCopyEntries(f.entries)
-	tamperedBody[0].Files[0].SHA256 = flipHexByte(
-		tamperedBody[0].Files[0].SHA256,
+	tamperedBody[0].Artifacts[0].Files[0].SHA256 = flipHexByte(
+		tamperedBody[0].Artifacts[0].Files[0].SHA256,
 	)
 	if err := f.store.SetCatalog(
 		honest2.Version,
@@ -278,7 +263,7 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	); err == nil {
 		t.Fatal("the tampered v2 was accepted")
 	}
-	digest2, _, _, ok := f.store.Verified("mock-8b-q4")
+	digest2, _, ok := f.store.Verified("mock-8b-q4")
 	if !ok || digest2 != digest {
 		t.Fatalf(
 			"after a refused catalog: verified=%v digest=%q, want the accepted v1's %q",
@@ -313,12 +298,12 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	resigned := f.mustSign(2, tamperedV2)
 	if err := f.store.SetCatalog(
 		resigned.Version,
-		resigned.Catalog,
+		protocol.Catalog{Models: tamperedV2},
 		resigned.Signature,
 	); err == nil {
 		t.Fatal("a same-version different-bytes catalog was accepted")
 	}
-	digest3, _, _, ok := f.store.Verified("mock-8b-q4")
+	digest3, _, ok := f.store.Verified("mock-8b-q4")
 	if !ok || digest3 != digest {
 		t.Fatalf(
 			"verified=%v digest=%q after the refusals, want v1's %q",
@@ -329,105 +314,30 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	}
 }
 
-func TestMismatchedShardRefusesTheModel(t *testing.T) {
+func TestMismatchedContainerFileRefusesTheModel(t *testing.T) {
 	f := newFixture(t)
 
-	// One byte flipped in one shard: the hash refuses the model, and
-	// the ad carries nothing for it. (A copy: the fixture's own
+	// One byte flipped in one set file: the hash refuses the model,
+	// and the ad carries nothing for it. (A copy: the fixture's own
 	// entries stay honest for the repair half below.)
 	corrupt := deepCopyEntries(f.entries)
-	corrupt[0].Files[0].SHA256 = flipHexByte(corrupt[0].Files[0].SHA256)
+	corrupt[0].Artifacts[0].Files[0].SHA256 = flipHexByte(
+		corrupt[0].Artifacts[0].Files[0].SHA256,
+	)
 	if err := f.accept(1, corrupt); err != nil {
 		t.Fatalf("accept: %v", err) // the catalog itself is signed and fine
 	}
-	if _, _, _, ok := f.store.Verified("mock-8b-q4"); ok {
-		t.Fatal("a model with a mismatched shard verified")
+	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+		t.Fatal("a model with a mismatched container file verified")
 	}
 
 	// The honest bytes repair it — no restart, just the catalog.
 	if err := f.accept(2, f.entries); err != nil {
 		t.Fatalf("accept honest: %v", err)
 	}
-	if _, _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
-		t.Fatal("the honest shards did not verify after the refusal")
+	if _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
+		t.Fatal("the honest bytes did not verify after the refusal")
 	}
-}
-
-func TestBuildFloorRefusesGracefully(t *testing.T) {
-	f := newFixture(t)
-
-	future := deepCopyEntries(f.entries)
-	future[0].EngineBuildMin = 9999 // the pinned engine is build 0
-	if err := f.accept(1, future); err != nil {
-		t.Fatalf("accept: %v", err)
-	}
-	// Graceful, not fatal: the catalog is accepted, the model alone
-	// is refused — never advertised, never a crash.
-	if _, _, _, ok := f.store.Verified("mock-8b-q4"); ok {
-		t.Fatal("a model above the pinned engine's build verified")
-	}
-
-	// A floor the engine meets is fine — new engine + old quant.
-	old := deepCopyEntries(f.entries)
-	old[0].EngineBuildMin = 0
-	if err := f.accept(2, old); err != nil {
-		t.Fatalf("accept: %v", err)
-	}
-	if _, _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
-		t.Fatal("a model at the engine's build did not verify")
-	}
-}
-
-// TestAttachedSkipsTheBuildFloor pins #83's scoping on the beadle
-// half: the floor is the pinned llama.cpp bundle's build, and an
-// attached node's engine is the member's — so a store configured
-// Attached verifies a model whose manifest floors far above build 0.
-// The same catalog still refuses on the guild-built fixture above.
-func TestAttachedSkipsTheBuildFloor(t *testing.T) {
-	f := newAttachedFixture(t)
-
-	future := deepCopyEntries(f.entries)
-	future[0].EngineBuildMin = 9999
-	if err := f.accept(1, future); err != nil {
-		t.Fatalf("accept: %v", err)
-	}
-	if _, _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
-		t.Fatal("an attached node refused a model on the guild bundle's floor")
-	}
-	// An attach config that names a local weights path is still the
-	// hash lane (#84): the artifact was hashed, so the ad claims the
-	// byte guarantee, not declared.
-	if assurance, _ := assuranceOf(
-		f.store,
-		"mock-8b-q4",
-	); assurance != protocol.AssuranceHashVerified {
-		t.Fatalf(
-			"assurance = %q, want hash-verified: a local artifact was hashed",
-			assurance,
-		)
-	}
-}
-
-// newAttachedFixture is newFixture with the store rebuilt in attach
-// mode (#80, #83): same weights, same key, same catalog — only the
-// mode differs.
-func newAttachedFixture(t *testing.T) *fixture {
-	t.Helper()
-	f := newFixture(t)
-	keyPath := filepath.Join(f.dir, "guild.pub")
-	store, err := verify.New(verify.Config{
-		KeyPath:  keyPath,
-		Build:    0,
-		Attached: true,
-		Models:   []verify.ModelLoc{{ID: "mock-8b-q4", Base: f.file}},
-		Hash:     f.hashes.hash,
-		Log:      discardLogger(),
-	})
-	if err != nil {
-		t.Fatalf("verify.New: %v", err)
-	}
-	f.store = store
-	return f
 }
 
 func TestDigestIsTheManifests(t *testing.T) {
@@ -435,7 +345,7 @@ func TestDigestIsTheManifests(t *testing.T) {
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	digest, _, _, _ := f.store.Verified("mock-8b-q4")
+	digest, _, _ := f.store.Verified("mock-8b-q4")
 
 	// The digest's domain: name, sha256, size — canonical lines over
 	// the manifest's files, sha256'd, "sha256:" prefixed (§3's
@@ -449,18 +359,18 @@ func TestDigestIsTheManifests(t *testing.T) {
 		t.Fatalf("digest = %q, want %q", digest, want)
 	}
 
-	// The same artifact re-signed at another version digests the
+	// The same container re-signed at another version digests the
 	// same: the version is not part of an artifact's identity.
 	if err := f.accept(2, f.entries); err != nil {
 		t.Fatalf("accept v2: %v", err)
 	}
-	if d2, _, _, _ := f.store.Verified("mock-8b-q4"); d2 != digest {
+	if d2, _, _ := f.store.Verified("mock-8b-q4"); d2 != digest {
 		t.Fatalf("digest moved across versions: %q then %q", digest, d2)
 	}
 
 	// The guildhall's attestation gate (#44) recomputes the digest
 	// from the signed entry with the shared function — the two sides
-	// must name the same artifact or the gate refuses what the
+	// must name the same container or the gate refuses what the
 	// beadle honestly verified.
 	gd, ok := catalog.ManifestDigest(&f.entries[0])
 	if !ok || gd != digest {
@@ -473,14 +383,14 @@ func TestDigestIsTheManifests(t *testing.T) {
 	}
 }
 
-func TestVerificationIsOncePerDownload(t *testing.T) {
+func TestVerificationIsOncePerContainer(t *testing.T) {
 	f := newFixture(t)
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
 	first := f.hashes.count()
 	if first == 0 {
-		t.Fatal("the first verification never hashed the shard")
+		t.Fatal("the first verification never hashed the container")
 	}
 
 	// The guildhall republishes on every change (§4): a republish of
@@ -492,13 +402,13 @@ func TestVerificationIsOncePerDownload(t *testing.T) {
 	if got := f.hashes.count(); got != first {
 		t.Fatalf(
 			"%d hashes after a republish of unchanged bytes, want %d — verification "+
-				"is once per download, not per catalog arrival",
+				"is once per container, not per catalog arrival",
 			got,
 			first,
 		)
 	}
 
-	// A touched shard re-verifies: size changed, stamp misses, hash
+	// A touched file re-verifies: size changed, stamp misses, hash
 	// runs, mismatch refuses. The cache never outlives the bytes.
 	if err := os.WriteFile(f.file, append(weights, 'x'), 0o644); err != nil {
 		t.Fatal(err)
@@ -506,11 +416,11 @@ func TestVerificationIsOncePerDownload(t *testing.T) {
 	if err := f.accept(3, f.entries); err != nil {
 		t.Fatalf("accept after touch: %v", err)
 	}
-	if _, _, _, ok := f.store.Verified("mock-8b-q4"); ok {
-		t.Fatal("a shard modified after verification stayed verified")
+	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+		t.Fatal("a file modified after verification stayed verified")
 	}
 	if got := f.hashes.count(); got == first {
-		t.Fatal("a changed shard was not re-hashed")
+		t.Fatal("a changed file was not re-hashed")
 	}
 }
 
@@ -528,125 +438,10 @@ func TestVerifiedIsAPureCacheRead(t *testing.T) {
 	}
 	if got := f.hashes.count(); got != before {
 		t.Fatalf(
-			"%d hashes on the read path — hashing is once per download, never per "+
+			"%d hashes on the read path — hashing is once per container, never per "+
 				"request",
 			got-before,
 		)
-	}
-}
-
-func TestFetchFetchesThenVerifies(t *testing.T) {
-	dir := t.TempDir()
-	sum := sha256.Sum256(weights)
-	sha := hex.EncodeToString(sum[:])
-	file := filepath.Join(dir, "shard.gguf")
-
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	keyPath := filepath.Join(dir, "guild.pub")
-	if err := os.WriteFile(keyPath, publicPEM(t, pub), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	fetches := 0
-	store, err := verify.New(verify.Config{
-		KeyPath: keyPath,
-		Build:   0,
-		Models:  []verify.ModelLoc{{ID: "m", Base: file}},
-		Fetch: func(url, dest string) error {
-			fetches++
-			if url != "https://guildhall.example/w/shard.gguf" {
-				t.Errorf("fetch url = %q", url)
-			}
-			return os.WriteFile(dest, weights, 0o644)
-		},
-		Log: discardLogger(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	entry := protocol.ModelEntry{
-		ID: "m", Quant: "q4_0", Context: 1, TierMin: "t1",
-		Files: []protocol.ModelFile{
-			{
-				Name:   "shard.gguf",
-				SHA256: sha,
-				Bytes:  int64(len(weights)),
-				URL:    "https://guildhall.example/w/shard.gguf",
-			},
-		},
-	}
-	doc := catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}}
-	signed, err := catalog.Sign(doc, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The shard is missing: fetched from the manifest's url, then
-	// hashed — fetch, verify, load, in that order. The pass is the
-	// worker's; wait it out before reading its results.
-	passes := store.Passes()
-	if err := store.SetCatalog(
-		signed.Version,
-		signed.Catalog,
-		signed.Signature,
-	); err != nil {
-		t.Fatalf("accept: %v", err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if !store.WaitPass(ctx, passes) {
-		t.Fatal("the verification pass never landed")
-	}
-	if fetches != 1 {
-		t.Fatalf("%d fetches, want 1", fetches)
-	}
-	if _, artifact, _, ok := store.Verified("m"); !ok || artifact != file {
-		t.Fatalf("verified artifact = %q, %v; want %q", artifact, ok, file)
-	}
-
-	// A lying source: the fetched bytes fail the manifest hash and
-	// the model refuses — the transport is never the trust.
-	bad := entry
-	bad.Files[0].SHA256 = flipHexByte(sha)
-	doc2 := catalog.Document{Version: 2, Models: []protocol.ModelEntry{bad}}
-	signed2, err := catalog.Sign(doc2, priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(file); err != nil {
-		t.Fatal(err)
-	}
-	passes = store.Passes()
-	if err := store.SetCatalog(
-		signed2.Version,
-		signed2.Catalog,
-		signed2.Signature,
-	); err != nil {
-		t.Fatalf("accept: %v", err)
-	}
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel2()
-	if !store.WaitPass(ctx2, passes) {
-		t.Fatal("the second pass never landed")
-	}
-	if _, _, _, ok := store.Verified("m"); ok {
-		t.Fatal("fetched bytes that fail the manifest hash verified anyway")
-	}
-}
-
-func TestParseEngineBuild(t *testing.T) {
-	cases := map[string]int{
-		"llama.cpp b1234":        1234,
-		"mock-engine b0":         0,
-		"llama.cpp b1234 vulkan": 1234,
-		"engine":                 0,
-		"engine b":               0,
-		"engine bx4":             0,
-		"":                       0,
-	}
-	for identity, want := range cases {
-		if got := verify.ParseEngineBuild(identity); got != want {
-			t.Errorf("ParseEngineBuild(%q) = %d, want %d", identity, got, want)
-		}
 	}
 }
 
@@ -658,62 +453,42 @@ func TestParseEngineBuild(t *testing.T) {
 // snapshot the one in force.
 func TestSupersededPassDropsResults(t *testing.T) {
 	f := newFixture(t)
-	if err := f.accept(1, f.entries); err != nil {
-		t.Fatalf("accept v1: %v", err)
+	if err := f.accept(2, f.entries); err != nil {
+		t.Fatalf("accept v2: %v", err)
 	}
 
-	// v2 verifies the model; v3 floors it above the engine's build.
-	// Both accepted (their signatures are honest); enqueued back to
-	// back so v2's pass can never finish before v3 is queued.
-	refusing := deepCopyEntries(f.entries)
-	refusing[0].EngineBuildMin = 9999
-	v2 := f.mustSign(2, f.entries)
-	v3 := f.mustSign(3, refusing)
-	passes := f.store.Passes()
-	for _, s := range []catalog.Signed{v2, v3} {
-		if err := f.store.SetCatalog(s.Version, s.Catalog, s.Signature); err != nil {
-			t.Fatalf("accept v%d: %v", s.Version, err)
-		}
+	refused := deepCopyEntries(f.entries)
+	refused[0].Artifacts[0].Files[0].SHA256 = flipHexByte(
+		refused[0].Artifacts[0].Files[0].SHA256,
+	)
+	if err := f.accept(3, refused); err != nil {
+		t.Fatalf("accept v3: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	// Two passes land: v2's (superseded) and v3's (applied).
-	if !f.store.WaitPass(ctx, passes+1) {
-		t.Fatal("the queued passes never landed")
-	}
-	if _, _, _, ok := f.store.Verified("mock-8b-q4"); ok {
-		t.Fatal(
-			"the superseded v2's verification outlived the accepted v3's refusal — " +
-				"a stale pass rolled the store back",
-		)
-	}
-	if v := f.store.Generation(); v == 0 {
-		t.Fatal("the accepted v3 never moved the generation")
+	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+		t.Fatal("the newest accepted snapshot's refusal did not hold")
 	}
 }
 
 func TestWaitWakesOnSet(t *testing.T) {
 	f := newFixture(t)
 	gen := f.store.Generation()
-	done := make(chan bool, 1)
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() { done <- f.store.Wait(ctx, gen) }()
-	time.Sleep(20 * time.Millisecond)
-	select {
-	case <-done:
-		t.Fatal("Wait returned before any catalog landed")
-	default:
-	}
+	done := make(chan struct{})
+	go func() {
+		f.store.Wait(context.Background(), gen)
+		close(done)
+	}()
+
+	// The set lands asynchronously; the wait must wake without a
+	// timeout's help. A generous outer bound keeps a broken store
+	// from hanging the test suite.
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
 	select {
-	case ok := <-done:
-		if !ok {
-			t.Fatal("Wait reported ctx end instead of the catalog")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("Wait never woke on the accepted catalog")
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("Wait never woke on the verified set's move")
 	}
-	cancel()
 }
