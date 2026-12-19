@@ -1,0 +1,105 @@
+package main
+
+// The guildhall's public-front wiring (issue #115): which routes the
+// foyer mounts, where the proxy prefix comes from, and the boot
+// line's word for it. The pages themselves live in internal/foyer;
+// this file is the seam between the flags and them.
+
+import (
+	"log/slog"
+	"net/http"
+	"net/url"
+	"path"
+
+	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/foyer"
+	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/release"
+)
+
+// foyerSurfaceOf builds the public front's dependencies (#115)
+// from the boot state: the hub (links and the live pulse), the
+// catalog (the served ids), the link base (the stamped origin),
+// and two booleans saying which member routes this guildhall
+// actually mounts — the front door must not point at a page that
+// answers 404.
+func foyerSurfaceOf(
+	h *hub.Hub,
+	cat *catalog.Service,
+	base, name string,
+	keys *memberkey.File,
+	rel *release.Channel,
+) *foyer.Surface {
+	return &foyer.Surface{
+		Hub:       h,
+		Catalog:   cat,
+		Origin:    base,
+		Name:      name,
+		Keys:      keys != nil,
+		Installer: rel != nil,
+	}
+}
+
+// mountFoyerSurface registers #115's public routes on the guildhall's
+// mux: the front door at GET /{$} (exact root only — wrong API paths
+// keep their own answers), the link-confirm page at GET
+// /link/{code}, and the approve POST wrapped so a browser gets the
+// HTML outcome while every other client keeps the hub's plain-text
+// answer. When the link base carries a reverse-proxy path prefix,
+// the same three routes mount under it too: the URL link.pending
+// prints is then the URL that renders, through the proxy unchanged.
+func mountFoyerSurface(
+	mux *http.ServeMux,
+	f *foyer.Surface,
+	prefix string,
+) {
+	mux.Handle("GET /{$}", f.FrontHandler())
+	mux.Handle("GET /link/{code}", f.LinkPageHandler())
+	mux.Handle("POST /link/{code}/approve", f.ApproveHandler())
+	if prefix == "" {
+		return
+	}
+	mux.Handle("GET "+prefix+"/{$}", f.FrontHandler())
+	mux.Handle("GET "+prefix+"/link/{code}", f.LinkPageHandler())
+	mux.Handle("POST "+prefix+"/link/{code}/approve",
+		f.ApproveHandler())
+}
+
+// linkMountPrefix derives the reverse-proxy path prefix the public
+// pages mount under from the link base's own path: -link-base
+// https://host/guildhall mounts them at /guildhall/… as well, so a
+// prefix-keeping proxy needs no rewrite rules. Anything that is not
+// a clean URL path (a parse failure, dot segments) mounts nothing
+// and says so — a mis-derived prefix would strand the pages behind
+// routes that do not exist.
+func linkMountPrefix(base string, log *slog.Logger) string {
+	u, err := url.Parse(base)
+	if err != nil {
+		log.Warn("guildhall: the link base is not a URL — the "+
+			"public pages mount at the host root only",
+			"base", base)
+		return ""
+	}
+	prefix := path.Clean("/" + u.Path)
+	if prefix == "/" {
+		return ""
+	}
+	// Dot segments never reach here as dots: Clean resolves them
+	// (and ServeMux cleans a raw request path the same way, so a
+	// proxy forwarding one literally still lands on the page).
+	return prefix
+}
+
+// foyerNote is the boot line's public-front segment (#115): the
+// two pages and their mount shape. A prefix (the link base carried
+// a reverse-proxy path) is named, because that is the deployment
+// fact an operator checks a proxy config against.
+func foyerNote(prefix string) string {
+	if prefix == "" {
+		return "; front door at GET / and link confirm at GET " +
+			"/link/<code> (public)"
+	}
+	return "; front door at GET " + prefix + "/ and link confirm at " +
+		"GET " + prefix + "/link/<code> (public, root too)"
+}
