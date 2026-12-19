@@ -495,10 +495,17 @@ upgraded guildhall refuses its advertisement until the beadle
 updates. Both ends must run this code for an attached node to
 advertise at all.
 
-An attach config that names a local weights path verifies that
-artifact like guild-built mode does: the guild's bytes, the
-member's engine. The installer never writes that shape, and it
-refuses one in a kept block.
+An attach config can name a model's weights. The `container` field
+is the catalog artifact set the engine loads: `safetensors`, `rad`,
+or `gguf` (#89). The `path` field is the directory that set lies in;
+an HF snapshot directory is the common case. The beadle hashes every
+file the signed set names inside that directory, in place. Nothing
+is fetched: the engine already holds the weights, and a download
+would vouch for bytes the engine never loaded. A missing file
+refuses the model. A clean hash advertises `hash-verified` with the
+set's manifest digest (the ladder's hash rung, #79) instead of
+`declared`. The guild's bytes, the member's engine. The installer
+never writes this shape, and it refuses one in a kept block.
 
 Plain installers refuse the crossing in both directions. A bundle
 install over an attach config is refused, and an attach install

@@ -346,18 +346,53 @@ type Catalog struct {
 	Models []ModelEntry `json:"models"`
 }
 
+// Container formats an ArtifactSet may name (§4). GGUF is the
+// single-file container llama.cpp loads. Rad is the Radiance
+// swap-on-demand engine's container — also one file per model.
+// Safetensors is vLLM's weights format: an index plus the shards it
+// names, hashed as one set because the engine loads them as one
+// set (#89 — the attached-node containers the ladder's hash rung
+// can reach).
+const (
+	ContainerGGUF        = "gguf"
+	ContainerRad         = "rad"
+	ContainerSafetensors = "safetensors"
+)
+
 // ModelEntry is one catalog model. TierMin is a performance class
 // (VRAM band + expected tok/s band), not a vendor name.
 // EngineBuildMin is the llama.cpp build that first supports this
 // architecture and quant; see §4 for both compatibility rules.
+// Artifacts carries the attached-node containers (#89): the same
+// model identity as Files, in the formats the members' own engines
+// load — an entry is identity-level, one id naming every container
+// the guild stands behind for that model. Absent on an entry that
+// blesses the guild-built container only.
 type ModelEntry struct {
-	ID             string      `json:"id"`
-	Quant          string      `json:"quant"`
-	Context        int         `json:"context"`
-	Price          Price       `json:"price"`
-	TierMin        string      `json:"tier_min"`
-	EngineBuildMin int         `json:"engine_build_min"`
-	Files          []ModelFile `json:"files"`
+	ID             string        `json:"id"`
+	Quant          string        `json:"quant"`
+	Context        int           `json:"context"`
+	Price          Price         `json:"price"`
+	TierMin        string        `json:"tier_min"`
+	EngineBuildMin int           `json:"engine_build_min"`
+	Files          []ModelFile   `json:"files"`
+	Artifacts      []ArtifactSet `json:"artifacts,omitempty"`
+}
+
+// ArtifactSet is one attached-node container's manifest (#89): the
+// format, and the content-addressed files that make the artifact up
+// — one container file for gguf and rad, the index plus its shards
+// for safetensors. The set is the hash rung's contract for an
+// attached engine: a member declares which container their engine
+// loads and where it lies on disk, and the beadle hashes the set in
+// place against these lines. Set files carry no URL obligation —
+// the beadle never fetches an attached set (the engine already
+// holds the weights, and fetched bytes would vouch for weights the
+// engine never loaded); the canonical source is the member's
+// declaration, not the guild's transport.
+type ArtifactSet struct {
+	Format string      `json:"format"`
+	Files  []ModelFile `json:"files"`
 }
 
 // Price is the manifest's price in integer groats per thousand

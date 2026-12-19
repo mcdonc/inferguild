@@ -34,6 +34,89 @@ func fixtureDoc(version int) catalog.Document {
 	}
 }
 
+// badSet is one artifact set of the named format carrying one
+// well-formed file — the seed the Validate table's mutations bend.
+// The url is empty on purpose: an attached set is hashed where it
+// lies, never fetched, so a set line owes no transport.
+func badSet(format string) []protocol.ArtifactSet {
+	return []protocol.ArtifactSet{{
+		Format: format,
+		Files: []protocol.ModelFile{{
+			Name:   "model.safetensors",
+			SHA256: strings.Repeat("ab", 32),
+			Bytes:  2048,
+		}},
+	}}
+}
+
+// writeTemp parks b in a temp file and returns the path.
+func writeTemp(t *testing.T, b []byte) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// TestAttachedContainers pins the identity-level entries (#89): a
+// model entry carries the attached containers — a safetensors index
+// plus its shards, a .rad container, a second GGUF — url-less,
+// one set per format, and the signature covers every set's bytes.
+func TestAttachedContainers(t *testing.T) {
+	doc := fixtureDoc(1)
+	doc.Models[0].Artifacts = []protocol.ArtifactSet{
+		{
+			Format: "safetensors",
+			Files: []protocol.ModelFile{
+				{Name: "model.safetensors.index.json", SHA256: strings.Repeat("11", 32), Bytes: 1024},
+				{Name: "model-00001-of-00002.safetensors", SHA256: strings.Repeat("22", 32), Bytes: 4 << 30},
+				{Name: "model-00002-of-00002.safetensors", SHA256: strings.Repeat("33", 32), Bytes: 3 << 30},
+			},
+		},
+		{Format: "rad", Files: []protocol.ModelFile{
+			{Name: "mock-8b-q4.rad", SHA256: strings.Repeat("44", 32), Bytes: 5 << 30},
+		}},
+		{Format: "gguf", Files: []protocol.ModelFile{
+			{Name: "mock-8b-q4-q8.gguf", SHA256: strings.Repeat("55", 32), Bytes: 9 << 30},
+		}},
+	}
+	if err := catalog.Validate(doc); err != nil {
+		t.Fatalf("the identity-level entry does not validate: %v", err)
+	}
+
+	// The round trip: what the guildhall signs, a node verifies —
+	// every container's hashes travel inside the signature.
+	_, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := catalog.Sign(doc, priv)
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(priv.Public().(ed25519.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := catalog.LoadPublicKey(writeTemp(t, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Catalog.Models[0].ID != "mock-8b-q4" || len(s.Catalog.Models[0].Artifacts) != 3 {
+		t.Fatalf("the signed catalog lost the attached containers: %+v", s.Catalog.Models[0])
+	}
+	tampered := s.Catalog.Models[0].Artifacts[1].Files[0].SHA256
+	s.Catalog.Models[0].Artifacts[1].Files[0].SHA256 = strings.Repeat("ff", 32)
+	if err := catalog.Verify(s, pub); err == nil {
+		t.Fatal("a tampered .rad hash verified — the signature does not cover the attached containers")
+	}
+	s.Catalog.Models[0].Artifacts[1].Files[0].SHA256 = tampered
+	if err := catalog.Verify(s, pub); err != nil {
+		t.Fatalf("the untampered catalog does not verify: %v", err)
+	}
+}
+
 // genKey mints an in-memory key pair.
 func genKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
@@ -161,11 +244,51 @@ func TestValidate(t *testing.T) {
 		{"unknown tier", func(d *catalog.Document) { d.Models[0].TierMin = "t6" }, "performance class"},
 		{"negative build floor", func(d *catalog.Document) { d.Models[0].EngineBuildMin = -1 }, "engine_build_min"},
 		{"no files", func(d *catalog.Document) { d.Models[0].Files = nil }, "no files"},
-		{"empty file name", func(d *catalog.Document) { d.Models[0].Files[0].Name = "" }, "empty name"},
+		{"empty file name", func(d *catalog.Document) { d.Models[0].Files[0].Name = "" }, "empty file name"},
 		{"short file hash", func(d *catalog.Document) { d.Models[0].Files[0].SHA256 = "9f2c" }, "64 hex"},
 		{"non-hex file hash", func(d *catalog.Document) { d.Models[0].Files[0].SHA256 = strings.Repeat("zz", 32) }, "64 hex"},
 		{"zero file bytes", func(d *catalog.Document) { d.Models[0].Files[0].Bytes = 0 }, "a size"},
 		{"empty file url", func(d *catalog.Document) { d.Models[0].Files[0].URL = "" }, "no url"},
+		{"unknown artifact format", func(d *catalog.Document) {
+			d.Models[0].Artifacts = badSet("onnx")
+		}, "gguf, rad, and safetensors"},
+		{"duplicate artifact format", func(d *catalog.Document) {
+			d.Models[0].Artifacts = append(badSet("gguf"), badSet("gguf")...)
+		}, "two gguf artifact sets"},
+		{"gguf set with two files", func(d *catalog.Document) {
+			s := badSet("gguf")
+			s[0].Files = append(s[0].Files, s[0].Files[0])
+			d.Models[0].Artifacts = s
+		}, "a container is one file"},
+		{"rad set with two files", func(d *catalog.Document) {
+			s := badSet("rad")
+			s[0].Files = append(s[0].Files, s[0].Files[0])
+			d.Models[0].Artifacts = s
+		}, "a container is one file"},
+		{"empty safetensors set", func(d *catalog.Document) {
+			s := badSet("safetensors")
+			s[0].Files = nil
+			d.Models[0].Artifacts = s
+		}, "no files in its safetensors set"},
+		{"artifact file empty name", func(d *catalog.Document) {
+			s := badSet("safetensors")
+			s[0].Files[0].Name = ""
+			d.Models[0].Artifacts = s
+		}, "empty file name"},
+		{"file name with separator", func(d *catalog.Document) {
+			d.Models[0].Files[0].Name = "../escape.gguf"
+			d.Models[0].Files[0].SHA256 = strings.Repeat("9f2c", 16)
+		}, "path or record separator"},
+		{"artifact file short hash", func(d *catalog.Document) {
+			s := badSet("safetensors")
+			s[0].Files[0].SHA256 = "9f2c"
+			d.Models[0].Artifacts = s
+		}, "64 hex"},
+		{"artifact file zero bytes", func(d *catalog.Document) {
+			s := badSet("safetensors")
+			s[0].Files[0].Bytes = 0
+			d.Models[0].Artifacts = s
+		}, "a size"},
 	}
 	for _, c := range cases {
 		d := fixtureDoc(1)

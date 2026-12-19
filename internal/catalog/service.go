@@ -162,10 +162,13 @@ func (s *Service) Entries() []protocol.ModelEntry {
 // is recomputed from the signed entry's files at call time — a live
 // read, so a republished catalog re-answers the gate for new
 // dispatches without a reconnect, the same liveness Pricing has.
-// False when the catalog has no entry for the model, or the entry
-// has no files (an entry the beadle could never have hashed): a
-// digest naming bytes the guild never signed is exactly the claim
-// this gate refuses to route.
+// The entry's containers (#89) are candidates too: an attached
+// node hashes the artifact set its engine loads, so its ad names
+// that set's digest — the same bytes the guild signed, in the
+// container the member's engine holds. False when the catalog has
+// no entry for the model, or no set in it has files (an entry the
+// beadle could never have hashed): a digest naming bytes the guild
+// never signed is exactly the claim this gate refuses to route.
 func (s *Service) Advertised(model, digest string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -173,8 +176,16 @@ func (s *Service) Advertised(model, digest string) bool {
 		if s.cur.Catalog.Models[i].ID != model {
 			continue
 		}
-		d, ok := ManifestDigest(&s.cur.Catalog.Models[i])
-		return ok && strings.EqualFold(d, digest)
+		e := &s.cur.Catalog.Models[i]
+		if d, ok := ManifestDigest(e); ok && strings.EqualFold(d, digest) {
+			return true
+		}
+		for k := range e.Artifacts {
+			if d, ok := FilesDigest(e.Artifacts[k].Files); ok && strings.EqualFold(d, digest) {
+				return true
+			}
+		}
+		return false
 	}
 	return false
 }
@@ -226,13 +237,28 @@ func (s *Service) Floor(model string) (float64, bool) {
 // entry with no files — there is no artifact to name. The beadle
 // computes the same digest over the same files at verify time, so
 // the guildhall's recomputation here is the check: a digest that
-// does not match names bytes the guild never signed.
+// does not match names bytes the guild never signed. An attached
+// node advertising an artifact set (#89) computes the set's digest
+// with FilesDigest; Advertised matches either against the signed
+// entry.
 func ManifestDigest(m *protocol.ModelEntry) (string, bool) {
-	if m == nil || len(m.Files) == 0 {
+	if m == nil {
+		return "", false
+	}
+	return FilesDigest(m.Files)
+}
+
+// FilesDigest is ManifestDigest's body over any file list: the
+// top-level files set and every artifact set's files share the one
+// canonical domain — name, hash, size per line, manifest order —
+// so a digest names exactly one byte sequence however the entry
+// grouped its containers.
+func FilesDigest(files []protocol.ModelFile) (string, bool) {
+	if len(files) == 0 {
 		return "", false
 	}
 	var lines strings.Builder
-	for _, f := range m.Files {
+	for _, f := range files {
 		fmt.Fprintf(&lines, "%s\x00%s\x00%d\n", f.Name, strings.ToLower(f.SHA256), f.Bytes)
 	}
 	sum := sha256.Sum256([]byte(lines.String()))
