@@ -93,14 +93,20 @@ let
   # The beadle's -guildhall flag wants the /node websocket URL; the
   # option carries the guildhall's base URL (the same base `beadle
   # status -guildhall` takes). https upgrades to wss, like the
-  # install script stamps it.
+  # install script stamps it. A base with a path — a reverse-proxy
+  # prefix such as https://host/guildhall — keeps the path: the hall
+  # serves /node under the prefix, so the socket URL is the prefix
+  # plus /node, never a bare /node at the host.
   nodeUrl =
     let
       base = lib.removeSuffix "/" cfg.guildhallUrl;
-      scheme = if lib.hasPrefix "https://" base then "wss" else "ws";
-      host = lib.removePrefix "https://" (lib.removePrefix "http://" base);
+      scheme = if lib.hasPrefix "https://" base || lib.hasPrefix "wss://" base then "wss" else "ws";
+      rest = lib.removePrefix "wss://" (lib.removePrefix "ws://"
+        (lib.removePrefix "https://" (lib.removePrefix "http://" base)));
+      hostPath = lib.splitString "/" rest;
+      prefix = lib.concatMapStrings (p: "/" + p) (builtins.tail hostPath);
     in
-    "${scheme}://${host}/node";
+    "${scheme}://${builtins.head hostPath}${prefix}/node";
 
   # The models dir lives inside the state dir by default; an
   # override outside it needs its own writable path (systemd
