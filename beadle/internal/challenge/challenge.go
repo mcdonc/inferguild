@@ -217,10 +217,19 @@ func (r *Runner) runProbe(ctx context.Context, baseURL, model string, p *protoco
 // controlled bytes, and a frame past the hub's read limit fails the
 // connection (review #97: the error path is as exposed as the
 // capture path). An oversized outcome becomes one honest error
-// line; the usage rides along, and the set still answers.
+// line; the usage rides along, and the set still answers. A marshal
+// error ships nothing unchecked — the same honesty at a branch no
+// current field type can reach.
 func (r *Runner) budgeted(res protocol.ProbeResult) protocol.ProbeResult {
 	b, err := json.Marshal(res)
-	if err != nil || len(b) <= maxProbeCapture {
+	if err != nil {
+		return protocol.ProbeResult{
+			Probe:       res.Probe,
+			UsageReport: res.UsageReport,
+			Error:       "marshal probe outcome: " + err.Error(),
+		}
+	}
+	if len(b) <= maxProbeCapture {
 		return res
 	}
 	return protocol.ProbeResult{

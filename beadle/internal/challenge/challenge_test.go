@@ -430,14 +430,18 @@ func TestOversizedCaptureFailsItsProbe(t *testing.T) {
 	}
 }
 
-// TestOversizedErrorMessageFailsItsProbe pins the budget's other
+// TestOversizedErrorMessageFailsItsProbe pins the budget's error
 // path (review #97, delta round): an engine that answers 200 with a
 // body-sized error object rides the same check — the probe fails
-// with a short honest line, never a megabyte of engine's words.
+// with the budget line, never a megabyte of engine's words. The
+// filler sits under the response read cap but over the per-probe
+// budget: past the read cap the body truncates to a decode error
+// and the budget would never run — the vacuous shape the round-3
+// review caught.
 func TestOversizedErrorMessageFailsItsProbe(t *testing.T) {
 	h := startHarness(t, nil)
 
-	big := strings.Repeat("engine error filler — ", 48*1024) // ~1 MB
+	big := strings.Repeat("engine error filler — ", 3200) // ~72 KiB: under maxCapture, past maxProbeCapture
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
@@ -457,8 +461,8 @@ func TestOversizedErrorMessageFailsItsProbe(t *testing.T) {
 	if res.Probes[0].Error == "" {
 		t.Fatal("the oversized error outcome should fail its probe")
 	}
-	if strings.Contains(res.Probes[0].Error, "filler") {
-		t.Fatalf("the engine's words must not ride the failure line: %q", res.Probes[0].Error)
+	if !strings.HasPrefix(res.Probes[0].Error, "probe outcome is ") {
+		t.Fatalf("the failure must be the budget line, got %q", res.Probes[0].Error)
 	}
 	if len(res.Probes[0].Error) > 200 {
 		t.Fatalf("the failure line is not short: %d bytes", len(res.Probes[0].Error))
