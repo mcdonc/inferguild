@@ -560,10 +560,3 @@ func TestVerifierConfigIsMapAware(t *testing.T) {
 		}
 	}
 }
-
-// wantAttach is the expected attach flag for the flag table's
-// configs: the two url shapes are attach mode, the command shape is
-// not.
-func wantAttach(body string) bool {
-	return strings.Contains(body, `"url"`)
-}

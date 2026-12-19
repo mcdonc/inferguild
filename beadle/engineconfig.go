@@ -273,9 +273,9 @@ func (f engineFile) validateLocalFirst(path string) error {
 // of attach mode answers for the whole daemon: engine_build_min
 // floors guild-built nodes only (#83), and the never-fetch rule
 // covers every attached shape (#89) — a shared url and a per-model
-// url map alike. runDaemon and the tests build the store through
-// this one constructor, so the wiring the tests pin is the wiring
-// production runs.
+// url map alike. runDaemon and the wiring test build the store
+// through this one constructor, so the wiring the test pins is the
+// wiring production runs.
 func verifierConfig(f engineFile, keyPath string, log *slog.Logger) verify.Config {
 	return verify.Config{
 		KeyPath:  keyPath,

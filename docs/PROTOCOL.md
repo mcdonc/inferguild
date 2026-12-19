@@ -260,8 +260,8 @@ rung (#79's ladder). The beadle hashes every file the signed set
 names in place. It advertises `hash-verified` with that set's
 digest, and the digest shares `files`' canonical domain, so the
 guildhall's digest gate matches either. A gguf or rad set is one
-file; a safetensors set is at least one file, the index plus its
-shards the usual shape. Set files carry no `url`.
+file. A safetensors set is at least one file, usually the index
+plus its shards. Set files carry no `url`.
 An attached node never fetches. The engine already holds the
 weights, and downloaded bytes would vouch for weights the engine
 never loaded. A container set is one format's manifest. Two sets in
