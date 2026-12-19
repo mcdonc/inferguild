@@ -31,9 +31,8 @@ func newFakeCatalog(v int) *fakeCatalog {
 		sig:     "ed25519:test-sig",
 		cat: protocol.Catalog{Models: []protocol.ModelEntry{{
 			ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
-			Price:          protocol.Price{InPer1k: 1, OutPer1k: 2},
-			TierMin:        "t1",
-			EngineBuildMin: 0,
+			Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			TierMin: "t1",
 			Files: []protocol.ModelFile{
 				{
 					Name:   "mock-8b-q4.gguf",

@@ -32,24 +32,20 @@ const (
 
 // ModelEntry is one catalog model. TierMin is a performance class
 // (VRAM band + expected tok/s band), not a vendor name.
-// EngineBuildMin is the llama.cpp build that first supports this
-// architecture and quant; see §4 for both compatibility rules.
 // Artifacts carries the attached-node containers (#89): the same
 // model identity as Files, in the formats the members' own engines
 // load — an entry is identity-level, one id naming every container
-// the guild stands behind for that model. Absent on an entry that
-// blesses the guild-built container only.
+// the guild stands behind for that model.
 type ModelEntry struct {
-	ID             string         `json:"id"`
-	Quant          string         `json:"quant"`
-	Context        int            `json:"context"`
-	Price          Price          `json:"price"`
-	TierMin        string         `json:"tier_min"`
-	EngineBuildMin int            `json:"engine_build_min"`
-	Files          []ModelFile    `json:"files"`
-	Artifacts      []ArtifactSet  `json:"artifacts,omitempty"`
-	Rates          *EntryRates    `json:"rates,omitempty"`
-	Challenge      *ChallengeSpec `json:"challenge,omitempty"`
+	ID        string         `json:"id"`
+	Quant     string         `json:"quant"`
+	Context   int            `json:"context"`
+	Price     Price          `json:"price"`
+	TierMin   string         `json:"tier_min"`
+	Files     []ModelFile    `json:"files"`
+	Artifacts []ArtifactSet  `json:"artifacts,omitempty"`
+	Rates     *EntryRates    `json:"rates,omitempty"`
+	Challenge *ChallengeSpec `json:"challenge,omitempty"`
 }
 
 // EntryRates is the per-rung pricing (#92): what a slot bills at

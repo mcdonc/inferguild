@@ -19,7 +19,7 @@
 // issue; here the signature is minted and round-trip-verified in
 // tests.
 //
-// Curation anchors: engine_build_min is the pinned llama.cpp
+// Curation anchors:
 // build number engines/version.json records (#19 — the same file
 // the beadle's bundle discipline pins), and tier_min draws from
 // the tier table below.
@@ -170,14 +170,6 @@ func Validate(d Document) error {
 					"t1–t5",
 				m.ID,
 				m.TierMin,
-			)
-		}
-		if m.EngineBuildMin < 0 {
-			return fmt.Errorf(
-				"catalog: model %q has engine_build_min %d — a build floor is never "+
-					"negative",
-				m.ID,
-				m.EngineBuildMin,
 			)
 		}
 		if err := validateFiles(m); err != nil {

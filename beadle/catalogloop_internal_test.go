@@ -97,17 +97,6 @@ func (c staticHubCatalog) Advertised(model, digest string) bool {
 	return false
 }
 
-// BuildMin answers the build-floor gate (#46): the entry's
-// engine_build_min, from the same signed snapshot.
-func (c staticHubCatalog) BuildMin(model string) (int, bool) {
-	for i := range c.signed.Catalog.Models {
-		if c.signed.Catalog.Models[i].ID == model {
-			return c.signed.Catalog.Models[i].EngineBuildMin, true
-		}
-	}
-	return 0, false
-}
-
 // Floor answers the admission gate's seam (#62): the entry's
 // tier's TokSMin, from the same signed snapshot.
 func (c staticHubCatalog) Floor(model string) (float64, bool) {

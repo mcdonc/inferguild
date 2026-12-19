@@ -517,8 +517,6 @@ func TestVerifierConfigWiring(t *testing.T) {
 	sha := hex.EncodeToString(sum[:])
 	entry := protocol.ModelEntry{
 		ID: "m", Quant: "q4_0", Context: 8192, TierMin: "t1",
-		// the guild bundle's floor; an attached store skips it (#83)
-		EngineBuildMin: 9999,
 		Files: []protocol.ModelFile{{
 			Name: "model.gguf", SHA256: sha, Bytes: int64(len(weights)),
 			URL: "https://guildhall.example/w/model.gguf",
