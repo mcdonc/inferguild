@@ -100,7 +100,11 @@ type Document struct {
 // unique, prices are non-negative integer groats, the tier is one
 // of the table's classes, and every model is content-addressed —
 // at least one file with a 64-hex sha256, a size, and a source.
-// The point is the same as identity's file loader: a bad catalog
+// The attached containers (#89) carry their own invariants: a
+// known format, one set per format, a file count the format can
+// hold (a container is one file; a safetensors index plus its
+// shards is a set), and the same per-file hashing contract. The
+// point is the same as identity's file loader: a bad catalog
 // fails at startup, loudly, not at the first node that trusts it.
 func Validate(d Document) error {
 	if d.Version < 1 {
@@ -134,6 +138,46 @@ func Validate(d Document) error {
 		if err := validateFiles(m); err != nil {
 			return err
 		}
+		if err := validateArtifacts(m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateArtifacts checks one manifest's attached containers
+// (#89): each names a known format, no format appears twice, and
+// the file count is one the format can hold — a GGUF container is
+// one file, a .rad container is one file, and a safetensors set is
+// the index plus at least one shard (or a single bare
+// model.safetensors, which is its own set). Per-file rules are
+// files[]'s, minus the URL: an attached set is hashed where it
+// lies, never fetched, so the guild records no transport promise
+// it does not keep.
+func validateArtifacts(m *protocol.ModelEntry) error {
+	formats := make(map[string]bool, len(m.Artifacts))
+	for k := range m.Artifacts {
+		a := &m.Artifacts[k]
+		switch a.Format {
+		case protocol.ContainerGGUF, protocol.ContainerRad, protocol.ContainerSafetensors:
+			if formats[a.Format] {
+				return fmt.Errorf("catalog: model %q carries two %s artifact sets — one set per format, or the hash rung's verdict is ambiguous", m.ID, a.Format)
+			}
+			formats[a.Format] = true
+		default:
+			return fmt.Errorf("catalog: model %q names artifact format %q — the containers the guild stands behind are gguf, rad, and safetensors", m.ID, a.Format)
+		}
+		if a.Format != protocol.ContainerSafetensors && len(a.Files) != 1 {
+			return fmt.Errorf("catalog: model %q carries %d files in its %s set — a container is one file", m.ID, len(a.Files), a.Format)
+		}
+		if a.Format == protocol.ContainerSafetensors && len(a.Files) == 0 {
+			return fmt.Errorf("catalog: model %q carries no files in its safetensors set — a manifest is content-addressed or it is nothing", m.ID)
+		}
+		for j := range a.Files {
+			if err := validateFile(m.ID, j, &a.Files[j], false); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -145,19 +189,29 @@ func validateFiles(m *protocol.ModelEntry) error {
 		return fmt.Errorf("catalog: model %q has no files — a manifest is content-addressed or it is nothing", m.ID)
 	}
 	for j := range m.Files {
-		f := &m.Files[j]
-		if f.Name == "" {
-			return fmt.Errorf("catalog: model %q file %d has an empty name", m.ID, j)
+		if err := validateFile(m.ID, j, &m.Files[j], true); err != nil {
+			return err
 		}
-		if !IsSha256Hex(f.SHA256) {
-			return fmt.Errorf("catalog: model %q file %q sha256 %q is not 64 hex characters", m.ID, f.Name, f.SHA256)
-		}
-		if f.Bytes <= 0 {
-			return fmt.Errorf("catalog: model %q file %q has bytes %d — a shard has a size", m.ID, f.Name, f.Bytes)
-		}
-		if f.URL == "" {
-			return fmt.Errorf("catalog: model %q file %q has no url — the beadle needs a source to fetch and hash against", m.ID, f.Name)
-		}
+	}
+	return nil
+}
+
+// validateFile checks one content-addressed line — files[]'s and
+// artifact sets' alike. urlRequired is files[]'s contract: the
+// beadle fetches what the guild blesses and hashes what lands. An
+// attached set is hashed where it lies, so its url stays optional.
+func validateFile(id string, j int, f *protocol.ModelFile, urlRequired bool) error {
+	if f.Name == "" {
+		return fmt.Errorf("catalog: model %q file %d has an empty name", id, j)
+	}
+	if !IsSha256Hex(f.SHA256) {
+		return fmt.Errorf("catalog: model %q file %q sha256 %q is not 64 hex characters", id, f.Name, f.SHA256)
+	}
+	if f.Bytes <= 0 {
+		return fmt.Errorf("catalog: model %q file %q has bytes %d — a shard has a size", id, f.Name, f.Bytes)
+	}
+	if urlRequired && f.URL == "" {
+		return fmt.Errorf("catalog: model %q file %q has no url — the beadle needs a source to fetch and hash against", id, f.Name)
 	}
 	return nil
 }

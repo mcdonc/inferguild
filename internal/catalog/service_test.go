@@ -331,3 +331,54 @@ func TestManifestDigestAndAdvertised(t *testing.T) {
 		t.Fatal("an empty model attested")
 	}
 }
+
+// TestAdvertisedAcrossArtifacts pins the attestation gate's reach
+// across the attached containers (#89): an entry's top-level files
+// digest and every artifact set's digest attest — the same canonical
+// domain whatever container the bytes ride in — and a digest from a
+// container the guild did not sign does not.
+func TestAdvertisedAcrossArtifacts(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "catalog.json")
+	keyPath := filepath.Join(dir, "key.pem")
+	doc := fixtureDoc(1)
+	doc.Models[0].Artifacts = []protocol.ArtifactSet{
+		{Format: "safetensors", Files: []protocol.ModelFile{
+			{Name: "model.safetensors.index.json", SHA256: strings.Repeat("11", 32), Bytes: 1024},
+			{Name: "model-00001-of-00002.safetensors", SHA256: strings.Repeat("22", 32), Bytes: 4 << 30},
+		}},
+		{Format: "rad", Files: []protocol.ModelFile{
+			{Name: "mock-8b-q4.rad", SHA256: strings.Repeat("44", 32), Bytes: 5 << 30},
+		}},
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatalf("marshal catalog: %v", err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := catalog.GenerateKey(keyPath); err != nil {
+		t.Fatal(err)
+	}
+	s, err := catalog.Open(catalog.Config{Path: path, KeyPath: keyPath})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	for _, c := range []struct {
+		what  string
+		files []protocol.ModelFile
+	}{{"the guild-built files set", doc.Models[0].Files}, {"the safetensors set", doc.Models[0].Artifacts[0].Files}, {"the .rad container", doc.Models[0].Artifacts[1].Files}} {
+		d, ok := catalog.FilesDigest(c.files)
+		if !ok {
+			t.Fatalf("%s: no digest", c.what)
+		}
+		if !s.Advertised("mock-8b-q4", d) {
+			t.Errorf("the %s's digest does not attest", c.what)
+		}
+	}
+	if s.Advertised("mock-8b-q4", "sha256:"+strings.Repeat("7", 64)) {
+		t.Fatal("a digest from an unsigned container attested")
+	}
+}

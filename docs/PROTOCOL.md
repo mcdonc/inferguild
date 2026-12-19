@@ -233,7 +233,14 @@ on every change (catalogs are small):
       "engine_build_min": 1234,
       "files": [{"name": "model-00001-of-00002.gguf",
                  "sha256": "9f2c...", "bytes": 10485760000,
-                 "url": "https://guildhall.example/w/..."}]}
+                 "url": "https://guildhall.example/w/..."}],
+      "artifacts": [
+        {"format": "safetensors",
+         "files": [
+           {"name": "model.safetensors.index.json",
+            "sha256": "a41b...", "bytes": 42120},
+           {"name": "model-00001-of-00004.safetensors",
+            "sha256": "bc07...", "bytes": 9781205324}]}]}
    ]
  }}
 ```
@@ -243,6 +250,20 @@ loading, and MUST refuse to serve a model whose files do not match the
 signed manifest. Weight download is out-of-band HTTPS in phase 0
 (torrent swarm later — also out-of-band; the swarm never speaks this
 protocol).
+
+`artifacts` carries the entry's attached containers (#89): the same
+model identity as `files`, in the formats the members' own engines
+load. The formats are GGUF, Radiance's `.rad`, and safetensors (the
+index plus its shards). An attached node that declares which
+container its engine loads and where it lies on disk gets the hash
+rung (#79's ladder). The beadle hashes every file the signed set
+names in place. It advertises `hash-verified` with that set's
+digest, and the digest shares `files`' canonical domain, so the
+guildhall's digest gate matches either. Set files carry no `url`.
+An attached node never fetches. The engine already holds the
+weights, and downloaded bytes would vouch for weights the engine
+never loaded. A container set is one format's manifest. Two sets in
+one format are a bad catalog.
 
 Two compatibility fields, enforced at both ends:
 

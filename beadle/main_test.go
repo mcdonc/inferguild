@@ -233,6 +233,23 @@ func TestLoadEngineConfig(t *testing.T) {
 		}
 	}
 
+	// The container lane (#89): an attached model that names the
+	// catalog container its engine loads and the directory it lies
+	// in loads, and the location carries both to the verifier — the
+	// hash rung's declaration, not the declared rung's silence.
+	container := filepath.Join(dir, "container.json")
+	if err := os.WriteFile(container, []byte(`{"identity":"vllm 0.8","models":[{"id":"qwen3-32b","url":"http://127.0.0.1:8000","container":"safetensors","path":"/home/m/.cache/hf/snapshots/8dcd"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	containerCfg, err := loadEngineConfig(container)
+	if err != nil {
+		t.Fatalf("container config: %v", err)
+	}
+	locs = modelLocations(containerCfg)
+	if len(locs) != 1 || locs[0].Container != "safetensors" || locs[0].Base != "/home/m/.cache/hf/snapshots/8dcd" || locs[0].Attached {
+		t.Errorf("modelLocations(container) = %+v, want the container and directory carried, not Attached", locs)
+	}
+
 	for name, body := range map[string]string{
 		"no identity":                  `{"url":"http://x","models":[{"id":"m"}]}`,
 		"no engine":                    `{"identity":"x","models":[{"id":"m"}]}`,
@@ -247,6 +264,10 @@ func TestLoadEngineConfig(t *testing.T) {
 		"duplicate model id":           `{"identity":"x","url":"http://x","models":[{"id":"m"},{"id":"m"}]}`,
 		"per-model url beside command": `{"identity":"x","command":["bin"],"models":[{"id":"m","url":"http://a","path":"m.gguf","port":8093}]}`,
 		"map hole":                     `{"identity":"x","models":[{"id":"a","url":"http://a"},{"id":"b"}]}`,
+		"spawn mode, container":        `{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf","port":8093,"container":"safetensors"}]}`,
+		"container without path":       `{"identity":"x","url":"http://x","models":[{"id":"m","container":"safetensors"}]}`,
+		"container beside source":      `{"identity":"x","url":"http://x","models":[{"id":"m","source":"m.gguf","container":"safetensors"}]}`,
+		"unknown container":            `{"identity":"x","url":"http://x","models":[{"id":"m","path":"/w","container":"onnx"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(dir, "bad.json")

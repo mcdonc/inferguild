@@ -109,11 +109,11 @@ type Verifier interface {
 // "Who decides what loads"). Config is where the model is allowed
 // to live — not what loads: the verifier's manifest names the exact
 // artifact, and the child loads the verified shard beside Path,
-// never Path blind (#43). In URL mode only ID and URL are used:
-// the slots are the engine's (#82), so the concurrency is
-// Config.Parallel, never the model's. Path, Port, Parallel, and
-// Args belong to spawn mode, where one child process serves
-// exactly this model.
+// never Path blind (#43). In URL mode only ID, URL, and the hash
+// lane's Path/Container pair (#89) are used: the slots are the
+// engine's (#82), so the concurrency is Config.Parallel, never the
+// model's. Port, Parallel, and Args belong to spawn mode, where one
+// child process serves exactly this model.
 type ModelSpec struct {
 	ID       string   `json:"id"`       // capacity models[].id
 	URL      string   `json:"url"`      // attach mode: this model's engine base URL; empty resolves to the shared Config.URL (#81)
@@ -131,6 +131,22 @@ type ModelSpec struct {
 	// spawn mode (which fetches from the manifest url); main refuses
 	// the mix-up at config load.
 	Source string `json:"source"`
+
+	// Container is attach mode's hash lane (#89): the catalog
+	// artifact set's format the member's engine loads —
+	// "safetensors" (the index plus its shards), "rad" (one .rad
+	// container), or "gguf" (one container file). Path names the
+	// directory the container lies in (an HF snapshot directory,
+	// say), and the beadle hashes every file the signed set names
+	// inside it — in place, never fetched: the engine already holds
+	// the weights, and the ad then claims hash-verified with the
+	// set's manifest digest instead of the declared rung's word
+	// alone. Empty keeps the plain attach lanes: no path is the
+	// declared rung, a path without a container hashes the entry's
+	// top-level files. Spawn mode refuses the field: the guild-built
+	// engine loads what the manifest's files name, fetched and
+	// verified, never a member-declared directory.
+	Container string `json:"container"`
 }
 
 // Config tunes a Supervisor. Every timing is injectable so tests
@@ -948,46 +964,3 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 // change"). The channel holds one token; pending notifications
 // coalesce, which is the semantics an advertisement wants.
 func (s *Supervisor) Changes() <-chan struct{} { return s.changes }
-
-// equalStrings compares two string lists for content equality.
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// equalModels compares two slot lists for content equality — the
-// "did the advertisement move" half of recompute.
-func equalModels(a, b []protocol.ModelSlot) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// equalModelIdentity compares two slot lists for identity equality:
-// id and digest — which verified artifact each names. Slot counts
-// are deliberately excluded: they move with every job, and the
-// benchmark's validity hangs on the artifact, not the load (#43).
-func equalModelIdentity(a, b []protocol.ModelSlot) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i].ID != b[i].ID || a[i].Digest != b[i].Digest {
-			return false
-		}
-	}
-	return true
-}

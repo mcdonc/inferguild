@@ -78,11 +78,20 @@ const (
 //     catalog's word alone — no digest, no artifact — and routed
 //     only where the guildhall's policy floor allows it. Never a
 //     fetch, whatever the manifest names.
+//   - Container (URL mode with a weights directory, #89) marks the
+//     hash rung for an attached model: the member declares which
+//     catalog container their engine loads ("safetensors", "rad",
+//     "gguf") and Base names the directory it lies in. Every file
+//     the signed set names is hashed in place — never fetched
+//     (the engine already holds the weights; fetched bytes would
+//     vouch for weights it never loaded) — and the model verifies
+//     hash-verified with the set's manifest digest.
 type ModelLoc struct {
-	ID       string
-	Base     string // spawn mode: the weights path config names (dir anchor)
-	Source   string // external-engine lane: the local file hashed in place
-	Attached bool   // URL mode: the engine holds the weights; nothing local to hash
+	ID        string
+	Base      string // spawn mode: the weights path config names (dir anchor); the container lane: the directory the declared container's files live in
+	Source    string // external-engine lane: the local file hashed in place
+	Attached  bool   // URL mode: the engine holds the weights; nothing local to hash
+	Container string // URL mode with a weights directory (#89): the catalog artifact set's format the engine loads
 }
 
 // Config tunes a Store. KeyPath is required — a beadle that cannot
@@ -153,7 +162,10 @@ type catalogJob struct {
 // (#84), and the stamp each verified shard carried — the cache key
 // that keeps re-verification to changed files only. Digest and
 // artifact are empty at the declared rung: the engine holds the
-// weights, and there was nothing to hash or load.
+// weights, and there was nothing to hash or load. The container
+// rung (#89) fills the digest and leaves the artifact empty: the
+// bytes were hashed, but nothing spawns — the engine loads its own
+// weights.
 type verification struct {
 	digest    string
 	artifact  string      // manifest files[0]'s hashed path (the child's -m)
@@ -354,9 +366,11 @@ func (s *Store) apply(job catalogJob) {
 // exceed the pinned engine's build — a guild-built-node leg only
 // (#83): an attached node's engine is the member's, and the floor is
 // the guild bundle's number, so it judges nothing there — and every
-// manifest shard hashes clean. An error on any leg names the leg,
-// and the model stays unverified — graceful refusal (§4: old engine
-// + new quant = never advertised, never a crash).
+// manifest file hashes clean, in place for a declared container
+// (#89), fetched-then-hashed for the guild-built lane. An error on
+// any leg names the leg, and the model stays unverified — graceful
+// refusal (§4: old engine + new quant = never advertised, never a
+// crash).
 func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (verification, error) {
 	entry, ok := entries[loc.ID]
 	if !ok {
@@ -375,11 +389,84 @@ func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (ver
 		// policy refuses it.
 		return verification{assurance: protocol.AssuranceDeclared}, nil
 	}
+	if loc.Container != "" {
+		// The hash rung for an attached model that declares its
+		// weights (#89): the set is hashed where it lies, so the ad
+		// claims the byte guarantee over exactly the container the
+		// member named. Attached sets never fetch (verifyContainer's
+		// rule), so the lane runs before files' fetch-or-hash.
+		return s.verifyContainer(loc, entry)
+	}
 	if !s.cfg.Attached && entry.EngineBuildMin > s.cfg.Build {
 		return verification{}, fmt.Errorf("build floor %d above the pinned engine's build %d",
 			entry.EngineBuildMin, s.cfg.Build)
 	}
 	return s.verifyFiles(loc, entry)
+}
+
+// verifyContainer hashes an attached model's declared container set
+// in place (#89): every file the signed set names must sit under
+// the configured weights directory and hash clean — the model then
+// verifies hash-verified with the set's manifest digest, the same
+// canonical domain the guildhall recomputes at its attestation gate
+// (#44). Nothing is fetched and nothing spawns: the engine already
+// holds the weights (fetched bytes would vouch for weights it never
+// loaded), and loading them is the engine's own act. One missing or
+// mismatched file refuses the model — fail-closed, no partial
+// verdicts.
+func (s *Store) verifyContainer(loc ModelLoc, entry protocol.ModelEntry) (verification, error) {
+	var set *protocol.ArtifactSet
+	for i := range entry.Artifacts {
+		if entry.Artifacts[i].Format == loc.Container {
+			set = &entry.Artifacts[i]
+			break
+		}
+	}
+	if set == nil {
+		return verification{}, fmt.Errorf("no %s artifact set in the catalog entry", loc.Container)
+	}
+	if loc.Base == "" {
+		return verification{}, fmt.Errorf("no weights directory named — a container set is hashed where it lies")
+	}
+	var v verification
+	stamps := make([]fileStamp, 0, len(set.Files))
+	for i := range set.Files {
+		f := &set.Files[i]
+		// The set names bare files inside the declared directory; the
+		// same shape check as files[] applies — a separator or a ".."
+		// would walk out of the directory, and one with a record or
+		// field separator would forge the digest domain below.
+		if err := validShardName(f.Name); err != nil {
+			return verification{}, fmt.Errorf("set file %q: %w", f.Name, err)
+		}
+		if !catalog.IsSha256Hex(f.SHA256) {
+			return verification{}, fmt.Errorf("set file %s: manifest hash is not 64 hex characters", f.Name)
+		}
+		path := filepath.Join(loc.Base, f.Name)
+		if _, err := os.Stat(path); err != nil {
+			return verification{}, fmt.Errorf("set file %s: %w — the declared container must be on disk: attach mode never fetches", f.Name, err)
+		}
+		stamp, sum, err := s.hashUnchanged(path, *f)
+		if err != nil {
+			return verification{}, fmt.Errorf("set file %s: %w", f.Name, err)
+		}
+		if !strings.EqualFold(sum, f.SHA256) {
+			return verification{}, fmt.Errorf("set file %s: sha256 %s does not match the manifest's %s — one mismatched byte refuses the model",
+				f.Name, sum, f.SHA256)
+		}
+		stamps = append(stamps, stamp)
+	}
+	digest, ok := catalog.FilesDigest(set.Files)
+	if !ok {
+		return verification{}, fmt.Errorf("catalog entry has no %s artifact files", loc.Container)
+	}
+	v.digest = digest
+	v.stamps = stamps
+	// The artifact stays empty on purpose: nothing spawns in attach
+	// mode, so no file is the child's -m — the set's digest is the
+	// whole claim, and the rung is the byte guarantee.
+	v.assurance = protocol.AssuranceHashVerified
+	return v, nil
 }
 
 // verifyFiles resolves, fetches when missing, hashes, and stamps
@@ -492,12 +579,19 @@ func validShardName(name string) error {
 // ensure puts the shard on disk: already there (done), or fetched
 // from its manifest URL into place. The fetcher is phase-0's
 // out-of-band download (§4: plain HTTPS); the source is never
-// trusted — the hash after the fetch is the whole verdict.
+// trusted — the hash after the fetch is the whole verdict. An
+// attached store never reaches the fetch: the member's engine
+// already holds the weights, so a download would hash bytes the
+// engine never loaded and hand the byte guarantee to a fiction —
+// a missing shard is a refusal there, not a gap to fill.
 func (s *Store) ensure(path string, f protocol.ModelFile) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
 		return err
+	}
+	if s.cfg.Attached {
+		return fmt.Errorf("missing on disk — attach mode never fetches: the engine already holds the weights")
 	}
 	return s.fetch(f.URL, path)
 }
