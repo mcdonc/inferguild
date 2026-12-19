@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 func selfTest() error {
@@ -56,11 +57,25 @@ func selfTest() error {
 	if err != nil {
 		return err
 	}
-	if failsNot(dir) {
+	if vs := check(dir, CPU); len(vs) == 0 {
 		return fmt.Errorf(
 			"a bundle with unmet DT_NEEDED entries passed: %v",
 			needed,
 		)
+	} else {
+		// The failure must be the DT_NEEDED verdicts, not the layout
+		// pins alone: each unmet need is named in a verdict, or the
+		// negative control proves nothing about dependency detection.
+		joined := strings.Join(vs, "\n")
+		for _, n := range needed {
+			if !strings.Contains(joined, n) {
+				return fmt.Errorf(
+					"the broken bundle failed, but no verdict names the unmet need %q — %v",
+					n,
+					vs,
+				)
+			}
+		}
 	}
 
 	// 3. The repair: one stub per unmet need plus the loader the
@@ -137,7 +152,23 @@ func plantUnmet(dir, donor string) ([]string, error) {
 	); err != nil {
 		return nil, err
 	}
+	// The launch-shape stubs go in only when they are not the
+	// donor's own needs: a libc-only donor (a CGO Go binary's usual
+	// shape) with libc pre-planted has nothing unmet, and the
+	// negative control passes vacuously — the runner CI caught
+	// exactly that. Skipping the collision leaves the need unmet and
+	// the layout pin for it unmet too; the repair satisfies both.
 	for _, name := range []string{"libc.so.6", "ld-linux-x86-64.so.2"} {
+		planted := false
+		for _, n := range needed {
+			if n == name {
+				planted = true
+				break
+			}
+		}
+		if planted {
+			continue
+		}
 		if err := os.WriteFile(
 			filepath.Join(dir, "lib", name),
 			[]byte("stub"),
