@@ -126,6 +126,27 @@ routes to the model:
   signed behavioral challenge (#9). The guildhall's verdict to
   mint; a beadle never sends it.
 
+### Which container is mine
+
+The one your engine's own launch line names — you downloaded the
+weights and pointed the engine at them:
+
+| Engine | What it loads | What you declare |
+| ------ | ------------- | ---------------- |
+| llama-server, llama-swap | the `.gguf` file you pass as `-m …` | `container: "gguf"`, path = the dir holding that file |
+| vLLM | an HF snapshot: `model.safetensors.index.json` + its shards | `container: "safetensors"`, path = the snapshot dir |
+| oMLX | an MLX snapshot — also safetensors files | `container: "safetensors"`, path = the snapshot dir |
+| Radiance | its `.rad` container | `container: "rad"`, path = the dir holding it |
+| Ollama | a content-addressed blob store, no manifest names | declare nothing — stay at declared, or wait for the challenge rung |
+
+A wrong declaration fails safe: every file the signed set names
+must exist under the declared path and hash clean, so a mismatched
+directory means the model never advertises — and the journal names
+the file that was missing or mismatched. An Ollama member's blobs
+are content-addressed with no manifest names, so no directory can
+match a set; that is what the declared rung (and, later, the
+challenge rung) is for.
+
 ## The behavior lane
 
 `beadle/e2elane` is the engine contract's behavior suite: template
