@@ -108,9 +108,11 @@ Implementation rules (phased in with the flow itself):
   the grant it is spent, and approving it again answers "unknown
   code".
 - **Phase-0 approval is operator-shaped.** The approval surface is
-  `POST /link/<code>/approve` (the `guildhall link approve <code>
-  --member <name>` CLI posts to it); the member's browser page
-  arrives with sign-in and replaces the CLI, not the route.
+  `POST /link/<code>/approve`; the `guildhall link approve <code>
+  --member <name>` CLI posts to it, and since #115 so does the
+  confirm page (`GET /link/<code>`) a browser opens. The page renders
+  the same POST's outcome. Sign-in replaces the CLI later; the route
+  stays.
 
 Phase-0 shortcut: the guildhall operator may mint a token manually and
 configure the beadle with it directly. The device flow is the target

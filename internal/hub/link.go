@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"regexp"
 	"time"
 )
 
@@ -94,6 +95,25 @@ func (h *Hub) ApproveLink(code, member string) error {
 	}
 	st.member = member
 	st.approved = true
+	return nil
+}
+
+// LinkCheck reports a link code's standing without approving or
+// re-minting it: nil while the code is live, ErrUnknownLink for one
+// that never existed or was already spent, ErrLinkExpired for one
+// past its TTL. The confirm page's GET (issue #115) renders the
+// honest refusal from this answer; the approval itself stays
+// ApproveLink's to record.
+func (h *Hub) LinkCheck(code string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st, ok := h.links[code]
+	if !ok {
+		return ErrUnknownLink
+	}
+	if !h.cfg.Now().Before(st.expires) {
+		return ErrLinkExpired
+	}
 	return nil
 }
 
@@ -187,6 +207,20 @@ func randomHex(n int, prefix string) (string, error) {
 		out = append(out, hexdigits[v>>4], hexdigits[v&0xf])
 	}
 	return string(out), nil
+}
+
+// linkCodeShape is the minted code's shape: four uppercase letters
+// (no I or O — they read as 1 and 0), a dash, four digits. It is
+// the confirm page's input gate too: a URL code outside the shape
+// was never minted, so the page refuses it instead of rendering a
+// form around whatever bytes arrived in the path.
+var linkCodeShape = regexp.MustCompile(`^[A-Z]{4}-[0-9]{4}$`)
+
+// ValidLinkCode says whether code carries the minted shape. It is
+// a syntax gate only: a shape-valid code can still be unknown or
+// expired, which LinkCheck answers.
+func ValidLinkCode(code string) bool {
+	return linkCodeShape.MatchString(code)
 }
 
 // newLinkCode mints a code in the doc's shape: four uppercase letters,

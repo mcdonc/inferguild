@@ -37,7 +37,12 @@
 // founder-curated probe file, the scheduler dispatches signed,
 // rotating sets to the nodes and judges the answers, and the relay
 // routes a model above its ad's declared word only while its node's
-// current challenge passes. The
+// current challenge passes. #115 gives the hall its public front:
+// the front door at GET /{$} (the guild's name from -guild-name, the
+// house rules, the three pointers, the catalog's live pulse) and the
+// confirm page at GET /link/{code} behind link.pending's URL — both
+// mount under the link base's path prefix too, so the URL the beadle
+// prints is the URL that renders. The
 // beadle's verify-before-load is a later subissue. See issue #1, the
 // phase-0 checklist.
 package main
@@ -236,7 +241,15 @@ func main() {
 		"link-base",
 		"",
 		"base URL for link approvals (default: http://<addr>); what link.pending "+
-			"carries",
+			"carries — a reverse-proxy path prefix here (https://host/guildhall) "+
+			"mounts the public pages under it too; the proxy must still forward "+
+			"the hall's own routes (/node, /v1, /account, /beadle.sh, /release)",
+	)
+	name := flag.String(
+		"guild-name",
+		"inferguild",
+		"the guild's name — the front door's headline (#115); each deployment "+
+			"is an inferguild of its own, so the founder names theirs",
 	)
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
@@ -262,7 +275,8 @@ func main() {
 		rate:       *rate, floor: *floor,
 		maxTokens: int64(*maxTokens), maxTokS: *maxTokS,
 		linkBase: *linkBase, auth: *auth, memberKeysPath: *memberKeysPath,
-		tlsCert: *tlsCert, tlsKeyPath: *tlsKeyPath,
+		guildName: *name,
+		tlsCert:   *tlsCert, tlsKeyPath: *tlsKeyPath,
 		backupDir: *backupDir, backupInterval: *backupInterval,
 		backupKeep:     *backupKeep,
 		assuranceFloor: *assuranceFloor,
@@ -290,6 +304,7 @@ type serverCfg struct {
 	maxTokens         int64
 	maxTokS           float64
 	assuranceFloor    string
+	guildName         string
 	backupDir         string
 	backupInterval    time.Duration
 	backupKeep        int
@@ -420,7 +435,10 @@ func runServer(cfg serverCfg) int {
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
-	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
+	prefix := linkMountPrefix(base, log)
+	mountFoyerSurface(mux,
+		foyerSurfaceOf(h, cat, base, cfg.guildName, keys, rel),
+		prefix)
 	mux.Handle("/v1/chat/completions", r.Handler())
 	mux.Handle("/v1/models", r.ModelsHandler())
 	// The account surface (#55): the ledger's read skins. The page
@@ -430,7 +448,7 @@ func runServer(cfg serverCfg) int {
 	mountAccountSurface(mux, keys, store, led, h, cfg.floor)
 	mountReleaseChannel(mux, rel, base, log)
 	srv := &http.Server{Handler: mux}
-	errCh := serveHTTP(srv, ln, cfg, keys, base, rel)
+	errCh := serveHTTP(srv, ln, cfg, keys, base, rel, prefix)
 
 	// The catalog watch (§4's on-change half): the founder's edit
 	// to the catalog file reloads, re-signs, and republishes to
@@ -715,6 +733,7 @@ func serveHTTP(
 	keys *memberkey.File,
 	base string,
 	rel *release.Channel,
+	prefix string,
 ) <-chan error {
 	errCh := make(chan error, 1)
 	go func() {
@@ -730,7 +749,7 @@ func serveHTTP(
 			os.Stderr,
 			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
 				"/v1/models (%s) (tokens: %s, auth: %s); link approvals at POST "+
-				"%s/link/<code>/approve%s%s\n",
+				"%s/link/<code>/approve%s%s%s\n",
 			version,
 			ln.Addr(),
 			ws,
@@ -740,6 +759,7 @@ func serveHTTP(
 			base,
 			releaseNote(rel),
 			accountNote(keys),
+			foyerNote(prefix, keys != nil, rel != nil),
 		)
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)
