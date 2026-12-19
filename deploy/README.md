@@ -48,8 +48,7 @@ blessing a new entry, fetch it once and hash it.
 
 Prices are the founder's assembly (DESIGN: catalog changes are assembly
 actions): integer groats per 1,000 tokens, the out half at twice the
-in half. `engine_build_min` is the pin's build number
-(`engines/version.json`); a model never floors below it.
+in half.
 
 Tier floors follow #61's shape. The bands stay the tier table's
 generous defaults for now. The serving machine's self-benchmark has

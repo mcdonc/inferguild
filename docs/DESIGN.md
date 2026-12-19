@@ -278,34 +278,24 @@ The guildhall serves the beadle itself: it is already the trust
 anchor, already has TLS, and already holds the guild key that signs
 catalog manifests — the same key signs release checksums. (GitHub
 Releases becomes a mirror if the software goes public; it is never a
-member dependency.) The release unit is a **signed bundle per
-backend**:
-
-| Bundle | Contains | Who gets it |
-| ------ | -------- | ----------- |
-| `cuda` | beadle + llama-server (CUDA) + runtime libs | NVIDIA, working driver |
-| `vulkan` | beadle + llama-server (Vulkan) | **the universal default** — AMD, Intel, unknown, NVIDIA-without-CUDA |
-| `rocm` | beadle + llama-server (ROCm/HIP) | AMD on Linux, ROCm detected — opt-in acceleration |
-| `metal` | beadle + llama-server (Metal) | Apple (unified-memory Macs are excellent nodes) |
-| `cpu` | beadle + llama-server (CPU) | the moderation/embedding tier |
+member dependency.) Attach-only (#110): the release unit is a
+**beadle per platform** — linux/amd64, linux/arm64, darwin/amd64,
+darwin/arm64 — and nothing else. There is no engine bundle to
+choose, download, or trust: the beadle meters an engine the member
+runs.
 
 The installer (`curl -fsSL https://guildhall.example/beadle.sh | sh`)
 prints what it will do and asks first, then:
 
-- **Detects hardware through the API it will actually run on.**
-  `vulkaninfo --summary` is the matched probe for the Vulkan default
-  (if Vulkan sees the GPU, llama.cpp Vulkan can use it);
-  `nvidia-smi -L` offers the CUDA bundle; `/dev/kfd` plus `rocm-smi`
-  on Linux offers the ROCm bundle; `lspci` is the always-available
-  fallback enumeration.
-- **Never asks the member to install a vendor SDK.** The bundle
-  carries the runtime; ROCm's HIP-SDK install burden is precisely why
-  Vulkan is the default.
-- **Never installs or repairs a driver.** The probe reads what is
-  present. The self-benchmark proves the driver works: a broken
-  install fails the benchmark, and the machine serves CPU or not at
-  all. Driver setup is the member's job, done on their own operating
-  system before the installer runs.
+- **Verifies before it touches anything**: the beadle tarball, the
+  signed SHA256SUMS, and the guild key's signature over them land
+  and check out before a single file is written. A tampered artifact
+  aborts with nothing installed.
+- **Demands an engine.** `--engine-url` points the beadle at an
+  OpenAI-compatible server the member runs (llama-server, vLLM,
+  Radiance, Ollama, oMLX, llama-swap). Attach-only (#110): there is
+  nothing to install without it, by design — the engine is the
+  member's.
 - **Gates on a self-benchmark, not the nameplate**: a 50-token
   measured run decides the node's throughput class (and rejects
   too-slow cards, aisathome-style). Measured reality also feeds the
@@ -319,77 +309,55 @@ prints what it will do and asks first, then:
   at install; the running beadle never has it. Serving starts at
   boot with nobody logged in. The unit's sandboxing
   (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges`,
-  read-only except the models directory) makes the RAM-only privacy
+  read-only except the state directory) makes the RAM-only privacy
   claims kernel-enforced facts.
-- Updates by re-running the script: swaps the bundle, **keeps token,
-  settings, and models**.
+- Updates by re-running the script: swaps the binary, **keeps
+  token, settings, and engine facts**.
 
-Vendor-specific signals, for when local-first auto-detection wants
-them (phase 0 ships `beadle pause` + engine slot pressure, both
-portable):
+The NixOS module (#76) writes the same shape declaratively: the
+dedicated user, the hardened unit, and the attach config rendered
+into the store — no engine derivation in the closure at all.
+
+Local-first signals, for the auto pause and beyond (phase 0 ships
+`beadle pause` + engine slot pressure, both portable):
 
 | Signal | NVIDIA | AMD | Intel | Universal |
 | ------ | ------ | --- | ----- | --------- |
-| GPU presence | `nvidia-smi -L` | `lspci` | `lspci` | `lspci -nn` (VGA/3D), `vulkaninfo --summary` |
+| GPU presence | `nvidia-smi -L` | `lspci` | `lspci` | `lspci -nn` (VGA/3D) |
 | Utilization (local-first) | `nvidia-smi --query-gpu=utilization.gpu` | amdgpu sysfs: `/sys/class/drm/card*/device/gpu_busy_percent` (kernel-maintained, no ROCm needed) | `intel_gpu_top` if present | contention probe (TTFT collapse) + `beadle pause` |
 | VRAM | nvidia-smi query | sysfs `mem_info_vram_total` | vulkaninfo memory heaps | llama-server slot/KV headroom — the actual admission signal |
 
-Principle: **driver queries are for choosing the bundle; the truth is
+Principle: **driver queries are for local-first signals; the truth is
 the self-benchmark and the engine's own slot reporting.**
 
 ### Engine distribution
 
-The engine never links into the beadle — **no cgo, ever**: the beadle
-stays a single static binary (`CGO_ENABLED=0`) and llama-server stays
-a supervised subprocess, which is how every working precedent does it
-(Ollama, aisathome, llama-swap). Two layers, Ollama's pattern with
-guild discipline:
-
-- **Embedded fallback engine.** `go:embed` a CPU llama-server (and
-  Metal, in the macOS beadle build — small, universal on Macs) inside
-  the beadle binary; extracted to the engines directory at first run,
-  hash-verified, then exec'd. The beadle always has an engine: the
-  self-benchmark runs before backend selection, the moderation/CPU
-  tier is servable, and install never strands on an edge case.
-- **Backend bundles from the release channel.** `vulkan` (~20MB —
-  SPIR-V is baked at build time, runtime needs only the system's
-  `libvulkan` loader), `cuda12` (~1GB with libcudart/libcublas/
-  libcublasLt, redistributed under NVIDIA's terms; the host needs only
-  the driver), `rocm`; fetched per detected hardware and verified
-  against the signed checksums. The bundle carries its own loader
-  and glibc. The wrapper execs the bundle's `ld-linux` with
-  `--library-path` into the bundle. The host's libc is irrelevant,
-  and the only host-side loads are the driver libraries — **no
-  system CUDA, ever** (issue #64).
+There is none (#110). The engine never links into the beadle —
+**no cgo, ever**: the beadle stays a single static binary
+(`CGO_ENABLED=0`) — and it never ships or spawns one. The member
+runs the engine; the beadle attaches to it, probes it, benchmarks
+it, meters the guild's work against it, and pauses when the member
+needs the machine. The guild's word is about models, prices, and
+assurance rungs — never about engine bytes. What the guild stands
+behind is the assurance ladder (#84): the container hash (#89)
+raises a member's own rung by hashing their declared weights in
+place, and the challenge (#9) tests whatever the engine actually
+does.
 
 ```
 /var/lib/inferguild/                 # Linux; macOS: /Library/Application Support/inferguild
-  beadle                              # static Go binary, CPU/Metal engine embedded
-  engines/
-    cpu-b4321/bin/llama-server-run    # the wrapper the beadle execs
-    cpu-b4321/bin/llama-server        # fetched from the release channel
-    vulkan-b4321/bin/llama-server-run # fetched per hardware
-    cuda12-b4321/bin/llama-server-run
-    cuda12-b4321/lib/                 # ld-linux, libc, libcudart, libcublas, libcublasLt
-  models/...
+  beadle                             # static Go binary — no engine inside
+  engine.json                        # the attach config: identity, url, models
+  tokens.json, models/...
 ```
 
-- **Engines are built by us, pinned.** A CI matrix at a pinned
-  llama.cpp commit, per backend, producing archives + `SHA256SUMS`
-  signed with the guild key. Official llama.cpp releases (now Ubuntu
-  CPU + CUDA 12) are a reference, never a dependency: the guild needs
-  pinned, manifested builds with Vulkan included — and the build
-  number *is* `engine_build_min`.
-- **Detection order, per Ollama's scar tissue:** CUDA when
-  `nvidia-smi` clearly shows a supported driver, else Vulkan (if the
-  loader sees a GPU), else the embedded CPU engine — with an explicit
-  config override, because Vulkan discovery and CUDA precedence can
-  fight (ollama #16508). Vulkan driver quality varies in the field;
-  the self-benchmark gates a flaky install into `unhealthy` rather
-  than routing to it.
-- **Defense in depth for the hardened mode** (aisathome's pattern):
-  the engine may run as its own unprivileged user, separate from the
-  agent's.
+The retired shape — a pinned llama.cpp matrix, per-backend bundles
+carrying their own loader and glibc, `engine_build_min` flooring
+guild-built nodes — lives in the issues (#19, #64, #83, #110) and
+the git history. The one distribution-era artifact with a future is
+the behavior lane (`beadle/e2elane`): the engine contract's checks
+run against a locally-run llama-server wherever a maker wants to
+test one.
 
 ### Development environment and builds
 
@@ -410,17 +378,10 @@ guild discipline:
   from Linux. Phase 0: `go build` in the devenv shell plus a
   `sha256sum` + guild-key signature script; GoReleaser later, when
   releases get frequent.
-- **Engines are built by Nix, pinned.** llama.cpp upstream maintains
-  its own `flake.nix` (CUDA-capable) and nixpkgs' `llama-cpp` has
-  `cudaSupport`; our requirement is a pinned build at *our* commit
-  (`fetchFromGitHub` at a fixed rev + override), per backend
-  (cpu/vulkan/cuda12; metal on a macOS runner; rocm later). The
-  derivation hash anchors `engine_build_min` and the signed
-  `SHA256SUMS`; cachix caches the heavy CUDA closures.
-- **Honest caveats:** CUDA-in-Nix builds are large and slow on first
-  run (cache them); the Metal engine needs a macOS builder; verify
-  the engine matrix at the pinned rev before trusting the pipeline —
-  make that the first CI job.
+- **Engines are not built, pinned, or shipped** (#110): the guild
+  distributes beadles; the member's engine is theirs. (The retired
+  plan — a pinned llama.cpp matrix in Nix, per-backend archives,
+  cachix-cached CUDA closures — lives in the git history.)
 - **Optional gift for NixOS friends:** a flake output
   `packages.beadle` for a declarative install — convenience, never a
   requirement.
@@ -458,45 +419,33 @@ one beadle                identity, token, WS connection, local-first, secrets
 
 The beadle wraps **"a local OpenAI-compatible inference server"** —
 the *class*, not the instance, so the engine stays swappable by
-construction. llama.cpp is the only sensible default: every backend
-exists (the vendor-neutral bundle table depends on it), it is a
-single binary shaped exactly for per-process-per-model supervision,
-and its GGUF-quant ecosystem matches the manifest-per-quant catalog.
-vLLM is the wrong tool for volunteers (CUDA-centric, heavy,
-operator-shaped); the engine abstraction leaves that door open for a
-big-tier node someday. One strictness rule: **guild-routed serving
-only from engines the beadle itself loaded and hash-verified** — a
-member's existing Ollama or mlx-lm server can serve *them*, but its
-slots join the guild only once the beadle can verify the weights
-against the signed manifest. The model-ID-is-a-guarantee rule
-outranks convenience.
+construction. Attach-only (#110): every beadle meters an engine the
+member runs, and the engine abstraction is the whole design — there
+is no spawn path to prefer llama.cpp with. The member picks the
+engine that fits their card and their patience: llama-server,
+vLLM, Radiance, Ollama, oMLX, llama-swap. The catalog lists model
+ids, not engines; the member declares which of their engine's ids
+the guild may route.
 
-**Engine compatibility is established at build time, not runtime.**
-The signed bundle makes the beadle and its engine an atomic unit:
-the pair is e2e-tested (mock-engine lane for protocol, pinned
-real-engine lane for behavior — chat-template rendering, slot
-reporting, reasoning, prefill) before signing, and updated together,
-so engine version cannot drift from beadle version. The catalog
-declares `engine_build_min` per model; the beadle refuses to load
-above its build, the guildhall will not route below it — an
-old-bundle node degrades to the models it can serve, never bricks.
-Old engine + new quant = graceful refusal; new engine + old quant =
-fine, so upgrade pressure comes only from wanting the new models.
-The floor is a guild-built-node fact (#83): it is the pinned
-bundle's number. Attached nodes (#79) run an engine the guild did
-not build, and the floor does not apply to them. The member-side
-environment (kernel/driver updates) is the one
-surface the bundle cannot pin — the self-benchmark doubles as the
-engine health check: a broken engine flips the node to `unhealthy`
-and alerts the member instead of failing mid-job.
+One strictness rule survives, reshaped: **guild-routed serving runs
+at the rung the member honestly earned.** The assurance ladder
+(#84) is the trust model: declared is the catalog's word and the
+member's; hash-verified (#89) is the byte guarantee the beadle
+earns by hashing the member's declared container in place; and
+challenge-verified (#9) is the guildhall's own behavioral verdict.
+The model-ID-is-a-guarantee rule outranks convenience — what
+changed is where the guarantee comes from.
+
+**Engine compatibility is the member's fact, not the guild's.** The
+guild pins no engine and floors no build (#110): what an engine
+supports is what the member runs, and the self-benchmark doubles as
+the engine health check — a broken engine flips the node to
+`unhealthy` and alerts the member instead of failing mid-job.
 
 **Local-first, stated honestly: the outcome is universal, the trigger
 speed is not.** The beadle never holds the GPU hostage. Stopping new
 guild work is instant on every shape: the queue is the beadle's own.
-What a pause means next depends on who owns the engine. A guild-built
-beadle owns its children and stops them: VRAM frees within a grace
-period, and a reload takes 30–120s once the coast clears. An attached
-beadle owns nothing of the kind. Its pause is the advertisement alone:
+The engine is the member's, so a pause is the advertisement alone:
 the capacity ad flips to `paused`, and the guildhall must not route to
 a paused node. The member's engine keeps running with its
 memory exactly as they left it. Their own session never notices.
@@ -856,9 +805,9 @@ ignore them, exactly as designed.
 ## Roadmap
 
 - **Phase 0 — the spike (weeks):** a fresh **Go** build — decided:
-  the beadle's single-static-binary distribution, the cross-platform
-  backend bundles, and the aisathome reference stack all point one
-  way; `docs/PROTOCOL.md` remains the portability guarantee for any
+  the beadle's single-static-binary distribution, the aisathome
+  reference stack, and the attach-only engine story (#110) all point
+  one way; `docs/PROTOCOL.md` remains the portability guarantee for any
   future port — **guildhall and
   beadle from the first commit, in our own
   vocabulary** — nodes run

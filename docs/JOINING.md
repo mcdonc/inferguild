@@ -34,12 +34,18 @@ go. That limit is your fairness line.
 
 ## 4. If you have a computer with a graphics card, you can also help
 
+One install, your engine, the club's beadle. Attach-only (#110): the
+club ships the beadle, you bring the engine.
+
 Helping means running one small background program on that machine:
 the **beadle**. The beadle answers club requests through an engine,
 and there are two ways to get one. Pick the path that matches what
 your machine already has.
 
-### Path one: you already run an AI server — attach it
+### You already run an AI server — attach it
+
+Attach-only (#110): this is the one path. There is no bundle to
+install instead — the club ships the beadle, you bring the engine.
 
 Maybe you serve your own models with vLLM, Radiance, Ollama, or
 llama-server. Keep it exactly as it is, and point the club's beadle
@@ -85,35 +91,6 @@ curl -fsSL https://guildhall.example/beadle.sh | sh -s -- \
   from step 2, you press "yes, that's my machine." Now the club knows
   that computer is yours.
 
-### Path two: you have nothing yet — install the club's bundle
-
-One command:
-
-```
-curl -fsSL https://guildhall.example/beadle.sh | sh
-```
-
-The installer does the rest, checking with you before each step:
-
-- It looks at your machine: what graphics card, how much free disk.
-  It picks the right build of the software for your hardware. The
-  same flow whether your card is NVIDIA, AMD, Intel, or a Mac.
-- It installs the beadle with the club's own engine inside. Nothing
-  else to install. It asks for your admin password once and sets the
-  program up as a system service running under its own limited
-  account. It never opens your computer to the internet. It only
-  makes outgoing calls, like a browser.
-- It shows you a link. You click it, you're already signed in from
-  step 2, you press "yes, that's my machine." Now the club knows that
-  computer is yours.
-- It downloads one or two of the models the club uses, a few
-  gigabytes each. Every download is checked against tampering on
-  arrival. That byte check is what vouches for every model you
-  serve.
-- It runs a quick speed test: *how fast is your card, really?* If
-  your machine is too slow to help, it says so honestly and stops.
-  No harm done. You can still use the club as in step 3.
-
 ### Either way
 
 More than one computer? Run the same command on each one. Every
@@ -121,10 +98,10 @@ machine shows its own link, and clicking it adds that computer to
 the same account. All your machines earn into the one tab, and each
 one is paused, updated, or uninstalled on its own.
 
-Changed your mind later? Re-run the installer. It refuses to mix the
-two setups on one machine. The club's bundle does not land on a
-machine that attached its own engine. An attach install does not
-land on a machine running the bundle.
+Changed engines later? Point the beadle at the new one: re-run the
+installer with the new `--engine-url`, and the club follows your
+engine. The old URL's models leave the offer; the new engine's
+arrive.
 
 ## 5. Then… nothing
 

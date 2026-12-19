@@ -128,7 +128,7 @@ made from this message alone.
          "memory_model": "discrete",
          "vram_total_mb": 24564, "vram_free_mb": 4100},
  "engine": {"family": "llama.cpp", "version": "b1234",
-            "mode": "guild-built"},
+            "mode": "attached"},
  "bench": {"qwen3-14b-q4_tok_s": 31},
  "models": [
    {"id": "qwen3-14b-q4", "digest": "sha256:9f2c...",
@@ -173,30 +173,26 @@ made from this message alone.
   an attached model with no local artifact. A model whose node
   currently passes the guild's challenge routes at
   `challenge-verified` (§9), above whatever weaker rung the ad
-  claims. A guild-built
-  engine claims `hash-verified` on every model, or the guildhall
-  refuses the frame: it loaded and hashed the weights itself
-  (#43), so any other rung is a lie the N−1 reading would reward.
-  Absent means `hash-verified`: every beadle before the field was
-  guild-built. An attached node MUST send the field — silence there
-  would claim the byte guarantee by omission (the same shape as
-  `gpu.memory_model`'s MUST on unified nodes), so the guildhall
-  refuses an attached frame without it. A value outside the ladder
-  is a bad message. The challenge rung's evidence is §9: a node's
-  captures earn the rung only through the guildhall's verdict, and
-  the rung stands only while the current challenge passes.
+  claims. The field is REQUIRED — attach-only (#110), every beadle
+  meters a member engine, and silence would claim the byte
+  guarantee by omission (the same shape as `gpu.memory_model`'s
+  MUST on unified nodes). The guildhall refuses a frame whose
+  slots omit the rung. A value outside the ladder is a bad
+  message. The challenge rung's evidence is §9: a node's captures
+  earn the rung only through the guildhall's verdict, and the rung
+  stands only while the current challenge passes.
   The guildhall MUST NOT dispatch a model whose advertised rung is
   below the dispatch floor. The floor is the stricter of the moot's
   configured floor and the requester's `x-guild-assurance-min`
   header on the chat request (the value is case-exact, lowercase).
-  The refusal shape is `engine_build_min`'s: the node is skipped for
-  that dispatch, and the client sees the honest model-not-found.
+  The refusal shape: the node is skipped for that dispatch, and
+  the client sees the honest model-not-found.
 - `gpu.backend` and `bench`: **measured, vendor-neutral capability.**
   The routing signal is what the node *is* (self-benchmarked tok/s on
   a reference model), not what its nameplate says — a Vulkan 7900
   XTX and a badly-cooled 4090 both report honestly. Driver-level
-  queries are for choosing the bundle at install; the engine's own
-  slot/KV reporting is the admission signal.
+  queries are for local-first signals; the engine's own slot/KV
+  reporting is the admission signal.
 - `gpu.memory_model`: `discrete` or `unified`. Discrete is a card with
   its own VRAM. Unified is a GPU without a pool of its own, as on
   Apple: the OS grants it a share of system memory. On a unified node,
@@ -205,18 +201,16 @@ made from this message alone.
   RAM is not reserved for the GPU. Absent means `discrete`, and a
   unified node MUST send the field.
 - `engine`: which engine serves this node — family, version, mode
-  (#83). `mode` is `guild-built` (the beadle spawned the guild's
-  pinned llama.cpp bundle and hash-verified the weights) or
-  `attached` (the member's own engine, already running — #79's URL
-  mode). A guild-built node's version is the bundle's config fact
-  (`b1234`). An attached node's version is the engine's own answer
-  to `/version` where it offers one (vLLM does), the config label's
-  word where it does not; the family is the config's declared label
-  (`vllm`, `radiance`). `hello`'s `daemon.engine` stays the config
-  string in both modes: hello is sent before the first probe, so
-  the advertisement, refreshed every heartbeat, is the honest
-  carrier of a reported version. Absent `engine` (a beadle that
-  predates the field) reads as guild-built.
+  (#83). Attach-only (#110): `mode` is `attached` — the member's
+  own engine, already running (#79's URL mode). The version is the
+  engine's own answer to `/version` where it offers one (vLLM
+  does), the config label's word where it does not; the family is
+  the config's declared label (`vllm`, `radiance`, `llama.cpp`).
+  `hello`'s `daemon.engine` stays the config string: hello is sent
+  before the first probe, so the advertisement, refreshed every
+  heartbeat, is the honest carrier of a reported version. Absent
+  `engine` (a beadle that predates the field) reads as attached —
+  there is no other kind.
 - `tiers`: which sensitivity tiers this node will serve. In phase 0
   every node serves `open` only. The field exists now so that trusted
   and legal-risk tiering later needs no protocol change.
@@ -241,7 +235,6 @@ on every change (catalogs are small):
       "context": 32768,
       "price": {"in_per_1k": 6, "out_per_1k": 60},
       "tier_min": "t3",
-      "engine_build_min": 1234,
       "files": [{"name": "model-00001-of-00002.gguf",
                  "sha256": "9f2c...", "bytes": 10485760000,
                  "url": "https://guildhall.example/w/..."}],
@@ -295,20 +288,14 @@ on the guildhall side only. What a node sees is the probe (§9's
 dispatch) and the verdict; the answer stays with the Book of
 Rates.
 
-Two compatibility fields, enforced at both ends:
+One compatibility field, enforced at both ends:
 
 - `tier_min` is a **performance class** (VRAM band + expected tok/s
   band), not a vendor name. AMD, Intel, NVIDIA, and Apple nodes are
-  commensurable by measurement.
-- `engine_build_min` is the llama.cpp build that first supports the
-  model's architecture and quant. The beadle MUST NOT load a model
-  whose required build exceeds its pinned engine. The guildhall MUST
-  NOT dispatch a model to a guild-built node whose `hello` reported
-  a lower build. The floor is a guild-built-node fact (#83): the
-  pinned bundle's number says nothing about a member's own engine.
-  An `attached` node routes on its engine's own word, and the floor
-  does not apply to it. Old engine + new quant = graceful refusal
-  (never advertised); new engine + old quant = fine.
+  commensurable by measurement. (The retired `engine_build_min`
+  floor — the pinned bundle's build, gating guild-built nodes —
+  left with the distribution, #110: what an attached engine
+  supports is the member's own fact.)
 
 ## 5. Jobs
 
@@ -492,7 +479,7 @@ nothing too. Silence is the refusal; the scheduler treats a set
 with no result in its window as one to re-dispatch.
 
 The scheduler dispatches the current set to every active node that
-advertises the model, guild-built or attached. A set id rotates on
+advertises the model. A set id rotates on
 the guildhall's cadence, so an answer lands only while its set is
 the one out. The verdict is the guildhall's alone.
 
