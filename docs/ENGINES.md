@@ -169,8 +169,10 @@ lag the pin.
 
 The catalog item floors models against the build number
 (`engine_build_min` per model). `hello.daemon.engine` reports the
-same number as the bundle's directory. The guildhall refuses to route
-below it.
+same number as the bundle's directory. The guildhall refuses to
+route a guild-built node below it — the floor is a guild-built-node
+fact (#83), and the capacity ad's `engine` object carries the mode
+that scopes it.
 
 ## Signing
 
@@ -378,7 +380,7 @@ owns:
 
 ```json
 {
-  "identity": "attached engine",
+  "identity": "attached",
   "url": "http://127.0.0.1:8000",
   "parallel": 4,
   "models": [
@@ -398,7 +400,26 @@ The flags:
   the cap. A re-run keeps an existing config's models.
 - `--engine-identity S` labels the engine, such as `vllm 0.8` or
   `radiance 1.4`. Labels are printable ASCII. The default is an
-  existing config's identity, or `attached engine`.
+  existing config's identity, or `attached`. The label's first word
+  is the family the advertisement carries (#83). Name the engine
+  when you know it: the family of an unnamed engine reads
+  `attached`.
+
+The advertisement carries the engine's identity (#83). The family is
+the label's first word. The version prefers the engine's own answer:
+the beadle probes `GET /version` (vLLM's self-report shape) and
+reports what the engine says, falling back to the label's version
+half when the engine offers none. A restarted engine at a new version
+moves the next heartbeat's advertisement. `hello` keeps the config
+string: hello is sent before the first probe.
+
+`engine_build_min` judges guild-built nodes only. The floor is the
+pinned llama.cpp bundle's build number, and a member's own engine is
+not that bundle. The beadle's load gate skips the floor in attach
+mode, and the guildhall skips it for nodes whose advertisement's
+`engine.mode` is `attached`. Both ends must run this code for that
+to hold: a pre-#83 beadle or guildhall still treats an attached node
+as guild-built and floors it.
 
 `parallel` is the engine's concurrency (issue #82). The probe reads
 `/slots` when the engine offers one, as llama-server does. Engines

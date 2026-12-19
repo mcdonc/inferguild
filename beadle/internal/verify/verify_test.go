@@ -283,6 +283,46 @@ func TestBuildFloorRefusesGracefully(t *testing.T) {
 	}
 }
 
+// TestAttachedSkipsTheBuildFloor pins #83's scoping on the beadle
+// half: the floor is the pinned llama.cpp bundle's build, and an
+// attached node's engine is the member's — so a store configured
+// Attached verifies a model whose manifest floors far above build 0.
+// The same catalog still refuses on the guild-built fixture above.
+func TestAttachedSkipsTheBuildFloor(t *testing.T) {
+	f := newAttachedFixture(t)
+
+	future := deepCopyEntries(f.entries)
+	future[0].EngineBuildMin = 9999
+	if err := f.accept(1, future); err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	if _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
+		t.Fatal("an attached node refused a model on the guild bundle's floor")
+	}
+}
+
+// newAttachedFixture is newFixture with the store rebuilt in attach
+// mode (#80, #83): same weights, same key, same catalog — only the
+// mode differs.
+func newAttachedFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	keyPath := filepath.Join(f.dir, "guild.pub")
+	store, err := verify.New(verify.Config{
+		KeyPath:  keyPath,
+		Build:    0,
+		Attached: true,
+		Models:   []verify.ModelLoc{{ID: "mock-8b-q4", Base: f.file}},
+		Hash:     f.hashes.hash,
+		Log:      discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("verify.New: %v", err)
+	}
+	f.store = store
+	return f
+}
+
 func TestDigestIsTheManifests(t *testing.T) {
 	f := newFixture(t)
 	if err := f.accept(1, f.entries); err != nil {

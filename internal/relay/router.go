@@ -74,7 +74,10 @@ const (
 // §3's "a model missing from the signed catalog makes the whole
 // advertisement invalid"), and whose hello-reported engine build
 // meets the model's engine_build_min (§4: "the guildhall MUST NOT
-// dispatch a model to a node whose hello reported a lower build").
+// dispatch a model to a node whose hello reported a lower build") —
+// a gate on guild-built nodes only (#83): an attached node's build
+// says nothing about the guild bundle, so the floor never applies
+// to it.
 // §3: "routing decisions are made from this message alone" — the
 // capacity advertisement, plus the Book of Rates that says what its
 // digests and build floors mean. Nodes() is sorted by id, so a fresh
@@ -188,16 +191,20 @@ func servesModel(n hub.Node, model string) bool {
 
 // judge applies the dispatch gates to one node: the model hot with a
 // free slot, the slot's digest attested (#44), the node's engine
-// build at or above the model's floor (§4), and the node's measured
-// decode rate at or above the model's tier floor (#62). Called once
+// build at or above the model's floor (§4) — a guild-built-node gate
+// only (#83): the floor is the pinned llama.cpp bundle's number, and
+// an attached node's engine is the member's, floored on nothing the
+// engine did not say about itself — and the node's measured decode
+// rate at or above the model's tier floor (#62). Called once
 // per node per pick — a refusal logs here, once.
 func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate float64, minRateOK bool) nodeVerdict {
 	if !servesModel(n, model) {
 		return vSkip
 	}
-	if floorOK && n.EngineBuild < floor {
+	if floorOK && n.Capacity.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt && n.EngineBuild < floor {
 		r.log.Warn("node skipped for routing: engine build is below the model's engine_build_min",
-			"node_id", n.ID, "model", model, "build", n.EngineBuild, "engine_build_min", floor)
+			"node_id", n.ID, "model", model, "build", n.EngineBuild, "engine_build_min", floor,
+			"engine_family", n.Capacity.Engine.Family, "engine_version", n.Capacity.Engine.Version)
 		return vGated
 	}
 	if minRateOK {

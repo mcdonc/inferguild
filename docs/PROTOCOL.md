@@ -127,6 +127,8 @@ made from this message alone.
  "gpu": {"name": "AMD Radeon 7900 XTX", "backend": "vulkan",
          "memory_model": "discrete",
          "vram_total_mb": 24564, "vram_free_mb": 4100},
+ "engine": {"family": "llama.cpp", "version": "b1234",
+            "mode": "guild-built"},
  "bench": {"qwen3-14b-q4_tok_s": 31},
  "models": [
    {"id": "qwen3-14b-q4", "digest": "sha256:9f2c...",
@@ -163,6 +165,19 @@ made from this message alone.
   headroom. Neither field ever reports whole-system free RAM. Free
   RAM is not reserved for the GPU. Absent means `discrete`, and a
   unified node MUST send the field.
+- `engine`: which engine serves this node — family, version, mode
+  (#83). `mode` is `guild-built` (the beadle spawned the guild's
+  pinned llama.cpp bundle and hash-verified the weights) or
+  `attached` (the member's own engine, already running — #79's URL
+  mode). A guild-built node's version is the bundle's config fact
+  (`b1234`). An attached node's version is the engine's own answer
+  to `/version` where it offers one (vLLM does), the config label's
+  word where it does not; the family is the config's declared label
+  (`vllm`, `radiance`). `hello`'s `daemon.engine` stays the config
+  string in both modes: hello is sent before the first probe, so
+  the advertisement, refreshed every heartbeat, is the honest
+  carrier of a reported version. Absent `engine` (a beadle that
+  predates the field) reads as guild-built.
 - `tiers`: which sensitivity tiers this node will serve. In phase 0
   every node serves `open` only. The field exists now so that trusted
   and legal-risk tiering later needs no protocol change.
@@ -208,10 +223,13 @@ Two compatibility fields, enforced at both ends:
   commensurable by measurement.
 - `engine_build_min` is the llama.cpp build that first supports the
   model's architecture and quant. The beadle MUST NOT load a model
-  whose required build exceeds its pinned engine; the guildhall MUST
-  NOT dispatch a model to a node whose `hello` reported a lower
-  build. Old engine + new quant = graceful refusal (never advertised);
-  new engine + old quant = fine.
+  whose required build exceeds its pinned engine. The guildhall MUST
+  NOT dispatch a model to a guild-built node whose `hello` reported
+  a lower build. The floor is a guild-built-node fact (#83): the
+  pinned bundle's number says nothing about a member's own engine.
+  An `attached` node routes on its engine's own word, and the floor
+  does not apply to it. Old engine + new quant = graceful refusal
+  (never advertised); new engine + old quant = fine.
 
 ## 5. Jobs
 

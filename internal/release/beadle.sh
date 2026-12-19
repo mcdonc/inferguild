@@ -43,8 +43,7 @@
 # at an OpenAI-compatible engine you already run:
 #   --engine-url URL      the engine's base URL (http or https)
 #   --engine-identity S   the engine's identity string (default: an
-#                         existing config's identity, else "attached
-#                         engine")
+#                         existing config's identity, else "attached")
 #   --model ID            a model your engine serves (one only until
 #                         #81 lifts the cap; required on a fresh
 #                         install)
@@ -405,7 +404,7 @@ if [ "$ENGINE_MODE" = attach ]; then
 		[ "$(printable_ascii "$EXISTING_IDENTITY")" -eq 0 ] || die "$ENGINE_JSON's identity must be printable ASCII"
 		RESOLVED_IDENTITY=$EXISTING_IDENTITY
 	else
-		RESOLVED_IDENTITY="attached engine"
+		RESOLVED_IDENTITY="attached"
 	fi
 	case $MODELS_BLOCK in
 	"" | '  "models": [

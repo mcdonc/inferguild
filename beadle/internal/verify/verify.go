@@ -91,6 +91,7 @@ type ModelLoc struct {
 type Config struct {
 	KeyPath      string        // the guild key's public half, PKIX PEM (required)
 	Build        int           // the pinned engine's build (hello.daemon.engine's bNNN)
+	Attached     bool          // URL mode (#80): the engine is the member's, so engine_build_min — the guild bundle's fact — floors nothing (#83)
 	Models       []ModelLoc    // the configured models' on-disk locations
 	Fetch        FetchFunc     // default: HTTPS GET to a temp file, atomic rename, FetchTimeout-bounded
 	Hash         HashFunc      // default: streaming sha256; injectable so the cache test can count
@@ -344,7 +345,10 @@ func (s *Store) apply(job catalogJob) {
 
 // check runs one model's full gate against the trusted manifests:
 // the entry exists, the build floor does not exceed the pinned
-// engine's build, and every manifest shard hashes clean. An error
+// engine's build — a guild-built-node leg only (#83): an attached
+// node's engine is the member's, and the floor is the guild
+// bundle's number, so it judges nothing there — and every manifest
+// shard hashes clean. An error
 // on any leg names the leg, and the model stays unverified —
 // graceful refusal (§4: old engine + new quant = never advertised,
 // never a crash).
@@ -356,7 +360,7 @@ func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (ver
 	if !ok {
 		return verification{}, fmt.Errorf("no catalog entry")
 	}
-	if entry.EngineBuildMin > s.cfg.Build {
+	if !s.cfg.Attached && entry.EngineBuildMin > s.cfg.Build {
 		return verification{}, fmt.Errorf("build floor %d above the pinned engine's build %d",
 			entry.EngineBuildMin, s.cfg.Build)
 	}
@@ -680,7 +684,9 @@ func hashFile(path string) (string, error) {
 // protocol.ParseEngineBuild. The build is a config fact on purpose,
 // not something measured at runtime; an identity without one reads
 // as build 0, which floors out every model with a positive floor —
-// fail-closed, the same direction as every other refusal here.
+// fail-closed, the same direction as every other refusal here (the
+// refusal is guild-built mode's: Attached stores skip the floor
+// entirely, #83).
 func ParseEngineBuild(identity string) int {
 	return protocol.ParseEngineBuild(identity)
 }

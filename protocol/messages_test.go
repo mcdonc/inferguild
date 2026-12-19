@@ -90,6 +90,7 @@ var wireCases = []struct {
 			Envelope: env(TypeCapacity, "m_07H"),
 			State:    NodeStateActive,
 			GPU:      GPUReport{Name: "AMD Radeon 7900 XTX", Backend: "vulkan", MemoryModel: MemoryModelDiscrete, VRAMTotalMB: 24564, VRAMFreeMB: 4100},
+			Engine:   EngineReport{Family: "llama.cpp", Version: "b1234", Mode: EngineModeGuildBuilt},
 			Bench:    map[string]float64{"qwen3-14b-q4_tok_s": 31},
 			Models:   []ModelSlot{{ID: "qwen3-14b-q4", Digest: "sha256:9f2c", SlotsFree: 2}},
 			Queue:    QueueReport{Depth: 1},
@@ -100,6 +101,7 @@ var wireCases = []struct {
 		  "gpu":{"name":"AMD Radeon 7900 XTX","backend":"vulkan",
 		         "memory_model":"discrete",
 		         "vram_total_mb":24564,"vram_free_mb":4100},
+		  "engine":{"family":"llama.cpp","version":"b1234","mode":"guild-built"},
 		  "bench":{"qwen3-14b-q4_tok_s":31},
 		  "models":[{"id":"qwen3-14b-q4","digest":"sha256:9f2c","slots_free":2}],
 		  "queue":{"depth":1},
@@ -397,5 +399,81 @@ func TestParseEngineBuild(t *testing.T) {
 		if got := ParseEngineBuild(identity); got != want {
 			t.Errorf("ParseEngineBuild(%q) = %d, want %d", identity, got, want)
 		}
+	}
+}
+
+// TestParseEngineIdentity pins the identity split the advertisement's
+// engine object carries (#83): the family is the first whitespace
+// field, the version everything after it. Attach labels ("vllm 0.8")
+// and bundle identities ("llama.cpp b1234") split the same way; a
+// one-word identity has a family and no version.
+func TestParseEngineIdentity(t *testing.T) {
+	cases := map[string][2]string{
+		"llama.cpp b1234": {"llama.cpp", "b1234"},
+		"vllm 0.8.5":      {"vllm", "0.8.5"},
+		"radiance 1.4":    {"radiance", "1.4"},
+		"attached":        {"attached", ""},
+		"attached engine": {"attached", "engine"},
+		"mock-engine b0":  {"mock-engine", "b0"},
+		"engine":          {"engine", ""},
+		"  vllm   0.8  ":  {"vllm", "0.8"},
+		"":                {"", ""},
+		"   ":             {"", ""},
+	}
+	for identity, want := range cases {
+		family, version := ParseEngineIdentity(identity)
+		if family != want[0] || version != want[1] {
+			t.Errorf("ParseEngineIdentity(%q) = (%q, %q), want (%q, %q)",
+				identity, family, version, want[0], want[1])
+		}
+	}
+}
+
+// TestEngineReportEffectiveMode pins the N−1 reading of the
+// advertisement's engine object (#83): an absent mode — a beadle
+// that predates the field — is guild-built, because every beadle
+// before attach mode was one; the explicit modes survive decode.
+func TestEngineReportEffectiveMode(t *testing.T) {
+	if got := (EngineReport{}).EffectiveMode(); got != EngineModeGuildBuilt {
+		t.Errorf("zero EngineReport mode = %q, want %q", got, EngineModeGuildBuilt)
+	}
+	for _, mode := range []string{EngineModeGuildBuilt, EngineModeAttached} {
+		var er EngineReport
+		b, err := json.Marshal(EngineReport{Family: "vllm", Version: "0.8.5", Mode: mode})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &er); err != nil {
+			t.Fatal(err)
+		}
+		if got := er.EffectiveMode(); got != mode {
+			t.Errorf("decoded mode = %q, want %q", got, mode)
+		}
+	}
+}
+
+// TestCapacityEngineWire pins the advertisement's engine object on
+// the wire (#83): the fields carry omitempty, so an attached engine
+// that says nothing about itself sends only the family and mode —
+// and a frame without the object at all (a pre-#83 beadle) decodes
+// to the zero report whose mode reads guild-built.
+func TestCapacityEngineWire(t *testing.T) {
+	b, err := json.Marshal(&Capacity{
+		Envelope: env(TypeCapacity, "m_1H"),
+		State:    NodeStateActive,
+		Engine:   EngineReport{Family: "vllm", Mode: EngineModeAttached},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"engine":{"family":"vllm","mode":"attached"}`) {
+		t.Errorf("engine object missing or misshaped: %s", b)
+	}
+	var c Capacity
+	if err := json.Unmarshal([]byte(`{"v":1,"type":"capacity","mid":"m_2H","ts":"2026-12-20T12:00:00Z","state":"active"}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Engine.EffectiveMode() != EngineModeGuildBuilt {
+		t.Errorf("absent engine object mode = %q, want guild-built", c.Engine.EffectiveMode())
 	}
 }

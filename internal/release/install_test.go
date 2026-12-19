@@ -309,8 +309,8 @@ func TestInstallerAttachesToTheMembersEngine(t *testing.T) {
 	if len(cfg.Command) != 0 {
 		t.Errorf("command = %v, want empty — attach mode spawns nothing", cfg.Command)
 	}
-	if cfg.Identity != "attached engine" {
-		t.Errorf("identity = %q, want the default", cfg.Identity)
+	if cfg.Identity != "attached" {
+		t.Errorf("identity = %q, want the one-word default (a two-word label would put its second word on the wire as the engine's version, #83)", cfg.Identity)
 	}
 	if len(cfg.Models) != 1 {
 		t.Fatalf("models = %v, want the one --model id (the URL-mode cap, #81)", cfg.Models)

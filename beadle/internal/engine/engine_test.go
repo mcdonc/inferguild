@@ -47,6 +47,7 @@ func startMock(t *testing.T, mutate func(*mockengine.Config)) (*mockengine.Engin
 	cfg := mockengine.Config{
 		Models:     []mockengine.Model{{ID: testModel, Parallel: 2}},
 		TokenDelay: time.Millisecond,
+		Version:    "0.9.1", // the self-report the attach tests pin (#83)
 	}
 	if mutate != nil {
 		mutate(&cfg)
@@ -119,6 +120,75 @@ func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
 func stateIs(s *engine.Supervisor, state string) bool {
 	c := s.Capacity()
 	return c.State == state
+}
+
+// TestAttachEngineIdentityReported pins the advertisement's engine
+// identity in attach mode (#83): the family is the config label's
+// first word, the mode says attached, and the version is the
+// engine's own /version answer — the config's "b0" fallback never
+// shows while the engine speaks. A version change at the engine (a
+// member restarted it) moves the next heartbeat's advertisement.
+func TestAttachEngineIdentityReported(t *testing.T) {
+	e, srv := startMock(t, nil)
+	s := engine.New(urlConfig(srv.URL))
+	stop := runSupervisor(t, s)
+
+	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+	c := s.Capacity()
+	want := protocol.EngineReport{Family: "mock-engine", Version: "0.9.1", Mode: protocol.EngineModeAttached}
+	if c.Engine != want {
+		t.Errorf("Engine = %+v, want %+v (the probed version replaces the config's b0)", c.Engine, want)
+	}
+
+	// The engine restarted at a new version: the next probe's
+	// advertisement carries its word, not the config's.
+	e.SetVersion("1.2.0")
+	poll(t, "the reported version to follow the engine's restart", 2*time.Second, func() bool {
+		return s.Capacity().Engine.Version == "1.2.0"
+	})
+	stop()
+}
+
+// TestAttachEngineIdentityFallback pins the no-answer path: an
+// engine that speaks no /version (the mock with Version "") leaves
+// the identity at the config label's two halves — family and version
+// both the member's declared word.
+func TestAttachEngineIdentityFallback(t *testing.T) {
+	_, srv := startMock(t, func(cfg *mockengine.Config) { cfg.Version = "" })
+	s := engine.New(urlConfig(srv.URL))
+	stop := runSupervisor(t, s)
+
+	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+	c := s.Capacity()
+	want := protocol.EngineReport{Family: "mock-engine", Version: "b0", Mode: protocol.EngineModeAttached}
+	if c.Engine != want {
+		t.Errorf("Engine = %+v, want %+v (the config fallback)", c.Engine, want)
+	}
+	stop()
+}
+
+// TestSpawnEngineIdentityIsConfig pins the guild-built half (#83):
+// spawn mode's identity is the pinned bundle's config fact, mode
+// guild-built, version the bundle's build — the supervisor probes
+// nothing there. New alone carries the facts into the advertisement;
+// Run is not needed for a config-derived report.
+func TestSpawnEngineIdentityIsConfig(t *testing.T) {
+	s := engine.New(engine.Config{
+		Identity: "llama.cpp b4321",
+		Command:  []string{"/bin/llama-server"},
+		Models:   []engine.ModelSpec{{ID: "m", Path: "/w/m.gguf", Port: freePort(t)}},
+		GPUProbe: testProbe,
+		Verifier: newStubVerifier("m"),
+	})
+	c := s.Capacity()
+	want := protocol.EngineReport{Family: "llama.cpp", Version: "b4321", Mode: protocol.EngineModeGuildBuilt}
+	if c.Engine != want {
+		t.Errorf("Engine = %+v, want %+v", c.Engine, want)
+	}
 }
 
 // TestURLModeAdvertisesActive is the happy path: the engine probes
