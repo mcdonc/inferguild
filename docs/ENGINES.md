@@ -404,10 +404,12 @@ engines that serve one model per process (vLLM):
 ```
 
 Each distinct URL is probed on its own, like spawn mode's per-child
-ports. Ids sharing a URL share its slot counts. A URL that stops
-answering drops its own ids from the advertisement, and the node
-goes unhealthy with it. Spawn mode has the same N-engine rule: one
-dead child takes the whole node with it.
+ports. Ids sharing a URL share its slot counts. The first URL whose
+health answer carries a device labels the advertisement's gpu
+object, and the OS probe covers the nodes that report none. A URL
+that stops answering drops its own ids from the advertisement, and
+the node goes unhealthy with it. Spawn mode has the same N-engine
+rule: one dead child takes the whole node with it.
 
 The flags:
 

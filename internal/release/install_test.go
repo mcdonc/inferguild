@@ -609,6 +609,133 @@ func TestInstallerAttachTakesManyModels(t *testing.T) {
 	}
 }
 
+// TestInstallerRefusesRepeatedModel pins the fresh-install half of
+// the duplicate guard: two --model flags naming the same id would
+// build a config the daemon refuses at boot (duplicate ids), so the
+// installer refuses at install instead.
+func TestInstallerRefusesRepeatedModel(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b", "--model", "qwen3-32b")
+	if code == 0 {
+		t.Fatalf("a repeated --model installed anyway:\n%s", out)
+	}
+	if !strings.Contains(out, "one entry per id") {
+		t.Errorf("refusal does not name the duplicate:\n%s", out)
+	}
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+}
+
+// TestInstallerRefusesRepeatedIdInKeptBlock pins the kept-block half
+// of the duplicate guard: a hand-edited block repeating an id is a
+// config the daemon refuses at boot, and the refusal must leave the
+// member's config untouched.
+func TestInstallerRefusesRepeatedIdInKeptBlock(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "var", "lib", "inferguild")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := `{
+  "identity": "attached engine",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "qwen3-32b"}, {"id": "qwen3-32b"}
+  ]
+}
+`
+	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000")
+	if code == 0 {
+		t.Fatalf("a kept block with a repeated id installed anyway:\n%s", out)
+	}
+	if !strings.Contains(out, "one entry per id") {
+		t.Errorf("refusal does not name the duplicate:\n%s", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != existing {
+		t.Error("the refusal disturbed the member's config")
+	}
+}
+
+// TestInstallerKeepsPerModelURLBlock pins the map's vLLM shape at
+// the kept block (#81): a hand-edited config with a url per model
+// and no shared one installs, its identity and per-model urls
+// intact — the shared --engine-url lands beside them as the
+// entries' default, changing nothing the models resolve to.
+func TestInstallerKeepsPerModelURLBlock(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "var", "lib", "inferguild")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := `{
+  "identity": "vllm 0.8",
+  "models": [
+    {"id": "qwen3-32b", "url": "http://127.0.0.1:8000"},
+    {"id": "llama-3.3-70b", "url": "http://127.0.0.1:8001"}
+  ]
+}
+`
+	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000")
+	if code != 0 {
+		t.Fatalf("a per-model-url block did not install:\n%s", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Identity string `json:"identity"`
+		URL      string `json:"url"`
+		Models   []struct {
+			ID  string `json:"id"`
+			URL string `json:"url"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatalf("parse installed config: %v", err)
+	}
+	if cfg.Identity != "vllm 0.8" || cfg.URL != "http://127.0.0.1:8000" ||
+		len(cfg.Models) != 2 ||
+		cfg.Models[0].ID != "qwen3-32b" || cfg.Models[0].URL != "http://127.0.0.1:8000" ||
+		cfg.Models[1].ID != "llama-3.3-70b" || cfg.Models[1].URL != "http://127.0.0.1:8001" {
+		t.Errorf("installed config = %s, want the kept per-model urls intact", raw)
+	}
+}
+
 // TestInstallerBundleRefusesAttachConfig pins the crossing in the
 // other direction (#80): a bundle install over an attach config
 // would rewrite it into a command-mode config whose kept models

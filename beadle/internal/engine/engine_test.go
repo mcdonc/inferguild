@@ -533,6 +533,14 @@ func TestConfigErrors(t *testing.T) {
 				{ID: "m2", Parallel: 1},
 			}
 		},
+		"per-model url beside command": func(c *engine.Config) {
+			// A model's own url is attach mode's field (#81); beside a
+			// command it is the mix-up the mutual-exclusion rule
+			// refuses — the config claims both shapes at once.
+			c.URL = ""
+			c.Command = []string{"bin"}
+			c.Models = []engine.ModelSpec{{ID: "m", URL: "http://a", Parallel: 1}}
+		},
 		"spawn model without path": func(c *engine.Config) {
 			c.Models = []engine.ModelSpec{{ID: "m", Port: 8101}}
 		},
