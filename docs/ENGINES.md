@@ -488,7 +488,12 @@ against the manifest, and with no catalog configured nothing is
 attestable, so the floor then judges the rung's word alone. The
 `challenge-verified` rung waits on the guildhall's challenge
 infrastructure; no beadle can send it yet, and the guildhall refuses
-the value at arrival until something can mint it.
+the value at arrival until something can mint it. The attached
+node's MUST-send rule has the usual upgrade caveat: a beadle that
+predates the field sends no assurance on an attached frame, and an
+upgraded guildhall refuses its advertisement until the beadle
+updates. Both ends must run this code for an attached node to
+advertise at all.
 
 An attach config that names a local weights path verifies that
 artifact like guild-built mode does: the guild's bytes, the
