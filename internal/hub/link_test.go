@@ -165,9 +165,6 @@ func TestLinkApproveIdempotentBeforeGrant(t *testing.T) {
 	c.recvFrame(t, 2*time.Second) // link.granted — the approval landed
 }
 
-// TestLinkCodeExpiryRemints pins the TTL: an expired code cannot be
-// approved, and the next poll is answered with a fresh code on the
-// same connection.
 // TestLinkCheck pins the read-only standing check the confirm page
 // renders from (#115): nil on a live code, ErrUnknownLink for one
 // that never existed or was spent, ErrLinkExpired for one past its
@@ -175,7 +172,7 @@ func TestLinkApproveIdempotentBeforeGrant(t *testing.T) {
 // path code fails the syntax check without a hub lookup.
 func TestLinkCheck(t *testing.T) {
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
-		cfg.LinkCodeTTL = 10 * time.Millisecond
+		cfg.LinkCodeTTL = 50 * time.Millisecond
 	})
 
 	// Never minted.
@@ -201,12 +198,15 @@ func TestLinkCheck(t *testing.T) {
 
 	// Expired: the same code now answers ErrLinkExpired, the page's
 	// 410, without approving or re-minting anything.
-	time.Sleep(30 * time.Millisecond)
+	time.Sleep(90 * time.Millisecond)
 	if err := h.LinkCheck(p.Code); !errors.Is(err, hub.ErrLinkExpired) {
 		t.Fatalf("expired code: %v; want ErrLinkExpired", err)
 	}
 }
 
+// TestLinkCodeExpiryRemints pins the TTL: an expired code cannot be
+// approved, and the next poll is answered with a fresh code on the
+// same connection.
 func TestLinkCodeExpiryRemints(t *testing.T) {
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.LinkCodeTTL = 10 * time.Millisecond

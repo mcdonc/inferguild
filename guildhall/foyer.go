@@ -69,9 +69,8 @@ func mountFoyerSurface(
 
 // mountPrefixShape is what may be built into a ServeMux pattern:
 // a plain literal path. ServeMux parses the patterns it is given,
-// so a brace or a wildcard in the operator's own -link-base path
-// would panic the boot instead of mis-serving a page; anything
-// outside this set mounts nothing and says so.
+// and a brace in a pattern panics the boot; anything outside this
+// set mounts nothing and says so.
 var mountPrefixShape = regexp.MustCompile(`^[A-Za-z0-9._~/-]+$`)
 
 // linkMountPrefix derives the reverse-proxy path prefix the public
@@ -108,16 +107,23 @@ func linkMountPrefix(base string, log *slog.Logger) string {
 // foyerNote is the boot line's public-front segment (#115): the
 // two pages and their mount shape. A prefix (the link base carried
 // a reverse-proxy path) is named with its forwarding requirement:
-// the account page, the installer, and the API stay mounted at the
-// root, so a prefix-keeping proxy must forward those paths too —
-// that is the deployment fact an operator checks a proxy config
-// against.
-func foyerNote(prefix string) string {
+// the hall's own routes stay mounted at the root, so a
+// prefix-keeping proxy must forward them too. The list is built
+// from what is actually mounted — no key store, no account route;
+// no release dir, no installer paths.
+func foyerNote(prefix string, keys, rel bool) string {
 	if prefix == "" {
 		return "; front door at GET / and link confirm at GET " +
 			"/link/<code> (public)"
 	}
+	forward := "/node, /v1"
+	if keys {
+		forward += ", /account"
+	}
+	if rel {
+		forward += ", /beadle.sh, /release"
+	}
 	return "; front door at GET " + prefix + "/ and link confirm at " +
 		"GET " + prefix + "/link/<code> (public, root too; the proxy " +
-		"must also forward /v1, /account, /beadle.sh)"
+		"must also forward " + forward + ")"
 }

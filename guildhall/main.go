@@ -243,7 +243,7 @@ func main() {
 		"base URL for link approvals (default: http://<addr>); what link.pending "+
 			"carries — a reverse-proxy path prefix here (https://host/guildhall) "+
 			"mounts the public pages under it too; the proxy must still forward "+
-			"/v1, /account and /beadle.sh to the hall",
+			"the hall's own routes (/node, /v1, /account, /beadle.sh, /release)",
 	)
 	name := flag.String(
 		"guild-name",
@@ -759,7 +759,7 @@ func serveHTTP(
 			base,
 			releaseNote(rel),
 			accountNote(keys),
-			foyerNote(prefix),
+			foyerNote(prefix, keys != nil, rel != nil),
 		)
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)
