@@ -280,7 +280,10 @@ func (s *Scheduler) judge(set protocol.ChallengeDispatch, res *protocol.Challeng
 		}
 		seen[r.Probe] = true
 		if r.Error != "" {
-			return false, "probe failed: " + r.Error, r.Probe
+			// The error string is engine-controlled text — it never
+			// reaches the log (#23's ids-and-counts rule). The refusal
+			// names the rule, not the bytes.
+			return false, "probe errored", r.Probe
 		}
 	}
 	if len(res.Probes) != len(set.Probes) {
