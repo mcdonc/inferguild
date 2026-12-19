@@ -32,7 +32,12 @@
 // platform, engine bundles per backend, signed SHA256SUMS) that is
 // verified whole at boot and served at stable URLs (/release/<file>
 // and /release/manifest.json), with the beadle.sh installer served
-// at /beadle.sh carrying the hall's own URL. The
+// at /beadle.sh carrying the hall's own URL. #90 adds the challenge
+// rung's guildhall half (PROTOCOL.md §9): -challenges names the
+// founder-curated probe file, the scheduler dispatches signed,
+// rotating sets to the nodes and judges the answers, and the relay
+// routes a model above its ad's declared word only while its node's
+// current challenge passes. The
 // beadle's verify-before-load is a later subissue. See issue #1, the
 // phase-0 checklist.
 package main
@@ -106,6 +111,9 @@ func main() {
 	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the assembly's number, curated by the founder in phase 0; ≤ 0")
 	maxTokens := flag.Int("max-tokens", 2048, "worst-case tokens a request that omits max_tokens is priced at in the floor check")
 	assuranceFloor := flag.String("assurance-floor", "declared", "the moot's dispatch floor (#84): the assurance rung — declared, challenge-verified, hash-verified — a node's advertised model must meet before the relay sends it a job; declared routes every rung the ads carry, and a requester may tighten it per request with the X-Guild-Assurance-Min header, never loosen it")
+	challengesPath := flag.String("challenges", "", "path to the challenge probe file (#90, PROTOCOL.md §9: JSON — per model, the pool of probe variants the signed sets are built from; the scheduler dispatches them, judges the answers, and mints the challenge-verified rung) — needs -catalog-key, the same guild key that signs every set")
+	challengeInterval := flag.Duration("challenge-interval", time.Hour, "spot-check cadence (#90): how long one challenge answer keeps a node+model fresh, and the scheduler's tick — a node that never answers hears its set again at every tick; the first tick runs at boot")
+	challengeRotate := flag.Duration("challenge-rotate", 24*time.Hour, "how often the live challenge set id rotates (#90): a fresh id re-signs the set, lapses every verdict earned under the old one, and the nodes earn the rung again")
 	maxTokS := flag.Float64("max-tok-s", 1e6, "tokens per second — the plausibility ceiling for models without a catalog entry: a measured delivery rate above it voids the job's credit (0: unjudged). The default is the test tier, generous enough that the mock engine's instant replies pass; a model with a manifest entry is banded at its performance-class tier instead")
 	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
@@ -116,7 +124,8 @@ func main() {
 		return
 	}
 	if err := validateBootFlags(*tokensPath, *auth, *memberKeysPath, *catalogPath, *catalogKeyPath, *releaseDir, *tlsCert, *tlsKeyPath,
-		*floor, *rate, int64(*maxTokens), *maxTokS, *backupDir, *backupInterval, *backupKeep, *assuranceFloor); err != nil {
+		*floor, *rate, int64(*maxTokens), *maxTokS, *backupDir, *backupInterval, *backupKeep, *assuranceFloor,
+		*challengesPath, *challengeInterval, *challengeRotate); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
@@ -129,6 +138,7 @@ func main() {
 		tlsCert: *tlsCert, tlsKeyPath: *tlsKeyPath,
 		backupDir: *backupDir, backupInterval: *backupInterval, backupKeep: *backupKeep,
 		assuranceFloor: *assuranceFloor,
+		challengesPath: *challengesPath, challengeInterval: *challengeInterval, challengeRotate: *challengeRotate,
 	}))
 }
 
@@ -137,9 +147,12 @@ func main() {
 // the stores a mode needs, and the pairs a feature needs — a catalog
 // without its key, a TLS listener without its key, and a release dir
 // without the guild key that must have signed what it serves. The
-// key alone (no catalog) is valid: the release channel needs it too.
+// key alone (no catalog) is valid: the release channel and the
+// challenge sets need it too. A probe file without its key is
+// refused the same way, and a challenge cadence must be positive.
 func validateBootFlags(tokensPath string, auth bool, memberKeysPath, catalogPath, catalogKeyPath, releaseDir, tlsCert, tlsKeyPath string,
-	floor, rate, maxTokens int64, maxTokS float64, backupDir string, backupInterval time.Duration, backupKeep int, assuranceFloor string) error {
+	floor, rate, maxTokens int64, maxTokS float64, backupDir string, backupInterval time.Duration, backupKeep int, assuranceFloor string,
+	challengesPath string, challengeInterval, challengeRotate time.Duration) error {
 	if err := validateBillingFlags(floor, rate, maxTokens, maxTokS); err != nil {
 		return err
 	}
@@ -161,16 +174,49 @@ func validateBootFlags(tokensPath string, auth bool, memberKeysPath, catalogPath
 	if releaseDir != "" && catalogKeyPath == "" {
 		return fmt.Errorf("-release-dir needs -catalog-key — the same guild key that signs the catalog must have signed the release set (one guild key, one trust root)")
 	}
-	if backupDir != "" {
-		if backupInterval <= 0 {
-			return fmt.Errorf("-backup-interval is %s; a snapshot cadence must be positive", backupInterval)
-		}
-		if backupInterval < time.Minute {
-			return fmt.Errorf("-backup-interval is %s; the floor is one minute — anything smaller is a snapshot storm", backupInterval)
-		}
-		if backupKeep < 1 {
-			return fmt.Errorf("-backup-keep is %d; retention never deletes the only copy, so at least one snapshot is kept", backupKeep)
-		}
+	if err := validateChallengeFlags(challengesPath, catalogKeyPath, challengeInterval, challengeRotate); err != nil {
+		return err
+	}
+	if err := validateBackupFlags(backupDir, backupInterval, backupKeep); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateChallengeFlags refuses the probe file's boot
+// misconfigurations (#90): a file without its signing key, and a
+// named file with a non-positive cadence.
+func validateChallengeFlags(challengesPath, catalogKeyPath string, challengeInterval, challengeRotate time.Duration) error {
+	if challengesPath == "" {
+		return nil
+	}
+	if catalogKeyPath == "" {
+		return fmt.Errorf("-challenges needs -catalog-key — the same guild key that signs the catalog signs every challenge set (#90)")
+	}
+	if challengeInterval <= 0 {
+		return fmt.Errorf("-challenge-interval is %s; a spot-check cadence must be positive", challengeInterval)
+	}
+	if challengeRotate <= 0 {
+		return fmt.Errorf("-challenge-rotate is %s; a rotation cadence must be positive", challengeRotate)
+	}
+	return nil
+}
+
+// validateBackupFlags refuses the snapshot cadence's boot
+// misconfigurations (#56): a non-positive or sub-minute interval,
+// and a retention that would delete the only copy.
+func validateBackupFlags(backupDir string, backupInterval time.Duration, backupKeep int) error {
+	if backupDir == "" {
+		return nil
+	}
+	if backupInterval <= 0 {
+		return fmt.Errorf("-backup-interval is %s; a snapshot cadence must be positive", backupInterval)
+	}
+	if backupInterval < time.Minute {
+		return fmt.Errorf("-backup-interval is %s; the floor is one minute — anything smaller is a snapshot storm", backupInterval)
+	}
+	if backupKeep < 1 {
+		return fmt.Errorf("-backup-keep is %d; retention never deletes the only copy, so at least one snapshot is kept", backupKeep)
 	}
 	return nil
 }
@@ -178,25 +224,28 @@ func validateBootFlags(tokensPath string, auth bool, memberKeysPath, catalogPath
 // serverCfg is the resolved command line — the values runServer
 // boots from. main validates them; runServer consumes them.
 type serverCfg struct {
-	addr           string
-	tokensPath     string
-	ledgerPath     string
-	catalogPath    string
-	catalogKeyPath string
-	releaseDir     string
-	linkBase       string
-	auth           bool
-	memberKeysPath string
-	tlsCert        string
-	tlsKeyPath     string
-	rate           int64
-	floor          int64
-	maxTokens      int64
-	maxTokS        float64
-	assuranceFloor string
-	backupDir      string
-	backupInterval time.Duration
-	backupKeep     int
+	addr              string
+	tokensPath        string
+	ledgerPath        string
+	catalogPath       string
+	catalogKeyPath    string
+	releaseDir        string
+	linkBase          string
+	auth              bool
+	memberKeysPath    string
+	tlsCert           string
+	tlsKeyPath        string
+	rate              int64
+	floor             int64
+	maxTokens         int64
+	maxTokS           float64
+	assuranceFloor    string
+	backupDir         string
+	backupInterval    time.Duration
+	backupKeep        int
+	challengesPath    string
+	challengeInterval time.Duration
+	challengeRotate   time.Duration
 }
 
 // runServer boots and serves: the tokens store, the catalog, the
@@ -233,8 +282,19 @@ func runServer(cfg serverCfg) int {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return 1
 	}
+	// The challenge store (#90): loaded and validated at boot — a
+	// bad probe file or a wrong key fails here, before any set could
+	// be dispatched. Open before the hub so the hub can hold the
+	// result callback; the scheduler starts after the listener.
+	chal, err := openChallenges(cfg, log)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		return 1
+	}
+	sched := challengeSchedulerOf(chal, cfg, log)
 	base := linkBaseURL(cfg.addr, cfg.linkBase, cfg.tlsCert != "")
-	h := hub.New(hub.Config{Store: store, LinkBaseURL: base, Log: log, Catalog: catalogOf(cat)})
+	h := hub.New(hub.Config{Store: store, LinkBaseURL: base, Log: log, Catalog: catalogOf(cat), OnChallenge: challengeCallbackOf(sched)})
+	sched.Attach(h)
 
 	// Bind before logging: "listening" must be a fact, not a hope —
 	// a busy port must fail the startup log with its error, not
@@ -286,7 +346,7 @@ func runServer(cfg serverCfg) int {
 	billing.Catalog = relayCatalogOf(cat)
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
 		Billing: billing, Identify: identifyOf(keys, led, log),
-		AssuranceFloor: cfg.assuranceFloor})
+		AssuranceFloor: cfg.assuranceFloor, Challenges: challengeVerdictsOf(sched)})
 	warnFreeGuildhall(cfg.auth, led)
 
 	// The release channel (#54): opened after the catalog — the same
@@ -318,8 +378,10 @@ func runServer(cfg serverCfg) int {
 	// to the catalog file reloads, re-signs, and republishes to
 	// every connected node — no restart. The context ends in
 	// shutdown, before the hub closes the sessions it would
-	// publish to.
+	// publish to. The challenge scheduler (#90) stops the same way:
+	// its dispatches die with the sessions they would target.
 	watchCancel := startCatalogWatch(cat, h)
+	challengeCancel := startChallenges(sched)
 	backupCancel, backupDone := startBackupLoop(led, cfg, log)
 
 	sig := make(chan os.Signal, 1)
@@ -337,7 +399,7 @@ func runServer(cfg serverCfg) int {
 	case <-sig:
 	}
 
-	shutdown(watchCancel, backupCancel, backupDone, srv, h, led)
+	shutdown(watchCancel, challengeCancel, backupCancel, backupDone, srv, h, led)
 	if serveErr != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", serveErr)
 		return 1
@@ -689,21 +751,22 @@ func catalogOf(cat *catalog.Service) hub.Catalog {
 	return cat
 }
 
-// shutdown brings the server down in order: the catalog watch
-// stops first (nothing left to publish), the backup loop is
-// cancelled and joined next (an in-flight snapshot finishes, or
-// the join gives up after 5s — past that cap, the ledger's close
-// itself waits out a still-running VACUUM, which is what actually
-// keeps the ledger from closing under a live snapshot), the HTTP
-// server stops taking requests, the
+// shutdown brings the server down in order: the catalog watch and
+// the challenge scheduler stop first (nothing left to publish or
+// dispatch), the backup loop is cancelled and joined next (an
+// in-flight snapshot finishes, or the join gives up after 5s — past
+// that cap, the ledger's close itself waits out a still-running
+// VACUUM, which is what actually keeps the ledger from closing under
+// a live snapshot), the HTTP server stops taking requests, the
 // nodes are disconnected (their in-flight jobs fail client-side,
 // §1.4), and the ledger store closes cleanly.
 // Every exit path after the store opens funnels through here —
 // os.Exit skips defers, so the error path calls this before
 // exiting, not a deferred close. Boot failures before this point
 // have nothing to shut down: openLedger closes its own store.
-func shutdown(watchCancel, backupCancel func(), backupDone <-chan struct{}, srv *http.Server, h *hub.Hub, led *ledger.Store) {
+func shutdown(watchCancel, challengeCancel, backupCancel func(), backupDone <-chan struct{}, srv *http.Server, h *hub.Hub, led *ledger.Store) {
 	watchCancel()
+	challengeCancel()
 	backupCancel()
 	if backupDone != nil {
 		select {

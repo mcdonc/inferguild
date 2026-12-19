@@ -1,0 +1,255 @@
+package challenge
+
+import (
+	"testing"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// fakeHub records the frames Send carries and answers Nodes from a
+// fixed snapshot.
+type fakeHub struct {
+	nodes []hub.Node
+	sent  map[string][]*protocol.ChallengeDispatch
+}
+
+func newFakeHub(nodes ...hub.Node) *fakeHub {
+	return &fakeHub{nodes: nodes, sent: make(map[string][]*protocol.ChallengeDispatch)}
+}
+
+func (f *fakeHub) Send(nodeID string, msg protocol.Message) error {
+	d, ok := msg.(*protocol.ChallengeDispatch)
+	if !ok {
+		panic("fakeHub asked to send a non-dispatch frame")
+	}
+	f.sent[nodeID] = append(f.sent[nodeID], d)
+	return nil
+}
+
+func (f *fakeHub) Nodes() []hub.Node { return f.nodes }
+
+// nodeAt builds one registry snapshot advertising the named models.
+func nodeAt(id, state string, connected bool, models ...string) hub.Node {
+	slots := make([]protocol.ModelSlot, 0, len(models))
+	for _, m := range models {
+		slots = append(slots, protocol.ModelSlot{ID: m, SlotsFree: 1})
+	}
+	return hub.Node{ID: id, Connected: connected, State: state,
+		Capacity: &protocol.Capacity{Models: slots}}
+}
+
+// fakeClock is the scheduler's controllable clock.
+type fakeClock struct{ t time.Time }
+
+func (c *fakeClock) Now() time.Time          { return c.t }
+func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
+
+// newTestScheduler builds a store over the fixture document, a
+// scheduler on the fake clock, and anchors lastRotate so a direct
+// tick() call does not rotate first.
+func newTestScheduler(t *testing.T) (*Store, *Scheduler, *fakeClock) {
+	t.Helper()
+	priv, _ := testKey(t)
+	st := openFixture(t, fixtureDoc(), priv)
+	clock := &fakeClock{t: time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)}
+	sched := New(SchedulerConfig{
+		Store: st, Interval: time.Hour, RotateEvery: 24 * time.Hour,
+		Now: clock.Now,
+	})
+	sched.lastRotate = clock.t
+	return st, sched, clock
+}
+
+func TestTickDispatchesToActiveCoveredNodes(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	h := newFakeHub(
+		nodeAt("n_active", protocol.NodeStateActive, true, "m-q4"),
+		nodeAt("n_paused", protocol.NodeStatePaused, true, "m-q4"),
+		nodeAt("n_draining", protocol.NodeStateDraining, true, "m-q4"),
+		nodeAt("n_dead", protocol.NodeStateActive, false, "m-q4"),
+		nodeAt("n_other", protocol.NodeStateActive, true, "other-model"),
+	)
+	sched.Attach(h)
+	sched.tick()
+
+	if len(h.sent["n_active"]) != 1 {
+		t.Fatalf("the active covered node got %d dispatches, want 1", len(h.sent["n_active"]))
+	}
+	for _, id := range []string{"n_paused", "n_draining", "n_dead", "n_other"} {
+		if len(h.sent[id]) != 0 {
+			t.Errorf("%s was dispatched a set", id)
+		}
+	}
+	d := h.sent["n_active"][0]
+	if d.Model != "m-q4" || d.Challenge == "" || d.Signature == "" {
+		t.Fatalf("dispatched set is %+v", d)
+	}
+	if d.MID == "" || d.TS.IsZero() {
+		t.Error("the dispatch envelope is incomplete")
+	}
+}
+
+func TestTickRepeatedUntilAnswered(t *testing.T) {
+	_, sched, clock := newTestScheduler(t)
+	h := newFakeHub(nodeAt("n_a", protocol.NodeStateActive, true, "m-q4"))
+	sched.Attach(h)
+	sched.tick()
+	sched.tick()
+	if len(h.sent["n_a"]) != 2 {
+		t.Fatalf("a silent node heard %d sets in two ticks, want 2 (re-dispatch on silence)", len(h.sent["n_a"]))
+	}
+	// The node answers; the same instant's next tick must not
+	// re-dispatch.
+	set, _ := sched.cfg.Store.Current("m-q4")
+	sched.OnResult("n_a", wholeResultFor(set))
+	sched.tick()
+	if got := len(h.sent["n_a"]); got != 2 {
+		t.Errorf("a fresh answer was re-dispatched (%d sends)", got)
+	}
+	// Past the interval the spot check comes around again.
+	clock.advance(2 * time.Hour)
+	sched.tick()
+	if got := len(h.sent["n_a"]); got != 3 {
+		t.Errorf("no steady-state spot check after the interval (%d sends)", got)
+	}
+}
+
+func TestVerdictPassesOnWholeAnswer(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	set, ok := sched.cfg.Store.Current("m-q4")
+	if !ok {
+		t.Fatal("no live set")
+	}
+	sched.OnResult("n_a", wholeResultFor(set))
+	if !sched.Passing("n_a", "m-q4") {
+		t.Error("a whole honest answer did not pass")
+	}
+	// The mint is per node+model: other pairs have no standing.
+	if sched.Passing("n_b", "m-q4") || sched.Passing("n_a", "other-model") {
+		t.Error("a verdict leaked to another node or model")
+	}
+}
+
+func TestVerdictFailsOnHonestFailures(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	set, _ := sched.cfg.Store.Current("m-q4")
+
+	res := wholeResultFor(set)
+	res.Probes[1].Error = "engine returned 503"
+	sched.OnResult("n_a", res)
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("a set with a failed probe passed")
+	}
+
+	set, _ = sched.cfg.Store.Current("m-q4")
+	res = wholeResultFor(set)
+	res.Probes = res.Probes[:1] // a set that answered half
+	sched.OnResult("n_a", res)
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("a partial answer passed")
+	}
+}
+
+func TestResultForStaleSetLandsNowhere(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	set, _ := sched.cfg.Store.Current("m-q4")
+
+	// A replay from before any dispatch: no standing, then a real
+	// answer — the replay must not have minted one.
+	sched.OnResult("n_a", wholeResultFor(set))
+	// Rotate out from under the standing verdict: the id comparison
+	// is the lapse.
+	sched.cfg.Store.Rotate()
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("the verdict survived its set's rotation")
+	}
+	// A straggler answer for the rotated-out set changes nothing.
+	sched.OnResult("n_a", wholeResultFor(set))
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("a stale answer minted the rung")
+	}
+	// The fresh set, answered, restores it.
+	fresh, _ := sched.cfg.Store.Current("m-q4")
+	if fresh.Challenge == set.Challenge {
+		t.Fatal("rotation did not change the set id")
+	}
+	sched.OnResult("n_a", wholeResultFor(fresh))
+	if !sched.Passing("n_a", "m-q4") {
+		t.Error("the fresh set's answer did not pass")
+	}
+}
+
+func TestResultForUncoveredModelIgnored(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	res := &protocol.ChallengeResult{Challenge: "ch_x", Model: "other-model"}
+	sched.OnResult("n_a", res) // must not panic, must not mint
+	if sched.Passing("n_a", "other-model") {
+		t.Error("an uncovered model minted a verdict")
+	}
+}
+
+func TestTickRotatesOnCadence(t *testing.T) {
+	_, sched, clock := newTestScheduler(t)
+	h := newFakeHub(nodeAt("n_a", protocol.NodeStateActive, true, "m-q4"))
+	sched.Attach(h)
+
+	sched.tick()
+	first, _ := sched.cfg.Store.Current("m-q4")
+
+	// Before the rotation cadence: the same set stays out.
+	clock.advance(23 * time.Hour)
+	sched.tick()
+	same, _ := sched.cfg.Store.Current("m-q4")
+	if same.Challenge != first.Challenge {
+		t.Error("the set rotated before its cadence")
+	}
+
+	// At the cadence: a fresh id goes out, and the node hears it.
+	clock.advance(2 * time.Hour)
+	sched.tick()
+	rotated, _ := sched.cfg.Store.Current("m-q4")
+	if rotated.Challenge == first.Challenge {
+		t.Error("the set did not rotate at its cadence")
+	}
+	last := h.sent["n_a"][len(h.sent["n_a"])-1]
+	if last.Challenge != rotated.Challenge {
+		t.Errorf("the node was sent set %q, want the rotated %q", last.Challenge, rotated.Challenge)
+	}
+}
+
+// wholeResultFor builds the capture the beadle would send for set:
+// one honest line per probe, the ids correlated.
+func wholeResultFor(set protocol.ChallengeDispatch) *protocol.ChallengeResult {
+	res := &protocol.ChallengeResult{Challenge: set.Challenge, Model: set.Model}
+	for _, p := range set.Probes {
+		res.Probes = append(res.Probes, protocol.ProbeResult{
+			Probe:        p.ID,
+			FinishReason: "stop",
+			UsageReport:  protocol.UsageReport{PromptTokens: 5, OutputTokens: 1},
+		})
+	}
+	return res
+}
+
+// The store and the scheduler agree on what a set is: the scheduler
+// answers with the same bytes the store signed, so a verify here is
+// the round trip a real dispatch takes. (catalog.VerifyChallenge is
+// the beadle's gate; this pins that nothing between Open and Send
+// breaks the canonical form.)
+func TestDispatchedSetVerifies(t *testing.T) {
+	priv, pub := testKey(t)
+	st := openFixture(t, fixtureDoc(), priv)
+	clock := &fakeClock{t: time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)}
+	sched := New(SchedulerConfig{Store: st, Interval: time.Hour, RotateEvery: 24 * time.Hour, Now: clock.Now})
+	h := newFakeHub(nodeAt("n_a", protocol.NodeStateActive, true, "m-q4"))
+	sched.Attach(h)
+	sched.tick()
+
+	d := *h.sent["n_a"][0]
+	if err := catalog.VerifyChallenge(&d, pub); err != nil {
+		t.Fatalf("the dispatched set does not verify: %v", err)
+	}
+}

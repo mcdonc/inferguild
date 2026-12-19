@@ -80,9 +80,10 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 	expectNoDispatch(t, srv, n, jobs, "m-q4", "a declared rung below the moot's floor")
 
 	// The same node claims the hash rung with an attested digest: the
-	// floor admits it. (challenge-verified itself is refused at the
-	// hub — no minter exists yet — so the hash rung is the only way
-	// past this floor today.)
+	// floor admits it. (A beadle cannot send challenge-verified —
+	// the mint is guildhall-side, #90 — so the hash rung, or a
+	// challenge verdict through cfg.Challenges, is the way past this
+	// floor.)
 	advertiseRung(t, h, n, protocol.NodeStateActive, protocol.AssuranceHashVerified, "sha256:ok")
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
@@ -95,6 +96,67 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 	case <-jobs:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the hash-verified slot was never dispatched")
+	}
+}
+
+// fakeVerdicts is the challenge scheduler's seam (#90): the test's
+// word on which node+model pairs currently pass. Flip `pass` between
+// requests — a request reads it once, and no request is in flight
+// while a test flips it.
+type fakeVerdicts struct{ pass bool }
+
+func (f *fakeVerdicts) Passing(nodeID, model string) bool { return f.pass }
+
+// TestChallengeVerdictMintsTheRung pins the mint (#90, §9): at a
+// challenge-verified floor, a declared slot routes only while its
+// node's current challenge verdict stands — passing mints the rung,
+// a lapsed verdict unmints it, and the ad's word is never the gate's
+// input on its own. The verdict upgrades only: a hash-verified slot
+// keeps routing with no verdict at all.
+func TestChallengeVerdictMintsTheRung(t *testing.T) {
+	verdicts := &fakeVerdicts{pass: false}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.AssuranceFloor = protocol.AssuranceChallengeVerified
+		cfg.Challenges = verdicts
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	advertiseRung(t, h, n, protocol.NodeStateActive, protocol.AssuranceDeclared, "")
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+
+	// No verdict: the declared rung faces the floor alone.
+	expectNoDispatch(t, srv, n, jobs, "m-q4", "a declared rung with no challenge verdict")
+
+	// The verdict stands: the same declared slot routes.
+	verdicts.pass = true
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a passing challenge verdict: status %d, want 200", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	select {
+	case <-jobs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the minted slot was never dispatched")
+	}
+
+	// The verdict lapses (a rotation the node has not answered): the
+	// rung unmints, and the floor gates again.
+	verdicts.pass = false
+	expectNoDispatch(t, srv, n, jobs, "m-q4", "a lapsed challenge verdict")
+
+	// The mint upgrades only: a hash-verified slot keeps routing
+	// with no verdict at all — a failed challenge never downgrades
+	// the ad's own claim.
+	advertiseRung(t, h, n, protocol.NodeStateActive, protocol.AssuranceHashVerified, "sha256:ok")
+	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("hash-verified without a verdict: status %d, want 200", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
 	}
 }
 

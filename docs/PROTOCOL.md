@@ -157,14 +157,17 @@ made from this message alone.
   (#79, #84). `hash-verified` is the byte guarantee: the beadle
   hashed the weights against the catalog manifest (#43).
   `challenge-verified` is the engine-agnostic guarantee: the engine
-  currently passes the guild's signed behavioral challenge. The
-  challenge infrastructure is a later subissue; nothing mints this
-  rung yet, and the guildhall refuses the value at arrival — a
-  beadle that sends it gets a bad message, not a stored claim.
+  currently passes the guild's signed behavioral challenge (§9).
+  The guildhall mints the rung from its own verdict. A beadle never
+  sends the value, and the guildhall refuses it at arrival — a
+  self-claimed rung that skips the digest gate is the fraud the
+  ladder closes.
   `declared` is the catalog's word alone: the id is cataloged and
   the member stands behind what their engine loaded — the rung for
-  an attached model with no local artifact, until the challenge
-  infrastructure gives attached models a stronger one. A guild-built
+  an attached model with no local artifact. A model whose node
+  currently passes the guild's challenge routes at
+  `challenge-verified` (§9), above whatever weaker rung the ad
+  claims. A guild-built
   engine claims `hash-verified` on every model, or the guildhall
   refuses the frame: it loaded and hashed the weights itself
   (#43), so any other rung is a lie the N−1 reading would reward.
@@ -174,7 +177,8 @@ made from this message alone.
   `gpu.memory_model`'s MUST on unified nodes), so the guildhall
   refuses an attached frame without it. A value outside the ladder
   is a bad message. The challenge rung's evidence is §9: a node's
-  captures earn the rung only through the guildhall's verdict.
+  captures earn the rung only through the guildhall's verdict, and
+  the rung stands only while the current challenge passes.
   The guildhall MUST NOT dispatch a model whose advertised rung is
   below the dispatch floor. The floor is the stricter of the moot's
   configured floor and the requester's `x-guild-assurance-min`
@@ -376,8 +380,9 @@ mechanism: v1 software must keep working when these appear.
 
 The ladder's challenge rung (#79, #84) is behavioral: does this
 engine answer like the cataloged model? The guildhall asks with a
-challenge.dispatch (#90 owns the rotation and the scheduler). The
-beadle answers with a challenge.result (#91). The guildhall
+challenge.dispatch, minted and dispatched by the spot-check
+scheduler (#90). The beadle answers with a challenge.result (#91).
+The guildhall
 compares the capture against the catalog's reference profiles and
 per-quant tolerance bands (#92), and the verdict mints the rung.
 This section pins the wire between the two halves.
@@ -461,10 +466,21 @@ rules. Local-first holds: a paused or draining beadle answers
 nothing, and the guildhall re-dispatches later. A set with no
 verifiable signature, a bad shape, or no serving engine answers
 nothing too. Silence is the refusal; the scheduler treats a set
-with no result in its window as one to re-dispatch. The capture
-claims nothing: the rung's word stays the guildhall's, and an
-advertised `challenge-verified` value is refused at arrival (§3)
-until the guildhall can mint it.
+with no result in its window as one to re-dispatch.
+
+The scheduler dispatches the current set to every active node that
+advertises the model, guild-built or attached. A set id rotates on
+the guildhall's cadence, so an answer lands only while its set is
+the one out. The verdict is the guildhall's alone. The #90 rule is
+structural: a set passed when it answered whole with every probe
+honest. #92's per-quant bands sharpen the rule into a behavioral
+comparison. A verdict stands only for the set id it answered, so a
+rotation lapses every rung earned under the old id and the nodes
+earn it again. The relay routes a model above its ad's declared
+word only while its node's current challenge passes (§3). The
+capture claims nothing: the rung's word stays the guildhall's, and
+an advertised `challenge-verified` value is refused at arrival
+(§3) — the mint is the verdict's, never the frame's.
 
 ## Non-goals
 

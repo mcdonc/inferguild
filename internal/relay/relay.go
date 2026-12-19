@@ -56,6 +56,14 @@ const defaultMaxAttempts = 2
 // Authorization header's key).
 const HeaderAssuranceMin = "X-Guild-Assurance-Min"
 
+// Verdicts is the challenge rung's mint (#90): the challenge
+// scheduler's answer to one question — does this node currently
+// pass the guild's signed behavioral challenge for this model?
+// *challenge.Scheduler satisfies it; tests hand a fake.
+type Verdicts interface {
+	Passing(nodeID, model string) bool
+}
+
 // eventBuffer bounds one job's relay queue. Deltas pile up when the
 // client drains slowly (TCP backpressure on a streaming response);
 // past the bound the job fails honestly instead of stalling the
@@ -130,6 +138,14 @@ type Config struct {
 	// declared default routes every rung the ads carry: a floor the
 	// moot never set refuses nothing.
 	AssuranceFloor string
+
+	// Challenges is the challenge rung's mint (#90, §9): the
+	// scheduler's word on which node+model pairs currently pass the
+	// guild's signed behavioral challenge. The router judges a
+	// passing slot at the challenge rung, above the declared word
+	// its ad carries; nil means no minter is wired and every slot
+	// routes on its advertised rung alone (the pre-#90 shape).
+	Challenges Verdicts
 
 	// Count is the gateway's token counter (#33) — the metering
 	// authority's measure. Default: ApproxCounter (one token per

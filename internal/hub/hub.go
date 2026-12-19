@@ -82,6 +82,15 @@ type Config struct {
 	// node's frames) and must not call back into the hub.
 	OnFrame func(nodeID string, msg protocol.Message)
 
+	// OnChallenge receives every decoded challenge.result (§9, #90)
+	// after the hub's light wire validation — the challenge
+	// scheduler's feed; the verdict is the scheduler's word, never
+	// this frame's. nil: the frame is touched and dropped (a
+	// guildhall running no probe file). Read straight from Config —
+	// set once at New, unlike the Attach-swapped pair — and called on
+	// the session's read goroutine: it must not block.
+	OnChallenge func(nodeID string, msg *protocol.ChallengeResult)
+
 	// OnNodeDown is called once for every session that completed its
 	// handshake and then ended — node death, liveness failure,
 	// replacement by a reconnect, or hub Close. PROTOCOL.md §1.4:
@@ -183,6 +192,14 @@ type Hub struct {
 type handlers struct {
 	onFrame    func(nodeID string, msg protocol.Message)
 	onNodeDown func(nodeID string)
+}
+
+// onChallenge forwards a validated challenge.result to the scheduler
+// callback, when one is wired (§9, #90).
+func (h *Hub) onChallenge(nodeID string, msg *protocol.ChallengeResult) {
+	if cb := h.cfg.OnChallenge; cb != nil {
+		cb(nodeID, msg)
+	}
 }
 
 // New builds a Hub, completing cfg's zero fields with the

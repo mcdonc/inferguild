@@ -202,9 +202,12 @@ func servesModel(n hub.Node, model string) bool {
 // judge applies the dispatch gates to one node: the model hot with a
 // free slot, the slot's assurance at or above the policy floor (#84 —
 // the moot's floor and the requester's per-request one, whichever is
-// stricter), the slot's digest attested when the rung claims bytes
+// stricter — with the challenge mint applied first, #90: a node
+// passing the guild's current challenge for the model routes at the
+// challenge rung), the slot's digest attested when the rung claims bytes
 // were hashed (#44: hash-verified must name and match the manifest's
-// digest; a declared slot names no bytes — its rung faced the floor),
+// digest; the challenge and declared rungs claim no bytes — nothing
+// here is attestable, and the rung alone (floored above) is the claim),
 // the node's engine
 // build at or above the model's floor (§4) — a guild-built-node gate
 // only (#83): the floor is the pinned llama.cpp bundle's number, and
@@ -241,9 +244,9 @@ func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate
 		if ms.ID != model || ms.SlotsFree <= 0 {
 			continue
 		}
-		rung := ms.EffectiveAssurance()
+		rung := r.mintedRung(n, model, ms.EffectiveAssurance())
 		if protocol.AssuranceRank(rung) < floorRank {
-			r.log.Warn("node skipped for routing: advertised assurance is below the policy floor",
+			r.log.Warn("node skipped for routing: assurance is below the policy floor",
 				"node_id", n.ID, "model", model, "assurance", rung, "assurance_floor", assurFloor)
 			gated = true
 			continue
@@ -264,6 +267,20 @@ func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate
 		return vGated
 	}
 	return vSkip
+}
+
+// mintedRung applies the challenge mint (#90, §9) to one slot's
+// advertised rung: a node whose current challenge for the model
+// passes routes at the challenge rung, above the declared word the
+// ad carries. The verdict upgrades only — a hash-verified slot
+// already outranks the challenge, and a failed, lapsed, or absent
+// verdict changes nothing, never the ad's own claim.
+func (r *Relay) mintedRung(n hub.Node, model, rung string) string {
+	if protocol.AssuranceRank(rung) < protocol.AssuranceRank(protocol.AssuranceChallengeVerified) &&
+		r.cfg.Challenges != nil && r.cfg.Challenges.Passing(n.ID, model) {
+		return protocol.AssuranceChallengeVerified
+	}
+	return rung
 }
 
 // buildFloor reads the model's engine_build_min from the Book of

@@ -59,15 +59,42 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 	for _, word := range []string{
 		protocol.AssuranceDeclared, protocol.AssuranceChallengeVerified, protocol.AssuranceHashVerified,
 	} {
-		if err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, word); err != nil {
+		if err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, word, "", 0, 0); err != nil {
 			t.Errorf("assurance floor %q: %v", word, err)
 		}
 	}
 	for _, word := range []string{"", "attested", "HASH-VERIFIED", "hash-verifed"} {
-		err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, word)
+		err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, word, "", 0, 0)
 		if err == nil {
 			t.Errorf("assurance floor %q was accepted", word)
 		}
+	}
+}
+
+// TestChallengesFlagValidation pins the boot gate for the challenge
+// probe file (#90): the file needs the guild key that signs its
+// sets, and a named file needs positive cadences — a typo'd or
+// zeroed cadence fails loudly at startup, not at the first tick.
+func TestChallengesFlagValidation(t *testing.T) {
+	// No probe file named: every cadence is irrelevant, no key needed.
+	if err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, "declared", "", 0, 0); err != nil {
+		t.Errorf("no probe file: %v", err)
+	}
+	// The file with its key and honest cadences passes.
+	if err := validateBootFlags("t", false, "", "", "k", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, "declared", "ch.json", time.Hour, 24*time.Hour); err != nil {
+		t.Errorf("probe file with key: %v", err)
+	}
+	// The file without the key is refused — the same guild key signs
+	// the catalog, the release set, and every challenge set.
+	if err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, "declared", "ch.json", time.Hour, 24*time.Hour); err == nil {
+		t.Error("probe file without -catalog-key was accepted")
+	}
+	// The cadences must be positive.
+	if err := validateBootFlags("t", false, "", "", "k", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, "declared", "ch.json", 0, 24*time.Hour); err == nil {
+		t.Error("zero -challenge-interval was accepted")
+	}
+	if err := validateBootFlags("t", false, "", "", "k", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, "declared", "ch.json", time.Hour, 0); err == nil {
+		t.Error("zero -challenge-rotate was accepted")
 	}
 }
 
