@@ -450,7 +450,8 @@ One frame per dispatch, after every probe has run:
 - `text`: a canary probe's completion. A logprob probe carries no
   text: the capture's tokens are the evidence.
 - `error`: the probe's honest failure (the engine refused or died
-  mid-probe). A failed probe fails the set's verdict for that
+  mid-probe, or its capture ran past the per-probe capture budget).
+  A failed probe fails the set's verdict for that
   probe; the other probes still answer.
 - `usage_report`: informational, the same shape and standing as
   §5's stream events.

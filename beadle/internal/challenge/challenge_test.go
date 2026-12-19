@@ -370,3 +370,61 @@ func TestRefusesWithoutVerifier(t *testing.T) {
 	})
 	runSilent(t, h, dispatch("mock-8b-q4", canaryProbe("c1")))
 }
+
+// TestOversizedCaptureFailsItsProbe pins the outbound budget: an
+// engine that answers with body-sized text gets that probe failed
+// honestly — the set still answers, the other probes ride along,
+// and the result frame stays under the hub's read limit.
+func TestOversizedCaptureFailsItsProbe(t *testing.T) {
+	h := startHarness(t, nil)
+
+	// A canary probe whose answer is far past any sane capture.
+	giant := make([]byte, 512*1024)
+	for i := range giant {
+		giant[i] = byte('a' + i%26)
+	}
+	giantServed := false
+	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Answer the first request with the giant body, the rest
+		// with the mock's honest surface.
+		if r.URL.Path == "/v1/chat/completions" && !giantServed {
+			giantServed = true
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{
+				"id": "chatcmpl-giant", "object": "chat.completion",
+				"choices": []map[string]any{{
+					"message":       map[string]any{"role": "assistant", "content": string(giant)},
+					"finish_reason": "stop",
+				}},
+				"usage": map[string]int{"prompt_tokens": 5, "completion_tokens": 1},
+			})
+			return
+		}
+		h.engine.Handler().ServeHTTP(w, r)
+	})
+	srv := httptest.NewServer(wrapped)
+	defer srv.Close()
+	h.r = challenge.New(challenge.Config{
+		Resolve: func(string) (string, bool) { return srv.URL, true },
+		Verify:  passAll,
+		Log:     discard(),
+	})
+
+	res := run(t, h, dispatch("mock-8b-q4", canaryProbe("c_giant"), canaryProbe("c_small")))
+	if res.Probes[0].Error == "" {
+		t.Fatalf("the giant capture should fail its probe: %+v", res.Probes[0])
+	}
+	if !strings.Contains(res.Probes[0].Error, "budget") {
+		t.Fatalf("the failure names the budget: %q", res.Probes[0].Error)
+	}
+	if res.Probes[1].Error != "" || res.Probes[1].Text == "" {
+		t.Fatalf("the small probe still answers: %+v", res.Probes[1])
+	}
+	frame, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	if len(frame) >= protocol.MaxFrameBytes {
+		t.Fatalf("the result frame is %d bytes; the budget must keep it under the hub's %d", len(frame), protocol.MaxFrameBytes)
+	}
+}

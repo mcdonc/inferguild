@@ -436,16 +436,26 @@ func TestGenerateKey(t *testing.T) {
 }
 
 // challengeFixture builds a well-formed two-probe set for the
-// signature tests.
+// signature tests. The first probe's message decodes from JSON with
+// an unknown field and an escape-bearing string — the
+// canonicalization's unknown-field preservation is part of the
+// signing contract (signedChallengeDoc's comment), and the fixture
+// holds it to the round trip.
 func challengeFixture() *protocol.ChallengeDispatch {
 	zero := 0.0
+	var templated protocol.ChatMessage
+	if err := json.Unmarshal(
+		[]byte(`{"role":"user","content":"profile <prompt> & more","x_template":"guild-v1"}`),
+		&templated); err != nil {
+		panic(err)
+	}
 	return &protocol.ChallengeDispatch{
 		Challenge: "ch_01H",
 		Model:     "qwen3-14b-q4",
 		Probes: []protocol.ChallengeProbe{
 			{
 				ID: "p1", Kind: protocol.ChallengeLogprob,
-				Messages:  []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"profile prompt"`)}},
+				Messages:  []protocol.ChatMessage{templated},
 				MaxTokens: 16, Temperature: &zero, TopLogprobs: 3,
 			},
 			{

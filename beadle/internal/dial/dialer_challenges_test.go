@@ -3,6 +3,7 @@ package dial_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -172,4 +173,61 @@ func TestChallengeSkippedWhenDraining(t *testing.T) {
 	stop := runDialer(t, dd)
 	defer stop()
 	dd.Drain()
+}
+
+// TestChallengeDispatchOverDefaultReadLimit pins the read budget:
+// coder/websocket reads at 32 KiB unless told otherwise, and §9's
+// caps bound probe count and tokens, never prompt size — a legal
+// dispatch rides a bigger frame than the default. The session sets
+// the guild's limit, so a frame-sized set is answered, not a
+// message-too-big close.
+func TestChallengeDispatchOverDefaultReadLimit(t *testing.T) {
+	big := challengeDispatchFrame("ch_big")
+	prompt := strings.Repeat("challenge prompt filler — ", 1600) // ~42 KB of content
+	raw, err := json.Marshal([]protocol.ChatMessage{{Role: "user", Content: mustJSON(t, prompt)}})
+	if err != nil {
+		t.Fatalf("marshal prompt: %v", err)
+	}
+	_ = raw
+	big.Probes[0].Messages = []protocol.ChatMessage{{Role: "user", Content: mustJSON(t, prompt)}}
+	frame, err := json.Marshal(big)
+	if err != nil {
+		t.Fatalf("marshal dispatch: %v", err)
+	}
+	if len(frame) <= 32*1024 {
+		t.Fatalf("fixture is only %d bytes; it must exceed the 32 KiB default it guards against", len(frame))
+	}
+
+	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		if f.readHello(conn) == nil {
+			return
+		}
+		f.send(conn, welcomeFrame())
+		pump := startPump(conn)
+		f.send(conn, big)
+
+		res := pump.recvType(t, protocol.TypeChallengeResult, 2*time.Second).(*protocol.ChallengeResult)
+		if res.Challenge != "ch_big" {
+			t.Errorf("result identity: %+v", res)
+		}
+	})
+
+	cfg := dialjobConfig(f.url())
+	cfg.Challenges = func(ctx context.Context, d *protocol.ChallengeDispatch, emit func(protocol.Message)) {
+		emit(resultFor(d))
+	}
+	d := dial.New(cfg)
+	stop := runDialer(t, d)
+	defer stop()
+}
+
+// mustJSON encodes s as a JSON string value for a ChatMessage's
+// raw content field.
+func mustJSON(t *testing.T, s string) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("marshal %q: %v", s, err)
+	}
+	return b
 }

@@ -127,14 +127,16 @@ const (
 	MaxChallengeProbes      = 8
 	MaxChallengeTokens      = 64
 	MaxChallengeTopLogprobs = 5
+	MaxChallengeIDLen       = 128
 )
 
 // MaxFrameBytes is the hub's default read limit (1 MiB) — an
 // implementation default, not a wire law PROTOCOL.md states: the
 // hub's ReadLimit is per-instance config, and a hub configured
 // lower fails the connection on frames this size. The job events'
-// decode cap and the dialer's advertisement budget carry the same
-// number, so the three cannot drift apart.
+// decode cap, the dialer's advertisement budget, and the beadle's
+// inbound read limit (a §9 dispatch's prompts are only frame-
+// bounded) carry the same number, so the four cannot drift apart.
 const MaxFrameBytes = 1 << 20
 
 // Error codes (PROTOCOL.md §7). Session-level errors close the
@@ -730,6 +732,9 @@ func ValidateChallenge(d *ChallengeDispatch) error {
 func validateChallengeProbe(challenge string, i int, p *ChallengeProbe, ids map[string]bool) error {
 	if p.ID == "" {
 		return fmt.Errorf("challenge %s: probe %d has an empty id", challenge, i)
+	}
+	if len(p.ID) > MaxChallengeIDLen {
+		return fmt.Errorf("challenge %s: probe %d id is %d bytes — the cap is %d", challenge, i, len(p.ID), MaxChallengeIDLen)
 	}
 	if ids[p.ID] {
 		return fmt.Errorf("challenge %s: probe %q appears twice — result correlation reads the ids", challenge, p.ID)

@@ -344,8 +344,9 @@ type completionChoice struct {
 
 // choiceLogprobs is the OpenAI logprobs object of one choice —
 // served whole-completion only, the shape the challenge runner
-// reads (#91). Streaming challenges are not a thing: a capture is
-// one body.
+// reads (#91). A streaming request that also asks for logprobs gets
+// plain deltas: the stream path does not build captures, and the
+// challenge surface is whole-body by contract.
 type choiceLogprobs struct {
 	Content []contentToken `json:"content"`
 }

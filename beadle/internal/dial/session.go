@@ -92,6 +92,14 @@ func (d *Dialer) connect(ctx context.Context) (ran bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	// The inbound frame budget is the guild's, not coder/websocket's
+	// 32 KiB default: a §9-legal challenge dispatch (prompts are only
+	// frame-bounded) or a full catalog snapshot rides a bigger frame,
+	// and a read past the default closes the connection with
+	// message-too-big — session death, redial, and the same dispatch
+	// killing the next session too. The hub reads at the same limit,
+	// so the two directions share the one budget.
+	conn.SetReadLimit(protocol.MaxFrameBytes)
 	s := &session{d: d, conn: conn, jobs: make(map[string]context.CancelFunc)}
 	s.ctx, s.cancel = context.WithCancel(dctx)
 	defer s.cleanup()
@@ -453,8 +461,11 @@ func (s *session) linkGranted(m *protocol.LinkGranted) {
 }
 
 // challenge runs one challenge.dispatch (#91, §9): the handler runs
-// on its own goroutine, claims the pause gate a job claims, and its
-// one emitted frame — challenge.result — is stamped and sent by the
+// on its own goroutine, claims the pause gate a job claims and
+// counts toward the same in-flight set a job counts toward — a
+// dispatch that raced a pause flip is skipped, and one that raced a
+// drain finishes within DrainWait's bound like any job — and its one
+// emitted frame, challenge.result, is stamped and sent by the
 // session. A beadle that is draining, or paused (issue #22, the
 // local-first rule: challenge load is guild load), or racing a
 // pause flip skips the set: nothing is emitted, and the guildhall's
@@ -471,6 +482,9 @@ func (s *session) challenge(d *protocol.ChallengeDispatch) {
 	if reason == "" && !s.d.gate.claim() {
 		reason = "paused" // the flip landed between Paused() and here (issue #22's gate)
 	}
+	if reason == "" {
+		s.inflight.Add(1) // the drain wait counts this set, as it counts a job
+	}
 	s.jobsMu.Unlock()
 	if reason != "" {
 		s.d.log.Info("challenge skipped", "challenge", d.Challenge, "model", d.Model, "reason", reason)
@@ -478,8 +492,9 @@ func (s *session) challenge(d *protocol.ChallengeDispatch) {
 	}
 	cctx, cancel := context.WithCancel(s.ctx)
 	go func() {
-		defer cancel()
 		defer s.d.gate.release()
+		defer s.inflight.Done()
+		defer cancel()
 		s.d.cfg.Challenges(cctx, d, func(m protocol.Message) {
 			if err := s.sendStamped(m); err != nil {
 				s.d.log.Debug("challenge result send failed",
