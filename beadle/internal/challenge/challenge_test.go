@@ -360,3 +360,13 @@ func TestRunAbandonsOnContext(t *testing.T) {
 		t.Fatal("a cancelled run emitted a result")
 	}
 }
+
+// TestRefusesWithoutVerifier pins the fail-closed default: a runner
+// with no Verify wired answers nothing — the same refusal-by-absence
+// as a dialer with no Catalog callback.
+func TestRefusesWithoutVerifier(t *testing.T) {
+	h := startHarness(t, func(cfg *challenge.Config) {
+		cfg.Verify = nil
+	})
+	runSilent(t, h, dispatch("mock-8b-q4", canaryProbe("c1")))
+}

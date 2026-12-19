@@ -55,10 +55,9 @@ type Config struct {
 
 	// Verify checks the dispatch's guild signature — main wires
 	// catalog.VerifyChallenge against the pinned key's public half.
-	// Nil verifies nothing, which exists only so a test can run the
-	// runner without a key; production wiring always sets it. A
-	// failed check refuses the whole set: an unsigned or
-	// foreign-signed dispatch is answered by no one.
+	// Nil is the fail-closed shape, the same as a dialer with no
+	// Catalog callback: no verifier, no answers — every dispatch is
+	// refused by absence.
 	Verify func(d *protocol.ChallengeDispatch) error
 
 	Client *http.Client // default: no timeout — the run ctx and Timeout bound it
@@ -106,12 +105,15 @@ func New(cfg Config) *Runner {
 // nothing: the engine request aborts, and a capture cut short would
 // read as a verdict the guildhall cannot place.
 func (r *Runner) Run(ctx context.Context, d *protocol.ChallengeDispatch, emit func(protocol.Message)) {
-	if r.cfg.Verify != nil {
-		if err := r.cfg.Verify(d); err != nil {
-			r.log.Warn("challenge dispatch refused: signature",
-				"challenge", d.Challenge, "model", d.Model, "err", err)
-			return
-		}
+	if r.cfg.Verify == nil {
+		r.log.Warn("challenge dispatch refused; no verifier wired",
+			"challenge", d.Challenge, "model", d.Model)
+		return
+	}
+	if err := r.cfg.Verify(d); err != nil {
+		r.log.Warn("challenge dispatch refused: signature",
+			"challenge", d.Challenge, "model", d.Model, "err", err)
+		return
 	}
 	if err := protocol.ValidateChallenge(d); err != nil {
 		r.log.Warn("challenge dispatch refused: shape",
