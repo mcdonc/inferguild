@@ -1,6 +1,10 @@
 package challenge
 
 import (
+	"bytes"
+	"log/slog"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -252,4 +256,211 @@ func TestDispatchedSetVerifies(t *testing.T) {
 	if err := catalog.VerifyChallenge(&d, pub); err != nil {
 		t.Fatalf("the dispatched set does not verify: %v", err)
 	}
+}
+
+// fakeProfiles is the catalog's behavioral seam (#92): a fixed
+// answer key and one band for every model.
+type fakeProfiles struct {
+	refs    map[string]protocol.ChallengeReference // probe id → the answer key
+	band    catalog.Band
+	hasBand bool
+}
+
+func (f *fakeProfiles) References(model string) (map[string]protocol.ChallengeReference, bool) {
+	return f.refs, true
+}
+
+func (f *fakeProfiles) Band(string) (catalog.Band, bool) { return f.band, f.hasBand }
+
+// banded attaches the gguf band and an answer key to a scheduler.
+func banded(sched *Scheduler, refs map[string]protocol.ChallengeReference) {
+	sched.cfg.Profiles = &fakeProfiles{refs: refs, band: gguf, hasBand: true}
+}
+
+func TestReferencelessProbesJudgeStructurally(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	// One reference, for the canary only: the logprob probe answers
+	// structurally, the canary behaviorally.
+	banded(sched, map[string]protocol.ChallengeReference{
+		"p_canary": {Probe: "p_canary", Canary: "gamma"},
+	})
+	set, _ := sched.cfg.Store.Current("m-q4")
+	res := wholeResultFor(set)
+	for i := range res.Probes {
+		if res.Probes[i].Probe == "p_canary" {
+			res.Probes[i].Text = "gamma"
+		}
+	}
+	sched.OnResult("n_a", res)
+	if !sched.Passing("n_a", "m-q4") {
+		t.Error("a reference-bearing canary matched and the set still failed")
+	}
+}
+
+func TestCanaryMismatchFailsTheSet(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	banded(sched, map[string]protocol.ChallengeReference{
+		"p_canary": {Probe: "p_canary", Canary: "gamma"},
+	})
+	set, _ := sched.cfg.Store.Current("m-q4")
+	res := wholeResultFor(set)
+	for i := range res.Probes {
+		if res.Probes[i].Probe == "p_canary" {
+			res.Probes[i].Text = "delta" // a wrong model's word
+		}
+	}
+	sched.OnResult("n_a", res)
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("a wrong canary answer passed the band")
+	}
+}
+
+func TestLogprobProfileJudgedWithinBand(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	banded(sched, map[string]protocol.ChallengeReference{
+		"p_profile": {Probe: "p_profile", Logprobs: []float64{-0.31, -0.08, -1.02}},
+	})
+	set, _ := sched.cfg.Store.Current("m-q4")
+	res := wholeResultFor(set)
+	for i := range res.Probes {
+		if res.Probes[i].Probe == "p_profile" {
+			res.Probes[i].Logprobs = lp(-0.35, -0.10, -0.98)
+		}
+	}
+	sched.OnResult("n_a", res)
+	if !sched.Passing("n_a", "m-q4") {
+		t.Error("a capture within the band failed")
+	}
+
+	set, _ = sched.cfg.Store.Current("m-q4")
+	res = wholeResultFor(set)
+	for i := range res.Probes {
+		if res.Probes[i].Probe == "p_profile" {
+			res.Probes[i].Logprobs = lp(-0.31, -0.08, -3.7) // the far tail of another model
+		}
+	}
+	sched.OnResult("n_a", res)
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("a capture past the per-token band passed")
+	}
+}
+
+func TestReferenceWithoutBandFailsClosed(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	sched.cfg.Profiles = &fakeProfiles{
+		refs: map[string]protocol.ChallengeReference{
+			"p_canary": {Probe: "p_canary", Canary: "gamma"},
+		},
+		hasBand: false, // an unmapped quant
+	}
+	set, _ := sched.cfg.Store.Current("m-q4")
+	res := wholeResultFor(set)
+	for i := range res.Probes {
+		if res.Probes[i].Probe == "p_canary" {
+			res.Probes[i].Text = "gamma"
+		}
+	}
+	sched.OnResult("n_a", res)
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("an unjudgeable reference minted the rung")
+	}
+}
+
+func TestResultWithDuplicateProbeIDFails(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	set, _ := sched.cfg.Store.Current("m-q4")
+	res := wholeResultFor(set)
+	// Two answers for one probe, one probe of the set missing: the
+	// old answeredWhole passed exactly this shape.
+	res.Probes[1] = res.Probes[0]
+	sched.OnResult("n_a", res)
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("a result with a duplicated probe id passed")
+	}
+}
+
+func TestResultWithUnknownProbeIDFails(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	set, _ := sched.cfg.Store.Current("m-q4")
+	res := wholeResultFor(set)
+	res.Probes[0].Probe = "p_not_dispatched"
+	sched.OnResult("n_a", res)
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("a result with an undispatched probe id passed")
+	}
+}
+
+// TestOrphanReferenceWarnsAndStructuralStillPasses pins the tick's
+// curation cross-check (#92's review): a reference keyed to a probe
+// the set never dispatches warns — the one curation mistake that
+// fails open gets its loud signal every tick — and the probes that
+// did dispatch still judge structurally.
+func TestOrphanReferenceWarnsAndStructuralStillPasses(t *testing.T) {
+	var buf lockedBuffer
+	_, sched, _ := newTestScheduler(t)
+	sched.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	banded(sched, map[string]protocol.ChallengeReference{
+		"p_canary": {Probe: "p_canary", Canary: "gamma"},
+		"p_typo":   {Probe: "p_typo", Canary: "the founder's typo"},
+	})
+	h := newFakeHub(nodeAt("n_a", protocol.NodeStateActive, true, "m-q4"))
+	sched.Attach(h)
+	sched.tick()
+
+	if n := strings.Count(buf.String(), "challenge reference names a probe the set does not dispatch"); n != 1 {
+		t.Fatalf("the orphan reference warned %d times in one tick, want 1", n)
+	}
+	if !strings.Contains(buf.String(), "p_typo") {
+		t.Error("the warning does not name the typo'd probe id")
+	}
+
+	// The set still answers structurally: the dispatched canary has
+	// a reference (judged behaviorally), the profile probe has none.
+	set, _ := sched.cfg.Store.Current("m-q4")
+	res := wholeResultFor(set)
+	for i := range res.Probes {
+		if res.Probes[i].Probe == "p_canary" {
+			res.Probes[i].Text = "gamma"
+		}
+	}
+	sched.OnResult("n_a", res)
+	if !sched.Passing("n_a", "m-q4") {
+		t.Error("a clean answer failed because an orphan reference existed")
+	}
+}
+
+func TestCleanKeyWarnsNothing(t *testing.T) {
+	var buf lockedBuffer
+	_, sched, _ := newTestScheduler(t)
+	sched.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	banded(sched, map[string]protocol.ChallengeReference{
+		"p_canary":  {Probe: "p_canary", Canary: "gamma"},
+		"p_profile": {Probe: "p_profile", Logprobs: []float64{-0.31}},
+	})
+	h := newFakeHub(nodeAt("n_a", protocol.NodeStateActive, true, "m-q4"))
+	sched.Attach(h)
+	sched.tick()
+
+	if n := strings.Count(buf.String(), "challenge reference names a probe"); n != 0 {
+		t.Errorf("a clean answer key warned %d times, want 0", n)
+	}
+}
+
+// lockedBuffer is the log sink; OnResult runs on session goroutines,
+// and the scheduler's own goroutine writes the tick's warnings.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

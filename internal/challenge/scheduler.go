@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -35,6 +36,13 @@ type SchedulerConfig struct {
 	// live signed set per model, Rotate mints the fresh ids.
 	Store *Store
 
+	// Profiles is the catalog's behavioral seam (#92): the answer
+	// key per probe and the quant class's tolerance band. nil keeps
+	// #90's structural verdict — a guildhall whose catalog carries
+	// no answer key judges structure alone, and every reference the
+	// founder records sharpens the rule without a code change.
+	Profiles Profiles
+
 	// Interval is the spot-check cadence: how long one answer keeps
 	// a node+model fresh, and how long the scheduler waits between
 	// ticks. A node that never answers hears its set again at every
@@ -48,6 +56,23 @@ type SchedulerConfig struct {
 
 	Now func() time.Time
 	Log *slog.Logger // default: discard (main installs one)
+}
+
+// Profiles is the catalog's word on what the true model answers
+// (#92): the answer key per model, keyed by probe id, and the band
+// its quant class pins. The catalog service (internal/catalog)
+// implements it; tests hand a fake.
+type Profiles interface {
+	// References returns the model's answer key, keyed by probe id.
+	// ok is false when the entry carries no spec: every probe of
+	// the set is judged structurally alone (#90's rule). The
+	// references are copies; the caller cannot reach the held view.
+	References(model string) (map[string]protocol.ChallengeReference, bool)
+
+	// Band returns the tolerance band for the model's quant class.
+	// ok is false when the quant is unmapped: a reference-bearing
+	// probe cannot be judged, and fails closed.
+	Band(model string) (catalog.Band, bool)
 }
 
 // Scheduler runs §9's guildhall loop: rotate the signed sets,
@@ -155,6 +180,7 @@ func (s *Scheduler) tick() {
 			s.log.Info("challenge sets rotated", "models", n)
 		}
 	}
+	checked := make(map[string]bool) // the curation cross-check runs once per model per tick
 	for _, node := range s.hub.Nodes() {
 		if !node.Connected || node.State != protocol.NodeStateActive || node.Capacity == nil {
 			continue
@@ -165,7 +191,7 @@ func (s *Scheduler) tick() {
 				continue
 			}
 			seen[ms.ID] = true
-			s.dispatchIfDue(node.ID, ms.ID, now)
+			s.dispatchIfDue(node.ID, ms.ID, now, checked)
 		}
 	}
 }
@@ -175,11 +201,31 @@ func (s *Scheduler) tick() {
 // is still out, and the answer arrived within Interval. A node that
 // never answers — paused, wedged, hostile — hears the set again at
 // every tick; silence is the refusal, and the re-dispatch is the
-// scheduler's whole answer to it.
-func (s *Scheduler) dispatchIfDue(nodeID, model string, now time.Time) {
+// scheduler's whole answer to it. checked dedupes the tick's
+// curation cross-check to one warning per model.
+func (s *Scheduler) dispatchIfDue(nodeID, model string, now time.Time, checked map[string]bool) {
 	set, ok := s.cfg.Store.Current(model)
 	if !ok {
 		return // no set for the model: nothing to ask
+	}
+	// The answer key must name probes the set actually dispatches
+	// (#92): a reference keyed to a typo'd probe id would silently
+	// judge nothing, the one curation mistake that fails open. The
+	// warning repeats each tick until the founder fixes the id —
+	// loud by design, the catalog refusal's own posture.
+	if s.cfg.Profiles != nil && !checked[model] {
+		checked[model] = true
+		dispatched := make(map[string]bool, len(set.Probes))
+		for i := range set.Probes {
+			dispatched[set.Probes[i].ID] = true
+		}
+		refs, _ := s.cfg.Profiles.References(model)
+		for id := range refs {
+			if !dispatched[id] {
+				s.log.Warn("challenge reference names a probe the set does not dispatch",
+					"model", model, "probe", id)
+			}
+		}
 	}
 	s.mu.Lock()
 	v := s.state[verdictKey{nodeID, model}]
@@ -205,9 +251,9 @@ func (s *Scheduler) dispatchIfDue(nodeID, model string, now time.Time) {
 // OnResult records the verdict one answer earns. A result for a set
 // that is not the one out — a replay, a straggler from before a
 // rotation — lands nowhere: the store accepts only the current id.
-// The #90 pass rule is structural: the set answered whole (every
-// probe of the dispatched set, present once) with no honest failure
-// line. #92's bands sharpen it to a behavioral comparison.
+// The verdict rule is #90's structural half and #92's behavioral
+// one: the set answers whole, every probe honest, and every
+// reference-bearing probe matches its answer key within the band.
 func (s *Scheduler) OnResult(nodeID string, res *protocol.ChallengeResult) {
 	set, ok := s.cfg.Store.Current(res.Model)
 	if !ok {
@@ -220,7 +266,7 @@ func (s *Scheduler) OnResult(nodeID string, res *protocol.ChallengeResult) {
 			"node_id", nodeID, "challenge", res.Challenge, "model", res.Model)
 		return
 	}
-	passed := answeredWhole(set, res)
+	passed, reason, probe := s.judge(set, res)
 	s.mu.Lock()
 	s.state[verdictKey{nodeID, res.Model}] = verdict{
 		setID: set.Challenge, passed: passed, at: s.cfg.Now(),
@@ -233,26 +279,65 @@ func (s *Scheduler) OnResult(nodeID string, res *protocol.ChallengeResult) {
 	}
 	s.log.Warn("challenge failed",
 		"node_id", nodeID, "challenge", set.Challenge, "model", res.Model,
-		"probes", len(res.Probes))
+		"probes", len(res.Probes), "probe", probe, "reason", reason)
 }
 
-// answeredWhole applies the structural pass rule: one result probe
-// per dispatched probe, the same ids, and no error line — the set
-// answered, whatever the captures say. #92 judges the captures.
-func answeredWhole(set protocol.ChallengeDispatch, res *protocol.ChallengeResult) bool {
-	if len(res.Probes) != len(set.Probes) {
-		return false
-	}
+// judge applies the verdict rule to one result and names the probe
+// and rule that failed it: the set answered whole (#90) — one
+// result per dispatched probe, the same ids, no error line — and
+// every reference-bearing probe matched its answer key within the
+// band (#92). A probe with no reference is judged structurally
+// alone; a reference without a band (an unmapped quant) fails
+// closed and says so.
+func (s *Scheduler) judge(set protocol.ChallengeDispatch, res *protocol.ChallengeResult) (bool, string, string) {
 	asked := make(map[string]bool, len(set.Probes))
-	for _, p := range set.Probes {
-		asked[p.ID] = true
+	for i := range set.Probes {
+		asked[set.Probes[i].ID] = true
 	}
-	for _, r := range res.Probes {
-		if !asked[r.Probe] || r.Error != "" {
-			return false
+	seen := make(map[string]bool, len(set.Probes))
+	for i := range res.Probes {
+		r := &res.Probes[i]
+		if !asked[r.Probe] || seen[r.Probe] {
+			// An id the set never dispatched is hostile free text —
+			// the hub validates only the set id and the model — so
+			// the refusal names the rule, never the bytes. (A
+			// duplicate of a dispatched id is a known word; it logs.)
+			probe := r.Probe
+			if !asked[probe] {
+				probe = ""
+			}
+			return false, "result does not correlate with the dispatched set", probe
+		}
+		seen[r.Probe] = true
+		if r.Error != "" {
+			// The error string is engine-controlled text — it never
+			// reaches the log (#23's ids-and-counts rule). The refusal
+			// names the rule, not the bytes.
+			return false, "probe errored", r.Probe
 		}
 	}
-	return true
+	if len(res.Probes) != len(set.Probes) {
+		return false, "set did not answer whole", ""
+	}
+	if s.cfg.Profiles == nil {
+		return true, "", ""
+	}
+	band, bandOK := s.cfg.Profiles.Band(res.Model)
+	refs, _ := s.cfg.Profiles.References(res.Model)
+	for i := range res.Probes {
+		r := &res.Probes[i]
+		ref, ok := refs[r.Probe]
+		if !ok {
+			continue // no answer key: structural alone
+		}
+		if !bandOK {
+			return false, "reference cannot be judged: the quant class has no band", r.Probe
+		}
+		if ok, reason := judgeProbe(&ref, band, r); !ok {
+			return false, reason, r.Probe
+		}
+	}
+	return true, "", ""
 }
 
 // Passing is the relay's mint seam (#90): does this node's current

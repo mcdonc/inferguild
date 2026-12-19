@@ -55,7 +55,7 @@ func TestBufferedDoneWriteFailureMetersNothing(t *testing.T) {
 	}
 	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
 	r := New(Config{Hub: h, Ledger: led})
-	j := r.register("j_fail", "n_x", "dev", "m-q4", newMeter(r.cfg.Count, 10, r.cfg.Now))
+	j := r.register("j_fail", "n_x", "dev", "m-q4", "", newMeter(r.cfg.Count, 10, r.cfg.Now))
 	j.ch <- &protocol.StreamDelta{Job: "j_fail", Text: "staged but never delivered"}
 	j.ch <- &protocol.StreamDone{Job: "j_fail", FinishReason: "stop",
 		UsageReport: protocol.UsageReport{PromptTokens: 91, OutputTokens: 40}}
@@ -110,7 +110,7 @@ func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 	}
 	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
 	r := New(Config{Hub: h, Ledger: led})
-	j := r.register("j_sf", "n_x", "dev", "m-q4", newMeter(r.cfg.Count, 10, r.cfg.Now))
+	j := r.register("j_sf", "n_x", "dev", "m-q4", "", newMeter(r.cfg.Count, 10, r.cfg.Now))
 	j.ch <- &protocol.StreamDelta{Job: "j_sf", Text: "delivered"}
 	j.ch <- &protocol.StreamDone{Job: "j_sf", FinishReason: "stop",
 		UsageReport: protocol.UsageReport{PromptTokens: 91, OutputTokens: 40}}

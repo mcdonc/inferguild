@@ -68,6 +68,16 @@ func (c staticHubCatalog) Entries() []protocol.ModelEntry {
 	return out
 }
 
+func (c staticHubCatalog) Rate(model, rung string) (protocol.Price, bool) {
+	for i := range c.signed.Catalog.Models {
+		if c.signed.Catalog.Models[i].ID != model {
+			continue
+		}
+		return c.signed.Catalog.Models[i].Rates.Override(rung)
+	}
+	return protocol.Price{}, false
+}
+
 // Advertised answers the attestation gate: the advertised digest is
 // the signed manifest's, recomputed live.
 func (c staticHubCatalog) Advertised(model, digest string) bool {

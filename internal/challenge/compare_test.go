@@ -1,0 +1,113 @@
+package challenge
+
+import (
+	"math"
+	"testing"
+
+	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// gguf is the loosest honest class — the tests judge against it so
+// the numbers mean quantization noise, not round-trip identity.
+var gguf, _ = catalog.BandOf("q4_0")
+
+func lp(vals ...float64) []protocol.TokenLogprob {
+	out := make([]protocol.TokenLogprob, 0, len(vals))
+	for _, v := range vals {
+		out = append(out, protocol.TokenLogprob{Token: "x", Logprob: v})
+	}
+	return out
+}
+
+func resultWithLogprobs(vals ...float64) *protocol.ProbeResult {
+	return &protocol.ProbeResult{Probe: "p", Logprobs: lp(vals...)}
+}
+
+func refLogprobs(vals ...float64) *protocol.ChallengeReference {
+	return &protocol.ChallengeReference{Probe: "p", Logprobs: vals}
+}
+
+func TestCanaryComparesNormalized(t *testing.T) {
+	// The words are the evidence; the detokenizer's spacing is
+	// engine noise on every class — a byte-for-byte compare would
+	// refuse honest hardware over a leading space. Different words
+	// still refuse.
+	res := &protocol.ProbeResult{Probe: "p", Text: "  Gamma.\t"}
+	if ok, _ := judgeCanary("gamma.", res); !ok {
+		t.Error("case and spacing noise refused a matching canary")
+	}
+	if ok, _ := judgeCanary("delta", res); ok {
+		t.Error("different words passed the canary")
+	}
+	if ok, reason := judgeCanary("gamma", &protocol.ProbeResult{Probe: "p"}); ok || reason == "" {
+		t.Error("an empty capture was not refused honestly")
+	}
+}
+
+func TestLogprobJudgesNonFiniteDriftClosed(t *testing.T) {
+	// NaN compares false against every bound; an Inf delta would
+	// poison the mean. The capture's floats are engine bytes.
+	if ok, _ := judgeLogprobs([]float64{-0.1, -0.1}, gguf,
+		resultWithLogprobs(logNaN(), -0.1)); ok {
+		t.Error("a NaN logprob passed the band")
+	}
+	if ok, _ := judgeLogprobs([]float64{-0.1, -0.1}, gguf,
+		resultWithLogprobs(logInf(), -0.1)); ok {
+		t.Error("an Inf logprob passed the band")
+	}
+}
+
+func logNaN() float64 { return math.NaN() }
+func logInf() float64 { return math.Inf(1) }
+
+func TestLogprobProfileWithinBand(t *testing.T) {
+	ok, reason := judgeLogprobs([]float64{-0.31, -0.08, -1.02}, gguf,
+		resultWithLogprobs(-0.40, -0.11, -0.95))
+	if !ok {
+		t.Errorf("a capture inside the gguf band failed: %s", reason)
+	}
+}
+
+func TestLogprobProfilePastBand(t *testing.T) {
+	// One position past the per-token delta refuses the capture,
+	// whatever the rest looks like.
+	if ok, _ := judgeLogprobs([]float64{-0.1, -0.1, -0.1}, gguf,
+		resultWithLogprobs(-0.1, -0.1, -2.5)); ok {
+		t.Error("a per-token breach passed")
+	}
+	// Small drift everywhere: each token inside, the mean past it.
+	if ok, _ := judgeLogprobs([]float64{-0.1, -0.1}, gguf,
+		resultWithLogprobs(-0.6, -0.6)); ok {
+		t.Error("a mean-drift breach passed")
+	}
+}
+
+func TestLogprobProfileCountRatio(t *testing.T) {
+	ref := []float64{-0.1, -0.1, -0.1, -0.1}
+	// Half the reference's tokens is below the gguf floor (0.5 is
+	// inside; 0.25 is out).
+	if ok, _ := judgeLogprobs(ref, gguf, resultWithLogprobs(-0.1)); ok {
+		t.Error("a quarter-length capture passed the ratio floor")
+	}
+	if ok, _ := judgeLogprobs(ref, gguf, resultWithLogprobs(
+		-0.1, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1)); ok {
+		t.Error("a 2.25x capture passed the ratio ceiling")
+	}
+	// Within the ratio, the window is the shorter sequence.
+	if ok, _ := judgeLogprobs(ref, gguf, resultWithLogprobs(-0.1, -0.1, -0.1)); !ok {
+		t.Error("a within-ratio capture failed")
+	}
+}
+
+func TestNormalizeIsTheWords(t *testing.T) {
+	for _, tc := range []struct{ a, b string }{
+		{"Gamma.", "gamma."},
+		{"  say   gamma ", "say gamma"},
+		{"GAMMA", "gamma"},
+	} {
+		if normalize(tc.a) != normalize(tc.b) {
+			t.Errorf("normalize(%q) != normalize(%q)", tc.a, tc.b)
+		}
+	}
+}

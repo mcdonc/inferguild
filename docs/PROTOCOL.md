@@ -148,6 +148,12 @@ made from this message alone.
   locally, and the guildhall MUST NOT route to an `unhealthy` node.
   The connection stays up: the advertisement is how the guildhall
   tells a broken engine from a dead process.
+- `models[]` names a model once. A second slot for a model
+  already named is a bad message: the relay routes to the first
+  free slot and bills the rung it judged there, so a declared slot
+  beside a hash-verified twin would make the billed rung ambiguous
+  (#92). One slot per model is the honest shape — the beadle
+  resolves a model to one engine endpoint.
 - `models[].digest`: the manifest digest of the exact verified
   artifact in memory. A model missing from the signed catalog makes
   the whole advertisement invalid — the guildhall meters and routes
@@ -271,6 +277,23 @@ An attached node never fetches. The engine already holds the
 weights, and downloaded bytes would vouch for weights the engine
 never loaded. A container set is one format's manifest. Two sets in
 one format are a bad catalog.
+
+`rates` carries the entry's per-rung pricing (#92): an override for
+the `challenge-verified` rung and one for the `hash-verified` rung,
+each a price like `price`. A slot bills the override its rung
+carries, and the base `price` serves every rung without one. The
+rate a job bills is the rung the dispatch judged, the mint
+included (§3). Overrides publish with the entry: pricing is the
+public contract.
+
+The entry can also carry the challenge rung's answer key (#92):
+the reference capture per probe of §9's probe file, judged within
+the tolerance band its quant class pins. That field never reaches
+this wire. The guildhall strips it before signing — a node holding
+the answers could special-case the probes — and judges against it
+on the guildhall side only. What a node sees is the probe (§9's
+dispatch) and the verdict; the answer stays with the Book of
+Rates.
 
 Two compatibility fields, enforced at both ends:
 
@@ -471,15 +494,28 @@ with no result in its window as one to re-dispatch.
 The scheduler dispatches the current set to every active node that
 advertises the model, guild-built or attached. A set id rotates on
 the guildhall's cadence, so an answer lands only while its set is
-the one out. The verdict is the guildhall's alone. The #90 rule is
-structural: a set passed when it answered whole with every probe
-honest. #92's per-quant bands sharpen the rule into a behavioral
-comparison. A verdict stands only for the set id it answered, so a
+the one out. The verdict is the guildhall's alone.
+
+The verdict rule has two halves. The structural half (#90): the
+set answered whole, every probe honest. The behavioral half
+(#92): a probe the catalog carries a reference for is compared
+against that answer key within the tolerance band the model's
+quant class pins — a canary's text, normalized (the words are the
+evidence; the detokenizer's spacing is engine noise on every
+class), a logprob profile positionally within the per-token and
+mean deltas, the token count within the band's ratio. A probe
+without a reference is judged structurally alone. A reference
+without a band fails closed: an unmapped quant has no verdict to
+earn. The founder sharpens the verdict by recording references;
+the bands are the guild's table, generous by the tier table's
+rule. A verdict stands only for the set id it answered, so a
 rotation lapses every rung earned under the old id and the nodes
-earn it again. The relay routes a model above its ad's declared
-word only while its node's current challenge passes (§3). The
-capture claims nothing: the rung's word stays the guildhall's, and
-an advertised `challenge-verified` value is refused at arrival
+earn it again.
+
+The relay routes a model above its ad's declared word only while
+its node's current challenge passes (§3). The capture claims
+nothing: the rung's word stays the guildhall's, and an advertised
+`challenge-verified` value is refused at arrival
 (§3) — the mint is the verdict's, never the frame's.
 
 ## Non-goals

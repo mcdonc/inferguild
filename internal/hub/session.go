@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 	"time"
@@ -269,6 +270,10 @@ func (s *session) handle(msg protocol.Message) {
 			s.sendError(protocol.CodeBadMessage, "capacity engine.mode must be guild-built or attached")
 			return
 		}
+		if err := duplicateModelSlots(m); err != nil {
+			s.sendError(protocol.CodeBadMessage, err.Error())
+			return
+		}
 		if !s.capacityRungsValid(m) {
 			return
 		}
@@ -301,6 +306,28 @@ func (s *session) handle(msg protocol.Message) {
 			onFrame(s.nodeID, msg)
 		}
 	}
+}
+
+// duplicateModelSlots refuses an advertisement naming one model
+// twice (#92): the relay routes to the first free slot and bills
+// the rung it judged there, while the beadle serves on whatever
+// slot frees — a declared slot beside a hash-verified twin would
+// make the billed rung ambiguous, and the money path does not run
+// on an ad shape nobody validates. One slot per model is the
+// honest shape: the beadle resolves a model to one engine
+// endpoint.
+func duplicateModelSlots(c *protocol.Capacity) error {
+	seen := make(map[string]bool, len(c.Models))
+	for _, ms := range c.Models {
+		if ms.ID == "" {
+			continue
+		}
+		if seen[ms.ID] {
+			return fmt.Errorf("capacity models[] names %s twice — one slot per model, or the billed rung is ambiguous", ms.ID)
+		}
+		seen[ms.ID] = true
+	}
+	return nil
 }
 
 // capacityRungsValid validates §3's per-slot rung rules (#84, #90),

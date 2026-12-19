@@ -127,7 +127,7 @@ const (
 // a measurement of the node's own serving, not a guess about the
 // task. No task-difficulty guessing, no nameplate hardware
 // opinions; tier pricing does the matching.
-func (r *Relay) pickNode(member, model string, excluded map[string]bool, assurFloor string) (string, bool) {
+func (r *Relay) pickNode(member, model string, excluded map[string]bool, assurFloor string) (nodeID, rung string, ok bool) {
 	nodes := r.hub.Nodes()
 	floor, floorOK := r.buildFloor(model)
 	minRate, minRateOK := r.decodeFloor(model)
@@ -137,9 +137,9 @@ func (r *Relay) pickNode(member, model string, excluded map[string]bool, assurFl
 		home = pinned
 		n, found := nodeByID(nodes, pinned)
 		hot := found && servesModel(n, model)
-		v := vSkip
+		v, rung := vSkip, ""
 		if hot {
-			v = r.judge(n, model, floor, floorOK, minRate, minRateOK, assurFloor)
+			v, rung = r.judge(n, model, floor, floorOK, minRate, minRateOK, assurFloor)
 		}
 		switch {
 		case excluded[pinned]:
@@ -150,7 +150,7 @@ func (r *Relay) pickNode(member, model string, excluded map[string]bool, assurFl
 			// a job.)
 			r.dropPin(member, model, pinned)
 		case v == vRoute:
-			return pinned, true
+			return pinned, rung, true
 		case hot && v == vSkip:
 			// Hot but no usable slot right now: keep the home, take
 			// capacity wherever it is this once — the scan's pick does
@@ -164,13 +164,17 @@ func (r *Relay) pickNode(member, model string, excluded map[string]bool, assurFl
 	}
 
 	for _, n := range nodes {
-		if excluded[n.ID] || n.ID == home || r.judge(n, model, floor, floorOK, minRate, minRateOK, assurFloor) != vRoute {
+		if excluded[n.ID] || n.ID == home {
+			continue
+		}
+		v, rung := r.judge(n, model, floor, floorOK, minRate, minRateOK, assurFloor)
+		if v != vRoute {
 			continue
 		}
 		r.setPinIfAbsent(member, model, n.ID)
-		return n.ID, true
+		return n.ID, rung, true
 	}
-	return "", false
+	return "", "", false
 }
 
 // nodeByID finds one node in a Nodes() snapshot.
@@ -220,22 +224,22 @@ func servesModel(n hub.Node, model string) bool {
 // therefore log twice. assurFloor is the
 // resolved rung word (requestAssuranceFloor): validated, never
 // empty.
-func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate float64, minRateOK bool, assurFloor string) nodeVerdict {
+func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate float64, minRateOK bool, assurFloor string) (nodeVerdict, string) {
 	if !servesModel(n, model) {
-		return vSkip
+		return vSkip, ""
 	}
 	if floorOK && n.Capacity.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt && n.EngineBuild < floor {
 		r.log.Warn("node skipped for routing: engine build is below the model's engine_build_min",
 			"node_id", n.ID, "model", model, "build", n.EngineBuild, "engine_build_min", floor,
 			"engine_family", n.Capacity.Engine.Family, "engine_version", n.Capacity.Engine.Version)
-		return vGated
+		return vGated, ""
 	}
 	if minRateOK {
 		if rate, samples, toks, slow := r.adm.gated(n.ID, model, minRate); slow {
 			r.log.Warn("node skipped for routing: measured decode rate is below the model's tier floor",
 				"node_id", n.ID, "model", model, "tok_s", rate,
 				"samples", samples, "decode_tokens", toks, "tok_s_min", minRate)
-			return vGated
+			return vGated, ""
 		}
 	}
 	floorRank := protocol.AssuranceRank(assurFloor)
@@ -259,14 +263,17 @@ func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate
 			gated = true
 			continue
 		}
-		return vRoute
+		// The routed rung rides with the verdict: the spend prices at
+		// the slot's per-rung rate (#92), the effective rung the mint
+		// may have raised, not the ad's word.
+		return vRoute, rung
 	}
 	if gated {
 		// Every free slot failed the assurance floor or the digest
 		// gate; the refusals logged each.
-		return vGated
+		return vGated, ""
 	}
-	return vSkip
+	return vSkip, ""
 }
 
 // mintedRung applies the challenge mint (#90, §9) to one slot's

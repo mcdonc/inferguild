@@ -142,6 +142,71 @@ func Validate(d Document) error {
 		if err := validateArtifacts(m); err != nil {
 			return err
 		}
+		if err := validateRates(m); err != nil {
+			return err
+		}
+		if err := validateChallenge(m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateRates checks one manifest's per-rung pricing (#92): an
+// override, when set, is a non-negative price like the base —
+// negative groats pay members to spend, whichever rung they sit
+// on. The struct's absent fields serve the base price; nothing
+// here demands any override exist.
+func validateRates(m *protocol.ModelEntry) error {
+	if m.Rates == nil {
+		return nil
+	}
+	for name, p := range map[string]*protocol.Price{
+		"challenge": m.Rates.Challenge,
+		"hash":      m.Rates.Hash,
+	} {
+		if p == nil {
+			continue
+		}
+		if p.InPer1k < 0 || p.OutPer1k < 0 {
+			return fmt.Errorf("catalog: model %q has a negative %s rate — groats per K-token never pay members to spend", m.ID, name)
+		}
+	}
+	return nil
+}
+
+// validateChallenge checks one manifest's answer key (#92): probe
+// ids well-formed and unique, exactly one evidence kind per
+// reference, and a logprob profile no longer than the wire's probe
+// token cap — a capture can never carry more than
+// MaxChallengeTokens tokens, so a longer reference is a curation
+// typo, not a tolerance question.
+func validateChallenge(m *protocol.ModelEntry) error {
+	if m.Challenge == nil {
+		return nil
+	}
+	if len(m.Challenge.References) == 0 {
+		return fmt.Errorf("catalog: model %q carries an empty challenge spec — references or nothing", m.ID)
+	}
+	seen := make(map[string]bool, len(m.Challenge.References))
+	for i := range m.Challenge.References {
+		r := &m.Challenge.References[i]
+		if r.Probe == "" {
+			return fmt.Errorf("catalog: model %q challenge reference %d has an empty probe id", m.ID, i)
+		}
+		if len(r.Probe) > protocol.MaxChallengeIDLen {
+			return fmt.Errorf("catalog: model %q challenge reference %d probe id is %d bytes — the cap is %d", m.ID, i, len(r.Probe), protocol.MaxChallengeIDLen)
+		}
+		if seen[r.Probe] {
+			return fmt.Errorf("catalog: model %q challenge reference %q appears twice — one answer key per probe", m.ID, r.Probe)
+		}
+		seen[r.Probe] = true
+		if r.Canary != "" == (len(r.Logprobs) > 0) {
+			return fmt.Errorf("catalog: model %q challenge reference %q names both evidences or neither — a canary's text or a logprob profile, never both", m.ID, r.Probe)
+		}
+		if len(r.Logprobs) > protocol.MaxChallengeTokens {
+			return fmt.Errorf("catalog: model %q challenge reference %q carries %d logprobs — the cap is the probe token cap %d", m.ID, r.Probe, len(r.Logprobs), protocol.MaxChallengeTokens)
+		}
 	}
 	return nil
 }
@@ -427,9 +492,25 @@ func canonical(version int, c protocol.Catalog) ([]byte, error) {
 	return json.Marshal(signedDoc{CatalogVersion: version, Catalog: c})
 }
 
+// publishable strips the answer key from the entries (#92): the
+// signed catalog — and every view a node or client sees — carries
+// no challenge references. A node holding the answers could
+// special-case the probes, and the rung's evidence dies with it.
+// The founder's file keeps them; the Service's private view
+// answers the scheduler's seam from it.
+func publishable(models []protocol.ModelEntry) []protocol.ModelEntry {
+	out := make([]protocol.ModelEntry, len(models))
+	for i, m := range models {
+		out[i] = m
+		out[i].Challenge = nil
+	}
+	return out
+}
+
 // Sign validates the document and signs its canonical form with
 // the guild key. The signature is SigPrefix + base64 — §4's wire
-// shape.
+// shape. The signed body is the publishable view: references
+// stripped (#92), rates and every other public field intact.
 func Sign(d Document, key ed25519.PrivateKey) (Signed, error) {
 	if err := Validate(d); err != nil {
 		return Signed{}, err
@@ -437,7 +518,7 @@ func Sign(d Document, key ed25519.PrivateKey) (Signed, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return Signed{}, fmt.Errorf("catalog: signing key is %d bytes, want %d — not an ed25519 private key", len(key), ed25519.PrivateKeySize)
 	}
-	cat := protocol.Catalog{Models: d.Models}
+	cat := protocol.Catalog{Models: publishable(d.Models)}
 	b, err := canonical(d.Version, cat)
 	if err != nil {
 		return Signed{}, fmt.Errorf("catalog: canonical encode: %w", err)

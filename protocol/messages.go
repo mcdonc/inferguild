@@ -395,14 +395,82 @@ const (
 // the guild stands behind for that model. Absent on an entry that
 // blesses the guild-built container only.
 type ModelEntry struct {
-	ID             string        `json:"id"`
-	Quant          string        `json:"quant"`
-	Context        int           `json:"context"`
-	Price          Price         `json:"price"`
-	TierMin        string        `json:"tier_min"`
-	EngineBuildMin int           `json:"engine_build_min"`
-	Files          []ModelFile   `json:"files"`
-	Artifacts      []ArtifactSet `json:"artifacts,omitempty"`
+	ID             string         `json:"id"`
+	Quant          string         `json:"quant"`
+	Context        int            `json:"context"`
+	Price          Price          `json:"price"`
+	TierMin        string         `json:"tier_min"`
+	EngineBuildMin int            `json:"engine_build_min"`
+	Files          []ModelFile    `json:"files"`
+	Artifacts      []ArtifactSet  `json:"artifacts,omitempty"`
+	Rates          *EntryRates    `json:"rates,omitempty"`
+	Challenge      *ChallengeSpec `json:"challenge,omitempty"`
+}
+
+// EntryRates is the per-rung pricing (#92): what a slot bills at
+// when its assurance rung is the named one. The entry's base Price
+// is the declared rung's rate; an override here serves a stronger
+// rung — the challenge-verified capture earned the guild's verdict,
+// the hash-verified bytes carried the manifest's digest, and the
+// guild may price the stronger guarantee differently. An absent
+// override serves the base Price, so a founder prices per rung
+// only where the guild's policy says the rung is worth a different
+// number. Published to nodes and clients with the rest of the
+// entry — pricing is the public contract.
+type EntryRates struct {
+	Challenge *Price `json:"challenge,omitempty"`
+	Hash      *Price `json:"hash,omitempty"`
+}
+
+// Override returns the rung's rate override: the price the entry
+// carries for the named assurance rung, ok false when it carries
+// none — the base Price serves that rung. Declared never
+// overrides: the base price is declared's rate. One lookup for
+// every reader of the per-rung pricing (#92).
+func (r *EntryRates) Override(rung string) (Price, bool) {
+	if r == nil {
+		return Price{}, false
+	}
+	switch rung {
+	case AssuranceChallengeVerified:
+		if r.Challenge != nil {
+			return *r.Challenge, true
+		}
+	case AssuranceHashVerified:
+		if r.Hash != nil {
+			return *r.Hash, true
+		}
+	}
+	return Price{}, false
+}
+
+// ChallengeSpec is the challenge rung's behavioral reference (#92):
+// what the true model answers, per probe id of the guild's signed
+// probe file (#90), judged within the tolerance band its quant
+// class pins (catalog.BandOf). A canary reference names the
+// expected completion text; a logprob reference names one logprob
+// per generated token, in generation order — the values compare
+// positionally, because token spellings drift across engines
+// (llama.cpp and vLLM detokenize differently) while the logprob
+// profile is the model's own voice.
+//
+// This is guildhall-side material: the guildhall's publish path
+// strips it from the signed catalog, because a node holding the
+// answers could special-case the probes — and a proxy that knows
+// the expected capture wins the ladder's game without ever
+// running the model. What ships is the probes (#90's dispatch) and
+// the verdict; what never ships is the answer key.
+type ChallengeSpec struct {
+	References []ChallengeReference `json:"references"`
+}
+
+// ChallengeReference is one probe's answer key: the probe id it
+// belongs to, and exactly one evidence kind — the canary's
+// expected text, or the logprob profile's expected values.
+type ChallengeReference struct {
+	Probe    string    `json:"probe"`
+	Canary   string    `json:"canary,omitempty"`
+	Logprobs []float64 `json:"logprobs,omitempty"`
 }
 
 // ArtifactSet is one attached-node container's manifest (#89): the
