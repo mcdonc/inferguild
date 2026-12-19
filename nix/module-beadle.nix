@@ -164,12 +164,14 @@ let
   # The RAM-only discipline (#23): the beadle refuses the engine's
   # known disk-writing switches wherever an operator could add them
   # — the model args are the one place this module writes into the
-  # command line. Bare and =value forms both count, like the
-  # binary's own refusal (internal/engine/config.go, diskWriteFlags).
+  # command line. Bare and =value forms both count (builtins.match is
+  # a full-string ERE, so .* is what lets the =value spelling
+  # through), like the binary's own refusal — the list must move
+  # with internal/engine/config.go's diskWriteFlags.
   noDiskWriteArgs = lib.all
     (a:
-      builtins.match "--log-file*" a == null
-      && builtins.match "--slot-save-path*" a == null)
+      builtins.match "--log-file.*" a == null
+      && builtins.match "--slot-save-path.*" a == null)
     (lib.concatMap (m: m.args) cfg.models);
 
   # The engine config, rendered from the options into the store —
@@ -415,8 +417,8 @@ in
         message = ''services.beadle: every model's path must live under modelsDir (${modelsDir}) — it is the writable weights home; ProtectSystem=strict leaves everything else read-only.'';
       }
       {
-        assertion = !lib.hasPrefix "/home/" modelsDir && modelsDir != "/home";
-        message = "services.beadle: modelsDir must not live under /home — ProtectHome=true hides it from the unit, and ReadWritePaths cannot undo that; pick a location outside /home.";
+        assertion = !lib.hasPrefix "/home/" modelsDir && modelsDir != "/home" && !lib.hasPrefix "/root/" modelsDir && modelsDir != "/root";
+        message = "services.beadle: modelsDir must not live under /home or /root — ProtectHome=true hides both from the unit, and ReadWritePaths cannot undo that; pick a location outside them.";
       }
       {
         assertion = noDiskWriteArgs;
@@ -520,11 +522,13 @@ in
     };
 
     # The operator's CLI on PATH — `beadle pause -state <stateDir>`,
-    # `beadle resume`, and `beadle status`. The state dir is mode
-    # 0750 and owned by the service user: run the CLI through sudo,
-    # or add the operator to the group. In manual mode (`nodeId` +
-    # `tokenFile`) status resolves the identity from -node/-tokens,
-    # not the state dir — the device flow's node.json is not there.
+    # `beadle resume`, and `beadle status`. The daemon chmods the
+    # control socket to 0600 and the state dir is 0750 owned by the
+    # service user: only root (through sudo) and the service user
+    # connect — group membership buys directory traversal and
+    # nothing else. In manual mode (`nodeId` + `tokenFile`) status
+    # resolves the identity from -node/-tokens, not the state dir —
+    # the device flow's node.json is not there.
     environment.systemPackages = [ cfg.package ];
   };
 }

@@ -139,7 +139,7 @@ let
               id = "qwen3-8b-q4";
               path = "/var/lib/inferguild/models/qwen3-8b-q4";
               port = 8081;
-              args = [ "--log-file" "/tmp/llama.log" ];
+              args = [ "--slot-save-path" "--log-file=/tmp/llama.log" ];
             }
           ];
         };
