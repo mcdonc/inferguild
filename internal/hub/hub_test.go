@@ -602,6 +602,56 @@ func TestInvalidCapacityEngineMode(t *testing.T) {
 	})
 }
 
+// TestInvalidCapacityAssurance pins the arrival value policy for
+// models[].assurance (#84): a value outside §3's ladder is a bad
+// message — replied, not stored, session alive. The relay floors
+// dispatch by this rung, so the wire is where an unknown word dies.
+// The wire's absent is valid (a pre-#84 beadle's frame stores) and
+// reads as hash-verified downstream.
+func TestInvalidCapacityAssurance(t *testing.T) {
+	h, srv := startTestHub(t, nil)
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c)
+
+	bad := testCapacity(protocol.NodeStateActive)
+	bad.Models[0].Assurance = "attested"
+	c.send(t, bad)
+	expectError(t, c, protocol.CodeBadMessage)
+
+	n, _ := nodeState(t, h, testNodeID)
+	if n.Capacity != nil {
+		t.Errorf("invalid assurance stored anyway: %+v", n.Capacity.Models)
+	}
+	if !n.Connected {
+		t.Error("session died on an invalid assurance")
+	}
+
+	// Every rung of the ladder stores.
+	for _, rung := range []string{
+		protocol.AssuranceHashVerified,
+		protocol.AssuranceChallengeVerified,
+		protocol.AssuranceDeclared,
+	} {
+		framed := testCapacity(protocol.NodeStateActive)
+		framed.Models[0].Assurance = rung
+		c.send(t, framed)
+		want := rung
+		waitFor(t, 2*time.Second, func() bool {
+			n, _ := nodeState(t, h, testNodeID)
+			return n.Capacity != nil && n.Capacity.Models[0].Assurance == want
+		})
+	}
+
+	// Absent stores — the N−1 frame.
+	old := testCapacity(protocol.NodeStateActive)
+	c.send(t, old)
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return n.Capacity != nil && n.Capacity.Models[0].Assurance == ""
+	})
+}
+
 // TestRegistryStateTransitions pins the §1 lifecycle the registry
 // records: active ⇄ paused → draining, then offline on disconnect.
 func TestRegistryStateTransitions(t *testing.T) {

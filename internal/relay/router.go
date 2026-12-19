@@ -70,7 +70,11 @@ const (
 // pickNode chooses the node for one dispatch: the member's pinned
 // node when it can still take the model, else the first active,
 // connected node whose advertisement carries the model with a free
-// slot — and whose slot's digest the signed catalog confirms (#44,
+// slot — and whose slot's assurance rung is at or above assurFloor,
+// the policy floor the moot's config and the requester's header
+// resolved to (#84: a declared model routes only where policy
+// allows it), and whose slot's digest the signed catalog confirms
+// when the rung claims hashed bytes (#44,
 // §3's "a model missing from the signed catalog makes the whole
 // advertisement invalid"), and whose hello-reported engine build
 // meets the model's engine_build_min (§4: "the guildhall MUST NOT
@@ -93,7 +97,9 @@ const (
 // the home (a floor the catalog raised, a digest it stopped
 // attesting — the guild's word about that node changed — or a
 // measured decode rate under the model's tier floor, #62: the
-// node's own performance disqualified it), so the session moves the
+// node's own performance disqualified it — or an assurance rung
+// below the policy floor, #84: this request's floor excludes the
+// node's rung), so the session moves the
 // way a reroute moves it. Hot but out of free
 // slots keeps the pin: the cache is still warm, and the next request
 // with a free slot lands home — this request scans for capacity
@@ -105,11 +111,15 @@ const (
 //
 // The gates are routing-only, per their issues: an unverified slot
 // never receives a job.start, a node below the build floor never
-// sees the model's job, and a node's cataloged slots keep routing —
+// sees the model's job, a rung below the policy floor is skipped
+// for that request only (another requester's floor may admit it),
+// and a node's cataloged slots keep routing —
 // the gates skip the slot or the node, never the registry. Without
 // a catalog configured there is nothing to attest against and no
-// floor to read: every slot routes, the pre-catalog world (the same
-// seam the billing half keeps for flags).
+// catalog floor to read: every slot routes on those gates — the
+// pre-catalog world (the same seam the billing half keeps for
+// flags). The assurance floor is policy, not catalog: it judges
+// with or without a Book of Rates.
 //
 // The router stays dumb on purpose: declared properties only —
 // model, build, capacity, pin (DESIGN, Routing) — plus the one
@@ -117,7 +127,7 @@ const (
 // a measurement of the node's own serving, not a guess about the
 // task. No task-difficulty guessing, no nameplate hardware
 // opinions; tier pricing does the matching.
-func (r *Relay) pickNode(member, model string, excluded map[string]bool) (string, bool) {
+func (r *Relay) pickNode(member, model string, excluded map[string]bool, assurFloor string) (string, bool) {
 	nodes := r.hub.Nodes()
 	floor, floorOK := r.buildFloor(model)
 	minRate, minRateOK := r.decodeFloor(model)
@@ -129,7 +139,7 @@ func (r *Relay) pickNode(member, model string, excluded map[string]bool) (string
 		hot := found && servesModel(n, model)
 		v := vSkip
 		if hot {
-			v = r.judge(n, model, floor, floorOK, minRate, minRateOK)
+			v = r.judge(n, model, floor, floorOK, minRate, minRateOK, assurFloor)
 		}
 		switch {
 		case excluded[pinned]:
@@ -154,7 +164,7 @@ func (r *Relay) pickNode(member, model string, excluded map[string]bool) (string
 	}
 
 	for _, n := range nodes {
-		if excluded[n.ID] || n.ID == home || r.judge(n, model, floor, floorOK, minRate, minRateOK) != vRoute {
+		if excluded[n.ID] || n.ID == home || r.judge(n, model, floor, floorOK, minRate, minRateOK, assurFloor) != vRoute {
 			continue
 		}
 		r.setPinIfAbsent(member, model, n.ID)
@@ -190,14 +200,21 @@ func servesModel(n hub.Node, model string) bool {
 }
 
 // judge applies the dispatch gates to one node: the model hot with a
-// free slot, the slot's digest attested (#44), the node's engine
+// free slot, the slot's assurance at or above the policy floor (#84 —
+// the moot's floor and the requester's per-request one, whichever is
+// stricter), the slot's digest attested when the rung claims bytes
+// were hashed (#44: hash-verified must name and match the manifest's
+// digest; a declared slot names no bytes — its rung faced the floor),
+// the node's engine
 // build at or above the model's floor (§4) — a guild-built-node gate
 // only (#83): the floor is the pinned llama.cpp bundle's number, and
 // an attached node's engine is the member's, floored on nothing the
 // engine did not say about itself — and the node's measured decode
 // rate at or above the model's tier floor (#62). Called once
-// per node per pick — a refusal logs here, once.
-func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate float64, minRateOK bool) nodeVerdict {
+// per node per pick — a refusal logs here, once. assurFloor is the
+// resolved rung word (requestAssuranceFloor): validated, never
+// empty.
+func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate float64, minRateOK bool, assurFloor string) nodeVerdict {
 	if !servesModel(n, model) {
 		return vSkip
 	}
@@ -215,18 +232,32 @@ func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate
 			return vGated
 		}
 	}
-	free := false
+	floorRank := protocol.AssuranceRank(assurFloor)
+	gated := false
 	for _, ms := range n.Capacity.Models {
 		if ms.ID != model || ms.SlotsFree <= 0 {
 			continue
 		}
-		free = true
-		if r.attest(n.ID, model, ms.Digest) {
-			return vRoute
+		rung := ms.EffectiveAssurance()
+		if protocol.AssuranceRank(rung) < floorRank {
+			r.log.Warn("node skipped for routing: advertised assurance is below the policy floor",
+				"node_id", n.ID, "model", model, "assurance", rung, "assurance_floor", assurFloor)
+			gated = true
+			continue
 		}
+		// The digest gate is the hash rung's proof (#44): a slot
+		// claiming hashed bytes must name a digest the signed catalog
+		// confirms. The other rungs claim no bytes — nothing here is
+		// attestable, and the rung alone (floored above) is the claim.
+		if rung == protocol.AssuranceHashVerified && !r.attest(n.ID, model, ms.Digest) {
+			gated = true
+			continue
+		}
+		return vRoute
 	}
-	if free {
-		// Every free slot failed the digest gate; attest logged each.
+	if gated {
+		// Every free slot failed the assurance floor or the digest
+		// gate; the refusals logged each.
 		return vGated
 	}
 	return vSkip

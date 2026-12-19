@@ -132,7 +132,7 @@ made from this message alone.
  "bench": {"qwen3-14b-q4_tok_s": 31},
  "models": [
    {"id": "qwen3-14b-q4", "digest": "sha256:9f2c...",
-    "slots_free": 2}
+    "assurance": "hash-verified", "slots_free": 2}
  ],
  "queue": {"depth": 1},
  "tiers": ["open"]}
@@ -151,7 +151,26 @@ made from this message alone.
 - `models[].digest`: the manifest digest of the exact verified
   artifact in memory. A model missing from the signed catalog makes
   the whole advertisement invalid — the guildhall meters and routes
-  only against catalog digests.
+  only against catalog digests. A `declared` model carries no
+  digest: no artifact was hashed.
+- `models[].assurance`: the trust ladder's rung the model claims
+  (#79, #84). `hash-verified` is the byte guarantee: the beadle
+  hashed the weights against the catalog manifest (#43).
+  `challenge-verified` is the engine-agnostic guarantee: the engine
+  currently passes the guild's signed behavioral challenge (the
+  challenge infrastructure is a later subissue; no beadle mints this
+  rung yet). `declared` is the catalog's word alone: the id is
+  cataloged and the member stands behind what their engine loaded —
+  an attached model's only rung until the challenge infrastructure
+  lands. Absent means `hash-verified`: every beadle before the field
+  was guild-built, and a guild-built model is hash-verified or not
+  advertised. A value outside the ladder is a bad message.
+  The guildhall MUST NOT dispatch a model whose advertised rung is
+  below the dispatch floor. The floor is the stricter of the moot's
+  configured floor and the requester's `x-guild-assurance-min`
+  header on the chat request. The refusal shape is
+  `engine_build_min`'s: the node is skipped for that dispatch, and
+  the client sees the honest model-not-found.
 - `gpu.backend` and `bench`: **measured, vendor-neutral capability.**
   The routing signal is what the node *is* (self-benchmarked tok/s on
   a reference model), not what its nameplate says — a Vulkan 7900

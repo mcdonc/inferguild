@@ -22,7 +22,7 @@ func (s *Supervisor) EngineURL(model string) (string, bool) {
 	if s.cfg.Verifier == nil {
 		return "", false // fail-closed: no verifier, no service (Run's validate refuses this config; the defensive floor)
 	}
-	if _, _, ok := s.cfg.Verifier.Verified(model); !ok {
+	if _, _, _, ok := s.cfg.Verifier.Verified(model); !ok {
 		return "", false
 	}
 	s.mu.Lock()

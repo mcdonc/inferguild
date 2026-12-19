@@ -126,6 +126,13 @@ func newFixture(t *testing.T) *fixture {
 // accept signs the fixture's current entries at version and hands
 // the snapshot to the store, then waits out the worker's pass —
 // SetCatalog enqueues, the pass lands asynchronously.
+// assuranceOf reads one model's verified rung: the #84 assertions'
+// view of Verified.
+func assuranceOf(s *verify.Store, model string) (string, bool) {
+	_, _, assurance, ok := s.Verified(model)
+	return assurance, ok
+}
+
 func (f *fixture) accept(version int, entries []protocol.ModelEntry) error {
 	doc := catalog.Document{Version: version, Models: entries}
 	signed, err := catalog.Sign(doc, f.priv)
@@ -173,7 +180,7 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 
 	// Nothing verified through the refusals — no load path exists
 	// for a model without an accepted catalog behind it.
-	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+	if _, _, _, ok := f.store.Verified("mock-8b-q4"); ok {
 		t.Fatal("a model verified with no accepted catalog")
 	}
 	if n := f.hashes.count(); n != 0 {
@@ -184,12 +191,17 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	digest, artifact, ok := f.store.Verified("mock-8b-q4")
+	digest, artifact, _, ok := f.store.Verified("mock-8b-q4")
 	if !ok {
 		t.Fatal("the verified catalog did not verify its model")
 	}
 	if digest == "" || artifact != f.file {
 		t.Fatalf("Verified = %q, %q; want a digest and the shard path", digest, artifact)
+	}
+	// The rung the ad claims for hashed weights: the byte guarantee
+	// (#84) — the ad's assurance field reads hash-verified.
+	if assurance, _ := assuranceOf(f.store, "mock-8b-q4"); assurance != protocol.AssuranceHashVerified {
+		t.Fatalf("assurance = %q, want hash-verified: the weights were hashed against the manifest", assurance)
 	}
 
 	// The carry-over pin (§4): a refused catalog leaves the last
@@ -204,7 +216,7 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	if err := f.store.SetCatalog(honest2.Version, protocol.Catalog{Models: tamperedBody}, honest2.Signature); err == nil {
 		t.Fatal("the tampered v2 was accepted")
 	}
-	digest2, _, ok := f.store.Verified("mock-8b-q4")
+	digest2, _, _, ok := f.store.Verified("mock-8b-q4")
 	if !ok || digest2 != digest {
 		t.Fatalf("after a refused catalog: verified=%v digest=%q, want the accepted v1's %q", ok, digest2, digest)
 	}
@@ -228,7 +240,7 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	if err := f.store.SetCatalog(resigned.Version, resigned.Catalog, resigned.Signature); err == nil {
 		t.Fatal("a same-version different-bytes catalog was accepted")
 	}
-	digest3, _, ok := f.store.Verified("mock-8b-q4")
+	digest3, _, _, ok := f.store.Verified("mock-8b-q4")
 	if !ok || digest3 != digest {
 		t.Fatalf("verified=%v digest=%q after the refusals, want v1's %q", ok, digest3, digest)
 	}
@@ -245,7 +257,7 @@ func TestMismatchedShardRefusesTheModel(t *testing.T) {
 	if err := f.accept(1, corrupt); err != nil {
 		t.Fatalf("accept: %v", err) // the catalog itself is signed and fine
 	}
-	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+	if _, _, _, ok := f.store.Verified("mock-8b-q4"); ok {
 		t.Fatal("a model with a mismatched shard verified")
 	}
 
@@ -253,7 +265,7 @@ func TestMismatchedShardRefusesTheModel(t *testing.T) {
 	if err := f.accept(2, f.entries); err != nil {
 		t.Fatalf("accept honest: %v", err)
 	}
-	if _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
+	if _, _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
 		t.Fatal("the honest shards did not verify after the refusal")
 	}
 }
@@ -268,7 +280,7 @@ func TestBuildFloorRefusesGracefully(t *testing.T) {
 	}
 	// Graceful, not fatal: the catalog is accepted, the model alone
 	// is refused — never advertised, never a crash.
-	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+	if _, _, _, ok := f.store.Verified("mock-8b-q4"); ok {
 		t.Fatal("a model above the pinned engine's build verified")
 	}
 
@@ -278,7 +290,7 @@ func TestBuildFloorRefusesGracefully(t *testing.T) {
 	if err := f.accept(2, old); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	if _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
+	if _, _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
 		t.Fatal("a model at the engine's build did not verify")
 	}
 }
@@ -296,8 +308,14 @@ func TestAttachedSkipsTheBuildFloor(t *testing.T) {
 	if err := f.accept(1, future); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	if _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
+	if _, _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
 		t.Fatal("an attached node refused a model on the guild bundle's floor")
+	}
+	// An attach config that names a local weights path is still the
+	// hash lane (#84): the artifact was hashed, so the ad claims the
+	// byte guarantee, not declared.
+	if assurance, _ := assuranceOf(f.store, "mock-8b-q4"); assurance != protocol.AssuranceHashVerified {
+		t.Fatalf("assurance = %q, want hash-verified: a local artifact was hashed", assurance)
 	}
 }
 
@@ -328,7 +346,7 @@ func TestDigestIsTheManifests(t *testing.T) {
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	digest, _, _ := f.store.Verified("mock-8b-q4")
+	digest, _, _, _ := f.store.Verified("mock-8b-q4")
 
 	// The digest's domain: name, sha256, size — canonical lines over
 	// the manifest's files, sha256'd, "sha256:" prefixed (§3's
@@ -345,7 +363,7 @@ func TestDigestIsTheManifests(t *testing.T) {
 	if err := f.accept(2, f.entries); err != nil {
 		t.Fatalf("accept v2: %v", err)
 	}
-	if d2, _, _ := f.store.Verified("mock-8b-q4"); d2 != digest {
+	if d2, _, _, _ := f.store.Verified("mock-8b-q4"); d2 != digest {
 		t.Fatalf("digest moved across versions: %q then %q", digest, d2)
 	}
 
@@ -387,7 +405,7 @@ func TestVerificationIsOncePerDownload(t *testing.T) {
 	if err := f.accept(3, f.entries); err != nil {
 		t.Fatalf("accept after touch: %v", err)
 	}
-	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+	if _, _, _, ok := f.store.Verified("mock-8b-q4"); ok {
 		t.Fatal("a shard modified after verification stayed verified")
 	}
 	if got := f.hashes.count(); got == first {
@@ -465,7 +483,7 @@ func TestFetchFetchesThenVerifies(t *testing.T) {
 	if fetches != 1 {
 		t.Fatalf("%d fetches, want 1", fetches)
 	}
-	if _, artifact, ok := store.Verified("m"); !ok || artifact != file {
+	if _, artifact, _, ok := store.Verified("m"); !ok || artifact != file {
 		t.Fatalf("verified artifact = %q, %v; want %q", artifact, ok, file)
 	}
 
@@ -490,18 +508,18 @@ func TestFetchFetchesThenVerifies(t *testing.T) {
 	if !store.WaitPass(ctx2, passes) {
 		t.Fatal("the second pass never landed")
 	}
-	if _, _, ok := store.Verified("m"); ok {
+	if _, _, _, ok := store.Verified("m"); ok {
 		t.Fatal("fetched bytes that fail the manifest hash verified anyway")
 	}
 }
 
-// TestAttachedModelRefusesWithoutFetching pins attach mode's gate
-// (#80): a path-less URL-mode model has no local artifact, so the
-// catalog pass refuses it — never advertised, never job-resolvable,
-// and never a fetch (the fetcher would land in whatever an empty
-// destination resolves to). The assurance ladder (#79) is the
-// model's only path out.
-func TestAttachedModelRefusesWithoutFetching(t *testing.T) {
+// TestAttachedModelVerifiesDeclared pins the declared rung (#84,
+// #79's ladder): a path-less URL-mode model has no local artifact,
+// so the catalog pass never fetches or hashes — and it still
+// verifies, at the catalog's word alone: ok with an empty digest and
+// artifact, the ad's assurance field declared. Routing is the
+// guildhall's policy floor's call, not this gate's.
+func TestAttachedModelVerifiesDeclared(t *testing.T) {
 	f := newFixture(t)
 	fetched := 0
 	store, err := verify.New(verify.Config{
@@ -528,11 +546,45 @@ func TestAttachedModelRefusesWithoutFetching(t *testing.T) {
 	if !store.WaitPass(ctx, passes) {
 		t.Fatal("the verification pass never landed")
 	}
-	if _, _, ok := store.Verified("mock-8b-q4"); ok {
-		t.Error("an attached model verified with no local artifact — the gate is not fail-closed")
+	digest, artifact, assurance, ok := store.Verified("mock-8b-q4")
+	if !ok {
+		t.Fatal("a cataloged attached model did not verify at the declared rung")
+	}
+	if digest != "" || artifact != "" {
+		t.Errorf("declared verification named digest %q artifact %q — want both empty: nothing was hashed or loaded", digest, artifact)
+	}
+	if assurance != protocol.AssuranceDeclared {
+		t.Errorf("assurance = %q, want declared", assurance)
 	}
 	if fetched != 0 {
 		t.Errorf("the verifier fetched %d shard(s) for an attached model — attach mode must never fetch", fetched)
+	}
+
+	// The intersection rule (#79): the catalog's word is the whole
+	// claim, so an uncataloged attached model still refuses — never
+	// advertised, whatever the engine's health says.
+	store2, err := verify.New(verify.Config{
+		KeyPath: filepath.Join(f.dir, "guild.pub"),
+		Build:   0,
+		Models:  []verify.ModelLoc{{ID: "not-in-catalog", Attached: true}},
+		Fetch:   func(url, dest string) error { return fmt.Errorf("attach mode must never fetch") },
+		Hash:    f.hashes.hash,
+		Log:     discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("verify.New: %v", err)
+	}
+	passes = store2.Passes()
+	if err := store2.SetCatalog(signed.Version, signed.Catalog, signed.Signature); err != nil {
+		t.Fatalf("SetCatalog: %v", err)
+	}
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel2()
+	if !store2.WaitPass(ctx2, passes) {
+		t.Fatal("the second pass never landed")
+	}
+	if _, _, _, ok := store2.Verified("not-in-catalog"); ok {
+		t.Error("an uncataloged attached model verified — the intersection gate is not fail-closed")
 	}
 }
 
@@ -584,7 +636,7 @@ func TestSupersededPassDropsResults(t *testing.T) {
 	if !f.store.WaitPass(ctx, passes+1) {
 		t.Fatal("the queued passes never landed")
 	}
-	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+	if _, _, _, ok := f.store.Verified("mock-8b-q4"); ok {
 		t.Fatal("the superseded v2's verification outlived the accepted v3's refusal — a stale pass rolled the store back")
 	}
 	if v := f.store.Generation(); v == 0 {

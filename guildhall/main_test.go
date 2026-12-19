@@ -51,6 +51,26 @@ func TestValidateBillingFlags(t *testing.T) {
 	}
 }
 
+// TestAssuranceFloorFlagValidation pins the boot gate for the moot's
+// dispatch floor (#84): the three rungs pass, any other word fails
+// loudly at startup — the library's defensive declared-default never
+// gets a chance to swallow a typo.
+func TestAssuranceFloorFlagValidation(t *testing.T) {
+	for _, word := range []string{
+		protocol.AssuranceDeclared, protocol.AssuranceChallengeVerified, protocol.AssuranceHashVerified,
+	} {
+		if err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, word); err != nil {
+			t.Errorf("assurance floor %q: %v", word, err)
+		}
+	}
+	for _, word := range []string{"", "attested", "HASH-VERIFIED", "hash-verifed"} {
+		err := validateBootFlags("t", false, "", "", "", "", "", "", -100, 1, 2048, 1e6, "", 0, 1, word)
+		if err == nil {
+			t.Errorf("assurance floor %q was accepted", word)
+		}
+	}
+}
+
 // TestRunLinkApprove pins the phase-0 approval CLI: it posts the
 // member to the running guildhall's approve route, prints the
 // reply, and reports failure with the route's status. The route's

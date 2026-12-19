@@ -3,6 +3,8 @@ package engine_test
 import (
 	"context"
 	"sync"
+
+	"github.com/mcdonc/inferguild/protocol"
 )
 
 // stubVerifier is the tests' stand-in for verify.Store (#43): the
@@ -14,6 +16,7 @@ import (
 type stubVerifier struct {
 	mu   sync.Mutex
 	ok   map[string]string // model → manifest digest
+	rung map[string]string // model → the verified rung (#84); absent reads hash-verified
 	gen  uint64
 	wait chan struct{}
 }
@@ -21,19 +24,36 @@ type stubVerifier struct {
 // newStubVerifier verifies exactly the named models, each with a
 // fixed stub digest.
 func newStubVerifier(models ...string) *stubVerifier {
-	v := &stubVerifier{ok: map[string]string{}, wait: make(chan struct{})}
+	v := &stubVerifier{ok: map[string]string{}, rung: map[string]string{}, wait: make(chan struct{})}
 	for _, m := range models {
 		v.ok[m] = "sha256:stub-" + m
 	}
 	return v
 }
 
-// Verified is the interface's read half: pure cache lookup.
-func (v *stubVerifier) Verified(model string) (string, string, bool) {
+// setRung pins model's verified rung — the declared-attached shape
+// the real store answers for a path-less URL-mode model.
+func (v *stubVerifier) setRung(model, rung string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.rung[model] = rung
+	v.gen++
+	close(v.wait)
+	v.wait = make(chan struct{})
+}
+
+// Verified is the interface's read half: pure cache lookup. The
+// stub's models verify at the hash rung unless setRung named another
+// — the rung the real store derives per lane.
+func (v *stubVerifier) Verified(model string) (digest, artifact, assurance string, ok bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	d, ok := v.ok[model]
-	return d, "/weights/" + model, ok
+	rung := v.rung[model]
+	if rung == "" {
+		rung = protocol.AssuranceHashVerified
+	}
+	return d, "/weights/" + model, rung, ok
 }
 
 // set moves the verified set and broadcasts — SetCatalog's shape:

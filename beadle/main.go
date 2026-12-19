@@ -914,8 +914,8 @@ func (f engineFile) urlMode() bool {
 // here: with no base and no source the verifier would fetch every
 // pass into whatever the empty destination resolves to, so the
 // refusal is loud at startup. URL mode's neither-nor is attach mode
-// (the engine holds the weights) and boots; its models are refused
-// per catalog pass, never fetched.
+// (the engine holds the weights) and boots; its models verify at the
+// declared rung (#84), never fetched.
 func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 	if m.Source != "" && m.Path != "" {
 		return fmt.Errorf("engine config %s: model %q names source %q beside a weights path — the local source stub is the external-engine lane's; spawn mode fetches from the manifest url", path, m.ID, m.Source)
@@ -926,8 +926,9 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 		}
 		// Attach mode: the engine holds the weights, so no local
 		// artifact exists. Nothing is fetched or hashed for such a
-		// model — the verifier refuses it per catalog pass, and the
-		// assurance ladder (#79) is its only path to an advertisement.
+		// model — the catalog's word is the whole claim, the model
+		// advertises at the declared rung (#84), and the guildhall's
+		// policy floor decides whether it routes.
 	}
 	return nil
 }

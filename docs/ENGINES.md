@@ -471,12 +471,17 @@ The automatic contention pause is narrower. It reads `/slots` to
 pick a measurement slot. An engine without that endpoint has no
 automatic pause. The manual pause covers those engines.
 
-The trust gate is the same verify-before-load rule (#43). Until the
-assurance ladder lands (#79), an attached model has no local
-artifact to hash: the verifier refuses it per catalog pass, and the
-node advertises nothing. The ladder (hash-verified,
-challenge-verified, declared) is attached models' path to an
-advertisement.
+The trust gate is the assurance ladder (#79, #84). A model whose
+weights the beadle hashed advertises `hash-verified` and carries the
+manifest digest, exactly as the verify-before-load rule (#43)
+requires. An attached model with no local artifact advertises
+`declared`: the catalog names the id, the member stands behind what
+their engine loaded, and the ad carries no digest. A declared model
+routes only where policy allows it. The guildhall's
+`-assurance-floor` and the requester's `x-guild-assurance-min`
+header both set the dispatch floor, and the stricter one wins. The
+`challenge-verified` rung waits on the guildhall's challenge
+infrastructure.
 
 An attach config that names a local weights path verifies that
 artifact like guild-built mode does: the guild's bytes, the

@@ -267,6 +267,12 @@ func (s *session) handle(msg protocol.Message) {
 			s.sendError(protocol.CodeBadMessage, "capacity engine.mode must be guild-built or attached")
 			return
 		}
+		for _, ms := range m.Models {
+			if !validAssurance(ms.Assurance) {
+				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance must be hash-verified, challenge-verified, or declared")
+				return
+			}
+		}
 		s.hub.updateCapacity(s, m)
 		s.hub.touch(s)
 	case *protocol.LinkPoll:
@@ -325,6 +331,17 @@ func validEngineMode(m string) bool {
 	return m == "" ||
 		m == protocol.EngineModeGuildBuilt ||
 		m == protocol.EngineModeAttached
+}
+
+// validAssurance reports whether a is one of §3's models[].assurance
+// rungs (#84), with the wire's absent (a beadle that predates the
+// field, per the N−1 rule) accepted as hash-verified. Same value
+// policy as validEngineMode: a value the doc never defined is not
+// something later subissues should find stored in the registry — and
+// a rung the relay floors its dispatch by is a rung the wire
+// validates.
+func validAssurance(a string) bool {
+	return a == "" || protocol.AssuranceRank(a) >= 0
 }
 
 // pingLoop is §1.4 liveness: a native WebSocket ping every interval;
