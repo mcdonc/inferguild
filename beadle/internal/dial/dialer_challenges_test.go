@@ -184,11 +184,6 @@ func TestChallengeSkippedWhenDraining(t *testing.T) {
 func TestChallengeDispatchOverDefaultReadLimit(t *testing.T) {
 	big := challengeDispatchFrame("ch_big")
 	prompt := strings.Repeat("challenge prompt filler — ", 1600) // ~42 KB of content
-	raw, err := json.Marshal([]protocol.ChatMessage{{Role: "user", Content: mustJSON(t, prompt)}})
-	if err != nil {
-		t.Fatalf("marshal prompt: %v", err)
-	}
-	_ = raw
 	big.Probes[0].Messages = []protocol.ChatMessage{{Role: "user", Content: mustJSON(t, prompt)}}
 	frame, err := json.Marshal(big)
 	if err != nil {

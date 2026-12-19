@@ -667,6 +667,8 @@ func TestValidateChallenge(t *testing.T) {
 		{"alternatives past the cap", func(d *ChallengeDispatch) { d.Probes[0].TopLogprobs = MaxChallengeTopLogprobs + 1 }},
 		{"canary carrying alternatives", func(d *ChallengeDispatch) { d.Probes[1].TopLogprobs = 2 }},
 		{"probe id past the cap", func(d *ChallengeDispatch) { d.Probes[0].ID = strings.Repeat("i", MaxChallengeIDLen+1) }},
+		{"set id past the cap", func(d *ChallengeDispatch) { d.Challenge = strings.Repeat("c", MaxChallengeIDLen+1) }},
+		{"model id past the cap", func(d *ChallengeDispatch) { d.Model = strings.Repeat("m", MaxChallengeIDLen+1) }},
 	}
 	for _, tc := range cases {
 		d := challengeSet()

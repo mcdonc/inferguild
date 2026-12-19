@@ -372,9 +372,10 @@ func TestRefusesWithoutVerifier(t *testing.T) {
 }
 
 // TestOversizedCaptureFailsItsProbe pins the outbound budget: an
-// engine that answers with body-sized text gets that probe failed
-// honestly — the set still answers, the other probes ride along,
-// and the result frame stays under the hub's read limit.
+// engine that answers with body-sized output — a capture, a text,
+// or an error message — gets that probe failed honestly. The set
+// still answers, the other probes ride along, and the result frame
+// stays under the hub's read limit.
 func TestOversizedCaptureFailsItsProbe(t *testing.T) {
 	h := startHarness(t, nil)
 
@@ -419,6 +420,48 @@ func TestOversizedCaptureFailsItsProbe(t *testing.T) {
 	}
 	if res.Probes[1].Error != "" || res.Probes[1].Text == "" {
 		t.Fatalf("the small probe still answers: %+v", res.Probes[1])
+	}
+	frame, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal result: %v", err)
+	}
+	if len(frame) >= protocol.MaxFrameBytes {
+		t.Fatalf("the result frame is %d bytes; the budget must keep it under the hub's %d", len(frame), protocol.MaxFrameBytes)
+	}
+}
+
+// TestOversizedErrorMessageFailsItsProbe pins the budget's other
+// path (review #97, delta round): an engine that answers 200 with a
+// body-sized error object rides the same check — the probe fails
+// with a short honest line, never a megabyte of engine's words.
+func TestOversizedErrorMessageFailsItsProbe(t *testing.T) {
+	h := startHarness(t, nil)
+
+	big := strings.Repeat("engine error filler — ", 48*1024) // ~1 MB
+	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]any{
+			"error": map[string]any{"message": big, "type": "engine_error"},
+		})
+	})
+	srv := httptest.NewServer(wrapped)
+	defer srv.Close()
+	h.r = challenge.New(challenge.Config{
+		Resolve: func(string) (string, bool) { return srv.URL, true },
+		Verify:  passAll,
+		Log:     discard(),
+	})
+
+	res := run(t, h, dispatch("mock-8b-q4", profileProbe("p_err")))
+	if res.Probes[0].Error == "" {
+		t.Fatal("the oversized error outcome should fail its probe")
+	}
+	if strings.Contains(res.Probes[0].Error, "filler") {
+		t.Fatalf("the engine's words must not ride the failure line: %q", res.Probes[0].Error)
+	}
+	if len(res.Probes[0].Error) > 200 {
+		t.Fatalf("the failure line is not short: %d bytes", len(res.Probes[0].Error))
 	}
 	frame, err := json.Marshal(res)
 	if err != nil {

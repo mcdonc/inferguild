@@ -44,12 +44,13 @@ const DefaultTimeout = 5 * time.Minute
 // compliant engine answers a capped probe well inside it.
 const maxCapture = protocol.MaxFrameBytes
 
-// maxProbeCapture bounds one probe's marshaled result: the hub's
-// frame limit divided across the probe cap, halved — every probe at
-// the budget answers inside one frame with room for the envelope
-// and the rest of the set. A compliant capture sits far under it;
-// an engine that returns body-sized text or token lists is broken
-// or hostile, and the probe fails honestly rather than shipping a
+// maxProbeCapture bounds one probe's marshaled outcome — capture,
+// text, or engine error alike: the hub's frame limit divided across
+// the probe cap, halved. Every probe at the budget answers inside
+// one frame with room for the envelope and the rest of the set. A
+// compliant outcome sits far under it; an engine that returns
+// body-sized text, token lists, or error messages is broken or
+// hostile, and the probe fails honestly rather than shipping a
 // frame the guildhall drops unread.
 const maxProbeCapture = protocol.MaxFrameBytes / protocol.MaxChallengeProbes / 2
 
@@ -148,7 +149,7 @@ func (r *Runner) Run(ctx context.Context, d *protocol.ChallengeDispatch, emit fu
 				"challenge", d.Challenge, "model", d.Model, "err", ctx.Err())
 			return
 		}
-		results = append(results, res)
+		results = append(results, r.budgeted(res))
 	}
 	emit(&protocol.ChallengeResult{
 		Challenge: d.Challenge,
@@ -208,18 +209,25 @@ func (r *Runner) runProbe(ctx context.Context, baseURL, model string, p *protoco
 		res.Logprobs = cap.logprobs // a canary captures text, not logprobs — engine noise is not evidence
 	}
 	res.UsageReport = cap.usage
-	// The outbound budget (review #97): an engine-controlled capture
-	// can be any size, and a frame past the hub's read limit fails
-	// the connection. One oversized probe fails; the set still
-	// answers, and the other probes ride along.
-	if b, err := json.Marshal(res); err == nil && len(b) > maxProbeCapture {
-		return protocol.ProbeResult{
-			Probe:       p.ID,
-			UsageReport: res.UsageReport,
-			Error:       fmt.Sprintf("capture is %d bytes; the per-probe budget is %d", len(b), maxProbeCapture),
-		}
-	}
 	return res
+}
+
+// budgeted applies the outbound budget to any probe outcome — a
+// capture, a text, or an engine error message are all engine-
+// controlled bytes, and a frame past the hub's read limit fails the
+// connection (review #97: the error path is as exposed as the
+// capture path). An oversized outcome becomes one honest error
+// line; the usage rides along, and the set still answers.
+func (r *Runner) budgeted(res protocol.ProbeResult) protocol.ProbeResult {
+	b, err := json.Marshal(res)
+	if err != nil || len(b) <= maxProbeCapture {
+		return res
+	}
+	return protocol.ProbeResult{
+		Probe:       res.Probe,
+		UsageReport: res.UsageReport,
+		Error:       fmt.Sprintf("probe outcome is %d bytes; the per-probe budget is %d", len(b), maxProbeCapture),
+	}
 }
 
 // capture is one probe's decoded engine answer: the OpenAI fields

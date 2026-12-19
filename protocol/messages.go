@@ -708,8 +708,14 @@ func ValidateChallenge(d *ChallengeDispatch) error {
 	if d.Challenge == "" {
 		return fmt.Errorf("challenge: empty set id")
 	}
+	if len(d.Challenge) > MaxChallengeIDLen {
+		return fmt.Errorf("challenge: set id is %d bytes — the cap is %d", len(d.Challenge), MaxChallengeIDLen)
+	}
 	if d.Model == "" {
 		return fmt.Errorf("challenge %s: empty model", d.Challenge)
+	}
+	if len(d.Model) > MaxChallengeIDLen {
+		return fmt.Errorf("challenge %s: model id is %d bytes — the cap is %d", d.Challenge, len(d.Model), MaxChallengeIDLen)
 	}
 	if len(d.Probes) == 0 {
 		return fmt.Errorf("challenge %s: no probes — a set with nothing to answer verifies nothing", d.Challenge)
