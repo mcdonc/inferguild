@@ -380,6 +380,7 @@ owns:
 {
   "identity": "attached engine",
   "url": "http://127.0.0.1:8000",
+  "parallel": 4,
   "models": [
     {"id": "qwen3-32b"}
   ]
@@ -398,6 +399,24 @@ The flags:
 - `--engine-identity S` labels the engine, such as `vllm 0.8` or
   `radiance 1.4`. Labels are printable ASCII. The default is an
   existing config's identity, or `attached engine`.
+
+`parallel` is the engine's concurrency (issue #82). The probe reads
+`/slots` when the engine offers one, as llama-server does. Engines
+without that endpoint (vLLM) advertise the configured `parallel`
+instead. The value is optional; the default is one slot. A
+command-mode config must not set it: there each child sizes itself
+with its model's own `parallel`.
+
+Slots are engine-level concurrency, never per-model. Every model one
+engine serves advertises the same count, whatever the source of the
+number.
+
+A swap-on-demand engine (Radiance) serves a fleet behind one port,
+and a model it has not loaded yet is still advertiseable. The first
+request pays the model's load time. In practice that request is the
+beadle's own benchmark: the node reaches `active` only after a
+benchmark passes, so the load usually lands on the beadle and not on
+a guild job.
 
 Local-first holds in both modes. The member's own use goes straight
 to their engine at localhost and never passes the guildhall. The

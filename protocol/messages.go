@@ -200,7 +200,9 @@ func (g GPUReport) EffectiveMemoryModel() string {
 // the manifest digest of the exact verified artifact in memory; a
 // model missing from the signed catalog invalidates the whole
 // advertisement. SlotsFree is concurrent-session headroom (KV-cache
-// proxy) — the real-time admission signal.
+// proxy) — the real-time admission signal. Slots are engine-level
+// concurrency, never per-model: every model one engine serves
+// advertises the same count (#82).
 type ModelSlot struct {
 	ID        string `json:"id"`
 	Digest    string `json:"digest"`

@@ -167,7 +167,10 @@ made from this message alone.
   every node serves `open` only. The field exists now so that trusted
   and legal-risk tiering later needs no protocol change.
 - `slots_free`: concurrent-session headroom (KV-cache proxy) — the
-  real-time admission signal.
+  real-time admission signal. Slots are engine-level concurrency,
+  never per-model: every model one engine serves advertises the same
+  count (#82). An engine that reports no slots of its own (vLLM has
+  no `/slots`) advertises its configured concurrency.
 
 ## 4. Catalog — guildhall → beadle
 

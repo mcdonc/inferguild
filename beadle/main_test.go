@@ -185,14 +185,19 @@ func TestLoadEngineConfig(t *testing.T) {
 
 	// Attach mode (#80): the URL-mode shape with neither path nor
 	// source is the member's own engine — it boots, and its models
-	// are refused per catalog pass, never fetched.
+	// are refused per catalog pass, never fetched. The engine-level
+	// parallel (#82) is the shape's concurrency: the slots_free
+	// fallback when the engine speaks no /slots.
 	attach := filepath.Join(dir, "attach.json")
-	if err := os.WriteFile(attach, []byte(`{"identity":"attached engine","url":"http://127.0.0.1:8000","models":[{"id":"qwen3-32b"}]}`), 0o644); err != nil {
+	if err := os.WriteFile(attach, []byte(`{"identity":"attached engine","url":"http://127.0.0.1:8000","parallel":4,"models":[{"id":"qwen3-32b"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	attachCfg, err := loadEngineConfig(attach)
 	if err != nil {
 		t.Fatalf("attach config: %v", err)
+	}
+	if attachCfg.Parallel != 4 {
+		t.Errorf("attach parallel = %d, want 4", attachCfg.Parallel)
 	}
 	locs := modelLocations(attachCfg)
 	if len(locs) != 1 || !locs[0].Attached {
@@ -211,6 +216,8 @@ func TestLoadEngineConfig(t *testing.T) {
 		"both modes":              `{"identity":"x","url":"http://x","command":["bin"],"models":[{"id":"m"}]}`,
 		"no models":               `{"identity":"x","url":"http://x"}`,
 		"not an object":           ` ["x"]`,
+		"negative parallel":       `{"identity":"x","url":"http://x","parallel":-1,"models":[{"id":"m"}]}`,
+		"spawn mode, parallel":    `{"identity":"x","command":["bin"],"parallel":4,"models":[{"id":"m","path":"m.gguf","port":8093}]}`,
 		"spawn mode, source stub": `{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf","port":8093,"parallel":2,"source":"m.gguf"}]}`,
 		"spawn mode, neither":     `{"identity":"x","command":["bin"],"models":[{"id":"m","port":8093}]}`,
 	} {

@@ -165,8 +165,9 @@ func runDaemon() int {
 		URL:      engCfg.URL,
 		Command:  engCfg.Command,
 		Models:   engCfg.Models,
-		GPUProbe: gpu.OS, // §3's gpu object: engine device, OS label, honest VRAM
-		Verifier: store,  // #43: no verified manifest, no load, no advertisement, no job
+		Parallel: engCfg.Parallel, // #82: the attach engine's concurrency, the no-/slots fallback
+		GPUProbe: gpu.OS,          // §3's gpu object: engine device, OS label, honest VRAM
+		Verifier: store,           // #43: no verified manifest, no load, no advertisement, no job
 		Log:      log,
 		// The contention probe's two reports (#22): collapse is the
 		// authority's auto pause, recovery its auto resume. The
@@ -769,6 +770,13 @@ type engineFile struct {
 	Command  []string           `json:"command"`
 	Models   []engine.ModelSpec `json:"models"`
 
+	// Parallel is attach mode's engine-level concurrency (#82): the
+	// slots_free the advertisement carries when the engine speaks no
+	// /slots (vLLM has no such endpoint). Optional; the default is
+	// one slot. A command-mode config must not set it — there each
+	// child sizes itself with its model's parallel.
+	Parallel int `json:"parallel"`
+
 	// Local-first knobs (issue #22), all optional. Durations are
 	// seconds because an operator writes "30", not "30000000000".
 	ProbeIntervalS    float64 `json:"probe_interval_s"`    // probe cadence; default 30
@@ -814,15 +822,8 @@ func loadEngineConfig(path string) (engineFile, error) {
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		return cfg, fmt.Errorf("parse engine config %s: %w", path, err)
 	}
-	switch {
-	case cfg.Identity == "":
-		return cfg, fmt.Errorf("engine config %s: no identity (hello.daemon.engine must be honest)", path)
-	case cfg.URL == "" && len(cfg.Command) == 0:
-		return cfg, fmt.Errorf("engine config %s: neither url nor command", path)
-	case cfg.URL != "" && len(cfg.Command) > 0:
-		return cfg, fmt.Errorf("engine config %s: url and command are mutually exclusive", path)
-	case cfg.URL != "" && len(cfg.Models) == 0:
-		return cfg, fmt.Errorf("engine config %s: no models", path)
+	if err := cfg.checkModes(path); err != nil {
+		return cfg, err
 	}
 	for i, m := range cfg.Models {
 		if m.ID == "" {
@@ -836,6 +837,26 @@ func loadEngineConfig(path string) (engineFile, error) {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// checkModes refuses the engine-mode misconfigurations: the shapes
+// that can never boot, plus attach mode's own knob rules (#82).
+func (f engineFile) checkModes(path string) error {
+	switch {
+	case f.Identity == "":
+		return fmt.Errorf("engine config %s: no identity (hello.daemon.engine must be honest)", path)
+	case f.URL == "" && len(f.Command) == 0:
+		return fmt.Errorf("engine config %s: neither url nor command", path)
+	case f.URL != "" && len(f.Command) > 0:
+		return fmt.Errorf("engine config %s: url and command are mutually exclusive", path)
+	case f.URL != "" && len(f.Models) == 0:
+		return fmt.Errorf("engine config %s: no models", path)
+	case f.Parallel < 0:
+		return fmt.Errorf("engine config %s: parallel %d is negative", path, f.Parallel)
+	case f.URL == "" && f.Parallel != 0:
+		return fmt.Errorf("engine config %s: parallel is attach mode's knob (the engine's slots, #82) — command mode sizes each child with its model's parallel", path)
+	}
+	return nil
 }
 
 // checkLanes refuses the verification lanes' mix-ups (#43): spawn
