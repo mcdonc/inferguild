@@ -188,14 +188,25 @@ func (f engineFile) urlMode() bool {
 
 // checkLanes checks the container lane (#89), attach mode's hash
 // rung: a container without a path has nothing to hash — refused;
-// a path without a container hashes the entry's top-level files;
-// and a format outside the catalog's three is a typo the catalog
-// would refuse later, so it is refused here where the operator's
-// eye still is. Plain attach (neither) is the declared rung (#84):
-// the engine holds the weights, the catalog's word is the whole
-// claim, and the guildhall's policy floor decides whether it
-// routes.
+// a path without a container names weights nothing reads — refused
+// (the declared rung is the honest shape for a model the beadle
+// holds nothing for); and a format outside the catalog's three is
+// a typo the catalog would refuse later, so it is refused here
+// where the operator's eye still is. Plain attach (neither) is the
+// declared rung (#84): the engine holds the weights, the catalog's
+// word is the whole claim, and the guildhall's policy floor
+// decides whether it routes.
 func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
+	if m.Container == "" && m.Path != "" {
+		return fmt.Errorf(
+			"engine config %s: model %q names path %q without a container — a bare "+
+				"path hashes nothing; declare the container the engine loads (#89) or "+
+				"drop the path",
+			path,
+			m.ID,
+			m.Path,
+		)
+	}
 	if m.Container != "" {
 		if m.Path == "" {
 			return fmt.Errorf(

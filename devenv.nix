@@ -33,7 +33,7 @@
   # reconnect backoff covers the guildhall not being up yet, and its
   # health probe and re-benchmark cover the engine not being up yet.
   # The beadle-spawns-its-engine path (the pinned real engine) is
-  # exercised by the engine package's spawn-mode tests and later the
+  # exercised by the beadle's tests and later the
   # e2e pinned lane, not by this loop. Node identity (issue #20)
   # keeps this loop manual: the dev beadle authenticates the fixture
   # way, and the §2 device flow lives in scripts/link-lane.sh

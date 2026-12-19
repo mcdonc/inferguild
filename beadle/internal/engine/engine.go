@@ -189,8 +189,6 @@ type Supervisor struct {
 // slot counts, and a process-per-model engine (vLLM) is one
 // endpoint per URL. parallel is the endpoint's slots_free fallback
 // (#82): the configured engine concurrency.
-// slots_free fallback (#82): attach mode's configured engine
-// concurrency, spawn mode's per-child --parallel.
 type endpoint struct {
 	baseURL  string
 	parallel int

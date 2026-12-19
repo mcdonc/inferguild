@@ -252,8 +252,8 @@ func runDaemon() int {
 	// paused advertisement leaves within moments (the on-change
 	// poke, ahead of the effects' own drain), jobs that raced the
 	// flip are rejected, in-flight work finishes bounded, then the
-	// engine children stop. Resume reverses it: jobs run again, the
-	// children reload, and the startup path re-proves the node
+	// serving stops. Resume reverses it: jobs run again, and the
+	// startup path re-proves the node
 	// before it may say active.
 	wirePause(auth, d, sup, engCfg.PauseDrain())
 	// The control socket: beadle pause/resume/status reach the
@@ -311,7 +311,7 @@ func runDaemon() int {
 // A signal drains (§1.5): the dialer advertises draining, rejects
 // new jobs, and finishes its in-flight ones — the engine stays up
 // until the dialer is done, because those jobs generate on it; only
-// then does cancel() stop the supervisor (which kills its children).
+// then does cancel() stop the supervisor.
 // The bound keeps a wedged drain from hanging the exit.
 func waitShutdown(
 	sig <-chan os.Signal,
@@ -378,8 +378,8 @@ type drainer interface {
 // on-change half, so `paused` reaches the guildhall within moments
 // and any job.start that raced the flip is rejected — then waits
 // (bounded by drainWait, the grace period) for in-flight jobs, then
-// stops the engine children (VRAM freed). A resume opens the job
-// gate, reloads the children, and lets the supervisor's startup
+// stops guild serving. A resume opens the job gate and lets the
+// supervisor's startup
 // path re-prove the node before the advertisement may say active
 // again. Auto pauses carry the probe's reason and auto flag, so
 // the supervisor knows to keep measuring; manual pauses park the
@@ -436,7 +436,7 @@ func startControl(
 
 // controlHandler answers the CLI's commands: pause and resume hit
 // the authority, and every answer reports the state the authority
-// landed on. The effects (the drain, the children) run inside the
+// landed on. The effects (the drain) run inside the
 // call — the CLI's reply arrives when the transition is done, which
 // is what a member typing `beadle pause` wants to know. Status
 // (#55) reads the dialer's Serving — the same derivation the next

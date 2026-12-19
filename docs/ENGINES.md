@@ -22,7 +22,7 @@ An engine the beadle can meter speaks plain HTTP and answers:
 | `GET /health` | yes | 200 once the engine is up; the body may carry a device report (`{"device": {"name": …, "backend": …}}` — the mock's shape) |
 | `POST /v1/chat/completions` | yes | OpenAI-compatible, streaming and non-streaming |
 | `GET /v1/models` | no | the ids the engine serves |
-| `GET /slots` | no | `{"slots_free": N}` (llama-server's slot reporting) |
+| `GET /slots` | no | an array of slot objects with `is_processing` flags — llama-server's shape; `slots_free` is the not-processing count |
 | `GET /version` | no | `{"version": "0.8.5"}` (vLLM's self-report) |
 
 The slots answer is the admission signal §3 names. An engine that

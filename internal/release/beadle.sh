@@ -383,8 +383,8 @@ case $MODELS_BLOCK in
 	done
 	set +f
 	case $MODELS_BLOCK in
-	*'"path"'* | *'"port"'* | *'"source"'* | *'"command"'*)
-		die "$ENGINE_JSON's models name local paths, ports, or a command — that is the retired spawn mode's shape (#110); attach mode wants your engine's model ids"
+	*'"port"'* | *'"source"'* | *'"command"'*)
+		die "$ENGINE_JSON's models name ports, sources, or a command — that is the retired spawn mode's shape (#110); attach mode wants your engine's model ids (a container's path is fine, #89)"
 		;;
 	*'"parallel"'*)
 		die "$ENGINE_JSON's models carry a parallel — attach slots are the engine's (#82): move parallel to the config's top level, beside url"

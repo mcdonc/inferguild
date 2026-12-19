@@ -1,7 +1,8 @@
 // Package release is the guildhall's release channel (issue #54):
-// it serves the signed bundle set CI produced — the beadle binaries
-// per GOOS/GOARCH, the engine bundles per backend, their signed
-// SHA256SUMS, and the beadle.sh installer — at stable URLs.
+// it serves the signed artifact set CI produced — the beadle
+// binaries per GOOS/GOARCH, their signed SHA256SUMS, and the
+// beadle.sh installer — at stable URLs. Attach-only (#110): the set
+// is beadles; no engine bundles exist.
 //
 // The integrity rule is boot-time and total: Open verifies the whole
 // directory before the guildhall serves a byte of it. The signature
@@ -16,10 +17,9 @@
 // hashes before it installs anything; the guildhall's boot check is
 // defense in depth, not the member's trust anchor.)
 //
-// The bundle set itself is CI's product (#19's engines lane stages
-// and signs it; the beadle tarballs are staged beside the engines
-// before signing). This package never signs, never writes: it reads
-// a directory and serves it.
+// The set itself is CI's product (the release workflow builds and
+// signs it). This package never signs, never writes: it reads a
+// directory and serves it.
 package release
 
 import (
@@ -75,10 +75,10 @@ func SafeOrigin(base string) bool {
 
 // The metadata files a release dir may hold beside the signed
 // archives. SHA256SUMS and its signature are the trust core;
-// version.json is the CI engine map (#19), beadle.version the
-// stamped beadle build this set carries, and guild-engine-signing.pub
-// the public half members pin (the installer downloads it; the
-// guildhall proves at boot it is its own key's half).
+// beadle.version is the stamped beadle build this set carries, and
+// guild-engine-signing.pub the public half members pin (the
+// installer downloads it; the guildhall proves at boot it is its
+// own key's half).
 var metadataFiles = map[string]bool{
 	"SHA256SUMS":               true,
 	"SHA256SUMS.sig":           true,
@@ -144,8 +144,8 @@ func Open(cfg Config) (*Channel, error) {
 }
 
 // indexArtifacts builds the served whitelist: the trust trio, every
-// sums-covered archive, and the staged metadata (version.json, the
-// beadle version stamp). checkCoverage has already ruled out
+// sums-covered archive, and the staged metadata (the beadle version
+// stamp). checkCoverage has already ruled out
 // anything else in the dir, so a metadata name that is absent is
 // simply not staged, and anything else is an error.
 func indexArtifacts(

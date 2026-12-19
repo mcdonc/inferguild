@@ -51,7 +51,7 @@ cp dev/catalog.json "$tmp/catalog.json"
 "$tmp/mockengine" -addr "$me_addr" -model mock-8b-q4 -parallel 2 -token-delay 25ms &>"$tmp/mockengine.log" &
 me=$!
 cat >"$tmp/engine.json" <<EOF
-{"identity": "mock-engine b0", "url": "http://$me_addr", "parallel": 2, "models": [{"id": "mock-8b-q4", "source": "dev/weights/mock-8b-q4.gguf"}]}
+{"identity": "mock-engine b0", "url": "http://$me_addr", "parallel": 2, "models": [{"id": "mock-8b-q4"}]}
 EOF
 "$tmp/guildhall" -addr "$gh_addr" -auth=false -tokens "$tokens" \
   -ledger "$tmp/ledger.db" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &

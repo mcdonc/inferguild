@@ -29,7 +29,6 @@ func (c *rateCatalog) Rate(model, rung string) (protocol.Price, bool) {
 }
 
 func (c *rateCatalog) Advertised(model, digest string) bool { return false }
-func (c *rateCatalog) BuildMin(model string) (int, bool)    { return 0, false }
 func (c *rateCatalog) Floor(model string) (float64, bool)   { return 0, false }
 func (c *rateCatalog) Entries() []protocol.ModelEntry       { return nil }
 

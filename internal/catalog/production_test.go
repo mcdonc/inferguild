@@ -61,6 +61,31 @@ func TestProductionCatalogLoads(t *testing.T) {
 	}
 }
 
+// TestProductionCatalogPriceShape pins the pricing half of the
+// curation on the committed file: positive integer groats, the out
+// half at twice the in half, and a real context — the founder's
+// edits fail CI here, loudly (the load/loads-and-tiers halves live
+// in TestProductionCatalogLoads).
+func TestProductionCatalogPriceShape(t *testing.T) {
+	doc, err := catalog.Load(productionPath)
+	if err != nil {
+		t.Fatalf("the production catalog does not load: %v", err)
+	}
+	for _, m := range doc.Models {
+		if m.Price.InPer1k <= 0 || m.Price.OutPer1k != 2*m.Price.InPer1k {
+			t.Fatalf(
+				"model %q prices at in=%d out=%d — positive integers, out at twice in",
+				m.ID,
+				m.Price.InPer1k,
+				m.Price.OutPer1k,
+			)
+		}
+		if m.Context <= 0 {
+			t.Fatalf("model %q carries no context", m.ID)
+		}
+	}
+}
+
 // TestProductionCatalogPricesAndBands pins the billing seam against
 // the committed file: a Service opened over the production catalog
 // answers Pricing for every entry, the manifest price flows through
