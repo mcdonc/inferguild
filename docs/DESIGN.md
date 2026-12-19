@@ -491,20 +491,32 @@ engine health check: a broken engine flips the node to `unhealthy`
 and alerts the member instead of failing mid-job.
 
 **Local-first, stated honestly: the outcome is universal, the trigger
-speed is not.** The beadle never holds the GPU hostage — stopping new
-guild work is instant (it owns its queue), and memory frees within a
-grace period after pause (unload; reload in 30–120s when the coast
-clears). Noticing that the member is busy: a **contention probe** — a
-single-token generation every ~30s while serving — detects foreign
-load by its own collapse in time-to-first-token, and works on every
-card (NVIDIA, AMD, Intel, Apple) because it measures through the
-engine rather than asking a vendor API. Driver-sourced triggers
-(`nvidia-smi`, amdgpu sysfs `gpu_busy_percent`) are phase-1
-accelerators where they exist, not the mechanism; `beadle pause`
-always works everywhere. The command itself speaks to the running
-daemon over a Unix-domain socket in the state dir, opening no port
-(the dial-out rule, kept local). The README promises the outcome,
-not the trigger.
+speed is not.** The beadle never holds the GPU hostage. Stopping new
+guild work is instant on every shape: the queue is the beadle's own.
+What a pause means next depends on who owns the engine. A guild-built
+beadle owns its children and stops them: VRAM frees within a grace
+period, and a reload takes 30–120s once the coast clears. An attached
+beadle owns nothing of the kind. Its pause is the advertisement alone:
+the capacity ad flips to `paused`, and the guildhall must not route to
+a paused node. The member's engine keeps running with its
+memory exactly as they left it. Their own session never notices.
+
+Noticing the member's own load is one mechanism on both shapes: the
+**contention probe**. Every ~30s while serving, it sends a one-token
+generation through the engine's own API surface and measures the
+time-to-first-token against a learned baseline. A collapse is foreign
+load. The measurement runs through the engine, not a vendor API, and
+that is why it works on every card (NVIDIA, AMD, Intel, Apple). The
+probe fires only when a fresh `/slots` read shows a slot free of guild
+jobs. The guild's own queue can never be the slowdown it measures.
+On an attached node, whatever remains is the member's side of the
+machine. Recovery is probe-driven on both shapes: clean readings lift
+the auto pause, and a manual `beadle pause` stays down until the
+member lifts it. Driver-sourced triggers (`nvidia-smi`, amdgpu sysfs
+`gpu_busy_percent`) are phase-1 accelerators where they exist, not the
+mechanism. The command itself speaks to the running daemon over a
+Unix-domain socket in the state dir, opening no port (the dial-out
+rule, kept local). The README promises the outcome, not the trigger.
 
 ### The token-utility boundary (a design rule)
 
