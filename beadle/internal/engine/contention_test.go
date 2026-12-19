@@ -1,7 +1,13 @@
 package engine_test
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -211,6 +217,59 @@ func TestProbeStaysOffBusySlots(t *testing.T) {
 	time.Sleep(80 * time.Millisecond)
 	if got := e.Stats().Started; got != busy {
 		t.Fatalf("probe generated onto busy slots: %d → %d", busy, got)
+	}
+}
+
+// TestProbeSkipsUnverifiedInGroup pins the fail-closed gate on the
+// grouped-endpoint shape (#81): a Radiance group holding an
+// unverified id beside a verified one must never see the probe
+// generate against the unverified id — the old code returned the
+// endpoint's first model, which here is the unverified one, and the
+// probe measured (and could auto-pause on) a model the catalog
+// refuses.
+func TestProbeSkipsUnverifiedInGroup(t *testing.T) {
+	e, _ := startMock(t, func(c *mockengine.Config) {
+		c.Models = []mockengine.Model{
+			{ID: secondModel, Parallel: 2},
+			{ID: testModel, Parallel: 2},
+		}
+	})
+	var unverified, verified atomic.Int64
+	counting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/chat/completions" {
+			var body struct {
+				Model string `json:"model"`
+			}
+			b, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			_ = json.Unmarshal(b, &body)
+			if body.Model == secondModel {
+				unverified.Add(1)
+			} else if body.Model == testModel {
+				verified.Add(1)
+			}
+		}
+		e.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(counting.Close)
+
+	cfg := probeConfig(counting.URL, nil)
+	cfg.Models = []engine.ModelSpec{
+		{ID: secondModel, Parallel: 2}, // the group's first id: unverified
+		{ID: testModel, Parallel: 2},
+	}
+	cfg.Verifier = newStubVerifier(testModel) // the catalog vouches for one id only
+	cfg.OnContention = func(string) {}
+	cfg.OnRecovery = func() {}
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	poll(t, "the probe measuring the verified id", 2*time.Second, func() bool {
+		return verified.Load() >= 3
+	})
+	if got := unverified.Load(); got != 0 {
+		t.Fatalf("probe generated %d times against the unverified id", got)
 	}
 }
 

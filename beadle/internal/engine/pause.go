@@ -40,7 +40,7 @@ func (s *Supervisor) Pause(reason string, auto bool) {
 		s.probeEpoch++
 		// An auto pause may have a reload attempt's children up; a
 		// manual one frees their VRAM too.
-		park := !auto && s.cfg.URL == "" && s.childrenWanted
+		park := !auto && !s.cfg.attach() && s.childrenWanted
 		if park {
 			s.childrenWanted = false
 			if s.wake == nil {
@@ -68,7 +68,7 @@ func (s *Supervisor) Pause(reason string, auto bool) {
 	// dying, so their models go; URL mode's engine is not ours to
 	// stop, so its models stay (the probe keeps them current). The
 	// benchmark is retired either way — the next one re-earns active.
-	if s.cfg.URL == "" {
+	if !s.cfg.attach() {
 		s.models = nil
 	}
 	s.bench, s.benchOK, s.benchErr = nil, false, ""
@@ -79,7 +79,7 @@ func (s *Supervisor) Pause(reason string, auto bool) {
 
 	s.stopChildren()
 	s.recompute(true)
-	if s.cfg.URL == "" {
+	if !s.cfg.attach() {
 		s.log.Info("engine children stopped; VRAM freed", "reason", reason)
 	}
 }
@@ -136,7 +136,7 @@ func (s *Supervisor) probeEpochNow() int {
 // probes while paused — the external engine is not ours to stop,
 // and the advertisement keeps telling the truth about it.
 func (s *Supervisor) probesSuppressed() bool {
-	if s.cfg.URL != "" {
+	if s.cfg.attach() {
 		return false
 	}
 	s.mu.Lock()
@@ -150,7 +150,7 @@ func (s *Supervisor) probesSuppressed() bool {
 // empties the advertisement (the probe's stale findings are
 // dropped instead of repopulating it).
 func (s *Supervisor) probesSuppressedLocked() bool {
-	return s.cfg.URL == "" && s.paused && !s.childrenWanted
+	return !s.cfg.attach() && s.paused && !s.childrenWanted
 }
 
 // childWanted is the park gate's read side (child.run).

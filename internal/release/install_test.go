@@ -521,16 +521,13 @@ func TestInstallerRefusesNewlineIdentity(t *testing.T) {
 	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
 }
 
-// TestInstallerRefusesTwoIdsOnOneLine pins the delta round's IMP-2:
-// a hand-edited kept block holding two ids passed the old line-count
-// cap and installed a config the installer must refuse (the daemon
-// itself boots two attach models — the cap is the installer's). Two
-// hand-edit shapes, both counted by the whitespace-tolerant,
-// line-flattened occurrence count: two ids on one line with spaces
-// around the colon, and an id split across a line boundary (the
-// shape that motivated the flatten — grep counts lines, so without
-// it the split block counts zero and installs).
-func TestInstallerRefusesTwoIdsOnOneLine(t *testing.T) {
+// TestInstallerKeepsTwoIdBlock pins #81's cap lift at the kept
+// block: a hand-edited block holding two ids installs — the daemon
+// boots several attach models now, and the installer's old
+// occurrence-count cap is gone with it. Both hand-edit shapes are
+// kept untouched: two ids on one line with spaces around the colon,
+// and an id split across a line boundary.
+func TestInstallerKeepsTwoIdBlock(t *testing.T) {
 	for name, block := range map[string]string{
 		"spaced colon, one line": `{"id" : "a"}, {"id" : "b"}`,
 		"split across lines":     "{\"id\"\n: \"a\"}, {\"id\"\n: \"b\"}",
@@ -561,27 +558,24 @@ func TestInstallerRefusesTwoIdsOnOneLine(t *testing.T) {
 
 			code, out := runInstaller(t, srv.URL, root, "", "--yes",
 				"--engine-url", "http://127.0.0.1:8000")
-			if code == 0 {
-				t.Fatalf("a two-id block installed anyway:\n%s", out)
-			}
-			if !strings.Contains(out, "exactly one model") {
-				t.Errorf("refusal does not name the cap:\n%s", out)
+			if code != 0 {
+				t.Fatalf("a two-id block did not install:\n%s", out)
 			}
 			raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if string(raw) != existing {
-				t.Error("the refusal disturbed the member's config")
+				t.Errorf("the kept block changed:\n%s", raw)
 			}
 		})
 	}
 }
 
-// TestInstallerAttachCapsAtOneModel pins the cap at the installer:
-// URL mode serves one model (#81 lifts it), so a second --model is a
-// refusal, not a config the daemon would reject at boot.
-func TestInstallerAttachCapsAtOneModel(t *testing.T) {
+// TestInstallerAttachTakesManyModels pins #81 at the fresh install:
+// several --model flags build a map of several ids behind the one
+// --engine-url — a config the daemon boots.
+func TestInstallerAttachTakesManyModels(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
 	if err != nil {
@@ -593,13 +587,153 @@ func TestInstallerAttachCapsAtOneModel(t *testing.T) {
 	code, out := runInstaller(t, srv.URL, root, "", "--yes",
 		"--engine-url", "http://127.0.0.1:8000",
 		"--model", "qwen3-32b", "--model", "gpt-oss-20b")
-	if code == 0 {
-		t.Fatalf("a second --model installed anyway:\n%s", out)
+	if code != 0 {
+		t.Fatalf("two --model flags did not install:\n%s", out)
 	}
-	if !strings.Contains(out, "exactly one model") {
-		t.Errorf("refusal does not name the cap:\n%s", out)
+	raw, err := os.ReadFile(filepath.Join(root, "var/lib/inferguild/engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		URL    string `json:"url"`
+		Models []struct {
+			ID string `json:"id"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatalf("parse installed config: %v", err)
+	}
+	if cfg.URL != "http://127.0.0.1:8000" || len(cfg.Models) != 2 ||
+		cfg.Models[0].ID != "qwen3-32b" || cfg.Models[1].ID != "gpt-oss-20b" {
+		t.Errorf("installed config = %s, want both map ids behind the one URL", raw)
+	}
+}
+
+// TestInstallerRefusesRepeatedModel pins the fresh-install half of
+// the duplicate guard: two --model flags naming the same id would
+// build a config the daemon refuses at boot (duplicate ids), so the
+// installer refuses at install instead.
+func TestInstallerRefusesRepeatedModel(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b", "--model", "qwen3-32b")
+	if code == 0 {
+		t.Fatalf("a repeated --model installed anyway:\n%s", out)
+	}
+	if !strings.Contains(out, "one entry per id") {
+		t.Errorf("refusal does not name the duplicate:\n%s", out)
 	}
 	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+}
+
+// TestInstallerRefusesRepeatedIdInKeptBlock pins the kept-block half
+// of the duplicate guard: a hand-edited block repeating an id is a
+// config the daemon refuses at boot, and the refusal must leave the
+// member's config untouched.
+func TestInstallerRefusesRepeatedIdInKeptBlock(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "var", "lib", "inferguild")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := `{
+  "identity": "attached engine",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "qwen3-32b"}, {"id": "qwen3-32b"}
+  ]
+}
+`
+	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000")
+	if code == 0 {
+		t.Fatalf("a kept block with a repeated id installed anyway:\n%s", out)
+	}
+	if !strings.Contains(out, "one entry per id") {
+		t.Errorf("refusal does not name the duplicate:\n%s", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != existing {
+		t.Error("the refusal disturbed the member's config")
+	}
+}
+
+// TestInstallerKeepsPerModelURLBlock pins the map's vLLM shape at
+// the kept block (#81): a hand-edited config with a url per model
+// and no shared one installs, its identity and per-model urls
+// intact — the shared --engine-url lands beside them as the
+// entries' default, changing nothing the models resolve to.
+func TestInstallerKeepsPerModelURLBlock(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "var", "lib", "inferguild")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := `{
+  "identity": "vllm 0.8",
+  "models": [
+    {"id": "qwen3-32b", "url": "http://127.0.0.1:8000"},
+    {"id": "llama-3.3-70b", "url": "http://127.0.0.1:8001"}
+  ]
+}
+`
+	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000")
+	if code != 0 {
+		t.Fatalf("a per-model-url block did not install:\n%s", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Identity string `json:"identity"`
+		URL      string `json:"url"`
+		Models   []struct {
+			ID  string `json:"id"`
+			URL string `json:"url"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatalf("parse installed config: %v", err)
+	}
+	if cfg.Identity != "vllm 0.8" || cfg.URL != "http://127.0.0.1:8000" ||
+		len(cfg.Models) != 2 ||
+		cfg.Models[0].ID != "qwen3-32b" || cfg.Models[0].URL != "http://127.0.0.1:8000" ||
+		cfg.Models[1].ID != "llama-3.3-70b" || cfg.Models[1].URL != "http://127.0.0.1:8001" {
+		t.Errorf("installed config = %s, want the kept per-model urls intact", raw)
+	}
 }
 
 // TestInstallerBundleRefusesAttachConfig pins the crossing in the

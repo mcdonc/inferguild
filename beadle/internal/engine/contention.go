@@ -76,9 +76,13 @@ const probePrompt = "."
 const ttftWindow = 8
 const ttftLearn = 3
 
-// ttft is one endpoint's learned time-to-first-token: the windowed
-// median of clean probes, plus the warm-up bookkeeping. Guarded by
-// the supervisor's probeMu.
+// ttft is one model id's learned time-to-first-token at its
+// endpoint: the windowed median of clean probes, plus the warm-up
+// bookkeeping. Keyed per id, not per endpoint (#81): ids sharing a
+// URL learn separately — a swap-heavy sibling's samples must not
+// move the baseline another id is judged against, and a pooled
+// median would both mask real load on a fast id and manufacture
+// collapse on a slow one. Guarded by the supervisor's probeMu.
 type ttft struct {
 	samples []time.Duration
 	// warmup: the next successful probe carries no verdict (see
@@ -143,7 +147,7 @@ func (s *Supervisor) probeContention(ctx context.Context) {
 	if err != nil || free < 1 {
 		return // no free slot now: off the serving slots, skip the tick
 	}
-	b := s.baselineFor(baseURL)
+	b := s.baselineFor(baseURL, model.ID)
 	switch s.probeMeasure(ctx, b, baseURL, model) {
 	case verdictCollapse:
 		s.reportCollapse(paused, model, b, b.lastElapsed)
@@ -283,22 +287,52 @@ func (s *Supervisor) collapsed(b *ttft, elapsed time.Duration) bool {
 }
 
 // probeTarget picks the next endpoint to measure: one with a live
-// model in the last health probe, round-robin so a multi-model
-// node spreads the load. (The free-slot half of the placement rule
-// is checked fresh at probe time — see probeContention.) No
-// target — idle — is ok=false.
+// model in the last health probe, round-robin so a multi-model node
+// spreads the load across its ids as well as its URLs (#81). (The
+// free-slot half of the placement rule is checked fresh at probe
+// time — see probeContention.) No target — idle — is ok=false.
 func (s *Supervisor) probeTarget() (baseURL string, model ModelSpec, ok bool) {
 	s.mu.Lock()
 	slots := make(map[string]bool, len(s.models))
 	for _, m := range s.models {
 		slots[m.ID] = m.SlotsFree > 0
 	}
-	var candidates []endpoint
+	type target struct {
+		url   string
+		model ModelSpec
+	}
+	var candidates []target
+	allowed := make(map[ttftKey]bool, len(s.endpoints)*2)
 	for _, ep := range s.endpoints {
 		for _, m := range ep.models {
+			// The slot map is the advertisement's verified models
+			// (verifiedSlots wrote it), so a qualifying id is one the
+			// catalog vouches for — the probe generates against it and
+			// the #43 gate holds here too. Grouped endpoints (#81)
+			// carry several ids per URL; each qualifying id is its own
+			// candidate, so the round-robin spreads within the group
+			// as well as across endpoints.
 			if slots[m.ID] {
-				candidates = append(candidates, ep)
-				break
+				candidates = append(candidates, target{url: ep.baseURL, model: m})
+				// The baseline set mirrors the live, verified serving
+				// set: an id that lost verification or left the config
+				// has its samples pruned below, so a re-verified return
+				// is re-learned, not judged on stale history.
+				allowed[ttftKey{ep.baseURL, m.ID}] = true
+			}
+		}
+	}
+	// While paused the park empties the advertisement (spawn mode),
+	// so the verified set reads empty and pruning would wipe the
+	// learned baselines every parked window — each reload attempt
+	// would re-learn from zero, and the learning window's cleans
+	// would fire recovery under load. The prune runs only while
+	// serving; an id lost while paused goes at the first serving
+	// tick.
+	if !s.paused {
+		for k := range s.ttft {
+			if !allowed[k] {
+				delete(s.ttft, k)
 			}
 		}
 	}
@@ -306,13 +340,9 @@ func (s *Supervisor) probeTarget() (baseURL string, model ModelSpec, ok bool) {
 	if len(candidates) == 0 {
 		return "", ModelSpec{}, false
 	}
-	ep := candidates[s.probeIdx%len(candidates)]
+	t := candidates[s.probeIdx%len(candidates)]
 	s.probeIdx++
-	// One model per endpoint, by construction (URL mode serves
-	// exactly one; spawn mode gives each model its own process and
-	// port), so the endpoint's first model is the model the slot
-	// count named.
-	return ep.baseURL, ep.models[0], true
+	return t.url, t.model, true
 }
 
 // freeSlots takes one endpoint's current free-slot count — the
@@ -340,13 +370,23 @@ func (s *Supervisor) freeSlots(ctx context.Context, baseURL string) (int, error)
 	return free, nil
 }
 
-// baselineFor returns the endpoint's baseline, creating it on first
-// use. probeMu-held.
-func (s *Supervisor) baselineFor(baseURL string) *ttft {
-	b, ok := s.ttft[baseURL]
+// ttftKey is a baseline's address: the endpoint URL plus the model
+// id. Ids are unique config-wide, so the URL half is redundant for
+// lookup — it keeps the map's namespace honest (an id's history
+// belongs to the engine process serving it).
+type ttftKey struct {
+	url string
+	id  string
+}
+
+// baselineFor returns the model id's baseline at its endpoint,
+// creating it on first use. probeMu-held.
+func (s *Supervisor) baselineFor(baseURL, modelID string) *ttft {
+	k := ttftKey{url: baseURL, id: modelID}
+	b, ok := s.ttft[k]
 	if !ok {
 		b = &ttft{}
-		s.ttft[baseURL] = b
+		s.ttft[k] = b
 	}
 	return b
 }
@@ -361,7 +401,7 @@ func (s *Supervisor) baselineFor(baseURL string) *ttft {
 // resets reloadTried).
 func (s *Supervisor) maybeReloadAttempt() {
 	paused, auto := s.pausedState()
-	if !paused || !auto || s.cfg.URL != "" {
+	if !paused || !auto || s.cfg.attach() {
 		return // not an auto-paused spawn-mode node
 	}
 	s.mu.Lock()
@@ -386,7 +426,7 @@ func (s *Supervisor) maybeReloadAttempt() {
 // the advertisement, and the next attempt waits the interval. The
 // authority's state does not move — it was already auto-paused.
 func (s *Supervisor) parkReloadAttempt() {
-	if s.cfg.URL != "" {
+	if s.cfg.attach() {
 		return // the external engine is not ours to park
 	}
 	s.mu.Lock()

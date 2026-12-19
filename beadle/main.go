@@ -757,11 +757,13 @@ func loadToken(path, nodeID string) (string, error) {
 }
 
 // engineFile is the on-disk half of engine.Config: the parts an
-// operator writes down — identity, the external engine URL or the
+// operator writes down — identity, the external engine URLs or the
 // engine command, the static phase-0 model list, and the
 // local-first knobs (issue #22's config task: probe cadence,
 // thresholds, grace period — every value optional, zero or absent
-// meaning the honest default). The runtime half — defaults,
+// meaning the honest default). The URL half is a map (#81): a
+// shared top-level url that attached models resolve to, a per-model
+// url for engines that serve one model per process, either or both. The runtime half — defaults,
 // timings, endpoint derivation — is engine.Config's own, at Run:
 // here the goal is a file a member can read and edit without
 // learning the Go types.
@@ -826,13 +828,8 @@ func loadEngineConfig(path string) (engineFile, error) {
 	if err := cfg.checkModes(path); err != nil {
 		return cfg, err
 	}
-	for i, m := range cfg.Models {
-		if m.ID == "" {
-			return cfg, fmt.Errorf("engine config %s: model %d without an id", path, i)
-		}
-		if err := cfg.checkLanes(m, path); err != nil {
-			return cfg, err
-		}
+	if err := cfg.validateModels(path); err != nil {
+		return cfg, err
 	}
 	if err := cfg.validateLocalFirst(path); err != nil {
 		return cfg, err
@@ -842,22 +839,24 @@ func loadEngineConfig(path string) (engineFile, error) {
 
 // checkModes refuses the engine-mode misconfigurations: the shapes
 // that can never boot, plus attach mode's own knob rules (#82).
+// The modes read the map (#81): a shared url or any model naming
+// its own is attach mode.
 func (f engineFile) checkModes(path string) error {
 	switch {
 	case f.Identity == "":
 		return fmt.Errorf("engine config %s: no identity (hello.daemon.engine must be honest)", path)
-	case f.URL == "" && len(f.Command) == 0:
+	case !f.urlMode() && len(f.Command) == 0:
 		return fmt.Errorf("engine config %s: neither url nor command", path)
-	case f.URL != "" && len(f.Command) > 0:
+	case f.urlMode() && len(f.Command) > 0:
 		return fmt.Errorf("engine config %s: url and command are mutually exclusive", path)
-	case f.URL != "" && len(f.Models) == 0:
+	case f.urlMode() && len(f.Models) == 0:
 		return fmt.Errorf("engine config %s: no models", path)
 	case f.Parallel < 0:
 		return fmt.Errorf("engine config %s: parallel %d is negative", path, f.Parallel)
-	case f.URL == "" && f.Parallel != 0:
+	case !f.urlMode() && f.Parallel != 0:
 		return fmt.Errorf("engine config %s: parallel is attach mode's knob (the engine's slots, #82) — command mode sizes each child with its model's parallel", path)
 	}
-	if f.URL != "" {
+	if f.urlMode() {
 		for i, m := range f.Models {
 			if m.Parallel != 0 {
 				return fmt.Errorf("engine config %s: model %d (%q) sets parallel — attach slots are the engine's (#82): set parallel at the config's top level, not on the model", path, i, m.ID)
@@ -865,6 +864,46 @@ func (f engineFile) checkModes(path string) error {
 		}
 	}
 	return nil
+}
+
+// validateModels checks the file's model list: every model has a
+// unique id, a URL in attach mode (its own or the shared one, #81's
+// map — an id that resolves to neither is unprovable), and a
+// coherent verification lane (checkLanes).
+func (f engineFile) validateModels(path string) error {
+	attach := f.urlMode()
+	seen := map[string]bool{}
+	for i, m := range f.Models {
+		if m.ID == "" {
+			return fmt.Errorf("engine config %s: model %d without an id", path, i)
+		}
+		if seen[m.ID] {
+			return fmt.Errorf("engine config %s: duplicate model id %q", path, m.ID)
+		}
+		seen[m.ID] = true
+		if attach && m.URL == "" && f.URL == "" {
+			return fmt.Errorf("engine config %s: model %q names no url and the config has no shared one — the map needs one or the other (#81)", path, m.ID)
+		}
+		if err := f.checkLanes(m, path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// urlMode reports attach mode at file level: a shared top-level
+// url or any model naming its own (#81's map). Spawn mode is the
+// complement, and checkModes refuses the mixes.
+func (f engineFile) urlMode() bool {
+	if f.URL != "" {
+		return true
+	}
+	for _, m := range f.Models {
+		if m.URL != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // checkLanes refuses the verification lanes' mix-ups (#43): spawn
@@ -882,7 +921,7 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 		return fmt.Errorf("engine config %s: model %q names source %q beside a weights path — the local source stub is the external-engine lane's; spawn mode fetches from the manifest url", path, m.ID, m.Source)
 	}
 	if m.Source == "" && m.Path == "" {
-		if f.URL == "" {
+		if !f.urlMode() {
 			return fmt.Errorf("engine config %s: model %q names neither path nor source — there is nothing on disk to verify against", path, m.ID)
 		}
 		// Attach mode: the engine holds the weights, so no local
@@ -899,7 +938,9 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 // the manifest URL (the external-engine lane — the mock serves no
 // weights, so dev hashes a real local file instead), and a
 // path-less model in URL mode is attached — the engine holds the
-// weights, the verifier holds nothing.
+// weights, the verifier holds nothing. Attached reads the map
+// (#81): the model's own url makes it attached as surely as the
+// shared one.
 func modelLocations(f engineFile) []verify.ModelLoc {
 	locs := make([]verify.ModelLoc, 0, len(f.Models))
 	for _, m := range f.Models {
@@ -907,7 +948,7 @@ func modelLocations(f engineFile) []verify.ModelLoc {
 			ID:       m.ID,
 			Base:     m.Path,
 			Source:   m.Source,
-			Attached: f.URL != "" && m.Path == "" && m.Source == "",
+			Attached: f.urlMode() && m.Path == "" && m.Source == "",
 		})
 	}
 	return locs

@@ -1,12 +1,13 @@
 package engine
 
-// EngineURL returns the base URL serving model: the configured URL
-// in dev (one engine, its one model), the child's 127.0.0.1 port in
-// spawn mode — one endpoint is one process, so per-model resolution
-// stays honest. False means the model is not configured. Health is
-// deliberately not consulted: routing already happened against the
-// advertised capacity, and a job on a dead engine fails its own
-// stream honestly — a second gate here would only race the probe.
+// EngineURL returns the base URL serving model: the model→URL map's
+// answer in attach mode (#81 — the model's own URL, else the shared
+// one), the child's 127.0.0.1 port in spawn mode — one endpoint is
+// one process, so per-model resolution stays honest. False means
+// the model is not configured. Health is deliberately not
+// consulted: routing already happened against the advertised
+// capacity, and a job on a dead engine fails its own stream
+// honestly — a second gate here would only race the probe.
 //
 // The job runner is the caller (beadle/internal/jobs): it resolves
 // each job.start's model to the engine that serves it.

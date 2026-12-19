@@ -14,11 +14,13 @@ import (
 
 // TestSnapshotIsConsistentUnderLiveWrites pins issue #56's headline
 // guarantee: a snapshot taken while writers append is a whole image,
-// never a torn one. Writers race the snapshot with paired entries —
-// a debit and its credit — and the snapshot must contain whole
-// pairs only: its journal replays to a zero sum (a torn write would
-// show a debit whose credit is missing, dipping the sum), and its
-// entry count sits between the before and after counts.
+// never a torn one. Writers race the snapshot with balanced
+// double-entry rows — each Append carries both legs, and Append
+// commits it whole — so the snapshot must always replay to a zero
+// sum (no minting sink, whatever the writers are mid-doing), and
+// its entry count sits between the before and after counts. The
+// count's parity means nothing: a snapshot taken between two of a
+// writer's appends legitimately holds an odd number of whole rows.
 func TestSnapshotIsConsistentUnderLiveWrites(t *testing.T) {
 	path := storePath(t)
 	s, err := ledger.Open(path)
@@ -73,9 +75,11 @@ func TestSnapshotIsConsistentUnderLiveWrites(t *testing.T) {
 	after := snapshotEntryCount(t, s)
 
 	// The snapshot is a whole image: its journal replays to a zero
-	// sum (no debit without its credit), and its entry count is even
-	// (only paired entries exist) and within the window the writers
-	// were live.
+	// sum (every row is double-entry and Append commits it whole),
+	// and its entry count is within the window the writers were
+	// live. No parity check: two appends per writer iteration are
+	// two independent transactions, and a snapshot between them
+	// holds an odd count of perfectly whole rows.
 	copied, err := ledger.Open(snap)
 	if err != nil {
 		t.Fatalf("Open snapshot: %v", err)
@@ -85,9 +89,6 @@ func TestSnapshotIsConsistentUnderLiveWrites(t *testing.T) {
 	n := snapshotEntryCount(t, copied)
 	if n < before || n > after {
 		t.Fatalf("snapshot holds %d entries, want between %d and %d", n, before, after)
-	}
-	if n%2 != 0 {
-		t.Fatalf("snapshot holds %d entries; paired writes mean an even count", n)
 	}
 }
 

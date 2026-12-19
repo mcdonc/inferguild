@@ -203,6 +203,29 @@ func TestLoadEngineConfig(t *testing.T) {
 	if len(locs) != 1 || !locs[0].Attached {
 		t.Errorf("modelLocations(attach) = %+v, want one Attached loc", locs)
 	}
+
+	// The map (#81): several ids behind the one URL (the Radiance
+	// shape) and a url per model with no shared one (the vLLM shape)
+	// both load, and every path-less model in them is attached.
+	radiance := filepath.Join(dir, "radiance.json")
+	if err := os.WriteFile(radiance, []byte(`{"identity":"radiance 1.4","url":"http://127.0.0.1:8000","models":[{"id":"qwen3-32b"},{"id":"gpt-oss-20b"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	vllm := filepath.Join(dir, "vllm.json")
+	if err := os.WriteFile(vllm, []byte(`{"identity":"vllm 0.8","models":[{"id":"qwen3-32b","url":"http://127.0.0.1:8000"},{"id":"llama-3.3-70b","url":"http://127.0.0.1:8001"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, path := range map[string]string{"radiance shape": radiance, "vllm shape": vllm} {
+		cfg, err := loadEngineConfig(path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, loc := range modelLocations(cfg) {
+			if !loc.Attached {
+				t.Errorf("modelLocations(%s) = %+v, want every path-less model attached", name, locs)
+			}
+		}
+	}
 	spawnCfg := engineFile{Command: []string{"bin"}, Models: []engine.ModelSpec{{ID: "m", Path: "m.gguf", Port: 8093}}}
 	for _, loc := range modelLocations(spawnCfg) {
 		if loc.Attached {
@@ -211,16 +234,19 @@ func TestLoadEngineConfig(t *testing.T) {
 	}
 
 	for name, body := range map[string]string{
-		"no identity":             `{"url":"http://x","models":[{"id":"m"}]}`,
-		"no engine":               `{"identity":"x","models":[{"id":"m"}]}`,
-		"both modes":              `{"identity":"x","url":"http://x","command":["bin"],"models":[{"id":"m"}]}`,
-		"no models":               `{"identity":"x","url":"http://x"}`,
-		"not an object":           ` ["x"]`,
-		"negative parallel":       `{"identity":"x","url":"http://x","parallel":-1,"models":[{"id":"m"}]}`,
-		"attach, model parallel":  `{"identity":"x","url":"http://x","models":[{"id":"m","parallel":2}]}`,
-		"spawn mode, parallel":    `{"identity":"x","command":["bin"],"parallel":4,"models":[{"id":"m","path":"m.gguf","port":8093}]}`,
-		"spawn mode, source stub": `{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf","port":8093,"parallel":2,"source":"m.gguf"}]}`,
-		"spawn mode, neither":     `{"identity":"x","command":["bin"],"models":[{"id":"m","port":8093}]}`,
+		"no identity":                  `{"url":"http://x","models":[{"id":"m"}]}`,
+		"no engine":                    `{"identity":"x","models":[{"id":"m"}]}`,
+		"both modes":                   `{"identity":"x","url":"http://x","command":["bin"],"models":[{"id":"m"}]}`,
+		"no models":                    `{"identity":"x","url":"http://x"}`,
+		"not an object":                ` ["x"]`,
+		"negative parallel":            `{"identity":"x","url":"http://x","parallel":-1,"models":[{"id":"m"}]}`,
+		"attach, model parallel":       `{"identity":"x","url":"http://x","models":[{"id":"m","parallel":2}]}`,
+		"spawn mode, parallel":         `{"identity":"x","command":["bin"],"parallel":4,"models":[{"id":"m","path":"m.gguf","port":8093}]}`,
+		"spawn mode, source stub":      `{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf","port":8093,"parallel":2,"source":"m.gguf"}]}`,
+		"spawn mode, neither":          `{"identity":"x","command":["bin"],"models":[{"id":"m","port":8093}]}`,
+		"duplicate model id":           `{"identity":"x","url":"http://x","models":[{"id":"m"},{"id":"m"}]}`,
+		"per-model url beside command": `{"identity":"x","command":["bin"],"models":[{"id":"m","url":"http://a","path":"m.gguf","port":8093}]}`,
+		"map hole":                     `{"identity":"x","models":[{"id":"a","url":"http://a"},{"id":"b"}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(dir, "bad.json")
