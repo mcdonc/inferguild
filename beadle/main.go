@@ -905,6 +905,7 @@ func (f engineFile) urlMode() bool {
 	}
 	return false
 }
+
 // checkLanes refuses the verification lanes' mix-ups (#43): spawn
 // mode anchors its shards at the weights path; the external-engine
 // lane hashes a local source file in place of a manifest-URL
