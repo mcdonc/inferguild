@@ -131,9 +131,10 @@ func (e *Engine) SetSlotsBusy(n int) { e.slotsBusy.Store(int64(n)) }
 // SetVersion re-writes the /version self-report after New — the
 // member restarted their engine at a new version (#83), and the next
 // probe's advertisement moves with it. A test helper like the other
-// Set toggles. The route exists only when Config.Version was
-// non-empty at Handler time: SetVersion cannot re-add one a "" config
-// removed.
+// Set toggles. Clearing the report is refused: the /version route
+// dereferences the pointer per request. The route exists only when
+// Config.Version was non-empty at Handler time: SetVersion cannot
+// re-add one a "" config removed.
 func (e *Engine) SetVersion(v string) {
 	if v == "" {
 		return
