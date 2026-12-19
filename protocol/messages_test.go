@@ -412,6 +412,7 @@ func TestParseEngineIdentity(t *testing.T) {
 		"llama.cpp b1234": {"llama.cpp", "b1234"},
 		"vllm 0.8.5":      {"vllm", "0.8.5"},
 		"radiance 1.4":    {"radiance", "1.4"},
+		"attached":        {"attached", ""},
 		"attached engine": {"attached", "engine"},
 		"mock-engine b0":  {"mock-engine", "b0"},
 		"engine":          {"engine", ""},

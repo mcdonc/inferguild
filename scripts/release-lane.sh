@@ -162,7 +162,7 @@ BEADLE_INSTALL_ROOT="$att" sh "$script" --yes --engine-url http://127.0.0.1:8000
 grep -q "attach to your engine at http://127.0.0.1:8000" "$tmp/attach.log" \
   || fail "the attach install did not name the attach path: $(cat "$tmp/attach.log")"
 test ! -e "$att/var/lib/inferguild/engines" || fail "attach mode installed a bundle"
-jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached engine" and (.models | length) == 1 and .models[0].id == "qwen3-32b" and ((.command // []) | length) == 0' \
+jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and (.models | length) == 1 and .models[0].id == "qwen3-32b" and ((.command // []) | length) == 0' \
   "$att/var/lib/inferguild/engine.json" > /dev/null \
   || fail "the attach engine config is wrong: $(cat "$att/var/lib/inferguild/engine.json")"
 echo "release-lane: attach mode refuses a second model (the URL-mode cap, #81)" >&2

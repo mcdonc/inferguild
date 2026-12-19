@@ -82,6 +82,7 @@ type Stats struct {
 // goroutine may flip them.
 type Engine struct {
 	cfg        Config
+	version    atomic.Pointer[string] // the /version self-report (see SetVersion)
 	healthy    atomic.Bool
 	generating atomic.Bool
 	started    atomic.Int64
@@ -101,6 +102,9 @@ func New(cfg Config) (*Engine, error) {
 		}
 	}
 	e := &Engine{cfg: cfg}
+	if e.cfg.Version != "" {
+		e.version.Store(&e.cfg.Version)
+	}
 	e.healthy.Store(true)
 	e.generating.Store(true)
 	e.tokenDelay.Store(int64(cfg.TokenDelay))
@@ -127,8 +131,15 @@ func (e *Engine) SetSlotsBusy(n int) { e.slotsBusy.Store(int64(n)) }
 // SetVersion re-writes the /version self-report after New — the
 // member restarted their engine at a new version (#83), and the next
 // probe's advertisement moves with it. A test helper like the other
-// Set toggles.
-func (e *Engine) SetVersion(v string) { e.cfg.Version = v }
+// Set toggles. The route exists only when Config.Version was
+// non-empty at Handler time: SetVersion cannot re-add one a "" config
+// removed.
+func (e *Engine) SetVersion(v string) {
+	if v == "" {
+		return
+	}
+	e.version.Store(&v)
+}
 
 // SetGenerating flips chat completions between working and failing
 // while /health stays green — the deep-check failure injection: an
@@ -161,12 +172,11 @@ func (e *Engine) Handler() http.Handler {
 }
 
 // handleVersion is the self-report (#83): the engine's own version,
-// vLLM's shape. A mock configured with Version "" registers no
-// route — a 404, the no-answer shape the supervisor's fallback
-// covers.
+// vLLM's shape, read through the atomic so SetVersion is safe from
+// any goroutine.
 func (e *Engine) handleVersion(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"version": e.cfg.Version})
+	json.NewEncoder(w).Encode(map[string]string{"version": *e.version.Load()})
 }
 
 // handleHealth is the shallow probe's target: 200 while SetHealthy

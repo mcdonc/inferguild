@@ -223,13 +223,13 @@ Two compatibility fields, enforced at both ends:
   commensurable by measurement.
 - `engine_build_min` is the llama.cpp build that first supports the
   model's architecture and quant. The beadle MUST NOT load a model
-  whose required build exceeds its pinned engine; the guildhall MUST
+  whose required build exceeds its pinned engine. The guildhall MUST
   NOT dispatch a model to a guild-built node whose `hello` reported
   a lower build. The floor is a guild-built-node fact (#83): the
-  pinned bundle's number says nothing about a member's own engine,
-  so an `attached` node floors on nothing the engine did not say
-  about itself. Old engine + new quant = graceful refusal (never
-  advertised); new engine + old quant = fine.
+  pinned bundle's number says nothing about a member's own engine.
+  An `attached` node routes on its engine's own word, and the floor
+  does not apply to it. Old engine + new quant = graceful refusal
+  (never advertised); new engine + old quant = fine.
 
 ## 5. Jobs
 

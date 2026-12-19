@@ -483,9 +483,9 @@ old-bundle node degrades to the models it can serve, never bricks.
 Old engine + new quant = graceful refusal; new engine + old quant =
 fine, so upgrade pressure comes only from wanting the new models.
 The floor is a guild-built-node fact (#83): it is the pinned
-bundle's number, and attached nodes (#79) run an engine the guild
-did not build, so they floor on nothing the engine did not say
-about itself. The member-side environment (kernel/driver updates) is the one
+bundle's number. Attached nodes (#79) run an engine the guild did
+not build, and the floor does not apply to them. The member-side
+environment (kernel/driver updates) is the one
 surface the bundle cannot pin — the self-benchmark doubles as the
 engine health check: a broken engine flips the node to `unhealthy`
 and alerts the member instead of failing mid-job.
