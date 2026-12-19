@@ -1,6 +1,7 @@
 # The guildhall NixOS module (issue #77): declarative install and
 # configuration of the guildhall — the OpenAI-compatible surface, the
-# mutual-credit ledger, and the release channel (#53, #54, #56).
+# mutual-credit ledger, the release channel (#53, #54, #56), and the
+# assurance ladder's guildhall half (#84, #90).
 #
 # A minimal deployment:
 #
@@ -18,7 +19,10 @@
 # Secret files (member keys, the catalog key) are paths the operator
 # provisions — owned by the service user, mode 0600. Files from a
 # secret manager (sops-nix, agenix) work for those: the server only
-# reads them. The tokens store is different: link.granted mints into
+# reads them. The challenge probe file (challenges.file, #90) is a
+# third one. The server reads it once at boot and holds it in
+# memory, never writing back. A secret manager can render it the
+# same way. The tokens store is different: link.granted mints into
 # it at runtime, so it is state, not a provisioned secret — it stays
 # inside the state dir. Member keys are minted with the packaged CLI:
 #
@@ -103,7 +107,13 @@ let
       "-backup-interval ${escapeExecArg cfg.backup.interval}"
       "-backup-keep ${toString cfg.backup.keep}"
     ]
+    ++ lib.optionals cfg.challenges.enable [
+      "-challenges ${escapeExecArg (toString cfg.challenges.file)}"
+      "-challenge-interval ${escapeExecArg cfg.challenges.interval}"
+      "-challenge-rotate ${escapeExecArg cfg.challenges.rotate}"
+    ]
     ++ [
+      "-assurance-floor ${escapeExecArg cfg.assuranceFloor}"
       "-rate ${toString cfg.rate}"
       "-floor ${toString cfg.floor}"
       "-max-tokens ${toString cfg.maxTokens}"
@@ -283,6 +293,23 @@ in
       description = "The throughput-plausibility ceiling for models without a catalog entry (#36); a model with a manifest entry is banded by its tier instead.";
     };
 
+    assuranceFloor = lib.mkOption {
+      type = lib.types.enum [
+        "declared"
+        "challenge-verified"
+        "hash-verified"
+      ];
+      default = "declared";
+      description = ''
+        The moot's dispatch floor (#84): the assurance rung an
+        advertised model must meet before the relay sends it a job.
+        `declared` routes every rung the ads carry. Raise it to
+        `hash-verified` for the old verify-before-load posture. A
+        requester may tighten the floor per request
+        (X-Guild-Assurance-Min), never loosen it.
+      '';
+    };
+
     backup = {
       enable = lib.mkEnableOption "nightly ledger snapshots (the guildhall's own VACUUM INTO — a consistent copy under live writes, #56)" // {
         default = true;
@@ -307,6 +334,34 @@ in
         description = "Snapshots kept; older ones are pruned after each snapshot. The newest always survives.";
       };
     };
+
+    challenges = {
+      enable = lib.mkEnableOption "the challenge scheduler (#90, PROTOCOL §9): signed rotating probe sets dispatched to nodes, verdicts minting the challenge-verified rung";
+
+      file = lib.mkOption {
+        type = lib.types.nullOr lib.types.path;
+        default = null;
+        description = ''
+          The founder-curated probe pool (JSON, PROTOCOL §9): per
+          model, the variants the signed sets cycle through.
+          Operator-provisioned and read-only. The store holds the
+          file in memory and writes nothing back. Requires
+          catalogKeyFile.
+        '';
+      };
+
+      interval = lib.mkOption {
+        type = lib.types.str;
+        default = "1h";
+        description = "Spot-check cadence (a Go duration): how long one challenge answer keeps a node+model fresh, and the scheduler's tick.";
+      };
+
+      rotate = lib.mkOption {
+        type = lib.types.str;
+        default = "24h";
+        description = "How often the live challenge set id rotates (a Go duration). A fresh id lapses every verdict earned under the old one.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -322,6 +377,14 @@ in
       {
         assertion = cfg.releaseDir != null -> cfg.catalogKeyFile != null;
         message = "services.guildhall: releaseDir requires catalogKeyFile — the same guild key that signs the catalog must have signed the release set.";
+      }
+      {
+        assertion = cfg.challenges.enable -> cfg.catalogKeyFile != null;
+        message = "services.guildhall: challenges.enable requires catalogKeyFile — the same guild key that signs the catalog signs every challenge set.";
+      }
+      {
+        assertion = cfg.challenges.enable -> cfg.challenges.file != null;
+        message = "services.guildhall: challenges.enable requires challenges.file — the founder-curated probe pool the signed sets are built from.";
       }
       {
         assertion = lib.hasPrefix (toString cfg.dataDir + "/") (toString cfg.tokensFile) && !lib.hasInfix "/.." (toString cfg.tokensFile);
@@ -352,6 +415,20 @@ in
       {
         assertion = cfg.backup.enable -> builtins.match "([[:digit:]]+(\\.[[:digit:]]+)?(ns|us|ms|s|m|h))+" cfg.backup.interval != null;
         message = ''services.guildhall: backup.interval must be a Go duration with units ("24h", "1.5h", "30m") — a unit-less or unparseable string exits 2 at boot, and so does any value under the server's one-minute floor.'';
+      }
+      {
+        assertion =
+          cfg.challenges.enable
+          -> builtins.match "([[:digit:]]+(\\.[[:digit:]]+)?(ns|us|ms|s|m|h))+" cfg.challenges.interval != null
+          && builtins.match "(0+(\\.0*)?(ns|us|ms|s|m|h))+" cfg.challenges.interval == null;
+        message = ''services.guildhall: challenges.interval must be a positive Go duration with units ("1h", "30m") — a unit-less or unparseable string exits 2 at boot, and so does zero.'';
+      }
+      {
+        assertion =
+          cfg.challenges.enable
+          -> builtins.match "([[:digit:]]+(\\.[[:digit:]]+)?(ns|us|ms|s|m|h))+" cfg.challenges.rotate != null
+          && builtins.match "(0+(\\.0*)?(ns|us|ms|s|m|h))+" cfg.challenges.rotate == null;
+        message = ''services.guildhall: challenges.rotate must be a positive Go duration with units ("24h", "12h") — a unit-less or unparseable string exits 2 at boot, and so does zero.'';
       }
     ];
 

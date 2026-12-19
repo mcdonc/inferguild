@@ -30,6 +30,13 @@ let
           catalogKeyFile = "/var/lib/guildhall/catalog-key.pem";
           releaseDir = "/srv/inferguild-release";
           linkBase = "https://guild.example.com";
+          assuranceFloor = "hash-verified";
+          challenges = {
+            enable = true;
+            file = "/etc/guildhall/challenges.json";
+            interval = "30m";
+            rotate = "12h";
+          };
         };
       }
     ];
@@ -55,6 +62,27 @@ let
     ];
   };
   execMin = evalMin.config.systemd.services.guildhall.serviceConfig.ExecStart;
+
+  # The pairing assertion fires: challenges without the guild key
+  # must fail evaluation. Forcing config.assertions evaluates the
+  # failed entries without reaching the toplevel that throws. The
+  # check reads the failure instead of crashing the eval.
+  evalBad = nixpkgs.lib.nixosSystem {
+    inherit system;
+    modules = [
+      self.nixosModules.guildhall
+      {
+        services.guildhall = {
+          enable = true;
+          challenges = {
+            enable = true;
+            file = "/etc/guildhall/challenges.json";
+          };
+        };
+      }
+    ];
+  };
+  badAssertions = lib.filter (a: !a.assertion && lib.hasPrefix "services.guildhall:" a.message) evalBad.config.assertions;
   # The rendered unit file — the text systemd actually reads, not
   # just the serviceConfig attrs (the preStart prefix and the
   # ExecStart line continuation render here, and only here).
@@ -85,6 +113,10 @@ assert lib.hasInfix " -rate 1" exec;
 assert lib.hasInfix " -floor -100" exec;
 assert lib.hasInfix " -max-tokens 2048" exec;
 assert lib.hasSuffix " -max-tok-s 1000000.000000" exec;
+assert lib.hasInfix " -assurance-floor hash-verified" exec;
+assert lib.hasInfix " -challenges /etc/guildhall/challenges.json" exec;
+assert lib.hasInfix " -challenge-interval 30m" exec;
+assert lib.hasInfix " -challenge-rotate 12h" exec;
 
 # The unit boots with the system, as the hardened service user:
 # unprivileged user, no privilege escalation, strict filesystem,
@@ -110,14 +142,27 @@ assert cfg.users.users.guildhall.uid or 0 == 982;
 
 # The minimal shape: the conditional flags are exactly the ones the
 # unset options imply — no member keys (auth off, store null), no
-# TLS, no catalog, no release dir, no link base.
+# TLS, no catalog, no release dir, no link base, no challenge
+# scheduler. The dispatch floor renders unconditionally: the
+# module's default matches the binary's.
 assert lib.hasInfix " -auth=false" execMin;
 assert !lib.hasInfix " -member-keys" execMin;
 assert !lib.hasInfix " -tls-cert" execMin;
 assert !lib.hasInfix " -catalog" execMin;
 assert !lib.hasInfix " -release-dir" execMin;
 assert !lib.hasInfix " -link-base" execMin;
+assert !lib.hasInfix " -challenges" execMin;
+assert !lib.hasInfix " -challenge-interval" execMin;
+assert !lib.hasInfix " -challenge-rotate" execMin;
+assert lib.hasInfix " -assurance-floor declared" execMin;
 assert lib.hasInfix " -backup-dir /var/lib/guildhall/backups" execMin;
+
+# The negative shape: exactly the challenges/catalog-key pairing
+# assertion fails, and no other module assertion does. (A bare
+# nixosSystem eval also carries NixOS's own fileSystems/loader
+# failures in config.assertions. Those are outside this check.)
+assert lib.length badAssertions == 1;
+assert lib.hasInfix "challenges.enable requires catalogKeyFile" (lib.head badAssertions).message;
 
 # The rendered unit file: the seeding runs as root (exactly one "+"
 # prefix — NixOS's preStart attr renders WITHOUT one, so the module
@@ -143,5 +188,5 @@ runCommand "guildhall-module-eval"
   # Eval got this far: every assertion above held. The stamp.
   ''
     touch "$out"
-    echo "guildhall module: all assertions passed (unit rendered, hardened, flags complete)" > "$out"
+    echo "guildhall module: all assertions passed (unit rendered, hardened, flag line covered)" > "$out"
   ''
