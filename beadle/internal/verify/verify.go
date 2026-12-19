@@ -70,12 +70,14 @@ const (
 //   - Source (external-engine lane) names a local file that stands
 //     in for the manifest URL — the mock engine serves no weights,
 //     so the dev lane hands the hasher a real local file instead.
+//     Single-file manifests only: the lane has one file to hash.
 //   - Attached (URL mode) marks a model whose weights live inside
 //     the member's own engine: no local artifact exists, so nothing
-//     is fetched or hashed. Such a model is refused per catalog
-//     pass — fail-closed, never advertised — until the assurance
-//     ladder (#79) gives attached models a verification path.
-//     Single-file manifests only.
+//     is fetched or hashed. The model verifies at the declared rung
+//     (#84): cataloged by the entry gate, advertised with the
+//     catalog's word alone — no digest, no artifact — and routed
+//     only where the guildhall's policy floor allows it. Never a
+//     fetch, whatever the manifest names.
 type ModelLoc struct {
 	ID       string
 	Base     string // spawn mode: the weights path config names (dir anchor)
@@ -147,13 +149,16 @@ type catalogJob struct {
 }
 
 // verification is one model's passing result: the ad's digest, the
-// file the engine child loads, and the stamp each verified shard
-// carried — the cache key that keeps re-verification to changed
-// files only.
+// file the engine child loads, the assurance rung the ad claims
+// (#84), and the stamp each verified shard carried — the cache key
+// that keeps re-verification to changed files only. Digest and
+// artifact are empty at the declared rung: the engine holds the
+// weights, and there was nothing to hash or load.
 type verification struct {
-	digest   string
-	artifact string      // manifest files[0]'s hashed path (the child's -m)
-	stamps   []fileStamp // parallel to the manifest's files
+	digest    string
+	artifact  string      // manifest files[0]'s hashed path (the child's -m)
+	assurance string      // the ad's rung: hash-verified here, declared for attached
+	stamps    []fileStamp // parallel to the manifest's files
 }
 
 // fileStamp is one verified shard's kernel-managed identity — inode
@@ -344,21 +349,31 @@ func (s *Store) apply(job catalogJob) {
 }
 
 // check runs one model's full gate against the trusted manifests:
-// the entry exists, the build floor does not exceed the pinned
-// engine's build — a guild-built-node leg only (#83): an attached
-// node's engine is the member's, and the floor is the guild
-// bundle's number, so it judges nothing there — and every manifest
-// shard hashes clean. An error
-// on any leg names the leg, and the model stays unverified —
-// graceful refusal (§4: old engine + new quant = never advertised,
-// never a crash).
+// the entry exists (every lane — an uncataloged model is never
+// advertised, #79's intersection rule), the build floor does not
+// exceed the pinned engine's build — a guild-built-node leg only
+// (#83): an attached node's engine is the member's, and the floor is
+// the guild bundle's number, so it judges nothing there — and every
+// manifest shard hashes clean. An error on any leg names the leg,
+// and the model stays unverified — graceful refusal (§4: old engine
+// + new quant = never advertised, never a crash).
 func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (verification, error) {
-	if loc.Attached {
-		return verification{}, fmt.Errorf("attach mode: the engine holds the weights and there is no local artifact to hash — the assurance ladder (#79) is the path to an advertisement")
-	}
 	entry, ok := entries[loc.ID]
 	if !ok {
 		return verification{}, fmt.Errorf("no catalog entry")
+	}
+	if loc.Attached {
+		// The declared rung (#84, #79's ladder): the engine holds the
+		// weights, so there is no artifact to fetch or hash. The
+		// catalog's word is the whole claim — the id is cataloged
+		// (the gate above), the member stands behind what their
+		// engine loaded — and the advertisement says so: no digest,
+		// no artifact, assurance declared. Whether such a model
+		// routes at all is the guildhall's policy floor's call, not
+		// this gate's: the rung exists so a declared-only node can
+		// exist, and the floor is what keeps it out of jobs that
+		// policy refuses it.
+		return verification{assurance: protocol.AssuranceDeclared}, nil
 	}
 	if !s.cfg.Attached && entry.EngineBuildMin > s.cfg.Build {
 		return verification{}, fmt.Errorf("build floor %d above the pinned engine's build %d",
@@ -426,6 +441,10 @@ func (s *Store) verifyFiles(loc ModelLoc, entry protocol.ModelEntry) (verificati
 	// for or nothing.
 	v.artifact = stamps[0].path
 	v.stamps = stamps
+	// The rung the ad claims for a hashed model: the byte guarantee.
+	// The declared rung is attached models' and never reaches this
+	// function (check answers it before any file is touched).
+	v.assurance = protocol.AssuranceHashVerified
 	return v, nil
 }
 
@@ -533,17 +552,19 @@ func (s *Store) stamped(st fileStamp) bool {
 }
 
 // Verified reports model's verification: the manifest digest the
-// capacity advertisement carries (§3) and the artifact path the
-// engine child loads. A pure cache read — no stat, no hash, no I/O
-// of any kind — because the advertisement heartbeat reads it every
-// ten seconds, and hashing is once per download, not per
-// heartbeat. False for a model with no accepted catalog entry, a
-// refused build floor, or any unverified shard.
-func (s *Store) Verified(model string) (digest, artifact string, ok bool) {
+// capacity advertisement carries (§3 — empty at the declared rung:
+// no artifact was hashed), the artifact path the engine child loads
+// (empty at the declared rung too: the engine holds the weights),
+// and the assurance rung the ad claims (#84). A pure cache read —
+// no stat, no hash, no I/O of any kind — because the advertisement
+// heartbeat reads it every ten seconds, and hashing is once per
+// download, not per heartbeat. False for a model with no accepted
+// catalog entry, a refused build floor, or any unverified shard.
+func (s *Store) Verified(model string) (digest, artifact, assurance string, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.verified[model]
-	return v.digest, v.artifact, ok
+	return v.digest, v.artifact, v.assurance, ok
 }
 
 // Generation is the current verification generation: the wait
@@ -608,9 +629,13 @@ func (s *Store) await(ctx context.Context, check func() bool) bool {
 }
 
 // sameVerified compares two verified sets for content equality —
-// the moved test under the lock. Digests and artifacts name the
-// outcome; a refusal list change shows up as an id gaining or
-// losing its entry. The catalog version is deliberately absent:
+// the moved test under the lock. Digests, artifacts, and rungs name
+// the outcome; a refusal list change shows up as an id gaining or
+// losing its entry. The assurance term is defensive today: check
+// derives the rung from the fixed config (loc.Attached), so no pass
+// can move it within one store — the term exists for the challenge
+// rung (#79's ladder), which will raise a model's rung across passes
+// when it lands. The catalog version is deliberately absent:
 // a price edit republishes at a new version but changes no digest,
 // so the gates' world did not move and no child wakes.
 func sameVerified(a, b map[string]verification) bool {
@@ -619,7 +644,7 @@ func sameVerified(a, b map[string]verification) bool {
 	}
 	for id, va := range a {
 		vb, ok := b[id]
-		if !ok || va.digest != vb.digest || va.artifact != vb.artifact {
+		if !ok || va.digest != vb.digest || va.artifact != vb.artifact || va.assurance != vb.assurance {
 			return false
 		}
 	}

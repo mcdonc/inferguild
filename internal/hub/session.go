@@ -267,6 +267,38 @@ func (s *session) handle(msg protocol.Message) {
 			s.sendError(protocol.CodeBadMessage, "capacity engine.mode must be guild-built or attached")
 			return
 		}
+		// The rung cross-checks (#84): an unknown word refuses per
+		// slot; challenge-verified refuses whole until the challenge
+		// infrastructure gives the guildhall a way to prove it (a
+		// self-claimed rung that skips the digest gate is the exact
+		// fraud the ladder exists to close); a guild-built engine
+		// claims hash-verified or nothing (#43's rule, the invariant
+		// the N−1 reading rests on — the beadle loaded and hashed the
+		// weights itself); and an attached engine MUST state its rung
+		// explicitly — the absent field reads hash-verified for the
+		// pre-field beadles, all of them guild-built, so silence on an
+		// attached frame would claim the byte guarantee by omission
+		// (the same shape as gpu.memory_model's MUST on unified
+		// nodes).
+		guildBuilt := m.Engine.EffectiveMode() == protocol.EngineModeGuildBuilt
+		for _, ms := range m.Models {
+			if !validAssurance(ms.Assurance) {
+				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance must be hash-verified, challenge-verified, or declared")
+				return
+			}
+			if ms.Assurance == protocol.AssuranceChallengeVerified {
+				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance challenge-verified has no minter yet — the challenge infrastructure is a later subissue (#79)")
+				return
+			}
+			if guildBuilt && ms.EffectiveAssurance() != protocol.AssuranceHashVerified {
+				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance declared on a guild-built engine — a guild-built model is hash-verified or not advertised (#43)")
+				return
+			}
+			if !guildBuilt && ms.Assurance == "" {
+				s.sendError(protocol.CodeBadMessage, "capacity models[].assurance is required on an attached engine — absent reads hash-verified, and only a guild-built beadle's own hash backs that claim")
+				return
+			}
+		}
 		s.hub.updateCapacity(s, m)
 		s.hub.touch(s)
 	case *protocol.LinkPoll:
@@ -325,6 +357,19 @@ func validEngineMode(m string) bool {
 	return m == "" ||
 		m == protocol.EngineModeGuildBuilt ||
 		m == protocol.EngineModeAttached
+}
+
+// validAssurance reports whether a is one of §3's models[].assurance
+// rungs (#84), with the wire's absent (a beadle that predates the
+// field, per the N−1 rule) accepted as hash-verified. Same value
+// policy as validEngineMode: a value the doc never defined is not
+// something later subissues should find stored in the registry — and
+// a rung the relay floors its dispatch by is a rung the wire
+// validates. (The mintable-rung check — challenge-verified has no
+// minter yet — and the guild-built cross-check live in handle, where
+// the engine mode is in scope.)
+func validAssurance(a string) bool {
+	return a == "" || protocol.AssuranceRank(a) >= 0
 }
 
 // pingLoop is §1.4 liveness: a native WebSocket ping every interval;

@@ -1,6 +1,10 @@
 package engine
 
-import "context"
+import (
+	"context"
+
+	"github.com/mcdonc/inferguild/protocol"
+)
 
 // stubGate is the internal tests' verifier: everything verifies,
 // always — the gate is required by validate, and these tests
@@ -9,7 +13,9 @@ import "context"
 // cases.
 type stubGate struct{}
 
-func (stubGate) Verified(string) (string, string, bool) { return "sha256:stub", "/w", true }
+func (stubGate) Verified(string) (string, string, string, bool) {
+	return "sha256:stub", "/w", protocol.AssuranceHashVerified, true
+}
 
 func (stubGate) Generation() uint64 { return 0 }
 

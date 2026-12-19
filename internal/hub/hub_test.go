@@ -602,6 +602,91 @@ func TestInvalidCapacityEngineMode(t *testing.T) {
 	})
 }
 
+// TestInvalidCapacityAssurance pins the arrival value policy for
+// models[].assurance (#84): a value outside §3's ladder is a bad
+// message; challenge-verified is refused whole until the challenge
+// infrastructure mints it (a self-claimed rung that skips the digest
+// gate is the fraud the ladder closes); a guild-built engine claiming
+// declared is refused (#43's rule — it hashed the weights or loaded
+// nothing); an attached engine claims declared and stores. The
+// relay floors dispatch by this rung, so the wire is where a lie
+// dies. The wire's absent is valid (a pre-#84 beadle's frame stores)
+// and reads as hash-verified downstream.
+func TestInvalidCapacityAssurance(t *testing.T) {
+	h, srv := startTestHub(t, nil)
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c)
+
+	bad := testCapacity(protocol.NodeStateActive)
+	bad.Models[0].Assurance = "attested"
+	c.send(t, bad)
+	expectError(t, c, protocol.CodeBadMessage)
+
+	// The unmintable rung: refused whatever the engine mode says —
+	// attached included. No beadle can honestly send it today.
+	mintless := testCapacity(protocol.NodeStateActive)
+	mintless.Engine.Mode = protocol.EngineModeAttached
+	mintless.Models[0].Assurance = protocol.AssuranceChallengeVerified
+	c.send(t, mintless)
+	expectError(t, c, protocol.CodeBadMessage)
+
+	// The guild-built dodge: the byte guarantee is not opt-out. The
+	// frame's absent engine object reads guild-built, so a declared
+	// slot on it is a bad message — pre-#84 beadles (no engine
+	// object, no assurance) still store, the N−1 shape.
+	dodge := testCapacity(protocol.NodeStateActive)
+	dodge.Models[0].Assurance = protocol.AssuranceDeclared
+	c.send(t, dodge)
+	expectError(t, c, protocol.CodeBadMessage)
+
+	// The attached omission upgrade: an attached frame without the
+	// field would self-claim the top rung by silence (the N−1
+	// reading's justification — pre-field beadles were guild-built —
+	// cannot hold for a frame that carries a mode). Refused.
+	omission := testCapacity(protocol.NodeStateActive)
+	omission.Engine.Mode = protocol.EngineModeAttached
+	omission.Models[0].Assurance = ""
+	c.send(t, omission)
+	expectError(t, c, protocol.CodeBadMessage)
+
+	n, _ := nodeState(t, h, testNodeID)
+	if n.Capacity != nil {
+		t.Errorf("invalid assurance stored anyway: %+v", n.Capacity.Models)
+	}
+	if !n.Connected {
+		t.Error("session died on an invalid assurance")
+	}
+
+	// The hash rung on either mode, and declared on attached, store.
+	for _, tc := range []struct {
+		mode, rung string
+	}{
+		{"", protocol.AssuranceHashVerified},
+		{protocol.EngineModeGuildBuilt, protocol.AssuranceHashVerified},
+		{protocol.EngineModeAttached, protocol.AssuranceHashVerified},
+		{protocol.EngineModeAttached, protocol.AssuranceDeclared},
+	} {
+		framed := testCapacity(protocol.NodeStateActive)
+		framed.Engine.Mode = tc.mode
+		framed.Models[0].Assurance = tc.rung
+		c.send(t, framed)
+		want := tc.rung
+		waitFor(t, 2*time.Second, func() bool {
+			n, _ := nodeState(t, h, testNodeID)
+			return n.Capacity != nil && n.Capacity.Models[0].Assurance == want
+		})
+	}
+
+	// Absent stores — the N−1 frame.
+	old := testCapacity(protocol.NodeStateActive)
+	c.send(t, old)
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return n.Capacity != nil && n.Capacity.Models[0].Assurance == ""
+	})
+}
+
 // TestRegistryStateTransitions pins the §1 lifecycle the registry
 // records: active ⇄ paused → draining, then offline on disconnect.
 func TestRegistryStateTransitions(t *testing.T) {

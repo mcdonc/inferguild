@@ -477,3 +477,55 @@ func TestCapacityEngineWire(t *testing.T) {
 		t.Errorf("absent engine object mode = %q, want guild-built", c.Engine.EffectiveMode())
 	}
 }
+
+// TestModelSlotEffectiveAssurance pins the N−1 reading of the
+// advertisement's models[].assurance (#84): an absent field — a
+// beadle that predates it — is hash-verified, because every beadle
+// before the field was guild-built and a guild-built model is
+// hash-verified or not advertised (#43); the explicit rungs survive
+// decode, and the zero value never leaks into a rank comparison.
+func TestModelSlotEffectiveAssurance(t *testing.T) {
+	if got := (ModelSlot{}).EffectiveAssurance(); got != AssuranceHashVerified {
+		t.Errorf("zero ModelSlot assurance = %q, want %q", got, AssuranceHashVerified)
+	}
+	for _, rung := range []string{AssuranceHashVerified, AssuranceChallengeVerified, AssuranceDeclared} {
+		var ms ModelSlot
+		b, err := json.Marshal(ModelSlot{ID: "m", Assurance: rung})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &ms); err != nil {
+			t.Fatal(err)
+		}
+		if got := ms.EffectiveAssurance(); got != rung {
+			t.Errorf("decoded assurance = %q, want %q", got, rung)
+		}
+	}
+	// omitempty: a rung-less slot sends no assurance field — the
+	// N−1 shape, not an empty string on the wire.
+	b, err := json.Marshal(ModelSlot{ID: "m", SlotsFree: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "assurance") {
+		t.Errorf("absent assurance leaked onto the wire: %s", b)
+	}
+}
+
+// TestAssuranceRank pins the ladder's order (#79, §3): hash-verified
+// above challenge-verified above declared, and anything unknown
+// below every floor — the hub refuses an unknown rung at the wire,
+// so a rank that floors out everything is the defensive reading.
+func TestAssuranceRank(t *testing.T) {
+	declared := AssuranceRank(AssuranceDeclared)
+	challenge := AssuranceRank(AssuranceChallengeVerified)
+	hash := AssuranceRank(AssuranceHashVerified)
+	if declared >= challenge || challenge >= hash {
+		t.Errorf("want declared < challenge-verified < hash-verified, got %d < %d < %d", declared, challenge, hash)
+	}
+	for _, unknown := range []string{"", "attested", "HASH-VERIFIED", "hash_verified"} {
+		if got := AssuranceRank(unknown); got >= 0 {
+			t.Errorf("AssuranceRank(%q) = %d, want below every floor", unknown, got)
+		}
+	}
+}

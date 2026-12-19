@@ -62,6 +62,49 @@ const (
 	EngineModeAttached   = "attached"
 )
 
+// Assurance levels (§3 models[].assurance) — #79's trust ladder, one
+// rung per advertised model. HashVerified is the byte guarantee: the
+// beadle hashed the weights against the catalog manifest (#43).
+// ChallengeVerified is the engine-agnostic guarantee: the engine
+// currently passes the guild's signed behavioral challenge. The
+// challenge infrastructure is a later subissue and nothing mints
+// this rung yet — until it lands, the hub refuses the value at
+// arrival (a self-claimed rung that skips the digest gate is the
+// fraud the ladder exists to close). Declared is the catalog's word
+// alone: the id is cataloged and the member stands behind what
+// their engine loaded — an attached model's only rung until the
+// challenge infrastructure lands. Routing policy sets the floor a
+// rung must meet (#84): the guildhall refuses dispatch below the
+// moot's floor or the requester's, whichever is stricter — the same
+// refusal shape as engine_build_min, keyed on assurance instead of
+// build number.
+const (
+	AssuranceHashVerified      = "hash-verified"
+	AssuranceChallengeVerified = "challenge-verified"
+	AssuranceDeclared          = "declared"
+)
+
+// AssuranceRank orders the ladder: declared is 0, challenge-verified
+// 1, hash-verified 2 — a higher rank is the stronger guarantee. An
+// unknown value is −1, below every floor: the hub refuses an unknown
+// rung at the wire (a value the doc never defined is never stored in
+// the registry), so a rank that floors out everything is the
+// defensive reading of one that slipped through anyway. The argument
+// is an explicit rung — an absent field goes through
+// ModelSlot.EffectiveAssurance first, which reads it as
+// hash-verified; AssuranceRank("") is the floor-everything −1.
+func AssuranceRank(assurance string) int {
+	switch assurance {
+	case AssuranceDeclared:
+		return 0
+	case AssuranceChallengeVerified:
+		return 1
+	case AssuranceHashVerified:
+		return 2
+	}
+	return -1
+}
+
 // MaxFrameBytes is the hub's default read limit (1 MiB) — an
 // implementation default, not a wire law PROTOCOL.md states: the
 // hub's ReadLimit is per-instance config, and a hub configured
@@ -246,17 +289,39 @@ func (g GPUReport) EffectiveMemoryModel() string {
 	return g.MemoryModel
 }
 
-// ModelSlot is one loaded model in a capacity advertisement. Digest is
-// the manifest digest of the exact verified artifact in memory; a
-// model missing from the signed catalog invalidates the whole
-// advertisement. SlotsFree is concurrent-session headroom (KV-cache
-// proxy) — the real-time admission signal. Slots are engine-level
-// concurrency, never per-model: every model one engine serves
-// advertises the same count (#82).
+// ModelSlot is one loaded model in a capacity advertisement. Digest
+// is the manifest digest of the exact verified artifact in memory —
+// carried where the rung claims bytes were hashed (hash-verified,
+// #43), absent where it does not (declared: the engine holds the
+// weights, nothing was hashed). A model missing from the signed
+// catalog invalidates the whole advertisement. Assurance is the
+// trust ladder's rung the model claims (#79, §3's models[].assurance):
+// hash-verified, challenge-verified, or declared — absent reads as
+// hash-verified, see EffectiveAssurance. SlotsFree is
+// concurrent-session headroom (KV-cache proxy) — the real-time
+// admission signal. Slots are engine-level concurrency, never
+// per-model: every model one engine serves advertises the same
+// count (#82).
 type ModelSlot struct {
 	ID        string `json:"id"`
 	Digest    string `json:"digest"`
+	Assurance string `json:"assurance,omitempty"`
 	SlotsFree int    `json:"slots_free"`
+}
+
+// EffectiveAssurance returns the assurance level a consumer should
+// assume: the wire's absent (the zero value after decode — a beadle
+// that predates the field, per the N−1 rule) reads as hash-verified.
+// Every beadle before the field was guild-built, and a guild-built
+// model is hash-verified or not advertised at all (#43). Compare
+// against this, never against Assurance == AssuranceHashVerified,
+// which misclassifies absent frames — the same shape as
+// EngineReport's EffectiveMode and GPUReport's EffectiveMemoryModel.
+func (ms ModelSlot) EffectiveAssurance() string {
+	if ms.Assurance == "" {
+		return AssuranceHashVerified
+	}
+	return ms.Assurance
 }
 
 // QueueReport is the node's own queue depth.

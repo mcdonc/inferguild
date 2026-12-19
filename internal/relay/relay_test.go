@@ -124,7 +124,11 @@ func (n *fakeNode) advertiseDigest(state, model string, slots int, digest string
 }
 
 // advertiseEngine sends one capacity frame carrying the engine
-// identity (#83) — the mode the build-floor gate scopes by.
+// identity (#83) — the mode the build-floor gate scopes by. The slot
+// claims hash-verified explicitly: an attached frame must state its
+// rung (the hub refuses absent on attached, #84's arrival check),
+// and a stated hash rung with a digest is the shape either mode's
+// honest beadle sends.
 func (n *fakeNode) advertiseEngine(state, model string, slots int, digest string, engine protocol.EngineReport) {
 	n.send(&protocol.Capacity{
 		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeCapacity,
@@ -132,7 +136,7 @@ func (n *fakeNode) advertiseEngine(state, model string, slots int, digest string
 		State:  state,
 		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
 		Engine: engine,
-		Models: []protocol.ModelSlot{{ID: model, SlotsFree: slots, Digest: digest}},
+		Models: []protocol.ModelSlot{{ID: model, SlotsFree: slots, Digest: digest, Assurance: protocol.AssuranceHashVerified}},
 		Queue:  protocol.QueueReport{},
 		Tiers:  []string{"open"},
 	})

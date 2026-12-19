@@ -133,7 +133,7 @@ func mintGuild(pin *enginePin, modelID, modelPath string) (*guild, error) {
 	if !store.WaitPass(ctx, passes) {
 		return fail(fmt.Errorf("the lane's catalog never verified"))
 	}
-	if digest, _, ok := store.Verified(modelID); !ok {
+	if digest, _, _, ok := store.Verified(modelID); !ok {
 		return fail(fmt.Errorf("the lane's catalog did not verify %s (digest %v)", modelID, digest))
 	}
 	return &guild{identity: pin.identity(), dir: dir, store: store}, nil

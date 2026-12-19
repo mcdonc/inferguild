@@ -168,7 +168,7 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 	if !store.WaitPass(ctx, passes) {
 		t.Fatal("the fixture's verification pass never landed")
 	}
-	digest, _, ok := store.Verified(modelID)
+	digest, _, _, ok := store.Verified(modelID)
 	if !ok {
 		t.Fatal("the fixture catalog did not verify its model")
 	}

@@ -232,8 +232,8 @@ func (c *logCapture) summary() string {
 // machinery, not the catalog gate, so the gate here simply opens.
 type acceptAllVerifier struct{}
 
-func (acceptAllVerifier) Verified(model string) (digest, artifact string, ok bool) {
-	return "sha256:stub", "/dev/null", true
+func (acceptAllVerifier) Verified(model string) (digest, artifact, assurance string, ok bool) {
+	return "sha256:stub", "/dev/null", protocol.AssuranceHashVerified, true
 }
 
 func (acceptAllVerifier) Generation() uint64 { return 1 }

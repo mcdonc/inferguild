@@ -46,6 +46,16 @@ const maxRequestBody = 512 << 10
 // one reroute after a job.reject (§5) or a stale pick.
 const defaultMaxAttempts = 2
 
+// HeaderAssuranceMin is the requester's per-request dispatch floor
+// (#84): the client's word for the weakest assurance rung it
+// accepts — declared, challenge-verified, hash-verified. Absent:
+// the moot's configured floor alone judges. A header, not a body
+// field — ChatRequest relays the body's fields to the engine
+// uninterpreted, and the relay does not interpret the request it
+// forwards; policy is the envelope around it (the same shape as the
+// Authorization header's key).
+const HeaderAssuranceMin = "X-Guild-Assurance-Min"
+
 // eventBuffer bounds one job's relay queue. Deltas pile up when the
 // client drains slowly (TCP backpressure on a streaming response);
 // past the bound the job fails honestly instead of stalling the
@@ -110,6 +120,17 @@ type Config struct {
 	// behavior unchanged.
 	Billing *Billing
 
+	// AssuranceFloor is the moot's dispatch floor (#84, §3's
+	// models[].assurance): the rung name — declared,
+	// challenge-verified, hash-verified — below which no advertised
+	// model routes, whatever the requester asks. "" (and any unknown
+	// word) reads as declared: the boot flag is validated loudly at
+	// startup, so a garbage value here is library misuse, replaced
+	// not honored — the same shape as a non-positive MaxTokens. The
+	// declared default routes every rung the ads carry: a floor the
+	// moot never set refuses nothing.
+	AssuranceFloor string
+
 	// Count is the gateway's token counter (#33) — the metering
 	// authority's measure. Default: ApproxCounter (one token per
 	// four bytes, an honestly labeled approximation).
@@ -165,6 +186,13 @@ func New(cfg Config) *Relay {
 	// substitute is the shipped -max-tokens default.
 	if cfg.Billing != nil && cfg.Billing.MaxTokens <= 0 {
 		cfg.Billing.MaxTokens = 2048
+	}
+	// An unknown floor word would read as nothing at all — every
+	// rank clears it — so it is replaced with the weakest rung: the
+	// boot gate (validateBootFlags) is where a typo fails loudly;
+	// here it merely loses its teeth.
+	if protocol.AssuranceRank(cfg.AssuranceFloor) < 0 {
+		cfg.AssuranceFloor = protocol.AssuranceDeclared
 	}
 	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log,
 		jobs: make(map[string]*job), pins: make(map[pinKey]string),
@@ -362,6 +390,15 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
+	// The assurance floor (#84): the requester's rung word from the
+	// header, never below the moot's configured floor. A garbage
+	// word is answered here — before any node is picked — because
+	// silently reading a typo as the declared floor would downgrade
+	// exactly the policy the client asked for.
+	assurFloor, ok := r.requestAssuranceFloor(w, req)
+	if !ok {
+		return
+	}
 	// The floor gate (#34): worst-case price before dispatch — a
 	// member below its floor is answered here, before any node is
 	// picked or any job.start sent.
@@ -386,7 +423,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		r.dropPin(member, model, nodeID)
 	}
 	for attempt := 1; attempt <= r.cfg.MaxAttempts; attempt++ {
-		nodeID, ok := r.pickNode(member, model, excluded)
+		nodeID, ok := r.pickNode(member, model, excluded, assurFloor)
 		if !ok {
 			if attempt == 1 {
 				// Nothing in the registry serves the model at all —
@@ -437,6 +474,28 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 	}
 	writeHTTPError(w, http.StatusServiceUnavailable, "server_error", "overloaded",
 		"no node could take the job")
+}
+
+// requestAssuranceFloor resolves one request's dispatch floor (#84):
+// the requester's rung word from HeaderAssuranceMin, never below the
+// moot's configured floor — a requester may tighten the guild's
+// policy for their own request, never loosen it. ok false writes the
+// 400: an unknown word is a client error, and the reply names the
+// rungs a correct client sends.
+func (r *Relay) requestAssuranceFloor(w http.ResponseWriter, req *http.Request) (string, bool) {
+	asked := req.Header.Get(HeaderAssuranceMin)
+	if asked == "" {
+		return r.cfg.AssuranceFloor, true
+	}
+	if protocol.AssuranceRank(asked) < 0 {
+		writeHTTPError(w, http.StatusBadRequest, "invalid_request_error",
+			"bad_request", HeaderAssuranceMin+" must be declared, challenge-verified, or hash-verified")
+		return "", false
+	}
+	if protocol.AssuranceRank(asked) > protocol.AssuranceRank(r.cfg.AssuranceFloor) {
+		return asked, true
+	}
+	return r.cfg.AssuranceFloor, true
 }
 
 // readBody reads the request body within the frame-budget bound.

@@ -88,10 +88,13 @@ const (
 // as hub.Catalog).
 type Verifier interface {
 	// Verified reports model's verification: the manifest digest the
-	// advertisement carries (§3's models[].digest) and the weights
-	// path the child loads. Pure cache read — the heartbeat calls it
+	// advertisement carries (§3's models[].digest — empty at the
+	// declared rung, #84: no artifact was hashed), the weights path
+	// the child loads (empty at the declared rung too), and the
+	// assurance rung the advertisement claims (§3's
+	// models[].assurance). Pure cache read — the heartbeat calls it
 	// every few seconds, and hashing is once per download.
-	Verified(model string) (digest, artifact string, ok bool)
+	Verified(model string) (digest, artifact, assurance string, ok bool)
 
 	// Generation is the current verification generation; Wait blocks
 	// until it passes gen or ctx ends. The probe loop and the parked
@@ -736,14 +739,17 @@ func (s *Supervisor) scanEndpoints(ctx context.Context) (models []protocol.Model
 // it — the §3 rule (a model missing from the signed catalog
 // invalidates the whole advertisement) enforced where the frame is
 // built, not downstream where a frame might already have moved.
-// Slots are the engine's (#82): every model of the endpoint
+// Each slot also carries its assurance rung (§3's models[].assurance,
+// #84) — what the verifier answered, hash-verified for hashed
+// weights, declared for an attached model with nothing local to
+// hash. Slots are the engine's (#82): every model of the endpoint
 // advertises the same count, the probed /slots answer when the
 // engine speaks it, the endpoint's configured concurrency
 // otherwise.
 func (s *Supervisor) verifiedSlots(free, parallel int, ms []ModelSpec) []protocol.ModelSlot {
 	var slots []protocol.ModelSlot
 	for _, m := range ms {
-		digest, _, ok := s.cfg.Verifier.Verified(m.ID)
+		digest, _, assurance, ok := s.cfg.Verifier.Verified(m.ID)
 		if !ok {
 			continue
 		}
@@ -751,7 +757,7 @@ func (s *Supervisor) verifiedSlots(free, parallel int, ms []ModelSpec) []protoco
 		if free >= 0 {
 			n = free
 		}
-		slots = append(slots, protocol.ModelSlot{ID: m.ID, Digest: digest, SlotsFree: n})
+		slots = append(slots, protocol.ModelSlot{ID: m.ID, Digest: digest, Assurance: assurance, SlotsFree: n})
 	}
 	return slots
 }

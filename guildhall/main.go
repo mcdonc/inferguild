@@ -63,6 +63,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/internal/release"
+	"github.com/mcdonc/inferguild/protocol"
 )
 
 // version is stamped at build time by the Makefile via
@@ -104,6 +105,7 @@ func main() {
 	rate := flag.Int64("rate", 1, "groats per 1,000 tokens — the default rate for every model (0: the guild is free, rows but no entries; per-model rates arrive with the Book of Rates)")
 	floor := flag.Int64("floor", -100, "groats — the floor for members without a floors row: the assembly's number, curated by the founder in phase 0; ≤ 0")
 	maxTokens := flag.Int("max-tokens", 2048, "worst-case tokens a request that omits max_tokens is priced at in the floor check")
+	assuranceFloor := flag.String("assurance-floor", "declared", "the moot's dispatch floor (#84): the assurance rung — declared, challenge-verified, hash-verified — a node's advertised model must meet before the relay sends it a job; declared routes every rung the ads carry, and a requester may tighten it per request with the X-Guild-Assurance-Min header, never loosen it")
 	maxTokS := flag.Float64("max-tok-s", 1e6, "tokens per second — the plausibility ceiling for models without a catalog entry: a measured delivery rate above it voids the job's credit (0: unjudged). The default is the test tier, generous enough that the mock engine's instant replies pass; a model with a manifest entry is banded at its performance-class tier instead")
 	linkBase := flag.String("link-base", "", "base URL for link approvals (default: http://<addr>); what link.pending carries")
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
@@ -114,7 +116,7 @@ func main() {
 		return
 	}
 	if err := validateBootFlags(*tokensPath, *auth, *memberKeysPath, *catalogPath, *catalogKeyPath, *releaseDir, *tlsCert, *tlsKeyPath,
-		*floor, *rate, int64(*maxTokens), *maxTokS, *backupDir, *backupInterval, *backupKeep); err != nil {
+		*floor, *rate, int64(*maxTokens), *maxTokS, *backupDir, *backupInterval, *backupKeep, *assuranceFloor); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
@@ -126,6 +128,7 @@ func main() {
 		linkBase: *linkBase, auth: *auth, memberKeysPath: *memberKeysPath,
 		tlsCert: *tlsCert, tlsKeyPath: *tlsKeyPath,
 		backupDir: *backupDir, backupInterval: *backupInterval, backupKeep: *backupKeep,
+		assuranceFloor: *assuranceFloor,
 	}))
 }
 
@@ -136,9 +139,12 @@ func main() {
 // without the guild key that must have signed what it serves. The
 // key alone (no catalog) is valid: the release channel needs it too.
 func validateBootFlags(tokensPath string, auth bool, memberKeysPath, catalogPath, catalogKeyPath, releaseDir, tlsCert, tlsKeyPath string,
-	floor, rate, maxTokens int64, maxTokS float64, backupDir string, backupInterval time.Duration, backupKeep int) error {
+	floor, rate, maxTokens int64, maxTokS float64, backupDir string, backupInterval time.Duration, backupKeep int, assuranceFloor string) error {
 	if err := validateBillingFlags(floor, rate, maxTokens, maxTokS); err != nil {
 		return err
+	}
+	if protocol.AssuranceRank(assuranceFloor) < 0 {
+		return fmt.Errorf("-assurance-floor is %q — one of declared, challenge-verified, hash-verified (the rungs §3's models[].assurance carries)", assuranceFloor)
 	}
 	if tokensPath == "" {
 		return fmt.Errorf("-tokens is required (phase-0 manual minting or linking target, PROTOCOL.md §2)")
@@ -187,6 +193,7 @@ type serverCfg struct {
 	floor          int64
 	maxTokens      int64
 	maxTokS        float64
+	assuranceFloor string
 	backupDir      string
 	backupInterval time.Duration
 	backupKeep     int
@@ -278,7 +285,8 @@ func runServer(cfg serverCfg) int {
 	}
 	billing.Catalog = relayCatalogOf(cat)
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
-		Billing: billing, Identify: identifyOf(keys, led, log)})
+		Billing: billing, Identify: identifyOf(keys, led, log),
+		AssuranceFloor: cfg.assuranceFloor})
 	warnFreeGuildhall(cfg.auth, led)
 
 	// The release channel (#54): opened after the catalog — the same

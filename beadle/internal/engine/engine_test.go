@@ -230,6 +230,41 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	if digest := c.Models[0].Digest; digest == "" {
 		t.Errorf("digest = %q, want the verified manifest digest (#43)", digest)
 	}
+	// The ad's rung (#84): what the verifier answered — hash-verified
+	// for hashed weights, the stub's default.
+	if rung := c.Models[0].Assurance; rung != protocol.AssuranceHashVerified {
+		t.Errorf("assurance = %q, want hash-verified", rung)
+	}
+	if err := stop(); err != nil && err != context.Canceled {
+		t.Errorf("Run returned %v, want context.Canceled", err)
+	}
+}
+
+// TestAdvertisedRungIsTheVerifiers pins the stamping half of #84:
+// the supervisor stamps each slot with the rung the verifier
+// answered — a declared-attached verification advertises declared —
+// verbatim, with no derivation of its own. (The declared rung's
+// empty digest is the store's pin; the stub carries a digest so the
+// pass-through, not the emptiness, is what this test shows.)
+func TestAdvertisedRungIsTheVerifiers(t *testing.T) {
+	_, srv := startMock(t, nil)
+	ver := newStubVerifier(testModel)
+	ver.setRung(testModel, protocol.AssuranceDeclared)
+	cfg := urlConfig(srv.URL)
+	cfg.Verifier = ver
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+
+	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+	c := s.Capacity()
+	if len(c.Models) != 1 {
+		t.Fatalf("models = %+v, want one", c.Models)
+	}
+	if rung := c.Models[0].Assurance; rung != protocol.AssuranceDeclared {
+		t.Errorf("assurance = %q, want declared — the ad stamps the verifier's rung", rung)
+	}
 	if err := stop(); err != nil && err != context.Canceled {
 		t.Errorf("Run returned %v, want context.Canceled", err)
 	}

@@ -143,7 +143,7 @@ func (c *child) gatesClear(ctx context.Context) bool {
 			}
 			continue // freshly unparked: re-read the gates
 		}
-		if _, _, ok := c.s.cfg.Verifier.Verified(c.spec.ID); !ok {
+		if _, _, _, ok := c.s.cfg.Verifier.Verified(c.spec.ID); !ok {
 			if !c.s.awaitVerifiedFor(ctx, c.spec.ID) {
 				return false
 			}
@@ -164,7 +164,7 @@ func (c *child) spawnArtifact(ctx context.Context) (artifact string, ok bool) {
 		if !c.gatesClear(ctx) {
 			return "", false
 		}
-		if _, artifact, ok := c.s.cfg.Verifier.Verified(c.spec.ID); ok {
+		if _, artifact, _, ok := c.s.cfg.Verifier.Verified(c.spec.ID); ok {
 			return artifact, true
 		}
 		// The gate opened and the artifact vanished between the two
@@ -190,7 +190,7 @@ func (s *Supervisor) awaitVerifiedFor(ctx context.Context, model string) bool {
 			return false
 		}
 		gen = s.cfg.Verifier.Generation()
-		if _, _, ok := s.cfg.Verifier.Verified(model); ok {
+		if _, _, _, ok := s.cfg.Verifier.Verified(model); ok {
 			return true
 		}
 	}
