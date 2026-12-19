@@ -139,7 +139,15 @@ let
               id = "qwen3-8b-q4";
               path = "/var/lib/inferguild/models/qwen3-8b-q4";
               port = 8081;
-              args = [ "--slot-save-path" "--log-file=/tmp/llama.log" ];
+              # All four flag×form combos pinned: bare and =value
+              # spellings of both refused switches, so a pattern
+              # regressing to =only or bare-only fails the eval.
+              args = [
+                "--log-file"
+                "--log-file=/tmp/llama.log"
+                "--slot-save-path"
+                "--slot-save-path=/var/tmp/slots"
+              ];
             }
           ];
         };

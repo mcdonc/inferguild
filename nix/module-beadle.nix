@@ -174,6 +174,21 @@ let
       && builtins.match "--slot-save-path.*" a == null)
     (lib.concatMap (m: m.args) cfg.models);
 
+  # ProtectHome=true hides /home and /root wholesale, and
+  # ReadWritePaths cannot undo it — any of the unit's paths living
+  # there passes eval and fails at boot. Paths are dirs and files
+  # alike; optional ones are checked when set.
+  underProtectedHome = p:
+    let s = toString p;
+    in lib.hasPrefix "/home/" s || s == "/home"
+      || lib.hasPrefix "/root/" s || s == "/root";
+
+  noPathUnderProtectedHome =
+    !underProtectedHome cfg.stateDir
+    && !underProtectedHome cfg.modelsDir
+    && !(cfg.tokenFile != null && underProtectedHome cfg.tokenFile)
+    && !(cfg.catalogKeyFile != null && underProtectedHome cfg.catalogKeyFile);
+
   # The engine config, rendered from the options into the store —
   # the file the install script would have written to
   # $STATE_DIR/engine.json, only now a store path the unit reads and
@@ -417,8 +432,8 @@ in
         message = ''services.beadle: every model's path must live under modelsDir (${modelsDir}) — it is the writable weights home; ProtectSystem=strict leaves everything else read-only.'';
       }
       {
-        assertion = !lib.hasPrefix "/home/" modelsDir && modelsDir != "/home" && !lib.hasPrefix "/root/" modelsDir && modelsDir != "/root";
-        message = "services.beadle: modelsDir must not live under /home or /root — ProtectHome=true hides both from the unit, and ReadWritePaths cannot undo that; pick a location outside them.";
+        assertion = noPathUnderProtectedHome;
+        message = "services.beadle: stateDir, modelsDir, tokenFile, and catalogKeyFile must not live under /home or /root — ProtectHome=true hides both from the unit, and ReadWritePaths cannot undo that; pick locations outside them.";
       }
       {
         assertion = noDiskWriteArgs;
