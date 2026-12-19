@@ -570,6 +570,38 @@ func TestInvalidCapacityMemoryModel(t *testing.T) {
 	})
 }
 
+// TestInvalidCapacityEngineMode pins the arrival value policy for
+// engine.mode (#83): a value outside §3's pair is a bad message —
+// replied, not stored, session alive. The wire's absent is valid (a
+// pre-#83 beadle's frame stores) and reads as guild-built downstream.
+func TestInvalidCapacityEngineMode(t *testing.T) {
+	h, srv := startTestHub(t, nil)
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c)
+
+	bad := testCapacity(protocol.NodeStateActive)
+	bad.Engine.Mode = "federated"
+	c.send(t, bad)
+	expectError(t, c, protocol.CodeBadMessage)
+
+	n, _ := nodeState(t, h, testNodeID)
+	if n.Capacity != nil {
+		t.Errorf("invalid engine.mode stored anyway: %+v", n.Capacity.Engine)
+	}
+	if !n.Connected {
+		t.Error("session died on an invalid engine.mode")
+	}
+
+	// Absent stores — the N−1 frame.
+	old := testCapacity(protocol.NodeStateActive)
+	c.send(t, old)
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return n.Capacity != nil && n.Capacity.Engine.Mode == ""
+	})
+}
+
 // TestRegistryStateTransitions pins the §1 lifecycle the registry
 // records: active ⇄ paused → draining, then offline on disconnect.
 func TestRegistryStateTransitions(t *testing.T) {

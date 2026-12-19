@@ -52,6 +52,16 @@ const (
 	MemoryModelUnified  = "unified"
 )
 
+// Engine modes (§3 capacity.engine.mode). Guild-built is spawn
+// mode: the beadle spawned the guild's pinned llama.cpp bundle and
+// hash-verified the weights (#43) — the only shape engine_build_min
+// speaks about (#83). Attached is URL mode: the member's own engine,
+// already running (#79); its identity is reported, not installed.
+const (
+	EngineModeGuildBuilt = "guild-built"
+	EngineModeAttached   = "attached"
+)
+
 // MaxFrameBytes is the hub's default read limit (1 MiB) — an
 // implementation default, not a wire law PROTOCOL.md states: the
 // hub's ReadLimit is per-instance config, and a hub configured
@@ -91,6 +101,16 @@ type DaemonReport struct {
 	Version string `json:"version"` // daemon version, stamped at build
 	Engine  string `json:"engine"`  // e.g. "llama.cpp b1234"
 	OS      string `json:"os"`      // e.g. "linux", "darwin"
+}
+
+// ParseEngineIdentity splits an engine identity string into its
+// family and version — "llama.cpp b1234" is family llama.cpp at
+// build b1234, "vllm 0.8.5" is family vllm at version 0.8.5. The
+// family is the first whitespace field, the version everything
+// after it; an empty or blank identity splits to ("", "").
+func ParseEngineIdentity(identity string) (family, version string) {
+	family, rest, _ := strings.Cut(strings.TrimSpace(identity), " ")
+	return family, strings.TrimSpace(rest)
 }
 
 // ParseEngineBuild extracts the build number from the engine identity
@@ -165,10 +185,40 @@ type Capacity struct {
 	Envelope
 	State  string             `json:"state"` // NodeStateActive | NodeStatePaused | NodeStateDraining | NodeStateUnhealthy
 	GPU    GPUReport          `json:"gpu"`
+	Engine EngineReport       `json:"engine"`
 	Bench  map[string]float64 `json:"bench"` // "<model>_tok_s" → measured self-benchmark
 	Models []ModelSlot        `json:"models"`
 	Queue  QueueReport        `json:"queue"`
 	Tiers  []string           `json:"tiers"`
+}
+
+// EngineReport is the advertisement's engine identity (§3): what
+// family of engine serves this node, the version it reports about
+// itself, and the serving mode (#83). Guild-built mode carries the
+// pinned bundle's config fact ("llama.cpp" at "b1234"); attached
+// mode reports the member's engine — the family is the declared
+// config label, the version the engine's own answer to /version
+// where it offers one, the config's word where it does not. A frame
+// without the engine object (a beadle that predates the field, per
+// the N−1 rule) decodes to the zero EngineReport, whose EffectiveMode
+// reads as guild-built: every beadle before attach mode was one.
+type EngineReport struct {
+	Family  string `json:"family,omitempty"`  // e.g. "llama.cpp", "vllm", "radiance"
+	Version string `json:"version,omitempty"` // e.g. "b1234", "0.8.5"
+	Mode    string `json:"mode,omitempty"`    // EngineModeGuildBuilt | EngineModeAttached
+}
+
+// EffectiveMode returns the mode a consumer should assume: the
+// wire's absent (the zero value after decode — a beadle that predates
+// the field, per the N−1 rule) reads as guild-built. Compare against
+// this, never against Mode == EngineModeGuildBuilt, which
+// misclassifies absent frames — the same shape as GPUReport's
+// EffectiveMemoryModel.
+func (e EngineReport) EffectiveMode() string {
+	if e.Mode == "" {
+		return EngineModeGuildBuilt
+	}
+	return e.Mode
 }
 
 // GPUReport is measured, vendor-neutral capability (§3): what the node

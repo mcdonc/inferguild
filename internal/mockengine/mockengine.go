@@ -1,7 +1,7 @@
 // Package mockengine is a stub llama-server for development and
 // tests: the OpenAI-compatible surface the beadle's engine
 // supervisor consumes, small enough to hold in your head. It serves
-// the endpoints the supervisor probes (/health, /slots,
+// the endpoints the supervisor probes (/health, /slots, /version,
 // /v1/models) and the chat-completions call the self-benchmark
 // makes, streaming included, so the job-serving subissue can build
 // on it too. The e2e mock lane (umbrella #1, E2E section) reuses
@@ -35,6 +35,12 @@ type Model struct {
 // the supervisor's benchmark.
 type Config struct {
 	Models []Model
+
+	// Version is what GET /version reports — the engine's own
+	// self-report the supervisor's advertisement carries (#83). Zero
+	// serves no /version at all (404), so tests can exercise the
+	// no-answer fallback too.
+	Version string
 
 	// TokenDelay paces generation: one delay per output token,
 	// streamed and whole alike. Zero generates instantly, which is
@@ -118,6 +124,12 @@ func (e *Engine) SetTokenDelay(d time.Duration) { e.tokenDelay.Store(int64(d)) }
 // own queue wait never reads as foreign load.
 func (e *Engine) SetSlotsBusy(n int) { e.slotsBusy.Store(int64(n)) }
 
+// SetVersion re-writes the /version self-report after New — the
+// member restarted their engine at a new version (#83), and the next
+// probe's advertisement moves with it. A test helper like the other
+// Set toggles.
+func (e *Engine) SetVersion(v string) { e.cfg.Version = v }
+
 // SetGenerating flips chat completions between working and failing
 // while /health stays green — the deep-check failure injection: an
 // engine that cannot generate is what the self-benchmark catches
@@ -133,15 +145,28 @@ func (e *Engine) Stats() Stats {
 //
 //	GET  /health               {"status":"ok","device":{"name":"cpu","backend":"cpu"}} or 503
 //	GET  /slots                [{"id":0,"is_processing":false},…]
+//	GET  /version              {"version":"…"} — the self-report #83 probes; Config.Version "" removes the route
 //	GET  /v1/models            the OpenAI model list
 //	POST /v1/chat/completions  an OpenAI completion, stream and whole
 func (e *Engine) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", e.handleHealth)
 	mux.HandleFunc("GET /slots", e.handleSlots)
+	if e.cfg.Version != "" {
+		mux.HandleFunc("GET /version", e.handleVersion)
+	}
 	mux.HandleFunc("GET /v1/models", e.handleModels)
 	mux.HandleFunc("POST /v1/chat/completions", e.handleChat)
 	return mux
+}
+
+// handleVersion is the self-report (#83): the engine's own version,
+// vLLM's shape. A mock configured with Version "" registers no
+// route — a 404, the no-answer shape the supervisor's fallback
+// covers.
+func (e *Engine) handleVersion(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"version": e.cfg.Version})
 }
 
 // handleHealth is the shallow probe's target: 200 while SetHealthy

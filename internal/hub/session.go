@@ -263,6 +263,10 @@ func (s *session) handle(msg protocol.Message) {
 			s.sendError(protocol.CodeBadMessage, "capacity gpu.memory_model must be discrete or unified")
 			return
 		}
+		if !validEngineMode(m.Engine.Mode) {
+			s.sendError(protocol.CodeBadMessage, "capacity engine.mode must be guild-built or attached")
+			return
+		}
 		s.hub.updateCapacity(s, m)
 		s.hub.touch(s)
 	case *protocol.LinkPoll:
@@ -310,6 +314,17 @@ func validMemoryModel(m string) bool {
 	return m == "" ||
 		m == protocol.MemoryModelDiscrete ||
 		m == protocol.MemoryModelUnified
+}
+
+// validEngineMode reports whether m is one of §3's engine.mode
+// values (#83), with the wire's absent (a beadle that predates the
+// field, per the N−1 rule) accepted as guild-built. Same value
+// policy as validState: a value the doc never defined is not
+// something later subissues should find stored in the registry.
+func validEngineMode(m string) bool {
+	return m == "" ||
+		m == protocol.EngineModeGuildBuilt ||
+		m == protocol.EngineModeAttached
 }
 
 // pingLoop is §1.4 liveness: a native WebSocket ping every interval;

@@ -132,7 +132,11 @@ type Config struct {
 	// production, "mock-engine b0" in dev. Supplied by config on
 	// purpose: the build number that anchors engine_build_min is the
 	// pinned bundle's fact (the CI engine-build subissue), not
-	// something the beadle could measure honestly at runtime.
+	// something the beadle could measure honestly at runtime. It is
+	// also the advertisement's declared family (#83): the identity's
+	// first field ("llama.cpp", "vllm", "radiance"). In attach mode
+	// the version half of the identity is only a fallback — the
+	// advertisement prefers the engine's own answer to /version.
 	Identity string
 
 	// URL is an external engine's base URL — attach mode: the
@@ -412,6 +416,15 @@ type Supervisor struct {
 	benchOK        bool
 	benchErr       string
 	device         gpu.Device // the first reported engine device; zero when none reports
+	engineVersion  string     // the advertisement's engine.version (#83): probed in attach mode, config in spawn mode
+
+	// The advertisement's engine.family and engine.mode (#83) —
+	// config-derived and immutable for the process's life: the family
+	// is Identity's first field, the mode the config shape (URL set
+	// is attached). The version is the mu-held field above because
+	// attach mode re-reads it from the engine on every probe.
+	identityFamily string
+	identityMode   string
 
 	// Pause state (issue #22): the supervisor is the effects half
 	// of the pause authority — it stops and restarts serving on
@@ -473,6 +486,11 @@ func New(cfg Config) *Supervisor {
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
+	family, version := protocol.ParseEngineIdentity(cfg.Identity)
+	mode := protocol.EngineModeGuildBuilt
+	if cfg.URL != "" {
+		mode = protocol.EngineModeAttached
+	}
 	return &Supervisor{
 		cfg:     cfg,
 		log:     cfg.Log,
@@ -482,6 +500,10 @@ func New(cfg Config) *Supervisor {
 
 		childrenWanted: true,
 		ttft:           map[string]*ttft{},
+
+		identityFamily: family,
+		identityMode:   mode,
+		engineVersion:  version,
 	}
 }
 
@@ -578,25 +600,8 @@ func (s *Supervisor) probe(ctx context.Context) {
 	if s.probesSuppressed() {
 		return
 	}
-	var models []protocol.ModelSlot
-	var problems []string
-	var device gpu.Device
-	for _, ep := range s.endpoints {
-		free, dev, err := s.probeEndpoint(ctx, ep.baseURL)
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("engine at %s: %v", ep.baseURL, err))
-			continue
-		}
-		// The first endpoint that reports a device labels the node
-		// (deterministic in endpoint order). Endpoints that report
-		// nothing — real llama-server today — leave the field to the
-		// next one, and finally to the OS probe.
-		if device == (gpu.Device{}) && dev != (gpu.Device{}) {
-			device = dev
-		}
-		models = append(models, s.verifiedSlots(free, ep.parallel, ep.models)...)
-	}
-	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
+	models, problems, device := s.scanEndpoints(ctx)
+	version := s.effectiveEngineVersion(ctx)
 
 	s.mu.Lock()
 	if s.probesSuppressedLocked() {
@@ -613,7 +618,7 @@ func (s *Supervisor) probe(ctx context.Context) {
 	if len(problems) > 0 {
 		s.bench, s.benchOK, s.benchErr = nil, false, ""
 	}
-	changed := !equalModels(s.models, models) || s.device != device
+	changed := !equalModels(s.models, models) || s.device != device || s.engineVersion != version
 	// A moved verified set invalidates the benchmark too (#43): the
 	// rates measured the verified set as it was — a model that just
 	// verified has no rate, and a model that lost verification has a
@@ -630,6 +635,7 @@ func (s *Supervisor) probe(ctx context.Context) {
 	}
 	s.models = models
 	s.device = device
+	s.engineVersion = version
 	s.mu.Unlock()
 	s.recompute(changed)
 
@@ -639,6 +645,28 @@ func (s *Supervisor) probe(ctx context.Context) {
 		// TryLock inside bench keeps attempts from piling up.
 		go s.benchmark(ctx)
 	}
+}
+
+// scanEndpoints probes every configured endpoint and collects the
+// advertisement's raw findings: the verified models (sorted), the
+// health problems, and the first reported device. The first endpoint
+// that reports a device labels the node (deterministic in endpoint
+// order); endpoints that report nothing — real llama-server today —
+// leave the field to the next one, and finally to the OS probe.
+func (s *Supervisor) scanEndpoints(ctx context.Context) (models []protocol.ModelSlot, problems []string, device gpu.Device) {
+	for _, ep := range s.endpoints {
+		free, dev, err := s.probeEndpoint(ctx, ep.baseURL)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("engine at %s: %v", ep.baseURL, err))
+			continue
+		}
+		if device == (gpu.Device{}) && dev != (gpu.Device{}) {
+			device = dev
+		}
+		models = append(models, s.verifiedSlots(free, ep.parallel, ep.models)...)
+	}
+	sort.Slice(models, func(i, j int) bool { return models[i].ID < models[j].ID })
+	return models, problems, device
 }
 
 // verifiedSlots is one endpoint's advertisement models (#43): the
@@ -668,6 +696,38 @@ func (s *Supervisor) verifiedSlots(free, parallel int, ms []ModelSpec) []protoco
 		slots = append(slots, protocol.ModelSlot{ID: m.ID, Digest: digest, SlotsFree: n})
 	}
 	return slots
+}
+
+// effectiveEngineVersion is this probe's engine.version (#83):
+// attach mode re-reads the engine's own answer every probe — the
+// member owns the engine and may restart it at a different version
+// between heartbeats — and falls back to the config label's half
+// when the engine offers none. Spawn mode keeps the config fact:
+// the pinned bundle's build is never a runtime measurement.
+func (s *Supervisor) effectiveEngineVersion(ctx context.Context) string {
+	if s.cfg.URL == "" {
+		return s.engineVersion
+	}
+	if v, ok := s.probeEngineVersion(ctx); ok {
+		return v
+	}
+	return s.engineVersion
+}
+
+// probeEngineVersion asks the attach engine what it is (#83): GET
+// /version — vLLM's self-report shape ("version": "0.8.5"); an
+// engine that speaks no such endpoint reports nothing about itself.
+// A missing or unreadable answer is not a health problem: the
+// advertisement falls back to the config label's version half.
+func (s *Supervisor) probeEngineVersion(ctx context.Context) (string, bool) {
+	var body struct {
+		Version string `json:"version"`
+	}
+	url := strings.TrimSuffix(s.cfg.URL, "/") + "/version"
+	if err := s.getJSON(ctx, http.MethodGet, url, &body); err != nil || body.Version == "" {
+		return "", false
+	}
+	return body.Version, true
 }
 
 // probeEndpoint checks one engine URL: /health must answer 200;
@@ -812,6 +872,7 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 		bench[k] = v
 	}
 	device := s.device
+	version := s.engineVersion
 	s.mu.Unlock()
 
 	// The probe runs outside the supervisor lock: a first measure
@@ -828,6 +889,15 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 	return &protocol.Capacity{
 		State: state,
 		GPU:   gpuReport,
+		// The advertisement's engine identity (§3, #83): family and
+		// mode are the config facts, the version the engine's own
+		// word in attach mode (probeEngineVersion) and the pinned
+		// bundle's config fact in spawn mode.
+		Engine: protocol.EngineReport{
+			Family:  s.identityFamily,
+			Version: version,
+			Mode:    s.identityMode,
+		},
 		Bench: bench,
 		// models[].digest is the manifest digest of the exact verified
 		// artifact in memory (§3) — the probe wrote it at the gate, and

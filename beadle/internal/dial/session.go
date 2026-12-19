@@ -733,6 +733,11 @@ func validateCapacity(c *protocol.Capacity) error {
 	default:
 		return fmt.Errorf("gpu.memory_model %q is not one of §3's", c.GPU.MemoryModel)
 	}
+	switch c.Engine.Mode {
+	case "", protocol.EngineModeGuildBuilt, protocol.EngineModeAttached:
+	default:
+		return fmt.Errorf("engine.mode %q is not one of §3's", c.Engine.Mode)
+	}
 	if len(c.Tiers) != 1 || c.Tiers[0] != "open" {
 		return fmt.Errorf("tiers %v — phase 0 serves [open] only (§3)", c.Tiers)
 	}

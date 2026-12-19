@@ -123,6 +123,21 @@ func (n *fakeNode) advertiseDigest(state, model string, slots int, digest string
 	n.advertiseSlots(state, []protocol.ModelSlot{{ID: model, SlotsFree: slots, Digest: digest}})
 }
 
+// advertiseEngine sends one capacity frame carrying the engine
+// identity (#83) — the mode the build-floor gate scopes by.
+func (n *fakeNode) advertiseEngine(state, model string, slots int, digest string, engine protocol.EngineReport) {
+	n.send(&protocol.Capacity{
+		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeCapacity,
+			MID: "n_c", TS: time.Now().UTC()},
+		State:  state,
+		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
+		Engine: engine,
+		Models: []protocol.ModelSlot{{ID: model, SlotsFree: slots, Digest: digest}},
+		Queue:  protocol.QueueReport{},
+		Tiers:  []string{"open"},
+	})
+}
+
 // advertiseSlots sends one capacity frame with a full slot list —
 // the multi-model shape the digest gate's tests need (one slot the
 // catalog attests, one it refuses).

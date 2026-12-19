@@ -383,6 +383,82 @@ func TestBuildFloorGatesDispatch(t *testing.T) {
 	noJob(t, jobsLow, "the below-floor node took a job after all")
 }
 
+// TestBuildFloorSparesAttachedNodes pins #83's scoping: the floor is
+// the pinned llama.cpp bundle's number, so a guild-built node at
+// build 0 stays gated — but an attached node at the same hello build
+// routes, and so does nothing for a beadle whose advertisement
+// predates the engine object (the N−1 reading treats the absent mode
+// as guild-built, the floor gates as it always did). One relay per
+// case: a formed pin would carry the next request back to the
+// attached node and blur which gate is under test.
+func TestBuildFloorSparesAttachedNodes(t *testing.T) {
+	newRelay := func(t *testing.T) (*hub.Hub, *httptest.Server) {
+		cat := &fakeRates{entries: map[string]fakeEntry{
+			"m-q4": {digest: "sha256:ok", buildMin: 1337},
+		}}
+		h, srv := startRelay(t, func(cfg *relay.Config) {
+			cfg.Billing = &relay.Billing{Catalog: cat}
+		})
+		return h, srv
+	}
+
+	// Attached: hello reports no build token, the ad says attached —
+	// the member's engine, floored on nothing it did not say.
+	t.Run("attached routes", func(t *testing.T) {
+		h, srv := newRelay(t)
+		n := dialFakeNode(t, srv, "n_a", "vllm 0.8.5")
+		n.advertiseEngine(protocol.NodeStateActive, "m-q4", 1, "sha256:ok",
+			protocol.EngineReport{Family: "vllm", Version: "0.8.5", Mode: protocol.EngineModeAttached})
+		waitActive(t, h, "n_a")
+		jobs := serveEvents(n, []string{"hi"}, protocol.UsageReport{}, "stop")
+
+		resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("attached below floor: status %d, want 200", resp.StatusCode)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		select {
+		case <-jobs:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the attached node never saw the job")
+		}
+	})
+
+	// Guild-built at the same hello build: the floor still gates.
+	t.Run("guild-built gates", func(t *testing.T) {
+		h, srv := newRelay(t)
+		n := dialFakeNode(t, srv, "n_a", "mock")
+		n.advertiseEngine(protocol.NodeStateActive, "m-q4", 1, "sha256:ok",
+			protocol.EngineReport{Family: "mock-engine", Version: "b0", Mode: protocol.EngineModeGuildBuilt})
+		waitActive(t, h, "n_a")
+		jobs := serveEvents(n, []string{"hi"}, protocol.UsageReport{}, "stop")
+
+		resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("guild-built below floor: status %d, want 404 model_not_found", resp.StatusCode)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		noJob(t, jobs, "the guild-built below-floor node took the job")
+	})
+
+	// No engine object at all (a pre-#83 beadle): guild-built is the
+	// N−1 reading, and the floor gates as it always did.
+	t.Run("absent engine object gates", func(t *testing.T) {
+		h, srv := newRelay(t)
+		n := dialFakeNode(t, srv, "n_a", "mock")
+		n.advertiseDigest(protocol.NodeStateActive, "m-q4", 1, "sha256:ok")
+		waitActive(t, h, "n_a")
+		jobs := serveEvents(n, []string{"hi"}, protocol.UsageReport{}, "stop")
+
+		resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("pre-#83 beadle below floor: status %d, want 404 model_not_found", resp.StatusCode)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		noJob(t, jobs, "the no-engine-object node took the job")
+	})
+}
+
 // TestRerouteBreaksThePin pins the reroute half of the pin's
 // lifetime: a home that refused the job loses the session — the
 // next request scans afresh instead of walking back into the
