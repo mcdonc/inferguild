@@ -224,20 +224,6 @@ func (n *fakeNode) close() {
 	n.conn.CloseNow()
 }
 
-// waitActive polls the registry until the node is registered and
-// advertising — the relay routes from that snapshot.
-func waitActive(t *testing.T, h *hub.Hub, nodeID string) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if n, ok := h.Get(nodeID); ok && n.Connected && n.State == protocol.NodeStateActive {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("node %s never became active in the registry", nodeID)
-}
-
 // postChat sends one client request.
 func postChat(t *testing.T, srv *httptest.Server, body string) *http.Response {
 	t.Helper()
