@@ -1,6 +1,10 @@
 package challenge
 
 import (
+	"bytes"
+	"log/slog"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -384,4 +388,79 @@ func TestResultWithUnknownProbeIDFails(t *testing.T) {
 	if sched.Passing("n_a", "m-q4") {
 		t.Error("a result with an undispatched probe id passed")
 	}
+}
+
+// TestOrphanReferenceWarnsAndStructuralStillPasses pins the tick's
+// curation cross-check (#92's review): a reference keyed to a probe
+// the set never dispatches warns — the one curation mistake that
+// fails open gets its loud signal every tick — and the probes that
+// did dispatch still judge structurally.
+func TestOrphanReferenceWarnsAndStructuralStillPasses(t *testing.T) {
+	var buf lockedBuffer
+	_, sched, _ := newTestScheduler(t)
+	sched.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	banded(sched, map[string]protocol.ChallengeReference{
+		"p_canary": {Probe: "p_canary", Canary: "gamma"},
+		"p_typo":   {Probe: "p_typo", Canary: "the founder's typo"},
+	})
+	h := newFakeHub(nodeAt("n_a", protocol.NodeStateActive, true, "m-q4"))
+	sched.Attach(h)
+	sched.tick()
+
+	if n := strings.Count(buf.String(), "challenge reference names a probe the set does not dispatch"); n != 1 {
+		t.Fatalf("the orphan reference warned %d times in one tick, want 1", n)
+	}
+	if !strings.Contains(buf.String(), "p_typo") {
+		t.Error("the warning does not name the typo'd probe id")
+	}
+
+	// The set still answers structurally: the dispatched canary has
+	// a reference (judged behaviorally), the profile probe has none.
+	set, _ := sched.cfg.Store.Current("m-q4")
+	res := wholeResultFor(set)
+	for i := range res.Probes {
+		if res.Probes[i].Probe == "p_canary" {
+			res.Probes[i].Text = "gamma"
+		}
+	}
+	sched.OnResult("n_a", res)
+	if !sched.Passing("n_a", "m-q4") {
+		t.Error("a clean answer failed because an orphan reference existed")
+	}
+}
+
+func TestCleanKeyWarnsNothing(t *testing.T) {
+	var buf lockedBuffer
+	_, sched, _ := newTestScheduler(t)
+	sched.log = slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	banded(sched, map[string]protocol.ChallengeReference{
+		"p_canary":  {Probe: "p_canary", Canary: "gamma"},
+		"p_profile": {Probe: "p_profile", Logprobs: []float64{-0.31}},
+	})
+	h := newFakeHub(nodeAt("n_a", protocol.NodeStateActive, true, "m-q4"))
+	sched.Attach(h)
+	sched.tick()
+
+	if n := strings.Count(buf.String(), "challenge reference names a probe"); n != 0 {
+		t.Errorf("a clean answer key warned %d times, want 0", n)
+	}
+}
+
+// lockedBuffer is the log sink; OnResult runs on session goroutines,
+// and the scheduler's own goroutine writes the tick's warnings.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

@@ -148,6 +148,12 @@ made from this message alone.
   locally, and the guildhall MUST NOT route to an `unhealthy` node.
   The connection stays up: the advertisement is how the guildhall
   tells a broken engine from a dead process.
+- `models[]` names a model once. A second slot for a model
+  already named is a bad message: the relay routes to the first
+  free slot and bills the rung it judged there, so a declared slot
+  beside a hash-verified twin would make the billed rung ambiguous
+  (#92). One slot per model is the honest shape — the beadle
+  resolves a model to one engine endpoint.
 - `models[].digest`: the manifest digest of the exact verified
   artifact in memory. A model missing from the signed catalog makes
   the whole advertisement invalid — the guildhall meters and routes
@@ -494,7 +500,8 @@ The verdict rule has two halves. The structural half (#90): the
 set answered whole, every probe honest. The behavioral half
 (#92): a probe the catalog carries a reference for is compared
 against that answer key within the tolerance band the model's
-quant class pins — a canary's text (exact or normalized per the
+quant class pins — a canary's text, normalized (the words are the
+evidence; the detokenizer's spacing is engine noise on every
 class), a logprob profile positionally within the per-token and
 mean deltas, the token count within the band's ratio. A probe
 without a reference is judged structurally alone. A reference

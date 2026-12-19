@@ -472,6 +472,9 @@ func TestMixedRungSlotsGateAndRoute(t *testing.T) {
 		Queue: protocol.QueueReport{},
 		Tiers: []string{"open"},
 	})
+	waitSlots(t, h, "n_a", []protocol.ModelSlot{
+		{ID: "m-q4x", Digest: "sha256:lying", Assurance: protocol.AssuranceHashVerified, SlotsFree: 1},
+	})
 	expectNoDispatch(t, srv, n, jobs, "m-q4x", "every free slot failed its rung's proof")
 }
 
