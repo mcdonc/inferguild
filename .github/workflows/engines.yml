@@ -141,7 +141,19 @@ jobs:
 
           # A real startup on the runner's CPU: load the pinned
           # stories260K model, answer /health, generate a completion.
-          "$bin" -m "$model" --host 127.0.0.1 --port 8901 > "$tmp/server.log" 2>&1 &
+          # GGML_BACKEND_DIR points the backend scan at the variants
+          # beside the binary explicitly; the exe-dir scan is the
+          # default, but one runner smoke died with "no backends are
+          # loaded" on a bundle that passes everywhere else — the
+          # diagnostics below (hermetic --list, -lv 4 dlopen errors)
+          # exist to catch that class of failure in the log.
+          ls -la "$bundle/bin" "$bundle/lib"
+          "$bundle/lib/ld-linux-x86-64.so.2" --library-path "$bundle/lib" --list "$bundle/bin/libggml-cpu-x64.so" || true
+          echo "--- cpuinfo"
+          grep -m1 -E "model name|vendor_id" /proc/cpuinfo || true
+          echo "--- ulimits"
+          ulimit -a || true
+          GGML_BACKEND_DIR="$bundle/bin" "$bin" -m "$model" --host 127.0.0.1 --port 8901 -lv 4 > "$tmp/server.log" 2>&1 &
           srv=$!
           trap 'kill $srv 2>/dev/null || true' EXIT
           up=""
