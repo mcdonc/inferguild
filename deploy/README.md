@@ -14,6 +14,7 @@ re-signs on change.
 | `qwen3-4b-q4` | Qwen3-4B-Instruct-2507 | Q4_K_M, 2.3 GiB | t1 | CPU-viable, served by any member machine |
 | `llama3.1-8b-q4` | Llama 3.1 8B Instruct | Q4_K_M, 4.6 GiB | t2 | the workhorse, ~30–40 tok/s on a t2 GPU |
 | `qwen2.5-14b-q4` | Qwen2.5 14B Instruct | IQ4_XS, 7.6 GiB | t2 | the tier's edge, ~15–20 tok/s on a t2 GPU |
+| `glm-4.7-flash` | GLM-4.7-Flash (MoE) | UD-Q3_K_XL, 12.8 GiB | t2 | the first attached-node entry: 128K context, ~30 tok/s hybrid-offloaded on a 12GB card (the founder's own box) |
 
 All three are straight instruct models. No thinking models: the
 gateway meters every token, and invisible `<think>` output would bill
@@ -41,6 +42,10 @@ shards.
   mirror stands in.
 - `bartowski/Meta-Llama-3.1-8B-Instruct-GGUF`,
   `bartowski/Qwen2.5-14B-Instruct-GGUF` — the standard quant mirrors.
+- `unsloth/GLM-4.7-Flash-GGUF` — the GLM entry's source. Attach-only
+  (#110): the guild does not fetch it; the member's engine holds the
+  file, and the recorded sha256 is what the container lane holds the
+  declared directory to.
 
 The urls are external mirrors, recorded for the member's
 convenience — the guildhall serves no weights, and attach mode

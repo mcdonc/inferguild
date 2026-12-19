@@ -26,13 +26,15 @@ func TestProductionCatalogLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the production catalog does not load: %v", err)
 	}
-	if len(doc.Models) != 3 {
+	if len(doc.Models) != 4 {
 		t.Fatalf(
-			"the production catalog blesses %d models, want 3",
+			"the production catalog blesses %d models, want 4",
 			len(doc.Models),
 		)
 	}
-	want := []string{"qwen3-4b-q4", "llama3.1-8b-q4", "qwen2.5-14b-q4"}
+	want := []string{
+		"qwen3-4b-q4", "llama3.1-8b-q4", "qwen2.5-14b-q4", "glm-4.7-flash",
+	}
 	for i, id := range want {
 		m := doc.Models[i]
 		if m.ID != id {
