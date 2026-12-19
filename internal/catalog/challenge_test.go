@@ -23,6 +23,8 @@ func TestBandOfMapsQuantClasses(t *testing.T) {
 		{"iqr-v4", true}, {"IQR_V4", true},
 		{"exl3-v3", true}, {"EXL3_V3", true},
 		{"", false}, {"mxfp4", false}, {"gptq", false},
+		{"iq8", false}, {"iq8_r", false},
+		{"iq8_0", true}, {"iq8_1", true}, {"iq4_xs", true},
 	} {
 		if _, ok := catalog.BandOf(tc.quant); ok != tc.want {
 			t.Errorf("BandOf(%q) ok = %t, want %t", tc.quant, ok, tc.want)
@@ -141,20 +143,27 @@ func TestServiceSeamsAnswerFromTheRightViews(t *testing.T) {
 		t.Error("Entries leaked the answer key")
 	}
 
-	// The behavioral seam reads the private view.
-	ref, ok := svc.Reference("mock-8b-q4", "p_canary")
-	if !ok || ref.Canary != "gamma" {
-		t.Errorf("Reference(canary) = %+v, %t", ref, ok)
+	// The behavioral seam reads the private view, keyed by probe.
+	refs, ok := svc.References("mock-8b-q4")
+	if !ok || len(refs) != 2 {
+		t.Fatalf("References = %d keys, %t; want 2", len(refs), ok)
 	}
-	ref, ok = svc.Reference("mock-8b-q4", "p_profile")
-	if !ok || len(ref.Logprobs) != 2 {
-		t.Errorf("Reference(profile) = %+v, %t", ref, ok)
+	if refs["p_canary"].Canary != "gamma" {
+		t.Errorf("References(canary) = %+v", refs["p_canary"])
 	}
-	if _, ok := svc.Reference("mock-8b-q4", "p_other"); ok {
-		t.Error("an unkeyed probe produced a reference")
+	if len(refs["p_profile"].Logprobs) != 2 {
+		t.Errorf("References(profile) = %+v", refs["p_profile"])
 	}
-	if _, ok := svc.Reference("other-model", "p_canary"); ok {
+	if _, ok := svc.References("other-model"); ok {
 		t.Error("an uncovered model produced a reference")
+	}
+	// The references are copies: mutating what the seam handed back
+	// cannot reach the held answer key.
+	forged := refs["p_canary"]
+	forged.Canary = "forged"
+	again, _ := svc.References("mock-8b-q4")
+	if again["p_canary"].Canary != "gamma" {
+		t.Error("a mutated reference corrupted the held view")
 	}
 
 	// The tolerance seam reads the quant class off the entry.
@@ -204,8 +213,8 @@ func TestReloadRefreshesReferencesWithoutABump(t *testing.T) {
 	if published {
 		t.Error("a references-only edit published a new catalog")
 	}
-	if ref, ok := svc.Reference("mock-8b-q4", "p_canary"); !ok || ref.Canary != "gamma, then delta" {
-		t.Errorf("the private view kept the stale answer key: %+v (ok %t)", ref, ok)
+	if refs, ok := svc.References("mock-8b-q4"); !ok || refs["p_canary"].Canary != "gamma, then delta" {
+		t.Errorf("the private view kept the stale answer key (ok %t)", ok)
 	}
 	// And the published view stays verbatim what it was.
 	_, cat, sig := svc.Snapshot()

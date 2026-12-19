@@ -422,6 +422,28 @@ type EntryRates struct {
 	Hash      *Price `json:"hash,omitempty"`
 }
 
+// Override returns the rung's rate override: the price the entry
+// carries for the named assurance rung, ok false when it carries
+// none — the base Price serves that rung. Declared never
+// overrides: the base price is declared's rate. One lookup for
+// every reader of the per-rung pricing (#92).
+func (r *EntryRates) Override(rung string) (Price, bool) {
+	if r == nil {
+		return Price{}, false
+	}
+	switch rung {
+	case AssuranceChallengeVerified:
+		if r.Challenge != nil {
+			return *r.Challenge, true
+		}
+	case AssuranceHashVerified:
+		if r.Hash != nil {
+			return *r.Hash, true
+		}
+	}
+	return Price{}, false
+}
+
 // ChallengeSpec is the challenge rung's behavioral reference (#92):
 // what the true model answers, per probe id of the guild's signed
 // probe file (#90), judged within the tolerance band its quant

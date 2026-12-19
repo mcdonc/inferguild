@@ -251,32 +251,20 @@ func (s *Service) Rate(model, rung string) (protocol.Price, bool) {
 		if s.cur.Catalog.Models[i].ID != model {
 			continue
 		}
-		e := &s.cur.Catalog.Models[i]
-		if e.Rates == nil {
-			return protocol.Price{}, false
-		}
-		switch rung {
-		case protocol.AssuranceChallengeVerified:
-			if e.Rates.Challenge != nil {
-				return *e.Rates.Challenge, true
-			}
-		case protocol.AssuranceHashVerified:
-			if e.Rates.Hash != nil {
-				return *e.Rates.Hash, true
-			}
-		}
-		return protocol.Price{}, false
+		return s.cur.Catalog.Models[i].Rates.Override(rung)
 	}
 	return protocol.Price{}, false
 }
 
-// Reference answers the scheduler's behavioral seam (#92): the
-// answer key for one probe of one model — the canary's expected
-// text, or the logprob profile's expected values. Read from the
-// private view: the published catalog never carries the answers.
-// ok is false when the entry or the probe has no reference, and
-// the probe is judged structurally alone (#90's rule).
-func (s *Service) Reference(model, probe string) (protocol.ChallengeReference, bool) {
+// References answers the scheduler's behavioral seam (#92): the
+// model's answer key, keyed by probe id — the canary's expected
+// text, or the logprob profile's expected values, per probe.
+// Read from the private view: the published catalog never carries
+// the answers. ok is false when the entry carries no spec, and
+// every probe of the set is judged structurally alone (#90's
+// rule). The references are copies; a caller cannot reach the
+// held view through them.
+func (s *Service) References(model string) (map[string]protocol.ChallengeReference, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for i := range s.priv {
@@ -284,16 +272,17 @@ func (s *Service) Reference(model, probe string) (protocol.ChallengeReference, b
 			continue
 		}
 		if s.priv[i].Challenge == nil {
-			return protocol.ChallengeReference{}, false
+			return nil, false
 		}
+		out := make(map[string]protocol.ChallengeReference, len(s.priv[i].Challenge.References))
 		for j := range s.priv[i].Challenge.References {
-			if s.priv[i].Challenge.References[j].Probe == probe {
-				return s.priv[i].Challenge.References[j], true
-			}
+			r := s.priv[i].Challenge.References[j]
+			r.Logprobs = append([]float64(nil), r.Logprobs...)
+			out[r.Probe] = r
 		}
-		return protocol.ChallengeReference{}, false
+		return out, true
 	}
-	return protocol.ChallengeReference{}, false
+	return nil, false
 }
 
 // Band answers the scheduler's tolerance seam (#92): the band the
@@ -444,6 +433,7 @@ func (s *Service) Reload() (bool, error) {
 			s.priv = d.Models
 			s.stamp = stamp{mtime: st.ModTime(), size: st.Size()}
 			s.mu.Unlock()
+			s.log.Info("catalog answer key refreshed; the published catalog is unchanged", "path", s.path)
 			return false, nil
 		}
 		err := fmt.Errorf("catalog: %s changed at version %d without a bump — a catalog change is a new version (bump the version)", s.path, d.Version)
@@ -508,6 +498,29 @@ func copyCatalog(c protocol.Catalog) protocol.Catalog {
 	for i, m := range c.Models {
 		out.Models[i] = m
 		out.Models[i].Files = append([]protocol.ModelFile(nil), m.Files...)
+		// The pointer fields copy deep, or a caller mutating a
+		// snapshot would corrupt the held catalog through them —
+		// the prices (#92) and the attached containers (#89).
+		if m.Rates != nil {
+			rates := *m.Rates
+			if m.Rates.Challenge != nil {
+				p := *m.Rates.Challenge
+				rates.Challenge = &p
+			}
+			if m.Rates.Hash != nil {
+				p := *m.Rates.Hash
+				rates.Hash = &p
+			}
+			out.Models[i].Rates = &rates
+		}
+		if len(m.Artifacts) > 0 {
+			art := make([]protocol.ArtifactSet, len(m.Artifacts))
+			for k, a := range m.Artifacts {
+				art[k] = a
+				art[k].Files = append([]protocol.ModelFile(nil), a.Files...)
+			}
+			out.Models[i].Artifacts = art
+		}
 	}
 	return out
 }

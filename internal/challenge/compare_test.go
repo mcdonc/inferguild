@@ -1,6 +1,7 @@
 package challenge
 
 import (
+	"math"
 	"testing"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
@@ -27,30 +28,38 @@ func refLogprobs(vals ...float64) *protocol.ChallengeReference {
 	return &protocol.ChallengeReference{Probe: "p", Logprobs: vals}
 }
 
-func TestCanaryExactMatch(t *testing.T) {
-	band := gguf
-	band.CanaryExact = true
-	res := &protocol.ProbeResult{Probe: "p", Text: "gamma"}
-	if ok, _ := judgeCanary("gamma", band, res); !ok {
-		t.Error("an exact match failed the exact band")
-	}
-	if ok, reason := judgeCanary(" gamma.", band, res); ok {
-		t.Errorf("a spacing difference passed an exact band (%s)", reason)
-	}
-}
-
-func TestCanaryNormalizedMatch(t *testing.T) {
+func TestCanaryComparesNormalized(t *testing.T) {
+	// The words are the evidence; the detokenizer's spacing is
+	// engine noise on every class — a byte-for-byte compare would
+	// refuse honest hardware over a leading space. Different words
+	// still refuse.
 	res := &protocol.ProbeResult{Probe: "p", Text: "  Gamma.\t"}
-	if ok, _ := judgeCanary("gamma.", gguf, res); !ok {
-		t.Error("case and spacing noise failed the normalized band")
+	if ok, _ := judgeCanary("gamma.", res); !ok {
+		t.Error("case and spacing noise refused a matching canary")
 	}
-	if ok, _ := judgeCanary("delta", gguf, res); ok {
-		t.Error("different words passed the normalized band")
+	if ok, _ := judgeCanary("delta", res); ok {
+		t.Error("different words passed the canary")
 	}
-	if ok, reason := judgeCanary("gamma", gguf, &protocol.ProbeResult{Probe: "p"}); ok || reason == "" {
+	if ok, reason := judgeCanary("gamma", &protocol.ProbeResult{Probe: "p"}); ok || reason == "" {
 		t.Error("an empty capture was not refused honestly")
 	}
 }
+
+func TestLogprobJudgesNonFiniteDriftClosed(t *testing.T) {
+	// NaN compares false against every bound; an Inf delta would
+	// poison the mean. The capture's floats are engine bytes.
+	if ok, _ := judgeLogprobs([]float64{-0.1, -0.1}, gguf,
+		resultWithLogprobs(logNaN(), -0.1)); ok {
+		t.Error("a NaN logprob passed the band")
+	}
+	if ok, _ := judgeLogprobs([]float64{-0.1, -0.1}, gguf,
+		resultWithLogprobs(logInf(), -0.1)); ok {
+		t.Error("an Inf logprob passed the band")
+	}
+}
+
+func logNaN() float64 { return math.NaN() }
+func logInf() float64 { return math.Inf(1) }
 
 func TestLogprobProfileWithinBand(t *testing.T) {
 	ok, reason := judgeLogprobs([]float64{-0.31, -0.08, -1.02}, gguf,

@@ -15,15 +15,11 @@ import "strings"
 //     the reference's — generation diverges at temperature 0 across
 //     quants and engines, so a fixed count is not the contract; a
 //     band around it is.
-//   - CanaryExact: the canary must match byte-for-byte (false:
-//     trimmed, lowercased, whitespace-collapsed — the detokenizer's
-//     spacing is engine noise, the words are the evidence).
 type Band struct {
 	MaxTokenDelta float64
 	MaxMeanDelta  float64
 	MinTokenRatio float64
 	MaxTokenRatio float64
-	CanaryExact   bool
 }
 
 // bands is the per-quant-class table (#92). Keys are quant classes,
@@ -33,13 +29,13 @@ type Band struct {
 // serving engines, while a q4 GGUF shifts every logprob by its
 // quantization noise.
 var bands = map[string]Band{
-	"bf16": {MaxTokenDelta: 0.35, MaxMeanDelta: 0.12, MinTokenRatio: 0.9, MaxTokenRatio: 1.15, CanaryExact: true},
-	"iq8r": {MaxTokenDelta: 0.60, MaxMeanDelta: 0.20, MinTokenRatio: 0.7, MaxTokenRatio: 1.5, CanaryExact: false},
+	"bf16": {MaxTokenDelta: 0.35, MaxMeanDelta: 0.12, MinTokenRatio: 0.9, MaxTokenRatio: 1.15},
+	"iq8r": {MaxTokenDelta: 0.60, MaxMeanDelta: 0.20, MinTokenRatio: 0.7, MaxTokenRatio: 1.5},
 	// GGUF quants: q2 through q8 and their k-quant siblings — the
 	// loosest honest class, quantization noise included by design.
-	"gguf":    {MaxTokenDelta: 1.20, MaxMeanDelta: 0.40, MinTokenRatio: 0.5, MaxTokenRatio: 2.0, CanaryExact: false},
-	"iqr-v4":  {MaxTokenDelta: 0.80, MaxMeanDelta: 0.30, MinTokenRatio: 0.6, MaxTokenRatio: 1.7, CanaryExact: false},
-	"exl3-v3": {MaxTokenDelta: 0.90, MaxMeanDelta: 0.35, MinTokenRatio: 0.6, MaxTokenRatio: 1.8, CanaryExact: false},
+	"gguf":    {MaxTokenDelta: 1.20, MaxMeanDelta: 0.40, MinTokenRatio: 0.5, MaxTokenRatio: 2.0},
+	"iqr-v4":  {MaxTokenDelta: 0.80, MaxMeanDelta: 0.30, MinTokenRatio: 0.6, MaxTokenRatio: 1.7},
+	"exl3-v3": {MaxTokenDelta: 0.90, MaxMeanDelta: 0.35, MinTokenRatio: 0.6, MaxTokenRatio: 1.8},
 }
 
 // bandOfClass returns the table's row for a quant class name.
@@ -67,7 +63,14 @@ func quantClass(quant string) (string, bool) {
 		return "iqr-v4", true
 	case q == "exl3-v3" || q == "exl3_v3":
 		return "exl3-v3", true
-	case strings.HasPrefix(q, "q") || strings.HasPrefix(q, "iq"):
+	// The GGUF family: the q-prefixed quants and the iq1–iq6
+	// spelling family (iq1_s, iq4_xs, iq6_k), plus the real iq8
+	// gguf spellings by name. Any other iq8 word — "iq8",
+	// "iq8_r" — is a typo, not a quant: it fails closed rather
+	// than landing in the loosest class.
+	case q == "iq8_0" || q == "iq8_1" || q == "iq8_s" || q == "iq8_i":
+		return "gguf", true
+	case strings.HasPrefix(q, "q"), strings.HasPrefix(q, "iq") && !strings.HasPrefix(q, "iq8"):
 		return "gguf", true
 	}
 	return "", false

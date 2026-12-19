@@ -59,14 +59,15 @@ type SchedulerConfig struct {
 }
 
 // Profiles is the catalog's word on what the true model answers
-// (#92): the reference capture per probe, and the band its quant
-// class pins. The catalog service (internal/catalog) implements
-// it; tests hand a fake.
+// (#92): the answer key per model, keyed by probe id, and the band
+// its quant class pins. The catalog service (internal/catalog)
+// implements it; tests hand a fake.
 type Profiles interface {
-	// Reference returns the answer key for one probe of the model.
-	// ok is false when the entry or the probe has none: that probe
-	// is judged structurally alone (#90's rule).
-	Reference(model, probe string) (protocol.ChallengeReference, bool)
+	// References returns the model's answer key, keyed by probe id.
+	// ok is false when the entry carries no spec: every probe of
+	// the set is judged structurally alone (#90's rule). The
+	// references are copies; the caller cannot reach the held view.
+	References(model string) (map[string]protocol.ChallengeReference, bool)
 
 	// Band returns the tolerance band for the model's quant class.
 	// ok is false when the quant is unmapped: a reference-bearing
@@ -179,6 +180,7 @@ func (s *Scheduler) tick() {
 			s.log.Info("challenge sets rotated", "models", n)
 		}
 	}
+	checked := make(map[string]bool) // the curation cross-check runs once per model per tick
 	for _, node := range s.hub.Nodes() {
 		if !node.Connected || node.State != protocol.NodeStateActive || node.Capacity == nil {
 			continue
@@ -189,7 +191,7 @@ func (s *Scheduler) tick() {
 				continue
 			}
 			seen[ms.ID] = true
-			s.dispatchIfDue(node.ID, ms.ID, now)
+			s.dispatchIfDue(node.ID, ms.ID, now, checked)
 		}
 	}
 }
@@ -199,11 +201,31 @@ func (s *Scheduler) tick() {
 // is still out, and the answer arrived within Interval. A node that
 // never answers — paused, wedged, hostile — hears the set again at
 // every tick; silence is the refusal, and the re-dispatch is the
-// scheduler's whole answer to it.
-func (s *Scheduler) dispatchIfDue(nodeID, model string, now time.Time) {
+// scheduler's whole answer to it. checked dedupes the tick's
+// curation cross-check to one warning per model.
+func (s *Scheduler) dispatchIfDue(nodeID, model string, now time.Time, checked map[string]bool) {
 	set, ok := s.cfg.Store.Current(model)
 	if !ok {
 		return // no set for the model: nothing to ask
+	}
+	// The answer key must name probes the set actually dispatches
+	// (#92): a reference keyed to a typo'd probe id would silently
+	// judge nothing, the one curation mistake that fails open. The
+	// warning repeats each tick until the founder fixes the id —
+	// loud by design, the catalog refusal's own posture.
+	if s.cfg.Profiles != nil && !checked[model] {
+		checked[model] = true
+		dispatched := make(map[string]bool, len(set.Probes))
+		for i := range set.Probes {
+			dispatched[set.Probes[i].ID] = true
+		}
+		refs, _ := s.cfg.Profiles.References(model)
+		for id := range refs {
+			if !dispatched[id] {
+				s.log.Warn("challenge reference names a probe the set does not dispatch",
+					"model", model, "probe", id)
+			}
+		}
 	}
 	s.mu.Lock()
 	v := s.state[verdictKey{nodeID, model}]
@@ -276,7 +298,15 @@ func (s *Scheduler) judge(set protocol.ChallengeDispatch, res *protocol.Challeng
 	for i := range res.Probes {
 		r := &res.Probes[i]
 		if !asked[r.Probe] || seen[r.Probe] {
-			return false, "result does not correlate with the dispatched set", r.Probe
+			// An id the set never dispatched is hostile free text —
+			// the hub validates only the set id and the model — so
+			// the refusal names the rule, never the bytes. (A
+			// duplicate of a dispatched id is a known word; it logs.)
+			probe := r.Probe
+			if !asked[probe] {
+				probe = ""
+			}
+			return false, "result does not correlate with the dispatched set", probe
 		}
 		seen[r.Probe] = true
 		if r.Error != "" {
@@ -293,9 +323,10 @@ func (s *Scheduler) judge(set protocol.ChallengeDispatch, res *protocol.Challeng
 		return true, "", ""
 	}
 	band, bandOK := s.cfg.Profiles.Band(res.Model)
+	refs, _ := s.cfg.Profiles.References(res.Model)
 	for i := range res.Probes {
 		r := &res.Probes[i]
-		ref, ok := s.cfg.Profiles.Reference(res.Model, r.Probe)
+		ref, ok := refs[r.Probe]
 		if !ok {
 			continue // no answer key: structural alone
 		}

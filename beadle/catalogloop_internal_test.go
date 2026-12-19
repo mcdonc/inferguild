@@ -68,29 +68,12 @@ func (c staticHubCatalog) Entries() []protocol.ModelEntry {
 	return out
 }
 
-// Rate answers the per-rung pricing seam (#92): the entry's
-// override for the rung, false when it carries none — the base
-// price serves that rung.
 func (c staticHubCatalog) Rate(model, rung string) (protocol.Price, bool) {
 	for i := range c.signed.Catalog.Models {
 		if c.signed.Catalog.Models[i].ID != model {
 			continue
 		}
-		e := c.signed.Catalog.Models[i]
-		if e.Rates == nil {
-			return protocol.Price{}, false
-		}
-		switch rung {
-		case protocol.AssuranceChallengeVerified:
-			if e.Rates.Challenge != nil {
-				return *e.Rates.Challenge, true
-			}
-		case protocol.AssuranceHashVerified:
-			if e.Rates.Hash != nil {
-				return *e.Rates.Hash, true
-			}
-		}
-		return protocol.Price{}, false
+		return c.signed.Catalog.Models[i].Rates.Override(rung)
 	}
 	return protocol.Price{}, false
 }

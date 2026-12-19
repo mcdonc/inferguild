@@ -199,23 +199,17 @@ func mulClamp(a, b int64) int64 {
 	return a * b
 }
 
-// cost prices a delivered pair at the model's price: prompt ×
+// costP prices a delivered pair at an explicit price: prompt ×
 // in-per-K + output × out-per-K, rounded up once over the sum —
 // a nonzero delivery at a nonzero price always costs at least
 // one grot, and one rounding over the whole job is the node's
 // defense: per-field rounding would let fragmentation inflate the
-// count. A zero price (a free model) or zero counts price at
+// count. A zero price (a free model) or zero counts prices at
 // zero. The in half prices the prompt, the out half the
 // completion — the manifest's halves, and the flag seam's single
-// rate lands in both, which is why the seam's old single-count
-// pins still hold.
-func (b *Billing) cost(model string, prompt, output int64) int64 {
-	return costP(b.price(model), prompt, output)
-}
-
-// costP is cost's body at an explicit price — the per-rung post
-// bills the price the served rung carries, not whatever the base
-// answers now.
+// rate lands in both. The caller names the price: the estimate
+// prices at worst (the per-rung overrides included, #92), the
+// post at the rung the dispatch judged.
 func costP(p protocol.Price, prompt, output int64) int64 {
 	g := mulClamp(prompt, p.InPer1k)
 	if o := mulClamp(output, p.OutPer1k); o > math.MaxInt64-g {

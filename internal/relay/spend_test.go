@@ -566,8 +566,8 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {
 			price: protocol.Price{InPer1k: 1, OutPer1k: 2},
-			rates: map[string]protocol.Price{
-				protocol.AssuranceChallengeVerified: {InPer1k: 3, OutPer1k: 6},
+			rates: &protocol.EntryRates{
+				Challenge: &protocol.Price{InPer1k: 3, OutPer1k: 6},
 			},
 		},
 	}}

@@ -257,14 +257,13 @@ func TestDispatchedSetVerifies(t *testing.T) {
 // fakeProfiles is the catalog's behavioral seam (#92): a fixed
 // answer key and one band for every model.
 type fakeProfiles struct {
-	refs    map[string]protocol.ChallengeReference // "model|probe" → the answer key
+	refs    map[string]protocol.ChallengeReference // probe id → the answer key
 	band    catalog.Band
 	hasBand bool
 }
 
-func (f *fakeProfiles) Reference(model, probe string) (protocol.ChallengeReference, bool) {
-	r, ok := f.refs[model+"|"+probe]
-	return r, ok
+func (f *fakeProfiles) References(model string) (map[string]protocol.ChallengeReference, bool) {
+	return f.refs, true
 }
 
 func (f *fakeProfiles) Band(string) (catalog.Band, bool) { return f.band, f.hasBand }
@@ -279,7 +278,7 @@ func TestReferencelessProbesJudgeStructurally(t *testing.T) {
 	// One reference, for the canary only: the logprob probe answers
 	// structurally, the canary behaviorally.
 	banded(sched, map[string]protocol.ChallengeReference{
-		"m-q4|p_canary": {Probe: "p_canary", Canary: "gamma"},
+		"p_canary": {Probe: "p_canary", Canary: "gamma"},
 	})
 	set, _ := sched.cfg.Store.Current("m-q4")
 	res := wholeResultFor(set)
@@ -297,7 +296,7 @@ func TestReferencelessProbesJudgeStructurally(t *testing.T) {
 func TestCanaryMismatchFailsTheSet(t *testing.T) {
 	_, sched, _ := newTestScheduler(t)
 	banded(sched, map[string]protocol.ChallengeReference{
-		"m-q4|p_canary": {Probe: "p_canary", Canary: "gamma"},
+		"p_canary": {Probe: "p_canary", Canary: "gamma"},
 	})
 	set, _ := sched.cfg.Store.Current("m-q4")
 	res := wholeResultFor(set)
@@ -315,7 +314,7 @@ func TestCanaryMismatchFailsTheSet(t *testing.T) {
 func TestLogprobProfileJudgedWithinBand(t *testing.T) {
 	_, sched, _ := newTestScheduler(t)
 	banded(sched, map[string]protocol.ChallengeReference{
-		"m-q4|p_profile": {Probe: "p_profile", Logprobs: []float64{-0.31, -0.08, -1.02}},
+		"p_profile": {Probe: "p_profile", Logprobs: []float64{-0.31, -0.08, -1.02}},
 	})
 	set, _ := sched.cfg.Store.Current("m-q4")
 	res := wholeResultFor(set)
@@ -346,7 +345,7 @@ func TestReferenceWithoutBandFailsClosed(t *testing.T) {
 	_, sched, _ := newTestScheduler(t)
 	sched.cfg.Profiles = &fakeProfiles{
 		refs: map[string]protocol.ChallengeReference{
-			"m-q4|p_canary": {Probe: "p_canary", Canary: "gamma"},
+			"p_canary": {Probe: "p_canary", Canary: "gamma"},
 		},
 		hasBand: false, // an unmapped quant
 	}
@@ -360,5 +359,29 @@ func TestReferenceWithoutBandFailsClosed(t *testing.T) {
 	sched.OnResult("n_a", res)
 	if sched.Passing("n_a", "m-q4") {
 		t.Error("an unjudgeable reference minted the rung")
+	}
+}
+
+func TestResultWithDuplicateProbeIDFails(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	set, _ := sched.cfg.Store.Current("m-q4")
+	res := wholeResultFor(set)
+	// Two answers for one probe, one probe of the set missing: the
+	// old answeredWhole passed exactly this shape.
+	res.Probes[1] = res.Probes[0]
+	sched.OnResult("n_a", res)
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("a result with a duplicated probe id passed")
+	}
+}
+
+func TestResultWithUnknownProbeIDFails(t *testing.T) {
+	_, sched, _ := newTestScheduler(t)
+	set, _ := sched.cfg.Store.Current("m-q4")
+	res := wholeResultFor(set)
+	res.Probes[0].Probe = "p_not_dispatched"
+	sched.OnResult("n_a", res)
+	if sched.Passing("n_a", "m-q4") {
+		t.Error("a result with an undispatched probe id passed")
 	}
 }

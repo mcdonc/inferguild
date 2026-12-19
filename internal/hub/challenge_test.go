@@ -103,3 +103,45 @@ func TestChallengeResultBadAddressing(t *testing.T) {
 		}
 	}
 }
+
+// TestDuplicateModelSlotRefused pins the wire rule the per-rung
+// pricing hangs on (#92's review): an advertisement naming one
+// model twice is a bad message. The relay routes to the first free
+// slot and bills the rung it judged there; a declared slot beside a
+// hash-verified twin would make that rung ambiguous.
+func TestDuplicateModelSlotRefused(t *testing.T) {
+	h, srv := startTestHub(t, nil)
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c)
+
+	dup := testCapacity(protocol.NodeStateActive)
+	dup.Engine.Mode = protocol.EngineModeAttached
+	dup.Models = []protocol.ModelSlot{
+		{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
+		{ID: "m-q4", Digest: "sha256:ok", Assurance: protocol.AssuranceHashVerified, SlotsFree: 1},
+	}
+	c.send(t, dup)
+	expectError(t, c, protocol.CodeBadMessage)
+
+	n, _ := nodeState(t, h, testNodeID)
+	if n.Capacity != nil {
+		t.Errorf("the duplicate-slot ad stored anyway: %+v", n.Capacity.Models)
+	}
+	if !n.Connected {
+		t.Error("the session died on a duplicate model slot")
+	}
+
+	// Two different models are the honest shape, and they store.
+	ok := testCapacity(protocol.NodeStateActive)
+	ok.Engine.Mode = protocol.EngineModeAttached
+	ok.Models = []protocol.ModelSlot{
+		{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
+		{ID: "m-q4x", Digest: "sha256:ok", Assurance: protocol.AssuranceHashVerified, SlotsFree: 1},
+	}
+	c.send(t, ok)
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return n.Capacity != nil && len(n.Capacity.Models) == 2
+	})
+}

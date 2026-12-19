@@ -22,11 +22,11 @@ import (
 type fakeEntry struct {
 	price    protocol.Price
 	ceiling  float64
-	floor    float64                   // the tier floor the admission gate reads (#62); meaningful only with hasFloor
-	hasFloor bool                      // false: the entry names no tier floor — the gate judges nothing
-	digest   string                    // the manifest digest the entry attests (#44); empty: no entry shape
-	buildMin int                       // the entry's engine_build_min (#46); 0: no floor
-	rates    map[string]protocol.Price // per-rung overrides (#92), keyed by rung word
+	floor    float64              // the tier floor the admission gate reads (#62); meaningful only with hasFloor
+	hasFloor bool                 // false: the entry names no tier floor — the gate judges nothing
+	digest   string               // the manifest digest the entry attests (#44); empty: no entry shape
+	buildMin int                  // the entry's engine_build_min (#46); 0: no floor
+	rates    *protocol.EntryRates // the per-rung overrides (#92); nil: base price everywhere
 }
 
 // fakeRates implements relay.Catalog: per-model manifest prices,
@@ -55,11 +55,10 @@ func (f *fakeRates) Rate(model, rung string) (protocol.Price, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e, ok := f.entries[model]
-	if !ok || e.rates == nil {
+	if !ok {
 		return protocol.Price{}, false
 	}
-	p, ok := e.rates[rung]
-	return p, ok
+	return e.rates.Override(rung)
 }
 
 // Advertised implements relay.Catalog's attestation half (#44): the

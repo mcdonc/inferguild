@@ -2,6 +2,7 @@ package challenge
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
@@ -22,24 +23,22 @@ import (
 // over the shorter of the two sequences.
 func judgeProbe(ref *protocol.ChallengeReference, band catalog.Band, res *protocol.ProbeResult) (bool, string) {
 	if ref.Canary != "" {
-		return judgeCanary(ref.Canary, band, res)
+		return judgeCanary(ref.Canary, res)
 	}
 	return judgeLogprobs(ref.Logprobs, band, res)
 }
 
-// judgeCanary compares a canary's completion with its reference:
-// byte-for-byte where the class demands exactness, normalized
-// otherwise. An empty capture fails either way — an engine that
-// answered nothing said nothing.
-func judgeCanary(want string, band catalog.Band, res *protocol.ProbeResult) (bool, string) {
+// judgeCanary compares a canary's completion with its reference,
+// normalized: trimmed, lowercased, whitespace runs collapsed. The
+// words are the evidence; the detokenizer's spacing is engine
+// noise on every class, and a byte-for-byte compare would refuse
+// honest hardware over a leading space. An empty capture fails —
+// an engine that answered nothing said nothing.
+func judgeCanary(want string, res *protocol.ProbeResult) (bool, string) {
 	if res.Text == "" {
 		return false, "empty canary text"
 	}
-	got := res.Text
-	if !band.CanaryExact {
-		got, want = normalize(got), normalize(want)
-	}
-	if got != want {
+	if normalize(res.Text) != normalize(want) {
 		return false, "canary text"
 	}
 	return true, ""
@@ -75,10 +74,21 @@ func judgeLogprobs(want []float64, band catalog.Band, res *protocol.ProbeResult)
 		if d < 0 {
 			d = -d
 		}
+		// NaN compares false against every bound, and an Inf delta
+		// would poison the mean — the capture's floats are
+		// engine-controlled bytes, judged arithmetically. (Go's JSON
+		// decoder refuses NaN literals and out-of-range exponents
+		// today; the guard is defense in depth, not a wire rule.)
+		if math.IsNaN(d) || math.IsInf(d, 0) {
+			return false, fmt.Sprintf("token %d drifted past the per-token band", i)
+		}
 		if d > band.MaxTokenDelta {
 			return false, fmt.Sprintf("token %d drifted %.2f past the per-token band", i, d)
 		}
 		sum += d
+	}
+	if math.IsNaN(sum) {
+		return false, "the capture's drift does not average"
 	}
 	if mean := sum / float64(n); mean > band.MaxMeanDelta {
 		return false, fmt.Sprintf("mean drift %.2f past the band", mean)
