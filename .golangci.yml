@@ -1,5 +1,6 @@
 # golangci-lint — the consolidation home for linting as code lands (#2+).
-# Enabled: duplicate-code detection and the file-length cap (#9).
+# Enabled: duplicate-code detection, the file-length cap (#9), and the
+# 80-column line-length gate (#98).
 #
 # Scope decision (issue #3): dupl and the gocyclo pre-commit hook run on
 # *runtime code only* — test files are excluded from both. Test
@@ -19,6 +20,7 @@ linters:
   default: none
   enable:
     - dupl
+    - lll
     - revive
 
   settings:
@@ -36,6 +38,14 @@ linters:
         - name: file-length-limit
           arguments:
             - max: 1000
+    lll:
+      # gofmt enforces no line length, so long lines slip through
+      # formatting; 80 keeps code readable in side-by-side diffs,
+      # terminals, and review panes (#98). Applies to tests too: a
+      # line is a line, wherever it lives. Lines that cannot wrap —
+      # long URLs, embedded one-line fixtures — split with string
+      # concatenation, which preserves the value exactly.
+      line-length: 80
 
   exclusions:
     rules:
@@ -43,5 +53,12 @@ linters:
       - path: _test\.go
         linters:
           - dupl
+      # Generated code: the sqlc hook regenerates this file on every
+      # commit, so a hand wrap would be reverted before it could
+      # stage. The generated layer is exempt from the line gate the
+      # way it is exempt from review.
+      - path: internal/ledger/queries/queries\.sql\.go
+        linters:
+          - lll
 
 # verified by the pre-commit hook on every commit, and by CI (devenv test)
