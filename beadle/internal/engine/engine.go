@@ -705,13 +705,16 @@ func (s *Supervisor) verifiedSlots(free, parallel int, ms []ModelSpec) []protoco
 // when the engine offers none. Spawn mode keeps the config fact:
 // the pinned bundle's build is never a runtime measurement.
 func (s *Supervisor) effectiveEngineVersion(ctx context.Context) string {
+	s.mu.Lock()
+	current := s.engineVersion
+	s.mu.Unlock()
 	if s.cfg.URL == "" {
-		return s.engineVersion
+		return current
 	}
 	if v, ok := s.probeEngineVersion(ctx); ok {
 		return v
 	}
-	return s.engineVersion
+	return current
 }
 
 // probeEngineVersion asks the attach engine what it is (#83): GET
