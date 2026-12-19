@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"regexp"
 	"time"
 )
 
@@ -206,6 +207,20 @@ func randomHex(n int, prefix string) (string, error) {
 		out = append(out, hexdigits[v>>4], hexdigits[v&0xf])
 	}
 	return string(out), nil
+}
+
+// linkCodeShape is the minted code's shape: four uppercase letters
+// (no I or O — they read as 1 and 0), a dash, four digits. It is
+// the confirm page's input gate too: a URL code outside the shape
+// was never minted, so the page refuses it instead of rendering a
+// form around whatever bytes arrived in the path.
+var linkCodeShape = regexp.MustCompile(`^[A-Z]{4}-[0-9]{4}$`)
+
+// ValidLinkCode says whether code carries the minted shape. It is
+// a syntax gate only: a shape-valid code can still be unknown or
+// expired, which LinkCheck answers.
+func ValidLinkCode(code string) bool {
+	return linkCodeShape.MatchString(code)
 }
 
 // newLinkCode mints a code in the doc's shape: four uppercase letters,

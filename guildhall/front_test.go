@@ -37,6 +37,13 @@ var linkMountPrefixCases = map[string]string{
 	"https://hall.example/guildhall/": "/guildhall",
 	"https://hall.example/h/g":        "/h/g",
 	"https://h/p?x=1":                 "/p",
+	// Not plain paths: ServeMux parses the patterns it gets, so a
+	// brace would panic the boot and a space is not a route — both
+	// mount nothing.
+	"https://host/link/{code}": "",
+	"https://host/a b":         "",
+	// Dot segments resolve, they never survive as dots.
+	"https://host/a/../b": "/b",
 }
 
 // TestLinkMountPrefix pins the derivation table above: the operator

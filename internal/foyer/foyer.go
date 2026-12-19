@@ -97,6 +97,13 @@ func (s *Surface) LinkPageHandler() http.Handler {
 			return
 		}
 		code := req.PathValue("code")
+		if !hub.ValidLinkCode(code) {
+			// A code outside the minted shape was never minted. The
+			// gate also keeps forged path bytes out of the form the
+			// page would otherwise build around them.
+			s.serveRefusal(w, http.StatusNotFound, unknownText)
+			return
+		}
 		switch err := s.Hub.LinkCheck(code); {
 		case err == nil:
 			s.servePage(
@@ -124,6 +131,10 @@ func (s *Surface) ApproveHandler() http.Handler {
 			return
 		}
 		code := req.PathValue("code")
+		if !hub.ValidLinkCode(code) {
+			s.serveRefusal(w, http.StatusNotFound, unknownText)
+			return
+		}
 		member := req.PostFormValue("member")
 		if member == "" {
 			s.servePage(w, http.StatusBadRequest, s.renderLinkForm(
@@ -173,7 +184,9 @@ func onlyGet(w http.ResponseWriter, req *http.Request) bool {
 // the request actually arrived on: the page mounts at the host root
 // and under a proxy prefix, and the action must carry whichever
 // prefix this render used, or the browser's POST misses the
-// guildhall through a prefix-keeping proxy.
+// guildhall through a prefix-keeping proxy. Both callers gate the
+// code through hub.ValidLinkCode first, so code carries no slash
+// and the LastIndex boundary is the minted code's own.
 func linkAction(reqPath, code string) string {
 	base := ""
 	if i := strings.LastIndex(reqPath, "/link/"); i > 0 {
@@ -187,50 +200,62 @@ func linkAction(reqPath, code string) string {
 // nodes hot and their queue depth. Nothing per-member, no prices —
 // the page is public, and the pulse is the guild advertising what
 // it serves right now. No catalog: the table is absent, the same
-// honest nothing /v1/models lists.
+// honest nothing /v1/models lists. The registry snapshot is read
+// once for the whole table — an unauthenticated page must not
+// deep-copy the registry once per model per request.
 func (s *Surface) pulse() []ModelPulse {
 	if s.Catalog == nil {
 		return nil
 	}
+	nodes := s.Hub.Nodes()
 	entries := s.Catalog.Entries()
 	out := make([]ModelPulse, 0, len(entries))
 	for _, e := range entries {
-		nodes, queue := s.hot(e.ID)
-		out = append(out, ModelPulse{ID: e.ID, Nodes: nodes, Queue: queue})
+		nodesHot, queue := hot(nodes, s.Catalog, e.ID)
+		out = append(out, ModelPulse{
+			ID: e.ID, Nodes: nodesHot, Queue: queue,
+		})
 	}
 	return out
 }
 
-// hot counts the nodes hot for one model — connected, active, and
-// advertising it under a digest the Book of Rates attests. It is
-// relay.hotNodes' twin by definition (the two displays must agree),
-// kept local so the foyer holds no relay dependency. pulse guards
-// the nil catalog, so this may assume one.
-func (s *Surface) hot(model string) (nodes, queue int) {
-	for _, n := range s.Hub.Nodes() {
+// hot counts the nodes hot for one model over one registry
+// snapshot — connected, active, and advertising it under a digest
+// the Book of Rates attests. It is relay.hotNodes' twin by
+// definition (the two displays must agree), kept local so the
+// foyer holds no relay dependency. pulse guards the nil catalog,
+// so this may assume one.
+func hot(
+	nodes []hub.Node,
+	cat *catalog.Service,
+	model string,
+) (nodesHot, queue int) {
+	for _, n := range nodes {
 		if !n.Connected || n.State != protocol.NodeStateActive ||
 			n.Capacity == nil {
 			continue
 		}
 		for _, ms := range n.Capacity.Models {
-			if ms.ID != model ||
-				!s.Catalog.Advertised(model, ms.Digest) {
+			if ms.ID != model || !cat.Advertised(model, ms.Digest) {
 				continue
 			}
-			nodes++
+			nodesHot++
 			queue += n.Capacity.Queue.Depth
 			break // one hot slot per node is all the label needs
 		}
 	}
-	return nodes, queue
+	return nodesHot, queue
 }
 
 // stampedOrigin is the origin the one-liner may carry: the link
-// base when it passes the same guard InstallerHandler applies to
-// beadle.sh, else a placeholder — shell-unsafe bytes never reach a
-// member's terminal from a guildhall page.
+// base when it is a web URL that passes the same guard
+// InstallerHandler applies to beadle.sh, else a placeholder —
+// shell-unsafe bytes and non-web schemes never reach a member's
+// terminal or href from a guildhall page.
 func (s *Surface) stampedOrigin() string {
-	if release.SafeOrigin(s.Origin) {
+	web := strings.HasPrefix(s.Origin, "http://") ||
+		strings.HasPrefix(s.Origin, "https://")
+	if web && release.SafeOrigin(s.Origin) {
 		return s.Origin
 	}
 	return "<your-guildhall-url>"
@@ -358,7 +383,7 @@ func (s *Surface) renderPointers(b *strings.Builder) {
 // — one honest sentence instead.
 func (s *Surface) renderPulse(b *strings.Builder) {
 	rows := s.pulse()
-	if rows == nil {
+	if len(rows) == 0 {
 		b.WriteString("<h2>what the guild serves</h2>\n<p>the " +
 			"guild serves nothing right now.</p>\n")
 		return

@@ -382,6 +382,54 @@ func TestFrontDoorDegradesHonestly(t *testing.T) {
 	}
 }
 
+// TestEmptyCatalogRendersTheSentence pins the honest nothing when
+// the Book of Rates is open but lists no models: a sentence, not a
+// header over an empty table.
+func TestEmptyCatalogRendersTheSentence(t *testing.T) {
+	f := &foyer.Surface{
+		Hub:     hub.New(hub.Config{}),
+		Catalog: emptyCatalog(t),
+		Name:    "hall",
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /{$}", f.FrontHandler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	_, body := get(t, srv.URL+"/")
+	if !strings.Contains(body, "serves nothing right now") {
+		t.Errorf("empty catalog: no honest sentence: %s", body)
+	}
+	if strings.Contains(body, "<table") {
+		t.Errorf("empty catalog still rendered a table: %s", body)
+	}
+}
+
+// emptyCatalog opens a Book of Rates that holds zero models — the
+// version gate accepts it, the served list is empty.
+func emptyCatalog(t *testing.T) *catalog.Service {
+	t.Helper()
+	doc := catalog.Document{Version: 1}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatalf("marshal catalog: %v", err)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "catalog.json")
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatalf("write catalog: %v", err)
+	}
+	keyPath := filepath.Join(dir, "key.pem")
+	if _, err := catalog.GenerateKey(keyPath); err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	s, err := catalog.Open(catalog.Config{Path: path, KeyPath: keyPath})
+	if err != nil {
+		t.Fatalf("open catalog: %v", err)
+	}
+	return s
+}
+
 // TestFrontDoorUnstampableOrigin pins the one-liner's stamp guard:
 // a shell-unsafe base never reaches the page — the same rule
 // InstallerHandler applies to the script itself.
@@ -468,6 +516,22 @@ func TestLinkPageConfirmAndRefusal(t *testing.T) {
 	}
 	if !strings.Contains(body, "unknown or was already used") {
 		t.Errorf("unknown-code refusal says the wrong thing: %s", body)
+	}
+
+	// A code outside the minted shape was never minted: the page
+	// refuses it without rendering a form around the forged bytes.
+	status, body = get(t, srv.URL+"/link/a%2Fb")
+	if status != http.StatusNotFound ||
+		strings.Contains(body, "<form") {
+		t.Errorf("forged code: %d, want the bare refusal", status)
+	}
+	status, body = postForm(
+		t, srv.URL+"/link/a%2Fb/approve", "text/html",
+		map[string][]string{"member": {"mallory"}},
+	)
+	if status != http.StatusNotFound ||
+		strings.Contains(body, "<form") {
+		t.Errorf("forged approve: %d, want the bare refusal", status)
 	}
 
 	code := openLink(t, srv.URL)

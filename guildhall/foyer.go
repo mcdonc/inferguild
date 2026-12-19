@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/foyer"
@@ -66,13 +67,23 @@ func mountFoyerSurface(
 		f.ApproveHandler())
 }
 
+// mountPrefixShape is what may be built into a ServeMux pattern:
+// a plain literal path. ServeMux parses the patterns it is given,
+// so a brace or a wildcard in the operator's own -link-base path
+// would panic the boot instead of mis-serving a page; anything
+// outside this set mounts nothing and says so.
+var mountPrefixShape = regexp.MustCompile(`^[A-Za-z0-9._~/-]+$`)
+
 // linkMountPrefix derives the reverse-proxy path prefix the public
 // pages mount under from the link base's own path: -link-base
 // https://host/guildhall mounts them at /guildhall/… as well, so a
-// prefix-keeping proxy needs no rewrite rules. Anything that is not
-// a clean URL path (a parse failure, dot segments) mounts nothing
-// and says so — a mis-derived prefix would strand the pages behind
-// routes that do not exist.
+// prefix-keeping proxy needs no rewrite rules. A base that is not
+// a URL, or whose path is not a plain path, mounts nothing and
+// says so — ServeMux would panic on a brace, and a mis-derived
+// prefix would strand the pages behind routes that do not exist.
+// Dot segments never survive as dots: Clean resolves them (and
+// ServeMux cleans a raw request path the same way, so a proxy
+// forwarding one literally still lands on the page).
 func linkMountPrefix(base string, log *slog.Logger) string {
 	u, err := url.Parse(base)
 	if err != nil {
@@ -85,21 +96,28 @@ func linkMountPrefix(base string, log *slog.Logger) string {
 	if prefix == "/" {
 		return ""
 	}
-	// Dot segments never reach here as dots: Clean resolves them
-	// (and ServeMux cleans a raw request path the same way, so a
-	// proxy forwarding one literally still lands on the page).
+	if !mountPrefixShape.MatchString(prefix) {
+		log.Warn("guildhall: the link base's path is not a plain "+
+			"path — the public pages mount at the host root only",
+			"base", base)
+		return ""
+	}
 	return prefix
 }
 
 // foyerNote is the boot line's public-front segment (#115): the
 // two pages and their mount shape. A prefix (the link base carried
-// a reverse-proxy path) is named, because that is the deployment
-// fact an operator checks a proxy config against.
+// a reverse-proxy path) is named with its forwarding requirement:
+// the account page, the installer, and the API stay mounted at the
+// root, so a prefix-keeping proxy must forward those paths too —
+// that is the deployment fact an operator checks a proxy config
+// against.
 func foyerNote(prefix string) string {
 	if prefix == "" {
 		return "; front door at GET / and link confirm at GET " +
 			"/link/<code> (public)"
 	}
 	return "; front door at GET " + prefix + "/ and link confirm at " +
-		"GET " + prefix + "/link/<code> (public, root too)"
+		"GET " + prefix + "/link/<code> (public, root too; the proxy " +
+		"must also forward /v1, /account, /beadle.sh)"
 }

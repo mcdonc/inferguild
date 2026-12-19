@@ -242,7 +242,8 @@ func main() {
 		"",
 		"base URL for link approvals (default: http://<addr>); what link.pending "+
 			"carries — a reverse-proxy path prefix here (https://host/guildhall) "+
-			"mounts the public pages under it too",
+			"mounts the public pages under it too; the proxy must still forward "+
+			"/v1, /account and /beadle.sh to the hall",
 	)
 	name := flag.String(
 		"guild-name",

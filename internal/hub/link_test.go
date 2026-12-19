@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -167,6 +168,45 @@ func TestLinkApproveIdempotentBeforeGrant(t *testing.T) {
 // TestLinkCodeExpiryRemints pins the TTL: an expired code cannot be
 // approved, and the next poll is answered with a fresh code on the
 // same connection.
+// TestLinkCheck pins the read-only standing check the confirm page
+// renders from (#115): nil on a live code, ErrUnknownLink for one
+// that never existed or was spent, ErrLinkExpired for one past its
+// TTL. ValidLinkCode's shape gate is pinned beside it: a forged
+// path code fails the syntax check without a hub lookup.
+func TestLinkCheck(t *testing.T) {
+	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.LinkCodeTTL = 10 * time.Millisecond
+	})
+
+	// Never minted.
+	if err := h.LinkCheck("NOPE-0000"); !errors.Is(
+		err, hub.ErrUnknownLink,
+	) {
+		t.Fatalf("never-minted code: %v; want ErrUnknownLink", err)
+	}
+
+	// A forged path code fails the shape gate without a lookup.
+	if hub.ValidLinkCode("a/b") || hub.ValidLinkCode("") ||
+		hub.ValidLinkCode("ABCD-123") {
+		t.Fatal("ValidLinkCode passed a code no mint would shape")
+	}
+
+	// Live.
+	c := dialNode(t, srv, true)
+	c.send(t, testLinkRequest())
+	p := c.recvFrame(t, 2*time.Second).(*protocol.LinkPending)
+	if err := h.LinkCheck(p.Code); err != nil {
+		t.Fatalf("live code: %v; want nil", err)
+	}
+
+	// Expired: the same code now answers ErrLinkExpired, the page's
+	// 410, without approving or re-minting anything.
+	time.Sleep(30 * time.Millisecond)
+	if err := h.LinkCheck(p.Code); !errors.Is(err, hub.ErrLinkExpired) {
+		t.Fatalf("expired code: %v; want ErrLinkExpired", err)
+	}
+}
+
 func TestLinkCodeExpiryRemints(t *testing.T) {
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.LinkCodeTTL = 10 * time.Millisecond
