@@ -252,12 +252,15 @@ func (r *Relay) authMember(w http.ResponseWriter, req *http.Request) (string, bo
 // job is one in-flight dispatch: the events the node streams for it,
 // the failure signal for the paths that cannot deliver an event
 // (node death, relay overflow), and the metering state the terminal
-// paths record (#33).
+// paths record (#33). rung is the slot's effective assurance rung
+// the dispatch judged (#84, the mint included) — the spend's
+// per-rung pricing input (#92).
 type job struct {
 	id       string
 	nodeID   string
 	member   string
 	model    string
+	rung     string
 	meter    *meter
 	ch       chan protocol.Message
 	dead     chan struct{} // closed by kill
@@ -273,9 +276,10 @@ func (j *job) kill(reason string) {
 }
 
 // register books a job before dispatch, so a node that answers
-// instantly finds its listener.
-func (r *Relay) register(id, nodeID, member, model string, m *meter) *job {
-	j := &job{id: id, nodeID: nodeID, member: member, model: model, meter: m,
+// instantly finds its listener. rung is the routed slot's effective
+// rung — the spend bills at that rung's rate (#92).
+func (r *Relay) register(id, nodeID, member, model, rung string, m *meter) *job {
+	j := &job{id: id, nodeID: nodeID, member: member, model: model, rung: rung, meter: m,
 		ch:   make(chan protocol.Message, eventBuffer),
 		dead: make(chan struct{})}
 	r.mu.Lock()
@@ -439,7 +443,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		r.dropPin(member, model, nodeID)
 	}
 	for attempt := 1; attempt <= r.cfg.MaxAttempts; attempt++ {
-		nodeID, ok := r.pickNode(member, model, excluded, assurFloor)
+		nodeID, rung, ok := r.pickNode(member, model, excluded, assurFloor)
 		if !ok {
 			if attempt == 1 {
 				// Nothing in the registry serves the model at all —
@@ -452,9 +456,9 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		}
 
 		jobID := r.nextID("j_")
-		j := r.register(jobID, nodeID, member, model, newMeter(r.cfg.Count, prompt, r.cfg.Now))
+		j := r.register(jobID, nodeID, member, model, rung, newMeter(r.cfg.Count, prompt, r.cfg.Now))
 		r.log.Info("chat job dispatched",
-			"job", jobID, "node", nodeID, "model", model, "member", member)
+			"job", jobID, "node", nodeID, "model", model, "member", member, "assurance", rung)
 		err := r.hub.Send(nodeID, &protocol.JobStart{
 			Envelope: protocol.Envelope{
 				V: protocol.Version, Type: protocol.TypeJobStart,

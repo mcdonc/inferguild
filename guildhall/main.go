@@ -291,7 +291,7 @@ func runServer(cfg serverCfg) int {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return 1
 	}
-	sched := challengeSchedulerOf(chal, cfg, log)
+	sched := challengeSchedulerOf(chal, challengeProfilesOf(cat), cfg, log)
 	base := linkBaseURL(cfg.addr, cfg.linkBase, cfg.tlsCert != "")
 	h := hub.New(hub.Config{Store: store, LinkBaseURL: base, Log: log, Catalog: catalogOf(cat), OnChallenge: challengeCallbackOf(sched)})
 	sched.Attach(h)

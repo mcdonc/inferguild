@@ -44,17 +44,31 @@ func openChallenges(cfg serverCfg, log *slog.Logger) (*challenge.Store, error) {
 }
 
 // challengeSchedulerOf builds the scheduler (#90) over an opened
-// store, nil when there is none — a guildhall without a probe file
-// wires no callback and no mint, and the relay keeps the pre-#90
-// shape.
-func challengeSchedulerOf(st *challenge.Store, cfg serverCfg, log *slog.Logger) *challenge.Scheduler {
+// store and the catalog's behavioral seam (#92), nil when there is
+// no store — a guildhall without a probe file wires no callback and
+// no mint, and the relay keeps the pre-#90 shape. A catalog without
+// answer keys judges structure alone: Profiles reads the private
+// view, and every reference the founder records sharpens the
+// verdict without a restart.
+func challengeSchedulerOf(st *challenge.Store, profiles challenge.Profiles, cfg serverCfg, log *slog.Logger) *challenge.Scheduler {
 	if st == nil {
 		return nil
 	}
 	return challenge.New(challenge.SchedulerConfig{
-		Store: st, Interval: cfg.challengeInterval, RotateEvery: cfg.challengeRotate,
+		Store: st, Profiles: profiles, Interval: cfg.challengeInterval, RotateEvery: cfg.challengeRotate,
 		Log: log,
 	})
+}
+
+// challengeProfilesOf wraps a *catalog.Service as the scheduler's
+// Profiles seam (#92) without the nil-interface trap (catalogOf's
+// shape): no catalog, no answer key — every probe judges
+// structurally alone.
+func challengeProfilesOf(cat *catalog.Service) challenge.Profiles {
+	if cat == nil {
+		return nil
+	}
+	return cat
 }
 
 // challengeCallbackOf wraps a *challenge.Scheduler as the hub's

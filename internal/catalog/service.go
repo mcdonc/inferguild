@@ -45,15 +45,24 @@ type Config struct {
 // publishable body), the relay reads Pricing (the billing seam's
 // manifest half), and Run watches the file so an edit reaches
 // connected nodes without a guildhall restart.
+//
+// The service holds two views of the document. The private view is
+// the founder's file, #92's answer key included. The published view
+// strips the challenge references — a node holding the answers
+// could special-case the probes, so the answer key never ships —
+// and that stripped body is what Sign covers, what Snapshot hands
+// the hub, and what Entries serves. Rates publish with the entry:
+// pricing is the public contract; references are not.
 type Service struct {
 	path     string
 	key      ed25519.PrivateKey
 	log      *slog.Logger
 	interval time.Duration
 
-	mu    sync.RWMutex // guards cur and stamp; Snapshot/Pricing read under RLock
-	cur   Signed
-	stamp stamp // the loaded file's stat, to notice edits
+	mu    sync.RWMutex          // guards cur, priv, and stamp; the seams read under RLock
+	cur   Signed                // the published view: references stripped, this body is signed
+	priv  []protocol.ModelEntry // the private view: the founder's entries, answer key included
+	stamp stamp                 // the loaded file's stat, to notice edits
 
 	onChangeMu sync.Mutex
 	onChange   []func()
@@ -109,6 +118,7 @@ func Open(cfg Config) (*Service, error) {
 		log:      cfg.Log,
 		interval: cfg.WatchInterval,
 		cur:      signed,
+		priv:     d.Models,
 		stamp:    stamp{mtime: st.ModTime(), size: st.Size()},
 	}, nil
 }
@@ -226,6 +236,80 @@ func (s *Service) Floor(model string) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// Rate answers the relay's per-rung pricing seam (#92): the entry's
+// override for the assurance rung — challenge-verified's or hash-
+// verified's rate when the founder set one. ok is false when the
+// catalog has no entry for the model, or no override for the rung:
+// the base Price serves that rung, and the caller falls back to it.
+// Read from the published view — rates are the public contract.
+func (s *Service) Rate(model, rung string) (protocol.Price, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.cur.Catalog.Models {
+		if s.cur.Catalog.Models[i].ID != model {
+			continue
+		}
+		e := &s.cur.Catalog.Models[i]
+		if e.Rates == nil {
+			return protocol.Price{}, false
+		}
+		switch rung {
+		case protocol.AssuranceChallengeVerified:
+			if e.Rates.Challenge != nil {
+				return *e.Rates.Challenge, true
+			}
+		case protocol.AssuranceHashVerified:
+			if e.Rates.Hash != nil {
+				return *e.Rates.Hash, true
+			}
+		}
+		return protocol.Price{}, false
+	}
+	return protocol.Price{}, false
+}
+
+// Reference answers the scheduler's behavioral seam (#92): the
+// answer key for one probe of one model — the canary's expected
+// text, or the logprob profile's expected values. Read from the
+// private view: the published catalog never carries the answers.
+// ok is false when the entry or the probe has no reference, and
+// the probe is judged structurally alone (#90's rule).
+func (s *Service) Reference(model, probe string) (protocol.ChallengeReference, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.priv {
+		if s.priv[i].ID != model {
+			continue
+		}
+		if s.priv[i].Challenge == nil {
+			return protocol.ChallengeReference{}, false
+		}
+		for j := range s.priv[i].Challenge.References {
+			if s.priv[i].Challenge.References[j].Probe == probe {
+				return s.priv[i].Challenge.References[j], true
+			}
+		}
+		return protocol.ChallengeReference{}, false
+	}
+	return protocol.ChallengeReference{}, false
+}
+
+// Band answers the scheduler's tolerance seam (#92): the band the
+// model's quant class pins (BandOf). ok is false when the catalog
+// has no entry for the model or its quant is unmapped — no band,
+// no behavioral verdict, and a reference the scheduler cannot
+// judge fails closed.
+func (s *Service) Band(model string) (Band, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.priv {
+		if s.priv[i].ID == model {
+			return BandOf(s.priv[i].Quant)
+		}
+	}
+	return Band{}, false
 }
 
 // ManifestDigest is the digest a verified beadle advertises for a
@@ -352,8 +436,12 @@ func (s *Service) Reload() (bool, error) {
 	if d.Version == s.cur.Version {
 		if s.sameBytes(d) {
 			// Same content at the same version: nothing to publish.
-			// The stamp still moves, so Run does not re-read the
-			// same bytes every tick.
+			// The private view still refreshes — a references-only edit
+			// changes no published byte (#92's answer key is not part
+			// of the signed body), so the founder bumps no version for
+			// it. The stamp moves either way, so Run does not re-read
+			// the same bytes every tick.
+			s.priv = d.Models
 			s.stamp = stamp{mtime: st.ModTime(), size: st.Size()}
 			s.mu.Unlock()
 			return false, nil
@@ -371,6 +459,7 @@ func (s *Service) Reload() (bool, error) {
 		return false, fmt.Errorf("catalog: %s: %w", s.path, err)
 	}
 	s.cur = signed
+	s.priv = d.Models
 	s.stamp = stamp{mtime: st.ModTime(), size: st.Size()}
 	s.mu.Unlock()
 
@@ -380,9 +469,11 @@ func (s *Service) Reload() (bool, error) {
 
 // sameBytes reports whether d's canonical form is the same bytes
 // the current snapshot signed — the honest "no change" check,
-// measured in the signature's own domain.
+// measured in the signature's own domain: the publishable view, so
+// a references-only edit (#92) compares equal and refreshes the
+// private view without a version bump.
 func (s *Service) sameBytes(d Document) bool {
-	b, err := canonical(d.Version, protocol.Catalog{Models: d.Models})
+	b, err := canonical(d.Version, protocol.Catalog{Models: publishable(d.Models)})
 	if err != nil {
 		return false
 	}

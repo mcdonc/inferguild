@@ -27,6 +27,12 @@ type Catalog interface {
 	// model.
 	Pricing(model string) (price protocol.Price, tokSCeiling float64, ok bool)
 
+	// Rate returns the model's per-rung pricing override (#92): the
+	// rate an assurance rung bills at when the founder set one.
+	// ok is false when the entry carries no override for the rung —
+	// the base Pricing serves that rung, and the caller falls back.
+	Rate(model, rung string) (price protocol.Price, ok bool)
+
 	// Advertised answers the attestation gate (#44, §3): is this
 	// advertised digest the signed manifest's for that model? An
 	// unknown digest names bytes the guild never signed — the slot
@@ -123,6 +129,46 @@ func (b *Billing) price(model string) protocol.Price {
 	return protocol.Price{InPer1k: r, OutPer1k: r}
 }
 
+// priceFor is the model's price at one assurance rung (#92): the
+// entry's per-rung override when it carries one, the base price
+// otherwise — declared's rate is the base, and a rung without an
+// override is priced like declared by construction. rung is the
+// effective rung the dispatch judged (the mint included); any
+// unknown word reads as declared here.
+func (b *Billing) priceFor(model, rung string) protocol.Price {
+	if b.Catalog != nil {
+		if p, ok := b.Catalog.Rate(model, rung); ok {
+			return p
+		}
+	}
+	return b.price(model)
+}
+
+// worst is the priciest the model can bill, per half (#92's floor
+// gate input): the maximum of the base price and every per-rung
+// override the entry carries, taken independently per half. The
+// pre-flight estimate prices at this — the gate's number is a
+// worst case, and a rung-rate job that dips below the floor is
+// caught here, not forgiven.
+func (b *Billing) worst(model string) protocol.Price {
+	p := b.price(model)
+	if b.Catalog == nil {
+		return p
+	}
+	out := p
+	for _, rung := range []string{protocol.AssuranceChallengeVerified, protocol.AssuranceHashVerified} {
+		if r, ok := b.Catalog.Rate(model, rung); ok {
+			if r.InPer1k > out.InPer1k {
+				out.InPer1k = r.InPer1k
+			}
+			if r.OutPer1k > out.OutPer1k {
+				out.OutPer1k = r.OutPer1k
+			}
+		}
+	}
+	return out
+}
+
 // ceiling is the model's plausibility ceiling: the manifest
 // entry's tier band when the catalog lists the model, the flag
 // seam otherwise.
@@ -164,7 +210,13 @@ func mulClamp(a, b int64) int64 {
 // rate lands in both, which is why the seam's old single-count
 // pins still hold.
 func (b *Billing) cost(model string, prompt, output int64) int64 {
-	p := b.price(model)
+	return costP(b.price(model), prompt, output)
+}
+
+// costP is cost's body at an explicit price — the per-rung post
+// bills the price the served rung carries, not whatever the base
+// answers now.
+func costP(p protocol.Price, prompt, output int64) int64 {
 	g := mulClamp(prompt, p.InPer1k)
 	if o := mulClamp(output, p.OutPer1k); o > math.MaxInt64-g {
 		g = math.MaxInt64
@@ -193,7 +245,7 @@ func (b *Billing) estimate(model string, req protocol.ChatRequest) int64 {
 	if req.MaxTokens != nil && *req.MaxTokens > 0 {
 		cap = int64(*req.MaxTokens)
 	}
-	return b.cost(model, 0, cap)
+	return costP(b.worst(model), 0, cap)
 }
 
 // preflight is #34's gate, run before dispatch: price the worst
@@ -307,7 +359,7 @@ func (r *Relay) postSpend(j *job, prompt, output int64, voided bool) {
 	if r.led == nil || r.cfg.Billing == nil {
 		return
 	}
-	groats := r.cfg.Billing.cost(j.model, prompt, output)
+	groats := costP(r.cfg.Billing.priceFor(j.model, j.rung), prompt, output)
 	if groats == 0 {
 		return
 	}

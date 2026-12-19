@@ -551,3 +551,71 @@ func TestFloorBoundaryEqualityPasses(t *testing.T) {
 		t.Fatal("node never saw the job.start")
 	}
 }
+
+// TestSpendPricesAtTheServedRung pins #92's per-rung pricing end to
+// end: a slot routed through the challenge mint bills at the
+// challenge override, the same request on an override-less rung
+// bills at the base price, and both entries post as one double
+// entry each.
+func TestSpendPricesAtTheServedRung(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-q4": {
+			price: protocol.Price{InPer1k: 1, OutPer1k: 2},
+			rates: map[string]protocol.Price{
+				protocol.AssuranceChallengeVerified: {InPer1k: 3, OutPer1k: 6},
+			},
+		},
+	}}
+	verdicts := &fakeVerdicts{pass: true}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.AssuranceFloor = protocol.AssuranceChallengeVerified
+		cfg.Challenges = verdicts
+		cfg.Billing = &relay.Billing{Catalog: cat, FloorDefault: -100, MaxTokens: 2048}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	advertiseRung(t, h, n, protocol.NodeStateActive, protocol.AssuranceDeclared, "")
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+
+	// The mint routes the declared slot at the challenge rung; the
+	// spend bills the override.
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("minted dispatch: status %d, want 200", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain: %v", err)
+	}
+	job := <-jobs
+	row := waitMetered(t, led, job.Job)
+	es := waitEntries(t, led, 1)
+	wantChallenge := (row.Prompt*3 + row.Output*6 + 999) / 1000
+	if es[0].Groats != wantChallenge {
+		t.Fatalf("minted spend = %d groats, want %d at the challenge override", es[0].Groats, wantChallenge)
+	}
+
+	// The override drops off the Book of Rates; the same request
+	// bills the base price.
+	cat.set("m-q4", fakeEntry{price: protocol.Price{InPer1k: 1, OutPer1k: 2}})
+	resp = postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("base dispatch: status %d, want 200", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain: %v", err)
+	}
+	job = <-jobs
+	row = waitMetered(t, led, job.Job)
+	es = waitEntries(t, led, 2)
+	wantBase := (row.Prompt*1 + row.Output*2 + 999) / 1000
+	if es[1].Groats != wantBase {
+		t.Fatalf("base spend = %d groats, want %d", es[1].Groats, wantBase)
+	}
+}
