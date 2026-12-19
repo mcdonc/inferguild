@@ -380,6 +380,7 @@ owns:
 {
   "identity": "attached engine",
   "url": "http://127.0.0.1:8000",
+  "parallel": 4,
   "models": [
     {"id": "qwen3-32b"}
   ]
@@ -399,10 +400,32 @@ The flags:
   `radiance 1.4`. Labels are printable ASCII. The default is an
   existing config's identity, or `attached engine`.
 
+`parallel` is the engine's concurrency (issue #82). The probe reads
+`/slots` when the engine offers one, as llama-server does. Engines
+without that endpoint (vLLM) advertise the configured `parallel`
+instead. The value is optional. The default is one slot. A
+command-mode config must not set it: there each child sizes itself
+with its model's own `parallel`. A model-level `parallel` in an
+attach config is the pre-#82 shape and is refused: move the value
+to the config's top level, beside `url`.
+
+Slots are engine-level concurrency, never per-model. Every model one
+engine serves advertises the same count, whatever the source of the
+number.
+
+A swap-on-demand engine (Radiance) serves a fleet behind one port.
+A model it has not loaded yet is still advertiseable. The first
+request pays the model's load time. In practice that request is the
+beadle's own benchmark: the node reaches `active` only after a
+benchmark passes. The load therefore lands on the beadle, not on a
+guild job.
+
 Local-first holds in both modes. The member's own use goes straight
 to their engine at localhost and never passes the guildhall. The
-contention probe measures through the engine, so pause works the
-same way against any server.
+manual pause stops and restarts guild serving against any server.
+The automatic contention pause is narrower. It reads `/slots` to
+pick a measurement slot. An engine without that endpoint has no
+automatic pause. The manual pause covers those engines.
 
 The trust gate is the same verify-before-load rule (#43). Until the
 assurance ladder lands (#79), an attached model has no local

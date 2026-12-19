@@ -366,10 +366,22 @@ tar -xzf "$tmp/$BEADLE_FILE" -C "$tmp"
 # installer shares with the member's own edits).
 ENGINE_JSON="$INSTALL_ROOT$STATE_DIR/engine.json"
 EXISTING_IDENTITY=""
+EXISTING_PARALLEL=""
 if [ -f "$ENGINE_JSON" ]; then
 	MODELS_BLOCK=$(sed -n '/^  "models": \[$/,/^\  \]$/p' "$ENGINE_JSON") || MODELS_BLOCK=""
 	[ -n "$MODELS_BLOCK" ] || die "$ENGINE_JSON exists but does not match the installer's shape — its models belong in a two-line 'models: [ ... ]' block; restore that shape and re-run"
 	EXISTING_IDENTITY=$(awk -F'"' '/^  "identity": "/ {print $4; exit}' "$ENGINE_JSON")
+	# A top-level parallel (#82) is the member's concurrency fact, in
+	# the same class as the identity: the rewritten config keeps it
+	# instead of silently dropping it. Read only from the head of the
+	# file, above the models block — a model-level parallel is the old
+	# shape, refused below, never mistaken for this one.
+	EXISTING_PARALLEL=$(sed -n '1,/^  "models": \[/p' "$ENGINE_JSON" \
+		| grep -Eo '"parallel"[[:space:]]*:[[:space:]]*[0-9]+' \
+		| grep -Eo '[0-9]+$') || EXISTING_PARALLEL=""
+	case $EXISTING_PARALLEL in
+	*[!0-9]*) die "$ENGINE_JSON's parallel is not a number — fix it and re-run" ;;
+	esac
 else
 	MODELS_BLOCK='  "models": [
   ]'
@@ -433,6 +445,9 @@ if [ "$ENGINE_MODE" = attach ]; then
 		*'"path"'* | *'"port"'* | *'"source"'*)
 			die "$ENGINE_JSON's models name local paths or ports — that is guild-built mode's shape; attach mode wants your engine's model ids"
 			;;
+		*'"parallel"'*)
+			die "$ENGINE_JSON's models carry a parallel — attach slots are the engine's (#82): move parallel to the config's top level, beside url"
+			;;
 		esac
 		;;
 	esac
@@ -487,6 +502,9 @@ if [ "$ENGINE_MODE" = attach ]; then
 		echo '{'
 		echo '  "identity": "'"$RESOLVED_IDENTITY"'",'
 		echo '  "url": "'"$ENGINE_URL"'",'
+		if [ -n "$EXISTING_PARALLEL" ]; then
+			echo '  "parallel": '"$EXISTING_PARALLEL"','
+		fi
 		printf '%s\n' "$MODELS_BLOCK"
 		echo '}'
 	} >"$tmp/engine.json"

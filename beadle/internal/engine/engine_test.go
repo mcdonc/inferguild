@@ -265,11 +265,12 @@ func TestSlowEngineBenchmarkedNotBroken(t *testing.T) {
 	stop()
 }
 
-// TestSlotsFallbackToConfiguredParallel pins the fallback: an
-// engine without /slots (older builds, or a stub) is healthy, and
-// slots_free reads the configured Parallel — honest for a node with
-// no jobs yet.
-func TestSlotsFallbackToConfiguredParallel(t *testing.T) {
+// TestAttachSlotsConfiguredConcurrency pins the general slots_free
+// answer for attached nodes (#82): an engine without /slots (vLLM
+// has no such endpoint) is healthy, and slots_free reads the
+// engine-level Parallel — the slots belong to the engine, not to a
+// model process. A missing Parallel reads as one slot, never zero.
+func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 	e, _ := startMock(t, nil)
 	noSlots := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/slots") {
@@ -280,16 +281,68 @@ func TestSlotsFallbackToConfiguredParallel(t *testing.T) {
 	}))
 	t.Cleanup(noSlots.Close)
 
-	s := engine.New(urlConfig(noSlots.URL))
+	t.Run("configured engine concurrency", func(t *testing.T) {
+		cfg := urlConfig(noSlots.URL)
+		cfg.Parallel = 4 // the engine's; the model's own Parallel is not a slot count
+		s := engine.New(cfg)
+		stop := runSupervisor(t, s)
+		defer stop()
+		poll(t, "active without /slots", 2*time.Second, func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
+		c := s.Capacity()
+		if len(c.Models) != 1 || c.Models[0].SlotsFree != 4 {
+			t.Errorf("models = %+v, want %s with 4 slots (the engine-level fallback)", c.Models, testModel)
+		}
+	})
+	t.Run("default is one slot", func(t *testing.T) {
+		s := engine.New(urlConfig(noSlots.URL))
+		stop := runSupervisor(t, s)
+		defer stop()
+		poll(t, "active without /slots", 2*time.Second, func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
+		c := s.Capacity()
+		if len(c.Models) != 1 || c.Models[0].SlotsFree != 1 {
+			t.Errorf("models = %+v, want %s with 1 slot (no concurrency configured)", c.Models, testModel)
+		}
+	})
+}
+
+// TestParkedModelAdvertisesAfterSwapIn pins the swap-on-demand
+// ruling (#82): a configured-but-parked model is advertiseable. The
+// engine here speaks no /slots (vLLM's shape), so the supervisor
+// has no per-model loaded evidence to demand — it advertises the
+// configured engine concurrency, and the first request pays the
+// model load. In practice that request is the beadle's own
+// benchmark: the gate that must pass before active.
+func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
+	e, _ := startMock(t, nil)
+	var swapIn sync.Once
+	parked := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/slots") {
+			http.NotFound(w, r) // vLLM's shape: no slot reporting at all
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/v1/chat/completions") {
+			swapIn.Do(func() { time.Sleep(300 * time.Millisecond) }) // the model loads on first use
+		}
+		e.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(parked.Close)
+
+	cfg := urlConfig(parked.URL)
+	cfg.Parallel = 3 // the engine's concurrency, configured
+	s := engine.New(cfg)
 	stop := runSupervisor(t, s)
-	poll(t, "active without /slots", 2*time.Second, func() bool {
+	defer stop()
+	poll(t, "active with the parked model swapped in", 5*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	c := s.Capacity()
-	if len(c.Models) != 1 || c.Models[0].SlotsFree != 2 {
-		t.Errorf("models = %+v, want %s with 2 slots (the configured fallback)", c.Models, testModel)
+	if len(c.Models) != 1 || c.Models[0].ID != testModel || c.Models[0].SlotsFree != 3 {
+		t.Errorf("models = %+v, want %s advertised with 3 slots (parked is advertiseable; the fallback is the engine's)", c.Models, testModel)
 	}
-	stop()
 }
 
 // TestConfigErrors pins fail-fast: a config that can never succeed

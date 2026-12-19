@@ -352,8 +352,9 @@ func TestInstallerAttachKeepsExistingModels(t *testing.T) {
 	existing := `{
   "identity": "vllm 0.8.1",
   "url": "http://127.0.0.1:8000",
+  "parallel": 4,
   "models": [
-    {"id": "qwen3-32b", "parallel": 4}
+    {"id": "qwen3-32b", "args": ["--max-model-len", "32768"]}
   ]
 }
 `
@@ -379,11 +380,52 @@ func TestInstallerAttachKeepsExistingModels(t *testing.T) {
 	if cfg.Identity != "vllm 0.8.1" {
 		t.Errorf("identity = %q, want the existing config's kept", cfg.Identity)
 	}
+	if !strings.Contains(string(raw), `"parallel": 4,`) {
+		t.Errorf("the member's top-level parallel was dropped (#82):\n%s", raw)
+	}
 	if len(cfg.Models) != 1 {
 		t.Errorf("models = %v, want the existing config's kept", cfg.Models)
 	}
-	if !strings.Contains(string(raw), `"parallel": 4`) {
+	if !strings.Contains(string(raw), `"args": ["--max-model-len", "32768"]`) {
 		t.Errorf("kept model lost its extra fields:\n%s", raw)
+	}
+}
+
+// TestInstallerAttachRefusesModelParallel pins the kept-block gate
+// for #82: a model-level parallel in an attach config is the old
+// shape. The slots are the engine's now; the number moves to the
+// config's top level, and the installer says so instead of writing
+// a config the daemon refuses at boot.
+func TestInstallerAttachRefusesModelParallel(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "var", "lib", "inferguild")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := `{
+  "identity": "attached engine",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "qwen3-32b", "parallel": 4}
+  ]
+}
+`
+	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes", "--engine-url", "http://127.0.0.1:8001")
+	if code == 0 {
+		t.Fatalf("an install over a model-level parallel succeeded:\n%s", out)
+	}
+	if !strings.Contains(out, "top level") {
+		t.Errorf("refusal does not name the fix:\n%s", out)
 	}
 }
 
