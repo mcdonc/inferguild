@@ -170,7 +170,7 @@ func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
 func TestLoadEngineConfig(t *testing.T) {
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "engine.json")
-	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081","models":[{"id":"m","parallel":2,"source":"m.gguf"}]}`
+	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081","parallel":2,"models":[{"id":"m","source":"m.gguf"}]}`
 	if err := os.WriteFile(valid, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -178,8 +178,8 @@ func TestLoadEngineConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid file: %v", err)
 	}
-	if cfg.Identity != "mock-engine b0" || cfg.URL != "http://127.0.0.1:8081" ||
-		len(cfg.Models) != 1 || cfg.Models[0].ID != "m" || cfg.Models[0].Parallel != 2 {
+	if cfg.Identity != "mock-engine b0" || cfg.URL != "http://127.0.0.1:8081" || cfg.Parallel != 2 ||
+		len(cfg.Models) != 1 || cfg.Models[0].ID != "m" {
 		t.Errorf("loaded %+v, want the fixture's values", cfg)
 	}
 
@@ -217,6 +217,7 @@ func TestLoadEngineConfig(t *testing.T) {
 		"no models":               `{"identity":"x","url":"http://x"}`,
 		"not an object":           ` ["x"]`,
 		"negative parallel":       `{"identity":"x","url":"http://x","parallel":-1,"models":[{"id":"m"}]}`,
+		"attach, model parallel":  `{"identity":"x","url":"http://x","models":[{"id":"m","parallel":2}]}`,
 		"spawn mode, parallel":    `{"identity":"x","command":["bin"],"parallel":4,"models":[{"id":"m","path":"m.gguf","port":8093}]}`,
 		"spawn mode, source stub": `{"identity":"x","command":["bin"],"models":[{"id":"m","path":"m.gguf","port":8093,"parallel":2,"source":"m.gguf"}]}`,
 		"spawn mode, neither":     `{"identity":"x","command":["bin"],"models":[{"id":"m","port":8093}]}`,

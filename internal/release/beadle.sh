@@ -433,6 +433,9 @@ if [ "$ENGINE_MODE" = attach ]; then
 		*'"path"'* | *'"port"'* | *'"source"'*)
 			die "$ENGINE_JSON's models name local paths or ports — that is guild-built mode's shape; attach mode wants your engine's model ids"
 			;;
+		*'"parallel"'*)
+			die "$ENGINE_JSON's models carry a parallel — attach slots are the engine's (#82): move parallel to the config's top level, beside url"
+			;;
 		esac
 		;;
 	esac

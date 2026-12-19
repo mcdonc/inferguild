@@ -103,9 +103,10 @@ type Verifier interface {
 // "Who decides what loads"). Config is where the model is allowed
 // to live — not what loads: the verifier's manifest names the exact
 // artifact, and the child loads the verified shard beside Path,
-// never Path blind (#43). In URL mode only ID and Parallel are
-// used; Path, Port, and Args belong to spawn mode, where one child
-// process serves exactly this model.
+// never Path blind (#43). In URL mode only ID is used: the slots
+// are the engine's, so the concurrency is Config.Parallel, never
+// the model's (#82). Path, Port, and Args belong to spawn mode,
+// where one child process serves exactly this model.
 type ModelSpec struct {
 	ID       string   `json:"id"`       // capacity models[].id
 	Path     string   `json:"path"`     // spawn mode: anchors the weights dir; the verified shard beside it is what -m loads
@@ -148,7 +149,12 @@ type Config struct {
 	// engine's slots belong to the engine, not to a model process.
 	// Zero or absent reads as one slot, never zero. Spawn mode leaves
 	// it unset: there each child sizes itself with its model's
-	// Parallel, and its /slots is per process.
+	// Parallel, and its /slots is per process. A library caller that
+	// sets it in spawn mode gets silence, on purpose: deriveEndpoints
+	// takes the fallback from each model there, and validate cannot
+	// refuse the combination because setDefaults has already coerced
+	// the field by the time it runs. The file layer (main's
+	// checkModes) is where the refusal lives.
 	Parallel int
 
 	// Command is the engine binary and its leading arguments —
@@ -564,11 +570,10 @@ func (s *Supervisor) deriveEndpoints() []endpoint {
 // probe is the shallow half of health, every HealthInterval: GET
 // /health and GET /slots per endpoint (an engine that speaks no
 // /slots falls back to its configured concurrency, #82). A failed
-// probe drops that
-// endpoint's models from the advertisement and invalidates the
-// benchmark — the rate measured an engine that is now gone. A
-// recovered probe re-runs the deep check before the node may
-// return to active: the re-benchmark trigger below.
+// probe drops the endpoint's models from the advertisement and
+// invalidates the benchmark — the rate measured an engine that is
+// now gone. A recovered probe re-runs the deep check before the
+// node may return to active: the re-benchmark trigger below.
 func (s *Supervisor) probe(ctx context.Context) {
 	if s.probesSuppressed() {
 		return

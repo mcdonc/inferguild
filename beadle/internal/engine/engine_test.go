@@ -311,13 +311,19 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 
 // TestParkedModelAdvertisesAfterSwapIn pins the swap-on-demand
 // ruling (#82): a configured-but-parked model is advertiseable. The
-// supervisor asks for no per-model loaded evidence; the first
-// request pays the model load, and in practice that request is the
-// beadle's own benchmark — the gate that must pass before active.
+// engine here speaks no /slots (vLLM's shape), so the supervisor
+// has no per-model loaded evidence to demand — it advertises the
+// configured engine concurrency, and the first request pays the
+// model load. In practice that request is the beadle's own
+// benchmark: the gate that must pass before active.
 func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	e, _ := startMock(t, nil)
 	var swapIn sync.Once
 	parked := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/slots") {
+			http.NotFound(w, r) // vLLM's shape: no slot reporting at all
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/v1/chat/completions") {
 			swapIn.Do(func() { time.Sleep(300 * time.Millisecond) }) // the model loads on first use
 		}
@@ -325,15 +331,17 @@ func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	}))
 	t.Cleanup(parked.Close)
 
-	s := engine.New(urlConfig(parked.URL))
+	cfg := urlConfig(parked.URL)
+	cfg.Parallel = 3 // the engine's concurrency, configured
+	s := engine.New(cfg)
 	stop := runSupervisor(t, s)
 	defer stop()
 	poll(t, "active with the parked model swapped in", 5*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	c := s.Capacity()
-	if len(c.Models) != 1 || c.Models[0].ID != testModel || c.Models[0].SlotsFree != 2 {
-		t.Errorf("models = %+v, want %s advertised (parked is advertiseable)", c.Models, testModel)
+	if len(c.Models) != 1 || c.Models[0].ID != testModel || c.Models[0].SlotsFree != 3 {
+		t.Errorf("models = %+v, want %s advertised with 3 slots (parked is advertiseable; the fallback is the engine's)", c.Models, testModel)
 	}
 }
 

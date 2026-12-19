@@ -77,7 +77,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	if err := ident.Save(canaryNodeID, canaryToken); err != nil {
 		t.Fatalf("store identity: %v", err)
 	}
-	engineCfg := fmt.Sprintf(`{"identity":%q,"url":"http://127.0.0.1:8099","models":[{"id":%q,"parallel":2}]}`,
+	engineCfg := fmt.Sprintf(`{"identity":%q,"url":"http://127.0.0.1:8099","parallel":2,"models":[{"id":%q}]}`,
 		canaryIdentity, canaryModel)
 	if err := os.WriteFile(filepath.Join(stateDir, "engine.json"), []byte(engineCfg), 0o600); err != nil {
 		t.Fatalf("write engine config: %v", err)
