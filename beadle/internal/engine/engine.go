@@ -490,7 +490,7 @@ type Supervisor struct {
 	// itself, probeEpoch above, is mu-held: Pause, Resume, and the
 	// reload-attempt boundaries bump it from the effects goroutine.)
 	probeMu    sync.Mutex
-	ttft       map[string]*ttft
+	ttft       map[ttftKey]*ttft
 	probeIdx   int
 	recoverRun int
 	probeSeen  int
@@ -534,7 +534,7 @@ func New(cfg Config) *Supervisor {
 		changes: make(chan struct{}, 1),
 
 		childrenWanted: true,
-		ttft:           map[string]*ttft{},
+		ttft:           map[ttftKey]*ttft{},
 
 		identityFamily: family,
 		identityMode:   mode,
