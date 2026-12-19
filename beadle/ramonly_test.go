@@ -22,16 +22,18 @@ import (
 // contentPackages are the beadle packages whose inputs or outputs
 // carry member traffic: dial (the guildhall frames), engine (the
 // engine request/response streams and the spawned child's argv),
-// jobs (job.start bodies and stream.* events). No code path in
-// these packages may reach disk. The beadle's other packages touch
-// disk by design — main reads config, creds stores the granted
-// token — and that is the whole sanctioned on-disk set: config, the
-// token, engines, and models. The canary test walks that set; this
-// one guards the code that must never add to it.
+// jobs (job.start bodies and stream.* events), challenge
+// (challenge.dispatch prompts and challenge.result captures, #91).
+// No code path in these packages may reach disk. The beadle's other
+// packages touch disk by design — main reads config, creds stores
+// the granted token — and that is the whole sanctioned on-disk set:
+// config, the token, engines, and models. The canary test walks
+// that set; this one guards the code that must never add to it.
 var contentPackages = []string{
 	"internal/dial",
 	"internal/engine",
 	"internal/jobs",
+	"internal/challenge",
 }
 
 // bannedIdentifiers is the ban list, one place for all of it: every

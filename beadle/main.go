@@ -36,7 +36,10 @@
 // serves guild-routed traffic from an unverified local file. The
 // advertisement is the honest §3 frame: GPU label from the engine's
 // own device report or a light OS probe, measured bench, loaded
-// models, live queue depth.
+// models, live queue depth. The challenge runner (#91, §9) answers
+// the guildhall's signed probe sets — logprob captures and canary
+// completions through the engine's OpenAI surface — over the same
+// dispatch path, gated on the same pause authority.
 //
 // The RAM-only discipline (#23) makes the privacy claim structural:
 // content-handling packages carry no file-writing code (a test scans
@@ -64,6 +67,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mcdonc/inferguild/beadle/internal/challenge"
 	"github.com/mcdonc/inferguild/beadle/internal/creds"
 	"github.com/mcdonc/inferguild/beadle/internal/ctl"
 	"github.com/mcdonc/inferguild/beadle/internal/dial"
@@ -72,6 +76,7 @@ import (
 	"github.com/mcdonc/inferguild/beadle/internal/jobs"
 	"github.com/mcdonc/inferguild/beadle/internal/pause"
 	"github.com/mcdonc/inferguild/beadle/internal/verify"
+	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -181,6 +186,19 @@ func runDaemon() int {
 	// queue.depth is the session's live job count, stamped per
 	// frame where the count lives (dial.session).
 	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: log})
+	// The challenge runner (#91, §9): the guildhall's signed probe
+	// sets — logprob captures and canary completions — answered
+	// through the engine's OpenAI surface, over the same model→URL
+	// resolver the job path uses. Dispatch signatures verify under
+	// the same pinned key the catalogs verify under; the verdict is
+	// the guildhall's to mint, never this side's to claim.
+	challenger := challenge.New(challenge.Config{
+		Resolve: sup.EngineURL,
+		Verify: func(d *protocol.ChallengeDispatch) error {
+			return catalog.VerifyChallenge(d, store.PublicKey())
+		},
+		Log: log,
+	})
 	cfg := dial.Config{
 		URL:         *guildhallURL,
 		NodeID:      *nodeID,
@@ -189,6 +207,7 @@ func runDaemon() int {
 		Daemon:      daemonReport(engCfg.Identity),
 		Capacity:    sup.Capacity,
 		Jobs:        runner.Run,
+		Challenges:  challenger.Run,
 		// The catalog gate (#43): every catalog.update is signature-
 		// checked against the pinned guild key, then every model's
 		// shards re-verified (cached) — the store's moves drive the

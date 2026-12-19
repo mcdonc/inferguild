@@ -659,6 +659,12 @@ func (s *Store) Verified(model string) (digest, artifact, assurance string, ok b
 	return v.digest, v.artifact, v.assurance, ok
 }
 
+// PublicKey returns the pinned guild key's public half — the key
+// catalogs verify under. The challenge runner verifies dispatch
+// signatures against the same key (#91): one trust root covers
+// both artifacts a beadle acts on.
+func (s *Store) PublicKey() ed25519.PublicKey { return s.pub }
+
 // Generation is the current verification generation: the wait
 // token for Wait. A generation passes when a catalog pass moves the
 // verified set.

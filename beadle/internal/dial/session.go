@@ -384,6 +384,8 @@ func (s *session) handle(msg protocol.Message) {
 		s.startJob(m)
 	case *protocol.JobCancel:
 		s.cancelJob(m.Job)
+	case *protocol.ChallengeDispatch:
+		s.challenge(m)
 	case *protocol.CatalogUpdate:
 		s.catalog(m)
 	case *protocol.LinkPending:
@@ -448,6 +450,56 @@ func (s *session) linkGranted(m *protocol.LinkGranted) {
 	s.linked = true
 	s.d.log.Info("node linked; reconnecting to authenticate", "node_id", m.NodeID)
 	s.cancel()
+}
+
+// challenge runs one challenge.dispatch (#91, §9): the handler runs
+// on its own goroutine, claims the pause gate a job claims, and its
+// one emitted frame — challenge.result — is stamped and sent by the
+// session. A beadle that is draining, or paused (issue #22, the
+// local-first rule: challenge load is guild load), or racing a
+// pause flip skips the set: nothing is emitted, and the guildhall's
+// scheduler re-dispatches into a window where the node can answer.
+// No runner wired reads the same way, minus the gate.
+func (s *session) challenge(d *protocol.ChallengeDispatch) {
+	if s.d.cfg.Challenges == nil {
+		s.d.log.Debug("challenge dispatch ignored; no runner wired",
+			"challenge", d.Challenge, "model", d.Model)
+		return
+	}
+	s.jobsMu.Lock()
+	reason := s.challengeRefused()
+	if reason == "" && !s.d.gate.claim() {
+		reason = "paused" // the flip landed between Paused() and here (issue #22's gate)
+	}
+	s.jobsMu.Unlock()
+	if reason != "" {
+		s.d.log.Info("challenge skipped", "challenge", d.Challenge, "model", d.Model, "reason", reason)
+		return
+	}
+	cctx, cancel := context.WithCancel(s.ctx)
+	go func() {
+		defer cancel()
+		defer s.d.gate.release()
+		s.d.cfg.Challenges(cctx, d, func(m protocol.Message) {
+			if err := s.sendStamped(m); err != nil {
+				s.d.log.Debug("challenge result send failed",
+					"challenge", d.Challenge, "err", err)
+			}
+		})
+	}()
+}
+
+// challengeRefused is why a challenge.dispatch cannot run here —
+// the same reasons a job.start is refused (issue #22, §1.5).
+// Empty means run it.
+func (s *session) challengeRefused() string {
+	if s.draining.Load() {
+		return "draining"
+	}
+	if s.d.cfg.Paused != nil && s.d.cfg.Paused() {
+		return "paused"
+	}
+	return ""
 }
 
 // startJob runs one job on its own goroutine (§5): the handler gets
@@ -544,11 +596,11 @@ func (s *session) cancelJob(jobID string) {
 	}
 }
 
-// sendStamped stamps one emitted job frame with its envelope (mid,
+// sendStamped stamps one emitted frame with its envelope (mid,
 // ts — the session's, per sender) and sends it. The handler builds
 // the message and its fields; only the envelope is the session's to
 // fill (the advertise pattern). The type switch is the whole set a
-// Jobs handler may emit.
+// Jobs or Challenges handler may emit.
 func (s *session) sendStamped(m protocol.Message) error {
 	env := protocol.Envelope{
 		V:   protocol.Version,
@@ -568,8 +620,11 @@ func (s *session) sendStamped(m protocol.Message) error {
 	case *protocol.JobReject:
 		env.Type = protocol.TypeJobReject
 		v.Envelope = env
+	case *protocol.ChallengeResult:
+		env.Type = protocol.TypeChallengeResult
+		v.Envelope = env
 	default:
-		return fmt.Errorf("dial: job handler emitted %T; want stream.* or job.reject", m)
+		return fmt.Errorf("dial: handler emitted %T; want stream.*, job.reject, or challenge.result", m)
 	}
 	return s.send(m)
 }

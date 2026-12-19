@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -11,21 +12,23 @@ import (
 // model.load and model.unload read as message types; they arrive here
 // as *Unknown and are ignored, which is exactly the rule.
 const (
-	TypeHello         = "hello"
-	TypeWelcome       = "welcome"
-	TypeLinkRequest   = "link.request"
-	TypeLinkPending   = "link.pending"
-	TypeLinkPoll      = "link.poll"
-	TypeLinkGranted   = "link.granted"
-	TypeCapacity      = "capacity"
-	TypeCatalogUpdate = "catalog.update"
-	TypeJobStart      = "job.start"
-	TypeJobReject     = "job.reject"
-	TypeJobCancel     = "job.cancel"
-	TypeStreamDelta   = "stream.delta"
-	TypeStreamDone    = "stream.done"
-	TypeStreamError   = "stream.error"
-	TypeError         = "error"
+	TypeHello             = "hello"
+	TypeWelcome           = "welcome"
+	TypeLinkRequest       = "link.request"
+	TypeLinkPending       = "link.pending"
+	TypeLinkPoll          = "link.poll"
+	TypeLinkGranted       = "link.granted"
+	TypeCapacity          = "capacity"
+	TypeCatalogUpdate     = "catalog.update"
+	TypeJobStart          = "job.start"
+	TypeJobReject         = "job.reject"
+	TypeJobCancel         = "job.cancel"
+	TypeChallengeDispatch = "challenge.dispatch"
+	TypeChallengeResult   = "challenge.result"
+	TypeStreamDelta       = "stream.delta"
+	TypeStreamDone        = "stream.done"
+	TypeStreamError       = "stream.error"
+	TypeError             = "error"
 )
 
 // Node states (PROTOCOL.md §3, capacity.state). Local-first is a
@@ -104,6 +107,27 @@ func AssuranceRank(assurance string) int {
 	}
 	return -1
 }
+
+// Challenge probe kinds (§9). A logprob probe asks the engine for a
+// completion with its per-token logprobs — the OpenAI surface's
+// `logprobs` field, which vLLM and llama.cpp both serve. A canary
+// probe asks for a plain completion and captures only the text.
+const (
+	ChallengeLogprob = "logprob"
+	ChallengeCanary  = "canary"
+)
+
+// Challenge set caps (§9). They bound one set's worst-case result
+// frame under MaxFrameBytes — the hub's read limit — so the beadle
+// can always answer within one frame, and they bound one set's
+// engine load: a challenge set is a handful of fixed prompts, not a
+// workload. A dispatch past a cap is a bad set: the guildhall never
+// signs one, and the beadle refuses one.
+const (
+	MaxChallengeProbes      = 8
+	MaxChallengeTokens      = 64
+	MaxChallengeTopLogprobs = 5
+)
 
 // MaxFrameBytes is the hub's default read limit (1 MiB) — an
 // implementation default, not a wire law PROTOCOL.md states: the
@@ -594,6 +618,156 @@ type JobCancel struct {
 	Job string `json:"job"`
 }
 
+// ChallengeDispatch is the guildhall's behavioral probe set for one
+// advertised model (§9, #91): the logprob captures and canary
+// completions the ladder's challenge rung is built from. Challenge
+// is the set's rotation identity; the guildhall accepts results for
+// the set it currently has out, so a replayed answer lands nowhere.
+// Signature is the guild key's signature over the set's canonical
+// form — catalog.update's trust root and shape, and the beadle
+// refuses an unsigned or foreign-signed set the way it refuses an
+// unsigned catalog.
+type ChallengeDispatch struct {
+	Envelope
+	Challenge string           `json:"challenge"`
+	Model     string           `json:"model"`
+	Signature string           `json:"signature"`
+	Probes    []ChallengeProbe `json:"probes"`
+}
+
+// ChallengeProbe is one fixed request in a challenge set. The probe
+// body is OpenAI-shaped on purpose: messages are what a client would
+// send, and the engine mapping is the job path's own. MaxTokens
+// bounds the generation; Temperature pins the sampling (challenge
+// sets pin 0, where generation is most deterministic). A logprob
+// probe names TopLogprobs — the alternatives captured per token; a
+// canary probe leaves it absent.
+type ChallengeProbe struct {
+	ID          string        `json:"id"`
+	Kind        string        `json:"kind"` // ChallengeLogprob | ChallengeCanary
+	Messages    []ChatMessage `json:"messages"`
+	MaxTokens   int           `json:"max_tokens"`
+	Temperature *float64      `json:"temperature,omitempty"`
+	TopLogprobs int           `json:"top_logprobs,omitempty"`
+}
+
+// ChallengeResult is the beadle's capture for one challenge set
+// (§9), one frame per dispatch: per probe, either the logprob
+// capture (each generated token with its logprob and the requested
+// alternatives) or the canary text, plus the honest failure where a
+// probe could not run. The guildhall verifies against the catalog's
+// reference profiles and per-quant tolerance bands (#92) and mints
+// the verdict; the capture itself claims nothing.
+type ChallengeResult struct {
+	Envelope
+	Challenge string        `json:"challenge"`
+	Model     string        `json:"model"`
+	Probes    []ProbeResult `json:"probes"`
+}
+
+// ProbeResult is one probe's outcome. Error non-empty means the
+// probe failed honestly (the engine refused or died mid-probe); the
+// other fields carry what came back when it did not. FinishReason
+// and UsageReport are the completion's own, the same shapes §5's
+// stream events use; Text is the canary's completion; Logprobs is
+// the capture, in generation order.
+type ProbeResult struct {
+	Probe        string         `json:"probe"`
+	FinishReason string         `json:"finish_reason,omitempty"`
+	Text         string         `json:"text,omitempty"`
+	Logprobs     []TokenLogprob `json:"logprobs,omitempty"`
+	UsageReport  UsageReport    `json:"usage_report"`
+	Error        string         `json:"error,omitempty"`
+}
+
+// TokenLogprob is one generated token of a logprob capture: the
+// token text, its logprob, and the top alternatives the probe asked
+// for — the profile the guildhall compares against the catalog's
+// reference (within the per-quant tolerance bands, #92).
+type TokenLogprob struct {
+	Token   string       `json:"token"`
+	Logprob float64      `json:"logprob"`
+	Top     []TopLogprob `json:"top,omitempty"`
+}
+
+// TopLogprob is one alternative in a token's top-logprobs list.
+type TopLogprob struct {
+	Token   string  `json:"token"`
+	Logprob float64 `json:"logprob"`
+}
+
+// ValidateChallenge checks a dispatch's shape at the wire: the set
+// and model are named, the probes fit §9's caps, each names a known
+// kind with at least one message and a sane sampling request, and a
+// logprob probe asks for alternatives inside the cap. Both ends run
+// it — the guildhall before it signs, the beadle on arrival — so a
+// set past the caps is refused before it costs a generation.
+func ValidateChallenge(d *ChallengeDispatch) error {
+	if d.Challenge == "" {
+		return fmt.Errorf("challenge: empty set id")
+	}
+	if d.Model == "" {
+		return fmt.Errorf("challenge %s: empty model", d.Challenge)
+	}
+	if len(d.Probes) == 0 {
+		return fmt.Errorf("challenge %s: no probes — a set with nothing to answer verifies nothing", d.Challenge)
+	}
+	if len(d.Probes) > MaxChallengeProbes {
+		return fmt.Errorf("challenge %s: %d probes — the cap is %d, and a set past it cannot answer inside one frame", d.Challenge, len(d.Probes), MaxChallengeProbes)
+	}
+	ids := make(map[string]bool, len(d.Probes))
+	for i := range d.Probes {
+		if err := validateChallengeProbe(d.Challenge, i, &d.Probes[i], ids); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateChallengeProbe checks one probe of a set: a unique id, a
+// known kind, a prompt to send, and sampling inside the caps — the
+// per-kind rules live at the end, where the kinds differ.
+func validateChallengeProbe(challenge string, i int, p *ChallengeProbe, ids map[string]bool) error {
+	if p.ID == "" {
+		return fmt.Errorf("challenge %s: probe %d has an empty id", challenge, i)
+	}
+	if ids[p.ID] {
+		return fmt.Errorf("challenge %s: probe %q appears twice — result correlation reads the ids", challenge, p.ID)
+	}
+	ids[p.ID] = true
+	switch p.Kind {
+	case ChallengeLogprob, ChallengeCanary:
+	default:
+		return fmt.Errorf("challenge %s: probe %q is %q — the kinds are logprob and canary", challenge, p.ID, p.Kind)
+	}
+	if len(p.Messages) == 0 {
+		return fmt.Errorf("challenge %s: probe %q has no messages — a probe with no prompt generates nothing", challenge, p.ID)
+	}
+	if p.MaxTokens < 1 || p.MaxTokens > MaxChallengeTokens {
+		return fmt.Errorf("challenge %s: probe %q asks for %d tokens — the cap is %d", challenge, p.ID, p.MaxTokens, MaxChallengeTokens)
+	}
+	if p.Temperature != nil && (*p.Temperature < 0 || *p.Temperature > 2) {
+		return fmt.Errorf("challenge %s: probe %q pins temperature %v — outside OpenAI's range", challenge, p.ID, *p.Temperature)
+	}
+	return validateProbeKind(challenge, p)
+}
+
+// validateProbeKind holds the one rule the kinds disagree on: a
+// logprob probe names its alternatives, a canary carries none.
+func validateProbeKind(challenge string, p *ChallengeProbe) error {
+	switch p.Kind {
+	case ChallengeLogprob:
+		if p.TopLogprobs < 1 || p.TopLogprobs > MaxChallengeTopLogprobs {
+			return fmt.Errorf("challenge %s: probe %q asks for %d alternatives — the cap is %d", challenge, p.ID, p.TopLogprobs, MaxChallengeTopLogprobs)
+		}
+	case ChallengeCanary:
+		if p.TopLogprobs != 0 {
+			return fmt.Errorf("challenge %s: probe %q is a canary and carries top_logprobs — a canary captures text, not logprobs", challenge, p.ID)
+		}
+	}
+	return nil
+}
+
 // StreamDelta is one normalized output event (§5) — the beadle does
 // not relay SSE bytes. Exactly one of Text, Reasoning, ToolCall is
 // set per the doc's examples; the fields coexist so a future delta
@@ -645,19 +819,21 @@ type Error struct {
 // Decode registry. Every v1 type is here; unregistered names decode
 // to Unknown and are ignored (forward compatibility).
 var messageTypes = map[string]func() Message{
-	TypeHello:         func() Message { return &Hello{} },
-	TypeWelcome:       func() Message { return &Welcome{} },
-	TypeLinkRequest:   func() Message { return &LinkRequest{} },
-	TypeLinkPending:   func() Message { return &LinkPending{} },
-	TypeLinkPoll:      func() Message { return &LinkPoll{} },
-	TypeLinkGranted:   func() Message { return &LinkGranted{} },
-	TypeCapacity:      func() Message { return &Capacity{} },
-	TypeCatalogUpdate: func() Message { return &CatalogUpdate{} },
-	TypeJobStart:      func() Message { return &JobStart{} },
-	TypeJobReject:     func() Message { return &JobReject{} },
-	TypeJobCancel:     func() Message { return &JobCancel{} },
-	TypeStreamDelta:   func() Message { return &StreamDelta{} },
-	TypeStreamDone:    func() Message { return &StreamDone{} },
-	TypeStreamError:   func() Message { return &StreamError{} },
-	TypeError:         func() Message { return &Error{} },
+	TypeHello:             func() Message { return &Hello{} },
+	TypeWelcome:           func() Message { return &Welcome{} },
+	TypeLinkRequest:       func() Message { return &LinkRequest{} },
+	TypeLinkPending:       func() Message { return &LinkPending{} },
+	TypeLinkPoll:          func() Message { return &LinkPoll{} },
+	TypeLinkGranted:       func() Message { return &LinkGranted{} },
+	TypeCapacity:          func() Message { return &Capacity{} },
+	TypeCatalogUpdate:     func() Message { return &CatalogUpdate{} },
+	TypeJobStart:          func() Message { return &JobStart{} },
+	TypeJobReject:         func() Message { return &JobReject{} },
+	TypeJobCancel:         func() Message { return &JobCancel{} },
+	TypeChallengeDispatch: func() Message { return &ChallengeDispatch{} },
+	TypeChallengeResult:   func() Message { return &ChallengeResult{} },
+	TypeStreamDelta:       func() Message { return &StreamDelta{} },
+	TypeStreamDone:        func() Message { return &StreamDone{} },
+	TypeStreamError:       func() Message { return &StreamError{} },
+	TypeError:             func() Message { return &Error{} },
 }

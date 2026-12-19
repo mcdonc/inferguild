@@ -159,7 +159,8 @@ func (e *Engine) Stats() Stats {
 //	GET  /slots                [{"id":0,"is_processing":false},…]
 //	GET  /version              {"version":"…"} — the self-report #83 probes; Config.Version "" removes the route
 //	GET  /v1/models            the OpenAI model list
-//	POST /v1/chat/completions  an OpenAI completion, stream and whole
+//	POST /v1/chat/completions  an OpenAI completion, stream and whole,
+//	                           with logprobs when asked (#91)
 func (e *Engine) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", e.handleHealth)
@@ -256,15 +257,18 @@ func (e *Engine) handleModels(w http.ResponseWriter, _ *http.Request) {
 }
 
 // chatRequest is the request half the mock reads: which model, the
-// prompt, the cap, and the wire mode. Every other field of an OpenAI
-// body (temperature, stop, tools, …) is ignored — the mock
-// generates the same tokens regardless, which is the contract the
-// benchmark needs.
+// prompt, the cap, the wire mode, and the logprobs ask the capture
+// paths make (#91). Every other field of an OpenAI body
+// (temperature, stop, tools, …) is ignored — the mock generates the
+// same tokens regardless, which is the contract the benchmark
+// needs.
 type chatRequest struct {
-	Model     string        `json:"model"`
-	Messages  []chatMessage `json:"messages"`
-	MaxTokens int           `json:"max_tokens"`
-	Stream    bool          `json:"stream"`
+	Model       string        `json:"model"`
+	Messages    []chatMessage `json:"messages"`
+	MaxTokens   int           `json:"max_tokens"`
+	Stream      bool          `json:"stream"`
+	Logprobs    bool          `json:"logprobs"`
+	TopLogprobs int           `json:"top_logprobs"`
 }
 
 // chatMessage is one entry of the request's message list. Content is
@@ -335,6 +339,58 @@ type completionChoice struct {
 	Index        int              `json:"index"`
 	Message      assistantMessage `json:"message"`
 	FinishReason string           `json:"finish_reason"`
+	Logprobs     *choiceLogprobs  `json:"logprobs,omitempty"`
+}
+
+// choiceLogprobs is the OpenAI logprobs object of one choice —
+// served whole-completion only, the shape the challenge runner
+// reads (#91). Streaming challenges are not a thing: a capture is
+// one body.
+type choiceLogprobs struct {
+	Content []contentToken `json:"content"`
+}
+
+// contentToken is one generated token's entry: the token text, its
+// logprob, and the alternatives the request's top_logprobs asked
+// for. The values are a fixed series (see tokenLogprob), so a test
+// can assert exact captures and a changed engine answers a changed
+// profile — the property the challenge rung verifies.
+type contentToken struct {
+	Token       string     `json:"token"`
+	Logprob     float64    `json:"logprob"`
+	TopLogprobs []altToken `json:"top_logprobs,omitempty"`
+}
+
+// altToken is one alternative in an entry's top_logprobs list.
+type altToken struct {
+	Token   string  `json:"token"`
+	Logprob float64 `json:"logprob"`
+}
+
+// tokenLogprob is the mock's deterministic capture series: token i
+// scores -0.1*(1 + i mod 7), cycling through seven values. The
+// alternatives trail their token by half a nat each — ordered, so
+// a capture reads as a real engine's.
+func tokenLogprob(i int) float64 { return -0.1 * float64(1+i%7) }
+
+// buildLogprobs assembles the capture for a completion of n tokens
+// with the request's top_logprobs count.
+func buildLogprobs(n, topK int) *choiceLogprobs {
+	if n <= 0 {
+		n = 1
+	}
+	content := make([]contentToken, n)
+	for i := range content {
+		t := contentToken{Token: fmt.Sprintf("tok%d", i), Logprob: tokenLogprob(i)}
+		for j := 0; j < topK; j++ {
+			t.TopLogprobs = append(t.TopLogprobs, altToken{
+				Token:   fmt.Sprintf("alt%d", j),
+				Logprob: tokenLogprob(i) - 0.5*float64(j+1),
+			})
+		}
+		content[i] = t
+	}
+	return &choiceLogprobs{Content: content}
 }
 
 type assistantMessage struct {
@@ -355,21 +411,27 @@ type usage struct {
 // supervisor's benchmark uses this mode on purpose: the response
 // arrives complete, usage.completion_tokens gives the exact count,
 // and the caller's stopwatch gives the rate — no SSE parsing, no
-// chunk-counting approximation.
+// chunk-counting approximation. The challenge runner reads it too
+// (#91): a request that asked for logprobs gets the capture on
+// every choice.
 func (e *Engine) writeCompletion(w http.ResponseWriter, req chatRequest, tokens int) {
 	if delay := time.Duration(e.tokenDelay.Load()); delay > 0 {
 		time.Sleep(delay * time.Duration(tokens))
+	}
+	choice := completionChoice{
+		Message:      assistantMessage{Role: "assistant", Content: e.content(tokens)},
+		FinishReason: "stop",
+	}
+	if req.Logprobs {
+		choice.Logprobs = buildLogprobs(tokens, req.TopLogprobs)
 	}
 	writeJSON(w, http.StatusOK, completionBody{
 		ID:      "chatcmpl-" + req.Model,
 		Object:  "chat.completion",
 		Created: time.Now().Unix(),
 		Model:   req.Model,
-		Choices: []completionChoice{{
-			Message:      assistantMessage{Role: "assistant", Content: e.content(tokens)},
-			FinishReason: "stop",
-		}},
-		Usage: usage{PromptTokens: promptTokens(req), CompletionTokens: tokens},
+		Choices: []completionChoice{choice},
+		Usage:   usage{PromptTokens: promptTokens(req), CompletionTokens: tokens},
 	})
 }
 

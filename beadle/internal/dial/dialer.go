@@ -114,7 +114,20 @@ type Config struct {
 	// catalog is refused by absence, and no model may verify — the
 	// fail-closed shape (nothing loaded from an unverifiable
 	// catalog, ever).
-	Catalog          func(version int, cat protocol.Catalog, signature string) error
+	Catalog func(version int, cat protocol.Catalog, signature string) error
+
+	// Challenges answers one challenge.dispatch (#91, §9): the
+	// guildhall's behavioral probe set for one model — logprob
+	// captures and canary completions through the engine's OpenAI
+	// surface, one challenge.result frame back. It runs on its own
+	// goroutine with a context canceled by session death, and claims
+	// the same pause gate a job claims: a paused or draining beadle
+	// skips the set and the guildhall re-dispatches — local-first
+	// covers challenge traffic too. A skipped set answers nothing;
+	// silence is the refusal, and no rung is judged from it. Nil =
+	// no runner wired: dispatches are ignored (the pre-challenge
+	// beadle's shape, and the unwired honesty of jobs.Config).
+	Challenges       func(ctx context.Context, d *protocol.ChallengeDispatch, emit func(protocol.Message))
 	OnLinkPending    func(code, url string)            // display the §2 approval URL
 	LinkPollInterval time.Duration                     // §2 poll cadence; default 2s
 	DrainWait        time.Duration                     // Drain's in-flight bound; default 10s

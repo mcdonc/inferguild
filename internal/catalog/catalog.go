@@ -477,3 +477,71 @@ func Verify(s Signed, pub ed25519.PublicKey) error {
 	}
 	return nil
 }
+
+// signedChallengeDoc is the challenge dispatch's canonical signing
+// domain (§9): the set's identity, the model it probes, and the
+// probes themselves — exactly the fields a tampered set would
+// change, and none of the transport's (the envelope's mid and ts
+// move per send). The encoding is deterministic the same way the
+// catalog's is: struct fields in declaration order, no maps.
+// ChallengeProbe carries ChatMessage values, whose unknown-field
+// preservation re-emits map keys in sorted order, so a set signed
+// by the guildhall verifies byte-for-byte at any beadle that runs
+// this package.
+type signedChallengeDoc struct {
+	Challenge string                    `json:"challenge"`
+	Model     string                    `json:"model"`
+	Probes    []protocol.ChallengeProbe `json:"probes"`
+}
+
+// challengeCanonical returns the signed domain's bytes for a
+// dispatch.
+func challengeCanonical(d *protocol.ChallengeDispatch) ([]byte, error) {
+	return json.Marshal(signedChallengeDoc{Challenge: d.Challenge, Model: d.Model, Probes: d.Probes})
+}
+
+// SignChallenge validates the set's shape and signs its canonical
+// form with the guild key, returning the SigPrefix-prefixed
+// signature the dispatch's signature field carries. The guildhall
+// calls this at rotation time (#90); a set past ValidateChallenge
+// is refused here, before a signature can bless it.
+func SignChallenge(d *protocol.ChallengeDispatch, key ed25519.PrivateKey) (string, error) {
+	if err := protocol.ValidateChallenge(d); err != nil {
+		return "", err
+	}
+	if len(key) != ed25519.PrivateKeySize {
+		return "", fmt.Errorf("catalog: signing key is %d bytes, want %d — not an ed25519 private key", len(key), ed25519.PrivateKeySize)
+	}
+	b, err := challengeCanonical(d)
+	if err != nil {
+		return "", fmt.Errorf("catalog: canonical encode: %w", err)
+	}
+	sig := ed25519.Sign(key, b)
+	return SigPrefix + base64.StdEncoding.EncodeToString(sig), nil
+}
+
+// VerifyChallenge checks a dispatch's signature against the guild
+// key's public half — the same pinned key catalogs verify under,
+// so one trust root covers both artifacts a beadle acts on. A
+// tampered probe list, a re-labeled set, or a foreign key fails;
+// the beadle refuses the set whole and answers nothing.
+func VerifyChallenge(d *protocol.ChallengeDispatch, pub ed25519.PublicKey) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("catalog: public key is %d bytes, want %d — not an ed25519 public key", len(pub), ed25519.PublicKeySize)
+	}
+	if !strings.HasPrefix(d.Signature, SigPrefix) {
+		return fmt.Errorf("catalog: challenge signature is not %s-prefixed — unsigned or foreign (PROTOCOL.md §9)", SigPrefix)
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(d.Signature, SigPrefix))
+	if err != nil || len(raw) != ed25519.SignatureSize {
+		return fmt.Errorf("catalog: challenge signature is not an ed25519 signature")
+	}
+	b, err := challengeCanonical(d)
+	if err != nil {
+		return fmt.Errorf("catalog: canonical encode: %w", err)
+	}
+	if !ed25519.Verify(pub, b, raw) {
+		return fmt.Errorf("catalog: challenge signature does not verify — tampered set or wrong key")
+	}
+	return nil
+}

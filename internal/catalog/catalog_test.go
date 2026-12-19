@@ -434,3 +434,112 @@ func TestGenerateKey(t *testing.T) {
 		t.Fatal("keygen overwrote an existing key — the guild key is the trust root")
 	}
 }
+
+// challengeFixture builds a well-formed two-probe set for the
+// signature tests.
+func challengeFixture() *protocol.ChallengeDispatch {
+	zero := 0.0
+	return &protocol.ChallengeDispatch{
+		Challenge: "ch_01H",
+		Model:     "qwen3-14b-q4",
+		Probes: []protocol.ChallengeProbe{
+			{
+				ID: "p1", Kind: protocol.ChallengeLogprob,
+				Messages:  []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"profile prompt"`)}},
+				MaxTokens: 16, Temperature: &zero, TopLogprobs: 3,
+			},
+			{
+				ID: "p2", Kind: protocol.ChallengeCanary,
+				Messages:  []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"canary prompt"`)}},
+				MaxTokens: 8,
+			},
+		},
+	}
+}
+
+// signChallenge signs the fixture set and stores the signature on
+// it, the guildhall's rotation-time shape.
+func signChallenge(t *testing.T, d *protocol.ChallengeDispatch, key ed25519.PrivateKey) {
+	t.Helper()
+	sig, err := catalog.SignChallenge(d, key)
+	if err != nil {
+		t.Fatalf("sign challenge: %v", err)
+	}
+	d.Signature = sig
+}
+
+// TestChallengeSignVerifyRoundTrip pins the dispatch round trip:
+// a set signed at rotation verifies at the beadle, across a wire
+// round trip — the guildhall signs its Go value, the beadle
+// re-canonicalizes what the JSON decode handed it, and the two
+// must agree byte for byte.
+func TestChallengeSignVerifyRoundTrip(t *testing.T) {
+	pub, priv := genKey(t)
+	d := challengeFixture()
+	signChallenge(t, d, priv)
+
+	// The wire hop: encode, decode, verify the decoded copy.
+	b, err := json.Marshal(d)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var got protocol.ChallengeDispatch
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if err := catalog.VerifyChallenge(&got, pub); err != nil {
+		t.Fatalf("verify across the wire: %v", err)
+	}
+	if err := catalog.VerifyChallenge(d, pub); err != nil {
+		t.Fatalf("verify in memory: %v", err)
+	}
+}
+
+// TestChallengeSignatureFailures pins the refusal half: a tampered
+// probe, a re-labeled set, an unsigned dispatch, and a foreign key
+// all fail — the beadle answers nothing it cannot attribute.
+func TestChallengeSignatureFailures(t *testing.T) {
+	pub, priv := genKey(t)
+	d := challengeFixture()
+	signChallenge(t, d, priv)
+
+	// A swapped prompt: the capture would vouch for a different one.
+	swapped := *d
+	swapped.Probes = append([]protocol.ChallengeProbe(nil), d.Probes...)
+	swapped.Probes[1].Messages = []protocol.ChatMessage{{Role: "user", Content: json.RawMessage(`"different prompt"`)}}
+	if err := catalog.VerifyChallenge(&swapped, pub); err == nil {
+		t.Fatal("a swapped prompt verified — the signature covers the probes")
+	}
+
+	// A re-labeled set: same probes, different rotation identity.
+	relabeled := *d
+	relabeled.Challenge = "ch_other"
+	if err := catalog.VerifyChallenge(&relabeled, pub); err == nil {
+		t.Fatal("a re-labeled set verified — the signature covers the set id")
+	}
+
+	// Unsigned.
+	unsigned := *d
+	unsigned.Signature = ""
+	if err := catalog.VerifyChallenge(&unsigned, pub); err == nil {
+		t.Fatal("an unsigned dispatch verified")
+	}
+
+	// The wrong key.
+	otherPub, _ := genKey(t)
+	if err := catalog.VerifyChallenge(d, otherPub); err == nil {
+		t.Fatal("a signature verified against a key that did not sign it")
+	}
+}
+
+// TestSignChallengeRejectsBadSets pins the signer's input gate: a
+// set Validate refuses is never signed, so the guildhall cannot
+// bless a dispatch the beadle would refuse unread.
+func TestSignChallengeRejectsBadSets(t *testing.T) {
+	_, priv := genKey(t)
+	d := challengeFixture()
+	d.Probes[0].Kind = "attention"
+	if _, err := catalog.SignChallenge(d, priv); err == nil {
+		t.Fatal("a bad set signed — the signature must never bless a dispatch the beadle refuses")
+	}
+}
