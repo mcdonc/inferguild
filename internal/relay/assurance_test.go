@@ -19,10 +19,26 @@ import (
 // skipped, the client answered with the honest model_not_found.
 
 // advertiseRung sends one capacity frame whose slot carries the
-// named rung and (for the hash lane) the manifest digest.
+// named rung and (for the hash lane) the manifest digest. Declared
+// slots come from an attached engine only (the hub refuses a
+// guild-built declared claim — #84's arrival cross-check), so the
+// frame carries the attached mode whenever the rung needs it.
 func advertiseRung(n *fakeNode, state, rung, digest string) {
-	n.advertiseSlots(state, []protocol.ModelSlot{
-		{ID: "m-q4", Digest: digest, Assurance: rung, SlotsFree: 2},
+	engine := protocol.EngineReport{}
+	if rung == protocol.AssuranceDeclared {
+		engine = protocol.EngineReport{Family: "vllm", Mode: protocol.EngineModeAttached}
+	}
+	n.send(&protocol.Capacity{
+		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeCapacity,
+			MID: "n_c", TS: time.Now().UTC()},
+		State:  state,
+		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
+		Engine: engine,
+		Models: []protocol.ModelSlot{
+			{ID: "m-q4", Digest: digest, Assurance: rung, SlotsFree: 2},
+		},
+		Queue: protocol.QueueReport{},
+		Tiers: []string{"open"},
 	})
 }
 
@@ -40,12 +56,16 @@ func expectNoDispatch(t *testing.T, srv *httptest.Server, n *fakeNode, jobs chan
 
 // TestAssuranceFloorGatesDispatch pins the moot's floor (#84): with
 // the floor at challenge-verified, a declared-only node gets no
-// dispatch — and the same node, re-advertising a challenge-verified
+// dispatch — and the same node, re-advertising an attested hash
 // slot, routes. The gate is per-request policy, not a registry
 // change: the node stays connected and active throughout.
 func TestAssuranceFloorGatesDispatch(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-q4": {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
+	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.AssuranceFloor = protocol.AssuranceChallengeVerified
+		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	advertiseRung(n, protocol.NodeStateActive, protocol.AssuranceDeclared, "")
@@ -54,11 +74,14 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 
 	expectNoDispatch(t, srv, n, jobs, "m-q4", "a declared rung below the moot's floor")
 
-	// The same node claims the challenge rung: the floor admits it.
-	advertiseRung(n, protocol.NodeStateActive, protocol.AssuranceChallengeVerified, "")
+	// The same node claims the hash rung with an attested digest: the
+	// floor admits it. (challenge-verified itself is refused at the
+	// hub — no minter exists yet — so the hash rung is the only way
+	// past this floor today.)
+	advertiseRung(n, protocol.NodeStateActive, protocol.AssuranceHashVerified, "sha256:ok")
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("challenge-verified at a challenge floor: status %d, want 200", resp.StatusCode)
+		t.Fatalf("hash-verified at a challenge floor: status %d, want 200", resp.StatusCode)
 	}
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 		t.Fatalf("drain SSE: %v", err)
@@ -66,7 +89,7 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 	select {
 	case <-jobs:
 	case <-time.After(2 * time.Second):
-		t.Fatal("the challenge-verified slot was never dispatched")
+		t.Fatal("the hash-verified slot was never dispatched")
 	}
 }
 
@@ -301,6 +324,72 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the broken pin did not re-scan from the registry order")
 	}
+}
+
+// TestMixedRungSlotsRouteTheProvableOne pins the per-slot loop
+// (router.go's judge): one node advertising the same model at two
+// rungs routes only through a slot that clears both the floor and
+// its own claim's proof. The declared slot gates under a hash floor;
+// the attested hash slot takes the job. Slots in the other order
+// (hash claim with a foreign digest first, declared second) all
+// gate — every free slot refused is vGated, the honest 404.
+func TestMixedRungSlotsRouteTheProvableOne(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-q4": {price: protocol.Price{InPer1k: 1, OutPer1k: 2}, ceiling: 1e9, digest: "sha256:ok"},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.AssuranceFloor = protocol.AssuranceHashVerified
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	// Declared first, attested hash second: the loop gates the
+	// first slot and routes the second. An attached engine (the only
+	// honest source of a declared slot) carries both.
+	n.send(&protocol.Capacity{
+		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeCapacity,
+			MID: "n_c", TS: time.Now().UTC()},
+		State:  protocol.NodeStateActive,
+		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
+		Engine: protocol.EngineReport{Family: "vllm", Mode: protocol.EngineModeAttached},
+		Models: []protocol.ModelSlot{
+			{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
+			{ID: "m-q4", Digest: "sha256:ok", Assurance: protocol.AssuranceHashVerified, SlotsFree: 1},
+		},
+		Queue: protocol.QueueReport{},
+		Tiers: []string{"open"},
+	})
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("mixed rungs under a hash floor: status %d, want 200 via the attested slot", resp.StatusCode)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	select {
+	case <-jobs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the attested slot was never dispatched")
+	}
+
+	// Foreign-digest hash claim first, declared second: every free
+	// slot gates, and the client sees the honest model_not_found.
+	n.send(&protocol.Capacity{
+		Envelope: protocol.Envelope{V: protocol.Version, Type: protocol.TypeCapacity,
+			MID: "n_c", TS: time.Now().UTC()},
+		State:  protocol.NodeStateActive,
+		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
+		Engine: protocol.EngineReport{Family: "vllm", Mode: protocol.EngineModeAttached},
+		Models: []protocol.ModelSlot{
+			{ID: "m-q4", Digest: "sha256:lying", Assurance: protocol.AssuranceHashVerified, SlotsFree: 1},
+			{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
+		},
+		Queue: protocol.QueueReport{},
+		Tiers: []string{"open"},
+	})
+	expectNoDispatch(t, srv, n, jobs, "m-q4", "every free slot failed its rung's proof")
 }
 
 // postChatAssurance sends one client request carrying the

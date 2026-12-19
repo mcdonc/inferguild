@@ -66,15 +66,18 @@ const (
 // rung per advertised model. HashVerified is the byte guarantee: the
 // beadle hashed the weights against the catalog manifest (#43).
 // ChallengeVerified is the engine-agnostic guarantee: the engine
-// currently passes the guild's signed behavioral challenge (the
-// challenge infrastructure is a later subissue; no beadle mints this
-// rung yet). Declared is the catalog's word alone: the id is
-// cataloged and the member stands behind what their engine loaded —
-// an attached model's only rung until the challenge infrastructure
-// lands. Routing policy sets the floor a rung must meet (#84): the
-// guildhall refuses dispatch below the moot's floor or the
-// requester's, whichever is stricter — the same refusal shape as
-// engine_build_min, keyed on assurance instead of build number.
+// currently passes the guild's signed behavioral challenge. The
+// challenge infrastructure is a later subissue and nothing mints
+// this rung yet — until it lands, the hub refuses the value at
+// arrival (a self-claimed rung that skips the digest gate is the
+// fraud the ladder exists to close). Declared is the catalog's word
+// alone: the id is cataloged and the member stands behind what
+// their engine loaded — an attached model's only rung until the
+// challenge infrastructure lands. Routing policy sets the floor a
+// rung must meet (#84): the guildhall refuses dispatch below the
+// moot's floor or the requester's, whichever is stricter — the same
+// refusal shape as engine_build_min, keyed on assurance instead of
+// build number.
 const (
 	AssuranceHashVerified      = "hash-verified"
 	AssuranceChallengeVerified = "challenge-verified"

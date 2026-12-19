@@ -211,7 +211,10 @@ func servesModel(n hub.Node, model string) bool {
 // an attached node's engine is the member's, floored on nothing the
 // engine did not say about itself — and the node's measured decode
 // rate at or above the model's tier floor (#62). Called once
-// per node per pick — a refusal logs here, once. assurFloor is the
+// per node per pick; a node-level refusal logs here, once, and a
+// per-slot refusal (the assurance floor, the digest gate) logs at
+// its slot — a node serving the model through two endpoints can
+// therefore log twice. assurFloor is the
 // resolved rung word (requestAssuranceFloor): validated, never
 // empty.
 func (r *Relay) judge(n hub.Node, model string, floor int, floorOK bool, minRate float64, minRateOK bool, assurFloor string) nodeVerdict {

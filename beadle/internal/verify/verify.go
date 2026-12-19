@@ -350,15 +350,13 @@ func (s *Store) apply(job catalogJob) {
 
 // check runs one model's full gate against the trusted manifests:
 // the entry exists (every lane — an uncataloged model is never
-// advertised, #79's intersection rule), the
-// build floor does not exceed the pinned engine's build — a
-// guild-built-node leg only (#83): an attached node's engine is the
-// member's, and the floor is the guild bundle's number, so it
-// judges nothing there — and every manifest shard hashes clean. An
-// error
-// on any leg names the leg, and the model stays unverified —
-// graceful refusal (§4: old engine + new quant = never advertised,
-// never a crash).
+// advertised, #79's intersection rule), the build floor does not
+// exceed the pinned engine's build — a guild-built-node leg only
+// (#83): an attached node's engine is the member's, and the floor is
+// the guild bundle's number, so it judges nothing there — and every
+// manifest shard hashes clean. An error on any leg names the leg,
+// and the model stays unverified — graceful refusal (§4: old engine
+// + new quant = never advertised, never a crash).
 func (s *Store) check(loc ModelLoc, entries map[string]protocol.ModelEntry) (verification, error) {
 	entry, ok := entries[loc.ID]
 	if !ok {
@@ -633,7 +631,11 @@ func (s *Store) await(ctx context.Context, check func() bool) bool {
 // sameVerified compares two verified sets for content equality —
 // the moved test under the lock. Digests, artifacts, and rungs name
 // the outcome; a refusal list change shows up as an id gaining or
-// losing its entry. The catalog version is deliberately absent:
+// losing its entry. The assurance term is defensive today: check
+// derives the rung from the fixed config (loc.Attached), so no pass
+// can move it within one store — the term exists for the challenge
+// rung (#79's ladder), which will raise a model's rung across passes
+// when it lands. The catalog version is deliberately absent:
 // a price edit republishes at a new version but changes no digest,
 // so the gates' world did not move and no child wakes.
 func sameVerified(a, b map[string]verification) bool {

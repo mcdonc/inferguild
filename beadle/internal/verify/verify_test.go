@@ -123,9 +123,6 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-// accept signs the fixture's current entries at version and hands
-// the snapshot to the store, then waits out the worker's pass —
-// SetCatalog enqueues, the pass lands asynchronously.
 // assuranceOf reads one model's verified rung: the #84 assertions'
 // view of Verified.
 func assuranceOf(s *verify.Store, model string) (string, bool) {
@@ -133,6 +130,9 @@ func assuranceOf(s *verify.Store, model string) (string, bool) {
 	return assurance, ok
 }
 
+// accept signs the fixture's current entries at version and hands
+// the snapshot to the store, then waits out the worker's pass —
+// SetCatalog enqueues, the pass lands asynchronously.
 func (f *fixture) accept(version int, entries []protocol.ModelEntry) error {
 	doc := catalog.Document{Version: version, Models: entries}
 	signed, err := catalog.Sign(doc, f.priv)

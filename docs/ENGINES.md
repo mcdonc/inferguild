@@ -480,8 +480,12 @@ their engine loaded, and the ad carries no digest. A declared model
 routes only where policy allows it. The guildhall's
 `-assurance-floor` and the requester's `x-guild-assurance-min`
 header both set the dispatch floor, and the stricter one wins. The
+default floor is `declared`, which routes every rung the ads carry.
+An operator who wants #43's old posture back — only hashed weights
+route — sets `-assurance-floor hash-verified`. The
 `challenge-verified` rung waits on the guildhall's challenge
-infrastructure.
+infrastructure; no beadle can send it yet, and the guildhall refuses
+the value at arrival until something can mint it.
 
 An attach config that names a local weights path verifies that
 artifact like guild-built mode does: the guild's bytes, the
