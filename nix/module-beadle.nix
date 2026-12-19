@@ -118,22 +118,30 @@ let
   # rendered engine config — the module builds both from the options
   # above. systemd ExecStart is argv, not a shell line;
   # escapeExecArg quotes an argument only when the value needs it.
+  # Manual mode never passes -state: the beadle refuses the manual
+  # pair and -state together (resolveIdentity's two modes), so the
+  # state dir enters as the control socket's home alone — pause and
+  # status keep working, and node.json is simply not a thing this
+  # mode owns.
   args = lib.concatStringsSep " \\\n    " (
     [
       "-guildhall ${escapeExecArg nodeUrl}"
-      "-state ${escapeExecArg (toString cfg.stateDir)}"
       "-engine ${escapeExecArg (toString engineConfig)}"
       "-catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
     ]
     ++ lib.optionals manualMode [
       "-node ${escapeExecArg cfg.nodeId}"
       "-tokens ${escapeExecArg (toString cfg.tokenFile)}"
+      "-control ${escapeExecArg (toString cfg.stateDir + "/beadle.sock")}"
+    ]
+    ++ lib.optionals (!manualMode) [
+      "-state ${escapeExecArg (toString cfg.stateDir)}"
     ]
   );
 
-  # The beadle refuses duplicate ids and unusable ports at boot; the
-  # module asserts them here, so a broken config fails the switch,
-  # not the first dial.
+  # The beadle refuses duplicate ids, unusable ports, and paths
+  # outside the models home at boot; the module asserts them here,
+  # so a broken config fails the switch, not the first dial.
   allModelsUnique =
     let ids = map (m: m.id) cfg.models;
     in lib.length ids == lib.length (lib.unique ids);
@@ -152,6 +160,17 @@ let
       lib.hasPrefix (modelsDir + "/") (toString m.path)
       && !lib.hasInfix "/.." (toString m.path))
     cfg.models;
+
+  # The RAM-only discipline (#23): the beadle refuses the engine's
+  # known disk-writing switches wherever an operator could add them
+  # — the model args are the one place this module writes into the
+  # command line. Bare and =value forms both count, like the
+  # binary's own refusal (internal/engine/config.go, diskWriteFlags).
+  noDiskWriteArgs = lib.all
+    (a:
+      builtins.match "--log-file*" a == null
+      && builtins.match "--slot-save-path*" a == null)
+    (lib.concatMap (m: m.args) cfg.models);
 
   # The engine config, rendered from the options into the store —
   # the file the install script would have written to
@@ -228,7 +247,10 @@ in
         paste). Set it together with tokenFile; leave both unset
         for the default linking device flow — the beadle prints the
         approval link into the journal on first boot, and node.json
-        carries the granted identity from then on.
+        carries the granted identity from then on. Manual mode is
+        not linking mode: the unit passes the state dir as the
+        control socket's home (`-control`), never as `-state` — the
+        beadle refuses the manual pair and `-state` together.
       '';
     };
 
@@ -313,7 +335,7 @@ in
       type = lib.types.listOf (lib.types.submodule {
         options = {
           id = lib.mkOption {
-            type = lib.types.str;
+            type = lib.types.nonEmptyStr;
             description = "The model id as the catalog names it (capacity models[].id).";
           };
           path = lib.mkOption {
@@ -343,10 +365,11 @@ in
             default = [ ];
             description = ''
               Extra engine flags for this model's command line
-              (context size and the like). The module refuses the
-              engine's known disk-writing switches at the same
-              place the beadle's config load does — not here: keep
-              them out.
+              (context size and the like). The engine's known
+              disk-writing switches (`--log-file`,
+              `--slot-save-path`) are refused here and by the
+              beadle's own config load — the RAM-only discipline
+              (#23) has no on-disk exception to hand out.
             '';
           };
         };
@@ -391,6 +414,18 @@ in
         assertion = allPathsInside;
         message = ''services.beadle: every model's path must live under modelsDir (${modelsDir}) — it is the writable weights home; ProtectSystem=strict leaves everything else read-only.'';
       }
+      {
+        assertion = !lib.hasPrefix "/home/" modelsDir && modelsDir != "/home";
+        message = "services.beadle: modelsDir must not live under /home — ProtectHome=true hides it from the unit, and ReadWritePaths cannot undo that; pick a location outside /home.";
+      }
+      {
+        assertion = noDiskWriteArgs;
+        message = "services.beadle: model args refuse the engine's disk-writing switches (--log-file, --slot-save-path) — the RAM-only discipline (#23).";
+      }
+      {
+        assertion = cfg.enginePackage != null -> cfg.engineIdentity != null;
+        message = "services.beadle: enginePackage requires engineIdentity — the default identity stamps nix/engines.nix's pinned build number, and a foreign engine must not wear it: engine_build_min floors models on that number (#83).";
+      }
     ];
 
     users.users.${cfg.user} = {
@@ -400,6 +435,10 @@ in
       # ownership on a shifted uid. 983 sits below the human range
       # beside the guildhall's 982; change both together.
       uid = 983;
+      # The install script's --home-dir STATE_DIR (#72): the
+      # engine's shader caches and any $HOME lookups land in the
+      # one writable place, not in an unwritable NixOS default.
+      home = cfg.stateDir;
       description = "inferguild beadle service user";
     };
     users.groups.${cfg.group} = {
@@ -413,12 +452,15 @@ in
       wants = [ "network-online.target" ];
 
       # State the beadle expects but never creates: the state dir
-      # (node.json, beadle.sock) and the models home. Both must
-      # exist writable for the service user before the first dial.
-      # The seeding runs as root (install -o/-g), and NixOS's
-      # preStart attr renders WITHOUT the root prefix — the "+" on
-      # ExecStartPre below is what defers the privilege drop until
-      # after the seeding.
+      # (node.json, beadle.sock), the models home, and each
+      # configured model's weights directory — the verifier fetches
+      # shards INTO the model's path, and a missing directory fails
+      # the first fetch ENOENT (nothing on the verify path does
+      # MkdirAll). All of it must exist writable for the service
+      # user before the first dial. The seeding runs as root
+      # (install -o/-g), and NixOS's preStart attr renders WITHOUT
+      # the root prefix — the "+" on ExecStartPre below is what
+      # defers the privilege drop until after the seeding.
 
       serviceConfig = {
         ExecStartPre = [
@@ -426,9 +468,10 @@ in
             pkgs.writeShellScript "beadle-prestart" ''
               set -eu
               install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg (toString cfg.stateDir)}
-              ${lib.optionalString modelsDirOutside ''
-                install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg modelsDir}
-              ''}
+              install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg modelsDir}
+              ${lib.concatStringsSep "\n" (map
+                (m: "install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg (toString m.path)}")
+                cfg.models)}
             ''
           }"
         ];
@@ -477,7 +520,11 @@ in
     };
 
     # The operator's CLI on PATH — `beadle pause -state <stateDir>`,
-    # `beadle resume`, `beadle status`.
+    # `beadle resume`, and `beadle status`. The state dir is mode
+    # 0750 and owned by the service user: run the CLI through sudo,
+    # or add the operator to the group. In manual mode (`nodeId` +
+    # `tokenFile`) status resolves the identity from -node/-tokens,
+    # not the state dir — the device flow's node.json is not there.
     environment.systemPackages = [ cfg.package ];
   };
 }

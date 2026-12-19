@@ -115,11 +115,14 @@ let
       models = [ ];
     });
 
-  # The pairing assertion fires: manual mode needs both flags' options
-  # — nodeId without tokenFile must fail evaluation. Forcing
-  # config.assertions evaluates the failed entries without reaching
-  # the toplevel that throws. The check reads the failure instead of
-  # crashing the eval.
+  # The negative shape: three of the module's guards fire together,
+  # and no other module assertion does — the token pairing (manual
+  # mode needs both options), the RAM-only args guard (a disk-writing
+  # engine switch), and the identity guard (a foreign enginePackage
+  # without its own engineIdentity would wear the pin's build
+  # number). Forcing config.assertions evaluates the failed entries
+  # without reaching the toplevel that throws; the check reads the
+  # failures instead of crashing the eval.
   evalBad = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -130,6 +133,15 @@ let
           guildhallUrl = "https://guild.example.com";
           catalogKeyFile = "/etc/inferguild/guild.pub";
           nodeId = "n_abc123";
+          enginePackage = nixpkgs.legacyPackages.${system}.hello;
+          models = [
+            {
+              id = "qwen3-8b-q4";
+              path = "/var/lib/inferguild/models/qwen3-8b-q4";
+              port = 8081;
+              args = [ "--log-file" "/tmp/llama.log" ];
+            }
+          ];
         };
       }
     ];
@@ -165,7 +177,8 @@ let
 in
 assert lib.hasInfix "/bin/beadle" exec;
 assert lib.hasInfix " -guildhall wss://guild.example.com/node" exec;
-assert lib.hasInfix " -state /var/lib/inferguild" exec;
+assert !lib.hasInfix " -state " exec;
+assert lib.hasInfix " -control /var/lib/inferguild/beadle.sock" exec;
 assert argAfter " -engine " exec == toString expectedEngine;
 assert lib.hasInfix " -catalog-key /etc/inferguild/guild.pub" exec;
 assert lib.hasInfix " -node n_abc123" exec;
@@ -202,15 +215,24 @@ assert cfg.users.users.inferguild-beadle.uid or 0 == 983;
 assert lib.hasInfix " -guildhall ws://hall.lan:8080/node" execMin;
 assert !lib.hasInfix " -node " execMin;
 assert !lib.hasInfix " -tokens " execMin;
+assert !lib.hasInfix " -control " execMin;
+assert lib.hasInfix " -state /var/lib/inferguild" execMin;
 assert argAfter " -engine " execMin == toString expectedEngineMin;
 assert lib.hasInfix "\"models\":[]" (expectedEngineMin.text);
 
-# The negative shape: exactly the token pairing assertion fails, and
-# no other module assertion does. (A bare nixosSystem eval also
+# The negative shape: exactly the three guards above fail — the
+# token pairing, the disk-writing args, the foreign engine identity —
+# and no other module assertion does. (A bare nixosSystem eval also
 # carries NixOS's own fileSystems/loader failures in
 # config.assertions. Those are outside this check.)
-assert lib.length badAssertions == 1;
-assert lib.hasInfix "nodeId and tokenFile name the pair" (lib.head badAssertions).message;
+assert lib.length badAssertions == 3;
+assert lib.all
+  (sub: lib.any (a: lib.hasInfix sub a.message) badAssertions)
+  [
+    "nodeId and tokenFile name the pair"
+    "disk-writing switches"
+    "enginePackage requires engineIdentity"
+  ];
 
 # The rendered unit file: the dir seeding runs as root (exactly one
 # "+" prefix — NixOS's preStart attr renders WITHOUT one, so the
