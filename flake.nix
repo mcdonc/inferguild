@@ -24,6 +24,7 @@
       systems = [ "x86_64-linux" "aarch64-darwin" ];
       forAllSystems = f: builtins.listToAttrs
         (map (system: { name = system; value = f system; }) systems);
+      pkgsFor = system: import nixpkgs { inherit system; };
     in
     {
       # The NixOS modules (#77, #76). System-independent: module
