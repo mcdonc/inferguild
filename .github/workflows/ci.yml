@@ -145,7 +145,7 @@ jobs:
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
       - name: Build the guildhall and guild packages
-        run: nix build .#guildhall .#guild
+        run: nix build .#guildhall .#guild .#releaseSet
 
       - name: Check the flake (the modules' eval checks)
         run: nix flake check

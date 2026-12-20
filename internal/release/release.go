@@ -140,9 +140,9 @@ func Open(cfg Config) (*Channel, error) {
 	return &Channel{artifacts: arts, manifest: man, version: ver}, nil
 }
 
-// indexArtifacts builds the served whitelist: the trust trio, every
-// sums-covered archive, and the staged metadata (the guild version
-// stamp). checkCoverage has already ruled out
+// indexArtifacts builds the served whitelist: the sums, the pinned
+// public half, every sums-covered archive, and the staged metadata
+// (the guild version stamp). checkCoverage has already ruled out
 // anything else in the dir, so a metadata name that is absent is
 // simply not staged, and anything else is an error.
 func indexArtifacts(
@@ -309,8 +309,8 @@ func readSums(dir string) (map[string]string, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
 	if err != nil {
 		return nil, fmt.Errorf(
-			"release: no SHA256SUMS in the release dir (CI stages it, "+
-				"engine-sign.sh writes it): %w",
+			"release: no SHA256SUMS in the release dir (the staging "+
+				"step writes it): %w",
 			err,
 		)
 	}

@@ -323,8 +323,8 @@ The installer (`curl -fsSL https://guildhall.example/guild.sh | sh`)
 prints what it will do and asks first, then:
 
 - **Verifies before it touches anything**: the guild tarball and
-  the SHA256SUMS land and check out — every byte against its
-  checksum — before a single file is written. A tampered artifact
+  the SHA256SUMS land, and every byte checks out against its
+  checksum, before a single file is written. A tampered artifact
   aborts with nothing installed.
 - **Demands an engine.** `--engine-url` points the daemon at an
   OpenAI-compatible server the member runs (llama-server, vLLM,

@@ -407,8 +407,9 @@ func TestOpenRefusesMissingPieces(t *testing.T) {
 		return f
 	}
 	for name, want := range map[string]string{
-		"SHA256SUMS":    "no SHA256SUMS",
-		"guild.version": "lists guild.version but it is not staged",
+		"SHA256SUMS":               "no SHA256SUMS",
+		"guild.version":            "lists guild.version but it is not staged",
+		"guild-engine-signing.pub": "guild-engine-signing.pub",
 	} {
 		_, err := openWith(t, remove(name))
 		if err == nil || !strings.Contains(err.Error(), want) {

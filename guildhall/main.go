@@ -494,11 +494,11 @@ func runServer(cfg serverCfg) int {
 		AssuranceFloor: cfg.assuranceFloor, Challenges: challengeVerdictsOf(sched)})
 	warnFreeGuildhall(cfg.auth, led)
 
-	// The release channel (#54): opened after the catalog — the same
-	// guild key verifies both — and before the listener mounts its
-	// routes. Open verifies the whole set (signature, hashes, the
-	// staged public half); a set that cannot prove itself refuses the
-	// boot, exactly like a bad catalog file does.
+	// The release channel (#54): opened after the catalog and before
+	// the listener mounts its routes. Open proves the set coherent —
+	// every artifact against its staged checksum, nothing unlisted
+	// in the dir; a set that fails refuses the boot, exactly like a
+	// bad catalog file does.
 	rel, err := openRelease(cfg, log)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)

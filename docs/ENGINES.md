@@ -265,12 +265,12 @@ so no runner builds one (#110).
 
 The guildhall's `-release-dir` serves the daemon set: one tarball
 per platform, `guild.version`, the pinned public half, and the
-SHA256SUMS — checksums only, no signatures. The installer
-downloads and verifies the checksums before installing anything.
-The channel reads its dir and never writes one, so a Nix store
-path serves as well as a mutable directory.
+SHA256SUMS checksum index. The installer downloads the artifacts
+and verifies the checksums before installing anything. The channel
+reads its dir and never writes one. A Nix store path therefore
+serves as well as a mutable directory.
 
-On NixOS the set is built, not staged (#168): the flake's
+On NixOS the set is built, not staged (#168). The flake's
 `releaseSet` output builds guild for every served platform from the
 same source as the daemon, tars it, stamps the version, and writes
 the checksums. A guildhall host points `releaseDir` at that store
@@ -281,14 +281,18 @@ services.guildhall.releaseDir =
   "${inputs.inferguild.packages.x86_64-linux.releaseSet}";
 ```
 
-The set rides the same `flake.lock` pin as the daemon. A lock bump
-moves both together, so a format change can never crash-loop a host
-on a stale staged dir, and no human stages anything after a
-rebuild. The boot check stays: every artifact must match its
-checksum and the dir must hold nothing unlisted. There is no
-signature to verify — the set's provenance is the lock pin itself.
+The set moves with the daemon through one `flake.lock` pin. A lock
+bump updates both at once. A format change can therefore never
+crash-loop a host on a stale staged dir, and no human stages
+anything after a rebuild. The boot check stays: every artifact
+must match its checksum, and the dir must hold nothing unlisted.
+There is no signature to verify. The set's provenance is the lock
+pin itself.
+
 Guildhalls not run on NixOS keep a hand-staged directory, whose
-provenance is the operator's own staging.
+provenance is the operator's own staging. Upgrading from a
+pre-#170 set means deleting the old `SHA256SUMS.sig`: the channel
+now refuses any file it does not know.
 
 ## What this is not yet
 

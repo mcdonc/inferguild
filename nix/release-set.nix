@@ -114,8 +114,13 @@ runCommand "inferguild-release-set-${version}"
           ''
             pack=$TMPDIR/pack-${p.goos}-${p.goarch}
             mkdir -p "$pack"
-            cp ${(guildFor p)}/bin/guild "$pack/guild"
-            tar czf "$out/guild-${p.goos}-${p.goarch}.tar.gz" -C "$pack" guild
+            # install, not cp: a set two machines rebuild from one
+            # lock must hash identically, so no wall-clock mtime or
+            # build-user ownership rides along.
+            install -m 0755 ${(guildFor p)}/bin/guild "$pack/guild"
+            tar czf "$out/guild-${p.goos}-${p.goarch}.tar.gz" \
+              --owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name \
+              -C "$pack" guild
           ''
         )
         platforms
@@ -124,9 +129,10 @@ runCommand "inferguild-release-set-${version}"
       printf '%s\n' '${version}' > $out/guild.version
       cp ${../keys/guild-engine-signing.pub} $out/guild-engine-signing.pub
       # The checksum index the guildhall verifies at boot and the
-      # installer re-verifies against: one line per archive,
-      # sha256sum's text format. Checksums, not signatures — the
-      # set's provenance is the flake lock that pinned this tree.
-      (cd $out && sha256sum *.tar.gz > SHA256SUMS)
+      # installer re-verifies against: one line per pinned file —
+      # the archives and the version stamp — in sha256sum's text
+      # format. Checksums, not signatures: the set's provenance is
+      # the flake lock that pinned this tree.
+      (cd $out && sha256sum *.tar.gz guild.version > SHA256SUMS)
     ''
   )

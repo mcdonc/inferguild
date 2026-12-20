@@ -108,7 +108,7 @@ jobs:
           cp keys/guild-engine-signing.pub release/
           test "$(ls release/*.tar.gz | wc -l)" -eq 3
 
-          (cd release && sha256sum *.tar.gz > SHA256SUMS)
+          (cd release && sha256sum *.tar.gz guild.version > SHA256SUMS)
           ls -la release/
 
       - name: Attach the artifact set to the per-version release

@@ -22,7 +22,7 @@ import (
 
 // darwinSet stages the release set an Apple Silicon Mac downloads:
 // the linux fixtures plus the darwin/arm64 tarball, all covered by
-// one signed SHA256SUMS (the mutate hook runs before the sums).
+// one SHA256SUMS (the mutate hook runs before the sums).
 func darwinSet(t *testing.T) *fixture {
 	t.Helper()
 	return stageSet(t, func(files map[string][]byte) {

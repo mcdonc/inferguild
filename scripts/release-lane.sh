@@ -55,7 +55,7 @@ printf '%s\n' "$version" > "$rel/guild.version"
 
 echo "release-lane: finishing the set (key, version, checksums)" >&2
 cp keys/guild-engine-signing.pub "$rel/"
-(cd "$rel" && sha256sum *.tar.gz > SHA256SUMS)
+(cd "$rel" && sha256sum *.tar.gz guild.version > SHA256SUMS)
 
 echo "release-lane: booting the guildhall as the release channel" >&2
 echo '{}' > "$tmp/tokens.json"

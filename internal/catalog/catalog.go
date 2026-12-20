@@ -548,9 +548,7 @@ func Load(path string) (Document, error) {
 }
 
 // LoadPrivateKey reads the guild's catalog signing key: an ed25519
-// private key in PKCS#8 PEM — the same key form
-// scripts/engine-sign.sh signs engine checksums with (DESIGN: "the
-// same key signs release checksums" — one guild key, one trust
+// private key in PKCS#8 PEM (DESIGN: one guild key, one trust
 // root). The key is a bearer-grade secret, so the file follows the
 // tokens file's discipline: owner-only. A looser mode is refused
 // here, at startup, where the operator sees it — a key the whole
