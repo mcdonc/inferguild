@@ -12,10 +12,11 @@ inputs:
 # environment (including the Go toolchain).
 
 # The engine lane (#19) pushed its Nix artifacts to the founder's
-# mcdonc cachix cache, but it is gone (attach-only, #110 deleted
-# engines.yml) and no workflow pushes to that cache today; CI warms
-# the public devenv cache instead. If a push ever returns, this
-# block pulls the cache into the dev shell — see devenv.sh/binary-caching:
+# mcdonc cachix cache, but the lane is gone (attach-only — PR #111
+# deleted engines.yml) and no workflow pushes to any cache today;
+# CI only reads the public devenv cache as a substituter. If a push
+# ever returns, this block pulls the cache into the dev shell — see
+# devenv.sh/binary-caching:
 # cachix:
 #   mcdonc:
 #     url: https://app.cachix.org/cache/mcdonc
