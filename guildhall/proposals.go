@@ -95,8 +95,9 @@ func proposalIntakeOf(
 		case arrivals <- intakeArrival{nodeID: nodeID, p: p}:
 		default:
 			log.Error(
-				"model proposal dropped; the intake is backed up — the node "+
-					"re-proposes after the next accepted catalog",
+				"model proposal dropped; the intake is backed up — the hall "+
+					"never queued it, and the beadle re-sends identical bytes "+
+					"only at its next restart or byte change (PROTOCOL §11)",
 				"node_id", nodeID, "model", p.Model,
 			)
 		}

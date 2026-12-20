@@ -87,49 +87,6 @@ func addAddrFlags(fs *flag.FlagSet, o *queueOpts) {
 		"the guildhall's scheme (https when it serves TLS)")
 }
 
-// parseQueueVerb resolves one verb's args: the member+model pair
-// may sit before, between, or after the flags. Go's flag parser
-// stops at the first positional, so the pair is claimed where it
-// reads naturally (leading), and a pair that only shows up after a
-// first parse gets the remainder re-parsed on a fresh set (a
-// FlagSet parses once). declare installs the verb's own flags.
-// Returns the pair, the resolved flags, and 0 — or 2 with the
-// usage already printed.
-func parseQueueVerb(
-	usage func(),
-	declare func(*flag.FlagSet, *queueOpts),
-	args []string,
-) (member, model string, o *queueOpts, code int) {
-	parse := func() (*queueOpts, *flag.FlagSet, error) {
-		fs := flag.NewFlagSet("guildhall catalog", flag.ContinueOnError)
-		o := &queueOpts{}
-		addAddrFlags(fs, o)
-		declare(fs, o)
-		fs.Usage = usage
-		err := fs.Parse(args)
-		return o, fs, err
-	}
-	member, model, rest := claimPositionals(args)
-	args = rest
-	o, fs, err := parse()
-	if err != nil {
-		return "", "", nil, 2
-	}
-	if member == "" && len(fs.Args()) >= 2 {
-		// The pair sat behind flags: claim it and re-parse what
-		// follows it, so trailing flags are honored too.
-		member, model = fs.Args()[0], fs.Args()[1]
-		args = fs.Args()[2:]
-		o, _, err = parse()
-		if err != nil {
-			return "", "", nil, 2
-		}
-	}
-	return member, model, o, 0
-}
-
-// catalogGet is one GET against the running hall; the body is the
-// reply, trimmed for error text.
 func catalogGet(addr, scheme, path string) (int, []byte, error) {
 	req, err := http.NewRequest(
 		http.MethodGet, scheme+"://"+addr+path, nil,
