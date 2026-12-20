@@ -636,10 +636,12 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 }
 
 // signupURL is the mail's link: the hall's advertised origin plus
-// the confirm page (#117) the code renders at. #120 mounts the
-// signup form on the same URL.
+// the signup page (#120) — rules, form, the key shown once. The
+// attestation read stays one link away (the signup page's
+// /invite/ twin), but the mail sends the invitee to the page that
+// can mint.
 func (s *inviteSurface) signupURL(code string) string {
-	return strings.TrimRight(s.base, "/") + "/invite/" + code
+	return strings.TrimRight(s.base, "/") + "/signup/" + code
 }
 
 // recipeURL is the agent recipe the mail points at (#148): the
@@ -734,8 +736,10 @@ func (s *inviteSurface) maySee(
 }
 
 // attestation is the wire shape of one invitation row: the
-// attested fields verbatim, the code present only once minted, and
-// the signup URL beside it — the sponsor's hand-off tool.
+// attested fields verbatim, the code present only once minted, the
+// signup URL beside it — the sponsor's hand-off tool — and, once
+// granted, the minted key's fingerprint: the accepted account is
+// answerable down to the key (#120).
 type attestation struct {
 	ID         int64  `json:"id"`
 	Invitee    string `json:"invitee"`
@@ -748,6 +752,7 @@ type attestation struct {
 	SignupURL  string `json:"signup_url,omitempty"`
 	Expires    string `json:"expires,omitempty"`
 	Granted    bool   `json:"granted"`
+	KeyHash    string `json:"key_hash,omitempty"`
 	DraftedAt  string `json:"drafted_at"`
 	CosignedAt string `json:"cosigned_at,omitempty"`
 	MintedAt   string `json:"minted_at,omitempty"`
@@ -759,7 +764,8 @@ func newAttestation(inv *ledger.Invitation, s *inviteSurface) attestation {
 		ID: inv.ID, Invitee: inv.Invitee, Email: inv.Email,
 		Reason: inv.Reason, Sponsor: inv.Sponsor, Cosigner: inv.Cosigner,
 		Status: inv.Status, Code: inv.Code, Expires: inv.Expires,
-		Granted: inv.GrantedAt != "", DraftedAt: inv.DraftedAt,
+		Granted: inv.GrantedAt != "", KeyHash: inv.KeyHash,
+		DraftedAt:  inv.DraftedAt,
 		CosignedAt: inv.CosignedAt, MintedAt: inv.MintedAt,
 	}
 	if inv.Code != "" {
@@ -822,4 +828,66 @@ func (s *inviteSurface) badgesOf(member string) account.Invites {
 // refuseAll is the badges' failure shape: both nos, one reason.
 func refuseAll(why string) account.Invites {
 	return account.Invites{NotInvite: why, NotCosign: why}
+}
+
+// signupOf is the signup page's mint seam (#120): the redemption
+// route's mechanics answering the foyer's error kinds, so the
+// browser form and the JSON redeem run one gate, one grant, and one
+// key mint. The name must be the attested invitee; the grant
+// records the key's fingerprint; a lost once-gate revokes the key
+// it minted, and the loser answers ErrInviteSpent with nothing in
+// hand. nil (no ledger or no key store) mounts no signup route.
+func signupOf(
+	s *inviteSurface,
+) func(string, string) (foyer.SignupGrant, error) {
+	if s == nil {
+		return nil
+	}
+	return func(code, name string) (foyer.SignupGrant, error) {
+		if !inviteCodeShapeOK(code) {
+			return foyer.SignupGrant{}, foyer.ErrInviteUnknown
+		}
+		inv, err := s.led.InvitationByCode(code)
+		if err != nil {
+			return foyer.SignupGrant{}, err
+		}
+		if inv == nil || inv.Status != ledger.StatusMinted ||
+			inv.GrantedAt != "" {
+			return foyer.SignupGrant{}, foyer.ErrInviteUnknown
+		}
+		expires, perr := time.Parse(time.RFC3339Nano, inv.Expires)
+		if perr != nil || !time.Now().Before(expires) {
+			return foyer.SignupGrant{}, foyer.ErrInviteExpired
+		}
+		if name != inv.Invitee {
+			return foyer.SignupGrant{}, &foyer.NameMismatch{
+				Attested: inv.Invitee,
+			}
+		}
+		if err := s.led.EnsureMember(name); err != nil {
+			return foyer.SignupGrant{}, err
+		}
+		key, err := s.keys.Issue(name)
+		if err != nil {
+			return foyer.SignupGrant{}, err
+		}
+		if err := s.led.GrantInvitation(
+			inv.ID, memberkey.Fingerprint(key),
+		); err != nil {
+			// The once-gate refused at write time — the race lost, or
+			// the code died between the check and the grant. Undo the
+			// key: the winner's answer stands, the loser leaves with
+			// nothing (the redemption route's rule, kept here).
+			if rerr := s.keys.Revoke(key); rerr != nil {
+				s.log.Error(
+					"invite redeemed elsewhere but the loser key revocation "+
+						"failed — revoke it by hand (member key issue for this "+
+						"member, or wait for its holder; nobody holds it)",
+					"member", name, "invite", inv.ID, "revoke_err", rerr,
+				)
+			}
+			return foyer.SignupGrant{}, foyer.ErrInviteSpent
+		}
+		return foyer.SignupGrant{Member: name, Key: key}, nil
+	}
 }

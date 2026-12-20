@@ -1,0 +1,23 @@
+{{define "title"}}sign up — {{.Name}}{{end}}
+{{define "content"}}<h1>join {{.Name}}</h1>
+{{if .Sponsor}}{{if .Solo}}<p>invited by <strong>{{.Sponsor}}</strong>, the guild's founder.</p>
+{{else}}<p>invited by <strong>{{.Sponsor}}</strong>, vouched by <strong>{{.Cosigner}}</strong>.</p>
+{{end}}{{if .Reason}}<p>why: {{.Reason}}</p>
+{{end}}{{if .Expires}}<p>this invitation expires {{.Expires}}.</p>
+{{end}}{{end}}{{if .Note}}<p><strong>{{.Note}}</strong></p>
+{{end}}<h2>the house rules</h2>
+<ol>
+<li>be fair — take your turn, keep your tab above its floor</li>
+<li>don't be a creep</li>
+<li>nobody here gets paid — helping earns credit, asking spends it</li>
+<li>contribute hardware, not accounts — no commercial API keys or subscriptions behind the guild's models</li>
+<li>an invitation is two members' word — you answer for who you bring</li>
+</ol>
+<p>whoever holds this link becomes the member — keep the code <code>{{.Code}}</code> safe.</p>
+<form method="post" action="{{.Action}}">
+<label>this invitation was made for <input type="email" name="email" value="{{.Email}}" readonly></label>
+<label>your display name <input name="name" value="{{.Invitee}}" required></label>
+<label><input type="checkbox" name="agree" value="yes" required> i agree to the house rules</label>
+<button type="submit">join {{.Name}}</button>
+</form>
+{{end}}

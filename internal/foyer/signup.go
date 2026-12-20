@@ -1,0 +1,253 @@
+// The signup page (#120): the form beside the house rules — the
+// journey's last founder-CLI step, closed. The invite code is the
+// capability and this is where it redeems in a browser: the page
+// shows the attestation the two signatures made and the mailbox the
+// invitation was made for (read-only — the sponsor attested it),
+// collects the display name and the agreement to the rules, and the
+// mint answers with the member key, shown once. The terminal path
+// (`guild join`, #157) drives the same mint through the JSON redeem
+// route; the ledger's grant row and the keys file cannot tell them
+// apart, which is the point.
+//
+// The mint itself is the guildhall's seam (Surface.Signup): the
+// pages own the HTML, the hall owns the gate, the grant, and the
+// key store.
+
+package foyer
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// ErrInviteSpent is the once-gate's answer at write time: the code
+// was beaten to the grant (or died between the check and the
+// write). One sentence with the JSON redeem route's, because the
+// two surfaces run one mint — a code grants exactly once.
+var ErrInviteSpent = errors.New("invite code already used")
+
+// NameMismatch is the identity refusal: the form's display name is
+// not the attested invitee, and the invitation mints exactly that
+// person — the sponsor vouched for them, not for the person who
+// typed the form. Attested is the name the invitation carries; the
+// re-render and the plain refusal both say it.
+type NameMismatch struct{ Attested string }
+
+func (e *NameMismatch) Error() string {
+	return "the name is not the attested invitee — the invitation " +
+		"mints " + e.Attested + ", the person the sponsor vouched for"
+}
+
+// SignupGrant is the mint's answer: the member's display name and
+// the one-time key. The key exists in this reply and in the page
+// that renders it — nowhere else, and never again.
+type SignupGrant struct {
+	Member string
+	Key    string
+}
+
+// SignupPageHandler serves GET /signup/{code} — the mail link's
+// target. A live code renders the attestation, the house rules, and
+// the form; an expired or spent code renders the honest refusal at
+// the status the mint route would answer.
+func (s *Surface) SignupPageHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !onlyGet(w, req) {
+			return
+		}
+		code := req.PathValue("code")
+		if !inviteCodeShape(code) {
+			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
+			return
+		}
+		if s.InviteLookup == nil {
+			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
+			return
+		}
+		switch v, err := s.InviteLookup(code); {
+		case err == nil:
+			signupPage.Execute(w, http.StatusOK, signupData{
+				Base:     s.Prefix,
+				Name:     s.Name,
+				Sponsor:  v.Sponsor,
+				Cosigner: v.Cosigner,
+				Solo:     v.Cosigner == "" || v.Cosigner == v.Sponsor,
+				Reason:   v.Reason,
+				Email:    v.Email,
+				Expires:  v.Expires,
+				Code:     code,
+				Invitee:  v.Invitee,
+				Action:   s.signupAction(code),
+			})
+		case errors.Is(err, ErrInviteExpired):
+			s.serveInviteRefusal(w, req, http.StatusGone, inviteExpiredText)
+		default:
+			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
+		}
+	})
+}
+
+// SignupHandler serves POST /signup/{code} — the form's target. A
+// browser gets pages: the joined page with the key on it, or the
+// form re-rendered with the complaint. Every other client gets the
+// mint as JSON — the redemption route's reply shape — and the same
+// refusals as plain text. The mailbox travels only on the
+// invitation: the form carries the name and the agreement, and the
+// posted email field (a readonly box) is ignored, the attested one
+// is what the ledger binds.
+func (s *Surface) SignupHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost && req.Method != http.MethodHead {
+			w.Header().Set("Allow", http.MethodPost)
+			http.Error(w, "POST to redeem an invite code",
+				http.StatusMethodNotAllowed)
+			return
+		}
+		if req.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		code := req.PathValue("code")
+		if !inviteCodeShape(code) {
+			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
+			return
+		}
+		if s.Signup == nil {
+			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
+			return
+		}
+		name := strings.TrimSpace(req.PostFormValue("name"))
+		agree := req.PostFormValue("agree") != ""
+		html := wantsHTML(req)
+		if name == "" {
+			s.signupRefuse(w, req, http.StatusBadRequest, code, name,
+				"type your display name — the invitation mints exactly "+
+					"the person your sponsor attested")
+			return
+		}
+		if !agree {
+			s.signupRefuse(w, req, http.StatusBadRequest, code, name,
+				"the signup is the agreement — tick the box, or ask the "+
+					"guild for the rules on paper")
+			return
+		}
+		grant, err := s.Signup(code, name)
+		if err != nil {
+			switch {
+			case errors.Is(err, ErrInviteExpired):
+				s.serveInviteRefusal(w, req, http.StatusGone, inviteExpiredText)
+			case errors.Is(err, ErrInviteSpent):
+				s.serveInviteRefusal(w, req, http.StatusConflict,
+					"this invitation was already used or has just expired — "+
+						"a code grants exactly once")
+			case errors.Is(err, ErrInviteUnknown):
+				s.serveInviteRefusal(w, req, http.StatusNotFound,
+					inviteUnknownText)
+			default:
+				var mm *NameMismatch
+				if errors.As(err, &mm) {
+					s.signupRefuse(w, req, http.StatusForbidden, code, name,
+						mm.Error())
+					return
+				}
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+			return
+		}
+		if !html {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			enc := json.NewEncoder(w)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(grant)
+			return
+		}
+		joinedPage.Execute(w, http.StatusOK, joinedData{
+			Base:      s.Prefix,
+			Name:      s.Name,
+			Member:    grant.Member,
+			Key:       grant.Key,
+			Install:   s.installLine(),
+			Installer: s.Installer && s.stampedOrigin() != "",
+		})
+	})
+}
+
+// signupRefuse answers a form fault: the form re-rendered with the
+// complaint and the name as typed (only the tick box to redo), or
+// the bare sentence for every non-browser client. The attestation
+// rides again when the lookup still answers — the code went live
+// for this render and can die between the fault and the re-render,
+// and then the form speaks without it.
+func (s *Surface) signupRefuse(
+	w http.ResponseWriter,
+	req *http.Request,
+	status int,
+	code, typedName, note string,
+) {
+	if !wantsHTML(req) {
+		http.Error(w, note, status)
+		return
+	}
+	d := signupData{
+		Base: s.Prefix, Name: s.Name, Code: code, Invitee: typedName,
+		Action: s.signupAction(code), Note: note,
+	}
+	if s.InviteLookup != nil {
+		if v, err := s.InviteLookup(code); err == nil {
+			d.Sponsor, d.Cosigner = v.Sponsor, v.Cosigner
+			d.Solo = v.Cosigner == "" || v.Cosigner == v.Sponsor
+			d.Reason, d.Email, d.Expires = v.Reason, v.Email, v.Expires
+		}
+	}
+	signupPage.Execute(w, status, d)
+}
+
+// signupAction builds the signup form's POST target — the mount
+// prefix, then the route. Same derivation as approveAction's: the
+// guildhall stamps the prefix, not the request path.
+func (s *Surface) signupAction(code string) string {
+	return s.Prefix + "/signup/" + url.PathEscape(code)
+}
+
+// installLine is the success page's stamped one-liner: the same
+// guarded origin the front door prints (shell-unsafe bytes and
+// non-web schemes never reach the page), empty when the hall
+// advertises no installable origin.
+func (s *Surface) installLine() string {
+	origin := s.stampedOrigin()
+	if !s.Installer || origin == "<your-guildhall-url>" {
+		return ""
+	}
+	return "curl -fsSL " + origin + "/guild.sh | sh -s -- " +
+		"--engine-url http://127.0.0.1:8000 --model qwen3-32b"
+}
+
+// signupData is the signup page's render: the attestation (who
+// invited, who vouched, why, for which mailbox, until when), the
+// rules, and the form — the display name (prefilled with the
+// attested invitee) and the agreement. Note (when not empty) is the
+// re-render's complaint; a refusal re-render carries no
+// attestation, only the code, the action, and the note.
+type signupData struct {
+	Base, Name        string
+	Sponsor, Cosigner string
+	Solo              bool
+	Reason, Email     string
+	Expires, Code     string
+	Invitee           string
+	Action, Note      string
+}
+
+// joinedData is the outcome page: the account exists, the key is
+// on it — shown once, then never again. Install is the stamped
+// one-liner (empty when the hall serves no installer); Installer
+// says whether to speak of machines at all.
+type joinedData struct {
+	Base, Name, Member, Key string
+	Install                 string
+	Installer               bool
+}

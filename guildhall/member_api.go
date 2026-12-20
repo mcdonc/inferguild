@@ -263,7 +263,7 @@ func (s *memberSurface) grantRedeemed(
 	}
 	if err := s.led.GrantInvitation(
 		inv.ID, memberkey.Fingerprint(key),
-); err != nil {
+	); err != nil {
 		// The race lost (or the code died between the checks):
 		// undo the key and refuse. The winner's answer stands.
 		if rerr := s.keys.Revoke(key); rerr != nil {

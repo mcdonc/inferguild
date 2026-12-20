@@ -17,6 +17,13 @@
 //     A live code renders the confirm form; an expired or spent one
 //     renders the honest refusal at the status the approve route
 //     would have answered.
+//   - GET /signup/{code} and POST /signup/{code} are the signup
+//     page (#120): the attestation and the house rules beside the
+//     form, and the mint that answers it — the member key, shown
+//     once. The invite code is the capability here too; the mint
+//     itself is the guildhall's Signup seam.
+//   - GET /invite/{code} is the attestation read (#117): the page
+//     for a browser, the JSON `guild join` reads for everyone else.
 //   - POST /link/{code}/approve is mounted through ApproveHandler,
 //     which wraps the hub's route: a browser form POST (Accept
 //     prefers text/html) gets the HTML outcome page; every other
@@ -60,6 +67,8 @@ var (
 	grantedPage = web.MustPage(pageFiles, "pages/granted.html")
 	refusedPage = web.MustPage(pageFiles, "pages/refused.html")
 	invitePage  = web.MustPage(pageFiles, "pages/invite.html")
+	signupPage  = web.MustPage(pageFiles, "pages/signup.html")
+	joinedPage  = web.MustPage(pageFiles, "pages/joined.html")
 )
 
 // The layout reads Base off every page's data: the mount prefix
@@ -98,6 +107,13 @@ type Surface struct {
 	// guildhall with no ledger mints no invitations and answers no
 	// codes.
 	InviteLookup func(code string) (InviteView, error)
+	// Signup redeems one live invite code — the signup page's mint
+	// seam (#120), the guildhall's word behind the form: the gate,
+	// the grant, the key mint, all the redemption route's mechanics
+	// with pages instead of JSON. Nil means the signup routes are
+	// not mounted: a guildhall with no ledger or no key store mints
+	// nothing.
+	Signup func(code, name string) (SignupGrant, error)
 }
 
 // ModelPulse is one row of the front door's live table: the

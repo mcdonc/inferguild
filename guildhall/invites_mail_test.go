@@ -63,7 +63,7 @@ func TestInviteMailLane(t *testing.T) {
 		"To: cy@example.com",
 		"founder — the guild's founder — invited you directly.",
 		"my brother",
-		"Open this link to accept:",
+		"Open this link to sign up:",
 		att.SignupURL,
 		"The invitation expires " + expiry,
 	} {
@@ -71,7 +71,7 @@ func TestInviteMailLane(t *testing.T) {
 			t.Errorf("mail lacks %q:\n%s", want, msg.data)
 		}
 	}
-	if att.SignupURL != "http://hall.example/invite/"+att.Code {
+	if att.SignupURL != "http://hall.example/signup/"+att.Code {
 		t.Errorf("signup url = %q, want the confirm page's link", att.SignupURL)
 	}
 	// Exactly one mail per mint: the relay accepted nothing else.

@@ -4,5 +4,6 @@
 {{else}}<p>invited by <strong>{{.Sponsor}}</strong>, vouched by <strong>{{.Cosigner}}</strong>.</p>
 {{end}}{{if .Reason}}<p>why: {{.Reason}}</p>
 {{end}}<p>this invitation was made for <code>{{.Email}}</code>{{if .Expires}} and expires {{.Expires}}{{end}}.</p>
-<p>signing up opens here — keep this link and your code <code>{{.Code}}</code> safe: whoever holds them becomes the member.</p>
-{{end}}
+<p>keep this link and your code <code>{{.Code}}</code> safe: whoever holds them becomes the member.</p>
+{{if .SignupURL}}<p><a href="{{.SignupURL}}">sign up here</a> — read the rules, take your key.</p>
+{{end}}{{end}}

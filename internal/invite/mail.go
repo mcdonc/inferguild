@@ -55,16 +55,15 @@ func Mail(
 			"arrived at. If that is not you, tell the guild before you "+
 			"accept.\n\n",
 	)
-	fmt.Fprintf(&b, "Open this link to accept:\n\n  %s\n\n", signupURL)
+	fmt.Fprintf(&b, "Open this link to sign up:\n\n  %s\n\n", signupURL)
 	if recipeURL != "" {
 		base := strings.TrimSuffix(recipeURL, "/guild-recipe")
 		fmt.Fprintf(
 			&b,
 			"Bring your GPU hours, if you like. Your coding agent "+
-				"can do the whole setup: accept at the link above, then "+
+				"can do the whole setup: sign up at the link above, then "+
 				"hand it this block.\n\n"+
-				"  Accept the invitation at %s (you must click it "+
-				"yourself).\n"+
+				"  Sign up at %s (you must click it yourself).\n"+
 				"  Then follow the agent recipe end to end: %s\n"+
 				"  Stop and show me anything marked awaiting_member.\n"+
 				"  Ask me for the engine URL if the recipe cannot find "+

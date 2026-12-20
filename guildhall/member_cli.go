@@ -19,7 +19,8 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// runMember implements "guildhall member elevate".
+// runMember implements "guildhall member elevate" and
+// "guildhall member list".
 func runMember(args []string) int {
 	if len(args) == 0 {
 		usageMember()
@@ -28,6 +29,8 @@ func runMember(args []string) int {
 	switch args[0] {
 	case "elevate":
 		return runMemberElevate(args[1:])
+	case "list":
+		return runMemberList(args[1:])
 	default:
 		usageMember()
 		return 2
@@ -37,7 +40,8 @@ func runMember(args []string) int {
 func usageMember() {
 	fmt.Fprintln(os.Stderr,
 		"usage: guildhall member elevate <name> -reason \"<assembly decision>\" "+
-			"-ledger <path>")
+			"-ledger <path>\n"+
+			"       guildhall member list -ledger <path>")
 }
 
 // runMemberElevate records the founding-cohort mark and its
@@ -83,6 +87,58 @@ func runMemberElevate(args []string) int {
 		last := events[len(events)-1]
 		fmt.Fprintf(os.Stderr, "ledger: %s %s — %s\n", last.Kind, last.Member,
 			last.Detail)
+	}
+	return 0
+}
+
+// runMemberList prints the members with their sponsor/cosigner
+// provenance (#120): one line per member, the attestation chain's
+// word beside each name that came in through an invitation. The
+// founder and the key-issue'd members have no grant row — their
+// line says so, because that absence is the fact (the trust root
+// mints unilaterally; everyone else answered to two signatures).
+func runMemberList(args []string) int {
+	fs := flag.NewFlagSet("guildhall member list", flag.ContinueOnError)
+	store := fs.String("ledger", "", "path to the ledger store (required)")
+	fs.Usage = usageMember
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *store == "" {
+		usageMember()
+		return 2
+	}
+	s, err := ledger.Open(*store)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member list: %v\n", err)
+		return 1
+	}
+	defer s.Close()
+	members, err := s.Members()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member list: %v\n", err)
+		return 1
+	}
+	grants, err := s.Grants()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member list: %v\n", err)
+		return 1
+	}
+	byName := make(map[string]*ledger.Invitation, len(grants))
+	for i := range grants {
+		byName[grants[i].Invitee] = &grants[i]
+	}
+	for _, m := range members {
+		if g, ok := byName[m]; ok {
+			vouched := g.Sponsor + " and " + g.Cosigner
+			if g.Sponsor == g.Cosigner {
+				vouched = g.Sponsor + " (the founder's own invitation)"
+			}
+			fmt.Printf("%s\tinvited by %s\taccepted %s\n",
+				m, vouched, g.GrantedAt)
+			continue
+		}
+		fmt.Printf("%s\tno attested invitation (founder mint or key issue)\n", m)
 	}
 	return 0
 }
