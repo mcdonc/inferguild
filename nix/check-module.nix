@@ -83,6 +83,35 @@ let
     ];
   };
   badAssertions = lib.filter (a: !a.assertion && lib.hasPrefix "services.guildhall:" a.message) evalBad.config.assertions;
+
+  # The path guards: a dir name systemd cannot take must fail the
+  # eval, not the first boot (#124). systemd parses StateDirectory
+  # as a whitespace-separated list (a space becomes two
+  # directories), and silently drops names it cannot normalize: '.'
+  # ("path is not normalized"), and anything reading as absolute —
+  # '/var/lib//x' yields the name "/x" ("path is absolute").
+  evalWith =
+    extra:
+    nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        self.nixosModules.guildhall
+        {
+          services.guildhall = {
+            enable = true;
+          };
+        }
+        extra
+      ];
+    };
+  badAssertionsOf =
+    extra:
+    lib.filter
+      (a: !a.assertion && lib.hasPrefix "services.guildhall:" a.message)
+      (evalWith extra).config.assertions;
+  # A backup dir outside dataDir joins StateDirectory under its own
+  # name (it must live under /var/lib; asserted above).
+  backupSvc = (evalWith { services.guildhall.backup.dir = "/var/lib/guildhall-backups"; }).config.systemd.services.guildhall;
   # The rendered unit file — the text systemd actually reads, not
   # just the serviceConfig attrs (the preStart prefix and the
   # ExecStart line continuation render here, and only here).
@@ -127,7 +156,9 @@ assert svc.serviceConfig.Group == "guildhall";
 assert svc.serviceConfig.NoNewPrivileges or false == true;
 assert svc.serviceConfig.ProtectSystem == "strict";
 assert svc.serviceConfig.CapabilityBoundingSet == [ "" ];
-assert svc.serviceConfig.ReadWritePaths == [ "/var/lib/guildhall" ];
+assert !(svc.serviceConfig ? ReadWritePaths);
+assert svc.serviceConfig.StateDirectory == [ "guildhall" ];
+assert svc.serviceConfig.StateDirectoryMode == "0750";
 assert svc.serviceConfig.Restart == "on-failure";
 assert svc.serviceConfig.UMask == "0077";
 assert svc.serviceConfig.RestrictAddressFamilies == [
@@ -164,15 +195,42 @@ assert lib.hasInfix " -backup-dir /var/lib/guildhall/backups" execMin;
 assert lib.length badAssertions == 1;
 assert lib.hasInfix "challenges.enable requires catalogKeyFile" (lib.head badAssertions).message;
 
-# The rendered unit file: the seeding runs as root (exactly one "+"
-# prefix — NixOS's preStart attr renders WITHOUT one, so the module
-# goes through serviceConfig.ExecStartPre), and the ExecStart's
-# backslash-newline continuation survived rendering as one command:
+# The stateDir guard fires on every name systemd cannot take, and on
+# nothing else — exactly one failing module assertion per bad shape:
+# a space (two directories), '.' (unnormalizable, dropped), and an
+# empty segment ('/var/lib//x' reads as absolute '/x', dropped).
+assert lib.length (badAssertionsOf { services.guildhall.dataDir = "/var/lib/my guildhall"; }) == 1;
+assert lib.hasInfix "no empty" (lib.head (badAssertionsOf { services.guildhall.dataDir = "/var/lib/my guildhall"; })).message;
+assert lib.length (badAssertionsOf { services.guildhall.dataDir = "/var/lib/."; }) == 1;
+assert lib.length (badAssertionsOf { services.guildhall.dataDir = "/var/lib//x"; }) == 1;
+# A legal name stays legal — one segment, charset-safe.
+assert lib.length (badAssertionsOf { services.guildhall.dataDir = "/var/lib/a/b"; }) == 0;
+
+# The backup dir: an override outside dataDir but under /var/lib
+# becomes a second StateDirectory name; one outside /var/lib fails
+# the eval with the location assertion.
+assert backupSvc.serviceConfig.StateDirectory == [
+  "guildhall"
+  "guildhall-backups"
+];
+assert lib.length (badAssertionsOf { services.guildhall.backup.dir = "/var/lib/guildhall-backups"; }) == 0;
+assert lib.length (badAssertionsOf { services.guildhall.backup.dir = "/srv/inferguild-backups"; }) == 1;
+assert lib.hasInfix "inside dataDir or under /var/lib" (lib.head (badAssertionsOf { services.guildhall.backup.dir = "/srv/inferguild-backups"; })).message;
+
+# The rendered unit file: the store seeding runs as root (exactly one
+# "+" prefix — NixOS's preStart attr renders WITHOUT one, so the
+# module goes through serviceConfig.ExecStartPre), systemd owns the
+# state dir (the StateDirectory lines render; no ReadWritePaths,
+# #124), and the ExecStart's backslash-newline continuation survived
+# rendering as one command:
 # the binary alone on the ExecStart line, its first argument on the
 # next line.
 assert lib.hasInfix "ExecStartPre=+" unitText;
 assert !lib.hasInfix "ExecStartPre=++" unitText;
 assert lib.hasInfix "guildhall-prestart" unitText;
+assert lib.hasInfix "StateDirectory=guildhall" unitText;
+assert lib.hasInfix "StateDirectoryMode=0750" unitText;
+assert !lib.hasInfix "ReadWritePaths" unitText;
 assert lib.length execLines == 1;
 assert lib.hasSuffix "/bin/guildhall \\" execLine;
 assert lib.hasInfix " -addr 0.0.0.0:443 \\" firstArg;

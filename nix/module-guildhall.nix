@@ -57,11 +57,29 @@ let
   # and "[::1]:443" all resolve to 443.
   port = lib.toInt (lib.last (lib.splitString ":" cfg.listenAddress));
 
+  # systemd's StateDirectory names paths relative to /var/lib; the
+  # assertions below pin dataDir to that tree, so the name is the
+  # remainder of the path. Nested names ("a/b") are legal.
+  stateName = lib.removeSuffix "/"
+    (lib.removePrefix "/var/lib/" (toString cfg.dataDir));
+
   # The backup dir lives inside the state dir by default; an
-  # override outside it needs its own writable path (systemd
-  # ProtectSystem=strict makes everything else read-only).
+  # override outside it joins StateDirectory as its own name —
+  # ProtectSystem=strict leaves everything else read-only, and the
+  # only writable paths the unit can name are dirs systemd creates
+  # itself, which reach inside /var/lib alone (#124).
   backupDir = toString cfg.backup.dir;
-  backupDirOutside = !lib.hasPrefix (toString cfg.dataDir + "/") backupDir;
+  backupInsideState = lib.hasPrefix (toString cfg.dataDir + "/") backupDir && !lib.hasInfix "/.." backupDir;
+  backupName = lib.removeSuffix "/"
+    (lib.removePrefix "/var/lib/" backupDir);
+
+  # StateDirectory's names: the state dir, plus an override backup
+  # dir outside it. The default backup dir (and any override inside
+  # the state dir) needs no name of its own — the state dir is
+  # writable, and the server creates the dir itself.
+  stateDirs =
+    [ stateName ]
+    ++ lib.optional (!backupInsideState && cfg.backup.enable) backupName;
 
   # The member-keys store the module seeds when it is the default
   # one inside the state dir (the guildhall refuses to boot without
@@ -142,7 +160,9 @@ in
       description = ''
         The guildhall's state directory: the ledger store, the default
         member-keys and tokens stores, and the default backup dir.
-        Created and owned by the service user.
+        systemd creates it before the unit starts (StateDirectory)
+        and owns it to the service user at mode 0750. Must live
+        under /var/lib.
       '';
     };
 
@@ -319,7 +339,13 @@ in
         type = lib.types.path;
         default = cfg.dataDir + "/backups";
         defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/backups";
-        description = "The snapshot directory. The guildhall snapshots itself — no separate timer, one less moving part.";
+        description = ''
+          The snapshot directory. The guildhall snapshots itself — no
+          separate timer, one less moving part. The default lives in
+          dataDir, where the server creates it; an override outside
+          dataDir is created by the unit (StateDirectory) and must
+          live under /var/lib.
+        '';
       };
 
       interval = lib.mkOption {
@@ -393,6 +419,26 @@ in
         '';
       }
       {
+        assertion = lib.hasPrefix "/var/lib/" (toString cfg.dataDir) && stateName != "";
+        message = ''services.guildhall: dataDir must live under /var/lib — the unit creates it with systemd's StateDirectory, and that option only reaches inside /var/lib (#124).'';
+      }
+      {
+        assertion = lib.all
+          (s: s != "" && s != "." && s != ".." && builtins.match "[a-zA-Z0-9._-]+" s != null)
+          (lib.splitString "/" stateName);
+        message = ''services.guildhall: the dataDir's path under /var/lib may use only letters, digits, '.', '-' and '_' in each '/'-separated segment, with no empty, '.', or '..' segments — systemd parses StateDirectory as a whitespace-separated list (a space silently becomes two directories) and silently drops names it cannot normalize.'';
+      }
+      {
+        assertion = cfg.backup.enable -> (backupInsideState || (lib.hasPrefix "/var/lib/" backupDir && backupName != ""));
+        message = ''services.guildhall: backup.dir must live inside dataDir or under /var/lib — ProtectSystem=strict leaves everything else read-only, and the only dirs the unit can make writable are the ones systemd's StateDirectory creates before the mount namespace builds (#124).'';
+      }
+      {
+        assertion = cfg.backup.enable -> backupInsideState || !lib.hasPrefix "/var/lib/" backupDir || lib.all
+          (s: s != "" && s != "." && s != ".." && builtins.match "[a-zA-Z0-9._-]+" s != null)
+          (lib.splitString "/" backupName);
+        message = ''services.guildhall: a backup.dir under /var/lib but outside dataDir may use only letters, digits, '.', '-' and '_' in each '/'-separated segment, with no empty, '.', or '..' segments — systemd parses StateDirectory as a whitespace-separated list (a space silently becomes two directories) and silently drops names it cannot normalize.'';
+      }
+      {
         assertion = cfg.rate >= 0;
         message = "services.guildhall: rate must not be negative — the guildhall refuses to boot.";
       }
@@ -452,24 +498,31 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
 
-      # State the guildhall expects but never creates: the state
-      # dir, the empty member-keys store (auth is on by default and
-      # boot refuses without it — mint the first key into it with
-      # `guildhall key issue`), and the empty tokens store (boot
+      # The two stores the guildhall expects but never creates: the
+      # empty member-keys store (auth is on by default and boot
+      # refuses without it — mint the first key into it with
+      # `guildhall key issue`) and the empty tokens store (boot
       # refuses without it too, and link.granted mints into it, so
       # the service user owns both). Only the default stores inside
       # the state dir are seeded; operator-set member-key paths are
-      # the operator's files. The seeding must run as root (install
-      # -o/-g), and NixOS's preStart attr renders WITHOUT the root
-      # prefix — the "+" on ExecStartPre below is what defers the
-      # privilege drop until after the seeding.
+      # the operator's files. The state dir itself is systemd's:
+      # StateDirectory creates it owned by User=/Group= at mode 0750
+      # before the mount namespace builds, so a fresh host boots
+      # green (#124). The old shape — ReadWritePaths naming the dir,
+      # plus a root-prefixed ExecStartPre to seed it — crash-looped
+      # fresh hosts at "step NAMESPACE": namespace setup precedes
+      # every exec step, so the seeding never ran against a dir that
+      # did not exist yet. The store seeding keeps its root prefix:
+      # it repairs a store a stray root run or a restored backup
+      # left root-owned, which the service user could not.
 
       serviceConfig = {
+        StateDirectory = lib.unique stateDirs;
+        StateDirectoryMode = "0750";
         ExecStartPre = [
           "+${
             pkgs.writeShellScript "guildhall-prestart" ''
               set -eu
-              install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg (toString cfg.dataDir)}
               # Create when missing, then own and lock regardless: a
               # stray root run or a restored backup must not leave a
               # store unwritable for the service user (tokens are
@@ -483,9 +536,6 @@ in
               }
               ${lib.optionalString tokensSeeded "seed ${lib.escapeShellArg tokensDefault}"}
               ${lib.optionalString ((cfg.memberKeysFile != null || cfg.auth) && memberKeysSeeded) "seed ${lib.escapeShellArg memberKeysDefault}"}
-              ${lib.optionalString (backupDirOutside && cfg.backup.enable) ''
-                install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg backupDir}
-              ''}
             ''
           }"
         ];
@@ -522,9 +572,6 @@ in
           "AF_INET6"
           "AF_UNIX"
         ];
-        ReadWritePaths =
-          [ (toString cfg.dataDir) ]
-          ++ lib.optional (backupDirOutside && cfg.backup.enable) backupDir;
       };
     };
 
