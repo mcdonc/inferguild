@@ -225,7 +225,13 @@ func (s *memberSurface) liveRedeemable(
 	}
 	inv, err := s.led.InvitationByCode(code)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		// A store failure's text carries paths this public route's
+		// audience must not read: the fixed sentence goes out, the
+		// truth goes to the log (the signup seam's rule, shared).
+		s.log.Error("redeem failed on the hall's side",
+			"code", code, "err", err)
+		http.Error(w, "the hall could not complete the redeem — try again",
+			http.StatusInternalServerError)
 		return nil, false
 	}
 	if inv == nil || inv.Status != ledger.StatusMinted || inv.GrantedAt != "" {
@@ -253,12 +259,18 @@ func (s *memberSurface) grantRedeemed(
 	name string,
 ) {
 	if err := s.led.EnsureMember(name); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.log.Error("redeem failed to record the member", "member", name,
+			"err", err)
+		http.Error(w, "the hall could not complete the redeem — try again",
+			http.StatusInternalServerError)
 		return
 	}
 	key, err := s.keys.Issue(name)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.log.Error("redeem failed to mint the key", "member", name,
+			"err", err)
+		http.Error(w, "the hall could not complete the redeem — try again",
+			http.StatusInternalServerError)
 		return
 	}
 	if err := s.led.GrantInvitation(

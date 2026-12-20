@@ -104,10 +104,13 @@ dead=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' \
 [ "$dead" = "404" ] || fail "a dead code answered $dead, want the honest 404"
 
 # Step 2, submitted: agree to the rules, one POST, the key — shown
-# once. The lane is the run: exactly one mk_ may appear anywhere in
-# the whole journey's HTTP bodies.
+# once. The posted email is a lie on purpose: the readonly box shows
+# the attested address, and the hall must bind exactly that — the
+# form's email field is decoration, and the mint proves it by
+# succeeding anyway. Exactly one mk_ may appear in the whole
+# journey's HTTP bodies.
 joined=$(curl -s -H 'Accept: text/html' -X POST "http://$addr/signup/$code" \
-  --data 'name=cy&agree=yes&email=cy@example.com')
+  --data 'name=cy&agree=yes&email=attacker@example.com')
 cy_key=$(grep -o 'mk_[0-9a-f]*' <<<"$joined" | head -1) \
   || fail "the joined page carries no member key: $joined"
 keys_in_page=$(grep -o 'mk_[0-9a-f]*' <<<"$joined" | sort -u | wc -l)

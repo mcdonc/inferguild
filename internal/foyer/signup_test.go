@@ -7,6 +7,7 @@ package foyer_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -143,6 +144,14 @@ func TestSignupFormMints(t *testing.T) {
 	if status != http.StatusCreated {
 		t.Fatalf("machine POST: %d %s", status, body)
 	}
+	// The wire bytes are the redemption route's shape — the tags,
+	// not struct-field luck (Go's decoder matches case-blind, so an
+	// untagged struct would decode fine and still be wrong).
+	for _, want := range []string{`"member": "cy"`, `"key": "mk_one"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("machine reply is not the redeem shape: %s", body)
+		}
+	}
 	var reply struct {
 		Member string `json:"member"`
 		Key    string `json:"key"`
@@ -171,6 +180,11 @@ func TestSignupFormFaults(t *testing.T) {
 				}
 			case "racer":
 				return foyer.SignupGrant{}, foyer.ErrInviteSpent
+			case "glitch":
+				// The store broke: the client reads the fixed sentence,
+				// never the error (its text carries paths).
+				return foyer.SignupGrant{}, errors.New(
+					"boom: /home/secret/keys.json: no such file")
 			}
 			return foyer.SignupGrant{Member: name, Key: "mk_x"}, nil
 		}, "")
@@ -232,6 +246,17 @@ func TestSignupFormFaults(t *testing.T) {
 	if status != http.StatusNotFound ||
 		!strings.Contains(body, "grants exactly once") {
 		t.Fatalf("unknown POST: %d %s", status, body)
+	}
+
+	// A broken store: the fixed sentence, and nothing of the error
+	// behind it.
+	status, body = post(map[string][]string{
+		"name": {"glitch"}, "agree": {"yes"},
+	})
+	if status != http.StatusInternalServerError ||
+		!strings.Contains(body, "could not complete the signup") ||
+		strings.Contains(body, "keys.json") {
+		t.Fatalf("broken-store POST: %d %s", status, body)
 	}
 }
 

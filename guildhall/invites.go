@@ -849,14 +849,19 @@ func signupOf(
 		}
 		inv, err := s.led.InvitationByCode(code)
 		if err != nil {
-			return foyer.SignupGrant{}, err
+			return foyer.SignupGrant{}, s.broken(err, "resolve", code)
 		}
 		if inv == nil || inv.Status != ledger.StatusMinted ||
 			inv.GrantedAt != "" {
 			return foyer.SignupGrant{}, foyer.ErrInviteUnknown
 		}
 		expires, perr := time.Parse(time.RFC3339Nano, inv.Expires)
-		if perr != nil || !time.Now().Before(expires) {
+		if perr != nil {
+			// A corrupt row reads as unknown — the confirm lookup's
+			// answer for the same bytes, so the two readers agree.
+			return foyer.SignupGrant{}, foyer.ErrInviteUnknown
+		}
+		if !time.Now().Before(expires) {
 			return foyer.SignupGrant{}, foyer.ErrInviteExpired
 		}
 		if name != inv.Invitee {
@@ -865,11 +870,11 @@ func signupOf(
 			}
 		}
 		if err := s.led.EnsureMember(name); err != nil {
-			return foyer.SignupGrant{}, err
+			return foyer.SignupGrant{}, s.broken(err, "record", name)
 		}
 		key, err := s.keys.Issue(name)
 		if err != nil {
-			return foyer.SignupGrant{}, err
+			return foyer.SignupGrant{}, s.broken(err, "mint the key for", name)
 		}
 		if err := s.led.GrantInvitation(
 			inv.ID, memberkey.Fingerprint(key),
@@ -890,4 +895,16 @@ func signupOf(
 		}
 		return foyer.SignupGrant{Member: name, Key: key}, nil
 	}
+}
+
+// broken is the seam's store-failure answer: the truth goes to the
+// log, the client gets the fixed sentence — a wrapped error's text
+// carries absolute paths, and the signup page's whole audience is
+// unauthenticated.
+func (s *inviteSurface) broken(err error, what, subject string) error {
+	s.log.Error(
+		"signup failed on the hall's side — the client got the fixed refusal",
+		"what", what, "subject", subject, "err", err,
+	)
+	return fmt.Errorf("signup: %w", foyer.ErrInviteBroken)
 }

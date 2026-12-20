@@ -44,8 +44,7 @@ func signupHall(t *testing.T) (
 	led *ledger.Store,
 	keys *memberkey.File,
 	h *hub.Hub,
-	ledgerPath string,
-	fkey string,
+	ledgerPath, keysPath, fkey string,
 ) {
 	t.Helper()
 	ledgerPath = filepath.Join(t.TempDir(), "ledger.db")
@@ -55,7 +54,7 @@ func signupHall(t *testing.T) (
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	keysPath := filepath.Join(t.TempDir(), "keys.json")
+	keysPath = filepath.Join(t.TempDir(), "keys.json")
 	keys, err = memberkey.CreateFile(keysPath)
 	if err != nil {
 		t.Fatalf("memberkey.CreateFile: %v", err)
@@ -103,7 +102,7 @@ func signupHall(t *testing.T) (
 	mountAccountSurface(mux, keys, nodes, led, h, -100, isurf)
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv, led, keys, h, ledgerPath, fkey
+	return srv, led, keys, h, ledgerPath, keysPath, fkey
 }
 
 // htmlDo is one call in the browser shape — the Accept header is
@@ -191,7 +190,7 @@ func selfInvite(
 // row → the key opening the account page → the key approving the
 // member's own machine. Serving rides the signup-lane script.
 func TestSignupJourney(t *testing.T) {
-	srv, led, keys, h, _, fkey := signupHall(t)
+	srv, led, keys, h, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	// The page: the attestation, the rules, the form.
@@ -277,11 +276,17 @@ func TestSignupJourney(t *testing.T) {
 	}
 
 	// The machine shape: the same POST without an Accept header
-	// reads the mint as JSON — the redemption route's reply.
+	// reads the mint as JSON — the redemption route's reply shape,
+	// byte for byte (the tags, not struct-field luck).
 	sc, body := plainDo(t, srv, http.MethodPost,
 		"/signup/"+code2, "name=dee&agree=yes")
 	if sc != http.StatusCreated {
 		t.Fatalf("machine POST: %d %s", sc, body)
+	}
+	for _, want := range []string{`"member": "dee"`, `"key": "mk_`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("machine reply is not the redeem shape: %s", body)
+		}
 	}
 	var reply struct {
 		Member string `json:"member"`
@@ -290,6 +295,9 @@ func TestSignupJourney(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &reply); err != nil ||
 		reply.Member != "dee" || !strings.HasPrefix(reply.Key, "mk_") {
 		t.Fatalf("machine reply = %s (%v)", body, err)
+	}
+	if _, ok := keys.Lookup(reply.Key); !ok {
+		t.Errorf("the machine door's key does not resolve in the key store")
 	}
 
 	// Self-approval: the machine asks, the minted key answers —
@@ -308,7 +316,7 @@ func TestSignupJourney(t *testing.T) {
 // hall: spent is the one unknown answer, expired is the honest 410
 // through GET and POST alike, and a refusal mints nothing.
 func TestSignupDeadCodes(t *testing.T) {
-	srv, led, _, _, _, fkey := signupHall(t)
+	srv, led, _, _, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	// Burn the code behind the surface's back — the store is the
@@ -360,7 +368,7 @@ func TestSignupDeadCodes(t *testing.T) {
 // (#120): granted members carry their sponsor/cosigner word, the
 // trust root's own line says why it has none.
 func TestMemberListProvenance(t *testing.T) {
-	srv, _, _, _, ledgerPath, fkey := signupHall(t)
+	srv, _, _, _, ledgerPath, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 	sc, page := htmlDo(t, srv, "", http.MethodPost,
 		"/signup/"+code, "name=cy&agree=yes")
@@ -381,5 +389,73 @@ func TestMemberListProvenance(t *testing.T) {
 	if !strings.Contains(out.exit,
 		"founder\tno attested invitation (founder mint or key issue)") {
 		t.Errorf("member list lacks the founder's honest line:\n%s", out.exit)
+	}
+}
+
+// TestSignupGrantsExactlyOnceUnderRace drives the property both
+// mints lean on: eight concurrent form POSTs on one live code —
+// exactly one success, one key left on the keys file (every loser's
+// mint is revoked), one accepted row with the winner's fingerprint.
+// The losers' refusals are the honest answers, whichever gate
+// caught them: the pre-check's unknown, or the once-gate's 409.
+func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
+	srv, led, _, _, _, keysPath, fkey := signupHall(t)
+	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
+
+	const racers = 8
+	type outcome struct {
+		status int
+		body   string
+	}
+	results := make(chan outcome, racers)
+	for i := 0; i < racers; i++ {
+		go func() {
+			sc, body := plainDo(t, srv, http.MethodPost,
+				"/signup/"+code, "name=cy&agree=yes")
+			results <- outcome{sc, body}
+		}()
+	}
+	wins := 0
+	for i := 0; i < racers; i++ {
+		r := <-results
+		if r.status == http.StatusOK || r.status == http.StatusCreated {
+			wins++
+			if mk := memberKeyShape.FindString(r.body); mk == "" {
+				t.Errorf("a winning answer carried no key: %s", r.body)
+			}
+		} else if strings.Contains(r.body, "mk_") {
+			t.Errorf("a refused answer leaked a key: %d %s", r.status, r.body)
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("%d of %d racers minted; a code grants exactly once",
+			wins, racers)
+	}
+
+	// The keys file holds the winner's key and nothing else — every
+	// loser's mint was revoked (the property the docs promise: the
+	// loser leaves with nothing).
+	raw, err := os.ReadFile(keysPath)
+	if err != nil {
+		t.Fatalf("read keys file: %v", err)
+	}
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		t.Fatalf("parse keys file: %v", err)
+	}
+	if len(entries) != 2 {
+		// The founder's key plus exactly one survivor.
+		t.Fatalf("the keys file holds %d entries; want the founder's "+
+			"and the winner's alone", len(entries))
+	}
+
+	grants, err := led.Grants()
+	if err != nil || len(grants) != 1 {
+		t.Fatalf("Grants = %+v, %v; want the one accepted account",
+			grants, err)
+	}
+	if grants[0].Invitee != "cy" || grants[0].KeyHash == "" {
+		t.Fatalf("accepted row = %+v; want cy with a fingerprint",
+			grants[0])
 	}
 }

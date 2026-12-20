@@ -43,11 +43,23 @@ func (e *NameMismatch) Error() string {
 
 // SignupGrant is the mint's answer: the member's display name and
 // the one-time key. The key exists in this reply and in the page
-// that renders it — nowhere else, and never again.
+// that renders it — nowhere else, and never again. The tags are
+// the redemption route's reply shape: the two doors are
+// indistinguishable on the wire, too.
 type SignupGrant struct {
-	Member string
-	Key    string
+	Member string `json:"member"`
+	Key    string `json:"key"`
 }
+
+// ErrInviteBroken is the mint's internal failure — a store that
+// would not read or write. The client gets this fixed sentence and
+// nothing else: the real error carries absolute paths, and the
+// signup page's whole audience is unauthenticated. The hall logs
+// the truth.
+var ErrInviteBroken = errors.New(
+	"the hall could not complete the signup — try again; if it keeps "+
+		"failing, tell the guild's founder",
+)
 
 // SignupPageHandler serves GET /signup/{code} — the mail link's
 // target. A live code renders the attestation, the house rules, and
@@ -100,14 +112,10 @@ func (s *Surface) SignupPageHandler() http.Handler {
 // is what the ledger binds.
 func (s *Surface) SignupHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodPost && req.Method != http.MethodHead {
+		if req.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
 			http.Error(w, "POST to redeem an invite code",
 				http.StatusMethodNotAllowed)
-			return
-		}
-		if req.Method == http.MethodHead {
-			w.WriteHeader(http.StatusOK)
 			return
 		}
 		code := req.PathValue("code")
@@ -146,6 +154,11 @@ func (s *Surface) SignupHandler() http.Handler {
 			case errors.Is(err, ErrInviteUnknown):
 				s.serveInviteRefusal(w, req, http.StatusNotFound,
 					inviteUnknownText)
+			case errors.Is(err, ErrInviteBroken):
+				// The fixed sentence, not the error: a store failure's
+				// text carries paths this page's audience must not read.
+				s.serveInviteRefusal(w, req,
+					http.StatusInternalServerError, ErrInviteBroken.Error())
 			default:
 				var mm *NameMismatch
 				if errors.As(err, &mm) {
@@ -153,7 +166,8 @@ func (s *Surface) SignupHandler() http.Handler {
 						mm.Error())
 					return
 				}
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				s.serveInviteRefusal(w, req,
+					http.StatusInternalServerError, ErrInviteBroken.Error())
 			}
 			return
 		}
@@ -166,12 +180,8 @@ func (s *Surface) SignupHandler() http.Handler {
 			return
 		}
 		joinedPage.Execute(w, http.StatusOK, joinedData{
-			Base:      s.Prefix,
-			Name:      s.Name,
-			Member:    grant.Member,
-			Key:       grant.Key,
-			Install:   s.installLine(),
-			Installer: s.Installer && s.stampedOrigin() != "",
+			Base: s.Prefix, Name: s.Name, Member: grant.Member,
+			Key: grant.Key, Install: s.installLine(),
 		})
 	})
 }
@@ -244,10 +254,8 @@ type signupData struct {
 
 // joinedData is the outcome page: the account exists, the key is
 // on it — shown once, then never again. Install is the stamped
-// one-liner (empty when the hall serves no installer); Installer
-// says whether to speak of machines at all.
+// one-liner, empty when the hall serves no installer.
 type joinedData struct {
 	Base, Name, Member, Key string
 	Install                 string
-	Installer               bool
 }
