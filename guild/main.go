@@ -89,8 +89,8 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
-	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -156,7 +156,7 @@ serving verbs (the daemon under the same roof):
                                   the guided intake's local verbs
   guild pause | resume | status   the running daemon's control clients
 
-flags every member verb takes: -hall URL (default $GUILD_HALL or
+flags every member verb takes: --hall URL (default $GUILD_HALL or
 http://127.0.0.1:8080); the member key comes from $GUILD_KEY, stdin
 when piped, or the terminal prompt.
 `
@@ -948,7 +948,7 @@ func loadToken(path, nodeID string) (string, error) {
 	return token, nil
 }
 
-// memberHallBase derives the member CLI's -hall base from the
+// memberHallBase derives the member CLI's --hall base from the
 // daemon's dial URL: the scheme swaps to http/https and the path
 // drops whole — the node endpoint may carry a reverse-proxy prefix
 // (`wss://host/guildhall/node`), and the member API mounts at the
@@ -982,7 +982,7 @@ func showLink(code, hall string) {
 	fmt.Fprintf(
 		os.Stderr,
 		"guild: this machine asks to join — approve code %s from a "+
-			"machine holding your member key (`guild link approve %s -hall %s`, "+
+			"machine holding your member key (`guild link approve %s --hall %s`, "+
 			"`guild link list` shows every machine asking); waiting\n",
 		code,
 		code,

@@ -848,9 +848,9 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 		LINK=$(tail -n 50 "$INSTALL_ROOT$STATE_DIR/guild.log" 2>/dev/null |
 			grep -oE 'code [A-Z]{4}-[0-9]{4}' | cut -d' ' -f2 | tail -n1 || true)
 		if [ -n "$LINK" ]; then
-			info "approve this machine: 'guild link approve $LINK -hall $GUILDHALL' from a machine holding your member key ('guild link list' shows every machine asking)"
+			info "approve this machine: 'guild link approve $LINK --hall $GUILDHALL' from a machine holding your member key ('guild link list' shows every machine asking)"
 		else
-			info "next: approve this machine from the code in the log (tail $STATE_DIR/guild.log): 'guild link approve <code> -hall $GUILDHALL'"
+			info "next: approve this machine from the code in the log (tail $STATE_DIR/guild.log): 'guild link approve <code> --hall $GUILDHALL'"
 		fi
 	else
 		# Every systemctl call keeps stdout clean: the machine-
@@ -871,9 +871,9 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 		LINK=$($SUDO journalctl -u "$SERVICE" --no-pager -n 50 2>/dev/null |
 			grep -oE 'code [A-Z]{4}-[0-9]{4}' | cut -d' ' -f2 | tail -n1 || true)
 		if [ -n "$LINK" ]; then
-			info "approve this machine: 'guild link approve $LINK -hall $GUILDHALL' from a machine holding your member key ('guild link list' shows every machine asking)"
+			info "approve this machine: 'guild link approve $LINK --hall $GUILDHALL' from a machine holding your member key ('guild link list' shows every machine asking)"
 		else
-			info "next: approve this machine from the code in the journal (journalctl -u $SERVICE -n 20): 'guild link approve <code> -hall $GUILDHALL'"
+			info "next: approve this machine from the code in the journal (journalctl -u $SERVICE -n 20): 'guild link approve <code> --hall $GUILDHALL'"
 		fi
 	fi
 else

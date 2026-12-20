@@ -1,7 +1,7 @@
 // The member verbs' shared plumbing (issue #157): how `guild` finds
 // the hall, and how it holds the member key.
 //
-// The hall's base URL is the -hall flag, else $GUILD_HALL, else the
+// The hall's base URL is the --hall flag, else $GUILD_HALL, else the
 // dev hall at 127.0.0.1:8080.
 //
 // The member key's discipline is the acceptance criterion's core:
@@ -31,7 +31,7 @@ import (
 	"golang.org/x/term"
 )
 
-// defaultHall is the dev hall; a member points -hall at their guild
+// defaultHall is the dev hall; a member points --hall at their guild
 // for anything real.
 const defaultHall = "http://127.0.0.1:8080"
 
@@ -40,12 +40,12 @@ const defaultHall = "http://127.0.0.1:8080"
 // pulls a real record.
 const hallTimeout = 15 * time.Second
 
-// memberFlagSet is a member verb's flag set: the shared -hall flag,
+// memberFlagSet is a member verb's flag set: the shared --hall flag,
 // errors and usage on stderr, the verb name on every refusal.
 // memberId names the verb for the usage line ("guild link approve").
 func memberFlagSet(memberId string) (*flag.FlagSet, *string) {
 	fs := flag.NewFlagSet("guild "+memberId, flag.ContinueOnError)
-	usage.Set(fs, "guild "+memberId+" --guildhall <url> --tokens <path>")
+	usage.Set(fs, "guild "+memberId+" --hall <url>")
 	fs.SetOutput(os.Stderr)
 	hall := fs.String("hall", os.Getenv("GUILD_HALL"),
 		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+")")

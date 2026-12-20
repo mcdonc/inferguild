@@ -13,8 +13,8 @@ import (
 	"encoding/json"
 	"flag"
 
-	"github.com/mcdonc/inferguild/internal/usage"
 	"fmt"
+	"github.com/mcdonc/inferguild/internal/usage"
 	"io"
 	"net/http"
 	"os"

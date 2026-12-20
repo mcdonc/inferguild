@@ -24,7 +24,6 @@ import (
 	"io"
 	"os"
 	"reflect"
-	"sort"
 	"strings"
 )
 
@@ -64,10 +63,10 @@ func Fprint(w io.Writer, fs *flag.FlagSet, summary string) {
 	fs.VisitAll(func(f *flag.Flag) {
 		flags = append(flags, f)
 	})
-	sort.Slice(flags, func(i, j int) bool { return flags[i].Name < flags[j].Name })
 	for _, f := range flags {
-		fmt.Fprintf(w, "\n  %s\n", renderName(f))
-		for _, line := range wrap(unwrap(f.Usage), 8, limit) {
+		ph, text := placeholder(f)
+		fmt.Fprintf(w, "\n  %s\n", renderName(f, ph))
+		for _, line := range wrap(text, 8, limit) {
 			fmt.Fprintln(w, line)
 		}
 		if d := renderDefault(f); d != "" {
@@ -107,21 +106,22 @@ func digits(s string) int {
 
 // renderName is one flag's first line: the long form plus the value
 // placeholder. Single-character names keep the short-option dash.
-func renderName(f *flag.Flag) string {
+func renderName(f *flag.Flag, ph string) string {
 	prefix := "--"
 	if len(f.Name) == 1 {
 		prefix = "-"
 	}
-	if ph := placeholder(f); ph != "" {
+	if ph != "" {
 		return prefix + f.Name + " " + ph
 	}
 	return prefix + f.Name
 }
 
 // placeholder is the value's display name: a backquoted word in the
-// usage text (consumed from it, PrintDefaults's rule), else the
-// flag's type name. Booleans take no placeholder.
-func placeholder(f *flag.Flag) string {
+// usage text (consumed from it, PrintDefaults's rule, kept verbatim
+// — no case change), else the flag's type name. Booleans take no
+// placeholder. The second return is the consumed text.
+func placeholder(f *flag.Flag) (string, string) {
 	usage := f.Usage
 	for {
 		start := strings.IndexRune(usage, '`')
@@ -136,13 +136,13 @@ func placeholder(f *flag.Flag) string {
 		name := rest[:end]
 		usage = usage[:start] + name + rest[end+1:]
 		if name != "" {
-			return strings.ToUpper(name)
+			return name, usage
 		}
 	}
 	if _, ok := f.Value.(interface{ IsBoolFlag() bool }); ok {
-		return ""
+		return "", usage
 	}
-	return typeName(f)
+	return typeName(f), usage
 }
 
 // typeName is the flag's value type, the placeholder PrintDefaults
@@ -155,18 +155,16 @@ func typeName(f *flag.Flag) string {
 	switch typ.Elem().Name() {
 	case "stringValue":
 		return "string"
-	case "intValue":
+	case "intValue", "int64Value":
 		return "int"
-	case "int64Value":
-		return "int64"
-	case "uintValue":
+	case "uintValue", "uint64Value":
 		return "uint"
 	case "float64Value":
 		return "float"
 	case "durationValue":
 		return "duration"
 	default:
-		return typ.Elem().Name()
+		return "value"
 	}
 }
 
@@ -189,7 +187,7 @@ func renderDefault(f *flag.Flag) string {
 // isZeroValue mirrors flag's own check: the String() of a zero of
 // the flag value's concrete type, compared against the default. A
 // value that cannot be zeroed reports non-zero (its default shows).
-func isZeroValue(f *flag.Flag, value string) bool {
+func isZeroValue(f *flag.Flag, value string) (zero bool) {
 	typ := reflect.TypeOf(f.Value)
 	if typ == nil || typ.Kind() != reflect.Pointer {
 		return false
@@ -198,13 +196,23 @@ func isZeroValue(f *flag.Flag, value string) bool {
 	if !ok {
 		return false
 	}
+	// A custom Value whose String panics on the zero instance is
+	// flag's own hazard too; report non-zero rather than crash the
+	// help rendering.
+	defer func() {
+		if recover() != nil {
+			zero = false
+		}
+	}()
 	return zv.String() == value
 }
 
 // wrap hard-wraps one paragraph of already-single-spaced text to
 // width, indenting every line but the first by indent spaces. Words
 // longer than the line stand alone — a break inside a token is the
-// unreadable shape this package exists to prevent.
+// unreadable shape this package exists to prevent. Widths count
+// bytes, not runes: usage text's multibyte characters (→, —, §)
+// under-fill the line rather than overflow it, the safe direction.
 func wrap(text string, indent, width int) []string {
 	pad := strings.Repeat(" ", indent)
 	var lines []string

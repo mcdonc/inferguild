@@ -198,7 +198,7 @@ done
 [ -n "$code" ] || fail "the installed daemon never requested a link: $(cat "$tmp/guild.log")"
 echo "release-lane: approving the machine (code $code) as member demo, under the member key" >&2
 demo_key=$("$tmp/guildhall" key issue --member demo --keys "$tmp/keys.json")
-GUILD_KEY="$demo_key" "$tmp/daemon" link approve "$code" -hall "http://$addr" > /dev/null
+GUILD_KEY="$demo_key" "$tmp/daemon" link approve "$code" --hall "http://$addr" > /dev/null
 ok=""
 for _ in $(seq 1 200); do
   grep -q "guildhall connected" "$tmp/guild.log" && ok=1 && break

@@ -134,11 +134,11 @@ grep -q "cy" <<<"$acct" || fail "the minted key does not open the tab"
 # the ledger. The tab carries the new word; the attestation row
 # keeps the attested one.
 GUILD_KEY="$cy_key" "$tmp/guild" address set cy2@example.com \
-  -hall "http://$addr" || fail "guild address set failed"
+  --hall "http://$addr" || fail "guild address set failed"
 acct=$(curl -s -H "Authorization: Bearer $cy_key" "http://$addr/account/tab")
 grep -q "cy2@example.com" <<<"$acct" \
   || fail "the tab does not carry the re-pointed address: $acct"
-tab=$(GUILD_KEY="$cy_key" "$tmp/guild" tab -hall "http://$addr") \
+tab=$(GUILD_KEY="$cy_key" "$tmp/guild" tab --hall "http://$addr") \
   || fail "guild tab failed"
 grep -q "cy2@example.com" <<<"$tab" \
   || fail "the tab does not carry the re-pointed address: $tab"
@@ -187,7 +187,7 @@ done
 # The journey's last leg: an app's serving token, minted
 # member-side, answers /v1.
 tok_out=$(GUILD_KEY="$cy_key" "$tmp/guild" token issue --label myapp \
-  -hall "http://$addr") || fail "guild token issue failed"
+  --hall "http://$addr") || fail "guild token issue failed"
 tok=$(grep -o 'st_[0-9a-f]*' <<<"$tok_out" | head -1) \
   || fail "the serving token mint printed no token"
 ans=$(curl -s -o /dev/null -w '%{http_code}' \

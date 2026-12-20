@@ -82,9 +82,9 @@ if [ -z "$code" ]; then
   exit 1
 fi
 echo "link-lane: the machine displayed code $code; approving from the second handle" >&2
-seen=$(GUILD_KEY="$demo_key" "$tmp/guild" link list -hall "http://$addr")
+seen=$(GUILD_KEY="$demo_key" "$tmp/guild" link list --hall "http://$addr")
 grep -q "$code" <<<"$seen" || { echo "link-lane: guild link list did not show $code" >&2; exit 1; }
-GUILD_KEY="$demo_key" "$tmp/guild" link approve "$code" -hall "http://$addr"
+GUILD_KEY="$demo_key" "$tmp/guild" link approve "$code" --hall "http://$addr"
 ok=""
 for _ in $(seq 1 200); do
   grep -q "guildhall connected" "$tmp/guild.log" && ok=1 && break
@@ -110,9 +110,9 @@ for _ in $(seq 1 200); do
   sleep 0.1
 done
 [ -n "$code2" ] || { echo "link-lane: the second machine never requested a link" >&2; exit 1; }
-GUILD_KEY="$demo_key" "$tmp/guild" link deny "$code2" -hall "http://$addr" >/dev/null
+GUILD_KEY="$demo_key" "$tmp/guild" link deny "$code2" --hall "http://$addr" >/dev/null
 sleep 1
-after=$(GUILD_KEY="$demo_key" "$tmp/guild" link list -hall "http://$addr")
+after=$(GUILD_KEY="$demo_key" "$tmp/guild" link list --hall "http://$addr")
 grep -q "$code2" <<<"$after" \
   && { echo "link-lane: a denied code still shows in the list" >&2; exit 1; }
 grep -q "node linked" "$tmp/guildhall.log" \
