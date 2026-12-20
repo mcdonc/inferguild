@@ -27,6 +27,7 @@ import (
 
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
 	"github.com/mcdonc/inferguild/internal/atomicfile"
+	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -134,7 +135,9 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	}
 	applyURL(cfg, in.engineURL, res)
 	spec, existingIdx := specFor(cfg, in.id)
-	applyFacts(in, &spec)
+	if err := applyFacts(in, &spec); err != nil {
+		return nil, err
+	}
 	entry := catalogEntryOf(pc, linked, in.id)
 	prefillFromEntry(entry, &spec, res)
 	// The lane facts refuse first: a config the daemon refuses to
@@ -201,7 +204,7 @@ func applyURL(cfg *engineFile, url string, res *setupWriteResult) {
 // applyFacts merges the flags onto the id's spec: a flag beats an
 // existing entry. Absent flags leave the entry's own values — a
 // re-run of write is a no-op, not a wipe.
-func applyFacts(in writeInput, spec *engine.ModelSpec) {
+func applyFacts(in writeInput, spec *engine.ModelSpec) error {
 	if in.container != "" {
 		spec.Container = in.container
 	}
@@ -211,9 +214,17 @@ func applyFacts(in writeInput, spec *engine.ModelSpec) {
 	if in.quant != "" {
 		spec.Quant = in.quant
 	}
+	if in.context < 0 {
+		return fmt.Errorf(
+			"--context %d is negative — the window is a token count: "+
+				"zero claims nothing and the entry's governs, a stated "+
+				"one is positive",
+			in.context)
+	}
 	if in.context > 0 {
 		spec.Context = in.context
 	}
+	return nil
 }
 
 // prefillFromEntry fills the facts the member left absent from the
@@ -387,11 +398,13 @@ type entryVerdict struct {
 }
 
 // compareEntry judges the resolved spec against the accepted
-// entry. The rules, strongest first: an artifact set in the
-// member's container makes the entry's words and file layout
-// contractual — any divergence refuses, because the hash lane
-// would refuse it at serve time anyway. Words alone (a
-// declared-rung entry, or a set in another format) warn.
+// entry, mirroring verify.go's serve-time gates (#147). No set in
+// the member's container: the configuration can never serve —
+// refuse, naming what the entry does bless. A set present: the
+// layout is contractual (a named file missing or resized refuses);
+// context is exact match (both directions refuse); quant at the
+// hash rung is bytes-arbitrated, so a word divergence with matching
+// layout warns — verified weights serve against a stale word.
 func compareEntry(
 	entry protocol.ModelEntry,
 	spec engine.ModelSpec,
@@ -409,16 +422,6 @@ func compareEntry(
 	v, werr := judgeWords(entry, spec)
 	if werr != nil {
 		return nil, werr
-	}
-	if spec.Path == "" {
-		// The entry's bytes are on this box somewhere; a declared
-		// spec beside a byte-carrying entry is a refusal: the hash
-		// lane cannot run without a path, and the entry promises
-		// one.
-		return nil, fmt.Errorf(
-			"the accepted entry carries a %s artifact set — name "+
-				"--path so the beadle hashes the set in place (#89)",
-			spec.Container)
 	}
 	v.kind = checkMatched
 	return v, compareSet(set, spec)
@@ -511,6 +514,13 @@ func compareSet(
 ) error {
 	for i := range set.Files {
 		f := &set.Files[i]
+		// The name rides in the signed set, but serve time applies
+		// the spelling rule to exactly these bytes ("trusted for
+		// who said a thing, not for how it was spelled") — intake
+		// checks the same shape a pass would.
+		if err := catalog.ValidShardName(f.Name); err != nil {
+			return fmt.Errorf("entry file %q: %w", f.Name, err)
+		}
 		st, err := os.Stat(filepath.Join(spec.Path, f.Name))
 		if err != nil {
 			return fmt.Errorf(

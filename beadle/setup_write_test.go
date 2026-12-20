@@ -556,3 +556,19 @@ func TestSetupWriteIgnoresStrayFilesBesideTheSet(t *testing.T) {
 		t.Fatalf("a resized weight wrote clean: %v", err)
 	}
 }
+
+func TestSetupWriteRefusesNegativeContextFlag(t *testing.T) {
+	// A negative context cannot exist; the flag is refused, not
+	// silently dropped (the same rule checkLanes applies to the
+	// config at boot).
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.context = -1
+	}))
+	if err == nil || !strings.Contains(err.Error(), "negative") {
+		t.Fatalf("err: %v", err)
+	}
+}

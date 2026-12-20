@@ -70,6 +70,12 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 		"setup write",
 		"awaiting_member",
 		"hash lane only",
+		// The facts come before the install (#147's byte floor):
+		// both texts fetch the binary first and install with the
+		// four facts, and both name the sudo requirement.
+		"release/beadle-$goos-$goarch.tar.gz",
+		"--container <c>",
+		"run under sudo",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("JOINING.md's intake lacks %q", want)

@@ -8,11 +8,15 @@ package release
 // same text; a test pins the two together so they cannot drift.
 //
 // The recipe is written for the reader the intake actually has:
-// the joiner's coding agent. It is a validate loop — install,
-// probe, locate, check, write, read the exit code — with the one
-// human step marked (the attestation approval) and the escape
-// hatch named (the engine's launcher says where the weights were
-// loaded from). A human runs the same steps typed by hand.
+// the joiner's coding agent. It is a validate loop — fetch the
+// binary, probe, locate, check, install with the four facts,
+// write — with the one human step marked (the attestation
+// approval) and the escape hatch named (the engine's launcher says
+// where the weights were loaded from). A human runs the same
+// steps typed by hand. The facts come before the install because
+// the byte floor (#147) leaves the installer no other honest
+// order: a model the arguments cannot state is a draft the
+// proposal lane never sends.
 
 import (
 	"fmt"
@@ -27,7 +31,7 @@ const RecipeText = `# Attach your machine to the guild — the agent recipe
 
 This recipe matches beadle {{VERSION}}. The guildhall serves it
 with the beadle it deploys, so the verbs below are the verbs the
-install just put on this machine.
+install puts on this machine.
 
 You are setting up a member's machine to share its idle GPU hours
 with the guild. The member knows two facts only: the engine URL
@@ -39,27 +43,30 @@ there, hand them the link, and wait.
 Work through the steps in order. Each verb prints its JSON answer
 and exits nonzero on failure; read the exit code before the next
 step. Nothing here starts, stops, or configures an engine — the
-member's engine stays theirs.
+member's engine stays theirs. The install and the verbs that
+write the state dir run under sudo (the directory belongs to the
+beadle's service user).
 
-## 1. Install the beadle
+## 1. Fetch the beadle binary — no install yet
 
-` + "`curl -fsSL <guildhall>/beadle.sh | sh -s -- " +
-	"--engine-url <engine-url> --model <id>`" + `
+The setup verbs live in the beadle binary, and the installer
+demands the facts they discover — so fetch the binary first and
+run the verbs from it. The guildhall serves the release set its
+recipe version names:
 
-Idempotent: a re-run in your loop is safe. The install's last
-stdout line is one JSON result; its "awaiting_member" field
-carries the approval link — the one human step. Hand that link to
-the member and wait for them to click it.
+    goos=$(uname -s | tr '[:upper:]' '[:lower:]')
+    case $(uname -m) in \
+      x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
+    mkdir -p /tmp/inferguild-setup
+    curl -fsSL <guildhall>/release/beadle-$goos-$goarch.tar.gz \
+      | tar -xz -C /tmp/inferguild-setup
 
-The link is best effort: the installer greps the fresh service log
-for it. When the field is null (or the line is absent), read the
-log yourself — Linux: journalctl -u inferguild-beadle -n 50;
-macOS: tail -50 "<state dir>/beadle.log" — the link prints there
-within seconds of the daemon starting.
+An Intel Mac stops here — the guild serves Apple Silicon and Linux
+amd64/arm64 only. Nothing was installed.
 
 ## 2. Probe: what does the engine actually serve?
 
-` + "`inferguild-beadle setup probe --engine-url <engine-url>`" + `
+    /tmp/inferguild-setup/beadle setup probe --engine-url <engine-url>
 
 The answer lists the ids the engine serves, each with a best-effort
 weights-path hint. Engine ids are aliases; the hint is a candidate,
@@ -67,7 +74,7 @@ not a fact — check arbitrates.
 
 ## 3. Locate: where do the weights live?
 
-` + "`inferguild-beadle setup locate --id <id>`" + `
+    /tmp/inferguild-setup/beadle setup locate --id <id>
 
 Scans the usual roots (the Hugging Face cache, LM Studio's model
 folders, ~/models, /opt/models, /var/lib/models) and prints
@@ -84,7 +91,7 @@ that model from the host that holds them.
 
 ## 4. Check: what exactly is in that directory?
 
-` + "`inferguild-beadle setup check --container <c> --path <dir>`" + `
+    /tmp/inferguild-setup/beadle setup check --container <c> --path <dir>
 
 The container is one of gguf, rad, safetensors, exl2, exl3, or
 nvfp4.
@@ -94,25 +101,48 @@ a wrong path fails here, at intake, not days later at boot. Use the
 resolved path (an HF cache's snapshots live under a revision
 directory; check reports the one it verified).
 
-## 5. Write: put the four facts in engine.json
+## 5. Install with the four facts
 
-` + "`inferguild-beadle setup write --id <id> " +
-	"--container <c> --path <dir> --quant <q> --context <n>`" + `
+    curl -fsSL <guildhall>/beadle.sh | sh -s -- \
+      --engine-url <engine-url> \
+      --model <id> --container <c> --path <dir> --quant <q> --context <n>
 
-Merges the facts into the config through the same validators the
-daemon boots with, and compares them against the guild's accepted
-catalog entry when one exists: a divergence warns, a contradiction
-with signed bytes refuses. Exit 0 means the daemon will boot this.
+Every model needs all four facts — byte validation is the trust
+floor (#147), and a draft is measurements, so a fact the arguments
+do not state is a proposal the lane never sends. Idempotent: a
+re-run in your loop is safe, and an existing config's models are
+kept. The install's last stdout line is one JSON result; its
+"awaiting_member" field carries the approval link — the one human
+step. Hand that link to the member and wait for them to click it.
+
+The link is best effort: the installer greps the fresh service log
+for it. When the field is null (or the line is absent), read the
+log yourself — Linux: journalctl -u inferguild-beadle -n 50;
+macOS: tail -50 "<state dir>/beadle.log" — the link prints there
+within seconds of the daemon starting.
+
+## 6. Write: add or correct models
+
+    inferguild-beadle setup write --id <id> \
+      --container <c> --path <dir> --quant <q> --context <n>
+
+After the install the verbs live in /usr/local/bin (the recipe's
+temp copy can go). Write merges the facts into engine.json through
+the same validators the daemon boots with, and compares them
+against the guild's accepted catalog entry when one exists: a word
+divergence warns, a contradiction with signed facts or files
+refuses. Exit 0 means the daemon will boot this.
 ` + "`setup schema`" + ` prints the config's whole shape when a field
-is unclear.
+is unclear. A new model reaches the daemon at its next restart —
+Linux: systemctl restart inferguild-beadle; macOS: launchctl
+kickstart -k system/guild.inferguild-beadle.
 
-The engine URL is asked for here (or at install) — when the recipe
-cannot find one, ask the member; it is their server's local
-address.
+The engine URL was asked for at install — when the recipe cannot
+find one, ask the member; it is their server's local address.
 
-## 6. Run
+## 7. Run
 
-Nothing to do: the installed service runs the daemon, and the
+Nothing else to do: the installed service runs the daemon, and the
 daemon links itself, offers its models, and serves.
 ` + "`inferguild-beadle status`" + ` shows where it stands;
 ` + "`inferguild-beadle pause`" + ` gives the member's GPU back,

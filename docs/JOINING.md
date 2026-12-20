@@ -159,52 +159,63 @@ recipe lives at one canonical place, `https://<your guildhall>/beadle-recipe`,
 versioned with the beadle it installs — the mail carries the
 pointer, never the recipe, so the steps age with the software.
 
-The recipe in short: install, probe, locate, check, write. Each
-step is one beadle command that prints JSON and exits nonzero on
-failure. A wrong path fails at intake, not days later.
+The recipe in short: fetch the binary, probe, locate, check,
+install with the four facts, write. Each verb prints JSON and
+exits nonzero on failure. A wrong path fails at intake, not days
+later. The install and the verbs that write the state dir
+run under sudo.
 
-1. **Install** with the engine URL: `curl -fsSL
-   https://<your guildhall>/beadle.sh | sh -s -- --engine-url
-   http://127.0.0.1:8000 --model <id>`. Idempotent; a re-run is
-   safe. The install's last stdout line is one JSON result; its
-   `awaiting_member` field carries the approval link — that one is
-   yours to click. The link is best effort; when the field is
-   null, read the service log (journalctl -u inferguild-beadle on
-   Linux, the state dir's beadle.log on a Mac): the link prints
-   there within seconds of the daemon starting.
+1. **Fetch the binary** — no install yet. The setup verbs live in
+   the beadle binary, and the installer demands the facts they
+   discover, so run the verbs from a temp copy first:
 
-   The state dir belongs to the beadle's service user, so the
-   install — and the verbs below, which write the same dir — run
-   under sudo.
+       goos=$(uname -s | tr '[:upper:]' '[:lower:]')
+       case $(uname -m) in \
+         x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
+       mkdir -p /tmp/inferguild-setup
+       curl -fsSL https://<your guildhall>/release/beadle-$goos-$goarch.tar.gz \
+         | tar -xz -C /tmp/inferguild-setup
+
+   An Intel Mac stops here: the club serves Apple Silicon and Linux
+   amd64/arm64 only. Nothing was installed.
 2. **Probe** asks the engine what it serves:
-   `inferguild-beadle setup probe --engine-url …`. The ids arrive
-   with best-effort weights-path hints.
+   `/tmp/inferguild-setup/beadle setup probe --engine-url …`. The
+   ids arrive with best-effort weights-path hints.
 3. **Locate** finds the weights on this machine:
-   `inferguild-beadle setup locate --id <id>`. It scans the usual
-   roots — the Hugging Face cache, LM Studio, `~/models`,
+   `/tmp/inferguild-setup/beadle setup locate --id <id>`. It scans
+   the usual roots — the Hugging Face cache, LM Studio, `~/models`,
    `/opt/models`, `/var/lib/models`. Nothing there? The engine's
    own launcher says where it loaded from; pass that path with
-   `--path`.
+   `--path`. The weights must live on the machine that serves
+   them: the config produces the hash lane only, and byte
+   validation is the trust floor. A model whose weights live on
+   another host cannot attach to this machine; move the weights
+   local, or serve that model from the host that holds them.
 4. **Check** reads one directory and names the set:
-   `inferguild-beadle setup check --container <gguf|rad|safetensors|exl2|exl3|nvfp4>
-   --path <dir>`. The file names and their byte total come back,
-   or a structured error.
-5. **Write** merges the four facts into the config through the
-   same validators the daemon boots with:
+   `/tmp/inferguild-setup/beadle setup check --container
+   <gguf|rad|safetensors|exl2|exl3|nvfp4> --path <dir>`. The file
+   names and their byte total come back, or a structured error.
+5. **Install** with the four facts — every model needs them all:
+   `curl -fsSL https://<your guildhall>/beadle.sh | sh -s --
+   --engine-url http://127.0.0.1:8000 --model <id> --container <c>
+   --path <dir> --quant <q> --context <n>`. Idempotent; a re-run
+   is safe, and an existing config's models are kept. The install's
+   last stdout line is one JSON result; its `awaiting_member` field
+   carries the approval link — that one is yours to click. The
+   link is best effort; when the field is null, read the service
+   log (journalctl -u inferguild-beadle on Linux, the state dir's
+   beadle.log on a Mac): the link prints there within seconds of
+   the daemon starting.
+6. **Write** merges the four facts into the config through the
+   same validators the daemon boots with (the verbs now live in
+   `/usr/local/bin`):
    `inferguild-beadle setup write --id <id> --container <c> --path
    <dir> --quant <q> --context <n>`. Exit 0 means the daemon will
-   boot this. A model the catalog does not carry yet is drafted
-   and sent to the founder automatically — quant and context are
-   what the draft carries, so name both.
-
-The weights must live on the machine that serves them: the config
-produces the hash lane only, and byte validation is the trust
-floor. A model whose weights live on another host cannot attach to
-this machine; move the weights local, or serve that model from the
-host that holds them.
-
-The verbs never start, stop, or touch your engine. Your engine
-stays yours.
+   boot this; a new model reaches it at the next restart
+   (systemctl restart inferguild-beadle on Linux). A model the
+   catalog does not carry yet is drafted and sent to the founder
+   automatically — quant and context are what the draft carries,
+   so name both.
 
 ### Either way
 

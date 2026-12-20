@@ -60,15 +60,16 @@
 #   --quant WORD          the quantization the engine serves
 #   --context N           the context window the engine serves
 #
-# Models and the catalog: an id offered by --model alone serves only
-# a model the guild's catalog already carries. A NEW model needs its
-# four facts one way or the other — container, path, quant, context
-# — and the beadle's setup verbs collect them: probe, locate, check,
-# write, schema, each printing JSON, each exiting nonzero on
-# failure. The whole intake is agent-friendly: this script is
-# idempotent (a re-run updates in place), narrates on stderr, and
-# prints one JSON result on stdout when it succeeds. The canonical
-# walkthrough lives at <guildhall>/beadle-recipe.
+# Models and the catalog: every --model needs its four facts —
+# container, path, quant, context (#147's byte floor; the daemon
+# refuses an id-only config, so one is never written). The beadle's
+# setup verbs collect and check them: probe, locate, check, write,
+# schema, each printing JSON, each exiting nonzero on failure —
+# run them from the release tarball before installing, or from
+# /usr/local/bin afterwards. The whole intake is agent-friendly:
+# this script is idempotent (a re-run updates in place), narrates
+# on stderr, and prints one JSON result on stdout when it succeeds.
+# The canonical walkthrough lives at <guildhall>/beadle-recipe.
 #
 # Test seams (documented, for the lane and CI):
 #   BEADLE_INSTALL_ROOT=<dir>   install under this root instead of /
