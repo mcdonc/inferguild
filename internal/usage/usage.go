@@ -234,10 +234,3 @@ func wrap(text string, indent, width int) []string {
 	}
 	return lines
 }
-
-// unwrap normalizes a usage string's newlines and runs of spaces
-// into one paragraph — the multi-line strings the flags declare read
-// as sentences, not as layout.
-func unwrap(text string) string {
-	return strings.Join(strings.Fields(text), " ")
-}
