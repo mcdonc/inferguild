@@ -325,6 +325,8 @@ in
               (#147). Exact match against the signed entry, at every
               rung: the entry's number is the routing contract, so a
               smaller window is a refusal, not a stricter fact.
+              Zero claims nothing — omit the field (null) rather
+              than naming 0.
             '';
           };
         };

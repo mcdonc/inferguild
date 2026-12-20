@@ -329,18 +329,35 @@ func TestInstallerRefusesModelWithoutFacts(t *testing.T) {
 }
 
 // TestInstallerRefusesBadModelFacts pins the fact guards: a format
-// the catalog does not bless and a context that is not a token count
-// are refusals at install, not a config the daemon dies on later.
+// the catalog does not bless, a context that is not a token count,
+// and paths or quant words the config cannot carry are refusals at
+// install, not a config the daemon dies on later. The base args
+// carry the whole intake, so each case exercises exactly the guard
+// it names — the container check would otherwise eat every case
+// before its guard ran.
 func TestInstallerRefusesBadModelFacts(t *testing.T) {
-	for name, args := range map[string][]string{
-		"unknown container":    {"--container", "onnx"},
-		"zero context":         {"--context", "0"},
-		"leading-zero context": {"--context", "08192"},
-		"non-numeric context":  {"--context", "32k"},
-		"multi-word quant":     {"--quant", "q4 k_m"},
-		"relative path":        {"--path", "srv/models/m"},
-		"non-ascii path":       {"--path", "/srv/mod\u00e8ls"},
-		"control-char path":    {"--path", "/srv/mod\u0001els"},
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"unknown container": {args: []string{"--container", "onnx"},
+			want: "must be one of"},
+		"zero context": {args: []string{"--context", "0"},
+			want: "token count"},
+		"leading-zero context": {args: []string{"--context", "08192"},
+			want: "leading zero"},
+		"non-numeric context": {args: []string{"--context", "32k"},
+			want: "token count"},
+		"multi-word quant": {args: []string{"--quant", "q4 k_m"},
+			want: "one word"},
+		"non-ascii quant": {args: []string{"--quant", "q4_\u00e9"},
+			want: "printable ASCII"},
+		"relative path": {args: []string{"--path", "srv/models/m"},
+			want: "must be absolute"},
+		"non-ascii path": {args: []string{"--path", "/srv/mod\u00e8ls"},
+			want: "printable ASCII"},
+		"control-char path": {args: []string{"--path", "/srv/mod\u0001els"},
+			want: "printable ASCII"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := stageSet(t, nil)
@@ -353,12 +370,16 @@ func TestInstallerRefusesBadModelFacts(t *testing.T) {
 			full := append([]string{"--yes",
 				"--engine-url", "http://127.0.0.1:8000",
 				"--model", "qwen3-32b",
+				"--container", "gguf",
 				"--path", "/w",
 				"--quant", "q4_k_m",
-				"--context", "32768"}, args...)
+				"--context", "32768"}, tc.args...)
 			code, out := runInstaller(t, srv.URL, root, "", full...)
 			if code == 0 {
 				t.Fatalf("bad model facts installed anyway:\n%s", out)
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("refusal does not name %q:\n%s", tc.want, out)
 			}
 			mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
 		})
@@ -371,47 +392,60 @@ func TestInstallerRefusesBadModelFacts(t *testing.T) {
 // member's config untouched — the fix is the hand edit, then a
 // re-run.
 func TestInstallerRefusesIdOnlyKeptBlock(t *testing.T) {
-	f := stageSet(t, nil)
-	ch, err := openWith(t, f)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	srv := serve(t, ch)
-	root := t.TempDir()
-	stateDir := filepath.Join(root, "var", "lib", "inferguild")
-	if err := os.MkdirAll(stateDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	existing := `{
+	for name, block := range map[string]string{
+		"one id-only model": `{"id": "qwen3-32b"}`,
+		// The count gate's target shape: one full model beside one
+		// id-only model whose key is split across lines — the
+		// line-based count missed the split id, and the gate let the
+		// block through.
+		"split id beside a full model": `{"id" : "a",` +
+			` "container" : "gguf", "path" : "/w/a"},` +
+			"{\"id\"\n: \"b\"}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := stageSet(t, nil)
+			ch, err := openWith(t, f)
+			if err != nil {
+				t.Fatalf("open: %v", err)
+			}
+			srv := serve(t, ch)
+			root := t.TempDir()
+			stateDir := filepath.Join(root, "var", "lib", "inferguild")
+			if err := os.MkdirAll(stateDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			existing := `{
   "identity": "attached engine",
   "url": "http://127.0.0.1:8000",
   "models": [
-    {"id": "qwen3-32b"}
+    ` + block + `
   ]
 }
 `
-	if err := os.WriteFile(
-		filepath.Join(stateDir, "engine.json"),
-		[]byte(existing),
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
+			if err := os.WriteFile(
+				filepath.Join(stateDir, "engine.json"),
+				[]byte(existing),
+				0o644,
+			); err != nil {
+				t.Fatal(err)
+			}
 
-	code, out := runInstaller(t, srv.URL, root, "", "--yes",
-		"--engine-url", "http://127.0.0.1:8000")
-	if code == 0 {
-		t.Fatalf("a kept id-only block installed anyway:\n%s", out)
-	}
-	if !strings.Contains(out, "container") {
-		t.Errorf("refusal does not name the container floor:\n%s", out)
-	}
-	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(raw) != existing {
-		t.Error("the refusal disturbed the member's config")
+			code, out := runInstaller(t, srv.URL, root, "", "--yes",
+				"--engine-url", "http://127.0.0.1:8000")
+			if code == 0 {
+				t.Fatalf("a kept id-only block installed anyway:\n%s", out)
+			}
+			if !strings.Contains(out, "container") {
+				t.Errorf("refusal does not name the container floor:\n%s", out)
+			}
+			raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(raw) != existing {
+				t.Error("the refusal disturbed the member's config")
+			}
+		})
 	}
 }
 

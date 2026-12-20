@@ -124,17 +124,17 @@ flush_model() {
 	*) die "--container must be one of gguf, rad, safetensors, exl2, exl3, nvfp4 — got: $CUR_CONTAINER" ;;
 	esac
 	case $CUR_PATH in
-	/*) ;;
-	*)
-		die "--path must be absolute — the daemon runs with no working directory, so a relative path would resolve against /: $CUR_PATH"
-		;;
-	esac
-	case $CUR_PATH in
 	*'"'* | *'\\'* | *"$TAB"* | *"$NL"*)
 		die "--path must not contain quotes, backslashes, or line breaks: $CUR_PATH"
 		;;
 	esac
 	[ "$(printable_ascii "$CUR_PATH")" -eq 0 ] || die "--path must be printable ASCII: $CUR_PATH"
+	case $CUR_PATH in
+	/*) ;;
+	*)
+		die "--path must be absolute — the daemon runs with no working directory, so a relative path would resolve against /: $CUR_PATH"
+		;;
+	esac
 	case $CUR_QUANT in
 	*[[:space:]]* | *'"'* | *'\\'*)
 		die "--quant must be one word without quotes or backslashes: $CUR_QUANT"
