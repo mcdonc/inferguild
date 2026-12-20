@@ -32,6 +32,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/servingtoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -145,13 +146,104 @@ func TestKeyIssueRevokeCLI(t *testing.T) {
 	}
 }
 
-// TestIdentifyOfWiring pins the seam main builds: nil keys (the dev
-// loop) returns nil — the relay's "dev" default stays; a key's
-// member is ensured in the ledger on first request, so the metering
-// row and the debit leg never name a ghost; a missing or unknown
-// key resolves to nothing.
+// TestTokenIssueRevokeCLI pins the operator's serving-token mint
+// (#133): issue requires member and label, prints the plaintext
+// once (the file holds only its hash), a fresh store resolves it to
+// the member and the label, revoke deletes it, a second revoke of
+// the same token fails loudly.
+func TestTokenIssueRevokeCLI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api-tokens.json")
+	// No label, no token: the label is the attribution.
+	out := captureOutput(t, func() {
+		if exit := runToken(
+			[]string{"issue", "--member", "alice", "--api-tokens", path},
+		); exit != 2 {
+			t.Fatalf("labelless issue exit = %d, want 2", exit)
+		}
+	})
+	var tok string
+	out = captureOutput(t, func() {
+		if exit := runToken(
+			[]string{
+				"issue", "--member", "alice", "--label", "laptop-openai",
+				"--api-tokens", path,
+			},
+		); exit != 0 {
+			t.Fatalf("issue exit = %d, want 0", exit)
+		}
+	})
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, servingtoken.Prefix) {
+			tok = strings.TrimSpace(line)
+		}
+	}
+	if tok == "" {
+		t.Fatalf("issue printed no token: %q", out)
+	}
+	if !strings.Contains(out, "laptop-openai") || !strings.Contains(out, path) {
+		t.Fatalf(
+			"issue output %q does not name the label and the store %q — a "+
+				"wrong-directory mint must be discoverable",
+			out,
+			path,
+		)
+	}
+	// The server's view of the file resolves the printed token.
+	srv, err := servingtoken.OpenFile(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if m, label, ok := srv.Lookup(tok); !ok || m != "alice" ||
+		label != "laptop-openai" {
+		t.Fatalf("lookup = %q, %q, %v; want alice, laptop-openai, true", m, label, ok)
+	}
+	// And the file the CLI wrote is 0600, plaintext-free.
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("tokens file permissions = %v; want 0600", fi.Mode().Perm())
+	}
+	if b, err := os.ReadFile(path); err != nil ||
+		strings.Contains(string(b), tok) {
+		t.Fatalf(
+			"tokens file holds the plaintext (err %v) — hashes only, ever",
+			err,
+		)
+	}
+
+	out = captureOutput(t, func() {
+		exit := runToken([]string{"revoke", tok, "--api-tokens", path})
+		if exit != 0 {
+			t.Fatalf("revoke exit = %d, want 0", exit)
+		}
+	})
+	if !strings.Contains(out, "revoked") {
+		t.Fatalf("revoke output %q does not say so", out)
+	}
+	if _, _, ok := srv.Lookup(tok); ok {
+		t.Fatal("the server's handle still resolves a revoked token")
+	}
+	if exit := runToken([]string{"revoke", tok, "--api-tokens", path}); exit != 1 {
+		t.Fatalf(
+			"second revoke exit = %d, want 1 (unknown token must not succeed "+
+				"silently)",
+			exit,
+		)
+	}
+}
+
+// TestIdentifyOfWiring pins the seam main builds (#133): nil stores
+// (the dev loop) return nil — the relay's "dev" default stays, and
+// it needs both files, the gate running only when both stores exist;
+// a token's member is ensured in the ledger on first request, so
+// the metering row and the debit leg never name a ghost; the token's
+// label rides out beside the member; a member key — the account
+// root — resolves to nothing on this surface; a missing or unknown
+// token resolves to nothing.
 func TestIdentifyOfWiring(t *testing.T) {
-	if identifyOf(nil, nil, slog.Default()) != nil {
+	if identifyOf(nil, nil, nil, slog.Default()) != nil {
 		t.Fatal("the dev loop (-auth=false) must keep the relay's default seam")
 	}
 	keysPath := filepath.Join(t.TempDir(), "keys.json")
@@ -159,9 +251,22 @@ func TestIdentifyOfWiring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create keys: %v", err)
 	}
-	key, err := keys.Issue("alice")
+	toksPath := filepath.Join(t.TempDir(), "api-tokens.json")
+	toks, err := servingtoken.CreateFile(toksPath)
+	if err != nil {
+		t.Fatalf("create tokens: %v", err)
+	}
+	if identifyOf(keys, nil, nil, slog.Default()) != nil ||
+		identifyOf(nil, toks, nil, slog.Default()) != nil {
+		t.Fatal("the seam runs only when both stores are open — half is not auth")
+	}
+	tok, err := toks.Issue("alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
+	}
+	key, err := keys.Issue("alice")
+	if err != nil {
+		t.Fatalf("issue key: %v", err)
 	}
 	ledPath := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(ledPath)
@@ -169,17 +274,20 @@ func TestIdentifyOfWiring(t *testing.T) {
 		t.Fatalf("open ledger: %v", err)
 	}
 	t.Cleanup(func() { led.Close() })
-	identify := identifyOf(keys, led, slog.Default())
+	identify := identifyOf(keys, toks, led, slog.Default())
 
 	req, _ := http.NewRequest(
 		http.MethodPost,
 		"http://x/v1/chat/completions",
 		nil,
 	)
-	req.Header.Set("Authorization", "Bearer "+key)
-	member, ok := identify(req)
-	if !ok || member != "alice" {
-		t.Fatalf("identify = %q, %v; want alice, true", member, ok)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	member, label, ok := identify(req)
+	if !ok || member != "alice" || label != "laptop-openai" {
+		t.Fatalf(
+			"identify = %q, %q, %v; want alice, laptop-openai, true",
+			member, label, ok,
+		)
 	}
 	// The ensure ran: the account the row will name exists.
 	names, err := led.Members()
@@ -187,12 +295,18 @@ func TestIdentifyOfWiring(t *testing.T) {
 		t.Fatalf("members = %v (err %v), want [alice]", names, err)
 	}
 	req.Header.Del("Authorization")
-	if _, ok := identify(req); ok {
-		t.Fatal("a request with no key authenticated")
+	if _, _, ok := identify(req); ok {
+		t.Fatal("a request with no token authenticated")
 	}
-	req.Header.Set("Authorization", "Bearer mk_unknown")
-	if _, ok := identify(req); ok {
-		t.Fatal("an unknown key authenticated")
+	req.Header.Set("Authorization", "Bearer st_unknown")
+	if _, _, ok := identify(req); ok {
+		t.Fatal("an unknown token authenticated")
+	}
+	// The member key is the account root: it opens /account and the
+	// approval route, never the OpenAI surface (#133).
+	req.Header.Set("Authorization", "Bearer "+key)
+	if _, _, ok := identify(req); ok {
+		t.Fatal("a member key authenticated the OpenAI surface")
 	}
 }
 
@@ -212,6 +326,38 @@ func TestAuthedBootNeedsKeysFile(t *testing.T) {
 		t.Fatalf(
 			"exit = %d, want 1 — an authed guildhall without its keys file must not "+
 				"boot",
+			code,
+		)
+	}
+}
+
+// TestAuthedBootNeedsTokensFile pins the boot rule #133 added: -auth
+// with no serving-tokens file is a boot failure too — /v1 is the
+// guild's service, and a typo'd -api-tokens path must not boot into
+// a guildhall that serves it to nobody. The keys file alone (the
+// account page's credential) is not enough.
+func TestAuthedBootNeedsTokensFile(t *testing.T) {
+	dir := t.TempDir()
+	tokensPath := filepath.Join(dir, "tokens.json")
+	if err := os.WriteFile(
+		tokensPath,
+		[]byte(`{"n_1": "tok_1"}`),
+		0o600,
+	); err != nil {
+		t.Fatalf("write tokens: %v", err)
+	}
+	keysPath := filepath.Join(dir, "keys.json")
+	if _, err := memberkey.CreateFile(keysPath); err != nil {
+		t.Fatalf("create keys: %v", err)
+	}
+	cfg := serverCfg{
+		addr: "127.0.0.1:0", tokensPath: tokensPath,
+		auth: true, memberKeysPath: keysPath,
+	}
+	if code := runServer(cfg); code != 1 {
+		t.Fatalf(
+			"exit = %d, want 1 — an authed guildhall without its tokens file must "+
+				"not boot",
 			code,
 		)
 	}
@@ -240,10 +386,15 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create keys: %v", err)
 	}
+	toksPath := filepath.Join(t.TempDir(), "api-tokens.json")
+	toks, err := servingtoken.CreateFile(toksPath)
+	if err != nil {
+		t.Fatalf("create tokens: %v", err)
+	}
 	// The client surface runs the real seam — an authed Identify
-	// with nobody issued a key: every unkeyed request is refused.
+	// with nobody issued a token: every unkeyed request is refused.
 	r := relay.New(
-		relay.Config{Hub: h, Identify: identifyOf(keys, nil, slog.Default())},
+		relay.Config{Hub: h, Identify: identifyOf(keys, toks, nil, slog.Default())},
 	)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
@@ -396,13 +547,18 @@ func TestTLSServesTheSameSurface(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create keys: %v", err)
 	}
-	key, err := keys.Issue("alice")
+	toksPath := filepath.Join(dir, "api-tokens.json")
+	toks, err := servingtoken.CreateFile(toksPath)
+	if err != nil {
+		t.Fatalf("create tokens: %v", err)
+	}
+	tok, err := toks.Issue("alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
 	h := hub.New(hub.Config{})
 	r := relay.New(
-		relay.Config{Hub: h, Identify: identifyOf(keys, nil, slog.Default())},
+		relay.Config{Hub: h, Identify: identifyOf(keys, toks, nil, slog.Default())},
 	)
 	mux := http.NewServeMux()
 	mux.Handle("/v1/models", r.ModelsHandler())
@@ -434,13 +590,13 @@ func TestTLSServesTheSameSurface(t *testing.T) {
 		t.Fatalf("unkeyed over tls: status %d, want 401", resp.StatusCode)
 	}
 	req, _ := http.NewRequest(http.MethodGet, url, nil)
-	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Authorization", "Bearer "+tok)
 	resp, err = client.Do(req)
 	if err != nil {
-		t.Fatalf("GET over tls with key: %v", err)
+		t.Fatalf("GET over tls with token: %v", err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("keyed over tls: status %d, want 200", resp.StatusCode)
+		t.Fatalf("tokened over tls: status %d, want 200", resp.StatusCode)
 	}
 }

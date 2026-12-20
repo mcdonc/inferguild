@@ -1,17 +1,19 @@
 package relay_test
 
-// The member-key gate (issue #53): the client-facing surface —
-// POST /v1/chat/completions and GET /v1/models — authenticates
-// through Config.Identify, and ok false answers 401 before the
-// router, before the body, before anything else happens. These
-// tests pin the gate's contract: one fixed 401 for every bad key
-// (no oracle), attribution through to the ledger rows and the
-// debit leg for a valid one, and a revocation that stops service
-// at the next request.
+// The serving-token gate (#133, the gate #53 built): the
+// client-facing surface — POST /v1/chat/completions and GET
+// /v1/models — authenticates through Config.Identify, and ok false
+// answers 401 before the router, before the body, before anything
+// else happens. These tests pin the gate's contract: one fixed 401
+// for every bad credential — a member key included, the account
+// root refused on this surface since #133 (no oracle), attribution
+// through to the ledger rows and the debit leg for a valid token,
+// and a revocation that stops service at the next request.
 
 import (
 	"bytes"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,33 +24,38 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/servingtoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
 // deny is the Identify that answers for every request: no member.
 // Its exact opposite shape — the real store's lookup — is wired in
-// the valid-key tests below.
-func deny(*http.Request) (string, bool) { return "", false }
+// the valid-token tests below.
+func deny(*http.Request) (string, string, bool) { return "", "", false }
 
-// lookupFrom builds the Identify main wires (#53): the Bearer key
-// the request presents, through the member-key store, to its
-// member — and the member it names ensured in the ledger before
-// the request proceeds, because the metering row and the debit leg
-// both carry a foreign key on the members table. led may be nil
-// (the guildhall without -ledger). The path is per-request with no
-// cache — the same wiring the server runs.
+// lookupFrom builds the Identify main wires (#53, #133): the Bearer
+// token the request presents, through the serving-token store, to
+// its member and label — and the member it names ensured in the
+// ledger before the request proceeds, because the metering row and
+// the debit leg both carry a foreign key on the members table. led
+// may be nil (the guildhall without -ledger). The path is
+// per-request with no cache — the same wiring the server runs,
+// member keys included in the refusal (the prefix test below).
 func lookupFrom(
-	keys *memberkey.Map,
+	toks *servingtoken.Map,
 	led *ledger.Store,
-) func(*http.Request) (string, bool) {
-	return func(req *http.Request) (string, bool) {
+) func(*http.Request) (string, string, bool) {
+	return func(req *http.Request) (string, string, bool) {
 		tok, ok := memberkey.Bearer(req)
 		if !ok {
-			return "", false
+			return "", "", false
 		}
-		member, ok := keys.Lookup(tok)
+		if !strings.HasPrefix(tok, servingtoken.Prefix) {
+			return "", "", false
+		}
+		member, label, ok := toks.Lookup(tok)
 		if !ok {
-			return "", false
+			return "", "", false
 		}
 		if led != nil {
 			// The error is ignored the way a hot path must be: the
@@ -57,7 +64,7 @@ func lookupFrom(
 			// not the logging).
 			_ = led.EnsureMember(member)
 		}
-		return member, true
+		return member, label, true
 	}
 }
 
@@ -122,34 +129,38 @@ func TestAuthRequiredBeforeRouter(t *testing.T) {
 // key and a never-issued one are the same test subject, not a
 // constant stub.
 func TestAuth401HasNoOracle(t *testing.T) {
-	keys := memberkey.NewMap(nil)
-	if _, err := keys.Issue("ghost"); err != nil {
+	toks := servingtoken.NewMap(nil)
+	if _, err := toks.Issue("ghost", "ghost-app"); err != nil {
 		t.Fatalf("issue: %v", err)
 	}
 	_, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Identify = lookupFrom(keys, nil)
+		cfg.Identify = lookupFrom(toks, nil)
 	})
-	// mk_gone is never minted; mk_real existed and was revoked —
-	// both must render the identical body.
-	real, err := keys.Issue("alice")
+	// st_gone is never minted; st_real existed and was revoked —
+	// both must render the identical body. mk_real is a live member
+	// key: the account root, refused on this surface since #133, and
+	// its refusal is the same fixed body too (no oracle in the kind
+	// of credential either).
+	real, err := toks.Issue("alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	if err := keys.Revoke(real); err != nil {
+	if err := toks.Revoke(real); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
 	var first []byte
 	for i, auth := range []string{
 		"",
 		"Basic dXNlcjpwYXNz",
-		"Bearer mk_gone",
+		"Bearer st_gone",
 		"Bearer " + real,
+		"Bearer mk_live_member_key",
 	} {
 		resp := postChatAuth(t, srv, chatBody("m-q4", "hi", false), auth)
 		b := bodyOf(t, resp)
 		if i == 0 {
 			first = b
-			if !strings.Contains(string(b), "invalid or missing member key") {
+			if !strings.Contains(string(b), "invalid or missing API token") {
 				t.Fatalf("body %q does not carry the fixed message", b)
 			}
 			continue
@@ -176,19 +187,24 @@ func respWwwAuth(t *testing.T, srv *httptest.Server) string {
 	return resp.Header.Get("WWW-Authenticate")
 }
 
-// TestValidKeyMeteredAndDebited pins attribution end to end: a
-// valid key's request is metered under the member the key names —
-// the metering row carries it, the spend entry debits it, the
-// serving node's member earns the credit leg — and revoking the
-// key stops the service at the next request, through the same
-// wiring, with no cached allow.
-func TestValidKeyMeteredAndDebited(t *testing.T) {
+// TestValidTokenMeteredAndDebited pins attribution end to end: a
+// valid token's request is metered under the member the token names
+// — the metering row carries it and the token's label, the spend
+// entry debits the member, the serving node's member earns the
+// credit leg — and revoking the token stops the service at the next
+// request, through the same wiring, with no cached allow.
+func TestValidTokenMeteredAndDebited(t *testing.T) {
 	led := openTestLedger(t)
-	keys := memberkey.NewMap(nil)
-	key, err := keys.Issue("alice")
+	toks := servingtoken.NewMap(nil)
+	tok, err := toks.Issue("alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
+	// The request log's attribution word (#133): the dispatched line
+	// carries the label beside the member, so the guildhall's own log
+	// answers "which app leaked" without the ledger.
+	logBuf := &bytes.Buffer{}
+	logger := slog.New(slog.NewTextHandler(logBuf, nil))
 	idm := identity.NewMap(testTokens)
 	if err := idm.Bind("n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
@@ -196,7 +212,8 @@ func TestValidKeyMeteredAndDebited(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		cfg.Identify = lookupFrom(keys, led)
+		cfg.Identify = lookupFrom(toks, led)
+		cfg.Log = logger
 		cfg.Billing = &relay.Billing{
 			RateDefault:  1,
 			FloorDefault: -100,
@@ -213,9 +230,9 @@ func TestValidKeyMeteredAndDebited(t *testing.T) {
 		protocol.UsageReport{},
 		"stop",
 	)
-	resp := postChatAuth(t, srv, chatBody("m-q4", "hi", true), "Bearer "+key)
+	resp := postChatAuth(t, srv, chatBody("m-q4", "hi", true), "Bearer "+tok)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d, want 200 for the valid key", resp.StatusCode)
+		t.Fatalf("status %d, want 200 for the valid token", resp.StatusCode)
 	}
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 		t.Fatalf("drain SSE: %v", err)
@@ -226,8 +243,15 @@ func TestValidKeyMeteredAndDebited(t *testing.T) {
 		row := waitMetered(t, led, job.Job)
 		if row.Member != "alice" {
 			t.Fatalf(
-				"metering row names %q, want alice — the key's member",
+				"metering row names %q, want alice — the token's member",
 				row.Member,
+			)
+		}
+		if row.Token != "laptop-openai" {
+			t.Fatalf(
+				"metering row names token %q, want laptop-openai — the label is "+
+					"the leak's attribution (#133)",
+				row.Token,
 			)
 		}
 		es := waitEntries(t, led, 1)
@@ -235,8 +259,8 @@ func TestValidKeyMeteredAndDebited(t *testing.T) {
 		wantSpendEntry(t, es[0], "alice", "op", job.Job, "n_a", "m-q4", want)
 		if bal, err := led.Balance("alice"); err != nil || bal != -want {
 			t.Fatalf(
-				"alice balance %d (err %v), want −%d — the debit landed on the key's "+
-					"member",
+				"alice balance %d (err %v), want −%d — the debit landed on the "+
+					"token's member",
 				bal,
 				err,
 				want,
@@ -248,12 +272,19 @@ func TestValidKeyMeteredAndDebited(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
 	}
+	if !strings.Contains(logBuf.String(), "token=laptop-openai") {
+		t.Fatalf(
+			"dispatched log line lacks the label: %q — the log names the app "+
+				"that held the credential (#133)",
+			logBuf.String(),
+		)
+	}
 
 	// The revocation: same store the Identify reads, per request.
-	if err := keys.Revoke(key); err != nil {
+	if err := toks.Revoke(tok); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
-	resp = postChatAuth(t, srv, chatBody("m-q4", "hi", false), "Bearer "+key)
+	resp = postChatAuth(t, srv, chatBody("m-q4", "hi", false), "Bearer "+tok)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf(
 			"post-revoke status %d, want 401 — the allow must not survive in a cache",
@@ -264,15 +295,16 @@ func TestValidKeyMeteredAndDebited(t *testing.T) {
 
 // TestModelsHandlerAuth pins the second client-facing route: the
 // Book of Rates is no more public than the chat surface — 401
-// without a valid key, the list with one.
+// without a valid token (a member key counts as without), the list
+// with one.
 func TestModelsHandlerAuth(t *testing.T) {
-	keys := memberkey.NewMap(nil)
-	key, err := keys.Issue("alice")
+	toks := servingtoken.NewMap(nil)
+	tok, err := toks.Issue("alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
 	_, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Identify = lookupFrom(keys, nil)
+		cfg.Identify = lookupFrom(toks, nil)
 	})
 	get := func(auth string) *http.Response {
 		t.Helper()
@@ -294,11 +326,20 @@ func TestModelsHandlerAuth(t *testing.T) {
 		t.Fatalf("no key: status %d, want 401", resp.StatusCode)
 	}
 	if resp := get("Bearer mk_bogus"); resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("bogus key: status %d, want 401", resp.StatusCode)
+		t.Fatalf("bogus token: status %d, want 401", resp.StatusCode)
 	}
-	resp := get("Bearer " + key)
+	// A member key is not a serving token: the account root has no
+	// /v1 job anymore (#133).
+	resp := get("Bearer mk_real_member_key")
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf(
+			"member key: status %d, want 401 — the account root has no /v1 job",
+			resp.StatusCode,
+		)
+	}
+	resp = get("Bearer " + tok)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("valid key: status %d, want 200", resp.StatusCode)
+		t.Fatalf("valid token: status %d, want 200", resp.StatusCode)
 	}
 	if b := bodyOf(t, resp); !strings.Contains(string(b), `"object":"list"`) {
 		t.Fatalf("body %q is not the OpenAI list shape", b)

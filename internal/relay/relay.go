@@ -108,14 +108,21 @@ type Config struct {
 
 	// Identify maps a client request to a member id — the
 	// caller-identity seam the ledger lands on (debit, self-dealing
-	// denial) and, since #53, the member-key gate: ok false rejects
+	// denial) and, since #133, the serving-token gate: ok false rejects
 	// the request with 401 before the router, before the body is
 	// read, before any node is picked — one fixed answer for a
-	// missing, malformed, unknown, and revoked key (no oracle).
-	// Default returns ("dev", true): the dev loop runs with auth
-	// explicitly disabled (-auth=false). The id rides the metering
-	// row (#33) and the spend entry's debit leg (#34).
-	Identify func(*http.Request) (member string, ok bool)
+	// missing, malformed, unknown, and revoked token (no oracle), a
+	// member key included (the key is the account root; it left the
+	// OpenAI surface with #133). The second return is the presented
+	// credential's label — the serving token's issue-time name, the
+	// word the request log and the metering row carry so a leak is
+	// attributable to its app. "" when the caller authenticated
+	// without a label (the dev loop's seam names no credential).
+	// Default returns ("dev", "", true): the dev loop runs with auth
+	// explicitly disabled (-auth=false). The member id rides the
+	// metering row (#33) and the spend entry's debit leg (#34); the
+	// label rides the row (#133) and the dispatched log line.
+	Identify func(*http.Request) (member, label string, ok bool)
 
 	// Ledger is the metering store (#33): every terminal job's row —
 	// the gateway's count beside the node's report — is written
@@ -195,7 +202,9 @@ type Relay struct {
 // to jobs here, and node deaths fail the jobs they carried.
 func New(cfg Config) *Relay {
 	if cfg.Identify == nil {
-		cfg.Identify = func(*http.Request) (string, bool) { return "dev", true }
+		cfg.Identify = func(*http.Request) (string, string, bool) {
+			return "dev", "", true
+		}
 	}
 	if cfg.MaxAttempts <= 0 {
 		cfg.MaxAttempts = defaultMaxAttempts
@@ -251,26 +260,30 @@ func (r *Relay) Handler() http.Handler {
 }
 
 // authMember resolves the request's member through Identify — the
-// one gate both client-facing handlers share (#53). ok false writes
-// the 401 itself: one fixed message whether the key was missing,
-// malformed, unknown, or revoked (no oracle), WWW-Authenticate to
-// name the scheme a correct client should retry with. It runs after
-// the handler's method check (a wrong method is 405 with no key
+// one gate both client-facing handlers share (#53, #133). ok false
+// writes the 401 itself: one fixed message whether the token was
+// missing, malformed, unknown, or revoked — or a member key, which
+// the OpenAI surface refuses since #133 (the key is the account
+// root; apps carry serving tokens). WWW-Authenticate names the
+// scheme a correct client should retry with. It runs after the
+// handler's method check (a wrong method is 405 with no auth
 // check) and before the body is read or the router consulted. The
 // /node route never passes through here: node tokens (#20) are a
-// different credential for a different surface.
+// different credential for a different surface. The label rides
+// out with the member — the log line's and the metering row's
+// attribution word.
 func (r *Relay) authMember(
 	w http.ResponseWriter,
 	req *http.Request,
-) (string, bool) {
-	member, ok := r.cfg.Identify(req)
+) (string, string, bool) {
+	member, label, ok := r.cfg.Identify(req)
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
 		writeHTTPError(w, http.StatusUnauthorized, "invalid_request_error",
-			"invalid_api_key", "invalid or missing member key")
-		return "", false
+			"invalid_api_key", "invalid or missing API token")
+		return "", "", false
 	}
-	return member, true
+	return member, label, true
 }
 
 // job is one in-flight dispatch: the events the node streams for it,
@@ -283,6 +296,7 @@ type job struct {
 	id       string
 	nodeID   string
 	member   string
+	token    string // the credential's label (#133): which app held it
 	model    string
 	rung     string
 	meter    *meter
@@ -301,15 +315,17 @@ func (j *job) kill(reason string) {
 
 // register books a job before dispatch, so a node that answers
 // instantly finds its listener. rung is the routed slot's effective
-// rung — the spend bills at that rung's rate (#92).
+// rung — the spend bills at that rung's rate (#92). token is the
+// request's credential label (#133), carried to the row and the log.
 func (r *Relay) register(
-	id, nodeID, member, model, rung string,
+	id, nodeID, member, token, model, rung string,
 	m *meter,
 ) *job {
 	j := &job{
 		id:     id,
 		nodeID: nodeID,
 		member: member,
+		token:  token,
 		model:  model,
 		rung:   rung,
 		meter:  m,
@@ -432,7 +448,7 @@ const (
 // resolved, or the router consulted; the request's size and shape
 // are no business of a caller without a key.
 func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
-	member, ok := r.authMember(w, req)
+	member, label, ok := r.authMember(w, req)
 	if !ok {
 		return
 	}
@@ -499,6 +515,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 			jobID,
 			nodeID,
 			member,
+			label,
 			model,
 			rung,
 			newMeter(r.cfg.Count, prompt, r.cfg.Now),
@@ -513,6 +530,8 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 			model,
 			"member",
 			member,
+			"token",
+			label,
 			"assurance",
 			rung,
 		)

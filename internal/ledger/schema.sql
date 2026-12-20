@@ -80,12 +80,16 @@ CREATE TABLE IF NOT EXISTS metered_jobs (
     node_prompt INTEGER,
     node_output INTEGER,
     created     TEXT NOT NULL,
-    sharpened   INTEGER NOT NULL DEFAULT 0
+    sharpened   INTEGER NOT NULL DEFAULT 0,
+    token       TEXT NOT NULL DEFAULT ''
 );
 
 -- Metering rows are written once, on the terminal path (#33's
 -- contract), and never rewritten — the node's report is audit data
 -- beside the gateway's count, never a number that moves a balance.
+-- token is the serving token's label (#133) — the app that held the
+-- credential the request authenticated with. Empty for the dev
+-- loop and for rows written before #133.
 
 CREATE TRIGGER IF NOT EXISTS metered_jobs_no_update
 BEFORE UPDATE ON metered_jobs

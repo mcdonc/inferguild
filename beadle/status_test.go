@@ -37,6 +37,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/servingtoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -56,7 +57,7 @@ type statusStack struct {
 	d         *dial.Dialer
 	sock      string // the control socket's path
 	srv       *httptest.Server
-	keysKey   string // the spender's member key (plaintext, printed once)
+	keysKey   string // the spender's serving token (plaintext, printed once)
 	earnerKey string // the node member's own key — the page test's identity
 	stop      func()
 }
@@ -79,13 +80,22 @@ func startStatusStack(t *testing.T) *statusStack {
 	if err := idm.Bind(stNodeID, stEarner); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
+	// Two credential kinds, two files (#133): the serving tokens
+	// authenticate the OpenAI surface's chats, the member key
+	// authenticates the account page — the account root's own surface.
+	toks, err := servingtoken.CreateFile(
+		filepath.Join(t.TempDir(), "api-tokens.json"),
+	)
+	if err != nil {
+		t.Fatalf("tokens: %v", err)
+	}
+	spenderTok, err := toks.Issue(stSpender, "spender-app")
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
 	keys, err := memberkey.CreateFile(filepath.Join(t.TempDir(), "keys.json"))
 	if err != nil {
 		t.Fatalf("keys: %v", err)
-	}
-	spenderKey, err := keys.Issue(stSpender)
-	if err != nil {
-		t.Fatalf("issue: %v", err)
 	}
 	earnerKey, err := keys.Issue(stEarner)
 	if err != nil {
@@ -93,22 +103,22 @@ func startStatusStack(t *testing.T) *statusStack {
 	}
 
 	h := hub.New(hub.Config{Store: idm, Catalog: cl.Hub})
-	// The relay's identify seam (#53's shape): the member key names
-	// the spender, and a first request ensures the account before
-	// any entry can carry the name.
-	identify := func(req *http.Request) (string, bool) {
+	// The relay's identify seam (#133's shape): the serving token
+	// names the spender, and a first request ensures the account
+	// before any entry can carry the name.
+	identify := func(req *http.Request) (string, string, bool) {
 		tok, ok := memberkey.Bearer(req)
 		if !ok {
-			return "", false
+			return "", "", false
 		}
-		member, ok := keys.Lookup(tok)
+		member, label, ok := toks.Lookup(tok)
 		if !ok {
-			return "", false
+			return "", "", false
 		}
 		if err := led.EnsureMember(member); err != nil {
 			t.Errorf("ensure %s: %v", member, err)
 		}
-		return member, true
+		return member, label, true
 	}
 	billing := &relay.Billing{
 		RateDefault:  1,
@@ -212,7 +222,7 @@ func startStatusStack(t *testing.T) *statusStack {
 	t.Cleanup(h.Close)
 
 	s := &statusStack{hub: h, led: led, d: d, sock: sockSrv.Path(), srv: srv,
-		keysKey: spenderKey, earnerKey: earnerKey, stop: stop}
+		keysKey: spenderTok, earnerKey: earnerKey, stop: stop}
 
 	// The node is active: the registry holds a real advertisement.
 	statusPoll(t, "node active in the registry", 5*time.Second, func() bool {

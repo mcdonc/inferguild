@@ -78,6 +78,7 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 			"",
 			"",
 			"",
+			"",
 			-100,
 			1,
 			2048,
@@ -102,6 +103,7 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 		err := validateBootFlags(
 			"t",
 			false,
+			"",
 			"",
 			"",
 			"",
@@ -141,6 +143,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 		"",
 		"",
 		"",
+		"",
 		-100,
 		1,
 		2048,
@@ -159,6 +162,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 	if err := validateBootFlags(
 		"t",
 		false,
+		"",
 		"",
 		"",
 		"k",
@@ -190,6 +194,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 		"",
 		"",
 		"",
+		"",
 		-100,
 		1,
 		2048,
@@ -208,6 +213,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 	if err := validateBootFlags(
 		"t",
 		false,
+		"",
 		"",
 		"",
 		"k",
@@ -231,6 +237,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 	if err := validateBootFlags(
 		"t",
 		false,
+		"",
 		"",
 		"",
 		"k",

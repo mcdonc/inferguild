@@ -14,8 +14,35 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/servingtoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
+
+// openAuthStores opens the two client-credential stores when auth
+// is on (#53, #133) — an authed guildhall without either file is a
+// boot failure, not an open door. Two credential kinds, two files,
+// no cross-use: the member key is the account root (sign-in paste,
+// link approval, the account page), the serving token is the OpenAI
+// surface's credential. The files live beside the tokens file by
+// the same rule. The dev loop (-auth=false) opens neither, and the
+// returned code is the boot failure's exit code, 0 on success — the
+// caller prints nothing; the open errors carry their own line.
+func openAuthStores(cfg serverCfg) (*memberkey.File, *servingtoken.File, int) {
+	if !cfg.auth {
+		return nil, nil, 0
+	}
+	keys, err := memberkey.OpenFile(cfg.memberKeysPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		return nil, nil, 1
+	}
+	toks, err := servingtoken.OpenFile(cfg.apiTokensPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		return nil, nil, 1
+	}
+	return keys, toks, 0
+}
 
 // validateBootFlags refuses the boot misconfigurations no flag
 // combination can mean: the billing gates (validateBillingFlags),
@@ -28,7 +55,8 @@ import (
 func validateBootFlags(
 	tokensPath string,
 	auth bool,
-	memberKeysPath, catalogPath, catalogKeyPath, releaseDir string,
+	memberKeysPath, apiTokensPath string,
+	catalogPath, catalogKeyPath, releaseDir string,
 	tlsCert, tlsKeyPath string,
 	floor, rate, maxTokens int64,
 	maxTokS float64,
@@ -59,6 +87,14 @@ func validateBootFlags(
 		return fmt.Errorf(
 			"-auth is on but -member-keys names no store — mint a key ('guildhall " +
 				"key issue --member <name>') or pass -auth=false for the dev loop",
+		)
+	}
+	if auth && apiTokensPath == "" {
+		return fmt.Errorf(
+			"-auth is on but -api-tokens names no store — the OpenAI surface " +
+				"authenticates serving tokens (#133); mint one ('guildhall token " +
+				"issue --member <name> --label <app>') or pass -auth=false for the " +
+				"dev loop",
 		)
 	}
 	if catalogPath != "" && catalogKeyPath == "" {
@@ -366,6 +402,155 @@ func runKeyRevoke(args []string) int {
 	path, _ := filepath.Abs(*keys)
 	fmt.Fprintf(os.Stderr, "guildhall: revoked one key from %s\n", path)
 	fmt.Println("revoked — the key stops answering at the next request")
+	return 0
+}
+
+// runToken implements "guildhall token issue" and "guildhall token
+// revoke": the operator's serving-token surface (#133), a local
+// file operation against the -api-tokens file — never the running
+// server, the same shape runKey holds. The server only reads the
+// file, and every lookup re-reads it, so a mint or revocation here
+// takes effect at the next request with no restart and no race.
+func runToken(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(
+			os.Stderr,
+			"usage: guildhall token issue --member <name> --label <app> "+
+				"[--api-tokens tokens.json]\n       "+
+				"guildhall token revoke <token> [--api-tokens tokens.json]",
+		)
+		return 2
+	}
+	switch args[0] {
+	case "issue":
+		return runTokenIssue(args[1:])
+	case "revoke":
+		return runTokenRevoke(args[1:])
+	default:
+		fmt.Fprintln(
+			os.Stderr,
+			"usage: guildhall token issue --member <name> --label <app> "+
+				"[--api-tokens tokens.json]\n       "+
+				"guildhall token revoke <token> [--api-tokens tokens.json]",
+		)
+		return 2
+	}
+}
+
+// runTokenIssue mints one serving token and prints it to stdout —
+// the only time the plaintext exists outside the app's config; the
+// tokens file holds its hash alone. The label is required: it is
+// the leak-attribution word the metering row and the request log
+// carry, and the revoke story's mental index ("which app leaked?").
+func runTokenIssue(args []string) int {
+	fs := flag.NewFlagSet("guildhall token issue", flag.ContinueOnError)
+	member := fs.String(
+		"member",
+		"",
+		"member name to bind the token to (required)",
+	)
+	label := fs.String(
+		"label",
+		"",
+		"the app the token names — the metering row and the request log carry "+
+			"it, so a leak is attributable (required; one plain word)",
+	)
+	tokens := fs.String(
+		"api-tokens",
+		"dev/api-tokens.json",
+		"path to the serving-tokens file (0600, created when missing)",
+	)
+	fs.Usage = func() {
+		fmt.Fprintln(
+			os.Stderr,
+			"usage: guildhall token issue --member <name> --label <app> "+
+				"[--api-tokens tokens.json]",
+		)
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *member == "" || *label == "" {
+		fs.Usage()
+		return 2
+	}
+	store, err := servingtoken.CreateFile(*tokens)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: token issue: %v\n", err)
+		return 1
+	}
+	tok, err := store.Issue(*member, *label)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: token issue: %v\n", err)
+		return 1
+	}
+	// The resolved path rides the message: a mint from the wrong
+	// directory creates a store the running server is not reading,
+	// and every request 401s with no hint why — unless the operator
+	// can see which file holds the hash (the key CLI's finding).
+	path, _ := filepath.Abs(*tokens)
+	fmt.Fprintf(
+		os.Stderr,
+		"guildhall: serving token issued for %s (%s) in %s — printed once, "+
+			"never stored; the file holds only its hash\n",
+		*member,
+		*label,
+		path,
+	)
+	fmt.Println(tok)
+	return 0
+}
+
+// runTokenRevoke deletes one token by its plaintext: the same
+// string the issue printed. The next request carrying it gets 401 —
+// the store keeps no cache, so the revocation cannot go stale. The
+// member key, the account, and the member's other tokens stand.
+func runTokenRevoke(args []string) int {
+	fs := flag.NewFlagSet("guildhall token revoke", flag.ContinueOnError)
+	tokens := fs.String(
+		"api-tokens",
+		"dev/api-tokens.json",
+		"path to the serving-tokens file",
+	)
+	fs.Usage = func() {
+		fmt.Fprintln(
+			os.Stderr,
+			"usage: guildhall token revoke <token> [--api-tokens tokens.json]",
+		)
+		fs.PrintDefaults()
+	}
+	// The token is positional and reads naturally first ("token
+	// revoke st_…"), but Go's flag parsing stops at the first
+	// positional — pull it out before parsing, as runKeyRevoke does.
+	rest := args
+	var tok string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		tok, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	if tok == "" && fs.NArg() == 1 {
+		tok = fs.Arg(0)
+	}
+	if tok == "" {
+		fs.Usage()
+		return 2
+	}
+	store, err := servingtoken.OpenFile(*tokens)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: token revoke: %v\n", err)
+		return 1
+	}
+	if err := store.Revoke(tok); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: token revoke: %v\n", err)
+		return 1
+	}
+	path, _ := filepath.Abs(*tokens)
+	fmt.Fprintf(os.Stderr, "guildhall: revoked one serving token from %s\n", path)
+	fmt.Println("revoked — the token stops answering at the next request; the " +
+		"member key and the account stand")
 	return 0
 }
 

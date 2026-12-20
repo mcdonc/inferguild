@@ -1,0 +1,328 @@
+// Package servingtoken is the OpenAI surface's client credential
+// (issue #133): which member — and which labeled app — a Bearer
+// token names — what POST /v1/chat/completions and GET /v1/models
+// authenticate against. It is deliberately a third store beside
+// internal/identity (the node tokens) and internal/memberkey (the
+// member keys): three credential kinds, three files, no cross-use.
+// A member key never opens /v1 — the identify wiring refuses the
+// mk_ prefix outright — and a serving token never signs in,
+// approves a link, or reads the account page.
+//
+// The mint discipline is memberkey's: an opaque random string
+// (st_ + 32 random bytes, hex), the file holds only the SHA-256
+// hash, the plaintext prints once and lives only in the app's
+// config. The label is the discipline's addition: the operator
+// names the app at issue time ("laptop-openai"), and the label is
+// what the metering row and the request log carry — a leak is
+// attributable to the app that held it, and one revoke kills one
+// app's access while the member key, the account, and every other
+// token stand.
+//
+// Every lookup re-reads the file, the same discipline
+// memberkey.File and identity.File hold: a revocation takes effect
+// at the next request with no restart and no cache to go stale. A
+// file that stopped parsing authenticates nobody (fail closed).
+package servingtoken
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/mcdonc/inferguild/internal/atomicfile"
+)
+
+// Prefix begins every serving token: recognizable in a config
+// file, a log line pasted by mistake, or a secret-scanning pass —
+// and useless without its random half. The identify wiring reads
+// the prefix to route the credential: st_ is a serving token,
+// anything else (a member key's mk_ above all) is refused on /v1.
+const Prefix = "st_"
+
+// maxLabel bounds one token's label: it is carried verbatim in
+// metering rows and log lines, and an unbounded one lets a fat
+// finger bloat both forever. Generous for "laptop-openai" and its
+// friends.
+const maxLabel = 128
+
+// entry is one token's stored shape, keyed by the token's SHA-256
+// hex. Label is the issue-time name of the app that holds the
+// token — the leak-attribution word the metering row and the
+// request log carry.
+type entry struct {
+	Member string `json:"member"`
+	Label  string `json:"label"`
+	Issued string `json:"issued,omitempty"` // RFC 3339, set at issue; audit only
+}
+
+// Map is the in-memory store: tests and the dev loop without a
+// file. NewMap copies m — the caller keeps its copy, the store its
+// own. The zero value is an empty store that authenticates nobody.
+type Map struct {
+	mu sync.RWMutex
+	m  map[string]entry // sha256 hex → entry
+}
+
+// NewMap builds a Map over a hash → {member, label} map (the shape
+// the file stores). A nil map authenticates nobody.
+func NewMap(m map[string]entry) *Map {
+	out := make(map[string]entry, len(m))
+	for h, e := range m {
+		out[h] = e
+	}
+	return &Map{m: out}
+}
+
+// Issue mints a token for member and records its hash under label.
+// The plaintext is returned once — nothing in the store can
+// reproduce it.
+func (s *Map) Issue(member, label string) (string, error) {
+	tok, h, err := generate(member, label)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m == nil {
+		s.m = make(map[string]entry)
+	}
+	s.m[h] = entry{Member: member, Label: label, Issued: now()}
+	return tok, nil
+}
+
+// Lookup resolves one presented token to its member and label. ok
+// is false for an unknown, revoked, or empty token — every failure
+// is the same failure, and the caller answers every one of them
+// with the same 401 (no oracle).
+func (s *Map) Lookup(presented string) (member, label string, ok bool) {
+	if presented == "" {
+		return "", "", false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, found := s.m[hash(presented)]
+	if !found || e.Member == "" {
+		return "", "", false
+	}
+	return e.Member, e.Label, true
+}
+
+// Revoke deletes a token by its plaintext. An unknown token is an
+// error — the operator's typo should not succeed silently
+// (memberkey.Store's rule, kept here). Nothing else moves: the
+// member key, the account, and the member's other tokens stand.
+func (s *Map) Revoke(presented string) error {
+	if presented == "" {
+		return fmt.Errorf("servingtoken: revoke needs a token, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := hash(presented)
+	if _, ok := s.m[h]; !ok {
+		return fmt.Errorf("servingtoken: no such token to revoke")
+	}
+	delete(s.m, h)
+	return nil
+}
+
+// File is the file-backed store: a JSON object of sha256 hex →
+// {member, label, issued}, written 0600 (the hashes are not
+// secrets, the members they name are — the same discipline the
+// keys file holds) and atomically, through internal/atomicfile.
+//
+// Every operation re-reads the file: the CLI mints and revokes
+// out-of-band, and the running guildhall sees each change at the
+// next request — the writer here is always the CLI (the server
+// only reads), so the atomic writes never race a server-side mint.
+type File struct {
+	path string
+	mu   sync.Mutex
+}
+
+// OpenFile opens the store at path, validating that the file exists
+// and parses — a bad tokens file fails the guildhall at startup,
+// not at the first request (memberkey.OpenFile's rule, kept here).
+func OpenFile(path string) (*File, error) {
+	if _, err := load(path); err != nil {
+		return nil, err
+	}
+	return &File{path: path}, nil
+}
+
+// CreateFile opens the store at path, creating an empty file when
+// none exists — the CLI's issue path: the first token mints the
+// file. An existing file must still parse. The server never uses
+// this: an authed guildhall names an existing store or fails at
+// boot (a typo'd path must not boot into a guildhall that serves
+// /v1 to nobody).
+func CreateFile(path string) (*File, error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		if err := save(path, map[string]entry{}); err != nil {
+			return nil, err
+		}
+		return &File{path: path}, nil
+	}
+	return OpenFile(path)
+}
+
+// Issue implements the shared method set; see Map.Issue.
+func (s *File) Issue(member, label string) (string, error) {
+	tok, h, err := generate(member, label)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return "", err
+	}
+	m[h] = entry{Member: member, Label: label, Issued: now()}
+	if err := save(s.path, m); err != nil {
+		return "", err
+	}
+	return tok, nil
+}
+
+// Lookup implements the shared method set; see Map.Lookup. A file
+// that stopped parsing authenticates nobody: fail closed, and the
+// auth failures in the log are the operator's signal. The write
+// lock covers the read too — every request's auth serializes
+// behind this mutex plus one disk read (phase-0 scale, deliberate:
+// the fresh read is what makes revocation immediate).
+func (s *File) Lookup(presented string) (member, label string, ok bool) {
+	if presented == "" {
+		return "", "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return "", "", false
+	}
+	e, found := m[hash(presented)]
+	if !found || e.Member == "" {
+		return "", "", false
+	}
+	return e.Member, e.Label, true
+}
+
+// Revoke implements the shared method set; see Map.Revoke.
+func (s *File) Revoke(presented string) error {
+	if presented == "" {
+		return fmt.Errorf("servingtoken: revoke needs a token, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return err
+	}
+	h := hash(presented)
+	if _, ok := m[h]; !ok {
+		return fmt.Errorf("servingtoken: no such token to revoke")
+	}
+	delete(m, h)
+	return save(s.path, m)
+}
+
+// generate mints one token for member under label: the plaintext
+// (returned once) and its storage hash. The member must be named —
+// a token bound to no member would serve requests to an empty
+// account — and the label must be a plain word: it lands verbatim
+// in metering rows and log lines, and a control character in it
+// would forge log lines or break the ledger's row shape.
+func generate(member, label string) (tok, hashHex string, err error) {
+	if member == "" {
+		return "", "", fmt.Errorf(
+			"servingtoken: issue needs a member, not an empty string",
+		)
+	}
+	if label == "" {
+		return "", "", fmt.Errorf(
+			"servingtoken: issue needs a label — the app the token names is " +
+				"what makes a leak attributable",
+		)
+	}
+	if len(label) > maxLabel {
+		return "", "", fmt.Errorf(
+			"servingtoken: label is %d bytes; %d is the cap",
+			len(label), maxLabel,
+		)
+	}
+	if strings.IndexFunc(label, unicode.IsControl) >= 0 {
+		return "", "", fmt.Errorf(
+			"servingtoken: label carries a control character — the label lands " +
+				"in log lines and ledger rows, so it must be one plain word",
+		)
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", "", fmt.Errorf("servingtoken: mint: %w", err)
+	}
+	tok = Prefix + hex.EncodeToString(raw)
+	return tok, hash(tok), nil
+}
+
+// hash is the storage form of a token: SHA-256, hex. No salt — the
+// tokens are 256 bits of CSPRNG output, and a salt would buy
+// nothing against a file leak that cannot guess them anyway.
+func hash(presented string) string {
+	sum := sha256.Sum256([]byte(presented))
+	return hex.EncodeToString(sum[:])
+}
+
+// now is the issue timestamp's clock; a var for tests.
+var now = func() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// load reads and validates the file at path. Empty members or
+// labels are rejected at load, not at lookup — a memberless entry
+// would serve a valid token to an empty account, and a labelless
+// one would surface as an unattributable row (the memberkey
+// loader's rule for empty members).
+func load(path string) (map[string]entry, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("servingtoken: read %s: %w", path, err)
+	}
+	var m map[string]entry
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf(
+			"servingtoken: parse %s: not a serving-tokens file: %w",
+			path,
+			err,
+		)
+	}
+	for h, e := range m {
+		if h == "" || e.Member == "" || e.Label == "" {
+			return nil, fmt.Errorf(
+				"servingtoken: %s: empty hash, member, or label",
+				path,
+			)
+		}
+	}
+	return m, nil
+}
+
+// save writes the store atomically through internal/atomicfile
+// (0600; a crash mid-write leaves the old file, never a half-written
+// one).
+func save(path string, m map[string]entry) error {
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return fmt.Errorf("servingtoken: encode %s: %w", path, err)
+	}
+	b = append(b, '\n')
+	if err := atomicfile.Write(path, b); err != nil {
+		return fmt.Errorf("servingtoken: write %s: %w", path, err)
+	}
+	return nil
+}
