@@ -1,0 +1,144 @@
+package release
+
+// The agent recipe (#148): the canonical intake walkthrough the
+// guildhall serves at /beadle-recipe, versioned with the beadle it
+// deploys. The invite mail carries the pointer, never the recipe —
+// the mail is minted once and read weeks later, and the recipe
+// moves with the verbs. docs/JOINING.md's intake section is the
+// same text; a test pins the two together so they cannot drift.
+//
+// The recipe is written for the reader the intake actually has:
+// the joiner's coding agent. It is a validate loop — install,
+// probe, locate, check, write, read the exit code — with the one
+// human step marked (the attestation approval) and the escape
+// hatch named (the engine's launcher says where the weights were
+// loaded from). A human runs the same steps typed by hand.
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+)
+
+// RecipeText is the recipe body, one canonical markdown document.
+// The {{VERSION}} placeholder is stamped with the served beadle's
+// version at render time.
+const RecipeText = `# Attach your machine to the guild — the agent recipe
+
+This recipe matches beadle {{VERSION}}. The guildhall serves it
+with the beadle it deploys, so the verbs below are the verbs the
+install just put on this machine.
+
+You are setting up a member's machine to share its idle GPU hours
+with the guild. The member knows two facts only: the engine URL
+(the local address of the AI server they run) and roughly what
+model it serves. Everything mechanical below is yours. The
+member's whole part is marked ` + "`awaiting_member`" + `: stop
+there, hand them the link, and wait.
+
+Work through the steps in order. Every command prints JSON and
+exits nonzero on failure; read the exit code before the next step.
+Nothing here starts, stops, or configures an engine — the member's
+engine stays theirs.
+
+## 1. Install the beadle
+
+` + "`curl -fsSL <guildhall>/beadle.sh | sh -s -- " +
+	"--engine-url <engine-url> --model <id>`" + `
+
+Idempotent: a re-run in your loop is safe. The output ends with
+the approval link, printed as the member's step:
+
+` + "`awaiting_member: https://<guildhall>/join/…`" + `
+
+Hand that link to the member and wait for them to click it. If the
+installer ends without an ` + "`awaiting_member`" + ` line, read the
+service log it names — the link prints there within seconds of the
+daemon starting.
+
+## 2. Probe: what does the engine actually serve?
+
+` + "`inferguild-beadle setup probe --engine-url <engine-url>`" + `
+
+The answer lists the ids the engine serves, each with a best-effort
+weights-path hint. Engine ids are aliases; the hint is a candidate,
+not a fact — check arbitrates.
+
+## 3. Locate: where do the weights live?
+
+` + "`inferguild-beadle setup locate --id <id>`" + `
+
+Scans the usual roots (the Hugging Face cache, LM Studio's model
+folders, ~/models, /opt/models, /var/lib/models) and prints
+candidates. When the scan comes up empty, find the weights another
+way — the engine's own launcher says where it loaded from (its
+systemd unit, compose file, or command line) — and pass the path
+directly: ` + "`setup locate --path <dir>`" + `.
+
+An engine on another host has no local weights at all. Skip to
+step 5 and write the model without container and path: that is
+declared-rung attach, the documented fallback.
+
+## 4. Check: what exactly is in that directory?
+
+` + "`inferguild-beadle setup check --container <c> --path <dir>`" + `
+
+The container is one of gguf, rad, safetensors, exl2, exl3, or
+nvfp4.
+
+Prints the set's file names and byte total, or a structured error —
+a wrong path fails here, at intake, not days later at boot. Use the
+resolved path (an HF cache's snapshots live under a revision
+directory; check reports the one it verified).
+
+## 5. Write: put the four facts in engine.json
+
+` + "`inferguild-beadle setup write --id <id> " +
+	"--container <c> --path <dir> --quant <q> --context <n>`" + `
+
+Merges the facts into the config through the same validators the
+daemon boots with, and compares them against the guild's accepted
+catalog entry when one exists: a divergence warns, a contradiction
+with signed bytes refuses. Exit 0 means the daemon will boot this.
+` + "`setup schema`" + ` prints the config's whole shape when a field
+is unclear.
+
+The engine URL is asked for here (or at install) — when the recipe
+cannot find one, ask the member; it is their server's local
+address.
+
+## 6. Run
+
+Nothing to do: the installed service runs the daemon, and the
+daemon links itself, offers its models, and serves.
+` + "`inferguild-beadle status`" + ` shows where it stands;
+` + "`inferguild-beadle pause`" + ` gives the member's GPU back,
+any time, in seconds.
+
+A model the guild's catalog does not carry yet is drafted and sent
+to the founder automatically once quant and context are named —
+the member learns the verdict by mail (#126).
+`
+
+// Recipe renders the recipe with the served beadle's version
+// stamped in.
+func Recipe(version string) string {
+	return strings.ReplaceAll(RecipeText, "{{VERSION}}", version)
+}
+
+// RecipeHandler serves the recipe as text/markdown; markdown/plain
+// keeps it readable in a browser tab and in a pipe alike. The
+// stamped version is the deployed set's own (the beadle.version
+// the channel verified at Open), so the recipe an agent follows is
+// the recipe for the beadle it is about to download — never a
+// newer verb set than the binary.
+func (c *Channel) RecipeHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !getOrHead(r) {
+			http.Error(w, "GET or HEAD only", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		fmt.Fprintf(w, "%s", Recipe(c.version))
+	})
+}

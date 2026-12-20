@@ -590,3 +590,67 @@ func TestInstallerKeepsPerModelURLBlock(t *testing.T) {
 		)
 	}
 }
+
+// TestInstallerPrintsAResultJSON pins the machine-readable result
+// (#148): exactly one JSON object on the success path, its paths
+// pointing at what landed, and awaiting_member null in a fixture
+// install (no service runs, so no approval link exists yet). The
+// intake's driver is the joiner's coding agent; the contract is
+// the output, not the prose.
+func TestInstallerPrintsAResultJSON(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b")
+	if code != 0 {
+		t.Fatalf("exit = %d\n%s", code, out)
+	}
+	var line string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, `{"installed":`) {
+			line = l
+			break
+		}
+	}
+	if line == "" {
+		t.Fatalf("no result JSON in the output:\n%s", out)
+	}
+	var res struct {
+		Installed      bool    `json:"installed"`
+		Version        string  `json:"version"`
+		Beadle         string  `json:"beadle"`
+		EngineJSON     string  `json:"engine_json"`
+		StateDir       string  `json:"state_dir"`
+		Guildhall      string  `json:"guildhall"`
+		NodeURL        string  `json:"node_url"`
+		AwaitingMember *string `json:"awaiting_member"`
+	}
+	if err := json.Unmarshal([]byte(line), &res); err != nil {
+		t.Fatalf("result JSON does not parse: %v\n%s", err, line)
+	}
+	if !res.Installed || res.EngineJSON == "" || res.StateDir == "" {
+		t.Fatalf("result: %+v", res)
+	}
+	if res.Beadle != filepath.Join(root, "usr/local/bin/inferguild-beadle") {
+		t.Errorf("beadle path: %q", res.Beadle)
+	}
+	if res.EngineJSON != filepath.Join(
+		root, "var/lib/inferguild/engine.json",
+	) {
+		t.Errorf("engine_json path: %q", res.EngineJSON)
+	}
+	if res.NodeURL == "" || res.Guildhall != srv.URL {
+		t.Errorf("urls: %+v", res)
+	}
+	if res.AwaitingMember != nil {
+		t.Errorf("a root-only install carries no link: %v",
+			*res.AwaitingMember)
+	}
+}

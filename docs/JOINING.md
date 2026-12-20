@@ -114,10 +114,21 @@ gets no beadle: the club's engines build for Apple Silicon only.
 - Label the engine so the club knows what it is talking to:
   `--engine-identity "vllm 0.8"`. The name's first word is what the
   club records as the engine family.
+<<<<<<< HEAD
 - The four facts per model are the whole intake. The beadle measures
   the weights where they lie, drafts the catalog entry itself, and
   sends it to the club. Nobody asks you for a file hash in chat;
   nobody types your model's numbers by hand.
+=======
+- An id offered by `--model` alone serves only a model the club's
+  catalog already carries. A new model needs four facts one way or
+  another: the container your engine loads, the folder that holds
+  it, the quant you are serving, and the context window. The
+  beadle's setup verbs collect them — see the agent recipe below.
+  The beadle measures the weights where they lie, drafts the catalog
+  entry itself, and sends it to the club. Nobody asks you for a
+  file hash in chat; nobody types your model's numbers by hand.
+>>>>>>> 7f78e92 (The invite carries the recipe — mail block, /beadle-recipe, installer result (#148))
 - Your model goes live when the founder blesses it. The draft sits
   in the founder's queue with every technical field pre-filled; the
   founder adds the tier and the price, signs, and your model
@@ -146,6 +157,51 @@ gets no beadle: the club's engines build for Apple Silicon only.
 - The installer prints a link. You click it, you're already signed in
   from step 2, you press "yes, that's my machine." Now the club knows
   that computer is yours.
+
+### The agent recipe — or, do it by hand
+
+The invite mail carries a paste-ready block for your coding agent:
+accept the invitation, then follow the recipe end to end. The
+recipe lives at one canonical place, `https://<your guildhall>/beadle-recipe`,
+versioned with the beadle it installs — the mail carries the
+pointer, never the recipe, so the steps age with the software.
+
+The recipe in short: install, probe, locate, check, write. Each
+step is one beadle command that prints JSON and exits nonzero on
+failure. A wrong path fails at intake, not days later.
+
+1. **Install** with the engine URL: `curl -fsSL
+   https://<your guildhall>/beadle.sh | sh -s -- --engine-url
+   http://127.0.0.1:8000 --model <id>`. Idempotent; a re-run is
+   safe. The output ends with the approval link, marked
+   `awaiting_member` — that one is yours to click.
+2. **Probe** asks the engine what it serves:
+   `inferguild-beadle setup probe --engine-url …`. The ids arrive
+   with best-effort weights-path hints.
+3. **Locate** finds the weights on this machine:
+   `inferguild-beadle setup locate --id <id>`. It scans the usual
+   roots — the Hugging Face cache, LM Studio, `~/models`,
+   `/opt/models`, `/var/lib/models`. Nothing there? The engine's
+   own launcher says where it loaded from; pass that path with
+   `--path`.
+4. **Check** reads one directory and names the set:
+   `inferguild-beadle setup check --container <gguf|rad|safetensors|exl2|exl3|nvfp4>
+   --path <dir>`. The file names and their byte total come back,
+   or a structured error.
+5. **Write** merges the four facts into the config through the
+   same validators the daemon boots with:
+   `inferguild-beadle setup write --id <id> --container <c> --path
+   <dir> --quant <q> --context <n>`. Exit 0 means the daemon will
+   boot this. A model the catalog does not carry yet is drafted
+   and sent to the founder automatically — quant and context are
+   what the draft carries, so name both.
+
+A model whose weights live on another host has no local path at
+all. Write it without container and path: the declared-rung attach
+is the documented fallback, and it earns no byte guarantee.
+
+The verbs never start, stop, or touch your engine. Your engine
+stays yours.
 
 ### Either way
 

@@ -262,7 +262,7 @@ func TestMail(t *testing.T) {
 	expires := time.Date(2025, 7, 4, 0, 0, 0, 0, time.UTC)
 	subject, body := Mail(
 		"test guild", "cy", "ada", "brin", "climbing partner",
-		"http://127.0.0.1:8080/invite/inv_ABCDEFGHIJ", expires,
+		"http://127.0.0.1:8080/invite/inv_ABCDEFGHIJ", "", expires,
 	)
 	if subject == "" || !strings.Contains(subject, "test guild") {
 		t.Fatalf("subject = %q", subject)
@@ -281,11 +281,46 @@ func TestMail(t *testing.T) {
 	}
 	_, selfBody := Mail(
 		"test guild", "cy", "founder", "founder", "my brother",
-		"http://127.0.0.1:8080/invite/inv_ABCDEFGHIJ", expires,
+		"http://127.0.0.1:8080/invite/inv_ABCDEFGHIJ", "", expires,
 	)
 	if strings.Contains(selfBody, "vouched") ||
 		!strings.Contains(selfBody, "founder — invited you directly") {
 		t.Errorf("self-executed body wording wrong:\n%s", selfBody)
+	}
+}
+
+// TestMailCarriesTheAgentBlock pins the recipe pointer (#148): the
+// mail carries the canonical recipe URL and the paste-ready block
+// with the member's one human step — never the recipe itself. An
+// empty recipe URL ships no block, and no copy of the recipe moves
+// through the mail.
+func TestMailCarriesTheAgentBlock(t *testing.T) {
+	expires := time.Date(2025, 7, 4, 0, 0, 0, 0, time.UTC)
+	_, body := Mail(
+		"test guild", "cy", "ada", "ada", "climbing partner",
+		"http://g.example/invite/inv_ABCDEFGHIJ",
+		"http://g.example/beadle-recipe",
+		expires,
+	)
+	for _, want := range []string{
+		"http://g.example/beadle-recipe",
+		"awaiting_member",
+		"Ask me for the engine URL",
+		"curl -fsSL http://g.example/beadle.sh",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "setup probe") {
+		t.Errorf("the mail carries recipe steps, not the pointer:\n%s", body)
+	}
+	_, plain := Mail(
+		"test guild", "cy", "ada", "ada", "climbing partner",
+		"http://g.example/invite/inv_ABCDEFGHIJ", "", expires,
+	)
+	if strings.Contains(plain, "beadle.sh") {
+		t.Errorf("no recipe URL, yet the mail names the install:\n%s", plain)
 	}
 }
 

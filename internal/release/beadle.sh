@@ -60,6 +60,16 @@
 #   --quant WORD          the quantization the engine serves
 #   --context N           the context window the engine serves
 #
+# Models and the catalog: an id offered by --model alone serves only
+# a model the guild's catalog already carries. A NEW model needs its
+# four facts one way or the other — container, path, quant, context
+# — and the beadle's setup verbs collect them: probe, locate, check,
+# write, schema, each printing JSON, each exiting nonzero on
+# failure. The whole intake is agent-friendly: this script is
+# idempotent (a re-run updates in place), narrates on stderr, and
+# prints one JSON result on stdout when it succeeds. The canonical
+# walkthrough lives at <guildhall>/beadle-recipe.
+#
 # Test seams (documented, for the lane and CI):
 #   BEADLE_INSTALL_ROOT=<dir>   install under this root instead of /
 #                               (no sudo, no useradd, no systemctl)
@@ -98,6 +108,14 @@ MODELS=""
 
 die() { echo "$PROG: $*" >&2; exit 1; }
 info() { echo "$PROG: $*" >&2; }
+
+# json_escape makes a string safe inside a JSON string literal: the
+# backslash and the quote, escaped in that order. Every value the
+# result JSON carries is either installer-generated (URLs, versions)
+# or operator-supplied paths — none may inject a structure.
+json_escape() { # <string>
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\\\"/g'
+}
 
 # printable_ascii prints the count of bytes outside printable ASCII
 # in its argument: 0 means clean. The count, not a -z test on the
@@ -778,6 +796,7 @@ if [ "$WRITE_UNIT" = 1 ]; then
 fi
 
 if [ "$SKIP_SERVICE" = 0 ]; then
+	LINK=""
 	if [ "$GOOS" = darwin ]; then
 		# The log file exists before launchd hands the daemon its
 		# stdout: the daemon runs unprivileged, and a launchd-created
@@ -826,5 +845,22 @@ else
 	info "not starting a service here — run it as the service does:"
 	info "  $BIN -guildhall $NODE_URL -state \"$STATE_DIR\" -engine \"$STATE_DIR/engine.json\" -catalog-key $ETC_DIR/guild.pub"
 fi
+
+# The result (#148): one JSON object on stdout — the narration
+# went to stderr, so the machine-readable contract is the only
+# thing a piped stdout carries. awaiting_member is the one human
+# step: the agent hands the link to the member and stops there.
+LINK=${LINK:-}
+AWAITING=null
+[ -n "$LINK" ] && AWAITING="\"$(json_escape "$LINK")\""
+RESULT=$(printf '{"installed": true, "version": "%s", "beadle": "%s", "engine_json": "%s", "state_dir": "%s", "guildhall": "%s", "node_url": "%s", "awaiting_member": %s}' \
+	"$(json_escape "$BEADLE_VER")" \
+	"$(json_escape "$INSTALL_ROOT$BIN")" \
+	"$(json_escape "$ENGINE_JSON")" \
+	"$(json_escape "$INSTALL_ROOT$STATE_DIR")" \
+	"$(json_escape "$GUILDHALL")" \
+	"$(json_escape "$NODE_URL")" \
+	"$AWAITING")
+printf '%s\n' "$RESULT"
 
 info "done — the beadle is on the guild at $NODE_URL; pause it any time with: inferguild-beadle pause"
