@@ -307,15 +307,31 @@ func TestLinkPendingDeprecatedURL(t *testing.T) {
 			p.DeprecatedURL, want)
 	}
 
-	// No base: the field stays empty, and omitempty keeps it off
-	// the wire entirely.
-	h2, srv2 := startTestHub(t, nil)
-	t.Cleanup(func() { h2.Close(); srv2.Close() })
+	// No base: the field stays empty.
+	_, srv2 := startTestHub(t, nil)
 	c2 := dialNode(t, srv2, true)
 	c2.send(t, testLinkRequest())
 	p2 := c2.recvFrame(t, 2*time.Second).(*protocol.LinkPending)
 	if p2.DeprecatedURL != "" {
 		t.Fatalf("deprecated url = %q, want empty without a URLBase",
 			p2.DeprecatedURL)
+	}
+
+	// And the empty field stays off the wire: the struct tag is
+	// omitempty, so a code-only mint marshals no "url" at all —
+	// the old decoders that demand the field are the only readers
+	// that ever see one.
+	b, err := protocol.Marshal(&protocol.LinkPending{
+		Envelope: protocol.Envelope{
+			V: protocol.Version, Type: protocol.TypeLinkPending,
+			MID: "m_u", TS: time.Now().UTC(),
+		},
+		Code: "ABCD-1234",
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(b), `"url"`) {
+		t.Fatalf("an empty url minted onto the wire: %s", b)
 	}
 }

@@ -48,7 +48,7 @@ type linkState struct {
 // the handshake is ignored by handle), so there is no old link to
 // replace — dropLink owns a session's exit cleanup. The second
 // return is link.pending's deprecated url (#158): an empty string
-// when no URLBase is configured, and a pointer to a retired route
+// when no URLBase is configured, and the retired route's old path
 // when one is — daemons from before the retraction need the field
 // present, and it dies at the next protocol version.
 func (h *Hub) startLink(s *session) (code, deprecatedURL string) {

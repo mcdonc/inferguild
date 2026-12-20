@@ -82,7 +82,8 @@ func startStatusStack(t *testing.T) *statusStack {
 	}
 	// Two credential kinds, two files (#133): the serving tokens
 	// authenticate the OpenAI surface's chats, the member key
-	// authenticates the account page — the account root's own surface.
+	// authenticates the member API's tab — the account root's own
+	// surface (#158 retracted the page).
 	toks, err := servingtoken.CreateFile(
 		filepath.Join(t.TempDir(), "api-tokens.json"),
 	)

@@ -361,8 +361,8 @@ func mountInvitationRoutes(mux *http.ServeMux, s *inviteSurface) {
 }
 
 // auth is the member-key gate, byte-identical in shape to the
-// account page's (#53): one Bearer header, one fixed 401, no
-// oracle.
+// member surfaces' (#53, #157): one Bearer header, one fixed 401,
+// no oracle.
 func (s *inviteSurface) auth(
 	next func(http.ResponseWriter, *http.Request, string),
 ) http.Handler {

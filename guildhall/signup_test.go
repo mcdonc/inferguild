@@ -4,8 +4,8 @@ package main
 // end to end over real stores — the founder's self-executed
 // invitation, the form beside the rules, the key shown once, the
 // ledger's account-accepted row with the key's fingerprint, the
-// minted key opening the account page and approving the member's
-// own machine, and the founder's provenance read. The store guards
+// minted key opening the member API's tab and approving the
+// member's own machine, and the founder's provenance read. The store guards
 // themselves are pinned in internal/ledger and internal/memberkey;
 // the page renders and refusals in internal/foyer.
 
@@ -38,8 +38,8 @@ import (
 var memberKeyShape = regexp.MustCompile(`mk_[0-9a-f]{64}`)
 
 // signupHall boots the surfaces the way runServer wires them —
-// node, invitations, the public pages with the mint, the member
-// API, and the account page — over a fresh ledger and key store.
+// node, invitations, the public pages with the mint, and the
+// member API — over a fresh ledger and key store.
 // Returns the server, the stores, the ledger's path (the founder
 // CLI's read), and the founder's key.
 func signupHall(t *testing.T) (
@@ -180,8 +180,8 @@ func selfInvite(
 
 // TestSignupJourney is the no-chat journey's Go-side pin (#120):
 // invite → signup page → key shown once → the ledger's accepted
-// row → the key opening the account page → the key approving the
-// member's own machine. Serving rides the signup-lane script.
+// row → the key opening the tab → the key approving the member's
+// own machine. Serving rides the signup-lane script.
 func TestSignupJourney(t *testing.T) {
 	srv, led, keys, h, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")

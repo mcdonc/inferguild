@@ -133,8 +133,8 @@ func frontGet(
 
 // TestFrontDoorMountsExactRootAndPrefix pins the mount shape: the
 // front door renders at / and under the link base's path prefix
-// (the reverse-proxy shape — the URL link.pending prints is the
-// URL that renders); any other path keeps its old answer; the API
+// (the reverse-proxy shape — the pages render under the prefix
+// with no rewrite rule); any other path keeps its old answer; the API
 // surface stays authed.
 func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
 	_, srv := startFrontMux(t)

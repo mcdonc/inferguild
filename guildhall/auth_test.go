@@ -335,7 +335,7 @@ func TestAuthedBootNeedsKeysFile(t *testing.T) {
 // with no serving-tokens file is a boot failure too — /v1 is the
 // guild's service, and a typo'd -api-tokens path must not boot into
 // a guildhall that serves it to nobody. The keys file alone (the
-// account page's credential) is not enough.
+// member API's root credential) is not enough.
 func TestAuthedBootNeedsTokensFile(t *testing.T) {
 	dir := t.TempDir()
 	tokensPath := filepath.Join(dir, "tokens.json")
