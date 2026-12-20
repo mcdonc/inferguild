@@ -353,7 +353,7 @@ func TestValidate(t *testing.T) {
 		},
 		{"unknown artifact format", func(d *catalog.Document) {
 			d.Models[0].Artifacts = badSet("onnx")
-		}, "gguf, rad, and safetensors"},
+		}, "gguf, rad, safetensors, exl2, exl3, and nvfp4"},
 		{"duplicate artifact format", func(d *catalog.Document) {
 			d.Models[0].Artifacts = append(badSet("gguf"), badSet("gguf")...)
 		}, "two gguf artifact sets"},
@@ -372,6 +372,11 @@ func TestValidate(t *testing.T) {
 			s[0].Files = nil
 			d.Models[0].Artifacts = s
 		}, "no files in its safetensors set"},
+		{"empty exl3 set", func(d *catalog.Document) {
+			s := badSet("exl3")
+			s[0].Files = nil
+			d.Models[0].Artifacts = s
+		}, "no files in its exl3 set"},
 		{"artifact file empty name", func(d *catalog.Document) {
 			s := badSet("safetensors")
 			s[0].Files[0].Name = ""
@@ -407,6 +412,23 @@ func TestValidate(t *testing.T) {
 	}
 	if err := catalog.Validate(catalog.Document{Version: 1}); err != nil {
 		t.Fatalf("an empty catalog does not validate: %v", err)
+	}
+	// The snapshot quant formats (#143) validate as multi-file sets.
+	for _, format := range []string{
+		protocol.ContainerEXL2, protocol.ContainerEXL3,
+		protocol.ContainerNVFP4,
+	} {
+		d := fixtureDoc(1)
+		s := badSet(format)
+		s[0].Files = append(s[0].Files, protocol.ModelFile{
+			Name:   "hf_quant_config.json",
+			SHA256: strings.Repeat("cd", 32),
+			Bytes:  512,
+		})
+		d.Models[0].Artifacts = s
+		if err := catalog.Validate(d); err != nil {
+			t.Fatalf("%s: a multi-file set does not validate: %v", format, err)
+		}
 	}
 }
 

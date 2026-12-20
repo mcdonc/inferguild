@@ -21,7 +21,8 @@
 //
 // Curation anchors: tier_min draws from the tier table below, and
 // the Artifacts container sets (#89) are the formats the guild
-// stands behind — gguf, rad, and safetensors, the containers the
+// stands behind — gguf, rad, safetensors, exl2, exl3, and nvfp4,
+// the containers the
 // members' engines load (#110: the guild curates model identities,
 // never engines).
 package catalog
@@ -336,9 +337,9 @@ func validateChallenge(m *protocol.ModelEntry) error {
 // validateArtifacts checks one manifest's attached containers
 // (#89): each names a known format, no format appears twice, and
 // the file count is one the format can hold — a GGUF container is
-// one file, a .rad container is one file, and a safetensors set is
-// the index plus at least one shard (or a single bare
-// model.safetensors, which is its own set). Per-file rules are
+// one file, a .rad container is one file, and the snapshot formats
+// (safetensors, exl2, exl3, nvfp4) carry at least one file: the
+// index plus its shards, or a single bare shard. Per-file rules are
 // files[]'s, minus the URL: an attached set is hashed where it
 // lies, never fetched, so the guild records no transport promise
 // it does not keep.
@@ -349,7 +350,10 @@ func validateArtifacts(m *protocol.ModelEntry) error {
 		switch a.Format {
 		case protocol.ContainerGGUF,
 			protocol.ContainerRad,
-			protocol.ContainerSafetensors:
+			protocol.ContainerSafetensors,
+			protocol.ContainerEXL2,
+			protocol.ContainerEXL3,
+			protocol.ContainerNVFP4:
 			if formats[a.Format] {
 				return fmt.Errorf(
 					"catalog: model %q carries two %s artifact sets — one set per format, "+
@@ -362,26 +366,31 @@ func validateArtifacts(m *protocol.ModelEntry) error {
 		default:
 			return fmt.Errorf(
 				"catalog: model %q names artifact format %q — the containers the guild "+
-					"stands behind are gguf, rad, and safetensors",
+					"stands behind are gguf, rad, safetensors, exl2, exl3, and nvfp4",
 				m.ID,
 				a.Format,
 			)
 		}
-		if a.Format != protocol.ContainerSafetensors && len(a.Files) != 1 {
-			return fmt.Errorf(
-				"catalog: model %q carries %d files in its %s set — a container is one "+
-					"file",
-				m.ID,
-				len(a.Files),
-				a.Format,
-			)
-		}
-		if a.Format == protocol.ContainerSafetensors && len(a.Files) == 0 {
-			return fmt.Errorf(
-				"catalog: model %q carries no files in its safetensors set — a "+
-					"manifest is content-addressed or it is nothing",
-				m.ID,
-			)
+		switch a.Format {
+		case protocol.ContainerGGUF, protocol.ContainerRad:
+			if len(a.Files) != 1 {
+				return fmt.Errorf(
+					"catalog: model %q carries %d files in its %s set — a container is one "+
+						"file",
+					m.ID,
+					len(a.Files),
+					a.Format,
+				)
+			}
+		default:
+			if len(a.Files) == 0 {
+				return fmt.Errorf(
+					"catalog: model %q carries no files in its %s set — a "+
+						"manifest is content-addressed or it is nothing",
+					m.ID,
+					a.Format,
+				)
+			}
 		}
 		for j := range a.Files {
 			if err := validateFile(m.ID, j, &a.Files[j], false); err != nil {

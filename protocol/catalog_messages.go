@@ -23,11 +23,19 @@ type Catalog struct {
 // Safetensors is vLLM's weights format: an index plus the shards it
 // names, hashed as one set because the engine loads them as one
 // set (#89 — the attached-node containers the ladder's hash rung
-// can reach).
+// can reach). Exl2, exl3, and nvfp4 are the quant formats whose
+// weights also travel as safetensors files (#143): an exl2 dir is
+// the index plus its output.safetensors shards, an exl3 dir adds
+// quantization_config.json, an nvfp4 dir carries hf_quant_config.json
+// beside the shards — each hashed as one set, the same rule
+// safetensors follows.
 const (
 	ContainerGGUF        = "gguf"
 	ContainerRad         = "rad"
 	ContainerSafetensors = "safetensors"
+	ContainerEXL2        = "exl2"
+	ContainerEXL3        = "exl3"
+	ContainerNVFP4       = "nvfp4"
 )
 
 // ModelEntry is one catalog model. TierMin is a performance class

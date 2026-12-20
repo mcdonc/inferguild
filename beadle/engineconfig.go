@@ -221,11 +221,14 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 		switch m.Container {
 		case protocol.ContainerGGUF,
 			protocol.ContainerRad,
-			protocol.ContainerSafetensors:
+			protocol.ContainerSafetensors,
+			protocol.ContainerEXL2,
+			protocol.ContainerEXL3,
+			protocol.ContainerNVFP4:
 		default:
 			return fmt.Errorf(
 				"engine config %s: model %q names container %q — the containers the "+
-					"catalog blesses are gguf, rad, and safetensors",
+					"catalog blesses are gguf, rad, safetensors, exl2, exl3, and nvfp4",
 				path,
 				m.ID,
 				m.Container,

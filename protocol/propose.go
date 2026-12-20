@@ -123,7 +123,7 @@ func ValidateModelPropose(p *ModelPropose) error {
 				p.Container,
 			)
 		}
-	case ContainerSafetensors:
+	case ContainerSafetensors, ContainerEXL2, ContainerEXL3, ContainerNVFP4:
 		if len(p.Files) < 1 {
 			return fmt.Errorf(
 				"proposal %s carries no files — a manifest is content-addressed "+
@@ -134,7 +134,7 @@ func ValidateModelPropose(p *ModelPropose) error {
 	default:
 		return fmt.Errorf(
 			"proposal %s names container %q — the containers the guild blesses "+
-				"are gguf, rad, and safetensors",
+				"are gguf, rad, safetensors, exl2, exl3, and nvfp4",
 			p.Model,
 			p.Container,
 		)

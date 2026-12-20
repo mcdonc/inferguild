@@ -52,6 +52,34 @@ func TestValidateModelProposeAccepts(t *testing.T) {
 	if err := ValidateModelPropose(p); err != nil {
 		t.Fatalf("valid safetensors proposal refused: %v", err)
 	}
+	// The quant formats whose weights travel as safetensors files
+	// (#143) follow the snapshot rule: at least one file, many fine.
+	for _, container := range []string{
+		ContainerEXL2, ContainerEXL3, ContainerNVFP4,
+	} {
+		p := validProposal()
+		p.Container = container
+		p.Files = []ModelFile{
+			{
+				Name:   "model.safetensors.index.json",
+				SHA256: strings.Repeat("b", 64),
+				Bytes:  10,
+			},
+			{
+				Name:   "output.safetensors",
+				SHA256: strings.Repeat("c", 64),
+				Bytes:  20,
+			},
+			{
+				Name:   "hf_quant_config.json",
+				SHA256: strings.Repeat("d", 64),
+				Bytes:  5,
+			},
+		}
+		if err := ValidateModelPropose(p); err != nil {
+			t.Fatalf("valid %s proposal refused: %v", container, err)
+		}
+	}
 }
 
 // TestValidateModelProposeRefuses pins the shape refusals: the

@@ -262,12 +262,48 @@ func containerFiles(container, dir string) ([]string, error) {
 		return oneOf(names, ".rad", container, dir)
 	case protocol.ContainerSafetensors:
 		return safetensorsSet(names, dir)
+	case protocol.ContainerEXL2, protocol.ContainerEXL3:
+		// An exl2 or exl3 quant dir carries its weights as safetensors
+		// files (#143): the index plus the shards it names, or a single
+		// bare shard — the same shape the safetensors lane measures.
+		return safetensorsSet(names, dir)
+	case protocol.ContainerNVFP4:
+		return nvfp4Set(names, dir)
 	default:
 		return nil, fmt.Errorf(
-			"container %q is not one of gguf, rad, safetensors",
+			"container %q is not one of gguf, rad, safetensors, exl2, exl3, nvfp4",
 			container,
 		)
 	}
+}
+
+// nvfp4Set names the files one NVFP4 set is made of: the quant
+// config marker every NVIDIA Model-Optimizer checkpoint carries
+// (hf_quant_config.json), then the safetensors set beside it — the
+// index plus the shards it names, or a single bare shard. A
+// directory without the marker is a plain safetensors set: declare
+// it safetensors, not nvfp4.
+func nvfp4Set(names []string, dir string) ([]string, error) {
+	const marker = "hf_quant_config.json"
+	hasMarker := false
+	for _, n := range names {
+		if n == marker {
+			hasMarker = true
+			break
+		}
+	}
+	if !hasMarker {
+		return nil, fmt.Errorf(
+			"no %s in %s — an nvfp4 set carries the quant config; a directory "+
+				"without one is a safetensors set",
+			marker, dir,
+		)
+	}
+	files, err := safetensorsSet(names, dir)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{marker}, files...), nil
 }
 
 // oneOf returns the directory's single file with that extension —

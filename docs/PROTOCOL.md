@@ -262,15 +262,19 @@ vouch for weights the engine never loaded.
 
 `artifacts` carries the entry's attached containers (#89): the same
 model identity as `files`, in the formats the members' own engines
-load. The formats are GGUF, Radiance's `.rad`, and safetensors (the
-index plus its shards). An attached node that declares which
+load. The formats are GGUF, Radiance's `.rad`, safetensors (the
+index plus its shards), and the quant formats whose weights also
+travel as safetensors files: exl2, exl3, and nvfp4 (#143). An
+attached node that declares which
 container its engine loads and where it lies on disk gets the hash
 rung (#79's ladder). The beadle hashes every file the signed set
 names in place. It advertises `hash-verified` with that set's
 digest, and the digest shares `files`' canonical domain, so the
 guildhall's digest gate matches either. A gguf or rad set is one
-file. A safetensors set is at least one file, usually the index
-plus its shards. Set files carry no `url`.
+file. A safetensors, exl2, exl3, or nvfp4 set is at least one file,
+usually the index plus its shards. An nvfp4 set also carries
+`hf_quant_config.json`, the format's quant config. Set files carry
+no `url`.
 An attached node never fetches. The engine already holds the
 weights, and downloaded bytes would vouch for weights the engine
 never loaded. A container set is one format's manifest. Two sets in
