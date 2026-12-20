@@ -6,7 +6,45 @@ on:
     branches: [main]
 
 jobs:
+  # The path gate (issue #134): a docs-only diff skips every compute
+  # job below. Each one keys off this job's `code` output: docs/,
+  # any markdown file, and LICENSE are prose, and no build, test, or
+  # lane can reach a different verdict on prose. Anything else — Go,
+  # nix, the locks, scripts, this workflow itself — counts as code
+  # and forces the full run. The quantifier is the point:
+  # 'some-with-excludes' makes the negations real exclusions; the
+  # default ('some') ORs the rules, and every path matches '**', so
+  # a negated rule could never win there. Pull requests diff through
+  # the GitHub API (pull-requests: read; the `base` input must stay
+  # unset — it warns when a PR provides the token). A push to main
+  # diffs against the commit before the push, which takes full
+  # history to survive a multi-commit push (fetch-depth 0).
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          predicate-quantifier: 'some-with-excludes'
+          filters: |
+            code:
+              - '**'
+              - '!docs/**'
+              - '!**/*.md'
+              - '!LICENSE'
+
   devenv:
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       # Actions pinned by commit SHA (tags are movable); the tag is kept
@@ -92,6 +130,8 @@ jobs:
   # the rendered units asserted at eval time). The modules' default
   # packages differ from the built ones only in the version stamp.
   flake:
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -107,10 +147,12 @@ jobs:
   # The mock lane (issue #57): the e2e harness's hermetic half, as
   # its own job — real guildhall, real beadle, real supervisor around
   # the fake llama-server, pinned to the dial → chat → meter cycle's
-  # protocol facts. Every push runs it; the signing gate in
-  # engines.yml runs it again at the commit it signs (both lanes
-  # green on exactly the artifacts being signed).
+  # protocol facts. The path gate skips it for docs-only diffs.
+  # release.yml runs the same lane again at the commit it signs
+  # (both lanes green on exactly the artifacts being signed).
   mock-lane:
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -134,6 +176,8 @@ jobs:
   # beadle dialing and being approved. The acceptance's "runs end to
   # end, installs, and the beadle dials — pinned in CI".
   release-channel:
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
