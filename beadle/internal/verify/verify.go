@@ -109,6 +109,10 @@ type Store struct {
 	// the accepted snapshot's signature (same-version detection)
 	signature string
 	verified  map[string]verification // id → digest/stamps
+	// the accepted snapshot's entries, by id — the proposal lane's
+	// read (#119): which ids the hall's Book of Rates already
+	// carries, so a beadle proposes only what is missing.
+	entries map[string]protocol.ModelEntry
 
 	hash HashFunc
 }
@@ -186,7 +190,7 @@ func New(cfg Config) (*Store, error) {
 		hash:   cfg.Hash,
 	}
 	if s.hash == nil {
-		s.hash = hashFile
+		s.hash = HashFile
 	}
 	go s.work()
 	return s, nil
@@ -279,8 +283,22 @@ func (s *Store) SetCatalog(
 	// may still be running (or queued), but anything older that
 	// arrives from here on is a regression against it.
 	s.version, s.signature = version, signature
+	s.entries = entries
 	s.mu.Unlock()
 	return nil
+}
+
+// Cataloged reports whether the currently accepted catalog carries
+// an entry for model — the proposal lane's gate (#119): a model the
+// Book of Rates names is never proposed again, whatever its pass
+// says about its bytes. The read is the acceptance snapshot, not
+// the verified set: a model whose verification is still running is
+// cataloged all the same, and cataloged is the whole question.
+func (s *Store) Cataloged(model string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.entries[model]
+	return ok
 }
 
 // work is the worker: one verification pass at a time, in arrival
@@ -638,9 +656,12 @@ func sameVerified(a, b map[string]verification) bool {
 	return true
 }
 
-// hashFile streams path through sha256 — streaming, because a
-// weight shard dwarfs any buffer the reader might pick.
-func hashFile(path string) (string, error) {
+// HashFile streams path through sha256 — streaming, because a
+// weight shard dwarfs any buffer the reader might pick. Exported
+// for the proposal lane (#119): the beadle hashes its uncataloged
+// container's files to draft the entry, the same stream the
+// verification pass runs as its default hasher.
+func HashFile(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err

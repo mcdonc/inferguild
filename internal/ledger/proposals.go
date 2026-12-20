@@ -1,0 +1,277 @@
+// Model proposals (#119): the ledger side of the queue. The
+// beadle's model.propose lands here as one row per member+model —
+// the member's measured draft of a catalog entry. The founder's
+// approve or deny decides the row; a decided row is a record
+// (immutable by trigger, like every ledger record). A re-proposal
+// replaces the open draft for that member+model in place — the
+// queue always holds the member's newest word, never two.
+
+package ledger
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/ledger/queries"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// Proposal statuses. pending awaits the founder; approved and
+// denied are the two decisions, and a decided row never moves
+// again.
+const (
+	ProposalPending  = "pending"
+	ProposalApproved = "approved"
+	ProposalDenied   = "denied"
+)
+
+// ErrNotPending: no open draft answers that member+model — nothing
+// queued there, or the founder already decided it. The HTTP
+// surface maps it to 404.
+var ErrNotPending = errors.New("no pending proposal for that member and model")
+
+// Member-event kinds the proposal lifecycle writes (the visible
+// record beside the row): the blessing and the honest no. The deny
+// carries its reason as the detail; #126's verdict mail rides the
+// same record.
+const (
+	EventModelApproved = "model_approved"
+	EventModelDenied   = "model_denied"
+)
+
+// ModelProposal is one queued draft: the member and the node that
+// proposed, the technical half of a ModelEntry (id, container,
+// quant, context, engine, the measured file set), and the
+// lifecycle. Files decodes to the proposal's own shape; the row
+// stores it as JSON. Reason is the deny's required word; empty on
+// approval.
+type ModelProposal struct {
+	ID         int64
+	Member     string
+	Node       string
+	Model      string
+	Container  string
+	Quant      string
+	Context    int
+	Engine     string
+	Files      []protocol.ModelFile
+	Status     string
+	Reason     string
+	ProposedAt string
+	DecidedAt  string
+}
+
+// proposalOf builds the read shape from a generated row, decoding
+// the files JSON. A row whose files JSON does not decode is a
+// corrupted record: the error names it, loudly.
+func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
+	var files []protocol.ModelFile
+	if err := json.Unmarshal([]byte(r.Files), &files); err != nil {
+		return ModelProposal{}, fmt.Errorf(
+			"ledger: proposal %d (member %s, model %s): files JSON: %w",
+			r.ID, r.Member, r.Model, err,
+		)
+	}
+	return ModelProposal{
+		ID:         r.ID,
+		Member:     r.Member,
+		Node:       r.Node,
+		Model:      r.Model,
+		Container:  r.Container,
+		Quant:      r.Quant,
+		Context:    int(r.Context),
+		Engine:     r.Engine,
+		Files:      files,
+		Status:     r.Status,
+		Reason:     r.Reason,
+		ProposedAt: r.ProposedAt,
+		DecidedAt:  r.DecidedAt,
+	}, nil
+}
+
+// ProposeModel queues one draft: the member's newest word for that
+// model id. An open draft for the same member+model is replaced in
+// place — the corrected path, the re-measured set; a decided row is
+// never touched, and a second draft after a decision opens fresh.
+// now stamps the row.
+func (s *Store) ProposeModel(
+	member, node string,
+	p *protocol.ModelPropose,
+	now time.Time,
+) (ModelProposal, error) {
+	b, err := json.Marshal(p.Files)
+	if err != nil {
+		return ModelProposal{}, fmt.Errorf("ledger: encode files: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, err := s.q.ProposeModel(context.Background(),
+		queries.ProposeModelParams{
+			Member:     member,
+			Node:       node,
+			Model:      p.Model,
+			Container:  p.Container,
+			Quant:      p.Quant,
+			Context:    int64(p.Context),
+			Engine:     p.Engine,
+			Files:      string(b),
+			ProposedAt: formatTS(now),
+		},
+	)
+	if err != nil {
+		return ModelProposal{}, fmt.Errorf("ledger: propose model: %w", err)
+	}
+	return proposalOf(row)
+}
+
+// PendingProposal returns one open draft. nil, nil: the member+model
+// pair has nothing pending — the caller's honest empty answer.
+func (s *Store) PendingProposal(
+	member, model string,
+) (*ModelProposal, error) {
+	row, err := s.q.GetPendingModelProposal(context.Background(),
+		queries.GetPendingModelProposalParams{
+			Member: member,
+			Model:  model,
+		},
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("ledger: read proposal: %w", err)
+	}
+	p, err := proposalOf(row)
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// PendingProposals lists every open draft, oldest first — the
+// founder's queue, one screen.
+func (s *Store) PendingProposals() ([]ModelProposal, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.q.ListPendingModelProposals(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("ledger: list proposals: %w", err)
+	}
+	out := make([]ModelProposal, 0, len(rows))
+	for i := range rows {
+		p, err := proposalOf(rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// PendingProposalsForModel lists every open draft for one model id
+// — the collision read (§11): two proposals for one id with
+// divergent digests is a founder-visible conflict, and this is how
+// the queue shows its halves.
+func (s *Store) PendingProposalsForModel(
+	model string,
+) ([]ModelProposal, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.q.ListPendingModelProposalsForModel(
+		context.Background(),
+		model,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("ledger: list proposals: %w", err)
+	}
+	out := make([]ModelProposal, 0, len(rows))
+	for i := range rows {
+		p, err := proposalOf(rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// DecideProposal moves one open draft to its decision: approved
+// (reason empty) or denied (the reason is the deny's required
+// word). ErrNotPending when nothing open answers the pair; a
+// decided row refuses by the same gate (the store's trigger and
+// this WHERE clause agree). now stamps the decision.
+func (s *Store) DecideProposal(
+	member, model, status, reason string,
+	now time.Time,
+) (ModelProposal, error) {
+	if status != ProposalApproved && status != ProposalDenied {
+		return ModelProposal{}, fmt.Errorf(
+			"ledger: decide %s/%s: %q is not a decision (%s or %s)",
+			member, model, status, ProposalApproved, ProposalDenied,
+		)
+	}
+	if status == ProposalDenied && reason == "" {
+		return ModelProposal{}, errors.New(
+			"ledger: a deny carries its reason — the honest no says why",
+		)
+	}
+	if status == ProposalApproved {
+		reason = ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Decision and record commit together: a deny whose event insert
+	// failed must not leave a decided row with no reason recorded —
+	// the founder's retry would answer ErrNotPending and the honest
+	// no would never land (#126's mail rides this record).
+	tx, err := s.db.Begin()
+	if err != nil {
+		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
+	}
+	qtx := s.q.WithTx(tx)
+	row, err := qtx.DecideModelProposal(context.Background(),
+		queries.DecideModelProposalParams{
+			Status:    status,
+			Reason:    reason,
+			DecidedAt: formatTS(now),
+			Member:    member,
+			Model:     model,
+		},
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		tx.Rollback()
+		return ModelProposal{}, ErrNotPending
+	}
+	if err != nil {
+		tx.Rollback()
+		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
+	}
+	// The decision records itself in the member's visible events —
+	// the approve and the honest no both land there (#126's verdict
+	// mail rides the same record).
+	kind, detail := EventModelApproved, model
+	if status == ProposalDenied {
+		kind = EventModelDenied
+		detail = model + ": " + reason
+	}
+	if _, err := qtx.InsertMemberEvent(context.Background(),
+		queries.InsertMemberEventParams{
+			Ts:     formatTS(time.Now()),
+			Member: member,
+			Kind:   kind,
+			Detail: detail,
+		}); err != nil {
+		tx.Rollback()
+		return ModelProposal{}, fmt.Errorf(
+			"ledger: decide proposal: record event: %w", err,
+		)
+	}
+	if err := tx.Commit(); err != nil {
+		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
+	}
+	return proposalOf(row)
+}

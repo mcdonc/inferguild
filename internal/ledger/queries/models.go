@@ -68,3 +68,19 @@ type MeteredJob struct {
 	Created    string
 	Sharpened  int64
 }
+
+type ModelProposal struct {
+	ID         int64
+	Member     string
+	Node       string
+	Model      string
+	Container  string
+	Quant      string
+	Context    int64
+	Engine     string
+	Files      string
+	Status     string
+	Reason     string
+	ProposedAt string
+	DecidedAt  string
+}

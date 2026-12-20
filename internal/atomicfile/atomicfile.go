@@ -18,6 +18,14 @@ import (
 // disk before its data did (review finding #3). The temp file is
 // removed on every failure path.
 func Write(path string, b []byte) error {
+	return WriteMode(path, b, 0o600)
+}
+
+// WriteMode is Write with the file mode made explicit. The founder's
+// catalog file is not a secret — an approval (#119) rewrites it with
+// the mode it already had (0644 for a plain checkout), instead of
+// stamping bearer-grade 0600 over a public document.
+func WriteMode(path string, b []byte, mode os.FileMode) error {
 	tmp, err := os.CreateTemp(dirOf(path), "tmp-*")
 	if err != nil {
 		return fmt.Errorf("atomicfile: temp file beside %s: %w", path, err)
@@ -27,7 +35,7 @@ func Write(path string, b []byte) error {
 	// the only cleanup path is this deferred remove, a no-op after a
 	// successful rename.
 	defer os.Remove(tmpName)
-	if err := tmp.Chmod(0o600); err != nil {
+	if err := tmp.Chmod(mode); err != nil {
 		tmp.Close()
 		return fmt.Errorf("atomicfile: chmod %s: %w", tmpName, err)
 	}

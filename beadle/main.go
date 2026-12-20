@@ -38,7 +38,13 @@
 // models, live queue depth. The challenge runner (#91, §9) answers
 // the guildhall's signed probe sets — logprob captures and canary
 // completions through the engine's OpenAI surface — over the same
-// dispatch path, gated on the same pause authority.
+// dispatch path, gated on the same pause authority. The proposal
+// lane (#119, §11) drafts what the Book of Rates lacks: a
+// configured container lane whose id the accepted catalog does not
+// carry is measured (files enumerated and hashed in place, claimed
+// quant and context from the config) and sent as model.propose —
+// the founder blesses it hall-side, and the model serves after the
+// next signed catalog.update.
 //
 // The RAM-only discipline (#23) makes the privacy claim structural:
 // content-handling packages carry no file-writing code (a test scans
@@ -74,6 +80,7 @@ import (
 	"github.com/mcdonc/inferguild/beadle/internal/gpu"
 	"github.com/mcdonc/inferguild/beadle/internal/jobs"
 	"github.com/mcdonc/inferguild/beadle/internal/pause"
+	"github.com/mcdonc/inferguild/beadle/internal/propose"
 	"github.com/mcdonc/inferguild/beadle/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/identity"
@@ -183,6 +190,11 @@ func runDaemon() int {
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
 		return 1
 	}
+	// The proposal lane's handle, declared before the dialer's config
+	// (the catalog gate closes over it) and built after the dialer
+	// (its Send is the dialer's Propose). Run starts below, after the
+	// build — no accepted catalog can race the assignment.
+	var proposer *propose.Proposer
 
 	auth := pause.New(log)
 	sup := engine.New(engine.Config{
@@ -237,8 +249,10 @@ func runDaemon() int {
 		// The catalog gate (#43): every catalog.update is signature-
 		// checked against the pinned guild key, then every model's
 		// shards re-verified (cached) — the store's moves drive the
-		// engine's gates.
-		Catalog: store.SetCatalog,
+		// engine's gates. An accepted snapshot also pokes the
+		// proposer (#119): every configured container lane whose id
+		// the catalog does not carry is measured and proposed.
+		Catalog: catalogGateOf(store, &proposer),
 		// The session consults the authority twice (#22): the
 		// advertisement's paused state and the job.start rejection.
 		Paused: auth.Paused,
@@ -248,6 +262,20 @@ func runDaemon() int {
 		cfg.OnLinkPending = showLink
 	}
 	d := dial.New(cfg)
+	// The proposal lane (#119, §11): the member's machine drafts the
+	// catalog entries its engine serves but the Book of Rates does
+	// not carry — container files enumerated and hashed in place,
+	// claimed quant and context from the config — and sends one
+	// model.propose per lane after every accepted catalog. The
+	// founder's queue renders the draft; nothing serves until the
+	// blessing comes back as a signed catalog.update.
+	proposer = propose.New(propose.Config{
+		Lanes:     proposalLanes(engCfg),
+		Engine:    proposalEngineFamily(engCfg.Identity),
+		Cataloged: store.Cataloged,
+		Send:      d.Propose,
+		Log:       log,
+	})
 	// The pause effects, in the order issue #22 states them: the
 	// paused advertisement leaves within moments (the on-change
 	// poke, ahead of the effects' own drain), jobs that raced the

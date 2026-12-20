@@ -106,3 +106,38 @@ FROM invitations WHERE sponsor = ? OR cosigner = ? ORDER BY id;
 UPDATE invitations SET granted_at = ?
 WHERE id = ? AND status = 'minted' AND granted_at = ''
   AND expires > ?;
+
+-- name: ProposeModel :one
+INSERT INTO model_proposals
+    (member, node, model, container, quant, context, engine, files, proposed_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (member, model) WHERE status = 'pending' DO UPDATE SET
+    node = excluded.node, container = excluded.container,
+    quant = excluded.quant, context = excluded.context,
+    engine = excluded.engine, files = excluded.files,
+    proposed_at = excluded.proposed_at
+RETURNING id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at;
+
+-- name: GetPendingModelProposal :one
+SELECT id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at
+FROM model_proposals WHERE member = ? AND model = ? AND status = 'pending';
+
+-- name: ListPendingModelProposals :many
+SELECT id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at
+FROM model_proposals WHERE status = 'pending' ORDER BY proposed_at, id;
+
+-- name: ListPendingModelProposalsForModel :many
+SELECT id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at
+FROM model_proposals WHERE model = ? AND status = 'pending'
+ORDER BY proposed_at, id;
+
+-- name: DecideModelProposal :one
+UPDATE model_proposals
+SET status = ?, reason = ?, decided_at = ?
+WHERE member = ? AND model = ? AND status = 'pending'
+RETURNING id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at;

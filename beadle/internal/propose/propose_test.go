@@ -1,0 +1,272 @@
+package propose
+
+// The proposal lane's measurement rules (#119): what gets drafted,
+// what gets skipped, and what never sends twice.
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/mcdonc/inferguild/beadle/internal/verify"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// lane is a container-shaped lane for the fixtures.
+func lane(id, container, dir string) Lane {
+	return Lane{
+		ID:        id,
+		Container: container,
+		Path:      dir,
+		Quant:     "q4_k_m",
+		Context:   32768,
+	}
+}
+
+// writeFile puts one file with known bytes into dir.
+func writeFile(t *testing.T, dir, name, body string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", dir, err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(dir, name), []byte(body), 0o644,
+	); err != nil {
+		t.Fatalf("write %s: %v", name, err)
+	}
+}
+
+// sent collects the frames the fake sender saw. fail makes every
+// send fail until cleared — the "hall offline" shape.
+type sent struct {
+	frames []*protocol.ModelPropose
+	fail   error
+}
+
+// sender returns a fake Sender wired to s.
+func sender(s *sent) Sender {
+	return func(p *protocol.ModelPropose) error {
+		if s.fail != nil {
+			return s.fail
+		}
+		s.frames = append(s.frames, p)
+		return nil
+	}
+}
+
+// newProposer builds a proposer over the fake sender — the test
+// drives scan() directly, synchronously, the way the poke's
+// goroutine would.
+func newProposer(
+	t *testing.T,
+	lanes []Lane,
+	cataloged map[string]bool,
+	s *sent,
+) *Proposer {
+	t.Helper()
+	return New(Config{
+		Lanes:     lanes,
+		Engine:    "llama.cpp",
+		Cataloged: func(model string) bool { return cataloged[model] },
+		Send:      sender(s),
+	})
+}
+
+// TestProposesMeasuredContainer pins the happy path: a gguf lane
+// whose id the catalog lacks is drafted with the file's measured
+// hash and size, and the claimed facts ride verbatim.
+func TestProposesMeasuredContainer(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "qwen3-14b-q4.gguf", "weights-bytes")
+	s := &sent{}
+	p := newProposer(t, []Lane{lane("qwen3-14b-q4", "gguf", dir)},
+		map[string]bool{}, s)
+	p.scan()
+	if len(s.frames) != 1 {
+		t.Fatalf("sent %d proposals, want 1", len(s.frames))
+	}
+	d := s.frames[0]
+	if d.Model != "qwen3-14b-q4" || d.Container != "gguf" ||
+		d.Quant != "q4_k_m" || d.Context != 32768 ||
+		d.Engine != "llama.cpp" {
+		t.Fatalf("draft lost its fields: %+v", d)
+	}
+	if len(d.Files) != 1 {
+		t.Fatalf("draft carries %d files, want 1", len(d.Files))
+	}
+	sum, _ := verify.HashFile(filepath.Join(dir, "qwen3-14b-q4.gguf"))
+	if d.Files[0].SHA256 != sum ||
+		d.Files[0].Bytes != int64(len("weights-bytes")) {
+		t.Fatalf("draft's measurement is wrong: %+v", d.Files[0])
+	}
+	if err := protocol.ValidateModelPropose(d); err != nil {
+		t.Fatalf("draft is not wire-clean: %v", err)
+	}
+}
+
+// TestSkips pins the skip rules: cataloged ids are never proposed,
+// lane-less models never are (no declared-only, weights-less
+// proposals), and a lane without the claimed quant or context is
+// skipped — not sent half-empty.
+func TestSkips(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "m.gguf", "weights")
+	cases := map[string]struct {
+		lane      Lane
+		cataloged bool
+	}{
+		"already cataloged": {lane("m", "gguf", dir), true},
+		"no container": {Lane{
+			ID: "m", Path: dir, Quant: "q4", Context: 8192,
+		}, false},
+		"no path": {Lane{
+			ID: "m", Container: "gguf", Quant: "q4", Context: 8192,
+		}, false},
+		"no quant": {Lane{
+			ID: "m", Container: "gguf", Path: dir, Context: 8192,
+		}, false},
+		"no context": {Lane{
+			ID: "m", Container: "gguf", Path: dir, Quant: "q4",
+		}, false},
+	}
+	for name, tc := range cases {
+		s := &sent{}
+		p := newProposer(t, []Lane{tc.lane},
+			map[string]bool{"m": tc.cataloged}, s)
+		p.scan()
+		if len(s.frames) != 0 {
+			t.Errorf("%s: a proposal went out", name)
+		}
+	}
+}
+
+// TestGGUFAmbiguityRefuses pins the one-container rule at
+// measurement: zero or two gguf files name no single artifact, and
+// the lane sends nothing rather than making the founder guess.
+func TestGGUFAmbiguityRefuses(t *testing.T) {
+	empty := t.TempDir()
+	s := &sent{}
+	p := newProposer(t, []Lane{lane("m", "gguf", empty)},
+		map[string]bool{}, s)
+	p.scan()
+	if len(s.frames) != 0 {
+		t.Fatal("an empty directory proposed")
+	}
+
+	two := t.TempDir()
+	writeFile(t, two, "a.gguf", "one")
+	writeFile(t, two, "b.gguf", "two")
+	s = &sent{}
+	p = newProposer(t, []Lane{lane("m", "gguf", two)}, map[string]bool{}, s)
+	p.scan()
+	if len(s.frames) != 0 {
+		t.Fatal("two containers proposed as one")
+	}
+}
+
+// TestSafetensorsSet pins the index-plus-shards enumeration: the
+// index first, the distinct shards it names after, a missing shard
+// refusing the whole set, and a bare model.safetensors standing as
+// its own set.
+func TestSafetensorsSet(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "model.safetensors.index.json",
+		`{"weight_map": {
+			"blk.0.attn": "model-00001-of-00002.safetensors",
+			"blk.1.attn": "model-00002-of-00002.safetensors",
+			"blk.2.attn": "model-00001-of-00002.safetensors"
+		}}`)
+	writeFile(t, dir, "model-00001-of-00002.safetensors", "shard-one")
+	writeFile(t, dir, "model-00002-of-00002.safetensors", "shard-two")
+	writeFile(t, dir, "README.md", "not weights")
+
+	s := &sent{}
+	p := newProposer(t, []Lane{lane("m", "safetensors", dir)},
+		map[string]bool{}, s)
+	p.scan()
+	if len(s.frames) != 1 {
+		t.Fatalf("sent %d proposals, want 1", len(s.frames))
+	}
+	files := s.frames[0].Files
+	if len(files) != 3 {
+		t.Fatalf("set carries %d files, want 3", len(files))
+	}
+	if files[0].Name != "model.safetensors.index.json" {
+		t.Fatalf("the index is not first: %+v", files)
+	}
+	if files[1].Name >= files[2].Name {
+		t.Fatalf("shards are not in stable order: %+v", files)
+	}
+
+	// A shard the index names but the directory lacks refuses the
+	// set — a proposal is measured whole.
+	broken := t.TempDir()
+	writeFile(t, broken, "model.safetensors.index.json",
+		`{"weight_map": {"blk.0": "missing.safetensors"}}`)
+	s = &sent{}
+	p = newProposer(t, []Lane{lane("m", "safetensors", broken)},
+		map[string]bool{}, s)
+	p.scan()
+	if len(s.frames) != 0 {
+		t.Fatal("an incomplete set proposed")
+	}
+
+	// A bare model.safetensors is its own set.
+	bare := t.TempDir()
+	writeFile(t, bare, "model.safetensors", "whole-model")
+	s = &sent{}
+	p = newProposer(t, []Lane{lane("m", "safetensors", bare)},
+		map[string]bool{}, s)
+	p.scan()
+	if len(s.frames) != 1 || len(s.frames[0].Files) != 1 {
+		t.Fatalf("bare safetensors did not propose as one file: %+v",
+			s.frames)
+	}
+}
+
+// TestNoResendOfSameBytes pins the digest guard: the second
+// catalog update re-proposes nothing for a draft already sent, but
+// changed bytes (a corrected path, a re-quant) go out again. One
+// proposer, two scans — the guard is the proposer's memory.
+func TestNoResendOfSameBytes(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "m.gguf", "weights-v1")
+	s := &sent{}
+	p := newProposer(t, []Lane{lane("m", "gguf", dir)},
+		map[string]bool{}, s)
+	p.scan()
+	p.scan()
+	if len(s.frames) != 1 {
+		t.Fatalf("the same bytes were sent %d times, want 1", len(s.frames))
+	}
+
+	writeFile(t, dir, "m.gguf", "weights-v2")
+	p.scan()
+	if len(s.frames) != 2 {
+		t.Fatalf("changed bytes were not re-proposed (%d sends)",
+			len(s.frames))
+	}
+}
+
+// TestFailedSendNotRemembered pins the guard's honest edge: a send
+// that fails (the hall offline) is not remembered, so the next
+// catalog update retries the draft.
+func TestFailedSendNotRemembered(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "m.gguf", "weights")
+	s := &sent{fail: fmt.Errorf("no live guildhall session")}
+	p := newProposer(t, []Lane{lane("m", "gguf", dir)},
+		map[string]bool{}, s)
+	p.scan()
+	if len(s.frames) != 0 {
+		t.Fatal("a failed send was counted as sent")
+	}
+
+	s.fail = nil
+	p.send = sender(s)
+	p.scan()
+	if len(s.frames) != 1 {
+		t.Fatal("the unsent draft was not retried on the next catalog")
+	}
+}

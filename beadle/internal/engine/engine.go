@@ -94,7 +94,11 @@ type Verifier interface {
 // "Who decides what loads"). ID and the URL map (#81) are the
 // serving facts; the hash lane's Container/Path pair (#89) is the
 // optional verification upgrade — the slots are the engine's (#82),
-// Config.Parallel, never the model's.
+// Config.Parallel, never the model's. Quant and Context are the
+// member's claimed serving facts (§11, #119): the proposal lane
+// carries them verbatim — the one technical words the member types,
+// policed by the runtime gates, never by the founder's eye — and a
+// model the catalog already carries needs neither.
 type ModelSpec struct {
 	ID string `json:"id"` // capacity models[].id
 	// this model's engine base URL; empty resolves to the shared
@@ -114,6 +118,14 @@ type ModelSpec struct {
 	// without a container hashes the entry's top-level files.
 	Container string `json:"container"`
 	Path      string `json:"path"`
+
+	// Quant and Context are the proposal's claimed serving facts
+	// (§11): what quantization the member says this id serves and
+	// how wide its window is. Only the proposal lane reads them —
+	// a model the catalog already carries is drafted by the
+	// founder's file, and the runtime gates police the claim.
+	Quant   string `json:"quant"`
+	Context int    `json:"context"`
 }
 
 // Supervisor runs the engine and owns the beadle's half of the

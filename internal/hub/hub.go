@@ -100,6 +100,15 @@ type Config struct {
 	// the session's read goroutine: it must not block.
 	OnChallenge func(nodeID string, msg *protocol.ChallengeResult)
 
+	// OnProposal receives every decoded model.propose (§11, #119)
+	// after the hub's wire validation — the hall's proposal queue's
+	// feed; what the hall does with the draft is the queue's word,
+	// never this frame's. nil: the frame is touched and dropped (a
+	// guildhall holding no proposal queue). Read straight from
+	// Config, set once at New, and called on the session's read
+	// goroutine: it must not block.
+	OnProposal func(nodeID string, msg *protocol.ModelPropose)
+
 	// OnNodeDown is called once for every session that completed its
 	// handshake and then ended — node death, liveness failure,
 	// replacement by a reconnect, or hub Close. PROTOCOL.md §1.4:
@@ -206,6 +215,14 @@ type handlers struct {
 // callback, when one is wired (§9, #90).
 func (h *Hub) onChallenge(nodeID string, msg *protocol.ChallengeResult) {
 	if cb := h.cfg.OnChallenge; cb != nil {
+		cb(nodeID, msg)
+	}
+}
+
+// onProposal forwards a validated model.propose to the hall's queue
+// callback, when one is wired (§11, #119).
+func (h *Hub) onProposal(nodeID string, msg *protocol.ModelPropose) {
+	if cb := h.cfg.OnProposal; cb != nil {
 		cb(nodeID, msg)
 	}
 }

@@ -90,6 +90,49 @@ func (q *Queries) CosignInvitation(ctx context.Context, arg CosignInvitationPara
 	return id, err
 }
 
+const decideModelProposal = `-- name: DecideModelProposal :one
+UPDATE model_proposals
+SET status = ?, reason = ?, decided_at = ?
+WHERE member = ? AND model = ? AND status = 'pending'
+RETURNING id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at
+`
+
+type DecideModelProposalParams struct {
+	Status    string
+	Reason    string
+	DecidedAt string
+	Member    string
+	Model     string
+}
+
+func (q *Queries) DecideModelProposal(ctx context.Context, arg DecideModelProposalParams) (ModelProposal, error) {
+	row := q.db.QueryRowContext(ctx, decideModelProposal,
+		arg.Status,
+		arg.Reason,
+		arg.DecidedAt,
+		arg.Member,
+		arg.Model,
+	)
+	var i ModelProposal
+	err := row.Scan(
+		&i.ID,
+		&i.Member,
+		&i.Node,
+		&i.Model,
+		&i.Container,
+		&i.Quant,
+		&i.Context,
+		&i.Engine,
+		&i.Files,
+		&i.Status,
+		&i.Reason,
+		&i.ProposedAt,
+		&i.DecidedAt,
+	)
+	return i, err
+}
+
 const draftInvitation = `-- name: DraftInvitation :one
 INSERT INTO invitations (invitee, email, reason, sponsor, drafted_at)
 VALUES (?, ?, ?, ?, ?)
@@ -283,6 +326,38 @@ func (q *Queries) GetMetered(ctx context.Context, job string) (GetMeteredRow, er
 		&i.NodePrompt,
 		&i.NodeOutput,
 		&i.Sharpened,
+	)
+	return i, err
+}
+
+const getPendingModelProposal = `-- name: GetPendingModelProposal :one
+SELECT id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at
+FROM model_proposals WHERE member = ? AND model = ? AND status = 'pending'
+`
+
+type GetPendingModelProposalParams struct {
+	Member string
+	Model  string
+}
+
+func (q *Queries) GetPendingModelProposal(ctx context.Context, arg GetPendingModelProposalParams) (ModelProposal, error) {
+	row := q.db.QueryRowContext(ctx, getPendingModelProposal, arg.Member, arg.Model)
+	var i ModelProposal
+	err := row.Scan(
+		&i.ID,
+		&i.Member,
+		&i.Node,
+		&i.Model,
+		&i.Container,
+		&i.Quant,
+		&i.Context,
+		&i.Engine,
+		&i.Files,
+		&i.Status,
+		&i.Reason,
+		&i.ProposedAt,
+		&i.DecidedAt,
 	)
 	return i, err
 }
@@ -566,6 +641,93 @@ func (q *Queries) ListMembers(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listPendingModelProposals = `-- name: ListPendingModelProposals :many
+SELECT id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at
+FROM model_proposals WHERE status = 'pending' ORDER BY proposed_at, id
+`
+
+func (q *Queries) ListPendingModelProposals(ctx context.Context) ([]ModelProposal, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingModelProposals)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModelProposal
+	for rows.Next() {
+		var i ModelProposal
+		if err := rows.Scan(
+			&i.ID,
+			&i.Member,
+			&i.Node,
+			&i.Model,
+			&i.Container,
+			&i.Quant,
+			&i.Context,
+			&i.Engine,
+			&i.Files,
+			&i.Status,
+			&i.Reason,
+			&i.ProposedAt,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingModelProposalsForModel = `-- name: ListPendingModelProposalsForModel :many
+SELECT id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at
+FROM model_proposals WHERE model = ? AND status = 'pending'
+ORDER BY proposed_at, id
+`
+
+func (q *Queries) ListPendingModelProposalsForModel(ctx context.Context, model string) ([]ModelProposal, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingModelProposalsForModel, model)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModelProposal
+	for rows.Next() {
+		var i ModelProposal
+		if err := rows.Scan(
+			&i.ID,
+			&i.Member,
+			&i.Node,
+			&i.Model,
+			&i.Container,
+			&i.Quant,
+			&i.Context,
+			&i.Engine,
+			&i.Files,
+			&i.Status,
+			&i.Reason,
+			&i.ProposedAt,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const mintInvitation = `-- name: MintInvitation :one
 UPDATE invitations
 SET code = ?, minted_at = ?, expires = ?, status = 'minted'
@@ -590,6 +752,62 @@ func (q *Queries) MintInvitation(ctx context.Context, arg MintInvitationParams) 
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const proposeModel = `-- name: ProposeModel :one
+INSERT INTO model_proposals
+    (member, node, model, container, quant, context, engine, files, proposed_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (member, model) WHERE status = 'pending' DO UPDATE SET
+    node = excluded.node, container = excluded.container,
+    quant = excluded.quant, context = excluded.context,
+    engine = excluded.engine, files = excluded.files,
+    proposed_at = excluded.proposed_at
+RETURNING id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at
+`
+
+type ProposeModelParams struct {
+	Member     string
+	Node       string
+	Model      string
+	Container  string
+	Quant      string
+	Context    int64
+	Engine     string
+	Files      string
+	ProposedAt string
+}
+
+func (q *Queries) ProposeModel(ctx context.Context, arg ProposeModelParams) (ModelProposal, error) {
+	row := q.db.QueryRowContext(ctx, proposeModel,
+		arg.Member,
+		arg.Node,
+		arg.Model,
+		arg.Container,
+		arg.Quant,
+		arg.Context,
+		arg.Engine,
+		arg.Files,
+		arg.ProposedAt,
+	)
+	var i ModelProposal
+	err := row.Scan(
+		&i.ID,
+		&i.Member,
+		&i.Node,
+		&i.Model,
+		&i.Container,
+		&i.Quant,
+		&i.Context,
+		&i.Engine,
+		&i.Files,
+		&i.Status,
+		&i.Reason,
+		&i.ProposedAt,
+		&i.DecidedAt,
+	)
+	return i, err
 }
 
 const replayJournal = `-- name: ReplayJournal :many

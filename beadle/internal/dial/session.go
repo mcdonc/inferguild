@@ -672,9 +672,13 @@ func (s *session) sendStamped(m protocol.Message) error {
 	case *protocol.ChallengeResult:
 		env.Type = protocol.TypeChallengeResult
 		v.Envelope = env
+	case *protocol.ModelPropose:
+		env.Type = protocol.TypeModelPropose
+		v.Envelope = env
 	default:
 		return fmt.Errorf(
-			"dial: handler emitted %T; want stream.*, job.reject, or challenge.result",
+			"dial: handler emitted %T; want stream.*, job.reject, "+
+				"challenge.result, or model.propose",
 			m,
 		)
 	}

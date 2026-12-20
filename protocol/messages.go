@@ -25,6 +25,7 @@ const (
 	TypeJobCancel         = "job.cancel"
 	TypeChallengeDispatch = "challenge.dispatch"
 	TypeChallengeResult   = "challenge.result"
+	TypeModelPropose      = "model.propose"
 	TypeStreamDelta       = "stream.delta"
 	TypeStreamDone        = "stream.done"
 	TypeStreamError       = "stream.error"
@@ -842,6 +843,7 @@ var messageTypes = map[string]func() Message{
 	TypeJobCancel:         func() Message { return &JobCancel{} },
 	TypeChallengeDispatch: func() Message { return &ChallengeDispatch{} },
 	TypeChallengeResult:   func() Message { return &ChallengeResult{} },
+	TypeModelPropose:      func() Message { return &ModelPropose{} },
 	TypeStreamDelta:       func() Message { return &StreamDelta{} },
 	TypeStreamDone:        func() Message { return &StreamDone{} },
 	TypeStreamError:       func() Message { return &StreamError{} },

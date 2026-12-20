@@ -655,6 +655,113 @@ sponsor is someone else. The mint update only moves a signed one. A
 second code on one row is refused, and an expired code does not
 grant.
 
+## 11. Model proposals — beadle → guildhall
+
+A new member rarely runs a model the Book of Rates already carries,
+and the guild cannot (and should not) force them onto the cataloged
+artifacts. The facts an entry needs — container, weights path,
+bytes, digest — live on the member's machine. This section carries
+them over the protocol instead of through a conversation: the node
+proposes its entry, the founder blesses it, the catalog flows back.
+After the invite, the member and the founder exchange exactly two
+artifacts: the member key and the link URL. Model onboarding is
+in-band.
+
+### model.propose — beadle → guildhall
+
+The beadle sends model.propose when a configured model it can hash
+in place is absent from the accepted catalog: when it links, and
+again whenever a catalog.update lands. The frame is
+member-authenticated — the guildhall accepts it only on a session
+that hello'd (§1), because the queue attributes the draft to the
+member the node belongs to. A beadle whose draft is already sent
+does not re-send identical bytes: the guard is the beadle's own
+process lifetime, so a hall that loses its queue (a restored
+ledger backup) sees the draft again at the beadle's next restart
+or at the next byte change.
+
+```json
+{"v": 1, "type": "model.propose", "mid": "m_30H...",
+ "model": "qwen3-14b-q4", "container": "gguf",
+ "quant": "q4_k_m", "context": 32768,
+ "engine": "llama.cpp",
+ "files": [{"name": "qwen3-14b-q4.gguf",
+            "sha256": "9f2c...", "bytes": 10485760000}]}
+```
+
+- `model`: the proposed catalog id.
+- `container`: one of §4's formats — gguf, rad, or safetensors.
+- `quant`, `context`: the member's claimed serving facts. They ride
+  verbatim into the drafted entry. Lies need no trust: the runtime
+  gates police them (§6's plausibility ceiling, the admission
+  floor).
+- `engine`: the engine family that serves the id.
+- `files`: the measured set — name, sha256, and size per file,
+  hashed in place, never fetched. The same manifest discipline a
+  blessed entry signs: bare names, 64-hex hashes, real sizes, and
+  a file count the format can hold (one container file for gguf
+  and rad; the index plus its shards, or one bare
+  model.safetensors, for safetensors).
+
+A proposal requires container and path (#89's lanes): no
+declared-only, weights-less proposals. Every blessed entry is
+therefore hash-rung eligible. The frame carries no tier and no
+price — those are guild policy, never member input, and they ride
+the approval, not the proposal.
+
+The guildhall refuses a frame from a linking session
+(bad_message), a frame past the shape above (bad_message), and a
+frame from a node with no member binding (silently: nothing to
+attribute, nothing to queue). A guildhall holding no proposal
+queue ignores the type by the forward-compatibility rule.
+
+### The queue, the blessing, the honest no
+
+The hall holds proposals in a ledger queue, one open draft per
+member and model. A re-proposal (a corrected path, a re-measured
+set) replaces the draft in place. The queue is untrusted input
+rendered for a human decision: the signature stays founder-side,
+and the approval line shows exactly what is being blessed —
+member, id, container, digests, engine family. The approval
+inputs are tier and price only, with defaults derived from the
+claimed context and quant class; no technical field is
+founder-typed. The phase-0 surface is the operator CLI over HTTP:
+`guildhall catalog proposals`, `guildhall catalog approve <member>
+<model>`, `guildhall catalog deny <member> <model> --reason
+"..."`. The reason is required: the honest no says why.
+
+Approval merges the draft into the founder's catalog file as a new
+version. The hall already holds `-catalog-key`: the existing watch
+re-signs and republishes catalog.update (§4), and the proposing
+beadle re-hashes its weights against the now-signed entry and
+starts serving. No founder-machine step, and no restart on the
+node. A deny records itself in the ledger with its reason and
+notifies the member (#126); the node's model stays unrouted, and
+the member sees the honest state in `beadle status` — the model is
+simply not in the offer.
+
+### The collision rule
+
+The digest is self-fulfilling for the proposing node and
+disqualifying for others: any other node serving the same id must
+hash the same bytes or fail hash-in-place. Id collisions surface
+at approval, never as a silent production surprise. Two proposals
+for one id with divergent digests is a founder-visible conflict —
+the queue names it. A proposal against a cataloged id whose entry
+holds no identical set for that container refuses the approval too,
+whatever the difference: different bytes, or a container the entry
+does not carry. The founder resolves by deny or by blessing under a
+fresh namespaced id. The same id with the same bytes needs no
+second blessing: the queue row resolves, the catalog stands.
+
+### What the blessing is not
+
+Nothing routes without the founder's signature. Auto-blessing is
+out of scope by design — the catalog gate is the trust boundary,
+and it stays human. A proposal carries no authority of its own:
+until the founder's approval merges, signs, and republishes, the
+draft is a row in a queue and nothing else.
+
 ## Non-goals
 
 No job resumption across reconnects. No node↔node messages. No
