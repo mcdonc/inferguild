@@ -134,6 +134,33 @@ jobs:
           fi
           gh release upload "$tag" release/* --clobber
 
+      # The signed set as a git tree (#168): the release branch's root
+      # is exactly the staged set — the guild-*.tar.gz archives,
+      # guild.version, the pinned public half, and the signed
+      # SHA256SUMS. A guildhall host pins the branch as a flake input
+      # (flake = false), narHash in flake.lock, and serves the tree
+      # straight from the store: CI signs and pushes, the next
+      # nixos-rebuild moves the set and the daemon together, and no
+      # human stages a directory by hand. One orphan commit per run
+      # in a scratch repo; the branch carries no history worth
+      # keeping, and no repo working-tree state leaks into the set.
+      - name: Publish the signed set to the release branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(cat release/guild.version)
+          tmp=$(mktemp -d)
+          cp release/* "$tmp"/
+          git -C "$tmp" init -q -b release
+          git -C "$tmp" add -A
+          git -C "$tmp" -c user.name="inferguild-release-bot" \
+              -c user.email="bot@users.noreply.github.com" \
+              commit -qm "release set guild-$version ($GITHUB_SHA)"
+          git -C "$tmp" push --force \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/release"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: daemon-release

@@ -271,6 +271,33 @@ anything. A guildhall with `-release-dir` demands `-catalog-key`:
 the same guild key signs the catalog and the release set — one
 trust root.
 
+The channel reads its dir and never writes one, so a Nix store
+path serves as well as a mutable directory. On NixOS the set lives
+in the closure instead of a hand-staged `/srv` dir (#168): the
+release workflow force-pushes the signed set to the repo's
+`release` branch after signing, one orphan commit per run whose
+root is exactly the staged set. A guildhall host declares the
+branch a flake input and serves the tree from the store:
+
+```nix
+inputs.inferguild-release = {
+  url = "github:mcdonc/inferguild/release";
+  flake = false;
+};
+
+services.guildhall.releaseDir = "${inputs.inferguild-release}";
+```
+
+`flake.lock` pins the tree by `narHash`, like every other input.
+The loop needs no human steps: CI signs and pushes, `nix flake
+update inferguild-release` moves the pin, the rebuild switches, and
+the guildhall serves the new set. A stale-format set can no longer
+crash-loop a host — the set and the daemon move together through
+the lock. The boot-time verification stays: signature, SHA256SUMS,
+and `guild.version` are checked again at every start, a
+belt-and-braces pass on top of Nix's own narHash pin. Guildhalls
+not run on NixOS keep the hand-staged directory.
+
 ## What this is not yet
 
 - The guildhall serves no weights and never will: the member's
