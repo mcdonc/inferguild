@@ -574,9 +574,9 @@ credential, ever.
 The shape of every member act is **verb → Bearer endpoint →
 self-scoped handler → ledger row**. The credential varies with the
 act: the invite code drives the one public route (join, #120), and
-the member key drives the rest. The shipped verbs hold the scope
-discipline route by route: every handler reads the member from the
-key, never from a parameter. The ledger row is the standard the
+the member key drives the rest of the member API's routes. The
+member API's shipped verbs hold the scope discipline route by route:
+every handler reads the member from the key, never from a parameter. The ledger row is the standard the
 charter sets, and the address act (#128) is its worked example. The
 shipped token and link acts predate the row discipline and record in
 their own stores.
@@ -599,8 +599,9 @@ Four invariants hold across the tier:
    its own issue, never an extension of this charter.
 3. **Every state change lands in the ledger.** The posture is
    self-executing but fully visible (#117): a new row, not an edit
-   (#128). A new surface gets the audit trail for free. There is no
-   second kind of act.
+   (#128). The address act is the pattern. A new surface writes its
+   row and gets the audit trail for free. The shipped acts predate
+   this rule and keep their own records.
 4. **No new credential types.** The table above is the whole set.
    Mail stays a doorbell (#121): nothing a mail contains causes an
    effect anywhere (#158). Spent or expired capabilities answer
