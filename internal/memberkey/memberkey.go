@@ -327,15 +327,23 @@ func load(path string) (map[string]entry, error) {
 }
 
 // save writes the store atomically through internal/atomicfile
-// (0600; a crash mid-write leaves the old file, never a half-written
-// one).
+// (0600 for a fresh store; a crash mid-write leaves the old file,
+// never a half-written one). An existing store keeps its mode: a
+// shared-store deployment runs the stores group-accessible (the
+// NixOS module's operator group, #174), and a rename that stamped
+// 0600 would lock the daemon out of a file the operator just
+// wrote.
 func save(path string, m map[string]entry) error {
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return fmt.Errorf("memberkey: encode %s: %w", path, err)
 	}
 	b = append(b, '\n')
-	if err := atomicfile.Write(path, b); err != nil {
+	mode := os.FileMode(0o600)
+	if st, err := os.Stat(path); err == nil {
+		mode = st.Mode().Perm()
+	}
+	if err := atomicfile.WriteMode(path, b, mode); err != nil {
 		return fmt.Errorf("memberkey: write %s: %w", path, err)
 	}
 	return nil
