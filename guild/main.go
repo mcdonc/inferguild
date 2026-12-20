@@ -945,22 +945,27 @@ func loadToken(path, nodeID string) (string, error) {
 }
 
 // memberHallBase derives the member CLI's -hall base from the
-// daemon's dial URL: the scheme swaps to http/https and the /node
-// path drops, because `guild link <verb>` speaks plain HTTPS to the
-// hall's member API, not websockets to the node endpoint. A URL the
-// derivation cannot read comes back whole — the CLI's own refusal
-// is the honest answer to a flag that was never a base.
+// daemon's dial URL: the scheme swaps to http/https and the path
+// drops whole — the node endpoint may carry a reverse-proxy prefix
+// (`wss://host/guildhall/node`), and the member API mounts at the
+// host root. A string with no scheme comes back whole; the CLI's
+// own refusal is the honest answer to a flag that was never a base.
 func memberHallBase(dialURL string) string {
-	base := strings.TrimRight(dialURL, "/")
-	base = strings.TrimSuffix(base, "/node")
-	base = strings.TrimRight(base, "/")
-	switch {
-	case strings.HasPrefix(base, "ws://"):
-		return "http://" + strings.TrimPrefix(base, "ws://")
-	case strings.HasPrefix(base, "wss://"):
-		return "https://" + strings.TrimPrefix(base, "wss://")
+	scheme, rest, ok := strings.Cut(dialURL, "://")
+	if !ok {
+		return dialURL
 	}
-	return base
+	host := rest
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		host = rest[:i]
+	}
+	switch scheme {
+	case "ws":
+		scheme = "http"
+	case "wss":
+		scheme = "https"
+	}
+	return scheme + "://" + host
 }
 
 // showLink is the member-facing half of the §2 flow: the code a

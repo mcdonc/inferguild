@@ -426,6 +426,9 @@ func runServer(cfg serverCfg) int {
 		Log:         log,
 		Catalog:     catalogOf(cat),
 		OnChallenge: challengeCallbackOf(sched),
+		// The deprecated link.pending url (#158) mints for daemons
+		// from before the retraction; see hub.Config.URLBase.
+		URLBase: base,
 	}
 	wireProposalIntake(&hubCfg, pq, store, led, log, fm)
 	h := hub.New(hubCfg)

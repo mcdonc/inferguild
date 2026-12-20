@@ -82,8 +82,8 @@ for a human approval:
 
 1. The daemon sends `link.request`.
 2. The guildhall replies `link.pending` with a code:
-   `{"type": "link.pending", "code": "ABCD-1234"}`. No URL rides
-   the frame (#158): no browser opens anywhere in this flow.
+   `{"type": "link.pending", "code": "ABCD-1234"}`. No URL exists
+   for the member to open (#158): approval happens from the CLI.
 3. The daemon displays the code. A member approves it from the CLI
    — `guild link approve ABCD-1234`, driven by the member API
    (§12) under the member key — binding the node to their account.

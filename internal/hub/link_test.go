@@ -287,3 +287,35 @@ func TestApproveLinkUnknown(t *testing.T) {
 		t.Fatalf("never-minted code: %v; want ErrUnknownLink", err)
 	}
 }
+
+// TestLinkPendingDeprecatedURL pins the N−1 shim (#158): a hall
+// configured with URLBase mints the deprecated url field beside the
+// code — daemons from before the retraction demand the field — and
+// a hall without one mints the code alone. Either way the code is
+// the payload the member approves.
+func TestLinkPendingDeprecatedURL(t *testing.T) {
+	_, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.URLBase = "https://hall.example/guildhall/"
+	})
+
+	c := dialNode(t, srv, true)
+	c.send(t, testLinkRequest())
+	p := c.recvFrame(t, 2*time.Second).(*protocol.LinkPending)
+	want := "https://hall.example/guildhall/link/" + p.Code
+	if p.DeprecatedURL != want {
+		t.Fatalf("deprecated url = %q, want %q (the base trims its slash)",
+			p.DeprecatedURL, want)
+	}
+
+	// No base: the field stays empty, and omitempty keeps it off
+	// the wire entirely.
+	h2, srv2 := startTestHub(t, nil)
+	t.Cleanup(func() { h2.Close(); srv2.Close() })
+	c2 := dialNode(t, srv2, true)
+	c2.send(t, testLinkRequest())
+	p2 := c2.recvFrame(t, 2*time.Second).(*protocol.LinkPending)
+	if p2.DeprecatedURL != "" {
+		t.Fatalf("deprecated url = %q, want empty without a URLBase",
+			p2.DeprecatedURL)
+	}
+}
