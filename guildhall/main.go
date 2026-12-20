@@ -437,7 +437,7 @@ func runServer(cfg serverCfg) int {
 	mux.Handle("/node", h.Handler())
 	prefix := linkMountPrefix(base, log)
 	mountFoyerSurface(mux,
-		foyerSurfaceOf(h, cat, base, cfg.guildName, keys, rel),
+		foyerSurfaceOf(h, cat, base, cfg.guildName, rel),
 		prefix)
 	mux.Handle("/v1/chat/completions", r.Handler())
 	mux.Handle("/v1/models", r.ModelsHandler())

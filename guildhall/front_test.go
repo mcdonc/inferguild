@@ -82,7 +82,7 @@ func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 	})
 	base := "https://hall.example/guildhall"
 	f := &foyer.Surface{
-		Hub: h, Origin: base, Name: "Longhall", Keys: true,
+		Hub: h, Origin: base, Name: "Longhall",
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
