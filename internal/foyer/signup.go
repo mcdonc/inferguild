@@ -154,11 +154,6 @@ func (s *Surface) SignupHandler() http.Handler {
 			case errors.Is(err, ErrInviteUnknown):
 				s.serveInviteRefusal(w, req, http.StatusNotFound,
 					inviteUnknownText)
-			case errors.Is(err, ErrInviteBroken):
-				// The fixed sentence, not the error: a store failure's
-				// text carries paths this page's audience must not read.
-				s.serveInviteRefusal(w, req,
-					http.StatusInternalServerError, ErrInviteBroken.Error())
 			default:
 				var mm *NameMismatch
 				if errors.As(err, &mm) {
@@ -166,6 +161,10 @@ func (s *Surface) SignupHandler() http.Handler {
 						mm.Error())
 					return
 				}
+				// The store broke (the seam wraps it as ErrInviteBroken)
+				// or something stranger: the fixed sentence, never the
+				// error — its text carries paths this page's audience
+				// must not read.
 				s.serveInviteRefusal(w, req,
 					http.StatusInternalServerError, ErrInviteBroken.Error())
 			}

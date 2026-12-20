@@ -410,14 +410,39 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 	results := make(chan outcome, racers)
 	for i := 0; i < racers; i++ {
 		go func() {
-			sc, body := plainDo(t, srv, http.MethodPost,
-				"/signup/"+code, "name=cy&agree=yes")
-			results <- outcome{sc, body}
+			// No t.Fatal here: a Goexit in a racer would hang the
+			// receive loop. Errors travel through the channel as a
+			// zero status and fail below, in the test goroutine.
+			req, err := http.NewRequest(http.MethodPost,
+				srv.URL+"/signup/"+code,
+				strings.NewReader("name=cy&agree=yes"))
+			if err != nil {
+				results <- outcome{}
+				return
+			}
+			req.Header.Set("Content-Type",
+				"application/x-www-form-urlencoded")
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				results <- outcome{}
+				return
+			}
+			defer resp.Body.Close()
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				results <- outcome{}
+				return
+			}
+			results <- outcome{resp.StatusCode, string(b)}
 		}()
 	}
 	wins := 0
 	for i := 0; i < racers; i++ {
 		r := <-results
+		if r.status == 0 {
+			t.Errorf("a racer's request failed at the transport")
+			continue
+		}
 		if r.status == http.StatusOK || r.status == http.StatusCreated {
 			wins++
 			if mk := memberKeyShape.FindString(r.body); mk == "" {

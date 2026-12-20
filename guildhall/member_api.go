@@ -239,7 +239,14 @@ func (s *memberSurface) liveRedeemable(
 		return nil, false
 	}
 	expires, perr := time.Parse(time.RFC3339Nano, inv.Expires)
-	if perr != nil || !time.Now().Before(expires) {
+	if perr != nil {
+		// A corrupt row reads as unknown — the confirm lookup's and
+		// the signup seam's answer for the same bytes, so the three
+		// readers of one row agree.
+		http.Error(w, foyer.ErrInviteUnknown.Error(), http.StatusNotFound)
+		return nil, false
+	}
+	if !time.Now().Before(expires) {
 		http.Error(w, foyer.ErrInviteExpired.Error(), http.StatusGone)
 		return nil, false
 	}
