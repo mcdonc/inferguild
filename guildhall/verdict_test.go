@@ -183,6 +183,50 @@ func TestVerdictDeniedLane(t *testing.T) {
 	}
 }
 
+// TestVerdictConcurrentApproves pins the exactly-once invariant
+// under contention: two approves racing one queued row serialize
+// on decideMu, exactly one decides (the other reads 404), and the
+// member gets exactly one mail. A second deciding surface without
+// the lock would double-mail — this test is the tripwire.
+func TestVerdictConcurrentApproves(t *testing.T) {
+	s := serveScratch(t)
+	surf := newVerdictSurface(t,
+		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
+	recordAddress(t, surf, "daemon", "cy@example.com")
+	surf.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
+
+	type outcome struct {
+		status int
+	}
+	results := make(chan outcome, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			status, _ := surf.post("/catalog/proposals/approve",
+				map[string]any{"member": "daemon", "model": "qwen3-14b-q4"})
+			results <- outcome{status: status}
+		}()
+	}
+	ok200 := 0
+	for i := 0; i < 2; i++ {
+		switch (<-results).status {
+		case http.StatusOK:
+			ok200++
+		case http.StatusNotFound:
+		default:
+			t.Fatalf("a racing approve answered neither 200 nor 404")
+		}
+	}
+	if ok200 != 1 {
+		t.Fatalf("%d approves decided one queued row; want exactly one",
+			ok200)
+	}
+	msg := s.wait(t)
+	if !strings.Contains(msg.data, "Subject: testguild: blessed — qwen3-14b-q4") {
+		t.Errorf("the racing winner's mail is the wrong one:\n%s", msg.data)
+	}
+	assertOneMail(t, s)
+}
+
 // TestVerdictNamespacedID pins the --as case in the mail: the
 // blessed mail carries the entry id the approval used, and names
 // the draft's id beside it.

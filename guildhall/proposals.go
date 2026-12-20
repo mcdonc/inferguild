@@ -365,12 +365,14 @@ func (q *proposalQueue) approveHandler() http.Handler {
 		if !ok {
 			return
 		}
-		// A row already decided (a first approval's fast path raced
-		// nothing; this is the re-approve self-heal) is not an
-		// error: the blessing stands, the reply says so. Its verdict
-		// mail went out with the decision that resolved it, so only
-		// a fresh decision mails (#126) — exactly one mail per
-		// verdict.
+		// A row already decided is not an error: the blessing stands,
+		// the reply says so, and no second mail fires. Today this
+		// arm is defensive only — every decision holds decideMu, and
+		// the pending() gate above already 404s a decided row, so
+		// DecideProposal cannot answer ErrNotPending here. Exactly-once
+		// for the verdict mail rests on that gate and the mutex; this
+		// arm keeps the handler correct if a second deciding surface
+		// ever lands without the lock.
 		fresh := true
 		if _, err := q.led.DecideProposal(
 			body.Member, body.Model, ledger.ProposalApproved, "", time.Now(),

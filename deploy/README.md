@@ -214,7 +214,7 @@ Your catalog proposal is blessed.
   member     daemon
   model      qwen3-14b-q4
   tier       t3
-  price      6 in / 60 out groats per K-token
+  price      3 in / 6 out groats per K-token
 
 There is nothing for you to do. The approval signed the catalog;
 your node receives the update, re-hashes its weights against the
@@ -223,6 +223,10 @@ signed entry, and starts serving on its own.
 Where to look: guild status shows the model arrive with the next
 catalog update, and the front door's Book of Rates carries the
 entry.
+
+This mail is a notice, not a workflow. The ledger holds the
+verdict; a missed mail costs a confused afternoon, never a lost
+blessing.
 ```
 
 When the founder denies, the reason travels with the verdict:
@@ -248,6 +252,10 @@ Three doors from here:
    founder sees a fresh draft.
 3. Let the denial stand. Your node and your account keep working;
    only this model stays out of the Book of Rates.
+
+This mail is a notice, not a workflow. The ledger holds the
+verdict, and guild status shows the honest state: until a model
+is blessed, it is not in the offer.
 ```
 
 The deny itself is one line, and the reason is required:
@@ -263,7 +271,7 @@ The verdict is one mail. Proposals are rare, so there is no
 digest, no debounce, and no cap. Two silences are normal. A
 member with no address on file gets no mail; the hall logs one
 line, and the verdict stands. (The founder is that member today;
-`guild address` records one and ends the exception.) A dead relay
+`guild address set` records one and ends the exception.) A dead relay
 costs one warning line. The queue, the ledger, and the signed
 catalog are the truth; a missed mail costs a confused afternoon,
 never a lost verdict.
