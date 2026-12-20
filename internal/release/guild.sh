@@ -700,44 +700,58 @@ fi
 # old daemon left running beside the new one dials the guildhall
 # twice from one GPU, and the chown below would strip its access to
 # node.json. So: stop and disable the old unit, bootout the old
-# LaunchDaemon, remove the old binary (the new one takes the state
-# dir's engine.json and node.json untouched), and retire the old
-# user. Best effort with a loud line per step: an old install that
-# cannot be fully retired leaves the new one working, and the
-# message names what to remove by hand.
+# LaunchDaemon, remove the old binary and plist (the new one takes
+# the state dir's engine.json and node.json untouched), and retire
+# the old user. The service-control half runs only on a real
+# machine; the file half runs under GUILD_INSTALL_ROOT too, where
+# the installer tests pin it. Best effort with a loud line per
+# step: an old install that cannot be fully retired leaves the new
+# one working, and the message names what to remove by hand.
 OLD_SERVICE=inferguild-beadle
 OLD_BIN=/usr/local/bin/inferguild-beadle
 OLD_USER=inferguild-beadle
 migrate_note() { info "rename cleanup: $*"; }
-if [ -n "$INSTALL_ROOT" ]; then
-	# A fixture root: nothing is running, nothing to migrate.
-	:
-else
-	if [ "$GOOS" = darwin ]; then
-		if dscl . -list /Users 2>/dev/null | grep -qx "$OLD_USER"; then
+ROOT_SUDO=""
+[ -n "$INSTALL_ROOT" ] || ROOT_SUDO=$SUDO
+
+if [ "$GOOS" = darwin ]; then
+	# Gate on any trace of the old install, not only the user: an
+	# operator who already removed the user but left the daemon or
+	# plist still gets the cleanup.
+	old_darwin_present=0
+	if [ -z "$INSTALL_ROOT" ]; then
+		dscl . -list /Users 2>/dev/null | grep -qx "$OLD_USER" && old_darwin_present=1
+	fi
+	[ -x "$INSTALL_ROOT$OLD_BIN" ] && old_darwin_present=1
+	[ -f "$INSTALL_ROOT/Library/LaunchDaemons/guild.$OLD_SERVICE.plist" ] && old_darwin_present=1
+	if [ "$old_darwin_present" = 1 ]; then
+		if [ -z "$INSTALL_ROOT" ]; then
 			$SUDO launchctl bootout "system/guild.$OLD_SERVICE" >/dev/null 2>&1 \
 				|| migrate_note "no loaded guild.$OLD_SERVICE LaunchDaemon"
-			$SUDO rm -f "/Library/LaunchDaemons/guild.$OLD_SERVICE.plist" 2>/dev/null \
-				|| migrate_note "could not remove /Library/LaunchDaemons/guild.$OLD_SERVICE.plist"
-			$SUDO rm -f "$OLD_BIN" 2>/dev/null \
-				|| migrate_note "could not remove $OLD_BIN"
 			migrate_note "the old '$OLD_USER' service user is retired — remove it by hand if you want: sudo dscl . -delete /Users/$OLD_USER"
 		fi
-	else
-		if [ -f "/etc/systemd/system/$OLD_SERVICE.service" ]; then
-			$SUDO systemctl stop "$OLD_SERVICE" >/dev/null 2>&1 || true
-			$SUDO systemctl disable "$OLD_SERVICE" >/dev/null 2>&1 || true
-			$SUDO rm -f "/etc/systemd/system/$OLD_SERVICE.service" \
-				|| migrate_note "could not remove /etc/systemd/system/$OLD_SERVICE.service — disable it by hand"
-			$SUDO systemctl daemon-reload >&2
-		fi
-		if [ -x "$OLD_BIN" ]; then
-			$SUDO rm -f "$OLD_BIN" \
-				|| migrate_note "could not remove $OLD_BIN — remove it by hand"
-		fi
-		if id -u "$OLD_USER" >/dev/null 2>&1; then
-			migrate_note "the old '$OLD_USER' service user is retired — remove it by hand if you want: sudo userdel $OLD_USER"
-		fi
+		$ROOT_SUDO rm -f "$INSTALL_ROOT/Library/LaunchDaemons/guild.$OLD_SERVICE.plist" 2>/dev/null \
+			|| migrate_note "could not remove the old LaunchDaemon plist"
+		$ROOT_SUDO rm -f "$INSTALL_ROOT$OLD_BIN" \
+			|| migrate_note "could not remove the old binary"
+		migrate_note "replaced the pre-rename install (old binary and plist removed; the state dir, its node identity, and its engine config carry over)"
+	fi
+else
+	if [ -z "$INSTALL_ROOT" ] && [ -f "/etc/systemd/system/$OLD_SERVICE.service" ]; then
+		$SUDO systemctl stop "$OLD_SERVICE" >/dev/null 2>&1 || true
+		$SUDO systemctl disable "$OLD_SERVICE" >/dev/null 2>&1 || true
+		$SUDO rm -f "/etc/systemd/system/$OLD_SERVICE.service" \
+			|| migrate_note "could not remove /etc/systemd/system/$OLD_SERVICE.service — disable it by hand"
+		$SUDO systemctl daemon-reload >/dev/null 2>&1 \
+			|| migrate_note "systemctl daemon-reload failed — run it by hand"
+	fi
+	if [ -x "$INSTALL_ROOT$OLD_BIN" ]; then
+		$ROOT_SUDO rm -f "$INSTALL_ROOT$OLD_BIN" \
+			|| migrate_note "could not remove the old binary"
+		migrate_note "replaced the pre-rename install (old binary removed; the state dir, its node identity, and its engine config carry over)"
+	fi
+	if [ -z "$INSTALL_ROOT" ] && id -u "$OLD_USER" >/dev/null 2>&1; then
+		migrate_note "the old '$OLD_USER' service user is retired — remove it by hand if you want: sudo userdel $OLD_USER"
 	fi
 fi
 

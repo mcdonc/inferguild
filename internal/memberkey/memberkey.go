@@ -131,9 +131,8 @@ func (s *Map) Revoke(presented string) error {
 // next request — one writer per file is a caller obligation, but
 // two writers since #157 — the CLI and the hall's redemption
 // route — so the writes take internal/lockfile's exclusive lock and
-// the atomic writes never lose a concurrent mint (the doc that said
-// the server only reads was the single-writer assumption #157
-// retired)
+// a concurrent mint is never lost (the old single-writer
+// assumption was #157's to retire)
 // mint.
 type File struct {
 	path string
@@ -157,13 +156,27 @@ func OpenFile(path string) (*File, error) {
 // typo'd path must not boot into a guildhall that authenticates
 // nobody).
 func CreateFile(path string) (*File, error) {
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if err := save(path, map[string]entry{}); err != nil {
-			return nil, err
+	// The first-ever creation takes the same lock as every other
+	// write (delta review, PR #159): an empty-store save racing a
+	// concurrent mint would wipe the winner's credential.
+	var created *File
+	err := lockfile.Exclusive(path, func() error {
+		if _, serr := os.Stat(path); errors.Is(serr, os.ErrNotExist) {
+			if serr := save(path, map[string]entry{}); serr != nil {
+				return serr
+			}
 		}
-		return &File{path: path}, nil
+		f, oerr := OpenFile(path)
+		if oerr != nil {
+			return oerr
+		}
+		created = f
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return OpenFile(path)
+	return created, nil
 }
 
 // Issue implements the shared method set; see Map.Issue. Two

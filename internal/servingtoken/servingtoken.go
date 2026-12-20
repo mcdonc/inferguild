@@ -170,13 +170,27 @@ func OpenFile(path string) (*File, error) {
 // boot (a typo'd path must not boot into a guildhall that serves
 // /v1 to nobody).
 func CreateFile(path string) (*File, error) {
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if err := save(path, map[string]entry{}); err != nil {
-			return nil, err
+	// The first-ever creation takes the same lock as every other
+	// write (delta review, PR #159): an empty-store save racing a
+	// concurrent mint would wipe the winner's credential.
+	var created *File
+	err := lockfile.Exclusive(path, func() error {
+		if _, serr := os.Stat(path); errors.Is(serr, os.ErrNotExist) {
+			if serr := save(path, map[string]entry{}); serr != nil {
+				return serr
+			}
 		}
-		return &File{path: path}, nil
+		f, oerr := OpenFile(path)
+		if oerr != nil {
+			return oerr
+		}
+		created = f
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return OpenFile(path)
+	return created, nil
 }
 
 // Issue implements the shared method set; see Map.Issue. The
@@ -259,7 +273,7 @@ func generate(member, label string) (tok, hashHex string, err error) {
 			"servingtoken: issue needs a member, not an empty string",
 		)
 	}
-	if err := checkLabel(label); err != nil {
+	if err := CheckLabel(label); err != nil {
 		return "", "", fmt.Errorf("servingtoken: issue: %w", err)
 	}
 	raw := make([]byte, 32)
@@ -270,13 +284,15 @@ func generate(member, label string) (tok, hashHex string, err error) {
 	return tok, hash(tok), nil
 }
 
-// checkLabel holds the label to one plain word: non-empty, at the
-// size cap, no control characters. The rule is enforced at mint and
+// CheckLabel holds the label to one plain word: non-empty, at the
+// size cap, no control characters. It is the mint route's 400-vs-500
+// gate too (#157) — one implementation, so the HTTP routing cannot
+// drift from the store's rule. The rule is enforced at mint and
 // again at load — the file is a supported hand-edit surface (the
 // operator deletes an entry to revoke), so a hand-added entry with
 // a giant or control-bearing label must not slip past the mint-side
 // check into metering rows and log lines.
-func checkLabel(label string) error {
+func CheckLabel(label string) error {
 	if label == "" {
 		return fmt.Errorf(
 			"issue needs a label — the app the token names is what makes a " +
@@ -335,7 +351,7 @@ func load(path string) (map[string]entry, error) {
 				path,
 			)
 		}
-		if err := checkLabel(e.Label); err != nil {
+		if err := CheckLabel(e.Label); err != nil {
 			return nil, fmt.Errorf("servingtoken: %s: %w", path, err)
 		}
 	}
