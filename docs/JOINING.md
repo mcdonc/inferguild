@@ -60,9 +60,9 @@ and you reconfigure the one app. Nothing else moves: your account,
 your machines, and your other apps stand. Each app carries its own
 label, so the ledger shows which app spent what.
 
-Your member key is different, and it stays yours. It signs in, it
-approves your machines, it opens your account page. It never goes
-into an app config. Give an app a serving token, always.
+Your member key is different, and it stays yours. It approves your
+machines, and it opens your account page. It never goes into an app
+config. Give an app a serving token, always.
 
 You run a tab, like at a bar: you start at zero, using the club takes
 you slightly negative, and there's a limit to how far negative you can

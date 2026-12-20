@@ -609,7 +609,8 @@ type statusAccount struct {
 // capacity frame carries. The ledger half fetches the member's
 // numbers from the guildhall's account route, authenticated with
 // this node's token (the credential a linked node holds; the
-// member key stays on the machines that call the OpenAI surface).
+// member key stays with the member, and #133 keeps the serving
+// tokens on the machines that call the OpenAI surface).
 // Either half may fail alone — the report prints what it got and
 // names what it could not; only both failing is a failed command.
 func runStatus(args []string) int {

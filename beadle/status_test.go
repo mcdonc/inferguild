@@ -57,7 +57,7 @@ type statusStack struct {
 	d         *dial.Dialer
 	sock      string // the control socket's path
 	srv       *httptest.Server
-	keysKey   string // the spender's serving token (plaintext, printed once)
+	tokKey    string // the spender's serving token (plaintext, printed once)
 	earnerKey string // the node member's own key — the page test's identity
 	stop      func()
 }
@@ -222,7 +222,7 @@ func startStatusStack(t *testing.T) *statusStack {
 	t.Cleanup(h.Close)
 
 	s := &statusStack{hub: h, led: led, d: d, sock: sockSrv.Path(), srv: srv,
-		keysKey: spenderTok, earnerKey: earnerKey, stop: stop}
+		tokKey: spenderTok, earnerKey: earnerKey, stop: stop}
 
 	// The node is active: the registry holds a real advertisement.
 	statusPoll(t, "node active in the registry", 5*time.Second, func() bool {
@@ -278,7 +278,7 @@ func (s *statusStack) postChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+s.keysKey)
+	req.Header.Set("Authorization", "Bearer "+s.tokKey)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

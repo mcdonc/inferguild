@@ -238,8 +238,9 @@ in
       defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/member-keys.json";
       description = ''
         The member-keys store — key hashes only, never the keys.
-        The member key is the account root: it signs in (#129),
-        approves link codes, and reads the account page. It never
+        The member key is the account root: it approves link codes
+        and reads the account page (browser sign-in arrives with
+        #129). It never
         authenticates `/v1` (#133). The default store inside
         dataDir is seeded empty by the module; mint keys into it
         with `guildhall key issue`. An operator-set path must exist
@@ -257,10 +258,10 @@ in
         the tokens. One labeled token per app; the OpenAI surface
         authenticates it and refuses the member key. The default
         store inside dataDir is seeded empty by the module; mint
-        tokens into it with `guildhall token issue --member
-        &#60;name&#62; --label &#60;app&#62;`. An operator-set path
-        must exist before boot. Set to `null` together with
-        `auth = false` for a guildhall with no serving tokens.
+        tokens into it with `guildhall token issue --member alice
+        --label laptop-openai`. An operator-set path must exist
+        before boot. Set to `null` together with `auth = false` for
+        a guildhall with no serving tokens.
       '';
     };
 

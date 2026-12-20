@@ -233,6 +233,37 @@ func TestLabelDiscipline(t *testing.T) {
 	}
 }
 
+// TestLoadEnforcesLabelDiscipline pins the load-side half of the
+// label rules (#133 review): the file is a supported hand-edit
+// surface, so an entry that skipped the mint — a control character
+// or an over-long label — fails the load, and the store fails
+// closed. The metering rows and log lines never see it.
+func TestLoadEnforcesLabelDiscipline(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "api-tokens.json")
+	if err := os.WriteFile(
+		path,
+		[]byte(`{"ab": {"member": "alice", "label": "laptop\n-openai"}}`),
+		0o600,
+	); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if _, err := servingtoken.OpenFile(path); err == nil {
+		t.Fatal("a control-character label passed the load")
+	}
+	long := strings.Repeat("x", 129)
+	if err := os.WriteFile(
+		path,
+		[]byte(`{"ab": {"member": "alice", "label": "`+long+`"}}`),
+		0o600,
+	); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if _, err := servingtoken.OpenFile(path); err == nil {
+		t.Fatal("an over-long label passed the load")
+	}
+}
+
 // TestFileFailsClosed pins the broken-file rule: a file that
 // stopped parsing authenticates nobody — the auth failures in the
 // log are the operator's signal, an open door is not.

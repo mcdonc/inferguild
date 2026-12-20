@@ -248,6 +248,65 @@ func TestMigrationsRecordedOnce(t *testing.T) {
 	appliedOnce(s2, t)
 }
 
+// TestPreTokenRowsReadBackEmpty pins the v6 upgrade's read rule
+// (#133): a ledger whose metered rows predate the token column
+// opens, keeps its rows, and reads every one of them back with an
+// empty label — a pre-#133 row is a pre-token row, the migration
+// comment's claim.
+func TestPreTokenRowsReadBackEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v5era.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open v5-era db: %v", err)
+	}
+	// Every migration through v5: the frozen texts in order.
+	stmts := []string{schemaV1SQL, journalJobIndex, plausibilityColumns,
+		schemaV4SQL, schemaV5SQL}
+	for i, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("apply migration %d: %v", i+1, err)
+		}
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		version    INTEGER PRIMARY KEY,
+		applied_at TEXT NOT NULL
+	)`); err != nil {
+		t.Fatalf("create schema_migrations: %v", err)
+	}
+	for v := 1; v <= 5; v++ {
+		if _, err := db.Exec(
+			"INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+			v, formatTS(time.Now()),
+		); err != nil {
+			t.Fatalf("record v%d: %v", v, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close v5-era db: %v", err)
+	}
+
+	s, err := Open(path) // v6 applies here
+	if err != nil {
+		t.Fatalf("open with v6 pending: %v", err)
+	}
+	defer s.Close()
+	if err := s.EnsureMember("alice"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	if err := s.InsertMetered(Metered{
+		Job: "j_old", Member: "alice", Node: "n_a", Model: "m",
+	}); err != nil {
+		t.Fatalf("insert metered: %v", err)
+	}
+	row, err := s.Metered("j_old")
+	if err != nil || row == nil {
+		t.Fatalf("metered = %v, %v; want a row", row, err)
+	}
+	if row.Token != "" {
+		t.Fatalf("pre-token row reads token %q, want empty", row.Token)
+	}
+}
+
 // TestV1LedgerUpgradesToPerJobIndex pins the upgrade path #34's
 // guard depends on: a ledger last opened under v1 alone — the
 // journal before the per-job index — gains the index on its next

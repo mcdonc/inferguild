@@ -1,10 +1,14 @@
 // Package memberkey is the guildhall's client-credential persistence
-// (issue #53): which member a Bearer key names — what the
-// OpenAI-facing surface (POST /v1/chat/completions, GET /v1/models)
-// authenticates against. It is deliberately a second store beside
-// internal/identity (the node tokens #20's dials authenticate with):
-// two credential kinds, two files, no cross-use — a node token never
-// opens the client surface and a member key never dials /node.
+// (issue #53): which member a Bearer key names — the account root.
+// It authenticates the member's human surfaces: the account page
+// and the link-approval route. It stopped opening the OpenAI-facing
+// surface with #133, which gave the apps their own serving tokens
+// (internal/servingtoken); the prefix is the split — a mk_ key never
+// answers /v1, an st_ token never signs in. It is deliberately a
+// second store beside internal/identity (the node tokens #20's dials
+// authenticate with): credential kinds and files stay one-to-one,
+// no cross-use — a node token never opens a client surface and a
+// member key never dials /node.
 //
 // A key is an opaque random string (mk_ + 32 random bytes, hex). The
 // file holds only the key's SHA-256 hash — never the key itself —

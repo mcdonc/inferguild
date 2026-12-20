@@ -237,32 +237,15 @@ func (s *File) Revoke(presented string) error {
 // generate mints one token for member under label: the plaintext
 // (returned once) and its storage hash. The member must be named —
 // a token bound to no member would serve requests to an empty
-// account — and the label must be a plain word: it lands verbatim
-// in metering rows and log lines, and a control character in it
-// would forge log lines or break the ledger's row shape.
+// account — and the label must pass checkLabel.
 func generate(member, label string) (tok, hashHex string, err error) {
 	if member == "" {
 		return "", "", fmt.Errorf(
 			"servingtoken: issue needs a member, not an empty string",
 		)
 	}
-	if label == "" {
-		return "", "", fmt.Errorf(
-			"servingtoken: issue needs a label — the app the token names is " +
-				"what makes a leak attributable",
-		)
-	}
-	if len(label) > maxLabel {
-		return "", "", fmt.Errorf(
-			"servingtoken: label is %d bytes; %d is the cap",
-			len(label), maxLabel,
-		)
-	}
-	if strings.IndexFunc(label, unicode.IsControl) >= 0 {
-		return "", "", fmt.Errorf(
-			"servingtoken: label carries a control character — the label lands " +
-				"in log lines and ledger rows, so it must be one plain word",
-		)
+	if err := checkLabel(label); err != nil {
+		return "", "", err
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -270,6 +253,34 @@ func generate(member, label string) (tok, hashHex string, err error) {
 	}
 	tok = Prefix + hex.EncodeToString(raw)
 	return tok, hash(tok), nil
+}
+
+// checkLabel holds the label to one plain word: non-empty, at the
+// size cap, no control characters. The rule is enforced at mint and
+// again at load — the file is a supported hand-edit surface (the
+// operator deletes an entry to revoke), so a hand-added entry with
+// a giant or control-bearing label must not slip past the mint-side
+// check into metering rows and log lines.
+func checkLabel(label string) error {
+	if label == "" {
+		return fmt.Errorf(
+			"servingtoken: issue needs a label — the app the token names is " +
+				"what makes a leak attributable",
+		)
+	}
+	if len(label) > maxLabel {
+		return fmt.Errorf(
+			"servingtoken: label is %d bytes; %d is the cap",
+			len(label), maxLabel,
+		)
+	}
+	if strings.IndexFunc(label, unicode.IsControl) >= 0 {
+		return fmt.Errorf(
+			"servingtoken: label carries a control character — the label lands " +
+				"in log lines and ledger rows, so it must be one plain word",
+		)
+	}
+	return nil
 }
 
 // hash is the storage form of a token: SHA-256, hex. No salt — the
@@ -287,7 +298,8 @@ var now = func() string { return time.Now().UTC().Format(time.RFC3339) }
 // labels are rejected at load, not at lookup — a memberless entry
 // would serve a valid token to an empty account, and a labelless
 // one would surface as an unattributable row (the memberkey
-// loader's rule for empty members).
+// loader's rule for empty members). The label's shape rules hold
+// here too (checkLabel): a hand-edited entry never passed the mint.
 func load(path string) (map[string]entry, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -302,11 +314,14 @@ func load(path string) (map[string]entry, error) {
 		)
 	}
 	for h, e := range m {
-		if h == "" || e.Member == "" || e.Label == "" {
+		if h == "" || e.Member == "" {
 			return nil, fmt.Errorf(
-				"servingtoken: %s: empty hash, member, or label",
+				"servingtoken: %s: empty hash or member",
 				path,
 			)
+		}
+		if err := checkLabel(e.Label); err != nil {
+			return nil, fmt.Errorf("servingtoken: %s: %w", path, err)
 		}
 	}
 	return m, nil

@@ -5,10 +5,12 @@
 // routes, two credential kinds, one projection:
 //
 //   - GET /account is the account page, authenticated with the
-//     member key (#53's Bearer gate — the same gate the OpenAI
-//     surface uses; the browser sign-in of phase 1 will replace the
-//     pasted key, not the route). It renders the member's numbers
-//     and their linked nodes (#20) with each node's serving state.
+//     member key (#53's Bearer gate — the key is the account root,
+//     and this page is one of its surfaces; the OpenAI surface is
+//     not, since #133: apps carry serving tokens, and the browser
+//     sign-in of phase 1 will replace the pasted key, not the
+//     route). It renders the member's numbers and their linked
+//     nodes (#20) with each node's serving state.
 //   - GET /account/status is its machine twin, authenticated with
 //     the node token (#20 — the credential the CLI finds on the
 //     linked node it runs on; a member key never travels to a
@@ -279,8 +281,9 @@ func nodeAuth(
 }
 
 // PageHandler serves GET /account — the page skin, authenticated
-// with the member key exactly as the OpenAI surface is (#53): one
-// Bearer gate, one fixed 401, no oracle.
+// with the member key (the account root's own gate; the OpenAI
+// surface left it with #133): one Bearer gate, one fixed 401, no
+// oracle.
 func (s *Surface) PageHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {
