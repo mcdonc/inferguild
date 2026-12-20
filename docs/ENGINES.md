@@ -45,6 +45,15 @@ config. The engine is the map (#81): a shared top-level url that
 models resolve to, or a per-model url for engines that serve one
 model per process — either or both.
 
+The url must point at this machine (#123). The config load refuses
+a url whose host is not local: loopback, an RFC1918 or unique-local
+address, or link-local. The beadle meters an engine on the member's
+own machine. An engine on a remote host is a forwarding endpoint,
+and its answers are bytes nobody verified. A genuinely remote
+engine needs the founder's exception: `-allowed-hosts` reads an
+overlay file, and each entry in its `engine_host_exceptions` array
+allows one host.
+
 ```json
 {
   "identity": "vllm 0.8",

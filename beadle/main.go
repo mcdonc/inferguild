@@ -150,6 +150,14 @@ func runDaemon() int {
 		"Unix-domain control socket for beadle pause/resume; default <state "+
 			"dir>/beadle.sock",
 	)
+	allowedHosts := flag.String(
+		"allowed-hosts",
+		"",
+		"path to the tripwire overlay file (#123): engine hosts the founder "+
+			"excepted from the local-address rule — JSON with an "+
+			`"engine_host_exceptions"`+" array, e.g. [\"10.0.0.5\"]; the rule "+
+			"itself is built in (engine urls must point at this machine)",
+	)
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	flag.Parse()
 
@@ -179,7 +187,7 @@ func runDaemon() int {
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
 		return code
 	}
-	engCfg, err := loadEngineConfig(*enginePath)
+	engCfg, err := loadEngineConfig(*enginePath, *allowedHosts)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
 		return 1
