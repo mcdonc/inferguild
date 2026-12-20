@@ -103,9 +103,9 @@ routes to the model:
   policy floor decides whether such a model routes. Read that
   plainly: the guild trusts the member's word and verifies nothing
   above it without local weights to hash. A founder who wants more
-  than a word sets the entry's `assurance_min` (#118); an entry
+  than a word sets the entry's `assurance_min` (#118). An entry
   floored at `hash-verified` routes only to nodes that hashed the
-  weights in place, and a proxy fronting someone else's API never
+  weights in place. A proxy fronting someone else's API never
   reaches that rung.
 - **hash-verified** — the container lane (#89): the member declares
   which catalog container their engine loads (gguf, rad, or

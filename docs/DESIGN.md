@@ -247,9 +247,9 @@ holds them. What the signature buys is verification **in place**:
 - **The entry's own floor (#118):** a catalog entry can carry an
   `assurance_min` rung, and a slot routes only when its minted rung
   reaches it. A founder who sets every entry to `hash-verified`
-  keeps a weights-less engine out of the surface no matter what it
-  advertises: a proxy fronting a commercial subscription holds no
-  cataloged artifact, so no beadle can hash one in place. The
+  keeps a weights-less engine out of the surface, whatever it
+  advertises. A proxy fronting a commercial subscription holds no
+  cataloged artifact. No beadle can hash one in place. The
   refusal is structural, not personal: it does not depend on the
   founder's vigilance. Weakening an entry's requirement is a new
   signature and a version bump, a loud visible edit.
@@ -718,7 +718,7 @@ weights-less proxy can never reach that rung, and weakening an
 entry's requirement is a loud, visible catalog edit. The closing
 principle: **the guild only vouches for compute it can verify.** A
 contribution is the member's hardware and weights, both verifiable
-in place; a subscription is neither.
+in place. A subscription is neither.
 
 **The categorical wall: CSAM.** One narrow class has no shades of gray
 — CSAM above all — where transient processing is criminally

@@ -238,6 +238,42 @@ func TestEntryMinimumGatesDispatch(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the hash-verified slot was never dispatched")
 	}
+
+	// The leg where the two readings diverge: the gate judges the
+	// minted rung, not the ad's word. Under a challenge-verified
+	// entry minimum, an advertised declared slot refuses when judged
+	// by its ad (rank 0 < 1) and routes when judged by its mint
+	// (rank 1 ≥ 1, the verdict still passing). A regression to
+	// judging the advertised word would fail here.
+	cat.set("m-q4", fakeEntry{
+		price:    protocol.Price{InPer1k: 1, OutPer1k: 2},
+		ceiling:  1e9,
+		digest:   "sha256:ok",
+		assurMin: protocol.AssuranceChallengeVerified,
+	})
+	advertiseRung(
+		t,
+		h,
+		n,
+		protocol.NodeStateActive,
+		protocol.AssuranceDeclared,
+		"",
+	)
+	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf(
+			"a minted challenge rung under the entry's minimum: status %d, want 200",
+			resp.StatusCode,
+		)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	select {
+	case <-jobs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the minted slot was never dispatched")
+	}
 }
 
 // TestChallengeVerdictMintsTheRung pins the mint (#90, §9): at a
