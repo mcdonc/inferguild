@@ -292,10 +292,10 @@ type inviteSurface struct {
 	founder string
 	sender  mail.Sender // nil = mail off, hand-delivery
 	// mailOff is the flag whose absence turned mail off — the hint
-	// the per-mint warning carries. Empty: mail is on. Since #121
-	// the relay may stand for the founder's notices alone, so a
-	// relay set but sender missing is its own shape, with its own
-	// hint (-smtp-from, not -smtp-addr).
+	// the per-mint warning carries. inviteWiringOf always sets it:
+	// -smtp-addr when no relay is named, -smtp-from when a relay
+	// stands without a sender (#121). A zero value would render the
+	// warning flagless, so construction sites must not skip it.
 	mailOff string
 	log     *slog.Logger
 	// floorDefault is the assembly's floor for members without a

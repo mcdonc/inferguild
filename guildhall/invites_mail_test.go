@@ -1,13 +1,15 @@
 package main
 
-// The invite mail's lanes (#117, #127): what one mint sends and
-// what one dead relay costs. The lane proof runs against the
-// scratch relay the founder-mail lane (#121) uses — a real SMTP
-// conversation, not a fake — because the invite is the
-// load-bearing mail: the inbox is JOINING step 1. The posture
-// tests pin the degradation: no relay means hand-delivery with the
-// code intact, and a dead relay means one loud error line with the
-// code still minted, single-use, and retrievable.
+// The invite mail's tests (#117, #127): what one mint sends, what
+// one dead relay costs, and the founder's self-execution — the
+// mint path that exists only at the journey's start. The lane
+// proof runs against the scratch relay the founder-mail lane
+// (#121) uses — a real SMTP conversation, not a fake — because
+// the invite is the load-bearing mail: the inbox is JOINING step
+// 1. The posture tests pin the degradation: no relay means
+// hand-delivery with the code intact, and a dead relay means one
+// loud error line with the code still minted, single-use, and
+// retrievable.
 
 import (
 	"encoding/json"
@@ -50,10 +52,13 @@ func TestInviteMailLane(t *testing.T) {
 	if msg.from != "<hall@g.example>" || msg.to != "<cy@example.com>" {
 		t.Fatalf("envelope = %q → %q", msg.from, msg.to)
 	}
-	expiry := "unparsed"
-	if ts, err := time.Parse(time.RFC3339Nano, att.Expires); err == nil {
-		expiry = ts.UTC().Format("2 January 2006")
+	expiry := ""
+	ts, perr := time.Parse(time.RFC3339Nano, att.Expires)
+	if perr != nil {
+		t.Fatalf("the mint reply's expiry %q does not parse: %v",
+			att.Expires, perr)
 	}
+	expiry = ts.UTC().Format("2 January 2006")
 	for _, want := range []string{
 		"Subject: your invitation to Longhall",
 		"To: cy@example.com",

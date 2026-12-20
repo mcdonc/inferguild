@@ -1,10 +1,12 @@
 package main
 
 // The guildhall side of #117: the invitation API over a real ledger
-// and key store, the two-signature gate end to end, the founder's
-// self-execution, the mail posture, and the CLI's shapes. The
-// rulebook's arithmetic is pinned in internal/invite; the store's
-// guards in internal/ledger. These tests pin the wiring.
+// and key store, the two-signature gate end to end, and the CLI's
+// shapes. The rulebook's arithmetic is pinned in internal/invite;
+// the store's guards in internal/ledger. These tests pin the
+// wiring. The founder's self-execution and the mail lanes live in
+// invites_mail_test.go; the fakeSender helper below serves both
+// files (one package, two files).
 
 import (
 	"encoding/json"

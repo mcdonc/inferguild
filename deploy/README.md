@@ -157,18 +157,19 @@ Three flags govern the mail, all empty by default:
 - `-notify-from ADDR`: the From: header. Empty sends From the
   inbox itself.
 - `-smtp-addr HOST:PORT`: the relay. Empty falls back to
-  `127.0.0.1:25`, the loopback MTA on the hall's own host. A
-  relay named here also carries the invite mail (#117), and the
-  absence doorbell (#122), the verdict mail (#126), and invite
-  delivery (#127) will send over the same relay. The invite mail
-  takes its sender from `-smtp-from`; the founder's notices do
-  not need it.
+  `127.0.0.1:25`, the loopback MTA on the hall's own host. The
+  invite mail (#117) sends over this relay when `-smtp-from`
+  names its sender; without that sender, mints fall back to
+  hand-delivery. The founder's notices do not need it. The
+  absence doorbell (#122) and the verdict mail (#126) will send
+  over the same relay once they land.
 
 The mail is a doorbell, not a workflow. The queue stays the
 source of truth: the proposal is durable before the mail
 composes. A failed send costs one warning line in the hall's log.
-A hung relay fails inside a 30-second budget, the same one
-warning line. A missed doorbell delays a blessing. It never loses
+A hung relay fails inside a 40-second bound (a 10-second dial
+plus a 30-second session budget), the same one warning line. A
+missed doorbell delays a blessing. It never loses
 one.
 
 A re-proposal rings the bell again: each arrival sends one mail,
