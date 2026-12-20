@@ -583,11 +583,11 @@ func TestSuggestTierPrice(t *testing.T) {
 		t.Fatalf("120B-q8 suggests %s %+v, want t5 12:24", tier, price)
 	}
 
-	// The clamp: nothing upstream bounds the wire's claims, and the
-	// arithmetic wraps past int64 — a wrapped need would steer the
-	// suggestion to the cheapest class, the exact cheat the catalog
-	// exists to catch. An absurd claim saturates to the table's
-	// generous top instead.
+	// The clamp: the wire's claims carry no ceiling of their own,
+	// and the arithmetic wraps past int64 — a wrapped need would
+	// steer the suggestion to the cheapest class, the exact cheat
+	// the catalog exists to catch. An absurd claim saturates to the
+	// table's generous top instead.
 	tier, price = SuggestTierPrice("q4_k_m", 1<<45,
 		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)})
 	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
