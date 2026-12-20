@@ -349,8 +349,10 @@ in
         message = ''services.beadle: stateDir must live under /var/lib — the unit creates it with systemd's StateDirectory, and that option only reaches inside /var/lib.'';
       }
       {
-        assertion = builtins.match "[a-zA-Z0-9._/-]+" stateName != null && !lib.hasInfix ".." stateName;
-        message = ''services.beadle: the stateDir's path under /var/lib may use only letters, digits, '.', '-', '_' and '/', with no '..' component — systemd parses StateDirectory as a whitespace-separated list (a space silently becomes two directories) and refuses parent references.'';
+        assertion = lib.all
+          (s: s != "" && s != "." && s != ".." && builtins.match "[a-zA-Z0-9._-]+" s != null)
+          (lib.splitString "/" stateName);
+        message = ''services.beadle: the stateDir's path under /var/lib may use only letters, digits, '.', '-' and '_' in each '/'-separated segment, with no empty, '.', or '..' segments — systemd parses StateDirectory as a whitespace-separated list (a space silently becomes two directories) and silently drops names it cannot normalize.'';
       }
     ];
 

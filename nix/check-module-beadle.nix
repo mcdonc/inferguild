@@ -134,27 +134,34 @@ let
     evalBad.config.assertions;
 
   # The stateDir guard: a name systemd cannot take must fail the eval,
-  # not the first boot. A space silently becomes two directories
-  # (StateDirectory parses as a whitespace-separated list) and '..'
-  # escapes the tree — both slipped past the original #113 assertion.
-  evalBadStateDir = nixpkgs.lib.nixosSystem {
-    inherit system;
-    modules = [
-      self.nixosModules.beadle
-      {
-        services.beadle = {
-          enable = true;
-          guildhallUrl = "https://guild.example.com";
-          catalogKeyFile = "/etc/inferguild/guild.pub";
-          engineUrl = "http://127.0.0.1:8000";
-          stateDir = "/var/lib/my beadle";
-        };
-      }
-    ];
-  };
-  badStateAssertions = lib.filter
-    (a: !a.assertion && lib.hasPrefix "services.beadle:" a.message)
-    evalBadStateDir.config.assertions;
+  # not the first boot. systemd parses StateDirectory as a
+  # whitespace-separated list (a space becomes two directories), and
+  # silently drops names it cannot normalize: '.' ("path is not
+  # normalized"), and anything reading as absolute — '/var/lib//x'
+  # yields stateName "/x" ("path is absolute"). All three slipped past
+  # earlier assertions in this PR's history.
+  stateDirEval =
+    stateDir:
+    nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        self.nixosModules.beadle
+        {
+          services.beadle = {
+            enable = true;
+            guildhallUrl = "https://guild.example.com";
+            catalogKeyFile = "/etc/inferguild/guild.pub";
+            engineUrl = "http://127.0.0.1:8000";
+            inherit stateDir;
+          };
+        }
+      ];
+    };
+  badStateAssertions =
+    stateDir:
+    lib.filter
+      (a: !a.assertion && lib.hasPrefix "services.beadle:" a.message)
+      (stateDirEval stateDir).config.assertions;
 
   # The rendered unit file — the text systemd actually reads, not
   # just the serviceConfig attrs (the preStart prefix and the
@@ -242,10 +249,16 @@ assert lib.all
     "there is nothing to hash otherwise"
   ];
 
-# The stateDir guard fires on a name systemd cannot take, and on
-# nothing else — one failing assertion, the charset one.
-assert lib.length badStateAssertions == 1;
-assert lib.hasInfix "no '..' component" (lib.head badStateAssertions).message;
+# The stateDir guard fires on every name systemd cannot take, and on
+# nothing else — exactly one failing module assertion per bad shape:
+# a space (two directories), '.' (unnormalizable, dropped), and an
+# empty segment ('/var/lib//x' reads as absolute '/x', dropped).
+assert lib.length (badStateAssertions "/var/lib/my beadle") == 1;
+assert lib.hasInfix "no empty" (lib.head (badStateAssertions "/var/lib/my beadle")).message;
+assert lib.length (badStateAssertions "/var/lib/.") == 1;
+assert lib.length (badStateAssertions "/var/lib//x") == 1;
+# A legal name stays legal — one segment, charset-safe.
+assert lib.length (badStateAssertions "/var/lib/a/b") == 0;
 
 # The rendered unit file: systemd owns the state dir (the
 # StateDirectory lines render; no ExecStartPre — the seeding is not
