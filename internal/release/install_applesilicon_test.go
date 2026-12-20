@@ -146,6 +146,65 @@ func plistValid(t *testing.T, text string) bool {
 	}
 }
 
+// TestInstallerDarwinUpdateSwapsTheBinary pins the macOS update
+// story: a re-run over an existing darwin install reports the
+// upgrade, replaces the binary through the rename path (no .new
+// litter), and keeps the member's models while moving the URL.
+func TestInstallerDarwinUpdateSwapsTheBinary(t *testing.T) {
+	f := darwinSet(t)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	shim := unameShim(t, "Darwin", "arm64")
+	root := t.TempDir()
+
+	code, out := runInstaller(t, srv.URL, root, shim, "--yes",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b")
+	if code != 0 {
+		t.Fatalf("first install: exit = %d\n%s", code, out)
+	}
+
+	code, out = runInstaller(t, srv.URL, root, shim, "--yes",
+		"--engine-url", "http://127.0.0.1:8001")
+	if code != 0 {
+		t.Fatalf("update: exit = %d\n%s", code, out)
+	}
+	if !strings.Contains(out, "updating: beadle v0.1.0-test ->") {
+		t.Errorf("update does not report the old version:\n%s", out)
+	}
+
+	bin := filepath.Join(root, "usr/local/bin/inferguild-beadle")
+	got, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatalf("binary not installed: %v\n%s", err, out)
+	}
+	if want := tarBody(
+		t, filepath.Join(f.dir, "beadle-darwin-arm64.tar.gz"), "beadle",
+	); string(got) != want {
+		t.Error("the update did not land the archive's beadle")
+	}
+	mustNotExist(t, bin+".new")
+
+	raw, err := os.ReadFile(filepath.Join(root,
+		"Library", "Application Support", "inferguild", "engine.json"))
+	if err != nil {
+		t.Fatalf("engine config missing after the update: %v\n%s", err, out)
+	}
+	var cfg engineConf
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatalf("engine config does not parse: %v\n%s", err, raw)
+	}
+	if cfg.URL != "http://127.0.0.1:8001" {
+		t.Errorf("url = %q, want the update's new engine", cfg.URL)
+	}
+	if len(cfg.Models) != 1 {
+		t.Errorf("models = %v, want the member's kept", cfg.Models)
+	}
+}
+
 // TestInstallerRefusesCraftedGuildhallURL pins the charset gate on
 // the positional URL: it lands verbatim inside the generated service
 // file, so a URL carrying XML or shell metacharacters is refused

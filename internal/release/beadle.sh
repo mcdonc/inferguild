@@ -277,7 +277,7 @@ verify_sums_sig() { # <key> <sums> <sig>
 		fi
 	fi
 	ed25519_capable openssl ||
-		die "this machine's openssl cannot verify the guild's ed25519 signature (no ed25519 support — stock macOS LibreSSL needs 3.4 or newer); install Homebrew's openssl@3 and re-run: brew install openssl@3"
+		die "this machine's openssl has no ed25519 support — it cannot verify the guild's signature; on macOS install Homebrew's openssl@3 and re-run: brew install openssl@3"
 	return 1
 }
 
@@ -505,7 +505,8 @@ if [ "$GOOS" = darwin ] && [ -x "$INSTALL_ROOT$BIN" ]; then
 	# the old vnode until the service is reloaded below.
 	$SUDO install -m 755 "$tmp/beadle" "$INSTALL_ROOT$BIN.new" ||
 		die "cannot stage the new beadle binary"
-	$SUDO mv -f "$INSTALL_ROOT$BIN.new" "$INSTALL_ROOT$BIN"
+	$SUDO mv -f "$INSTALL_ROOT$BIN.new" "$INSTALL_ROOT$BIN" ||
+		die "cannot swap the beadle binary ($BIN.new is left in place; remove it and re-run)"
 else
 	$SUDO install -m 755 "$tmp/beadle" "$INSTALL_ROOT$BIN"
 fi

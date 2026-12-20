@@ -286,11 +286,10 @@ catalog manifests — the same key signs release checksums. (GitHub
 Releases becomes a mirror if the software goes public; it is never a
 member dependency.) Attach-only (#110): the release unit is a
 **beadle per platform** — linux/amd64, linux/arm64, darwin/arm64 —
-and nothing else. There is no darwin/amd64. Intel Macs get no
-beadle, and the engine matrix agrees: the flake builds for
-aarch64-darwin only. There is no engine bundle to
-choose, download, or trust: the beadle meters an engine the member
-runs.
+and nothing else. There is no darwin/amd64. Intel Macs get no beadle. The engine
+matrix agrees: the flake builds for aarch64-darwin only. There is
+no engine bundle to choose, download, or trust: the beadle meters
+an engine the member runs.
 
 The installer (`curl -fsSL https://guildhall.example/beadle.sh | sh`)
 prints what it will do and asks first, then:
