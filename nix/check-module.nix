@@ -31,6 +31,8 @@ let
           releaseDir = "/srv/inferguild-release";
           linkBase = "https://guild.example.com";
           founder = "founder";
+          operatorGroup = "guildhall-ops";
+          operatorUsers = [ "chrism" ];
           assuranceFloor = "hash-verified";
           smtpAddress = "127.0.0.1:25";
           smtpFrom = "hall@g.example";
@@ -146,6 +148,21 @@ let
   notifyExec = notifyEval.config.systemd.services.guildhall.serviceConfig.ExecStart;
   badNotify = badAssertionsOf { services.guildhall.notifyFrom = "hall@g.example"; };
   badSmtpFrom = badAssertionsOf { services.guildhall.smtpFrom = "hall@g.example"; };
+
+  # The operator group (#174): the deployed shape declares it; these
+  # evals pin the pairing and the name rule.
+  badOpsUsers = badAssertionsOf { services.guildhall.operatorUsers = [ "chrism" ]; };
+  badOpsName = badAssertionsOf { services.guildhall.operatorGroup = "-ops"; };
+
+  # The prestart script's body: the unit embeds the script's store
+  # path (+prefix); reading the script forces it (a two-line drv).
+  prestartPath = lib.removePrefix "+" (lib.head svc.serviceConfig.ExecStartPre);
+  prestart = builtins.readFile prestartPath;
+
+  # The unset shape: no operator bits anywhere in the prestart.
+  opsOffPrestart =
+    builtins.readFile
+      (lib.removePrefix "+" (lib.head evalMin.config.systemd.services.guildhall.serviceConfig.ExecStartPre));
 in
 assert lib.hasInfix "/bin/guildhall" exec;
 assert lib.hasInfix " --addr 0.0.0.0:443" exec;
@@ -279,6 +296,23 @@ assert lib.hasInfix "notifyFrom requires notifyEmail" (lib.head badNotify).messa
 assert lib.length badSmtpFrom == 1;
 assert lib.hasInfix "smtpFrom requires smtpAddress" (lib.head badSmtpFrom).message;
 assert lib.length (badAssertionsOf { services.guildhall.smtpAddress = "127.0.0.1:25"; services.guildhall.smtpFrom = "hall@g.example"; }) == 0;
+
+# The operator group (#174): the group exists with the operator as
+# member, the prestart renders the shared-dir normalization, and
+# the pairing/name guards fire on exactly their own bad shapes.
+assert cfg.users.groups ? "guildhall-ops";
+assert cfg.users.groups."guildhall-ops".members == [ "chrism" ];
+assert lib.hasInfix "chgrp guildhall-ops" prestart;
+assert lib.hasInfix "chmod 2770" prestart;
+assert lib.hasInfix "chmod 0660" prestart;
+assert lib.hasInfix "chmod 0666" prestart;
+assert lib.length badOpsUsers == 1;
+assert lib.hasInfix "operatorUsers requires operatorGroup" (lib.head badOpsUsers).message;
+assert lib.length badOpsName == 1;
+assert lib.hasInfix "must be a valid group name" (lib.head badOpsName).message;
+assert !lib.hasInfix "chmod 2770" opsOffPrestart;
+assert !lib.hasInfix "chgrp" opsOffPrestart;
+assert !(evalMin.config.users.groups ? "guildhall-ops");
 
 # The rendered unit file: the store seeding runs as root (exactly one
 # "+" prefix — NixOS's preStart attr renders WITHOUT one, so the

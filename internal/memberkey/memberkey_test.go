@@ -107,6 +107,36 @@ func TestFileNeverStoresPlaintext(t *testing.T) {
 	}
 }
 
+// TestIssuePreservesStoreMode pins the shared-store rule (#174): a
+// store an operator made group-accessible keeps that mode across
+// the CLI's atomic rewrites — a rename that stamped 0600 would
+// lock the daemon out of a file the operator just wrote.
+func TestIssuePreservesStoreMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys.json")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o660)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{}`); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := os.Chmod(path, 0o660); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := memberkey.OpenFile(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if _, err := store.Issue("chrism"); err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	if perm := mustMode(t, path).Perm(); perm != 0o660 {
+		t.Fatalf("keys file permissions = %v; want the pre-mint 0660", perm)
+	}
+}
+
 func mustMode(t *testing.T, path string) os.FileMode {
 	t.Helper()
 	fi, err := os.Stat(path)

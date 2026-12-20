@@ -24,17 +24,22 @@ import (
 )
 
 // Exclusive runs fn while holding an exclusive advisory lock on
-// path's sidecar (<path>.lock, created 0600 — the lock rides
-// beside the file it guards and holds no secrets). The fd stays
-// open for the lock's life; closing it releases the lock,
-// including on process death, so a crashed writer cannot wedge the
-// store.
+// path's sidecar (<path>.lock, created 0666 — the lock rides beside
+// the file it guards and holds no secrets, and a shared-store
+// deployment (#174) opens the same lock from two accounts: the
+// daemon's and the operator's). The best-effort chmod pins 0666
+// whatever the creator's umask did; only the file's owner can
+// apply it, and the NixOS module's prestart normalizes the rest.
+// The fd stays open for the lock's life; closing it releases the
+// lock, including on process death, so a crashed writer cannot
+// wedge the store.
 func Exclusive(path string, fn func() error) error {
 	lockPath := path + ".lock"
-	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o666)
 	if err != nil {
 		return err
 	}
+	_ = os.Chmod(lockPath, 0o666)
 	defer f.Close()
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		return err

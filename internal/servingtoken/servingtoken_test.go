@@ -124,6 +124,39 @@ func TestFileNeverStoresPlaintext(t *testing.T) {
 	}
 }
 
+// TestIssuePreservesStoreMode pins the shared-store rule (#174):
+// a store an operator made group-accessible keeps that mode across
+// the CLI's atomic rewrites.
+func TestIssuePreservesStoreMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api-tokens.json")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o660)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{}`); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := os.Chmod(path, 0o660); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := servingtoken.OpenFile(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if _, err := store.Issue("chrism", "pi"); err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi.Mode().Perm(); got != 0o660 {
+		t.Fatalf("api-tokens permissions = %v; want the pre-mint 0660", got)
+	}
+}
+
 // TestRevokeStopsServiceImmediately pins the no-cache rule through
 // two independent handles: the server's long-lived File sees a
 // revocation the CLI wrote through its own short-lived File — at
