@@ -86,6 +86,19 @@ func TestValidateModelProposeAccepts(t *testing.T) {
 			t.Fatalf("valid %s proposal refused: %v", tc.container, err)
 		}
 	}
+
+	// The marker and shard rules are case-insensitive, matching the
+	// measuring lane's name handling: a mixed-case marker or shard is
+	// the same set, not a refusal.
+	p = validProposal()
+	p.Container = ContainerNVFP4
+	p.Files = []ModelFile{
+		{Name: "MODEL.SAFETENSORS", SHA256: strings.Repeat("b", 64), Bytes: 10},
+		{Name: "HF_QUANT_CONFIG.JSON", SHA256: strings.Repeat("d", 64), Bytes: 5},
+	}
+	if err := ValidateModelPropose(p); err != nil {
+		t.Fatalf("a mixed-case nvfp4 set was refused: %v", err)
+	}
 }
 
 // TestValidateModelProposeRefuses pins the shape refusals: the
