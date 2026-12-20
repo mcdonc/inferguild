@@ -26,6 +26,11 @@ type Sender interface {
 	Send(to, subject, body string) error
 }
 
+// sessionBudget is the default whole-conversation budget: a relay
+// that accepts the TCP connection and then stalls cannot park the
+// sender past it.
+const sessionBudget = 30 * time.Second
+
 // SMTP sends through a plain SMTP relay at Addr (host:port),
 // using From as the envelope and header sender. STARTTLS is used
 // when the relay advertises it; plain text is the fallback, not a
@@ -33,6 +38,12 @@ type Sender interface {
 type SMTP struct {
 	Addr string // host:port of the relay
 	From string // the sender address the mail carries
+	// Timeout bounds the whole conversation after the dial: the
+	// greeting, STARTTLS, MAIL through QUIT. Zero takes the
+	// default (30s); the dial itself keeps its own 10s. A relay
+	// that accepts and stalls fails inside the budget, and the
+	// caller logs the failure — no mail ever hangs forever.
+	Timeout time.Duration
 }
 
 // Send delivers one plain-text mail. The recipient address and the
@@ -59,7 +70,11 @@ func (s *SMTP) Send(to, subject, body string) error {
 	if err != nil {
 		return fmt.Errorf("mail: relay %q: %w", s.Addr, err)
 	}
-	c, err := s.dial(host)
+	budget := s.Timeout
+	if budget <= 0 {
+		budget = sessionBudget
+	}
+	c, err := s.dial(host, budget)
 	if err != nil {
 		return err
 	}
@@ -75,11 +90,19 @@ func (s *SMTP) Send(to, subject, body string) error {
 
 // dial opens the relay conversation: TCP, the EHLO greeting, and
 // STARTTLS when the relay advertises it — plain text is the
-// fallback, not a failure.
-func (s *SMTP) dial(host string) (*smtp.Client, error) {
+// fallback, not a failure. The connection carries a whole-session
+// deadline from the moment it opens: every read and write after
+// the dial, greeting and DATA included, fails once budget has
+// passed, so a relay that accepts and stalls cannot park a sender
+// forever.
+func (s *SMTP) dial(host string, budget time.Duration) (*smtp.Client, error) {
 	conn, err := net.DialTimeout("tcp", s.Addr, 10*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("mail: dial %s: %w", s.Addr, err)
+	}
+	if err := conn.SetDeadline(time.Now().Add(budget)); err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("mail: deadline %s: %w", s.Addr, err)
 	}
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {

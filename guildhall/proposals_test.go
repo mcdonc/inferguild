@@ -130,7 +130,7 @@ func newSurface(t *testing.T) *surface {
 	return &surface{
 		led: led, cat: catSvc, catPath: catPath, pubPath: pubPath,
 		srv: srv, t: t,
-		intake: proposalIntakeOf(nodes, led, log),
+		intake: proposalIntakeOf(nodes, led, log, nil),
 	}
 }
 

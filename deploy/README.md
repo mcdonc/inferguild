@@ -122,6 +122,65 @@ before any member serves it (a mirror URL, an answer key, per-rung
 rates): the file is the same file, and proposals never remove that
 path.
 
+## The doorbell: pending blessings email the founder (#121)
+
+The queue above is pull: the founder reads it when they think of
+it. A waiting draft deserves push. Start the hall with
+`-notify-email founder@your.domain` and every queued proposal
+emails the founder one notice: who proposed what, the claimed
+quant and context, the measured files with their digests, and the
+approve line.
+
+```
+Subject: inferguild: catalog blessing pending — beadle / qwen3-14b-q4
+
+A catalog proposal waits for your blessing.
+
+  member     beadle
+  node       n_beadle
+  model      qwen3-14b-q4
+  container  gguf
+  quant      q4_k_m
+  context    32768
+
+Bless it:
+  guildhall catalog approve beadle qwen3-14b-q4
+```
+
+The real mail also carries the engine, the per-file digests with
+sizes, the whole set's digest, and the deny line.
+
+Three flags govern the mail, all empty by default:
+
+- `-notify-email ADDR`: the founder's inbox. Empty keeps the
+  doorbell off. Nothing sends and nothing logs at boot.
+- `-notify-from ADDR`: the From: header. Empty sends From the
+  inbox itself.
+- `-smtp-addr HOST:PORT`: the relay. Empty falls back to
+  `127.0.0.1:25`, the loopback MTA on the hall's own host. A
+  relay named here also carries the invite mail (#117), and the
+  absence doorbell (#122), the verdict mail (#126), and invite
+  delivery (#127) will send over the same relay. The invite mail
+  takes its sender from `-smtp-from`; the founder's notices do
+  not need it.
+
+The mail is a doorbell, not a workflow. The queue stays the
+source of truth: the proposal is durable before the mail
+composes. A failed send costs one warning line in the hall's log.
+A hung relay fails inside a 30-second budget, the same one
+warning line. A missed doorbell delays a blessing. It never loses
+one.
+
+A re-proposal rings the bell again: each arrival sends one mail,
+and the queue still holds one row per member and model. A proposal
+whose model id carries a line break cannot travel in a subject
+header. The send refuses, the warning line carries the member and
+model, and the queue still lists it.
+
+The NixOS module exposes the same three knobs:
+`services.guildhall.notifyEmail`, `notifyFrom`, and
+`smtpAddress`.
+
 ## Ledger backups (issue #56)
 
 The ledger is money, so it survives disk death. Start the guildhall

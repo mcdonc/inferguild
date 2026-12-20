@@ -83,11 +83,12 @@ func proposalIntakeOf(
 	nodes identity.Store,
 	led *ledger.Store,
 	log *slog.Logger,
+	fm *founderMail,
 ) func(nodeID string, p *protocol.ModelPropose) {
 	arrivals := make(chan intakeArrival, intakeBuffer)
 	go func() {
 		for in := range arrivals {
-			intakeOne(nodes, led, log, in.nodeID, in.p)
+			intakeOne(nodes, led, log, fm, in.nodeID, in.p)
 		}
 	}()
 	return func(nodeID string, p *protocol.ModelPropose) {
@@ -110,6 +111,7 @@ func intakeOne(
 	nodes identity.Store,
 	led *ledger.Store,
 	log *slog.Logger,
+	fm *founderMail,
 	nodeID string,
 	p *protocol.ModelPropose,
 ) {
@@ -138,6 +140,10 @@ func intakeOne(
 		"container", p.Container, "quant", p.Quant, "context", p.Context,
 		"files", len(p.Files),
 	)
+	// The doorbell (#121): the draft is durable, so the mail is
+	// advisory — a failed or absent notice costs a delayed
+	// blessing, never a lost draft.
+	fm.proposed(member, nodeID, p)
 }
 
 // mountProposalRoutes registers the operator's queue surface on the
@@ -165,11 +171,12 @@ func wireProposalIntake(
 	nodes identity.Store,
 	led *ledger.Store,
 	log *slog.Logger,
+	fm *founderMail,
 ) {
 	if pq == nil {
 		return
 	}
-	cfg.OnProposal = proposalIntakeOf(nodes, led, log)
+	cfg.OnProposal = proposalIntakeOf(nodes, led, log, fm)
 }
 
 // proposalQueueOf builds the queue from the boot state, nil when
