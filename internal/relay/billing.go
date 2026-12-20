@@ -48,6 +48,16 @@ type Catalog interface {
 	// model: no manifest, no floor known to the gate.
 	Floor(model string) (tokSMin float64, ok bool)
 
+	// AssuranceMin returns the model's entry-level minimum routing
+	// rung (#118): the rung a slot's minted word must meet before
+	// the entry routes at all — the founder's structural refusal of
+	// shapes the ladder cannot vouch for, the weights-less proxy
+	// first among them. ok is false when the catalog has no entry
+	// for the model, or the entry names no minimum: declared
+	// suffices there, under the policy floor. Live at call time,
+	// like the other seam reads.
+	AssuranceMin(model string) (rung string, ok bool)
+
 	// Entries returns the catalog's whole published list — the Book
 	// of Rates' manifests in the founder's curation order, copied.
 	// The models endpoint (#45) serves them verbatim: the id is the

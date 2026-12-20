@@ -66,6 +66,19 @@ func (c staticHubCatalog) Pricing(
 	return protocol.Price{}, 0, false
 }
 
+// AssuranceMin answers the entry-minimum seam (#118): the entry's
+// minimum routing rung, absent when the entry requires nothing.
+func (c staticHubCatalog) AssuranceMin(model string) (string, bool) {
+	for i := range c.signed.Catalog.Models {
+		if c.signed.Catalog.Models[i].ID != model {
+			continue
+		}
+		rung := c.signed.Catalog.Models[i].AssuranceMin
+		return rung, rung != ""
+	}
+	return "", false
+}
+
 // Entries answers the models-list seam (#45): the signed snapshot's
 // manifests, copied, in curation order.
 func (c staticHubCatalog) Entries() []protocol.ModelEntry {

@@ -46,6 +46,19 @@ type ModelEntry struct {
 	Artifacts []ArtifactSet  `json:"artifacts,omitempty"`
 	Rates     *EntryRates    `json:"rates,omitempty"`
 	Challenge *ChallengeSpec `json:"challenge,omitempty"`
+	// AssuranceMin is the entry's minimum routing rung (#118): a
+	// slot reaches this model only when its minted assurance rung is
+	// at or above the named one, enforced in the guildhall's dispatch
+	// gates alongside the policy floor (#84) and the digest gate
+	// (#44). Empty names no entry-level requirement: the declared
+	// rung suffices, subject to the floors above it. An entry set to
+	// hash-verified routes only where the weights hashed in place on
+	// the serving node, so a weights-less shim (a proxy fronting a
+	// commercial subscription, or any engine that holds no cataloged
+	// artifact) can never route the model however it advertises. The
+	// field is part of the signed body: weakening it is a new
+	// signature and a version bump, a loud visible edit.
+	AssuranceMin string `json:"assurance_min,omitempty"`
 }
 
 // EntryRates is the per-rung pricing (#92): what a slot bills at

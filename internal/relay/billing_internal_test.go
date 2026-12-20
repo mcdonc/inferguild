@@ -30,7 +30,10 @@ func (c *rateCatalog) Rate(model, rung string) (protocol.Price, bool) {
 
 func (c *rateCatalog) Advertised(model, digest string) bool { return false }
 func (c *rateCatalog) Floor(model string) (float64, bool)   { return 0, false }
-func (c *rateCatalog) Entries() []protocol.ModelEntry       { return nil }
+func (c *rateCatalog) AssuranceMin(model string) (string, bool) {
+	return "", false
+}
+func (c *rateCatalog) Entries() []protocol.ModelEntry { return nil }
 
 // TestPriceForServesTheRungsRate pins the per-rung pricing (#92):
 // an override bills the rung that earned it; a rung without an

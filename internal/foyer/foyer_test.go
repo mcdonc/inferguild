@@ -325,6 +325,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"be fair",
 		"don't be a creep",
 		"nobody here gets paid",
+		"contribute hardware, not accounts",
 		"Membership is by invite",
 		"curl -fsSL https://hall.example/beadle.sh",
 		"mock-8b-q4",

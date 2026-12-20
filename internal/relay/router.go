@@ -96,7 +96,9 @@ const (
 // measured decode rate under the model's tier floor, #62: the
 // node's own performance disqualified it — or an assurance rung
 // below the policy floor, #84: this request's floor excludes the
-// node's rung), so the session moves the
+// node's rung — or below the entry's own minimum (#118): the
+// founder's per-entry floor excludes the node's rung for every
+// requester), so the session moves the
 // way a reroute moves it. Hot but out of free
 // slots keeps the pin: the cache is still warm, and the next request
 // with a free slot lands home — this request scans for capacity
@@ -141,6 +143,7 @@ func (r *Relay) pickNode(
 	}
 	nodes := r.hub.Nodes()
 	minRate, minRateOK := r.decodeFloor(model)
+	entryMin := r.entryMinimum(model)
 
 	home := "" // the node the pin branch already judged; the scan skips it
 	if pinned, ok := r.pinOf(member, model); ok {
@@ -149,7 +152,7 @@ func (r *Relay) pickNode(
 		hot := found && servesModel(n, model)
 		v, rung := vSkip, ""
 		if hot {
-			v, rung = r.judge(n, model, minRate, minRateOK, assurFloor)
+			v, rung = r.judge(n, model, minRate, minRateOK, assurFloor, entryMin)
 		}
 		switch {
 		case excluded[pinned]:
@@ -177,7 +180,7 @@ func (r *Relay) pickNode(
 		if excluded[n.ID] || n.ID == home {
 			continue
 		}
-		v, rung := r.judge(n, model, minRate, minRateOK, assurFloor)
+		v, rung := r.judge(n, model, minRate, minRateOK, assurFloor, entryMin)
 		if v != vRoute {
 			continue
 		}
@@ -226,19 +229,25 @@ func servesModel(n hub.Node, model string) bool {
 // the node's engine
 // build at or above the model's floor (§4) — a guild-built-node gate
 // (#62): the node's measured decode rate at or above the model's
-// tier floor. Called once
+// tier floor — and the slot's rung at or above the entry's own
+// minimum (#118): the founder's per-entry floor, the structural
+// refusal of shapes the ladder cannot vouch for (a weights-less
+// proxy first). Called once
 // per node per pick; a node-level refusal logs here, once, and a
-// per-slot refusal (the assurance floor, the digest gate) logs at
+// per-slot refusal (the assurance floor, the entry minimum, the
+// digest gate) logs at
 // its slot — a node advertising the model in several slots can
 // therefore log twice. assurFloor is the
 // resolved rung word (requestAssuranceFloor): validated, never
-// empty.
+// empty. entryMin is the entry's rung word from the signed catalog,
+// or empty for no requirement.
 func (r *Relay) judge(
 	n hub.Node,
 	model string,
 	minRate float64,
 	minRateOK bool,
 	assurFloor string,
+	entryMin string,
 ) (nodeVerdict, string) {
 	if !servesModel(n, model) {
 		return vSkip, ""
@@ -271,7 +280,8 @@ func (r *Relay) judge(
 			continue
 		}
 		rung := r.mintedRung(n, model, ms.EffectiveAssurance())
-		if protocol.AssuranceRank(rung) < floorRank {
+		rungRank := protocol.AssuranceRank(rung)
+		if rungRank < floorRank {
 			r.log.Warn(
 				"node skipped for routing: assurance is below the policy floor",
 				"node_id",
@@ -282,6 +292,28 @@ func (r *Relay) judge(
 				rung,
 				"assurance_floor",
 				assurFloor,
+			)
+			gated = true
+			continue
+		}
+		// The entry minimum (#118) judges the same minted rung against
+		// the founder's per-entry floor: a challenge mint lifts a
+		// proxy's word to the challenge rung, and a hash-verified entry
+		// still refuses it — no mint mints bytes. Empty: the entry
+		// requires nothing, the rank floors out at −1, nothing refuses
+		// here.
+		if rungRank < protocol.AssuranceRank(entryMin) {
+			r.log.Warn(
+				"slot ignored for routing: assurance is below the "+
+					"catalog entry's minimum rung",
+				"node_id",
+				n.ID,
+				"model",
+				model,
+				"assurance",
+				rung,
+				"entry_minimum",
+				entryMin,
 			)
 			gated = true
 			continue
@@ -337,6 +369,21 @@ func (r *Relay) decodeFloor(model string) (minRate float64, ok bool) {
 		return 0, false
 	}
 	return b.Catalog.Floor(model)
+}
+
+// entryMinimum reads the model's per-entry minimum routing rung
+// (#118) — the founder's structural refusal, part of the signed
+// body the policy floor is not. No catalog configured, the model
+// unlisted, or the entry requiring nothing: empty, the declared
+// rung suffices under the floors above it — the same seam the build
+// floor and the digest gate keep.
+func (r *Relay) entryMinimum(model string) string {
+	b := r.cfg.Billing
+	if b == nil || b.Catalog == nil {
+		return ""
+	}
+	rung, _ := b.Catalog.AssuranceMin(model)
+	return rung
 }
 
 // attest is the digest gate (#44): a slot routes only when the

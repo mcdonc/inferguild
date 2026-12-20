@@ -188,7 +188,10 @@ made from this message alone.
   configured floor and the requester's `x-guild-assurance-min`
   header on the chat request (the value is case-exact, lowercase).
   The refusal shape: the node is skipped for that dispatch, and
-  the client sees the honest model-not-found.
+  the client sees the honest model-not-found. The cataloged entry
+  can set its own floor (`assurance_min`, §4): the guildhall
+  refuses a dispatch whose minted rung ranks below the entry's
+  requirement too.
 - `gpu.backend` and `bench`: **measured, vendor-neutral capability.**
   The routing signal is what the node *is* (self-benchmarked tok/s on
   a reference model), not what its nameplate says — a Vulkan 7900
@@ -280,6 +283,19 @@ carries, and the base `price` serves every rung without one. The
 rate a job bills is the rung the dispatch judged, the mint
 included (§3). Overrides publish with the entry: pricing is the
 public contract.
+
+`assurance_min` carries the entry's minimum routing rung (#118): the
+ladder word a slot must meet before the model routes at all. The
+guildhall refuses a dispatch whose slot's minted rung ranks below
+the entry's requirement, whatever the policy floor (#84) and the
+request say. The value is one of `declared`, `challenge-verified`,
+or `hash-verified`, or the field is absent. Absent is the default:
+the declared rung suffices, under the policy floor and the digest
+gate (#44). An entry set to `hash-verified` refuses every engine
+that holds no cataloged artifact. A proxy fronting a commercial
+subscription is exactly that shape. The field is part of the signed
+body: weakening it is a new signature and a version bump, a loud
+visible edit.
 
 The entry can also carry the challenge rung's answer key (#92):
 the reference capture per probe of §9's probe file, judged within
