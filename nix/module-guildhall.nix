@@ -130,7 +130,9 @@ let
     ]
     ++ lib.optional (cfg.releaseDir != null) "-release-dir ${escapeExecArg (toString cfg.releaseDir)}"
     ++ lib.optional (cfg.linkBase != null) "-link-base ${escapeExecArg cfg.linkBase}"
+    ++ lib.optional (cfg.founder != null) "--founder ${escapeExecArg cfg.founder}"
     ++ lib.optional (cfg.smtpAddress != null) "-smtp-addr ${escapeExecArg cfg.smtpAddress}"
+    ++ lib.optional (cfg.smtpFrom != null) "--smtp-from ${escapeExecArg cfg.smtpFrom}"
     ++ lib.optional (cfg.notifyEmail != null) "-notify-email ${escapeExecArg cfg.notifyEmail}"
     ++ lib.optional (cfg.notifyFrom != null) "-notify-from ${escapeExecArg cfg.notifyFrom}"
     ++ lib.optionals cfg.backup.enable [
@@ -310,6 +312,20 @@ in
       '';
     };
 
+    founder = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        The member name acting with the founder's prerogative (#117):
+        their invitation drafts self-execute, their invitations need
+        no cosign, and the invite list reads the whole attestation
+        chain. Default null: the flag is not passed and the hall runs
+        with no founder. Mint the founder's member key with the
+        packaged CLI (`guildhall key issue --member <name>`) — the
+        module never holds keys.
+      '';
+    };
+
     linkBase = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -329,6 +345,17 @@ in
         mail stays off (the mint waits for hand-delivery). Founder
         notices fall back to the loopback relay 127.0.0.1:25, the
         hall's own MTA in the deployed shape.
+      '';
+    };
+
+    smtpFrom = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        The address the invite mail is sent From (#117). Default
+        null: the flag is not passed, and invite mail stays off even
+        with a relay — every mint logs hand-delivery. Requires
+        smtpAddress.
       '';
     };
 
@@ -477,6 +504,10 @@ in
       {
         assertion = cfg.notifyFrom != null -> cfg.notifyEmail != null;
         message = "services.guildhall: notifyFrom requires notifyEmail — founder mail names no recipient without an inbox; set notifyEmail or drop notifyFrom.";
+      }
+      {
+        assertion = cfg.smtpFrom != null -> cfg.smtpAddress != null;
+        message = "services.guildhall: smtpFrom requires smtpAddress — invite mail names a sender but no relay; set smtpAddress or drop smtpFrom.";
       }
       {
         assertion = lib.hasPrefix (toString cfg.dataDir + "/") (toString cfg.tokensFile) && !lib.hasInfix "/.." (toString cfg.tokensFile);
