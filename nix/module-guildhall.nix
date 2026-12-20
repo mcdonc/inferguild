@@ -176,8 +176,8 @@ in
         The guildhall's state directory: the ledger store, the default
         member-keys and tokens stores, and the default backup dir.
         systemd creates it before the unit starts (StateDirectory)
-        and owns it to the service user at mode 0750. Must live
-        under /var/lib.
+        and owns it to the service user at mode 0750, or 2770 under
+        operatorUsers. Must live under /var/lib.
       '';
     };
 
@@ -279,7 +279,9 @@ in
         Two boundaries to know: membership carries raw write on the
         whole state dir (a member can delete the ledger), and the
         ledger-backed verbs (member list, member elevate) still
-        need root — the ledger is never group-normalized.
+        need root — the ledger is never group-normalized. A
+        backup.dir override outside the state dir joins
+        StateDirectory and inherits the same shared mode.
         Founder-adjacent power: members mint and revoke credentials
         for any member. Grant to admins only.
       '';
@@ -455,7 +457,7 @@ in
           separate timer, one less moving part. The default lives in
           dataDir, where the server creates it (mode 0700); an
           override outside dataDir is created by the unit
-          (StateDirectory, mode 0750) and must live under /var/lib.
+          (StateDirectory, mode 0750, or 2770 under operatorUsers) and must live under /var/lib.
         '';
       };
 
@@ -631,7 +633,8 @@ in
       # member-key and api-tokens paths are the operator's files. The state dir itself is systemd's:
       # StateDirectory creates it owned by User=/Group= at mode 0750
       # before the mount namespace builds, so a fresh host boots
-      # green (#124). The old shape — ReadWritePaths naming the dir,
+      # green (#124); with operatorUsers the mode renders 2770 instead
+      # of 0750. The old shape — ReadWritePaths naming the dir,
       # plus a root-prefixed ExecStartPre to seed it — crash-looped
       # fresh hosts at "step NAMESPACE": namespace setup precedes
       # every exec step, so the seeding never ran against a dir that

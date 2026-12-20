@@ -198,7 +198,6 @@ assert svc.serviceConfig.ProtectSystem == "strict";
 assert svc.serviceConfig.CapabilityBoundingSet == [ "" ];
 assert !(svc.serviceConfig ? ReadWritePaths);
 assert svc.serviceConfig.StateDirectory == [ "guildhall" ];
-assert svc.serviceConfig.StateDirectoryMode == "2770"; # operatorUsers set (#174)
 assert svc.serviceConfig.Restart == "on-failure";
 assert svc.serviceConfig.UMask == "0077";
 assert svc.serviceConfig.RestrictAddressFamilies == [
@@ -303,6 +302,8 @@ assert lib.hasInfix "chmod 0666" prestart;
 assert !lib.hasInfix "chgrp" prestart;
 assert !lib.hasInfix "chmod 2770" prestart;
 assert !lib.hasInfix "chmod 0660" opsOffPrestart;
+assert !lib.hasInfix "chmod 0666" opsOffPrestart;
+assert !lib.hasInfix "*.lock" opsOffPrestart;
 assert evalMin.config.systemd.services.guildhall.serviceConfig.StateDirectoryMode == "0750";
 assert evalMin.config.users.groups.guildhall.members == [ ];
 

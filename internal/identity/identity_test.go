@@ -145,7 +145,7 @@ func TestFileMintWriteShapeAndPerms(t *testing.T) {
 	if err := os.WriteFile(
 		path,
 		[]byte("{\"n_dev_1\": \"ntok_dev1\"}\n"),
-		0o644,
+		0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -356,5 +356,39 @@ func TestListBindings(t *testing.T) {
 	got, err = empty.List()
 	if err != nil || got == nil || len(got) != 0 {
 		t.Errorf("empty Map.List = %+v, %v; want an empty slice", got, err)
+	}
+}
+
+// TestFileMintPreservesStoreMode pins the shared-store rule (#174):
+// a tokens file an operator made group-accessible keeps that mode
+// across the daemon's runtime mints — a rename that stamped 0600
+// would lock the operators out until the next boot.
+func TestFileMintPreservesStoreMode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	if err := os.WriteFile(
+		path,
+		[]byte("{\"n_dev_1\": \"ntok_dev1\"}\n"),
+		0o660,
+	); err != nil {
+		t.Fatal(err)
+	}
+	// WriteFile's mode runs under the umask; pin the shared shape
+	// the way an operator's chmod would.
+	if err := os.Chmod(path, 0o660); err != nil {
+		t.Fatal(err)
+	}
+	s, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	if err := s.Mint("n_9f2c", "ntok_secret"); err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o660 {
+		t.Fatalf("tokens file permissions = %v; want the pre-mint 0660", perm)
 	}
 }
