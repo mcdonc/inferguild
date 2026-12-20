@@ -29,11 +29,13 @@
 // "guildhall key"), the /node dial keeps its node tokens (#20), and
 // -tls-cert/-tls-key serve https/wss from one listener.
 // #54 makes the guildhall the release channel: -release-dir names a
-// CI-staged, guild-key-signed bundle set (guild tarballs per
-// platform, engine bundles per backend, signed SHA256SUMS) that is
-// verified whole at boot and served at stable URLs (/release/<file>
-// and /release/manifest.json), with the guild.sh installer served
-// at /guild.sh carrying the hall's own URL. #90 adds the challenge
+// staged bundle set (guild tarballs per platform, engine bundles per
+// backend, SHA256SUMS) that is verified whole at boot — checksum
+// coverage, no signature; the set's provenance lives in its source
+// (a Nix closure or the operator's staging) — and served at stable
+// URLs (/release/<file> and /release/manifest.json), with the
+// guild.sh installer served at /guild.sh carrying the hall's own
+// URL. #90 adds the challenge
 // rung's guildhall half (PROTOCOL.md §9): -challenges names the
 // founder-curated probe file, the scheduler dispatches signed,
 // rotating sets to the nodes and judges the answers, and the relay
@@ -198,17 +200,16 @@ func main() {
 		"catalog-key",
 		"",
 		"path to the guild's ed25519 signing key (PKCS#8 PEM, owner-only 0600; "+
-			"signs the catalog — mint one with 'guildhall catalog keygen'; with "+
-			"-release-dir, the same key also verifies the release set — one guild "+
-			"key, one trust root)",
+			"signs the catalog — mint one with 'guildhall catalog keygen')",
 	)
 	releaseDir := flag.String(
 		"release-dir",
 		"",
-		"path to the CI-staged release dir (guild + engine bundles, signed "+
-			"SHA256SUMS, staged public key; enables the release channel: /guild.sh "+
-			"and /release/<file> at stable URLs) — needs -catalog-key, the key whose "+
-			"signature the set must carry",
+		"path to the staged release dir (guild tarballs per platform, "+
+			"SHA256SUMS, the pinned public key, guild.version; enables the "+
+			"release channel: /guild.sh and /release/<file> at stable URLs). "+
+			"Integrity is checksum coverage at boot — the set's provenance "+
+			"lives in wherever it came from (a Nix closure, or your staging)",
 	)
 	rate := flag.Int64(
 		"rate",
@@ -493,11 +494,11 @@ func runServer(cfg serverCfg) int {
 		AssuranceFloor: cfg.assuranceFloor, Challenges: challengeVerdictsOf(sched)})
 	warnFreeGuildhall(cfg.auth, led)
 
-	// The release channel (#54): opened after the catalog — the same
-	// guild key verifies both — and before the listener mounts its
-	// routes. Open verifies the whole set (signature, hashes, the
-	// staged public half); a set that cannot prove itself refuses the
-	// boot, exactly like a bad catalog file does.
+	// The release channel (#54): opened after the catalog and before
+	// the listener mounts its routes. Open proves the set coherent —
+	// every artifact against its staged checksum, nothing unlisted
+	// in the dir; a set that fails refuses the boot, exactly like a
+	// bad catalog file does.
 	rel, err := openRelease(cfg, log)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
@@ -657,24 +658,22 @@ func relayCatalogOf(cat *catalog.Service) relay.Catalog {
 // openRelease opens the release channel (#54) when -release-dir
 // names one, and returns nil,nil when it does not — a guildhall
 // without a release dir serves no /guild.sh and no /release/, and
-// that is the valid shape for a dev or memberless deployment. The
-// key is the catalog key: the same guild key that signs the catalog
-// must have signed the release set, so a mismatched or missing key
-// fails the boot here, before the channel could serve a byte.
+// that is the valid shape for a dev or memberless deployment. Open
+// proves the set coherent — every artifact against its staged
+// checksum — before a byte is served; a mismatched set fails the
+// boot here.
 func openRelease(cfg serverCfg, log *slog.Logger) (*release.Channel, error) {
 	if cfg.releaseDir == "" {
 		return nil, nil
 	}
-	ch, err := release.Open(
-		release.Config{Dir: cfg.releaseDir, KeyPath: cfg.catalogKeyPath},
-	)
+	ch, err := release.Open(release.Config{Dir: cfg.releaseDir})
 	if err != nil {
 		return nil, err
 	}
 	fmt.Fprintf(
 		os.Stderr,
 		"guildhall: release channel open: %s (serving /guild.sh and "+
-			"/release/<file>; the set is verified against the guild key at boot)\n",
+			"/release/<file>; the set matched its checksums at boot)\n",
 		cfg.releaseDir,
 	)
 	return ch, nil

@@ -294,10 +294,10 @@ in
       default = null;
       description = ''
         The guild's ed25519 signing key (PKCS#8 PEM, 0600) — signs
-        the catalog and verifies the release set (#42, #54). Mint one
-        with `guildhall catalog keygen`. Valid without a catalogFile
-        (the release channel needs it too); with neither set, the
-        flag is inert.
+        the catalog (#42). Mint one with `guildhall catalog keygen`.
+        The release set carries checksums only (#168, #170); the key
+        signs nothing there. Valid without a catalogFile; with
+        neither set, the flag is inert.
       '';
     };
 
@@ -305,10 +305,13 @@ in
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = ''
-        The CI-staged release dir — guild and engine bundles, the
-        signed SHA256SUMS, the staged public key (#54). Serves
-        /guild.sh and /release/&#60;file&#62;. Requires
-        catalogKeyFile.
+        The staged release dir (#54, #168): guild bundles per
+        platform, the version stamp, the checksum index, the pinned
+        public key. Serves /guild.sh and /release/&#60;file&#62;.
+        A Nix store path works because the channel is read-only.
+        The flake's `releaseSet` output is the no-staging shape:
+        the set builds from the same pin as the daemon, and a lock
+        bump moves both together.
       '';
     };
 
@@ -488,10 +491,6 @@ in
       {
         assertion = cfg.catalogFile != null -> cfg.catalogKeyFile != null;
         message = "services.guildhall: catalogFile requires catalogKeyFile — the founder curates the file, the key signs it.";
-      }
-      {
-        assertion = cfg.releaseDir != null -> cfg.catalogKeyFile != null;
-        message = "services.guildhall: releaseDir requires catalogKeyFile — the same guild key that signs the catalog must have signed the release set.";
       }
       {
         assertion = cfg.challenges.enable -> cfg.catalogKeyFile != null;

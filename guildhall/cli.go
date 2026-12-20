@@ -107,12 +107,6 @@ func validateBootFlags(
 				"the key that unlocks it) — give both or neither",
 		)
 	}
-	if releaseDir != "" && catalogKeyPath == "" {
-		return fmt.Errorf(
-			"-release-dir needs -catalog-key — the same guild key that signs the " +
-				"catalog must have signed the release set (one guild key, one trust root)",
-		)
-	}
 	if err := validateChallengeFlags(
 		challengesPath,
 		catalogKeyPath,
@@ -231,8 +225,7 @@ func validateBillingFlags(floor, rate, maxTokens int64, maxTokS float64) error {
 }
 
 // runCatalog implements "guildhall catalog keygen": mints the
-// guild's ed25519 signing key — the catalog's trust root and the
-// same key discipline the engine-signing script holds (DESIGN:
+// guild's ed25519 signing key — the catalog's trust root (DESIGN:
 // one guild key, one trust root). The private key is written
 // owner-only and atomically; the public half prints to stdout as
 // PEM, for the founder to pin wherever members verify catalogs

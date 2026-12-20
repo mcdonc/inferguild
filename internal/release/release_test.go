@@ -4,12 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/ed25519"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,19 +18,16 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 )
 
-// A staged fixture is CI's product shape: guild tarballs per
-// platform, one engine bundle per backend, CI's version map, the
-// guild version stamp, the public half, and engine-sign.sh's
-// SHA256SUMS + signature — everything Open demands, signed by the
-// fixture's own guild key. The mutate hook rewrites the staged set
-// before the sums are built, which is how the tamper scenarios
-// produce their broken dirs without a second staging path.
+// A staged fixture is the staging script's product shape: guild
+// tarballs per platform, one engine bundle per backend, CI's
+// version map, the guild version stamp, the public half, and the
+// SHA256SUMS — everything Open demands. The mutate hook rewrites
+// the staged set before the sums are built, which is how the tamper
+// scenarios produce their broken dirs without a second staging
+// path.
 
 type fixture struct {
-	dir     string
-	keyPath string
-	priv    ed25519.PrivateKey
-	pub     ed25519.PublicKey
+	dir string
 }
 
 type tarEntry struct {
@@ -76,15 +70,9 @@ func tarGz(t *testing.T, entries ...tarEntry) []byte {
 func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 	t.Helper()
 	f := &fixture{dir: t.TempDir()}
-	f.keyPath = filepath.Join(t.TempDir(), "guild.pem")
-	pubPEM, err := catalog.GenerateKey(f.keyPath)
+	keyPath := filepath.Join(t.TempDir(), "guild.pem")
+	pubPEM, err := catalog.GenerateKey(keyPath)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if f.priv, err = catalog.LoadPrivateKey(f.keyPath); err != nil {
-		t.Fatal(err)
-	}
-	if f.pub, err = parsePubPEM(t, pubPEM); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,9 +104,10 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 		mutate(files)
 	}
 
-	// engine-sign.sh's contract: one sha256sum text line per pinned
+	// The staging contract: one sha256sum text line per pinned
 	// file — the archives plus the guild version stamp — sorted by
-	// name; the ed25519 signature over the exact bytes.
+	// name. Checksums, not signatures: the set's provenance is
+	// wherever it was staged from.
 	var names []string
 	for name := range files {
 		if strings.HasSuffix(name, ".tar.gz") || name == "guild.version" {
@@ -132,7 +121,6 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 		sums.WriteString(hex.EncodeToString(sum[:]) + "  " + name + "\n")
 	}
 	files["SHA256SUMS"] = sums.Bytes()
-	files["SHA256SUMS.sig"] = ed25519.Sign(f.priv, sums.Bytes())
 
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(f.dir, name), body, 0o644); err != nil {
@@ -142,29 +130,10 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 	return f
 }
 
-// parsePubPEM parses GenerateKey's returned PEM into the key —
-// fixture code shares the production parser's judgment.
-func parsePubPEM(t *testing.T, pemBytes []byte) (ed25519.PublicKey, error) {
-	t.Helper()
-	blk, _ := pem.Decode(pemBytes)
-	if blk == nil {
-		t.Fatal("fixture pub pem does not decode")
-	}
-	k, err := x509.ParsePKIXPublicKey(blk.Bytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, ok := k.(ed25519.PublicKey)
-	if !ok {
-		t.Fatalf("fixture pub pem holds a %T key", k)
-	}
-	return pub, nil
-}
-
-// openWith is Open at the fixture's dir and key.
+// openWith is Open at the fixture's dir.
 func openWith(t *testing.T, f *fixture) (*Channel, error) {
 	t.Helper()
-	return Open(Config{Dir: f.dir, KeyPath: f.keyPath})
+	return Open(Config{Dir: f.dir})
 }
 
 // serve mounts the channel the way guildhall main does and returns
@@ -208,7 +177,6 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 		"/release/guild-linux-amd64.tar.gz": "guild-linux-amd64.tar.gz",
 		"/release/guild-linux-arm64.tar.gz": "guild-linux-arm64.tar.gz",
 		"/release/SHA256SUMS":               "SHA256SUMS",
-		"/release/SHA256SUMS.sig":           "SHA256SUMS.sig",
 		"/release/guild.version":            "guild.version",
 		"/release/guild-engine-signing.pub": "guild-engine-signing.pub",
 	}
@@ -279,7 +247,7 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 
 // TestManifestAdvertisesTheBundleSet pins the advertisement other
 // tools compare against: the guild version, every platform and
-// backend with its stable file, the signed hash, and the sums refs.
+// backend with its stable file, the pinned hash, and the sums refs.
 func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
@@ -317,20 +285,20 @@ func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 	wantHash := strings.SplitN(string(sums), "  ", 2)[0]
 	if p0.Sha256 != wantHash {
 		t.Errorf(
-			"platform[0] sha256 = %q, want the signed %q",
+			"platform[0] sha256 = %q, want the pinned %q",
 			p0.Sha256,
 			wantHash,
 		)
 	}
-	if man.Sums.File != "SHA256SUMS" || man.Sums.Sig != "SHA256SUMS.sig" ||
+	if man.Sums.File != "SHA256SUMS" ||
 		man.Sums.Key != "guild-engine-signing.pub" {
 		t.Errorf("sums refs = %+v", man.Sums)
 	}
 }
 
 // TestOpenRefusesTamperedArtifact is the boot-time integrity rule:
-// what CI signed is byte-for-byte what the dir holds, or the channel
-// never opens.
+// what the sums pin is byte-for-byte what the dir holds, or the
+// channel never opens.
 func TestOpenRefusesTamperedArtifact(t *testing.T) {
 	f := stageSet(t, nil)
 	tampered := tarGz(
@@ -350,60 +318,6 @@ func TestOpenRefusesTamperedArtifact(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "sha256 mismatch") {
 		t.Errorf("error = %v, want a sha256 mismatch naming the artifact", err)
-	}
-}
-
-// TestOpenRefusesForeignSignature is the same-key-as-the-catalog
-// assertion: a set signed by any other key does not verify against
-// the guild key, even when its hashes are self-consistent.
-func TestOpenRefusesForeignSignature(t *testing.T) {
-	f := stageSet(t, nil)
-	sums, err := os.ReadFile(filepath.Join(f.dir, "SHA256SUMS"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	otherKey := filepath.Join(t.TempDir(), "other.pem")
-	if _, err := catalog.GenerateKey(otherKey); err != nil {
-		t.Fatal(err)
-	}
-	other, err := catalog.LoadPrivateKey(otherKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(f.dir, "SHA256SUMS.sig"),
-		ed25519.Sign(other, sums),
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
-	_, err = openWith(t, f)
-	if err == nil {
-		t.Fatal("opened a set signed by a foreign key")
-	}
-	if !strings.Contains(err.Error(), "does not verify") {
-		t.Errorf("error = %v, want a signature refusal", err)
-	}
-}
-
-// TestOpenRefusesForeignPinnedPub pins the member-side protection:
-// the staged public half is what the installer hands to guilds as
-// the catalog trust root, so it must be this guildhall's own key.
-func TestOpenRefusesForeignPinnedPub(t *testing.T) {
-	otherKey := filepath.Join(t.TempDir(), "other.pem")
-	foreignPub, err := catalog.GenerateKey(otherKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f := stageSet(t, func(files map[string][]byte) {
-		files["guild-engine-signing.pub"] = foreignPub
-	})
-	_, err = openWith(t, f)
-	if err == nil {
-		t.Fatal("opened a set pinning a foreign public half")
-	}
-	if !strings.Contains(err.Error(), "not this guildhall's key") {
-		t.Errorf("error = %v, want a foreign-trust-root refusal", err)
 	}
 }
 
@@ -443,7 +357,7 @@ func TestOpenRefusesUncoveredFiles(t *testing.T) {
 }
 
 // TestOpenRefusesBadSums pins the strict sums parse: a traversal
-// name and a self-referential signature line each refuse the set.
+// name and a line for a file that is not staged each refuse the set.
 func TestOpenRefusesBadSums(t *testing.T) {
 	f := stageSet(t, nil)
 	sum, err := fileSha256(filepath.Join(f.dir, "guild-linux-amd64.tar.gz"))
@@ -451,17 +365,9 @@ func TestOpenRefusesBadSums(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := sum + "  ../escape.tar.gz\n"
-	sig := ed25519.Sign(f.priv, []byte(raw))
 	if err := os.WriteFile(
 		filepath.Join(f.dir, "SHA256SUMS"),
 		[]byte(raw),
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(f.dir, "SHA256SUMS.sig"),
-		sig,
 		0o644,
 	); err != nil {
 		t.Fatal(err)
@@ -476,8 +382,7 @@ func TestOpenRefusesBadSums(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw2 := string(sums) + strings.Repeat("a", 64) + "  SHA256SUMS.sig\n"
-	sig2 := ed25519.Sign(f2.priv, []byte(raw2))
+	raw2 := string(sums) + strings.Repeat("a", 64) + "  ghost.tar.gz\n"
 	if err := os.WriteFile(
 		filepath.Join(f2.dir, "SHA256SUMS"),
 		[]byte(raw2),
@@ -485,21 +390,14 @@ func TestOpenRefusesBadSums(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(
-		filepath.Join(f2.dir, "SHA256SUMS.sig"),
-		sig2,
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := openWith(t, f2); err == nil ||
-		!strings.Contains(err.Error(), "must not list its own signature") {
-		t.Errorf("self-listed sig: err = %v, want a refusal", err)
+		!strings.Contains(err.Error(), "lists ghost.tar.gz but it is not staged") {
+		t.Errorf("unstaged listing: err = %v, want a coverage refusal", err)
 	}
 }
 
 // TestOpenRefusesMissingPieces walks the incomplete-set cases: no
-// sums, no signature, and no guild version stamp.
+// sums, and no guild version stamp.
 func TestOpenRefusesMissingPieces(t *testing.T) {
 	remove := func(name string) *fixture {
 		f := stageSet(t, nil)
@@ -510,9 +408,8 @@ func TestOpenRefusesMissingPieces(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"SHA256SUMS":               "no SHA256SUMS",
-		"SHA256SUMS.sig":           "no SHA256SUMS.sig",
 		"guild.version":            "lists guild.version but it is not staged",
-		"guild-engine-signing.pub": "(CI stages it beside the artifacts)",
+		"guild-engine-signing.pub": "guild-engine-signing.pub",
 	} {
 		_, err := openWith(t, remove(name))
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -537,9 +434,9 @@ func TestManifestRefusesGuildVersionWithoutArchives(t *testing.T) {
 }
 
 // TestOpenVerifiesPinnedMetadata pins the version stamp's
-// integrity: guild.version is pinned in SHA256SUMS (a current
-// engine-sign.sh), so a swapped stamp refuses the boot — the
-// manifest and the update checks only read pinned facts.
+// integrity: guild.version is pinned in SHA256SUMS, so a swapped
+// stamp refuses the boot — the manifest and the update checks only
+// read pinned facts.
 func TestOpenVerifiesPinnedMetadata(t *testing.T) {
 	f := stageSet(t, nil)
 	if err := os.WriteFile(
@@ -590,8 +487,6 @@ func TestInstallerHandlerNeverStampsAnUnsafeBase(t *testing.T) {
 		})
 	}
 }
-
-var _ = http.MethodGet // keep the net/http import if fixture helpers grow
 
 // TestOldRouteHandlerRedirects pins the rename's compat routes
 // (#157): the old URL answers 301 naming the new one, the query

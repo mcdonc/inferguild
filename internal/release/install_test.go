@@ -8,8 +8,6 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,8 +20,8 @@ import (
 // release channel, installing under GUILD_INSTALL_ROOT: no sudo, no
 // useradd, no systemctl — the script's documented test seams. What
 // they pin: the verified install layout (attach-only, #110 — no
-// engine bundle exists to install), the tamper and bad-signature
-// refusals (nothing is installed after a failed verification), the
+// engine bundle exists to install), the tamper refusal (nothing is
+// installed after a failed verification), the
 // ask-first rule, the update path (binary swapped, the member's
 // engine facts kept), and the spawn-era config refusal.
 
@@ -169,7 +167,7 @@ func TestInstallerInstallsTheVerifiedSet(t *testing.T) {
 			out,
 		)
 	}
-	if !strings.Contains(out, "verified: signature + checksums pass") {
+	if !strings.Contains(out, "verified: checksums pass") {
 		t.Errorf("output does not record the verification:\n%s", out)
 	}
 
@@ -528,38 +526,6 @@ func TestInstallerRefusesTamperedArtifact(t *testing.T) {
 	mustNotExist(t, filepath.Join(root, "var/lib/inferguild/engine.json"))
 }
 
-// TestInstallerRefusesBadSignature pins the trust-root check: a
-// signature that is not the guild's refuses the whole set. The
-// server here is a plain file mirror — the standing MITM shape the
-// guildhall's own channel rules out, kept so the refusal is pinned
-// at the installer regardless of what serves the bytes.
-func TestInstallerRefusesBadSignature(t *testing.T) {
-	f := stageSet(t, nil)
-	if err := os.WriteFile(filepath.Join(f.dir, "SHA256SUMS.sig"),
-		bytes.Repeat([]byte("x"), ed25519SignatureSize), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	mux.Handle(
-		"/release/",
-		http.StripPrefix("/release/", http.FileServer(http.Dir(f.dir))),
-	)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-
-	root := t.TempDir()
-	code, out := runInstaller(t, srv.URL, root, "", append([]string{"--yes",
-		"--engine-url", "http://127.0.0.1:8000"},
-		modelFacts("qwen3-32b")...)...)
-	if code == 0 {
-		t.Fatalf("installer accepted a foreign signature:\n%s", out)
-	}
-	if !strings.Contains(out, "does NOT verify") {
-		t.Errorf("output does not name the signature refusal:\n%s", out)
-	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
-}
-
 // TestInstallerAsksFirst pins the plan-and-confirm rule: without
 // --yes and without a terminal the install stops before downloading
 // or writing anything (the Setsid child has no controlling tty).
@@ -600,8 +566,3 @@ func TestInstallerRequiresURL(t *testing.T) {
 		t.Errorf("output does not name the missing URL:\n%s", out)
 	}
 }
-
-// ed25519SignatureSize is the raw signature length the openssl
-// pkeyutl -rawin flow produces — the garbage-sig fixture wants the
-// real shape, wrong bytes.
-const ed25519SignatureSize = 64

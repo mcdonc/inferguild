@@ -300,10 +300,10 @@ holds them. What the signature buys is verification **in place**:
 ### Guild distribution
 
 The guildhall serves the guild binary itself: it is already the trust
-anchor, already has TLS, and already holds the guild key that signs
-catalog manifests — the same key signs release checksums. (GitHub
-Releases becomes a mirror if the software goes public; it is never a
-member dependency.) Attach-only (#110): the release unit is a
+anchor and already has TLS. The served set carries checksums, and the
+hall's own boot check proves them coherent (#168). (GitHub Releases
+becomes a mirror if the software goes public; it is never a member
+dependency.) Attach-only (#110): the release unit is a
 **guild bundle per platform** — linux/amd64, linux/arm64,
 darwin/arm64 — and nothing else. There is no darwin/amd64. Intel
 Macs get no serving mode. The engine matrix agrees: the flake builds
@@ -322,9 +322,9 @@ store. The serving daemon holds only its node identity.
 The installer (`curl -fsSL https://guildhall.example/guild.sh | sh`)
 prints what it will do and asks first, then:
 
-- **Verifies before it touches anything**: the guild tarball, the
-  signed SHA256SUMS, and the guild key's signature over them land
-  and check out before a single file is written. A tampered artifact
+- **Verifies before it touches anything**: the guild tarball and
+  the SHA256SUMS land, and every byte checks out against its
+  checksum, before a single file is written. A tampered artifact
   aborts with nothing installed.
 - **Demands an engine.** `--engine-url` points the daemon at an
   OpenAI-compatible server the member runs (llama-server, vLLM,
@@ -415,8 +415,7 @@ test one.
 - **Go artifacts stay boring.** With the no-cgo rule,
   cross-compiling the daemon and guildhall is plain `GOOS`/`GOARCH`
   from Linux. Phase 0: `go build` in the devenv shell plus a
-  `sha256sum` + guild-key signature script; GoReleaser later, when
-  releases get frequent.
+  checksum index; GoReleaser later, when releases get frequent.
 - **Engines are not built, pinned, or shipped** (#110): the guild
   distributes serving nodes; the member's engine is theirs. (The retired
   plan — a pinned llama.cpp matrix in Nix, per-backend archives,

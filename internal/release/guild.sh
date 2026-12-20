@@ -9,10 +9,10 @@
 #
 #   1. prints what it will do and asks first (from /dev/tty — stdin
 #      is the script itself under `curl | sh`)
-#   2. downloads the guild binary for this platform, the signed
-#      SHA256SUMS and its guild-key signature, and verifies all of
-#      it BEFORE anything is installed; a tampered artifact aborts
-#      with nothing changed
+#   2. downloads the guild binary for this platform and the hall's
+#      checksum index, and verifies the checksums BEFORE anything is
+#      installed; a corrupted or tampered download aborts with
+#      nothing changed
 #   3. installs the binary and the pinned public key, writes the
 #      attach-mode engine config (keeping an existing config's
 #      models), then sets the system service up: Linux gets the
@@ -314,7 +314,7 @@ if [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
 fi
 
 # ---------------------------------------------------------------- deps
-for cmd in tar openssl awk sed grep mktemp id uname; do
+for cmd in tar awk sed grep mktemp id uname; do
 	command -v "$cmd" >/dev/null 2>&1 || die "$cmd is required to install and verify the download"
 done
 if command -v sha256sum >/dev/null 2>&1; then
@@ -374,53 +374,15 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/$PROG.XXXXXXXXXX")
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 
-# verify_sums_sig checks the guild's signature over the sums, and
-# says which failure it hit: a rejected signature is a trust event,
-# a too-old openssl is a tooling gap — the two must not share a
-# message. ed25519_capable probes exactly what verification needs
-# (genpkey ED25519 exists wherever pkeyutl speaks raw ed25519 —
-# LibreSSL 3.4 and up, any OpenSSL 3). Stock macOS ships LibreSSL
-# older than that, so an Apple Silicon install without Homebrew's
-# openssl@3 gets told how to fix it instead of being told the
-# download is the guild's.
-ed25519_capable() { # <openssl-path>
-	"$1" genpkey -algorithm ED25519 >/dev/null 2>&1
-}
-verify_sums_sig() { # <key> <sums> <sig>
-	if openssl pkeyutl -verify -pubin -inkey "$1" -rawin -in "$2" -sigfile "$3" >/dev/null 2>&1; then
-		return 0
-	fi
-	alt=""
-	if [ "$GOOS" = darwin ]; then
-		if [ -x /opt/homebrew/opt/openssl@3/bin/openssl ]; then
-			alt=/opt/homebrew/opt/openssl@3/bin/openssl
-		elif command -v brew >/dev/null 2>&1; then
-			alt="$(brew --prefix openssl@3 2>/dev/null)/bin/openssl"
-			[ -x "$alt" ] || alt=""
-		fi
-		if [ -n "$alt" ] && ed25519_capable "$alt"; then
-			if "$alt" pkeyutl -verify -pubin -inkey "$1" -rawin -in "$2" -sigfile "$3" >/dev/null 2>&1; then
-				return 0
-			fi
-			# A capable openssl looked at the bytes and refused
-			# them: the tamper path.
-			return 1
-		fi
-	fi
-	ed25519_capable openssl ||
-		die "this machine's openssl has no ed25519 support — it cannot verify the guild's signature; on macOS install Homebrew's openssl@3 and re-run: brew install openssl@3"
-	return 1
-}
-
 fetch_to() { # <remote-file> <local-name>
 	fetch "$GUILDHALL/release/$1" "$tmp/$2" || die "cannot download $GUILDHALL/release/$1 — is the guildhall up?"
 	[ -s "$tmp/$2" ] || die "$GUILDHALL/release/$1 came back empty"
 }
 
-# The signed sums are the index: every artifact this hall serves is
-# one of its lines.
+# The sums are the index: every artifact this hall serves is one of
+# its lines. The pub is not a verification input here — it is the
+# catalog trust root the install pins.
 fetch_to SHA256SUMS SHA256SUMS
-fetch_to SHA256SUMS.sig SHA256SUMS.sig
 fetch_to guild-engine-signing.pub guild.pub
 
 sums_line() { # <exact-file-name> — the sums line for one artifact
@@ -440,7 +402,7 @@ if [ -n "$INSTALL_ROOT" ]; then
 fi
 
 info "this will:"
-info "  1. verify the download against the guild's signed SHA256SUMS (openssl, sha256)"
+info "  1. verify the download against the release set's SHA256SUMS (sha256)"
 info "  2. install the guild binary to $BIN"
 info "  3. attach to your engine at $ENGINE_URL — no bundle installed, your engine stays yours"
 info "  4. pin the guild's public key at $ETC_DIR/guild.pub"
@@ -466,20 +428,17 @@ if [ "$ASSUME_YES" != 1 ]; then
 fi
 
 # ---------------------------------------------------------------- verify
-# Everything is checked before anything is touched: the guild's
-# signature over the sums, then each artifact's hash. A tampered
-# artifact aborts here, with the system untouched. Downloads keep
-# their release names so sha256sum -c can check them by name.
+# Everything is checked before anything is touched: each artifact's
+# hash against the sums the hall serves. A tampered artifact aborts
+# here, with the system untouched. Downloads keep their release
+# names so sha256sum -c can check them by name.
 fetch_to "$GUILD_FILE" "$GUILD_FILE"
 
-verify_sums_sig "$tmp/guild.pub" "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.sig" ||
-	die "the guild's signature over SHA256SUMS does NOT verify — the download is not the guild's; refusing (nothing was installed)"
-
 : >"$tmp/verified.sums"
-line=$(sums_line "$GUILD_FILE") || die "$GUILD_FILE is not in the signed SHA256SUMS — refusing"
+line=$(sums_line "$GUILD_FILE") || die "$GUILD_FILE is not in the release set's SHA256SUMS — refusing"
 printf '%s\n' "$line" >>"$tmp/verified.sums"
-# The version stamp is metadata CI pins too when the set was signed
-# by a current engine-sign.sh; older sets may not list it. One is
+# The version stamp is metadata a current staging pins too; older
+# sets may not list it. One is
 # already in $tmp (fetched for the plan) — reuse it rather than
 # refetching, so the displayed version and the verified one are the
 # same bytes.
@@ -488,7 +447,7 @@ if [ -n "$line" ]; then
 	printf '%s\n' "$line" >>"$tmp/verified.sums"
 fi
 (cd "$tmp" && sha256sum -c verified.sums >/dev/null 2>&1) ||
-	die "an artifact's checksum does not match the signed SHA256SUMS — the download is corrupted or tampered; refusing (nothing was installed)"
+	die "an artifact's checksum does not match the release set's SHA256SUMS — the download is corrupted or tampered; refusing (nothing was installed)"
 
 # The pre-existing guild, now that the download is proven — the
 # update story's "old" side. The rename (#157) means an old install
@@ -636,7 +595,7 @@ case $MODELS_BLOCK in
 	;;
 esac
 
-info "verified: signature + checksums pass — installing"
+info "verified: checksums pass — installing"
 
 # ---------------------------------------------------------------- install
 if [ -z "$INSTALL_ROOT" ] && [ "$(id -u)" != 0 ]; then
