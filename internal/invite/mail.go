@@ -18,8 +18,17 @@ import (
 // invitee sees exactly who answered for them. A founder's
 // self-executed invitation has cosigner == sponsor, and the body
 // says that honestly instead of printing the founder twice.
+//
+// recipeURL is the canonical agent recipe the guildhall serves
+// (#148): the mail carries the pointer, never the recipe. After
+// the accept link the body prints the paste-ready agent block —
+// accept, follow the recipe, pause at the member's own step — and
+// the manual install one-liner as the alternative. An empty
+// recipeURL (no release channel yet) omits the block: the manual
+// path in JOINING.md still applies.
 func Mail(
-	guild, invitee, sponsor, cosigner, reason, signupURL string,
+	guild, invitee, sponsor, cosigner, reason, signupURL,
+	recipeURL string,
 	expires time.Time,
 ) (subject, body string) {
 	subject = "your invitation to " + guild
@@ -47,6 +56,25 @@ func Mail(
 			"accept.\n\n",
 	)
 	fmt.Fprintf(&b, "Open this link to accept:\n\n  %s\n\n", signupURL)
+	if recipeURL != "" {
+		base := strings.TrimSuffix(recipeURL, "/beadle-recipe")
+		fmt.Fprintf(
+			&b,
+			"Bring your GPU hours, if you like. Your coding agent "+
+				"can do the whole setup: accept at the link above, then "+
+				"hand it this block.\n\n"+
+				"  Accept the invitation at %s (you must click it "+
+				"yourself).\n"+
+				"  Then follow the agent recipe end to end: %s\n"+
+				"  Stop and show me anything marked awaiting_member.\n"+
+				"  Ask me for the engine URL if the recipe cannot find "+
+				"one.\n\n"+
+				"Prefer to do it by hand? The same steps, typed: "+
+				"curl -fsSL %s/beadle.sh | sh -s -- "+
+				"--engine-url <your engine> --model <id>\n\n",
+			signupURL, recipeURL, base,
+		)
+	}
 	fmt.Fprintf(
 		&b,
 		"The invitation expires %s. The link is yours alone — whoever "+

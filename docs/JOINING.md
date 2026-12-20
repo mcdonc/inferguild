@@ -114,10 +114,14 @@ gets no beadle: the club's engines build for Apple Silicon only.
 - Label the engine so the club knows what it is talking to:
   `--engine-identity "vllm 0.8"`. The name's first word is what the
   club records as the engine family.
-- The four facts per model are the whole intake. The beadle measures
-  the weights where they lie, drafts the catalog entry itself, and
-  sends it to the club. Nobody asks you for a file hash in chat;
-  nobody types your model's numbers by hand.
+- An id offered by `--model` alone serves only a model the club's
+  catalog already carries. A new model needs four facts one way or
+  another: the container your engine loads, the folder that holds
+  it, the quant you are serving, and the context window. The
+  beadle's setup verbs collect them — see the agent recipe below.
+  The beadle measures the weights where they lie, drafts the catalog
+  entry itself, and sends it to the club. Nobody asks you for a
+  file hash in chat; nobody types your model's numbers by hand.
 - Your model goes live when the founder blesses it. The draft sits
   in the founder's queue with every technical field pre-filled; the
   founder adds the tier and the price, signs, and your model
@@ -146,6 +150,72 @@ gets no beadle: the club's engines build for Apple Silicon only.
 - The installer prints a link. You click it, you're already signed in
   from step 2, you press "yes, that's my machine." Now the club knows
   that computer is yours.
+
+### The agent recipe — or, do it by hand
+
+The invite mail carries a paste-ready block for your coding agent:
+accept the invitation, then follow the recipe end to end. The
+recipe lives at one canonical place, `https://<your guildhall>/beadle-recipe`,
+versioned with the beadle it installs — the mail carries the
+pointer, never the recipe, so the steps age with the software.
+
+The recipe in short: fetch the binary, probe, locate, check,
+install with the four facts, write. Each verb prints JSON and
+exits nonzero on failure. A wrong path fails at intake, not days
+later. The install and the verbs that write the state dir
+run under sudo.
+
+1. **Fetch the binary** — no install yet. The setup verbs live in
+   the beadle binary, and the installer demands the facts they
+   discover, so run the verbs from a temp copy first:
+
+       goos=$(uname -s | tr '[:upper:]' '[:lower:]')
+       case $(uname -m) in \
+         x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
+       mkdir -p /tmp/inferguild-setup
+       curl -fsSL https://<your guildhall>/release/beadle-$goos-$goarch.tar.gz \
+         | tar -xz -C /tmp/inferguild-setup
+
+   An Intel Mac stops here: the club serves Apple Silicon and Linux
+   amd64/arm64 only. Nothing was installed.
+2. **Probe** asks the engine what it serves:
+   `/tmp/inferguild-setup/beadle setup probe --engine-url …`. The
+   ids arrive with best-effort weights-path hints.
+3. **Locate** finds the weights on this machine:
+   `/tmp/inferguild-setup/beadle setup locate --id <id>`. It scans
+   the usual roots — the Hugging Face cache, LM Studio, `~/models`,
+   `/opt/models`, `/var/lib/models`. Nothing there? The engine's
+   own launcher says where it loaded from; pass that path with
+   `--path`. The weights must live on the machine that serves
+   them: the config produces the hash lane only, and byte
+   validation is the trust floor. A model whose weights live on
+   another host cannot attach to this machine; move the weights
+   local, or serve that model from the host that holds them.
+4. **Check** reads one directory and names the set:
+   `/tmp/inferguild-setup/beadle setup check --container
+   <gguf|rad|safetensors|exl2|exl3|nvfp4> --path <dir>`. The file
+   names and their byte total come back, or a structured error.
+5. **Install** with the four facts — every model needs them all:
+   `curl -fsSL https://<your guildhall>/beadle.sh | sh -s --
+   --engine-url http://127.0.0.1:8000 --model <id> --container <c>
+   --path <dir> --quant <q> --context <n>`. Idempotent; a re-run
+   is safe, and an existing config's models are kept. The install's
+   last stdout line is one JSON result; its `awaiting_member` field
+   carries the approval link — that one is yours to click. The
+   link is best effort; when the field is null, read the service
+   log (journalctl -u inferguild-beadle on Linux, the state dir's
+   beadle.log on a Mac): the link prints there within seconds of
+   the daemon starting.
+6. **Write** merges the four facts into the config through the
+   same validators the daemon boots with (the verbs now live in
+   `/usr/local/bin`):
+   `inferguild-beadle setup write --id <id> --container <c> --path
+   <dir> --quant <q> --context <n>`. Exit 0 means the daemon will
+   boot this; a new model reaches it at the next restart
+   (systemctl restart inferguild-beadle on Linux). A model the
+   catalog does not carry yet is drafted and sent to the founder
+   automatically — quant and context are what the draft carries,
+   so name both.
 
 ### Either way
 

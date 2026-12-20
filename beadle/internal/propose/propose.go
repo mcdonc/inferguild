@@ -238,6 +238,19 @@ func measureLane(
 	return files, nil
 }
 
+// ContainerFiles names the files one container format's set is made
+// of, as found in dir — the package's set detection, exported for
+// the setup verbs (#148): locate and check run the same detection
+// the proposal lane measures with, so what intake prints is what
+// the lane will hash. Ambiguity refuses here exactly as it refuses
+// in the lane: two gguf files in one directory name no single
+// artifact.
+func ContainerFiles(
+	container, dir string,
+) ([]string, error) {
+	return containerFiles(container, dir)
+}
+
 // containerFiles names the files one container format's set is made
 // of, as found in dir. The formats are the catalog's own (#89):
 // gguf and rad are one container file; safetensors and exl2 are the

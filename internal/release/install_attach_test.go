@@ -1,10 +1,14 @@
 package release
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -588,5 +592,112 @@ func TestInstallerKeepsPerModelURLBlock(t *testing.T) {
 			"installed config = %s, want the kept per-model urls intact",
 			raw,
 		)
+	}
+}
+
+// TestInstallerPrintsAResultJSON pins the machine-readable result
+// (#148): exactly one JSON object on the success path, its paths
+// pointing at what landed, and awaiting_member null in a fixture
+// install (no service runs, so no approval link exists yet). The
+// intake's driver is the joiner's coding agent; the contract is
+// the output, not the prose.
+// runInstallerStd runs the installer and returns stdout separately
+// from the combined output: the result contract (#148) is "stdout
+// carries exactly one JSON object", and a combined capture cannot
+// see the difference between a clean stdout and a polluted one.
+func runInstallerStd(
+	t *testing.T,
+	srvURL, root string,
+	args ...string,
+) (int, string, string) {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "beadle.sh")
+	if err := os.WriteFile(script, installerSrc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", append([]string{script}, args...)...)
+	if srvURL != "" {
+		cmd.Args = append(cmd.Args, srvURL)
+	}
+	cmd.Env = append(os.Environ(), "BEADLE_INSTALL_ROOT="+root)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	var stdout, combined bytes.Buffer
+	cmd.Stdout = io.MultiWriter(&stdout, &combined)
+	cmd.Stderr = &combined
+	err := cmd.Run()
+	code := 0
+	if err != nil {
+		exitErr, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("run installer: %v\n%s", err, combined.String())
+		}
+		code = exitErr.ExitCode()
+	}
+	return code, combined.String(), stdout.String()
+}
+
+func TestInstallerPrintsAResultJSON(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+
+	code, out, stdout := runInstallerStd(t, srv.URL, root, "--yes",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b",
+		"--container", "gguf",
+		"--path", "/var/lib/models/qwen3-32b",
+		"--quant", "q4_k_m",
+		"--context", "32768")
+	if code != 0 {
+		t.Fatalf("exit = %d\n%s", code, out)
+	}
+	// The contract is stdout itself, not a lucky line inside the
+	// combined output: exactly one line, exactly the result object.
+	// (systemctl enable --now prints its symlink line to stdout on
+	// a real first install; every service command's stdout is
+	// redirected into the narration to keep this true.)
+	stdout = strings.TrimSpace(stdout)
+	if strings.Count(stdout, "\n") != 0 {
+		t.Fatalf("stdout carries %d lines, want exactly the one JSON "+
+			"object:\n%q", strings.Count(stdout, "\n")+1, stdout)
+	}
+	if !strings.HasPrefix(stdout, `{"installed":`) {
+		t.Fatalf("stdout is not the result JSON:\n%q", stdout)
+	}
+	line := stdout
+	var res struct {
+		Installed      bool    `json:"installed"`
+		Version        string  `json:"version"`
+		Beadle         string  `json:"beadle"`
+		EngineJSON     string  `json:"engine_json"`
+		StateDir       string  `json:"state_dir"`
+		Guildhall      string  `json:"guildhall"`
+		NodeURL        string  `json:"node_url"`
+		AwaitingMember *string `json:"awaiting_member"`
+	}
+	if err := json.Unmarshal([]byte(line), &res); err != nil {
+		t.Fatalf("result JSON does not parse: %v\n%s", err, line)
+	}
+	if !res.Installed || res.EngineJSON == "" || res.StateDir == "" {
+		t.Fatalf("result: %+v", res)
+	}
+	if res.Beadle != filepath.Join(root, "usr/local/bin/inferguild-beadle") {
+		t.Errorf("beadle path: %q", res.Beadle)
+	}
+	if res.EngineJSON != filepath.Join(
+		root, "var/lib/inferguild/engine.json",
+	) {
+		t.Errorf("engine_json path: %q", res.EngineJSON)
+	}
+	if res.NodeURL == "" || res.Guildhall != srv.URL {
+		t.Errorf("urls: %+v", res)
+	}
+	if res.AwaitingMember != nil {
+		t.Errorf("a root-only install carries no link: %v",
+			*res.AwaitingMember)
 	}
 }

@@ -98,6 +98,7 @@ type Config struct {
 type Channel struct {
 	artifacts map[string]artifact // the served whitelist
 	manifest  []byte
+	version   string // the served beadle's stamped version
 }
 
 // artifact is one servable file: a whitelist entry pinned by
@@ -140,7 +141,11 @@ func Open(cfg Config) (*Channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Channel{artifacts: arts, manifest: man}, nil
+	ver, err := readBeadleVersion(cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	return &Channel{artifacts: arts, manifest: man, version: ver}, nil
 }
 
 // indexArtifacts builds the served whitelist: the trust trio, every

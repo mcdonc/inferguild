@@ -572,6 +572,10 @@ func mountReleaseChannel(
 	}
 	mux.Handle("/release/{file}", rel.Handler())
 	mux.Handle("/beadle.sh", rel.InstallerHandler(origin))
+	// The agent recipe (#148): the canonical intake walkthrough,
+	// versioned with the beadle this channel serves — the invite
+	// mail carries the pointer, never the recipe.
+	mux.Handle("/beadle-recipe", rel.RecipeHandler())
 }
 
 // mountAccountSurface registers #55's routes on the guildhall's
