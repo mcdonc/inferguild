@@ -9,7 +9,9 @@
 package web
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"html/template"
 	"net/http"
 	"strings"
@@ -19,7 +21,8 @@ import (
 var files embed.FS
 
 // funcs is the pages' shared template vocabulary: join renders a
-// string slice the way the ledger pages always have.
+// string slice — the node row's model list — as one comma-separated
+// string.
 var funcs = template.FuncMap{"join": strings.Join}
 
 // base is the parsed layout: doctype, head with the stylesheet
@@ -57,17 +60,25 @@ func (p Page) Execute(w http.ResponseWriter, status int, data any) {
 }
 
 // StylesheetHandler serves the embedded stylesheet: text/css with
-// a day of caching. The bytes are compiled in, so only a new
-// binary can change them — the URL stays, and a redeploy ages any
-// cached copy out within a day.
+// a content ETag and no-cache — every view revalidates (a tiny
+// conditional request), so a redeploy that changed the CSS is
+// picked up on the next page view instead of after a max-age
+// window.
 func StylesheetHandler() http.Handler {
 	b, err := files.ReadFile("style.css")
 	if err != nil {
 		panic("web: embedded style.css is missing: " + err.Error())
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	sum := sha256.Sum256(b)
+	etag := "\"" + hex.EncodeToString(sum[:])[:16] + "\""
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		w.Header().Set("Cache-Control", "max-age=86400")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("ETag", etag)
+		if req.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 		_, _ = w.Write(b)
 	})
 }

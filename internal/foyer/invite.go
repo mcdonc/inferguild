@@ -58,7 +58,7 @@ func (s *Surface) InvitePageHandler() http.Handler {
 		switch v, err := s.InviteLookup(code); {
 		case err == nil:
 			invitePage.Execute(w, http.StatusOK, inviteData{
-				Base:     pageBase(req.URL.Path),
+				Base:     s.Prefix,
 				Name:     s.Name,
 				Sponsor:  v.Sponsor,
 				Cosigner: v.Cosigner,

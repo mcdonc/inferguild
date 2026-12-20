@@ -83,6 +83,14 @@ type Surface struct {
 	Origin    string
 	Name      string
 	Installer bool
+	// Prefix is the mount prefix the guildhall derived from the
+	// link base's path (mountFoyerSurface stamps it before
+	// mounting): the pages carry it on the stylesheet href and the
+	// form action, so a prefix-keeping proxy needs no rewrite rule
+	// and a prefix that happens to contain "/link/" or "/invite/"
+	// still yields the right paths. Empty (the zero value, and the
+	// direct-construction tests) means the host-root shape.
+	Prefix string
 	// InviteLookup resolves a minted invite code to its
 	// attestation (#117) — the confirm page's seam, the ledger's
 	// word behind it. Nil means the route is not mounted: a
@@ -109,7 +117,7 @@ func (s *Surface) FrontHandler() http.Handler {
 			return
 		}
 		frontPage.Execute(w, http.StatusOK, frontData{
-			Base:       pageBase(req.URL.Path),
+			Base:       s.Prefix,
 			Name:       s.Name,
 			Origin:     s.stampedOrigin(),
 			Installer:  s.Installer,
@@ -157,10 +165,10 @@ func (s *Surface) LinkPageHandler() http.Handler {
 		switch err := s.Hub.LinkCheck(code); {
 		case err == nil:
 			linkPage.Execute(w, http.StatusOK, linkData{
-				Base:   pageBase(req.URL.Path),
+				Base:   s.Prefix,
 				Name:   s.Name,
 				Code:   code,
-				Action: linkAction(req.URL.Path, code),
+				Action: s.approveAction(code),
 			})
 		case errors.Is(err, hub.ErrLinkExpired):
 			s.serveRefusal(w, req, http.StatusGone, expiredText)
@@ -190,10 +198,10 @@ func (s *Surface) ApproveHandler() http.Handler {
 		member := req.PostFormValue("member")
 		if member == "" {
 			linkPage.Execute(w, http.StatusBadRequest, linkData{
-				Base:   pageBase(req.URL.Path),
+				Base:   s.Prefix,
 				Name:   s.Name,
 				Code:   code,
-				Action: linkAction(req.URL.Path, code),
+				Action: s.approveAction(code),
 				Note: "type your member name — the approval binds the " +
 					"machine to it",
 			})
@@ -202,7 +210,7 @@ func (s *Surface) ApproveHandler() http.Handler {
 		switch err := s.Hub.ApproveLink(code, member); {
 		case err == nil:
 			grantedPage.Execute(w, http.StatusOK, grantedData{
-				Base:   pageBase(req.URL.Path),
+				Base:   s.Prefix,
 				Name:   s.Name,
 				Member: member,
 			})
@@ -236,36 +244,6 @@ func onlyGet(w http.ResponseWriter, req *http.Request) bool {
 	w.Header().Set("Allow", "GET, HEAD")
 	http.Error(w, "GET only", http.StatusMethodNotAllowed)
 	return false
-}
-
-// linkAction rebuilds the confirm form's POST target from the path
-// the request actually arrived on: the page mounts at the host root
-// and under a proxy prefix, and the action must carry whichever
-// prefix this render used, or the browser's POST misses the
-// guildhall through a prefix-keeping proxy. Both callers gate the
-// code through hub.ValidLinkCode first, so code carries no slash
-// and the LastIndex boundary is the minted code's own.
-func linkAction(reqPath, code string) string {
-	base := ""
-	if i := strings.LastIndex(reqPath, "/link/"); i > 0 {
-		base = reqPath[:i]
-	}
-	return base + "/link/" + url.PathEscape(code) + "/approve"
-}
-
-// pageBase derives the mount prefix the layout needs ("" at the
-// host root, "/guildhall" style under a proxy prefix) from the
-// path this render arrived on — the same derivation linkAction
-// makes for the form action. The route tails are the pages' own:
-// /link/… and /invite/… carry the code, and the front door is the
-// bare path.
-func pageBase(reqPath string) string {
-	for _, tail := range []string{"/link/", "/invite/"} {
-		if i := strings.Index(reqPath, tail); i >= 0 {
-			return reqPath[:i]
-		}
-	}
-	return strings.TrimSuffix(reqPath, "/")
 }
 
 // pulse answers the front door's live table: one row per served
@@ -318,6 +296,17 @@ func hot(
 		}
 	}
 	return nodesHot, queue
+}
+
+// approveAction builds the confirm form's POST target: the mount
+// prefix the surface was stamped with, then the approve route. The
+// prefix comes from the guildhall's own derivation (mount prefix
+// == page prefix), not from the request path — a link base whose
+// path itself contains "/link/" must not confuse the two. ValidLinkCode
+// gates the code before every caller, so it carries no slash and
+// needs no escaping beyond the path-escape for safety.
+func (s *Surface) approveAction(code string) string {
+	return s.Prefix + "/link/" + url.PathEscape(code) + "/approve"
 }
 
 // stampedOrigin is the origin the one-liner may carry: the link
@@ -374,7 +363,7 @@ func (s *Surface) serveRefusal(
 	why string,
 ) {
 	refusedPage.Execute(w, status, refusedData{
-		Base: pageBase(req.URL.Path),
+		Base: s.Prefix,
 		Name: s.Name,
 		Why:  why,
 	})

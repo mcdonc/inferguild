@@ -54,6 +54,11 @@ func mountFoyerSurface(
 	f *foyer.Surface,
 	prefix string,
 ) {
+	// The pages carry the mount prefix on the stylesheet href and
+	// the form action (#142) — the guildhall's own derivation, not
+	// a sniff of the request path, so a link base whose path
+	// contains "/link/" or "/invite/" still yields right paths.
+	f.Prefix = prefix
 	mux.Handle("GET /{$}", f.FrontHandler())
 	mux.Handle("GET /link/{code}", f.LinkPageHandler())
 	mux.Handle("POST /link/{code}/approve", f.ApproveHandler())
