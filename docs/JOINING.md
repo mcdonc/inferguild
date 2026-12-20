@@ -89,8 +89,8 @@ When that mailbox dies, re-point it:
 guild address set you@newplace.example
 ```
 
-The change lands in your tab's ledger record. The club's mail uses
-the newest word on file. Nobody confirms the change. Nothing else
+The change lands in your tab's ledger record. The club's mail will
+use the newest word on file. Nobody confirms the change. Nothing else
 moves: your key, your machines, and your tokens stand.
 
 You run a tab, like at a bar: you start at zero, using the club takes
