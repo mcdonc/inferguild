@@ -5,7 +5,7 @@
 // doorbell costs a delayed blessing, not a lost one. The transport
 // is the hall's mail (internal/mail, #117's invites ride it too);
 // the three flags below are shared hall config, not this feature's
-// alone (#122, #126, #127 follow).
+// alone (#122 and #126 follow; #127's invite delivery is live).
 package main
 
 import (

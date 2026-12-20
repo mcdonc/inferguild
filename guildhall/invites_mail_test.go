@@ -52,13 +52,12 @@ func TestInviteMailLane(t *testing.T) {
 	if msg.from != "<hall@g.example>" || msg.to != "<cy@example.com>" {
 		t.Fatalf("envelope = %q → %q", msg.from, msg.to)
 	}
-	expiry := ""
-	ts, perr := time.Parse(time.RFC3339Nano, att.Expires)
-	if perr != nil {
+	ts, err := time.Parse(time.RFC3339Nano, att.Expires)
+	if err != nil {
 		t.Fatalf("the mint reply's expiry %q does not parse: %v",
-			att.Expires, perr)
+			att.Expires, err)
 	}
-	expiry = ts.UTC().Format("2 January 2006")
+	expiry := ts.UTC().Format("2 January 2006")
 	for _, want := range []string{
 		"Subject: your invitation to Longhall",
 		"To: cy@example.com",

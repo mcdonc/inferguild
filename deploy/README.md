@@ -159,7 +159,7 @@ Three flags govern the mail, all empty by default:
 - `-smtp-addr HOST:PORT`: the relay. Empty falls back to
   `127.0.0.1:25`, the loopback MTA on the hall's own host. The
   invite mail (#117) sends over this relay when `-smtp-from`
-  names its sender; without that sender, mints fall back to
+  names its sender. Without that sender, mints fall back to
   hand-delivery. The founder's notices do not need it. The
   absence doorbell (#122) and the verdict mail (#126) will send
   over the same relay once they land.
