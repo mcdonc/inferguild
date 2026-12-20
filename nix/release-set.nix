@@ -115,8 +115,8 @@ runCommand "inferguild-release-set-${version}"
             pack=$TMPDIR/pack-${p.goos}-${p.goarch}
             mkdir -p "$pack"
             # install, not cp: a set two machines rebuild from one
-            # lock must hash identically, so no wall-clock mtime or
-            # build-user ownership rides along.
+            # lock must hash identically, so the tarball carries no
+            # wall-clock mtime and no build-user ownership.
             install -m 0755 ${(guildFor p)}/bin/guild "$pack/guild"
             tar czf "$out/guild-${p.goos}-${p.goarch}.tar.gz" \
               --owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name \
