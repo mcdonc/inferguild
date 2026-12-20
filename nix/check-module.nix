@@ -223,9 +223,9 @@ assert lib.hasInfix "must live under /var/lib" (lib.head badBareTree).message;
 assert lib.length (badAssertionsOf { services.guildhall.dataDir = "/var/lib/a/b"; }) == 0;
 
 # The backup dir: an override outside dataDir but under /var/lib
-# becomes a second StateDirectory name, space-joined in the rendered
-# unit; one outside /var/lib fails the eval with the location
-# assertion.
+# becomes a second StateDirectory name (NixOS renders the list attr
+# as repeated StateDirectory lines, which systemd accumulates); one
+# outside /var/lib fails the eval with the location assertion.
 assert backupSvc.serviceConfig.StateDirectory == [
   "guildhall"
   "guildhall-backups"
@@ -237,6 +237,9 @@ assert lib.elem "StateDirectory=guildhall-backups" backupUnitLines;
 assert lib.length (badAssertionsOf { services.guildhall.backup.dir = "/var/lib/guildhall-backups"; }) == 0;
 assert lib.length badSrvBackup == 1;
 assert lib.hasInfix "inside dataDir or under /var/lib" (lib.head badSrvBackup).message;
+# The bare /var/lib tree as backup.dir: the location assertion fires
+# alone (the charset guard stays silent on the empty name).
+assert lib.length (badAssertionsOf { services.guildhall.backup.dir = "/var/lib/"; }) == 1;
 
 # The rendered unit file: the store seeding runs as root (exactly one
 # "+" prefix — NixOS's preStart attr renders WITHOUT one, so the

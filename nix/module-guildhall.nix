@@ -420,7 +420,7 @@ in
       }
       {
         assertion = lib.hasPrefix "/var/lib/" (toString cfg.dataDir) && stateName != "";
-        message = ''services.guildhall: dataDir must live under /var/lib — the unit creates it with systemd's StateDirectory, and that option only reaches inside /var/lib (#124).'';
+        message = ''services.guildhall: dataDir must live under /var/lib and name a directory inside it — the unit creates it with systemd's StateDirectory, and that option only reaches inside /var/lib (#124).'';
       }
       {
         assertion = lib.hasPrefix "/var/lib/" (toString cfg.dataDir) && stateName != "" -> lib.all
@@ -433,7 +433,7 @@ in
         message = ''services.guildhall: backup.dir must live inside dataDir or under /var/lib — ProtectSystem=strict leaves everything else read-only, and the only dirs the unit can make writable are the ones systemd's StateDirectory creates before the mount namespace builds (#124).'';
       }
       {
-        assertion = cfg.backup.enable -> backupInsideState || !lib.hasPrefix "/var/lib/" backupDir || lib.all
+        assertion = cfg.backup.enable -> backupInsideState || !lib.hasPrefix "/var/lib/" backupDir || backupName == "" || lib.all
           (s: s != "" && s != "." && s != ".." && builtins.match "[a-zA-Z0-9._-]+" s != null)
           (lib.splitString "/" backupName);
         message = ''services.guildhall: a backup.dir under /var/lib but outside dataDir may use only letters, digits, '.', '-' and '_' in each '/'-separated segment, with no empty, '.', or '..' segments — systemd parses StateDirectory as a whitespace-separated list (a space silently becomes two directories) and silently drops names it cannot normalize.'';
