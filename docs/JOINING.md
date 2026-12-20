@@ -56,6 +56,9 @@ curl -fsSL https://guildhall.example/beadle.sh | sh -s -- \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b
 ```
 
+The one-liner runs on Linux and on Apple Silicon Macs. An Intel Mac
+gets no beadle: the club's engines build for Apple Silicon only.
+
 - Your engine stays yours. The beadle never starts, stops, restarts,
   or updates it. It probes health, runs one speed test through the
   engine, meters the club's jobs, and honors `beadle pause`.

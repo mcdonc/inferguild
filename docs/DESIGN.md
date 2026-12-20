@@ -285,8 +285,10 @@ anchor, already has TLS, and already holds the guild key that signs
 catalog manifests — the same key signs release checksums. (GitHub
 Releases becomes a mirror if the software goes public; it is never a
 member dependency.) Attach-only (#110): the release unit is a
-**beadle per platform** — linux/amd64, linux/arm64, darwin/amd64,
-darwin/arm64 — and nothing else. There is no engine bundle to
+**beadle per platform** — linux/amd64, linux/arm64, darwin/arm64 —
+and nothing else. There is no darwin/amd64: Intel Macs get no
+beadle, the same shape the engine matrix excludes (the flake builds
+for aarch64-darwin only). There is no engine bundle to
 choose, download, or trust: the beadle meters an engine the member
 runs.
 
@@ -307,13 +309,14 @@ prints what it will do and asks first, then:
   too-slow cards, aisathome-style). Measured reality also feeds the
   capacity ad.
 - Installs as root, into a system service. On Linux the script
-  creates a dedicated system user and a system unit, then runs
-  `systemctl enable --now`. Phase 0 ships this Linux path only.
-  Phase 1 adds the macOS path: a system LaunchDaemon under
-  `/Library/LaunchDaemons` with the same install-time elevation and
-  unprivileged runtime. Root is needed once,
+  creates a dedicated system user and a systemd unit, then runs
+  `systemctl enable --now`. On macOS (#107) it creates the same
+  dedicated user through dscl and stages a LaunchDaemon under
+  `/Library/LaunchDaemons`, loaded with `launchctl bootstrap
+  system`; the state dir is
+  `/Library/Application Support/inferguild`. Root is needed once,
   at install; the running beadle never has it. Serving starts at
-  boot with nobody logged in. The unit's sandboxing
+  boot with nobody logged in. The Linux unit's sandboxing
   (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges`,
   read-only except the state directory) makes the RAM-only privacy
   claims kernel-enforced facts.

@@ -42,7 +42,7 @@ go build -ldflags "-X main.version=$version" -o "$tmp/beadle" ./beadle
 echo "release-lane: staging the release set (beadle per platform)" >&2
 rel="$tmp/release"
 mkdir -p "$rel"
-for platform in linux/amd64 linux/arm64; do
+for platform in linux/amd64 linux/arm64 darwin/arm64; do
   goos=${platform%/*}
   goarch=${platform#*/}
   pack="$tmp/pack-$goos-$goarch"
@@ -89,7 +89,7 @@ echo "release-lane: the manifest advertises the staged beadle set" >&2
 curl -fsSL "http://$addr/release/manifest.json" | jq -e \
   --arg v "$version" \
   '.beadle.version == $v
-   and (.beadle.platforms | map(.os + "/" + .arch) | sort) == ["linux/amd64", "linux/arm64"]
+   and (.beadle.platforms | map(.os + "/" + .arch) | sort) == ["darwin/arm64", "linux/amd64", "linux/arm64"]
    and .engines == null' \
   > /dev/null || fail "manifest does not advertise the staged set"
 
