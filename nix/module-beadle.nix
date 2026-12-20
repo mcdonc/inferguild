@@ -348,6 +348,10 @@ in
         assertion = lib.hasPrefix "/var/lib/" (toString cfg.stateDir) && stateName != "";
         message = ''services.beadle: stateDir must live under /var/lib — the unit creates it with systemd's StateDirectory, and that option only reaches inside /var/lib.'';
       }
+      {
+        assertion = builtins.match "[a-zA-Z0-9._/-]+" stateName != null && !lib.hasInfix ".." stateName;
+        message = ''services.beadle: the stateDir's path under /var/lib may use only letters, digits, '.', '-', '_' and '/', with no '..' component — systemd parses StateDirectory as a whitespace-separated list (a space silently becomes two directories) and refuses parent references.'';
+      }
     ];
 
     users.users.${cfg.user} = {

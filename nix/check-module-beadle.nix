@@ -133,6 +133,29 @@ let
     (a: !a.assertion && lib.hasPrefix "services.beadle:" a.message)
     evalBad.config.assertions;
 
+  # The stateDir guard: a name systemd cannot take must fail the eval,
+  # not the first boot. A space silently becomes two directories
+  # (StateDirectory parses as a whitespace-separated list) and '..'
+  # escapes the tree — both slipped past the original #113 assertion.
+  evalBadStateDir = nixpkgs.lib.nixosSystem {
+    inherit system;
+    modules = [
+      self.nixosModules.beadle
+      {
+        services.beadle = {
+          enable = true;
+          guildhallUrl = "https://guild.example.com";
+          catalogKeyFile = "/etc/inferguild/guild.pub";
+          engineUrl = "http://127.0.0.1:8000";
+          stateDir = "/var/lib/my beadle";
+        };
+      }
+    ];
+  };
+  badStateAssertions = lib.filter
+    (a: !a.assertion && lib.hasPrefix "services.beadle:" a.message)
+    evalBadStateDir.config.assertions;
+
   # The rendered unit file — the text systemd actually reads, not
   # just the serviceConfig attrs (the preStart prefix and the
   # ExecStart line continuation render here, and only here).
@@ -179,8 +202,7 @@ assert svc.serviceConfig.ProtectHome or false == true;
 assert svc.serviceConfig.CapabilityBoundingSet == [ "" ];
 assert !(svc.serviceConfig ? ReadWritePaths);
 assert svc.serviceConfig.StateDirectory == "inferguild";
-assert svc.serviceConfig.StateDirectoryMode == "0750";
-assert !(svc.serviceConfig.PrivateDevices or false);
+assert svc.serviceConfig.StateDirectoryMode == "0750";assert !(svc.serviceConfig.PrivateDevices or false);
 assert svc.serviceConfig.Restart == "always";
 assert svc.serviceConfig.RestartSec == 5;
 assert svc.serviceConfig.UMask == "0077";
@@ -219,6 +241,11 @@ assert lib.all
     "there is nothing to hash otherwise"
   ];
 
+# The stateDir guard fires on a name systemd cannot take, and on
+# nothing else — one failing assertion, the charset one.
+assert lib.length badStateAssertions == 1;
+assert lib.hasInfix "no '..' component" (lib.head badStateAssertions).message;
+
 # The rendered unit file: systemd owns the state dir (the
 # StateDirectory lines render; no ExecStartPre — the seeding is not
 # an exec step anymore, #113), and the ExecStart's backslash-newline
@@ -227,6 +254,9 @@ assert lib.all
 assert !lib.hasInfix "ExecStartPre" unitText;
 assert lib.hasInfix "StateDirectory=inferguild" unitText;
 assert lib.hasInfix "StateDirectoryMode=0750" unitText;
+assert !lib.hasInfix "ReadWritePaths" unitText;
+assert lib.hasInfix "User=inferguild-beadle" unitText;
+assert lib.hasInfix "Group=inferguild-beadle" unitText;
 assert lib.length execLines == 1;
 assert lib.hasSuffix "/bin/beadle \\" execLine;
 assert lib.hasInfix " -guildhall wss://guild.example.com/node \\" firstArg;
