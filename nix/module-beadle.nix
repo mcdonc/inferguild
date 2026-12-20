@@ -14,8 +14,10 @@
 #     catalogKeyFile = "/etc/inferguild/guild.pub";
 #     engineUrl = "http://127.0.0.1:8000";
 #     models = [
-#       { id = "qwen3-8b-q4"; }
-#       { id = "llama-3.3-70b"; url = "http://127.0.0.1:8001"; }
+#       { id = "qwen3-8b-q4"; container = "gguf"; path = /srv/models/qwen3-8b-q4;
+#         quant = "q4_k_m"; context = 32768; }
+#       { id = "llama-3.3-70b"; url = "http://127.0.0.1:8001";
+#         container = "safetensors"; path = /srv/models/llama-3.3-70b; }
 #     ];
 #   };
 #
@@ -23,10 +25,11 @@
 # into a store file — nothing under /etc to hand-edit. Attach-only
 # (#110): the beadle meters an engine the member runs; the module
 # never spawns one, so there is no engine derivation in this module
-# and no backend to choose. A model that names a container (#89)
-# points at the directory the container lies in — hashed in place
-# for the hash rung; keep such directories outside /home (the unit
-# hides it).
+# and no backend to choose. Every model names the container (#89)
+# and the directory it lies in — hashed in place for the hash rung;
+# keep such directories outside /home (the unit hides it). An id
+# alone is refused at the eval (#147): the declared rung is not
+# produced at launch.
 #
 # Identity works both ways (#20). The default is the linking device
 # flow: the beadle dials unlinked, prints the approval link into the
@@ -120,17 +123,19 @@ let
   # the file the installer would have written to
   # $STATE_DIR/engine.json, only now a store path the unit reads.
   # Attach mode is the shape (#110): the engine's URL, the identity
-  # label, and the model map — ids with their own url or the shared
-  # one, and the optional container declaration (#89).
+  # label, and the model map — every model with its container
+  # declaration (#89, mandatory since #147) and the serving facts
+  # it claims (#147, optional: an absent word claims nothing, and
+  # the entry's word governs).
   engineConfig = pkgs.writeText "beadle-engine.json" (builtins.toJSON ({
     identity = cfg.engineIdentity;
     parallel = cfg.parallel;
     models = map
       (m:
-        { inherit (m) id; }
+        { inherit (m) id container; path = toString m.path; }
           // (if m.url != null then { inherit (m) url; } else { })
-          // (if m.container != null then { inherit (m) container; } else { })
-          // (if m.path != null then { inherit (m) path; } else { }))
+          // (if m.quant != null then { inherit (m) quant; } else { })
+          // (if m.context != null then { inherit (m) context; } else { }))
       cfg.models;
   } // (if cfg.engineUrl != null then { url = cfg.engineUrl; } else { })));
 in
@@ -278,14 +283,17 @@ in
             '';
           };
           container = lib.mkOption {
-            type = lib.types.nullOr lib.types.str;
+            type = lib.types.nullOr lib.types.nonEmptyStr;
             default = null;
             description = ''
               The catalog container format the engine loads — gguf,
-              rad, or safetensors (#89). Declaring one raises the
-              model's assurance rung: the beadle hashes the signed
-              set in place, and the ad claims hash-verified instead
-              of declared. Empty keeps the declared rung.
+              rad, safetensors, exl2, exl3, or nvfp4 (#89). The
+              beadle hashes the signed set in place, and the ad
+              claims hash-verified with the set's manifest digest.
+              Mandatory since #147: byte validation is the trust
+              floor, and an id attached by name alone is a config
+              the daemon refuses at boot. The module's assertion
+              refuses the half declaration at the eval.
             '';
           };
           path = lib.mkOption {
@@ -293,10 +301,32 @@ in
             default = null;
             description = ''
               The directory the declared container lies in (an HF
-              snapshot directory, say) — required when container is
-              set, meaningless without it. Keep it outside /home:
-              the unit hides that tree. Readable is enough — nothing
-              here is ever written.
+              snapshot directory, say) — required, beside the
+              container. Keep it outside /home: the unit hides that
+              tree. Readable is enough — nothing here is ever
+              written.
+            '';
+          };
+          quant = lib.mkOption {
+            type = lib.types.nullOr lib.types.nonEmptyStr;
+            default = null;
+            description = ''
+              The quantization the member claims this id serves
+              (#147). The word check compares it against the signed
+              entry's and refuses a contradiction; an absent word
+              claims nothing, and the entry's governs alone.
+            '';
+          };
+          context = lib.mkOption {
+            type = lib.types.nullOr lib.types.ints.positive;
+            default = null;
+            description = ''
+              The context window the member claims this id serves
+              (#147). Exact match against the signed entry, at every
+              rung: the entry's number is the routing contract, so a
+              smaller window is a refusal, not a stricter fact.
+              Zero claims nothing — omit the field (null) rather
+              than naming 0.
             '';
           };
         };
@@ -337,8 +367,8 @@ in
         message = ''services.beadle: a model naming a container needs the directory it lies in — there is nothing to hash otherwise (#89).'';
       }
       {
-        assertion = lib.all (m: m.path != null -> m.container != null) cfg.models;
-        message = ''services.beadle: a model naming a path needs the container it declares — a bare path hashes nothing, and the beadle refuses the half declaration at boot (#89).'';
+        assertion = lib.all (m: m.container != null && m.path != null) cfg.models;
+        message = ''services.beadle: every model names the container it loads and the directory it lies in — byte validation is the trust floor (#147), and an id alone is a config the daemon refuses at boot.'';
       }
       {
         assertion = allModelsUnique;

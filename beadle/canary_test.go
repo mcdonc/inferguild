@@ -79,7 +79,8 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	}
 	engineCfg := fmt.Sprintf(
 		`{"identity":%q,"url":"http://127.0.0.1:8099","parallel":2,`+
-			`"models":[{"id":%q}]}`,
+			`"models":[{"id":%q,"container":"gguf","path":"/srv/models",`+
+			`"quant":"q4_0","context":8192}]}`,
 		canaryIdentity,
 		canaryModel,
 	)

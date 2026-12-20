@@ -39,6 +39,20 @@ type engineConf struct {
 	Models   []json.RawMessage `json:"models"`
 }
 
+// modelFacts is one model's full intake (#147) as installer flags:
+// every fresh-install test attaches its model through this, so the
+// suite speaks the shape the daemon boots and a bare --model in a
+// test names exactly the refusal being pinned.
+func modelFacts(id string) []string {
+	return []string{
+		"--model", id,
+		"--container", "gguf",
+		"--path", "/srv/models/" + id,
+		"--quant", "q4_k_m",
+		"--context", "32768",
+	}
+}
+
 // runInstaller executes the embedded script with the documented
 // seams: install root, optional PATH shims, extra args. Setsid keeps
 // the child off the test's controlling terminal, so the ask-first
@@ -136,9 +150,9 @@ func TestInstallerInstallsTheVerifiedSet(t *testing.T) {
 	srv := serve(t, ch)
 	root := t.TempDir()
 
-	code, out := runInstaller(t, srv.URL, root, "", "--yes",
-		"--engine-url", "http://127.0.0.1:8000/",
-		"--model", "qwen3-32b")
+	code, out := runInstaller(t, srv.URL, root, "", append([]string{"--yes",
+		"--engine-url", "http://127.0.0.1:8000/"},
+		modelFacts("qwen3-32b")...)...)
 	if code != 0 {
 		t.Fatalf("exit = %d\n%s", code, out)
 	}
@@ -306,7 +320,8 @@ func TestInstallerAttachKeepsExistingModels(t *testing.T) {
   "url": "http://127.0.0.1:8000",
   "parallel": 4,
   "models": [
-    {"id": "qwen3-32b"}
+    {"id": "qwen3-32b", "container": "gguf",
+     "path": "/srv/models/qwen3-32b"}
   ]
 }
 `
@@ -499,9 +514,9 @@ func TestInstallerRefusesTamperedArtifact(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	code, out := runInstaller(t, srv.URL, root, "", "--yes",
-		"--engine-url", "http://127.0.0.1:8000",
-		"--model", "qwen3-32b")
+	code, out := runInstaller(t, srv.URL, root, "", append([]string{"--yes",
+		"--engine-url", "http://127.0.0.1:8000"},
+		modelFacts("qwen3-32b")...)...)
 	if code == 0 {
 		t.Fatalf("installer accepted a tampered artifact:\n%s", out)
 	}
@@ -532,9 +547,9 @@ func TestInstallerRefusesBadSignature(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	root := t.TempDir()
-	code, out := runInstaller(t, srv.URL, root, "", "--yes",
-		"--engine-url", "http://127.0.0.1:8000",
-		"--model", "qwen3-32b")
+	code, out := runInstaller(t, srv.URL, root, "", append([]string{"--yes",
+		"--engine-url", "http://127.0.0.1:8000"},
+		modelFacts("qwen3-32b")...)...)
 	if code == 0 {
 		t.Fatalf("installer accepted a foreign signature:\n%s", out)
 	}
@@ -557,8 +572,8 @@ func TestInstallerAsksFirst(t *testing.T) {
 	root := t.TempDir()
 
 	code, out := runInstaller(t, srv.URL, root, "",
-		"--engine-url", "http://127.0.0.1:8000",
-		"--model", "qwen3-32b")
+		append([]string{"--engine-url", "http://127.0.0.1:8000"},
+			modelFacts("qwen3-32b")...)...)
 	if code == 0 {
 		t.Fatalf("installer proceeded without a confirmation:\n%s", out)
 	}

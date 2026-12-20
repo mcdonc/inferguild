@@ -233,11 +233,19 @@ holds them. What the signature buys is verification **in place**:
   hash-verified with the set's manifest digest. Cost is trivial:
   hashing tens of GB takes a minute, once per container, cached —
   never per request.
-- **Declared is the honest floor.** A member who names no container
-  advertises at the declared rung (#84): the catalog lists the id,
-  the member stands behind what their engine loaded, and routing
-  policy decides where such a model may serve. The ladder exists
-  precisely so this shape can exist honestly.
+- **The word check polices what the bytes cannot (#147).** The
+  founder blesses an entry with serving facts, and the beadle
+  holds the signed entry: a config whose quant or context
+  contradicts the entry refuses the model, the journal naming both
+  words. Context is exact match at every rung — the bytes pin the
+  weights, not the window the engine serves them through, and the
+  entry's number is the routing contract the relay's token bands
+  derive from. Quant is checked only where bytes cannot arbitrate
+  (the declared rung, kept in the protocol for future shapes):
+  verified weights serve against a stale entry quant word, and the
+  entry is the founder's to correct. An id attached by name alone
+  is refused at config load — the declared rung is not produced at
+  launch.
 - **Attestation before routing (#44):** capacity ads carry the
   digest of the exact hashed set; the guildhall recomputes the
   digest from the signed entry and routes only when they match —
@@ -302,7 +310,10 @@ prints what it will do and asks first, then:
   OpenAI-compatible server the member runs (llama-server, vLLM,
   Radiance, Ollama, oMLX, llama-swap). Attach-only (#110): there is
   nothing to install without it, by design — the engine is the
-  member's.
+  member's. Each `--model` carries its full intake (#147): the
+  container and its directory, plus the quant and context the
+  member claims. A model with no container is refused at install,
+  because the daemon refuses it at boot.
 - **Gates on a self-benchmark, not the nameplate**: a 50-token
   measured run decides the node's throughput class (and rejects
   too-slow cards, aisathome-style). Measured reality also feeds the

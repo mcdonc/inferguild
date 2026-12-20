@@ -99,6 +99,52 @@ func inviteHallLog(
 		}
 		keyBy[m] = k
 	}
+	// The tenure gate is a percentage of the hall's lifetime at
+	// request time, and these members were born microseconds after
+	// the ledger opened. Under load the setup window stretches, and
+	// a fresh member's tenure can land below a fresh hall's
+	// percentage — a race a real guild never sees, because members
+	// join guilds that are already old. Wait the window out: the
+	// percentage gate clears deterministically once the hall is old
+	// enough. Strict halls (a percentage at 100) skip the wait —
+	// their tenure refusal is the point, and it holds forever:
+	// no member's tenure outruns a threshold equal to the guild's
+	// whole life.
+	if pct := limits.SponsorPct; pct > 0 && pct < 100 {
+		if limits.CosignerPct > pct {
+			pct = limits.CosignerPct
+		}
+		genesis, err := led.Genesis()
+		if err != nil {
+			t.Fatalf("Genesis: %v", err)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			tenured := true
+			for _, m := range members {
+				joined, _, _, err := led.MemberFacts(m)
+				if err != nil {
+					t.Fatalf("MemberFacts(%s): %v", m, err)
+				}
+				if time.Since(joined) < invite.Threshold(
+					pct, time.Since(genesis), limits.SponsorMaxWait,
+				) {
+					tenured = false
+					break
+				}
+			}
+			if tenured {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf(
+					"the fixture's members never cleared the %g%% tenure gate",
+					pct,
+				)
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
 	isurf := &inviteSurface{
 		keys: keys, led: led, base: "http://hall.example",
 		guild: "Longhall", limits: limits, founder: founder,

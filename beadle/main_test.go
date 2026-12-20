@@ -196,7 +196,8 @@ func TestLoadEngineConfig(t *testing.T) {
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "engine.json")
 	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
-		`"parallel":2,"models":[{"id":"m"}]}`
+		`"parallel":2,"models":[{"id":"m","container":"gguf",` +
+		`"path":"/srv/models/m","quant":"q4_0","context":8192}]}`
 	if err := os.WriteFile(valid, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -211,16 +212,20 @@ func TestLoadEngineConfig(t *testing.T) {
 		t.Errorf("loaded %+v, want the fixture's values", cfg)
 	}
 
-	// Attach-only (#110): the URL shape is the member's own engine —
-	// it boots, and its path-less models are the declared rung (#84),
-	// refused per catalog pass, never fetched. The engine-level
+	// Attach-only (#110): the URL shape is the member's own engine.
+	// Every model declares the container its engine loads and the
+	// directory it lies in (#147's floor — an id alone is refused
+	// below), and the location carries the words with it: the hash
+	// lane's declaration plus the claimed serving facts the word
+	// check compares against the signed entry. The engine-level
 	// parallel (#82) is the shape's concurrency: the slots_free
 	// fallback when the engine speaks no /slots.
 	attach := filepath.Join(dir, "attach.json")
 	if err := os.WriteFile(
 		attach,
 		[]byte(`{"identity":"attached engine","url":"http://127.0.0.1:8000",`+
-			`"parallel":4,"models":[{"id":"qwen3-32b"}]}`),
+			`"parallel":4,"models":[{"id":"qwen3-32b","container":"gguf",`+
+			`"path":"/srv/models/qwen3-32b","quant":"q4_k_m","context":32768}]}`),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
@@ -233,9 +238,14 @@ func TestLoadEngineConfig(t *testing.T) {
 		t.Errorf("attach parallel = %d, want 4", attachCfg.Parallel)
 	}
 	locs := modelLocations(attachCfg)
-	if len(locs) != 1 || locs[0].Container != "" || locs[0].Base != "" {
+	if len(locs) != 1 ||
+		locs[0].Container != "gguf" ||
+		locs[0].Base != "/srv/models/qwen3-32b" ||
+		locs[0].Quant != "q4_k_m" ||
+		locs[0].Context != 32768 {
 		t.Errorf(
-			"modelLocations(attach) = %+v, want one plain declared-rung loc",
+			"modelLocations(attach) = %+v, want the container, the directory, "+
+				"and the claimed words carried to the gates",
 			locs,
 		)
 	}
@@ -247,7 +257,9 @@ func TestLoadEngineConfig(t *testing.T) {
 	if err := os.WriteFile(
 		radiance,
 		[]byte(`{"identity":"radiance 1.4","url":"http://127.0.0.1:8000",`+
-			`"models":[{"id":"qwen3-32b"},{"id":"gpt-oss-20b"}]}`),
+			`"models":[{"id":"qwen3-32b","container":"rad",`+
+			`"path":"/srv/models/qwen3-32b"},{"id":"gpt-oss-20b",`+
+			`"container":"rad","path":"/srv/models/gpt-oss-20b"}]}`),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
@@ -256,8 +268,10 @@ func TestLoadEngineConfig(t *testing.T) {
 	if err := os.WriteFile(
 		vllm,
 		[]byte(`{"identity":"vllm 0.8","models":[{"id":"qwen3-32b",`+
-			`"url":"http://127.0.0.1:8000"},{"id":"llama-3.3-70b",`+
-			`"url":"http://127.0.0.1:8001"}]}`),
+			`"url":"http://127.0.0.1:8000","container":"safetensors",`+
+			`"path":"/srv/models/qwen3-32b"},{"id":"llama-3.3-70b",`+
+			`"url":"http://127.0.0.1:8001","container":"safetensors",`+
+			`"path":"/srv/models/llama-3.3-70b"}]}`),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
@@ -314,12 +328,17 @@ func TestLoadEngineConfig(t *testing.T) {
 			`"models":[{"id":"m"},{"id":"m"}]}`,
 		"map hole": `{"identity":"x","models":[{"id":"a",` +
 			`"url":"http://a"},{"id":"b"}]}`,
-		"container without path": `{"identity":"x","url":"http://x",` +
-			`"models":[{"id":"m","container":"safetensors"}]}`,
+		"id-only attach": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m"}]}`,
 		"path without container": `{"identity":"x","url":"http://x",` +
 			`"models":[{"id":"m","path":"/w"}]}`,
+		"container without path": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","container":"safetensors"}]}`,
 		"unknown container": `{"identity":"x","url":"http://x",` +
 			`"models":[{"id":"m","path":"/w","container":"onnx"}]}`,
+		"negative context": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","container":"gguf","path":"/w",` +
+			`"context":-1}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(dir, "bad.json")

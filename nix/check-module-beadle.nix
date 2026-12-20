@@ -24,8 +24,9 @@
 let
   # The deployed shape: every surface of the module set at once —
   # manual paste identity (nodeId + tokenFile), a shared engine URL,
-  # two models (one with its own url, one declaring the container it
-  # loads), and a parallel override.
+  # two models (one with its own url, one carrying the full intake:
+  # container, directory, and the claimed words, #147), and a
+  # parallel override.
   eval = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -41,11 +42,18 @@ let
           nodeId = "n_abc123";
           tokenFile = "/run/secrets/inferguild-tokens.json";
           models = [
-            { id = "qwen3-8b-q4"; url = "http://127.0.0.1:8001"; }
+            {
+              id = "qwen3-8b-q4";
+              url = "http://127.0.0.1:8001";
+              container = "gguf";
+              path = /srv/models/qwen3-8b-q4;
+              quant = "q4_k_m";
+              context = 32768;
+            }
             {
               id = "smoke-1b-q4";
               container = "gguf";
-              path = "/srv/models/smoke-1b-q4";
+              path = /srv/models/smoke-1b-q4;
             }
           ];
         };
@@ -66,11 +74,18 @@ let
     identity = "vllm 0.8.5";
     parallel = 3;
     models = [
-      { id = "qwen3-8b-q4"; url = "http://127.0.0.1:8001"; }
+      {
+        id = "qwen3-8b-q4";
+        container = "gguf";
+        path = toString /srv/models/qwen3-8b-q4;
+        url = "http://127.0.0.1:8001";
+        quant = "q4_k_m";
+        context = 32768;
+      }
       {
         id = "smoke-1b-q4";
         container = "gguf";
-        path = "/srv/models/smoke-1b-q4";
+        path = toString /srv/models/smoke-1b-q4;
       }
     ];
     url = "http://127.0.0.1:8000";
@@ -101,14 +116,16 @@ let
       models = [ ];
     });
 
-  # The negative shape: three of the module's guards fire together,
+  # The negative shape: four of the module's guards fire together,
   # and no other module assertion does — the token pairing (manual
   # mode needs both options), the URL-map hole (no shared engine URL
-  # and a model with no url of its own), and the container lane's
+  # and a model with no url of its own), the container lane's
   # declaration rule (a container without its directory has nothing
-  # to hash). Forcing config.assertions evaluates the failed entries
-  # without reaching the toplevel that throws; the check reads the
-  # failures instead of crashing the eval.
+  # to hash), and the id-only floor (#147: an attached model names
+  # its container and its directory). Forcing config.assertions
+  # evaluates the failed entries without reaching the toplevel that
+  # throws; the check reads the failures instead of crashing the
+  # eval.
   evalBad = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -124,6 +141,7 @@ let
               id = "qwen3-8b-q4";
               container = "gguf";
             }
+            { id = "bare-id"; url = "http://127.0.0.1:8001"; }
           ];
         };
       }
@@ -235,18 +253,19 @@ assert lib.hasInfix " -state /var/lib/inferguild" execMin;
 assert argAfter " -engine " execMin == toString expectedEngineMin;
 assert lib.hasInfix "\"models\":[]" (expectedEngineMin.text);
 
-# The negative shape: exactly the three guards above fail — the
-# token pairing, the URL-map hole, the container declaration rule —
-# and no other module assertion does. (A bare nixosSystem eval also
-# carries NixOS's own fileSystems/loader failures in
-# config.assertions. Those are outside this check.)
-assert lib.length badAssertions == 3;
+# The negative shape: exactly the four guards above fail — the
+# token pairing, the URL-map hole, the container declaration rule,
+# and the id-only floor — and no other module assertion does. (A
+# bare nixosSystem eval also carries NixOS's own fileSystems/loader
+# failures in config.assertions. Those are outside this check.)
+assert lib.length badAssertions == 4;
 assert lib.all
   (sub: lib.any (a: lib.hasInfix sub a.message) badAssertions)
   [
     "nodeId and tokenFile name the pair"
     "the map (#81) needs one or the other"
     "there is nothing to hash otherwise"
+    "byte validation is the trust floor"
   ];
 
 # The stateDir guard fires on every name systemd cannot take, and on

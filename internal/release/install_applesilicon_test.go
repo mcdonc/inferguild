@@ -64,9 +64,9 @@ func TestInstallerDarwinArm64Installs(t *testing.T) {
 	shim := unameShim(t, "Darwin", "arm64")
 	root := t.TempDir()
 
-	code, out := runInstaller(t, srv.URL, root, shim, "--yes",
-		"--engine-url", "http://127.0.0.1:8000",
-		"--model", "qwen3-32b")
+	code, out := runInstaller(t, srv.URL, root, shim, append([]string{"--yes",
+		"--engine-url", "http://127.0.0.1:8000"},
+		modelFacts("qwen3-32b")...)...)
 	if code != 0 {
 		t.Fatalf("exit = %d\n%s", code, out)
 	}
@@ -160,9 +160,9 @@ func TestInstallerDarwinUpdateSwapsTheBinary(t *testing.T) {
 	shim := unameShim(t, "Darwin", "arm64")
 	root := t.TempDir()
 
-	code, out := runInstaller(t, srv.URL, root, shim, "--yes",
-		"--engine-url", "http://127.0.0.1:8000",
-		"--model", "qwen3-32b")
+	code, out := runInstaller(t, srv.URL, root, shim, append([]string{"--yes",
+		"--engine-url", "http://127.0.0.1:8000"},
+		modelFacts("qwen3-32b")...)...)
 	if code != 0 {
 		t.Fatalf("first install: exit = %d\n%s", code, out)
 	}
@@ -255,9 +255,9 @@ func TestInstallerRefusesIntelMac(t *testing.T) {
 	shim := unameShim(t, "Darwin", "x86_64")
 	root := t.TempDir()
 
-	code, out := runInstaller(t, srv.URL, root, shim, "--yes",
-		"--engine-url", "http://127.0.0.1:8000",
-		"--model", "qwen3-32b")
+	code, out := runInstaller(t, srv.URL, root, shim, append([]string{"--yes",
+		"--engine-url", "http://127.0.0.1:8000"},
+		modelFacts("qwen3-32b")...)...)
 	if code == 0 {
 		t.Fatalf("an Intel Mac install ran:\n%s", out)
 	}
@@ -283,9 +283,9 @@ func TestInstallerDarwinRefusesMissingBundle(t *testing.T) {
 	shim := unameShim(t, "Darwin", "arm64")
 	root := t.TempDir()
 
-	code, out := runInstaller(t, srv.URL, root, shim, "--yes",
-		"--engine-url", "http://127.0.0.1:8000",
-		"--model", "qwen3-32b")
+	code, out := runInstaller(t, srv.URL, root, shim, append([]string{"--yes",
+		"--engine-url", "http://127.0.0.1:8000"},
+		modelFacts("qwen3-32b")...)...)
 	if code == 0 {
 		t.Fatalf("an install without a darwin bundle ran:\n%s", out)
 	}

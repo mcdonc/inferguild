@@ -256,7 +256,12 @@ on every change (catalogs are small):
 
 The beadle MUST verify the catalog's signature, and MUST refuse to
 advertise a model whose declared container does not match the signed
-manifest (#89). Attach-only (#110): the beadle never fetches weights
+manifest (#89). It MUST also refuse a model whose configured serving
+facts contradict the entry's words (#147): a config claiming a
+quant or a context window the founder did not bless does not load
+and does not advertise, and the refusal log names both words.
+Context is exact match at every rung, quant only where bytes cannot
+arbitrate it. Attach-only (#110): the beadle never fetches weights
 — the member's engine already holds them, and downloaded bytes would
 vouch for weights the engine never loaded.
 

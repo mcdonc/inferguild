@@ -187,63 +187,78 @@ func (f engineFile) urlMode() bool {
 	return false
 }
 
-// checkLanes checks the container lane (#89), attach mode's hash
-// rung: a container without a path has nothing to hash — refused;
-// a path without a container names weights nothing reads — refused
-// (the declared rung is the honest shape for a model the beadle
-// holds nothing for); and a format the catalog does not bless is
-// a typo the catalog would refuse later, so it is refused here
-// where the operator's eye still is. Plain attach (neither) is the
-// declared rung (#84): the engine holds the weights, the catalog's
-// word is the whole claim, and the guildhall's policy floor
-// decides whether it routes.
+// checkLanes checks the container lane (#89), attach mode's only
+// production lane since #147: byte validation is the trust floor, so
+// every attached model declares the container its engine loads and
+// the directory it lies in. A model with neither is refused here, at
+// startup, not at a catalog pass: id-only attach (the declared rung,
+// #84) claims an id by name alone, exactly the trust hole the entry
+// comparison exists for, and the config no longer produces it. The
+// declared rung stays in the protocol for future shapes (weights-less
+// proxies); an entry floored at hash-verified (#118) refuses them
+// there. A container without a path has nothing to hash — refused; a
+// path without a container names weights nothing reads — refused
+// with the same rule; a format the catalog does not bless is a
+// typo the catalog would refuse later, so it is refused here where
+// the operator's eye still is; and a negative context is a token
+// count that cannot exist — zero claims nothing, a stated one is
+// positive.
 func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
-	if m.Container == "" && m.Path != "" {
+	if m.Container == "" {
 		return fmt.Errorf(
-			"engine config %s: model %q names path %q without a container — a bare "+
-				"path hashes nothing; declare the container the engine loads (#89) or "+
-				"drop the path",
+			"engine config %s: model %q names no container — byte validation is "+
+				"the trust floor (#147): declare the container the engine loads "+
+				"(gguf, rad, safetensors, exl2, exl3, nvfp4) and the directory it "+
+				"lies in; an id alone claims weights nothing proved, and the "+
+				"declared rung is not produced at launch",
 			path,
 			m.ID,
-			m.Path,
 		)
 	}
-	if m.Container != "" {
-		if m.Path == "" {
-			return fmt.Errorf(
-				"engine config %s: model %q names container %q without a path — name "+
-					"the directory the container lies in",
-				path,
-				m.ID,
-				m.Container,
-			)
-		}
-		switch m.Container {
-		case protocol.ContainerGGUF,
-			protocol.ContainerRad,
-			protocol.ContainerSafetensors,
-			protocol.ContainerEXL2,
-			protocol.ContainerEXL3,
-			protocol.ContainerNVFP4:
-		default:
-			return fmt.Errorf(
-				"engine config %s: model %q names container %q — the containers the "+
-					"catalog blesses are gguf, rad, safetensors, exl2, exl3, and nvfp4",
-				path,
-				m.ID,
-				m.Container,
-			)
-		}
+	if m.Path == "" {
+		return fmt.Errorf(
+			"engine config %s: model %q names container %q without a path — name "+
+				"the directory the container lies in",
+			path,
+			m.ID,
+			m.Container,
+		)
+	}
+	if m.Context < 0 {
+		return fmt.Errorf(
+			"engine config %s: model %q names a negative context %d — the window "+
+				"is a token count: zero claims nothing and the entry's governs, "+
+				"a stated one is positive",
+			path,
+			m.ID,
+			m.Context,
+		)
+	}
+	switch m.Container {
+	case protocol.ContainerGGUF,
+		protocol.ContainerRad,
+		protocol.ContainerSafetensors,
+		protocol.ContainerEXL2,
+		protocol.ContainerEXL3,
+		protocol.ContainerNVFP4:
+	default:
+		return fmt.Errorf(
+			"engine config %s: model %q names container %q — the containers the "+
+				"catalog blesses are gguf, rad, safetensors, exl2, exl3, and nvfp4",
+			path,
+			m.ID,
+			m.Container,
+		)
 	}
 	return nil
 }
 
 // modelLocations translates the engine config's model list into
-// the verifier's on-disk locations: an attached model that names a
-// container (#89) points at the directory the container lies in,
-// hashed in place for the hash rung; a path-less model is the
-// declared rung — the engine holds the weights, the verifier holds
-// nothing.
+// the verifier's on-disk locations: every model points at the
+// directory its declared container lies in, hashed in place for the
+// hash rung (#89 — the config refuses any other shape, #147), and
+// carries the claimed serving facts (#147) the word check compares
+// against the signed entry's.
 func modelLocations(f engineFile) []verify.ModelLoc {
 	locs := make([]verify.ModelLoc, 0, len(f.Models))
 	for _, m := range f.Models {
@@ -251,6 +266,8 @@ func modelLocations(f engineFile) []verify.ModelLoc {
 			ID:        m.ID,
 			Base:      m.Path,
 			Container: m.Container,
+			Quant:     m.Quant,
+			Context:   m.Context,
 		})
 	}
 	return locs
@@ -334,8 +351,8 @@ func catalogGateOf(
 
 // proposalLanes translates the engine config into the proposal
 // lane's view (#119): the container-shaped models — a proposal
-// requires container + path, no declared-only, weights-less
-// proposals — with the claimed serving facts the draft carries.
+// requires container + path, and the config refuses any other shape
+// (#147) — with the claimed serving facts the draft carries.
 func proposalLanes(f engineFile) []propose.Lane {
 	lanes := make([]propose.Lane, 0, len(f.Models))
 	for _, m := range f.Models {
