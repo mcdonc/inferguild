@@ -18,8 +18,24 @@ import (
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
 	"github.com/mcdonc/inferguild/beadle/internal/propose"
 	"github.com/mcdonc/inferguild/beadle/internal/verify"
+	"github.com/mcdonc/inferguild/internal/tripwire"
 	"github.com/mcdonc/inferguild/protocol"
 )
+
+// tripwireLists builds the host rule's lists (#123): the built-in
+// local-address rule, extended by the founder's overlay when the
+// -allowed-hosts flag names one. A list that fails to load fails
+// the boot loudly — a silently absent rule is not a rule.
+func tripwireLists(overlayPath string) (*tripwire.Lists, error) {
+	tri := tripwire.Default()
+	if overlayPath == "" {
+		return tri, nil
+	}
+	if err := tri.LoadOverlay(overlayPath); err != nil {
+		return nil, err
+	}
+	return tri, nil
+}
 
 // engineFile is the on-disk half of engine.Config: the parts an
 // operator writes down — identity, the member's engine URLs, the
@@ -78,8 +94,13 @@ func (f engineFile) PauseDrain() time.Duration {
 // loadEngineConfig reads and sanity-checks the engine config — the
 // misconfigurations an operator should hear about at startup, not
 // mid-dial: a missing identity, no engine url anywhere, a refused
-// command, no models.
-func loadEngineConfig(path string) (engineFile, error) {
+// command, no models — and the tripwire's host rule (#123): an
+// engine url whose host is not a local address refuses the load,
+// with the honest error. The hall never sees the engine url (the
+// beadle connects to it member-locally), so the check lives where
+// the url lives. allowedHosts names the founder's overlay file; an
+// empty word runs the built-in rule alone.
+func loadEngineConfig(path, allowedHosts string) (engineFile, error) {
 	var cfg engineFile
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -91,6 +112,13 @@ func loadEngineConfig(path string) (engineFile, error) {
 	if err := cfg.checkModes(path); err != nil {
 		return cfg, err
 	}
+	tri, err := tripwireLists(allowedHosts)
+	if err != nil {
+		return cfg, err
+	}
+	if err := cfg.checkEngineHosts(path, tri); err != nil {
+		return cfg, err
+	}
 	if err := cfg.validateModels(path); err != nil {
 		return cfg, err
 	}
@@ -98,6 +126,63 @@ func loadEngineConfig(path string) (engineFile, error) {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// checkEngineHosts is the honest-accident refusal (#123 belt 2):
+// an engine url — the shared one or a per-model one — whose host is
+// not a local address refuses the load. The beadle meters an engine
+// on this machine; an engine on a remote host is a forwarding
+// endpoint, and its bytes are bytes nobody verified. It catches the
+// member who pasted their subscription's base url — or pointed at
+// any remote relay — at the one layer that sees the url. A local
+// shim bypasses the rule by construction; the challenge gate, the
+// id-shape flags, and the fresh-entry quarantine are the belts
+// behind it. tri nil (the tests' shape) checks nothing.
+func (f engineFile) checkEngineHosts(path string, tri *tripwire.Lists) error {
+	if tri == nil {
+		return nil
+	}
+	for _, u := range append([]string{f.URL}, f.modelURLs()...) {
+		if u == "" {
+			continue
+		}
+		host, ok := tripwire.HostOf(u)
+		if !ok {
+			return fmt.Errorf(
+				"engine config %s: url %q names no host — the beadle "+
+					"connects to an engine endpoint",
+				path,
+				u,
+			)
+		}
+		if ok, _ := tripwire.LocalHost(host); ok {
+			continue
+		}
+		if tri.AllowHost(host) {
+			continue
+		}
+		return fmt.Errorf(
+			"engine config %s: url host %q is not a local address — the "+
+				"beadle meters an engine on this machine, and an engine on a "+
+				"remote host is a forwarding endpoint: it serves bytes nobody "+
+				"verified. Point url at the engine on this box (loopback or a "+
+				"LAN address); a genuinely remote engine needs the founder's "+
+				"exception (-allowed-hosts)",
+			path,
+			host,
+		)
+	}
+	return nil
+}
+
+// modelURLs collects the per-model urls the config carries, in
+// declaration order — the host check's input beside the shared one.
+func (f engineFile) modelURLs() []string {
+	out := make([]string, 0, len(f.Models))
+	for i := range f.Models {
+		out = append(out, f.Models[i].URL)
+	}
+	return out
 }
 
 // checkModes refuses the misconfigurations a config can carry: a

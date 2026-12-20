@@ -87,7 +87,7 @@ func writeInputFor(
 // would — the proof "exit 0 means the daemon will boot this".
 func bootCheck(t *testing.T, path string) engineFile {
 	t.Helper()
-	cfg, err := loadEngineConfig(path)
+	cfg, err := loadEngineConfig(path, "")
 	if err != nil {
 		t.Fatalf("the written config does not boot: %v", err)
 	}

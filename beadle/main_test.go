@@ -201,7 +201,7 @@ func TestLoadEngineConfig(t *testing.T) {
 	if err := os.WriteFile(valid, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := loadEngineConfig(valid)
+	cfg, err := loadEngineConfig(valid, "")
 	if err != nil {
 		t.Fatalf("valid file: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestLoadEngineConfig(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	attachCfg, err := loadEngineConfig(attach)
+	attachCfg, err := loadEngineConfig(attach, "")
 	if err != nil {
 		t.Fatalf("attach config: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestLoadEngineConfig(t *testing.T) {
 		"radiance shape": radiance,
 		"vllm shape":     vllm,
 	} {
-		if _, err := loadEngineConfig(path); err != nil {
+		if _, err := loadEngineConfig(path, ""); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -299,7 +299,7 @@ func TestLoadEngineConfig(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	containerCfg, err := loadEngineConfig(container)
+	containerCfg, err := loadEngineConfig(container, "")
 	if err != nil {
 		t.Fatalf("container config: %v", err)
 	}
@@ -345,14 +345,15 @@ func TestLoadEngineConfig(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			_, err := loadEngineConfig(path)
+			_, err := loadEngineConfig(path, "")
 			if err == nil || !strings.Contains(err.Error(), "bad.json") {
 				t.Errorf("want an error naming the file, got %v", err)
 			}
 		})
 	}
 
-	if _, err := loadEngineConfig(filepath.Join(dir, "missing.json")); err == nil {
+	missing := filepath.Join(dir, "missing.json")
+	if _, err := loadEngineConfig(missing, ""); err == nil {
 		t.Error("missing file: want error, got nil")
 	}
 }
@@ -562,7 +563,7 @@ func TestVerifierConfigWiring(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := loadEngineConfig(cfgPath)
+	cfg, err := loadEngineConfig(cfgPath, "")
 	if err != nil {
 		t.Fatalf("map config: %v", err)
 	}

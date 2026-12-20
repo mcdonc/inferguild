@@ -122,6 +122,23 @@ before any member serves it (a mirror URL, an answer key, per-rung
 rates): the file is the same file, and proposals never remove that
 path.
 
+## The tripwire: the local engine rule (#123)
+
+The intake carries one allow rule, and it ships in the build. The
+beadle refuses a remote engine url at config load. A url whose
+host is not local (loopback, an RFC1918 or unique-local address,
+link-local) stops the daemon with the honest error. A genuinely
+remote engine needs an exception: `-allowed-hosts FILE` reads a
+file whose `engine_host_exceptions` array allows one host per
+entry. The flag is optional; the rule stands without it.
+
+The rule stops the honest accidents: a pasted subscription url, an
+engine on someone else's box. A shim on the member's own loopback
+is deliberate fraud on hardware the guild never controls. The
+plausibility ceiling (#36) and the admission floor (#62) are its
+economic answer: a forwarded model answers too fast for its tier
+and earns nothing. The founder's approval is the rest.
+
 ## The doorbell: pending blessings email the founder (#121)
 
 The queue above is pull: the founder reads it when they think of

@@ -75,7 +75,7 @@ func TestSetupSchemaIsAConfigTheDaemonBoots(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadEngineConfig(path); err != nil {
+	if _, err := loadEngineConfig(path, ""); err != nil {
 		t.Fatalf("the schema example is not a bootable config: %v", err)
 	}
 }
