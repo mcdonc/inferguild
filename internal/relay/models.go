@@ -12,11 +12,12 @@ package relay
 //     contract, boring on purpose (base model + quant; the -spot
 //     suffix is reserved for the phase-1 queue class).
 //   - The label leaks live state for clients that render it: how
-//     many nodes are hot (connected, active, advertising the
-//     model's manifest digest — hot in the issue's sense, the
-//     model loaded; a fully booked guild can read "N nodes hot"
-//     and still 404 at dispatch, which wants a free slot too) and
-//     how many jobs the hot nodes report queued.
+//     many nodes are hot (connected and active, advertising the
+//     model — a slot at a rung that claims no bytes counts as it
+//     routes; a hash-verified slot's digest must attest; a fully
+//     booked guild can read "N nodes hot" and still 404 at
+//     dispatch, which wants a free slot too) and how many jobs the
+//     hot nodes report queued.
 //   - rank is present and stable: the founder's curation order,
 //     so pickers and search keep a deterministic order and the
 //     spot siblings of phase 1 have a slot to sort below their
@@ -133,13 +134,13 @@ func (r *Relay) ModelsHandler() http.Handler {
 
 // serveModels renders the list: one read of the Book of Rates, one
 // snapshot of the registry, and the intersection — an entry no hot
-// node advertises is left out (#179). The snapshot is read once for
-// the whole list: hotNodes deep-copies what it is handed, and a
-// picker polling a wide catalog must not pay one copy per model
-// (the foyer's pulse reads its snapshot once for the same reason).
-// rank stays the catalog curation index: omitting entries must not
-// renumber the survivors, or every connect and disconnect would
-// churn the order pickers sort by.
+// node advertises is left out (#179). Nodes() deep-copies the
+// registry once; hotNodes shares that snapshot, so a picker
+// polling a wide catalog pays one copy per request, not one per
+// model (the foyer's pulse reads its snapshot once for the same
+// reason). rank stays the catalog curation index: omitting entries
+// must not renumber the survivors, or every connect and disconnect
+// would churn the order pickers sort by.
 func (r *Relay) serveModels(w http.ResponseWriter) {
 	var entries []protocol.ModelEntry
 	if b := r.cfg.Billing; b != nil && b.Catalog != nil {
@@ -188,12 +189,15 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 // claims no bytes (declared, challenge — nothing to attest, and
 // refusing it would hide a routable model from the served set,
 // #179) or when its hash-verified claim names a digest the signed
-// catalog confirms. EffectiveAssurance, not the raw wire word:
-// an absent rung reads as hash-verified, the N−1 rule. A slot that
-// fails the gate counts for nothing here, exactly as it routes for
-// nothing (judge); unlike the routing path the refusal is not
-// logged — a picker poll would spam the log for a state the
-// operator already hears about at dispatch time.
+// catalog confirms. The challenge mint is irrelevant to this gate:
+// it upgrades declared to challenge only, never to hash, so the
+// pre-mint rung decides membership exactly as the minted one does.
+// EffectiveAssurance, not the raw wire word: an absent rung reads
+// as hash-verified, the N−1 rule. A slot that fails the gate
+// counts for nothing here, exactly as it routes for nothing
+// (judge); unlike the routing path the refusal is not logged — a
+// picker poll would spam the log for a state the operator already
+// hears about at dispatch time.
 func hotNodes(
 	nodes []hub.Node,
 	b *Billing,

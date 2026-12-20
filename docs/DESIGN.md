@@ -904,11 +904,13 @@ Rates as an API:
 
 - **The list is the served set** (#179). Every entry is a catalog
   model at least one connected node is serving right now, so a
-  listed model is callable. Unserved entries are absent, and a
-  disconnect drops a model from the list until a node serves it
-  again. The full catalog still reaches members: each daemon
-  receives the whole signed Book of Rates through §4's
-  `catalog.update`, and the front door's table shows every entry.
+  listed model has a node holding it. Unserved entries are absent,
+  and a disconnect drops a model from the list until a node serves
+  it again. Serving is not the same as dispatchable: a fully
+  booked guild lists its models and queues at dispatch. The full
+  catalog still reaches members: each daemon receives the whole
+  signed Book of Rates through §4's `catalog.update`, and the
+  front door's table shows every entry.
 
 - **IDs are the routing contract** — boring on purpose: base model +
   quant, plus a `-spot` suffix for the preemptible queue class.
