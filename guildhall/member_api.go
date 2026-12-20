@@ -35,7 +35,7 @@ import (
 
 // memberSurface is the member API's dependencies, wired once at
 // boot from the pieces runServer already holds. keys nil (the dev
-// loop's -auth=false) mounts nothing: the member key is the root
+// loop's --auth=false) mounts nothing: the member key is the root
 // credential of every route here. Each route checks its own deeper
 // dependency (ledger, serving tokens) and refuses with 503 when
 // the store it needs is not open.
@@ -137,18 +137,18 @@ func (s *memberSurface) needLedger(w http.ResponseWriter) bool {
 	if s.led != nil {
 		return true
 	}
-	http.Error(w, "no ledger is open (-ledger names no store)",
+	http.Error(w, "no ledger is open (--ledger names no store)",
 		http.StatusServiceUnavailable)
 	return false
 }
 
 // needTokens gates the token routes: a guildhall without the
-// serving-tokens store (the dev loop's -auth=false) mints nothing.
+// serving-tokens store (the dev loop's --auth=false) mints nothing.
 func (s *memberSurface) needTokens(w http.ResponseWriter) bool {
 	if s.toks != nil {
 		return true
 	}
-	http.Error(w, "no serving-token store is open (-api-tokens names no file)",
+	http.Error(w, "no serving-token store is open (--api-tokens names no file)",
 		http.StatusServiceUnavailable)
 	return false
 }
@@ -196,7 +196,7 @@ func (s *memberSurface) redeemHandler() http.Handler {
 			return
 		}
 		if s.led == nil {
-			http.Error(w, "no ledger is open (-ledger names no store)",
+			http.Error(w, "no ledger is open (--ledger names no store)",
 				http.StatusServiceUnavailable)
 			return
 		}

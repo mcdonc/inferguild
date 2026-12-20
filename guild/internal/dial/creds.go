@@ -8,7 +8,7 @@ package dial
 //
 // Implementations must be safe for concurrent use: the dialer's
 // session goroutine calls Save and Clear, Run's goroutine calls
-// Current for logs. Static wraps the manual -node/-tokens pair; the
+// Current for logs. Static wraps the manual --node/--tokens pair; the
 // state directory supplies the file-backed kind
 // (daemon/internal/creds).
 type Credentials interface {

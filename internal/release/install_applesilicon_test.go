@@ -118,7 +118,7 @@ func TestInstallerDarwinArm64Installs(t *testing.T) {
 		"<string>guild</string>", // the label; UserName: unprivileged
 		"    <string>/usr/local/bin/guild</string>",
 		"    <string>serve</string>",
-		"-guildhall",
+		"--guildhall",
 		"ws://" + strings.TrimPrefix(srv.URL, "http://") + "/node",
 		"<string>/Library/Application Support/inferguild/guild.log</string>",
 		"<key>RunAtLoad</key>",

@@ -1,5 +1,5 @@
 // selftest.go — the audit proving its own detection, e2elane
-// -selftest's shape: a deliberately broken bundle must fail the
+// --selftest's shape: a deliberately broken bundle must fail the
 // check, and the same bundle with its dependencies satisfied must
 // pass. The fixtures need no compiler: a dynamic ELF (the audit
 // binary itself, or the shell when the build is cgo-less) is the

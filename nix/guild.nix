@@ -6,7 +6,7 @@
 # in.
 { lib
 , buildGoModule
-, # The version the binary reports on -version. The flake's packages
+, # The version the binary reports on --version. The flake's packages
   # output passes the git rev; the module's default build stamps
   # "unstable" (a store copy carries no .git to describe).
   version ? "unstable"

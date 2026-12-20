@@ -12,6 +12,8 @@ package main
 import (
 	"encoding/json"
 	"flag"
+
+	"github.com/mcdonc/inferguild/internal/usage"
 	"fmt"
 	"io"
 	"net/http"
@@ -150,11 +152,7 @@ func runInviteDraft(args []string) int {
 		"the invitee's display name (required)")
 	reason := fs.String("reason", "",
 		"one line the invitee and the founder will both read (required)")
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: guildhall invite draft --to <email>"+
-			" --name <invitee> --reason \"<why>\"")
-		fs.PrintDefaults()
-	}
+	usage.Set(fs, `usage: guildhall invite draft --to <email> --name <invitee> --reason "<why>"`)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -183,10 +181,7 @@ func runInviteDraft(args []string) int {
 func runInviteCosign(args []string) int {
 	fs := flag.NewFlagSet("guildhall invite cosign", flag.ContinueOnError)
 	addr, scheme, key := commonInviteFlags(fs)
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: guildhall invite cosign <id>")
-		fs.PrintDefaults()
-	}
+	usage.Set(fs, `usage: guildhall invite cosign <id>`)
 	rest := args
 	var id string
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
@@ -223,10 +218,7 @@ func runInviteCosign(args []string) int {
 func runInviteShow(args []string) int {
 	fs := flag.NewFlagSet("guildhall invite show", flag.ContinueOnError)
 	addr, scheme, key := commonInviteFlags(fs)
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: guildhall invite show <id>")
-		fs.PrintDefaults()
-	}
+	usage.Set(fs, `usage: guildhall invite show <id>`)
 	rest := args
 	var id string
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
@@ -259,10 +251,7 @@ func runInviteShow(args []string) int {
 func runInviteList(args []string) int {
 	fs := flag.NewFlagSet("guildhall invite list", flag.ContinueOnError)
 	addr, scheme, key := commonInviteFlags(fs)
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: guildhall invite list")
-		fs.PrintDefaults()
-	}
+	usage.Set(fs, `usage: guildhall invite list`)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

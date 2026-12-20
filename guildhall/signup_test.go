@@ -80,7 +80,7 @@ func signupHall(t *testing.T) (
 	isurf := &inviteSurface{
 		keys: keys, led: led, base: "http://hall.example",
 		guild: "Longhall", limits: invite.Limits{},
-		founder: "founder", sender: nil, mailOff: "-smtp-addr",
+		founder: "founder", sender: nil, mailOff: "--smtp-addr",
 		log: log, floorDefault: -100,
 	}
 	msurf := memberWiringOf(keys, toks, led, h, -100, isurf.badgesOf, log)
@@ -371,7 +371,7 @@ func TestMemberListProvenance(t *testing.T) {
 	}
 
 	out := captureStdout(t, func() int {
-		return runMemberList([]string{"-ledger", ledgerPath})
+		return runMemberList([]string{"--ledger", ledgerPath})
 	})
 	if out.code != 0 {
 		t.Errorf("member list exit = %d", out.code)

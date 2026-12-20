@@ -1,8 +1,8 @@
 # The Book of Rates — the production catalog
 
 `catalog.json` is the founder-curated catalog the deployed guildhall
-holds. The guildhall loads it at boot (`-catalog`), signs it with the
-guild key (`-catalog-key`), and publishes it to nodes as
+holds. The guildhall loads it at boot (`--catalog`), signs it with the
+guild key (`--catalog-key`), and publishes it to nodes as
 `catalog.update` (PROTOCOL §4). An edit to the file reaches connected
 nodes without a guildhall restart: the service watches the file and
 re-signs on change.
@@ -80,7 +80,7 @@ catalog edit, not a code change.
 
 ```
 guildhall catalog keygen -o keys/catalog.pem   # once; 0600
-guildhall -catalog deploy/catalog.json -catalog-key keys/catalog.pem ...
+guildhall --catalog deploy/catalog.json --catalog-key keys/catalog.pem ...
 ```
 
 `dev/catalog.json` stays the test fixture. The mock model and these
@@ -128,7 +128,7 @@ The intake carries one allow rule, and it ships in the build. The
 daemon refuses a remote engine url at config load. A url whose
 host is not local (loopback, an RFC1918 or unique-local address,
 link-local) stops the daemon with the honest error. A genuinely
-remote engine needs an exception: `-allowed-hosts FILE` reads a
+remote engine needs an exception: `--allowed-hosts FILE` reads a
 file whose `engine_host_exceptions` array allows one host per
 entry. The flag is optional; the rule stands without it.
 
@@ -143,7 +143,7 @@ and earns nothing. The founder's approval is the rest.
 
 The queue above is pull: the founder reads it when they think of
 it. A waiting draft deserves push. Start the hall with
-`-notify-email founder@your.domain` and every queued proposal
+`--notify-email founder@your.domain` and every queued proposal
 emails the founder one notice: who proposed what, the claimed
 quant and context, the measured files with their digests, and the
 approve line.
@@ -169,14 +169,14 @@ sizes, the whole set's digest, and the deny line.
 
 Three flags govern the mail, all empty by default:
 
-- `-notify-email ADDR`: the founder's inbox. Empty keeps hall
+- `--notify-email ADDR`: the founder's inbox. Empty keeps hall
   mail off. Nothing sends and nothing logs at boot. The member
   verdict mail (#126) rides the same switch.
-- `-notify-from ADDR`: the From: header. Empty sends From the
+- `--notify-from ADDR`: the From: header. Empty sends From the
   inbox itself.
-- `-smtp-addr HOST:PORT`: the relay. Empty falls back to
+- `--smtp-addr HOST:PORT`: the relay. Empty falls back to
   `127.0.0.1:25`, the loopback MTA on the hall's own host. The
-  invite mail (#117) sends over this relay when `-smtp-from`
+  invite mail (#117) sends over this relay when `--smtp-from`
   names its sender. Without that sender, mints fall back to
   hand-delivery. The founder's notices, the absence doorbell
   (#122), and the verdict mail (#126) all send over this relay.
@@ -283,7 +283,7 @@ land.
 ## Serving tokens (#133)
 
 The OpenAI surface authenticates serving tokens, one per app. Start
-the guildhall with `-api-tokens /var/lib/inferguild/api-tokens.json`;
+the guildhall with `--api-tokens /var/lib/inferguild/api-tokens.json`;
 the file must exist and parse at boot, like the keys file. Mint one
 token per app a member connects:
 
@@ -320,8 +320,8 @@ like `memberKeysFile`.
 ## Ledger backups (issue #56)
 
 The ledger is money, so it survives disk death. Start the guildhall
-with `-backup-dir /var/lib/inferguild/backups` and it snapshots
-itself: a nightly `VACUUM INTO` (the `-backup-interval`, one day by
+with `--backup-dir /var/lib/inferguild/backups` and it snapshots
+itself: a nightly `VACUUM INTO` (the `--backup-interval`, one day by
 default) writes a consistent copy of the store to a timestamped file.
 The copy is correct even while requests append to the journal. No
 second process or timer is involved. The guildhall creates the
@@ -329,7 +329,7 @@ directory at boot if it is missing (0700) and refuses to boot if it
 cannot write there. A directory that already exists is left as it
 is, so check its permissions when you make it by hand. The first snapshot runs at boot, and the interval ticks after.
 
-Retention keeps the newest `-backup-keep` snapshots (14 by default)
+Retention keeps the newest `--backup-keep` snapshots (14 by default)
 and prunes the rest after each snapshot. The newest snapshot always
 survives a prune. Files in the backup dir whose names do not parse as
 snapshot names are never pruned and never counted.
@@ -357,5 +357,5 @@ on every push.
 Run the target by hand before trusting a backup. For a real restore,
 start from an empty data dir: the dead store's `-wal` and `-shm`
 files must not sit beside the restored file. Copy the latest snapshot
-onto the ledger's path and start the guildhall with `-ledger` on it
+onto the ledger's path and start the guildhall with `--ledger` on it
 again.

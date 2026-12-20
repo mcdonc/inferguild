@@ -16,6 +16,7 @@ import (
 	"os"
 
 	"github.com/mcdonc/inferguild/internal/mockengine"
+	"github.com/mcdonc/inferguild/internal/usage"
 )
 
 func main() {
@@ -42,6 +43,7 @@ func main() {
 		"per-token generation delay; a nonzero value paces the daemon's "+
 			"self-benchmark",
 	)
+	usage.SetCommandLine("mock-engine [--flags]")
 	flag.Parse()
 
 	e, err := mockengine.New(mockengine.Config{

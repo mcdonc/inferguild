@@ -203,7 +203,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 		time.Hour,
 		24*time.Hour,
 	); err == nil {
-		t.Error("probe file without -catalog-key was accepted")
+		t.Error("probe file without --catalog-key was accepted")
 	}
 	// The cadences must be positive.
 	if err := validateBootFlags(
@@ -228,7 +228,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 		0,
 		24*time.Hour,
 	); err == nil {
-		t.Error("zero -challenge-interval was accepted")
+		t.Error("zero --challenge-interval was accepted")
 	}
 	if err := validateBootFlags(
 		"t",
@@ -252,7 +252,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 		time.Hour,
 		0,
 	); err == nil {
-		t.Error("zero -challenge-rotate was accepted")
+		t.Error("zero --challenge-rotate was accepted")
 	}
 }
 

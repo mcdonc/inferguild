@@ -451,13 +451,13 @@ fi
 
 # The pre-existing guild, now that the download is proven — the
 # update story's "old" side. The rename (#157) means an old install
-# may carry the pre-rename binary (it answered `beadle -version`, a
+# may carry the pre-rename binary (it answered `beadle --version`, a
 # flag that no longer exists), so the probe uses the current shape
 # and an old binary simply reports nothing — the migration below
 # owns that case.
 OLD_VER=""
 if [ -x "$INSTALL_ROOT$BIN" ]; then
-	OLD_VER=$("$INSTALL_ROOT$BIN" serve -version 2>/dev/null | awk '{print $2}') || OLD_VER=""
+	OLD_VER=$("$INSTALL_ROOT$BIN" serve --version 2>/dev/null | awk '{print $2}') || OLD_VER=""
 fi
 if [ -n "$OLD_VER" ]; then
 	info "updating: guild $OLD_VER -> $GUILD_VER on $GOOS/$GOARCH"
@@ -771,13 +771,13 @@ if [ "$WRITE_UNIT" = 1 ]; then
 			printf '%s\n' '  <array>'
 			printf '%s\n' "    <string>$BIN</string>"
 			printf '%s\n' '    <string>serve</string>'
-			printf '%s\n' '    <string>-guildhall</string>'
+			printf '%s\n' '    <string>--guildhall</string>'
 			printf '%s\n' "    <string>$NODE_URL</string>"
-			printf '%s\n' '    <string>-state</string>'
+			printf '%s\n' '    <string>--state</string>'
 			printf '%s\n' "    <string>$STATE_DIR</string>"
-			printf '%s\n' '    <string>-engine</string>'
+			printf '%s\n' '    <string>--engine</string>'
 			printf '%s\n' "    <string>$STATE_DIR/engine.json</string>"
-			printf '%s\n' '    <string>-catalog-key</string>'
+			printf '%s\n' '    <string>--catalog-key</string>'
 			printf '%s\n' "    <string>$ETC_DIR/guild.pub</string>"
 			printf '%s\n' '  </array>'
 			printf '%s\n' '  <key>UserName</key>'
@@ -808,7 +808,7 @@ if [ "$WRITE_UNIT" = 1 ]; then
 			# and an INSTALL_ROOT copy is a fixture, never a booted unit.
 			echo "User=$USER_NAME"
 			echo "Group=$USER_NAME"
-			echo "ExecStart=$BIN serve -guildhall $NODE_URL -state $STATE_DIR -engine $STATE_DIR/engine.json -catalog-key $ETC_DIR/guild.pub"
+			echo "ExecStart=$BIN serve --guildhall $NODE_URL --state $STATE_DIR --engine $STATE_DIR/engine.json --catalog-key $ETC_DIR/guild.pub"
 			echo "Restart=always"
 			echo "RestartSec=5"
 			echo "# RAM-only privacy, kernel-enforced (docs/DESIGN.md: guild distribution)"
@@ -878,7 +878,7 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 	fi
 else
 	info "not starting a service here — run it as the service does:"
-	info "  $BIN serve -guildhall $NODE_URL -state \"$STATE_DIR\" -engine \"$STATE_DIR/engine.json\" -catalog-key $ETC_DIR/guild.pub"
+	info "  $BIN serve --guildhall $NODE_URL --state \"$STATE_DIR\" --engine \"$STATE_DIR/engine.json\" --catalog-key $ETC_DIR/guild.pub"
 fi
 
 # The result (#148): one JSON object on stdout — the narration

@@ -106,7 +106,7 @@ func mountFoyerSurface(
 var mountPrefixShape = regexp.MustCompile(`^[A-Za-z0-9._~/-]+$`)
 
 // linkMountPrefix derives the reverse-proxy path prefix the public
-// pages mount under from the link base's own path: -link-base
+// pages mount under from the link base's own path: --link-base
 // https://host/guildhall mounts them at /guildhall/… as well, so a
 // prefix-keeping proxy needs no rewrite rules. A base that is not
 // a URL, or whose path is not a plain path, mounts nothing and

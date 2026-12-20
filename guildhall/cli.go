@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/servingtoken"
 	"github.com/mcdonc/inferguild/protocol"
@@ -22,7 +23,7 @@ import (
 // acts — links, address, tokens, the tab — through the member API,
 // #157), the serving token is the OpenAI surface's credential. The
 // files live beside the tokens file by the same rule. The dev loop
-// (-auth=false) opens neither, and the returned code is the boot
+// (--auth=false) opens neither, and the returned code is the boot
 // failure's exit code, 0 on success — the caller prints nothing;
 // the open errors carry their own line.
 func openAuthStores(cfg serverCfg) (*memberkey.File, *servingtoken.File, int) {
@@ -70,40 +71,40 @@ func validateBootFlags(
 	}
 	if protocol.AssuranceRank(assuranceFloor) < 0 {
 		return fmt.Errorf(
-			"-assurance-floor is %q — one of declared, challenge-verified, "+
+			"--assurance-floor is %q — one of declared, challenge-verified, "+
 				"hash-verified (the rungs §3's models[].assurance carries)",
 			assuranceFloor,
 		)
 	}
 	if tokensPath == "" {
 		return fmt.Errorf(
-			"-tokens is required (phase-0 manual minting or linking target, " +
+			"--tokens is required (phase-0 manual minting or linking target, " +
 				"PROTOCOL.md §2)",
 		)
 	}
 	if auth && memberKeysPath == "" {
 		return fmt.Errorf(
-			"-auth is on but -member-keys names no store — mint a key ('guildhall " +
-				"key issue --member <name>') or pass -auth=false for the dev loop",
+			"--auth is on but --member-keys names no store — mint a key ('guildhall " +
+				"key issue --member <name>') or pass --auth=false for the dev loop",
 		)
 	}
 	if auth && apiTokensPath == "" {
 		return fmt.Errorf(
-			"-auth is on but -api-tokens names no store — the OpenAI surface " +
+			"--auth is on but --api-tokens names no store — the OpenAI surface " +
 				"authenticates serving tokens (#133); mint one ('guildhall token " +
-				"issue --member <name> --label <app>') or pass -auth=false for the " +
+				"issue --member <name> --label <app>') or pass --auth=false for the " +
 				"dev loop",
 		)
 	}
 	if catalogPath != "" && catalogKeyPath == "" {
 		return fmt.Errorf(
-			"-catalog needs -catalog-key (the founder curates the file, the key " +
+			"--catalog needs --catalog-key (the founder curates the file, the key " +
 				"signs it)",
 		)
 	}
 	if (tlsCert == "") != (tlsKeyPath == "") {
 		return fmt.Errorf(
-			"-tls-cert and -tls-key name the pair (the chain the listener serves, " +
+			"--tls-cert and --tls-key name the pair (the chain the listener serves, " +
 				"the key that unlocks it) — give both or neither",
 		)
 	}
@@ -137,19 +138,19 @@ func validateChallengeFlags(
 	}
 	if catalogKeyPath == "" {
 		return fmt.Errorf(
-			"-challenges needs -catalog-key — the same guild key that signs the " +
+			"--challenges needs --catalog-key — the same guild key that signs the " +
 				"catalog signs every challenge set (#90)",
 		)
 	}
 	if challengeInterval <= 0 {
 		return fmt.Errorf(
-			"-challenge-interval is %s; a spot-check cadence must be positive",
+			"--challenge-interval is %s; a spot-check cadence must be positive",
 			challengeInterval,
 		)
 	}
 	if challengeRotate <= 0 {
 		return fmt.Errorf(
-			"-challenge-rotate is %s; a rotation cadence must be positive",
+			"--challenge-rotate is %s; a rotation cadence must be positive",
 			challengeRotate,
 		)
 	}
@@ -169,20 +170,20 @@ func validateBackupFlags(
 	}
 	if backupInterval <= 0 {
 		return fmt.Errorf(
-			"-backup-interval is %s; a snapshot cadence must be positive",
+			"--backup-interval is %s; a snapshot cadence must be positive",
 			backupInterval,
 		)
 	}
 	if backupInterval < time.Minute {
 		return fmt.Errorf(
-			"-backup-interval is %s; the floor is one minute — anything smaller is "+
+			"--backup-interval is %s; the floor is one minute — anything smaller is "+
 				"a snapshot storm",
 			backupInterval,
 		)
 	}
 	if backupKeep < 1 {
 		return fmt.Errorf(
-			"-backup-keep is %d; retention never deletes the only copy, so at least "+
+			"--backup-keep is %d; retention never deletes the only copy, so at least "+
 				"one snapshot is kept",
 			backupKeep,
 		)
@@ -201,23 +202,23 @@ func validateBackupFlags(
 func validateBillingFlags(floor, rate, maxTokens int64, maxTokS float64) error {
 	if floor > 0 {
 		return fmt.Errorf(
-			"-floor is how negative a balance may go (−100, not 100) — it must be ≤ 0",
+			"--floor is how negative a balance may go (−100, not 100) — it must be ≤ 0",
 		)
 	}
 	if rate < 0 {
 		return fmt.Errorf(
-			"-rate cannot be negative — a negative rate would pay members to spend",
+			"--rate cannot be negative — a negative rate would pay members to spend",
 		)
 	}
 	if maxTokens <= 0 {
 		return fmt.Errorf(
-			"-max-tokens is the worst-case budget a request that omits one is " +
+			"--max-tokens is the worst-case budget a request that omits one is " +
 				"priced at — it must be positive",
 		)
 	}
 	if math.IsNaN(maxTokS) || math.IsInf(maxTokS, 0) || maxTokS < 0 {
 		return fmt.Errorf(
-			"-max-tok-s is the plausibility ceiling in tokens per second — it must " +
+			"--max-tok-s is the plausibility ceiling in tokens per second — it must " +
 				"be zero (unjudged) or a positive finite number",
 		)
 	}
@@ -239,10 +240,7 @@ func runCatalog(args []string) int {
 		"catalog-key.pem",
 		"output path for the private key (PKCS#8 PEM, written 0600)",
 	)
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: guildhall catalog keygen [-o key.pem]")
-		fs.PrintDefaults()
-	}
+	usage.Set(fs, `usage: guildhall catalog keygen [-o key.pem]`)
 	if len(args) == 0 || args[0] != "keygen" {
 		fs.Usage()
 		return 2
@@ -310,13 +308,7 @@ func runKeyIssue(args []string) int {
 		"dev/keys.json",
 		"path to the member-keys file (0600, created when missing)",
 	)
-	fs.Usage = func() {
-		fmt.Fprintln(
-			os.Stderr,
-			"usage: guildhall key issue --member <name> [--keys keys.json]",
-		)
-		fs.PrintDefaults()
-	}
+	usage.Set(fs, `usage: guildhall key issue --member <name> [--keys keys.json]`)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -356,13 +348,7 @@ func runKeyIssue(args []string) int {
 func runKeyRevoke(args []string) int {
 	fs := flag.NewFlagSet("guildhall key revoke", flag.ContinueOnError)
 	keys := fs.String("keys", "dev/keys.json", "path to the member-keys file")
-	fs.Usage = func() {
-		fmt.Fprintln(
-			os.Stderr,
-			"usage: guildhall key revoke <key> [--keys keys.json]",
-		)
-		fs.PrintDefaults()
-	}
+	usage.Set(fs, `usage: guildhall key revoke <key> [--keys keys.json]`)
 	// The key is positional and reads naturally first ("key revoke
 	// mk_…"), but Go's flag parsing stops at the first positional —
 	// pull it out before parsing; a trailing one still works
@@ -399,7 +385,7 @@ func runKeyRevoke(args []string) int {
 
 // runToken implements "guildhall token issue" and "guildhall token
 // revoke": the operator's serving-token surface (#133), a local
-// file operation against the -api-tokens file — never the running
+// file operation against the --api-tokens file — never the running
 // server, the same shape runKey holds. The server only reads the
 // file, and every lookup re-reads it, so a mint or revocation here
 // takes effect at the next request with no restart and no race.
@@ -452,14 +438,7 @@ func runTokenIssue(args []string) int {
 		"dev/api-tokens.json",
 		"path to the serving-tokens file (0600, created when missing)",
 	)
-	fs.Usage = func() {
-		fmt.Fprintln(
-			os.Stderr,
-			"usage: guildhall token issue --member <name> --label <app> "+
-				"[--api-tokens tokens.json]",
-		)
-		fs.PrintDefaults()
-	}
+	usage.Set(fs, `usage: guildhall token issue --member <name> --label <app> [--api-tokens tokens.json]`)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -505,13 +484,7 @@ func runTokenRevoke(args []string) int {
 		"dev/api-tokens.json",
 		"path to the serving-tokens file",
 	)
-	fs.Usage = func() {
-		fmt.Fprintln(
-			os.Stderr,
-			"usage: guildhall token revoke <token> [--api-tokens tokens.json]",
-		)
-		fs.PrintDefaults()
-	}
+	usage.Set(fs, `usage: guildhall token revoke <token> [--api-tokens tokens.json]`)
 	// The token is positional and reads naturally first ("token
 	// revoke st_…"), but Go's flag parsing stops at the first
 	// positional — pull it out before parsing, as runKeyRevoke does.

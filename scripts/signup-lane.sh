@@ -57,13 +57,13 @@ cat > "$tmp/engine.json" <<ENGINE
   ]
 }
 ENGINE
-"$tmp/mockengine" -addr "$engaddr" -model mock-8b-q4 -parallel 2 &> "$tmp/mockengine.log" &
+"$tmp/mockengine" --addr "$engaddr" --model mock-8b-q4 --parallel 2 &> "$tmp/mockengine.log" &
 me=$!
 
-"$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" \
-  -member-keys "$tmp/keys.json" -api-tokens "$tmp/api-tokens.json" \
-  -ledger "$tmp/ledger.db" -founder founder \
-  -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" \
+"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+  --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
+  --ledger "$tmp/ledger.db" --founder founder \
+  --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" \
   &>"$tmp/guildhall.log" &
 gh=$!
 up=""
@@ -145,7 +145,7 @@ grep -q "cy2@example.com" <<<"$tab" \
 
 # The minted key proves provenance in the ledger: one accepted
 # account, sponsor founder, fingerprint on the row.
-"$tmp/guildhall" member list -ledger "$tmp/ledger.db" > "$tmp/members.out"
+"$tmp/guildhall" member list --ledger "$tmp/ledger.db" > "$tmp/members.out"
 grep -q "cy	invited by founder (the founder's own invitation)" "$tmp/members.out" \
   || fail "member list lacks cy's provenance: $(cat "$tmp/members.out")"
 grep -q "founder	no attested invitation" "$tmp/members.out" \
@@ -159,8 +159,8 @@ second=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' \
 # Steps 4–5: the beadle asks for a link, the member approves their
 # own machine with the minted key — no founder in the loop — and
 # the daemon connects.
-"$tmp/guild" serve -guildhall "ws://$addr/node" -state "$tmp/guild-state" \
-  -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" \
+"$tmp/guild" serve --guildhall "ws://$addr/node" --state "$tmp/guild-state" \
+  --engine "$tmp/engine.json" --catalog-key "$tmp/pub.pem" \
   &> "$tmp/guild.log" &
 bd=$!
 link=""

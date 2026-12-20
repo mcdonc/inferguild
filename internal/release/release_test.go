@@ -83,7 +83,7 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 				name: "guild",
 				mode: 0o755,
 				body: "#!/bin/sh\n" +
-					"case \"$1 $2\" in \"serve -version\") " +
+					"case \"$1 $2\" in \"serve --version\") " +
 					"echo \"guild v0.1.0-test\";; esac\n",
 			},
 		),
@@ -93,7 +93,7 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 				name: "guild",
 				mode: 0o755,
 				body: "#!/bin/sh\n" +
-					"case \"$1 $2\" in \"serve -version\") " +
+					"case \"$1 $2\" in \"serve --version\") " +
 					"echo \"guild v0.1.0-test\";; esac\n",
 			},
 		),

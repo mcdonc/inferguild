@@ -246,7 +246,7 @@ func TestProbePauseEndToEnd(t *testing.T) {
 func TestRunControlCLI(t *testing.T) {
 	dir := t.TempDir()
 	// No daemon at the default path: the clear error, exit 1.
-	if code := runControl("pause", []string{"-state", dir}); code != 1 {
+	if code := runControl("pause", []string{"--state", dir}); code != 1 {
 		t.Fatalf("no-daemon exit code %d, want 1", code)
 	}
 
@@ -268,19 +268,19 @@ func TestRunControlCLI(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = srv.Close() })
 
-	if code := runControl("pause", []string{"-state", dir}); code != 0 {
+	if code := runControl("pause", []string{"--state", dir}); code != 0 {
 		t.Fatalf("pause exit code %d, want 0", code)
 	}
 	if !auth.Paused() {
 		t.Fatal("CLI pause did not pause the authority")
 	}
-	if code := runControl("resume", []string{"-control", srv.Path()}); code != 0 {
+	if code := runControl("resume", []string{"--control", srv.Path()}); code != 0 {
 		t.Fatalf("resume exit code %d, want 0", code)
 	}
 	if auth.Paused() {
 		t.Fatal("CLI resume did not resume the authority")
 	}
-	if code := runControl("bogus", []string{"-state", dir}); code != 1 {
+	if code := runControl("bogus", []string{"--state", dir}); code != 1 {
 		t.Fatalf("unknown-command exit code %d, want 1", code)
 	}
 	// No path at all: a usage error, exit 2.

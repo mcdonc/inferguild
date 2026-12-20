@@ -107,50 +107,50 @@ let
 
   args = lib.concatStringsSep " \\\n    " (
     [
-      "-addr ${escapeExecArg cfg.listenAddress}"
-      "-ledger ${escapeExecArg (toString cfg.dataDir + "/ledger.db")}"
-      "-tokens ${escapeExecArg (toString cfg.tokensFile)}"
+      "--addr ${escapeExecArg cfg.listenAddress}"
+      "--ledger ${escapeExecArg (toString cfg.dataDir + "/ledger.db")}"
+      "--tokens ${escapeExecArg (toString cfg.tokensFile)}"
     ]
     ++ lib.optionals (cfg.memberKeysFile != null || cfg.auth) [
-      "-member-keys ${escapeExecArg memberKeysPath}"
+      "--member-keys ${escapeExecArg memberKeysPath}"
     ]
     ++ lib.optionals (cfg.apiTokensFile != null || cfg.auth) [
-      "-api-tokens ${escapeExecArg apiTokensPath}"
+      "--api-tokens ${escapeExecArg apiTokensPath}"
     ]
-    ++ lib.optional (!cfg.auth) "-auth=false"
+    ++ lib.optional (!cfg.auth) "--auth=false"
     ++ lib.optionals (cfg.tlsCertFile != null) [
-      "-tls-cert ${escapeExecArg (toString cfg.tlsCertFile)}"
-      "-tls-key ${escapeExecArg (toString cfg.tlsKeyFile)}"
+      "--tls-cert ${escapeExecArg (toString cfg.tlsCertFile)}"
+      "--tls-key ${escapeExecArg (toString cfg.tlsKeyFile)}"
     ]
     ++ lib.optionals (cfg.catalogFile != null) [
-      "-catalog ${escapeExecArg (toString cfg.catalogFile)}"
+      "--catalog ${escapeExecArg (toString cfg.catalogFile)}"
     ]
     ++ lib.optionals (cfg.catalogKeyFile != null) [
-      "-catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
+      "--catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
     ]
-    ++ lib.optional (cfg.releaseDir != null) "-release-dir ${escapeExecArg (toString cfg.releaseDir)}"
-    ++ lib.optional (cfg.linkBase != null) "-link-base ${escapeExecArg cfg.linkBase}"
+    ++ lib.optional (cfg.releaseDir != null) "--release-dir ${escapeExecArg (toString cfg.releaseDir)}"
+    ++ lib.optional (cfg.linkBase != null) "--link-base ${escapeExecArg cfg.linkBase}"
     ++ lib.optional (cfg.founder != null) "--founder ${escapeExecArg cfg.founder}"
-    ++ lib.optional (cfg.smtpAddress != null) "-smtp-addr ${escapeExecArg cfg.smtpAddress}"
+    ++ lib.optional (cfg.smtpAddress != null) "--smtp-addr ${escapeExecArg cfg.smtpAddress}"
     ++ lib.optional (cfg.smtpFrom != null) "--smtp-from ${escapeExecArg cfg.smtpFrom}"
-    ++ lib.optional (cfg.notifyEmail != null) "-notify-email ${escapeExecArg cfg.notifyEmail}"
-    ++ lib.optional (cfg.notifyFrom != null) "-notify-from ${escapeExecArg cfg.notifyFrom}"
+    ++ lib.optional (cfg.notifyEmail != null) "--notify-email ${escapeExecArg cfg.notifyEmail}"
+    ++ lib.optional (cfg.notifyFrom != null) "--notify-from ${escapeExecArg cfg.notifyFrom}"
     ++ lib.optionals cfg.backup.enable [
-      "-backup-dir ${escapeExecArg backupDir}"
-      "-backup-interval ${escapeExecArg cfg.backup.interval}"
-      "-backup-keep ${toString cfg.backup.keep}"
+      "--backup-dir ${escapeExecArg backupDir}"
+      "--backup-interval ${escapeExecArg cfg.backup.interval}"
+      "--backup-keep ${toString cfg.backup.keep}"
     ]
     ++ lib.optionals cfg.challenges.enable [
-      "-challenges ${escapeExecArg (toString cfg.challenges.file)}"
-      "-challenge-interval ${escapeExecArg cfg.challenges.interval}"
-      "-challenge-rotate ${escapeExecArg cfg.challenges.rotate}"
+      "--challenges ${escapeExecArg (toString cfg.challenges.file)}"
+      "--challenge-interval ${escapeExecArg cfg.challenges.interval}"
+      "--challenge-rotate ${escapeExecArg cfg.challenges.rotate}"
     ]
     ++ [
-      "-assurance-floor ${escapeExecArg cfg.assuranceFloor}"
-      "-rate ${toString cfg.rate}"
-      "-floor ${toString cfg.floor}"
-      "-max-tokens ${toString cfg.maxTokens}"
-      "-max-tok-s ${toString cfg.maxTokS}"
+      "--assurance-floor ${escapeExecArg cfg.assuranceFloor}"
+      "--rate ${toString cfg.rate}"
+      "--floor ${toString cfg.floor}"
+      "--max-tokens ${toString cfg.maxTokens}"
+      "--max-tok-s ${toString cfg.maxTokS}"
     ]
   );
 in
@@ -214,7 +214,7 @@ in
       default = true;
       description = ''
         Serving-token auth on the OpenAI surface (#133). The dev
-        loop's `-auth=false` — a guildhall that answers
+        loop's `--auth=false` — a guildhall that answers
         unauthenticated requests — has no place in a NixOS service;
         set this false only for throwaway test instances.
       '';

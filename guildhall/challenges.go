@@ -2,7 +2,7 @@
 // the probe file and the scheduler, the seams that hand the
 // scheduler to the hub and the relay, and the loop's start and
 // stop. The helpers keep the nil shapes honest the same way
-// catalogOf does: a guildhall without -challenges wires no
+// catalogOf does: a guildhall without --challenges wires no
 // callback and no mint, and every consumer keeps its pre-#90
 // behavior.
 package main

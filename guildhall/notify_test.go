@@ -1,7 +1,7 @@
 package main
 
 // The doorbell's lane (#121): a queued proposal produces exactly
-// one email to -notify-email carrying the member, the model id,
+// one email to --notify-email carrying the member, the model id,
 // the digests, the claimed quant/context, and the approve command
 // — proven against a scratch SMTP listener, the same proof the
 // transport itself runs in internal/mail. A dead relay is pinned

@@ -101,7 +101,7 @@ func (s *Surface) ViewOf(member string) (View, error) {
 	v := View{Member: member}
 	if s.Ledger == nil {
 		return v, fmt.Errorf(
-			"account: no ledger is open (-ledger names no store)",
+			"account: no ledger is open (--ledger names no store)",
 		)
 	}
 	bal, err := s.Ledger.Balance(member)

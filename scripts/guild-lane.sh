@@ -35,9 +35,9 @@ echo '{}' > "$tmp/api-tokens.json"
 founder_key=$(grep -o 'mk_[0-9a-f]*' "$tmp/founder-key.out") \
   || fail "the founder key mint printed no key"
 
-"$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" \
-  -member-keys "$tmp/keys.json" -api-tokens "$tmp/api-tokens.json" \
-  -ledger "$tmp/ledger.db" -founder founder \
+"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+  --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
+  --ledger "$tmp/ledger.db" --founder founder \
   &>"$tmp/guildhall.log" &
 gh=$!
 for _ in $(seq 1 100); do grep -q "listening on" "$tmp/guildhall.log" && break; sleep 0.1; done

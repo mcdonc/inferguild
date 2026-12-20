@@ -19,7 +19,7 @@
 // answer streams back as guild events, with draining on shutdown
 // (§1.5) — node identity: a node with no token runs the §2 device
 // flow (link.request → link.pending → poll → link.granted), stores
-// the granted identity under -state, and discards it for relinking
+// the granted identity under --state, and discards it for relinking
 // when the guildhall rejects it — local-first pause (#22): a
 // pause authority with two ways in (the member's `guild pause` /
 // `guild resume` CLI over a Unix-domain control socket, sticky; and
@@ -34,7 +34,7 @@
 // same derivation the capacity frame carries — and
 // verify-before-load (#43, §4's MUSTs): every catalog.update is
 // signature-checked against the guild key's pinned public half
-// (-catalog-key), every configured model gated on the manifest
+// (--catalog-key), every configured model gated on the manifest
 // (present, build floor met, every shard sha256'd — fetched when
 // missing, cached once per download) before it may load, advertise
 // (with the manifest digest, §3), or resolve for a job. No code path
@@ -89,6 +89,7 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -180,15 +181,16 @@ type daemonOpts struct {
 
 // daemonFlags parses `guild serve`'s flags. The second return is
 // the exit code for the shapes that stop before the daemon runs:
-// a parse error (2) and -version (0).
+// a parse error (2) and --version (0).
 func daemonFlags(args []string) (*daemonOpts, int) {
 	fs := flag.NewFlagSet("guild serve", flag.ContinueOnError)
+	usage.Set(fs, "guild serve --guildhall <url> --node <id> --tokens <path> --state <dir>")
 	fs.SetOutput(os.Stderr)
 	opts := &daemonOpts{}
 	fs.StringVar(&opts.guildhallURL, "guildhall", "ws://127.0.0.1:8080/node",
 		"guildhall /node URL (plain ws:// in dev; TLS is a later subissue)")
 	fs.StringVar(&opts.nodeID, "node", "",
-		"manual mode: this node's id, with -tokens (phase-0 paste, PROTOCOL.md §2)")
+		"manual mode: this node's id, with --tokens (phase-0 paste, PROTOCOL.md §2)")
 	fs.StringVar(&opts.tokensPath, "tokens", "",
 		"manual mode: path to the phase-0 tokens file (JSON: node_id → token)")
 	fs.StringVar(&opts.stateDir, "state", "",
@@ -439,7 +441,7 @@ func runDaemon(args []string) int {
 // (no listening port; the dial-out rule's spirit, kept local). A
 // nil return with no error means no path was configured, which the
 // log names: the manual-mode dev shape has no state dir, and a
-// member who wants pause there passes -control.
+// member who wants pause there passes --control.
 func startControl(
 	controlPath, stateDir string,
 	auth *pause.Authority,
@@ -448,7 +450,7 @@ func startControl(
 ) *ctl.Server {
 	path, err := socketPath(controlPath, stateDir)
 	if err != nil {
-		log.Info("no control socket; guild pause needs -control or -state",
+		log.Info("no control socket; guild pause needs --control or --state",
 			"err", err)
 		return nil
 	}
@@ -522,7 +524,7 @@ func socketPath(controlPath, stateDir string) (string, error) {
 		return filepath.Join(stateDir, "guild.sock"), nil
 	}
 	return "", errors.New(
-		"no -control and no -state (the default socket is <state dir>/guild.sock)",
+		"no --control and no --state (the default socket is <state dir>/guild.sock)",
 	)
 }
 
@@ -566,6 +568,7 @@ var controlCommands = map[string]func(args []string) int{
 // hang and not a silence — exit 1, the socket's path named.
 func runControl(cmd string, args []string) int {
 	fs := flag.NewFlagSet("guild "+cmd, flag.ContinueOnError)
+	usage.Set(fs, "guild "+cmd+" --control <socket> --state <dir>")
 	stateDir := fs.String(
 		"state",
 		"",
@@ -574,7 +577,7 @@ func runControl(cmd string, args []string) int {
 	controlPath := fs.String(
 		"control",
 		"",
-		"control socket path, overriding -state's default",
+		"control socket path, overriding --state's default",
 	)
 	fs.SetOutput(os.Stderr)
 	if err := fs.Parse(args); err != nil {
@@ -631,6 +634,7 @@ type statusAccount struct {
 // names what it could not; only both failing is a failed command.
 func runStatus(args []string) int {
 	fs := flag.NewFlagSet("guild status", flag.ContinueOnError)
+	usage.Set(fs, "guild status --guildhall <url> --tokens <path>")
 	stateDir := fs.String(
 		"state",
 		"",
@@ -640,7 +644,7 @@ func runStatus(args []string) int {
 	controlPath := fs.String(
 		"control",
 		"",
-		"control socket path, overriding -state's default",
+		"control socket path, overriding --state's default",
 	)
 	guildhall := fs.String(
 		"guildhall",
@@ -650,7 +654,7 @@ func runStatus(args []string) int {
 	nodeID := fs.String(
 		"node",
 		"",
-		"manual mode: this node's id, with -tokens (phase-0 paste, PROTOCOL.md §2)",
+		"manual mode: this node's id, with --tokens (phase-0 paste, PROTOCOL.md §2)",
 	)
 	tokensPath := fs.String(
 		"tokens",
@@ -684,7 +688,7 @@ func runStatus(args []string) int {
 	case errors.Is(err, errNoIdentity):
 		fmt.Fprintf(
 			os.Stderr,
-			"guild: ledger: no node identity (pass -state, or -node and -tokens) — "+
+			"guild: ledger: no node identity (pass --state, or --node and --tokens) — "+
 				"balance, floor, and earnings unavailable\n",
 		)
 	default:
@@ -698,7 +702,7 @@ func runStatus(args []string) int {
 
 // statusServing asks the daemon for its serving state over the
 // control socket — the same channel `guild pause` speaks, the
-// same resolution of -control and -state's default.
+// same resolution of --control and --state's default.
 func statusServing(controlPath, stateDir string) (ctl.Response, error) {
 	path, err := socketPath(controlPath, stateDir)
 	if err != nil {
@@ -769,7 +773,7 @@ var errNoIdentity = errors.New("no node identity configured")
 // statusIdentity resolves the node credential the ledger half
 // authenticates with — the same two modes the daemon accepts
 // (resolveIdentity), flattened to the id-and-token pair the HTTP
-// route wants: the manual pair (-node/-tokens) or the state dir's
+// route wants: the manual pair (--node/--tokens) or the state dir's
 // granted identity (node.json, PROTOCOL.md §2).
 func statusIdentity(
 	nodeID, tokensPath, stateDir string,
@@ -779,14 +783,14 @@ func statusIdentity(
 	case manual && stateDir != "":
 		return "", "", false, &usageError{
 			errors.New(
-				"-node/-tokens (manual) and -state (linking) are separate modes; pick one",
+				"--node/--tokens (manual) and --state (linking) are separate modes; pick one",
 			),
 		}
 	case manual:
 		if nodeID == "" || tokensPath == "" {
 			return "", "", false, &usageError{
 				errors.New(
-					"-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)",
+					"--node and --tokens go together (phase-0 manual minting, PROTOCOL.md §2)",
 				),
 			}
 		}
@@ -870,8 +874,8 @@ type usageError struct{ err error }
 func (e *usageError) Error() string { return e.err.Error() }
 
 // resolveIdentity picks the credential mode, exactly one: the manual
-// pair (-node/-tokens, the phase-0 paste) or the state-dir identity
-// (-state, PROTOCOL.md §2's device flow). For the manual pair it
+// pair (--node/--tokens, the phase-0 paste) or the state-dir identity
+// (--state, PROTOCOL.md §2's device flow). For the manual pair it
 // returns the token and nil Credentials — main hands the pair to
 // dial.Config directly, so dial.New builds the exempt Static and the
 // auth_failed-clearing branch never sees it (review finding #1). For
@@ -886,12 +890,12 @@ func resolveIdentity(
 	switch {
 	case manual && stateDir != "":
 		return "", nil, false, &usageError{fmt.Errorf(
-			"-node/-tokens (manual) and -state (linking) are separate modes; pick one",
+			"--node/--tokens (manual) and --state (linking) are separate modes; pick one",
 		)}
 	case manual:
 		if nodeID == "" || tokensPath == "" {
 			return "", nil, false, &usageError{fmt.Errorf(
-				"-node and -tokens go together (phase-0 manual minting, PROTOCOL.md §2)",
+				"--node and --tokens go together (phase-0 manual minting, PROTOCOL.md §2)",
 			)}
 		}
 		token, err := loadToken(tokensPath, nodeID)
@@ -910,7 +914,7 @@ func resolveIdentity(
 		return "", ident, true, nil
 	default:
 		return "", nil, false, &usageError{fmt.Errorf(
-			"requires -node and -tokens (manual, phase-0) or -state (linking, " +
+			"requires --node and --tokens (manual, phase-0) or --state (linking, " +
 				"PROTOCOL.md §2)",
 		)}
 	}

@@ -24,7 +24,7 @@ import (
 
 // tripwireLists builds the host rule's lists (#123): the built-in
 // local-address rule, extended by the founder's overlay when the
-// -allowed-hosts flag names one. A list that fails to load fails
+// --allowed-hosts flag names one. A list that fails to load fails
 // the boot loudly — a silently absent rule is not a rule.
 func tripwireLists(overlayPath string) (*tripwire.Lists, error) {
 	tri := tripwire.Default()
@@ -167,7 +167,7 @@ func (f engineFile) checkEngineHosts(path string, tri *tripwire.Lists) error {
 				"remote host is a forwarding endpoint: it serves bytes nobody "+
 				"verified. Point url at the engine on this box (loopback or a "+
 				"LAN address); a genuinely remote engine needs the founder's "+
-				"exception (-allowed-hosts)",
+				"exception (--allowed-hosts)",
 			path,
 			host,
 		)

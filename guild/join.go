@@ -36,7 +36,7 @@ type redeemReply struct {
 }
 
 // runJoin implements `guild join <invite-code>`: the flags are
-// -hall and -name (the display name; without it the attested
+// -hall and --name (the display name; without it the attested
 // invitee is offered at a prompt). Exit codes: 2 bad invocation,
 // 1 refused call, 0 joined. The three steps live in helpers —
 // read the attestation, resolve the name, run the mint — and the
@@ -64,7 +64,7 @@ func runJoin(args []string) int {
 	if code == "" {
 		fmt.Fprintln(os.Stderr,
 			"usage: guild join <invite-code> "+
-				"[-name <name>] [-hall URL]")
+				"[--name <name>] [-hall URL]")
 		return 2
 	}
 	base := hallOf(*hall)
@@ -158,7 +158,7 @@ func joinMint(base, code, display string) int {
 }
 
 // promptDefault asks one line on the terminal, offering a default:
-// empty input answers the default. The -name flag skips the prompt.
+// empty input answers the default. The --name flag skips the prompt.
 func promptDefault(prompt, def string) string {
 	suffix := ""
 	if def != "" {

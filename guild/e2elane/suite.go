@@ -89,7 +89,7 @@ func loadGoldens(dir string, write bool) (*goldens, error) {
 				b = nil
 			} else {
 				return nil, fmt.Errorf(
-					"golden %s missing (re-pin with -write-golden after a deliberate "+
+					"golden %s missing (re-pin with --write-golden after a deliberate "+
 						"engine move): %w",
 					p,
 					err,
@@ -109,7 +109,7 @@ func loadGoldens(dir string, write bool) (*goldens, error) {
 	return g, nil
 }
 
-// put writes the golden files in -write-golden mode.
+// put writes the golden files in --write-golden mode.
 func (g *goldens) put() error {
 	if !g.write {
 		return nil
@@ -136,7 +136,7 @@ func (g *goldens) put() error {
 	return nil
 }
 
-// err fails the lane when -write-golden left a golden unwritten: a
+// err fails the lane when --write-golden left a golden unwritten: a
 // re-pin run must produce every golden, or it pinned nothing.
 func (g *goldens) err() error {
 	if !g.write {

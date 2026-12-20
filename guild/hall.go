@@ -19,7 +19,9 @@ package main
 import (
 	"encoding/json"
 	"flag"
+
 	"fmt"
+	"github.com/mcdonc/inferguild/internal/usage"
 	"io"
 	"net/http"
 	"os"
@@ -43,6 +45,7 @@ const hallTimeout = 15 * time.Second
 // memberId names the verb for the usage line ("guild link approve").
 func memberFlagSet(memberId string) (*flag.FlagSet, *string) {
 	fs := flag.NewFlagSet("guild "+memberId, flag.ContinueOnError)
+	usage.Set(fs, "guild "+memberId+" --guildhall <url> --tokens <path>")
 	fs.SetOutput(os.Stderr)
 	hall := fs.String("hall", os.Getenv("GUILD_HALL"),
 		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+")")

@@ -85,12 +85,12 @@ type stamp struct {
 func Open(cfg Config) (*Service, error) {
 	if cfg.Path == "" {
 		return nil, fmt.Errorf(
-			"catalog: no catalog file named — -catalog is required with -catalog-key",
+			"catalog: no catalog file named — --catalog is required with --catalog-key",
 		)
 	}
 	if cfg.KeyPath == "" {
 		return nil, fmt.Errorf(
-			"catalog: no key file named — -catalog-key is required with -catalog",
+			"catalog: no key file named — --catalog-key is required with --catalog",
 		)
 	}
 	key, err := LoadPrivateKey(cfg.KeyPath)

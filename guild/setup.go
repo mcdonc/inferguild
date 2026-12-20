@@ -22,6 +22,8 @@ package main
 import (
 	"encoding/json"
 	"flag"
+
+	"github.com/mcdonc/inferguild/internal/usage"
 	"fmt"
 	"io"
 	"net/http"
@@ -97,6 +99,7 @@ func setupNote(format string, a ...any) {
 func setupFlagSet(verb string) *flag.FlagSet {
 	fs := flag.NewFlagSet("guild setup "+verb, flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
+	usage.Set(fs, "guild setup "+verb)
 	return fs
 }
 

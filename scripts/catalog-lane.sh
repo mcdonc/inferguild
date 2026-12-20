@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # catalog lane — the catalog's end-to-end story against the real
-# binaries: keygen, boot with -catalog/-catalog-key, catalog.update
+# binaries: keygen, boot with --catalog/--catalog-key, catalog.update
 # on connect, the daemon's verify-before-load (signature against
 # the pinned public half, shard hashed against the manifest), a
 # chat request billed at the manifest price, and a catalog edit
@@ -31,7 +31,7 @@ fi
 
 # 2. boot with the catalog.
 cp dev/catalog.json "$tmp/catalog.json"
-"$tmp/mockengine" -addr 127.0.0.1:8098 -model mock-8b-q4 -parallel 2 -token-delay 25ms &>"$tmp/mockengine.log" &
+"$tmp/mockengine" --addr 127.0.0.1:8098 --model mock-8b-q4 --parallel 2 --token-delay 25ms &>"$tmp/mockengine.log" &
 me=$!
 # The daemon's lane stub (#43): the local source stands in for the
 # manifest-URL download — the fixture weights, hashed against the
@@ -39,8 +39,8 @@ me=$!
 cat >"$tmp/engine.json" <<EOF
 {"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "parallel": 2, "models": [{"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights", "quant": "q4_0", "context": 8192}]}
 EOF
-"$tmp/guildhall" -addr 127.0.0.1:8099 -auth=false -tokens dev/tokens.json \
-  -ledger "$tmp/ledger.db" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &
+"$tmp/guildhall" --addr 127.0.0.1:8099 --auth=false --tokens dev/tokens.json \
+  --ledger "$tmp/ledger.db" --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &
 gh=$!
 for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; sleep 0.1; done
 grep -q "catalog open: .* (version 1, 1 models" "$tmp/guildhall.log" || { echo "FAIL: no catalog-open line"; cat "$tmp/guildhall.log"; exit 1; }
@@ -49,8 +49,8 @@ grep -q "catalog open: .* (version 1, 1 models" "$tmp/guildhall.log" || { echo "
 # the pinned public half, hashes the source file against the
 # manifest, and only then loads and advertises (the guildhall's
 # registry view carries the node).
-"$tmp/daemon" serve -guildhall ws://127.0.0.1:8099/node -node n_dev_1 -tokens dev/tokens.json \
-  -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" &>"$tmp/guild.log" &
+"$tmp/daemon" serve --guildhall ws://127.0.0.1:8099/node --node n_dev_1 --tokens dev/tokens.json \
+  --engine "$tmp/engine.json" --catalog-key "$tmp/pub.pem" &>"$tmp/guild.log" &
 bd=$!
 for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/guild.log" && break; sleep 0.1; done
 grep -q "guildhall connected" "$tmp/guild.log" || { echo "FAIL: daemon never connected"; cat "$tmp/guild.log" "$tmp/guildhall.log"; exit 1; }
@@ -104,8 +104,8 @@ cat >"$tmp/engine2.json" <<EOF
 EOF
 mkdir -p "$tmp/weights"
 echo "proposal-fixture-weights" >"$tmp/weights/member-new-model.gguf"
-"$tmp/daemon" serve -guildhall ws://127.0.0.1:8099/node -node n_dev_2 -tokens dev/tokens.json \
-  -engine "$tmp/engine2.json" -catalog-key "$tmp/pub.pem" &>"$tmp/daemon2.log" &
+"$tmp/daemon" serve --guildhall ws://127.0.0.1:8099/node --node n_dev_2 --tokens dev/tokens.json \
+  --engine "$tmp/engine2.json" --catalog-key "$tmp/pub.pem" &>"$tmp/daemon2.log" &
 bd2=$!
 proposed=""
 for _ in $(seq 1 300); do

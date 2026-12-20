@@ -50,7 +50,7 @@ a url whose host is not local: loopback, an RFC1918 or unique-local
 address, or link-local. The daemon meters an engine on the member's
 own machine. An engine on a remote host is a forwarding endpoint,
 and its answers are bytes nobody verified. A genuinely remote
-engine needs the founder's exception: `-allowed-hosts` reads an
+engine needs the founder's exception: `--allowed-hosts` reads an
 overlay file, and each entry in its `engine_host_exceptions` array
 allows one host.
 
@@ -252,18 +252,18 @@ llama-server itself and the supervisor attaches to it, exactly the
 production shape. Run it where you have a llama.cpp build:
 
 ```sh
-go run ./guild/e2elane -llama-server /path/to/llama-server \
-  -model /path/to/smoke.gguf
+go run ./guild/e2elane --llama-server /path/to/llama-server \
+  --model /path/to/smoke.gguf
 ```
 
-`-selftest` needs no engine. The goldens under `engines/lane/` are
-checked in; `-write-golden` re-pins them after a deliberate engine
+`--selftest` needs no engine. The goldens under `engines/lane/` are
+checked in; `--write-golden` re-pins them after a deliberate engine
 move. CI runs the selftest only — the guild distributes no engines,
 so no runner builds one (#110).
 
 ## The release channel
 
-The guildhall's `-release-dir` serves the daemon set: one tarball
+The guildhall's `--release-dir` serves the daemon set: one tarball
 per platform, `guild.version`, the pinned public half, and the
 SHA256SUMS checksum index. The installer downloads the artifacts
 and verifies the checksums before installing anything. The channel

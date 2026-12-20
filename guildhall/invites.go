@@ -61,8 +61,8 @@ func (c *inviteCfg) validate() error {
 	}
 	if c.smtpFrom != "" && c.smtpAddr == "" {
 		return fmt.Errorf(
-			"-smtp-from is set but -smtp-addr is empty — the sender " +
-				"names no relay; set -smtp-addr or drop -smtp-from",
+			"--smtp-from is set but --smtp-addr is empty — the sender " +
+				"names no relay; set --smtp-addr or drop --smtp-from",
 		)
 	}
 	return nil
@@ -126,14 +126,14 @@ func addInviteFlags() *inviteCfg {
 	flag.StringVar(
 		&c.smtpAddr, "smtp-addr", "",
 		"host:port of the SMTP relay the hall's mail sends through (invite "+
-			"mail needs -smtp-from beside it — without one, mints fall back "+
+			"mail needs --smtp-from beside it — without one, mints fall back "+
 			"to hand-delivery; the founder notices #121 sends over the same "+
-			"relay From the -notify-email address)",
+			"relay From the --notify-email address)",
 	)
 	flag.StringVar(
 		&c.smtpFrom, "smtp-from", "",
 		"the address the invite mail is sent from (required with "+
-			"-smtp-addr)",
+			"--smtp-addr)",
 	)
 	return c
 }
@@ -183,7 +183,7 @@ func inviteWiringOf(
 		return nil
 	}
 	// The shared-relay posture (#121): a relay may stand for the
-	// founder's notices alone, so a missing -smtp-from is no boot
+	// founder's notices alone, so a missing --smtp-from is no boot
 	// refusal — but the operator must hear why invite mail will
 	// not send, and the founder-notices aside is only true when
 	// founder mail is on.
@@ -194,13 +194,13 @@ func inviteWiringOf(
 				"relay with their own From)"
 		}
 		log.Warn(
-			"invite mail is off: -smtp-addr names a relay but -smtp-from " +
+			"invite mail is off: --smtp-addr names a relay but --smtp-from " +
 				"names no sender, so mints log hand-delivery at every mint" + aside,
 		)
 	}
-	mailOff := "-smtp-addr"
+	mailOff := "--smtp-addr"
 	if cfg.inv.smtpAddr != "" {
-		mailOff = "-smtp-from"
+		mailOff = "--smtp-from"
 	}
 	return &inviteSurface{
 		keys: keys, led: led, base: base, guild: cfg.guildName,
@@ -293,7 +293,7 @@ type inviteSurface struct {
 	sender  mail.Sender // nil = mail off, hand-delivery
 	// mailOff is the flag whose absence turned mail off — the hint
 	// the per-mint warning carries. inviteWiringOf always sets it:
-	// -smtp-addr when no relay is named, -smtp-from when a relay
+	// --smtp-addr when no relay is named, --smtp-from when a relay
 	// stands without a sender (#121). A zero value would render the
 	// warning flagless, so construction sites must not skip it.
 	mailOff string

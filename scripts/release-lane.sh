@@ -3,7 +3,7 @@
 # real binaries (issue #54, attach-only since #110): a release set
 # staged the way the Nix release-set build stages it (tarballs,
 # version stamp, pinned key, checksums), the guildhall serving it
-# from -release-dir, the guild.sh installer running against it under
+# from --release-dir, the guild.sh installer running against it under
 # GUILD_INSTALL_ROOT, and the installed daemon dialing, requesting
 # a link, and being approved — the unit's own ExecStart line, run
 # directly with the test root prefixed.
@@ -61,9 +61,9 @@ echo "release-lane: booting the guildhall as the release channel" >&2
 echo '{}' > "$tmp/tokens.json"
 echo '{}' > "$tmp/keys.json"
 echo '{}' > "$tmp/api-tokens.json"
-"$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" \
-  -member-keys "$tmp/keys.json" -api-tokens "$tmp/api-tokens.json" \
-  -release-dir "$rel" &> "$tmp/guildhall.log" &
+"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+  --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
+  --release-dir "$rel" &> "$tmp/guildhall.log" &
 gh=$!
 up=""
 for _ in $(seq 1 100); do
@@ -99,8 +99,8 @@ echo "release-lane: a tampered release dir refuses the boot" >&2
 bad="$tmp/bad-release"
 cp -r "$rel" "$bad"
 printf 'x' >> "$bad/guild-linux-amd64.tar.gz"
-"$tmp/guildhall" -addr 127.0.0.1:8096 -auth=false -tokens "$tmp/tokens.json" \
-  -release-dir "$bad" &> "$tmp/tampered.log" &
+"$tmp/guildhall" --addr 127.0.0.1:8096 --auth=false --tokens "$tmp/tokens.json" \
+  --release-dir "$bad" &> "$tmp/tampered.log" &
 gh2=$!
 sleep 1
 kill -0 "$gh2" 2>/dev/null && fail "the guildhall booted on a tampered dir"
