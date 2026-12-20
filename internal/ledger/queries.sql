@@ -40,3 +40,67 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 -- name: GetMetered :one
 SELECT job, member, node, model, prompt, output, node_prompt, node_output, sharpened
 FROM metered_jobs WHERE job = ?;
+
+-- name: GetMember :one
+SELECT name, created, elevated FROM members WHERE name = ?;
+
+-- name: ElevateMember :exec
+UPDATE members SET elevated = ? WHERE name = ?;
+
+-- name: InsertMemberEvent :one
+INSERT INTO member_events (ts, member, kind, detail) VALUES (?, ?, ?, ?)
+RETURNING id;
+
+-- name: ListMemberEvents :many
+SELECT id, ts, member, kind, detail FROM member_events
+WHERE member = ? ORDER BY id;
+
+-- name: DraftInvitation :one
+INSERT INTO invitations (invitee, email, reason, sponsor, drafted_at)
+VALUES (?, ?, ?, ?, ?)
+RETURNING id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at;
+
+-- name: SelfExecuteInvitation :one
+INSERT INTO invitations
+    (invitee, email, reason, sponsor, cosigner, status, code,
+     drafted_at, cosigned_at, minted_at, expires)
+VALUES (?, ?, ?, ?, ?, 'minted', ?, ?, ?, ?, ?)
+RETURNING id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at;
+
+-- name: CosignInvitation :one
+UPDATE invitations
+SET cosigner = ?, cosigned_at = ?, status = 'signed'
+WHERE id = ? AND status = 'drafted' AND cosigner IS NULL
+RETURNING id;
+
+-- name: MintInvitation :one
+UPDATE invitations
+SET code = ?, minted_at = ?, expires = ?, status = 'minted'
+WHERE id = ? AND status = 'signed' AND code = ''
+RETURNING id;
+
+-- name: GetInvitation :one
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at
+FROM invitations WHERE id = ?;
+
+-- name: GetInvitationByCode :one
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at
+FROM invitations WHERE code = ? AND code <> '';
+
+-- name: ListInvitations :many
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at
+FROM invitations ORDER BY id;
+
+-- name: ListInvitationsFor :many
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at
+FROM invitations WHERE sponsor = ? OR cosigner = ? ORDER BY id;
+
+-- name: GrantInvitation :execrows
+UPDATE invitations SET granted_at = ?
+WHERE id = ? AND status = 'minted' AND granted_at = '';

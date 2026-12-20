@@ -26,8 +26,9 @@
 -- promise.
 
 CREATE TABLE IF NOT EXISTS members (
-    name    TEXT PRIMARY KEY,
-    created TEXT NOT NULL
+    name     TEXT PRIMARY KEY,
+    created  TEXT NOT NULL,
+    elevated TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS floors (
@@ -96,4 +97,79 @@ CREATE TRIGGER IF NOT EXISTS metered_jobs_no_delete
 BEFORE DELETE ON metered_jobs
 BEGIN
     SELECT RAISE(ABORT, 'ledger: metered rows are written once');
+END;
+
+-- Member events (#117): the visible non-money events about a
+-- member — phase 0, the late-founder elevation with the assembly
+-- decision as its detail. Append-only, like every record.
+
+CREATE TABLE IF NOT EXISTS member_events (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts     TEXT NOT NULL,
+    member TEXT NOT NULL REFERENCES members(name),
+    kind   TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TRIGGER IF NOT EXISTS member_events_no_update
+BEFORE UPDATE ON member_events
+BEGIN
+    SELECT RAISE(ABORT, 'ledger: member events are append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS member_events_no_delete
+BEFORE DELETE ON member_events
+BEGIN
+    SELECT RAISE(ABORT, 'ledger: member events are append-only');
+END;
+
+-- Invitations (#117): the two-member attestation. One row per
+-- invitation; the lifecycle moves status drafted → signed →
+-- minted, guarded by the update queries' WHERE clauses — no code
+-- exists until the row is signed, and a signed row mints exactly
+-- once. cosigner is NULL until the second signature lands.
+
+CREATE TABLE IF NOT EXISTS invitations (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    invitee     TEXT NOT NULL,
+    email       TEXT NOT NULL,
+    reason      TEXT NOT NULL,
+    sponsor     TEXT NOT NULL REFERENCES members(name),
+    cosigner    TEXT REFERENCES members(name),
+    status      TEXT NOT NULL DEFAULT 'drafted'
+                CHECK (status IN ('drafted', 'signed', 'minted')),
+    code        TEXT NOT NULL DEFAULT '',
+    drafted_at  TEXT NOT NULL,
+    cosigned_at TEXT NOT NULL DEFAULT '',
+    minted_at   TEXT NOT NULL DEFAULT '',
+    expires     TEXT NOT NULL DEFAULT '',
+    granted_at  TEXT NOT NULL DEFAULT ''
+);
+
+-- A minted code is unique — the code is the capability, and two
+-- live invitations cannot share one. Drafts carry no code yet, so
+-- the uniqueness is partial.
+
+CREATE UNIQUE INDEX IF NOT EXISTS invitations_code
+ON invitations(code) WHERE code <> '';
+
+-- The attested fields are immutable: an UPDATE may move the
+-- lifecycle (cosigner, status, timestamps, code) — never rewrite
+-- who vouched for whom, for whom, or why.
+
+CREATE TRIGGER IF NOT EXISTS invitations_attestation_immutable
+BEFORE UPDATE ON invitations
+WHEN OLD.invitee <> NEW.invitee
+    OR OLD.email <> NEW.email
+    OR OLD.reason <> NEW.reason
+    OR OLD.sponsor <> NEW.sponsor
+    OR OLD.drafted_at <> NEW.drafted_at
+BEGIN
+    SELECT RAISE(ABORT, 'ledger: the attestation is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS invitations_no_delete
+BEFORE DELETE ON invitations
+BEGIN
+    SELECT RAISE(ABORT, 'ledger: invitations are append-only records');
 END;

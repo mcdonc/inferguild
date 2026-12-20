@@ -63,6 +63,68 @@ func (q *Queries) BalanceOf(ctx context.Context, arg BalanceOfParams) (int64, er
 	return column_1, err
 }
 
+const cosignInvitation = `-- name: CosignInvitation :one
+UPDATE invitations
+SET cosigner = ?, cosigned_at = ?, status = 'signed'
+WHERE id = ? AND status = 'drafted' AND cosigner IS NULL
+RETURNING id
+`
+
+type CosignInvitationParams struct {
+	Cosigner   sql.NullString
+	CosignedAt string
+	ID         int64
+}
+
+func (q *Queries) CosignInvitation(ctx context.Context, arg CosignInvitationParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, cosignInvitation, arg.Cosigner, arg.CosignedAt, arg.ID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const draftInvitation = `-- name: DraftInvitation :one
+INSERT INTO invitations (invitee, email, reason, sponsor, drafted_at)
+VALUES (?, ?, ?, ?, ?)
+RETURNING id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at
+`
+
+type DraftInvitationParams struct {
+	Invitee   string
+	Email     string
+	Reason    string
+	Sponsor   string
+	DraftedAt string
+}
+
+func (q *Queries) DraftInvitation(ctx context.Context, arg DraftInvitationParams) (Invitation, error) {
+	row := q.db.QueryRowContext(ctx, draftInvitation,
+		arg.Invitee,
+		arg.Email,
+		arg.Reason,
+		arg.Sponsor,
+		arg.DraftedAt,
+	)
+	var i Invitation
+	err := row.Scan(
+		&i.ID,
+		&i.Invitee,
+		&i.Email,
+		&i.Reason,
+		&i.Sponsor,
+		&i.Cosigner,
+		&i.Status,
+		&i.Code,
+		&i.DraftedAt,
+		&i.CosignedAt,
+		&i.MintedAt,
+		&i.Expires,
+		&i.GrantedAt,
+	)
+	return i, err
+}
+
 const earningsOf = `-- name: EarningsOf :one
 SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0
 `
@@ -72,6 +134,20 @@ func (q *Queries) EarningsOf(ctx context.Context, credit string) (int64, error) 
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const elevateMember = `-- name: ElevateMember :exec
+UPDATE members SET elevated = ? WHERE name = ?
+`
+
+type ElevateMemberParams struct {
+	Elevated string
+	Name     string
+}
+
+func (q *Queries) ElevateMember(ctx context.Context, arg ElevateMemberParams) error {
+	_, err := q.db.ExecContext(ctx, elevateMember, arg.Elevated, arg.Name)
+	return err
 }
 
 const ensureMember = `-- name: EnsureMember :exec
@@ -100,6 +176,71 @@ func (q *Queries) GetFloor(ctx context.Context, member string) (int64, error) {
 	var groats int64
 	err := row.Scan(&groats)
 	return groats, err
+}
+
+const getInvitation = `-- name: GetInvitation :one
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at
+FROM invitations WHERE id = ?
+`
+
+func (q *Queries) GetInvitation(ctx context.Context, id int64) (Invitation, error) {
+	row := q.db.QueryRowContext(ctx, getInvitation, id)
+	var i Invitation
+	err := row.Scan(
+		&i.ID,
+		&i.Invitee,
+		&i.Email,
+		&i.Reason,
+		&i.Sponsor,
+		&i.Cosigner,
+		&i.Status,
+		&i.Code,
+		&i.DraftedAt,
+		&i.CosignedAt,
+		&i.MintedAt,
+		&i.Expires,
+		&i.GrantedAt,
+	)
+	return i, err
+}
+
+const getInvitationByCode = `-- name: GetInvitationByCode :one
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at
+FROM invitations WHERE code = ? AND code <> ''
+`
+
+func (q *Queries) GetInvitationByCode(ctx context.Context, code string) (Invitation, error) {
+	row := q.db.QueryRowContext(ctx, getInvitationByCode, code)
+	var i Invitation
+	err := row.Scan(
+		&i.ID,
+		&i.Invitee,
+		&i.Email,
+		&i.Reason,
+		&i.Sponsor,
+		&i.Cosigner,
+		&i.Status,
+		&i.Code,
+		&i.DraftedAt,
+		&i.CosignedAt,
+		&i.MintedAt,
+		&i.Expires,
+		&i.GrantedAt,
+	)
+	return i, err
+}
+
+const getMember = `-- name: GetMember :one
+SELECT name, created, elevated FROM members WHERE name = ?
+`
+
+func (q *Queries) GetMember(ctx context.Context, name string) (Member, error) {
+	row := q.db.QueryRowContext(ctx, getMember, name)
+	var i Member
+	err := row.Scan(&i.Name, &i.Created, &i.Elevated)
+	return i, err
 }
 
 const getMetered = `-- name: GetMetered :one
@@ -136,6 +277,48 @@ func (q *Queries) GetMetered(ctx context.Context, job string) (GetMeteredRow, er
 	return i, err
 }
 
+const grantInvitation = `-- name: GrantInvitation :execrows
+UPDATE invitations SET granted_at = ?
+WHERE id = ? AND status = 'minted' AND granted_at = ''
+`
+
+type GrantInvitationParams struct {
+	GrantedAt string
+	ID        int64
+}
+
+func (q *Queries) GrantInvitation(ctx context.Context, arg GrantInvitationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, grantInvitation, arg.GrantedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const insertMemberEvent = `-- name: InsertMemberEvent :one
+INSERT INTO member_events (ts, member, kind, detail) VALUES (?, ?, ?, ?)
+RETURNING id
+`
+
+type InsertMemberEventParams struct {
+	Ts     string
+	Member string
+	Kind   string
+	Detail string
+}
+
+func (q *Queries) InsertMemberEvent(ctx context.Context, arg InsertMemberEventParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertMemberEvent,
+		arg.Ts,
+		arg.Member,
+		arg.Kind,
+		arg.Detail,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertMetered = `-- name: InsertMetered :exec
 INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created, sharpened)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -168,6 +351,97 @@ func (q *Queries) InsertMetered(ctx context.Context, arg InsertMeteredParams) er
 		arg.Sharpened,
 	)
 	return err
+}
+
+const listInvitations = `-- name: ListInvitations :many
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at
+FROM invitations ORDER BY id
+`
+
+func (q *Queries) ListInvitations(ctx context.Context) ([]Invitation, error) {
+	rows, err := q.db.QueryContext(ctx, listInvitations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Invitation
+	for rows.Next() {
+		var i Invitation
+		if err := rows.Scan(
+			&i.ID,
+			&i.Invitee,
+			&i.Email,
+			&i.Reason,
+			&i.Sponsor,
+			&i.Cosigner,
+			&i.Status,
+			&i.Code,
+			&i.DraftedAt,
+			&i.CosignedAt,
+			&i.MintedAt,
+			&i.Expires,
+			&i.GrantedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInvitationsFor = `-- name: ListInvitationsFor :many
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at
+FROM invitations WHERE sponsor = ? OR cosigner = ? ORDER BY id
+`
+
+type ListInvitationsForParams struct {
+	Sponsor  string
+	Cosigner sql.NullString
+}
+
+func (q *Queries) ListInvitationsFor(ctx context.Context, arg ListInvitationsForParams) ([]Invitation, error) {
+	rows, err := q.db.QueryContext(ctx, listInvitationsFor, arg.Sponsor, arg.Cosigner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Invitation
+	for rows.Next() {
+		var i Invitation
+		if err := rows.Scan(
+			&i.ID,
+			&i.Invitee,
+			&i.Email,
+			&i.Reason,
+			&i.Sponsor,
+			&i.Cosigner,
+			&i.Status,
+			&i.Code,
+			&i.DraftedAt,
+			&i.CosignedAt,
+			&i.MintedAt,
+			&i.Expires,
+			&i.GrantedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listJournal = `-- name: ListJournal :many
@@ -219,6 +493,40 @@ func (q *Queries) ListJournal(ctx context.Context) ([]ListJournalRow, error) {
 	return items, nil
 }
 
+const listMemberEvents = `-- name: ListMemberEvents :many
+SELECT id, ts, member, kind, detail FROM member_events
+WHERE member = ? ORDER BY id
+`
+
+func (q *Queries) ListMemberEvents(ctx context.Context, member string) ([]MemberEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listMemberEvents, member)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MemberEvent
+	for rows.Next() {
+		var i MemberEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.Ts,
+			&i.Member,
+			&i.Kind,
+			&i.Detail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMembers = `-- name: ListMembers :many
 SELECT name FROM members ORDER BY created, name
 `
@@ -244,6 +552,32 @@ func (q *Queries) ListMembers(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const mintInvitation = `-- name: MintInvitation :one
+UPDATE invitations
+SET code = ?, minted_at = ?, expires = ?, status = 'minted'
+WHERE id = ? AND status = 'signed' AND code = ''
+RETURNING id
+`
+
+type MintInvitationParams struct {
+	Code     string
+	MintedAt string
+	Expires  string
+	ID       int64
+}
+
+func (q *Queries) MintInvitation(ctx context.Context, arg MintInvitationParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, mintInvitation,
+		arg.Code,
+		arg.MintedAt,
+		arg.Expires,
+		arg.ID,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const replayJournal = `-- name: ReplayJournal :many
@@ -283,6 +617,60 @@ func (q *Queries) ReplayJournal(ctx context.Context) ([]ReplayJournalRow, error)
 		return nil, err
 	}
 	return items, nil
+}
+
+const selfExecuteInvitation = `-- name: SelfExecuteInvitation :one
+INSERT INTO invitations
+    (invitee, email, reason, sponsor, cosigner, status, code,
+     drafted_at, cosigned_at, minted_at, expires)
+VALUES (?, ?, ?, ?, ?, 'minted', ?, ?, ?, ?, ?)
+RETURNING id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at
+`
+
+type SelfExecuteInvitationParams struct {
+	Invitee    string
+	Email      string
+	Reason     string
+	Sponsor    string
+	Cosigner   sql.NullString
+	Code       string
+	DraftedAt  string
+	CosignedAt string
+	MintedAt   string
+	Expires    string
+}
+
+func (q *Queries) SelfExecuteInvitation(ctx context.Context, arg SelfExecuteInvitationParams) (Invitation, error) {
+	row := q.db.QueryRowContext(ctx, selfExecuteInvitation,
+		arg.Invitee,
+		arg.Email,
+		arg.Reason,
+		arg.Sponsor,
+		arg.Cosigner,
+		arg.Code,
+		arg.DraftedAt,
+		arg.CosignedAt,
+		arg.MintedAt,
+		arg.Expires,
+	)
+	var i Invitation
+	err := row.Scan(
+		&i.ID,
+		&i.Invitee,
+		&i.Email,
+		&i.Reason,
+		&i.Sponsor,
+		&i.Cosigner,
+		&i.Status,
+		&i.Code,
+		&i.DraftedAt,
+		&i.CosignedAt,
+		&i.MintedAt,
+		&i.Expires,
+		&i.GrantedAt,
+	)
+	return i, err
 }
 
 const setFloor = `-- name: SetFloor :exec
