@@ -649,6 +649,95 @@ func TestInviteNote(t *testing.T) {
 	if got := inviteNote(c3, true); !strings.Contains(got, "none set") {
 		t.Errorf("founderless note = %q", got)
 	}
+	// The newly-legal shape (#121): a relay without a sender keeps
+	// the mail-off boot line — the relay alone carries no mail.
+	c4 := c
+	c4.smtpFrom = ""
+	if got := inviteNote(c4, true); !strings.Contains(
+		got, "off (hand-delivery)",
+	) {
+		t.Errorf("relay-without-sender note = %q", got)
+	}
+}
+
+// TestMailOffHints pins the two mail-off log lines against the
+// shapes #121 legalized: the boot warning's founder-notices aside
+// is present only when founder mail is on, and the per-mint
+// warning hints at the flag that is actually missing (-smtp-from
+// for a relay without a sender, -smtp-addr for no relay).
+func TestMailOffHints(t *testing.T) {
+	dir := t.TempDir()
+	keysPath := filepath.Join(dir, "mk.json")
+	if werr := os.WriteFile(keysPath, []byte("{}"), 0o600); werr != nil {
+		t.Fatalf("seed keys: %v", werr)
+	}
+	keys, err := memberkey.OpenFile(keysPath)
+	if err != nil {
+		t.Fatalf("keys: %v", err)
+	}
+	led, err := ledger.Open(filepath.Join(dir, "ledger.db"))
+	if err != nil {
+		t.Fatalf("ledger: %v", err)
+	}
+	t.Cleanup(func() { _ = led.Close() })
+	var sink lockedBuffer
+	log := bufferLogger(&sink)
+	base := serverCfg{inv: inviteCfg{smtpAddr: "r:25"}}
+	if s := inviteWiringOf(base, keys, led, "http://127.0.0.1:1", log); s == nil {
+		t.Fatal("the surface did not wire")
+	}
+	for _, want := range []string{
+		"invite mail is off", "-smtp-from names no sender",
+	} {
+		if !strings.Contains(sink.String(), want) {
+			t.Errorf("boot warning lacks %q:\n%s", want, sink.String())
+		}
+	}
+	if strings.Contains(sink.String(), "founder notices") {
+		t.Errorf("the aside fired with founder mail off:\n%s", sink.String())
+	}
+	on := base
+	on.notify = notifyCfg{email: "founder@g.example"}
+	var sink2 lockedBuffer
+	inviteWiringOf(on, keys, led, "http://127.0.0.1:1", bufferLogger(&sink2))
+	if !strings.Contains(sink2.String(), "founder notices") {
+		t.Errorf("the aside is missing with mail on:\n%s", sink2.String())
+	}
+	// The per-mint hint follows the shape.
+	s := inviteWiringOf(base, keys, led, "http://127.0.0.1:1", discardLogger())
+	if s.mailOff != "-smtp-from" {
+		t.Errorf("relay-without-sender hint = %q, want -smtp-from", s.mailOff)
+	}
+	bare := serverCfg{}
+	s2 := inviteWiringOf(bare, keys, led, "http://127.0.0.1:1", discardLogger())
+	if s2.mailOff != "-smtp-addr" {
+		t.Errorf("no-relay hint = %q, want -smtp-addr", s2.mailOff)
+	}
+}
+
+// TestWarnDoorbellWithoutQueue pins the queueless doorbell's boot
+// warning: a configured inbox with no queue gets the one line
+// naming the missing flags, and a queue's presence keeps the log
+// quiet.
+func TestWarnDoorbellWithoutQueue(t *testing.T) {
+	var sink lockedBuffer
+	log := bufferLogger(&sink)
+	fm := &founderMail{log: log}
+	warnDoorbellWithoutQueue(fm, nil, log)
+	if !strings.Contains(
+		sink.String(), "no proposal queue is mounted",
+	) {
+		t.Errorf("no warning for the queueless doorbell:\n%s", sink.String())
+	}
+	if !strings.Contains(sink.String(), "-ledger and -catalog") {
+		t.Errorf("the warning does not name the flags:\n%s", sink.String())
+	}
+	sink.buf.Reset()
+	warnDoorbellWithoutQueue(nil, nil, log)
+	warnDoorbellWithoutQueue(fm, &proposalQueue{}, log)
+	if sink.String() != "" {
+		t.Errorf("a quiet shape logged:\n%s", sink.String())
+	}
 }
 
 // captureStdout runs fn with os.Stdout through a pipe and returns

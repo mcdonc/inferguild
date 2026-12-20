@@ -161,7 +161,7 @@ Three flags govern the mail, all empty by default:
   relay named here also carries the invite mail (#117), and the
   absence doorbell (#122), the verdict mail (#126), and invite
   delivery (#127) will send over the same relay. The invite mail
-  names its sender with `-smtp-from`; the founder's notices do
+  takes its sender from `-smtp-from`; the founder's notices do
   not need it.
 
 The mail is a doorbell, not a workflow. The queue stays the
@@ -174,8 +174,8 @@ one.
 A re-proposal rings the bell again: each arrival sends one mail,
 and the queue still holds one row per member and model. A proposal
 whose model id carries a line break cannot travel in a subject
-header. The send refuses, the warning line names the draft, and
-the queue still lists it.
+header. The send refuses, the warning line carries the member and
+model, and the queue still lists it.
 
 The NixOS module exposes the same three knobs:
 `services.guildhall.notifyEmail`, `notifyFrom`, and

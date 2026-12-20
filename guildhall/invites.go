@@ -185,19 +185,27 @@ func inviteWiringOf(
 	// The shared-relay posture (#121): a relay may stand for the
 	// founder's notices alone, so a missing -smtp-from is no boot
 	// refusal — but the operator must hear why invite mail will
-	// not send.
+	// not send, and the founder-notices aside is only true when
+	// founder mail is on.
 	if cfg.inv.smtpAddr != "" && cfg.inv.smtpFrom == "" {
+		aside := ""
+		if cfg.notify.email != "" {
+			aside = " (the founder notices #121 send over the same " +
+				"relay with their own From)"
+		}
 		log.Warn(
 			"invite mail is off: -smtp-addr names a relay but -smtp-from " +
-				"names no sender, so mints log hand-delivery at every mint " +
-				"(the founder notices #121 sends over the same relay with " +
-				"their own From)",
+				"names no sender, so mints log hand-delivery at every mint" + aside,
 		)
+	}
+	mailOff := "-smtp-addr"
+	if cfg.inv.smtpAddr != "" {
+		mailOff = "-smtp-from"
 	}
 	return &inviteSurface{
 		keys: keys, led: led, base: base, guild: cfg.guildName,
 		limits: cfg.inv.limits(), founder: cfg.inv.founder,
-		sender: senderOf(&cfg.inv), log: log,
+		sender: senderOf(&cfg.inv), mailOff: mailOff, log: log,
 		floorDefault: cfg.floor,
 	}
 }
@@ -283,6 +291,12 @@ type inviteSurface struct {
 	limits  invite.Limits
 	founder string
 	sender  mail.Sender // nil = mail off, hand-delivery
+	// mailOff is the flag whose absence turned mail off — the hint
+	// the per-mint warning carries. Empty: mail is on. Since #121
+	// the relay may stand for the founder's notices alone, so a
+	// relay set but sender missing is its own shape, with its own
+	// hint (-smtp-from, not -smtp-addr).
+	mailOff string
 	log     *slog.Logger
 	// floorDefault is the assembly's floor for members without a
 	// floors row — the number standing is judged against.
@@ -595,7 +609,7 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 	}
 	if s.sender == nil {
 		s.log.Warn(
-			"invite minted but no mail relay is configured (-smtp-addr) — "+
+			"invite minted but mail is off: "+s.mailOff+" is unset — "+
 				"the code waits for hand-delivery at GET /invitations/"+fmt.Sprint(inv.ID),
 			"invite", inv.ID, "sponsor", inv.Sponsor,
 		)
