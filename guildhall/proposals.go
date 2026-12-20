@@ -10,7 +10,8 @@
 // says yes.
 //
 // The policy fields are the founder's alone: tier and price, with
-// defaults derived from the claimed context and quant class so
+// defaults derived from the draft's measured set — the files' byte
+// total, the window's cache allowance, the quant family — so
 // "guildhall catalog approve <member> <model>" is the whole
 // ceremony. No technical field is founder-typed.
 package main
@@ -21,7 +22,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -258,7 +258,7 @@ func (q *proposalQueue) viewOf(
 	doc catalog.Document,
 ) proposalView {
 	digest, _ := catalog.FilesDigest(p.Files)
-	tier, price := SuggestTierPrice(p.Quant, p.Context)
+	tier, price := SuggestTierPrice(p.Quant, p.Context, p.Files)
 	v := proposalView{
 		Member:         p.Member,
 		Node:           p.Node,
@@ -347,7 +347,7 @@ func (q *proposalQueue) approveHandler() http.Handler {
 		if !ok {
 			return
 		}
-		tier, price, ok := resolvePolicy(w, &body, p.Quant, p.Context)
+		tier, price, ok := resolvePolicy(w, &body, p)
 		if !ok {
 			return
 		}
@@ -566,17 +566,16 @@ func (q *proposalQueue) pending(
 }
 
 // resolvePolicy reads the founder's two fields against the draft's
-// claims: an absent tier takes the derived default, a given tier
-// must be one of the table's classes, and an absent price half
-// takes the derived one. The claim is the only technical input —
+// measured set: an absent tier takes the derived default, a given
+// tier must be one of the table's classes, and an absent price half
+// takes the derived one. The draft is the only technical input —
 // and it was measured, not typed.
 func resolvePolicy(
 	w http.ResponseWriter,
 	body *approveBody,
-	quant string,
-	context int,
+	p *ledger.ModelProposal,
 ) (string, protocol.Price, bool) {
-	defTier, defPrice := SuggestTierPrice(quant, context)
+	defTier, defPrice := SuggestTierPrice(p.Quant, p.Context, p.Files)
 	tier := defTier
 	if body.Tier != "" {
 		if _, ok := catalog.TierOf(body.Tier); !ok {
@@ -649,38 +648,30 @@ func containerDigest(
 }
 
 // SuggestTierPrice derives the approval defaults from the draft's
-// claims — the context window and the quant class. The tier is a
-// VRAM band: a wider window and a fatter quant need more of one,
-// so the suggestion climbs the table. The price follows the same
-// shape as the founder's own table (the out half at twice the in
-// half), scaled by the window class and doubled for the
-// high-precision quants. Defaults are a starting point, never a
-// verdict: the founder overrides either by flag, and the assembly's
-// price stays a catalog edit away. Deterministic by construction —
-// the same claims always suggest the same policy.
+// measured set. The bytes decide the band: the files' byte total
+// (summed across shards — the draft carries measured facts, #119,
+// not claims to trust) plus a KV-cache allowance the context
+// window drives, and the tier is the smallest class whose band
+// holds the total. A high-precision quant label climbs one class,
+// as it always has — the q8 and floating-point families carry a
+// fat KV and activation footprint on top of their heavier weights,
+// and the measured bytes already say the same thing.
+//
+// The price reads the tier table's own column (the out half at
+// twice the in half, scaled by the class), doubled for the
+// high-precision families — the founder's ladder, kept, now with
+// no hiding place outside the table. Defaults are a starting
+// point, never a verdict: the founder overrides either by flag,
+// and the assembly's price stays a catalog edit away.
+// Deterministic by construction — the same draft always suggests
+// the same policy.
 func SuggestTierPrice(
 	quant string,
 	context int,
+	files []protocol.ModelFile,
 ) (string, protocol.Price) {
-	ladder := []struct {
-		maxContext int
-		tier       string
-		price      int64
-	}{
-		{8192, "t1", 1},
-		{32768, "t2", 2},
-		{65536, "t3", 3},
-		{131072, "t4", 4},
-		{math.MaxInt, "t5", 6},
-	}
-	tier, base := "t5", int64(6)
-	for _, rung := range ladder {
-		if context <= rung.maxContext {
-			tier, base = rung.tier, rung.price
-			break
-		}
-	}
-	price := protocol.Price{InPer1k: base, OutPer1k: 2 * base}
+	tier := catalog.SmallestTierFor(tierNeedMiB(files, context)).ID
+	price, _ := catalog.TierPrice(tier)
 	if highPrecision(quant) {
 		if tier != "t5" {
 			tier = nextTier(tier)
@@ -689,6 +680,32 @@ func SuggestTierPrice(
 		price.OutPer1k *= 2
 	}
 	return tier, price
+}
+
+// kvAllowanceBytesPerToken is the KV-cache allowance's factor:
+// bytes of cache budgeted per context token, on top of the
+// weights. The number is policy, pinned by DESIGN's own anchor —
+// a 14B-q4 (~9 GiB of weights) in t3's 16–24 GB band — not by
+// taste: at the anchor's 32k window the allowance adds 8 GiB, and
+// 17 GiB lands inside t3 and past t2's ceiling. It is generous on
+// purpose, the way placement already thinks and the way the tier
+// table stays generous: not every 14B is GQA, and the allowance
+// must hold the fat-KV shapes the byte total cannot see.
+const kvAllowanceBytesPerToken = 262144 // 0.25 MiB per context token
+
+// tierNeedMiB folds the draft into one VRAM need, in MiB: the
+// weights' byte total plus the window's cache allowance, rounded
+// up — the band fit wants the ceiling comparison, and a fraction
+// of a MiB is still a MiB the card must find.
+func tierNeedMiB(files []protocol.ModelFile, context int) int64 {
+	total := int64(0)
+	for i := range files {
+		total += files[i].Bytes
+	}
+	if context > 0 {
+		total += int64(context) * kvAllowanceBytesPerToken
+	}
+	return (total + (1 << 20) - 1) >> 20
 }
 
 // highPrecision reports whether a quant label carries a
