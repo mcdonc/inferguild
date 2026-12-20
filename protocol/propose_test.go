@@ -1,0 +1,135 @@
+package protocol
+
+// The model.propose wire (§11, #119): shape validation at both
+// ends, and the decode registry's handling of the type.
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+// validProposal is a well-formed draft.
+func validProposal() *ModelPropose {
+	return &ModelPropose{
+		Envelope: Envelope{
+			V: Version, Type: TypeModelPropose,
+			MID: "m_30H", TS: time.Now().UTC(),
+		},
+		Model:     "qwen3-14b-q4",
+		Container: ContainerGGUF,
+		Quant:     "q4_k_m",
+		Context:   32768,
+		Engine:    "llama.cpp",
+		Files: []ModelFile{
+			{Name: "qwen3-14b-q4.gguf", SHA256: strings.Repeat("a", 64), Bytes: 1000},
+		},
+	}
+}
+
+// TestValidateModelProposeAccepts pins the well-formed draft: every
+// field the entry needs, in the shape a blessed entry signs.
+func TestValidateModelProposeAccepts(t *testing.T) {
+	if err := ValidateModelPropose(validProposal()); err != nil {
+		t.Fatalf("valid proposal refused: %v", err)
+	}
+	// A safetensors set carries the same rules with a looser count.
+	p := validProposal()
+	p.Container = ContainerSafetensors
+	p.Files = []ModelFile{
+		{
+			Name:   "model.safetensors.index.json",
+			SHA256: strings.Repeat("b", 64),
+			Bytes:  10,
+		},
+		{
+			Name:   "model-00001-of-00002.safetensors",
+			SHA256: strings.Repeat("c", 64),
+			Bytes:  20,
+		},
+	}
+	if err := ValidateModelPropose(p); err != nil {
+		t.Fatalf("valid safetensors proposal refused: %v", err)
+	}
+}
+
+// TestValidateModelProposeRefuses pins the shape refusals: the
+// entry's own manifest discipline, read off the wire, and the
+// claimed serving facts the hall cannot draft without.
+func TestValidateModelProposeRefuses(t *testing.T) {
+	cases := map[string]func(*ModelPropose){
+		"empty model":   func(p *ModelPropose) { p.Model = "" },
+		"oversize id":   func(p *ModelPropose) { p.Model = strings.Repeat("x", 200) },
+		"empty quant":   func(p *ModelPropose) { p.Quant = "" },
+		"empty engine":  func(p *ModelPropose) { p.Engine = "" },
+		"zero context":  func(p *ModelPropose) { p.Context = 0 },
+		"bad container": func(p *ModelPropose) { p.Container = "onnx" },
+		"two gguf": func(p *ModelPropose) {
+			p.Files = append(p.Files, p.Files[0])
+		},
+		"no files": func(p *ModelPropose) { p.Files = nil },
+		"path separator": func(p *ModelPropose) {
+			p.Files[0].Name = "a/b.gguf"
+		},
+		"directory alias": func(p *ModelPropose) {
+			p.Files[0].Name = ".."
+		},
+		"bad sha256": func(p *ModelPropose) {
+			p.Files[0].SHA256 = "zz"
+		},
+		"zero bytes": func(p *ModelPropose) { p.Files[0].Bytes = 0 },
+	}
+	for name, breakIt := range cases {
+		p := validProposal()
+		breakIt(p)
+		if err := ValidateModelPropose(p); err == nil {
+			t.Errorf("%s: accepted a malformed proposal", name)
+		}
+	}
+}
+
+// TestValidateModelProposeNil pins the nil guard.
+func TestValidateModelProposeNil(t *testing.T) {
+	if err := ValidateModelPropose(nil); err == nil {
+		t.Fatal("a nil proposal validated")
+	}
+}
+
+// TestModelProposeRoundTrip pins the decode registry: the frame
+// marshals, decodes back to the same values, and a frame of this
+// type never lands as Unknown.
+func TestModelProposeRoundTrip(t *testing.T) {
+	p := validProposal()
+	b, err := Marshal(p)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var envelopeOnly struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(b, &envelopeOnly); err != nil {
+		t.Fatalf("wire bytes are not JSON: %v", err)
+	}
+	if envelopeOnly.Type != TypeModelPropose {
+		t.Fatalf("wire type = %q, want %q", envelopeOnly.Type, TypeModelPropose)
+	}
+	got, err := Decode(b)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	mp, ok := got.(*ModelPropose)
+	if !ok {
+		t.Fatalf("decode gave %T, want *ModelPropose", got)
+	}
+	if mp.Model != p.Model || mp.Container != p.Container ||
+		mp.Quant != p.Quant || mp.Context != p.Context ||
+		mp.Engine != p.Engine {
+		t.Fatalf("round trip lost fields: %+v", mp)
+	}
+	if len(mp.Files) != 1 || mp.Files[0].Name != p.Files[0].Name ||
+		mp.Files[0].SHA256 != p.Files[0].SHA256 ||
+		mp.Files[0].Bytes != p.Files[0].Bytes {
+		t.Fatalf("round trip lost the measured set: %+v", mp.Files)
+	}
+}

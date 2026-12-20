@@ -173,3 +173,54 @@ BEFORE DELETE ON invitations
 BEGIN
     SELECT RAISE(ABORT, 'ledger: invitations are append-only records');
 END;
+
+-- Model proposals (#119): the node's draft catalog entry — the
+-- member's machine measures its own weights (container, files,
+-- sha256, bytes) and the hall holds the draft until the founder
+-- blesses it. One open draft per member+model: a re-proposal
+-- (a corrected path, a re-measured set) replaces the draft in
+-- place. The technical fields are the draft's body, so an UPDATE
+-- may rewrite them while the row is pending; once decided, the row
+-- is a record — approve and deny move it forward and nothing moves
+-- it again.
+
+CREATE TABLE IF NOT EXISTS model_proposals (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    member      TEXT NOT NULL REFERENCES members(name),
+    node        TEXT NOT NULL,
+    model       TEXT NOT NULL,
+    container   TEXT NOT NULL,
+    quant       TEXT NOT NULL,
+    context     INTEGER NOT NULL,
+    engine      TEXT NOT NULL,
+    files       TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'approved', 'denied')),
+    reason      TEXT NOT NULL DEFAULT '',
+    proposed_at TEXT NOT NULL,
+    decided_at  TEXT NOT NULL DEFAULT ''
+);
+
+-- One open draft per member+model. Decided rows keep their own
+-- history — a member may propose again after a deny, and the
+-- earlier decision stays readable — so the uniqueness is partial,
+-- like the invitations' code.
+
+CREATE UNIQUE INDEX IF NOT EXISTS model_proposals_open
+ON model_proposals(member, model) WHERE status = 'pending';
+
+-- A decided proposal is a record: no update may touch it, and
+-- nothing erases it.
+
+CREATE TRIGGER IF NOT EXISTS model_proposals_decided_immutable
+BEFORE UPDATE ON model_proposals
+WHEN OLD.status <> 'pending'
+BEGIN
+    SELECT RAISE(ABORT, 'ledger: a decided proposal is a record');
+END;
+
+CREATE TRIGGER IF NOT EXISTS model_proposals_no_delete
+BEFORE DELETE ON model_proposals
+BEGIN
+    SELECT RAISE(ABORT, 'ledger: model proposals are records');
+END;

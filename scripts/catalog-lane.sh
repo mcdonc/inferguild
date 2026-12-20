@@ -89,4 +89,59 @@ done
 [ -n "$republished" ] || { echo "FAIL: the edit never republished"; cat "$tmp/beadle.log" "$tmp/guildhall.log"; exit 1; }
 echo "smoke: version 2 republished to the connected node"
 
+# 6. the proposal lane (#119): a second model, container-shaped in
+# the beadle's config but absent from the catalog, is measured and
+# proposed; the founder blesses it over the operator CLI; the
+# catalog republishes; the beadle re-hashes against the signed
+# entry and serves it.
+cat >"$tmp/engine2.json" <<EOF
+{"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "parallel": 2, "models": [
+  {"id": "mock-8b-q4"},
+  {"id": "member-new-model", "container": "gguf", "path": "$tmp/weights",
+   "quant": "q4_k_m", "context": 32768}
+]}
+EOF
+mkdir -p "$tmp/weights"
+echo "proposal-fixture-weights" >"$tmp/weights/member-new-model.gguf"
+"$tmp/beadle" -guildhall ws://127.0.0.1:8099/node -node n_dev_2 -tokens dev/tokens.json \
+  -engine "$tmp/engine2.json" -catalog-key "$tmp/pub.pem" &>"$tmp/beadle2.log" &
+bd2=$!
+proposed=""
+for _ in $(seq 1 300); do
+  grep -q "model proposed to the guildhall" "$tmp/beadle2.log" && proposed=1 && break
+  sleep 0.1
+done
+[ -n "$proposed" ] || { echo "FAIL: the beadle never proposed"; cat "$tmp/beadle2.log" "$tmp/guildhall.log"; exit 1; }
+grep -q "model proposal queued" "$tmp/guildhall.log" || { echo "FAIL: the hall never queued the draft"; cat "$tmp/guildhall.log"; exit 1; }
+echo "smoke: the uncataloged model was proposed and queued"
+
+# The queue's view, then the founder's one line.
+"$tmp/guildhall" catalog proposals --addr 127.0.0.1:8099 | grep -q "member-new-model" \
+  || { echo "FAIL: the queue does not list the draft"; exit 1; }
+"$tmp/guildhall" catalog approve beadle member-new-model --addr 127.0.0.1:8099 \
+  >"$tmp/approve.json" 2>"$tmp/approve.log" \
+  || { echo "FAIL: approve refused"; cat "$tmp/approve.log"; exit 1; }
+grep -q '"catalog_version": 3' "$tmp/approve.json" \
+  || { echo "FAIL: approve did not bump the version"; cat "$tmp/approve.json"; exit 1; }
+echo "smoke: the founder blessed the draft (catalog version 3)"
+
+# The watch re-signs and republishes; the second beadle re-hashes
+# its weights against the now-signed entry and serves.
+blessed=""
+for _ in $(seq 1 300); do
+  grep -q "catalog verified" "$tmp/beadle2.log" && blessed=1 && break
+  sleep 0.1
+done
+[ -n "$blessed" ] || { echo "FAIL: the blessing never reached the node"; cat "$tmp/beadle2.log" "$tmp/guildhall.log"; exit 1; }
+ls "$tmp/catalog.json" >/dev/null
+python3 - "$tmp/catalog.json" <<'EOF' || { echo "FAIL: the blessed entry is not in the founder's file"; exit 1; }
+import json, sys
+import os
+p = sys.argv[1]
+d = json.load(open(p))
+assert any(m["id"] == "member-new-model" for m in d["models"]), d
+assert d["models"][-1]["artifacts"], "the blessed entry carries its measured set"
+EOF
+echo "smoke: the blessed entry re-signed, republished, and verified on the node"
+
 echo "SMOKE-OK"

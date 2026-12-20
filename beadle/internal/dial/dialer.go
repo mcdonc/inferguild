@@ -267,6 +267,25 @@ func (d *Dialer) Notify() {
 	}
 }
 
+// Propose sends one model.propose (§11, #119) on the live session:
+// the member's draft catalog entry, measured on this machine. No
+// live hello'd session drops the frame — the dialer proposes after
+// every accepted catalog, so the next one carries the draft. A
+// linking session is not the live session (cur only stores hello'd
+// ones), so a draft never rides an unauthenticated link either.
+func (d *Dialer) Propose(p *protocol.ModelPropose) error {
+	s := d.cur.Load()
+	if s == nil {
+		return errNodeGone
+	}
+	return s.sendStamped(p)
+}
+
+// errNodeGone is Propose's answer when no live hello'd session
+// carries frames right now — between dials, or while linking. The
+// proposer drops the draft and waits for the next accepted catalog.
+var errNodeGone = errors.New("no live guildhall session")
+
 // nodeID names this dialer's identity for logs — "(linking)" while
 // the §2 flow runs. Tokens never appear here.
 func (d *Dialer) nodeID() string {

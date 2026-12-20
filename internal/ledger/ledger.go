@@ -199,6 +199,14 @@ var schemaV1SQL string
 //go:embed schema_v4.sql
 var schemaV4SQL string
 
+// schemaV5SQL is migration v5 (#119): model proposals — the node's
+// draft catalog entry, queued hall-side until the founder blesses
+// or refuses it. Frozen at release like every migration text;
+// schema.sql is the current shape this composes into.
+//
+//go:embed schema_v5.sql
+var schemaV5SQL string
+
 // journalJobIndex is migration v2 (#34): one entry per job, when
 // the entry carries one — a double-post on a terminal path refuses
 // instead of double-billing. IF NOT EXISTS keeps a concurrent
@@ -227,6 +235,7 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 // a boot failure to fix, never corruption.
 var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
+	schemaV5SQL,
 }
 
 func migrate(db *sql.DB) error {

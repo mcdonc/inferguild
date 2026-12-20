@@ -86,6 +86,42 @@ guildhall -catalog deploy/catalog.json -catalog-key keys/catalog.pem ...
 `dev/catalog.json` stays the test fixture. The mock model and these
 three never share a file.
 
+## Intake: entries arrive as proposals (#119)
+
+A new entry no longer starts with the founder's CLI and a hash
+pasted over chat. A member's beadle measures its own weights and
+sends `model.propose` (PROTOCOL §11); the draft lands in the hall's
+queue with every technical field pre-filled. The founder reads the
+queue, adds the two fields that are guild policy — tier and price,
+with defaults derived from the draft's claims — and blesses it:
+
+```
+guildhall catalog proposals
+guildhall catalog approve <member> <model>            # defaults
+guildhall catalog approve <member> <model> --tier t2 --price 2:4
+guildhall catalog deny <member> <model> --reason "..."
+```
+
+Approval merges the draft into `catalog.json` as a new version and
+the watch re-signs and republishes — the same file, the same key,
+no hand-written numbers. The proposing node re-hashes its weights
+against the now-signed entry and serves after the next
+`catalog.update`. A deny records the reason in the ledger and the
+member's model simply stays out of the offer.
+
+Two rules the founder keeps in mind. A proposal requires a
+container and a path, so every blessed entry is hash-rung eligible
+from birth. And a collision — a proposal whose bytes disagree with
+a cataloged id, or two members proposing one id differently —
+refuses the approval: resolve by deny, or bless under a namespaced
+id with `--as`. Nothing routes without the signature; the queue
+never blesses itself.
+
+The founder still writes entries by hand when a model should exist
+before any member serves it (a mirror URL, an answer key, per-rung
+rates): the file is the same file, and proposals never remove that
+path.
+
 ## Ledger backups (issue #56)
 
 The ledger is money, so it survives disk death. Start the guildhall

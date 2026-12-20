@@ -1,0 +1,314 @@
+// The founder's catalog-proposal CLI (#119): list, approve, deny —
+// an HTTP client of the running guildhall, the "guildhall link
+// approve" pattern. The hall holds the queue and the signing key;
+// the CLI supplies the founder's two policy fields and nothing
+// else. "guildhall catalog keygen" stays the local mint this verb
+// group always had.
+
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+// runCatalogQueue dispatches the operator's queue verbs: proposals,
+// approve, deny. keygen is not one of them — main hands it to
+// runCatalog before this router runs.
+func runCatalogQueue(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, catalogQueueUsage)
+		return 2
+	}
+	switch args[0] {
+	case "proposals":
+		return runCatalogProposals(args[1:])
+	case "approve":
+		return runCatalogApprove(args[1:])
+	case "deny":
+		return runCatalogDeny(args[1:])
+	default:
+		fmt.Fprintln(os.Stderr, catalogQueueUsage)
+		return 2
+	}
+}
+
+const catalogQueueUsage = "usage: guildhall catalog proposals" +
+	" [--addr host:port]\n" +
+	"       guildhall catalog approve <member> <model> [--tier T] " +
+	"[--price IN:OUT] [--as ID] [--addr host:port]\n" +
+	"       guildhall catalog deny <member> <model> --reason \"...\" " +
+	"[--addr host:port]"
+
+// proposalAddrFlags is the queue verbs' shared transport flags.
+type proposalAddrFlags struct {
+	addr   *string
+	scheme *string
+}
+
+// addProposalAddrFlags declares the transport flags on fs.
+func addProposalAddrFlags(fs *flag.FlagSet) *proposalAddrFlags {
+	f := &proposalAddrFlags{
+		addr: fs.String("addr", "127.0.0.1:8080",
+			"the running guildhall's address"),
+		scheme: fs.String("scheme", "http",
+			"the guildhall's scheme (https when it serves TLS)"),
+	}
+	return f
+}
+
+// catalogGet is one GET against the running hall; the body is the
+// reply, trimmed for error text.
+func catalogGet(addr, scheme, path string) (int, []byte, error) {
+	req, err := http.NewRequest(
+		http.MethodGet, scheme+"://"+addr+path, nil,
+	)
+	if err != nil {
+		return 0, nil, err
+	}
+	return doCatalog(req)
+}
+
+// catalogPost is one POST with a JSON body.
+func catalogPost(
+	addr, scheme, path string,
+	body any,
+) (int, []byte, error) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return 0, nil, err
+	}
+	req, err := http.NewRequest(
+		http.MethodPost, scheme+"://"+addr+path,
+		strings.NewReader(string(b)),
+	)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return doCatalog(req)
+}
+
+// doCatalog performs one bounded call: a wedged hall fails the CLI
+// in 10s, not never (runLink's budget, kept).
+func doCatalog(req *http.Request) (int, []byte, error) {
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return resp.StatusCode, nil, err
+	}
+	return resp.StatusCode, body, nil
+}
+
+// fail prints one failed call's status and body text.
+func catalogFail(what string, status int, body []byte) int {
+	fmt.Fprintf(os.Stderr, "guildhall: %s: %d: %s\n",
+		what, status, strings.TrimSpace(string(body)))
+	return 1
+}
+
+// runCatalogProposals lists the queue: every open draft, every
+// technical field pre-filled, the derived defaults spelled, the
+// conflicts named.
+func runCatalogProposals(args []string) int {
+	fs := flag.NewFlagSet("guildhall catalog proposals", flag.ContinueOnError)
+	f := addProposalAddrFlags(fs)
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr,
+			"usage: guildhall catalog proposals [--addr host:port]")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	status, body, err := catalogGet(*f.addr, *f.scheme, "/catalog/proposals")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: proposals: %v\n", err)
+		return 1
+	}
+	if status != http.StatusOK {
+		return catalogFail("proposals", status, body)
+	}
+	fmt.Println(strings.TrimSpace(string(body)))
+	return 0
+}
+
+// runCatalogApprove blesses one draft: the member+model, the two
+// policy fields (absent flags take the hall's derived defaults),
+// and --as for the namespaced-id resolution of a conflict.
+func runCatalogApprove(args []string) int {
+	fs := flag.NewFlagSet("guildhall catalog approve", flag.ContinueOnError)
+	f := addProposalAddrFlags(fs)
+	tier := fs.String("tier", "",
+		"the performance class (t1–t5; default: derived from the draft's "+
+			"claimed context and quant)")
+	price := fs.String("price", "",
+		"groats per K-token, in:out (e.g. 2:4; default: derived from the "+
+			"draft's claims)")
+	as := fs.String("as", "",
+		"bless under this id instead of the draft's — the namespaced-id "+
+			"resolution of a catalog conflict")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr,
+			"usage: guildhall catalog approve <member> <model> [--tier T] "+
+				"[--price IN:OUT] [--as ID] [--addr host:port]")
+		fs.PrintDefaults()
+	}
+	member, model, rest := claimPositionals(args[1:])
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	if member == "" && fs.NArg() > 1 {
+		member, model = fs.Arg(0), fs.Arg(1)
+	}
+	if member == "" || model == "" {
+		fs.Usage()
+		return 2
+	}
+	body, code := approveBodyOf(*tier, *price, *as, member, model)
+	if code != 0 {
+		return code
+	}
+	status, respBody, err := catalogPost(
+		*f.addr, *f.scheme, "/catalog/proposals/approve", body,
+	)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: approve: %v\n", err)
+		return 1
+	}
+	if status != http.StatusOK {
+		return catalogFail("approve "+member+"/"+model, status, respBody)
+	}
+	fmt.Println(strings.TrimSpace(string(respBody)))
+	return 0
+}
+
+// claimPositionals pulls up to two leading positionals off args —
+// the member and model the queue verbs read naturally first
+// ("catalog approve alice qwen3-14b-q4 --tier t2") — and returns
+// the rest for flag parsing (runLink's pattern: Go's parser stops
+// at the first positional).
+func claimPositionals(args []string) (member, model string, rest []string) {
+	rest = args
+	for len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		switch {
+		case member == "":
+			member = rest[0]
+		case model == "":
+			model = rest[0]
+		default:
+			return member, model, rest
+		}
+		rest = rest[1:]
+	}
+	return member, model, rest
+}
+
+// approveBodyOf assembles the approve call's JSON from the flags:
+// the member+model plus the two policy fields when given, and the
+// namespaced id when the founder resolves a conflict. code is 2
+// (a flag the CLI refuses) or 0.
+func approveBodyOf(
+	tier, price, as, member, model string,
+) (map[string]any, int) {
+	body := map[string]any{"member": member, "model": model}
+	if tier != "" {
+		body["tier"] = tier
+	}
+	if price != "" {
+		in, out, err := parsePrice(price)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "guildhall: approve: %v\n", err)
+			return nil, 2
+		}
+		body["price_in"] = in
+		body["price_out"] = out
+	}
+	if as != "" {
+		body["as"] = as
+	}
+	return body, 0
+}
+
+// parsePrice splits "in:out" into its halves; both must parse and
+// be non-negative — a negative rate would pay members to spend.
+func parsePrice(s string) (int64, int64, error) {
+	inS, outS, ok := strings.Cut(s, ":")
+	if !ok {
+		return 0, 0, fmt.Errorf(
+			"--price is in:out (e.g. 2:4), got %q", s,
+		)
+	}
+	var in, out int64
+	if _, err := fmt.Sscanf(inS, "%d", &in); err != nil {
+		return 0, 0, fmt.Errorf("--price in half %q is not a number", inS)
+	}
+	if _, err := fmt.Sscanf(outS, "%d", &out); err != nil {
+		return 0, 0, fmt.Errorf("--price out half %q is not a number", outS)
+	}
+	if in < 0 || out < 0 {
+		return 0, 0, fmt.Errorf(
+			"--price halves cannot be negative — groats per K-token never " +
+				"pay members to spend",
+		)
+	}
+	return in, out, nil
+}
+
+// runCatalogDeny refuses one draft: the reason is required, and the
+// hall records it beside the row — the honest no.
+func runCatalogDeny(args []string) int {
+	fs := flag.NewFlagSet("guildhall catalog deny", flag.ContinueOnError)
+	f := addProposalAddrFlags(fs)
+	reason := fs.String("reason", "",
+		"why the proposal is refused (required — the member reads it)")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr,
+			"usage: guildhall catalog deny <member> <model> --reason \"...\" "+
+				"[--addr host:port]")
+		fs.PrintDefaults()
+	}
+	member, model, rest := claimPositionals(args[1:])
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	if member == "" && fs.NArg() > 1 {
+		member, model = fs.Arg(0), fs.Arg(1)
+	}
+	if member == "" || model == "" {
+		fs.Usage()
+		return 2
+	}
+	if *reason == "" {
+		fmt.Fprintln(os.Stderr,
+			"guildhall: a deny carries its reason — the honest no says why")
+		fs.Usage()
+		return 2
+	}
+	status, respBody, err := catalogPost(
+		*f.addr, *f.scheme, "/catalog/proposals/deny",
+		map[string]any{
+			"member": member, "model": model, "reason": *reason,
+		},
+	)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: deny: %v\n", err)
+		return 1
+	}
+	if status != http.StatusOK {
+		return catalogFail("deny "+member+"/"+model, status, respBody)
+	}
+	fmt.Println(strings.TrimSpace(string(respBody)))
+	return 0
+}

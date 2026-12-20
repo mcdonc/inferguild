@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
+	"github.com/mcdonc/inferguild/beadle/internal/propose"
 	"github.com/mcdonc/inferguild/beadle/internal/verify"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -304,6 +305,57 @@ func verifierConfig(
 		Models:  modelLocations(f),
 		Log:     log,
 	}
+}
+
+// catalogGateOf wraps the verifier's SetCatalog with the proposal
+// lane's trigger (#119): an accepted snapshot pokes the proposer,
+// so a catalog that lacks a configured container lane's id gets
+// that lane's draft. The gate reads the proposer through a pointer
+// because the dialer is built before the proposer is (its Send is
+// the dialer's own Propose); Run starts after the build, so the
+// pointer is set before any catalog can arrive.
+func catalogGateOf(
+	store *verify.Store,
+	proposer **propose.Proposer,
+) func(int, protocol.Catalog, string) error {
+	return func(version int, cat protocol.Catalog, signature string) error {
+		if err := store.SetCatalog(version, cat, signature); err != nil {
+			return err
+		}
+		if p := *proposer; p != nil {
+			p.CatalogChanged()
+		}
+		return nil
+	}
+}
+
+// proposalLanes translates the engine config into the proposal
+// lane's view (#119): the container-shaped models — a proposal
+// requires container + path, no declared-only, weights-less
+// proposals — with the claimed serving facts the draft carries.
+func proposalLanes(f engineFile) []propose.Lane {
+	lanes := make([]propose.Lane, 0, len(f.Models))
+	for _, m := range f.Models {
+		if m.Container == "" || m.Path == "" {
+			continue
+		}
+		lanes = append(lanes, propose.Lane{
+			ID:        m.ID,
+			Container: m.Container,
+			Path:      m.Path,
+			Quant:     m.Quant,
+			Context:   m.Context,
+		})
+	}
+	return lanes
+}
+
+// proposalEngineFamily is the engine family a proposal names — the
+// identity's first field (§1's ParseEngineIdentity, the same
+// family the advertisement declares).
+func proposalEngineFamily(identity string) string {
+	family, _ := protocol.ParseEngineIdentity(identity)
+	return family
 }
 
 // maxPauseDrainS bounds pause_drain_s against the control channel's

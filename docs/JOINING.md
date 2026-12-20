@@ -106,22 +106,35 @@ gets no beadle: the club's engines build for Apple Silicon only.
 - Label the engine so the club knows what it is talking to:
   `--engine-identity "vllm 0.8"`. The name's first word is what the
   club records as the engine family.
-- Your weights never leave your hands. By default the club takes your
-  word for which model each name is. A model standing on your word
-  alone is offered only to requests that accept that. Only the names
-  in the club's catalog are offered at all. Two ways to raise a
-  model's standing:
-    - Name the weights folder in the config. The folder must hold
-      the artifact set the club's catalog names for that model, and
-      the beadle checks every file that set lists, in place. Nothing
-      is uploaded, and the model then carries the club's tamper
-      guarantee — the same signature that stands behind the catalog
-      itself. A file the set names but the folder lacks refuses the
-      model.
-    - Keep answering the club's test questions. From time to time the
-      club sends your engine a signed question and compares the
-      answer against the real model's reference answers. A model that
-      answers like itself carries the club's behavioral guarantee.
+- For each model, give the club the two facts it asks for: the
+  container your engine loads (`gguf`, `rad`, `safetensors`) and
+  the folder that holds it. Say what quant and context window you
+  are serving, too. That is the whole intake. The beadle measures
+  the weights where they lie, drafts the catalog entry itself, and
+  sends it to the club. Nobody asks you for a file hash in chat;
+  nobody types your model's numbers by hand.
+- Your model goes live when the founder blesses it. The draft sits
+  in the founder's queue with every technical field pre-filled; the
+  founder adds the tier and the price, signs, and your model
+  arrives with the next catalog update. No restart, no round
+  trip. If the founder declines, the reason is recorded and you
+  see it: until a model is blessed, it is not in the offer, and
+  `beadle status` shows exactly that.
+- Your weights never leave your hands. Nothing is uploaded — the
+  beadle checks the files in place, byte by byte, against the
+  entry the founder signed. Only the names in the club's catalog
+  are offered at all, and the bless is the only step between your
+  draft and your model serving. Two ways a blessed model's
+  standing rises further:
+    - The blessing itself carries the byte guarantee. The entry is
+      signed against the exact hashes the beadle measured on your
+      disk, and the same check runs again before your model
+      serves. A file that does not match refuses the model.
+    - Keep answering the club's test questions. From time to time
+      the club sends your engine a signed question and compares the
+      answer against the real model's reference answers. A model
+      that answers like itself carries the club's behavioral
+      guarantee.
 - The installer prints a link. You click it, you're already signed in
   from step 2, you press "yes, that's my machine." Now the club knows
   that computer is yours.
@@ -185,6 +198,7 @@ friends run on hardware they already own.
 | one path at install | attach your engine — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
 | the installer | verification before writes, the attach config, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |
 | "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |
+| your model goes live | the proposal queue: the beadle drafts, the founder blesses — [PROTOCOL §11](PROTOCOL.md#11-model-proposals--beadle--guildhall) |
 | adding another computer | one node per box, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
 | a model the guild vouches for | the assurance ladder: declared, or in-place container hashing (#89) — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--beadle) |
 | named weights on an attached model | in-place hashing against the catalog's artifact set — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs) |

@@ -75,35 +75,38 @@ import (
 // -ldflags "-X main.version=...". "dev" marks an unstamped build.
 var version = "dev"
 
+// subcommandExit dispatches the CLI subcommands — the one-shot
+// clients, local operators, and member surfaces that run instead of
+// becoming the server. ran false means no subcommand matched and
+// main parses flags as the daemon. Each branch's story lives with
+// its runner: link approve (§2's approval surface, runLink),
+// catalog (keygen local, the #119 queue verbs over HTTP), key
+// (#53), invite (#117), member (#117's elevation).
+func subcommandExit() (code int, ran bool) {
+	if len(os.Args) <= 1 {
+		return 0, false
+	}
+	switch os.Args[1] {
+	case "link":
+		return runLink(os.Args[2:]), true
+	case "catalog":
+		if len(os.Args) > 2 && os.Args[2] != "keygen" {
+			return runCatalogQueue(os.Args[2:]), true
+		}
+		return runCatalog(os.Args[2:]), true
+	case "key":
+		return runKey(os.Args[2:]), true
+	case "invite":
+		return runInvite(os.Args[2:]), true
+	case "member":
+		return runMember(os.Args[2:]), true
+	}
+	return 0, false
+}
+
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "link" {
-		// "guildhall link approve …" — the phase-0 approval surface,
-		// an HTTP client of the running guildhall, not a second
-		// server. See runLink.
-		os.Exit(runLink(os.Args[2:]))
-	}
-	if len(os.Args) > 1 && os.Args[1] == "catalog" {
-		// "guildhall catalog keygen …" — the founder's key mint, a
-		// local file operation, not a server. See runCatalog.
-		os.Exit(runCatalog(os.Args[2:]))
-	}
-	if len(os.Args) > 1 && os.Args[1] == "key" {
-		// "guildhall key issue|revoke …" — the operator's member-key
-		// mint (#53), a local file operation against the keys file,
-		// not a server. See runKey.
-		os.Exit(runKey(os.Args[2:]))
-	}
-	if len(os.Args) > 1 && os.Args[1] == "invite" {
-		// "guildhall invite draft|cosign|show|list" — the members'
-		// invitation CLI (#117), an authenticated HTTP client of the
-		// running guildhall. See runInvite.
-		os.Exit(runInvite(os.Args[2:]))
-	}
-	if len(os.Args) > 1 && os.Args[1] == "member" {
-		// "guildhall member elevate …" — the founder's late-founder
-		// mark (#117), a local file operation against the ledger
-		// store. See runMember.
-		os.Exit(runMember(os.Args[2:]))
+	if code, ran := subcommandExit(); ran {
+		os.Exit(code)
 	}
 
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
@@ -372,15 +375,33 @@ func runServer(cfg serverCfg) int {
 	}
 	sched := challengeSchedulerOf(chal, challengeProfilesOf(cat), cfg, log)
 	base := linkBaseURL(cfg.addr, cfg.linkBase, cfg.tlsCert != "")
-	h := hub.New(
-		hub.Config{
-			Store:       store,
-			LinkBaseURL: base,
-			Log:         log,
-			Catalog:     catalogOf(cat),
-			OnChallenge: challengeCallbackOf(sched),
-		},
-	)
+
+	// The ledger store (issue #32) opens before the hub and the
+	// relay: the relay writes #33's metering rows, #34's spend
+	// entries, and #36's plausibility verdicts through it, and the
+	// hub's proposal intake (#119) writes its queue — no request may
+	// arrive before the store is ready, and the hub cannot be built
+	// before the intake's store exists. The invitation surface
+	// (#117) mounts from the same store below.
+	led, err := openLedger(cfg.ledgerPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		return 1
+	}
+
+	// The model-proposal queue (#119): wired when a ledger and a
+	// catalog file are both open — the intake stores the beadle's
+	// drafts, the operator routes bless or refuse them.
+	pq := proposalQueueOf(led, cfg.catalogPath, log)
+	hubCfg := hub.Config{
+		Store:       store,
+		LinkBaseURL: base,
+		Log:         log,
+		Catalog:     catalogOf(cat),
+		OnChallenge: challengeCallbackOf(sched),
+	}
+	wireProposalIntake(&hubCfg, pq, store, led, log)
+	h := hub.New(hubCfg)
 	sched.Attach(h)
 
 	// Bind before logging: "listening" must be a fact, not a hope —
@@ -403,16 +424,9 @@ func runServer(cfg serverCfg) int {
 		}
 	}
 
-	// The ledger store (issue #32) opens before the relay and the
-	// serve loop: the relay writes #33's metering rows, #34's spend
-	// entries, and #36's plausibility verdicts through it, and no
-	// request may arrive before the store is ready — the journal's
-	// phase-0 writers have all landed.
-	led, err := openLedger(cfg.ledgerPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
-		return 1
-	}
+	// The ledger store (issue #32) opened above, before the hub: the
+	// relay's writers (#33, #34, #36) and the proposal intake (#119)
+	// all write through it.
 
 	// The invitation surface (#117): mounted when a ledger and a
 	// key store are both open — the rows ride the ledger, auth
@@ -472,8 +486,9 @@ func runServer(cfg serverCfg) int {
 		mountInvitationRoutes(mux, isurf)
 	}
 	mountReleaseChannel(mux, rel, base, log)
+	mountProposalRoutes(mux, pq)
 	srv := &http.Server{Handler: mux}
-	errCh := serveHTTP(srv, ln, cfg, keys, base, rel, prefix)
+	errCh := serveHTTP(srv, ln, cfg, keys, base, rel, prefix, pq != nil)
 
 	// The catalog watch (§4's on-change half): the founder's edit
 	// to the catalog file reloads, re-signs, and republishes to
@@ -765,6 +780,7 @@ func serveHTTP(
 	base string,
 	rel *release.Channel,
 	prefix string,
+	proposals bool,
 ) <-chan error {
 	errCh := make(chan error, 1)
 	go func() {
@@ -780,7 +796,7 @@ func serveHTTP(
 			os.Stderr,
 			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
 				"/v1/models (%s) (tokens: %s, auth: %s); link approvals at POST "+
-				"%s/link/<code>/approve%s%s%s%s\n",
+				"%s/link/<code>/approve%s%s%s%s%s\n",
 			version,
 			ln.Addr(),
 			ws,
@@ -793,6 +809,7 @@ func serveHTTP(
 			inviteNote(cfg.inv, keys != nil && cfg.ledgerPath != ""),
 			foyerNote(prefix, keys != nil, rel != nil,
 				cfg.ledgerPath != ""),
+			proposalNote(proposals),
 		)
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)

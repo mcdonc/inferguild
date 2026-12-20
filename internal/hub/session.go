@@ -272,7 +272,9 @@ func (s *session) readLoop() {
 // handle dispatches one decoded frame. Capacity is the hub's own
 // (the registry stores it); challenge.result is validated for
 // addressing and forwarded to the challenge scheduler's callback
-// (§9, #90). Everything else — unknown types by the
+// (§9, #90); model.propose is member-authenticated, wire-validated,
+// and forwarded to the hall's proposal queue (§11, #119). Everything
+// else — unknown types by the
 // forward-compatibility rule, and known-but-unhandled types (link.*,
 // job.*, stream.*) until their subissues — is ignored without reply.
 // A repeat hello is ignored like the rest: the negotiation already
@@ -324,6 +326,27 @@ func (s *session) handle(msg protocol.Message) {
 		}
 		s.hub.touch(s)
 		s.hub.onChallenge(s.nodeID, m)
+	case *protocol.ModelPropose:
+		// §11's answer half (#119): the member's draft catalog entry.
+		// The frame is member-authenticated — it names who proposes,
+		// and the queue keys on the member — so a linking session
+		// (no hello, no node identity) is refused, not stored. The
+		// shape is the catalog entry's own manifest discipline; a
+		// bad frame is a bad_message, and the session stays.
+		if s.nodeID == "" {
+			s.sendError(
+				protocol.CodeBadMessage,
+				"model.propose is member-authenticated — link first (§1), "+
+					"then propose (§11)",
+			)
+			return
+		}
+		if err := protocol.ValidateModelPropose(m); err != nil {
+			s.sendError(protocol.CodeBadMessage, err.Error())
+			return
+		}
+		s.hub.touch(s)
+		s.hub.onProposal(s.nodeID, m)
 	case *protocol.LinkPoll:
 		// The §2 exception: a linking session's poll is answered
 		// (approve → grant, expired → re-mint, else pending again);

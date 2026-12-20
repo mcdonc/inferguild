@@ -33,7 +33,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -119,16 +118,15 @@ type Document struct {
 // is at least 1 (0 is welcome's no-catalog placeholder), ids are
 // unique, prices are non-negative integer groats, the tier is one
 // of the table's classes, and every model is content-addressed —
-// at least one file with a 64-hex sha256, a size, and a source.
-// The attached containers (#89) carry their own invariants: a
-// known format, one set per format, a file count the format can
-// hold (a container is one file; a safetensors index plus its
-// shards is a set), and the same per-file hashing contract. The
-// entry's minimum routing rung (#118), when set, must be a ladder
-// rung word, and the reasoning budget hint (#114), when set, fits
-// the entry's own context. The point is the same as identity's file
-// loader: a bad catalog fails at startup, loudly, not at the first
-// node that trusts it.
+// through its top-level files, through its attached containers
+// (#89), or both. A top-level file names a 64-hex sha256, a size,
+// and a source; a container set carries the same per-file contract
+// minus the URL (attached sets are hashed where they lie, never
+// fetched). The entry's minimum routing rung (#118), when set, must
+// be a ladder rung word, and the reasoning budget hint (#114), when
+// set, fits the entry's own context. The point is the same as
+// identity's file loader: a bad catalog fails at startup, loudly,
+// not at the first node that trusts it.
 func Validate(d Document) error {
 	if d.Version < 1 {
 		return fmt.Errorf(
@@ -395,9 +393,17 @@ func validateArtifacts(m *protocol.ModelEntry) error {
 }
 
 // validateFiles checks one manifest's files: at least one shard,
-// each named, hashed as 64 hex characters, sized, and sourced.
+// each named, hashed as 64 hex characters, sized, and sourced. An
+// entry content-addressed through its containers alone (#89 — a
+// proposal-blessed entry, §11) carries no top-level files: the
+// empty-files check only fires when the artifacts are empty too.
+// A files[] line that does exist keeps the source contract — the
+// guild names a source or names no file.
 func validateFiles(m *protocol.ModelEntry) error {
 	if len(m.Files) == 0 {
+		if len(m.Artifacts) > 0 {
+			return nil
+		}
 		return fmt.Errorf(
 			"catalog: model %q has no files — a manifest is content-addressed or it "+
 				"is nothing",
@@ -454,46 +460,28 @@ func validateFile(
 	return nil
 }
 
-// ValidShardName refuses any manifest name that is not a bare file
-// name: separators would walk out of the weights directory through
-// filepath.Join (the drive colon included, on the windows build),
-// and NUL or newline would forge the manifest digest's field and
-// record separators. The rule lives here because both ends need it:
-// Validate refuses such a name before the guild signs it, and the
-// beadle re-checks at verify time — the signature is trusted for who
-// said a thing, not for how it was spelled.
+// ValidShardName is the manifest file-name rule (protocol's
+// ValidateShardName): any name that is not a bare file name is
+// refused — separators would walk out of the weights directory
+// through filepath.Join (the drive colon included, on the windows
+// build), and NUL or newline would forge the manifest digest's
+// field and record separators. The rule lives in protocol because
+// both ends need it: Validate refuses such a name before the guild
+// signs it, and the beadle re-checks at verify time — the signature
+// is trusted for who said a thing, not for how it was spelled. The
+// proposal path (§11) holds the same line.
 func ValidShardName(name string) error {
-	switch {
-	case name == "":
-		return errors.New("empty file name")
-	case name == "." || name == "..":
-		return errors.New("file name is a directory alias")
-	case strings.ContainsAny(name, "/\\:\x00\n\r"):
-		return errors.New(
-			"contains a path or record separator — a manifest names bare files",
-		)
-	}
-	return nil
+	return protocol.ValidateShardName(name)
 }
 
 // IsSha256Hex reports whether s is a bare sha256 hex digest — §4's
 // files[].sha256 shape (64 hex characters, case-insensitive; the
 // capacity ad's digest carries the "sha256:" prefix, the manifest
-// does not). Exported because the beadle re-checks manifest shape
-// at verify time: the signature is trusted for who said a thing,
-// not for how it was spelled.
+// does not). The check is protocol's IsSha256: one rule, shared by
+// the catalog validation here, the beadle's verify-time re-check,
+// and the proposal path (§11).
 func IsSha256Hex(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !('0' <= c && c <= '9') && !('a' <= c && c <= 'f') &&
-			!('A' <= c && c <= 'F') {
-			return false
-		}
-	}
-	return true
+	return protocol.IsSha256(s)
 }
 
 // Load reads and validates the catalog file at path.
