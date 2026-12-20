@@ -225,6 +225,75 @@ func TestSafetensorsSet(t *testing.T) {
 	}
 }
 
+// TestQuantFormatSets pins the snapshot lanes' measurement (#143):
+// an exl2 set is the index plus its shards (or one bare shard); an
+// exl3 or nvfp4 set leads with its quant config marker, and a
+// declaration over a directory without the marker refuses — that
+// directory is a safetensors set.
+func TestQuantFormatSets(t *testing.T) {
+	// An exl2 quant dir: the index plus its output.safetensors.
+	exl2 := t.TempDir()
+	writeFile(t, exl2, "model.safetensors.index.json",
+		`{"weight_map": {"blk.0": "output.safetensors"}}`)
+	writeFile(t, exl2, "output.safetensors", "exl2-weights")
+	s := &sent{}
+	p := newProposer(t, []Lane{lane("m", "exl2", exl2)},
+		map[string]bool{}, s)
+	p.scan()
+	if len(s.frames) != 1 || len(s.frames[0].Files) != 2 ||
+		s.frames[0].Files[0].Name != "model.safetensors.index.json" {
+		t.Fatalf("the exl2 set is not index-first: %+v", s.frames)
+	}
+
+	// An exl3 quant dir: the quant config leads, then the set.
+	exl3 := t.TempDir()
+	writeFile(t, exl3, "quantization_config.json", "{\"quant_method\":\"exl3\"}")
+	writeFile(t, exl3, "model.safetensors.index.json",
+		`{"weight_map": {
+			"blk.0": "model-00001-of-00002.safetensors",
+			"blk.1": "model-00002-of-00002.safetensors"
+		}}`)
+	writeFile(t, exl3, "model-00001-of-00002.safetensors", "shard-one")
+	writeFile(t, exl3, "model-00002-of-00002.safetensors", "shard-two")
+	s = &sent{}
+	p = newProposer(t, []Lane{lane("m", "exl3", exl3)},
+		map[string]bool{}, s)
+	p.scan()
+	if len(s.frames) != 1 || len(s.frames[0].Files) != 4 ||
+		s.frames[0].Files[0].Name != "quantization_config.json" {
+		t.Fatalf("the exl3 set does not lead with its quant config: %+v", s.frames)
+	}
+
+	// An nvfp4 checkpoint: the quant config leads, then the set.
+	nvfp4 := t.TempDir()
+	writeFile(t, nvfp4, "hf_quant_config.json", "{\"quantization\":\"nvfp4\"}")
+	writeFile(t, nvfp4, "model.safetensors.index.json",
+		`{"weight_map": {"blk.0": "model-00001-of-00001.safetensors"}}`)
+	writeFile(t, nvfp4, "model-00001-of-00001.safetensors", "nvfp4-weights")
+	s = &sent{}
+	p = newProposer(t, []Lane{lane("m", "nvfp4", nvfp4)},
+		map[string]bool{}, s)
+	p.scan()
+	if len(s.frames) != 1 || len(s.frames[0].Files) != 3 ||
+		s.frames[0].Files[0].Name != "hf_quant_config.json" {
+		t.Fatalf("the nvfp4 set does not lead with its quant config: %+v", s.frames)
+	}
+
+	// A directory without the marker is a safetensors set — a quant
+	// declaration over it refuses rather than mislabels the bytes.
+	for _, container := range []string{"exl3", "nvfp4"} {
+		plain := t.TempDir()
+		writeFile(t, plain, "model.safetensors", "plain-weights")
+		s = &sent{}
+		p = newProposer(t, []Lane{lane("m", container, plain)},
+			map[string]bool{}, s)
+		p.scan()
+		if len(s.frames) != 0 {
+			t.Fatalf("a marker-less directory proposed as %s", container)
+		}
+	}
+}
+
 // TestNoResendOfSameBytes pins the digest guard: the second
 // catalog update re-proposes nothing for a draft already sent, but
 // changed bytes (a corrected path, a re-quant) go out again. One

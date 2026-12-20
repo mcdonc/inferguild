@@ -52,6 +52,53 @@ func TestValidateModelProposeAccepts(t *testing.T) {
 	if err := ValidateModelPropose(p); err != nil {
 		t.Fatalf("valid safetensors proposal refused: %v", err)
 	}
+	// The quant formats whose weights travel as safetensors files
+	// (#143) follow the snapshot rule: at least one file, many fine.
+	// The marker-quant formats must carry their quant config, and the
+	// set must hold at least one safetensors shard.
+	for _, tc := range []struct{ container, marker string }{
+		{ContainerEXL2, ""},
+		{ContainerEXL3, MarkerEXL3},
+		{ContainerNVFP4, MarkerNVFP4},
+	} {
+		p := validProposal()
+		p.Container = tc.container
+		p.Files = []ModelFile{
+			{
+				Name:   "model.safetensors.index.json",
+				SHA256: strings.Repeat("b", 64),
+				Bytes:  10,
+			},
+			{
+				Name:   "output.safetensors",
+				SHA256: strings.Repeat("c", 64),
+				Bytes:  20,
+			},
+		}
+		if tc.marker != "" {
+			p.Files = append(p.Files, ModelFile{
+				Name:   tc.marker,
+				SHA256: strings.Repeat("d", 64),
+				Bytes:  5,
+			})
+		}
+		if err := ValidateModelPropose(p); err != nil {
+			t.Fatalf("valid %s proposal refused: %v", tc.container, err)
+		}
+	}
+
+	// The marker and shard rules are case-insensitive, matching the
+	// measuring lane's name handling: a mixed-case marker or shard is
+	// the same set, not a refusal.
+	p = validProposal()
+	p.Container = ContainerNVFP4
+	p.Files = []ModelFile{
+		{Name: "MODEL.SAFETENSORS", SHA256: strings.Repeat("b", 64), Bytes: 10},
+		{Name: "HF_QUANT_CONFIG.JSON", SHA256: strings.Repeat("d", 64), Bytes: 5},
+	}
+	if err := ValidateModelPropose(p); err != nil {
+		t.Fatalf("a mixed-case nvfp4 set was refused: %v", err)
+	}
 }
 
 // TestValidateModelProposeRefuses pins the shape refusals: the
@@ -79,6 +126,24 @@ func TestValidateModelProposeRefuses(t *testing.T) {
 			p.Files[0].SHA256 = "zz"
 		},
 		"zero bytes": func(p *ModelPropose) { p.Files[0].Bytes = 0 },
+		"nvfp4 without marker": func(p *ModelPropose) {
+			p.Container = ContainerNVFP4
+			p.Files = []ModelFile{
+				{Name: "model.safetensors", SHA256: strings.Repeat("a", 64), Bytes: 1000},
+			}
+		},
+		"exl3 without marker": func(p *ModelPropose) {
+			p.Container = ContainerEXL3
+			p.Files = []ModelFile{
+				{Name: "model.safetensors", SHA256: strings.Repeat("a", 64), Bytes: 1000},
+			}
+		},
+		"nvfp4 marker only": func(p *ModelPropose) {
+			p.Container = ContainerNVFP4
+			p.Files = []ModelFile{
+				{Name: MarkerNVFP4, SHA256: strings.Repeat("a", 64), Bytes: 1000},
+			}
+		},
 	}
 	for name, breakIt := range cases {
 		p := validProposal()

@@ -114,8 +114,8 @@ routes to the model:
   weights in place. A proxy fronting someone else's API never
   reaches that rung.
 - **hash-verified** — the container lane (#89): the member declares
-  which catalog container their engine loads (gguf, rad, or
-  safetensors) and the directory it lies in; the beadle hashes
+  which catalog container their engine loads (gguf, rad,
+  safetensors, exl2, exl3, or nvfp4) and the directory it lies in; the beadle hashes
   every file the signed set names in place — never fetched — and
   the ad claims the byte guarantee with the set's manifest digest.
   The config carries the pair:
@@ -148,8 +148,18 @@ weights and pointed the engine at them:
 | llama-server, llama-swap | the `.gguf` file you pass as `-m …` | `container: "gguf"`, path = the dir holding that file |
 | vLLM | an HF snapshot: `model.safetensors.index.json` + its shards | `container: "safetensors"`, path = the snapshot dir |
 | oMLX | an MLX snapshot — also safetensors files | `container: "safetensors"`, path = the snapshot dir |
+| ExLlamaV2 | an exl2 quant dir: `model.safetensors.index.json` + `output.safetensors` | `container: "exl2"`, path = the quant dir |
+| ExLlamaV3 | an exl3 quant dir: the index + its shards + `quantization_config.json` | `container: "exl3"`, path = the quant dir |
+| vLLM, TensorFold | an NVIDIA NVFP4 checkpoint: `hf_quant_config.json` + the index's shards | `container: "nvfp4"`, path = the snapshot dir |
 | Radiance | its `.rad` container | `container: "rad"`, path = the dir holding it |
 | Ollama | a content-addressed blob store, no manifest names | declare nothing — stay at declared, or wait for the challenge rung |
+
+The container word is the member's claim about the format the
+engine loads. The hash rung proves the named files' bytes, not the
+claim itself. An exl2 dir looks exactly like a safetensors set to
+every checker, so nothing can catch a safetensors directory
+declared as exl2. Declare what the engine loads — that is what the
+word is for.
 
 A wrong declaration fails safe: every file the signed set names
 must exist under the declared path and hash clean, so a mismatched

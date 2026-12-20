@@ -353,7 +353,7 @@ func TestValidate(t *testing.T) {
 		},
 		{"unknown artifact format", func(d *catalog.Document) {
 			d.Models[0].Artifacts = badSet("onnx")
-		}, "gguf, rad, and safetensors"},
+		}, "gguf, rad, safetensors, exl2, exl3, and nvfp4"},
 		{"duplicate artifact format", func(d *catalog.Document) {
 			d.Models[0].Artifacts = append(badSet("gguf"), badSet("gguf")...)
 		}, "two gguf artifact sets"},
@@ -372,6 +372,26 @@ func TestValidate(t *testing.T) {
 			s[0].Files = nil
 			d.Models[0].Artifacts = s
 		}, "no files in its safetensors set"},
+		{"empty exl3 set", func(d *catalog.Document) {
+			s := badSet("exl3")
+			s[0].Files = nil
+			d.Models[0].Artifacts = s
+		}, "no files in its exl3 set"},
+		{"nvfp4 set without the marker", func(d *catalog.Document) {
+			s := badSet("nvfp4")
+			s[0].Files[0].Name = "model.safetensors"
+			d.Models[0].Artifacts = s
+		}, "the quant config is part of the set"},
+		{"exl3 set without the marker", func(d *catalog.Document) {
+			s := badSet("exl3")
+			s[0].Files[0].Name = "model.safetensors"
+			d.Models[0].Artifacts = s
+		}, "the quant config is part of the set"},
+		{"nvfp4 set with the marker and no shards", func(d *catalog.Document) {
+			s := badSet("nvfp4")
+			s[0].Files[0].Name = "hf_quant_config.json"
+			d.Models[0].Artifacts = s
+		}, "no safetensors shard"},
 		{"artifact file empty name", func(d *catalog.Document) {
 			s := badSet("safetensors")
 			s[0].Files[0].Name = ""
@@ -407,6 +427,34 @@ func TestValidate(t *testing.T) {
 	}
 	if err := catalog.Validate(catalog.Document{Version: 1}); err != nil {
 		t.Fatalf("an empty catalog does not validate: %v", err)
+	}
+	// The snapshot quant formats (#143) validate as multi-file sets;
+	// the marker-quant ones must carry their quant config.
+	for _, tc := range []struct{ format, marker string }{
+		{"exl2", ""},
+		{"exl3", protocol.MarkerEXL3},
+		{"nvfp4", protocol.MarkerNVFP4},
+	} {
+		d := fixtureDoc(1)
+		s := badSet(tc.format)
+		s[0].Files[0].Name = "model.safetensors"
+		if tc.marker != "" {
+			s[0].Files = append(s[0].Files, protocol.ModelFile{
+				Name:   tc.marker,
+				SHA256: strings.Repeat("cd", 32),
+				Bytes:  512,
+			})
+		} else {
+			s[0].Files = append(s[0].Files, protocol.ModelFile{
+				Name:   "model-00001-of-00002.safetensors",
+				SHA256: strings.Repeat("ef", 32),
+				Bytes:  2048,
+			})
+		}
+		d.Models[0].Artifacts = s
+		if err := catalog.Validate(d); err != nil {
+			t.Fatalf("%s: a multi-file set does not validate: %v", tc.format, err)
+		}
 	}
 }
 

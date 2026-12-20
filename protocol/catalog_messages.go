@@ -1,5 +1,10 @@
 package protocol
 
+import (
+	"fmt"
+	"strings"
+)
+
 // CatalogUpdate is the guildhall's full Book-of-Rates snapshot, sent
 // on connect and on every change (§4 — catalogs are small). The
 // beadle MUST verify the signature and every file hash before loading
@@ -23,12 +28,72 @@ type Catalog struct {
 // Safetensors is vLLM's weights format: an index plus the shards it
 // names, hashed as one set because the engine loads them as one
 // set (#89 — the attached-node containers the ladder's hash rung
-// can reach).
+// can reach). Exl2, exl3, and nvfp4 are the quant formats whose
+// weights also travel as safetensors files (#143): an exl2 dir is
+// the index plus its output.safetensors shards, an exl3 dir adds
+// quantization_config.json, an nvfp4 dir carries hf_quant_config.json
+// beside the shards — each hashed as one set, the same rule
+// safetensors follows.
 const (
 	ContainerGGUF        = "gguf"
 	ContainerRad         = "rad"
 	ContainerSafetensors = "safetensors"
+	ContainerEXL2        = "exl2"
+	ContainerEXL3        = "exl3"
+	ContainerNVFP4       = "nvfp4"
 )
+
+// The marker-quant formats' quant config: the file whose bytes say
+// how the shards decode (#143). It is part of the set — measured
+// first by the beadle's lane, required by both validators.
+const (
+	MarkerEXL3  = "quantization_config.json"
+	MarkerNVFP4 = "hf_quant_config.json"
+)
+
+// quantMarkers maps the marker-quant formats to the config file
+// their set must carry.
+var quantMarkers = map[string]string{
+	ContainerEXL3:  MarkerEXL3,
+	ContainerNVFP4: MarkerNVFP4,
+}
+
+// ValidateMarkerSet checks a marker-quant set's shape (#143): the
+// format's quant config is part of the set, and the set carries at
+// least one safetensors shard. The beadle's measuring lane produces
+// exactly this shape; both validators hold the line, so a
+// hand-edited entry cannot sign a quant set that never measured the
+// quant scheme, nor one that names a config and no weights.
+func ValidateMarkerSet(format string, files []ModelFile) error {
+	marker, ok := quantMarkers[format]
+	if !ok {
+		return nil
+	}
+	hasMarker := false
+	shards := 0
+	for _, f := range files {
+		name := strings.ToLower(f.Name)
+		if name == marker {
+			hasMarker = true
+		}
+		if strings.HasSuffix(name, ".safetensors") {
+			shards++
+		}
+	}
+	if !hasMarker {
+		return fmt.Errorf(
+			"%s set carries no %s — the quant config is part of the set",
+			format, marker,
+		)
+	}
+	if shards == 0 {
+		return fmt.Errorf(
+			"%s set carries no safetensors shard — a quant set names weights",
+			format,
+		)
+	}
+	return nil
+}
 
 // ModelEntry is one catalog model. TierMin is a performance class
 // (VRAM band + expected tok/s band), not a vendor name.

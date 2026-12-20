@@ -178,8 +178,10 @@ func (p *Proposer) scan() {
 			Files:     files,
 		}
 		if err := protocol.ValidateModelPropose(prop); err != nil {
-			// Unreachable for a measured set — the builder enforces
-			// the same shape — but the wire never carries an
+			// Near-unreachable: the builder enforces most of the shape
+			// the validator checks — a marker-quant index naming an odd
+			// shard, a zero-byte file, or a shard name with a separator
+			// still refuses here — and the wire never carries an
 			// unchecked frame.
 			p.log.Info("model not proposed; the draft is malformed",
 				"model", lane.ID, "err", err)
@@ -206,8 +208,8 @@ func (p *Proposer) scan() {
 
 // measureLane enumerates and hashes one lane's container set: the
 // files the declared directory holds for that format, in a stable
-// order (index first for safetensors, then shards sorted by name;
-// single containers alone).
+// order (a marker-quant format's quant config first, then the index,
+// then shards sorted by name; single containers alone).
 func measureLane(
 	lane *Lane,
 	hash verify.HashFunc,
@@ -238,10 +240,11 @@ func measureLane(
 
 // containerFiles names the files one container format's set is made
 // of, as found in dir. The formats are the catalog's own (#89):
-// gguf and rad are one container file; safetensors is the index
-// plus the shards it names, or a single bare model.safetensors.
-// Ambiguity refuses: two gguf files in one directory name no
-// single artifact, and the founder must never guess which.
+// gguf and rad are one container file; safetensors and exl2 are the
+// index plus the shards it names, or a single bare shard; exl3 and
+// nvfp4 lead with their quant config marker (#143). Ambiguity
+// refuses: two gguf files in one directory name no single artifact,
+// and the founder must never guess which.
 func containerFiles(container, dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -260,14 +263,50 @@ func containerFiles(container, dir string) ([]string, error) {
 		return oneOf(names, ".gguf", container, dir)
 	case protocol.ContainerRad:
 		return oneOf(names, ".rad", container, dir)
-	case protocol.ContainerSafetensors:
-		return safetensorsSet(names, dir)
+	case protocol.ContainerSafetensors, protocol.ContainerEXL2:
+		return safetensorsSet(container, names, dir)
+	case protocol.ContainerEXL3:
+		return quantMarkerSet(protocol.MarkerEXL3, container, names, dir)
+	case protocol.ContainerNVFP4:
+		return quantMarkerSet(protocol.MarkerNVFP4, container, names, dir)
 	default:
 		return nil, fmt.Errorf(
-			"container %q is not one of gguf, rad, safetensors",
+			"container %q is not one of gguf, rad, safetensors, exl2, exl3, nvfp4",
 			container,
 		)
 	}
+}
+
+// quantMarkerSet names the files one marker-quant set is made of:
+// the format's quant config (the bytes that say how the shards
+// decode), then the safetensors set beside it — the index plus the
+// shards it names, or a single bare shard. A directory without the
+// marker is a plain safetensors set: declare it safetensors, not a
+// quant format.
+func quantMarkerSet(
+	marker, container string,
+	names []string,
+	dir string,
+) ([]string, error) {
+	hasMarker := false
+	for _, n := range names {
+		if n == marker {
+			hasMarker = true
+			break
+		}
+	}
+	if !hasMarker {
+		return nil, fmt.Errorf(
+			"no %s in %s — a %s set carries the quant config; a directory "+
+				"without one is a safetensors set",
+			marker, dir, container,
+		)
+	}
+	files, err := safetensorsSet(container, names, dir)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{marker}, files...), nil
 }
 
 // oneOf returns the directory's single file with that extension —
@@ -305,8 +344,13 @@ type safetensorsIndex struct {
 // safetensorsSet names the safetensors files one set is made of:
 // the index plus the distinct shards it names (index first, the
 // canonical order), or a single bare model.safetensors when no
-// index exists.
-func safetensorsSet(names []string, dir string) ([]string, error) {
+// index exists. The container word names the declared lane in the
+// errors — an exl2 lane's errors say exl2.
+func safetensorsSet(
+	container string,
+	names []string,
+	dir string,
+) ([]string, error) {
 	const indexName = "model.safetensors.index.json"
 	hasIndex := false
 	for _, n := range names {
@@ -316,7 +360,7 @@ func safetensorsSet(names []string, dir string) ([]string, error) {
 		}
 	}
 	if !hasIndex {
-		return oneOf(names, ".safetensors", "safetensors", dir)
+		return oneOf(names, ".safetensors", container, dir)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, indexName))
 	if err != nil {

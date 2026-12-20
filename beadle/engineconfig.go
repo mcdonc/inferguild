@@ -191,7 +191,7 @@ func (f engineFile) urlMode() bool {
 // rung: a container without a path has nothing to hash — refused;
 // a path without a container names weights nothing reads — refused
 // (the declared rung is the honest shape for a model the beadle
-// holds nothing for); and a format outside the catalog's three is
+// holds nothing for); and a format the catalog does not bless is
 // a typo the catalog would refuse later, so it is refused here
 // where the operator's eye still is. Plain attach (neither) is the
 // declared rung (#84): the engine holds the weights, the catalog's
@@ -221,11 +221,14 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 		switch m.Container {
 		case protocol.ContainerGGUF,
 			protocol.ContainerRad,
-			protocol.ContainerSafetensors:
+			protocol.ContainerSafetensors,
+			protocol.ContainerEXL2,
+			protocol.ContainerEXL3,
+			protocol.ContainerNVFP4:
 		default:
 			return fmt.Errorf(
 				"engine config %s: model %q names container %q — the containers the "+
-					"catalog blesses are gguf, rad, and safetensors",
+					"catalog blesses are gguf, rad, safetensors, exl2, exl3, and nvfp4",
 				path,
 				m.ID,
 				m.Container,
