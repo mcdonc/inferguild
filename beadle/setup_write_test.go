@@ -144,23 +144,24 @@ func TestSetupWriteRefusesHalfHashLane(t *testing.T) {
 	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.path = ""
 	}))
-	if err == nil || !strings.Contains(err.Error(), "needs both") {
+	if err == nil || !strings.Contains(err.Error(), "trust floor") {
 		t.Fatalf("err: %v", err)
 	}
 }
 
-func TestSetupWriteDeclaredRungIsAllowedWithANote(t *testing.T) {
+func TestSetupWriteRefusesDeclaredRung(t *testing.T) {
+	// #147's byte floor: the config produces the hash lane only, so
+	// an id-only write refuses at intake with the fix named — the
+	// weights must live on this machine.
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	// Weights another host holds: no container, no path — the
-	// declared rung, the documented fallback.
-	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.container = ""
+		in.path = ""
 	}))
-	if res.HashLane {
-		t.Fatalf("result: %+v", res)
+	if err == nil || !strings.Contains(err.Error(), "hash lane only") {
+		t.Fatalf("err: %v", err)
 	}
-	bootCheck(t, cfgPath)
 }
 
 func TestSetupWriteRefusesIdentitylessFreshConfig(t *testing.T) {
@@ -240,37 +241,30 @@ func TestSetupWriteRefusesBytesDivergence(t *testing.T) {
 	}
 }
 
-func TestSetupWriteRefusesWordDivergenceWithBytes(t *testing.T) {
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	dir, n := ggufDir(t, "mock-8b-q4")
-	persistEntry(t, state, ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n))
-	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
-		in.quant = "q8_0"
-	}))
-	if err == nil || !strings.Contains(err.Error(), "contradicts") {
-		t.Fatalf("err: %v", err)
-	}
-}
-
-func TestSetupWriteWarnsWordDivergenceWithoutBytes(t *testing.T) {
+func TestSetupWriteRefusesUnblessedContainer(t *testing.T) {
+	// Post-#147 the hash lane hashes the set the entry blesses; a
+	// container the entry carries no set for never serves, and the
+	// refusal names the formats the entry does bless.
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, _ := ggufDir(t, "mock-8b-q4")
-	// A declared-rung entry: no artifact set, so the words are all
-	// there is — the divergence warns and the write proceeds.
-	persistEntry(t, state, protocol.ModelEntry{
-		ID:      "mock-8b-q4",
-		Quant:   "q8_0",
-		Context: 4096,
-	})
-	res := mustWrite(t, writeInputFor(state, cfgPath,
+	entry := ggufEntry("mock-8b-q4", dir, "mock-8b-q4", 1)
+	entry.Artifacts[0].Format = "rad"
+	persistEntry(t, state, entry)
+	_, err := writeInto(t, writeInputFor(state, cfgPath,
 		func(in *writeInput) { in.path = dir }))
-	if res.CatalogCheck != checkWarned || len(res.Warnings) < 2 {
-		t.Fatalf("result: %+v", res)
+	if err == nil || !strings.Contains(err.Error(), "blesses: rad") {
+		t.Fatalf("err: %v", err)
 	}
-	bootCheck(t, cfgPath)
+	// An entry with no sets at all is unservable under the byte
+	// floor — the same refusal, differently worded.
+	entry.Artifacts = nil
+	persistEntry(t, state, entry)
+	_, err = writeInto(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.path = dir }))
+	if err == nil || !strings.Contains(err.Error(), "no artifact sets") {
+		t.Fatalf("err: %v", err)
+	}
 }
 
 func TestSetupWriteRefusesMultiFormatEntryWithoutContainer(t *testing.T) {
@@ -285,11 +279,16 @@ func TestSetupWriteRefusesMultiFormatEntryWithoutContainer(t *testing.T) {
 		}},
 	})
 	persistEntry(t, state, entry)
+	// The member names a container the entry does not bless (the
+	// entry carries gguf and rad; the write claims safetensors):
+	// the refusal names every format the entry does bless.
 	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.path = dir
-		in.container = ""
+		in.container = "safetensors"
+		in.quant = "q4_k_m"
+		in.context = 32768
 	}))
-	if err == nil || !strings.Contains(err.Error(), "--container") {
+	if err == nil || !strings.Contains(err.Error(), "blesses: gguf, rad") {
 		t.Fatalf("err: %v", err)
 	}
 }
@@ -464,72 +463,62 @@ func TestCatalogGateWithoutStateDirPersistsNothing(t *testing.T) {
 	// path to check. The verbs read "not linked" here.
 }
 
-func TestSetupWriteDeclaredRungUncatalogedNeverPromisesDrafting(t *testing.T) {
-	// The reviewer's blocking find: the recipe's fallback (an engine
-	// on another host) writes a declared-rung model the catalog does
-	// not carry. The proposal lane drafts container lanes only, so
-	// promising a draft here would leave the model silently
-	// unserved. The warning must say the founder blesses it by hand.
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	persistEntry(t, state, ggufEntry("mock-8b-q4", state, "mock-8b-q4", 1))
-	in := writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.id = "remote-model"
-		in.container = ""
-		in.path = ""
-	})
-	res := mustWrite(t, in)
-	if res.HashLane {
-		t.Fatalf("result: %+v", res)
-	}
-	promised := false
-	honest := false
-	for _, w := range res.Warnings {
-		if strings.Contains(w, "proposal lane will draft it") {
-			promised = true
-		}
-		if strings.Contains(w, "never drafted") {
-			honest = true
-		}
-	}
-	if promised || !honest {
-		t.Fatalf("warnings: %+v", res.Warnings)
-	}
-	bootCheck(t, cfgPath)
-}
-
-func TestSetupWriteNarrowerContextIsAllowedWithAWarning(t *testing.T) {
-	// #147 leaves the exact context rule to serve time; intake must
-	// not foreclose it. The stricter fact (a narrower window) is
-	// allowed with a warning; the wider one refuses.
+func TestSetupWriteContextIsExactMatchBothDirections(t *testing.T) {
+	// #147 decided: context is exact match at every rung — the
+	// entry's number is the routing contract the relay's token
+	// bands derive from. Intake refuses both directions, citing the
+	// entry's number or the founder's door.
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
 	entry := ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n)
 	entry.Context = 32768
 	persistEntry(t, state, entry)
-	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.path = dir
 		in.context = 8192
 	}))
+	if err == nil || !strings.Contains(err.Error(), "exact at every rung") {
+		t.Fatalf("narrower window: %v", err)
+	}
+	_, err = writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.context = 65536
+	}))
+	if err == nil || !strings.Contains(err.Error(), "exact at every rung") {
+		t.Fatalf("wider window: %v", err)
+	}
+	// The entry's own number writes clean.
+	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.context = 32768
+	}))
+}
+
+func TestSetupWriteQuantWordDivergenceWarnsAtHashRung(t *testing.T) {
+	// #147: at the hash rung the bytes arbitrate; a stale entry
+	// word does not un-serve verified weights. Layout matching
+	// (names + sizes), a quant divergence warns — it does not
+	// refuse what serve time serves.
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, n := ggufDir(t, "mock-8b-q4")
+	entry := ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n)
+	entry.Quant = "q8_0"
+	persistEntry(t, state, entry)
+	res := mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.path = dir }))
 	if res.CatalogCheck != checkMatched {
-		t.Fatalf("a narrower window refused: %+v", res)
+		t.Fatalf("a stale entry word refused the write: %+v", res)
 	}
 	named := false
 	for _, w := range res.Warnings {
-		if strings.Contains(w, "narrower") {
+		if strings.Contains(w, "bytes arbitrate") {
 			named = true
 		}
 	}
 	if !named {
-		t.Fatalf("the narrowing went unannounced: %+v", res.Warnings)
-	}
-	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
-		in.context = 65536
-	}))
-	if err == nil || !strings.Contains(err.Error(), "wider") {
-		t.Fatalf("a wider window wrote clean: %v", err)
+		t.Fatalf("the divergence went unannounced: %+v", res.Warnings)
 	}
 }
 

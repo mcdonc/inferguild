@@ -137,6 +137,13 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	applyFacts(in, &spec)
 	entry := catalogEntryOf(pc, linked, in.id)
 	prefillFromEntry(entry, &spec, res)
+	// The lane facts refuse first: a config the daemon refuses to
+	// produce (#147) never reaches the comparison, and the declared-
+	// rung note never fires for a spec the refusal has already
+	// named.
+	if err := refuseLaneFacts(in, &spec, res); err != nil {
+		return nil, err
+	}
 	if entry.ID != "" {
 		verdict, cerr := compareEntry(entry, spec)
 		if cerr != nil {
@@ -145,10 +152,7 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 		res.CatalogCheck = verdict.kind
 		res.Warnings = append(res.Warnings, verdict.warnings...)
 	} else {
-		noteCatalog(pc, linked, in.id, &spec, res)
-	}
-	if err := refuseHalfLanes(in, &spec, res); err != nil {
-		return nil, err
+		noteCatalog(pc, linked, in.id, res)
 	}
 	mergeSpec(cfg, spec, existingIdx, in.id)
 	if err := validateBootPath(cfg, in.enginePath); err != nil {
@@ -255,7 +259,6 @@ func noteCatalog(
 	pc *persistedCatalog,
 	linked bool,
 	id string,
-	spec *engine.ModelSpec,
 	res *setupWriteResult,
 ) {
 	res.CatalogCheck = checkNone
@@ -264,46 +267,36 @@ func noteCatalog(
 			"not linked yet — no accepted catalog to compare against")
 		return
 	}
-	if spec.Container == "" || spec.Path == "" {
-		res.Warnings = append(res.Warnings,
-			"the accepted catalog carries no entry for "+id+" and a "+
-				"declared-rung model is never drafted: the proposal "+
-				"lane carries container lanes only — ask the founder "+
-				"to bless it by hand, or fill container and path")
-		return
-	}
 	res.Warnings = append(res.Warnings,
 		"the accepted catalog carries no entry for "+id+
 			" — the proposal lane will draft it")
 }
 
-// refuseHalfLanes refuses the boot refusals intake can name better:
-// container without path (or the reverse) is the hash lane's shape
-// rule (#89), and a hash-lane model without quant and context is
-// the proposal lane's silent skip — refused here, loudly.
-func refuseHalfLanes(
+// refuseLaneFacts refuses the boot refusals intake can name better.
+// Since #147 the config produces the hash lane only — byte
+// validation is the trust floor, and an id-only model is exactly
+// the trust hole the entry comparison exists for — so a model
+// without container and path refuses here, with the fix named. Half
+// a lane (one fact without the other) refuses the same way, and a
+// hash-lane model without quant and context refuses because the
+// proposal lane skips it in silence.
+func refuseLaneFacts(
 	in writeInput,
 	spec *engine.ModelSpec,
 	res *setupWriteResult,
 ) error {
-	if (spec.Container == "") != (spec.Path == "") {
+	if spec.Container == "" || spec.Path == "" {
 		return fmt.Errorf(
-			"model %s names %s without %s — the hash lane needs both "+
-				"(#89); drop both for declared-rung attach, fill both "+
-				"for the byte guarantee",
+			"model %s: the config produces the hash lane only (#147) — "+
+				"byte validation is the trust floor, so an id alone "+
+				"claims weights nothing proved; name container and path "+
+				"(the weights must live on this machine), not %s",
 			in.id,
-			pickWord("a container", "a path", spec.Container == ""),
-			pickWord("a path", "a container", spec.Container == ""),
+			pickWord("a container without a path",
+				"a path without a container", spec.Container == ""),
 		)
 	}
-	res.HashLane = spec.Container != ""
-	if !res.HashLane {
-		setupNote(
-			"%s stays declared-rung — no container, no byte guarantee; "+
-				"fill container and path when the weights are local",
-			in.id)
-		return nil
-	}
+	res.HashLane = true
 	if spec.Quant == "" || spec.Context <= 0 {
 		return fmt.Errorf(
 			"model %s: the hash lane needs quant and context — the "+
@@ -403,15 +396,12 @@ func compareEntry(
 	entry protocol.ModelEntry,
 	spec engine.ModelSpec,
 ) (*entryVerdict, error) {
-	if spec.Container == "" && len(entry.Artifacts) > 0 {
-		return nil, fmt.Errorf(
-			"the accepted entry carries artifact sets in %d formats — "+
-				"name --container for the one your engine loads",
-			len(entry.Artifacts))
-	}
+	// spec.Container is non-empty here by construction:
+	// refuseLaneFacts ran first and the config produces the hash
+	// lane only (#147).
 	set, hasSet := artifactSet(entry, spec.Container)
 	if !hasSet {
-		return compareWords(entry, spec), nil
+		return nil, refuseUnblessedContainer(entry, spec)
 	}
 	// The byte lane: the set is the contract. Words first, then
 	// the file layout — names and sizes, the facts check reports
@@ -434,70 +424,73 @@ func compareEntry(
 	return v, compareSet(set, spec)
 }
 
-// compareWords judges a declared-rung id: no artifact set in the
-// member's container, so the entry's words are all there is — a
-// divergence warns and the write proceeds.
-func compareWords(
+// refuseUnblessedContainer refuses the configuration that can never
+// serve: the entry blesses bytes in other formats (or none at all),
+// and the hash lane hashes the set the entry blesses — a member set
+// beside a missing one verifies nowhere, so the honest answer is
+// the formats the entry does bless and the founder's door.
+func refuseUnblessedContainer(
 	entry protocol.ModelEntry,
 	spec engine.ModelSpec,
-) *entryVerdict {
-	v := &entryVerdict{kind: checkWarned}
-	if entry.Quant != "" && spec.Quant != "" &&
-		!strings.EqualFold(entry.Quant, spec.Quant) {
-		v.warnings = append(v.warnings, fmt.Sprintf(
-			"quant %q diverges from the accepted entry's %q — the "+
-				"entry names no %s artifact set, so the words are "+
-				"all there is; correct one or the other",
-			spec.Quant, entry.Quant, spec.Container))
+) error {
+	if len(entry.Artifacts) == 0 {
+		return fmt.Errorf(
+			"the accepted entry for %s carries no artifact sets at "+
+				"all — the byte floor (#147) leaves it unservable; "+
+				"ask the founder to bless the set your engine loads",
+			entry.ID)
 	}
-	if entry.Context > 0 && spec.Context > 0 &&
-		entry.Context != spec.Context {
-		v.warnings = append(v.warnings, fmt.Sprintf(
-			"context %d diverges from the accepted entry's %d — the "+
-				"entry names no %s artifact set, so the words are "+
-				"all there is",
-			spec.Context, entry.Context, spec.Container))
+	formats := make([]string, 0, len(entry.Artifacts))
+	for i := range entry.Artifacts {
+		formats = append(formats, entry.Artifacts[i].Format)
 	}
-	return v
+	return fmt.Errorf(
+		"the accepted entry for %s blesses no %s artifact set — the "+
+			"hash lane hashes the set the entry blesses, so this "+
+			"container never serves; the entry blesses: %s",
+		entry.ID, spec.Container, strings.Join(formats, ", "))
 }
 
-// judgeWords judges a word divergence where bytes also exist. A
-// quant divergence refuses in both directions: a different quant is
-// different bytes, and the hash lane would refuse the model at
-// serve time (#89) — the refusal belongs at intake. Context is
-// directional (#147 leaves the exact rule to serve time, and
-// intake must not foreclose it): a narrower window is the stricter
-// fact, allowed with a warning; a wider one claims more than the
-// bless carries, refused.
+// judgeWords judges a word divergence where the entry carries the
+// member's byte set — the hash rung, whose rules #147 fixed:
+//
+// Context is exact match at every rung. The bytes pin the weights,
+// not the window, and the entry's number is the routing contract
+// the relay's token bands derive from — a smaller window breaks the
+// requests that number routes, a larger one contradicts the bless;
+// both refuse here, exactly as verify.go's checkWords refuses at
+// the pass.
+//
+// Quant at the hash rung is bytes-arbitrated: a different quant is
+// a different artifact whose hashes refuse, so a divergence the
+// layout check passed (same files, same sizes) is a stale entry
+// word — verified weights serve against it, and the entry is the
+// founder's to correct. Intake warns, naming both words; it does
+// not refuse what serve time serves.
 func judgeWords(
 	entry protocol.ModelEntry,
 	spec engine.ModelSpec,
 ) (*entryVerdict, error) {
 	v := &entryVerdict{}
-	if entry.Quant != "" && spec.Quant != "" &&
-		!strings.EqualFold(entry.Quant, spec.Quant) {
-		return nil, fmt.Errorf(
-			"quant %q contradicts the accepted entry's %q, and the "+
-				"entry carries a %s artifact set — the hash lane would "+
-				"refuse the model at serve time (#89); serve the "+
-				"entry's quant or ask the founder to re-bless",
-			spec.Quant, entry.Quant, spec.Container)
-	}
 	if entry.Context > 0 && spec.Context > 0 &&
-		spec.Context > entry.Context {
+		spec.Context != entry.Context {
 		return nil, fmt.Errorf(
-			"context %d is wider than the accepted entry's %d — the "+
-				"claim outruns the bless; narrow the window or ask "+
-				"the founder to re-bless",
+			"context %d contradicts the accepted entry's %d — the "+
+				"match is exact at every rung (#147): the entry's "+
+				"number is the routing contract the relay's token "+
+				"bands derive from; put the entry's number in the "+
+				"config, or ask the founder to re-bless",
 			spec.Context, entry.Context)
 	}
-	if entry.Context > 0 && spec.Context > 0 &&
-		spec.Context < entry.Context {
+	if entry.Quant != "" && spec.Quant != "" &&
+		!strings.EqualFold(entry.Quant, spec.Quant) {
 		v.warnings = append(v.warnings, fmt.Sprintf(
-			"context %d is narrower than the accepted entry's %d — "+
-				"the stricter fact, allowed; the entry's word stays "+
-				"the advertisement until re-blessed (#147)",
-			spec.Context, entry.Context))
+			"quant %q diverges from the accepted entry's %q — at the "+
+				"hash rung the bytes arbitrate (#147): if these files "+
+				"are the blessed set, the entry's word is the founder's "+
+				"to correct; if they are not, the hash lane will "+
+				"refuse them at serve time",
+			spec.Quant, entry.Quant))
 	}
 	return v, nil
 }

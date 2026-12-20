@@ -197,9 +197,11 @@ failure. A wrong path fails at intake, not days later.
    and sent to the founder automatically — quant and context are
    what the draft carries, so name both.
 
-A model whose weights live on another host has no local path at
-all. Write it without container and path: the declared-rung attach
-is the documented fallback, and it earns no byte guarantee.
+The weights must live on the machine that serves them: the config
+produces the hash lane only, and byte validation is the trust
+floor. A model whose weights live on another host cannot attach to
+this machine; move the weights local, or serve that model from the
+host that holds them.
 
 The verbs never start, stop, or touch your engine. Your engine
 stays yours.

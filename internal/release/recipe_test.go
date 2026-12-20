@@ -69,7 +69,7 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 		"setup check",
 		"setup write",
 		"awaiting_member",
-		"declared-rung attach",
+		"hash lane only",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("JOINING.md's intake lacks %q", want)

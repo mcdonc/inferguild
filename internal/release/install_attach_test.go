@@ -647,7 +647,11 @@ func TestInstallerPrintsAResultJSON(t *testing.T) {
 
 	code, out, stdout := runInstallerStd(t, srv.URL, root, "--yes",
 		"--engine-url", "http://127.0.0.1:8000",
-		"--model", "qwen3-32b")
+		"--model", "qwen3-32b",
+		"--container", "gguf",
+		"--path", "/var/lib/models/qwen3-32b",
+		"--quant", "q4_k_m",
+		"--context", "32768")
 	if code != 0 {
 		t.Fatalf("exit = %d\n%s", code, out)
 	}

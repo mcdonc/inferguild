@@ -76,9 +76,11 @@ way — the engine's own launcher says where it loaded from (its
 systemd unit, compose file, or command line) — and pass the path
 directly: ` + "`setup locate --path <dir>`" + `.
 
-An engine on another host has no local weights at all. Skip to
-step 5 and write the model without container and path: that is
-declared-rung attach, the documented fallback.
+The weights must live on this machine: the config produces the
+hash lane only (#147) — byte validation is the trust floor, and an
+id alone claims weights nothing proved. Weights on another host
+cannot attach to this machine; move the weights local or serve
+that model from the host that holds them.
 
 ## 4. Check: what exactly is in that directory?
 
