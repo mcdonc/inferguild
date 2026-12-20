@@ -17,7 +17,6 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -89,21 +88,12 @@ func memberKey() (string, error) {
 // a file anyway.
 func promptKey() (string, error) {
 	if term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Fprint(os.Stderr, "member key: ")
-		b, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr)
-		if err != nil {
-			return "", fmt.Errorf("read the key: %w", err)
-		}
-		k := strings.TrimSpace(string(b))
-		if k == "" {
-			return "", fmt.Errorf("no key typed")
-		}
-		return k, nil
+		return readSecret(os.Stdin, "member key")
 	}
 	// Not a terminal and not piped input: the verb ran with stdin
-	// closed or attached to something odd. Ask for one line anyway
-	// — /dev/tty first, the honest refusal when there is none.
+	// closed or attached to something odd. Ask on /dev/tty — the
+	// masked read, so the key never echoes — and refuse honestly
+	// when there is none.
 	tty, err := os.Open("/dev/tty")
 	if err != nil {
 		return "", fmt.Errorf(
@@ -112,17 +102,7 @@ func promptKey() (string, error) {
 		)
 	}
 	defer tty.Close()
-	fmt.Fprint(os.Stderr, "member key: ")
-	line, err := bufio.NewReader(tty).ReadString('\n')
-	fmt.Fprintln(os.Stderr)
-	if err != nil && line == "" {
-		return "", fmt.Errorf("read the key: %w", err)
-	}
-	k := strings.TrimSpace(line)
-	if k == "" {
-		return "", fmt.Errorf("no key typed")
-	}
-	return k, nil
+	return readSecret(tty, "member key")
 }
 
 // memberKeyNoStdin resolves the act's member key without touching
@@ -142,17 +122,7 @@ func memberKeyNoStdin() (string, error) {
 // secret. prompt is the label ("serving token").
 func promptSecret(prompt string) (string, error) {
 	if term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Fprintf(os.Stderr, "%s: ", prompt)
-		b, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr)
-		if err != nil {
-			return "", fmt.Errorf("read the %s: %w", prompt, err)
-		}
-		k := strings.TrimSpace(string(b))
-		if k == "" {
-			return "", fmt.Errorf("no %s typed", prompt)
-		}
-		return k, nil
+		return readSecret(os.Stdin, prompt)
 	}
 	b, rerr := io.ReadAll(io.LimitReader(os.Stdin, 4<<10))
 	if rerr == nil {
@@ -168,13 +138,21 @@ func promptSecret(prompt string) (string, error) {
 		)
 	}
 	defer tty.Close()
+	return readSecret(tty, prompt)
+}
+
+// readSecret prompts on f and reads one line with echo off — the
+// masked read for every terminal path, whichever fd the terminal
+// arrived on. A secret a bystander can read off the screen is not
+// a masked prompt, so there is no plain-line fallback here.
+func readSecret(f *os.File, prompt string) (string, error) {
 	fmt.Fprintf(os.Stderr, "%s: ", prompt)
-	line, lerr := bufio.NewReader(tty).ReadString('\n')
+	b, err := term.ReadPassword(int(f.Fd()))
 	fmt.Fprintln(os.Stderr)
-	if lerr != nil && line == "" {
-		return "", fmt.Errorf("read the %s: %w", prompt, lerr)
+	if err != nil {
+		return "", fmt.Errorf("read the %s: %w", prompt, err)
 	}
-	k := strings.TrimSpace(line)
+	k := strings.TrimSpace(string(b))
 	if k == "" {
 		return "", fmt.Errorf("no %s typed", prompt)
 	}

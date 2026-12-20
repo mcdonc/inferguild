@@ -17,10 +17,12 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"log/slog"
 
@@ -263,8 +265,15 @@ func (s *memberSurface) grantRedeemed(
 		// The race lost (or the code died between the checks):
 		// undo the key and refuse. The winner's answer stands.
 		if rerr := s.keys.Revoke(key); rerr != nil {
-			s.log.Error("invite redeemed elsewhere but the loser key " +
-				"revocation failed; revoke it by hand")
+			// The log names the member and the invitation — never
+			// the key — so the operator can comply (the store holds
+			// hashes only, and the plaintext was never delivered).
+			s.log.Error(
+				"invite redeemed elsewhere but the loser key revocation "+
+					"failed — revoke it by hand (member key issue for this "+
+					"member, or wait for its holder; nobody holds it)",
+				"member", name, "invite", inv.ID, "revoke_err", rerr,
+			)
 		}
 		http.Error(w,
 			"this invitation was already used or has just expired — "+
@@ -466,9 +475,15 @@ func (s *memberSurface) tokenIssueHandler(
 		return
 	}
 	label := strings.TrimSpace(body.Label)
+	if err := labelFault(label); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	tok, err := s.toks.Issue(member, label)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		// A label fault was refused above; what is left is a store
+		// failure — the mint route's 500, not a client mistake.
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -478,6 +493,30 @@ func (s *memberSurface) tokenIssueHandler(
 	_ = enc.Encode(map[string]string{
 		"member": member, "label": label, "token": tok,
 	})
+}
+
+// labelFault mirrors the store's mint-side label rules so a bad
+// label is the client's 400 and a store failure is the server's
+// 500. The store re-checks (its rule is the authority); this gate
+// only routes the error to the right status.
+func labelFault(label string) error {
+	switch {
+	case label == "":
+		return errors.New(
+			"issue needs a label — the app the token names is what makes " +
+				"a leak attributable",
+		)
+	case len(label) > servingtoken.MaxLabel:
+		return fmt.Errorf("label is %d bytes; %d is the cap",
+			len(label), servingtoken.MaxLabel)
+	}
+	if strings.IndexFunc(label, unicode.IsControl) >= 0 {
+		return errors.New(
+			"label carries a control character — the label lands in log " +
+				"lines and ledger rows, so it must be one plain word",
+		)
+	}
+	return nil
 }
 
 // tokenRevokeBody is POST /tokens/revoke's shape: the plaintext
@@ -518,6 +557,9 @@ func (s *memberSurface) tokenRevokeHandler(
 		return
 	}
 	if err := s.toks.Revoke(tok); err != nil {
+		// The only way past the ownership check is a concurrent
+		// revoke deleting it first — the caller's goal is already
+		// met, so the answer is the same success.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

@@ -60,6 +60,15 @@ func runLinkList(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	// No verb here takes a positional — above all not a secret:
+	// argv is visible to every process on the machine, so a pasted
+	// key is refused, not swallowed (#157's rule).
+	if fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr,
+			"guild: link list takes no arguments — secrets stay off the "+
+				"command line (the member key is $GUILD_KEY, stdin, or the prompt)")
+		return 2
+	}
 	key, err := memberKey()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: link: %v\n", err)
@@ -153,7 +162,7 @@ func runAddress(args []string) int {
 	if addr == "" && fs.NArg() == 1 {
 		addr = fs.Arg(0)
 	}
-	if addr == "" {
+	if addr == "" || fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr, "usage: guild address set <address> [-hall URL]")
 		return 2
 	}
@@ -211,7 +220,10 @@ func runTokenIssue(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *label == "" {
+	if *label == "" || fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr,
+			"guild: token issue takes --label and no arguments — secrets "+
+				"stay off the command line")
 		usageToken()
 		return 2
 	}

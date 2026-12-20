@@ -38,6 +38,7 @@ import (
 	"unicode"
 
 	"github.com/mcdonc/inferguild/internal/atomicfile"
+	"github.com/mcdonc/inferguild/internal/lockfile"
 )
 
 // Prefix begins every serving token: recognizable in a config
@@ -50,8 +51,13 @@ const Prefix = "st_"
 // maxLabel bounds one token's label: it is carried verbatim in
 // metering rows and log lines, and an unbounded one lets a fat
 // finger bloat both forever. Generous for "laptop-openai" and its
-// friends.
-const maxLabel = 128
+// friends. MaxLabel is the exported word the mint route's 400-vs-500
+// routing reads (#157) — the store's check stays the authority.
+const (
+	maxLabel = 128
+	// MaxLabel is the exported alias of maxLabel.
+	MaxLabel = maxLabel
+)
 
 // entry is one token's stored shape, keyed by the token's SHA-256
 // hex. Label is the issue-time name of the app that holds the
@@ -140,8 +146,8 @@ func (s *Map) Revoke(presented string) error {
 //
 // Every operation re-reads the file: the CLI mints and revokes
 // out-of-band, and the running guildhall sees each change at the
-// next request — the writer here is always the CLI (the server
-// only reads), so the atomic writes never race a server-side mint.
+// next request (the write lock makes the two-writer story safe —
+// see File.Issue).
 type File struct {
 	path string
 	mu   sync.Mutex
@@ -173,7 +179,9 @@ func CreateFile(path string) (*File, error) {
 	return OpenFile(path)
 }
 
-// Issue implements the shared method set; see Map.Issue.
+// Issue implements the shared method set; see Map.Issue. The
+// cross-process lock covers the read-modify-write: the CLI and the
+// mint route are two writers of one file.
 func (s *File) Issue(member, label string) (string, error) {
 	tok, h, err := generate(member, label)
 	if err != nil {
@@ -181,12 +189,17 @@ func (s *File) Issue(member, label string) (string, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
+	var mintErr error
+	err = lockfile.Exclusive(s.path, func() error {
+		m, lerr := load(s.path)
+		if lerr != nil {
+			return lerr
+		}
+		m[h] = entry{Member: member, Label: label, Issued: now()}
+		mintErr = save(s.path, m)
+		return mintErr
+	})
 	if err != nil {
-		return "", err
-	}
-	m[h] = entry{Member: member, Label: label, Issued: now()}
-	if err := save(s.path, m); err != nil {
 		return "", err
 	}
 	return tok, nil
@@ -222,16 +235,18 @@ func (s *File) Revoke(presented string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
-	if err != nil {
-		return err
-	}
-	h := hash(presented)
-	if _, ok := m[h]; !ok {
-		return fmt.Errorf("servingtoken: no such token to revoke")
-	}
-	delete(m, h)
-	return save(s.path, m)
+	return lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		h := hash(presented)
+		if _, ok := m[h]; !ok {
+			return fmt.Errorf("servingtoken: no such token to revoke")
+		}
+		delete(m, h)
+		return save(s.path, m)
+	})
 }
 
 // generate mints one token for member under label: the plaintext

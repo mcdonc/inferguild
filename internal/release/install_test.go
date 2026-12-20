@@ -30,7 +30,8 @@ import (
 // instDaemonBody is the fixture daemon binary's content — a shell
 // script standing in for the real static binary (the installer
 // copies bytes and sets the mode; it does not execute it).
-const instDaemonBody = "#!/bin/sh\necho \"guild v0.1.0-test\"\n"
+const instDaemonBody = "#!/bin/sh\n" +
+	"case \"$1 $2\" in \"serve -version\") echo \"guild v0.1.0-test\";; esac\n"
 
 // engineConf is the installed engine config's shape for assertions.
 type engineConf struct {

@@ -94,7 +94,9 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 			tarEntry{
 				name: "guild",
 				mode: 0o755,
-				body: "#!/bin/sh\necho \"guild v0.1.0-test\"\n",
+				body: "#!/bin/sh\n" +
+					"case \"$1 $2\" in \"serve -version\") " +
+					"echo \"guild v0.1.0-test\";; esac\n",
 			},
 		),
 		"guild-linux-arm64.tar.gz": tarGz(
@@ -102,7 +104,9 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 			tarEntry{
 				name: "guild",
 				mode: 0o755,
-				body: "#!/bin/sh\necho \"guild v0.1.0-test\"\n",
+				body: "#!/bin/sh\n" +
+					"case \"$1 $2\" in \"serve -version\") " +
+					"echo \"guild v0.1.0-test\";; esac\n",
 			},
 		),
 		"guild.version":            []byte("v0.1.0-3-gf0a2f63\n"),
@@ -588,3 +592,56 @@ func TestInstallerHandlerNeverStampsAnUnsafeBase(t *testing.T) {
 }
 
 var _ = http.MethodGet // keep the net/http import if fixture helpers grow
+
+// TestOldRouteHandlerRedirects pins the rename's compat routes
+// (#157): the old URL answers 301 naming the new one, the query
+// string survives, and non-GET methods are refused — a pre-rename
+// invite link must land on the new artifact, never a 404.
+func TestOldRouteHandlerRedirects(t *testing.T) {
+	mux := http.NewServeMux()
+	// Only the old name mounts the redirect — the real server
+	// mounts the installer at the new one, and a redirect handler
+	// on every path would loop on its own target.
+	mux.Handle("/beadle.sh", OldRouteHandler("/beadle.sh", "/guild.sh"))
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	// A redirect-following client would chase the 301 into the
+	// mux's 404 and hide the answer; this one reports the redirect
+	// itself.
+	noFollow := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req0, err := http.NewRequest(http.MethodGet,
+		srv.URL+"/beadle.sh?x=1", nil) //nolint:noctx // test
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := noFollow.Do(req0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMovedPermanently {
+		t.Fatalf("status %d, want 301", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); loc != "/guild.sh?x=1" {
+		t.Errorf("location %q, want /guild.sh?x=1", loc)
+	}
+
+	req, err := http.NewRequest(http.MethodPost,
+		srv.URL+"/beadle.sh", nil) //nolint:noctx // test
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err = noFollow.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST status %d, want 405", resp.StatusCode)
+	}
+}

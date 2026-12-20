@@ -6,6 +6,7 @@ package foyer_test
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -215,5 +216,43 @@ func TestInviteJSONAnswer(t *testing.T) {
 	}
 	if v.Invitee != "cy" || v.Sponsor != "ada" || v.Cosigner != "brin" {
 		t.Errorf("attestation mismatch: %+v", v)
+	}
+}
+
+// TestInviteJSONRefusals pins the machine client's refusals
+// (#157): `guild join` reads plain sentences at the same statuses
+// the page answers — expired is 410, unknown or spent is 404.
+func TestInviteJSONRefusals(t *testing.T) {
+	lookup := func(code string) (foyer.InviteView, error) {
+		switch code {
+		case "inv_EXPIRED234":
+			return foyer.InviteView{}, foyer.ErrInviteExpired
+		case "inv_GOODCODE23":
+			return foyer.InviteView{Invitee: "cy"}, nil
+		}
+		return foyer.InviteView{}, foyer.ErrInviteUnknown
+	}
+	srv := startInvitePage(t, lookup)
+	jsonGet := func(path string) (int, string) {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Accept", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	sc, body := jsonGet("/invite/inv_EXPIRED234")
+	if sc != http.StatusGone || !strings.Contains(body, "expired") {
+		t.Errorf("expired: %d %q", sc, body)
+	}
+	sc, body = jsonGet("/invite/inv_UNKNOWN123")
+	if sc != http.StatusNotFound || body == "" {
+		t.Errorf("unknown: %d %q", sc, body)
 	}
 }

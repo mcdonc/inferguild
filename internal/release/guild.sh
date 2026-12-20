@@ -491,10 +491,14 @@ fi
 	die "an artifact's checksum does not match the signed SHA256SUMS — the download is corrupted or tampered; refusing (nothing was installed)"
 
 # The pre-existing guild, now that the download is proven — the
-# update story's "old" side.
+# update story's "old" side. The rename (#157) means an old install
+# may carry the pre-rename binary (it answered `beadle -version`, a
+# flag that no longer exists), so the probe uses the current shape
+# and an old binary simply reports nothing — the migration below
+# owns that case.
 OLD_VER=""
 if [ -x "$INSTALL_ROOT$BIN" ]; then
-	OLD_VER=$("$INSTALL_ROOT$BIN" -version 2>/dev/null | awk '{print $2}') || OLD_VER=""
+	OLD_VER=$("$INSTALL_ROOT$BIN" serve -version 2>/dev/null | awk '{print $2}') || OLD_VER=""
 fi
 if [ -n "$OLD_VER" ]; then
 	info "updating: guild $OLD_VER -> $GUILD_VER on $GOOS/$GOARCH"
@@ -687,6 +691,54 @@ WRITE_UNIT=1
 HAD_UNIT=0
 if [ "$WRITE_UNIT" = 1 ] && [ -f "$INSTALL_ROOT$UNIT_FILE" ]; then
 	HAD_UNIT=1
+fi
+
+# The #157 rename's migration: installs made before the rename ran
+# as the inferguild-beadle user under the inferguild-beadle unit,
+# with the binary at /usr/local/bin/inferguild-beadle. Re-running
+# this script must replace that install, not add a second one — an
+# old daemon left running beside the new one dials the guildhall
+# twice from one GPU, and the chown below would strip its access to
+# node.json. So: stop and disable the old unit, bootout the old
+# LaunchDaemon, remove the old binary (the new one takes the state
+# dir's engine.json and node.json untouched), and retire the old
+# user. Best effort with a loud line per step: an old install that
+# cannot be fully retired leaves the new one working, and the
+# message names what to remove by hand.
+OLD_SERVICE=inferguild-beadle
+OLD_BIN=/usr/local/bin/inferguild-beadle
+OLD_USER=inferguild-beadle
+migrate_note() { info "rename cleanup: $*"; }
+if [ -n "$INSTALL_ROOT" ]; then
+	# A fixture root: nothing is running, nothing to migrate.
+	:
+else
+	if [ "$GOOS" = darwin ]; then
+		if dscl . -list /Users 2>/dev/null | grep -qx "$OLD_USER"; then
+			$SUDO launchctl bootout "system/guild.$OLD_SERVICE" >/dev/null 2>&1 \
+				|| migrate_note "no loaded guild.$OLD_SERVICE LaunchDaemon"
+			$SUDO rm -f "/Library/LaunchDaemons/guild.$OLD_SERVICE.plist" 2>/dev/null \
+				|| migrate_note "could not remove /Library/LaunchDaemons/guild.$OLD_SERVICE.plist"
+			$SUDO rm -f "$OLD_BIN" 2>/dev/null \
+				|| migrate_note "could not remove $OLD_BIN"
+			migrate_note "the old '$OLD_USER' service user is retired — remove it by hand if you want: sudo dscl . -delete /Users/$OLD_USER"
+		fi
+	else
+		if [ -f "/etc/systemd/system/$OLD_SERVICE.service" ]; then
+			$SUDO systemctl stop "$OLD_SERVICE" >/dev/null 2>&1 || true
+			$SUDO systemctl disable "$OLD_SERVICE" >/dev/null 2>&1 || true
+			$SUDO rm -f "/etc/systemd/system/$OLD_SERVICE.service" \
+				|| migrate_note "could not remove /etc/systemd/system/$OLD_SERVICE.service — disable it by hand"
+			$SUDO systemctl daemon-reload >&2
+		fi
+		if [ -x "$OLD_BIN" ]; then
+			$SUDO rm -f "$OLD_BIN" \
+				|| migrate_note "could not remove $OLD_BIN — remove it by hand"
+		fi
+		if id -u "$OLD_USER" >/dev/null 2>&1; then
+			migrate_note "the old '$OLD_USER' service user is retired — remove it by hand if you want: sudo userdel $OLD_USER"
+		fi
+	fi
 fi
 
 if [ "$SKIP_SERVICE" = 0 ]; then

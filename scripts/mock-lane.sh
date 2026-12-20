@@ -37,7 +37,7 @@ gh_addr=127.0.0.1:8096
 me_addr=127.0.0.1:8097
 
 # The tokens fixture is dev/tokens.json itself: the node maps to the
-# member daemon, and with -auth=false the gateway's client-side
+# member demo, and with -auth=false the gateway's client-side
 # member is dev — the double entry's two halves, two members, the
 # shape the meter pin below reads (the serving member's numbers
 # through the account status route, #55).

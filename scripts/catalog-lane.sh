@@ -119,7 +119,7 @@ echo "smoke: the uncataloged model was proposed and queued"
 # The queue's view, then the founder's one line.
 "$tmp/guildhall" catalog proposals --addr 127.0.0.1:8099 | grep -q "member-new-model" \
   || { echo "FAIL: the queue does not list the draft"; exit 1; }
-"$tmp/guildhall" catalog approve daemon member-new-model --addr 127.0.0.1:8099 \
+"$tmp/guildhall" catalog approve demo member-new-model --addr 127.0.0.1:8099 \
   >"$tmp/approve.json" 2>"$tmp/approve.log" \
   || { echo "FAIL: approve refused"; cat "$tmp/approve.log"; exit 1; }
 grep -q '"catalog_version": 3' "$tmp/approve.json" \
