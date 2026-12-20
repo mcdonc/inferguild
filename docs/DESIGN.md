@@ -783,7 +783,13 @@ an API:
   quant, plus a `-spot` suffix for the preemptible queue class.
 - **Labels leak live state** (clients that render them, e.g. pi's
   `label`): nodes hot, queue depth — `Qwen3 14B Q4 · 11 nodes hot ·
-  queue 0s`.
+  queue 0s`. A thinking model's label ends with `· thinks` (#114).
+- **Reasoning budget hints travel with the entry** (#114):
+  `x-guild-reasoning-min-tokens` names the tokens a thinking model
+  spends before it answers. The gateway raises a smaller client
+  `max_tokens` to that hint, so a modest budget buys an answer
+  instead of empty silence; the chat response repeats the hint in
+  `X-Guild-Reasoning-Budget`.
 - **Rank** places spot siblings below their interactive twins in
   pickers and search.
 - **Cost is published at groat face value.** Clients that meter

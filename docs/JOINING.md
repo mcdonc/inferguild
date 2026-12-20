@@ -32,6 +32,15 @@ You run a tab, like at a bar: you start at zero, using the club takes
 you slightly negative, and there's a limit to how far negative you can
 go. That limit is your fairness line.
 
+Some models think before they answer. The model list marks them: the
+label ends in `thinks`, and `x-guild-reasoning-min-tokens` names the
+budget the model's thinking needs. If your request sets `max_tokens`
+below that budget, the gateway raises it before the model runs, and
+the response's `X-Guild-Reasoning-Budget` header says what the budget
+was. Thinking that cannot fit produces an empty reply, and the raise
+exists so a short cap still gets you an answer. A client that never
+sets `max_tokens` has nothing to do.
+
 ## 4. If you have a computer with a graphics card, you can also help
 
 One install, your engine, the club's beadle. Attach-only (#110): the

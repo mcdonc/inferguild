@@ -59,6 +59,18 @@ type ModelEntry struct {
 	// field is part of the signed body: weakening it is a new
 	// signature and a version bump, a loud visible edit.
 	AssuranceMin string `json:"assurance_min,omitempty"`
+	// ReasoningMinTokens is the entry's reasoning budget hint
+	// (#114): the tokens a thinking model typically spends in
+	// reasoning_content before any user-visible content — GLM-4.7-
+	// Flash burns ~700 on one sentence, so a client whose max_tokens
+	// stops below the hint gets an empty answer at full price, the
+	// whole budget spent on thinking the engine never delivered. The
+	// gateway raises a request below the hint to it before dispatch
+	// (§5) and publishes the hint on /v1/models as
+	// x-guild-reasoning-min-tokens. Zero (absent): the model answers
+	// directly — no hint, no raise. The field is part of the signed
+	// body, like every per-model fact.
+	ReasoningMinTokens int `json:"reasoning_min_tokens,omitempty"`
 }
 
 // EntryRates is the per-rung pricing (#92): what a slot bills at

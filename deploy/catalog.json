@@ -100,6 +100,7 @@
     "out_per_1k": 8
    },
    "tier_min": "t2",
+   "reasoning_min_tokens": 1024,
    "files": [
     {
      "name": "GLM-4.7-Flash-UD-Q3_K_XL.gguf",

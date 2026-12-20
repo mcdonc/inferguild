@@ -1,0 +1,203 @@
+package relay_test
+
+// --- #114: the reasoning budget hint. A thinking model's entry
+// --- carries reasoning_min_tokens — the tokens it typically spends
+// --- in reasoning_content before user-visible content. The gateway
+// --- raises a request below the hint (or without a max_tokens at
+// --- all) to the hint before dispatch, names the hint in
+// --- X-Guild-Reasoning-Budget on every response for the model, and
+// --- leaves both a request at or above the hint and a model with
+// --- no hint entirely alone.
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// reasonerCatalog is one thinking model's Book of Rates: a hint of
+// 1024, the digest the attestation gate reads.
+func reasonerCatalog(hint int) *fakeRates {
+	return &fakeRates{entries: map[string]fakeEntry{
+		"m-think": {
+			price:        protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling:      1e9,
+			digest:       "sha256:think",
+			reasoningMin: hint,
+		},
+	}}
+}
+
+// awaitJob reads one job.start the node received.
+func awaitJob(t *testing.T, jobs chan *protocol.JobStart) *protocol.JobStart {
+	t.Helper()
+	select {
+	case j := <-jobs:
+		return j
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+		return nil
+	}
+}
+
+// sentTokens reads the dispatched request's max_tokens, nil
+// included — the nil case is its own fact (nothing was raised and
+// nothing was set).
+func sentTokens(t *testing.T, j *protocol.JobStart) *int {
+	t.Helper()
+	return j.Request.MaxTokens
+}
+
+// TestReasoningBudgetRaise pins the raise: a request below the hint
+// is dispatched at the hint, a request without any max_tokens is
+// raised too, a request at or above the hint passes untouched, and
+// every response for the model carries the hint in
+// X-Guild-Reasoning-Budget — the number a client budgets its next
+// request from.
+func TestReasoningBudgetRaise(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: reasonerCatalog(1024)}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseDigest(protocol.NodeStateActive, "m-think", 1, "sha256:think")
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(
+		n,
+		[]string{"the answer"},
+		protocol.UsageReport{PromptTokens: 4, OutputTokens: 1},
+		"stop",
+	)
+
+	// Below the hint: raised, and the header names the hint.
+	resp := postChat(
+		t, srv, chatBody("m-think", "hi", true, `"max_tokens":200`),
+	)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("X-Guild-Reasoning-Budget"); got != "1024" {
+		t.Fatalf("reasoning budget header %q, want 1024", got)
+	}
+	if got := sentTokens(t, awaitJob(t, jobs)); got == nil || *got != 1024 {
+		t.Fatalf("dispatched max_tokens %v, want 1024", got)
+	}
+
+	// No max_tokens at all: the same raise — an unset cap on a
+	// reasoner is the empty-answer failure at its most silent.
+	resp = postChat(t, srv, chatBody("m-think", "again", true))
+	if got := resp.Header.Get("X-Guild-Reasoning-Budget"); got != "1024" {
+		t.Fatalf("reasoning budget header %q, want 1024", got)
+	}
+	if got := sentTokens(t, awaitJob(t, jobs)); got == nil || *got != 1024 {
+		t.Fatalf("dispatched max_tokens %v, want 1024", got)
+	}
+
+	// At the hint: untouched — the client asked for exactly the
+	// budget, and the gateway does not second-guess it.
+	resp = postChat(
+		t, srv, chatBody("m-think", "precise", true, `"max_tokens":1024`),
+	)
+	if got := sentTokens(t, awaitJob(t, jobs)); got == nil || *got != 1024 {
+		t.Fatalf("dispatched max_tokens %v, want the client's 1024", got)
+	}
+
+	// Above the hint: the client's own ceiling stands — the hint is
+	// a floor, never a clamp.
+	resp = postChat(
+		t, srv, chatBody("m-think", "roomy", true, `"max_tokens":3000`),
+	)
+	if got := resp.Header.Get("X-Guild-Reasoning-Budget"); got != "1024" {
+		t.Fatalf("reasoning budget header %q, want the hint 1024", got)
+	}
+	if got := sentTokens(t, awaitJob(t, jobs)); got == nil || *got != 3000 {
+		t.Fatalf("dispatched max_tokens %v, want the client's 3000", got)
+	}
+}
+
+// TestNoHintNeverRaised pins the other half: a model whose entry
+// names no hint dispatches the client's max_tokens verbatim and
+// answers without the header — the raise is a per-model fact from
+// the Book of Rates, never a gateway guess.
+func TestNoHintNeverRaised(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-plain": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:plain",
+		},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseDigest(protocol.NodeStateActive, "m-plain", 1, "sha256:plain")
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(
+		n,
+		[]string{"plain"},
+		protocol.UsageReport{PromptTokens: 4, OutputTokens: 1},
+		"stop",
+	)
+	resp := postChat(
+		t, srv, chatBody("m-plain", "hi", true, `"max_tokens":200`),
+	)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("X-Guild-Reasoning-Budget"); got != "" {
+		t.Fatalf("reasoning budget header %q, want none — no hint, no header", got)
+	}
+	got := sentTokens(t, awaitJob(t, jobs))
+	if got == nil || *got != 200 {
+		t.Fatalf("dispatched max_tokens %v, want the client's 200", got)
+	}
+}
+
+// TestModelsCarriesReasoningHint pins the models surface (#114):
+// the hint travels as x-guild-reasoning-min-tokens, a thinking
+// model's label ends with "· thinks", and an instruct entry reads
+// zero and plain.
+func TestModelsCarriesReasoningHint(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-think": {
+			price:        protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling:      1e9,
+			digest:       "sha256:think",
+			reasoningMin: 1024,
+		},
+		"m-plain": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:plain",
+		},
+	}}
+	_, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	list := getModels(t, srv)
+	think := entryOf(t, list, "m-think")
+	if think.XGuildReasoningMinTokens != 1024 {
+		t.Fatalf(
+			"%s: x-guild-reasoning-min-tokens %d, want 1024",
+			think.ID,
+			think.XGuildReasoningMinTokens,
+		)
+	}
+	if want := "M Think · 0 nodes hot · queue 0 · thinks"; think.Label != want {
+		t.Fatalf("label %q, want %q", think.Label, want)
+	}
+	plain := entryOf(t, list, "m-plain")
+	if plain.XGuildReasoningMinTokens != 0 {
+		t.Fatalf(
+			"%s: x-guild-reasoning-min-tokens %d, want 0 — no hint",
+			plain.ID,
+			plain.XGuildReasoningMinTokens,
+		)
+	}
+	if want := "M Plain · 0 nodes hot · queue 0"; plain.Label != want {
+		t.Fatalf("label %q, want %q — no hint, no thinks mark", plain.Label, want)
+	}
+}

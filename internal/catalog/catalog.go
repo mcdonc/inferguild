@@ -125,7 +125,9 @@ type Document struct {
 // hold (a container is one file; a safetensors index plus its
 // shards is a set), and the same per-file hashing contract. The
 // entry's minimum routing rung (#118), when set, must be a ladder
-// rung word. The point is the same as identity's file loader: a
+// rung word, and the reasoning budget hint (#114), when set, fits
+// the entry's own context. The point is the same as identity's file
+// loader: a
 // bad catalog fails at startup, loudly, not at the first node that
 // trusts it.
 func Validate(d Document) error {
@@ -175,20 +177,16 @@ func Validate(d Document) error {
 				m.TierMin,
 			)
 		}
-		if err := validateFiles(m); err != nil {
-			return err
-		}
-		if err := validateArtifacts(m); err != nil {
-			return err
-		}
-		if err := validateRates(m); err != nil {
-			return err
-		}
-		if err := validateChallenge(m); err != nil {
-			return err
-		}
-		if err := validateAssuranceMin(m); err != nil {
-			return err
+		// The per-feature checks share one shape — entry in, first
+		// curation typo out — so they run as a table. A new per-entry
+		// invariant joins the list, not the branch chain.
+		for _, check := range []func(*protocol.ModelEntry) error{
+			validateFiles, validateArtifacts, validateRates,
+			validateChallenge, validateAssuranceMin, validateReasoningMin,
+		} {
+			if err := check(m); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -214,6 +212,33 @@ func validateAssuranceMin(m *protocol.ModelEntry) error {
 		m.ID,
 		m.AssuranceMin,
 	)
+}
+
+// validateReasoningMin checks one manifest's reasoning budget hint
+// (#114): a negative value is a typo — a budget is a count — and a
+// hint at or above the entry's context is nonsense: the thinking
+// tokens are generated tokens, and generation fits the window the
+// entry declares. Zero is absent (the omitempty contract): a
+// straight instruct model carries no hint and gets no raise.
+func validateReasoningMin(m *protocol.ModelEntry) error {
+	if m.ReasoningMinTokens < 0 {
+		return fmt.Errorf(
+			"catalog: model %q has a negative reasoning_min_tokens — a thinking "+
+				"budget is a token count, never a debt",
+			m.ID,
+		)
+	}
+	if m.ReasoningMinTokens >= m.Context {
+		return fmt.Errorf(
+			"catalog: model %q sets reasoning_min_tokens %d at or above its "+
+				"context %d — the thinking budget fits beside the prompt, "+
+				"inside the window",
+			m.ID,
+			m.ReasoningMinTokens,
+			m.Context,
+		)
+	}
+	return nil
 }
 
 // validateRates checks one manifest's per-rung pricing (#92): an

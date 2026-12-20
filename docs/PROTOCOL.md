@@ -297,6 +297,22 @@ subscription is exactly that shape. The field is part of the signed
 body: weakening it is a new signature and a version bump, a loud
 visible edit.
 
+`reasoning_min_tokens` carries the entry's reasoning budget hint
+(#114): the tokens a thinking model typically spends in
+`reasoning_content` before any user-visible content. The value is a
+positive token count below the entry's `context`, or the field is
+absent — absent is a straight instruct model, and the gateway leaves
+its requests alone. The gateway serves the hint two ways. It raises
+a client request whose `max_tokens` sits below the hint — or omits
+it — to the hint before dispatch (§5), because an engine that stops
+at length after burning the whole budget on thinking delivers an
+empty answer at full price. And it publishes the hint on
+`/v1/models` as `x-guild-reasoning-min-tokens` (DESIGN's client
+conventions), with the same number in the chat response's
+`X-Guild-Reasoning-Budget` header, so agent integrations can budget
+without hardcoding. The field is part of the signed body: retuning
+it is a new signature and a version bump, a loud visible edit.
+
 The entry can also carry the challenge rung's answer key (#92):
 the reference capture per probe of §9's probe file, judged within
 the tolerance band its quant class pins. That field never reaches
@@ -329,7 +345,11 @@ One compatibility field, enforced at both ends:
 
 `request` is the client's OpenAI chat-completions body (messages and
 sampling parameters; `model` is resolved by the gateway to a catalog
-id before dispatch). The beadle maps it onto the local engine.
+id before dispatch). The beadle maps it onto the local engine. One
+edit happens before this frame is built: the gateway raises a
+`max_tokens` below the model's reasoning budget (§4's
+`reasoning_min_tokens`) to the budget, so a thinking model's
+thinking cannot swallow the whole cap (#114).
 
 If the beadle cannot take the job (race with its own capacity), it
 replies `job.reject` `{"job": "j_01H...", "reason": "overloaded"}`

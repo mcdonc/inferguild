@@ -33,10 +33,11 @@ type modelsEntryFull struct {
 	Label   string `json:"label"`
 	Rank    int    `json:"rank"`
 
-	XGuildPriceInPer1k  int64 `json:"x-guild-price-in-per-1k"`
-	XGuildPriceOutPer1k int64 `json:"x-guild-price-out-per-1k"`
-	XGuildNodes         int   `json:"x-guild-nodes"`
-	XGuildQueueDepth    int   `json:"x-guild-queue-depth"`
+	XGuildPriceInPer1k       int64 `json:"x-guild-price-in-per-1k"`
+	XGuildPriceOutPer1k      int64 `json:"x-guild-price-out-per-1k"`
+	XGuildNodes              int   `json:"x-guild-nodes"`
+	XGuildQueueDepth         int   `json:"x-guild-queue-depth"`
+	XGuildReasoningMinTokens int   `json:"x-guild-reasoning-min-tokens"`
 }
 
 // openAIModel is the strict standard-client view: only the fields
