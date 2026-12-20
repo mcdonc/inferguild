@@ -550,9 +550,11 @@ object storage streamed into prompts (phase-2 optional, execution-free).
 
 Every member-facing act follows one charter (#130): **every credential
 maps to a scope, and scope is decided at the endpoint, not in the
-caller.** The tier has no browser half. The CLI retraction (#158)
-took the pages out, and the `guild` command (#157) is how a member
-acts. The static front page stays the only public lens (#122), and it
+caller.** The tier's browser half is retracted (#158): the pages come
+out, and the `guild` command (#157) is how a member acts. The digging
+list is open, so the retired pages are still in the tree until #158
+lands. This charter governs every surface that replaces them. The
+static front page stays the only public lens (#115, #158), and it
 shows the honest pulse and nothing more.
 
 The scope table:
@@ -561,8 +563,8 @@ The scope table:
 | --- | --- |
 | Founder key | Hall administration: bless/deny (#119), elevation (#117), key issue, revoke. CLI with Bearer, as today |
 | Invite code | One redemption: the member key minted for the attested invitee (#120). The one capability mail ever carries (#158) |
-| Member key | That member's own facts and acts (#157): links, address, serving tokens, the tab. Also their machines' OpenAI calls |
-| Node token | One beadle's hub session |
+| Member key | That member's own facts and acts (#157): links, address, serving tokens, the tab |
+| Node token | One beadle's hub session (#20), plus the bound member's account reads on the status route |
 | Serving token (#133) | One labeled app's `/v1` calls. Scoped, revocable alone |
 
 The member tier's credential set is the invite code, the member key,
@@ -570,11 +572,18 @@ the node token, and the serving token. The set is closed. No fifth
 credential, ever.
 
 The shape of every member act is **verb → Bearer endpoint →
-self-scoped handler → ledger row**. The shipped verbs already follow
-it: join, link list/approve/deny, the address re-point, token
-issue/revoke, the tab. A new surface adds one verb, one endpoint
-whose handler reads the member from the key, and one ledger row. That
-is the whole work of making it safe.
+self-scoped handler → ledger row**. The credential varies with the
+act: the invite code drives the one public route (join, #120), and
+the member key drives the rest. The shipped verbs hold the scope
+discipline route by route: every handler reads the member from the
+key, never from a parameter. The ledger row is the standard the
+charter sets, and the address act (#128) is its worked example. The
+shipped token and link acts predate the row discipline and record in
+their own stores.
+
+A new surface adds one verb, one endpoint, and one ledger row when it
+changes state. Built to the shape and the checklist below, it is safe
+to add.
 
 Four invariants hold across the tier:
 
@@ -597,9 +606,9 @@ Four invariants hold across the tier:
    effect anywhere (#158). Spent or expired capabilities answer
    honestly through #117's lifecycle statuses, with no oracle.
 
-The refusal posture every surface inherits is one fixed JSON 401, no
+The refusal posture every surface inherits is one fixed 401, no
 oracle (#158). Refusal is the fixed status and the CLI's honest text.
-There are no refusal pages because there are no pages.
+The browser refusal pages die with the pages (#158).
 
 The charter refuses these outright:
 
@@ -611,8 +620,7 @@ The charter refuses these outright:
 - Member keys on machine surfaces. The hub takes node tokens and
   `/v1` takes serving tokens, however many verbs arrive.
 - Config intake in the member tier. `engine.json` lives on the
-  beadle's machine, where no member key can reach it. The member API
-  renders node state and never writes node config. Intake is the
+  beadle's machine, where no member key can reach it. Intake is the
   beadle's own guided setup (`guild setup`).
 
 A new surface passes #157's gates, applied per act:
@@ -624,7 +632,7 @@ A new surface passes #157's gates, applied per act:
 - No new credential, no mail dependency, no founder power.
 - The key travels in the Authorization header alone. Never argv,
   never a query string, never a log line.
-- Refusal is honest and fixed: the JSON 401, no oracle.
+- Refusal is honest and fixed: one 401, no oracle.
 
 ## Routing
 
