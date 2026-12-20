@@ -11,10 +11,12 @@ inputs:
 # devenv.lock pins these inputs, so dev and CI share the identical
 # environment (including the Go toolchain).
 
-# The engine lane (#19) already pushes its Nix artifacts to the
-# founder's mcdonc cachix cache via the repo's CACHIX_AUTH_TOKEN
-# secret (.github/workflows/engines.yml). This block would additionally
-# pull that cache into the dev shell — see devenv.sh/binary-caching:
+# The engine lane (#19) pushed its Nix artifacts to the founder's
+# mcdonc cachix cache, but the lane is gone (attach-only — PR #111
+# deleted engines.yml) and no workflow pushes to any cache today;
+# CI only reads the public devenv cache as a substituter. If a push
+# ever returns, this block pulls the cache into the dev shell — see
+# devenv.sh/binary-caching:
 # cachix:
 #   mcdonc:
 #     url: https://app.cachix.org/cache/mcdonc
