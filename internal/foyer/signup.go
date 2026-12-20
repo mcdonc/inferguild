@@ -57,7 +57,7 @@ type SignupGrant struct {
 // signup page's whole audience is unauthenticated. The hall logs
 // the truth.
 var ErrInviteBroken = errors.New(
-	"the hall could not complete the signup — try again; if it keeps "+
+	"the hall could not complete the signup — try again; if it keeps " +
 		"failing, tell the guild's founder",
 )
 

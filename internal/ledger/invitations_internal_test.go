@@ -49,7 +49,6 @@ func TestAttestationImmutable(t *testing.T) {
 	}
 }
 
-
 // TestPreHashRowsReadBackEmpty is migration v7's upgrade path
 // (#120), the v6 pattern's twin: a v6-era ledger — invitations and
 // all, no key_hash column — opens under the new binary, the ALTER
