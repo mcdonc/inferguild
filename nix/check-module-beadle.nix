@@ -177,7 +177,9 @@ assert svc.serviceConfig.NoNewPrivileges or false == true;
 assert svc.serviceConfig.ProtectSystem == "strict";
 assert svc.serviceConfig.ProtectHome or false == true;
 assert svc.serviceConfig.CapabilityBoundingSet == [ "" ];
-assert svc.serviceConfig.ReadWritePaths == [ "/var/lib/inferguild" ];
+assert !(svc.serviceConfig ? ReadWritePaths);
+assert svc.serviceConfig.StateDirectory == "inferguild";
+assert svc.serviceConfig.StateDirectoryMode == "0750";
 assert !(svc.serviceConfig.PrivateDevices or false);
 assert svc.serviceConfig.Restart == "always";
 assert svc.serviceConfig.RestartSec == 5;
@@ -217,15 +219,14 @@ assert lib.all
     "there is nothing to hash otherwise"
   ];
 
-# The rendered unit file: the dir seeding runs as root (exactly one
-# "+" prefix — NixOS's preStart attr renders WITHOUT one, so the
-# module goes through serviceConfig.ExecStartPre), and the ExecStart's
-# backslash-newline continuation survived rendering as one command:
-# the binary alone on the ExecStart line, its first argument on the
-# next line.
-assert lib.hasInfix "ExecStartPre=+" unitText;
-assert !lib.hasInfix "ExecStartPre=++" unitText;
-assert lib.hasInfix "beadle-prestart" unitText;
+# The rendered unit file: systemd owns the state dir (the
+# StateDirectory lines render; no ExecStartPre — the seeding is not
+# an exec step anymore, #113), and the ExecStart's backslash-newline
+# continuation survived rendering as one command: the binary alone on
+# the ExecStart line, its first argument on the next line.
+assert !lib.hasInfix "ExecStartPre" unitText;
+assert lib.hasInfix "StateDirectory=inferguild" unitText;
+assert lib.hasInfix "StateDirectoryMode=0750" unitText;
 assert lib.length execLines == 1;
 assert lib.hasSuffix "/bin/beadle \\" execLine;
 assert lib.hasInfix " -guildhall wss://guild.example.com/node \\" firstArg;
