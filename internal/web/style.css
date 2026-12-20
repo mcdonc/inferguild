@@ -1,0 +1,88 @@
+/* The guildhall pages' one stylesheet (issue #142). The markup is
+ * semantic — headings, lists, tables, a definition list, one form —
+ * so a few element rules dress every page; no classes to keep in
+ * step with the templates. Self-hosted by definition: the file is
+ * compiled into the guildhall binary and served at /style.css. */
+
+body {
+  margin: 0 auto;
+  padding: 1rem 1.5rem 3rem;
+  max-width: 42rem;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #1c1c1c;
+  background: #faf9f7;
+}
+
+h1, h2 {
+  line-height: 1.2;
+  color: #333;
+}
+
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.2rem; margin-top: 2rem; }
+
+a { color: #0a5b74; }
+
+code, pre {
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+}
+
+pre {
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  background: #ecebe8;
+  border-radius: 4px;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th, td {
+  padding: 0.3rem 0.9rem 0.3rem 0;
+  text-align: left;
+  border-bottom: 1px solid #d8d6d2;
+}
+
+th {
+  font-weight: 600;
+  border-bottom-width: 2px;
+}
+
+dl {
+  margin: 1rem 0;
+}
+
+dt { font-weight: 600; margin-top: 0.5rem; }
+dd { margin: 0 0 0 1.25rem; }
+
+form {
+  margin: 1.5rem 0;
+}
+
+label {
+  display: block;
+  margin-bottom: 1rem;
+}
+
+input {
+  font: inherit;
+  padding: 0.3rem 0.5rem;
+  background: #fff;
+  border: 1px solid #b5b2ad;
+  border-radius: 4px;
+}
+
+button {
+  font: inherit;
+  padding: 0.4rem 1.2rem;
+  color: #fff;
+  background: #0a5b74;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+button:hover { background: #0c7191; }

@@ -36,9 +36,9 @@ package account
 
 import (
 	"crypto/subtle"
+	"embed"
 	"encoding/json"
 	"fmt"
-	"html"
 	"net/http"
 	"strings"
 
@@ -46,7 +46,24 @@ import (
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/web"
 )
+
+//go:embed status.html
+var pageFiles embed.FS
+
+// statusPage is the account page, parsed once at boot over web's
+// shared layout; a template that cannot parse panics here, at
+// startup, where a broken page belongs.
+var statusPage = web.MustPage(pageFiles, "status.html")
+
+// statusData is the page's render: the projection plus the mount
+// base the layout reads ("" — the page mounts at the host root
+// only; a prefix-keeping proxy forwards /account and /style.css).
+type statusData struct {
+	Base string
+	View View
+}
 
 // Surface is the account surface's dependencies, wired once at
 // boot from the pieces runServer already holds. Keys nil (the dev
@@ -296,63 +313,6 @@ func (s *Surface) PageHandler() http.Handler {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(Render(v)))
+		statusPage.Execute(w, http.StatusOK, statusData{View: v})
 	})
-}
-
-// Render draws the page: the member's numbers and one row
-// per linked node. Everything user-derived is HTML-escaped — member
-// names and node ids come from the operator and the linking flow.
-func Render(v View) string {
-	var b strings.Builder
-	b.WriteString("<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n")
-	b.WriteString(
-		"<title>guildhall — " + html.EscapeString(v.Member) + "</title>\n",
-	)
-	b.WriteString("</head>\n<body>\n<h1>guild status</h1>\n<dl>\n")
-	fmt.Fprintf(&b, "<dt>member</dt><dd>%s</dd>\n", html.EscapeString(v.Member))
-	fmt.Fprintf(&b, "<dt>balance</dt><dd>%d groats</dd>\n", v.Balance)
-	fmt.Fprintf(&b, "<dt>floor</dt><dd>%d groats</dd>\n", v.Floor)
-	fmt.Fprintf(&b, "<dt>earnings</dt><dd>%d groats</dd>\n", v.Earnings)
-	b.WriteString("</dl>\n")
-	if v.Invitations != nil {
-		renderInvites(&b, v.Invitations)
-	}
-	b.WriteString("<h2>nodes</h2>\n<table>\n")
-	b.WriteString(
-		"<tr><th>node</th><th>state</th><th>models</th><th>queue</th></tr>\n",
-	)
-	for _, n := range v.Nodes {
-		fmt.Fprintf(
-			&b,
-			"<tr><td>%s</td><td>%s</td><td>%s</td><td>%d</td></tr>\n",
-			html.EscapeString(n.ID),
-			html.EscapeString(n.State),
-			html.EscapeString(strings.Join(n.Models, ", ")),
-			n.Queue,
-		)
-	}
-	b.WriteString("</table>\n</body>\n</html>\n")
-	return b.String()
-}
-
-// renderInvites draws the eligibility badges (#117): the two
-// server-computed answers and, for each no, the reason the
-// rulebook gave — the page shows facts, the ledger holds the math.
-func renderInvites(b *strings.Builder, inv *Invites) {
-	b.WriteString("<h2>invitations</h2>\n<dl>\n")
-	b.WriteString("<dt>can invite</dt><dd>")
-	if inv.CanInvite {
-		b.WriteString("yes")
-	} else {
-		b.WriteString("no — " + html.EscapeString(inv.NotInvite))
-	}
-	b.WriteString("</dd>\n<dt>can cosign</dt><dd>")
-	if inv.CanCosign {
-		b.WriteString("yes")
-	} else {
-		b.WriteString("no — " + html.EscapeString(inv.NotCosign))
-	}
-	b.WriteString("</dd>\n</dl>\n")
 }

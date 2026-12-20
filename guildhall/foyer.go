@@ -16,6 +16,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/release"
+	"github.com/mcdonc/inferguild/internal/web"
 )
 
 // foyerSurfaceOf builds the public front's dependencies (#115)
@@ -56,6 +57,10 @@ func mountFoyerSurface(
 	mux.Handle("GET /{$}", f.FrontHandler())
 	mux.Handle("GET /link/{code}", f.LinkPageHandler())
 	mux.Handle("POST /link/{code}/approve", f.ApproveHandler())
+	// The pages' one stylesheet (#142): compiled in, served at the
+	// root and under the prefix like the pages themselves, so the
+	// layout's href works through a prefix-keeping proxy unchanged.
+	mux.Handle("GET /style.css", web.StylesheetHandler())
 	// The invite confirm page (#117) mounts when the hall can
 	// resolve codes — the ledger is open. The mint's mail links
 	// here, so the page follows the same root-and-prefix rule as
@@ -70,6 +75,7 @@ func mountFoyerSurface(
 	mux.Handle("GET "+prefix+"/link/{code}", f.LinkPageHandler())
 	mux.Handle("POST "+prefix+"/link/{code}/approve",
 		f.ApproveHandler())
+	mux.Handle("GET "+prefix+"/style.css", web.StylesheetHandler())
 	if f.InviteLookup != nil {
 		mux.Handle("GET "+prefix+"/invite/{code}",
 			f.InvitePageHandler())
@@ -133,7 +139,7 @@ func foyerNote(prefix string, keys, rel, invites bool) string {
 		return "; front door at GET / and link confirm at GET " +
 			"/link/<code>" + invitePage + " (public)"
 	}
-	forward := "/node, /v1"
+	forward := "/node, /v1, /style.css"
 	if keys {
 		forward += ", /account"
 	}

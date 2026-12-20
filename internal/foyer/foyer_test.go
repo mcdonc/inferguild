@@ -675,3 +675,27 @@ func TestApproveHTMLForBrowsersPlainTextForTheCLI(t *testing.T) {
 		t.Error("the plain approval did not grant the session")
 	}
 }
+
+// TestStylesheetHrefCarriesThePrefix pins the layout's asset rule:
+// a page rendered through a prefix mount links the stylesheet
+// inside that prefix, so a prefix-keeping proxy needs no rewrite
+// rule for it.
+func TestStylesheetHrefCarriesThePrefix(t *testing.T) {
+	h := hub.New(hub.Config{})
+	t.Cleanup(h.Close)
+	f := &foyer.Surface{Hub: h, Name: "hall"}
+	mux := http.NewServeMux()
+	mux.Handle("GET /{$}", f.FrontHandler())
+	mux.Handle("GET /guildhall/{$}", f.FrontHandler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	_, body := get(t, srv.URL+"/")
+	if !strings.Contains(body, `href="/style.css"`) {
+		t.Errorf("root render lacks the bare href: %s", body)
+	}
+	_, body = get(t, srv.URL+"/guildhall/")
+	if !strings.Contains(body, `href="/guildhall/style.css"`) {
+		t.Errorf("prefixed render lacks the prefixed href: %s", body)
+	}
+}

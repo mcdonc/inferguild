@@ -1,0 +1,9 @@
+{{define "title"}}link a machine — {{.Name}}{{end}}
+{{define "content"}}<h1>link a machine to {{.Name}}</h1>
+<p>a machine (a beadle) asked to join the guild as code <code>{{.Code}}</code>.</p>
+{{if .Note}}<p><strong>{{.Note}}</strong></p>
+{{end}}<form method="post" action="{{.Action}}">
+<label>your member name <input name="member" required></label>
+<button type="submit">yes, that's my machine</button>
+</form>
+{{end}}
