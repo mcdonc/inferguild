@@ -145,13 +145,13 @@ gets no beadle: the club's engines build for Apple Silicon only.
   entry itself, and sends it to the club. Nobody asks you for a
   file hash in chat; nobody types your model's numbers by hand.
 - Your model goes live when the founder blesses it. The draft sits
-  in the founder's queue with every technical field pre-filled —
-  the tier and the price included, derived from the weights your
-  beadle measured. The founder approves, and your model arrives
-  with the next catalog update. No restart, no round trip. If the
-  founder declines, the reason is recorded and you see it: until a
-  model is blessed, it is not in the offer, and
-  `beadle status` shows exactly that.
+  in the founder's queue with every technical field pre-filled.
+  The tier and the price are derived too, from the weights your
+  beadle measured and the window it will serve. The founder
+  approves, and your model arrives with the next catalog update.
+  No restart, no round trip. If the founder declines, the reason
+  is recorded and you see it: until a model is blessed, it is not
+  in the offer, and `beadle status` shows exactly that.
 - Your weights never leave your hands. Nothing is uploaded — the
   beadle checks the files in place, byte by byte, against the
   entry the founder signed. The same pass compares your claimed

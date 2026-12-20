@@ -693,6 +693,20 @@ func SuggestTierPrice(
 // must hold the fat-KV shapes the byte total cannot see.
 const kvAllowanceBytesPerToken = 262144 // 0.25 MiB per context token
 
+// The derivation's input bounds. The wire's validation asks only
+// for positive values (#§11), so nothing upstream stops a
+// proposal claiming a 2^45-token window or a 2^62-byte shard —
+// and the arithmetic below wraps past int64, which would steer
+// the suggestion to the cheapest class. That failure direction
+// is the one the catalog exists to catch, so the derivation
+// clamps first: a claim far past anything the table can price
+// (a 1M-token window, a 1 TiB shard) saturates to the table's
+// generous top, never below the honest read.
+const (
+	maxContextTokens = 1 << 20
+	maxShardBytes    = int64(1) << 40
+)
+
 // tierNeedMiB folds the draft into one VRAM need, in MiB: the
 // weights' byte total plus the window's cache allowance, rounded
 // up — the band fit wants the ceiling comparison, and a fraction
@@ -700,7 +714,17 @@ const kvAllowanceBytesPerToken = 262144 // 0.25 MiB per context token
 func tierNeedMiB(files []protocol.ModelFile, context int) int64 {
 	total := int64(0)
 	for i := range files {
-		total += files[i].Bytes
+		b := files[i].Bytes
+		if b < 0 {
+			b = 0
+		}
+		if b > maxShardBytes {
+			b = maxShardBytes
+		}
+		total += b
+	}
+	if context > maxContextTokens {
+		context = maxContextTokens
 	}
 	if context > 0 {
 		total += int64(context) * kvAllowanceBytesPerToken

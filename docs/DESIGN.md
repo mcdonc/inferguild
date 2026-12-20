@@ -293,7 +293,7 @@ holds them. What the signature buys is verification **in place**:
   high-precision quant family climbs one class. The tier table
   carries each class's price column, so the suggestion reads the
   same table the plausibility check does. The founder keeps the
-  override: the tier and price flags correct a suggestion that
+  override. The tier and price flags correct a suggestion that
   looks wrong, and that is the only time the founder thinks about
   tiers at all.
 

@@ -112,6 +112,26 @@ func TestSmallestTierFor(t *testing.T) {
 			t.Fatalf("SmallestTierFor(%d) = %s, want %s", c.need, got, c.want)
 		}
 	}
+
+	// The map and the walk stay in sync: a class the table names
+	// but the walk cannot reach is a class the suggestion never
+	// returns. The ceiling rung proves each class's own band
+	// selects it; the top class proves by its floor, its ceiling
+	// being none.
+	for _, id := range []string{"t1", "t2", "t3", "t4", "t5"} {
+		cl, ok := catalog.TierOf(id)
+		if !ok {
+			t.Fatalf("TierOf(%s): not a class", id)
+		}
+		need := int64(cl.VRAMMaxMB)
+		if cl.VRAMMaxMB == 0 {
+			need = int64(cl.VRAMMinMB) + 1
+		}
+		if got := catalog.SmallestTierFor(need).ID; got != id {
+			t.Fatalf("the walk never reaches %s: SmallestTierFor(%d) = %s",
+				id, need, got)
+		}
+	}
 }
 
 // TestAttachedContainers pins the identity-level entries (#89): a

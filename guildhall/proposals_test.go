@@ -583,12 +583,19 @@ func TestSuggestTierPrice(t *testing.T) {
 		t.Fatalf("120B-q8 suggests %s %+v, want t5 12:24", tier, price)
 	}
 
-	// Deterministic by construction: the same draft, the same
-	// suggestion.
-	for range 2 {
-		if a, _ := SuggestTierPrice("q4_k_m", 32768,
-			[]protocol.ModelFile{fileOf("m-14b.gguf", weights)}); a != "t3" {
-			t.Fatalf("the suggestion moved: %s", a)
-		}
+	// The clamp: nothing upstream bounds the wire's claims, and the
+	// arithmetic wraps past int64 — a wrapped need would steer the
+	// suggestion to the cheapest class, the exact cheat the catalog
+	// exists to catch. An absurd claim saturates to the table's
+	// generous top instead.
+	tier, price = SuggestTierPrice("q4_k_m", 1<<45,
+		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)})
+	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
+		t.Fatalf("an absurd context suggests %s %+v, want t5 6:12", tier, price)
+	}
+	tier, price = SuggestTierPrice("q4_k_m", 32768,
+		[]protocol.ModelFile{fileOf("m-huge.gguf", int64(1)<<62)})
+	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
+		t.Fatalf("an absurd byte total suggests %s %+v, want t5 6:12", tier, price)
 	}
 }
