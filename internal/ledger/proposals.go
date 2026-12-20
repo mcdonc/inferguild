@@ -224,7 +224,16 @@ func (s *Store) DecideProposal(
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, err := s.q.DecideModelProposal(context.Background(),
+	// Decision and record commit together: a deny whose event insert
+	// failed must not leave a decided row with no reason recorded —
+	// the founder's retry would answer ErrNotPending and the honest
+	// no would never land (#126's mail rides this record).
+	tx, err := s.db.Begin()
+	if err != nil {
+		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
+	}
+	qtx := s.q.WithTx(tx)
+	row, err := qtx.DecideModelProposal(context.Background(),
 		queries.DecideModelProposalParams{
 			Status:    status,
 			Reason:    reason,
@@ -234,9 +243,11 @@ func (s *Store) DecideProposal(
 		},
 	)
 	if errors.Is(err, sql.ErrNoRows) {
+		tx.Rollback()
 		return ModelProposal{}, ErrNotPending
 	}
 	if err != nil {
+		tx.Rollback()
 		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
 	}
 	// The decision records itself in the member's visible events —
@@ -247,16 +258,20 @@ func (s *Store) DecideProposal(
 		kind = EventModelDenied
 		detail = model + ": " + reason
 	}
-	if _, err := s.q.InsertMemberEvent(context.Background(),
+	if _, err := qtx.InsertMemberEvent(context.Background(),
 		queries.InsertMemberEventParams{
 			Ts:     formatTS(time.Now()),
 			Member: member,
 			Kind:   kind,
 			Detail: detail,
 		}); err != nil {
+		tx.Rollback()
 		return ModelProposal{}, fmt.Errorf(
 			"ledger: decide proposal: record event: %w", err,
 		)
+	}
+	if err := tx.Commit(); err != nil {
+		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
 	}
 	return proposalOf(row)
 }

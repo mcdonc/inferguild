@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -46,21 +47,85 @@ const catalogQueueUsage = "usage: guildhall catalog proposals" +
 	"       guildhall catalog deny <member> <model> --reason \"...\" " +
 	"[--addr host:port]"
 
-// proposalAddrFlags is the queue verbs' shared transport flags.
-type proposalAddrFlags struct {
-	addr   *string
-	scheme *string
+// claimPositionals pulls up to two leading positionals off args —
+// the member and model the queue verbs read naturally first
+// ("catalog approve alice qwen3-14b-q4 --tier t2") — and returns
+// the rest for flag parsing (runLink's pattern: Go's parser stops
+// at the first positional).
+func claimPositionals(args []string) (member, model string, rest []string) {
+	rest = args
+	for len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		switch {
+		case member == "":
+			member = rest[0]
+		case model == "":
+			model = rest[0]
+		default:
+			return member, model, rest
+		}
+		rest = rest[1:]
+	}
+	return member, model, rest
 }
 
-// addProposalAddrFlags declares the transport flags on fs.
-func addProposalAddrFlags(fs *flag.FlagSet) *proposalAddrFlags {
-	f := &proposalAddrFlags{
-		addr: fs.String("addr", "127.0.0.1:8080",
-			"the running guildhall's address"),
-		scheme: fs.String("scheme", "http",
-			"the guildhall's scheme (https when it serves TLS)"),
+// queueOpts is the queue verbs' resolved flags: the transport
+// every verb shares, plus the verb's own fields.
+type queueOpts struct {
+	addr   string
+	scheme string
+	tier   string
+	price  string
+	as     string
+	reason string
+}
+
+// addAddrFlags declares the transport flags onto o via fs.
+func addAddrFlags(fs *flag.FlagSet, o *queueOpts) {
+	fs.StringVar(&o.addr, "addr", "127.0.0.1:8080",
+		"the running guildhall's address")
+	fs.StringVar(&o.scheme, "scheme", "http",
+		"the guildhall's scheme (https when it serves TLS)")
+}
+
+// parseQueueVerb resolves one verb's args: the member+model pair
+// may sit before, between, or after the flags. Go's flag parser
+// stops at the first positional, so the pair is claimed where it
+// reads naturally (leading), and a pair that only shows up after a
+// first parse gets the remainder re-parsed on a fresh set (a
+// FlagSet parses once). declare installs the verb's own flags.
+// Returns the pair, the resolved flags, and 0 — or 2 with the
+// usage already printed.
+func parseQueueVerb(
+	usage func(),
+	declare func(*flag.FlagSet, *queueOpts),
+	args []string,
+) (member, model string, o *queueOpts, code int) {
+	parse := func() (*queueOpts, *flag.FlagSet, error) {
+		fs := flag.NewFlagSet("guildhall catalog", flag.ContinueOnError)
+		o := &queueOpts{}
+		addAddrFlags(fs, o)
+		declare(fs, o)
+		fs.Usage = usage
+		err := fs.Parse(args)
+		return o, fs, err
 	}
-	return f
+	member, model, rest := claimPositionals(args)
+	args = rest
+	o, fs, err := parse()
+	if err != nil {
+		return "", "", nil, 2
+	}
+	if member == "" && len(fs.Args()) >= 2 {
+		// The pair sat behind flags: claim it and re-parse what
+		// follows it, so trailing flags are honored too.
+		member, model = fs.Args()[0], fs.Args()[1]
+		args = fs.Args()[2:]
+		o, _, err = parse()
+		if err != nil {
+			return "", "", nil, 2
+		}
+	}
+	return member, model, o, 0
 }
 
 // catalogGet is one GET against the running hall; the body is the
@@ -123,7 +188,8 @@ func catalogFail(what string, status int, body []byte) int {
 // conflicts named.
 func runCatalogProposals(args []string) int {
 	fs := flag.NewFlagSet("guildhall catalog proposals", flag.ContinueOnError)
-	f := addProposalAddrFlags(fs)
+	var o queueOpts
+	addAddrFlags(fs, &o)
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr,
 			"usage: guildhall catalog proposals [--addr host:port]")
@@ -132,7 +198,7 @@ func runCatalogProposals(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	status, body, err := catalogGet(*f.addr, *f.scheme, "/catalog/proposals")
+	status, body, err := catalogGet(o.addr, o.scheme, "/catalog/proposals")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: proposals: %v\n", err)
 		return 1
@@ -148,8 +214,14 @@ func runCatalogProposals(args []string) int {
 // policy fields (absent flags take the hall's derived defaults),
 // and --as for the namespaced-id resolution of a conflict.
 func runCatalogApprove(args []string) int {
+	usage := func() {
+		fmt.Fprintln(os.Stderr,
+			"usage: guildhall catalog approve <member> <model> [--tier T] "+
+				"[--price IN:OUT] [--as ID] [--addr host:port]")
+	}
 	fs := flag.NewFlagSet("guildhall catalog approve", flag.ContinueOnError)
-	f := addProposalAddrFlags(fs)
+	o := &queueOpts{}
+	addAddrFlags(fs, o)
 	tier := fs.String("tier", "",
 		"the performance class (t1–t5; default: derived from the draft's "+
 			"claimed context and quant)")
@@ -159,21 +231,31 @@ func runCatalogApprove(args []string) int {
 	as := fs.String("as", "",
 		"bless under this id instead of the draft's — the namespaced-id "+
 			"resolution of a catalog conflict")
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr,
-			"usage: guildhall catalog approve <member> <model> [--tier T] "+
-				"[--price IN:OUT] [--as ID] [--addr host:port]")
-		fs.PrintDefaults()
-	}
-	member, model, rest := claimPositionals(args[1:])
+	fs.Usage = usage
+
+	member, model, rest := claimPositionals(args)
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
-	if member == "" && fs.NArg() > 1 {
-		member, model = fs.Arg(0), fs.Arg(1)
+	if member == "" && len(fs.Args()) >= 2 {
+		// The pair sat behind flags: claim it and re-parse what
+		// follows it, so trailing flags are honored too.
+		member, model = fs.Args()[0], fs.Args()[1]
+		fs2 := flag.NewFlagSet("guildhall catalog approve",
+			flag.ContinueOnError)
+		o2 := &queueOpts{}
+		addAddrFlags(fs2, o2)
+		fs2.StringVar(tier, "tier", *tier, "")
+		fs2.StringVar(price, "price", *price, "")
+		fs2.StringVar(as, "as", *as, "")
+		fs2.Usage = usage
+		if err := fs2.Parse(fs.Args()[2:]); err != nil {
+			return 2
+		}
+		o = o2
 	}
 	if member == "" || model == "" {
-		fs.Usage()
+		usage()
 		return 2
 	}
 	body, code := approveBodyOf(*tier, *price, *as, member, model)
@@ -181,7 +263,7 @@ func runCatalogApprove(args []string) int {
 		return code
 	}
 	status, respBody, err := catalogPost(
-		*f.addr, *f.scheme, "/catalog/proposals/approve", body,
+		o.addr, o.scheme, "/catalog/proposals/approve", body,
 	)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: approve: %v\n", err)
@@ -192,27 +274,6 @@ func runCatalogApprove(args []string) int {
 	}
 	fmt.Println(strings.TrimSpace(string(respBody)))
 	return 0
-}
-
-// claimPositionals pulls up to two leading positionals off args —
-// the member and model the queue verbs read naturally first
-// ("catalog approve alice qwen3-14b-q4 --tier t2") — and returns
-// the rest for flag parsing (runLink's pattern: Go's parser stops
-// at the first positional).
-func claimPositionals(args []string) (member, model string, rest []string) {
-	rest = args
-	for len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		switch {
-		case member == "":
-			member = rest[0]
-		case model == "":
-			model = rest[0]
-		default:
-			return member, model, rest
-		}
-		rest = rest[1:]
-	}
-	return member, model, rest
 }
 
 // approveBodyOf assembles the approve call's JSON from the flags:
@@ -241,8 +302,9 @@ func approveBodyOf(
 	return body, 0
 }
 
-// parsePrice splits "in:out" into its halves; both must parse and
-// be non-negative — a negative rate would pay members to spend.
+// parsePrice splits "in:out" into its halves; both must parse whole
+// (strconv, so trailing junk refuses) and be non-negative — a
+// negative rate would pay members to spend.
 func parsePrice(s string) (int64, int64, error) {
 	inS, outS, ok := strings.Cut(s, ":")
 	if !ok {
@@ -250,11 +312,12 @@ func parsePrice(s string) (int64, int64, error) {
 			"--price is in:out (e.g. 2:4), got %q", s,
 		)
 	}
-	var in, out int64
-	if _, err := fmt.Sscanf(inS, "%d", &in); err != nil {
+	in, err := strconv.ParseInt(inS, 10, 64)
+	if err != nil {
 		return 0, 0, fmt.Errorf("--price in half %q is not a number", inS)
 	}
-	if _, err := fmt.Sscanf(outS, "%d", &out); err != nil {
+	out, err := strconv.ParseInt(outS, 10, 64)
+	if err != nil {
 		return 0, 0, fmt.Errorf("--price out half %q is not a number", outS)
 	}
 	if in < 0 || out < 0 {
@@ -269,35 +332,46 @@ func parsePrice(s string) (int64, int64, error) {
 // runCatalogDeny refuses one draft: the reason is required, and the
 // hall records it beside the row — the honest no.
 func runCatalogDeny(args []string) int {
+	usage := func() {
+		fmt.Fprintln(os.Stderr,
+			"usage: guildhall catalog deny <member> <model> --reason \"...\""+
+				" [--addr host:port]")
+	}
 	fs := flag.NewFlagSet("guildhall catalog deny", flag.ContinueOnError)
-	f := addProposalAddrFlags(fs)
+	o := &queueOpts{}
+	addAddrFlags(fs, o)
 	reason := fs.String("reason", "",
 		"why the proposal is refused (required — the member reads it)")
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr,
-			"usage: guildhall catalog deny <member> <model> --reason \"...\" "+
-				"[--addr host:port]")
-		fs.PrintDefaults()
-	}
-	member, model, rest := claimPositionals(args[1:])
+	fs.Usage = usage
+
+	member, model, rest := claimPositionals(args)
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
-	if member == "" && fs.NArg() > 1 {
-		member, model = fs.Arg(0), fs.Arg(1)
+	if member == "" && len(fs.Args()) >= 2 {
+		member, model = fs.Args()[0], fs.Args()[1]
+		fs2 := flag.NewFlagSet("guildhall catalog deny", flag.ContinueOnError)
+		o2 := &queueOpts{}
+		addAddrFlags(fs2, o2)
+		fs2.StringVar(reason, "reason", *reason, "")
+		fs2.Usage = usage
+		if err := fs2.Parse(fs.Args()[2:]); err != nil {
+			return 2
+		}
+		o = o2
 	}
 	if member == "" || model == "" {
-		fs.Usage()
+		usage()
 		return 2
 	}
 	if *reason == "" {
 		fmt.Fprintln(os.Stderr,
 			"guildhall: a deny carries its reason — the honest no says why")
-		fs.Usage()
+		usage()
 		return 2
 	}
 	status, respBody, err := catalogPost(
-		*f.addr, *f.scheme, "/catalog/proposals/deny",
+		o.addr, o.scheme, "/catalog/proposals/deny",
 		map[string]any{
 			"member": member, "model": model, "reason": *reason,
 		},

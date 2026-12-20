@@ -674,7 +674,11 @@ in place is absent from the accepted catalog: when it links, and
 again whenever a catalog.update lands. The frame is
 member-authenticated — the guildhall accepts it only on a session
 that hello'd (§1), because the queue attributes the draft to the
-member the node belongs to.
+member the node belongs to. A beadle whose draft is already sent
+does not re-send identical bytes: the guard is the beadle's own
+process lifetime, so a hall that loses its queue (a restored
+ledger backup) sees the draft again at the beadle's next restart
+or at the next byte change.
 
 ```json
 {"v": 1, "type": "model.propose", "mid": "m_30H...",
@@ -743,11 +747,12 @@ disqualifying for others: any other node serving the same id must
 hash the same bytes or fail hash-in-place. Id collisions surface
 at approval, never as a silent production surprise. Two proposals
 for one id with divergent digests is a founder-visible conflict —
-the queue names it. A proposal against a cataloged id with
-different bytes refuses the approval: the founder resolves by deny
-or by blessing under a fresh namespaced id. The same id with the
-same bytes needs no second blessing: the queue row resolves, the
-catalog stands.
+the queue names it. A proposal against a cataloged id whose entry
+holds no identical set for that container refuses the approval too,
+whatever the difference: different bytes, or a container the entry
+does not carry. The founder resolves by deny or by blessing under a
+fresh namespaced id. The same id with the same bytes needs no
+second blessing: the queue row resolves, the catalog stands.
 
 ### What the blessing is not
 

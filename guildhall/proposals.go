@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/atomicfile"
@@ -43,47 +44,99 @@ type proposalQueue struct {
 	led  *ledger.Store
 	path string // the founder's catalog file approval rewrites
 	log  *slog.Logger
+
+	// decideMu serializes one founder decision: the pending read,
+	// the file merge (Load → validate → atomic write), and the
+	// ledger decide run as one step — net/http runs handlers
+	// concurrently, and two interleaved approves would each compute
+	// "version+1" from the same loaded file, the loser's entry
+	// vanishing while its row reads approved. Denied decisions hold
+	// the same lock: the deny's answer must not interleave with an
+	// approve's file write.
+	decideMu sync.Mutex
 }
 
-// proposalIntakeOf builds the hub's OnProposal callback: resolve
-// the node to its member (the proposal is attributed to the member
-// the node belongs to), make sure the ledger knows the member, and
-// queue the draft. A node with no member binding is refused — the
-// queue keys on the member, and "guildhall catalog approve <member>
-// <model>" needs one. Called on the session's read goroutine: the
-// write is one INSERT, milliseconds on the happy path.
+// intakeArrival is one proposal's arrival at the queue: who sent
+// it, and the draft.
+type intakeArrival struct {
+	nodeID string
+	p      *protocol.ModelPropose
+}
+
+// intakeBuffer is the handoff channel's depth — drafts arrive at
+// human pace (one per uncataloged model per catalog change), so a
+// backed-up intake is a broken store, not a burst. Overflow drops
+// loudly: the proposing beadle re-proposes after the next accepted
+// catalog.
+const intakeBuffer = 64
+
+// proposalIntakeOf builds the hub's OnProposal callback. The frame
+// arrives on the session's read goroutine, which must not block —
+// so the callback only hands off (one channel send, bounded), and
+// the hall's own goroutine does the ledger work: resolve the node
+// to its member (the proposal is attributed to the member the node
+// belongs to), make sure the ledger knows the member, and queue
+// the draft. A node with no member binding is refused — the queue
+// keys on the member, and "guildhall catalog approve <member>
+// <model>" needs one.
 func proposalIntakeOf(
 	nodes identity.Store,
 	led *ledger.Store,
 	log *slog.Logger,
 ) func(nodeID string, p *protocol.ModelPropose) {
+	arrivals := make(chan intakeArrival, intakeBuffer)
+	go func() {
+		for in := range arrivals {
+			intakeOne(nodes, led, log, in.nodeID, in.p)
+		}
+	}()
 	return func(nodeID string, p *protocol.ModelPropose) {
-		_, member, ok := nodes.Lookup(nodeID)
-		if !ok || member == "" {
+		select {
+		case arrivals <- intakeArrival{nodeID: nodeID, p: p}:
+		default:
 			log.Error(
-				"model proposal refused; node has no member binding",
+				"model proposal dropped; the intake is backed up — the node "+
+					"re-proposes after the next accepted catalog",
 				"node_id", nodeID, "model", p.Model,
 			)
-			return
 		}
-		if err := led.EnsureMember(member); err != nil {
-			log.Error("model proposal refused", "member", member, "err", err)
-			return
-		}
-		if _, err := led.ProposeModel(member, nodeID, p, time.Now()); err != nil {
-			log.Error(
-				"model proposal queue failed",
-				"member", member, "node", nodeID, "model", p.Model, "err", err,
-			)
-			return
-		}
-		log.Info(
-			"model proposal queued",
-			"member", member, "node", nodeID, "model", p.Model,
-			"container", p.Container, "quant", p.Quant, "context", p.Context,
-			"files", len(p.Files),
-		)
 	}
+}
+
+// intakeOne queues one arrived draft: the ledger half of the
+// intake, run off the read goroutine.
+func intakeOne(
+	nodes identity.Store,
+	led *ledger.Store,
+	log *slog.Logger,
+	nodeID string,
+	p *protocol.ModelPropose,
+) {
+	_, member, ok := nodes.Lookup(nodeID)
+	if !ok || member == "" {
+		log.Error(
+			"model proposal refused; node has no member binding",
+			"node_id", nodeID, "model", p.Model,
+		)
+		return
+	}
+	if err := led.EnsureMember(member); err != nil {
+		log.Error("model proposal refused", "member", member, "err", err)
+		return
+	}
+	if _, err := led.ProposeModel(member, nodeID, p, time.Now()); err != nil {
+		log.Error(
+			"model proposal queue failed",
+			"member", member, "node", nodeID, "model", p.Model, "err", err,
+		)
+		return
+	}
+	log.Info(
+		"model proposal queued",
+		"member", member, "node", nodeID, "model", p.Model,
+		"container", p.Container, "quant", p.Quant, "context", p.Context,
+		"files", len(p.Files),
+	)
 }
 
 // mountProposalRoutes registers the operator's queue surface on the
@@ -280,6 +333,8 @@ func (q *proposalQueue) approveHandler() http.Handler {
 			http.Error(w, "approve needs member and model", http.StatusBadRequest)
 			return
 		}
+		q.decideMu.Lock()
+		defer q.decideMu.Unlock()
 		p, ok := q.pending(w, body.Member, body.Model)
 		if !ok {
 			return
@@ -459,6 +514,8 @@ func (q *proposalQueue) denyHandler() http.Handler {
 				http.StatusBadRequest)
 			return
 		}
+		q.decideMu.Lock()
+		defer q.decideMu.Unlock()
 		if _, ok := q.pending(w, body.Member, body.Model); !ok {
 			return
 		}
@@ -626,11 +683,13 @@ func SuggestTierPrice(
 	return tier, price
 }
 
-// highPrecision reports whether a quant label names a
-// high-precision class — the 8-bit and floating-point families
+// highPrecision reports whether a quant label carries a
+// high-precision marker — the 8-bit and floating-point families
 // whose weights roughly double the low-bit quants' footprint. The
-// read is a prefix scan over the label's own words ("q8_0",
-// "fp16", "ud-q3-k-xl" is not one).
+// read is a substring scan for the family markers ("q8_0", "fp16"
+// match; "q4_k_m" and "ud-q3-k-xl" do not), not a token grammar —
+// quant labels are informal, and a marker anywhere in one means
+// the fat class.
 func highPrecision(quant string) bool {
 	q := strings.ToLower(quant)
 	for _, prefix := range []string{"q8", "fp", "bf", "f16", "float"} {

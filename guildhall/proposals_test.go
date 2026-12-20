@@ -486,13 +486,30 @@ func TestIntakeAttributes(t *testing.T) {
 			Name: "qwen3-14b-q4.gguf", SHA256: hexOf('c'), Bytes: 1000,
 		}},
 	}
+	// The intake hands off to its own goroutine (the read-loop
+	// contract), so the tests wait out the drain.
+	waitFor := func(want int) []ledger.ModelProposal {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			pending, _ := s.led.PendingProposals()
+			if len(pending) == want {
+				return pending
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		pending, _ := s.led.PendingProposals()
+		return pending
+	}
+
 	s.intake("n_ghost", p)
+	time.Sleep(100 * time.Millisecond)
 	pending, _ := s.led.PendingProposals()
 	if len(pending) != 0 {
 		t.Fatalf("an unbound draft queued under %q", pending[0].Member)
 	}
 	s.intake("n_beadle", p)
-	pending, _ = s.led.PendingProposals()
+	pending = waitFor(1)
 	if len(pending) != 1 || pending[0].Member != "beadle" {
 		t.Fatalf("the bound draft is wrong: %+v", pending)
 	}
