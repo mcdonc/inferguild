@@ -1,10 +1,14 @@
 package release
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -597,6 +601,41 @@ func TestInstallerKeepsPerModelURLBlock(t *testing.T) {
 // install (no service runs, so no approval link exists yet). The
 // intake's driver is the joiner's coding agent; the contract is
 // the output, not the prose.
+// runInstallerStd runs the installer and returns stdout separately
+// from the combined output: the result contract (#148) is "stdout
+// carries exactly one JSON object", and a combined capture cannot
+// see the difference between a clean stdout and a polluted one.
+func runInstallerStd(
+	t *testing.T,
+	srvURL, root string,
+	args ...string,
+) (int, string, string) {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "beadle.sh")
+	if err := os.WriteFile(script, installerSrc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", append([]string{script}, args...)...)
+	if srvURL != "" {
+		cmd.Args = append(cmd.Args, srvURL)
+	}
+	cmd.Env = append(os.Environ(), "BEADLE_INSTALL_ROOT="+root)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	var stdout, combined bytes.Buffer
+	cmd.Stdout = io.MultiWriter(&stdout, &combined)
+	cmd.Stderr = &combined
+	err := cmd.Run()
+	code := 0
+	if err != nil {
+		exitErr, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("run installer: %v\n%s", err, combined.String())
+		}
+		code = exitErr.ExitCode()
+	}
+	return code, combined.String(), stdout.String()
+}
+
 func TestInstallerPrintsAResultJSON(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
@@ -606,22 +645,26 @@ func TestInstallerPrintsAResultJSON(t *testing.T) {
 	srv := serve(t, ch)
 	root := t.TempDir()
 
-	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+	code, out, stdout := runInstallerStd(t, srv.URL, root, "--yes",
 		"--engine-url", "http://127.0.0.1:8000",
 		"--model", "qwen3-32b")
 	if code != 0 {
 		t.Fatalf("exit = %d\n%s", code, out)
 	}
-	var line string
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, `{"installed":`) {
-			line = l
-			break
-		}
+	// The contract is stdout itself, not a lucky line inside the
+	// combined output: exactly one line, exactly the result object.
+	// (systemctl enable --now prints its symlink line to stdout on
+	// a real first install; every service command's stdout is
+	// redirected into the narration to keep this true.)
+	stdout = strings.TrimSpace(stdout)
+	if strings.Count(stdout, "\n") != 0 {
+		t.Fatalf("stdout carries %d lines, want exactly the one JSON "+
+			"object:\n%q", strings.Count(stdout, "\n")+1, stdout)
 	}
-	if line == "" {
-		t.Fatalf("no result JSON in the output:\n%s", out)
+	if !strings.HasPrefix(stdout, `{"installed":`) {
+		t.Fatalf("stdout is not the result JSON:\n%q", stdout)
 	}
+	line := stdout
 	var res struct {
 		Installed      bool    `json:"installed"`
 		Version        string  `json:"version"`

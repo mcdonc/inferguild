@@ -463,3 +463,107 @@ func TestCatalogGateWithoutStateDirPersistsNothing(t *testing.T) {
 	// Nothing to assert beyond the absence of a crash: there is no
 	// path to check. The verbs read "not linked" here.
 }
+
+func TestSetupWriteDeclaredRungUncatalogedNeverPromisesDrafting(t *testing.T) {
+	// The reviewer's blocking find: the recipe's fallback (an engine
+	// on another host) writes a declared-rung model the catalog does
+	// not carry. The proposal lane drafts container lanes only, so
+	// promising a draft here would leave the model silently
+	// unserved. The warning must say the founder blesses it by hand.
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	persistEntry(t, state, ggufEntry("mock-8b-q4", state, "mock-8b-q4", 1))
+	in := writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.id = "remote-model"
+		in.container = ""
+		in.path = ""
+	})
+	res := mustWrite(t, in)
+	if res.HashLane {
+		t.Fatalf("result: %+v", res)
+	}
+	promised := false
+	honest := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "proposal lane will draft it") {
+			promised = true
+		}
+		if strings.Contains(w, "never drafted") {
+			honest = true
+		}
+	}
+	if promised || !honest {
+		t.Fatalf("warnings: %+v", res.Warnings)
+	}
+	bootCheck(t, cfgPath)
+}
+
+func TestSetupWriteNarrowerContextIsAllowedWithAWarning(t *testing.T) {
+	// #147 leaves the exact context rule to serve time; intake must
+	// not foreclose it. The stricter fact (a narrower window) is
+	// allowed with a warning; the wider one refuses.
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, n := ggufDir(t, "mock-8b-q4")
+	entry := ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n)
+	entry.Context = 32768
+	persistEntry(t, state, entry)
+	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.context = 8192
+	}))
+	if res.CatalogCheck != checkMatched {
+		t.Fatalf("a narrower window refused: %+v", res)
+	}
+	named := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "narrower") {
+			named = true
+		}
+	}
+	if !named {
+		t.Fatalf("the narrowing went unannounced: %+v", res.Warnings)
+	}
+	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.context = 65536
+	}))
+	if err == nil || !strings.Contains(err.Error(), "wider") {
+		t.Fatalf("a wider window wrote clean: %v", err)
+	}
+}
+
+func TestSetupWriteIgnoresStrayFilesBesideTheSet(t *testing.T) {
+	// The hash lane hashes the signed entry's files, nothing else
+	// (verify.go's verifyContainer). Intake mirrors that: a stray
+	// second gguf in the directory is a proposal-lane ambiguity,
+	// never a serve-time failure, so it must not refuse the write.
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, n := ggufDir(t, "mock-8b-q4")
+	stray := filepath.Join(dir, "stray.gguf")
+	if err := os.WriteFile(stray, []byte("unrelated"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	persistEntry(t, state, ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n))
+	res := mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.path = dir }))
+	if res.CatalogCheck != checkMatched {
+		t.Fatalf("a stray file refused the write: %+v", res)
+	}
+	// The failure the lane would actually raise — a named file
+	// missing or resized — still refuses.
+	if err := os.Remove(stray); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(
+		filepath.Join(dir, "mock-8b-q4.gguf"), n-1,
+	); err != nil {
+		t.Fatal(err)
+	}
+	_, err := writeInto(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.path = dir }))
+	if err == nil || !strings.Contains(err.Error(), "hash lane") {
+		t.Fatalf("a resized weight wrote clean: %v", err)
+	}
+}

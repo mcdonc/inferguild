@@ -114,12 +114,6 @@ gets no beadle: the club's engines build for Apple Silicon only.
 - Label the engine so the club knows what it is talking to:
   `--engine-identity "vllm 0.8"`. The name's first word is what the
   club records as the engine family.
-<<<<<<< HEAD
-- The four facts per model are the whole intake. The beadle measures
-  the weights where they lie, drafts the catalog entry itself, and
-  sends it to the club. Nobody asks you for a file hash in chat;
-  nobody types your model's numbers by hand.
-=======
 - An id offered by `--model` alone serves only a model the club's
   catalog already carries. A new model needs four facts one way or
   another: the container your engine loads, the folder that holds
@@ -128,7 +122,6 @@ gets no beadle: the club's engines build for Apple Silicon only.
   The beadle measures the weights where they lie, drafts the catalog
   entry itself, and sends it to the club. Nobody asks you for a
   file hash in chat; nobody types your model's numbers by hand.
->>>>>>> 7f78e92 (The invite carries the recipe — mail block, /beadle-recipe, installer result (#148))
 - Your model goes live when the founder blesses it. The draft sits
   in the founder's queue with every technical field pre-filled; the
   founder adds the tier and the price, signs, and your model
@@ -173,8 +166,16 @@ failure. A wrong path fails at intake, not days later.
 1. **Install** with the engine URL: `curl -fsSL
    https://<your guildhall>/beadle.sh | sh -s -- --engine-url
    http://127.0.0.1:8000 --model <id>`. Idempotent; a re-run is
-   safe. The output ends with the approval link, marked
-   `awaiting_member` — that one is yours to click.
+   safe. The install's last stdout line is one JSON result; its
+   `awaiting_member` field carries the approval link — that one is
+   yours to click. The link is best effort; when the field is
+   null, read the service log (journalctl -u inferguild-beadle on
+   Linux, the state dir's beadle.log on a Mac): the link prints
+   there within seconds of the daemon starting.
+
+   The state dir belongs to the beadle's service user, so the
+   install — and the verbs below, which write the same dir — run
+   under sudo.
 2. **Probe** asks the engine what it serves:
    `inferguild-beadle setup probe --engine-url …`. The ids arrive
    with best-effort weights-path hints.

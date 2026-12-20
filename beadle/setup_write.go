@@ -19,13 +19,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
 	"github.com/mcdonc/inferguild/beadle/internal/engine"
-	"github.com/mcdonc/inferguild/beadle/internal/propose"
 	"github.com/mcdonc/inferguild/internal/atomicfile"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -145,7 +145,7 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 		res.CatalogCheck = verdict.kind
 		res.Warnings = append(res.Warnings, verdict.warnings...)
 	} else {
-		noteCatalog(pc, linked, in.id, res)
+		noteCatalog(pc, linked, in.id, &spec, res)
 	}
 	if err := refuseHalfLanes(in, &spec, res); err != nil {
 		return nil, err
@@ -246,18 +246,30 @@ func prefillFromEntry(
 }
 
 // noteCatalog records why there was nothing to compare against: an
-// uncataloged id drafts through the proposal lane, an unlinked
-// node has no accepted snapshot yet.
+// uncataloged container lane drafts through the proposal lane, an
+// uncataloged declared-rung model never drafts at all (the lane is
+// container-shaped by construction — the queue never carries a
+// weights-less proposal), and an unlinked node has no accepted
+// snapshot yet.
 func noteCatalog(
 	pc *persistedCatalog,
 	linked bool,
 	id string,
+	spec *engine.ModelSpec,
 	res *setupWriteResult,
 ) {
 	res.CatalogCheck = checkNone
 	if !linked {
 		res.Warnings = append(res.Warnings,
 			"not linked yet — no accepted catalog to compare against")
+		return
+	}
+	if spec.Container == "" || spec.Path == "" {
+		res.Warnings = append(res.Warnings,
+			"the accepted catalog carries no entry for "+id+" and a "+
+				"declared-rung model is never drafted: the proposal "+
+				"lane carries container lanes only — ask the founder "+
+				"to bless it by hand, or fill container and path")
 		return
 	}
 	res.Warnings = append(res.Warnings,
@@ -404,8 +416,9 @@ func compareEntry(
 	// The byte lane: the set is the contract. Words first, then
 	// the file layout — names and sizes, the facts check reports
 	// and the hash lane enforces.
-	if err := refuseWordClash(entry, spec); err != nil {
-		return nil, err
+	v, werr := judgeWords(entry, spec)
+	if werr != nil {
+		return nil, werr
 	}
 	if spec.Path == "" {
 		// The entry's bytes are on this box somewhere; a declared
@@ -417,7 +430,8 @@ func compareEntry(
 				"--path so the beadle hashes the set in place (#89)",
 			spec.Container)
 	}
-	return &entryVerdict{kind: checkMatched}, compareSet(set, spec)
+	v.kind = checkMatched
+	return v, compareSet(set, spec)
 }
 
 // compareWords judges a declared-rung id: no artifact set in the
@@ -447,13 +461,22 @@ func compareWords(
 	return v
 }
 
-// refuseWordClash refuses a word divergence where bytes also
-// exist: the hash lane would refuse the model at serve time, and
-// the refusal belongs at intake.
-func refuseWordClash(entry protocol.ModelEntry, spec engine.ModelSpec) error {
+// judgeWords judges a word divergence where bytes also exist. A
+// quant divergence refuses in both directions: a different quant is
+// different bytes, and the hash lane would refuse the model at
+// serve time (#89) — the refusal belongs at intake. Context is
+// directional (#147 leaves the exact rule to serve time, and
+// intake must not foreclose it): a narrower window is the stricter
+// fact, allowed with a warning; a wider one claims more than the
+// bless carries, refused.
+func judgeWords(
+	entry protocol.ModelEntry,
+	spec engine.ModelSpec,
+) (*entryVerdict, error) {
+	v := &entryVerdict{}
 	if entry.Quant != "" && spec.Quant != "" &&
 		!strings.EqualFold(entry.Quant, spec.Quant) {
-		return fmt.Errorf(
+		return nil, fmt.Errorf(
 			"quant %q contradicts the accepted entry's %q, and the "+
 				"entry carries a %s artifact set — the hash lane would "+
 				"refuse the model at serve time (#89); serve the "+
@@ -461,63 +484,52 @@ func refuseWordClash(entry protocol.ModelEntry, spec engine.ModelSpec) error {
 			spec.Quant, entry.Quant, spec.Container)
 	}
 	if entry.Context > 0 && spec.Context > 0 &&
-		entry.Context != spec.Context {
-		return fmt.Errorf(
-			"context %d contradicts the accepted entry's %d, and the "+
-				"entry carries a %s artifact set — correct the config "+
-				"or the entry, not the advertisement",
-			spec.Context, entry.Context, spec.Container)
+		spec.Context > entry.Context {
+		return nil, fmt.Errorf(
+			"context %d is wider than the accepted entry's %d — the "+
+				"claim outruns the bless; narrow the window or ask "+
+				"the founder to re-bless",
+			spec.Context, entry.Context)
 	}
-	return nil
+	if entry.Context > 0 && spec.Context > 0 &&
+		spec.Context < entry.Context {
+		v.warnings = append(v.warnings, fmt.Sprintf(
+			"context %d is narrower than the accepted entry's %d — "+
+				"the stricter fact, allowed; the entry's word stays "+
+				"the advertisement until re-blessed (#147)",
+			spec.Context, entry.Context))
+	}
+	return v, nil
 }
 
-// compareSet judges the on-disk set against the entry's: same
-// files, same sizes. Order-free — the entry's canonical order and
-// the detection's sorted order need not agree, and the hash lane
-// does not care. A name or size off by one refuses: the hash lane
-// would refuse the bytes at serve time, and the refusal belongs at
-// intake.
+// compareSet judges the on-disk set against the entry's: every
+// file the signed entry names must sit in the directory at the
+// recorded size. This is exactly what the hash lane enforces
+// (verify.go's verifyContainer iterates the entry's names and
+// hashes exactly those) — deliberately nothing more. Detection
+// would over-refuse: a stray second gguf in the directory is a
+// proposal-lane ambiguity, never a serve-time failure, and the
+// signed entry knows precisely which file the engine loads. The
+// hashes themselves are serve-time business; intake checks layout,
+// not bytes.
 func compareSet(
 	set protocol.ArtifactSet,
 	spec engine.ModelSpec,
 ) error {
-	names, err := propose.ContainerFiles(spec.Container, spec.Path)
-	if err != nil {
-		return fmt.Errorf(
-			"the accepted entry's %s set does not measure in %s: %v",
-			spec.Container, spec.Path, err)
-	}
-	onDisk := make(map[string]int64, len(names))
-	for _, n := range names {
-		st, serr := os.Stat(filepath.Join(spec.Path, n))
-		if serr != nil {
-			return fmt.Errorf(
-				"%s in %s: %w — the set must measure whole",
-				n, spec.Path, serr)
-		}
-		onDisk[n] = st.Size()
-	}
-	if len(onDisk) != len(set.Files) {
-		return fmt.Errorf(
-			"the directory holds %d %s files, the accepted entry "+
-				"names %d — the hash lane would refuse at serve time; "+
-				"check --path and --container",
-			len(onDisk), spec.Container, len(set.Files))
-	}
 	for i := range set.Files {
 		f := &set.Files[i]
-		size, ok := onDisk[f.Name]
-		if !ok {
+		st, err := os.Stat(filepath.Join(spec.Path, f.Name))
+		if err != nil {
 			return fmt.Errorf(
-				"the accepted entry names %s and %s does not hold it — "+
-					"the hash lane would refuse at serve time",
+				"the accepted entry names %s and %s does not hold it "+
+					"— the hash lane would refuse at serve time",
 				f.Name, spec.Path)
 		}
-		if size != f.Bytes {
+		if st.Size() != f.Bytes {
 			return fmt.Errorf(
 				"%s is %d bytes here, %d in the accepted entry — the "+
 					"hash lane would refuse at serve time",
-				f.Name, size, f.Bytes)
+				f.Name, st.Size(), f.Bytes)
 		}
 	}
 	return nil
@@ -531,6 +543,12 @@ func compareSet(
 func writeOwned(path string, b []byte) error {
 	uid, gid := fileOwner(path)
 	if err := atomicfile.WriteMode(path, b, 0o644); err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return fmt.Errorf(
+				"%v — the state dir belongs to the beadle's service "+
+					"user; run the verbs with sudo (the config keeps "+
+					"the daemon's ownership either way)", err)
+		}
 		return err
 	}
 	if uid >= 0 && os.Geteuid() == 0 {

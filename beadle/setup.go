@@ -74,7 +74,9 @@ func runSetup(args []string) int {
 }
 
 // setupPrint writes one verb's JSON answer — one line, so a caller
-// can `wc -l` or read the stream without framing doubts.
+// can `wc -l` or read the stream without framing doubts. The one
+// exception is schema, whose answer is the pretty-printed document
+// itself; usage refusals print nothing on stdout at all.
 func setupPrint(v any) {
 	b, err := json.Marshal(v)
 	if err != nil {

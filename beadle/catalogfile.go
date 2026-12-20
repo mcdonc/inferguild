@@ -8,6 +8,19 @@ package main
 // bearer secret, and the RAM-only discipline (#23) is untouched: no
 // prompt, no job, no token ever reaches it.
 //
+// The read side verifies nothing, on purpose, and the threat model
+// is named: anyone who can rewrite catalog.json can also rewrite
+// engine.json directly, which is strictly more powerful — the file
+// is member-owned configuration, not a trust anchor. What a tampered
+// snapshot can do is limited to the comparison's *advice*: it can
+// bless wrong facts at intake (catalog_check "matched" on a lie),
+// but the serving gates still arbitrate against the snapshot the
+// daemon verified in memory — the hash lane refuses wrong bytes,
+// and #147's future word gate compares against the accepted entry,
+// not this file. The damage is a delayed false green, never a
+// bypass; re-accepting a catalog (the next catalog.update) rewrites
+// the file from verified bytes.
+//
 // The file is the setup verbs' bridge to "once linked": `setup
 // write` compares a model's claimed facts against the accepted
 // entry whether or not the daemon is running right now, which is

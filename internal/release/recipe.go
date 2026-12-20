@@ -36,25 +36,26 @@ model it serves. Everything mechanical below is yours. The
 member's whole part is marked ` + "`awaiting_member`" + `: stop
 there, hand them the link, and wait.
 
-Work through the steps in order. Every command prints JSON and
-exits nonzero on failure; read the exit code before the next step.
-Nothing here starts, stops, or configures an engine — the member's
-engine stays theirs.
+Work through the steps in order. Each verb prints its JSON answer
+and exits nonzero on failure; read the exit code before the next
+step. Nothing here starts, stops, or configures an engine — the
+member's engine stays theirs.
 
 ## 1. Install the beadle
 
 ` + "`curl -fsSL <guildhall>/beadle.sh | sh -s -- " +
 	"--engine-url <engine-url> --model <id>`" + `
 
-Idempotent: a re-run in your loop is safe. The output ends with
-the approval link, printed as the member's step:
+Idempotent: a re-run in your loop is safe. The install's last
+stdout line is one JSON result; its "awaiting_member" field
+carries the approval link — the one human step. Hand that link to
+the member and wait for them to click it.
 
-` + "`awaiting_member: https://<guildhall>/join/…`" + `
-
-Hand that link to the member and wait for them to click it. If the
-installer ends without an ` + "`awaiting_member`" + ` line, read the
-service log it names — the link prints there within seconds of the
-daemon starting.
+The link is best effort: the installer greps the fresh service log
+for it. When the field is null (or the line is absent), read the
+log yourself — Linux: journalctl -u inferguild-beadle -n 50;
+macOS: tail -50 "<state dir>/beadle.log" — the link prints there
+within seconds of the daemon starting.
 
 ## 2. Probe: what does the engine actually serve?
 

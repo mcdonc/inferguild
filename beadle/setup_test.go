@@ -7,6 +7,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,7 +32,9 @@ func ggufDir(t *testing.T, name string) (string, int64) {
 }
 
 // captureStdout runs fn with os.Stdout swapped for a pipe and
-// returns what the verb printed — the JSON contract's read side.
+// returns everything the verb printed — the JSON contract's read
+// side. Reads to EOF: a large locate answer must not truncate on a
+// buffer-sized read.
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	old := os.Stdout
@@ -41,11 +44,16 @@ func captureStdout(t *testing.T, fn func()) string {
 	}
 	os.Stdout = w
 	defer func() { os.Stdout = old }()
+	done := make(chan string, 1)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- string(b)
+	}()
 	fn()
 	w.Close()
-	buf := make([]byte, 1<<16)
-	n, _ := r.Read(buf)
-	return string(buf[:n])
+	out := <-done
+	r.Close()
+	return out
 }
 
 // decodeInto parses one line of JSON into v.

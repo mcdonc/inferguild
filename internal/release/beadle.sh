@@ -823,11 +823,16 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 			info "next: approve the machine from the link in the log (tail $STATE_DIR/beadle.log)"
 		fi
 	else
-		$SUDO systemctl daemon-reload
+		# Every systemctl call keeps stdout clean: the machine-
+		# readable result (#148) is the only thing stdout carries,
+		# and `systemctl enable` would otherwise print its symlink
+		# line into it. Their human output rides stderr with the
+		# rest of the narration.
+		$SUDO systemctl daemon-reload >&2
 		if [ "$HAD_UNIT" = 1 ]; then
-			$SUDO systemctl restart "$SERVICE"
+			$SUDO systemctl restart "$SERVICE" >&2
 		else
-			$SUDO systemctl enable --now "$SERVICE"
+			$SUDO systemctl enable --now "$SERVICE" >&2
 		fi
 		info "service $SERVICE is enabled — logs: journalctl -u $SERVICE -f"
 		# The device flow's approval link, best effort: the fresh beadle

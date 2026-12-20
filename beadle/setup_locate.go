@@ -280,8 +280,10 @@ func locateRoots() []string {
 	return append(roots, "/opt/models", "/var/lib/models")
 }
 
-// walkDirs collects subdirectories of root to depth, bounded by
-// limit directories total. The root itself is a candidate (a
+// walkDirs collects subdirectories of root, bounded by limit
+// directories total and by depth: a directory six separators below
+// the root (seven levels) is the deepest candidate, which covers
+// every layout the scan knows. The root itself is a candidate (a
 // member may point a model dir straight at a root). Symlinked
 // directories are not followed — the HF cache's snapshots are real
 // directories, and a symlink tree is an engine's business.
