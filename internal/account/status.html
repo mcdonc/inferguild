@@ -5,6 +5,7 @@
 <dt>balance</dt><dd>{{.View.Balance}} groats</dd>
 <dt>floor</dt><dd>{{.View.Floor}} groats</dd>
 <dt>earnings</dt><dd>{{.View.Earnings}} groats</dd>
+<dt>address</dt><dd>{{if .View.Address}}{{.View.Address}}{{else}}none on file{{end}}</dd>
 </dl>
 {{if .View.Invitations}}<h2>invitations</h2>
 <dl>

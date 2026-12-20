@@ -571,3 +571,42 @@ func (s *Store) RecordAddress(member, address string) error {
 	}
 	return nil
 }
+
+// AddressOf is the member's address on file (#128): the latest
+// self-executed change when one stands, else the sponsor-attested
+// mailbox of the invitation that granted the account, else none.
+// The mail consumers (#122's nudge, #126's verdict) read this one
+// word, so a re-point takes effect at the next send and an address
+// recorded where none stood (the founder's case) heals the skip at
+// the same moment. The grant fallback reads Grants' rows, the only
+// read the attestation chain offers; a member who joined through an
+// invitation has exactly one granted row.
+func (s *Store) AddressOf(member string) (string, bool, error) {
+	if member == "" {
+		return "", false, fmt.Errorf("ledger: address needs a member name")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	events, err := s.q.ListMemberEvents(context.Background(), member)
+	if err != nil {
+		return "", false, fmt.Errorf("ledger: address for %s: %w", member, err)
+	}
+	// ListMemberEvents returns id order, so the walk back reads the
+	// newest row first. RecordAddress refuses an empty detail, so an
+	// address row always carries the word.
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind == EventAddress {
+			return events[i].Detail, true, nil
+		}
+	}
+	grants, err := s.q.GrantedInvitations(context.Background())
+	if err != nil {
+		return "", false, fmt.Errorf("ledger: address for %s: %w", member, err)
+	}
+	for i := len(grants) - 1; i >= 0; i-- {
+		if grants[i].Invitee == member && grants[i].Email != "" {
+			return grants[i].Email, true, nil
+		}
+	}
+	return "", false, nil
+}

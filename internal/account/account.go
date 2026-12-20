@@ -119,6 +119,11 @@ type View struct {
 	Earnings    int64      `json:"earnings"`
 	Nodes       []NodeView `json:"nodes"`
 	Invitations *Invites   `json:"invitations,omitempty"`
+	// Address is the mailbox on file (#128): the latest self-
+	// executed change, else the invitation's attested word, else
+	// empty — the page renders "none on file", so an absent address
+	// reads as absent, not as a zero.
+	Address string `json:"address,omitempty"`
 }
 
 // ViewOf builds the view for one member: the ledger's three
@@ -151,6 +156,11 @@ func (s *Surface) ViewOf(member string) (View, error) {
 		return v, fmt.Errorf("account: earnings for %s: %w", member, err)
 	}
 	v.Earnings = earn
+	if addr, ok, aerr := s.Ledger.AddressOf(member); aerr != nil {
+		return v, fmt.Errorf("account: address for %s: %w", member, aerr)
+	} else if ok {
+		v.Address = addr
+	}
 	v.Nodes = s.memberNodes(member)
 	if s.InvitesOf != nil {
 		inv := s.InvitesOf(member)

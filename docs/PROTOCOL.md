@@ -705,6 +705,28 @@ sponsor is someone else. The mint update only moves a signed one. A
 second code on one row is refused, and an expired code does not
 grant.
 
+### The address on file (#128)
+
+The attested email is history, not a live setting. The member
+re-points their address with `POST /account/address` (#157's member
+API): the body is one object, `{"address": ...}`, and the member
+key authorizes. The route names no member, so a key can ever move
+only its own account's word. The change lands as a member_events
+row, kind `address`, detail the new mailbox, timestamped. The
+syntax check is loose: one `@`, both halves present, no spaces. A
+bad shape answers 400. No verification mail exists and no
+uniqueness rule stands. The address names where mail goes, never
+who authenticates (#120's refusal to verify is untouched).
+
+The read rule is one word: the latest address row when one stands,
+else the attested mailbox of the invitation that granted the
+account, else none. The mail consumers (#122's nudge, #126's
+verdict) read that word, so a re-point takes effect at the next
+send, and a founder's first recorded address heals the no-address
+skip. `GET /account` renders the line (`none on file` when absent),
+`GET /account/tab` carries it as `address` (omitted when none), and
+`guild address set` drives the route.
+
 ## 11. Model proposals — daemon → guildhall
 
 A new member rarely runs a model the Book of Rates already carries,

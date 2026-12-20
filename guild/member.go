@@ -351,6 +351,7 @@ type tabReply struct {
 	Balance  int64  `json:"balance"`
 	Floor    int64  `json:"floor"`
 	Earnings int64  `json:"earnings"`
+	Address  string `json:"address,omitempty"`
 	Entries  []struct {
 		ID     int64  `json:"id"`
 		Debit  string `json:"debit"`
@@ -381,6 +382,11 @@ func printTab(t tabReply) {
 	fmt.Printf("balance:  %d groats\n", t.Balance)
 	fmt.Printf("floor:    %d groats\n", t.Floor)
 	fmt.Printf("earnings: %d groats\n", t.Earnings)
+	if t.Address == "" {
+		fmt.Println("address:  none on file")
+	} else {
+		fmt.Printf("address:  %s\n", t.Address)
+	}
 	if len(t.Entries) == 0 {
 		fmt.Println("\nentries:  none yet")
 	} else {

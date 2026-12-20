@@ -615,6 +615,7 @@ type tabReply struct {
 	Balance   int64         `json:"balance"`
 	Floor     int64         `json:"floor"`
 	Earnings  int64         `json:"earnings"`
+	Address   string        `json:"address,omitempty"`
 	Entries   []tabEntry    `json:"entries"`
 	Proposals []tabProposal `json:"proposals"`
 	Events    []tabEvent    `json:"events"`
@@ -659,6 +660,14 @@ func (s *memberSurface) tabHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// The mailbox on file (#128): the page's address line in
+	// machine shape — the latest change, else the attestation, else
+	// absent (omitempty).
+	addr, _, aerr := s.led.AddressOf(member)
+	if aerr != nil {
+		http.Error(w, aerr.Error(), http.StatusInternalServerError)
+		return
+	}
 	rows, err := s.led.EntriesFor(member, 0)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -700,6 +709,7 @@ func (s *memberSurface) tabHandler(
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(tabReply{
 		Member: member, Balance: bal, Floor: floor, Earnings: earn,
+		Address: addr,
 		Entries: entries, Proposals: proposals, Events: evs,
 	})
 }

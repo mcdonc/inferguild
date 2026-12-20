@@ -81,6 +81,18 @@ Your member key is different, and it stays yours. It approves your
 machines, and it opens your account page. It never goes into an app
 config. Give an app a serving token, always.
 
+Your address is where the club's mail finds you. It starts as the
+mailbox your sponsor attested, the one shown on the signup page.
+When that mailbox dies, re-point it:
+
+```
+guild address set you@newplace.example
+```
+
+The change lands in your tab's ledger record, and the club's mail
+follows it. Nobody confirms the change. Nothing else moves: your
+key, your machines, and your tokens stand.
+
 You run a tab, like at a bar: you start at zero, using the club takes
 you slightly negative, and there's a limit to how far negative you can
 go. That limit is your fairness line.
