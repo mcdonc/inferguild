@@ -457,7 +457,8 @@ func runServer(cfg serverCfg) int {
 	// key store are both open — the rows ride the ledger, auth
 	// rides the member keys. The confirm page mounts with the
 	// ledger alone (a public page, no auth): the invitee's click
-	// surface behind the mint's mail.
+	// surface behind the mint's mail. The signup page (#120) mounts
+	// with the mint: the form beside the rules, the key shown once.
 	isurf := inviteWiringOf(cfg, keys, led, base, log)
 	inviteLookup := inviteLookupOf(led)
 
@@ -498,7 +499,8 @@ func runServer(cfg serverCfg) int {
 	mux.Handle("/node", h.Handler())
 	prefix := linkMountPrefix(base, log)
 	mountFoyerSurface(mux,
-		foyerSurfaceOf(h, cat, base, cfg.guildName, rel, inviteLookup),
+		foyerSurfaceOf(h, cat, base, cfg.guildName, rel, inviteLookup,
+			signupOf(isurf)),
 		prefix)
 	mux.Handle("/v1/chat/completions", r.Handler())
 	mux.Handle("/v1/models", r.ModelsHandler())

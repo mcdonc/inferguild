@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# signup lane — the no-chat journey (#120), end to end against
+# scratch processes: the founder drafts a self-executing invitation,
+# the invitee's browser opens the signup page (GET /signup/<code>
+# renders the attestation, the house rules, and the form), the form
+# POST mints the member key — shown exactly once — and from there
+# the page's own pointers carry the journey: the minted key opens
+# the account page, the beadle (the `guild serve` daemon) asks for
+# a link, the member approves their own machine through the minted
+# key, the daemon connects, `guild token issue` mints a serving
+# token, and the token answers 200 on /v1. No founder message after
+# the draft; the only founder act is the draft itself. Run:
+# signup-lane in the devenv shell — the Go toolchain is
+# nix-provisioned and exists only there.
+set -euo pipefail
+if [ -z "${DEVENV_ROOT:-}" ]; then
+  echo "signup-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- signup-lane)" >&2
+  exit 127
+fi
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+tmp=$(mktemp -d)
+cleanup() { kill "${gh:-}" "${bd:-}" "${me:-}" 2>/dev/null || true; }
+trap cleanup EXIT
+fail() { echo "signup-lane: FAIL: $*" >&2; exit 1; }
+
+addr=127.0.0.1:8098
+engaddr=127.0.0.1:8095
+go build -o "$tmp/guildhall" ./guildhall
+go build -o "$tmp/guild" ./guild
+go build -o "$tmp/mockengine" ./dev/mockengine
+
+# The hall: authed, ledger open, the founder named so the draft
+# self-executes and mints at once. The serving-token store starts
+# empty — the mint that fills it is the member's own.
+echo '{}' > "$tmp/tokens.json"
+echo '{}' > "$tmp/api-tokens.json"
+"$tmp/guildhall" key issue --member founder --keys "$tmp/keys.json" \
+  >"$tmp/founder-key.out" 2>/dev/null
+founder_key=$(grep -o 'mk_[0-9a-f]*' "$tmp/founder-key.out") \
+  || fail "the founder key mint printed no key"
+
+# The catalog the daemon pins (the lane's node loads a fixture
+# model only after the signature and the shard hash pass).
+go run ./guildhall catalog keygen -o "$tmp/key.pem" > "$tmp/pub.pem" 2>/dev/null
+cp dev/catalog.json "$tmp/catalog.json"
+
+# The scratch engine the beadle points at (#110: attach-only).
+cat > "$tmp/engine.json" <<ENGINE
+{
+  "identity": "mock-engine b0",
+  "url": "http://$engaddr",
+  "parallel": 2,
+  "models": [
+    {"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights",
+     "quant": "q4_0", "context": 8192}
+  ]
+}
+ENGINE
+"$tmp/mockengine" -addr "$engaddr" -model mock-8b-q4 -parallel 2 &> "$tmp/mockengine.log" &
+me=$!
+
+"$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" \
+  -member-keys "$tmp/keys.json" -api-tokens "$tmp/api-tokens.json" \
+  -ledger "$tmp/ledger.db" -founder founder \
+  -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" \
+  &>"$tmp/guildhall.log" &
+gh=$!
+up=""
+for _ in $(seq 1 100); do
+  grep -q "listening on" "$tmp/guildhall.log" && up=1 && break
+  sleep 0.1
+done
+[ -n "$up" ] || fail "the guildhall never came up: $(cat "$tmp/guildhall.log")"
+grep -q "signup at GET and POST /signup/<code>" "$tmp/guildhall.log" \
+  || fail "the boot line does not name the signup page: $(grep 'listening' "$tmp/guildhall.log")"
+
+# The invite: the founder's one act. The draft self-executes.
+"$tmp/guildhall" invite draft --to cy@example.com --name cy \
+  --reason "climbing partner" --key "$founder_key" --addr "$addr" \
+  >"$tmp/invite.out" 2>"$tmp/invite.log" \
+  || fail "the founder's draft refused: $(cat "$tmp/invite.log")"
+code=$(grep -o 'inv_[A-Z2-9]\{10\}' "$tmp/invite.out" | head -1) \
+  || fail "the minted invitation carried no code"
+grep -q '"signup_url": "http://127.0.0.1:8098/signup/'"$code"'"' \
+  "$tmp/invite.out" \
+  || fail "the attestation does not carry the signup page's URL: $(cat "$tmp/invite.out")"
+
+# Step 2, in a browser: the page renders the attestation and the
+# rules, the mailbox read-only, the name prefilled.
+page=$(curl -s -H 'Accept: text/html' "http://$addr/signup/$code")
+grep -q "invited by <strong>founder</strong>" <<<"$page" \
+  || fail "the signup page lost the attestation: $page"
+grep -q "the house rules" <<<"$page" || fail "the signup page lost the rules"
+grep -q 'value="cy@example.com" readonly' <<<"$page" \
+  || fail "the invite-carried address is not on the page, read-only"
+grep -q 'name="name" value="cy"' <<<"$page" \
+  || fail "the display name is not prefilled with the attested invitee"
+
+# The refusal half: a dead code answers the honest refusal and
+# mints nothing.
+dead=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' \
+  "http://$addr/signup/inv_DEADCODE99")
+[ "$dead" = "404" ] || fail "a dead code answered $dead, want the honest 404"
+
+# Step 2, submitted: agree to the rules, one POST, the key — shown
+# once. The posted email is a lie on purpose: the readonly box shows
+# the attested address, and the hall must bind exactly that — the
+# form's email field is decoration, and the mint proves it by
+# succeeding anyway. Exactly one mk_ may appear in the whole
+# journey's HTTP bodies.
+joined=$(curl -s -H 'Accept: text/html' -X POST "http://$addr/signup/$code" \
+  --data 'name=cy&agree=yes&email=attacker@example.com')
+cy_key=$(grep -o 'mk_[0-9a-f]*' <<<"$joined" | head -1) \
+  || fail "the joined page carries no member key: $joined"
+keys_in_page=$(grep -o 'mk_[0-9a-f]*' <<<"$joined" | sort -u | wc -l)
+[ "$keys_in_page" = "1" ] || fail "the joined page printed $keys_in_page keys, want exactly one"
+grep -q "shown once, and never again" <<<"$joined" \
+  || fail "the joined page does not say the key shows once: $joined"
+grep -q "press" <<<"$joined" || fail "the joined page lost the next-step pointer"
+
+# The key never rides the hall's log or its stores in plaintext.
+grep -q "$cy_key" "$tmp/keys.json" && fail "the member key leaked into a store"
+grep -rq "$cy_key" "$tmp/guildhall.log" && fail "the member key reached the hall's log"
+
+# One credential space: the minted key opens the account page.
+acct=$(curl -s -H "Authorization: Bearer $cy_key" "http://$addr/account")
+grep -q "cy" <<<"$acct" || fail "the minted key does not open the account page"
+
+# The minted key proves provenance in the ledger: one accepted
+# account, sponsor founder, fingerprint on the row.
+"$tmp/guildhall" member list -ledger "$tmp/ledger.db" > "$tmp/members.out"
+grep -q "cy	invited by founder (the founder's own invitation)" "$tmp/members.out" \
+  || fail "member list lacks cy's provenance: $(cat "$tmp/members.out")"
+grep -q "founder	no attested invitation" "$tmp/members.out" \
+  || fail "member list lacks the founder's honest line"
+
+# A second submission is the honest refusal — a code grants once.
+second=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' \
+  -X POST "http://$addr/signup/$code" --data 'name=cy&agree=yes')
+[ "$second" = "404" ] || fail "a second signup answered $second, want the honest 404"
+
+# Steps 4–5: the beadle asks for a link, the member approves their
+# own machine with the minted key — no founder in the loop — and
+# the daemon connects.
+"$tmp/guild" serve -guildhall "ws://$addr/node" -state "$tmp/guild-state" \
+  -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" \
+  &> "$tmp/guild.log" &
+bd=$!
+link=""
+for _ in $(seq 1 200); do
+  link=$(grep -m1 -oE 'code [A-Z0-9-]+' "$tmp/guild.log" 2>/dev/null | cut -d' ' -f2 || true)
+  [ -n "$link" ] && break
+  sleep 0.1
+done
+[ -n "$link" ] || fail "no link code appeared: $(cat "$tmp/guild.log")"
+
+# The confirm approval is member-authenticated through the same
+# minted key (the member API route the confirm page's yes drives).
+approved=$(curl -s -X POST "http://$addr/links/$link/approve" \
+  -H "Authorization: Bearer $cy_key")
+grep -q '"status": "approved"' <<<"$approved" \
+  || fail "the self-approval refused: $approved"
+ok=""
+for _ in $(seq 1 200); do
+  grep -q "guildhall connected" "$tmp/guild.log" && ok=1 && break
+  sleep 0.1
+done
+[ -n "$ok" ] || fail "the daemon never authenticated after the self-approval"
+
+# The journey's last leg: an app's serving token, minted
+# member-side, answers /v1.
+tok_out=$(GUILD_KEY="$cy_key" "$tmp/guild" token issue --label myapp \
+  -hall "http://$addr") || fail "guild token issue failed"
+tok=$(grep -o 'st_[0-9a-f]*' <<<"$tok_out" | head -1) \
+  || fail "the serving token mint printed no token"
+ans=$(curl -s -o /dev/null -w '%{http_code}' \
+  http://"$addr"/v1/chat/completions \
+  -H "Authorization: Bearer $tok" \
+  -H 'content-type: application/json' \
+  -d '{"model":"mock-8b-q4","messages":[{"role":"user","content":"hello guild"}]}')
+[ "$ans" = "200" ] || fail "the minted token does not answer /v1: $ans"
+
+echo "signup-lane: PASS — invite → page → key once → account → self-approval → serving, no founder message after the draft" >&2

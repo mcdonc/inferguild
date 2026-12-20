@@ -225,7 +225,13 @@ func (s *memberSurface) liveRedeemable(
 	}
 	inv, err := s.led.InvitationByCode(code)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		// A store failure's text carries paths this public route's
+		// audience must not read: the fixed sentence goes out, the
+		// truth goes to the log (the signup seam's rule, shared).
+		s.log.Error("redeem failed on the hall's side",
+			"code", code, "err", err)
+		http.Error(w, "the hall could not complete the redeem — try again",
+			http.StatusInternalServerError)
 		return nil, false
 	}
 	if inv == nil || inv.Status != ledger.StatusMinted || inv.GrantedAt != "" {
@@ -233,7 +239,14 @@ func (s *memberSurface) liveRedeemable(
 		return nil, false
 	}
 	expires, perr := time.Parse(time.RFC3339Nano, inv.Expires)
-	if perr != nil || !time.Now().Before(expires) {
+	if perr != nil {
+		// A corrupt row reads as unknown — the confirm lookup's and
+		// the signup seam's answer for the same bytes, so the three
+		// readers of one row agree.
+		http.Error(w, foyer.ErrInviteUnknown.Error(), http.StatusNotFound)
+		return nil, false
+	}
+	if !time.Now().Before(expires) {
 		http.Error(w, foyer.ErrInviteExpired.Error(), http.StatusGone)
 		return nil, false
 	}
@@ -241,7 +254,9 @@ func (s *memberSurface) liveRedeemable(
 }
 
 // grantRedeemed runs the mint: member row, key, then the
-// once-gate. The key's plaintext exists in this reply and nowhere
+// once-gate — the grant records the key's fingerprint (#120), so
+// the ledger's chain answers for the account down to the key it
+// minted. The key's plaintext exists in this reply and nowhere
 // else — the store holds its hash, the log nothing at all. A lost
 // grant (a concurrent redemption won) revokes the key it minted: a
 // code grants exactly once, and the loser leaves with nothing.
@@ -251,15 +266,23 @@ func (s *memberSurface) grantRedeemed(
 	name string,
 ) {
 	if err := s.led.EnsureMember(name); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.log.Error("redeem failed to record the member", "member", name,
+			"err", err)
+		http.Error(w, "the hall could not complete the redeem — try again",
+			http.StatusInternalServerError)
 		return
 	}
 	key, err := s.keys.Issue(name)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.log.Error("redeem failed to mint the key", "member", name,
+			"err", err)
+		http.Error(w, "the hall could not complete the redeem — try again",
+			http.StatusInternalServerError)
 		return
 	}
-	if err := s.led.GrantInvitation(inv.ID); err != nil {
+	if err := s.led.GrantInvitation(
+		inv.ID, memberkey.Fingerprint(key),
+	); err != nil {
 		// The race lost (or the code died between the checks):
 		// undo the key and refuse. The winner's answer stands.
 		if rerr := s.keys.Revoke(key); rerr != nil {

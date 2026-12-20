@@ -1,11 +1,13 @@
 // The invite confirm page (#117): the click surface behind the
-// mint's mail. The link-confirm page (#115) shows which machine
-// asked to join; this one shows who answered for the person. The
-// code is the capability — whoever holds the URL sees the
-// attestation the two signatures made: invited by, vouched by, the
-// sponsor's reason, the mailbox it was made for, the expiry. The
-// signup form itself is #120's; until it lands this page is the
-// invitee's landing place and the mail's signup URL's target.
+// mint's mail — the read half. The link-confirm page (#115) shows
+// which machine asked to join; this one shows who answered for the
+// person. The code is the capability — whoever holds the URL sees
+// the attestation the two signatures made: invited by, vouched by,
+// the sponsor's reason, the mailbox it was made for, the expiry.
+// The signup form (#120) lives at GET /signup/{code} and this page
+// links to it; a browser that lands here signs up from there, and
+// every non-browser client — `guild join` above all (#157) — reads
+// the attestation here as JSON.
 
 package foyer
 
@@ -63,7 +65,7 @@ func (s *Surface) InvitePageHandler() http.Handler {
 		switch v, err := s.InviteLookup(code); {
 		case err == nil:
 			if wantsHTML(req) {
-				invitePage.Execute(w, http.StatusOK, inviteData{
+				d := inviteData{
 					Base:     s.Prefix,
 					Name:     s.Name,
 					Sponsor:  v.Sponsor,
@@ -73,7 +75,14 @@ func (s *Surface) InvitePageHandler() http.Handler {
 					Email:    v.Email,
 					Expires:  v.Expires,
 					Code:     code,
-				})
+				}
+				// The signup link mounts only when the mint does — a
+				// ledger without a key store resolves codes but mints
+				// nothing, and the page must not point at a 404.
+				if s.Signup != nil {
+					d.SignupURL = s.signupAction(code)
+				}
+				invitePage.Execute(w, http.StatusOK, d)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -135,13 +144,15 @@ const (
 // inviteData is the confirm page's render: who invited, who
 // vouched, why, for which mailbox, until when. Solo collapses the
 // sponsor line when the founder cosigned their own invitation —
-// one "invited by", no phantom voucher. The template's
-// auto-escaping covers every user-derived field; no hand-rolled
-// html.EscapeString remains.
+// one "invited by", no phantom voucher. SignupURL (when not empty)
+// is the signup form's link — the mint must be mounted for the
+// page to point there. The template's auto-escaping covers every
+// user-derived field; no hand-rolled html.EscapeString remains.
 type inviteData struct {
 	Base, Name        string
 	Sponsor, Cosigner string
 	Solo              bool
 	Reason, Email     string
 	Expires, Code     string
+	SignupURL         string
 }

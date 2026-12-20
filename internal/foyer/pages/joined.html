@@ -1,0 +1,18 @@
+{{define "title"}}welcome — {{.Name}}{{end}}
+{{define "content"}}<h1>welcome to {{.Name}}, {{.Member}}</h1>
+<p>your member key — <strong>shown once, and never again</strong>. The
+hall cannot re-issue it, so store it now: a password manager, not a
+config file.</p>
+<pre>{{.Key}}</pre>
+<p>the key is your account: it opens your account page and approves
+your machines. Apps never get it — each app gets its own serving
+token (<code>guild token issue --label myapp</code>).</p>
+{{if .Install}}<h2>have a computer with a graphics card?</h2>
+<p>run this on it — the installer asks first, and your engine stays
+yours:</p>
+<pre>{{.Install}}</pre>
+{{end}}<h2>then: your machine's link</h2>
+<p>when the daemon starts it prints a link URL — open it and press
+yes. That's your machine, joining your account. No founder in the
+loop: the approval is yours to give.</p>
+{{end}}

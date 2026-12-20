@@ -155,6 +155,7 @@ func inviteHallLog(
 	f := &foyer.Surface{
 		Name: "Longhall", Origin: "http://hall.example",
 		InviteLookup: inviteLookupOf(led),
+		Signup:       signupOf(isurf),
 	}
 	mountFoyerSurface(mux, f, "")
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
@@ -276,7 +277,7 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 	if !invite.ValidCode(att.Code) {
 		t.Fatalf("minted code %q is not the pinned shape", att.Code)
 	}
-	if att.SignupURL != "http://hall.example/invite/"+att.Code {
+	if att.SignupURL != "http://hall.example/signup/"+att.Code {
 		t.Fatalf("signup url = %q", att.SignupURL)
 	}
 	if sender.calls != 1 || len(sender.to) != 1 ||
@@ -882,7 +883,7 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 	); err != nil {
 		t.Fatalf("mint 2: %v", err)
 	}
-	if err := led.GrantInvitation(2); err != nil {
+	if err := led.GrantInvitation(2, "aa64"); err != nil {
 		t.Fatalf("grant: %v", err)
 	}
 	sc, _ = inviteDo(t, srv, "", http.MethodGet,
@@ -900,9 +901,21 @@ func TestFoyerNoteOmitsUnmountedInvitePage(t *testing.T) {
 	if !strings.Contains(withPage, "GET /invite/<code>") {
 		t.Errorf("mounted note lacks the invite page: %q", withPage)
 	}
-	prefixed := foyerNote("/guildhall", false, false, true)
+	// The signup page (#120) is named only when the mint is mounted:
+	// a ledger without a key store resolves codes but mints nothing.
+	withSignup := foyerNote("", true, false, true)
+	if !strings.Contains(withSignup, "GET and POST /signup/<code>") {
+		t.Errorf("note with the mint lacks the signup page: %q", withSignup)
+	}
+	if strings.Contains(withPage, "signup") {
+		t.Errorf("note without the mint advertises the signup page: %q",
+			withPage)
+	}
+	prefixed := foyerNote("/guildhall", true, false, true)
 	if !strings.Contains(
 		prefixed, "GET /guildhall/invite/<code>",
+	) || !strings.Contains(
+		prefixed, "GET and POST /guildhall/signup/<code>",
 	) {
 		t.Errorf("prefixed note lost the prefix: %q", prefixed)
 	}

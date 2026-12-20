@@ -137,7 +137,7 @@ const draftInvitation = `-- name: DraftInvitation :one
 INSERT INTO invitations (invitee, email, reason, sponsor, drafted_at)
 VALUES (?, ?, ?, ?, ?)
 RETURNING id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
 `
 
 type DraftInvitationParams struct {
@@ -171,6 +171,7 @@ func (q *Queries) DraftInvitation(ctx context.Context, arg DraftInvitationParams
 		&i.MintedAt,
 		&i.Expires,
 		&i.GrantedAt,
+		&i.KeyHash,
 	)
 	return i, err
 }
@@ -233,7 +234,7 @@ func (q *Queries) GetFloor(ctx context.Context, member string) (int64, error) {
 
 const getInvitation = `-- name: GetInvitation :one
 SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
 FROM invitations WHERE id = ?
 `
 
@@ -254,13 +255,14 @@ func (q *Queries) GetInvitation(ctx context.Context, id int64) (Invitation, erro
 		&i.MintedAt,
 		&i.Expires,
 		&i.GrantedAt,
+		&i.KeyHash,
 	)
 	return i, err
 }
 
 const getInvitationByCode = `-- name: GetInvitationByCode :one
 SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
 FROM invitations WHERE code = ? AND code <> ''
 `
 
@@ -281,6 +283,7 @@ func (q *Queries) GetInvitationByCode(ctx context.Context, code string) (Invitat
 		&i.MintedAt,
 		&i.Expires,
 		&i.GrantedAt,
+		&i.KeyHash,
 	)
 	return i, err
 }
@@ -365,23 +368,73 @@ func (q *Queries) GetPendingModelProposal(ctx context.Context, arg GetPendingMod
 }
 
 const grantInvitation = `-- name: GrantInvitation :execrows
-UPDATE invitations SET granted_at = ?
+UPDATE invitations SET granted_at = ?, key_hash = ?
 WHERE id = ? AND status = 'minted' AND granted_at = ''
   AND expires > ?
 `
 
 type GrantInvitationParams struct {
 	GrantedAt string
+	KeyHash   string
 	ID        int64
 	Expires   string
 }
 
 func (q *Queries) GrantInvitation(ctx context.Context, arg GrantInvitationParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, grantInvitation, arg.GrantedAt, arg.ID, arg.Expires)
+	result, err := q.db.ExecContext(ctx, grantInvitation,
+		arg.GrantedAt,
+		arg.KeyHash,
+		arg.ID,
+		arg.Expires,
+	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const grantedInvitations = `-- name: GrantedInvitations :many
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
+FROM invitations WHERE granted_at <> '' ORDER BY granted_at, id
+`
+
+func (q *Queries) GrantedInvitations(ctx context.Context) ([]Invitation, error) {
+	rows, err := q.db.QueryContext(ctx, grantedInvitations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Invitation
+	for rows.Next() {
+		var i Invitation
+		if err := rows.Scan(
+			&i.ID,
+			&i.Invitee,
+			&i.Email,
+			&i.Reason,
+			&i.Sponsor,
+			&i.Cosigner,
+			&i.Status,
+			&i.Code,
+			&i.DraftedAt,
+			&i.CosignedAt,
+			&i.MintedAt,
+			&i.Expires,
+			&i.GrantedAt,
+			&i.KeyHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertMemberEvent = `-- name: InsertMemberEvent :one
@@ -446,7 +499,7 @@ func (q *Queries) InsertMetered(ctx context.Context, arg InsertMeteredParams) er
 
 const listInvitations = `-- name: ListInvitations :many
 SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
 FROM invitations ORDER BY id
 `
 
@@ -473,6 +526,7 @@ func (q *Queries) ListInvitations(ctx context.Context) ([]Invitation, error) {
 			&i.MintedAt,
 			&i.Expires,
 			&i.GrantedAt,
+			&i.KeyHash,
 		); err != nil {
 			return nil, err
 		}
@@ -489,7 +543,7 @@ func (q *Queries) ListInvitations(ctx context.Context) ([]Invitation, error) {
 
 const listInvitationsFor = `-- name: ListInvitationsFor :many
 SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
 FROM invitations WHERE sponsor = ? OR cosigner = ? ORDER BY id
 `
 
@@ -521,6 +575,7 @@ func (q *Queries) ListInvitationsFor(ctx context.Context, arg ListInvitationsFor
 			&i.MintedAt,
 			&i.Expires,
 			&i.GrantedAt,
+			&i.KeyHash,
 		); err != nil {
 			return nil, err
 		}
@@ -960,7 +1015,7 @@ INSERT INTO invitations
      drafted_at, cosigned_at, minted_at, expires)
 VALUES (?, ?, ?, ?, ?, 'minted', ?, ?, ?, ?, ?)
 RETURNING id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
 `
 
 type SelfExecuteInvitationParams struct {
@@ -1004,6 +1059,7 @@ func (q *Queries) SelfExecuteInvitation(ctx context.Context, arg SelfExecuteInvi
 		&i.MintedAt,
 		&i.Expires,
 		&i.GrantedAt,
+		&i.KeyHash,
 	)
 	return i, err
 }

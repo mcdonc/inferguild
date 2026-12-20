@@ -34,19 +34,24 @@ day. Everyone who invites came in through one of these doors.
 
 ## 2. You sign up and read the rules
 
-One command does it. On any machine with the guild's binary:
+Open the link from your invite mail. The page shows who invited
+you, who vouched, and why, beside the one-page house rules (the
+short version: "be fair, don't be a creep, nobody here gets paid,
+contribute hardware, not accounts"). Your mailbox is already on
+the invitation, shown read-only; you type your display name — the
+one your sponsor attested — tick the agreement, and press join.
+The page prints your **member key**. It shows once, and the guild
+cannot re-issue it, so store it in a password manager, not a
+config file. That's it. You're a member.
 
-```
-guild join <your-invite-code>
-```
+The same page points you at the next steps: the install one-liner
+for a machine with a graphics card, and what to do when the daemon
+prints a link.
 
-The attestation prints first: who invited you, who vouched, and
-why. The one-page house rules follow (the short version: "be fair,
-don't be a creep, nobody here gets paid, contribute hardware, not
-accounts"). You confirm a display name — the one your sponsor
-attested — and the command prints your **member key**. It shows
-once, and the guild cannot re-issue it, so store it in a password
-manager, not a config file. That's it. You're a member.
+Rather do it in a terminal? `guild join <your-invite-code>` drives
+the same mint: the attestation prints, a prompt offers your name,
+and the key prints once. Both doors run one credential space — the
+guild cannot tell which one you walked in through.
 
 ## 3. If you just want to use AI
 

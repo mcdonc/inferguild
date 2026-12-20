@@ -30,6 +30,7 @@ func foyerSurfaceOf(
 	base, name string,
 	rel *release.Channel,
 	inviteLookup func(string) (foyer.InviteView, error),
+	signup func(string, string) (foyer.SignupGrant, error),
 ) *foyer.Surface {
 	return &foyer.Surface{
 		Hub:          h,
@@ -38,6 +39,7 @@ func foyerSurfaceOf(
 		Name:         name,
 		Installer:    rel != nil,
 		InviteLookup: inviteLookup,
+		Signup:       signup,
 	}
 }
 
@@ -65,6 +67,15 @@ func mountFoyerSurface(
 	mux.Handle("GET /{$}", f.FrontHandler())
 	mux.Handle("GET /link/{code}", f.LinkPageHandler())
 	mux.Handle("POST /link/{code}/approve", f.ApproveHandler())
+	// The signup page (#120): the form beside the rules, and the
+	// mint behind it. Mounted when the hall can mint (the Signup
+	// seam is set — ledger and key store both open); the mail links
+	// here, so the page follows the same root-and-prefix rule as the
+	// link page.
+	if f.Signup != nil {
+		mux.Handle("GET /signup/{code}", f.SignupPageHandler())
+		mux.Handle("POST /signup/{code}", f.SignupHandler())
+	}
 	// The pages' one stylesheet (#142): compiled in, served at the
 	// root and under the prefix like the pages themselves, so the
 	// layout's href works through a prefix-keeping proxy unchanged.
@@ -83,6 +94,10 @@ func mountFoyerSurface(
 	mux.Handle("GET "+prefix+"/link/{code}", f.LinkPageHandler())
 	mux.Handle("POST "+prefix+"/link/{code}/approve",
 		f.ApproveHandler())
+	if f.Signup != nil {
+		mux.Handle("GET "+prefix+"/signup/{code}", f.SignupPageHandler())
+		mux.Handle("POST "+prefix+"/signup/{code}", f.SignupHandler())
+	}
 	mux.Handle("GET "+prefix+"/style.css", web.StylesheetHandler())
 	if f.InviteLookup != nil {
 		mux.Handle("GET "+prefix+"/invite/{code}",
@@ -135,17 +150,22 @@ func linkMountPrefix(base string, log *slog.Logger) string {
 // from what is actually mounted — no key store, no account route;
 // no release dir, no installer paths.
 func foyerNote(prefix string, keys, rel, invites bool) string {
-	// The invite page mounts at the root and under the prefix, the
-	// same two ways the link page does — the note says whichever
-	// shape the boots route actually serves.
-	invitePage := ""
+	// The invite and signup pages mount at the root and under the
+	// prefix, the same two ways the link page does — the note says
+	// whichever shape the boots route actually serves. The signup
+	// page (#120) mounts with the mint: a hall that resolves codes
+	// but mints nothing renders the confirm page alone.
+	pages := ""
 	if invites {
-		invitePage = ", invite confirm at GET " + prefix +
-			"/invite/<code>"
+		pages = ", invite confirm at GET " + prefix + "/invite/<code>"
+		if keys {
+			pages += ", signup at GET and POST " + prefix +
+				"/signup/<code>"
+		}
 	}
 	if prefix == "" {
 		return "; front door at GET / and link confirm at GET " +
-			"/link/<code>" + invitePage + " (public)"
+			"/link/<code>" + pages + " (public)"
 	}
 	forward := "/node, /v1, /style.css"
 	if keys {
@@ -155,6 +175,6 @@ func foyerNote(prefix string, keys, rel, invites bool) string {
 		forward += ", /guild.sh, /release"
 	}
 	return "; front door at GET " + prefix + "/ and link confirm at " +
-		"GET " + prefix + "/link/<code>" + invitePage +
+		"GET " + prefix + "/link/<code>" + pages +
 		" (public, root too; the proxy must also forward " + forward + ")"
 }

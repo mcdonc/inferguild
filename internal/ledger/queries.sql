@@ -59,7 +59,7 @@ WHERE member = ? ORDER BY id;
 INSERT INTO invitations (invitee, email, reason, sponsor, drafted_at)
 VALUES (?, ?, ?, ?, ?)
 RETURNING id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at;
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash;
 
 -- name: SelfExecuteInvitation :one
 INSERT INTO invitations
@@ -67,7 +67,7 @@ INSERT INTO invitations
      drafted_at, cosigned_at, minted_at, expires)
 VALUES (?, ?, ?, ?, ?, 'minted', ?, ?, ?, ?, ?)
 RETURNING id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at;
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash;
 
 -- name: CosignInvitation :one
 UPDATE invitations
@@ -84,28 +84,33 @@ RETURNING id;
 
 -- name: GetInvitation :one
 SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
 FROM invitations WHERE id = ?;
 
 -- name: GetInvitationByCode :one
 SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
 FROM invitations WHERE code = ? AND code <> '';
 
 -- name: ListInvitations :many
 SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
 FROM invitations ORDER BY id;
 
 -- name: ListInvitationsFor :many
 SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
-    drafted_at, cosigned_at, minted_at, expires, granted_at
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
 FROM invitations WHERE sponsor = ? OR cosigner = ? ORDER BY id;
 
 -- name: GrantInvitation :execrows
-UPDATE invitations SET granted_at = ?
+UPDATE invitations SET granted_at = ?, key_hash = ?
 WHERE id = ? AND status = 'minted' AND granted_at = ''
   AND expires > ?;
+
+-- name: GrantedInvitations :many
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at, key_hash
+FROM invitations WHERE granted_at <> '' ORDER BY granted_at, id;
 
 -- name: ProposeModel :one
 INSERT INTO model_proposals

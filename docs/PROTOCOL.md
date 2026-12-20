@@ -585,10 +585,12 @@ members' CLI; the daemon wire (§1–§9) carries none of it.
    `inv_` plus ten unambiguous characters, single-use, with a fixed
    seven-day expiry. No code exists before this point, and a row
    mints exactly once.
-4. **Grant.** The invitee redeems the code at signup (#120). The
-   hall marks it spent, and only a live code grants: an expired one
-   refuses in the store. No founder approval sits in the way; the
-   attestation is the founder's to read at any time.
+4. **Grant.** The invitee redeems the code at signup (#120): the
+   browser page, or `guild join`'s JSON route. The hall marks it
+   spent, records the minted key's fingerprint on the row, and
+   answers with the member key once. Only a live code grants: an
+   expired one refuses in the store. No founder approval sits in
+   the way; the attestation is the founder's to read at any time.
 
 The hall emails the invite on mint: the signup URL, the sponsor and
 cosigner names, the reason, the expiry (#127). Transport is plain
@@ -597,6 +599,36 @@ SMTP with STARTTLS when the relay offers it (`-smtp-addr`,
 leaves the code minted, single-use, and retrievable from the CLI.
 The sponsor hand-delivers, and nothing is lost. Forwarding the mail
 changes nothing: whoever holds the code becomes the member.
+
+### The signup surfaces (#120)
+
+Two doors redeem one code, and the ledger cannot tell them apart.
+
+`GET /signup/<code>` is the page the mail links to. It renders the
+attestation, the house rules, and a form: the invite-carried
+address read-only, the display name (prefilled with the attested
+invitee), and the agreement. `POST /signup/<code>` is the form's
+target. A browser gets the joined page with the key on it; every
+other client gets the mint as JSON. A refused form re-renders with
+its complaint: a missing name, an unticked agreement, or a name
+that is not the attested invitee (403).
+
+`POST /invite/<code>/redeem` is the JSON route `guild join` drives
+(#157). The body is one object, `{"name": ...}`; the name must be
+the attested invitee. The reply carries the member and the key once
+(201).
+
+The shared refusals: a live code answers 200 and 201; an expired
+code answers 410 with the fresh-invite sentence; an unknown,
+unminted, or spent code answers 404 (the route that lost a write
+race answers 409). A spent or refused signup mints nothing: no
+member row, no key, no grant.
+
+The grant records the minted key's fingerprint (SHA-256 hex, the
+keys file's own storage form) beside the accepted stamp. The
+founder reads provenance two ways: `GET /invitations` for the rows,
+and `guildhall member list -ledger <path>` for one line per member
+with their sponsor/cosigner word.
 
 ### Eligibility
 
@@ -665,6 +697,7 @@ The lifecycle moves the rest:
 | drafted_at / cosigned_at / minted_at | the lifecycle's stamps |
 | expires | when the code dies (mint + seven days) |
 | granted_at | when the code was redeemed; empty until then |
+| key_hash | the minted key's fingerprint, written by the grant (#120); empty until then |
 
 The two-signature gate is enforced by the store, not by
 convention. The cosign update only moves a drafted row whose

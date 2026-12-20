@@ -215,6 +215,14 @@ var schemaV5SQL string
 //go:embed schema_v6.sql
 var schemaV6SQL string
 
+// schemaV7SQL is migration v7 (#120): the grant's key fingerprint —
+// the accepted account answers through the attestation chain, down
+// to the key it minted. Frozen at release like every migration
+// text; schema.sql is the current shape this composes into.
+//
+//go:embed schema_v7.sql
+var schemaV7SQL string
+
 // journalJobIndex is migration v2 (#34): one entry per job, when
 // the entry carries one — a double-post on a terminal path refuses
 // instead of double-billing. IF NOT EXISTS keeps a concurrent
@@ -243,7 +251,7 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 // column) — a boot failure to fix, never corruption.
 var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
-	schemaV5SQL, schemaV6SQL,
+	schemaV5SQL, schemaV6SQL, schemaV7SQL,
 }
 
 func migrate(db *sql.DB) error {

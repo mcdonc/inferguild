@@ -96,7 +96,7 @@ func (s *Map) Lookup(presented string) (string, bool) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	e, ok := s.m[hash(presented)]
+	e, ok := s.m[Fingerprint(presented)]
 	if !ok || e.Member == "" {
 		return "", false
 	}
@@ -112,7 +112,7 @@ func (s *Map) Revoke(presented string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	h := hash(presented)
+	h := Fingerprint(presented)
 	if _, ok := s.m[h]; !ok {
 		return fmt.Errorf("memberkey: no such key to revoke")
 	}
@@ -223,7 +223,7 @@ func (s *File) Lookup(presented string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	e, ok := m[hash(presented)]
+	e, ok := m[Fingerprint(presented)]
 	if !ok || e.Member == "" {
 		return "", false
 	}
@@ -242,7 +242,7 @@ func (s *File) Revoke(presented string) error {
 		if err != nil {
 			return err
 		}
-		h := hash(presented)
+		h := Fingerprint(presented)
 		if _, ok := m[h]; !ok {
 			return fmt.Errorf("memberkey: no such key to revoke")
 		}
@@ -283,13 +283,16 @@ func generate(member string) (key, hashHex string, err error) {
 		return "", "", fmt.Errorf("memberkey: mint: %w", err)
 	}
 	key = Prefix + hex.EncodeToString(raw)
-	return key, hash(key), nil
+	return key, Fingerprint(key), nil
 }
 
-// hash is the storage form of a key: SHA-256, hex. No salt — the
-// keys are 256 bits of CSPRNG output, and a salt would buy nothing
-// against a file leak that cannot guess them anyway.
-func hash(presented string) string {
+// Fingerprint is a key's storage form: SHA-256, hex — the value the
+// keys file keys its entries by, and the value the ledger's
+// account-accepted grant row records (#120), so the founder can
+// match a ledger grant to the keys-file entry it minted. No salt —
+// the keys are 256 bits of CSPRNG output, and a salt would buy
+// nothing against a file leak that cannot guess them anyway.
+func Fingerprint(presented string) string {
 	sum := sha256.Sum256([]byte(presented))
 	return hex.EncodeToString(sum[:])
 }
