@@ -438,7 +438,8 @@ func runTokenIssue(args []string) int {
 		"dev/api-tokens.json",
 		"path to the serving-tokens file (0600, created when missing)",
 	)
-	usage.Set(fs, `usage: guildhall token issue --member <name> --label <app> [--api-tokens tokens.json]`)
+	usage.Set(fs, "usage: guildhall token issue --member <name>"+
+		" --label <app> [--api-tokens tokens.json]")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -484,7 +485,8 @@ func runTokenRevoke(args []string) int {
 		"dev/api-tokens.json",
 		"path to the serving-tokens file",
 	)
-	usage.Set(fs, `usage: guildhall token revoke <token> [--api-tokens tokens.json]`)
+	usage.Set(fs, "usage: guildhall token revoke <token>"+
+		" [--api-tokens tokens.json]")
 	// The token is positional and reads naturally first ("token
 	// revoke st_…"), but Go's flag parsing stops at the first
 	// positional — pull it out before parsing, as runKeyRevoke does.

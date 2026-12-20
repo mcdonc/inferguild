@@ -177,7 +177,8 @@ func renderDefault(f *flag.Flag) string {
 	}
 	// flag's string value type is unexported; the concrete type's
 	// name is the only stable tell.
-	if typ := reflect.TypeOf(f.Value); typ != nil && typ.Kind() == reflect.Pointer &&
+	typ := reflect.TypeOf(f.Value)
+	if typ != nil && typ.Kind() == reflect.Pointer &&
 		typ.Elem().Name() == "stringValue" {
 		return fmt.Sprintf("(default %q)", f.DefValue)
 	}

@@ -184,7 +184,8 @@ type daemonOpts struct {
 // a parse error (2) and --version (0).
 func daemonFlags(args []string) (*daemonOpts, int) {
 	fs := flag.NewFlagSet("guild serve", flag.ContinueOnError)
-	usage.Set(fs, "guild serve --guildhall <url> --node <id> --tokens <path> --state <dir>")
+	usage.Set(fs, "guild serve --guildhall <url> --node <id>"+
+		" --tokens <path> --state <dir>")
 	fs.SetOutput(os.Stderr)
 	opts := &daemonOpts{}
 	fs.StringVar(&opts.guildhallURL, "guildhall", "ws://127.0.0.1:8080/node",
@@ -783,7 +784,8 @@ func statusIdentity(
 	case manual && stateDir != "":
 		return "", "", false, &usageError{
 			errors.New(
-				"--node/--tokens (manual) and --state (linking) are separate modes; pick one",
+				"--node/--tokens (manual) and --state (linking) are separate " +
+					"modes; pick one",
 			),
 		}
 	case manual:
@@ -890,7 +892,8 @@ func resolveIdentity(
 	switch {
 	case manual && stateDir != "":
 		return "", nil, false, &usageError{fmt.Errorf(
-			"--node/--tokens (manual) and --state (linking) are separate modes; pick one",
+			"--node/--tokens (manual) and --state (linking) are separate " +
+				"modes; pick one",
 		)}
 	case manual:
 		if nodeID == "" || tokensPath == "" {

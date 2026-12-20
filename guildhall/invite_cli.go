@@ -152,7 +152,8 @@ func runInviteDraft(args []string) int {
 		"the invitee's display name (required)")
 	reason := fs.String("reason", "",
 		"one line the invitee and the founder will both read (required)")
-	usage.Set(fs, `usage: guildhall invite draft --to <email> --name <invitee> --reason "<why>"`)
+	usage.Set(fs, "usage: guildhall invite draft --to <email>"+
+		" --name <invitee> --reason \"<why>\"")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
