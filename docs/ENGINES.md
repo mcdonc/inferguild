@@ -87,6 +87,12 @@ labels the advertisement's gpu object, and the OS probe covers the
 nodes that report none. A URL that stops answering drops its own
 ids from the advertisement, and the node goes unhealthy with it.
 
+The installer runs on Linux and on Apple Silicon Macs (#107): a Mac
+attaches its own engine (llama-server, Ollama, oMLX) and runs the
+beadle as a LaunchDaemon. Intel Macs are refused at the door. The
+guild's engines build for aarch64-darwin only, so attach on Intel
+would be a second unsupported shape to package and test.
+
 The advertisement carries the engine's identity (#83): the family
 is the label's first word; the version prefers the engine's own
 answer to `/version`, falling back to the label's version half when

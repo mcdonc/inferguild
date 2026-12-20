@@ -76,6 +76,8 @@ jobs:
       # version-stamped. Attach-only (#110): there is no engine
       # archive to stage beside them — the set is beadles, the
       # version stamp, the public key, and one signed SHA256SUMS.
+      # darwin is arm64 only (#107): Intel Macs get no beadle, the
+      # same shape the engine matrix excludes (aarch64-darwin only).
       - name: Build the beadle binaries for every served platform
         run: |
           set -euo pipefail
@@ -90,7 +92,7 @@ jobs:
           # normalization covers it and the full-tag shape alike.)
           version=${version#beadle-}
           version="v${version#v}"
-          for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+          for platform in linux/amd64 linux/arm64 darwin/arm64; do
             goos=${platform%/*}; goarch=${platform#*/}
             tmp=$(mktemp -d)
             CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch "$go" build -trimpath \
@@ -106,7 +108,7 @@ jobs:
           set -euo pipefail
           mkdir -p release
           cp keys/guild-engine-signing.pub release/
-          test "$(ls release/*.tar.gz | wc -l)" -eq 4
+          test "$(ls release/*.tar.gz | wc -l)" -eq 3
 
           ./scripts/engine-sign.sh release
           ls -la release/
