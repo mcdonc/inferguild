@@ -197,6 +197,25 @@ func blessingMail(
 	return subject, b.String()
 }
 
+// warnDoorbellWithoutQueue says the one line a configured doorbell
+// with no queue behind it needs heard (#121, #126): both mails are
+// wired to the proposal intake, and a hall with no ledger or no
+// catalog mounts none — the inbox would hear nothing, silently.
+func warnDoorbellWithoutQueue(
+	fm *founderMail,
+	pq *proposalQueue,
+	log *slog.Logger,
+) {
+	if fm == nil || pq != nil {
+		return
+	}
+	log.Warn(
+		"founder mail is on but no proposal queue is mounted — " +
+			"blessing notices and verdict mail need -ledger and -catalog; " +
+			"nothing will send",
+	)
+}
+
 // notifyNote is the boot line's founder-mail segment (#121, #126):
 // the inbox and the relay actually in force. Two silences: a
 // disabled doorbell claims no line, and neither does a doorbell
