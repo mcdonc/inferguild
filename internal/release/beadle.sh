@@ -124,15 +124,23 @@ flush_model() {
 	*) die "--container must be one of gguf, rad, safetensors, exl2, exl3, nvfp4 — got: $CUR_CONTAINER" ;;
 	esac
 	case $CUR_PATH in
+	/*) ;;
+	*)
+		die "--path must be absolute — the daemon runs with no working directory, so a relative path would resolve against /: $CUR_PATH"
+		;;
+	esac
+	case $CUR_PATH in
 	*'"'* | *'\\'* | *"$TAB"* | *"$NL"*)
 		die "--path must not contain quotes, backslashes, or line breaks: $CUR_PATH"
 		;;
 	esac
+	[ "$(printable_ascii "$CUR_PATH")" -eq 0 ] || die "--path must be printable ASCII: $CUR_PATH"
 	case $CUR_QUANT in
 	*[[:space:]]* | *'"'* | *'\\'*)
 		die "--quant must be one word without quotes or backslashes: $CUR_QUANT"
 		;;
 	esac
+	[ "$(printable_ascii "$CUR_QUANT")" -eq 0 ] || die "--quant must be printable ASCII: $CUR_QUANT"
 	case $CUR_CONTEXT in
 	"" | *[!0-9]* | 0 | 0[0-9]*)
 		die "--context must be a token count without a leading zero: $CUR_CONTEXT"
@@ -147,9 +155,9 @@ flush_model() {
 }
 
 usage() {
-	echo "usage: sh $PROG [--yes] [--no-service] --engine-url URL [" \
-		"--engine-identity S] --model ID --container FMT --path DIR \\
-		[--quant WORD] [--context N] [--model ID ...] [https://guildhall-url]" >&2
+	echo "usage: sh $PROG [--yes] [--no-service] --engine-url URL" \
+		"[--engine-identity S] --model ID --container FMT --path DIR" \
+		"--quant WORD --context N [--model ID ...] [https://guildhall-url]" >&2
 }
 
 # ---------------------------------------------------------------- args
@@ -592,8 +600,10 @@ case $MODELS_BLOCK in
 		die "$ENGINE_JSON's models name no container — byte validation is the trust floor (#147): add container and path to every model, or the daemon refuses the config at boot"
 		;;
 	esac
-	n_ids=$(printf '%s\n' "$MODELS_BLOCK" | grep -Eo '"id"[[:space:]]*:' | wc -l)
-	n_conts=$(printf '%s\n' "$MODELS_BLOCK" | grep -Eo '"container"[[:space:]]*:' | wc -l)
+	n_ids=$(printf '%s\n' "$MODELS_BLOCK" | tr '\n\t' '  ' |
+		grep -Eo '"id"[[:space:]]*:' | wc -l)
+	n_conts=$(printf '%s\n' "$MODELS_BLOCK" | tr '\n\t' '  ' |
+		grep -Eo '"container"[[:space:]]*:' | wc -l)
 	if [ "$n_conts" -lt "$n_ids" ]; then
 		die "$ENGINE_JSON has models without a container — byte validation is the trust floor (#147): every model needs container and path; the daemon refuses the config at boot"
 	fi

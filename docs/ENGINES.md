@@ -51,11 +51,19 @@ model per process — either or both.
   "url": "http://127.0.0.1:8000",
   "parallel": 4,
   "models": [
-    {"id": "qwen3-32b"},
-    {"id": "gpt-oss-20b"}
+    {"id": "qwen3-32b", "container": "safetensors",
+     "path": "/srv/models/qwen3-32b", "quant": "q4_k_m",
+     "context": 32768},
+    {"id": "gpt-oss-20b", "container": "safetensors",
+     "path": "/srv/models/gpt-oss-20b", "quant": "fp8",
+     "context": 16384}
   ]
 }
 ```
+
+Every model carries its container, its directory, and the serving
+facts it claims (#147). An id-only entry is a config the daemon
+refuses at boot: byte validation is the trust floor.
 
 ```json
 {
@@ -157,9 +165,13 @@ word that contradicts it refuses the model — the model does not
 load, does not advertise, and the journal names both words. The
 claim is policed where it is made, exactly as a hash mismatch is.
 
-Only a word the config states is checked. An absent quant or
-context claims nothing of its own, and the entry's word governs
-alone. A matching word changes nothing.
+Only a word both sides state is compared. An absent quant or context
+claims nothing of its own, and the entry's word governs alone. A
+matching word changes nothing. The check polices the config against
+the entry, never the engine against the config: a member who claims
+the entry's window and serves less is caught by nothing here, and
+omission adds no new way to lie — the plausibility bands (#36)
+remain the forensic net.
 
 - **Context is exact match, at every rung.** The bytes pin the
   weights, not the window the engine serves them through, so the
@@ -172,10 +184,20 @@ alone. A matching word changes nothing.
   the founder's hand edit of the catalog stays open as the
   deliberate exception.
 - **Quant is checked at the declared rung only.** At the hash rung
-  the bytes arbitrate: a different quant is a different artifact,
-  and its hashes refuse. Verified weights serve even against a
+  the bytes arbitrate: within one format, a different quant is a
+  different artifact whose hashes refuse. An entry may carry
+  several sets — a gguf and a safetensors for the same id — and its
+  single quant word cannot describe every one, so the word is not
+  what the byte rung rests on. Verified weights serve even against a
   stale entry word — the entry is the founder's to correct, not
-  the member's to out-argue with a contradicting config.
+  the member's to out-argue with a contradicting config. The
+  intake still records the word (the installer asks for it): the
+  draft carries it, and a future non-byte claim will be policed by
+  it.
+
+An update re-run keeps an existing config's models — and refuses a
+kept block whose models name no container (#147). Add the container
+and the directory to every model first, then update.
 
 ### Which container is mine
 

@@ -338,6 +338,9 @@ func TestInstallerRefusesBadModelFacts(t *testing.T) {
 		"leading-zero context": {"--context", "08192"},
 		"non-numeric context":  {"--context", "32k"},
 		"multi-word quant":     {"--quant", "q4 k_m"},
+		"relative path":        {"--path", "srv/models/m"},
+		"non-ascii path":       {"--path", "/srv/mod\u00e8ls"},
+		"control-char path":    {"--path", "/srv/mod\u0001els"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := stageSet(t, nil)

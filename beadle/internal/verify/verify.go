@@ -409,9 +409,10 @@ func (s *Store) check(
 // source: the claim is policed where it is made, not at some later
 // hop.
 //
-// Only a word the config states is checked. An absent quant or a
-// zero context claims nothing of its own; the entry's word then
-// governs alone, as it always has.
+// Only a word both sides state is compared. The config's word
+// claims a fact and the entry's blesses one; an absent quant or a
+// zero context on either side names no contradiction, and the
+// entry's word then governs alone, as it always has.
 //
 // Context is checked at every rung, and the match is exact. The
 // bytes pin the weights, not the window the engine serves them
@@ -425,10 +426,13 @@ func (s *Store) check(
 // exception.
 //
 // Quant is checked at the declared rung only. At the hash rung the
-// bytes arbitrate: a different quant is a different artifact whose
-// hashes refuse (#89), and a stale entry word must not un-serve
+// bytes arbitrate: within one format, a different quant is a
+// different artifact whose hashes refuse (#89). An entry may carry
+// several sets — a gguf and a safetensors for the same id — and its
+// single quant word cannot describe every one, so the word is not
+// what the byte rung rests on; a stale entry word must not un-serve
 // weights that verify — the hash rung overrides the word check, and
-// a stale word is the founder's to correct.
+// the entry is the founder's to correct.
 func checkWords(loc ModelLoc, entry protocol.ModelEntry) error {
 	if loc.Context > 0 && entry.Context > 0 &&
 		loc.Context != entry.Context {

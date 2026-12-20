@@ -318,7 +318,7 @@ in
             '';
           };
           context = lib.mkOption {
-            type = lib.types.nullOr lib.types.int;
+            type = lib.types.nullOr lib.types.ints.positive;
             default = null;
             description = ''
               The context window the member claims this id serves

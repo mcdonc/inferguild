@@ -198,9 +198,11 @@ func (f engineFile) urlMode() bool {
 // proxies); an entry floored at hash-verified (#118) refuses them
 // there. A container without a path has nothing to hash — refused; a
 // path without a container names weights nothing reads — refused
-// with the same rule; and a format the catalog does not bless is a
+// with the same rule; a format the catalog does not bless is a
 // typo the catalog would refuse later, so it is refused here where
-// the operator's eye still is.
+// the operator's eye still is; and a negative context is a token
+// count that cannot exist — zero claims nothing, a stated one is
+// positive.
 func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 	if m.Container == "" {
 		return fmt.Errorf(
@@ -220,6 +222,16 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 			path,
 			m.ID,
 			m.Container,
+		)
+	}
+	if m.Context < 0 {
+		return fmt.Errorf(
+			"engine config %s: model %q names a negative context %d — the window "+
+				"is a token count: zero claims nothing and the entry's governs, "+
+				"a stated one is positive",
+			path,
+			m.ID,
+			m.Context,
 		)
 	}
 	switch m.Container {

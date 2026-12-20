@@ -336,6 +336,9 @@ func TestLoadEngineConfig(t *testing.T) {
 			`"models":[{"id":"m","container":"safetensors"}]}`,
 		"unknown container": `{"identity":"x","url":"http://x",` +
 			`"models":[{"id":"m","path":"/w","container":"onnx"}]}`,
+		"negative context": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","container":"gguf","path":"/w",` +
+			`"context":-1}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(dir, "bad.json")
