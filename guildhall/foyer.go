@@ -59,6 +59,9 @@ func mountFoyerSurface(
 	// a sniff of the request path, so a link base whose path
 	// contains "/link/" or "/invite/" still yields right paths.
 	f.Prefix = prefix
+	// One mount per surface: the stamp above retargets every page's
+	// href and action, so mounting the same surface twice under two
+	// prefixes would leave the first mount pointing at the last.
 	mux.Handle("GET /{$}", f.FrontHandler())
 	mux.Handle("GET /link/{code}", f.LinkPageHandler())
 	mux.Handle("POST /link/{code}/approve", f.ApproveHandler())

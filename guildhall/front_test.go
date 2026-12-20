@@ -173,8 +173,8 @@ func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
 	}
 
 	// The pages' stylesheet (#142) mounts at the root and under
-	// the prefix, the same two ways the pages do — text/css, ETag
-	// revalidation, the bytes the binary was built with.
+	// the prefix, the same two ways the pages do. (The ETag/304
+	// behavior itself is pinned in internal/web's own tests.)
 	for _, path := range []string{"/style.css", "/guildhall/style.css"} {
 		resp, _ = frontGet(t, srv, path)
 		if resp.StatusCode != http.StatusOK ||
