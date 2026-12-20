@@ -352,12 +352,16 @@ One compatibility field, enforced at both ends:
   left with the distribution, #110: what an attached engine
   supports is the member's own fact.)
 
-The catalog has one local side-effect on the hall itself (#121).
-A hall configured with the notify flags emails the founder one
-notice per queued draft (§11's queue). A waiting blessing is
-heard, not just stored. The notice is not a protocol message: no
-frame on this wire announces it, and a hall with the flags unset
-sends nothing.
+The catalog has two local side-effects on the hall itself. The
+first is the founder's doorbell (#121): a hall configured with
+the notify flags emails the founder one notice per queued draft
+(§11's queue). The second is the member's verdict mail (#126).
+The same flags carry the approve and deny outcomes to the
+member's address on file. Blessed means the member's node starts
+serving on its own. Denied means the mail carries the founder's
+reason and the three doors. Neither is a protocol message: no
+frame on this wire announces either, and a hall with the flags
+unset sends nothing.
 
 ## 5. Jobs
 
@@ -823,10 +827,11 @@ version. The hall already holds `-catalog-key`: the existing watch
 re-signs and republishes catalog.update (§4), and the proposing
 daemon re-hashes its weights against the now-signed entry and
 starts serving. No founder-machine step, and no restart on the
-node. A deny records itself in the ledger with its reason and
-notifies the member (#126); the node's model stays unrouted, and
-the member sees the honest state in `guild status` — the model is
-simply not in the offer.
+node. Both outcomes mail the member (§4's verdict mail, #126):
+the approval at the blessed id, tier, and price, the deny with
+its reason. A deny's node model stays unrouted, and the member
+sees the honest state in `guild status` — the model is simply
+not in the offer.
 
 ### The tripwire (#123)
 

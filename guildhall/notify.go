@@ -5,7 +5,8 @@
 // doorbell costs a delayed blessing, not a lost one. The transport
 // is the hall's mail (internal/mail, #117's invites ride it too);
 // the three flags below are shared hall config, not this feature's
-// alone (#122 and #126 follow; #127's invite delivery is live).
+// alone (#122's absence doorbell and #126's verdict mail ride it;
+// #127's invite delivery is live).
 package main
 
 import (
@@ -83,7 +84,8 @@ func addNotifyFlags() *notifyCfg {
 	flag.StringVar(
 		&c.email, "notify-email", "",
 		"the founder's inbox (#121): every queued catalog proposal "+
-			"emails it one notice (empty: the doorbell is off — the "+
+			"emails it one notice, and the member verdict mail (#126) "+
+			"rides the same switch (empty: hall mail is off — the "+
 			"queue, the CLI, and the ledger stay the source of truth)",
 	)
 	flag.StringVar(
@@ -195,10 +197,29 @@ func blessingMail(
 	return subject, b.String()
 }
 
-// notifyNote is the boot line's founder-mail segment (#121): the
-// inbox and the relay actually in force. Two silences: a disabled
-// doorbell claims no line, and neither does a doorbell with no
-// queue behind it — "listening" is a fact, not a hope. The
+// warnDoorbellWithoutQueue says the one line a configured doorbell
+// with no queue behind it needs heard (#121, #126): both mails are
+// wired to the proposal intake, and a hall with no ledger or no
+// catalog mounts none — the inbox would hear nothing, silently.
+func warnDoorbellWithoutQueue(
+	fm *founderMail,
+	pq *proposalQueue,
+	log *slog.Logger,
+) {
+	if fm == nil || pq != nil {
+		return
+	}
+	log.Warn(
+		"founder mail is on but no proposal queue is mounted — " +
+			"blessing notices and verdict mail need -ledger and -catalog; " +
+			"nothing will send",
+	)
+}
+
+// notifyNote is the boot line's founder-mail segment (#121, #126):
+// the inbox and the relay actually in force. Two silences: a
+// disabled doorbell claims no line, and neither does a doorbell
+// with no queue behind it — "listening" is a fact, not a hope. The
 // queueless shape gets its own boot warning (runServer's), naming
 // the flags the queue needs.
 func notifyNote(c notifyCfg, smtpAddr string, mounted bool) string {
@@ -206,5 +227,5 @@ func notifyNote(c notifyCfg, smtpAddr string, mounted bool) string {
 		return ""
 	}
 	return "; founder mail: blessing notices to " + c.email +
-		" via " + relayOf(smtpAddr)
+		", verdict mail to members via " + relayOf(smtpAddr)
 }
