@@ -31,7 +31,6 @@ let
           releaseDir = "/srv/inferguild-release";
           linkBase = "https://guild.example.com";
           founder = "founder";
-          operatorGroup = "guildhall-ops";
           operatorUsers = [ "chrism" ];
           assuranceFloor = "hash-verified";
           smtpAddress = "127.0.0.1:25";
@@ -149,11 +148,6 @@ let
   badNotify = badAssertionsOf { services.guildhall.notifyFrom = "hall@g.example"; };
   badSmtpFrom = badAssertionsOf { services.guildhall.smtpFrom = "hall@g.example"; };
 
-  # The operator group (#174): the deployed shape declares it; these
-  # evals pin the pairing and the name rule.
-  badOpsUsers = badAssertionsOf { services.guildhall.operatorUsers = [ "chrism" ]; };
-  badOpsName = badAssertionsOf { services.guildhall.operatorGroup = "-ops"; };
-
   # The prestart script's body: the unit embeds the script's store
   # path (+prefix); reading the script forces it (a two-line drv).
   prestartPath = lib.removePrefix "+" (lib.head svc.serviceConfig.ExecStartPre);
@@ -204,7 +198,7 @@ assert svc.serviceConfig.ProtectSystem == "strict";
 assert svc.serviceConfig.CapabilityBoundingSet == [ "" ];
 assert !(svc.serviceConfig ? ReadWritePaths);
 assert svc.serviceConfig.StateDirectory == [ "guildhall" ];
-assert svc.serviceConfig.StateDirectoryMode == "0750";
+assert svc.serviceConfig.StateDirectoryMode == "2770"; # operatorUsers set (#174)
 assert svc.serviceConfig.Restart == "on-failure";
 assert svc.serviceConfig.UMask == "0077";
 assert svc.serviceConfig.RestrictAddressFamilies == [
@@ -297,22 +291,20 @@ assert lib.length badSmtpFrom == 1;
 assert lib.hasInfix "smtpFrom requires smtpAddress" (lib.head badSmtpFrom).message;
 assert lib.length (badAssertionsOf { services.guildhall.smtpAddress = "127.0.0.1:25"; services.guildhall.smtpFrom = "hall@g.example"; }) == 0;
 
-# The operator group (#174): the group exists with the operator as
-# member, the prestart renders the shared-dir normalization, and
-# the pairing/name guards fire on exactly their own bad shapes.
-assert cfg.users.groups ? "guildhall-ops";
-assert cfg.users.groups."guildhall-ops".members == [ "chrism" ];
-assert lib.hasInfix "chgrp guildhall-ops" prestart;
-assert lib.hasInfix "chmod 2770" prestart;
+# The operator accounts (#174): they join the service group, the
+# state dir renders 2770 for the deployed shape (and 0750 without
+# them — the systemd fixup re-applies this mode after every exec
+# step, so the prestart can never carry the operator access), and
+# the prestart normalizes stores and locks but never the dir.
+assert cfg.users.groups.guildhall.members == [ "chrism" ];
+assert svc.serviceConfig.StateDirectoryMode == "2770";
 assert lib.hasInfix "chmod 0660" prestart;
 assert lib.hasInfix "chmod 0666" prestart;
-assert lib.length badOpsUsers == 1;
-assert lib.hasInfix "operatorUsers requires operatorGroup" (lib.head badOpsUsers).message;
-assert lib.length badOpsName == 1;
-assert lib.hasInfix "must be a valid group name" (lib.head badOpsName).message;
-assert !lib.hasInfix "chmod 2770" opsOffPrestart;
-assert !lib.hasInfix "chgrp" opsOffPrestart;
-assert !(evalMin.config.users.groups ? "guildhall-ops");
+assert !lib.hasInfix "chgrp" prestart;
+assert !lib.hasInfix "chmod 2770" prestart;
+assert !lib.hasInfix "chmod 0660" opsOffPrestart;
+assert evalMin.config.systemd.services.guildhall.serviceConfig.StateDirectoryMode == "0750";
+assert evalMin.config.users.groups.guildhall.members == [ ];
 
 # The rendered unit file: the store seeding runs as root (exactly one
 # "+" prefix — NixOS's preStart attr renders WITHOUT one, so the
@@ -326,7 +318,7 @@ assert lib.hasInfix "ExecStartPre=+" unitText;
 assert !lib.hasInfix "ExecStartPre=++" unitText;
 assert lib.hasInfix "guildhall-prestart" unitText;
 assert lib.hasInfix "StateDirectory=guildhall" unitText;
-assert lib.hasInfix "StateDirectoryMode=0750" unitText;
+assert lib.hasInfix "StateDirectoryMode=2770" unitText; # operatorUsers set (#174)
 assert !lib.hasInfix "ReadWritePaths" unitText;
 assert lib.length execLines == 1;
 assert lib.hasSuffix "/bin/guildhall \\" execLine;

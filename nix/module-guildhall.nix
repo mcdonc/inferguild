@@ -266,33 +266,22 @@ in
       '';
     };
 
-    operatorGroup = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      description = ''
-        The operator group (#174): a group the module creates whose
-        members mint and revoke keys and tokens against the default
-        stores without sudo. When set, the state dir becomes 2770
-        with this group (the setgid bit mints shared files into the
-        shared group), the default stores inside become 0660, and
-        the lock siblings become 0666. The CLI preserves a store's
-        mode across its atomic rewrites, so the daemon and the
-        operators share the stores. Null: today's behavior.
-        Two boundaries to know: membership carries raw write on the
-        whole state dir (a member can delete the ledger), and the
-        ledger-backed verbs (member list, member elevate) still
-        need root — the ledger is never group-normalized.
-      '';
-    };
-
     operatorUsers = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = ''
-        Accounts put into operatorGroup. Group members can mint and
-        revoke credentials for any member, and hold raw write on the
-        state dir (the ledger included) — founder-adjacent power;
-        grant it to admins only. Requires operatorGroup.
+        Accounts allowed to run the guildhall CLI against the state
+        dir without sudo (#174): they join the service group, the
+        state dir becomes 2770 for it, and the default stores inside
+        become 0660 with their lock siblings 0666. The CLI preserves
+        a store's mode across its atomic rewrites, so the daemon and
+        the operators share the stores. Empty: today's behavior.
+        Two boundaries to know: membership carries raw write on the
+        whole state dir (a member can delete the ledger), and the
+        ledger-backed verbs (member list, member elevate) still
+        need root — the ledger is never group-normalized.
+        Founder-adjacent power: members mint and revoke credentials
+        for any member. Grant to admins only.
       '';
     };
 
@@ -539,14 +528,6 @@ in
         message = "services.guildhall: smtpFrom requires smtpAddress — invite mail names a sender but no relay; set smtpAddress or drop smtpFrom.";
       }
       {
-        assertion = cfg.operatorUsers != [ ] -> cfg.operatorGroup != null;
-        message = "services.guildhall: operatorUsers requires operatorGroup — name the group the accounts join.";
-      }
-      {
-        assertion = cfg.operatorGroup != null -> builtins.match "[a-zA-Z][a-zA-Z0-9._-]*" cfg.operatorGroup != null;
-        message = "services.guildhall: operatorGroup must be a valid group name (letters, digits, '.', '_', '-'; a letter first).";
-      }
-      {
         assertion = lib.hasPrefix (toString cfg.dataDir + "/") (toString cfg.tokensFile) && !lib.hasInfix "/.." (toString cfg.tokensFile);
         message = ''
           services.guildhall: tokensFile must live inside dataDir (${toString cfg.dataDir}) — it is state, not a provisioned secret: link.granted mints into it at runtime, and ProtectSystem=strict leaves everything outside the state dir read-only.
@@ -621,21 +602,15 @@ in
       uid = 982;
       description = "inferguild guildhall service user";
     };
-    users.groups = lib.mkMerge [
-      {
-        ${cfg.group} = {
-          gid = 982;
-        };
-      }
-      # The operator group (#174): created here, with the operator
-      # accounts as members. members adds the accounts to the group
-      # without owning their user definitions.
-      (lib.mkIf (cfg.operatorGroup != null) {
-        ${cfg.operatorGroup} = {
-          members = cfg.operatorUsers;
-        };
-      })
-    ];
+    users.groups = {
+      ${cfg.group} = {
+        gid = 982;
+        # The operator accounts (#174) join the service group, whose
+        # state-dir access the 2770 mode grants. members adds the
+        # accounts without owning their user definitions.
+        members = cfg.operatorUsers;
+      };
+    };
 
     networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall [ port ];
 
@@ -666,7 +641,11 @@ in
 
       serviceConfig = {
         StateDirectory = lib.unique stateDirs;
-        StateDirectoryMode = "0750";
+        # 2770 under operatorUsers (#174): systemd re-applies the
+        # StateDirectory mode after every exec step, so the operator
+        # access has to come from this option — a prestart chmod
+        # would be overwritten before the daemon runs.
+        StateDirectoryMode = if cfg.operatorUsers != [ ] then "2770" else "0750";
         ExecStartPre = [
           "+${
             pkgs.writeShellScript "guildhall-prestart" ''
@@ -685,18 +664,14 @@ in
               ${lib.optionalString tokensSeeded "seed ${lib.escapeShellArg tokensDefault}"}
               ${lib.optionalString ((cfg.memberKeysFile != null || cfg.auth) && memberKeysSeeded) "seed ${lib.escapeShellArg memberKeysDefault}"}
               ${lib.optionalString ((cfg.apiTokensFile != null || cfg.auth) && apiTokensSeeded) "seed ${lib.escapeShellArg apiTokensDefault}"}
-              ${lib.optionalString (cfg.operatorGroup != null) ''
-                # The operator group (#174): the state dir carries the
-                # setgid bit so a store or lock minted by either side
-                # inherits the shared group, the stores are group
-                # writable, and the lock siblings are openable by
-                # both sides. The CLI preserves a store's mode across
-                # its atomic rewrites, so this normalization holds
-                # between boots.
-                chgrp ${lib.escapeShellArg cfg.operatorGroup} ${lib.escapeShellArg (toString cfg.dataDir)}
-                chmod 2770 ${lib.escapeShellArg (toString cfg.dataDir)}
+              ${lib.optionalString (cfg.operatorUsers != [ ]) ''
+                # The operator accounts (#174): the stores are group
+                # writable and the lock siblings openable by both
+                # sides — the daemon's and the operators'. The CLI
+                # preserves a store's mode across its atomic
+                # rewrites, so this normalization holds between
+                # boots.
                 ops() {
-                  chgrp ${lib.escapeShellArg cfg.operatorGroup} "$1"
                   chmod 0660 "$1"
                 }
                 ${lib.optionalString tokensSeeded "ops ${lib.escapeShellArg tokensDefault}"}
@@ -704,7 +679,6 @@ in
                 ${lib.optionalString ((cfg.apiTokensFile != null || cfg.auth) && apiTokensSeeded) "ops ${lib.escapeShellArg apiTokensDefault}"}
                 for l in ${lib.escapeShellArg (toString cfg.dataDir)}/*.lock; do
                   [ -e "$l" ] || continue
-                  chgrp ${lib.escapeShellArg cfg.operatorGroup} "$l"
                   chmod 0666 "$l"
                 done''
               }
