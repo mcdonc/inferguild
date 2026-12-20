@@ -28,13 +28,15 @@ func foyerSurfaceOf(
 	cat *catalog.Service,
 	base, name string,
 	rel *release.Channel,
+	inviteLookup func(string) (foyer.InviteView, error),
 ) *foyer.Surface {
 	return &foyer.Surface{
-		Hub:       h,
-		Catalog:   cat,
-		Origin:    base,
-		Name:      name,
-		Installer: rel != nil,
+		Hub:          h,
+		Catalog:      cat,
+		Origin:       base,
+		Name:         name,
+		Installer:    rel != nil,
+		InviteLookup: inviteLookup,
 	}
 }
 
@@ -54,6 +56,13 @@ func mountFoyerSurface(
 	mux.Handle("GET /{$}", f.FrontHandler())
 	mux.Handle("GET /link/{code}", f.LinkPageHandler())
 	mux.Handle("POST /link/{code}/approve", f.ApproveHandler())
+	// The invite confirm page (#117) mounts when the hall can
+	// resolve codes — the ledger is open. The mint's mail links
+	// here, so the page follows the same root-and-prefix rule as
+	// the link page.
+	if f.InviteLookup != nil {
+		mux.Handle("GET /invite/{code}", f.InvitePageHandler())
+	}
 	if prefix == "" {
 		return
 	}
@@ -61,6 +70,10 @@ func mountFoyerSurface(
 	mux.Handle("GET "+prefix+"/link/{code}", f.LinkPageHandler())
 	mux.Handle("POST "+prefix+"/link/{code}/approve",
 		f.ApproveHandler())
+	if f.InviteLookup != nil {
+		mux.Handle("GET "+prefix+"/invite/{code}",
+			f.InvitePageHandler())
+	}
 }
 
 // mountPrefixShape is what may be built into a ServeMux pattern:
@@ -110,7 +123,7 @@ func linkMountPrefix(base string, log *slog.Logger) string {
 func foyerNote(prefix string, keys, rel bool) string {
 	if prefix == "" {
 		return "; front door at GET / and link confirm at GET " +
-			"/link/<code> (public)"
+			"/link/<code>, invite confirm at GET /invite/<code> (public)"
 	}
 	forward := "/node, /v1"
 	if keys {
@@ -120,6 +133,7 @@ func foyerNote(prefix string, keys, rel bool) string {
 		forward += ", /beadle.sh, /release"
 	}
 	return "; front door at GET " + prefix + "/ and link confirm at " +
-		"GET " + prefix + "/link/<code> (public, root too; the proxy " +
+		"GET " + prefix + "/link/<code>, invite confirm at " +
+		"GET " + prefix + "/invite/<code> (public, root too; the proxy " +
 		"must also forward " + forward + ")"
 }

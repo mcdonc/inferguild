@@ -119,3 +119,22 @@ func startChallenges(s *challenge.Scheduler) context.CancelFunc {
 	}
 	return cancel
 }
+
+// openCuratedStores opens the two founder-curated files the boot
+// needs — the catalog (#42) and the challenge probe store (#90) —
+// both validated and signed before anything trusts them. The file
+// watches start later, after the listener is up.
+func openCuratedStores(
+	cfg serverCfg,
+	log *slog.Logger,
+) (*catalog.Service, *challenge.Store, error) {
+	cat, err := openCatalog(cfg, log)
+	if err != nil {
+		return nil, nil, err
+	}
+	chal, err := openChallenges(cfg, log)
+	if err != nil {
+		return nil, nil, err
+	}
+	return cat, chal, nil
+}

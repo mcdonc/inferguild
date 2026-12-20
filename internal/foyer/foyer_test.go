@@ -369,7 +369,8 @@ func TestFrontDoorDegradesHonestly(t *testing.T) {
 
 	_, body := get(t, srv.URL+"/")
 	for _, want := range []string{
-		"ask the founder for a key",
+		"Membership is by invite",
+		"answer for who you bring",
 		"Ask the founder for the install command",
 		"serves nothing right now",
 	} {

@@ -1,0 +1,778 @@
+package main
+
+// The invitation surface (#117): the routes the members' CLI
+// drives, wired from the flags and the pieces runServer already
+// holds. The ledger owns the attestation rows and their guarded
+// lifecycle; internal/invite owns the rulebook; this file is the
+// seam — auth, the standing and tenure facts from the ledger, the
+// mint, and the mail. Grants are self-executing: no founder gate,
+// but every grant lands as an attestation the founder reads at GET
+// /invitations.
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/account"
+	"github.com/mcdonc/inferguild/internal/foyer"
+	"github.com/mcdonc/inferguild/internal/invite"
+	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/mail"
+	"github.com/mcdonc/inferguild/internal/memberkey"
+)
+
+// inviteCfg is the resolved invitation flags — the four limits,
+// the founder's name, and the mail relay. main validates the flag
+// values; runServer wires the surface from them.
+type inviteCfg struct {
+	sponsorPct   float64
+	cosignerPct  float64
+	sponsorWait  time.Duration
+	cosignerWait time.Duration
+	founder      string
+	smtpAddr     string
+	smtpFrom     string
+}
+
+// validate refuses the limits no guild can mean and a relay named
+// without its sender. The rulebook owns the limits' arithmetic;
+// the flags must only be in its vocabulary.
+func (c *inviteCfg) validate() error {
+	l := invite.Limits{
+		SponsorPct:      c.sponsorPct,
+		CosignerPct:     c.cosignerPct,
+		SponsorMaxWait:  c.sponsorWait,
+		CosignerMaxWait: c.cosignerWait,
+	}
+	if err := l.Validate(); err != nil {
+		return err
+	}
+	if c.smtpAddr != "" && c.smtpFrom == "" {
+		return fmt.Errorf(
+			"-smtp-addr is set but -smtp-from is empty — the invite mail " +
+				"needs the address it is sent from",
+		)
+	}
+	return nil
+}
+
+// limits is the rulebook's view of the flags.
+func (c *inviteCfg) limits() invite.Limits {
+	return invite.Limits{
+		SponsorPct:      c.sponsorPct,
+		CosignerPct:     c.cosignerPct,
+		SponsorMaxWait:  c.sponsorWait,
+		CosignerMaxWait: c.cosignerWait,
+	}
+}
+
+// senderOf builds the mint's transport: an SMTP sender when the
+// flags name a relay, nil when not — a hall with no relay degrades
+// to hand-delivery by design, and the mint logs the fact instead of
+// pretending a mail went out.
+func senderOf(c *inviteCfg) mail.Sender {
+	if c.smtpAddr == "" {
+		return nil
+	}
+	return &mail.SMTP{Addr: c.smtpAddr, From: c.smtpFrom}
+}
+
+// addInviteFlags declares #117's flags on the process flag set and
+// returns the resolved values: the four limits, the founder's
+// name, and the mail relay. Defaults are the issue's sane ones —
+// 10% and 50% of guild lifetime, capped at 90d and 180d.
+func addInviteFlags() *inviteCfg {
+	c := &inviteCfg{}
+	flag.Float64Var(
+		&c.sponsorPct, "invite-since", 10,
+		"percent of guild lifetime a member needs to draft an invitation "+
+			"(#117; the percentage governs a young guild)",
+	)
+	flag.Float64Var(
+		&c.cosignerPct, "cosign-since", 50,
+		"percent of guild lifetime a member needs to cosign one (#117)",
+	)
+	flag.DurationVar(
+		&c.sponsorWait, "invite-max-wait", 90*24*time.Hour,
+		"high-water cap on the sponsor's tenure requirement (#117; the cap "+
+			"governs an old guild — no member ever waits longer; 0 disables)",
+	)
+	flag.DurationVar(
+		&c.cosignerWait, "cosign-max-wait", 180*24*time.Hour,
+		"high-water cap on the cosigner's tenure requirement (#117; "+
+			"0 disables the cap)",
+	)
+	flag.StringVar(
+		&c.founder, "founder", "",
+		"the member name acting with the founder's prerogative (#117): their "+
+			"drafts self-execute, their invitations need no cosign, and "+
+			"invite list reads the whole attestation chain",
+	)
+	flag.StringVar(
+		&c.smtpAddr, "smtp-addr", "",
+		"host:port of the SMTP relay the invite mail sends through (empty: "+
+			"mail off — mints still work, the code waits for hand-delivery; "+
+			"the transport #121's founder mail rides too)",
+	)
+	flag.StringVar(
+		&c.smtpFrom, "smtp-from", "",
+		"the address the invite mail is sent from (required with "+
+			"-smtp-addr)",
+	)
+	return c
+}
+
+// memberFacts is the handlers' shared fact read: the member must
+// exist in the ledger (EnsureMember first — a ghost is a 500, not
+// a zero-tenure pass), then the rulebook's facts about them.
+func (s *inviteSurface) memberFacts(
+	w http.ResponseWriter,
+	name string,
+) (invite.Member, bool) {
+	if err := s.led.EnsureMember(name); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return invite.Member{}, false
+	}
+	facts, err := s.factsOf(name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return invite.Member{}, false
+	}
+	return facts, true
+}
+
+// ruleFrame is the handlers' shared frame read: the ledger's
+// genesis is the tenure origin, and a store without one is a 500.
+func (s *inviteSurface) ruleFrame(w http.ResponseWriter) (invite.Guild, bool) {
+	frame, err := s.frame()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return invite.Guild{}, false
+	}
+	return frame, true
+}
+
+// inviteWiringOf builds the invitation surface (#117) from the
+// boot state: mounted when a ledger and a key store are both open
+// — the rows ride the ledger, auth rides the member keys — nil
+// when either is missing (the shapes that mint no invitations).
+func inviteWiringOf(
+	cfg serverCfg,
+	keys *memberkey.File,
+	led *ledger.Store,
+	base string,
+	log *slog.Logger,
+) *inviteSurface {
+	if led == nil || keys == nil {
+		return nil
+	}
+	return &inviteSurface{
+		keys: keys, led: led, base: base, guild: cfg.guildName,
+		limits: cfg.inv.limits(), founder: cfg.inv.founder,
+		sender: senderOf(&cfg.inv), log: log,
+		floorDefault: cfg.floor,
+	}
+}
+
+// inviteLookupOf is the confirm page's seam (#117): a minted,
+// unspent, unexpired code resolves to its attestation; everything
+// else is the one unknown answer, and a dead expiry is the honest
+// expired one. led nil (no ledger) yields nil — the route is not
+// mounted at all.
+func inviteLookupOf(
+	led *ledger.Store,
+	guildName string,
+) func(string) (foyer.InviteView, error) {
+	if led == nil {
+		return nil
+	}
+	return func(code string) (foyer.InviteView, error) {
+		inv, err := led.InvitationByCode(code)
+		if err != nil {
+			return foyer.InviteView{}, err
+		}
+		if inv == nil || inv.Status != ledger.StatusMinted ||
+			inv.GrantedAt != "" {
+			return foyer.InviteView{}, foyer.ErrInviteUnknown
+		}
+		expires, perr := time.Parse(time.RFC3339Nano, inv.Expires)
+		if perr != nil {
+			return foyer.InviteView{}, foyer.ErrInviteUnknown
+		}
+		if !time.Now().Before(expires) {
+			return foyer.InviteView{}, foyer.ErrInviteExpired
+		}
+		return foyer.InviteView{
+			Invitee: inv.Invitee, Email: inv.Email,
+			Sponsor: inv.Sponsor, Cosigner: inv.Cosigner,
+			Reason:  inv.Reason,
+			Expires: expires.UTC().Format("2 January 2006"),
+		}, nil
+	}
+}
+
+// inviteNote is the boot line's invitation segment (#117): the
+// limits in force, the founder, and the mail posture — reported at
+// boot, as the issue asks, so the operator reads the guild's
+// vetting rule without opening the ledger.
+func inviteNote(c inviteCfg, mounted bool) string {
+	if !mounted {
+		return ""
+	}
+	mailWord := "off (hand-delivery)"
+	if c.smtpAddr != "" {
+		mailWord = "via " + c.smtpAddr
+	}
+	founder := c.founder
+	if founder == "" {
+		founder = "none set"
+	}
+	return "; invitations: sponsor " + strconv.FormatFloat(
+		c.sponsorPct, 'g', -1, 64,
+	) + "% or " + humanWait(c.sponsorWait) + ", cosign " +
+		strconv.FormatFloat(c.cosignerPct, 'g', -1, 64) + "% or " +
+		humanWait(c.cosignerWait) + ", founder " + founder +
+		", mail " + mailWord
+}
+
+// humanWait renders a cap for the boot line: whole days when the
+// span is days, Go's shape otherwise.
+func humanWait(d time.Duration) string {
+	if d > 0 && d%(24*time.Hour) == 0 {
+		return strconv.Itoa(int(d/(24*time.Hour))) + "d"
+	}
+	return d.String()
+}
+
+// inviteSurface is the invitation API's dependencies, wired once at
+// boot. The surface mounts when a ledger and a key store are both
+// open: auth rides the member keys, the rows ride the ledger, and
+// either missing means the guild mints no invitations.
+type inviteSurface struct {
+	keys    *memberkey.File
+	led     *ledger.Store
+	base    string // the hall's advertised origin (the link base)
+	guild   string
+	limits  invite.Limits
+	founder string
+	sender  mail.Sender // nil = mail off, hand-delivery
+	log     *slog.Logger
+	// floorDefault is the assembly's floor for members without a
+	// floors row — the number standing is judged against.
+	floorDefault int64
+}
+
+// frame builds the rulebook's fixed frame for one decision: the
+// founder, the ledger's genesis (the tenure origin), now, and the
+// limits.
+func (s *inviteSurface) frame() (invite.Guild, error) {
+	g, err := s.led.Genesis()
+	if err != nil {
+		return invite.Guild{}, err
+	}
+	return invite.Guild{
+		Founder: s.founder,
+		Genesis: g,
+		Now:     time.Now(),
+		Limits:  s.limits,
+	}, nil
+}
+
+// factsOf reads one member's rulebook facts from the ledger: the
+// join time, the elevation mark, and standing — balance not past
+// the floor in force (the member's row, else the guildhall
+// default), the same resolution the relay's floor gate applies.
+func (s *inviteSurface) factsOf(name string) (invite.Member, error) {
+	m := invite.Member{Name: name, GoodStanding: true}
+	joined, elevated, ok, err := s.led.MemberFacts(name)
+	if err != nil {
+		return m, err
+	}
+	if !ok {
+		// A member with no ledger row yet — EnsureMember first is
+		// the caller's job; a ghost is a refusal, not a zero-tenure
+		// pass.
+		return m, fmt.Errorf("invite: %s is not a member of the ledger", name)
+	}
+	m.Joined, m.Elevated = joined, elevated
+	bal, err := s.led.Balance(name)
+	if err != nil {
+		return m, err
+	}
+	floor := s.floorDefault
+	if f, ok, err := s.led.Floor(name); err != nil {
+		return m, err
+	} else if ok {
+		floor = f
+	}
+	m.GoodStanding = bal >= floor
+	return m, nil
+}
+
+// mountInvitationRoutes registers the members' invitation API on
+// the guildhall's mux. Called only when a ledger and a key store
+// are both open — the auth and the rows must both exist.
+func mountInvitationRoutes(mux *http.ServeMux, s *inviteSurface) {
+	mux.Handle("POST /invitations", s.auth(s.draftHandler))
+	mux.Handle("POST /invitations/{id}/cosign", s.auth(s.cosignHandler))
+	mux.Handle("GET /invitations", s.auth(s.listHandler))
+	mux.Handle("GET /invitations/{id}", s.auth(s.getHandler))
+}
+
+// auth is the member-key gate, byte-identical in shape to the
+// account page's (#53): one Bearer header, one fixed 401, no
+// oracle.
+func (s *inviteSurface) auth(
+	next func(http.ResponseWriter, *http.Request, string),
+) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		tok, ok := memberkey.Bearer(req)
+		if !ok {
+			s.unauthorized(w)
+			return
+		}
+		member, ok := s.keys.Lookup(tok)
+		if !ok {
+			s.unauthorized(w)
+			return
+		}
+		next(w, req, member)
+	})
+}
+
+func (s *inviteSurface) unauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
+	http.Error(w, "invalid or missing member key", http.StatusUnauthorized)
+}
+
+// draftBody is the draft's JSON shape: the invitee identity and the
+// reason the invitee and the founder will both read.
+type draftBody struct {
+	Invitee string `json:"invitee"`
+	Email   string `json:"email"`
+	Reason  string `json:"reason"`
+}
+
+// draftHandler serves POST /invitations. A member in standing with
+// the tenure writes the attestation; the founder's draft
+// self-executes — the code mints at once and the mail goes out.
+// Everyone else's draft sits at drafted until a distinct member
+// cosigns.
+func (s *inviteSurface) draftHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var body draftBody
+	if err := json.NewDecoder(io.LimitReader(req.Body, 1<<16)).
+		Decode(&body); err != nil {
+		http.Error(w, "the draft is one JSON object: invitee, email, "+
+			"reason", http.StatusBadRequest)
+		return
+	}
+	body.Invitee = strings.TrimSpace(body.Invitee)
+	body.Email = strings.TrimSpace(body.Email)
+	body.Reason = strings.TrimSpace(body.Reason)
+	if body.Invitee == "" || body.Email == "" || body.Reason == "" {
+		http.Error(w, "a draft needs invitee, email, and reason",
+			http.StatusBadRequest)
+		return
+	}
+	if !strings.Contains(body.Email, "@") {
+		http.Error(w, "the draft's email is not an address",
+			http.StatusBadRequest)
+		return
+	}
+	if err := s.led.EnsureMember(member); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	frame, err := s.frame()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	facts, err := s.factsOf(member)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := invite.MayDraft(frame, facts); err != nil {
+		// 403 with the rulebook's sentence: the refusal is the
+		// account badge's reason, word for word.
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	if invite.SelfExecutes(s.founder, member) {
+		code, err := invite.NewCode()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		inv, err := s.led.SelfExecuteInvitation(
+			body.Invitee, body.Email, body.Reason, s.founder, code,
+			time.Now().Add(invite.CodeTTL),
+		)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		s.deliver(inv)
+		s.serveAttestation(w, http.StatusCreated, inv)
+		return
+	}
+	inv, err := s.led.DraftInvitation(
+		body.Invitee, body.Email, body.Reason, member,
+	)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s.serveAttestation(w, http.StatusCreated, inv)
+}
+
+// cosignHandler serves POST /invitations/{id}/cosign: the second
+// signature, then the mint. The gates run in the rulebook's order —
+// the invitation must be a draft, the cosigner must not be the
+// sponsor, the cosigner must hold tenure and standing — and only
+// then does the code exist and the mail go out.
+func (s *inviteSurface) cosignHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	id, ok := invitationID(w, req)
+	if !ok {
+		return
+	}
+	signed, ok := s.authorizeCosigner(w, member, id)
+	if !ok {
+		return
+	}
+	minted, ok := s.mintSigned(w, signed)
+	if !ok {
+		return
+	}
+	s.deliver(minted)
+	s.serveAttestation(w, http.StatusOK, minted)
+}
+
+// invitationID parses the path's {id}; a shapeless id is a 400.
+func invitationID(
+	w http.ResponseWriter,
+	req *http.Request,
+) (int64, bool) {
+	id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "the invitation id is a number", http.StatusBadRequest)
+		return 0, false
+	}
+	return id, true
+}
+
+// authorizeCosigner runs the cosign gate: the invitation must be
+// an open draft, the cosigner must not be the sponsor, and the
+// rulebook's answer for this member must grant. Every refusal
+// writes its own response; ok false means stop.
+func (s *inviteSurface) authorizeCosigner(
+	w http.ResponseWriter,
+	member string,
+	id int64,
+) (*ledger.Invitation, bool) {
+	inv, err := s.led.Invitation(id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return nil, false
+	}
+	if inv == nil {
+		http.Error(w, "no such invitation", http.StatusNotFound)
+		return nil, false
+	}
+	if err := invite.DistinctCosigner(inv.Sponsor, member); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return nil, false
+	}
+	facts, ok := s.memberFacts(w, member)
+	if !ok {
+		return nil, false
+	}
+	frame, ok := s.ruleFrame(w)
+	if !ok {
+		return nil, false
+	}
+	if err := invite.MayCosign(frame, facts); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return nil, false
+	}
+	signed, err := s.led.CosignInvitation(id, member)
+	if err != nil {
+		if errors.Is(err, ledger.ErrNotDraftable) {
+			http.Error(
+				w,
+				"the invitation is past the draft stage — it already has "+
+					"its two signatures",
+				http.StatusConflict,
+			)
+			return nil, false
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return nil, false
+	}
+	return signed, true
+}
+
+// mintSigned mints the freshly signed row: the code is minted, the
+// expiry stamped, and the gate in the store refuses anything but a
+// signed, code-less row.
+func (s *inviteSurface) mintSigned(
+	w http.ResponseWriter,
+	signed *ledger.Invitation,
+) (*ledger.Invitation, bool) {
+	code, err := invite.NewCode()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return nil, false
+	}
+	minted, err := s.led.MintInvitation(
+		signed.ID, code, time.Now().Add(invite.CodeTTL),
+	)
+	if err != nil {
+		if errors.Is(err, ledger.ErrNotSignable) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return nil, false
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return nil, false
+	}
+	return minted, true
+}
+
+// deliver sends the invite mail for a minted invitation. Mail off
+// is the designed degradation: the code stays minted, single-use,
+// and retrievable, and the log says the sponsor must hand it over.
+// A configured relay that fails is the loudness the issue demands —
+// an error line, and the mint stands.
+func (s *inviteSurface) deliver(inv *ledger.Invitation) {
+	if inv.Status != ledger.StatusMinted {
+		return
+	}
+	if s.sender == nil {
+		s.log.Warn(
+			"invite minted but no mail relay is configured (-smtp-addr) — "+
+				"the code waits for hand-delivery at GET /invitations/"+fmt.Sprint(inv.ID),
+			"invite", inv.ID, "sponsor", inv.Sponsor,
+		)
+		return
+	}
+	subject, body := invite.Mail(
+		s.guild, inv.Invitee, inv.Sponsor, inv.Cosigner, inv.Reason,
+		s.signupURL(inv.Code),
+		expiresOf(inv),
+	)
+	if err := s.sender.Send(inv.Email, subject, body); err != nil {
+		s.log.Error(
+			"invite mail failed — the code stays minted and retrievable; "+
+				"hand-deliver it to the invitee",
+			"invite", inv.ID, "to", inv.Email, "err", err,
+		)
+		return
+	}
+	s.log.Info(
+		"invite mailed", "invite", inv.ID, "to", inv.Email,
+		"sponsor", inv.Sponsor,
+	)
+}
+
+// signupURL is the mail's link: the hall's advertised origin plus
+// the confirm page (#117) the code renders at. #120 mounts the
+// signup form on the same URL.
+func (s *inviteSurface) signupURL(code string) string {
+	return strings.TrimRight(s.base, "/") + "/invite/" + code
+}
+
+// listHandler serves GET /invitations: the founder reads the whole
+// attestation chain (the issue's visibility promise); a member
+// reads the invitations they stand behind.
+func (s *inviteSurface) listHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	var (
+		inv []ledger.Invitation
+		err error
+	)
+	if member == s.founder && s.founder != "" {
+		inv, err = s.led.Invitations()
+	} else {
+		inv, err = s.led.InvitationsFor(member)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	out := make([]attestation, 0, len(inv))
+	for i := range inv {
+		out = append(out, newAttestation(&inv[i], s))
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(out)
+}
+
+// getHandler serves GET /invitations/{id}: one attestation, visible
+// to the founder and the two members whose signatures it carries —
+// nobody else, and with no difference between unknown and
+// unseen (no oracle).
+func (s *inviteSurface) getHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "the invitation id is a number", http.StatusBadRequest)
+		return
+	}
+	inv, err := s.led.Invitation(id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if inv == nil || !s.maySee(member, inv) {
+		http.Error(w, "no such invitation", http.StatusNotFound)
+		return
+	}
+	s.serveAttestation(w, http.StatusOK, inv)
+}
+
+// maySee answers who can read one attestation: the founder, the
+// sponsor, or the cosigner.
+func (s *inviteSurface) maySee(
+	member string,
+	inv *ledger.Invitation,
+) bool {
+	if s.founder != "" && member == s.founder {
+		return true
+	}
+	return member == inv.Sponsor || member == inv.Cosigner
+}
+
+// attestation is the wire shape of one invitation row: the
+// attested fields verbatim, the code present only once minted, and
+// the signup URL beside it — the sponsor's hand-off tool.
+type attestation struct {
+	ID         int64  `json:"id"`
+	Invitee    string `json:"invitee"`
+	Email      string `json:"email"`
+	Reason     string `json:"reason"`
+	Sponsor    string `json:"sponsor"`
+	Cosigner   string `json:"cosigner,omitempty"`
+	Status     string `json:"status"`
+	Code       string `json:"code,omitempty"`
+	SignupURL  string `json:"signup_url,omitempty"`
+	Expires    string `json:"expires,omitempty"`
+	Granted    bool   `json:"granted"`
+	DraftedAt  string `json:"drafted_at"`
+	CosignedAt string `json:"cosigned_at,omitempty"`
+	MintedAt   string `json:"minted_at,omitempty"`
+}
+
+// newAttestation maps a row to its wire shape.
+func newAttestation(inv *ledger.Invitation, s *inviteSurface) attestation {
+	a := attestation{
+		ID: inv.ID, Invitee: inv.Invitee, Email: inv.Email,
+		Reason: inv.Reason, Sponsor: inv.Sponsor, Cosigner: inv.Cosigner,
+		Status: inv.Status, Code: inv.Code, Expires: inv.Expires,
+		Granted: inv.GrantedAt != "", DraftedAt: inv.DraftedAt,
+		CosignedAt: inv.CosignedAt, MintedAt: inv.MintedAt,
+	}
+	if inv.Code != "" {
+		a.SignupURL = s.signupURL(inv.Code)
+	}
+	return a
+}
+
+func (s *inviteSurface) serveAttestation(
+	w http.ResponseWriter,
+	status int,
+	inv *ledger.Invitation,
+) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(newAttestation(inv, s))
+}
+
+// expiresOf parses a minted row's expiry for the mail's human
+// date; an unparseable stamp degrades to the zero time (the mail
+// then says a raw date), never to a wrong one.
+func expiresOf(inv *ledger.Invitation) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, inv.Expires)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// badgesOf is the account page's eligibility seam: the rulebook's
+// two answers for one member, each no carrying its reason. A
+// member missing from the ledger (the ledgerless dev shapes seed
+// keys before rows) gets honest nos with that as the reason.
+func (s *inviteSurface) badgesOf(member string) account.Invites {
+	frame, err := s.frame()
+	if err != nil {
+		return refuseAll("the ledger has no genesis (" + err.Error() + ")")
+	}
+	facts, err := s.factsOf(member)
+	if err != nil {
+		return refuseAll(err.Error())
+	}
+	var b account.Invites
+	if err := invite.MayDraft(frame, facts); err != nil {
+		b.NotInvite = err.Error()
+	} else {
+		b.CanInvite = true
+	}
+	if err := invite.MayCosign(frame, facts); err != nil {
+		b.NotCosign = err.Error()
+	} else {
+		b.CanCosign = true
+	}
+	return b
+}
+
+// refuseAll is the badges' failure shape: both nos, one reason.
+func refuseAll(why string) account.Invites {
+	return account.Invites{NotInvite: why, NotCosign: why}
+}

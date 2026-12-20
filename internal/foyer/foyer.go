@@ -63,6 +63,12 @@ type Surface struct {
 	Origin    string
 	Name      string
 	Installer bool
+	// InviteLookup resolves a minted invite code to its
+	// attestation (#117) — the confirm page's seam, the ledger's
+	// word behind it. Nil means the route is not mounted: a
+	// guildhall with no ledger mints no invitations and answers no
+	// codes.
+	InviteLookup func(code string) (InviteView, error)
 }
 
 // ModelPulse is one row of the front door's live table: the
@@ -329,7 +335,10 @@ func (s *Surface) renderFront() string {
 }
 
 // renderRules writes the one-page house rules JOINING step 2
-// promises, in the short version its own text gives.
+// promises, in the short version its own text gives. The invitation
+// line is the norm the mechanism (#117) enforces: the front door
+// and the invitation flow say the same thing about bringing
+// someone in.
 func (s *Surface) renderRules(b *strings.Builder) {
 	b.WriteString("<h2>house rules</h2>\n<ol>\n")
 	b.WriteString("<li>be fair — take your turn, keep your tab " +
@@ -340,6 +349,8 @@ func (s *Surface) renderRules(b *strings.Builder) {
 	b.WriteString("<li>contribute hardware, not accounts — no " +
 		"commercial API keys or subscriptions behind the guild's " +
 		"models</li>\n")
+	b.WriteString("<li>an invitation is two members' word — you " +
+		"answer for who you bring</li>\n")
 	b.WriteString("</ol>\n")
 }
 
@@ -350,8 +361,10 @@ func (s *Surface) renderRules(b *strings.Builder) {
 // page cannot honor.
 func (s *Surface) renderPointers(b *strings.Builder) {
 	b.WriteString("<h2>what do I do</h2>\n<ul>\n")
-	b.WriteString("<li>Membership is by invite — ask the " +
-		"founder for a key.</li>\n")
+	b.WriteString("<li>Membership is by invite — a member " +
+		"invites, another vouches, and the founder can read " +
+		"every invitation in the ledger. Ask someone in for " +
+		"one.</li>\n")
 	if s.Installer {
 		b.WriteString("<li>Have a machine with a graphics card? " +
 			"Run this on it:\n<pre>curl -fsSL " +
