@@ -164,14 +164,17 @@ func onlyGet(w http.ResponseWriter, req *http.Request) bool {
 	return false
 }
 
-// pulse answers the front door's live table: one row per served
-// model, the Book of Rates' ids in curation order, each with the
+// pulse answers the front door's live table: one row per catalog
+// entry, the Book of Rates' ids in curation order, each with the
 // nodes hot and their queue depth. Nothing per-member, no prices —
-// the page is public, and the pulse is the guild advertising what
-// it serves right now. No catalog: the table is absent, the same
-// honest nothing /v1/models lists. The registry snapshot is read
-// once for the whole table — an unauthenticated page must not
-// deep-copy the registry once per model per request.
+// the page is public, and the pulse is the front door's brochure of
+// the whole Book of Rates. It is deliberately not /v1/models' shape
+// (#179): the API lists the served set, the front door shows every
+// blessed entry, unserved ones included, because a member choosing
+// what to serve must see the menu. No catalog: the table is absent.
+// The registry snapshot is read once for the whole table — an
+// unauthenticated page must not deep-copy the registry once per
+// model per request.
 func (s *Surface) pulse() []ModelPulse {
 	if s.Catalog == nil {
 		return nil
@@ -190,10 +193,12 @@ func (s *Surface) pulse() []ModelPulse {
 
 // hot counts the nodes hot for one model over one registry
 // snapshot — connected, active, and advertising it under a digest
-// the Book of Rates attests. It is relay.hotNodes' twin by
-// definition (the two displays must agree), kept local so the
-// foyer holds no relay dependency. pulse guards the nil catalog,
-// so this may assume one.
+// the Book of Rates attests when the slot's rung claims hashed
+// bytes. It is relay.hotNodes' twin by definition: the per-model
+// counts the two surfaces show agree. The sets they list do not
+// (#179): the front door lists every catalog entry, /v1/models
+// only the served ones. pulse guards the nil catalog, so this may
+// assume one.
 func hot(
 	nodes []hub.Node,
 	cat *catalog.Service,
@@ -205,7 +210,11 @@ func hot(
 			continue
 		}
 		for _, ms := range n.Capacity.Models {
-			if ms.ID != model || !cat.Advertised(model, ms.Digest) {
+			if ms.ID != model {
+				continue
+			}
+			if ms.EffectiveAssurance() == protocol.AssuranceHashVerified &&
+				!cat.Advertised(model, ms.Digest) {
 				continue
 			}
 			nodesHot++

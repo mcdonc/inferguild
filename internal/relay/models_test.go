@@ -292,10 +292,84 @@ func TestModelsDisconnectRemovesModels(t *testing.T) {
 	}
 }
 
+// TestModelsDeclaredRungServes pins the served set's rung scoping
+// (#179 under #44/#84): the digest proof gates only the rung that
+// claims hashed bytes. A declared slot names no bytes, so nothing
+// is attestable, and the router routes it (TestDeclaredSlotRoutes
+// WithoutDigest) — refusing the count here would hide a routable
+// model from the list, the mirror image of the lie this issue
+// kills. Only a hash-verified slot's digest is judged.
+func TestModelsDeclaredRungServes(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-decl": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:decl",
+		},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseQueued(protocol.NodeStateActive, 1, []protocol.ModelSlot{
+		// Declared rung, digest empty — the wire shape a declared
+		// slot carries. A foreign digest reads the same: no bytes
+		// are claimed, so none are judged.
+		{ID: "m-decl", SlotsFree: 1, Digest: "",
+			Assurance: protocol.AssuranceDeclared},
+	})
+	waitActive(t, h, "n_a")
+
+	decl := entryOf(t, getModels(t, srv), "m-decl")
+	if decl.XGuildNodes != 1 {
+		t.Fatalf("%d nodes hot, want 1 — the declared slot routes, so it serves",
+			decl.XGuildNodes)
+	}
+}
+
+// TestModelsCatalogNoNodesEmpty pins the steady state between
+// catalog and registry: a Book of Rates configured with nothing
+// connected is an honest empty list (#179) — the shape, not an
+// error — and a lone paused node serves nothing, so it stays
+// empty.
+func TestModelsCatalogNoNodesEmpty(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-ok": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:ok",
+		},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	list := getModels(t, srv)
+	if list.Object != "list" || list.Data == nil || len(list.Data) != 0 {
+		t.Fatalf("%+v, want an empty list", list)
+	}
+
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseQueued(protocol.NodeStatePaused, 1, []protocol.ModelSlot{
+		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified},
+	})
+	for i := 0; i < 100; i++ {
+		if _, ok := h.Get("n_a"); ok {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if list := getModels(t, srv); len(list.Data) != 0 {
+		t.Fatalf("%d entries with only a paused node, want 0",
+			len(list.Data))
+	}
+}
+
 // TestModelsLabelLeaksLiveState pins the label's live state: nodes
 // hot counts the connected, active nodes whose advertisement
 // carries the model under its manifest digest (a slot with a
-// foreign digest is as unroutable as it is uncounted, #44), the
+// foreign digest is as unroutable as it is uncounted, #44 — at the
+// hash rung, which is what this slot claims), the
 // queue figure sums the hot nodes' own queue reports, and the list
 // itself serves the intersection (#179): a node advertising a
 // catalog-listed model under a lying digest serves nothing, so its
