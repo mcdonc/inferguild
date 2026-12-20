@@ -1,29 +1,28 @@
 // Package release is the guildhall's release channel (issue #54):
-// it serves the signed artifact set CI produced — the guild
-// binaries per GOOS/GOARCH, their signed SHA256SUMS, and the
-// guild.sh installer — at stable URLs. Attach-only (#110): the set
-// is serving binaries; no engine bundles exist.
+// it serves the artifact set CI produced — the guild binaries per
+// GOOS/GOARCH, their checksums, and the guild.sh installer — at
+// stable URLs. Attach-only (#110): the set is serving binaries; no
+// engine bundles exist.
 //
 // The integrity rule is boot-time and total: Open verifies the whole
-// directory before the guildhall serves a byte of it. The signature
-// over SHA256SUMS must verify against the guild key (the same key
-// that signs the catalog — one trust root), every listed artifact
-// must hash exactly, the directory must hold nothing unlisted, and
-// the public half staged beside the artifacts must be this
-// guildhall's own key. A guildhall that cannot prove its release set
-// does not boot the channel: what CI signed is byte-for-byte what
-// members download, or there is no download. (Members verify again
-// on their side — the installer re-checks the signature and the
-// hashes before it installs anything; the guildhall's boot check is
-// defense in depth, not the member's trust anchor.)
+// directory before the guildhall serves a byte of it. Every listed
+// artifact must hash exactly against the staged SHA256SUMS, the
+// directory must hold nothing unlisted, and the set must carry a
+// guild version stamp. A guildhall that cannot prove its release set
+// coherent does not boot the channel. There is no signature: the set
+// comes from a trust root bigger than this channel — a Nix closure
+// pinned by narHash (issue #168), or the operator's own staging —
+// and the checksums keep honest what that root already vouches for.
+// (Members verify their downloads against the same sums on their
+// side; the guildhall's boot check is coherence, not a trust
+// anchor.)
 //
-// The set itself is CI's product (the release workflow builds and
-// signs it). This package never signs, never writes: it reads a
-// directory and serves it.
+// The set itself is CI's product (the release workflow builds it) or
+// a Nix release-set build. This package never signs, never writes:
+// it reads a directory and serves it.
 package release
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -75,25 +74,23 @@ func SafeOrigin(base string) bool {
 	return safeOriginPattern.MatchString(base)
 }
 
-// The metadata files a release dir may hold beside the signed
-// archives. SHA256SUMS and its signature are the trust core;
-// guild.version is the stamped guild build this set carries, and
-// guild-engine-signing.pub the public half members pin (the
-// installer downloads it; the guildhall proves at boot it is its
-// own key's half).
+// The metadata files a release dir may hold beside the archives.
+// SHA256SUMS is the checksum index the installer re-verifies
+// against; guild.version is the stamped guild build this set
+// carries; guild-engine-signing.pub the public half members pin as
+// their catalog trust root (the installer downloads it).
 var metadataFiles = map[string]bool{
 	"SHA256SUMS":               true,
-	"SHA256SUMS.sig":           true,
 	"guild.version":            true,
 	"guild-engine-signing.pub": true,
 }
 
-// Config opens a release channel: the CI-staged directory and the
-// guild key whose public half must have signed it (the same PEM the
-// guildhall passes -catalog-key — one guild key, one trust root).
+// Config opens a release channel over one staged directory. There
+// is no key: the set's trust lives in wherever it came from — the
+// closure, or the operator's staging — and this package's job is
+// coherence, not provenance.
 type Config struct {
-	Dir     string
-	KeyPath string
+	Dir string
 }
 
 // Channel is an opened, fully verified release set ready to serve.
@@ -125,14 +122,7 @@ func Open(cfg Config) (*Channel, error) {
 	if err := checkCoverage(cfg.Dir, names, sums); err != nil {
 		return nil, err
 	}
-	pub, err := verifySignature(cfg.KeyPath, cfg.Dir)
-	if err != nil {
-		return nil, err
-	}
 	if err := hashAll(cfg.Dir, sums); err != nil {
-		return nil, err
-	}
-	if err := checkPinnedPub(cfg.Dir, pub); err != nil {
 		return nil, err
 	}
 	arts, err := indexArtifacts(cfg.Dir, sums)
@@ -360,13 +350,13 @@ func readSums(dir string) (map[string]string, error) {
 // set or it is nothing.
 func checkCoverage(dir string, names []string, sums map[string]string) error {
 	for _, n := range names {
-		if n == "SHA256SUMS" || n == "SHA256SUMS.sig" {
+		if n == "SHA256SUMS" {
 			continue
 		}
 		if strings.HasSuffix(n, ".tar.gz") && sums[n] == "" {
 			return fmt.Errorf(
 				"release: %s is not in SHA256SUMS — the dir was staged or edited "+
-					"outside engine-sign.sh",
+					"outside the staging script",
 				n,
 			)
 		}
@@ -377,9 +367,6 @@ func checkCoverage(dir string, names []string, sums map[string]string) error {
 				n,
 			)
 		}
-	}
-	if sums["SHA256SUMS.sig"] != "" {
-		return fmt.Errorf("release: SHA256SUMS must not list its own signature")
 	}
 	for name := range sums {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
@@ -392,43 +379,9 @@ func checkCoverage(dir string, names []string, sums map[string]string) error {
 	return nil
 }
 
-// verifySignature checks SHA256SUMS.sig against the guild key's
-// public half — the same private PEM the guildhall signs the catalog
-// with (one trust root: whatever key fails here is not the guild's).
-// It returns the verified public half for the pinned-pub comparison.
-func verifySignature(keyPath, dir string) (ed25519.PublicKey, error) {
-	priv, err := catalog.LoadPrivateKey(keyPath)
-	if err != nil {
-		return nil, fmt.Errorf("release: %w", err)
-	}
-	sig, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS.sig"))
-	if err != nil {
-		return nil, fmt.Errorf(
-			"release: no SHA256SUMS.sig in the release dir (engine-sign.sh writes "+
-				"it): %w",
-			err,
-		)
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
-	if err != nil {
-		return nil, fmt.Errorf("release: SHA256SUMS unread: %w", err)
-	}
-	pub, ok := priv.Public().(ed25519.PublicKey)
-	if !ok {
-		return nil, fmt.Errorf("release: guild key is not ed25519")
-	}
-	if !ed25519.Verify(pub, raw, sig) {
-		return nil, fmt.Errorf(
-			"release: SHA256SUMS signature does not verify against the guild key — " +
-				"not this guild's release set",
-		)
-	}
-	return pub, nil
-}
-
 // hashAll hashes every listed artifact and refuses the first
-// mismatch: what CI signed is byte-for-byte what this dir holds, or
-// the channel does not open.
+// mismatch: what the sums pin is byte-for-byte what this dir holds,
+// or the channel does not open.
 func hashAll(dir string, sums map[string]string) error {
 	for name, want := range sums {
 		sum, err := fileSha256(filepath.Join(dir, name))
@@ -439,35 +392,12 @@ func hashAll(dir string, sums map[string]string) error {
 		}
 		if sum != want {
 			return fmt.Errorf(
-				"release: %s: sha256 mismatch (signed %s, found %s) — refuse the artifact",
+				"release: %s: sha256 mismatch (sums %s, found %s) — refuse the artifact",
 				name,
 				want,
 				sum,
 			)
 		}
-	}
-	return nil
-}
-
-// checkPinnedPub proves the staged public half is this guildhall's
-// own key: the installer hands it to guild installs as the catalog trust
-// root, and a pub that did not come from this guild's key would pin
-// someone else's catalog. Equality is on the raw key bytes, parsed
-// through the same loader both sides use.
-func checkPinnedPub(dir string, pub ed25519.PublicKey) error {
-	path := filepath.Join(dir, "guild-engine-signing.pub")
-	staged, err := catalog.LoadPublicKey(path)
-	if err != nil {
-		return fmt.Errorf(
-			"release: %w (CI stages it beside the artifacts)",
-			err,
-		)
-	}
-	if !staged.Equal(pub) {
-		return fmt.Errorf(
-			"release: staged guild-engine-signing.pub is not this guildhall's key — " +
-				"the installer would pin a foreign trust root",
-		)
 	}
 	return nil
 }
@@ -499,14 +429,13 @@ type bundleRef struct {
 
 type sumsRef struct {
 	File string `json:"file"`
-	Sig  string `json:"sig"`
 	Key  string `json:"key"`
 }
 
 // buildManifest derives the advertisement from the verified set:
 // names are parsed back into bundle identities, hashes come straight
-// from the signed sums (already re-verified against the bytes), and
-// the version fact comes from CI's stamped file.
+// from the sums (already re-verified against the bytes), and the
+// version fact comes from the staged file.
 func buildManifest(dir string, sums map[string]string) ([]byte, error) {
 	platforms := parseGuildNames(sums)
 	if len(platforms) == 0 {
@@ -523,7 +452,6 @@ func buildManifest(dir string, sums map[string]string) ([]byte, error) {
 		Guild:  guildEntry{Version: guildVer, Platforms: platforms},
 		Sums: sumsRef{
 			File: "SHA256SUMS",
-			Sig:  "SHA256SUMS.sig",
 			Key:  "guild-engine-signing.pub",
 		},
 	}
@@ -596,10 +524,10 @@ func statArtifact(dir, name string) (artifact, error) {
 	return artifact{path: filepath.Join(dir, name), modtime: st.ModTime()}, nil
 }
 
-// sumsNames is the trust core every channel serves beside the
-// artifacts: the sums, their signature, and the pinned public half.
+// sumsNames is the index every channel serves beside the artifacts:
+// the sums and the pinned public half.
 func sumsNames() []string {
-	return []string{"SHA256SUMS", "SHA256SUMS.sig", "guild-engine-signing.pub"}
+	return []string{"SHA256SUMS", "guild-engine-signing.pub"}
 }
 
 // mapKeys is sums' name list (sorted by the caller's map iteration

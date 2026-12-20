@@ -305,10 +305,13 @@ in
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = ''
-        The CI-staged release dir — guild and engine bundles, the
-        signed SHA256SUMS, the staged public key (#54). Serves
-        /guild.sh and /release/&#60;file&#62;. Requires
-        catalogKeyFile.
+        The staged release dir — guild bundles per platform, the
+        version stamp, the checksum index, the pinned public key
+        (#54, #168). Serves /guild.sh and
+        /release/&#60;file&#62;. A Nix store path works — the
+        channel is read-only — and the flake's `releaseSet` output
+        is the no-staging shape: the set builds from the same pin
+        as the daemon, so a lock bump moves both together.
       '';
     };
 

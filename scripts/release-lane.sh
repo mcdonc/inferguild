@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # release lane — the release channel's end-to-end story against the
 # real binaries (issue #54, attach-only since #110): a release set
-# staged and signed the way CI stages and signs it (engine-sign.sh,
-# openssl, the guild key), the guildhall serving it from
-# -release-dir, the guild.sh installer running against it under
+# staged the way the Nix release-set build stages it (tarballs,
+# version stamp, pinned key, checksums), the guildhall serving it
+# from -release-dir, the guild.sh installer running against it under
 # GUILD_INSTALL_ROOT, and the installed daemon dialing, requesting
 # a link, and being approved — the unit's own ExecStart line, run
 # directly with the test root prefixed.
 #
-# Pinned here: every served artifact matches the signed SHA256SUMS
-# (fetch, then sha256sum -c), the installer refuses a tampered
-# artifact with nothing installed, a guildhall refuses to boot on a
-# tampered dir, -release-dir demands -catalog-key, and the manifest
-# advertises the staged daemon set. The set is serving nodes only — there
-# is no engine bundle to stage or install (#110).
+# Pinned here: every served artifact matches the SHA256SUMS (fetch,
+# then sha256sum -c), the installer refuses a tampered artifact with
+# nothing installed, a guildhall refuses to boot on a tampered dir,
+# and the manifest advertises the staged daemon set. The set is
+# serving nodes only — there is no engine bundle to stage or install
+# (#110).
 #
 # Requires the devenv shell: the Go toolchain is nix-provisioned.
 set -euo pipefail
@@ -53,10 +53,9 @@ for platform in linux/amd64 linux/arm64 darwin/arm64; do
 done
 printf '%s\n' "$version" > "$rel/guild.version"
 
-echo "release-lane: signing the set with the guild key (engine-sign.sh, the production path)" >&2
-"$tmp/guildhall" catalog keygen -o "$tmp/key.pem" > "$rel/guild-engine-signing.pub" 2>/dev/null
-ENGINE_SIGNING_KEY="$tmp/key.pem" ENGINE_SIGNING_PUB="$rel/guild-engine-signing.pub" \
-  ./scripts/engine-sign.sh "$rel"
+echo "release-lane: finishing the set (key, version, checksums)" >&2
+cp keys/guild-engine-signing.pub "$rel/"
+(cd "$rel" && sha256sum *.tar.gz > SHA256SUMS)
 
 echo "release-lane: booting the guildhall as the release channel" >&2
 echo '{}' > "$tmp/tokens.json"
@@ -64,7 +63,7 @@ echo '{}' > "$tmp/keys.json"
 echo '{}' > "$tmp/api-tokens.json"
 "$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" \
   -member-keys "$tmp/keys.json" -api-tokens "$tmp/api-tokens.json" \
-  -release-dir "$rel" -catalog-key "$tmp/key.pem" &> "$tmp/guildhall.log" &
+  -release-dir "$rel" &> "$tmp/guildhall.log" &
 gh=$!
 up=""
 for _ in $(seq 1 100); do
@@ -80,13 +79,13 @@ curl -fsSL "http://$addr/guild.sh" -o "$script"
 grep -q "__GUILDHALL_URL__" "$script" && fail "the served script still carries the placeholder"
 grep -q "http://$addr" "$script" || fail "the served script does not carry the hall's URL"
 
-echo "release-lane: every served artifact matches the signed SHA256SUMS" >&2
+echo "release-lane: every served artifact matches the SHA256SUMS" >&2
 dl="$tmp/dl"
 mkdir -p "$dl"
 for f in "$rel"/*; do
   curl -fsSL "http://$addr/release/$(basename "$f")" -o "$dl/$(basename "$f")"
 done
-( cd "$dl" && sha256sum -c SHA256SUMS > /dev/null ) || fail "served artifacts do not match the signed sums"
+( cd "$dl" && sha256sum -c SHA256SUMS > /dev/null ) || fail "served artifacts do not match the sums"
 
 echo "release-lane: the manifest advertises the staged daemon set" >&2
 curl -fsSL "http://$addr/release/manifest.json" | jq -e \
@@ -96,19 +95,12 @@ curl -fsSL "http://$addr/release/manifest.json" | jq -e \
    and .engines == null' \
   > /dev/null || fail "manifest does not advertise the staged set"
 
-echo "release-lane: -release-dir without -catalog-key is refused" >&2
-if "$tmp/guildhall" -addr 127.0.0.1:8095 -auth=false -tokens "$tmp/tokens.json" \
-    -release-dir "$rel" 2> "$tmp/nogate.log"; then
-  fail "the guildhall booted with -release-dir but no -catalog-key"
-fi
-grep -q "needs -catalog-key" "$tmp/nogate.log" || fail "the pairing gate's message is missing: $(cat "$tmp/nogate.log")"
-
 echo "release-lane: a tampered release dir refuses the boot" >&2
 bad="$tmp/bad-release"
 cp -r "$rel" "$bad"
 printf 'x' >> "$bad/guild-linux-amd64.tar.gz"
 "$tmp/guildhall" -addr 127.0.0.1:8096 -auth=false -tokens "$tmp/tokens.json" \
-  -release-dir "$bad" -catalog-key "$tmp/key.pem" &> "$tmp/tampered.log" &
+  -release-dir "$bad" &> "$tmp/tampered.log" &
 gh2=$!
 sleep 1
 kill -0 "$gh2" 2>/dev/null && fail "the guildhall booted on a tampered dir"
@@ -121,7 +113,7 @@ GUILD_INSTALL_ROOT="$inst" sh "$script" --yes \
   --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 "http://$addr" \
   &> "$tmp/install.log" || fail "the installer failed: $(cat "$tmp/install.log")"
-grep -q "verified: signature + checksums pass" "$tmp/install.log" || fail "no verification line: $(cat "$tmp/install.log")"
+grep -q "verified: checksums pass" "$tmp/install.log" || fail "no verification line: $(cat "$tmp/install.log")"
 test -x "$inst/usr/local/bin/guild" || fail "the daemon binary did not install"
 jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and .models[0].id == "qwen3-32b" and .models[0].container == "gguf" and .models[0].quant == "q4_k_m" and .models[0].context == 32768' \
   "$inst/var/lib/inferguild/engine.json" > /dev/null \

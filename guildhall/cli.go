@@ -107,12 +107,6 @@ func validateBootFlags(
 				"the key that unlocks it) — give both or neither",
 		)
 	}
-	if releaseDir != "" && catalogKeyPath == "" {
-		return fmt.Errorf(
-			"-release-dir needs -catalog-key — the same guild key that signs the " +
-				"catalog must have signed the release set (one guild key, one trust root)",
-		)
-	}
 	if err := validateChallengeFlags(
 		challengesPath,
 		catalogKeyPath,

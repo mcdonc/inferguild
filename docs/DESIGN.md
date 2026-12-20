@@ -322,9 +322,9 @@ store. The serving daemon holds only its node identity.
 The installer (`curl -fsSL https://guildhall.example/guild.sh | sh`)
 prints what it will do and asks first, then:
 
-- **Verifies before it touches anything**: the guild tarball, the
-  signed SHA256SUMS, and the guild key's signature over them land
-  and check out before a single file is written. A tampered artifact
+- **Verifies before it touches anything**: the guild tarball and
+  the SHA256SUMS land and check out — every byte against its
+  checksum — before a single file is written. A tampered artifact
   aborts with nothing installed.
 - **Demands an engine.** `--engine-url` points the daemon at an
   OpenAI-compatible server the member runs (llama-server, vLLM,
@@ -415,8 +415,7 @@ test one.
 - **Go artifacts stay boring.** With the no-cgo rule,
   cross-compiling the daemon and guildhall is plain `GOOS`/`GOARCH`
   from Linux. Phase 0: `go build` in the devenv shell plus a
-  `sha256sum` + guild-key signature script; GoReleaser later, when
-  releases get frequent.
+  checksum index; GoReleaser later, when releases get frequent.
 - **Engines are not built, pinned, or shipped** (#110): the guild
   distributes serving nodes; the member's engine is theirs. (The retired
   plan — a pinned llama.cpp matrix in Nix, per-backend archives,

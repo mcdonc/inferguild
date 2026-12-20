@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -21,17 +20,15 @@ import (
 // The guildhall side of #54: the release channel mounts on the
 // guildhall's mux at the stable URLs and serves exactly what the
 // release package verified. The channel's own verification rules
-// (signature, hashes, coverage) are pinned in internal/release; the
-// tests here pin the wiring — the routes, the stamped installer, and
-// the -release-dir / -catalog-key pairing gate.
+// (checksums, coverage) are pinned in internal/release; the tests
+// here pin the wiring — the routes and the stamped installer.
 
-// stageReleaseFixture stages a minimal CI-shaped set in dir, signed
-// by the key at keyPath (minted with the production keygen — the
-// same file shape an operator passes -catalog-key). It stages the
-// trust trio plus one bundle, enough to exercise the guildhall's
-// mounting and serving.
-func stageReleaseFixture(t *testing.T, dir, keyPath string) {
+// stageReleaseFixture stages a minimal CI-shaped set in dir — the
+// pinned public half, the version stamp, one bundle, and its sums
+// line — enough to exercise the guildhall's mounting and serving.
+func stageReleaseFixture(t *testing.T, dir string) {
 	t.Helper()
+	keyPath := filepath.Join(t.TempDir(), "guild.pem")
 	pubPEM, err := catalog.GenerateKey(keyPath)
 	if err != nil {
 		t.Fatal(err)
@@ -61,21 +58,9 @@ func stageReleaseFixture(t *testing.T, dir, keyPath string) {
 	}
 	bh := sha256.Sum256([]byte("fake tarball\n"))
 	sums := hex.EncodeToString(bh[:]) + "  guild-linux-amd64.tar.gz\n"
-	priv, err := catalog.LoadPrivateKey(keyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sig := ed25519.Sign(priv, []byte(sums))
 	if err := os.WriteFile(
 		filepath.Join(dir, "SHA256SUMS"),
 		[]byte(sums),
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(dir, "SHA256SUMS.sig"),
-		sig,
 		0o644,
 	); err != nil {
 		t.Fatal(err)
@@ -89,10 +74,9 @@ func stageReleaseFixture(t *testing.T, dir, keyPath string) {
 // 404s for anything else.
 func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 	dir := t.TempDir()
-	keyPath := filepath.Join(t.TempDir(), "guild.pem")
-	stageReleaseFixture(t, dir, keyPath)
+	stageReleaseFixture(t, dir)
 
-	ch, err := release.Open(release.Config{Dir: dir, KeyPath: keyPath})
+	ch, err := release.Open(release.Config{Dir: dir})
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -159,30 +143,6 @@ func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	}
 }
 
-// TestOpenReleaseRequiresTheGuildKey pins the pairing gate's reason:
-// a set signed by one key and opened with another refuses — the
-// guildhall will not serve a release it cannot tie to its own trust
-// root (the same key the catalog uses).
-func TestOpenReleaseRequiresTheGuildKey(t *testing.T) {
-	dir := t.TempDir()
-	keyPath := filepath.Join(t.TempDir(), "guild.pem")
-	stageReleaseFixture(t, dir, keyPath)
-
-	if _, err := release.Open(
-		release.Config{Dir: dir, KeyPath: keyPath},
-	); err != nil {
-		t.Fatalf("own key: %v", err)
-	}
-	other := filepath.Join(t.TempDir(), "other.pem")
-	if _, err := catalog.GenerateKey(other); err != nil {
-		t.Fatal(err)
-	}
-	_, err := release.Open(release.Config{Dir: dir, KeyPath: other})
-	if err == nil || !strings.Contains(err.Error(), "does not verify") {
-		t.Errorf("foreign key: err = %v, want a signature refusal", err)
-	}
-}
-
 // sortNames keeps the fixture writer honest if it grows.
 var _ = sort.Strings
 
@@ -192,9 +152,8 @@ var _ = sort.Strings
 // explicit URL instead.
 func TestMountReleaseChannelRefusesUnstampableOrigin(t *testing.T) {
 	dir := t.TempDir()
-	keyPath := filepath.Join(t.TempDir(), "guild.pem")
-	stageReleaseFixture(t, dir, keyPath)
-	ch, err := release.Open(release.Config{Dir: dir, KeyPath: keyPath})
+	stageReleaseFixture(t, dir)
+	ch, err := release.Open(release.Config{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

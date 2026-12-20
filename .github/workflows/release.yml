@@ -2,11 +2,11 @@
 # artifact class — the daemon — for the platforms it serves. There
 # is no engine matrix to build, verify, or sign: every daemon meters
 # an engine the member runs (docs/ENGINES.md's attach chapter), so
-# the release set is serving nodes, one SHA256SUMS, and the guild key's
-# signature over it.
+# the release set is serving nodes, one checksum index, and the
+# pinned public half.
 #
 # Triggers: nightly (a fresh set always exists), version tags, and
-# manual dispatch. The mock lane re-runs here — a signing commit
+# manual dispatch. The mock lane re-runs here — a release commit
 # never leans on an earlier run's verdict (issue #57's gate, kept
 # for the protocol half the mock lane pins).
 name: release
@@ -75,7 +75,7 @@ jobs:
       # tarball per GOOS/GOARCH, member name `daemon`,
       # version-stamped. Attach-only (#110): there is no engine
       # archive to stage beside them — the set is serving nodes, the
-      # version stamp, the public key, and one signed SHA256SUMS.
+      # version stamp, the public key, and one SHA256SUMS.
       # darwin is arm64 only (#107): Intel Macs get no daemon, the
       # same shape the engine matrix excludes (aarch64-darwin only).
       - name: Build the daemon binaries for every served platform
@@ -101,16 +101,14 @@ jobs:
           done
           printf '%s\n' "$version" > release/guild.version
 
-      - name: Stage, sign, and verify the artifact set
-        env:
-          ENGINE_SIGNING_KEY: ${{ secrets.ENGINE_SIGNING_KEY }}
+      - name: Stage the artifact set
         run: |
           set -euo pipefail
           mkdir -p release
           cp keys/guild-engine-signing.pub release/
           test "$(ls release/*.tar.gz | wc -l)" -eq 3
 
-          ./scripts/engine-sign.sh release
+          (cd release && sha256sum *.tar.gz > SHA256SUMS)
           ls -la release/
 
       - name: Attach the artifact set to the per-version release
@@ -126,11 +124,8 @@ jobs:
               --notes "The guild's member command for every served platform.
 
           The daemon meters an engine the member runs (attach-only,
-          #110) — no engine bundles ship. SHA256SUMS is signed with
-          the guild's ed25519 key; the trust root is
-          keys/guild-engine-signing.pub in the repository. Verify:
-          \`openssl pkeyutl -verify -pubin -inkey guild-engine-signing.pub -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig\`
-          then \`sha256sum -c SHA256SUMS\`."
+          #110) — no engine bundles ship. Verify the download with
+          \`sha256sum -c SHA256SUMS\`."
           fi
           gh release upload "$tag" release/* --clobber
 
