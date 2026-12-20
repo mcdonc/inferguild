@@ -575,12 +575,13 @@ func (s *Store) RecordAddress(member, address string) error {
 // AddressOf is the member's address on file (#128): the latest
 // self-executed change when one stands, else the sponsor-attested
 // mailbox of the invitation that granted the account, else none.
-// The mail consumers (#122's nudge, #126's verdict) read this one
-// word, so a re-point takes effect at the next send and an address
-// recorded where none stood (the founder's case) heals the skip at
-// the same moment. The grant fallback reads Grants' rows, the only
-// read the attestation chain offers; a member who joined through an
-// invitation has exactly one granted row.
+// Mail reads this one word once its consumers land (#122's nudge,
+// #126's verdict): a re-point then takes effect at the next send,
+// and an address recorded where none stood heals the empty case at
+// the same verb. The fallback reads Grants' rows, the only read the
+// attestation chain offers. Nothing refuses a re-invite, so one
+// invitee can hold two granted rows; the walk-back reads latest
+// grant wins, the same rule the events follow.
 func (s *Store) AddressOf(member string) (string, bool, error) {
 	if member == "" {
 		return "", false, fmt.Errorf("ledger: address needs a member name")

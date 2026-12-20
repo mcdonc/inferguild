@@ -710,22 +710,24 @@ grant.
 The attested email is history, not a live setting. The member
 re-points their address with `POST /account/address` (#157's member
 API): the body is one object, `{"address": ...}`, and the member
-key authorizes. The route names no member, so a key can ever move
-only its own account's word. The change lands as a member_events
+key authorizes. The route carries no member field. The credential
+decides whose record moves. The change lands as a member_events
 row, kind `address`, detail the new mailbox, timestamped. The
 syntax check is loose: one `@`, both halves present, no spaces. A
 bad shape answers 400. No verification mail exists and no
-uniqueness rule stands. The address names where mail goes, never
-who authenticates (#120's refusal to verify is untouched).
+uniqueness rule stands. The address says where mail goes. It never
+decides who authenticates (#120's refusal to verify is untouched).
 
 The read rule is one word: the latest address row when one stands,
 else the attested mailbox of the invitation that granted the
-account, else none. The mail consumers (#122's nudge, #126's
-verdict) read that word, so a re-point takes effect at the next
-send, and a founder's first recorded address heals the no-address
-skip. `GET /account` renders the line (`none on file` when absent),
-`GET /account/tab` carries it as `address` (omitted when none), and
-`guild address set` drives the route.
+account, else none. A re-invite can put two granted rows behind one
+invitee, and the fallback then reads the latest grant. The mail
+consumers of #122 and #126 will read this word once they land. A
+re-point takes effect at their next send. A founder's first
+recorded address heals the no-address skip. `GET /account` renders
+the line (`none on file` when absent), `GET /account/tab` carries
+it as `address` (omitted when none), and `guild address set` drives
+the route.
 
 ## 11. Model proposals — daemon → guildhall
 

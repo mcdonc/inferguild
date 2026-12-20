@@ -207,14 +207,13 @@ func TestElevation(t *testing.T) {
 	}
 }
 
-// TestGenesis pins the tenure origin: it is migration v1's apply
-// time — the store's birth — readable on every open, and it
-// predates every row the store then takes.
 // TestAddressOfResolvesTheLastWord pins #128's read rule: the
 // latest self-executed change wins, the granting invitation's
 // attested mailbox is the fallback, and a member with neither has
 // none. The change is a new row beside the attestation — the
-// attested row itself never moves.
+// attested row itself never moves. A second granted invitation to
+// one invitee is reachable (nothing refuses a re-invite); the
+// fallback reads latest grant wins, the same rule the events carry.
 func TestAddressOfResolvesTheLastWord(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "founder", "cy")
@@ -266,6 +265,33 @@ func TestAddressOfResolvesTheLastWord(t *testing.T) {
 		t.Fatalf("second re-point = %q, %v; want the latest word", addr, err)
 	}
 
+	// The fallback's tie-break: a second granted invitation to one
+	// invitee is reachable (nothing refuses a re-invite), and the
+	// latest grant carries the word — the same latest-wins rule the
+	// events follow.
+	seedMembers(t, s, "dy")
+	for i, email := range []string{"dy@example.com", "dy2@example.com"} {
+		code := "inv_ADDRDYEA"
+		if i == 1 {
+			code = "inv_ADDRDYEB"
+		}
+		inv, err := s.SelfExecuteInvitation(
+			"dy", email, "why", "founder", code,
+			time.Now().Add(7*24*time.Hour),
+		)
+		if err != nil {
+			t.Fatalf("SelfExecuteInvitation(dy #%d): %v", i, err)
+		}
+		if err := s.GrantInvitation(inv.ID, "aa"); err != nil {
+			t.Fatalf("GrantInvitation(dy #%d): %v", i, err)
+		}
+	}
+	if addr, ok, err := s.AddressOf("dy"); err != nil || !ok ||
+		addr != "dy2@example.com" {
+		t.Fatalf("two grants = %q, %v, %v; want the latest grant's word",
+			addr, ok, err)
+	}
+
 	// Another member's record never leaks into the founder's read —
 	// and the founder's first own record heals the empty case (#126's
 	// skip, once a consumer exists).
@@ -286,6 +312,9 @@ func TestAddressOfResolvesTheLastWord(t *testing.T) {
 	}
 }
 
+// TestGenesis pins the tenure origin: it is migration v1's apply
+// time — the store's birth — readable on every open, and it
+// predates every row the store then takes.
 func TestGenesis(t *testing.T) {
 	s := openStore(t)
 	g, err := s.Genesis()

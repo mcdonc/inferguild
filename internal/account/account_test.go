@@ -419,6 +419,13 @@ func TestAccountPageEscapes(t *testing.T) {
 	if err := led.EnsureMember("<script>alert(1)</script>"); err != nil {
 		t.Fatal(err)
 	}
+	// The address line is member-controlled text too, and the ledger
+	// write path carries no format gate — the page must escape it as
+	// it escapes the names.
+	if err := led.RecordAddress("<script>alert(1)</script>",
+		"<b>evil@</b>example.com"); err != nil {
+		t.Fatal(err)
+	}
 	h := hub.New(hub.Config{Store: idm})
 	t.Cleanup(h.Close)
 	acct := newSurface(keys, idm, led, h)
@@ -428,10 +435,11 @@ func TestAccountPageEscapes(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	_, body := getAccount(t, srv.URL+"/account", "Bearer "+key)
-	if strings.Contains(body, "<script>") {
+	if strings.Contains(body, "<script>") || strings.Contains(body, "<b>") {
 		t.Errorf("the page renders unescaped member input:\n%s", body)
 	}
-	if !strings.Contains(body, "&lt;script&gt;") {
+	if !strings.Contains(body, "&lt;script&gt;") ||
+		!strings.Contains(body, "&lt;b&gt;evil@") {
 		t.Errorf("the page does not escape member input:\n%s", body)
 	}
 }
