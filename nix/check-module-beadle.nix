@@ -133,6 +133,36 @@ let
     (a: !a.assertion && lib.hasPrefix "services.beadle:" a.message)
     evalBad.config.assertions;
 
+  # The stateDir guard: a name systemd cannot take must fail the eval,
+  # not the first boot. systemd parses StateDirectory as a
+  # whitespace-separated list (a space becomes two directories), and
+  # silently drops names it cannot normalize: '.' ("path is not
+  # normalized"), and anything reading as absolute — '/var/lib//x'
+  # yields stateName "/x" ("path is absolute"). All three slipped past
+  # earlier assertions in this PR's history.
+  stateDirEval =
+    stateDir:
+    nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        self.nixosModules.beadle
+        {
+          services.beadle = {
+            enable = true;
+            guildhallUrl = "https://guild.example.com";
+            catalogKeyFile = "/etc/inferguild/guild.pub";
+            engineUrl = "http://127.0.0.1:8000";
+            inherit stateDir;
+          };
+        }
+      ];
+    };
+  badStateAssertions =
+    stateDir:
+    lib.filter
+      (a: !a.assertion && lib.hasPrefix "services.beadle:" a.message)
+      (stateDirEval stateDir).config.assertions;
+
   # The rendered unit file — the text systemd actually reads, not
   # just the serviceConfig attrs (the preStart prefix and the
   # ExecStart line continuation render here, and only here).
@@ -177,7 +207,9 @@ assert svc.serviceConfig.NoNewPrivileges or false == true;
 assert svc.serviceConfig.ProtectSystem == "strict";
 assert svc.serviceConfig.ProtectHome or false == true;
 assert svc.serviceConfig.CapabilityBoundingSet == [ "" ];
-assert svc.serviceConfig.ReadWritePaths == [ "/var/lib/inferguild" ];
+assert !(svc.serviceConfig ? ReadWritePaths);
+assert svc.serviceConfig.StateDirectory == "inferguild";
+assert svc.serviceConfig.StateDirectoryMode == "0750";
 assert !(svc.serviceConfig.PrivateDevices or false);
 assert svc.serviceConfig.Restart == "always";
 assert svc.serviceConfig.RestartSec == 5;
@@ -217,15 +249,28 @@ assert lib.all
     "there is nothing to hash otherwise"
   ];
 
-# The rendered unit file: the dir seeding runs as root (exactly one
-# "+" prefix — NixOS's preStart attr renders WITHOUT one, so the
-# module goes through serviceConfig.ExecStartPre), and the ExecStart's
-# backslash-newline continuation survived rendering as one command:
-# the binary alone on the ExecStart line, its first argument on the
-# next line.
-assert lib.hasInfix "ExecStartPre=+" unitText;
-assert !lib.hasInfix "ExecStartPre=++" unitText;
-assert lib.hasInfix "beadle-prestart" unitText;
+# The stateDir guard fires on every name systemd cannot take, and on
+# nothing else — exactly one failing module assertion per bad shape:
+# a space (two directories), '.' (unnormalizable, dropped), and an
+# empty segment ('/var/lib//x' reads as absolute '/x', dropped).
+assert lib.length (badStateAssertions "/var/lib/my beadle") == 1;
+assert lib.hasInfix "no empty" (lib.head (badStateAssertions "/var/lib/my beadle")).message;
+assert lib.length (badStateAssertions "/var/lib/.") == 1;
+assert lib.length (badStateAssertions "/var/lib//x") == 1;
+# A legal name stays legal — one segment, charset-safe.
+assert lib.length (badStateAssertions "/var/lib/a/b") == 0;
+
+# The rendered unit file: systemd owns the state dir (the
+# StateDirectory lines render; no ExecStartPre — the seeding is not
+# an exec step anymore, #113), and the ExecStart's backslash-newline
+# continuation survived rendering as one command: the binary alone on
+# the ExecStart line, its first argument on the next line.
+assert !lib.hasInfix "ExecStartPre" unitText;
+assert lib.hasInfix "StateDirectory=inferguild" unitText;
+assert lib.hasInfix "StateDirectoryMode=0750" unitText;
+assert !lib.hasInfix "ReadWritePaths" unitText;
+assert lib.hasInfix "User=inferguild-beadle" unitText;
+assert lib.hasInfix "Group=inferguild-beadle" unitText;
 assert lib.length execLines == 1;
 assert lib.hasSuffix "/bin/beadle \\" execLine;
 assert lib.hasInfix " -guildhall wss://guild.example.com/node \\" firstArg;

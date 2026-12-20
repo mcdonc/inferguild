@@ -84,6 +84,12 @@ let
   # the pairing is the paste path; nulls mean the device flow.
   manualMode = cfg.nodeId != null && cfg.tokenFile != null;
 
+  # systemd's StateDirectory names paths relative to /var/lib; the
+  # assertion below pins stateDir to that tree, so the name is the
+  # remainder of the path. Nested names ("a/b") are legal.
+  stateName = lib.removeSuffix "/"
+    (lib.removePrefix "/var/lib/" (toString cfg.stateDir));
+
   # The beadle's whole configuration is its flag line and the
   # rendered engine config — the module builds both from the options
   # above.
@@ -162,7 +168,9 @@ in
         The beadle's state directory: node.json holds the granted
         identity (0600, written by the device flow) and beadle.sock
         is the control socket (`beadle pause`, `beadle status`).
-        Created and owned by the service user.
+        systemd creates it before the unit starts (StateDirectory)
+        and owns it to the service user at mode 0750. Must live
+        under /var/lib.
       '';
     };
 
@@ -337,8 +345,14 @@ in
         message = "services.beadle: model ids must be unique — one entry per id (the beadle refuses duplicates at boot).";
       }
       {
-        assertion = cfg.stateDir != null && !lib.hasPrefix "/home" (toString cfg.stateDir);
-        message = "services.beadle: stateDir must not live under /home — ProtectHome=true hides that tree from the unit; pick a location outside it.";
+        assertion = lib.hasPrefix "/var/lib/" (toString cfg.stateDir) && stateName != "";
+        message = ''services.beadle: stateDir must live under /var/lib — the unit creates it with systemd's StateDirectory, and that option only reaches inside /var/lib.'';
+      }
+      {
+        assertion = lib.all
+          (s: s != "" && s != "." && s != ".." && builtins.match "[a-zA-Z0-9._-]+" s != null)
+          (lib.splitString "/" stateName);
+        message = ''services.beadle: the stateDir's path under /var/lib may use only letters, digits, '.', '-' and '_' in each '/'-separated segment, with no empty, '.', or '..' segments — systemd parses StateDirectory as a whitespace-separated list (a space silently becomes two directories) and silently drops names it cannot normalize.'';
       }
     ];
 
@@ -366,19 +380,17 @@ in
       wants = [ "network-online.target" ];
 
       # State the beadle expects but never creates: the state dir
-      # (node.json, beadle.sock). The seeding runs as root (install
-      # -o/-g), and NixOS's preStart attr renders WITHOUT the root
-      # prefix — the "+" on ExecStartPre below is what defers the
-      # privilege drop until after the seeding.
+      # (node.json, beadle.sock). systemd owns it: StateDirectory
+      # creates the dir owned by User=/Group= at mode 0750 before the
+      # mount namespace builds, so a fresh host boots green (#113).
+      # The old shape — ReadWritePaths naming the dir, plus a
+      # root-prefixed ExecStartPre to seed it — crash-looped fresh
+      # hosts at "step NAMESPACE": namespace setup precedes every
+      # exec step, so the seeding never ran against a dir that did
+      # not exist yet.
       serviceConfig = {
-        ExecStartPre = [
-          "+${
-            pkgs.writeShellScript "beadle-prestart" ''
-              set -eu
-              install -d -o ${lib.escapeShellArg cfg.user} -g ${lib.escapeShellArg cfg.group} -m 0750 ${lib.escapeShellArg (toString cfg.stateDir)}
-            ''
-          }"
-        ];
+        StateDirectory = stateName;
+        StateDirectoryMode = "0750";
         Type = "simple";
         ExecStart = "${cfg.package}/bin/beadle \\\n    ${args}";
         User = cfg.user;
@@ -417,7 +429,6 @@ in
           "AF_INET6"
           "AF_UNIX"
         ];
-        ReadWritePaths = [ (toString cfg.stateDir) ];
       };
     };
 
