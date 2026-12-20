@@ -1,0 +1,132 @@
+// Package mail is the guildhall's outbound mail: the transport the
+// invite mint sends through (#117), and the same transport #121's
+// founder mail and #122's doorbells will ride. Plain SMTP, no
+// credentials and no TLS-by-default: phase 0's relay is the guild's
+// own, on a trusted network, and the configuration surface stays
+// two flags (-smtp-addr, -smtp-from). A configured relay that
+// refuses the message is the caller's error to log loudly — invites
+// are load-bearing mail, so a dead relay is an error line, not a
+// quiet warning.
+package mail
+
+import (
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/hex"
+	"fmt"
+	"net"
+	"net/smtp"
+	"strings"
+	"time"
+)
+
+// Sender is anything that can put one mail in one mailbox. The
+// guildhall holds one; tests hold a fake.
+type Sender interface {
+	Send(to, subject, body string) error
+}
+
+// SMTP sends through a plain SMTP relay at Addr (host:port),
+// using From as the envelope and header sender. STARTTLS is used
+// when the relay advertises it; plain text is the fallback, not a
+// failure.
+type SMTP struct {
+	Addr string // host:port of the relay
+	From string // the sender address the mail carries
+}
+
+// Send delivers one plain-text mail. The message carries the
+// headers a real mail client expects — From, To, Subject, Date,
+// Message-ID, MIME — so the invite survives spam filters better
+// than a bare DATA blob, and threading stays sane when #121's
+// notifications join.
+func (s *SMTP) Send(to, subject, body string) error {
+	if s.Addr == "" || s.From == "" || to == "" {
+		return fmt.Errorf("mail: send needs relay, from, and to, not empties")
+	}
+	host, _, err := net.SplitHostPort(s.Addr)
+	if err != nil {
+		return fmt.Errorf("mail: relay %q: %w", s.Addr, err)
+	}
+	conn, err := net.DialTimeout("tcp", s.Addr, 10*time.Second)
+	if err != nil {
+		return fmt.Errorf("mail: dial %s: %w", s.Addr, err)
+	}
+	defer conn.Close()
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		return fmt.Errorf("mail: greet %s: %w", s.Addr, err)
+	}
+	defer c.Close()
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(
+			&tls.Config{ServerName: host},
+		); err != nil {
+			return fmt.Errorf("mail: starttls %s: %w", s.Addr, err)
+		}
+	}
+	if err := c.Mail(s.From); err != nil {
+		return fmt.Errorf("mail: MAIL FROM: %w", err)
+	}
+	if err := c.Rcpt(to); err != nil {
+		return fmt.Errorf("mail: RCPT TO %s: %w", to, err)
+	}
+	w, err := c.Data()
+	if err != nil {
+		return fmt.Errorf("mail: DATA: %w", err)
+	}
+	if _, err := w.Write(
+		render(s.From, to, subject, body),
+	); err != nil {
+		w.Close()
+		return fmt.Errorf("mail: write body: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("mail: end body: %w", err)
+	}
+	if err := c.Quit(); err != nil {
+		return fmt.Errorf("mail: quit: %w", err)
+	}
+	return nil
+}
+
+// render builds the message bytes: the headers, then the body.
+func render(from, to, subject, body string) []byte {
+	var b strings.Builder
+	fmt.Fprintf(&b, "From: %s\r\n", from)
+	fmt.Fprintf(&b, "To: %s\r\n", to)
+	fmt.Fprintf(&b, "Subject: %s\r\n", subject)
+	fmt.Fprintf(&b, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
+	fmt.Fprintf(&b, "Message-ID: <%s@%s>\r\n", messageID(), domain(from))
+	b.WriteString("MIME-Version: 1.0\r\n")
+	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
+	// Dot-stuffing: RFC 5321 doubles a leading dot so the body
+	// cannot end the DATA early.
+	lines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	for _, line := range lines {
+		if strings.HasPrefix(line, ".") {
+			b.WriteString(".")
+		}
+		b.WriteString(line)
+		b.WriteString("\r\n")
+	}
+	b.WriteString(".\r\n")
+	return []byte(b.String())
+}
+
+// domain is the sender address's domain half, for the Message-ID.
+func domain(addr string) string {
+	if _, d, ok := strings.Cut(addr, "@"); ok && d != "" {
+		return d
+	}
+	return "localhost"
+}
+
+// messageID is one random hex half for the Message-ID.
+func messageID() string {
+	raw := make([]byte, 8)
+	if _, err := rand.Read(raw); err != nil {
+		return "0"
+	}
+	return hex.EncodeToString(raw)
+}

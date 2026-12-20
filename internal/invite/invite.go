@@ -1,0 +1,243 @@
+// Package invite is the invitation's rulebook (#117): the tenure
+// math, the two-signature policy decisions, the code mint, and the
+// invite mail's text — all pure, no store and no HTTP, so the
+// properties the issue pins (never wait longer than the cap; the
+// percentage only shortens the wait; no code before both
+// signatures) are testable without a ledger.
+//
+// The store half lives in internal/ledger (the attestation rows and
+// their guarded lifecycle); the guildhall wires the two together
+// and mounts the surfaces. This package owns the words the rules
+// speak in refusals, so a member refused at the API hears the same
+// sentence the account page's badge computes from.
+package invite
+
+import (
+	"fmt"
+	"time"
+)
+
+// Limits is the resolved flag set: the two tenure percentages of
+// guild lifetime and the two high-water caps that bound them (0
+// disables a cap, leaving the pure-percentage rule).
+type Limits struct {
+	SponsorPct      float64 // percent of guild lifetime a sponsor needs
+	CosignerPct     float64 // percent of guild lifetime a cosigner needs
+	SponsorMaxWait  time.Duration
+	CosignerMaxWait time.Duration
+}
+
+// Validate refuses the limits no guild can mean: a percentage
+// outside (0, 100] never qualifies anyone (0 means everyone, 100 or
+// more means nobody without a cap), and a negative cap is a
+// duration typo.
+func (l Limits) Validate() error {
+	for name, pct := range map[string]float64{
+		"-invite-since": l.SponsorPct, "-cosign-since": l.CosignerPct,
+	} {
+		if pct <= 0 || pct > 100 {
+			return fmt.Errorf(
+				"%s is %g — a percentage of guild lifetime, in (0, 100]",
+				name, pct,
+			)
+		}
+	}
+	for name, cap := range map[string]time.Duration{
+		"-invite-max-wait": l.SponsorMaxWait,
+		"-cosign-max-wait": l.CosignerMaxWait,
+	} {
+		if cap < 0 {
+			return fmt.Errorf(
+				"%s is %s — a high-water cap is zero (disabled) or positive",
+				name, cap,
+			)
+		}
+	}
+	return nil
+}
+
+// Threshold is the tenure requirement at one instant: the
+// friendlier of the percentage of guild lifetime and the absolute
+// cap — min(pct·lifetime, cap), with cap 0 meaning no cap. This is
+// the whole eligibility rule; tenure clears eligibility when it
+// passes this number, and because the number only ever grows (the
+// percentage leg grows with the guild, the cap never moves), a
+// member who qualifies never un-qualifies.
+func Threshold(pct float64, lifetime, maxWait time.Duration) time.Duration {
+	if pct <= 0 {
+		return 0
+	}
+	req := time.Duration(pct / 100 * float64(lifetime))
+	if maxWait > 0 && req > maxWait {
+		req = maxWait
+	}
+	return req
+}
+
+// Wait answers how long a member waits: the earliest tenure that
+// clears Threshold, given the guild's lifetime has grown to
+// join − genesis by the day they join. The percentage leg solves
+// w = pct·(join − genesis)/(100 − pct); the cap bounds the answer.
+// This function is the property tests' instrument — the surfaces
+// decide from Threshold alone.
+func Wait(
+	join, genesis time.Time,
+	pct float64,
+	maxWait time.Duration,
+) time.Duration {
+	if pct <= 0 {
+		return 0
+	}
+	lag := join.Sub(genesis)
+	if lag < 0 {
+		lag = 0
+	}
+	var w time.Duration
+	if pct >= 100 {
+		// The percentage leg never clears: lifetime ≥ tenure, so
+		// pct·lifetime ≥ tenure for every member but the one whose
+		// join is genesis itself. The cap is the only way through.
+		w = time.Duration(1 << 62)
+	} else {
+		w = time.Duration(float64(lag) * pct / (100 - pct))
+	}
+	if maxWait > 0 && w > maxWait {
+		w = maxWait
+	}
+	return w
+}
+
+// Guild is the fixed frame one decision reads against: who acts
+// with the founder's prerogative, when the guild's ledger began,
+// the instant of the decision, and the limits in force.
+type Guild struct {
+	Founder string
+	Genesis time.Time
+	Now     time.Time
+	Limits  Limits
+}
+
+// Member is what a decision needs to know about its subject: the
+// name, the join time the members table records, the elevation
+// mark, and the standing answer (balance not past the fairness
+// floor).
+type Member struct {
+	Name         string
+	Joined       time.Time
+	Elevated     bool
+	GoodStanding bool
+}
+
+// MayDraft says whether the member may write a new invitation: nil
+// grants, the error is the refusal the API and the account badge
+// both show. The founder drafts without a gate — the guild's trust
+// root mints member keys unilaterally already, and their invitation
+// self-executes.
+func MayDraft(g Guild, m Member) error {
+	if m.Name == g.Founder {
+		return nil
+	}
+	return gated(g, m, g.Limits.SponsorPct, g.Limits.SponsorMaxWait,
+		"draft invitations")
+}
+
+// MayCosign says whether the member may add the second signature to
+// someone else's draft. The founder may cosign — the house rules
+// steer them toward two-party invitations — but no gate applies to
+// them.
+func MayCosign(g Guild, m Member) error {
+	if m.Name == g.Founder {
+		return nil
+	}
+	return gated(g, m, g.Limits.CosignerPct, g.Limits.CosignerMaxWait,
+		"cosign invitations")
+}
+
+// gated is the shared refusal logic: good standing first (a member
+// past the fairness floor answers for nobody), then tenure — which
+// an elevation waives, and nothing else does.
+func gated(
+	g Guild,
+	m Member,
+	pct float64,
+	maxWait time.Duration,
+	what string,
+) error {
+	if !m.GoodStanding {
+		return fmt.Errorf(
+			"%s is past the fairness floor — settle the tab before you "+
+				"can %s",
+			m.Name, what,
+		)
+	}
+	if m.Elevated {
+		return nil
+	}
+	lifetime := g.Now.Sub(g.Genesis)
+	if lifetime < 0 {
+		lifetime = 0
+	}
+	threshold := Threshold(pct, lifetime, maxWait)
+	tenure := g.Now.Sub(m.Joined)
+	if tenure < threshold {
+		return fmt.Errorf(
+			"%s joined %s ago; %s needs %s of tenure (%g%% of the guild's "+
+				"%s lifetime, capped at %s)",
+			m.Name,
+			round(tenure),
+			what,
+			round(threshold),
+			pct,
+			round(lifetime),
+			capWord(maxWait),
+		)
+	}
+	return nil
+}
+
+// DistinctCosigner refuses the rubber stamp: the cosigner must not
+// be the sponsor. Every signature is a second voice; the founder's
+// self-executing draft is the only one-signature invitation there
+// is.
+func DistinctCosigner(sponsor, member string) error {
+	if member == sponsor {
+		return fmt.Errorf(
+			"the cosigner must be someone other than the sponsor — an " +
+				"invitation is two members' word",
+		)
+	}
+	return nil
+}
+
+// SelfExecutes says whether this sponsor's draft mints without a
+// cosign: the founder's alone.
+func SelfExecutes(founder, sponsor string) bool {
+	return founder != "" && sponsor == founder
+}
+
+// round renders a duration for a refusal: days when the span is
+// days, hours under a week, minutes under a day. Refusals read as
+// sentences, not as Go's 2160h0m0s.
+func round(d time.Duration) string {
+	switch {
+	case d >= 30*24*time.Hour:
+		return fmt.Sprintf("%.1f months", d.Hours()/(24*30.4))
+	case d >= 7*24*time.Hour:
+		return fmt.Sprintf("%.1f weeks", d.Hours()/168)
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("%.1f days", d.Hours()/24)
+	case d >= time.Hour:
+		return fmt.Sprintf("%.1f hours", d.Hours())
+	default:
+		return d.Round(time.Second).String()
+	}
+}
+
+// capWord is the cap's word in the tenure refusal: the number when
+// one is set, "none" when the pure-percentage rule stands.
+func capWord(maxWait time.Duration) string {
+	if maxWait <= 0 {
+		return "none"
+	}
+	return round(maxWait)
+}
