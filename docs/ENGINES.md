@@ -292,7 +292,7 @@ services.guildhall.releaseDir = "${inputs.inferguild-release}";
 The loop needs no human steps: CI signs and pushes, `nix flake
 update inferguild-release` moves the pin, the rebuild switches, and
 the guildhall serves the new set. A stale-format set can no longer
-crash-loop a host — the set and the daemon move together through
+crash-loop a host. The set and the daemon move together through
 the lock. The boot-time verification stays: signature, SHA256SUMS,
 and `guild.version` are checked again at every start, a
 belt-and-braces pass on top of Nix's own narHash pin. Guildhalls
