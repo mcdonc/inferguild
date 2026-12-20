@@ -1,14 +1,15 @@
 package main
 
 // The guildhall side of #117: the invitation API over a real ledger
-// and key store, the two-signature gate end to end, the founder's
-// self-execution, the mail posture, and the CLI's shapes. The
-// rulebook's arithmetic is pinned in internal/invite; the store's
-// guards in internal/ledger. These tests pin the wiring.
+// and key store, the two-signature gate end to end, and the CLI's
+// shapes. The rulebook's arithmetic is pinned in internal/invite;
+// the store's guards in internal/ledger. These tests pin the
+// wiring. The founder's self-execution and the mail lanes live in
+// invites_mail_test.go; the fakeSender helper below serves both
+// files (one package, two files).
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -62,6 +63,20 @@ func inviteHall(
 	members ...string,
 ) (*httptest.Server, *ledger.Store, map[string]string) {
 	t.Helper()
+	return inviteHallLog(t, limits, founder, sender,
+		slog.New(slog.NewTextHandler(io.Discard, nil)), members...)
+}
+
+// inviteHallLog is inviteHall with the hall's logger under the
+// test's hand — the mail lanes read the log to pin its lines.
+func inviteHallLog(
+	t *testing.T,
+	limits invite.Limits,
+	founder string,
+	sender mail.Sender,
+	log *slog.Logger,
+	members ...string,
+) (*httptest.Server, *ledger.Store, map[string]string) {
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger.Open: %v", err)
@@ -84,7 +99,6 @@ func inviteHall(
 		}
 		keyBy[m] = k
 	}
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	isurf := &inviteSurface{
 		keys: keys, led: led, base: "http://hall.example",
 		guild: "Longhall", limits: limits, founder: founder,
@@ -350,84 +364,6 @@ func TestInvitationRefusals(t *testing.T) {
 		"/invitations/x/cosign", `{}`)
 	if status != http.StatusBadRequest {
 		t.Fatalf("bad id: %d, want 400", status)
-	}
-}
-
-// TestFounderSelfExecutes pins the prerogative: a one-member
-// guild's founder drafts and the invitation is minted at once —
-// sponsor and cosigner both the founder — while a non-founder's
-// draft waits at drafted even on the same hall.
-func TestFounderSelfExecutes(t *testing.T) {
-	sender := &fakeSender{}
-	srv, led, keys := inviteHall(
-		t, generous(), "founder", sender, "founder", "ada",
-	)
-	status, body := inviteDo(t, srv, keys["founder"], http.MethodPost,
-		"/invitations",
-		`{"invitee":"cy","email":"cy@example.com","reason":"my brother"}`)
-	if status != http.StatusCreated {
-		t.Fatalf("founder draft: %d %s", status, body)
-	}
-	if !strings.Contains(body, `"status":"minted"`) &&
-		!strings.Contains(body, `"status": "minted"`) {
-		t.Fatalf("founder draft did not self-execute: %s", body)
-	}
-	if sender.calls != 1 {
-		t.Fatalf("%d mails for the founder's mint; want one", sender.calls)
-	}
-	inv, err := led.Invitations()
-	if err != nil || len(inv) != 1 ||
-		inv[0].Sponsor != "founder" || inv[0].Cosigner != "founder" {
-		t.Fatalf("attestation = %+v, %v; founder on both legs", inv, err)
-	}
-
-	// A non-founder on the same hall drafts into the gate.
-	status, body = inviteDo(t, srv, keys["ada"], http.MethodPost,
-		"/invitations",
-		`{"invitee":"dee","email":"dee@example.com","reason":"a friend"}`)
-	if status != http.StatusCreated ||
-		strings.Contains(body, `"status":"minted"`) {
-		t.Fatalf("non-founder self-execute: %d %s", status, body)
-	}
-}
-
-// TestMailPosture pins the degradation paths: no relay configured —
-// the mint stands, the code is retrievable, no mail is pretended;
-// a dead relay — an error path, and the mint still stands with its
-// code.
-func TestMailPosture(t *testing.T) {
-	// Mail off: the founder's mint answers 201 with the code, and
-	// nothing was sent because nothing could be.
-	srv, _, keys := inviteHall(t, strict(), "founder", nil, "founder")
-	status, body := inviteDo(t, srv, keys["founder"], http.MethodPost,
-		"/invitations",
-		`{"invitee":"cy","email":"cy@example.com","reason":"my brother"}`)
-	if status != http.StatusCreated || !strings.Contains(body, `"code"`) {
-		t.Fatalf("mail-off mint: %d %s", status, body)
-	}
-
-	// Dead relay: the mint keeps the code minted, single-use, and
-	// retrievable — the response carries it, and show returns it.
-	dead := &fakeSender{fail: errors.New("relay down")}
-	srv2, _, keys2 := inviteHall(
-		t, strict(), "founder", dead, "founder",
-	)
-	status, body = inviteDo(t, srv2, keys2["founder"], http.MethodPost,
-		"/invitations",
-		`{"invitee":"cy","email":"cy@example.com","reason":"my brother"}`)
-	if status != http.StatusCreated || !strings.Contains(body, `"code"`) {
-		t.Fatalf("dead-relay mint: %d %s", status, body)
-	}
-	var att struct {
-		ID int64 `json:"id"`
-	}
-	if err := json.Unmarshal([]byte(body), &att); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	sc, body := inviteDo(t, srv2, keys2["founder"], http.MethodGet,
-		"/invitations/"+intToStr(att.ID), "")
-	if sc != http.StatusOK || !strings.Contains(body, `"code"`) {
-		t.Fatalf("retrieval after dead relay: %d %s", sc, body)
 	}
 }
 

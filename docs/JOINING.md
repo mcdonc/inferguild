@@ -34,10 +34,12 @@ day. Everyone who invites came in through one of these doors.
 
 ## 2. You sign up and read the rules
 
-The link takes you to the club's web page. You make an account with
-your email, read the one-page house rules (the short version: "be
-fair, don't be a creep, nobody here gets paid, contribute hardware,
-not accounts"), and agree. That's it. You're a member.
+The link takes you to the club's web page. The page shows the
+mailbox your sponsor attested, the one this mail arrived at. You
+type only a display name. You read the one-page house rules (the
+short version: "be fair, don't be a creep, nobody here gets paid,
+contribute hardware, not accounts") and agree. That's it. You're a
+member.
 
 ## 3. If you just want to use AI
 
