@@ -126,7 +126,7 @@ func (h *Hub) LinkCheck(code string) error {
 // link.granted, and close the connection; the node reconnects and
 // authenticates with hello (§2's "from then on"). Expired: re-mint
 // and answer pending — the old URL is dead, the new one is live, and
-// the beadle re-displays it.
+// the daemon re-displays it.
 func (h *Hub) pollLink(s *session) {
 	h.mu.Lock()
 	st := s.link

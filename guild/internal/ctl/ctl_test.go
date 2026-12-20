@@ -17,7 +17,7 @@ import (
 // the socket path.
 func startCtl(t *testing.T, handle func(ctl.Request) ctl.Response) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "beadle.sock")
+	path := filepath.Join(t.TempDir(), "guild.sock")
 	srv, err := ctl.Listen(path, slog.New(slog.DiscardHandler), handle)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func TestPauseResumeRoundTrip(t *testing.T) {
 				OK:     true,
 				State:  "paused",
 				Kind:   "manual",
-				Reason: "beadle pause requested",
+				Reason: "guild pause requested",
 			}
 		case "resume":
 			paused = false
@@ -84,7 +84,7 @@ func TestUnknownCommand(t *testing.T) {
 // TestNoDaemon is the acceptance's CLI case: no socket, or nothing
 // listening behind it, is ErrNoDaemon — a clear error, not a hang.
 func TestNoDaemon(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "beadle.sock")
+	path := filepath.Join(t.TempDir(), "guild.sock")
 	_, err := ctl.Call(path, "pause")
 	if !errors.Is(err, ctl.ErrNoDaemon) {
 		t.Fatalf("err %v, want ErrNoDaemon", err)
@@ -107,7 +107,7 @@ func TestNoDaemon(t *testing.T) {
 // leftover socket from a crashed daemon (nothing answering behind
 // it) is removed so the new one can own the path.
 func TestStaleSocketRemovedOnListen(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "beadle.sock")
+	path := filepath.Join(t.TempDir(), "guild.sock")
 	// A real stale socket: bind, then close without unlinking.
 	ln, err := net.Listen("unix", path)
 	if err != nil {
@@ -163,7 +163,7 @@ func TestListenRefusesLiveDaemon(t *testing.T) {
 // at the path is refused, not removed — a mistyped -control must not
 // delete a member's file.
 func TestListenRefusesNonSocket(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "beadle.sock")
+	path := filepath.Join(t.TempDir(), "guild.sock")
 	if err := os.WriteFile(path, []byte("member data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestSlowEffectsStillAnswer(t *testing.T) {
 // TestCloseStopsServing pins the shutdown path: after Close, a
 // command is a no-daemon error, not a wedged socket.
 func TestCloseStopsServing(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "beadle.sock")
+	path := filepath.Join(t.TempDir(), "guild.sock")
 	srv, err := ctl.Listen(
 		path,
 		slog.New(slog.DiscardHandler),

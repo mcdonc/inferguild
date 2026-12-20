@@ -2,7 +2,7 @@ package main
 
 // The guild-status end to end (issue #55): a real guildhall side —
 // hub, relay, ledger, identity, member keys, both account routes —
-// against a real beadle side — supervisor, dialer, mock engine, the
+// against a real daemon side — supervisor, dialer, mock engine, the
 // daemon's control socket — with the CLI's two halves run in
 // process. The acceptance pins live here: the report's numbers are
 // the journal's numbers, a member below its floor sees numbers not
@@ -574,7 +574,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 		// socket's path, and Unix socket paths are bounded.
 		dir := t.TempDir()
 		fake, err := ctl.Listen(
-			filepath.Join(dir, "beadle.sock"),
+			filepath.Join(dir, "guild.sock"),
 			nil,
 			func(ctl.Request) ctl.Response {
 				return ctl.Response{OK: true, State: protocol.NodeStateActive}

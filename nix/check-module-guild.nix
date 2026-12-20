@@ -1,4 +1,4 @@
-# The beadle module's eval-level check (issue #76): test
+# The guild module's eval-level check (issues #76, #157): test
 # configurations are evaluated against the real module, and the
 # facts a NixOS config renders are asserted IN Nix — the flag line
 # the options produce, the engine config's exact JSON bytes, the
@@ -30,9 +30,9 @@ let
   eval = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
-      self.nixosModules.beadle
+      self.nixosModules.guild
       {
-        services.beadle = {
+        services.guild = {
           enable = true;
           guildhallUrl = "https://guild.example.com";
           catalogKeyFile = "/etc/inferguild/guild.pub";
@@ -61,7 +61,7 @@ let
     ];
   };
   cfg = eval.config;
-  svc = cfg.systemd.services.beadle;
+  svc = cfg.systemd.services.guild;
   exec = svc.serviceConfig.ExecStart;
 
   # The pkgs instance the module itself evaluated under: the engine
@@ -70,7 +70,7 @@ let
   evalPkgs = eval.pkgs;
 
   # The engine config the module should have rendered, byte for byte.
-  expectedEngine = evalPkgs.writeText "beadle-engine.json" (builtins.toJSON {
+  expectedEngine = evalPkgs.writeText "guild-engine.json" (builtins.toJSON {
     identity = "vllm 0.8.5";
     parallel = 3;
     models = [
@@ -98,9 +98,9 @@ let
   evalMin = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
-      self.nixosModules.beadle
+      self.nixosModules.guild
       {
-        services.beadle = {
+        services.guild = {
           enable = true;
           guildhallUrl = "http://hall.lan:8080";
           catalogKeyFile = "/etc/inferguild/guild.pub";
@@ -108,8 +108,8 @@ let
       }
     ];
   };
-  execMin = evalMin.config.systemd.services.beadle.serviceConfig.ExecStart;
-  expectedEngineMin = evalMin.pkgs.writeText "beadle-engine.json"
+  execMin = evalMin.config.systemd.services.guild.serviceConfig.ExecStart;
+  expectedEngineMin = evalMin.pkgs.writeText "guild-engine.json"
     (builtins.toJSON {
       identity = "attached";
       parallel = 1;
@@ -129,9 +129,9 @@ let
   evalBad = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
-      self.nixosModules.beadle
+      self.nixosModules.guild
       {
-        services.beadle = {
+        services.guild = {
           enable = true;
           guildhallUrl = "https://guild.example.com";
           catalogKeyFile = "/etc/inferguild/guild.pub";
@@ -148,7 +148,7 @@ let
     ];
   };
   badAssertions = lib.filter
-    (a: !a.assertion && lib.hasPrefix "services.beadle:" a.message)
+    (a: !a.assertion && lib.hasPrefix "services.guild:" a.message)
     evalBad.config.assertions;
 
   # The stateDir guard: a name systemd cannot take must fail the eval,
@@ -163,9 +163,9 @@ let
     nixpkgs.lib.nixosSystem {
       inherit system;
       modules = [
-        self.nixosModules.beadle
+        self.nixosModules.guild
         {
-          services.beadle = {
+          services.guild = {
             enable = true;
             guildhallUrl = "https://guild.example.com";
             catalogKeyFile = "/etc/inferguild/guild.pub";
@@ -178,7 +178,7 @@ let
   badStateAssertions =
     stateDir:
     lib.filter
-      (a: !a.assertion && lib.hasPrefix "services.beadle:" a.message)
+      (a: !a.assertion && lib.hasPrefix "services.guild:" a.message)
       (stateDirEval stateDir).config.assertions;
 
   # The rendered unit file — the text systemd actually reads, not
@@ -196,7 +196,7 @@ let
     in
     if lib.length parts < 2 then null
     else builtins.head (lib.splitString " " (builtins.elemAt parts 1));
-  unitText = cfg.systemd.units."beadle.service".text;
+  unitText = cfg.systemd.units."guild.service".text;
   unitLines = lib.filter (l: l != "") (lib.splitString "\n" unitText);
   execLines = lib.filter (lib.hasPrefix "ExecStart=") unitLines;
   execLine = lib.head execLines;
@@ -206,10 +206,10 @@ let
     unitLines;
   firstArg = builtins.elemAt unitLines (execIdx + 1);
 in
-assert lib.hasInfix "/bin/beadle" exec;
+assert lib.hasInfix "/bin/guild" exec;
 assert lib.hasInfix " -guildhall wss://guild.example.com/node" exec;
 assert !lib.hasInfix " -state " exec;
-assert lib.hasInfix " -control /var/lib/inferguild/beadle.sock" exec;
+assert lib.hasInfix " -control /var/lib/inferguild/guild.sock" exec;
 assert argAfter " -engine " exec == toString expectedEngine;
 assert lib.hasInfix " -catalog-key /etc/inferguild/guild.pub" exec;
 assert lib.hasInfix " -node n_abc123" exec;
@@ -219,8 +219,8 @@ assert lib.hasInfix " -tokens /run/secrets/inferguild-tokens.json" exec;
 # unprivileged user, no privilege escalation, strict filesystem,
 # empty capability set, writable footprint the state dir alone — and
 # no PrivateDevices: the metered engine needs the GPU devices.
-assert svc.serviceConfig.User == "inferguild-beadle";
-assert svc.serviceConfig.Group == "inferguild-beadle";
+assert svc.serviceConfig.User == "guild";
+assert svc.serviceConfig.Group == "guild";
 assert svc.serviceConfig.NoNewPrivileges or false == true;
 assert svc.serviceConfig.ProtectSystem == "strict";
 assert svc.serviceConfig.ProtectHome or false == true;
@@ -237,10 +237,10 @@ assert svc.serviceConfig.RestrictAddressFamilies == [
   "AF_INET6"
   "AF_UNIX"
 ];
-assert cfg.systemd.services.beadle.after == [ "network-online.target" ];
-assert cfg.systemd.services.beadle.wantedBy == [ "multi-user.target" ];
-assert cfg.users.users.inferguild-beadle.isSystemUser or false == true;
-assert cfg.users.users.inferguild-beadle.uid or 0 == 983;
+assert cfg.systemd.services.guild.after == [ "network-online.target" ];
+assert cfg.systemd.services.guild.wantedBy == [ "multi-user.target" ];
+assert cfg.users.users.guild.isSystemUser or false == true;
+assert cfg.users.users.guild.uid or 0 == 983;
 
 # The minimal shape: ws (not wss) from an http base, the derived
 # /node suffix, no manual-mode flags, the default identity and
@@ -272,8 +272,8 @@ assert lib.all
 # nothing else — exactly one failing module assertion per bad shape:
 # a space (two directories), '.' (unnormalizable, dropped), and an
 # empty segment ('/var/lib//x' reads as absolute '/x', dropped).
-assert lib.length (badStateAssertions "/var/lib/my beadle") == 1;
-assert lib.hasInfix "no empty" (lib.head (badStateAssertions "/var/lib/my beadle")).message;
+assert lib.length (badStateAssertions "/var/lib/my guild") == 1;
+assert lib.hasInfix "no empty" (lib.head (badStateAssertions "/var/lib/my guild")).message;
 assert lib.length (badStateAssertions "/var/lib/.") == 1;
 assert lib.length (badStateAssertions "/var/lib//x") == 1;
 # A legal name stays legal — one segment, charset-safe.
@@ -288,23 +288,23 @@ assert !lib.hasInfix "ExecStartPre" unitText;
 assert lib.hasInfix "StateDirectory=inferguild" unitText;
 assert lib.hasInfix "StateDirectoryMode=0750" unitText;
 assert !lib.hasInfix "ReadWritePaths" unitText;
-assert lib.hasInfix "User=inferguild-beadle" unitText;
-assert lib.hasInfix "Group=inferguild-beadle" unitText;
+assert lib.hasInfix "User=guild" unitText;
+assert lib.hasInfix "Group=guild" unitText;
 assert lib.length execLines == 1;
-assert lib.hasSuffix "/bin/beadle \\" execLine;
+assert lib.hasSuffix "/bin/guild serve \\" execLine;
 assert lib.hasInfix " -guildhall wss://guild.example.com/node \\" firstArg;
 
-runCommand "beadle-module-eval"
+runCommand "guild-module-eval"
 {
   # The rendered engine config, exposed for debugging: `nix eval
-  # .#checks.<system>.beadle-module.passthru.engineJson` shows the
-  # exact file the unit hands the beadle.
+  # .#checks.<system>.guild-module.passthru.engineJson` shows the
+  # exact file the unit hands the daemon.
   passthru.engineJson = expectedEngine.text;
   passthru.unitText = unitText;
-  meta.description = "eval-level assertions for the beadle NixOS module";
+  meta.description = "eval-level assertions for the daemon NixOS module";
 }
   # Eval got this far: every assertion above held. The stamp.
   ''
     touch "$out"
-    echo "beadle module: all assertions passed (unit rendered, hardened, engine config covered)" > "$out"
+    echo "daemon module: all assertions passed (unit rendered, hardened, engine config covered)" > "$out"
   ''

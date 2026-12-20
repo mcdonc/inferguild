@@ -1,19 +1,19 @@
-// Package pause is the beadle's pause authority (issue #22): the
+// Package pause is the daemon's pause authority (issue #22): the
 // one decision point that says whether this node serves. Two ways
-// in — the member's `beadle pause` (manual, sticky until
-// `beadle resume`) and the contention probe (automatic, auto-resume
+// in — the member's `guild pause` (manual, sticky until
+// `guild resume`) and the contention probe (automatic, auto-resume
 // when the coast clears) — and one set of effects, wired by main:
 // the advertisement says paused, new jobs are rejected, in-flight
 // work finishes bounded, the engine children stop.
 //
 // The singleton rule (DESIGN, node anatomy) is why the authority is
-// per-process and singular: two beadles on one box would each read
-// the other's work as foreign load. One beadle, one authority.
+// per-process and singular: two serving nodes on one box would each read
+// the other's work as foreign load. One daemon, one authority.
 //
 // Stickiness is the wire-level half of PROTOCOL §3's MUST: a manual
 // pause out-ranks the probe, and no probe reading lifts it — only
-// `beadle resume` does. An auto pause lifts itself when the probe
-// recovers, and `beadle resume` lifts it too.
+// `guild resume` does. An auto pause lifts itself when the probe
+// recovers, and `guild resume` lifts it too.
 package pause
 
 import (
@@ -179,7 +179,7 @@ func (a *Authority) logPause(from, to Kind, reason string) {
 		a.log.Info("serving resumed", "was", from.String())
 	case from == KindActive && to == KindManual:
 		a.log.Error(
-			"serving paused — member command; sticky until beadle resume",
+			"serving paused — member command; sticky until guild resume",
 			"reason",
 			reason,
 		)

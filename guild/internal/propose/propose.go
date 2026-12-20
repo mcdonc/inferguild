@@ -1,4 +1,4 @@
-// Package propose is the beadle's half of the catalog intake
+// Package propose is the daemon's half of the catalog intake
 // (PROTOCOL.md §11, issue #119): a model the member's engine serves
 // but the Book of Rates does not carry is drafted here — the
 // container's files enumerated in the declared directory, hashed in
@@ -8,7 +8,7 @@
 //
 // The lane is container-shaped by construction (the issue's rule: a
 // proposal requires container + path — no declared-only,
-// weights-less proposals). Only what the beadle can measure goes on
+// weights-less proposals). Only what the daemon can measure goes on
 // the wire: names, sha256, sizes. The claimed quant and context
 // come from the member's config and ride verbatim; the runtime
 // gates police the claim, and the founder's queue renders the whole

@@ -84,7 +84,7 @@ func TestFileSavePerms(t *testing.T) {
 
 // TestOpenRejectsCorruptFile pins startup validation: a file that
 // exists but does not parse, or parses to half an identity, fails
-// Open — the beadle should fail at startup, not at the first hello.
+// Open — the daemon should fail at startup, not at the first hello.
 func TestOpenRejectsCorruptFile(t *testing.T) {
 	dir := t.TempDir()
 	for name, body := range map[string]string{

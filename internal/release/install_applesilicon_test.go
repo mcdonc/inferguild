@@ -16,7 +16,7 @@ import (
 // uname shim: the installer's only host dependency is what uname
 // answers, so the shim decides the platform the script sees. The
 // service setup itself never runs here — every installer test goes
-// through BEADLE_INSTALL_ROOT, the documented no-sudo seam — what
+// through GUILD_INSTALL_ROOT, the documented no-sudo seam — what
 // the tests pin is the platform selection, the install layout, and
 // the refusals.
 
@@ -26,9 +26,9 @@ import (
 func darwinSet(t *testing.T) *fixture {
 	t.Helper()
 	return stageSet(t, func(files map[string][]byte) {
-		files["beadle-darwin-arm64.tar.gz"] = tarGz(
+		files["guild-darwin-arm64.tar.gz"] = tarGz(
 			t,
-			tarEntry{name: "beadle", mode: 0o755, body: instBeadleBody},
+			tarEntry{name: "guild", mode: 0o755, body: instDaemonBody},
 		)
 	})
 }
@@ -74,15 +74,15 @@ func TestInstallerDarwinArm64Installs(t *testing.T) {
 		t.Errorf("output does not name the darwin platform:\n%s", out)
 	}
 
-	bin := filepath.Join(root, "usr/local/bin/inferguild-beadle")
+	bin := filepath.Join(root, "usr/local/bin/guild")
 	got, err := os.ReadFile(bin)
 	if err != nil {
 		t.Fatalf("binary not installed: %v\n%s", err, out)
 	}
 	if want := tarBody(
-		t, filepath.Join(f.dir, "beadle-darwin-arm64.tar.gz"), "beadle",
+		t, filepath.Join(f.dir, "guild-darwin-arm64.tar.gz"), "guild",
 	); string(got) != want {
-		t.Error("installed binary is not the darwin archive's beadle")
+		t.Error("installed binary is not the darwin archive's daemon")
 	}
 
 	raw, err := os.ReadFile(filepath.Join(root,
@@ -104,22 +104,23 @@ func TestInstallerDarwinArm64Installs(t *testing.T) {
 	}
 
 	// The staged service file is the LaunchDaemon (the Linux install
-	// stages a unit under the same seam): the beadle's flags, the
+	// stages a unit under the same seam): the daemon's flags, the
 	// dedicated user, and the state-dir log the approval link lands
 	// in.
 	plist, err := os.ReadFile(filepath.Join(root,
-		"Library", "LaunchDaemons", "guild.inferguild-beadle.plist"))
+		"Library", "LaunchDaemons", "guild.plist"))
 	if err != nil {
 		t.Fatalf("LaunchDaemon not staged: %v\n%s", err, out)
 	}
 	plistText := string(plist)
 	for _, want := range []string{
 		"<key>Label</key>",
-		"<string>guild.inferguild-beadle</string>",
-		"<string>inferguild-beadle</string>", // UserName: unprivileged
+		"<string>guild</string>", // the label; UserName: unprivileged
+		"    <string>/usr/local/bin/guild</string>",
+		"    <string>serve</string>",
 		"-guildhall",
 		"ws://" + strings.TrimPrefix(srv.URL, "http://") + "/node",
-		"<string>/Library/Application Support/inferguild/beadle.log</string>",
+		"<string>/Library/Application Support/inferguild/guild.log</string>",
 		"<key>RunAtLoad</key>",
 		"<key>KeepAlive</key>",
 	} {
@@ -172,19 +173,19 @@ func TestInstallerDarwinUpdateSwapsTheBinary(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("update: exit = %d\n%s", code, out)
 	}
-	if !strings.Contains(out, "updating: beadle v0.1.0-test ->") {
+	if !strings.Contains(out, "updating: guild v0.1.0-test ->") {
 		t.Errorf("update does not report the old version:\n%s", out)
 	}
 
-	bin := filepath.Join(root, "usr/local/bin/inferguild-beadle")
+	bin := filepath.Join(root, "usr/local/bin/guild")
 	got, err := os.ReadFile(bin)
 	if err != nil {
 		t.Fatalf("binary not installed: %v\n%s", err, out)
 	}
 	if want := tarBody(
-		t, filepath.Join(f.dir, "beadle-darwin-arm64.tar.gz"), "beadle",
+		t, filepath.Join(f.dir, "guild-darwin-arm64.tar.gz"), "guild",
 	); string(got) != want {
-		t.Error("the update did not land the archive's beadle")
+		t.Error("the update did not land the archive's daemon")
 	}
 	mustNotExist(t, bin+".new")
 
@@ -236,9 +237,9 @@ func TestInstallerRefusesCraftedGuildhallURL(t *testing.T) {
 	if !strings.Contains(out, "plain ASCII") {
 		t.Errorf("refusal does not name the charset gate:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 	plist := filepath.Join(root,
-		"Library", "LaunchDaemons", "guild.inferguild-beadle.plist")
+		"Library", "LaunchDaemons", "guild.plist")
 	mustNotExist(t, plist)
 }
 
@@ -261,11 +262,11 @@ func TestInstallerRefusesIntelMac(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("an Intel Mac install ran:\n%s", out)
 	}
-	if !strings.Contains(out, "Intel Macs get no beadle") ||
+	if !strings.Contains(out, "Intel Macs get no serving mode") ||
 		!strings.Contains(out, "Apple Silicon") {
 		t.Errorf("refusal does not name the Intel rule:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 	mustNotExist(t, filepath.Join(root, "etc/inferguild/guild.pub"))
 }
 
@@ -289,8 +290,8 @@ func TestInstallerDarwinRefusesMissingBundle(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("an install without a darwin bundle ran:\n%s", out)
 	}
-	if !strings.Contains(out, "no beadle for darwin/arm64") {
+	if !strings.Contains(out, "no guild for darwin/arm64") {
 		t.Errorf("refusal does not name the missing platform:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 }

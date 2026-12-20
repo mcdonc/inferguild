@@ -16,13 +16,13 @@ func TestManualPauseLifecycle(t *testing.T) {
 	if a.Kind() != pause.KindActive || a.Paused() {
 		t.Fatal("new authority is not active")
 	}
-	if !a.Pause("beadle pause requested") {
+	if !a.Pause("guild pause requested") {
 		t.Fatal("pause from active should transition")
 	}
 	if a.Kind() != pause.KindManual || !a.Paused() {
 		t.Fatalf("kind %v after pause", a.Kind())
 	}
-	if a.Reason() != "beadle pause requested" {
+	if a.Reason() != "guild pause requested" {
 		t.Fatalf("reason %q", a.Reason())
 	}
 	if a.Pause("again") {
@@ -102,7 +102,7 @@ func TestManualUpgradesAuto(t *testing.T) {
 	}
 }
 
-// TestResumeLiftsAuto pins the CLI's reach: `beadle resume` ends an
+// TestResumeLiftsAuto pins the CLI's reach: `guild resume` ends an
 // auto pause too — the member said serve, and the probe's next
 // reading, not a cooldown, decides what follows.
 func TestResumeLiftsAuto(t *testing.T) {

@@ -775,8 +775,8 @@ func signChallenge(
 }
 
 // TestChallengeSignVerifyRoundTrip pins the dispatch round trip:
-// a set signed at rotation verifies at the beadle, across a wire
-// round trip — the guildhall signs its Go value, the beadle
+// a set signed at rotation verifies at the daemon, across a wire
+// round trip — the guildhall signs its Go value, the daemon
 // re-canonicalizes what the JSON decode handed it, and the two
 // must agree byte for byte.
 func TestChallengeSignVerifyRoundTrip(t *testing.T) {
@@ -803,7 +803,7 @@ func TestChallengeSignVerifyRoundTrip(t *testing.T) {
 
 // TestChallengeSignatureFailures pins the refusal half: a tampered
 // probe, a re-labeled set, an unsigned dispatch, and a foreign key
-// all fail — the beadle answers nothing it cannot attribute.
+// all fail — the daemon answers nothing it cannot attribute.
 func TestChallengeSignatureFailures(t *testing.T) {
 	pub, priv := genKey(t)
 	d := challengeFixture()
@@ -842,7 +842,7 @@ func TestChallengeSignatureFailures(t *testing.T) {
 
 // TestSignChallengeRejectsBadSets pins the signer's input gate: a
 // set Validate refuses is never signed, so the guildhall cannot
-// bless a dispatch the beadle would refuse unread.
+// bless a dispatch the daemon would refuse unread.
 func TestSignChallengeRejectsBadSets(t *testing.T) {
 	_, priv := genKey(t)
 	d := challengeFixture()
@@ -850,7 +850,7 @@ func TestSignChallengeRejectsBadSets(t *testing.T) {
 	if _, err := catalog.SignChallenge(d, priv); err == nil {
 		t.Fatal(
 			"a bad set signed — the signature must never bless a dispatch the " +
-				"beadle refuses",
+				"daemon refuses",
 		)
 	}
 }

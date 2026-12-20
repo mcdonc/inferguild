@@ -31,7 +31,7 @@ buildGoModule {
     "-X main.version=${version}"
   ];
 
-  vendorHash = "sha256-82xql9W0MQFClen9dxBVWlHZ70pqefPFm05FKPqMKiI=";
+  vendorHash = "sha256-MhdxAZMGnWQ+bumoRU37HdDdgMoVVw1nTLnn54TitNk=";
 
   meta = {
     description = "inferguild guildhall — the OpenAI-compatible surface, the mutual-credit ledger, and the release channel";

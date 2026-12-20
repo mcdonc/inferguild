@@ -1,5 +1,5 @@
 // Package account is the guildhall's account surface (issue #55):
-// the ledger's read skins, beside the CLI the beadle ships.
+// the ledger's read skins, beside the CLI the daemon ships.
 // DESIGN's model-picker table fixes the boundary — balance, floor,
 // earnings, and serving state live here, not in /v1/models. Two
 // routes, two credential kinds, one projection:
@@ -17,7 +17,7 @@
 //     node). The member resolves through the node's binding in the
 //     identity store, the same binding the credit leg reads. The
 //     JSON carries the ledger numbers alone — the CLI's serving
-//     block is the beadle's own, read locally, and the node
+//     block is the daemon's own, read locally, and the node
 //     inventory is the page's to render; a route whose body scales
 //     with the guild keeps that scaling where the reader is.
 //
@@ -197,7 +197,7 @@ func (s *Surface) memberNodes(member string) []NodeView {
 // statusBody is the ledger numbers' wire shape — the status
 // route's answer, sized to what its one consumer reads. The node
 // inventory stays out: it scales with the guild, and the CLI's
-// serving block is the beadle's own.
+// serving block is the daemon's own.
 type statusBody struct {
 	Member   string `json:"member"`
 	Balance  int64  `json:"balance"`

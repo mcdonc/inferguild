@@ -97,7 +97,7 @@ func (f engineFile) PauseDrain() time.Duration {
 // command, no models — and the tripwire's host rule (#123): an
 // engine url whose host is not a local address refuses the load,
 // with the honest error. The hall never sees the engine url (the
-// beadle connects to it member-locally), so the check lives where
+// daemon connects to it member-locally), so the check lives where
 // the url lives. allowedHosts names the founder's overlay file; an
 // empty word runs the built-in rule alone.
 func loadEngineConfig(path, allowedHosts string) (engineFile, error) {
@@ -130,7 +130,7 @@ func loadEngineConfig(path, allowedHosts string) (engineFile, error) {
 
 // checkEngineHosts is the honest-accident refusal (#123 belt 2):
 // an engine url — the shared one or a per-model one — whose host is
-// not a local address refuses the load. The beadle meters an engine
+// not a local address refuses the load. The daemon meters an engine
 // on this machine; an engine on a remote host is a forwarding
 // endpoint, and its bytes are bytes nobody verified. It catches the
 // member who pasted their subscription's base url — or pointed at
@@ -149,7 +149,7 @@ func (f engineFile) checkEngineHosts(path string, tri *tripwire.Lists) error {
 		host, ok := tripwire.HostOf(u)
 		if !ok {
 			return fmt.Errorf(
-				"engine config %s: url %q names no host — the beadle "+
+				"engine config %s: url %q names no host — the daemon "+
 					"connects to an engine endpoint",
 				path,
 				u,
@@ -163,7 +163,7 @@ func (f engineFile) checkEngineHosts(path string, tri *tripwire.Lists) error {
 		}
 		return fmt.Errorf(
 			"engine config %s: url host %q is not a local address — the "+
-				"beadle meters an engine on this machine, and an engine on a "+
+				"daemon meters an engine on this machine, and an engine on a "+
 				"remote host is a forwarding endpoint: it serves bytes nobody "+
 				"verified. Point url at the engine on this box (loopback or a "+
 				"LAN address); a genuinely remote engine needs the founder's "+
@@ -186,7 +186,7 @@ func (f engineFile) modelURLs() []string {
 }
 
 // checkModes refuses the misconfigurations a config can carry: a
-// missing identity, the refused command key (#110 — the beadle
+// missing identity, the refused command key (#110 — the daemon
 // meters an engine you run, it never spawns one), no url anywhere,
 // no models, and parallel's own knob rules (#82).
 func (f engineFile) checkModes(path string) error {
@@ -198,7 +198,7 @@ func (f engineFile) checkModes(path string) error {
 		)
 	case len(f.Command) > 0:
 		return fmt.Errorf(
-			"engine config %s: command is refused — attach-only (#110): the beadle "+
+			"engine config %s: command is refused — attach-only (#110): the daemon "+
 				"meters an engine you run, it never spawns one; set url",
 			path,
 		)
@@ -386,7 +386,7 @@ func (f engineFile) validateLocalFirst(path string) error {
 		return fmt.Errorf(
 			"engine config %s: pause_drain_s must be at most %ds — the CLI's reply "+
 				"budget (ctl.ResponseTimeout) is 30s, and a grace period past it "+
-				"answers `beadle pause` with a timeout while the daemon does exactly "+
+				"answers `guild pause` with a timeout while the daemon does exactly "+
 				"what it was configured to do",
 			path,
 			maxPauseDrainS,
@@ -453,7 +453,7 @@ func catalogGateOf(
 // the dialer's read loop, which owns no logger; stderr is the
 // daemon's own sink (slog's TextHandler writes there).
 func logPersist(err error) {
-	fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
+	fmt.Fprintf(os.Stderr, "daemon: %v\n", err)
 }
 
 // proposalLanes translates the engine config into the proposal

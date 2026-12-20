@@ -166,13 +166,13 @@ func (s *session) run() (handshakeOK bool, err error) {
 	return true, s.readLoop()
 }
 
-// handshake performs PROTOCOL.md §1 from the beadle's side: send
+// handshake performs PROTOCOL.md §1 from the daemon's side: send
 // hello, read welcome. The guildhall's rejection — error{
 // unsupported_version | auth_failed} then close — is returned as a
 // rejectedError so Run can log the code; a welcome at a version the
-// beadle cannot speak is the mirror of the guildhall's own N−1
-// check (a v2 welcome to a v1 beadle is a protocol violation on the
-// guildhall's side, but the beadle's remedy is the same: refuse,
+// daemon cannot speak is the mirror of the guildhall's own N−1
+// check (a v2 welcome to a v1 daemon is a protocol violation on the
+// guildhall's side, but the daemon's remedy is the same: refuse,
 // close, retry).
 func (s *session) handshake() error {
 	nodeID, token, ok := s.d.creds.Current()
@@ -206,7 +206,7 @@ func (s *session) handshake() error {
 	return s.decodeWelcome(typ, b)
 }
 
-// linkHandshake is the beadle's half of §2: send link.request, read
+// linkHandshake is the daemon's half of §2: send link.request, read
 // link.pending (the code and URL a member approves), and mark the
 // session linking — the poll loop and the granted handling in
 // handle take it from there.
@@ -247,7 +247,7 @@ func (s *session) decodeLinkPending(typ websocket.MessageType, b []byte) error {
 	switch m := msg.(type) {
 	case *protocol.LinkPending:
 		if !protocol.AcceptsVersion(m.V) {
-			return errors.New("guildhall speaks a protocol version this beadle cannot")
+			return errors.New("guildhall speaks a protocol version this daemon cannot")
 		}
 		if m.Code == "" || m.URL == "" {
 			return errors.New("link.pending without a code or URL")
@@ -265,7 +265,7 @@ func (s *session) decodeLinkPending(typ websocket.MessageType, b []byte) error {
 
 // notifyLink shows the approval code and URL — the member's action
 // item. Codes and URLs are human-facing, not secrets; OnLinkPending
-// installs a custom display (beadle main prints it plainly).
+// installs a custom display (daemon main prints it plainly).
 func (s *session) notifyLink(code, url string) {
 	if s.d.cfg.OnLinkPending != nil {
 		s.d.cfg.OnLinkPending(code, url)
@@ -317,7 +317,7 @@ func (s *session) decodeWelcome(typ websocket.MessageType, b []byte) error {
 	switch m := msg.(type) {
 	case *protocol.Welcome:
 		if !protocol.AcceptsVersion(m.V) {
-			return errors.New("guildhall speaks a protocol version this beadle cannot")
+			return errors.New("guildhall speaks a protocol version this daemon cannot")
 		}
 		if m.HeartbeatS <= 0 {
 			return errors.New("welcome without a heartbeat_s; cannot advertise capacity")
@@ -347,7 +347,7 @@ func (s *session) decodeWelcome(typ websocket.MessageType, b []byte) error {
 
 // readLoop receives every guildhall frame. coder/websocket answers
 // the guildhall's pings underneath this loop (§1.4's node side of
-// liveness, by construction: a beadle that reads is a beadle that
+// liveness, by construction: a node that reads is a node that
 // pongs). Bad frames and unknown types are logged, not fatal — the
 // ignore rule (Conventions: Forward compatibility). The loop
 // returns when the connection dies, which is Run's signal to
@@ -491,7 +491,7 @@ func (s *session) linkGranted(m *protocol.LinkGranted) {
 // dispatch that raced a pause flip is skipped, and one that raced a
 // drain finishes within DrainWait's bound like any job — and its one
 // emitted frame, challenge.result, is stamped and sent by the
-// session. A beadle that is draining, or paused (issue #22, the
+// session. A daemon that is draining, or paused (issue #22, the
 // local-first rule: challenge load is guild load), or racing a
 // pause flip skips the set: nothing is emitted, and the guildhall's
 // scheduler re-dispatches into a window where the node can answer.
@@ -553,7 +553,7 @@ func (s *session) challengeRefused() string {
 
 // startJob runs one job on its own goroutine (§5): the handler gets
 // a context canceled by job.cancel and by session death, and emits
-// stream.* frames the session stamps and sends. A beadle that is
+// stream.* frames the session stamps and sends. A daemon that is
 // draining — or paused (issue #22), or was never wired with a Jobs
 // handler — rejects the job instead; job-level, never
 // session-level (§7).
@@ -561,7 +561,7 @@ func (s *session) challengeRefused() string {
 // The reject-check and the WaitGroup Add ride one jobsMu critical
 // section with drainWatch's flip-and-Wait: the Add must not land
 // after a Wait already returned (Go's WaitGroup rule — violation
-// panics and kills the beadle), and a job that slips past a drain
+// panics and kills the daemon), and a job that slips past a drain
 // in progress would be cancelled out from under §1.5's
 // "finishes in-flight jobs". One lock, both sides — hub.track's
 // done.Add pattern, replicated. The pause gate's claim is the

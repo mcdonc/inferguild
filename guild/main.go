@@ -1,14 +1,13 @@
-// Command guild is the member-side binary: one command carries the
-// member verbs and the serving daemon (issue #157). A member who
-// only uses AI installs nothing but this binary; a member who
-// serves runs the same binary as the beadle daemon. One command per
-// side of the wire: guildhall runs the hall, guild runs the member.
-// The member verbs (join, link, address, token, tab, status) are
-// ordinary client calls to the hall's Bearer API; `guild serve`
-// boots the beadle — the node agent that offers spare GPU hours to
-// the guild and streams answers back over an outbound connection
-// (see README and docs/DESIGN.md). "Beadle" stays the role word:
-// run `guild serve`, and that machine is a beadle.
+// Command guild is the member-side binary (issue #157): one
+// command carries the member verbs and the serving daemon. A
+// member who only uses AI installs this one binary and has a way
+// to act; a member who serves runs the same command as the daemon.
+// One command per side of the wire: guildhall runs the hall, guild
+// runs the member. The member verbs (join, link, address, token,
+// tab, status) are ordinary client calls to the hall's Bearer API;
+// `guild serve` boots the daemon — the node agent that offers
+// spare GPU hours to the guild and streams answers back over an
+// outbound connection (see README and docs/DESIGN.md).
 //
 // What exists today (issues #12, #16, #17, #20, #21, #22, #43,
 // #55): the guildhall link — hello, capacity advertisement on the
@@ -18,17 +17,17 @@
 // self-benchmarked before the node may say active), job serving: a
 // job.start runs against the engine its model resolves to and its
 // answer streams back as guild events, with draining on shutdown
-// (§1.5) — node identity: a beadle with no token runs the §2 device
+// (§1.5) — node identity: a node with no token runs the §2 device
 // flow (link.request → link.pending → poll → link.granted), stores
 // the granted identity under -state, and discards it for relinking
 // when the guildhall rejects it — local-first pause (#22): a
-// pause authority with two ways in (the member's `beadle pause` /
-// `beadle resume` CLI over a Unix-domain control socket, sticky; and
+// pause authority with two ways in (the member's `guild pause` /
+// `guild resume` CLI over a Unix-domain control socket, sticky; and
 // the contention probe — a single-token generation every ~30s whose
 // time-to-first-token collapse is foreign load, auto-resuming when
 // probes recover), whose effects stop new jobs, finish in-flight
 // work bounded, free VRAM, and advertise `paused` out-of-band —
-// `beadle status` (#55, the member-facing `guild status`): the
+// `guild status` (#55, the member-facing `guild status`): the
 // member's ledger numbers (balance, floor, earnings) fetched from
 // the guildhall's account route with the node's own token, beside
 // the serving state read from the daemon's control socket — the
@@ -104,7 +103,7 @@ func main() {
 	// runs), `guild setup probe/locate/check/write/schema` (the
 	// guided intake's local verbs), and the control clients `guild
 	// pause`, `guild resume`, and `guild status` — is today's
-	// beadle surface under one roof. The member scope — `guild
+	// daemon surface under one roof. The member scope — `guild
 	// join`, `guild link`, `guild address`, `guild token`, and
 	// `guild tab` — is the hall's Bearer API driven from the
 	// member's own machine, the member key typed or piped per act,
@@ -150,7 +149,7 @@ piped per act — never argv, never stored):
   guild token issue|revoke        mint and revoke serving tokens for your apps
   guild tab                       the pull-record view: the numbers, the records
 
-serving verbs (the beadle under the same roof):
+serving verbs (the daemon under the same roof):
   guild serve                     run the daemon (the systemd unit's ExecStart)
   guild setup probe|locate|check|write|schema
                                   the guided intake's local verbs
@@ -161,11 +160,12 @@ http://127.0.0.1:8080); the member key comes from $GUILD_KEY, stdin
 when piped, or the terminal prompt.
 `
 
-// runDaemon is the beadle proper (`guild serve`): flags in,
+// runDaemon is the daemon proper (`guild serve`): flags in,
 // identity and engine config resolved, the pause authority wired
 // between the dialer and the engine supervisor, the control socket
 // opened, both Run loops started, and the signal-driven shutdown
 // waited out. It returns the process's exit code.
+
 // daemonOpts is `guild serve`'s parsed flag line.
 type daemonOpts struct {
 	guildhallURL   string
@@ -201,7 +201,7 @@ func daemonFlags(args []string) (*daemonOpts, int) {
 			"verify-before-load)")
 	fs.StringVar(&opts.controlPath, "control", "",
 		"Unix-domain control socket for guild pause/resume; default <state "+
-			"dir>/beadle.sock")
+			"dir>/guild.sock")
 	fs.StringVar(&opts.allowedHosts, "allowed-hosts", "",
 		"path to the tripwire overlay file (#123): engine hosts the founder "+
 			"excepted from the local-address rule — JSON with an "+
@@ -263,7 +263,7 @@ func daemonBoot(opts *daemonOpts) daemonBootBits {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// The trust boundary (#43, §4): every configured model is gated
 	// on the signed catalog before it may load, advertise, or serve.
-	// Without a pinned key nothing can verify — a beadle that cannot
+	// Without a pinned key nothing can verify — a node that cannot
 	// verify serves nothing, so a missing key is a startup refusal,
 	// not a degraded boot (DESIGN: "the model-ID-is-a-guarantee rule
 	// outranks convenience").
@@ -386,7 +386,7 @@ func runDaemon(args []string) int {
 	// startup path re-proves the node
 	// before it may say active.
 	wirePause(auth, d, sup, engCfg.PauseDrain())
-	// The control socket: beadle pause/resume/status reach the
+	// The control socket: guild pause/resume/status reach the
 	// daemon here. No path means no channel — the log says what is
 	// missing.
 	ctlSrv := startControl(opts.controlPath, opts.stateDir, auth, d, log)
@@ -431,8 +431,8 @@ func runDaemon(args []string) int {
 	return 0
 }
 
-// startControl opens the control socket for `beadle pause`,
-// `beadle resume`, and `beadle status` — the member's manual reach
+// startControl opens the control socket for `guild pause`,
+// `guild resume`, and `guild status` — the member's manual reach
 // into the running daemon, over a Unix-domain file in the state dir
 // (no listening port; the dial-out rule's spirit, kept local). A
 // nil return with no error means no path was configured, which the
@@ -464,7 +464,7 @@ func startControl(
 // the authority, and every answer reports the state the authority
 // landed on. The effects (the drain) run inside the
 // call — the CLI's reply arrives when the transition is done, which
-// is what a member typing `beadle pause` wants to know. Status
+// is what a member typing `guild pause` wants to know. Status
 // (#55) reads the dialer's Serving — the same derivation the next
 // capacity frame carries, never a second opinion — and answers at
 // once (no drain runs behind it).
@@ -509,7 +509,7 @@ func controlState(auth *pause.Authority) ctl.Response {
 }
 
 // socketPath resolves the control socket's location: the explicit
-// flag, else the state dir's beadle.sock. Manual mode (no state
+// flag, else the state dir's guild.sock. Manual mode (no state
 // dir) has no default — the dial-out-only dev shape owns no path
 // until an operator picks one.
 func socketPath(controlPath, stateDir string) (string, error) {
@@ -517,11 +517,35 @@ func socketPath(controlPath, stateDir string) (string, error) {
 		return controlPath, nil
 	}
 	if stateDir != "" {
-		return filepath.Join(stateDir, "beadle.sock"), nil
+		return filepath.Join(stateDir, "guild.sock"), nil
 	}
 	return "", errors.New(
-		"no -control and no -state (the default socket is <state dir>/beadle.sock)",
+		"no -control and no -state (the default socket is <state dir>/guild.sock)",
 	)
+}
+
+// legacySocket is the control socket's pre-rename name. The rename
+// to guild.sock is #157's; the installer swaps the daemon and the
+// CLI together, so this fallback exists for one upgrade cycle only:
+// a CLI newer than the daemon it talks to. The state dir and the
+// config format are otherwise unchanged.
+const legacySocket = "beadle.sock"
+
+// dialPath picks the socket a control client calls: the resolved
+// path, or the state dir's legacy name when only that exists — the
+// running daemon predates the CLI and still listens there.
+func dialPath(resolved, stateDir string) string {
+	if stateDir == "" || resolved != filepath.Join(stateDir, "guild.sock") {
+		return resolved
+	}
+	if _, err := os.Stat(resolved); err == nil {
+		return resolved
+	}
+	legacy := filepath.Join(stateDir, legacySocket)
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return resolved
 }
 
 // controlCommands are the CLI subcommands that talk to a running
@@ -534,7 +558,7 @@ var controlCommands = map[string]func(args []string) int{
 	"status": runStatus,
 }
 
-// runControl is the CLI half of `beadle pause` / `beadle resume`:
+// runControl is the CLI half of `guild pause` / `guild resume`:
 // speak one command to the daemon's control socket, print the
 // state it landed on, and exit. No daemon is a clear error, not a
 // hang and not a silence — exit 1, the socket's path named.
@@ -543,7 +567,7 @@ func runControl(cmd string, args []string) int {
 	stateDir := fs.String(
 		"state",
 		"",
-		"state directory (its beadle.sock is the default control socket)",
+		"state directory (its guild.sock is the default control socket)",
 	)
 	controlPath := fs.String(
 		"control",
@@ -559,7 +583,7 @@ func runControl(cmd string, args []string) int {
 		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
 		return 2
 	}
-	resp, err := ctl.Call(path, cmd)
+	resp, err := ctl.Call(dialPath(path, *stateDir), cmd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
 		return 1
@@ -583,7 +607,7 @@ func runControl(cmd string, args []string) int {
 
 // statusAccount is the ledger half's shape, decoded from the
 // guildhall's GET /account/status (#55). Nodes are the page's
-// business — the CLI's serving block is the beadle's own, read
+// business — the CLI's serving block is the daemon's own, read
 // locally.
 type statusAccount struct {
 	Member   string `json:"member"`
@@ -592,7 +616,7 @@ type statusAccount struct {
 	Earnings int64  `json:"earnings"`
 }
 
-// runStatus is the CLI half of `beadle status` (issue #55 — the
+// runStatus is the CLI half of `guild status` (issue #55 — the
 // member-facing `guild status`): two halves, one boring report.
 // The serving half reads the running daemon's control socket, whose
 // answer is the dialer's own Serving — the same derivation the next
@@ -608,7 +632,7 @@ func runStatus(args []string) int {
 	stateDir := fs.String(
 		"state",
 		"",
-		"state directory (its beadle.sock is the default control socket; its "+
+		"state directory (its guild.sock is the default control socket; its "+
 			"node.json the ledger half's identity)",
 	)
 	controlPath := fs.String(
@@ -671,14 +695,14 @@ func runStatus(args []string) int {
 }
 
 // statusServing asks the daemon for its serving state over the
-// control socket — the same channel `beadle pause` speaks, the
+// control socket — the same channel `guild pause` speaks, the
 // same resolution of -control and -state's default.
 func statusServing(controlPath, stateDir string) (ctl.Response, error) {
 	path, err := socketPath(controlPath, stateDir)
 	if err != nil {
 		return ctl.Response{}, err
 	}
-	resp, err := ctl.Call(path, "status")
+	resp, err := ctl.Call(dialPath(path, stateDir), "status")
 	if err != nil {
 		return ctl.Response{}, err
 	}
@@ -825,7 +849,7 @@ var statusOut io.Writer = os.Stdout
 // own name and version, the engine build string, and the OS. The
 // engine identity is a config fact (engine.Config.Identity —
 // "llama.cpp b1234" in production, "mock-engine b0" in dev), not
-// something the beadle could measure honestly at runtime; the
+// something the daemon could measure honestly at runtime; the
 // guildhall routes against engine build numbers, so a made-up value
 // would poison future routing.
 func daemonReport(engineIdentity string) protocol.DaemonReport {
@@ -894,9 +918,9 @@ func resolveIdentity(
 // through identity's loader, so one fixture serves both sides of
 // the dial: flat node_id → token values and the entry-object
 // shape with member bindings — the guildhall's reads accept both,
-// and a beadle must not choke on a file its guildhall rewrote
+// and a node must not choke on a file its guildhall rewrote
 // rich. An empty node id or token value is rejected: an empty
-// secret would authenticate nothing, and a beadle that
+// secret would authenticate nothing, and a node that
 // auth-fails forever on a bad file should fail at startup
 // instead. The value is a bearer secret: never logged.
 func loadToken(path, nodeID string) (string, error) {
@@ -919,7 +943,7 @@ func loadToken(path, nodeID string) (string, error) {
 }
 
 // showLink is the member-facing half of the §2 flow: the URL a
-// member approves this node at, printed while the beadle polls.
+// member approves this node at, printed while the daemon polls.
 // Codes and URLs are human-facing, not secrets.
 func showLink(code, url string) {
 	fmt.Fprintf(

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # mock lane — the e2e harness's hermetic half (issue #57): the real
-# guildhall, the real beadle, and the real engine supervisor around
+# guildhall, the real daemon, and the real engine supervisor around
 # the fake llama-server, pinned to the protocol facts CI must never
 # regress — the dial → chat → meter cycle.
 #
@@ -12,7 +12,7 @@
 # moved by the pinned groats the fixture's chats bill.
 #
 # The catalog dance mirrors catalog-lane.sh: the lane mints a key,
-# the guildhall signs the dev catalog with it, and the beadle
+# the guildhall signs the dev catalog with it, and the daemon
 # verifies and hashes before the mock engine may serve — the trust
 # boundary stays in the path even where the engine is a stub.
 #
@@ -26,7 +26,7 @@ tmp=$(mktemp -d)
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 go build -o "$tmp/guildhall" ./guildhall
-go build -o "$tmp/beadle" ./beadle
+go build -o "$tmp/daemon" ./guild
 go build -o "$tmp/mockengine" ./dev/mockengine
 
 cleanup() { kill "${me:-}" "${gh:-}" "${bd:-}" 2>/dev/null || true; }
@@ -37,14 +37,14 @@ gh_addr=127.0.0.1:8096
 me_addr=127.0.0.1:8097
 
 # The tokens fixture is dev/tokens.json itself: the node maps to the
-# member beadle, and with -auth=false the gateway's client-side
+# member daemon, and with -auth=false the gateway's client-side
 # member is dev — the double entry's two halves, two members, the
 # shape the meter pin below reads (the serving member's numbers
 # through the account status route, #55).
 tokens=dev/tokens.json
 
 # 1. the catalog trust boundary: a fresh key, the guildhall signing
-# the dev catalog, the beadle verifying against the pinned public
+# the dev catalog, the daemon verifying against the pinned public
 # half before the model may load or advertise.
 "$tmp/guildhall" catalog keygen -o "$tmp/key.pem" >"$tmp/pub.pem" 2>"$tmp/keygen.log"
 cp dev/catalog.json "$tmp/catalog.json"
@@ -59,12 +59,12 @@ gh=$!
 for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; sleep 0.1; done
 grep -q "catalog open" "$tmp/guildhall.log" || fail "guildhall never opened its catalog"
 
-# 2. the dial: the beadle connects, verifies, hashes, advertises.
-"$tmp/beadle" -guildhall "ws://$gh_addr/node" -node n_dev_1 -tokens "$tokens" \
-  -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" &>"$tmp/beadle.log" &
+# 2. the dial: the daemon connects, verifies, hashes, advertises.
+"$tmp/daemon" serve -guildhall "ws://$gh_addr/node" -node n_dev_1 -tokens "$tokens" \
+  -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" &>"$tmp/guild.log" &
 bd=$!
-for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/beadle.log" && break; sleep 0.1; done
-grep -q "guildhall connected" "$tmp/beadle.log" || fail "beadle never connected"
+for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/guild.log" && break; sleep 0.1; done
+grep -q "guildhall connected" "$tmp/guild.log" || fail "daemon never connected"
 chat() { curl -s -m 30 -X POST "http://$gh_addr/v1/chat/completions" -H 'content-type: application/json' -d "$1"; }
 
 # The node advertises only after the supervisor's first probe and
@@ -133,7 +133,7 @@ echo "non-stream: content and usage pinned"
 # grot, and the two together credit the node's member exactly 2.
 # The client half of the double entry is dev's spend, net zero
 # across the whole journal (the balance read: earnings ARE the
-# member's balance movement here — beadle carries no spends). Re-pin
+# member's balance movement here — daemon carries no spends). Re-pin
 # if the fixture's prompt, max_tokens, or price moves.
 delta=""
 for _ in $(seq 1 100); do
@@ -149,7 +149,7 @@ done
 [ "$delta" = "2" ] || fail "earnings moved by '$delta' groats, want exactly 2 (before: $before after: $after)"
 echo "meter: two chats credited the serving member exactly 2 groats"
 
-# 7. a client walking away mid-stream: the beadle must survive the
+# 7. a client walking away mid-stream: the daemon must survive the
 # abandoned job and serve the next chat (the cancel propagated —
 # the engine-side half is the Go e2e test's assertion; here the
 # daemon's survival is the pin). The abandoned stream bills what

@@ -32,7 +32,7 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 		// The catalog's word: m-ok's digest is sha256:ok. m-forg is
 		// LISTED — the headline fraud, foreign bytes under the signed
 		// name. m-empty is listed with an empty digest: the pre-#43
-		// beadle's shape, nothing to attest. m-bad is not in the
+		// daemon's shape, nothing to attest. m-bad is not in the
 		// catalog at all. Every refusal path, one advertisement.
 		"m-ok": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},

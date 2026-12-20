@@ -38,17 +38,27 @@ type redeemReply struct {
 // runJoin implements `guild join <invite-code>`: the flags are
 // -hall and -name (the display name; without it the attested
 // invitee is offered at a prompt). Exit codes: 2 bad invocation,
-// 1 refused call, 0 joined.
+// 1 refused call, 0 joined. The three steps live in helpers —
+// read the attestation, resolve the name, run the mint — and the
+// handler is their wiring.
 func runJoin(args []string) int {
 	fs, hall := memberFlagSet("join")
 	name := fs.String("name", "",
 		"display name to join as (default: the attested invitee, "+
 			"offered at a prompt)")
-	if err := fs.Parse(args); err != nil {
+	// The code reads naturally first ("guild join inv_…"), but Go's
+	// flag parsing stops at the first positional — pull a leading
+	// one out before parsing, as runLink does; a code given after
+	// the flags still works through fs.Arg.
+	rest := args
+	var code string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		code, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
-	code := ""
-	if fs.NArg() == 1 {
+	if code == "" && fs.NArg() == 1 {
 		code = fs.Arg(0)
 	}
 	if code == "" {
@@ -58,21 +68,34 @@ func runJoin(args []string) int {
 		return 2
 	}
 	base := hallOf(*hall)
+	att, step := joinAttestation(base, code)
+	if att == nil {
+		return step
+	}
+	display, step := joinName(*name, att)
+	if step != 0 {
+		return step
+	}
+	return joinMint(base, code, display)
+}
 
-	// The attestation first: the member sees whose word they are
-	// walking in on before anything is minted.
+// joinAttestation reads the hall's word on the code — who vouched
+// for whom, until when — and prints it with the house rules: the
+// member sees whose word they are walking in on before anything is
+// minted. nil with a nonzero code means the run stops here.
+func joinAttestation(base, code string) (*inviteView, int) {
 	status, body, err := memberCall("GET", base, "/invite/"+code, "", nil)
 	if err != nil {
-		return callFailed("join", err)
+		return nil, callFailed("join", err)
 	}
 	if status != 200 {
-		return refused("join", status, body)
+		return nil, refused("join", status, body)
 	}
 	var att inviteView
 	if err := json.Unmarshal(body, &att); err != nil {
 		fmt.Fprintf(os.Stderr, "guild: join: the hall's answer is not an "+
 			"attestation: %v\n", err)
-		return 1
+		return nil, 1
 	}
 	vouchedBy := att.Sponsor
 	if att.Cosigner != "" && att.Cosigner != att.Sponsor {
@@ -84,11 +107,14 @@ func runJoin(args []string) int {
 	fmt.Fprintf(os.Stdout, "the house rules: be generous with what you serve, "+
 		"be honest about what you run, settle your tab — the full page is at %s\n",
 		base)
+	return &att, 0
+}
 
-	// The display name: the flag, or the prompt prefilled with the
-	// attested invitee. The hall mints exactly the attested invitee,
-	// so a mismatch is named before the call.
-	display := *name
+// joinName resolves the display name: the flag, else the prompt
+// prefilled with the attested invitee. The hall mints exactly the
+// attested invitee, so a mismatch is named before the call.
+func joinName(flagName string, att *inviteView) (string, int) {
+	display := flagName
 	if display == "" {
 		display = promptDefault("display name", att.Invitee)
 	}
@@ -97,12 +123,16 @@ func runJoin(args []string) int {
 			"guild: join: the invitation mints %s, the person the sponsor "+
 				"vouched for — %s cannot join with this code\n",
 			att.Invitee, display)
-		return 1
+		return "", 1
 	}
+	return display, 0
+}
 
-	// The mint. No key is offered or needed: the code is the
-	// capability, the mint is its answer.
-	status, body, err = memberCall("POST", base, "/invite/"+code+"/redeem",
+// joinMint runs the redemption. No key is offered or needed: the
+// code is the capability, the mint is its answer — printed once,
+// with the store-it-now warning and the next step.
+func joinMint(base, code, display string) int {
+	status, body, err := memberCall("POST", base, "/invite/"+code+"/redeem",
 		"", map[string]string{"name": display})
 	if err != nil {
 		return callFailed("join", err)

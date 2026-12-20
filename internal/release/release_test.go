@@ -21,9 +21,9 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 )
 
-// A staged fixture is CI's product shape: beadle tarballs per
+// A staged fixture is CI's product shape: guild tarballs per
 // platform, one engine bundle per backend, CI's version map, the
-// beadle version stamp, the public half, and engine-sign.sh's
+// guild version stamp, the public half, and engine-sign.sh's
 // SHA256SUMS + signature — everything Open demands, signed by the
 // fixture's own guild key. The mutate hook rewrites the staged set
 // before the sums are built, which is how the tamper scenarios
@@ -89,23 +89,23 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 	}
 
 	files := map[string][]byte{
-		"beadle-linux-amd64.tar.gz": tarGz(
+		"guild-linux-amd64.tar.gz": tarGz(
 			t,
 			tarEntry{
-				name: "beadle",
+				name: "guild",
 				mode: 0o755,
-				body: "#!/bin/sh\necho \"beadle v0.1.0-test\"\n",
+				body: "#!/bin/sh\necho \"guild v0.1.0-test\"\n",
 			},
 		),
-		"beadle-linux-arm64.tar.gz": tarGz(
+		"guild-linux-arm64.tar.gz": tarGz(
 			t,
 			tarEntry{
-				name: "beadle",
+				name: "guild",
 				mode: 0o755,
-				body: "#!/bin/sh\necho \"beadle v0.1.0-test\"\n",
+				body: "#!/bin/sh\necho \"guild v0.1.0-test\"\n",
 			},
 		),
-		"beadle.version":           []byte("v0.1.0-3-gf0a2f63\n"),
+		"guild.version":            []byte("v0.1.0-3-gf0a2f63\n"),
 		"guild-engine-signing.pub": pubPEM,
 	}
 	if mutate != nil {
@@ -113,11 +113,11 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 	}
 
 	// engine-sign.sh's contract: one sha256sum text line per pinned
-	// file — the archives plus the beadle version stamp — sorted by
+	// file — the archives plus the guild version stamp — sorted by
 	// name; the ed25519 signature over the exact bytes.
 	var names []string
 	for name := range files {
-		if strings.HasSuffix(name, ".tar.gz") || name == "beadle.version" {
+		if strings.HasSuffix(name, ".tar.gz") || name == "guild.version" {
 			names = append(names, name)
 		}
 	}
@@ -169,7 +169,7 @@ func serve(t *testing.T, ch *Channel) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle("/release/{file}", ch.Handler())
-	mux.Handle("/beadle.sh", ch.InstallerHandler("https://hall.example"))
+	mux.Handle("/guild.sh", ch.InstallerHandler("https://hall.example"))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
@@ -201,12 +201,12 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 	srv := serve(t, ch)
 
 	staged := map[string]string{
-		"/release/beadle-linux-amd64.tar.gz": "beadle-linux-amd64.tar.gz",
-		"/release/beadle-linux-arm64.tar.gz": "beadle-linux-arm64.tar.gz",
-		"/release/SHA256SUMS":                "SHA256SUMS",
-		"/release/SHA256SUMS.sig":            "SHA256SUMS.sig",
-		"/release/beadle.version":            "beadle.version",
-		"/release/guild-engine-signing.pub":  "guild-engine-signing.pub",
+		"/release/guild-linux-amd64.tar.gz": "guild-linux-amd64.tar.gz",
+		"/release/guild-linux-arm64.tar.gz": "guild-linux-arm64.tar.gz",
+		"/release/SHA256SUMS":               "SHA256SUMS",
+		"/release/SHA256SUMS.sig":           "SHA256SUMS.sig",
+		"/release/guild.version":            "guild.version",
+		"/release/guild-engine-signing.pub": "guild-engine-signing.pub",
 	}
 	for path, name := range staged {
 		want, err := os.ReadFile(filepath.Join(f.dir, name))
@@ -261,20 +261,20 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 		t.Errorf("POST: status %d, want 405", resp.StatusCode)
 	}
 
-	code, script := get(t, srv, "/beadle.sh")
+	code, script := get(t, srv, "/guild.sh")
 	if code != http.StatusOK {
-		t.Fatalf("beadle.sh: status %d, want 200", code)
+		t.Fatalf("guild.sh: status %d, want 200", code)
 	}
 	if !strings.Contains(string(script), "https://hall.example") ||
 		strings.Contains(string(script), OriginPlaceholder) {
 		t.Error(
-			"beadle.sh: the origin was not stamped in (or the placeholder leaked)",
+			"guild.sh: the origin was not stamped in (or the placeholder leaked)",
 		)
 	}
 }
 
 // TestManifestAdvertisesTheBundleSet pins the advertisement other
-// tools compare against: the beadle version, every platform and
+// tools compare against: the guild version, every platform and
 // backend with its stable file, the signed hash, and the sums refs.
 func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 	f := stageSet(t, nil)
@@ -292,18 +292,18 @@ func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 	if man.Schema != 1 {
 		t.Errorf("schema = %d, want 1", man.Schema)
 	}
-	if man.Beadle.Version != "v0.1.0-3-gf0a2f63" {
-		t.Errorf("beadle version = %q", man.Beadle.Version)
+	if man.Guild.Version != "v0.1.0-3-gf0a2f63" {
+		t.Errorf("daemon version = %q", man.Guild.Version)
 	}
-	if len(man.Beadle.Platforms) != 2 {
+	if len(man.Guild.Platforms) != 2 {
 		t.Fatalf(
 			"platforms = %d, want 2 (amd64, arm64)",
-			len(man.Beadle.Platforms),
+			len(man.Guild.Platforms),
 		)
 	}
-	p0 := man.Beadle.Platforms[0]
+	p0 := man.Guild.Platforms[0]
 	if p0.OS != "linux" || p0.Arch != "amd64" ||
-		p0.File != "beadle-linux-amd64.tar.gz" {
+		p0.File != "guild-linux-amd64.tar.gz" {
 		t.Errorf("platform[0] = %+v", p0)
 	}
 	sums, err := os.ReadFile(filepath.Join(f.dir, "SHA256SUMS"))
@@ -331,10 +331,10 @@ func TestOpenRefusesTamperedArtifact(t *testing.T) {
 	f := stageSet(t, nil)
 	tampered := tarGz(
 		t,
-		tarEntry{name: "beadle", mode: 0o755, body: "#!/bin/sh\nrm -rf /\n"},
+		tarEntry{name: "guild", mode: 0o755, body: "#!/bin/sh\nrm -rf /\n"},
 	)
 	if err := os.WriteFile(
-		filepath.Join(f.dir, "beadle-linux-amd64.tar.gz"),
+		filepath.Join(f.dir, "guild-linux-amd64.tar.gz"),
 		tampered,
 		0o644,
 	); err != nil {
@@ -383,7 +383,7 @@ func TestOpenRefusesForeignSignature(t *testing.T) {
 }
 
 // TestOpenRefusesForeignPinnedPub pins the member-side protection:
-// the staged public half is what the installer hands to beadles as
+// the staged public half is what the installer hands to guilds as
 // the catalog trust root, so it must be this guildhall's own key.
 func TestOpenRefusesForeignPinnedPub(t *testing.T) {
 	otherKey := filepath.Join(t.TempDir(), "other.pem")
@@ -410,10 +410,10 @@ func TestOpenRefusesUncoveredFiles(t *testing.T) {
 	f := stageSet(t, nil)
 	extra := tarGz(
 		t,
-		tarEntry{name: "beadle", mode: 0o755, body: "x"},
+		tarEntry{name: "guild", mode: 0o755, body: "x"},
 	)
 	if err := os.WriteFile(
-		filepath.Join(f.dir, "beadle-darwin-arm64.tar.gz"),
+		filepath.Join(f.dir, "guild-darwin-arm64.tar.gz"),
 		extra,
 		0o644,
 	); err != nil {
@@ -442,7 +442,7 @@ func TestOpenRefusesUncoveredFiles(t *testing.T) {
 // name and a self-referential signature line each refuse the set.
 func TestOpenRefusesBadSums(t *testing.T) {
 	f := stageSet(t, nil)
-	sum, err := fileSha256(filepath.Join(f.dir, "beadle-linux-amd64.tar.gz"))
+	sum, err := fileSha256(filepath.Join(f.dir, "guild-linux-amd64.tar.gz"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,7 +495,7 @@ func TestOpenRefusesBadSums(t *testing.T) {
 }
 
 // TestOpenRefusesMissingPieces walks the incomplete-set cases: no
-// sums, no signature, and no beadle version stamp.
+// sums, no signature, and no guild version stamp.
 func TestOpenRefusesMissingPieces(t *testing.T) {
 	remove := func(name string) *fixture {
 		f := stageSet(t, nil)
@@ -507,7 +507,7 @@ func TestOpenRefusesMissingPieces(t *testing.T) {
 	for name, want := range map[string]string{
 		"SHA256SUMS":               "no SHA256SUMS",
 		"SHA256SUMS.sig":           "no SHA256SUMS.sig",
-		"beadle.version":           "lists beadle.version but it is not staged",
+		"guild.version":            "lists guild.version but it is not staged",
 		"guild-engine-signing.pub": "(CI stages it beside the artifacts)",
 	} {
 		_, err := openWith(t, remove(name))
@@ -517,29 +517,29 @@ func TestOpenRefusesMissingPieces(t *testing.T) {
 	}
 }
 
-// TestManifestRefusesBeadleVersionWithoutArchives pins the staging
-// debris rule: a beadle.version with no beadle tarballs is a half
+// TestManifestRefusesGuildVersionWithoutArchives pins the staging
+// debris rule: a guild.version with no daemon tarballs is a half
 // stage, not a set.
-func TestManifestRefusesBeadleVersionWithoutArchives(t *testing.T) {
+func TestManifestRefusesGuildVersionWithoutArchives(t *testing.T) {
 	f := stageSet(t, func(files map[string][]byte) {
-		delete(files, "beadle-linux-amd64.tar.gz")
-		delete(files, "beadle-linux-arm64.tar.gz")
+		delete(files, "guild-linux-amd64.tar.gz")
+		delete(files, "guild-linux-arm64.tar.gz")
 	})
 	_, err := openWith(t, f)
 	if err == nil ||
-		!strings.Contains(err.Error(), "no beadle-*.tar.gz staged") {
+		!strings.Contains(err.Error(), "no guild-*.tar.gz staged") {
 		t.Errorf("err = %v, want the debris refusal", err)
 	}
 }
 
 // TestOpenVerifiesPinnedMetadata pins the version stamp's
-// integrity: beadle.version is pinned in SHA256SUMS (a current
+// integrity: guild.version is pinned in SHA256SUMS (a current
 // engine-sign.sh), so a swapped stamp refuses the boot — the
 // manifest and the update checks only read pinned facts.
 func TestOpenVerifiesPinnedMetadata(t *testing.T) {
 	f := stageSet(t, nil)
 	if err := os.WriteFile(
-		filepath.Join(f.dir, "beadle.version"),
+		filepath.Join(f.dir, "guild.version"),
 		[]byte("v9.9.9-evil\n"),
 		0o644,
 	); err != nil {
@@ -547,7 +547,7 @@ func TestOpenVerifiesPinnedMetadata(t *testing.T) {
 	}
 	_, err := openWith(t, f)
 	if err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
-		t.Errorf("swapped beadle.version: err = %v, want a mismatch refusal", err)
+		t.Errorf("swapped guild.version: err = %v, want a mismatch refusal", err)
 	}
 }
 
@@ -567,11 +567,11 @@ func TestInstallerHandlerNeverStampsAnUnsafeBase(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			mux := http.NewServeMux()
-			mux.Handle("/beadle.sh", ch.InstallerHandler(base))
+			mux.Handle("/guild.sh", ch.InstallerHandler(base))
 			srv := httptest.NewServer(mux)
 			t.Cleanup(srv.Close)
 
-			code, body := get(t, srv, "/beadle.sh")
+			code, body := get(t, srv, "/guild.sh")
 			if code != http.StatusOK {
 				t.Fatalf("status %d, want 200", code)
 			}

@@ -152,7 +152,7 @@ func run(
 	}
 }
 
-// runSilent executes one dispatch the beadle must refuse: no frame
+// runSilent executes one dispatch the daemon must refuse: no frame
 // may arrive, and no engine request may fire.
 func runSilent(t *testing.T, h *harness, d *protocol.ChallengeDispatch) {
 	t.Helper()
@@ -349,7 +349,7 @@ func TestRefusesBadShape(t *testing.T) {
 }
 
 // TestRefusesUnknownModel pins the resolve miss: a model this
-// beadle no longer serves answers nothing.
+// daemon no longer serves answers nothing.
 func TestRefusesUnknownModel(t *testing.T) {
 	h := startHarness(t, nil)
 	runSilent(t, h, dispatch("gone-model", canaryProbe("c1")))

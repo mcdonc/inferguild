@@ -3,8 +3,8 @@
 # real binaries (issue #54, attach-only since #110): a release set
 # staged and signed the way CI stages and signs it (engine-sign.sh,
 # openssl, the guild key), the guildhall serving it from
-# -release-dir, the beadle.sh installer running against it under
-# BEADLE_INSTALL_ROOT, and the installed beadle dialing, requesting
+# -release-dir, the guild.sh installer running against it under
+# GUILD_INSTALL_ROOT, and the installed daemon dialing, requesting
 # a link, and being approved — the unit's own ExecStart line, run
 # directly with the test root prefixed.
 #
@@ -12,7 +12,7 @@
 # (fetch, then sha256sum -c), the installer refuses a tampered
 # artifact with nothing installed, a guildhall refuses to boot on a
 # tampered dir, -release-dir demands -catalog-key, and the manifest
-# advertises the staged beadle set. The set is beadles only — there
+# advertises the staged daemon set. The set is serving nodes only — there
 # is no engine bundle to stage or install (#110).
 #
 # Requires the devenv shell: the Go toolchain is nix-provisioned.
@@ -37,9 +37,9 @@ fail() { echo "release-lane: FAIL: $*" >&2; exit 1; }
 
 echo "release-lane: building the stamped binaries" >&2
 go build -ldflags "-X main.version=$version" -o "$tmp/guildhall" ./guildhall
-go build -ldflags "-X main.version=$version" -o "$tmp/beadle" ./beadle
+go build -ldflags "-X main.version=$version" -o "$tmp/daemon" ./guild
 
-echo "release-lane: staging the release set (beadle per platform)" >&2
+echo "release-lane: staging the release set (daemon per platform)" >&2
 rel="$tmp/release"
 mkdir -p "$rel"
 for platform in linux/amd64 linux/arm64 darwin/arm64; do
@@ -48,10 +48,10 @@ for platform in linux/amd64 linux/arm64 darwin/arm64; do
   pack="$tmp/pack-$goos-$goarch"
   mkdir -p "$pack"
   CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
-    go build -trimpath -ldflags "-X main.version=$version" -o "$pack/beadle" ./beadle
-  tar czf "$rel/beadle-$goos-$goarch.tar.gz" -C "$pack" beadle
+    go build -trimpath -ldflags "-X main.version=$version" -o "$pack/guild" ./guild
+  tar czf "$rel/guild-$goos-$goarch.tar.gz" -C "$pack" guild
 done
-printf '%s\n' "$version" > "$rel/beadle.version"
+printf '%s\n' "$version" > "$rel/guild.version"
 
 echo "release-lane: signing the set with the guild key (engine-sign.sh, the production path)" >&2
 "$tmp/guildhall" catalog keygen -o "$tmp/key.pem" > "$rel/guild-engine-signing.pub" 2>/dev/null
@@ -72,8 +72,8 @@ done
 grep -q "release channel open" "$tmp/guildhall.log" || fail "no release-channel boot line: $(cat "$tmp/guildhall.log")"
 
 echo "release-lane: the installer's URL is stamped into the served script" >&2
-script="$tmp/beadle.sh"
-curl -fsSL "http://$addr/beadle.sh" -o "$script"
+script="$tmp/guild.sh"
+curl -fsSL "http://$addr/guild.sh" -o "$script"
 grep -q "__GUILDHALL_URL__" "$script" && fail "the served script still carries the placeholder"
 grep -q "http://$addr" "$script" || fail "the served script does not carry the hall's URL"
 
@@ -85,11 +85,11 @@ for f in "$rel"/*; do
 done
 ( cd "$dl" && sha256sum -c SHA256SUMS > /dev/null ) || fail "served artifacts do not match the signed sums"
 
-echo "release-lane: the manifest advertises the staged beadle set" >&2
+echo "release-lane: the manifest advertises the staged daemon set" >&2
 curl -fsSL "http://$addr/release/manifest.json" | jq -e \
   --arg v "$version" \
-  '.beadle.version == $v
-   and (.beadle.platforms | map(.os + "/" + .arch) | sort) == ["darwin/arm64", "linux/amd64", "linux/arm64"]
+  '.guild.version == $v
+   and (.guild.platforms | map(.os + "/" + .arch) | sort) == ["darwin/arm64", "linux/amd64", "linux/arm64"]
    and .engines == null' \
   > /dev/null || fail "manifest does not advertise the staged set"
 
@@ -103,7 +103,7 @@ grep -q "needs -catalog-key" "$tmp/nogate.log" || fail "the pairing gate's messa
 echo "release-lane: a tampered release dir refuses the boot" >&2
 bad="$tmp/bad-release"
 cp -r "$rel" "$bad"
-printf 'x' >> "$bad/beadle-linux-amd64.tar.gz"
+printf 'x' >> "$bad/guild-linux-amd64.tar.gz"
 "$tmp/guildhall" -addr 127.0.0.1:8096 -auth=false -tokens "$tmp/tokens.json" \
   -release-dir "$bad" -catalog-key "$tmp/key.pem" &> "$tmp/tampered.log" &
 gh2=$!
@@ -113,41 +113,41 @@ grep -q "sha256 mismatch" "$tmp/tampered.log" || fail "the tampered boot did not
 
 echo "release-lane: running the installer under the test root (attach, #110)" >&2
 inst="$tmp/root"
-BEADLE_INSTALL_ROOT="$inst" sh "$script" --yes \
+GUILD_INSTALL_ROOT="$inst" sh "$script" --yes \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 "http://$addr" \
   &> "$tmp/install.log" || fail "the installer failed: $(cat "$tmp/install.log")"
 grep -q "verified: signature + checksums pass" "$tmp/install.log" || fail "no verification line: $(cat "$tmp/install.log")"
-test -x "$inst/usr/local/bin/inferguild-beadle" || fail "the beadle binary did not install"
+test -x "$inst/usr/local/bin/guild" || fail "the daemon binary did not install"
 jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and .models[0].id == "qwen3-32b" and .models[0].container == "gguf" and .models[0].quant == "q4_k_m" and .models[0].context == 32768' \
   "$inst/var/lib/inferguild/engine.json" > /dev/null \
   || fail "the installed engine config is wrong: $(cat "$inst/var/lib/inferguild/engine.json")"
 
 echo "release-lane: a model with no container is refused (#147)" >&2
-if BEADLE_INSTALL_ROOT="$tmp/root-nofacts" sh "$script" --yes \
+if GUILD_INSTALL_ROOT="$tmp/root-nofacts" sh "$script" --yes \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b "http://$addr" \
   &> "$tmp/nofacts.log"; then
   fail "the installer accepted an id-only model"
 fi
 grep -q "container" "$tmp/nofacts.log" \
   || fail "the refusal does not name the container floor: $(cat "$tmp/nofacts.log")"
-grep -q "User=inferguild-beadle" "$inst/etc/systemd/system/inferguild-beadle.service" \
+grep -q "User=guild" "$inst/etc/systemd/system/guild.service" \
   || fail "the unit does not name the dedicated user"
 
 echo "release-lane: no --engine-url is refused — attach-only (#110)" >&2
-if BEADLE_INSTALL_ROOT="$tmp/root-nourl" sh "$script" --yes "http://$addr" &> "$tmp/nourl.log"; then
+if GUILD_INSTALL_ROOT="$tmp/root-nourl" sh "$script" --yes "http://$addr" &> "$tmp/nourl.log"; then
   fail "the installer ran without an engine URL"
 fi
 grep -q "attach-only" "$tmp/nourl.log" \
   || fail "the refusal does not name the attach-only rule: $(cat "$tmp/nourl.log")"
-test ! -e "$tmp/root-nourl/usr/local/bin/inferguild-beadle" \
+test ! -e "$tmp/root-nourl/usr/local/bin/guild" \
   || fail "the refused install wrote files"
 
 echo "release-lane: a tampered artifact refuses the install, touching nothing" >&2
-cp "$rel/beadle-linux-amd64.tar.gz" "$tmp/keep.tar.gz"
-printf 'x' >> "$rel/beadle-linux-amd64.tar.gz"
-if BEADLE_INSTALL_ROOT="$tmp/root2" sh "$script" --yes \
+cp "$rel/guild-linux-amd64.tar.gz" "$tmp/keep.tar.gz"
+printf 'x' >> "$rel/guild-linux-amd64.tar.gz"
+if GUILD_INSTALL_ROOT="$tmp/root2" sh "$script" --yes \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 "http://$addr" \
@@ -156,12 +156,12 @@ if BEADLE_INSTALL_ROOT="$tmp/root2" sh "$script" --yes \
 fi
 grep -q "checksum does not match" "$tmp/tamper-install.log" \
   || fail "the installer did not name the checksum refusal: $(cat "$tmp/tamper-install.log")"
-test -f "$inst/usr/local/bin/inferguild-beadle" || fail "the refusal disturbed the earlier install"
-cp "$tmp/keep.tar.gz" "$rel/beadle-linux-amd64.tar.gz"
+test -f "$inst/usr/local/bin/guild" || fail "the refusal disturbed the earlier install"
+cp "$tmp/keep.tar.gz" "$rel/guild-linux-amd64.tar.gz"
 
-echo "release-lane: attach mode — the beadle points at an engine the member runs" >&2
+echo "release-lane: attach mode — the daemon points at an engine the member runs" >&2
 att="$tmp/root-attach"
-BEADLE_INSTALL_ROOT="$att" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
+GUILD_INSTALL_ROOT="$att" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
   --model qwen3-32b --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 "http://$addr" &> "$tmp/attach.log" ||
   fail "the attach install failed: $(cat "$tmp/attach.log")"
@@ -172,7 +172,7 @@ jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and (.models 
   "$att/var/lib/inferguild/engine.json" > /dev/null \
   || fail "the attach engine config is wrong: $(cat "$att/var/lib/inferguild/engine.json")"
 echo "release-lane: attach mode takes several models behind the one URL (the map, #81)" >&2
-BEADLE_INSTALL_ROOT="$tmp/root-attach2" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
+GUILD_INSTALL_ROOT="$tmp/root-attach2" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
   --model qwen3-32b --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 \
   --model gpt-oss-20b --container safetensors --path /srv/models/gpt-oss-20b \
@@ -182,32 +182,32 @@ jq -e '.url == "http://127.0.0.1:8000" and (.models | length) == 2 and .models[0
   "$tmp/root-attach2/var/lib/inferguild/engine.json" > /dev/null \
   || fail "the multi-model attach config is wrong: $(cat "$tmp/root-attach2/var/lib/inferguild/engine.json")"
 
-echo "release-lane: the installed beadle dials — the unit's ExecStart, run under the test root" >&2
+echo "release-lane: the installed daemon dials — the unit's ExecStart, run under the test root" >&2
 # The unit's ExecStart is exactly this command with unprefixed
 # paths; under the test root the same line runs against the staged
 # install (the systemd-enable path itself is exercised on a real
 # member machine, not in this lane).
-exec_line=$(sed -n 's/^ExecStart=//p' "$inst/etc/systemd/system/inferguild-beadle.service")
+exec_line=$(sed -n 's/^ExecStart=//p' "$inst/etc/systemd/system/guild.service")
 exec_line=$(printf '%s' "$exec_line" | sed \
   -e "s|/usr/local/bin|$inst/usr/local/bin|g" \
   -e "s|/var/lib/inferguild|$inst/var/lib/inferguild|g" \
   -e "s|/etc/inferguild|$inst/etc/inferguild|g")
-eval "$exec_line" &> "$tmp/beadle.log" &
+eval "$exec_line" &> "$tmp/guild.log" &
 bd=$!
 code=""
 for _ in $(seq 1 200); do
-  code=$(grep -m1 -oE 'code [A-Z0-9-]+' "$tmp/beadle.log" 2>/dev/null | cut -d' ' -f2 || true)
+  code=$(grep -m1 -oE 'code [A-Z0-9-]+' "$tmp/guild.log" 2>/dev/null | cut -d' ' -f2 || true)
   [ -n "$code" ] && break
   sleep 0.1
 done
-[ -n "$code" ] || fail "the installed beadle never requested a link: $(cat "$tmp/beadle.log")"
+[ -n "$code" ] || fail "the installed daemon never requested a link: $(cat "$tmp/guild.log")"
 echo "release-lane: approving the machine (code $code) as member demo" >&2
 "$tmp/guildhall" link approve "$code" --member demo --addr "$addr" > /dev/null
 ok=""
 for _ in $(seq 1 200); do
-  grep -q "guildhall connected" "$tmp/beadle.log" && ok=1 && break
+  grep -q "guildhall connected" "$tmp/guild.log" && ok=1 && break
   sleep 0.1
 done
-[ -n "$ok" ] || fail "the installed beadle never authenticated after the grant: $(cat "$tmp/beadle.log" "$tmp/guildhall.log")"
+[ -n "$ok" ] || fail "the installed daemon never authenticated after the grant: $(cat "$tmp/guild.log" "$tmp/guildhall.log")"
 
 echo "release-lane: install, verify, serve, dial — the release channel works end to end" >&2

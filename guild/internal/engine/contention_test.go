@@ -156,7 +156,7 @@ func TestManualPauseParksProbe(t *testing.T) {
 	defer stop()
 
 	waitActive(t, s)
-	s.Pause("beadle pause requested", false)
+	s.Pause("guild pause requested", false)
 	poll(t, "paused advertised", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStatePaused)
 	})
@@ -312,7 +312,7 @@ func TestUnwiredProbeTouchesNothing(t *testing.T) {
 }
 
 // TestManualPauseUpgradesAuto is the review's blocking finding: a
-// member's `beadle pause` landing on top of a probe pause must turn
+// member's `guild pause` landing on top of a probe pause must turn
 // the stop manual at the engine half too — the probe parks (no
 // recovery fires however the pace recovers), and only Resume ends
 // it. Before the fix, the supervisor's Pause early-returned on the
@@ -341,7 +341,7 @@ func TestManualPauseUpgradesAuto(t *testing.T) {
 	})
 
 	// The member's command, on top of the probe's pause.
-	s.Pause("beadle pause requested", false)
+	s.Pause("guild pause requested", false)
 	e.SetTokenDelay(
 		3 * time.Millisecond,
 	) // the coast clears under a manual stop

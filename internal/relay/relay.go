@@ -8,7 +8,7 @@
 // job.reject reroutes once; a dead connection fails the client
 // stream (§1.4: jobs in flight on a dead connection are abandoned).
 //
-// The guild's contract ends at the node: the beadle normalizes its
+// The guild's contract ends at the node: the daemon normalizes its
 // engine's output into stream events (§5 — SSE is a client-facing
 // wire detail), and the gateway re-renders its own SSE for the
 // client. Metering is gateway-authoritative (#33, §5): the relay
@@ -86,7 +86,7 @@ const eventBuffer = 128
 
 // DefaultJobTimeout is the wall-clock bound on one dispatched job:
 // a node that accepts job.start and never answers (a wedged engine,
-// a hostile beadle) must not pin the client handler until the client
+// a hostile daemon) must not pin the client handler until the client
 // gives up. Generous by design — a real slow generation is minutes —
 // and configurable, because the guild sets its own tolerance.
 const DefaultJobTimeout = 5 * time.Minute

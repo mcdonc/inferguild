@@ -1,6 +1,6 @@
-# The beadle ↔ guildhall protocol
+# The daemon ↔ guildhall protocol
 
-This is the wire contract between a **beadle** (the node agent) and a
+This is the wire contract between a **daemon** (the node agent) and a
 **guildhall** (the guild's server). It is deliberately
 language-agnostic: either side may be rewritten without the other
 noticing, so long as the versioning rules below are honored. The
@@ -10,8 +10,8 @@ commitment; the implementations are disposable.
 
 Conventions:
 
-- **Transport:** one outbound WebSocket over TLS, beadle → guildhall,
-  at `wss://<guildhall>/node`. The beadle always dials out; it never
+- **Transport:** one outbound WebSocket over TLS, daemon → guildhall,
+  at `wss://<guildhall>/node`. The daemon always dials out; it never
   accepts connections. Reconnect with exponential backoff (1s → 30s,
   forever). All frames are single JSON objects, UTF-8, snake_case
   fields.
@@ -22,7 +22,7 @@ Conventions:
 - **Forward compatibility:** receivers MUST ignore unknown fields and
   unknown message types. This rule is what makes the N−1 policy work.
 - **Versioning:** the guildhall accepts the current protocol version
-  and the one before it. The beadle sends its version in `hello`; the
+  and the one before it. The daemon sends its version in `hello`; the
   guildhall either proceeds at a common version (`welcome.v`) or
   replies `error{code: "unsupported_version"}` and closes.
 - **IDs:** opaque strings, unique per sender. Tokens are bearer
@@ -42,32 +42,32 @@ engine from a dead process. A fresh node is `unhealthy` from its
 first advertisement until its startup self-benchmark passes — it
 has not yet proven it can serve.
 
-1. Beadle connects and sends `hello`.
+1. Daemon connects and sends `hello`.
 2. Guildhall replies `welcome` (or closes with `unsupported_version` /
    `auth_failed`).
-3. Steady state: the beadle sends `capacity` every 10s and on change;
+3. Steady state: the daemon sends `capacity` every 10s and on change;
    the guildhall sends `catalog.update` when the catalog changes and
    `job.start` when routing a request to this node.
 4. Native WebSocket pings every 20s; a node missing 3 pings is
    considered offline. Jobs in flight when a connection dies are
    abandoned: the guildhall fails the client streams and meters what
    was delivered. **No job resumption in v1** — explicit non-goal.
-5. Graceful shutdown: the beadle sends `state: "draining"`, finishes
+5. Graceful shutdown: the daemon sends `state: "draining"`, finishes
    in-flight jobs, closes.
 
-### hello — beadle → guildhall
+### hello — daemon → guildhall
 
 ```json
 {"v": 1, "type": "hello", "mid": "m_01H...",
  "node_id": "n_7f3a...", "token": "ntok_...",
- "daemon": {"name": "beadle", "version": "0.1.0",
+ "daemon": {"name": "daemon", "version": "0.1.0",
             "engine": "llama.cpp b1234", "os": "linux"}}
 ```
 
 A first-time node without a token uses the linking flow (§2) instead
 of sending `hello` with one.
 
-### welcome — guildhall → beadle
+### welcome — guildhall → daemon
 
 ```json
 {"v": 1, "type": "welcome", "mid": "m_02H...",
@@ -80,13 +80,13 @@ of sending `hello` with one.
 A node that has never been linked — or whose token was revoked — asks
 for a human approval:
 
-1. The beadle sends `link.request`.
+1. The daemon sends `link.request`.
 2. The guildhall replies `link.pending` with a code and a URL:
    `{"type": "link.pending", "code": "ABCD-1234",
      "url": "https://guildhall.example/link/ABCD-1234"}`.
-3. The beadle displays the URL. A signed-in member approves it in the
+3. The daemon displays the URL. A signed-in member approves it in the
    browser (binding the node to their account).
-4. The beadle polls with `link.poll`; on approval the guildhall
+4. The daemon polls with `link.poll`; on approval the guildhall
    replies `link.granted`:
    `{"type": "link.granted", "node_id": "n_7f3a...",
      "token": "ntok_..."}`.
@@ -115,10 +115,10 @@ Implementation rules (phased in with the flow itself):
   stays.
 
 Phase-0 shortcut: the guildhall operator may mint a token manually and
-configure the beadle with it directly. The device flow is the target
+configure the daemon with it directly. The device flow is the target
 shape; the paste is a convenience, not a second mechanism.
 
-## 3. Capacity advertisement — beadle → guildhall
+## 3. Capacity advertisement — daemon → guildhall
 
 Sent every 10s and immediately on any change. Routing decisions are
 made from this message alone.
@@ -143,9 +143,9 @@ made from this message alone.
 - `state`: `active` (may take work), `paused` (local use has the GPU;
   the guildhall must not route here), `draining` (finishing only), or
   `unhealthy` (the node's engine is down).
-  **Local-first is a protocol-level guarantee:** the beadle MUST enter
+  **Local-first is a protocol-level guarantee:** the daemon MUST enter
   `paused` whenever the member's own load needs the GPU.
-  **Health is honest too:** a beadle whose engine is broken MUST NOT
+  **Health is honest too:** a node whose engine is broken MUST NOT
   advertise `active`. It advertises `unhealthy` and alerts its member
   locally, and the guildhall MUST NOT route to an `unhealthy` node.
   The connection stays up: the advertisement is how the guildhall
@@ -154,7 +154,7 @@ made from this message alone.
   already named is a bad message: the relay routes to the first
   free slot and bills the rung it judged there, so a declared slot
   beside a hash-verified twin would make the billed rung ambiguous
-  (#92). One slot per model is the honest shape — the beadle
+  (#92). One slot per model is the honest shape — the daemon
   resolves a model to one engine endpoint.
 - `models[].digest`: the manifest digest of the exact verified
   artifact in memory. A model missing from the signed catalog makes
@@ -162,11 +162,11 @@ made from this message alone.
   only against catalog digests. A `declared` model carries no
   digest: no artifact was hashed.
 - `models[].assurance`: the trust ladder's rung the model claims
-  (#79, #84). `hash-verified` is the byte guarantee: the beadle
+  (#79, #84). `hash-verified` is the byte guarantee: the daemon
   hashed the weights against the catalog manifest (#43).
   `challenge-verified` is the engine-agnostic guarantee: the engine
   currently passes the guild's signed behavioral challenge (§9).
-  The guildhall mints the rung from its own verdict. A beadle never
+  The guildhall mints the rung from its own verdict. A daemon never
   sends the value, and the guildhall refuses it at arrival — a
   self-claimed rung that skips the digest gate is the fraud the
   ladder closes.
@@ -175,7 +175,7 @@ made from this message alone.
   an attached model with no local artifact. A model whose node
   currently passes the guild's challenge routes at
   `challenge-verified` (§9), above whatever weaker rung the ad
-  claims. The field is REQUIRED — attach-only (#110), every beadle
+  claims. The field is REQUIRED — attach-only (#110), every daemon
   meters a member engine, and silence would claim the byte
   guarantee by omission (the same shape as `gpu.memory_model`'s
   MUST on unified nodes). The guildhall refuses a frame whose
@@ -214,7 +214,7 @@ made from this message alone.
   `hello`'s `daemon.engine` stays the config string: hello is sent
   before the first probe, so the advertisement, refreshed every
   heartbeat, is the honest carrier of a reported version. Absent
-  `engine` (a beadle that predates the field) reads as attached —
+  `engine` (a node that predates the field) reads as attached —
   there is no other kind.
 - `tiers`: which sensitivity tiers this node will serve. In phase 0
   every node serves `open` only. The field exists now so that trusted
@@ -225,7 +225,7 @@ made from this message alone.
   count (#82). An engine that reports no slots of its own (vLLM has
   no `/slots`) advertises its configured concurrency.
 
-## 4. Catalog — guildhall → beadle
+## 4. Catalog — guildhall → daemon
 
 The signed catalog is the Book of Rates. Full snapshot on connect and
 on every change (catalogs are small):
@@ -254,14 +254,14 @@ on every change (catalogs are small):
  }}
 ```
 
-The beadle MUST verify the catalog's signature, and MUST refuse to
+The daemon MUST verify the catalog's signature, and MUST refuse to
 advertise a model whose declared container does not match the signed
 manifest (#89). It MUST also refuse a model whose configured serving
 facts contradict the entry's words (#147): a config claiming a
 quant or a context window the founder did not bless does not load
 and does not advertise, and the refusal log names both words.
 Context is exact match at every rung, quant only where bytes cannot
-arbitrate it. Attach-only (#110): the beadle never fetches weights
+arbitrate it. Attach-only (#110): the daemon never fetches weights
 — the member's engine already holds them, and downloaded bytes would
 vouch for weights the engine never loaded.
 
@@ -272,7 +272,7 @@ index plus its shards), and the quant formats whose weights also
 travel as safetensors files: exl2, exl3, and nvfp4 (#143). An
 attached node that declares which
 container its engine loads and where it lies on disk gets the hash
-rung (#79's ladder). The beadle hashes every file the signed set
+rung (#79's ladder). The daemon hashes every file the signed set
 names in place. It advertises `hash-verified` with that set's
 digest, and the digest shares `files`' canonical domain, so the
 guildhall's digest gate matches either. A gguf or rad set is one
@@ -355,7 +355,7 @@ sends nothing.
 
 ## 5. Jobs
 
-### job.start — guildhall → beadle
+### job.start — guildhall → daemon
 
 ```json
 {"v": 1, "type": "job.start", "mid": "m_05H...", "job": "j_01H...",
@@ -367,21 +367,21 @@ sends nothing.
 
 `request` is the client's OpenAI chat-completions body (messages and
 sampling parameters; `model` is resolved by the gateway to a catalog
-id before dispatch). The beadle maps it onto the local engine. One
+id before dispatch). The daemon maps it onto the local engine. One
 edit happens before this frame is built: the gateway raises a
 `max_tokens` below the model's reasoning budget to that budget, and
 treats an omitted `max_tokens` the same way (§4's
 `reasoning_min_tokens`). A thinking model's
 thinking cannot swallow the whole cap (#114).
 
-If the beadle cannot take the job (race with its own capacity), it
+If the daemon cannot take the job (race with its own capacity), it
 replies `job.reject` `{"job": "j_01H...", "reason": "overloaded"}`
 and the gateway reroutes that job. A node that routinely rejects is
 deprioritized — routing policy, not protocol.
 
-### Stream events — beadle → guildhall
+### Stream events — daemon → guildhall
 
-The beadle normalizes engine output into events (it does not relay
+The daemon normalizes engine output into events (it does not relay
 SSE bytes; SSE is a client-facing wire detail, not the guild's
 contract):
 
@@ -399,13 +399,13 @@ contract):
 gateway counts tokens itself and is the metering authority — node
 reports are kept for audit, never used for credit.
 
-### job.cancel — guildhall → beadle
+### job.cancel — guildhall → daemon
 
 ```json
 {"type": "job.cancel", "job": "j_01H..."}
 ```
 
-The client went away. The beadle aborts the engine request and emits
+The client went away. The daemon aborts the engine request and emits
 nothing further for that job. Exactly one of `stream.done` /
 `stream.error` terminates a *successful* stream; a cancelled job needs
 neither — the gateway finalizes metering from what it relayed.
@@ -441,24 +441,24 @@ close the connection; job-level errors fail that job only.
 ## 8. Reserved for later (implementations must ignore these fields)
 
 `spot` / `preempt` (phase-1 queue classes), `model.load` /
-`model.unload` (phase-1 dynamic placement — guildhall → beadle load
+`model.unload` (phase-1 dynamic placement — guildhall → daemon load
 requests), `peer` (federation provenance), `receipt.sig`, `p2p`
 (phase-2 endpoint hints for direct client↔node transport), `seed`
 (swarm participation). The ignore-unknown-fields rule is the
 mechanism: v1 software must keep working when these appear.
 
-## 9. Challenges — guildhall ↔ beadle
+## 9. Challenges — guildhall ↔ daemon
 
 The ladder's challenge rung (#79, #84) is behavioral: does this
 engine answer like the cataloged model? The guildhall asks with a
 challenge.dispatch, minted and dispatched by the spot-check
-scheduler (#90). The beadle answers with a challenge.result (#91).
+scheduler (#90). The daemon answers with a challenge.result (#91).
 The guildhall
 compares the capture against the catalog's reference profiles and
 per-quant tolerance bands (#92), and the verdict mints the rung.
 This section pins the wire between the two halves.
 
-### challenge.dispatch — guildhall → beadle
+### challenge.dispatch — guildhall → daemon
 
 ```json
 {"v": 1, "type": "challenge.dispatch", "mid": "m_23H...",
@@ -481,7 +481,7 @@ This section pins the wire between the two halves.
 - `model`: the catalog id the probes target.
 - `signature`: the guild key's signature over the set's canonical
   form — the same key and prefix as `catalog.update` (§4). The
-  beadle verifies before it answers, and refuses an unsigned or
+  daemon verifies before it answers, and refuses an unsigned or
   foreign-signed set whole.
 - `probes`: the fixed requests, at most 8 per set. Each carries:
   - `id`: unique within the set; the result correlates on it.
@@ -497,9 +497,9 @@ The caps bound the answer: the worst allowed set answers inside one
 1 MiB frame, the hub's read limit. They also bound the load: a
 challenge set is a handful of short generations, not a workload.
 A set past a cap is a bad set. The guildhall never signs one, and
-the beadle refuses one.
+the daemon refuses one.
 
-### challenge.result — beadle → guildhall
+### challenge.result — daemon → guildhall
 
 One frame per dispatch, after every probe has run:
 
@@ -532,8 +532,8 @@ One frame per dispatch, after every probe has run:
 - `usage_report`: informational, the same shape and standing as
   §5's stream events.
 
-The beadle runs a dispatch the way it runs a job, under the same
-rules. Local-first holds: a paused or draining beadle answers
+The daemon runs a dispatch the way it runs a job, under the same
+rules. Local-first holds: a paused or draining daemon answers
 nothing, and the guildhall re-dispatches later. A set with no
 verifiable signature, a bad shape, or no serving engine answers
 nothing too. Silence is the refusal; the scheduler treats a set
@@ -571,7 +571,7 @@ nothing: the rung's word stays the guildhall's, and an advertised
 Membership starts with an invitation two members sign (#117). This
 section sketches the lifecycle, the rule that gates it, and the
 record it leaves. The surface is the guildhall's HTTP API and the
-members' CLI; the beadle wire (§1–§9) carries none of it.
+members' CLI; the daemon wire (§1–§9) carries none of it.
 
 ### Lifecycle: draft → cosign → mint → grant
 
@@ -672,7 +672,7 @@ sponsor is someone else. The mint update only moves a signed one. A
 second code on one row is refused, and an expired code does not
 grant.
 
-## 11. Model proposals — beadle → guildhall
+## 11. Model proposals — daemon → guildhall
 
 A new member rarely runs a model the Book of Rates already carries,
 and the guild cannot (and should not) force them onto the cataloged
@@ -684,17 +684,17 @@ After the invite, the member and the founder exchange exactly two
 artifacts: the member key and the link URL. Model onboarding is
 in-band.
 
-### model.propose — beadle → guildhall
+### model.propose — daemon → guildhall
 
-The beadle sends model.propose when a configured model it can hash
+The daemon sends model.propose when a configured model it can hash
 in place is absent from the accepted catalog: when it links, and
 again whenever a catalog.update lands. The frame is
 member-authenticated — the guildhall accepts it only on a session
 that hello'd (§1), because the queue attributes the draft to the
-member the node belongs to. A beadle whose draft is already sent
-does not re-send identical bytes: the guard is the beadle's own
+member the node belongs to. A daemon whose draft is already sent
+does not re-send identical bytes: the guard is the daemon's own
 process lifetime, so a hall that loses its queue (a restored
-ledger backup) sees the draft again at the beadle's next restart
+ledger backup) sees the draft again at the daemon's next restart
 or at the next byte change.
 
 ```json
@@ -758,11 +758,11 @@ the honest no says why.
 Approval merges the draft into the founder's catalog file as a new
 version. The hall already holds `-catalog-key`: the existing watch
 re-signs and republishes catalog.update (§4), and the proposing
-beadle re-hashes its weights against the now-signed entry and
+daemon re-hashes its weights against the now-signed entry and
 starts serving. No founder-machine step, and no restart on the
 node. A deny records itself in the ledger with its reason and
 notifies the member (#126); the node's model stays unrouted, and
-the member sees the honest state in `beadle status` — the model is
+the member sees the honest state in `guild status` — the model is
 simply not in the offer.
 
 ### The tripwire (#123)
@@ -770,7 +770,7 @@ simply not in the offer.
 The intake carries one allow rule. It does not detect a determined
 cheat; it keeps an honest mistake from becoming a blessed lie.
 
-The member-side half is the beadle's own rule: the engine url must
+The member-side half is the daemon's own rule: the engine url must
 point at the member's machine. The config load refuses a remote
 host, because a remote endpoint is a forwarding endpoint, and its
 answers are bytes nobody verified (ENGINES.md, -allowed-hosts).

@@ -92,11 +92,19 @@ func runLinkList(args []string) int {
 // decision, one act, the key typed or piped for it alone.
 func runLinkDecide(args []string, act string) int {
 	fs, hall := memberFlagSet("link " + act)
-	if err := fs.Parse(args); err != nil {
+	// The code reads naturally first ("guild link approve
+	// ABCD-1234"), but Go's flag parsing stops at the first
+	// positional — pull a leading one out before parsing, as
+	// runJoin does.
+	rest := args
+	var code string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		code, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
-	code := ""
-	if fs.NArg() == 1 {
+	if code == "" && fs.NArg() == 1 {
 		code = fs.Arg(0)
 	}
 	if code == "" {
@@ -131,11 +139,18 @@ func runAddress(args []string) int {
 		return 2
 	}
 	fs, hall := memberFlagSet("address set")
-	if err := fs.Parse(args[1:]); err != nil {
+	// The address reads naturally first, but Go's flag parsing
+	// stops at the first positional — pull a leading one out before
+	// parsing, as runJoin does.
+	rest := args[1:]
+	var addr string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		addr, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
-	addr := ""
-	if fs.NArg() == 1 {
+	if addr == "" && fs.NArg() == 1 {
 		addr = fs.Arg(0)
 	}
 	if addr == "" {
@@ -230,10 +245,11 @@ func runTokenIssue(args []string) int {
 	return 0
 }
 
-// runTokenRevoke implements `guild token revoke <token>`: kill one
-// of your own serving tokens by its plaintext. The token is a
-// secret too — it reads like the member key: env, stdin, prompt,
-// never argv. Positional args are refused for it.
+// runTokenRevoke implements `guild token revoke`: kill one of your
+// own serving tokens by its plaintext. Two secrets, two channels,
+// neither argv: the member key comes from $GUILD_KEY or the
+// prompt, and the token comes on stdin (the agent recipe pipes it
+// from where the app stores it) or at the prompt.
 func runTokenRevoke(args []string) int {
 	fs, hall := memberFlagSet("token revoke")
 	if err := fs.Parse(args); err != nil {
@@ -241,17 +257,22 @@ func runTokenRevoke(args []string) int {
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
-			"guild: the token is a secret and stays off the command line — "+
-				"pipe it on stdin, set GUILD_KEY, or type it at the prompt")
+			"guild: secrets stay off the command line — pipe the token "+
+				"on stdin, and give the member key via GUILD_KEY or the prompt")
 		return 2
 	}
-	key, err := memberKey()
+	key, err := memberKeyNoStdin()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guild: token revoke: %v\n", err)
+		return 2
+	}
+	tok, err := promptSecret("serving token")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: token revoke: %v\n", err)
 		return 2
 	}
 	status, body, err := memberCall("POST", hallOf(*hall), "/tokens/revoke",
-		key, map[string]string{"token": key})
+		key, map[string]string{"token": tok})
 	if err != nil {
 		return callFailed("token revoke", err)
 	}
@@ -272,6 +293,16 @@ func runTab(args []string) int {
 	fs, hall := memberFlagSet("tab")
 	asJSON := fs.Bool("json", false, "print the hall's JSON verbatim")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	// The tab takes no positional — above all not the member key:
+	// argv is visible to every process on the machine, so no verb
+	// here accepts a secret there (#157's rule). The refusal names
+	// the rule, so a member who pasted a key learns the habit.
+	if fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr,
+			"guild: tab takes no arguments — the member key never "+
+				"rides argv; set GUILD_KEY, pipe it, or type it")
 		return 2
 	}
 	key, err := memberKey()

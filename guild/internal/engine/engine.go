@@ -1,7 +1,7 @@
-// Package engine supervises the beadle's inference engine: an
+// Package engine supervises the daemon's inference engine: an
 // OpenAI-compatible server the member already runs — llama.cpp's
 // llama-server, vLLM, Radiance, Ollama, oMLX; the mock engine in
-// development. Attach-only (#110): the beadle wraps the class, not
+// development. Attach-only (#110): the daemon wraps the class, not
 // the instance (DESIGN: node anatomy), but it never spawns one —
 // health is probed, the process is someone else's. The model→URL
 // map (#81) covers both attached shapes: a model per engine process
@@ -21,7 +21,7 @@
 // engine's own device report where it offers one, a probe over OS
 // facts otherwise — never a nameplate guess (#21); queue.depth is
 // stamped by the dialer's session per frame, from its own job
-// book. The engine never links in: no cgo, the beadle stays a
+// book. The engine never links in: no cgo, the daemon stays a
 // static binary.
 package engine
 
@@ -65,7 +65,7 @@ const (
 )
 
 // Verifier is the catalog-verification gate (#43, PROTOCOL.md §4):
-// the beadle's half of the trust boundary. Every path that would
+// the daemon's half of the trust boundary. Every path that would
 // advertise or resolve a model for a job consults it, and every
 // answer is fail-closed — an unverified model is never advertised,
 // never resolvable for a job, whatever the engine's own health
@@ -89,7 +89,7 @@ type Verifier interface {
 	Wait(ctx context.Context, gen uint64) bool
 }
 
-// ModelSpec is one model the beadle is configured to serve. Phase 0
+// ModelSpec is one model the daemon is configured to serve. Phase 0
 // is static: the list comes from config, chosen at install (DESIGN:
 // "Who decides what loads"). ID and the URL map (#81) are the
 // serving facts; the hash lane's Container/Path pair (#89) is the
@@ -109,7 +109,7 @@ type ModelSpec struct {
 	// format the member's engine loads — "safetensors" (the index
 	// plus its shards), "rad" (one .rad container), or "gguf" (one
 	// container file). Path names the directory the container lies
-	// in (an HF snapshot directory, say), and the beadle hashes
+	// in (an HF snapshot directory, say), and the daemon hashes
 	// every file the signed set names inside it — in place, never
 	// fetched: the engine already holds the weights, and the ad
 	// then claims hash-verified with the set's manifest digest
@@ -128,7 +128,7 @@ type ModelSpec struct {
 	Context int    `json:"context"`
 }
 
-// Supervisor runs the engine and owns the beadle's half of the
+// Supervisor runs the engine and owns the daemon's half of the
 // capacity advertisement: state, models, slots, and the benchmark
 // rate. Create with New, run with Run, hand Capacity to the dialer,
 // and forward Changes to the dialer's out-of-band advertisement.

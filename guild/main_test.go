@@ -435,10 +435,10 @@ func TestWaitShutdown(t *testing.T) {
 	)
 }
 
-// TestLoadToken pins the beadle's tokens-file contract: the same
+// TestLoadToken pins the daemon's tokens-file contract: the same
 // JSON object the guildhall reads, from which this node picks its
 // own entry. Missing nodes and empty secrets are rejected — a
-// beadle that would auth-fail forever on a bad file should fail at
+// daemon that would auth-fail forever on a bad file should fail at
 // startup instead.
 func TestLoadToken(t *testing.T) {
 	dir := t.TempDir()

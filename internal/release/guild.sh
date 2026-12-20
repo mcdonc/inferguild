@@ -1,35 +1,38 @@
 #!/bin/sh
-# beadle.sh — the inferguild one-command installer (issue #54,
-# attach-only since #110).
+# guild.sh — the inferguild one-command installer (issue #54,
+# attach-only since #110; the guild rename is #157).
 #
-#   curl -fsSL https://<guildhall>/beadle.sh | sh
+#   curl -fsSL https://<guildhall>/guild.sh | sh
 #
-# The guildhall serves this script at /beadle.sh with its own URL
+# The guildhall serves this script at /guild.sh with its own URL
 # stamped in, so the piped form needs no argument. The script:
 #
 #   1. prints what it will do and asks first (from /dev/tty — stdin
 #      is the script itself under `curl | sh`)
-#   2. downloads the beadle binary for this platform, the signed
+#   2. downloads the guild binary for this platform, the signed
 #      SHA256SUMS and its guild-key signature, and verifies all of
 #      it BEFORE anything is installed; a tampered artifact aborts
 #      with nothing changed
 #   3. installs the binary and the pinned public key, writes the
 #      attach-mode engine config (keeping an existing config's
 #      models), then sets the system service up: Linux gets the
-#      inferguild-beadle system user and a systemd unit
-#      (`systemctl enable --now`), macOS gets the same dedicated
-#      user via dscl and a LaunchDaemon under /Library/LaunchDaemons
-#      (`launchctl bootstrap system`)
+#      guild system user and the guild systemd unit (which runs
+#      `guild serve`, #157) (`systemctl enable --now`), macOS gets
+#      the same dedicated user via dscl and a LaunchDaemon under
+#      /Library/LaunchDaemons (`launchctl bootstrap system`). The
+#      serving machine is a node — the role word, not a second
+#      command.
 #
 # Platforms: linux/amd64, linux/arm64, darwin/arm64 (#107). An
 # Apple Silicon Mac attaches its own engine — llama-server, Ollama,
-# oMLX. Intel Macs get no beadle: the guild's engines build for
-# aarch64-darwin only, and attach mode would be a second
-# unsupported shape to package and test.
+# oMLX. Intel Macs get no serving mode: the guild's engines build
+# for aarch64-darwin only, and attach mode would be a second
+# unsupported shape to package and test. (A consumer install — the
+# member verbs alone — builds anywhere Go builds; #157.)
 #
-# There is no engine bundle: the beadle meters an engine you run
+# There is no engine bundle: the guild meters an engine you run
 # (#110) — llama-server, vLLM, Radiance, Ollama, oMLX, llama-swap.
-# The engine stays yours; the beadle dials the guildhall and offers
+# The engine stays yours; the daemon dials the guildhall and offers
 # its idle hours.
 #
 # Re-running the script updates in place: the binary is swapped, the
@@ -62,27 +65,27 @@
 #
 # Models and the catalog: every --model needs its four facts —
 # container, path, quant, context (#147's byte floor; the daemon
-# refuses an id-only config, so one is never written). The beadle's
+# refuses an id-only config, so one is never written). The guild's
 # setup verbs collect and check them: probe, locate, check, write,
 # schema, each printing JSON, each exiting nonzero on failure —
 # run them from the release tarball before installing, or from
 # /usr/local/bin afterwards. The whole intake is agent-friendly:
 # this script is idempotent (a re-run updates in place), narrates
 # on stderr, and prints one JSON result on stdout when it succeeds.
-# The canonical walkthrough lives at <guildhall>/beadle-recipe.
+# The canonical walkthrough lives at <guildhall>/guild-recipe.
 #
 # Test seams (documented, for the lane and CI):
-#   BEADLE_INSTALL_ROOT=<dir>   install under this root instead of /
+#   GUILD_INSTALL_ROOT=<dir>    install under this root instead of /
 #                               (no sudo, no useradd, no systemctl)
 set -eu
 
-PROG=beadle.sh
-SERVICE=inferguild-beadle
-USER_NAME=inferguild-beadle
-BIN=/usr/local/bin/inferguild-beadle
+PROG=guild.sh
+SERVICE=guild
+USER_NAME=guild
+BIN=/usr/local/bin/guild
 ETC_DIR=/etc/inferguild
 
-INSTALL_ROOT=${BEADLE_INSTALL_ROOT:-}
+INSTALL_ROOT=${GUILD_INSTALL_ROOT:-}
 ASSUME_YES=0
 NO_SERVICE=0
 GUILDHALL=${GUILDHALL:-__GUILDHALL_URL__}
@@ -287,14 +290,14 @@ https) WS_SCHEME=wss ;;
 esac
 NODE_URL="$WS_SCHEME://${GUILDHALL#*://}/node"
 
-# The engine is the whole point (#110): the beadle meters one you
+# The engine is the whole point (#110): the guild meters one you
 # run. Attach-only means --engine-url is not a mode switch — it is
 # the install.
 case $ENGINE_URL in
 http://* | https://*) ;;
 *)
 	usage
-	die "--engine-url URL is required — attach-only (#110): the beadle meters an engine you run, it never installs one; point it at your llama-server, vLLM, Radiance, Ollama, or oMLX"
+	die "--engine-url URL is required — attach-only (#110): the guild meters an engine you run, it never installs one; point it at your llama-server, vLLM, Radiance, Ollama, or oMLX"
 	;;
 esac
 ENGINE_URL=${ENGINE_URL%/}
@@ -332,33 +335,33 @@ else
 fi
 
 # ------------------------------------------------------------- platform
-# The tarball the release channel serves is beadle-<goos>-<goarch>,
+# The tarball the release channel serves is guild-<goos>-<goarch>,
 # so uname's answer maps to the Go names. darwin is arm64 only
 # (#107): an Intel Mac is refused with the reason, not a failure
 # deep in the download.
 case $(uname -s) in
 Linux) GOOS=linux ;;
 Darwin) GOOS=darwin ;;
-*) die "no beadle bundle for $(uname -s) — the guild serves Linux and Apple Silicon Macs; nothing was changed" ;;
+*) die "no guild bundle for $(uname -s) — the guild serves Linux and Apple Silicon Macs; nothing was changed" ;;
 esac
 case $(uname -m) in
 x86_64) GOARCH=amd64 ;;
 aarch64 | arm64) GOARCH=arm64 ;;
-*) die "no beadle bundle for $(uname -m) — the guild serves amd64 and arm64; nothing was changed" ;;
+*) die "no guild bundle for $(uname -m) — the guild serves amd64 and arm64; nothing was changed" ;;
 esac
 if [ "$GOOS" = darwin ] && [ "$GOARCH" != arm64 ]; then
-	die "Intel Macs get no beadle — attach mode on a Mac wants Apple Silicon (the guild's engines build for aarch64-darwin only); nothing was changed"
+	die "Intel Macs get no serving mode — attach mode on a Mac wants Apple Silicon (the guild's engines build for aarch64-darwin only); nothing was changed"
 fi
-BEADLE_FILE="beadle-$GOOS-$GOARCH.tar.gz"
+GUILD_FILE="guild-$GOOS-$GOARCH.tar.gz"
 
 # The paths. macOS's state lives where the OS puts application
-# support and the service file in LaunchDaemons (DESIGN "Beadle
+# support and the service file in LaunchDaemons (DESIGN "Daemon
 # distribution"); Linux keeps the FHS paths and systemd's.
 case $GOOS in
 darwin)
 	STATE_DIR="/Library/Application Support/inferguild"
 	UNIT_DIR=/Library/LaunchDaemons
-	UNIT_FILE="$UNIT_DIR/guild.$SERVICE.plist"
+	UNIT_FILE="$UNIT_DIR/$SERVICE.plist"
 	;;
 *)
 	STATE_DIR=/var/lib/inferguild
@@ -424,26 +427,26 @@ sums_line() { # <exact-file-name> — the sums line for one artifact
 	awk -v f="$1" '$2 == f && substr($0, 65, 2) == "  " {print; found=1; exit} END {exit !found}' "$tmp/SHA256SUMS"
 }
 
-sums_line "$BEADLE_FILE" >/dev/null 2>&1 ||
-	die "the guildhall serves no beadle for $GOOS/$GOARCH yet ($BEADLE_FILE missing from its release set)"
-fetch_to beadle.version beadle.version
-BEADLE_VER=$(head -n1 "$tmp/beadle.version")
+sums_line "$GUILD_FILE" >/dev/null 2>&1 ||
+	die "the guildhall serves no guild for $GOOS/$GOARCH yet ($GUILD_FILE missing from its release set)"
+fetch_to guild.version guild.version
+GUILD_VER=$(head -n1 "$tmp/guild.version")
 
 MODE="system service ($SERVICE, enabled at boot)"
 [ "$NO_SERVICE" = 1 ] && MODE="files only (--no-service: no service file staged, nothing started)"
 if [ -n "$INSTALL_ROOT" ]; then
-	MODE="files only (BEADLE_INSTALL_ROOT: no user, no service)"
-	[ "$GOOS" = darwin ] && MODE="files only (BEADLE_INSTALL_ROOT: no user, no launchd service)"
+	MODE="files only (GUILD_INSTALL_ROOT: no user, no service)"
+	[ "$GOOS" = darwin ] && MODE="files only (GUILD_INSTALL_ROOT: no user, no launchd service)"
 fi
 
 info "this will:"
 info "  1. verify the download against the guild's signed SHA256SUMS (openssl, sha256)"
-info "  2. install the beadle binary to $BIN"
+info "  2. install the guild binary to $BIN"
 info "  3. attach to your engine at $ENGINE_URL — no bundle installed, your engine stays yours"
 info "  4. pin the guild's public key at $ETC_DIR/guild.pub"
 info "  5. write $STATE_DIR/engine.json (an existing one keeps its models)"
 info "  6. set it up as a $MODE"
-info "the beadle dials out only (like a browser) — it never opens a port; the guild's work pauses when yours needs the GPU (inferguild-beadle pause)"
+info "the daemon dials out only (like a browser) — it never opens a port; the guild's work pauses when yours needs the GPU (guild pause)"
 
 if [ "$ASSUME_YES" != 1 ]; then
 	# stdin is the script itself under `curl | sh` — the answer must
@@ -467,40 +470,40 @@ fi
 # signature over the sums, then each artifact's hash. A tampered
 # artifact aborts here, with the system untouched. Downloads keep
 # their release names so sha256sum -c can check them by name.
-fetch_to "$BEADLE_FILE" "$BEADLE_FILE"
+fetch_to "$GUILD_FILE" "$GUILD_FILE"
 
 verify_sums_sig "$tmp/guild.pub" "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.sig" ||
 	die "the guild's signature over SHA256SUMS does NOT verify — the download is not the guild's; refusing (nothing was installed)"
 
 : >"$tmp/verified.sums"
-line=$(sums_line "$BEADLE_FILE") || die "$BEADLE_FILE is not in the signed SHA256SUMS — refusing"
+line=$(sums_line "$GUILD_FILE") || die "$GUILD_FILE is not in the signed SHA256SUMS — refusing"
 printf '%s\n' "$line" >>"$tmp/verified.sums"
 # The version stamp is metadata CI pins too when the set was signed
 # by a current engine-sign.sh; older sets may not list it. One is
 # already in $tmp (fetched for the plan) — reuse it rather than
 # refetching, so the displayed version and the verified one are the
 # same bytes.
-line=$(sums_line "beadle.version") || line=""
+line=$(sums_line "guild.version") || line=""
 if [ -n "$line" ]; then
 	printf '%s\n' "$line" >>"$tmp/verified.sums"
 fi
 (cd "$tmp" && sha256sum -c verified.sums >/dev/null 2>&1) ||
 	die "an artifact's checksum does not match the signed SHA256SUMS — the download is corrupted or tampered; refusing (nothing was installed)"
 
-# The pre-existing beadle, now that the download is proven — the
+# The pre-existing guild, now that the download is proven — the
 # update story's "old" side.
 OLD_VER=""
 if [ -x "$INSTALL_ROOT$BIN" ]; then
 	OLD_VER=$("$INSTALL_ROOT$BIN" -version 2>/dev/null | awk '{print $2}') || OLD_VER=""
 fi
 if [ -n "$OLD_VER" ]; then
-	info "updating: beadle $OLD_VER -> $BEADLE_VER on $GOOS/$GOARCH"
+	info "updating: guild $OLD_VER -> $GUILD_VER on $GOOS/$GOARCH"
 else
-	info "installing: beadle $BEADLE_VER on $GOOS/$GOARCH"
+	info "installing: guild $GUILD_VER on $GOOS/$GOARCH"
 fi
-info "engine: attach mode — the beadle points at $ENGINE_URL"
-tar -xzf "$tmp/$BEADLE_FILE" -C "$tmp"
-[ -f "$tmp/beadle" ] || die "the beadle archive does not contain the beadle binary — refusing"
+info "engine: attach mode — the daemon points at $ENGINE_URL"
+tar -xzf "$tmp/$GUILD_FILE" -C "$tmp"
+[ -f "$tmp/guild" ] || die "the guild archive does not contain the guild binary — refusing"
 
 # The engine config's shape is checked BEFORE anything on disk is
 # touched: a non-conforming existing config aborts here, with the
@@ -648,12 +651,12 @@ if [ "$GOOS" = darwin ] && [ -x "$INSTALL_ROOT$BIN" ]; then
 	# into a crash loop. Fresh bytes under a new name, then one
 	# rename over the target: atomic, and the running daemon keeps
 	# the old vnode until the service is reloaded below.
-	$SUDO install -m 755 "$tmp/beadle" "$INSTALL_ROOT$BIN.new" ||
-		die "cannot stage the new beadle binary"
+	$SUDO install -m 755 "$tmp/guild" "$INSTALL_ROOT$BIN.new" ||
+		die "cannot stage the new guild binary"
 	$SUDO mv -f "$INSTALL_ROOT$BIN.new" "$INSTALL_ROOT$BIN" ||
-		die "cannot swap the beadle binary ($BIN.new is left in place; remove it and re-run)"
+		die "cannot swap the guild binary ($BIN.new is left in place; remove it and re-run)"
 else
-	$SUDO install -m 755 "$tmp/beadle" "$INSTALL_ROOT$BIN"
+	$SUDO install -m 755 "$tmp/guild" "$INSTALL_ROOT$BIN"
 fi
 $SUDO install -m 644 "$tmp/guild.pub" "$INSTALL_ROOT$ETC_DIR/guild.pub"
 
@@ -673,7 +676,7 @@ $SUDO install -m 644 "$tmp/guild.pub" "$INSTALL_ROOT$ETC_DIR/guild.pub"
 $SUDO install -m 644 "$tmp/engine.json" "$ENGINE_JSON"
 
 # The dedicated unprivileged user and the unit (DESIGN: root is
-# needed once, at install; the running beadle never has it). The
+# needed once, at install; the running daemon never has it). The
 # unit file is staged wherever the service will be set up, and only
 # there: --no-service leaves /etc/systemd alone entirely.
 SKIP_SERVICE=0
@@ -701,7 +704,7 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 			fi
 			if ! { $SUDO dscl . -create "/Users/$USER_NAME" &&
 				$SUDO dscl . -create "/Users/$USER_NAME" UserShell /usr/bin/false &&
-				$SUDO dscl . -create "/Users/$USER_NAME" RealName "inferguild beadle" &&
+				$SUDO dscl . -create "/Users/$USER_NAME" RealName "inferguild guild" &&
 				$SUDO dscl . -create "/Users/$USER_NAME" UniqueID "$uid" &&
 				$SUDO dscl . -create "/Users/$USER_NAME" PrimaryGroupID 20 &&
 				$SUDO dscl . -create "/Users/$USER_NAME" NFSHomeDirectory "$STATE_DIR" &&
@@ -726,7 +729,7 @@ fi
 
 if [ "$WRITE_UNIT" = 1 ]; then
 	if [ "$GOOS" = darwin ]; then
-		# The LaunchDaemon (DESIGN "Beadle distribution", phase 1's
+		# The LaunchDaemon (DESIGN "Daemon distribution", phase 1's
 		# macOS path): boots with nobody logged in, restarts on exit,
 		# runs as the dedicated unprivileged user. The log lives in the
 		# state dir — readable, and the approval link's home. printf
@@ -738,10 +741,11 @@ if [ "$WRITE_UNIT" = 1 ]; then
 			printf '%s\n' '<plist version="1.0">'
 			printf '%s\n' '<dict>'
 			printf '%s\n' '  <key>Label</key>'
-			printf '%s\n' "  <string>guild.$SERVICE</string>"
+			printf '%s\n' "  <string>$SERVICE</string>"
 			printf '%s\n' '  <key>ProgramArguments</key>'
 			printf '%s\n' '  <array>'
 			printf '%s\n' "    <string>$BIN</string>"
+			printf '%s\n' '    <string>serve</string>'
 			printf '%s\n' '    <string>-guildhall</string>'
 			printf '%s\n' "    <string>$NODE_URL</string>"
 			printf '%s\n' '    <string>-state</string>'
@@ -760,29 +764,29 @@ if [ "$WRITE_UNIT" = 1 ]; then
 			printf '%s\n' '  <key>ThrottleInterval</key>'
 			printf '%s\n' '  <integer>5</integer>'
 			printf '%s\n' '  <key>StandardOutPath</key>'
-			printf '%s\n' "  <string>$STATE_DIR/beadle.log</string>"
+			printf '%s\n' "  <string>$STATE_DIR/guild.log</string>"
 			printf '%s\n' '  <key>StandardErrorPath</key>'
-			printf '%s\n' "  <string>$STATE_DIR/beadle.log</string>"
+			printf '%s\n' "  <string>$STATE_DIR/guild.log</string>"
 			printf '%s\n' '</dict>'
 			printf '%s\n' '</plist>'
 		} >"$tmp/unit"
 	else
 		{
 			echo "[Unit]"
-			echo "Description=inferguild beadle (the guild node agent)"
+			echo "Description=inferguild guild serve (the member machine as a node)"
 			echo "After=network-online.target"
 			echo "Wants=network-online.target"
 			echo ""
 			echo "[Service]"
 			echo "Type=simple"
-			# The dedicated unprivileged user runs the beadle in production,
+			# The dedicated unprivileged user runs the daemon in production,
 			# and an INSTALL_ROOT copy is a fixture, never a booted unit.
 			echo "User=$USER_NAME"
 			echo "Group=$USER_NAME"
-			echo "ExecStart=$BIN -guildhall $NODE_URL -state $STATE_DIR -engine $STATE_DIR/engine.json -catalog-key $ETC_DIR/guild.pub"
+			echo "ExecStart=$BIN serve -guildhall $NODE_URL -state $STATE_DIR -engine $STATE_DIR/engine.json -catalog-key $ETC_DIR/guild.pub"
 			echo "Restart=always"
 			echo "RestartSec=5"
-			echo "# RAM-only privacy, kernel-enforced (docs/DESIGN.md: beadle distribution)"
+			echo "# RAM-only privacy, kernel-enforced (docs/DESIGN.md: guild distribution)"
 			echo "NoNewPrivileges=true"
 			echo "ProtectSystem=strict"
 			echo "ProtectHome=true"
@@ -802,26 +806,26 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 		# The log file exists before launchd hands the daemon its
 		# stdout: the daemon runs unprivileged, and a launchd-created
 		# file would be root's.
-		$SUDO touch "$INSTALL_ROOT$STATE_DIR/beadle.log" ||
-			die "cannot create $STATE_DIR/beadle.log"
-		$SUDO chown "$USER_NAME:staff" "$INSTALL_ROOT$STATE_DIR/beadle.log"
+		$SUDO touch "$INSTALL_ROOT$STATE_DIR/guild.log" ||
+			die "cannot create $STATE_DIR/guild.log"
+		$SUDO chown "$USER_NAME:staff" "$INSTALL_ROOT$STATE_DIR/guild.log"
 		# bootout first: bootstrap refuses an already-loaded label, and
 		# a re-run must swap the running daemon (the restart path).
-		$SUDO launchctl bootout "system/guild.$SERVICE" >/dev/null 2>&1 || true
+		$SUDO launchctl bootout "system/$SERVICE" >/dev/null 2>&1 || true
 		$SUDO launchctl bootstrap system "$INSTALL_ROOT$UNIT_FILE" ||
-			die "cannot load the guild.$SERVICE LaunchDaemon (launchctl bootstrap failed) — it loads again at the next boot; diagnose: launchctl print system/guild.$SERVICE"
-		info "service guild.$SERVICE is loaded — it starts at boot and restarts on exit"
-		# The device flow's approval link, best effort: the fresh beadle
+			die "cannot load the $SERVICE LaunchDaemon (launchctl bootstrap failed) — it loads again at the next boot; diagnose: launchctl print system/$SERVICE"
+		info "service $SERVICE is loaded — it starts at boot and restarts on exit"
+		# The device flow's approval link, best effort: the fresh daemon
 		# prints it into the log within seconds of starting. The tail,
 		# not the head: the log is append-only across installs, and
 		# the newest install's link is the one that is live.
 		sleep 3
-		LINK=$(tail -n 50 "$INSTALL_ROOT$STATE_DIR/beadle.log" 2>/dev/null |
+		LINK=$(tail -n 50 "$INSTALL_ROOT$STATE_DIR/guild.log" 2>/dev/null |
 			grep -m1 -oE 'https?://[^ ]*' || true)
 		if [ -n "$LINK" ]; then
 			info "approve this machine: open $LINK and press yes (you are already signed in)"
 		else
-			info "next: approve the machine from the link in the log (tail $STATE_DIR/beadle.log)"
+			info "next: approve the machine from the link in the log (tail $STATE_DIR/guild.log)"
 		fi
 	else
 		# Every systemctl call keeps stdout clean: the machine-
@@ -836,7 +840,7 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 			$SUDO systemctl enable --now "$SERVICE" >&2
 		fi
 		info "service $SERVICE is enabled — logs: journalctl -u $SERVICE -f"
-		# The device flow's approval link, best effort: the fresh beadle
+		# The device flow's approval link, best effort: the fresh daemon
 		# prints it into the journal within seconds of starting.
 		sleep 3
 		LINK=$($SUDO journalctl -u "$SERVICE" --no-pager -n 50 2>/dev/null |
@@ -849,7 +853,7 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 	fi
 else
 	info "not starting a service here — run it as the service does:"
-	info "  $BIN -guildhall $NODE_URL -state \"$STATE_DIR\" -engine \"$STATE_DIR/engine.json\" -catalog-key $ETC_DIR/guild.pub"
+	info "  $BIN serve -guildhall $NODE_URL -state \"$STATE_DIR\" -engine \"$STATE_DIR/engine.json\" -catalog-key $ETC_DIR/guild.pub"
 fi
 
 # The result (#148): one JSON object on stdout — the narration
@@ -859,8 +863,8 @@ fi
 LINK=${LINK:-}
 AWAITING=null
 [ -n "$LINK" ] && AWAITING="\"$(json_escape "$LINK")\""
-RESULT=$(printf '{"installed": true, "version": "%s", "beadle": "%s", "engine_json": "%s", "state_dir": "%s", "guildhall": "%s", "node_url": "%s", "awaiting_member": %s}' \
-	"$(json_escape "$BEADLE_VER")" \
+RESULT=$(printf '{"installed": true, "version": "%s", "guild": "%s", "engine_json": "%s", "state_dir": "%s", "guildhall": "%s", "node_url": "%s", "awaiting_member": %s}' \
+	"$(json_escape "$GUILD_VER")" \
 	"$(json_escape "$INSTALL_ROOT$BIN")" \
 	"$(json_escape "$ENGINE_JSON")" \
 	"$(json_escape "$INSTALL_ROOT$STATE_DIR")" \
@@ -869,4 +873,4 @@ RESULT=$(printf '{"installed": true, "version": "%s", "beadle": "%s", "engine_js
 	"$AWAITING")
 printf '%s\n' "$RESULT"
 
-info "done — the beadle is on the guild at $NODE_URL; pause it any time with: inferguild-beadle pause"
+info "done — the daemon is on the guild at $NODE_URL; pause it any time with: guild pause"

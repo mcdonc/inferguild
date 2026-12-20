@@ -477,7 +477,7 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 // engine here speaks no /slots (vLLM's shape), so the supervisor
 // has no per-model loaded evidence to demand — it advertises the
 // configured engine concurrency, and the first request pays the
-// model load. In practice that request is the beadle's own
+// model load. In practice that request is the daemon's own
 // benchmark: the gate that must pass before active.
 func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	e, _ := startMock(t, nil)

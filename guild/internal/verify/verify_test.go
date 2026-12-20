@@ -371,11 +371,11 @@ func TestDigestIsTheManifests(t *testing.T) {
 	// The guildhall's attestation gate (#44) recomputes the digest
 	// from the signed entry with the shared function — the two sides
 	// must name the same container or the gate refuses what the
-	// beadle honestly verified.
+	// daemon honestly verified.
 	gd, ok := catalog.ManifestDigest(&f.entries[0])
 	if !ok || gd != digest {
 		t.Fatalf(
-			"catalog.ManifestDigest = %q, %v; want the beadle's %q",
+			"catalog.ManifestDigest = %q, %v; want the daemon's %q",
 			gd,
 			ok,
 			digest,

@@ -27,14 +27,14 @@ var prctl = func(option, arg2, arg3, arg4, arg5 uintptr) error {
 	return nil
 }
 
-// setDumpable makes the beadle's own process non-dumpable. The flag
+// setDumpable makes the daemon's own process non-dumpable. The flag
 // does NOT reach the engine children: execve resets dumpability for
 // a plain fork+exec child, so the children keep only the inherited
 // RLIMIT_CORE half of the discipline — which does not gate the piped
 // core_pattern route. A child on a piped-core_pattern system can
 // still reach systemd-coredump; the userland closure for that is the
 // hardened install item's (coredump.conf Storage=none), documented in
-// DESIGN.md's privacy model. For the beadle's own process this belt
+// DESIGN.md's privacy model. For the daemon's own process this belt
 // also blocks ptrace and /proc/<pid>/mem reads by same-user
 // processes: one less way to snoop its RAM.
 var setDumpable = func() error {

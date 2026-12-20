@@ -27,7 +27,7 @@ import (
 // signed catalog naming the smoke model's true digest, and the
 // verifier store the supervisor's gate consults. Nothing here is
 // stubbed — it is the same signature check and container hash the
-// production beadle runs, exercised end to end: the lane declares
+// production daemon runs, exercised end to end: the lane declares
 // the gguf container the smoke model lies in, and the hash rung
 // verifies the real weights in place.
 type guild struct {

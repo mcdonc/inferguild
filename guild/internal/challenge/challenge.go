@@ -1,4 +1,4 @@
-// Package challenge is the beadle's half of the ladder's
+// Package challenge is the daemon's half of the ladder's
 // challenge rung (#91, PROTOCOL.md §9): it answers the guildhall's
 // challenge.dispatch — one fixed probe set for one model — by
 // running each probe against the engine's OpenAI surface and
@@ -11,7 +11,7 @@
 // The capture claims nothing. The guildhall compares it against
 // the catalog's reference profiles within the per-quant tolerance
 // bands (#92) and mints the verdict — the rung's word stays the
-// guildhall's, so a beadle can never self-certify.
+// guildhall's, so a node can never self-certify.
 //
 // The probes carry member-shaped content, so the package sits
 // under the RAM-only discipline (#23): no file-writing code, and
@@ -59,7 +59,7 @@ type Config struct {
 	// Resolve maps the dispatch's model to the engine base URL
 	// serving it — the engine supervisor's endpoints
 	// (engine.EngineURL), the same resolver the job path uses. A
-	// model with no endpoint is a set the beadle cannot answer: it
+	// model with no endpoint is a set the daemon cannot answer: it
 	// is refused, and the scheduler learns from the silence.
 	Resolve func(model string) (baseURL string, ok bool)
 
@@ -110,7 +110,7 @@ func New(cfg Config) *Runner {
 // message carries no envelope: the session stamps mid/ts on send
 // (the Capacity pattern). A refused set — bad signature, bad shape,
 // no engine — emits nothing: the scheduler learns from the silence
-// and re-dispatches, and the beadle never half-answers a set it
+// and re-dispatches, and the daemon never half-answers a set it
 // cannot fully attribute. A ctx that ends mid-run also emits
 // nothing: the engine request aborts, and a capture cut short would
 // read as a verdict the guildhall cannot place.
@@ -255,7 +255,7 @@ func (r *Runner) budgeted(res protocol.ProbeResult) protocol.ProbeResult {
 }
 
 // capture is one probe's decoded engine answer: the OpenAI fields
-// the result carries, minus the envelope the beadle owns.
+// the result carries, minus the envelope the daemon owns.
 type capture struct {
 	finish   string
 	text     string

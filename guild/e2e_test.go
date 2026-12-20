@@ -29,9 +29,9 @@ import (
 // relay, a real dialer, a real engine supervisor, a real jobs
 // runner, and the real mock engine — every layer in the path, none
 // faked. One server carries the guildhall's two surfaces; a second
-// carries the engine. It lives under beadle/ because it composes
-// both components' internals (beadle/internal/*, internal/relay),
-// which only a beadle-rooted package may import — the same
+// carries the engine. It lives under daemon/ because it composes
+// both components' internals (daemon/internal/*, internal/relay),
+// which only a node-rooted package may import — the same
 // composition the umbrella's e2e harness lane will need later.
 
 const (
@@ -138,7 +138,7 @@ func startE2E(t *testing.T) *e2eStack {
 		NodeID: e2eNodeID,
 		Token:  e2eToken,
 		Daemon: protocol.DaemonReport{
-			Name:    "beadle",
+			Name:    "daemon",
 			Version: "e2e",
 			Engine:  e2eIdentity,
 			OS:      "linux",
@@ -292,11 +292,11 @@ func mockReply(n int) string {
 	return strings.Repeat("mock", n)
 }
 
-// TestE2EStreamingThroughBeadle is the spike's first end-to-end
+// TestE2EStreamingThroughDaemon is the spike's first end-to-end
 // request: a client POST streams a live node's answer — role chunk,
 // content, finish, usage, [DONE] — and the request the engine saw
 // still carries the client's unknown fields plus the resolved model.
-func TestE2EStreamingThroughBeadle(t *testing.T) {
+func TestE2EStreamingThroughDaemon(t *testing.T) {
 	s := startE2E(t)
 
 	resp, err := http.Post(
@@ -422,7 +422,7 @@ func TestE2ENonStreaming(t *testing.T) {
 }
 
 // TestE2EClientDisconnectCancelsEngine pins §5 end to end: the client
-// walks away mid-stream, the gateway sends job.cancel, the beadle
+// walks away mid-stream, the gateway sends job.cancel, the daemon
 // aborts the engine request — and the mock engine counts the abort,
 // the engine-side proof that the whole chain cancelled.
 func TestE2EClientDisconnectCancelsEngine(t *testing.T) {
@@ -484,7 +484,7 @@ func TestE2ENodeDeathFailsClient(t *testing.T) {
 	if !sc.Scan() {
 		t.Fatalf("no first SSE line")
 	}
-	s.stop() // the beadle dies mid-stream
+	s.stop() // the daemon dies mid-stream
 
 	payloads := ssePayloads(t, resp)
 	joined := strings.Join(payloads, "\n")

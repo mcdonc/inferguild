@@ -89,7 +89,7 @@ three never share a file.
 ## Intake: entries arrive as proposals (#119)
 
 A new entry no longer starts with the founder's CLI and a hash
-pasted over chat. A member's beadle measures its own weights and
+pasted over chat. A member's daemon measures its own weights and
 sends `model.propose` (PROTOCOL §11); the draft lands in the hall's
 queue with every technical field pre-filled. The founder reads the
 queue, adds the two fields that are guild policy — tier and price,
@@ -125,7 +125,7 @@ path.
 ## The tripwire: the local engine rule (#123)
 
 The intake carries one allow rule, and it ships in the build. The
-beadle refuses a remote engine url at config load. A url whose
+daemon refuses a remote engine url at config load. A url whose
 host is not local (loopback, an RFC1918 or unique-local address,
 link-local) stops the daemon with the honest error. A genuinely
 remote engine needs an exception: `-allowed-hosts FILE` reads a
@@ -149,19 +149,19 @@ quant and context, the measured files with their digests, and the
 approve line.
 
 ```
-Subject: inferguild: catalog blessing pending — beadle / qwen3-14b-q4
+Subject: inferguild: catalog blessing pending — daemon / qwen3-14b-q4
 
 A catalog proposal waits for your blessing.
 
-  member     beadle
-  node       n_beadle
+  member     daemon
+  node       n_daemon
   model      qwen3-14b-q4
   container  gguf
   quant      q4_k_m
   context    32768
 
 Bless it:
-  guildhall catalog approve beadle qwen3-14b-q4
+  guildhall catalog approve daemon qwen3-14b-q4
 ```
 
 The real mail also carries the engine, the per-file digests with

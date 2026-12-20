@@ -25,7 +25,7 @@ import (
 // catalogLoop is the test stand-in for the founder's half of the
 // trust boundary (#43): a real guild key, a real signed catalog
 // over a real (tiny) weights file, and the store pinned to the
-// public half — the whole chain the beadle's gates read, with none
+// public half — the whole chain the daemon's gates read, with none
 // of it faked. The weights are bytes that hash fast; the machinery
 // is the point, not the model.
 type catalogLoop struct {
@@ -136,7 +136,7 @@ func (c staticHubCatalog) Floor(model string) (float64, bool) {
 }
 
 // newCatalogLoop mints the key, writes the weights, signs the
-// catalog, and pre-accepts it in the store — the state a beadle
+// catalog, and pre-accepts it in the store — the state a node
 // reaches moments after its first catalog.update.
 func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 	t.Helper()

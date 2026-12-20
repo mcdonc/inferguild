@@ -239,7 +239,7 @@ func validateBillingFlags(floor, rate, maxTokens int64, maxTokS float64) error {
 // one guild key, one trust root). The private key is written
 // owner-only and atomically; the public half prints to stdout as
 // PEM, for the founder to pin wherever members verify catalogs
-// (the beadle reads it with its verify-before-load, the next
+// (the daemon reads it with its verify-before-load, the next
 // issue). An existing key file is refused: rotating the trust
 // root is a deliberate act, not a re-run.
 func runCatalog(args []string) int {

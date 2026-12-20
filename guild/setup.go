@@ -1,6 +1,6 @@
 package main
 
-// The setup verbs (#148): the beadle's guided intake, one command
+// The setup verbs (#148): the daemon's guided intake, one command
 // per piece — probe, locate, check, write, schema — each printing
 // JSON on stdout, notes on stderr, and exiting nonzero on failure.
 // No TTY wizard: the driver of intake in practice is the joiner's
@@ -46,20 +46,20 @@ var setupCommands = map[string]func([]string) int{
 	"schema": runSetupSchema,
 }
 
-// runSetup answers `inferguild-beadle setup <verb> ...`. An unknown
+// runSetup answers `guild setup <verb> ...`. An unknown
 // verb is a usage error (exit 2) that names the verbs — an agent
 // that mistypes should discover the contract from the refusal.
 func runSetup(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprintf(os.Stderr,
-			"usage: inferguild-beadle setup <verb> [flags]\n"+
+			"usage: guild setup <verb> [flags]\n"+
 				"verbs: probe, locate, check, write, schema\n"+
 				"each verb prints JSON and exits nonzero on failure\n")
 		return 2
 	}
 	if args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprintf(os.Stderr,
-			"usage: inferguild-beadle setup <verb> [flags]\n"+
+			"usage: guild setup <verb> [flags]\n"+
 				"verbs: probe, locate, check, write, schema\n")
 		return 0
 	}
@@ -95,7 +95,7 @@ func setupNote(format string, a ...any) {
 // setupFlagSet is a verb's flag set: errors and usage go to stderr,
 // and the verb name prefixes every refusal.
 func setupFlagSet(verb string) *flag.FlagSet {
-	fs := flag.NewFlagSet("inferguild-beadle setup "+verb, flag.ContinueOnError)
+	fs := flag.NewFlagSet("guild setup "+verb, flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	return fs
 }
@@ -264,7 +264,7 @@ var setupSchemaExample = `{
     "identity": "the engine's label; first word = the family the club records",
     "url": "shared engine base URL; a model's own url overrides it (#81)",
     "parallel": "engine concurrency when the engine speaks no /slots (#82)",
-    "models": "one entry per model the beadle offers the club (#81)",
+    "models": "one entry per model the daemon offers the club (#81)",
     "models[].id": "the id the engine's /v1/models serves; probe reads it",
     "models[].url": "a per-model base URL; empty resolves to the shared url",
     "models[].container": "gguf, rad, safetensors, exl2, exl3, nvfp4 (#89)",

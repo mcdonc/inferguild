@@ -15,7 +15,7 @@ LDFLAGS = -X main.version=$(VERSION)
 
 .PHONY: build
 build:
-	go build -ldflags "$(LDFLAGS)" -o bin/beadle ./beadle
+	go build -ldflags "$(LDFLAGS)" -o bin/guild ./guild
 	go build -ldflags "$(LDFLAGS)" -o bin/guildhall ./guildhall
 
 # The restore drill (issue #56): seed a store, snapshot it, restore

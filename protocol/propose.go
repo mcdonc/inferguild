@@ -17,7 +17,7 @@ import (
 // through a filepath.Join (the drive colon included, on the windows
 // build), and NUL or newline would forge a manifest digest's field
 // and record separators. Both ends hold the rule — the guildhall
-// before it signs a manifest or blesses a proposal, the beadle at
+// before it signs a manifest or blesses a proposal, the daemon at
 // verify time — because a signature is trusted for who said a
 // thing, not for how it was spelled.
 func ValidateShardName(name string) error {
@@ -37,7 +37,7 @@ func ValidateShardName(name string) error {
 // IsSha256 reports whether s is a bare sha256 hex digest — 64 hex
 // characters, case-insensitive. The capacity ad's digest carries
 // the "sha256:" prefix; a manifest's files[].sha256 does not. Both
-// ends check it: the guildhall before it signs, the beadle at
+// ends check it: the guildhall before it signs, the daemon at
 // verify time.
 func IsSha256(s string) bool {
 	if len(s) != 64 {
@@ -61,7 +61,7 @@ func IsSha256(s string) bool {
 // far below it.
 const MaxProposalIDLen = 128
 
-// ModelPropose is the beadle's draft catalog entry (§11), sent when
+// ModelPropose is the daemon's draft catalog entry (§11), sent when
 // a configured model it can hash in place is absent from the signed
 // catalog. Member-authenticated: the guildhall accepts it only on a
 // session that hello'd (§1) — a linking session has no member to

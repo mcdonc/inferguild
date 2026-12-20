@@ -1,7 +1,7 @@
 package engine
 
 // The supervisor's pause lifecycle (issue #22): the authority in
-// beadle/internal/pause decides; these methods execute. Pause stops
+// daemon/internal/pause decides; these methods execute. Pause stops
 // serving, Resume re-proves, and the engine — the member's own, not
 // ours to stop — keeps running the whole time.
 
@@ -14,7 +14,7 @@ package engine
 // lifts it. Called from the authority's transition goroutine.
 //
 // A second call while paused is an UPGRADE, not a no-op: the
-// member's `beadle pause` landing on top of a probe pause turns the
+// member's `guild pause` landing on top of a probe pause turns the
 // stop manual — the kind and reason move. Without this the node's
 // stated kind would lag the authority's.
 func (s *Supervisor) Pause(reason string, auto bool) {
@@ -92,7 +92,7 @@ func (s *Supervisor) probeEpochNow() int {
 
 // probesSuppressed is the health probe's pause gate. The engine is
 // not ours to stop, so the probe never goes quiet — a paused
-// beadle's advertisement keeps telling the truth about the engine
+// daemon's advertisement keeps telling the truth about the engine
 // it shares.
 func (s *Supervisor) probesSuppressed() bool {
 	return false

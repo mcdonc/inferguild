@@ -27,7 +27,7 @@ const (
 	DefaultPingInterval = 20 * time.Second
 
 	// DefaultLinkPollInterval is the §2 poll cadence: how often a
-	// linking beadle asks "approved yet?" — often enough that an
+	// linking daemon asks "approved yet?" — often enough that an
 	// approval shows up promptly, rarely enough that a slow human
 	// does not generate traffic. Inject LinkPollInterval for tests.
 	DefaultLinkPollInterval = 2 * time.Second
@@ -54,7 +54,7 @@ const maxHeartbeatS = 86400
 // one immediate call from drainWatch's flip, §1.5). Required —
 // §1.3 sends capacity on every heartbeat and on change, so a
 // dialer with nothing to advertise is a misconfiguration, and Run
-// says so instead of inventing content. Beadle main wires the
+// says so instead of inventing content. Daemon main wires the
 // engine supervisor's snapshot, which composes the supervisor's
 // own facts with the GPU probe (#21). The frame it returns is
 // §3-validated before it goes on the wire; a nil return skips
@@ -83,7 +83,7 @@ const maxHeartbeatS = 86400
 // the engine request aborted with it. It emits stream.* messages
 // minus their envelope; the session stamps mid/ts on send (the
 // Capacity pattern). Nil rejects every job with reason "unwired" —
-// the phase-0 honesty of a beadle without an engine.
+// the phase-0 honesty of a node without an engine.
 //
 // DrainWait bounds §1.5's draining shutdown: how long Drain lets
 // in-flight jobs finish before the session closes anyway.
@@ -126,12 +126,12 @@ type Config struct {
 	// captures and canary completions through the engine's OpenAI
 	// surface, one challenge.result frame back. It runs on its own
 	// goroutine with a context canceled by session death, and claims
-	// the same pause gate a job claims: a paused or draining beadle
+	// the same pause gate a job claims: a paused or draining daemon
 	// skips the set and the guildhall re-dispatches — local-first
 	// covers challenge traffic too. A skipped set answers nothing;
 	// silence is the refusal, and no rung is judged from it. Nil =
 	// no runner wired: dispatches are ignored (the pre-challenge
-	// beadle's shape, and the unwired honesty of jobs.Config).
+	// daemon's shape, and the unwired honesty of jobs.Config).
 	Challenges func(
 		ctx context.Context,
 		d *protocol.ChallengeDispatch,
@@ -300,7 +300,7 @@ func (d *Dialer) nodeID() string {
 // advertise() reads in the same override order — the capacity
 // callback's snapshot (state, loaded models), the session's live
 // job count (the queue depth), draining, and the pause authority.
-// One derivation, two skins: what `beadle status` prints is what
+// One derivation, two skins: what `guild status` prints is what
 // the guildhall's registry holds, never a second opinion about the
 // node. Connected reports whether a hello'd session is up to carry
 // it right now; a linking or redialing node reports its state with
@@ -325,7 +325,7 @@ func (d *Dialer) Serving() Serving {
 	}
 	// The callback is required at Run, but Serving is reachable
 	// before Run validates it (a wired-but-not-run dialer) — and a
-	// panic here would kill the daemon answering `beadle status`.
+	// panic here would kill the daemon answering `guild status`.
 	if d.cfg.Capacity != nil {
 		if c := d.cfg.Capacity(); c != nil {
 			sv.State = c.State
@@ -406,7 +406,7 @@ func (d *Dialer) ResumeJobs() {
 // guildhall proved itself reachable, so a later drop is a fresh
 // outage that starts at the 1s floor. The edge this leaves open —
 // a guildhall that completes handshakes but dies immediately —
-// holds the beadle at the floor, which is bounded: with full jitter
+// holds the daemon at the floor, which is bounded: with full jitter
 // over [0, floor) the mean reconnect rate is twice the floor rate,
 // and the floor is PROTOCOL.md's chosen minimum, jittered.
 //
@@ -530,8 +530,8 @@ func (d *Dialer) backoff(failures int) time.Duration {
 }
 
 // fullJitter draws uniformly from [0, b) — the AWS-style "full
-// jitter" that decorrelates a cohort of beadles reconnecting after
-// the same guildhall restart: without it, N beadles in lockstep
+// jitter" that decorrelates a cohort of serving nodes reconnecting after
+// the same guildhall restart: without it, N serving nodes in lockstep
 // exponential backoff stampede the listener at the same instants.
 // Tests that need the deterministic schedule inject an identity
 // function instead.

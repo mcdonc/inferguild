@@ -1,7 +1,7 @@
 package release
 
 // The recipe's tests (#148): the served page stamps the deployed
-// beadle's version, and the walkthrough the mail points at is the
+// guild's version, and the walkthrough the mail points at is the
 // walkthrough JOINING.md carries — one canonical text, two
 // readers, pinned together so they cannot drift.
 
@@ -34,7 +34,7 @@ func TestRecipeHandlerStampsTheServedVersion(t *testing.T) {
 	n, _ := resp.Body.Read(buf)
 	body := string(buf[:n])
 	// The stamp is the deployed set's own version, read from the
-	// same beadle.version the installer reads — never a newer verb
+	// same guild.version the installer reads — never a newer verb
 	// set than the binary an agent is about to download.
 	if !strings.Contains(body, "v0.1.0-3-gf0a2f63") {
 		t.Errorf("the recipe never names the served version (got %.200q)",
@@ -63,7 +63,7 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 	}
 	doc := string(joining)
 	for _, want := range []string{
-		"beadle-recipe",
+		"guild-recipe",
 		"setup probe",
 		"setup locate",
 		"setup check",
@@ -73,7 +73,7 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 		// The facts come before the install (#147's byte floor):
 		// both texts fetch the binary first and install with the
 		// four facts, and both name the sudo requirement.
-		"release/beadle-$goos-$goarch.tar.gz",
+		"release/guild-$goos-$goarch.tar.gz",
 		"--container <c>",
 		"run under sudo",
 	} {

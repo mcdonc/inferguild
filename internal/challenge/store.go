@@ -111,7 +111,7 @@ func validate(d document) error {
 
 // StoreConfig tunes a Store. Path and Key are required, not defaulted: an
 // unnamed probe file is a misconfiguration, and an unsigned set is
-// refused by every beadle.
+// refused by every daemon.
 type StoreConfig struct {
 	Path string // the founder-curated probe file (required)
 

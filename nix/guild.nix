@@ -1,7 +1,9 @@
-# The beadle package (issue #76): the repo's Go build of ./beadle,
-# stamped and static like `make build` produces it. The NixOS module
-# (nix/module-beadle.nix) wraps it; the flake's packages output
-# exposes it as .#beadle with the git version baked in.
+# The guild package (issues #76, #157): the repo's Go build of
+# ./guild, stamped and static like `make build` produces it — one
+# binary carrying the member verbs and the serving daemon. The
+# NixOS module (nix/module-guild.nix) wraps it; the flake's
+# packages output exposes it as .#guild with the git version baked
+# in.
 { lib
 , buildGoModule
 , # The version the binary reports on -version. The flake's packages
@@ -12,16 +14,16 @@
 }:
 
 buildGoModule {
-  pname = "beadle";
+  pname = "guild";
   inherit version;
 
   # The flake source itself: this file is imported from the flake, so
   # ../. is the repo root in its store copy (only tracked files).
   src = ../.;
 
-  subPackages = [ "beadle" ];
+  subPackages = [ "guild" ];
 
-  # No cgo (#16): the beadle is a fully static binary — the same
+  # No cgo (#16): the guild is a fully static binary — the same
   # build the release lane cross-compiles.
   env.CGO_ENABLED = "0";
 
@@ -33,11 +35,11 @@ buildGoModule {
 
   # One Go module covers both binaries (one go.mod at the repo
   # root), so this is guildhall.nix's hash.
-  vendorHash = "sha256-82xql9W0MQFClen9dxBVWlHZ70pqefPFm05FKPqMKiI=";
+  vendorHash = "sha256-MhdxAZMGnWQ+bumoRU37HdDdgMoVVw1nTLnn54TitNk=";
 
   meta = {
-    description = "inferguild beadle — the guild node agent: dials the guildhall, supervises the engine, serves idle GPU hours";
-    mainProgram = "beadle";
+    description = "inferguild guild — the member command: the member verbs and the serving daemon in one binary";
+    mainProgram = "guild";
     platforms = lib.platforms.unix;
   };
 }

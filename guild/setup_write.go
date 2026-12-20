@@ -548,7 +548,7 @@ func writeOwned(path string, b []byte) error {
 	if err := atomicfile.WriteMode(path, b, 0o644); err != nil {
 		if errors.Is(err, fs.ErrPermission) {
 			return fmt.Errorf(
-				"%v — the state dir belongs to the beadle's service "+
+				"%v — the state dir belongs to the daemon's service "+
 					"user; run the verbs with sudo (the config keeps "+
 					"the daemon's ownership either way)", err)
 		}

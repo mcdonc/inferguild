@@ -141,11 +141,11 @@ func (s *pauseStack) registryState() (string, bool) {
 }
 
 // TestControlSocketPauseResume is the manual path's acceptance over
-// the whole stack: `beadle pause` (the CLI's own transport, ctl.Call)
+// the whole stack: `guild pause` (the CLI's own transport, ctl.Call)
 // lands a paused advertisement in the guildhall's registry within
 // moments — the hub's heartbeat is 10s, so only the on-change poke
 // explains the speed — the connection stays up (§3: paused is an
-// advertisement, not a disconnect), and `beadle resume` returns the
+// advertisement, not a disconnect), and `guild resume` returns the
 // node to active with the engine re-proven.
 func TestControlSocketPauseResume(t *testing.T) {
 	s := startPauseStack(t)
@@ -193,7 +193,7 @@ func TestControlSocketPauseResume(t *testing.T) {
 // is busy; the router stops seeing it), and the pace's recovery
 // resumes it. A manual pause in the middle parks the probe —
 // stickiness, end to end: recovery readings arrive and the node
-// stays paused until `beadle resume`.
+// stays paused until `guild resume`.
 func TestProbePauseEndToEnd(t *testing.T) {
 	s := startPauseStack(t)
 	poll(t, "node active in the registry", 3*time.Second, func() bool {
@@ -234,14 +234,14 @@ func TestProbePauseEndToEnd(t *testing.T) {
 	if resp, err := ctl.Call(path, "resume"); err != nil || !resp.OK {
 		t.Fatalf("resume: resp %+v err %v", resp, err)
 	}
-	poll(t, "node active after beadle resume", 3*time.Second, func() bool {
+	poll(t, "node active after guild resume", 3*time.Second, func() bool {
 		st, _ := s.registryState()
 		return st == protocol.NodeStateActive
 	})
 }
 
 // TestRunControlCLI pins the CLI's own plumbing (the same code
-// `beadle pause` runs): no daemon is exit 1 with the path named,
+// `guild pause` runs): no daemon is exit 1 with the path named,
 // a live daemon answers with the state it landed on.
 func TestRunControlCLI(t *testing.T) {
 	dir := t.TempDir()

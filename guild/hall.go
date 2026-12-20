@@ -125,6 +125,62 @@ func promptKey() (string, error) {
 	return k, nil
 }
 
+// memberKeyNoStdin resolves the act's member key without touching
+// stdin: $GUILD_KEY, else the masked prompt. The verbs whose stdin
+// carries another secret (the serving token a revoke kills) use
+// this, so the two channels never swap cargoes.
+func memberKeyNoStdin() (string, error) {
+	if env := os.Getenv("GUILD_KEY"); env != "" {
+		return strings.TrimSpace(env), nil
+	}
+	return promptKey()
+}
+
+// promptSecret reads one named secret from the terminal (masked on
+// a tty) or from piped stdin — the shape memberKey gives the member
+// key, generalized for the verbs whose stdin carries a different
+// secret. prompt is the label ("serving token").
+func promptSecret(prompt string) (string, error) {
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		fmt.Fprintf(os.Stderr, "%s: ", prompt)
+		b, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			return "", fmt.Errorf("read the %s: %w", prompt, err)
+		}
+		k := strings.TrimSpace(string(b))
+		if k == "" {
+			return "", fmt.Errorf("no %s typed", prompt)
+		}
+		return k, nil
+	}
+	b, rerr := io.ReadAll(io.LimitReader(os.Stdin, 4<<10))
+	if rerr == nil {
+		if k := strings.TrimSpace(string(b)); k != "" {
+			return k, nil
+		}
+	}
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return "", fmt.Errorf(
+			"no %s: pipe it on stdin or run the verb at a terminal: %w",
+			prompt, err,
+		)
+	}
+	defer tty.Close()
+	fmt.Fprintf(os.Stderr, "%s: ", prompt)
+	line, lerr := bufio.NewReader(tty).ReadString('\n')
+	fmt.Fprintln(os.Stderr)
+	if lerr != nil && line == "" {
+		return "", fmt.Errorf("read the %s: %w", prompt, lerr)
+	}
+	k := strings.TrimSpace(line)
+	if k == "" {
+		return "", fmt.Errorf("no %s typed", prompt)
+	}
+	return k, nil
+}
+
 // memberCall is one authenticated hall call: the method, the path,
 // the bearer key, and an optional JSON body. The reply's body
 // returns raw — each verb renders its own answer. The key goes in

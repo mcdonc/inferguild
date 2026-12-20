@@ -57,7 +57,7 @@ func Mail(
 	)
 	fmt.Fprintf(&b, "Open this link to accept:\n\n  %s\n\n", signupURL)
 	if recipeURL != "" {
-		base := strings.TrimSuffix(recipeURL, "/beadle-recipe")
+		base := strings.TrimSuffix(recipeURL, "/guild-recipe")
 		fmt.Fprintf(
 			&b,
 			"Bring your GPU hours, if you like. Your coding agent "+
@@ -70,7 +70,7 @@ func Mail(
 				"  Ask me for the engine URL if the recipe cannot find "+
 				"one.\n\n"+
 				"Prefer to do it by hand? The same steps, typed: "+
-				"curl -fsSL %s/beadle.sh | sh -s -- "+
+				"curl -fsSL %s/guild.sh | sh -s -- "+
 				"--engine-url <your engine> --model <id>\n\n",
 			signupURL, recipeURL, base,
 		)

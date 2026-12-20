@@ -125,7 +125,7 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 	)
 
 	// The same node claims the hash rung with an attested digest: the
-	// floor admits it. (A beadle cannot send challenge-verified —
+	// floor admits it. (A daemon cannot send challenge-verified —
 	// the mint is guildhall-side, #90 — so the hash rung, or a
 	// challenge verdict through cfg.Challenges, is the way past this
 	// floor.)

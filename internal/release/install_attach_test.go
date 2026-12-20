@@ -89,7 +89,7 @@ func TestInstallerAttachRequiresAModel(t *testing.T) {
 	if !strings.Contains(out, "--model") {
 		t.Errorf("refusal does not name --model:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 }
 
 // TestInstallerModelNeedsAttachURL pins the flag pairing: --model
@@ -118,7 +118,7 @@ func TestInstallerModelNeedsAttachURL(t *testing.T) {
 	if !strings.Contains(out, "--engine-url") {
 		t.Errorf("refusal does not name --engine-url:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 }
 
 // TestInstallerRefusesWhitespaceModel pins the delta round's BLK-1:
@@ -142,7 +142,7 @@ func TestInstallerRefusesWhitespaceModel(t *testing.T) {
 	if !strings.Contains(out, "must not contain whitespace") {
 		t.Errorf("refusal does not name the whitespace guard:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 }
 
 // TestInstallerRefusesNewlineIdentity pins the delta round's IMP-1:
@@ -167,7 +167,7 @@ func TestInstallerRefusesNewlineIdentity(t *testing.T) {
 	if !strings.Contains(out, "printable ASCII") {
 		t.Errorf("refusal does not name the character guard:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 }
 
 // TestInstallerKeepsTwoIdBlock pins #81's cap lift at the kept
@@ -327,7 +327,7 @@ func TestInstallerRefusesModelWithoutFacts(t *testing.T) {
 			if !strings.Contains(out, tc.want) {
 				t.Errorf("refusal does not name %q:\n%s", tc.want, out)
 			}
-			mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+			mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 		})
 	}
 }
@@ -385,7 +385,7 @@ func TestInstallerRefusesBadModelFacts(t *testing.T) {
 			if !strings.Contains(out, tc.want) {
 				t.Errorf("refusal does not name %q:\n%s", tc.want, out)
 			}
-			mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+			mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 		})
 	}
 }
@@ -475,7 +475,7 @@ func TestInstallerRefusesRepeatedModel(t *testing.T) {
 	if !strings.Contains(out, "one entry per id") {
 		t.Errorf("refusal does not name the duplicate:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 }
 
 // TestInstallerRefusesRepeatedIdInKeptBlock pins the kept-block half
@@ -611,7 +611,7 @@ func runInstallerStd(
 	args ...string,
 ) (int, string, string) {
 	t.Helper()
-	script := filepath.Join(t.TempDir(), "beadle.sh")
+	script := filepath.Join(t.TempDir(), "guild.sh")
 	if err := os.WriteFile(script, installerSrc, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -619,7 +619,7 @@ func runInstallerStd(
 	if srvURL != "" {
 		cmd.Args = append(cmd.Args, srvURL)
 	}
-	cmd.Env = append(os.Environ(), "BEADLE_INSTALL_ROOT="+root)
+	cmd.Env = append(os.Environ(), "GUILD_INSTALL_ROOT="+root)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	var stdout, combined bytes.Buffer
 	cmd.Stdout = io.MultiWriter(&stdout, &combined)
@@ -672,7 +672,7 @@ func TestInstallerPrintsAResultJSON(t *testing.T) {
 	var res struct {
 		Installed      bool    `json:"installed"`
 		Version        string  `json:"version"`
-		Beadle         string  `json:"beadle"`
+		Guild          string  `json:"guild"`
 		EngineJSON     string  `json:"engine_json"`
 		StateDir       string  `json:"state_dir"`
 		Guildhall      string  `json:"guildhall"`
@@ -685,8 +685,8 @@ func TestInstallerPrintsAResultJSON(t *testing.T) {
 	if !res.Installed || res.EngineJSON == "" || res.StateDir == "" {
 		t.Fatalf("result: %+v", res)
 	}
-	if res.Beadle != filepath.Join(root, "usr/local/bin/inferguild-beadle") {
-		t.Errorf("beadle path: %q", res.Beadle)
+	if res.Guild != filepath.Join(root, "usr/local/bin/guild") {
+		t.Errorf("guild path: %q", res.Guild)
 	}
 	if res.EngineJSON != filepath.Join(
 		root, "var/lib/inferguild/engine.json",

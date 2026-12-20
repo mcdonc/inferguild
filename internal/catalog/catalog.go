@@ -14,7 +14,7 @@
 // hub publishes the signed snapshot (welcome's catalog_version, §1;
 // catalog.update on connect and on change, §4); the relay reads
 // prices and plausibility bands from the manifest entries — the
-// seams #34 and #36 stood in for. The beadle's half — verify the
+// seams #34 and #36 stood in for. The daemon's half — verify the
 // signature and every file hash before loading — is the next
 // issue; here the signature is minted and round-trip-verified in
 // tests.
@@ -467,7 +467,7 @@ func validateFiles(m *protocol.ModelEntry) error {
 
 // validateFile checks one content-addressed line — files[]'s and
 // artifact sets' alike. urlRequired is files[]'s contract: the
-// beadle fetches what the guild blesses and hashes what lands. An
+// daemon fetches what the guild blesses and hashes what lands. An
 // attached set is hashed where it lies, so its url stays optional.
 // The name is held to ValidShardName here, guild-side: a name the
 // whole fleet would refuse at verify time is a signature wasted.
@@ -498,7 +498,7 @@ func validateFile(
 	}
 	if urlRequired && f.URL == "" {
 		return fmt.Errorf(
-			"catalog: model %q file %q has no url — the beadle needs a source to "+
+			"catalog: model %q file %q has no url — the daemon needs a source to "+
 				"fetch and hash against",
 			id,
 			f.Name,
@@ -514,7 +514,7 @@ func validateFile(
 // build), and NUL or newline would forge the manifest digest's
 // field and record separators. The rule lives in protocol because
 // both ends need it: Validate refuses such a name before the guild
-// signs it, and the beadle re-checks at verify time — the signature
+// signs it, and the daemon re-checks at verify time — the signature
 // is trusted for who said a thing, not for how it was spelled. The
 // proposal path (§11) holds the same line.
 func ValidShardName(name string) error {
@@ -525,7 +525,7 @@ func ValidShardName(name string) error {
 // files[].sha256 shape (64 hex characters, case-insensitive; the
 // capacity ad's digest carries the "sha256:" prefix, the manifest
 // does not). The check is protocol's IsSha256: one rule, shared by
-// the catalog validation here, the beadle's verify-time re-check,
+// the catalog validation here, the daemon's verify-time re-check,
 // and the proposal path (§11).
 func IsSha256Hex(s string) bool {
 	return protocol.IsSha256(s)
@@ -606,7 +606,7 @@ func parsePrivateKey(path string, b []byte) (ed25519.PrivateKey, error) {
 
 // LoadPublicKey reads the guild key's public half: an ed25519
 // public key in PKIX PEM — the half GenerateKey prints and the
-// founder pins where members verify. This is the beadle's half of
+// founder pins where members verify. This is the daemon's half of
 // the trust root (the verify-before-load issue): a node that pins
 // this file refuses every catalog the matching private key did not
 // sign. Mode is not checked — a public key is not a secret; it may
@@ -642,7 +642,7 @@ func LoadPublicKey(path string) (ed25519.PublicKey, error) {
 // GenerateKey mints a fresh guild signing key: the private half at
 // path (PKCS#8 PEM, created exclusively at 0600), the public half
 // returned as PEM — the founder pins the public key where members
-// verify catalogs, and the beadle's verify-before-load issue reads
+// verify catalogs, and the daemon's verify-before-load issue reads
 // it next. The create is O_EXCL, so the existing-file refusal is
 // the filesystem's, not a stat-and-hope race: two simultaneous
 // mints cannot both win, and a key that appears between check and
@@ -775,7 +775,7 @@ func Sign(d Document, key ed25519.PrivateKey) (Signed, error) {
 // canonical form of exactly this version and catalog. A tampered
 // body, a moved version, an unsigned catalog, or the wrong key
 // fails — the round trip Sign → Verify is what this issue pins;
-// the beadle's verify-before-load lands the same check on the
+// the daemon's verify-before-load lands the same check on the
 // receiving side.
 func Verify(s Signed, pub ed25519.PublicKey) error {
 	if len(pub) != ed25519.PublicKeySize {
@@ -818,7 +818,7 @@ func Verify(s Signed, pub ed25519.PublicKey) error {
 // catalog's is: struct fields in declaration order, no maps.
 // ChallengeProbe carries ChatMessage values, whose unknown-field
 // preservation re-emits map keys in sorted order, so a set signed
-// by the guildhall verifies byte-for-byte at any beadle that runs
+// by the guildhall verifies byte-for-byte at any daemon that runs
 // this package.
 type signedChallengeDoc struct {
 	Challenge string                    `json:"challenge"`
@@ -867,9 +867,9 @@ func SignChallenge(
 
 // VerifyChallenge checks a dispatch's signature against the guild
 // key's public half — the same pinned key catalogs verify under,
-// so one trust root covers both artifacts a beadle acts on. A
+// so one trust root covers both artifacts a node acts on. A
 // tampered probe list, a re-labeled set, or a foreign key fails;
-// the beadle refuses the set whole and answers nothing.
+// the daemon refuses the set whole and answers nothing.
 func VerifyChallenge(
 	d *protocol.ChallengeDispatch,
 	pub ed25519.PublicKey,

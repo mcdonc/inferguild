@@ -1,5 +1,5 @@
-// Package verify is the beadle's half of the trust boundary
-// (issue #43, DESIGN: "The beadle loads only what it can verify"):
+// Package verify is the daemon's half of the trust boundary
+// (issue #43, DESIGN: "The daemon loads only what it can verify"):
 // it receives the guildhall's signed catalog, checks the ed25519
 // signature against the pinned guild key, and — per model — checks
 // the build floor, fetches any missing shard, hashes every shard
@@ -79,7 +79,7 @@ type ModelLoc struct {
 	Context int
 }
 
-// Config tunes a Store. KeyPath is required — a beadle that cannot
+// Config tunes a Store. KeyPath is required — a node that cannot
 // verify refuses every model, and one with no pinned key could
 // never verify anything, so New fails at startup where the operator
 // sees it (the tokens-file discipline: a misconfiguration fails
@@ -118,7 +118,7 @@ type Store struct {
 	verified  map[string]verification // id → digest/stamps
 	// the accepted snapshot's entries, by id — the proposal lane's
 	// read (#119): which ids the hall's Book of Rates already
-	// carries, so a beadle proposes only what is missing.
+	// carries, so a node proposes only what is missing.
 	entries map[string]protocol.ModelEntry
 
 	hash HashFunc
@@ -177,7 +177,7 @@ type fileStamp struct {
 func New(cfg Config) (*Store, error) {
 	if cfg.KeyPath == "" {
 		return nil, fmt.Errorf(
-			"verify: no guild key pinned — -catalog-key is required (a beadle that " +
+			"verify: no guild key pinned — -catalog-key is required (a node that " +
 				"cannot verify serves nothing)",
 		)
 	}
@@ -637,7 +637,7 @@ func (s *Store) Verified(
 // PublicKey returns the pinned guild key's public half — the key
 // catalogs verify under. The challenge runner verifies dispatch
 // signatures against the same key (#91): one trust root covers
-// both artifacts a beadle acts on.
+// both artifacts a node acts on.
 func (s *Store) PublicKey() ed25519.PublicKey { return s.pub }
 
 // Generation is the current verification generation: the wait
@@ -726,7 +726,7 @@ func sameVerified(a, b map[string]verification) bool {
 
 // HashFile streams path through sha256 — streaming, because a
 // weight shard dwarfs any buffer the reader might pick. Exported
-// for the proposal lane (#119): the beadle hashes its uncataloged
+// for the proposal lane (#119): the daemon hashes its uncataloged
 // container's files to draft the entry, the same stream the
 // verification pass runs as its default hasher.
 func HashFile(path string) (string, error) {

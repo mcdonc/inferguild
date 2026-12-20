@@ -643,8 +643,8 @@ func (s *inviteSurface) signupURL(code string) string {
 }
 
 // recipeURL is the agent recipe the mail points at (#148): the
-// hall's own /beadle-recipe, which the release channel serves
-// stamped with the beadle it deploys. An empty base (a dev hall
+// hall's own /guild-recipe, which the release channel serves
+// stamped with the guild it deploys. An empty base (a dev hall
 // that advertises no origin) yields an empty URL, and the mail
 // ships without the agent block — the manual path in JOINING.md
 // still applies.
@@ -652,7 +652,7 @@ func (s *inviteSurface) recipeURL() string {
 	if s.base == "" {
 		return ""
 	}
-	return strings.TrimRight(s.base, "/") + "/beadle-recipe"
+	return strings.TrimRight(s.base, "/") + "/guild-recipe"
 }
 
 // listHandler serves GET /invitations: the founder reads the whole

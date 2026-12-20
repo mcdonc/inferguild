@@ -1,5 +1,5 @@
-// Package ctl is the beadle's control channel (issue #22): the
-// Unix-domain socket `beadle pause` and `beadle resume` speak to a
+// Package ctl is the daemon's control channel (issue #22): the
+// Unix-domain socket `guild pause` and `guild resume` speak to a
 // running daemon with. No listening port — the dial-out rule's
 // spirit, kept locally: the daemon opens one socket in the state
 // dir, mode 0600, and only a process on this box (same user, or
@@ -37,7 +37,7 @@ const ExchangeTimeout = 2 * time.Second
 // ResponseTimeout bounds the wait for the daemon's answer. The
 // answer is written after the command's effects ran, and a pause's
 // effects include the bounded drain of in-flight jobs (the dialer's
-// 10s default) — a member typing `beadle pause` with a job running
+// 10s default) — a member typing `guild pause` with a job running
 // waits for the memory to actually free, so the budget covers that
 // drain with margin: enough for a drain that times out (10s) plus a
 // second command queued behind it on the transition lock (10s).
@@ -75,7 +75,7 @@ type Response struct {
 // ErrNoDaemon marks a connect failure — no socket, or nothing
 // listening behind it. The CLI's clear error for the case the issue
 // names: "a clear error when no daemon is running".
-var ErrNoDaemon = errors.New("no beadle daemon listening")
+var ErrNoDaemon = errors.New("no daemon listening")
 
 // Server accepts control connections on one socket. Create with
 // Listen; Close stops accepting, unlinks the socket, and waits for
@@ -159,7 +159,7 @@ func clearStaleSocket(path string) error {
 	if conn, derr := net.DialTimeout("unix", path, ExchangeTimeout); derr == nil {
 		conn.Close()
 		return fmt.Errorf(
-			"ctl: a daemon is already listening at %s — one beadle per box",
+			"ctl: a daemon is already listening at %s — one daemon per box",
 			path,
 		)
 	}

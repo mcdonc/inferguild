@@ -39,13 +39,13 @@ import (
 // engine's Literal reply is configured with it, so the marker never
 // appears in the request). The markers must reach their rightful
 // destinations — the engine sees the prompt, the client sees the
-// completion — and appear nowhere else: not in the beadle's captured
-// log output, not on stderr, not in any file under the beadle's
+// completion — and appear nowhere else: not in the daemon's captured
+// log output, not on stderr, not in any file under the daemon's
 // state directory, before or after the run. The token rides the same
 // assertions: the Conventions rule (never logged, never echoed)
 // pinned beside the content rule.
 //
-// The same discipline, by construction: the beadle's one slog logger
+// The same discipline, by construction: the daemon's one slog logger
 // (main wires exactly one into dial, engine, and jobs) writes to a
 // RAM buffer at debug level, and os.Stderr is swapped to a pipe for
 // the run — a component printing directly instead of logging lands
@@ -62,7 +62,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	promptMarker := marker(t, "prompt")
 	completionMarker := marker(t, "completion")
 
-	// The beadle's whole on-disk state, the linked shape: the granted
+	// The daemon's whole on-disk state, the linked shape: the granted
 	// identity (node.json, written once by Save) and the engine
 	// config. The stack below builds its engine config in code — the
 	// files exist for the walk: the sanctioned set, byte-identical
@@ -93,7 +93,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	}
 	before := treeSnapshot(t, stateDir)
 
-	// The captured sinks: one logger shared by the beadle's three
+	// The captured sinks: one logger shared by the daemon's three
 	// components, and the process's standard streams pointed at
 	// pipes — see swapStdStreams for the exact scope. The control
 	// lines are the captures' positive control: if the plumbing
@@ -102,7 +102,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	const stderrControl = "canary-capture-stderr-control"
 	const stdoutControl = "canary-capture-stdout-control"
 	var logs canaryBuffer
-	beadleLog := slog.New(
+	daemonLog := slog.New(
 		slog.NewTextHandler(
 			&logs,
 			&slog.HandlerOptions{Level: slog.LevelDebug},
@@ -156,14 +156,14 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		Verifier:       cl.Store, // the gates read the signed manifest (#43)
 		HealthInterval: 10 * time.Millisecond,
 		BenchInterval:  time.Hour,
-		Log:            beadleLog,
+		Log:            daemonLog,
 	})
-	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: beadleLog})
+	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: daemonLog})
 	d := dial.New(dial.Config{
 		URL:         srv.URL + "/node",
 		Credentials: ident,
 		Daemon: protocol.DaemonReport{
-			Name:    "beadle",
+			Name:    "daemon",
 			Version: "canary",
 			Engine:  canaryIdentity,
 			OS:      "linux",
@@ -175,7 +175,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		MaxBackoff: 20 * time.Millisecond,
 		Jitter:     identity(),
 		Heartbeat:  25 * time.Millisecond,
-		Log:        beadleLog,
+		Log:        daemonLog,
 	})
 	go func() {
 		for range sup.Changes() {
@@ -271,10 +271,10 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	}
 
 	// The assertions: neither marker — nor the token — in the
-	// beadle's log output, on either standard stream, or in the state
+	// daemon's log output, on either standard stream, or in the state
 	// directory.
 	for name, got := range map[string]string{
-		"beadle log": logs.String(),
+		"daemon log": logs.String(),
 		"stderr":     stderr,
 		"stdout":     stdout,
 	} {
@@ -335,13 +335,13 @@ func (b *canaryBuffer) String() string {
 
 // swapStdStreams points the process's standard streams at pipes
 // and returns the restore function; restore returns what each
-// captured. The capture is everything a beadle component can reach
+// captured. The capture is everything a node component can reach
 // without opening a file: the os.Stderr and os.Stdout variables
 // (fmt.Fprintf, fmt.Println), the log package's default writer, and
 // slog's default logger — the last two bind their output at package
 // init, so the variable swap alone would miss them. What stays
 // outside: the runtime's own fd 2 output (a panic), which bypasses
-// the variables and the beadle's code paths alike — outside what
+// the variables and the daemon's code paths alike — outside what
 // this discipline claims. Restore is idempotent and registered as a
 // t.Cleanup: a t.Fatal mid-test must not leave the streams pointed
 // at dead pipes for the rest of the package.

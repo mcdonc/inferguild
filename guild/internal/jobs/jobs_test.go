@@ -162,9 +162,9 @@ func TestRunNormalizesSSE(t *testing.T) {
 	}
 }
 
-// TestEngineRequestBody pins the request the beadle sends: the
+// TestEngineRequestBody pins the request the daemon sends: the
 // client's body verbatim — unknown fields included — plus the model
-// the gateway resolved and stream forced true, because the beadle
+// the gateway resolved and stream forced true, because the daemon
 // needs deltas to emit (a non-streaming client is buffered at the
 // gateway, not here).
 func TestEngineRequestBody(t *testing.T) {

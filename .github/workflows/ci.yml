@@ -117,7 +117,7 @@ jobs:
       # The #2 acceptance criterion: the build produces working
       # binaries. make build is the stamped (ldflags) path; running
       # the binaries is the smoke test. Both mains now run long-lived
-      # loops (guildhall serves #8; beadle dials forever #12), so
+      # loops (guildhall serves #8; daemon dials forever #12), so
       # both smoke runs are -version — a looping main must not hang
       # CI.
       - name: make build + smoke-run the binaries
@@ -125,11 +125,11 @@ jobs:
           devenv shell -- bash -c '
             set -e
             make build
-            bin/beadle -version
+            bin/guild serve -version
             bin/guildhall -version
           '
 
-  # The NixOS flake (issues #19, #77, #76): the guildhall and beadle
+  # The NixOS flake (issues #19, #77, #76, #157): the guildhall and guild
   # packages build and the modules' eval checks pass. The build steps
   # compile the git-stamped packages (the vendor hash's proof); `nix
   # flake check` evaluates the module checks (nix/check-module*.nix —
@@ -144,14 +144,14 @@ jobs:
 
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
-      - name: Build the guildhall and beadle packages
-        run: nix build .#guildhall .#beadle
+      - name: Build the guildhall and guild packages
+        run: nix build .#guildhall .#guild
 
       - name: Check the flake (the modules' eval checks)
         run: nix flake check
 
   # The mock lane (issue #57): the e2e harness's hermetic half, as
-  # its own job — real guildhall, real beadle, real supervisor around
+  # its own job — real guildhall, real daemon, real supervisor around
   # the fake llama-server, pinned to the dial → chat → meter cycle's
   # protocol facts. The path gate skips it for docs-only diffs.
   # release.yml runs the same lane again at the commit it signs
@@ -201,11 +201,34 @@ jobs:
       - name: Run the token lane (serving token in, member key out)
         run: devenv shell -- token-lane
 
+  # The consumer journey's end-to-end lane (issue #157): invite →
+  # guild join (key shown once) → guild token issue → the minted
+  # token answering 200 on /v1.
+  guild-lane:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+
+      - name: Install devenv
+        shell: bash
+        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
+
+      - name: Run the guild lane (invite, join, token, /v1)
+        run: devenv shell -- guild-lane
+
   # The release channel's end-to-end lane (issue #54): binaries
   # built, a release set staged and signed the way CI signs it, the
   # guildhall serving it, the installer running, and the installed
-  # beadle dialing and being approved. The acceptance's "runs end to
-  # end, installs, and the beadle dials — pinned in CI".
+  # daemon dialing and being approved. The acceptance's "runs end to
+  # end, installs, and the daemon dials — pinned in CI".
   release-channel:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}

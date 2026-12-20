@@ -9,7 +9,7 @@ import (
 )
 
 // --- §9's answer half (#90): challenge.result arrives from the
-// beadle, the hub validates the frame's addressing, and the
+// daemon, the hub validates the frame's addressing, and the
 // scheduler's callback gets it. The verdict is the callback's word,
 // never this frame's.
 

@@ -1,5 +1,5 @@
 // Command mockengine is the dev inner loop's engine: the stub
-// llama-server (internal/mockengine) the dev beadle points at —
+// llama-server (internal/mockengine) the dev daemon points at —
 // the external-engine shape devenv.nix records ("an external
 // engine in dev is architecturally honest"). Real engines arrive
 // with the pinned-build bundles; this one exists so the supervisor,
@@ -22,7 +22,7 @@ func main() {
 	addr := flag.String(
 		"addr",
 		"127.0.0.1:8081",
-		"listen address (the beadle's engine url points here)",
+		"listen address (the daemon's engine url points here)",
 	)
 	model := flag.String(
 		"model",
@@ -33,13 +33,13 @@ func main() {
 	version := flag.String(
 		"version",
 		"0.9.1",
-		"the /version self-report the beadle's advertisement carries (#83); "+
+		"the /version self-report the daemon's advertisement carries (#83); "+
 			"empty removes the route",
 	)
 	tokenDelay := flag.Duration(
 		"token-delay",
 		0,
-		"per-token generation delay; a nonzero value paces the beadle's "+
+		"per-token generation delay; a nonzero value paces the daemon's "+
 			"self-benchmark",
 	)
 	flag.Parse()

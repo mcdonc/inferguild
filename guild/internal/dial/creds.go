@@ -1,6 +1,6 @@
 package dial
 
-// Credentials is the beadle's node identity: what hello
+// Credentials is the daemon's node identity: what hello
 // authenticates with, and where a link.granted identity is kept
 // (PROTOCOL.md §2). A dialer whose credentials report ok=false does
 // not fail startup — it links: link.request, poll, save, then hello
@@ -10,7 +10,7 @@ package dial
 // session goroutine calls Save and Clear, Run's goroutine calls
 // Current for logs. Static wraps the manual -node/-tokens pair; the
 // state directory supplies the file-backed kind
-// (beadle/internal/creds).
+// (daemon/internal/creds).
 type Credentials interface {
 	// Current returns the stored identity. ok=false means none is
 	// stored — link, do not hello.

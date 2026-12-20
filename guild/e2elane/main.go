@@ -8,10 +8,10 @@
 // stand-in, where every check must fail, proving the lane detects
 // the breakage it exists to catch.
 //
-// The lane lives under beadle/ on purpose: it composes the
-// supervisor and the verifier (beadle/internal/*), which only a
-// beadle-rooted package may import — the same composition rule
-// beadle's e2e tests follow.
+// The lane lives under daemon/ on purpose: it composes the
+// supervisor and the verifier (daemon/internal/*), which only a
+// daemon-rooted package may import — the same composition rule
+// daemon's e2e tests follow.
 //
 // Modes:
 //

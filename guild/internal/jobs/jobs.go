@@ -1,6 +1,6 @@
 // Package jobs executes guildhall jobs against the local engine:
 // one OpenAI chat-completions request per job.start, the engine's
-// SSE output normalized into protocol stream events — the beadle
+// SSE output normalized into protocol stream events — the daemon
 // never relays SSE bytes (PROTOCOL.md §5: SSE is a client-facing wire
 // detail, not the guild's contract).
 //
@@ -37,7 +37,7 @@ type Config struct {
 	// Resolve maps a job's model to the engine base URL serving it
 	// — the engine supervisor's endpoints (engine.EngineURL). A
 	// model with no endpoint fails its job: the guildhall routed on
-	// an advertisement this beadle no longer backs.
+	// an advertisement this daemon no longer backs.
 	Resolve func(model string) (baseURL string, ok bool)
 
 	// default: no timeout — generation is long; cancellation is ctx's job
@@ -131,7 +131,7 @@ func (r *Runner) Run(
 // engineBody builds the engine request from the job: the client's
 // body (ChatRequest re-emits every unknown field verbatim) plus the
 // two fields the gateway owns — model (resolved before dispatch) and
-// stream, forced true because the beadle needs deltas to emit, even
+// stream, forced true because the daemon needs deltas to emit, even
 // for a client that asked for one JSON body (the gateway buffers).
 func engineBody(job *protocol.JobStart) ([]byte, error) {
 	b, err := json.Marshal(job.Request)

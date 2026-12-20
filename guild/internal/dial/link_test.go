@@ -98,7 +98,7 @@ func (lc *linkCapture) next(t *testing.T) linkDisplay {
 	}
 }
 
-// TestLinkFlowEndToEnd is the §2 acceptance: a fresh beadle with no
+// TestLinkFlowEndToEnd is the §2 acceptance: a fresh daemon with no
 // stored identity links (link.request → link.pending), a member
 // approves, the poll is answered link.granted, the identity is
 // stored (0600, never logged), and the next connection hellos into
@@ -124,7 +124,7 @@ func TestLinkFlowEndToEnd(t *testing.T) {
 	d := dial.New(cfg)
 	stop := runDialer(t, d)
 
-	// The beadle links and displays the code; the member (here: the
+	// The daemon links and displays the code; the member (here: the
 	// test, through the hub's approval seam) approves.
 	display := lc.next(t)
 	if !strings.Contains(display.url, "/link/"+display.code) {
@@ -188,7 +188,7 @@ func TestLinkFlowEndToEnd(t *testing.T) {
 }
 
 // TestLinkRevokedTokenRelinks pins the rejection path: a stored
-// token the guildhall refuses is discarded and the beadle re-enters
+// token the guildhall refuses is discarded and the daemon re-enters
 // the linking flow — a second code, a second approval, a second
 // registration — instead of an auth-fail retry loop.
 func TestLinkRevokedTokenRelinks(t *testing.T) {
@@ -249,7 +249,7 @@ func TestLinkRevokedTokenRelinks(t *testing.T) {
 	}
 
 	// The restart shape: hub2 takes the endpoint, hub1 tears its
-	// session down. The beadle redials, hellos with the now-revoked
+	// session down. The daemon redials, hellos with the now-revoked
 	// token, is refused (auth_failed), discards it, and links again.
 	current.Store(hub2.Handler())
 	hub1.Close()
@@ -288,7 +288,7 @@ func TestLinkRevokedTokenRelinks(t *testing.T) {
 }
 
 // TestLinkWaitsForApproval pins the waiting half: with no approval,
-// the dialer keeps linking (the display fires once; the beadle
+// the dialer keeps linking (the display fires once; the daemon
 // stays off the registry) and keeps polling — no hello, no
 // registration, no busy log.
 func TestLinkWaitsForApproval(t *testing.T) {

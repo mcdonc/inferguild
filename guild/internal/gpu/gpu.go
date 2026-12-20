@@ -58,7 +58,7 @@ type Probe func(dev Device) protocol.GPUReport
 
 // OS is the production probe. The static labeling (name, backend,
 // memory model) is measured once and cached — system_profiler takes
-// seconds and a label does not move while the beadle runs — and
+// seconds and a label does not move while the daemon runs — and
 // VRAM is re-read per call where a per-call source exists
 // (nvidia-smi, the amdgpu sysfs files), so a frame never repeats a
 // stale "free" number.
@@ -111,7 +111,7 @@ func osReadFile(name string) (string, error) {
 
 // osProbe is one labeling instance: the static half measured once
 // (name, backend, memory model — a label does not move while the
-// beadle runs) and the per-call VRAM source where one exists. The
+// daemon runs) and the per-call VRAM source where one exists. The
 // engine's device report overrides name and backend per call: the
 // engine's truth about what it runs on is fresher than any label.
 type osProbe struct {

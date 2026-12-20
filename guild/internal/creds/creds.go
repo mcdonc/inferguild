@@ -1,4 +1,4 @@
-// Package creds is the beadle's stored node identity: the node_id
+// Package creds is the daemon's stored node identity: the node_id
 // and token link.granted hands over (PROTOCOL.md §2), kept in one
 // 0600 file under the state directory — a bearer secret at rest.
 // It implements dial.Credentials; the dialer owns the flow, this
@@ -35,7 +35,7 @@ type File struct {
 // Open returns the credentials at path. A missing file is not an
 // error: it is an unlinked node, and the dialer links. A file that
 // exists but does not parse fails here — a corrupt identity should
-// fail the beadle at startup, not at the first hello.
+// fail the daemon at startup, not at the first hello.
 func Open(path string) (*File, error) {
 	f := &File{path: path}
 	f.mu.Lock()

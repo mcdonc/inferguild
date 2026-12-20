@@ -132,7 +132,7 @@ func TestChallengeDispatchRunsAndEmits(t *testing.T) {
 	defer stop()
 }
 
-// TestChallengeSkippedWhenUnwired pins the pre-challenge beadle's
+// TestChallengeSkippedWhenUnwired pins the pre-challenge daemon's
 // shape: dispatches to a dialer with no Challenges handler are
 // ignored — silence, and the connection stays up.
 func TestChallengeSkippedWhenUnwired(t *testing.T) {
@@ -152,7 +152,7 @@ func TestChallengeSkippedWhenUnwired(t *testing.T) {
 }
 
 // TestChallengeSkippedWhenPaused pins local-first over challenge
-// traffic (#22, #91): a paused beadle answers no set — nothing is
+// traffic (#22, #91): a paused daemon answers no set — nothing is
 // emitted, so the guildhall's scheduler re-dispatches later.
 func TestChallengeSkippedWhenPaused(t *testing.T) {
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
@@ -171,7 +171,7 @@ func TestChallengeSkippedWhenPaused(t *testing.T) {
 		d *protocol.ChallengeDispatch,
 		emit func(protocol.Message),
 	) {
-		t.Error("a paused beadle ran a challenge set")
+		t.Error("a paused daemon ran a challenge set")
 	}
 	cfg.Paused = func() bool { return true }
 	d := dial.New(cfg)
@@ -180,7 +180,7 @@ func TestChallengeSkippedWhenPaused(t *testing.T) {
 }
 
 // TestChallengeSkippedWhenDraining pins §1.5 over challenge
-// traffic: a draining beadle answers no set.
+// traffic: a draining daemon answers no set.
 func TestChallengeSkippedWhenDraining(t *testing.T) {
 	var dd *dial.Dialer
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
@@ -201,7 +201,7 @@ func TestChallengeSkippedWhenDraining(t *testing.T) {
 		d *protocol.ChallengeDispatch,
 		emit func(protocol.Message),
 	) {
-		t.Error("a draining beadle ran a challenge set")
+		t.Error("a draining daemon ran a challenge set")
 	}
 	dd = dial.New(cfg)
 	stop := runDialer(t, dd)

@@ -52,9 +52,9 @@ func startTestHub(
 	return h, srv
 }
 
-// testClient is a beadle stand-in: a real coder/websocket dial with a
+// testClient is a node stand-in: a real coder/websocket dial with a
 // background reader, so control frames (the pings it must answer, the
-// close frames it must observe) are handled the way a live beadle's
+// close frames it must observe) are handled the way a live daemon's
 // would. frames carries decoded server frames; errs carries the first
 // read error (usually the close).
 type testClient struct {
@@ -245,7 +245,7 @@ func testHello(nodeID, token string) *protocol.Hello {
 		NodeID: nodeID,
 		Token:  token,
 		Daemon: protocol.DaemonReport{
-			Name: "beadle", Version: "test", Engine: "llama.cpp b0", OS: "linux",
+			Name: "daemon", Version: "test", Engine: "llama.cpp b0", OS: "linux",
 		},
 	}
 }
@@ -259,7 +259,7 @@ func rawHello(v any, nodeID, token string) []byte {
 		"ts":      time.Now().UTC().Format(time.RFC3339Nano),
 		"node_id": nodeID, "token": token,
 		"daemon": map[string]any{
-			"name": "beadle", "version": "test", "engine": "e", "os": "linux",
+			"name": "daemon", "version": "test", "engine": "e", "os": "linux",
 		},
 	})
 }
@@ -361,7 +361,7 @@ func TestSessionHappyPath(t *testing.T) {
 		t.Errorf("registry capacity.bench = %v", n.Capacity.Bench)
 	}
 	// The full §3 frame round-trips the #8 deep copy — queue depth
-	// and tiers included (the beadle's #21 advertisement is the
+	// and tiers included (the daemon's #21 advertisement is the
 	// whole frame, so the copy must be too).
 	if n.Capacity.Queue.Depth != 1 {
 		t.Errorf(

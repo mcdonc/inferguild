@@ -1,1 +1,1 @@
-dev fixture weights — the beadle hashes these bytes against dev/catalog.json; the mock engine serves without reading them
+dev fixture weights — the daemon hashes these bytes against dev/catalog.json; the mock engine serves without reading them

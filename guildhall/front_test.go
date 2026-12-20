@@ -204,7 +204,7 @@ func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
 }
 
 // TestLinkPageAndApproveThroughThePrefix walks the member journey
-// the issue's e2e measured dead: the beadle prints a prefixed URL,
+// the issue's e2e measured dead: the daemon prints a prefixed URL,
 // the member opens it (the confirm form renders), presses yes, and
 // the same session's next poll grants.
 func TestLinkPageAndApproveThroughThePrefix(t *testing.T) {

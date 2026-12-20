@@ -95,7 +95,7 @@ func TestDraftEntry(t *testing.T) {
 
 // TestValidateSharedShardRules pins the delegation: catalog's
 // exported helpers answer with protocol's canonical rule, so the
-// catalog validation, the beadle's verify-time re-check, and the
+// catalog validation, the daemon's verify-time re-check, and the
 // proposal path hold one line.
 func TestValidateSharedShardRules(t *testing.T) {
 	if err := ValidShardName("../escape.gguf"); err == nil {

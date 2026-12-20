@@ -17,35 +17,35 @@
   # stale, so drift cannot ship.
   packages = [ pkgs.sqlc ];
 
-  # The phase-0 inner loop: guildhall, beadle, and a mock engine.
+  # The phase-0 inner loop: guildhall, guild, and a mock engine.
   # All three are live (issues #8, #12, #16, #17): the guildhall
-  # serves /node (the beadle's WebSocket link) and POST
-  # /v1/chat/completions (the OpenAI-facing relay); the beadle dials
+  # serves /node (the daemon's WebSocket link) and POST
+  # /v1/chat/completions (the OpenAI-facing relay); the daemon dials
   # in as n_dev_1, supervises the mock engine, advertises capacity on
   # the welcome heartbeat and on change, and runs the jobs the relay
   # routes to it — an external engine in dev is architecturally
   # honest (issue #3; DESIGN: node anatomy). dev/engine.json names
-  # the engine and its model; the beadle's -engine flag defaults to
+  # the engine and its model; the daemon's -engine flag defaults to
   # that file. Kill the mock-engine process under `devenv up` and the
   # guildhall log shows the node flip to unhealthy; bring it back and
   # curl the chat endpoint — the whole supervision and relay story in
-  # one loop. Process order needs no dependency wiring: the beadle's
+  # one loop. Process order needs no dependency wiring: the daemon's
   # reconnect backoff covers the guildhall not being up yet, and its
   # health probe and re-benchmark cover the engine not being up yet.
-  # The beadle-spawns-its-engine path (the pinned real engine) is
-  # exercised by the beadle's tests and later the
+  # The daemon-spawns-its-engine path (the pinned real engine) is
+  # exercised by the daemon's tests and later the
   # e2e pinned lane, not by this loop. Node identity (issue #20)
-  # keeps this loop manual: the dev beadle authenticates the fixture
+  # keeps this loop manual: the dev daemon authenticates the fixture
   # way, and the §2 device flow lives in scripts/link-lane.sh
   # against a scratch guildhall. The flow needs a writable tokens
   # file (Mint writes into whatever -tokens points at), never this
   # loop's committed fixture. The ledger store (issue #32) opens
   # at boot — dev/ledger.db, the dev member seeded — and takes the
   # relay's writes: metering rows (#33), spend entries (#34 — the
-  # dev member debits, the beadle node's bound member earns); the
+  # dev member debits, the daemon node's bound member earns); the
   # remaining writers (#35–#36) land on the same store.
   #
-  # The dev fixture binds both dev nodes to the `beadle` member
+  # The dev fixture binds both dev nodes to the `demo` member
   # (the tokens file's entry-object shape) so the credit leg has a
   # counterparty in the loop; the floor and rate defaults are
   # guildhall's -floor and -rate flags. The dev member's balance
@@ -55,8 +55,8 @@
   # The Book of Rates (#42) is in the loop too: dev/catalog.json is
   # the founder-curated fixture (mock-8b-q4 at t1, in 1 / out 2 groats
   # per K), and the guildhall's -catalog/-catalog-key pair loads it,
-  # signs it, and pushes it to the beadle as PROTOCOL.md §4's
-  # catalog.update — and the beadle's verify-before-load (#43) gates
+  # signs it, and pushes it to the daemon as PROTOCOL.md §4's
+  # catalog.update — and the daemon's verify-before-load (#43) gates
   # on it: the signature against the pinned public half, then every
   # file of the entry's gguf set hashed in place (dev/engine.json
   # declares the container and the directory, dev/weights) before the
@@ -71,7 +71,7 @@
     guildhall.exec = ''
       # The catalog key (#42) is minted on first run — dev-only, never
       # committed, the same fixture discipline as the dev tokens. The
-      # public half lands beside it: the beadle pins it (-catalog-key)
+      # public half lands beside it: the daemon pins it (-catalog-key)
       # and refuses every catalog the private half did not sign. Both
       # halves are deleted together to re-mint — a pub half without
       # its key pins a key nobody holds.
@@ -83,8 +83,8 @@
       # naming the flag, never by silence.
       exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -auth=false -tokens dev/tokens.json -ledger dev/ledger.db -catalog dev/catalog.json -catalog-key dev/catalog-key.pem
     '';
-    beadle.exec = ''
-      exec ${pkgs.go}/bin/go run ./beadle -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json -engine dev/engine.json -catalog-key dev/catalog.pub
+    guild.exec = ''
+      exec ${pkgs.go}/bin/go run ./guild serve -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json -engine dev/engine.json -catalog-key dev/catalog.pub
     '';
     mock-engine.exec = ''
       # 25ms per token ≈ 40 tok/s: honestly inside the t1 tier band the
@@ -237,6 +237,9 @@
     mock-lane.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/mock-lane.sh" "$@"
     '';
+    guild-lane.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/guild-lane.sh" "$@"
+    '';
     token-lane.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/token-lane.sh" "$@"
     '';
@@ -249,9 +252,9 @@
   # was review finding #1 / a real red CI run on PR #5.
   enterShell = ''
     echo "inferguild devenv — the phase-0 inner loop" >&2
-    echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + beadle + mock-engine (http://127.0.0.1:8081)" >&2
+    echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + guild + mock-engine (http://127.0.0.1:8081)" >&2
     echo "  curl -N http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
-    echo "  build / fmt / link-lane / catalog-lane / mock-lane / token-lane / release-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
+    echo "  build / fmt / link-lane / catalog-lane / mock-lane / token-lane / guild-lane / release-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
   '';
 
   # https://devenv.sh/tests/

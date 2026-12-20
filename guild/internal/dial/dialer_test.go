@@ -70,7 +70,7 @@ func testConfig() dial.Config {
 		Token:    testToken,
 		Capacity: testCapacity,
 		Daemon: protocol.DaemonReport{
-			Name:    "beadle",
+			Name:    "daemon",
 			Version: "test",
 			Engine:  "unwired",
 			OS:      "linux",
@@ -378,7 +378,7 @@ func TestAuthFailedRetries(t *testing.T) {
 
 // TestGuildhallRestart pins the reconnect promise: the guildhall
 // goes away (its session is closed), comes back on the same
-// address, and the beadle reconnects and re-advertises — the
+// address, and the daemon reconnects and re-advertises — the
 // registry of the new hub shows it active again.
 func TestGuildhallRestart(t *testing.T) {
 	var current atomic.Value
@@ -407,7 +407,7 @@ func TestGuildhallRestart(t *testing.T) {
 	})
 	// The restart: new hub answers the endpoint, old hub tears its
 	// session down — a process dying and its successor taking the
-	// port, from the beadle's side of the socket.
+	// port, from the daemon's side of the socket.
 	hub2Handler := hub2.Handler()
 	current.Store(hub2Handler)
 	hub1.Close()
@@ -549,7 +549,7 @@ func errorFrame(code string) *protocol.Error {
 // TestRejectedHelloRetries pins the reaction to session-level
 // rejections in the handshake: close, retry on the schedule — for
 // unsupported_version (§7) and for a welcome at a version this
-// build cannot speak (the N−1 rule read from the beadle's side).
+// build cannot speak (the N−1 rule read from the daemon's side).
 func TestRejectedHelloRetries(t *testing.T) {
 	for name, reply := range map[string]func(
 		f *fakeGuildhall, conn *websocket.Conn,
@@ -619,7 +619,7 @@ func TestWelcomeTimeout(t *testing.T) {
 
 // TestBadFramesNotFatal pins the steady-state tolerance: a guildhall
 // that sends garbage text and a binary frame keeps its session —
-// the beadle logs, survives, and keeps advertising.
+// the daemon logs, survives, and keeps advertising.
 func TestBadFramesNotFatal(t *testing.T) {
 	var capacity atomic.Int64
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
@@ -681,7 +681,7 @@ func TestBadFramesNotFatal(t *testing.T) {
 }
 
 // TestHalfOpenDetection pins the outbound liveness: a guildhall
-// that stops reading answers no pings, so the beadle's own ping
+// that stops reading answers no pings, so the daemon's own ping
 // loop detects the half-open connection and redials.
 func TestHalfOpenDetection(t *testing.T) {
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
@@ -708,7 +708,7 @@ func TestHalfOpenDetection(t *testing.T) {
 }
 
 // TestWireHeartbeatHonored pins the wire cadence end-to-end: with
-// no Config override, the beadle advertises on welcome.heartbeat_s —
+// no Config override, the daemon advertises on welcome.heartbeat_s —
 // the fake's welcome says 1s, so a second capacity frame arrives
 // only if the wire value (not a free-running or override-driven
 // ticker) drives the loop. This test alone would not catch a
@@ -953,7 +953,7 @@ func (b *lockedBuffer) String() string {
 // TestServingWithoutCapacitySource pins the status read's guard
 // (#55): Serving is reachable from the control socket before Run
 // ever validates Config.Capacity, and a panic there would kill the
-// daemon answering `beadle status`. A dialer wired with no capacity
+// daemon answering `guild status`. A dialer wired with no capacity
 // source reports the honest nothing.
 func TestServingWithoutCapacitySource(t *testing.T) {
 	d := dial.New(dial.Config{NodeID: "n_1", Token: "tok"})

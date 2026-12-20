@@ -1,8 +1,8 @@
 // Package release is the guildhall's release channel (issue #54):
-// it serves the signed artifact set CI produced — the beadle
+// it serves the signed artifact set CI produced — the guild
 // binaries per GOOS/GOARCH, their signed SHA256SUMS, and the
-// beadle.sh installer — at stable URLs. Attach-only (#110): the set
-// is beadles; no engine bundles exist.
+// guild.sh installer — at stable URLs. Attach-only (#110): the set
+// is serving binaries; no engine bundles exist.
 //
 // The integrity rule is boot-time and total: Open verifies the whole
 // directory before the guildhall serves a byte of it. The signature
@@ -42,17 +42,19 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 )
 
-// installerSrc is the beadle.sh installer, served at /beadle.sh. It
+// installerSrc is the guild.sh installer, served at /guild.sh. It
 // lives with this package so the served script and the server are
 // one artifact: the guildhall always offers the installer that
-// speaks its own URL layout and manifest.
+// speaks its own URL layout and manifest. /guild.sh still serves —
+// as a redirect — so an old invite mail's link keeps working; the
+// rename itself is #157's.
 //
-//go:embed beadle.sh
+//go:embed guild.sh
 var installerSrc []byte
 
-// OriginPlaceholder inside beadle.sh is replaced with the
+// OriginPlaceholder inside guild.sh is replaced with the
 // guildhall's own public base URL before serving, so
-// `curl -fsSL https://<guildhall>/beadle.sh | sh` needs no argument:
+// `curl -fsSL https://<guildhall>/guild.sh | sh` needs no argument:
 // the script defaults to the hall it was fetched from. A script run
 // from a checkout (placeholder unreplaced) demands the URL as an
 // argument instead of guessing. An unsafe base (SafeOrigin false)
@@ -65,7 +67,7 @@ const OriginPlaceholder = "__GUILDHALL_URL__"
 // becomes root-executing sh on member machines.
 var safeOriginPattern = regexp.MustCompile(`^[A-Za-z0-9.:/_+-]+$`)
 
-// SafeOrigin says whether a base URL may be stamped into beadle.sh.
+// SafeOrigin says whether a base URL may be stamped into guild.sh.
 // The guildhall warns (and serves the unstamped script) when its
 // configured base fails this; InstallerHandler enforces it too, so
 // the stamp site is safe for every caller.
@@ -75,14 +77,14 @@ func SafeOrigin(base string) bool {
 
 // The metadata files a release dir may hold beside the signed
 // archives. SHA256SUMS and its signature are the trust core;
-// beadle.version is the stamped beadle build this set carries, and
+// guild.version is the stamped guild build this set carries, and
 // guild-engine-signing.pub the public half members pin (the
 // installer downloads it; the guildhall proves at boot it is its
 // own key's half).
 var metadataFiles = map[string]bool{
 	"SHA256SUMS":               true,
 	"SHA256SUMS.sig":           true,
-	"beadle.version":           true,
+	"guild.version":            true,
 	"guild-engine-signing.pub": true,
 }
 
@@ -98,7 +100,7 @@ type Config struct {
 type Channel struct {
 	artifacts map[string]artifact // the served whitelist
 	manifest  []byte
-	version   string // the served beadle's stamped version
+	version   string // the served guild's stamped version
 }
 
 // artifact is one servable file: a whitelist entry pinned by
@@ -141,7 +143,7 @@ func Open(cfg Config) (*Channel, error) {
 	if err != nil {
 		return nil, err
 	}
-	ver, err := readBeadleVersion(cfg.Dir)
+	ver, err := readGuildVersion(cfg.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +151,7 @@ func Open(cfg Config) (*Channel, error) {
 }
 
 // indexArtifacts builds the served whitelist: the trust trio, every
-// sums-covered archive, and the staged metadata (the beadle version
+// sums-covered archive, and the staged metadata (the guild version
 // stamp). checkCoverage has already ruled out
 // anything else in the dir, so a metadata name that is absent is
 // simply not staged, and anything else is an error.
@@ -228,7 +230,7 @@ func (c *Channel) Handler() http.Handler {
 	})
 }
 
-// InstallerHandler serves GET /beadle.sh with the guildhall's own
+// InstallerHandler serves GET /guild.sh with the guildhall's own
 // public base URL stamped in as the default, so the piped install
 // needs no argument. base is the operator-facing origin the hall
 // advertises (the same base link approvals use). An empty or unsafe
@@ -247,6 +249,25 @@ func (c *Channel) InstallerHandler(base string) http.Handler {
 			return
 		}
 		serveBytes(w, r, []byte(script), "application/x-sh")
+	})
+}
+
+// OldRouteHandler serves one renamed release URL (/guild.sh,
+// /guild-recipe) as a permanent redirect to its new name (#157):
+// an old invite mail's pointer keeps working, and nothing serves
+// the old artifact under the old name twice.
+func OldRouteHandler(from, to string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !getOrHead(r) {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "release: GET only", http.StatusMethodNotAllowed)
+			return
+		}
+		target := to
+		if q := r.URL.RawQuery; q != "" {
+			target += "?" + q
+		}
+		http.Redirect(w, r, target, http.StatusMovedPermanently)
 	})
 }
 
@@ -429,7 +450,7 @@ func hashAll(dir string, sums map[string]string) error {
 }
 
 // checkPinnedPub proves the staged public half is this guildhall's
-// own key: the installer hands it to beadles as the catalog trust
+// own key: the installer hands it to guild installs as the catalog trust
 // root, and a pub that did not come from this guild's key would pin
 // someone else's catalog. Equality is on the raw key bytes, parsed
 // through the same loader both sides use.
@@ -451,19 +472,19 @@ func checkPinnedPub(dir string, pub ed25519.PublicKey) error {
 	return nil
 }
 
-// Manifest is the advertised bundle set: the current beadle version
+// Manifest is the advertised bundle set: the current guild version
 // with every platform bundle's stable URL, hash, and size. An update
-// check compares what a beadle runs against this frame — the
-// manifest is how a beadle learns there is a newer one to re-run
-// the installer for. Attach-only (#110): the set is beadles; no
-// engine bundles exist to advertise.
+// check compares what a guild runs against this frame — the
+// manifest is how a member learns there is a newer one to re-run
+// the installer for. Attach-only (#110): the set is guild bundles;
+// no engine bundles exist to advertise.
 type Manifest struct {
-	Schema int         `json:"schema"`
-	Beadle beadleEntry `json:"beadle"`
-	Sums   sumsRef     `json:"sums"`
+	Schema int        `json:"schema"`
+	Guild  guildEntry `json:"guild"`
+	Sums   sumsRef    `json:"sums"`
 }
 
-type beadleEntry struct {
+type guildEntry struct {
 	Version   string      `json:"version"`
 	Platforms []bundleRef `json:"platforms"`
 }
@@ -487,26 +508,26 @@ type sumsRef struct {
 // from the signed sums (already re-verified against the bytes), and
 // the version fact comes from CI's stamped file.
 func buildManifest(dir string, sums map[string]string) ([]byte, error) {
-	platforms := parseBeadleNames(sums)
+	platforms := parseGuildNames(sums)
 	if len(platforms) == 0 {
 		return nil, fmt.Errorf(
-			"release: no beadle-*.tar.gz staged — the set is beadles (#110)",
+			"release: no guild-*.tar.gz staged — the set is guild bundles (#110)",
 		)
 	}
-	beadleVer, err := readBeadleVersion(dir)
+	guildVer, err := readGuildVersion(dir)
 	if err != nil {
 		return nil, err
 	}
 	man := Manifest{
 		Schema: 1,
-		Beadle: beadleEntry{Version: beadleVer, Platforms: platforms},
+		Guild:  guildEntry{Version: guildVer, Platforms: platforms},
 		Sums: sumsRef{
 			File: "SHA256SUMS",
 			Sig:  "SHA256SUMS.sig",
 			Key:  "guild-engine-signing.pub",
 		},
 	}
-	sortRefs(man.Beadle.Platforms)
+	sortRefs(man.Guild.Platforms)
 	b, err := json.MarshalIndent(man, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("release: manifest: %w", err)
@@ -514,37 +535,37 @@ func buildManifest(dir string, sums map[string]string) ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-// readBeadleVersion reads the one-line stamped version of the set's
-// beadle binaries (what an update check compares).
-func readBeadleVersion(dir string) (string, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, "beadle.version"))
+// readGuildVersion reads the one-line stamped version of the set's
+// guild binaries (what an update check compares).
+func readGuildVersion(dir string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "guild.version"))
 	if err != nil {
 		return "", fmt.Errorf(
-			"release: beadle archives staged but no beadle.version (CI stamps it): %w",
+			"release: guild archives staged but no guild.version (CI stamps it): %w",
 			err,
 		)
 	}
 	v := strings.TrimSpace(string(raw))
 	if v == "" || len(v) > 100 || strings.ContainsAny(v, " \n\r\t") {
 		return "", fmt.Errorf(
-			"release: beadle.version is not one short version line: %q",
+			"release: guild.version is not one short version line: %q",
 			v,
 		)
 	}
 	return v, nil
 }
 
-// parseBeadleNames extracts bundle refs from the beadle tarballs:
-// beadle-<goos>-<goarch>.tar.gz, the stable URL for each platform.
-func parseBeadleNames(sums map[string]string) []bundleRef {
+// parseGuildNames extracts bundle refs from the guild tarballs:
+// guild-<goos>-<goarch>.tar.gz, the stable URL for each platform.
+func parseGuildNames(sums map[string]string) []bundleRef {
 	var refs []bundleRef
 	for name := range sums {
 		rest, ok := strings.CutSuffix(name, ".tar.gz")
-		if !ok || !strings.HasPrefix(rest, "beadle-") {
+		if !ok || !strings.HasPrefix(rest, "guild-") {
 			continue
 		}
 		osName, arch, ok := strings.Cut(
-			strings.TrimPrefix(rest, "beadle-"),
+			strings.TrimPrefix(rest, "guild-"),
 			"-",
 		)
 		if !ok || osName == "" || arch == "" || strings.Contains(arch, "-") {
@@ -609,7 +630,7 @@ func fileSha256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// fileExists is readBeadleVersion's staging-debris check.
+// fileExists is readGuildVersion's staging-debris check.
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil

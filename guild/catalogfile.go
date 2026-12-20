@@ -24,7 +24,7 @@ package main
 // The file is the setup verbs' bridge to "once linked": `setup
 // write` compares a model's claimed facts against the accepted
 // entry whether or not the daemon is running right now, which is
-// exactly the first-install flow (intake runs before `beadle`
+// exactly the first-install flow (intake runs before `daemon`
 // starts). Manual dev mode has no state dir and so no file — the
 // verbs say so and skip the comparison.
 

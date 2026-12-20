@@ -37,7 +37,7 @@ var wireCases = []struct {
 			NodeID:   "n_7f3a",
 			Token:    "ntok_x",
 			Daemon: DaemonReport{
-				Name:    "beadle",
+				Name:    "daemon",
 				Version: "0.1.0",
 				Engine:  "llama.cpp b1234",
 				OS:      "linux",
@@ -45,7 +45,7 @@ var wireCases = []struct {
 		},
 		`{"v":1,"type":"hello","mid":"m_01H","ts":"2026-12-20T12:00:00Z",
 		  "node_id":"n_7f3a","token":"ntok_x",
-		  "daemon":{"name":"beadle","version":"0.1.0",
+		  "daemon":{"name":"daemon","version":"0.1.0",
 		            "engine":"llama.cpp b1234","os":"linux"}}`,
 	},
 	{
@@ -604,7 +604,7 @@ func TestParseEngineIdentity(t *testing.T) {
 }
 
 // TestEngineReportEffectiveMode pins the N−1 reading of the
-// advertisement's engine object: an absent mode — a beadle that
+// advertisement's engine object: an absent mode — a node that
 // predates the field — reads attached, the only mode there is
 // (#110); the explicit mode survives decode.
 func TestEngineReportEffectiveMode(t *testing.T) {
@@ -635,7 +635,7 @@ func TestEngineReportEffectiveMode(t *testing.T) {
 // TestCapacityEngineWire pins the advertisement's engine object on
 // the wire (#83): the fields carry omitempty, so an attached engine
 // that says nothing about itself sends only the family and mode —
-// and a frame without the object at all (a pre-#83 beadle) decodes
+// and a frame without the object at all (a pre-#83 daemon) decodes
 // to the zero report whose mode reads attached (#110).
 func TestCapacityEngineWire(t *testing.T) {
 	b, err := json.Marshal(&Capacity{
@@ -670,7 +670,7 @@ func TestCapacityEngineWire(t *testing.T) {
 
 // TestModelSlotEffectiveAssurance pins the N−1 reading of the
 // advertisement's models[].assurance (#84): an absent field — a
-// beadle that predates it — reads hash-verified, the rank a rank
+// daemon that predates it — reads hash-verified, the rank a rank
 // comparison can safely assume of a frame that got past the hub's
 // required-field gate (#110: the hub refuses absent outright); the
 // explicit rungs survive decode, and the zero value never leaks

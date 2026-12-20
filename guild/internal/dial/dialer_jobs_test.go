@@ -143,7 +143,7 @@ func jobCancelFrame(jobID string) *protocol.JobCancel {
 
 // dialjobConfig is testConfig with the fake guildhall's URL and
 // room for the test's Jobs handler (nil by default — the unwired
-// beadle).
+// daemon).
 func dialjobConfig(url string) dial.Config {
 	cfg := testConfig()
 	cfg.URL = url
@@ -239,7 +239,7 @@ func TestJobCancelAbortsJob(t *testing.T) {
 	}
 }
 
-// TestJobStartRejectedWhenUnwired pins the phase-0 honesty: a beadle
+// TestJobStartRejectedWhenUnwired pins the phase-0 honesty: a node
 // without a Jobs handler declines every job — job-level reject, the
 // session stays open.
 func TestJobStartRejectedWhenUnwired(t *testing.T) {

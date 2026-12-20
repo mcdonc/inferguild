@@ -168,15 +168,15 @@ func laneFixtures(t *testing.T) (identity.Store, *ledger.Store) {
 	}
 	t.Cleanup(func() { _ = led.Close() })
 	nodes := identity.NewMap(map[string]string{
-		"n_beadle": "ntok_beadle",
+		"n_daemon": "ntok_daemon",
 	})
-	if err := nodes.Bind("n_beadle", "beadle"); err != nil {
+	if err := nodes.Bind("n_daemon", "daemon"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
 	return nodes, led
 }
 
-// laneFrame is the draft the test's beadle proposes: the claimed
+// laneFrame is the draft the test's daemon proposes: the claimed
 // facts and a one-file measured set.
 func laneFrame() *protocol.ModelPropose {
 	return &protocol.ModelPropose{
@@ -205,7 +205,7 @@ func TestFounderMailLane(t *testing.T) {
 		log:    discardLogger(),
 	}
 	intake := proposalIntakeOf(nodes, led, discardLogger(), fm)
-	intake("n_beadle", laneFrame())
+	intake("n_daemon", laneFrame())
 
 	msg := s.wait(t)
 	if msg.from != "<hall@g.example>" ||
@@ -213,10 +213,10 @@ func TestFounderMailLane(t *testing.T) {
 		t.Fatalf("envelope = %q → %q", msg.from, msg.to)
 	}
 	for _, want := range []string{
-		"Subject: testguild: catalog blessing pending — beadle / qwen3-14b-q4",
+		"Subject: testguild: catalog blessing pending — daemon / qwen3-14b-q4",
 		"To: founder@g.example",
-		"member     beadle",
-		"node       n_beadle",
+		"member     daemon",
+		"node       n_daemon",
 		"model      qwen3-14b-q4",
 		"container  gguf",
 		"quant      q4_k_m",
@@ -225,8 +225,8 @@ func TestFounderMailLane(t *testing.T) {
 		"qwen3-14b-q4.gguf",
 		"sha256 " + hexOf('c'),
 		"bytes  1000",
-		"guildhall catalog approve beadle qwen3-14b-q4",
-		"guildhall catalog deny beadle qwen3-14b-q4 --reason",
+		"guildhall catalog approve daemon qwen3-14b-q4",
+		"guildhall catalog deny daemon qwen3-14b-q4 --reason",
 	} {
 		if !strings.Contains(msg.data, want) {
 			t.Errorf("mail lacks %q:\n%s", want, msg.data)
@@ -237,7 +237,7 @@ func TestFounderMailLane(t *testing.T) {
 		t.Errorf("mail lacks the set digest %q:\n%s", digest, msg.data)
 	}
 	// The draft that rang the bell is queued behind it.
-	p, err := led.PendingProposal("beadle", "qwen3-14b-q4")
+	p, err := led.PendingProposal("daemon", "qwen3-14b-q4")
 	if err != nil || p == nil {
 		t.Fatalf("the mailed draft is not queued: %v, %v", p, err)
 	}
@@ -268,7 +268,7 @@ func TestFounderMailDeadRelay(t *testing.T) {
 		log:    log,
 	}
 	intake := proposalIntakeOf(nodes, led, log, fm)
-	intake("n_beadle", laneFrame())
+	intake("n_daemon", laneFrame())
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -281,12 +281,12 @@ func TestFounderMailDeadRelay(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	// The draft survives the dead relay, whole and decidable.
-	p, err := led.PendingProposal("beadle", "qwen3-14b-q4")
+	p, err := led.PendingProposal("daemon", "qwen3-14b-q4")
 	if err != nil || p == nil {
 		t.Fatalf("the proposal did not survive the dead relay: %v, %v", p, err)
 	}
 	if _, err := led.DecideProposal(
-		"beadle", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
+		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
 	); err != nil {
 		t.Fatalf("the queued draft is not approvable: %v", err)
 	}
@@ -304,10 +304,10 @@ func TestFounderMailOff(t *testing.T) {
 	nodes, led := laneFixtures(t)
 	var fm *founderMail
 	intake := proposalIntakeOf(nodes, led, discardLogger(), fm)
-	intake("n_beadle", laneFrame())
+	intake("n_daemon", laneFrame())
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		p, err := led.PendingProposal("beadle", "qwen3-14b-q4")
+		p, err := led.PendingProposal("daemon", "qwen3-14b-q4")
 		if err == nil && p != nil {
 			return
 		}

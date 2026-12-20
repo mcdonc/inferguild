@@ -7,7 +7,7 @@
 // click-flow died at the first click.
 //
 //   - GET /{$} is the front door: what the guild is, the house
-//     rules, the pointers (join → the beadle
+//     rules, the pointers (join → the guild installer
 //     one-liner stamped with the hall's own origin, curious → the
 //     served model ids with the live pulse). Exact root only — wrong
 //     API paths keep their own answers, and the mux's 404 for
@@ -30,7 +30,7 @@
 // shapes: the pages mount at the host root and, when the
 // link base carries a reverse-proxy path prefix, under that prefix
 // too — the guildhall derives the prefix from the same base
-// link.pending carries, so the URL the beadle prints is the URL
+// link.pending carries, so the URL the daemon prints is the URL
 // that renders.
 package foyer
 
@@ -312,7 +312,7 @@ func (s *Surface) approveAction(code string) string {
 
 // stampedOrigin is the origin the one-liner may carry: the link
 // base when it is a web URL that passes the same guard
-// InstallerHandler applies to beadle.sh, else a placeholder —
+// InstallerHandler applies to guild.sh, else a placeholder —
 // shell-unsafe bytes and non-web schemes never reach a member's
 // terminal or href from a guildhall page.
 func (s *Surface) stampedOrigin() string {
@@ -325,14 +325,14 @@ func (s *Surface) stampedOrigin() string {
 }
 
 // The refusal texts. They say what happened and what works: the
-// beadle re-mints an expired code on its next poll and prints the
+// daemon re-mints an expired code on its next poll and prints the
 // fresh link, and a spent or unknown code is gone for good.
 const (
-	expiredText = "this link code expired — the beadle mints a " +
+	expiredText = "this link code expired — the daemon mints a " +
 		"fresh one at its next poll; the new link is in the " +
 		"installer's output"
 	unknownText = "this link code is unknown or was already used — " +
-		"a code grants exactly once; ask the beadle for a fresh link"
+		"a code grants exactly once; ask the daemon for a fresh link"
 )
 
 // The pages' render data. Every struct carries Base (the layout's

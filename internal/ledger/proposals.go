@@ -1,5 +1,5 @@
 // Model proposals (#119): the ledger side of the queue. The
-// beadle's model.propose lands here as one row per member+model —
+// daemon's model.propose lands here as one row per member+model —
 // the member's measured draft of a catalog entry. The founder's
 // approve or deny decides the row; a decided row is a record
 // (immutable by trigger, like every ledger record). A re-proposal

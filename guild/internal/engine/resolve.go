@@ -8,7 +8,7 @@ package engine
 // capacity, and a job on a dead engine fails its own stream
 // honestly — a second gate here would only race the probe.
 //
-// The job runner is the caller (beadle/internal/jobs): it resolves
+// The job runner is the caller (daemon/internal/jobs): it resolves
 // each job.start's model to the engine that serves it.
 func (s *Supervisor) EngineURL(model string) (string, bool) {
 	// The verification gate (#43, §4): no guild-routed job reaches an
