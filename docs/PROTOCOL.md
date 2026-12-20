@@ -306,9 +306,11 @@ its requests alone. The gateway serves the hint two ways. It raises
 a client request whose `max_tokens` sits below the hint — or omits
 it — to the hint before dispatch (§5), because an engine that stops
 at length after burning the whole budget on thinking delivers an
-empty answer at full price. The raised budget is the worst case the
-member's floor check prices before dispatch, so a short cap near a
-floor can turn from passing to refused. And the gateway publishes
+empty answer at full price. The raised budget is the cap the floor
+check's worst-case estimate prices before dispatch, so a short cap
+near a floor can turn from passing to refused. An omitted cap prices
+at the hint, which can sit below the guildhall's configured default.
+And the gateway publishes
 the hint on
 `/v1/models` as `x-guild-reasoning-min-tokens` (DESIGN's client
 conventions), with the same number in the chat response's
@@ -350,8 +352,9 @@ One compatibility field, enforced at both ends:
 sampling parameters; `model` is resolved by the gateway to a catalog
 id before dispatch). The beadle maps it onto the local engine. One
 edit happens before this frame is built: the gateway raises a
-`max_tokens` below the model's reasoning budget, or one that omits
-it, to that budget (§4's `reasoning_min_tokens`). A thinking model's
+`max_tokens` below the model's reasoning budget to that budget, and
+treats an omitted `max_tokens` the same way (§4's
+`reasoning_min_tokens`). A thinking model's
 thinking cannot swallow the whole cap (#114).
 
 If the beadle cannot take the job (race with its own capacity), it

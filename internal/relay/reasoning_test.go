@@ -296,6 +296,25 @@ func TestReasoningBudgetSurvivesReroute(t *testing.T) {
 	}
 }
 
+// TestErrorAnswerCarriesTheHeader pins the header comment's claim:
+// the hint is set before dispatch, so an error answer for the model
+// carries it too — here the 404 when no node serves the model.
+func TestErrorAnswerCarriesTheHeader(t *testing.T) {
+	_, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: reasonerCatalog(1024)}
+	})
+	// No node ever connects: dispatch 404s, after the header was set.
+	resp := postChat(
+		t, srv, chatBody("m-think", "hi", true, `"max_tokens":200`),
+	)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status %d, want 404 model_not_found", resp.StatusCode)
+	}
+	if got := resp.Header.Get("X-Guild-Reasoning-Budget"); got != "1024" {
+		t.Fatalf("reasoning budget header %q, want 1024 on the 404 too", got)
+	}
+}
+
 // TestModelsCarriesReasoningHint pins the models surface (#114):
 // the hint travels as x-guild-reasoning-min-tokens, a thinking
 // model's label ends with "· thinks", and an instruct entry reads
