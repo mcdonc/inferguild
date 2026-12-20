@@ -155,3 +155,23 @@ func TestRenderDots(t *testing.T) {
 		t.Errorf("message does not end with the terminator:\n%s", msg)
 	}
 }
+
+// TestSendRefusesHeaderBreaks pins the injection gate: a line break
+// in the recipient or the subject never reaches the wire.
+func TestSendRefusesHeaderBreaks(t *testing.T) {
+	s := serveScratch(t, false)
+	sender := &SMTP{Addr: s.ln.Addr().String(), From: "hall@guild.example"}
+	if err := sender.Send(
+		"cy@example.com\r\nBcc: x@y", "subject", "body",
+	); err == nil {
+		t.Error("a line-broken recipient was accepted")
+	}
+	if err := sender.Send(
+		"cy@example.com", "subject\r\nBcc: x@y", "body",
+	); err == nil {
+		t.Error("a line-broken subject was accepted")
+	}
+	if s.from != "" {
+		t.Errorf("a refused mail reached the relay (%q)", s.from)
+	}
+}

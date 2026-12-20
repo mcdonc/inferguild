@@ -35,7 +35,13 @@ type SMTP struct {
 	From string // the sender address the mail carries
 }
 
-// Send delivers one plain-text mail. The message carries the
+// Send delivers one plain-text mail. The recipient address and the
+// subject are header content: a line break in either is an
+// injection, not a typo, and the send refuses both before the
+// conversation starts. The body is safe by construction (DATA is
+// dot-stuffed by render).
+//
+// The message carries the
 // headers a real mail client expects — From, To, Subject, Date,
 // Message-ID, MIME — so the invite survives spam filters better
 // than a bare DATA blob, and threading stays sane when #121's
@@ -44,28 +50,60 @@ func (s *SMTP) Send(to, subject, body string) error {
 	if s.Addr == "" || s.From == "" || to == "" {
 		return fmt.Errorf("mail: send needs relay, from, and to, not empties")
 	}
+	if breaks(to) || breaks(subject) {
+		return fmt.Errorf(
+			"mail: recipient and subject cannot carry a line break",
+		)
+	}
 	host, _, err := net.SplitHostPort(s.Addr)
 	if err != nil {
 		return fmt.Errorf("mail: relay %q: %w", s.Addr, err)
 	}
-	conn, err := net.DialTimeout("tcp", s.Addr, 10*time.Second)
+	c, err := s.dial(host)
 	if err != nil {
-		return fmt.Errorf("mail: dial %s: %w", s.Addr, err)
-	}
-	defer conn.Close()
-	c, err := smtp.NewClient(conn, host)
-	if err != nil {
-		return fmt.Errorf("mail: greet %s: %w", s.Addr, err)
+		return err
 	}
 	defer c.Close()
+	if err := sendOn(c, s.From, to, subject, body); err != nil {
+		return err
+	}
+	if err := c.Quit(); err != nil {
+		return fmt.Errorf("mail: quit: %w", err)
+	}
+	return nil
+}
+
+// dial opens the relay conversation: TCP, the EHLO greeting, and
+// STARTTLS when the relay advertises it — plain text is the
+// fallback, not a failure.
+func (s *SMTP) dial(host string) (*smtp.Client, error) {
+	conn, err := net.DialTimeout("tcp", s.Addr, 10*time.Second)
+	if err != nil {
+		return nil, fmt.Errorf("mail: dial %s: %w", s.Addr, err)
+	}
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("mail: greet %s: %w", s.Addr, err)
+	}
 	if ok, _ := c.Extension("STARTTLS"); ok {
 		if err := c.StartTLS(
 			&tls.Config{ServerName: host},
 		); err != nil {
-			return fmt.Errorf("mail: starttls %s: %w", s.Addr, err)
+			c.Close()
+			return nil, fmt.Errorf("mail: starttls %s: %w", s.Addr, err)
 		}
 	}
-	if err := c.Mail(s.From); err != nil {
+	return c, nil
+}
+
+// sendOn drives one transaction over an open client: envelope,
+// DATA with the rendered message, terminated.
+func sendOn(
+	c *smtp.Client,
+	from, to, subject, body string,
+) error {
+	if err := c.Mail(from); err != nil {
 		return fmt.Errorf("mail: MAIL FROM: %w", err)
 	}
 	if err := c.Rcpt(to); err != nil {
@@ -76,7 +114,7 @@ func (s *SMTP) Send(to, subject, body string) error {
 		return fmt.Errorf("mail: DATA: %w", err)
 	}
 	if _, err := w.Write(
-		render(s.From, to, subject, body),
+		render(from, to, subject, body),
 	); err != nil {
 		w.Close()
 		return fmt.Errorf("mail: write body: %w", err)
@@ -84,10 +122,12 @@ func (s *SMTP) Send(to, subject, body string) error {
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("mail: end body: %w", err)
 	}
-	if err := c.Quit(); err != nil {
-		return fmt.Errorf("mail: quit: %w", err)
-	}
 	return nil
+}
+
+// breaks says whether the header-bound string carries a CR or LF.
+func breaks(s string) bool {
+	return strings.ContainsAny(s, "\r\n")
 }
 
 // render builds the message bytes: the headers, then the body.

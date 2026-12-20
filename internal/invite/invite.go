@@ -14,6 +14,7 @@ package invite
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -32,24 +33,31 @@ type Limits struct {
 // more means nobody without a cap), and a negative cap is a
 // duration typo.
 func (l Limits) Validate() error {
-	for name, pct := range map[string]float64{
-		"-invite-since": l.SponsorPct, "-cosign-since": l.CosignerPct,
+	for _, p := range []struct {
+		flag string
+		pct  float64
+	}{
+		{"-invite-since", l.SponsorPct},
+		{"-cosign-since", l.CosignerPct},
 	} {
-		if pct <= 0 || pct > 100 {
+		if p.pct <= 0 || p.pct > 100 {
 			return fmt.Errorf(
 				"%s is %g — a percentage of guild lifetime, in (0, 100]",
-				name, pct,
+				p.flag, p.pct,
 			)
 		}
 	}
-	for name, cap := range map[string]time.Duration{
-		"-invite-max-wait": l.SponsorMaxWait,
-		"-cosign-max-wait": l.CosignerMaxWait,
+	for _, c := range []struct {
+		flag string
+		cap  time.Duration
+	}{
+		{"-invite-max-wait", l.SponsorMaxWait},
+		{"-cosign-max-wait", l.CosignerMaxWait},
 	} {
-		if cap < 0 {
+		if c.cap < 0 {
 			return fmt.Errorf(
 				"%s is %s — a high-water cap is zero (disabled) or positive",
-				name, cap,
+				c.flag, c.cap,
 			)
 		}
 	}
@@ -207,6 +215,25 @@ func DistinctCosigner(sponsor, member string) error {
 		)
 	}
 	return nil
+}
+
+// ValidEmail says whether the string can travel as a mailbox: one
+// @, no whitespace or control characters on either side, and both
+// halves present. The attestation carries the address, the mail's
+// To header carries it again, and a line break in either is an
+// injection, not a typo — the draft refuses it before anything
+// records or sends it.
+func ValidEmail(s string) bool {
+	local, domain, ok := strings.Cut(s, "@")
+	if !ok || local == "" || domain == "" || strings.Contains(domain, "@") {
+		return false
+	}
+	for _, r := range s {
+		if r <= ' ' || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // SelfExecutes says whether this sponsor's draft mints without a

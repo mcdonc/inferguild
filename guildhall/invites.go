@@ -189,7 +189,6 @@ func inviteWiringOf(
 // mounted at all.
 func inviteLookupOf(
 	led *ledger.Store,
-	guildName string,
 ) func(string) (foyer.InviteView, error) {
 	if led == nil {
 		return nil
@@ -391,7 +390,7 @@ func (s *inviteSurface) draftHandler(
 			http.StatusBadRequest)
 		return
 	}
-	if !strings.Contains(body.Email, "@") {
+	if !invite.ValidEmail(body.Email) {
 		http.Error(w, "the draft's email is not an address",
 			http.StatusBadRequest)
 		return
@@ -658,9 +657,8 @@ func (s *inviteSurface) getHandler(
 		http.Error(w, "GET only", http.StatusMethodNotAllowed)
 		return
 	}
-	id, err := strconv.ParseInt(req.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
-		http.Error(w, "the invitation id is a number", http.StatusBadRequest)
+	id, ok := invitationID(w, req)
+	if !ok {
 		return
 	}
 	inv, err := s.led.Invitation(id)
@@ -735,8 +733,9 @@ func (s *inviteSurface) serveAttestation(
 }
 
 // expiresOf parses a minted row's expiry for the mail's human
-// date; an unparseable stamp degrades to the zero time (the mail
-// then says a raw date), never to a wrong one.
+// date. The mint always stamps a parseable expiry, so the zero
+// value answers only a corrupted row — and the store's own gate
+// would have refused that grant long before the mail.
 func expiresOf(inv *ledger.Invitation) time.Time {
 	t, err := time.Parse(time.RFC3339Nano, inv.Expires)
 	if err != nil {

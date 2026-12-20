@@ -44,8 +44,8 @@ FROM metered_jobs WHERE job = ?;
 -- name: GetMember :one
 SELECT name, created, elevated FROM members WHERE name = ?;
 
--- name: ElevateMember :exec
-UPDATE members SET elevated = ? WHERE name = ?;
+-- name: ElevateMember :execrows
+UPDATE members SET elevated = ? WHERE name = ? AND elevated = '';
 
 -- name: InsertMemberEvent :one
 INSERT INTO member_events (ts, member, kind, detail) VALUES (?, ?, ?, ?)
@@ -73,6 +73,7 @@ RETURNING id, invitee, email, reason, sponsor, cosigner, status, code,
 UPDATE invitations
 SET cosigner = ?, cosigned_at = ?, status = 'signed'
 WHERE id = ? AND status = 'drafted' AND cosigner IS NULL
+  AND sponsor <> ?
 RETURNING id;
 
 -- name: MintInvitation :one
@@ -103,4 +104,5 @@ FROM invitations WHERE sponsor = ? OR cosigner = ? ORDER BY id;
 
 -- name: GrantInvitation :execrows
 UPDATE invitations SET granted_at = ?
-WHERE id = ? AND status = 'minted' AND granted_at = '';
+WHERE id = ? AND status = 'minted' AND granted_at = ''
+  AND expires > ?;

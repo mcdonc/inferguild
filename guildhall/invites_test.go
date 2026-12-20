@@ -94,7 +94,7 @@ func inviteHall(
 	mountInvitationRoutes(mux, isurf)
 	f := &foyer.Surface{
 		Name: "Longhall", Origin: "http://hall.example",
-		InviteLookup: inviteLookupOf(led, "Longhall"),
+		InviteLookup: inviteLookupOf(led),
 	}
 	mountFoyerSurface(mux, f, "")
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
@@ -701,4 +701,127 @@ func captureStderr(t *testing.T, fn func() int) (got struct {
 // intToStr is the tests' id-to-path formatter.
 func intToStr(n int64) string {
 	return strconv.FormatInt(n, 10)
+}
+
+// TestConcurrentCosignRace pins the race the store's WHERE clause
+// exists for: two eligible cosigners racing one draft produce
+// exactly one mint, exactly one mail, one 200, and one 409 — no
+// double code, no double send.
+func TestConcurrentCosignRace(t *testing.T) {
+	sender := &fakeSender{}
+	srv, _, keys := inviteHall(
+		t, generous(), "founder", sender, "founder", "ada", "brin", "cy",
+	)
+	status, body := inviteDo(t, srv, keys["ada"], http.MethodPost,
+		"/invitations",
+		`{"invitee":"dee","email":"dee@example.com","reason":"a friend"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("draft: %d %s", status, body)
+	}
+	type result struct {
+		status int
+		body   string
+	}
+	results := make(chan result, 2)
+	for _, m := range []string{"brin", "cy"} {
+		go func(member string) {
+			sc, b := inviteDo(t, srv, keys[member], http.MethodPost,
+				"/invitations/1/cosign", `{}`)
+			results <- result{sc, b}
+		}(m)
+	}
+	winners, conflicts := 0, 0
+	for i := 0; i < 2; i++ {
+		r := <-results
+		switch r.status {
+		case http.StatusOK:
+			winners++
+			if !strings.Contains(r.body, `"code": "inv_`) &&
+				!strings.Contains(r.body, `"code":"inv_`) {
+				t.Fatalf("winner reply carries no code: %s", r.body)
+			}
+		case http.StatusConflict:
+			conflicts++
+		default:
+			t.Fatalf("race produced %d: %s", r.status, r.body)
+		}
+	}
+	if winners != 1 || conflicts != 1 {
+		t.Fatalf("race = %d winners, %d conflicts; want one each",
+			winners, conflicts)
+	}
+	if sender.calls != 1 {
+		t.Fatalf("%d mails from the race; exactly one mint sends one",
+			sender.calls)
+	}
+}
+
+// TestExpiredAndSpentCodesThroughTheRealLookup drives
+// inviteLookupOf over real ledger rows — a past expiry answers 410,
+// a spent code answers 404, and the RFC3339 round-trip in the
+// lookup is the code under test, not a fake seam.
+func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
+	srv, led, keys := inviteHall(
+		t, generous(), "founder", nil, "founder", "ada",
+	)
+	// Mint a past-expiry code directly in the store: the API always
+	// stamps a week out, so the dead code is built at the ledger's
+	// own door.
+	status, _ := inviteDo(t, srv, keys["ada"], http.MethodPost,
+		"/invitations",
+		`{"invitee":"cy","email":"cy@example.com","reason":"a friend"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("draft: %d", status)
+	}
+	if _, err := led.CosignInvitation(1, "founder"); err != nil {
+		t.Fatalf("cosign: %v", err)
+	}
+	if _, err := led.MintInvitation(
+		1, "inv_PASTCODE23", time.Now().Add(-time.Minute),
+	); err != nil {
+		t.Fatalf("mint past: %v", err)
+	}
+	sc, page := inviteDo(t, srv, "", http.MethodGet,
+		"/invite/inv_PASTCODE23", "")
+	if sc != http.StatusGone || !strings.Contains(page, "expired") {
+		t.Fatalf("expired code: %d %s; want the 410 refusal", sc, page)
+	}
+
+	// A spent code is unknown — grants exactly once.
+	status, _ = inviteDo(t, srv, keys["ada"], http.MethodPost,
+		"/invitations",
+		`{"invitee":"dee","email":"dee@example.com","reason":"another"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("draft 2: %d", status)
+	}
+	if _, err := led.CosignInvitation(2, "founder"); err != nil {
+		t.Fatalf("cosign 2: %v", err)
+	}
+	if _, err := led.MintInvitation(
+		2, "inv_SPENTCOD34", time.Now().Add(time.Hour),
+	); err != nil {
+		t.Fatalf("mint 2: %v", err)
+	}
+	if err := led.GrantInvitation(2); err != nil {
+		t.Fatalf("grant: %v", err)
+	}
+	sc, _ = inviteDo(t, srv, "", http.MethodGet,
+		"/invite/inv_SPENTCOD34", "")
+	if sc != http.StatusNotFound {
+		t.Fatalf("spent code: %d, want 404", sc)
+	}
+}
+
+// TestFoyerNoteOmitsUnmountedInvitePage pins the boot line's
+// honesty: a ledgerless guildhall does not advertise the invite
+// page it would 404 on.
+func TestFoyerNoteOmitsUnmountedInvitePage(t *testing.T) {
+	withPage := foyerNote("", false, false, true)
+	if !strings.Contains(withPage, "/invite/<code>") {
+		t.Errorf("mounted note lacks the invite page: %q", withPage)
+	}
+	without := foyerNote("", false, false, false)
+	if strings.Contains(without, "invite") {
+		t.Errorf("unmounted note advertises the invite page: %q", without)
+	}
 }

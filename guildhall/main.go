@@ -420,7 +420,7 @@ func runServer(cfg serverCfg) int {
 	// ledger alone (a public page, no auth): the invitee's click
 	// surface behind the mint's mail.
 	isurf := inviteWiringOf(cfg, keys, led, base, log)
-	inviteLookup := inviteLookupOf(led, cfg.guildName)
+	inviteLookup := inviteLookupOf(led)
 
 	// New attaches the relay to the hub: node frames route to jobs,
 	// node deaths fail the jobs they carried — and every terminal
@@ -791,7 +791,8 @@ func serveHTTP(
 			releaseNote(rel),
 			accountNote(keys),
 			inviteNote(cfg.inv, keys != nil && cfg.ledgerPath != ""),
-			foyerNote(prefix, keys != nil, rel != nil),
+			foyerNote(prefix, keys != nil, rel != nil,
+				cfg.ledgerPath != ""),
 		)
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)

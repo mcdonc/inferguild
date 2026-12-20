@@ -67,6 +67,7 @@ const cosignInvitation = `-- name: CosignInvitation :one
 UPDATE invitations
 SET cosigner = ?, cosigned_at = ?, status = 'signed'
 WHERE id = ? AND status = 'drafted' AND cosigner IS NULL
+  AND sponsor <> ?
 RETURNING id
 `
 
@@ -74,10 +75,16 @@ type CosignInvitationParams struct {
 	Cosigner   sql.NullString
 	CosignedAt string
 	ID         int64
+	Sponsor    string
 }
 
 func (q *Queries) CosignInvitation(ctx context.Context, arg CosignInvitationParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, cosignInvitation, arg.Cosigner, arg.CosignedAt, arg.ID)
+	row := q.db.QueryRowContext(ctx, cosignInvitation,
+		arg.Cosigner,
+		arg.CosignedAt,
+		arg.ID,
+		arg.Sponsor,
+	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -136,8 +143,8 @@ func (q *Queries) EarningsOf(ctx context.Context, credit string) (int64, error) 
 	return column_1, err
 }
 
-const elevateMember = `-- name: ElevateMember :exec
-UPDATE members SET elevated = ? WHERE name = ?
+const elevateMember = `-- name: ElevateMember :execrows
+UPDATE members SET elevated = ? WHERE name = ? AND elevated = ''
 `
 
 type ElevateMemberParams struct {
@@ -145,9 +152,12 @@ type ElevateMemberParams struct {
 	Name     string
 }
 
-func (q *Queries) ElevateMember(ctx context.Context, arg ElevateMemberParams) error {
-	_, err := q.db.ExecContext(ctx, elevateMember, arg.Elevated, arg.Name)
-	return err
+func (q *Queries) ElevateMember(ctx context.Context, arg ElevateMemberParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, elevateMember, arg.Elevated, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const ensureMember = `-- name: EnsureMember :exec
@@ -280,15 +290,17 @@ func (q *Queries) GetMetered(ctx context.Context, job string) (GetMeteredRow, er
 const grantInvitation = `-- name: GrantInvitation :execrows
 UPDATE invitations SET granted_at = ?
 WHERE id = ? AND status = 'minted' AND granted_at = ''
+  AND expires > ?
 `
 
 type GrantInvitationParams struct {
 	GrantedAt string
 	ID        int64
+	Expires   string
 }
 
 func (q *Queries) GrantInvitation(ctx context.Context, arg GrantInvitationParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, grantInvitation, arg.GrantedAt, arg.ID)
+	result, err := q.db.ExecContext(ctx, grantInvitation, arg.GrantedAt, arg.ID, arg.Expires)
 	if err != nil {
 		return 0, err
 	}

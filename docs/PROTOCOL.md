@@ -535,7 +535,7 @@ members' CLI; the beadle wire (§1–§9) carries none of it.
 1. **Draft.** A sponsor writes the invitation: the invitee's
    display name, the mailbox the invite will go to, and a one-line
    reason the invitee and the founder both read. The row lands in
-   the ledger. No code exists.
+   the ledger, and the row is written once. No code exists.
 2. **Cosign.** A distinct member signs it with their own member
    key. The cosigner is never the sponsor.
 3. **Mint.** Both signatures present, the hall mints the code:
@@ -543,7 +543,8 @@ members' CLI; the beadle wire (§1–§9) carries none of it.
    seven-day expiry. No code exists before this point, and a row
    mints exactly once.
 4. **Grant.** The invitee redeems the code at signup (#120). The
-   hall marks it spent. No founder approval sits in the way; the
+   hall marks it spent, and only a live code grants: an expired one
+   refuses in the store. No founder approval sits in the way; the
    attestation is the founder's to read at any time.
 
 The hall emails the invite on mint: the signup URL, the sponsor and
@@ -615,7 +616,7 @@ The lifecycle moves the rest:
 | email | the mailbox the invite goes to; the sponsor attests it |
 | reason | the one line the invitee and the founder both read |
 | sponsor | the member who wrote the invitation |
-| cosigner | the second signature; empty until it lands |
+| cosigner | the second signature; absent until it lands |
 | status | drafted, signed, or minted |
 | code | the capability; empty until the mint, unique when set |
 | drafted_at / cosigned_at / minted_at | the lifecycle's stamps |
@@ -623,9 +624,10 @@ The lifecycle moves the rest:
 | granted_at | when the code was redeemed; empty until then |
 
 The two-signature gate is enforced by the store, not by
-convention. The cosign update only moves a drafted row. The mint
-update only moves a signed one. A second code on one row is
-refused.
+convention. The cosign update only moves a drafted row whose
+sponsor is someone else. The mint update only moves a signed one. A
+second code on one row is refused, and an expired code does not
+grant.
 
 ## Non-goals
 

@@ -288,3 +288,54 @@ func TestMail(t *testing.T) {
 		t.Errorf("self-executed body wording wrong:\n%s", selfBody)
 	}
 }
+
+// TestEmailValidation pins the draft's address gate: one @, no
+// whitespace or control characters, both halves present. A line
+// break in the address is an injection attempt, not a typo.
+func TestEmailValidation(t *testing.T) {
+	for _, ok := range []string{
+		"cy@example.com", "a@b", "first.last@sub.domain.example",
+	} {
+		if !ValidEmail(ok) {
+			t.Errorf("ValidEmail(%q) refused", ok)
+		}
+	}
+	for _, bad := range []string{
+		"", "@", "a@", "@b", "a@b@c", "a b@example.com",
+		"a\r\nBcc: x@y", "a@example.com\n", "\ta@b", "a@b\x7f",
+	} {
+		if ValidEmail(bad) {
+			t.Errorf("ValidEmail(%q) accepted", bad)
+		}
+	}
+}
+
+// TestEligibilityNeverRevokes pins the third property: once a
+// member is eligible at some instant, they stay eligible at every
+// later instant — the requirement grows at pct/100 per tick while
+// tenure grows at 1.
+func TestEligibilityNeverRevokes(t *testing.T) {
+	for _, pct := range []float64{10, 50, 99} {
+		genesis := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+		day := 24 * time.Hour
+		for _, capWait := range []time.Duration{90 * day, 0} {
+			join := genesis.Add(10 * day)
+			granted := false
+			for tick := 0; tick < 3000; tick++ {
+				now := genesis.Add(time.Duration(tick) * day)
+				tenure := now.Sub(join)
+				req := Threshold(pct, now.Sub(genesis), capWait)
+				if tenure >= req {
+					granted = true
+				} else if granted {
+					t.Fatalf("pct %g cap %s: eligibility revoked at +%dd",
+						pct, capWait, tick)
+				}
+			}
+			if !granted {
+				t.Fatalf("pct %g cap %s: never eligible across 3000 days",
+					pct, capWait)
+			}
+		}
+	}
+}

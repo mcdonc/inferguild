@@ -227,3 +227,82 @@ func TestGenesis(t *testing.T) {
 		t.Fatalf("member created %v predates genesis %v", created, g)
 	}
 }
+
+// TestStoreRefusesSelfCosign pins the store-level half of the
+// distinctness rule: the sponsor cosigning their own draft fails
+// with ErrSelfCosign — the gate is the WHERE clause, not a
+// handler's habit, and the row stays drafted.
+func TestStoreRefusesSelfCosign(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "ada")
+	inv, err := s.DraftInvitation(
+		"cy", "cy@example.com", "climbing partner", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	if _, err := s.CosignInvitation(inv.ID, "ada"); !errors.Is(
+		err, ledger.ErrSelfCosign,
+	) {
+		t.Fatalf("self-cosign = %v; want ErrSelfCosign", err)
+	}
+	got, err := s.Invitation(inv.ID)
+	if err != nil || got.Status != ledger.StatusDrafted || got.Cosigner != "" {
+		t.Fatalf("row after refused cosign = %+v, %v; still drafted", got, err)
+	}
+}
+
+// TestGrantRefusesExpiredCode pins the capability's death in the
+// store: an expired code does not grant, a live one does, and the
+// spent one refuses again.
+func TestGrantRefusesExpiredCode(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "ada")
+	dead, err := s.DraftInvitation(
+		"cy", "cy@example.com", "climbing partner", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	if _, err := s.CosignInvitation(dead.ID, "ada"); err == nil {
+		t.Fatal("self-cosign unexpectedly succeeded")
+	}
+	seedMembers(t, s, "brin")
+	if _, err := s.CosignInvitation(dead.ID, "brin"); err != nil {
+		t.Fatalf("CosignInvitation: %v", err)
+	}
+	if _, err := s.MintInvitation(
+		dead.ID, "inv_DEADCODE1", time.Now().Add(-time.Hour),
+	); err != nil {
+		t.Fatalf("MintInvitation: %v", err)
+	}
+	if err := s.GrantInvitation(dead.ID); !errors.Is(
+		err, ledger.ErrNotGrantable,
+	) {
+		t.Fatalf("expired grant = %v; want ErrNotGrantable", err)
+	}
+
+	// The live twin still grants, exactly once.
+	live, err := s.DraftInvitation(
+		"dee", "dee@example.com", "a friend", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	if _, err := s.CosignInvitation(live.ID, "brin"); err != nil {
+		t.Fatalf("CosignInvitation: %v", err)
+	}
+	if _, err := s.MintInvitation(
+		live.ID, "inv_LIVECODE2", time.Now().Add(time.Hour),
+	); err != nil {
+		t.Fatalf("MintInvitation: %v", err)
+	}
+	if err := s.GrantInvitation(live.ID); err != nil {
+		t.Fatalf("live grant: %v", err)
+	}
+	if err := s.GrantInvitation(live.ID); !errors.Is(
+		err, ledger.ErrNotGrantable,
+	) {
+		t.Fatalf("second grant = %v; want ErrNotGrantable", err)
+	}
+}

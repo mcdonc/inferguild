@@ -40,10 +40,16 @@ var (
 	// ErrNotDraftable: the invitation is past the draft stage —
 	// already signed or minted — and cannot take a first cosign.
 	ErrNotDraftable = errors.New("invitation is past the draft stage")
+	// ErrSelfCosign: the sponsor tried to be their own cosigner. The
+	// store refuses it — an invitation is two members' word, and
+	// the gate is a fact in the database, not a handler's habit.
+	ErrSelfCosign = errors.New("the cosigner must be someone other " +
+		"than the sponsor")
 	// ErrNotSignable: the invitation has not gathered both
 	// signatures, so no code can mint.
 	ErrNotSignable = errors.New("invitation is not signed for minting")
-	// ErrNotGrantable: the code is not a live, unspent minted code.
+	// ErrNotGrantable: the code is not a live, unexpired, unspent
+	// minted code.
 	ErrNotGrantable = errors.New("invitation code is not grantable")
 )
 
@@ -162,9 +168,12 @@ func (s *Store) SelfExecuteInvitation(
 }
 
 // CosignInvitation records the second signature. The update's WHERE
-// clause is the gate: only a drafted row with no cosigner moves, so
-// a racing or repeated cosign fails instead of overwriting. The
-// cosigner must be a member (the foreign key refuses a ghost).
+// clause is the gate: only a drafted row with no cosigner and a
+// different sponsor moves, so a racing or repeated cosign fails
+// instead of overwriting, and the rubber stamp — the sponsor vouching
+// for their own invitation — is refused by the store, not by
+// convention. The cosigner must be a member (the foreign key refuses
+// a ghost).
 func (s *Store) CosignInvitation(
 	id int64,
 	cosigner string,
@@ -181,8 +190,16 @@ func (s *Store) CosignInvitation(
 			Cosigner:   sql.NullString{String: cosigner, Valid: true},
 			CosignedAt: formatTS(time.Now()),
 			ID:         id,
+			Sponsor:    cosigner,
 		}); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			// The gate refused: the row is past the draft stage, or
+			// the sponsor tried to cosign their own draft. The
+			// distinction is a read, not a guess.
+			if cur, gerr := s.invitation(id); gerr == nil && cur != nil &&
+				cur.Sponsor == cosigner && cur.Status == StatusDrafted {
+				return nil, ErrSelfCosign
+			}
 			return nil, ErrNotDraftable
 		}
 		return nil, fmt.Errorf("ledger: cosign invitation %d: %w", id, err)
@@ -303,8 +320,9 @@ func (s *Store) InvitationsFor(member string) ([]Invitation, error) {
 }
 
 // GrantInvitation marks a minted code spent — the signup surface's
-// (#120) redemption step. Exactly once: a live minted code grants,
-// a spent or unminted one refuses.
+// (#120) redemption step. Exactly once, and only while the code
+// lives: an expired code refuses here, the one place that owns the
+// capability's death. A spent or unminted code refuses too.
 func (s *Store) GrantInvitation(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -312,6 +330,7 @@ func (s *Store) GrantInvitation(id int64) error {
 		queries.GrantInvitationParams{
 			GrantedAt: formatTS(time.Now()),
 			ID:        id,
+			Expires:   formatTS(time.Now()),
 		})
 	if err != nil {
 		return fmt.Errorf("ledger: grant invitation %d: %w", id, err)
@@ -352,10 +371,10 @@ func (s *Store) MemberFacts(
 
 // Elevate marks a member into the founding cohort — the late-
 // founder path (#117). The member must exist (a typo must not
-// succeed silently), the mark is permanent (an elevation is never
-// unwound; a second elevate refuses), and the assembly's decision
-// lands as a visible member_events row beside the mark, in one
-// transaction.
+// succeed silently), the mark is permanent (a second elevate
+// refuses — including the concurrent one, whose UPDATE matches
+// nothing), and the assembly's decision lands as a visible
+// member_events row beside the mark, in one transaction.
 func (s *Store) Elevate(name, reason string) error {
 	if name == "" {
 		return fmt.Errorf("ledger: elevate needs a member name")
@@ -369,32 +388,33 @@ func (s *Store) Elevate(name, reason string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.q.GetMember(context.Background(), name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("ledger: elevate %s: no such member", name)
-	}
-	if err != nil {
+	if _, err := s.q.GetMember(context.Background(), name); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("ledger: elevate %s: no such member", name)
+		}
 		return fmt.Errorf("ledger: elevate %s: %w", name, err)
-	}
-	if r.Elevated != "" {
-		return fmt.Errorf(
-			"ledger: %s is already of the founding cohort — the mark is "+
-				"permanent",
-			name,
-		)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("ledger: elevate %s: %w", name, err)
 	}
 	qtx := s.q.WithTx(tx)
-	if err := qtx.ElevateMember(context.Background(),
+	res, err := qtx.ElevateMember(context.Background(),
 		queries.ElevateMemberParams{
 			Elevated: formatTS(time.Now()),
 			Name:     name,
-		}); err != nil {
+		})
+	if err != nil {
 		tx.Rollback()
 		return fmt.Errorf("ledger: elevate %s: %w", name, err)
+	}
+	if res == 0 {
+		tx.Rollback()
+		return fmt.Errorf(
+			"ledger: %s is already of the founding cohort — the mark is "+
+				"permanent",
+			name,
+		)
 	}
 	if _, err := qtx.InsertMemberEvent(context.Background(),
 		queries.InsertMemberEventParams{

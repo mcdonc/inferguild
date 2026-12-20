@@ -120,10 +120,14 @@ func linkMountPrefix(base string, log *slog.Logger) string {
 // prefix-keeping proxy must forward them too. The list is built
 // from what is actually mounted — no key store, no account route;
 // no release dir, no installer paths.
-func foyerNote(prefix string, keys, rel bool) string {
+func foyerNote(prefix string, keys, rel, invites bool) string {
+	invitePage := ""
+	if invites {
+		invitePage = ", invite confirm at GET /invite/<code>"
+	}
 	if prefix == "" {
 		return "; front door at GET / and link confirm at GET " +
-			"/link/<code>, invite confirm at GET /invite/<code> (public)"
+			"/link/<code>" + invitePage + " (public)"
 	}
 	forward := "/node, /v1"
 	if keys {
@@ -133,7 +137,6 @@ func foyerNote(prefix string, keys, rel bool) string {
 		forward += ", /beadle.sh, /release"
 	}
 	return "; front door at GET " + prefix + "/ and link confirm at " +
-		"GET " + prefix + "/link/<code>, invite confirm at " +
-		"GET " + prefix + "/invite/<code> (public, root too; the proxy " +
-		"must also forward " + forward + ")"
+		"GET " + prefix + "/link/<code>" + invitePage +
+		" (public, root too; the proxy must also forward " + forward + ")"
 }

@@ -128,10 +128,7 @@ func commonInviteFlags(fs *flag.FlagSet) (addr, scheme, key *string) {
 
 // credential resolves the shared flags into a usable credential or
 // an exit-2 refusal with the message.
-func credential(
-	key string,
-	fs *flag.FlagSet,
-) (string, int) {
+func credential(key string) (string, int) {
 	k, ok := inviteKey(key)
 	if !ok {
 		fmt.Fprintln(os.Stderr,
@@ -165,7 +162,7 @@ func runInviteDraft(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	k, code := credential(*key, fs)
+	k, code := credential(*key)
 	if code != 0 {
 		return code
 	}
@@ -205,7 +202,7 @@ func runInviteCosign(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	k, code := credential(*key, fs)
+	k, code := credential(*key)
 	if code != 0 {
 		return code
 	}
@@ -245,7 +242,7 @@ func runInviteShow(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	k, code := credential(*key, fs)
+	k, code := credential(*key)
 	if code != 0 {
 		return code
 	}
@@ -269,7 +266,7 @@ func runInviteList(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	k, code := credential(*key, fs)
+	k, code := credential(*key)
 	if code != 0 {
 		return code
 	}
