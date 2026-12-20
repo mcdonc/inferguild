@@ -73,8 +73,8 @@ func fixtureCatalog(t *testing.T) (*catalog.Service, string) {
 	return s, digest
 }
 
-// startFoyer mounts /node and the three public routes the way main
-// does, and returns the hub and the server. mutate adjusts the hub
+// startFoyer mounts /node and the front door the way main does,
+// and returns the hub and the server. mutate adjusts the hub
 // config before New; build returns the surface over it.
 func startFoyer(
 	t *testing.T,
@@ -82,7 +82,7 @@ func startFoyer(
 	build func(h *hub.Hub) *foyer.Surface,
 ) (*hub.Hub, *httptest.Server) {
 	t.Helper()
-	cfg := hub.Config{LinkBaseURL: "https://hall.example"}
+	cfg := hub.Config{}
 	if mutate != nil {
 		mutate(&cfg)
 	}
@@ -91,8 +91,6 @@ func startFoyer(
 	f := build(h)
 	mux.Handle("/node", h.Handler())
 	mux.Handle("GET /{$}", f.FrontHandler())
-	mux.Handle("GET /link/{code}", f.LinkPageHandler())
-	mux.Handle("POST /link/{code}/approve", f.ApproveHandler())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(func() {
 		h.Close()
@@ -216,34 +214,6 @@ func (c *linkDial) recv() protocol.Message {
 		c.t.Fatalf("decode frame: %v", err)
 	}
 	return m
-}
-
-// openLink runs §2's opener and returns the pending code.
-func openLink(t *testing.T, srvURL string) string {
-	t.Helper()
-	code, _ := openLinkSession(t, srvURL)
-	return code
-}
-
-// openLinkSession runs §2's opener and returns the pending code
-// beside its dial, for tests that poll the same session.
-func openLinkSession(
-	t *testing.T,
-	srvURL string,
-) (string, *linkDial) {
-	t.Helper()
-	c := dialWS(t, srvURL)
-	c.send(&protocol.LinkRequest{
-		Envelope: protocol.Envelope{
-			V: protocol.Version, Type: protocol.TypeLinkRequest,
-			MID: "m_t", TS: time.Now().UTC(),
-		},
-	})
-	p, ok := c.recv().(*protocol.LinkPending)
-	if !ok {
-		t.Fatalf("want link.pending, got %T", p)
-	}
-	return p.Code, c
 }
 
 // dialNode authenticates the node dial and waits out the welcome.
@@ -505,188 +475,6 @@ func TestFrontDoorPulseCountsHotNodes(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("pulse row lacks %q", want)
 		}
-	}
-}
-
-// TestLinkPageConfirmAndRefusal pins the confirm page's three
-// answers: a live code renders the form with the code shown and the
-// approve action; an expired code is a 410 refusal; an unknown one
-// is a 404 refusal — the statuses the approve route answers.
-func TestLinkPageConfirmAndRefusal(t *testing.T) {
-	_, srv := startFoyer(t,
-		func(cfg *hub.Config) { cfg.LinkCodeTTL = 30 * time.Millisecond },
-		func(h *hub.Hub) *foyer.Surface {
-			return &foyer.Surface{Hub: h, Name: "hall"}
-		},
-	)
-
-	status, body := get(t, srv.URL+"/link/NOPE-0000")
-	if status != http.StatusNotFound {
-		t.Fatalf("unknown code: status %d, want 404", status)
-	}
-	if !strings.Contains(body, "unknown or was already used") {
-		t.Errorf("unknown-code refusal says the wrong thing: %s", body)
-	}
-
-	// A code outside the minted shape was never minted: the page
-	// refuses it without rendering a form around the forged bytes.
-	status, body = get(t, srv.URL+"/link/a%2Fb")
-	if status != http.StatusNotFound ||
-		strings.Contains(body, "<form") {
-		t.Errorf("forged code: %d, want the bare refusal", status)
-	}
-	status, body = postForm(
-		t, srv.URL+"/link/a%2Fb/approve", "text/html",
-		map[string][]string{"member": {"mallory"}},
-	)
-	if status != http.StatusNotFound ||
-		strings.Contains(body, "<form") {
-		t.Errorf("forged approve: %d, want the bare refusal", status)
-	}
-
-	code := openLink(t, srv.URL)
-
-	status, body = get(t, srv.URL+"/link/"+code)
-	if status != http.StatusOK {
-		t.Fatalf("live code: status %d, want 200", status)
-	}
-	for _, want := range []string{
-		"yes, that's my machine",
-		`<code>` + code + `</code>`,
-		`action="/link/` + code + `/approve"`,
-		`<input name="member" required>`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("confirm form lacks %q", want)
-		}
-	}
-
-	time.Sleep(60 * time.Millisecond)
-	status, body = get(t, srv.URL+"/link/"+code)
-	if status != http.StatusGone {
-		t.Fatalf("expired code: status %d, want 410", status)
-	}
-	if !strings.Contains(body, "expired") {
-		t.Errorf("expired-code refusal says the wrong thing: %s", body)
-	}
-}
-
-// TestLinkActionCarriesTheProxyPrefix pins the form action's shape:
-// the surface stamped with a mount prefix (mountFoyerSurface's
-// stamp, the guildhall's own derivation) builds the action from
-// that prefix — even when the prefix itself contains "/link/",
-// the case request-path sniffing gets wrong.
-func TestLinkActionCarriesTheProxyPrefix(t *testing.T) {
-	h := hub.New(hub.Config{})
-	t.Cleanup(h.Close)
-	f := &foyer.Surface{Hub: h, Name: "hall", Prefix: "/my/link/hall"}
-	mux := http.NewServeMux()
-	mux.Handle("/node", h.Handler())
-	mux.Handle("GET /my/link/hall/link/{code}", f.LinkPageHandler())
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-
-	code := openLink(t, srv.URL)
-	status, body := get(t, srv.URL+"/my/link/hall/link/"+code)
-	if status != http.StatusOK {
-		t.Fatalf("status %d, want 200", status)
-	}
-	want := `action="/my/link/hall/link/` + code + `/approve"`
-	if !strings.Contains(body, want) {
-		t.Errorf("prefixed action wrong: want %q in %s", want, body)
-	}
-	if !strings.Contains(body, `href="/my/link/hall/style.css"`) {
-		t.Errorf("prefixed href wrong: %s", body)
-	}
-}
-
-// TestApproveHTMLForBrowsersPlainTextForTheCLI pins the wrapped
-// approve route's split: an Accept header that prefers text/html
-// gets the outcome page (granted, expired, unknown, empty member),
-// and a headerless POST — the CLI's shape — gets the hub's
-// plain-text answer untouched.
-func TestApproveHTMLForBrowsersPlainTextForTheCLI(t *testing.T) {
-	_, srv := startFoyer(t,
-		func(cfg *hub.Config) { cfg.LinkCodeTTL = 30 * time.Millisecond },
-		func(h *hub.Hub) *foyer.Surface {
-			return &foyer.Surface{Hub: h, Name: "hall"}
-		},
-	)
-	approve := func(code, accept string, form map[string][]string) (
-		int, string,
-	) {
-		return postForm(
-			t, srv.URL+"/link/"+code+"/approve", accept, form,
-		)
-	}
-
-	// Unknown code, both skins, at the route's statuses.
-	status, body := approve("NOPE-0000", "", map[string][]string{
-		"member": {"alice"},
-	})
-	if status != http.StatusNotFound ||
-		!strings.Contains(body, "unknown or spent link code") {
-		t.Errorf("plain unknown: %d %q", status, body)
-	}
-	status, body = approve("NOPE-0000", "text/html", map[string][]string{
-		"member": {"alice"},
-	})
-	if status != http.StatusNotFound ||
-		!strings.Contains(body, "unknown or was already used") {
-		t.Errorf("html unknown: %d %q", status, body)
-	}
-
-	// Live code, empty member, browser skin: the form again, with
-	// the complaint, at the input's own 400.
-	code := openLink(t, srv.URL)
-	status, body = approve(code, "text/html", nil)
-	if status != http.StatusBadRequest ||
-		!strings.Contains(body, "type your member name") ||
-		!strings.Contains(body, `action="/link/`+code+`/approve"`) {
-		t.Errorf("html empty member: %d %q", status, body)
-	}
-
-	// The browser's yes: the granted page — and it records like the
-	// CLI's POST does, which the poll's grant below proves.
-	status, body = approve(code, "text/html", map[string][]string{
-		"member": {"alice"},
-	})
-	if status != http.StatusOK ||
-		!strings.Contains(body, "this machine is on the guild") ||
-		!strings.Contains(body, "alice") {
-		t.Errorf("html granted: %d %q", status, body)
-	}
-
-	// Expired, browser skin: 410 and the honest refusal.
-	code2 := openLink(t, srv.URL)
-	time.Sleep(60 * time.Millisecond)
-	status, body = approve(code2, "text/html", map[string][]string{
-		"member": {"alice"},
-	})
-	if status != http.StatusGone ||
-		!strings.Contains(body, "expired") {
-		t.Errorf("html expired: %d %q", status, body)
-	}
-
-	// The CLI's shape, on a fresh link: plain text, byte-identical
-	// to the hub route's own answer — and the session's poll grants,
-	// proving the wrapper's delegation recorded the approval.
-	code3, c3 := openLinkSession(t, srv.URL)
-	status, body = approve(code3, "", map[string][]string{
-		"member": {"bob"},
-	})
-	if status != http.StatusOK ||
-		body != "approved: bob may now poll\n" {
-		t.Errorf("plain granted: %d %q", status, body)
-	}
-	c3.send(&protocol.LinkPoll{
-		Envelope: protocol.Envelope{
-			V: protocol.Version, Type: protocol.TypeLinkPoll,
-			MID: "m_p", TS: time.Now().UTC(),
-		},
-	})
-	if _, ok := c3.recv().(*protocol.LinkGranted); !ok {
-		t.Error("the plain approval did not grant the session")
 	}
 }
 

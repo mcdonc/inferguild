@@ -65,8 +65,12 @@ type Config struct {
 	Store identity.Store
 	// the held Book of Rates; nil: no catalog, welcome carries 0 (§4's §1 half)
 	Catalog Catalog
-	// link.pending's URL prefix; default http://127.0.0.1:8080
-	LinkBaseURL string
+	// URLBase mints link.pending's deprecated url field (#158): the
+	// hall's public base, so daemons from before the retraction
+	// decode the frame. The url names a retired route — it opens
+	// nothing — and the field dies at the next protocol version.
+	// Empty (the zero value): no url mints.
+	URLBase string
 	// how long a link code stays approvable; default 10m
 	LinkCodeTTL  time.Duration
 	HeartbeatS   int           // advertised in welcome; default 10
@@ -124,9 +128,6 @@ type Config struct {
 func (c *Config) setDefaults() {
 	if c.Store == nil {
 		c.Store = identity.NewMap(c.Tokens)
-	}
-	if c.LinkBaseURL == "" {
-		c.LinkBaseURL = DefaultLinkBaseURL
 	}
 	if c.LinkCodeTTL <= 0 {
 		c.LinkCodeTTL = DefaultLinkCodeTTL

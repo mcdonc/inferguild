@@ -6,7 +6,7 @@
 // member keys): three credential kinds, three files, no cross-use.
 // A member key never opens /v1 — the identify wiring refuses the
 // mk_ prefix outright — and a serving token never signs in,
-// approves a link, or reads the account page.
+// approves a link, or reads the tab.
 //
 // The mint discipline is memberkey's: an opaque random string
 // (st_ + 32 random bytes, hex), the file holds only the SHA-256

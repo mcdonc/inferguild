@@ -4,12 +4,13 @@ package main
 // end to end over real stores — the founder's self-executed
 // invitation, the form beside the rules, the key shown once, the
 // ledger's account-accepted row with the key's fingerprint, the
-// minted key opening the account page and approving the member's
-// own machine, and the founder's provenance read. The store guards
+// minted key opening the member API's tab and approving the
+// member's own machine, and the founder's provenance read. The store guards
 // themselves are pinned in internal/ledger and internal/memberkey;
 // the page renders and refusals in internal/foyer.
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -22,21 +23,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
-	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/servingtoken"
+	"github.com/mcdonc/inferguild/protocol"
 )
 
 // memberKeyShape is the minted key's shape in a rendered page.
 var memberKeyShape = regexp.MustCompile(`mk_[0-9a-f]{64}`)
 
 // signupHall boots the surfaces the way runServer wires them —
-// node, invitations, the public pages with the mint, the member
-// API, and the account page — over a fresh ledger and key store.
+// node, invitations, the public pages with the mint, and the
+// member API — over a fresh ledger and key store.
 // Returns the server, the stores, the ledger's path (the founder
 // CLI's read), and the founder's key.
 func signupHall(t *testing.T) (
@@ -64,14 +67,6 @@ func signupHall(t *testing.T) (
 	if err != nil {
 		t.Fatalf("servingtoken.CreateFile: %v", err)
 	}
-	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
-	if err := os.WriteFile(tokensPath, []byte("{}"), 0o600); err != nil {
-		t.Fatalf("seed tokens file: %v", err)
-	}
-	nodes, err := identity.OpenFile(tokensPath)
-	if err != nil {
-		t.Fatalf("identity.OpenFile: %v", err)
-	}
 	if err := led.EnsureMember("founder"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
@@ -80,7 +75,7 @@ func signupHall(t *testing.T) (
 		t.Fatalf("Issue(founder): %v", err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	h = hub.New(hub.Config{LinkBaseURL: "http://hall.example"})
+	h = hub.New(hub.Config{})
 	t.Cleanup(func() { h.Close() })
 	isurf := &inviteSurface{
 		keys: keys, led: led, base: "http://hall.example",
@@ -88,8 +83,7 @@ func signupHall(t *testing.T) (
 		founder: "founder", sender: nil, mailOff: "-smtp-addr",
 		log: log, floorDefault: -100,
 	}
-	msurf := memberWiringOf(keys, toks, led, h, "http://hall.example",
-		-100, log)
+	msurf := memberWiringOf(keys, toks, led, h, -100, isurf.badgesOf, log)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mountInvitationRoutes(mux, isurf)
@@ -99,7 +93,6 @@ func signupHall(t *testing.T) (
 		Signup:       signupOf(isurf),
 	}, "")
 	mountMemberRoutes(mux, msurf)
-	mountAccountSurface(mux, keys, nodes, led, h, -100, isurf)
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, led, keys, h, ledgerPath, keysPath, fkey
@@ -187,8 +180,8 @@ func selfInvite(
 
 // TestSignupJourney is the no-chat journey's Go-side pin (#120):
 // invite → signup page → key shown once → the ledger's accepted
-// row → the key opening the account page → the key approving the
-// member's own machine. Serving rides the signup-lane script.
+// row → the key opening the tab → the key approving the member's
+// own machine. Serving rides the signup-lane script.
 func TestSignupJourney(t *testing.T) {
 	srv, led, keys, h, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
@@ -224,10 +217,11 @@ func TestSignupJourney(t *testing.T) {
 		t.Fatalf("the key renders %d times; once is the contract", n)
 	}
 	// The minted key is one credential with the CLI-minted ones:
-	// it opens the account page and names its member.
-	_, acct := htmlDo(t, srv, cyKey, http.MethodGet, "/account", "")
+	// it opens the member API and names its member (#158: the tab,
+	// not a page).
+	_, acct := htmlDo(t, srv, cyKey, http.MethodGet, "/account/tab", "")
 	if !strings.Contains(acct, "cy") {
-		t.Errorf("the minted key does not open the account page: %s", acct)
+		t.Errorf("the minted key does not open the tab: %s", acct)
 	}
 	// The keys file holds it — the founder and the ledger read one
 	// credential space.
@@ -482,5 +476,52 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 	if grants[0].Invitee != "cy" || grants[0].KeyHash == "" {
 		t.Fatalf("accepted row = %+v; want cy with a fingerprint",
 			grants[0])
+	}
+}
+
+// openLink dials /node, sends link.request, and returns the code
+// link.pending carries plus a close that ends the linking session.
+// The connection stays open: the connection is the linking session,
+// and its code dies with it.
+func openLink(t *testing.T, h *hub.Hub, srv *httptest.Server) (string, func()) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	conn, _, err := websocket.Dial(ctx, srv.URL+"/node", nil)
+	if err != nil {
+		cancel()
+		t.Fatalf("dial /node: %v", err)
+	}
+	b, err := protocol.Marshal(&protocol.LinkRequest{
+		Envelope: protocol.Envelope{
+			V: protocol.Version, Type: protocol.TypeLinkRequest,
+			MID: "m_t", TS: time.Now().UTC(),
+		},
+	})
+	if err != nil {
+		cancel()
+		t.Fatalf("marshal link.request: %v", err)
+	}
+	if err := conn.Write(ctx, websocket.MessageText, b); err != nil {
+		cancel()
+		t.Fatalf("write link.request: %v", err)
+	}
+	typ, rb, err := conn.Read(ctx)
+	if err != nil {
+		cancel()
+		t.Fatalf("read link.pending: %v", err)
+	}
+	msg, err := protocol.Decode(rb)
+	if err != nil || typ != websocket.MessageText {
+		cancel()
+		t.Fatalf("link.pending did not decode: %v", err)
+	}
+	p, ok := msg.(*protocol.LinkPending)
+	if !ok {
+		cancel()
+		t.Fatalf("want link.pending, got %T", msg)
+	}
+	return p.Code, func() {
+		cancel()
+		conn.CloseNow()
 	}
 }

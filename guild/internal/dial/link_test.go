@@ -24,7 +24,7 @@ import (
 func linkConfig(
 	t *testing.T,
 	credsPath string,
-	onLink func(code, url string),
+	onLink func(code string),
 ) dial.Config {
 	t.Helper()
 	f, err := creds.Open(credsPath)
@@ -66,35 +66,33 @@ func startLinkHub(
 	return h, store, srv
 }
 
-// linkCapture records the codes and URLs the dialer displays.
+// linkCapture records the codes the dialer displays.
 type linkCapture struct {
 	mu    sync.Mutex
-	calls []linkDisplay
-	ch    chan linkDisplay
+	calls []string
+	ch    chan string
 }
-
-type linkDisplay struct{ code, url string }
 
 func newLinkCapture() *linkCapture {
-	return &linkCapture{ch: make(chan linkDisplay, 8)}
+	return &linkCapture{ch: make(chan string, 8)}
 }
 
-func (lc *linkCapture) onLink(code, url string) {
+func (lc *linkCapture) onLink(code string) {
 	lc.mu.Lock()
-	lc.calls = append(lc.calls, linkDisplay{code, url})
+	lc.calls = append(lc.calls, code)
 	lc.mu.Unlock()
-	lc.ch <- linkDisplay{code, url}
+	lc.ch <- code
 }
 
 // next waits for the next display call.
-func (lc *linkCapture) next(t *testing.T) linkDisplay {
+func (lc *linkCapture) next(t *testing.T) string {
 	t.Helper()
 	select {
 	case d := <-lc.ch:
 		return d
 	case <-time.After(2 * time.Second):
 		t.Fatal("no link display within 2s")
-		return linkDisplay{}
+		return ""
 	}
 }
 
@@ -127,14 +125,10 @@ func TestLinkFlowEndToEnd(t *testing.T) {
 	// The daemon links and displays the code; the member (here: the
 	// test, through the hub's approval seam) approves.
 	display := lc.next(t)
-	if !strings.Contains(display.url, "/link/"+display.code) {
-		t.Errorf(
-			"displayed url %q does not name the code %q",
-			display.url,
-			display.code,
-		)
+	if display == "" {
+		t.Fatal("displayed an empty code")
 	}
-	if err := h.ApproveLink(display.code, "alice"); err != nil {
+	if err := h.ApproveLink(display, "alice"); err != nil {
 		t.Fatalf("ApproveLink: %v", err)
 	}
 
@@ -225,7 +219,7 @@ func TestLinkRevokedTokenRelinks(t *testing.T) {
 
 	// First link: approve, register.
 	first := lc.next(t)
-	if err := hub1.ApproveLink(first.code, "alice"); err != nil {
+	if err := hub1.ApproveLink(first, "alice"); err != nil {
 		t.Fatalf("ApproveLink: %v", err)
 	}
 	poll(t, "node registered on the first hub", 2*time.Second, func() bool {
@@ -255,10 +249,10 @@ func TestLinkRevokedTokenRelinks(t *testing.T) {
 	hub1.Close()
 
 	second := lc.next(t)
-	if second.code == first.code {
+	if second == first {
 		t.Fatal("the relink re-used the first code")
 	}
-	if err := hub2.ApproveLink(second.code, "alice"); err != nil {
+	if err := hub2.ApproveLink(second, "alice"); err != nil {
 		t.Fatalf("ApproveLink (second): %v", err)
 	}
 	poll(t, "node re-registered on the second hub", 2*time.Second, func() bool {

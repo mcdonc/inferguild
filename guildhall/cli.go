@@ -3,10 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
-	"io"
 	"math"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,13 +18,13 @@ import (
 // openAuthStores opens the two client-credential stores when auth
 // is on (#53, #133) — an authed guildhall without either file is a
 // boot failure, not an open door. Two credential kinds, two files,
-// no cross-use: the member key is the account root (link approval,
-// the account page; browser sign-in is #129's), the serving token
-// is the OpenAI surface's credential. The files live beside the
-// tokens file by
-// the same rule. The dev loop (-auth=false) opens neither, and the
-// returned code is the boot failure's exit code, 0 on success — the
-// caller prints nothing; the open errors carry their own line.
+// no cross-use: the member key is the account root (the member
+// acts — links, address, tokens, the tab — through the member API,
+// #157), the serving token is the OpenAI surface's credential. The
+// files live beside the tokens file by the same rule. The dev loop
+// (-auth=false) opens neither, and the returned code is the boot
+// failure's exit code, 0 on success — the caller prints nothing;
+// the open errors carry their own line.
 func openAuthStores(cfg serverCfg) (*memberkey.File, *servingtoken.File, int) {
 	if !cfg.auth {
 		return nil, nil, 0
@@ -375,7 +372,8 @@ func runKeyRevoke(args []string) int {
 	}
 	// The key is positional and reads naturally first ("key revoke
 	// mk_…"), but Go's flag parsing stops at the first positional —
-	// pull it out before parsing, as runLink does.
+	// pull it out before parsing; a trailing one still works
+	// through fs.Arg.
 	rest := args
 	var key string
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
@@ -552,90 +550,5 @@ func runTokenRevoke(args []string) int {
 	fmt.Fprintf(os.Stderr, "guildhall: revoked one serving token from %s\n", path)
 	fmt.Println("revoked — the token stops answering at the next request; the " +
 		"member key and the account stand")
-	return 0
-}
-
-// runLink implements "guildhall link approve <code> --member <name>":
-// §2's approval step, operator-shaped in phase 0 (the member's
-// browser page arrives with sign-in). It posts to the running
-// guildhall's approve route — the server stays the only writer of
-// the tokens file, so an approval never races a mint.
-func runLink(args []string) int {
-	fs := flag.NewFlagSet("guildhall link approve", flag.ContinueOnError)
-	member := fs.String(
-		"member",
-		"",
-		"member name to bind the node to (required)",
-	)
-	addr := fs.String(
-		"addr",
-		"127.0.0.1:8080",
-		"the running guildhall's address",
-	)
-	scheme := fs.String(
-		"scheme",
-		"http",
-		"the guildhall's scheme (https when it serves TLS)",
-	)
-	fs.Usage = func() {
-		fmt.Fprintln(
-			os.Stderr,
-			"usage: guildhall link approve <code> --member <name> [--addr host:port]",
-		)
-		fs.PrintDefaults()
-	}
-	if len(args) == 0 || args[0] != "approve" {
-		fs.Usage()
-		return 2
-	}
-	// The code is positional and the CLI reads naturally with it
-	// first ("link approve ABCD-1234 --member alice"), but Go's
-	// flag parsing stops at the first positional — so pull a
-	// leading positional out before parsing; a trailing one still
-	// works through fs.Arg.
-	rest := args[1:]
-	var code string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		code, rest = rest[0], rest[1:]
-	}
-	if err := fs.Parse(rest); err != nil {
-		return 2
-	}
-	if code == "" && fs.NArg() == 1 {
-		code = fs.Arg(0)
-	}
-	if code == "" || *member == "" {
-		fs.Usage()
-		return 2
-	}
-
-	form := url.Values{"member": {*member}}
-	endpoint := fmt.Sprintf("%s://%s/link/%s/approve", *scheme, *addr, code)
-	// Bounded: a wedged guildhall fails the CLI in 10s, not never
-	// (review nit — the default client has no timeout).
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Post(
-		endpoint,
-		"application/x-www-form-urlencoded",
-		strings.NewReader(form.Encode()),
-	)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: approve %s: %v\n", code, err)
-		return 1
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	text := strings.TrimSpace(string(body))
-	if resp.StatusCode != http.StatusOK {
-		fmt.Fprintf(
-			os.Stderr,
-			"guildhall: approve %s: %s: %s\n",
-			code,
-			resp.Status,
-			text,
-		)
-		return 1
-	}
-	fmt.Println(text)
 	return 0
 }

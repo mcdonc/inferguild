@@ -24,6 +24,7 @@ import (
 
 	"log/slog"
 
+	"github.com/mcdonc/inferguild/internal/account"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/invite"
@@ -43,11 +44,15 @@ type memberSurface struct {
 	toks *servingtoken.File
 	led  *ledger.Store
 	hub  *hub.Hub
-	base string
 	log  *slog.Logger
 	// floorDefault is the assembly's floor for members without a
 	// floors row — the number the tab shows when no row stands.
 	floorDefault int64
+	// invitesOf is the invitation rulebook's word on what this
+	// member may do (#117) — the tab's eligibility badges. Nil
+	// leaves the section out of the tab: the ledgerless shapes
+	// that mint no invitations show none.
+	invitesOf func(string) account.Invites
 }
 
 // memberWiringOf builds the member surface: mounted when a key
@@ -59,17 +64,27 @@ func memberWiringOf(
 	toks *servingtoken.File,
 	led *ledger.Store,
 	h *hub.Hub,
-	base string,
 	floorDefault int64,
+	invitesOf func(string) account.Invites,
 	log *slog.Logger,
 ) *memberSurface {
 	if keys == nil {
 		return nil
 	}
 	return &memberSurface{
-		keys: keys, toks: toks, led: led, hub: h, base: base,
-		floorDefault: floorDefault, log: log,
+		keys: keys, toks: toks, led: led, hub: h,
+		floorDefault: floorDefault, invitesOf: invitesOf, log: log,
 	}
+}
+
+// invitesOfOf lifts the invitation surface's badges seam for the
+// member API's tab: nil surface (no ledger or no key store) means
+// the tab carries no invitation section.
+func invitesOfOf(isurf *inviteSurface) func(string) account.Invites {
+	if isurf == nil {
+		return nil
+	}
+	return isurf.badgesOf
 }
 
 // mountMemberRoutes registers the member API on the guildhall's
@@ -89,7 +104,7 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 }
 
 // auth is the member-key gate, byte-identical in shape to the
-// invitations surface's (#117) and the account page's (#53): one
+// invitations surface's (#117) and the account surfaces' (#53): one
 // Bearer header, one fixed 401, no oracle.
 func (s *memberSurface) auth(
 	next func(http.ResponseWriter, *http.Request, string),
@@ -608,17 +623,34 @@ type tabEvent struct {
 
 // tabReply is GET /account/tab's whole answer: the numbers, the
 // newest entries, the proposal records, and the member events —
-// the pull-record view (#157), the account page's facts in machine
-// shape.
+// the pull-record view (#157), the account's facts in machine
+// shape. Invitations carries the rulebook's badges (#117) when the
+// invitation surface is mounted (#158: the page that rendered them
+// is gone; the tab is the member's read).
 type tabReply struct {
-	Member    string        `json:"member"`
-	Balance   int64         `json:"balance"`
-	Floor     int64         `json:"floor"`
-	Earnings  int64         `json:"earnings"`
-	Address   string        `json:"address,omitempty"`
-	Entries   []tabEntry    `json:"entries"`
-	Proposals []tabProposal `json:"proposals"`
-	Events    []tabEvent    `json:"events"`
+	Member      string           `json:"member"`
+	Balance     int64            `json:"balance"`
+	Floor       int64            `json:"floor"`
+	Earnings    int64            `json:"earnings"`
+	Address     string           `json:"address,omitempty"`
+	Invitations *account.Invites `json:"invitations,omitempty"`
+	Entries     []tabEntry       `json:"entries"`
+	Proposals   []tabProposal    `json:"proposals"`
+	Events      []tabEvent       `json:"events"`
+}
+
+// badgesFor lifts the invitation rulebook's word into the tab's
+// optional section: nil seam (no invitation surface) or an empty
+// verdict both leave the section out — an absent rulebook reads as
+// absent, not as three noes.
+func (s *memberSurface) badgesFor(member string) *account.Invites {
+	if s.invitesOf == nil {
+		return nil
+	}
+	if b := s.invitesOf(member); b != (account.Invites{}) {
+		return &b
+	}
+	return nil
 }
 
 // tabHandler serves GET /account/tab — the member's records in one
@@ -704,12 +736,14 @@ func (s *memberSurface) tabHandler(
 	for _, e := range events {
 		evs = append(evs, tabEvent{TS: e.TS, Kind: e.Kind, Detail: e.Detail})
 	}
+	badges := s.badgesFor(member)
 	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(tabReply{
 		Member: member, Balance: bal, Floor: floor, Earnings: earn,
-		Address: addr,
-		Entries: entries, Proposals: proposals, Events: evs,
+		Address:     addr,
+		Invitations: badges,
+		Entries:     entries, Proposals: proposals, Events: evs,
 	})
 }

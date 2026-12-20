@@ -2,8 +2,8 @@
 // proposal flow. The daemon drafts its entry and the hub hands the
 // frame here (OnProposal); the queue holds the draft in the
 // ledger; the founder blesses it over the operator CLI — the
-// "guildhall link approve" posture, an HTTP client of the running
-// hall. Approval merges the draft into the founder's catalog file
+// "guildhall catalog approve" posture, an HTTP client of the
+// running hall. Approval merges the draft into the founder's catalog file
 // (version bumped), and the existing catalog watch re-signs and
 // republishes catalog.update — no founder-machine step, and the
 // draft carries none of the signature's authority until a human

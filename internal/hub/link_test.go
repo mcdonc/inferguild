@@ -3,8 +3,6 @@ package hub_test
 import (
 	"errors"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -40,7 +38,7 @@ func testLinkPoll() *protocol.LinkPoll {
 var linkCodeShape = regexp.MustCompile(`^[A-Z]{4}-[0-9]{4}$`)
 
 // TestLinkFlowGrantsAndRegisters pins the §2 happy path end to end
-// through a real connection: request → pending (code + URL) → poll
+// through a real connection: request → pending (code) → poll
 // answered pending → approval → poll answered granted (identity in
 // the store, bound to the member) → connection closed → hello with
 // the granted identity registers the node.
@@ -48,7 +46,6 @@ func TestLinkFlowGrantsAndRegisters(t *testing.T) {
 	store := identity.NewMap(nil)
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.Store = store
-		cfg.LinkBaseURL = "http://guildhall.example"
 	})
 
 	c := dialNode(t, srv, true)
@@ -62,12 +59,9 @@ func TestLinkFlowGrantsAndRegisters(t *testing.T) {
 	if !linkCodeShape.MatchString(p.Code) {
 		t.Errorf("code %q is not the ABCD-1234 shape", p.Code)
 	}
-	if !strings.Contains(p.URL, "/link/"+p.Code) {
-		t.Errorf("url %q does not name the code", p.URL)
-	}
 
 	// Nothing approved yet: the poll's answer is pending again, with
-	// the same code (the member still holds the same URL).
+	// the same code (the member still holds the same action item).
 	c.send(t, testLinkPoll())
 	pending = c.recvFrame(t, 2*time.Second)
 	if p2, ok := pending.(*protocol.LinkPending); !ok || p2.Code != p.Code {
@@ -165,42 +159,14 @@ func TestLinkApproveIdempotentBeforeGrant(t *testing.T) {
 	c.recvFrame(t, 2*time.Second) // link.granted — the approval landed
 }
 
-// TestLinkCheck pins the read-only standing check the confirm page
-// renders from (#115): nil on a live code, ErrUnknownLink for one
-// that never existed or was spent, ErrLinkExpired for one past its
-// TTL. ValidLinkCode's shape gate is pinned beside it: a forged
-// path code fails the syntax check without a hub lookup.
-func TestLinkCheck(t *testing.T) {
-	h, srv := startTestHub(t, func(cfg *hub.Config) {
-		cfg.LinkCodeTTL = 50 * time.Millisecond
-	})
-
-	// Never minted.
-	if err := h.LinkCheck("NOPE-0000"); !errors.Is(
-		err, hub.ErrUnknownLink,
-	) {
-		t.Fatalf("never-minted code: %v; want ErrUnknownLink", err)
-	}
-
-	// A forged path code fails the shape gate without a lookup.
+// TestValidLinkCode pins the shape gate the member API's routes
+// run before the store sees a path code (#158: the confirm page is
+// gone; the gate stays): a forged or mistyped code fails the
+// syntax check without a hub lookup.
+func TestValidLinkCode(t *testing.T) {
 	if hub.ValidLinkCode("a/b") || hub.ValidLinkCode("") ||
 		hub.ValidLinkCode("ABCD-123") {
 		t.Fatal("ValidLinkCode passed a code no mint would shape")
-	}
-
-	// Live.
-	c := dialNode(t, srv, true)
-	c.send(t, testLinkRequest())
-	p := c.recvFrame(t, 2*time.Second).(*protocol.LinkPending)
-	if err := h.LinkCheck(p.Code); err != nil {
-		t.Fatalf("live code: %v; want nil", err)
-	}
-
-	// Expired: the same code now answers ErrLinkExpired, the page's
-	// 410, without approving or re-minting anything.
-	time.Sleep(90 * time.Millisecond)
-	if err := h.LinkCheck(p.Code); !errors.Is(err, hub.ErrLinkExpired) {
-		t.Fatalf("expired code: %v; want ErrLinkExpired", err)
 	}
 }
 
@@ -310,100 +276,62 @@ func TestLinkPollFromAuthenticatedSessionIgnored(t *testing.T) {
 	c.recvNothing(t, 100*time.Millisecond)
 }
 
-// TestLinkApproveHandler pins the HTTP surface — the route the
-// "guildhall link approve" CLI posts to: POST with a member
-// approves; bad input, unknown, and expired codes answer with their
-// statuses; the wrong method is refused.
-func TestLinkApproveHandler(t *testing.T) {
-	h, srv := startTestHub(t, func(cfg *hub.Config) {
-		cfg.LinkCodeTTL = 10 * time.Millisecond
-	})
-	approve := httptest.NewServer(http.StripPrefix("", muxForApprove(h)))
-	t.Cleanup(approve.Close)
-	approveURL := func(code string) string {
-		return approve.URL + "/link/" + code + "/approve"
-	}
-	_ = srv
-
-	// Unknown code.
-	resp, err := http.PostForm(
-		approveURL("NOPE-0000"),
-		map[string][]string{"member": {"alice"}},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("unknown code: status %d, want 404", resp.StatusCode)
-	}
-
-	// Open a link.
-	c := dialNode(t, srv, true)
-	c.send(t, testLinkRequest())
-	p := c.recvFrame(t, 2*time.Second).(*protocol.LinkPending)
-
-	// Missing member.
-	resp, err = http.PostForm(approveURL(p.Code), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("missing member: status %d, want 400", resp.StatusCode)
-	}
-
-	// Wrong method.
-	resp, err = http.Get(approveURL(p.Code))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Fatalf("GET: status %d, want 405", resp.StatusCode)
-	}
-
-	// Approve through the route the CLI posts to.
-	resp, err = http.PostForm(
-		approveURL(p.Code),
-		map[string][]string{"member": {"alice"}},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("approve: status %d, want 200", resp.StatusCode)
-	}
-
-	// Approving through the route lands: the poll grants.
-	c.send(t, testLinkPoll())
-	if _, ok := c.recvFrame(t, 2*time.Second).(*protocol.LinkGranted); !ok {
-		t.Fatal("approval through the HTTP route did not grant")
-	}
-
-	// Expired code (a second link, then time past the TTL).
-	c2 := dialNode(t, srv, true)
-	c2.send(t, testLinkRequest())
-	p2 := c2.recvFrame(t, 2*time.Second).(*protocol.LinkPending)
-	time.Sleep(30 * time.Millisecond)
-	resp, err = http.PostForm(
-		approveURL(p2.Code),
-		map[string][]string{"member": {"alice"}},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusGone {
-		t.Fatalf("expired code: status %d, want 410", resp.StatusCode)
+// TestApproveLinkUnknownPins pins the idempotence-free refusal
+// shape: approving a code that never existed answers ErrUnknownLink
+// — a spent code is indistinguishable from one that never was.
+func TestApproveLinkUnknown(t *testing.T) {
+	h, _ := startTestHub(t, nil)
+	if err := h.ApproveLink("NOPE-0000", "alice"); !errors.Is(
+		err, hub.ErrUnknownLink,
+	) {
+		t.Fatalf("never-minted code: %v; want ErrUnknownLink", err)
 	}
 }
 
-// muxForApprove mounts the approve route the way guildhall main
-// does, so the handler test exercises the real path shape.
-func muxForApprove(h *hub.Hub) http.Handler {
-	mux := http.NewServeMux()
-	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
-	return mux
+// TestLinkPendingDeprecatedURL pins the N−1 shim (#158): a hall
+// configured with URLBase mints the deprecated url field beside the
+// code — daemons from before the retraction demand the field — and
+// a hall without one mints the code alone. Either way the code is
+// the payload the member approves.
+func TestLinkPendingDeprecatedURL(t *testing.T) {
+	_, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.URLBase = "https://hall.example/guildhall/"
+	})
+
+	c := dialNode(t, srv, true)
+	c.send(t, testLinkRequest())
+	p := c.recvFrame(t, 2*time.Second).(*protocol.LinkPending)
+	want := "https://hall.example/guildhall/link/" + p.Code
+	if p.DeprecatedURL != want {
+		t.Fatalf("deprecated url = %q, want %q (the base trims its slash)",
+			p.DeprecatedURL, want)
+	}
+
+	// No base: the field stays empty.
+	_, srv2 := startTestHub(t, nil)
+	c2 := dialNode(t, srv2, true)
+	c2.send(t, testLinkRequest())
+	p2 := c2.recvFrame(t, 2*time.Second).(*protocol.LinkPending)
+	if p2.DeprecatedURL != "" {
+		t.Fatalf("deprecated url = %q, want empty without a URLBase",
+			p2.DeprecatedURL)
+	}
+
+	// And the empty field stays off the wire: the struct tag is
+	// omitempty, so a code-only mint marshals no "url" at all —
+	// the old decoders that demand the field are the only readers
+	// that ever see one.
+	b, err := protocol.Marshal(&protocol.LinkPending{
+		Envelope: protocol.Envelope{
+			V: protocol.Version, Type: protocol.TypeLinkPending,
+			MID: "m_u", TS: time.Now().UTC(),
+		},
+		Code: "ABCD-1234",
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(b), `"url"`) {
+		t.Fatalf("an empty url minted onto the wire: %s", b)
+	}
 }

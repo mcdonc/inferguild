@@ -167,8 +167,11 @@ func inviteHallLog(
 		t.Fatalf("identity.OpenFile: %v", err)
 	}
 	mountAccountSurface(
-		mux, keys, nodes, led, hub.New(hub.Config{}), -100, isurf,
+		mux, nodes, led, hub.New(hub.Config{}), -100,
 	)
+	msurf := memberWiringOf(keys, nil, led,
+		hub.New(hub.Config{}), -100, isurf.badgesOf, log)
+	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, led, keyBy
@@ -418,29 +421,30 @@ func TestInvitationRefusals(t *testing.T) {
 	}
 }
 
-// TestInviteBadges pins the account page's eligibility section: the
-// two server-computed answers with a no's reason, and no section at
-// all when the hall mints no invitations (no invite surface wired).
+// TestInviteBadges pins the tab's eligibility section (#117's
+// badges, carried by the member API since #158 retracted the page
+// that rendered them): the two server-computed answers with a no's
+// reason, and no section at all when the rulebook refuses the
+// member nothing the tab would still name.
 func TestInviteBadges(t *testing.T) {
 	srv, _, keys := inviteHall(
 		t, generous(), "founder", nil, "founder", "ada",
 	)
-	sc, page := inviteDo(t, srv, keys["ada"], http.MethodGet,
-		"/account", "")
+	sc, tab := inviteDo(t, srv, keys["ada"], http.MethodGet,
+		"/account/tab", "")
 	if sc != http.StatusOK ||
-		!strings.Contains(page, "<h2>invitations</h2>") ||
-		!strings.Contains(page, "<dt>can invite</dt><dd>yes</dd>") ||
-		!strings.Contains(page, "<dt>can cosign</dt><dd>yes</dd>") {
-		t.Fatalf("badges: %d %s", sc, page)
+		!strings.Contains(tab, `"can_invite": true`) ||
+		!strings.Contains(tab, `"can_cosign": true`) {
+		t.Fatalf("badges: %d %s", sc, tab)
 	}
 
 	srv2, _, keys2 := inviteHall(t, strict(), "founder", nil, "ada")
-	sc, page = inviteDo(t, srv2, keys2["ada"], http.MethodGet,
-		"/account", "")
+	sc, tab = inviteDo(t, srv2, keys2["ada"], http.MethodGet,
+		"/account/tab", "")
 	if sc != http.StatusOK ||
-		!strings.Contains(page, "can invite</dt><dd>no") ||
-		!strings.Contains(page, "tenure") {
-		t.Fatalf("refusal badge: %d %s", sc, page)
+		!strings.Contains(tab, `"can_invite": false`) ||
+		!strings.Contains(tab, "tenure") {
+		t.Fatalf("refusal badge: %d %s", sc, tab)
 	}
 }
 

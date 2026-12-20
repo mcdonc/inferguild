@@ -1,10 +1,11 @@
 // Package foyer is the guildhall's public front (issue #115): the
-// two member-facing pages behind the link base, served without auth
-// from state the process already holds. JOINING.md promises both —
-// "you click it, you press yes, that's my machine" and the one-page
-// house rules — and before #115 neither page existed: the site root
-// and link.pending's URL were both 404s, so the member journey's
-// click-flow died at the first click.
+// pages served without auth from state the process already holds.
+// JOINING.md promises the one-page house rules, and before #115 the
+// site root was a 404, so the member journey's first click died
+// there. The link-confirm half of the original front (#116) is
+// retired (#158): the journey is typed, not clicked — a member
+// approves a machine from the CLI, under their key, and no member
+// surface keeps a browser form.
 //
 //   - GET /{$} is the front door: what the guild is, the house
 //     rules, the pointers (join → the guild installer
@@ -12,11 +13,6 @@
 //     served model ids with the live pulse). Exact root only — wrong
 //     API paths keep their own answers, and the mux's 404 for
 //     everything else stays.
-//   - GET /link/{code} is the confirm page for link.pending's URL:
-//     the code is the capability, the same trust shape the POST has.
-//     A live code renders the confirm form; an expired or spent one
-//     renders the honest refusal at the status the approve route
-//     would have answered.
 //   - GET /signup/{code} and POST /signup/{code} are the signup
 //     page (#120): the attestation and the house rules beside the
 //     form, and the mint that answers it — the member key, shown
@@ -24,11 +20,6 @@
 //     itself is the guildhall's Signup seam.
 //   - GET /invite/{code} is the attestation read (#117): the page
 //     for a browser, the JSON `guild join` reads for everyone else.
-//   - POST /link/{code}/approve is mounted through ApproveHandler,
-//     which wraps the hub's route: a browser form POST (Accept
-//     prefers text/html) gets the HTML outcome page; every other
-//     client gets the hub's plain-text handler untouched, so the
-//     CLI's answer is byte-identical to before.
 //
 // Pages are server-rendered HTML through internal/web's shared
 // layout (issue #142): html/template files compiled into the
@@ -36,16 +27,13 @@
 // JavaScript, one embedded stylesheet at /style.css. Deployment
 // shapes: the pages mount at the host root and, when the
 // link base carries a reverse-proxy path prefix, under that prefix
-// too — the guildhall derives the prefix from the same base
-// link.pending carries, so the URL the daemon prints is the URL
-// that renders.
+// too — the guildhall derives the prefix from the same base, so a
+// prefix-keeping proxy needs no rewrite rules.
 package foyer
 
 import (
 	"embed"
-	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
@@ -58,17 +46,14 @@ import (
 //go:embed pages
 var pageFiles embed.FS
 
-// The five pages, parsed once at boot. Each clones web's layout and
+// The four pages, parsed once at boot. Each clones web's layout and
 // defines only its title and content; a template that cannot parse
 // panics here, at startup, where a broken page belongs.
 var (
-	frontPage   = web.MustPage(pageFiles, "pages/front.html")
-	linkPage    = web.MustPage(pageFiles, "pages/link.html")
-	grantedPage = web.MustPage(pageFiles, "pages/granted.html")
-	refusedPage = web.MustPage(pageFiles, "pages/refused.html")
-	invitePage  = web.MustPage(pageFiles, "pages/invite.html")
-	signupPage  = web.MustPage(pageFiles, "pages/signup.html")
-	joinedPage  = web.MustPage(pageFiles, "pages/joined.html")
+	frontPage  = web.MustPage(pageFiles, "pages/front.html")
+	invitePage = web.MustPage(pageFiles, "pages/invite.html")
+	signupPage = web.MustPage(pageFiles, "pages/signup.html")
+	joinedPage = web.MustPage(pageFiles, "pages/joined.html")
 )
 
 // The layout reads Base off every page's data: the mount prefix
@@ -83,10 +68,9 @@ var (
 // release.SafeOrigin, the guard InstallerHandler applies to the
 // script itself); Installer says whether the release channel is
 // actually mounted, so the pointers never name a route this
-// guildhall does not serve. The account page has no pointer: a
-// Bearer gate is a machine shape, so until sign-in gives a browser
-// a way in (#129), the front door keeps the account pointer to
-// itself.
+// guildhall does not serve. Member surfaces carry no pointer: a
+// member acts from the CLI under their key (#158), so the front
+// door points at the installer only.
 type Surface struct {
 	Hub       *hub.Hub
 	Catalog   *catalog.Service
@@ -149,9 +133,8 @@ func (s *Surface) FrontHandler() http.Handler {
 // served — the template answers with the honest sentence). The
 // house rules section is the one-page promise JOINING step 2
 // makes, and its invitation line is the norm the mechanism (#117)
-// enforces. The account page is not among the pointers: until
-// sign-in (#129) gives a browser a way past the Bearer gate, the
-// pointer would promise a visit the page cannot honor.
+// enforces. No member surface is among the pointers: a member acts
+// from the CLI under their key (#158).
 type frontData struct {
 	Base       string
 	Name       string
@@ -161,91 +144,9 @@ type frontData struct {
 	Pulse      []ModelPulse
 }
 
-// LinkPageHandler serves GET /link/{code} — the click surface for
-// link.pending's URL. The code is the whole credential: LinkCheck's
-// word decides between the confirm form (a live code) and the
-// honest refusal (expired, unknown, or already spent) at the same
-// statuses the approve route answers.
-func (s *Surface) LinkPageHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if !onlyGet(w, req) {
-			return
-		}
-		code := req.PathValue("code")
-		if !hub.ValidLinkCode(code) {
-			// A code outside the minted shape was never minted. The
-			// gate also keeps forged path bytes out of the form the
-			// page would otherwise build around them.
-			s.serveRefusal(w, req, http.StatusNotFound, unknownText)
-			return
-		}
-		switch err := s.Hub.LinkCheck(code); {
-		case err == nil:
-			linkPage.Execute(w, http.StatusOK, linkData{
-				Base:   s.Prefix,
-				Name:   s.Name,
-				Code:   code,
-				Action: s.approveAction(code),
-			})
-		case errors.Is(err, hub.ErrLinkExpired):
-			s.serveRefusal(w, req, http.StatusGone, expiredText)
-		default:
-			s.serveRefusal(w, req, http.StatusNotFound, unknownText)
-		}
-	})
-}
-
-// ApproveHandler mounts POST /link/{code}/approve with the HTML
-// outcome half the click-flow needs. The hub's own handler stays
-// the answer for every non-browser client (the CLI posts without an
-// Accept header and reads its plain-text reply); a browser form
-// POST gets the page: granted, or the honest refusal.
-func (s *Surface) ApproveHandler() http.Handler {
-	plain := s.Hub.LinkApproveHandler()
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if !wantsHTML(req) {
-			plain.ServeHTTP(w, req)
-			return
-		}
-		code := req.PathValue("code")
-		if !hub.ValidLinkCode(code) {
-			s.serveRefusal(w, req, http.StatusNotFound, unknownText)
-			return
-		}
-		member := req.PostFormValue("member")
-		if member == "" {
-			linkPage.Execute(w, http.StatusBadRequest, linkData{
-				Base:   s.Prefix,
-				Name:   s.Name,
-				Code:   code,
-				Action: s.approveAction(code),
-				Note: "type your member name — the approval binds the " +
-					"machine to it",
-			})
-			return
-		}
-		switch err := s.Hub.ApproveLink(code, member); {
-		case err == nil:
-			grantedPage.Execute(w, http.StatusOK, grantedData{
-				Base:   s.Prefix,
-				Name:   s.Name,
-				Member: member,
-			})
-		case errors.Is(err, hub.ErrLinkExpired):
-			s.serveRefusal(w, req, http.StatusGone, expiredText)
-		case errors.Is(err, hub.ErrUnknownLink):
-			s.serveRefusal(w, req, http.StatusNotFound, unknownText)
-		default:
-			http.Error(w, err.Error(),
-				http.StatusInternalServerError)
-		}
-	})
-}
-
 // wantsHTML says whether the client asked for a page: browsers send
-// an Accept header preferring text/html on form POSTs; the CLI and
-// every script client send none (or */*), and keep the plain-text
-// answer the route has always given.
+// an Accept header preferring text/html; the CLI and every script
+// client send none (or */*), and get the JSON or plain-text answer.
 func wantsHTML(req *http.Request) bool {
 	return strings.Contains(req.Header.Get("Accept"), "text/html")
 }
@@ -315,17 +216,6 @@ func hot(
 	return nodesHot, queue
 }
 
-// approveAction builds the confirm form's POST target: the mount
-// prefix the surface was stamped with, then the approve route. The
-// prefix comes from the guildhall's own derivation (mount prefix
-// == page prefix), not from the request path — a link base whose
-// path itself contains "/link/" must not confuse the two. ValidLinkCode
-// gates the code before every caller, so it carries no slash and
-// needs no escaping beyond the path-escape for safety.
-func (s *Surface) approveAction(code string) string {
-	return s.Prefix + "/link/" + url.PathEscape(code) + "/approve"
-}
-
 // stampedOrigin is the origin the one-liner may carry: the link
 // base when it is a web URL that passes the same guard
 // InstallerHandler applies to guild.sh, else a placeholder —
@@ -338,50 +228,4 @@ func (s *Surface) stampedOrigin() string {
 		return s.Origin
 	}
 	return "<your-guildhall-url>"
-}
-
-// The refusal texts. They say what happened and what works: the
-// daemon re-mints an expired code on its next poll and prints the
-// fresh link, and a spent or unknown code is gone for good.
-const (
-	expiredText = "this link code expired — the daemon mints a " +
-		"fresh one at its next poll; the new link is in the " +
-		"installer's output"
-	unknownText = "this link code is unknown or was already used — " +
-		"a code grants exactly once; ask the daemon for a fresh link"
-)
-
-// The pages' render data. Every struct carries Base (the layout's
-// stylesheet href) and Name (the guild's name, in the title).
-type (
-	// linkData is the confirm form: which machine asked, the member
-	// name the approval binds, the one button. Note (when not
-	// empty) is the re-render's complaint — the empty-member answer.
-	linkData struct {
-		Base, Name, Code, Action, Note string
-	}
-	// grantedData is the outcome page: the machine is on the guild,
-	// bound to the member who pressed yes.
-	grantedData struct {
-		Base, Name, Member string
-	}
-	// refusedData is the honest-refusal page: what happened and
-	// what works.
-	refusedData struct {
-		Base, Name, Why string
-	}
-)
-
-// serveRefusal writes the honest-refusal page at the given status.
-func (s *Surface) serveRefusal(
-	w http.ResponseWriter,
-	req *http.Request,
-	status int,
-	why string,
-) {
-	refusedPage.Execute(w, status, refusedData{
-		Base: s.Prefix,
-		Name: s.Name,
-		Why:  why,
-	})
 }

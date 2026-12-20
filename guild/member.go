@@ -25,10 +25,12 @@ func usageLink() {
 			"       guild link deny <code> [-hall URL]")
 }
 
-// runLink implements `guild link list|approve|deny` — the confirm
-// page's job (#116), moved onto the member's own machine: list the
-// machines asking to be linked, pull one into your account, or
-// refuse it (the machine's dial loop starts over).
+// runLink implements `guild link list|approve|deny` (#157): the
+// member's link acts on their own machine — list the machines
+// asking to be linked, pull one into your account, or refuse it
+// (the machine's dial loop starts over). #158 made this the only
+// approval surface: the confirm page and its capability route are
+// retired.
 func runLink(args []string) int {
 	if len(args) == 0 {
 		usageLink()
@@ -50,7 +52,6 @@ func runLink(args []string) int {
 // linkReq is one row of GET /links' answer.
 type linkReq struct {
 	Code    string `json:"code"`
-	URL     string `json:"url"`
 	Expires string `json:"expires"`
 }
 
@@ -92,7 +93,7 @@ func runLinkList(args []string) int {
 		return 0
 	}
 	for _, r := range reqs {
-		fmt.Printf("%s  %s  (until %s)\n", r.Code, r.URL, r.Expires)
+		fmt.Printf("%s  (until %s)\n", r.Code, r.Expires)
 	}
 	return 0
 }

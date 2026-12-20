@@ -550,15 +550,14 @@ object storage streamed into prompts (phase-2 optional, execution-free).
 
 Every member-facing act follows one charter (#130): **every credential
 maps to a scope, and scope is decided at the endpoint, not in the
-caller.** The tier's browser half is retracted (#158): the pages come
-out, and the `guild` command (#157) is how a member acts. The digging
-list is open, so the retired pages are still in the tree until #158
-lands. This charter governs every surface that replaces them. The
-static front page stays the only public lens (#115, #158), and it
-shows the honest pulse and nothing more. Until #158 lands, the
-invitation keeps one public door of its own (#120): the signup page
-redeems the code in a browser, beside the rules. The scope table
-names that redemption the one capability mail carries.
+caller.** The tier's browser half is retracted (#158): the pages are
+out of the tree, and the `guild` command (#157) is how a member acts.
+This charter governs every surface that remains. The static front
+page stays the only public lens (#115, #158), and it shows the honest
+pulse and nothing more. The invitation keeps one public door of its
+own (#120): the signup page redeems the code in a browser, beside
+the rules. The scope table names that redemption the one capability
+mail carries.
 
 The scope table:
 

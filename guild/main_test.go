@@ -630,3 +630,24 @@ func TestVerifierConfigWiring(t *testing.T) {
 		t.Fatal("a missing weights file verified on a map-shaped attach store")
 	}
 }
+
+// TestMemberHallBase pins the derivation behind showLink's printed
+// command: the daemon dials the /node websocket endpoint, and the
+// member CLI dials the hall's plain-HTTPS base — the scheme swaps,
+// the path drops. Anything the derivation cannot read comes back
+// whole.
+func TestMemberHallBase(t *testing.T) {
+	for dial, want := range map[string]string{
+		"ws://127.0.0.1:8080/node":          "http://127.0.0.1:8080",
+		"wss://hall.example/node":           "https://hall.example",
+		"ws://127.0.0.1:8080/node/":         "http://127.0.0.1:8080",
+		"wss://hall.example/guildhall/node": "https://hall.example",
+		"https://hall.example":              "https://hall.example",
+		"http://127.0.0.1:8080/node":        "http://127.0.0.1:8080",
+		"not a url":                         "not a url",
+	} {
+		if got := memberHallBase(dial); got != want {
+			t.Errorf("memberHallBase(%q) = %q, want %q", dial, got, want)
+		}
+	}
+}

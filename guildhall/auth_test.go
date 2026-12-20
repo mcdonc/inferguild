@@ -335,7 +335,7 @@ func TestAuthedBootNeedsKeysFile(t *testing.T) {
 // with no serving-tokens file is a boot failure too — /v1 is the
 // guild's service, and a typo'd -api-tokens path must not boot into
 // a guildhall that serves it to nobody. The keys file alone (the
-// account page's credential) is not enough.
+// member API's root credential) is not enough.
 func TestAuthedBootNeedsTokensFile(t *testing.T) {
 	dir := t.TempDir()
 	tokensPath := filepath.Join(dir, "tokens.json")
@@ -398,7 +398,6 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
-	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
 	mux.Handle("/v1/chat/completions", r.Handler())
 	mux.Handle("/v1/models", r.ModelsHandler())
 	srv := httptest.NewServer(mux)
@@ -470,8 +469,9 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 }
 
 // TestLinkBaseURLFollowsTLS pins the scheme: a TLS listener
-// advertises https link URLs — link.pending's code link must be
-// one a browser can open against the running server.
+// derives https bases — the stamped installer one-liner and the
+// deprecated link.pending url must name a scheme a visitor can
+// reach.
 func TestLinkBaseURLFollowsTLS(t *testing.T) {
 	if got := linkBaseURL(":8080", "", false); got != "http://127.0.0.1:8080" {
 		t.Fatalf("plain listener: %q", got)

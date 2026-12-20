@@ -361,7 +361,9 @@ func runDaemon(args []string) int {
 		Log:    log,
 	}
 	if linking {
-		cfg.OnLinkPending = showLink
+		cfg.OnLinkPending = func(code string) {
+			showLink(code, memberHallBase(opts.guildhallURL))
+		}
 	}
 	d := dial.New(cfg)
 	// The proposal lane (#119, §11): the member's machine drafts the
@@ -942,14 +944,44 @@ func loadToken(path, nodeID string) (string, error) {
 	return token, nil
 }
 
-// showLink is the member-facing half of the §2 flow: the URL a
-// member approves this node at, printed while the daemon polls.
-// Codes and URLs are human-facing, not secrets.
-func showLink(code, url string) {
+// memberHallBase derives the member CLI's -hall base from the
+// daemon's dial URL: the scheme swaps to http/https and the path
+// drops whole — the node endpoint may carry a reverse-proxy prefix
+// (`wss://host/guildhall/node`), and the member API mounts at the
+// host root. A string with no scheme comes back whole; the CLI's
+// own refusal is the honest answer to a flag that was never a base.
+func memberHallBase(dialURL string) string {
+	scheme, rest, ok := strings.Cut(dialURL, "://")
+	if !ok {
+		return dialURL
+	}
+	host := rest
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		host = rest[:i]
+	}
+	switch scheme {
+	case "ws":
+		scheme = "http"
+	case "wss":
+		scheme = "https"
+	}
+	return scheme + "://" + host
+}
+
+// showLink is the member-facing half of the §2 flow: the code a
+// member approves from the CLI, under their key (#158 — no browser
+// opens anywhere in this flow). Printed while the daemon polls, so
+// an installer or a human can read the claim id from the log, with
+// the hall base the member CLI dials. Codes are human-facing, not
+// secrets.
+func showLink(code, hall string) {
 	fmt.Fprintf(
 		os.Stderr,
-		"guild: link this node — a member approves at %s (code %s); waiting\n",
-		url,
+		"guild: this machine asks to join — approve code %s from a "+
+			"machine holding your member key (`guild link approve %s -hall %s`, "+
+			"`guild link list` shows every machine asking); waiting\n",
 		code,
+		code,
+		hall,
 	)
 }

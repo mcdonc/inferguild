@@ -43,8 +43,8 @@ type Store interface {
 }
 
 // Binding names one stored node and the member it belongs to
-// (empty when unbound). The List read's shape — the account page
-// filters it by member; no credential material is carried.
+// (empty when unbound). The List read's shape — the account
+// surfaces filter it by member; no credential material is carried.
 type Binding struct {
 	NodeID string
 	Member string
@@ -255,7 +255,7 @@ func (s *File) Revoke(nodeID string) error {
 }
 
 // List implements Store. A file that stopped parsing lists nobody:
-// the account page renders an empty node table rather than a
+// the account surfaces read an empty node list rather than a
 // partial one, and the auth failures in the log name the broken
 // file (the Lookup rule, kept here).
 func (s *File) List() ([]Binding, error) {

@@ -69,7 +69,7 @@ whom. No money changes hands.
   clients ── HTTPS, OpenAI-compatible ──┐
                                        ▼
 ┌────────── GUILDHALL (one trusted member, a $5 VPS) ─────────┐
-│  sign-in · model catalog · routing · the ledger             │
+│  member API · model catalog · routing · the ledger          │
 └──────▲──────────────────────────────────────▲───────────────┘
        │ outbound WebSocket (no ports, no VPN) │
   ┌────┴─────┐                          ┌─────┴────┐
@@ -82,7 +82,7 @@ whom. No money changes hands.
 | ------------- | ------------------------------------------------------- |
 | guild         | the member-side command: the member verbs and the serving daemon, one binary |
 | daemon        | the serving mode: `guild serve` runs it on a member's machine |
-| guildhall     | the club's small server — sign-in, routing, the ledger, the release channel |
+| guildhall     | the club's small server — the member API, routing, the ledger, the release channel |
 | groats        | the ledger's units — spend into debt, earn back         |
 | floor         | how negative your balance may go, set by the assembly   |
 | common box    | the club's account — surplus sweeps in, members at their floor draw out |

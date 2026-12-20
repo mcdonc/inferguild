@@ -43,14 +43,13 @@ func foyerSurfaceOf(
 	}
 }
 
-// mountFoyerSurface registers #115's public routes on the guildhall's
-// mux: the front door at GET /{$} (exact root only — wrong API paths
-// keep their own answers), the link-confirm page at GET
-// /link/{code}, and the approve POST wrapped so a browser gets the
-// HTML outcome while every other client keeps the hub's plain-text
-// answer. When the link base carries a reverse-proxy path prefix,
-// the same three routes mount under it too: the URL link.pending
-// prints is then the URL that renders, through the proxy unchanged.
+// mountFoyerSurface registers #115's public routes on the
+// guildhall's mux: the front door at GET /{$} (exact root only —
+// wrong API paths keep their own answers). The link-confirm page
+// and its approve POST are retracted (#158): the journey is typed,
+// not clicked. When the link base carries a reverse-proxy path
+// prefix, the same routes mount under it too, so a prefix-keeping
+// proxy needs no rewrite rules.
 func mountFoyerSurface(
 	mux *http.ServeMux,
 	f *foyer.Surface,
@@ -65,13 +64,11 @@ func mountFoyerSurface(
 	// href and action, so mounting the same surface twice under two
 	// prefixes would leave the first mount pointing at the last.
 	mux.Handle("GET /{$}", f.FrontHandler())
-	mux.Handle("GET /link/{code}", f.LinkPageHandler())
-	mux.Handle("POST /link/{code}/approve", f.ApproveHandler())
 	// The signup page (#120): the form beside the rules, and the
 	// mint behind it. Mounted when the hall can mint (the Signup
 	// seam is set — ledger and key store both open); the mail links
 	// here, so the page follows the same root-and-prefix rule as the
-	// link page.
+	// front door.
 	if f.Signup != nil {
 		mux.Handle("GET /signup/{code}", f.SignupPageHandler())
 		mux.Handle("POST /signup/{code}", f.SignupHandler())
@@ -91,9 +88,6 @@ func mountFoyerSurface(
 		return
 	}
 	mux.Handle("GET "+prefix+"/{$}", f.FrontHandler())
-	mux.Handle("GET "+prefix+"/link/{code}", f.LinkPageHandler())
-	mux.Handle("POST "+prefix+"/link/{code}/approve",
-		f.ApproveHandler())
 	if f.Signup != nil {
 		mux.Handle("GET "+prefix+"/signup/{code}", f.SignupPageHandler())
 		mux.Handle("POST "+prefix+"/signup/{code}", f.SignupHandler())
@@ -143,18 +137,18 @@ func linkMountPrefix(base string, log *slog.Logger) string {
 }
 
 // foyerNote is the boot line's public-front segment (#115): the
-// two pages and their mount shape. A prefix (the link base carried
+// pages and their mount shape. A prefix (the link base carried
 // a reverse-proxy path) is named with its forwarding requirement:
 // the hall's own routes stay mounted at the root, so a
 // prefix-keeping proxy must forward them too. The list is built
-// from what is actually mounted — no key store, no account route;
-// no release dir, no installer paths.
+// from what is actually mounted — no ledger, no invite page; no
+// key store, no signup page; no release dir, no installer paths.
 func foyerNote(prefix string, keys, rel, invites bool) string {
 	// The invite and signup pages mount at the root and under the
-	// prefix, the same two ways the link page does — the note says
-	// whichever shape the boots route actually serves. The signup
-	// page (#120) mounts with the mint: a hall that resolves codes
-	// but mints nothing renders the confirm page alone.
+	// prefix — the note says whichever shape the boot actually
+	// serves. The signup page (#120) mounts with the mint: a hall
+	// that resolves codes but mints nothing renders the confirm
+	// page alone.
 	pages := ""
 	if invites {
 		pages = ", invite confirm at GET " + prefix + "/invite/<code>"
@@ -164,17 +158,12 @@ func foyerNote(prefix string, keys, rel, invites bool) string {
 		}
 	}
 	if prefix == "" {
-		return "; front door at GET / and link confirm at GET " +
-			"/link/<code>" + pages + " (public)"
+		return "; front door at GET /" + pages + " (public)"
 	}
 	forward := "/node, /v1, /style.css"
-	if keys {
-		forward += ", /account"
-	}
 	if rel {
 		forward += ", /guild.sh, /release"
 	}
-	return "; front door at GET " + prefix + "/ and link confirm at " +
-		"GET " + prefix + "/link/<code>" + pages +
+	return "; front door at GET " + prefix + "/" + pages +
 		" (public, root too; the proxy must also forward " + forward + ")"
 }
