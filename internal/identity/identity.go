@@ -319,15 +319,23 @@ func validateFlat(flat map[string]string) (map[string]entry, error) {
 }
 
 // save writes the store atomically through internal/atomicfile
-// (0600 — the file holds bearer secrets; a crash mid-write leaves
-// the old file, never a half-written one).
+// (0600 for a fresh store — the file holds bearer secrets; a crash
+// mid-write leaves the old file, never a half-written one). An
+// existing store keeps its mode: a shared-store deployment runs
+// the stores group-accessible (the NixOS module's operatorUsers,
+// #174), and a rename that stamped 0600 would lock the daemon out
+// of the file until the next boot.
 func save(path string, m map[string]entry) error {
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return fmt.Errorf("identity: encode %s: %w", path, err)
 	}
 	b = append(b, '\n')
-	if err := atomicfile.Write(path, b); err != nil {
+	mode := os.FileMode(0o600)
+	if st, err := os.Stat(path); err == nil {
+		mode = st.Mode().Perm()
+	}
+	if err := atomicfile.WriteMode(path, b, mode); err != nil {
 		return fmt.Errorf("identity: write %s: %w", path, err)
 	}
 	return nil
