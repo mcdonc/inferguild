@@ -295,6 +295,57 @@ func TestAddressLandsInTheLedger(t *testing.T) {
 		`{"address":"not an address"}`); sc != http.StatusBadRequest {
 		t.Fatal("a non-address was recorded")
 	}
+
+	// The tab carries the resolved word (#128): the page's line in
+	// machine shape.
+	sc, body = memberDo(t, srv, adaKey, "GET", "/account/tab", "")
+	if sc != http.StatusOK {
+		t.Fatalf("tab: %d %s", sc, body)
+	}
+	var tab struct {
+		Address string `json:"address"`
+	}
+	if err := json.Unmarshal([]byte(body), &tab); err != nil {
+		t.Fatalf("decode tab: %v (%s)", err, body)
+	}
+	if tab.Address != "ada2@example.com" {
+		t.Fatalf("tab address = %q; want the recorded word", tab.Address)
+	}
+
+	// Another member's key writes only their own record: the route
+	// names no member, the credential does. Bob re-points; ada's row
+	// and ada's tab keep ada's word.
+	bobKey := mustMemberKey(t, keys, "bob")
+	if sc, body := memberDo(t, srv, bobKey, "POST", "/account/address",
+		`{"address":"bob@example.com"}`); sc != http.StatusOK {
+		t.Fatalf("bob's re-point: %d %s", sc, body)
+	}
+	adaEvents, err := led.Events("ada")
+	if err != nil {
+		t.Fatalf("ada events: %v", err)
+	}
+	adaWords := 0
+	for _, e := range adaEvents {
+		if e.Kind == ledger.EventAddress {
+			adaWords++
+			if e.Detail != "ada2@example.com" {
+				t.Fatalf("ada's address row moved: %+v", e)
+			}
+		}
+	}
+	if adaWords != 1 {
+		t.Fatalf("ada carries %d address rows, want 1: %+v", adaWords, adaEvents)
+	}
+	sc, body = memberDo(t, srv, bobKey, "GET", "/account/tab", "")
+	if sc != http.StatusOK {
+		t.Fatalf("bob's tab: %d %s", sc, body)
+	}
+	if err := json.Unmarshal([]byte(body), &tab); err != nil {
+		t.Fatalf("decode bob's tab: %v (%s)", err, body)
+	}
+	if tab.Address != "bob@example.com" {
+		t.Fatalf("bob's tab address = %q; want his own word", tab.Address)
+	}
 }
 
 // TestLinkRoutesPinTheShapes pins the link verbs' hall half at the

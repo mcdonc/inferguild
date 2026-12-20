@@ -207,6 +207,111 @@ func TestElevation(t *testing.T) {
 	}
 }
 
+// TestAddressOfResolvesTheLastWord pins #128's read rule: the
+// latest self-executed change wins, the granting invitation's
+// attested mailbox is the fallback, and a member with neither has
+// none. The change is a new row beside the attestation — the
+// attested row itself never moves. A second granted invitation to
+// one invitee is reachable (nothing refuses a re-invite); the
+// fallback reads latest grant wins, the same rule the events carry.
+func TestAddressOfResolvesTheLastWord(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "founder", "cy")
+
+	// No address stands anywhere: both members resolve to none.
+	for _, m := range []string{"founder", "cy"} {
+		if addr, ok, err := s.AddressOf(m); ok || err != nil {
+			t.Fatalf("AddressOf(%s) = %q, %v; want none", m, addr, err)
+		}
+	}
+
+	// The founder's self-executing invitation attests cy's mailbox;
+	// the grant makes it the account's first word.
+	inv, err := s.SelfExecuteInvitation(
+		"cy", "cy@example.com", "my brother", "founder",
+		"inv_ADDRWORD", time.Now().Add(7*24*time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("SelfExecuteInvitation: %v", err)
+	}
+	if err := s.GrantInvitation(inv.ID, "aa"); err != nil {
+		t.Fatalf("GrantInvitation: %v", err)
+	}
+	if addr, ok, err := s.AddressOf("cy"); err != nil || !ok ||
+		addr != "cy@example.com" {
+		t.Fatalf("attestation fallback = %q, %v, %v; want the attested word",
+			addr, ok, err)
+	}
+
+	// The re-point: the change is a new row; the attestation keeps
+	// its word, and the read answers the new one.
+	if err := s.RecordAddress("cy", "cy2@example.com"); err != nil {
+		t.Fatalf("RecordAddress: %v", err)
+	}
+	got, err := s.Invitation(inv.ID)
+	if err != nil || got == nil || got.Email != "cy@example.com" {
+		t.Fatalf("attestation row moved: %+v, %v", got, err)
+	}
+	if addr, ok, err := s.AddressOf("cy"); err != nil || !ok ||
+		addr != "cy2@example.com" {
+		t.Fatalf("re-point = %q, %v, %v; want the new word", addr, ok, err)
+	}
+
+	// A second re-point: the latest row wins.
+	if err := s.RecordAddress("cy", "cy3@example.com"); err != nil {
+		t.Fatalf("second RecordAddress: %v", err)
+	}
+	if addr, _, err := s.AddressOf("cy"); err != nil || addr != "cy3@example.com" {
+		t.Fatalf("second re-point = %q, %v; want the latest word", addr, err)
+	}
+
+	// The fallback's tie-break: a second granted invitation to one
+	// invitee is reachable (nothing refuses a re-invite), and the
+	// latest grant carries the word — the same latest-wins rule the
+	// events follow.
+	seedMembers(t, s, "dy")
+	for i, email := range []string{"dy@example.com", "dy2@example.com"} {
+		code := "inv_ADDRDYEA"
+		if i == 1 {
+			code = "inv_ADDRDYEB"
+		}
+		inv, err := s.SelfExecuteInvitation(
+			"dy", email, "why", "founder", code,
+			time.Now().Add(7*24*time.Hour),
+		)
+		if err != nil {
+			t.Fatalf("SelfExecuteInvitation(dy #%d): %v", i, err)
+		}
+		if err := s.GrantInvitation(inv.ID, "aa"); err != nil {
+			t.Fatalf("GrantInvitation(dy #%d): %v", i, err)
+		}
+	}
+	if addr, ok, err := s.AddressOf("dy"); err != nil || !ok ||
+		addr != "dy2@example.com" {
+		t.Fatalf("two grants = %q, %v, %v; want the latest grant's word",
+			addr, ok, err)
+	}
+
+	// Another member's record never leaks into the founder's read —
+	// and the founder's first own record heals the empty case (#126's
+	// skip, once a consumer exists).
+	if addr, ok, err := s.AddressOf("founder"); ok || err != nil {
+		t.Fatalf("founder = %q, %v, %v; want none", addr, ok, err)
+	}
+	if err := s.RecordAddress("founder", "founder@example.com"); err != nil {
+		t.Fatalf("founder RecordAddress: %v", err)
+	}
+	if addr, ok, err := s.AddressOf("founder"); err != nil || !ok ||
+		addr != "founder@example.com" {
+		t.Fatalf("founder = %q, %v, %v; want the recorded word", addr, ok, err)
+	}
+
+	// An empty member name is refused, not answered.
+	if _, _, err := s.AddressOf(""); err == nil {
+		t.Fatal("AddressOf(\"\") was accepted")
+	}
+}
+
 // TestGenesis pins the tenure origin: it is migration v1's apply
 // time — the store's birth — readable on every open, and it
 // predates every row the store then takes.

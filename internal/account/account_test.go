@@ -170,6 +170,42 @@ func TestAccountPageShowsOwnNumbersOnly(t *testing.T) {
 // TestAccountPageAuth pins the member-key gate: no key, an unknown
 // key, and a node token where a member key belongs are all the same
 // 401 (no oracle), with the scheme named for a correct retry.
+// TestAccountPageCarriesTheAddress pins the page's address line
+// (#128): "none on file" while no address stands, the mailbox once
+// recorded, and never another member's word.
+func TestAccountPageCarriesTheAddress(t *testing.T) {
+	s := startAccountStack(t)
+
+	status, body := getAccount(t, s.srv.URL+"/account", "Bearer "+s.alice)
+	if status != http.StatusOK {
+		t.Fatalf("alice's page status %d, want 200:\n%s", status, body)
+	}
+	if !strings.Contains(body, "none on file") {
+		t.Errorf("alice's page hides the empty address:\n%s", body)
+	}
+	if strings.Contains(body, "@") {
+		t.Errorf("alice's page shows an address nobody recorded:\n%s", body)
+	}
+
+	if err := s.led.RecordAddress("alice", "alice@example.com"); err != nil {
+		t.Fatalf("RecordAddress: %v", err)
+	}
+	_, body = getAccount(t, s.srv.URL+"/account", "Bearer "+s.alice)
+	if !strings.Contains(body, "alice@example.com") {
+		t.Errorf("alice's page lacks the recorded address:\n%s", body)
+	}
+
+	// Bob re-points too; alice's page keeps alice's word alone.
+	if err := s.led.RecordAddress("bob", "bob@example.com"); err != nil {
+		t.Fatalf("RecordAddress(bob): %v", err)
+	}
+	_, body = getAccount(t, s.srv.URL+"/account", "Bearer "+s.alice)
+	if !strings.Contains(body, "alice@example.com") ||
+		strings.Contains(body, "bob@example.com") {
+		t.Errorf("alice's page carries the wrong address:\n%s", body)
+	}
+}
+
 func TestAccountPageAuth(t *testing.T) {
 	s := startAccountStack(t)
 	for name, auth := range map[string]string{
@@ -383,6 +419,13 @@ func TestAccountPageEscapes(t *testing.T) {
 	if err := led.EnsureMember("<script>alert(1)</script>"); err != nil {
 		t.Fatal(err)
 	}
+	// The address line is member-controlled text too, and the ledger
+	// write path carries no format gate — the page must escape it as
+	// it escapes the names.
+	if err := led.RecordAddress("<script>alert(1)</script>",
+		"<b>evil@</b>example.com"); err != nil {
+		t.Fatal(err)
+	}
 	h := hub.New(hub.Config{Store: idm})
 	t.Cleanup(h.Close)
 	acct := newSurface(keys, idm, led, h)
@@ -392,10 +435,11 @@ func TestAccountPageEscapes(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	_, body := getAccount(t, srv.URL+"/account", "Bearer "+key)
-	if strings.Contains(body, "<script>") {
+	if strings.Contains(body, "<script>") || strings.Contains(body, "<b>") {
 		t.Errorf("the page renders unescaped member input:\n%s", body)
 	}
-	if !strings.Contains(body, "&lt;script&gt;") {
+	if !strings.Contains(body, "&lt;script&gt;") ||
+		!strings.Contains(body, "&lt;b&gt;evil@") {
 		t.Errorf("the page does not escape member input:\n%s", body)
 	}
 }

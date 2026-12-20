@@ -127,6 +127,19 @@ grep -rq "$cy_key" "$tmp/guildhall.log" && fail "the member key reached the hall
 acct=$(curl -s -H "Authorization: Bearer $cy_key" "http://$addr/account")
 grep -q "cy" <<<"$acct" || fail "the minted key does not open the account page"
 
+# The address re-point (#128): the member's own act, recorded in
+# the ledger. The page and the tab carry the new word; the
+# attestation row keeps the attested one.
+GUILD_KEY="$cy_key" "$tmp/guild" address set cy2@example.com \
+  -hall "http://$addr" || fail "guild address set failed"
+acct=$(curl -s -H "Authorization: Bearer $cy_key" "http://$addr/account")
+grep -q "cy2@example.com" <<<"$acct" \
+  || fail "the account page does not carry the re-pointed address: $acct"
+tab=$(GUILD_KEY="$cy_key" "$tmp/guild" tab -hall "http://$addr") \
+  || fail "guild tab failed"
+grep -q "cy2@example.com" <<<"$tab" \
+  || fail "the tab does not carry the re-pointed address: $tab"
+
 # The minted key proves provenance in the ledger: one accepted
 # account, sponsor founder, fingerprint on the row.
 "$tmp/guildhall" member list -ledger "$tmp/ledger.db" > "$tmp/members.out"
