@@ -320,6 +320,11 @@ func TestValidate(t *testing.T) {
 			"no files",
 		},
 		{
+			"unknown assurance_min",
+			func(d *catalog.Document) { d.Models[0].AssuranceMin = "cash-backed" },
+			"not one of the ladder",
+		},
+		{
 			"empty file name",
 			func(d *catalog.Document) { d.Models[0].Files[0].Name = "" },
 			"empty file name",
@@ -402,6 +407,25 @@ func TestValidate(t *testing.T) {
 	}
 	if err := catalog.Validate(catalog.Document{Version: 1}); err != nil {
 		t.Fatalf("an empty catalog does not validate: %v", err)
+	}
+}
+
+// TestValidateAcceptsAssuranceMin pins the entry minimum's
+// acceptance half (#118): every ladder rung word is a valid
+// requirement, and the unset field stays valid — an entry without
+// one routes at the policy floor as before.
+func TestValidateAcceptsAssuranceMin(t *testing.T) {
+	for _, rung := range []string{
+		"",
+		protocol.AssuranceDeclared,
+		protocol.AssuranceChallengeVerified,
+		protocol.AssuranceHashVerified,
+	} {
+		d := fixtureDoc(1)
+		d.Models[0].AssuranceMin = rung
+		if err := catalog.Validate(d); err != nil {
+			t.Fatalf("assurance_min %q refused: %v", rung, err)
+		}
 	}
 }
 

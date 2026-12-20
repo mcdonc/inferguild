@@ -17,8 +17,8 @@ link. Nothing is open to strangers.
 
 The link takes you to the club's web page. You make an account with
 your email, read the one-page house rules (the short version: "be
-fair, don't be a creep, nobody here gets paid"), and agree. That's
-it. You're a member.
+fair, don't be a creep, nobody here gets paid, contribute hardware,
+not accounts"), and agree. That's it. You're a member.
 
 ## 3. If you just want to use AI
 

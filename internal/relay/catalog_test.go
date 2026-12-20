@@ -30,6 +30,8 @@ type fakeEntry struct {
 	digest string
 	// the per-rung overrides (#92); nil: base price everywhere
 	rates *protocol.EntryRates
+	// the entry's minimum routing rung (#118); empty: none
+	assurMin string
 }
 
 // fakeRates implements relay.Catalog: per-model manifest prices,
@@ -85,6 +87,19 @@ func (f *fakeRates) Floor(model string) (float64, bool) {
 		return 0, false
 	}
 	return e.floor, true
+}
+
+// AssuranceMin implements relay.Catalog's entry-minimum half
+// (#118): the entry's rung word, absent when the entry requires
+// nothing.
+func (f *fakeRates) AssuranceMin(model string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, ok := f.entries[model]
+	if !ok || e.assurMin == "" {
+		return "", false
+	}
+	return e.assurMin, true
 }
 
 // Entries implements relay.Catalog's list half (#45): the fake's

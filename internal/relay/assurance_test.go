@@ -162,6 +162,120 @@ type fakeVerdicts struct{ pass bool }
 
 func (f *fakeVerdicts) Passing(nodeID, model string) bool { return f.pass }
 
+// TestEntryMinimumGatesDispatch pins the entry minimum (#118): the
+// cataloged entry requiring hash-verified is not routed to a node
+// serving it at declared only — the weights-less-proxy shape stays
+// unroutable with the entry present. The challenge mint cannot
+// rescue the shape: a passing verdict lifts the rung to
+// challenge-verified, and the entry still refuses it, because no
+// mint mints bytes. Only the node advertising an attested hash slot
+// routes. The gate is per-entry catalog policy, not a registry
+// change: the node stays connected and active throughout.
+func TestEntryMinimumGatesDispatch(t *testing.T) {
+	verdicts := &fakeVerdicts{pass: true}
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-q4": {
+			price:    protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling:  1e9,
+			digest:   "sha256:ok",
+			assurMin: protocol.AssuranceHashVerified,
+		},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Challenges = verdicts
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	advertiseRung(
+		t,
+		h,
+		n,
+		protocol.NodeStateActive,
+		protocol.AssuranceDeclared,
+		"",
+	)
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
+
+	// Declared under a hash-verified entry minimum: no dispatch,
+	// whatever the challenge verdict would mint on top.
+	expectNoDispatch(
+		t,
+		srv,
+		n,
+		jobs,
+		"m-q4",
+		"a declared rung under the entry's hash-verified minimum",
+	)
+
+	// The same node claims the hash rung with an attested digest: the
+	// entry admits it — the only shape the founder's floor accepts.
+	advertiseRung(
+		t,
+		h,
+		n,
+		protocol.NodeStateActive,
+		protocol.AssuranceHashVerified,
+		"sha256:ok",
+	)
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf(
+			"hash-verified under the entry's minimum: status %d, want 200",
+			resp.StatusCode,
+		)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	select {
+	case <-jobs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the hash-verified slot was never dispatched")
+	}
+
+	// The leg where the two readings diverge: the gate judges the
+	// minted rung, not the ad's word. Under a challenge-verified
+	// entry minimum, an advertised declared slot refuses when judged
+	// by its ad (rank 0 < 1) and routes when judged by its mint
+	// (rank 1 ≥ 1, the verdict still passing). A regression to
+	// judging the advertised word would fail here.
+	cat.set("m-q4", fakeEntry{
+		price:    protocol.Price{InPer1k: 1, OutPer1k: 2},
+		ceiling:  1e9,
+		digest:   "sha256:ok",
+		assurMin: protocol.AssuranceChallengeVerified,
+	})
+	advertiseRung(
+		t,
+		h,
+		n,
+		protocol.NodeStateActive,
+		protocol.AssuranceDeclared,
+		"",
+	)
+	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf(
+			"a minted challenge rung under the entry's minimum: status %d, want 200",
+			resp.StatusCode,
+		)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	select {
+	case <-jobs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the minted slot was never dispatched")
+	}
+}
+
 // TestChallengeVerdictMintsTheRung pins the mint (#90, §9): at a
 // challenge-verified floor, a declared slot routes only while its
 // node's current challenge verdict stands — passing mints the rung,

@@ -337,6 +337,9 @@ func (s *Surface) renderRules(b *strings.Builder) {
 	b.WriteString("<li>don't be a creep</li>\n")
 	b.WriteString("<li>nobody here gets paid — helping earns " +
 		"credit, asking spends it</li>\n")
+	b.WriteString("<li>contribute hardware, not accounts — no " +
+		"commercial API keys or subscriptions behind the guild's " +
+		"models</li>\n")
 	b.WriteString("</ol>\n")
 }
 

@@ -138,6 +138,38 @@ func TestFloorAnswersTheSeam(t *testing.T) {
 	}
 }
 
+// TestAssuranceMinAnswersTheSeam pins the router's read (#118): the
+// entry's minimum rung where the founder set one, not-found where
+// the entry requires nothing or the model is unlisted.
+func TestAssuranceMinAnswersTheSeam(t *testing.T) {
+	s, path, _ := openFixture(t, 1)
+	if rung, ok := s.AssuranceMin("mock-8b-q4"); ok || rung != "" {
+		t.Fatalf(
+			"an entry with no minimum answered the seam: (%q, %v)",
+			rung,
+			ok,
+		)
+	}
+	if _, ok := s.AssuranceMin("not-in-catalog"); ok {
+		t.Fatal("an unlisted model answered the assurance-min seam")
+	}
+
+	d := fixtureDoc(2)
+	d.Models[0].AssuranceMin = protocol.AssuranceHashVerified
+	writeDoc(t, path, d)
+	if _, err := s.Reload(); err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	rung, ok := s.AssuranceMin("mock-8b-q4")
+	if !ok || rung != protocol.AssuranceHashVerified {
+		t.Fatalf(
+			"rung = (%q, %v), want (hash-verified, true)",
+			rung,
+			ok,
+		)
+	}
+}
+
 // TestReloadPublishesTheChange pins the wire's other half: the
 // founder edits the file with a version bump, Reload swaps the
 // signed snapshot, and the OnChange callbacks fire.

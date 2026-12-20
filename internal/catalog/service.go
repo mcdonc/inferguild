@@ -249,6 +249,28 @@ func (s *Service) Rate(model, rung string) (protocol.Price, bool) {
 	return protocol.Price{}, false
 }
 
+// AssuranceMin answers the relay's entry-minimum seam (#118): the
+// model's minimum routing rung — a slot reaches the model only when
+// its minted rung is at or above this one, whatever the policy floor
+// and the request say. ok is false when the catalog has no entry for
+// the model, or the entry names no minimum: the declared rung
+// suffices there. Read from the published view, live at call time
+// like the other seam reads — the minimum is part of the signed
+// body, so a founder weakening it is a new signature and a version
+// bump, and the next dispatch judges under the edit already.
+func (s *Service) AssuranceMin(model string) (string, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.cur.Catalog.Models {
+		if s.cur.Catalog.Models[i].ID != model {
+			continue
+		}
+		rung := s.cur.Catalog.Models[i].AssuranceMin
+		return rung, rung != ""
+	}
+	return "", false
+}
+
 // References answers the scheduler's behavioral seam (#92): the
 // model's answer key, keyed by probe id — the canary's expected
 // text, or the logprob profile's expected values, per probe.

@@ -124,8 +124,10 @@ type Document struct {
 // known format, one set per format, a file count the format can
 // hold (a container is one file; a safetensors index plus its
 // shards is a set), and the same per-file hashing contract. The
-// point is the same as identity's file loader: a bad catalog
-// fails at startup, loudly, not at the first node that trusts it.
+// entry's minimum routing rung (#118), when set, must be a ladder
+// rung word. The point is the same as identity's file loader: a
+// bad catalog fails at startup, loudly, not at the first node that
+// trusts it.
 func Validate(d Document) error {
 	if d.Version < 1 {
 		return fmt.Errorf(
@@ -185,8 +187,33 @@ func Validate(d Document) error {
 		if err := validateChallenge(m); err != nil {
 			return err
 		}
+		if err := validateAssuranceMin(m); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// validateAssuranceMin checks one manifest's minimum routing rung
+// (#118): empty names no requirement beyond the moot's policy floor,
+// and a present value must be a ladder rung word. An unknown word
+// would floor the entry below every slot forever — the defensive
+// read a hand-rolled catalog gets — but a founder's file is
+// curation, not the wire: a typo should fail at load, loudly, not
+// sit unroutable in silence.
+func validateAssuranceMin(m *protocol.ModelEntry) error {
+	switch m.AssuranceMin {
+	case "", protocol.AssuranceDeclared,
+		protocol.AssuranceChallengeVerified,
+		protocol.AssuranceHashVerified:
+		return nil
+	}
+	return fmt.Errorf(
+		"catalog: model %q names assurance_min %q — not one of the ladder's "+
+			"rungs (declared, challenge-verified, hash-verified)",
+		m.ID,
+		m.AssuranceMin,
+	)
 }
 
 // validateRates checks one manifest's per-rung pricing (#92): an

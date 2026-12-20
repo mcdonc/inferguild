@@ -244,6 +244,15 @@ holds them. What the signature buys is verification **in place**:
   and only to models the catalog lists at all (#79's intersection
   rule, now enforced at pickNode). Unverifiable claim → no routing,
   no credit.
+- **The entry's own floor (#118):** a catalog entry can carry an
+  `assurance_min` rung, and a slot routes only when its minted rung
+  reaches it. A founder who sets every entry to `hash-verified`
+  keeps a weights-less engine out of the surface, whatever it
+  advertises. A proxy fronting a commercial subscription holds no
+  cataloged artifact. No beadle can hash one in place. The
+  refusal is structural, not personal: it does not depend on the
+  founder's vigilance. Weakening an entry's requirement is a new
+  signature and a version bump, a loud visible edit.
 - **Against a modified beadle** (signatures stop bad weights, not
   lying code): per-tier throughput plausibility (an 8B impersonating a
   32B is ~3× too fast — a detectable anomaly, not a physics
@@ -673,6 +682,43 @@ they have vouched to tolerate.
 
 A responsive, boring, lawful guild is precisely what keeps
 investigations at the guildhall instead of at volunteers' doors.
+
+**Contributions are hardware and weights, not accounts.** A member
+may offer the guild a completions URL that fronts their personal
+commercial subscription. The guild refuses that shape, in these
+rules and in the router. Four seams break under it:
+
+- **Custody.** Guild keys and node tokens grant access. A commercial
+  API key spends cash. Routing guild traffic through one hands the
+  guildhall a credential that drains a member's bankroll if the
+  guildhall is compromised.
+- **Metering.** The bar tab prices guild compute in tokens against
+  the guild's own tiers. A subscription-backed model has real cash
+  costs the ledger cannot carry honestly. Members could spend to
+  their fairness line while draining the sponsor's actual
+  subscription. Fixing that means cash metering, which makes the
+  guild a payment service and collides with "nobody here gets
+  paid."
+- **Consent.** Members joined expecting their prompts to land on
+  friends' hardware. Behind a subscription URL, every prompt transits
+  a commercial provider's logging and abuse systems under the
+  sponsor's identity and billing. One member's contribution choice
+  would silently change the data path for everyone.
+- **Provenance.** The guild cannot verify anything behind the URL.
+  The sponsor could serve a cheaper model than advertised, log
+  everything, or swap the backend mid-flight, and no check would
+  notice. A proxy forwards challenges, so even the challenge rung
+  proves nothing here.
+
+ToS exposure is the member's own contract, not the guild's
+enforcement problem. The structural backstop is the catalog entry's
+`assurance_min` (#118): an entry set to `hash-verified` routes only
+where the weights hashed in place on the serving node. A
+weights-less proxy can never reach that rung, and weakening an
+entry's requirement is a loud, visible catalog edit. The closing
+principle: **the guild only vouches for compute it can verify.** A
+contribution is the member's hardware and weights, both verifiable
+in place. A subscription is neither.
 
 **The categorical wall: CSAM.** One narrow class has no shades of gray
 — CSAM above all — where transient processing is criminally
