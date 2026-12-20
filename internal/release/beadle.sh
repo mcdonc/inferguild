@@ -50,7 +50,15 @@
 #                         existing config's identity, else "attached")
 #   --model ID            a model your engine serves (repeatable:
 #                         one entry per id, #81; an existing config's
-#                         models are kept)
+#                         models are kept). Each --model opens an
+#                         intake group the four fact flags fill until
+#                         the next --model: the daemon refuses an
+#                         id-only model (#147).
+#   --container FMT       the catalog format the engine loads:
+#                         gguf, rad, safetensors, exl2, exl3, nvfp4
+#   --path DIR            the directory the container lies in
+#   --quant WORD          the quantization the engine serves
+#   --context N           the context window the engine serves
 #
 # Test seams (documented, for the lane and CI):
 #   BEADLE_INSTALL_ROOT=<dir>   install under this root instead of /
@@ -70,7 +78,23 @@ GUILDHALL=${GUILDHALL:-__GUILDHALL_URL__}
 SUDO=""
 ENGINE_URL=
 ENGINE_IDENTITY_GIVEN=
-MODELS_ARGS=""
+
+# The model intake's state (#147): each --model opens a group the
+# four fact flags fill until the next --model or the end of the
+# arguments. Sealed groups land in MODELS as one tab-separated
+# record per line — a path may carry spaces, so the records are
+# never word-split, only field-split on the tab. NL is a literal
+# newline (command substitution strips trailing ones) and TAB a
+# literal tab.
+NL='
+'
+TAB='	'
+CUR_ID=""
+CUR_CONTAINER=""
+CUR_PATH=""
+CUR_QUANT=""
+CUR_CONTEXT=""
+MODELS=""
 
 die() { echo "$PROG: $*" >&2; exit 1; }
 info() { echo "$PROG: $*" >&2; }
@@ -84,9 +108,48 @@ printable_ascii() { # <string>
 	printf '%s' "$1" | LC_ALL=C tr -d '\40-\176' | wc -c
 }
 
+# flush_model seals the current --model group: a model the arguments
+# started must leave with the whole intake (#147). Byte validation
+# is the trust floor, so an id alone is not a config the daemon
+# boots, and a draft (#119) is measurements — a fact the config
+# does not state is a draft the proposal lane never sends.
+flush_model() {
+	[ -n "$CUR_ID" ] || return 0
+	[ -n "$CUR_CONTAINER" ] || die "--model $CUR_ID needs --container FORMAT — byte validation is the trust floor (#147): the declared rung is not produced at launch"
+	[ -n "$CUR_PATH" ] || die "--model $CUR_ID needs --path DIR — name the directory the container lies in"
+	[ -n "$CUR_QUANT" ] || die "--model $CUR_ID needs --quant WORD — the quantization the engine serves (a draft is measurements, #119)"
+	[ -n "$CUR_CONTEXT" ] || die "--model $CUR_ID needs --context N — the context window the engine serves"
+	case $CUR_CONTAINER in
+	gguf | rad | safetensors | exl2 | exl3 | nvfp4) ;;
+	*) die "--container must be one of gguf, rad, safetensors, exl2, exl3, nvfp4 — got: $CUR_CONTAINER" ;;
+	esac
+	case $CUR_PATH in
+	*'"'* | *'\\'* | *"$TAB"* | *"$NL"*)
+		die "--path must not contain quotes, backslashes, or line breaks: $CUR_PATH"
+		;;
+	esac
+	case $CUR_QUANT in
+	*[[:space:]]* | *'"'* | *'\\'*)
+		die "--quant must be one word without quotes or backslashes: $CUR_QUANT"
+		;;
+	esac
+	case $CUR_CONTEXT in
+	"" | *[!0-9]* | 0 | 0[0-9]*)
+		die "--context must be a token count without a leading zero: $CUR_CONTEXT"
+		;;
+	esac
+	MODELS="$MODELS$CUR_ID$TAB$CUR_CONTAINER$TAB$CUR_PATH$TAB$CUR_QUANT$TAB$CUR_CONTEXT$NL"
+	CUR_ID=""
+	CUR_CONTAINER=""
+	CUR_PATH=""
+	CUR_QUANT=""
+	CUR_CONTEXT=""
+}
+
 usage() {
 	echo "usage: sh $PROG [--yes] [--no-service] --engine-url URL [" \
-		"--engine-identity S] [--model ID] [https://guildhall-url]" >&2
+		"--engine-identity S] --model ID --container FMT --path DIR \\
+		[--quant WORD] [--context N] [--model ID ...] [https://guildhall-url]" >&2
 }
 
 # ---------------------------------------------------------------- args
@@ -118,7 +181,42 @@ while [ $# -gt 0 ]; do
 		# expansion: an id may carry glob metacharacters, and a loop
 		# over the unquoted list would expand them against the cwd.
 		[ "$(printable_ascii "$2")" -eq 0 ] || die "--model ids must be printable ASCII"
-		MODELS_ARGS="$MODELS_ARGS $2"
+		# The duplicate check runs before the previous group seals: a
+		# repeated id is a usage error, not an intake gap.
+		[ "$2" = "$CUR_ID" ] && die "--model repeats $2 — one entry per id"
+		case "$NL$MODELS" in
+		*"$NL$2$TAB"*) die "--model repeats $2 — one entry per id" ;;
+		esac
+		flush_model
+		CUR_ID=$2
+		shift
+		;;
+	--container)
+		[ -n "$CUR_ID" ] || die "--container follows its --model — declare the model first"
+		[ $# -ge 2 ] || die "--container needs a format"
+		[ -n "$2" ] || die "--container needs a non-empty format"
+		CUR_CONTAINER=$2
+		shift
+		;;
+	--path)
+		[ -n "$CUR_ID" ] || die "--path follows its --model — declare the model first"
+		[ $# -ge 2 ] || die "--path needs a directory"
+		[ -n "$2" ] || die "--path needs a non-empty directory"
+		CUR_PATH=$2
+		shift
+		;;
+	--quant)
+		[ -n "$CUR_ID" ] || die "--quant follows its --model — declare the model first"
+		[ $# -ge 2 ] || die "--quant needs a word"
+		[ -n "$2" ] || die "--quant needs a non-empty word"
+		CUR_QUANT=$2
+		shift
+		;;
+	--context)
+		[ -n "$CUR_ID" ] || die "--context follows its --model — declare the model first"
+		[ $# -ge 2 ] || die "--context needs a token count"
+		[ -n "$2" ] || die "--context needs a non-empty token count"
+		CUR_CONTEXT=$2
 		shift
 		;;
 	-h | --help) usage; exit 0 ;;
@@ -175,6 +273,9 @@ esac
 ENGINE_URL=${ENGINE_URL%/}
 [ -n "${ENGINE_URL#*://}" ] || die "--engine-url needs a host: $ENGINE_URL"
 [ "$(printable_ascii "$ENGINE_URL")" -eq 0 ] || die "--engine-url must be printable ASCII"
+# The URL pairing checked, the last --model's group can seal: from
+# here a started model must leave with its whole intake.
+flush_model
 if [ -n "$ENGINE_IDENTITY_GIVEN" ]; then
 	case $ENGINE_IDENTITY_GIVEN in
 	*'"'* | *'\\'*) die "--engine-identity must not contain quotes or backslashes" ;;
@@ -422,32 +523,32 @@ fi
 case $MODELS_BLOCK in
 "" | '  "models": [
   ]')
-	# The word count, not -n: a whitespace-only --model leaves
-	# MODELS_ARGS non-empty but zero words, and the config would
-	# come out empty (the daemon refuses it at boot).
-	set -f
-	set -- $MODELS_ARGS
-	count=$#
-	set +f
-	[ "$count" -ge 1 ] || die "attach mode needs at least one model your engine serves — add --model ID"
-	# A repeated id is a config the daemon refuses at boot
-	# (duplicate model ids); refuse it here, at install.
-	seen=
-	set -f
-	for m in $MODELS_ARGS; do
-		for dup in $seen; do
-			[ "$m" = "$dup" ] && die "--model repeats $m — one entry per id"
-		done
-		seen="$seen $m"
-	done
-	set +f
+	[ -n "$MODELS" ] || die "attach mode needs at least one model your engine serves — add --model ID with its --container, --path, --quant, and --context (#147)"
+	# The records are already complete (flush_model sealed each) and
+	# dup-free (the --model handler refused repeats), so the fresh
+	# block is one fully-fact entry per record — a config the daemon
+	# boots. Never an id-only entry: byte validation is the trust
+	# floor (#147).
 	MODELS_BLOCK='  "models": ['
-	set -f
-	for m in $MODELS_ARGS; do
+	rest=$MODELS
+	while [ -n "$rest" ]; do
+		rec=${rest%%"$NL"*}
+		case $rest in
+		*"$NL"*) rest=${rest#*"$NL"} ;;
+		*) rest="" ;;
+		esac
+		rid=${rec%%"$TAB"*}
+		rem=${rec#*"$TAB"}
+		rcont=${rem%%"$TAB"*}
+		rem=${rem#*"$TAB"}
+		rpath=${rem%%"$TAB"*}
+		rem=${rem#*"$TAB"}
+		rquant=${rem%%"$TAB"*}
+		rctx=${rem#*"$TAB"}
 		MODELS_BLOCK="$MODELS_BLOCK
-    {\"id\": \"$m\"},"
+    {\"id\": \"$rid\", \"container\": \"$rcont\", \"path\": \"$rpath\","
+		MODELS_BLOCK="$MODELS_BLOCK \"quant\": \"$rquant\", \"context\": $rctx},"
 	done
-	set +f
 	MODELS_BLOCK="${MODELS_BLOCK%,}
   ]"
 	;;
@@ -481,6 +582,21 @@ case $MODELS_BLOCK in
 		die "$ENGINE_JSON's models carry a parallel — attach slots are the engine's (#82): move parallel to the config's top level, beside url"
 		;;
 	esac
+	# The retired shapes said, the current floor says: the id-only
+	# shape joins them (#147). A block with fewer containers than ids
+	# has a model the daemon refuses at boot — say so here, where the
+	# fix is a hand edit and a re-run, not a crash loop.
+	case $MODELS_BLOCK in
+	*'"container"'*) ;;
+	*)
+		die "$ENGINE_JSON's models name no container — byte validation is the trust floor (#147): add container and path to every model, or the daemon refuses the config at boot"
+		;;
+	esac
+	n_ids=$(printf '%s\n' "$MODELS_BLOCK" | grep -Eo '"id"[[:space:]]*:' | wc -l)
+	n_conts=$(printf '%s\n' "$MODELS_BLOCK" | grep -Eo '"container"[[:space:]]*:' | wc -l)
+	if [ "$n_conts" -lt "$n_ids" ]; then
+		die "$ENGINE_JSON has models without a container — byte validation is the trust floor (#147): every model needs container and path; the daemon refuses the config at boot"
+	fi
 	;;
 esac
 

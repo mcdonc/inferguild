@@ -58,9 +58,9 @@
   # signs it, and pushes it to the beadle as PROTOCOL.md §4's
   # catalog.update — and the beadle's verify-before-load (#43) gates
   # on it: the signature against the pinned public half, then every
-  # shard hashed (dev/weights/mock-8b-q4.gguf, the local source in
-  # dev/engine.json standing in for the download) before the model
-  # may load, advertise, or serve a job. No verified catalog, no
+  # file of the entry's gguf set hashed in place (dev/engine.json
+  # declares the container and the directory, dev/weights) before the
+  # model may load, advertise, or serve a job. No verified catalog, no
   # model — the guildhall routes nothing to an unverified node. The
   # key is minted on first run and gitignored: dev-only trust root,
   # never committed. The catalog prices the loop: a manifest entry's

@@ -86,7 +86,9 @@ at it:
 
 ```
 curl -fsSL https://guildhall.example/beadle.sh | sh -s -- \
-  --engine-url http://127.0.0.1:8000 --model qwen3-32b
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b \
+  --container gguf --path /srv/models/qwen3-32b \
+  --quant q4_k_m --context 32768
 ```
 
 The one-liner runs on Linux and on Apple Silicon Macs. An Intel Mac
@@ -97,8 +99,12 @@ gets no beadle: the club's engines build for Apple Silicon only.
   engine, meters the club's jobs, and honors `beadle pause`.
 - Your engine keeps its own formats. A vLLM server keeps serving
   safetensors, AWQ, and GPTQ. Nothing is converted to the club's GGUF.
-- Repeat `--model` once per model your server should offer the club.
-  All of them sit behind the one `--engine-url`. A server that keeps
+- Repeat `--model` once per model your server should offer the club,
+  each followed by its `--container`, `--path`, `--quant`, and
+  `--context` (#147): the club routes on proven bytes and on the
+  serving facts you claim, so a model with no container is a config
+  the daemon refuses, at install and at boot. All of the models sit
+  behind the one `--engine-url`. A server that keeps
   a separate process per model (vLLM) needs its own port per model:
   a later hand edit gives each model its own `url` in the config.
   Radiance keeps a fleet of models behind one port: one URL, several
@@ -108,10 +114,7 @@ gets no beadle: the club's engines build for Apple Silicon only.
 - Label the engine so the club knows what it is talking to:
   `--engine-identity "vllm 0.8"`. The name's first word is what the
   club records as the engine family.
-- For each model, give the club the two facts it asks for: the
-  container your engine loads (`gguf`, `rad`, `safetensors`) and
-  the folder that holds it. Say what quant and context window you
-  are serving, too. That is the whole intake. The beadle measures
+- The four facts per model are the whole intake. The beadle measures
   the weights where they lie, drafts the catalog entry itself, and
   sends it to the club. Nobody asks you for a file hash in chat;
   nobody types your model's numbers by hand.
@@ -124,10 +127,13 @@ gets no beadle: the club's engines build for Apple Silicon only.
   `beadle status` shows exactly that.
 - Your weights never leave your hands. Nothing is uploaded — the
   beadle checks the files in place, byte by byte, against the
-  entry the founder signed. Only the names in the club's catalog
-  are offered at all, and the bless is the only step between your
-  draft and your model serving. Two ways a blessed model's
-  standing rises further:
+  entry the founder signed. The same pass compares your claimed
+  serving facts against the entry's (#147): a config whose quant
+  or context window contradicts the signed entry refuses the
+  model, and the journal names both words. Only the names in the
+  club's catalog are offered at all, and the bless is the only
+  step between your draft and your model serving. Two ways a
+  blessed model's standing rises further:
     - The blessing itself carries the byte guarantee. The entry is
       signed against the exact hashes the beadle measured on your
       disk, and the same check runs again before your model
@@ -202,7 +208,7 @@ friends run on hardware they already own.
 | "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |
 | your model goes live | the proposal queue: the beadle drafts, the founder blesses — [PROTOCOL §11](PROTOCOL.md#11-model-proposals--beadle--guildhall) |
 | adding another computer | one node per box, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
-| a model the guild vouches for | the assurance ladder: declared, or in-place container hashing (#89) — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--beadle) |
+| a model the guild vouches for | the assurance ladder: in-place container hashing (#89), the words the config claims checked against the entry (#147) — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--beadle) |
 | named weights on an attached model | in-place hashing against the catalog's artifact set — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs) |
 | the club's test questions | signed, rotating challenges and spot checks — [PROTOCOL §9](PROTOCOL.md#9-challenges--guildhall--beadle) |
 | "offered only where your word is enough" | the assurance ladder and the dispatch floor — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--beadle--guildhall) |

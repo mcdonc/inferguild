@@ -70,6 +70,13 @@ type ModelLoc struct {
 	Base string
 	// the catalog artifact set's format the engine loads (#89)
 	Container string
+	// Quant and Context are the config's claimed serving facts
+	// (#147): the words the word check compares against the signed
+	// entry's. Empty and zero claim nothing — a model the catalog
+	// already carries needs neither, and the entry's word then
+	// governs alone.
+	Quant   string
+	Context int
 }
 
 // Config tunes a Store. KeyPath is required — a beadle that cannot
@@ -360,8 +367,9 @@ func (s *Store) apply(job catalogJob) {
 
 // check runs one model's full gate against the trusted manifests:
 // the entry exists (an uncataloged model is never advertised, #79's
-// intersection rule), and a declared container hashes clean in
-// place (#89). An error names the leg, and the model stays
+// intersection rule), the config's claimed serving facts agree with
+// the entry's (#147's word check), and a declared container hashes
+// clean in place (#89). An error names the leg, and the model stays
 // unverified — graceful refusal, never a crash.
 func (s *Store) check(
 	loc ModelLoc,
@@ -370,6 +378,9 @@ func (s *Store) check(
 	entry, ok := entries[loc.ID]
 	if !ok {
 		return verification{}, fmt.Errorf("no catalog entry")
+	}
+	if err := checkWords(loc, entry); err != nil {
+		return verification{}, err
 	}
 	if loc.Container != "" {
 		// The hash rung (#89): the set is hashed where it lies, so
@@ -388,6 +399,59 @@ func (s *Store) check(
 	// exists so a declared-only node can exist, and the floor is
 	// what keeps it out of jobs that policy refuses it.
 	return verification{assurance: protocol.AssuranceDeclared}, nil
+}
+
+// checkWords compares the config's claimed serving facts against
+// the signed entry's (#147): the founder blessed an identity with
+// serving facts, and a config that contradicts it does not serve —
+// the model refuses at the pass, exactly as a hash mismatch does,
+// and the pass's refusal log names both words. Fail-closed at the
+// source: the claim is policed where it is made, not at some later
+// hop.
+//
+// Only a word the config states is checked. An absent quant or a
+// zero context claims nothing of its own; the entry's word then
+// governs alone, as it always has.
+//
+// Context is checked at every rung, and the match is exact. The
+// bytes pin the weights, not the window the engine serves them
+// through, so the config's word is the only fact about it at any
+// rung. A smaller window is a refusal, not a stricter fact: the
+// relay's token bands derive from the entry's number, and a node
+// serving less breaks the requests that number routes. A larger one
+// contradicts the signed contract the same way. The honest paths
+// are the entry's number in the config, or a corrected entry — the
+// founder's hand edit of the catalog stays open as the deliberate
+// exception.
+//
+// Quant is checked at the declared rung only. At the hash rung the
+// bytes arbitrate: a different quant is a different artifact whose
+// hashes refuse (#89), and a stale entry word must not un-serve
+// weights that verify — the hash rung overrides the word check, and
+// a stale word is the founder's to correct.
+func checkWords(loc ModelLoc, entry protocol.ModelEntry) error {
+	if loc.Context > 0 && entry.Context > 0 &&
+		loc.Context != entry.Context {
+		return fmt.Errorf(
+			"config claims context %d but the entry says %d — the words "+
+				"contradict, and the model does not serve (#147)",
+			loc.Context,
+			entry.Context,
+		)
+	}
+	if loc.Container != "" {
+		return nil
+	}
+	if loc.Quant != "" && entry.Quant != "" &&
+		!strings.EqualFold(loc.Quant, entry.Quant) {
+		return fmt.Errorf(
+			"config claims quant %s but the entry says %s — the words "+
+				"contradict, and the model does not serve (#147)",
+			loc.Quant,
+			entry.Quant,
+		)
+	}
+	return nil
 }
 
 // verifyContainer hashes an attached model's declared container set

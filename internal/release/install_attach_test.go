@@ -29,7 +29,7 @@ func TestInstallerAttachRefusesModelParallel(t *testing.T) {
   "identity": "attached engine",
   "url": "http://127.0.0.1:8000",
   "models": [
-    {"id": "qwen3-32b", "parallel": 4}
+    {"id": "qwen3-32b", "container": "gguf", "path": "/w", "parallel": 4}
   ]
 }
 `
@@ -154,9 +154,9 @@ func TestInstallerRefusesNewlineIdentity(t *testing.T) {
 	srv := serve(t, ch)
 	root := t.TempDir()
 
-	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+	code, out := runInstaller(t, srv.URL, root, "", append([]string{"--yes",
 		"--engine-url", "http://127.0.0.1:8000",
-		"--engine-identity", "vllm\n0.8", "--model", "qwen3-32b")
+		"--engine-identity", "vllm\n0.8"}, modelFacts("qwen3-32b")...)...)
 	if code == 0 {
 		t.Fatalf("a newline-bearing identity installed anyway:\n%s", out)
 	}
@@ -167,15 +167,22 @@ func TestInstallerRefusesNewlineIdentity(t *testing.T) {
 }
 
 // TestInstallerKeepsTwoIdBlock pins #81's cap lift at the kept
-// block: a hand-edited block holding two ids installs — the daemon
+// block: a hand-edited block holding two models installs — the daemon
 // boots several attach models now, and the installer's old
 // occurrence-count cap is gone with it. Both hand-edit shapes are
-// kept untouched: two ids on one line with spaces around the colon,
-// and an id split across a line boundary.
+// kept untouched: two models on one line with spaces around the
+// colons, and an id split across a line boundary. Every model
+// carries container and path (#147's floor): a kept id-only block is
+// the refusal TestInstallerRefusesIdOnlyKeptBlock pins.
 func TestInstallerKeepsTwoIdBlock(t *testing.T) {
+	spaced := `{"id" : "a", "container" : "gguf", "path" : "/w/a"}, ` +
+		`{"id" : "b", "container" : "rad", "path" : "/w/b"}`
+	split := "{\"id\"\n: \"a\", \"container\"\n: \"gguf\", " +
+		"\"path\"\n: \"/w/a\"}, {\"id\"\n: \"b\", \"container\"\n: \"rad\", " +
+		"\"path\"\n: \"/w/b\"}"
 	for name, block := range map[string]string{
-		"spaced colon, one line": `{"id" : "a"}, {"id" : "b"}`,
-		"split across lines":     "{\"id\"\n: \"a\"}, {\"id\"\n: \"b\"}",
+		"spaced colons, one line": spaced,
+		"id split across lines":   split,
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := stageSet(t, nil)
@@ -223,7 +230,8 @@ func TestInstallerKeepsTwoIdBlock(t *testing.T) {
 
 // TestInstallerAttachTakesManyModels pins #81 at the fresh install:
 // several --model flags build a map of several ids behind the one
-// --engine-url — a config the daemon boots.
+// --engine-url, each with its full intake (#147) — a config the
+// daemon boots.
 func TestInstallerAttachTakesManyModels(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
@@ -235,7 +243,12 @@ func TestInstallerAttachTakesManyModels(t *testing.T) {
 
 	code, out := runInstaller(t, srv.URL, root, "", "--yes",
 		"--engine-url", "http://127.0.0.1:8000",
-		"--model", "qwen3-32b", "--model", "gpt-oss-20b")
+		"--model", "qwen3-32b",
+		"--container", "gguf", "--path", "/srv/models/qwen3-32b",
+		"--quant", "q4_k_m", "--context", "32768",
+		"--model", "gpt-oss-20b",
+		"--container", "safetensors", "--path", "/srv/models/gpt-oss-20b",
+		"--quant", "fp8", "--context", "16384")
 	if code != 0 {
 		t.Fatalf("two --model flags did not install:\n%s", out)
 	}
@@ -248,18 +261,154 @@ func TestInstallerAttachTakesManyModels(t *testing.T) {
 	var cfg struct {
 		URL    string `json:"url"`
 		Models []struct {
-			ID string `json:"id"`
+			ID        string `json:"id"`
+			Container string `json:"container"`
+			Path      string `json:"path"`
+			Quant     string `json:"quant"`
+			Context   int    `json:"context"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatalf("parse installed config: %v", err)
 	}
-	if cfg.URL != "http://127.0.0.1:8000" || len(cfg.Models) != 2 ||
-		cfg.Models[0].ID != "qwen3-32b" || cfg.Models[1].ID != "gpt-oss-20b" {
-		t.Errorf(
-			"installed config = %s, want both map ids behind the one URL",
-			raw,
-		)
+	if cfg.URL != "http://127.0.0.1:8000" || len(cfg.Models) != 2 {
+		t.Errorf("installed config = %s, want both ids behind the one URL", raw)
+	}
+	first, second := cfg.Models[0], cfg.Models[1]
+	if first.ID != "qwen3-32b" || first.Container != "gguf" ||
+		first.Path != "/srv/models/qwen3-32b" ||
+		first.Quant != "q4_k_m" || first.Context != 32768 {
+		t.Errorf("first model = %+v, want the intake's facts", first)
+	}
+	if second.ID != "gpt-oss-20b" || second.Container != "safetensors" ||
+		second.Path != "/srv/models/gpt-oss-20b" ||
+		second.Quant != "fp8" || second.Context != 16384 {
+		t.Errorf("second model = %+v, want its own intake's facts", second)
+	}
+}
+
+// TestInstallerRefusesModelWithoutFacts pins #147 at the fresh
+// install: byte validation is the trust floor, so --model without
+// its full intake is a refusal — the declared rung is not produced
+// at launch, and the installer never writes a config the daemon
+// refuses at boot.
+func TestInstallerRefusesModelWithoutFacts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"id alone": {[]string{"--model", "qwen3-32b"}, "#147"},
+		"container without path": {[]string{"--model", "qwen3-32b",
+			"--container", "gguf"}, "--path"},
+		"facts without quant": {[]string{"--model", "qwen3-32b",
+			"--container", "gguf", "--path", "/w"}, "--quant"},
+		"facts without context": {[]string{"--model", "qwen3-32b",
+			"--container", "gguf", "--path", "/w", "--quant", "q4_k_m"},
+			"--context"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := stageSet(t, nil)
+			ch, err := openWith(t, f)
+			if err != nil {
+				t.Fatalf("open: %v", err)
+			}
+			srv := serve(t, ch)
+			root := t.TempDir()
+			full := append([]string{"--yes",
+				"--engine-url", "http://127.0.0.1:8000"}, tc.args...)
+			code, out := runInstaller(t, srv.URL, root, "", full...)
+			if code == 0 {
+				t.Fatalf("an incomplete model intake installed anyway:\n%s", out)
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("refusal does not name %q:\n%s", tc.want, out)
+			}
+			mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+		})
+	}
+}
+
+// TestInstallerRefusesBadModelFacts pins the fact guards: a format
+// the catalog does not bless and a context that is not a token count
+// are refusals at install, not a config the daemon dies on later.
+func TestInstallerRefusesBadModelFacts(t *testing.T) {
+	for name, args := range map[string][]string{
+		"unknown container":    {"--container", "onnx"},
+		"zero context":         {"--context", "0"},
+		"leading-zero context": {"--context", "08192"},
+		"non-numeric context":  {"--context", "32k"},
+		"multi-word quant":     {"--quant", "q4 k_m"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := stageSet(t, nil)
+			ch, err := openWith(t, f)
+			if err != nil {
+				t.Fatalf("open: %v", err)
+			}
+			srv := serve(t, ch)
+			root := t.TempDir()
+			full := append([]string{"--yes",
+				"--engine-url", "http://127.0.0.1:8000",
+				"--model", "qwen3-32b",
+				"--path", "/w",
+				"--quant", "q4_k_m",
+				"--context", "32768"}, args...)
+			code, out := runInstaller(t, srv.URL, root, "", full...)
+			if code == 0 {
+				t.Fatalf("bad model facts installed anyway:\n%s", out)
+			}
+			mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+		})
+	}
+}
+
+// TestInstallerRefusesIdOnlyKeptBlock pins #147 at the kept block:
+// a hand-edited config whose models name no container is a config
+// the daemon refuses at boot, and the refusal must leave the
+// member's config untouched — the fix is the hand edit, then a
+// re-run.
+func TestInstallerRefusesIdOnlyKeptBlock(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	root := t.TempDir()
+	stateDir := filepath.Join(root, "var", "lib", "inferguild")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := `{
+  "identity": "attached engine",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "qwen3-32b"}
+  ]
+}
+`
+	if err := os.WriteFile(
+		filepath.Join(stateDir, "engine.json"),
+		[]byte(existing),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out := runInstaller(t, srv.URL, root, "", "--yes",
+		"--engine-url", "http://127.0.0.1:8000")
+	if code == 0 {
+		t.Fatalf("a kept id-only block installed anyway:\n%s", out)
+	}
+	if !strings.Contains(out, "container") {
+		t.Errorf("refusal does not name the container floor:\n%s", out)
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != existing {
+		t.Error("the refusal disturbed the member's config")
 	}
 }
 
@@ -357,8 +506,10 @@ func TestInstallerKeepsPerModelURLBlock(t *testing.T) {
 	existing := `{
   "identity": "vllm 0.8",
   "models": [
-    {"id": "qwen3-32b", "url": "http://127.0.0.1:8000"},
-    {"id": "llama-3.3-70b", "url": "http://127.0.0.1:8001"}
+    {"id": "qwen3-32b", "url": "http://127.0.0.1:8000",
+     "container": "safetensors", "path": "/srv/models/qwen3-32b"},
+    {"id": "llama-3.3-70b", "url": "http://127.0.0.1:8001",
+     "container": "safetensors", "path": "/srv/models/llama-3.3-70b"}
   ]
 }
 `

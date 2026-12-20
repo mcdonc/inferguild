@@ -114,13 +114,24 @@ grep -q "sha256 mismatch" "$tmp/tampered.log" || fail "the tampered boot did not
 echo "release-lane: running the installer under the test root (attach, #110)" >&2
 inst="$tmp/root"
 BEADLE_INSTALL_ROOT="$inst" sh "$script" --yes \
-  --engine-url http://127.0.0.1:8000 --model qwen3-32b "http://$addr" \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b \
+  --container gguf --path /srv/models/qwen3-32b \
+  --quant q4_k_m --context 32768 "http://$addr" \
   &> "$tmp/install.log" || fail "the installer failed: $(cat "$tmp/install.log")"
 grep -q "verified: signature + checksums pass" "$tmp/install.log" || fail "no verification line: $(cat "$tmp/install.log")"
 test -x "$inst/usr/local/bin/inferguild-beadle" || fail "the beadle binary did not install"
-jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and .models[0].id == "qwen3-32b"' \
+jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and .models[0].id == "qwen3-32b" and .models[0].container == "gguf" and .models[0].quant == "q4_k_m" and .models[0].context == 32768' \
   "$inst/var/lib/inferguild/engine.json" > /dev/null \
   || fail "the installed engine config is wrong: $(cat "$inst/var/lib/inferguild/engine.json")"
+
+echo "release-lane: a model with no container is refused (#147)" >&2
+if BEADLE_INSTALL_ROOT="$tmp/root-nofacts" sh "$script" --yes \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b "http://$addr" \
+  &> "$tmp/nofacts.log"; then
+  fail "the installer accepted an id-only model"
+fi
+grep -q "container" "$tmp/nofacts.log" \
+  || fail "the refusal does not name the container floor: $(cat "$tmp/nofacts.log")"
 grep -q "User=inferguild-beadle" "$inst/etc/systemd/system/inferguild-beadle.service" \
   || fail "the unit does not name the dedicated user"
 
@@ -137,7 +148,9 @@ echo "release-lane: a tampered artifact refuses the install, touching nothing" >
 cp "$rel/beadle-linux-amd64.tar.gz" "$tmp/keep.tar.gz"
 printf 'x' >> "$rel/beadle-linux-amd64.tar.gz"
 if BEADLE_INSTALL_ROOT="$tmp/root2" sh "$script" --yes \
-  --engine-url http://127.0.0.1:8000 --model qwen3-32b "http://$addr" \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b \
+  --container gguf --path /srv/models/qwen3-32b \
+  --quant q4_k_m --context 32768 "http://$addr" \
   &> "$tmp/tamper-install.log"; then
   fail "the installer accepted a tampered artifact"
 fi
@@ -149,7 +162,8 @@ cp "$tmp/keep.tar.gz" "$rel/beadle-linux-amd64.tar.gz"
 echo "release-lane: attach mode — the beadle points at an engine the member runs" >&2
 att="$tmp/root-attach"
 BEADLE_INSTALL_ROOT="$att" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
-  --model qwen3-32b "http://$addr" &> "$tmp/attach.log" ||
+  --model qwen3-32b --container gguf --path /srv/models/qwen3-32b \
+  --quant q4_k_m --context 32768 "http://$addr" &> "$tmp/attach.log" ||
   fail "the attach install failed: $(cat "$tmp/attach.log")"
 grep -q "attach to your engine at http://127.0.0.1:8000" "$tmp/attach.log" \
   || fail "the attach install did not name the attach path: $(cat "$tmp/attach.log")"
@@ -159,7 +173,10 @@ jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and (.models 
   || fail "the attach engine config is wrong: $(cat "$att/var/lib/inferguild/engine.json")"
 echo "release-lane: attach mode takes several models behind the one URL (the map, #81)" >&2
 BEADLE_INSTALL_ROOT="$tmp/root-attach2" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
-  --model qwen3-32b --model gpt-oss-20b "http://$addr" &> "$tmp/attach-map.log" \
+  --model qwen3-32b --container gguf --path /srv/models/qwen3-32b \
+  --quant q4_k_m --context 32768 \
+  --model gpt-oss-20b --container safetensors --path /srv/models/gpt-oss-20b \
+  --quant fp8 --context 16384 "http://$addr" &> "$tmp/attach-map.log" \
   || fail "the multi-model attach install failed: $(cat "$tmp/attach-map.log")"
 jq -e '.url == "http://127.0.0.1:8000" and (.models | length) == 2 and .models[0].id == "qwen3-32b" and .models[1].id == "gpt-oss-20b"' \
   "$tmp/root-attach2/var/lib/inferguild/engine.json" > /dev/null \

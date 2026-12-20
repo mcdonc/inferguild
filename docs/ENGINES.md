@@ -61,8 +61,12 @@ model per process — either or both.
 {
   "identity": "llama.cpp b4321",
   "models": [
-    {"id": "qwen3-32b", "url": "http://127.0.0.1:8000"},
-    {"id": "llama-3.3-70b", "url": "http://127.0.0.1:8001"}
+    {"id": "qwen3-32b", "url": "http://127.0.0.1:8000",
+     "container": "gguf", "path": "/srv/models/qwen3-32b",
+     "quant": "q4_k_m", "context": 32768},
+    {"id": "llama-3.3-70b", "url": "http://127.0.0.1:8001",
+     "container": "safetensors", "path": "/srv/models/llama-3.3-70b",
+     "quant": "q4_k_m", "context": 131072}
   ]
 }
 ```
@@ -75,6 +79,12 @@ The installer flags:
   several ids behind the one URL (#81). Each entry resolves to
   `--engine-url` unless a hand edit gives the model its own `url`.
   A re-run keeps an existing config's models.
+- `--container FMT`, `--path DIR`, `--quant WORD`, `--context N`
+  are the model's intake (#147), each applied to the `--model`
+  before the next one: the format the engine loads, the directory
+  the container lies in, and the serving facts the member claims.
+  A model leaves the installer with all four, or the installer
+  refuses — an id alone is a config the daemon refuses at boot.
 - `--engine-identity S` labels the engine, such as `vllm 0.8` or
   `llama.cpp b4321`. Labels are printable ASCII. The default is an
   existing config's identity, else `attached`. The label's first
@@ -104,21 +114,13 @@ hello is sent before the first probe.
 A slot's assurance rung is what the guild stands behind when it
 routes to the model:
 
-- **declared** — the default. The catalog lists the id, the member
-  stands behind what their engine loaded, and the guildhall's
-  policy floor decides whether such a model routes. Read that
-  plainly: the guild trusts the member's word and verifies nothing
-  above it without local weights to hash. A founder who wants more
-  than a word sets the entry's `assurance_min` (#118). An entry
-  floored at `hash-verified` routes only to nodes that hashed the
-  weights in place. A proxy fronting someone else's API never
-  reaches that rung.
-- **hash-verified** — the container lane (#89): the member declares
-  which catalog container their engine loads (gguf, rad,
-  safetensors, exl2, exl3, or nvfp4) and the directory it lies in; the beadle hashes
-  every file the signed set names in place — never fetched — and
-  the ad claims the byte guarantee with the set's manifest digest.
-  The config carries the pair:
+- **hash-verified** — the only rung an attach config produces, and
+  the byte guarantee. The member declares which catalog container
+  their engine loads (gguf, rad, safetensors, exl2, exl3, or nvfp4)
+  and the directory it lies in; the beadle hashes every file the
+  signed set names in place — never fetched — and the ad claims the
+  byte guarantee with the set's manifest digest. The config carries
+  the pair, with the serving facts the member claims (#147):
 
 ```json
 {
@@ -126,7 +128,8 @@ routes to the model:
   "url": "http://127.0.0.1:8000",
   "models": [
     {"id": "qwen3-32b", "container": "gguf",
-     "path": "/srv/models/qwen3-32b"}
+     "path": "/srv/models/qwen3-32b",
+     "quant": "q4_k_m", "context": 32768}
   ]
 }
 ```
@@ -134,9 +137,45 @@ routes to the model:
   Keep the directory outside /home on the NixOS module (the unit
   hides that tree) and outside nothing in particular for the
   installer — readable is enough, nothing is ever written.
+- **declared** — the catalog lists the id and the member stands
+  behind what their engine loaded, with nothing hashed. The config
+  no longer produces this rung (#147): an id attached by name alone
+  is the trust hole the entry comparison exists for, so a model
+  without a declared container is refused at startup. The rung stays
+  in the protocol for future shapes (weights-less proxies), where an
+  entry floored at `hash-verified` (#118) keeps them out of the
+  routing surface.
 - **challenge-verified** — the engine currently passes the guild's
   signed behavioral challenge (#9). The guildhall's verdict to
   mint; a beadle never sends it.
+
+### The words the config claims (#147)
+
+The founder blesses an entry with serving facts: a quant and a
+context window. The beadle holds the signed entry, and a config
+word that contradicts it refuses the model — the model does not
+load, does not advertise, and the journal names both words. The
+claim is policed where it is made, exactly as a hash mismatch is.
+
+Only a word the config states is checked. An absent quant or
+context claims nothing of its own, and the entry's word governs
+alone. A matching word changes nothing.
+
+- **Context is exact match, at every rung.** The bytes pin the
+  weights, not the window the engine serves them through, so the
+  config's word is the only fact about it even on hash-verified
+  models. A smaller window is not the stricter fact: the relay's
+  token bands derive from the entry's number, and a node serving
+  less breaks the requests that number routes. A larger one
+  contradicts the signed contract the same way. The honest paths
+  are the entry's number in the config, or a corrected entry —
+  the founder's hand edit of the catalog stays open as the
+  deliberate exception.
+- **Quant is checked at the declared rung only.** At the hash rung
+  the bytes arbitrate: a different quant is a different artifact,
+  and its hashes refuse. Verified weights serve even against a
+  stale entry word — the entry is the founder's to correct, not
+  the member's to out-argue with a contradicting config.
 
 ### Which container is mine
 
@@ -152,7 +191,7 @@ weights and pointed the engine at them:
 | ExLlamaV3 | an exl3 quant dir: the index + its shards + `quantization_config.json` | `container: "exl3"`, path = the quant dir |
 | vLLM, TensorFold | an NVIDIA NVFP4 checkpoint: `hf_quant_config.json` + the index's shards | `container: "nvfp4"`, path = the snapshot dir |
 | Radiance | its `.rad` container | `container: "rad"`, path = the dir holding it |
-| Ollama | a content-addressed blob store, no manifest names | declare nothing — stay at declared, or wait for the challenge rung |
+| Ollama | a content-addressed blob store, no manifest names | no attach today — the blobs cannot match a signed set; wait for the challenge rung |
 
 The container word is the member's claim about the format the
 engine loads. The hash rung proves the named files' bytes, not the
@@ -166,8 +205,8 @@ must exist under the declared path and hash clean, so a mismatched
 directory means the model never advertises — and the journal names
 the file that was missing or mismatched. An Ollama member's blobs
 are content-addressed with no manifest names, so no directory can
-match a set; that is what the declared rung (and, later, the
-challenge rung) is for.
+match a set; there is no attach for that shape today, and the
+challenge rung is the lane that may carry it later.
 
 ## The behavior lane
 
