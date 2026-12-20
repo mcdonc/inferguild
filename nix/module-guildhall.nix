@@ -271,13 +271,17 @@ in
       default = null;
       description = ''
         The operator group (#174): a group the module creates whose
-        members run the guildhall CLI against the state dir without
-        sudo. When set, the state dir becomes 2770 with this group
-        (the setgid bit mints shared files into the shared group),
-        the default stores inside become 0660, and the lock siblings
-        become 0666. The CLI preserves a store's mode across its
-        atomic rewrites, so the daemon and the operators share the
-        stores. Null: today's shape, byte for byte.
+        members mint and revoke keys and tokens against the default
+        stores without sudo. When set, the state dir becomes 2770
+        with this group (the setgid bit mints shared files into the
+        shared group), the default stores inside become 0660, and
+        the lock siblings become 0666. The CLI preserves a store's
+        mode across its atomic rewrites, so the daemon and the
+        operators share the stores. Null: today's behavior.
+        Two boundaries to know: membership carries raw write on the
+        whole state dir (a member can delete the ledger), and the
+        ledger-backed verbs (member list, member elevate) still
+        need root — the ledger is never group-normalized.
       '';
     };
 
@@ -286,7 +290,8 @@ in
       default = [ ];
       description = ''
         Accounts put into operatorGroup. Group members can mint and
-        revoke credentials for any member — founder-adjacent power;
+        revoke credentials for any member, and hold raw write on the
+        state dir (the ledger included) — founder-adjacent power;
         grant it to admins only. Requires operatorGroup.
       '';
     };

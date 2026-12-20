@@ -311,6 +311,8 @@ assert lib.hasInfix "operatorUsers requires operatorGroup" (lib.head badOpsUsers
 assert lib.length badOpsName == 1;
 assert lib.hasInfix "must be a valid group name" (lib.head badOpsName).message;
 assert !lib.hasInfix "chmod 2770" opsOffPrestart;
+assert !lib.hasInfix "chgrp" opsOffPrestart;
+assert !(evalMin.config.users.groups ? "guildhall-ops");
 
 # The rendered unit file: the store seeding runs as root (exactly one
 # "+" prefix — NixOS's preStart attr renders WITHOUT one, so the
