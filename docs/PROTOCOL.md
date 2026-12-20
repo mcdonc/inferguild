@@ -523,6 +523,110 @@ nothing: the rung's word stays the guildhall's, and an advertised
 `challenge-verified` value is refused at arrival
 (§3) — the mint is the verdict's, never the frame's.
 
+## 10. Invitations — the attestation lifecycle
+
+Membership starts with an invitation two members sign (#117). This
+section sketches the lifecycle, the rule that gates it, and the
+record it leaves. The surface is the guildhall's HTTP API and the
+members' CLI; the beadle wire (§1–§9) carries none of it.
+
+### Lifecycle: draft → cosign → mint → grant
+
+1. **Draft.** A sponsor writes the invitation: the invitee's
+   display name, the mailbox the invite will go to, and a one-line
+   reason the invitee and the founder both read. The row lands in
+   the ledger. No code exists.
+2. **Cosign.** A distinct member signs it with their own member
+   key. The cosigner is never the sponsor.
+3. **Mint.** Both signatures present, the hall mints the code:
+   `inv_` plus ten unambiguous characters, single-use, with a fixed
+   seven-day expiry. No code exists before this point, and a row
+   mints exactly once.
+4. **Grant.** The invitee redeems the code at signup (#120). The
+   hall marks it spent. No founder approval sits in the way; the
+   attestation is the founder's to read at any time.
+
+The hall emails the invite on mint: the signup URL, the sponsor and
+cosigner names, the reason, the expiry (#127). Transport is plain
+SMTP with STARTTLS when the relay offers it (`-smtp-addr`,
+`-smtp-from`). A relay that refuses the mail logs an error line and
+leaves the code minted, single-use, and retrievable from the CLI.
+The sponsor hand-delivers, and nothing is lost. Forwarding the mail
+changes nothing: whoever holds the code becomes the member.
+
+### Eligibility
+
+Tenure is measured against ledger genesis. Genesis is migration
+v1's apply time, the moment the store first opened. The stamp
+survives every backup and restore, so tenure never drifts across a
+restore.
+
+The requirement is the friendlier of two thresholds:
+
+```
+required = min(pct/100 · guild_lifetime, cap)
+```
+
+Four guildhall flags set the rule, reported on the boot line:
+
+- `-invite-since` (default 10) — the sponsor's percentage of guild
+  lifetime.
+- `-cosign-since` (default 50) — the cosigner's percentage.
+- `-invite-max-wait` (default 90d) — the sponsor's high-water cap.
+- `-cosign-max-wait` (default 180d) — the cosigner's cap. A cap of
+  0 disables it, leaving the pure-percentage rule.
+
+The cap exists because a bare percentage grows without bound. A
+member joining a twenty-year-old guild at 50% would wait a decade;
+the percentage governs a young guild and the cap governs an old
+one. Two properties hold, and tests pin both: no member ever waits
+longer than the cap, and the requirement never decreases. The
+percentage can only shorten a wait, never lengthen one. Later
+joiners wait weakly longer, so the seniority gradient survives,
+bounded.
+
+Sponsor and cosigner are distinct members, both in good standing at
+signing time (a balance not past the fairness floor). Members see
+no percentages: the account page shows two server-computed badges,
+can invite and can cosign, each no with its reason.
+
+**Elevation.** The guild may bring a member into the founding
+cohort late, by assembly decision. `guildhall member elevate <name>
+-reason "<decision>"` marks the member permanently and records the
+decision as a visible ledger event. Elevation waives the tenure
+wait only. It never waives the two-signature gate, the standing
+check, or sponsor ≠ cosigner.
+
+**Founder self-execution.** The founder is the trust root and
+already mints member keys unilaterally. An invitation the founder
+drafts mints without a cosign, and the attestation records the
+prerogative: sponsor = cosigner = founder. This is what unblocks a
+one-member guild. The exemption belongs to the founder alone.
+
+### The attestation record
+
+The ledger holds one row per invitation. The attested fields are
+immutable by trigger: invitee, email, reason, sponsor, drafted_at.
+The lifecycle moves the rest:
+
+| field | meaning |
+| ----- | ------- |
+| invitee | the display name the invitation carries |
+| email | the mailbox the invite goes to; the sponsor attests it |
+| reason | the one line the invitee and the founder both read |
+| sponsor | the member who wrote the invitation |
+| cosigner | the second signature; empty until it lands |
+| status | drafted, signed, or minted |
+| code | the capability; empty until the mint, unique when set |
+| drafted_at / cosigned_at / minted_at | the lifecycle's stamps |
+| expires | when the code dies (mint + seven days) |
+| granted_at | when the code was redeemed; empty until then |
+
+The two-signature gate is enforced by the store, not by
+convention. The cosign update only moves a drafted row. The mint
+update only moves a signed one. A second code on one row is
+refused.
+
 ## Non-goals
 
 No job resumption across reconnects. No node↔node messages. No
