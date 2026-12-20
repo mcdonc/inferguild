@@ -72,10 +72,11 @@ func ValidateMarkerSet(format string, files []ModelFile) error {
 	hasMarker := false
 	shards := 0
 	for _, f := range files {
-		if f.Name == marker {
+		name := strings.ToLower(f.Name)
+		if name == marker {
 			hasMarker = true
 		}
-		if strings.HasSuffix(f.Name, ".safetensors") {
+		if strings.HasSuffix(name, ".safetensors") {
 			shards++
 		}
 	}

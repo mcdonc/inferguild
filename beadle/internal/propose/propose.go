@@ -178,9 +178,10 @@ func (p *Proposer) scan() {
 			Files:     files,
 		}
 		if err := protocol.ValidateModelPropose(prop); err != nil {
-			// Unreachable for a measured set — the builder enforces
-			// the same shape — but the wire never carries an
-			// unchecked frame.
+			// Near-unreachable: the builder enforces the shape the
+			// validator checks — except a marker-quant index may name a
+			// shard the suffix rule does not count, and the wire never
+			// carries an unchecked frame.
 			p.log.Info("model not proposed; the draft is malformed",
 				"model", lane.ID, "err", err)
 			continue
