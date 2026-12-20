@@ -88,6 +88,40 @@ func TestProductionCatalogPriceShape(t *testing.T) {
 	}
 }
 
+// TestProductionCatalogReasoningHint pins the reasoning budget
+// hint (#114) on the committed file: glm-4.7-flash, the guild's one
+// thinking model, carries a positive hint inside its context, and
+// the three instruct entries carry none — the founder's edits fail
+// CI here, loudly.
+func TestProductionCatalogReasoningHint(t *testing.T) {
+	doc, err := catalog.Load(productionPath)
+	if err != nil {
+		t.Fatalf("the production catalog does not load: %v", err)
+	}
+	for _, m := range doc.Models {
+		if m.ID == "glm-4.7-flash" {
+			if m.ReasoningMinTokens <= 0 || m.ReasoningMinTokens >= m.Context {
+				t.Fatalf(
+					"model %q sets reasoning_min_tokens %d — positive, inside its "+
+						"context %d",
+					m.ID,
+					m.ReasoningMinTokens,
+					m.Context,
+				)
+			}
+			continue
+		}
+		if m.ReasoningMinTokens != 0 {
+			t.Fatalf(
+				"model %q carries reasoning_min_tokens %d — an instruct entry "+
+					"names no hint",
+				m.ID,
+				m.ReasoningMinTokens,
+			)
+		}
+	}
+}
+
 // TestProductionCatalogPricesAndBands pins the billing seam against
 // the committed file: a Service opened over the production catalog
 // answers Pricing for every entry, the manifest price flows through

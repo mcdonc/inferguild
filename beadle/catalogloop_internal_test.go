@@ -87,6 +87,19 @@ func (c staticHubCatalog) Entries() []protocol.ModelEntry {
 	return out
 }
 
+// ReasoningMin answers the relay's reasoning-budget seam (#114):
+// the entry's hint, absent when it names none.
+func (c staticHubCatalog) ReasoningMin(model string) (int, bool) {
+	for i := range c.signed.Catalog.Models {
+		if c.signed.Catalog.Models[i].ID != model {
+			continue
+		}
+		h := c.signed.Catalog.Models[i].ReasoningMinTokens
+		return h, h > 0
+	}
+	return 0, false
+}
+
 func (c staticHubCatalog) Rate(model, rung string) (protocol.Price, bool) {
 	for i := range c.signed.Catalog.Models {
 		if c.signed.Catalog.Models[i].ID != model {

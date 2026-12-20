@@ -77,6 +77,13 @@ type modelObject struct {
 	XGuildNodes int `json:"x-guild-nodes"` // nodes hot
 	// jobs queued at the hot nodes
 	XGuildQueueDepth int `json:"x-guild-queue-depth"`
+
+	// The model's reasoning budget hint (#114): the tokens a
+	// thinking model typically spends in reasoning_content before
+	// user-visible content. Zero: a straight instruct model — no
+	// hint, and the gateway raises nothing. The same number the
+	// chat response carries in X-Guild-Reasoning-Budget.
+	XGuildReasoningMinTokens int `json:"x-guild-reasoning-min-tokens"`
 }
 
 // ModelsHandler serves GET /v1/models. Mount beside the chat
@@ -115,16 +122,19 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 	for i, e := range entries {
 		nodes, queue := r.hotNodes(e.ID)
 		data = append(data, modelObject{
-			ID:                  e.ID,
-			Object:              "model",
-			Created:             created,
-			OwnedBy:             modelsOwnedBy,
-			Label:               modelLabel(e.ID, nodes, queue),
-			Rank:                i,
-			XGuildPriceInPer1k:  e.Price.InPer1k,
-			XGuildPriceOutPer1k: e.Price.OutPer1k,
-			XGuildNodes:         nodes,
-			XGuildQueueDepth:    queue,
+			ID:      e.ID,
+			Object:  "model",
+			Created: created,
+			OwnedBy: modelsOwnedBy,
+			Label: modelLabel(
+				e.ID, nodes, queue, e.ReasoningMinTokens,
+			),
+			Rank:                     i,
+			XGuildPriceInPer1k:       e.Price.InPer1k,
+			XGuildPriceOutPer1k:      e.Price.OutPer1k,
+			XGuildNodes:              nodes,
+			XGuildQueueDepth:         queue,
+			XGuildReasoningMinTokens: e.ReasoningMinTokens,
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -178,8 +188,10 @@ func (r *Relay) catalogAdvertised(model, digest string) bool {
 // figure is the ads' own queue report, a job count, not seconds —
 // the wire carries no wait estimate to render. Zero hot nodes
 // keeps the full form: the label says plainly what a dispatch
-// would find.
-func modelLabel(id string, nodes, queue int) string {
+// would find. A thinking model (#114) ends the label with
+// "· thinks": the model reasons before answering, and the hint's
+// number is the entry's x-guild-reasoning-min-tokens.
+func modelLabel(id string, nodes, queue, reasoningMin int) string {
 	var b strings.Builder
 	b.WriteString(prettyModel(id))
 	fmt.Fprintf(&b, " · %d node", nodes)
@@ -187,6 +199,9 @@ func modelLabel(id string, nodes, queue int) string {
 		b.WriteByte('s')
 	}
 	fmt.Fprintf(&b, " hot · queue %d", queue)
+	if reasoningMin > 0 {
+		b.WriteString(" · thinks")
+	}
 	return b.String()
 }
 

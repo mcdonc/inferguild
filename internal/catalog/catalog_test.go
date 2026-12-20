@@ -429,6 +429,40 @@ func TestValidateAcceptsAssuranceMin(t *testing.T) {
 	}
 }
 
+// TestValidateReasoningMin pins the reasoning budget hint's shape
+// (#114): zero (absent) and a hint inside the context are valid; a
+// negative count and a hint at or above the entry's own context
+// are curation typos, refused at load.
+func TestValidateReasoningMin(t *testing.T) {
+	for _, hint := range []int{0, 1, 8191} {
+		d := fixtureDoc(1)
+		d.Models[0].ReasoningMinTokens = hint
+		if err := catalog.Validate(d); err != nil {
+			t.Fatalf("reasoning_min_tokens %d refused: %v", hint, err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		hint int
+	}{
+		{"negative", -1},
+		{"at the context", 8192},
+		{"above the context", 9000},
+	} {
+		d := fixtureDoc(1)
+		d.Models[0].ReasoningMinTokens = tc.hint
+		err := catalog.Validate(d)
+		if err == nil || !strings.Contains(err.Error(), "reasoning_min_tokens") {
+			t.Fatalf(
+				"%s hint %d: err %v, want a reasoning_min_tokens refusal",
+				tc.name,
+				tc.hint,
+				err,
+			)
+		}
+	}
+}
+
 // TestLoad reads a real file: the good fixture parses, and a
 // malformed or invalid one fails with the path in the error.
 func TestLoad(t *testing.T) {

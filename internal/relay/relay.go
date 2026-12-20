@@ -56,6 +56,19 @@ const defaultMaxAttempts = 2
 // Authorization header's key).
 const HeaderAssuranceMin = "X-Guild-Assurance-Min"
 
+// HeaderReasoningBudget names the model's reasoning budget hint
+// (#114) on the chat response: the entry's reasoning_min_tokens,
+// present only when the Book of Rates carries one for the model —
+// a thinking model answers with the header, a straight instruct
+// model without it. The header is set before dispatch, so an error
+// answer for the model (a 404 with no node, a 402 below the floor)
+// carries it too. The hint is the same number the gateway raises
+// a smaller max_tokens to before dispatch, so a client that sent
+// less can read what its request became and budget its next one
+// (the /v1/models entry carries it too, as
+// x-guild-reasoning-min-tokens).
+const HeaderReasoningBudget = "X-Guild-Reasoning-Budget"
+
 // Verdicts is the challenge rung's mint (#90): the challenge
 // scheduler's answer to one question — does this node currently
 // pass the guild's signed behavioral challenge for this model?
@@ -431,6 +444,11 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
+	// The reasoning budget (#114): a thinking model's request is
+	// raised to its entry's hint before anything judges it — the
+	// floor gate prices the budget the dispatch will actually
+	// carry, and the client-visible header names the model's hint.
+	r.applyReasoningBudget(w, &creq, model)
 	// The assurance floor (#84): the requester's rung word from the
 	// header, never below the moot's configured floor. A garbage
 	// word is answered here — before any node is picked — because
@@ -553,6 +571,52 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		"overloaded",
 		"no node could take the job",
 	)
+}
+
+// applyReasoningBudget applies the entry's reasoning budget hint
+// (#114) to one parsed request: a thinking model spends its hint's
+// tokens in reasoning_content before any user-visible text, so a
+// client max_tokens below the hint buys an empty answer at full
+// price — the engine stops at length with the whole budget spent
+// thinking the client never asked to read. The request is raised
+// to the hint before dispatch: the client gets content, the
+// metered completion_tokens name what actually ran, and the
+// response carries the hint in HeaderReasoningBudget. A request
+// already at or above the hint passes untouched — the client's own
+// ceiling stands; a model without a hint is never touched at all.
+func (r *Relay) applyReasoningBudget(
+	w http.ResponseWriter,
+	creq *protocol.ChatRequest,
+	model string,
+) {
+	if r.cfg.Billing == nil || r.cfg.Billing.Catalog == nil {
+		return
+	}
+	hint, ok := r.cfg.Billing.Catalog.ReasoningMin(model)
+	if !ok {
+		return
+	}
+	w.Header().Set(HeaderReasoningBudget, strconv.Itoa(hint))
+	if creq.MaxTokens != nil && *creq.MaxTokens >= hint {
+		return
+	}
+	sent := 0
+	if creq.MaxTokens != nil {
+		sent = *creq.MaxTokens
+	}
+	raised := hint
+	creq.MaxTokens = &raised
+	if sent > 0 {
+		r.log.Info(
+			"max_tokens raised to the model's reasoning budget",
+			"model", model, "sent", sent, "raised_to", hint,
+		)
+	} else {
+		r.log.Info(
+			"max_tokens set to the model's reasoning budget",
+			"model", model, "raised_to", hint,
+		)
+	}
 }
 
 // requestAssuranceFloor resolves one request's dispatch floor (#84):

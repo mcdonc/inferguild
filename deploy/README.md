@@ -16,9 +16,19 @@ re-signs on change.
 | `qwen2.5-14b-q4` | Qwen2.5 14B Instruct | IQ4_XS, 7.6 GiB | t2 | the tier's edge, ~15–20 tok/s on a t2 GPU |
 | `glm-4.7-flash` | GLM-4.7-Flash (MoE) | UD-Q3_K_XL, 12.8 GiB | t2 | the first attached-node entry: 128K context, ~30 tok/s hybrid-offloaded on a 12GB card (the founder's own box) |
 
-All three are straight instruct models. No thinking models: the
-gateway meters every token, and invisible `<think>` output would bill
-members for tokens they never see. Licenses: Apache-2.0 (the Qwen
+Four entries, and one of them thinks. `glm-4.7-flash` is an
+interleaved reasoner: it spends hundreds of tokens in
+`reasoning_content` before any user-visible answer (~700 measured
+for one sentence). Its entry carries `reasoning_min_tokens` (#114):
+the gateway raises a client `max_tokens` below that hint to it
+before dispatch, and publishes the hint on `/v1/models` as
+`x-guild-reasoning-min-tokens`. Without the raise, a modest
+`max_tokens` buys an empty answer at full price — the engine stops
+at length with the whole budget spent thinking. The other three are
+straight instruct models: no hint, no raise. The gateway meters
+every token either way, and `reasoning_content` bills like content —
+the hint exists so the metered tokens produce an answer, not silence
+the client never asked to read. Licenses: Apache-2.0 (the Qwen
 pair), the Llama community license (the Meta model).
 
 There is no t3-or-above entry on purpose. The guild's serving
