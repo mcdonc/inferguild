@@ -285,6 +285,17 @@ holds them. What the signature buys is verification **in place**:
   self-sorts by measured groats-per-token, exactly as a slow 4090
   does. Capacity ads carry `gpu.backend` and a self-benchmarked rate,
   not nameplate assumptions.
+- **The bless derives the band from the bytes (#150).** The founder's
+  recurring act is the bless, not a hand edit of the Book of Rates,
+  so the suggestion does the thinking. It sums the draft's measured
+  file sizes, adds a cache allowance for the context window, and
+  takes the smallest tier class whose VRAM band holds the total. A
+  high-precision quant family climbs one class. The tier table
+  carries each class's price column, so the suggestion reads the
+  same table the plausibility check does. The founder keeps the
+  override. The tier and price flags correct a suggestion that
+  looks wrong, and that is the only time the founder thinks about
+  tiers at all.
 
 ### Beadle distribution
 

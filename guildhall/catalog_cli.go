@@ -181,10 +181,11 @@ func runCatalogApprove(args []string) int {
 	addAddrFlags(fs, o)
 	tier := fs.String("tier", "",
 		"the performance class (t1–t5; default: derived from the draft's "+
-			"claimed context and quant)")
+			"measured size, context, and quant)")
 	price := fs.String("price", "",
-		"groats per K-token, in:out (e.g. 2:4; default: derived from the "+
-			"draft's claims)")
+		"groats per K-token, in:out (e.g. 2:4; default: the suggested "+
+			"tier's table price, doubled when the quant is "+
+			"high-precision)")
 	as := fs.String("as", "",
 		"bless under this id instead of the draft's — the namespaced-id "+
 			"resolution of a catalog conflict")

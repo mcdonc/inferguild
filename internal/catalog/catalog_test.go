@@ -58,6 +58,82 @@ func writeTemp(t *testing.T, b []byte) string {
 	return p
 }
 
+// TestTierPriceColumn pins the price column (#150): the class's
+// price answers from the table — the founder's ladder, byte for
+// byte (1/2, 2/4, 3/6, 4/8, 6/12; the out half at twice the in
+// half) — so the bless's suggestion and the founder's hand-set
+// prices stay commensurable by construction. An unknown class
+// prices nothing.
+func TestTierPriceColumn(t *testing.T) {
+	want := map[string][2]int64{
+		"t1": {1, 2},
+		"t2": {2, 4},
+		"t3": {3, 6},
+		"t4": {4, 8},
+		"t5": {6, 12},
+	}
+	for id, io := range want {
+		p, ok := catalog.TierPrice(id)
+		if !ok {
+			t.Fatalf("TierPrice(%s): not a class", id)
+		}
+		if p.InPer1k != io[0] || p.OutPer1k != io[1] {
+			t.Fatalf("TierPrice(%s) = %d:%d, want %d:%d",
+				id, p.InPer1k, p.OutPer1k, io[0], io[1])
+		}
+	}
+	if _, ok := catalog.TierPrice("t9"); ok {
+		t.Fatal("an unknown class priced itself")
+	}
+}
+
+// TestSmallestTierFor pins the band walk (#150): the smallest
+// class whose ceiling holds the need — boundaries inclusive at
+// the ceiling, and the ceilingless top class catches what the
+// table cannot bound.
+func TestSmallestTierFor(t *testing.T) {
+	cases := []struct {
+		need int64
+		want string
+	}{
+		{0, "t1"},
+		{8192, "t1"},
+		{8193, "t2"},
+		{16384, "t2"},
+		{16385, "t3"},
+		{24576, "t3"},
+		{24577, "t4"},
+		{49152, "t4"},
+		{49153, "t5"},
+		{1 << 20, "t5"},
+	}
+	for _, c := range cases {
+		if got := catalog.SmallestTierFor(c.need).ID; got != c.want {
+			t.Fatalf("SmallestTierFor(%d) = %s, want %s", c.need, got, c.want)
+		}
+	}
+
+	// The map and the walk stay in sync: a class the table names
+	// but the walk cannot reach is a class the suggestion never
+	// returns. The ceiling rung proves each class's own band
+	// selects it; the top class proves by its floor, its ceiling
+	// being none.
+	for _, id := range []string{"t1", "t2", "t3", "t4", "t5"} {
+		cl, ok := catalog.TierOf(id)
+		if !ok {
+			t.Fatalf("TierOf(%s): not a class", id)
+		}
+		need := int64(cl.VRAMMaxMB)
+		if cl.VRAMMaxMB == 0 {
+			need = int64(cl.VRAMMinMB) + 1
+		}
+		if got := catalog.SmallestTierFor(need).ID; got != id {
+			t.Fatalf("the walk never reaches %s: SmallestTierFor(%d) = %s",
+				id, need, got)
+		}
+	}
+}
+
 // TestAttachedContainers pins the identity-level entries (#89): a
 // model entry carries the attached containers — a safetensors index
 // plus its shards, a .rad container, a second GGUF — url-less,

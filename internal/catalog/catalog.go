@@ -56,11 +56,12 @@ const SigPrefix = "ed25519:"
 // void is for the impossible, not the impressive, and a table that
 // voids honest hardware is worse than no table.
 type Tier struct {
-	ID        string
-	VRAMMinMB int     // less VRAM than this does not hold the class's quants
-	VRAMMaxMB int     // 0: no ceiling (the top of the table)
-	TokSMin   float64 // the slow end of the expected band
-	TokSMax   float64 // the fast end — the plausibility ceiling (#36)
+	ID           string
+	VRAMMinMB    int     // less VRAM than this does not hold the class's quants
+	VRAMMaxMB    int     // 0: no ceiling (the top of the table)
+	TokSMin      float64 // the slow end of the expected band
+	TokSMax      float64 // the fast end — the plausibility ceiling (#36)
+	PriceInPer1k int64   // the class's in price; out at twice in
 }
 
 // tiers is the phase-0 tier table. One anchor is DESIGN's own
@@ -69,38 +70,72 @@ type Tier struct {
 // an 8B impersonating a 32B runs ~3× the 32B's rate and lands far
 // above t3's ceiling, while a well-cooled card stays inside its
 // own class. The table is code on purpose: the same table feeds the
-// plausibility check and the manifest's tier pricing, so the check
-// and the prices stay commensurable.
+// plausibility check and the manifest's tier pricing (the price
+// column below, read through TierPrice), so the check and the
+// prices stay commensurable by construction, not by convention.
 var tiers = map[string]Tier{
-	"t1": {ID: "t1", VRAMMinMB: 0, VRAMMaxMB: 8192, TokSMin: 1, TokSMax: 250},
+	"t1": {
+		ID: "t1", VRAMMinMB: 0, VRAMMaxMB: 8192,
+		TokSMin: 1, TokSMax: 250, PriceInPer1k: 1,
+	},
 	"t2": {
-		ID:        "t2",
-		VRAMMinMB: 8192,
-		VRAMMaxMB: 16384,
-		TokSMin:   5,
-		TokSMax:   150,
+		ID: "t2", VRAMMinMB: 8192, VRAMMaxMB: 16384,
+		TokSMin: 5, TokSMax: 150, PriceInPer1k: 2,
 	},
 	"t3": {
-		ID:        "t3",
-		VRAMMinMB: 16384,
-		VRAMMaxMB: 24576,
-		TokSMin:   25,
-		TokSMax:   100,
+		ID: "t3", VRAMMinMB: 16384, VRAMMaxMB: 24576,
+		TokSMin: 25, TokSMax: 100, PriceInPer1k: 3,
 	},
 	"t4": {
-		ID:        "t4",
-		VRAMMinMB: 24576,
-		VRAMMaxMB: 49152,
-		TokSMin:   5,
-		TokSMax:   60,
+		ID: "t4", VRAMMinMB: 24576, VRAMMaxMB: 49152,
+		TokSMin: 5, TokSMax: 60, PriceInPer1k: 4,
 	},
-	"t5": {ID: "t5", VRAMMinMB: 49152, VRAMMaxMB: 0, TokSMin: 1, TokSMax: 40},
+	"t5": {
+		ID: "t5", VRAMMinMB: 49152, VRAMMaxMB: 0,
+		TokSMin: 1, TokSMax: 40, PriceInPer1k: 6,
+	},
 }
+
+// tierOrder is the table's classes, smallest band first — the map
+// above is lookup by id, this walk is the band fit.
+var tierOrder = []string{"t1", "t2", "t3", "t4", "t5"}
 
 // TierOf returns the performance class with that id.
 func TierOf(id string) (Tier, bool) {
 	t, ok := tiers[id]
 	return t, ok
+}
+
+// TierPrice returns the class's price from the table's column:
+// the in half as cataloged, the out half at twice the in half —
+// the shape the founder's table has always priced at. The bless's
+// suggestion (the guildhall's SuggestTierPrice) reads its defaults
+// here, so a class's band, its plausibility ceiling, and its price
+// answer from one row. ok is false for an unknown class.
+func TierPrice(id string) (protocol.Price, bool) {
+	t, ok := tiers[id]
+	if !ok {
+		return protocol.Price{}, false
+	}
+	return protocol.Price{
+		InPer1k:  t.PriceInPer1k,
+		OutPer1k: 2 * t.PriceInPer1k,
+	}, true
+}
+
+// SmallestTierFor returns the smallest class whose VRAM band
+// holds a need measured in MiB — placement's "a node loads the
+// highest-tier model it can hold" read in reverse: the lowest
+// class that fits the model. The top class has no ceiling, so a
+// need always fits somewhere; the walk decides, never the caller.
+func SmallestTierFor(vramMiB int64) Tier {
+	for _, id := range tierOrder {
+		t := tiers[id]
+		if t.VRAMMaxMB == 0 || vramMiB <= int64(t.VRAMMaxMB) {
+			return t
+		}
+	}
+	return tiers["t5"]
 }
 
 // Document is the founder-curated catalog file (DESIGN: catalog

@@ -515,23 +515,87 @@ func TestIntakeAttributes(t *testing.T) {
 	}
 }
 
-// TestSuggestTierPrice pins the derived defaults: deterministic on
-// the claims, climbing with the context window, bumped one class
-// by a high-precision quant.
+// giB is a test's GiB in bytes.
+func giB(n int64) int64 { return n << 30 }
+
+// fileOf is one shard line with a well-formed hash.
+func fileOf(name string, bytes int64) protocol.ModelFile {
+	return protocol.ModelFile{Name: name, SHA256: hexOf('e'), Bytes: bytes}
+}
+
+// TestSuggestTierPrice pins the derived defaults: the tier is the
+// smallest class whose VRAM band holds the files' byte total plus
+// the context window's cache allowance; the price is the tier
+// table's column, doubled for the high-precision quants.
 func TestSuggestTierPrice(t *testing.T) {
-	tier, price := SuggestTierPrice("q4_k_m", 8192)
-	if tier != "t1" || price.InPer1k != 1 || price.OutPer1k != 2 {
-		t.Fatalf("small q4 suggests %s %+v", tier, price)
+	// DESIGN's anchor: a 14B-q4 draft, ~9 GiB of weights at a 32k
+	// window, lands in t3's 16–24 GB band — the cache allowance is
+	// what puts it there (the weights alone stay inside t2), so this
+	// case pins the allowance's factor.
+	weights := giB(9)
+	tier, price := SuggestTierPrice("q4_k_m", 32768,
+		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)})
+	if tier != "t3" || price.InPer1k != 3 || price.OutPer1k != 6 {
+		t.Fatalf("14B-q4 at 32k suggests %s %+v, want t3 3:6", tier, price)
 	}
-	tier, price = SuggestTierPrice("q4_k_m", 131072)
-	if tier != "t4" || price.InPer1k != 4 {
-		t.Fatalf("128k q4 suggests %s %+v", tier, price)
+
+	// The same weights at an 8k window still fit t2: the window
+	// drives the allowance, and the allowance moves the band.
+	if a, _ := SuggestTierPrice("q4_k_m", 8192,
+		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)}); a != "t2" {
+		t.Fatalf("14B-q4 at 8k tier = %s, want t2", a)
 	}
-	tier, price = SuggestTierPrice("q8_0", 8192)
-	if tier != "t2" || price.InPer1k != 2 || price.OutPer1k != 4 {
-		t.Fatalf("8k q8 suggests %s %+v", tier, price)
+
+	// A multi-file safetensors draft sums its shards: a 32B-q4
+	// across three shards is ~18 GiB of weights and lands in t4 —
+	// not in the class one shard would pick.
+	shards := []protocol.ModelFile{
+		fileOf("m-32b-00001-of-00003.safetensors", giB(6)),
+		fileOf("m-32b-00002-of-00003.safetensors", giB(6)),
+		fileOf("m-32b-00003-of-00003.safetensors", giB(6)),
 	}
-	if a, _ := SuggestTierPrice("q4_k_m", 32768); a != "t2" {
-		t.Fatalf("32k q4 tier = %s, want t2", a)
+	tier, price = SuggestTierPrice("q4_k_m", 32768, shards)
+	if tier != "t4" || price.InPer1k != 4 || price.OutPer1k != 8 {
+		t.Fatalf("32B-q4 across 3 shards suggests %s %+v, want t4 4:8",
+			tier, price)
+	}
+
+	// High-precision quants climb one class on the same bytes, as
+	// today, and the price doubles with the climb.
+	for _, q := range []string{"q8_0", "fp16"} {
+		tier, price = SuggestTierPrice(q, 8192,
+			[]protocol.ModelFile{fileOf("m-7b.safetensors", giB(4))})
+		if tier != "t2" || price.InPer1k != 2 || price.OutPer1k != 4 {
+			t.Fatalf("%s at 8k suggests %s %+v, want t2 2:4", q, tier, price)
+		}
+	}
+
+	// The table's generous top: a 64-GiB need is t5's own, and a
+	// high-precision label past the ceiling keeps the tier but
+	// still doubles the price (today's cap, kept).
+	big := []protocol.ModelFile{fileOf("m-120b.gguf", giB(64))}
+	tier, price = SuggestTierPrice("q4_k_m", 131072, big)
+	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
+		t.Fatalf("120B-q4 suggests %s %+v, want t5 6:12", tier, price)
+	}
+	tier, price = SuggestTierPrice("q8_0", 131072, big)
+	if tier != "t5" || price.InPer1k != 12 || price.OutPer1k != 24 {
+		t.Fatalf("120B-q8 suggests %s %+v, want t5 12:24", tier, price)
+	}
+
+	// The clamp: the wire's claims carry no ceiling of their own,
+	// and the arithmetic wraps past int64 — a wrapped need would
+	// steer the suggestion to the cheapest class, the exact cheat
+	// the catalog exists to catch. An absurd claim saturates to the
+	// table's generous top instead.
+	tier, price = SuggestTierPrice("q4_k_m", 1<<45,
+		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)})
+	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
+		t.Fatalf("an absurd context suggests %s %+v, want t5 6:12", tier, price)
+	}
+	tier, price = SuggestTierPrice("q4_k_m", 32768,
+		[]protocol.ModelFile{fileOf("m-huge.gguf", int64(1)<<62)})
+	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
+		t.Fatalf("an absurd byte total suggests %s %+v, want t5 6:12", tier, price)
 	}
 }

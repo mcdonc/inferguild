@@ -740,12 +740,20 @@ set) replaces the draft in place. The queue is untrusted input
 rendered for a human decision: the signature stays founder-side,
 and the approval line shows exactly what is being blessed —
 member, id, container, digests, engine family. The approval
-inputs are tier and price only, with defaults derived from the
-claimed context and quant class; no technical field is
-founder-typed. The phase-0 surface is the operator CLI over HTTP:
-`guildhall catalog proposals`, `guildhall catalog approve <member>
-<model>`, `guildhall catalog deny <member> <model> --reason
-"..."`. The reason is required: the honest no says why.
+inputs are tier and price only. The defaults derive from the
+draft's measured set: the files' byte total sets the weights'
+size, the context window adds a cache allowance on top, and a
+high-precision quant family climbs one class. The tier is the
+smallest class whose VRAM band holds the total. The price is that
+class's column in the tier table, with the out half at twice the
+in half and a doubling for the high-precision families. No
+technical field is founder-typed. The `--tier` and `--price`
+flags stay as the override, and the founder reaches for them only
+when a suggestion looks wrong. The phase-0 surface is
+the operator CLI over HTTP: `guildhall catalog proposals`,
+`guildhall catalog approve <member> <model>`, `guildhall catalog
+deny <member> <model> --reason "..."`. The reason is required:
+the honest no says why.
 
 Approval merges the draft into the founder's catalog file as a new
 version. The hall already holds `-catalog-key`: the existing watch
