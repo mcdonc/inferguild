@@ -546,6 +546,86 @@ Legitimate server-side state, when it comes: prompt caching on the pinned
 session node (charge less per cached token), and at most guildhall-side
 object storage streamed into prompts (phase-2 optional, execution-free).
 
+## The member tier
+
+Every member-facing act follows one charter (#130): **every credential
+maps to a scope, and scope is decided at the endpoint, not in the
+caller.** The tier has no browser half. The CLI retraction (#158)
+took the pages out, and the `guild` command (#157) is how a member
+acts. The static front page stays the only public lens (#122), and it
+shows the honest pulse and nothing more.
+
+The scope table:
+
+| Credential | Scope |
+| --- | --- |
+| Founder key | Hall administration: bless/deny (#119), elevation (#117), key issue, revoke. CLI with Bearer, as today |
+| Invite code | One redemption: the member key minted for the attested invitee (#120). The one capability mail ever carries (#158) |
+| Member key | That member's own facts and acts (#157): links, address, serving tokens, the tab. Also their machines' OpenAI calls |
+| Node token | One beadle's hub session |
+| Serving token (#133) | One labeled app's `/v1` calls. Scoped, revocable alone |
+
+The member tier's credential set is the invite code, the member key,
+the node token, and the serving token. The set is closed. No fifth
+credential, ever.
+
+The shape of every member act is **verb → Bearer endpoint →
+self-scoped handler → ledger row**. The shipped verbs already follow
+it: join, link list/approve/deny, the address re-point, token
+issue/revoke, the tab. A new surface adds one verb, one endpoint
+whose handler reads the member from the key, and one ledger row. That
+is the whole work of making it safe.
+
+Four invariants hold across the tier:
+
+1. **Self-scope is mechanical.** The handler reads the member from
+   the key, never from a parameter. A handler that takes a member
+   name as input is a bug, and the parameter must not exist (#128:
+   "a member can change only their own"). A key cannot address
+   another member's objects because no verb can refer to them.
+2. **Founder power never enters the member tier.** A member key
+   authorizes member-scope acts only. Founder verbs stay in
+   `guildhall` (#157's split: one command per side of the wire). A
+   bless act answerable to a member key would be a new decision with
+   its own issue, never an extension of this charter.
+3. **Every state change lands in the ledger.** The posture is
+   self-executing but fully visible (#117): a new row, not an edit
+   (#128). A new surface gets the audit trail for free. There is no
+   second kind of act.
+4. **No new credential types.** The table above is the whole set.
+   Mail stays a doorbell (#121): nothing a mail contains causes an
+   effect anywhere (#158). Spent or expired capabilities answer
+   honestly through #117's lifecycle statuses, with no oracle.
+
+The refusal posture every surface inherits is one fixed JSON 401, no
+oracle (#158). Refusal is the fixed status and the CLI's honest text.
+There are no refusal pages because there are no pages.
+
+The charter refuses these outright:
+
+- Founder-privilege acts from a member key (invariant 2).
+- Cross-member reads. One member's verbs never return another
+  member's facts, nodes, or addresses.
+- Address- or mail-gated anything (#127, #128). The address is a
+  label, and no verb's availability depends on a mailbox.
+- Member keys on machine surfaces. The hub takes node tokens and
+  `/v1` takes serving tokens, however many verbs arrive.
+- Config intake in the member tier. `engine.json` lives on the
+  beadle's machine, where no member key can reach it. The member API
+  renders node state and never writes node config. Intake is the
+  beadle's own guided setup (`guild setup`).
+
+A new surface passes #157's gates, applied per act:
+
+- The route decides the scope. The handler reads the member from the
+  key, never from a parameter.
+- A state change writes a ledger row.
+- The reply carries only the authenticated member's own facts.
+- No new credential, no mail dependency, no founder power.
+- The key travels in the Authorization header alone. Never argv,
+  never a query string, never a log line.
+- Refusal is honest and fixed: the JSON 401, no oracle.
+
 ## Routing
 
 The router stays dumb on purpose: it routes on **declared properties
@@ -835,7 +915,7 @@ What the model picker will *not* show, and where it lives instead:
 
 | Concern                                  | Surface                              |
 | ---------------------------------------- | ------------------------------------ |
-| balance, floor, earnings, serving state  | `guild status` (guild CLI or account page) |
+| balance, floor, earnings, serving state  | `guild status` (the guild CLI) |
 | sensitivity tier (local/trusted/open)    | client policy, per request           |
 | who served you                           | the receipts log, post hoc           |
 | membership in several guilds             | several providers — a longer picker  |
