@@ -92,13 +92,19 @@ import (
 var version = "dev"
 
 func main() {
-	// CLI subcommands first (issues #22, #55): `beadle pause`,
-	// `beadle resume`, and `beadle status` are one-shot clients, not
-	// the daemon — pause/resume speak to the control socket only;
-	// status reads the control socket and the guildhall's account
-	// route. None of them dial the guildhall as the daemon would or
-	// touch the engine.
+	// CLI subcommands first (issues #22, #55, #148): `beadle
+	// pause`, `beadle resume`, and `beadle status` are one-shot
+	// clients, not the daemon — pause/resume speak to the control
+	// socket only; status reads the control socket and the
+	// guildhall's account route. `setup` is the guided intake's
+	// verb family: probe, locate, check, write, schema — local
+	// facts and files, no daemon and no guildhall dialed. None of
+	// these dial the guildhall as the daemon would or touch the
+	// engine.
 	if len(os.Args) > 1 {
+		if os.Args[1] == "setup" {
+			os.Exit(runSetup(os.Args[2:]))
+		}
 		if run, ok := controlCommands[os.Args[1]]; ok {
 			os.Exit(run(os.Args[2:]))
 		}
@@ -251,8 +257,10 @@ func runDaemon() int {
 		// shards re-verified (cached) — the store's moves drive the
 		// engine's gates. An accepted snapshot also pokes the
 		// proposer (#119): every configured container lane whose id
-		// the catalog does not carry is measured and proposed.
-		Catalog: catalogGateOf(store, &proposer),
+		// the catalog does not carry is measured and proposed — and
+		// is persisted into the state dir (#148), the setup verbs'
+		// comparison source.
+		Catalog: catalogGateOf(store, &proposer, *stateDir),
 		// The session consults the authority twice (#22): the
 		// advertisement's paused state and the job.start rejection.
 		Paused: auth.Paused,

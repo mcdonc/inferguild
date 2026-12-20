@@ -334,19 +334,41 @@ func verifierConfig(
 // because the dialer is built before the proposer is (its Send is
 // the dialer's own Propose); Run starts after the build, so the
 // pointer is set before any catalog can arrive.
+//
+// An accepted snapshot is also persisted into the state dir
+// (#148): the file is the setup verbs' comparison source, so
+// `setup write` judges a model's claimed facts against the
+// accepted entry while the daemon is off — the first-install flow
+// runs intake before any daemon exists to ask. The snapshot here
+// is already signature-verified (SetCatalog refused the rest).
 func catalogGateOf(
 	store *verify.Store,
 	proposer **propose.Proposer,
+	stateDir string,
 ) func(int, protocol.Catalog, string) error {
 	return func(version int, cat protocol.Catalog, signature string) error {
 		if err := store.SetCatalog(version, cat, signature); err != nil {
 			return err
+		}
+		if err := persistCatalog(stateDir, version, cat, signature); err != nil {
+			// The file is the intake comparison's source, not the
+			// serving path — a failed write degrades the verbs, never
+			// the gates, so the acceptance stands and the log carries
+			// the reason.
+			logPersist(err)
 		}
 		if p := *proposer; p != nil {
 			p.CatalogChanged()
 		}
 		return nil
 	}
+}
+
+// logPersist reports a failed snapshot persist. The gate runs in
+// the dialer's read loop, which owns no logger; stderr is the
+// daemon's own sink (slog's TextHandler writes there).
+func logPersist(err error) {
+	fmt.Fprintf(os.Stderr, "beadle: %v\n", err)
 }
 
 // proposalLanes translates the engine config into the proposal
