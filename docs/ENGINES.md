@@ -151,6 +151,12 @@ weights and pointed the engine at them:
 | ExLlamaV2 | an exl2 quant dir: `model.safetensors.index.json` + `output.safetensors` | `container: "exl2"`, path = the quant dir |
 | ExLlamaV3 | an exl3 quant dir: the index + its shards + `quantization_config.json` | `container: "exl3"`, path = the quant dir |
 | vLLM, TensorFold | an NVIDIA NVFP4 checkpoint: `hf_quant_config.json` + the index's shards | `container: "nvfp4"`, path = the snapshot dir |
+
+The container word is the member's claim about the format the
+engine loads. The hash rung proves the named files' bytes, not the
+claim itself: an exl2 dir is a safetensors set to every checker, so
+nothing can catch a safetensors directory declared as exl2. Declare
+what the engine loads — that is what the word is for.
 | Radiance | its `.rad` container | `container: "rad"`, path = the dir holding it |
 | Ollama | a content-addressed blob store, no manifest names | declare nothing — stay at declared, or wait for the challenge rung |
 

@@ -272,9 +272,10 @@ names in place. It advertises `hash-verified` with that set's
 digest, and the digest shares `files`' canonical domain, so the
 guildhall's digest gate matches either. A gguf or rad set is one
 file. A safetensors, exl2, exl3, or nvfp4 set is at least one file,
-usually the index plus its shards. An nvfp4 set also carries
-`hf_quant_config.json`, the format's quant config. Set files carry
-no `url`.
+usually the index plus its shards. An exl3 set also carries
+`quantization_config.json`, and an nvfp4 set carries
+`hf_quant_config.json`. Each is the format's quant config, hashed
+with the set. Set files carry no `url`.
 An attached node never fetches. The engine already holds the
 weights, and downloaded bytes would vouch for weights the engine
 never loaded. A container set is one format's manifest. Two sets in

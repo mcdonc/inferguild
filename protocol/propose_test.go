@@ -54,11 +54,15 @@ func TestValidateModelProposeAccepts(t *testing.T) {
 	}
 	// The quant formats whose weights travel as safetensors files
 	// (#143) follow the snapshot rule: at least one file, many fine.
-	for _, container := range []string{
-		ContainerEXL2, ContainerEXL3, ContainerNVFP4,
+	// The marker-quant formats must carry their quant config, and the
+	// set must hold at least one safetensors shard.
+	for _, tc := range []struct{ container, marker string }{
+		{ContainerEXL2, ""},
+		{ContainerEXL3, MarkerEXL3},
+		{ContainerNVFP4, MarkerNVFP4},
 	} {
 		p := validProposal()
-		p.Container = container
+		p.Container = tc.container
 		p.Files = []ModelFile{
 			{
 				Name:   "model.safetensors.index.json",
@@ -70,14 +74,16 @@ func TestValidateModelProposeAccepts(t *testing.T) {
 				SHA256: strings.Repeat("c", 64),
 				Bytes:  20,
 			},
-			{
-				Name:   "hf_quant_config.json",
+		}
+		if tc.marker != "" {
+			p.Files = append(p.Files, ModelFile{
+				Name:   tc.marker,
 				SHA256: strings.Repeat("d", 64),
 				Bytes:  5,
-			},
+			})
 		}
 		if err := ValidateModelPropose(p); err != nil {
-			t.Fatalf("valid %s proposal refused: %v", container, err)
+			t.Fatalf("valid %s proposal refused: %v", tc.container, err)
 		}
 	}
 }
@@ -107,6 +113,24 @@ func TestValidateModelProposeRefuses(t *testing.T) {
 			p.Files[0].SHA256 = "zz"
 		},
 		"zero bytes": func(p *ModelPropose) { p.Files[0].Bytes = 0 },
+		"nvfp4 without marker": func(p *ModelPropose) {
+			p.Container = ContainerNVFP4
+			p.Files = []ModelFile{
+				{Name: "model.safetensors", SHA256: strings.Repeat("a", 64), Bytes: 1000},
+			}
+		},
+		"exl3 without marker": func(p *ModelPropose) {
+			p.Container = ContainerEXL3
+			p.Files = []ModelFile{
+				{Name: "model.safetensors", SHA256: strings.Repeat("a", 64), Bytes: 1000},
+			}
+		},
+		"nvfp4 marker only": func(p *ModelPropose) {
+			p.Container = ContainerNVFP4
+			p.Files = []ModelFile{
+				{Name: MarkerNVFP4, SHA256: strings.Repeat("a", 64), Bytes: 1000},
+			}
+		},
 	}
 	for name, breakIt := range cases {
 		p := validProposal()

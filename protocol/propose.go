@@ -131,6 +131,9 @@ func ValidateModelPropose(p *ModelPropose) error {
 				p.Model,
 			)
 		}
+		if err := ValidateMarkerSet(p.Container, p.Files); err != nil {
+			return fmt.Errorf("proposal %s: %w", p.Model, err)
+		}
 	default:
 		return fmt.Errorf(
 			"proposal %s names container %q — the containers the guild blesses "+

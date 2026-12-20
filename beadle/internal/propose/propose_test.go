@@ -226,10 +226,10 @@ func TestSafetensorsSet(t *testing.T) {
 }
 
 // TestQuantFormatSets pins the snapshot lanes' measurement (#143):
-// an exl2 or exl3 set is the index plus its shards (or one bare
-// shard), an nvfp4 set leads with hf_quant_config.json, and an
-// nvfp4 declaration over a directory without the marker refuses —
-// that directory is a safetensors set.
+// an exl2 set is the index plus its shards (or one bare shard); an
+// exl3 or nvfp4 set leads with its quant config marker, and a
+// declaration over a directory without the marker refuses — that
+// directory is a safetensors set.
 func TestQuantFormatSets(t *testing.T) {
 	// An exl2 quant dir: the index plus its output.safetensors.
 	exl2 := t.TempDir()
@@ -245,8 +245,9 @@ func TestQuantFormatSets(t *testing.T) {
 		t.Fatalf("the exl2 set is not index-first: %+v", s.frames)
 	}
 
-	// An exl3 quant dir: the index plus its shards.
+	// An exl3 quant dir: the quant config leads, then the set.
 	exl3 := t.TempDir()
+	writeFile(t, exl3, "quantization_config.json", "{\"quant_method\":\"exl3\"}")
 	writeFile(t, exl3, "model.safetensors.index.json",
 		`{"weight_map": {
 			"blk.0": "model-00001-of-00002.safetensors",
@@ -254,13 +255,13 @@ func TestQuantFormatSets(t *testing.T) {
 		}}`)
 	writeFile(t, exl3, "model-00001-of-00002.safetensors", "shard-one")
 	writeFile(t, exl3, "model-00002-of-00002.safetensors", "shard-two")
-	writeFile(t, exl3, "quantization_config.json", "{\"quant_method\":\"exl3\"}")
 	s = &sent{}
 	p = newProposer(t, []Lane{lane("m", "exl3", exl3)},
 		map[string]bool{}, s)
 	p.scan()
-	if len(s.frames) != 1 || len(s.frames[0].Files) != 3 {
-		t.Fatalf("the exl3 set is not the index plus its shards: %+v", s.frames)
+	if len(s.frames) != 1 || len(s.frames[0].Files) != 4 ||
+		s.frames[0].Files[0].Name != "quantization_config.json" {
+		t.Fatalf("the exl3 set does not lead with its quant config: %+v", s.frames)
 	}
 
 	// An nvfp4 checkpoint: the quant config leads, then the set.
@@ -278,16 +279,18 @@ func TestQuantFormatSets(t *testing.T) {
 		t.Fatalf("the nvfp4 set does not lead with its quant config: %+v", s.frames)
 	}
 
-	// A directory without the marker is a safetensors set — an nvfp4
+	// A directory without the marker is a safetensors set — a quant
 	// declaration over it refuses rather than mislabels the bytes.
-	plain := t.TempDir()
-	writeFile(t, plain, "model.safetensors", "plain-weights")
-	s = &sent{}
-	p = newProposer(t, []Lane{lane("m", "nvfp4", plain)},
-		map[string]bool{}, s)
-	p.scan()
-	if len(s.frames) != 0 {
-		t.Fatal("a marker-less directory proposed as nvfp4")
+	for _, container := range []string{"exl3", "nvfp4"} {
+		plain := t.TempDir()
+		writeFile(t, plain, "model.safetensors", "plain-weights")
+		s = &sent{}
+		p = newProposer(t, []Lane{lane("m", container, plain)},
+			map[string]bool{}, s)
+		p.scan()
+		if len(s.frames) != 0 {
+			t.Fatalf("a marker-less directory proposed as %s", container)
+		}
 	}
 }
 

@@ -392,6 +392,9 @@ func validateArtifacts(m *protocol.ModelEntry) error {
 				)
 			}
 		}
+		if err := protocol.ValidateMarkerSet(a.Format, a.Files); err != nil {
+			return fmt.Errorf("catalog: model %q: %w", m.ID, err)
+		}
 		for j := range a.Files {
 			if err := validateFile(m.ID, j, &a.Files[j], false); err != nil {
 				return err
