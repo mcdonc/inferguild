@@ -951,10 +951,9 @@ func loadToken(path, nodeID string) (string, error) {
 // derivation cannot read comes back whole — the CLI's own refusal
 // is the honest answer to a flag that was never a base.
 func memberHallBase(dialURL string) string {
-	base := dialURL
-	for _, suffix := range []string{"/node", "/"} {
-		base = strings.TrimSuffix(base, suffix)
-	}
+	base := strings.TrimRight(dialURL, "/")
+	base = strings.TrimSuffix(base, "/node")
+	base = strings.TrimRight(base, "/")
 	switch {
 	case strings.HasPrefix(base, "ws://"):
 		return "http://" + strings.TrimPrefix(base, "ws://")
