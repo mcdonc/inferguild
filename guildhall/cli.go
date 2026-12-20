@@ -21,9 +21,10 @@ import (
 // openAuthStores opens the two client-credential stores when auth
 // is on (#53, #133) — an authed guildhall without either file is a
 // boot failure, not an open door. Two credential kinds, two files,
-// no cross-use: the member key is the account root (sign-in paste,
-// link approval, the account page), the serving token is the OpenAI
-// surface's credential. The files live beside the tokens file by
+// no cross-use: the member key is the account root (link approval,
+// the account page; browser sign-in is #129's), the serving token
+// is the OpenAI surface's credential. The files live beside the
+// tokens file by
 // the same rule. The dev loop (-auth=false) opens neither, and the
 // returned code is the boot failure's exit code, 0 on success — the
 // caller prints nothing; the open errors carry their own line.

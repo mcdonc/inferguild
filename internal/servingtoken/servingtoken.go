@@ -245,7 +245,7 @@ func generate(member, label string) (tok, hashHex string, err error) {
 		)
 	}
 	if err := checkLabel(label); err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("servingtoken: issue: %w", err)
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -264,20 +264,20 @@ func generate(member, label string) (tok, hashHex string, err error) {
 func checkLabel(label string) error {
 	if label == "" {
 		return fmt.Errorf(
-			"servingtoken: issue needs a label — the app the token names is " +
-				"what makes a leak attributable",
+			"issue needs a label — the app the token names is what makes a " +
+				"leak attributable",
 		)
 	}
 	if len(label) > maxLabel {
 		return fmt.Errorf(
-			"servingtoken: label is %d bytes; %d is the cap",
+			"label is %d bytes; %d is the cap",
 			len(label), maxLabel,
 		)
 	}
 	if strings.IndexFunc(label, unicode.IsControl) >= 0 {
 		return fmt.Errorf(
-			"servingtoken: label carries a control character — the label lands " +
-				"in log lines and ledger rows, so it must be one plain word",
+			"label carries a control character — the label lands in log lines " +
+				"and ledger rows, so it must be one plain word",
 		)
 	}
 	return nil

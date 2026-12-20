@@ -47,8 +47,8 @@
 // OpenAI surface off the member key: apps authenticate with labeled,
 // individually revocable serving tokens (the "guildhall token" CLI,
 // an -api-tokens file beside the keys file), and the key returns to
-// the human surfaces — sign-in paste, link approval, the account
-// page. See issue #1, the phase-0 checklist.
+// the human surfaces — link approval and the account page; browser
+// sign-in arrives with #129. See issue #1, the phase-0 checklist.
 package main
 
 import (
