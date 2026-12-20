@@ -172,6 +172,18 @@ func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
 		t.Errorf("GET /random: %d, want 404", resp.StatusCode)
 	}
 
+	// The pages' stylesheet (#142) mounts at the root and under
+	// the prefix, the same two ways the pages do. (The ETag/304
+	// behavior itself is pinned in internal/web's own tests.)
+	for _, path := range []string{"/style.css", "/guildhall/style.css"} {
+		resp, _ = frontGet(t, srv, path)
+		if resp.StatusCode != http.StatusOK ||
+			resp.Header.Get("Content-Type") != "text/css; charset=utf-8" {
+			t.Errorf("GET %s: %d %q, want the stylesheet",
+				path, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+	}
+
 	// The front door is exact-root only: POSTing to it is a 405,
 	// the mux pattern's own answer.
 	resp, err := http.Post(srv.URL+"/", "text/plain",

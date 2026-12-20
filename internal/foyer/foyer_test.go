@@ -563,26 +563,31 @@ func TestLinkPageConfirmAndRefusal(t *testing.T) {
 }
 
 // TestLinkActionCarriesTheProxyPrefix pins the form action's shape:
-// rendered under a prefix-keeping mount, the POST targets the
-// prefixed route — the same prefix this render arrived on.
+// the surface stamped with a mount prefix (mountFoyerSurface's
+// stamp, the guildhall's own derivation) builds the action from
+// that prefix — even when the prefix itself contains "/link/",
+// the case request-path sniffing gets wrong.
 func TestLinkActionCarriesTheProxyPrefix(t *testing.T) {
 	h := hub.New(hub.Config{})
 	t.Cleanup(h.Close)
-	f := &foyer.Surface{Hub: h, Name: "hall"}
+	f := &foyer.Surface{Hub: h, Name: "hall", Prefix: "/my/link/hall"}
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
-	mux.Handle("GET /guildhall/link/{code}", f.LinkPageHandler())
+	mux.Handle("GET /my/link/hall/link/{code}", f.LinkPageHandler())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
 	code := openLink(t, srv.URL)
-	status, body := get(t, srv.URL+"/guildhall/link/"+code)
+	status, body := get(t, srv.URL+"/my/link/hall/link/"+code)
 	if status != http.StatusOK {
 		t.Fatalf("status %d, want 200", status)
 	}
-	want := `action="/guildhall/link/` + code + `/approve"`
+	want := `action="/my/link/hall/link/` + code + `/approve"`
 	if !strings.Contains(body, want) {
 		t.Errorf("prefixed action wrong: want %q in %s", want, body)
+	}
+	if !strings.Contains(body, `href="/my/link/hall/style.css"`) {
+		t.Errorf("prefixed href wrong: %s", body)
 	}
 }
 
@@ -673,5 +678,28 @@ func TestApproveHTMLForBrowsersPlainTextForTheCLI(t *testing.T) {
 	})
 	if _, ok := c3.recv().(*protocol.LinkGranted); !ok {
 		t.Error("the plain approval did not grant the session")
+	}
+}
+
+// TestStylesheetHrefCarriesThePrefix pins the layout's asset rule:
+// the pages carry the surface's mount prefix on the stylesheet
+// href, so a prefix-keeping proxy needs no rewrite rule for it.
+func TestStylesheetHrefCarriesThePrefix(t *testing.T) {
+	h := hub.New(hub.Config{})
+	t.Cleanup(h.Close)
+	f := &foyer.Surface{Hub: h, Name: "hall", Prefix: "/guildhall"}
+	mux := http.NewServeMux()
+	mux.Handle("GET /{$}", f.FrontHandler())
+	mux.Handle("GET /guildhall/{$}", f.FrontHandler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	_, body := get(t, srv.URL+"/")
+	if !strings.Contains(body, `href="/guildhall/style.css"`) {
+		t.Errorf("root render lacks the prefixed href: %s", body)
+	}
+	_, body = get(t, srv.URL+"/guildhall/")
+	if !strings.Contains(body, `href="/guildhall/style.css"`) {
+		t.Errorf("prefixed render lacks the prefixed href: %s", body)
 	}
 }

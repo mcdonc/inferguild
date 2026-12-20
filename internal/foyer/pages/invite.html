@@ -1,0 +1,8 @@
+{{define "title"}}your invitation — {{.Name}}{{end}}
+{{define "content"}}<h1>you are invited to {{.Name}}</h1>
+{{if .Solo}}<p>invited by <strong>{{.Sponsor}}</strong>, the guild's founder.</p>
+{{else}}<p>invited by <strong>{{.Sponsor}}</strong>, vouched by <strong>{{.Cosigner}}</strong>.</p>
+{{end}}{{if .Reason}}<p>why: {{.Reason}}</p>
+{{end}}<p>this invitation was made for <code>{{.Email}}</code>{{if .Expires}} and expires {{.Expires}}{{end}}.</p>
+<p>signing up opens here — keep this link and your code <code>{{.Code}}</code> safe: whoever holds them becomes the member.</p>
+{{end}}

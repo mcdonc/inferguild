@@ -23,10 +23,11 @@
 //     client gets the hub's plain-text handler untouched, so the
 //     CLI's answer is byte-identical to before.
 //
-// Pages are plain server-rendered HTML, the account surface's
-// pattern (internal/account's PageHandler): strings.Builder,
-// everything user-derived HTML-escaped, no JavaScript, no assets.
-// Deployment shapes: the pages mount at the host root and, when the
+// Pages are server-rendered HTML through internal/web's shared
+// layout (issue #142): html/template files compiled into the
+// binary, contextual auto-escaping for everything user-derived, no
+// JavaScript, one embedded stylesheet at /style.css. Deployment
+// shapes: the pages mount at the host root and, when the
 // link base carries a reverse-proxy path prefix, under that prefix
 // too — the guildhall derives the prefix from the same base
 // link.pending carries, so the URL the beadle prints is the URL
@@ -34,18 +35,37 @@
 package foyer
 
 import (
+	"embed"
 	"errors"
-	"html"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/release"
+	"github.com/mcdonc/inferguild/internal/web"
 	"github.com/mcdonc/inferguild/protocol"
 )
+
+//go:embed pages
+var pageFiles embed.FS
+
+// The five pages, parsed once at boot. Each clones web's layout and
+// defines only its title and content; a template that cannot parse
+// panics here, at startup, where a broken page belongs.
+var (
+	frontPage   = web.MustPage(pageFiles, "pages/front.html")
+	linkPage    = web.MustPage(pageFiles, "pages/link.html")
+	grantedPage = web.MustPage(pageFiles, "pages/granted.html")
+	refusedPage = web.MustPage(pageFiles, "pages/refused.html")
+	invitePage  = web.MustPage(pageFiles, "pages/invite.html")
+)
+
+// The layout reads Base off every page's data: the mount prefix
+// this render arrived under ("" at the host root), so the
+// stylesheet href lands inside whatever prefix served the page —
+// a prefix-keeping proxy needs no rewrite rule for it either.
 
 // Surface is the public front's dependencies, wired once at boot
 // from the pieces runServer already holds. Catalog nil (no -catalog)
@@ -63,6 +83,14 @@ type Surface struct {
 	Origin    string
 	Name      string
 	Installer bool
+	// Prefix is the mount prefix the guildhall derived from the
+	// link base's path (mountFoyerSurface stamps it before
+	// mounting): the pages carry it on the stylesheet href and the
+	// form action, so a prefix-keeping proxy needs no rewrite rule
+	// and a prefix that happens to contain "/link/" or "/invite/"
+	// still yields the right paths. Empty (the zero value, and the
+	// direct-construction tests) means the host-root shape.
+	Prefix string
 	// InviteLookup resolves a minted invite code to its
 	// attestation (#117) — the confirm page's seam, the ledger's
 	// word behind it. Nil means the route is not mounted: a
@@ -88,9 +116,32 @@ func (s *Surface) FrontHandler() http.Handler {
 		if !onlyGet(w, req) {
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(s.renderFront()))
+		frontPage.Execute(w, http.StatusOK, frontData{
+			Base:       s.Prefix,
+			Name:       s.Name,
+			Origin:     s.stampedOrigin(),
+			Installer:  s.Installer,
+			HasCatalog: s.Catalog != nil,
+			Pulse:      s.pulse(),
+		})
 	})
+}
+
+// frontData is the front door's render: the guild's name and
+// install pointers, and the live pulse (nil when nothing is
+// served — the template answers with the honest sentence). The
+// house rules section is the one-page promise JOINING step 2
+// makes, and its invitation line is the norm the mechanism (#117)
+// enforces. The account page is not among the pointers: until
+// sign-in (#129) gives a browser a way past the Bearer gate, the
+// pointer would promise a visit the page cannot honor.
+type frontData struct {
+	Base       string
+	Name       string
+	Origin     string
+	Installer  bool
+	HasCatalog bool
+	Pulse      []ModelPulse
 }
 
 // LinkPageHandler serves GET /link/{code} — the click surface for
@@ -108,19 +159,21 @@ func (s *Surface) LinkPageHandler() http.Handler {
 			// A code outside the minted shape was never minted. The
 			// gate also keeps forged path bytes out of the form the
 			// page would otherwise build around them.
-			s.serveRefusal(w, http.StatusNotFound, unknownText)
+			s.serveRefusal(w, req, http.StatusNotFound, unknownText)
 			return
 		}
 		switch err := s.Hub.LinkCheck(code); {
 		case err == nil:
-			s.servePage(
-				w, http.StatusOK,
-				s.renderLinkForm(code, linkAction(req.URL.Path, code), ""),
-			)
+			linkPage.Execute(w, http.StatusOK, linkData{
+				Base:   s.Prefix,
+				Name:   s.Name,
+				Code:   code,
+				Action: s.approveAction(code),
+			})
 		case errors.Is(err, hub.ErrLinkExpired):
-			s.serveRefusal(w, http.StatusGone, expiredText)
+			s.serveRefusal(w, req, http.StatusGone, expiredText)
 		default:
-			s.serveRefusal(w, http.StatusNotFound, unknownText)
+			s.serveRefusal(w, req, http.StatusNotFound, unknownText)
 		}
 	})
 }
@@ -139,26 +192,32 @@ func (s *Surface) ApproveHandler() http.Handler {
 		}
 		code := req.PathValue("code")
 		if !hub.ValidLinkCode(code) {
-			s.serveRefusal(w, http.StatusNotFound, unknownText)
+			s.serveRefusal(w, req, http.StatusNotFound, unknownText)
 			return
 		}
 		member := req.PostFormValue("member")
 		if member == "" {
-			s.servePage(w, http.StatusBadRequest, s.renderLinkForm(
-				code,
-				linkAction(req.URL.Path, code),
-				"type your member name — the approval binds the "+
+			linkPage.Execute(w, http.StatusBadRequest, linkData{
+				Base:   s.Prefix,
+				Name:   s.Name,
+				Code:   code,
+				Action: s.approveAction(code),
+				Note: "type your member name — the approval binds the " +
 					"machine to it",
-			))
+			})
 			return
 		}
 		switch err := s.Hub.ApproveLink(code, member); {
 		case err == nil:
-			s.servePage(w, http.StatusOK, s.renderGranted(member))
+			grantedPage.Execute(w, http.StatusOK, grantedData{
+				Base:   s.Prefix,
+				Name:   s.Name,
+				Member: member,
+			})
 		case errors.Is(err, hub.ErrLinkExpired):
-			s.serveRefusal(w, http.StatusGone, expiredText)
+			s.serveRefusal(w, req, http.StatusGone, expiredText)
 		case errors.Is(err, hub.ErrUnknownLink):
-			s.serveRefusal(w, http.StatusNotFound, unknownText)
+			s.serveRefusal(w, req, http.StatusNotFound, unknownText)
 		default:
 			http.Error(w, err.Error(),
 				http.StatusInternalServerError)
@@ -185,21 +244,6 @@ func onlyGet(w http.ResponseWriter, req *http.Request) bool {
 	w.Header().Set("Allow", "GET, HEAD")
 	http.Error(w, "GET only", http.StatusMethodNotAllowed)
 	return false
-}
-
-// linkAction rebuilds the confirm form's POST target from the path
-// the request actually arrived on: the page mounts at the host root
-// and under a proxy prefix, and the action must carry whichever
-// prefix this render used, or the browser's POST misses the
-// guildhall through a prefix-keeping proxy. Both callers gate the
-// code through hub.ValidLinkCode first, so code carries no slash
-// and the LastIndex boundary is the minted code's own.
-func linkAction(reqPath, code string) string {
-	base := ""
-	if i := strings.LastIndex(reqPath, "/link/"); i > 0 {
-		base = reqPath[:i]
-	}
-	return base + "/link/" + url.PathEscape(code) + "/approve"
 }
 
 // pulse answers the front door's live table: one row per served
@@ -254,6 +298,17 @@ func hot(
 	return nodesHot, queue
 }
 
+// approveAction builds the confirm form's POST target: the mount
+// prefix the surface was stamped with, then the approve route. The
+// prefix comes from the guildhall's own derivation (mount prefix
+// == page prefix), not from the request path — a link base whose
+// path itself contains "/link/" must not confuse the two. ValidLinkCode
+// gates the code before every caller, so it carries no slash and
+// needs no escaping beyond the path-escape for safety.
+func (s *Surface) approveAction(code string) string {
+	return s.Prefix + "/link/" + url.PathEscape(code) + "/approve"
+}
+
 // stampedOrigin is the origin the one-liner may carry: the link
 // base when it is a web URL that passes the same guard
 // InstallerHandler applies to beadle.sh, else a placeholder —
@@ -279,180 +334,37 @@ const (
 		"a code grants exactly once; ask the beadle for a fresh link"
 )
 
-// servePage writes one HTML page at the given status.
-func (s *Surface) servePage(
-	w http.ResponseWriter,
-	status int,
-	body string,
-) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(body))
-}
+// The pages' render data. Every struct carries Base (the layout's
+// stylesheet href) and Name (the guild's name, in the title).
+type (
+	// linkData is the confirm form: which machine asked, the member
+	// name the approval binds, the one button. Note (when not
+	// empty) is the re-render's complaint — the empty-member answer.
+	linkData struct {
+		Base, Name, Code, Action, Note string
+	}
+	// grantedData is the outcome page: the machine is on the guild,
+	// bound to the member who pressed yes.
+	grantedData struct {
+		Base, Name, Member string
+	}
+	// refusedData is the honest-refusal page: what happened and
+	// what works.
+	refusedData struct {
+		Base, Name, Why string
+	}
+)
 
-// serveRefusal writes the honest-refusal page.
+// serveRefusal writes the honest-refusal page at the given status.
 func (s *Surface) serveRefusal(
 	w http.ResponseWriter,
+	req *http.Request,
 	status int,
 	why string,
 ) {
-	var b strings.Builder
-	b.WriteString(pageHead(s.Name, "link refused"))
-	b.WriteString("<h1>link refused</h1>\n<p>")
-	b.WriteString(html.EscapeString(why))
-	b.WriteString("</p>\n</body>\n</html>\n")
-	s.servePage(w, status, b.String())
-}
-
-// pageHead is the pages' shared head: charset, title, no assets.
-func pageHead(name, title string) string {
-	var b strings.Builder
-	b.WriteString("<!doctype html>\n<html>\n<head>\n")
-	b.WriteString("<meta charset=\"utf-8\">\n<title>")
-	b.WriteString(html.EscapeString(title))
-	b.WriteString(" — ")
-	b.WriteString(html.EscapeString(name))
-	b.WriteString("</title>\n</head>\n<body>\n")
-	return b.String()
-}
-
-// renderFront draws the front door: what the guild is, the house
-// rules, the three pointers, the live pulse. Every name and id is
-// HTML-escaped; the pointers degrade to honest text when this
-// guildhall serves no account page or no installer.
-func (s *Surface) renderFront() string {
-	var b strings.Builder
-	b.WriteString(pageHead(s.Name, "a friends' guild"))
-	b.WriteString("<h1>")
-	b.WriteString(html.EscapeString(s.Name))
-	b.WriteString("</h1>\n<p>a friends' guild sharing GPU time over " +
-		"their own hardware.</p>\n")
-	s.renderRules(&b)
-	s.renderPointers(&b)
-	s.renderPulse(&b)
-	b.WriteString("</body>\n</html>\n")
-	return b.String()
-}
-
-// renderRules writes the one-page house rules JOINING step 2
-// promises, in the short version its own text gives. The invitation
-// line is the norm the mechanism (#117) enforces: the front door
-// and the invitation flow say the same thing about bringing
-// someone in.
-func (s *Surface) renderRules(b *strings.Builder) {
-	b.WriteString("<h2>house rules</h2>\n<ol>\n")
-	b.WriteString("<li>be fair — take your turn, keep your tab " +
-		"above its floor</li>\n")
-	b.WriteString("<li>don't be a creep</li>\n")
-	b.WriteString("<li>nobody here gets paid — helping earns " +
-		"credit, asking spends it</li>\n")
-	b.WriteString("<li>contribute hardware, not accounts — no " +
-		"commercial API keys or subscriptions behind the guild's " +
-		"models</li>\n")
-	b.WriteString("<li>an invitation is two members' word — you " +
-		"answer for who you bring</li>\n")
-	b.WriteString("</ol>\n")
-}
-
-// renderPointers writes the "what do I do" pointers: the join
-// line, the install one-liner, and the /v1 pointer. The account
-// page is not among them: until sign-in (#129) gives a browser a
-// way past the Bearer gate, the pointer would promise a visit the
-// page cannot honor.
-func (s *Surface) renderPointers(b *strings.Builder) {
-	b.WriteString("<h2>what do I do</h2>\n<ul>\n")
-	b.WriteString("<li>Membership is by invite — a member " +
-		"invites, another vouches, and the founder can read " +
-		"every invitation in the ledger. Ask someone in for " +
-		"one.</li>\n")
-	if s.Installer {
-		b.WriteString("<li>Have a machine with a graphics card? " +
-			"Run this on it:\n<pre>curl -fsSL " +
-			html.EscapeString(s.stampedOrigin()) +
-			"/beadle.sh | sh -s -- \\\n" +
-			"  --engine-url http://127.0.0.1:8000 --model " +
-			"qwen3-32b</pre>\nThe installer asks first, and your " +
-			"engine stays yours.</li>\n")
-	} else {
-		b.WriteString("<li>Have a machine with a graphics card? " +
-			"Ask the founder for the install command.</li>\n")
-	}
-	// The /v1 pointer. The catalog's presence decides whether the
-	// sentence can promise a model list below — with no Book of
-	// Rates the page has none to point at.
-	if s.Catalog != nil {
-		b.WriteString("<li>Point any OpenAI-compatible app at " +
-			"this hall's <code>/v1</code> with your key, and pick a " +
-			"model from the list below.</li>\n")
-	} else {
-		b.WriteString("<li>Point any OpenAI-compatible app at " +
-			"this hall's <code>/v1</code> with your key.</li>\n")
-	}
-	b.WriteString("</ul>\n")
-}
-
-// renderPulse writes the live table: one row per served model with
-// the same facts /v1/models leaks after auth. No catalog, no table
-// — one honest sentence instead.
-func (s *Surface) renderPulse(b *strings.Builder) {
-	rows := s.pulse()
-	if len(rows) == 0 {
-		b.WriteString("<h2>what the guild serves</h2>\n<p>the " +
-			"guild serves nothing right now.</p>\n")
-		return
-	}
-	b.WriteString("<h2>what the guild serves right now</h2>\n" +
-		"<table>\n")
-	b.WriteString("<tr><th>model</th><th>nodes hot</th>" +
-		"<th>queue</th></tr>\n")
-	for _, r := range rows {
-		b.WriteString("<tr><td>" + html.EscapeString(r.ID) +
-			"</td><td>" + strconv.Itoa(r.Nodes) +
-			"</td><td>" + strconv.Itoa(r.Queue) +
-			"</td></tr>\n")
-	}
-	b.WriteString("</table>\n")
-}
-
-// renderLinkForm draws the confirm page: which machine asked, the
-// member name the approval binds, the one button. note (when not
-// empty) is the re-render's complaint — the empty-member answer.
-func (s *Surface) renderLinkForm(code, action, note string) string {
-	var b strings.Builder
-	b.WriteString(pageHead(s.Name, "link a machine"))
-	b.WriteString("<h1>link a machine to ")
-	b.WriteString(html.EscapeString(s.Name))
-	b.WriteString("</h1>\n<p>a machine (a beadle) asked to join " +
-		"the guild as code <code>")
-	b.WriteString(html.EscapeString(code))
-	b.WriteString("</code>.</p>\n")
-	if note != "" {
-		b.WriteString("<p><strong>")
-		b.WriteString(html.EscapeString(note))
-		b.WriteString("</strong></p>\n")
-	}
-	b.WriteString("<form method=\"post\" action=\"")
-	b.WriteString(html.EscapeString(action))
-	b.WriteString("\">\n")
-	b.WriteString("<label>your member name <input name=\"member\" " +
-		"required></label>\n")
-	b.WriteString("<button type=\"submit\">yes, that's my " +
-		"machine</button>\n</form>\n")
-	b.WriteString("</body>\n</html>\n")
-	return b.String()
-}
-
-// renderGranted draws the outcome page: the machine is on the
-// guild, bound to the member who pressed yes. The beadle's next
-// poll picks the grant up within seconds.
-func (s *Surface) renderGranted(member string) string {
-	var b strings.Builder
-	b.WriteString(pageHead(s.Name, "machine linked"))
-	b.WriteString("<h1>this machine is on the guild</h1>\n")
-	b.WriteString("<p>bound to <strong>")
-	b.WriteString(html.EscapeString(member))
-	b.WriteString("</strong>. The beadle connects within seconds — " +
-		"its machines then show on your account page.</p>\n")
-	b.WriteString("</body>\n</html>\n")
-	return b.String()
+	refusedPage.Execute(w, status, refusedData{
+		Base: s.Prefix,
+		Name: s.Name,
+		Why:  why,
+	})
 }

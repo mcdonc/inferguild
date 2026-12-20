@@ -1,0 +1,30 @@
+{{define "title"}}a friends' guild — {{.Name}}{{end}}
+{{define "content"}}<h1>{{.Name}}</h1>
+<p>a friends' guild sharing GPU time over their own hardware.</p>
+<h2>house rules</h2>
+<ol>
+<li>be fair — take your turn, keep your tab above its floor</li>
+<li>don't be a creep</li>
+<li>nobody here gets paid — helping earns credit, asking spends it</li>
+<li>contribute hardware, not accounts — no commercial API keys or subscriptions behind the guild's models</li>
+<li>an invitation is two members' word — you answer for who you bring</li>
+</ol>
+<h2>what do I do</h2>
+<ul>
+<li>Membership is by invite — a member invites, another vouches, and the founder can read every invitation in the ledger. Ask someone in for one.</li>
+{{if .Installer}}<li>Have a machine with a graphics card? Run this on it:
+<pre>curl -fsSL {{.Origin}}/beadle.sh | sh -s -- \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b</pre>
+The installer asks first, and your engine stays yours.</li>
+{{else}}<li>Have a machine with a graphics card? Ask the founder for the install command.</li>
+{{end}}{{if .HasCatalog}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your key, and pick a model from the list below.</li>
+{{else}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your key.</li>
+{{end}}</ul>
+{{if .Pulse}}<h2>what the guild serves right now</h2>
+<table>
+<tr><th>model</th><th>nodes hot</th><th>queue</th></tr>
+{{range .Pulse}}<tr><td>{{.ID}}</td><td>{{.Nodes}}</td><td>{{.Queue}}</td></tr>
+{{end}}</table>
+{{else}}<h2>what the guild serves</h2>
+<p>the guild serves nothing right now.</p>
+{{end}}{{end}}

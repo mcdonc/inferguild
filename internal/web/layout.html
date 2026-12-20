@@ -1,0 +1,11 @@
+{{define "layout"}}<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{{block "title" .}}guildhall{{end}}</title>
+<link rel="stylesheet" href="{{.Base}}/style.css">
+</head>
+<body>
+{{block "content" .}}{{end}}</body>
+</html>
+{{end}}

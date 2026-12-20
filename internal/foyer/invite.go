@@ -11,7 +11,6 @@ package foyer
 
 import (
 	"errors"
-	"html"
 	"net/http"
 	"strings"
 )
@@ -49,22 +48,30 @@ func (s *Surface) InvitePageHandler() http.Handler {
 		}
 		code := req.PathValue("code")
 		if !inviteCodeShape(code) {
-			s.serveRefusal(w, http.StatusNotFound, inviteUnknownText)
+			s.serveRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 			return
 		}
 		if s.InviteLookup == nil {
-			s.serveRefusal(w, http.StatusNotFound, inviteUnknownText)
+			s.serveRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 			return
 		}
 		switch v, err := s.InviteLookup(code); {
 		case err == nil:
-			s.servePage(
-				w, http.StatusOK, s.renderInvite(code, v),
-			)
+			invitePage.Execute(w, http.StatusOK, inviteData{
+				Base:     s.Prefix,
+				Name:     s.Name,
+				Sponsor:  v.Sponsor,
+				Cosigner: v.Cosigner,
+				Solo:     v.Cosigner == "" || v.Cosigner == v.Sponsor,
+				Reason:   v.Reason,
+				Email:    v.Email,
+				Expires:  v.Expires,
+				Code:     code,
+			})
 		case errors.Is(err, ErrInviteExpired):
-			s.serveRefusal(w, http.StatusGone, inviteExpiredText)
+			s.serveRefusal(w, req, http.StatusGone, inviteExpiredText)
 		default:
-			s.serveRefusal(w, http.StatusNotFound, inviteUnknownText)
+			s.serveRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 		}
 	})
 }
@@ -97,45 +104,16 @@ const (
 		"or was already used — a code grants exactly once"
 )
 
-// renderInvite draws the confirm page: who invited, who vouched,
-// why, for which mailbox, until when. Every user-derived string is
-// HTML-escaped; the page carries no form — the signup surface is
-// #120's, and this page says so.
-func (s *Surface) renderInvite(code string, v InviteView) string {
-	var b strings.Builder
-	b.WriteString(pageHead(s.Name, "your invitation"))
-	b.WriteString("<h1>you are invited to ")
-	b.WriteString(html.EscapeString(s.Name))
-	b.WriteString("</h1>\n")
-	if v.Cosigner == "" || v.Cosigner == v.Sponsor {
-		b.WriteString("<p>invited by <strong>")
-		b.WriteString(html.EscapeString(v.Sponsor))
-		b.WriteString("</strong>, the guild's founder.</p>\n")
-	} else {
-		b.WriteString("<p>invited by <strong>")
-		b.WriteString(html.EscapeString(v.Sponsor))
-		b.WriteString("</strong>, vouched by <strong>")
-		b.WriteString(html.EscapeString(v.Cosigner))
-		b.WriteString("</strong>.</p>\n")
-	}
-	if v.Reason != "" {
-		b.WriteString("<p>why: ")
-		b.WriteString(html.EscapeString(v.Reason))
-		b.WriteString("</p>\n")
-	}
-	b.WriteString("<p>this invitation was made for <code>")
-	b.WriteString(html.EscapeString(v.Email))
-	b.WriteString("</code>")
-	if v.Expires != "" {
-		b.WriteString(" and expires ")
-		b.WriteString(html.EscapeString(v.Expires))
-	}
-	b.WriteString(".</p>\n")
-	b.WriteString("<p>signing up opens here — keep this link and " +
-		"your code <code>")
-	b.WriteString(html.EscapeString(code))
-	b.WriteString("</code> safe: whoever holds them becomes the " +
-		"member.</p>\n")
-	b.WriteString("</body>\n</html>\n")
-	return b.String()
+// inviteData is the confirm page's render: who invited, who
+// vouched, why, for which mailbox, until when. Solo collapses the
+// sponsor line when the founder cosigned their own invitation —
+// one "invited by", no phantom voucher. The template's
+// auto-escaping covers every user-derived field; no hand-rolled
+// html.EscapeString remains.
+type inviteData struct {
+	Base, Name        string
+	Sponsor, Cosigner string
+	Solo              bool
+	Reason, Email     string
+	Expires, Code     string
 }
