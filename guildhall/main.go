@@ -415,8 +415,12 @@ func runServer(cfg serverCfg) int {
 
 	// The model-proposal queue (#119): wired when a ledger and a
 	// catalog file are both open — the intake stores the daemon's
-	// drafts, the operator routes bless or refuse them.
-	pq := proposalQueueOf(led, cfg.catalogPath, log)
+	// drafts, the operator routes bless or refuse them. The verdict
+	// mail (#126) rides the queue's decisions; it reads the same
+	// notify flags the doorbell reads, and nil (no inbox) sends
+	// nothing.
+	vm := verdictMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, led, log)
+	pq := proposalQueueOf(led, cfg.catalogPath, vm, log)
 	// The doorbell (#121): built from the notify flags, nil when no
 	// inbox is configured — the queue then runs exactly as before.
 	fm := founderMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log)
@@ -842,7 +846,8 @@ func warnDoorbellWithoutQueue(
 	}
 	log.Warn(
 		"founder mail is on but no proposal queue is mounted — " +
-			"notices need -ledger and -catalog; nothing will send",
+			"blessing notices and verdict mail need -ledger and -catalog; " +
+			"nothing will send",
 	)
 }
 

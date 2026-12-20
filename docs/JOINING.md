@@ -182,7 +182,10 @@ builds.)
   approves, and your model arrives with the next catalog update.
   No restart, no round trip. If the founder declines, the reason
   is recorded and you see it: until a model is blessed, it is not
-  in the offer, and `guild status` shows exactly that.
+  in the offer, and `guild status` shows exactly that. The
+  verdict arrives by mail as well. Blessed means your node starts
+  serving on its own. A denial carries the founder's reason and
+  the doors that follow from it.
 - Your weights never leave your hands. Nothing is uploaded — the
   daemon checks the files in place, byte by byte, against the
   entry the founder signed. The same pass compares your claimed

@@ -390,14 +390,14 @@ func TestNotifyNote(t *testing.T) {
 		t.Errorf("a queueless doorbell claimed %q", got)
 	}
 	want := "; founder mail: blessing notices to founder@g.example" +
-		" via 127.0.0.1:25"
+		", verdict mail to members via 127.0.0.1:25"
 	if got := notifyNote(
 		notifyCfg{email: "founder@g.example"}, "", true,
 	); got != want {
 		t.Errorf("note = %q, want %q", got, want)
 	}
 	want = "; founder mail: blessing notices to founder@g.example" +
-		" via relay:2525"
+		", verdict mail to members via relay:2525"
 	if got := notifyNote(
 		notifyCfg{email: "founder@g.example"}, "relay:2525", true,
 	); got != want {

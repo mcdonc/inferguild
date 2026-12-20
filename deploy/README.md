@@ -169,17 +169,17 @@ sizes, the whole set's digest, and the deny line.
 
 Three flags govern the mail, all empty by default:
 
-- `-notify-email ADDR`: the founder's inbox. Empty keeps the
-  doorbell off. Nothing sends and nothing logs at boot.
+- `-notify-email ADDR`: the founder's inbox. Empty keeps hall
+  mail off. Nothing sends and nothing logs at boot. The member
+  verdict mail (#126) rides the same switch.
 - `-notify-from ADDR`: the From: header. Empty sends From the
   inbox itself.
 - `-smtp-addr HOST:PORT`: the relay. Empty falls back to
   `127.0.0.1:25`, the loopback MTA on the hall's own host. The
   invite mail (#117) sends over this relay when `-smtp-from`
   names its sender. Without that sender, mints fall back to
-  hand-delivery. The founder's notices do not need it. The
-  absence doorbell (#122) and the verdict mail (#126) will send
-  over the same relay once they land.
+  hand-delivery. The founder's notices, the absence doorbell
+  (#122), and the verdict mail (#126) all send over this relay.
 
 The mail is a doorbell, not a workflow. The queue stays the
 source of truth: the proposal is durable before the mail
@@ -198,6 +198,79 @@ model, and the queue still lists it.
 The NixOS module exposes the same three knobs:
 `services.guildhall.notifyEmail`, `notifyFrom`, and
 `smtpAddress`.
+
+## The verdict mail: the outcome emails the member (#126)
+
+The doorbell tells the founder a draft waits. The verdict mail
+tells the member how the draft ended. The same three flags carry
+it; there is nothing to configure. When the founder approves, the
+hall emails the member at the address on file:
+
+```
+Subject: inferguild: blessed — qwen3-14b-q4
+
+Your catalog proposal is blessed.
+
+  member     daemon
+  model      qwen3-14b-q4
+  tier       t3
+  price      6 in / 60 out groats per K-token
+
+There is nothing for you to do. The approval signed the catalog;
+your node receives the update, re-hashes its weights against the
+signed entry, and starts serving on its own.
+
+Where to look: guild status shows the model arrive with the next
+catalog update, and the front door's Book of Rates carries the
+entry.
+```
+
+When the founder denies, the reason travels with the verdict:
+
+```
+Subject: inferguild: not blessed — qwen3-14b-q4
+
+Your catalog proposal was denied.
+
+  member     daemon
+  model      qwen3-14b-q4
+
+The founder's reason:
+
+  that id names a model the guild does not stand behind
+
+Three doors from here:
+
+1. Serve a model the catalog already carries. No blessing is
+   needed; your node advertises it on its own.
+2. Fix what the reason names and re-propose. Once the corrected
+   model is served, your daemon sends the proposal again, and the
+   founder sees a fresh draft.
+3. Let the denial stand. Your node and your account keep working;
+   only this model stays out of the Book of Rates.
+```
+
+The deny itself is one line, and the reason is required:
+
+    guildhall catalog deny <member> <model> --reason "..."
+
+A denied proposal leaves the queue and lands in the ledger with
+its reason. The mail repeats that reason verbatim. Nothing else
+changes for the member: the node keeps working, and only the
+denied model stays out of the Book of Rates.
+
+The verdict is one mail. Proposals are rare, so there is no
+digest, no debounce, and no cap. Two silences are normal. A
+member with no address on file gets no mail; the hall logs one
+line, and the verdict stands. (The founder is that member today;
+`guild address` records one and ends the exception.) A dead relay
+costs one warning line. The queue, the ledger, and the signed
+catalog are the truth; a missed mail costs a confused afternoon,
+never a lost verdict.
+
+The record is also pull. `guild status` reads the ledger's
+events, where the approve and the denial with its reason both
+land.
 
 ## Serving tokens (#133)
 

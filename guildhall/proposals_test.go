@@ -43,6 +43,7 @@ type surface struct {
 	pubPath string
 	srv     *httptest.Server
 	t       *testing.T
+	q       *proposalQueue
 	intake  func(nodeID string, p *protocol.ModelPropose)
 }
 
@@ -111,7 +112,7 @@ func newSurface(t *testing.T) *surface {
 	if err != nil {
 		t.Fatalf("catalog service: %v", err)
 	}
-	q := proposalQueueOf(led, catPath, discardLogger())
+	q := proposalQueueOf(led, catPath, nil, discardLogger())
 	if q == nil {
 		t.Fatal("the queue did not wire")
 	}
@@ -129,7 +130,7 @@ func newSurface(t *testing.T) *surface {
 	log := discardLogger()
 	return &surface{
 		led: led, cat: catSvc, catPath: catPath, pubPath: pubPath,
-		srv: srv, t: t,
+		srv: srv, t: t, q: q,
 		intake: proposalIntakeOf(nodes, led, log, nil),
 	}
 }

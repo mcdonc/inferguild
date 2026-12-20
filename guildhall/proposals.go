@@ -45,6 +45,11 @@ type proposalQueue struct {
 	path string // the founder's catalog file approval rewrites
 	log  *slog.Logger
 
+	// vm is the verdict mail (#126): the outcome each decision
+	// mails the member. Nil (no inbox configured) mails nothing;
+	// the decision itself is unaffected.
+	vm *verdictMail
+
 	// decideMu serializes one founder decision: the pending read,
 	// the file merge (Load → validate → atomic write), and the
 	// ledger decide run as one step — net/http runs handlers
@@ -185,12 +190,13 @@ func wireProposalIntake(
 func proposalQueueOf(
 	led *ledger.Store,
 	catPath string,
+	vm *verdictMail,
 	log *slog.Logger,
 ) *proposalQueue {
 	if led == nil || catPath == "" {
 		return nil
 	}
-	return &proposalQueue{led: led, path: catPath, log: log}
+	return &proposalQueue{led: led, path: catPath, vm: vm, log: log}
 }
 
 // proposalNote is the boot line's proposal segment (#119): the
@@ -361,12 +367,29 @@ func (q *proposalQueue) approveHandler() http.Handler {
 		}
 		// A row already decided (a first approval's fast path raced
 		// nothing; this is the re-approve self-heal) is not an
-		// error: the blessing stands, the reply says so.
+		// error: the blessing stands, the reply says so. Its verdict
+		// mail went out with the decision that resolved it, so only
+		// a fresh decision mails (#126) — exactly one mail per
+		// verdict.
+		fresh := true
 		if _, err := q.led.DecideProposal(
 			body.Member, body.Model, ledger.ProposalApproved, "", time.Now(),
-		); err != nil && !errors.Is(err, ledger.ErrNotPending) {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+		); err != nil {
+			if !errors.Is(err, ledger.ErrNotPending) {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			fresh = false
+		}
+		if fresh {
+			// The mail reads merge's result, not this call's resolved
+			// flags: on the already-blessed path the standing entry's
+			// own policy is the blessing's, and the reply and the mail
+			// must tell the member the same words.
+			q.vm.approved(
+				body.Member, result.EntryID, body.Model,
+				result.Tier, result.Price,
+			)
 		}
 		q.log.Info("model proposal approved",
 			"member", body.Member, "model", body.Model, "as", id,
@@ -420,6 +443,11 @@ func (q *proposalQueue) merge(
 				Member:         p.Member,
 				Model:          p.Model,
 				EntryID:        id,
+				// The standing entry's own policy, not this call's
+				// flags: the file's words are the blessing's (#126's
+				// mail reads the same two fields).
+				Tier:           e.TierMin,
+				Price:          e.Price,
 				CatalogVersion: doc.Version,
 				Note: "the catalog already carries these bytes; the " +
 					"queue row is resolved",
@@ -534,6 +562,10 @@ func (q *proposalQueue) denyHandler() http.Handler {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		// The verdict mail (#126): the honest no travels with its
+		// reason. Advisory and best-effort — the denial above is
+		// already recorded, and a failed send is one log line.
+		q.vm.denied(body.Member, body.Model, body.Reason)
 		q.log.Info("model proposal denied",
 			"member", body.Member, "model", body.Model, "reason", body.Reason)
 		writeJSON(w, http.StatusOK, map[string]any{
