@@ -24,7 +24,6 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
-	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/memberkey"
@@ -64,14 +63,6 @@ func signupHall(t *testing.T) (
 	if err != nil {
 		t.Fatalf("servingtoken.CreateFile: %v", err)
 	}
-	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
-	if err := os.WriteFile(tokensPath, []byte("{}"), 0o600); err != nil {
-		t.Fatalf("seed tokens file: %v", err)
-	}
-	nodes, err := identity.OpenFile(tokensPath)
-	if err != nil {
-		t.Fatalf("identity.OpenFile: %v", err)
-	}
 	if err := led.EnsureMember("founder"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
@@ -80,7 +71,7 @@ func signupHall(t *testing.T) (
 		t.Fatalf("Issue(founder): %v", err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	h = hub.New(hub.Config{LinkBaseURL: "http://hall.example"})
+	h = hub.New(hub.Config{})
 	t.Cleanup(func() { h.Close() })
 	isurf := &inviteSurface{
 		keys: keys, led: led, base: "http://hall.example",
@@ -88,8 +79,7 @@ func signupHall(t *testing.T) (
 		founder: "founder", sender: nil, mailOff: "-smtp-addr",
 		log: log, floorDefault: -100,
 	}
-	msurf := memberWiringOf(keys, toks, led, h, "http://hall.example",
-		-100, log)
+	msurf := memberWiringOf(keys, toks, led, h, -100, isurf.badgesOf, log)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mountInvitationRoutes(mux, isurf)
@@ -99,7 +89,6 @@ func signupHall(t *testing.T) (
 		Signup:       signupOf(isurf),
 	}, "")
 	mountMemberRoutes(mux, msurf)
-	mountAccountSurface(mux, keys, nodes, led, h, -100, isurf)
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, led, keys, h, ledgerPath, keysPath, fkey
@@ -224,10 +213,11 @@ func TestSignupJourney(t *testing.T) {
 		t.Fatalf("the key renders %d times; once is the contract", n)
 	}
 	// The minted key is one credential with the CLI-minted ones:
-	// it opens the account page and names its member.
-	_, acct := htmlDo(t, srv, cyKey, http.MethodGet, "/account", "")
+	// it opens the member API and names its member (#158: the tab,
+	// not a page).
+	_, acct := htmlDo(t, srv, cyKey, http.MethodGet, "/account/tab", "")
 	if !strings.Contains(acct, "cy") {
-		t.Errorf("the minted key does not open the account page: %s", acct)
+		t.Errorf("the minted key does not open the tab: %s", acct)
 	}
 	// The keys file holds it — the founder and the ledger read one
 	// credential space.

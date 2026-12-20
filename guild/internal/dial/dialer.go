@@ -73,9 +73,10 @@ const maxHeartbeatS = 86400
 // dead secret. Leave it nil and NodeID/Token are the manual pair —
 // the phase-0 paste, kept exactly as it was.
 //
-// OnLinkPending displays the code and URL a member must approve
-// (called from the session goroutine; a nil callback logs the code
-// and URL at Info — they are human-facing, not secrets).
+// OnLinkPending displays the code a member approves from the CLI
+// under their member key (called from the session goroutine; a nil
+// callback logs the code at Info — it is human-facing, not a
+// secret).
 //
 // Jobs executes one job.start: it runs on its own goroutine with a
 // context canceled by job.cancel and by session death — a
@@ -137,10 +138,7 @@ type Config struct {
 		d *protocol.ChallengeDispatch,
 		emit func(protocol.Message),
 	)
-	OnLinkPending func(
-		code,
-		url string,
-	) // display the §2 approval URL
+	OnLinkPending func(code string) // display the §2 approval code
 	// §2 poll cadence; default 2s
 	LinkPollInterval time.Duration
 	// Drain's in-flight bound; default 10s

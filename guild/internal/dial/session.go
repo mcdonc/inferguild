@@ -207,8 +207,8 @@ func (s *session) handshake() error {
 }
 
 // linkHandshake is the daemon's half of §2: send link.request, read
-// link.pending (the code and URL a member approves), and mark the
-// session linking — the poll loop and the granted handling in
+// link.pending (the code a member approves from the CLI), and mark
+// the session linking — the poll loop and the granted handling in
 // handle take it from there.
 func (s *session) linkHandshake() error {
 	if err := s.send(&protocol.LinkRequest{
@@ -232,7 +232,7 @@ func (s *session) linkHandshake() error {
 
 // decodeLinkPending validates the guildhall's reply to
 // link.request: text, decodable, link.pending, at an acceptable
-// version, with a code and URL to show. The code is recorded for
+// version, with a code to show. The code is recorded for
 // re-mint detection (a later link.pending with a different code
 // re-displays); an error frame decodes to its code like a rejected
 // hello.
@@ -249,12 +249,12 @@ func (s *session) decodeLinkPending(typ websocket.MessageType, b []byte) error {
 		if !protocol.AcceptsVersion(m.V) {
 			return errors.New("guildhall speaks a protocol version this daemon cannot")
 		}
-		if m.Code == "" || m.URL == "" {
-			return errors.New("link.pending without a code or URL")
+		if m.Code == "" {
+			return errors.New("link.pending without a code")
 		}
 		s.linking = true
 		s.linkCode = m.Code
-		s.notifyLink(m.Code, m.URL)
+		s.notifyLink(m.Code)
 		return nil
 	case *protocol.Error:
 		return &rejectedError{code: m.Code, message: m.Message}
@@ -263,16 +263,16 @@ func (s *session) decodeLinkPending(typ websocket.MessageType, b []byte) error {
 	}
 }
 
-// notifyLink shows the approval code and URL — the member's action
-// item. Codes and URLs are human-facing, not secrets; OnLinkPending
-// installs a custom display (daemon main prints it plainly).
-func (s *session) notifyLink(code, url string) {
+// notifyLink shows the approval code — the member's action item.
+// Codes are human-facing, not secrets; OnLinkPending installs a
+// custom display (daemon main prints it plainly).
+func (s *session) notifyLink(code string) {
 	if s.d.cfg.OnLinkPending != nil {
-		s.d.cfg.OnLinkPending(code, url)
+		s.d.cfg.OnLinkPending(code)
 		return
 	}
-	s.d.log.Info("link this node; a member approves at",
-		"code", code, "url", url)
+	s.d.log.Info("link this node; a member approves the code",
+		"code", code)
 }
 
 // linkPollLoop is §2's cadence: one link.poll every
@@ -407,9 +407,9 @@ func (s *session) handle(msg protocol.Message) {
 		}
 		if m.Code != s.linkCode {
 			// The old code expired; the guildhall re-minted, and the
-			// member's URL changed with it.
+			// member's action item changed with it.
 			s.linkCode = m.Code
-			s.notifyLink(m.Code, m.URL)
+			s.notifyLink(m.Code)
 			s.d.log.Info("link code expired; guildhall re-minted", "code", m.Code)
 		}
 	case *protocol.LinkGranted:

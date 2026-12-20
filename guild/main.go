@@ -361,7 +361,7 @@ func runDaemon(args []string) int {
 		Log:    log,
 	}
 	if linking {
-		cfg.OnLinkPending = showLink
+		cfg.OnLinkPending = func(code string) { showLink(code, opts.guildhallURL) }
 	}
 	d := dial.New(cfg)
 	// The proposal lane (#119, §11): the member's machine drafts the
@@ -942,14 +942,19 @@ func loadToken(path, nodeID string) (string, error) {
 	return token, nil
 }
 
-// showLink is the member-facing half of the §2 flow: the URL a
-// member approves this node at, printed while the daemon polls.
-// Codes and URLs are human-facing, not secrets.
-func showLink(code, url string) {
+// showLink is the member-facing half of the §2 flow: the code a
+// member approves from the CLI, under their key (#158 — the URL
+// is gone; no browser opens this). Printed while the daemon polls,
+// so an installer or a human can read the claim id from the log.
+// Codes are human-facing, not secrets.
+func showLink(code, hall string) {
 	fmt.Fprintf(
 		os.Stderr,
-		"guild: link this node — a member approves at %s (code %s); waiting\n",
-		url,
+		"guild: this machine asks to join — approve code %s from a "+
+			"machine holding your member key (`guild link approve %s -hall %s`, "+
+			"`guild link list` shows every machine asking); waiting\n",
 		code,
+		code,
+		hall,
 	)
 }

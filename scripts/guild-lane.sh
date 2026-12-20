@@ -106,8 +106,8 @@ GUILD_KEY="$cy_key" "$tmp/guild" token revoke \
   || fail "guild token revoke failed: $(cat "$tmp/revoke.out")"
 vcode=$(code_of -H "Authorization: Bearer $tok" "http://$addr/v1/models")
 [ "$vcode" = "401" ] || fail "a revoked token still answered: $vcode"
-vcode=$(code_of -H "Authorization: Bearer $cy_key" "http://$addr/account")
-[ "$vcode" = "200" ] || fail "the member key lost the account page: $vcode"
+vcode=$(code_of -H "Authorization: Bearer $cy_key" "http://$addr/account/tab")
+[ "$vcode" = "200" ] || fail "the member key lost the tab: $vcode"
 
 # The address re-point: self-executing, visible in the tab.
 GUILD_KEY="$cy_key" "$tmp/guild" address set cy2@example.com \

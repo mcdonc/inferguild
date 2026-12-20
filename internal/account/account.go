@@ -1,44 +1,35 @@
 // Package account is the guildhall's account surface (issue #55):
-// the ledger's read skins, beside the CLI the daemon ships.
-// DESIGN's model-picker table fixes the boundary — balance, floor,
-// earnings, and serving state live here, not in /v1/models. Two
-// routes, two credential kinds, one projection:
+// the ledger's read for the machine the CLI runs on. DESIGN's
+// model-picker table fixes the boundary — balance, floor, and
+// earnings live here, not in /v1/models. The member browser page
+// that once shared the projection is retracted (#158): the member
+// reads their numbers through the member API's tab
+// (GET /account/tab, #157) and `guild tab` renders them.
 //
-//   - GET /account is the account page, authenticated with the
-//     member key (#53's Bearer gate — the key is the account root,
-//     and this page is one of its surfaces; the OpenAI surface is
-//     not, since #133: apps carry serving tokens, and the browser
-//     sign-in of phase 1 will replace the pasted key, not the
-//     route). It renders the member's numbers and their linked
-//     nodes (#20) with each node's serving state.
-//   - GET /account/status is its machine twin, authenticated with
-//     the node token (#20 — the credential the CLI finds on the
-//     linked node it runs on; a member key never travels to a
-//     node). The member resolves through the node's binding in the
-//     identity store, the same binding the credit leg reads. The
-//     JSON carries the ledger numbers alone — the CLI's serving
-//     block is the daemon's own, read locally, and the node
-//     inventory is the page's to render; a route whose body scales
-//     with the guild keeps that scaling where the reader is.
+// GET /account/status is the machine route, authenticated with the
+// node token (#20 — the credential the CLI finds on the linked
+// node it runs on; a member key never travels to a node). The
+// member resolves through the node's binding in the identity
+// store, the same binding the credit leg reads. The JSON carries
+// the ledger numbers alone — the CLI's serving block is the
+// daemon's own, read locally.
 //
-// Both routes render the same projection, built once per request:
+// The route renders the projection, built once per request:
 // balances replayed from the append-only journal through the sqlc
 // query layer (#32) — no stored balance is read, because none
-// exists — and serving states read from the hub's registry, the
-// capacity advertisements the nodes themselves advertised (§3). A
-// guildhall without a ledger refuses both with 503: numbers it
-// cannot derive are numbers it must not invent, and a zero-filled
-// page would read as a paid-up account.
+// exists. A guildhall without a ledger refuses with 503: numbers
+// it cannot derive are numbers it must not invent, and a
+// zero-filled answer would read as a paid-up account.
 //
-// The page shows only the authenticated member's own numbers — the
-// member the credential names is the only account either route can
-// reach, and there is no parameter that could name another.
+// The route shows only the authenticated node's own member's
+// numbers — the member the node token's binding names is the only
+// account the route can reach, and there is no parameter that
+// could name another.
 
 package account
 
 import (
 	"crypto/subtle"
-	"embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -47,48 +38,22 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/memberkey"
-	"github.com/mcdonc/inferguild/internal/web"
 )
 
-//go:embed status.html
-var pageFiles embed.FS
-
-// statusPage is the account page, parsed once at boot over web's
-// shared layout; a template that cannot parse panics here, at
-// startup, where a broken page belongs.
-var statusPage = web.MustPage(pageFiles, "status.html")
-
-// statusData is the page's render: the projection plus the mount
-// base the layout reads ("" — the page mounts at the host root
-// only; a prefix-keeping proxy forwards /account and /style.css).
-type statusData struct {
-	Base string
-	View View
-}
-
 // Surface is the account surface's dependencies, wired once at
-// boot from the pieces runServer already holds. Keys nil (the dev
-// loop's -auth=false) means the page is never mounted — no key
-// store, no skin for member keys; the status route needs only the
-// identity store and stands on its own.
+// boot from the pieces runServer already holds.
 type Surface struct {
-	Keys         *memberkey.File
 	Nodes        identity.Store
 	Ledger       *ledger.Store
 	Hub          *hub.Hub
 	FloorDefault int64 // the assembly's number, for members without a floors row
-	// InvitesOf is the invitation rulebook's word on what this
-	// member may do (#117): server-computed, so the page never
-	// shows a raw percentage. Nil leaves the invitations section
-	// off the page — the ledgerless shapes that mint none.
-	InvitesOf func(member string) Invites
 }
 
 // Invites is one member's invitation eligibility, computed by the
 // guildhall from the rulebook (#117) — the badges are facts, not
 // math the member does. The refusals carry the reason, so a "no"
-// badge says what would change it.
+// badge says what would change it. The tab carries it (#158: the
+// page that rendered the badges is gone).
 type Invites struct {
 	CanInvite bool   `json:"can_invite"`
 	CanCosign bool   `json:"can_cosign"`
@@ -109,20 +74,20 @@ type NodeView struct {
 	Queue     int      `json:"queue_depth"`
 }
 
-// View is the whole projection: one member's numbers plus the
-// nodes that member's account links. The page renders it as HTML;
-// the status route encodes the ledger half alone (see statusBody).
+// View is the projection: one member's numbers plus the nodes that
+// member's account links. The status route encodes the ledger
+// numbers alone (see statusBody); the node inventory stays out of
+// its wire shape — it scales with the guild, and the CLI's serving
+// block is the daemon's own.
 type View struct {
-	Member      string     `json:"member"`
-	Balance     int64      `json:"balance"`
-	Floor       int64      `json:"floor"`
-	Earnings    int64      `json:"earnings"`
-	Nodes       []NodeView `json:"nodes"`
-	Invitations *Invites   `json:"invitations,omitempty"`
+	Member   string     `json:"member"`
+	Balance  int64      `json:"balance"`
+	Floor    int64      `json:"floor"`
+	Earnings int64      `json:"earnings"`
+	Nodes    []NodeView `json:"nodes"`
 	// Address is the mailbox on file (#128): the latest self-
 	// executed change, else the invitation's attested word, else
-	// empty — the page renders "none on file", so an absent address
-	// reads as absent, not as a zero.
+	// empty — an absent address reads as absent, not as a zero.
 	Address string `json:"address,omitempty"`
 }
 
@@ -162,10 +127,6 @@ func (s *Surface) ViewOf(member string) (View, error) {
 		v.Address = addr
 	}
 	v.Nodes = s.memberNodes(member)
-	if s.InvitesOf != nil {
-		inv := s.InvitesOf(member)
-		v.Invitations = &inv
-	}
 	return v, nil
 }
 
@@ -177,8 +138,8 @@ func (s *Surface) memberNodes(member string) []NodeView {
 	bindings, err := s.Nodes.List()
 	if err != nil {
 		// An unreadable store lists no nodes; the numbers stand. A
-		// page that rendered half a member's inventory as if it were
-		// whole would lie more quietly than one that renders none —
+		// view that carried half a member's inventory as if it were
+		// whole would lie more quietly than one that carries none —
 		// and the route's auth seam (Lookup) fails the same broken
 		// file loudly at the 401 the next request earns.
 		return []NodeView{}
@@ -288,44 +249,4 @@ func nodeAuth(
 		return "", false
 	}
 	return nodeID, true
-}
-
-// PageHandler serves GET /account — the page skin, authenticated
-// with the member key (the account root's own gate; the OpenAI
-// surface left it with #133): one Bearer gate, one fixed 401, no
-// oracle.
-func (s *Surface) PageHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			http.Error(w, "GET /account only", http.StatusMethodNotAllowed)
-			return
-		}
-		tok, ok := memberkey.Bearer(req)
-		if !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
-			http.Error(
-				w,
-				"invalid or missing member key",
-				http.StatusUnauthorized,
-			)
-			return
-		}
-		member, ok := s.Keys.Lookup(tok)
-		if !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
-			http.Error(
-				w,
-				"invalid or missing member key",
-				http.StatusUnauthorized,
-			)
-			return
-		}
-		v, err := s.ViewOf(member)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-			return
-		}
-		statusPage.Execute(w, http.StatusOK, statusData{View: v})
-	})
 }

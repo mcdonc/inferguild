@@ -881,17 +881,17 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 		$SUDO launchctl bootstrap system "$INSTALL_ROOT$UNIT_FILE" ||
 			die "cannot load the $SERVICE LaunchDaemon (launchctl bootstrap failed) — it loads again at the next boot; diagnose: launchctl print system/$SERVICE"
 		info "service $SERVICE is loaded — it starts at boot and restarts on exit"
-		# The device flow's approval link, best effort: the fresh daemon
+		# The device flow's claim id, best effort: the fresh daemon
 		# prints it into the log within seconds of starting. The tail,
 		# not the head: the log is append-only across installs, and
-		# the newest install's link is the one that is live.
+		# the newest install's code is the one that is live.
 		sleep 3
 		LINK=$(tail -n 50 "$INSTALL_ROOT$STATE_DIR/guild.log" 2>/dev/null |
-			grep -m1 -oE 'https?://[^ ]*' || true)
+			grep -m1 -oE 'code [A-Z]{4}-[0-9]{4}' | cut -d' ' -f2 || true)
 		if [ -n "$LINK" ]; then
-			info "approve this machine: open $LINK and press yes (you are already signed in)"
+			info "approve this machine: 'guild link approve $LINK -hall $GUILDHALL' from a machine holding your member key ('guild link list' shows every machine asking)"
 		else
-			info "next: approve the machine from the link in the log (tail $STATE_DIR/guild.log)"
+			info "next: approve this machine from the code in the log (tail $STATE_DIR/guild.log): 'guild link approve <code> -hall $GUILDHALL'"
 		fi
 	else
 		# Every systemctl call keeps stdout clean: the machine-
@@ -906,15 +906,15 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 			$SUDO systemctl enable --now "$SERVICE" >&2
 		fi
 		info "service $SERVICE is enabled — logs: journalctl -u $SERVICE -f"
-		# The device flow's approval link, best effort: the fresh daemon
+		# The device flow's claim id, best effort: the fresh daemon
 		# prints it into the journal within seconds of starting.
 		sleep 3
 		LINK=$($SUDO journalctl -u "$SERVICE" --no-pager -n 50 2>/dev/null |
-			grep -m1 -oE 'https?://[^ ]*' || true)
+			grep -m1 -oE 'code [A-Z]{4}-[0-9]{4}' | cut -d' ' -f2 || true)
 		if [ -n "$LINK" ]; then
-			info "approve this machine: open $LINK and press yes (you are already signed in)"
+			info "approve this machine: 'guild link approve $LINK -hall $GUILDHALL' from a machine holding your member key ('guild link list' shows every machine asking)"
 		else
-			info "next: approve the machine from the link in the journal (journalctl -u $SERVICE -n 20)"
+			info "next: approve this machine from the code in the journal (journalctl -u $SERVICE -n 20): 'guild link approve <code> -hall $GUILDHALL'"
 		fi
 	fi
 else
@@ -925,7 +925,8 @@ fi
 # The result (#148): one JSON object on stdout — the narration
 # went to stderr, so the machine-readable contract is the only
 # thing a piped stdout carries. awaiting_member is the one human
-# step: the agent hands the link to the member and stops there.
+# step: the claim id of the link request (#158 — no approval URL
+# exists). The agent hands the id to the member and stops there.
 LINK=${LINK:-}
 AWAITING=null
 [ -n "$LINK" ] && AWAITING="\"$(json_escape "$LINK")\""

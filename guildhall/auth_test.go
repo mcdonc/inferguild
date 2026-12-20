@@ -398,7 +398,6 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
-	mux.Handle("POST /link/{code}/approve", h.LinkApproveHandler())
 	mux.Handle("/v1/chat/completions", r.Handler())
 	mux.Handle("/v1/models", r.ModelsHandler())
 	srv := httptest.NewServer(mux)

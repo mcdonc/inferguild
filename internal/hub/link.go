@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"net/http"
 	"regexp"
 	"sort"
 	"time"
@@ -14,17 +13,13 @@ import (
 )
 
 // DefaultLinkCodeTTL is how long a link code stays approvable before
-// the next poll re-mints it: long enough for a human to act on a
-// URL, short enough that an abandoned terminal's code is not
-// approveable a day later. DefaultLinkBaseURL is the URL prefix
-// link.pending carries when the config names none — the dev
-// guildhall's own address.
-const (
-	DefaultLinkCodeTTL = 10 * time.Minute
-	DefaultLinkBaseURL = "http://127.0.0.1:8080"
-)
+// the next poll re-mints it: long enough for a member to act on it
+// from the CLI, short enough that an abandoned terminal's code is
+// not approveable a day later.
+const DefaultLinkCodeTTL = 10 * time.Minute
 
-// Link approval errors, mapped by the HTTP surface to statuses.
+// Link approval errors, mapped by the member API's routes to
+// statuses.
 var (
 	// ErrUnknownLink covers unknown and spent codes alike: a code
 	// grants exactly once, so a used code is indistinguishable from
@@ -52,8 +47,8 @@ type linkState struct {
 // handshake path calls it exactly once; a second link.request after
 // the handshake is ignored by handle), so there is no old link to
 // replace — dropLink owns a session's exit cleanup.
-func (h *Hub) startLink(s *session) (code, url string) {
-	code = newLinkCode()
+func (h *Hub) startLink(s *session) string {
+	code := newLinkCode()
 	h.mu.Lock()
 	st := &linkState{
 		session: s,
@@ -63,26 +58,17 @@ func (h *Hub) startLink(s *session) (code, url string) {
 	s.link = st
 	h.links[code] = st
 	h.mu.Unlock()
-	return code, h.linkURL(code)
-}
-
-// linkURL builds the link.pending URL: the configured base plus the
-// code. Phase 0 the URL names the operator surface (the approve
-// route / CLI); the member-facing page arrives with sign-in.
-func (h *Hub) linkURL(code string) string {
-	base := h.cfg.LinkBaseURL
-	for len(base) > 0 && base[len(base)-1] == '/' {
-		base = base[:len(base)-1]
-	}
-	return base + "/link/" + code
+	return code
 }
 
 // ApproveLink records a member's approval of a link code — the §2
-// step a signed-in member does in a browser, done in phase 0 by the
-// operator through LinkApproveHandler (the guildhall CLI's
-// "link approve" posts to it). Approving an already-approved code is
-// idempotent and rebinds the member; approving an expired or spent
-// code is an error.
+// step, done under the member key through the member API (#157's
+// POST /links/{code}/approve; `guild link approve` drives it). The
+// handler reads the member from the key, so the code names the
+// object and the key authorizes — the code alone approves nothing
+// (#158 retired the capability route). Approving an
+// already-approved code is idempotent and rebinds the member;
+// approving an expired or spent code is an error.
 func (h *Hub) ApproveLink(code, member string) error {
 	if member == "" {
 		return fmt.Errorf("hub: link approval needs a member name")
@@ -98,25 +84,6 @@ func (h *Hub) ApproveLink(code, member string) error {
 	}
 	st.member = member
 	st.approved = true
-	return nil
-}
-
-// LinkCheck reports a link code's standing without approving or
-// re-minting it: nil while the code is live, ErrUnknownLink for one
-// that never existed or was already spent, ErrLinkExpired for one
-// past its TTL. The confirm page's GET (issue #115) renders the
-// honest refusal from this answer; the approval itself stays
-// ApproveLink's to record.
-func (h *Hub) LinkCheck(code string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	st, ok := h.links[code]
-	if !ok {
-		return ErrUnknownLink
-	}
-	if !h.cfg.Now().Before(st.expires) {
-		return ErrLinkExpired
-	}
 	return nil
 }
 
@@ -148,7 +115,7 @@ func (h *Hub) pollLink(s *session) {
 		h.mu.Unlock()
 		h.log.Info("link code expired; re-minted",
 			"remote", s.remote, "code", code)
-		s.sendLinkPending(code, h.linkURL(code))
+		s.sendLinkPending(code)
 	case st.approved:
 		member := st.member
 		delete(h.links, st.code)
@@ -163,7 +130,7 @@ func (h *Hub) pollLink(s *session) {
 		s.grantLink(member)
 	default:
 		h.mu.Unlock()
-		s.sendLinkPending(st.code, h.linkURL(st.code))
+		s.sendLinkPending(st.code)
 	}
 }
 
@@ -230,14 +197,14 @@ func randomHex(n int, prefix string) (string, error) {
 
 // linkCodeShape is the minted code's shape: four uppercase letters
 // (no I or O — they read as 1 and 0), a dash, four digits. It is
-// the confirm page's input gate too: a URL code outside the shape
-// was never minted, so the page refuses it instead of rendering a
-// form around whatever bytes arrived in the path.
+// the member API's input gate too: a path code outside the shape
+// was never minted, so the route refuses it instead of passing
+// whatever bytes arrived in the path to the store.
 var linkCodeShape = regexp.MustCompile(`^[A-Z]{4}-[0-9]{4}$`)
 
 // ValidLinkCode says whether code carries the minted shape. It is
 // a syntax gate only: a shape-valid code can still be unknown or
-// expired, which LinkCheck answers.
+// expired, which ApproveLink answers.
 func ValidLinkCode(code string) bool {
 	return linkCodeShape.MatchString(code)
 }
@@ -268,55 +235,12 @@ func newLinkCode() string {
 	return string(code)
 }
 
-// LinkApproveHandler serves the §2 approval surface: POST
-// /link/{code}/approve with a member form value. This is the
-// phase-0 operator shape (the "guildhall link approve" CLI posts
-// here); the member's browser page arrives with sign-in and replaces
-// the CLI, not the route. Statuses: 200 approved, 400 bad input,
-// 404 unknown or spent code, 410 expired.
-func (h *Hub) LinkApproveHandler() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			w.Header().Set("Allow", http.MethodPost)
-			http.Error(
-				w,
-				"POST to approve a link code",
-				http.StatusMethodNotAllowed,
-			)
-			return
-		}
-		code := r.PathValue("code")
-		if code == "" {
-			http.Error(w, "missing link code", http.StatusBadRequest)
-			return
-		}
-		member := r.PostFormValue("member")
-		if member == "" {
-			http.Error(w, "missing member form value", http.StatusBadRequest)
-			return
-		}
-		if err := h.ApproveLink(code, member); err != nil {
-			switch {
-			case errors.Is(err, ErrUnknownLink):
-				http.Error(w, ErrUnknownLink.Error(), http.StatusNotFound)
-			case errors.Is(err, ErrLinkExpired):
-				http.Error(w, ErrLinkExpired.Error(), http.StatusGone)
-			default:
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintf(w, "approved: %s may now poll\n", member)
-	}
-}
-
 // LinkPendingView is one open link request as the member surface
-// shows it (#157): the code, the URL link.pending carried, and the
-// human-readable expiry — the facts an approval or a denial names.
+// shows it (#157): the code and the human-readable expiry — the
+// facts an approval or a denial names. No URL: the member acts
+// from the CLI (#158 retired the capability page the URL opened).
 type LinkPendingView struct {
 	Code    string `json:"code"`
-	URL     string `json:"url"`
 	Expires string `json:"expires"`
 }
 
@@ -341,7 +265,6 @@ func (h *Hub) PendingLinks() []LinkPendingView {
 		}
 		out = append(out, LinkPendingView{
 			Code:    code,
-			URL:     h.linkURL(code),
 			Expires: st.expires.UTC().Format(time.RFC3339),
 		})
 	}

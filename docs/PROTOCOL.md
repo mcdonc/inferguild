@@ -81,11 +81,12 @@ A node that has never been linked — or whose token was revoked — asks
 for a human approval:
 
 1. The daemon sends `link.request`.
-2. The guildhall replies `link.pending` with a code and a URL:
-   `{"type": "link.pending", "code": "ABCD-1234",
-     "url": "https://guildhall.example/link/ABCD-1234"}`.
-3. The daemon displays the URL. A signed-in member approves it in the
-   browser (binding the node to their account).
+2. The guildhall replies `link.pending` with a code:
+   `{"type": "link.pending", "code": "ABCD-1234"}`. No URL rides
+   the frame (#158): no browser opens anywhere in this flow.
+3. The daemon displays the code. A member approves it from the CLI
+   — `guild link approve ABCD-1234`, driven by the member API
+   (§12) under the member key — binding the node to their account.
 4. The daemon polls with `link.poll`; on approval the guildhall
    replies `link.granted`:
    `{"type": "link.granted", "node_id": "n_7f3a...",
@@ -95,10 +96,10 @@ for a human approval:
 Implementation rules (phased in with the flow itself):
 
 - **Polling is answered, not silent.** While no approval exists, a
-  `link.poll` is answered with `link.pending` again — the same code,
-  the same URL. A short-lived code that expires before approval is
+  `link.poll` is answered with `link.pending` again — the same
+  code. A short-lived code that expires before approval is
   re-minted: the next poll carries a fresh `link.pending`, and the
-  member uses the new URL.
+  member approves the new code.
 - **The connection is the linking session.** The code lives as long
   as the connection that opened it: a dropped connection ends its
   link, and approval after that answers "unknown code".
@@ -107,12 +108,13 @@ Implementation rules (phased in with the flow itself):
   authenticates with `hello`. A code grants exactly once — after
   the grant it is spent, and approving it again answers "unknown
   code".
-- **Phase-0 approval is operator-shaped.** The approval surface is
-  `POST /link/<code>/approve`; the `guildhall link approve <code>
-  --member <name>` CLI posts to it, and since #115 so does the
-  confirm page (`GET /link/<code>`) a browser opens. The page renders
-  the same POST's outcome. Sign-in replaces the CLI later; the route
-  stays.
+- **Approval is the member key's act.** The code is an object name,
+  not a capability: `POST /links/<code>/approve` on the member API
+  (§12) authenticates the Bearer member key and reads the member
+  from it — the machine joins the key's own account, never one a
+  parameter names (#158). The capability route the confirm page
+  drove (`POST /link/<code>/approve`, the code as the whole
+  credential) is retired with the page.
 
 Phase-0 shortcut: the guildhall operator may mint a token manually and
 configure the daemon with it directly. The device flow is the target
@@ -663,7 +665,7 @@ bounded.
 
 Sponsor and cosigner are distinct members, both in good standing at
 signing time (a balance not past the fairness floor). Members see
-no percentages: the account page shows two server-computed badges,
+no percentages: the tab (§12) carries two server-computed badges,
 can invite and can cosign, each no with its reason.
 
 **Elevation.** The guild may bring a member into the founding
@@ -724,9 +726,9 @@ account, else none. A re-invite can put two granted rows behind one
 invitee, and the fallback then reads the latest grant. The mail
 consumers of #122 and #126 will read this word once they land. A
 re-point takes effect at their next send. A founder's first
-recorded address heals the no-address skip. `GET /account` renders
-the line (`none on file` when absent), `GET /account/tab` carries
-it as `address` (omitted when none), and `guild address set` drives
+recorded address heals the no-address skip. `GET /account/tab`
+carries it as `address` (omitted when none), and `guild tab`
+renders it (`none on file` when absent); `guild address set` drives
 the route.
 
 ## 11. Model proposals — daemon → guildhall
@@ -857,6 +859,43 @@ out of scope by design — the catalog gate is the trust boundary,
 and it stays human. A proposal carries no authority of its own:
 until the founder's approval merges, signs, and republishes, the
 draft is a row in a queue and nothing else.
+
+## 12. Member verbs — the member API (#157, #158)
+
+The member acts over plain HTTPS on the guildhall's own mux, one
+verb per act, the member key authorizing every route but the two
+public capability reads. The shape of every act is verb → Bearer
+endpoint → self-scoped handler → ledger row (DESIGN's charter).
+The handler reads the member from the key, never from a
+parameter. The key travels in the Authorization header alone.
+No member route renders HTML (#158). The CLI is the only member
+act, the invite code stays the one capability mail ever carries,
+and a refusal is the fixed 401 or the route's own honest status.
+
+| verb | route | auth | act |
+| ---- | ----- | ---- | --- |
+| join | `POST /invite/{code}/redeem` | the code | one redemption: the member key minted for the attested invitee (201, the key shown once) |
+| read the attestation | `GET /invite/{code}` | the code | who vouched for whom, until when (§10) |
+| list links | `GET /links` | member key | the machines asking to be linked, codes ascending |
+| approve a link | `POST /links/{code}/approve` | member key | the machine joins the caller's own account; the §2 grant follows on the node's next poll |
+| deny a link | `POST /links/{code}/deny` | member key | the request dies and the machine's dial loop starts over |
+| re-point the address | `POST /account/address` | member key | §10's address act, recorded as a member_events row |
+| mint a serving token | `POST /tokens` | member key | one labeled token for one app (#133), plaintext in the reply alone |
+| revoke a serving token | `POST /tokens/revoke` | member key | one of the caller's own tokens, by its plaintext |
+| the tab | `GET /account/tab` | member key | the balance, floor, earnings, address, invitation badges, newest entries, proposal records, and member events in one pull |
+
+A machine reads the account numbers from a node instead:
+`GET /account/status` authenticates the node token (the
+`Authorization: GuildNode <token>` scheme beside the `X-Guild-Node`
+id) and answers the bound member's ledger numbers alone. A member
+key never travels to a node, so this route and the tab stay
+separate credentials on separate routes.
+
+Every refusal is honest and fixed: a bad or missing key is the
+same 401 everywhere (no oracle), a route's missing deeper store is
+a 503 that names it, and the capability routes answer §10's
+lifecycle statuses — 410 expired, 404 unknown or spent. Nothing
+member-authenticated renders a page anywhere in the hall.
 
 ## Non-goals
 

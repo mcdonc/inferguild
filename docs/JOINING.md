@@ -45,8 +45,8 @@ cannot re-issue it, so store it in a password manager, not a
 config file. That's it. You're a member.
 
 The same page points you at the next steps: the install one-liner
-for a machine with a graphics card, and what to do when the daemon
-prints a link.
+for a machine with a graphics card, and the two verbs that bind one
+(`guild link list`, `guild link approve <code>`).
 
 Rather do it in a terminal? `guild join <your-invite-code>` drives
 the same mint: the attestation prints, a prompt offers your name,
@@ -78,8 +78,8 @@ your account, your machines, and your other apps stand. Each app
 carries its own label, so the ledger shows which app spent what.
 
 Your member key is different, and it stays yours. It approves your
-machines, and it opens your account page. It never goes into an app
-config. Give an app a serving token, always.
+machines and opens your tab. It never goes into an app config.
+Give an app a serving token, always.
 
 Your address is where the club's mail finds you. It starts as the
 mailbox your sponsor attested, the one shown on the signup page.
@@ -201,11 +201,11 @@ builds.)
       answer against the real model's reference answers. A model
       that answers like itself carries the club's behavioral
       guarantee.
-- The installer prints a link. Open it from any machine that holds
-  your member key: `guild link list` shows every machine asking,
-  `guild link approve <code>` says yes, `guild link deny` says no.
-  The link's web page works too. Now the club knows that computer
-  is yours.
+- The installer prints a claim id — the machine's link request.
+  Approve it from any machine that holds your member key:
+  `guild link list` shows every machine asking, `guild link
+  approve <code>` says yes, `guild link deny` says no. Nothing to
+  click. Now the club knows that computer is yours.
 
 ### The agent recipe — or, do it by hand
 
@@ -276,9 +276,9 @@ run under sudo.
 ### Either way
 
 More than one computer? Run the same command on each one. Every
-machine shows its own link, and clicking it adds that computer to
-the same account. All your machines earn into the one tab, and each
-one is paused, updated, or uninstalled on its own.
+machine prints its own claim id, and approving it adds that
+computer to the same account. All your machines earn into the one
+tab, and each one is paused, updated, or uninstalled on its own.
 
 Changed engines later? Point the daemon at the new one: re-run the
 installer with the new `--engine-url`, and the club follows your
@@ -304,7 +304,7 @@ On those machines the manual `guild pause` is the off switch.
 
 One command shows it all: `guild status` for the machine you stand
 on, `guild tab` for the whole record — balance, limit, entries,
-proposals — or the account page in a browser. If you ever run your tab down to the limit, the choices are
+proposals, and your invitation standing. If you ever run your tab down to the limit, the choices are
 simple: wait, help more, or (in some guilds) chip in a few dollars a
 month like club dues.
 
@@ -318,7 +318,7 @@ untouched.
 ---
 
 That's the entire experience: invite, sign up, paste one command,
-click one link, forget it exists. From then on your AI usage costs
+approve one code, forget it exists. From then on your AI usage costs
 roughly your electric bill, requests you mark private stay on your
 own machine, and the "AI company" that serves you is a club your
 friends run on hardware they already own.

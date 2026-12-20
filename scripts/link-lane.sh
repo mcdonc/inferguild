@@ -121,6 +121,18 @@ grep -q "node linked" "$tmp/guildhall.log" \
   || { echo "link-lane: a denied machine got a grant" >&2; exit 1; }
 kill "$bd2" 2>/dev/null || true
 echo "link-lane: denied $code2 — it left the list, no grant landed" >&2
+
+# The retraction's proof (#158): the retired member routes answer
+# the house's fixed refusal — the mux's plain 404, no HTML, no
+# member name echoed. The CLI is the only member act.
+for retired in "/link/ABCD-1234" "/link/ABCD-1234/approve" "/account"; do
+  code3=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    -H 'Authorization: Bearer mk_deadbeef' "http://$addr$retired")
+  [ "$code3" = "404" ] \
+    || { echo "link-lane: retired route $retired answered $code3, want 404" >&2; exit 1; }
+done
+echo "link-lane: the retired routes answer 404 — no member HTML remains" >&2
+
 echo "tokens file after the grant:" >&2
 cat "$tmp/tokens.json" >&2
 echo "guildhall log (the registry's view):" >&2

@@ -48,7 +48,7 @@ func runJoin(args []string) int {
 			"offered at a prompt)")
 	// The code reads naturally first ("guild join inv_…"), but Go's
 	// flag parsing stops at the first positional — pull a leading
-	// one out before parsing, as runLink does; a code given after
+	// one out before parsing, as runLink does below; a code given after
 	// the flags still works through fs.Arg.
 	rest := args
 	var code string

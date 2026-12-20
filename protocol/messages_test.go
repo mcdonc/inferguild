@@ -70,10 +70,9 @@ var wireCases = []struct {
 		&LinkPending{
 			Envelope: env(TypeLinkPending, "m_04H"),
 			Code:     "ABCD-1234",
-			URL:      "https://guildhall.example/link/ABCD-1234",
 		},
 		`{"v":1,"type":"link.pending","mid":"m_04H","ts":"2026-12-20T12:00:00Z",
-		  "code":"ABCD-1234","url":"https://guildhall.example/link/ABCD-1234"}`,
+		  "code":"ABCD-1234"}`,
 	},
 	{
 		"link.poll §2",

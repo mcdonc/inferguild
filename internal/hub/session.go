@@ -118,10 +118,10 @@ func (s *session) linkHandshake(req *protocol.LinkRequest) error {
 		)
 		return errors.New("unsupported version")
 	}
-	code, url := s.hub.startLink(s)
+	code := s.hub.startLink(s)
 	s.hub.log.Info("node linking; waiting for approval",
 		"remote", s.remote, "code", code)
-	return s.sendLinkPending(code, url)
+	return s.sendLinkPending(code)
 }
 
 // helloHandshake is the §1 path: version rule, token auth,
@@ -547,17 +547,18 @@ func (s *session) send(msg protocol.Message) error {
 	return s.conn.Write(s.ctx, websocket.MessageText, b)
 }
 
-// sendLinkPending replies link.pending{code, url} — the §2 answer
-// both to the opening link.request and to a poll with nothing new
-// to say. A write failure ends the session anyway.
-func (s *session) sendLinkPending(code, url string) error {
+// sendLinkPending replies link.pending{code} — the §2 answer both
+// to the opening link.request and to a poll with nothing new to
+// say. The code is the whole payload: the member approves it from
+// the CLI, under their key (#158). A write failure ends the
+// session anyway.
+func (s *session) sendLinkPending(code string) error {
 	return s.send(&protocol.LinkPending{
 		Envelope: protocol.Envelope{
 			V: protocol.Version, Type: protocol.TypeLinkPending,
 			MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),
 		},
 		Code: code,
-		URL:  url,
 	})
 }
 

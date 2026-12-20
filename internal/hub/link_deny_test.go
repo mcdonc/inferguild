@@ -24,7 +24,6 @@ func TestDenyLinkRefusesTheMachine(t *testing.T) {
 	store := identity.NewMap(nil)
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.Store = store
-		cfg.LinkBaseURL = "http://guildhall.example"
 	})
 
 	c := dialNode(t, srv, true)

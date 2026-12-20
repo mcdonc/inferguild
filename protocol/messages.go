@@ -222,12 +222,12 @@ type LinkRequest struct {
 	Envelope
 }
 
-// LinkPending is the guildhall's reply to link.request (§2): the code
-// and URL the daemon displays for a signed-in member to approve.
+// LinkPending is the guildhall's reply to link.request (§2): the
+// code the daemon displays. A member approves it from the CLI under
+// their member key (#158); no URL rides the frame.
 type LinkPending struct {
 	Envelope
 	Code string `json:"code"`
-	URL  string `json:"url"`
 }
 
 // LinkPoll asks the guildhall whether the pending link was approved

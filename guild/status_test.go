@@ -130,7 +130,6 @@ func startStatusStack(t *testing.T) *statusStack {
 		Billing: billing, Identify: identify, Log: log})
 
 	acct := &account.Surface{
-		Keys:         keys,
 		Nodes:        idm,
 		Ledger:       led,
 		Hub:          h,
@@ -139,7 +138,6 @@ func startStatusStack(t *testing.T) *statusStack {
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mux.Handle("/v1/chat/completions", r.Handler())
-	mux.Handle("GET /account", acct.PageHandler())
 	mux.Handle("GET /account/status", acct.StatusHandler())
 	srv := httptest.NewServer(mux)
 
@@ -480,7 +478,9 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 		}
 	})
 
-	t.Run("the account page shows the live stack", func(t *testing.T) {
+	t.Run("the retracted account page answers the mux's 404", func(t *testing.T) {
+		// #158: no member-authenticated HTML remains. The route is
+		// unmounted, and the mux's plain 404 is the honest answer.
 		req, err := http.NewRequest(http.MethodGet, s.srv.URL+"/account", nil)
 		if err != nil {
 			t.Fatal(err)
@@ -492,25 +492,11 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 		}
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("page status %d, want 200:\n%s", resp.StatusCode, body)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("page status %d, want 404:\n%s", resp.StatusCode, body)
 		}
-		// The earner's numbers (its member owns the node) and the
-		// guild's node — served only to the key's own member, live
-		// from the registry. The spender's name must not appear: the
-		// key's member is the only account the page can reach.
-		for _, want := range []string{
-			stEarner,
-			stNodeID,
-			protocol.NodeStateActive,
-			stModel,
-		} {
-			if !strings.Contains(string(body), want) {
-				t.Errorf("the page lacks %q:\n%s", want, body)
-			}
-		}
-		if strings.Contains(string(body), stSpender) {
-			t.Errorf("the earner's page names the spender:\n%s", body)
+		if strings.Contains(string(body), stEarner) {
+			t.Errorf("the retired route leaked the member name:\n%s", body)
 		}
 	})
 }

@@ -38,7 +38,7 @@ with the guild. The member knows two facts only: the engine URL
 (the local address of the AI server they run) and roughly what
 model it serves. Everything mechanical below is yours. The
 member's whole part is marked ` + "`awaiting_member`" + `: stop
-there, hand them the link, and wait.
+there, hand them the claim id, and wait.
 
 Work through the steps in order. Each verb prints its JSON answer
 and exits nonzero on failure; read the exit code before the next
@@ -112,13 +112,16 @@ floor (#147), and a draft is measurements, so a fact the arguments
 do not state is a proposal the lane never sends. Idempotent: a
 re-run in your loop is safe, and an existing config's models are
 kept. The install's last stdout line is one JSON result; its
-"awaiting_member" field carries the approval link — the one human
-step. Hand that link to the member and wait for them to click it.
+"awaiting_member" field carries the link request's claim id — the
+one human step. There is no approval link: the member approves
+from the CLI, under their member key (#158). Give them the id and
+wait; they run ` + "`guild link list`" + ` on any machine holding
+the key and approve.
 
-The link is best effort: the installer greps the fresh service log
+The id is best effort: the installer greps the fresh service log
 for it. When the field is null (or the line is absent), read the
 log yourself — Linux: journalctl -u guild -n 50;
-macOS: tail -50 "<state dir>/guild.log" — the link prints there
+macOS: tail -50 "<state dir>/guild.log" — the code prints there
 within seconds of the daemon starting.
 
 ## 6. Write: add or correct models

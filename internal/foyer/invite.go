@@ -98,19 +98,16 @@ func (s *Surface) InvitePageHandler() http.Handler {
 }
 
 // serveInviteRefusal writes the invite refusal at the given status:
-// the page for a browser, the plain sentence for every other client
-// — the machine client reads the text, not a page about it.
+// the plain sentence, for every client — the browser included
+// (#158: the refusal pages died with the member pages, and a
+// refusal is one honest line, not a page about it).
 func (s *Surface) serveInviteRefusal(
 	w http.ResponseWriter,
-	req *http.Request,
+	_ *http.Request,
 	status int,
 	why string,
 ) {
-	if !wantsHTML(req) {
-		http.Error(w, why, status)
-		return
-	}
-	s.serveRefusal(w, req, status, why)
+	http.Error(w, why, status)
 }
 
 // inviteCodeShape gates the path bytes before the lookup sees them:

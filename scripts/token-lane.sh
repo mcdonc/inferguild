@@ -78,8 +78,8 @@ code=$(code_of -X POST "http://$addr/v1/chat/completions")
 
 # 4. The account page answers the member key — the account root's
 # own surface, untouched by the cut.
-code=$(code_of -H "Authorization: Bearer $key" "http://$addr/account")
-[ "$code" = "200" ] || fail "/account with the member key: $code, want 200"
+code=$(code_of -H "Authorization: Bearer $key" "http://$addr/account/tab")
+[ "$code" = "200" ] || fail "/account/tab with the member key: $code, want 200"
 
 # 5. Revoke one token: it stops answering at the next request; the
 # sibling token and the member key stand.
@@ -90,7 +90,7 @@ code=$(code_of -H "Authorization: Bearer $tok" "http://$addr/v1/models")
 [ "$code" = "401" ] || fail "a revoked token still answered: $code"
 code=$(code_of -H "Authorization: Bearer $tok2" "http://$addr/v1/models")
 [ "$code" = "200" ] || fail "the sibling token fell with the revoked one: $code"
-code=$(code_of -H "Authorization: Bearer $key" "http://$addr/account")
-[ "$code" = "200" ] || fail "the member key lost /account: $code"
+code=$(code_of -H "Authorization: Bearer $key" "http://$addr/account/tab")
+[ "$code" = "200" ] || fail "the member key lost /account/tab: $code"
 
 echo "SMOKE-OK"

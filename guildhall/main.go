@@ -81,19 +81,18 @@ import (
 var version = "dev"
 
 // subcommandExit dispatches the CLI subcommands — the one-shot
-// clients, local operators, and member surfaces that run instead of
-// becoming the server. ran false means no subcommand matched and
-// main parses flags as the daemon. Each branch's story lives with
-// its runner: link approve (§2's approval surface, runLink),
+// clients and local operators that run instead of becoming the
+// server. ran false means no subcommand matched and main parses
+// flags as the daemon. Each branch's story lives with its runner:
 // catalog (keygen local, the #119 queue verbs over HTTP), key
-// (#53), invite (#117), member (#117's elevation).
+// (#53), token (#133), invite (#117), member (#117's elevation).
+// Link approval is not here: it is the member key's act, driven by
+// the `guild` CLI against the member API (#157, #158).
 func subcommandExit() (code int, ran bool) {
 	if len(os.Args) <= 1 {
 		return 0, false
 	}
 	switch os.Args[1] {
-	case "link":
-		return runLink(os.Args[2:]), true
 	case "catalog":
 		if len(os.Args) > 2 && os.Args[2] != "keygen" {
 			return runCatalogQueue(os.Args[2:]), true
@@ -271,10 +270,11 @@ func main() {
 	linkBase := flag.String(
 		"link-base",
 		"",
-		"base URL for link approvals (default: http://<addr>); what link.pending "+
-			"carries — a reverse-proxy path prefix here (https://host/guildhall) "+
-			"mounts the public pages under it too; the proxy must still forward "+
-			"the hall's own routes (/node, /v1, /account, /guild.sh, /release)",
+		"the hall's public base URL (default: http://<addr>) — the origin the "+
+			"front door stamps into the installer one-liner; a reverse-proxy path "+
+			"prefix here (https://host/guildhall) mounts the public pages under "+
+			"it too; the proxy must still forward the hall's own routes (/node, "+
+			"/v1, /guild.sh, /release)",
 	)
 	name := flag.String(
 		"guild-name",
@@ -420,7 +420,6 @@ func runServer(cfg serverCfg) int {
 	warnDoorbellWithoutQueue(fm, pq, log)
 	hubCfg := hub.Config{
 		Store:       store,
-		LinkBaseURL: base,
 		Log:         log,
 		Catalog:     catalogOf(cat),
 		OnChallenge: challengeCallbackOf(sched),
@@ -456,9 +455,9 @@ func runServer(cfg serverCfg) int {
 	// The invitation surface (#117): mounted when a ledger and a
 	// key store are both open — the rows ride the ledger, auth
 	// rides the member keys. The confirm page mounts with the
-	// ledger alone (a public page, no auth): the invitee's click
-	// surface behind the mint's mail. The signup page (#120) mounts
-	// with the mint: the form beside the rules, the key shown once.
+	// ledger alone (a public page, no auth): the attestation behind
+	// the mint's mail. The signup page (#120) mounts with the
+	// mint: the form beside the rules, the key shown once.
 	isurf := inviteWiringOf(cfg, keys, led, base, log)
 	inviteLookup := inviteLookupOf(led)
 
@@ -504,24 +503,28 @@ func runServer(cfg serverCfg) int {
 		prefix)
 	mux.Handle("/v1/chat/completions", r.Handler())
 	mux.Handle("/v1/models", r.ModelsHandler())
-	// The account surface (#55): the ledger's read skins. The page
-	// is mounted only when a key store exists — no keys, no skin for
-	// member keys; the status route stands on the node tokens (#20)
-	// and answers a ledgerless guildhall with its own 503.
-	mountAccountSurface(mux, keys, store, led, h, cfg.floor, isurf)
+	// The account surface (#55): the ledger's read for the machine
+	// the CLI runs on. The member page is retracted (#158) — the
+	// member key reads the tab through the member API below — and
+	// the status route stands on the node tokens (#20), answering a
+	// ledgerless guildhall with its own 503.
+	mountAccountSurface(mux, store, led, h, cfg.floor)
 	if isurf != nil {
 		mountInvitationRoutes(mux, isurf)
 	}
 	// The member API (#157): the routes the `guild` command drives
 	// — redemption, link management, the address re-point, the
 	// serving-token mint, the tab. Mounted when a key store is
-	// open; each route refuses on the deeper store it needs.
-	msurf := memberWiringOf(keys, toks, led, h, base, cfg.floor, log)
+	// open; each route refuses on the deeper store it needs. The
+	// invitation rulebook (#117) feeds the tab's eligibility badges
+	// when the invitation surface is up (#158: the page that
+	// rendered them is gone; the tab is the member's read).
+	msurf := memberWiringOf(keys, toks, led, h, cfg.floor, invitesOfOf(isurf), log)
 	mountMemberRoutes(mux, msurf)
 	mountReleaseChannel(mux, rel, base, log)
 	mountProposalRoutes(mux, pq)
 	srv := &http.Server{Handler: mux}
-	errCh := serveHTTP(srv, ln, cfg, keys, base, rel, prefix, pq != nil)
+	errCh := serveHTTP(srv, ln, cfg, keys, rel, prefix, pq != nil)
 
 	// The catalog watch (§4's on-change half): the founder's edit
 	// to the catalog file reloads, re-signs, and republishes to
@@ -609,34 +612,23 @@ func mountReleaseChannel(
 		release.OldRouteHandler("/beadle-recipe", "/guild-recipe"))
 }
 
-// mountAccountSurface registers #55's routes on the guildhall's
-// mux: the member-key page at GET /account and the node-token JSON
-// the guild status CLI reads at GET /account/status. keys nil
-// (the dev loop's -auth=false) mounts the status route alone — no
-// key store, no skin for member keys. inv (the invitation surface,
-// #117) feeds the page's eligibility badges; nil leaves the
-// section off — the shapes that mint no invitations show none.
+// mountAccountSurface registers #55's route on the guildhall's
+// mux: the node-token JSON the guild status CLI reads at
+// GET /account/status. The member page (GET /account) is
+// retracted (#158) — the member key's read is the member API's tab,
+// GET /account/tab, mounted with the member routes below.
 func mountAccountSurface(
 	mux *http.ServeMux,
-	keys *memberkey.File,
 	nodes identity.Store,
 	led *ledger.Store,
 	h *hub.Hub,
 	floorDefault int64,
-	inv *inviteSurface,
 ) {
 	acct := &account.Surface{
-		Keys:         keys,
 		Nodes:        nodes,
 		Ledger:       led,
 		Hub:          h,
 		FloorDefault: floorDefault,
-	}
-	if inv != nil {
-		acct.InvitesOf = inv.badgesOf
-	}
-	if keys != nil {
-		mux.Handle("GET /account", acct.PageHandler())
 	}
 	mux.Handle("GET /account/status", acct.StatusHandler())
 }
@@ -688,13 +680,14 @@ func releaseNote(rel *release.Channel) string {
 }
 
 // accountNote is the boot line's account-surface segment: the
-// routes that are actually mounted, named. With a key store both
-// routes serve; without one the page is not mounted and is not
-// claimed — "listening" is a fact, not a hope.
+// status route (the CLI's numbers, node token) and, with a key
+// store, the member API (#157) — links, tokens, address, tab, all
+// under the member key. Nothing member-facing is claimed that is
+// not mounted — "listening" is a fact, not a hope.
 func accountNote(keys *memberkey.File) string {
 	if keys != nil {
-		return "; account page at GET /account (member key), CLI numbers at GET " +
-			"/account/status (node token)"
+		return "; member API at /links, /tokens, /account/{address,tab} " +
+			"(member key), CLI numbers at GET /account/status (node token)"
 	}
 	return "; CLI numbers at GET /account/status (node token)"
 }
@@ -855,7 +848,6 @@ func serveHTTP(
 	ln net.Listener,
 	cfg serverCfg,
 	keys *memberkey.File,
-	base string,
 	rel *release.Channel,
 	prefix string,
 	proposals bool,
@@ -874,15 +866,13 @@ func serveHTTP(
 		fmt.Fprintf(
 			os.Stderr,
 			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
-				"/v1/models (%s) (tokens: %s, auth: %s); link approvals at POST "+
-				"%s/link/<code>/approve%s%s%s%s%s%s\n",
+				"/v1/models (%s) (tokens: %s, auth: %s)%s%s%s%s%s%s\n",
 			version,
 			ln.Addr(),
 			ws,
 			scheme,
 			cfg.tokensPath,
 			authMode,
-			base,
 			releaseNote(rel),
 			accountNote(keys),
 			inviteNote(cfg.inv, keys != nil && cfg.ledgerPath != ""),

@@ -54,7 +54,7 @@ func memberHall(t *testing.T) (
 	if err := led.EnsureMember("ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	msurf := memberWiringOf(keys, toks, led, h, "http://hall.example", -100,
+	msurf := memberWiringOf(keys, toks, led, h, -100, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
