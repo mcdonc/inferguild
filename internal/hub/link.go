@@ -46,9 +46,13 @@ type linkState struct {
 // startLink mints a fresh code for s. It runs once per session (the
 // handshake path calls it exactly once; a second link.request after
 // the handshake is ignored by handle), so there is no old link to
-// replace — dropLink owns a session's exit cleanup.
-func (h *Hub) startLink(s *session) string {
-	code := newLinkCode()
+// replace — dropLink owns a session's exit cleanup. The second
+// return is link.pending's deprecated url (#158): an empty string
+// when no URLBase is configured, and a pointer to a retired route
+// when one is — daemons from before the retraction need the field
+// present, and it dies at the next protocol version.
+func (h *Hub) startLink(s *session) (code, deprecatedURL string) {
+	code = newLinkCode()
 	h.mu.Lock()
 	st := &linkState{
 		session: s,
@@ -58,7 +62,21 @@ func (h *Hub) startLink(s *session) string {
 	s.link = st
 	h.links[code] = st
 	h.mu.Unlock()
-	return code
+	return code, h.deprecatedURL(code)
+}
+
+// deprecatedURL builds the pre-#158 shape, base plus
+// /link/<code>, trimmed of trailing slashes — present in the frame
+// for old decoders, useful to nobody.
+func (h *Hub) deprecatedURL(code string) string {
+	base := h.cfg.URLBase
+	for len(base) > 0 && base[len(base)-1] == '/' {
+		base = base[:len(base)-1]
+	}
+	if base == "" {
+		return ""
+	}
+	return base + "/link/" + code
 }
 
 // ApproveLink records a member's approval of a link code — the §2
@@ -88,12 +106,12 @@ func (h *Hub) ApproveLink(code, member string) error {
 }
 
 // pollLink answers one link.poll from s. Not yet approved: the
-// pending shape again (the same code — the member still has the same
-// URL). Approved: grant — mint the node identity, persist it, reply
-// link.granted, and close the connection; the node reconnects and
-// authenticates with hello (§2's "from then on"). Expired: re-mint
-// and answer pending — the old URL is dead, the new one is live, and
-// the daemon re-displays it.
+// pending shape again (the same code — the member still has the
+// same action item). Approved: grant — mint the node identity,
+// persist it, reply link.granted, and close the connection; the
+// node reconnects and authenticates with hello (§2's "from then
+// on"). Expired: re-mint and answer pending — the old code is
+// dead, the new one is live, and the daemon re-displays it.
 func (h *Hub) pollLink(s *session) {
 	h.mu.Lock()
 	st := s.link
@@ -115,7 +133,7 @@ func (h *Hub) pollLink(s *session) {
 		h.mu.Unlock()
 		h.log.Info("link code expired; re-minted",
 			"remote", s.remote, "code", code)
-		s.sendLinkPending(code)
+		s.sendLinkPending(code, h.deprecatedURL(code))
 	case st.approved:
 		member := st.member
 		delete(h.links, st.code)
@@ -130,7 +148,7 @@ func (h *Hub) pollLink(s *session) {
 		s.grantLink(member)
 	default:
 		h.mu.Unlock()
-		s.sendLinkPending(st.code)
+		s.sendLinkPending(st.code, h.deprecatedURL(st.code))
 	}
 }
 

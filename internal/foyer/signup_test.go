@@ -124,7 +124,7 @@ func TestSignupFormMints(t *testing.T) {
 		"shown once, and never again",
 		"password manager",
 		"guild token issue",
-		"press\nyes",
+		"guild link approve",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)

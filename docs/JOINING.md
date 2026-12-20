@@ -201,7 +201,7 @@ builds.)
       answer against the real model's reference answers. A model
       that answers like itself carries the club's behavioral
       guarantee.
-- The installer prints a claim id — the machine's link request.
+- The installer prints a claim id, the machine's link request.
   Approve it from any machine that holds your member key:
   `guild link list` shows every machine asking, `guild link
   approve <code>` says yes, `guild link deny` says no. Nothing to

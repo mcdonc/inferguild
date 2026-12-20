@@ -238,9 +238,8 @@ in
       defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/member-keys.json";
       description = ''
         The member-keys store — key hashes only, never the keys.
-        The member key is the account root: it approves link codes
-        and reads the account page (browser sign-in arrives with
-        #129). It never
+        The member key is the account root: it drives the member
+        API (links, address, tokens, the tab — #157, #158). It never
         authenticates `/v1` (#133). The default store inside
         dataDir is seeded empty by the module; mint keys into it
         with `guildhall key issue`. An operator-set path must exist
@@ -646,8 +645,9 @@ in
     };
 
     # The operator's CLI on PATH — key minting (`guildhall key
-    # issue`), the catalog key (`guildhall catalog keygen`), and the
-    # link approval (`guildhall link approve`).
+    # issue`), the catalog key (`guildhall catalog keygen`), the
+    # token CLI, and the invitations API. Link approval is the
+    # member key's act, driven by the `guild` CLI (#158).
     environment.systemPackages = [ cfg.package ];
   };
 }

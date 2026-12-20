@@ -5,8 +5,8 @@
 # renders the attestation, the house rules, and the form), the form
 # POST mints the member key — shown exactly once — and from there
 # the page's own pointers carry the journey: the minted key opens
-# the account page, the beadle (the `guild serve` daemon) asks for
-# a link, the member approves their own machine through the minted
+# the member API's tab, the beadle (the `guild serve` daemon) asks
+# for a link request, the member approves their own machine through the minted
 # key, the daemon connects, `guild token issue` mints a serving
 # token, and the token answers 200 on /v1. No founder message after
 # the draft; the only founder act is the draft itself. Run:
@@ -117,7 +117,8 @@ keys_in_page=$(grep -o 'mk_[0-9a-f]*' <<<"$joined" | sort -u | wc -l)
 [ "$keys_in_page" = "1" ] || fail "the joined page printed $keys_in_page keys, want exactly one"
 grep -q "shown once, and never again" <<<"$joined" \
   || fail "the joined page does not say the key shows once: $joined"
-grep -q "press" <<<"$joined" || fail "the joined page lost the next-step pointer"
+grep -q "guild link approve" <<<"$joined" \
+  || fail "the joined page lost the next-step pointer"
 
 # The key never rides the hall's log or its stores in plaintext.
 grep -q "$cy_key" "$tmp/keys.json" && fail "the member key leaked into a store"

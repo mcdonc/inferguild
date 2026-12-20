@@ -17,6 +17,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/internal/servingtoken"
@@ -59,14 +60,15 @@ func TestLinkMountPrefix(t *testing.T) {
 }
 
 // startFrontMux builds the public surface the way runServer wires
-// it: node, the foyer routes at root and prefix, and an authed
-// models route, so the wrong-API-path criterion is pinned against
-// real handlers.
+// it: node, the foyer routes at root and prefix, the account and
+// member routes, and an authed models route, so the wrong-API-path
+// criterion — and the retraction's 404s — are pinned against real
+// handlers. No ledger mounts: the routes that need one refuse with
+// their own 503, which is beside this test's point.
 func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 	t.Helper()
-	h := hub.New(hub.Config{
-		Tokens: map[string]string{"n_t": "tok"},
-	})
+	idm := identity.NewMap(map[string]string{"n_t": "tok"})
+	h := hub.New(hub.Config{Store: idm})
 	keysPath := t.TempDir() + "/keys.json"
 	keys, err := memberkey.CreateFile(keysPath)
 	if err != nil {
@@ -88,6 +90,9 @@ func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mountFoyerSurface(mux, f, linkMountPrefix(base,
+		slog.New(slog.NewTextHandler(io.Discard, nil))))
+	mountAccountSurface(mux, idm, nil, h, -100)
+	mountMemberRoutes(mux, memberWiringOf(keys, toks, nil, h, -100, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil))))
 	mux.Handle("/v1/models", r.ModelsHandler())
 	srv := httptest.NewServer(mux)

@@ -798,7 +798,8 @@ func expiresOf(inv *ledger.Invitation) time.Time {
 	return t
 }
 
-// badgesOf is the account page's eligibility seam: the rulebook's
+// badgesOf is the tab's eligibility seam (#158 moved it off the
+// page): the rulebook
 // two answers for one member, each no carrying its reason. A
 // member missing from the ledger (the ledgerless dev shapes seed
 // keys before rows) gets honest nos with that as the reason.

@@ -65,6 +65,12 @@ type Config struct {
 	Store identity.Store
 	// the held Book of Rates; nil: no catalog, welcome carries 0 (§4's §1 half)
 	Catalog Catalog
+	// URLBase mints link.pending's deprecated url field (#158): the
+	// hall's public base, so daemons from before the retraction
+	// decode the frame. The url names a retired route — it opens
+	// nothing — and the field dies at the next protocol version.
+	// Empty (the zero value): no url mints.
+	URLBase string
 	// how long a link code stays approvable; default 10m
 	LinkCodeTTL  time.Duration
 	HeartbeatS   int           // advertised in welcome; default 10

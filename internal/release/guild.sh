@@ -887,7 +887,7 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 		# the newest install's code is the one that is live.
 		sleep 3
 		LINK=$(tail -n 50 "$INSTALL_ROOT$STATE_DIR/guild.log" 2>/dev/null |
-			grep -m1 -oE 'code [A-Z]{4}-[0-9]{4}' | cut -d' ' -f2 || true)
+			grep -oE 'code [A-Z]{4}-[0-9]{4}' | cut -d' ' -f2 | tail -n1 || true)
 		if [ -n "$LINK" ]; then
 			info "approve this machine: 'guild link approve $LINK -hall $GUILDHALL' from a machine holding your member key ('guild link list' shows every machine asking)"
 		else
@@ -910,7 +910,7 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 		# prints it into the journal within seconds of starting.
 		sleep 3
 		LINK=$($SUDO journalctl -u "$SERVICE" --no-pager -n 50 2>/dev/null |
-			grep -m1 -oE 'code [A-Z]{4}-[0-9]{4}' | cut -d' ' -f2 || true)
+			grep -oE 'code [A-Z]{4}-[0-9]{4}' | cut -d' ' -f2 | tail -n1 || true)
 		if [ -n "$LINK" ]; then
 			info "approve this machine: 'guild link approve $LINK -hall $GUILDHALL' from a machine holding your member key ('guild link list' shows every machine asking)"
 		else

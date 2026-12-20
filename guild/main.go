@@ -361,7 +361,9 @@ func runDaemon(args []string) int {
 		Log:    log,
 	}
 	if linking {
-		cfg.OnLinkPending = func(code string) { showLink(code, opts.guildhallURL) }
+		cfg.OnLinkPending = func(code string) {
+			showLink(code, memberHallBase(opts.guildhallURL))
+		}
 	}
 	d := dial.New(cfg)
 	// The proposal lane (#119, §11): the member's machine drafts the
@@ -942,11 +944,32 @@ func loadToken(path, nodeID string) (string, error) {
 	return token, nil
 }
 
+// memberHallBase derives the member CLI's -hall base from the
+// daemon's dial URL: the scheme swaps to http/https and the /node
+// path drops, because `guild link <verb>` speaks plain HTTPS to the
+// hall's member API, not websockets to the node endpoint. A URL the
+// derivation cannot read comes back whole — the CLI's own refusal
+// is the honest answer to a flag that was never a base.
+func memberHallBase(dialURL string) string {
+	base := dialURL
+	for _, suffix := range []string{"/node", "/"} {
+		base = strings.TrimSuffix(base, suffix)
+	}
+	switch {
+	case strings.HasPrefix(base, "ws://"):
+		return "http://" + strings.TrimPrefix(base, "ws://")
+	case strings.HasPrefix(base, "wss://"):
+		return "https://" + strings.TrimPrefix(base, "wss://")
+	}
+	return base
+}
+
 // showLink is the member-facing half of the §2 flow: the code a
-// member approves from the CLI, under their key (#158 — the URL
-// is gone; no browser opens this). Printed while the daemon polls,
-// so an installer or a human can read the claim id from the log.
-// Codes are human-facing, not secrets.
+// member approves from the CLI, under their key (#158 — no browser
+// opens anywhere in this flow). Printed while the daemon polls, so
+// an installer or a human can read the claim id from the log, with
+// the hall base the member CLI dials. Codes are human-facing, not
+// secrets.
 func showLink(code, hall string) {
 	fmt.Fprintf(
 		os.Stderr,

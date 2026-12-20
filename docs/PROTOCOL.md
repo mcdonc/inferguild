@@ -87,6 +87,10 @@ for a human approval:
 3. The daemon displays the code. A member approves it from the CLI
    — `guild link approve ABCD-1234`, driven by the member API
    (§12) under the member key — binding the node to their account.
+   Daemons from before #158 decode a `url` field beside the code;
+   halls still mint it for them, and it dies at the next protocol
+   version. It names a retired route: it opens nothing, and new
+   daemons never read it.
 4. The daemon polls with `link.poll`; on approval the guildhall
    replies `link.granted`:
    `{"type": "link.granted", "node_id": "n_7f3a...",
@@ -864,7 +868,9 @@ draft is a row in a queue and nothing else.
 
 The member acts over plain HTTPS on the guildhall's own mux, one
 verb per act, the member key authorizing every route but the two
-public capability reads. The shape of every act is verb → Bearer
+public capability reads. The invite-code rows mount with the
+public pages (§10); the member-key rows mount with the member
+routes (#157). The shape of every act is verb → Bearer
 endpoint → self-scoped handler → ledger row (DESIGN's charter).
 The handler reads the member from the key, never from a
 parameter. The key travels in the Authorization header alone.

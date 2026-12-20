@@ -76,8 +76,9 @@ code=$(code_of "http://$addr/v1/models")
 code=$(code_of -X POST "http://$addr/v1/chat/completions")
 [ "$code" = "401" ] || fail "/v1/chat/completions unkeyed: $code, want 401"
 
-# 4. The account page answers the member key — the account root's
-# own surface, untouched by the cut.
+# 4. The tab answers the member key — the account root's own
+# surface, untouched by the cut (#158: the page is gone, the tab
+# is the read).
 code=$(code_of -H "Authorization: Bearer $key" "http://$addr/account/tab")
 [ "$code" = "200" ] || fail "/account/tab with the member key: $code, want 200"
 

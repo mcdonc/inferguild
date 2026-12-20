@@ -8,8 +8,9 @@
 // the relay that dispatches jobs to nodes and streams their answers
 // back as SSE — and node identity: the §2 device flow (link.request
 // → link.pending → approval → link.granted), tokens minted into the
-// tokens file, and the operator approval surface
-// (POST /link/{code}/approve; "guildhall link approve" posts to it).
+// tokens file. #158 retires the capability approval surface
+// (POST /link/{code}/approve): approval is the member key's act
+// through the member API.
 // The ledger's store landed with #32 — SQLite via modernc.org/sqlite
 // (pure Go, no cgo): members, floors, and the append-only double-entry
 // journal, opened at boot when -ledger names a path — and #33's
@@ -39,16 +40,18 @@
 // routes a model above its ad's declared word only while its node's
 // current challenge passes. #115 gives the hall its public front:
 // the front door at GET /{$} (the guild's name from -guild-name, the
-// house rules, the three pointers, the catalog's live pulse) and the
-// confirm page at GET /link/{code} behind link.pending's URL — both
-// mount under the link base's path prefix too, so the URL the daemon
-// prints is the URL that renders. The
+// house rules, the three pointers, the catalog's live pulse),
+// mounting under the link base's path prefix too. The confirm page
+// (GET /link/{code}, #116) is #158's retraction. The
 // daemon's verify-before-load is a later subissue. #133 moves the
 // OpenAI surface off the member key: apps authenticate with labeled,
 // individually revocable serving tokens (the "guildhall token" CLI,
-// an -api-tokens file beside the keys file), and the key returns to
-// the human surfaces — link approval and the account page; browser
-// sign-in arrives with #129. See issue #1, the phase-0 checklist.
+// an -api-tokens file beside the keys file), and the key keeps the
+// member acts — links, address, tokens, the tab — through the
+// member API (#157). #158 retires the member browser surfaces: the
+// confirm page, its capability approve route, and the account page
+// come out; the CLI is the only member act and the hall keeps no
+// authenticated HTML. See issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -744,8 +747,10 @@ func openCatalog(cfg serverCfg, log *slog.Logger) (*catalog.Service, error) {
 // listener the guildhall serves. A bare ":8080" addr names no host
 // — the loopback keeps the human-facing URL usable without
 // -link-base (review nit). The scheme follows the listener: a
-// guildhall serving TLS advertises https links (link.pending rides
-// the same URL, so the scheme must be the one a browser can open).
+// guildhall serving TLS advertises https links. The base stamps the
+// installer one-liner and derives the public pages' mount prefix —
+// and, until the next protocol version, the deprecated url field
+// link.pending still mints for daemons from before #158.
 func linkBaseURL(addr, base string, tlsOn bool) string {
 	if base != "" {
 		return base

@@ -227,10 +227,10 @@ key, the account, and the member's other tokens are untouched. A
 leaked token costs one revoke, one re-issue, and one app
 reconfigured.
 
-The member key never authenticates `/v1`. It approves link codes
-(#120) and reads the account page; browser sign-in arrives with
-#129. A serving token can do one thing: spend the member's groats
-on completions.
+The member key never authenticates `/v1`. It drives the member API:
+links, address, serving tokens, the tab (#157; #158 retracted the
+pages, and the CLI is the only member act). A serving token can do
+one thing: spend the member's groats on completions.
 
 The NixOS module exposes the store as
 `services.guildhall.apiTokensFile`, seeded empty in the state dir

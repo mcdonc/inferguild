@@ -9,7 +9,8 @@
 // their guarded lifecycle); the guildhall wires the two together
 // and mounts the surfaces. This package owns the words the rules
 // speak in refusals, so a member refused at the API hears the same
-// sentence the account page's badge computes from.
+// sentence the tab's badge computes from (#158: the badges left the
+// page for the tab).
 package invite
 
 import (

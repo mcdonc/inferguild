@@ -1,8 +1,9 @@
 // Package memberkey is the guildhall's client-credential persistence
 // (issue #53): which member a Bearer key names — the account root.
-// It authenticates the member's human surfaces: the account page
-// and the link-approval route. It stopped opening the OpenAI-facing
-// surface with #133, which gave the apps their own serving tokens
+// It authenticates the member's acts through the member API (#157):
+// links, address, tokens, the tab. It stopped opening the
+// OpenAI-facing surface with #133, which gave the apps their own
+// serving tokens
 // (internal/servingtoken); the prefix is the split — a mk_ key never
 // answers /v1, an st_ token never signs in. It is deliberately a
 // second store beside internal/identity (the node tokens #20's dials
