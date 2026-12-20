@@ -25,7 +25,7 @@
   # the welcome heartbeat and on change, and runs the jobs the relay
   # routes to it — an external engine in dev is architecturally
   # honest (issue #3; DESIGN: node anatomy). dev/engine.json names
-  # the engine and its model; the daemon's -engine flag defaults to
+  # the engine and its model; the daemon's --engine flag defaults to
   # that file. Kill the mock-engine process under `devenv up` and the
   # guildhall log shows the node flip to unhealthy; bring it back and
   # curl the chat endpoint — the whole supervision and relay story in
@@ -38,7 +38,7 @@
   # keeps this loop manual: the dev daemon authenticates the fixture
   # way, and the §2 device flow lives in scripts/link-lane.sh
   # against a scratch guildhall. The flow needs a writable tokens
-  # file (Mint writes into whatever -tokens points at), never this
+  # file (Mint writes into whatever --tokens points at), never this
   # loop's committed fixture. The ledger store (issue #32) opens
   # at boot — dev/ledger.db, the dev member seeded — and takes the
   # relay's writes: metering rows (#33), spend entries (#34 — the
@@ -48,13 +48,13 @@
   # The dev fixture binds both dev nodes to the `demo` member
   # (the tokens file's entry-object shape) so the credit leg has a
   # counterparty in the loop; the floor and rate defaults are
-  # guildhall's -floor and -rate flags. The dev member's balance
+  # guildhall's --floor and --rate flags. The dev member's balance
   # only descends — when it hits the floor, delete dev/ledger.db
   # to start the tab over. (A store that ever fails to open on a
   # migration is deleted the same way: the dev ledger is throwaway.)
   # The Book of Rates (#42) is in the loop too: dev/catalog.json is
   # the founder-curated fixture (mock-8b-q4 at t1, in 1 / out 2 groats
-  # per K), and the guildhall's -catalog/-catalog-key pair loads it,
+  # per K), and the guildhall's --catalog/--catalog-key pair loads it,
   # signs it, and pushes it to the daemon as PROTOCOL.md §4's
   # catalog.update — and the daemon's verify-before-load (#43) gates
   # on it: the signature against the pinned public half, then every
@@ -71,27 +71,27 @@
     guildhall.exec = ''
       # The catalog key (#42) is minted on first run — dev-only, never
       # committed, the same fixture discipline as the dev tokens. The
-      # public half lands beside it: the daemon pins it (-catalog-key)
+      # public half lands beside it: the daemon pins it (--catalog-key)
       # and refuses every catalog the private half did not sign. Both
       # halves are deleted together to re-mint — a pub half without
       # its key pins a key nobody holds.
       if [ ! -f dev/catalog-key.pem ] || [ ! -f dev/catalog.pub ]; then
         ${pkgs.go}/bin/go run ./guildhall catalog keygen -o dev/catalog-key.pem > dev/catalog.pub 2>/dev/null
       fi
-      # -auth=false is the dev loop's explicit posture (#53): member
+      # --auth=false is the dev loop's explicit posture (#53): member
       # keys are the production default, and the loop opts out by
       # naming the flag, never by silence.
-      exec ${pkgs.go}/bin/go run ./guildhall -addr 127.0.0.1:8080 -auth=false -tokens dev/tokens.json -ledger dev/ledger.db -catalog dev/catalog.json -catalog-key dev/catalog-key.pem
+      exec ${pkgs.go}/bin/go run ./guildhall --addr 127.0.0.1:8080 --auth=false --tokens dev/tokens.json --ledger dev/ledger.db --catalog dev/catalog.json --catalog-key dev/catalog-key.pem
     '';
     guild.exec = ''
-      exec ${pkgs.go}/bin/go run ./guild serve -guildhall ws://127.0.0.1:8080/node -node n_dev_1 -tokens dev/tokens.json -engine dev/engine.json -catalog-key dev/catalog.pub
+      exec ${pkgs.go}/bin/go run ./guild serve --guildhall ws://127.0.0.1:8080/node --node n_dev_1 --tokens dev/tokens.json --engine dev/engine.json --catalog-key dev/catalog.pub
     '';
     mock-engine.exec = ''
       # 25ms per token ≈ 40 tok/s: honestly inside the t1 tier band the
       # dev catalog prices mock-8b-q4 at, so the plausibility check
       # judges real numbers in dev — the mock earns its credit instead
       # of being voided for impossible speed.
-      exec ${pkgs.go}/bin/go run ./dev/mockengine -addr 127.0.0.1:8081 -model mock-8b-q4 -parallel 2 -token-delay 25ms
+      exec ${pkgs.go}/bin/go run ./dev/mockengine --addr 127.0.0.1:8081 --model mock-8b-q4 --parallel 2 --token-delay 25ms
     '';
   };
 

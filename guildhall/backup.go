@@ -2,7 +2,7 @@ package main
 
 // The nightly ledger snapshot loop (#56): the guildhall snapshots
 // itself — VACUUM INTO a timestamped file, then retention prunes —
-// on the -backup-interval cadence, in its own file beside the boot
+// on the --backup-interval cadence, in its own file beside the boot
 // wiring that starts it. Extracted from main.go to keep that file
 // under the length gate; the logic is unchanged.
 
@@ -18,7 +18,7 @@ import (
 
 // startBackupLoop runs issue #56's nightly snapshot: VACUUM INTO a
 // timestamped file in the backup dir, then retention prunes to the
-// newest -backup-keep. The loop takes the issue's "one less moving
+// newest --backup-keep. The loop takes the issue's "one less moving
 // part" option: the guildhall snapshots itself, no systemd timer.
 // The first snapshot runs immediately — a guildhall that has been
 // up for a minute has a backup for that minute — and the interval

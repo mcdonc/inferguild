@@ -29,7 +29,7 @@ import (
 // script standing in for the real static binary (the installer
 // copies bytes and sets the mode; it does not execute it).
 const instDaemonBody = "#!/bin/sh\n" +
-	"case \"$1 $2\" in \"serve -version\") echo \"guild v0.1.0-test\";; esac\n"
+	"case \"$1 $2\" in \"serve --version\") echo \"guild v0.1.0-test\";; esac\n"
 
 // engineConf is the installed engine config's shape for assertions.
 type engineConf struct {
@@ -255,11 +255,11 @@ func TestInstallerInstallsTheVerifiedSet(t *testing.T) {
 	unitText := string(unit)
 	for _, want := range []string{
 		"User=guild",
-		"ExecStart=/usr/local/bin/guild serve -guildhall ws://" +
+		"ExecStart=/usr/local/bin/guild serve --guildhall ws://" +
 			strings.TrimPrefix(srv.URL, "http://") + "/node",
-		"-state /var/lib/inferguild",
-		"-engine /var/lib/inferguild/engine.json",
-		"-catalog-key /etc/inferguild/guild.pub",
+		"--state /var/lib/inferguild",
+		"--engine /var/lib/inferguild/engine.json",
+		"--catalog-key /etc/inferguild/guild.pub",
 		"NoNewPrivileges=true",
 		"ProtectSystem=strict",
 		"ReadWritePaths=/var/lib/inferguild",

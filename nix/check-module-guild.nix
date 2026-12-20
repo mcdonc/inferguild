@@ -207,13 +207,13 @@ let
   firstArg = builtins.elemAt unitLines (execIdx + 1);
 in
 assert lib.hasInfix "/bin/guild" exec;
-assert lib.hasInfix " -guildhall wss://guild.example.com/node" exec;
-assert !lib.hasInfix " -state " exec;
-assert lib.hasInfix " -control /var/lib/inferguild/guild.sock" exec;
-assert argAfter " -engine " exec == toString expectedEngine;
-assert lib.hasInfix " -catalog-key /etc/inferguild/guild.pub" exec;
-assert lib.hasInfix " -node n_abc123" exec;
-assert lib.hasInfix " -tokens /run/secrets/inferguild-tokens.json" exec;
+assert lib.hasInfix " --guildhall wss://guild.example.com/node" exec;
+assert !lib.hasInfix " --state " exec;
+assert lib.hasInfix " --control /var/lib/inferguild/guild.sock" exec;
+assert argAfter " --engine " exec == toString expectedEngine;
+assert lib.hasInfix " --catalog-key /etc/inferguild/guild.pub" exec;
+assert lib.hasInfix " --node n_abc123" exec;
+assert lib.hasInfix " --tokens /run/secrets/inferguild-tokens.json" exec;
 
 # The unit boots with the system, as the hardened service user:
 # unprivileged user, no privilege escalation, strict filesystem,
@@ -245,12 +245,12 @@ assert cfg.users.users.guild.uid or 0 == 983;
 # The minimal shape: ws (not wss) from an http base, the derived
 # /node suffix, no manual-mode flags, the default identity and
 # parallel, an empty model list — the fresh install's shape.
-assert lib.hasInfix " -guildhall ws://hall.lan:8080/node" execMin;
-assert !lib.hasInfix " -node " execMin;
-assert !lib.hasInfix " -tokens " execMin;
-assert !lib.hasInfix " -control " execMin;
-assert lib.hasInfix " -state /var/lib/inferguild" execMin;
-assert argAfter " -engine " execMin == toString expectedEngineMin;
+assert lib.hasInfix " --guildhall ws://hall.lan:8080/node" execMin;
+assert !lib.hasInfix " --node " execMin;
+assert !lib.hasInfix " --tokens " execMin;
+assert !lib.hasInfix " --control " execMin;
+assert lib.hasInfix " --state /var/lib/inferguild" execMin;
+assert argAfter " --engine " execMin == toString expectedEngineMin;
 assert lib.hasInfix "\"models\":[]" (expectedEngineMin.text);
 
 # The negative shape: exactly the four guards above fail — the
@@ -292,7 +292,7 @@ assert lib.hasInfix "User=guild" unitText;
 assert lib.hasInfix "Group=guild" unitText;
 assert lib.length execLines == 1;
 assert lib.hasSuffix "/bin/guild serve \\" execLine;
-assert lib.hasInfix " -guildhall wss://guild.example.com/node \\" firstArg;
+assert lib.hasInfix " --guildhall wss://guild.example.com/node \\" firstArg;
 
 runCommand "guild-module-eval"
 {

@@ -40,9 +40,9 @@ grep -q "$tok" "$tmp/api-tokens.json" && fail "the tokens file holds the plainte
 
 # The authed guildhall: both stores named, the ledger open so the
 # boot line carries the whole story.
-"$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" \
-  -member-keys "$tmp/keys.json" -api-tokens "$tmp/api-tokens.json" \
-  -ledger "$tmp/ledger.db" &>"$tmp/guildhall.log" &
+"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+  --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
+  --ledger "$tmp/ledger.db" &>"$tmp/guildhall.log" &
 gh=$!
 for _ in $(seq 1 100); do grep -q "listening on" "$tmp/guildhall.log" && break; sleep 0.1; done
 grep -q "listening on" "$tmp/guildhall.log" || fail "guildhall never came up"

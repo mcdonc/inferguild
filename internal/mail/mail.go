@@ -3,7 +3,7 @@
 // founder mail and #122's doorbells will ride. Plain SMTP, no
 // credentials and no TLS-by-default: phase 0's relay is the guild's
 // own, on a trusted network, and the configuration surface stays
-// two flags (-smtp-addr, -smtp-from). A configured relay that
+// two flags (--smtp-addr, --smtp-from). A configured relay that
 // refuses the message is the caller's error to log loudly — invites
 // are load-bearing mail, so a dead relay is an error line, not a
 // quiet warning.

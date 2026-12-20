@@ -22,7 +22,7 @@ import (
 )
 
 // defaultRelay is the loopback relay founder mail sends through
-// when -smtp-addr names none: the hall's host runs a local MTA in
+// when --smtp-addr names none: the hall's host runs a local MTA in
 // the deployed shape, so the hop is loopback to the guild's own
 // mailer (deploy/README carries the story).
 const defaultRelay = "127.0.0.1:25"
@@ -41,16 +41,16 @@ type notifyCfg struct {
 func (c *notifyCfg) validate() error {
 	if c.from != "" && c.email == "" {
 		return errors.New(
-			"-notify-from is set but -notify-email is empty — founder " +
-				"mail names no recipient; set -notify-email or drop " +
-				"-notify-from",
+			"--notify-from is set but --notify-email is empty — founder " +
+				"mail names no recipient; set --notify-email or drop " +
+				"--notify-from",
 		)
 	}
 	return nil
 }
 
 // senderOf builds the doorbell's transport, nil when the inbox is
-// unset. The relay is the hall's -smtp-addr when it names one, the
+// unset. The relay is the hall's --smtp-addr when it names one, the
 // loopback default when it does not; the From is the override flag
 // when set, the inbox itself when not.
 func (c *notifyCfg) senderOf(smtpAddr string) mail.Sender {
@@ -64,7 +64,7 @@ func (c *notifyCfg) senderOf(smtpAddr string) mail.Sender {
 	return &mail.SMTP{Addr: relayOf(smtpAddr), From: from}
 }
 
-// relayOf resolves the doorbell's relay: the hall's -smtp-addr
+// relayOf resolves the doorbell's relay: the hall's --smtp-addr
 // when it names one, the loopback default when it does not. The
 // same resolution serves the sender and the boot line — one
 // place, not three.
@@ -77,7 +77,7 @@ func relayOf(smtpAddr string) string {
 
 // addNotifyFlags declares #121's flags on the process flag set and
 // returns the resolved values. The relay and its sender live with
-// the invite flags (-smtp-addr, -smtp-from); the inbox here is
+// the invite flags (--smtp-addr, --smtp-from); the inbox here is
 // what turns the doorbell on.
 func addNotifyFlags() *notifyCfg {
 	c := &notifyCfg{}
@@ -91,7 +91,7 @@ func addNotifyFlags() *notifyCfg {
 	flag.StringVar(
 		&c.from, "notify-from", "",
 		"the address the founder mail is sent from (default: the "+
-			"-notify-email address itself)",
+			"--notify-email address itself)",
 	)
 	return c
 }
@@ -211,7 +211,7 @@ func warnDoorbellWithoutQueue(
 	}
 	log.Warn(
 		"founder mail is on but no proposal queue is mounted — " +
-			"blessing notices and verdict mail need -ledger and -catalog; " +
+			"blessing notices and verdict mail need --ledger and --catalog; " +
 			"nothing will send",
 	)
 }

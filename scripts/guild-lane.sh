@@ -35,9 +35,9 @@ echo '{}' > "$tmp/api-tokens.json"
 founder_key=$(grep -o 'mk_[0-9a-f]*' "$tmp/founder-key.out") \
   || fail "the founder key mint printed no key"
 
-"$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" \
-  -member-keys "$tmp/keys.json" -api-tokens "$tmp/api-tokens.json" \
-  -ledger "$tmp/ledger.db" -founder founder \
+"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+  --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
+  --ledger "$tmp/ledger.db" --founder founder \
   &>"$tmp/guildhall.log" &
 gh=$!
 for _ in $(seq 1 100); do grep -q "listening on" "$tmp/guildhall.log" && break; sleep 0.1; done
@@ -56,7 +56,7 @@ grep -q '"status": "minted"' "$tmp/invite.out" \
 
 # guild join: the code is the capability — no key offered or needed.
 # The display name arrives on stdin (the prompt path needs a tty).
-name_out=$(printf 'cy\n' | "$tmp/guild" join "$code" -hall "http://$addr") \
+name_out=$(printf 'cy\n' | "$tmp/guild" join "$code" --hall "http://$addr") \
   || fail "guild join failed"
 grep -q "welcome to the guild, cy" <<<"$name_out" || fail "join did not welcome cy: $name_out"
 grep -q "invited by founder" <<<"$name_out" || fail "join did not read the attestation: $name_out"
@@ -71,13 +71,13 @@ grep -q "$cy_key" "$tmp/keys.json" && fail "the member key leaked into a store"
 grep -rq "$cy_key" "$tmp/guildhall.log" && fail "the member key reached the hall's log"
 
 # The minted member answers the door: the tab reads the ledger.
-tab=$(GUILD_KEY="$cy_key" "$tmp/guild" tab -hall "http://$addr") \
+tab=$(GUILD_KEY="$cy_key" "$tmp/guild" tab --hall "http://$addr") \
   || fail "guild tab failed"
 grep -q "member:   cy" <<<"$tab" || fail "the tab is not cy's: $tab"
 
 # The serving token: minted member-side, printed once.
 tok_out=$(GUILD_KEY="$cy_key" "$tmp/guild" token issue --label myapp \
-  -hall "http://$addr") || fail "guild token issue failed"
+  --hall "http://$addr") || fail "guild token issue failed"
 tok=$(grep -o 'st_[0-9a-f]*' <<<"$tok_out" | head -1) \
   || fail "the token mint printed no token"
 grep -q "$tok" "$tmp/api-tokens.json" && fail "the serving token leaked into a store"
@@ -94,7 +94,7 @@ vcode=$(code_of -H "Authorization: Bearer $cy_key" "http://$addr/v1/models")
 
 # The key never rides argv: the verb refuses, and the refusal is
 # the only thing that happens.
-if GUILD_KEY= "$tmp/guild" tab -hall "http://$addr" mk_secret </dev/null \
+if GUILD_KEY= "$tmp/guild" tab --hall "http://$addr" mk_secret </dev/null \
     &>"$tmp/argv.log"; then
   fail "a verb accepted something on argv"
 fi
@@ -102,7 +102,7 @@ grep -q "never" "$tmp/argv.log" || fail "the argv refusal does not name the rule
 
 # Revoke kills the token alone.
 GUILD_KEY="$cy_key" "$tmp/guild" token revoke \
-  -hall "http://$addr" <<<"$tok" >"$tmp/revoke.out" 2>&1 \
+  --hall "http://$addr" <<<"$tok" >"$tmp/revoke.out" 2>&1 \
   || fail "guild token revoke failed: $(cat "$tmp/revoke.out")"
 vcode=$(code_of -H "Authorization: Bearer $tok" "http://$addr/v1/models")
 [ "$vcode" = "401" ] || fail "a revoked token still answered: $vcode"
@@ -111,10 +111,10 @@ vcode=$(code_of -H "Authorization: Bearer $cy_key" "http://$addr/account/tab")
 
 # The address re-point: self-executing, visible in the tab.
 GUILD_KEY="$cy_key" "$tmp/guild" address set cy2@example.com \
-  -hall "http://$addr" >"$tmp/addr.out" 2>&1 \
+  --hall "http://$addr" >"$tmp/addr.out" 2>&1 \
   || fail "guild address set failed: $(cat "$tmp/addr.out")"
 grep -q "cy2@example.com" "$tmp/ledger.db" || true  # sqlite is binary; the tab proves it
-tab=$(GUILD_KEY="$cy_key" "$tmp/guild" tab -hall "http://$addr")
+tab=$(GUILD_KEY="$cy_key" "$tmp/guild" tab --hall "http://$addr")
 grep -q "cy2@example.com" <<<"$tab" || fail "the address change is not in the tab: $tab"
 
 echo "SMOKE-OK"

@@ -160,7 +160,7 @@ func TestListenRefusesLiveDaemon(t *testing.T) {
 }
 
 // TestListenRefusesNonSocket pins the clobber guard: a regular file
-// at the path is refused, not removed — a mistyped -control must not
+// at the path is refused, not removed — a mistyped --control must not
 // delete a member's file.
 func TestListenRefusesNonSocket(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "guild.sock")

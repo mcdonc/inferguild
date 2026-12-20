@@ -35,8 +35,8 @@ type verdictMail struct {
 }
 
 // verdictMailOf builds the verdict sender from the same notify
-// flags the doorbell rides: the relay is the hall's -smtp-addr,
-// the From is -notify-from or the inbox itself. Nil when no inbox
+// flags the doorbell rides: the relay is the hall's --smtp-addr,
+// the From is --notify-from or the inbox itself. Nil when no inbox
 // is configured — the off shape that sends nothing.
 func verdictMailOf(
 	c notifyCfg,

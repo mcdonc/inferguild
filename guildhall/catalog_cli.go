@@ -10,7 +10,9 @@ package main
 import (
 	"encoding/json"
 	"flag"
+
 	"fmt"
+	"github.com/mcdonc/inferguild/internal/usage"
 	"io"
 	"net/http"
 	"os"
@@ -147,11 +149,7 @@ func runCatalogProposals(args []string) int {
 	fs := flag.NewFlagSet("guildhall catalog proposals", flag.ContinueOnError)
 	var o queueOpts
 	addAddrFlags(fs, &o)
-	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr,
-			"usage: guildhall catalog proposals [--addr host:port]")
-		fs.PrintDefaults()
-	}
+	usage.Set(fs, `usage: guildhall catalog proposals [--addr host:port]`)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

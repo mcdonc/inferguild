@@ -65,9 +65,9 @@ let
       + lib.replaceStrings [ "\\" "\"" "%" "$" ] [ "\\\\" "\\\"" "%%" "$$" ] s
       + "\"";
 
-  # The daemon's -guildhall flag wants the /node websocket URL; the
+  # The daemon's --guildhall flag wants the /node websocket URL; the
   # option carries the guildhall's base URL (the same base `guild
-  # status -guildhall` takes). https upgrades to wss, like the
+  # status --guildhall` takes). https upgrades to wss, like the
   # install script stamps it. A base with a path — a reverse-proxy
   # prefix such as https://host/guildhall — keeps the path: the hall
   # serves /node under the prefix, so the socket URL is the prefix
@@ -98,17 +98,17 @@ let
   # above.
   args = lib.concatStringsSep " \\\n    " (
     [
-      "-guildhall ${escapeExecArg nodeUrl}"
-      "-engine ${escapeExecArg (toString engineConfig)}"
-      "-catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
+      "--guildhall ${escapeExecArg nodeUrl}"
+      "--engine ${escapeExecArg (toString engineConfig)}"
+      "--catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
     ]
     ++ lib.optionals manualMode [
-      "-node ${escapeExecArg cfg.nodeId}"
-      "-tokens ${escapeExecArg (toString cfg.tokenFile)}"
-      "-control ${escapeExecArg (toString cfg.stateDir + "/guild.sock")}"
+      "--node ${escapeExecArg cfg.nodeId}"
+      "--tokens ${escapeExecArg (toString cfg.tokenFile)}"
+      "--control ${escapeExecArg (toString cfg.stateDir + "/guild.sock")}"
     ]
     ++ lib.optionals (!manualMode) [
-      "-state ${escapeExecArg (toString cfg.stateDir)}"
+      "--state ${escapeExecArg (toString cfg.stateDir)}"
     ]
   );
 
@@ -159,7 +159,7 @@ in
       default = null;
       description = ''
         The guildhall's base URL (`http://` or `https://` — the same
-        base `guild status -guildhall` takes). The module derives
+        base `guild status --guildhall` takes). The module derives
         the `/node` websocket URL from it: http upgrades to ws,
         https to wss. A reverse-proxy path prefix survives. Required
         when the service is enabled.
@@ -201,8 +201,8 @@ in
         approval link into the journal on first boot, and node.json
         carries the granted identity from then on. Manual mode is
         not linking mode: the unit passes the state dir as the
-        control socket's home (`-control`), never as `-state` — the
-        daemon refuses the manual pair and `-state` together.
+        control socket's home (`--control`), never as `--state` — the
+        daemon refuses the manual pair and `--state` together.
       '';
     };
 
@@ -462,13 +462,13 @@ in
       };
     };
 
-    # The operator's CLI on PATH — `guild pause -state <stateDir>`,
+    # The operator's CLI on PATH — `guild pause --state <stateDir>`,
     # `guild resume`, and `guild status`. The daemon chmods the
     # control socket to 0600 and the state dir is 0750 owned by the
     # service user: only root (through sudo) and the service user
     # connect — group membership buys directory traversal and
     # nothing else. In manual mode (`nodeId` + `tokenFile`) status
-    # resolves the identity from -node/-tokens, not the state dir —
+    # resolves the identity from --node/--tokens, not the state dir —
     # the device flow's node.json is not there.
     environment.systemPackages = [ cfg.package ];
   };

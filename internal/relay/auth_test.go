@@ -38,7 +38,7 @@ func deny(*http.Request) (string, string, bool) { return "", "", false }
 // its member and label — and the member it names ensured in the
 // ledger before the request proceeds, because the metering row and
 // the debit leg both carry a foreign key on the members table. led
-// may be nil (the guildhall without -ledger). The path is
+// may be nil (the guildhall without --ledger). The path is
 // per-request with no cache — the same wiring the server runs,
 // member keys included in the refusal (the prefix test below).
 func lookupFrom(

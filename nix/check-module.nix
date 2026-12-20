@@ -148,33 +148,33 @@ let
   badSmtpFrom = badAssertionsOf { services.guildhall.smtpFrom = "hall@g.example"; };
 in
 assert lib.hasInfix "/bin/guildhall" exec;
-assert lib.hasInfix " -addr 0.0.0.0:443" exec;
-assert lib.hasInfix " -ledger /var/lib/guildhall/ledger.db" exec;
-assert lib.hasInfix " -tokens /var/lib/guildhall/tokens.json" exec;
-assert lib.hasInfix " -member-keys /var/lib/guildhall/member-keys.json" exec;
-assert lib.hasInfix " -api-tokens /var/lib/guildhall/api-tokens.json" exec;
-assert lib.hasInfix " -tls-cert /etc/guildhall/fullchain.pem" exec;
-assert lib.hasInfix " -tls-key /etc/guildhall/key.pem" exec;
-assert lib.hasInfix " -catalog /etc/guildhall/catalog.json" exec;
-assert lib.hasInfix " -catalog-key /var/lib/guildhall/catalog-key.pem" exec;
-assert lib.hasInfix " -release-dir /srv/inferguild-release" exec;
-assert lib.hasInfix " -link-base https://guild.example.com" exec;
+assert lib.hasInfix " --addr 0.0.0.0:443" exec;
+assert lib.hasInfix " --ledger /var/lib/guildhall/ledger.db" exec;
+assert lib.hasInfix " --tokens /var/lib/guildhall/tokens.json" exec;
+assert lib.hasInfix " --member-keys /var/lib/guildhall/member-keys.json" exec;
+assert lib.hasInfix " --api-tokens /var/lib/guildhall/api-tokens.json" exec;
+assert lib.hasInfix " --tls-cert /etc/guildhall/fullchain.pem" exec;
+assert lib.hasInfix " --tls-key /etc/guildhall/key.pem" exec;
+assert lib.hasInfix " --catalog /etc/guildhall/catalog.json" exec;
+assert lib.hasInfix " --catalog-key /var/lib/guildhall/catalog-key.pem" exec;
+assert lib.hasInfix " --release-dir /srv/inferguild-release" exec;
+assert lib.hasInfix " --link-base https://guild.example.com" exec;
 assert lib.hasInfix " --founder founder" exec;
-assert lib.hasInfix " -backup-dir /var/lib/guildhall/backups" exec;
-assert lib.hasInfix " -backup-interval 24h" exec;
-assert lib.hasInfix " -backup-keep 14" exec;
-assert lib.hasInfix " -rate 1" exec;
-assert lib.hasInfix " -floor -100" exec;
-assert lib.hasInfix " -max-tokens 2048" exec;
-assert lib.hasSuffix " -max-tok-s 1000000.000000" exec;
-assert lib.hasInfix " -assurance-floor hash-verified" exec;
-assert lib.hasInfix " -smtp-addr 127.0.0.1:25" exec;
+assert lib.hasInfix " --backup-dir /var/lib/guildhall/backups" exec;
+assert lib.hasInfix " --backup-interval 24h" exec;
+assert lib.hasInfix " --backup-keep 14" exec;
+assert lib.hasInfix " --rate 1" exec;
+assert lib.hasInfix " --floor -100" exec;
+assert lib.hasInfix " --max-tokens 2048" exec;
+assert lib.hasSuffix " --max-tok-s 1000000.000000" exec;
+assert lib.hasInfix " --assurance-floor hash-verified" exec;
+assert lib.hasInfix " --smtp-addr 127.0.0.1:25" exec;
 assert lib.hasInfix " --smtp-from hall@g.example" exec;
-assert lib.hasInfix " -notify-email founder@g.example" exec;
-assert lib.hasInfix " -notify-from hall@g.example" exec;
-assert lib.hasInfix " -challenges /etc/guildhall/challenges.json" exec;
-assert lib.hasInfix " -challenge-interval 30m" exec;
-assert lib.hasInfix " -challenge-rotate 12h" exec;
+assert lib.hasInfix " --notify-email founder@g.example" exec;
+assert lib.hasInfix " --notify-from hall@g.example" exec;
+assert lib.hasInfix " --challenges /etc/guildhall/challenges.json" exec;
+assert lib.hasInfix " --challenge-interval 30m" exec;
+assert lib.hasInfix " --challenge-rotate 12h" exec;
 
 # The unit boots with the system, as the hardened service user:
 # unprivileged user, no privilege escalation, strict filesystem,
@@ -205,23 +205,23 @@ assert cfg.users.users.guildhall.uid or 0 == 982;
 # TLS, no catalog, no release dir, no link base, no challenge
 # scheduler. The dispatch floor renders unconditionally: the
 # module's default matches the binary's.
-assert lib.hasInfix " -auth=false" execMin;
-assert !lib.hasInfix " -member-keys" execMin;
-assert !lib.hasInfix " -api-tokens" execMin;
-assert !lib.hasInfix " -tls-cert" execMin;
-assert !lib.hasInfix " -catalog" execMin;
-assert !lib.hasInfix " -release-dir" execMin;
-assert !lib.hasInfix " -link-base" execMin;
+assert lib.hasInfix " --auth=false" execMin;
+assert !lib.hasInfix " --member-keys" execMin;
+assert !lib.hasInfix " --api-tokens" execMin;
+assert !lib.hasInfix " --tls-cert" execMin;
+assert !lib.hasInfix " --catalog" execMin;
+assert !lib.hasInfix " --release-dir" execMin;
+assert !lib.hasInfix " --link-base" execMin;
 assert !lib.hasInfix " --founder" execMin;
-assert !lib.hasInfix " -smtp-addr" execMin;
+assert !lib.hasInfix " --smtp-addr" execMin;
 assert !lib.hasInfix " --smtp-from" execMin;
-assert !lib.hasInfix " -notify-email" execMin;
-assert !lib.hasInfix " -notify-from" execMin;
-assert !lib.hasInfix " -challenges" execMin;
-assert !lib.hasInfix " -challenge-interval" execMin;
-assert !lib.hasInfix " -challenge-rotate" execMin;
-assert lib.hasInfix " -assurance-floor declared" execMin;
-assert lib.hasInfix " -backup-dir /var/lib/guildhall/backups" execMin;
+assert !lib.hasInfix " --notify-email" execMin;
+assert !lib.hasInfix " --notify-from" execMin;
+assert !lib.hasInfix " --challenges" execMin;
+assert !lib.hasInfix " --challenge-interval" execMin;
+assert !lib.hasInfix " --challenge-rotate" execMin;
+assert lib.hasInfix " --assurance-floor declared" execMin;
+assert lib.hasInfix " --backup-dir /var/lib/guildhall/backups" execMin;
 
 # The negative shape: exactly the challenges/catalog-key pairing
 # assertion fails, and no other module assertion does. (A bare
@@ -268,9 +268,9 @@ assert lib.hasInfix "inside dataDir or under /var/lib" (lib.head badSrvBackup).m
 assert lib.length (badAssertionsOf { services.guildhall.backup.dir = "/var/lib/"; }) == 1;
 
 # The doorbell's shapes: the flag line and the pairing assertion.
-assert lib.hasInfix " -notify-email founder@g.example" notifyExec;
-assert !lib.hasInfix " -smtp-addr" notifyExec;
-assert !lib.hasInfix " -notify-from" notifyExec;
+assert lib.hasInfix " --notify-email founder@g.example" notifyExec;
+assert !lib.hasInfix " --smtp-addr" notifyExec;
+assert !lib.hasInfix " --notify-from" notifyExec;
 assert lib.length badNotify == 1;
 assert lib.hasInfix "notifyFrom requires notifyEmail" (lib.head badNotify).message;
 
@@ -296,7 +296,7 @@ assert lib.hasInfix "StateDirectoryMode=0750" unitText;
 assert !lib.hasInfix "ReadWritePaths" unitText;
 assert lib.length execLines == 1;
 assert lib.hasSuffix "/bin/guildhall \\" execLine;
-assert lib.hasInfix " -addr 0.0.0.0:443 \\" firstArg;
+assert lib.hasInfix " --addr 0.0.0.0:443 \\" firstArg;
 
 runCommand "guildhall-module-eval"
 {

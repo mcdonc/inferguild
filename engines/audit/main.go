@@ -15,8 +15,8 @@
 //
 // Usage:
 //
-//	engine-audit -bundle <dir> -backend <cpu|vulkan|cuda12|rocm>
-//	engine-audit -selftest
+//	engine-audit --bundle <dir> --backend <cpu|vulkan|cuda12|rocm>
+//	engine-audit --selftest
 //
 // The selftest plants a deliberately broken bundle (an ELF whose
 // dependencies resolve nowhere) and asserts the audit fails it, then
@@ -26,7 +26,9 @@ package main
 
 import (
 	"flag"
+
 	"fmt"
+	"github.com/mcdonc/inferguild/internal/usage"
 	"os"
 	"path/filepath"
 )
@@ -47,12 +49,7 @@ func run() int {
 		false,
 		"run the audit against deliberately broken fixtures",
 	)
-	flag.Usage = func() {
-		fmt.Fprintln(
-			os.Stderr,
-			"engine-audit [-bundle DIR -backend NAME | -selftest]",
-		)
-	}
+	usage.SetCommandLine("engine-audit [--bundle DIR --backend NAME | --selftest]")
 	flag.Parse()
 
 	if *selftest {

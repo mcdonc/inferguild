@@ -604,8 +604,8 @@ members' CLI; the daemon wire (§1–§9) carries none of it.
 
 The hall emails the invite on mint: the signup URL, the sponsor and
 cosigner names, the reason, the expiry (#127). Transport is plain
-SMTP with STARTTLS when the relay offers it (`-smtp-addr`,
-`-smtp-from`). A relay that refuses the mail logs an error line and
+SMTP with STARTTLS when the relay offers it (`--smtp-addr`,
+`--smtp-from`). A relay that refuses the mail logs an error line and
 leaves the code minted, single-use, and retrievable from the CLI.
 The sponsor hand-delivers, and nothing is lost. Forwarding the mail
 changes nothing: whoever holds the code becomes the member.
@@ -637,7 +637,7 @@ member row, no key, no grant.
 The grant records the minted key's fingerprint (SHA-256 hex, the
 keys file's own storage form) beside the accepted stamp. The
 founder reads provenance two ways: `GET /invitations` for the rows,
-and `guildhall member list -ledger <path>` for one line per member
+and `guildhall member list --ledger <path>` for one line per member
 with their sponsor/cosigner word.
 
 ### Eligibility
@@ -655,11 +655,11 @@ required = min(pct/100 · guild_lifetime, cap)
 
 Four guildhall flags set the rule, reported on the boot line:
 
-- `-invite-since` (default 10) — the sponsor's percentage of guild
+- `--invite-since` (default 10) — the sponsor's percentage of guild
   lifetime.
-- `-cosign-since` (default 50) — the cosigner's percentage.
-- `-invite-max-wait` (default 90d) — the sponsor's high-water cap.
-- `-cosign-max-wait` (default 180d) — the cosigner's cap. A cap of
+- `--cosign-since` (default 50) — the cosigner's percentage.
+- `--invite-max-wait` (default 90d) — the sponsor's high-water cap.
+- `--cosign-max-wait` (default 180d) — the cosigner's cap. A cap of
   0 disables it, leaving the pure-percentage rule.
 
 The cap exists because a bare percentage grows without bound. A
@@ -678,7 +678,7 @@ can invite and can cosign, each no with its reason.
 
 **Elevation.** The guild may bring a member into the founding
 cohort late, by assembly decision. `guildhall member elevate <name>
--reason "<decision>"` marks the member permanently and records the
+--reason "<decision>"` marks the member permanently and records the
 decision as a visible ledger event. Elevation waives the tenure
 wait only. It never waives the two-signature gate, the standing
 check, or sponsor ≠ cosigner.
@@ -823,7 +823,7 @@ deny <member> <model> --reason "..."`. The reason is required:
 the honest no says why.
 
 Approval merges the draft into the founder's catalog file as a new
-version. The hall already holds `-catalog-key`: the existing watch
+version. The hall already holds `--catalog-key`: the existing watch
 re-signs and republishes catalog.update (§4), and the proposing
 daemon re-hashes its weights against the now-signed entry and
 starts serving. No founder-machine step, and no restart on the
@@ -841,7 +841,7 @@ cheat; it keeps an honest mistake from becoming a blessed lie.
 The member-side half is the daemon's own rule: the engine url must
 point at the member's machine. The config load refuses a remote
 host, because a remote endpoint is a forwarding endpoint, and its
-answers are bytes nobody verified (ENGINES.md, -allowed-hosts).
+answers are bytes nobody verified (ENGINES.md, --allowed-hosts).
 A shim on the member's own loopback cannot be seen from the hall.
 The guild's measurements (#36's plausibility ceiling, #62's
 admission floor) are the checks behind it, and the founder's

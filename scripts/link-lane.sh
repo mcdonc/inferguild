@@ -5,7 +5,7 @@
 # machine joining) run by `guild serve`, and the approval issued
 # from a second handle — a member key driving `guild link list`,
 # `guild link approve`, and `guild link deny`. Nothing touches the
-# committed dev fixture — Mint writes into whatever -tokens points
+# committed dev fixture — Mint writes into whatever --tokens points
 # at, so the lane points it at a temp file. Binaries are built up
 # front and run directly (not `go run` in the background: a go-run
 # wrapper holds the lane's output pipe and its kill does not reach
@@ -50,11 +50,11 @@ cat > "$tmp/engine.json" <<'ENGINE'
   ]
 }
 ENGINE
-"$tmp/mockengine" -addr 127.0.0.1:8093 -model mock-8b-q4 -parallel 2 &> "$tmp/mockengine.log" &
+"$tmp/mockengine" --addr 127.0.0.1:8093 --model mock-8b-q4 --parallel 2 &> "$tmp/mockengine.log" &
 me=$!
-"$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" \
-  -member-keys "$tmp/keys.json" -api-tokens "$tmp/api-tokens.json" \
-  -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &> "$tmp/guildhall.log" &
+"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+  --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
+  --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" &> "$tmp/guildhall.log" &
 gh=$!
 cleanup() { kill "${me:-}" "${gh:-}" "${bd:-}" 2>/dev/null || true; }
 trap cleanup EXIT
@@ -68,7 +68,7 @@ if [ -z "$up" ]; then
   cat "$tmp/guildhall.log" >&2
   exit 1
 fi
-"$tmp/guild" serve -guildhall "ws://$addr/node" -state "$tmp/guild-state" -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" &> "$tmp/guild.log" &
+"$tmp/guild" serve --guildhall "ws://$addr/node" --state "$tmp/guild-state" --engine "$tmp/engine.json" --catalog-key "$tmp/pub.pem" &> "$tmp/guild.log" &
 bd=$!
 code=""
 for _ in $(seq 1 200); do
@@ -82,9 +82,9 @@ if [ -z "$code" ]; then
   exit 1
 fi
 echo "link-lane: the machine displayed code $code; approving from the second handle" >&2
-seen=$(GUILD_KEY="$demo_key" "$tmp/guild" link list -hall "http://$addr")
+seen=$(GUILD_KEY="$demo_key" "$tmp/guild" link list --hall "http://$addr")
 grep -q "$code" <<<"$seen" || { echo "link-lane: guild link list did not show $code" >&2; exit 1; }
-GUILD_KEY="$demo_key" "$tmp/guild" link approve "$code" -hall "http://$addr"
+GUILD_KEY="$demo_key" "$tmp/guild" link approve "$code" --hall "http://$addr"
 ok=""
 for _ in $(seq 1 200); do
   grep -q "guildhall connected" "$tmp/guild.log" && ok=1 && break
@@ -99,9 +99,9 @@ echo "link-lane: linked, granted, authenticated — the flow works" >&2
 
 # The deny path (#157): a second machine asks, the second handle
 # refuses it, the code leaves the list, and no grant lands.
-"$tmp/guild" serve -guildhall "ws://$addr/node" \
-  -state "$tmp/guild-state-2" -engine "$tmp/engine.json" \
-  -catalog-key "$tmp/pub.pem" &> "$tmp/guild2.log" &
+"$tmp/guild" serve --guildhall "ws://$addr/node" \
+  --state "$tmp/guild-state-2" --engine "$tmp/engine.json" \
+  --catalog-key "$tmp/pub.pem" &> "$tmp/guild2.log" &
 bd2=$!
 code2=""
 for _ in $(seq 1 200); do
@@ -110,9 +110,9 @@ for _ in $(seq 1 200); do
   sleep 0.1
 done
 [ -n "$code2" ] || { echo "link-lane: the second machine never requested a link" >&2; exit 1; }
-GUILD_KEY="$demo_key" "$tmp/guild" link deny "$code2" -hall "http://$addr" >/dev/null
+GUILD_KEY="$demo_key" "$tmp/guild" link deny "$code2" --hall "http://$addr" >/dev/null
 sleep 1
-after=$(GUILD_KEY="$demo_key" "$tmp/guild" link list -hall "http://$addr")
+after=$(GUILD_KEY="$demo_key" "$tmp/guild" link list --hall "http://$addr")
 grep -q "$code2" <<<"$after" \
   && { echo "link-lane: a denied code still shows in the list" >&2; exit 1; }
 grep -q "node linked" "$tmp/guildhall.log" \

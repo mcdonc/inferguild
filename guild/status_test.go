@@ -367,8 +367,8 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 
 	t.Run("report matches the journal replay", func(t *testing.T) {
 		code, report := runStatusCapture([]string{
-			"-guildhall", s.srv.URL, "-control", s.sock,
-			"-node", stNodeID, "-tokens", tokensPath,
+			"--guildhall", s.srv.URL, "--control", s.sock,
+			"--node", stNodeID, "--tokens", tokensPath,
 		})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
@@ -418,8 +418,8 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 			},
 		)
 		code, report := runStatusCapture([]string{
-			"-guildhall", s.srv.URL, "-control", s.sock,
-			"-node", stNodeID, "-tokens", tokensPath,
+			"--guildhall", s.srv.URL, "--control", s.sock,
+			"--node", stNodeID, "--tokens", tokensPath,
 		})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
@@ -459,8 +459,8 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 			t.Fatalf("set floor: %v", err)
 		}
 		code, report := runStatusCapture([]string{
-			"-guildhall", s.srv.URL,
-			"-node", stNodeID, "-tokens", tokensPath,
+			"--guildhall", s.srv.URL,
+			"--node", stNodeID, "--tokens", tokensPath,
 		})
 		if code != 0 {
 			t.Fatalf(
@@ -518,7 +518,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	t.Run("serving half alone answers", func(t *testing.T) {
 		// No identity flags: the ledger half is skipped with a note;
 		// the serving half decides, and it is up.
-		code, report := runStatusCapture([]string{"-control", s.sock})
+		code, report := runStatusCapture([]string{"--control", s.sock})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
 		}
@@ -528,11 +528,11 @@ func TestRunStatusExitCodes(t *testing.T) {
 	})
 
 	t.Run("ledger half alone answers", func(t *testing.T) {
-		// No -control and no -state: no control socket to ask; the
+		// No --control and no --state: no control socket to ask; the
 		// ledger half still reports.
 		code, report := runStatusCapture([]string{
-			"-guildhall", s.srv.URL,
-			"-node", stNodeID, "-tokens", tokensPath,
+			"--guildhall", s.srv.URL,
+			"--node", stNodeID, "--tokens", tokensPath,
 		})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
@@ -544,9 +544,9 @@ func TestRunStatusExitCodes(t *testing.T) {
 
 	t.Run("both halves down is a failed command", func(t *testing.T) {
 		code, _ := runStatusCapture([]string{
-			"-control", filepath.Join(t.TempDir(), "absent.sock"),
-			"-guildhall", "http://127.0.0.1:1",
-			"-node", stNodeID, "-tokens", tokensPath,
+			"--control", filepath.Join(t.TempDir(), "absent.sock"),
+			"--guildhall", "http://127.0.0.1:1",
+			"--node", stNodeID, "--tokens", tokensPath,
 		})
 		if code != 1 {
 			t.Fatalf("exit %d, want 1", code)
@@ -572,8 +572,8 @@ func TestRunStatusExitCodes(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = fake.Close() })
 		code, report := runStatusCapture([]string{
-			"-guildhall", s.srv.URL,
-			"-state", dir,
+			"--guildhall", s.srv.URL,
+			"--state", dir,
 		})
 		if code != 0 {
 			t.Fatalf(

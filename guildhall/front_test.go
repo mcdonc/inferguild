@@ -45,7 +45,7 @@ var linkMountPrefixCases = map[string]string{
 }
 
 // TestLinkMountPrefix pins the derivation table above: the operator
-// names the prefix once (in -link-base), and the public mounts
+// names the prefix once (in --link-base), and the public mounts
 // agree on it.
 func TestLinkMountPrefix(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

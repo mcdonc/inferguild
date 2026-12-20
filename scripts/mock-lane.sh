@@ -37,7 +37,7 @@ gh_addr=127.0.0.1:8096
 me_addr=127.0.0.1:8097
 
 # The tokens fixture is dev/tokens.json itself: the node maps to the
-# member demo, and with -auth=false the gateway's client-side
+# member demo, and with --auth=false the gateway's client-side
 # member is dev — the double entry's two halves, two members, the
 # shape the meter pin below reads (the serving member's numbers
 # through the account status route, #55).
@@ -48,20 +48,20 @@ tokens=dev/tokens.json
 # half before the model may load or advertise.
 "$tmp/guildhall" catalog keygen -o "$tmp/key.pem" >"$tmp/pub.pem" 2>"$tmp/keygen.log"
 cp dev/catalog.json "$tmp/catalog.json"
-"$tmp/mockengine" -addr "$me_addr" -model mock-8b-q4 -parallel 2 -token-delay 25ms &>"$tmp/mockengine.log" &
+"$tmp/mockengine" --addr "$me_addr" --model mock-8b-q4 --parallel 2 --token-delay 25ms &>"$tmp/mockengine.log" &
 me=$!
 cat >"$tmp/engine.json" <<EOF
 {"identity": "mock-engine b0", "url": "http://$me_addr", "parallel": 2, "models": [{"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights", "quant": "q4_0", "context": 8192}]}
 EOF
-"$tmp/guildhall" -addr "$gh_addr" -auth=false -tokens "$tokens" \
-  -ledger "$tmp/ledger.db" -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &
+"$tmp/guildhall" --addr "$gh_addr" --auth=false --tokens "$tokens" \
+  --ledger "$tmp/ledger.db" --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &
 gh=$!
 for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; sleep 0.1; done
 grep -q "catalog open" "$tmp/guildhall.log" || fail "guildhall never opened its catalog"
 
 # 2. the dial: the daemon connects, verifies, hashes, advertises.
-"$tmp/daemon" serve -guildhall "ws://$gh_addr/node" -node n_dev_1 -tokens "$tokens" \
-  -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" &>"$tmp/guild.log" &
+"$tmp/daemon" serve --guildhall "ws://$gh_addr/node" --node n_dev_1 --tokens "$tokens" \
+  --engine "$tmp/engine.json" --catalog-key "$tmp/pub.pem" &>"$tmp/guild.log" &
 bd=$!
 for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/guild.log" && break; sleep 0.1; done
 grep -q "guildhall connected" "$tmp/guild.log" || fail "daemon never connected"

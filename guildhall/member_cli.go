@@ -39,9 +39,9 @@ func runMember(args []string) int {
 
 func usageMember() {
 	fmt.Fprintln(os.Stderr,
-		"usage: guildhall member elevate <name> -reason \"<assembly decision>\" "+
-			"-ledger <path>\n"+
-			"       guildhall member list -ledger <path>")
+		"usage: guildhall member elevate <name> --reason \"<assembly decision>\" "+
+			"--ledger <path>\n"+
+			"       guildhall member list --ledger <path>")
 }
 
 // runMemberElevate records the founding-cohort mark and its

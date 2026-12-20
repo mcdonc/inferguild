@@ -120,7 +120,7 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 }
 
 // TestMountReleaseChannelWithoutDirRegistersNothing pins the off
-// shape: a guildhall with no -release-dir serves no /guild.sh —
+// shape: a guildhall with no --release-dir serves no /guild.sh —
 // the dev loop's valid posture.
 func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	mux := http.NewServeMux()

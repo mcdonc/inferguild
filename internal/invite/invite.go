@@ -38,8 +38,8 @@ func (l Limits) Validate() error {
 		flag string
 		pct  float64
 	}{
-		{"-invite-since", l.SponsorPct},
-		{"-cosign-since", l.CosignerPct},
+		{"--invite-since", l.SponsorPct},
+		{"--cosign-since", l.CosignerPct},
 	} {
 		if p.pct <= 0 || p.pct > 100 {
 			return fmt.Errorf(
@@ -52,8 +52,8 @@ func (l Limits) Validate() error {
 		flag string
 		cap  time.Duration
 	}{
-		{"-invite-max-wait", l.SponsorMaxWait},
-		{"-cosign-max-wait", l.CosignerMaxWait},
+		{"--invite-max-wait", l.SponsorMaxWait},
+		{"--cosign-max-wait", l.CosignerMaxWait},
 	} {
 		if c.cap < 0 {
 			return fmt.Errorf(

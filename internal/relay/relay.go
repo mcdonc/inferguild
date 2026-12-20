@@ -119,7 +119,7 @@ type Config struct {
 	// attributable to its app. "" when the caller authenticated
 	// without a label (the dev loop's seam names no credential).
 	// Default returns ("dev", "", true): the dev loop runs with auth
-	// explicitly disabled (-auth=false). The member id rides the
+	// explicitly disabled (--auth=false). The member id rides the
 	// metering row (#33) and the spend entry's debit leg (#34); the
 	// label rides the row (#133) and the dispatched log line.
 	Identify func(*http.Request) (member, label string, ok bool)
@@ -224,7 +224,7 @@ func New(cfg Config) *Relay {
 	// A non-positive worst-case budget would price an absent
 	// max_tokens at zero — the exact dodge the estimate exists to
 	// close — so a misconfigured one is replaced, not honored. The
-	// substitute is the shipped -max-tokens default.
+	// substitute is the shipped --max-tokens default.
 	if cfg.Billing != nil && cfg.Billing.MaxTokens <= 0 {
 		cfg.Billing.MaxTokens = 2048
 	}

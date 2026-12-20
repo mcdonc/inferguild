@@ -13,10 +13,10 @@
 // through the member API.
 // The ledger's store landed with #32 — SQLite via modernc.org/sqlite
 // (pure Go, no cgo): members, floors, and the append-only double-entry
-// journal, opened at boot when -ledger names a path — and #33's
+// journal, opened at boot when --ledger names a path — and #33's
 // metering rows flow into it from the relay. The Book of Rates landed
-// with #42: the founder-curated catalog file (-catalog) signed with
-// the guild's ed25519 key (-catalog-key, "guildhall catalog keygen"
+// with #42: the founder-curated catalog file (--catalog) signed with
+// the guild's ed25519 key (--catalog-key, "guildhall catalog keygen"
 // mints one) and published to nodes as §4's catalog.update — full
 // snapshot on connect, republished on change — with the relay's
 // prices and plausibility bands flowing from the manifest entries.
@@ -27,8 +27,8 @@
 // surface authenticates Bearer member keys (a separate keys file,
 // hashes only on disk, minted and revoked by the operator CLI
 // "guildhall key"), the /node dial keeps its node tokens (#20), and
-// -tls-cert/-tls-key serve https/wss from one listener.
-// #54 makes the guildhall the release channel: -release-dir names a
+// --tls-cert/--tls-key serve https/wss from one listener.
+// #54 makes the guildhall the release channel: --release-dir names a
 // staged bundle set (guild tarballs per platform, engine bundles per
 // backend, SHA256SUMS) that is verified whole at boot — checksum
 // coverage, no signature; the set's provenance lives in its source
@@ -36,19 +36,19 @@
 // URLs (/release/<file> and /release/manifest.json), with the
 // guild.sh installer served at /guild.sh carrying the hall's own
 // URL. #90 adds the challenge
-// rung's guildhall half (PROTOCOL.md §9): -challenges names the
+// rung's guildhall half (PROTOCOL.md §9): --challenges names the
 // founder-curated probe file, the scheduler dispatches signed,
 // rotating sets to the nodes and judges the answers, and the relay
 // routes a model above its ad's declared word only while its node's
 // current challenge passes. #115 gives the hall its public front:
-// the front door at GET /{$} (the guild's name from -guild-name, the
+// the front door at GET /{$} (the guild's name from --guild-name, the
 // house rules, the three pointers, the catalog's live pulse),
 // mounting under the link base's path prefix too. The confirm page
 // (GET /link/{code}, #116) is #158's retraction. The
 // daemon's verify-before-load is a later subissue. #133 moves the
 // OpenAI surface off the member key: apps authenticate with labeled,
 // individually revocable serving tokens (the "guildhall token" CLI,
-// an -api-tokens file beside the keys file), and the key keeps the
+// an --api-tokens file beside the keys file), and the key keeps the
 // member acts — links, address, tokens, the tab — through the
 // member API (#157). #158 retires the member browser surfaces: the
 // confirm page, its capability approve route, and the account page
@@ -79,6 +79,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/internal/release"
 	"github.com/mcdonc/inferguild/internal/servingtoken"
+	"github.com/mcdonc/inferguild/internal/usage"
 )
 
 // version is stamped at build time by the Makefile via
@@ -130,9 +131,9 @@ func main() {
 	auth := flag.Bool(
 		"auth",
 		true,
-		"auth on the OpenAI surface (Bearer serving tokens from -api-tokens; a "+
+		"auth on the OpenAI surface (Bearer serving tokens from --api-tokens; a "+
 			"request without a valid token — a member key included — gets 401). "+
-			"The dev loop passes -auth=false explicitly — auth is the default, "+
+			"The dev loop passes --auth=false explicitly — auth is the default, "+
 			"not the silent mode",
 	)
 	memberKeysPath := flag.String(
@@ -153,7 +154,7 @@ func main() {
 	tlsCert := flag.String(
 		"tls-cert",
 		"",
-		"path to the TLS certificate chain (PEM) — with -tls-key, one listener "+
+		"path to the TLS certificate chain (PEM) — with --tls-key, one listener "+
 			"serves https/wss; operator-provided certs (ACME stays out: a fronting "+
 			"proxy is the other road)",
 	)
@@ -179,13 +180,13 @@ func main() {
 	backupInterval := flag.Duration(
 		"backup-interval",
 		24*time.Hour,
-		"time between ledger snapshots when -backup-dir is set (the nightly "+
+		"time between ledger snapshots when --backup-dir is set (the nightly "+
 			"cadence; the first snapshot runs at boot)",
 	)
 	backupKeep := flag.Int(
 		"backup-keep",
 		14,
-		"snapshots kept in -backup-dir; older ones are pruned after each "+
+		"snapshots kept in --backup-dir; older ones are pruned after each "+
 			"snapshot (the newest always survives — retention never deletes the only "+
 			"copy)",
 	)
@@ -245,7 +246,7 @@ func main() {
 		"path to the challenge probe file (#90, PROTOCOL.md §9: JSON — per model,"+
 			" the pool of probe variants the signed sets are built from; the "+
 			"scheduler dispatches them, judges the answers, and mints the "+
-			"challenge-verified rung) — needs -catalog-key, the same guild key that "+
+			"challenge-verified rung) — needs --catalog-key, the same guild key that "+
 			"signs every set",
 	)
 	challengeInterval := flag.Duration(
@@ -295,6 +296,7 @@ func main() {
 	// The founder-notice flags (#121): the inbox that turns the
 	// doorbell on, and its From override.
 	ntfy := addNotifyFlags()
+	usage.SetCommandLine("guildhall [--flags]")
 	flag.Parse()
 
 	if *showVersion {
@@ -583,7 +585,7 @@ func runServer(cfg serverCfg) int {
 // hall's own base, so the piped install needs no argument — and the
 // verified set under /release/. The old names (/guild.sh,
 // /guild-recipe) redirect, so an invite mail minted before the
-// #157 rename still lands. rel nil (no -release-dir) registers
+// #157 rename still lands. rel nil (no --release-dir) registers
 // nothing: the channel's absence is the valid dev shape. A base
 // that fails the stamp guard is never injected: the operator hears
 // a boot warning, and the served script demands an explicit URL
@@ -655,7 +657,7 @@ func relayCatalogOf(cat *catalog.Service) relay.Catalog {
 	return cat
 }
 
-// openRelease opens the release channel (#54) when -release-dir
+// openRelease opens the release channel (#54) when --release-dir
 // names one, and returns nil,nil when it does not — a guildhall
 // without a release dir serves no /guild.sh and no /release/, and
 // that is the valid shape for a dev or memberless deployment. Open
@@ -710,9 +712,9 @@ func warnFreeGuildhall(auth bool, led *ledger.Store) {
 	if auth && led == nil {
 		fmt.Fprintln(
 			os.Stderr,
-			"guildhall: auth is on but -ledger names no store — requests "+
+			"guildhall: auth is on but --ledger names no store — requests "+
 				"authenticate yet meter and bill nothing (every request is free); pass "+
-				"-ledger to bill",
+				"--ledger to bill",
 		)
 	}
 }
@@ -749,10 +751,10 @@ func openCatalog(cfg serverCfg, log *slog.Logger) (*catalog.Service, error) {
 	return cat, nil
 }
 
-// linkBaseURL resolves -link-base: the flag when given, else the
+// linkBaseURL resolves --link-base: the flag when given, else the
 // listener the guildhall serves. A bare ":8080" addr names no host
 // — the loopback keeps the human-facing URL usable without
-// -link-base (review nit). The scheme follows the listener: a
+// --link-base (review nit). The scheme follows the listener: a
 // guildhall serving TLS advertises https links. The base stamps the
 // installer one-liner and derives the public pages' mount prefix —
 // and, until the next protocol version, the deprecated url field
@@ -785,7 +787,7 @@ func linkBaseURL(addr, base string, tlsOn bool) string {
 // a request leaves behind are the loudness — the post never refuses
 // (#34's rule). The stricter road, a 503 on ensure failure, stays
 // out: it would let a ledger outage take the guild's whole surface
-// down. keys or toks nil (the dev loop's -auth=false) returns nil:
+// down. keys or toks nil (the dev loop's --auth=false) returns nil:
 // relay.New's default answers ("dev", "", true), and the seam stays
 // as #17 and #33 built it.
 func identifyOf(
@@ -848,7 +850,7 @@ func serveHTTP(
 	errCh := make(chan error, 1)
 	go func() {
 		scheme, ws := "http", " (ws)"
-		authMode := "off (-auth=false, dev loop)"
+		authMode := "off (--auth=false, dev loop)"
 		if cfg.tlsCert != "" {
 			scheme, ws = "https", " (wss)"
 		}

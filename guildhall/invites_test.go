@@ -533,7 +533,7 @@ func TestMemberElevateCLI(t *testing.T) {
 
 	errOut := captureStderr(t, func() int {
 		return runMember([]string{"elevate", "late",
-			"-reason", "contributed the disk shelf", "-ledger", store})
+			"--reason", "contributed the disk shelf", "--ledger", store})
 	})
 	if errOut.code != 0 || !strings.Contains(errOut.err, "founding cohort") {
 		t.Fatalf("elevate: exit %d, stderr %s", errOut.code, errOut.err)
@@ -554,20 +554,20 @@ func TestMemberElevateCLI(t *testing.T) {
 	}
 	// The mark is permanent: a second elevate fails the CLI.
 	if code := runMember([]string{"elevate", "late",
-		"-reason", "again", "-ledger", store}); code != 1 {
+		"--reason", "again", "--ledger", store}); code != 1 {
 		t.Fatalf("second elevate exit = %d, want 1", code)
 	}
 	// A ghost and a reasonless call are refused.
 	if code := runMember([]string{"elevate", "ghost",
-		"-reason", "why", "-ledger", store}); code != 1 {
+		"--reason", "why", "--ledger", store}); code != 1 {
 		t.Fatalf("ghost elevate exit = %d, want 1", code)
 	}
 	if code := runMember([]string{"elevate", "late",
-		"-ledger", store}); code != 2 {
+		"--ledger", store}); code != 2 {
 		t.Fatalf("reasonless elevate exit = %d, want 2", code)
 	}
 	if code := runMember([]string{"elevate", "late",
-		"-reason", "why"}); code != 2 {
+		"--reason", "why"}); code != 2 {
 		t.Fatalf("ledgerless elevate exit = %d, want 2", code)
 	}
 }
@@ -654,8 +654,8 @@ func TestInviteNote(t *testing.T) {
 // TestMailOffHints pins the two mail-off log lines against the
 // shapes #121 legalized: the boot warning's founder-notices aside
 // is present only when founder mail is on, and the per-mint
-// warning hints at the flag that is actually missing (-smtp-from
-// for a relay without a sender, -smtp-addr for no relay).
+// warning hints at the flag that is actually missing (--smtp-from
+// for a relay without a sender, --smtp-addr for no relay).
 func TestMailOffHints(t *testing.T) {
 	dir := t.TempDir()
 	keysPath := filepath.Join(dir, "mk.json")
@@ -678,7 +678,7 @@ func TestMailOffHints(t *testing.T) {
 		t.Fatal("the surface did not wire")
 	}
 	for _, want := range []string{
-		"invite mail is off", "-smtp-from names no sender",
+		"invite mail is off", "--smtp-from names no sender",
 	} {
 		if !strings.Contains(sink.String(), want) {
 			t.Errorf("boot warning lacks %q:\n%s", want, sink.String())
@@ -696,13 +696,13 @@ func TestMailOffHints(t *testing.T) {
 	}
 	// The per-mint hint follows the shape.
 	s := inviteWiringOf(base, keys, led, "http://127.0.0.1:1", discardLogger())
-	if s.mailOff != "-smtp-from" {
-		t.Errorf("relay-without-sender hint = %q, want -smtp-from", s.mailOff)
+	if s.mailOff != "--smtp-from" {
+		t.Errorf("relay-without-sender hint = %q, want --smtp-from", s.mailOff)
 	}
 	bare := serverCfg{}
 	s2 := inviteWiringOf(bare, keys, led, "http://127.0.0.1:1", discardLogger())
-	if s2.mailOff != "-smtp-addr" {
-		t.Errorf("no-relay hint = %q, want -smtp-addr", s2.mailOff)
+	if s2.mailOff != "--smtp-addr" {
+		t.Errorf("no-relay hint = %q, want --smtp-addr", s2.mailOff)
 	}
 }
 
@@ -720,7 +720,7 @@ func TestWarnDoorbellWithoutQueue(t *testing.T) {
 	) {
 		t.Errorf("no warning for the queueless doorbell:\n%s", sink.String())
 	}
-	if !strings.Contains(sink.String(), "-ledger and -catalog") {
+	if !strings.Contains(sink.String(), "--ledger and --catalog") {
 		t.Errorf("the warning does not name the flags:\n%s", sink.String())
 	}
 	sink.buf.Reset()

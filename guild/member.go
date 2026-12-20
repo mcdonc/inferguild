@@ -3,7 +3,7 @@ package main
 // The member verbs beyond join (issue #157): link management, the
 // address re-point, the serving-token mint and revoke, and the tab
 // — ordinary client calls to the hall's member API, the member key
-// resolved per act through memberKey. Every verb takes -hall; every
+// resolved per act through memberKey. Every verb takes --hall; every
 // refusal is one line on stderr; exit codes are the house style:
 // 2 bad invocation, 1 refused call, 0 success.
 
@@ -20,9 +20,9 @@ import (
 // usageLink is the link verbs' usage line.
 func usageLink() {
 	fmt.Fprintln(os.Stderr,
-		"usage: guild link list [-hall URL]\n"+
-			"       guild link approve <code> [-hall URL]\n"+
-			"       guild link deny <code> [-hall URL]")
+		"usage: guild link list [--hall URL]\n"+
+			"       guild link approve <code> [--hall URL]\n"+
+			"       guild link deny <code> [--hall URL]")
 }
 
 // runLink implements `guild link list|approve|deny` (#157): the
@@ -145,7 +145,7 @@ func runLinkDecide(args []string, act string) int {
 // the ledger, never verified.
 func runAddress(args []string) int {
 	if len(args) == 0 || args[0] != "set" {
-		fmt.Fprintln(os.Stderr, "usage: guild address set <address> [-hall URL]")
+		fmt.Fprintln(os.Stderr, "usage: guild address set <address> [--hall URL]")
 		return 2
 	}
 	fs, hall := memberFlagSet("address set")
@@ -164,7 +164,7 @@ func runAddress(args []string) int {
 		addr = fs.Arg(0)
 	}
 	if addr == "" || fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: guild address set <address> [-hall URL]")
+		fmt.Fprintln(os.Stderr, "usage: guild address set <address> [--hall URL]")
 		return 2
 	}
 	key, err := memberKey()
@@ -189,8 +189,8 @@ func runAddress(args []string) int {
 // usageToken is the token verbs' usage line.
 func usageToken() {
 	fmt.Fprintln(os.Stderr,
-		"usage: guild token issue --label <app> [-hall URL]\n"+
-			"       guild token revoke <token> [-hall URL]")
+		"usage: guild token issue --label <app> [--hall URL]\n"+
+			"       guild token revoke <token> [--hall URL]")
 }
 
 // runToken implements `guild token issue|revoke` — #154's mint

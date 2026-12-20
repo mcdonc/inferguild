@@ -62,7 +62,7 @@ var (
 // a prefix-keeping proxy needs no rewrite rule for it either.
 
 // Surface is the public front's dependencies, wired once at boot
-// from the pieces runServer already holds. Catalog nil (no -catalog)
+// from the pieces runServer already holds. Catalog nil (no --catalog)
 // leaves the pulse table out; Origin is the link base the hall
 // advertises (the one-liner stamps it only when it passes
 // release.SafeOrigin, the guard InstallerHandler applies to the

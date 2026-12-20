@@ -244,7 +244,7 @@ func TestTokenIssueRevokeCLI(t *testing.T) {
 // token resolves to nothing.
 func TestIdentifyOfWiring(t *testing.T) {
 	if identifyOf(nil, nil, nil, slog.Default()) != nil {
-		t.Fatal("the dev loop (-auth=false) must keep the relay's default seam")
+		t.Fatal("the dev loop (--auth=false) must keep the relay's default seam")
 	}
 	keysPath := filepath.Join(t.TempDir(), "keys.json")
 	keys, err := memberkey.CreateFile(keysPath)
@@ -310,7 +310,7 @@ func TestIdentifyOfWiring(t *testing.T) {
 	}
 }
 
-// TestAuthedBootNeedsKeysFile pins the boot rule: -auth with no
+// TestAuthedBootNeedsKeysFile pins the boot rule: --auth with no
 // member-keys file is a boot failure, not an open door.
 func TestAuthedBootNeedsKeysFile(t *testing.T) {
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
@@ -331,9 +331,9 @@ func TestAuthedBootNeedsKeysFile(t *testing.T) {
 	}
 }
 
-// TestAuthedBootNeedsTokensFile pins the boot rule #133 added: -auth
+// TestAuthedBootNeedsTokensFile pins the boot rule #133 added: --auth
 // with no serving-tokens file is a boot failure too — /v1 is the
-// guild's service, and a typo'd -api-tokens path must not boot into
+// guild's service, and a typo'd --api-tokens path must not boot into
 // a guildhall that serves it to nobody. The keys file alone (the
 // member API's root credential) is not enough.
 func TestAuthedBootNeedsTokensFile(t *testing.T) {
@@ -489,7 +489,7 @@ func TestLinkBaseURLFollowsTLS(t *testing.T) {
 }
 
 // selfSignedCert mints one in-memory cert pair, PEM-encoded — the
-// files the operator points -tls-cert/-tls-key at.
+// files the operator points --tls-cert/--tls-key at.
 func selfSignedCert(t *testing.T) ([]byte, []byte) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

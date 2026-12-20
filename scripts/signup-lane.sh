@@ -57,13 +57,13 @@ cat > "$tmp/engine.json" <<ENGINE
   ]
 }
 ENGINE
-"$tmp/mockengine" -addr "$engaddr" -model mock-8b-q4 -parallel 2 &> "$tmp/mockengine.log" &
+"$tmp/mockengine" --addr "$engaddr" --model mock-8b-q4 --parallel 2 &> "$tmp/mockengine.log" &
 me=$!
 
-"$tmp/guildhall" -addr "$addr" -tokens "$tmp/tokens.json" \
-  -member-keys "$tmp/keys.json" -api-tokens "$tmp/api-tokens.json" \
-  -ledger "$tmp/ledger.db" -founder founder \
-  -catalog "$tmp/catalog.json" -catalog-key "$tmp/key.pem" \
+"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+  --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
+  --ledger "$tmp/ledger.db" --founder founder \
+  --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" \
   &>"$tmp/guildhall.log" &
 gh=$!
 up=""
@@ -134,18 +134,18 @@ grep -q "cy" <<<"$acct" || fail "the minted key does not open the tab"
 # the ledger. The tab carries the new word; the attestation row
 # keeps the attested one.
 GUILD_KEY="$cy_key" "$tmp/guild" address set cy2@example.com \
-  -hall "http://$addr" || fail "guild address set failed"
+  --hall "http://$addr" || fail "guild address set failed"
 acct=$(curl -s -H "Authorization: Bearer $cy_key" "http://$addr/account/tab")
 grep -q "cy2@example.com" <<<"$acct" \
   || fail "the tab does not carry the re-pointed address: $acct"
-tab=$(GUILD_KEY="$cy_key" "$tmp/guild" tab -hall "http://$addr") \
+tab=$(GUILD_KEY="$cy_key" "$tmp/guild" tab --hall "http://$addr") \
   || fail "guild tab failed"
 grep -q "cy2@example.com" <<<"$tab" \
   || fail "the tab does not carry the re-pointed address: $tab"
 
 # The minted key proves provenance in the ledger: one accepted
 # account, sponsor founder, fingerprint on the row.
-"$tmp/guildhall" member list -ledger "$tmp/ledger.db" > "$tmp/members.out"
+"$tmp/guildhall" member list --ledger "$tmp/ledger.db" > "$tmp/members.out"
 grep -q "cy	invited by founder (the founder's own invitation)" "$tmp/members.out" \
   || fail "member list lacks cy's provenance: $(cat "$tmp/members.out")"
 grep -q "founder	no attested invitation" "$tmp/members.out" \
@@ -159,8 +159,8 @@ second=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' \
 # Steps 4–5: the beadle asks for a link, the member approves their
 # own machine with the minted key — no founder in the loop — and
 # the daemon connects.
-"$tmp/guild" serve -guildhall "ws://$addr/node" -state "$tmp/guild-state" \
-  -engine "$tmp/engine.json" -catalog-key "$tmp/pub.pem" \
+"$tmp/guild" serve --guildhall "ws://$addr/node" --state "$tmp/guild-state" \
+  --engine "$tmp/engine.json" --catalog-key "$tmp/pub.pem" \
   &> "$tmp/guild.log" &
 bd=$!
 link=""
@@ -187,7 +187,7 @@ done
 # The journey's last leg: an app's serving token, minted
 # member-side, answers /v1.
 tok_out=$(GUILD_KEY="$cy_key" "$tmp/guild" token issue --label myapp \
-  -hall "http://$addr") || fail "guild token issue failed"
+  --hall "http://$addr") || fail "guild token issue failed"
 tok=$(grep -o 'st_[0-9a-f]*' <<<"$tok_out" | head -1) \
   || fail "the serving token mint printed no token"
 ans=$(curl -s -o /dev/null -w '%{http_code}' \

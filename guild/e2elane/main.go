@@ -25,7 +25,7 @@
 //     is a constant here; the only model-dependent outputs are the
 //     golden files under engines/lane/golden, checked in.
 //
-//   - selftest (-selftest): no engine needed. The suite runs
+//   - selftest (--selftest): no engine needed. The suite runs
 //     against an in-process broken stand-in (green /health, broken
 //     behavior) and every check must fail; a supervisor pointed at
 //     the stand-in must never advertise active, and one pointed at
@@ -34,7 +34,7 @@
 //     broken — the lane fails itself.
 //
 // CI wiring: the selftest runs in CI; the real lane runs wherever a
-// maker points -llama-server at a local llama.cpp build — the lane
+// maker points --llama-server at a local llama.cpp build — the lane
 // is the engine's operator, and CI distributes no engines (#110).
 package main
 
@@ -42,7 +42,9 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+
 	"fmt"
+	"github.com/mcdonc/inferguild/internal/usage"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -153,6 +155,7 @@ func run(args []string) error {
 		"llama-server --parallel slots",
 	)
 	flag.IntVar(&cfg.ctx, "ctx", defaultCtx, "llama-server --ctx-size")
+	usage.SetCommandLine("guild e2elane [--flags]")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
@@ -165,7 +168,7 @@ func run(args []string) error {
 // runReal drives the pinned engine through the behavior suite.
 func runReal(cfg *laneConfig, log *slog.Logger) error {
 	if cfg.llamaBin == "" || cfg.model == "" {
-		return fmt.Errorf("real mode needs -llama-server and -model")
+		return fmt.Errorf("real mode needs --llama-server and --model")
 	}
 	for _, p := range []string{cfg.llamaBin, cfg.model} {
 		if _, err := os.Stat(p); err != nil {
