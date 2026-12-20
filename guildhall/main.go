@@ -43,8 +43,12 @@
 // confirm page at GET /link/{code} behind link.pending's URL — both
 // mount under the link base's path prefix too, so the URL the beadle
 // prints is the URL that renders. The
-// beadle's verify-before-load is a later subissue. See issue #1, the
-// phase-0 checklist.
+// beadle's verify-before-load is a later subissue. #133 moves the
+// OpenAI surface off the member key: apps authenticate with labeled,
+// individually revocable serving tokens (the "guildhall token" CLI,
+// an -api-tokens file beside the keys file), and the key returns to
+// the human surfaces — link approval and the account page; browser
+// sign-in arrives with #129. See issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -69,6 +73,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/internal/release"
+	"github.com/mcdonc/inferguild/internal/servingtoken"
 )
 
 // version is stamped at build time by the Makefile via
@@ -96,6 +101,8 @@ func subcommandExit() (code int, ran bool) {
 		return runCatalog(os.Args[2:]), true
 	case "key":
 		return runKey(os.Args[2:]), true
+	case "token":
+		return runToken(os.Args[2:]), true
 	case "invite":
 		return runInvite(os.Args[2:]), true
 	case "member":
@@ -119,9 +126,10 @@ func main() {
 	auth := flag.Bool(
 		"auth",
 		true,
-		"member-key auth on the OpenAI surface (Bearer keys from -member-keys; a "+
-			"request without a valid key gets 401). The dev loop passes -auth=false "+
-			"explicitly — auth is the default, not the silent mode",
+		"auth on the OpenAI surface (Bearer serving tokens from -api-tokens; a "+
+			"request without a valid token — a member key included — gets 401). "+
+			"The dev loop passes -auth=false explicitly — auth is the default, "+
+			"not the silent mode",
 	)
 	memberKeysPath := flag.String(
 		"member-keys",
@@ -129,6 +137,14 @@ func main() {
 		"path to the member-keys file (JSON of key-hash → {member, issued}, 0600 "+
 			"— hashes only, never the keys; mint with 'guildhall key issue --member "+
 			"<name>')",
+	)
+	apiTokensPath := flag.String(
+		"api-tokens",
+		"",
+		"path to the serving-tokens file (JSON of token-hash → {member, label, "+
+			"issued}, 0600 — hashes only, never the tokens): the OpenAI surface's "+
+			"credential, one labeled token per app; mint with 'guildhall token "+
+			"issue --member <name> --label <app>'",
 	)
 	tlsCert := flag.String(
 		"tls-cert",
@@ -282,7 +298,7 @@ func main() {
 		return
 	}
 	if err := validateBootFlags(
-		*tokensPath, *auth, *memberKeysPath, *catalogPath,
+		*tokensPath, *auth, *memberKeysPath, *apiTokensPath, *catalogPath,
 		*catalogKeyPath, *releaseDir, *tlsCert, *tlsKeyPath,
 		*floor, *rate, int64(*maxTokens), *maxTokS, *backupDir,
 		*backupInterval, *backupKeep, *assuranceFloor,
@@ -305,7 +321,8 @@ func main() {
 		releaseDir: *releaseDir,
 		rate:       *rate, floor: *floor,
 		maxTokens: int64(*maxTokens), maxTokS: *maxTokS,
-		linkBase: *linkBase, auth: *auth, memberKeysPath: *memberKeysPath,
+		linkBase: *linkBase, auth: *auth,
+		memberKeysPath: *memberKeysPath, apiTokensPath: *apiTokensPath,
 		guildName: *name,
 		tlsCert:   *tlsCert, tlsKeyPath: *tlsKeyPath,
 		backupDir: *backupDir, backupInterval: *backupInterval,
@@ -330,6 +347,7 @@ type serverCfg struct {
 	linkBase          string
 	auth              bool
 	memberKeysPath    string
+	apiTokensPath     string
 	tlsCert           string
 	tlsKeyPath        string
 	rate              int64
@@ -360,17 +378,11 @@ func runServer(cfg serverCfg) int {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return 1
 	}
-	// The member-key store (#53): opened when auth is on — an authed
-	// guildhall without its keys file is a boot failure, not an
-	// open door. The file lives beside the tokens file by the same
-	// rule: two credential kinds, two stores, no cross-use.
-	var keys *memberkey.File
-	if cfg.auth {
-		keys, err = memberkey.OpenFile(cfg.memberKeysPath)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
-			return 1
-		}
+	// The member-key store (#53) and the serving-token store (#133),
+	// both opened when auth is on — see openAuthStores.
+	keys, toks, code := openAuthStores(cfg)
+	if code != 0 {
+		return code
 	}
 	// The founder-curated files open before the hub and relay so
 	// both can hold them: the catalog (issue #42) loaded, signed,
@@ -467,7 +479,7 @@ func runServer(cfg serverCfg) int {
 	}
 	billing.Catalog = relayCatalogOf(cat)
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
-		Billing: billing, Identify: identifyOf(keys, led, log),
+		Billing: billing, Identify: identifyOf(keys, toks, led, log),
 		AssuranceFloor: cfg.assuranceFloor, Challenges: challengeVerdictsOf(sched)})
 	warnFreeGuildhall(cfg.auth, led)
 
@@ -736,35 +748,47 @@ func linkBaseURL(addr, base string, tlsOn bool) string {
 	return scheme + "://" + addr
 }
 
-// identifyOf builds the relay's Identify seam (#53): the member-key
-// store's word on the presented Bearer key, plus the ledger member
-// it names — a first request from a fresh key EnsureMembers the
-// account before any row or entry can carry the name. When the
+// identifyOf builds the relay's Identify seam (#53, #133): the
+// serving-token store's word on the presented Bearer token, plus the
+// ledger member it names — a first request from a fresh member
+// EnsureMembers the account before any row or entry can carry the
+// name. The prefix routes the credential: a serving token (st_) is
+// looked up and its label rides out beside the member; a member key
+// (mk_) and everything else refuse — the key is the account root,
+// and the OpenAI surface stopped taking it with #133. When the
 // ensure fails (a broken store), the member keeps full service and
 // nothing bills: the floor gate reads an absent balance, the row
 // and the entry die on the members foreign key, and the error logs
 // a request leaves behind are the loudness — the post never refuses
 // (#34's rule). The stricter road, a 503 on ensure failure, stays
 // out: it would let a ledger outage take the guild's whole surface
-// down. keys nil (the dev loop's -auth=false) returns nil:
-// relay.New's default answers ("dev", true), and the seam stays as
-// #17 and #33 built it.
+// down. keys or toks nil (the dev loop's -auth=false) returns nil:
+// relay.New's default answers ("dev", "", true), and the seam stays
+// as #17 and #33 built it.
 func identifyOf(
 	keys *memberkey.File,
+	toks *servingtoken.File,
 	led *ledger.Store,
 	log *slog.Logger,
-) func(*http.Request) (string, bool) {
-	if keys == nil {
+) func(*http.Request) (string, string, bool) {
+	if keys == nil || toks == nil {
 		return nil
 	}
-	return func(req *http.Request) (string, bool) {
+	return func(req *http.Request) (string, string, bool) {
 		tok, ok := memberkey.Bearer(req)
 		if !ok {
-			return "", false
+			return "", "", false
 		}
-		member, ok := keys.Lookup(tok)
+		// The prefix is the routing word: st_ is a serving token,
+		// anything else — a member key's mk_ above all — is not one,
+		// and every refusal is the same refusal (the relay's fixed
+		// 401; no oracle).
+		if !strings.HasPrefix(tok, servingtoken.Prefix) {
+			return "", "", false
+		}
+		member, label, ok := toks.Lookup(tok)
 		if !ok {
-			return "", false
+			return "", "", false
 		}
 		if led != nil {
 			// Loud, not fatal: the metering insert and the floor
@@ -780,7 +804,7 @@ func identifyOf(
 				)
 			}
 		}
-		return member, true
+		return member, label, true
 	}
 }
 
@@ -825,7 +849,8 @@ func serveHTTP(
 			scheme, ws = "https", " (wss)"
 		}
 		if keys != nil {
-			authMode = "member keys: " + cfg.memberKeysPath
+			authMode = "serving tokens: " + cfg.apiTokensPath +
+				", member keys: " + cfg.memberKeysPath
 		}
 		fmt.Fprintf(
 			os.Stderr,

@@ -207,6 +207,14 @@ var schemaV4SQL string
 //go:embed schema_v5.sql
 var schemaV5SQL string
 
+// schemaV6SQL is migration v6 (#133): the metered row's token
+// column — the serving token's label the row names. Frozen at
+// release like every migration text; schema.sql is the current
+// shape this composes into.
+//
+//go:embed schema_v6.sql
+var schemaV6SQL string
+
 // journalJobIndex is migration v2 (#34): one entry per job, when
 // the entry carries one — a double-post on a terminal path refuses
 // instead of double-billing. IF NOT EXISTS keeps a concurrent
@@ -230,12 +238,12 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 // transaction together with its version row. The catalog is
 // versioned; the ledger's store is too. Concurrency: the v1/v2
 // DDL is IF NOT EXISTS, so the loser of two processes racing a
-// fresh store's first open is benign; v3's and v4's ALTERs have no
-// such form, and their loser fails Open loudly (duplicate column) —
-// a boot failure to fix, never corruption.
+// fresh store's first open is benign; v3's, v4's, and v6's ALTERs
+// have no such form, and their loser fails Open loudly (duplicate
+// column) — a boot failure to fix, never corruption.
 var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
-	schemaV5SQL,
+	schemaV5SQL, schemaV6SQL,
 }
 
 func migrate(db *sql.DB) error {

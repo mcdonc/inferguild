@@ -759,7 +759,7 @@ works — including coding agents such as pi. The mapping is one-to-one:
 
 | guild concept                     | client concept                                       |
 | --------------------------------- | ---------------------------------------------------- |
-| the guild                         | a provider entry (base URL + member token)           |
+| the guild                         | a provider entry (base URL + serving token)          |
 | the Book of Rates                 | the model list — `GET /v1/models`                    |
 | model + quant + queue class       | the model ID (`qwen3-32b-q4`, `qwen3-14b-q4-spot`)   |
 | interactive vs. spot queues       | sibling entries; spot ranked below interactive       |

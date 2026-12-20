@@ -176,6 +176,31 @@ jobs:
       - name: Run the mock lane (dial → chat → meter, pinned)
         run: devenv shell -- mock-lane
 
+  # The token lane (#133): the serving-token cut's HTTP contract —
+  # /v1 answers a serving token, refuses the member key and every
+  # unkeyed request with the same 401, a revoke kills that token
+  # alone, and the member key keeps opening the account page. The
+  # path gate skips it for docs-only diffs.
+  token-lane:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+
+      - name: Install devenv
+        shell: bash
+        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
+
+      - name: Run the token lane (serving token in, member key out)
+        run: devenv shell -- token-lane
+
   # The release channel's end-to-end lane (issue #54): binaries
   # built, a release set staged and signed the way CI signs it, the
   # guildhall serving it, the installer running, and the installed

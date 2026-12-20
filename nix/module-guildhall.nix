@@ -16,17 +16,20 @@
 #     releaseDir = "/srv/inferguild-release";
 #   };
 #
-# Secret files (member keys, the catalog key) are paths the operator
-# provisions — owned by the service user, mode 0600. Files from a
-# secret manager (sops-nix, agenix) work for those: the server only
-# reads them. The challenge probe file (challenges.file, #90) is a
-# third one. The server reads it once at boot and holds it in
-# memory, never writing back. A secret manager can render it the
-# same way. The tokens store is different: link.granted mints into
-# it at runtime, so it is state, not a provisioned secret — it stays
-# inside the state dir. Member keys are minted with the packaged CLI:
+# Secret files (member keys, serving tokens, the catalog key) are
+# paths the operator provisions — owned by the service user, mode
+# 0600. Files from a secret manager (sops-nix, agenix) work for
+# those: the server only reads them. The challenge probe file
+# (challenges.file, #90) is a third one. The server reads it once at
+# boot and holds it in memory, never writing back. A secret manager
+# can render it the same way. The tokens store is different:
+# link.granted mints into it at runtime, so it is state, not a
+# provisioned secret — it stays inside the state dir. Member keys
+# and serving tokens are minted with the packaged CLI:
 #
 #   guildhall key issue --member alice --keys /var/lib/guildhall/member-keys.json
+#   guildhall token issue --member alice --label laptop-openai \
+#     --api-tokens /var/lib/guildhall/api-tokens.json
 #
 # The beadle module (#76) joins this one under the same flake; the
 # two are independent — enabling one never requires the other.
@@ -81,12 +84,14 @@ let
     [ stateName ]
     ++ lib.optional (!backupInsideState && cfg.backup.enable) backupName;
 
-  # The member-keys store the module seeds when it is the default
-  # one inside the state dir (the guildhall refuses to boot without
-  # it when auth is on). An operator-set path is the operator's
-  # file — the module never writes there.
+  # The member-keys and serving-token stores the module seeds when
+  # they are the default ones inside the state dir (the guildhall
+  # refuses to boot without either when auth is on). An operator-set
+  # path is the operator's file — the module never writes there.
   memberKeysDefault = toString (cfg.dataDir + "/member-keys.json");
   memberKeysSeeded = cfg.memberKeysFile == null || toString cfg.memberKeysFile == memberKeysDefault;
+  apiTokensDefault = toString (cfg.dataDir + "/api-tokens.json");
+  apiTokensSeeded = cfg.apiTokensFile == null || toString cfg.apiTokensFile == apiTokensDefault;
   tokensDefault = toString (cfg.dataDir + "/tokens.json");
   tokensSeeded = toString cfg.tokensFile == tokensDefault;
 
@@ -97,6 +102,8 @@ let
   # whole.
   memberKeysPath =
     if cfg.memberKeysFile != null then toString cfg.memberKeysFile else toString (cfg.dataDir + "/member-keys.json");
+  apiTokensPath =
+    if cfg.apiTokensFile != null then toString cfg.apiTokensFile else toString (cfg.dataDir + "/api-tokens.json");
 
   args = lib.concatStringsSep " \\\n    " (
     [
@@ -106,6 +113,9 @@ let
     ]
     ++ lib.optionals (cfg.memberKeysFile != null || cfg.auth) [
       "-member-keys ${escapeExecArg memberKeysPath}"
+    ]
+    ++ lib.optionals (cfg.apiTokensFile != null || cfg.auth) [
+      "-api-tokens ${escapeExecArg apiTokensPath}"
     ]
     ++ lib.optional (!cfg.auth) "-auth=false"
     ++ lib.optionals (cfg.tlsCertFile != null) [
@@ -201,10 +211,10 @@ in
       type = lib.types.bool;
       default = true;
       description = ''
-        Member-key auth on the OpenAI surface (#53). The dev loop's
-        `-auth=false` — a guildhall that answers unauthenticated
-        requests — has no place in a NixOS service; set this false
-        only for throwaway test instances.
+        Serving-token auth on the OpenAI surface (#133). The dev
+        loop's `-auth=false` — a guildhall that answers
+        unauthenticated requests — has no place in a NixOS service;
+        set this false only for throwaway test instances.
       '';
     };
 
@@ -228,11 +238,30 @@ in
       defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/member-keys.json";
       description = ''
         The member-keys store — key hashes only, never the keys.
-        The default store inside dataDir is seeded empty by the
-        module; mint keys into it with `guildhall key issue`. An
-        operator-set path must exist before boot. Set to `null`
-        together with `auth = false` for a guildhall with no member
-        keys at all.
+        The member key is the account root: it approves link codes
+        and reads the account page (browser sign-in arrives with
+        #129). It never
+        authenticates `/v1` (#133). The default store inside
+        dataDir is seeded empty by the module; mint keys into it
+        with `guildhall key issue`. An operator-set path must exist
+        before boot. Set to `null` together with `auth = false` for
+        a guildhall with no member keys at all.
+      '';
+    };
+
+    apiTokensFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = cfg.dataDir + "/api-tokens.json";
+      defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/api-tokens.json";
+      description = ''
+        The serving-tokens store (#133) — token hashes only, never
+        the tokens. One labeled token per app; the OpenAI surface
+        authenticates it and refuses the member key. The default
+        store inside dataDir is seeded empty by the module; mint
+        tokens into it with `guildhall token issue --member alice
+        --label laptop-openai`. An operator-set path must exist
+        before boot. Set to `null` together with `auth = false` for
+        a guildhall with no serving tokens.
       '';
     };
 
@@ -536,14 +565,16 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
 
-      # The two stores the guildhall expects but never creates: the
-      # empty member-keys store (auth is on by default and boot
+      # The three stores the guildhall expects but never creates:
+      # the empty member-keys store (auth is on by default and boot
       # refuses without it — mint the first key into it with
-      # `guildhall key issue`) and the empty tokens store (boot
-      # refuses without it too, and link.granted mints into it, so
-      # the service user owns both). Only the default stores inside
-      # the state dir are seeded; operator-set member-key paths are
-      # the operator's files. The state dir itself is systemd's:
+      # `guildhall key issue`), the empty serving-tokens store (boot
+      # refuses without it too — mint the first token into it with
+      # `guildhall token issue`, #133), and the empty tokens store
+      # (boot refuses without it too, and link.granted mints into
+      # it, so the service user owns all three). Only the default
+      # stores inside the state dir are seeded; operator-set
+      # member-key and api-tokens paths are the operator's files. The state dir itself is systemd's:
       # StateDirectory creates it owned by User=/Group= at mode 0750
       # before the mount namespace builds, so a fresh host boots
       # green (#124). The old shape — ReadWritePaths naming the dir,
@@ -574,6 +605,7 @@ in
               }
               ${lib.optionalString tokensSeeded "seed ${lib.escapeShellArg tokensDefault}"}
               ${lib.optionalString ((cfg.memberKeysFile != null || cfg.auth) && memberKeysSeeded) "seed ${lib.escapeShellArg memberKeysDefault}"}
+              ${lib.optionalString ((cfg.apiTokensFile != null || cfg.auth) && apiTokensSeeded) "seed ${lib.escapeShellArg apiTokensDefault}"}
             ''
           }"
         ];

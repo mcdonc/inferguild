@@ -333,13 +333,9 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	sharpened := r.cfg.Billing != nil &&
 		r.cfg.Billing.sharpened(j.model, j.meter)
 	m := ledger.Metered{
-		Job:       j.id,
-		Member:    j.member,
-		Node:      j.nodeID,
-		Model:     j.model,
-		Prompt:    j.meter.prompt,
-		Output:    j.meter.outputTokens(),
-		Sharpened: sharpened,
+		Job: j.id, Member: j.member, Node: j.nodeID, Model: j.model,
+		Prompt: j.meter.prompt, Output: j.meter.outputTokens(),
+		Sharpened: sharpened, Token: j.token,
 	}
 	if rep != nil {
 		p, o := int64(rep.PromptTokens), int64(rep.OutputTokens)

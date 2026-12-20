@@ -297,7 +297,7 @@ func (q *Queries) GetMember(ctx context.Context, name string) (Member, error) {
 }
 
 const getMetered = `-- name: GetMetered :one
-SELECT job, member, node, model, prompt, output, node_prompt, node_output, sharpened
+SELECT job, member, node, model, prompt, output, node_prompt, node_output, sharpened, token
 FROM metered_jobs WHERE job = ?
 `
 
@@ -311,6 +311,7 @@ type GetMeteredRow struct {
 	NodePrompt sql.NullInt64
 	NodeOutput sql.NullInt64
 	Sharpened  int64
+	Token      string
 }
 
 func (q *Queries) GetMetered(ctx context.Context, job string) (GetMeteredRow, error) {
@@ -326,6 +327,7 @@ func (q *Queries) GetMetered(ctx context.Context, job string) (GetMeteredRow, er
 		&i.NodePrompt,
 		&i.NodeOutput,
 		&i.Sharpened,
+		&i.Token,
 	)
 	return i, err
 }
@@ -407,8 +409,8 @@ func (q *Queries) InsertMemberEvent(ctx context.Context, arg InsertMemberEventPa
 }
 
 const insertMetered = `-- name: InsertMetered :exec
-INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created, sharpened)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created, sharpened, token)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertMeteredParams struct {
@@ -422,6 +424,7 @@ type InsertMeteredParams struct {
 	NodeOutput sql.NullInt64
 	Created    string
 	Sharpened  int64
+	Token      string
 }
 
 func (q *Queries) InsertMetered(ctx context.Context, arg InsertMeteredParams) error {
@@ -436,6 +439,7 @@ func (q *Queries) InsertMetered(ctx context.Context, arg InsertMeteredParams) er
 		arg.NodeOutput,
 		arg.Created,
 		arg.Sharpened,
+		arg.Token,
 	)
 	return err
 }

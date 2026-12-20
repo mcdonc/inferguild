@@ -34,11 +34,11 @@ SELECT debit, credit, groats, voided FROM journal ORDER BY entry;
 SELECT entry, debit, credit, groats, kind, job, node, model, voided FROM journal ORDER BY entry;
 
 -- name: InsertMetered :exec
-INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created, sharpened)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created, sharpened, token)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetMetered :one
-SELECT job, member, node, model, prompt, output, node_prompt, node_output, sharpened
+SELECT job, member, node, model, prompt, output, node_prompt, node_output, sharpened, token
 FROM metered_jobs WHERE job = ?;
 
 -- name: GetMember :one

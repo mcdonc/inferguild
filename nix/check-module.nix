@@ -60,6 +60,7 @@ let
           enable = true;
           auth = false;
           memberKeysFile = null;
+          apiTokensFile = null;
         };
       }
     ];
@@ -148,6 +149,7 @@ assert lib.hasInfix " -addr 0.0.0.0:443" exec;
 assert lib.hasInfix " -ledger /var/lib/guildhall/ledger.db" exec;
 assert lib.hasInfix " -tokens /var/lib/guildhall/tokens.json" exec;
 assert lib.hasInfix " -member-keys /var/lib/guildhall/member-keys.json" exec;
+assert lib.hasInfix " -api-tokens /var/lib/guildhall/api-tokens.json" exec;
 assert lib.hasInfix " -tls-cert /etc/guildhall/fullchain.pem" exec;
 assert lib.hasInfix " -tls-key /etc/guildhall/key.pem" exec;
 assert lib.hasInfix " -catalog /etc/guildhall/catalog.json" exec;
@@ -200,6 +202,7 @@ assert cfg.users.users.guildhall.uid or 0 == 982;
 # module's default matches the binary's.
 assert lib.hasInfix " -auth=false" execMin;
 assert !lib.hasInfix " -member-keys" execMin;
+assert !lib.hasInfix " -api-tokens" execMin;
 assert !lib.hasInfix " -tls-cert" execMin;
 assert !lib.hasInfix " -catalog" execMin;
 assert !lib.hasInfix " -release-dir" execMin;

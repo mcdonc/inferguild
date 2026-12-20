@@ -43,11 +43,26 @@ member.
 
 ## 3. If you just want to use AI
 
-Copy your personal key from your account page, paste it into any app
-that accepts a custom OpenAI-compatible provider, and you're off. It
-works exactly like the AI services you already know. Same apps, same
-screens. The difference is that the computers answering you belong to
-your friends.
+Your apps get their own credential: a **serving token**. The founder
+mints one per app (`guildhall token issue --member you --label
+"laptop-openai"`), you paste the token into the app that accepts a
+custom OpenAI-compatible provider, and you're off. It works exactly
+like the AI services you already know. Same apps, same screens. The
+difference is that the computers answering you belong to your
+friends.
+
+The token is the app's key, not yours. It can spend your tab, and
+that is all. It cannot sign in as you, approve a machine, change
+your account, or read your balance. If your laptop leaks the token
+(a dotfile landed in a repo, or you pasted it into a support
+question), the founder revokes that one token, mints a fresh one,
+and you reconfigure the one app. Nothing else moves: your account,
+your machines, and your other apps stand. Each app carries its own
+label, so the ledger shows which app spent what.
+
+Your member key is different, and it stays yours. It approves your
+machines, and it opens your account page. It never goes into an app
+config. Give an app a serving token, always.
 
 You run a tab, like at a bar: you start at zero, using the club takes
 you slightly negative, and there's a limit to how far negative you can
@@ -279,7 +294,7 @@ friends run on hardware they already own.
 | Step | The machinery (for builders) |
 | ---- | ---------------------------- |
 | invite + house rules | two signatures before a code exists — [PROTOCOL §10](PROTOCOL.md#10-invitations--the-attestation-lifecycle); private guild, real identity, AUP — [DESIGN: lawfulness](DESIGN.md#lawfulness) |
-| use-only membership | API key + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
+| use-only membership | a serving token per app + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
 | one path at install | attach your engine — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
 | the installer | verification before writes, the attach config, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |
 | "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |

@@ -7,7 +7,7 @@
 // click-flow died at the first click.
 //
 //   - GET /{$} is the front door: what the guild is, the house
-//     rules, the three pointers (key → /account, join → the beadle
+//     rules, the pointers (join → the beadle
 //     one-liner stamped with the hall's own origin, curious → the
 //     served model ids with the live pulse). Exact root only — wrong
 //     API paths keep their own answers, and the mux's 404 for
@@ -76,7 +76,8 @@ var (
 // actually mounted, so the pointers never name a route this
 // guildhall does not serve. The account page has no pointer: a
 // Bearer gate is a machine shape, so until sign-in gives a browser
-// a way in (#129), the front door keeps the key pointer to itself.
+// a way in (#129), the front door keeps the account pointer to
+// itself.
 type Surface struct {
 	Hub       *hub.Hub
 	Catalog   *catalog.Service

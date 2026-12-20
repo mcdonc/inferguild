@@ -22,6 +22,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/servingtoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -76,9 +77,14 @@ func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 	if err != nil {
 		t.Fatalf("create keys: %v", err)
 	}
+	toksPath := t.TempDir() + "/api-tokens.json"
+	toks, err := servingtoken.CreateFile(toksPath)
+	if err != nil {
+		t.Fatalf("create tokens: %v", err)
+	}
 	r := relay.New(relay.Config{
 		Hub:      h,
-		Identify: identifyOf(keys, nil, slog.Default()),
+		Identify: identifyOf(keys, toks, nil, slog.Default()),
 	})
 	base := "https://hall.example/guildhall"
 	f := &foyer.Surface{

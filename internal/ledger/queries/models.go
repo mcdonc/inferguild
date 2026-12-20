@@ -67,6 +67,7 @@ type MeteredJob struct {
 	NodeOutput sql.NullInt64
 	Created    string
 	Sharpened  int64
+	Token      string
 }
 
 type ModelProposal struct {

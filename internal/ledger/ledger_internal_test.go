@@ -248,6 +248,90 @@ func TestMigrationsRecordedOnce(t *testing.T) {
 	appliedOnce(s2, t)
 }
 
+// TestPreTokenRowsReadBackEmpty pins the v6 upgrade's read rule
+// (#133): a ledger whose metered rows predate the token column
+// opens, keeps its rows, and reads every one of them back with an
+// empty label — a pre-#133 row is a pre-token row, the migration
+// comment's claim.
+func TestPreTokenRowsReadBackEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v5era.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open v5-era db: %v", err)
+	}
+	// Every migration through v5: the frozen texts in order.
+	stmts := []string{schemaV1SQL, journalJobIndex, plausibilityColumns,
+		schemaV4SQL, schemaV5SQL}
+	for i, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("apply migration %d: %v", i+1, err)
+		}
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		version    INTEGER PRIMARY KEY,
+		applied_at TEXT NOT NULL
+	)`); err != nil {
+		t.Fatalf("create schema_migrations: %v", err)
+	}
+	for v := 1; v <= 5; v++ {
+		if _, err := db.Exec(
+			"INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+			v, formatTS(time.Now()),
+		); err != nil {
+			t.Fatalf("record v%d: %v", v, err)
+		}
+	}
+	// The v5-era row the upgrade must carry through: written raw, at
+	// the v5 shape, before v6 exists to name the column it adds.
+	if _, err := db.Exec(
+		`INSERT INTO members (name, created, elevated) VALUES ('alice', ?, '')`,
+		formatTS(time.Now()),
+	); err != nil {
+		t.Fatalf("seed member: %v", err)
+	}
+	if _, err := db.Exec(
+		`INSERT INTO metered_jobs (job, member, node, model, prompt, output,
+			node_prompt, node_output, created, sharpened)
+		 VALUES ('j_old', 'alice', 'n_a', 'm', 1, 2, NULL, NULL, ?, 0)`,
+		formatTS(time.Now()),
+	); err != nil {
+		t.Fatalf("seed v5-era row: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close v5-era db: %v", err)
+	}
+
+	s, err := Open(path) // v6 applies here
+	if err != nil {
+		t.Fatalf("open with v6 pending: %v", err)
+	}
+	defer s.Close()
+	row, err := s.Metered("j_old")
+	if err != nil || row == nil {
+		t.Fatalf("metered = %v, %v; want the seeded row", row, err)
+	}
+	if row.Member != "alice" || row.Prompt != 1 || row.Output != 2 {
+		t.Fatalf("seeded row came through changed: %+v", row)
+	}
+	if row.Token != "" {
+		t.Fatalf("pre-token row reads token %q, want empty", row.Token)
+	}
+	// And the store still writes at the v6 shape beside the old row.
+	if err := s.EnsureMember("bob"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	if err := s.InsertMetered(Metered{
+		Job: "j_new", Member: "bob", Node: "n_a", Model: "m",
+		Token: "laptop-openai",
+	}); err != nil {
+		t.Fatalf("insert metered: %v", err)
+	}
+	newRow, err := s.Metered("j_new")
+	if err != nil || newRow == nil || newRow.Token != "laptop-openai" {
+		t.Fatalf("post-migration row = %v, %v; want the label through", newRow, err)
+	}
+}
+
 // TestV1LedgerUpgradesToPerJobIndex pins the upgrade path #34's
 // guard depends on: a ledger last opened under v1 alone — the
 // journal before the per-job index — gains the index on its next

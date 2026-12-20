@@ -182,6 +182,43 @@ The NixOS module exposes the same three knobs:
 `services.guildhall.notifyEmail`, `notifyFrom`, and
 `smtpAddress`.
 
+## Serving tokens (#133)
+
+The OpenAI surface authenticates serving tokens, one per app. Start
+the guildhall with `-api-tokens /var/lib/inferguild/api-tokens.json`;
+the file must exist and parse at boot, like the keys file. Mint one
+token per app a member connects:
+
+```
+guildhall token issue --member alice --label "laptop-openai"
+```
+
+The token prints once. The file holds its hash, never the token, at
+mode 0600. The label is the app's name, and it is required: the
+ledger's metering row and the guildhall's dispatched-request log
+carry it, so a leak is attributable to the app that held the
+credential.
+
+Revoke one app without touching the rest:
+
+```
+guildhall token revoke st_…
+```
+
+The revocation takes effect at the app's next request. The member
+key, the account, and the member's other tokens are untouched. A
+leaked token costs one revoke, one re-issue, and one app
+reconfigured.
+
+The member key never authenticates `/v1`. It approves link codes
+(#120) and reads the account page; browser sign-in arrives with
+#129. A serving token can do one thing: spend the member's groats
+on completions.
+
+The NixOS module exposes the store as
+`services.guildhall.apiTokensFile`, seeded empty in the state dir
+like `memberKeysFile`.
+
 ## Ledger backups (issue #56)
 
 The ledger is money, so it survives disk death. Start the guildhall
