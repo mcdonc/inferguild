@@ -21,7 +21,8 @@
 // snapshot on connect, republished on change — with the relay's
 // prices and plausibility bands flowing from the manifest entries.
 // #45 opens the Book of Rates to clients: GET /v1/models lists the
-// catalog verbatim — boring ids, labels leaking live state (nodes
+// served set (#179) — the catalog entries live nodes are
+// advertising right now, with labels leaking live state (nodes
 // hot, queue depth), rank, and the price at groat face value in
 // x-guild fields. #53 closes the loop the other side: the OpenAI
 // surface authenticates Bearer member keys (a separate keys file,

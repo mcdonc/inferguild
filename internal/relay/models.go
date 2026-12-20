@@ -26,13 +26,24 @@ package relay
 //     clients ignore unknown fields (the OpenAI tolerance rule,
 //     both ways); guild tooling reads the rates directly.
 //
-// The list serves the catalog, not the registry: a model with
-// manifest entry lists even with zero hot nodes (the picker shows
-// what the guild offers; dispatching to it is the router's 404),
-// and a node advertising a model the catalog does not list never
-// appears (its digest names bytes the guild never signed — #44's
-// gate, applied to the display surface too). No catalog
-// configured: an empty list — an honest nothing.
+// The list serves the served set (#179): the intersection of the
+// Book of Rates with what connected nodes advertise right now —
+// OpenAI semantics, "what can I call right now". A catalog entry
+// with zero hot nodes is absent (routing would 404 it; advertising
+// an unroutable model as plain-available was the lie the 404
+// exposed), and a node advertising a model the catalog does not
+// list never appears (its digest names bytes the guild never
+// signed — #44's gate, applied to the display surface too). The
+// full catalog still reaches members without this endpoint — §4's
+// catalog.update carries the whole signed Book of Rates to every
+// connected daemon, which is the surface members read to decide
+// what to serve. This endpoint is the callable truth, not the
+// brochure. No catalog configured: an empty list — an honest
+// nothing.
+//
+// The shrink when a node disconnects is accepted behavior (#179):
+// clients treat an unlisted model as uncalled, which is what they
+// should have done anyway.
 
 import (
 	"encoding/json"
@@ -67,7 +78,10 @@ type modelObject struct {
 	OwnedBy string `json:"owned_by"`
 
 	Label string `json:"label"` // live state for clients that render it
-	Rank  int    `json:"rank"`  // stable order; spot sorts below interactive
+	// Rank keeps the entry's catalog curation index even when
+	// unserved siblings are omitted (#179), so ranks are stable
+	// across served-set churn; spot sorts below interactive.
+	Rank int `json:"rank"`
 
 	// The rate details, at groat face value — the manifest price's
 	// in and out halves, integer groats per 1,000 tokens.
@@ -113,7 +127,11 @@ func (r *Relay) ModelsHandler() http.Handler {
 }
 
 // serveModels renders the list: one read of the Book of Rates, one
-// live-count pass over the registry.
+// live-count pass over the registry, and the intersection — an
+// entry no hot node advertises is left out (#179). rank stays the
+// catalog curation index: omitting entries must not renumber the
+// survivors, or every connect and disconnect would churn the order
+// pickers sort by.
 func (r *Relay) serveModels(w http.ResponseWriter) {
 	var entries []protocol.ModelEntry
 	if b := r.cfg.Billing; b != nil && b.Catalog != nil {
@@ -123,6 +141,9 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 	data := make([]modelObject, 0, len(entries))
 	for i, e := range entries {
 		nodes, queue := r.hotNodes(e.ID)
+		if nodes == 0 {
+			continue // unserved: not callable right now (#179)
+		}
 		data = append(data, modelObject{
 			ID:      e.ID,
 			Object:  "model",
@@ -155,6 +176,11 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 // path the refusal is not logged — a picker poll would spam the
 // log for a state the operator already hears about at dispatch
 // time.
+//
+// Since #179 the same count is the served-set test: a model with
+// zero hot nodes is not listed at all. Hot is deliberately not
+// dispatchability — a fully booked guild lists its models (they
+// are being served, just busy) and queues at dispatch.
 func (r *Relay) hotNodes(model string) (nodes, queue int) {
 	for _, n := range r.hub.Nodes() {
 		if !n.Connected || n.State != protocol.NodeStateActive ||
