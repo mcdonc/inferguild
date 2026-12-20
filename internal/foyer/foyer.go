@@ -344,10 +344,11 @@ func (s *Surface) renderRules(b *strings.Builder) {
 func (s *Surface) renderPointers(b *strings.Builder) {
 	b.WriteString("<h2>what do I do</h2>\n<ul>\n")
 	if s.Keys {
+		acct := s.stampedOrigin() + "/account"
 		b.WriteString("<li>Have a key? Your key <em>is</em> your " +
 			"account — see your tab and your machines at <a href=\"" +
-			html.EscapeString(s.stampedOrigin()+"/account") +
-			"\">/account</a>.</li>\n")
+			html.EscapeString(acct) +
+			"\">" + html.EscapeString(acct) + "</a>.</li>\n")
 	} else {
 		b.WriteString("<li>Membership is by invite — ask the " +
 			"founder for a key.</li>\n")

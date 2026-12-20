@@ -327,6 +327,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"don't be a creep",
 		"nobody here gets paid",
 		`href="https://hall.example/account"`,
+		">https://hall.example/account</a>",
 		"curl -fsSL https://hall.example/beadle.sh",
 		"mock-8b-q4",
 		"<td>mock-8b-q4</td><td>0</td><td>0</td>",
