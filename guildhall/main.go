@@ -272,6 +272,9 @@ func main() {
 	// (addInviteFlags); main validates and hands them to the
 	// server unchanged.
 	inv := addInviteFlags()
+	// The founder-notice flags (#121): the inbox that turns the
+	// doorbell on, and its From override.
+	ntfy := addNotifyFlags()
 	flag.Parse()
 
 	if *showVersion {
@@ -292,6 +295,10 @@ func main() {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
+	if err := ntfy.validate(); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		os.Exit(2)
+	}
 	os.Exit(runServer(serverCfg{
 		addr: *addr, tokensPath: *tokensPath, ledgerPath: *ledgerPath,
 		catalogPath: *catalogPath, catalogKeyPath: *catalogKeyPath,
@@ -307,6 +314,7 @@ func main() {
 		challengesPath: *challengesPath, challengeInterval: *challengeInterval,
 		challengeRotate: *challengeRotate,
 		inv:             *inv,
+		notify:          *ntfy,
 	}))
 }
 
@@ -337,6 +345,7 @@ type serverCfg struct {
 	challengeInterval time.Duration
 	challengeRotate   time.Duration
 	inv               inviteCfg
+	notify            notifyCfg
 }
 
 // runServer boots and serves: the tokens store, the catalog, the
@@ -393,6 +402,9 @@ func runServer(cfg serverCfg) int {
 	// catalog file are both open — the intake stores the beadle's
 	// drafts, the operator routes bless or refuse them.
 	pq := proposalQueueOf(led, cfg.catalogPath, log)
+	// The doorbell (#121): built from the notify flags, nil when no
+	// inbox is configured — the queue then runs exactly as before.
+	fm := founderMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log)
 	hubCfg := hub.Config{
 		Store:       store,
 		LinkBaseURL: base,
@@ -400,7 +412,7 @@ func runServer(cfg serverCfg) int {
 		Catalog:     catalogOf(cat),
 		OnChallenge: challengeCallbackOf(sched),
 	}
-	wireProposalIntake(&hubCfg, pq, store, led, log)
+	wireProposalIntake(&hubCfg, pq, store, led, log, fm)
 	h := hub.New(hubCfg)
 	sched.Attach(h)
 
@@ -796,7 +808,7 @@ func serveHTTP(
 			os.Stderr,
 			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
 				"/v1/models (%s) (tokens: %s, auth: %s); link approvals at POST "+
-				"%s/link/<code>/approve%s%s%s%s%s\n",
+				"%s/link/<code>/approve%s%s%s%s%s%s\n",
 			version,
 			ln.Addr(),
 			ws,
@@ -810,6 +822,7 @@ func serveHTTP(
 			foyerNote(prefix, keys != nil, rel != nil,
 				cfg.ledgerPath != ""),
 			proposalNote(proposals),
+			notifyNote(cfg.notify, cfg.inv.smtpAddr),
 		)
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)

@@ -1,0 +1,204 @@
+// The founder's doorbell (#121): one email per queued catalog
+// proposal, so a waiting draft is heard and not just stored. The
+// queue stays authoritative — the mail is advisory, best-effort,
+// and its failure is a log line, never an error path: a missed
+// doorbell costs a delayed blessing, not a lost one. The transport
+// is the hall's mail (internal/mail, #117's invites ride it too);
+// the three flags below are shared hall config, not this feature's
+// alone (#122, #126, #127 follow).
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/mail"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// defaultRelay is the loopback relay founder mail sends through
+// when -smtp-addr names none: the hall's host runs a local MTA in
+// the deployed shape, so the hop is loopback to the guild's own
+// mailer (deploy/README carries the story).
+const defaultRelay = "127.0.0.1:25"
+
+// notifyCfg is the founder-notice flags (#121). An empty inbox is
+// the off shape: the feature sends nothing and logs nothing at
+// boot beyond the usual line.
+type notifyCfg struct {
+	email string // the founder's inbox; empty = the doorbell is off
+	from  string // the From: header; empty = the inbox itself
+}
+
+// validate refuses a From without an inbox — a header bound to no
+// recipient is a typo, not a configuration, and the same rule the
+// invite flags apply in the other direction.
+func (c *notifyCfg) validate() error {
+	if c.from != "" && c.email == "" {
+		return errors.New(
+			"-notify-from is set but -notify-email is empty — founder " +
+				"mail names no recipient; set -notify-email or drop " +
+				"-notify-from",
+		)
+	}
+	return nil
+}
+
+// senderOf builds the doorbell's transport, nil when the inbox is
+// unset. The relay is the hall's -smtp-addr when it names one, the
+// loopback default when it does not; the From is the override flag
+// when set, the inbox itself when not.
+func (c *notifyCfg) senderOf(smtpAddr string) mail.Sender {
+	if c.email == "" {
+		return nil
+	}
+	relay := smtpAddr
+	if relay == "" {
+		relay = defaultRelay
+	}
+	from := c.from
+	if from == "" {
+		from = c.email
+	}
+	return &mail.SMTP{Addr: relay, From: from}
+}
+
+// addNotifyFlags declares #121's flags on the process flag set and
+// returns the resolved values. The relay and its sender live with
+// the invite flags (-smtp-addr, -smtp-from); the inbox here is
+// what turns the doorbell on.
+func addNotifyFlags() *notifyCfg {
+	c := &notifyCfg{}
+	flag.StringVar(
+		&c.email, "notify-email", "",
+		"the founder's inbox (#121): every queued catalog proposal "+
+			"emails it one notice (empty: the doorbell is off — the "+
+			"queue, the CLI, and the ledger stay the source of truth)",
+	)
+	flag.StringVar(
+		&c.from, "notify-from", "",
+		"the address the founder mail is sent from (default: the "+
+			"-notify-email address itself)",
+	)
+	return c
+}
+
+// founderMail is the doorbell's wired shape: the transport, the
+// recipient, the guild's name for the subject, and the log. Built
+// once at boot; nil (no inbox configured) sends nothing.
+type founderMail struct {
+	sender mail.Sender
+	to     string
+	guild  string
+	log    *slog.Logger
+}
+
+// founderMailOf builds the doorbell from the notify flags and the
+// hall's relay, nil when the inbox is unset — the off shape that
+// logs nothing at boot beyond the usual line.
+func founderMailOf(
+	c notifyCfg,
+	smtpAddr, guild string,
+	log *slog.Logger,
+) *founderMail {
+	s := c.senderOf(smtpAddr)
+	if s == nil {
+		return nil
+	}
+	return &founderMail{sender: s, to: c.email, guild: guild, log: log}
+}
+
+// proposed emails one queued draft. The send rides its own
+// goroutine: the intake's goroutine must not wait out a slow
+// relay, and one mail per proposal needs no ordering. A failure is
+// one warning line — the draft is already queued, durable, and
+// approvable without the mail.
+func (m *founderMail) proposed(
+	member, node string,
+	p *protocol.ModelPropose,
+) {
+	if m == nil {
+		return
+	}
+	subject, body := blessingMail(m.guild, member, node, p)
+	go func() {
+		if err := m.sender.Send(m.to, subject, body); err != nil {
+			m.log.Warn(
+				"founder notice failed — the proposal stays queued, "+
+					"intact, and approvable; the queue is the source of "+
+					"truth",
+				"to", m.to, "member", member, "model", p.Model,
+				"err", err,
+			)
+			return
+		}
+		m.log.Info(
+			"founder notice mailed",
+			"to", m.to, "member", member, "model", p.Model,
+		)
+	}()
+}
+
+// blessingMail renders one doorbell: who proposed what, the
+// claimed serving facts, the measured set with its digests, and
+// the one-line approve. Plain text, one mail per draft — no HTML,
+// no digesting, no debounce (proposals are rare).
+func blessingMail(
+	guild, member, node string,
+	p *protocol.ModelPropose,
+) (string, string) {
+	subject := guild + ": catalog blessing pending — " +
+		member + " / " + p.Model
+	var b strings.Builder
+	fmt.Fprintf(&b,
+		"A catalog proposal waits for your blessing.\n\n")
+	fmt.Fprintf(&b, "  member     %s\n", member)
+	fmt.Fprintf(&b, "  node       %s\n", node)
+	fmt.Fprintf(&b, "  model      %s\n", p.Model)
+	fmt.Fprintf(&b, "  container  %s\n", p.Container)
+	fmt.Fprintf(&b, "  quant      %s\n", p.Quant)
+	fmt.Fprintf(&b, "  context    %d\n", p.Context)
+	fmt.Fprintf(&b, "  engine     %s\n", p.Engine)
+	for i := range p.Files {
+		f := &p.Files[i]
+		if i == 0 {
+			fmt.Fprintf(&b, "\n  files      %s\n", f.Name)
+		} else {
+			fmt.Fprintf(&b, "             %s\n", f.Name)
+		}
+		fmt.Fprintf(&b, "             sha256 %s\n", f.SHA256)
+		fmt.Fprintf(&b, "             bytes  %d\n", f.Bytes)
+	}
+	if digest, ok := catalog.FilesDigest(p.Files); ok {
+		fmt.Fprintf(&b, "\n  set digest %s\n", digest)
+	}
+	fmt.Fprintf(&b, "\nBless it:\n"+
+		"  guildhall catalog approve %s %s\n"+
+		"Refuse it (the reason is required):\n"+
+		"  guildhall catalog deny %s %s --reason \"...\"\n\n"+
+		"The queue is authoritative: 'guildhall catalog proposals' "+
+		"lists every open draft. This mail is a doorbell, not a "+
+		"workflow — a missed mail delays a blessing, it never loses "+
+		"one.\n",
+		member, p.Model, member, p.Model)
+	return subject, b.String()
+}
+
+// notifyNote is the boot line's founder-mail segment (#121): the
+// inbox and the relay actually in force. The off shape adds
+// nothing — a disabled doorbell claims no line.
+func notifyNote(c notifyCfg, smtpAddr string) string {
+	if c.email == "" {
+		return ""
+	}
+	relay := smtpAddr
+	if relay == "" {
+		relay = defaultRelay
+	}
+	return "; founder mail: blessing notices to " + c.email +
+		" via " + relay
+}

@@ -120,6 +120,11 @@ let
     ]
     ++ lib.optional (cfg.releaseDir != null) "-release-dir ${escapeExecArg (toString cfg.releaseDir)}"
     ++ lib.optional (cfg.linkBase != null) "-link-base ${escapeExecArg cfg.linkBase}"
+    ++ lib.optional (cfg.smtpAddress != null) "-smtp-addr ${escapeExecArg cfg.smtpAddress}"
+    ++ lib.optionals (cfg.notifyEmail != null) [
+      "-notify-email ${escapeExecArg cfg.notifyEmail}"
+    ]
+    ++ lib.optional (cfg.notifyFrom != null) "-notify-from ${escapeExecArg cfg.notifyFrom}"
     ++ lib.optionals cfg.backup.enable [
       "-backup-dir ${escapeExecArg backupDir}"
       "-backup-interval ${escapeExecArg cfg.backup.interval}"
@@ -289,6 +294,38 @@ in
       '';
     };
 
+    smtpAddress = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        host:port of the SMTP relay the hall's mail sends through
+        (#117, #121). Default null: the flag is not passed, invite
+        mail stays off (the mint waits for hand-delivery), and
+        founder notices fall back to the loopback relay
+        127.0.0.1:25 — the hall's host runs a local MTA in the
+        deployed shape.
+      '';
+    };
+
+    notifyEmail = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        The founder's inbox (#121): every queued catalog proposal
+        emails it one notice. Default null: the doorbell is off —
+        nothing sends and nothing logs at boot.
+      '';
+    };
+
+    notifyFrom = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        The From: address the founder mail carries. Default null:
+        mail sends From the founder's inbox itself.
+      '';
+    };
+
     rate = lib.mkOption {
       type = lib.types.int;
       default = 1;
@@ -411,6 +448,10 @@ in
       {
         assertion = cfg.challenges.enable -> cfg.challenges.file != null;
         message = "services.guildhall: challenges.enable requires challenges.file — the founder-curated probe pool the signed sets are built from.";
+      }
+      {
+        assertion = cfg.notifyFrom != null -> cfg.notifyEmail != null;
+        message = "services.guildhall: notifyFrom requires notifyEmail — founder mail names no recipient without an inbox; set notifyEmail or drop notifyFrom.";
       }
       {
         assertion = lib.hasPrefix (toString cfg.dataDir + "/") (toString cfg.tokensFile) && !lib.hasInfix "/.." (toString cfg.tokensFile);
