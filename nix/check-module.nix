@@ -110,8 +110,17 @@ let
       (a: !a.assertion && lib.hasPrefix "services.guildhall:" a.message)
       (evalWith extra).config.assertions;
   # A backup dir outside dataDir joins StateDirectory under its own
-  # name (it must live under /var/lib; asserted above).
-  backupSvc = (evalWith { services.guildhall.backup.dir = "/var/lib/guildhall-backups"; }).config.systemd.services.guildhall;
+  # name (it must live under /var/lib; asserted above). Each bad
+  # shape below is pinned by two assertions (count + message), so
+  # its eval is hoisted and shared.
+  backupEval = evalWith { services.guildhall.backup.dir = "/var/lib/guildhall-backups"; };
+  backupSvc = backupEval.config.systemd.services.guildhall;
+  backupUnitText = backupEval.config.systemd.units."guildhall.service".text;
+  backupUnitLines = lib.filter (l: l != "") (lib.splitString "\n" backupUnitText);
+  badSpace = badAssertionsOf { services.guildhall.dataDir = "/var/lib/my guildhall"; };
+  badOutsideDataDir = badAssertionsOf { services.guildhall.dataDir = "/srv/guildhall"; };
+  badBareTree = badAssertionsOf { services.guildhall.dataDir = "/var/lib"; };
+  badSrvBackup = badAssertionsOf { services.guildhall.backup.dir = "/srv/inferguild-backups"; };
   # The rendered unit file — the text systemd actually reads, not
   # just the serviceConfig attrs (the preStart prefix and the
   # ExecStart line continuation render here, and only here).
@@ -195,27 +204,39 @@ assert lib.hasInfix " -backup-dir /var/lib/guildhall/backups" execMin;
 assert lib.length badAssertions == 1;
 assert lib.hasInfix "challenges.enable requires catalogKeyFile" (lib.head badAssertions).message;
 
-# The stateDir guard fires on every name systemd cannot take, and on
+# The dataDir guard fires on every name systemd cannot take, and on
 # nothing else — exactly one failing module assertion per bad shape:
 # a space (two directories), '.' (unnormalizable, dropped), and an
 # empty segment ('/var/lib//x' reads as absolute '/x', dropped).
-assert lib.length (badAssertionsOf { services.guildhall.dataDir = "/var/lib/my guildhall"; }) == 1;
-assert lib.hasInfix "no empty" (lib.head (badAssertionsOf { services.guildhall.dataDir = "/var/lib/my guildhall"; })).message;
+assert lib.length badSpace == 1;
+assert lib.hasInfix "no empty" (lib.head badSpace).message;
 assert lib.length (badAssertionsOf { services.guildhall.dataDir = "/var/lib/."; }) == 1;
 assert lib.length (badAssertionsOf { services.guildhall.dataDir = "/var/lib//x"; }) == 1;
+# The location arm: a dataDir outside /var/lib, and the bare
+# /var/lib tree itself (which leaves no name), each fail exactly the
+# location assertion — the charset guard stays silent.
+assert lib.length badOutsideDataDir == 1;
+assert lib.hasInfix "must live under /var/lib" (lib.head badOutsideDataDir).message;
+assert lib.length badBareTree == 1;
+assert lib.hasInfix "must live under /var/lib" (lib.head badBareTree).message;
 # A legal name stays legal — one segment, charset-safe.
 assert lib.length (badAssertionsOf { services.guildhall.dataDir = "/var/lib/a/b"; }) == 0;
 
 # The backup dir: an override outside dataDir but under /var/lib
-# becomes a second StateDirectory name; one outside /var/lib fails
-# the eval with the location assertion.
+# becomes a second StateDirectory name, space-joined in the rendered
+# unit; one outside /var/lib fails the eval with the location
+# assertion.
 assert backupSvc.serviceConfig.StateDirectory == [
   "guildhall"
   "guildhall-backups"
 ];
+# NixOS renders a list attr as repeated lines; systemd accumulates
+# repeated StateDirectory entries, so both names reach the unit.
+assert lib.elem "StateDirectory=guildhall" backupUnitLines;
+assert lib.elem "StateDirectory=guildhall-backups" backupUnitLines;
 assert lib.length (badAssertionsOf { services.guildhall.backup.dir = "/var/lib/guildhall-backups"; }) == 0;
-assert lib.length (badAssertionsOf { services.guildhall.backup.dir = "/srv/inferguild-backups"; }) == 1;
-assert lib.hasInfix "inside dataDir or under /var/lib" (lib.head (badAssertionsOf { services.guildhall.backup.dir = "/srv/inferguild-backups"; })).message;
+assert lib.length badSrvBackup == 1;
+assert lib.hasInfix "inside dataDir or under /var/lib" (lib.head badSrvBackup).message;
 
 # The rendered unit file: the store seeding runs as root (exactly one
 # "+" prefix — NixOS's preStart attr renders WITHOUT one, so the
@@ -237,10 +258,14 @@ assert lib.hasInfix " -addr 0.0.0.0:443 \\" firstArg;
 
 runCommand "guildhall-module-eval"
 {
-  # The rendered unit text, exposed for debugging: `nix eval
+  # The rendered unit texts, exposed for debugging: `nix eval
   # .#checks.<system>.guildhall-module.passthru.unitText` shows the
-  # exact file systemd reads.
-  passthru.unitText = unitText;
+  # exact file systemd reads (backupUnitText: the same for the
+  # outside-backup-dir shape, whose StateDirectory carries two
+  # names, rendered as repeated lines).
+  passthru = {
+    inherit unitText backupUnitText;
+  };
   meta.description = "eval-level assertions for the guildhall NixOS module";
 }
   # Eval got this far: every assertion above held. The stamp.

@@ -342,9 +342,9 @@ in
         description = ''
           The snapshot directory. The guildhall snapshots itself — no
           separate timer, one less moving part. The default lives in
-          dataDir, where the server creates it; an override outside
-          dataDir is created by the unit (StateDirectory) and must
-          live under /var/lib.
+          dataDir, where the server creates it (mode 0700); an
+          override outside dataDir is created by the unit
+          (StateDirectory, mode 0750) and must live under /var/lib.
         '';
       };
 
@@ -423,7 +423,7 @@ in
         message = ''services.guildhall: dataDir must live under /var/lib — the unit creates it with systemd's StateDirectory, and that option only reaches inside /var/lib (#124).'';
       }
       {
-        assertion = lib.all
+        assertion = lib.hasPrefix "/var/lib/" (toString cfg.dataDir) && stateName != "" -> lib.all
           (s: s != "" && s != "." && s != ".." && builtins.match "[a-zA-Z0-9._-]+" s != null)
           (lib.splitString "/" stateName);
         message = ''services.guildhall: the dataDir's path under /var/lib may use only letters, digits, '.', '-' and '_' in each '/'-separated segment, with no empty, '.', or '..' segments — systemd parses StateDirectory as a whitespace-separated list (a space silently becomes two directories) and silently drops names it cannot normalize.'';
