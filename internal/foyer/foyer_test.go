@@ -308,7 +308,6 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		Catalog:   cat,
 		Origin:    "https://hall.example",
 		Name:      "Long<hall>&Co",
-		Keys:      true,
 		Installer: true,
 	}
 	mux := http.NewServeMux()
@@ -326,8 +325,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"be fair",
 		"don't be a creep",
 		"nobody here gets paid",
-		`href="https://hall.example/account"`,
-		">https://hall.example/account</a>",
+		"Membership is by invite",
 		"curl -fsSL https://hall.example/beadle.sh",
 		"mock-8b-q4",
 		"<td>mock-8b-q4</td><td>0</td><td>0</td>",
@@ -469,7 +467,7 @@ func TestFrontDoorPulseCountsHotNodes(t *testing.T) {
 			return &foyer.Surface{
 				Hub: h, Catalog: cat, Name: "hall",
 				Origin:    "https://hall.example",
-				Installer: true, Keys: true,
+				Installer: true,
 			}
 		},
 	)

@@ -52,15 +52,16 @@ import (
 // leaves the pulse table out; Origin is the link base the hall
 // advertises (the one-liner stamps it only when it passes
 // release.SafeOrigin, the guard InstallerHandler applies to the
-// script itself); Keys and Installer say whether the account page
-// and the release channel are actually mounted, so the pointers
-// never name a route this guildhall does not serve.
+// script itself); Installer says whether the release channel is
+// actually mounted, so the pointers never name a route this
+// guildhall does not serve. The account page has no pointer: a
+// Bearer gate is a machine shape, so until sign-in gives a browser
+// a way in (#129), the front door keeps the key pointer to itself.
 type Surface struct {
 	Hub       *hub.Hub
 	Catalog   *catalog.Service
 	Origin    string
 	Name      string
-	Keys      bool
 	Installer bool
 }
 
@@ -339,20 +340,15 @@ func (s *Surface) renderRules(b *strings.Builder) {
 	b.WriteString("</ol>\n")
 }
 
-// renderPointers writes the three "what do I do" pointers: the key
-// page, the join one-liner, and the curious-where-this-goes text.
+// renderPointers writes the "what do I do" pointers: the join
+// line, the install one-liner, and the /v1 pointer. The account
+// page is not among them: until sign-in (#129) gives a browser a
+// way past the Bearer gate, the pointer would promise a visit the
+// page cannot honor.
 func (s *Surface) renderPointers(b *strings.Builder) {
 	b.WriteString("<h2>what do I do</h2>\n<ul>\n")
-	if s.Keys {
-		acct := s.stampedOrigin() + "/account"
-		b.WriteString("<li>Have a key? Your key <em>is</em> your " +
-			"account — see your tab and your machines at <a href=\"" +
-			html.EscapeString(acct) +
-			"\">" + html.EscapeString(acct) + "</a>.</li>\n")
-	} else {
-		b.WriteString("<li>Membership is by invite — ask the " +
-			"founder for a key.</li>\n")
-	}
+	b.WriteString("<li>Membership is by invite — ask the " +
+		"founder for a key.</li>\n")
 	if s.Installer {
 		b.WriteString("<li>Have a machine with a graphics card? " +
 			"Run this on it:\n<pre>curl -fsSL " +

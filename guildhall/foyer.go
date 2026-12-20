@@ -15,21 +15,18 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
-	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/release"
 )
 
 // foyerSurfaceOf builds the public front's dependencies (#115)
 // from the boot state: the hub (links and the live pulse), the
 // catalog (the served ids), the link base (the stamped origin),
-// and two booleans saying which member routes this guildhall
-// actually mounts — the front door must not point at a page that
-// answers 404.
+// and the boolean saying whether the release channel is mounted —
+// the front door must not point at a page that answers 404.
 func foyerSurfaceOf(
 	h *hub.Hub,
 	cat *catalog.Service,
 	base, name string,
-	keys *memberkey.File,
 	rel *release.Channel,
 ) *foyer.Surface {
 	return &foyer.Surface{
@@ -37,7 +34,6 @@ func foyerSurfaceOf(
 		Catalog:   cat,
 		Origin:    base,
 		Name:      name,
-		Keys:      keys != nil,
 		Installer: rel != nil,
 	}
 }
