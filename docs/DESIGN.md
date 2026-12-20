@@ -300,10 +300,10 @@ holds them. What the signature buys is verification **in place**:
 ### Guild distribution
 
 The guildhall serves the guild binary itself: it is already the trust
-anchor, already has TLS, and already holds the guild key that signs
-catalog manifests — the same key signs release checksums. (GitHub
-Releases becomes a mirror if the software goes public; it is never a
-member dependency.) Attach-only (#110): the release unit is a
+anchor and already has TLS. The served set carries checksums, and the
+hall's own boot check proves them coherent (#168). (GitHub Releases
+becomes a mirror if the software goes public; it is never a member
+dependency.) Attach-only (#110): the release unit is a
 **guild bundle per platform** — linux/amd64, linux/arm64,
 darwin/arm64 — and nothing else. There is no darwin/amd64. Intel
 Macs get no serving mode. The engine matrix agrees: the flake builds
