@@ -10,6 +10,7 @@
 package foyer
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -28,19 +29,23 @@ var (
 )
 
 // InviteView is the attestation the confirm page renders: the two
-// signatures, the reason, the attested mailbox, the expiry.
+// signatures, the reason, the attested mailbox, the expiry. The
+// JSON tags are the machine shape `guild join` reads (#157).
 type InviteView struct {
-	Invitee  string
-	Email    string
-	Sponsor  string
-	Cosigner string
-	Reason   string
-	Expires  string // the human-readable date the code dies
+	Invitee  string `json:"invitee"`
+	Email    string `json:"email"`
+	Sponsor  string `json:"sponsor"`
+	Cosigner string `json:"cosigner,omitempty"`
+	Reason   string `json:"reason"`
+	Expires  string `json:"expires"` // the human-readable date the code dies
 }
 
 // InvitePageHandler serves GET /invite/{code}. Lookup nil means the
 // route was never mounted (no ledger) — the guildhall mounts it
-// only when it can resolve codes.
+// only when it can resolve codes. A browser (Accept prefers
+// text/html) gets the confirm page; every other client — `guild
+// join` above all (#157) — gets the attestation as JSON, the same
+// facts the page renders: who vouched, for whom, until when.
 func (s *Surface) InvitePageHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !onlyGet(w, req) {
@@ -48,32 +53,55 @@ func (s *Surface) InvitePageHandler() http.Handler {
 		}
 		code := req.PathValue("code")
 		if !inviteCodeShape(code) {
-			s.serveRefusal(w, req, http.StatusNotFound, inviteUnknownText)
+			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 			return
 		}
 		if s.InviteLookup == nil {
-			s.serveRefusal(w, req, http.StatusNotFound, inviteUnknownText)
+			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 			return
 		}
 		switch v, err := s.InviteLookup(code); {
 		case err == nil:
-			invitePage.Execute(w, http.StatusOK, inviteData{
-				Base:     s.Prefix,
-				Name:     s.Name,
-				Sponsor:  v.Sponsor,
-				Cosigner: v.Cosigner,
-				Solo:     v.Cosigner == "" || v.Cosigner == v.Sponsor,
-				Reason:   v.Reason,
-				Email:    v.Email,
-				Expires:  v.Expires,
-				Code:     code,
-			})
+			if wantsHTML(req) {
+				invitePage.Execute(w, http.StatusOK, inviteData{
+					Base:     s.Prefix,
+					Name:     s.Name,
+					Sponsor:  v.Sponsor,
+					Cosigner: v.Cosigner,
+					Solo:     v.Cosigner == "" || v.Cosigner == v.Sponsor,
+					Reason:   v.Reason,
+					Email:    v.Email,
+					Expires:  v.Expires,
+					Code:     code,
+				})
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			enc := json.NewEncoder(w)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(v)
 		case errors.Is(err, ErrInviteExpired):
-			s.serveRefusal(w, req, http.StatusGone, inviteExpiredText)
+			s.serveInviteRefusal(w, req, http.StatusGone, inviteExpiredText)
 		default:
-			s.serveRefusal(w, req, http.StatusNotFound, inviteUnknownText)
+			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 		}
 	})
+}
+
+// serveInviteRefusal writes the invite refusal at the given status:
+// the page for a browser, the plain sentence for every other client
+// — the machine client reads the text, not a page about it.
+func (s *Surface) serveInviteRefusal(
+	w http.ResponseWriter,
+	req *http.Request,
+	status int,
+	why string,
+) {
+	if !wantsHTML(req) {
+		http.Error(w, why, status)
+		return
+	}
+	s.serveRefusal(w, req, status, why)
 }
 
 // inviteCodeShape gates the path bytes before the lookup sees them:

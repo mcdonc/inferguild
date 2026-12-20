@@ -1,5 +1,5 @@
 // Package hub is the guildhall's node session layer (issue #8): the
-// /node WebSocket endpoint beadle dials, hello/welcome session setup
+// /node WebSocket endpoint daemon dials, hello/welcome session setup
 // with the N−1 version rule and phase-0 token auth, the in-memory node
 // registry, and liveness tracking via native WebSocket pings.
 //
@@ -23,7 +23,7 @@ package hub
 //
 // The package lives at the repository root's internal/ tree (moved
 // from guildhall/internal/hub by issue #12): Go's internal rule would
-// otherwise forbid the beadle's acceptance tests from importing it,
+// otherwise forbid the daemon's acceptance tests from importing it,
 // and the phase-0 contract they pin — a real hub and a real dialer
 // in one process — is exactly the two-sides-of-one-wire guarantee
 // the protocol exists to make. Runtime imports stay a guildhall

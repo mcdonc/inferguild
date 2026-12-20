@@ -34,20 +34,32 @@ day. Everyone who invites came in through one of these doors.
 
 ## 2. You sign up and read the rules
 
-The link takes you to the club's web page. The page shows the
-mailbox your sponsor attested, the one this mail arrived at. You
-type only a display name. You read the one-page house rules (the
-short version: "be fair, don't be a creep, nobody here gets paid,
-contribute hardware, not accounts") and agree. That's it. You're a
-member.
+One command does it. On any machine with the guild's binary:
+
+```
+guild join <your-invite-code>
+```
+
+The attestation prints first: who invited you, who vouched, and
+why. The one-page house rules follow (the short version: "be fair,
+don't be a creep, nobody here gets paid, contribute hardware, not
+accounts"). You confirm a display name — the one your sponsor
+attested — and the command prints your **member key**. It shows
+once, and the guild cannot re-issue it, so store it in a password
+manager, not a config file. That's it. You're a member.
 
 ## 3. If you just want to use AI
 
-Your apps get their own credential: a **serving token**. The founder
-mints one per app (`guildhall token issue --member you --label
-"laptop-openai"`), you paste the token into the app that accepts a
-custom OpenAI-compatible provider, and you're off. It works exactly
-like the AI services you already know. Same apps, same screens. The
+Your apps get their own credential: a **serving token**. You mint
+one per app, with your member key:
+
+```
+guild token issue --label laptop-openai
+```
+
+Paste the token into the app that accepts a custom
+OpenAI-compatible provider, and you're off. It works exactly like
+the AI services you already know. Same apps, same screens. The
 difference is that the computers answering you belong to your
 friends.
 
@@ -55,10 +67,10 @@ The token is the app's key, not yours. It can spend your tab, and
 that is all. It cannot sign in as you, approve a machine, change
 your account, or read your balance. If your laptop leaks the token
 (a dotfile landed in a repo, or you pasted it into a support
-question), the founder revokes that one token, mints a fresh one,
-and you reconfigure the one app. Nothing else moves: your account,
-your machines, and your other apps stand. Each app carries its own
-label, so the ledger shows which app spent what.
+question), revoke that one token yourself (`guild token revoke`),
+mint a fresh one, and reconfigure the one app. Nothing else moves:
+your account, your machines, and your other apps stand. Each app
+carries its own label, so the ledger shows which app spent what.
 
 Your member key is different, and it stays yours. It approves your
 machines, and it opens your account page. It never goes into an app
@@ -82,43 +94,45 @@ refusal message states the worst case.
 
 ## 4. If you have a computer with a graphics card, you can also help
 
-One install, your engine, the club's beadle. Attach-only (#110): the
-club ships the beadle, you bring the engine.
-
-Helping means running one small background program on that machine:
-the **beadle**. The beadle answers club requests through an engine,
-and there are two ways to get one. Pick the path that matches what
-your machine already has.
+One install, your engine, the club's daemon. Attach-only (#110): the
+club ships the `guild` command, you bring the engine. Helping means
+running one small background program on that machine — the
+**daemon**. That is the machine's role, not a second command:
+`guild serve` is how the daemon runs, and the same `guild` binary
+carries the member verbs you already used to join.
 
 ### You already run an AI server — attach it
 
 Attach-only (#110): this is the one path. There is no bundle to
-install instead — the club ships the beadle, you bring the engine.
+install instead — the club ships the guild command, you bring the
+engine.
 
 Maybe you serve your own models with vLLM, Radiance, Ollama, or
-llama-server. Keep it exactly as it is, and point the club's beadle
+llama-server. Keep it exactly as it is, and point the club's daemon
 at it:
 
 ```
-curl -fsSL https://guildhall.example/beadle.sh | sh -s -- \
+curl -fsSL https://guildhall.example/guild.sh | sh -s -- \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768
 ```
 
-One requirement sits here. The beadle speaks plain HTTP to your engine and
+One requirement sits here. The daemon speaks plain HTTP to your engine and
 sends no credentials. An engine that demands an API key cannot join yet
 (#153). If yours is key-protected, exempt loopback (`127.0.0.1`) at your
-front proxy, or point the beadle at a listener that needs no key. A
+front proxy, or point the daemon at a listener that needs no key. A
 key-protected engine refuses the installer's health check, and nothing
 attaches.
 
 The one-liner runs on Linux and on Apple Silicon Macs. An Intel Mac
-gets no beadle: the club's engines build for Apple Silicon only.
+gets no serving mode: the club's engines build for Apple Silicon
+only. (The member verbs — join, tokens, the tab — run anywhere Go
+builds.)
 
-- Your engine stays yours. The beadle never starts, stops, restarts,
+- Your engine stays yours. The daemon never starts, stops, restarts,
   or updates it. It probes health, runs one speed test through the
-  engine, meters the club's jobs, and honors `beadle pause`.
+  engine, meters the club's jobs, and honors `guild pause`.
 - Your engine keeps its own formats. A vLLM server keeps serving
   safetensors, AWQ, and GPTQ. Nothing is converted to the club's GGUF.
 - Repeat `--model` once per model your server should offer the club,
@@ -131,7 +145,7 @@ gets no beadle: the club's engines build for Apple Silicon only.
   a later hand edit gives each model its own `url` in the config.
   Radiance keeps a fleet of models behind one port: one URL, several
   `--model` flags. A model the fleet has not loaded yet can still be
-  offered. The beadle's own speed test is what loads it first, and
+  offered. The daemon's own speed test is what loads it first, and
   the load never falls on a guild job.
 - Label the engine so the club knows what it is talking to:
   `--engine-identity "vllm 0.8"`. The name's first word is what the
@@ -140,20 +154,20 @@ gets no beadle: the club's engines build for Apple Silicon only.
   catalog already carries. A new model needs four facts one way or
   another: the container your engine loads, the folder that holds
   it, the quant you are serving, and the context window. The
-  beadle's setup verbs collect them — see the agent recipe below.
-  The beadle measures the weights where they lie, drafts the catalog
+  daemon's setup verbs collect them — see the agent recipe below.
+  The daemon measures the weights where they lie, drafts the catalog
   entry itself, and sends it to the club. Nobody asks you for a
   file hash in chat; nobody types your model's numbers by hand.
 - Your model goes live when the founder blesses it. The draft sits
   in the founder's queue with every technical field pre-filled.
   The tier and the price are derived too, from the weights your
-  beadle measured and the window it will serve. The founder
+  daemon measured and the window it will serve. The founder
   approves, and your model arrives with the next catalog update.
   No restart, no round trip. If the founder declines, the reason
   is recorded and you see it: until a model is blessed, it is not
-  in the offer, and `beadle status` shows exactly that.
+  in the offer, and `guild status` shows exactly that.
 - Your weights never leave your hands. Nothing is uploaded — the
-  beadle checks the files in place, byte by byte, against the
+  daemon checks the files in place, byte by byte, against the
   entry the founder signed. The same pass compares your claimed
   serving facts against the entry's (#147): a config whose quant
   or context window contradicts the signed entry refuses the
@@ -162,7 +176,7 @@ gets no beadle: the club's engines build for Apple Silicon only.
   step between your draft and your model serving. Two ways a
   blessed model's standing rises further:
     - The blessing itself carries the byte guarantee. The entry is
-      signed against the exact hashes the beadle measured on your
+      signed against the exact hashes the daemon measured on your
       disk, and the same check runs again before your model
       serves. A file that does not match refuses the model.
     - Keep answering the club's test questions. From time to time
@@ -170,16 +184,18 @@ gets no beadle: the club's engines build for Apple Silicon only.
       answer against the real model's reference answers. A model
       that answers like itself carries the club's behavioral
       guarantee.
-- The installer prints a link. You click it, you're already signed in
-  from step 2, you press "yes, that's my machine." Now the club knows
-  that computer is yours.
+- The installer prints a link. Open it from any machine that holds
+  your member key: `guild link list` shows every machine asking,
+  `guild link approve <code>` says yes, `guild link deny` says no.
+  The link's web page works too. Now the club knows that computer
+  is yours.
 
 ### The agent recipe — or, do it by hand
 
 The invite mail carries a paste-ready block for your coding agent:
 accept the invitation, then follow the recipe end to end. The
-recipe lives at one canonical place, `https://<your guildhall>/beadle-recipe`,
-versioned with the beadle it installs — the mail carries the
+recipe lives at one canonical place, `https://<your guildhall>/guild-recipe`,
+versioned with the guild it installs — the mail carries the
 pointer, never the recipe, so the steps age with the software.
 
 The recipe in short: fetch the binary, probe, locate, check,
@@ -189,23 +205,23 @@ later. The install and the verbs that write the state dir
 run under sudo.
 
 1. **Fetch the binary** — no install yet. The setup verbs live in
-   the beadle binary, and the installer demands the facts they
+   the guild binary, and the installer demands the facts they
    discover, so run the verbs from a temp copy first:
 
        goos=$(uname -s | tr '[:upper:]' '[:lower:]')
        case $(uname -m) in \
          x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
        mkdir -p /tmp/inferguild-setup
-       curl -fsSL https://<your guildhall>/release/beadle-$goos-$goarch.tar.gz \
+       curl -fsSL https://<your guildhall>/release/guild-$goos-$goarch.tar.gz \
          | tar -xz -C /tmp/inferguild-setup
 
    An Intel Mac stops here: the club serves Apple Silicon and Linux
    amd64/arm64 only. Nothing was installed.
 2. **Probe** asks the engine what it serves:
-   `/tmp/inferguild-setup/beadle setup probe --engine-url …`. The
+   `/tmp/inferguild-setup/guild setup probe --engine-url …`. The
    ids arrive with best-effort weights-path hints.
 3. **Locate** finds the weights on this machine:
-   `/tmp/inferguild-setup/beadle setup locate --id <id>`. It scans
+   `/tmp/inferguild-setup/guild setup locate --id <id>`. It scans
    the usual roots — the Hugging Face cache, LM Studio, `~/models`,
    `/opt/models`, `/var/lib/models`. Nothing there? The engine's
    own launcher says where it loaded from; pass that path with
@@ -215,27 +231,27 @@ run under sudo.
    another host cannot attach to this machine; move the weights
    local, or serve that model from the host that holds them.
 4. **Check** reads one directory and names the set:
-   `/tmp/inferguild-setup/beadle setup check --container
+   `/tmp/inferguild-setup/guild setup check --container
    <gguf|rad|safetensors|exl2|exl3|nvfp4> --path <dir>`. The file
    names and their byte total come back, or a structured error.
 5. **Install** with the four facts — every model needs them all:
-   `curl -fsSL https://<your guildhall>/beadle.sh | sh -s --
+   `curl -fsSL https://<your guildhall>/guild.sh | sh -s --
    --engine-url http://127.0.0.1:8000 --model <id> --container <c>
    --path <dir> --quant <q> --context <n>`. Idempotent; a re-run
    is safe, and an existing config's models are kept. The install's
    last stdout line is one JSON result; its `awaiting_member` field
    carries the approval link — that one is yours to click. The
    link is best effort; when the field is null, read the service
-   log (journalctl -u inferguild-beadle on Linux, the state dir's
-   beadle.log on a Mac): the link prints there within seconds of
-   the daemon starting.
+   log (journalctl -u guild on Linux, the state dir's guild.log on
+   a Mac): the link prints there within seconds of the daemon
+   starting.
 6. **Write** merges the four facts into the config through the
    same validators the daemon boots with (the verbs now live in
    `/usr/local/bin`):
-   `inferguild-beadle setup write --id <id> --container <c> --path
+   `guild setup write --id <id> --container <c> --path
    <dir> --quant <q> --context <n>`. Exit 0 means the daemon will
    boot this; a new model reaches it at the next restart
-   (systemctl restart inferguild-beadle on Linux). A model the
+   (systemctl restart guild on Linux). A model the
    catalog does not carry yet is drafted and sent to the founder
    automatically — quant and context are what the draft carries,
    so name both.
@@ -247,7 +263,7 @@ machine shows its own link, and clicking it adds that computer to
 the same account. All your machines earn into the one tab, and each
 one is paused, updated, or uninstalled on its own.
 
-Changed engines later? Point the beadle at the new one: re-run the
+Changed engines later? Point the daemon at the new one: re-run the
 installer with the new `--engine-url`, and the club follows your
 engine. The old URL's models leave the offer; the new engine's
 arrive.
@@ -258,27 +274,27 @@ The program sits quietly in the background. When your computer is
 idle, it answers other members' requests, and your tab earns credit
 back. The credit pays for your own usage later. When you start a
 game or real work, it steps aside: your engine keeps its memory,
-and the beadle stops sending it club work. You can always tell it
-to knock it off: `beadle pause`.
+and the daemon stops sending it club work. You can always tell it
+to knock it off: `guild pause`.
 
 Your own use of your own machine never touches the club: the engine
-serves you at localhost, and the beadle adds club load only when
+serves you at localhost, and the daemon adds club load only when
 you're idle. One limit: the automatic step-aside listens through the
 engine's own slot reporting, and some engines (vLLM) don't offer it.
-On those machines the manual `beadle pause` is the off switch.
+On those machines the manual `guild pause` is the off switch.
 
 ## 6. Checking in
 
-One command shows it all: `guild status`, or your account page. You
-see your balance, your limit, and what each of your machines has been
-up to. If you ever run your tab down to the limit, the choices are
+One command shows it all: `guild status` for the machine you stand
+on, `guild tab` for the whole record — balance, limit, entries,
+proposals — or the account page in a browser. If you ever run your tab down to the limit, the choices are
 simple: wait, help more, or (in some guilds) chip in a few dollars a
 month like club dues.
 
 ## 7. Leaving
 
 One command uninstalls everything the club put on your machine. No
-residue. On the attach path that means the beadle and its account
+residue. On the attach path that means the daemon and its account
 link go. Your engine was never the club's, and it keeps running
 untouched.
 
@@ -297,14 +313,14 @@ friends run on hardware they already own.
 | invite + house rules | two signatures before a code exists — [PROTOCOL §10](PROTOCOL.md#10-invitations--the-attestation-lifecycle); private guild, real identity, AUP — [DESIGN: lawfulness](DESIGN.md#lawfulness) |
 | use-only membership | a serving token per app + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
 | one path at install | attach your engine — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
-| the installer | verification before writes, the attach config, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |
+| the installer | verification before writes, the attach config, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#guild-distribution) |
 | "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |
-| your model goes live | the proposal queue: the beadle drafts, the founder blesses — [PROTOCOL §11](PROTOCOL.md#11-model-proposals--beadle--guildhall) |
+| your model goes live | the proposal queue: the daemon drafts, the founder blesses — [PROTOCOL §11](PROTOCOL.md#11-model-proposals--daemon--guildhall) |
 | adding another computer | one node per box, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
-| a model the guild vouches for | the assurance ladder: in-place container hashing (#89), the words the config claims checked against the entry (#147) — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--beadle) |
+| a model the guild vouches for | the assurance ladder: in-place container hashing (#89), the words the config claims checked against the entry (#147) — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--daemon) |
 | named weights on an attached model | in-place hashing against the catalog's artifact set — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs) |
-| the club's test questions | signed, rotating challenges and spot checks — [PROTOCOL §9](PROTOCOL.md#9-challenges--guildhall--beadle) |
-| "offered only where your word is enough" | the assurance ladder and the dispatch floor — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--beadle--guildhall) |
-| steps aside on its own | local-first pause — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--beadle--guildhall) |
+| the club's test questions | signed, rotating challenges and spot checks — [PROTOCOL §9](PROTOCOL.md#9-challenges--guildhall--daemon) |
+| "offered only where your word is enough" | the assurance ladder and the dispatch floor — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--daemon--guildhall) |
+| steps aside on its own | local-first pause — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--daemon--guildhall) |
 | the tab and its limit | spend-into-debt, floors, delivery-based credit — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
-| `guild status` | the beadle CLI's status surface — [DESIGN: client integration](DESIGN.md#client-integration--a-guild-is-a-provider) |
+| `guild status` / `guild tab` | the guild command's surfaces — [DESIGN: client integration](DESIGN.md#client-integration--a-guild-is-a-provider) |

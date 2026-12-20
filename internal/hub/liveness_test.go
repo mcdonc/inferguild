@@ -23,7 +23,7 @@ func livenessTestConfig(cfg *hub.Config) {
 // TestLivenessMissedPingsMarkOffline pins §1.4: a node that stops
 // answering pings is marked offline and disconnected after 3 misses.
 // The dead node is a dial whose client never reads — no read path, no
-// pong, the shape of a frozen or network-parted beadle.
+// pong, the shape of a frozen or network-parted daemon.
 func TestLivenessMissedPingsMarkOffline(t *testing.T) {
 	h, srv := startTestHub(t, livenessTestConfig)
 

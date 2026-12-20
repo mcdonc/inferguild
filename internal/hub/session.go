@@ -14,7 +14,7 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// session is one beadle dial: the WebSocket connection plus its
+// session is one daemon dial: the WebSocket connection plus its
 // node_id once hello is accepted — or its pending link while the §2
 // device flow runs (link is nil except while linking). run owns the
 // goroutine lifecycle — the read loop in the session goroutine, the
@@ -104,7 +104,7 @@ func (s *session) handshake() error {
 	return s.helloHandshake(msg.(*protocol.Hello))
 }
 
-// linkHandshake is the §2 opener: a beadle with no token asks to
+// linkHandshake is the §2 opener: a node with no token asks to
 // link. The hub mints a code and answers link.pending; the session
 // then polls (link.poll, dispatched from handle) until a member
 // approves or the code expires and re-mints. This session never
@@ -367,11 +367,11 @@ func (s *session) handle(msg protocol.Message) {
 
 // duplicateModelSlots refuses an advertisement naming one model
 // twice (#92): the relay routes to the first free slot and bills
-// the rung it judged there, while the beadle serves on whatever
+// the rung it judged there, while the guild serves on whatever
 // slot frees — a declared slot beside a hash-verified twin would
 // make the billed rung ambiguous, and the money path does not run
 // on an ad shape nobody validates. One slot per model is the
-// honest shape: the beadle resolves a model to one engine
+// honest shape: the daemon resolves a model to one engine
 // endpoint.
 func duplicateModelSlots(c *protocol.Capacity) error {
 	seen := make(map[string]bool, len(c.Models))
@@ -395,10 +395,10 @@ func duplicateModelSlots(c *protocol.Capacity) error {
 // the cross-checks that need the whole frame in scope. An unknown
 // word refuses per slot; challenge-verified refuses whole — the
 // rung is the guildhall's mint, earned through §9's verdicts (#90's
-// scheduler), never a beadle's claim (a self-claimed rung that
+// scheduler), never a node's claim (a self-claimed rung that
 // skips the digest gate is the exact fraud the ladder exists to
 // close); and every engine MUST state its rung explicitly — the
-// absent field reads hash-verified for the pre-field beadles, so
+// absent field reads hash-verified for the pre-field serving nodes, so
 // silence would claim the byte guarantee by omission (the same
 // shape as gpu.memory_model's MUST on unified nodes). Attach-only
 // (#110): there is no guild-built special case left — every frame
@@ -420,7 +420,7 @@ func (s *session) capacityRungsValid(m *protocol.Capacity) bool {
 			s.sendError(
 				protocol.CodeBadMessage,
 				"capacity models[].assurance challenge-verified is the guildhall's "+
-					"verdict to mint (§9) — a beadle never sends it",
+					"verdict to mint (§9) — a node never sends it",
 			)
 			return false
 		}
@@ -428,7 +428,7 @@ func (s *session) capacityRungsValid(m *protocol.Capacity) bool {
 			s.sendError(
 				protocol.CodeBadMessage,
 				"capacity models[].assurance is required — absent reads "+
-					"hash-verified, and only a beadle's own container hash backs that "+
+					"hash-verified, and only a node's own container hash backs that "+
 					"claim",
 			)
 			return false
@@ -454,7 +454,7 @@ func validState(s string) bool {
 }
 
 // validMemoryModel reports whether m is one of §3's gpu.memory_model
-// values, with the wire's absent (a beadle that predates the field,
+// values, with the wire's absent (a node that predates the field,
 // per the N−1 rule) accepted as discrete. Same value policy as
 // validState: a value the doc never defined is not something later
 // subissues should find stored in the registry. A future protocol
@@ -467,7 +467,7 @@ func validMemoryModel(m string) bool {
 }
 
 // validEngineMode reports whether m is one of §3's engine.mode
-// values, with the wire's absent (a beadle that predates the field,
+// values, with the wire's absent (a node that predates the field,
 // per the N−1 rule) accepted as attached — attach-only (#110), the
 // only mode there is. Same value policy as validState: a value the
 // doc never defined is not something later subissues should find
@@ -480,7 +480,7 @@ func validEngineMode(m string) bool {
 }
 
 // validAssurance reports whether a is one of §3's models[].assurance
-// rungs (#84), with the wire's absent (a beadle that predates the
+// rungs (#84), with the wire's absent (a node that predates the
 // field, per the N−1 rule) accepted as hash-verified. Same value
 // policy as validEngineMode: a value the doc never defined is not
 // something later subissues should find stored in the registry — and
@@ -496,7 +496,7 @@ func validAssurance(a string) bool {
 // MaxMisses consecutive pings without a pong mark the node offline.
 // Ping waits for a pong the read loop delivers (coder/websocket
 // processes control frames during Read), so a node that is reading —
-// every live beadle is — answers. Timing comes from Config so tests
+// every live daemon is — answers. Timing comes from Config so tests
 // run in milliseconds.
 func (s *session) pingLoop() {
 	ticker := time.NewTicker(s.hub.cfg.PingInterval)
@@ -564,7 +564,7 @@ func (s *session) sendLinkPending(code, url string) error {
 // grantLink completes an approved link (§2): mint the node identity,
 // persist it and its member binding, hand it over, close. The
 // granted token exists on the wire and in the store — never in a
-// log. Closing ends the linking session; the beadle reconnects and
+// log. Closing ends the linking session; the daemon reconnects and
 // authenticates with hello, which is the flow's "from then on".
 func (s *session) grantLink(member string) {
 	nodeID, token, err := newNodeCredentials()
@@ -602,7 +602,7 @@ func (s *session) grantLink(member string) {
 	if err != nil {
 		// The peer is gone with its secret still in the store — an
 		// orphaned credential nobody will hello with. Revoke it and
-		// let the beadle's retry relink.
+		// let the daemon's retry relink.
 		if rerr := s.hub.cfg.Store.Revoke(nodeID); rerr != nil {
 			s.hub.log.Error("link grant send failed; orphaned credential",
 				"node_id", nodeID, "revoke_err", rerr)
@@ -610,7 +610,7 @@ func (s *session) grantLink(member string) {
 		return
 	}
 	// StatusNormalClosure: the linking session succeeded and is
-	// complete; a policy-violation close would tell the beadle it
+	// complete; a policy-violation close would tell the daemon it
 	// failed.
 	if cerr := s.conn.Close(websocket.StatusNormalClosure, "linked"); cerr != nil {
 		s.hub.log.Debug(
@@ -624,7 +624,7 @@ func (s *session) grantLink(member string) {
 }
 
 // failLink reports a grant-time failure (mint or store error) to
-// the linking peer and closes: the beadle's retry re-enters the
+// the linking peer and closes: the daemon's retry re-enters the
 // flow with a fresh code.
 func (s *session) failLink(err error) {
 	s.hub.log.Error("link grant failed", "remote", s.remote, "err", err)

@@ -185,7 +185,7 @@ func (s *Service) Entries() []protocol.ModelEntry {
 // that set's digest — the same bytes the guild signed, in the
 // container the member's engine holds. False when the catalog has
 // no entry for the model, or no set in it has files (an entry the
-// beadle could never have hashed): a digest naming bytes the guild
+// daemon could never have hashed): a digest naming bytes the guild
 // never signed is exactly the claim this gate refuses to route.
 func (s *Service) Advertised(model, digest string) bool {
 	s.mu.RLock()
@@ -345,13 +345,13 @@ func (s *Service) Band(model string) (Band, bool) {
 	return Band{}, false
 }
 
-// ManifestDigest is the digest a verified beadle advertises for a
+// ManifestDigest is the digest a verified daemon advertises for a
 // model (§3's models[].digest): sha256 over the manifest's canonical
 // domain — one line per file, name, hash, and size joined with NUL
 // and terminated with newline, in manifest order — prefixed
 // "sha256:". The URL is deliberately absent: the artifact's
 // identity is its bytes, not its transport. ok is false for an
-// entry with no files — there is no artifact to name. The beadle
+// entry with no files — there is no artifact to name. The daemon
 // computes the same digest over the same files at verify time, so
 // the guildhall's recomputation here is the check: a digest that
 // does not match names bytes the guild never signed. An attached

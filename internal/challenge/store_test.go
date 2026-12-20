@@ -114,7 +114,7 @@ func TestOpenSignsTheLiveSet(t *testing.T) {
 	if set.Model != "m-q4" || set.Signature == "" || len(set.Probes) != 2 {
 		t.Fatalf("live set is %+v", set)
 	}
-	// What the store holds is what a beadle would verify: the
+	// What the store holds is what a node would verify: the
 	// signature covers the set's canonical form under the guild key.
 	if err := catalog.VerifyChallenge(&set, pub); err != nil {
 		t.Fatalf("the live set does not verify: %v", err)

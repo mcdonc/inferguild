@@ -5,6 +5,8 @@ package foyer_test
 // side of the resolution is pinned in the guildhall's tests.
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -171,5 +173,86 @@ func TestHouseRulesCarryTheDuty(t *testing.T) {
 	if !strings.Contains(page, "an invitation is two members' word") ||
 		!strings.Contains(page, "answer for who you bring") {
 		t.Errorf("house rules lack the duty sentence:\n%s", page)
+	}
+}
+
+// TestInviteJSONAnswer pins the machine shape (#157): `guild join`
+// asks for the attestation without an HTML Accept and gets the same
+// facts as JSON.
+func TestInviteJSONAnswer(t *testing.T) {
+	live := func(code string) (foyer.InviteView, error) {
+		if code != "inv_GOODCODE23" {
+			return foyer.InviteView{}, foyer.ErrInviteUnknown
+		}
+		return foyer.InviteView{
+			Invitee: "cy", Email: "cy@example.com",
+			Sponsor: "ada", Cosigner: "brin",
+			Reason:  "climbing partner",
+			Expires: "4 July 2025",
+		}, nil
+	}
+	srv := startInvitePage(t, live)
+	url := srv.URL + "/invite/inv_GOODCODE23"
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatalf("GET invite: %v", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET invite: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET invite: %d, want 200", resp.StatusCode)
+	}
+	ct := resp.Header.Get("Content-Type")
+	if !strings.Contains(ct, "application/json") {
+		t.Fatalf("content type %q, want JSON", ct)
+	}
+	var v foyer.InviteView
+	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if v.Invitee != "cy" || v.Sponsor != "ada" || v.Cosigner != "brin" {
+		t.Errorf("attestation mismatch: %+v", v)
+	}
+}
+
+// TestInviteJSONRefusals pins the machine client's refusals
+// (#157): `guild join` reads plain sentences at the same statuses
+// the page answers — expired is 410, unknown or spent is 404.
+func TestInviteJSONRefusals(t *testing.T) {
+	lookup := func(code string) (foyer.InviteView, error) {
+		switch code {
+		case "inv_EXPIRED234":
+			return foyer.InviteView{}, foyer.ErrInviteExpired
+		case "inv_GOODCODE23":
+			return foyer.InviteView{Invitee: "cy"}, nil
+		}
+		return foyer.InviteView{}, foyer.ErrInviteUnknown
+	}
+	srv := startInvitePage(t, lookup)
+	jsonGet := func(path string) (int, string) {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Accept", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	sc, body := jsonGet("/invite/inv_EXPIRED234")
+	if sc != http.StatusGone || !strings.Contains(body, "expired") {
+		t.Errorf("expired: %d %q", sc, body)
+	}
+	sc, body = jsonGet("/invite/inv_UNKNOWN123")
+	if sc != http.StatusNotFound || body == "" {
+		t.Errorf("unknown: %d %q", sc, body)
 	}
 }

@@ -7,7 +7,7 @@ import (
 
 // CatalogUpdate is the guildhall's full Book-of-Rates snapshot, sent
 // on connect and on every change (§4 — catalogs are small). The
-// beadle MUST verify the signature and every file hash before loading
+// daemon MUST verify the signature and every file hash before loading
 // (verification itself is a later subissue; here signature is an
 // opaque string, e.g. "ed25519:...").
 type CatalogUpdate struct {
@@ -45,7 +45,7 @@ const (
 
 // The marker-quant formats' quant config: the file whose bytes say
 // how the shards decode (#143). It is part of the set — measured
-// first by the beadle's lane, required by both validators.
+// first by the daemon's lane, required by both validators.
 const (
 	MarkerEXL3  = "quantization_config.json"
 	MarkerNVFP4 = "hf_quant_config.json"
@@ -60,7 +60,7 @@ var quantMarkers = map[string]string{
 
 // ValidateMarkerSet checks a marker-quant set's shape (#143): the
 // format's quant config is part of the set, and the set carries at
-// least one safetensors shard. The beadle's measuring lane produces
+// least one safetensors shard. The daemon's measuring lane produces
 // exactly this shape; both validators hold the line, so a
 // hand-edited entry cannot sign a quant set that never measured the
 // quant scheme, nor one that names a config and no weights.
@@ -209,9 +209,9 @@ type ChallengeReference struct {
 // — one container file for gguf and rad, the index plus its shards
 // for safetensors. The set is the hash rung's contract for an
 // attached engine: a member declares which container their engine
-// loads and where it lies on disk, and the beadle hashes the set in
+// loads and where it lies on disk, and the daemon hashes the set in
 // place against these lines. Set files carry no URL obligation —
-// the beadle never fetches an attached set (the engine already
+// the daemon never fetches an attached set (the engine already
 // holds the weights, and fetched bytes would vouch for weights the
 // engine never loaded); the canonical source is the member's
 // declaration, not the guild's transport.

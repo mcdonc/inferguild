@@ -33,9 +33,9 @@ const (
 )
 
 // Node states (PROTOCOL.md §3, capacity.state). Local-first is a
-// protocol-level guarantee: the beadle MUST enter paused whenever the
+// protocol-level guarantee: the daemon MUST enter paused whenever the
 // member's own load needs the GPU. Unhealthy is health's guarantee:
-// a beadle whose engine is broken MUST NOT advertise active — the
+// a node whose engine is broken MUST NOT advertise active — the
 // guildhall must not route to it, and the connection stays up, which
 // is how the guildhall tells a broken engine from a dead process.
 const (
@@ -57,7 +57,7 @@ const (
 )
 
 // Engine mode (§3 capacity.engine.mode). Attach-only (#110): every
-// beadle meters an engine the member runs — its identity is
+// daemon meters an engine the member runs — its identity is
 // reported, not installed. The value stays on the wire so a frame
 // always names what it advertises.
 const (
@@ -66,7 +66,7 @@ const (
 
 // Assurance levels (§3 models[].assurance) — #79's trust ladder, one
 // rung per advertised model. HashVerified is the byte guarantee: the
-// beadle hashed the weights against the catalog manifest (#43).
+// daemon hashed the weights against the catalog manifest (#43).
 // ChallengeVerified is the engine-agnostic guarantee: the engine
 // currently passes the guild's signed behavioral challenge. The
 // challenge infrastructure is a later subissue and nothing mints
@@ -117,11 +117,11 @@ const (
 )
 
 // Challenge set caps (§9). They bound one set's worst-case result
-// frame under MaxFrameBytes — the hub's read limit — so the beadle
+// frame under MaxFrameBytes — the hub's read limit — so the daemon
 // can always answer within one frame, and they bound one set's
 // engine load: a challenge set is a handful of fixed prompts, not a
 // workload. A dispatch past a cap is a bad set: the guildhall never
-// signs one, and the beadle refuses one.
+// signs one, and the daemon refuses one.
 const (
 	MaxChallengeProbes      = 8
 	MaxChallengeTokens      = 64
@@ -133,7 +133,7 @@ const (
 // implementation default, not a wire law PROTOCOL.md states: the
 // hub's ReadLimit is per-instance config, and a hub configured
 // lower fails the connection on frames this size. The job events'
-// decode cap, the dialer's advertisement budget, and the beadle's
+// decode cap, the dialer's advertisement budget, and the daemon's
 // inbound read limit (a §9 dispatch's prompts are only frame-
 // bounded) carry the same number, so the four cannot drift apart.
 const MaxFrameBytes = 1 << 20
@@ -151,7 +151,7 @@ const (
 	CodeInternal           = "internal"
 )
 
-// Hello is the first frame a linked beadle sends on connect
+// Hello is the first frame a linked daemon sends on connect
 // (PROTOCOL.md §1). A first-time node without a token uses the linking
 // flow (§2) instead of sending Hello with one. daemon.engine is the
 // llama.cpp build string; the guildhall routes against its build
@@ -163,9 +163,9 @@ type Hello struct {
 	Daemon DaemonReport `json:"daemon"`
 }
 
-// DaemonReport is the software inventory a beadle reports in hello.
+// DaemonReport is the software inventory a node reports in hello.
 type DaemonReport struct {
-	Name    string `json:"name"`    // "beadle"
+	Name    string `json:"name"`    // "guild"
 	Version string `json:"version"` // daemon version, stamped at build
 	Engine  string `json:"engine"`  // e.g. "llama.cpp b1234"
 	OS      string `json:"os"`      // e.g. "linux", "darwin"
@@ -223,7 +223,7 @@ type LinkRequest struct {
 }
 
 // LinkPending is the guildhall's reply to link.request (§2): the code
-// and URL the beadle displays for a signed-in member to approve.
+// and URL the daemon displays for a signed-in member to approve.
 type LinkPending struct {
 	Envelope
 	Code string `json:"code"`
@@ -246,7 +246,7 @@ type LinkGranted struct {
 	Token  string `json:"token"`
 }
 
-// Capacity is the beadle's advertisement, sent every heartbeat_s and
+// Capacity is the daemon's advertisement, sent every heartbeat_s and
 // immediately on change (§3). Routing decisions are made from this
 // message alone.
 type Capacity struct {
@@ -269,7 +269,7 @@ type Capacity struct {
 // mode reports the member's engine — the family is the declared
 // config label, the version the engine's own answer to /version
 // where it offers one, the config's word where it does not. A frame
-// without the engine object (a beadle that predates the field, per
+// without the engine object (a node that predates the field, per
 // the N−1 rule) decodes to the zero EngineReport, whose
 // EffectiveMode still reads attached: attach-only (#110), there is
 // no other kind.
@@ -281,7 +281,7 @@ type EngineReport struct {
 }
 
 // EffectiveMode returns the mode a consumer should assume: the
-// wire's absent (the zero value after decode — a beadle that
+// wire's absent (the zero value after decode — a node that
 // predates the field, per the N−1 rule) reads attached, the only
 // mode there is. Compare against this, never against
 // Mode == EngineModeAttached, which misclassifies absent frames —
@@ -309,7 +309,7 @@ type GPUReport struct {
 }
 
 // EffectiveMemoryModel returns the memory model a consumer should
-// assume: the wire's absent (the zero value after decode — a beadle
+// assume: the wire's absent (the zero value after decode — a node
 // that predates the field, per the N−1 rule) reads as discrete.
 // Compare against this, never against MemoryModel ==
 // MemoryModelDiscrete, which misclassifies absent frames.
@@ -341,9 +341,9 @@ type ModelSlot struct {
 }
 
 // EffectiveAssurance returns the assurance level a consumer should
-// assume: the wire's absent (the zero value after decode — a beadle
+// assume: the wire's absent (the zero value after decode — a node
 // that predates the field, per the N−1 rule) reads as hash-verified.
-// Every beadle before the field was guild-built, and a guild-built
+// Every daemon before the field was guild-built, and a guild-built
 // model is hash-verified or not advertised at all (#43). Compare
 // against this, never against Assurance == AssuranceHashVerified,
 // which misclassifies absent frames — the same shape as
@@ -372,7 +372,7 @@ type JobStart struct {
 	Request ChatRequest `json:"request"`
 }
 
-// ChatRequest is the OpenAI chat-completions body the beadle maps onto
+// ChatRequest is the OpenAI chat-completions body the daemon maps onto
 // the local engine (§5). The doc says request IS the client's body —
 // so fields this package does not interpret are preserved on decode
 // and re-emitted on encode, at the top level and inside messages[]
@@ -539,7 +539,7 @@ type JobReject struct {
 	Reason string `json:"reason"` // e.g. CodeOverloaded
 }
 
-// JobCancel tells the beadle the client went away (§5). The beadle
+// JobCancel tells the daemon the client went away (§5). The daemon
 // aborts the engine request and emits nothing further for that job.
 type JobCancel struct {
 	Envelope
@@ -552,7 +552,7 @@ type JobCancel struct {
 // is the set's rotation identity; the guildhall accepts results for
 // the set it currently has out, so a replayed answer lands nowhere.
 // Signature is the guild key's signature over the set's canonical
-// form — catalog.update's trust root and shape, and the beadle
+// form — catalog.update's trust root and shape, and the daemon
 // refuses an unsigned or foreign-signed set the way it refuses an
 // unsigned catalog.
 type ChallengeDispatch struct {
@@ -579,7 +579,7 @@ type ChallengeProbe struct {
 	TopLogprobs int           `json:"top_logprobs,omitempty"`
 }
 
-// ChallengeResult is the beadle's capture for one challenge set
+// ChallengeResult is the daemon's capture for one challenge set
 // (§9), one frame per dispatch: per probe, either the logprob
 // capture (each generated token with its logprob and the requested
 // alternatives) or the canary text, plus the honest failure where a
@@ -628,7 +628,7 @@ type TopLogprob struct {
 // and model are named, the probes fit §9's caps, each names a known
 // kind with at least one message and a sane sampling request, and a
 // logprob probe asks for alternatives inside the cap. Both ends run
-// it — the guildhall before it signs, the beadle on arrival — so a
+// it — the guildhall before it signs, the daemon on arrival — so a
 // set past the caps is refused before it costs a generation.
 func ValidateChallenge(d *ChallengeDispatch) error {
 	if d.Challenge == "" {
@@ -779,7 +779,7 @@ func validateProbeKind(challenge string, p *ChallengeProbe) error {
 	return nil
 }
 
-// StreamDelta is one normalized output event (§5) — the beadle does
+// StreamDelta is one normalized output event (§5) — the daemon does
 // not relay SSE bytes. Exactly one of Text, Reasoning, ToolCall is
 // set per the doc's examples; the fields coexist so a future delta
 // may carry more than one. ToolCall is raw JSON: the doc leaves its

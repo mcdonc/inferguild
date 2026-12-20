@@ -1,7 +1,7 @@
 // Package atomicfile writes small files that must never appear
 // half-written: bytes go to a temp file beside the target, mode
 // 0600, then the rename swaps it in. Both credential files — the
-// guildhall's tokens file and the beadle's node identity — hold
+// guildhall's tokens file and the daemon's node identity — hold
 // bearer secrets, so 0600 is the only mode this package writes.
 package atomicfile
 

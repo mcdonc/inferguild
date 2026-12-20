@@ -26,7 +26,7 @@ func AcceptsVersion(v int) bool {
 	return accepts(Version, v)
 }
 
-// Message is any beadle ↔ guildhall frame. Every concrete message embeds
+// Message is any daemon ↔ guildhall frame. Every concrete message embeds
 // Envelope, which satisfies the marker.
 type Message interface {
 	// isMessage marks the protocol message types; it has no behavior.

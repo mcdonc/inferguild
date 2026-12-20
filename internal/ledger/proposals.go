@@ -1,5 +1,5 @@
 // Model proposals (#119): the ledger side of the queue. The
-// beadle's model.propose lands here as one row per member+model —
+// daemon's model.propose lands here as one row per member+model —
 // the member's measured draft of a catalog entry. The founder's
 // approve or deny decides the row; a decided row is a record
 // (immutable by trigger, like every ledger record). A re-proposal
@@ -274,4 +274,34 @@ func (s *Store) DecideProposal(
 		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
 	}
 	return proposalOf(row)
+}
+
+// ProposalsFor lists every proposal row a member stands behind —
+// pending, approved, and denied alike — newest first. The tab
+// (#157) reads it as the record view: what this member's machines
+// proposed and where each stands. A member with no proposals gets
+// an empty list, not an error.
+func (s *Store) ProposalsFor(member string) ([]ModelProposal, error) {
+	if member == "" {
+		return nil, fmt.Errorf(
+			"ledger: proposals for a member needs a name",
+		)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.q.ListModelProposalsForMember(context.Background(), member)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"ledger: proposals for %s: %w", member, err,
+		)
+	}
+	out := make([]ModelProposal, 0, len(rows))
+	for _, r := range rows {
+		p, err := proposalOf(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }

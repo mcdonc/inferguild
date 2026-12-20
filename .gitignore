@@ -23,7 +23,7 @@ result-*
 dev/ledger.db*
 
 # The dev loop's catalog key (minted on first `devenv up`; issue #42)
-# and the public half the dev beadle pins (#43)
+# and the public half the dev daemon pins (#43)
 dev/catalog-key.pem
 dev/catalog.pub
 

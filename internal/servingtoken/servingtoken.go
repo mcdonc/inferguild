@@ -38,6 +38,7 @@ import (
 	"unicode"
 
 	"github.com/mcdonc/inferguild/internal/atomicfile"
+	"github.com/mcdonc/inferguild/internal/lockfile"
 )
 
 // Prefix begins every serving token: recognizable in a config
@@ -50,8 +51,13 @@ const Prefix = "st_"
 // maxLabel bounds one token's label: it is carried verbatim in
 // metering rows and log lines, and an unbounded one lets a fat
 // finger bloat both forever. Generous for "laptop-openai" and its
-// friends.
-const maxLabel = 128
+// friends. MaxLabel is the exported word the mint route's 400-vs-500
+// routing reads (#157) — the store's check stays the authority.
+const (
+	maxLabel = 128
+	// MaxLabel is the exported alias of maxLabel.
+	MaxLabel = maxLabel
+)
 
 // entry is one token's stored shape, keyed by the token's SHA-256
 // hex. Label is the issue-time name of the app that holds the
@@ -140,8 +146,8 @@ func (s *Map) Revoke(presented string) error {
 //
 // Every operation re-reads the file: the CLI mints and revokes
 // out-of-band, and the running guildhall sees each change at the
-// next request — the writer here is always the CLI (the server
-// only reads), so the atomic writes never race a server-side mint.
+// next request (the write lock makes the two-writer story safe —
+// see File.Issue).
 type File struct {
 	path string
 	mu   sync.Mutex
@@ -164,16 +170,32 @@ func OpenFile(path string) (*File, error) {
 // boot (a typo'd path must not boot into a guildhall that serves
 // /v1 to nobody).
 func CreateFile(path string) (*File, error) {
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if err := save(path, map[string]entry{}); err != nil {
-			return nil, err
+	// The first-ever creation takes the same lock as every other
+	// write (delta review, PR #159): an empty-store save racing a
+	// concurrent mint would wipe the winner's credential.
+	var created *File
+	err := lockfile.Exclusive(path, func() error {
+		if _, serr := os.Stat(path); errors.Is(serr, os.ErrNotExist) {
+			if serr := save(path, map[string]entry{}); serr != nil {
+				return serr
+			}
 		}
-		return &File{path: path}, nil
+		f, oerr := OpenFile(path)
+		if oerr != nil {
+			return oerr
+		}
+		created = f
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return OpenFile(path)
+	return created, nil
 }
 
-// Issue implements the shared method set; see Map.Issue.
+// Issue implements the shared method set; see Map.Issue. The
+// cross-process lock covers the read-modify-write: the CLI and the
+// mint route are two writers of one file.
 func (s *File) Issue(member, label string) (string, error) {
 	tok, h, err := generate(member, label)
 	if err != nil {
@@ -181,12 +203,17 @@ func (s *File) Issue(member, label string) (string, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
+	var mintErr error
+	err = lockfile.Exclusive(s.path, func() error {
+		m, lerr := load(s.path)
+		if lerr != nil {
+			return lerr
+		}
+		m[h] = entry{Member: member, Label: label, Issued: now()}
+		mintErr = save(s.path, m)
+		return mintErr
+	})
 	if err != nil {
-		return "", err
-	}
-	m[h] = entry{Member: member, Label: label, Issued: now()}
-	if err := save(s.path, m); err != nil {
 		return "", err
 	}
 	return tok, nil
@@ -222,16 +249,18 @@ func (s *File) Revoke(presented string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
-	if err != nil {
-		return err
-	}
-	h := hash(presented)
-	if _, ok := m[h]; !ok {
-		return fmt.Errorf("servingtoken: no such token to revoke")
-	}
-	delete(m, h)
-	return save(s.path, m)
+	return lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		h := hash(presented)
+		if _, ok := m[h]; !ok {
+			return fmt.Errorf("servingtoken: no such token to revoke")
+		}
+		delete(m, h)
+		return save(s.path, m)
+	})
 }
 
 // generate mints one token for member under label: the plaintext
@@ -244,7 +273,7 @@ func generate(member, label string) (tok, hashHex string, err error) {
 			"servingtoken: issue needs a member, not an empty string",
 		)
 	}
-	if err := checkLabel(label); err != nil {
+	if err := CheckLabel(label); err != nil {
 		return "", "", fmt.Errorf("servingtoken: issue: %w", err)
 	}
 	raw := make([]byte, 32)
@@ -255,13 +284,15 @@ func generate(member, label string) (tok, hashHex string, err error) {
 	return tok, hash(tok), nil
 }
 
-// checkLabel holds the label to one plain word: non-empty, at the
-// size cap, no control characters. The rule is enforced at mint and
+// CheckLabel holds the label to one plain word: non-empty, at the
+// size cap, no control characters. It is the mint route's 400-vs-500
+// gate too (#157) — one implementation, so the HTTP routing cannot
+// drift from the store's rule. The rule is enforced at mint and
 // again at load — the file is a supported hand-edit surface (the
 // operator deletes an entry to revoke), so a hand-added entry with
 // a giant or control-bearing label must not slip past the mint-side
 // check into metering rows and log lines.
-func checkLabel(label string) error {
+func CheckLabel(label string) error {
 	if label == "" {
 		return fmt.Errorf(
 			"issue needs a label — the app the token names is what makes a " +
@@ -320,7 +351,7 @@ func load(path string) (map[string]entry, error) {
 				path,
 			)
 		}
-		if err := checkLabel(e.Label); err != nil {
+		if err := CheckLabel(e.Label); err != nil {
 			return nil, fmt.Errorf("servingtoken: %s: %w", path, err)
 		}
 	}

@@ -26,7 +26,7 @@ var testTokens = map[string]string{
 }
 
 // startRelay mounts a real hub and a real relay on one server — the
-// guildhall shape: /node for the beadle, /v1/chat/completions for
+// guildhall shape: /node for the daemon, /v1/chat/completions for
 // the client, /v1/models for the picker (#45).
 func startRelay(
 	t *testing.T,
@@ -48,7 +48,7 @@ func startRelay(
 	return h, srv
 }
 
-// fakeNode is a scripted beadle: it dials, handshakes, advertises,
+// fakeNode is a scripted daemon: it dials, handshakes, advertises,
 // and hands the test whatever the gateway sends (job.start,
 // job.cancel) through a pump — coder/websocket closes a connection
 // whose Read context was cancelled, so per-read timeouts cannot back
@@ -95,7 +95,7 @@ func dialFakeNode(
 		},
 		NodeID: nodeID, Token: testTokens[nodeID],
 		Daemon: protocol.DaemonReport{
-			Name:    "beadle",
+			Name:    "daemon",
 			Version: "test",
 			Engine:  eng,
 			OS:      "linux",
@@ -138,7 +138,7 @@ func (n *fakeNode) advertise(state, model string, slots int) {
 }
 
 // advertiseDigest sends one capacity frame whose slot carries a
-// manifest digest — the shape a #43 beadle sends and the digest
+// manifest digest — the shape a #43 daemon sends and the digest
 // gate reads.
 func (n *fakeNode) advertiseDigest(
 	state, model string,
@@ -156,7 +156,7 @@ func (n *fakeNode) advertiseDigest(
 // claims hash-verified explicitly: an attached frame must state its
 // rung (the hub refuses absent on attached, #84's arrival check),
 // and a stated hash rung with a digest is the shape either mode's
-// honest beadle sends.
+// honest daemon sends.
 func (n *fakeNode) advertiseEngine(
 	state, model string,
 	slots int,
@@ -206,7 +206,7 @@ func (n *fakeNode) advertiseSlots(state string, slots []protocol.ModelSlot) {
 }
 
 // send writes one frame, stamping the envelope on stream.* and
-// job.reject frames the script built bare (the real beadle's session
+// job.reject frames the script built bare (the real daemon's session
 // does this — protocol.Marshal refuses an unstamped frame).
 func (n *fakeNode) send(m protocol.Message) {
 	m = n.stamp(m)

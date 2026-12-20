@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/atomicfile"
+	"github.com/mcdonc/inferguild/internal/lockfile"
 )
 
 // Prefix begins every member key: recognizable in a config file, a
@@ -128,8 +129,10 @@ func (s *Map) Revoke(presented string) error {
 // Every operation re-reads the file: the CLI mints and revokes
 // out-of-band, and the running guildhall sees each change at the
 // next request — one writer per file is a caller obligation, but
-// unlike the tokens file the writer here is always the CLI (the
-// server only reads), so the atomic writes never race a server-side
+// two writers since #157 — the CLI and the hall's redemption
+// route — so the writes take internal/lockfile's exclusive lock and
+// a concurrent mint is never lost (the old single-writer
+// assumption was #157's to retire)
 // mint.
 type File struct {
 	path string
@@ -153,16 +156,34 @@ func OpenFile(path string) (*File, error) {
 // typo'd path must not boot into a guildhall that authenticates
 // nobody).
 func CreateFile(path string) (*File, error) {
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if err := save(path, map[string]entry{}); err != nil {
-			return nil, err
+	// The first-ever creation takes the same lock as every other
+	// write (delta review, PR #159): an empty-store save racing a
+	// concurrent mint would wipe the winner's credential.
+	var created *File
+	err := lockfile.Exclusive(path, func() error {
+		if _, serr := os.Stat(path); errors.Is(serr, os.ErrNotExist) {
+			if serr := save(path, map[string]entry{}); serr != nil {
+				return serr
+			}
 		}
-		return &File{path: path}, nil
+		f, oerr := OpenFile(path)
+		if oerr != nil {
+			return oerr
+		}
+		created = f
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return OpenFile(path)
+	return created, nil
 }
 
-// Issue implements the shared method set; see Map.Issue.
+// Issue implements the shared method set; see Map.Issue. Two
+// writers exist since #157 — the guildhall CLI and the hall's own
+// redemption route — so the write takes internal/lockfile's
+// exclusive lock across load, mutate, and save: concurrent mints
+// serialize, and neither credential is lost.
 func (s *File) Issue(member string) (string, error) {
 	key, h, err := generate(member)
 	if err != nil {
@@ -170,12 +191,17 @@ func (s *File) Issue(member string) (string, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
+	var mintErr error
+	err = lockfile.Exclusive(s.path, func() error {
+		m, lerr := load(s.path)
+		if lerr != nil {
+			return lerr
+		}
+		m[h] = entry{Member: member, Issued: now()}
+		mintErr = save(s.path, m)
+		return mintErr
+	})
 	if err != nil {
-		return "", err
-	}
-	m[h] = entry{Member: member, Issued: now()}
-	if err := save(s.path, m); err != nil {
 		return "", err
 	}
 	return key, nil
@@ -211,16 +237,18 @@ func (s *File) Revoke(presented string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
-	if err != nil {
-		return err
-	}
-	h := hash(presented)
-	if _, ok := m[h]; !ok {
-		return fmt.Errorf("memberkey: no such key to revoke")
-	}
-	delete(m, h)
-	return save(s.path, m)
+	return lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		h := hash(presented)
+		if _, ok := m[h]; !ok {
+			return fmt.Errorf("memberkey: no such key to revoke")
+		}
+		delete(m, h)
+		return save(s.path, m)
+	})
 }
 
 // Bearer extracts one presented key from the request's

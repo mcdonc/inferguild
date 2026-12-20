@@ -1,5 +1,5 @@
 // Package mockengine is a stub llama-server for development and
-// tests: the OpenAI-compatible surface the beadle's engine
+// tests: the OpenAI-compatible surface the daemon's engine
 // supervisor consumes, small enough to hold in your head. It serves
 // the endpoints the supervisor probes (/health, /slots, /version,
 // /v1/models) and the chat-completions call the self-benchmark
@@ -70,7 +70,7 @@ const tokenText = "mock"
 // Stats reports the generation counters the e2e lane asserts on:
 // generations started, and streams abandoned mid-generation by a
 // client walking away — the engine-side proof that a job.cancel
-// propagated all the way through the beadle's HTTP request.
+// propagated all the way through the daemon's HTTP request.
 type Stats struct {
 	Started  int64
 	Canceled int64
@@ -189,7 +189,7 @@ func (e *Engine) handleVersion(w http.ResponseWriter, _ *http.Request) {
 // says so. llama-server answers 200 once the model is loaded; the
 // mock has no load time to simulate, so the toggle is the whole
 // behavior. The body also carries the engine's own device report
-// — the beadle's advertisement prefers it for gpu.name/backend
+// — the daemon's advertisement prefers it for gpu.name/backend
 // (§3: as the engine really runs them; real llama-server offers no
 // report yet, which leaves the OS probe to label). The mock is a
 // CPU engine and says so.
@@ -411,7 +411,7 @@ type assistantMessage struct {
 
 // usage is the OpenAI token count: prompt_tokens and
 // completion_tokens — the engine-side names, not the guild
-// protocol's (prompt_tokens/output_tokens); the beadle translates
+// protocol's (prompt_tokens/output_tokens); the daemon translates
 // at the boundary.
 type usage struct {
 	PromptTokens     int `json:"prompt_tokens"`

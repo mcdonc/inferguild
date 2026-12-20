@@ -38,7 +38,7 @@ func TestInvalidCapacityState(t *testing.T) {
 
 // TestInvalidCapacityMemoryModel pins that a gpu.memory_model outside
 // §3's value space is a bad message: replied, not stored, session
-// alive. The wire's absent is valid — an N−1 beadle's frame stores.
+// alive. The wire's absent is valid — an N−1 daemon's frame stores.
 func TestInvalidCapacityMemoryModel(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)
@@ -82,7 +82,7 @@ func TestInvalidCapacityMemoryModel(t *testing.T) {
 // TestInvalidCapacityEngineMode pins the arrival value policy for
 // engine.mode (#83): a value outside §3's pair is a bad message —
 // replied, not stored, session alive. The wire's absent is valid (a
-// pre-#83 beadle's frame stores) and reads as guild-built downstream.
+// pre-#83 daemon's frame stores) and reads as guild-built downstream.
 func TestInvalidCapacityEngineMode(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)
@@ -118,7 +118,7 @@ func TestInvalidCapacityEngineMode(t *testing.T) {
 // that skips the digest gate is the fraud the ladder closes); and
 // the field is REQUIRED — the absent field's old N−1 reading
 // self-claimed hash-verified by silence, and with the guild-built
-// beadles that reading justified gone, there is nothing left for
+// serving nodes that reading justified gone, there is nothing left for
 // silence to be honest about. The relay floors dispatch by this
 // rung, so the wire is where a lie dies.
 func TestInvalidCapacityAssurance(t *testing.T) {
@@ -132,7 +132,7 @@ func TestInvalidCapacityAssurance(t *testing.T) {
 	c.send(t, bad)
 	expectError(t, c, protocol.CodeBadMessage)
 
-	// The unmintable rung: refused. No beadle can honestly send it
+	// The unmintable rung: refused. No daemon can honestly send it
 	// today.
 	mintless := testCapacity(protocol.NodeStateActive)
 	mintless.Models[0].Assurance = protocol.AssuranceChallengeVerified

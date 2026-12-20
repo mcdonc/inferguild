@@ -1,5 +1,5 @@
 // The model-proposal surface (#119): the hall-side half of the
-// proposal flow. The beadle drafts its entry and the hub hands the
+// proposal flow. The daemon drafts its entry and the hub hands the
 // frame here (OnProposal); the queue holds the draft in the
 // ledger; the founder blesses it over the operator CLI — the
 // "guildhall link approve" posture, an HTTP client of the running
@@ -66,7 +66,7 @@ type intakeArrival struct {
 // intakeBuffer is the handoff channel's depth — drafts arrive at
 // human pace (one per uncataloged model per catalog change), so a
 // backed-up intake is a broken store, not a burst. Overflow drops
-// loudly: the proposing beadle re-proposes after the next accepted
+// loudly: the proposing daemon re-proposes after the next accepted
 // catalog.
 const intakeBuffer = 64
 
@@ -97,7 +97,7 @@ func proposalIntakeOf(
 		default:
 			log.Error(
 				"model proposal dropped; the intake is backed up — the hall "+
-					"never queued it, and the beadle re-sends identical bytes "+
+					"never queued it, and the daemon re-sends identical bytes "+
 					"only at its next restart or byte change (PROTOCOL §11)",
 				"node_id", nodeID, "model", p.Model,
 			)
@@ -493,7 +493,7 @@ type denyBody struct {
 // member's visible events carry it (#126's verdict mail rides the
 // same record). The node's model stays unrouted — nothing in the
 // catalog, nothing advertised — and the member sees that honest
-// state in beadle status.
+// state in guild status.
 func (q *proposalQueue) denyHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {

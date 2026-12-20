@@ -584,6 +584,63 @@ func (q *Queries) ListJournal(ctx context.Context) ([]ListJournalRow, error) {
 	return items, nil
 }
 
+const listJournalForMember = `-- name: ListJournalForMember :many
+SELECT entry, debit, credit, groats, kind, job, node, model, voided
+FROM journal WHERE debit = ? OR credit = ?
+ORDER BY entry DESC LIMIT ?
+`
+
+type ListJournalForMemberParams struct {
+	Debit  string
+	Credit string
+	Limit  int64
+}
+
+type ListJournalForMemberRow struct {
+	Entry  int64
+	Debit  string
+	Credit string
+	Groats int64
+	Kind   string
+	Job    string
+	Node   string
+	Model  string
+	Voided int64
+}
+
+func (q *Queries) ListJournalForMember(ctx context.Context, arg ListJournalForMemberParams) ([]ListJournalForMemberRow, error) {
+	rows, err := q.db.QueryContext(ctx, listJournalForMember, arg.Debit, arg.Credit, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListJournalForMemberRow
+	for rows.Next() {
+		var i ListJournalForMemberRow
+		if err := rows.Scan(
+			&i.Entry,
+			&i.Debit,
+			&i.Credit,
+			&i.Groats,
+			&i.Kind,
+			&i.Job,
+			&i.Node,
+			&i.Model,
+			&i.Voided,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMemberEvents = `-- name: ListMemberEvents :many
 SELECT id, ts, member, kind, detail FROM member_events
 WHERE member = ? ORDER BY id
@@ -635,6 +692,50 @@ func (q *Queries) ListMembers(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		items = append(items, name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listModelProposalsForMember = `-- name: ListModelProposalsForMember :many
+SELECT id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at
+FROM model_proposals WHERE member = ?
+ORDER BY proposed_at DESC, id DESC
+`
+
+func (q *Queries) ListModelProposalsForMember(ctx context.Context, member string) ([]ModelProposal, error) {
+	rows, err := q.db.QueryContext(ctx, listModelProposalsForMember, member)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ModelProposal
+	for rows.Next() {
+		var i ModelProposal
+		if err := rows.Scan(
+			&i.ID,
+			&i.Member,
+			&i.Node,
+			&i.Model,
+			&i.Container,
+			&i.Quant,
+			&i.Context,
+			&i.Engine,
+			&i.Files,
+			&i.Status,
+			&i.Reason,
+			&i.ProposedAt,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

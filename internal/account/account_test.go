@@ -226,7 +226,7 @@ func TestAccountStatusRoute(t *testing.T) {
 		t.Errorf("view = %+v, want alice's numbers", v)
 	}
 	// The node inventory stays out of this route's body — the CLI's
-	// serving block is the beadle's own, and the body must not scale
+	// serving block is the daemon's own, and the body must not scale
 	// with the guild under the client's read cap.
 	if len(v.Nodes) != 0 {
 		t.Errorf(

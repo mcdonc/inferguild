@@ -104,7 +104,16 @@ func startFoyer(
 // get fetches one URL and returns status and body.
 func get(t *testing.T, url string) (int, string) {
 	t.Helper()
-	resp, err := http.Get(url) //nolint:noctx // test
+	req, err := http.NewRequest(http.MethodGet, url, nil) //nolint:noctx // test
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	// The pages are the browser shape: an Accept that prefers HTML.
+	// A plain http.Get would now read as the machine client and get
+	// JSON back from the routes that serve both (the invite page,
+	// issue #157).
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET %s: %v", url, err)
 	}
@@ -156,7 +165,7 @@ func postForm(
 	return resp.StatusCode, string(b)
 }
 
-// linkDial is one beadle stand-in on the linking or node dial.
+// linkDial is one daemon stand-in on the linking or node dial.
 type linkDial struct {
 	t    *testing.T
 	conn *websocket.Conn
@@ -249,7 +258,7 @@ func dialNode(t *testing.T, srvURL, nodeID, token string) *linkDial {
 		NodeID: nodeID,
 		Token:  token,
 		Daemon: protocol.DaemonReport{
-			Name: "beadle", Version: "test",
+			Name: "daemon", Version: "test",
 			Engine: "mock b0", OS: "linux",
 		},
 	})
@@ -327,7 +336,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"nobody here gets paid",
 		"contribute hardware, not accounts",
 		"Membership is by invite",
-		"curl -fsSL https://hall.example/beadle.sh",
+		"curl -fsSL https://hall.example/guild.sh",
 		"mock-8b-q4",
 		"<td>mock-8b-q4</td><td>0</td><td>0</td>",
 	} {
@@ -378,8 +387,8 @@ func TestFrontDoorDegradesHonestly(t *testing.T) {
 			t.Errorf("body lacks %q", want)
 		}
 	}
-	if strings.Contains(body, "beadle.sh") {
-		t.Error("no installer, yet the page pointed at /beadle.sh")
+	if strings.Contains(body, "guild.sh") {
+		t.Error("no installer, yet the page pointed at /guild.sh")
 	}
 }
 
@@ -450,7 +459,7 @@ func TestFrontDoorUnstampableOrigin(t *testing.T) {
 	if strings.Contains(body, "$(reboot)") {
 		t.Error("the unstampable base reached the page")
 	}
-	if !strings.Contains(body, "&lt;your-guildhall-url&gt;/beadle.sh") {
+	if !strings.Contains(body, "&lt;your-guildhall-url&gt;/guild.sh") {
 		t.Error("the one-liner kept no placeholder")
 	}
 }

@@ -102,7 +102,7 @@ func newSurface(t *testing.T) *surface {
 		t.Fatalf("ledger: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	if err := led.EnsureMember("beadle"); err != nil {
+	if err := led.EnsureMember("daemon"); err != nil {
 		t.Fatalf("ensure member: %v", err)
 	}
 	catSvc, err := catalog.Open(catalog.Config{
@@ -117,9 +117,9 @@ func newSurface(t *testing.T) *surface {
 	}
 	nodes := identity.NewMap(map[string]string{
 		"n_bound":  "ntok_bound",
-		"n_beadle": "ntok_beadle",
+		"n_daemon": "ntok_daemon",
 	})
-	if err := nodes.Bind("n_beadle", "beadle"); err != nil {
+	if err := nodes.Bind("n_daemon", "daemon"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
 	mux := http.NewServeMux()
@@ -200,12 +200,12 @@ func discardLogger() *slog.Logger {
 // view carries every technical field; the approve call with no
 // policy flags takes the derived defaults; the founder's file
 // gains the entry at a new version; the service reloads, re-signs,
-// and the beadle-side signature check passes against the published
+// and the daemon-side signature check passes against the published
 // snapshot; and the blessed digest is the proposal's own — the
 // self-fulfilling half.
 func TestApproveLoop(t *testing.T) {
 	s := newSurface(t)
-	s.propose("beadle", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
+	s.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
 
 	status, body := s.get("/catalog/proposals")
 	if status != http.StatusOK {
@@ -219,7 +219,7 @@ func TestApproveLoop(t *testing.T) {
 		t.Fatalf("queue holds %d drafts, want 1", len(views))
 	}
 	v := views[0]
-	if v.Member != "beadle" || v.Model != "qwen3-14b-q4" ||
+	if v.Member != "daemon" || v.Model != "qwen3-14b-q4" ||
 		v.Container != "gguf" || v.Quant != "q4_k_m" ||
 		v.Context != 32768 || v.Engine != "llama.cpp" ||
 		len(v.Files) != 1 || v.Digest == "" {
@@ -230,7 +230,7 @@ func TestApproveLoop(t *testing.T) {
 	}
 
 	status, body = s.post("/catalog/proposals/approve", map[string]any{
-		"member": "beadle", "model": "qwen3-14b-q4",
+		"member": "daemon", "model": "qwen3-14b-q4",
 	})
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
@@ -304,11 +304,11 @@ func TestApproveLoop(t *testing.T) {
 // tier and price land in the entry verbatim.
 func TestApproveExplicitPolicy(t *testing.T) {
 	s := newSurface(t)
-	s.propose("beadle", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
+	s.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
 
 	in, out := int64(7), int64(14)
 	status, body := s.post("/catalog/proposals/approve", map[string]any{
-		"member": "beadle", "model": "qwen3-14b-q4",
+		"member": "daemon", "model": "qwen3-14b-q4",
 		"tier": "t3", "price_in": in, "price_out": out,
 	})
 	if status != http.StatusOK {
@@ -336,10 +336,10 @@ func TestApproveExplicitPolicy(t *testing.T) {
 // queue row without touching the file.
 func TestApproveAlreadyBlessed(t *testing.T) {
 	s := newSurface(t)
-	s.propose("beadle", "glm-4.7-flash", "gguf", 'b', 131072, 200)
+	s.propose("daemon", "glm-4.7-flash", "gguf", 'b', 131072, 200)
 
 	status, body := s.post("/catalog/proposals/approve", map[string]any{
-		"member": "beadle", "model": "glm-4.7-flash",
+		"member": "daemon", "model": "glm-4.7-flash",
 	})
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
@@ -352,7 +352,7 @@ func TestApproveAlreadyBlessed(t *testing.T) {
 		t.Fatalf("same bytes did not read as already blessed: %+v", result)
 	}
 	if again, _ := s.led.PendingProposal(
-		"beadle", "glm-4.7-flash",
+		"daemon", "glm-4.7-flash",
 	); again != nil {
 		t.Fatal("the queue row was not resolved")
 	}
@@ -363,10 +363,10 @@ func TestApproveAlreadyBlessed(t *testing.T) {
 // with the divergence named, and --as is the resolution.
 func TestCollisionRefuses(t *testing.T) {
 	s := newSurface(t)
-	s.propose("beadle", "glm-4.7-flash", "gguf", 'f', 131072, 1000)
+	s.propose("daemon", "glm-4.7-flash", "gguf", 'f', 131072, 1000)
 
 	status, body := s.post("/catalog/proposals/approve", map[string]any{
-		"member": "beadle", "model": "glm-4.7-flash",
+		"member": "daemon", "model": "glm-4.7-flash",
 	})
 	if status != http.StatusConflict {
 		t.Fatalf("approve over a divergent cataloged id: %d: %s",
@@ -385,7 +385,7 @@ func TestCollisionRefuses(t *testing.T) {
 
 	// The namespaced resolution blesses under the fresh id.
 	status, body = s.post("/catalog/proposals/approve", map[string]any{
-		"member": "beadle", "model": "glm-4.7-flash",
+		"member": "daemon", "model": "glm-4.7-flash",
 		"as": "glm-4.7-flash-bd",
 	})
 	if status != http.StatusOK {
@@ -411,7 +411,7 @@ func TestCollisionRefuses(t *testing.T) {
 // list view, and a draft against a cataloged id names the catalog.
 func TestQueueShowsCollision(t *testing.T) {
 	s := newSurface(t)
-	s.propose("beadle", "glm-4.7-flash", "gguf", 'f', 131072, 1000)
+	s.propose("daemon", "glm-4.7-flash", "gguf", 'f', 131072, 1000)
 	s.propose("other", "glm-4.7-flash", "gguf", '7', 131072, 1000)
 
 	_, body := s.get("/catalog/proposals")
@@ -435,16 +435,16 @@ func TestQueueShowsCollision(t *testing.T) {
 // catalog edit.
 func TestDenyPins(t *testing.T) {
 	s := newSurface(t)
-	s.propose("beadle", "mistral-7b-q4", "gguf", 'd', 32768, 1000)
+	s.propose("daemon", "mistral-7b-q4", "gguf", 'd', 32768, 1000)
 
 	status, body := s.post("/catalog/proposals/deny", map[string]any{
-		"member": "beadle", "model": "mistral-7b-q4",
+		"member": "daemon", "model": "mistral-7b-q4",
 	})
 	if status != http.StatusBadRequest {
 		t.Fatalf("deny without a reason: %d: %s", status, body)
 	}
 	status, body = s.post("/catalog/proposals/deny", map[string]any{
-		"member": "beadle",
+		"member": "daemon",
 		"model":  "mistral-7b-q4",
 		"reason": "that id names a model the guild does not stand behind",
 	})
@@ -452,11 +452,11 @@ func TestDenyPins(t *testing.T) {
 		t.Fatalf("deny: %d: %s", status, body)
 	}
 	if _, pending := s.led.PendingProposal(
-		"beadle", "mistral-7b-q4",
+		"daemon", "mistral-7b-q4",
 	); pending != nil {
 		t.Fatal("the denied draft is still in the queue")
 	}
-	events, err := s.led.Events("beadle")
+	events, err := s.led.Events("daemon")
 	if err != nil || len(events) != 1 {
 		t.Fatalf("events: %v %+v", err, events)
 	}
@@ -508,9 +508,9 @@ func TestIntakeAttributes(t *testing.T) {
 	if len(pending) != 0 {
 		t.Fatalf("an unbound draft queued under %q", pending[0].Member)
 	}
-	s.intake("n_beadle", p)
+	s.intake("n_daemon", p)
 	pending = waitFor(1)
-	if len(pending) != 1 || pending[0].Member != "beadle" {
+	if len(pending) != 1 || pending[0].Member != "daemon" {
 		t.Fatalf("the bound draft is wrong: %+v", pending)
 	}
 }

@@ -1,11 +1,11 @@
 # Engines — bring your own
 
-Attach-only (#110): the guild distributes no engines. Every beadle
+Attach-only (#110): the guild distributes no engines. Every daemon
 meters an OpenAI-compatible engine the member already runs —
 llama.cpp's llama-server, vLLM, Radiance, Ollama, oMLX,
 llama-swap — and the guild's word is about models, prices, and
 rungs, never about engine bytes. This chapter is the engine
-contract: what the beadle needs from an engine, what it reports
+contract: what the daemon needs from an engine, what it reports
 about it, and what the guild stands behind.
 
 The distribution this chapter used to describe — a pinned llama.cpp
@@ -15,7 +15,7 @@ floor — is retired. Its history is in the issues (#19, #54, #64,
 
 ## The contract
 
-An engine the beadle can meter speaks plain HTTP and answers:
+An engine the daemon can meter speaks plain HTTP and answers:
 
 | endpoint | required | shape |
 |---|---|---|
@@ -33,7 +33,7 @@ behind its port. `/version` upgrades the advertisement's
 `engine.version`; without it the config's label stands in.
 
 The engine is the member's: its lifecycle, its weights, its
-formats, its updates. The beadle probes, benchmarks, meters guild
+formats, its updates. The daemon probes, benchmarks, meters guild
 jobs against it, and pauses serving when the member needs the
 machine — it never spawns, restarts, patches, or updates the
 engine.
@@ -47,7 +47,7 @@ model per process — either or both.
 
 The url must point at this machine (#123). The config load refuses
 a url whose host is not local: loopback, an RFC1918 or unique-local
-address, or link-local. The beadle meters an engine on the member's
+address, or link-local. The daemon meters an engine on the member's
 own machine. An engine on a remote host is a forwarding endpoint,
 and its answers are bytes nobody verified. A genuinely remote
 engine needs the founder's exception: `-allowed-hosts` reads an
@@ -116,7 +116,7 @@ ids from the advertisement, and the node goes unhealthy with it.
 
 The installer runs on Linux and on Apple Silicon Macs (#107): a Mac
 attaches its own engine (llama-server, Ollama, oMLX) and runs the
-beadle as a LaunchDaemon. Intel Macs are refused at the door. The
+daemon as a LaunchDaemon. Intel Macs are refused at the door. The
 guild's engines build for aarch64-darwin only, so attach on Intel
 would be a second unsupported shape to package and test.
 
@@ -134,7 +134,7 @@ routes to the model:
 - **hash-verified** — the only rung an attach config produces, and
   the byte guarantee. The member declares which catalog container
   their engine loads (gguf, rad, safetensors, exl2, exl3, or nvfp4)
-  and the directory it lies in; the beadle hashes every file the
+  and the directory it lies in; the daemon hashes every file the
   signed set names in place — never fetched — and the ad claims the
   byte guarantee with the set's manifest digest. The config carries
   the pair, with the serving facts the member claims (#147):
@@ -164,12 +164,12 @@ routes to the model:
   routing surface.
 - **challenge-verified** — the engine currently passes the guild's
   signed behavioral challenge (#9). The guildhall's verdict to
-  mint; a beadle never sends it.
+  mint; a node never sends it.
 
 ### The words the config claims (#147)
 
 The founder blesses an entry with serving facts: a quant and a
-context window. The beadle holds the signed entry, and a config
+context window. The daemon holds the signed entry, and a config
 word that contradicts it refuses the model — the model does not
 load, does not advertise, and the journal names both words. The
 claim is policed where it is made, exactly as a hash mismatch is.
@@ -241,7 +241,7 @@ challenge rung is the lane that may carry it later.
 
 ## The behavior lane
 
-`beadle/e2elane` is the engine contract's behavior suite: template
+`guild/e2elane` is the engine contract's behavior suite: template
 rendering against golden outputs, slot reporting, reasoning-marker
 handling, prefill timing — the checks a mock cannot lie about, plus
 a negative control (a deliberately broken stand-in every check must
@@ -252,7 +252,7 @@ llama-server itself and the supervisor attaches to it, exactly the
 production shape. Run it where you have a llama.cpp build:
 
 ```sh
-go run ./beadle/e2elane -llama-server /path/to/llama-server \
+go run ./guild/e2elane -llama-server /path/to/llama-server \
   -model /path/to/smoke.gguf
 ```
 
@@ -263,9 +263,9 @@ so no runner builds one (#110).
 
 ## The release channel
 
-The guildhall's `-release-dir` serves the beadle set: one tarball
-per platform, `beadle.version`, the pinned public half, and the
-signed SHA256SUMS — engine-sign.sh's set, beadles only. The
+The guildhall's `-release-dir` serves the daemon set: one tarball
+per platform, `guild.version`, the pinned public half, and the
+signed SHA256SUMS — engine-sign.sh's set, serving nodes only. The
 installer downloads and verifies all of it before installing
 anything. A guildhall with `-release-dir` demands `-catalog-key`:
 the same guild key signs the catalog and the release set — one
@@ -281,4 +281,4 @@ trust root.
   the wire only after the guildhall's challenge runner says so.
 - Container hashing is read-only and in place; the guild never
   fetches, moves, or stores member weights.
-- Windows beadles are not packaged.
+- Windows serving nodes are not packaged.

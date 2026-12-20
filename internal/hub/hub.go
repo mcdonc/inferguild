@@ -31,7 +31,7 @@ const StateOffline = "offline"
 // Defaults from PROTOCOL.md: capacity cadence 10s (§1.3, advertised
 // as welcome.heartbeat_s), native pings every 20s with 3 misses →
 // offline (§1.4). The handshake gets a hello within 10s or the dial
-// is not a beadle.
+// is not a node.
 const (
 	DefaultHeartbeatS       = 10
 	DefaultPingInterval     = 20 * time.Second
@@ -259,7 +259,7 @@ func (h *Hub) Attach(
 // Handler serves the /node WebSocket endpoint: one session per dial.
 // Mount it at any path — the protocol is scoped by the connection,
 // not the URL. Origin checking stays at coder/websocket's secure
-// default: beadle is a non-browser dialer and sends no Origin header,
+// default: daemon is a non-browser dialer and sends no Origin header,
 // and token auth in hello — not the browser-origin rule — is this
 // protocol's gate.
 func (h *Hub) Handler() http.Handler {
@@ -393,7 +393,7 @@ func (h *Hub) Send(nodeID string, msg protocol.Message) error {
 
 // register installs s as node_id's live session, returning the session
 // it replaced (nil if none). A replaced session is halted by the
-// caller — reconnect-beats-waiting: a beadle's new dial takes over
+// caller — reconnect-beats-waiting: a node's new dial takes over
 // immediately instead of losing the race to a half-dead connection.
 // track owns sessions-set membership; this only owns the node entry.
 func (h *Hub) register(s *session) (replaced *session) {

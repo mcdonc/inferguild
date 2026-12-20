@@ -25,17 +25,17 @@ whom. No money changes hands.
 1. **One API.** Anything that speaks the OpenAI chat API can use the
    guild — curl, apps, coding agents like Claude Code or pi. You ask
    for a model by name, like on any hosted service.
-2. **Member machines do the work.** Each member runs a small program
-   called the **beadle**. It meters an OpenAI-compatible engine the
+2. **Member machines do the work.** On a machine with a GPU, `guild
+   serve` runs the daemon: it meters an OpenAI-compatible engine the
    member already runs — llama-server, vLLM, Radiance, Ollama, oMLX —
    and nothing else needs installing. It phones home to the club's
    server (the **guildhall**), offers spare GPU hours, and streams
    answers back. It dials *out* — no open ports, no VPN, works behind
    any home router.
-3. **Your own computer always wins.** The beadle never holds your GPU
+3. **Your own computer always wins.** The daemon never holds your GPU
    hostage: when your own work needs the GPU, it notices within
    moments, stops taking guild work, and frees the model's memory —
-   and you can always tell it directly (`beadle pause`). Members
+   and you can always tell it directly (`guild pause`). Members
    lend dead hours, never live ones.
 4. **It runs a tab, not a market.** Every account starts at zero.
    Using the club takes your balance negative, down to a personal
@@ -47,7 +47,7 @@ whom. No money changes hands.
    (the **Book of Rates**): which models, which quantizations, which
    GPUs they fit, and the price. A machine may only serve catalog
    models, and each offer carries its own kind of check. Naming the
-   weights folder an attached engine loads lets the beadle verify the
+   weights folder an attached engine loads lets the daemon verify the
    files byte by byte against the catalog; the model also keeps
    answering the club's periodic test questions against the real
    model's reference answers. A model standing on its member's word
@@ -73,14 +73,15 @@ whom. No money changes hands.
 └──────▲──────────────────────────────────────▲───────────────┘
        │ outbound WebSocket (no ports, no VPN) │
   ┌────┴─────┐                          ┌─────┴────┐
-  │ beadle A │ ◄── later: direct ──────► │ beadle B │
+  │ node A │ ◄── later: direct ──────► │ node B │
   │ 4090 box │     peer-to-peer link     │ 4090 box │
   └──────────┘                          └──────────┘
 ```
 
 | Part          | What it is                                              |
 | ------------- | ------------------------------------------------------- |
-| beadle        | the agent a member runs; serves the guild, never logs content |
+| guild         | the member-side command: the member verbs and the serving daemon, one binary |
+| daemon        | the serving mode: `guild serve` runs it on a member's machine |
 | guildhall     | the club's small server — sign-in, routing, the ledger, the release channel |
 | groats        | the ledger's units — spend into debt, earn back         |
 | floor         | how negative your balance may go, set by the assembly   |
@@ -94,10 +95,10 @@ whom. No money changes hands.
   encryption fixes that on home GPUs today. So every request carries a
   *sensitivity tier*: **local** (never leaves your machine),
   **trusted** (only members you vouch for), or **open** (any member).
-- The beadle has no logging code at all. "No logs" is an absence in
+- The daemon has no logging code at all. "No logs" is an absence in
   the program, not a promise in a config file. The tests keep it
   absent: a canary job's markers must never appear in a log line, on
-  stderr, or in any file under the beadle's state directory, and the
+  stderr, or in any file under the daemon's state directory, and the
   content-handling packages may not call file-writing APIs.
 - The guild is **private, not anonymous**: members are protected from
   *each other*, not from lawful process. The guildhall never stores
@@ -126,7 +127,7 @@ The full threat table, the disclosure ladder, and the deferred pieces:
 
 ## Plan
 
-- **Phase 0 — the spike:** a few weekends of Go — guildhall, beadle,
+- **Phase 0 — the spike:** a few weekends of Go — guildhall, daemon,
   and the ledger. 5–20 friends, two or three models, manual trust.
   [The checklist.](https://github.com/mcdonc/inferguild/issues/1)
 - **Phase 1:** hardening — trust tiers, spot checks, the challenge
@@ -162,7 +163,8 @@ Full comparison and the empty-lane note:
 
 | Term           | Meaning                                     |
 | -------------- | ------------------------------------------- |
-| beadle         | the node agent binary                       |
+| guild          | the member-side binary (#157): member verbs + `guild serve` |
+| daemon         | the serving role a machine takes; `guild serve` runs the daemon |
 | guildhall      | the control plane                           |
 | groats         | credit units (mutual credit, spend-into-debt); from the fourpenny coin — "the big penny" that became the byword for a trifle |
 | floor          | per-member credit limit, set by the assembly |

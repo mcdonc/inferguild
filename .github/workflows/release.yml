@@ -1,8 +1,8 @@
 # The release workflow (attach-only, #110): the guild distributes one
-# artifact class — the beadle — for the platforms it serves. There
-# is no engine matrix to build, verify, or sign: every beadle meters
+# artifact class — the daemon — for the platforms it serves. There
+# is no engine matrix to build, verify, or sign: every daemon meters
 # an engine the member runs (docs/ENGINES.md's attach chapter), so
-# the release set is beadles, one SHA256SUMS, and the guild key's
+# the release set is serving nodes, one SHA256SUMS, and the guild key's
 # signature over it.
 #
 # Triggers: nightly (a fresh set always exists), version tags, and
@@ -19,7 +19,7 @@ on:
     - cron: '17 3 * * *'
   push:
     tags:
-      - 'beadle-v*'
+      - 'guild-v*'
 
 # Read-only by default; the release job grants itself contents:write.
 # A workflow-level write grant would hand it to every job too.
@@ -71,35 +71,35 @@ jobs:
       # uses.
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
-      # The beadle binaries the release channel serves (#54): one
-      # tarball per GOOS/GOARCH, member name `beadle`,
+      # The daemon binaries the release channel serves (#54): one
+      # tarball per GOOS/GOARCH, member name `daemon`,
       # version-stamped. Attach-only (#110): there is no engine
-      # archive to stage beside them — the set is beadles, the
+      # archive to stage beside them — the set is serving nodes, the
       # version stamp, the public key, and one signed SHA256SUMS.
-      # darwin is arm64 only (#107): Intel Macs get no beadle, the
+      # darwin is arm64 only (#107): Intel Macs get no daemon, the
       # same shape the engine matrix excludes (aarch64-darwin only).
-      - name: Build the beadle binaries for every served platform
+      - name: Build the daemon binaries for every served platform
         run: |
           set -euo pipefail
           mkdir -p release
           go=$(nix build --no-link --print-out-paths .#go --accept-flake-config)/bin/go
           version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
           # Normalize the described version to one leading v so the
-          # stamped version, the beadle.version file, and the release
-          # tag all agree. (A beadle-v* tag push is the primary
+          # stamped version, the guild.version file, and the release
+          # tag all agree. (A guild-v* tag push is the primary
           # trigger; actions/checkout's shallow clone leaves describe
           # at --always there, so the sha shape is the live one — the
           # normalization covers it and the full-tag shape alike.)
-          version=${version#beadle-}
+          version=${version#guild-}
           version="v${version#v}"
           for platform in linux/amd64 linux/arm64 darwin/arm64; do
             goos=${platform%/*}; goarch=${platform#*/}
             tmp=$(mktemp -d)
             CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch "$go" build -trimpath \
-              -ldflags "-X main.version=$version" -o "$tmp/beadle" ./beadle
-            tar czf "release/beadle-$goos-$goarch.tar.gz" -C "$tmp" beadle
+              -ldflags "-X main.version=$version" -o "$tmp/guild" ./guild
+            tar czf "release/guild-$goos-$goarch.tar.gz" -C "$tmp" guild
           done
-          printf '%s\n' "$version" > release/beadle.version
+          printf '%s\n' "$version" > release/guild.version
 
       - name: Stage, sign, and verify the artifact set
         env:
@@ -118,14 +118,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version=$(cat release/beadle.version)
-          tag="beadle-$version"
+          version=$(cat release/guild.version)
+          tag="guild-$version"
           echo "release tag: $tag"
           if ! gh release view "$tag" > /dev/null 2>&1; then
-            gh release create "$tag" --title "beadle $version (attach-only)" \
-              --notes "The guild's beadle agents for every served platform.
+            gh release create "$tag" --title "guild $version (attach-only)" \
+              --notes "The guild's member command for every served platform.
 
-          The beadle meters an engine the member runs (attach-only,
+          The daemon meters an engine the member runs (attach-only,
           #110) — no engine bundles ship. SHA256SUMS is signed with
           the guild's ed25519 key; the trust root is
           keys/guild-engine-signing.pub in the repository. Verify:
@@ -136,6 +136,6 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: beadle-release
+          name: daemon-release
           path: release/
           retention-days: 90

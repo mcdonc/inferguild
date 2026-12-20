@@ -143,7 +143,7 @@ func (r *Relay) renderStream(
 // answerThenCancel writes the client's failure answer first, then
 // cancels the job at its node from a goroutine: the cancel's write
 // has no deadline of its own, and a node that stopped reading after
-// accepting the job (the hostile-beadle shape) must not delay the
+// accepting the job (the hostile-daemon shape) must not delay the
 // answer the client already earned.
 func (r *Relay) answerThenCancel(w http.ResponseWriter, st *sseState, j *job) {
 	r.unregister(j)

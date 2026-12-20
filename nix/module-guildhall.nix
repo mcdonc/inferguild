@@ -31,7 +31,7 @@
 #   guildhall token issue --member alice --label laptop-openai \
 #     --api-tokens /var/lib/guildhall/api-tokens.json
 #
-# The beadle module (#76) joins this one under the same flake; the
+# The daemon module (#76) joins this one under the same flake; the
 # two are independent — enabling one never requires the other.
 { config
 , lib
@@ -304,9 +304,9 @@ in
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = ''
-        The CI-staged release dir — beadle and engine bundles, the
+        The CI-staged release dir — guild and engine bundles, the
         signed SHA256SUMS, the staged public key (#54). Serves
-        /beadle.sh and /release/&#60;file&#62;. Requires
+        /guild.sh and /release/&#60;file&#62;. Requires
         catalogKeyFile.
       '';
     };

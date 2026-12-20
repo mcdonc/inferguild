@@ -28,11 +28,11 @@
 // "guildhall key"), the /node dial keeps its node tokens (#20), and
 // -tls-cert/-tls-key serve https/wss from one listener.
 // #54 makes the guildhall the release channel: -release-dir names a
-// CI-staged, guild-key-signed bundle set (beadle tarballs per
+// CI-staged, guild-key-signed bundle set (guild tarballs per
 // platform, engine bundles per backend, signed SHA256SUMS) that is
 // verified whole at boot and served at stable URLs (/release/<file>
-// and /release/manifest.json), with the beadle.sh installer served
-// at /beadle.sh carrying the hall's own URL. #90 adds the challenge
+// and /release/manifest.json), with the guild.sh installer served
+// at /guild.sh carrying the hall's own URL. #90 adds the challenge
 // rung's guildhall half (PROTOCOL.md §9): -challenges names the
 // founder-curated probe file, the scheduler dispatches signed,
 // rotating sets to the nodes and judges the answers, and the relay
@@ -41,9 +41,9 @@
 // the front door at GET /{$} (the guild's name from -guild-name, the
 // house rules, the three pointers, the catalog's live pulse) and the
 // confirm page at GET /link/{code} behind link.pending's URL — both
-// mount under the link base's path prefix too, so the URL the beadle
+// mount under the link base's path prefix too, so the URL the daemon
 // prints is the URL that renders. The
-// beadle's verify-before-load is a later subissue. #133 moves the
+// daemon's verify-before-load is a later subissue. #133 moves the
 // OpenAI surface off the member key: apps authenticate with labeled,
 // individually revocable serving tokens (the "guildhall token" CLI,
 // an -api-tokens file beside the keys file), and the key returns to
@@ -203,8 +203,8 @@ func main() {
 	releaseDir := flag.String(
 		"release-dir",
 		"",
-		"path to the CI-staged release dir (beadle + engine bundles, signed "+
-			"SHA256SUMS, staged public key; enables the release channel: /beadle.sh "+
+		"path to the CI-staged release dir (guild + engine bundles, signed "+
+			"SHA256SUMS, staged public key; enables the release channel: /guild.sh "+
 			"and /release/<file> at stable URLs) — needs -catalog-key, the key whose "+
 			"signature the set must carry",
 	)
@@ -274,7 +274,7 @@ func main() {
 		"base URL for link approvals (default: http://<addr>); what link.pending "+
 			"carries — a reverse-proxy path prefix here (https://host/guildhall) "+
 			"mounts the public pages under it too; the proxy must still forward "+
-			"the hall's own routes (/node, /v1, /account, /beadle.sh, /release)",
+			"the hall's own routes (/node, /v1, /account, /guild.sh, /release)",
 	)
 	name := flag.String(
 		"guild-name",
@@ -411,7 +411,7 @@ func runServer(cfg serverCfg) int {
 	}
 
 	// The model-proposal queue (#119): wired when a ledger and a
-	// catalog file are both open — the intake stores the beadle's
+	// catalog file are both open — the intake stores the daemon's
 	// drafts, the operator routes bless or refuse them.
 	pq := proposalQueueOf(led, cfg.catalogPath, log)
 	// The doorbell (#121): built from the notify flags, nil when no
@@ -510,6 +510,12 @@ func runServer(cfg serverCfg) int {
 	if isurf != nil {
 		mountInvitationRoutes(mux, isurf)
 	}
+	// The member API (#157): the routes the `guild` command drives
+	// — redemption, link management, the address re-point, the
+	// serving-token mint, the tab. Mounted when a key store is
+	// open; each route refuses on the deeper store it needs.
+	msurf := memberWiringOf(keys, toks, led, h, base, cfg.floor, log)
+	mountMemberRoutes(mux, msurf)
 	mountReleaseChannel(mux, rel, base, log)
 	mountProposalRoutes(mux, pq)
 	srv := &http.Server{Handler: mux}
@@ -557,12 +563,15 @@ func runServer(cfg serverCfg) int {
 }
 
 // mountReleaseChannel registers #54's stable URLs on the
-// guildhall's mux: the installer at /beadle.sh — stamped with the
+// guildhall's mux: the installer at /guild.sh — stamped with the
 // hall's own base, so the piped install needs no argument — and the
-// verified set under /release/. rel nil (no -release-dir) registers
-// nothing: the channel's absence is the valid dev shape. A base that
-// fails the stamp guard is never injected: the operator hears a boot
-// warning, and the served script demands an explicit URL instead.
+// verified set under /release/. The old names (/guild.sh,
+// /guild-recipe) redirect, so an invite mail minted before the
+// #157 rename still lands. rel nil (no -release-dir) registers
+// nothing: the channel's absence is the valid dev shape. A base
+// that fails the stamp guard is never injected: the operator hears
+// a boot warning, and the served script demands an explicit URL
+// instead.
 func mountReleaseChannel(
 	mux *http.ServeMux,
 	rel *release.Channel,
@@ -575,7 +584,7 @@ func mountReleaseChannel(
 	origin := base
 	if !release.SafeOrigin(origin) {
 		log.Warn(
-			"release channel: the base URL is not stampable — /beadle.sh will "+
+			"release channel: the base URL is not stampable — /guild.sh will "+
 				"demand an explicit URL",
 			"base",
 			origin,
@@ -583,16 +592,24 @@ func mountReleaseChannel(
 		origin = ""
 	}
 	mux.Handle("/release/{file}", rel.Handler())
-	mux.Handle("/beadle.sh", rel.InstallerHandler(origin))
+	mux.Handle("/guild.sh", rel.InstallerHandler(origin))
 	// The agent recipe (#148): the canonical intake walkthrough,
-	// versioned with the beadle this channel serves — the invite
+	// versioned with the guild this channel serves — the invite
 	// mail carries the pointer, never the recipe.
-	mux.Handle("/beadle-recipe", rel.RecipeHandler())
+	mux.Handle("/guild-recipe", rel.RecipeHandler())
+	// The #157 rename's old names: permanent redirects, so a
+	// pre-rename mail link keeps working. These literals are the
+	// old names on purpose — the from-path keeps the retired word
+	// so old links land on the new artifact.
+	mux.Handle("/beadle.sh",
+		release.OldRouteHandler("/beadle.sh", "/guild.sh"))
+	mux.Handle("/beadle-recipe",
+		release.OldRouteHandler("/beadle-recipe", "/guild-recipe"))
 }
 
 // mountAccountSurface registers #55's routes on the guildhall's
 // mux: the member-key page at GET /account and the node-token JSON
-// the beadle's status CLI reads at GET /account/status. keys nil
+// the guild status CLI reads at GET /account/status. keys nil
 // (the dev loop's -auth=false) mounts the status route alone — no
 // key store, no skin for member keys. inv (the invitation surface,
 // #117) feeds the page's eligibility badges; nil leaves the
@@ -635,7 +652,7 @@ func relayCatalogOf(cat *catalog.Service) relay.Catalog {
 
 // openRelease opens the release channel (#54) when -release-dir
 // names one, and returns nil,nil when it does not — a guildhall
-// without a release dir serves no /beadle.sh and no /release/, and
+// without a release dir serves no /guild.sh and no /release/, and
 // that is the valid shape for a dev or memberless deployment. The
 // key is the catalog key: the same guild key that signs the catalog
 // must have signed the release set, so a mismatched or missing key
@@ -652,7 +669,7 @@ func openRelease(cfg serverCfg, log *slog.Logger) (*release.Channel, error) {
 	}
 	fmt.Fprintf(
 		os.Stderr,
-		"guildhall: release channel open: %s (serving /beadle.sh and "+
+		"guildhall: release channel open: %s (serving /guild.sh and "+
 			"/release/<file>; the set is verified against the guild key at boot)\n",
 		cfg.releaseDir,
 	)
@@ -665,7 +682,7 @@ func releaseNote(rel *release.Channel) string {
 	if rel == nil {
 		return ""
 	}
-	return "; release channel at GET /beadle.sh and /release/<file>"
+	return "; release channel at GET /guild.sh and /release/<file>"
 }
 
 // accountNote is the boot line's account-surface segment: the

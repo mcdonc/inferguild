@@ -7,7 +7,7 @@
 //
 // The audit also pins the launch shape the bundled loader needs:
 // bin/llama-server (the engine), bin/llama-server-run (the wrapper
-// the beadle execs), and the bundle's own loader and libc in lib/.
+// the daemon execs), and the bundle's own loader and libc in lib/.
 // The host's glibc is irrelevant to a bundle that passes: the
 // wrapper launches through lib/ld-linux, and the only loads the
 // process resolves outside the bundle are the driver libraries the

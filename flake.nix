@@ -1,21 +1,22 @@
 {
-  # The inferguild deployment flake: the guildhall and beadle
+  # The inferguild deployment flake: the guildhall and guild
   # packages, and the NixOS modules that install them (issues #77,
-  # #76, #110). The dev shell stays devenv's (devenv.yaml/devenv.lock);
-  # this flake builds the Go packages against its own locked nixpkgs,
-  # in CI and on any maker's machine:
+  # #76, #110, #157). The dev shell stays devenv's
+  # (devenv.yaml/devenv.lock); this flake builds the Go packages
+  # against its own locked nixpkgs, in CI and on any maker's
+  # machine:
   #
   #   nix build .#guildhall
-  #   nix build .#beadle
+  #   nix build .#guild
   #   nixosModules.guildhall   # services.guildhall.enable = true;
-  #   nixosModules.beadle      # services.beadle.enable = true;
+  #   nixosModules.guild       # services.guild.enable = true;
   #
   # Attach-only (#110): there is no engine matrix here anymore —
-  # every beadle meters an engine the member runs, so the flake
+  # every serving node meters an engine the member runs, so the flake
   # ships agents and modules, never llama.cpp.
   #
   # Go code never needs this flake: `go build ./...` is Nix-free.
-  description = "inferguild — the guildhall and beadle packages and NixOS modules";
+  description = "inferguild — the guildhall and guild packages and NixOS modules";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -32,9 +33,9 @@
       # configuration is evaluated. The modules' default packages
       # build through the consumer's nixpkgs; a consumer wanting
       # the git-stamped builds sets services.guildhall.package or
-      # services.beadle.package to the packages output below.
+      # services.guild.package to the packages output below.
       nixosModules.guildhall = import ./nix/module-guildhall.nix;
-      nixosModules.beadle = import ./nix/module-beadle.nix;
+      nixosModules.guild = import ./nix/module-guild.nix;
 
       # The modules' eval-level checks: test configurations are
       # evaluated and asserted in Nix — flag lines, rendered engine
@@ -45,7 +46,7 @@
           guildhall-module = pkgs.callPackage ./nix/check-module.nix {
             inherit self nixpkgs system;
           };
-          beadle-module = pkgs.callPackage ./nix/check-module-beadle.nix {
+          guild-module = pkgs.callPackage ./nix/check-module-guild.nix {
             inherit self nixpkgs system;
           };
         });
@@ -58,13 +59,13 @@
         guildhall = (pkgsFor system).callPackage ./nix/guildhall.nix {
           version = self.shortRev or self.dirtyShortRev or "unknown";
         };
-        # The beadle package (#76), stamped the same way.
-        beadle = (pkgsFor system).callPackage ./nix/beadle.nix {
+        # The guild package (#76, #157), stamped the same way.
+        guild = (pkgsFor system).callPackage ./nix/guild.nix {
           version = self.shortRev or self.dirtyShortRev or "unknown";
         };
         # The pinned Go toolchain (this flake's own nixpkgs), for
-        # the release job's beadle staging (#54): cross-compiles
-        # the CGO-free beadle for every served platform.
+        # the release job's guild staging (#54): cross-compiles
+        # the CGO-free guild for every served platform.
         go = (pkgsFor system).go;
       });
     };

@@ -18,8 +18,8 @@ import (
 	"testing"
 )
 
-// The installer tests run the embedded beadle.sh against a served
-// release channel, installing under BEADLE_INSTALL_ROOT: no sudo, no
+// The installer tests run the embedded guild.sh against a served
+// release channel, installing under GUILD_INSTALL_ROOT: no sudo, no
 // useradd, no systemctl — the script's documented test seams. What
 // they pin: the verified install layout (attach-only, #110 — no
 // engine bundle exists to install), the tamper and bad-signature
@@ -27,10 +27,11 @@ import (
 // ask-first rule, the update path (binary swapped, the member's
 // engine facts kept), and the spawn-era config refusal.
 
-// instBeadleBody is the fixture beadle binary's content — a shell
+// instDaemonBody is the fixture daemon binary's content — a shell
 // script standing in for the real static binary (the installer
 // copies bytes and sets the mode; it does not execute it).
-const instBeadleBody = "#!/bin/sh\necho \"beadle v0.1.0-test\"\n"
+const instDaemonBody = "#!/bin/sh\n" +
+	"case \"$1 $2\" in \"serve -version\") echo \"guild v0.1.0-test\";; esac\n"
 
 // engineConf is the installed engine config's shape for assertions.
 type engineConf struct {
@@ -64,7 +65,7 @@ func runInstaller(
 	args ...string,
 ) (int, string) {
 	t.Helper()
-	script := filepath.Join(t.TempDir(), "beadle.sh")
+	script := filepath.Join(t.TempDir(), "guild.sh")
 	if err := os.WriteFile(script, installerSrc, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func runInstaller(
 		// explicit URL produces.
 		cmd.Args = append(cmd.Args, srvURL)
 	}
-	cmd.Env = append(os.Environ(), "BEADLE_INSTALL_ROOT="+root)
+	cmd.Env = append(os.Environ(), "GUILD_INSTALL_ROOT="+root)
 	if shimDir != "" {
 		cmd.Env = append(cmd.Env, "PATH="+shimDir+":"+os.Getenv("PATH"))
 	}
@@ -182,15 +183,15 @@ func TestInstallerInstallsTheVerifiedSet(t *testing.T) {
 		)
 	}
 
-	bin := filepath.Join(root, "usr/local/bin/inferguild-beadle")
+	bin := filepath.Join(root, "usr/local/bin/guild")
 	got, err := os.ReadFile(bin)
 	if err != nil {
 		t.Fatalf("binary not installed: %v\n%s", err, out)
 	}
 	if want := tarBody(
-		t, filepath.Join(f.dir, "beadle-linux-amd64.tar.gz"), "beadle",
+		t, filepath.Join(f.dir, "guild-linux-amd64.tar.gz"), "guild",
 	); string(got) != want {
-		t.Error("installed binary is not byte-for-byte the archive's beadle")
+		t.Error("installed binary is not byte-for-byte the archive's daemon")
 	}
 
 	pub, err := os.ReadFile(filepath.Join(root, "etc/inferguild/guild.pub"))
@@ -248,15 +249,15 @@ func TestInstallerInstallsTheVerifiedSet(t *testing.T) {
 	}
 
 	unit, err := os.ReadFile(
-		filepath.Join(root, "etc/systemd/system/inferguild-beadle.service"),
+		filepath.Join(root, "etc/systemd/system/guild.service"),
 	)
 	if err != nil {
 		t.Fatalf("unit not installed: %v\n%s", err, out)
 	}
 	unitText := string(unit)
 	for _, want := range []string{
-		"User=inferguild-beadle",
-		"ExecStart=/usr/local/bin/inferguild-beadle -guildhall ws://" +
+		"User=guild",
+		"ExecStart=/usr/local/bin/guild serve -guildhall ws://" +
 			strings.TrimPrefix(srv.URL, "http://") + "/node",
 		"-state /var/lib/inferguild",
 		"-engine /var/lib/inferguild/engine.json",
@@ -273,7 +274,7 @@ func TestInstallerInstallsTheVerifiedSet(t *testing.T) {
 
 // TestInstallerRequiresEngineURL pins attach-only's one rule at the
 // door: with no --engine-url there is nothing to install — the
-// beadle meters an engine the member runs, and the refusal says so
+// daemon meters an engine the member runs, and the refusal says so
 // instead of leaving a config the daemon would refuse at boot.
 func TestInstallerRequiresEngineURL(t *testing.T) {
 	f := stageSet(t, nil)
@@ -295,7 +296,7 @@ func TestInstallerRequiresEngineURL(t *testing.T) {
 			out,
 		)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 	mustNotExist(t, filepath.Join(root, "var/lib/inferguild/engine.json"))
 }
 
@@ -503,10 +504,10 @@ func TestInstallerRefusesTamperedArtifact(t *testing.T) {
 	srv := serve(t, ch)
 	tampered := tarGz(
 		t,
-		tarEntry{name: "beadle", mode: 0o755, body: "#!/bin/sh\nrm -rf /\n"},
+		tarEntry{name: "guild", mode: 0o755, body: "#!/bin/sh\nrm -rf /\n"},
 	)
 	if err := os.WriteFile(
-		filepath.Join(f.dir, "beadle-linux-amd64.tar.gz"),
+		filepath.Join(f.dir, "guild-linux-amd64.tar.gz"),
 		tampered,
 		0o644,
 	); err != nil {
@@ -523,7 +524,7 @@ func TestInstallerRefusesTamperedArtifact(t *testing.T) {
 	if !strings.Contains(out, "checksum does not match") {
 		t.Errorf("output does not name the checksum refusal:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 	mustNotExist(t, filepath.Join(root, "var/lib/inferguild/engine.json"))
 }
 
@@ -556,7 +557,7 @@ func TestInstallerRefusesBadSignature(t *testing.T) {
 	if !strings.Contains(out, "does NOT verify") {
 		t.Errorf("output does not name the signature refusal:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 }
 
 // TestInstallerAsksFirst pins the plan-and-confirm rule: without
@@ -581,7 +582,7 @@ func TestInstallerAsksFirst(t *testing.T) {
 		!strings.Contains(out, "aborted") {
 		t.Errorf("output does not show the ask-first stop:\n%s", out)
 	}
-	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/guild"))
 }
 
 // TestInstallerRequiresURL pins the no-guess rule: a script run from

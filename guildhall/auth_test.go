@@ -422,7 +422,7 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 		},
 		NodeID: "n_a", Token: "ntok_a_secret",
 		Daemon: protocol.DaemonReport{
-			Name:    "beadle",
+			Name:    "daemon",
 			Version: "test",
 			Engine:  "mock",
 			OS:      "linux",

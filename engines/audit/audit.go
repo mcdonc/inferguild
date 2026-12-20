@@ -36,7 +36,7 @@ type allowEntry struct {
 // The driver allowlist (issue #64): the library names a shipped
 // ELF's DT_NEEDED may resolve against the HOST, because they are the
 // userland half of the member machine's kernel driver. The installer
-// never touches drivers (DESIGN: beadle distribution), so the bundle
+// never touches drivers (DESIGN: guild distribution), so the bundle
 // must not carry them either — a build that shipped one would shadow
 // the host's and break the driver seam. Both directions are
 // enforced: a DT_NEEDED outside the bundle must be on the list, and
@@ -200,7 +200,7 @@ func check(bundleDir string, b Backend) []string {
 }
 
 // layoutPins asserts the hermetic-launch shape: bin/llama-server
-// (the real engine), bin/llama-server-run (the wrapper the beadle
+// (the real engine), bin/llama-server-run (the wrapper the daemon
 // execs), and the bundled loader plus libc.so.6 in lib/. The audit
 // is the launch story's structural half: with these present, the
 // wrapper's exec through lib/ld-linux runs the engine on the

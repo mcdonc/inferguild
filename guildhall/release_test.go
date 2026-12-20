@@ -44,23 +44,23 @@ func stageReleaseFixture(t *testing.T, dir, keyPath string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(dir, "beadle.version"),
+		filepath.Join(dir, "guild.version"),
 		[]byte("v0.1.0-test\n"),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
 	}
-	// A beadle tarball: the version stamp is only valid beside one
+	// A daemon tarball: the version stamp is only valid beside one
 	// (the debris rule).
 	if err := os.WriteFile(
-		filepath.Join(dir, "beadle-linux-amd64.tar.gz"),
+		filepath.Join(dir, "guild-linux-amd64.tar.gz"),
 		[]byte("fake tarball\n"),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
 	}
 	bh := sha256.Sum256([]byte("fake tarball\n"))
-	sums := hex.EncodeToString(bh[:]) + "  beadle-linux-amd64.tar.gz\n"
+	sums := hex.EncodeToString(bh[:]) + "  guild-linux-amd64.tar.gz\n"
 	priv, err := catalog.LoadPrivateKey(keyPath)
 	if err != nil {
 		t.Fatal(err)
@@ -84,8 +84,9 @@ func stageReleaseFixture(t *testing.T, dir, keyPath string) {
 
 // TestMountReleaseChannelServesTheStableURLs boots the channel the
 // way runServer does and asserts the member-facing surface: the
-// installer at /beadle.sh with the hall's origin stamped, the set
-// under /release/, and 404s for anything else.
+// installer at /guild.sh with the hall's origin stamped, the set
+// under /release/, the old /guild.sh name redirecting (#157), and
+// 404s for anything else.
 func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 	dir := t.TempDir()
 	keyPath := filepath.Join(t.TempDir(), "guild.pem")
@@ -106,8 +107,8 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	for path, want := range map[string]string{
-		"/beadle.sh":          "https://hall.example",
-		"/release/SHA256SUMS": "beadle-linux-amd64.tar.gz",
+		"/guild.sh":           "https://hall.example",
+		"/release/SHA256SUMS": "guild-linux-amd64.tar.gz",
 	} {
 		resp, err := http.Get(srv.URL + path) //nolint:noctx // test
 		if err != nil {
@@ -135,7 +136,7 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 }
 
 // TestMountReleaseChannelWithoutDirRegistersNothing pins the off
-// shape: a guildhall with no -release-dir serves no /beadle.sh —
+// shape: a guildhall with no -release-dir serves no /guild.sh —
 // the dev loop's valid posture.
 func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	mux := http.NewServeMux()
@@ -148,13 +149,13 @@ func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	resp, err := http.Get(srv.URL + "/beadle.sh") //nolint:noctx // test
+	resp, err := http.Get(srv.URL + "/guild.sh") //nolint:noctx // test
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("no-channel /beadle.sh: status %d, want 404", resp.StatusCode)
+		t.Errorf("no-channel /guild.sh: status %d, want 404", resp.StatusCode)
 	}
 }
 
@@ -207,7 +208,7 @@ func TestMountReleaseChannelRefusesUnstampableOrigin(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	resp, err := http.Get(srv.URL + "/beadle.sh") //nolint:noctx // test
+	resp, err := http.Get(srv.URL + "/guild.sh") //nolint:noctx // test
 	if err != nil {
 		t.Fatal(err)
 	}

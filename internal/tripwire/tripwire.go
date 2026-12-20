@@ -1,6 +1,6 @@
-// Package tripwire holds the engine-host rule (#123): the beadle's
+// Package tripwire holds the engine-host rule (#123): the daemon's
 // config load refuses an engine url whose host is not local. The
-// beadle meters an engine on the member's own machine; an engine on
+// daemon meters an engine on the member's own machine; an engine on
 // a remote host is a forwarding endpoint, and its answers are bytes
 // nobody verified. A localhost shim bypasses the rule by
 // construction — that residual risk is accepted, and the guild's
@@ -24,7 +24,7 @@ import (
 )
 
 // Lists is the founder's engine-host exceptions. Build one with
-// Default; the beadle holds it for the process lifetime.
+// Default; the daemon holds it for the process lifetime.
 type Lists struct {
 	allowed map[string]bool // remote hosts the founder excepted
 }
@@ -88,11 +88,11 @@ func (l *Lists) AllowHost(host string) bool {
 	return l.allowed[strings.ToLower(strings.TrimSpace(host))]
 }
 
-// LocalHost reports whether host names a machine the beadle can
+// LocalHost reports whether host names a machine the daemon can
 // meter — loopback, a private or link-local address, or the
 // localhost word — and names the class it matched, the refusal's
 // honest word. A public address, or any other hostname, is a
-// forwarding endpoint: the beadle cannot meter what it cannot
+// forwarding endpoint: the daemon cannot meter what it cannot
 // reach on its own machine. The judgment is the address's own, not
 // a DNS lookup — hostnames other than "localhost" refuse, and the
 // honest error says to write the address or ask the founder for an
@@ -128,7 +128,7 @@ func isULA(a [16]byte) bool {
 	return a[0] == 0xfc || a[0] == 0xfd
 }
 
-// HostOf returns the host of one engine URL — the beadle's config
+// HostOf returns the host of one engine URL — the daemon's config
 // check reads this, so the refusal judges the host, never the
 // scheme or port. A URL without a host refuses (the caller's
 // misconfiguration rule); ok is false when engineURL does not parse.

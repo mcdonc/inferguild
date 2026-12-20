@@ -1,7 +1,7 @@
 package release
 
 // The agent recipe (#148): the canonical intake walkthrough the
-// guildhall serves at /beadle-recipe, versioned with the beadle it
+// guildhall serves at /guild-recipe, versioned with the guild it
 // deploys. The invite mail carries the pointer, never the recipe —
 // the mail is minted once and read weeks later, and the recipe
 // moves with the verbs. docs/JOINING.md's intake section is the
@@ -25,12 +25,12 @@ import (
 )
 
 // RecipeText is the recipe body, one canonical markdown document.
-// The {{VERSION}} placeholder is stamped with the served beadle's
+// The {{VERSION}} placeholder is stamped with the served guild's
 // version at render time.
 const RecipeText = `# Attach your machine to the guild — the agent recipe
 
-This recipe matches beadle {{VERSION}}. The guildhall serves it
-with the beadle it deploys, so the verbs below are the verbs the
+This recipe matches guild {{VERSION}}. The guildhall serves it
+with the guild it deploys, so the verbs below are the verbs the
 install puts on this machine.
 
 You are setting up a member's machine to share its idle GPU hours
@@ -45,11 +45,11 @@ and exits nonzero on failure; read the exit code before the next
 step. Nothing here starts, stops, or configures an engine — the
 member's engine stays theirs. The install and the verbs that
 write the state dir run under sudo (the directory belongs to the
-beadle's service user).
+guild's service user).
 
-## 1. Fetch the beadle binary — no install yet
+## 1. Fetch the guild binary — no install yet
 
-The setup verbs live in the beadle binary, and the installer
+The setup verbs live in the guild binary, and the installer
 demands the facts they discover — so fetch the binary first and
 run the verbs from it. The guildhall serves the release set its
 recipe version names:
@@ -58,7 +58,7 @@ recipe version names:
     case $(uname -m) in \
       x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
     mkdir -p /tmp/inferguild-setup
-    curl -fsSL <guildhall>/release/beadle-$goos-$goarch.tar.gz \
+    curl -fsSL <guildhall>/release/guild-$goos-$goarch.tar.gz \
       | tar -xz -C /tmp/inferguild-setup
 
 An Intel Mac stops here — the guild serves Apple Silicon and Linux
@@ -66,7 +66,7 @@ amd64/arm64 only. Nothing was installed.
 
 ## 2. Probe: what does the engine actually serve?
 
-    /tmp/inferguild-setup/beadle setup probe --engine-url <engine-url>
+    /tmp/inferguild-setup/guild setup probe --engine-url <engine-url>
 
 The answer lists the ids the engine serves, each with a best-effort
 weights-path hint. Engine ids are aliases; the hint is a candidate,
@@ -74,7 +74,7 @@ not a fact — check arbitrates.
 
 ## 3. Locate: where do the weights live?
 
-    /tmp/inferguild-setup/beadle setup locate --id <id>
+    /tmp/inferguild-setup/guild setup locate --id <id>
 
 Scans the usual roots (the Hugging Face cache, LM Studio's model
 folders, ~/models, /opt/models, /var/lib/models) and prints
@@ -91,7 +91,7 @@ that model from the host that holds them.
 
 ## 4. Check: what exactly is in that directory?
 
-    /tmp/inferguild-setup/beadle setup check --container <c> --path <dir>
+    /tmp/inferguild-setup/guild setup check --container <c> --path <dir>
 
 The container is one of gguf, rad, safetensors, exl2, exl3, or
 nvfp4.
@@ -103,7 +103,7 @@ directory; check reports the one it verified).
 
 ## 5. Install with the four facts
 
-    curl -fsSL <guildhall>/beadle.sh | sh -s -- \
+    curl -fsSL <guildhall>/guild.sh | sh -s -- \
       --engine-url <engine-url> \
       --model <id> --container <c> --path <dir> --quant <q> --context <n>
 
@@ -117,13 +117,13 @@ step. Hand that link to the member and wait for them to click it.
 
 The link is best effort: the installer greps the fresh service log
 for it. When the field is null (or the line is absent), read the
-log yourself — Linux: journalctl -u inferguild-beadle -n 50;
-macOS: tail -50 "<state dir>/beadle.log" — the link prints there
+log yourself — Linux: journalctl -u guild -n 50;
+macOS: tail -50 "<state dir>/guild.log" — the link prints there
 within seconds of the daemon starting.
 
 ## 6. Write: add or correct models
 
-    inferguild-beadle setup write --id <id> \
+    guild setup write --id <id> \
       --container <c> --path <dir> --quant <q> --context <n>
 
 After the install the verbs live in /usr/local/bin (the recipe's
@@ -134,8 +134,8 @@ divergence warns, a contradiction with signed facts or files
 refuses. Exit 0 means the daemon will boot this.
 ` + "`setup schema`" + ` prints the config's whole shape when a field
 is unclear. A new model reaches the daemon at its next restart —
-Linux: systemctl restart inferguild-beadle; macOS: launchctl
-kickstart -k system/guild.inferguild-beadle.
+Linux: systemctl restart guild; macOS: launchctl
+kickstart -k system/guild.
 
 The engine URL was asked for at install — when the recipe cannot
 find one, ask the member; it is their server's local address.
@@ -144,8 +144,8 @@ find one, ask the member; it is their server's local address.
 
 Nothing else to do: the installed service runs the daemon, and the
 daemon links itself, offers its models, and serves.
-` + "`inferguild-beadle status`" + ` shows where it stands;
-` + "`inferguild-beadle pause`" + ` gives the member's GPU back,
+` + "`guild status`" + ` shows where it stands;
+` + "`guild pause`" + ` gives the member's GPU back,
 any time, in seconds.
 
 A model the guild's catalog does not carry yet is drafted and sent
@@ -153,7 +153,7 @@ to the founder automatically once quant and context are named —
 the member learns the verdict by mail (#126).
 `
 
-// Recipe renders the recipe with the served beadle's version
+// Recipe renders the recipe with the served guild's version
 // stamped in.
 func Recipe(version string) string {
 	return strings.ReplaceAll(RecipeText, "{{VERSION}}", version)
@@ -161,9 +161,9 @@ func Recipe(version string) string {
 
 // RecipeHandler serves the recipe as text/markdown; markdown/plain
 // keeps it readable in a browser tab and in a pipe alike. The
-// stamped version is the deployed set's own (the beadle.version
+// stamped version is the deployed set's own (the guild.version
 // the channel verified at Open), so the recipe an agent follows is
-// the recipe for the beadle it is about to download — never a
+// the recipe for the guild it is about to download — never a
 // newer verb set than the binary.
 func (c *Channel) RecipeHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

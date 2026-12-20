@@ -299,14 +299,14 @@ func TestMailCarriesTheAgentBlock(t *testing.T) {
 	_, body := Mail(
 		"test guild", "cy", "ada", "ada", "climbing partner",
 		"http://g.example/invite/inv_ABCDEFGHIJ",
-		"http://g.example/beadle-recipe",
+		"http://g.example/guild-recipe",
 		expires,
 	)
 	for _, want := range []string{
-		"http://g.example/beadle-recipe",
+		"http://g.example/guild-recipe",
 		"awaiting_member",
 		"Ask me for the engine URL",
-		"curl -fsSL http://g.example/beadle.sh",
+		"curl -fsSL http://g.example/guild.sh",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
@@ -319,7 +319,7 @@ func TestMailCarriesTheAgentBlock(t *testing.T) {
 		"test guild", "cy", "ada", "ada", "climbing partner",
 		"http://g.example/invite/inv_ABCDEFGHIJ", "", expires,
 	)
-	if strings.Contains(plain, "beadle.sh") {
+	if strings.Contains(plain, "guild.sh") {
 		t.Errorf("no recipe URL, yet the mail names the install:\n%s", plain)
 	}
 }

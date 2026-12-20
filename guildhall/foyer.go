@@ -152,7 +152,7 @@ func foyerNote(prefix string, keys, rel, invites bool) string {
 		forward += ", /account"
 	}
 	if rel {
-		forward += ", /beadle.sh, /release"
+		forward += ", /guild.sh, /release"
 	}
 	return "; front door at GET " + prefix + "/ and link confirm at " +
 		"GET " + prefix + "/link/<code>" + invitePage +

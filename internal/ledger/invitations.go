@@ -497,3 +497,37 @@ func parseTS(ts string) (time.Time, error) {
 	}
 	return t, nil
 }
+
+// EventAddress is the member_events kind for a self-executed
+// address change (#128): the detail is the new mailbox, recorded
+// verbatim. Never verified — the member's word is the record.
+const EventAddress = "address"
+
+// RecordAddress writes the address change as a member event
+// (#128): self-executing, visible in the ledger, never verified.
+// The member must exist (EnsureMember first — the caller has it).
+// The old address is whatever the previous record says; the ledger
+// keeps history, so nothing is overwritten.
+func (s *Store) RecordAddress(member, address string) error {
+	if member == "" {
+		return fmt.Errorf("ledger: address change needs a member")
+	}
+	if address == "" {
+		return fmt.Errorf(
+			"ledger: address change for %s needs the new address",
+			member,
+		)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.q.InsertMemberEvent(context.Background(),
+		queries.InsertMemberEventParams{
+			Ts:     formatTS(time.Now()),
+			Member: member,
+			Kind:   EventAddress,
+			Detail: address,
+		}); err != nil {
+		return fmt.Errorf("ledger: address change for %s: %w", member, err)
+	}
+	return nil
+}

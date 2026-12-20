@@ -240,7 +240,7 @@ func TestTickRotatesOnCadence(t *testing.T) {
 	}
 }
 
-// wholeResultFor builds the capture the beadle would send for set:
+// wholeResultFor builds the capture the daemon would send for set:
 // one honest line per probe, the ids correlated.
 func wholeResultFor(set protocol.ChallengeDispatch) *protocol.ChallengeResult {
 	res := &protocol.ChallengeResult{Challenge: set.Challenge, Model: set.Model}
@@ -260,7 +260,7 @@ func wholeResultFor(set protocol.ChallengeDispatch) *protocol.ChallengeResult {
 // The store and the scheduler agree on what a set is: the scheduler
 // answers with the same bytes the store signed, so a verify here is
 // the round trip a real dispatch takes. (catalog.VerifyChallenge is
-// the beadle's gate; this pins that nothing between Open and Send
+// the daemon's gate; this pins that nothing between Open and Send
 // breaks the canonical form.)
 func TestDispatchedSetVerifies(t *testing.T) {
 	priv, pub := testKey(t)

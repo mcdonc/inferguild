@@ -282,7 +282,7 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 		Envelope: good,
 		NodeID:   "n_1",
 		Token:    "t",
-		Daemon:   DaemonReport{Name: "beadle"},
+		Daemon:   DaemonReport{Name: "daemon"},
 	}
 	if _, err := Marshal(hello); err != nil {
 		t.Fatalf("well-formed hello rejected: %v", err)
