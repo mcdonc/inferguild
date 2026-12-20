@@ -10,6 +10,7 @@ package main
 // the page renders and refusals in internal/foyer.
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -22,12 +23,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/internal/servingtoken"
+	"github.com/mcdonc/inferguild/protocol"
 )
 
 // memberKeyShape is the minted key's shape in a rendered page.
@@ -472,5 +476,52 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 	if grants[0].Invitee != "cy" || grants[0].KeyHash == "" {
 		t.Fatalf("accepted row = %+v; want cy with a fingerprint",
 			grants[0])
+	}
+}
+
+// openLink dials /node, sends link.request, and returns the code
+// link.pending carries plus a close that ends the linking session.
+// The connection stays open: the connection is the linking session,
+// and its code dies with it.
+func openLink(t *testing.T, h *hub.Hub, srv *httptest.Server) (string, func()) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	conn, _, err := websocket.Dial(ctx, srv.URL+"/node", nil)
+	if err != nil {
+		cancel()
+		t.Fatalf("dial /node: %v", err)
+	}
+	b, err := protocol.Marshal(&protocol.LinkRequest{
+		Envelope: protocol.Envelope{
+			V: protocol.Version, Type: protocol.TypeLinkRequest,
+			MID: "m_t", TS: time.Now().UTC(),
+		},
+	})
+	if err != nil {
+		cancel()
+		t.Fatalf("marshal link.request: %v", err)
+	}
+	if err := conn.Write(ctx, websocket.MessageText, b); err != nil {
+		cancel()
+		t.Fatalf("write link.request: %v", err)
+	}
+	typ, rb, err := conn.Read(ctx)
+	if err != nil {
+		cancel()
+		t.Fatalf("read link.pending: %v", err)
+	}
+	msg, err := protocol.Decode(rb)
+	if err != nil || typ != websocket.MessageText {
+		cancel()
+		t.Fatalf("link.pending did not decode: %v", err)
+	}
+	p, ok := msg.(*protocol.LinkPending)
+	if !ok {
+		cancel()
+		t.Fatalf("want link.pending, got %T", msg)
+	}
+	return p.Code, func() {
+		cancel()
+		conn.CloseNow()
 	}
 }
