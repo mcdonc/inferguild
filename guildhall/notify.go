@@ -56,15 +56,22 @@ func (c *notifyCfg) senderOf(smtpAddr string) mail.Sender {
 	if c.email == "" {
 		return nil
 	}
-	relay := smtpAddr
-	if relay == "" {
-		relay = defaultRelay
-	}
 	from := c.from
 	if from == "" {
 		from = c.email
 	}
-	return &mail.SMTP{Addr: relay, From: from}
+	return &mail.SMTP{Addr: relayOf(smtpAddr), From: from}
+}
+
+// relayOf resolves the doorbell's relay: the hall's -smtp-addr
+// when it names one, the loopback default when it does not. The
+// same resolution serves the sender and the boot line — one
+// place, not three.
+func relayOf(smtpAddr string) string {
+	if smtpAddr == "" {
+		return defaultRelay
+	}
+	return smtpAddr
 }
 
 // addNotifyFlags declares #121's flags on the process flag set and
@@ -189,16 +196,15 @@ func blessingMail(
 }
 
 // notifyNote is the boot line's founder-mail segment (#121): the
-// inbox and the relay actually in force. The off shape adds
-// nothing — a disabled doorbell claims no line.
-func notifyNote(c notifyCfg, smtpAddr string) string {
-	if c.email == "" {
+// inbox and the relay actually in force. Two silences: a disabled
+// doorbell claims no line, and neither does a doorbell with no
+// queue behind it — "listening" is a fact, not a hope. The
+// queueless shape gets its own boot warning (runServer's), naming
+// the flags the queue needs.
+func notifyNote(c notifyCfg, smtpAddr string, mounted bool) string {
+	if c.email == "" || !mounted {
 		return ""
 	}
-	relay := smtpAddr
-	if relay == "" {
-		relay = defaultRelay
-	}
 	return "; founder mail: blessing notices to " + c.email +
-		" via " + relay
+		" via " + relayOf(smtpAddr)
 }

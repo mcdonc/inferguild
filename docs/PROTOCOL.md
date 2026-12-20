@@ -343,10 +343,10 @@ One compatibility field, enforced at both ends:
 
 The catalog has one local side-effect on the hall itself (#121).
 A hall configured with the notify flags emails the founder one
-notice per queued draft (§11's queue), so a waiting blessing is
-heard and not just stored. The notice is not a protocol message:
-no frame on this wire announces it, and a hall with the flags
-unset sends nothing.
+notice per queued draft (§11's queue). A waiting blessing is
+heard, not just stored. The notice is not a protocol message: no
+frame on this wire announces it, and a hall with the flags unset
+sends nothing.
 
 ## 5. Jobs
 

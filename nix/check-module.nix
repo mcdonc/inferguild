@@ -31,6 +31,9 @@ let
           releaseDir = "/srv/inferguild-release";
           linkBase = "https://guild.example.com";
           assuranceFloor = "hash-verified";
+          smtpAddress = "127.0.0.1:25";
+          notifyEmail = "founder@g.example";
+          notifyFrom = "hall@g.example";
           challenges = {
             enable = true;
             file = "/etc/guildhall/challenges.json";
@@ -132,6 +135,13 @@ let
   # first argument.
   execIdx = lib.lists.findFirstIndex (lib.hasPrefix "ExecStart=") (throw "no ExecStart line in the rendered unit") unitLines;
   firstArg = builtins.elemAt unitLines (execIdx + 1);
+  # The doorbell (#121): an inbox without a relay renders the
+  # notice flag alone — the loopback fallback lives in the server,
+  # and the module passes only the flags the operator set. A From
+  # without an inbox trips exactly the pairing assertion.
+  notifyEval = evalWith { services.guildhall.notifyEmail = "founder@g.example"; };
+  notifyExec = notifyEval.config.systemd.services.guildhall.serviceConfig.ExecStart;
+  badNotify = badAssertionsOf { services.guildhall.notifyFrom = "hall@g.example"; };
 in
 assert lib.hasInfix "/bin/guildhall" exec;
 assert lib.hasInfix " -addr 0.0.0.0:443" exec;
@@ -152,6 +162,9 @@ assert lib.hasInfix " -floor -100" exec;
 assert lib.hasInfix " -max-tokens 2048" exec;
 assert lib.hasSuffix " -max-tok-s 1000000.000000" exec;
 assert lib.hasInfix " -assurance-floor hash-verified" exec;
+assert lib.hasInfix " -smtp-addr 127.0.0.1:25" exec;
+assert lib.hasInfix " -notify-email founder@g.example" exec;
+assert lib.hasInfix " -notify-from hall@g.example" exec;
 assert lib.hasInfix " -challenges /etc/guildhall/challenges.json" exec;
 assert lib.hasInfix " -challenge-interval 30m" exec;
 assert lib.hasInfix " -challenge-rotate 12h" exec;
@@ -191,6 +204,9 @@ assert !lib.hasInfix " -tls-cert" execMin;
 assert !lib.hasInfix " -catalog" execMin;
 assert !lib.hasInfix " -release-dir" execMin;
 assert !lib.hasInfix " -link-base" execMin;
+assert !lib.hasInfix " -smtp-addr" execMin;
+assert !lib.hasInfix " -notify-email" execMin;
+assert !lib.hasInfix " -notify-from" execMin;
 assert !lib.hasInfix " -challenges" execMin;
 assert !lib.hasInfix " -challenge-interval" execMin;
 assert !lib.hasInfix " -challenge-rotate" execMin;
@@ -240,6 +256,13 @@ assert lib.hasInfix "inside dataDir or under /var/lib" (lib.head badSrvBackup).m
 # The bare /var/lib tree as backup.dir: the location assertion fires
 # alone (the charset guard stays silent on the empty name).
 assert lib.length (badAssertionsOf { services.guildhall.backup.dir = "/var/lib/"; }) == 1;
+
+# The doorbell's shapes: the flag line and the pairing assertion.
+assert lib.hasInfix " -notify-email founder@g.example" notifyExec;
+assert !lib.hasInfix " -smtp-addr" notifyExec;
+assert !lib.hasInfix " -notify-from" notifyExec;
+assert lib.length badNotify == 1;
+assert lib.hasInfix "notifyFrom requires notifyEmail" (lib.head badNotify).message;
 
 # The rendered unit file: the store seeding runs as root (exactly one
 # "+" prefix — NixOS's preStart attr renders WITHOUT one, so the

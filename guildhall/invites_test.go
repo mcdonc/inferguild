@@ -582,8 +582,11 @@ func TestMemberElevateCLI(t *testing.T) {
 }
 
 // TestInviteFlagValidation pins the boot gate: percentages outside
-// (0, 100] are refused, a negative cap is refused, and a relay
-// named without its sender is refused.
+// (0, 100] are refused, a negative cap is refused, and a sender
+// named without its relay is refused. A relay named without its
+// sender is accepted — the transport is shared (#121), so the
+// relay may stand for the founder's notices alone; invite mail
+// then degrades to hand-delivery.
 func TestInviteFlagValidation(t *testing.T) {
 	day := 24 * time.Hour
 	for name, c := range map[string]*inviteCfg{
@@ -593,6 +596,8 @@ func TestInviteFlagValidation(t *testing.T) {
 		"relay + from": {sponsorPct: 10, cosignerPct: 50,
 			sponsorWait: 90 * day, cosignerWait: 180 * day,
 			smtpAddr: "relay.example:25", smtpFrom: "hall@g.example"},
+		"relay without from": {sponsorPct: 10, cosignerPct: 50,
+			sponsorWait: day, cosignerWait: day, smtpAddr: "r:25"},
 	} {
 		if err := c.validate(); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -603,8 +608,8 @@ func TestInviteFlagValidation(t *testing.T) {
 		"over pct": {sponsorPct: 10, cosignerPct: 101},
 		"negative cap": {sponsorPct: 10, cosignerPct: 50,
 			sponsorWait: -day, cosignerWait: day},
-		"relay without from": {sponsorPct: 10, cosignerPct: 50,
-			sponsorWait: day, cosignerWait: day, smtpAddr: "r:25"},
+		"from without relay": {sponsorPct: 10, cosignerPct: 50,
+			sponsorWait: day, cosignerWait: day, smtpFrom: "h@g.example"},
 	} {
 		if err := c.validate(); err == nil {
 			t.Errorf("%s: accepted", name)

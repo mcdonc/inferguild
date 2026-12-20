@@ -147,6 +147,9 @@ Bless it:
   guildhall catalog approve beadle qwen3-14b-q4
 ```
 
+The real mail also carries the engine, the per-file digests with
+sizes, the whole set's digest, and the deny line.
+
 Three flags govern the mail, all empty by default:
 
 - `-notify-email ADDR`: the founder's inbox. Empty keeps the
@@ -157,12 +160,22 @@ Three flags govern the mail, all empty by default:
   `127.0.0.1:25`, the loopback MTA on the hall's own host. A
   relay named here also carries the invite mail (#117), and the
   absence doorbell (#122), the verdict mail (#126), and invite
-  delivery (#127) send over it too.
+  delivery (#127) will send over the same relay. The invite mail
+  names its sender with `-smtp-from`; the founder's notices do
+  not need it.
 
 The mail is a doorbell, not a workflow. The queue stays the
 source of truth: the proposal is durable before the mail
 composes. A failed send costs one warning line in the hall's log.
-A missed doorbell delays a blessing. It never loses one.
+A hung relay fails inside a 30-second budget, the same one
+warning line. A missed doorbell delays a blessing. It never loses
+one.
+
+A re-proposal rings the bell again: each arrival sends one mail,
+and the queue still holds one row per member and model. A proposal
+whose model id carries a line break cannot travel in a subject
+header. The send refuses, the warning line names the draft, and
+the queue still lists it.
 
 The NixOS module exposes the same three knobs:
 `services.guildhall.notifyEmail`, `notifyFrom`, and

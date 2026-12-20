@@ -241,9 +241,10 @@ func TestFounderMailLane(t *testing.T) {
 	if err != nil || p == nil {
 		t.Fatalf("the mailed draft is not queued: %v, %v", p, err)
 	}
-	// Exactly one mail per proposal: the intake has drained (the
-	// ledger holds the row and the relay answered), so a second
-	// send would already be in flight.
+	// Exactly one mail per proposal: only one send exists in the
+	// code, and it fired (the relay answered). The sleep only bounds
+	// how long the test listens for a duplicate that would have to
+	// come from a code bug landing within it.
 	time.Sleep(250 * time.Millisecond)
 	select {
 	case extra := <-s.mails:
@@ -376,22 +377,29 @@ func TestNotifySenderOf(t *testing.T) {
 }
 
 // TestNotifyNote pins the boot line: the off shape claims no
-// segment, the on shape names the inbox and the relay in force.
+// segment, the on shape names the inbox and the relay in force,
+// and a doorbell with no queue behind it claims nothing either —
+// the runServer warning names the missing flags instead.
 func TestNotifyNote(t *testing.T) {
-	if got := notifyNote(notifyCfg{}, ""); got != "" {
+	if got := notifyNote(notifyCfg{}, "", true); got != "" {
 		t.Errorf("an off doorbell claimed %q", got)
+	}
+	if got := notifyNote(
+		notifyCfg{email: "founder@g.example"}, "", false,
+	); got != "" {
+		t.Errorf("a queueless doorbell claimed %q", got)
 	}
 	want := "; founder mail: blessing notices to founder@g.example" +
 		" via 127.0.0.1:25"
 	if got := notifyNote(
-		notifyCfg{email: "founder@g.example"}, "",
+		notifyCfg{email: "founder@g.example"}, "", true,
 	); got != want {
 		t.Errorf("note = %q, want %q", got, want)
 	}
 	want = "; founder mail: blessing notices to founder@g.example" +
 		" via relay:2525"
 	if got := notifyNote(
-		notifyCfg{email: "founder@g.example"}, "relay:2525",
+		notifyCfg{email: "founder@g.example"}, "relay:2525", true,
 	); got != want {
 		t.Errorf("note = %q, want %q", got, want)
 	}

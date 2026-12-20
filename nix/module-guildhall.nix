@@ -121,9 +121,7 @@ let
     ++ lib.optional (cfg.releaseDir != null) "-release-dir ${escapeExecArg (toString cfg.releaseDir)}"
     ++ lib.optional (cfg.linkBase != null) "-link-base ${escapeExecArg cfg.linkBase}"
     ++ lib.optional (cfg.smtpAddress != null) "-smtp-addr ${escapeExecArg cfg.smtpAddress}"
-    ++ lib.optionals (cfg.notifyEmail != null) [
-      "-notify-email ${escapeExecArg cfg.notifyEmail}"
-    ]
+    ++ lib.optional (cfg.notifyEmail != null) "-notify-email ${escapeExecArg cfg.notifyEmail}"
     ++ lib.optional (cfg.notifyFrom != null) "-notify-from ${escapeExecArg cfg.notifyFrom}"
     ++ lib.optionals cfg.backup.enable [
       "-backup-dir ${escapeExecArg backupDir}"
@@ -299,11 +297,10 @@ in
       default = null;
       description = ''
         host:port of the SMTP relay the hall's mail sends through
-        (#117, #121). Default null: the flag is not passed, invite
-        mail stays off (the mint waits for hand-delivery), and
-        founder notices fall back to the loopback relay
-        127.0.0.1:25 — the hall's host runs a local MTA in the
-        deployed shape.
+        (#117, #121). Default null: the flag is not passed. Invite
+        mail stays off (the mint waits for hand-delivery). Founder
+        notices fall back to the loopback relay 127.0.0.1:25, the
+        hall's own MTA in the deployed shape.
       '';
     };
 
@@ -312,8 +309,8 @@ in
       default = null;
       description = ''
         The founder's inbox (#121): every queued catalog proposal
-        emails it one notice. Default null: the doorbell is off —
-        nothing sends and nothing logs at boot.
+        emails it one notice. Default null: the doorbell is off.
+        Nothing sends and nothing logs at boot.
       '';
     };
 

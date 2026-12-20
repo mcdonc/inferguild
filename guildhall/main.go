@@ -405,6 +405,7 @@ func runServer(cfg serverCfg) int {
 	// The doorbell (#121): built from the notify flags, nil when no
 	// inbox is configured — the queue then runs exactly as before.
 	fm := founderMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log)
+	warnDoorbellWithoutQueue(fm, pq, log)
 	hubCfg := hub.Config{
 		Store:       store,
 		LinkBaseURL: base,
@@ -779,6 +780,24 @@ func identifyOf(
 	}
 }
 
+// warnDoorbellWithoutQueue says the one line a configured doorbell
+// with no queue behind it needs heard (#121): notices are wired to
+// the proposal intake, and a hall with no ledger or no catalog
+// mounts none — the inbox would hear nothing, silently.
+func warnDoorbellWithoutQueue(
+	fm *founderMail,
+	pq *proposalQueue,
+	log *slog.Logger,
+) {
+	if fm == nil || pq != nil {
+		return
+	}
+	log.Warn(
+		"founder mail is on but no proposal queue is mounted — " +
+			"notices need -ledger and -catalog; nothing will send",
+	)
+}
+
 // serveHTTP announces the listener (the boot line is the lane
 // scripts' sync point, so it prints only after net.Listen bound —
 // "listening" is a fact, not a hope) and serves until the server
@@ -822,7 +841,7 @@ func serveHTTP(
 			foyerNote(prefix, keys != nil, rel != nil,
 				cfg.ledgerPath != ""),
 			proposalNote(proposals),
-			notifyNote(cfg.notify, cfg.inv.smtpAddr),
+			notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals),
 		)
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)

@@ -140,6 +140,49 @@ func TestSendFailsOnDeadRelay(t *testing.T) {
 	}
 }
 
+// TestSendBoundsAHungRelay pins the hang budget: a relay that
+// accepts the TCP connection and then never speaks fails the send
+// inside the conversation's budget instead of parking the sender
+// forever.
+func TestSendBoundsAHungRelay(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	accepted := make(chan struct{})
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		close(accepted)
+		// Hold the socket open, say nothing.
+		time.Sleep(5 * time.Second)
+		conn.Close()
+	}()
+	t.Cleanup(func() { _ = ln.Close() })
+
+	sender := &SMTP{
+		Addr: ln.Addr().String(), From: "hall@guild.example",
+		Timeout: 300 * time.Millisecond,
+	}
+	done := make(chan error, 1)
+	go func() { done <- sender.Send("cy@example.com", "s", "b") }()
+	select {
+	case <-accepted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the relay never accepted the connection")
+	}
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a hung relay was not an error")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the hung relay parked the sender past its budget")
+	}
+}
+
 // TestRenderDots pins the RFC 5321 dot-stuffing: a body line that
 // starts with a dot travels doubled, so it cannot end the DATA
 // early.

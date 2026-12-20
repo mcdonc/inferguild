@@ -42,9 +42,13 @@ type inviteCfg struct {
 	smtpFrom     string
 }
 
-// validate refuses the limits no guild can mean and a relay named
-// without its sender. The rulebook owns the limits' arithmetic;
-// the flags must only be in its vocabulary.
+// validate refuses the limits no guild can mean and a sender
+// named without its relay. A relay named without its sender is no
+// refusal: the relay is the hall's shared transport, so it may
+// stand for the founder's notices alone (#121) — invite mail then
+// degrades to hand-delivery, loudly (inviteWiringOf's boot
+// warning, deliver's per-mint line). The rulebook owns the limits'
+// arithmetic; the flags must only be in its vocabulary.
 func (c *inviteCfg) validate() error {
 	l := invite.Limits{
 		SponsorPct:      c.sponsorPct,
@@ -55,10 +59,10 @@ func (c *inviteCfg) validate() error {
 	if err := l.Validate(); err != nil {
 		return err
 	}
-	if c.smtpAddr != "" && c.smtpFrom == "" {
+	if c.smtpFrom != "" && c.smtpAddr == "" {
 		return fmt.Errorf(
-			"-smtp-addr is set but -smtp-from is empty — the invite mail " +
-				"needs the address it is sent from",
+			"-smtp-from is set but -smtp-addr is empty — the sender " +
+				"names no relay; set -smtp-addr or drop -smtp-from",
 		)
 	}
 	return nil
@@ -75,11 +79,14 @@ func (c *inviteCfg) limits() invite.Limits {
 }
 
 // senderOf builds the mint's transport: an SMTP sender when the
-// flags name a relay, nil when not — a hall with no relay degrades
-// to hand-delivery by design, and the mint logs the fact instead of
-// pretending a mail went out.
+// flags name both relay and sender, nil when not — a hall with no
+// relay, or a relay with no From, degrades to hand-delivery by
+// design, and the mint logs the fact instead of pretending a mail
+// went out. A relay with no sender is the valid shape since #121:
+// the transport is shared, and the founder's notices supply their
+// own From.
 func senderOf(c *inviteCfg) mail.Sender {
-	if c.smtpAddr == "" {
+	if c.smtpAddr == "" || c.smtpFrom == "" {
 		return nil
 	}
 	return &mail.SMTP{Addr: c.smtpAddr, From: c.smtpFrom}
@@ -118,9 +125,10 @@ func addInviteFlags() *inviteCfg {
 	)
 	flag.StringVar(
 		&c.smtpAddr, "smtp-addr", "",
-		"host:port of the SMTP relay the invite mail sends through (empty: "+
-			"mail off — mints still work, the code waits for hand-delivery; "+
-			"the transport #121's founder mail rides too)",
+		"host:port of the SMTP relay the hall's mail sends through (invite "+
+			"mail needs -smtp-from beside it — without one, mints fall back "+
+			"to hand-delivery; the founder notices #121 sends over the same "+
+			"relay From the -notify-email address)",
 	)
 	flag.StringVar(
 		&c.smtpFrom, "smtp-from", "",
@@ -173,6 +181,18 @@ func inviteWiringOf(
 ) *inviteSurface {
 	if led == nil || keys == nil {
 		return nil
+	}
+	// The shared-relay posture (#121): a relay may stand for the
+	// founder's notices alone, so a missing -smtp-from is no boot
+	// refusal — but the operator must hear why invite mail will
+	// not send.
+	if cfg.inv.smtpAddr != "" && cfg.inv.smtpFrom == "" {
+		log.Warn(
+			"invite mail is off: -smtp-addr names a relay but -smtp-from " +
+				"names no sender, so mints log hand-delivery at every mint " +
+				"(the founder notices #121 sends over the same relay with " +
+				"their own From)",
+		)
 	}
 	return &inviteSurface{
 		keys: keys, led: led, base: base, guild: cfg.guildName,
@@ -227,7 +247,7 @@ func inviteNote(c inviteCfg, mounted bool) string {
 		return ""
 	}
 	mailWord := "off (hand-delivery)"
-	if c.smtpAddr != "" {
+	if c.smtpAddr != "" && c.smtpFrom != "" {
 		mailWord = "via " + c.smtpAddr
 	}
 	founder := c.founder
