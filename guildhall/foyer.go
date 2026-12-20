@@ -121,9 +121,13 @@ func linkMountPrefix(base string, log *slog.Logger) string {
 // from what is actually mounted — no key store, no account route;
 // no release dir, no installer paths.
 func foyerNote(prefix string, keys, rel, invites bool) string {
+	// The invite page mounts at the root and under the prefix, the
+	// same two ways the link page does — the note says whichever
+	// shape the boots route actually serves.
 	invitePage := ""
 	if invites {
-		invitePage = ", invite confirm at GET /invite/<code>"
+		invitePage = ", invite confirm at GET " + prefix +
+			"/invite/<code>"
 	}
 	if prefix == "" {
 		return "; front door at GET / and link confirm at GET " +

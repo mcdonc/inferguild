@@ -534,8 +534,8 @@ members' CLI; the beadle wire (§1–§9) carries none of it.
 
 1. **Draft.** A sponsor writes the invitation: the invitee's
    display name, the mailbox the invite will go to, and a one-line
-   reason the invitee and the founder both read. The row lands in
-   the ledger, and the row is written once. No code exists.
+   reason the invitee and the founder both read. The row is written
+   to the ledger once. No code exists.
 2. **Cosign.** A distinct member signs it with their own member
    key. The cosigner is never the sponsor.
 3. **Mint.** Both signatures present, the hall mints the code:
@@ -616,7 +616,7 @@ The lifecycle moves the rest:
 | email | the mailbox the invite goes to; the sponsor attests it |
 | reason | the one line the invitee and the founder both read |
 | sponsor | the member who wrote the invitation |
-| cosigner | the second signature; absent until it lands |
+| cosigner | the second signature; absent until it is given |
 | status | drafted, signed, or minted |
 | code | the capability; empty until the mint, unique when set |
 | drafted_at / cosigned_at / minted_at | the lifecycle's stamps |

@@ -817,8 +817,14 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 // page it would 404 on.
 func TestFoyerNoteOmitsUnmountedInvitePage(t *testing.T) {
 	withPage := foyerNote("", false, false, true)
-	if !strings.Contains(withPage, "/invite/<code>") {
+	if !strings.Contains(withPage, "GET /invite/<code>") {
 		t.Errorf("mounted note lacks the invite page: %q", withPage)
+	}
+	prefixed := foyerNote("/guildhall", false, false, true)
+	if !strings.Contains(
+		prefixed, "GET /guildhall/invite/<code>",
+	) {
+		t.Errorf("prefixed note lost the prefix: %q", prefixed)
 	}
 	without := foyerNote("", false, false, false)
 	if strings.Contains(without, "invite") {
