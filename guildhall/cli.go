@@ -464,8 +464,7 @@ func runTokenIssue(args []string) int {
 	path, _ := filepath.Abs(*tokens)
 	fmt.Fprintf(
 		os.Stderr,
-		"guildhall: serving token issued for %s (%s) in %s — printed once, "+
-			"never stored; the file holds only its hash\n",
+		"guildhall: serving token issued for %s (%s) in %s\n",
 		*member,
 		*label,
 		path,
