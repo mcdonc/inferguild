@@ -201,6 +201,10 @@ func inviteDo(
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The page assertions are the browser shape; the API routes are
+	// indifferent. A machine client's invite GET now answers JSON
+	// (#157), so the header decides which render the test reads.
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}

@@ -163,3 +163,41 @@ func (s *Store) Earnings(member string) (int64, error) {
 	}
 	return e, nil
 }
+
+// EntriesFor is the member's slice of the journal — every entry
+// whose debit or credit leg names the member, newest first, capped
+// at limit rows (0: the default cap, tabLimit). The tab (#157)
+// reads it; the whole-journal read stays Entries'.
+func (s *Store) EntriesFor(member string, limit int) ([]Entry, error) {
+	if member == "" {
+		return nil, fmt.Errorf(
+			"ledger: entries for a member needs a name",
+		)
+	}
+	if limit <= 0 {
+		limit = tabLimit
+	}
+	rows, err := s.q.ListJournalForMember(context.Background(),
+		queries.ListJournalForMemberParams{
+			Debit:  member,
+			Credit: member,
+			Limit:  int64(limit),
+		})
+	if err != nil {
+		return nil, fmt.Errorf("ledger: entries for %s: %w", member, err)
+	}
+	out := make([]Entry, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Entry{
+			ID: r.Entry, Debit: r.Debit, Credit: r.Credit, Groats: r.Groats,
+			Kind: r.Kind, Job: r.Job, Node: r.Node, Model: r.Model,
+			Voided: r.Voided != 0,
+		})
+	}
+	return out, nil
+}
+
+// tabLimit is the tab's default entry cap: the newest 200 lines.
+// The list is a pull-record view, not a bulk export; a member who
+// wants more history asks the founder.
+const tabLimit = 200

@@ -141,3 +141,14 @@ SET status = ?, reason = ?, decided_at = ?
 WHERE member = ? AND model = ? AND status = 'pending'
 RETURNING id, member, node, model, container, quant, context, engine,
     files, status, reason, proposed_at, decided_at;
+
+-- name: ListJournalForMember :many
+SELECT entry, debit, credit, groats, kind, job, node, model, voided
+FROM journal WHERE debit = ? OR credit = ?
+ORDER BY entry DESC LIMIT ?;
+
+-- name: ListModelProposalsForMember :many
+SELECT id, member, node, model, container, quant, context, engine,
+    files, status, reason, proposed_at, decided_at
+FROM model_proposals WHERE member = ?
+ORDER BY proposed_at DESC, id DESC;

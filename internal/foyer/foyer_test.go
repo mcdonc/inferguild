@@ -104,7 +104,16 @@ func startFoyer(
 // get fetches one URL and returns status and body.
 func get(t *testing.T, url string) (int, string) {
 	t.Helper()
-	resp, err := http.Get(url) //nolint:noctx // test
+	req, err := http.NewRequest(http.MethodGet, url, nil) //nolint:noctx // test
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	// The pages are the browser shape: an Accept that prefers HTML.
+	// A plain http.Get would now read as the machine client and get
+	// JSON back from the routes that serve both (the invite page,
+	// issue #157).
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET %s: %v", url, err)
 	}

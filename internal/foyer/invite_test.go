@@ -5,6 +5,7 @@ package foyer_test
 // side of the resolution is pinned in the guildhall's tests.
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -171,5 +172,48 @@ func TestHouseRulesCarryTheDuty(t *testing.T) {
 	if !strings.Contains(page, "an invitation is two members' word") ||
 		!strings.Contains(page, "answer for who you bring") {
 		t.Errorf("house rules lack the duty sentence:\n%s", page)
+	}
+}
+
+// TestInviteJSONAnswer pins the machine shape (#157): `guild join`
+// asks for the attestation without an HTML Accept and gets the same
+// facts as JSON.
+func TestInviteJSONAnswer(t *testing.T) {
+	live := func(code string) (foyer.InviteView, error) {
+		if code != "inv_GOODCODE23" {
+			return foyer.InviteView{}, foyer.ErrInviteUnknown
+		}
+		return foyer.InviteView{
+			Invitee: "cy", Email: "cy@example.com",
+			Sponsor: "ada", Cosigner: "brin",
+			Reason:  "climbing partner",
+			Expires: "4 July 2025",
+		}, nil
+	}
+	srv := startInvitePage(t, live)
+	url := srv.URL + "/invite/inv_GOODCODE23"
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatalf("GET invite: %v", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET invite: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET invite: %d, want 200", resp.StatusCode)
+	}
+	ct := resp.Header.Get("Content-Type")
+	if !strings.Contains(ct, "application/json") {
+		t.Fatalf("content type %q, want JSON", ct)
+	}
+	var v foyer.InviteView
+	if err := json.NewDecoder(resp.Body).Decode(&v); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if v.Invitee != "cy" || v.Sponsor != "ada" || v.Cosigner != "brin" {
+		t.Errorf("attestation mismatch: %+v", v)
 	}
 }

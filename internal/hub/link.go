@@ -7,7 +7,10 @@ import (
 	"math/big"
 	"net/http"
 	"regexp"
+	"sort"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // DefaultLinkCodeTTL is how long a link code stays approvable before
@@ -179,6 +182,22 @@ func (h *Hub) dropLink(s *session) {
 	}
 }
 
+// denyClose ends a denied linking session (#157): a normal closure
+// whose reason says why — the machine's dial loop retries and the
+// §2 flow starts over with a fresh code.
+func (s *session) denyClose() {
+	cerr := s.conn.Close(websocket.StatusNormalClosure, "link denied")
+	if cerr != nil {
+		s.hub.log.Debug(
+			"close after link deny failed",
+			"remote",
+			s.remote,
+			"err",
+			cerr,
+		)
+	}
+}
+
 // newNodeCredentials mints link.granted's payload: a node id and its
 // bearer token, both random (crypto/rand — unguessable beats
 // sequential, and nothing here needs to read them back in order).
@@ -290,4 +309,68 @@ func (h *Hub) LinkApproveHandler() http.HandlerFunc {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintf(w, "approved: %s may now poll\n", member)
 	}
+}
+
+// LinkPendingView is one open link request as the member surface
+// shows it (#157): the code, the URL link.pending carried, and the
+// human-readable expiry — the facts an approval or a denial names.
+type LinkPendingView struct {
+	Code    string `json:"code"`
+	URL     string `json:"url"`
+	Expires string `json:"expires"`
+}
+
+// PendingLinks lists the open link requests, codes ascending. A
+// request carries no member until an approval binds one — the code
+// is the whole capability — so the list is the guild's open door:
+// any member key may pull any machine into their own account.
+func (h *Hub) PendingLinks() []LinkPendingView {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := h.cfg.Now()
+	codes := make([]string, 0, len(h.links))
+	for code := range h.links {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	out := make([]LinkPendingView, 0, len(codes))
+	for _, code := range codes {
+		st := h.links[code]
+		if !now.Before(st.expires) {
+			continue // expired: the next poll re-mints it elsewhere
+		}
+		out = append(out, LinkPendingView{
+			Code:    code,
+			URL:     h.linkURL(code),
+			Expires: st.expires.UTC().Format(time.RFC3339),
+		})
+	}
+	return out
+}
+
+// DenyLink refuses one open link request (#157): the code stops
+// being approvable and the linking session closes, so the machine's
+// dial loop starts over — a fresh code lands in the list if the
+// machine keeps asking, and a deny is a "not into my account", not
+// a guild-wide ban. Denying an expired code is the TTL's error;
+// an unknown or spent code is ErrUnknownLink.
+func (h *Hub) DenyLink(code string) error {
+	h.mu.Lock()
+	st, ok := h.links[code]
+	if !ok {
+		h.mu.Unlock()
+		return ErrUnknownLink
+	}
+	if !h.cfg.Now().Before(st.expires) {
+		h.mu.Unlock()
+		return ErrLinkExpired
+	}
+	delete(h.links, code)
+	if st.session.link == st {
+		st.session.link = nil
+	}
+	sess := st.session
+	h.mu.Unlock()
+	sess.denyClose()
+	return nil
 }

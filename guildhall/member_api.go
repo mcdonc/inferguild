@@ -1,0 +1,662 @@
+package main
+
+// The member API (issue #157): the hall-side routes the `guild`
+// command drives, so the member verbs are ordinary client calls —
+// the member key authenticates every one of them, the way the
+// invitations API (#117) established. One file holds the whole
+// surface: redemption (join), link management (list, approve,
+// deny), the address re-point, the serving-token mint and revoke,
+// and the tab.
+//
+// The member key's discipline carries here untouched: it travels in
+// the Authorization header alone, is never logged, and never
+// accepted on a query string. Redemption is the one public route —
+// the invite code is the capability, and the minted member key is
+// its answer, shown once.
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"log/slog"
+
+	"github.com/mcdonc/inferguild/internal/foyer"
+	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/invite"
+	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/servingtoken"
+)
+
+// memberSurface is the member API's dependencies, wired once at
+// boot from the pieces runServer already holds. keys nil (the dev
+// loop's -auth=false) mounts nothing: the member key is the root
+// credential of every route here. Each route checks its own deeper
+// dependency (ledger, serving tokens) and refuses with 503 when
+// the store it needs is not open.
+type memberSurface struct {
+	keys *memberkey.File
+	toks *servingtoken.File
+	led  *ledger.Store
+	hub  *hub.Hub
+	base string
+	log  *slog.Logger
+	// floorDefault is the assembly's floor for members without a
+	// floors row — the number the tab shows when no row stands.
+	floorDefault int64
+}
+
+// memberWiringOf builds the member surface: mounted when a key
+// store is open, nil when not. led and toks may each be nil — the
+// routes that need them refuse with 503, the routes that do not
+// still work.
+func memberWiringOf(
+	keys *memberkey.File,
+	toks *servingtoken.File,
+	led *ledger.Store,
+	h *hub.Hub,
+	base string,
+	floorDefault int64,
+	log *slog.Logger,
+) *memberSurface {
+	if keys == nil {
+		return nil
+	}
+	return &memberSurface{
+		keys: keys, toks: toks, led: led, hub: h, base: base,
+		floorDefault: floorDefault, log: log,
+	}
+}
+
+// mountMemberRoutes registers the member API on the guildhall's
+// mux. s nil (no key store) registers nothing.
+func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
+	if s == nil {
+		return
+	}
+	mux.Handle("POST /invite/{code}/redeem", s.redeemHandler())
+	mux.Handle("GET /links", s.auth(s.linksHandler))
+	mux.Handle("POST /links/{code}/approve", s.auth(s.linkApproveHandler))
+	mux.Handle("POST /links/{code}/deny", s.auth(s.linkDenyHandler))
+	mux.Handle("POST /account/address", s.auth(s.addressHandler))
+	mux.Handle("POST /tokens", s.auth(s.tokenIssueHandler))
+	mux.Handle("POST /tokens/revoke", s.auth(s.tokenRevokeHandler))
+	mux.Handle("GET /account/tab", s.auth(s.tabHandler))
+}
+
+// auth is the member-key gate, byte-identical in shape to the
+// invitations surface's (#117) and the account page's (#53): one
+// Bearer header, one fixed 401, no oracle.
+func (s *memberSurface) auth(
+	next func(http.ResponseWriter, *http.Request, string),
+) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		tok, ok := memberkey.Bearer(req)
+		if !ok {
+			s.unauthorized(w)
+			return
+		}
+		member, ok := s.keys.Lookup(tok)
+		if !ok {
+			s.unauthorized(w)
+			return
+		}
+		next(w, req, member)
+	})
+}
+
+func (s *memberSurface) unauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
+	http.Error(w, "invalid or missing member key", http.StatusUnauthorized)
+}
+
+// needLedger gates the routes that read or write the ledger: a
+// guildhall without one refuses with 503 — numbers and records it
+// cannot derive are ones it must not invent (the account surface's
+// rule).
+func (s *memberSurface) needLedger(w http.ResponseWriter) bool {
+	if s.led != nil {
+		return true
+	}
+	http.Error(w, "no ledger is open (-ledger names no store)",
+		http.StatusServiceUnavailable)
+	return false
+}
+
+// needTokens gates the token routes: a guildhall without the
+// serving-tokens store (the dev loop's -auth=false) mints nothing.
+func (s *memberSurface) needTokens(w http.ResponseWriter) bool {
+	if s.toks != nil {
+		return true
+	}
+	http.Error(w, "no serving-token store is open (-api-tokens names no file)",
+		http.StatusServiceUnavailable)
+	return false
+}
+
+// decodeBody reads one JSON object of at most 64 KiB into v — the
+// invitations API's cap, kept.
+func decodeBody(w http.ResponseWriter, req *http.Request, v any) bool {
+	dec := json.NewDecoder(io.LimitReader(req.Body, 1<<16))
+	if err := dec.Decode(v); err != nil {
+		http.Error(w, "the body is one JSON object", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// ---------------------------------------------------------------- join
+
+// redeemBody is POST /invite/{code}/redeem's shape: the display
+// name the new member goes by. It must be the attested invitee —
+// the sponsor vouched for that person, and the invitation mints
+// that member, not another (#120's rule).
+type redeemBody struct {
+	Name string `json:"name"`
+}
+
+// redeemReply is the mint's answer. The key is in it once — this
+// response is the only place the plaintext ever travels after the
+// mint, and the route never logs it.
+type redeemReply struct {
+	Member string `json:"member"`
+	Key    string `json:"key"`
+}
+
+// redeemHandler serves POST /invite/{code}/redeem — the signup on
+// rails (#120), mounted when a ledger and a key store are both
+// open. The code is the capability; the name must be the attested
+// invitee. liveRedeemable judges the code, grantRedeemed runs the
+// mint; the handler is the wiring between them.
+func (s *memberSurface) redeemHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			http.Error(w, "POST to redeem an invite code",
+				http.StatusMethodNotAllowed)
+			return
+		}
+		if s.led == nil {
+			http.Error(w, "no ledger is open (-ledger names no store)",
+				http.StatusServiceUnavailable)
+			return
+		}
+		inv, ok := s.liveRedeemable(w, req.PathValue("code"))
+		if !ok {
+			return
+		}
+		var body redeemBody
+		if !decodeBody(w, req, &body) {
+			return
+		}
+		name := strings.TrimSpace(body.Name)
+		if name == "" {
+			http.Error(w, "the redeem needs the member's display name",
+				http.StatusBadRequest)
+			return
+		}
+		if name != inv.Invitee {
+			http.Error(
+				w,
+				"the name is not the attested invitee — the invitation "+
+					"mints "+inv.Invitee+", the person the sponsor vouched for",
+				http.StatusForbidden,
+			)
+			return
+		}
+		s.grantRedeemed(w, inv, name)
+	})
+}
+
+// liveRedeemable judges one invite code: the minted shape, a real
+// minted row, unspent, unexpired. Every refusal writes its own
+// response; ok false means stop.
+func (s *memberSurface) liveRedeemable(
+	w http.ResponseWriter,
+	code string,
+) (*ledger.Invitation, bool) {
+	if !inviteCodeShapeOK(code) {
+		http.Error(w, foyer.ErrInviteUnknown.Error(), http.StatusNotFound)
+		return nil, false
+	}
+	inv, err := s.led.InvitationByCode(code)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return nil, false
+	}
+	if inv == nil || inv.Status != ledger.StatusMinted || inv.GrantedAt != "" {
+		http.Error(w, foyer.ErrInviteUnknown.Error(), http.StatusNotFound)
+		return nil, false
+	}
+	expires, perr := time.Parse(time.RFC3339Nano, inv.Expires)
+	if perr != nil || !time.Now().Before(expires) {
+		http.Error(w, foyer.ErrInviteExpired.Error(), http.StatusGone)
+		return nil, false
+	}
+	return inv, true
+}
+
+// grantRedeemed runs the mint: member row, key, then the
+// once-gate. The key's plaintext exists in this reply and nowhere
+// else — the store holds its hash, the log nothing at all. A lost
+// grant (a concurrent redemption won) revokes the key it minted: a
+// code grants exactly once, and the loser leaves with nothing.
+func (s *memberSurface) grantRedeemed(
+	w http.ResponseWriter,
+	inv *ledger.Invitation,
+	name string,
+) {
+	if err := s.led.EnsureMember(name); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	key, err := s.keys.Issue(name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := s.led.GrantInvitation(inv.ID); err != nil {
+		// The race lost (or the code died between the checks):
+		// undo the key and refuse. The winner's answer stands.
+		if rerr := s.keys.Revoke(key); rerr != nil {
+			s.log.Error("invite redeemed elsewhere but the loser key " +
+				"revocation failed; revoke it by hand")
+		}
+		http.Error(w,
+			"this invitation was already used or has just expired — "+
+				"a code grants exactly once",
+			http.StatusConflict)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(redeemReply{Member: name, Key: key})
+}
+
+// inviteCodeShapeOK mirrors foyer's shape gate without importing
+// the page package's handler world: the minted shape is inv_ plus
+// ten characters, digits and uppercase letters (no 0, 1, O, I).
+func inviteCodeShapeOK(code string) bool {
+	if len(code) != len("inv_")+10 || !strings.HasPrefix(code, "inv_") {
+		return false
+	}
+	for _, c := range code[len("inv_"):] {
+		switch {
+		case c >= '2' && c <= '9', c >= 'A' && c <= 'Z':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// ---------------------------------------------------------------- links
+
+// linksHandler serves GET /links: the machines asking to be
+// linked, codes ascending. Any member key sees the open requests —
+// a request binds to no member until an approval names one.
+func (s *memberSurface) linksHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	_ string,
+) {
+	if req.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(s.hub.PendingLinks())
+}
+
+// linkApproveHandler serves POST /links/{code}/approve: the caller's
+// member name is the account the machine joins — the confirm
+// page's job (#116), driven from the member's own machine.
+func (s *memberSurface) linkApproveHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	code := req.PathValue("code")
+	if !hub.ValidLinkCode(code) {
+		http.Error(w, hub.ErrUnknownLink.Error(), http.StatusNotFound)
+		return
+	}
+	if err := s.hub.ApproveLink(code, member); err != nil {
+		writeLinkErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(map[string]string{
+		"status": "approved", "code": code, "member": member,
+	})
+}
+
+// linkDenyHandler serves POST /links/{code}/deny: the request dies
+// and the machine's dial loop starts over. A deny is a "not into my
+// account", not a guild-wide ban.
+func (s *memberSurface) linkDenyHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	_ string,
+) {
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	code := req.PathValue("code")
+	if !hub.ValidLinkCode(code) {
+		http.Error(w, hub.ErrUnknownLink.Error(), http.StatusNotFound)
+		return
+	}
+	if err := s.hub.DenyLink(code); err != nil {
+		writeLinkErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(map[string]string{"status": "denied", "code": code})
+}
+
+// writeLinkErr maps the hub's link errors to statuses: expired is
+// 410, unknown or spent is 404, anything else is the 500 it is.
+func writeLinkErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, hub.ErrLinkExpired):
+		http.Error(w, hub.ErrLinkExpired.Error(), http.StatusGone)
+	case errors.Is(err, hub.ErrUnknownLink):
+		http.Error(w, hub.ErrUnknownLink.Error(), http.StatusNotFound)
+	default:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+// ---------------------------------------------------------------- address
+
+// addressBody is POST /account/address's shape: the new mailbox.
+type addressBody struct {
+	Address string `json:"address"`
+}
+
+// addressHandler serves POST /account/address — #128's act: the
+// member re-points their address, self-executing, never verified.
+// The record is the ledger's member_events row (kind "address"),
+// visible in the tab like every other member event.
+func (s *memberSurface) addressHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.needLedger(w) {
+		return
+	}
+	var body addressBody
+	if !decodeBody(w, req, &body) {
+		return
+	}
+	addr := strings.TrimSpace(body.Address)
+	if !invite.ValidEmail(addr) {
+		http.Error(w, "that is not an address — one @, no spaces, "+
+			"both halves present", http.StatusBadRequest)
+		return
+	}
+	if err := s.led.EnsureMember(member); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := s.led.RecordAddress(member, addr); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(map[string]string{"member": member, "address": addr})
+}
+
+// ---------------------------------------------------------------- tokens
+
+// tokenIssueBody is POST /tokens' shape: the label naming the app.
+type tokenIssueBody struct {
+	Label string `json:"label"`
+}
+
+// tokenIssueHandler serves POST /tokens — #154's mint path,
+// member-side: the member key mints a serving token for the
+// caller's own account, one label per app. The founder hand-carry
+// dies. The plaintext rides this reply alone; the store keeps its
+// hash.
+func (s *memberSurface) tokenIssueHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.needTokens(w) {
+		return
+	}
+	var body tokenIssueBody
+	if !decodeBody(w, req, &body) {
+		return
+	}
+	label := strings.TrimSpace(body.Label)
+	tok, err := s.toks.Issue(member, label)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(map[string]string{
+		"member": member, "label": label, "token": tok,
+	})
+}
+
+// tokenRevokeBody is POST /tokens/revoke's shape: the plaintext
+// token to kill.
+type tokenRevokeBody struct {
+	Token string `json:"token"`
+}
+
+// tokenRevokeHandler serves POST /tokens/revoke: the member kills
+// one of their own serving tokens by its plaintext. A token bound
+// to another member is a 404 — the reply says nothing about whose
+// it was (no oracle), and the caller's own tokens and key stand.
+func (s *memberSurface) tokenRevokeHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.needTokens(w) {
+		return
+	}
+	var body tokenRevokeBody
+	if !decodeBody(w, req, &body) {
+		return
+	}
+	tok := strings.TrimSpace(body.Token)
+	if tok == "" {
+		http.Error(w, "the revoke needs the token", http.StatusBadRequest)
+		return
+	}
+	owner, _, ok := s.toks.Lookup(tok)
+	if !ok || owner != member {
+		http.Error(w, "no such token on your account", http.StatusNotFound)
+		return
+	}
+	if err := s.toks.Revoke(tok); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(map[string]string{"status": "revoked"})
+}
+
+// ---------------------------------------------------------------- tab
+
+// tabEntry is one journal line as the tab carries it.
+type tabEntry struct {
+	ID     int64  `json:"id"`
+	Debit  string `json:"debit"`
+	Credit string `json:"credit"`
+	Groats int64  `json:"groats"`
+	Kind   string `json:"kind"`
+	Job    string `json:"job,omitempty"`
+	Node   string `json:"node,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Voided bool   `json:"voided,omitempty"`
+}
+
+// tabProposal is one proposal record as the tab carries it.
+type tabProposal struct {
+	ID         int64  `json:"id"`
+	Model      string `json:"model"`
+	Container  string `json:"container"`
+	Quant      string `json:"quant"`
+	Context    int    `json:"context"`
+	Status     string `json:"status"`
+	Reason     string `json:"reason,omitempty"`
+	ProposedAt string `json:"proposed_at"`
+	DecidedAt  string `json:"decided_at,omitempty"`
+	Files      int    `json:"files"`
+}
+
+// tabEvent is one member event as the tab carries it.
+type tabEvent struct {
+	TS     string `json:"ts"`
+	Kind   string `json:"kind"`
+	Detail string `json:"detail"`
+}
+
+// tabReply is GET /account/tab's whole answer: the numbers, the
+// newest entries, the proposal records, and the member events —
+// the pull-record view (#157), the account page's facts in machine
+// shape.
+type tabReply struct {
+	Member    string        `json:"member"`
+	Balance   int64         `json:"balance"`
+	Floor     int64         `json:"floor"`
+	Earnings  int64         `json:"earnings"`
+	Entries   []tabEntry    `json:"entries"`
+	Proposals []tabProposal `json:"proposals"`
+	Events    []tabEvent    `json:"events"`
+}
+
+// tabHandler serves GET /account/tab — the member's records in one
+// pull: the ledger numbers (the account surface's projection), the
+// newest journal lines that name them, their proposal records, and
+// their member events. Everything in it is the caller's own; the
+// member key is the only key that opens it.
+func (s *memberSurface) tabHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.needLedger(w) {
+		return
+	}
+	if err := s.led.EnsureMember(member); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	bal, err := s.led.Balance(member)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	floor := s.floorDefault
+	if f, ok, err := s.led.Floor(member); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	} else if ok {
+		floor = f
+	}
+	earn, err := s.led.Earnings(member)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	rows, err := s.led.EntriesFor(member, 0)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	entries := make([]tabEntry, 0, len(rows))
+	for _, r := range rows {
+		entries = append(entries, tabEntry{
+			ID: r.ID, Debit: r.Debit, Credit: r.Credit, Groats: r.Groats,
+			Kind: r.Kind, Job: r.Job, Node: r.Node, Model: r.Model,
+			Voided: r.Voided,
+		})
+	}
+	props, err := s.led.ProposalsFor(member)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	proposals := make([]tabProposal, 0, len(props))
+	for _, p := range props {
+		proposals = append(proposals, tabProposal{
+			ID: p.ID, Model: p.Model, Container: p.Container,
+			Quant: p.Quant, Context: p.Context, Status: p.Status,
+			Reason: p.Reason, ProposedAt: p.ProposedAt,
+			DecidedAt: p.DecidedAt, Files: len(p.Files),
+		})
+	}
+	events, err := s.led.Events(member)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	evs := make([]tabEvent, 0, len(events))
+	for _, e := range events {
+		evs = append(evs, tabEvent{TS: e.TS, Kind: e.Kind, Detail: e.Detail})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(tabReply{
+		Member: member, Balance: bal, Floor: floor, Earnings: earn,
+		Entries: entries, Proposals: proposals, Events: evs,
+	})
+}

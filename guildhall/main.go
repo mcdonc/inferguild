@@ -510,6 +510,12 @@ func runServer(cfg serverCfg) int {
 	if isurf != nil {
 		mountInvitationRoutes(mux, isurf)
 	}
+	// The member API (#157): the routes the `guild` command drives
+	// — redemption, link management, the address re-point, the
+	// serving-token mint, the tab. Mounted when a key store is
+	// open; each route refuses on the deeper store it needs.
+	msurf := memberWiringOf(keys, toks, led, h, base, cfg.floor, log)
+	mountMemberRoutes(mux, msurf)
 	mountReleaseChannel(mux, rel, base, log)
 	mountProposalRoutes(mux, pq)
 	srv := &http.Server{Handler: mux}
