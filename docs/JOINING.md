@@ -10,8 +10,27 @@ URLs are the target shape, not yet real.
 
 ## 1. You get invited
 
-The guild is a private club. A friend who's already in sends you a
-link. Nothing is open to strangers.
+The guild is a private club. Nothing is open to strangers.
+
+An invitation is two members' word. A member who has been in for a
+while writes it down: who you are, the mailbox the invite will go
+to, and one line saying why you belong here. A second member vouches
+for it with their own signature. Only then does the guild mint your
+invite code and mail it to that mailbox. The mail tells you who
+invited you and who vouched, and repeats the reason.
+
+You answer for who you bring. The house rules say it, and the
+software enforces it: no invite code exists until two members have
+signed.
+
+The mail can fail. The code also lives with your sponsor, who reads
+it to you by hand in that case. Whoever holds the code becomes the
+member, so treat it like a key.
+
+One more door: the guild can bring a member into its founding cohort
+late, by assembly decision. The founder marks the member, the ledger
+records the decision, and the member can invite and vouch from that
+day. Everyone who invites came in through one of these doors.
 
 ## 2. You sign up and read the rules
 
@@ -161,7 +180,7 @@ friends run on hardware they already own.
 
 | Step | The machinery (for builders) |
 | ---- | ---------------------------- |
-| invite + house rules | private guild, real identity, AUP — [DESIGN: lawfulness](DESIGN.md#lawfulness) |
+| invite + house rules | two signatures before a code exists — [PROTOCOL §10](PROTOCOL.md#10-invitations--the-attestation-lifecycle); private guild, real identity, AUP — [DESIGN: lawfulness](DESIGN.md#lawfulness) |
 | use-only membership | API key + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
 | one path at install | attach your engine — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
 | the installer | verification before writes, the attach config, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#beadle-distribution) |

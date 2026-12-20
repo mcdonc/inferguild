@@ -13,6 +13,22 @@ type Floor struct {
 	Groats int64
 }
 
+type Invitation struct {
+	ID         int64
+	Invitee    string
+	Email      string
+	Reason     string
+	Sponsor    string
+	Cosigner   sql.NullString
+	Status     string
+	Code       string
+	DraftedAt  string
+	CosignedAt string
+	MintedAt   string
+	Expires    string
+	GrantedAt  string
+}
+
 type Journal struct {
 	Entry  int64
 	Ts     string
@@ -27,8 +43,17 @@ type Journal struct {
 }
 
 type Member struct {
-	Name    string
-	Created string
+	Name     string
+	Created  string
+	Elevated string
+}
+
+type MemberEvent struct {
+	ID     int64
+	Ts     string
+	Member string
+	Kind   string
+	Detail string
 }
 
 type MeteredJob struct {

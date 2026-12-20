@@ -93,6 +93,18 @@ func main() {
 		// not a server. See runKey.
 		os.Exit(runKey(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "invite" {
+		// "guildhall invite draft|cosign|show|list" — the members'
+		// invitation CLI (#117), an authenticated HTTP client of the
+		// running guildhall. See runInvite.
+		os.Exit(runInvite(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "member" {
+		// "guildhall member elevate …" — the founder's late-founder
+		// mark (#117), a local file operation against the ledger
+		// store. See runMember.
+		os.Exit(runMember(os.Args[2:]))
+	}
 
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
 	tokensPath := flag.String(
@@ -252,6 +264,11 @@ func main() {
 			"is an inferguild of its own, so the founder names theirs",
 	)
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
+	// The invitation flags (#117): the four limits, the founder's
+	// name, and the mail relay. Declared and resolved in one place
+	// (addInviteFlags); main validates and hands them to the
+	// server unchanged.
+	inv := addInviteFlags()
 	flag.Parse()
 
 	if *showVersion {
@@ -265,6 +282,10 @@ func main() {
 		*backupInterval, *backupKeep, *assuranceFloor,
 		*challengesPath, *challengeInterval, *challengeRotate,
 	); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		os.Exit(2)
+	}
+	if err := inv.validate(); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
@@ -282,6 +303,7 @@ func main() {
 		assuranceFloor: *assuranceFloor,
 		challengesPath: *challengesPath, challengeInterval: *challengeInterval,
 		challengeRotate: *challengeRotate,
+		inv:             *inv,
 	}))
 }
 
@@ -311,6 +333,7 @@ type serverCfg struct {
 	challengesPath    string
 	challengeInterval time.Duration
 	challengeRotate   time.Duration
+	inv               inviteCfg
 }
 
 // runServer boots and serves: the tokens store, the catalog, the
@@ -337,21 +360,12 @@ func runServer(cfg serverCfg) int {
 			return 1
 		}
 	}
-	// The catalog (issue #42): loaded, validated, and signed at
-	// boot — a bad file or a loose key mode fails here, before any
-	// node trusts what this guildhall would publish. Open before
-	// the hub and relay so both can hold it; the file watch starts
-	// after the listener is up.
-	cat, err := openCatalog(cfg, log)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
-		return 1
-	}
-	// The challenge store (#90): loaded and validated at boot — a
-	// bad probe file or a wrong key fails here, before any set could
-	// be dispatched. Open before the hub so the hub can hold the
-	// result callback; the scheduler starts after the listener.
-	chal, err := openChallenges(cfg, log)
+	// The founder-curated files open before the hub and relay so
+	// both can hold them: the catalog (issue #42) loaded, signed,
+	// and validated, the challenge store (#90) loaded and judged —
+	// a bad file or a loose key mode fails here, before any node
+	// trusts what this guildhall would publish or dispatch.
+	cat, chal, err := openCuratedStores(cfg, log)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return 1
@@ -400,6 +414,14 @@ func runServer(cfg serverCfg) int {
 		return 1
 	}
 
+	// The invitation surface (#117): mounted when a ledger and a
+	// key store are both open — the rows ride the ledger, auth
+	// rides the member keys. The confirm page mounts with the
+	// ledger alone (a public page, no auth): the invitee's click
+	// surface behind the mint's mail.
+	isurf := inviteWiringOf(cfg, keys, led, base, log)
+	inviteLookup := inviteLookupOf(led)
+
 	// New attaches the relay to the hub: node frames route to jobs,
 	// node deaths fail the jobs they carried — and every terminal
 	// job's metering row lands in the ledger (#33) beside its spend
@@ -437,7 +459,7 @@ func runServer(cfg serverCfg) int {
 	mux.Handle("/node", h.Handler())
 	prefix := linkMountPrefix(base, log)
 	mountFoyerSurface(mux,
-		foyerSurfaceOf(h, cat, base, cfg.guildName, rel),
+		foyerSurfaceOf(h, cat, base, cfg.guildName, rel, inviteLookup),
 		prefix)
 	mux.Handle("/v1/chat/completions", r.Handler())
 	mux.Handle("/v1/models", r.ModelsHandler())
@@ -445,7 +467,10 @@ func runServer(cfg serverCfg) int {
 	// is mounted only when a key store exists — no keys, no skin for
 	// member keys; the status route stands on the node tokens (#20)
 	// and answers a ledgerless guildhall with its own 503.
-	mountAccountSurface(mux, keys, store, led, h, cfg.floor)
+	mountAccountSurface(mux, keys, store, led, h, cfg.floor, isurf)
+	if isurf != nil {
+		mountInvitationRoutes(mux, isurf)
+	}
 	mountReleaseChannel(mux, rel, base, log)
 	srv := &http.Server{Handler: mux}
 	errCh := serveHTTP(srv, ln, cfg, keys, base, rel, prefix)
@@ -525,7 +550,9 @@ func mountReleaseChannel(
 // mux: the member-key page at GET /account and the node-token JSON
 // the beadle's status CLI reads at GET /account/status. keys nil
 // (the dev loop's -auth=false) mounts the status route alone — no
-// key store, no skin for member keys.
+// key store, no skin for member keys. inv (the invitation surface,
+// #117) feeds the page's eligibility badges; nil leaves the
+// section off — the shapes that mint no invitations show none.
 func mountAccountSurface(
 	mux *http.ServeMux,
 	keys *memberkey.File,
@@ -533,6 +560,7 @@ func mountAccountSurface(
 	led *ledger.Store,
 	h *hub.Hub,
 	floorDefault int64,
+	inv *inviteSurface,
 ) {
 	acct := &account.Surface{
 		Keys:         keys,
@@ -540,6 +568,9 @@ func mountAccountSurface(
 		Ledger:       led,
 		Hub:          h,
 		FloorDefault: floorDefault,
+	}
+	if inv != nil {
+		acct.InvitesOf = inv.badgesOf
 	}
 	if keys != nil {
 		mux.Handle("GET /account", acct.PageHandler())
@@ -749,7 +780,7 @@ func serveHTTP(
 			os.Stderr,
 			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
 				"/v1/models (%s) (tokens: %s, auth: %s); link approvals at POST "+
-				"%s/link/<code>/approve%s%s%s\n",
+				"%s/link/<code>/approve%s%s%s%s\n",
 			version,
 			ln.Addr(),
 			ws,
@@ -759,7 +790,9 @@ func serveHTTP(
 			base,
 			releaseNote(rel),
 			accountNote(keys),
-			foyerNote(prefix, keys != nil, rel != nil),
+			inviteNote(cfg.inv, keys != nil && cfg.ledgerPath != ""),
+			foyerNote(prefix, keys != nil, rel != nil,
+				cfg.ledgerPath != ""),
 		)
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)
@@ -768,96 +801,6 @@ func serveHTTP(
 		errCh <- srv.Serve(ln)
 	}()
 	return errCh
-}
-
-// startBackupLoop runs issue #56's nightly snapshot: VACUUM INTO a
-// timestamped file in the backup dir, then retention prunes to the
-// newest -backup-keep. The loop takes the issue's "one less moving
-// part" option: the guildhall snapshots itself, no systemd timer.
-// The first snapshot runs immediately — a guildhall that has been
-// up for a minute has a backup for that minute — and the interval
-// ticks after. A failed snapshot or prune is logged, never fatal:
-// a backup problem must not take the serving guildhall down, and
-// the previous snapshots stand. The returned cancel ends the loop
-// and the done channel closes when it has fully stopped (an
-// in-flight snapshot included) — shutdown cancels, then joins, so
-// the ledger never closes under a live snapshot.
-func startBackupLoop(
-	led *ledger.Store,
-	cfg serverCfg,
-	log *slog.Logger,
-) (context.CancelFunc, <-chan struct{}) {
-	if cfg.backupDir == "" {
-		return func() {}, nil
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		snapshot := func() {
-			path, err := led.Snapshot(cfg.backupDir)
-			if err != nil {
-				log.Error(
-					"ledger snapshot failed; the previous snapshots stand",
-					"err",
-					err,
-				)
-				return
-			}
-			log.Info("ledger snapshot written", "path", path)
-			if err := ledger.PruneSnapshots(cfg.backupDir, cfg.backupKeep); err != nil {
-				log.Error(
-					"ledger snapshot prune failed",
-					"dir",
-					cfg.backupDir,
-					"keep",
-					cfg.backupKeep,
-					"err",
-					err,
-				)
-			}
-		}
-		snapshot()
-		ticker := time.NewTicker(cfg.backupInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				snapshot()
-			}
-		}
-	}()
-	return cancel, done
-}
-
-// ensureBackupDir creates the backup dir when missing (0700 — the
-// snapshots are money) and proves it writable with a probe file,
-// removed again. A dir that passes boot is one the nightly loop can
-// write.
-func ensureBackupDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("backup dir %s: %w", dir, err)
-	}
-	fi, err := os.Stat(dir)
-	if err != nil {
-		return fmt.Errorf("backup dir %s: %w", dir, err)
-	}
-	if !fi.IsDir() {
-		return fmt.Errorf("backup dir %s is not a directory", dir)
-	}
-	probe, err := os.CreateTemp(dir, ".backup-probe-*")
-	if err != nil {
-		return fmt.Errorf("backup dir %s is not writable: %w", dir, err)
-	}
-	name := probe.Name()
-	if err := probe.Close(); err != nil {
-		os.Remove(name)
-		return fmt.Errorf("backup dir %s is not writable: %w", dir, err)
-	}
-	os.Remove(name)
-	return nil
 }
 
 // startCatalogWatch runs §4's on-change half: the founder's edit

@@ -190,6 +190,15 @@ var schemaSQL string
 //go:embed schema_v1.sql
 var schemaV1SQL string
 
+// schemaV4SQL is migration v4 (#117): the invitations table — the
+// two-member attestation — beside the founding-cohort elevation
+// mark on members and its visible member_events record. Frozen at
+// release like every migration text; schema.sql is the current
+// shape this composes into.
+//
+//go:embed schema_v4.sql
+var schemaV4SQL string
+
 // journalJobIndex is migration v2 (#34): one entry per job, when
 // the entry carries one — a double-post on a terminal path refuses
 // instead of double-billing. IF NOT EXISTS keeps a concurrent
@@ -213,10 +222,12 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 // transaction together with its version row. The catalog is
 // versioned; the ledger's store is too. Concurrency: the v1/v2
 // DDL is IF NOT EXISTS, so the loser of two processes racing a
-// fresh store's first open is benign; v3's ALTERs have no such
-// form, and its loser fails Open loudly (duplicate column) — a
-// boot failure to fix, never corruption.
-var migrations = []string{schemaV1SQL, journalJobIndex, plausibilityColumns}
+// fresh store's first open is benign; v3's and v4's ALTERs have no
+// such form, and their loser fails Open loudly (duplicate column) —
+// a boot failure to fix, never corruption.
+var migrations = []string{
+	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
+}
 
 func migrate(db *sql.DB) error {
 	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (

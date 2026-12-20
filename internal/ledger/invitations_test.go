@@ -1,0 +1,308 @@
+package ledger_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/ledger"
+)
+
+// seedMembers ensures the names a test uses, in creation order —
+// the members table is the invitation foreign keys' word on who
+// exists.
+func seedMembers(t *testing.T, s *ledger.Store, names ...string) {
+	t.Helper()
+	for _, n := range names {
+		if err := s.EnsureMember(n); err != nil {
+			t.Fatalf("EnsureMember(%s): %v", n, err)
+		}
+	}
+}
+
+// TestInvitationLifecycle walks the two-signature gate end to end:
+// the draft carries no code, the cosign makes it signed but still
+// codeless, and only the mint produces the code the invitee sees.
+func TestInvitationLifecycle(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "ada", "brin")
+
+	inv, err := s.DraftInvitation(
+		"cy", "cy@example.com", "climbing partner", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	if inv.Status != ledger.StatusDrafted || inv.Code != "" {
+		t.Fatalf("draft = %+v; want status drafted and no code", inv)
+	}
+
+	// A code mint before the signature is refused: no half-approved
+	// code can exist.
+	if _, err := s.MintInvitation(
+		inv.ID, "inv_X", time.Now().Add(time.Hour),
+	); !errors.Is(err, ledger.ErrNotSignable) {
+		t.Fatalf("mint before cosign = %v; want ErrNotSignable", err)
+	}
+
+	signed, err := s.CosignInvitation(inv.ID, "brin")
+	if err != nil {
+		t.Fatalf("CosignInvitation: %v", err)
+	}
+	if signed.Status != ledger.StatusSigned || signed.Cosigner != "brin" {
+		t.Fatalf("signed = %+v; want status signed, cosigner brin", signed)
+	}
+	if signed.Code != "" {
+		t.Fatalf("a signed row carries code %q; want none", signed.Code)
+	}
+
+	// A second cosign is refused — the gate is one draft, one
+	// cosigner.
+	if _, err := s.CosignInvitation(inv.ID, "ada"); !errors.Is(
+		err, ledger.ErrNotDraftable,
+	) {
+		t.Fatalf("second cosign = %v; want ErrNotDraftable", err)
+	}
+
+	code := "inv_TESTCODE1"
+	expires := time.Now().Add(7 * 24 * time.Hour)
+	minted, err := s.MintInvitation(inv.ID, code, expires)
+	if err != nil {
+		t.Fatalf("MintInvitation: %v", err)
+	}
+	if minted.Status != ledger.StatusMinted || minted.Code != code {
+		t.Fatalf("minted = %+v; want status minted with the code", minted)
+	}
+	if _, err := s.MintInvitation(
+		inv.ID, "inv_AGAIN", expires,
+	); !errors.Is(err, ledger.ErrNotSignable) {
+		t.Fatalf("second mint = %v; want ErrNotSignable", err)
+	}
+
+	// The reads agree: by id and by code.
+	got, err := s.Invitation(inv.ID)
+	if err != nil || got.Code != code {
+		t.Fatalf("Invitation(%d) = %+v, %v; want the minted row", inv.ID, got, err)
+	}
+	byCode, err := s.InvitationByCode(code)
+	if err != nil || byCode == nil || byCode.ID != inv.ID {
+		t.Fatalf("InvitationByCode = %+v, %v; want row %d", byCode, err, inv.ID)
+	}
+
+	// A draft's shapeless code resolves to nothing, and an unknown
+	// code is nil, nil — the surfaces' 404.
+	if got, err := s.InvitationByCode(""); err != nil || got != nil {
+		t.Fatalf("InvitationByCode(\"\") = %+v, %v; want nil, nil", got, err)
+	}
+	if got, err := s.InvitationByCode("inv_NOPE"); err != nil || got != nil {
+		t.Fatalf("unknown code = %+v, %v; want nil, nil", got, err)
+	}
+
+	// The grant spends the code exactly once.
+	if err := s.GrantInvitation(inv.ID); err != nil {
+		t.Fatalf("GrantInvitation: %v", err)
+	}
+	if err := s.GrantInvitation(inv.ID); !errors.Is(
+		err, ledger.ErrNotGrantable,
+	) {
+		t.Fatalf("second grant = %v; want ErrNotGrantable", err)
+	}
+}
+
+// TestSelfExecuteInvitation pins the founder's prerogative as a
+// store fact: sponsor and cosigner are both the founder and the
+// code mints in the same insert — no half-approved row exists even
+// for a moment.
+func TestSelfExecuteInvitation(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "founder")
+
+	expires := time.Now().Add(7 * 24 * time.Hour)
+	inv, err := s.SelfExecuteInvitation(
+		"cy", "cy@example.com", "my brother", "founder", "inv_SELFEXEC", expires,
+	)
+	if err != nil {
+		t.Fatalf("SelfExecuteInvitation: %v", err)
+	}
+	if inv.Status != ledger.StatusMinted ||
+		inv.Sponsor != "founder" || inv.Cosigner != "founder" ||
+		inv.Code != "inv_SELFEXEC" {
+		t.Fatalf("self-executed = %+v; want minted, founder both sides", inv)
+	}
+
+	// The ghosts are refused: the foreign keys want members.
+	seedMembers(t, s, "real")
+	if _, err := s.SelfExecuteInvitation(
+		"cy", "cy@example.com", "why", "ghost", "inv_GHOST", expires,
+	); err == nil {
+		t.Fatal("self-execution for a ghost founder was accepted")
+	}
+}
+
+// TestDraftValidation pins the draft's required shape: a draft
+// without its reason — the line the invitee and the founder will
+// both read — is refused, as is one missing invitee, email, or
+// sponsor.
+func TestDraftValidation(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "ada")
+	for name, tc := range map[string]struct {
+		invitee, email, reason, sponsor string
+	}{
+		"no reason":  {"cy", "cy@example.com", "", "ada"},
+		"no invitee": {"", "cy@example.com", "why", "ada"},
+		"no email":   {"cy", "", "why", "ada"},
+		"no sponsor": {"cy", "cy@example.com", "why", ""},
+	} {
+		if _, err := s.DraftInvitation(
+			tc.invitee, tc.email, tc.reason, tc.sponsor,
+		); err == nil {
+			t.Errorf("%s: draft was accepted", name)
+		}
+	}
+}
+
+// TestElevation pins the late-founder path: the mark lands with the
+// assembly decision as a visible event, a second elevate refuses
+// (the mark is permanent), a ghost is refused, and an unnamed
+// reason is refused — the decision is the record.
+func TestElevation(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "late", "ghostless")
+
+	if err := s.Elevate("late", ""); err == nil {
+		t.Fatal("elevation without a reason was accepted")
+	}
+	if err := s.Elevate("nosuch", "assembly decision"); err == nil {
+		t.Fatal("elevation of a ghost was accepted")
+	}
+	reason := "contributed the box's first disk shelf"
+	if err := s.Elevate("late", reason); err != nil {
+		t.Fatalf("Elevate: %v", err)
+	}
+	if err := s.Elevate("late", "again"); err == nil {
+		t.Fatal("second elevation was accepted")
+	}
+
+	created, elevated, ok, err := s.MemberFacts("late")
+	if err != nil || !ok || !elevated {
+		t.Fatalf(
+			"MemberFacts(late) = %v, %t, %t, %v; want elevated",
+			created, ok, elevated, err,
+		)
+	}
+	events, err := s.Events("late")
+	if err != nil || len(events) != 1 {
+		t.Fatalf("Events(late) = %+v, %v; want one event", events, err)
+	}
+	if events[0].Kind != ledger.EventElevated || events[0].Detail != reason {
+		t.Fatalf("event = %+v; want the elevate kind and the reason", events[0])
+	}
+	if _, elevated, ok, _ := s.MemberFacts("ghostless"); elevated || !ok {
+		t.Fatalf("unelevated member shows elevated=%t ok=%t", elevated, ok)
+	}
+	if _, _, ok, _ := s.MemberFacts("nosuch"); ok {
+		t.Fatal("a ghost resolved as a member")
+	}
+}
+
+// TestGenesis pins the tenure origin: it is migration v1's apply
+// time — the store's birth — readable on every open, and it
+// predates every row the store then takes.
+func TestGenesis(t *testing.T) {
+	s := openStore(t)
+	g, err := s.Genesis()
+	if err != nil {
+		t.Fatalf("Genesis: %v", err)
+	}
+	if age := time.Since(g); age < 0 || age > time.Minute {
+		t.Fatalf("genesis = %v; want the store's own birth (now ± the test)", g)
+	}
+	seedMembers(t, s, "ada")
+	created, _, ok, err := s.MemberFacts("ada")
+	if err != nil || !ok {
+		t.Fatalf("MemberFacts(ada) ok=%t err=%v", ok, err)
+	}
+	if created.Before(g) {
+		t.Fatalf("member created %v predates genesis %v", created, g)
+	}
+}
+
+// TestStoreRefusesSelfCosign pins the store-level half of the
+// distinctness rule: the sponsor cosigning their own draft fails
+// with ErrSelfCosign — the gate is the WHERE clause, not a
+// handler's habit, and the row stays drafted.
+func TestStoreRefusesSelfCosign(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "ada")
+	inv, err := s.DraftInvitation(
+		"cy", "cy@example.com", "climbing partner", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	if _, err := s.CosignInvitation(inv.ID, "ada"); !errors.Is(
+		err, ledger.ErrSelfCosign,
+	) {
+		t.Fatalf("self-cosign = %v; want ErrSelfCosign", err)
+	}
+	got, err := s.Invitation(inv.ID)
+	if err != nil || got.Status != ledger.StatusDrafted || got.Cosigner != "" {
+		t.Fatalf("row after refused cosign = %+v, %v; still drafted", got, err)
+	}
+}
+
+// TestGrantRefusesExpiredCode pins the capability's death in the
+// store: an expired code does not grant, a live one does, and the
+// spent one refuses again.
+func TestGrantRefusesExpiredCode(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "ada")
+	dead, err := s.DraftInvitation(
+		"cy", "cy@example.com", "climbing partner", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	if _, err := s.CosignInvitation(dead.ID, "ada"); err == nil {
+		t.Fatal("self-cosign unexpectedly succeeded")
+	}
+	seedMembers(t, s, "brin")
+	if _, err := s.CosignInvitation(dead.ID, "brin"); err != nil {
+		t.Fatalf("CosignInvitation: %v", err)
+	}
+	if _, err := s.MintInvitation(
+		dead.ID, "inv_DEADCODE1", time.Now().Add(-time.Hour),
+	); err != nil {
+		t.Fatalf("MintInvitation: %v", err)
+	}
+	if err := s.GrantInvitation(dead.ID); !errors.Is(
+		err, ledger.ErrNotGrantable,
+	) {
+		t.Fatalf("expired grant = %v; want ErrNotGrantable", err)
+	}
+
+	// The live twin still grants, exactly once.
+	live, err := s.DraftInvitation(
+		"dee", "dee@example.com", "a friend", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	if _, err := s.CosignInvitation(live.ID, "brin"); err != nil {
+		t.Fatalf("CosignInvitation: %v", err)
+	}
+	if _, err := s.MintInvitation(
+		live.ID, "inv_LIVECODE2", time.Now().Add(time.Hour),
+	); err != nil {
+		t.Fatalf("MintInvitation: %v", err)
+	}
+	if err := s.GrantInvitation(live.ID); err != nil {
+		t.Fatalf("live grant: %v", err)
+	}
+	if err := s.GrantInvitation(live.ID); !errors.Is(
+		err, ledger.ErrNotGrantable,
+	) {
+		t.Fatalf("second grant = %v; want ErrNotGrantable", err)
+	}
+}

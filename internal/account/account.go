@@ -59,6 +59,22 @@ type Surface struct {
 	Ledger       *ledger.Store
 	Hub          *hub.Hub
 	FloorDefault int64 // the assembly's number, for members without a floors row
+	// InvitesOf is the invitation rulebook's word on what this
+	// member may do (#117): server-computed, so the page never
+	// shows a raw percentage. Nil leaves the invitations section
+	// off the page — the ledgerless shapes that mint none.
+	InvitesOf func(member string) Invites
+}
+
+// Invites is one member's invitation eligibility, computed by the
+// guildhall from the rulebook (#117) — the badges are facts, not
+// math the member does. The refusals carry the reason, so a "no"
+// badge says what would change it.
+type Invites struct {
+	CanInvite bool   `json:"can_invite"`
+	CanCosign bool   `json:"can_cosign"`
+	NotInvite string `json:"not_invite,omitempty"` // why not, when it is no
+	NotCosign string `json:"not_cosign,omitempty"`
 }
 
 // NodeView is one linked node's row: who it is and where it
@@ -78,11 +94,12 @@ type NodeView struct {
 // nodes that member's account links. The page renders it as HTML;
 // the status route encodes the ledger half alone (see statusBody).
 type View struct {
-	Member   string     `json:"member"`
-	Balance  int64      `json:"balance"`
-	Floor    int64      `json:"floor"`
-	Earnings int64      `json:"earnings"`
-	Nodes    []NodeView `json:"nodes"`
+	Member      string     `json:"member"`
+	Balance     int64      `json:"balance"`
+	Floor       int64      `json:"floor"`
+	Earnings    int64      `json:"earnings"`
+	Nodes       []NodeView `json:"nodes"`
+	Invitations *Invites   `json:"invitations,omitempty"`
 }
 
 // ViewOf builds the view for one member: the ledger's three
@@ -116,6 +133,10 @@ func (s *Surface) ViewOf(member string) (View, error) {
 	}
 	v.Earnings = earn
 	v.Nodes = s.memberNodes(member)
+	if s.InvitesOf != nil {
+		inv := s.InvitesOf(member)
+		v.Invitations = &inv
+	}
 	return v, nil
 }
 
@@ -294,7 +315,11 @@ func Render(v View) string {
 	fmt.Fprintf(&b, "<dt>balance</dt><dd>%d groats</dd>\n", v.Balance)
 	fmt.Fprintf(&b, "<dt>floor</dt><dd>%d groats</dd>\n", v.Floor)
 	fmt.Fprintf(&b, "<dt>earnings</dt><dd>%d groats</dd>\n", v.Earnings)
-	b.WriteString("</dl>\n<h2>nodes</h2>\n<table>\n")
+	b.WriteString("</dl>\n")
+	if v.Invitations != nil {
+		renderInvites(&b, v.Invitations)
+	}
+	b.WriteString("<h2>nodes</h2>\n<table>\n")
 	b.WriteString(
 		"<tr><th>node</th><th>state</th><th>models</th><th>queue</th></tr>\n",
 	)
@@ -310,4 +335,24 @@ func Render(v View) string {
 	}
 	b.WriteString("</table>\n</body>\n</html>\n")
 	return b.String()
+}
+
+// renderInvites draws the eligibility badges (#117): the two
+// server-computed answers and, for each no, the reason the
+// rulebook gave — the page shows facts, the ledger holds the math.
+func renderInvites(b *strings.Builder, inv *Invites) {
+	b.WriteString("<h2>invitations</h2>\n<dl>\n")
+	b.WriteString("<dt>can invite</dt><dd>")
+	if inv.CanInvite {
+		b.WriteString("yes")
+	} else {
+		b.WriteString("no — " + html.EscapeString(inv.NotInvite))
+	}
+	b.WriteString("</dd>\n<dt>can cosign</dt><dd>")
+	if inv.CanCosign {
+		b.WriteString("yes")
+	} else {
+		b.WriteString("no — " + html.EscapeString(inv.NotCosign))
+	}
+	b.WriteString("</dd>\n</dl>\n")
 }
