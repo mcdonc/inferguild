@@ -91,6 +91,13 @@ curl -fsSL https://guildhall.example/beadle.sh | sh -s -- \
   --quant q4_k_m --context 32768
 ```
 
+One requirement sits here. The beadle speaks plain HTTP to your engine and
+sends no credentials. An engine that demands an API key cannot join yet
+(#153). If yours is key-protected, exempt loopback (`127.0.0.1`) at your
+front proxy, or point the beadle at a listener that needs no key. A
+key-protected engine refuses the installer's health check, and nothing
+attaches.
+
 The one-liner runs on Linux and on Apple Silicon Macs. An Intel Mac
 gets no beadle: the club's engines build for Apple Silicon only.
 
