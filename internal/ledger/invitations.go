@@ -55,9 +55,13 @@ var (
 
 // Invitation is one attestation row: who vouched for whom, for
 // whom, why, and where the lifecycle stands. Times are the store's
-// fixed-width UTC strings; Cosigner, MintedAt, Expires, and
-// GrantedAt are empty until their lifecycle step lands. Code is
-// empty until the mint — the two-signature gate's teeth.
+// fixed-width UTC strings; Cosigner, MintedAt, Expires, GrantedAt,
+// and KeyHash are empty until their lifecycle step lands. Code is
+// empty until the mint — the two-signature gate's teeth. KeyHash is
+// the minted member key's fingerprint, written by the grant (#120):
+// the accepted account answers through the chain down to the key
+// it minted, and the founder can match the row to the keys-file
+// entry that holds the same hash.
 type Invitation struct {
 	ID         int64
 	Invitee    string
@@ -72,6 +76,7 @@ type Invitation struct {
 	MintedAt   string
 	Expires    string
 	GrantedAt  string
+	KeyHash    string
 }
 
 // invitationOf builds the read shape from a generated row.
@@ -90,6 +95,7 @@ func invitationOf(r queries.Invitation) Invitation {
 		MintedAt:   r.MintedAt,
 		Expires:    r.Expires,
 		GrantedAt:  r.GrantedAt,
+		KeyHash:    r.KeyHash,
 	}
 }
 
@@ -319,16 +325,50 @@ func (s *Store) InvitationsFor(member string) ([]Invitation, error) {
 	return out, nil
 }
 
-// GrantInvitation marks a minted code spent — the signup surface's
-// (#120) redemption step. Exactly once, and only while the code
-// lives: an expired code refuses here, the one place that owns the
-// capability's death. A spent or unminted code refuses too.
-func (s *Store) GrantInvitation(id int64) error {
+// Grants lists the accepted accounts — the rows whose code was
+// redeemed, grant order. Every member who joined through an
+// invitation appears here with their sponsor, cosigner, accepted
+// stamp, and the fingerprint of the key the grant minted (#120):
+// the founder's provenance read, one row per member the chain
+// vouched in.
+func (s *Store) Grants() ([]Invitation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.q.GrantedInvitations(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("ledger: grants: %w", err)
+	}
+	out := make([]Invitation, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, invitationOf(r))
+	}
+	return out, nil
+}
+
+// GrantInvitation marks a minted code spent — the signup surfaces'
+// (#120) redemption step, the browser page and the JSON route
+// alike. keyHash is the minted member key's fingerprint (the
+// memberkey store's own SHA-256 hex): the accepted account lands
+// in the attestation chain answerable — sponsor, cosigner, reason,
+// accepted-at, key. Exactly once, and only while the code lives:
+// an expired code refuses here, the one place that owns the
+// capability's death. A spent or unminted code refuses too, and a
+// grant that carries no fingerprint is refused before the write —
+// an account without its key on the record is not accepted, it is
+// lost.
+func (s *Store) GrantInvitation(id int64, keyHash string) error {
+	if keyHash == "" {
+		return fmt.Errorf(
+			"ledger: grant invitation %d needs the minted key's fingerprint",
+			id,
+		)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res, err := s.q.GrantInvitation(context.Background(),
 		queries.GrantInvitationParams{
 			GrantedAt: formatTS(time.Now()),
+			KeyHash:   keyHash,
 			ID:        id,
 			Expires:   formatTS(time.Now()),
 		})

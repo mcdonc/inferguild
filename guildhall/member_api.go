@@ -241,7 +241,9 @@ func (s *memberSurface) liveRedeemable(
 }
 
 // grantRedeemed runs the mint: member row, key, then the
-// once-gate. The key's plaintext exists in this reply and nowhere
+// once-gate — the grant records the key's fingerprint (#120), so
+// the ledger's chain answers for the account down to the key it
+// minted. The key's plaintext exists in this reply and nowhere
 // else — the store holds its hash, the log nothing at all. A lost
 // grant (a concurrent redemption won) revokes the key it minted: a
 // code grants exactly once, and the loser leaves with nothing.
@@ -259,7 +261,9 @@ func (s *memberSurface) grantRedeemed(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := s.led.GrantInvitation(inv.ID); err != nil {
+	if err := s.led.GrantInvitation(
+		inv.ID, memberkey.Fingerprint(key),
+); err != nil {
 		// The race lost (or the code died between the checks):
 		// undo the key and refuse. The winner's answer stands.
 		if rerr := s.keys.Revoke(key); rerr != nil {

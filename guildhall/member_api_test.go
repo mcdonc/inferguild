@@ -165,7 +165,7 @@ func TestRedeemRefuses(t *testing.T) {
 		t.Fatalf("wrong name: %d %s", rsc, rbody)
 	}
 	expired := mintedInvitation(t, led, "old", "inv_OLDCODE23")
-	if err := led.GrantInvitation(expired.ID); err != nil {
+	if err := led.GrantInvitation(expired.ID, "aa64"); err != nil {
 		t.Fatalf("grant: %v", err)
 	}
 	rsc, rbody = memberDo(t, srv, "", "POST",

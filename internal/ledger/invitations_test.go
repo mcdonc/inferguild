@@ -2,6 +2,7 @@ package ledger_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,10 +100,10 @@ func TestInvitationLifecycle(t *testing.T) {
 	}
 
 	// The grant spends the code exactly once.
-	if err := s.GrantInvitation(inv.ID); err != nil {
+	if err := s.GrantInvitation(inv.ID, "aa64"); err != nil {
 		t.Fatalf("GrantInvitation: %v", err)
 	}
-	if err := s.GrantInvitation(inv.ID); !errors.Is(
+	if err := s.GrantInvitation(inv.ID, "aa64"); !errors.Is(
 		err, ledger.ErrNotGrantable,
 	) {
 		t.Fatalf("second grant = %v; want ErrNotGrantable", err)
@@ -276,7 +277,7 @@ func TestGrantRefusesExpiredCode(t *testing.T) {
 	); err != nil {
 		t.Fatalf("MintInvitation: %v", err)
 	}
-	if err := s.GrantInvitation(dead.ID); !errors.Is(
+	if err := s.GrantInvitation(dead.ID, "aa64"); !errors.Is(
 		err, ledger.ErrNotGrantable,
 	) {
 		t.Fatalf("expired grant = %v; want ErrNotGrantable", err)
@@ -297,12 +298,73 @@ func TestGrantRefusesExpiredCode(t *testing.T) {
 	); err != nil {
 		t.Fatalf("MintInvitation: %v", err)
 	}
-	if err := s.GrantInvitation(live.ID); err != nil {
+	if err := s.GrantInvitation(live.ID, "aa64"); err != nil {
 		t.Fatalf("live grant: %v", err)
 	}
-	if err := s.GrantInvitation(live.ID); !errors.Is(
+	if err := s.GrantInvitation(live.ID, "aa64"); !errors.Is(
 		err, ledger.ErrNotGrantable,
 	) {
 		t.Fatalf("second grant = %v; want ErrNotGrantable", err)
+	}
+}
+
+// TestGrantRecordsTheFingerprint pins the account-accepted row
+// (#120): the grant writes the minted key's fingerprint beside the
+// accepted stamp, every read of the row carries it, and a grant
+// without one is refused — an account without its key on the
+// record is not accepted, it is lost. Grants() lists the accepted
+// accounts and nothing else.
+func TestGrantRecordsTheFingerprint(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "ada", "brin")
+
+	inv, err := s.DraftInvitation(
+		"cy", "cy@example.com", "climbing partner", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	if _, err := s.CosignInvitation(inv.ID, "brin"); err != nil {
+		t.Fatalf("CosignInvitation: %v", err)
+	}
+	if _, err := s.MintInvitation(
+		inv.ID, "inv_FINGERPR12", time.Now().Add(time.Hour),
+	); err != nil {
+		t.Fatalf("MintInvitation: %v", err)
+	}
+
+	const fp = "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f" +
+		"1d49c01e52ddb7875b4b"
+	if err := s.GrantInvitation(inv.ID, ""); !strings.Contains(
+		err.Error(), "fingerprint",
+	) {
+		t.Fatalf("grant without a fingerprint = %v; want refusal", err)
+	}
+	if err := s.GrantInvitation(inv.ID, fp); err != nil {
+		t.Fatalf("GrantInvitation: %v", err)
+	}
+
+	got, err := s.Invitation(inv.ID)
+	if err != nil || got == nil {
+		t.Fatalf("Invitation: %v", err)
+	}
+	if got.GrantedAt == "" || got.KeyHash != fp {
+		t.Fatalf("granted row = %+v; want accepted stamp and the fingerprint", got)
+	}
+	byCode, err := s.InvitationByCode("inv_FINGERPR12")
+	if err != nil || byCode == nil || byCode.KeyHash != got.KeyHash {
+		t.Fatalf("InvitationByCode = %+v, %v; want the same row", byCode, err)
+	}
+
+	// Grants() lists the accepted accounts — this one, with its
+	// provenance verbatim.
+	grants, err := s.Grants()
+	if err != nil || len(grants) != 1 {
+		t.Fatalf("Grants = %+v, %v; want the one accepted account", grants, err)
+	}
+	g := grants[0]
+	if g.Invitee != "cy" || g.Sponsor != "ada" || g.Cosigner != "brin" ||
+		g.KeyHash != got.KeyHash {
+		t.Fatalf("grant row = %+v; want cy vouched by ada and brin", g)
 	}
 }
