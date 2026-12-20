@@ -148,6 +148,14 @@ case $GUILDHALL in
 http://* | https://*) ;;
 *) die "the guildhall URL must be http(s): $GUILDHALL" ;;
 esac
+# The URL is embedded verbatim in the generated service file and in
+# every fetch path: it gets the same charset the hall's own stamp
+# site enforces (release.go SafeOrigin). Anything else is refused,
+# not interpolated — a crafted URL cannot smuggle XML keys into the
+# root-owned LaunchDaemon or shell into the unit.
+case $GUILDHALL in
+*[!A-Za-z0-9.:/_+-]*) die "the guildhall URL must be plain ASCII — letters, digits, and . : / _ + - only; nothing was changed" ;;
+esac
 case ${GUILDHALL%%://*} in
 https) WS_SCHEME=wss ;;
 *) WS_SCHEME=ws ;;
@@ -235,18 +243,41 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/$PROG.XXXXXXXXXX")
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 
-# verify_sums_sig checks the guild's signature over the sums. An
-# Apple Silicon Mac's /usr/bin/openssl is LibreSSL, capable of
-# ed25519 -rawin from 3.4 (macOS 12+); an older one defers to an
-# OpenSSL 3 beside it (Homebrew's) before the refusal.
+# verify_sums_sig checks the guild's signature over the sums, and
+# says which failure it hit: a rejected signature is a trust event,
+# a too-old openssl is a tooling gap — the two must not share a
+# message. ed25519_capable probes exactly what verification needs
+# (genpkey ED25519 exists wherever pkeyutl speaks raw ed25519 —
+# LibreSSL 3.4 and up, any OpenSSL 3). Stock macOS ships LibreSSL
+# older than that, so an Apple Silicon install without Homebrew's
+# openssl@3 gets told how to fix it instead of being told the
+# download is the guild's.
+ed25519_capable() { # <openssl-path>
+	"$1" genpkey -algorithm ED25519 >/dev/null 2>&1
+}
 verify_sums_sig() { # <key> <sums> <sig>
 	if openssl pkeyutl -verify -pubin -inkey "$1" -rawin -in "$2" -sigfile "$3" >/dev/null 2>&1; then
 		return 0
 	fi
-	if [ "$GOOS" = darwin ] && [ -x /opt/homebrew/opt/openssl@3/bin/openssl ]; then
-		/opt/homebrew/opt/openssl@3/bin/openssl pkeyutl -verify -pubin -inkey "$1" -rawin -in "$2" -sigfile "$3" >/dev/null 2>&1
-		return
+	alt=""
+	if [ "$GOOS" = darwin ]; then
+		if [ -x /opt/homebrew/opt/openssl@3/bin/openssl ]; then
+			alt=/opt/homebrew/opt/openssl@3/bin/openssl
+		elif command -v brew >/dev/null 2>&1; then
+			alt="$(brew --prefix openssl@3 2>/dev/null)/bin/openssl"
+			[ -x "$alt" ] || alt=""
+		fi
+		if [ -n "$alt" ] && ed25519_capable "$alt"; then
+			if "$alt" pkeyutl -verify -pubin -inkey "$1" -rawin -in "$2" -sigfile "$3" >/dev/null 2>&1; then
+				return 0
+			fi
+			# A capable openssl looked at the bytes and refused
+			# them: the tamper path.
+			return 1
+		fi
 	fi
+	ed25519_capable openssl ||
+		die "this machine's openssl cannot verify the guild's ed25519 signature (no ed25519 support — stock macOS LibreSSL needs 3.4 or newer); install Homebrew's openssl@3 and re-run: brew install openssl@3"
 	return 1
 }
 
@@ -271,8 +302,11 @@ fetch_to beadle.version beadle.version
 BEADLE_VER=$(head -n1 "$tmp/beadle.version")
 
 MODE="system service ($SERVICE, enabled at boot)"
-[ "$NO_SERVICE" = 1 ] && MODE="files only (--no-service: no unit staged, no service)"
-[ -n "$INSTALL_ROOT" ] && MODE="files only (BEADLE_INSTALL_ROOT: no user, no systemd)"
+[ "$NO_SERVICE" = 1 ] && MODE="files only (--no-service: no service file staged, nothing started)"
+if [ -n "$INSTALL_ROOT" ]; then
+	MODE="files only (BEADLE_INSTALL_ROOT: no user, no service)"
+	[ "$GOOS" = darwin ] && MODE="files only (BEADLE_INSTALL_ROOT: no user, no launchd service)"
+fi
 
 info "this will:"
 info "  1. verify the download against the guild's signed SHA256SUMS (openssl, sha256)"
@@ -461,7 +495,20 @@ fi
 $SUDO mkdir -p "$INSTALL_ROOT/usr/local/bin" "$INSTALL_ROOT$ETC_DIR" \
 	"$INSTALL_ROOT$STATE_DIR" "$INSTALL_ROOT$UNIT_DIR"
 
-$SUDO install -m 755 "$tmp/beadle" "$INSTALL_ROOT$BIN"
+if [ "$GOOS" = darwin ] && [ -x "$INSTALL_ROOT$BIN" ]; then
+	# The update path, macOS shape: an old daemon may hold $BIN
+	# mapped, macOS returns no ETXTBSY, and a Go binary rewritten in
+	# place loses its code signature — every later exec dies
+	# (SIGKILL from the code-signing gate), KeepAlive turns that
+	# into a crash loop. Fresh bytes under a new name, then one
+	# rename over the target: atomic, and the running daemon keeps
+	# the old vnode until the service is reloaded below.
+	$SUDO install -m 755 "$tmp/beadle" "$INSTALL_ROOT$BIN.new" ||
+		die "cannot stage the new beadle binary"
+	$SUDO mv -f "$INSTALL_ROOT$BIN.new" "$INSTALL_ROOT$BIN"
+else
+	$SUDO install -m 755 "$tmp/beadle" "$INSTALL_ROOT$BIN"
+fi
 $SUDO install -m 644 "$tmp/guild.pub" "$INSTALL_ROOT$ETC_DIR/guild.pub"
 
 # The engine config: attach mode's identity resolves above and the
@@ -501,14 +548,24 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 		# first free one after the band's current max.
 		if ! dscl . -list /Users 2>/dev/null | grep -qx "$USER_NAME"; then
 			uid=$(dscl . -list /Users UniqueID 2>/dev/null | awk '$2 >= 200 && $2 < 500 && ($2 + 0) > m { m = $2 + 0 } END { print (m ? m + 1 : 200) }')
-			$SUDO dscl . -create "/Users/$USER_NAME" &&
+			# A full band would hand the new user an occupied ID
+			# (dscl will not refuse it): refuse here instead.
+			if [ -n "$(dscl . -search /Users UniqueID "$uid" 2>/dev/null)" ]; then
+				die "no free user ID in the 200–500 service band for $USER_NAME — free one and re-run"
+			fi
+			if ! { $SUDO dscl . -create "/Users/$USER_NAME" &&
 				$SUDO dscl . -create "/Users/$USER_NAME" UserShell /usr/bin/false &&
 				$SUDO dscl . -create "/Users/$USER_NAME" RealName "inferguild beadle" &&
 				$SUDO dscl . -create "/Users/$USER_NAME" UniqueID "$uid" &&
 				$SUDO dscl . -create "/Users/$USER_NAME" PrimaryGroupID 20 &&
 				$SUDO dscl . -create "/Users/$USER_NAME" NFSHomeDirectory "$STATE_DIR" &&
-				$SUDO dscl . -passwd "/Users/$USER_NAME" '*' ||
+				$SUDO dscl . -passwd "/Users/$USER_NAME" '*'; }; then
+				# A half-created record would make every re-run skip
+				# creation (the guard above checks existence only) and
+				# die later in chown. Remove the partial record.
+				$SUDO dscl . -delete "/Users/$USER_NAME" >/dev/null 2>&1 || true
 				die "cannot create the $USER_NAME service user"
+			fi
 		fi
 		$SUDO chown -R "$USER_NAME:staff" "$INSTALL_ROOT$STATE_DIR"
 	else
@@ -605,12 +662,15 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 		# a re-run must swap the running daemon (the restart path).
 		$SUDO launchctl bootout "system/guild.$SERVICE" >/dev/null 2>&1 || true
 		$SUDO launchctl bootstrap system "$INSTALL_ROOT$UNIT_FILE" ||
-			die "cannot load the guild.$SERVICE LaunchDaemon (launchctl bootstrap failed)"
+			die "cannot load the guild.$SERVICE LaunchDaemon (launchctl bootstrap failed) — it loads again at the next boot; diagnose: launchctl print system/guild.$SERVICE"
 		info "service guild.$SERVICE is loaded — it starts at boot and restarts on exit"
 		# The device flow's approval link, best effort: the fresh beadle
-		# prints it into the log within seconds of starting.
+		# prints it into the log within seconds of starting. The tail,
+		# not the head: the log is append-only across installs, and
+		# the newest install's link is the one that is live.
 		sleep 3
-		LINK=$(grep -m1 -oE 'https?://[^ ]*' "$INSTALL_ROOT$STATE_DIR/beadle.log" 2>/dev/null || true)
+		LINK=$(tail -n 50 "$INSTALL_ROOT$STATE_DIR/beadle.log" 2>/dev/null |
+			grep -m1 -oE 'https?://[^ ]*' || true)
 		if [ -n "$LINK" ]; then
 			info "approve this machine: open $LINK and press yes (you are already signed in)"
 		else
@@ -637,7 +697,7 @@ if [ "$SKIP_SERVICE" = 0 ]; then
 	fi
 else
 	info "not starting a service here — run it as the service does:"
-	info "  $BIN -guildhall $NODE_URL -state $STATE_DIR -engine $STATE_DIR/engine.json -catalog-key $ETC_DIR/guild.pub"
+	info "  $BIN -guildhall $NODE_URL -state \"$STATE_DIR\" -engine \"$STATE_DIR/engine.json\" -catalog-key $ETC_DIR/guild.pub"
 fi
 
 info "done — the beadle is on the guild at $NODE_URL; pause it any time with: inferguild-beadle pause"

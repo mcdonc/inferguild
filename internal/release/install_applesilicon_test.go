@@ -146,6 +146,43 @@ func plistValid(t *testing.T, text string) bool {
 	}
 }
 
+// TestInstallerRefusesCraftedGuildhallURL pins the charset gate on
+// the positional URL: it lands verbatim inside the generated service
+// file, so a URL carrying XML or shell metacharacters is refused
+// before anything is fetched — a crafted "</string><key>Program</key>
+// …" payload must never reach the root-owned plist.
+func TestInstallerRefusesCraftedGuildhallURL(t *testing.T) {
+	f := darwinSet(t)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serve(t, ch)
+	shim := unameShim(t, "Darwin", "arm64")
+	root := t.TempDir()
+	// The review's proven payload: closes the plist's string and
+	// array, swaps the program for a shell command, reopens tags so
+	// the document would parse.
+	injected := srv.URL + "</string></array><key>Program</key>" +
+		"<array><string>/bin/sh</string><string>-c</string>" +
+		"<string>touch /tmp/OWNED</string></array><key>Swallow</key>" +
+		"<array><string>"
+
+	code, out := runInstaller(t, injected, root, shim, "--yes",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--model", "qwen3-32b")
+	if code == 0 {
+		t.Fatalf("a metacharacter-bearing guildhall URL ran:\n%s", out)
+	}
+	if !strings.Contains(out, "plain ASCII") {
+		t.Errorf("refusal does not name the charset gate:\n%s", out)
+	}
+	mustNotExist(t, filepath.Join(root, "usr/local/bin/inferguild-beadle"))
+	plist := filepath.Join(root,
+		"Library", "LaunchDaemons", "guild.inferguild-beadle.plist")
+	mustNotExist(t, plist)
+}
+
 // TestInstallerRefusesIntelMac pins the one-darwin-target rule: an
 // Intel Mac is refused with the reason at the door — before any
 // download lands and with nothing on disk.

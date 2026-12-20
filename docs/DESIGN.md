@@ -286,9 +286,9 @@ catalog manifests — the same key signs release checksums. (GitHub
 Releases becomes a mirror if the software goes public; it is never a
 member dependency.) Attach-only (#110): the release unit is a
 **beadle per platform** — linux/amd64, linux/arm64, darwin/arm64 —
-and nothing else. There is no darwin/amd64: Intel Macs get no
-beadle, the same shape the engine matrix excludes (the flake builds
-for aarch64-darwin only). There is no engine bundle to
+and nothing else. There is no darwin/amd64. Intel Macs get no
+beadle, and the engine matrix agrees: the flake builds for
+aarch64-darwin only. There is no engine bundle to
 choose, download, or trust: the beadle meters an engine the member
 runs.
 
@@ -313,7 +313,7 @@ prints what it will do and asks first, then:
   `systemctl enable --now`. On macOS (#107) it creates the same
   dedicated user through dscl and stages a LaunchDaemon under
   `/Library/LaunchDaemons`, loaded with `launchctl bootstrap
-  system`; the state dir is
+  system`. The state dir is
   `/Library/Application Support/inferguild`. Root is needed once,
   at install; the running beadle never has it. Serving starts at
   boot with nobody logged in. The Linux unit's sandboxing
