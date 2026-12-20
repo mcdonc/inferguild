@@ -10,6 +10,7 @@ package relay_test
 // --- no hint entirely alone.
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
@@ -153,6 +154,145 @@ func TestNoHintNeverRaised(t *testing.T) {
 	got := sentTokens(t, awaitJob(t, jobs))
 	if got == nil || *got != 200 {
 		t.Fatalf("dispatched max_tokens %v, want the client's 200", got)
+	}
+}
+
+// TestReasoningBudgetBuffered pins the raise on the stream:false
+// path: the buffered renderer gets the same raised dispatch and the
+// same header — one raise, applied before either render path
+// begins.
+func TestReasoningBudgetBuffered(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: reasonerCatalog(1024)}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseDigest(protocol.NodeStateActive, "m-think", 1, "sha256:think")
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(
+		n,
+		[]string{"buffered answer"},
+		protocol.UsageReport{PromptTokens: 4, OutputTokens: 2},
+		"stop",
+	)
+	resp := postChat(
+		t, srv, chatBody("m-think", "hi", false, `"max_tokens":200`),
+	)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("X-Guild-Reasoning-Budget"); got != "1024" {
+		t.Fatalf("reasoning budget header %q, want 1024", got)
+	}
+	var body struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	got := ""
+	if len(body.Choices) == 1 {
+		got = body.Choices[0].Message.Content
+	}
+	if got != "buffered answer" {
+		t.Fatalf("body %+v", body)
+	}
+	if got := sentTokens(t, awaitJob(t, jobs)); got == nil || *got != 1024 {
+		t.Fatalf("dispatched max_tokens %v, want 1024", got)
+	}
+}
+
+// TestNoBillingNeverRaised pins the nil seam: no Book of Rates, no
+// hint, no raise, no header — the gateway never guesses a budget a
+// catalog did not carry.
+func TestNoBillingNeverRaised(t *testing.T) {
+	h, srv := startRelay(t, nil) // Billing nil: the flag-seam world
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(
+		n,
+		[]string{"plain"},
+		protocol.UsageReport{PromptTokens: 4, OutputTokens: 1},
+		"stop",
+	)
+	resp := postChat(
+		t, srv, chatBody("m-q4", "hi", true, `"max_tokens":200`),
+	)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("X-Guild-Reasoning-Budget"); got != "" {
+		t.Fatalf("reasoning budget header %q, want none", got)
+	}
+	got := sentTokens(t, awaitJob(t, jobs))
+	if got == nil || *got != 200 {
+		t.Fatalf("dispatched max_tokens %v, want the client's 200", got)
+	}
+}
+
+// TestReasoningBudgetSurvivesReroute pins the raise's persistence
+// across a reject: the raised request is the one parsed request,
+// and a reroute re-dispatches it verbatim — the second node's
+// job.start carries the budget, not the client's original cap.
+func TestReasoningBudgetSurvivesReroute(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: reasonerCatalog(1024)}
+	})
+	nA := dialFakeNode(t, srv, "n_a")
+	nA.advertiseDigest(protocol.NodeStateActive, "m-think", 1, "sha256:think")
+	waitActive(t, h, "n_a")
+	nB := dialFakeNode(t, srv, "n_b")
+	nB.advertiseDigest(protocol.NodeStateActive, "m-think", 1, "sha256:think")
+	waitActive(t, h, "n_b")
+
+	startsA := make(chan *protocol.JobStart, 4)
+	go func() {
+		for {
+			m := nA.recvMaybe(2 * time.Second)
+			if m == nil {
+				return
+			}
+			if job, ok := m.(*protocol.JobStart); ok {
+				startsA <- job
+				nA.send(&protocol.JobReject{Job: job.Job, Reason: "overloaded"})
+			}
+		}
+	}()
+	startsB := make(chan *protocol.JobStart, 4)
+	go func() {
+		for {
+			m := nB.recvMaybe(2 * time.Second)
+			if m == nil {
+				return
+			}
+			if job, ok := m.(*protocol.JobStart); ok {
+				startsB <- job
+				nB.send(&protocol.StreamDelta{Job: job.Job, Text: "by b"})
+				nB.send(&protocol.StreamDone{
+					Job: job.Job, FinishReason: "stop",
+					UsageReport: protocol.UsageReport{
+						PromptTokens: 2, OutputTokens: 2,
+					},
+				})
+			}
+		}
+	}()
+
+	resp := postChat(
+		t, srv, chatBody("m-think", "hi", true, `"max_tokens":200`),
+	)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, want the reroute to serve", resp.StatusCode)
+	}
+	for _, ch := range []chan *protocol.JobStart{startsA, startsB} {
+		got := sentTokens(t, awaitJob(t, ch))
+		if got == nil || *got != 1024 {
+			t.Fatalf("dispatched max_tokens %v, want 1024 on every attempt", got)
+		}
 	}
 }
 

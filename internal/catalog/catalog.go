@@ -127,9 +127,8 @@ type Document struct {
 // entry's minimum routing rung (#118), when set, must be a ladder
 // rung word, and the reasoning budget hint (#114), when set, fits
 // the entry's own context. The point is the same as identity's file
-// loader: a
-// bad catalog fails at startup, loudly, not at the first node that
-// trusts it.
+// loader: a bad catalog fails at startup, loudly, not at the first
+// node that trusts it.
 func Validate(d Document) error {
 	if d.Version < 1 {
 		return fmt.Errorf(

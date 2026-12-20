@@ -60,7 +60,9 @@ const HeaderAssuranceMin = "X-Guild-Assurance-Min"
 // (#114) on the chat response: the entry's reasoning_min_tokens,
 // present only when the Book of Rates carries one for the model —
 // a thinking model answers with the header, a straight instruct
-// model without it. The hint is the same number the gateway raises
+// model without it. The header is set before dispatch, so an error
+// answer for the model (a 404 with no node, a 402 below the floor)
+// carries it too. The hint is the same number the gateway raises
 // a smaller max_tokens to before dispatch, so a client that sent
 // less can read what its request became and budget its next one
 // (the /v1/models entry carries it too, as
