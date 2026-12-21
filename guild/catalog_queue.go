@@ -143,6 +143,11 @@ func runCatalogApprove(args []string) int {
 		// follows it, so trailing flags are honored too.
 		member, model = fs.Arg(0), fs.Arg(1)
 		fs2, hall2 := memberFlagSet("catalog approve")
+		// Seed the second pass's hall with the first pass's
+		// resolved value: a --hall before the pair parsed in the
+		// first pass, and one after the pair parses here — either
+		// order must reach the hall the founder named.
+		*hall2 = *hall
 		fs2.StringVar(tier, "tier", *tier, "")
 		fs2.StringVar(price, "price", *price, "")
 		fs2.StringVar(as, "as", *as, "")
@@ -221,6 +226,9 @@ func runCatalogDeny(args []string) int {
 		// follows it, so trailing flags are honored too.
 		member, model = fs.Arg(0), fs.Arg(1)
 		fs2, hall2 := memberFlagSet("catalog deny")
+		// The same seed as approve's: --hall before or after the
+		// pair, one resolved hall.
+		*hall2 = *hall
 		fs2.StringVar(reason, "reason", *reason, "")
 		usage.Set(fs2, usageLine)
 		if err := fs2.Parse(fs.Args()[2:]); err != nil {

@@ -2,16 +2,21 @@ package main
 
 // The member verbs' test plumbing: stdout and stderr through pipes
 // with the exit code kept, the same shape the guildhall package's
-// CLI tests use.
+// CLI tests use. The reader drains a goroutine from the start, so
+// output wider than the pipe's 64 KiB buffer cannot wedge a verb
+// mid-write.
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"testing"
 )
 
 // captureVerb runs fn with os.Stdout through a pipe and returns the
-// captured text plus fn's exit code.
+// captured text plus fn's exit code. The drain goroutine copies
+// into the buffer from the start; the read waits on it, so the
+// swap restores even when fn fails the test.
 func captureVerb(t *testing.T, fn func() int) (got struct {
 	exit string
 	code int
@@ -23,16 +28,20 @@ func captureVerb(t *testing.T, fn func() int) (got struct {
 		t.Fatal(err)
 	}
 	os.Stdout = w
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&buf, r)
+		close(done)
+	}()
 	code := fn()
 	os.Stdout = old
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got.exit, got.code = string(b), code
+	<-done
+	_ = r.Close()
+	got.exit, got.code = buf.String(), code
 	return got
 }
 
@@ -49,15 +58,19 @@ func captureVerbErr(t *testing.T, fn func() int) (got struct {
 		t.Fatal(err)
 	}
 	os.Stderr = w
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&buf, r)
+		close(done)
+	}()
 	code := fn()
 	os.Stderr = old
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got.err, got.code = string(b), code
+	<-done
+	_ = r.Close()
+	got.err, got.code = buf.String(), code
 	return got
 }

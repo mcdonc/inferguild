@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -246,7 +247,7 @@ func runTokenIssue(args []string) int {
 	var body []byte
 	if *member != "" {
 		status, body, err = memberCall("POST", hallOf(*hall),
-			"/members/"+*member+"/tokens", key,
+			"/members/"+url.PathEscape(*member)+"/tokens", key,
 			map[string]string{"label": *label})
 	} else {
 		status, body, err = memberCall("POST", hallOf(*hall), "/tokens",
@@ -322,7 +323,7 @@ func runTokenRevoke(args []string) int {
 			return 2
 		}
 		status, body, err := memberCall("POST", hallOf(*hall),
-			"/members/"+member+"/tokens/revoke", key,
+			"/members/"+url.PathEscape(member)+"/tokens/revoke", key,
 			map[string]string{"label": label})
 		if err != nil {
 			return callFailed("token revoke", err)

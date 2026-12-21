@@ -221,7 +221,7 @@ func proposalNote(mounted bool) string {
 		return ""
 	}
 	return "; model proposals at GET /catalog/proposals (queue), POST " +
-		"/catalog/proposals/approve and /deny (guildhall catalog ...)"
+		"/catalog/proposals/approve and /deny (guild catalog ...)"
 }
 
 // proposalView is the wire shape of one queued draft: every

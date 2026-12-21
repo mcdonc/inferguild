@@ -312,8 +312,8 @@ func main() {
 	// doorbell.
 	absc := addAbsenceFlags()
 	usage.SetCommandLine("guildhall [--flags] · subcommands: catalog keygen, " +
-		"key issue|revoke, member elevate|list — the founder's HTTP acts " +
-		"live in the `guild` command (#191)")
+		"key issue, member elevate|list|disable — the founder's HTTP " +
+		"acts live in the `guild` command (#191)")
 	flag.Parse()
 
 	if *showVersion {

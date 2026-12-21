@@ -924,11 +924,11 @@ replaces the locality, so a hall exposed past localhost keeps its
 queue behind the founder key. The unauthenticated posture remains
 only for halls with no key store at all (the dev loop's
 `--auth=false`). `guildhall` keeps the bootstrap root — `catalog
-keygen`, the first member key, offline repair — and the two ledger
-acts that define the privilege set from outside it, `member
-elevate` and `member list`: elevation stays local by #191's
-decision, because a founder-key compromise must not reach the act
-that grows the founding cohort.
+keygen`, the first member key, offline repair — and the ledger acts
+that hold the privilege set from outside the API: `member elevate`
+(stays local by #191's decision, because a founder-key compromise
+must not reach the act that grows the founding cohort), `member
+list`, and `member disable` (#186's sweep of the three stores).
 
 A machine reads the account numbers from a node instead:
 `GET /account/status` authenticates the node token (the

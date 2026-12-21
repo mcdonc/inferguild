@@ -1,12 +1,14 @@
 // The hall's catalog read route (#180): GET /catalog serves the
 // accepted snapshot — the signed document the boot loaded, watched,
-// re-signed, and republished on change. The founder's `guildhall
-// catalog list` is its client; before the route existed the founder
-// inspected the catalog file by eye. The catalog is the guild's
-// public price list (0644 member-side, sent to every node on
-// connect), and the route stands on the queue verbs' phase-0
-// posture: no operator auth of its own, the loopback or the
-// deployment's proxy is the gate — the signing key stays behind it.
+// re-signed, and republished on change. The founder's `guild
+// catalog list` is its client (#191 moved the verb to the guild
+// binary); before the route existed the founder inspected the
+// catalog file by eye. The catalog is the guild's public price
+// list (0644 member-side, sent to every node on connect), and the
+// read carries no auth of its own — the loopback or the
+// deployment's proxy is the gate. The queue routes beside this one
+// answer the founder gate when a key store stands (#191); this
+// read stays public with the price list it serves.
 
 package main
 
@@ -26,10 +28,10 @@ import (
 //
 // Publicity, reconciled: the catalog's entries are more than the
 // foyer shows (the front door names no prices) and less gated than
-// /v1/models (that surface sits behind a serving token) — but the
-// queue route beside this one already serves unauthenticated drafts
-// with suggested prices, file lists, and digests. The route matches
-// that phase-0 posture; the loopback or the deployment's proxy is
+// /v1/models (that surface sits behind a serving token). The queue
+// routes beside this one answer the founder gate when a key store
+// stands (#191); this read matches the price list it serves —
+// public, with the loopback or the deployment's proxy as
 // the gate, and the answer key never ships (Snapshot returns the
 // published view, references stripped).
 func catalogHandler(cat *catalog.Service) http.Handler {

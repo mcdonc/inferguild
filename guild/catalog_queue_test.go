@@ -176,3 +176,44 @@ func TestQueueRefusedReportsSentence(t *testing.T) {
 			out.code, out.err)
 	}
 }
+
+// TestApproveHallBeforePair pins the flag-order fix: a --hall that
+// parses in the first pass (before the positional pair) must
+// survive the second pass — the founder names the hall, whichever
+// side of the pair the flag lands on. The pair-after-flags form
+// once fell to the dev default and blessed the wrong hall.
+func TestApproveHallBeforePair(t *testing.T) {
+	srv, got := captureHall(t, "POST /catalog/proposals/approve",
+		`{"approved": true}`, http.StatusOK)
+	t.Setenv("GUILD_KEY", "mk_founder_test")
+	t.Setenv("GUILD_HALL", "")
+
+	out := captureVerb(t, func() int {
+		return runCatalogApprove([]string{
+			"--hall", srv.URL, "alice", "qwen3-14b-q4",
+		})
+	})
+	if out.code != 0 {
+		t.Fatalf("hall-first approve exited %d — output %s",
+			out.code, out.exit)
+	}
+	if (*got)["member"] != "alice" || (*got)["model"] != "qwen3-14b-q4" {
+		t.Fatalf("hall-first body lost the pair: %v", *got)
+	}
+
+	srv2, got2 := captureHall(t, "POST /catalog/proposals/deny",
+		`{"denied": true}`, http.StatusOK)
+	out = captureVerb(t, func() int {
+		return runCatalogDeny([]string{
+			"--hall", srv2.URL, "alice", "qwen3-14b-q4",
+			"--reason", "wrong shape",
+		})
+	})
+	if out.code != 0 {
+		t.Fatalf("hall-first deny exited %d — output %s", out.code, out.exit)
+	}
+	if (*got2)["member"] != "alice" ||
+		(*got2)["reason"] != "wrong shape" {
+		t.Fatalf("hall-first deny body lost its fields: %v", *got2)
+	}
+}

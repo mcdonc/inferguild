@@ -31,8 +31,11 @@
 # revokes by name:
 #
 #   guildhall key issue --member alice --keys /var/lib/guildhall/member-keys.json
-#   GUILD_KEY=<founder key> guild token revoke alice laptop-openai \
+#   guild token revoke alice laptop-openai \
 #     --hall https://guildhall.example.org
+#   (the founder key reaches the verb through $GUILD_KEY, piped
+#   stdin, or the terminal prompt — never argv, the same rule the
+#   member verbs hold)
 #
 # The daemon module (#76) joins this one under the same flake; the
 # two are independent — enabling one never requires the other.

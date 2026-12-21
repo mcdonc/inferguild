@@ -177,14 +177,18 @@ func (s *memberSurface) founderAuth(
 // proposal routes mount through it (#191) instead of their own
 // phase-0 locality posture. A nil surface (no key store, the dev
 // loop's --auth=false) answers nil, and the caller keeps the
-// unauthenticated posture the dev loop runs on.
+// unauthenticated posture the dev loop runs on. Every authorized
+// call logs the founder who acted — locality used to imply the
+// founder's machine; the key names them now.
 func founderGateOf(s *memberSurface) func(http.Handler) http.Handler {
 	if s == nil {
 		return nil
 	}
 	return func(next http.Handler) http.Handler {
 		return s.founderAuth(
-			func(w http.ResponseWriter, req *http.Request, _ string) {
+			func(w http.ResponseWriter, req *http.Request, member string) {
+				s.log.Info("founder act",
+					"member", member, "route", req.Method+" "+req.URL.Path)
 				next.ServeHTTP(w, req)
 			},
 		)
@@ -656,7 +660,7 @@ func (s *memberSurface) tokenRevokeHandler(
 func (s *memberSurface) memberTokenIssueHandler(
 	w http.ResponseWriter,
 	req *http.Request,
-	_ string,
+	founder string,
 ) {
 	if req.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -696,6 +700,8 @@ func (s *memberSurface) memberTokenIssueHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.log.Info("founder minted a serving token",
+		"founder", founder, "member", name, "label", label)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	enc := json.NewEncoder(w)
@@ -721,7 +727,7 @@ type memberTokenRevokeBody struct {
 func (s *memberSurface) memberTokenRevokeHandler(
 	w http.ResponseWriter,
 	req *http.Request,
-	_ string,
+	founder string,
 ) {
 	if req.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
@@ -755,6 +761,8 @@ func (s *memberSurface) memberTokenRevokeHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	s.log.Info("founder revoked serving tokens",
+		"founder", founder, "member", name, "label", label, "revoked", n)
 	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
