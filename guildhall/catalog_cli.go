@@ -12,7 +12,9 @@ import (
 	"flag"
 
 	"fmt"
+	"github.com/mcdonc/inferguild/internal/catalogview"
 	"github.com/mcdonc/inferguild/internal/usage"
+	"github.com/mcdonc/inferguild/protocol"
 	"io"
 	"net/http"
 	"os"
@@ -22,8 +24,10 @@ import (
 )
 
 // runCatalogQueue dispatches the operator's queue verbs: proposals,
-// approve, deny. keygen is not one of them — main hands it to
-// runCatalog before this router runs.
+// approve, deny — and list (#180), the read side: the hall's own
+// accepted snapshot, rendered by the same fields the member-side
+// `guild catalog` prints. keygen is not one of them — main hands it
+// to runCatalog before this router runs.
 func runCatalogQueue(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, catalogQueueUsage)
@@ -36,14 +40,17 @@ func runCatalogQueue(args []string) int {
 		return runCatalogApprove(args[1:])
 	case "deny":
 		return runCatalogDeny(args[1:])
+	case "list":
+		return runCatalogList(args[1:])
 	default:
 		fmt.Fprintln(os.Stderr, catalogQueueUsage)
 		return 2
 	}
 }
 
-const catalogQueueUsage = "usage: guildhall catalog proposals" +
-	" [--addr host:port]\n" +
+const catalogQueueUsage = "usage: guildhall catalog list [--json] " +
+	"[--addr host:port] [--scheme http|https]\n" +
+	"       guildhall catalog proposals [--addr host:port]\n" +
 	"       guildhall catalog approve <member> <model> [--tier T] " +
 	"[--price IN:OUT] [--as ID] [--addr host:port]\n" +
 	"       guildhall catalog deny <member> <model> --reason \"...\" " +
@@ -140,6 +147,50 @@ func catalogFail(what string, status int, body []byte) int {
 	fmt.Fprintf(os.Stderr, "guildhall: %s: %d: %s\n",
 		what, status, strings.TrimSpace(string(body)))
 	return 1
+}
+
+// runCatalogList answers `guildhall catalog list`: the hall's
+// accepted snapshot from GET /catalog, rendered with the same
+// fields the member-side `guild catalog` prints (catalogview) —
+// the operator reading the price list the guild publishes, not
+// eyeballing the repo's deploy/catalog.json. --json hands the
+// whole signed shape to an agent or a pipe.
+func runCatalogList(args []string) int {
+	fs := flag.NewFlagSet("guildhall catalog list", flag.ContinueOnError)
+	var o queueOpts
+	addAddrFlags(fs, &o)
+	asJSON := fs.Bool("json", false, "print the whole snapshot as JSON")
+	usage.Set(fs, `usage: guildhall catalog list [--json] `+
+		`[--addr host:port] [--scheme http|https]`)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	status, body, err := catalogGet(o.addr, o.scheme, "/catalog")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: list: %v\n", err)
+		return 1
+	}
+	if status != http.StatusOK {
+		return catalogFail("list", status, body)
+	}
+	var wire struct {
+		CatalogVersion int              `json:"catalog_version"`
+		Signature      string           `json:"signature"`
+		Catalog        protocol.Catalog `json:"catalog"`
+	}
+	if err := json.Unmarshal(body, &wire); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: list: parse /catalog: %v\n", err)
+		return 1
+	}
+	v := catalogview.New(wire.CatalogVersion, wire.Catalog, wire.Signature)
+	if err := catalogview.Render(os.Stdout, v, *asJSON); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: list: %v\n", err)
+		return 1
+	}
+	if !*asJSON && len(wire.Catalog.Models) == 0 {
+		fmt.Println("(the hall's Book of Rates holds no models)")
+	}
+	return 0
 }
 
 // runCatalogProposals lists the queue: every open draft, every

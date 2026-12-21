@@ -102,8 +102,9 @@ func main() {
 	// The verb dispatch (issue #157): one binary, two scopes. The
 	// serving scope — `guild serve` (the daemon the systemd unit
 	// runs), `guild setup probe/locate/check/write/schema` (the
-	// guided intake's local verbs), and the control clients `guild
-	// pause`, `guild resume`, and `guild status` — is today's
+	// guided intake's local verbs), `guild catalog` (the accepted
+	// Book of Rates, offline — #180), and the control clients
+	// `guild pause`, `guild resume`, and `guild status` — is today's
 	// daemon surface under one roof. The member scope — `guild
 	// join`, `guild link`, `guild address`, `guild token`, and
 	// `guild tab` — is the hall's Bearer API driven from the
@@ -122,6 +123,8 @@ func main() {
 			if run, ok := controlCommands[verb]; ok {
 				os.Exit(run(args))
 			}
+		case "catalog":
+			os.Exit(runCatalogView(args))
 		case "join":
 			os.Exit(runJoin(args))
 		case "link":
@@ -154,6 +157,8 @@ serving verbs (the daemon under the same roof):
   guild serve                     run the daemon (the systemd unit's ExecStart)
   guild setup probe|locate|check|write|schema
                                   the guided intake's local verbs
+  guild catalog                   the accepted Book of Rates (offline, from
+                                  the daemon's verified snapshot)
   guild pause | resume | status   the running daemon's control clients
 
 flags every member verb takes: --hall URL (default $GUILD_HALL or

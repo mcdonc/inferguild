@@ -537,6 +537,10 @@ func runServer(cfg serverCfg) int {
 	mountMemberRoutes(mux, msurf)
 	mountReleaseChannel(mux, rel, base, log)
 	mountProposalRoutes(mux, pq)
+	// The catalog read route (#180): the hall's accepted snapshot for
+	// `guildhall catalog list`, mounted beside the queue verbs — the
+	// phase-0 posture, the loopback or the proxy is the gate.
+	mux.Handle("GET /catalog", catalogHandler(cat))
 	srv := &http.Server{Handler: mux}
 	errCh := serveHTTP(srv, ln, cfg, keys, rel, prefix, pq != nil)
 
