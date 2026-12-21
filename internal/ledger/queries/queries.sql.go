@@ -573,6 +573,7 @@ func (q *Queries) InsertMetered(ctx context.Context, arg InsertMeteredParams) er
 
 const listAbsenceEpisodes = `-- name: ListAbsenceEpisodes :many
 SELECT subject, kind, detail, opened_at, mailed_at FROM absence_episodes
+ORDER BY kind, subject
 `
 
 func (q *Queries) ListAbsenceEpisodes(ctx context.Context) ([]AbsenceEpisode, error) {
@@ -606,6 +607,7 @@ func (q *Queries) ListAbsenceEpisodes(ctx context.Context) ([]AbsenceEpisode, er
 
 const listAbsenceSeen = `-- name: ListAbsenceSeen :many
 SELECT node, model, last_seen FROM absence_seen
+ORDER BY node, model
 `
 
 func (q *Queries) ListAbsenceSeen(ctx context.Context) ([]AbsenceSeen, error) {

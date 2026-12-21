@@ -1,14 +1,15 @@
 // shutdown brings the server down in order: the catalog watch and
 // the challenge scheduler stop first (nothing left to publish or
-// dispatch), the backup loop is cancelled and joined next (an
-// in-flight snapshot finishes, or the join gives up after 5s — past
-// that cap, the ledger's close itself waits out a still-running
-// VACUUM, which is what actually keeps the ledger from closing under
-// a live snapshot), the absence sweep is cancelled beside them (a
-// tick mid-shutdown would write absence rows to a closing store),
-// the HTTP server stops taking requests, the nodes are disconnected
-// (their in-flight jobs fail client-side, §1.4), and the ledger
-// store closes cleanly.
+// dispatch), the backup loop and the absence sweep are cancelled
+// and joined next (an in-flight snapshot or tick finishes, or the
+// join gives up after 5s — past that cap, the ledger's close itself
+// waits out a still-running VACUUM, which is what actually keeps
+// the ledger from closing under a live snapshot; an absence tick
+// that outlives the join was already mid-send when the cancel
+// landed, and its late writes fail as the logged warnings the
+// failure posture promises), the HTTP server stops taking requests,
+// the nodes are disconnected (their in-flight jobs fail
+// client-side, §1.4), and the ledger store closes cleanly.
 // Every exit path after the store opens funnels through here —
 // os.Exit skips defers, so the error path calls this before
 // exiting, not a deferred close. Boot failures before this point
@@ -28,7 +29,7 @@ import (
 
 func shutdown(
 	watchCancel, challengeCancel, backupCancel, absenceCancel func(),
-	backupDone <-chan struct{},
+	backupDone, absenceDone <-chan struct{},
 	srv *http.Server,
 	h *hub.Hub,
 	led *ledger.Store,
@@ -37,13 +38,24 @@ func shutdown(
 	challengeCancel()
 	backupCancel()
 	absenceCancel()
-	if backupDone != nil {
+	joins := []struct {
+		name string
+		done <-chan struct{}
+	}{
+		{"backup loop", backupDone},
+		{"absence sweep", absenceDone},
+	}
+	for _, j := range joins {
+		if j.done == nil {
+			continue
+		}
 		select {
-		case <-backupDone:
+		case <-j.done:
 		case <-time.After(5 * time.Second):
 			fmt.Fprintf(
 				os.Stderr,
-				"guildhall: shutdown: the backup loop did not stop in 5s; continuing\n",
+				"guildhall: shutdown: the %s did not stop in 5s; continuing\n",
+				j.name,
 			)
 		}
 	}

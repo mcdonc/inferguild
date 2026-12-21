@@ -88,7 +88,9 @@ func (c *absenceCfg) validate() error {
 // the cataloged id set, the node→member bindings, the ledger that
 // holds the absence tables, and the mail transport the notify flags
 // resolve. Built once at boot; nil (no inbox configured) sweeps
-// nothing — a doorbell with no relay is not a doorbell.
+// nothing — a doorbell with no relay is not a doorbell. ctx is the
+// shutdown handle startAbsenceSweep installs; nil (the tests drive
+// sweep directly) never stops a sweep.
 type absenceSweeper struct {
 	nodes     func() []hub.Node
 	cataloged func() []string
@@ -100,6 +102,12 @@ type absenceSweeper struct {
 	cfg       absenceCfg
 	now       func() time.Time
 	log       *slog.Logger
+	ctx       context.Context
+}
+
+// stopped reads whether shutdown cancelled this sweep.
+func (s *absenceSweeper) stopped() bool {
+	return s.ctx != nil && s.ctx.Err() != nil
 }
 
 // absenceSweeperOf builds the sweeper from the hall's wiring, nil
@@ -161,17 +169,25 @@ func memberBindingOf(
 }
 
 // startAbsenceSweep runs the sweep on its tick until the context
-// cancels. Nil (hall mail off) mounts nothing.
-func startAbsenceSweep(s *absenceSweeper) context.CancelFunc {
+// cancels, and returns the cancel plus a channel that closes when
+// an in-flight sweep has returned — shutdown joins it, so the
+// ledger never closes under a live tick. Nil (hall mail off)
+// mounts nothing.
+func startAbsenceSweep(
+	s *absenceSweeper,
+) (context.CancelFunc, <-chan struct{}) {
 	if s == nil {
-		return func() {}
+		return func() {}, nil
 	}
 	every := s.cfg.sweep
 	if every <= 0 {
 		every = defaultAbsenceSweep
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	s.ctx = ctx
 	go func() {
+		defer close(done)
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
 		for {
@@ -183,7 +199,7 @@ func startAbsenceSweep(s *absenceSweeper) context.CancelFunc {
 			}
 		}
 	}()
-	return cancel
+	return cancel, done
 }
 
 // absenceTick is one sweep's snapshot: the clock, the cataloged id
@@ -209,6 +225,9 @@ func (s *absenceSweeper) untracked(nodeID string) bool {
 // record what still holds, then read the absence clock for the two
 // kinds of quiet.
 func (s *absenceSweeper) sweep() {
+	if s.stopped() {
+		return
+	}
 	t, err := s.snapshot()
 	if err != nil {
 		s.log.Warn(
@@ -218,7 +237,13 @@ func (s *absenceSweeper) sweep() {
 		return
 	}
 	s.forgetUntracked(t)
+	if s.stopped() {
+		return
+	}
 	s.observe(t)
+	if s.stopped() {
+		return
+	}
 	if err := s.reload(t); err != nil {
 		s.log.Warn(
 			"absence sweep skipped — the next tick retries",
@@ -227,6 +252,9 @@ func (s *absenceSweeper) sweep() {
 		return
 	}
 	s.sweepOwner(t)
+	if s.stopped() {
+		return
+	}
 	s.sweepFounder(t)
 }
 
@@ -245,9 +273,13 @@ func (s *absenceSweeper) snapshot() (*absenceTick, error) {
 	return t, nil
 }
 
-// forgetUntracked drops the rows and episodes of nodes the hall no
-// longer tracks (revoked, unbound) and models that left the
-// catalog: their absence is nobody's mail.
+// forgetUntracked drops the rows of models that left the catalog
+// and the episodes of nodes the hall no longer tracks. A revoked
+// node's OWN rows stay: they are the founder's clock — the last
+// serving node and the day it stopped — and the founder's doorbell
+// must still ring when a revocation takes a catalog model's last
+// server with it. The owner pass skips untracked nodes, so their
+// rows can never ring an owner.
 func (s *absenceSweeper) forgetUntracked(t *absenceTick) {
 	eps, err := s.led.AbsenceEpisodes()
 	if err != nil {
@@ -271,16 +303,7 @@ func (s *absenceSweeper) forgetUntracked(t *absenceTick) {
 		s.log.Warn("absence seen list failed", "err", err)
 		return
 	}
-	droppedNodes := make(map[string]bool)
 	for _, r := range rows {
-		if droppedNodes[r.Node] {
-			continue
-		}
-		if s.untracked(r.Node) {
-			s.drop("seen node", r.Node, "")
-			droppedNodes[r.Node] = true
-			continue
-		}
 		if r.Model != "" && !t.cat[r.Model] {
 			s.drop("seen model", r.Node, r.Model)
 		}
@@ -509,6 +532,12 @@ func (s *absenceSweeper) mailOwners(
 			s.log.Warn("absence owner cap write failed", "member", member,
 				"err", err)
 		}
+		// The cap write and the episode writes are two statements,
+		// not one transaction: a crash between them spends the day
+		// on a mail whose episodes stay unmailed, or re-mails one
+		// spell once after a restart. Both windows are bounded by
+		// the anti-nag contract around them — the cap and the
+		// per-episode mailed flag — and no window loses a verdict.
 		for _, node := range nodes {
 			ep := nodeEps[node]
 			ep.MailedAt = t.now
@@ -535,7 +564,7 @@ func (s *absenceSweeper) perNodeLines(
 	var lines []string
 	if connected {
 		for m, last := range models {
-			if m == "" {
+			if m == "" || !s.expired(t, last, s.cfg.ownerAfter) {
 				continue
 			}
 			lines = append(lines, absenceModelLine(node, m, last))
@@ -553,9 +582,6 @@ func (s *absenceSweeper) perNodeLines(
 // spell. Pause does not ring: a paused node still advertises, and
 // the local-first norm is silence, not a doorbell.
 func (s *absenceSweeper) sweepFounder(t *absenceTick) {
-	if s.cfg.modelAfter <= 0 {
-		return
-	}
 	// Served is the live advertisement's word, never the rows': a
 	// connected node whose ad dropped the model is exactly the
 	// vanished-slot shape, and its stale row must not read as
@@ -599,10 +625,16 @@ func (s *absenceSweeper) sweepFounder(t *absenceTick) {
 	}
 	for m := range t.cat {
 		if served[m] {
+			// A served model's open episode closes whatever the flag
+			// says: the hold gates new rings, never the resolution of
+			// an old one.
 			if _, open := modelEps[m]; open {
 				s.drop("episode", m, ledger.AbsenceModel)
 			}
 			continue
+		}
+		if s.cfg.modelAfter <= 0 {
+			continue // the founder hears nothing
 		}
 		info, has := lastBy[m]
 		if !has || !s.expired(t, info.at, s.cfg.modelAfter) {

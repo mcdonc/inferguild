@@ -574,7 +574,7 @@ func runServer(cfg serverCfg) int {
 	watchCancel := startCatalogWatch(cat, h)
 	challengeCancel := startChallenges(sched)
 	backupCancel, backupDone := startBackupLoop(led, cfg, log)
-	absenceCancel := startAbsenceSweep(abs)
+	absenceCancel, absenceDone := startAbsenceSweep(abs)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -597,6 +597,7 @@ func runServer(cfg serverCfg) int {
 		backupCancel,
 		absenceCancel,
 		backupDone,
+		absenceDone,
 		srv,
 		h,
 		led,

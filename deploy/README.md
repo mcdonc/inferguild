@@ -324,6 +324,13 @@ mail rides the same three flags as the founder's notices
 (--notify-email, --smtp-addr, --smtp-from); a hall with no inbox
 configured sweeps nothing.
 
+Two silences are normal. A node the hall cannot name an owner for
+— revoked, or linked before bindings existed — never rings an
+owner; its rows only feed the founder's clock. And a hall
+upgraded with already-quiet nodes hears nothing until each node
+returns once and goes quiet again: the clock starts at the first
+observation, and the first mail says the true day.
+
 ## Serving tokens (#133)
 
 The OpenAI surface authenticates serving tokens, one per app. Start

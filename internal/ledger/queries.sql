@@ -163,7 +163,8 @@ INSERT INTO absence_seen (node, model, last_seen) VALUES (?, ?, ?)
 ON CONFLICT (node, model) DO UPDATE SET last_seen = excluded.last_seen;
 
 -- name: ListAbsenceSeen :many
-SELECT node, model, last_seen FROM absence_seen;
+SELECT node, model, last_seen FROM absence_seen
+ORDER BY node, model;
 
 -- name: DeleteAbsenceSeenNode :exec
 DELETE FROM absence_seen WHERE node = ?;
@@ -184,7 +185,8 @@ SELECT subject, kind, detail, opened_at, mailed_at
 FROM absence_episodes WHERE subject = ? AND kind = ?;
 
 -- name: ListAbsenceEpisodes :many
-SELECT subject, kind, detail, opened_at, mailed_at FROM absence_episodes;
+SELECT subject, kind, detail, opened_at, mailed_at FROM absence_episodes
+ORDER BY kind, subject;
 
 -- name: DeleteAbsenceEpisode :exec
 DELETE FROM absence_episodes WHERE subject = ? AND kind = ?;

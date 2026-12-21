@@ -42,6 +42,20 @@ go build -o "$tmp/smtpsink" ./dev/smtpsink
 
 owner_mails() { grep -c 'Subject: testguild: your beadle has gone quiet' "$maillog" || true; }
 founder_mails() { grep -c 'Subject: testguild: catalog model unanswerable' "$maillog" || true; }
+await_owner() { # <count> — poll until the owner mail count matches
+  for _ in $(seq 1 60); do
+    [ "$(owner_mails)" = "$1" ] && return 0
+    sleep 0.5
+  done
+  fail "timed out waiting for $1 owner mails: $(cat "$maillog")"
+}
+await_founder() { # <count> — poll until the founder mail count matches
+  for _ in $(seq 1 60); do
+    [ "$(founder_mails)" = "$1" ] && return 0
+    sleep 0.5
+  done
+  fail "timed out waiting for $1 founder mails: $(cat "$maillog")"
+}
 
 # The scratch relay: every mail the hall sends lands in maillog.
 "$tmp/smtpsink" --addr "$sinkaddr" --out "$maillog" &>"$tmp/sink.log" &
@@ -160,7 +174,13 @@ sleep 4
 # hold (the offline line); the founder hears nothing, because pat's
 # node still serves the model — zero servers means zero servers.
 kill "$bda" 2>/dev/null; bda=""
-sleep 5
+await_owner 1
+# The founder stays silent: pat's node still serves the model. The
+# sleep gives the founder's own hold its window before the silence
+# is asserted — delay only strengthens a silence check.
+sleep 2
+[ "$(founder_mails)" = "0" ] \
+  || fail "a served model rang the founder: $(cat "$maillog")"
 [ "$(owner_mails)" = "1" ] \
   || fail "the dead dial mailed the owner $(owner_mails) times"
 grep -q "hasn't offered capacity" "$maillog" \
@@ -220,9 +240,9 @@ for who in a b; do
   done
   [ -n "$ok" ] || fail "$who's daemon never came back: $(cat "$tmp/guild-$who"3.log)"
 done
-sleep 5
-[ "$(owner_mails)" = "2" ] \
-  || fail "the vanished slot mailed the owner $(owner_mails) times"
+await_owner 2
+await_founder 1
+
 grep -q "no longer advertised" "$maillog" \
   || fail "the second mail lost the vanished-slot line: $(cat "$maillog")"
 grep -q "To: pat@example.com" "$maillog" \
