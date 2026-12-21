@@ -16,11 +16,14 @@ import (
 	"os"
 	"strings"
 
+	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/servingtoken"
 )
 
-// runMember implements "guildhall member elevate" and
-// "guildhall member list".
+// runMember implements "guildhall member elevate", "guildhall
+// member list", and "guildhall member disable" (#186).
 func runMember(args []string) int {
 	if len(args) == 0 {
 		usageMember()
@@ -31,6 +34,8 @@ func runMember(args []string) int {
 		return runMemberElevate(args[1:])
 	case "list":
 		return runMemberList(args[1:])
+	case "disable":
+		return runMemberDisable(args[1:])
 	default:
 		usageMember()
 		return 2
@@ -41,7 +46,9 @@ func usageMember() {
 	fmt.Fprintln(os.Stderr,
 		"usage: guildhall member elevate <name> --reason \"<assembly decision>\" "+
 			"--ledger <path>\n"+
-			"       guildhall member list --ledger <path>")
+			"       guildhall member list --ledger <path>\n"+
+			"       guildhall member disable <name> [--keys keys.json] "+
+			"[--api-tokens tokens.json] [--tokens nodes.json]")
 }
 
 // runMemberElevate records the founding-cohort mark and its
@@ -141,4 +148,135 @@ func runMemberList(args []string) int {
 		fmt.Printf("%s\tno attested invitation (founder mint or key issue)\n", m)
 	}
 	return 0
+}
+
+// runMemberDisable sweeps one member out of the three credential
+// stores (#186): the member-key file (the account root — the mint
+// and every member act dies), the serving-tokens file (the apps'
+// credentials die), and the node-tokens file (the linked machine's
+// credential dies). The founder holds no plaintext to revoke by —
+// the mints print once, to the member — so the sweep selects on the
+// member name each store records beside its hashes. The stores
+// re-read their files on every lookup, so the cut lands at the next
+// request with no restart. The ledger is untouched: the balance,
+// the floor, and the history stand.
+//
+// The node half has a shape the message must tell: a daemon whose
+// node token vanished auth-fails its next hello, clears its
+// credentials, and falls back to the link flow — link.pending, the
+// founder's approval queue. Readmission is the gate that already
+// exists; deny the request and the hardware stays out. Rejoining
+// the guild itself needs a new invitation — a swept member key has
+// no way back except one.
+//
+// A member unknown to all three stores is a refused disable, not a
+// silent success: the name is probably a typo.
+func runMemberDisable(args []string) int {
+	fs := flag.NewFlagSet("guildhall member disable", flag.ContinueOnError)
+	keys := fs.String(
+		"keys",
+		"dev/keys.json",
+		"path to the member-keys file",
+	)
+	apiTokens := fs.String(
+		"api-tokens",
+		"dev/api-tokens.json",
+		"path to the serving-tokens file",
+	)
+	tokens := fs.String(
+		"tokens",
+		"dev/tokens.json",
+		"path to the node-tokens file",
+	)
+	fs.Usage = usageMember
+	rest := args
+	var name string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		name, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	if name == "" && fs.NArg() == 1 {
+		name = fs.Arg(0)
+	}
+	if name == "" {
+		usageMember()
+		return 2
+	}
+
+	// Each store sweeps independently and its count stands alone; a
+	// member with no apps sweeps zero tokens, and that is an honest
+	// number, not a failure. A store the founder cannot open is a
+	// hard stop — a wrong path must not half-succeed as a full one.
+	steps := []struct {
+		label string
+		run   func() (int, error)
+	}{
+		{"key", func() (int, error) { return sweepKeys(*keys, name) }},
+		{"serving token", func() (int, error) {
+			return sweepTokens(*apiTokens, name)
+		}},
+		{"linked node", func() (int, error) { return sweepNodes(*tokens, name) }},
+	}
+	counts := make([]int, len(steps))
+	total := 0
+	for i, st := range steps {
+		n, err := st.run()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "guildhall: member disable: %s: %v\n", st.label, err)
+			return 1
+		}
+		counts[i] = n
+		total += n
+	}
+
+	if total == 0 {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: member disable: no keys, tokens, or linked nodes for %s — "+
+				"check the name\n",
+			name)
+		return 1
+	}
+
+	fmt.Fprintf(os.Stderr,
+		"guildhall: disabled %s — %d key(s), %d serving token(s), "+
+			"%d linked node(s)\n",
+		name, counts[0], counts[1], counts[2])
+	fmt.Println("disabled — the credentials stop answering at the next request; " +
+		"the ledger stands. The member's daemon lands in link.pending on its " +
+		"next connect: deny the request to keep the machine out, and readmission " +
+		"to the guild itself needs a new invitation.")
+	return 0
+}
+
+// sweepKeys opens the keys file and sweeps one member's keys: the
+// disable verb's first step (sweepTokens and sweepNodes hold the
+// same shape for their stores).
+func sweepKeys(path, member string) (int, error) {
+	store, err := memberkey.OpenFile(path)
+	if err != nil {
+		return 0, err
+	}
+	return store.RevokeMember(member)
+}
+
+// sweepTokens opens the serving-tokens file and sweeps one member's
+// tokens.
+func sweepTokens(path, member string) (int, error) {
+	store, err := servingtoken.OpenFile(path)
+	if err != nil {
+		return 0, err
+	}
+	return store.RevokeMember(member)
+}
+
+// sweepNodes opens the node-tokens file and sweeps one member's
+// linked nodes.
+func sweepNodes(path, member string) (int, error) {
+	store, err := identity.OpenFile(path)
+	if err != nil {
+		return 0, err
+	}
+	return store.RevokeMember(member)
 }

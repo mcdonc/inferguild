@@ -139,6 +139,54 @@ func (s *Map) Revoke(presented string) error {
 	return nil
 }
 
+// RevokeLabeled deletes every token one owner and label name, and
+// returns the count: the founder's path (#186). The plaintext never
+// appears — the file's member and label fields name the entries,
+// the hash keys delete them. Two tokens can share a label (the
+// mint refuses nothing but a bad format), so one revoke kills the
+// app's whole set. An unknown pair is an error: a typo'd name
+// should not succeed silently (Revoke's rule, kept here).
+func (s *Map) RevokeLabeled(member, label string) (int, error) {
+	if member == "" || label == "" {
+		return 0, fmt.Errorf("servingtoken: revoke needs a member and a " +
+			"label, not empty strings")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for h, e := range s.m {
+		if e.Member == member && e.Label == label {
+			delete(s.m, h)
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, fmt.Errorf("servingtoken: no token labeled %q "+
+			"holds for %s", label, member)
+	}
+	return n, nil
+}
+
+// RevokeMember deletes every token bound to member and returns the
+// count. Zero is a normal answer — a member without apps — not an
+// error: the disable sweep wants one honest number per store.
+func (s *Map) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("servingtoken: revoke needs a member, " +
+			"not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for h, e := range s.m {
+		if e.Member == member {
+			delete(s.m, h)
+			n++
+		}
+	}
+	return n, nil
+}
+
 // File is the file-backed store: a JSON object of sha256 hex →
 // {member, label, issued}, written 0600 (the hashes are not
 // secrets, the members they name are — the same discipline the
@@ -261,6 +309,67 @@ func (s *File) Revoke(presented string) error {
 		delete(m, h)
 		return save(s.path, m)
 	})
+}
+
+// RevokeLabeled implements the shared method set; see
+// Map.RevokeLabeled.
+func (s *File) RevokeLabeled(member, label string) (int, error) {
+	if member == "" || label == "" {
+		return 0, fmt.Errorf("servingtoken: revoke needs a member and a " +
+			"label, not empty strings")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	err := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		for h, e := range m {
+			if e.Member == member && e.Label == label {
+				delete(m, h)
+				n++
+			}
+		}
+		if n == 0 {
+			return fmt.Errorf("servingtoken: no token labeled %q "+
+				"holds for %s", label, member)
+		}
+		return save(s.path, m)
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// RevokeMember implements the shared method set; see Map.RevokeMember.
+func (s *File) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("servingtoken: revoke needs a member, " +
+			"not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	err := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		for h, e := range m {
+			if e.Member == member {
+				delete(m, h)
+				n++
+			}
+		}
+		if n > 0 {
+			return save(s.path, m)
+		}
+		return nil
+	})
+	return n, err
 }
 
 // generate mints one token for member under label: the plaintext

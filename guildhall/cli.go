@@ -263,34 +263,23 @@ func runCatalog(args []string) int {
 	return 0
 }
 
-// runKey implements "guildhall key issue" and "guildhall key
-// revoke": the operator's member-key surface (#53), a local file
-// operation against the keys file — never the running server. The
-// server only reads the file, and every lookup re-reads it, so a
-// mint or revocation here takes effect at the next request with no
-// restart and no race.
+// runKey implements "guildhall key issue": the operator's
+// member-key surface (#53), a local file operation against the keys
+// file — never the running server. The server only reads the file,
+// and every lookup re-reads it, so a mint here takes effect at the
+// next request with no restart and no race. The revocation half
+// moved to "guildhall member disable" (#186): the founder has no
+// plaintext to revoke by, and the disable sweep covers the keys
+// file.
 func runKey(args []string) int {
-	if len(args) == 0 {
+	if len(args) == 0 || args[0] != "issue" {
 		fmt.Fprintln(
 			os.Stderr,
-			"usage: guildhall key issue --member <name> [--keys keys.json]\n       "+
-				"guildhall key revoke <key> [--keys keys.json]",
+			"usage: guildhall key issue --member <name> [--keys keys.json]",
 		)
 		return 2
 	}
-	switch args[0] {
-	case "issue":
-		return runKeyIssue(args[1:])
-	case "revoke":
-		return runKeyRevoke(args[1:])
-	default:
-		fmt.Fprintln(
-			os.Stderr,
-			"usage: guildhall key issue --member <name> [--keys keys.json]\n       "+
-				"guildhall key revoke <key> [--keys keys.json]",
-		)
-		return 2
-	}
+	return runKeyIssue(args[1:])
 }
 
 // runKeyIssue mints one member key and prints it to stdout — the
@@ -342,139 +331,28 @@ func runKeyIssue(args []string) int {
 	return 0
 }
 
-// runKeyRevoke deletes one key by its plaintext: the same string
-// the issue printed. The next request carrying it gets 401 — the
-// store keeps no cache, so the revocation cannot go stale.
-func runKeyRevoke(args []string) int {
-	fs := flag.NewFlagSet("guildhall key revoke", flag.ContinueOnError)
-	keys := fs.String("keys", "dev/keys.json", "path to the member-keys file")
-	usage.Set(fs, `usage: guildhall key revoke <key> [--keys keys.json]`)
-	// The key is positional and reads naturally first ("key revoke
-	// mk_…"), but Go's flag parsing stops at the first positional —
-	// pull it out before parsing; a trailing one still works
-	// through fs.Arg.
-	rest := args
-	var key string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		key, rest = rest[0], rest[1:]
-	}
-	if err := fs.Parse(rest); err != nil {
-		return 2
-	}
-	if key == "" && fs.NArg() == 1 {
-		key = fs.Arg(0)
-	}
-	if key == "" {
-		fs.Usage()
-		return 2
-	}
-	store, err := memberkey.OpenFile(*keys)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: key revoke: %v\n", err)
-		return 1
-	}
-	if err := store.Revoke(key); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: key revoke: %v\n", err)
-		return 1
-	}
-	path, _ := filepath.Abs(*keys)
-	fmt.Fprintf(os.Stderr, "guildhall: revoked one key from %s\n", path)
-	fmt.Println("revoked — the key stops answering at the next request")
-	return 0
-}
-
-// runToken implements "guildhall token issue" and "guildhall token
-// revoke": the operator's serving-token surface (#133), a local
-// file operation against the --api-tokens file — never the running
-// server, the same shape runKey holds. The server only reads the
-// file, and every lookup re-reads it, so a mint or revocation here
-// takes effect at the next request with no restart and no race.
+// runToken implements "guildhall token revoke <member> <label>":
+// the founder's serving-token revocation (#186). The mint left for
+// the member surface (#154, #157) — the founder never holds a
+// plaintext to revoke by — so the verb selects on what the file
+// records beside every hash: the member and the label. A local file
+// operation against the --api-tokens file, never the running
+// server; every lookup re-reads the file, so the revocation takes
+// effect at the next request.
 func runToken(args []string) int {
-	if len(args) == 0 {
+	if len(args) == 0 || args[0] != "revoke" {
 		fmt.Fprintln(
 			os.Stderr,
-			"usage: guildhall token issue --member <name> --label <app> "+
-				"[--api-tokens tokens.json]\n       "+
-				"guildhall token revoke <token> [--api-tokens tokens.json]",
+			"usage: guildhall token revoke <member> <label> [--api-tokens tokens.json]",
 		)
 		return 2
 	}
-	switch args[0] {
-	case "issue":
-		return runTokenIssue(args[1:])
-	case "revoke":
-		return runTokenRevoke(args[1:])
-	default:
-		fmt.Fprintln(
-			os.Stderr,
-			"usage: guildhall token issue --member <name> --label <app> "+
-				"[--api-tokens tokens.json]\n       "+
-				"guildhall token revoke <token> [--api-tokens tokens.json]",
-		)
-		return 2
-	}
+	return runTokenRevoke(args[1:])
 }
 
-// runTokenIssue mints one serving token and prints it to stdout —
-// the only time the plaintext exists outside the app's config; the
-// tokens file holds its hash alone. The label is required: it is
-// the leak-attribution word the metering row and the request log
-// carry, and the revoke story's mental index ("which app leaked?").
-func runTokenIssue(args []string) int {
-	fs := flag.NewFlagSet("guildhall token issue", flag.ContinueOnError)
-	member := fs.String(
-		"member",
-		"",
-		"member name to bind the token to (required)",
-	)
-	label := fs.String(
-		"label",
-		"",
-		"the app the token names — the metering row and the request log carry "+
-			"it, so a leak is attributable (required; one plain word)",
-	)
-	tokens := fs.String(
-		"api-tokens",
-		"dev/api-tokens.json",
-		"path to the serving-tokens file (0600, created when missing)",
-	)
-	usage.Set(fs, "usage: guildhall token issue --member <name>"+
-		" --label <app> [--api-tokens tokens.json]")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if *member == "" || *label == "" {
-		fs.Usage()
-		return 2
-	}
-	store, err := servingtoken.CreateFile(*tokens)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: token issue: %v\n", err)
-		return 1
-	}
-	tok, err := store.Issue(*member, *label)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: token issue: %v\n", err)
-		return 1
-	}
-	// The resolved path rides the message: a mint from the wrong
-	// directory creates a store the running server is not reading,
-	// and every request 401s with no hint why — unless the operator
-	// can see which file holds the hash (the key CLI's finding).
-	path, _ := filepath.Abs(*tokens)
-	fmt.Fprintf(
-		os.Stderr,
-		"guildhall: serving token issued for %s (%s) in %s\n",
-		*member,
-		*label,
-		path,
-	)
-	fmt.Println(tok)
-	return 0
-}
-
-// runTokenRevoke deletes one token by its plaintext: the same
-// string the issue printed. The next request carrying it gets 401 —
+// runTokenRevoke deletes every token one member and label name,
+// and returns the count (#186): the founder names the app, the file
+// names the hash. The next request carrying any of them gets 401 —
 // the store keeps no cache, so the revocation cannot go stale. The
 // member key, the account, and the member's other tokens stand.
 func runTokenRevoke(args []string) int {
@@ -484,23 +362,24 @@ func runTokenRevoke(args []string) int {
 		"dev/api-tokens.json",
 		"path to the serving-tokens file",
 	)
-	usage.Set(fs, "usage: guildhall token revoke <token>"+
+	usage.Set(fs, "usage: guildhall token revoke <member> <label>"+
 		" [--api-tokens tokens.json]")
-	// The token is positional and reads naturally first ("token
-	// revoke st_…"), but Go's flag parsing stops at the first
-	// positional — pull it out before parsing, as runKeyRevoke does.
-	rest := args
-	var tok string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		tok, rest = rest[0], rest[1:]
+	// Member and label read naturally first ("token revoke alice
+	// laptop-openai"), but Go's flag parsing stops at the first
+	// positional — pull them out before parsing.
+	var member, label string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		member = args[0]
+		args = args[1:]
 	}
-	if err := fs.Parse(rest); err != nil {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		label = args[0]
+		args = args[1:]
+	}
+	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if tok == "" && fs.NArg() == 1 {
-		tok = fs.Arg(0)
-	}
-	if tok == "" {
+	if member == "" || label == "" {
 		fs.Usage()
 		return 2
 	}
@@ -509,12 +388,15 @@ func runTokenRevoke(args []string) int {
 		fmt.Fprintf(os.Stderr, "guildhall: token revoke: %v\n", err)
 		return 1
 	}
-	if err := store.Revoke(tok); err != nil {
+	n, err := store.RevokeLabeled(member, label)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: token revoke: %v\n", err)
 		return 1
 	}
 	path, _ := filepath.Abs(*tokens)
-	fmt.Fprintf(os.Stderr, "guildhall: revoked one serving token from %s\n", path)
+	fmt.Fprintf(os.Stderr,
+		"guildhall: revoked %d serving token(s) for %s (%s) from %s\n",
+		n, member, label, path)
 	fmt.Println("revoked — the token stops answering at the next request; the " +
 		"member key and the account stand")
 	return 0

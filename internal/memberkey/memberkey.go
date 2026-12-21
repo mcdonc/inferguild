@@ -121,6 +121,25 @@ func (s *Map) Revoke(presented string) error {
 	return nil
 }
 
+// RevokeMember deletes every key bound to member and returns the
+// count (#186). Zero is a normal answer — the disable sweep wants
+// one honest number per store — not an error.
+func (s *Map) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("memberkey: revoke needs a member, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for h, e := range s.m {
+		if e.Member == member {
+			delete(s.m, h)
+			n++
+		}
+	}
+	return n, nil
+}
+
 // File is the file-backed store: a JSON object of sha256 hex →
 // {member, issued}, written 0600 (the hashes are not secrets, the
 // members they name are — and the shape stays uniform with the
@@ -250,6 +269,33 @@ func (s *File) Revoke(presented string) error {
 		delete(m, h)
 		return save(s.path, m)
 	})
+}
+
+// RevokeMember implements the shared method set; see Map.RevokeMember.
+func (s *File) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("memberkey: revoke needs a member, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	err := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		for h, e := range m {
+			if e.Member == member {
+				delete(m, h)
+				n++
+			}
+		}
+		if n > 0 {
+			return save(s.path, m)
+		}
+		return nil
+	})
+	return n, err
 }
 
 // Bearer extracts one presented key from the request's

@@ -392,3 +392,63 @@ func TestFileMintPreservesStoreMode(t *testing.T) {
 		t.Fatalf("tokens file permissions = %v; want the pre-mint 0660", perm)
 	}
 }
+
+// TestRevokeMemberSweep pins the disable sweep's node-token half
+// (#186): every node bound to the member dies, the other members'
+// nodes stand, a member with no nodes sweeps an honest zero, and a
+// phase-0 flat entry — no member recorded — cannot be named by a
+// sweep and stays.
+func TestRevokeMemberSweep(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	body := `{
+  "n_alice": {"token": "ntok_alice", "member": "alice"},
+  "n_alice2": {"token": "ntok_alice2", "member": "alice"},
+  "n_bob": {"token": "ntok_bob", "member": "bob"}
+}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	s, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	n, err := s.RevokeMember("alice")
+	if err != nil || n != 2 {
+		t.Fatalf("revoke member = %d, %v; want 2, nil", n, err)
+	}
+	if _, _, ok := s.Lookup("n_alice"); ok {
+		t.Fatal("a swept node still resolves")
+	}
+	if _, _, ok := s.Lookup("n_alice2"); ok {
+		t.Fatal("a swept node still resolves")
+	}
+	if _, m, ok := s.Lookup("n_bob"); !ok || m != "bob" {
+		t.Fatalf("bob node lookup = %q, %v; want bob, true", m, ok)
+	}
+
+	// A phase-0 flat entry carries no member, so a sweep cannot
+	// name it: it stays.
+	flatPath := filepath.Join(t.TempDir(), "flat.json")
+	if err := os.WriteFile(
+		flatPath, []byte(`{"n_flat": "ntok_flat"}`), 0o600,
+	); err != nil {
+		t.Fatalf("seed flat: %v", err)
+	}
+	flat, err := identity.OpenFile(flatPath)
+	if err != nil {
+		t.Fatalf("open flat: %v", err)
+	}
+	if n, err := flat.RevokeMember("alice"); err != nil || n != 0 {
+		t.Fatalf("sweep over a flat file = %d, %v; want 0, nil", n, err)
+	}
+	if _, _, ok := flat.Lookup("n_flat"); !ok {
+		t.Fatal("the flat-shape node vanished — a sweep cannot name it, so it stays")
+	}
+	if n, err := s.RevokeMember("alice"); err != nil || n != 0 {
+		t.Fatalf("sweep of a nodeless member = %d, %v; want 0, nil", n, err)
+	}
+	if _, err := s.RevokeMember(""); err == nil {
+		t.Fatal("empty member swept — empty strings must refuse")
+	}
+}

@@ -149,8 +149,9 @@ func main() {
 		"",
 		"path to the serving-tokens file (JSON of token-hash → {member, label, "+
 			"issued}, 0600 — hashes only, never the tokens): the OpenAI surface's "+
-			"credential, one labeled token per app; mint with 'guildhall token "+
-			"issue --member <name> --label <app>'",
+			"credential, one labeled token per app; the member mints with "+
+			"'guild token issue --label <app>', the founder revokes with "+
+			"'guildhall token revoke <member> <label>'",
 	)
 	tlsCert := flag.String(
 		"tls-cert",

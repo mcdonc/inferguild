@@ -36,6 +36,12 @@ type Store interface {
 	// auth-fails. An unknown node revoking is an error — the
 	// operator's typo should not succeed silently.
 	Revoke(nodeID string) error
+	// RevokeMember removes every node bound to member and returns
+	// the count (#186). Zero is a normal answer — a member without
+	// linked nodes — not an error. Nodes recorded in the phase-0
+	// flat shape carry no member, so a sweep cannot name them: they
+	// stay, and only a by-node Revoke kills them.
+	RevokeMember(member string) (int, error)
 	// List returns every stored node with its member binding, sorted
 	// by node id — the account surface's inventory of a member's
 	// linked nodes (#55). Tokens never appear here.
@@ -133,6 +139,23 @@ func (s *Map) Revoke(nodeID string) error {
 	}
 	delete(s.m, nodeID)
 	return nil
+}
+
+// RevokeMember implements Store.
+func (s *Map) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("identity: revoke needs a member, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, e := range s.m {
+		if e.Member == member {
+			delete(s.m, id)
+			n++
+		}
+	}
+	return n, nil
 }
 
 // List implements Store.
@@ -252,6 +275,33 @@ func (s *File) Revoke(nodeID string) error {
 	}
 	delete(m, nodeID)
 	return save(s.path, m)
+}
+
+// RevokeMember implements Store. The mutex serializes this
+// process's read-modify-write cycles, the same rule File.Mint and
+// File.Revoke hold; a flat-shape entry has no member to match and
+// stays.
+func (s *File) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("identity: revoke needs a member, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := load(s.path)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for id, e := range m {
+		if e.Member == member {
+			delete(m, id)
+			n++
+		}
+	}
+	if n > 0 {
+		return n, save(s.path, m)
+	}
+	return 0, nil
 }
 
 // List implements Store. A file that stopped parsing lists nobody:

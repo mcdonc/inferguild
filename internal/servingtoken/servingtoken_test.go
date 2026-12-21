@@ -352,3 +352,70 @@ func TestCreateFileShapes(t *testing.T) {
 		t.Fatal("a labelless entry passed as a serving-tokens file")
 	}
 }
+
+// TestRevokeLabeledKillsTheAppSet pins the founder's by-name revoke
+// (#186): every token one member-and-label pair names dies — two
+// mints under one label are one revoke — the member's other labels
+// and the other members' same-label tokens stand, and an unknown
+// pair errors rather than succeeding silently.
+func TestRevokeLabeledKillsTheAppSet(t *testing.T) {
+	s := servingtoken.NewMap(nil)
+	tok1 := issueToken(t, s, "alice", "laptop-openai")
+	tok2 := issueToken(t, s, "alice", "laptop-openai")
+	kept := issueToken(t, s, "alice", "phone")
+	other := issueToken(t, s, "bob", "laptop-openai")
+
+	n, err := s.RevokeLabeled("alice", "laptop-openai")
+	if err != nil || n != 2 {
+		t.Fatalf("revoke labeled = %d, %v; want 2, nil", n, err)
+	}
+	for _, tok := range []string{tok1, tok2} {
+		if _, _, ok := s.Lookup(tok); ok {
+			t.Fatalf("a revoked token (%s…) still resolves", tok[:8])
+		}
+	}
+	if m, label, ok := s.Lookup(kept); !ok || m != "alice" || label != "phone" {
+		t.Fatalf("other-label lookup = %q, %q, %v; "+
+			"want alice, phone, true", m, label, ok)
+	}
+	if m, _, ok := s.Lookup(other); !ok || m != "bob" {
+		t.Fatalf("other-member lookup = %q, %v; want bob, true", m, ok)
+	}
+	if n, err := s.RevokeLabeled("alice", "laptop-openai"); err == nil || n != 0 {
+		t.Fatalf("second revoke labeled = %d, %v; want 0 and an error", n, err)
+	}
+	if _, err := s.RevokeLabeled("", "laptop-openai"); err == nil {
+		t.Fatal("empty member revoked — empty strings must refuse")
+	}
+}
+
+// TestRevokeMemberSweepsTheMember pins the disable sweep's store
+// half (#186): every token bound to the member dies, zero for a
+// member without tokens is an honest 0 rather than an error, and
+// the other members' tokens stand.
+func TestRevokeMemberSweepsTheMember(t *testing.T) {
+	s := servingtoken.NewMap(nil)
+	tok1 := issueToken(t, s, "alice", "laptop-openai")
+	tok2 := issueToken(t, s, "alice", "phone")
+	kept := issueToken(t, s, "bob", "laptop-openai")
+
+	n, err := s.RevokeMember("alice")
+	if err != nil || n != 2 {
+		t.Fatalf("revoke member = %d, %v; want 2, nil", n, err)
+	}
+	if _, _, ok := s.Lookup(tok1); ok {
+		t.Fatal("a swept token still resolves")
+	}
+	if _, _, ok := s.Lookup(tok2); ok {
+		t.Fatal("a swept token still resolves")
+	}
+	if _, _, ok := s.Lookup(kept); !ok {
+		t.Fatal("bob's token died in alice's sweep")
+	}
+	if n, err := s.RevokeMember("alice"); err != nil || n != 0 {
+		t.Fatalf("sweep of a tokenless member = %d, %v; want 0, nil", n, err)
+	}
+	if _, err := s.RevokeMember(""); err == nil {
+		t.Fatal("empty member swept — empty strings must refuse")
+	}
+}
