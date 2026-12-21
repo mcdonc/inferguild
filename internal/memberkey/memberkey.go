@@ -121,6 +121,25 @@ func (s *Map) Revoke(presented string) error {
 	return nil
 }
 
+// RevokeMember deletes every key bound to member and returns the
+// count (#186). Zero is a normal answer — the disable sweep wants
+// one honest number per store — not an error.
+func (s *Map) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("memberkey: revoke needs a member, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for h, e := range s.m {
+		if e.Member == member {
+			delete(s.m, h)
+			n++
+		}
+	}
+	return n, nil
+}
+
 // File is the file-backed store: a JSON object of sha256 hex →
 // {member, issued}, written 0600 (the hashes are not secrets, the
 // members they name are — and the shape stays uniform with the
@@ -129,12 +148,10 @@ func (s *Map) Revoke(presented string) error {
 //
 // Every operation re-reads the file: the CLI mints and revokes
 // out-of-band, and the running guildhall sees each change at the
-// next request — one writer per file is a caller obligation, but
-// two writers since #157 — the CLI and the hall's redemption
-// route — so the writes take internal/lockfile's exclusive lock and
-// a concurrent mint is never lost (the old single-writer
-// assumption was #157's to retire)
-// mint.
+// next request. The file has had two writers since #157 — the CLI
+// and the hall's redemption route — so every write takes
+// internal/lockfile's exclusive lock and a concurrent mint is
+// never lost.
 type File struct {
 	path string
 	mu   sync.Mutex
@@ -250,6 +267,36 @@ func (s *File) Revoke(presented string) error {
 		delete(m, h)
 		return save(s.path, m)
 	})
+}
+
+// RevokeMember implements the shared method set; see Map.RevokeMember.
+func (s *File) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("memberkey: revoke needs a member, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	err := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		for h, e := range m {
+			if e.Member == member {
+				delete(m, h)
+				n++
+			}
+		}
+		if n > 0 {
+			return save(s.path, m)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // Bearer extracts one presented key from the request's

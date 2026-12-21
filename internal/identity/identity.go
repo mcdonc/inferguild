@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/mcdonc/inferguild/internal/atomicfile"
+	"github.com/mcdonc/inferguild/internal/lockfile"
 )
 
 // Store is the guildhall's node identity persistence. All methods
@@ -36,6 +37,12 @@ type Store interface {
 	// auth-fails. An unknown node revoking is an error — the
 	// operator's typo should not succeed silently.
 	Revoke(nodeID string) error
+	// RevokeMember removes every node bound to member and returns
+	// the count (#186). Zero is a normal answer — a member without
+	// linked nodes — not an error. Nodes recorded in the phase-0
+	// flat shape carry no member, so a sweep cannot name them: they
+	// stay, and only a by-node Revoke kills them.
+	RevokeMember(member string) (int, error)
 	// List returns every stored node with its member binding, sorted
 	// by node id — the account surface's inventory of a member's
 	// linked nodes (#55). Tokens never appear here.
@@ -135,6 +142,23 @@ func (s *Map) Revoke(nodeID string) error {
 	return nil
 }
 
+// RevokeMember implements Store.
+func (s *Map) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("identity: revoke needs a member, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, e := range s.m {
+		if e.Member == member {
+			delete(s.m, id)
+			n++
+		}
+	}
+	return n, nil
+}
+
 // List implements Store.
 func (s *Map) List() ([]Binding, error) {
 	s.mu.RLock()
@@ -161,11 +185,12 @@ func (s *Map) List() ([]Binding, error) {
 // Every operation re-reads the file: an operator's hand edit —
 // revocation by deleting a line — takes effect at the next hello
 // without a restart. The mutex serializes this process's
-// read-modify-write cycles; it does not fence a second process on
-// the same file — one guildhall per tokens file is a caller
-// obligation, not an enforced invariant (the approve surface going
-// through the running server over HTTP is the design's way of
-// keeping it single-writer).
+// read-modify-write cycles, and every write also takes the file's
+// lockfile exclusive lock (#186): the tokens file has two writers
+// now — the hall (link.granted mints, over HTTP) and the founder's
+// `guildhall member disable` (a local file operation) — and the
+// fence keeps a concurrent mint and sweep from loading, modifying,
+// and saving over each other.
 type File struct {
 	path string
 	mu   sync.Mutex
@@ -208,14 +233,27 @@ func (s *File) Mint(nodeID, token string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
-	if err != nil {
-		return err
+	// The file's exclusive lock fences the CLI's member-disable
+	// sweep (#186) — the second writer this file has had since the
+	// approve surface went through HTTP. Without the fence, a
+	// concurrent mint and sweep could load-modify-save over each
+	// other and lose one side's write.
+	var mintErr error
+	lockErr := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		e := m[nodeID] // preserve an existing member binding across re-mint
+		e.Token = token
+		m[nodeID] = e
+		mintErr = save(s.path, m)
+		return mintErr
+	})
+	if lockErr != nil {
+		return lockErr
 	}
-	e := m[nodeID] // preserve an existing member binding across re-mint
-	e.Token = token
-	m[nodeID] = e
-	return save(s.path, m)
+	return mintErr
 }
 
 // Bind implements Store. Unknown node is an error — see Map.Bind's
@@ -226,32 +264,81 @@ func (s *File) Bind(nodeID, member string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
-	if err != nil {
-		return err
+	var bindErr error
+	lockErr := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		if _, ok := m[nodeID]; !ok {
+			return fmt.Errorf("identity: no node %q to bind", nodeID)
+		}
+		e := m[nodeID]
+		e.Member = member
+		m[nodeID] = e
+		bindErr = save(s.path, m)
+		return bindErr
+	})
+	if lockErr != nil {
+		return lockErr
 	}
-	if _, ok := m[nodeID]; !ok {
-		return fmt.Errorf("identity: no node %q to bind", nodeID)
-	}
-	e := m[nodeID]
-	e.Member = member
-	m[nodeID] = e
-	return save(s.path, m)
+	return bindErr
 }
 
 // Revoke implements Store.
 func (s *File) Revoke(nodeID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
+	var revErr error
+	lockErr := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		if _, ok := m[nodeID]; !ok {
+			return fmt.Errorf("identity: no node %q to revoke", nodeID)
+		}
+		delete(m, nodeID)
+		revErr = save(s.path, m)
+		return revErr
+	})
+	if lockErr != nil {
+		return lockErr
+	}
+	return revErr
+}
+
+// RevokeMember implements Store. The file's exclusive lock fences
+// the second writer (#186): the CLI's disable sweep against the
+// hall's link-granted mints. A flat-shape entry has no member to
+// match and stays.
+func (s *File) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("identity: revoke needs a member, not an empty string")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	err := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		for id, e := range m {
+			if e.Member == member {
+				delete(m, id)
+				n++
+			}
+		}
+		if n > 0 {
+			return save(s.path, m)
+		}
+		return nil
+	})
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if _, ok := m[nodeID]; !ok {
-		return fmt.Errorf("identity: no node %q to revoke", nodeID)
-	}
-	delete(m, nodeID)
-	return save(s.path, m)
+	return n, nil
 }
 
 // List implements Store. A file that stopped parsing lists nobody:

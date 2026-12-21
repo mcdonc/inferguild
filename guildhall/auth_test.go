@@ -77,7 +77,7 @@ func captureOutput(t *testing.T, fn func()) string {
 // plaintext once (the file holds only its hash), a fresh store
 // resolves it, revoke deletes it, a second revoke of the same key
 // fails loudly.
-func TestKeyIssueRevokeCLI(t *testing.T) {
+func TestKeyIssueCLI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
 	var key string
 	out := captureOutput(t, func() {
@@ -126,78 +126,86 @@ func TestKeyIssueRevokeCLI(t *testing.T) {
 			err,
 		)
 	}
-
-	out = captureOutput(t, func() {
-		if exit := runKey([]string{"revoke", key, "--keys", path}); exit != 0 {
-			t.Fatalf("revoke exit = %d, want 0", exit)
-		}
-	})
-	if !strings.Contains(out, "revoked") {
-		t.Fatalf("revoke output %q does not say so", out)
-	}
-	if _, ok := srv.Lookup(key); ok {
-		t.Fatal("the server's handle still resolves a revoked key")
-	}
-	if exit := runKey([]string{"revoke", key, "--keys", path}); exit != 1 {
-		t.Fatalf(
-			"second revoke exit = %d, want 1 (unknown key must not succeed silently)",
-			exit,
-		)
+	// The plaintext revoke is gone (#186): the founder never holds
+	// the key, so the verb must not pretend to.
+	if exit := runKey([]string{"revoke", key, "--keys", path}); exit != 2 {
+		t.Fatalf("key revoke exit = %d, want 2 (the verb retired)", exit)
 	}
 }
 
-// TestTokenIssueRevokeCLI pins the operator's serving-token mint
-// (#133): issue requires member and label, prints the plaintext
-// once (the file holds only its hash), a fresh store resolves it to
-// the member and the label, revoke deletes it, a second revoke of
-// the same token fails loudly.
-func TestTokenIssueRevokeCLI(t *testing.T) {
+// TestTokenRevokeCLI pins the founder's serving-token revocation
+// (#186): the verb takes member and label — never a plaintext, which
+// the founder does not hold — deletes every token the pair names,
+// refuses an unknown pair loudly, and leaves the member's other
+// tokens and the other members' tokens standing. The mint is the
+// store's own here: minting is the member surface's act (#154); the
+// CLI only ever revokes.
+func TestTokenRevokeCLI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
-	// No label, no token: the label is the attribution.
+	seed, err := servingtoken.CreateFile(path)
+	if err != nil {
+		t.Fatalf("seed store: %v", err)
+	}
+	tokLeaked, err := seed.Issue("alice", "laptop-openai")
+	if err != nil {
+		t.Fatalf("seed issue: %v", err)
+	}
+	tokSecond, err := seed.Issue("alice", "laptop-openai")
+	if err != nil {
+		t.Fatalf("seed issue (same label twice): %v", err)
+	}
+	tokOtherApp, err := seed.Issue("alice", "phone")
+	if err != nil {
+		t.Fatalf("seed issue (other app): %v", err)
+	}
+	tokOtherMember, err := seed.Issue("bob", "laptop-openai")
+	if err != nil {
+		t.Fatalf("seed issue (other member): %v", err)
+	}
+
+	// No member, no label, no revoke: both positionals are required.
+	if exit := runToken(
+		[]string{"revoke", "alice", "--api-tokens", path},
+	); exit != 2 {
+		t.Fatalf("labelless revoke exit = %d, want 2", exit)
+	}
+	// An unknown pair is a loud refusal, not a silent success.
+	if exit := runToken(
+		[]string{"revoke", "alice", "desktop", "--api-tokens", path},
+	); exit != 1 {
+		t.Fatalf("unknown-pair revoke exit = %d, want 1", exit)
+	}
+
 	out := captureOutput(t, func() {
 		if exit := runToken(
-			[]string{"issue", "--member", "alice", "--api-tokens", path},
-		); exit != 2 {
-			t.Fatalf("labelless issue exit = %d, want 2", exit)
-		}
-	})
-	var tok string
-	out = captureOutput(t, func() {
-		if exit := runToken(
-			[]string{
-				"issue", "--member", "alice", "--label", "laptop-openai",
-				"--api-tokens", path,
-			},
+			[]string{"revoke", "alice", "laptop-openai", "--api-tokens", path},
 		); exit != 0 {
-			t.Fatalf("issue exit = %d, want 0", exit)
+			t.Fatalf("revoke exit = %d, want 0", exit)
 		}
 	})
-	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, servingtoken.Prefix) {
-			tok = strings.TrimSpace(line)
-		}
+	if !strings.Contains(out, "2") {
+		t.Fatalf("revoke output %q does not say how many died", out)
 	}
-	if tok == "" {
-		t.Fatalf("issue printed no token: %q", out)
-	}
-	if !strings.Contains(out, "laptop-openai") || !strings.Contains(out, path) {
-		t.Fatalf(
-			"issue output %q does not name the label and the store %q — a "+
-				"wrong-directory mint must be discoverable",
-			out,
-			path,
-		)
-	}
-	// The server's view of the file resolves the printed token.
+	// Both same-label tokens are gone; the other app, the other
+	// member, and the file's 0600 stand.
 	srv, err := servingtoken.OpenFile(path)
 	if err != nil {
-		t.Fatalf("open: %v", err)
+		t.Fatalf("reopen: %v", err)
 	}
-	if m, label, ok := srv.Lookup(tok); !ok || m != "alice" ||
-		label != "laptop-openai" {
-		t.Fatalf("lookup = %q, %q, %v; want alice, laptop-openai, true", m, label, ok)
+	for _, tok := range []string{tokLeaked, tokSecond} {
+		if _, _, ok := srv.Lookup(tok); ok {
+			t.Fatalf("a revoked token (%s…) still resolves", tok[:8])
+		}
 	}
-	// And the file the CLI wrote is 0600, plaintext-free.
+	m, label, ok := srv.Lookup(tokOtherApp)
+	if !ok || m != "alice" || label != "phone" {
+		t.Fatalf("other-app lookup = %q, %q, %v; "+
+			"want alice, phone, true", m, label, ok)
+	}
+	if m, label, ok := srv.Lookup(tokOtherMember); !ok || m != "bob" {
+		t.Fatalf("other-member lookup = %q, %q, %v; "+
+			"want bob, laptop-openai, true", m, label, ok)
+	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("stat: %v", err)
@@ -205,31 +213,12 @@ func TestTokenIssueRevokeCLI(t *testing.T) {
 	if fi.Mode().Perm() != 0o600 {
 		t.Fatalf("tokens file permissions = %v; want 0600", fi.Mode().Perm())
 	}
+	// And the file still holds no plaintext.
 	if b, err := os.ReadFile(path); err != nil ||
-		strings.Contains(string(b), tok) {
+		strings.Contains(string(b), tokLeaked) {
 		t.Fatalf(
 			"tokens file holds the plaintext (err %v) — hashes only, ever",
 			err,
-		)
-	}
-
-	out = captureOutput(t, func() {
-		exit := runToken([]string{"revoke", tok, "--api-tokens", path})
-		if exit != 0 {
-			t.Fatalf("revoke exit = %d, want 0", exit)
-		}
-	})
-	if !strings.Contains(out, "revoked") {
-		t.Fatalf("revoke output %q does not say so", out)
-	}
-	if _, _, ok := srv.Lookup(tok); ok {
-		t.Fatal("the server's handle still resolves a revoked token")
-	}
-	if exit := runToken([]string{"revoke", tok, "--api-tokens", path}); exit != 1 {
-		t.Fatalf(
-			"second revoke exit = %d, want 1 (unknown token must not succeed "+
-				"silently)",
-			exit,
 		)
 	}
 }

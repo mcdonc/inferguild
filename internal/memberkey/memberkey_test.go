@@ -306,3 +306,27 @@ func TestBearer(t *testing.T) {
 		}
 	}
 }
+
+// TestRevokeMemberSweep pins the disable sweep's keys-file half
+// (#186): every key bound to the member dies, the other members'
+// keys stand, and a member with no keys sweeps an honest zero.
+func TestRevokeMemberSweep(t *testing.T) {
+	s := memberkey.NewMap(nil)
+	k1 := issueKey(t, s, "alice")
+	issueKey(t, s, "alice")
+	kept := issueKey(t, s, "bob")
+
+	n, err := s.RevokeMember("alice")
+	if err != nil || n != 2 {
+		t.Fatalf("revoke member = %d, %v; want 2, nil", n, err)
+	}
+	if _, ok := s.Lookup(k1); ok {
+		t.Fatal("a swept key still resolves")
+	}
+	if _, ok := s.Lookup(kept); !ok {
+		t.Fatal("bob's key died in alice's sweep")
+	}
+	if n, err := s.RevokeMember("alice"); err != nil || n != 0 {
+		t.Fatalf("sweep of a keyless member = %d, %v; want 0, nil", n, err)
+	}
+}

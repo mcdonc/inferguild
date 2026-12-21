@@ -24,11 +24,14 @@
 # boot and holds it in memory, never writing back. A secret manager
 # can render it the same way. The tokens store is different:
 # link.granted mints into it at runtime, so it is state, not a
-# provisioned secret — it stays inside the state dir. Member keys
-# and serving tokens are minted with the packaged CLI:
+# provisioned secret — it stays inside the state dir. The founder
+# mints member keys (the trust root's unilateral mint,
+# `guildhall key issue`); members mint their own serving tokens
+# through the hall's member API (`guild token issue`); the founder
+# revokes by name:
 #
 #   guildhall key issue --member alice --keys /var/lib/guildhall/member-keys.json
-#   guildhall token issue --member alice --label laptop-openai \
+#   guildhall token revoke alice laptop-openai \
 #     --api-tokens /var/lib/guildhall/api-tokens.json
 #
 # The daemon module (#76) joins this one under the same flake; the
@@ -258,11 +261,13 @@ in
         The serving-tokens store (#133) — token hashes only, never
         the tokens. One labeled token per app; the OpenAI surface
         authenticates it and refuses the member key. The default
-        store inside dataDir is seeded empty by the module; mint
-        tokens into it with `guildhall token issue --member alice
-        --label laptop-openai`. An operator-set path must exist
-        before boot. Set to `null` together with `auth = false` for
-        a guildhall with no serving tokens.
+        store inside dataDir is seeded empty by the module; members
+        mint tokens into it with `guild token issue` (the member
+        key through the hall's member API), and the founder revokes
+        by name with `guildhall token revoke <member> <label>`. An
+        operator-set path must exist before boot. Set to `null`
+        together with `auth = false` for a guildhall with no
+        serving tokens.
       '';
     };
 
@@ -625,8 +630,9 @@ in
       # the empty member-keys store (auth is on by default and boot
       # refuses without it — mint the first key into it with
       # `guildhall key issue`), the empty serving-tokens store (boot
-      # refuses without it too — mint the first token into it with
-      # `guildhall token issue`, #133), and the empty tokens store
+      # refuses without it too — members mint into it with
+      # `guild token issue`, #133, and the founder revokes by name),
+      # and the empty tokens store
       # (boot refuses without it too, and link.granted mints into
       # it, so the service user owns all three). Only the default
       # stores inside the state dir are seeded; operator-set
