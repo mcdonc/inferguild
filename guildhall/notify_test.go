@@ -225,8 +225,8 @@ func TestFounderMailLane(t *testing.T) {
 		"qwen3-14b-q4.gguf",
 		"sha256 " + hexOf('c'),
 		"bytes  1000",
-		"guildhall catalog approve daemon qwen3-14b-q4",
-		"guildhall catalog deny daemon qwen3-14b-q4 --reason",
+		"guild catalog approve daemon qwen3-14b-q4",
+		"guild catalog deny daemon qwen3-14b-q4 --reason",
 	} {
 		if !strings.Contains(msg.data, want) {
 			t.Errorf("mail lacks %q:\n%s", want, msg.data)

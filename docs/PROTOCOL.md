@@ -824,11 +824,13 @@ class's column in the tier table, with the out half at twice the
 in half and a doubling for the high-precision families. No
 technical field is founder-typed. The `--tier` and `--price`
 flags stay as the override, and the founder reaches for them only
-when a suggestion looks wrong. The phase-0 surface is
-the operator CLI over HTTP: `guildhall catalog proposals`,
-`guildhall catalog approve <member> <model>`, `guildhall catalog
-deny <member> <model> --reason "..."`. The reason is required:
-the honest no says why.
+when a suggestion looks wrong. The surface is
+the founder's CLI over HTTP: `guild catalog proposals`, `guild
+catalog approve <member> <model>`, `guild catalog deny <member>
+<model> --reason "..."` — the founder's member key on every call
+(#191 moved them off the guildhall binary's own subcommands; the
+hall gates them on the founding cohort, §12). The reason is
+required: the honest no says why.
 
 Approval merges the draft into the founder's catalog file as a new
 version. The hall already holds `--catalog-key`: the existing watch
@@ -902,6 +904,31 @@ and a refusal is the fixed 401 or the route's own honest status.
 | mint a serving token | `POST /tokens` | member key | one labeled token for one app (#133), plaintext in the reply alone |
 | revoke a serving token | `POST /tokens/revoke` | member key | one of the caller's own tokens, by its plaintext |
 | the tab | `GET /account/tab` | member key | the balance, floor, earnings, address, invitation badges, newest entries, proposal records, and member events in one pull |
+
+The founder acts through the same API under the founder gate
+(#191): the member `--founder` pins, or a member the assembly
+elevated (§10), and nobody else. The gate answers 403 with one
+fixed sentence. `guild` carries the verbs — one binary, three
+scopes (serving, member, founder):
+
+| verb | route | act |
+| ---- | ----- | --- |
+| read the proposal queue | `GET /catalog/proposals` | every open draft, the derived defaults spelled, the conflicts named |
+| approve a proposal | `POST /catalog/proposals/approve` | §11's bless: the draft merges into the catalog file, the watch re-signs and republishes |
+| deny a proposal | `POST /catalog/proposals/deny` | the draft dies with the founder's reason |
+| mint for a member | `POST /members/{name}/tokens` | the founder's serving-token mint for another member (#191) |
+| revoke by name | `POST /members/{name}/tokens/revoke` | #186's founder half: the member from the path, the label from the body, no plaintext |
+
+The queue verbs were phase-0's locality-gated surface; the gate
+replaces the locality, so a hall exposed past localhost keeps its
+queue behind the founder key. The unauthenticated posture remains
+only for halls with no key store at all (the dev loop's
+`--auth=false`). `guildhall` keeps the bootstrap root — `catalog
+keygen`, the first member key, offline repair — and the two ledger
+acts that define the privilege set from outside it, `member
+elevate` and `member list`: elevation stays local by #191's
+decision, because a founder-key compromise must not reach the act
+that grows the founding cohort.
 
 A machine reads the account numbers from a node instead:
 `GET /account/status` authenticates the node token (the

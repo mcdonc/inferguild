@@ -170,7 +170,7 @@ func inviteHallLog(
 		mux, nodes, led, hub.New(hub.Config{}), -100,
 	)
 	msurf := memberWiringOf(keys, nil, led,
-		hub.New(hub.Config{}), -100, isurf.badgesOf, log)
+		hub.New(hub.Config{}), founder, -100, isurf.badgesOf, log)
 	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -445,75 +445,6 @@ func TestInviteBadges(t *testing.T) {
 		!strings.Contains(tab, `"can_invite": false`) ||
 		!strings.Contains(tab, "tenure") {
 		t.Fatalf("refusal badge: %d %s", sc, tab)
-	}
-}
-
-// TestInviteCLI walks the members' CLI against the real API: draft,
-// cosign, show, list — the key rides --key, the attestation JSON
-// prints, and a refusal exits 1 with the API's sentence.
-func TestInviteCLI(t *testing.T) {
-	sender := &fakeSender{}
-	srv, _, keys := inviteHall(
-		t, generous(), "founder", sender, "founder", "ada", "brin",
-	)
-	addr := strings.TrimPrefix(srv.URL, "http://")
-	draftOut := captureStdout(t, func() int {
-		return runInvite([]string{"draft", "--to", "cy@example.com",
-			"--name", "cy", "--reason", "climbing partner",
-			"--addr", addr, "--key", keys["ada"]})
-	})
-	if !strings.Contains(draftOut.exit, `"status": "drafted"`) &&
-		!strings.Contains(draftOut.exit, `"status":"drafted"`) {
-		t.Fatalf("draft output: %s", draftOut.exit)
-	}
-	if draftOut.code != 0 {
-		t.Fatalf("draft exit = %d, output %s", draftOut.code, draftOut.exit)
-	}
-	cosignOut := captureStdout(t, func() int {
-		return runInvite([]string{"cosign", "1", "--addr", addr,
-			"--key", keys["brin"]})
-	})
-	if cosignOut.code != 0 ||
-		!strings.Contains(cosignOut.exit, `"code": "inv_`) {
-		t.Fatalf("cosign: exit %d, output %s", cosignOut.code, cosignOut.exit)
-	}
-	if sender.calls != 1 {
-		t.Fatalf("%d mails from the CLI flow; want one", sender.calls)
-	}
-	showOut := captureStdout(t, func() int {
-		return runInvite([]string{"show", "1", "--addr", addr,
-			"--key", keys["ada"]})
-	})
-	if showOut.code != 0 || !strings.Contains(showOut.exit, "inv_") {
-		t.Fatalf("show: exit %d, output %s", showOut.code, showOut.exit)
-	}
-	listOut := captureStdout(t, func() int {
-		return runInvite([]string{"list", "--addr", addr,
-			"--key", keys["founder"]})
-	})
-	if listOut.code != 0 ||
-		!strings.Contains(listOut.exit, "cy@example.com") {
-		t.Fatalf("list: exit %d, output %s", listOut.code, listOut.exit)
-	}
-	// The refusal keeps the CLI honest: strict limits, 403, exit 1,
-	// and the API's sentence on stderr.
-	srv2, _, keys2 := inviteHall(t, strict(), "founder", nil, "ada")
-	bad := captureStderr(t, func() int {
-		return runInvite([]string{"draft", "--to", "x@y.io",
-			"--name", "x", "--reason", "why",
-			"--addr", strings.TrimPrefix(srv2.URL, "http://"),
-			"--key", keys2["ada"]})
-	})
-	if bad.code != 1 || !strings.Contains(bad.err, "tenure") {
-		t.Fatalf("refused CLI: exit %d, stderr %s", bad.code, bad.err)
-	}
-	// No key anywhere is a usage error before any request.
-	if code := runInvite([]string{"draft", "--to", "x@y.io",
-		"--name", "x", "--reason", "why", "--addr", addr}); code != 2 {
-		t.Fatalf("keyless CLI exit = %d, want 2", code)
-	}
-	if code := runInvite([]string{}); code != 2 {
-		t.Fatalf("bare CLI exit = %d, want 2", code)
 	}
 }
 

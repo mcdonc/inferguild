@@ -1,14 +1,13 @@
 package main
 
-// The operator-side catalog read (#180): the GET /catalog route and
-// the `guildhall catalog list` verb against a real signed catalog —
-// the founder's price list, rendered by the same fields the
-// member-side verb prints, the envelope intact for --json.
+// The hall-side catalog read (#180): the GET /catalog route
+// against a real signed catalog — the hall's price list for
+// `guild catalog list` (#191's move), the envelope intact for
+// --json. The client verb's tests live beside it in the guild
+// package.
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,37 +18,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/protocol"
 )
-
-// captureListOutput runs run with os.Stdout swapped for a pipe and
-// returns everything the verb printed. The reader drains a
-// goroutine from the start, so output wider than the pipe's 64 KiB
-// buffer cannot wedge the verb mid-write; the writer closes before
-// the read is waited on, and the swap restores even when run
-// fails the test.
-func captureListOutput(t *testing.T, run func() int) string {
-	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe: %v", err)
-	}
-	stdout := os.Stdout
-	os.Stdout = w
-	var buf bytes.Buffer
-	done := make(chan struct{})
-	go func() {
-		_, _ = io.Copy(&buf, r)
-		close(done)
-	}()
-	code := run()
-	os.Stdout = stdout
-	w.Close()
-	<-done
-	r.Close()
-	if code != 0 {
-		t.Fatalf("exit %d, want 0\noutput so far:\n%s", code, buf.String())
-	}
-	return buf.String()
-}
 
 // catalogReadSurface boots a signing catalog and mounts the read
 // route behind httptest — the shape main() assembles at boot.
@@ -108,13 +76,6 @@ func catalogReadSurface(t *testing.T) (*catalog.Service, *httptest.Server) {
 	return cat, srv
 }
 
-// listArgs rewrites the httptest URL into the CLI's --addr/--scheme
-// flags.
-func listArgs(srv *httptest.Server, extra ...string) []string {
-	addr := strings.TrimPrefix(srv.URL, "http://")
-	return append([]string{"--addr", addr, "--scheme", "http"}, extra...)
-}
-
 // TestCatalogRouteServesSnapshot pins the route: the accepted
 // snapshot's version, signature, and catalog from one atomic read.
 func TestCatalogRouteServesSnapshot(t *testing.T) {
@@ -157,58 +118,5 @@ func TestCatalogRouteNoCatalog(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("status %d, want 503", resp.StatusCode)
-	}
-}
-
-// TestCatalogListCLI pins the verb end to end: the table's fields
-// match the member-side rendering, and --json carries the whole
-// signed envelope.
-func TestCatalogListCLI(t *testing.T) {
-	_, srv := catalogReadSurface(t)
-
-	table := captureListOutput(t, func() int {
-		return runCatalogList(listArgs(srv))
-	})
-	for _, col := range []string{
-		"mock-8b-q4", "1:2", "t1", "gguf",
-		"glm-4.7-flash", "3:6", "t2", "hash-verified",
-	} {
-		if !strings.Contains(table, col) {
-			t.Fatalf("table lacks %q:\n%s", col, table)
-		}
-	}
-}
-
-// TestCatalogListJSON pins --json through the CLI: the envelope
-// decodes, the models ride with it.
-func TestCatalogListJSON(t *testing.T) {
-	_, srv := catalogReadSurface(t)
-
-	out := captureListOutput(t, func() int {
-		return runCatalogList(listArgs(srv, "--json"))
-	})
-	var v struct {
-		CatalogVersion int              `json:"catalog_version"`
-		Signature      string           `json:"signature"`
-		Catalog        protocol.Catalog `json:"catalog"`
-	}
-	if err := json.Unmarshal([]byte(out), &v); err != nil {
-		t.Fatalf("decode: %v\n%s", err, out)
-	}
-	if v.CatalogVersion != 2 || v.Signature == "" ||
-		len(v.Catalog.Models) != 2 {
-		t.Fatalf("envelope lost: %+v", v)
-	}
-}
-
-// TestCatalogListNoCatalog pins the 503 path through the CLI: the
-// verb fails (exit 1) with the hall's own words on stderr.
-func TestCatalogListNoCatalog(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.Handle("GET /catalog", catalogHandler(nil))
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	if code := runCatalogList(listArgs(srv)); code != 1 {
-		t.Fatalf("exit %d, want 1 against a catalogless hall", code)
 	}
 }

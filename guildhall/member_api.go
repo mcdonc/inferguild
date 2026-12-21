@@ -45,6 +45,12 @@ type memberSurface struct {
 	led  *ledger.Store
 	hub  *hub.Hub
 	log  *slog.Logger
+	// founder is the member name --founder pins as holding the
+	// founder's prerogative by boot (#117). The founder acts route
+	// through founderAuth beside the ledger's founding-cohort mark,
+	// so the hall's first member and the assembly's late elevations
+	// answer the same gate (#191).
+	founder string
 	// floorDefault is the assembly's floor for members without a
 	// floors row — the number the tab shows when no row stands.
 	floorDefault int64
@@ -58,12 +64,14 @@ type memberSurface struct {
 // memberWiringOf builds the member surface: mounted when a key
 // store is open, nil when not. led and toks may each be nil — the
 // routes that need them refuse with 503, the routes that do not
-// still work.
+// still work. founder is --founder's name, empty when the hall
+// names none.
 func memberWiringOf(
 	keys *memberkey.File,
 	toks *servingtoken.File,
 	led *ledger.Store,
 	h *hub.Hub,
+	founder string,
 	floorDefault int64,
 	invitesOf func(string) account.Invites,
 	log *slog.Logger,
@@ -72,7 +80,7 @@ func memberWiringOf(
 		return nil
 	}
 	return &memberSurface{
-		keys: keys, toks: toks, led: led, hub: h,
+		keys: keys, toks: toks, led: led, hub: h, founder: founder,
 		floorDefault: floorDefault, invitesOf: invitesOf, log: log,
 	}
 }
@@ -100,6 +108,9 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 	mux.Handle("POST /account/address", s.auth(s.addressHandler))
 	mux.Handle("POST /tokens", s.auth(s.tokenIssueHandler))
 	mux.Handle("POST /tokens/revoke", s.auth(s.tokenRevokeHandler))
+	mux.Handle("POST /members/{name}/tokens", s.founderAuth(s.memberTokenIssueHandler))
+	mux.Handle("POST /members/{name}/tokens/revoke",
+		s.founderAuth(s.memberTokenRevokeHandler))
 	mux.Handle("GET /account/tab", s.auth(s.tabHandler))
 }
 
@@ -127,6 +138,57 @@ func (s *memberSurface) auth(
 func (s *memberSurface) unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
 	http.Error(w, "invalid or missing member key", http.StatusUnauthorized)
+}
+
+// founderAuth gates a founder act (#191): the member key first —
+// the member surface's own gate — then the founder's name or the
+// founding-cohort mark in the ledger. The member --founder pins
+// holds the prerogative by boot; a member the assembly elevated
+// holds it by the ledger's permanent mark. Anyone else gets the
+// fixed 403: the key was good, the act is not theirs.
+func (s *memberSurface) founderAuth(
+	next func(http.ResponseWriter, *http.Request, string),
+) http.Handler {
+	return s.auth(func(w http.ResponseWriter, req *http.Request, member string) {
+		if s.founder != "" && member == s.founder {
+			next(w, req, member)
+			return
+		}
+		if !s.needLedger(w) {
+			return
+		}
+		_, elevated, ok, err := s.led.MemberFacts(member)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if !ok || !elevated {
+			http.Error(w,
+				"the founding cohort alone may act here — the member key is "+
+					"good, the act is not theirs",
+				http.StatusForbidden)
+			return
+		}
+		next(w, req, member)
+	})
+}
+
+// founderGateOf hands another surface the founder's gate: the
+// proposal routes mount through it (#191) instead of their own
+// phase-0 locality posture. A nil surface (no key store, the dev
+// loop's --auth=false) answers nil, and the caller keeps the
+// unauthenticated posture the dev loop runs on.
+func founderGateOf(s *memberSurface) func(http.Handler) http.Handler {
+	if s == nil {
+		return nil
+	}
+	return func(next http.Handler) http.Handler {
+		return s.founderAuth(
+			func(w http.ResponseWriter, req *http.Request, _ string) {
+				next.ServeHTTP(w, req)
+			},
+		)
+	}
 }
 
 // needLedger gates the routes that read or write the ledger: a
@@ -583,6 +645,122 @@ func (s *memberSurface) tokenRevokeHandler(
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(map[string]string{"status": "revoked"})
+}
+
+// memberTokenIssueHandler serves POST /members/{name}/tokens
+// (#191): the founder mints a serving token for another member.
+// POST /tokens mints the caller's own (#154, #157); this is the
+// same mint with the member read from the path and the founder's
+// key on the call. The target must be a member the ledger knows
+// — a token for a ghost is a metering row nobody can reconcile.
+func (s *memberSurface) memberTokenIssueHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	_ string,
+) {
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.needTokens(w) {
+		return
+	}
+	if !s.needLedger(w) {
+		return
+	}
+	name := strings.TrimSpace(req.PathValue("name"))
+	if name == "" {
+		http.Error(w, "the mint needs a member", http.StatusBadRequest)
+		return
+	}
+	if _, _, ok, err := s.led.MemberFacts(name); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	} else if !ok {
+		http.Error(w, "no member "+name+" in the ledger",
+			http.StatusNotFound)
+		return
+	}
+	var body tokenIssueBody
+	if !decodeBody(w, req, &body) {
+		return
+	}
+	label := strings.TrimSpace(body.Label)
+	if err := servingtoken.CheckLabel(label); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	tok, err := s.toks.Issue(name, label)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(map[string]string{
+		"member": name, "label": label, "token": tok,
+	})
+}
+
+// memberTokenRevokeBody is the founder revoke's shape: the label
+// names the app, the path names the member (#186).
+type memberTokenRevokeBody struct {
+	Label string `json:"label"`
+}
+
+// memberTokenRevokeHandler serves POST /members/{name}/tokens/
+// revoke (#186's founder half, moved behind the member key by
+// #191): the founder kills a member's app token by the two names
+// the store records beside every hash — the member from the path,
+// the label from the body. No plaintext changes hands; the leak
+// report names the app, not the secret. A member/label pair the
+// store does not know is the honest 404.
+func (s *memberSurface) memberTokenRevokeHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	_ string,
+) {
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.needTokens(w) {
+		return
+	}
+	name := strings.TrimSpace(req.PathValue("name"))
+	if name == "" {
+		http.Error(w, "the revoke needs a member", http.StatusBadRequest)
+		return
+	}
+	var body memberTokenRevokeBody
+	if !decodeBody(w, req, &body) {
+		return
+	}
+	label := strings.TrimSpace(body.Label)
+	if label == "" {
+		http.Error(w, "the revoke needs the label", http.StatusBadRequest)
+		return
+	}
+	n, err := s.toks.RevokeLabeled(name, label)
+	if err != nil {
+		if errors.Is(err, servingtoken.ErrNoneLabeled) {
+			http.Error(w, "no serving token of "+name+" carries the label "+
+				label, http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(map[string]any{
+		"status": "revoked", "revoked": n, "member": name, "label": label,
+	})
 }
 
 // ---------------------------------------------------------------- tab

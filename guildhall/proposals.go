@@ -1,9 +1,10 @@
 // The model-proposal surface (#119): the hall-side half of the
 // proposal flow. The daemon drafts its entry and the hub hands the
 // frame here (OnProposal); the queue holds the draft in the
-// ledger; the founder blesses it over the operator CLI — the
-// "guildhall catalog approve" posture, an HTTP client of the
-// running hall. Approval merges the draft into the founder's catalog file
+// ledger; the founder blesses it over their member key (#191) —
+// "guild catalog approve", an HTTP client of the running hall
+// behind the founder gate. Approval merges the draft into the
+// founder's catalog file
 // (version bumped), and the existing catalog watch re-signs and
 // republishes catalog.update — no founder-machine step, and the
 // draft carries none of the signature's authority until a human
@@ -12,7 +13,7 @@
 // The policy fields are the founder's alone: tier and price, with
 // defaults derived from the draft's measured set — the files' byte
 // total, the window's cache allowance, the quant family — so
-// "guildhall catalog approve <member> <model>" is the whole
+// "guild catalog approve <member> <model>" is the whole
 // ceremony. No technical field is founder-typed.
 package main
 
@@ -82,7 +83,7 @@ const intakeBuffer = 64
 // to its member (the proposal is attributed to the member the node
 // belongs to), make sure the ledger knows the member, and queue
 // the draft. A node with no member binding is refused — the queue
-// keys on the member, and "guildhall catalog approve <member>
+// keys on the member, and "guild catalog approve <member>
 // <model>" needs one.
 func proposalIntakeOf(
 	nodes identity.Store,
@@ -151,19 +152,32 @@ func intakeOne(
 	fm.proposed(member, nodeID, p)
 }
 
-// mountProposalRoutes registers the operator's queue surface on the
-// guildhall's mux: the founder reads the queue, approves, and
-// denies. Phase-0 posture is the link-approve shape — the operator
-// CLI is the client, and a deployment that exposes the hall past
-// localhost gates the route at its proxy (the catalog file and the
-// signing key sit behind it).
-func mountProposalRoutes(mux *http.ServeMux, q *proposalQueue) {
+// mountProposalRoutes registers the founder's queue surface on
+// the guildhall's mux: the founder reads the queue, approves, and
+// denies. #191 moves the gate off network locality: when a member
+// key store is open, every route mounts behind founderGateOf —
+// the founder's member key and the founding-cohort mark decide who
+// may act, and a deployment may expose the hall past localhost
+// without exposing the queue. A nil gate (no key store, the dev
+// loop's --auth=false) keeps the phase-0 posture: the routes stand
+// unauthenticated, for the lanes and the local hall.
+func mountProposalRoutes(
+	mux *http.ServeMux,
+	q *proposalQueue,
+	gate func(http.Handler) http.Handler,
+) {
 	if q == nil {
 		return
 	}
-	mux.Handle("GET /catalog/proposals", q.listHandler())
-	mux.Handle("POST /catalog/proposals/approve", q.approveHandler())
-	mux.Handle("POST /catalog/proposals/deny", q.denyHandler())
+	gateOf := func(h http.Handler) http.Handler {
+		if gate == nil {
+			return h
+		}
+		return gate(h)
+	}
+	mux.Handle("GET /catalog/proposals", gateOf(q.listHandler()))
+	mux.Handle("POST /catalog/proposals/approve", gateOf(q.approveHandler()))
+	mux.Handle("POST /catalog/proposals/deny", gateOf(q.denyHandler()))
 }
 
 // wireProposalIntake mounts the hub's OnProposal callback when the

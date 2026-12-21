@@ -21,6 +21,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberkey"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -124,7 +125,7 @@ func newSurface(t *testing.T) *surface {
 		t.Fatalf("bind: %v", err)
 	}
 	mux := http.NewServeMux()
-	mountProposalRoutes(mux, q)
+	mountProposalRoutes(mux, q, nil)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	log := discardLogger()
@@ -599,4 +600,77 @@ func TestSuggestTierPrice(t *testing.T) {
 	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
 		t.Fatalf("an absurd byte total suggests %s %+v, want t5 6:12", tier, price)
 	}
+}
+
+// TestProposalRoutesFounderGated pins #191's move: the queue verbs
+// answer the founder gate when a key store stands — no key is the
+// member surface's 401, a plain member's key is the fixed 403, and
+// the founder's key reads the queue. The gate is the only change;
+// the handlers themselves are pinned above, mounted ungated as the
+// dev loop still mounts them.
+func TestProposalRoutesFounderGated(t *testing.T) {
+	s := newSurface(t)
+	dir := t.TempDir()
+	keys, err := memberkey.CreateFile(
+		filepath.Join(dir, "keys.json"),
+	)
+	if err != nil {
+		t.Fatalf("memberkey.CreateFile: %v", err)
+	}
+	if err := s.led.EnsureMember("ada"); err != nil {
+		t.Fatalf("EnsureMember(ada): %v", err)
+	}
+	adaKey, err := keys.Issue("ada")
+	if err != nil {
+		t.Fatalf("Issue(ada): %v", err)
+	}
+	founderKey, err := keys.Issue("founder")
+	if err != nil {
+		t.Fatalf("Issue(founder): %v", err)
+	}
+	msurf := memberWiringOf(keys, nil, s.led, nil, "founder", -100,
+		nil, discardLogger())
+	mux := http.NewServeMux()
+	mountProposalRoutes(mux, s.q, founderGateOf(msurf))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	// No key: the member surface's own 401.
+	sc, _, err := proposalGateGet(srv, "")
+	if err != nil || sc != http.StatusUnauthorized {
+		t.Fatalf("keyless read: %d, %v, want 401", sc, err)
+	}
+	// A plain member's key: the fixed 403.
+	sc, _, err = proposalGateGet(srv, adaKey)
+	if err != nil || sc != http.StatusForbidden {
+		t.Fatalf("plain-member read: %d, %v, want 403", sc, err)
+	}
+	// The founder's key reads the queue.
+	sc, body, err := proposalGateGet(srv, founderKey)
+	if err != nil || sc != http.StatusOK {
+		t.Fatalf("founder read: %d, %v, want 200", sc, err)
+	}
+	if !strings.HasPrefix(body, "[") {
+		t.Fatalf("founder read lost the queue: %s", body)
+	}
+}
+
+// proposalGateGet reads the queue once with an optional bearer.
+func proposalGateGet(
+	srv *httptest.Server, key string,
+) (int, string, error) {
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/catalog/proposals", nil)
+	if err != nil {
+		return 0, "", err
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, string(b), err
 }

@@ -1,7 +1,7 @@
 // Package catalogview renders the Book of Rates for the two CLIs
 // that read it (#180): guild catalog (the member's persisted,
-// already-verified snapshot) and guildhall catalog list (the
-// operator's view of the hall's own signed copy). One package, one
+// already-verified snapshot) and guild catalog list (the founder's
+// view of the hall's own signed copy, over HTTP). One package, one
 // row shape — the two surfaces print the same fields because they
 // answer the same question about two copies of the same signed
 // document.

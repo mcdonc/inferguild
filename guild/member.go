@@ -189,8 +189,11 @@ func runAddress(args []string) int {
 // usageToken is the token verbs' usage line.
 func usageToken() {
 	fmt.Fprintln(os.Stderr,
-		"usage: guild token issue --label <app> [--hall URL]\n"+
-			"       guild token revoke <token> [--hall URL]")
+		"usage: guild token issue [--member <name>] --label <app> "+
+			"[--hall URL]\n"+
+			"       guild token revoke <member> <label> [--hall URL]\n"+
+			"       guild token revoke [--hall URL]  (your own, the "+
+			"plaintext piped on stdin)")
 }
 
 // runToken implements `guild token issue|revoke` — #154's mint
@@ -212,19 +215,25 @@ func runToken(args []string) int {
 	}
 }
 
-// runTokenIssue implements `guild token issue --label <app>`.
+// runTokenIssue implements `guild token issue --label <app>` —
+// and, with --member, the founder's mint for another member
+// (#191): POST /members/{name}/tokens, the founding cohort's gate.
 func runTokenIssue(args []string) int {
 	fs, hall := memberFlagSet("token issue")
 	label := fs.String("label", "",
 		"the app the token names — the metering row carries it, so a "+
 			"leak is attributable (required)")
+	member := fs.String("member", "",
+		"mint for this member instead of yourself — the founder's "+
+			"act, the founding cohort alone")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if *label == "" || fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
-			"guild: token issue takes --label and no arguments — secrets "+
-				"stay off the command line")
+			"guild: token issue takes --label (and --member for the "+
+				"founder's mint) and no arguments — secrets stay off the "+
+				"command line")
 		usageToken()
 		return 2
 	}
@@ -233,8 +242,16 @@ func runTokenIssue(args []string) int {
 		fmt.Fprintf(os.Stderr, "guild: token issue: %v\n", err)
 		return 2
 	}
-	status, body, err := memberCall("POST", hallOf(*hall), "/tokens", key,
-		map[string]string{"label": *label})
+	var status int
+	var body []byte
+	if *member != "" {
+		status, body, err = memberCall("POST", hallOf(*hall),
+			"/members/"+*member+"/tokens", key,
+			map[string]string{"label": *label})
+	} else {
+		status, body, err = memberCall("POST", hallOf(*hall), "/tokens",
+			key, map[string]string{"label": *label})
+	}
 	if err != nil {
 		return callFailed("token issue", err)
 	}
@@ -242,8 +259,9 @@ func runTokenIssue(args []string) int {
 		return refused("token issue", status, body)
 	}
 	var reply struct {
-		Token string `json:"token"`
-		Label string `json:"label"`
+		Member string `json:"member"`
+		Token  string `json:"token"`
+		Label  string `json:"label"`
 	}
 	if err := json.Unmarshal(body, &reply); err != nil {
 		fmt.Fprintf(os.Stderr, "guild: token issue: the hall's answer is "+
@@ -251,27 +269,88 @@ func runTokenIssue(args []string) int {
 		return 1
 	}
 	fmt.Printf("%s\n", reply.Token)
-	fmt.Fprintf(os.Stderr,
-		"serving token for %q — shown once, stored only where the app "+
-			"reads it; revoke it with `guild token revoke` when it leaks\n",
-		reply.Label)
+	if *member != "" {
+		fmt.Fprintf(os.Stderr,
+			"serving token for %s (%q) — shown once, stored only where "+
+				"the app reads it; revoke it with `guild token revoke "+
+				"<member> <label>` when it leaks\n",
+			reply.Member, reply.Label)
+	} else {
+		fmt.Fprintf(os.Stderr,
+			"serving token for %q — shown once, stored only where the app "+
+				"reads it; revoke it with `guild token revoke` when it leaks\n",
+			reply.Label)
+	}
 	return 0
 }
 
-// runTokenRevoke implements `guild token revoke`: kill one of your
-// own serving tokens by its plaintext. Two secrets, two channels,
-// neither argv: the member key comes from $GUILD_KEY or the
-// prompt, and the token comes on stdin (the agent recipe pipes it
-// from where the app stores it) or at the prompt.
+// runTokenRevoke implements `guild token revoke` in its two
+// shapes. With a member and label positional pair it is the
+// founder's act (#186, moved behind the member key by #191):
+// POST /members/{name}/tokens/revoke — names alone, no plaintext,
+// because the founder never holds the secret. Bare, it is the
+// member's own revoke: the token's plaintext on stdin (the agent
+// recipe pipes it from where the app stores it) or at the prompt,
+// and the member key from GUILD_KEY or the prompt. Neither secret
+// rides argv.
 func runTokenRevoke(args []string) int {
+	// The founder's pair reads naturally first ("token revoke alice
+	// laptop-openai"), but Go's flag parsing stops at the first
+	// positional — pull them out before parsing.
+	rest := args
+	var member, label string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		member = rest[0]
+		rest = rest[1:]
+	}
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		label = rest[0]
+		rest = rest[1:]
+	}
 	fs, hall := memberFlagSet("token revoke")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
-	if fs.NArg() > 0 {
+	if member != "" && label != "" {
+		if fs.NArg() > 0 {
+			usageToken()
+			return 2
+		}
+		key, err := memberKey()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "guild: token revoke: %v\n", err)
+			return 2
+		}
+		status, body, err := memberCall("POST", hallOf(*hall),
+			"/members/"+member+"/tokens/revoke", key,
+			map[string]string{"label": label})
+		if err != nil {
+			return callFailed("token revoke", err)
+		}
+		if status != http.StatusOK {
+			return refused("token revoke", status, body)
+		}
+		var reply struct {
+			Revoked int    `json:"revoked"`
+			Member  string `json:"member"`
+		}
+		if err := json.Unmarshal(body, &reply); err != nil {
+			fmt.Fprintf(os.Stderr, "guild: token revoke: the hall's answer "+
+				"is not a revoke: %v\n", err)
+			return 1
+		}
+		fmt.Printf("revoked %d serving token(s) of %s (%s) — they stop "+
+			"answering at the next request; the member key and the "+
+			"account stand\n",
+			reply.Revoked, reply.Member, label)
+		return 0
+	}
+	if member != "" || fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
-			"guild: secrets stay off the command line — pipe the token "+
-				"on stdin, and give the member key via GUILD_KEY or the prompt")
+			"guild: the founder's revoke takes a member and a label "+
+				"(\"guild token revoke alice laptop-openai\"); the member's "+
+				"own revoke pipes the token on stdin")
+		usageToken()
 		return 2
 	}
 	key, err := memberKeyNoStdin()

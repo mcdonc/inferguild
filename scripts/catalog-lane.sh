@@ -116,12 +116,18 @@ done
 grep -q "model proposal queued" "$tmp/guildhall.log" || { echo "FAIL: the hall never queued the draft"; cat "$tmp/guildhall.log"; exit 1; }
 echo "smoke: the uncataloged model was proposed and queued"
 
-# The queue's view, then the founder's one line.
-"$tmp/guildhall" catalog proposals --addr 127.0.0.1:8099 | grep -q "member-new-model" \
+# The queue's view, then the founder's one line. The lane's hall
+# runs --auth=false (the dev loop), so the queue keeps its phase-0
+# unauthenticated posture and the lane curls the routes; the
+# authed half — `guild catalog proposals|approve` under the founder
+# gate — is pinned by the guildhall and guild test suites.
+curl -s http://127.0.0.1:8099/catalog/proposals | grep -q "member-new-model" \
   || { echo "FAIL: the queue does not list the draft"; exit 1; }
-"$tmp/guildhall" catalog approve demo member-new-model --addr 127.0.0.1:8099 \
-  >"$tmp/approve.json" 2>"$tmp/approve.log" \
-  || { echo "FAIL: approve refused"; cat "$tmp/approve.log"; exit 1; }
+curl -s -X POST http://127.0.0.1:8099/catalog/proposals/approve \
+  -H 'content-type: application/json' \
+  -d '{"member":"demo","model":"member-new-model"}' \
+  >"$tmp/approve.json" \
+  || { echo "FAIL: approve refused"; cat "$tmp/approve.json"; exit 1; }
 grep -q '"catalog_version": 3' "$tmp/approve.json" \
   || { echo "FAIL: approve did not bump the version"; cat "$tmp/approve.json"; exit 1; }
 echo "smoke: the founder blessed the draft (catalog version 3)"
