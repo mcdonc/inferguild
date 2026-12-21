@@ -392,10 +392,28 @@ type quiet struct {
 	since time.Time
 }
 
+// modelLast is one model's last serving node and when it last
+// advertised — the founder pass's absence clock.
+type modelLast struct {
+	node string
+	at   time.Time
+}
+
 // sweepOwner is state 2: the nodes gone quiet past the hold, their
 // episodes, and the owner mail — one per member per day, conditions
 // coalesced into it.
 func (s *absenceSweeper) sweepOwner(t *absenceTick) {
+	perNode := s.ownerQuiet(t)
+	nodeEps, pending := s.ownerEpisodes(t, perNode)
+	s.mailOwners(t, nodeEps, pending)
+}
+
+// ownerQuiet walks the absence clock and collects each node's quiet
+// condition set: the expired vanished slots on a connected node,
+// the offline line on a disconnected one.
+func (s *absenceSweeper) ownerQuiet(
+	t *absenceTick,
+) map[string]*quiet {
 	perNode := map[string]*quiet{}
 	for node, models := range t.rows {
 		if s.untracked(node) {
@@ -408,7 +426,8 @@ func (s *absenceSweeper) sweepOwner(t *absenceTick) {
 				if m == "" || !s.expired(t, last, s.cfg.ownerAfter) {
 					continue
 				}
-				s.addQuiet(perNode, node, absenceModelLine(node, m, last), last)
+				s.addQuiet(perNode, node,
+					absenceModelLine(node, m, last), last)
 			}
 			continue
 		}
@@ -418,10 +437,21 @@ func (s *absenceSweeper) sweepOwner(t *absenceTick) {
 		}
 		s.addQuiet(perNode, node, absenceOfflineLine(node, last), last)
 	}
+	return perNode
+}
+
+// ownerEpisodes opens an episode per newly quiet node, carries the
+// unmailed ones, and closes the quiet that ended — spent or not: if
+// the node came back before any mail left, nobody needs one. It
+// answers with the episode table and the member → nodes list the
+// mail pass sends.
+func (s *absenceSweeper) ownerEpisodes(
+	t *absenceTick, perNode map[string]*quiet,
+) (map[string]ledger.AbsenceEpisode, map[string][]string) {
 	eps, err := s.led.AbsenceEpisodes()
 	if err != nil {
 		s.log.Warn("absence owner pass skipped", "err", err)
-		return
+		return nil, nil
 	}
 	nodeEps := make(map[string]ledger.AbsenceEpisode)
 	for _, ep := range eps {
@@ -429,8 +459,6 @@ func (s *absenceSweeper) sweepOwner(t *absenceTick) {
 			nodeEps[ep.Subject] = ep
 		}
 	}
-	// Open an episode per newly quiet node, carry the unmailed ones,
-	// and leave the mailed ones alone — one mail per quiet spell.
 	pending := make(map[string][]string) // member → nodes to mail
 	for node, q := range perNode {
 		member, _ := s.memberOf(node)
@@ -460,14 +488,12 @@ func (s *absenceSweeper) sweepOwner(t *absenceTick) {
 		}
 		pending[member] = append(pending[member], node)
 	}
-	// A quiet that ended: the episode closes, spent or not — if the
-	// node came back before any mail left, nobody needs one.
 	for _, ep := range nodeEps {
 		if _, still := perNode[ep.Subject]; !still {
 			s.drop("episode", ep.Subject, ledger.AbsenceNode)
 		}
 	}
-	s.mailOwners(t, nodeEps, pending)
+	return nodeEps, pending
 }
 
 // expired reads the absence clock: the presence stopped holding
@@ -593,36 +619,7 @@ func (s *absenceSweeper) perNodeLines(
 // spell. Pause does not ring: a paused node still advertises, and
 // the local-first norm is silence, not a doorbell.
 func (s *absenceSweeper) sweepFounder(t *absenceTick) {
-	// Served is the live advertisement's word, never the rows': a
-	// connected node whose ad dropped the model is exactly the
-	// vanished-slot shape, and its stale row must not read as
-	// serving. The rows feed only the absence clock.
-	served := make(map[string]bool)
-	for _, n := range t.nodes {
-		if !n.Connected || n.Capacity == nil {
-			continue
-		}
-		for i := range n.Capacity.Models {
-			if t.cat[n.Capacity.Models[i].ID] {
-				served[n.Capacity.Models[i].ID] = true
-			}
-		}
-	}
-	type modelLast struct {
-		node string
-		at   time.Time
-	}
-	lastBy := make(map[string]modelLast)
-	for node, models := range t.rows {
-		for m, last := range models {
-			if m == "" {
-				continue
-			}
-			if cur, has := lastBy[m]; !has || last.After(cur.at) {
-				lastBy[m] = modelLast{node: node, at: last}
-			}
-		}
-	}
+	served, lastBy := s.founderFacts(t)
 	eps, err := s.led.AbsenceEpisodes()
 	if err != nil {
 		s.log.Warn("absence founder pass skipped", "err", err)
@@ -644,49 +641,95 @@ func (s *absenceSweeper) sweepFounder(t *absenceTick) {
 			}
 			continue
 		}
-		if s.cfg.modelAfter <= 0 {
-			continue // the founder hears nothing
-		}
-		info, has := lastBy[m]
-		if !has || !s.expired(t, info.at, s.cfg.modelAfter) {
-			continue // never served, or the hold has not run out
-		}
-		ep, open := modelEps[m]
-		if open && ep.Mailed() {
-			continue // the spell had its mail
-		}
-		if !open {
-			ep = ledger.AbsenceEpisode{
-				Subject:  m,
-				Kind:     ledger.AbsenceModel,
-				Detail:   info.node,
-				OpenedAt: info.at,
-			}
-			if err := s.led.SetAbsenceEpisode(ep); err != nil {
-				s.log.Warn("absence episode open failed", "model", m,
-					"err", err)
-				continue
-			}
-		}
-		member, _ := s.memberOf(ep.Detail)
-		subject, body := founderAbsenceMail(
-			s.guild, m, ep.OpenedAt, ep.Detail, member,
-		)
-		if err := s.sender.Send(s.founder, subject, body); err != nil {
-			s.log.Warn(
-				"absence founder mail failed — the episode stays open "+
-					"and the next tick retries",
-				"to", s.founder, "model", m, "err", err,
-			)
+		s.founderRing(t, m, lastBy, modelEps)
+	}
+}
+
+// founderFacts reads the two inputs the founder pass decides on:
+// the models a connected node advertises right now (the live
+// advertisement's word, never the rows': a connected node whose ad
+// dropped the model is exactly the vanished-slot shape, and its
+// stale row must not read as serving), and each model's last
+// serving node and time (the rows' word — the absence clock).
+func (s *absenceSweeper) founderFacts(
+	t *absenceTick,
+) (map[string]bool, map[string]modelLast) {
+	served := make(map[string]bool)
+	for _, n := range t.nodes {
+		if !n.Connected || n.Capacity == nil {
 			continue
 		}
-		s.log.Info("absence founder mail mailed",
-			"to", s.founder, "model", m)
-		ep.MailedAt = t.now
-		if err := s.led.SetAbsenceEpisode(ep); err != nil {
-			s.log.Warn("absence episode mail write failed", "model", m,
-				"err", err)
+		for i := range n.Capacity.Models {
+			if t.cat[n.Capacity.Models[i].ID] {
+				served[n.Capacity.Models[i].ID] = true
+			}
 		}
+	}
+	lastBy := make(map[string]modelLast)
+	for node, models := range t.rows {
+		for m, last := range models {
+			if m == "" {
+				continue
+			}
+			if cur, has := lastBy[m]; !has || last.After(cur.at) {
+				lastBy[m] = modelLast{node: node, at: last}
+			}
+		}
+	}
+	return served, lastBy
+}
+
+// founderRing opens, mails, and marks one unanswerable model's
+// episode — the whole quiet spell, from the hold's crossing to the
+// send that answers it.
+func (s *absenceSweeper) founderRing(
+	t *absenceTick,
+	m string,
+	lastBy map[string]modelLast,
+	modelEps map[string]ledger.AbsenceEpisode,
+) {
+	if s.cfg.modelAfter <= 0 {
+		return // the founder hears nothing
+	}
+	info, has := lastBy[m]
+	if !has || !s.expired(t, info.at, s.cfg.modelAfter) {
+		return // never served, or the hold has not run out
+	}
+	ep, open := modelEps[m]
+	if open && ep.Mailed() {
+		return // the spell had its mail
+	}
+	if !open {
+		ep = ledger.AbsenceEpisode{
+			Subject:  m,
+			Kind:     ledger.AbsenceModel,
+			Detail:   info.node,
+			OpenedAt: info.at,
+		}
+		if err := s.led.SetAbsenceEpisode(ep); err != nil {
+			s.log.Warn("absence episode open failed", "model", m,
+				"err", err)
+			return
+		}
+	}
+	member, _ := s.memberOf(ep.Detail)
+	subject, body := founderAbsenceMail(
+		s.guild, m, ep.OpenedAt, ep.Detail, member,
+	)
+	if err := s.sender.Send(s.founder, subject, body); err != nil {
+		s.log.Warn(
+			"absence founder mail failed — the episode stays open "+
+				"and the next tick retries",
+			"to", s.founder, "model", m, "err", err,
+		)
+		return
+	}
+	s.log.Info("absence founder mail mailed",
+		"to", s.founder, "model", m)
+	ep.MailedAt = t.now
+	if err := s.led.SetAbsenceEpisode(ep); err != nil {
+		s.log.Warn("absence episode mail write failed", "model", m,
+			"err", err)
 	}
 }
 
