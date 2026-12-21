@@ -306,6 +306,11 @@ credential.
 Revoke one app without touching the rest, by name — the founder
 holds no plaintext to revoke by:
 
+```
+guildhall token revoke alice laptop-openai \
+  --api-tokens /var/lib/inferguild/api-tokens.json
+```
+
 The revocation takes effect at the app's next request. The member
 key, the account, and the member's other tokens are untouched. A
 leaked token costs one revoke, one re-issue by the member, and one

@@ -369,7 +369,10 @@ func (s *File) RevokeMember(member string) (int, error) {
 		}
 		return nil
 	})
-	return n, err
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // generate mints one token for member under label: the plaintext

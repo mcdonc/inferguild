@@ -24,10 +24,11 @@
 # boot and holds it in memory, never writing back. A secret manager
 # can render it the same way. The tokens store is different:
 # link.granted mints into it at runtime, so it is state, not a
-# provisioned secret — it stays inside the state dir. Member keys
-# and serving tokens are minted by members (the member key through
-# the hall's member API, `guild token issue`); the founder revokes
-# by name:
+# provisioned secret — it stays inside the state dir. The founder
+# mints member keys (the trust root's unilateral mint,
+# `guildhall key issue`); members mint their own serving tokens
+# through the hall's member API (`guild token issue`); the founder
+# revokes by name:
 #
 #   guildhall key issue --member alice --keys /var/lib/guildhall/member-keys.json
 #   guildhall token revoke alice laptop-openai \

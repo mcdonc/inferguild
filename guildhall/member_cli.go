@@ -165,7 +165,7 @@ func runMemberList(args []string) int {
 // node token vanished auth-fails its next hello, clears its
 // credentials, and falls back to the link flow — link.pending, the
 // founder's approval queue. Readmission is the gate that already
-// exists; deny the request and the hardware stays out. Rejoining
+// exists: a request left unapproved dies on its own, and rejoining
 // the guild itself needs a new invitation — a swept member key has
 // no way back except one.
 //
