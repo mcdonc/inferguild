@@ -174,8 +174,9 @@ in
         identity (0600, written by the device flow) and guild.sock
         is the control socket (`guild pause`, `guild status`).
         systemd creates it before the unit starts (StateDirectory)
-        and owns it to the service user at mode 0750. Must live
-        under /var/lib.
+        and owns it to the service user at mode 0755 — the accepted
+        catalog (0644) is public data any local user reads with
+        `guild catalog` (#184). Must live under /var/lib.
       '';
     };
 
@@ -411,7 +412,7 @@ in
 
       # State the daemon expects but never creates: the state dir
       # (node.json, guild.sock). systemd owns it: StateDirectory
-      # creates the dir owned by User=/Group= at mode 0750 before the
+      # creates the dir owned by User=/Group= at mode 0755 before the
       # mount namespace builds, so a fresh host boots green (#113).
       # The old shape — ReadWritePaths naming the dir, plus a
       # root-prefixed ExecStartPre to seed it — crash-looped fresh
@@ -420,7 +421,7 @@ in
       # not exist yet.
       serviceConfig = {
         StateDirectory = stateName;
-        StateDirectoryMode = "0750";
+        StateDirectoryMode = "0755";
         Type = "simple";
         ExecStart = "${cfg.package}/bin/guild serve \\\n    ${args}";
         User = cfg.user;
@@ -463,13 +464,15 @@ in
     };
 
     # The operator's CLI on PATH — `guild pause --state <stateDir>`,
-    # `guild resume`, and `guild status`. The daemon chmods the
-    # control socket to 0600 and the state dir is 0750 owned by the
-    # service user: only root (through sudo) and the service user
-    # connect — group membership buys directory traversal and
-    # nothing else. In manual mode (`nodeId` + `tokenFile`) status
-    # resolves the identity from --node/--tokens, not the state dir —
-    # the device flow's node.json is not there.
+    # `guild resume`, and `guild status`. The state dir is 0755:
+    # catalog.json and engine.json are 0644 public data, and
+    # `guild catalog` reads the catalog as any local user (#184).
+    # The dir's openness grants traversal and listing; the reads it
+    # opens are the 0644 residents above. The secrets are 0600 at
+    # the file level, and the daemon chmods the control socket to
+    # 0600 too, so only root (through sudo) and the service user
+    # connect. In manual mode (`nodeId` + `tokenFile`) status resolves the identity from --node/--tokens,
+    # not the state dir — the device flow's node.json is not there.
     environment.systemPackages = [ cfg.package ];
   };
 }
