@@ -912,7 +912,8 @@ func resolveIdentity(
 		}
 		return token, nil, false, nil
 	case stateDir != "":
-		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		// 0755: catalog.json is public (0644, #184); secrets stay 0600.
+		if err := os.MkdirAll(stateDir, 0o755); err != nil {
 			return "", nil, false, fmt.Errorf("state dir: %w", err)
 		}
 		ident, err := creds.Open(filepath.Join(stateDir, "node.json"))

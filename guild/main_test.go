@@ -651,3 +651,56 @@ func TestMemberHallBase(t *testing.T) {
 		}
 	}
 }
+
+// TestResolveIdentityStateDirTraversable pins the state dir's mode
+// (#184): the daemon creates it 0755, because catalog.json in it is
+// 0644 public data and `guild catalog` reads it as any local user —
+// a closed dir gates the public file and the reader dies at open.
+// Traversal is not a read: the identity the second call opens is
+// the store's own 0600, unchanged by the dir's openness.
+func TestResolveIdentityStateDirTraversable(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+
+	// The first call creates the dir and hands back an unlinked
+	// store — the dialer's cue to link.
+	_, stored, linking, err := resolveIdentity("", "", dir)
+	if err != nil {
+		t.Fatalf("resolveIdentity with a fresh state dir: %v", err)
+	}
+	if !linking || stored == nil {
+		t.Fatalf("resolveIdentity: want the state-dir kind (linking, stored), "+
+			"got linking=%v stored=%v", linking, stored)
+	}
+	if _, _, ok := stored.Current(); ok {
+		t.Fatal("a fresh state dir reports an identity — want unlinked")
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat state dir: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o755 {
+		t.Fatalf("state dir perm: got %o, want 755 — the dir must not gate "+
+			"the public catalog (#184)", perm)
+	}
+
+	// An identity saved the link flow's way lands 0600 in the open
+	// dir, and a fresh resolve reads it.
+	if err := stored.Save("n_184", "tok_184"); err != nil {
+		t.Fatalf("save identity: %v", err)
+	}
+	if info, err = os.Stat(filepath.Join(dir, "node.json")); err != nil {
+		t.Fatalf("stat node.json: %v", err)
+	} else if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("node.json perm: got %o, want 600 — the open dir must not "+
+			"open the secret (#184)", perm)
+	}
+	_, stored, _, err = resolveIdentity("", "", dir)
+	if err != nil {
+		t.Fatalf("resolveIdentity with a stored identity: %v", err)
+	}
+	nodeID, token, ok := stored.Current()
+	if !ok || nodeID != "n_184" || token != "tok_184" {
+		t.Fatalf("stored identity: got (%q, %q, %v), "+
+			"want (n_184, tok_184, true)", nodeID, token, ok)
+	}
+}

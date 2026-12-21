@@ -420,7 +420,7 @@ in
       # not exist yet.
       serviceConfig = {
         StateDirectory = stateName;
-        StateDirectoryMode = "0750";
+        StateDirectoryMode = "0755";
         Type = "simple";
         ExecStart = "${cfg.package}/bin/guild serve \\\n    ${args}";
         User = cfg.user;
@@ -463,13 +463,14 @@ in
     };
 
     # The operator's CLI on PATH — `guild pause --state <stateDir>`,
-    # `guild resume`, and `guild status`. The daemon chmods the
-    # control socket to 0600 and the state dir is 0750 owned by the
-    # service user: only root (through sudo) and the service user
-    # connect — group membership buys directory traversal and
-    # nothing else. In manual mode (`nodeId` + `tokenFile`) status
-    # resolves the identity from --node/--tokens, not the state dir —
-    # the device flow's node.json is not there.
+    # `guild resume`, and `guild status`. The state dir is 0755:
+    # catalog.json is 0644 public data, and `guild catalog` reads it
+    # as any local user (#184). The dir's openness grants traversal
+    # only. The secrets are 0600 at the file level, and the daemon
+    # chmods the control socket to 0600 too, so only root (through
+    # sudo) and the service user connect. In manual mode (`nodeId` +
+    # `tokenFile`) status resolves the identity from --node/--tokens,
+    # not the state dir — the device flow's node.json is not there.
     environment.systemPackages = [ cfg.package ];
   };
 }
