@@ -304,6 +304,17 @@ func (s *absenceSweeper) forgetUntracked(t *absenceTick) {
 		return
 	}
 	for _, r := range rows {
+		// A revoked node's session row reads by nothing — the owner
+		// pass skips the node and the founder clock skips the empty
+		// model — so it goes when the node does. The model rows stay:
+		// they are the founder's clock.
+		if r.Model == "" && s.untracked(r.Node) {
+			if err := s.led.DropAbsenceSeen(r.Node, ""); err != nil {
+				s.log.Warn("absence forget failed", "what", "seen node",
+					"a", r.Node, "b", "", "err", err)
+			}
+			continue
+		}
 		if r.Model != "" && !t.cat[r.Model] {
 			s.drop("seen model", r.Node, r.Model)
 		}

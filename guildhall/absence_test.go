@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -387,6 +388,35 @@ func TestAbsenceNoAddressStaysOpen(t *testing.T) {
 	}
 }
 
+// A cancelled sweep writes nothing: shutdown cancels before the
+// ledger closes, and each pass checks between phases.
+func TestAbsenceCancelledSweepWritesNothing(t *testing.T) {
+	f := newAbsenceFixture(t)
+	f.sw.sweep() // the first presence recorded
+	before, err := f.led.AbsenceSeen()
+	if err != nil {
+		t.Fatalf("list seen: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	f.sw.ctx = ctx
+	f.place("n_a", false)
+	f.advance(8 * 24 * time.Hour)
+	f.sw.sweep()
+	if len(f.rec.mails) != 0 {
+		t.Fatalf("a cancelled sweep mailed: %+v", f.rec.mails)
+	}
+	after, err := f.led.AbsenceSeen()
+	if err != nil {
+		t.Fatalf("list seen after: %v", err)
+	}
+	for i := range after {
+		if !after[i].LastSeen.Equal(before[i].LastSeen) {
+			t.Fatalf("a cancelled sweep moved row %d: %+v", i, after[i])
+		}
+	}
+}
+
 func TestAbsenceRevokedNodeForgotten(t *testing.T) {
 	f := newAbsenceFixture(t)
 	f.sw.sweep() // rows recorded
@@ -400,15 +430,16 @@ func TestAbsenceRevokedNodeForgotten(t *testing.T) {
 	if got := sentTo(f.rec, "chrism@example.com"); len(got) != 0 {
 		t.Fatalf("a revoked node mailed its owner: %+v", got)
 	}
-	// The node's own episode closes; its rows stay — they are the
-	// founder's clock, and the owner pass skips untracked nodes, so
-	// the rows can never ring an owner.
+	// The node's own episode closes; its model rows stay — they are
+	// the founder's clock, and the owner pass skips untracked nodes,
+	// so the rows can never ring an owner. The session row goes:
+	// nothing reads it.
 	rows, err := f.led.AbsenceSeen()
 	if err != nil {
 		t.Fatalf("list seen: %v", err)
 	}
-	if len(rows) != 2 {
-		t.Fatalf("the revoked node's rows were not kept: %+v", rows)
+	if len(rows) != 1 || rows[0].Model != "m-7b" {
+		t.Fatalf("the founder clock did not survive: %+v", rows)
 	}
 	if _, ok, _ := f.led.AbsenceEpisode("n_a", ledger.AbsenceNode); ok {
 		t.Fatal("the revoked node's episode survived")

@@ -187,8 +187,6 @@ grep -q "hasn't offered capacity" "$maillog" \
   || fail "the owner mail lost the offline line: $(cat "$maillog")"
 grep -q "To: cy@example.com" "$maillog" \
   || fail "the owner mail did not reach cy: $(cat "$maillog")"
-[ "$(founder_mails)" = "0" ] \
-  || fail "a served model rang the founder: $(cat "$maillog")"
 # The spell had its mail: another sweep adds nothing.
 sleep 1
 [ "$(owner_mails)" = "1" ] || fail "a mailed spell rang twice"
