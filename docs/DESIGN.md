@@ -870,7 +870,7 @@ works — including coding agents such as pi. The mapping is one-to-one:
 | guild concept                     | client concept                                       |
 | --------------------------------- | ---------------------------------------------------- |
 | the guild                         | a provider entry (base URL + serving token)          |
-| the Book of Rates                 | the model list — `GET /v1/models`                    |
+| the Book of Rates                 | the served model list — `GET /v1/models`             |
 | model + quant + queue class       | the model ID (`qwen3-32b-q4`, `qwen3-14b-q4-spot`)   |
 | interactive vs. spot queues       | sibling entries; spot ranked below interactive       |
 | groat pricing                     | the model's cost metadata                            |
@@ -899,8 +899,18 @@ for any OpenAI-compatible client):
 
 **The live version** is a small provider extension with `refreshModels`
 polling the guildhall: the catalog republishes every time the model
-picker opens. Conventions for `GET /v1/models` — the Book of Rates as
-an API:
+picker opens. Conventions for `GET /v1/models` — the served Book of
+Rates as an API:
+
+- **The list is the served set** (#179). Every entry is a catalog
+  model at least one connected node is serving right now, so a
+  listed model has a node holding it. Unserved entries are absent,
+  and a disconnect drops a model from the list until a node serves
+  it again. Serving is not the same as dispatchable: a fully
+  booked guild lists its models and queues at dispatch. The full
+  catalog still reaches members: each daemon receives the whole
+  signed Book of Rates through §4's `catalog.update`, and the
+  front door's table shows every entry.
 
 - **IDs are the routing contract** — boring on purpose: base model +
   quant, plus a `-spot` suffix for the preemptible queue class.

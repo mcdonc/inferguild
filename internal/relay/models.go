@@ -12,11 +12,12 @@ package relay
 //     contract, boring on purpose (base model + quant; the -spot
 //     suffix is reserved for the phase-1 queue class).
 //   - The label leaks live state for clients that render it: how
-//     many nodes are hot (connected, active, advertising the
-//     model's manifest digest — hot in the issue's sense, the
-//     model loaded; a fully booked guild can read "N nodes hot"
-//     and still 404 at dispatch, which wants a free slot too) and
-//     how many jobs the hot nodes report queued.
+//     many nodes are hot (connected and active, advertising the
+//     model — a slot at a rung that claims no bytes counts as it
+//     routes; a hash-verified slot's digest must attest; a fully
+//     booked guild can read "N nodes hot" and still 404 at
+//     dispatch, which wants a free slot too) and how many jobs the
+//     hot nodes report queued.
 //   - rank is present and stable: the founder's curation order,
 //     so pickers and search keep a deterministic order and the
 //     spot siblings of phase 1 have a slot to sort below their
@@ -26,13 +27,28 @@ package relay
 //     clients ignore unknown fields (the OpenAI tolerance rule,
 //     both ways); guild tooling reads the rates directly.
 //
-// The list serves the catalog, not the registry: a model with
-// manifest entry lists even with zero hot nodes (the picker shows
-// what the guild offers; dispatching to it is the router's 404),
-// and a node advertising a model the catalog does not list never
-// appears (its digest names bytes the guild never signed — #44's
-// gate, applied to the display surface too). No catalog
-// configured: an empty list — an honest nothing.
+// The list serves the served set (#179): the intersection of the
+// Book of Rates with what connected nodes are serving right now —
+// OpenAI semantics, "what can I call right now". A catalog entry
+// with zero hot nodes is absent (routing would 404 it; advertising
+// an unroutable model as plain-available was the lie the 404
+// exposed), and a model the catalog does not list never appears
+// (the guild never priced it — the router's own membership rule).
+// Hot is the router's own hot, gate for gate: a slot counts when
+// the router would route it hot (model advertised, digest attested
+// at the hash rung — #44's gate, scoped to the rung that claims
+// hashed bytes, exactly as judge applies it), and deliberately
+// short of dispatchability (a fully booked guild lists its models
+// and queues at dispatch). The full catalog still reaches members
+// without this endpoint — §4's catalog.update carries the whole
+// signed Book of Rates to every connected daemon, which is the
+// surface members read to decide what to serve. This endpoint is
+// the callable truth, not the brochure. No catalog configured: an
+// empty list — an honest nothing.
+//
+// The shrink when a node disconnects is accepted behavior (#179):
+// clients treat an unlisted model as uncalled, which is what they
+// should have done anyway.
 
 import (
 	"encoding/json"
@@ -41,6 +57,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -67,7 +84,10 @@ type modelObject struct {
 	OwnedBy string `json:"owned_by"`
 
 	Label string `json:"label"` // live state for clients that render it
-	Rank  int    `json:"rank"`  // stable order; spot sorts below interactive
+	// Rank keeps the entry's catalog curation index even when
+	// unserved siblings are omitted (#179), so ranks are stable
+	// across served-set churn; spot sorts below interactive.
+	Rank int `json:"rank"`
 
 	// The rate details, at groat face value — the manifest price's
 	// in and out halves, integer groats per 1,000 tokens.
@@ -113,28 +133,39 @@ func (r *Relay) ModelsHandler() http.Handler {
 }
 
 // serveModels renders the list: one read of the Book of Rates, one
-// live-count pass over the registry.
+// snapshot of the registry, and the intersection — an entry no hot
+// node advertises is left out (#179). Nodes() deep-copies the
+// registry once; hotNodes shares that snapshot, so a picker
+// polling a wide catalog pays one copy per request, not one per
+// model (the foyer's pulse reads its snapshot once for the same
+// reason). rank stays the catalog curation index: omitting entries
+// must not renumber the survivors, or every connect and disconnect
+// would churn the order pickers sort by.
 func (r *Relay) serveModels(w http.ResponseWriter) {
 	var entries []protocol.ModelEntry
 	if b := r.cfg.Billing; b != nil && b.Catalog != nil {
 		entries = b.Catalog.Entries()
 	}
+	nodes := r.hub.Nodes()
 	created := r.cfg.Now().Unix()
 	data := make([]modelObject, 0, len(entries))
 	for i, e := range entries {
-		nodes, queue := r.hotNodes(e.ID)
+		hot, queue := hotNodes(nodes, r.cfg.Billing, e.ID)
+		if hot == 0 {
+			continue // unserved: not callable right now (#179)
+		}
 		data = append(data, modelObject{
 			ID:      e.ID,
 			Object:  "model",
 			Created: created,
 			OwnedBy: modelsOwnedBy,
 			Label: modelLabel(
-				e.ID, nodes, queue, e.ReasoningMinTokens,
+				e.ID, hot, queue, e.ReasoningMinTokens,
 			),
 			Rank:                     i,
 			XGuildPriceInPer1k:       e.Price.InPer1k,
 			XGuildPriceOutPer1k:      e.Price.OutPer1k,
-			XGuildNodes:              nodes,
+			XGuildNodes:              hot,
 			XGuildQueueDepth:         queue,
 			XGuildReasoningMinTokens: e.ReasoningMinTokens,
 		})
@@ -143,41 +174,60 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(modelsList{Object: "list", Data: data})
 }
 
-// hotNodes counts the nodes hot for model — connected, active,
-// advertising the model under its manifest digest. Hot is the
-// issue's definition, the model loaded and attested — deliberately
-// not dispatchability: the router also wants a free slot
-// (router.go), so a guild whose hot nodes are all booked reads "N
-// nodes hot" and still 404s at dispatch. The label answers "who
-// holds the model"; the router answers "who can take a job". A
-// slot whose digest fails the attestation gate counts for nothing
-// here, exactly as it routes for nothing (#44); unlike the routing
-// path the refusal is not logged — a picker poll would spam the
-// log for a state the operator already hears about at dispatch
-// time.
-func (r *Relay) hotNodes(model string) (nodes, queue int) {
-	for _, n := range r.hub.Nodes() {
+// hotNodes counts the nodes hot for model over one registry
+// snapshot — connected, active, advertising the model under the
+// router's own hot rules. Hot is deliberately not dispatchability:
+// the router also wants a free slot, assurance at the policy floor,
+// a build above the entry floor, and a measured decode rate
+// (judge in router.go), and this count serves none of those —
+// a guild whose hot nodes are all booked reads "N nodes hot" and
+// still 404s at dispatch. The label answers "who holds the model";
+// the router answers "who can take a job".
+//
+// The one gate it shares with the router is the digest proof (#44),
+// and it applies it gate for gate: a slot counts when its rung
+// claims no bytes (declared, challenge — nothing to attest, and
+// refusing it would hide a routable model from the served set,
+// #179) or when its hash-verified claim names a digest the signed
+// catalog confirms. The challenge mint is irrelevant to this gate:
+// it upgrades declared to challenge only, never to hash, so the
+// pre-mint rung decides membership exactly as the minted one does.
+// EffectiveAssurance, not the raw wire word: an absent rung reads
+// as hash-verified, the N−1 rule. A slot that fails the gate
+// counts for nothing here, exactly as it routes for nothing
+// (judge); unlike the routing path the refusal is not logged — a
+// picker poll would spam the log for a state the operator already
+// hears about at dispatch time.
+func hotNodes(
+	nodes []hub.Node,
+	b *Billing,
+	model string,
+) (hot, queue int) {
+	for _, n := range nodes {
 		if !n.Connected || n.State != protocol.NodeStateActive ||
 			n.Capacity == nil {
 			continue
 		}
 		for _, ms := range n.Capacity.Models {
-			if ms.ID != model || !r.catalogAdvertised(model, ms.Digest) {
+			if ms.ID != model {
 				continue
 			}
-			nodes++
+			if ms.EffectiveAssurance() == protocol.AssuranceHashVerified &&
+				!catalogAdvertised(b, model, ms.Digest) {
+				continue
+			}
+			hot++
 			queue += n.Capacity.Queue.Depth
 			break // one hot slot per node is all the label needs
 		}
 	}
-	return nodes, queue
+	return hot, queue
 }
 
 // catalogAdvertised is attest without the log: the Book of Rates'
 // word on one digest, for callers that ask in bulk (the models
 // list) rather than at a dispatch they can name.
-func (r *Relay) catalogAdvertised(model, digest string) bool {
-	b := r.cfg.Billing
+func catalogAdvertised(b *Billing, model, digest string) bool {
 	if b == nil || b.Catalog == nil {
 		return true
 	}
@@ -188,11 +238,10 @@ func (r *Relay) catalogAdvertised(model, digest string) bool {
 // name with the live state leaked in (DESIGN: "Labels leak live
 // state" — `Qwen3 14B Q4 · 11 nodes hot · queue 0s`). The queue
 // figure is the ads' own queue report, a job count, not seconds —
-// the wire carries no wait estimate to render. Zero hot nodes
-// keeps the full form: the label says plainly what a dispatch
-// would find. A thinking model (#114) ends the label with
-// "· thinks": the model reasons before answering, and the hint's
-// number is the entry's x-guild-reasoning-min-tokens.
+// the wire carries no wait estimate to render. A thinking model
+// (#114) ends the label with "· thinks": the model reasons before
+// answering, and the hint's number is the entry's
+// x-guild-reasoning-min-tokens.
 func modelLabel(id string, nodes, queue, reasoningMin int) string {
 	var b strings.Builder
 	b.WriteString(prettyModel(id))

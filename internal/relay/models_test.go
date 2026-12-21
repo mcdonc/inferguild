@@ -103,12 +103,12 @@ func entryOf(t *testing.T, list modelsResp, id string) modelsEntryFull {
 	return modelsEntryFull{}
 }
 
-// TestModelsListServesCatalog pins the list against a seeded
-// catalog and no nodes: the OpenAI list shape, the manifest ids
-// verbatim in curation order, stable ranks, the cost at groat face
-// value — and every cataloged model listed even with zero hot
-// nodes (the picker shows what the guild offers; dispatching to an
-// empty registry is the router's 404, not the list's business).
+// TestModelsListServesCatalog pins the list shape and field
+// contract against a seeded catalog with one honest node serving
+// both models: the OpenAI list shape, the manifest ids verbatim in
+// curation order, stable ranks, the cost at groat face value —
+// and the served set's live state (one node hot, its own queue
+// report). The no-nodes posture is TestModelsUnservedAbsent's.
 func TestModelsListServesCatalog(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		// fakeRates orders entries by id: m-alpha first, m-beta
@@ -124,9 +124,17 @@ func TestModelsListServesCatalog(t *testing.T) {
 			digest:  "sha256:beta",
 		},
 	}}
-	_, srv := startRelay(t, func(cfg *relay.Config) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseQueued(protocol.NodeStateActive, 2, []protocol.ModelSlot{
+		{ID: "m-alpha", SlotsFree: 1, Digest: "sha256:alpha",
+			Assurance: protocol.AssuranceHashVerified},
+		{ID: "m-beta", SlotsFree: 1, Digest: "sha256:beta",
+			Assurance: protocol.AssuranceHashVerified},
+	})
+	waitActive(t, h, "n_a")
 
 	list := getModels(t, srv)
 	if list.Object != "list" {
@@ -174,9 +182,9 @@ func TestModelsListServesCatalog(t *testing.T) {
 				want.OutPer1k,
 			)
 		}
-		if e.XGuildNodes != 0 || e.XGuildQueueDepth != 0 {
+		if e.XGuildNodes != 1 || e.XGuildQueueDepth != 2 {
 			t.Fatalf(
-				"%s: live state %d nodes/%d queued, want zero — nothing is connected",
+				"%s: live state %d nodes/%d queued, want 1/2 — n_a serves both",
 				e.ID,
 				e.XGuildNodes,
 				e.XGuildQueueDepth,
@@ -194,13 +202,179 @@ func TestModelsListServesCatalog(t *testing.T) {
 	}
 }
 
+// TestModelsUnservedAbsent pins the served-set rule (#179): a
+// catalog entry no connected node advertises is absent — /v1/models
+// answers "what can I call right now", not the brochure, and the
+// chat 404 stays as the honest backstop for the race. The listed
+// entry keeps its catalog curation rank: omission must not
+// renumber the survivors, or every connect would churn the order.
+func TestModelsUnservedAbsent(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		// fakeRates sorts by id: m-cold is curation index 0,
+		// m-served index 1 — the served entry's rank below.
+		"m-cold": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:cold",
+		},
+		"m-served": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:served",
+		},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseQueued(protocol.NodeStateActive, 1, []protocol.ModelSlot{
+		{ID: "m-served", SlotsFree: 1, Digest: "sha256:served",
+			Assurance: protocol.AssuranceHashVerified},
+	})
+	waitActive(t, h, "n_a")
+
+	list := getModels(t, srv)
+	if len(list.Data) != 1 {
+		t.Fatalf("%d entries, want 1 — m-cold is unserved and must not list",
+			len(list.Data))
+	}
+	if list.Data[0].ID != "m-served" {
+		t.Fatalf("entry %q, want m-served", list.Data[0].ID)
+	}
+	if list.Data[0].Rank != 1 {
+		t.Fatalf("rank %d, want 1 — the catalog curation "+
+			"index, kept across the omission",
+			list.Data[0].Rank)
+	}
+}
+
+// TestModelsDisconnectRemovesModels pins the served set's liveness
+// (#179): a node disconnect removes its models from the list at the
+// next request, and a reconnect restores them. The shrink is
+// honesty — clients treat an unlisted model as uncalled.
+func TestModelsDisconnectRemovesModels(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-ok": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:ok",
+		},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	slot := []protocol.ModelSlot{
+		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified},
+	}
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseQueued(protocol.NodeStateActive, 1, slot)
+	waitActive(t, h, "n_a")
+	if got := entryOf(t, getModels(t, srv), "m-ok"); got.XGuildNodes != 1 {
+		t.Fatalf("%d nodes hot, want 1", got.XGuildNodes)
+	}
+
+	n.close()
+	waitOffline(t, h, "n_a")
+	list := getModels(t, srv)
+	if len(list.Data) != 0 {
+		t.Fatalf("%d entries after the disconnect, want 0 — nothing serves m-ok",
+			len(list.Data))
+	}
+
+	// A reconnect restores the model: the new dial re-advertises,
+	// and the intersection refills.
+	n2 := dialFakeNode(t, srv, "n_a")
+	n2.advertiseQueued(protocol.NodeStateActive, 1, slot)
+	waitActive(t, h, "n_a")
+	if got := entryOf(t, getModels(t, srv), "m-ok"); got.XGuildNodes != 1 {
+		t.Fatalf("%d nodes hot after the reconnect, want 1", got.XGuildNodes)
+	}
+}
+
+// TestModelsDeclaredRungServes pins the served set's rung scoping
+// (#179 under #44/#84): the digest proof gates only the rung that
+// claims hashed bytes. A declared slot names no bytes, so nothing
+// is attestable, and the router routes it (TestDeclaredSlotRoutes
+// WithoutDigest) — refusing the count here would hide a routable
+// model from the list, the mirror image of the lie this issue
+// kills. Only a hash-verified slot's digest is judged.
+func TestModelsDeclaredRungServes(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-decl": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:decl",
+		},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseQueued(protocol.NodeStateActive, 1, []protocol.ModelSlot{
+		// Declared rung, digest empty — the wire shape a declared
+		// slot carries. A foreign digest reads the same: no bytes
+		// are claimed, so none are judged.
+		{ID: "m-decl", SlotsFree: 1, Digest: "",
+			Assurance: protocol.AssuranceDeclared},
+	})
+	waitActive(t, h, "n_a")
+
+	decl := entryOf(t, getModels(t, srv), "m-decl")
+	if decl.XGuildNodes != 1 {
+		t.Fatalf("%d nodes hot, want 1 — the declared slot routes, so it serves",
+			decl.XGuildNodes)
+	}
+}
+
+// TestModelsCatalogNoNodesEmpty pins the steady state between
+// catalog and registry: a Book of Rates configured with nothing
+// connected is an honest empty list (#179) — the shape, not an
+// error — and a lone paused node serves nothing, so it stays
+// empty.
+func TestModelsCatalogNoNodesEmpty(t *testing.T) {
+	cat := &fakeRates{entries: map[string]fakeEntry{
+		"m-ok": {
+			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			ceiling: 1e9,
+			digest:  "sha256:ok",
+		},
+	}}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: cat}
+	})
+	list := getModels(t, srv)
+	if list.Object != "list" || list.Data == nil || len(list.Data) != 0 {
+		t.Fatalf("%+v, want an empty list", list)
+	}
+
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseQueued(protocol.NodeStatePaused, 1, []protocol.ModelSlot{
+		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified},
+	})
+	for i := 0; i < 100; i++ {
+		if _, ok := h.Get("n_a"); ok {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if list := getModels(t, srv); len(list.Data) != 0 {
+		t.Fatalf("%d entries with only a paused node, want 0",
+			len(list.Data))
+	}
+}
+
 // TestModelsLabelLeaksLiveState pins the label's live state: nodes
 // hot counts the connected, active nodes whose advertisement
 // carries the model under its manifest digest (a slot with a
-// foreign digest is as unroutable as it is uncounted, #44), the
+// foreign digest is as unroutable as it is uncounted, #44 — at the
+// hash rung, which is what this slot claims), the
 // queue figure sums the hot nodes' own queue reports, and the list
-// itself serves the catalog — a node advertising a model the
-// catalog does not list never appears.
+// itself serves the intersection (#179): a node advertising a
+// catalog-listed model under a lying digest serves nothing, so its
+// model is absent, and a model the catalog does not list never
+// appears.
 func TestModelsLabelLeaksLiveState(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-ok": {
@@ -254,11 +428,9 @@ func TestModelsLabelLeaksLiveState(t *testing.T) {
 	waitActive(t, h, "n_b")
 
 	list := getModels(t, srv)
-	if len(list.Data) != 2 {
-		t.Fatalf(
-			"%d entries, want the catalog's 2 — m-rogue is nobody's to list",
-			len(list.Data),
-		)
+	if len(list.Data) != 1 {
+		t.Fatalf("%d entries, want 1 — m-forg's only slot lies about the "+
+			"digest and m-rogue is nobody's to list", len(list.Data))
 	}
 	ok := entryOf(t, list, "m-ok")
 	if want := "M Ok · 2 nodes hot · queue 7"; ok.Label != want {
@@ -267,12 +439,6 @@ func TestModelsLabelLeaksLiveState(t *testing.T) {
 	if ok.XGuildNodes != 2 || ok.XGuildQueueDepth != 7 {
 		t.Fatalf("live state %d nodes/%d queued, want 2/7",
 			ok.XGuildNodes, ok.XGuildQueueDepth)
-	}
-	// The foreign-digest slot counts for nothing: m-forg lists
-	// (the catalog names it) but with the cold truth.
-	forg := entryOf(t, list, "m-forg")
-	if want := "M Forg · 0 nodes hot · queue 0"; forg.Label != want {
-		t.Fatalf("label %q, want %q", forg.Label, want)
 	}
 }
 
@@ -340,9 +506,15 @@ func TestModelsStandardClientTolerance(t *testing.T) {
 			digest:  "sha256:alpha",
 		},
 	}}
-	_, srv := startRelay(t, func(cfg *relay.Config) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseQueued(protocol.NodeStateActive, 2, []protocol.ModelSlot{
+		{ID: "m-alpha", SlotsFree: 1, Digest: "sha256:alpha",
+			Assurance: protocol.AssuranceHashVerified},
+	})
+	waitActive(t, h, "n_a")
 	resp, err := http.Get(srv.URL + "/v1/models")
 	if err != nil {
 		t.Fatalf("GET: %v", err)

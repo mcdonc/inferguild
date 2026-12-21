@@ -318,7 +318,8 @@ func TestErrorAnswerCarriesTheHeader(t *testing.T) {
 // TestModelsCarriesReasoningHint pins the models surface (#114):
 // the hint travels as x-guild-reasoning-min-tokens, a thinking
 // model's label ends with "· thinks", and an instruct entry reads
-// zero and plain.
+// zero and plain. The node serving both models is the served set's
+// (#179) — unserved entries do not list at all.
 func TestModelsCarriesReasoningHint(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-think": {
@@ -333,9 +334,17 @@ func TestModelsCarriesReasoningHint(t *testing.T) {
 			digest:  "sha256:plain",
 		},
 	}}
-	_, srv := startRelay(t, func(cfg *relay.Config) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseQueued(protocol.NodeStateActive, 3, []protocol.ModelSlot{
+		{ID: "m-think", SlotsFree: 1, Digest: "sha256:think",
+			Assurance: protocol.AssuranceHashVerified},
+		{ID: "m-plain", SlotsFree: 1, Digest: "sha256:plain",
+			Assurance: protocol.AssuranceHashVerified},
+	})
+	waitActive(t, h, "n_a")
 	list := getModels(t, srv)
 	think := entryOf(t, list, "m-think")
 	if think.XGuildReasoningMinTokens != 1024 {
@@ -345,7 +354,7 @@ func TestModelsCarriesReasoningHint(t *testing.T) {
 			think.XGuildReasoningMinTokens,
 		)
 	}
-	if want := "M Think · 0 nodes hot · queue 0 · thinks"; think.Label != want {
+	if want := "M Think · 1 node hot · queue 3 · thinks"; think.Label != want {
 		t.Fatalf("label %q, want %q", think.Label, want)
 	}
 	plain := entryOf(t, list, "m-plain")
@@ -356,7 +365,7 @@ func TestModelsCarriesReasoningHint(t *testing.T) {
 			plain.XGuildReasoningMinTokens,
 		)
 	}
-	if want := "M Plain · 0 nodes hot · queue 0"; plain.Label != want {
+	if want := "M Plain · 1 node hot · queue 3"; plain.Label != want {
 		t.Fatalf("label %q, want %q — no hint, no thinks mark", plain.Label, want)
 	}
 }
