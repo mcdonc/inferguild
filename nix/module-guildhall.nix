@@ -31,8 +31,11 @@
 # revokes by name:
 #
 #   guildhall key issue --member alice --keys /var/lib/guildhall/member-keys.json
-#   guildhall token revoke alice laptop-openai \
-#     --api-tokens /var/lib/guildhall/api-tokens.json
+#   guild token revoke alice laptop-openai \
+#     --hall https://guildhall.example.org
+#   (the founder key reaches the verb through $GUILD_KEY, piped
+#   stdin, or the terminal prompt — never argv, the same rule the
+#   member verbs hold)
 #
 # The daemon module (#76) joins this one under the same flake; the
 # two are independent — enabling one never requires the other.
@@ -264,7 +267,8 @@ in
         store inside dataDir is seeded empty by the module; members
         mint tokens into it with `guild token issue` (the member
         key through the hall's member API), and the founder revokes
-        by name with `guildhall token revoke <member> <label>`. An
+        by name with `guild token revoke <member> <label>` — the
+        founder's member key through the same API (#191). An
         operator-set path must exist before boot. Set to `null`
         together with `auth = false` for a guildhall with no
         serving tokens.

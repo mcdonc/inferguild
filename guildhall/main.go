@@ -49,10 +49,18 @@
 // daemon's verify-before-load is a later subissue. #133 moves the
 // OpenAI surface off the member key: apps authenticate with labeled,
 // individually revocable serving tokens — members mint them through
-// the member API, and the founder revokes by name (`guildhall token
-// revoke`, #186) — and the key keeps the
-// member acts — links, address, tokens, the tab — through the
-// member API (#157). #158 retires the member browser surfaces: the
+// the member API, and the founder revokes by name through the same
+// API (`guild token revoke <member> <label>`, #186) — and the key keeps
+// the member acts — links, address, tokens, the tab — through the
+// member API (#157). #191 moves the founder's operator acts off the
+// guildhall's own CLI and onto the member key: the catalog queue
+// verbs and the founder's token mint and revoke answer the founder
+// gate (the --founder name or the founding-cohort mark), the
+// invitation verbs are the members' own in the `guild` command, and
+// what stays here is the bootstrap root — `catalog keygen`, the
+// first member key, offline repair — and `member elevate/list`, the
+// ledger acts that define the privilege set from outside it.
+// #158 retires the member browser surfaces: the
 // confirm page, its capability approve route, and the account page
 // come out; the CLI is the only member act and the hall keeps no
 // authenticated HTML. See issue #1, the phase-0 checklist.
@@ -92,26 +100,25 @@ var version = "dev"
 // clients and local operators that run instead of becoming the
 // server. ran false means no subcommand matched and main parses
 // flags as the daemon. Each branch's story lives with its runner:
-// catalog (keygen local, the #119 queue verbs over HTTP), key
-// (#53), token (#133), invite (#117), member (#117's elevation).
-// Link approval is not here: it is the member key's act, driven by
-// the `guild` CLI against the member API (#157, #158).
+// catalog (keygen local, the signing key's mint), key (#53, the
+// bootstrap and repair mint), member (#117's elevation, kept
+// local by #191's decision — the act that defines the privilege
+// set stays outside the privilege set's API). The founder's queue
+// verbs, the invitation client, and the founder's token mint and
+// revoke moved to the `guild` command's scopes (#191): their
+// authority is the founder's member key over the hall's HTTP
+// surface, not this machine's disk. Link approval is not here
+// either: it is the member key's act, driven by the `guild` CLI
+// against the member API (#157, #158).
 func subcommandExit() (code int, ran bool) {
 	if len(os.Args) <= 1 {
 		return 0, false
 	}
 	switch os.Args[1] {
 	case "catalog":
-		if len(os.Args) > 2 && os.Args[2] != "keygen" {
-			return runCatalogQueue(os.Args[2:]), true
-		}
 		return runCatalog(os.Args[2:]), true
 	case "key":
 		return runKey(os.Args[2:]), true
-	case "token":
-		return runToken(os.Args[2:]), true
-	case "invite":
-		return runInvite(os.Args[2:]), true
 	case "member":
 		return runMember(os.Args[2:]), true
 	}
@@ -151,8 +158,9 @@ func main() {
 		"path to the serving-tokens file (JSON of token-hash → {member, label, "+
 			"issued}, 0600 — hashes only, never the tokens): the OpenAI surface's "+
 			"credential, one labeled token per app; the member mints with "+
-			"'guild token issue --label <app>', the founder revokes with "+
-			"'guildhall token revoke <member> <label>'",
+			"'guild token issue --label <app>', the founder mints for a member "+
+			"with 'guild token issue --member <name> --label <app>' and revokes "+
+			"with 'guild token revoke <member> <label>'",
 	)
 	tlsCert := flag.String(
 		"tls-cert",
@@ -303,7 +311,9 @@ func main() {
 	// the tick. They ride the notify transport — no inbox, no
 	// doorbell.
 	absc := addAbsenceFlags()
-	usage.SetCommandLine("guildhall [--flags]")
+	usage.SetCommandLine("guildhall [--flags] · subcommands: catalog keygen, " +
+		"key issue, member elevate|list|disable — the founder's HTTP " +
+		"acts live in the `guild` command (#191)")
 	flag.Parse()
 
 	if *showVersion {
@@ -554,12 +564,19 @@ func runServer(cfg serverCfg) int {
 	// invitation rulebook (#117) feeds the tab's eligibility badges
 	// when the invitation surface is up (#158: the page that
 	// rendered them is gone; the tab is the member's read).
-	msurf := memberWiringOf(keys, toks, led, h, cfg.floor, invitesOfOf(isurf), log)
+	msurf := memberWiringOf(
+		keys, toks, led, h, cfg.inv.founder, cfg.floor,
+		invitesOfOf(isurf), log,
+	)
 	mountMemberRoutes(mux, msurf)
 	mountReleaseChannel(mux, rel, base, log)
-	mountProposalRoutes(mux, pq)
+	// #191: the queue verbs answer the founder gate — the founder's
+	// member key and the founding-cohort mark — not network locality.
+	// A nil surface (the dev loop's --auth=false) keeps the routes
+	// unauthenticated, the phase-0 posture the lanes run on.
+	mountProposalRoutes(mux, pq, founderGateOf(msurf))
 	// The catalog read route (#180): the hall's accepted snapshot for
-	// `guildhall catalog list`, mounted beside the queue verbs — the
+	// `guild catalog list`, mounted beside the queue verbs — the
 	// phase-0 posture, the loopback or the proxy is the gate.
 	mux.Handle("GET /catalog", catalogHandler(cat))
 	srv := &http.Server{Handler: mux}

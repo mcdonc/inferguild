@@ -1,0 +1,309 @@
+package main
+
+// The founder's catalog verbs (#119's queue client, moved from the
+// guildhall binary by #191): proposals, approve, deny — and list
+// (#180), the hall's accepted snapshot over HTTP. The founder's
+// member key drives every call through the member verbs' plumbing:
+// $GUILD_KEY, piped stdin, or the masked prompt, never argv. The
+// hall holds the queue and the signing key; the verbs supply the
+// founder's two policy fields (tier and price) and nothing else.
+// "guildhall catalog keygen" stays local — the signing key's mint
+// never transits the API.
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/mcdonc/inferguild/internal/catalogview"
+	"github.com/mcdonc/inferguild/internal/usage"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// runCatalogQueue dispatches the founder's catalog verbs. `guild
+// catalog` with no sub-verb stays the node-side offline view
+// (catalog_view.go); these four are the founder's HTTP reads and
+// decisions against the running hall.
+func runCatalogQueue(args []string) int {
+	if len(args) == 0 {
+		usageCatalogQueue()
+		return 2
+	}
+	switch args[0] {
+	case "proposals":
+		return runCatalogProposals(args[1:])
+	case "approve":
+		return runCatalogApprove(args[1:])
+	case "deny":
+		return runCatalogDeny(args[1:])
+	case "list":
+		return runCatalogList(args[1:])
+	default:
+		usageCatalogQueue()
+		return 2
+	}
+}
+
+func usageCatalogQueue() {
+	fmt.Fprintln(os.Stderr, "usage: guild catalog proposals --hall <url>\n"+
+		"       guild catalog approve <member> <model> [--tier T] "+
+		"[--price IN:OUT] [--as ID] --hall <url>\n"+
+		"       guild catalog deny <member> <model> --reason \"...\""+
+		" --hall <url>\n"+
+		"       guild catalog list [--json] --hall <url>")
+}
+
+// claimPositionals pulls up to two leading positionals off args —
+// the member and model the decision verbs read naturally first
+// ("catalog approve alice qwen3-14b-q4 --tier t2") — and returns
+// the rest for flag parsing (runLink's pattern: Go's parser stops
+// at the first positional).
+func claimPositionals(args []string) (member, model string, rest []string) {
+	rest = args
+	for len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		switch {
+		case member == "":
+			member = rest[0]
+		case model == "":
+			model = rest[0]
+		default:
+			return member, model, rest
+		}
+		rest = rest[1:]
+	}
+	return member, model, rest
+}
+
+// queueKey resolves the founder's credential on the member verbs'
+// rule: GUILD_KEY, piped stdin, or the masked prompt — never argv.
+func queueKey(verb string) (string, int) {
+	key, err := memberKey()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guild: %s: %v\n", verb, err)
+		return "", 2
+	}
+	return key, 0
+}
+
+// runCatalogProposals lists the queue: every open draft, every
+// technical field pre-filled, the derived defaults spelled, the
+// conflicts named.
+func runCatalogProposals(args []string) int {
+	fs, hall := memberFlagSet("catalog proposals")
+	usage.Set(fs, "guild catalog proposals --hall <url>")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fs.Usage()
+		return 2
+	}
+	key, code := queueKey("catalog proposals")
+	if code != 0 {
+		return code
+	}
+	status, body, err := memberCall("GET", hallOf(*hall),
+		"/catalog/proposals", key, nil)
+	if err != nil {
+		return callFailed("catalog proposals", err)
+	}
+	if status != http.StatusOK {
+		return refused("catalog proposals", status, body)
+	}
+	fmt.Println(strings.TrimSpace(string(body)))
+	return 0
+}
+
+// runCatalogApprove blesses one draft: the member+model, the two
+// policy fields (absent flags take the hall's derived defaults),
+// and --as for the namespaced-id resolution of a conflict.
+func runCatalogApprove(args []string) int {
+	usageLine := "guild catalog approve <member> <model> " +
+		"[--tier T] [--price IN:OUT] [--as ID] --hall <url>"
+	fs, hall := memberFlagSet("catalog approve")
+	tier := fs.String("tier", "",
+		"the tier class the blessed model serves (absent: the hall's "+
+			"derived suggestion)")
+	price := fs.String("price", "",
+		"the price as IN:OUT groats per 1k tokens (absent: the tier's "+
+			"column)")
+	as := fs.String("as", "",
+		"bless under this id when the model's own is taken (the "+
+			"collision resolution)")
+	usage.Set(fs, usageLine)
+	member, model, rest := claimPositionals(args)
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	if member == "" && fs.NArg() >= 2 {
+		// The pair sat behind flags: claim it and re-parse what
+		// follows it, so trailing flags are honored too.
+		member, model = fs.Arg(0), fs.Arg(1)
+		fs2, hall2 := memberFlagSet("catalog approve")
+		// Seed the second pass's hall with the first pass's
+		// resolved value: a --hall before the pair parsed in the
+		// first pass, and one after the pair parses here — either
+		// order must reach the hall the founder named.
+		*hall2 = *hall
+		fs2.StringVar(tier, "tier", *tier, "")
+		fs2.StringVar(price, "price", *price, "")
+		fs2.StringVar(as, "as", *as, "")
+		usage.Set(fs2, usageLine)
+		if err := fs2.Parse(fs.Args()[2:]); err != nil {
+			return 2
+		}
+		fs, hall = fs2, hall2
+	}
+	if member == "" || model == "" || fs.NArg() > 0 {
+		fs.Usage()
+		return 2
+	}
+	var priceIn, priceOut *int64
+	if *price != "" {
+		in, out, err := parsePrice(*price)
+		if err != nil {
+			fmt.Fprintf(os.Stderr,
+				"guild: catalog approve: %v\n", err)
+			return 2
+		}
+		priceIn, priceOut = &in, &out
+	}
+	key, code := queueKey("catalog approve")
+	if code != 0 {
+		return code
+	}
+	status, body, err := memberCall("POST", hallOf(*hall),
+		"/catalog/proposals/approve", key, map[string]any{
+			"member": member, "model": model, "tier": *tier,
+			"price_in": priceIn, "price_out": priceOut, "as": *as,
+		})
+	if err != nil {
+		return callFailed("catalog approve", err)
+	}
+	if status != http.StatusOK {
+		return refused("catalog approve", status, body)
+	}
+	fmt.Println(strings.TrimSpace(string(body)))
+	return 0
+}
+
+// parsePrice splits "IN:OUT" into its two halves; strconv parses
+// whole, not prefixes, so trailing junk refuses.
+func parsePrice(s string) (int64, int64, error) {
+	halves := strings.SplitN(s, ":", 2)
+	if len(halves) != 2 {
+		return 0, 0, fmt.Errorf("the price is IN:OUT, not %q", s)
+	}
+	in, err := strconv.ParseInt(halves[0], 10, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("the price's in half: %w", err)
+	}
+	out, err := strconv.ParseInt(halves[1], 10, 64)
+	if err != nil {
+		return 0, 0, fmt.Errorf("the price's out half: %w", err)
+	}
+	return in, out, nil
+}
+
+// runCatalogDeny refuses one draft: the reason is required, and the
+// honest no says why.
+func runCatalogDeny(args []string) int {
+	usageLine := "guild catalog deny <member> <model>" +
+		" --reason \"...\" --hall <url>"
+	fs, hall := memberFlagSet("catalog deny")
+	reason := fs.String("reason", "",
+		"why the draft dies — the member reads it (required)")
+	usage.Set(fs, usageLine)
+	member, model, rest := claimPositionals(args)
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	if member == "" && fs.NArg() >= 2 {
+		// The pair sat behind flags: claim it and re-parse what
+		// follows it, so trailing flags are honored too.
+		member, model = fs.Arg(0), fs.Arg(1)
+		fs2, hall2 := memberFlagSet("catalog deny")
+		// The same seed as approve's: --hall before or after the
+		// pair, one resolved hall.
+		*hall2 = *hall
+		fs2.StringVar(reason, "reason", *reason, "")
+		usage.Set(fs2, usageLine)
+		if err := fs2.Parse(fs.Args()[2:]); err != nil {
+			return 2
+		}
+		fs, hall = fs2, hall2
+	}
+	if member == "" || model == "" || *reason == "" || fs.NArg() > 0 {
+		fs.Usage()
+		return 2
+	}
+	key, code := queueKey("catalog deny")
+	if code != 0 {
+		return code
+	}
+	status, body, err := memberCall("POST", hallOf(*hall),
+		"/catalog/proposals/deny", key, map[string]string{
+			"member": member, "model": model, "reason": *reason,
+		})
+	if err != nil {
+		return callFailed("catalog deny", err)
+	}
+	if status != http.StatusOK {
+		return refused("catalog deny", status, body)
+	}
+	fmt.Println(strings.TrimSpace(string(body)))
+	return 0
+}
+
+// runCatalogList answers `guild catalog list`: the hall's accepted
+// snapshot from GET /catalog, rendered with the same fields the
+// offline `guild catalog` prints (catalogview) — the founder
+// reading the price list the hall publishes, not the file on some
+// machine. --json hands the whole signed shape to an agent or a
+// pipe.
+func runCatalogList(args []string) int {
+	fs, hall := memberFlagSet("catalog list")
+	asJSON := fs.Bool("json", false, "print the whole snapshot as JSON")
+	usage.Set(fs, "guild catalog list [--json] --hall <url>")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fs.Usage()
+		return 2
+	}
+	key, code := queueKey("catalog list")
+	if code != 0 {
+		return code
+	}
+	status, body, err := memberCall("GET", hallOf(*hall), "/catalog",
+		key, nil)
+	if err != nil {
+		return callFailed("catalog list", err)
+	}
+	if status != http.StatusOK {
+		return refused("catalog list", status, body)
+	}
+	var wire struct {
+		CatalogVersion int              `json:"catalog_version"`
+		Signature      string           `json:"signature"`
+		Catalog        protocol.Catalog `json:"catalog"`
+	}
+	if err := json.Unmarshal(body, &wire); err != nil {
+		fmt.Fprintf(os.Stderr, "guild: catalog list: parse /catalog: %v\n",
+			err)
+		return 1
+	}
+	v := catalogview.New(wire.CatalogVersion, wire.Catalog, wire.Signature)
+	if err := catalogview.Render(catalogOut, v, *asJSON); err != nil {
+		fmt.Fprintf(os.Stderr, "guild: catalog list: %v\n", err)
+		return 1
+	}
+	if !*asJSON && len(wire.Catalog.Models) == 0 {
+		fmt.Println("(the hall's Book of Rates holds no models)")
+	}
+	return 0
+}

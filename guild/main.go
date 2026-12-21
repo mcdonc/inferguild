@@ -99,17 +99,22 @@ import (
 var version = "dev"
 
 func main() {
-	// The verb dispatch (issue #157): one binary, two scopes. The
+	// The verb dispatch (issue #157): one binary, three scopes. The
 	// serving scope — `guild serve` (the daemon the systemd unit
 	// runs), `guild setup probe/locate/check/write/schema` (the
 	// guided intake's local verbs), `guild catalog` (the accepted
 	// Book of Rates, offline — #180), and the control clients
 	// `guild pause`, `guild resume`, and `guild status` — is today's
 	// daemon surface under one roof. The member scope — `guild
-	// join`, `guild link`, `guild address`, `guild token`, and
-	// `guild tab` — is the hall's Bearer API driven from the
-	// member's own machine, the member key typed or piped per act,
-	// never argv, never stored. `guild` with no verb prints the
+	// join`, `guild link`, `guild address`, `guild token`, `guild
+	// tab`, and `guild invite` (#117's verbs, moved from the
+	// guildhall binary by #191) — is the hall's Bearer API driven
+	// from the member's own machine, the member key typed or piped
+	// per act, never argv, never stored. The founder scope (#191) —
+	// `guild catalog proposals|approve|deny` and the founder's
+	// halves of the token verbs — rides the same Bearer API under
+	// the founder gate: the --founder name or the founding-cohort
+	// mark, checked hall-side. `guild` with no verb prints the
 	// usage and exits 2; nothing runs by accident.
 	if len(os.Args) > 1 {
 		verb := os.Args[1]
@@ -124,6 +129,15 @@ func main() {
 				os.Exit(run(args))
 			}
 		case "catalog":
+			// The founder's queue verbs (#191) take sub-verbs;
+			// anything else — the offline view's own flags — stays
+			// #180's read.
+			if len(args) > 0 {
+				switch args[0] {
+				case "proposals", "approve", "deny", "list":
+					os.Exit(runCatalogQueue(args))
+				}
+			}
 			os.Exit(runCatalogView(args))
 		case "join":
 			os.Exit(runJoin(args))
@@ -135,14 +149,16 @@ func main() {
 			os.Exit(runToken(args))
 		case "tab":
 			os.Exit(runTab(args))
+		case "invite":
+			os.Exit(runInvite(args))
 		}
 	}
 	fmt.Fprintf(os.Stderr, usageText)
 	os.Exit(2)
 }
 
-// usageText is the bare `guild` answer: the verbs, both scopes, one
-// screen. An unknown verb lands here too.
+// usageText is the bare `guild` answer: the verbs, three scopes,
+// one screen. An unknown verb lands here too.
 const usageText = `usage: guild <verb> [flags]
 
 member verbs (the hall's Bearer API; the member key is typed or
@@ -152,6 +168,18 @@ piped per act — never argv, never stored):
   guild address set <address>     re-point the account's address
   guild token issue|revoke        mint and revoke serving tokens for your apps
   guild tab                       the pull-record view: the numbers, the records
+  guild invite draft|cosign|show|list
+                                  the two-member attestation flow (#117)
+
+founder verbs (the same Bearer API, the founding cohort alone —
+the founder key from $GUILD_KEY, stdin, or the prompt):
+  guild catalog proposals|approve|deny
+                                  read and decide the model-proposal queue
+  guild catalog list              the hall's accepted Book of Rates
+  guild token issue --member <name> --label <app>
+                                  mint a serving token for a member
+  guild token revoke <member> <label>
+                                  kill a member's app token by name
 
 serving verbs (the daemon under the same roof):
   guild serve                     run the daemon (the systemd unit's ExecStart)
@@ -161,9 +189,9 @@ serving verbs (the daemon under the same roof):
                                   the daemon's verified snapshot)
   guild pause | resume | status   the running daemon's control clients
 
-flags every member verb takes: --hall URL (default $GUILD_HALL or
-http://127.0.0.1:8080); the member key comes from $GUILD_KEY, stdin
-when piped, or the terminal prompt.
+flags every member and founder verb takes: --hall URL (default
+$GUILD_HALL or http://127.0.0.1:8080); the member key comes from
+$GUILD_KEY, stdin when piped, or the terminal prompt.
 `
 
 // runDaemon is the daemon proper (`guild serve`): flags in,

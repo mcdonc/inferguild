@@ -76,8 +76,8 @@ grep -q "signup at GET and POST /signup/<code>" "$tmp/guildhall.log" \
   || fail "the boot line does not name the signup page: $(grep 'listening' "$tmp/guildhall.log")"
 
 # The invite: the founder's one act. The draft self-executes.
-"$tmp/guildhall" invite draft --to cy@example.com --name cy \
-  --reason "climbing partner" --key "$founder_key" --addr "$addr" \
+GUILD_KEY="$founder_key" "$tmp/guild" invite draft --to cy@example.com \
+  --name cy --reason "climbing partner" --hall "http://$addr" \
   >"$tmp/invite.out" 2>"$tmp/invite.log" \
   || fail "the founder's draft refused: $(cat "$tmp/invite.log")"
 code=$(grep -o 'inv_[A-Z2-9]\{10\}' "$tmp/invite.out" | head -1) \

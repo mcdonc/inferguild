@@ -25,6 +25,7 @@ echo '{}' > "$tmp/tokens.json" && chmod 600 "$tmp/tokens.json"
 echo '{}' > "$tmp/api-tokens.json" && chmod 600 "$tmp/api-tokens.json"
 addr=127.0.0.1:8099
 go build -o "$tmp/guildhall" ./guildhall
+go build -o "$tmp/guild" ./guild
 cleanup() { kill "${gh:-}" 2>/dev/null || true; }
 trap cleanup EXIT
 fail() { echo "token-lane: FAIL: $*" >&2; exit 1; }
@@ -39,7 +40,7 @@ key=$(grep -o 'mk_[0-9a-f]*' "$tmp/key.out") || fail "member key mint printed no
 # boot), the ledger open so the boot line carries the whole story.
 "$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
   --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
-  --ledger "$tmp/ledger.db" &>"$tmp/guildhall.log" &
+  --ledger "$tmp/ledger.db" --founder alice &>"$tmp/guildhall.log" &
 gh=$!
 for _ in $(seq 1 100); do grep -q "listening on" "$tmp/guildhall.log" && break; sleep 0.1; done
 grep -q "listening on" "$tmp/guildhall.log" || fail "guildhall never came up"
@@ -95,11 +96,12 @@ code=$(code_of -X POST "http://$addr/v1/chat/completions")
 code=$(code_of -H "Authorization: Bearer $key" "http://$addr/account/tab")
 [ "$code" = "200" ] || fail "/account/tab with the member key: $code, want 200"
 
-# 5. The founder's by-name revoke (#186): no plaintext changes
-# hands — member and label name the app — and it kills every token
-# under the pair. It stops answering at the next request; the
-# sibling app's token and the member key stand.
-"$tmp/guildhall" token revoke alice laptop-openai --api-tokens "$tmp/api-tokens.json" >"$tmp/revoke.out" 2>&1 \
+# 5. The founder's by-name revoke (#186, over the member key since
+# #191): no plaintext changes hands — member and label name the app —
+# and it kills every token under the pair. It stops answering at the
+# next request; the sibling app's token and the member key stand.
+GUILD_KEY="$key" "$tmp/guild" token revoke alice laptop-openai \
+  --hall "http://$addr" >"$tmp/revoke.out" 2>&1 \
   || fail "revoke failed"
 grep -q "revoked 1 serving token" "$tmp/revoke.out" || fail "revoke output does not say so"
 code=$(code_of -H "Authorization: Bearer $tok" "http://$addr/v1/models")

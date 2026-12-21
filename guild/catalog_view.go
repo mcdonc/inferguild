@@ -7,8 +7,8 @@
 // public data it did not check, the read side's settled posture.
 //
 // The rendering itself is catalogview's (shared with the
-// operator-side `guildhall catalog list`), so both surfaces print
-// the same fields for the same document.
+// founder-side `guild catalog list` over HTTP), so both surfaces
+// print the same fields for the same document.
 
 package main
 

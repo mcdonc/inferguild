@@ -92,7 +92,7 @@ func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 	mountFoyerSurface(mux, f, linkMountPrefix(base,
 		slog.New(slog.NewTextHandler(io.Discard, nil))))
 	mountAccountSurface(mux, idm, nil, h, -100)
-	mountMemberRoutes(mux, memberWiringOf(keys, toks, nil, h, -100, nil,
+	mountMemberRoutes(mux, memberWiringOf(keys, toks, nil, h, "", -100, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil))))
 	mux.Handle("/v1/models", r.ModelsHandler())
 	srv := httptest.NewServer(mux)

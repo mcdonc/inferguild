@@ -95,14 +95,14 @@ grep -q "absence doorbell: owner mail after 3s, founder model mail after 2s" \
 # through the signup page, and link a daemon. The invitation mail
 # lands in the sink and stays there; the doorbell subjects are what
 # the counts read.
-"$tmp/guildhall" invite draft --to cy@example.com --name cy \
-  --reason "climbing partner" --key "$founder_key" --addr "$addr" \
+GUILD_KEY="$founder_key" "$tmp/guild" invite draft --to cy@example.com \
+  --name cy --reason "climbing partner" --hall "http://$addr" \
   >"$tmp/invite-a.out" 2>"$tmp/invite-a.log" \
   || fail "cy's draft refused: $(cat "$tmp/invite-a.log")"
 codea=$(grep -o 'inv_[A-Z2-9]\{10\}' "$tmp/invite-a.out" | head -1) \
   || fail "cy's invitation carried no code"
-"$tmp/guildhall" invite draft --to pat@example.com --name pat \
-  --reason "climbing partner" --key "$founder_key" --addr "$addr" \
+GUILD_KEY="$founder_key" "$tmp/guild" invite draft --to pat@example.com \
+  --name pat --reason "climbing partner" --hall "http://$addr" \
   >"$tmp/invite-b.out" 2>"$tmp/invite-b.log" \
   || fail "pat's draft refused: $(cat "$tmp/invite-b.log")"
 codeb=$(grep -o 'inv_[A-Z2-9]\{10\}' "$tmp/invite-b.out" | head -1) \

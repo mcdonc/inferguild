@@ -45,8 +45,8 @@ grep -q "listening on" "$tmp/guildhall.log" || fail "the guildhall never came up
 
 # The invite: the founder's draft self-executes — the attestation
 # comes back minted, code and all.
-"$tmp/guildhall" invite draft --to cy@example.com --name cy \
-  --reason "climbing partner" --key "$founder_key" --addr "$addr" \
+GUILD_KEY="$founder_key" "$tmp/guild" invite draft --to cy@example.com \
+  --name cy --reason "climbing partner" --hall "http://$addr" \
   >"$tmp/invite.out" 2>"$tmp/invite.log" \
   || fail "the founder's draft refused: $(cat "$tmp/invite.log")"
 code=$(grep -o 'inv_[A-Z2-9]\{10\}' "$tmp/invite.out" | head -1) \

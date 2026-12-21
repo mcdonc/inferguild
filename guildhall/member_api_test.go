@@ -54,7 +54,7 @@ func memberHall(t *testing.T) (
 	if err := led.EnsureMember("ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	msurf := memberWiringOf(keys, toks, led, h, -100, nil,
+	msurf := memberWiringOf(keys, toks, led, h, "", -100, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
@@ -385,4 +385,134 @@ func mustMemberKey(t *testing.T, keys *memberkey.File, member string) string {
 		t.Fatalf("Issue(%s): %v", member, err)
 	}
 	return k
+}
+
+// TestFounderTokenRoutes pins #191's founder mint and #186's
+// founder revoke over the member API: a founding-cohort member
+// mints a serving token for another member and kills a member's
+// app by member+label, a plain member gets the fixed 403, and an
+// unknown member or label is the honest 404. The target's other
+// tokens and other members' tokens stand.
+func TestFounderTokenRoutes(t *testing.T) {
+	srv, led, keys, toks, _ := memberHall(t)
+	if err := led.EnsureMember("brin"); err != nil {
+		t.Fatalf("EnsureMember(brin): %v", err)
+	}
+	if err := led.Elevate("brin", "the assembly's decision"); err != nil {
+		t.Fatalf("Elevate(brin): %v", err)
+	}
+	brinKey := mustMemberKey(t, keys, "brin")
+	adaKey := mustMemberKey(t, keys, "ada")
+
+	// The founder mints for ada: 201, the reply carries the token,
+	// and the store answers it as ada's.
+	sc, body := memberDo(t, srv, brinKey, "POST",
+		"/members/ada/tokens", `{"label":"laptop-openai"}`)
+	if sc != http.StatusCreated {
+		t.Fatalf("founder mint: %d %s", sc, body)
+	}
+	var minted struct {
+		Member string `json:"member"`
+		Label  string `json:"label"`
+		Token  string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(body), &minted); err != nil {
+		t.Fatalf("mint reply: %v", err)
+	}
+	if minted.Member != "ada" || minted.Label != "laptop-openai" ||
+		minted.Token == "" {
+		t.Fatalf("mint reply lost the mint: %s", body)
+	}
+	if m, label, ok := toks.Lookup(minted.Token); !ok ||
+		m != "ada" || label != "laptop-openai" {
+		t.Fatalf("the minted token does not answer as ada's")
+	}
+
+	// A plain member may not act here: the fixed 403, and the
+	// store is untouched.
+	sc, body = memberDo(t, srv, adaKey, "POST",
+		"/members/ada/tokens", `{"label":"second"}`)
+	if sc != http.StatusForbidden {
+		t.Fatalf("plain-member mint: %d %s, want 403", sc, body)
+	}
+	// No key is the member surface's own 401.
+	sc, _ = memberDo(t, srv, "", "POST",
+		"/members/ada/tokens", `{"label":"second"}`)
+	if sc != http.StatusUnauthorized {
+		t.Fatalf("keyless mint: %d, want 401", sc)
+	}
+	// A ghost target is a 404, not a token nobody can reconcile.
+	sc, _ = memberDo(t, srv, brinKey, "POST",
+		"/members/ghost/tokens", `{"label":"app"}`)
+	if sc != http.StatusNotFound {
+		t.Fatalf("ghost mint: %d, want 404", sc)
+	}
+
+	// The founder revokes ada's app by the two names: the token
+	// dies, the count is in the reply, and an unknown pair is the
+	// honest 404.
+	sc, body = memberDo(t, srv, brinKey, "POST",
+		"/members/ada/tokens/revoke", `{"label":"laptop-openai"}`)
+	if sc != http.StatusOK {
+		t.Fatalf("founder revoke: %d %s", sc, body)
+	}
+	if !strings.Contains(body, `"revoked": 1`) {
+		t.Fatalf("revoke reply lost the count: %s", body)
+	}
+	if _, _, ok := toks.Lookup(minted.Token); ok {
+		t.Fatal("the revoked token still answers")
+	}
+	sc, _ = memberDo(t, srv, brinKey, "POST",
+		"/members/ada/tokens/revoke", `{"label":"laptop-openai"}`)
+	if sc != http.StatusNotFound {
+		t.Fatalf("re-revoke: %d, want 404", sc)
+	}
+	// A plain member cannot revoke either.
+	sc, _ = memberDo(t, srv, adaKey, "POST",
+		"/members/ada/tokens/revoke", `{"label":"laptop-openai"}`)
+	if sc != http.StatusForbidden {
+		t.Fatalf("plain-member revoke: %d, want 403", sc)
+	}
+}
+
+// TestFounderGateHonorsTheFounderName pins the gate's other half:
+// the member --founder pins holds the prerogative by boot, with no
+// ledger elevation behind it — the hall's first member, whose acts
+// route through the flag, not the assembly's mark.
+func TestFounderGateHonorsTheFounderName(t *testing.T) {
+	// memberHall wires no founder name; build the same shape with
+	// one, as runServer does from --founder.
+	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("ledger.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = led.Close() })
+	if err := led.EnsureMember("first"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	keys, err := memberkey.CreateFile(
+		filepath.Join(t.TempDir(), "keys.json"),
+	)
+	if err != nil {
+		t.Fatalf("memberkey.CreateFile: %v", err)
+	}
+	toks, err := servingtoken.CreateFile(
+		filepath.Join(t.TempDir(), "toks.json"),
+	)
+	if err != nil {
+		t.Fatalf("servingtoken.CreateFile: %v", err)
+	}
+	msurf := memberWiringOf(keys, toks, led, hub.New(hub.Config{}),
+		"first", -100, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	mux := http.NewServeMux()
+	mountMemberRoutes(mux, msurf)
+	srv2 := httptest.NewServer(mux)
+	t.Cleanup(srv2.Close)
+
+	firstKey := mustMemberKey(t, keys, "first")
+	sc, body := memberDo(t, srv2, firstKey, "POST",
+		"/members/first/tokens", `{"label":"boot"}`)
+	if sc != http.StatusCreated {
+		t.Fatalf("the founder-name mint: %d %s, want 201", sc, body)
+	}
 }

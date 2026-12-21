@@ -83,7 +83,8 @@ func signupHall(t *testing.T) (
 		founder: "founder", sender: nil, mailOff: "--smtp-addr",
 		log: log, floorDefault: -100,
 	}
-	msurf := memberWiringOf(keys, toks, led, h, -100, isurf.badgesOf, log)
+	msurf := memberWiringOf(keys, toks, led, h, "founder", -100,
+		isurf.badgesOf, log)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mountInvitationRoutes(mux, isurf)

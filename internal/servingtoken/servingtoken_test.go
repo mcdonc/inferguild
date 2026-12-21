@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -383,6 +384,8 @@ func TestRevokeLabeledKillsTheAppSet(t *testing.T) {
 	}
 	if n, err := s.RevokeLabeled("alice", "laptop-openai"); err == nil || n != 0 {
 		t.Fatalf("second revoke labeled = %d, %v; want 0 and an error", n, err)
+	} else if !errors.Is(err, servingtoken.ErrNoneLabeled) {
+		t.Fatalf("second revoke labeled = %v; want ErrNoneLabeled", err)
 	}
 	if _, err := s.RevokeLabeled("", "laptop-openai"); err == nil {
 		t.Fatal("empty member revoked — empty strings must refuse")

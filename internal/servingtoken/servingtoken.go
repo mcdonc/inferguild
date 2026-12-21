@@ -139,13 +139,20 @@ func (s *Map) Revoke(presented string) error {
 	return nil
 }
 
+// ErrNoneLabeled is RevokeLabeled's answer when the member and
+// label name no entry: the pair is unknown, not a store failure.
+// Callers that want the honest 404 distinguish it with
+// errors.Is; a store fault keeps its own error.
+var ErrNoneLabeled = errors.New(
+	"servingtoken: no token of that member and label")
+
 // RevokeLabeled deletes every token one owner and label name, and
 // returns the count: the founder's path (#186). The plaintext never
 // appears — the file's member and label fields name the entries,
 // the hash keys delete them. Two tokens can share a label (the
 // mint refuses nothing but a bad format), so one revoke kills the
-// app's whole set. An unknown pair is an error: a typo'd name
-// should not succeed silently (Revoke's rule, kept here).
+// app's whole set. An unknown pair is ErrNoneLabeled: a typo'd
+// name should not succeed silently (Revoke's rule, kept here).
 func (s *Map) RevokeLabeled(member, label string) (int, error) {
 	if member == "" || label == "" {
 		return 0, fmt.Errorf("servingtoken: revoke needs a member and a " +
@@ -161,8 +168,8 @@ func (s *Map) RevokeLabeled(member, label string) (int, error) {
 		}
 	}
 	if n == 0 {
-		return 0, fmt.Errorf("servingtoken: no token labeled %q "+
-			"holds for %s", label, member)
+		return 0, fmt.Errorf("%w: %q holds for %s", ErrNoneLabeled,
+			label, member)
 	}
 	return n, nil
 }
@@ -333,8 +340,8 @@ func (s *File) RevokeLabeled(member, label string) (int, error) {
 			}
 		}
 		if n == 0 {
-			return fmt.Errorf("servingtoken: no token labeled %q "+
-				"holds for %s", label, member)
+			return fmt.Errorf("%w: %q holds for %s", ErrNoneLabeled,
+				label, member)
 		}
 		return save(s.path, m)
 	})

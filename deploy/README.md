@@ -96,14 +96,14 @@ queue, adds the two fields that are guild policy — tier and price,
 with defaults derived from the draft's claims — and blesses it:
 
 ```
-guildhall catalog list                                 # the current price list
-guildhall catalog proposals
-guildhall catalog approve <member> <model>            # defaults
-guildhall catalog approve <member> <model> --tier t2 --price 2:4
-guildhall catalog deny <member> <model> --reason "..."
+guild catalog list                                     # the current price list
+guild catalog proposals
+guild catalog approve <member> <model>                # defaults
+guild catalog approve <member> <model> --tier t2 --price 2:4
+guild catalog deny <member> <model> --reason "..."
 ```
 
-`guildhall catalog list` renders the hall's accepted snapshot — the
+`guild catalog list` renders the hall's accepted snapshot — the
 price list the founder is blessing into — with the same fields the
 member-side `guild catalog` prints from the daemon's persisted
 copy. `--json` carries the whole signed shape.
@@ -167,7 +167,7 @@ A catalog proposal waits for your blessing.
   context    32768
 
 Bless it:
-  guildhall catalog approve daemon qwen3-14b-q4
+  guild catalog approve daemon qwen3-14b-q4
 ```
 
 The real mail also carries the engine, the per-file digests with
@@ -266,7 +266,7 @@ is blessed, it is not in the offer.
 
 The deny itself is one line, and the reason is required:
 
-    guildhall catalog deny <member> <model> --reason "..."
+    guild catalog deny <member> <model> --reason "..."
 
 A denied proposal leaves the queue and lands in the ledger with
 its reason. The mail repeats that reason verbatim. Nothing else
@@ -352,8 +352,8 @@ Revoke one app without touching the rest, by name — the founder
 holds no plaintext to revoke by:
 
 ```
-guildhall token revoke alice laptop-openai \
-  --api-tokens /var/lib/inferguild/api-tokens.json
+guild token revoke alice laptop-openai \
+  --hall https://your-hall.example.org
 ```
 
 The revocation takes effect at the app's next request. The member

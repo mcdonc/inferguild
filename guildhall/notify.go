@@ -186,10 +186,10 @@ func blessingMail(
 		fmt.Fprintf(&b, "\n  set digest %s\n", digest)
 	}
 	fmt.Fprintf(&b, "\nBless it:\n"+
-		"  guildhall catalog approve %s %s\n"+
+		"  guild catalog approve %s %s\n"+
 		"Refuse it (the reason is required):\n"+
-		"  guildhall catalog deny %s %s --reason \"...\"\n\n"+
-		"The queue is authoritative: 'guildhall catalog proposals' "+
+		"  guild catalog deny %s %s --reason \"...\"\n\n"+
+		"The queue is authoritative: 'guild catalog proposals' "+
 		"lists every open draft. This mail is a doorbell, not a "+
 		"workflow — a missed mail delays a blessing, it never loses "+
 		"one.\n",
