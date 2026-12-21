@@ -313,38 +313,7 @@ func runTokenRevoke(args []string) int {
 		return 2
 	}
 	if member != "" && label != "" {
-		if fs.NArg() > 0 {
-			usageToken()
-			return 2
-		}
-		key, err := memberKey()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "guild: token revoke: %v\n", err)
-			return 2
-		}
-		status, body, err := memberCall("POST", hallOf(*hall),
-			"/members/"+url.PathEscape(member)+"/tokens/revoke", key,
-			map[string]string{"label": label})
-		if err != nil {
-			return callFailed("token revoke", err)
-		}
-		if status != http.StatusOK {
-			return refused("token revoke", status, body)
-		}
-		var reply struct {
-			Revoked int    `json:"revoked"`
-			Member  string `json:"member"`
-		}
-		if err := json.Unmarshal(body, &reply); err != nil {
-			fmt.Fprintf(os.Stderr, "guild: token revoke: the hall's answer "+
-				"is not a revoke: %v\n", err)
-			return 1
-		}
-		fmt.Printf("revoked %d serving token(s) of %s (%s) — they stop "+
-			"answering at the next request; the member key and the "+
-			"account stand\n",
-			reply.Revoked, reply.Member, label)
-		return 0
+		return runTokenRevokeLabeled(member, label, hall, fs.NArg())
 	}
 	if member != "" || fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
@@ -354,6 +323,53 @@ func runTokenRevoke(args []string) int {
 		usageToken()
 		return 2
 	}
+	return runTokenRevokeOwn(hall)
+}
+
+// runTokenRevokeLabeled is the founder's half: names alone, the
+// member from the pair and the label beside it (#186's rule — the
+// founder never holds the plaintext to revoke by).
+func runTokenRevokeLabeled(
+	member, label string, hall *string, extra int,
+) int {
+	if extra > 0 {
+		usageToken()
+		return 2
+	}
+	key, err := memberKey()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guild: token revoke: %v\n", err)
+		return 2
+	}
+	status, body, err := memberCall("POST", hallOf(*hall),
+		"/members/"+url.PathEscape(member)+"/tokens/revoke", key,
+		map[string]string{"label": label})
+	if err != nil {
+		return callFailed("token revoke", err)
+	}
+	if status != http.StatusOK {
+		return refused("token revoke", status, body)
+	}
+	var reply struct {
+		Revoked int    `json:"revoked"`
+		Member  string `json:"member"`
+	}
+	if err := json.Unmarshal(body, &reply); err != nil {
+		fmt.Fprintf(os.Stderr, "guild: token revoke: the hall's answer "+
+			"is not a revoke: %v\n", err)
+		return 1
+	}
+	fmt.Printf("revoked %d serving token(s) of %s (%s) — they stop "+
+		"answering at the next request; the member key and the "+
+		"account stand\n",
+		reply.Revoked, reply.Member, label)
+	return 0
+}
+
+// runTokenRevokeOwn is the member's own half: the token's plaintext
+// on stdin (the agent recipe pipes it from where the app stores it)
+// or at the prompt, and the member key from GUILD_KEY or the prompt.
+func runTokenRevokeOwn(hall *string) int {
 	key, err := memberKeyNoStdin()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: token revoke: %v\n", err)

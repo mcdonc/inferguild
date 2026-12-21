@@ -108,7 +108,8 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 	mux.Handle("POST /account/address", s.auth(s.addressHandler))
 	mux.Handle("POST /tokens", s.auth(s.tokenIssueHandler))
 	mux.Handle("POST /tokens/revoke", s.auth(s.tokenRevokeHandler))
-	mux.Handle("POST /members/{name}/tokens", s.founderAuth(s.memberTokenIssueHandler))
+	mux.Handle("POST /members/{name}/tokens",
+		s.founderAuth(s.memberTokenIssueHandler))
 	mux.Handle("POST /members/{name}/tokens/revoke",
 		s.founderAuth(s.memberTokenRevokeHandler))
 	mux.Handle("GET /account/tab", s.auth(s.tabHandler))

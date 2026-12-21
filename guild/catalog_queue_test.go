@@ -19,7 +19,9 @@ import (
 // captureHall boots a capture server answering the queue routes and
 // returns its base URL plus the map the last call posted. The
 // Bearer the call sent lands in got["bearer"].
-func captureHall(t *testing.T, path, reply string, status int) (*httptest.Server, *map[string]any) {
+func captureHall(
+	t *testing.T, path, reply string, status int,
+) (*httptest.Server, *map[string]any) {
 	t.Helper()
 	got := map[string]any{}
 	mux := http.NewServeMux()
