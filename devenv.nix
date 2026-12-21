@@ -243,6 +243,9 @@
     signup-lane.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/signup-lane.sh" "$@"
     '';
+    absence-lane.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/absence-lane.sh" "$@"
+    '';
     token-lane.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/token-lane.sh" "$@"
     '';
@@ -257,7 +260,7 @@
     echo "inferguild devenv — the phase-0 inner loop" >&2
     echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + guild + mock-engine (http://127.0.0.1:8081)" >&2
     echo "  curl -N http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
-    echo "  build / fmt / link-lane / catalog-lane / mock-lane / token-lane / guild-lane / signup-lane / release-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
+    echo "  build / fmt / link-lane / catalog-lane / mock-lane / token-lane / guild-lane / signup-lane / absence-lane / release-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
   '';
 
   # https://devenv.sh/tests/
