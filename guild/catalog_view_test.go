@@ -110,17 +110,27 @@ func TestGuildCatalogJSON(t *testing.T) {
 // and say why — a missing price list is a message, not an empty
 // table that reads like a guild with no models.
 func TestGuildCatalogNotLinked(t *testing.T) {
-	var buf bytes.Buffer
-	old := catalogOut
-	catalogOut = &buf
-	defer func() { catalogOut = old }()
+	var buf, errBuf bytes.Buffer
+	oldOut, oldErr := catalogOut, catalogErr
+	catalogOut, catalogErr = &buf, &errBuf
+	defer func() { catalogOut, catalogErr = oldOut, oldErr }()
 
 	if code := runCatalogView([]string{"--state", ""}); code != 1 {
 		t.Fatalf("empty state dir: exit %d, want 1", code)
 	}
+	if !strings.Contains(errBuf.String(), "manual dev mode") {
+		t.Fatalf("empty state dir message %q, want the dev-mode words",
+			errBuf.String())
+	}
+	errBuf.Reset()
 	missing := t.TempDir()
 	if code := runCatalogView([]string{"--state", missing}); code != 1 {
 		t.Fatalf("missing file: exit %d, want 1", code)
+	}
+	if !strings.Contains(errBuf.String(), "not linked yet") ||
+		!strings.Contains(errBuf.String(), missing) {
+		t.Fatalf("missing-file message %q, want the not-linked words "+
+			"and the dir", errBuf.String())
 	}
 }
 

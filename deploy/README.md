@@ -96,11 +96,17 @@ queue, adds the two fields that are guild policy — tier and price,
 with defaults derived from the draft's claims — and blesses it:
 
 ```
+guildhall catalog list                                 # the current price list
 guildhall catalog proposals
 guildhall catalog approve <member> <model>            # defaults
 guildhall catalog approve <member> <model> --tier t2 --price 2:4
 guildhall catalog deny <member> <model> --reason "..."
 ```
+
+`guildhall catalog list` renders the hall's accepted snapshot — the
+price list the founder is blessing into — with the same fields the
+member-side `guild catalog` prints from the daemon's persisted
+copy. `--json` carries the whole signed shape.
 
 Approval merges the draft into `catalog.json` as a new version and
 the watch re-signs and republishes — the same file, the same key,

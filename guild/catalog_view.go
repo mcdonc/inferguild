@@ -22,9 +22,13 @@ import (
 	"github.com/mcdonc/inferguild/internal/usage"
 )
 
-// catalogOut is the catalog view's writer; a var so tests capture
-// the output without a subprocess (statusOut's pattern).
-var catalogOut io.Writer = os.Stdout
+// catalogOut is the catalog view's writer, catalogErr its refusal
+// writer; vars so tests capture both without a subprocess
+// (statusOut's pattern).
+var (
+	catalogOut io.Writer = os.Stdout
+	catalogErr io.Writer = os.Stderr
+)
 
 // runCatalogView answers `guild catalog`: the persisted snapshot as
 // a table, or --json for the whole signed shape. Exit codes follow
@@ -40,23 +44,23 @@ func runCatalogView(args []string) int {
 		return 2
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(os.Stderr, "guild: catalog takes no arguments (got %q)\n",
+		fmt.Fprintf(catalogErr, "guild: catalog takes no arguments (got %q)\n",
 			fs.Arg(0))
 		return 2
 	}
 
 	pc, ok, err := readPersistedCatalog(*state)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: catalog: %v\n", err)
+		fmt.Fprintf(catalogErr, "guild: catalog: %v\n", err)
 		return 1
 	}
 	if !ok {
 		if *state == "" {
-			fmt.Fprintf(os.Stderr,
+			fmt.Fprintf(catalogErr,
 				"guild: catalog: manual dev mode keeps no state dir, so no "+
 					"accepted catalog — pass --state, or link the daemon\n")
 		} else {
-			fmt.Fprintf(os.Stderr,
+			fmt.Fprintf(catalogErr,
 				"guild: catalog: no accepted catalog in %s — not linked yet "+
 					"(the daemon writes catalog.json when the hall's "+
 					"catalog.update lands)\n", *state)
@@ -66,7 +70,7 @@ func runCatalogView(args []string) int {
 
 	v := catalogview.New(pc.CatalogVersion, pc.Catalog, pc.Signature)
 	if err := catalogview.Render(catalogOut, v, *asJSON); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: catalog: %v\n", err)
+		fmt.Fprintf(catalogErr, "guild: catalog: %v\n", err)
 		return 1
 	}
 	if !*asJSON && len(pc.Catalog.Models) == 0 {

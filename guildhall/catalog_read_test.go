@@ -6,6 +6,7 @@ package main
 // member-side verb prints, the envelope intact for --json.
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -18,6 +19,37 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/protocol"
 )
+
+// captureListOutput runs run with os.Stdout swapped for a pipe and
+// returns everything the verb printed. The reader drains a
+// goroutine from the start, so output wider than the pipe's 64 KiB
+// buffer cannot wedge the verb mid-write; the writer closes before
+// the read is waited on, and the swap restores even when run
+// fails the test.
+func captureListOutput(t *testing.T, run func() int) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	var buf bytes.Buffer
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&buf, r)
+		close(done)
+	}()
+	code := run()
+	os.Stdout = stdout
+	w.Close()
+	<-done
+	r.Close()
+	if code != 0 {
+		t.Fatalf("exit %d, want 0\noutput so far:\n%s", code, buf.String())
+	}
+	return buf.String()
+}
 
 // catalogReadSurface boots a signing catalog and mounts the read
 // route behind httptest — the shape main() assembles at boot.
@@ -134,28 +166,15 @@ func TestCatalogRouteNoCatalog(t *testing.T) {
 func TestCatalogListCLI(t *testing.T) {
 	_, srv := catalogReadSurface(t)
 
-	var table strings.Builder
-	stdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe: %v", err)
-	}
-	os.Stdout = w
-	code := runCatalogList(listArgs(srv))
-	w.Close()
-	os.Stdout = stdout
-	if code != 0 {
-		t.Fatalf("exit %d, want 0", code)
-	}
-	if _, err := io.Copy(&table, r); err != nil {
-		t.Fatalf("read: %v", err)
-	}
+	table := captureListOutput(t, func() int {
+		return runCatalogList(listArgs(srv))
+	})
 	for _, col := range []string{
 		"mock-8b-q4", "1:2", "t1", "gguf",
 		"glm-4.7-flash", "3:6", "t2", "hash-verified",
 	} {
-		if !strings.Contains(table.String(), col) {
-			t.Fatalf("table lacks %q:\n%s", col, table.String())
+		if !strings.Contains(table, col) {
+			t.Fatalf("table lacks %q:\n%s", col, table)
 		}
 	}
 }
@@ -165,25 +184,16 @@ func TestCatalogListCLI(t *testing.T) {
 func TestCatalogListJSON(t *testing.T) {
 	_, srv := catalogReadSurface(t)
 
-	stdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe: %v", err)
-	}
-	os.Stdout = w
-	code := runCatalogList(listArgs(srv, "--json"))
-	w.Close()
-	os.Stdout = stdout
-	if code != 0 {
-		t.Fatalf("exit %d, want 0", code)
-	}
+	out := captureListOutput(t, func() int {
+		return runCatalogList(listArgs(srv, "--json"))
+	})
 	var v struct {
 		CatalogVersion int              `json:"catalog_version"`
 		Signature      string           `json:"signature"`
 		Catalog        protocol.Catalog `json:"catalog"`
 	}
-	if err := json.NewDecoder(r).Decode(&v); err != nil {
-		t.Fatalf("decode: %v", err)
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		t.Fatalf("decode: %v\n%s", err, out)
 	}
 	if v.CatalogVersion != 2 || v.Signature == "" ||
 		len(v.Catalog.Models) != 2 {
