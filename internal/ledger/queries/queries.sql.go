@@ -133,6 +133,46 @@ func (q *Queries) DecideModelProposal(ctx context.Context, arg DecideModelPropos
 	return i, err
 }
 
+const deleteAbsenceEpisode = `-- name: DeleteAbsenceEpisode :exec
+DELETE FROM absence_episodes WHERE subject = ? AND kind = ?
+`
+
+type DeleteAbsenceEpisodeParams struct {
+	Subject string
+	Kind    string
+}
+
+func (q *Queries) DeleteAbsenceEpisode(ctx context.Context, arg DeleteAbsenceEpisodeParams) error {
+	_, err := q.db.ExecContext(ctx, deleteAbsenceEpisode, arg.Subject, arg.Kind)
+	return err
+}
+
+const deleteAbsenceSeenModel = `-- name: DeleteAbsenceSeenModel :execrows
+DELETE FROM absence_seen WHERE node = ? AND model = ?
+`
+
+type DeleteAbsenceSeenModelParams struct {
+	Node  string
+	Model string
+}
+
+func (q *Queries) DeleteAbsenceSeenModel(ctx context.Context, arg DeleteAbsenceSeenModelParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAbsenceSeenModel, arg.Node, arg.Model)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteAbsenceSeenNode = `-- name: DeleteAbsenceSeenNode :exec
+DELETE FROM absence_seen WHERE node = ?
+`
+
+func (q *Queries) DeleteAbsenceSeenNode(ctx context.Context, node string) error {
+	_, err := q.db.ExecContext(ctx, deleteAbsenceSeenNode, node)
+	return err
+}
+
 const draftInvitation = `-- name: DraftInvitation :one
 INSERT INTO invitations (invitee, email, reason, sponsor, drafted_at)
 VALUES (?, ?, ?, ?, ?)
@@ -219,6 +259,40 @@ type EnsureMemberParams struct {
 func (q *Queries) EnsureMember(ctx context.Context, arg EnsureMemberParams) error {
 	_, err := q.db.ExecContext(ctx, ensureMember, arg.Name, arg.Created)
 	return err
+}
+
+const getAbsenceEpisode = `-- name: GetAbsenceEpisode :one
+SELECT subject, kind, detail, opened_at, mailed_at
+FROM absence_episodes WHERE subject = ? AND kind = ?
+`
+
+type GetAbsenceEpisodeParams struct {
+	Subject string
+	Kind    string
+}
+
+func (q *Queries) GetAbsenceEpisode(ctx context.Context, arg GetAbsenceEpisodeParams) (AbsenceEpisode, error) {
+	row := q.db.QueryRowContext(ctx, getAbsenceEpisode, arg.Subject, arg.Kind)
+	var i AbsenceEpisode
+	err := row.Scan(
+		&i.Subject,
+		&i.Kind,
+		&i.Detail,
+		&i.OpenedAt,
+		&i.MailedAt,
+	)
+	return i, err
+}
+
+const getAbsenceOwnerDay = `-- name: GetAbsenceOwnerDay :one
+SELECT day FROM absence_owner_mail WHERE member = ?
+`
+
+func (q *Queries) GetAbsenceOwnerDay(ctx context.Context, member string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getAbsenceOwnerDay, member)
+	var day string
+	err := row.Scan(&day)
+	return day, err
 }
 
 const getFloor = `-- name: GetFloor :one
@@ -495,6 +569,68 @@ func (q *Queries) InsertMetered(ctx context.Context, arg InsertMeteredParams) er
 		arg.Token,
 	)
 	return err
+}
+
+const listAbsenceEpisodes = `-- name: ListAbsenceEpisodes :many
+SELECT subject, kind, detail, opened_at, mailed_at FROM absence_episodes
+ORDER BY kind, subject
+`
+
+func (q *Queries) ListAbsenceEpisodes(ctx context.Context) ([]AbsenceEpisode, error) {
+	rows, err := q.db.QueryContext(ctx, listAbsenceEpisodes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AbsenceEpisode
+	for rows.Next() {
+		var i AbsenceEpisode
+		if err := rows.Scan(
+			&i.Subject,
+			&i.Kind,
+			&i.Detail,
+			&i.OpenedAt,
+			&i.MailedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAbsenceSeen = `-- name: ListAbsenceSeen :many
+SELECT node, model, last_seen FROM absence_seen
+ORDER BY node, model
+`
+
+func (q *Queries) ListAbsenceSeen(ctx context.Context) ([]AbsenceSeen, error) {
+	rows, err := q.db.QueryContext(ctx, listAbsenceSeen)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AbsenceSeen
+	for rows.Next() {
+		var i AbsenceSeen
+		if err := rows.Scan(&i.Node, &i.Model, &i.LastSeen); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listInvitations = `-- name: ListInvitations :many
@@ -1064,6 +1200,21 @@ func (q *Queries) SelfExecuteInvitation(ctx context.Context, arg SelfExecuteInvi
 	return i, err
 }
 
+const setAbsenceOwnerDay = `-- name: SetAbsenceOwnerDay :exec
+INSERT INTO absence_owner_mail (member, day) VALUES (?, ?)
+ON CONFLICT (member) DO UPDATE SET day = excluded.day
+`
+
+type SetAbsenceOwnerDayParams struct {
+	Member string
+	Day    string
+}
+
+func (q *Queries) SetAbsenceOwnerDay(ctx context.Context, arg SetAbsenceOwnerDayParams) error {
+	_, err := q.db.ExecContext(ctx, setAbsenceOwnerDay, arg.Member, arg.Day)
+	return err
+}
+
 const setFloor = `-- name: SetFloor :exec
 INSERT INTO floors (member, groats) VALUES (?, ?)
 ON CONFLICT (member) DO UPDATE SET groats = excluded.groats
@@ -1076,5 +1227,49 @@ type SetFloorParams struct {
 
 func (q *Queries) SetFloor(ctx context.Context, arg SetFloorParams) error {
 	_, err := q.db.ExecContext(ctx, setFloor, arg.Member, arg.Groats)
+	return err
+}
+
+const upsertAbsenceEpisode = `-- name: UpsertAbsenceEpisode :exec
+INSERT INTO absence_episodes (subject, kind, detail, opened_at, mailed_at)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (subject, kind) DO UPDATE
+SET detail = excluded.detail,
+    opened_at = excluded.opened_at,
+    mailed_at = excluded.mailed_at
+`
+
+type UpsertAbsenceEpisodeParams struct {
+	Subject  string
+	Kind     string
+	Detail   string
+	OpenedAt string
+	MailedAt string
+}
+
+func (q *Queries) UpsertAbsenceEpisode(ctx context.Context, arg UpsertAbsenceEpisodeParams) error {
+	_, err := q.db.ExecContext(ctx, upsertAbsenceEpisode,
+		arg.Subject,
+		arg.Kind,
+		arg.Detail,
+		arg.OpenedAt,
+		arg.MailedAt,
+	)
+	return err
+}
+
+const upsertAbsenceSeen = `-- name: UpsertAbsenceSeen :exec
+INSERT INTO absence_seen (node, model, last_seen) VALUES (?, ?, ?)
+ON CONFLICT (node, model) DO UPDATE SET last_seen = excluded.last_seen
+`
+
+type UpsertAbsenceSeenParams struct {
+	Node     string
+	Model    string
+	LastSeen string
+}
+
+func (q *Queries) UpsertAbsenceSeen(ctx context.Context, arg UpsertAbsenceSeenParams) error {
+	_, err := q.db.ExecContext(ctx, upsertAbsenceSeen, arg.Node, arg.Model, arg.LastSeen)
 	return err
 }

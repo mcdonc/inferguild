@@ -299,6 +299,10 @@ func main() {
 	// The founder-notice flags (#121): the inbox that turns the
 	// doorbell on, and its From override.
 	ntfy := addNotifyFlags()
+	// The absence doorbell's flags (#122): the two quiet holds and
+	// the tick. They ride the notify transport — no inbox, no
+	// doorbell.
+	absc := addAbsenceFlags()
 	usage.SetCommandLine("guildhall [--flags]")
 	flag.Parse()
 
@@ -324,6 +328,10 @@ func main() {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
+	if err := absc.validate(); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		os.Exit(2)
+	}
 	os.Exit(runServer(serverCfg{
 		addr: *addr, tokensPath: *tokensPath, ledgerPath: *ledgerPath,
 		catalogPath: *catalogPath, catalogKeyPath: *catalogKeyPath,
@@ -341,6 +349,7 @@ func main() {
 		challengeRotate: *challengeRotate,
 		inv:             *inv,
 		notify:          *ntfy,
+		absence:         *absc,
 	}))
 }
 
@@ -373,6 +382,7 @@ type serverCfg struct {
 	challengeRotate   time.Duration
 	inv               inviteCfg
 	notify            notifyCfg
+	absence           absenceCfg
 }
 
 // runServer boots and serves: the tokens store, the catalog, the
@@ -443,6 +453,15 @@ func runServer(cfg serverCfg) int {
 	wireProposalIntake(&hubCfg, pq, store, led, log, fm)
 	h := hub.New(hubCfg)
 	sched.Attach(h)
+
+	// The absence doorbell (#122): the sweep that rings the owner
+	// and the founder when quiet spells cross their holds. Nil (no
+	// inbox configured) mounts nothing — the doorbell sends nothing
+	// without the notify transport it rides.
+	abs := absenceSweeperOf(
+		cfg.absence, cfg.notify, cfg.inv.smtpAddr, cfg.guildName,
+		h, store, led, cat, log,
+	)
 
 	// Bind before logging: "listening" must be a fact, not a hope —
 	// a busy port must fail the startup log with its error, not
@@ -555,6 +574,7 @@ func runServer(cfg serverCfg) int {
 	watchCancel := startCatalogWatch(cat, h)
 	challengeCancel := startChallenges(sched)
 	backupCancel, backupDone := startBackupLoop(led, cfg, log)
+	absenceCancel, absenceDone := startAbsenceSweep(abs)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -575,7 +595,9 @@ func runServer(cfg serverCfg) int {
 		watchCancel,
 		challengeCancel,
 		backupCancel,
+		absenceCancel,
 		backupDone,
+		absenceDone,
 		srv,
 		h,
 		led,
@@ -868,7 +890,7 @@ func serveHTTP(
 		fmt.Fprintf(
 			os.Stderr,
 			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
-				"/v1/models (%s) (tokens: %s, auth: %s)%s%s%s%s%s%s\n",
+				"/v1/models (%s) (tokens: %s, auth: %s)%s%s%s%s%s%s%s\n",
 			version,
 			ln.Addr(),
 			ws,
@@ -882,6 +904,7 @@ func serveHTTP(
 				cfg.ledgerPath != ""),
 			proposalNote(proposals),
 			notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals),
+			absenceNote(cfg.absence, cfg.notify),
 		)
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)
@@ -941,51 +964,4 @@ func catalogOf(cat *catalog.Service) hub.Catalog {
 		return nil
 	}
 	return cat
-}
-
-// shutdown brings the server down in order: the catalog watch and
-// the challenge scheduler stop first (nothing left to publish or
-// dispatch), the backup loop is cancelled and joined next (an
-// in-flight snapshot finishes, or the join gives up after 5s — past
-// that cap, the ledger's close itself waits out a still-running
-// VACUUM, which is what actually keeps the ledger from closing under
-// a live snapshot), the HTTP server stops taking requests, the
-// nodes are disconnected (their in-flight jobs fail client-side,
-// §1.4), and the ledger store closes cleanly.
-// Every exit path after the store opens funnels through here —
-// os.Exit skips defers, so the error path calls this before
-// exiting, not a deferred close. Boot failures before this point
-// have nothing to shut down: openLedger closes its own store.
-func shutdown(
-	watchCancel, challengeCancel, backupCancel func(),
-	backupDone <-chan struct{},
-	srv *http.Server,
-	h *hub.Hub,
-	led *ledger.Store,
-) {
-	watchCancel()
-	challengeCancel()
-	backupCancel()
-	if backupDone != nil {
-		select {
-		case <-backupDone:
-		case <-time.After(5 * time.Second):
-			fmt.Fprintf(
-				os.Stderr,
-				"guildhall: shutdown: the backup loop did not stop in 5s; continuing\n",
-			)
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: shutdown: %v\n", err)
-	}
-	h.Close()
-	if led != nil {
-		if err := led.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "guildhall: ledger close: %v\n", err)
-		}
-	}
-	fmt.Fprintln(os.Stderr, "guildhall: shut down")
 }

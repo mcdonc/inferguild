@@ -363,6 +363,14 @@ reason and the three doors. Neither is a protocol message: no
 frame on this wire announces either, and a hall with the flags
 unset sends nothing.
 
+The third is the absence doorbell (#122). The hall sweeps its
+registry on a timer and mails the owner of a node whose quiet
+spell crossed its hold, and the founder when a cataloged model
+has no serving node. A paused node keeps advertising, so pause is
+presence and never mails. Neither mail is a protocol message: the
+sweep is a hall-local side-effect of the capacity state the hub
+already observes, and a hall with the flags unset sweeps nothing.
+
 ## 5. Jobs
 
 ### job.start — guildhall → daemon

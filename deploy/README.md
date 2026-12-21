@@ -286,6 +286,51 @@ The record is also pull. `guild status` reads the ledger's
 events, where the approve and the denial with its reason both
 land.
 
+## The absence doorbell: quiet nodes email their owner (#122)
+
+The hall sweeps its registry on a timer and mails when a quiet
+spell crosses its hold. Three states, three postures. Probe pause
+never notifies: a paused node keeps advertising its models, so the
+sweep reads it as presence. A node gone quiet mails its owner:
+either its session is gone, or a cataloged slot vanished while the
+node stayed up. A cataloged model with no serving node mails the
+founder: the catalog promises the model, and no connected node
+advertises it.
+
+The holds are flags on the guildhall:
+
+    --absence-owner-after 168h   # default: 7 days; 0s disables owner mail
+    --absence-model-after 72h    # default: 3 days; 0s disables founder mail
+    --absence-sweep 15m          # the check's cadence
+
+The owner mail carries one line per quiet node or vanished slot,
+and at most one mail reaches a member per UTC day, whatever fires.
+The founder mail carries the model, the day it went unanswerable,
+and the last serving node. It rings once per quiet spell, and no
+cap applies to it.
+
+A spell rings once. The episode opens when the condition crosses
+its hold and closes when the subject reappears: the node
+reconnects, the slot returns to the advertisement, or a serving
+node comes back. Recurrence needs another full hold of a fresh
+spell. The episode and its mail live in the ledger's absence
+tables, so a restart loses nothing: an episode the daily cap held
+overnight still sends the next day.
+
+The mail is a doorbell, not a workflow. The registry and the
+absence tables are the truth. A dead relay costs one warning per
+failed send, and the sweep retries on its next tick. The owner
+mail rides the same three flags as the founder's notices
+(--notify-email, --smtp-addr, --smtp-from); a hall with no inbox
+configured sweeps nothing.
+
+Two silences are normal. A node the hall cannot name an owner for
+— revoked, or linked before bindings existed — never rings an
+owner; its rows only feed the founder's clock. And a hall
+upgraded with already-quiet nodes hears nothing until each node
+returns once and goes quiet again: the clock starts at the first
+observation, and the first mail says the true day.
+
 ## Serving tokens (#133)
 
 The OpenAI surface authenticates serving tokens, one per app. Start

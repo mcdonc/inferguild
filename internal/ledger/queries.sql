@@ -157,3 +157,43 @@ SELECT id, member, node, model, container, quant, context, engine,
     files, status, reason, proposed_at, decided_at
 FROM model_proposals WHERE member = ?
 ORDER BY proposed_at DESC, id DESC;
+
+-- name: UpsertAbsenceSeen :exec
+INSERT INTO absence_seen (node, model, last_seen) VALUES (?, ?, ?)
+ON CONFLICT (node, model) DO UPDATE SET last_seen = excluded.last_seen;
+
+-- name: ListAbsenceSeen :many
+SELECT node, model, last_seen FROM absence_seen
+ORDER BY node, model;
+
+-- name: DeleteAbsenceSeenNode :exec
+DELETE FROM absence_seen WHERE node = ?;
+
+-- name: DeleteAbsenceSeenModel :execrows
+DELETE FROM absence_seen WHERE node = ? AND model = ?;
+
+-- name: UpsertAbsenceEpisode :exec
+INSERT INTO absence_episodes (subject, kind, detail, opened_at, mailed_at)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (subject, kind) DO UPDATE
+SET detail = excluded.detail,
+    opened_at = excluded.opened_at,
+    mailed_at = excluded.mailed_at;
+
+-- name: GetAbsenceEpisode :one
+SELECT subject, kind, detail, opened_at, mailed_at
+FROM absence_episodes WHERE subject = ? AND kind = ?;
+
+-- name: ListAbsenceEpisodes :many
+SELECT subject, kind, detail, opened_at, mailed_at FROM absence_episodes
+ORDER BY kind, subject;
+
+-- name: DeleteAbsenceEpisode :exec
+DELETE FROM absence_episodes WHERE subject = ? AND kind = ?;
+
+-- name: GetAbsenceOwnerDay :one
+SELECT day FROM absence_owner_mail WHERE member = ?;
+
+-- name: SetAbsenceOwnerDay :exec
+INSERT INTO absence_owner_mail (member, day) VALUES (?, ?)
+ON CONFLICT (member) DO UPDATE SET day = excluded.day;

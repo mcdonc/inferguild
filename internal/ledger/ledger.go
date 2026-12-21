@@ -223,6 +223,17 @@ var schemaV6SQL string
 //go:embed schema_v7.sql
 var schemaV7SQL string
 
+// schemaV8SQL is migration v8 (#122): the absence doorbell's memory
+// — the sweep's observed last-seens, the open episodes, and the
+// owner-mail daily cap, persisted so a restart loses nothing.
+// Operational state, not records: the sweep rewrites and deletes
+// these rows as the truth they name moves. Frozen at release like
+// every migration text; schema.sql is the current shape this
+// composes into.
+//
+//go:embed schema_v8.sql
+var schemaV8SQL string
+
 // journalJobIndex is migration v2 (#34): one entry per job, when
 // the entry carries one — a double-post on a terminal path refuses
 // instead of double-billing. IF NOT EXISTS keeps a concurrent
@@ -251,7 +262,7 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 // column) — a boot failure to fix, never corruption.
 var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
-	schemaV5SQL, schemaV6SQL, schemaV7SQL,
+	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL,
 }
 
 func migrate(db *sql.DB) error {

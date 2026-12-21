@@ -303,6 +303,11 @@ you're idle. One limit: the automatic step-aside listens through the
 engine's own slot reporting, and some engines (vLLM) don't offer it.
 On those machines the manual `guild pause` is the off switch.
 
+One more thing the silence means. Serve nothing for a week and the
+club nudges you once, by mail. Pausing is normal and never mails;
+silence is the only thing the club checks. One mail per quiet
+spell, and one per day at most.
+
 ## 6. Checking in
 
 One command shows it all: `guild status` for the machine you stand

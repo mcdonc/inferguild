@@ -8,6 +8,25 @@ import (
 	"database/sql"
 )
 
+type AbsenceEpisode struct {
+	Subject  string
+	Kind     string
+	Detail   string
+	OpenedAt string
+	MailedAt string
+}
+
+type AbsenceOwnerMail struct {
+	Member string
+	Day    string
+}
+
+type AbsenceSeen struct {
+	Node     string
+	Model    string
+	LastSeen string
+}
+
 type Floor struct {
 	Member string
 	Groats int64
