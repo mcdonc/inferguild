@@ -227,7 +227,7 @@ assert svc.serviceConfig.ProtectHome or false == true;
 assert svc.serviceConfig.CapabilityBoundingSet == [ "" ];
 assert !(svc.serviceConfig ? ReadWritePaths);
 assert svc.serviceConfig.StateDirectory == "inferguild";
-assert svc.serviceConfig.StateDirectoryMode == "0750";
+assert svc.serviceConfig.StateDirectoryMode == "0755";
 assert !(svc.serviceConfig.PrivateDevices or false);
 assert svc.serviceConfig.Restart == "always";
 assert svc.serviceConfig.RestartSec == 5;
@@ -286,7 +286,7 @@ assert lib.length (badStateAssertions "/var/lib/a/b") == 0;
 # the ExecStart line, its first argument on the next line.
 assert !lib.hasInfix "ExecStartPre" unitText;
 assert lib.hasInfix "StateDirectory=inferguild" unitText;
-assert lib.hasInfix "StateDirectoryMode=0750" unitText;
+assert lib.hasInfix "StateDirectoryMode=0755" unitText;
 assert !lib.hasInfix "ReadWritePaths" unitText;
 assert lib.hasInfix "User=guild" unitText;
 assert lib.hasInfix "Group=guild" unitText;

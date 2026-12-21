@@ -880,55 +880,6 @@ type usageError struct{ err error }
 
 func (e *usageError) Error() string { return e.err.Error() }
 
-// resolveIdentity picks the credential mode, exactly one: the manual
-// pair (--node/--tokens, the phase-0 paste) or the state-dir identity
-// (--state, PROTOCOL.md §2's device flow). For the manual pair it
-// returns the token and nil Credentials — main hands the pair to
-// dial.Config directly, so dial.New builds the exempt Static and the
-// auth_failed-clearing branch never sees it (review finding #1). For
-// linking mode it returns the stored identity, whose Current()==false
-// starts the flow. linking reports whether the identity can run the
-// flow (the state-dir kind — the manual pair has nothing to link
-// with).
-func resolveIdentity(
-	nodeID, tokensPath, stateDir string,
-) (token string, stored dial.Credentials, linking bool, err error) {
-	manual := nodeID != "" || tokensPath != ""
-	switch {
-	case manual && stateDir != "":
-		return "", nil, false, &usageError{fmt.Errorf(
-			"--node/--tokens (manual) and --state (linking) are separate " +
-				"modes; pick one",
-		)}
-	case manual:
-		if nodeID == "" || tokensPath == "" {
-			return "", nil, false, &usageError{fmt.Errorf(
-				"--node and --tokens go together (phase-0 manual minting, PROTOCOL.md §2)",
-			)}
-		}
-		token, err := loadToken(tokensPath, nodeID)
-		if err != nil {
-			return "", nil, false, err
-		}
-		return token, nil, false, nil
-	case stateDir != "":
-		// 0755: catalog.json is public (0644, #184); secrets stay 0600.
-		if err := os.MkdirAll(stateDir, 0o755); err != nil {
-			return "", nil, false, fmt.Errorf("state dir: %w", err)
-		}
-		ident, err := creds.Open(filepath.Join(stateDir, "node.json"))
-		if err != nil {
-			return "", nil, false, err
-		}
-		return "", ident, true, nil
-	default:
-		return "", nil, false, &usageError{fmt.Errorf(
-			"requires --node and --tokens (manual, phase-0) or --state (linking, " +
-				"PROTOCOL.md §2)",
-		)}
-	}
-}
-
 // loadToken reads this node's token from the phase-0 tokens file
 // through identity's loader, so one fixture serves both sides of
 // the dial: flat node_id → token values and the entry-object

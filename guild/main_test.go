@@ -704,3 +704,25 @@ func TestResolveIdentityStateDirTraversable(t *testing.T) {
 			"want (n_184, tok_184, true)", nodeID, token, ok)
 	}
 }
+
+// TestResolveIdentityStateDirRemode pins the upgrade path (#184
+// review): a dir an old binary created at 0700 is re-moded on the
+// next daemon start — MkdirAll skips an existing dir, so the Chmod
+// is what carries the mode contract.
+func TestResolveIdentityStateDirRemode(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatalf("seed a 0700 state dir: %v", err)
+	}
+	if _, _, _, err := resolveIdentity("", "", dir); err != nil {
+		t.Fatalf("resolveIdentity over an old 0700 dir: %v", err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat state dir: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o755 {
+		t.Fatalf("state dir perm after resolve: got %o, want 755 — "+
+			"an old binary's 0700 must not outlive the upgrade (#184)", perm)
+	}
+}
