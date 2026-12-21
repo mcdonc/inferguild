@@ -42,7 +42,8 @@ buildGoModule {
   vendorHash = "sha256-MhdxAZMGnWQ+bumoRU37HdDdgMoVVw1nTLnn54TitNk=";
 
   # The stamping rev, for consumers that want it declaratively
-  # (#177).
+  # (#177). The literal "unstable" for the module default build,
+  # which passes no version.
   passthru.rev = version;
 
   meta = {
