@@ -10,6 +10,7 @@ package identity
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/mcdonc/inferguild/internal/lockfile"
 	"os"
 	"sort"
 	"sync"
@@ -231,14 +232,27 @@ func (s *File) Mint(nodeID, token string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
-	if err != nil {
-		return err
+	// The file's exclusive lock fences the CLI's member-disable
+	// sweep (#186) — the second writer this file has had since the
+	// approve surface went through HTTP. Without the fence, a
+	// concurrent mint and sweep could load-modify-save over each
+	// other and lose one side's write.
+	var mintErr error
+	lockErr := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		e := m[nodeID] // preserve an existing member binding across re-mint
+		e.Token = token
+		m[nodeID] = e
+		mintErr = save(s.path, m)
+		return mintErr
+	})
+	if lockErr != nil {
+		return lockErr
 	}
-	e := m[nodeID] // preserve an existing member binding across re-mint
-	e.Token = token
-	m[nodeID] = e
-	return save(s.path, m)
+	return mintErr
 }
 
 // Bind implements Store. Unknown node is an error — see Map.Bind's
@@ -249,59 +263,81 @@ func (s *File) Bind(nodeID, member string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
-	if err != nil {
-		return err
+	var bindErr error
+	lockErr := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		if _, ok := m[nodeID]; !ok {
+			return fmt.Errorf("identity: no node %q to bind", nodeID)
+		}
+		e := m[nodeID]
+		e.Member = member
+		m[nodeID] = e
+		bindErr = save(s.path, m)
+		return bindErr
+	})
+	if lockErr != nil {
+		return lockErr
 	}
-	if _, ok := m[nodeID]; !ok {
-		return fmt.Errorf("identity: no node %q to bind", nodeID)
-	}
-	e := m[nodeID]
-	e.Member = member
-	m[nodeID] = e
-	return save(s.path, m)
+	return bindErr
 }
 
 // Revoke implements Store.
 func (s *File) Revoke(nodeID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
-	if err != nil {
-		return err
+	var revErr error
+	lockErr := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		if _, ok := m[nodeID]; !ok {
+			return fmt.Errorf("identity: no node %q to revoke", nodeID)
+		}
+		delete(m, nodeID)
+		revErr = save(s.path, m)
+		return revErr
+	})
+	if lockErr != nil {
+		return lockErr
 	}
-	if _, ok := m[nodeID]; !ok {
-		return fmt.Errorf("identity: no node %q to revoke", nodeID)
-	}
-	delete(m, nodeID)
-	return save(s.path, m)
+	return revErr
 }
 
-// RevokeMember implements Store. The mutex serializes this
-// process's read-modify-write cycles, the same rule File.Mint and
-// File.Revoke hold; a flat-shape entry has no member to match and
-// stays.
+// RevokeMember implements Store. The file's exclusive lock fences
+// the second writer (#186): the CLI's disable sweep against the
+// hall's link-granted mints. A flat-shape entry has no member to
+// match and stays.
 func (s *File) RevokeMember(member string) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf("identity: revoke needs a member, not an empty string")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := load(s.path)
+	n := 0
+	err := lockfile.Exclusive(s.path, func() error {
+		m, err := load(s.path)
+		if err != nil {
+			return err
+		}
+		for id, e := range m {
+			if e.Member == member {
+				delete(m, id)
+				n++
+			}
+		}
+		if n > 0 {
+			return save(s.path, m)
+		}
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
-	n := 0
-	for id, e := range m {
-		if e.Member == member {
-			delete(m, id)
-			n++
-		}
-	}
-	if n > 0 {
-		return n, save(s.path, m)
-	}
-	return 0, nil
+	return n, nil
 }
 
 // List implements Store. A file that stopped parsing lists nobody:

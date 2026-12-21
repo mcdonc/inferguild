@@ -3,6 +3,7 @@ package identity_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mcdonc/inferguild/internal/identity"
@@ -291,12 +292,17 @@ func TestFileMintAtomicNoTempLeftBehind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "tokens.json" {
-		names := make([]string, len(entries))
-		for i, e := range entries {
-			names[i] = e.Name()
+	// The lock file stays — the write fence's residue, the same
+	// shape memberkey and servingtoken leave — but no temp file does.
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".lock") {
+			continue
 		}
-		t.Fatalf("directory after mints = %v; want [tokens.json]", names)
+		names = append(names, e.Name())
+	}
+	if len(names) != 1 || names[0] != "tokens.json" {
+		t.Fatalf("after mints (locks excluded) = %v; want [tokens.json]", names)
 	}
 }
 
