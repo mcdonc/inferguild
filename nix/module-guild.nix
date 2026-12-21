@@ -467,11 +467,11 @@ in
     # `guild resume`, and `guild status`. The state dir is 0755:
     # catalog.json and engine.json are 0644 public data, and
     # `guild catalog` reads the catalog as any local user (#184).
-    # The dir's openness grants traversal and nothing else; the
-    # secrets are 0600 at the file level, and the daemon chmods the
-    # control socket to 0600 too, so only root (through sudo) and
-    # the service user connect. In manual mode (`nodeId` +
-    # `tokenFile`) status resolves the identity from --node/--tokens,
+    # The dir's openness grants traversal and listing; the reads it
+    # opens are the 0644 residents above. The secrets are 0600 at
+    # the file level, and the daemon chmods the control socket to
+    # 0600 too, so only root (through sudo) and the service user
+    # connect. In manual mode (`nodeId` + `tokenFile`) status resolves the identity from --node/--tokens,
     # not the state dir — the device flow's node.json is not there.
     environment.systemPackages = [ cfg.package ];
   };
