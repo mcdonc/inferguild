@@ -208,7 +208,9 @@ func runMemberDisable(args []string) int {
 	// Each store sweeps independently and its count stands alone; a
 	// member with no apps sweeps zero tokens, and that is an honest
 	// number, not a failure. A store the founder cannot open is a
-	// hard stop — a wrong path must not half-succeed as a full one.
+	// hard stop — a wrong path must not half-succeed as a full one —
+	// and the failure names what already moved, because the earlier
+	// stores did.
 	steps := []struct {
 		label string
 		run   func() (int, error)
@@ -224,7 +226,10 @@ func runMemberDisable(args []string) int {
 	for i, st := range steps {
 		n, err := st.run()
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "guildhall: member disable: %s: %v\n", st.label, err)
+			fmt.Fprintf(os.Stderr,
+				"guildhall: member disable: %s: %v (already swept: "+
+					"%d key(s), %d serving token(s), %d linked node(s))\n",
+				st.label, err, counts[0], counts[1], counts[2])
 			return 1
 		}
 		counts[i] = n
@@ -233,8 +238,9 @@ func runMemberDisable(args []string) int {
 
 	if total == 0 {
 		fmt.Fprintf(os.Stderr,
-			"guildhall: member disable: no keys, tokens, or linked nodes for %s — "+
-				"check the name\n",
+			"guildhall: member disable: no keys, tokens, or linked nodes "+
+				"for %s — the name is unknown here, or the member is "+
+				"already disabled\n",
 			name)
 		return 1
 	}
@@ -243,11 +249,42 @@ func runMemberDisable(args []string) int {
 		"guildhall: disabled %s — %d key(s), %d serving token(s), "+
 			"%d linked node(s)\n",
 		name, counts[0], counts[1], counts[2])
+	// The founder should know about memberless entries: a phase-0
+	// flat node names no member, so no sweep can reach it, and no
+	// CLI verb revokes by node id — only a hand edit does.
+	flat := flatNodes(*tokens)
+	if flat > 0 {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: note — %d node credential(s) in %s carry no member "+
+				"binding (the phase-0 shape); a disable cannot name them. "+
+				"Remove them by hand if they should go.\n",
+			flat, *tokens)
+	}
 	fmt.Println("disabled — the credentials stop answering at the next request; " +
 		"the ledger stands. The member's daemon lands in link.pending on its " +
-		"next connect: deny the request to keep the machine out, and readmission " +
-		"to the guild itself needs a new invitation.")
+		"next connect; a request left unapproved dies on its own, and " +
+		"readmission to the guild itself needs a new invitation.")
 	return 0
+}
+
+// flatNodes counts the tokens file's memberless entries: the
+// phase-0 shape a sweep cannot attribute.
+func flatNodes(path string) int {
+	store, err := identity.OpenFile(path)
+	if err != nil {
+		return 0
+	}
+	bindings, err := store.List()
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, b := range bindings {
+		if b.Member == "" {
+			n++
+		}
+	}
+	return n
 }
 
 // sweepKeys opens the keys file and sweeps one member's keys: the

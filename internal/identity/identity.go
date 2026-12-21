@@ -10,12 +10,12 @@ package identity
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/mcdonc/inferguild/internal/lockfile"
 	"os"
 	"sort"
 	"sync"
 
 	"github.com/mcdonc/inferguild/internal/atomicfile"
+	"github.com/mcdonc/inferguild/internal/lockfile"
 )
 
 // Store is the guildhall's node identity persistence. All methods
@@ -185,11 +185,12 @@ func (s *Map) List() ([]Binding, error) {
 // Every operation re-reads the file: an operator's hand edit —
 // revocation by deleting a line — takes effect at the next hello
 // without a restart. The mutex serializes this process's
-// read-modify-write cycles; it does not fence a second process on
-// the same file — one guildhall per tokens file is a caller
-// obligation, not an enforced invariant (the approve surface going
-// through the running server over HTTP is the design's way of
-// keeping it single-writer).
+// read-modify-write cycles, and every write also takes the file's
+// lockfile exclusive lock (#186): the tokens file has two writers
+// now — the hall (link.granted mints, over HTTP) and the founder's
+// `guildhall member disable` (a local file operation) — and the
+// fence keeps a concurrent mint and sweep from loading, modifying,
+// and saving over each other.
 type File struct {
 	path string
 	mu   sync.Mutex

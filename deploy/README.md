@@ -290,11 +290,11 @@ land.
 
 The OpenAI surface authenticates serving tokens, one per app. Start
 the guildhall with `--api-tokens /var/lib/inferguild/api-tokens.json`;
-the file must exist and parse at boot, like the keys file. Mint one
-token per app a member connects:
+the file must exist and parse at boot, like the keys file. The
+member mints one token per app, with their member key:
 
 ```
-guildhall token issue --member alice --label "laptop-openai"
+guild token issue --label "laptop-openai"
 ```
 
 The token prints once. The file holds its hash, never the token, at
@@ -303,16 +303,14 @@ ledger's metering row and the guildhall's dispatched-request log
 carry it, so a leak is attributable to the app that held the
 credential.
 
-Revoke one app without touching the rest:
-
-```
-guildhall token revoke st_…
-```
+Revoke one app without touching the rest, by name — the founder
+holds no plaintext to revoke by:
 
 The revocation takes effect at the app's next request. The member
 key, the account, and the member's other tokens are untouched. A
-leaked token costs one revoke, one re-issue, and one app
-reconfigured.
+leaked token costs one revoke, one re-issue by the member, and one
+app reconfigured. To cut a member off entirely — key, tokens, and
+linked node — see `guildhall member disable`.
 
 The member key never authenticates `/v1`. It drives the member API:
 links, address, serving tokens, the tab (#157; #158 retracted the

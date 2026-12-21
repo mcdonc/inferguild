@@ -91,8 +91,8 @@ func validateBootFlags(
 	if auth && apiTokensPath == "" {
 		return fmt.Errorf(
 			"--auth is on but --api-tokens names no store — the OpenAI surface " +
-				"authenticates serving tokens (#133); mint one ('guildhall token " +
-				"issue --member <name> --label <app>') or pass --auth=false for the " +
+				"authenticates serving tokens (#133); the member mints one " +
+				"('guild token issue --label <app>') or pass --auth=false for the " +
 				"dev loop",
 		)
 	}
@@ -397,7 +397,12 @@ func runTokenRevoke(args []string) int {
 	fmt.Fprintf(os.Stderr,
 		"guildhall: revoked %d serving token(s) for %s (%s) from %s\n",
 		n, member, label, path)
-	fmt.Println("revoked — the token stops answering at the next request; the " +
-		"member key and the account stand")
+	if n == 1 {
+		fmt.Println("revoked — the token stops answering at the next request; the " +
+			"member key and the account stand")
+	} else {
+		fmt.Println("revoked — the tokens stop answering at the next request; the " +
+			"member key and the account stand")
+	}
 	return 0
 }

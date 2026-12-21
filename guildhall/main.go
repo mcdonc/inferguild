@@ -48,8 +48,9 @@
 // (GET /link/{code}, #116) is #158's retraction. The
 // daemon's verify-before-load is a later subissue. #133 moves the
 // OpenAI surface off the member key: apps authenticate with labeled,
-// individually revocable serving tokens (the "guildhall token" CLI,
-// an --api-tokens file beside the keys file), and the key keeps the
+// individually revocable serving tokens — members mint them through
+// the member API, and the founder revokes by name (`guildhall token
+// revoke`, #186) — and the key keeps the
 // member acts — links, address, tokens, the tab — through the
 // member API (#157). #158 retires the member browser surfaces: the
 // confirm page, its capability approve route, and the account page

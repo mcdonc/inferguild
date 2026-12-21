@@ -148,12 +148,10 @@ func (s *Map) RevokeMember(member string) (int, error) {
 //
 // Every operation re-reads the file: the CLI mints and revokes
 // out-of-band, and the running guildhall sees each change at the
-// next request — one writer per file is a caller obligation, but
-// two writers since #157 — the CLI and the hall's redemption
-// route — so the writes take internal/lockfile's exclusive lock and
-// a concurrent mint is never lost (the old single-writer
-// assumption was #157's to retire)
-// mint.
+// next request. The file has had two writers since #157 — the CLI
+// and the hall's redemption route — so every write takes
+// internal/lockfile's exclusive lock and a concurrent mint is
+// never lost.
 type File struct {
 	path string
 	mu   sync.Mutex
@@ -295,7 +293,10 @@ func (s *File) RevokeMember(member string) (int, error) {
 		}
 		return nil
 	})
-	return n, err
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // Bearer extracts one presented key from the request's
