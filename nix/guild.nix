@@ -14,8 +14,12 @@
 }:
 
 buildGoModule {
-  pname = "guild";
-  inherit version;
+  # A stable store name (#177): the rev belongs in the binary's
+  # --version stamp (ldflags below) and passthru.rev, not the
+  # derivation name. `guild-<rev>` made every closure diff read as
+  # a rename, and a dirty tree produced `-dirty` names that
+  # recurred across unrelated rebuilds.
+  name = "guild";
 
   # The flake source itself: this file is imported from the flake, so
   # ../. is the repo root in its store copy (only tracked files).
@@ -36,6 +40,10 @@ buildGoModule {
   # One Go module covers both binaries (one go.mod at the repo
   # root), so this is guildhall.nix's hash.
   vendorHash = "sha256-MhdxAZMGnWQ+bumoRU37HdDdgMoVVw1nTLnn54TitNk=";
+
+  # The stamping rev, for consumers that want it declaratively
+  # (#177).
+  passthru.rev = version;
 
   meta = {
     description = "inferguild guild — the member command: the member verbs and the serving daemon in one binary";

@@ -52,10 +52,12 @@
         });
 
       packages = forAllSystems (system: {
-        # The guildhall package (#77), stamped with the git rev.
-        # The NixOS module's default build stamps "unstable"
-        # instead — override services.guildhall.package with this
-        # output for the stamped one.
+        # The guildhall package (#77), stamped with the git rev. The
+        # rev goes into the binary (--version) and passthru.rev; the
+        # store name stays `guildhall` (#177). The NixOS module's
+        # default build stamps "unstable" instead — override
+        # services.guildhall.package with this output for the
+        # stamped one.
         guildhall = (pkgsFor system).callPackage ./nix/guildhall.nix {
           version = self.shortRev or self.dirtyShortRev or "unknown";
         };
@@ -73,7 +75,9 @@
         # the checksum index — built from this same source, so a
         # guildhall host points releaseDir at this output's store
         # path and a lock bump moves the daemon and the set
-        # together.
+        # together. The set's store name stays stable across
+        # commits (#177); guild.version and passthru.rev carry the
+        # rev.
         releaseSet = (pkgsFor system).callPackage ./nix/release-set.nix {
           version = self.shortRev or self.dirtyShortRev or "unknown";
         };

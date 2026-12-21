@@ -17,7 +17,9 @@
 , gnutar
 , gzip
 , # The version the built guild reports and guild.version stamps.
-  # The flake's packages output passes the git rev.
+  # The flake's packages output passes the git rev. The rev stamps
+  # the binaries and guild.version (and passthru.rev); it no longer
+  # names the derivations (#177).
   version ? "unstable"
 ,
 }:
@@ -51,8 +53,9 @@ let
   guildFor =
     { goos, goarch }:
     (buildGoModule {
-      pname = "guild-${goos}-${goarch}";
-      inherit version;
+      # A stable store name (#177): the rev rides the ldflags stamp
+      # below, not the derivation name.
+      name = "guild-${goos}-${goarch}";
 
       src = ../.;
       subPackages = [ "guild" ];
@@ -70,7 +73,6 @@ let
       vendorHash = "sha256-MhdxAZMGnWQ+bumoRU37HdDdgMoVVw1nTLnn54TitNk=";
     }).overrideAttrs
       (old: {
-        pname = "guild-${goos}-${goarch}";
         # A cross build's test binaries do not run on the build
         # host (exec format error) — the checks ran on the native
         # guild package and in CI.
@@ -91,13 +93,18 @@ let
         };
       });
 in
-runCommand "inferguild-release-set-${version}"
+runCommand "inferguild-release-set"
 {
   nativeBuildInputs = [
     gnutar
     gzip
   ];
-  passthru.platforms = platforms;
+  passthru = {
+    platforms = platforms;
+    # The stamping rev (#177): guild.version carries it; the set's
+    # store name stays stable.
+    rev = version;
+  };
   meta = {
     description = "inferguild release set — the guild tarballs, version stamp, pinned key, and checksums the guildhall serves";
     platforms = lib.platforms.unix;
