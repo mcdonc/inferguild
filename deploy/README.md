@@ -26,8 +26,9 @@ before dispatch, and publishes the hint on `/v1/models` as
 `x-guild-reasoning-min-tokens`. Without the raise, a modest
 `max_tokens` buys an empty answer at full price — the engine stops
 at length with the whole budget spent thinking. `qwen4-35b-a3b-iq4r-v4-df2`
-thinks too (hint 256: it reasons compactly on ordinary prompts —
-80 tokens measured for a one-line ask, where GLM spends ~700).
+thinks too (hint 1024: measured thinking runs ~80 tokens for a
+one-line ask but 256+ for ordinary prompts, and a budget under the
+thinking floor buys an empty answer at full price).
 The other three are
 straight instruct models: no hint, no raise. The gateway meters
 every token either way, and `reasoning_content` bills like content —

@@ -1,5 +1,5 @@
 {
- "version": 2,
+ "version": 3,
  "models": [
   {
    "id": "qwen3-4b-q4",
@@ -131,7 +131,7 @@
     "out_per_1k": 8
    },
    "tier_min": "t4",
-   "reasoning_min_tokens": 256,
+   "reasoning_min_tokens": 1024,
    "files": [
     {
      "name": "qwen4-35b-a3b-iq4r-v4-df2.rad",
