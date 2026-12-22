@@ -7,13 +7,12 @@
 // The member token's discipline is the acceptance criterion's core:
 // no verb accepts it on the command line — argv is visible to every
 // other process on the machine and lives in shell history. The key
-// comes from $GUILD_TOKEN, from the config file's tokenfile (#226,
-// a path to a file holding the token), from stdin when stdin is
-// piped (the agent recipe's path), or from a masked prompt on the
-// terminal (the member typing it per act). It is never logged,
-// never written to a store, never echoed into an error message: the
-// only place a key or a freshly minted secret travels is stdout,
-// once — the reply
+// comes from $GUILD_TOKEN, from the config file's tokenfile (#226, a
+// path to a file holding the key), from stdin when stdin is piped
+// (the agent recipe's path), or from a masked prompt on the terminal
+// (the member typing it per act). It is never logged, never written
+// to a store, never echoed into an error message: the only place a
+// key or a freshly minted secret travels is stdout, once — the reply
 // that carries it.
 
 package main
@@ -54,8 +53,9 @@ func memberFlagSet(memberId string) (*flag.FlagSet, *string) {
 	hall := fs.String("hall", os.Getenv("GUILD_HALL"),
 		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+")")
 	fs.String("config", "",
-		"path to the member config file (#226): its hall, member, and "+
-			"tokenfile fill the flags the command line left alone; default "+
+		"path to the member config file (#226): its hall fills --hall "+
+			"when the command line left it alone, and its tokenfile names "+
+			"the member token's file; default "+
 			"$XDG_CONFIG_HOME/guild/config.yaml")
 	return fs, hall
 }
@@ -73,7 +73,7 @@ func hallOf(hall string) string {
 // promise: $GUILD_TOKEN, then the config file's tokenfile (#226), then
 // piped stdin, then the masked prompt on the terminal. Stdin that is
 // not a terminal is read as the piped path — a pipe, or a redirected
-// file, one line. The token returns trimmed; empty is an error.
+// file, one line. The key returns trimmed; empty is an error.
 func memberToken(tokenfile string) (string, error) {
 	if env := os.Getenv("GUILD_TOKEN"); env != "" {
 		return strings.TrimSpace(env), nil
@@ -92,14 +92,14 @@ func memberToken(tokenfile string) (string, error) {
 		// the terminal, and refuse honestly when there is none —
 		// a script with no tty wants the refusal, not a hang.
 	}
-	return promptMemberToken()
+	return promptKey()
 }
 
 // readMemberTokenFile reads the member token from the file tokenfile
-// names — the tokenfile step of #226. The file holds the token and
+// names — the tokenfile step of #226. The file holds the key and
 // nothing else; the read carries the stdin path's 4KB cap, and an
 // unreadable or empty file refuses, the same rule the pi extension's
-// tokenFile holds. The token never appears in the error.
+// tokenFile holds. The key never appears in the error.
 func readMemberTokenFile(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -110,31 +110,32 @@ func readMemberTokenFile(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("reading the token file %s: %w", path, err)
 	}
-	key := strings.TrimSpace(string(b))
-	if key == "" {
+	tok := strings.TrimSpace(string(b))
+	if tok == "" {
 		return "", fmt.Errorf("the token file %s is empty", path)
 	}
-	return key, nil
+	return tok, nil
 }
 
-// promptMemberToken reads the key from the terminal with echo off — the
+// promptMemberToken reads the member token from the terminal with
+// echo off — the
 // typed-per-act path. Stdin piped never reaches here (memberToken
 // answers it first); a stdin that is not a terminal is read as a
 // plain line, the redirected-file case, and echo cannot be on for
 // a file anyway.
-func promptMemberToken() (string, error) {
+func promptKey() (string, error) {
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		return readSecret(os.Stdin, "member token")
 	}
 	// Not a terminal and not piped input: the verb ran with stdin
 	// closed or attached to something odd. Ask on /dev/tty — the
-	// masked read, so the key never echoes — and refuse honestly
+	// masked read, so the token never echoes — and refuse honestly
 	// when there is none.
 	tty, err := os.Open("/dev/tty")
 	if err != nil {
 		return "", fmt.Errorf(
-			"no member token: set $GUILD_TOKEN, name a tokenfile in the config, pipe "+
-				"it on stdin, or run the verb at a terminal: %w", err,
+			"no member token: set $GUILD_TOKEN, name a tokenfile in the "+
+				"config, pipe it on stdin, or run the verb at a terminal: %w", err,
 		)
 	}
 	defer tty.Close()
@@ -153,7 +154,7 @@ func memberTokenNoStdin(tokenfile string) (string, error) {
 	if tokenfile != "" {
 		return readMemberTokenFile(tokenfile)
 	}
-	return promptMemberToken()
+	return promptKey()
 }
 
 // promptSecret reads one named secret from the terminal (masked on

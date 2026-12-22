@@ -1,13 +1,13 @@
 // The member-side config file (issue #226).
 //
 // The member verbs took their settings as flags on every call: the
-// hall on each invocation, the founder's member name on the mint,
-// the key through the environment or a pipe. A member who settled on
-// one hall repeated the same flags forever. This file adds the other
-// road: the config at $XDG_CONFIG_HOME/guild/config.yaml (default
+// hall on each invocation, the key through the environment or a
+// pipe. A member who settled on one hall repeated the same flags
+// forever. This file adds the other road: the config at
+// $XDG_CONFIG_HOME/guild/config.yaml (default
 // ~/.config/guild/config.yaml) carries the stable settings once —
-// the hall URL, the founder's default member name, and the path of
-// the file holding the member token — so the verbs run with no flags.
+// the hall URL and the path of the file holding the member token — so
+// the verbs run with no flags.
 //
 // --config <path> names another file, the same shape #193 gave the
 // daemon. Precedence is one rule: an explicitly set flag wins over
@@ -20,9 +20,9 @@
 // its own 0600 file, and this one may sit beside it, world-readable
 // is fine.
 //
-// The keys are lowercase, never camelCase: hall, member, tokenfile. A
-// key the file does not know is refused by name, the daemon's rule
-// (#193); a camelCase spelling gets the lowercase hint.
+// The keys are lowercase, never camelCase: hall, tokenfile. A key the
+// file does not know is refused by name, the daemon's rule (#193); a
+// camelCase spelling gets the lowercase hint.
 package main
 
 import (
@@ -40,15 +40,13 @@ import (
 // overlay writes only the flags a value is actually set for.
 type memberConfig struct {
 	hall      string
-	member    string
 	tokenfile string
 }
 
 // applyMemberConfig is the member verbs' whole overlay: it reads the
-// config file and writes its hall and member into the flags the
-// command line left alone. The returned config carries the tokenfile
-// for the key resolution. Exit 2 with a printed error when the file
-// refuses.
+// config file and writes its hall into the flag the command line
+// left alone. The returned config carries the tokenfile for the key
+// resolution. Exit 2 with a printed error when the file refuses.
 func applyMemberConfig(fs *flag.FlagSet) (*memberConfig, int) {
 	return overlayMemberConfig(fs, explicitFlags(fs), "hall")
 }
@@ -62,22 +60,16 @@ func explicitFlags(fs *flag.FlagSet) map[string]bool {
 }
 
 // overlayMemberConfig writes the file's hall into hallFlag (the
-// member verbs' --hall; `guild status` names it --guildhall) and its
-// member into --member, both skipped when the command line set the
-// flag. explicit carries the set flags; the catalog verbs' two-pass
-// parse merges its two passes' sets before calling here.
+// member verbs' --hall; `guild status` names it --guildhall),
+// skipped when the command line set the flag. explicit carries the
+// set flags; the catalog verbs' two-pass parse merges its two
+// passes' sets before calling here.
 func overlayMemberConfig(
 	fs *flag.FlagSet, explicit map[string]bool, hallFlag string,
 ) (*memberConfig, int) {
 	cfg, err := loadMemberConfig(fs, explicit)
 	if err == nil && cfg.hall != "" && !explicit[hallFlag] {
 		err = fs.Set(hallFlag, cfg.hall)
-	}
-	if err == nil {
-		member := fs.Lookup("member")
-		if member != nil && cfg.member != "" && !explicit["member"] {
-			err = fs.Set("member", cfg.member)
-		}
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: %s: %v\n",
@@ -152,8 +144,6 @@ func parseMemberConfig(data []byte, path string) (*memberConfig, error) {
 		switch key {
 		case "hall":
 			cfg.hall = node.Value
-		case "member":
-			cfg.member = node.Value
 		case "tokenfile":
 			cfg.tokenfile = node.Value
 		}
@@ -164,7 +154,7 @@ func parseMemberConfig(data []byte, path string) (*memberConfig, error) {
 // knownMemberConfigKey reports whether the file carries the key.
 func knownMemberConfigKey(key string) bool {
 	switch key {
-	case "hall", "member", "tokenfile":
+	case "hall", "tokenfile":
 		return true
 	}
 	return false
@@ -176,10 +166,10 @@ func knownMemberConfigKey(key string) bool {
 func unknownMemberConfigKey(key, path string) error {
 	if strings.ContainsAny(key, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
 		return fmt.Errorf("config %s: key %q: the member config's keys "+
-			"are lowercase: hall, member, tokenfile", path, key)
+			"are lowercase: hall, tokenfile", path, key)
 	}
 	return fmt.Errorf("config %s: unknown key %q — the member config's "+
-		"keys are hall, member, tokenfile", path, key)
+		"keys are hall, tokenfile", path, key)
 }
 
 // defaultMemberConfigPath is the XDG default: $XDG_CONFIG_HOME, else

@@ -174,7 +174,7 @@ func TestMemberConfigTokenfileRefusals(t *testing.T) {
 		{
 			name: "missing tokenfile",
 			body: "tokenfile: " + filepath.Join(dir, "nope") + "\n",
-			want: "reading the key file",
+			want: "reading the token file",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -261,57 +261,6 @@ func TestMemberConfigExplicitPathMissing(t *testing.T) {
 	}
 	if !strings.Contains(got.err, "reading config") {
 		t.Fatalf("error lacks the config path:\n%s", got.err)
-	}
-}
-
-// TestMemberConfigMemberDefault pins the founder's default: the
-// file's member fills `token issue --label` 's --member, and an
-// explicit --member still wins.
-func TestMemberConfigMemberDefault(t *testing.T) {
-	mux := http.NewServeMux()
-	var path, bearer string
-	mux.HandleFunc("POST /members/{name}/tokens",
-		func(w http.ResponseWriter, r *http.Request) {
-			path = r.URL.Path
-			bearer = r.Header.Get("Authorization")
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(
-				`{"member":"ada","label":"laptop-openai","token":"st_test"}`))
-		})
-	mux.HandleFunc("POST /tokens", func(w http.ResponseWriter, r *http.Request) {
-		path = r.URL.Path
-		bearer = r.Header.Get("Authorization")
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(
-			`{"member":"ada","label":"laptop-openai","token":"st_test"}`))
-	})
-	st := httptest.NewServer(mux)
-	t.Cleanup(st.Close)
-
-	writeMemberConfig(t, "hall: "+st.URL+"\nmember: ada\n")
-	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
-
-	out := captureVerb(t, func() int {
-		return runIssue([]string{"--label", "laptop-openai"})
-	})
-	if out.code != 0 || path != "/members/ada/tokens" {
-		t.Fatalf("config member: exit %d, path %s, output %s",
-			out.code, path, out.exit)
-	}
-	if bearer != "Bearer mt_cfg_test" {
-		t.Fatalf("the key did not ride: %q", bearer)
-	}
-
-	// The explicit --member beats the file.
-	path = ""
-	out = captureVerb(t, func() int {
-		return runIssue([]string{
-			"--member", "bob", "--label", "laptop-openai",
-		})
-	})
-	if out.code != 0 || path != "/members/bob/tokens" {
-		t.Fatalf("explicit member: exit %d, path %s, output %s",
-			out.code, path, out.exit)
 	}
 }
 
@@ -402,10 +351,10 @@ func TestCatalogApproveConfigHall(t *testing.T) {
 	}
 }
 
-// TestReadMemberKeyFile pins the tokenfile reader alone: the trailing
+// TestReadMemberTokenFile pins the tokenfile reader alone: the trailing
 // newline trims, an empty file refuses, an unreadable path refuses,
 // and $GUILD_TOKEN still outranks the file.
-func TestReadMemberKeyFile(t *testing.T) {
+func TestReadMemberTokenFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "key")
 	if err := os.WriteFile(path, []byte("mt_abc\n\n"), 0600); err != nil {
@@ -426,7 +375,7 @@ func TestReadMemberKeyFile(t *testing.T) {
 	}
 
 	if _, err := readMemberTokenFile(filepath.Join(dir, "nope")); err == nil ||
-		!strings.Contains(err.Error(), "reading the key file") {
+		!strings.Contains(err.Error(), "reading the token file") {
 		t.Fatalf("missing file: err = %v; want the read refusal", err)
 	}
 
@@ -469,7 +418,7 @@ func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "key")
 	if err := os.WriteFile(
-		keyPath, []byte("mt_keyfile_key\n"), 0o600,
+		keyPath, []byte("mt_tokenfile_key\n"), 0o600,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +427,7 @@ func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Write([]byte("st_piped_token\n")); err != nil {
+	if _, err := w.Write([]byte("sk_piped_token\n")); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
@@ -495,7 +444,7 @@ func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 	// memberTokenNoStdin: the tokenfile supplies the key; the pipe is
 	// never read — its cargo is still there.
 	key, err := memberTokenNoStdin(keyPath)
-	if err != nil || key != "mt_keyfile_key" {
+	if err != nil || key != "mt_tokenfile_key" {
 		t.Fatalf("memberTokenNoStdin: key %q, err %v; want the tokenfile's", key, err)
 	}
 	buf := make([]byte, 32)
@@ -503,13 +452,13 @@ func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 	if n == 0 {
 		t.Error("stdin was consumed; memberTokenNoStdin must not read it")
 	}
-	if string(buf[:n]) != "st_piped_token\n" {
+	if string(buf[:n]) != "sk_piped_token\n" {
 		t.Errorf("stdin cargo: %q", buf[:n])
 	}
 
 	// memberToken: the tokenfile outranks a piped stdin the same way.
 	key, err = memberToken(keyPath)
-	if err != nil || key != "mt_keyfile_key" {
+	if err != nil || key != "mt_tokenfile_key" {
 		t.Fatalf("memberToken: key %q, err %v; want the tokenfile's", key, err)
 	}
 	if n, _ := r.Read(buf); n != 0 {
@@ -555,7 +504,7 @@ func TestMemberKeyNeverLeaks(t *testing.T) {
 	if err := os.WriteFile(keyPath, []byte(secret+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	writeMemberConfig(t, "hall: http://127.0.0.1:9\nkeyfile: "+keyPath+"\n")
+	writeMemberConfig(t, "hall: http://127.0.0.1:9\ntokenfile: "+keyPath+"\n")
 
 	got := captureVerbErr(t, func() int { return runLinkList(nil) })
 	if got.code != 1 {
