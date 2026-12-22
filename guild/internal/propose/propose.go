@@ -51,9 +51,12 @@ type Lane struct {
 // Sender sends one frame to the guildhall — the dialer's Propose.
 type Sender func(*protocol.ModelPropose) error
 
-// Cataloged reports whether the accepted catalog carries the id —
-// verify.Store's read of its acceptance snapshot.
-type Cataloged func(model string) bool
+// Cataloged reports the accepted catalog's entry for the id, and
+// whether it carries one — verify.Store's read of its acceptance
+// snapshot. The entry's claimed quant and context are the collapse
+// guard's comparison (#206): an id cataloged at a different serving
+// config is a collapsed variant, not a duplicate to skip silently.
+type Cataloged func(model string) (protocol.ModelEntry, bool)
 
 // Proposer drafts and sends proposals. One scan at a time (the
 // hashes are the cost); CatalogChanged is the poke the store's
@@ -129,12 +132,18 @@ func (p *Proposer) CatalogChanged() {
 	}()
 }
 
-// scan walks the lanes: skip the cataloged, skip the lane-less,
-// measure the rest, send what measures clean.
+// scan walks the lanes: skip the cataloged (reporting a collapsed
+// variant, #206), skip the lane-less, measure the rest, send what
+// measures clean.
 func (p *Proposer) scan() {
 	for i := range p.lanes {
 		lane := &p.lanes[i]
-		if p.cataloged(lane.ID) {
+		if entry, ok := p.cataloged(lane.ID); ok {
+			// Collapse guard (#206): the id is in the Book of
+			// Rates, so this lane is not proposed. Report a
+			// variant that collapsed onto it instead of skipping
+			// in silence.
+			p.reportCollapse(entry, lane)
 			continue
 		}
 		if lane.Container == "" || lane.Path == "" {
@@ -204,6 +213,44 @@ func (p *Proposer) scan() {
 			"files", len(files), "digest", digest,
 		)
 	}
+}
+
+// reportCollapse logs a lane the catalog already carries at a
+// different serving config (#206). The lane is not proposed: its id
+// belongs to a blessed entry. But when a serving word both sides
+// state contradicts that entry's, the variant collapsed onto
+// someone else's id, and the approval-time digest rule cannot see
+// it: the same bytes at a different window hash identical. The
+// journal reports the collision and both sets of facts, so the
+// member can rename the lane to a fresh id carrying their context.
+// The comparison is per stated word, the way checkWords and
+// judgeWords compare (#147): quant folds case, context is exact.
+// checkWords exempts container-carrying configs from the quant
+// comparison — at the hash rung the bytes arbitrate — and the
+// guard has no such exemption: a stale or multi-set entry word
+// can draw rename advice the founder would resolve by correcting
+// the word instead. The line is advisory; the lane is skipped
+// either way.
+// A lane stating no facts claims nothing to compare, and a lane
+// matching the entry is a true duplicate: both skip quietly.
+func (p *Proposer) reportCollapse(entry protocol.ModelEntry, lane *Lane) {
+	quantDiffers := lane.Quant != "" && entry.Quant != "" &&
+		!strings.EqualFold(lane.Quant, entry.Quant)
+	contextDiffers := lane.Context > 0 && entry.Context > 0 &&
+		lane.Context != entry.Context
+	if !quantDiffers && !contextDiffers {
+		return
+	}
+	p.log.Info(
+		"model not proposed; the id is cataloged at a different serving config",
+		"model", lane.ID,
+		"cataloged_quant", entry.Quant,
+		"cataloged_context", entry.Context,
+		"lane_quant", lane.Quant,
+		"lane_context", lane.Context,
+		"reason", "rename the model id so it carries "+
+			"this variant's serving facts",
+	)
 }
 
 // measureLane enumerates and hashes one lane's container set: the

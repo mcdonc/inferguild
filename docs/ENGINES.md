@@ -93,7 +93,9 @@ The installer flags:
 - `--engine-url URL` selects the engine. Required: attach-only
   (#110), there is nothing to install without it.
 - `--model ID` is a model the engine serves. Repeat the flag for
-  several ids behind the one URL (#81). Each entry resolves to
+  several ids behind the one URL (#81). Name the id to carry the
+  model's serving settings. The same weights at different contexts
+  then stay distinct ids (PROTOCOL.md §11). Each entry resolves to
   `--engine-url` unless a hand edit gives the model its own `url`.
   A re-run keeps an existing config's models.
 - `--container FMT`, `--path DIR`, `--quant WORD`, `--context N`
