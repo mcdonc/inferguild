@@ -11,7 +11,7 @@ commitment; the implementations are disposable.
 Conventions:
 
 - **Transport:** one outbound WebSocket over TLS, daemon → guildhall,
-  at `wss://<guildhall>/node`. The daemon always dials out; it never
+  at `wss://<guildhall>/node`. The daemon always connects out; it never
   accepts connections. Reconnect with exponential backoff (1s → 30s,
   forever). All frames are single JSON objects, UTF-8, snake_case
   fields.
@@ -806,7 +806,7 @@ or at the next byte change.
   `qwen3-14b-q4` already carries its quant. Carry the context the
   same way.
 - `container`: one of §4's formats — gguf, rad, or safetensors.
-- `quant`, `context`: the member's claimed serving facts. They ride
+- `quant`, `context`: the member's claimed serving facts. They pass
   verbatim into the drafted entry. Lies need no trust: the runtime
   gates police them (§6's plausibility ceiling, the admission
   floor).
@@ -821,8 +821,8 @@ or at the next byte change.
 A proposal requires container and path (#89's lanes): no
 declared-only, weights-less proposals. Every blessed entry is
 therefore hash-rung eligible. The frame carries no tier and no
-price — those are guild policy, never member input, and they ride
-the approval, not the proposal.
+price — those are guild policy, never member input, and the
+approval carries them, not the proposal.
 
 The guildhall refuses a frame from a linking session
 (bad_message), a frame past the shape above (bad_message), and a
@@ -933,7 +933,7 @@ and a refusal is the fixed 401 or the route's own honest status.
 | read the attestation | `GET /invite/{code}` | the code | who vouched for whom, until when (§10) |
 | list links | `GET /links` | member key | the machines asking to be linked, codes ascending |
 | approve a link | `POST /links/{code}/approve` | member key | the machine joins the caller's own account; the §2 grant follows on the node's next poll |
-| deny a link | `POST /links/{code}/deny` | member key | the request dies and the machine's dial loop starts over |
+| deny a link | `POST /links/{code}/deny` | member key | the request dies and the machine's reconnect loop starts over |
 | re-point the address | `POST /account/address` | member key | §10's address act, recorded as a member_events row |
 | mint a serving token | `POST /tokens` | member key | one labeled token for one app (#133), plaintext in the reply alone |
 | revoke a serving token | `POST /tokens/revoke` | member key | one of the caller's own tokens, by its plaintext |

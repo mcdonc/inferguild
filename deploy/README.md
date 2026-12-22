@@ -49,7 +49,7 @@ answer; this one has a node.
 The `sha256` and `bytes` values come from the source repos' LFS
 metadata, which stores the sha256 of the exact object bytes. They
 are the content-addressing core: the entry's gguf artifact set
-(#89) names the same file (no url — attach mode never fetches), and
+(#89) points at the same file (no url — attach mode never fetches), and
 a member declaring the container gets it hashed in place — one
 mismatched byte refuses the model. Single file per model; no
 shards.
@@ -195,7 +195,7 @@ Three flags govern the mail, all empty by default:
 
 - `--notify-email ADDR`: the founder's inbox. Empty keeps hall
   mail off. Nothing sends and nothing logs at boot. The member
-  verdict mail (#126) rides the same switch.
+  verdict mail (#126) uses the same switch.
 - `--notify-from ADDR`: the From: header. Empty sends From the
   inbox itself.
 - `--smtp-addr HOST:PORT`: the relay. Empty falls back to
@@ -208,8 +208,8 @@ Three flags govern the mail, all empty by default:
 The mail is a doorbell, not a workflow. The queue stays the
 source of truth: the proposal is durable before the mail
 composes. A failed send costs one warning line in the hall's log.
-A hung relay fails inside a 40-second bound (a 10-second dial
-plus a 30-second session budget), the same one warning line. A
+A hung relay fails inside a 40-second bound (a 10-second connect
+timeout plus a 30-second session budget), the same one warning line. A
 missed doorbell delays a blessing. It never loses
 one.
 
@@ -338,7 +338,7 @@ overnight still sends the next day.
 The mail is a doorbell, not a workflow. The registry and the
 absence tables are the truth. A dead relay costs one warning per
 failed send, and the sweep retries on its next tick. The owner
-mail rides the same three flags as the founder's notices
+mail uses the same three flags as the founder's notices
 (--notify-email, --smtp-addr, --smtp-from); a hall with no inbox
 configured sweeps nothing.
 

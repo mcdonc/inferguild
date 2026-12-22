@@ -205,6 +205,19 @@
       files = "^(internal/ledger/.*\\.sql|internal/ledger/queries/.*|sqlc\\.yaml|devenv\\.(nix|lock))$";
       language = "system";
     };
+
+    prose-lint = {
+      enable = true;
+      name = "prose-lint";
+      description = "docs prose lint — AGENTS.md banned-verb tells: ride/dial in every form, 'names <path>' (#204)";
+      entry = "${pkgs.writeShellScript "prose-lint-hook" ''
+        ${pkgs.bash}/bin/bash "$(git rev-parse --show-toplevel)/scripts/prose-lint.sh" "$@"
+      ''}";
+      # Only the markdown the lint scopes: docs/ and READMEs.
+      # AGENTS.md and other markdown never reach it.
+      files = "^(docs/.*\\.md|.*README\\.md)$";
+      language = "system";
+    };
   };
 
   # https://devenv.sh/scripts/
@@ -224,6 +237,9 @@
     '';
     fmt.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/fmt.sh" "$@"
+    '';
+    prose-lint.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/prose-lint.sh" "$@"
     '';
     link-lane.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/link-lane.sh" "$@"
@@ -273,7 +289,7 @@
     echo "inferguild devenv — the phase-0 inner loop" >&2
     echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + guild + mock-engine (http://127.0.0.1:8081)" >&2
     echo "  curl -N http://127.0.0.1:8093/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
-    echo "  build / fmt / link-lane / catalog-lane / mock-lane / token-lane / guild-lane / signup-lane / absence-lane / release-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
+    echo "  build / fmt / prose-lint / link-lane / catalog-lane / mock-lane / token-lane / guild-lane / signup-lane / absence-lane / release-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
   '';
 
   # https://devenv.sh/tests/
