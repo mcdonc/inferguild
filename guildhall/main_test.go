@@ -515,12 +515,35 @@ func TestSubcommandExitFlagPassthrough(t *testing.T) {
 		{"guildhall", "--addr", "127.0.0.1:0"},
 		{"guildhall", "-h"},
 	} {
-		old := os.Args
-		os.Args = args
-		_, ran := subcommandExit()
-		os.Args = old
-		if ran {
-			t.Errorf("subcommandExit(%v) ran = true, want false", args)
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			old := os.Args
+			defer func() { os.Args = old }()
+			os.Args = args
+			if _, ran := subcommandExit(); ran {
+				t.Errorf("subcommandExit(%v) ran = true, want false", args)
+			}
+		})
+	}
+}
+
+// TestStrayPositional pins the daemon's refusal of a positional word
+// left over after flag.Parse (#189's second shape): the daemon takes
+// flags only, so a stray word is a usage error naming the word — not
+// a silent boot. The empty case is the daemon's honest path.
+func TestStrayPositional(t *testing.T) {
+	if err := strayPositional(nil); err != nil {
+		t.Errorf("strayPositional(nil) = %v, want nil", err)
+	}
+	if err := strayPositional([]string{}); err != nil {
+		t.Errorf("strayPositional([]) = %v, want nil", err)
+	}
+	err := strayPositional([]string{"badsub"})
+	if err == nil {
+		t.Fatal("strayPositional([badsub]) = nil, want an error")
+	}
+	for _, want := range []string{"badsub", "flags only"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("strayPositional error does not mention %q: %v", want, err)
 		}
 	}
 }

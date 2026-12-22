@@ -97,48 +97,6 @@ import (
 // -ldflags "-X main.version=...". "dev" marks an unstamped build.
 var version = "dev"
 
-// subcommandExit dispatches the CLI subcommands — the one-shot
-// clients and local operators that run instead of becoming the
-// server. ran false means no subcommand matched and main parses
-// flags as the daemon. A bare first word that is not a subcommand
-// is a refused unknown (#189): the daemon takes flags only, so a
-// word that is neither flag nor subcommand is a typo or a
-// nonexistent command, and the refusal names the set — the
-// alternative was a silent fall-through to the daemon that ended
-// in the confusing "--tokens is required" boot gate. Each
-// branch's story lives with its runner:
-// catalog (keygen local, the signing key's mint), key (#53, the
-// bootstrap and repair mint), member (#117's elevation, kept
-// local by #191's decision — the act that defines the privilege
-// set stays outside the privilege set's API). The founder's queue
-// verbs, the invitation client, and the founder's token mint and
-// revoke moved to the `guild` command's scopes (#191): their
-// authority is the founder's member key over the hall's HTTP
-// surface, not this machine's disk. Link approval is not here
-// either: it is the member key's act, driven by the `guild` CLI
-// against the member API (#157, #158).
-func subcommandExit() (code int, ran bool) {
-	if len(os.Args) <= 1 {
-		return 0, false
-	}
-	switch os.Args[1] {
-	case "catalog":
-		return runCatalog(os.Args[2:]), true
-	case "key":
-		return runKey(os.Args[2:]), true
-	case "member":
-		return runMember(os.Args[2:]), true
-	}
-	if !strings.HasPrefix(os.Args[1], "-") {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: unknown subcommand %q — the subcommands are "+
-				"catalog, key, member; 'guildhall --help' lists them\n",
-			os.Args[1])
-		return 2, true
-	}
-	return 0, false
-}
-
 func main() {
 	if code, ran := subcommandExit(); ran {
 		os.Exit(code)
@@ -329,6 +287,14 @@ func main() {
 	// daemonUsage in cli.go.
 	usage.SetCommandLine(daemonUsage)
 	flag.Parse()
+
+	// The daemon takes flags only: a positional word left after
+	// parsing is a typo or a misfired command, refused, not ignored
+	// (#189's second shape — the first word is subcommandExit's).
+	if err := strayPositional(flag.Args()); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		os.Exit(2)
+	}
 
 	if *showVersion {
 		fmt.Println("guildhall", version)

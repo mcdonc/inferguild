@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
@@ -31,8 +32,50 @@ const daemonUsage = "guildhall [--flags]\n" +
 	"  member list                 one line per member, with provenance\n" +
 	"  member disable <name>       sweep a member out of the credential stores\n" +
 	"\n" +
-	"the founder's HTTP acts — the catalog queue, token mint and revoke,\n" +
-	"invitations — live in the `guild` command (#191)"
+	"the founder's and the members' HTTP acts — the catalog queue,\n" +
+	"token mint and revoke, invitations — live in the `guild` command (#191)"
+
+// subcommandExit dispatches the CLI subcommands — the one-shot
+// clients and local operators that run instead of becoming the
+// server. ran false means no subcommand matched and main parses
+// flags as the daemon. A bare first word that is not a subcommand
+// is a refused unknown (#189): the daemon takes flags only, so a
+// word that is neither flag nor subcommand is a typo or a
+// nonexistent command, and the refusal names the set — the
+// alternative was a silent fall-through to the daemon that ended
+// in the confusing "--tokens is required" boot gate. Each
+// branch's story lives with its runner:
+// catalog (keygen local, the signing key's mint), key (#53, the
+// bootstrap and repair mint), member (#117's elevation, kept
+// local by #191's decision — the act that defines the privilege
+// set stays outside the privilege set's API). The founder's queue
+// verbs, the invitation client, and the founder's token mint and
+// revoke moved to the `guild` command's scopes (#191): their
+// authority is the founder's member key over the hall's HTTP
+// surface, not this machine's disk. Link approval is not here
+// either: it is the member key's act, driven by the `guild` CLI
+// against the member API (#157, #158).
+func subcommandExit() (code int, ran bool) {
+	if len(os.Args) <= 1 {
+		return 0, false
+	}
+	switch os.Args[1] {
+	case "catalog":
+		return runCatalog(os.Args[2:]), true
+	case "key":
+		return runKey(os.Args[2:]), true
+	case "member":
+		return runMember(os.Args[2:]), true
+	}
+	if !strings.HasPrefix(os.Args[1], "-") {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: unknown subcommand %q — the subcommands are "+
+				"catalog, key, member; 'guildhall --help' lists them\n",
+			os.Args[1])
+		return 2, true
+	}
+	return 0, false
+}
 
 // openAuthStores opens the two client-credential stores when auth
 // is on (#53, #133) — an authed guildhall without either file is a
@@ -59,6 +102,23 @@ func openAuthStores(cfg serverCfg) (*memberkey.File, *servingtoken.File, int) {
 		return nil, nil, 1
 	}
 	return keys, toks, 0
+}
+
+// strayPositional is the daemon's answer to a positional word left
+// over after flag.Parse (#189's second shape): the daemon takes
+// flags only, so a word that is neither flag nor subcommand — a
+// typo, a misfired command, an argument in the wrong place — is
+// refused, not silently ignored. The first-word shape is refused
+// earlier, in subcommandExit; this catches the rest
+// ("guildhall --addr :1 badsub"), which flag.Parse leaves in
+// flag.Args() because parsing stops at the first non-flag word.
+func strayPositional(args []string) error {
+	if len(args) > 0 {
+		return fmt.Errorf(
+			"unexpected argument %q — the daemon takes flags only; "+
+				"'guildhall --help' lists the subcommands", args[0])
+	}
+	return nil
 }
 
 // validateBootFlags refuses the boot misconfigurations no flag
