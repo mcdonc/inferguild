@@ -330,7 +330,8 @@ a client request whose `max_tokens` sits below the hint — or omits
 it — to the hint before dispatch (§5), because an engine that stops
 at length after burning the whole budget on thinking delivers an
 empty answer at full price. A request that names the cap as
-`max_completion_tokens` counts as naming `max_tokens` (§5's fold).
+`max_completion_tokens` counts as naming `max_tokens` (§5's fold; a malformed alias names nothing
+and reads as omitted).
 The raised budget is the cap the floor
 check's worst-case estimate prices before dispatch, so a short cap
 near a floor can turn from passing to refused. An omitted cap prices
@@ -404,7 +405,7 @@ thinking cannot swallow the whole cap (#114). And
 folded into `max_tokens` and never relayed beside it (#212): the
 engine answers a body carrying both words for the one field with a
 400. A plain number with the declared word absent becomes the
-ceiling. A value that is not a number is dropped. With both words
+ceiling. A value that is not an integer is dropped. With both words
 present the declared `max_tokens` stands.
 
 If the daemon cannot take the job (race with its own capacity), it

@@ -911,9 +911,9 @@ func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
 		}
 	}
 
-	// Two case-variant aliases in one body: both are dropped, and
-	// the lowest key (Max_Completion_Tokens, the capital M) wins the
-	// value — the decode is deterministic
+	// Two case-variant aliases in one body: both keys are dropped,
+	// and the lowest key (Max_Completion_Tokens, the capital M) wins
+	// the fold — the decode is deterministic
 	// whatever the map's iteration order.
 	m, err = Decode(
 		[]byte(
