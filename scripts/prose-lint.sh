@@ -19,16 +19,23 @@
 #          "names and values" has no article, "the function names its
 #          parameters" has "its", and a noun that heads a relative
 #          clause is not the verb. The relative-clause test is a
-#          finite-verb lookahead: the word after the path noun is a
+#          finite-verb lookahead gated on the definite article: the
+#          article is "the" AND the word after the path noun is a
 #          pronoun ("it", "that") or one of a small set of common
 #          verbs ("uses", "carries", ...) AND a further word follows —
 #          the verb of the clause ("the cache name the file uses is
-#          the key", "the display name the invitation carries"). A
-#          pronoun at the end of the sentence ("names the file it")
-#          or a non-verb word leaves the noun the object of "name"
-#          (the tell), so it survives. Every candidate on a line is
-#          judged on its own, so a relative-clause candidate never
-#          masks a real tell later on the same line. The check is
+#          the key", "the display name the invitation carries"). The
+#          "the"-only gate is deliberate: a relative clause needs the
+#          definite article, so "names a file that/it + verb" is always
+#          the tell (the object carries the clause) and survives. A
+#          pronoun or verb at the end of the sentence, a non-verb word
+#          after the noun, or an "a"/"an" article all leave the noun
+#          the object of "name" (the tell), so it survives. Sentence
+#          punctuation is stripped from each token before matching, so
+#          "names a file." matches like "names a file" and "the file
+#          uses." reaches the relative-word set. Every candidate on a
+#          line is judged on its own, so a relative-clause candidate
+#          never masks a real tell later on the same line. The check is
 #          case-sensitive on purpose: the tell is the mid-sentence
 #          verb, and a sentence-leading imperative ("Name the file you
 #          want") is an instruction, not the tell. Known, accepted
@@ -130,7 +137,7 @@ check() {
     # candidate: a line can hold both a relative-clause candidate and
     # a real tell, and one must not mask the other.
     if [ "$label" = "names" ]; then
-      local src cands c n
+      local src cands c
       src=$(sed -n "${line%%:*}p" "$file")
       cands=$(names_candidates "$src")
       [ -n "$cands" ] || continue
@@ -140,7 +147,9 @@ check() {
       done <<< "$cands"
       continue
     fi
-    printf '%s\n' "$line"
+    # ride and dial: grep output is lineno:match, so prefix the file
+    # and label for a consistent file:lineno: [label] matched-text line.
+    printf '%s:%s: [%s] %s\n' "$file" "${line%%:*}" "$label" "${line#*:}"
     kept=$((kept + 1))
   done <<< "$out"
   # Return 1 only when at least one real hit survived the filter.
@@ -164,15 +173,26 @@ names_candidates() {
   local src="$1"
   local -a words
   read -ra words <<< "$src"
-  local i n=${#words[@]} w art j noun_idx w1 w2 cand
+  local i n=${#words[@]} w art j noun_idx w1 w2 cand tok
+  # Strip sentence punctuation from every token: "file." must match the
+  # path-noun set and "uses." must reach the relative-word set, or the
+  # most common tell shape ("names a file.") and the most natural FP
+  # phrasing ("the name the file uses.") both break. Punctuation is
+  # stripped from a copy used for matching; the printed candidate keeps
+  # the original words.
+  local -a clean
+  clean=()
+  for tok in "${words[@]}"; do
+    clean+=("$(printf '%s' "$tok" | tr -d '.,;:!?()\"'"''")")
+  done
   i=0
   while [ $i -lt $n ]; do
-    w="${words[$i]}"
+    w="${clean[$i]}"
     case "$w" in
       name|names|named|naming) ;;
       *) i=$((i + 1)); continue ;;
     esac
-    art="${words[$((i + 1))]:-}"
+    art="${clean[$((i + 1))]:-}"
     case "$art" in
       a|an|the) ;;
       *) i=$((i + 1)); continue ;;
@@ -182,7 +202,7 @@ names_candidates() {
     # have matched a candidate here either.
     noun_idx=-1
     for ((j = i + 2; j < n; j++)); do
-      case "${words[$j]}" in
+      case "${clean[$j]}" in
         file|files|path|paths|directory|directories|binding|bindings|location|locations)
           noun_idx=$j
           break
@@ -193,14 +213,17 @@ names_candidates() {
       fi
     done
     if [ $noun_idx -ge 0 ]; then
-      w1="${words[$((noun_idx + 1))]:-}"
-      w2="${words[$((noun_idx + 2))]:-}"
-      # Relative clause: pronoun/common verb after the path noun AND a
-      # further word behind it (the clause's verb). Otherwise: the
-      # tell. A pronoun or verb at the very end of the sentence has no
-      # clause verb to hang on and is treated as the tell — the bias
-      # is toward flagging, and such a sentence is incomplete anyway.
-      if [ -n "$w1" ] && [ -n "$w2" ] && printf '%s' "$w1" | grep -qxE "$NAMES_REL_WORDS"; then
+      w1="${clean[$((noun_idx + 1))]:-}"
+      w2="${clean[$((noun_idx + 2))]:-}"
+      # Drop only when the article is "the" AND the word after the path
+      # noun is a pronoun or common verb AND a further word follows (the
+      # clause's verb): the finite-verb shape of a relative clause ("the
+      # cache name the file uses is the key"). The "the"-only guard is
+      # deliberate: a relative clause needs the definite article, so
+      # "names a file that/it + verb" is always the tell (the object
+      # carries the clause) and must survive. Everything else survives
+      # as a tell — the bias is toward flagging.
+      if [ "$art" = "the" ] && [ -n "$w1" ] && [ -n "$w2" ] && printf '%s' "$w1" | grep -qxE "$NAMES_REL_WORDS"; then
         : # dropped — noun heading a relative clause
       else
         cand=""
@@ -274,6 +297,11 @@ EOF
   cat > "$tmp/bad-names-mixed.md" <<'EOF'
 The cache name the file uses is fine, but the daemon names a binding too.
 EOF
+  cat > "$tmp/bad-names-end.md" <<'EOF'
+The daemon names a file.
+The config names a file that must exist.
+The entry names a file it hashes.
+EOF
   cat > "$tmp/bad-ride.md" <<'EOF'
 The token rides the same assertions, and the browser leg rides curl.
 The proxy rode the stream through; a riden entry never lands.
@@ -300,7 +328,7 @@ Name the file you want and point the config at it.
 EOF
 
   local bad good
-  for bad in bad-names bad-names-gap bad-names-a bad-names-plural bad-names-inflected bad-names-mixed bad-ride bad-dial; do
+  for bad in bad-names bad-names-gap bad-names-a bad-names-plural bad-names-inflected bad-names-mixed bad-names-end bad-ride bad-dial; do
     if has_hit "$tmp/$bad.md"; then
       echo "self-test: ok — $bad.md flagged"
     else
