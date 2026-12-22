@@ -1,0 +1,10 @@
+{
+  "name": "inferguild-pi",
+  "version": "0.1.0",
+  "description": "pi provider extension: live model discovery from a guildhall's GET /v1/models (#188)",
+  "keywords": ["pi-package"],
+  "type": "module",
+  "pi": {
+    "extensions": ["./extensions/inferguild.ts"]
+  }
+}
