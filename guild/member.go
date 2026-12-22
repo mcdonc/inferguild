@@ -290,8 +290,8 @@ func runIssue(args []string) int {
 // because the founder never holds the secret. Bare, it is the
 // member's own revoke: the token's plaintext on stdin (the agent
 // recipe pipes it from where the app stores it) or at the prompt,
-// and the member token from GUILD_TOKEN or the prompt. Neither secret
-// rides argv.
+// and the member token from GUILD_TOKEN, the config's tokenfile, or
+// the prompt. Neither secret rides argv.
 func runRevoke(args []string) int {
 	// The founder's pair reads naturally first ("revoke alice
 	// laptop-openai"), but Go's flag parsing stops at the first
@@ -370,7 +370,8 @@ func runRevokeLabeled(
 
 // runRevokeOwn is the member's own half: the token's plaintext
 // on stdin (the agent recipe pipes it from where the app stores it)
-// or at the prompt, and the member token from GUILD_TOKEN or the prompt.
+// or at the prompt, and the member token from GUILD_TOKEN, the
+// config's tokenfile, or the prompt.
 func runRevokeOwn(hall *string, tokenfile string) int {
 	tok, err := memberTokenNoStdin(tokenfile)
 	if err != nil {

@@ -143,11 +143,12 @@ func dispatch(verb string, args []string) {
 func main() {
 	// The verb dispatch (issue #157): one binary, three scopes.
 	// Serving: `guild serve`, `guild setup`, `guild catalog` (#180),
-	// and the `guild pause`/`resume`/`status` control clients. Member:
+	// `guild pause`/`resume`/`status`. Member:
 	// `guild join`, `link`, `address`, `issue`, `revoke`, `tab`, and
 	// `invite` (#117, moved from the guildhall binary by #191) — the
 	// hall's Bearer API from the member's own machine, the member
-	// token typed or piped per act, never argv, never stored. Founder
+	// token typed, piped, or config-file tokenfile, never argv,
+	// never stored. Founder
 	// (#191): `guild catalog proposals|approve|deny` and the founder's
 	// halves of the token verbs, under the founder gate (the --founder
 	// name or the founding-cohort mark, checked hall-side). No verb:
@@ -163,8 +164,8 @@ func main() {
 // one screen. An unknown verb lands here too.
 const usageText = `usage: guild <verb> [flags]
 
-member verbs (the hall's Bearer API; the member token is typed or
-piped per act — never argv, never stored):
+member verbs (the hall's Bearer API; the member token is typed,
+piped, or read from the config's tokenfile — never argv):
   guild join <invite-code>        redeem an invite; the member token prints once
   guild link list|approve|deny    manage machines asking to be linked
   guild address set <address>     re-point the account's address
@@ -174,7 +175,8 @@ piped per act — never argv, never stored):
                                   the two-member attestation flow (#117)
 
 founder verbs (the same Bearer API, the founding cohort alone —
-the founder key from $GUILD_TOKEN, stdin, or the prompt):
+the founder key from $GUILD_TOKEN, the config's tokenfile, stdin,
+or the prompt):
   guild catalog proposals|approve|deny
                                   read and decide the model-proposal queue
   guild catalog list              the hall's accepted Book of Rates

@@ -39,8 +39,8 @@ import (
 // memberConfig is the parsed file. An empty field is unset; the
 // overlay writes only the flags a value is actually set for.
 type memberConfig struct {
-	hall    string
-	member  string
+	hall      string
+	member    string
 	tokenfile string
 }
 
@@ -69,7 +69,7 @@ func explicitFlags(fs *flag.FlagSet) map[string]bool {
 func overlayMemberConfig(
 	fs *flag.FlagSet, explicit map[string]bool, hallFlag string,
 ) (*memberConfig, int) {
-	cfg, err := loadMemberConfig(fs)
+	cfg, err := loadMemberConfig(fs, explicit)
 	if err == nil && cfg.hall != "" && !explicit[hallFlag] {
 		err = fs.Set(hallFlag, cfg.hall)
 	}
@@ -90,14 +90,23 @@ func overlayMemberConfig(
 // loadMemberConfig reads the file the --config flag names, else the
 // XDG default. A missing default file is the empty config, the
 // no-change path; a missing explicit file refuses, the operator
-// asked for that file.
-func loadMemberConfig(fs *flag.FlagSet) (*memberConfig, error) {
+// asked for that file. An explicitly set but empty path refuses too:
+// `--config "$UNSET_VAR"` is a shell bug, not a request for the
+// default file.
+func loadMemberConfig(
+	fs *flag.FlagSet, explicit map[string]bool,
+) (*memberConfig, error) {
 	path := ""
 	if f := fs.Lookup("config"); f != nil {
 		path = f.Value.String()
 	}
-	explicitPath := path != ""
-	if !explicitPath {
+	if path == "" {
+		if explicit["config"] {
+			return nil, fmt.Errorf(
+				"--config names no file: the flag is set but empty; " +
+					"name a file, or unset the flag for the XDG default",
+			)
+		}
 		path = defaultMemberConfigPath()
 	}
 	if path == "" {
@@ -105,7 +114,7 @@ func loadMemberConfig(fs *flag.FlagSet) (*memberConfig, error) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if os.IsNotExist(err) && !explicitPath {
+		if os.IsNotExist(err) && !explicit["config"] {
 			return &memberConfig{}, nil
 		}
 		return nil, fmt.Errorf("reading config %s: %w", path, err)

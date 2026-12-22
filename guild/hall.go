@@ -7,11 +7,13 @@
 // The member token's discipline is the acceptance criterion's core:
 // no verb accepts it on the command line — argv is visible to every
 // other process on the machine and lives in shell history. The key
-// comes from $GUILD_TOKEN, from stdin when stdin is piped (the agent
-// recipe's path), or from a masked prompt on the terminal (the
-// member typing it per act). It is never logged, never written to a
-// store, never echoed into an error message: the only place a key
-// or a freshly minted secret travels is stdout, once — the reply
+// comes from $GUILD_TOKEN, from the config file's tokenfile (#226,
+// a path to a file holding the token), from stdin when stdin is
+// piped (the agent recipe's path), or from a masked prompt on the
+// terminal (the member typing it per act). It is never logged,
+// never written to a store, never echoed into an error message: the
+// only place a key or a freshly minted secret travels is stdout,
+// once — the reply
 // that carries it.
 
 package main
@@ -94,16 +96,21 @@ func memberToken(tokenfile string) (string, error) {
 }
 
 // readMemberTokenFile reads the member token from the file tokenfile
-// names — the tokenfile step of #226. The file holds the key and
-// nothing else; an unreadable or empty file refuses, the same rule
-// the pi extension's tokenFile holds, and the token never appears in
-// the error.
+// names — the tokenfile step of #226. The file holds the token and
+// nothing else; the read carries the stdin path's 4KB cap, and an
+// unreadable or empty file refuses, the same rule the pi extension's
+// tokenFile holds. The token never appears in the error.
 func readMemberTokenFile(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return "", fmt.Errorf("reading the token file %s: %w", path, err)
 	}
-	key := strings.TrimSpace(string(data))
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 4<<10))
+	if err != nil {
+		return "", fmt.Errorf("reading the token file %s: %w", path, err)
+	}
+	key := strings.TrimSpace(string(b))
 	if key == "" {
 		return "", fmt.Errorf("the token file %s is empty", path)
 	}

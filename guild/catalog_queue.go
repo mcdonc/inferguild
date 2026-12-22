@@ -4,7 +4,8 @@ package main
 // guildhall binary by #191): proposals, approve, deny — and list
 // (#180), the hall's accepted snapshot over HTTP. The founder's
 // member token drives every call through the member verbs' plumbing:
-// $GUILD_TOKEN, piped stdin, or the masked prompt, never argv. The
+// $GUILD_TOKEN, the config file's tokenfile (#226), piped stdin, or
+// the masked prompt, never argv. The
 // hall holds the queue and the signing key; the verbs supply the
 // founder's two policy fields (tier and price) and nothing else.
 // "guildhall catalog keygen" stays local — the signing key's mint

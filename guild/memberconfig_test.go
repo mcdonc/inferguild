@@ -436,3 +436,163 @@ func TestReadMemberKeyFile(t *testing.T) {
 		t.Fatalf("memberToken with env + tokenfile = %q, %v; want the env", key, err)
 	}
 }
+
+// TestMemberConfigEmptyExplicitPathRefuses pins the shell-bug case:
+// `--config ""` — an unset variable expanded into the flag — refuses
+// instead of silently activating the XDG default. The default is
+// what you get by not setting the flag, not by setting it to nothing.
+func TestMemberConfigEmptyExplicitPathRefuses(t *testing.T) {
+	st := newMemberStub(t)
+	writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
+	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
+
+	got := captureVerbErr(t, func() int {
+		return runLinkList([]string{"--config", ""})
+	})
+	if got.code != 2 {
+		t.Errorf("empty --config: exit %d, want 2; output %s", got.code, got.err)
+	}
+	if !strings.Contains(got.err, "names no file") {
+		t.Errorf("empty --config error: %q", got.err)
+	}
+	if st.path != "" {
+		t.Errorf("the default file was read: hit %s", st.path)
+	}
+}
+
+// TestMemberKeyNoStdinCargoGuard pins the property memberTokenNoStdin
+// exists for: the API key a revoke pipes on stdin and the
+// member token are different secrets, and the key resolver never reads
+// stdin — the tokenfile (or $GUILD_TOKEN) supplies the key, and the
+// piped cargo stays on the token channel.
+func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "key")
+	if err := os.WriteFile(
+		keyPath, []byte("mt_keyfile_key\n"), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	// stdin: a pipe carrying the API key's shape.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("st_piped_token\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdin
+	os.Stdin = r
+	t.Cleanup(func() {
+		os.Stdin = old
+		_ = r.Close()
+	})
+	t.Setenv("GUILD_TOKEN", "")
+
+	// memberTokenNoStdin: the tokenfile supplies the key; the pipe is
+	// never read — its cargo is still there.
+	key, err := memberTokenNoStdin(keyPath)
+	if err != nil || key != "mt_keyfile_key" {
+		t.Fatalf("memberTokenNoStdin: key %q, err %v; want the tokenfile's", key, err)
+	}
+	buf := make([]byte, 32)
+	n, _ := r.Read(buf)
+	if n == 0 {
+		t.Error("stdin was consumed; memberTokenNoStdin must not read it")
+	}
+	if string(buf[:n]) != "st_piped_token\n" {
+		t.Errorf("stdin cargo: %q", buf[:n])
+	}
+
+	// memberToken: the tokenfile outranks a piped stdin the same way.
+	key, err = memberToken(keyPath)
+	if err != nil || key != "mt_keyfile_key" {
+		t.Fatalf("memberToken: key %q, err %v; want the tokenfile's", key, err)
+	}
+	if n, _ := r.Read(buf); n != 0 {
+		t.Errorf("stdin consumed by memberToken: %q", buf[:n])
+	}
+}
+
+// TestCatalogApproveConfigSeed pins the --config-seeded second pass:
+// --config ahead of the pair parses in the first pass, and the
+// second parse — the one that reads the pair as positionals — must
+// carry it, or the file's hall is lost on exactly the call shape
+// the two-pass design exists for.
+func TestCatalogApproveConfigSeed(t *testing.T) {
+	st := &memberStub{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /catalog/proposals/approve",
+		func(w http.ResponseWriter, r *http.Request) {
+			st.path = r.URL.Path
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		})
+	st.srv = httptest.NewServer(mux)
+	t.Cleanup(st.srv.Close)
+
+	path := writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
+	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
+	out := captureVerb(t, func() int {
+		return runCatalogApprove([]string{"--config", path, "alice", "qwen3-14b-q4"})
+	})
+	if out.code != 0 || st.path != "/catalog/proposals/approve" {
+		t.Fatalf("seeded --config: exit %d, path %s, output %s",
+			out.code, st.path, out.exit)
+	}
+}
+
+// TestMemberKeyNeverLeaks pins the security property the tokenfile
+// step promises: a real key in the tokenfile, an adjacent failure
+// (the hall unreachable), and the key appears nowhere in the error.
+func TestMemberKeyNeverLeaks(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "key")
+	const secret = "mt_secret_key_never_leaks"
+	if err := os.WriteFile(keyPath, []byte(secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeMemberConfig(t, "hall: http://127.0.0.1:9\nkeyfile: "+keyPath+"\n")
+
+	got := captureVerbErr(t, func() int { return runLinkList(nil) })
+	if got.code != 1 {
+		t.Errorf("dead hall: exit %d, want 1; output %s", got.code, got.err)
+	}
+	if !strings.Contains(got.err, "127.0.0.1:9") {
+		t.Errorf("the failure did not name the hall: %q", got.err)
+	}
+	if strings.Contains(got.err, secret) {
+		t.Errorf("the key leaked into the error: %q", got.err)
+	}
+}
+
+// TestStatusConfigHallWiring pins the runStatus wiring the helper
+// test cannot: `guild status --config <path>` registers --config on
+// its own flag set and hands the file's hall to the ledger half —
+// the dead hall's URL appears in the error only if the file's hall
+// reached statusLedger through runStatus.
+func TestStatusConfigHallWiring(t *testing.T) {
+	dir := t.TempDir()
+	tokPath := filepath.Join(dir, "tokens.json")
+	if err := os.WriteFile(
+		tokPath, []byte(`{"n_1": "ntok_a"}`), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	path := writeMemberConfig(t, "hall: http://127.0.0.1:9\n")
+
+	got := captureVerbErr(t, func() int {
+		return runStatus([]string{
+			"--config", path, "--node", "n_1", "--tokens", tokPath,
+		})
+	})
+	if got.code != 1 {
+		t.Errorf("status: exit %d, want 1; output %s", got.code, got.err)
+	}
+	if !strings.Contains(got.err, "127.0.0.1:9") {
+		t.Errorf("the file's hall did not reach the ledger half: %q", got.err)
+	}
+}
