@@ -17,21 +17,23 @@
  *
  *   "inferguild": {
  *     "hall": "https://your-guildhall.example",
- *     "tokenFile": "/run/agenix/your-guild-token"
+ *     "apiKeyFile": "/run/agenix/your-guild-api-key"
  *   }
  *
  * `hall` is the guildhall's base URL, the same value the guild CLI
- * reads; /v1 is appended when absent. `tokenFile` is the path to a
- * file whose trimmed contents are an API key (`guild issue --label ...`). The token is the app's key, not the member's:
- * it spends the tab and nothing else. Reading it from a file keeps
- * the secret out of settings.json and out of the environment, where
- * it would be world-readable.
+ * reads; /v1 is appended when absent. `apiKeyFile` is the path to a
+ * file whose trimmed contents are an API key (`guild issue --label
+ * ...`). The key is the app's, not the member's: it spends the tab
+ * and nothing else. Reading it from a file keeps the secret out of
+ * settings.json and out of the environment, where it would be
+ * world-readable.
  *
  * GUILD_HALL and GUILD_TOKEN still work, as a fallback for setups
  * that predate settings.json configuration. The settings block wins
- * over the matching variable, field by field. A tokenFile that is
+ * over the matching variable, field by field. An apiKeyFile that is
  * unreadable or empty is an error. The provider does not register,
- * and it does not fall back to a different token.
+ * and it does not fall back to a different key. A block that still
+ * carries the old `tokenFile` key is refused by name, not read.
  *
  * Configured nowhere? The extension registers nothing and pi starts
  * as if it were not installed — a member without a guild sees no
@@ -224,12 +226,12 @@ async function failureReason(response: Response): Promise<string> {
  * this refresh. */
 async function fetchServedSet(
   baseUrl: string,
-  token: string,
+  apiKey: string,
   signal: AbortSignal,
 ): Promise<GuildModelWire[] | null> {
   try {
     const response = await fetch(`${baseUrl}/models`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${apiKey}` },
       signal,
     });
     if (!response.ok) {
@@ -378,7 +380,7 @@ function readSettingsBlock(): Record<string, unknown> | null {
 /** The API key at `path`, trimmed. Null when the file does
  * not read. The path is configuration and may be logged; the
  * contents are the secret and are never logged. */
-function readTokenFile(path: string): string | null {
+function readApiKeyFile(path: string): string | null {
   try {
     return readFileSync(path, "utf8").trim();
   } catch {
@@ -390,35 +392,45 @@ function readTokenFile(path: string): string | null {
  * should stay dormant. The settings block wins per field; the
  * GUILD_HALL / GUILD_TOKEN environment variables are the fallback
  * that keeps pre-settings setups working. */
-function resolveConfig(): { hall: string; token: string } | null {
+function resolveConfig(): { hall: string; apiKey: string } | null {
   const block = readSettingsBlock();
+
+  // The old key name (#230): refuse by name instead of reading it.
+  // A block carrying `tokenFile` is a clean break, not a fallback.
+  if (block && "tokenFile" in block) {
+    console.error(
+      "inferguild: tokenFile is gone; the key is apiKeyFile, naming a " +
+        "file of the API key; provider not registered",
+    );
+    return null;
+  }
 
   const settingsHall = typeof block?.hall === "string" ? block.hall.trim() : "";
   const hall = settingsHall || (process.env.GUILD_HALL?.trim() ?? "");
 
-  const tokenFile = typeof block?.tokenFile === "string" ? block.tokenFile.trim() : "";
-  let token: string;
-  if (tokenFile) {
-    const fromFile = readTokenFile(tokenFile);
+  const apiKeyFile = typeof block?.apiKeyFile === "string" ? block.apiKeyFile.trim() : "";
+  let apiKey: string;
+  if (apiKeyFile) {
+    const fromFile = readApiKeyFile(apiKeyFile);
     if (fromFile === null) {
       console.error(
-        `inferguild: tokenFile ${stripControl(tokenFile)} did not read; provider not registered`,
+        `inferguild: apiKeyFile ${stripControl(apiKeyFile)} did not read; provider not registered`,
       );
       return null;
     }
     if (fromFile === "") {
       console.error(
-        `inferguild: tokenFile ${stripControl(tokenFile)} is empty; provider not registered`,
+        `inferguild: apiKeyFile ${stripControl(apiKeyFile)} is empty; provider not registered`,
       );
       return null;
     }
-    token = fromFile;
+    apiKey = fromFile;
   } else {
-    token = process.env.GUILD_TOKEN?.trim() ?? "";
+    apiKey = process.env.GUILD_TOKEN?.trim() ?? "";
   }
 
-  if (!hall || !token) return null;
-  return { hall, token };
+  if (!hall || !apiKey) return null;
+  return { hall, apiKey };
 }
 
 export default function (pi: ExtensionAPI) {
@@ -426,14 +438,14 @@ export default function (pi: ExtensionAPI) {
   if (!config) {
     return; // no guild configured — stay silent
   }
-  const { hall, token } = config;
+  const { hall, apiKey } = config;
   const baseUrl = openaiBaseUrl(hall);
 
   pi.registerProvider(PROVIDER_ID, {
     name: PROVIDER_NAME,
     baseUrl,
     api: "openai-completions",
-    apiKey: token,
+    apiKey,
     refreshModels: async (context) => {
       // The last-known catalog, restored: pi's store hands back
       // full model objects; keep this provider's chat ones.
@@ -472,7 +484,7 @@ export default function (pi: ExtensionAPI) {
       if (!context.allowNetwork || context.signal.aborted) {
         return restore();
       }
-      const served = await fetchServedSet(baseUrl, token, context.signal);
+      const served = await fetchServedSet(baseUrl, apiKey, context.signal);
       if (served === null) {
         // The hall did not answer: the last-known catalog stands,
         // and the persisted snapshot is left untouched for the
