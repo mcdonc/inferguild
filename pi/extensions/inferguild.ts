@@ -88,9 +88,11 @@ const RANK_SEARCH_CAP = 9;
  * cannot drown the terminal. */
 const REASON_CAP = 320;
 
-/** How many bytes of an error body are read at all. The cap
- * bounds what a hostile hall can stream into the pi process;
- * the rest of the body is cancelled, never drained. */
+/** How many bytes of an error body are read and kept. Reads
+ * land in whole chunks, so what is kept stays near this cap;
+ * the rest of the body is cancelled, never drained. Only the
+ * error path is capped — the success body is the catalog
+ * itself, and a real catalog can run past any fixed ceiling. */
 const BODY_CAP = 1024;
 
 /** One entry of the hall's GET /v1/models answer: the OpenAI
@@ -127,13 +129,14 @@ interface StoredModel extends GuildModelConfig {
 }
 
 /** Strip C0/C1 control characters — ANSI terminal escapes among
- * them — so a hall cannot paint pi's console. */
+ * them — so hall-supplied text cannot paint pi's console. */
 function stripControl(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
 }
 
-/** Read at most `cap` bytes of a response body, cancelling the
- * rest. A body that races the abort reads as empty. */
+/** Read up to `cap` bytes (in whole chunks) of a response
+ * body, cancelling the rest. A body that races the abort reads
+ * as empty. */
 async function readCapped(response: Response, cap: number): Promise<string> {
   if (!response.body) return "";
   const reader = response.body.getReader();
@@ -211,7 +214,10 @@ async function fetchServedSet(
       return null;
     }
     const payload = (await response.json()) as { data?: GuildModelWire[] };
-    return payload.data ?? [];
+    // A non-array data field is a malformed answer, not a
+    // served set: read it as empty rather than let the map
+    // step throw on it.
+    return Array.isArray(payload.data) ? payload.data : [];
   } catch (err) {
     if (signal.aborted) return null; // a cancel is not a failure
     console.error("inferguild: GET /v1/models failed:", err);
@@ -242,12 +248,12 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
     },
     reasoning: (entry["x-guild-reasoning-min-tokens"] ?? 0) > 0,
     contextWindow,
-    // A window smaller than the declared ceiling caps the
-    // ceiling, so max_tokens never asks the engine for more
-    // than the model holds.
+    // The ceiling never exceeds the window; what fits inside
+    // the window alongside the prompt is the engine's call,
+    // not a number the client can know.
     maxTokens: Math.min(DECLARED_MAX_TOKENS, contextWindow),
     rank: entry.rank === undefined ? undefined : Math.min(entry.rank, RANK_SEARCH_CAP),
-    label: entry.label,
+    label: entry.label === undefined ? undefined : stripControl(entry.label),
   };
 }
 
@@ -266,11 +272,12 @@ function toStoredModels(
 }
 
 /** The hall's base URL as an OpenAI-shaped endpoint: a ws://
- * value (the daemon's node-dial form) rewritten to http(s),
- * trailing slashes gone, /v1 present exactly once. */
+ * value (the daemon's node-dial form) rewritten to http(s), a
+ * trailing /node (the daemon's WS mount) stripped, trailing
+ * slashes gone, /v1 present exactly once. */
 function openaiBaseUrl(hall: string): string {
   const schemeFixed = hall.replace(/^ws:/i, "http:").replace(/^wss:/i, "https:");
-  const trimmed = schemeFixed.replace(/\/+$/, "");
+  const trimmed = schemeFixed.replace(/\/+$/, "").replace(/\/node$/, "");
   return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
 }
 
