@@ -270,6 +270,13 @@ func main() {
 		"the guild's name — the front door's headline (#115); each deployment "+
 			"is an inferguild of its own, so the founder names theirs",
 	)
+	configPath := flag.String(
+		"config",
+		"",
+		"path to a YAML config file carrying the hall's settings (#193); an "+
+			"explicitly set flag still wins over the file, and with this unset the "+
+			"hall boots on flags alone — the dev loop keeps working unchanged",
+	)
 	showVersion := flag.Bool("version", false, "print name and version, exit 0")
 	// The invitation flags (#117): the four limits, the founder's
 	// name, and the mail relay. Declared and resolved in one place
@@ -299,6 +306,18 @@ func main() {
 	if *showVersion {
 		fmt.Println("guildhall", version)
 		return
+	}
+	// The config file (#193): when --config names a document, its values
+	// fill the slots the command line did not set. The explicit set is what
+	// flag.Parse saw on the command line; the overlay respects it, so a flag
+	// given here always beats the file, and the file beats the default. With
+	// --config unset, resolveConfig is the no-op that keeps the flags-only
+	// boot byte-for-byte today's behavior.
+	explicit := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	if err := resolveConfig(*configPath, explicit, flag.CommandLine); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		os.Exit(2)
 	}
 	if err := validateBootFlags(
 		*tokensPath, *auth, *memberKeysPath, *apiTokensPath, *catalogPath,

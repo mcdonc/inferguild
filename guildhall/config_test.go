@@ -1,0 +1,204 @@
+package main
+
+import (
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// writeConfigFile drops a config document in a temp dir and returns
+// its path. The tests resolve against it the way the daemon would:
+// --config names it, and the overlay fills the slots the command line
+// did not.
+func writeConfigFile(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatalf("writing config: %v", err)
+	}
+	return path
+}
+
+// testValues are the resolved-value pointers a test flag set hands
+// back, so a test can read what the overlay wrote.
+type testValues struct {
+	addr           *string
+	auth           *bool
+	rate           *int64
+	backupKeep     *int
+	maxTokS        *float64
+	backupInterval *time.Duration
+}
+
+// testFlagSet builds a flag set carrying one flag per value shape the
+// daemon uses — string, bool, whole number, float, duration — so the
+// overlay's behavior is exercised across the types its settings
+// actually take. The overlay is flag-agnostic: it walks the document's
+// keys and hands each to its flag's parser, so these six stand in for
+// the hall's thirty-six.
+func testFlagSet(t *testing.T) (*flag.FlagSet, *testValues) {
+	t.Helper()
+	fs := flag.NewFlagSet("guildhall-test", flag.ContinueOnError)
+	v := &testValues{}
+	v.addr = fs.String("addr", "127.0.0.1:8093", "")
+	v.auth = fs.Bool("auth", true, "")
+	v.rate = fs.Int64("rate", 1, "")
+	v.backupKeep = fs.Int("backup-keep", 14, "")
+	v.maxTokS = fs.Float64("max-tok-s", 1e6, "")
+	v.backupInterval = fs.Duration("backup-interval", 24*time.Hour, "")
+	return fs, v
+}
+
+// TestResolveConfigFlagsOnly pins the dev loop's guarantee: with no
+// --config, resolveConfig is the no-op and the flag values (or the
+// defaults they carry) stand exactly as before the file existed.
+func TestResolveConfigFlagsOnly(t *testing.T) {
+	fs, v := testFlagSet(t)
+	if err := resolveConfig("", map[string]bool{}, fs); err != nil {
+		t.Fatalf("resolveConfig(\"\"): %v", err)
+	}
+	if *v.addr != "127.0.0.1:8093" || *v.rate != 1 ||
+		*v.backupInterval != 24*time.Hour || *v.auth != true {
+		t.Errorf("flags-only boot changed the resolved values: %+v", v)
+	}
+}
+
+// TestResolveConfigFileOnly pins the file's half of the surface: with
+// no flag set on the command line, every key the document names fills
+// its flag, across the value shapes.
+func TestResolveConfigFileOnly(t *testing.T) {
+	fs, v := testFlagSet(t)
+	path := writeConfigFile(t, `
+addr: hall.example:8093
+auth: false
+rate: 5
+backup-keep: 7
+max-tok-s: 250
+backup-interval: 48h
+`)
+	if err := resolveConfig(path, map[string]bool{}, fs); err != nil {
+		t.Fatalf("resolveConfig: %v", err)
+	}
+	if *v.addr != "hall.example:8093" {
+		t.Errorf("addr = %q, want the file's", *v.addr)
+	}
+	if *v.auth != false {
+		t.Errorf("auth = %v, want the file's false", *v.auth)
+	}
+	if *v.rate != 5 {
+		t.Errorf("rate = %d, want 5", *v.rate)
+	}
+	if *v.backupKeep != 7 {
+		t.Errorf("backup-keep = %d, want 7", *v.backupKeep)
+	}
+	if *v.maxTokS != 250 {
+		t.Errorf("max-tok-s = %v, want 250", *v.maxTokS)
+	}
+	if *v.backupInterval != 48*time.Hour {
+		t.Errorf("backup-interval = %v, want 48h", *v.backupInterval)
+	}
+}
+
+// TestResolveConfigFlagOverridesFile pins the precedence's head: a
+// flag set on the command line beats the file even when the file names
+// the same key. A flag the command line did not set still takes the
+// file's value.
+func TestResolveConfigFlagOverridesFile(t *testing.T) {
+	fs, v := testFlagSet(t)
+	*v.addr = "flag.example:1234" // as if --addr were on the command line
+	path := writeConfigFile(t, `
+addr: hall.example:8093
+rate: 5
+`)
+	explicit := map[string]bool{"addr": true}
+	if err := resolveConfig(path, explicit, fs); err != nil {
+		t.Fatalf("resolveConfig: %v", err)
+	}
+	if *v.addr != "flag.example:1234" {
+		t.Errorf("addr = %q, want the flag's value to win", *v.addr)
+	}
+	if *v.rate != 5 {
+		t.Errorf("rate = %d, want the file's value (flag not set)", *v.rate)
+	}
+}
+
+// TestResolveConfigBadValuesNameTheKey pins the boot's failure shape:
+// a value the flag's parser refuses, and a key the flag set does not
+// know, are both refused by name — not by a line number alone.
+func TestResolveConfigBadValuesNameTheKey(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		want string
+	}{
+		"rate is not a number": {
+			body: "rate: not-a-number\n",
+			want: "rate",
+		},
+		"cadence is not a duration": {
+			body: "backup-interval: soon\n",
+			want: "backup-interval",
+		},
+		"auth is not a boolean": {
+			body: "auth: maybe\n",
+			want: "auth",
+		},
+		"unknown key is refused": {
+			body: "adress: typo\n",
+			want: "adress",
+		},
+		"non-scalar value is refused": {
+			body: "rate:\n  - 1\n  - 2\n",
+			want: "rate",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fs, _ := testFlagSet(t)
+			path := writeConfigFile(t, tc.body)
+			err := resolveConfig(path, map[string]bool{}, fs)
+			if err == nil {
+				t.Fatalf("want a refusal for %q, got nil", tc.body)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error %q does not name %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestResolveConfigMissingFileRefusesTheBoot pins that a --config
+// naming no readable document is a refusal, not a silent fall back to
+// flags: the operator asked for a file, and the file is not there.
+func TestResolveConfigMissingFileRefusesTheBoot(t *testing.T) {
+	fs, _ := testFlagSet(t)
+	err := resolveConfig(
+		filepath.Join(t.TempDir(), "absent.yaml"),
+		map[string]bool{},
+		fs,
+	)
+	if err == nil {
+		t.Fatal("want a refusal for a missing config file, got nil")
+	}
+	if !strings.Contains(err.Error(), "reading config") {
+		t.Errorf("error %q should say the config could not be read", err)
+	}
+}
+
+// TestResolveConfigEmptyDocumentIsTheFlagBoot pins the empty document:
+// a file that names no key leaves every slot at its flag or default,
+// the same resolved surface the flags-only boot produces.
+func TestResolveConfigEmptyDocumentIsTheFlagBoot(t *testing.T) {
+	fs, v := testFlagSet(t)
+	path := writeConfigFile(t, "# nothing but a comment\n")
+	if err := resolveConfig(path, map[string]bool{}, fs); err != nil {
+		t.Fatalf("resolveConfig: %v", err)
+	}
+	if *v.addr != "127.0.0.1:8093" || *v.rate != 1 {
+		t.Errorf(
+			"empty document changed the resolved values: addr=%q rate=%d",
+			*v.addr, *v.rate,
+		)
+	}
+}
