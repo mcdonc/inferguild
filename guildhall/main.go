@@ -9,7 +9,7 @@
 // back as SSE — and node identity: the §2 device flow (link.request
 // → link.pending → approval → link.granted), tokens minted into the
 // tokens file. #158 retires the capability approval surface
-// (POST /link/{code}/approve): approval is the member key's act
+// (POST /link/{code}/approve): approval is the member token's act
 // through the member API.
 // The ledger's store landed with #32 — SQLite via modernc.org/sqlite
 // (pure Go, no cgo): members, floors, and the append-only double-entry
@@ -25,9 +25,9 @@
 // advertising right now, with labels leaking live state (nodes
 // hot, queue depth), rank, and the price at groat face value in
 // x-guild fields. #53 closes the loop the other side: the OpenAI
-// surface authenticates Bearer member keys (a separate keys file,
+// surface authenticates Bearer member tokens (a separate member-tokens file,
 // hashes only on disk, minted and revoked by the operator CLI
-// "guildhall key"), the /node dial keeps its node tokens (#20), and
+// "guildhall token"), the /node dial keeps its node tokens (#20), and
 // --tls-cert/--tls-key serve https/wss from one listener.
 // #54 makes the guildhall the release channel: --release-dir names a
 // staged bundle set (guild tarballs per platform, engine bundles per
@@ -47,18 +47,18 @@
 // mounting under the link base's path prefix too. The confirm page
 // (GET /link/{code}, #116) is #158's retraction. The
 // daemon's verify-before-load is a later subissue. #133 moves the
-// OpenAI surface off the member key: apps authenticate with labeled,
-// individually revocable serving tokens — members mint them through
+// OpenAI surface off the member token: apps authenticate with labeled,
+// individually revocable API keys — members mint them through
 // the member API, and the founder revokes by name through the same
-// API (`guild token revoke <member> <label>`, #186) — and the key keeps
+// API (`guild revoke <member> <label>`, #186) — and the key keeps
 // the member acts — links, address, tokens, the tab — through the
 // member API (#157). #191 moves the founder's operator acts off the
-// guildhall's own CLI and onto the member key: the catalog queue
+// guildhall's own CLI and onto the member token: the catalog queue
 // verbs and the founder's token mint and revoke answer the founder
 // gate (the --founder name or the founding-cohort mark), the
 // invitation verbs are the members' own in the `guild` command, and
 // what stays here is the bootstrap root — `catalog keygen`, the
-// first member key, offline repair — and `member elevate/list`, the
+// first member token, offline repair — and `member elevate/list`, the
 // ledger acts that define the privilege set from outside it.
 // #158 retires the member browser surfaces: the
 // confirm page, its capability approve route, and the account page
@@ -81,15 +81,15 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/account"
+	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/internal/release"
-	"github.com/mcdonc/inferguild/internal/servingtoken"
 	"github.com/mcdonc/inferguild/internal/usage"
 )
 
@@ -112,27 +112,29 @@ func main() {
 	auth := flag.Bool(
 		"auth",
 		true,
-		"auth on the OpenAI surface (Bearer serving tokens from --api-tokens; a "+
-			"request without a valid token — a member key included — gets 401). "+
+		"auth on the OpenAI surface (Bearer API keys from --api-keys; a "+
+			"request without a valid token — a member token included — gets 401). "+
 			"The dev loop passes --auth=false explicitly — auth is the default, "+
 			"not the silent mode",
 	)
-	memberKeysPath := flag.String(
-		"member-keys",
+	memberTokensPath := flag.String(
+		"member-tokens",
 		"",
-		"path to the member-keys file (JSON of key-hash → {member, issued}, 0600 "+
-			"— hashes only, never the keys; mint with 'guildhall key issue --member "+
+		"path to the member-tokens file (JSON of token-hash → "+
+			"{member, issued}, 0600 "+
+			"— hashes only, never the tokens; mint with 'guildhall token issue\n			"+
+			"--member "+
 			"<name>')",
 	)
-	apiTokensPath := flag.String(
-		"api-tokens",
+	apiKeysPath := flag.String(
+		"api-keys",
 		"",
-		"path to the serving-tokens file (JSON of token-hash → {member, label, "+
-			"issued}, 0600 — hashes only, never the tokens): the OpenAI surface's "+
-			"credential, one labeled token per app; the member mints with "+
-			"'guild token issue --label <app>', the founder mints for a member "+
-			"with 'guild token issue --member <name> --label <app>' and revokes "+
-			"with 'guild token revoke <member> <label>'",
+		"path to the api-keys file (JSON of token-hash → {member, label, "+
+			"issued}, 0600 — hashes only, never the keys): the OpenAI surface's "+
+			"credential, one labeled key per app; the member mints with "+
+			"'guild issue --label <app>', the founder mints for a member "+
+			"with 'guild issue --member <name> --label <app>' and revokes "+
+			"with 'guild revoke <member> <label>'",
 	)
 	tlsCert := flag.String(
 		"tls-cert",
@@ -320,7 +322,7 @@ func main() {
 		os.Exit(2)
 	}
 	if err := validateBootFlags(
-		*tokensPath, *auth, *memberKeysPath, *apiTokensPath, *catalogPath,
+		*tokensPath, *auth, *memberTokensPath, *apiKeysPath, *catalogPath,
 		*catalogKeyPath, *releaseDir, *tlsCert, *tlsKeyPath,
 		*floor, *rate, int64(*maxTokens), *maxTokS, *backupDir,
 		*backupInterval, *backupKeep, *assuranceFloor,
@@ -348,7 +350,7 @@ func main() {
 		rate:       *rate, floor: *floor,
 		maxTokens: int64(*maxTokens), maxTokS: *maxTokS,
 		linkBase: *linkBase, auth: *auth,
-		memberKeysPath: *memberKeysPath, apiTokensPath: *apiTokensPath,
+		memberTokensPath: *memberTokensPath, apiKeysPath: *apiKeysPath,
 		guildName: *name,
 		tlsCert:   *tlsCert, tlsKeyPath: *tlsKeyPath,
 		backupDir: *backupDir, backupInterval: *backupInterval,
@@ -373,8 +375,8 @@ type serverCfg struct {
 	releaseDir        string
 	linkBase          string
 	auth              bool
-	memberKeysPath    string
-	apiTokensPath     string
+	memberTokensPath  string
+	apiKeysPath       string
 	tlsCert           string
 	tlsKeyPath        string
 	rate              int64
@@ -406,9 +408,9 @@ func runServer(cfg serverCfg) int {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return 1
 	}
-	// The member-key store (#53) and the serving-token store (#133),
+	// The member-token store (#53) and the api-key store (#133),
 	// both opened when auth is on — see openAuthStores.
-	keys, toks, code := openAuthStores(cfg)
+	memberTokens, apiKeys, code := openAuthStores(cfg)
 	if code != 0 {
 		return code
 	}
@@ -498,11 +500,11 @@ func runServer(cfg serverCfg) int {
 
 	// The invitation surface (#117): mounted when a ledger and a
 	// key store are both open — the rows ride the ledger, auth
-	// rides the member keys. The confirm page mounts with the
+	// rides the member tokens. The confirm page mounts with the
 	// ledger alone (a public page, no auth): the attestation behind
 	// the mint's mail. The signup page (#120) mounts with the
 	// mint: the form beside the rules, the key shown once.
-	isurf := inviteWiringOf(cfg, keys, led, base, log)
+	isurf := inviteWiringOf(cfg, memberTokens, led, base, log)
 	inviteLookup := inviteLookupOf(led)
 
 	// New attaches the relay to the hub: node frames route to jobs,
@@ -523,7 +525,7 @@ func runServer(cfg serverCfg) int {
 	}
 	billing.Catalog = relayCatalogOf(cat)
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
-		Billing: billing, Identify: identifyOf(keys, toks, led, log),
+		Billing: billing, Identify: identifyOf(memberTokens, apiKeys, led, log),
 		AssuranceFloor: cfg.assuranceFloor, Challenges: challengeVerdictsOf(sched)})
 	warnFreeGuildhall(cfg.auth, led)
 
@@ -549,7 +551,7 @@ func runServer(cfg serverCfg) int {
 	mux.Handle("/v1/models", r.ModelsHandler())
 	// The account surface (#55): the ledger's read for the machine
 	// the CLI runs on. The member page is retracted (#158) — the
-	// member key reads the tab through the member API below — and
+	// member token reads the tab through the member API below — and
 	// the status route stands on the node tokens (#20), answering a
 	// ledgerless guildhall with its own 503.
 	mountAccountSurface(mux, store, led, h, cfg.floor)
@@ -558,19 +560,19 @@ func runServer(cfg serverCfg) int {
 	}
 	// The member API (#157): the routes the `guild` command drives
 	// — redemption, link management, the address re-point, the
-	// serving-token mint, the tab. Mounted when a key store is
+	// api-key mint, the tab. Mounted when a key store is
 	// open; each route refuses on the deeper store it needs. The
 	// invitation rulebook (#117) feeds the tab's eligibility badges
 	// when the invitation surface is up (#158: the page that
 	// rendered them is gone; the tab is the member's read).
 	msurf := memberWiringOf(
-		keys, toks, led, h, cfg.inv.founder, cfg.floor,
+		memberTokens, apiKeys, led, h, cfg.inv.founder, cfg.floor,
 		invitesOfOf(isurf), log,
 	)
 	mountMemberRoutes(mux, msurf)
 	mountReleaseChannel(mux, rel, base, log)
 	// #191: the queue verbs answer the founder gate — the founder's
-	// member key and the founding-cohort mark — not network locality.
+	// member token and the founding-cohort mark — not network locality.
 	// A nil surface (the dev loop's --auth=false) keeps the routes
 	// unauthenticated, the phase-0 posture the lanes run on.
 	mountProposalRoutes(mux, pq, founderGateOf(msurf))
@@ -579,7 +581,7 @@ func runServer(cfg serverCfg) int {
 	// phase-0 posture, the loopback or the proxy is the gate.
 	mux.Handle("GET /catalog", catalogHandler(cat))
 	srv := &http.Server{Handler: mux}
-	errCh := serveHTTP(srv, ln, cfg, keys, rel, prefix, pq != nil)
+	errCh := serveHTTP(srv, ln, cfg, memberTokens, rel, prefix, pq != nil)
 
 	// The catalog watch (§4's on-change half): the founder's edit
 	// to the catalog file reloads, re-signs, and republishes to
@@ -673,7 +675,7 @@ func mountReleaseChannel(
 // mountAccountSurface registers #55's route on the guildhall's
 // mux: the node-token JSON the guild status CLI reads at
 // GET /account/status. The member page (GET /account) is
-// retracted (#158) — the member key's read is the member API's tab,
+// retracted (#158) — the member token's read is the member API's tab,
 // GET /account/tab, mounted with the member routes below.
 func mountAccountSurface(
 	mux *http.ServeMux,
@@ -738,12 +740,12 @@ func releaseNote(rel *release.Channel) string {
 // accountNote is the boot line's account-surface segment: the
 // status route (the CLI's numbers, node token) and, with a key
 // store, the member API (#157) — links, tokens, address, tab, all
-// under the member key. Nothing member-facing is claimed that is
+// under the member token. Nothing member-facing is claimed that is
 // not mounted — "listening" is a fact, not a hope.
-func accountNote(keys *memberkey.File) string {
-	if keys != nil {
+func accountNote(memberTokens *membertoken.File) string {
+	if memberTokens != nil {
 		return "; member API at /links, /tokens, /account/{address,tab} " +
-			"(member key), CLI numbers at GET /account/status (node token)"
+			"(member token), CLI numbers at GET /account/status (node token)"
 	}
 	return "; CLI numbers at GET /account/status (node token)"
 }
@@ -819,11 +821,11 @@ func linkBaseURL(addr, base string, tlsOn bool) string {
 }
 
 // identifyOf builds the relay's Identify seam (#53, #133): the
-// serving-token store's word on the presented Bearer token, plus the
+// api-key store's word on the presented Bearer token, plus the
 // ledger member it names — a first request from a fresh member
 // EnsureMembers the account before any row or entry can carry the
-// name. The prefix routes the credential: a serving token (st_) is
-// looked up and its label rides out beside the member; a member key
+// name. The prefix routes the credential: a API key (st_) is
+// looked up and its label rides out beside the member; a member token
 // (mk_) and everything else refuse — the key is the account root,
 // and the OpenAI surface stopped taking it with #133. When the
 // ensure fails (a broken store), the member keeps full service and
@@ -832,31 +834,31 @@ func linkBaseURL(addr, base string, tlsOn bool) string {
 // a request leaves behind are the loudness — the post never refuses
 // (#34's rule). The stricter road, a 503 on ensure failure, stays
 // out: it would let a ledger outage take the guild's whole surface
-// down. keys or toks nil (the dev loop's --auth=false) returns nil:
+// down. memberTokens or apiKeys nil (the dev loop's --auth=false) returns nil:
 // relay.New's default answers ("dev", "", true), and the seam stays
 // as #17 and #33 built it.
 func identifyOf(
-	keys *memberkey.File,
-	toks *servingtoken.File,
+	memberTokens *membertoken.File,
+	apiKeys *apikey.File,
 	led *ledger.Store,
 	log *slog.Logger,
 ) func(*http.Request) (string, string, bool) {
-	if keys == nil || toks == nil {
+	if memberTokens == nil || apiKeys == nil {
 		return nil
 	}
 	return func(req *http.Request) (string, string, bool) {
-		tok, ok := memberkey.Bearer(req)
+		tok, ok := membertoken.Bearer(req)
 		if !ok {
 			return "", "", false
 		}
-		// The prefix is the routing word: st_ is a serving token,
-		// anything else — a member key's mk_ above all — is not one,
-		// and every refusal is the same refusal (the relay's fixed
-		// 401; no oracle).
-		if !strings.HasPrefix(tok, servingtoken.Prefix) {
+		// The prefix is the routing word: an API key (sk_, or the
+		// legacy st_) is one, anything else — a member token's mt_
+		// above all — is not one, and every refusal is the same
+		// refusal (the relay's fixed 401; no oracle).
+		if !apikey.IsToken(tok) {
 			return "", "", false
 		}
-		member, label, ok := toks.Lookup(tok)
+		member, label, ok := apiKeys.Lookup(tok)
 		if !ok {
 			return "", "", false
 		}
@@ -887,7 +889,7 @@ func serveHTTP(
 	srv *http.Server,
 	ln net.Listener,
 	cfg serverCfg,
-	keys *memberkey.File,
+	memberTokens *membertoken.File,
 	rel *release.Channel,
 	prefix string,
 	proposals bool,
@@ -899,9 +901,9 @@ func serveHTTP(
 		if cfg.tlsCert != "" {
 			scheme, ws = "https", " (wss)"
 		}
-		if keys != nil {
-			authMode = "serving tokens: " + cfg.apiTokensPath +
-				", member keys: " + cfg.memberKeysPath
+		if memberTokens != nil {
+			authMode = "API keys: " + cfg.apiKeysPath +
+				", member tokens: " + cfg.memberTokensPath
 		}
 		fmt.Fprintf(
 			os.Stderr,
@@ -914,9 +916,9 @@ func serveHTTP(
 			cfg.tokensPath,
 			authMode,
 			releaseNote(rel),
-			accountNote(keys),
-			inviteNote(cfg.inv, keys != nil && cfg.ledgerPath != ""),
-			foyerNote(prefix, keys != nil, rel != nil,
+			accountNote(memberTokens),
+			inviteNote(cfg.inv, memberTokens != nil && cfg.ledgerPath != ""),
+			foyerNote(prefix, memberTokens != nil, rel != nil,
 				cfg.ledgerPath != ""),
 			proposalNote(proposals),
 			notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals),

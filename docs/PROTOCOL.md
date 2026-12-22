@@ -93,7 +93,7 @@ for a human approval:
    for the member to open (#158): approval happens from the CLI.
 3. The daemon displays the code. A member approves it from the CLI
    — `guild link approve ABCD-1234`, driven by the member API
-   (§12) under the member key — binding the node to their account.
+   (§12) under the member token — binding the node to their account.
    Daemons from before #158 decode a `url` field beside the code;
    halls still mint it for them, and it dies at the next protocol
    version. It names a retired route: it opens nothing, and new
@@ -119,10 +119,10 @@ Implementation rules (phased in with the flow itself):
   authenticates with `hello`. A code grants exactly once — after
   the grant it is spent, and approving it again answers "unknown
   code".
-- **Approval is the member key's act.** The code is an object name,
+- **Approval is the member token's act.** The code is an object name,
   not a capability: `POST /links/<code>/approve` on the member API
-  (§12) authenticates the Bearer member key and reads the member
-  from it — the machine joins the key's own account, never one a
+  (§12) authenticates the Bearer member token and reads the member
+  from it — the machine joins the token's own account, never one a
   parameter names (#158). The capability route the confirm page
   drove (`POST /link/<code>/approve`, the code as the whole
   credential) is retired with the page.
@@ -622,7 +622,7 @@ members' CLI; the daemon wire (§1–§9) carries none of it.
 4. **Grant.** The invitee redeems the code at signup (#120): the
    browser page, or `guild join`'s JSON route. The hall marks it
    spent, records the minted key's fingerprint on the row, and
-   answers with the member key once. Only a live code grants: an
+   answers with the member token once. Only a live code grants: an
    expired one refuses in the store. No founder approval sits in
    the way; the attestation is the founder's to read at any time.
 
@@ -642,14 +642,14 @@ Two doors redeem one code, and the ledger cannot tell them apart.
 attestation, the house rules, and a form: the invite-carried
 address read-only, the display name (prefilled with the attested
 invitee), and the agreement. `POST /signup/<code>` is the form's
-target. A browser gets the joined page with the key on it; every
+target. A browser gets the joined page with the token on it; every
 other client gets the mint as JSON. A refused form re-renders with
 its complaint: a missing name, an unticked agreement, or a name
 that is not the attested invitee (403).
 
 `POST /invite/<code>/redeem` is the JSON route `guild join` drives
 (#157). The body is one object, `{"name": ...}`; the name must be
-the attested invitee. The reply carries the member and the key once
+the attested invitee. The reply carries the member and the token once
 (201).
 
 The shared refusals: a live code answers 200 and 201; an expired
@@ -659,7 +659,7 @@ race answers 409). A spent or refused signup mints nothing: no
 member row, no key, no grant.
 
 The grant records the minted key's fingerprint (SHA-256 hex, the
-keys file's own storage form) beside the accepted stamp. The
+member-tokens file's own storage form) beside the accepted stamp. The
 founder reads provenance two ways: `GET /invitations` for the rows,
 and `guildhall member list --ledger <path>` for one line per member
 with their sponsor/cosigner word.
@@ -708,7 +708,7 @@ wait only. It never waives the two-signature gate, the standing
 check, or sponsor ≠ cosigner.
 
 **Founder self-execution.** The founder is the trust root and
-already mints member keys unilaterally. An invitation the founder
+already mints member tokens unilaterally. An invitation the founder
 drafts mints without a cosign, and the attestation records the
 prerogative: sponsor = cosigner = founder. This is what unblocks a
 one-member guild. The exemption belongs to the founder alone.
@@ -744,7 +744,7 @@ grant.
 The attested email is history, not a live setting. The member
 re-points their address with `POST /account/address` (#157's member
 API): the body is one object, `{"address": ...}`, and the member
-key authorizes. The route carries no member field. The credential
+token authorizes. The route carries no member field. The credential
 decides whose record moves. The change lands as a member_events
 row, kind `address`, detail the new mailbox, timestamped. The
 syntax check is loose: one `@`, both halves present, no spaces. A
@@ -772,7 +772,7 @@ bytes, digest — live on the member's machine. This section carries
 them over the protocol instead of through a conversation: the node
 proposes its entry, the founder blesses it, the catalog flows back.
 After the invite, the member and the founder exchange exactly two
-artifacts: the member key and the link URL. Model onboarding is
+artifacts: the member token and the link URL. Model onboarding is
 in-band.
 
 ### model.propose — daemon → guildhall
@@ -850,7 +850,7 @@ flags stay as the override, and the founder reaches for them only
 when a suggestion looks wrong. The surface is
 the founder's CLI over HTTP: `guild catalog proposals`, `guild
 catalog approve <member> <model>`, `guild catalog deny <member>
-<model> --reason "..."` — the founder's member key on every call
+<model> --reason "..."` — the founder's member token on every call
 (#191 moved them off the guildhall binary's own subcommands; the
 hall gates them on the founding cohort, §12). The reason is
 required: the honest no says why.
@@ -916,12 +916,12 @@ draft is a row in a queue and nothing else.
 ## 12. Member verbs — the member API (#157, #158)
 
 The member acts over plain HTTPS on the guildhall's own mux, one
-verb per act, the member key authorizing every route but the two
+verb per act, the member token authorizing every route but the two
 public capability reads. The invite-code rows mount with the
-public pages (§10); the member-key rows mount with the member
+public pages (§10); the member-token rows mount with the member
 routes (#157). The shape of every act is verb → Bearer
 endpoint → self-scoped handler → ledger row (DESIGN's charter).
-The handler reads the member from the key, never from a
+The handler reads the member from the token, never from a
 parameter. The key travels in the Authorization header alone.
 No member route renders HTML (#158). The CLI is the only member
 act, the invite code stays the one capability mail ever carries,
@@ -929,15 +929,15 @@ and a refusal is the fixed 401 or the route's own honest status.
 
 | verb | route | auth | act |
 | ---- | ----- | ---- | --- |
-| join | `POST /invite/{code}/redeem` | the code | one redemption: the member key minted for the attested invitee (201, the key shown once) |
+| join | `POST /invite/{code}/redeem` | the code | one redemption: the member token minted for the attested invitee (201, the token shown once) |
 | read the attestation | `GET /invite/{code}` | the code | who vouched for whom, until when (§10) |
-| list links | `GET /links` | member key | the machines asking to be linked, codes ascending |
-| approve a link | `POST /links/{code}/approve` | member key | the machine joins the caller's own account; the §2 grant follows on the node's next poll |
-| deny a link | `POST /links/{code}/deny` | member key | the request dies and the machine's reconnect loop starts over |
-| re-point the address | `POST /account/address` | member key | §10's address act, recorded as a member_events row |
-| mint a serving token | `POST /tokens` | member key | one labeled token for one app (#133), plaintext in the reply alone |
-| revoke a serving token | `POST /tokens/revoke` | member key | one of the caller's own tokens, by its plaintext |
-| the tab | `GET /account/tab` | member key | the balance, floor, earnings, address, invitation badges, newest entries, proposal records, and member events in one pull |
+| list links | `GET /links` | member token | the machines asking to be linked, codes ascending |
+| approve a link | `POST /links/{code}/approve` | member token | the machine joins the caller's own account; the §2 grant follows on the node's next poll |
+| deny a link | `POST /links/{code}/deny` | member token | the request dies and the machine's reconnect loop starts over |
+| re-point the address | `POST /account/address` | member token | §10's address act, recorded as a member_events row |
+| mint a API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
+| revoke a API key | `POST /tokens/revoke` | member token | one of the caller's own tokens, by its plaintext |
+| the tab | `GET /account/tab` | member token | the balance, floor, earnings, address, invitation badges, newest entries, proposal records, and member events in one pull |
 
 The founder acts through the same API under the founder gate
 (#191): the member `--founder` pins, or a member the assembly
@@ -950,7 +950,7 @@ scopes (serving, member, founder):
 | read the proposal queue | `GET /catalog/proposals` | every open draft, the derived defaults spelled, the conflicts named |
 | approve a proposal | `POST /catalog/proposals/approve` | §11's bless: the draft merges into the catalog file, the watch re-signs and republishes |
 | deny a proposal | `POST /catalog/proposals/deny` | the draft dies with the founder's reason |
-| mint for a member | `POST /members/{name}/tokens` | the founder's serving-token mint for another member (#191) |
+| mint for a member | `POST /members/{name}/tokens` | the founder's api-key mint for another member (#191) |
 | revoke by name | `POST /members/{name}/tokens/revoke` | #186's founder half: the member from the path, the label from the body, no plaintext |
 
 The queue verbs were phase-0's locality-gated surface; the gate
@@ -958,7 +958,7 @@ replaces the locality, so a hall exposed past localhost keeps its
 queue behind the founder key. The unauthenticated posture remains
 only for halls with no key store at all (the dev loop's
 `--auth=false`). `guildhall` keeps the bootstrap root — `catalog
-keygen`, the first member key, offline repair — and the ledger acts
+keygen`, the first member token, offline repair — and the ledger acts
 that hold the privilege set from outside the API: `member elevate`
 (stays local by #191's decision, because a founder-key compromise
 must not reach the act that grows the founding cohort), `member
@@ -968,7 +968,7 @@ A machine reads the account numbers from a node instead:
 `GET /account/status` authenticates the node token (the
 `Authorization: GuildNode <token>` scheme beside the `X-Guild-Node`
 id) and answers the bound member's ledger numbers alone. A member
-key never travels to a node, so this route and the tab stay
+token never travels to a node, so this route and the tab stay
 separate credentials on separate routes.
 
 Every refusal is honest and fixed: a bad or missing key is the

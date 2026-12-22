@@ -3,7 +3,7 @@
 # (issues #20, #157), end to end, against scratch processes: a
 # scratch guildhall with its own stores, a scratch daemon (the
 # machine joining) run by `guild serve`, and the approval issued
-# from a second handle — a member key driving `guild link list`,
+# from a second handle — a member token driving `guild link list`,
 # `guild link approve`, and `guild link deny`. Nothing touches the
 # committed dev fixture — Mint writes into whatever --tokens points
 # at, so the lane points it at a temp file. Binaries are built up
@@ -20,16 +20,16 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 tmp=$(mktemp -d)
 echo '{}' > "$tmp/tokens.json"
-echo '{}' > "$tmp/api-tokens.json"
+echo '{}' > "$tmp/api-keys.json"
 addr=127.0.0.1:8091
 go build -o "$tmp/guildhall" ./guildhall
 go build -o "$tmp/guild" ./guild
 go build -o "$tmp/mockengine" ./dev/mockengine
-# The second handle: demo's member key, minted locally like every
+# The second handle: demo's member token, minted locally like every
 # member's (#157) — the approval's credential.
-"$tmp/guildhall" key issue --member demo --keys "$tmp/keys.json" \
-  >"$tmp/demo-key.out" 2>/dev/null
-demo_key=$(grep -o 'mk_[0-9a-f]*' "$tmp/demo-key.out")
+"$tmp/guildhall" token issue --member demo --member-tokens "$tmp/member-tokens.json" \
+  >"$tmp/demo-mtok.out" 2>/dev/null
+demo_mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/demo-mtok.out")
 # A scratch engine config: the lane's node comes up active —
 # linked AND serving — not unhealthy-because-no-engine. The
 # catalog loop (#43) is in the lane too: the guildhall signs
@@ -53,7 +53,7 @@ ENGINE
 "$tmp/mockengine" --addr 127.0.0.1:8092 --model mock-8b-q4 --parallel 2 &> "$tmp/mockengine.log" &
 me=$!
 "$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
-  --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
+  --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
   --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" &> "$tmp/guildhall.log" &
 gh=$!
 cleanup() { kill "${me:-}" "${gh:-}" "${bd:-}" 2>/dev/null || true; }
@@ -82,9 +82,9 @@ if [ -z "$code" ]; then
   exit 1
 fi
 echo "link-lane: the machine displayed code $code; approving from the second handle" >&2
-seen=$(GUILD_KEY="$demo_key" "$tmp/guild" link list --hall "http://$addr")
+seen=$(GUILD_TOKEN="$demo_mtok" "$tmp/guild" link list --hall "http://$addr")
 grep -q "$code" <<<"$seen" || { echo "link-lane: guild link list did not show $code" >&2; exit 1; }
-GUILD_KEY="$demo_key" "$tmp/guild" link approve "$code" --hall "http://$addr"
+GUILD_TOKEN="$demo_mtok" "$tmp/guild" link approve "$code" --hall "http://$addr"
 ok=""
 for _ in $(seq 1 200); do
   grep -q "guildhall connected" "$tmp/guild.log" && ok=1 && break
@@ -110,9 +110,9 @@ for _ in $(seq 1 200); do
   sleep 0.1
 done
 [ -n "$code2" ] || { echo "link-lane: the second machine never requested a link" >&2; exit 1; }
-GUILD_KEY="$demo_key" "$tmp/guild" link deny "$code2" --hall "http://$addr" >/dev/null
+GUILD_TOKEN="$demo_mtok" "$tmp/guild" link deny "$code2" --hall "http://$addr" >/dev/null
 sleep 1
-after=$(GUILD_KEY="$demo_key" "$tmp/guild" link list --hall "http://$addr")
+after=$(GUILD_TOKEN="$demo_mtok" "$tmp/guild" link list --hall "http://$addr")
 grep -q "$code2" <<<"$after" \
   && { echo "link-lane: a denied code still shows in the list" >&2; exit 1; }
 grep -q "node linked" "$tmp/guildhall.log" \
@@ -127,7 +127,7 @@ echo "link-lane: denied $code2 — it left the list, no grant landed" >&2
 # member name echoed. The CLI is the only member act.
 for retired in "/link/ABCD-1234" "/link/ABCD-1234/approve" "/account"; do
   code3=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
-    -H 'Authorization: Bearer mk_deadbeef' "http://$addr$retired")
+    -H 'Authorization: Bearer mt_deadbeef' "http://$addr$retired")
   [ "$code3" = "404" ] \
     || { echo "link-lane: retired route $retired answered $code3, want 404" >&2; exit 1; }
 done

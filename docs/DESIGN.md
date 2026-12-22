@@ -311,10 +311,10 @@ for aarch64-darwin only. There is no engine bundle to choose,
 download, or trust: the daemon meters an engine the member runs.
 
 One binary, two scopes (#157): the member verbs (`guild join`,
-`guild link`, `guild address`, `guild token`, `guild tab`) and the
+`guild link`, `guild address`, `guild issue`, `guild revoke`, `guild tab`) and the
 serving daemon (`guild serve`) are the same download. A member who
 only uses AI installs nothing and has no way to act; a member who
-serves runs the same command as the daemon. The member key never
+serves runs the same command as the daemon. The member token never
 travels to a node: it authenticates the member verbs against the
 hall's Bearer API, typed or piped per act — never argv, never a
 store. The serving daemon holds only its node identity.
@@ -431,7 +431,7 @@ file wins over the default. With `--config` unset, the hall boots on
 flags alone, so the dev loop is unchanged.
 
 The file carries paths, never secret material. The token stores,
-member keys, and API tokens keep their own 0600 files. The config
+member tokens, and API tokens keep their own 0600 files. The config
 refers to those paths. A world-readable config is fine because it
 holds no secrets.
 
@@ -600,19 +600,19 @@ The scope table:
 | Credential | Scope |
 | --- | --- |
 | Founder key | Hall administration: bless/deny (#119), elevation (#117), key issue, member disable (#186). CLI with Bearer, as today |
-| Invite code | One redemption: the member key minted for the attested invitee (#120). The one capability mail ever carries (#158) |
-| Member key | That member's own facts and acts (#157): links, address, serving tokens, the tab |
+| Invite code | One redemption: the member token minted for the attested invitee (#120). The one capability mail ever carries (#158) |
+| Member token | That member's own facts and acts (#157): links, address, API keys, the tab |
 | Node token | One beadle's hub session (#20), plus the bound member's account reads on the status route |
-| Serving token (#133) | One labeled app's `/v1` calls. Scoped, revocable alone |
+| API key (#133) | One labeled app's `/v1` calls. Scoped, revocable alone |
 
-The member tier's credential set is the invite code, the member key,
-the node token, and the serving token. The set is closed. No fifth
+The member tier's credential set is the invite code, the member token,
+the node token, and the API key. The set is closed. No fifth
 credential, ever.
 
 The shape of every member act is **verb → Bearer endpoint →
 self-scoped handler → ledger row**. The credential varies with the
 act: the invite code drives the one public route (join, #120), and
-the member key drives the rest of the member API's routes. The
+the member token drives the rest of the member API's routes. The
 member API's shipped verbs hold the scope discipline route by route:
 every handler reads the member from the key, never from a parameter. The ledger row is the standard the
 charter sets, and the address act (#128) is its worked example. The
@@ -630,10 +630,10 @@ Four invariants hold across the tier:
    name as input is a bug, and the parameter must not exist (#128:
    "a member can change only their own"). A key cannot address
    another member's objects because no verb can refer to them.
-2. **Founder power never enters the member tier.** A member key
+2. **Founder power never enters the member tier.** A member token
    authorizes member-scope acts only. Founder verbs stay in
    `guildhall` (#157's split: one command per side of the wire). A
-   bless act answerable to a member key would be a new decision with
+   bless act answerable to a member token would be a new decision with
    its own issue, never an extension of this charter.
 3. **Every state change lands in the ledger.** The posture is
    self-executing but fully visible (#117): a new row, not an edit
@@ -651,15 +651,15 @@ The browser refusal pages die with the pages (#158).
 
 The charter refuses these outright:
 
-- Founder-privilege acts from a member key (invariant 2).
+- Founder-privilege acts from a member token (invariant 2).
 - Cross-member reads. One member's verbs never return another
   member's facts, nodes, or addresses.
 - Address- or mail-gated anything (#127, #128). The address is a
   label, and no verb's availability depends on a mailbox.
-- Member keys on machine surfaces. The hub takes node tokens and
-  `/v1` takes serving tokens, however many verbs arrive.
+- Member tokens on machine surfaces. The hub takes node tokens and
+  `/v1` takes API keys, however many verbs arrive.
 - Config intake in the member tier. `engine.json` lives on the
-  beadle's machine, where no member key can reach it. Intake is the
+  beadle's machine, where no member token can reach it. Intake is the
   beadle's own guided setup (`guild setup`).
 
 A new surface passes #157's gates, applied per act:
@@ -906,7 +906,7 @@ works — including coding agents such as pi. The mapping is one-to-one:
 
 | guild concept                     | client concept                                       |
 | --------------------------------- | ---------------------------------------------------- |
-| the guild                         | a provider entry (base URL + serving token)          |
+| the guild                         | a provider entry (base URL + API key)          |
 | the Book of Rates                 | the served model list — `GET /v1/models`             |
 | model + quant + queue class       | the model ID (`qwen3-32b-q4`, `qwen3-14b-q4-spot`)   |
 | interactive vs. spot queues       | sibling entries; spot ranked below interactive       |

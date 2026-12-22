@@ -68,14 +68,14 @@ grep -q "listening" "$tmp/sink.log" || fail "the sink never came up: $(cat "$tmp
 "$tmp/guildhall" catalog keygen -o "$tmp/key.pem" > "$tmp/pub.pem" 2>/dev/null
 cp dev/catalog.json "$tmp/catalog.json"
 echo '{}' > "$tmp/tokens.json"
-echo '{}' > "$tmp/keys.json"
-echo '{}' > "$tmp/api-tokens.json"
-fk_out=$($tmp/guildhall key issue --member founder --keys "$tmp/keys.json" 2>/dev/null) \
-  || fail "the founder key mint refused: $fk_out"
-founder_key=$(grep -o 'mk_[0-9a-f]*' <<<"$fk_out" | head -1) \
-  || fail "the founder key mint printed no key"
+echo '{}' > "$tmp/member-tokens.json"
+echo '{}' > "$tmp/api-keys.json"
+fk_out=$($tmp/guildhall token issue --member founder --member-tokens $tmp/member-tokens.json 2>/dev/null) \
+  || fail "the founder token mint refused: $fk_out"
+founder_mtok=$(grep -o 'mt_[0-9a-f]*' <<<"$fk_out" | head -1) \
+  || fail "the founder token mint printed no token"
 "$tmp/guildhall" --addr "$addr" --auth --tokens "$tmp/tokens.json" \
-  --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
+  --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
   --ledger "$tmp/ledger.db" --founder founder --guild-name testguild \
   --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" \
   --notify-email founder@hall.test --smtp-addr "$sinkaddr" \
@@ -95,24 +95,24 @@ grep -q "absence doorbell: owner mail after 3s, founder model mail after 2s" \
 # through the signup page, and link a daemon. The invitation mail
 # lands in the sink and stays there; the doorbell subjects are what
 # the counts read.
-GUILD_KEY="$founder_key" "$tmp/guild" invite draft --to cy@example.com \
+GUILD_TOKEN="$founder_mtok" "$tmp/guild" invite draft --to cy@example.com \
   --name cy --reason "climbing partner" --hall "http://$addr" \
   >"$tmp/invite-a.out" 2>"$tmp/invite-a.log" \
   || fail "cy's draft refused: $(cat "$tmp/invite-a.log")"
 codea=$(grep -o 'inv_[A-Z2-9]\{10\}' "$tmp/invite-a.out" | head -1) \
   || fail "cy's invitation carried no code"
-GUILD_KEY="$founder_key" "$tmp/guild" invite draft --to pat@example.com \
+GUILD_TOKEN="$founder_mtok" "$tmp/guild" invite draft --to pat@example.com \
   --name pat --reason "climbing partner" --hall "http://$addr" \
   >"$tmp/invite-b.out" 2>"$tmp/invite-b.log" \
   || fail "pat's draft refused: $(cat "$tmp/invite-b.log")"
 codeb=$(grep -o 'inv_[A-Z2-9]\{10\}' "$tmp/invite-b.out" | head -1) \
   || fail "pat's invitation carried no code"
-cy_key=$(curl -s -H 'Accept: text/html' -X POST "http://$addr/signup/$codea" \
-  --data 'name=cy&agree=yes' | grep -o 'mk_[0-9a-f]*' | head -1) \
-  || fail "cy's signup minted no key"
-pat_key=$(curl -s -H 'Accept: text/html' -X POST "http://$addr/signup/$codeb" \
-  --data 'name=pat&agree=yes' | grep -o 'mk_[0-9a-f]*' | head -1) \
-  || fail "pat's signup minted no key"
+cy_mtok=$(curl -s -H 'Accept: text/html' -X POST "http://$addr/signup/$codea" \
+  --data 'name=cy&agree=yes' | grep -o 'mt_[0-9a-f]*' | head -1) \
+  || fail "cy's signup minted no token"
+pat_mtok=$(curl -s -H 'Accept: text/html' -X POST "http://$addr/signup/$codeb" \
+  --data 'name=pat&agree=yes' | grep -o 'mt_[0-9a-f]*' | head -1) \
+  || fail "pat's signup minted no token"
 
 # One engine, two daemons: both nodes advertise the cataloged model.
 cat > "$tmp/engine.json" <<ENGINE
@@ -132,13 +132,13 @@ start_daemon() { # <state-dir> <engine.json> <log>
   "$tmp/guild" serve --guildhall "ws://$addr/node" --state "$1" \
     --engine "$2" --catalog-key "$tmp/pub.pem" &>"$3" &
 }
-approve() { # <link-code> <member-key>
+approve() { # <link-code> <member-token>
   curl -s -X POST "http://$addr/links/$1/approve" -H "Authorization: Bearer $2"
 }
 start_daemon "$tmp/gs-a" "$tmp/engine.json" "$tmp/guild-a.log"; bda=$!
 start_daemon "$tmp/gs-b" "$tmp/engine.json" "$tmp/guild-b.log"; bdb=$!
-for pair in "a:$cy_key" "b:$pat_key"; do
-  who=${pair%%:*}; key=${pair#*:}
+for pair in "a:$cy_mtok" "b:$pat_mtok"; do
+  who=${pair%%:*}; mtok=${pair##*:}
   link=""
   for _ in $(seq 1 200); do
     link=$(grep -m1 -oE 'code [A-Z0-9-]+' "$tmp/guild-$who.log" 2>/dev/null | cut -d' ' -f2 || true)
@@ -146,7 +146,7 @@ for pair in "a:$cy_key" "b:$pat_key"; do
     sleep 0.1
   done
   [ -n "$link" ] || fail "$who's daemon printed no link code: $(cat "$tmp/guild-$who.log")"
-  grep -q '"status": "approved"' <<<"$(approve "$link" "$key")" \
+  grep -q '"status": "approved"' <<<"$(approve "$link" "$mtok")" \
     || fail "$who's self-approval refused"
   ok=""
   for _ in $(seq 1 200); do

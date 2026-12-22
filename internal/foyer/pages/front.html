@@ -12,14 +12,14 @@
 <h2>what do I do</h2>
 <ul>
 <li>Membership is by invite — a member invites, another vouches, and the founder can read every invitation in the ledger. Ask someone in for one.</li>
-<li>Have an invite code? The link in your mail opens the signup page — read the rules, take your key. Whoever holds the code becomes the member.</li>
+<li>Have an invite code? The link in your mail opens the signup page — read the rules, take your member token. Whoever holds the code becomes the member.</li>
 {{if .Installer}}<li>Have a machine with a graphics card? Run this on it:
 <pre>curl -fsSL {{.Origin}}/guild.sh | sh -s -- \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b</pre>
 The installer asks first, and your engine stays yours.</li>
 {{else}}<li>Have a machine with a graphics card? Ask the founder for the install command.</li>
-{{end}}{{if .HasCatalog}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your serving token, and pick a model from the list below.</li>
-{{else}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your serving token.</li>
+{{end}}{{if .HasCatalog}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your API key, and pick a model from the list below.</li>
+{{else}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your API key.</li>
 {{end}}</ul>
 {{if .Pulse}}<h2>what the guild serves right now</h2>
 <table>

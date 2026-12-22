@@ -225,7 +225,7 @@ type LinkRequest struct {
 
 // LinkPending is the guildhall's reply to link.request (§2): the
 // code the daemon displays. A member approves it from the CLI under
-// their member key (#158). DeprecatedURL keeps the frame decodable
+// their member token (#158). DeprecatedURL keeps the frame decodable
 // for daemons from before the retraction — it names a retired
 // route, and the field dies at the next protocol version. New
 // daemons never read it.

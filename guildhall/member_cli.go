@@ -6,7 +6,7 @@ package main
 // decision as the reason), and the elevation lands in the ledger:
 // the permanent mark on the member, the visible event carrying the
 // rationale. A local file operation against the ledger store, like
-// "guildhall key issue" against the keys file — the running
+// "guildhall token issue" against the member-tokens file — the running
 // guildhall reads the same store and answers from it at the next
 // eligibility check.
 
@@ -16,10 +16,10 @@ import (
 	"os"
 	"strings"
 
+	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/memberkey"
-	"github.com/mcdonc/inferguild/internal/servingtoken"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
 // runMember implements "guildhall member elevate", "guildhall
@@ -47,8 +47,8 @@ func usageMember() {
 		"usage: guildhall member elevate <name> --reason \"<assembly decision>\" "+
 			"--ledger <path>\n"+
 			"       guildhall member list --ledger <path>\n"+
-			"       guildhall member disable <name> [--keys keys.json] "+
-			"[--api-tokens tokens.json] [--tokens nodes.json]")
+			"       guildhall member disable <name> [--member-tokens FILE] "+
+			"[--api-keys FILE] [--tokens FILE]")
 }
 
 // runMemberElevate records the founding-cohort mark and its
@@ -151,8 +151,8 @@ func runMemberList(args []string) int {
 }
 
 // runMemberDisable sweeps one member out of the three credential
-// stores (#186): the member-key file (the account root — the mint
-// and every member act dies), the serving-tokens file (the apps'
+// stores (#186): the member-token file (the account root — the mint
+// and every member act dies), the api-keys file (the apps'
 // credentials die), and the node-tokens file (the linked machine's
 // credential dies). The founder holds no plaintext to revoke by —
 // the mints print once, to the member — so the sweep selects on the
@@ -166,22 +166,22 @@ func runMemberList(args []string) int {
 // credentials, and falls back to the link flow — link.pending, the
 // founder's approval queue. Readmission is the gate that already
 // exists: a request left unapproved dies on its own, and rejoining
-// the guild itself needs a new invitation — a swept member key has
+// the guild itself needs a new invitation — a swept member token has
 // no way back except one.
 //
 // A member unknown to all three stores is a refused disable, not a
 // silent success: the name is probably a typo.
 func runMemberDisable(args []string) int {
 	fs := flag.NewFlagSet("guildhall member disable", flag.ContinueOnError)
-	keys := fs.String(
-		"keys",
-		"dev/keys.json",
-		"path to the member-keys file",
+	memberTokens := fs.String(
+		"member-tokens",
+		"dev/member-tokens.json",
+		"path to the member-tokens file",
 	)
-	apiTokens := fs.String(
-		"api-tokens",
-		"dev/api-tokens.json",
-		"path to the serving-tokens file",
+	apiKeys := fs.String(
+		"api-keys",
+		"dev/api-keys.json",
+		"path to the api-keys file",
 	)
 	tokens := fs.String(
 		"tokens",
@@ -215,9 +215,11 @@ func runMemberDisable(args []string) int {
 		label string
 		run   func() (int, error)
 	}{
-		{"key", func() (int, error) { return sweepKeys(*keys, name) }},
-		{"serving token", func() (int, error) {
-			return sweepTokens(*apiTokens, name)
+		{"member token", func() (int, error) {
+			return sweepMemberTokens(*memberTokens, name)
+		}},
+		{"API key", func() (int, error) {
+			return sweepAPIKeys(*apiKeys, name)
 		}},
 		{"linked node", func() (int, error) { return sweepNodes(*tokens, name) }},
 	}
@@ -228,7 +230,7 @@ func runMemberDisable(args []string) int {
 		if err != nil {
 			fmt.Fprintf(os.Stderr,
 				"guildhall: member disable: %s: %v (already swept: "+
-					"%d key(s), %d serving token(s), %d linked node(s))\n",
+					"%d member token(s), %d API key(s), %d linked node(s))\n",
 				st.label, err, counts[0], counts[1], counts[2])
 			return 1
 		}
@@ -238,7 +240,7 @@ func runMemberDisable(args []string) int {
 
 	if total == 0 {
 		fmt.Fprintf(os.Stderr,
-			"guildhall: member disable: no keys, tokens, or linked nodes "+
+			"guildhall: member disable: no member tokens, API keys, or linked nodes "+
 				"for %s — the name is unknown here, or the member is "+
 				"already disabled\n",
 			name)
@@ -246,7 +248,7 @@ func runMemberDisable(args []string) int {
 	}
 
 	fmt.Fprintf(os.Stderr,
-		"guildhall: disabled %s — %d key(s), %d serving token(s), "+
+		"guildhall: disabled %s — %d member token(s), %d API key(s), "+
 			"%d linked node(s)\n",
 		name, counts[0], counts[1], counts[2])
 	// The founder should know about memberless entries: a phase-0
@@ -287,21 +289,22 @@ func flatNodes(path string) int {
 	return n
 }
 
-// sweepKeys opens the keys file and sweeps one member's keys: the
-// disable verb's first step (sweepTokens and sweepNodes hold the
+// sweepMemberTokens opens the member-tokens file and sweeps one
+// member's tokens: the
+// disable verb's first step (sweepAPIKeys and sweepNodes hold the
 // same shape for their stores).
-func sweepKeys(path, member string) (int, error) {
-	store, err := memberkey.OpenFile(path)
+func sweepMemberTokens(path, member string) (int, error) {
+	store, err := membertoken.OpenFile(path)
 	if err != nil {
 		return 0, err
 	}
 	return store.RevokeMember(member)
 }
 
-// sweepTokens opens the serving-tokens file and sweeps one member's
+// sweepAPIKeys opens the api-keys file and sweeps one member's
 // tokens.
-func sweepTokens(path, member string) (int, error) {
-	store, err := servingtoken.OpenFile(path)
+func sweepAPIKeys(path, member string) (int, error) {
+	store, err := apikey.OpenFile(path)
 	if err != nil {
 		return 0, err
 	}

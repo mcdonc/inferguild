@@ -3,8 +3,8 @@ package main
 // The members' invitation verbs (#117, moved from the guildhall
 // binary by #191): draft, cosign, show, list — the same HTTP client
 // of the hall's invitation API, now on the member verbs' plumbing.
-// The member key rides the same discipline every member verb holds:
-// $GUILD_KEY, piped stdin, or the masked prompt — never argv, never
+// The member token rides the same discipline every member verb holds:
+// $GUILD_TOKEN, piped stdin, or the masked prompt — never argv, never
 // stored. The sponsor reads a code back with "invite show" when the
 // mail degraded to hand-delivery; "invite list" reads the
 // attestation chain.
@@ -48,19 +48,19 @@ func usageInvite() {
        guild invite cosign <id>
        guild invite show <id>
        guild invite list
-flags: --hall <url>; the member key comes from $GUILD_KEY, stdin
+flags: --hall <url>; the member token comes from $GUILD_TOKEN, stdin
 when piped, or the terminal prompt`)
 }
 
-// inviteKey resolves the act's credential on the member verbs'
-// rule: GUILD_KEY, piped stdin, or the masked prompt — never argv.
-func inviteKey(verb string) (string, int) {
-	key, err := memberKey()
+// inviteToken resolves the act's credential on the member verbs'
+// rule: GUILD_TOKEN, piped stdin, or the masked prompt — never argv.
+func inviteToken(verb string) (string, int) {
+	tok, err := memberToken()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: invite %s: %v\n", verb, err)
 		return "", 2
 	}
-	return key, 0
+	return tok, 0
 }
 
 // runInviteDraft posts the draft: the invitee identity, the mailbox
@@ -83,12 +83,12 @@ func runInviteDraft(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	key, code := inviteKey("draft")
+	tok, code := inviteToken("draft")
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(*hall), "/invitations",
-		key, map[string]string{
+		tok, map[string]string{
 			"invitee": *name, "email": *to, "reason": *reason,
 		})
 	if err != nil {
@@ -118,12 +118,12 @@ func runInviteCosign(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	key, code := inviteKey("cosign")
+	tok, code := inviteToken("cosign")
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(*hall),
-		"/invitations/"+id+"/cosign", key, map[string]string{})
+		"/invitations/"+id+"/cosign", tok, map[string]string{})
 	if err != nil {
 		return callFailed("invite cosign "+id, err)
 	}
@@ -151,12 +151,12 @@ func runInviteShow(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	key, code := inviteKey("show")
+	tok, code := inviteToken("show")
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("GET", hallOf(*hall),
-		"/invitations/"+id, key, nil)
+		"/invitations/"+id, tok, nil)
 	if err != nil {
 		return callFailed("invite show "+id, err)
 	}
@@ -175,12 +175,12 @@ func runInviteList(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	key, code := inviteKey("list")
+	tok, code := inviteToken("list")
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("GET", hallOf(*hall),
-		"/invitations", key, nil)
+		"/invitations", tok, nil)
 	if err != nil {
 		return callFailed("invite list", err)
 	}

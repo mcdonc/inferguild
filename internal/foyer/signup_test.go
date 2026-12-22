@@ -105,7 +105,7 @@ func TestSignupFormMints(t *testing.T) {
 	srv := startSignupPage(t, liveLookup,
 		func(code, name string) (foyer.SignupGrant, error) {
 			gotCode, gotName = code, name
-			return foyer.SignupGrant{Member: name, Key: "mk_one"}, nil
+			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
 		}, "")
 
 	status, body := postForm(t,
@@ -120,18 +120,18 @@ func TestSignupFormMints(t *testing.T) {
 	}
 	for _, want := range []string{
 		"welcome to Longhall, cy",
-		"mk_one",
+		"mt_one",
 		"shown once, and never again",
 		"password manager",
-		"guild token issue",
+		"guild issue",
 		"guild link approve",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)
 		}
 	}
-	if strings.Count(body, "mk_one") != 1 {
-		t.Errorf("the key renders %d times; once is the contract",
+	if strings.Count(body, "mt_one") != 1 {
+		t.Errorf("the token renders %d times; once is the contract",
 			strings.Count(body, "mk_one"))
 	}
 
@@ -147,19 +147,19 @@ func TestSignupFormMints(t *testing.T) {
 	// The wire bytes are the redemption route's shape — the tags,
 	// not struct-field luck (Go's decoder matches case-blind, so an
 	// untagged struct would decode fine and still be wrong).
-	for _, want := range []string{`"member": "cy"`, `"key": "mk_one"`} {
+	for _, want := range []string{`"member": "cy"`, `"token": "mt_one"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("machine reply is not the redeem shape: %s", body)
 		}
 	}
 	var reply struct {
 		Member string `json:"member"`
-		Key    string `json:"key"`
+		Token  string `json:"token"`
 	}
 	if err := json.Unmarshal([]byte(body), &reply); err != nil {
 		t.Fatalf("decode: %v (%s)", err, body)
 	}
-	if reply.Member != "cy" || reply.Key != "mk_one" {
+	if reply.Member != "cy" || reply.Token != "mt_one" {
 		t.Fatalf("reply = %+v", reply)
 	}
 }
@@ -186,7 +186,7 @@ func TestSignupFormFaults(t *testing.T) {
 				return foyer.SignupGrant{}, errors.New(
 					"boom: /home/secret/keys.json: no such file")
 			}
-			return foyer.SignupGrant{Member: name, Key: "mk_x"}, nil
+			return foyer.SignupGrant{Member: name, Token: "mt_x"}, nil
 		}, "")
 
 	post := func(form map[string][]string) (int, string) {
@@ -263,7 +263,7 @@ func TestSignupFormFaults(t *testing.T) {
 func TestSignupPrefixTwins(t *testing.T) {
 	srv := startSignupPage(t, liveLookup,
 		func(string, string) (foyer.SignupGrant, error) {
-			return foyer.SignupGrant{Member: "cy", Key: "mk_one"}, nil
+			return foyer.SignupGrant{Member: "cy", Token: "mt_one"}, nil
 		}, "/my/hall")
 	status, body := get(t, srv.URL+"/my/hall/signup/inv_GOODCODE23")
 	if status != http.StatusOK {

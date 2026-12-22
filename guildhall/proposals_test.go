@@ -21,7 +21,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -611,24 +611,24 @@ func TestSuggestTierPrice(t *testing.T) {
 func TestProposalRoutesFounderGated(t *testing.T) {
 	s := newSurface(t)
 	dir := t.TempDir()
-	keys, err := memberkey.CreateFile(
-		filepath.Join(dir, "keys.json"),
+	memberTokens, err := membertoken.CreateFile(
+		filepath.Join(dir, "member-tokens.json"),
 	)
 	if err != nil {
-		t.Fatalf("memberkey.CreateFile: %v", err)
+		t.Fatalf("membertoken.CreateFile: %v", err)
 	}
 	if err := s.led.EnsureMember("ada"); err != nil {
 		t.Fatalf("EnsureMember(ada): %v", err)
 	}
-	adaKey, err := keys.Issue("ada")
+	adaToken, err := memberTokens.Issue("ada")
 	if err != nil {
 		t.Fatalf("Issue(ada): %v", err)
 	}
-	founderKey, err := keys.Issue("founder")
+	founderKey, err := memberTokens.Issue("founder")
 	if err != nil {
 		t.Fatalf("Issue(founder): %v", err)
 	}
-	msurf := memberWiringOf(keys, nil, s.led, nil, "founder", -100,
+	msurf := memberWiringOf(memberTokens, nil, s.led, nil, "founder", -100,
 		nil, discardLogger())
 	mux := http.NewServeMux()
 	mountProposalRoutes(mux, s.q, founderGateOf(msurf))
@@ -641,7 +641,7 @@ func TestProposalRoutesFounderGated(t *testing.T) {
 		t.Fatalf("keyless read: %d, %v, want 401", sc, err)
 	}
 	// A plain member's key: the fixed 403.
-	sc, _, err = proposalGateGet(srv, adaKey)
+	sc, _, err = proposalGateGet(srv, adaToken)
 	if err != nil || sc != http.StatusForbidden {
 		t.Fatalf("plain-member read: %d, %v, want 403", sc, err)
 	}

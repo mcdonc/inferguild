@@ -51,7 +51,7 @@ func TestAttestationImmutable(t *testing.T) {
 
 // TestPreHashRowsReadBackEmpty is migration v7's upgrade path
 // (#120), the v6 pattern's twin: a v6-era ledger — invitations and
-// all, no key_hash column — opens under the new binary, the ALTER
+// all, no token_hash column — opens under the new binary, the ALTER
 // lands, the pre-#120 row reads an empty fingerprint (the truth:
 // no grant had recorded one), and a fresh grant writes the hash
 // beside the accepted stamp at the new shape.
@@ -117,8 +117,8 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 	if err != nil || row == nil {
 		t.Fatalf("invitation = %v, %v; want the seeded row", row, err)
 	}
-	if row.KeyHash != "" {
-		t.Fatalf("pre-#120 row reads key_hash %q, want empty", row.KeyHash)
+	if row.TokenHash != "" {
+		t.Fatalf("pre-#120 row reads token_hash %q, want empty", row.TokenHash)
 	}
 
 	// The store still writes at the v7 shape beside the old row:
@@ -132,7 +132,7 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 		t.Fatalf("grant at the v7 shape: %v", err)
 	}
 	granted, err := s.Invitation(byID.ID)
-	if err != nil || granted == nil || granted.KeyHash != "aa64" {
+	if err != nil || granted == nil || granted.TokenHash != "aa64" {
 		t.Fatalf("granted row = %v, %v; want the fingerprint through",
 			granted, err)
 	}

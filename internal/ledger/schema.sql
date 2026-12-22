@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS metered_jobs (
 -- Metering rows are written once, on the terminal path (#33's
 -- contract), and never rewritten — the node's report is audit data
 -- beside the gateway's count, never a number that moves a balance.
--- token is the serving token's label (#133) — the app that held the
+-- token is the API key's label (#133) — the app that held the
 -- credential the request authenticated with. Empty for the dev
 -- loop and for rows written before #133.
 
@@ -148,12 +148,12 @@ CREATE TABLE IF NOT EXISTS invitations (
     minted_at   TEXT NOT NULL DEFAULT '',
     expires     TEXT NOT NULL DEFAULT '',
     granted_at  TEXT NOT NULL DEFAULT '',
-    key_hash    TEXT NOT NULL DEFAULT ''
+    token_hash    TEXT NOT NULL DEFAULT ''
 );
 
 -- A minted code is unique — the code is the capability, and two
 -- live invitations cannot share one. Drafts carry no code yet, so
--- the uniqueness is partial. key_hash (#120) is the minted member
+-- the uniqueness is partial. token_hash (#120) is the minted member
 -- key's fingerprint, written by the grant — the accepted account
 -- is answerable: sponsor, cosigner, reason, accepted-at, key.
 

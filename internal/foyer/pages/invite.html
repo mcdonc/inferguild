@@ -5,5 +5,5 @@
 {{end}}{{if .Reason}}<p>why: {{.Reason}}</p>
 {{end}}<p>this invitation was made for <code>{{.Email}}</code>{{if .Expires}} and expires {{.Expires}}{{end}}.</p>
 <p>keep this link and your code <code>{{.Code}}</code> safe: whoever holds them becomes the member.</p>
-{{if .SignupURL}}<p><a href="{{.SignupURL}}">sign up here</a> — read the rules, take your key.</p>
+{{if .SignupURL}}<p><a href="{{.SignupURL}}">sign up here</a> — read the rules, take your member token.</p>
 {{end}}{{end}}

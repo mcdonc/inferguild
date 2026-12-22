@@ -15,7 +15,7 @@
 //     everything else stays.
 //   - GET /signup/{code} and POST /signup/{code} are the signup
 //     page (#120): the attestation and the house rules beside the
-//     form, and the mint that answers it — the member key, shown
+//     form, and the mint that answers it — the member token, shown
 //     once. The invite code is the capability here too; the mint
 //     itself is the guildhall's Signup seam.
 //   - GET /invite/{code} is the attestation read (#117): the page

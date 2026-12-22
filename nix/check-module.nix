@@ -51,7 +51,7 @@ let
   svc = cfg.systemd.services.guildhall;
   exec = svc.serviceConfig.ExecStart;
 
-  # The minimal shape: enable only — auth off, no member keys, no
+  # The minimal shape: enable only — auth off, no member tokens, no
   # TLS, no catalog, no release dir. The conditional half of the
   # flag line: what must be absent.
   evalMin = nixpkgs.lib.nixosSystem {
@@ -62,8 +62,8 @@ let
         services.guildhall = {
           enable = true;
           auth = false;
-          memberKeysFile = null;
-          apiTokensFile = null;
+          memberTokensFile = null;
+          apiKeysFile = null;
         };
       }
     ];
@@ -180,8 +180,8 @@ in
 assert configHas configText "addr" "'0.0.0.0:443'";
 assert configHas configText "ledger" "/var/lib/guildhall/ledger.db";
 assert configHas configText "tokens" "/var/lib/guildhall/tokens.json";
-assert configHas configText "member-keys" "/var/lib/guildhall/member-keys.json";
-assert configHas configText "api-tokens" "/var/lib/guildhall/api-tokens.json";
+assert configHas configText "member-tokens" "/var/lib/guildhall/member-tokens.json";
+assert configHas configText "api-keys" "/var/lib/guildhall/api-keys.json";
 assert configHas configText "tls-cert" "/etc/guildhall/fullchain.pem";
 assert configHas configText "tls-key" "/etc/guildhall/key.pem";
 assert configHas configText "catalog" "/etc/guildhall/catalog.json";
@@ -231,7 +231,7 @@ assert cfg.users.users.guildhall.isSystemUser or false == true;
 assert cfg.users.users.guildhall.uid or 0 == 982;
 
 # The minimal shape: the conditional keys are exactly the ones the
-# unset options imply — no member keys (auth off, store null), no
+# unset options imply — no member tokens (auth off, store null), no
 # TLS, no catalog, no release dir, no link base, no challenge
 # scheduler. The dispatch floor renders unconditionally: the
 # module's default matches the binary's.
@@ -241,8 +241,8 @@ assert configHas configTextMin "auth" "'false'";
 # internal/halladdr's Port; this pins the two literals together, and
 # a one-sided change fails the check.
 assert configHas configTextMin "addr" "'127.0.0.1:8093'";
-assert configAbsent configTextMin "member-keys";
-assert configAbsent configTextMin "api-tokens";
+assert configAbsent configTextMin "member-tokens";
+assert configAbsent configTextMin "api-keys";
 assert configAbsent configTextMin "tls-cert";
 assert configAbsent configTextMin "catalog";
 assert configAbsent configTextMin "release-dir";

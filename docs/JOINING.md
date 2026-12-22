@@ -40,7 +40,7 @@ short version: "be fair, don't be a creep, nobody here gets paid,
 contribute hardware, not accounts"). Your mailbox is already on
 the invitation, shown read-only; you type your display name — the
 one your sponsor attested — tick the agreement, and press join.
-The page prints your **member key**. It shows once, and the guild
+The page prints your **member token**. It shows once, and the guild
 cannot re-issue it, so store it in a password manager, not a
 config file. That's it. You're a member.
 
@@ -55,11 +55,11 @@ guild cannot tell which one you walked in through.
 
 ## 3. If you just want to use AI
 
-Your apps get their own credential: a **serving token**. You mint
-one per app, with your member key:
+Your apps get their own credential: a **API key**. You mint
+one per app, with your member token:
 
 ```
-guild token issue --label laptop-openai
+guild issue --label laptop-openai
 ```
 
 Paste the token into the app that accepts a custom
@@ -74,21 +74,21 @@ the served model list live from the guildhall, so the picker never
 rots. Pi's footer hard-codes a `$` glyph and has no currency
 field, so the extension supplies no cost rate and shows no cost
 tab. The ledger's groats stay on the guild side. Set
-`GUILD_HALL` and `GUILD_TOKEN` (the serving token) and restart pi.
+`GUILD_HALL` and `GUILD_TOKEN` (the API key) and restart pi.
 No `models.json` editing, ever.
 
 The token is the app's key, not yours. It can spend your tab, and
 that is all. It cannot sign in as you, approve a machine, change
 your account, or read your balance. If your laptop leaks the token
 (a dotfile landed in a repo, or you pasted it into a support
-question), revoke that one token yourself (`guild token revoke`),
+question), revoke that one token yourself (`guild revoke`),
 mint a fresh one, and reconfigure the one app. Nothing else moves:
 your account, your machines, and your other apps stand. Each app
 carries its own label, so the ledger shows which app spent what.
 
-Your member key is different, and it stays yours. It approves your
+Your member token is different, and it stays yours. It approves your
 machines and opens your tab. It never goes into an app config.
-Give an app a serving token, always.
+Give an app an API key, always.
 
 Your address is where the club's mail finds you. It starts as the
 mailbox your sponsor attested, the one shown on the signup page.
@@ -222,7 +222,7 @@ builds.)
       that answers like itself carries the club's behavioral
       guarantee.
 - The installer prints a claim id, the machine's link request.
-  Approve it from any machine that holds your member key:
+  Approve it from any machine that holds your member token:
   `guild link list` shows every machine asking, `guild link
   approve <code>` says yes, `guild link deny` says no. Nothing to
   click. Now the club knows that computer is yours.
@@ -353,7 +353,7 @@ friends run on hardware they already own.
 | Step | The machinery (for builders) |
 | ---- | ---------------------------- |
 | invite + house rules | two signatures before a code exists — [PROTOCOL §10](PROTOCOL.md#10-invitations--the-attestation-lifecycle); private guild, real identity, AUP — [DESIGN: lawfulness](DESIGN.md#lawfulness) |
-| use-only membership | a serving token per app + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
+| use-only membership | an API key per app + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
 | one path at install | attach your engine — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
 | the installer | verification before writes, the attach config, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#guild-distribution) |
 | "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |

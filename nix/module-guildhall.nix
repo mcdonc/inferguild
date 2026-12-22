@@ -16,7 +16,7 @@
 #     releaseDir = "/srv/inferguild-release";
 #   };
 #
-# Secret files (member keys, serving tokens, the catalog key) are
+# Secret files (member tokens, API keys, the catalog key) are
 # paths the operator provisions — owned by the service user, mode
 # 0600. Files from a secret manager (sops-nix, agenix) work for
 # those: the server only reads them. The challenge probe file
@@ -25,15 +25,15 @@
 # can render it the same way. The tokens store is different:
 # link.granted mints into it at runtime, so it is state, not a
 # provisioned secret — it stays inside the state dir. The founder
-# mints member keys (the trust root's unilateral mint,
-# `guildhall key issue`); members mint their own serving tokens
-# through the hall's member API (`guild token issue`); the founder
+# mints member tokens (the trust root's unilateral mint,
+# `guildhall token issue`); members mint their own API keys
+# through the hall's member API (`guild issue`); the founder
 # revokes by name:
 #
-#   guildhall key issue --member alice --keys /var/lib/guildhall/member-keys.json
-#   guild token revoke alice laptop-openai \
+#   guildhall token issue --member alice --member-tokens /var/lib/guildhall/member-tokens.json
+#   guild revoke alice laptop-openai \
 #     --hall https://guildhall.example.org
-#   (the founder key reaches the verb through $GUILD_KEY, piped
+#   (the founder key reaches the verb through $GUILD_TOKEN, piped
 #   stdin, or the terminal prompt — never argv, the same rule the
 #   member verbs hold)
 #
@@ -78,14 +78,14 @@ let
     [ stateName ]
     ++ lib.optional (!backupInsideState && cfg.backup.enable) backupName;
 
-  # The member-keys and serving-token stores the module seeds when
+  # The member-token and API-key stores the module seeds when
   # they are the default ones inside the state dir (the guildhall
   # refuses to boot without either when auth is on). An operator-set
   # path is the operator's file — the module never writes there.
-  memberKeysDefault = toString (cfg.dataDir + "/member-keys.json");
-  memberKeysSeeded = cfg.memberKeysFile == null || toString cfg.memberKeysFile == memberKeysDefault;
-  apiTokensDefault = toString (cfg.dataDir + "/api-tokens.json");
-  apiTokensSeeded = cfg.apiTokensFile == null || toString cfg.apiTokensFile == apiTokensDefault;
+  memberTokensDefault = toString (cfg.dataDir + "/member-tokens.json");
+  memberTokensSeeded = cfg.memberTokensFile == null || toString cfg.memberTokensFile == memberTokensDefault;
+  apiKeysDefault = toString (cfg.dataDir + "/api-keys.json");
+  apiKeysSeeded = cfg.apiKeysFile == null || toString cfg.apiKeysFile == apiKeysDefault;
   tokensDefault = toString (cfg.dataDir + "/tokens.json");
   tokensSeeded = toString cfg.tokensFile == tokensDefault;
 
@@ -94,12 +94,12 @@ let
   # to the binary plus --config <path>. The keys are the flag names,
   # so the file's vocabulary is the command line's. The document
   # carries paths, never secret material (#53, #133): the token
-  # stores, member keys, and serving tokens keep their own 0600 files
+  # stores, member tokens, and API keys keep their own 0600 files
   # and the seeding below owns them.
-  memberKeysPath =
-    if cfg.memberKeysFile != null then toString cfg.memberKeysFile else toString (cfg.dataDir + "/member-keys.json");
-  apiTokensPath =
-    if cfg.apiTokensFile != null then toString cfg.apiTokensFile else toString (cfg.dataDir + "/api-tokens.json");
+  memberTokensPath =
+    if cfg.memberTokensFile != null then toString cfg.memberTokensFile else toString (cfg.dataDir + "/member-tokens.json");
+  apiKeysPath =
+    if cfg.apiKeysFile != null then toString cfg.apiKeysFile else toString (cfg.dataDir + "/api-keys.json");
 
   configAttrs =
     {
@@ -112,11 +112,11 @@ let
       "max-tokens" = cfg.maxTokens;
       "max-tok-s" = cfg.maxTokS;
     }
-    // lib.optionalAttrs (cfg.memberKeysFile != null || cfg.auth) {
-      "member-keys" = memberKeysPath;
+    // lib.optionalAttrs (cfg.memberTokensFile != null || cfg.auth) {
+      "member-tokens" = memberTokensPath;
     }
-    // lib.optionalAttrs (cfg.apiTokensFile != null || cfg.auth) {
-      "api-tokens" = apiTokensPath;
+    // lib.optionalAttrs (cfg.apiKeysFile != null || cfg.auth) {
+      "api-keys" = apiKeysPath;
     }
     // lib.optionalAttrs (!cfg.auth) { auth = false; }
     // lib.optionalAttrs (cfg.tlsCertFile != null) {
@@ -207,7 +207,7 @@ in
       default = "/var/lib/guildhall";
       description = ''
         The guildhall's state directory: the ledger store, the default
-        member-keys and tokens stores, and the default backup dir.
+        member-tokens and tokens stores, and the default backup dir.
         systemd creates it before the unit starts (StateDirectory)
         and owns it to the service user at mode 0750, or 2770 under
         operatorUsers. Must live under /var/lib.
@@ -251,7 +251,7 @@ in
       type = lib.types.bool;
       default = true;
       description = ''
-        Serving-token auth on the OpenAI surface (#133). The dev
+        API-key auth on the OpenAI surface (#133). The dev
         loop's `--auth=false` — a guildhall that answers
         unauthenticated requests — has no place in a NixOS service;
         set this false only for throwaway test instances.
@@ -272,38 +272,38 @@ in
       '';
     };
 
-    memberKeysFile = lib.mkOption {
+    memberTokensFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
-      default = cfg.dataDir + "/member-keys.json";
-      defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/member-keys.json";
+      default = cfg.dataDir + "/member-tokens.json";
+      defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/member-tokens.json";
       description = ''
-        The member-keys store — key hashes only, never the keys.
-        The member key is the account root: it drives the member
+        The member-tokens store — key hashes only, never the tokens.
+        The member token is the account root: it drives the member
         API (links, address, tokens, the tab — #157, #158). It never
         authenticates `/v1` (#133). The default store inside
-        dataDir is seeded empty by the module; mint keys into it
-        with `guildhall key issue`. An operator-set path must exist
+        dataDir is seeded empty by the module; mint tokens into it
+        with `guildhall token issue`. An operator-set path must exist
         before boot. Set to `null` together with `auth = false` for
-        a guildhall with no member keys at all.
+        a guildhall with no member tokens at all.
       '';
     };
 
-    apiTokensFile = lib.mkOption {
+    apiKeysFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
-      default = cfg.dataDir + "/api-tokens.json";
-      defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/api-tokens.json";
+      default = cfg.dataDir + "/api-keys.json";
+      defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/api-keys.json";
       description = ''
-        The serving-tokens store (#133) — token hashes only, never
-        the tokens. One labeled token per app; the OpenAI surface
-        authenticates it and refuses the member key. The default
+        The api-keys store (#133) — token hashes only, never
+        the tokens. One labeled key per app; the OpenAI surface
+        authenticates it and refuses the member token. The default
         store inside dataDir is seeded empty by the module; members
-        mint tokens into it with `guild token issue` (the member
+        mint tokens into it with `guild issue` (the member
         key through the hall's member API), and the founder revokes
-        by name with `guild token revoke <member> <label>` — the
-        founder's member key through the same API (#191). An
+        by name with `guild revoke <member> <label>` — the
+        founder's member token through the same API (#191). An
         operator-set path must exist before boot. Set to `null`
         together with `auth = false` for a guildhall with no
-        serving tokens.
+        API keys.
       '';
     };
 
@@ -385,8 +385,8 @@ in
         their invitation drafts self-execute, their invitations need
         no cosign, and the invite list reads the whole attestation
         chain. Default null: the flag is not passed and the hall runs
-        with no founder. Mint the founder's member key with the
-        packaged CLI (`guildhall key issue --member <name>`) — the
+        with no founder. Mint the founder's member token with the
+        packaged CLI (`guildhall token issue --member <name>`) — the
         module never holds keys.
       '';
     };
@@ -663,16 +663,16 @@ in
       after = [ "network.target" ];
 
       # The three stores the guildhall expects but never creates:
-      # the empty member-keys store (auth is on by default and boot
-      # refuses without it — mint the first key into it with
-      # `guildhall key issue`), the empty serving-tokens store (boot
+      # the empty member-tokens store (auth is on by default and boot
+      # refuses without it — mint the first token into it with
+      # `guildhall token issue`), the empty api-keys store (boot
       # refuses without it too — members mint into it with
-      # `guild token issue`, #133, and the founder revokes by name),
+      # `guild issue`, #133, and the founder revokes by name),
       # and the empty tokens store
       # (boot refuses without it too, and link.granted mints into
       # it, so the service user owns all three). Only the default
       # stores inside the state dir are seeded; operator-set
-      # member-key and api-tokens paths are the operator's files. The state dir itself is systemd's:
+      # member-token and api-keys paths are the operator's files. The state dir itself is systemd's:
       # StateDirectory creates it owned by User=/Group= at mode 0750
       # before the mount namespace builds, so a fresh host boots
       # green (#124); with operatorUsers the mode renders 2770 instead
@@ -700,15 +700,15 @@ in
               # store unwritable for the service user (tokens are
               # minted into at runtime). A read-only bind mount parked
               # at a default store path fails here loudly — put
-              # provisioned files on memberKeysFile instead.
+              # provisioned files on memberTokensFile instead.
               seed() {
                 [ -e "$1" ] || printf '{}' > "$1"
                 chown ${lib.escapeShellArg cfg.user}:${lib.escapeShellArg cfg.group} "$1"
                 chmod 0600 "$1"
               }
               ${lib.optionalString tokensSeeded "seed ${lib.escapeShellArg tokensDefault}"}
-              ${lib.optionalString ((cfg.memberKeysFile != null || cfg.auth) && memberKeysSeeded) "seed ${lib.escapeShellArg memberKeysDefault}"}
-              ${lib.optionalString ((cfg.apiTokensFile != null || cfg.auth) && apiTokensSeeded) "seed ${lib.escapeShellArg apiTokensDefault}"}
+              ${lib.optionalString ((cfg.memberTokensFile != null || cfg.auth) && memberTokensSeeded) "seed ${lib.escapeShellArg memberTokensDefault}"}
+              ${lib.optionalString ((cfg.apiKeysFile != null || cfg.auth) && apiKeysSeeded) "seed ${lib.escapeShellArg apiKeysDefault}"}
               ${lib.optionalString (cfg.operatorUsers != [ ]) ''
                 # The operator accounts (#174): the stores are group
                 # writable and the lock siblings openable by both
@@ -720,8 +720,8 @@ in
                   chmod 0660 "$1"
                 }
                 ${lib.optionalString tokensSeeded "ops ${lib.escapeShellArg tokensDefault}"}
-                ${lib.optionalString ((cfg.memberKeysFile != null || cfg.auth) && memberKeysSeeded) "ops ${lib.escapeShellArg memberKeysDefault}"}
-                ${lib.optionalString ((cfg.apiTokensFile != null || cfg.auth) && apiTokensSeeded) "ops ${lib.escapeShellArg apiTokensDefault}"}
+                ${lib.optionalString ((cfg.memberTokensFile != null || cfg.auth) && memberTokensSeeded) "ops ${lib.escapeShellArg memberTokensDefault}"}
+                ${lib.optionalString ((cfg.apiKeysFile != null || cfg.auth) && apiKeysSeeded) "ops ${lib.escapeShellArg apiKeysDefault}"}
                 for l in ${lib.escapeShellArg (toString cfg.dataDir)}/*.lock; do
                   [ -e "$l" ] || continue
                   chmod 0666 "$l"
@@ -766,10 +766,10 @@ in
       };
     };
 
-    # The operator's CLI on PATH — key minting (`guildhall key
+    # The operator's CLI on PATH — token minting (`guildhall token
     # issue`), the catalog key (`guildhall catalog keygen`), the
     # token CLI, and the invitations API. Link approval is the
-    # member key's act, driven by the `guild` CLI (#158).
+    # member token's act, driven by the `guild` CLI (#158).
     environment.systemPackages = [ cfg.package ];
   };
 }

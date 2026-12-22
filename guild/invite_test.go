@@ -2,7 +2,7 @@ package main
 
 // The invitation verbs' client tests (#191, ported from the
 // guildhall CLI's loop test): the verbs drive the hall's
-// invitation API with the member key on the Authorization header,
+// invitation API with the member token on the Authorization header,
 // post the draft's attested fields, print the attestation JSON,
 // and refuse with the API's sentence. The server halves — the
 // two-signature gate, the mint, the mail — are pinned in the
@@ -50,12 +50,12 @@ func newInviteStub(t *testing.T, reply string, status int) *inviteStub {
 }
 
 // TestInviteDraftPostsAttestation pins the draft: --to, --name, and
-// --reason land in the posted JSON, the member key rides the
+// --reason land in the posted JSON, the member token rides the
 // header, and the attestation prints on stdout.
 func TestInviteDraftPostsAttestation(t *testing.T) {
 	st := newInviteStub(t,
 		`{"status":"drafted","invitee":"cy"}`, http.StatusCreated)
-	t.Setenv("GUILD_KEY", "mk_ada_test")
+	t.Setenv("GUILD_TOKEN", "mk_ada_test")
 
 	out := captureVerb(t, func() int {
 		return runInviteDraft([]string{
@@ -67,7 +67,7 @@ func TestInviteDraftPostsAttestation(t *testing.T) {
 		t.Fatalf("draft: exit %d, output %s", out.code, out.exit)
 	}
 	if st.bearer != "Bearer mk_ada_test" {
-		t.Fatalf("draft lost the member key: %q", st.bearer)
+		t.Fatalf("draft lost the member token: %q", st.bearer)
 	}
 	for _, field := range []string{
 		"cy@example.com", "cy", "climbing partner",
@@ -90,7 +90,7 @@ func TestInviteDraftPostsAttestation(t *testing.T) {
 func TestInviteCosignShowList(t *testing.T) {
 	st := newInviteStub(t, `{"code":"inv_ABC123DEFG"}`,
 		http.StatusOK)
-	t.Setenv("GUILD_KEY", "mk_ada_test")
+	t.Setenv("GUILD_TOKEN", "mk_ada_test")
 
 	out := captureVerb(t, func() int {
 		return runInviteCosign([]string{"1", "--hall", st.srv.URL})
@@ -128,7 +128,7 @@ func TestInviteCosignShowList(t *testing.T) {
 func TestInviteRefusalKeepsSentence(t *testing.T) {
 	st := newInviteStub(t, "tenure: the guild is too young",
 		http.StatusForbidden)
-	t.Setenv("GUILD_KEY", "mk_ada_test")
+	t.Setenv("GUILD_TOKEN", "mk_ada_test")
 
 	out := captureVerbErr(t, func() int {
 		return runInviteDraft([]string{
@@ -142,7 +142,7 @@ func TestInviteRefusalKeepsSentence(t *testing.T) {
 }
 
 // TestInviteBareRefuses pins the dispatch: a bare `guild invite`
-// exits 2 before any request (the keyless memberKey path is the
+// exits 2 before any request (the keyless memberToken path is the
 // shared plumbing's, not this verb's).
 func TestInviteBareRefuses(t *testing.T) {
 	if code := runInvite([]string{}); code != 2 {

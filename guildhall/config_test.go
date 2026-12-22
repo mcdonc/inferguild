@@ -38,7 +38,7 @@ type testValues struct {
 // daemon uses — string, bool, whole number, float, duration — so the
 // overlay's behavior is exercised across the types its settings
 // actually take. The overlay is flag-agnostic: it walks the document's
-// keys and hands each to its flag's parser, so these stand in for
+// memberTokens and hands each to its flag's parser, so these stand in for
 // the hall's thirty-six.
 func testFlagSet(t *testing.T) (*flag.FlagSet, *testValues) {
 	t.Helper()
@@ -211,7 +211,7 @@ func TestResolveConfigEmptyDocumentIsTheFlagBoot(t *testing.T) {
 
 // TestResolveConfigNonMappingDocumentRefusesTheBoot pins the shape
 // of a document that is valid YAML but not a mapping: a top-level
-// list or a bare scalar. The overlay walks a mapping's keys, so
+// list or a bare scalar. The overlay walks a mapping's memberTokens, so
 // anything else is refused at the parse, not treated as empty.
 func TestResolveConfigNonMappingDocumentRefusesTheBoot(t *testing.T) {
 	for name, body := range map[string]string{
@@ -234,14 +234,14 @@ func TestResolveConfigNonMappingDocumentRefusesTheBoot(t *testing.T) {
 
 // TestResolveConfigDuplicateKeysRefuseTheBoot pins that a document
 // repeating a key is refused at the parse, not silently resolved to
-// the last value. yaml.v3 rejects duplicate keys by default, and the
+// the last value. yaml.v3 rejects duplicate memberTokens by default, and the
 // resolver lets that refusal stand.
 func TestResolveConfigDuplicateKeysRefuseTheBoot(t *testing.T) {
 	fs, _ := testFlagSet(t)
 	path := writeConfigFile(t, "rate: 1\nrate: 2\n")
 	err := resolveConfig(path, map[string]bool{}, fs)
 	if err == nil {
-		t.Fatal("want a refusal for duplicate keys, got nil")
+		t.Fatal("want a refusal for duplicate memberTokens, got nil")
 	}
 	if !strings.Contains(err.Error(), "parsing config") {
 		t.Errorf("error %q should report a parse refusal", err)

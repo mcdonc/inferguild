@@ -1,7 +1,7 @@
 // The model-proposal surface (#119): the hall-side half of the
 // proposal flow. The daemon drafts its entry and the hub hands the
 // frame here (OnProposal); the queue holds the draft in the
-// ledger; the founder blesses it over their member key (#191) —
+// ledger; the founder blesses it over their member token (#191) —
 // "guild catalog approve", an HTTP client of the running hall
 // behind the founder gate. Approval merges the draft into the
 // founder's catalog file
@@ -156,7 +156,7 @@ func intakeOne(
 // the guildhall's mux: the founder reads the queue, approves, and
 // denies. #191 moves the gate off network locality: when a member
 // key store is open, every route mounts behind founderGateOf —
-// the founder's member key and the founding-cohort mark decide who
+// the founder's member token and the founding-cohort mark decide who
 // may act, and a deployment may expose the hall past localhost
 // without exposing the queue. A nil gate (no key store, the dev
 // loop's --auth=false) keeps the phase-0 posture: the routes stand

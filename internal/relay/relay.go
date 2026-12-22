@@ -108,13 +108,13 @@ type Config struct {
 
 	// Identify maps a client request to a member id — the
 	// caller-identity seam the ledger lands on (debit, self-dealing
-	// denial) and, since #133, the serving-token gate: ok false rejects
+	// denial) and, since #133, the api-key gate: ok false rejects
 	// the request with 401 before the router, before the body is
 	// read, before any node is picked — one fixed answer for a
 	// missing, malformed, unknown, and revoked token (no oracle), a
-	// member key included (the key is the account root; it left the
+	// member token included (the key is the account root; it left the
 	// OpenAI surface with #133). The second return is the presented
-	// credential's label — the serving token's issue-time name, the
+	// credential's label — the API key's issue-time name, the
 	// word the request log and the metering row carry so a leak is
 	// attributable to its app. "" when the caller authenticated
 	// without a label (the dev loop's seam names no credential).
@@ -281,9 +281,9 @@ func (r *Relay) Handler() http.Handler {
 // authMember resolves the request's member through Identify — the
 // one gate both client-facing handlers share (#53, #133). ok false
 // writes the 401 itself: one fixed message whether the token was
-// missing, malformed, unknown, or revoked — or a member key, which
+// missing, malformed, unknown, or revoked — or a member token, which
 // the OpenAI surface refuses since #133 (the key is the account
-// root; apps carry serving tokens). WWW-Authenticate names the
+// root; apps carry API keys). WWW-Authenticate names the
 // scheme a correct client should retry with. It runs after the
 // handler's method check (a wrong method is 405 with no auth
 // check) and before the body is read or the router consulted. The

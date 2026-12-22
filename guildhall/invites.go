@@ -26,7 +26,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
-	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
 // inviteCfg is the resolved invitation flags — the four limits,
@@ -169,17 +169,17 @@ func (s *inviteSurface) ruleFrame(w http.ResponseWriter) (invite.Guild, bool) {
 }
 
 // inviteWiringOf builds the invitation surface (#117) from the
-// boot state: mounted when a ledger and a key store are both open
-// — the rows ride the ledger, auth rides the member keys — nil
+// boot state: mounted when a ledger and a member-token store are both open
+// — the rows ride the ledger, auth rides the member tokens — nil
 // when either is missing (the shapes that mint no invitations).
 func inviteWiringOf(
 	cfg serverCfg,
-	keys *memberkey.File,
+	memberTokens *membertoken.File,
 	led *ledger.Store,
 	base string,
 	log *slog.Logger,
 ) *inviteSurface {
-	if led == nil || keys == nil {
+	if led == nil || memberTokens == nil {
 		return nil
 	}
 	// The shared-relay posture (#121): a relay may stand for the
@@ -203,7 +203,7 @@ func inviteWiringOf(
 		mailOff = "--smtp-from"
 	}
 	return &inviteSurface{
-		keys: keys, led: led, base: base, guild: cfg.guildName,
+		memberTokens: memberTokens, led: led, base: base, guild: cfg.guildName,
 		limits: cfg.inv.limits(), founder: cfg.inv.founder,
 		sender: senderOf(&cfg.inv), mailOff: mailOff, log: log,
 		floorDefault: cfg.floor,
@@ -280,17 +280,17 @@ func humanWait(d time.Duration) string {
 }
 
 // inviteSurface is the invitation API's dependencies, wired once at
-// boot. The surface mounts when a ledger and a key store are both
-// open: auth rides the member keys, the rows ride the ledger, and
+// boot. The surface mounts when a ledger and a member-token store are both
+// open: auth rides the member tokens, the rows ride the ledger, and
 // either missing means the guild mints no invitations.
 type inviteSurface struct {
-	keys    *memberkey.File
-	led     *ledger.Store
-	base    string // the hall's advertised origin (the link base)
-	guild   string
-	limits  invite.Limits
-	founder string
-	sender  mail.Sender // nil = mail off, hand-delivery
+	memberTokens *membertoken.File
+	led          *ledger.Store
+	base         string // the hall's advertised origin (the link base)
+	guild        string
+	limits       invite.Limits
+	founder      string
+	sender       mail.Sender // nil = mail off, hand-delivery
 	// mailOff is the flag whose absence turned mail off — the hint
 	// the per-mint warning carries. inviteWiringOf always sets it:
 	// --smtp-addr when no relay is named, --smtp-from when a relay
@@ -351,7 +351,7 @@ func (s *inviteSurface) factsOf(name string) (invite.Member, error) {
 }
 
 // mountInvitationRoutes registers the members' invitation API on
-// the guildhall's mux. Called only when a ledger and a key store
+// the guildhall's mux. Called only when a ledger and a member-token store
 // are both open — the auth and the rows must both exist.
 func mountInvitationRoutes(mux *http.ServeMux, s *inviteSurface) {
 	mux.Handle("POST /invitations", s.auth(s.draftHandler))
@@ -360,19 +360,19 @@ func mountInvitationRoutes(mux *http.ServeMux, s *inviteSurface) {
 	mux.Handle("GET /invitations/{id}", s.auth(s.getHandler))
 }
 
-// auth is the member-key gate, byte-identical in shape to the
+// auth is the member-token gate, byte-identical in shape to the
 // member surfaces' (#53, #157): one Bearer header, one fixed 401,
 // no oracle.
 func (s *inviteSurface) auth(
 	next func(http.ResponseWriter, *http.Request, string),
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		tok, ok := memberkey.Bearer(req)
+		tok, ok := membertoken.Bearer(req)
 		if !ok {
 			s.unauthorized(w)
 			return
 		}
-		member, ok := s.keys.Lookup(tok)
+		member, ok := s.memberTokens.Lookup(tok)
 		if !ok {
 			s.unauthorized(w)
 			return
@@ -383,7 +383,7 @@ func (s *inviteSurface) auth(
 
 func (s *inviteSurface) unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
-	http.Error(w, "invalid or missing member key", http.StatusUnauthorized)
+	http.Error(w, "invalid or missing member token", http.StatusUnauthorized)
 }
 
 // draftBody is the draft's JSON shape: the invitee identity and the
@@ -636,7 +636,7 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 }
 
 // signupURL is the mail's link: the hall's advertised origin plus
-// the signup page (#120) — rules, form, the key shown once. The
+// the signup page (#120) — rules, form, the token shown once. The
 // attestation read stays one link away (the signup page's
 // /invite/ twin), but the mail sends the invitee to the page that
 // can mint.
@@ -738,8 +738,8 @@ func (s *inviteSurface) maySee(
 // attestation is the wire shape of one invitation row: the
 // attested fields verbatim, the code present only once minted, the
 // signup URL beside it — the sponsor's hand-off tool — and, once
-// granted, the minted key's fingerprint: the accepted account is
-// answerable down to the key (#120).
+// granted, the minted token's fingerprint: the accepted account is
+// answerable down to the token (#120).
 type attestation struct {
 	ID         int64  `json:"id"`
 	Invitee    string `json:"invitee"`
@@ -752,7 +752,7 @@ type attestation struct {
 	SignupURL  string `json:"signup_url,omitempty"`
 	Expires    string `json:"expires,omitempty"`
 	Granted    bool   `json:"granted"`
-	KeyHash    string `json:"key_hash,omitempty"`
+	TokenHash  string `json:"token_hash,omitempty"`
 	DraftedAt  string `json:"drafted_at"`
 	CosignedAt string `json:"cosigned_at,omitempty"`
 	MintedAt   string `json:"minted_at,omitempty"`
@@ -764,7 +764,7 @@ func newAttestation(inv *ledger.Invitation, s *inviteSurface) attestation {
 		ID: inv.ID, Invitee: inv.Invitee, Email: inv.Email,
 		Reason: inv.Reason, Sponsor: inv.Sponsor, Cosigner: inv.Cosigner,
 		Status: inv.Status, Code: inv.Code, Expires: inv.Expires,
-		Granted: inv.GrantedAt != "", KeyHash: inv.KeyHash,
+		Granted: inv.GrantedAt != "", TokenHash: inv.TokenHash,
 		DraftedAt:  inv.DraftedAt,
 		CosignedAt: inv.CosignedAt, MintedAt: inv.MintedAt,
 	}
@@ -802,7 +802,7 @@ func expiresOf(inv *ledger.Invitation) time.Time {
 // page): the rulebook
 // two answers for one member, each no carrying its reason. A
 // member missing from the ledger (the ledgerless dev shapes seed
-// keys before rows) gets honest nos with that as the reason.
+// memberTokens before rows) gets honest nos with that as the reason.
 func (s *inviteSurface) badgesOf(member string) account.Invites {
 	frame, err := s.frame()
 	if err != nil {
@@ -834,10 +834,10 @@ func refuseAll(why string) account.Invites {
 // signupOf is the signup page's mint seam (#120): the redemption
 // route's mechanics answering the foyer's error kinds, so the
 // browser form and the JSON redeem run one gate, one grant, and one
-// key mint. The name must be the attested invitee; the grant
-// records the key's fingerprint; a lost once-gate revokes the key
+// token mint. The name must be the attested invitee; the grant
+// records the token's fingerprint; a lost once-gate revokes the token
 // it minted, and the loser answers ErrInviteSpent with nothing in
-// hand. nil (no ledger or no key store) mounts no signup route.
+// hand. nil (no ledger or no member-token store) mounts no signup route.
 func signupOf(
 	s *inviteSurface,
 ) func(string, string) (foyer.SignupGrant, error) {
@@ -873,28 +873,28 @@ func signupOf(
 		if err := s.led.EnsureMember(name); err != nil {
 			return foyer.SignupGrant{}, s.broken(err, "record", name)
 		}
-		key, err := s.keys.Issue(name)
+		tok, err := s.memberTokens.Issue(name)
 		if err != nil {
-			return foyer.SignupGrant{}, s.broken(err, "mint the key for", name)
+			return foyer.SignupGrant{}, s.broken(err, "mint the token for", name)
 		}
 		if err := s.led.GrantInvitation(
-			inv.ID, memberkey.Fingerprint(key),
+			inv.ID, membertoken.Fingerprint(tok),
 		); err != nil {
 			// The once-gate refused at write time — the race lost, or
 			// the code died between the check and the grant. Undo the
 			// key: the winner's answer stands, the loser leaves with
 			// nothing (the redemption route's rule, kept here).
-			if rerr := s.keys.Revoke(key); rerr != nil {
+			if rerr := s.memberTokens.Revoke(tok); rerr != nil {
 				s.log.Error(
-					"invite redeemed elsewhere but the loser key revocation "+
-						"failed — revoke it by hand (member key issue for this "+
+					"invite redeemed elsewhere but the loser token revocation "+
+						"failed — revoke it by hand (member token issue for this "+
 						"member, or wait for its holder; nobody holds it)",
 					"member", name, "invite", inv.ID, "revoke_err", rerr,
 				)
 			}
 			return foyer.SignupGrant{}, foyer.ErrInviteSpent
 		}
-		return foyer.SignupGrant{Member: name, Key: key}, nil
+		return foyer.SignupGrant{Member: name, Token: tok}, nil
 	}
 }
 

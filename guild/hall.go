@@ -1,13 +1,13 @@
 // The member verbs' shared plumbing (issue #157): how `guild` finds
-// the hall, and how it holds the member key.
+// the hall, and how it holds the member token.
 //
 // The hall's base URL is the --hall flag, else $GUILD_HALL, else the
 // dev hall at the default address (internal/halladdr, #194).
 //
-// The member key's discipline is the acceptance criterion's core:
+// The member token's discipline is the acceptance criterion's core:
 // no verb accepts it on the command line — argv is visible to every
 // other process on the machine and lives in shell history. The key
-// comes from $GUILD_KEY, from stdin when stdin is piped (the agent
+// comes from $GUILD_TOKEN, from stdin when stdin is piped (the agent
 // recipe's path), or from a masked prompt on the terminal (the
 // member typing it per act). It is never logged, never written to a
 // store, never echoed into an error message: the only place a key
@@ -62,13 +62,13 @@ func hallOf(hall string) string {
 	return strings.TrimRight(hall, "/")
 }
 
-// memberKey resolves the act's credential, in the order the docs
-// promise: $GUILD_KEY, then piped stdin, then the masked prompt on
+// memberToken resolves the act's credential, in the order the docs
+// promise: $GUILD_TOKEN, then piped stdin, then the masked prompt on
 // the terminal. Stdin that is not a terminal is read as the piped
 // path — a pipe, or a redirected file, one line. The key returns
 // trimmed; empty is an error.
-func memberKey() (string, error) {
-	if env := os.Getenv("GUILD_KEY"); env != "" {
+func memberToken() (string, error) {
+	if env := os.Getenv("GUILD_TOKEN"); env != "" {
 		return strings.TrimSpace(env), nil
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
@@ -82,17 +82,17 @@ func memberKey() (string, error) {
 		// the terminal, and refuse honestly when there is none —
 		// a script with no tty wants the refusal, not a hang.
 	}
-	return promptKey()
+	return promptMemberToken()
 }
 
-// promptKey reads the key from the terminal with echo off — the
-// typed-per-act path. Stdin piped never reaches here (memberKey
+// promptMemberToken reads the key from the terminal with echo off — the
+// typed-per-act path. Stdin piped never reaches here (memberToken
 // answers it first); a stdin that is not a terminal is read as a
 // plain line, the redirected-file case, and echo cannot be on for
 // a file anyway.
-func promptKey() (string, error) {
+func promptMemberToken() (string, error) {
 	if term.IsTerminal(int(os.Stdin.Fd())) {
-		return readSecret(os.Stdin, "member key")
+		return readSecret(os.Stdin, "member token")
 	}
 	// Not a terminal and not piped input: the verb ran with stdin
 	// closed or attached to something odd. Ask on /dev/tty — the
@@ -101,29 +101,29 @@ func promptKey() (string, error) {
 	tty, err := os.Open("/dev/tty")
 	if err != nil {
 		return "", fmt.Errorf(
-			"no key: set $GUILD_KEY, pipe it on stdin, or run the verb "+
+			"no key: set $GUILD_TOKEN, pipe it on stdin, or run the verb "+
 				"at a terminal: %w", err,
 		)
 	}
 	defer tty.Close()
-	return readSecret(tty, "member key")
+	return readSecret(tty, "member token")
 }
 
-// memberKeyNoStdin resolves the act's member key without touching
-// stdin: $GUILD_KEY, else the masked prompt. The verbs whose stdin
-// carries another secret (the serving token a revoke kills) use
+// memberTokenNoStdin resolves the act's member token without touching
+// stdin: $GUILD_TOKEN, else the masked prompt. The verbs whose stdin
+// carries another secret (the API key a revoke kills) use
 // this, so the two channels never swap cargoes.
-func memberKeyNoStdin() (string, error) {
-	if env := os.Getenv("GUILD_KEY"); env != "" {
+func memberTokenNoStdin() (string, error) {
+	if env := os.Getenv("GUILD_TOKEN"); env != "" {
 		return strings.TrimSpace(env), nil
 	}
-	return promptKey()
+	return promptMemberToken()
 }
 
 // promptSecret reads one named secret from the terminal (masked on
-// a tty) or from piped stdin — the shape memberKey gives the member
+// a tty) or from piped stdin — the shape memberToken gives the member
 // key, generalized for the verbs whose stdin carries a different
-// secret. prompt is the label ("serving token").
+// secret. prompt is the label ("API key").
 func promptSecret(prompt string) (string, error) {
 	if term.IsTerminal(int(os.Stdin.Fd())) {
 		return readSecret(os.Stdin, prompt)
@@ -169,7 +169,7 @@ func readSecret(f *os.File, prompt string) (string, error) {
 // the Authorization header and nowhere else; errors quote status
 // and body, never the credential.
 func memberCall(
-	method, base, path, key string, body any,
+	method, base, path, tok string, body any,
 ) (int, []byte, error) {
 	var rd io.Reader
 	if body != nil {
@@ -186,7 +186,7 @@ func memberCall(
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Authorization", "Bearer "+tok)
 	client := &http.Client{Timeout: hallTimeout}
 	resp, err := client.Do(req)
 	if err != nil {

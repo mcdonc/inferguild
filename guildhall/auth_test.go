@@ -1,10 +1,10 @@
 package main
 
-// The guildhall-side half of issue #53: the operator CLI's key mint
-// (issue/revoke against the keys file), the Identify wiring's
+// The guildhall-side half of issue #53: the operator CLI's token mint
+// (issue/revoke against the member-tokens file), the Identify wiring's
 // ledger ensure, the boot rule that an authed guildhall names its
-// keys file, and the pinned fact that the /node dial — the #20
-// node-token path — never learned about member keys.
+// member-tokens file, and the pinned fact that the /node dial — the #20
+// node-token path — never learned about member tokens.
 
 import (
 	"context"
@@ -27,17 +27,17 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/relay"
-	"github.com/mcdonc/inferguild/internal/servingtoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
 // captureStdout runs fn with stdout (and stderr) through pipes and
-// returns what the fn printed, the runLink/key CLI capture pattern.
+// returns what the fn printed, the runLink/token CLI capture pattern.
 func captureOutput(t *testing.T, fn func()) string {
 	t.Helper()
 	oldOut, oldErr := os.Stdout, os.Stderr
@@ -73,27 +73,27 @@ func captureOutput(t *testing.T, fn func()) string {
 	return buf.String()
 }
 
-// TestKeyIssueRevokeCLI pins the operator's mint: issue prints the
+// TestTokenIssueCLI pins the operator's mint: issue prints the
 // plaintext once (the file holds only its hash), a fresh store
 // resolves it, revoke deletes it, a second revoke of the same key
 // fails loudly.
-func TestKeyIssueCLI(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "keys.json")
-	var key string
+func TestTokenIssueCLI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "member-tokens.json")
+	var tok string
 	out := captureOutput(t, func() {
-		if exit := runKey(
-			[]string{"issue", "--member", "alice", "--keys", path},
+		if exit := runToken(
+			[]string{"issue", "--member", "alice", "--member-tokens", path},
 		); exit != 0 {
 			t.Fatalf("issue exit = %d, want 0", exit)
 		}
 	})
 	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, memberkey.Prefix) {
-			key = strings.TrimSpace(line)
+		if strings.HasPrefix(line, membertoken.Prefix) {
+			tok = strings.TrimSpace(line)
 		}
 	}
-	if key == "" {
-		t.Fatalf("issue printed no key: %q", out)
+	if tok == "" {
+		t.Fatalf("issue printed no token: %q", out)
 	}
 	if !strings.Contains(out, path) {
 		t.Fatalf(
@@ -103,12 +103,12 @@ func TestKeyIssueCLI(t *testing.T) {
 			path,
 		)
 	}
-	// The server's view of the file resolves the printed key.
-	srv, err := memberkey.OpenFile(path)
+	// The server's view of the file resolves the printed token.
+	srv, err := membertoken.OpenFile(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if m, ok := srv.Lookup(key); !ok || m != "alice" {
+	if m, ok := srv.Lookup(tok); !ok || m != "alice" {
 		t.Fatalf("lookup = %q, %v; want alice, true", m, ok)
 	}
 	// And the file the CLI wrote is 0600, plaintext-free.
@@ -117,19 +117,21 @@ func TestKeyIssueCLI(t *testing.T) {
 		t.Fatalf("stat: %v", err)
 	}
 	if fi.Mode().Perm() != 0o600 {
-		t.Fatalf("keys file permissions = %v; want 0600", fi.Mode().Perm())
+		t.Fatalf("member-tokens file permissions = %v; want 0600", fi.Mode().Perm())
 	}
 	if b, err := os.ReadFile(path); err != nil ||
-		strings.Contains(string(b), key) {
+		strings.Contains(string(b), tok) {
 		t.Fatalf(
-			"keys file holds the plaintext (err %v) — hashes only, ever",
+			"member-tokens file holds the plaintext (err %v) — hashes only, ever",
 			err,
 		)
 	}
 	// The plaintext revoke is gone (#186): the founder never holds
-	// the key, so the verb must not pretend to.
-	if exit := runKey([]string{"revoke", key, "--keys", path}); exit != 2 {
-		t.Fatalf("key revoke exit = %d, want 2 (the verb retired)", exit)
+	// the token, so the verb must not pretend to.
+	if exit := runToken([]string{
+		"revoke", tok, "--member-tokens", path,
+	}); exit != 2 {
+		t.Fatalf("token revoke exit = %d, want 2 (the verb retired)", exit)
 	}
 }
 
@@ -138,32 +140,32 @@ func TestKeyIssueCLI(t *testing.T) {
 // it needs both files, the gate running only when both stores exist;
 // a token's member is ensured in the ledger on first request, so
 // the metering row and the debit leg never name a ghost; the token's
-// label rides out beside the member; a member key — the account
+// label rides out beside the member; a member token — the account
 // root — resolves to nothing on this surface; a missing or unknown
 // token resolves to nothing.
 func TestIdentifyOfWiring(t *testing.T) {
 	if identifyOf(nil, nil, nil, slog.Default()) != nil {
 		t.Fatal("the dev loop (--auth=false) must keep the relay's default seam")
 	}
-	keysPath := filepath.Join(t.TempDir(), "keys.json")
-	keys, err := memberkey.CreateFile(keysPath)
+	memberTokensPath := filepath.Join(t.TempDir(), "member-tokens.json")
+	memberTokens, err := membertoken.CreateFile(memberTokensPath)
 	if err != nil {
-		t.Fatalf("create keys: %v", err)
+		t.Fatalf("create memberTokens: %v", err)
 	}
 	toksPath := filepath.Join(t.TempDir(), "api-tokens.json")
-	toks, err := servingtoken.CreateFile(toksPath)
+	apiKeys, err := apikey.CreateFile(toksPath)
 	if err != nil {
 		t.Fatalf("create tokens: %v", err)
 	}
-	if identifyOf(keys, nil, nil, slog.Default()) != nil ||
-		identifyOf(nil, toks, nil, slog.Default()) != nil {
+	if identifyOf(memberTokens, nil, nil, slog.Default()) != nil ||
+		identifyOf(nil, apiKeys, nil, slog.Default()) != nil {
 		t.Fatal("the seam runs only when both stores are open — half is not auth")
 	}
-	tok, err := toks.Issue("alice", "laptop-openai")
+	tok, err := apiKeys.Issue("alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	key, err := keys.Issue("alice")
+	key, err := memberTokens.Issue("alice")
 	if err != nil {
 		t.Fatalf("issue key: %v", err)
 	}
@@ -173,7 +175,7 @@ func TestIdentifyOfWiring(t *testing.T) {
 		t.Fatalf("open ledger: %v", err)
 	}
 	t.Cleanup(func() { led.Close() })
-	identify := identifyOf(keys, toks, led, slog.Default())
+	identify := identifyOf(memberTokens, apiKeys, led, slog.Default())
 
 	req, _ := http.NewRequest(
 		http.MethodPost,
@@ -201,16 +203,16 @@ func TestIdentifyOfWiring(t *testing.T) {
 	if _, _, ok := identify(req); ok {
 		t.Fatal("an unknown token authenticated")
 	}
-	// The member key is the account root: it opens /account and the
+	// The member token is the account root: it opens /account and the
 	// approval route, never the OpenAI surface (#133).
 	req.Header.Set("Authorization", "Bearer "+key)
 	if _, _, ok := identify(req); ok {
-		t.Fatal("a member key authenticated the OpenAI surface")
+		t.Fatal("a member token authenticated the OpenAI surface")
 	}
 }
 
 // TestAuthedBootNeedsKeysFile pins the boot rule: --auth with no
-// member-keys file is a boot failure, not an open door.
+// member-tokens file is a boot failure, not an open door.
 func TestAuthedBootNeedsKeysFile(t *testing.T) {
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
 	if err := os.WriteFile(
@@ -223,17 +225,17 @@ func TestAuthedBootNeedsKeysFile(t *testing.T) {
 	cfg := serverCfg{addr: "127.0.0.1:0", tokensPath: tokensPath, auth: true}
 	if code := runServer(cfg); code != 1 {
 		t.Fatalf(
-			"exit = %d, want 1 — an authed guildhall without its keys file must not "+
-				"boot",
+			"exit = %d, want 1 — an authed guildhall without its member-tokens "+
+				"file must not boot",
 			code,
 		)
 	}
 }
 
 // TestAuthedBootNeedsTokensFile pins the boot rule #133 added: --auth
-// with no serving-tokens file is a boot failure too — /v1 is the
-// guild's service, and a typo'd --api-tokens path must not boot into
-// a guildhall that serves it to nobody. The keys file alone (the
+// with no api-keys file is a boot failure too — /v1 is the
+// guild's service, and a typo'd --api-keys path must not boot into
+// a guildhall that serves it to nobody. The member-tokens file alone (the
 // member API's root credential) is not enough.
 func TestAuthedBootNeedsTokensFile(t *testing.T) {
 	dir := t.TempDir()
@@ -245,13 +247,13 @@ func TestAuthedBootNeedsTokensFile(t *testing.T) {
 	); err != nil {
 		t.Fatalf("write tokens: %v", err)
 	}
-	keysPath := filepath.Join(dir, "keys.json")
-	if _, err := memberkey.CreateFile(keysPath); err != nil {
-		t.Fatalf("create keys: %v", err)
+	memberTokensPath := filepath.Join(dir, "member-tokens.json")
+	if _, err := membertoken.CreateFile(memberTokensPath); err != nil {
+		t.Fatalf("create memberTokens: %v", err)
 	}
 	cfg := serverCfg{
 		addr: "127.0.0.1:0", tokensPath: tokensPath,
-		auth: true, memberKeysPath: keysPath,
+		auth: true, memberTokensPath: memberTokensPath,
 	}
 	if code := runServer(cfg); code != 1 {
 		t.Fatalf(
@@ -264,7 +266,7 @@ func TestAuthedBootNeedsTokensFile(t *testing.T) {
 
 // TestNodeDialUnchangedUnderAuth pins the two-credentials rule at
 // the mux: the node dial authenticates by its node token exactly as
-// #20 built it — no member key anywhere in the exchange — while the
+// #20 built it — no member token anywhere in the exchange — while the
 // client surface beside it refuses unkeyed requests.
 func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
@@ -280,20 +282,22 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 		t.Fatalf("open tokens: %v", err)
 	}
 	h := hub.New(hub.Config{Store: idm})
-	keysPath := filepath.Join(t.TempDir(), "keys.json")
-	keys, err := memberkey.CreateFile(keysPath)
+	memberTokensPath := filepath.Join(t.TempDir(), "member-tokens.json")
+	memberTokens, err := membertoken.CreateFile(memberTokensPath)
 	if err != nil {
-		t.Fatalf("create keys: %v", err)
+		t.Fatalf("create memberTokens: %v", err)
 	}
 	toksPath := filepath.Join(t.TempDir(), "api-tokens.json")
-	toks, err := servingtoken.CreateFile(toksPath)
+	apiKeys, err := apikey.CreateFile(toksPath)
 	if err != nil {
 		t.Fatalf("create tokens: %v", err)
 	}
 	// The client surface runs the real seam — an authed Identify
 	// with nobody issued a token: every unkeyed request is refused.
 	r := relay.New(
-		relay.Config{Hub: h, Identify: identifyOf(keys, toks, nil, slog.Default())},
+		relay.Config{
+			Hub: h, Identify: identifyOf(memberTokens, apiKeys, nil, slog.Default()),
+		},
 	)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
@@ -427,7 +431,7 @@ func selfSignedCert(t *testing.T) ([]byte, []byte) {
 
 // TestTLSServesTheSameSurface pins the listener: the flag pair is
 // two files, served in the runServer order (cert, then key), and
-// the same mux answers over https — the member-key gate included.
+// the same mux answers over https — the member-token gate included.
 // TLS changes the transport, never the auth posture.
 func TestTLSServesTheSameSurface(t *testing.T) {
 	certPEM, keyPEM := selfSignedCert(t)
@@ -441,23 +445,25 @@ func TestTLSServesTheSameSurface(t *testing.T) {
 		t.Fatalf("write key: %v", err)
 	}
 
-	keysPath := filepath.Join(dir, "keys.json")
-	keys, err := memberkey.CreateFile(keysPath)
+	memberTokensPath := filepath.Join(dir, "member-tokens.json")
+	memberTokens, err := membertoken.CreateFile(memberTokensPath)
 	if err != nil {
-		t.Fatalf("create keys: %v", err)
+		t.Fatalf("create memberTokens: %v", err)
 	}
 	toksPath := filepath.Join(dir, "api-tokens.json")
-	toks, err := servingtoken.CreateFile(toksPath)
+	apiKeys, err := apikey.CreateFile(toksPath)
 	if err != nil {
 		t.Fatalf("create tokens: %v", err)
 	}
-	tok, err := toks.Issue("alice", "laptop-openai")
+	tok, err := apiKeys.Issue("alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
 	h := hub.New(hub.Config{})
 	r := relay.New(
-		relay.Config{Hub: h, Identify: identifyOf(keys, toks, nil, slog.Default())},
+		relay.Config{
+			Hub: h, Identify: identifyOf(memberTokens, apiKeys, nil, slog.Default()),
+		},
 	)
 	mux := http.NewServeMux()
 	mux.Handle("/v1/models", r.ModelsHandler())

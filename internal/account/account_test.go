@@ -19,7 +19,7 @@ import (
 // ledger with two members' entries, one identity store with one
 // node bound to each member, and the status route mounted on a
 // test server — the shape runServer boots with auth on. The member
-// page is retracted (#158); the member key's read is the member
+// page is retracted (#158); the member token's read is the member
 // API's tab, tested with the member surface.
 type accountStack struct {
 	srv *httptest.Server
@@ -113,7 +113,7 @@ func getAccount(t *testing.T, url, authorization string) (int, string) {
 // TestAccountStatusRoute pins the CLI's skin: the node token
 // (#20) authenticates, the binding names the account, the JSON
 // carries the ledger numbers alone — sized to what the CLI reads —
-// and every wrong credential is the same 401. A member key is not
+// and every wrong credential is the same 401. A member token is not
 // a node token (two credential kinds, no cross-use).
 func TestAccountStatusRoute(t *testing.T) {
 	s := startAccountStack(t)
@@ -169,7 +169,7 @@ func TestAccountStatusRoute(t *testing.T) {
 		{"bad token", "n_a", "GuildNode ntok_wrong"},
 		{"unknown node", "n_404", "GuildNode ntok_a"},
 		{"no node id", "", "GuildNode ntok_a"},
-		{"member key on the node route", "n_a", "Bearer mk_x"},
+		{"member token on the node route", "n_a", "Bearer mk_x"},
 		{"no scheme", "n_a", "ntok_a"},
 	} {
 		req, err := http.NewRequest(

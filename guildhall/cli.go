@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/catalog"
-	"github.com/mcdonc/inferguild/internal/memberkey"
-	"github.com/mcdonc/inferguild/internal/servingtoken"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -27,7 +27,7 @@ const daemonUsage = "guildhall [--flags]\n" +
 	"\n" +
 	"subcommands — the one-shot operators; no subcommand, the daemon:\n" +
 	"  catalog keygen              mint the catalog's ed25519 signing key\n" +
-	"  key issue --member <name>   mint a member key — bootstrap and repair\n" +
+	"  key issue --member <name>   mint a member token — bootstrap and repair\n" +
 	"  member elevate <name>       record a late founding-cohort elevation\n" +
 	"  member list                 one line per member, with provenance\n" +
 	"  member disable <name>       sweep a member out of the credential stores\n" +
@@ -51,9 +51,9 @@ const daemonUsage = "guildhall [--flags]\n" +
 // set stays outside the privilege set's API). The founder's queue
 // verbs, the invitation client, and the founder's token mint and
 // revoke moved to the `guild` command's scopes (#191): their
-// authority is the founder's member key over the hall's HTTP
+// authority is the founder's member token over the hall's HTTP
 // surface, not this machine's disk. Link approval is not here
-// either: it is the member key's act, driven by the `guild` CLI
+// either: it is the member token's act, driven by the `guild` CLI
 // against the member API (#157, #158).
 func subcommandExit() (code int, ran bool) {
 	if len(os.Args) <= 1 {
@@ -62,15 +62,15 @@ func subcommandExit() (code int, ran bool) {
 	switch os.Args[1] {
 	case "catalog":
 		return runCatalog(os.Args[2:]), true
-	case "key":
-		return runKey(os.Args[2:]), true
+	case "token":
+		return runToken(os.Args[2:]), true
 	case "member":
 		return runMember(os.Args[2:]), true
 	}
 	if !strings.HasPrefix(os.Args[1], "-") {
 		fmt.Fprintf(os.Stderr,
 			"guildhall: unknown subcommand %q — the subcommands are "+
-				"catalog, key, member; 'guildhall --help' lists them\n",
+				"catalog, token, member; 'guildhall --help' lists them\n",
 			os.Args[1])
 		return 2, true
 	}
@@ -80,28 +80,28 @@ func subcommandExit() (code int, ran bool) {
 // openAuthStores opens the two client-credential stores when auth
 // is on (#53, #133) — an authed guildhall without either file is a
 // boot failure, not an open door. Two credential kinds, two files,
-// no cross-use: the member key is the account root (the member
+// no cross-use: the member token is the account root (the member
 // acts — links, address, tokens, the tab — through the member API,
-// #157), the serving token is the OpenAI surface's credential. The
+// #157), the API key is the OpenAI surface's credential. The
 // files live beside the tokens file by the same rule. The dev loop
 // (--auth=false) opens neither, and the returned code is the boot
 // failure's exit code, 0 on success — the caller prints nothing;
 // the open errors carry their own line.
-func openAuthStores(cfg serverCfg) (*memberkey.File, *servingtoken.File, int) {
+func openAuthStores(cfg serverCfg) (*membertoken.File, *apikey.File, int) {
 	if !cfg.auth {
 		return nil, nil, 0
 	}
-	keys, err := memberkey.OpenFile(cfg.memberKeysPath)
+	memberTokens, err := membertoken.OpenFile(cfg.memberTokensPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return nil, nil, 1
 	}
-	toks, err := servingtoken.OpenFile(cfg.apiTokensPath)
+	apiKeys, err := apikey.OpenFile(cfg.apiKeysPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return nil, nil, 1
 	}
-	return keys, toks, 0
+	return memberTokens, apiKeys, 0
 }
 
 // strayPositional is the daemon's answer to a positional word left
@@ -132,7 +132,7 @@ func strayPositional(args []string) error {
 func validateBootFlags(
 	tokensPath string,
 	auth bool,
-	memberKeysPath, apiTokensPath string,
+	memberTokensPath, apiKeysPath string,
 	catalogPath, catalogKeyPath, releaseDir string,
 	tlsCert, tlsKeyPath string,
 	floor, rate, maxTokens int64,
@@ -160,17 +160,17 @@ func validateBootFlags(
 				"PROTOCOL.md §2)",
 		)
 	}
-	if auth && memberKeysPath == "" {
+	if auth && memberTokensPath == "" {
 		return fmt.Errorf(
-			"--auth is on but --member-keys names no store — mint a key ('guildhall " +
+			"--auth is on but --member-tokens names no store — mint a key ('guildhall " +
 				"key issue --member <name>') or pass --auth=false for the dev loop",
 		)
 	}
-	if auth && apiTokensPath == "" {
+	if auth && apiKeysPath == "" {
 		return fmt.Errorf(
-			"--auth is on but --api-tokens names no store — the OpenAI surface " +
-				"authenticates serving tokens (#133); the member mints one " +
-				"('guild token issue --label <app>') or pass --auth=false for the " +
+			"--auth is on but --api-keys names no store — the OpenAI surface " +
+				"authenticates API keys (#133); the member mints one " +
+				"('guild issue --label <app>') or pass --auth=false for the " +
 				"dev loop",
 		)
 	}
@@ -341,41 +341,42 @@ func runCatalog(args []string) int {
 	return 0
 }
 
-// runKey implements "guildhall key issue": the operator's
-// member-key surface (#53), a local file operation against the keys
+// runToken implements "guildhall token issue": the operator's
+// member-token surface (#53), a local file operation against the
+// member-tokens file
 // file — never the running server. The server only reads the file,
 // and every lookup re-reads it, so a mint here takes effect at the
 // next request with no restart and no race. The revocation half
 // moved to "guildhall member disable" (#186): the founder has no
-// plaintext to revoke by, and the disable sweep covers the keys
+// plaintext to revoke by, and the disable sweep covers the member-tokens file
 // file.
-func runKey(args []string) int {
+func runToken(args []string) int {
 	if len(args) == 0 || args[0] != "issue" {
 		fmt.Fprintln(
 			os.Stderr,
-			"usage: guildhall key issue --member <name> [--keys keys.json]",
+			"usage: guildhall token issue --member <name> [--member-tokens FILE]",
 		)
 		return 2
 	}
-	return runKeyIssue(args[1:])
+	return runTokenIssue(args[1:])
 }
 
-// runKeyIssue mints one member key and prints it to stdout — the
+// runTokenIssue mints one member token and prints it to stdout — the
 // only time the plaintext exists outside the member's client
-// config; the keys file holds its hash alone.
-func runKeyIssue(args []string) int {
-	fs := flag.NewFlagSet("guildhall key issue", flag.ContinueOnError)
+// config; the member-tokens file holds its hash alone.
+func runTokenIssue(args []string) int {
+	fs := flag.NewFlagSet("guildhall token issue", flag.ContinueOnError)
 	member := fs.String(
 		"member",
 		"",
 		"member name to bind the key to (required)",
 	)
-	keys := fs.String(
-		"keys",
-		"dev/keys.json",
-		"path to the member-keys file (0600, created when missing)",
+	memberTokens := fs.String(
+		"member-tokens",
+		"dev/member-tokens.json",
+		"path to the member-tokens file (0600, created when missing)",
 	)
-	usage.Set(fs, `usage: guildhall key issue --member <name> [--keys keys.json]`)
+	usage.Set(fs, `usage: guildhall token issue --member <name>`)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -383,7 +384,7 @@ func runKeyIssue(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	store, err := memberkey.CreateFile(*keys)
+	store, err := membertoken.CreateFile(*memberTokens)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: key issue: %v\n", err)
 		return 1
@@ -397,7 +398,7 @@ func runKeyIssue(args []string) int {
 	// directory creates a store the running server is not reading,
 	// and every request 401s with no hint why — unless the operator
 	// can see which file holds the hash (review finding).
-	path, _ := filepath.Abs(*keys)
+	path, _ := filepath.Abs(*memberTokens)
 	fmt.Fprintf(
 		os.Stderr,
 		"guildhall: key issued for %s in %s — printed once, never stored; the "+

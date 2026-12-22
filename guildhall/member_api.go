@@ -2,16 +2,16 @@ package main
 
 // The member API (issue #157): the hall-side routes the `guild`
 // command drives, so the member verbs are ordinary client calls —
-// the member key authenticates every one of them, the way the
+// the member token authenticates every one of them, the way the
 // invitations API (#117) established. One file holds the whole
 // surface: redemption (join), link management (list, approve,
-// deny), the address re-point, the serving-token mint and revoke,
+// deny), the address re-point, the api-key mint and revoke,
 // and the tab.
 //
-// The member key's discipline carries here untouched: it travels in
+// The member token's discipline carries here untouched: it travels in
 // the Authorization header alone, is never logged, and never
 // accepted on a query string. Redemption is the one public route —
-// the invite code is the capability, and the minted member key is
+// the invite code is the capability, and the minted member token is
 // its answer, shown once.
 
 import (
@@ -25,26 +25,26 @@ import (
 	"log/slog"
 
 	"github.com/mcdonc/inferguild/internal/account"
+	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/memberkey"
-	"github.com/mcdonc/inferguild/internal/servingtoken"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
 // memberSurface is the member API's dependencies, wired once at
-// boot from the pieces runServer already holds. keys nil (the dev
-// loop's --auth=false) mounts nothing: the member key is the root
+// boot from the pieces runServer already holds. memberTokens nil (the dev
+// loop's --auth=false) mounts nothing: the member token is the root
 // credential of every route here. Each route checks its own deeper
-// dependency (ledger, serving tokens) and refuses with 503 when
+// dependency (ledger, API keys) and refuses with 503 when
 // the store it needs is not open.
 type memberSurface struct {
-	keys *memberkey.File
-	toks *servingtoken.File
-	led  *ledger.Store
-	hub  *hub.Hub
-	log  *slog.Logger
+	memberTokens *membertoken.File
+	apiKeys      *apikey.File
+	led          *ledger.Store
+	hub          *hub.Hub
+	log          *slog.Logger
 	// founder is the member name --founder pins as holding the
 	// founder's prerogative by boot (#117). The founder acts route
 	// through founderAuth beside the ledger's founding-cohort mark,
@@ -61,14 +61,14 @@ type memberSurface struct {
 	invitesOf func(string) account.Invites
 }
 
-// memberWiringOf builds the member surface: mounted when a key
-// store is open, nil when not. led and toks may each be nil — the
+// memberWiringOf builds the member surface: mounted when a token
+// store is open, nil when not. led and apiKeys may each be nil — the
 // routes that need them refuse with 503, the routes that do not
 // still work. founder is --founder's name, empty when the hall
 // names none.
 func memberWiringOf(
-	keys *memberkey.File,
-	toks *servingtoken.File,
+	memberTokens *membertoken.File,
+	apiKeys *apikey.File,
 	led *ledger.Store,
 	h *hub.Hub,
 	founder string,
@@ -76,17 +76,18 @@ func memberWiringOf(
 	invitesOf func(string) account.Invites,
 	log *slog.Logger,
 ) *memberSurface {
-	if keys == nil {
+	if memberTokens == nil {
 		return nil
 	}
 	return &memberSurface{
-		keys: keys, toks: toks, led: led, hub: h, founder: founder,
+		memberTokens: memberTokens, apiKeys: apiKeys, led: led,
+		hub: h, founder: founder,
 		floorDefault: floorDefault, invitesOf: invitesOf, log: log,
 	}
 }
 
 // invitesOfOf lifts the invitation surface's badges seam for the
-// member API's tab: nil surface (no ledger or no key store) means
+// member API's tab: nil surface (no ledger or no member-token store) means
 // the tab carries no invitation section.
 func invitesOfOf(isurf *inviteSurface) func(string) account.Invites {
 	if isurf == nil {
@@ -96,7 +97,7 @@ func invitesOfOf(isurf *inviteSurface) func(string) account.Invites {
 }
 
 // mountMemberRoutes registers the member API on the guildhall's
-// mux. s nil (no key store) registers nothing.
+// mux. s nil (no member-token store) registers nothing.
 func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 	if s == nil {
 		return
@@ -115,19 +116,19 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 	mux.Handle("GET /account/tab", s.auth(s.tabHandler))
 }
 
-// auth is the member-key gate, byte-identical in shape to the
+// auth is the member-token gate, byte-identical in shape to the
 // invitations surface's (#117) and the account surfaces' (#53): one
 // Bearer header, one fixed 401, no oracle.
 func (s *memberSurface) auth(
 	next func(http.ResponseWriter, *http.Request, string),
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		tok, ok := memberkey.Bearer(req)
+		tok, ok := membertoken.Bearer(req)
 		if !ok {
 			s.unauthorized(w)
 			return
 		}
-		member, ok := s.keys.Lookup(tok)
+		member, ok := s.memberTokens.Lookup(tok)
 		if !ok {
 			s.unauthorized(w)
 			return
@@ -138,15 +139,15 @@ func (s *memberSurface) auth(
 
 func (s *memberSurface) unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
-	http.Error(w, "invalid or missing member key", http.StatusUnauthorized)
+	http.Error(w, "invalid or missing member token", http.StatusUnauthorized)
 }
 
-// founderAuth gates a founder act (#191): the member key first —
+// founderAuth gates a founder act (#191): the member token first —
 // the member surface's own gate — then the founder's name or the
 // founding-cohort mark in the ledger. The member --founder pins
 // holds the prerogative by boot; a member the assembly elevated
 // holds it by the ledger's permanent mark. Anyone else gets the
-// fixed 403: the key was good, the act is not theirs.
+// fixed 403: the token was good, the act is not theirs.
 func (s *memberSurface) founderAuth(
 	next func(http.ResponseWriter, *http.Request, string),
 ) http.Handler {
@@ -165,7 +166,7 @@ func (s *memberSurface) founderAuth(
 		}
 		if !ok || !elevated {
 			http.Error(w,
-				"the founding cohort alone may act here — the member key is "+
+				"the founding cohort alone may act here — the member token is "+
 					"good, the act is not theirs",
 				http.StatusForbidden)
 			return
@@ -176,11 +177,11 @@ func (s *memberSurface) founderAuth(
 
 // founderGateOf hands another surface the founder's gate: the
 // proposal routes mount through it (#191) instead of their own
-// phase-0 locality posture. A nil surface (no key store, the dev
+// phase-0 locality posture. A nil surface (no member-token store, the dev
 // loop's --auth=false) answers nil, and the caller keeps the
 // unauthenticated posture the dev loop runs on. Every authorized
 // call logs the founder who acted — locality used to imply the
-// founder's machine; the key names them now.
+// founder's machine; the token names them now.
 func founderGateOf(s *memberSurface) func(http.Handler) http.Handler {
 	if s == nil {
 		return nil
@@ -210,12 +211,12 @@ func (s *memberSurface) needLedger(w http.ResponseWriter) bool {
 }
 
 // needTokens gates the token routes: a guildhall without the
-// serving-tokens store (the dev loop's --auth=false) mints nothing.
+// api-keys store (the dev loop's --auth=false) mints nothing.
 func (s *memberSurface) needTokens(w http.ResponseWriter) bool {
-	if s.toks != nil {
+	if s.apiKeys != nil {
 		return true
 	}
-	http.Error(w, "no serving-token store is open (--api-tokens names no file)",
+	http.Error(w, "no api-member-token store is open (--api-keys names no file)",
 		http.StatusServiceUnavailable)
 	return false
 }
@@ -241,16 +242,16 @@ type redeemBody struct {
 	Name string `json:"name"`
 }
 
-// redeemReply is the mint's answer. The key is in it once — this
+// redeemReply is the mint's answer. The token is in it once — this
 // response is the only place the plaintext ever travels after the
 // mint, and the route never logs it.
 type redeemReply struct {
 	Member string `json:"member"`
-	Key    string `json:"key"`
+	Token  string `json:"token"`
 }
 
 // redeemHandler serves POST /invite/{code}/redeem — the signup on
-// rails (#120), mounted when a ledger and a key store are both
+// rails (#120), mounted when a ledger and a token store are both
 // open. The code is the capability; the name must be the attested
 // invitee. liveRedeemable judges the code, grantRedeemed runs the
 // mint; the handler is the wiring between them.
@@ -335,12 +336,12 @@ func (s *memberSurface) liveRedeemable(
 	return inv, true
 }
 
-// grantRedeemed runs the mint: member row, key, then the
-// once-gate — the grant records the key's fingerprint (#120), so
-// the ledger's chain answers for the account down to the key it
-// minted. The key's plaintext exists in this reply and nowhere
+// grantRedeemed runs the mint: member row, token, then the
+// once-gate — the grant records the token's fingerprint (#120), so
+// the ledger's chain answers for the account down to the token it
+// minted. The token's plaintext exists in this reply and nowhere
 // else — the store holds its hash, the log nothing at all. A lost
-// grant (a concurrent redemption won) revokes the key it minted: a
+// grant (a concurrent redemption won) revokes the token it minted: a
 // code grants exactly once, and the loser leaves with nothing.
 func (s *memberSurface) grantRedeemed(
 	w http.ResponseWriter,
@@ -354,26 +355,26 @@ func (s *memberSurface) grantRedeemed(
 			http.StatusInternalServerError)
 		return
 	}
-	key, err := s.keys.Issue(name)
+	tok, err := s.memberTokens.Issue(name)
 	if err != nil {
-		s.log.Error("redeem failed to mint the key", "member", name,
+		s.log.Error("redeem failed to mint the token", "member", name,
 			"err", err)
 		http.Error(w, "the hall could not complete the redeem — try again",
 			http.StatusInternalServerError)
 		return
 	}
 	if err := s.led.GrantInvitation(
-		inv.ID, memberkey.Fingerprint(key),
+		inv.ID, membertoken.Fingerprint(tok),
 	); err != nil {
 		// The race lost (or the code died between the checks):
-		// undo the key and refuse. The winner's answer stands.
-		if rerr := s.keys.Revoke(key); rerr != nil {
+		// undo the token and refuse. The winner's answer stands.
+		if rerr := s.memberTokens.Revoke(tok); rerr != nil {
 			// The log names the member and the invitation — never
-			// the key — so the operator can comply (the store holds
+			// the token — so the operator can comply (the store holds
 			// hashes only, and the plaintext was never delivered).
 			s.log.Error(
-				"invite redeemed elsewhere but the loser key revocation "+
-					"failed — revoke it by hand (member key issue for this "+
+				"invite redeemed elsewhere but the loser token revocation "+
+					"failed — revoke it by hand (member token issue for this "+
 					"member, or wait for its holder; nobody holds it)",
 				"member", name, "invite", inv.ID, "revoke_err", rerr,
 			)
@@ -388,7 +389,7 @@ func (s *memberSurface) grantRedeemed(
 	w.WriteHeader(http.StatusCreated)
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	_ = enc.Encode(redeemReply{Member: name, Key: key})
+	_ = enc.Encode(redeemReply{Member: name, Token: tok})
 }
 
 // inviteCodeShapeOK mirrors foyer's shape gate without importing
@@ -411,7 +412,7 @@ func inviteCodeShapeOK(code string) bool {
 // ---------------------------------------------------------------- links
 
 // linksHandler serves GET /links: the machines asking to be
-// linked, codes ascending. Any member key sees the open requests —
+// linked, codes ascending. Any member token sees the open requests —
 // a request binds to no member until an approval names one.
 func (s *memberSurface) linksHandler(
 	w http.ResponseWriter,
@@ -556,7 +557,7 @@ type tokenIssueBody struct {
 }
 
 // tokenIssueHandler serves POST /tokens — #154's mint path,
-// member-side: the member key mints a serving token for the
+// member-side: the member token mints an API key for the
 // caller's own account, one label per app. The founder hand-carry
 // dies. The plaintext rides this reply alone; the store keeps its
 // hash.
@@ -581,11 +582,11 @@ func (s *memberSurface) tokenIssueHandler(
 	// 400; what slips past it is a store failure — the mint route's
 	// 500. One implementation, no drift.
 	label := strings.TrimSpace(body.Label)
-	if err := servingtoken.CheckLabel(label); err != nil {
+	if err := apikey.CheckLabel(label); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	tok, err := s.toks.Issue(member, label)
+	tok, err := s.apiKeys.Issue(member, label)
 	if err != nil {
 		// A label fault was refused above; what is left is a store
 		// failure — the mint route's 500, not a client mistake.
@@ -608,9 +609,9 @@ type tokenRevokeBody struct {
 }
 
 // tokenRevokeHandler serves POST /tokens/revoke: the member kills
-// one of their own serving tokens by its plaintext. A token bound
+// one of their own API keys by its plaintext. A token bound
 // to another member is a 404 — the reply says nothing about whose
-// it was (no oracle), and the caller's own tokens and key stand.
+// it was (no oracle), and the caller's own tokens stand.
 func (s *memberSurface) tokenRevokeHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -633,12 +634,12 @@ func (s *memberSurface) tokenRevokeHandler(
 		http.Error(w, "the revoke needs the token", http.StatusBadRequest)
 		return
 	}
-	owner, _, ok := s.toks.Lookup(tok)
+	owner, _, ok := s.apiKeys.Lookup(tok)
 	if !ok || owner != member {
 		http.Error(w, "no such token on your account", http.StatusNotFound)
 		return
 	}
-	if err := s.toks.Revoke(tok); err != nil {
+	if err := s.apiKeys.Revoke(tok); err != nil {
 		// The only way past the ownership check is a concurrent
 		// revoke deleting it first — the caller's goal is already
 		// met, so the answer is the same success. Revoke here is
@@ -653,10 +654,10 @@ func (s *memberSurface) tokenRevokeHandler(
 }
 
 // memberTokenIssueHandler serves POST /members/{name}/tokens
-// (#191): the founder mints a serving token for another member.
+// (#191): the founder mints an API key for another member.
 // POST /tokens mints the caller's own (#154, #157); this is the
 // same mint with the member read from the path and the founder's
-// key on the call. The target must be a member the ledger knows
+// token on the call. The target must be a member the ledger knows
 // — a token for a ghost is a metering row nobody can reconcile.
 func (s *memberSurface) memberTokenIssueHandler(
 	w http.ResponseWriter,
@@ -692,16 +693,16 @@ func (s *memberSurface) memberTokenIssueHandler(
 		return
 	}
 	label := strings.TrimSpace(body.Label)
-	if err := servingtoken.CheckLabel(label); err != nil {
+	if err := apikey.CheckLabel(label); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	tok, err := s.toks.Issue(name, label)
+	tok, err := s.apiKeys.Issue(name, label)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.log.Info("founder minted a serving token",
+	s.log.Info("founder minted an API key",
 		"founder", founder, "member", name, "label", label)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -719,7 +720,7 @@ type memberTokenRevokeBody struct {
 }
 
 // memberTokenRevokeHandler serves POST /members/{name}/tokens/
-// revoke (#186's founder half, moved behind the member key by
+// revoke (#186's founder half, moved behind the member token by
 // #191): the founder kills a member's app token by the two names
 // the store records beside every hash — the member from the path,
 // the label from the body. No plaintext changes hands; the leak
@@ -752,17 +753,17 @@ func (s *memberSurface) memberTokenRevokeHandler(
 		http.Error(w, "the revoke needs the label", http.StatusBadRequest)
 		return
 	}
-	n, err := s.toks.RevokeLabeled(name, label)
+	n, err := s.apiKeys.RevokeLabeled(name, label)
 	if err != nil {
-		if errors.Is(err, servingtoken.ErrNoneLabeled) {
-			http.Error(w, "no serving token of "+name+" carries the label "+
+		if errors.Is(err, apikey.ErrNoneLabeled) {
+			http.Error(w, "no API key of "+name+" carries the label "+
 				label, http.StatusNotFound)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.log.Info("founder revoked serving tokens",
+	s.log.Info("founder revoked API keys",
 		"founder", founder, "member", name, "label", label, "revoked", n)
 	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)
@@ -844,7 +845,7 @@ func (s *memberSurface) badgesFor(member string) *account.Invites {
 // pull: the ledger numbers (the account surface's projection), the
 // newest journal lines that name them, their proposal records, and
 // their member events. Everything in it is the caller's own; the
-// member key is the only key that opens it.
+// member token is the only credential that opens it.
 func (s *memberSurface) tabHandler(
 	w http.ResponseWriter,
 	req *http.Request,
