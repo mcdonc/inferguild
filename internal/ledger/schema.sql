@@ -279,3 +279,27 @@ CREATE TABLE IF NOT EXISTS absence_owner_mail (
 -- The daily cap: the UTC day of the member's last owner mail,
 -- whatever fired it. One owner mail per member per day, whatever
 -- fires — the flap storm's ceiling.
+
+-- The credential tables (#232): member tokens and API keys by
+-- SHA-256 hash, node tokens in the tokens file's own shape. State,
+-- not history: no append-only triggers, revocation is a delete.
+
+CREATE TABLE IF NOT EXISTS member_tokens (
+    token_hash TEXT PRIMARY KEY,
+    member     TEXT NOT NULL,
+    issued     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+    token_hash TEXT PRIMARY KEY,
+    member     TEXT NOT NULL,
+    label      TEXT NOT NULL,
+    issued     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS node_tokens (
+    node_id    TEXT PRIMARY KEY,
+    token      TEXT NOT NULL,
+    member     TEXT NOT NULL DEFAULT '',
+    issued     TEXT NOT NULL
+);

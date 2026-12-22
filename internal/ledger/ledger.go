@@ -232,6 +232,16 @@ var schemaV7SQL string
 //go:embed schema_v9.sql
 var schemaV9SQL string
 
+// schemaV10SQL is migration v10 (#232): the credential tables —
+// member tokens and API keys by hash, node tokens in the tokens
+// file's own shape. The operator's files demote to deploy-time
+// artifacts; the ledger becomes the single source of truth. Frozen
+// at release like every migration text; schema.sql is the current
+// shape this composes into.
+//
+//go:embed schema_v10.sql
+var schemaV10SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -273,6 +283,7 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
+	schemaV10SQL,
 }
 
 func migrate(db *sql.DB) error {
@@ -341,6 +352,107 @@ func (s *Store) EnsureMember(name string) error {
 		return fmt.Errorf("ledger: ensure member %s: %w", name, err)
 	}
 	return nil
+}
+
+// Members lists the member names in creation order.
+// DB hands the store's connection handle to the credential stores
+// (#232): one connection, one write discipline, and the generated
+// queries bound to it run under the same lock as every ledger act.
+func (s *Store) DB() *sql.DB { return s.db }
+
+// WithTx runs fn inside one transaction on the store's connection,
+// under the write lock. fn gets the generated queries bound to the
+// transaction, so a multi-table act is one transaction or none (#232).
+func (s *Store) WithTx(fn func(q *queries.Queries) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("ledger: tx begin: %w", err)
+	}
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// ErrInvitationSpent is GrantRedeemed's answer when the once-gate
+// loses: the code granted to someone else between the redeem's
+// checks and the grant. The transaction rolls back with it, so the
+// loser leaves no member row and no token row behind.
+var ErrInvitationSpent = errors.New("ledger: invitation already granted")
+
+// GrantRedeemed runs the join mint as one transaction (#232): the
+// member row, the member token's hash, and the grant row. Before
+// #232 the handler ran the three writes apart and undid the token by
+// hand when the grant lost the race — an undo that was a write of
+// its own, and a failed undo left a live token nobody owned. The
+// once-gate is the grant's UPDATE ... WHERE granted_at = ”: zero
+// rows is the loser, and the rollback takes the token insert with it.
+func (s *Store) GrantRedeemed(invID int64, member, tokenHash string) error {
+	if member == "" {
+		return fmt.Errorf("ledger: redeem needs a member, not an empty string")
+	}
+	if tokenHash == "" {
+		return fmt.Errorf(
+			"ledger: redeem invitation %d needs the minted token's fingerprint",
+			invID)
+	}
+	return s.WithTx(func(q *queries.Queries) error {
+		now := formatTS(time.Now())
+		ctx := context.Background()
+		if err := q.EnsureMember(ctx, queries.EnsureMemberParams{
+			Name: member, Created: now,
+		}); err != nil {
+			return fmt.Errorf("ledger: redeem member %s: %w", member, err)
+		}
+		if err := q.InsertMemberToken(ctx, queries.InsertMemberTokenParams{
+			TokenHash: tokenHash, Member: member, Issued: now,
+		}); err != nil {
+			return fmt.Errorf("ledger: redeem token: %w", err)
+		}
+		rows, err := q.GrantInvitation(ctx, queries.GrantInvitationParams{
+			GrantedAt: now, TokenHash: tokenHash, ID: invID, Expires: now,
+		})
+		if err != nil {
+			return fmt.Errorf("ledger: grant invitation %d: %w", invID, err)
+		}
+		if rows == 0 {
+			return ErrInvitationSpent
+		}
+		return nil
+	})
+}
+
+// DisableMember sweeps one member's credentials across the three
+// credential tables in one transaction (#232): member tokens, API
+// keys, linked nodes. The counts are the rows each sweep removed;
+// a zero is a normal answer for a member without that kind.
+func (s *Store) DisableMember(member string) (int, int, int, error) {
+	if member == "" {
+		return 0, 0, 0, fmt.Errorf(
+			"ledger: disable needs a member, not an empty string")
+	}
+	var mt, ak, nt int64
+	err := s.WithTx(func(q *queries.Queries) error {
+		ctx := context.Background()
+		var err error
+		if mt, err = q.DeleteMemberTokensByMember(ctx, member); err != nil {
+			return err
+		}
+		if ak, err = q.DeleteApiKeysByMember(ctx, member); err != nil {
+			return err
+		}
+		if nt, err = q.DeleteNodeTokensByMember(ctx, member); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("ledger: disable %s: %w", member, err)
+	}
+	return int(mt), int(ak), int(nt), nil
 }
 
 // Members lists the member names in creation order.

@@ -10,6 +10,22 @@ import (
 	"database/sql"
 )
 
+const apiKeyByHash = `-- name: ApiKeyByHash :one
+SELECT member, label FROM api_keys WHERE token_hash = ?
+`
+
+type ApiKeyByHashRow struct {
+	Member string
+	Label  string
+}
+
+func (q *Queries) ApiKeyByHash(ctx context.Context, tokenHash string) (ApiKeyByHashRow, error) {
+	row := q.db.QueryRowContext(ctx, apiKeyByHash, tokenHash)
+	var i ApiKeyByHashRow
+	err := row.Scan(&i.Member, &i.Label)
+	return i, err
+}
+
 const appendEntry = `-- name: AppendEntry :one
 INSERT INTO journal (ts, debit, credit, groats, kind, job, node, model, voided)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -63,6 +79,23 @@ func (q *Queries) BalanceOf(ctx context.Context, arg BalanceOfParams) (int64, er
 	return column_1, err
 }
 
+const bindNodeToken = `-- name: BindNodeToken :execrows
+UPDATE node_tokens SET member = ? WHERE node_id = ?
+`
+
+type BindNodeTokenParams struct {
+	Member string
+	NodeID string
+}
+
+func (q *Queries) BindNodeToken(ctx context.Context, arg BindNodeTokenParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, bindNodeToken, arg.Member, arg.NodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const cosignInvitation = `-- name: CosignInvitation :one
 UPDATE invitations
 SET cosigner = ?, cosigned_at = ?, status = 'signed'
@@ -88,6 +121,17 @@ func (q *Queries) CosignInvitation(ctx context.Context, arg CosignInvitationPara
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const countNodeTokensNoMember = `-- name: CountNodeTokensNoMember :one
+SELECT count(*) FROM node_tokens WHERE member = ''
+`
+
+func (q *Queries) CountNodeTokensNoMember(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countNodeTokensNoMember)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const decideModelProposal = `-- name: DecideModelProposal :one
@@ -171,6 +215,78 @@ DELETE FROM absence_seen WHERE node = ?
 func (q *Queries) DeleteAbsenceSeenNode(ctx context.Context, node string) error {
 	_, err := q.db.ExecContext(ctx, deleteAbsenceSeenNode, node)
 	return err
+}
+
+const deleteApiKey = `-- name: DeleteApiKey :execrows
+DELETE FROM api_keys WHERE token_hash = ?
+`
+
+func (q *Queries) DeleteApiKey(ctx context.Context, tokenHash string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteApiKey, tokenHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteApiKeysByMember = `-- name: DeleteApiKeysByMember :execrows
+DELETE FROM api_keys WHERE member = ?
+`
+
+func (q *Queries) DeleteApiKeysByMember(ctx context.Context, member string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteApiKeysByMember, member)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteMemberToken = `-- name: DeleteMemberToken :execrows
+DELETE FROM member_tokens WHERE token_hash = ?
+`
+
+func (q *Queries) DeleteMemberToken(ctx context.Context, tokenHash string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteMemberToken, tokenHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteMemberTokensByMember = `-- name: DeleteMemberTokensByMember :execrows
+DELETE FROM member_tokens WHERE member = ?
+`
+
+func (q *Queries) DeleteMemberTokensByMember(ctx context.Context, member string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteMemberTokensByMember, member)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteNodeToken = `-- name: DeleteNodeToken :execrows
+DELETE FROM node_tokens WHERE node_id = ?
+`
+
+func (q *Queries) DeleteNodeToken(ctx context.Context, nodeID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteNodeToken, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteNodeTokensByMember = `-- name: DeleteNodeTokensByMember :execrows
+DELETE FROM node_tokens WHERE member = ?
+`
+
+func (q *Queries) DeleteNodeTokensByMember(ctx context.Context, member string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteNodeTokensByMember, member)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const draftInvitation = `-- name: DraftInvitation :one
@@ -511,6 +627,28 @@ func (q *Queries) GrantedInvitations(ctx context.Context) ([]Invitation, error) 
 	return items, nil
 }
 
+const insertApiKey = `-- name: InsertApiKey :exec
+INSERT INTO api_keys (token_hash, member, label, issued) VALUES (?, ?, ?, ?)
+ON CONFLICT (token_hash) DO NOTHING
+`
+
+type InsertApiKeyParams struct {
+	TokenHash string
+	Member    string
+	Label     string
+	Issued    string
+}
+
+func (q *Queries) InsertApiKey(ctx context.Context, arg InsertApiKeyParams) error {
+	_, err := q.db.ExecContext(ctx, insertApiKey,
+		arg.TokenHash,
+		arg.Member,
+		arg.Label,
+		arg.Issued,
+	)
+	return err
+}
+
 const insertMemberEvent = `-- name: InsertMemberEvent :one
 INSERT INTO member_events (ts, member, kind, detail) VALUES (?, ?, ?, ?)
 RETURNING id
@@ -533,6 +671,22 @@ func (q *Queries) InsertMemberEvent(ctx context.Context, arg InsertMemberEventPa
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertMemberToken = `-- name: InsertMemberToken :exec
+INSERT INTO member_tokens (token_hash, member, issued) VALUES (?, ?, ?)
+ON CONFLICT (token_hash) DO NOTHING
+`
+
+type InsertMemberTokenParams struct {
+	TokenHash string
+	Member    string
+	Issued    string
+}
+
+func (q *Queries) InsertMemberToken(ctx context.Context, arg InsertMemberTokenParams) error {
+	_, err := q.db.ExecContext(ctx, insertMemberToken, arg.TokenHash, arg.Member, arg.Issued)
+	return err
 }
 
 const insertMetered = `-- name: InsertMetered :exec
@@ -937,6 +1091,38 @@ func (q *Queries) ListModelProposalsForMember(ctx context.Context, member string
 	return items, nil
 }
 
+const listNodeTokens = `-- name: ListNodeTokens :many
+SELECT node_id, member FROM node_tokens ORDER BY node_id
+`
+
+type ListNodeTokensRow struct {
+	NodeID string
+	Member string
+}
+
+func (q *Queries) ListNodeTokens(ctx context.Context) ([]ListNodeTokensRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeTokens)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNodeTokensRow
+	for rows.Next() {
+		var i ListNodeTokensRow
+		if err := rows.Scan(&i.NodeID, &i.Member); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingModelProposals = `-- name: ListPendingModelProposals :many
 SELECT id, member, node, model, container, quant, context, engine,
     files, status, reason, proposed_at, decided_at
@@ -1039,6 +1225,17 @@ func (q *Queries) MaxJobNum(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
+const memberTokenByHash = `-- name: MemberTokenByHash :one
+SELECT member FROM member_tokens WHERE token_hash = ?
+`
+
+func (q *Queries) MemberTokenByHash(ctx context.Context, tokenHash string) (string, error) {
+	row := q.db.QueryRowContext(ctx, memberTokenByHash, tokenHash)
+	var member string
+	err := row.Scan(&member)
+	return member, err
+}
+
 const mintInvitation = `-- name: MintInvitation :one
 UPDATE invitations
 SET code = ?, minted_at = ?, expires = ?, status = 'minted'
@@ -1063,6 +1260,22 @@ func (q *Queries) MintInvitation(ctx context.Context, arg MintInvitationParams) 
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const nodeTokenByNode = `-- name: NodeTokenByNode :one
+SELECT token, member FROM node_tokens WHERE node_id = ?
+`
+
+type NodeTokenByNodeRow struct {
+	Token  string
+	Member string
+}
+
+func (q *Queries) NodeTokenByNode(ctx context.Context, nodeID string) (NodeTokenByNodeRow, error) {
+	row := q.db.QueryRowContext(ctx, nodeTokenByNode, nodeID)
+	var i NodeTokenByNodeRow
+	err := row.Scan(&i.Token, &i.Member)
+	return i, err
 }
 
 const proposeModel = `-- name: ProposeModel :one
@@ -1286,5 +1499,27 @@ type UpsertAbsenceSeenParams struct {
 
 func (q *Queries) UpsertAbsenceSeen(ctx context.Context, arg UpsertAbsenceSeenParams) error {
 	_, err := q.db.ExecContext(ctx, upsertAbsenceSeen, arg.Node, arg.Model, arg.LastSeen)
+	return err
+}
+
+const upsertNodeToken = `-- name: UpsertNodeToken :exec
+INSERT INTO node_tokens (node_id, token, member, issued) VALUES (?, ?, ?, ?)
+ON CONFLICT (node_id) DO UPDATE SET token = excluded.token, issued = excluded.issued
+`
+
+type UpsertNodeTokenParams struct {
+	NodeID string
+	Token  string
+	Member string
+	Issued string
+}
+
+func (q *Queries) UpsertNodeToken(ctx context.Context, arg UpsertNodeTokenParams) error {
+	_, err := q.db.ExecContext(ctx, upsertNodeToken,
+		arg.NodeID,
+		arg.Token,
+		arg.Member,
+		arg.Issued,
+	)
 	return err
 }
