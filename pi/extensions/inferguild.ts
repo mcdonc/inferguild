@@ -1,0 +1,359 @@
+/**
+ * inferguild (#188): the guild as a pi provider, with live model
+ * discovery.
+ *
+ * The guildhall serves the served Book of Rates at GET /v1/models
+ * (#45): every entry is a catalog model at least one connected
+ * node is serving right now (#179). This extension registers the
+ * `inferguild` provider in code — baseUrl, openai-completions,
+ * serving token — so no member hand-edits `models.json`, and
+ * refreshes the catalog through pi's refreshModels hook: every
+ * time the model picker opens, the served set is re-read, so a
+ * node dropping a model removes it and a lane adding one shows it.
+ *
+ * Configuration is two environment variables:
+ *
+ *   GUILD_HALL   the guildhall's base URL (the same value the
+ *                guild CLI reads; /v1 is appended when absent)
+ *   GUILD_TOKEN  a serving token (guild token issue --label ...).
+ *                The token is the app's key, not the member's: it
+ *                spends the tab and nothing else.
+ *
+ * Neither set? The extension registers nothing and pi starts as
+ * if it were not installed — a member without a guild sees no
+ * noise.
+ *
+ * What each wire entry maps to (#188):
+ *
+ *   - id verbatim — the routing contract, boring on purpose;
+ *   - label verbatim — the live state the hall leaks ("N nodes
+ *     hot · queue N", "· thinks" for a reasoning model);
+ *   - rank — the catalog curation order, clamped for pi's
+ *     shared search scale, so -spot twins sort below their
+ *     interactive siblings;
+ *   - cost at groat face value: the manifest's integer groats per
+ *     1k tokens, rescaled to pi's per-million-token unit, so the
+ *     footer's running tab is the ledger's own number;
+ *   - reasoning on when x-guild-reasoning-min-tokens is set — the
+ *     hint's number itself is the gateway's business (it raises a
+ *     short max_tokens before dispatch), but a thinking model
+ *     should offer pi's thinking levels;
+ *   - contextWindow from x-guild-context, the catalog's own
+ *     number, with a conservative fallback for a hall too old to
+ *     publish it.
+ *
+ * Input is text-only: the catalog carries no modality data, and
+ * a vision claim the catalog cannot back would make pi ship an
+ * image the engine rejects. A catalog that grows a modality field
+ * grows this mapping with it.
+ *
+ * Offline: every successful non-empty fetch persists the catalog
+ * through pi's models store (context.publish), and a refresh that
+ * cannot reach the hall — or runs with the network off — restores
+ * that snapshot, so pi starts with the last-known catalog instead
+ * of an empty provider. An empty served set (no hot nodes) is a
+ * transient state, not a catalog to remember: it empties the live
+ * picker but leaves the snapshot standing.
+ */
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+const PROVIDER_ID = "inferguild";
+const PROVIDER_NAME = "InferGuild";
+
+/** Fallback context window for a hall that publishes no
+ * x-guild-context — one that predates the field, or an entry
+ * that names none. The catalog's windows vary entry to entry and
+ * the fallback is a single guess for all of them, so it errs to
+ * the smallest window the deploy catalog has served: pi compacts
+ * early on a window too small, and overflows the engine on one
+ * too large. */
+const FALLBACK_CONTEXT_WINDOW = 8192;
+
+/** The catalog publishes no max-output number, so the extension
+ * declares one. The gateway raises a request below a reasoning
+ * model's budget hint before dispatch, so the declared ceiling
+ * only bounds what pi offers, never what the model spends. */
+const DECLARED_MAX_TOKENS = 8192;
+
+/** pi's fuzzy search penalizes rank * 5 on one scale shared
+ * across all providers, and built-in providers leave rank
+ * unset. The catalog's curation index can run deeper than that
+ * scale wants, so the search-visible rank is clamped; the
+ * picker list is not rank-sorted — wire order survives there —
+ * so the clamp costs nothing in the list itself. */
+const RANK_SEARCH_CAP = 9;
+
+/** How long an error body may run before it is capped — above
+ * the hall's longest error detail, short enough that a flood
+ * cannot drown the terminal. */
+const REASON_CAP = 320;
+
+/** How many bytes of an error body are read and kept. Reads
+ * land in whole chunks, so what is kept stays near this cap;
+ * the rest of the body is cancelled, never drained. Only the
+ * error path is capped — the success body is the catalog
+ * itself, and a real catalog can run past any fixed ceiling. */
+const BODY_CAP = 1024;
+
+/** One entry of the hall's GET /v1/models answer: the OpenAI
+ * fields plus the guild's additive x-guild-* extras. */
+interface GuildModelWire {
+  id: string;
+  label?: string;
+  rank?: number;
+  "x-guild-price-in-per-1k"?: number;
+  "x-guild-price-out-per-1k"?: number;
+  "x-guild-reasoning-min-tokens"?: number;
+  "x-guild-context"?: number;
+}
+
+/** One model as pi's provider config names it. */
+interface GuildModelConfig {
+  id: string;
+  name: string;
+  input: ("text" | "image")[];
+  cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
+  reasoning: boolean;
+  contextWindow: number;
+  maxTokens: number;
+  rank?: number;
+  label?: string;
+}
+
+/** One model as pi's models store holds it: the full definition,
+ * persisted and restored as-is. */
+interface StoredModel extends GuildModelConfig {
+  api: "openai-completions";
+  provider: string;
+  baseUrl: string;
+}
+
+/** Strip C0/C1 control characters — ANSI terminal escapes among
+ * them — so hall-supplied text cannot paint pi's console. */
+function stripControl(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+}
+
+/** Read up to `cap` bytes (in whole chunks) of a response
+ * body, cancelling the rest. A body that races the abort reads
+ * as empty. */
+async function readCapped(response: Response, cap: number): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < cap) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+    }
+  } catch {
+    // A body that races the abort is a body we do not need.
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  const buf = new Uint8Array(Math.min(total, cap));
+  let off = 0;
+  for (const chunk of chunks) {
+    const take = Math.min(chunk.length, cap - off);
+    buf.set(chunk.subarray(0, take), off);
+    off += take;
+    if (off >= cap) break;
+  }
+  return new TextDecoder().decode(buf);
+}
+
+/** The reason a non-2xx answer carries, from the shapes the hall
+ * and a FastAPI-shaped peer send. The body is read under a byte
+ * ceiling, and the reason is control-free, single-lined, and
+ * capped before it reaches a terminal. */
+async function failureReason(response: Response): Promise<string> {
+  let body: string;
+  try {
+    body = await readCapped(response, BODY_CAP);
+  } catch {
+    return ""; // the read raced the abort; the status is the answer
+  }
+  let reason = "";
+  try {
+    const parsed = JSON.parse(body) as {
+      detail?: unknown;
+      error?: { message?: unknown };
+    };
+    const detail = parsed.detail ?? parsed.error?.message;
+    reason = typeof detail === "string" ? detail : "";
+  } catch {
+    reason = body; // truncated or malformed JSON: the raw prefix
+  }
+  return stripControl(reason).replace(/\s+/g, " ").trim().slice(0, REASON_CAP);
+}
+
+/** The hall's served set, or null when the fetch failed: one
+ * attempt, the caller's signal honored, no retry — the picker
+ * re-reads on the next open, and a dead hall is a dead hall for
+ * this refresh. */
+async function fetchServedSet(
+  baseUrl: string,
+  token: string,
+  signal: AbortSignal,
+): Promise<GuildModelWire[] | null> {
+  try {
+    const response = await fetch(`${baseUrl}/models`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    });
+    if (!response.ok) {
+      const why = await failureReason(response);
+      console.error(
+        `inferguild: GET ${baseUrl}/models failed: ` +
+          `${response.status} ${stripControl(response.statusText)}` +
+          (why ? ` — ${why}` : ""),
+      );
+      return null;
+    }
+    const payload = (await response.json()) as { data?: GuildModelWire[] };
+    // A non-array data field is a malformed answer, not a
+    // served set: read it as empty rather than let the map
+    // step throw on it.
+    return Array.isArray(payload.data) ? payload.data : [];
+  } catch (err) {
+    if (signal.aborted) return null; // a cancel is not a failure
+    console.error("inferguild: GET /v1/models failed:", err);
+    return null;
+  }
+}
+
+/** One wire entry to one pi model definition. The groat halves
+ * are per 1k tokens; pi prices per million, so each half scales
+ * by a thousand. The currency stays groats — face value, no
+ * conversion. */
+function toModelConfig(entry: GuildModelWire): GuildModelConfig {
+  const inPer1k = entry["x-guild-price-in-per-1k"] ?? 0;
+  const outPer1k = entry["x-guild-price-out-per-1k"] ?? 0;
+  // Zero names none (the wire contract), the same as absent:
+  // both take the fallback.
+  const declared = entry["x-guild-context"] ?? 0;
+  const contextWindow = declared > 0 ? declared : FALLBACK_CONTEXT_WINDOW;
+  return {
+    id: entry.id,
+    name: entry.id,
+    input: ["text"],
+    cost: {
+      input: inPer1k * 1000,
+      output: outPer1k * 1000,
+      cacheRead: 0,
+      cacheWrite: 0,
+    },
+    reasoning: (entry["x-guild-reasoning-min-tokens"] ?? 0) > 0,
+    contextWindow,
+    // The ceiling never exceeds the window; what fits inside
+    // the window alongside the prompt is the engine's call,
+    // not a number the client can know.
+    maxTokens: Math.min(DECLARED_MAX_TOKENS, contextWindow),
+    rank: entry.rank === undefined ? undefined : Math.min(entry.rank, RANK_SEARCH_CAP),
+    label: entry.label === undefined ? undefined : stripControl(entry.label),
+  };
+}
+
+/** The fetched definitions as full model objects for the store —
+ * the shape pi persists and restores. */
+function toStoredModels(
+  configs: GuildModelConfig[],
+  baseUrl: string,
+): StoredModel[] {
+  return configs.map((c) => ({
+    ...c,
+    api: "openai-completions",
+    provider: PROVIDER_ID,
+    baseUrl,
+  }));
+}
+
+/** The hall's base URL as an OpenAI-shaped endpoint: a ws://
+ * value (the daemon's node-dial form) rewritten to http(s), a
+ * trailing /node (the daemon's WS mount) stripped, trailing
+ * slashes gone, /v1 present exactly once. */
+function openaiBaseUrl(hall: string): string {
+  const schemeFixed = hall.replace(/^ws:/i, "http:").replace(/^wss:/i, "https:");
+  const trimmed = schemeFixed.replace(/\/+$/, "").replace(/\/node$/, "");
+  return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
+}
+
+export default function (pi: ExtensionAPI) {
+  const hall = process.env.GUILD_HALL?.trim();
+  const token = process.env.GUILD_TOKEN?.trim();
+  if (!hall || !token) {
+    return; // no guild named in the environment — stay silent
+  }
+  const baseUrl = openaiBaseUrl(hall);
+
+  pi.registerProvider(PROVIDER_ID, {
+    name: PROVIDER_NAME,
+    baseUrl,
+    api: "openai-completions",
+    apiKey: token,
+    refreshModels: async (context) => {
+      // The last-known catalog, restored: pi's store hands back
+      // full model objects; keep this provider's chat ones.
+      const restore = (): GuildModelConfig[] => {
+        const stored = context.stored;
+        if (!stored) return [];
+        const configs: GuildModelConfig[] = [];
+        for (const model of stored.models) {
+          if (model.provider !== PROVIDER_ID) continue;
+          if (!("reasoning" in model)) continue; // not a chat model
+          configs.push({
+            id: model.id,
+            name: model.name,
+            input: model.input,
+            cost: model.cost,
+            reasoning: model.reasoning,
+            contextWindow: model.contextWindow,
+            maxTokens: model.maxTokens,
+            rank: model.rank,
+            label: model.label,
+          });
+        }
+        return configs;
+      };
+
+      // Offline init or a canceled refresh: restore, fetch
+      // nothing.
+      if (!context.allowNetwork || context.signal.aborted) {
+        return restore();
+      }
+      const served = await fetchServedSet(baseUrl, token, context.signal);
+      if (served === null) {
+        // The hall did not answer: the last-known catalog stands,
+        // and the persisted snapshot is left untouched for the
+        // next offline start.
+        return restore();
+      }
+      // A malformed entry is dropped, not fatal: one bad row
+      // must not sink the whole served set.
+      const usable = served.filter(
+        (e) =>
+          e !== null && typeof e === "object" && typeof e.id === "string" && e.id !== "",
+      );
+      const configs = usable.map(toModelConfig);
+      if (configs.length > 0) {
+        // Persist for the next offline start. An empty served
+        // set is a transient state — no hot nodes — and does
+        // not overwrite the snapshot. The publish writes the
+        // snapshot only; the model list travels on the return
+        // path, where pi generation-checks it itself — so a
+        // refused write (the store moved under the refresh)
+        // costs the snapshot, not the fetch.
+        await context.publish({
+          persist: {
+            models: toStoredModels(configs, baseUrl),
+            checkedAt: Date.now(),
+          },
+        });
+      }
+      return configs;
+    },
+  });
+}
