@@ -359,7 +359,7 @@ func (s *Store) Grants() ([]Invitation, error) {
 func (s *Store) GrantInvitation(id int64, keyHash string) error {
 	if keyHash == "" {
 		return fmt.Errorf(
-			"ledger: grant invitation %d needs the minted key's fingerprint",
+			"ledger: grant invitation %d needs the minted token's fingerprint",
 			id,
 		)
 	}
