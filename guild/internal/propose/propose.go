@@ -225,6 +225,12 @@ func (p *Proposer) scan() {
 // member can rename the lane to a fresh id carrying their context.
 // The comparison is per stated word, the way checkWords and
 // judgeWords compare (#147): quant folds case, context is exact.
+// checkWords exempts container-carrying configs from the quant
+// comparison — at the hash rung the bytes arbitrate — and the
+// guard has no such exemption: a stale or multi-set entry word
+// can draw rename advice the founder would resolve by correcting
+// the word instead. The line is advisory; the lane is skipped
+// either way.
 // A lane stating no facts claims nothing to compare, and a lane
 // matching the entry is a true duplicate: both skip quietly.
 func (p *Proposer) reportCollapse(entry protocol.ModelEntry, lane *Lane) {
