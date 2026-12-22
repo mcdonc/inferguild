@@ -936,7 +936,7 @@ for any OpenAI-compatible client):
 
 The `cost` figures are optional metadata. A client whose cost display
 hard-codes a `$` and has no currency field would render groats as
-dollars, so pi's provider extension supplies none (#223).
+dollars, so pi's provider extension supplies no rates (#223).
 
 **The live version** ships in this repo, at `pi/`: a small provider
 extension with `refreshModels` polling the guildhall, so the catalog
