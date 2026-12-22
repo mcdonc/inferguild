@@ -934,6 +934,10 @@ for any OpenAI-compatible client):
 }
 ```
 
+The `cost` figures are optional metadata. A client whose cost display
+hard-codes a `$` and has no currency field would render groats as
+dollars, so pi's provider extension supplies no rates (#223).
+
 **The live version** ships in this repo, at `pi/`: a small provider
 extension with `refreshModels` polling the guildhall, so the catalog
 republishes every time the model picker opens and no member
@@ -964,9 +968,11 @@ Rates as an API:
   `X-Guild-Reasoning-Budget`.
 - **Rank** places spot siblings below their interactive twins in
   pickers and search.
-- **Cost is published at groat face value.** Clients that meter
-  per-session cost (pi's footer) then display the running tab in real
-  currency — watching your tab burn in the status line is a feature.
+- **Cost is published at groat face value.** The rates are the
+  ledger's own numbers, in the guild's currency. A client that meters
+  per-session cost can display the running tab from them. Pi's footer
+  hard-codes a `$` glyph and has no currency field, so the pi
+  extension supplies no rate and shows no cost tab (#223).
 - Extra `x-guild-*` fields (rates, queue metadata) are ignored by
   standard clients and free for guild tooling.
 
@@ -1000,8 +1006,8 @@ the guildhall, and `/v1/models` just changes shape. The rendering rules:
   seeing the boundary it is about to cross; local and trusted requests
   never route to federated capacity.
 - **The member experience stays single-guild.** One token, one ledger,
-  debited in your own groats at your own Book of Rates — the session
-  footer still meters *your* tab. Behind the peering link it is
+  debited in your own groats at your own Book of Rates — the ledger
+  still meters *your* tab. Behind the peering link it is
   wholesale: treasuries settle between themselves on their own schedule
   (the deferred debt-settlement design, reappearing at the guild
   boundary).

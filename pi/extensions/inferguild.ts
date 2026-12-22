@@ -50,9 +50,11 @@
  *   - rank — the catalog curation order, clamped for pi's
  *     shared search scale, so -spot twins sort below their
  *     interactive siblings;
- *   - cost at groat face value: the manifest's integer groats per
- *     1k tokens, rescaled to pi's per-million-token unit, so the
- *     footer's running tab is the ledger's own number;
+ *   - cost zero: pi's footer hard-codes the `$` glyph and offers
+ *     no currency field, so a groat rate would render as dollars
+ *     (#223). The manifest's x-guild-price-* fields stay on the
+ *     guild side, where the currency is known; pi gets no rate
+ *     and shows no cost tab;
  *   - reasoning on when x-guild-reasoning-min-tokens is set — the
  *     hint's number itself is the gateway's business (it raises a
  *     short max_tokens before dispatch), but a thinking model
@@ -128,8 +130,6 @@ interface GuildModelWire {
   id: string;
   label?: string;
   rank?: number;
-  "x-guild-price-in-per-1k"?: number;
-  "x-guild-price-out-per-1k"?: number;
   "x-guild-reasoning-min-tokens"?: number;
   "x-guild-context"?: number;
 }
@@ -293,13 +293,11 @@ function labelWithWindow(
   return `${trimmed} · ${formatContextWindow(declared)}`;
 }
 
-/** One wire entry to one pi model definition. The groat halves
- * are per 1k tokens; pi prices per million, so each half scales
- * by a thousand. The currency stays groats — face value, no
- * conversion. */
+/** One wire entry to one pi model definition. Cost is zero: pi's
+ * footer hard-codes the `$` glyph and has no currency field, so a
+ * groat rate would render as dollars (#223). The ledger's number
+ * stays on the guild side. */
 function toModelConfig(entry: GuildModelWire): GuildModelConfig {
-  const inPer1k = entry["x-guild-price-in-per-1k"] ?? 0;
-  const outPer1k = entry["x-guild-price-out-per-1k"] ?? 0;
   // Zero names none (the wire contract), the same as absent:
   // both take the fallback. A string or a non-finite number
   // takes it too — JSON.parse admits 1e999 as Infinity, and a
@@ -314,12 +312,10 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
     id: entry.id,
     name: entry.id,
     input: ["text"],
-    cost: {
-      input: inPer1k * 1000,
-      output: outPer1k * 1000,
-      cacheRead: 0,
-      cacheWrite: 0,
-    },
+    // No rate: pi renders the footer's cost tab only for a
+    // nonzero total (#223). A supplied rate would be a groat
+    // figure behind pi's hard-coded `$`.
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     reasoning: (entry["x-guild-reasoning-min-tokens"] ?? 0) > 0,
     contextWindow,
     // The ceiling never exceeds the window; what fits inside
@@ -453,7 +449,10 @@ export default function (pi: ExtensionAPI) {
             id: model.id,
             name: model.name,
             input: model.input,
-            cost: model.cost,
+            // A snapshot persisted before #223 carries the old
+            // face-value groat cost. Zero it on restore, so an
+            // offline start cannot re-label groats as dollars.
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
             reasoning: model.reasoning,
             contextWindow: model.contextWindow,
             maxTokens: model.maxTokens,

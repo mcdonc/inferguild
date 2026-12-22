@@ -5,12 +5,13 @@ guild's models live, from the guildhall's `GET /v1/models`.
 
 With this extension installed, pi shows the served Book of Rates
 in `/model`: every model at least one member node is serving right
-now, with live labels ("11 nodes hot · queue 0"), spot twins ranked
-below their interactive siblings, and the footer's running tab at the
-manifest's own rates. Pi prints its cost figures behind a `$` sign;
-read the number as groats. No `models.json` editing, no
-stale catalog: a node dropping a model removes it from the picker on
-the next refresh, and a lane adding one shows it.
+now, with live labels ("11 nodes hot · queue 0"), and spot twins
+ranked below their interactive siblings. Pi's footer hard-codes a
+`$` glyph and offers no currency field, so the extension supplies
+no cost rate. The groat figures stay on the guild side, where the
+currency is known. No `models.json` editing, no stale catalog: a
+node dropping a model removes it from the picker on the next
+refresh, and a lane adding one shows it.
 
 ## Install
 
@@ -63,13 +64,13 @@ a `refreshModels` hook on it. Every time the model picker opens, pi
 re-reads `GET /v1/models` and republishes the catalog. Each entry
 maps: id verbatim, the hall's label verbatim with the declared
 context window appended (`· 256K`; a hall that publishes no window
-gets no suffix), rank clamped for pi's search scale, cost from the
-manifest's groat prices, `reasoning` on for models with a reasoning
-budget hint, and the context window from `x-guild-context`. Every
-mapped model declares `compat` with `maxTokensField:
-"max_tokens"`. Pi's compat detection defaults a base URL it does not
-recognize to the `max_completion_tokens` alias. The declaration makes
-pi send the field the engine reads.
+gets no suffix), rank clamped for pi's search scale, zero cost,
+`reasoning` on for models with a reasoning budget hint, and the
+context window from `x-guild-context`. Every mapped model declares
+`compat` with `maxTokensField: "max_tokens"`. Pi's compat detection
+defaults a base URL it does not recognize to the
+`max_completion_tokens` alias. The declaration makes pi send the
+field the engine reads.
 
 Every successful fetch persists the catalog through pi's models
 store. If the hall is unreachable, or pi starts with the network
