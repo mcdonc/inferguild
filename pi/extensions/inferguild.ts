@@ -272,7 +272,13 @@ function labelWithWindow(
   label: string | undefined,
   declared: number,
 ): string | undefined {
-  const base = label === undefined ? undefined : stripControl(label);
+  // A non-string label is wire garbage, not a label: it takes
+  // the no-label path (suffix alone, or nothing) instead of
+  // crashing stripControl's .replace and rejecting the whole
+  // refresh — one bad row must not sink the served set, and
+  // the served set is the callable truth: a display field's
+  // garbage must not remove a routable model.
+  const base = typeof label === "string" ? stripControl(label) : undefined;
   if (!(declared > 0)) return base;
   const trimmed = base?.trim() ?? "";
   if (trimmed === "") return formatContextWindow(declared);
