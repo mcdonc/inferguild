@@ -257,6 +257,19 @@
   # captures it (the CI gofmt gate) captures the banner too — that
   # was review finding #1 / a real red CI run on PR #5.
   enterShell = ''
+    # The Go module cache must not live in the working tree (#211). devenv
+    # points GOPATH at <project-root>/.devenv/state/go, and a git worktree is
+    # its own project root, so each worktree grows a read-only pkg/mod there.
+    # Go marks module-cache entries read-only, so `git worktree remove` and
+    # `rm -rf` cannot delete them: a merged worktree's directory survives and
+    # needs a manual `chmod -R u+w`. A per-user cache dir keeps worktrees lean
+    # and deletable, and downloads the modules once for all of them instead of
+    # once per worktree. GOPATH stays where devenv put it; only the module
+    # cache — the read-only part — moves.
+    go_cache_root="$HOME/.cache"
+    if [ -n "$XDG_CACHE_HOME" ]; then go_cache_root="$XDG_CACHE_HOME"; fi
+    export GOMODCACHE="$go_cache_root/inferguild/go-mod"
+    mkdir -p "$GOMODCACHE"
     echo "inferguild devenv — the phase-0 inner loop" >&2
     echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + guild + mock-engine (http://127.0.0.1:8081)" >&2
     echo "  curl -N http://127.0.0.1:8093/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
