@@ -17,24 +17,30 @@ import (
 const productionPath = "../../deploy/catalog.json"
 
 // TestProductionCatalogLoads pins the curation invariants on the
-// committed file: it is a valid Document with the three blessed
-// entries, every tier inside what the guild's hardware can serve
-// (#61: t1 and t2 only, no entry above the top node's class), and
-// one content-addressed file per model.
+// committed file: it is a valid Document with the five blessed
+// entries, every tier at or below the top node's class (#61; the
+// top node is keithmoon's t4 R9700, deploy/README.md — no entry
+// above it), and one content-addressed file per model.
 func TestProductionCatalogLoads(t *testing.T) {
 	doc, err := catalog.Load(productionPath)
 	if err != nil {
 		t.Fatalf("the production catalog does not load: %v", err)
 	}
-	if len(doc.Models) != 4 {
+	if len(doc.Models) != 5 {
 		t.Fatalf(
-			"the production catalog blesses %d models, want 4",
+			"the production catalog blesses %d models, want 5",
 			len(doc.Models),
 		)
 	}
 	want := []string{
 		"qwen3-4b-q4", "llama3.1-8b-q4", "qwen2.5-14b-q4", "glm-4.7-flash",
+		"qwen4-35b-a3b-iq4r-v4-df2",
 	}
+	// The production book stays at or below the top node's class
+	// (#61: no entry above the top node's class). The top node is
+	// keithmoon's t4 Radeon AI PRO R9700 (deploy/README.md); a tier
+	// above it would advertise a model no guild node can answer.
+	served := map[string]bool{"t1": true, "t2": true, "t3": true, "t4": true}
 	for i, id := range want {
 		m := doc.Models[i]
 		if m.ID != id {
@@ -45,10 +51,11 @@ func TestProductionCatalogLoads(t *testing.T) {
 				id,
 			)
 		}
-		if m.TierMin != "t1" && m.TierMin != "t2" {
+		if !served[m.TierMin] {
 			t.Fatalf(
-				"model %q names tier %q — the production book stays inside what the "+
-					"guild's hardware can serve (t1/t2)",
+				"model %q names tier %q — the production book stays at or below the "+
+					"top node's class (t4); a higher tier advertises a model no "+
+					"guild node can serve (deploy/README.md)",
 				m.ID,
 				m.TierMin,
 			)
@@ -89,17 +96,22 @@ func TestProductionCatalogPriceShape(t *testing.T) {
 }
 
 // TestProductionCatalogReasoningHint pins the reasoning budget
-// hint (#114) on the committed file: glm-4.7-flash, the guild's one
-// thinking model, carries a positive hint inside its context, and
-// the three instruct entries carry none — the founder's edits fail
-// CI here, loudly.
+// hint (#114) on the committed file: the guild's two thinking
+// models — glm-4.7-flash and qwen4-35b-a3b-iq4r-v4-df2 — each
+// carry a positive hint inside their context, and the three
+// instruct entries carry none — the founder's edits fail CI here,
+// loudly.
 func TestProductionCatalogReasoningHint(t *testing.T) {
 	doc, err := catalog.Load(productionPath)
 	if err != nil {
 		t.Fatalf("the production catalog does not load: %v", err)
 	}
+	thinking := map[string]bool{
+		"glm-4.7-flash":             true,
+		"qwen4-35b-a3b-iq4r-v4-df2": true,
+	}
 	for _, m := range doc.Models {
-		if m.ID == "glm-4.7-flash" {
+		if thinking[m.ID] {
 			if m.ReasoningMinTokens <= 0 || m.ReasoningMinTokens >= m.Context {
 				t.Fatalf(
 					"model %q sets reasoning_min_tokens %d — positive, inside its "+
