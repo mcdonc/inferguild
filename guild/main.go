@@ -165,10 +165,6 @@ func main() {
 	os.Exit(2)
 }
 
-// dispatch routes one verb to its runner and exits with the
-// runner's code. A verb nothing claims returns here, and main
-// answers with the usage.
-
 // usageText is the bare `guild` answer: the verbs, three scopes,
 // one screen. An unknown verb lands here too.
 const usageText = `usage: guild <verb> [flags]

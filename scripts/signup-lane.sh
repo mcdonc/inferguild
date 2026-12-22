@@ -7,8 +7,8 @@
 # the page's own pointers carry the journey: the minted token opens
 # the member API's tab, the beadle (the `guild serve` daemon) asks
 # for a link request, the member approves their own machine through the minted
-# key, the daemon connects, `guild issue` mints an API key
-# token, and the token answers 200 on /v1. No founder message after
+# token, the daemon connects, `guild issue` mints an API key, and
+# the key answers 200 on /v1. No founder message after
 # the draft; the only founder act is the draft itself. Run:
 # signup-lane in the devenv shell — the Go toolchain is
 # nix-provisioned and exists only there.
@@ -114,7 +114,7 @@ joined=$(curl -s -H 'Accept: text/html' -X POST "http://$addr/signup/$code" \
 cy_mtok=$(grep -o 'mt_[0-9a-f]*' <<<"$joined" | head -1) \
   || fail "the joined page carries no member token: $joined"
 tokens_in_page=$(grep -o 'mt_[0-9a-f]*' <<<"$joined" | sort -u | wc -l)
-[ "$tokens_in_page" = "1" ] || fail "the joined page printed  tokens, want exactly one"
+[ "$tokens_in_page" = "1" ] || fail "the joined page printed $tokens_in_page tokens, want exactly one"
 grep -q "shown once, and never again" <<<"$joined" \
   || fail "the joined page does not say the token shows once: $joined"
 grep -q "guild link approve" <<<"$joined" \

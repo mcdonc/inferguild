@@ -74,14 +74,14 @@ func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 	if err != nil {
 		t.Fatalf("create memberTokens: %v", err)
 	}
-	toksPath := t.TempDir() + "/api-tokens.json"
-	toks, err := apikey.CreateFile(toksPath)
+	apiKeysPath := t.TempDir() + "/api-keys.json"
+	apiKeys, err := apikey.CreateFile(apiKeysPath)
 	if err != nil {
-		t.Fatalf("create tokens: %v", err)
+		t.Fatalf("create api-keys: %v", err)
 	}
 	r := relay.New(relay.Config{
 		Hub:      h,
-		Identify: identifyOf(memberTokens, toks, nil, slog.Default()),
+		Identify: identifyOf(memberTokens, apiKeys, nil, slog.Default()),
 	})
 	base := "https://hall.example/guildhall"
 	f := &foyer.Surface{
@@ -93,7 +93,7 @@ func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 		slog.New(slog.NewTextHandler(io.Discard, nil))))
 	mountAccountSurface(mux, idm, nil, h, -100)
 	mountMemberRoutes(mux, memberWiringOf(
-		memberTokens, toks, nil, h, "", -100, nil,
+		memberTokens, apiKeys, nil, h, "", -100, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil))))
 	mux.Handle("/v1/models", r.ModelsHandler())
 	srv := httptest.NewServer(mux)

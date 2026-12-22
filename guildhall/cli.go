@@ -27,7 +27,7 @@ const daemonUsage = "guildhall [--flags]\n" +
 	"\n" +
 	"subcommands — the one-shot operators; no subcommand, the daemon:\n" +
 	"  catalog keygen              mint the catalog's ed25519 signing key\n" +
-	"  token issue --member <name>  mint a member token (bootstrap)\n" +
+	"  token issue --member <name> mint a member token — bootstrap, repair\n" +
 	"  member elevate <name>       record a late founding-cohort elevation\n" +
 	"  member list                 one line per member, with provenance\n" +
 	"  member disable <name>       sweep a member out of the credential stores\n" +

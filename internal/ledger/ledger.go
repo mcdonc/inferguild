@@ -266,9 +266,10 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 // transaction together with its version row. The catalog is
 // versioned; the ledger's store is too. Concurrency: the v1/v2
 // DDL is IF NOT EXISTS, so the loser of two processes racing a
-// fresh store's first open is benign; v3's, v4's, and v6's ALTERs
-// have no such form, and their loser fails Open loudly (duplicate
-// column) — a boot failure to fix, never corruption.
+// fresh store's first open is benign; v3's, v4's, v6's ALTERs, and
+// v9's RENAME COLUMN have no such form, and their loser fails Open
+// loudly (duplicate column) — a boot failure to fix, never
+// corruption.
 var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,

@@ -328,7 +328,7 @@ func TestModelsHandlerAuth(t *testing.T) {
 	if resp := get("Bearer mt_bogus"); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("bogus token: status %d, want 401", resp.StatusCode)
 	}
-	// A member token is not a API key: the account root has no
+	// A member token is not an API key: the account root has no
 	// /v1 job anymore (#133).
 	resp := get("Bearer mt_real_member_token")
 	if resp.StatusCode != http.StatusUnauthorized {

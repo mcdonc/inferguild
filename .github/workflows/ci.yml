@@ -193,7 +193,7 @@ jobs:
       - name: Run the mock lane (dial → chat → meter, pinned)
         run: devenv shell -- mock-lane
 
-  # The token lane (#133): the serving-token cut's HTTP contract —
+  # The token lane (#133): the API-key cut's HTTP contract —
   # /v1 answers an API key, refuses the member token and every
   # unkeyed request with the same 401, a revoke kills that token
   # alone, and the member token keeps opening the account page. The
@@ -242,8 +242,8 @@ jobs:
         run: devenv shell -- guild-lane
 
   # The no-chat journey's end-to-end lane (issue #120): invite →
-  # the signup page (rules, form, key shown once) → the minted key
-  # opening the account page and approving the member's own machine
+  # the signup page (rules, form, token shown once) → the minted
+  # member token opening the account page and the member's own machine
   # → the API key answering 200 on /v1. The browser leg rides
   # curl; no founder act after the draft.
   signup-lane:

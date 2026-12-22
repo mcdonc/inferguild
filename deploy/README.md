@@ -382,7 +382,7 @@ linked node — see `guildhall member disable`.
 
 The member token never authenticates `/v1`. It drives the member API:
 links, address, API keys, the tab (#157; #158 retracted the
-pages, and the CLI is the only member act). A API key can do
+pages, and the CLI is the only member act). An API key can do
 one thing: spend the member's groats on completions.
 
 The NixOS module exposes the store as
