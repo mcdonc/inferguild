@@ -82,6 +82,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/account"
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -130,7 +131,7 @@ func main() {
 		os.Exit(code)
 	}
 
-	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
+	addr := flag.String("addr", halladdr.Listen(), "listen address")
 	tokensPath := flag.String(
 		"tokens",
 		"",
@@ -798,7 +799,7 @@ func openCatalog(cfg serverCfg, log *slog.Logger) (*catalog.Service, error) {
 }
 
 // linkBaseURL resolves --link-base: the flag when given, else the
-// listener the guildhall serves. A bare ":8080" addr names no host
+// listener the guildhall serves. A bare ":8093" addr names no host
 // — the loopback keeps the human-facing URL usable without
 // --link-base (review nit). The scheme follows the listener: a
 // guildhall serving TLS advertises https links. The base stamps the

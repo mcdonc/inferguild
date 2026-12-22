@@ -201,11 +201,16 @@ in
 
     listenAddress = lib.mkOption {
       type = lib.types.str;
-      default = "127.0.0.1:8080";
+      default = "127.0.0.1:8093";
       description = ''
-        The listen address (`host:port`). Behind a fronting TLS proxy,
-        loopback on a plain port is the shape; a direct TLS listener
-        needs the cert and key pair below.
+        The listen address (`host:port`). The default is the hall's
+        dedicated default port (#194): 8093, which no framework
+        claims and the CLI's zero-flag connect defaults use. This is
+        a copy of internal/halladdr's Port constant, which Nix cannot
+        read; nix/check-module.nix pins the two literals together.
+        Behind a fronting TLS proxy, loopback on a plain port is the
+        shape; a direct TLS listener needs the cert and key pair
+        below.
       '';
     };
 

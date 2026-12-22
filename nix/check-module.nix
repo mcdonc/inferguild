@@ -216,6 +216,11 @@ assert cfg.users.users.guildhall.uid or 0 == 982;
 # scheduler. The dispatch floor renders unconditionally: the
 # module's default matches the binary's.
 assert lib.hasInfix " --auth=false" execMin;
+# The listen default is the hall's dedicated port (#194). Nix cannot
+# read the Go constant, so the module default is a copy of
+# internal/halladdr's Port; this pins the two literals together, and
+# a one-sided change fails the check.
+assert lib.hasInfix " --addr 127.0.0.1:8093" execMin;
 assert !lib.hasInfix " --member-keys" execMin;
 assert !lib.hasInfix " --api-tokens" execMin;
 assert !lib.hasInfix " --tls-cert" execMin;

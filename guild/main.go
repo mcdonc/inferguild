@@ -89,6 +89,7 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/protocol"
@@ -153,7 +154,7 @@ func main() {
 			os.Exit(runInvite(args))
 		}
 	}
-	fmt.Fprintf(os.Stderr, usageText)
+	fmt.Fprintf(os.Stderr, usageText, halladdr.Base())
 	os.Exit(2)
 }
 
@@ -190,7 +191,7 @@ serving verbs (the daemon under the same roof):
   guild pause | resume | status   the running daemon's control clients
 
 flags every member and founder verb takes: --hall URL (default
-$GUILD_HALL or http://127.0.0.1:8080); the member key comes from
+$GUILD_HALL or %s); the member key comes from
 $GUILD_KEY, stdin when piped, or the terminal prompt.
 `
 
@@ -221,7 +222,7 @@ func daemonFlags(args []string) (*daemonOpts, int) {
 		" --tokens <path> --state <dir>")
 	fs.SetOutput(os.Stderr)
 	opts := &daemonOpts{}
-	fs.StringVar(&opts.guildhallURL, "guildhall", "ws://127.0.0.1:8080/node",
+	fs.StringVar(&opts.guildhallURL, "guildhall", halladdr.Node(),
 		"guildhall /node URL (plain ws:// in dev; TLS is a later subissue)")
 	fs.StringVar(&opts.nodeID, "node", "",
 		"manual mode: this node's id, with --tokens (phase-0 paste, PROTOCOL.md §2)")
@@ -682,7 +683,7 @@ func runStatus(args []string) int {
 	)
 	guildhall := fs.String(
 		"guildhall",
-		"http://127.0.0.1:8080",
+		halladdr.Base(),
 		"the guildhall's HTTP base URL (https when it serves TLS)",
 	)
 	nodeID := fs.String(

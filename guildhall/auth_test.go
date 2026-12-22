@@ -372,7 +372,7 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 // deprecated link.pending url must name a scheme a visitor can
 // reach.
 func TestLinkBaseURLFollowsTLS(t *testing.T) {
-	if got := linkBaseURL(":8080", "", false); got != "http://127.0.0.1:8080" {
+	if got := linkBaseURL(":8093", "", false); got != "http://127.0.0.1:8093" {
 		t.Fatalf("plain listener: %q", got)
 	}
 	if got := linkBaseURL(":8443", "", true); got != "https://127.0.0.1:8443" {

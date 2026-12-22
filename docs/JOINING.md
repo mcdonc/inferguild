@@ -118,6 +118,14 @@ running one small background program on that machine — the
 `guild serve` is how the daemon runs, and the same `guild` binary
 carries the member verbs you already used to join.
 
+Your daemon connects to your guild's hall. It looks for the hall at
+`127.0.0.1:8093` by default, the hall's dedicated port. The
+installer normally stamps your hall's real address into the daemon,
+port included, so you rarely type one. When a command takes the
+address by hand (`--hall`, `--guildhall`), put the hall's port in
+the URL. A URL with no port uses the scheme's standard port: 443
+for https, 80 for http.
+
 ### You already run an AI server — attach it
 
 Attach-only (#110): this is the one path. There is no bundle to
