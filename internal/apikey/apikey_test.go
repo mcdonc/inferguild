@@ -423,16 +423,17 @@ func TestRevokeMemberSweepsTheMember(t *testing.T) {
 	}
 }
 
-// TestIsTokenDualRead pins #228's prefix migration: new mints carry
-// sk_, pre-rename st_ keys keep authenticating, and IsToken — the
-// routing word — accepts both and nothing else.
-func TestIsTokenDualRead(t *testing.T) {
+// TestIsTokenPrefix pins the routing word: only the current sk_
+// prefix routes as an API key — a pre-rename st_ key does not
+// authenticate (the #228 cutover is clean), a member token does
+// not, and neither does a prefix-less string.
+func TestIsTokenPrefix(t *testing.T) {
 	body := "a3f1c9d8e7b605142233445566778899aabbccddeeff00112233445566778899a"
 	if !apikey.IsToken(apikey.Prefix + body) {
-		t.Errorf("the current %s prefix must route as an API key", apikey.Prefix)
+		t.Errorf("the %s prefix must route as an API key", apikey.Prefix)
 	}
-	if !apikey.IsToken(apikey.LegacyPrefix + body) {
-		t.Errorf("the legacy %s prefix must still route (#228)", apikey.LegacyPrefix)
+	if apikey.IsToken("st_" + body) {
+		t.Error("the pre-rename st_ prefix must not route")
 	}
 	if apikey.IsToken("mt_" + body) {
 		t.Error("a member token must not route as an API key")

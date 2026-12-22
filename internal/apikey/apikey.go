@@ -9,8 +9,7 @@
 // approves a link, or reads the tab.
 //
 // The mint discipline is membertoken's: an opaque random string
-// (sk_ + 32 random bytes, hex; pre-rename st_ keys keep
-// validating), the file holds only the SHA-256
+// (sk_ + 32 random bytes, hex), the file holds only the SHA-256
 // hash, the plaintext prints once and lives only in the app's
 // config. The label is the discipline's addition: the operator
 // names the app at issue time ("laptop-openai"), and the label is
@@ -45,22 +44,16 @@ import (
 // Prefix begins every API key: recognizable in a config file, a log
 // line pasted by mistake, or a secret-scanning pass — and useless
 // without its random half. The identify wiring reads the prefix to
-// route the credential: an API key (sk_, or the legacy st_ below)
-// is looked up in the tokens store; anything else — a member
-// token's mt_ above all — is refused on /v1.
+// route the credential: an API key (sk_) is looked up in the
+// tokens store; anything else — a member token's mt_ above all —
+// is refused on /v1.
 const Prefix = "sk_"
 
-// LegacyPrefix is the pre-rename API key prefix (#228). Keys minted
-// before the rename carry st_ and keep authenticating; new mints
-// carry Prefix. IsToken accepts both.
-const LegacyPrefix = "st_"
-
-// IsToken reports whether tok carries an API key prefix — the
-// current sk_ or the legacy st_ (#228's dual-read). The identify
-// wiring routes a credential by this word: an API key is looked up
+// IsToken reports whether tok carries the API key prefix. The
+// identify wiring routes a credential by this word: an API key is looked up
 // in the tokens store, anything else is refused on /v1.
 func IsToken(tok string) bool {
-	return strings.HasPrefix(tok, Prefix) || strings.HasPrefix(tok, LegacyPrefix)
+	return strings.HasPrefix(tok, Prefix)
 }
 
 // maxLabel bounds one token's label: it is carried verbatim in

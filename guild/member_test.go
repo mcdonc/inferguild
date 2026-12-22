@@ -51,9 +51,9 @@ func newTokenStub(t *testing.T, reply string, status int) *tokenStub {
 // the token prints once.
 func TestIssueForMember(t *testing.T) {
 	st := newTokenStub(t,
-		`{"member":"ada","label":"laptop-openai","token":"st_test"}`,
+		`{"member":"ada","label":"laptop-openai","token":"sk_test"}`,
 		http.StatusCreated)
-	t.Setenv("GUILD_TOKEN", "mk_founder_test")
+	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	out := captureVerb(t, func() int {
 		return runIssue([]string{
@@ -61,13 +61,13 @@ func TestIssueForMember(t *testing.T) {
 			"--hall", st.srv.URL,
 		})
 	})
-	if out.code != 0 || !strings.Contains(out.exit, "st_test") {
+	if out.code != 0 || !strings.Contains(out.exit, "sk_test") {
 		t.Fatalf("founder mint: exit %d, output %s", out.code, out.exit)
 	}
 	if st.path != "/members/ada/tokens" {
 		t.Fatalf("founder mint hit %s", st.path)
 	}
-	if st.bearer != "Bearer mk_founder_test" {
+	if st.bearer != "Bearer mt_founder_test" {
 		t.Fatalf("founder mint lost the Bearer: %q", st.bearer)
 	}
 	if !strings.Contains(st.body, "laptop-openai") {
@@ -81,7 +81,7 @@ func TestRevokePair(t *testing.T) {
 	st := newTokenStub(t,
 		`{"status":"revoked","revoked":2,"member":"ada","label":"phone"}`,
 		http.StatusOK)
-	t.Setenv("GUILD_TOKEN", "mk_founder_test")
+	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	out := captureVerb(t, func() int {
 		return runRevoke([]string{
@@ -94,7 +94,7 @@ func TestRevokePair(t *testing.T) {
 	if st.path != "/members/ada/tokens/revoke" {
 		t.Fatalf("founder revoke hit %s", st.path)
 	}
-	if st.bearer != "Bearer mk_founder_test" {
+	if st.bearer != "Bearer mt_founder_test" {
 		t.Fatalf("founder revoke lost the Bearer: %q", st.bearer)
 	}
 	if !strings.Contains(st.body, "phone") {

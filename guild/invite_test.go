@@ -55,7 +55,7 @@ func newInviteStub(t *testing.T, reply string, status int) *inviteStub {
 func TestInviteDraftPostsAttestation(t *testing.T) {
 	st := newInviteStub(t,
 		`{"status":"drafted","invitee":"cy"}`, http.StatusCreated)
-	t.Setenv("GUILD_TOKEN", "mk_ada_test")
+	t.Setenv("GUILD_TOKEN", "mt_ada_test")
 
 	out := captureVerb(t, func() int {
 		return runInviteDraft([]string{
@@ -66,7 +66,7 @@ func TestInviteDraftPostsAttestation(t *testing.T) {
 	if out.code != 0 || !strings.Contains(out.exit, "drafted") {
 		t.Fatalf("draft: exit %d, output %s", out.code, out.exit)
 	}
-	if st.bearer != "Bearer mk_ada_test" {
+	if st.bearer != "Bearer mt_ada_test" {
 		t.Fatalf("draft lost the member token: %q", st.bearer)
 	}
 	for _, field := range []string{
@@ -90,7 +90,7 @@ func TestInviteDraftPostsAttestation(t *testing.T) {
 func TestInviteCosignShowList(t *testing.T) {
 	st := newInviteStub(t, `{"code":"inv_ABC123DEFG"}`,
 		http.StatusOK)
-	t.Setenv("GUILD_TOKEN", "mk_ada_test")
+	t.Setenv("GUILD_TOKEN", "mt_ada_test")
 
 	out := captureVerb(t, func() int {
 		return runInviteCosign([]string{"1", "--hall", st.srv.URL})
@@ -128,7 +128,7 @@ func TestInviteCosignShowList(t *testing.T) {
 func TestInviteRefusalKeepsSentence(t *testing.T) {
 	st := newInviteStub(t, "tenure: the guild is too young",
 		http.StatusForbidden)
-	t.Setenv("GUILD_TOKEN", "mk_ada_test")
+	t.Setenv("GUILD_TOKEN", "mt_ada_test")
 
 	out := captureVerbErr(t, func() int {
 		return runInviteDraft([]string{

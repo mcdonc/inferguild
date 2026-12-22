@@ -280,11 +280,11 @@ func TestBearer(t *testing.T) {
 		want string
 		ok   bool
 	}{
-		{auth: "Bearer mk_abc", want: "mk_abc", ok: true},
-		{auth: "bearer mk_abc", want: "mk_abc", ok: true},
-		{auth: "BEARER mk_abc", want: "mk_abc", ok: true},
-		{auth: "Bearer  mk_spaced  ", want: "mk_spaced", ok: true},
-		{auth: "Basic mk_abc", ok: false},
+		{auth: "Bearer mt_abc", want: "mt_abc", ok: true},
+		{auth: "bearer mt_abc", want: "mt_abc", ok: true},
+		{auth: "BEARER mt_abc", want: "mt_abc", ok: true},
+		{auth: "Bearer  mt_spaced  ", want: "mt_spaced", ok: true},
+		{auth: "Basic mt_abc", ok: false},
 		{auth: "Bearer", ok: false},
 		{auth: "Bearer ", ok: false},
 		{auth: "", ok: false},

@@ -299,7 +299,7 @@ func (r *Relay) authMember(
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="guildhall"`)
 		writeHTTPError(w, http.StatusUnauthorized, "invalid_request_error",
-			"invalid_api_key", "invalid or missing API token")
+			"invalid_api_key", "invalid or missing API key")
 		return "", "", false
 	}
 	return member, label, true

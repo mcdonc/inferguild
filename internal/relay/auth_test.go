@@ -114,7 +114,7 @@ func TestAuthRequiredBeforeRouter(t *testing.T) {
 	// The model is served by nobody, so an unauthenticated-but-let-
 	// through request would 404 at the router; a rejected one must
 	// never reach that far.
-	for _, auth := range []string{"", "Basic dXNlcjpwYXNz", "Bearer mk_garbage"} {
+	for _, auth := range []string{"", "Basic dXNlcjpwYXNz", "Bearer mt_garbage"} {
 		resp := postChatAuth(t, srv, chatBody("m-q4", "hi", false), auth)
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("auth %q: status %d, want 401", auth, resp.StatusCode)
@@ -136,8 +136,8 @@ func TestAuth401HasNoOracle(t *testing.T) {
 	_, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Identify = lookupFrom(toks, nil)
 	})
-	// st_gone is never minted; st_real existed and was revoked —
-	// both must render the identical body. mk_real is a live member
+	// sk_gone is never minted; sk_real existed and was revoked —
+	// both must render the identical body. mt_real is a live member
 	// key: the account root, refused on this surface since #133, and
 	// its refusal is the same fixed body too (no oracle in the kind
 	// of credential either).
@@ -152,15 +152,15 @@ func TestAuth401HasNoOracle(t *testing.T) {
 	for i, auth := range []string{
 		"",
 		"Basic dXNlcjpwYXNz",
-		"Bearer st_gone",
+		"Bearer sk_gone",
 		"Bearer " + real,
-		"Bearer mk_live_member_token",
+		"Bearer mt_live_member_token",
 	} {
 		resp := postChatAuth(t, srv, chatBody("m-q4", "hi", false), auth)
 		b := bodyOf(t, resp)
 		if i == 0 {
 			first = b
-			if !strings.Contains(string(b), "invalid or missing API token") {
+			if !strings.Contains(string(b), "invalid or missing API key") {
 				t.Fatalf("body %q does not carry the fixed message", b)
 			}
 			continue
@@ -325,12 +325,12 @@ func TestModelsHandlerAuth(t *testing.T) {
 	if resp := get(""); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("no key: status %d, want 401", resp.StatusCode)
 	}
-	if resp := get("Bearer mk_bogus"); resp.StatusCode != http.StatusUnauthorized {
+	if resp := get("Bearer mt_bogus"); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("bogus token: status %d, want 401", resp.StatusCode)
 	}
 	// A member token is not a API key: the account root has no
 	// /v1 job anymore (#133).
-	resp := get("Bearer mk_real_member_token")
+	resp := get("Bearer mt_real_member_token")
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf(
 			"member token: status %d, want 401 — the account root has no /v1 job",

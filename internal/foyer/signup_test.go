@@ -132,7 +132,7 @@ func TestSignupFormMints(t *testing.T) {
 	}
 	if strings.Count(body, "mt_one") != 1 {
 		t.Errorf("the token renders %d times; once is the contract",
-			strings.Count(body, "mk_one"))
+			strings.Count(body, "mt_one"))
 	}
 
 	// A machine client (no Accept header) reads the mint as JSON —

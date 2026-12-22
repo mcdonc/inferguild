@@ -27,7 +27,7 @@ const daemonUsage = "guildhall [--flags]\n" +
 	"\n" +
 	"subcommands — the one-shot operators; no subcommand, the daemon:\n" +
 	"  catalog keygen              mint the catalog's ed25519 signing key\n" +
-	"  key issue --member <name>   mint a member token — bootstrap and repair\n" +
+	"  token issue --member <name>  mint a member token (bootstrap)\n" +
 	"  member elevate <name>       record a late founding-cohort elevation\n" +
 	"  member list                 one line per member, with provenance\n" +
 	"  member disable <name>       sweep a member out of the credential stores\n" +
@@ -162,8 +162,8 @@ func validateBootFlags(
 	}
 	if auth && memberTokensPath == "" {
 		return fmt.Errorf(
-			"--auth is on but --member-tokens names no store — mint a key ('guildhall " +
-				"key issue --member <name>') or pass --auth=false for the dev loop",
+			"--auth is on but --member-tokens names no store — mint a token\n" +
+				"('guildhall token issue --member <name>'), or pass --auth=false",
 		)
 	}
 	if auth && apiKeysPath == "" {
@@ -386,12 +386,12 @@ func runTokenIssue(args []string) int {
 	}
 	store, err := membertoken.CreateFile(*memberTokens)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: key issue: %v\n", err)
+		fmt.Fprintf(os.Stderr, "guildhall: token issue: %v\n", err)
 		return 1
 	}
 	key, err := store.Issue(*member)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: key issue: %v\n", err)
+		fmt.Fprintf(os.Stderr, "guildhall: token issue: %v\n", err)
 		return 1
 	}
 	// The resolved path rides the message: a mint from the wrong
@@ -401,7 +401,7 @@ func runTokenIssue(args []string) int {
 	path, _ := filepath.Abs(*memberTokens)
 	fmt.Fprintf(
 		os.Stderr,
-		"guildhall: key issued for %s in %s — printed once, never stored; the "+
+		"guildhall: token issued for %s in %s — printed once, never stored; the "+
 			"file holds only its hash\n",
 		*member,
 		path,

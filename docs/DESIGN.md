@@ -599,7 +599,7 @@ The scope table:
 
 | Credential | Scope |
 | --- | --- |
-| Founder key | Hall administration: bless/deny (#119), elevation (#117), key issue, member disable (#186). CLI with Bearer, as today |
+| Founder key | Hall administration: bless/deny (#119), elevation (#117), token issue, member disable (#186). CLI with Bearer, as today |
 | Invite code | One redemption: the member token minted for the attested invitee (#120). The one capability mail ever carries (#158) |
 | Member token | That member's own facts and acts (#157): links, address, API keys, the tab |
 | Node token | One beadle's hub session (#20), plus the bound member's account reads on the status route |

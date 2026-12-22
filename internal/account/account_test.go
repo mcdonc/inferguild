@@ -169,7 +169,7 @@ func TestAccountStatusRoute(t *testing.T) {
 		{"bad token", "n_a", "GuildNode ntok_wrong"},
 		{"unknown node", "n_404", "GuildNode ntok_a"},
 		{"no node id", "", "GuildNode ntok_a"},
-		{"member token on the node route", "n_a", "Bearer mk_x"},
+		{"member token on the node route", "n_a", "Bearer mt_x"},
 		{"no scheme", "n_a", "ntok_a"},
 	} {
 		req, err := http.NewRequest(

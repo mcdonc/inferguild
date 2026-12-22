@@ -395,7 +395,7 @@ func TestInvitationRefusals(t *testing.T) {
 	if status != http.StatusUnauthorized {
 		t.Fatalf("keyless draft: %d, want 401", status)
 	}
-	status, _ = inviteDo(t, srv, "mk_wrong", http.MethodPost,
+	status, _ = inviteDo(t, srv, "mt_wrong", http.MethodPost,
 		"/invitations",
 		`{"invitee":"a","email":"b","reason":"c"}`)
 	if status != http.StatusUnauthorized {

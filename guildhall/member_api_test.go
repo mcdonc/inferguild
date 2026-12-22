@@ -182,7 +182,7 @@ func TestRedeemRefuses(t *testing.T) {
 }
 
 // TestTokenMintIsMemberScoped pins #154's mint path member-side:
-// the member token mints a API key bound to the caller, the
+// the member token mints an API key bound to the caller, the
 // token answers /v1's gate (via the store, not a live relay), and
 // a revoke of someone else's token is a 404 that leaves the token
 // standing.
@@ -393,7 +393,7 @@ func mustMemberToken(
 
 // TestFounderTokenRoutes pins #191's founder mint and #186's
 // founder revoke over the member API: a founding-cohort member
-// mints a API key for another member and kills a member's
+// mints an API key for another member and kills a member's
 // app by member+label, a plain member gets the fixed 403, and an
 // unknown member or label is the honest 404. The target's other
 // tokens and other members' tokens stand.

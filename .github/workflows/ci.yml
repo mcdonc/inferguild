@@ -194,9 +194,9 @@ jobs:
         run: devenv shell -- mock-lane
 
   # The token lane (#133): the serving-token cut's HTTP contract —
-  # /v1 answers a serving token, refuses the member key and every
+  # /v1 answers an API key, refuses the member token and every
   # unkeyed request with the same 401, a revoke kills that token
-  # alone, and the member key keeps opening the account page. The
+  # alone, and the member token keeps opening the account page. The
   # path gate skips it for docs-only diffs.
   token-lane:
     needs: changes
@@ -215,11 +215,11 @@ jobs:
         shell: bash
         run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
 
-      - name: Run the token lane (serving token in, member key out)
+      - name: Run the token lane (API key in, member token out)
         run: devenv shell -- token-lane
 
   # The consumer journey's end-to-end lane (issue #157): invite →
-  # guild join (key shown once) → guild token issue → the minted
+  # guild join (token shown once) → guild issue → the minted
   # token answering 200 on /v1.
   guild-lane:
     needs: changes
@@ -244,7 +244,7 @@ jobs:
   # The no-chat journey's end-to-end lane (issue #120): invite →
   # the signup page (rules, form, key shown once) → the minted key
   # opening the account page and approving the member's own machine
-  # → the serving token answering 200 on /v1. The browser leg rides
+  # → the API key answering 200 on /v1. The browser leg rides
   # curl; no founder act after the draft.
   signup-lane:
     needs: changes

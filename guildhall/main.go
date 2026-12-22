@@ -824,10 +824,11 @@ func linkBaseURL(addr, base string, tlsOn bool) string {
 // api-key store's word on the presented Bearer token, plus the
 // ledger member it names — a first request from a fresh member
 // EnsureMembers the account before any row or entry can carry the
-// name. The prefix routes the credential: a API key (st_) is
-// looked up and its label rides out beside the member; a member token
-// (mk_) and everything else refuse — the key is the account root,
-// and the OpenAI surface stopped taking it with #133. When the
+// name. The prefix routes the credential: an API key (sk_) is
+// looked up and its label rides out beside the member; a member
+// token (mt_) and everything else refuse — the
+// member token is the account root, and the OpenAI surface stopped
+// taking it with #133. When the
 // ensure fails (a broken store), the member keeps full service and
 // nothing bills: the floor gate reads an absent balance, the row
 // and the entry die on the members foreign key, and the error logs
@@ -851,9 +852,9 @@ func identifyOf(
 		if !ok {
 			return "", "", false
 		}
-		// The prefix is the routing word: an API key (sk_, or the
-		// legacy st_) is one, anything else — a member token's mt_
-		// above all — is not one, and every refusal is the same
+		// The prefix is the routing word: an API key (sk_) is
+		// one, anything else — a member token's mt_ above all —
+		// is not one, and every refusal is the same
 		// refusal (the relay's fixed 401; no oracle).
 		if !apikey.IsToken(tok) {
 			return "", "", false

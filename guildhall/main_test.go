@@ -558,7 +558,7 @@ func TestStrayPositional(t *testing.T) {
 func TestUsageListsSubcommands(t *testing.T) {
 	for _, want := range []string{
 		"catalog keygen",
-		"key issue",
+		"token issue",
 		"member elevate",
 		"member list",
 		"member disable",

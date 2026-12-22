@@ -199,7 +199,7 @@ func TestIdentifyOfWiring(t *testing.T) {
 	if _, _, ok := identify(req); ok {
 		t.Fatal("a request with no token authenticated")
 	}
-	req.Header.Set("Authorization", "Bearer st_unknown")
+	req.Header.Set("Authorization", "Bearer sk_unknown")
 	if _, _, ok := identify(req); ok {
 		t.Fatal("an unknown token authenticated")
 	}

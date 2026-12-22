@@ -3,9 +3,9 @@
 // It authenticates the member's acts through the member API (#157):
 // links, address, API keys, the tab. It stopped opening the
 // OpenAI-facing surface with #133, which gave the apps their own
-// API keys
-// (internal/apikey); the prefix is the split — a mt_ token never
-// answers /v1, an st_ key never signs in. It is deliberately a
+// API keys (internal/apikey); the prefix is the split — a mt_
+// token never answers /v1, an st_ key never signs in, and after
+// #228's clean prefix cutover an st_ key authenticates nowhere.
 // second store beside internal/identity (the node tokens #20's dials
 // authenticate with): credential kinds and files stay one-to-one,
 // no cross-use — a node token never opens a client surface and a
@@ -46,12 +46,6 @@ import (
 // a log line pasted by mistake, or a secret-scanning pass — and
 // useless without its random half.
 const Prefix = "mt_"
-
-// LegacyPrefix is the pre-rename member token prefix (#228). Keys
-// minted before the rename carry mk_ and keep authenticating — the
-// member API looks keys up by hash, never by prefix — while new
-// mints carry Prefix.
-const LegacyPrefix = "mk_"
 
 // entry is one key's stored shape, keyed by the key's SHA-256 hex.
 type entry struct {

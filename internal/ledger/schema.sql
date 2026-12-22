@@ -154,8 +154,8 @@ CREATE TABLE IF NOT EXISTS invitations (
 -- A minted code is unique — the code is the capability, and two
 -- live invitations cannot share one. Drafts carry no code yet, so
 -- the uniqueness is partial. token_hash (#120) is the minted member
--- key's fingerprint, written by the grant — the accepted account
--- is answerable: sponsor, cosigner, reason, accepted-at, key.
+-- token's fingerprint, written by the grant — the accepted account
+-- is answerable: sponsor, cosigner, reason, accepted-at, token_hash.
 
 CREATE UNIQUE INDEX IF NOT EXISTS invitations_code
 ON invitations(code) WHERE code <> '';

@@ -384,7 +384,7 @@ func TestMemberListProvenance(t *testing.T) {
 		t.Errorf("member list lacks cy's provenance:\n%s", out.exit)
 	}
 	if !strings.Contains(out.exit,
-		"founder\tno attested invitation (founder mint or key issue)") {
+		"founder\tno attested invitation (founder mint or token issue)") {
 		t.Errorf("member list lacks the founder's honest line:\n%s", out.exit)
 	}
 }

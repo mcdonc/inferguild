@@ -145,7 +145,7 @@ func runMemberList(args []string) int {
 				m, vouched, g.GrantedAt)
 			continue
 		}
-		fmt.Printf("%s\tno attested invitation (founder mint or key issue)\n", m)
+		fmt.Printf("%s\tno attested invitation (founder mint or token issue)\n", m)
 	}
 	return 0
 }

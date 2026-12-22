@@ -386,8 +386,8 @@ pages, and the CLI is the only member act). A API key can do
 one thing: spend the member's groats on completions.
 
 The NixOS module exposes the store as
-`services.guildhall.apiTokensFile`, seeded empty in the state dir
-like `memberKeysFile`.
+`services.guildhall.apiKeysFile`, seeded empty in the state dir
+like `memberTokensFile`.
 
 ## Ledger backups (issue #56)
 

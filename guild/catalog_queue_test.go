@@ -49,7 +49,7 @@ func captureHall(
 func TestApproveParsesPositionals(t *testing.T) {
 	srv, got := captureHall(t, "POST /catalog/proposals/approve",
 		`{"approved": true}`, http.StatusOK)
-	t.Setenv("GUILD_TOKEN", "mk_founder_test")
+	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	out := captureVerb(t, func() int {
 		return runCatalogApprove([]string{
@@ -63,7 +63,7 @@ func TestApproveParsesPositionals(t *testing.T) {
 	if (*got)["member"] != "alice" || (*got)["model"] != "qwen3-14b-q4" {
 		t.Fatalf("posted body lost the pair: %v", *got)
 	}
-	if (*got)["bearer"] != "Bearer mk_founder_test" {
+	if (*got)["bearer"] != "Bearer mt_founder_test" {
 		t.Fatalf("the founder key did not ride the header: %v", *got)
 	}
 
@@ -105,7 +105,7 @@ func TestApproveRefuses(t *testing.T) {
 	}); code != 2 {
 		t.Fatalf("a memberless approve exited %d, want 2", code)
 	}
-	t.Setenv("GUILD_TOKEN", "mk_founder_test")
+	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 	if code := runCatalogApprove([]string{
 		"alice", "qwen3-14b-q4", "--price", "2:4x", "--hall", srv.URL,
 	}); code != 2 {
@@ -118,7 +118,7 @@ func TestApproveRefuses(t *testing.T) {
 func TestDenyRequiresReason(t *testing.T) {
 	srv, _ := captureHall(t, "POST /catalog/proposals/deny",
 		`{}`, http.StatusOK)
-	t.Setenv("GUILD_TOKEN", "mk_founder_test")
+	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	if code := runCatalogDeny([]string{
 		"alice", "qwen3-14b-q4", "--hall", srv.URL,
@@ -133,7 +133,7 @@ func TestDenyRequiresReason(t *testing.T) {
 func TestProposalsAndList(t *testing.T) {
 	srv, got := captureHall(t, "GET /catalog/proposals",
 		`[{"member":"daemon","model":"mock-8b-q4"}]`, http.StatusOK)
-	t.Setenv("GUILD_TOKEN", "mk_founder_test")
+	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	out := captureVerb(t, func() int {
 		return runCatalogProposals([]string{"--hall", srv.URL})
@@ -141,7 +141,7 @@ func TestProposalsAndList(t *testing.T) {
 	if out.code != 0 || !strings.Contains(out.exit, "mock-8b-q4") {
 		t.Fatalf("proposals: exit %d, output %s", out.code, out.exit)
 	}
-	if (*got)["bearer"] != "Bearer mk_founder_test" {
+	if (*got)["bearer"] != "Bearer mt_founder_test" {
 		t.Fatalf("proposals lost the Bearer: %v", *got)
 	}
 
@@ -168,7 +168,7 @@ func TestProposalsAndList(t *testing.T) {
 func TestQueueRefusedReportsSentence(t *testing.T) {
 	srv, _ := captureHall(t, "GET /catalog/proposals",
 		"the founding cohort alone may act here", http.StatusForbidden)
-	t.Setenv("GUILD_TOKEN", "mk_plain_test")
+	t.Setenv("GUILD_TOKEN", "mt_plain_test")
 
 	out := captureVerbErr(t, func() int {
 		return runCatalogProposals([]string{"--hall", srv.URL})
@@ -187,7 +187,7 @@ func TestQueueRefusedReportsSentence(t *testing.T) {
 func TestApproveHallBeforePair(t *testing.T) {
 	srv, got := captureHall(t, "POST /catalog/proposals/approve",
 		`{"approved": true}`, http.StatusOK)
-	t.Setenv("GUILD_TOKEN", "mk_founder_test")
+	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 	t.Setenv("GUILD_HALL", "")
 
 	out := captureVerb(t, func() int {

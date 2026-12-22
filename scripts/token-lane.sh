@@ -81,7 +81,7 @@ code=$(code_of -X POST -H "Authorization: Bearer $mtok" -H 'content-type: applic
 [ "$code" = "401" ] || fail "/v1/chat/completions with the member token: $code, want 401"
 curl -s -X POST -H "Authorization: Bearer $mtok" -H 'content-type: application/json' \
   -d '{"model":"x","messages":[{"role":"user","content":"hi"}]}' \
-  "http://$addr/v1/chat/completions" | grep -q 'invalid or missing API token' \
+  "http://$addr/v1/chat/completions" | grep -q 'invalid or missing API key' \
   || fail "the member-token refusal is not the fixed 401 body"
 
 # 3. Unkeyed requests refuse with the same answer.

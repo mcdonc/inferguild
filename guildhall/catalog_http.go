@@ -28,7 +28,7 @@ import (
 //
 // Publicity, reconciled: the catalog's entries are more than the
 // foyer shows (the front door names no prices) and less gated than
-// /v1/models (that surface sits behind a API key). The queue
+// /v1/models (that surface sits behind an API key). The queue
 // routes beside this one answer the founder gate when a key store
 // stands (#191); this read matches the price list it serves —
 // public, with the loopback or the deployment's proxy as

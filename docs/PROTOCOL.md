@@ -731,7 +731,7 @@ The lifecycle moves the rest:
 | drafted_at / cosigned_at / minted_at | the lifecycle's stamps |
 | expires | when the code dies (mint + seven days) |
 | granted_at | when the code was redeemed; empty until then |
-| key_hash | the minted key's fingerprint, written by the grant (#120); empty until then |
+| token_hash | the minted token's fingerprint, written by the grant (#120); empty until then |
 
 The two-signature gate is enforced by the store, not by
 convention. The cosign update only moves a drafted row whose
@@ -935,8 +935,8 @@ and a refusal is the fixed 401 or the route's own honest status.
 | approve a link | `POST /links/{code}/approve` | member token | the machine joins the caller's own account; the §2 grant follows on the node's next poll |
 | deny a link | `POST /links/{code}/deny` | member token | the request dies and the machine's reconnect loop starts over |
 | re-point the address | `POST /account/address` | member token | §10's address act, recorded as a member_events row |
-| mint a API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
-| revoke a API key | `POST /tokens/revoke` | member token | one of the caller's own tokens, by its plaintext |
+| mint an API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
+| revoke an API key | `POST /tokens/revoke` | member token | one of the caller's own tokens, by its plaintext |
 | the tab | `GET /account/tab` | member token | the balance, floor, earnings, address, invitation badges, newest entries, proposal records, and member events in one pull |
 
 The founder acts through the same API under the founder gate
