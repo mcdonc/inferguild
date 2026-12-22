@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "models": [
   {
    "id": "qwen3-4b-q4",
@@ -117,6 +117,37 @@
        "name": "GLM-4.7-Flash-UD-Q3_K_XL.gguf",
        "sha256": "582728c0f6931a1cf734d5a7cf60ec73522fb79811e004cbc12476dd69b033bf",
        "bytes": 13782004064
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "qwen4-35b-a3b-iq4r-v4-df2",
+   "quant": "IQ4R-v4",
+   "context": 32768,
+   "price": {
+    "in_per_1k": 4,
+    "out_per_1k": 8
+   },
+   "tier_min": "t4",
+   "reasoning_min_tokens": 256,
+   "files": [
+    {
+     "name": "qwen4-35b-a3b-iq4r-v4-df2.rad",
+     "sha256": "49b3919df45b9525937a4838c6253b42c50dadf93915e6b0a4bc8c069a23ec25",
+     "bytes": 43490738176,
+     "url": "https://huggingface.co/rkcth/Qwen4-35B-A3B-Radiance-IQ4R-v4/resolve/main/qwen4-35b-a3b-iq4r-v4-df2.rad"
+    }
+   ],
+   "artifacts": [
+    {
+     "format": "rad",
+     "files": [
+      {
+       "name": "qwen4-35b-a3b-iq4r-v4-df2.rad",
+       "sha256": "49b3919df45b9525937a4838c6253b42c50dadf93915e6b0a4bc8c069a23ec25",
+       "bytes": 43490738176
       }
      ]
     }

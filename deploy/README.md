@@ -15,8 +15,9 @@ re-signs on change.
 | `llama3.1-8b-q4` | Llama 3.1 8B Instruct | Q4_K_M, 4.6 GiB | t2 | the workhorse, ~30–40 tok/s on a t2 GPU |
 | `qwen2.5-14b-q4` | Qwen2.5 14B Instruct | IQ4_XS, 7.6 GiB | t2 | the tier's edge, ~15–20 tok/s on a t2 GPU |
 | `glm-4.7-flash` | GLM-4.7-Flash (MoE) | UD-Q3_K_XL, 12.8 GiB | t2 | the first attached-node entry: 128K context, ~30 tok/s hybrid-offloaded on a 12GB card (the founder's own box) |
+| `qwen4-35b-a3b-iq4r-v4-df2` | Qwen4-35B-A3B (MoE, thinking) | Radiance IQ4R-v4 + DFlash2, 40.5 GiB file, 21.7 GiB VRAM | t4 | the first t4 entry and the first `rad` container: keithmoon's Radeon AI PRO R9700 32GB (Radiance, gfx1201); 32K context, ~200 tok/s measured with DFlash2 spec-decode. The 19 GiB PLE n-gram table is host-RAM mapped, so the file over-classes to t5 while the VRAM residency is honest t4 |
 
-Four entries, and one of them thinks. `glm-4.7-flash` is an
+Five entries, and two of them think. `glm-4.7-flash` is an
 interleaved reasoner: it spends hundreds of tokens in
 `reasoning_content` before any user-visible answer (~700 measured
 for one sentence). Its entry carries `reasoning_min_tokens` (#114):
@@ -24,16 +25,23 @@ the gateway raises a client `max_tokens` below that hint to it
 before dispatch, and publishes the hint on `/v1/models` as
 `x-guild-reasoning-min-tokens`. Without the raise, a modest
 `max_tokens` buys an empty answer at full price — the engine stops
-at length with the whole budget spent thinking. The other three are
+at length with the whole budget spent thinking. `qwen4-35b-a3b-iq4r-v4-df2`
+thinks too (hint 256: it reasons compactly on ordinary prompts —
+80 tokens measured for a one-line ask, where GLM spends ~700).
+The other three are
 straight instruct models: no hint, no raise. The gateway meters
 every token either way, and `reasoning_content` bills like content —
 the hint exists so the metered tokens produce an answer, not silence
 the client never asked to read. Licenses: Apache-2.0 (the Qwen
 pair), the Llama community license (the Meta model).
 
-There is no t3-or-above entry on purpose. The guild's serving
-hardware is one RTX 3060 12GB (t2). A tier no node can serve would be
-a model `/v1/models` advertises and nobody can answer.
+There was no t3-or-above entry by design while the guild's serving
+hardware was one RTX 3060 12GB (t2). The t4 entry exists because a
+t4-capable node does: keithmoon's R9700 (32GB, Radiance) — the first
+hash-rung `rad` container, benchmarked on the same silicon that
+serves it (228 tok/s c=1 per the model card). A tier no node can
+serve would be a model `/v1/models` advertises and nobody can
+answer; this one has a node.
 
 ## Hashes and sizes
 
@@ -56,6 +64,15 @@ shards.
   (#110): the guild does not fetch it; the member's engine holds the
   file, and the recorded sha256 is what the container lane holds the
   declared directory to.
+- `rkcth/Qwen4-35B-A3B-Radiance-IQ4R-v4` — the qwen4 entry's source:
+  a Radiance `.rad` container (weights, tokenizer, chat template,
+  and the bundled RadixArk DFlash2 drafter in the `-df2` file),
+  quantized from `Qwen/Qwen4-35B-A3B` (Apache-2.0), sha256 taken
+  from the repo's SHA256SUMS. Attach-only like the GLM entry. The
+  tier is t4, not the bytes-derived t5: the file carries the 19.07
+  GiB PLE n-gram table, which Radiance maps in host RAM — the card
+  holds 21.7 GiB, and the founder's override records the residency,
+  not the file.
 
 The urls are external mirrors, recorded for the member's
 convenience — the guildhall serves no weights, and attach mode
