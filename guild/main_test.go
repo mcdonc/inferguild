@@ -719,9 +719,10 @@ func daemonFlagsNoArgs(t *testing.T) *daemonOpts {
 }
 
 // TestStatusDefaultHall pins the `guild status` --guildhall default
-// (#194) through the help text: flag.PrintDefaults renders the flag's
-// default value, so a one-sided change to the default shows up here
-// as a missing address in the usage output.
+// (#194) through the help text: the usage renderer (internal/usage,
+// #166) appends a non-zero default to the flag's entry, so a
+// one-sided change to the default shows up here as a missing address
+// in the usage output.
 func TestStatusDefaultHall(t *testing.T) {
 	got := captureVerbErr(t, func() int { return runStatus([]string{"-h"}) })
 	if got.code != 2 {
