@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -395,7 +396,12 @@ type JobStart struct {
 // valid request and relays as absent (so a "messages":[] body is not
 // round-trip-identical); "request":null and messages:[null] relay
 // as {} and [{}]; role:"" relays as absent; content:null is preserved
-// verbatim.
+// verbatim; and max_completion_tokens — OpenAI's current name for
+// max_tokens — is folded into MaxTokens and never relayed beside it
+// (#212: the engine answers a body carrying both words for the one
+// field with a 400). A plain number with the declared word absent
+// becomes the ceiling; a malformed value is dropped; with both
+// words present the declared max_tokens stands.
 type ChatRequest struct {
 	Messages    []ChatMessage `json:"messages,omitempty"`
 	Temperature *float64      `json:"temperature,omitempty"`
@@ -414,6 +420,14 @@ var knownRequestFields = map[string]bool{
 	"messages": true, "temperature": true, "max_tokens": true, "stream": true,
 }
 
+// maxTokensAlias is OpenAI's current name for the request's token
+// ceiling: the SDKs moved from max_tokens to max_completion_tokens,
+// and a client built on the current SDK sends the new word alone
+// (#212). The engine treats the pair as one field and refuses a body
+// carrying both with disagreeing values, so the alias is absorbed at
+// decode instead of relayed verbatim.
+const maxTokensAlias = "max_completion_tokens"
+
 // UnmarshalJSON decodes the known fields and captures the rest.
 func (r *ChatRequest) UnmarshalJSON(b []byte) error {
 	type plain ChatRequest // no methods: no recursion
@@ -425,6 +439,13 @@ func (r *ChatRequest) UnmarshalJSON(b []byte) error {
 	unknown, err := splitUnknown(b, knownRequestFields)
 	if err != nil {
 		return err
+	}
+	absorbMaxTokensAlias(r, unknown)
+	// Absorption can empty the map; absent and empty must still
+	// compare equal (splitUnknown's own rule), so an emptied map
+	// reads as no unknown fields at all.
+	if len(unknown) == 0 {
+		unknown = nil
 	}
 	r.unknown = unknown
 	return nil
@@ -511,6 +532,48 @@ func matchesKnown(name string, known map[string]bool) bool {
 		}
 	}
 	return false
+}
+
+// absorbMaxTokensAlias folds the alias word into MaxTokens (#212):
+// max_completion_tokens is OpenAI's current name for the ceiling,
+// and a relay that re-emits the alias beside a raised or client-set
+// max_tokens hands the engine two words for one field — the exact
+// 400 the engine answers with. The alias is matched
+// case-insensitively like a known key and removed from unknown in
+// every case: it is never re-emitted. A plain-number alias with the
+// declared word absent becomes MaxTokens; with both words present
+// the declared max_tokens stands. A malformed value (a string, a
+// null, a float, an overflowing number) is dropped and fabricates
+// no ceiling — the file's own rule for invalid shapes of known
+// fields (an empty messages list relays as absent, role:"" as
+// absent): a value the relay knows is malformed never reaches an
+// engine that would have to guess at it. Several case-variant
+// aliases in one body resolve lowest-key-first, so the decode is
+// deterministic whatever the map's iteration order.
+func absorbMaxTokensAlias(r *ChatRequest, unknown map[string]json.RawMessage) {
+	var names []string
+	for name := range unknown {
+		if strings.EqualFold(name, maxTokensAlias) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		raw := unknown[name]
+		delete(unknown, name)
+		if r.MaxTokens != nil {
+			continue // the declared word stands
+		}
+		var v int
+		if err := json.Unmarshal(raw, &v); err != nil ||
+			strings.TrimSpace(string(raw)) == "null" {
+			continue // malformed: dropped, fabricates nothing
+		}
+		r.MaxTokens = &v
+	}
 }
 
 // mergeUnknown re-emits the fields captured by splitUnknown

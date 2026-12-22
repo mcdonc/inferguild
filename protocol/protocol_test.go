@@ -769,3 +769,168 @@ func TestChatMessageNormalizations(t *testing.T) {
 		t.Fatalf("request:null not relayed as {}: %s", b)
 	}
 }
+
+// TestChatRequestMaxCompletionTokensAlias pins the alias rule (#212):
+// max_completion_tokens is OpenAI's current name for max_tokens, and
+// the engine answers a body carrying both words for the one field
+// with a 400. The alias decodes into MaxTokens and is never
+// re-emitted; with both words present the declared max_tokens stands;
+// a value that is not a number relays verbatim, fabricating nothing.
+func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
+	// The alias alone: it becomes the ceiling, one canonical word on
+	// the wire, and re-decodes to the same message.
+	m, err := Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+		 "job":"j_1","model":"q","tier":"open",
+		 "request":{"messages":[{"role":"user","content":"hi"}],
+		  "max_completion_tokens":3000}}`,
+		),
+	)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js, ok := m.(*JobStart)
+	if !ok {
+		t.Fatalf("decoded to %T, want *JobStart", m)
+	}
+	if js.Request.MaxTokens == nil || *js.Request.MaxTokens != 3000 {
+		t.Fatalf("alias not decoded: %v", js.Request.MaxTokens)
+	}
+	if js.Request.unknown != nil {
+		t.Fatalf("alias survived into unknown: %v", js.Request.unknown)
+	}
+	b, err := Marshal(js)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	var relay map[string]any
+	if err := json.Unmarshal(b, &relay); err != nil {
+		t.Fatalf("marshaled frame is not JSON: %v", err)
+	}
+	req := relay["request"].(map[string]any)
+	if req["max_tokens"] != float64(3000) {
+		t.Fatalf("canonical word wrong: %s", b)
+	}
+	if _, ok := req["max_completion_tokens"]; ok {
+		t.Fatalf("alias re-emitted beside the declared word: %s", b)
+	}
+	got, err := Decode(b)
+	if err != nil {
+		t.Fatalf("re-Decode: %v", err)
+	}
+	if !reflect.DeepEqual(js, got) {
+		t.Fatalf("round trip mismatch:\n got: %#v\nwant: %#v", got, js)
+	}
+
+	// Both words present: the declared max_tokens stands, and the
+	// alias is dropped — never two words for one field on the wire.
+	m, err = Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+		 "job":"j_1","model":"q","tier":"open",
+		 "request":{"max_tokens":100,"max_completion_tokens":8192}}`,
+		),
+	)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js = m.(*JobStart)
+	if js.Request.MaxTokens == nil || *js.Request.MaxTokens != 100 {
+		t.Fatalf("declared word displaced: %v", js.Request.MaxTokens)
+	}
+	b, err = Marshal(js)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	relay = nil
+	if err := json.Unmarshal(b, &relay); err != nil {
+		t.Fatalf("marshaled frame is not JSON: %v", err)
+	}
+	req = relay["request"].(map[string]any)
+	if req["max_tokens"] != float64(100) {
+		t.Fatalf("declared word wrong: %s", b)
+	}
+	if _, ok := req["max_completion_tokens"]; ok {
+		t.Fatalf("alias re-emitted beside the declared word: %s", b)
+	}
+
+	// A case-variant alias folds the same way, and the fold is
+	// deterministic across map iteration orders.
+	m, err = Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
+		 "job":"j_1","model":"q","tier":"open",
+		 "request":{"Max_Completion_Tokens":200}}`,
+		),
+	)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js = m.(*JobStart)
+	if js.Request.MaxTokens == nil || *js.Request.MaxTokens != 200 {
+		t.Fatalf("case-variant alias not decoded: %v", js.Request.MaxTokens)
+	}
+
+	// Malformed aliases are dropped and fabricate no ceiling: a
+	// string, a null, and a fractional float each vanish, and
+	// MaxTokens stays absent — the file's own rule for invalid
+	// shapes of known fields.
+	for name, val := range map[string]string{
+		"string": `"8192"`,
+		"null":   `null`,
+		"float":  `81.92`,
+	} {
+		m, err := Decode(
+			[]byte(
+				`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",` +
+					`"job":"j_1","model":"q","tier":"open",` +
+					`"request":{"max_completion_tokens":` + val + `}}`,
+			),
+		)
+		if err != nil {
+			t.Fatalf("Decode %s: %v", name, err)
+		}
+		js := m.(*JobStart)
+		if js.Request.MaxTokens != nil {
+			t.Fatalf("%s: ceiling fabricated: %v", name, *js.Request.MaxTokens)
+		}
+		if js.Request.unknown != nil {
+			t.Fatalf("%s: malformed alias not dropped: %v",
+				name, js.Request.unknown)
+		}
+		b, err := Marshal(js)
+		if err != nil {
+			t.Fatalf("Marshal %s: %v", name, err)
+		}
+		if strings.Contains(string(b), "max_completion_tokens") {
+			t.Fatalf("%s: malformed alias re-emitted: %s", name, b)
+		}
+		if strings.Contains(string(b), "max_tokens") {
+			t.Fatalf("%s: ceiling fabricated on relay: %s", name, b)
+		}
+	}
+
+	// Two case-variant aliases in one body: both keys are dropped,
+	// and the lowest key (Max_Completion_Tokens, the capital M) wins
+	// the fold — the decode is deterministic
+	// whatever the map's iteration order.
+	m, err = Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",` +
+				`"job":"j_1","model":"q","tier":"open",` +
+				`"request":{"max_completion_tokens":200,` +
+				`"Max_Completion_Tokens":300}}`,
+		),
+	)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js = m.(*JobStart)
+	if js.Request.MaxTokens == nil || *js.Request.MaxTokens != 300 {
+		t.Fatalf("lowest-key value not taken: %v", js.Request.MaxTokens)
+	}
+	if js.Request.unknown != nil {
+		t.Fatalf("variant aliases survived into unknown: %v", js.Request.unknown)
+	}
+}
