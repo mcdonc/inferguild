@@ -229,6 +229,23 @@ func (q *Queries) DeleteApiKey(ctx context.Context, tokenHash string) (int64, er
 	return result.RowsAffected()
 }
 
+const deleteApiKeyByLabel = `-- name: DeleteApiKeyByLabel :execrows
+DELETE FROM api_keys WHERE member = ? AND label = ?
+`
+
+type DeleteApiKeyByLabelParams struct {
+	Member string
+	Label  string
+}
+
+func (q *Queries) DeleteApiKeyByLabel(ctx context.Context, arg DeleteApiKeyByLabelParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteApiKeyByLabel, arg.Member, arg.Label)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteApiKeysByMember = `-- name: DeleteApiKeysByMember :execrows
 DELETE FROM api_keys WHERE member = ?
 `
@@ -721,6 +738,28 @@ func (q *Queries) InsertMetered(ctx context.Context, arg InsertMeteredParams) er
 		arg.Created,
 		arg.Sharpened,
 		arg.Token,
+	)
+	return err
+}
+
+const insertNodeTokenIfAbsent = `-- name: InsertNodeTokenIfAbsent :exec
+INSERT INTO node_tokens (node_id, token, member, issued) VALUES (?, ?, ?, ?)
+ON CONFLICT (node_id) DO NOTHING
+`
+
+type InsertNodeTokenIfAbsentParams struct {
+	NodeID string
+	Token  string
+	Member string
+	Issued string
+}
+
+func (q *Queries) InsertNodeTokenIfAbsent(ctx context.Context, arg InsertNodeTokenIfAbsentParams) error {
+	_, err := q.db.ExecContext(ctx, insertNodeTokenIfAbsent,
+		arg.NodeID,
+		arg.Token,
+		arg.Member,
+		arg.Issued,
 	)
 	return err
 }

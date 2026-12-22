@@ -53,6 +53,24 @@ type entry struct {
 	Issued string `json:"issued,omitempty"` // RFC 3339, set at issue; audit only
 }
 
+// Store is the member-token store surface the hall drives: issue,
+// lookup, revoke, sweep. The file store and the ledger-backed
+// store in internal/credstore both implement it (#232).
+type Store interface {
+	Issue(member string) (string, error)
+	Lookup(presented string) (string, bool)
+	Revoke(presented string) error
+	RevokeMember(member string) (int, error)
+}
+
+// Mint mints a member token and its storage hash without touching
+// a store: the ledger-backed store mints through it and inserts
+// the hash in the same transaction as everything the act touches
+// (#232).
+func Mint(member string) (token, hashHex string, err error) {
+	return generate(member)
+}
+
 // Map is the in-memory store: tests and the dev loop without a
 // file. NewMap copies m — the caller keeps its copy, the store its
 // own. The zero value is an empty store that authenticates nobody.
