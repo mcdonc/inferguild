@@ -2,7 +2,7 @@
 // the hall, and how it holds the member key.
 //
 // The hall's base URL is the --hall flag, else $GUILD_HALL, else the
-// dev hall at 127.0.0.1:8080.
+// dev hall at the default address (internal/halladdr, #194).
 //
 // The member key's discipline is the acceptance criterion's core:
 // no verb accepts it on the command line — argv is visible to every
@@ -21,6 +21,7 @@ import (
 	"flag"
 
 	"fmt"
+	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/mcdonc/inferguild/internal/usage"
 	"io"
 	"net/http"
@@ -32,8 +33,8 @@ import (
 )
 
 // defaultHall is the dev hall; a member points --hall at their guild
-// for anything real.
-const defaultHall = "http://127.0.0.1:8080"
+// for anything real. The number lives in internal/halladdr (#194).
+var defaultHall = halladdr.Base()
 
 // hallTimeout bounds one call: a wedged hall fails the verb in 15s,
 // not never. Generous next to the control clients' 10s — the tab

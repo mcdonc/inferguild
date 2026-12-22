@@ -42,7 +42,7 @@ cp dev/catalog.json "$tmp/catalog.json"
 cat > "$tmp/engine.json" <<'ENGINE'
 {
   "identity": "mock-engine b0",
-  "url": "http://127.0.0.1:8093",
+  "url": "http://127.0.0.1:8092",
   "parallel": 2,
   "models": [
     {"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights",
@@ -50,7 +50,7 @@ cat > "$tmp/engine.json" <<'ENGINE'
   ]
 }
 ENGINE
-"$tmp/mockengine" --addr 127.0.0.1:8093 --model mock-8b-q4 --parallel 2 &> "$tmp/mockengine.log" &
+"$tmp/mockengine" --addr 127.0.0.1:8092 --model mock-8b-q4 --parallel 2 &> "$tmp/mockengine.log" &
 me=$!
 "$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
   --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \

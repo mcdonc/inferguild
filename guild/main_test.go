@@ -25,6 +25,7 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/gpu"
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/protocol"
@@ -650,6 +651,67 @@ func TestMemberHallBase(t *testing.T) {
 			t.Errorf("memberHallBase(%q) = %q, want %q", dial, got, want)
 		}
 	}
+}
+
+// TestHallDefault pins the connect defaults (#194): the member
+// verbs' hall resolves to the shared default address, `guild
+// serve`'s --guildhall defaults to the shared /node URL, and a
+// portless hall URL keeps its scheme's standard port — the hall's
+// number arrives only when a flag or the environment names it.
+func TestHallDefault(t *testing.T) {
+	for hall, want := range map[string]string{
+		"":                       halladdr.Base(),
+		"https://host":           "https://host",
+		"https://host/":          "https://host",
+		"http://host:8080":       "http://host:8080",
+		"http://host:8080/":      "http://host:8080",
+		"ws://hall.example/node": "ws://hall.example/node",
+	} {
+		if got := hallOf(hall); got != want {
+			t.Errorf("hallOf(%q) = %q, want %q", hall, got, want)
+		}
+	}
+	if got := daemonFlagsNoArgs(t).guildhallURL; got != halladdr.Node() {
+		t.Errorf(
+			"guild serve --guildhall default = %q, want %q",
+			got, halladdr.Node(),
+		)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{
+			args: []string{"--guildhall", "ws://hall.example/node"},
+			want: "ws://hall.example/node",
+		},
+		{
+			args: []string{"--guildhall", "wss://hall.example:443/node"},
+			want: "wss://hall.example:443/node",
+		},
+	} {
+		opts, code := daemonFlags(tc.args)
+		if code != 0 {
+			t.Fatalf("daemonFlags(%q): exit %d", tc.args, code)
+		}
+		if opts.guildhallURL != tc.want {
+			t.Errorf(
+				"daemonFlags(%q).guildhallURL = %q, want %q",
+				tc.args, opts.guildhallURL, tc.want,
+			)
+		}
+	}
+}
+
+// daemonFlagsNoArgs parses an empty flag line, failing the test on
+// the shapes that stop before the daemon runs.
+func daemonFlagsNoArgs(t *testing.T) *daemonOpts {
+	t.Helper()
+	opts, code := daemonFlags(nil)
+	if code != 0 || opts == nil {
+		t.Fatalf("daemonFlags(nil) = %v, %d; want opts, 0", opts, code)
+	}
+	return opts
 }
 
 // TestResolveIdentityStateDirTraversable pins the state dir's mode

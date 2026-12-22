@@ -15,6 +15,13 @@ Conventions:
   accepts connections. Reconnect with exponential backoff (1s → 30s,
   forever). All frames are single JSON objects, UTF-8, snake_case
   fields.
+- **Default address:** the hall listens on `127.0.0.1:8093` by
+  default. The guild CLIs dial the same address when no flag names a
+  hall. `--addr` overrides the listen address, and the NixOS
+  module's `listenAddress` overrides it for the service. A `--hall`
+  or `--guildhall` URL with no port dials the scheme's standard
+  port (443 for https and wss, 80 for http and ws), so a hall on a
+  nonstandard port needs its port in the URL.
 - **Envelope:** every message carries `v` (protocol version, integer),
   `type`, `mid` (opaque message id), `ts` (ISO 8601 UTC). Examples
   below omit `v`, `mid`, and `ts` for brevity; every real message

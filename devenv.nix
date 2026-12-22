@@ -81,10 +81,10 @@
       # --auth=false is the dev loop's explicit posture (#53): member
       # keys are the production default, and the loop opts out by
       # naming the flag, never by silence.
-      exec ${pkgs.go}/bin/go run ./guildhall --addr 127.0.0.1:8080 --auth=false --tokens dev/tokens.json --ledger dev/ledger.db --catalog dev/catalog.json --catalog-key dev/catalog-key.pem
+      exec ${pkgs.go}/bin/go run ./guildhall --addr 127.0.0.1:8093 --auth=false --tokens dev/tokens.json --ledger dev/ledger.db --catalog dev/catalog.json --catalog-key dev/catalog-key.pem
     '';
     guild.exec = ''
-      exec ${pkgs.go}/bin/go run ./guild serve --guildhall ws://127.0.0.1:8080/node --node n_dev_1 --tokens dev/tokens.json --engine dev/engine.json --catalog-key dev/catalog.pub
+      exec ${pkgs.go}/bin/go run ./guild serve --guildhall ws://127.0.0.1:8093/node --node n_dev_1 --tokens dev/tokens.json --engine dev/engine.json --catalog-key dev/catalog.pub
     '';
     mock-engine.exec = ''
       # 25ms per token ≈ 40 tok/s: honestly inside the t1 tier band the
@@ -259,7 +259,7 @@
   enterShell = ''
     echo "inferguild devenv — the phase-0 inner loop" >&2
     echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + guild + mock-engine (http://127.0.0.1:8081)" >&2
-    echo "  curl -N http://127.0.0.1:8080/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
+    echo "  curl -N http://127.0.0.1:8093/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
     echo "  build / fmt / link-lane / catalog-lane / mock-lane / token-lane / guild-lane / signup-lane / absence-lane / release-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
   '';
 
