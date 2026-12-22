@@ -263,15 +263,20 @@ function formatContextWindow(window: number): string {
  * window gets a suffix — a hall that publishes no x-guild-context
  * leaves the fallback in contextWindow, and the fallback is one
  * guess for every entry at once; a guess does not go on the
- * label. A hall that sends no label at all gets the suffix alone. */
+ * label. The guard reads the same predicate as the definition's
+ * window (`declared > 0`), so the suffix and the number pi
+ * computes on can never disagree. A hall that sends no label at
+ * all gets the suffix alone; a blank label gets the same — the
+ * suffix alone, never a doubled separator in the picker. */
 function labelWithWindow(
   label: string | undefined,
   declared: number,
 ): string | undefined {
   const base = label === undefined ? undefined : stripControl(label);
-  if (declared <= 0) return base;
-  const suffix = formatContextWindow(declared);
-  return base === undefined ? suffix : `${base} · ${suffix}`;
+  if (!(declared > 0)) return base;
+  const trimmed = base?.trim() ?? "";
+  if (trimmed === "") return formatContextWindow(declared);
+  return `${trimmed} · ${formatContextWindow(declared)}`;
 }
 
 /** One wire entry to one pi model definition. The groat halves
@@ -282,8 +287,14 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
   const inPer1k = entry["x-guild-price-in-per-1k"] ?? 0;
   const outPer1k = entry["x-guild-price-out-per-1k"] ?? 0;
   // Zero names none (the wire contract), the same as absent:
-  // both take the fallback.
-  const declared = entry["x-guild-context"] ?? 0;
+  // both take the fallback. A string or a non-finite number
+  // takes it too — JSON.parse admits 1e999 as Infinity, and a
+  // non-number would be a type lie in contextWindow. One
+  // sanitized read feeds both the window and the label suffix,
+  // so the two can never disagree (#209 review).
+  const raw = entry["x-guild-context"];
+  const declared =
+    typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
   const contextWindow = declared > 0 ? declared : FALLBACK_CONTEXT_WINDOW;
   return {
     id: entry.id,
