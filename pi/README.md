@@ -66,11 +66,11 @@ maps: id verbatim, the hall's label verbatim with the declared
 context window appended (`· 256K`; a hall that publishes no window
 gets no suffix), rank clamped for pi's search scale, zero cost,
 `reasoning` on for models with a reasoning budget hint, and the
-context window from `x-guild-context`. Every
-mapped model declares `compat` with `maxTokensField:
-"max_tokens"`. Pi's compat detection defaults a base URL it does not
-recognize to the `max_completion_tokens` alias. The declaration makes
-pi send the field the engine reads.
+context window from `x-guild-context`. Every mapped model declares
+`compat` with `maxTokensField: "max_tokens"`. Pi's compat detection
+defaults a base URL it does not recognize to the
+`max_completion_tokens` alias. The declaration makes pi send the
+field the engine reads.
 
 Every successful fetch persists the catalog through pi's models
 store. If the hall is unreachable, or pi starts with the network
