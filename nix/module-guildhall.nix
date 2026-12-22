@@ -48,18 +48,6 @@
 let
   cfg = config.services.guildhall;
 
-  # Quote a systemd ExecStart argument when it holds anything outside
-  # the unambiguous set. ExecStart is argv, not a shell line, but
-  # specifier expansion applies inside quotes too (%X specifiers and
-  # ${VAR}), so % and $ are doubled along with escaping backslash and
-  # double quote.
-  escapeExecArg =
-    s:
-    if builtins.match "[[:alnum:]@:_.+/:=-]*" s != null then s
-    else
-      "\""
-      + lib.replaceStrings [ "\\" "\"" "%" "$" ] [ "\\\\" "\\\"" "%%" "$$" ] s
-      + "\"";
 
   # The listen port, for the openFirewall option. The last
   # colon-separated segment of the address: "0.0.0.0:443", ":443",
@@ -101,64 +89,103 @@ let
   tokensDefault = toString (cfg.dataDir + "/tokens.json");
   tokensSeeded = toString cfg.tokensFile == tokensDefault;
 
-  # The guildhall's whole configuration is its flag line — the module
-  # renders the command from the options above. systemd ExecStart is
-  # argv, not a shell line; escapeExecArg quotes an argument only
-  # when the value needs it, so paths with spaces still arrive
-  # whole.
+  # The hall's configuration is its config file (#193): the module
+  # renders the options into one YAML document, and ExecStart shrinks
+  # to the binary plus --config <path>. The keys are the flag names,
+  # so the file's vocabulary is the command line's. The document
+  # carries paths, never secret material (#53, #133): the token
+  # stores, member keys, and serving tokens keep their own 0600 files
+  # and the seeding below owns them.
   memberKeysPath =
     if cfg.memberKeysFile != null then toString cfg.memberKeysFile else toString (cfg.dataDir + "/member-keys.json");
   apiTokensPath =
     if cfg.apiTokensFile != null then toString cfg.apiTokensFile else toString (cfg.dataDir + "/api-tokens.json");
 
-  args = lib.concatStringsSep " \\\n    " (
-    [
-      "--addr ${escapeExecArg cfg.listenAddress}"
-      "--ledger ${escapeExecArg (toString cfg.dataDir + "/ledger.db")}"
-      "--tokens ${escapeExecArg (toString cfg.tokensFile)}"
-    ]
-    ++ lib.optionals (cfg.memberKeysFile != null || cfg.auth) [
-      "--member-keys ${escapeExecArg memberKeysPath}"
-    ]
-    ++ lib.optionals (cfg.apiTokensFile != null || cfg.auth) [
-      "--api-tokens ${escapeExecArg apiTokensPath}"
-    ]
-    ++ lib.optional (!cfg.auth) "--auth=false"
-    ++ lib.optionals (cfg.tlsCertFile != null) [
-      "--tls-cert ${escapeExecArg (toString cfg.tlsCertFile)}"
-      "--tls-key ${escapeExecArg (toString cfg.tlsKeyFile)}"
-    ]
-    ++ lib.optionals (cfg.catalogFile != null) [
-      "--catalog ${escapeExecArg (toString cfg.catalogFile)}"
-    ]
-    ++ lib.optionals (cfg.catalogKeyFile != null) [
-      "--catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
-    ]
-    ++ lib.optional (cfg.releaseDir != null) "--release-dir ${escapeExecArg (toString cfg.releaseDir)}"
-    ++ lib.optional (cfg.linkBase != null) "--link-base ${escapeExecArg cfg.linkBase}"
-    ++ lib.optional (cfg.founder != null) "--founder ${escapeExecArg cfg.founder}"
-    ++ lib.optional (cfg.smtpAddress != null) "--smtp-addr ${escapeExecArg cfg.smtpAddress}"
-    ++ lib.optional (cfg.smtpFrom != null) "--smtp-from ${escapeExecArg cfg.smtpFrom}"
-    ++ lib.optional (cfg.notifyEmail != null) "--notify-email ${escapeExecArg cfg.notifyEmail}"
-    ++ lib.optional (cfg.notifyFrom != null) "--notify-from ${escapeExecArg cfg.notifyFrom}"
-    ++ lib.optionals cfg.backup.enable [
-      "--backup-dir ${escapeExecArg backupDir}"
-      "--backup-interval ${escapeExecArg cfg.backup.interval}"
-      "--backup-keep ${toString cfg.backup.keep}"
-    ]
-    ++ lib.optionals cfg.challenges.enable [
-      "--challenges ${escapeExecArg (toString cfg.challenges.file)}"
-      "--challenge-interval ${escapeExecArg cfg.challenges.interval}"
-      "--challenge-rotate ${escapeExecArg cfg.challenges.rotate}"
-    ]
-    ++ [
-      "--assurance-floor ${escapeExecArg cfg.assuranceFloor}"
-      "--rate ${toString cfg.rate}"
-      "--floor ${toString cfg.floor}"
-      "--max-tokens ${toString cfg.maxTokens}"
-      "--max-tok-s ${toString cfg.maxTokS}"
-    ]
-  );
+  configAttrs =
+    {
+      addr = cfg.listenAddress;
+      ledger = toString cfg.dataDir + "/ledger.db";
+      tokens = toString cfg.tokensFile;
+      "assurance-floor" = cfg.assuranceFloor;
+      rate = cfg.rate;
+      floor = cfg.floor;
+      "max-tokens" = cfg.maxTokens;
+      "max-tok-s" = cfg.maxTokS;
+    }
+    // lib.optionalAttrs (cfg.memberKeysFile != null || cfg.auth) {
+      "member-keys" = memberKeysPath;
+    }
+    // lib.optionalAttrs (cfg.apiTokensFile != null || cfg.auth) {
+      "api-tokens" = apiTokensPath;
+    }
+    // lib.optionalAttrs (!cfg.auth) { auth = false; }
+    // lib.optionalAttrs (cfg.tlsCertFile != null) {
+      "tls-cert" = toString cfg.tlsCertFile;
+      "tls-key" = toString cfg.tlsKeyFile;
+    }
+    // lib.optionalAttrs (cfg.catalogFile != null) {
+      catalog = toString cfg.catalogFile;
+    }
+    // lib.optionalAttrs (cfg.catalogKeyFile != null) {
+      "catalog-key" = toString cfg.catalogKeyFile;
+    }
+    // lib.optionalAttrs (cfg.releaseDir != null) {
+      "release-dir" = toString cfg.releaseDir;
+    }
+    // lib.optionalAttrs (cfg.linkBase != null) { "link-base" = cfg.linkBase; }
+    // lib.optionalAttrs (cfg.founder != null) { founder = cfg.founder; }
+    // lib.optionalAttrs (cfg.smtpAddress != null) { "smtp-addr" = cfg.smtpAddress; }
+    // lib.optionalAttrs (cfg.smtpFrom != null) { "smtp-from" = cfg.smtpFrom; }
+    // lib.optionalAttrs (cfg.notifyEmail != null) { "notify-email" = cfg.notifyEmail; }
+    // lib.optionalAttrs (cfg.notifyFrom != null) { "notify-from" = cfg.notifyFrom; }
+    // lib.optionalAttrs cfg.backup.enable {
+      "backup-dir" = backupDir;
+      "backup-interval" = cfg.backup.interval;
+      "backup-keep" = cfg.backup.keep;
+    }
+    // lib.optionalAttrs cfg.challenges.enable {
+      challenges = toString cfg.challenges.file;
+      "challenge-interval" = cfg.challenges.interval;
+      "challenge-rotate" = cfg.challenges.rotate;
+    };
+
+  # YAML scalar rendering for the document below. Every value in
+  # configAttrs is a scalar (a path, an address, an integer, a
+  # duration, a bool). A bool is rendered from its type, not from a
+  # bare toString, so `auth: false` is the literal false whatever
+  # toString would do with it. A scalar goes out bare when it starts
+  # with a letter or a slash, carries no characters YAML treats
+  # specially, and cannot be mistaken for another type; everything
+  # else goes out single-quoted, where the only escape is a doubled
+  # quote.
+  yamlScalar =
+    v:
+    let
+      s =
+        if builtins.isBool v
+        then (if v then "true" else "false")
+        else if builtins.isString v then v
+        else toString v;
+      plain = builtins.match "[a-zA-Z/][a-zA-Z0-9 ._/@+=.-]*" s != null;
+      typed = builtins.match "true|false|null|yes|no|on|off|~" s != null;
+      padded = lib.hasPrefix " " s || lib.hasSuffix " " s;
+    in
+    if s == "" then "''"
+    else if plain && ! typed && ! padded then s
+    else "'" + lib.replaceStrings [ "'" ] [ "''" ] s + "'";
+
+  # The config document the daemon reads with --config (#193): one
+  # flat mapping, keys sorted, laid out the way an operator writes the
+  # file by hand. It is rendered directly rather than through
+  # pkgs.formats.yaml because every value is already a scalar — the
+  # JSON-then-remarshal round trip buys nothing for a flat document.
+  # The store serves it world-readable (0444): it carries paths, no
+  # secrets, so the mode the issue allows (0644) is more than enough.
+  configFile = pkgs.writeText "guildhall.yaml"
+    (lib.concatStringsSep "\n"
+      (map (name: "${name}: ${yamlScalar configAttrs.${name}}")
+        (lib.sort (a: b: a < b) (lib.attrNames configAttrs)))
+    + "\n");
 in
 {
   options.services.guildhall = {
@@ -704,7 +731,7 @@ in
           }"
         ];
         Type = "simple";
-        ExecStart = "${cfg.package}/bin/guildhall \\\n    ${args}";
+        ExecStart = "${cfg.package}/bin/guildhall --config ${configFile}";
         User = cfg.user;
         Group = cfg.group;
         Restart = "on-failure";
