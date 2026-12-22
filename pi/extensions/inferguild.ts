@@ -42,7 +42,11 @@
  *
  *   - id verbatim — the routing contract, boring on purpose;
  *   - label verbatim — the live state the hall leaks ("N nodes
- *     hot · queue N", "· thinks" for a reasoning model);
+ *     hot · queue N", "· thinks" for a reasoning model) — with
+ *     the declared context window appended ("· 256K"): the
+ *     picker renders the label and no other field of the
+ *     definition, so a window that never rides the label is a
+ *     window the member cannot see at choice time (#209);
  *   - rank — the catalog curation order, clamped for pi's
  *     shared search scale, so -spot twins sort below their
  *     interactive siblings;
@@ -242,6 +246,45 @@ async function fetchServedSet(
   }
 }
 
+/** The declared context window as the label's suffix: a window
+ * that divides by 1024 reads as K (262144 → 256K, 16384 → 16K);
+ * anything else stays raw. Display only — the definition's
+ * contextWindow carries the number pi computes on. */
+function formatContextWindow(window: number): string {
+  return window % 1024 === 0 ? `${window / 1024}K` : String(window);
+}
+
+/** The hall's label with the declared context window appended
+ * ("· 256K", #209). The picker renders the label and no other
+ * field of the definition, so the window has to ride the label
+ * to be visible at all. The suffix follows the label's live
+ * state, never the other way round: the hall's label contract is
+ * live state, and the window rides at its end. Only a declared
+ * window gets a suffix — a hall that publishes no x-guild-context
+ * leaves the fallback in contextWindow, and the fallback is one
+ * guess for every entry at once; a guess does not go on the
+ * label. The guard reads the same predicate as the definition's
+ * window (`declared > 0`), so the suffix and the number pi
+ * computes on can never disagree. A hall that sends no label at
+ * all gets the suffix alone; a blank label gets the same — the
+ * suffix alone, never a doubled separator in the picker. */
+function labelWithWindow(
+  label: string | undefined,
+  declared: number,
+): string | undefined {
+  // A non-string label is wire garbage, not a label: it takes
+  // the no-label path (suffix alone, or nothing) instead of
+  // crashing stripControl's .replace and rejecting the whole
+  // refresh — one bad row must not sink the served set, and
+  // the served set is the callable truth: a display field's
+  // garbage must not remove a routable model.
+  const base = typeof label === "string" ? stripControl(label) : undefined;
+  if (!(declared > 0)) return base;
+  const trimmed = base?.trim() ?? "";
+  if (trimmed === "") return formatContextWindow(declared);
+  return `${trimmed} · ${formatContextWindow(declared)}`;
+}
+
 /** One wire entry to one pi model definition. The groat halves
  * are per 1k tokens; pi prices per million, so each half scales
  * by a thousand. The currency stays groats — face value, no
@@ -250,8 +293,14 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
   const inPer1k = entry["x-guild-price-in-per-1k"] ?? 0;
   const outPer1k = entry["x-guild-price-out-per-1k"] ?? 0;
   // Zero names none (the wire contract), the same as absent:
-  // both take the fallback.
-  const declared = entry["x-guild-context"] ?? 0;
+  // both take the fallback. A string or a non-finite number
+  // takes it too — JSON.parse admits 1e999 as Infinity, and a
+  // non-number would be a type lie in contextWindow. One
+  // sanitized read feeds both the window and the label suffix,
+  // so the two can never disagree (#209 review).
+  const raw = entry["x-guild-context"];
+  const declared =
+    typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
   const contextWindow = declared > 0 ? declared : FALLBACK_CONTEXT_WINDOW;
   return {
     id: entry.id,
@@ -270,7 +319,7 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
     // not a number the client can know.
     maxTokens: Math.min(DECLARED_MAX_TOKENS, contextWindow),
     rank: entry.rank === undefined ? undefined : Math.min(entry.rank, RANK_SEARCH_CAP),
-    label: entry.label === undefined ? undefined : stripControl(entry.label),
+    label: labelWithWindow(entry.label, declared),
   };
 }
 

@@ -61,9 +61,11 @@ it were not installed.
 The extension registers the `inferguild` provider in code and hangs
 a `refreshModels` hook on it. Every time the model picker opens, pi
 re-reads `GET /v1/models` and republishes the catalog. Each entry
-maps: id and label verbatim, rank verbatim, cost from the manifest's
-groat prices, `reasoning` on for models with a reasoning budget
-hint, and the context window from `x-guild-context`.
+maps: id verbatim, the hall's label verbatim with the declared
+context window appended (`· 256K`; a hall that publishes no window
+gets no suffix), rank clamped for pi's search scale, cost from the
+manifest's groat prices, `reasoning` on for models with a reasoning
+budget hint, and the context window from `x-guild-context`.
 
 Every successful fetch persists the catalog through pi's models
 store. If the hall is unreachable, or pi starts with the network
