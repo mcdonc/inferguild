@@ -59,7 +59,13 @@
  *     should offer pi's thinking levels;
  *   - contextWindow from x-guild-context, the catalog's own
  *     number, with a conservative fallback for a hall too old to
- *     publish it.
+ *     publish it;
+ *   - compat maxTokensField max_tokens on every mapped model —
+ *     the engine's own word for the field. Pi's compat detection
+ *     defaults a provider it does not know to the
+ *     max_completion_tokens alias; the declaration makes pi send
+ *     the field the engine reads, with no alias translation and
+ *     no dependence on hall-side normalization (#213).
  *
  * Input is text-only: the catalog carries no modality data, and
  * a vision claim the catalog cannot back would make pi ship an
@@ -137,6 +143,8 @@ interface GuildModelConfig {
   reasoning: boolean;
   contextWindow: number;
   maxTokens: number;
+  /** The engine's own word for the max-tokens field (#213). */
+  compat: { maxTokensField: "max_tokens" };
   rank?: number;
   label?: string;
 }
@@ -318,6 +326,13 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
     // the window alongside the prompt is the engine's call,
     // not a number the client can know.
     maxTokens: Math.min(DECLARED_MAX_TOKENS, contextWindow),
+    // The engine's own word for the max-tokens field (#213):
+    // pi's compat detection defaults a provider it does not
+    // know to the max_completion_tokens alias, and the hall
+    // reads max_tokens. Declared per model, pi sends the field
+    // the engine wants — no alias translation, no dependence on
+    // hall-side normalization or on the hall's version.
+    compat: { maxTokensField: "max_tokens" },
     rank: entry.rank === undefined ? undefined : Math.min(entry.rank, RANK_SEARCH_CAP),
     label: labelWithWindow(entry.label, declared),
   };
@@ -442,6 +457,11 @@ export default function (pi: ExtensionAPI) {
             reasoning: model.reasoning,
             contextWindow: model.contextWindow,
             maxTokens: model.maxTokens,
+            // Compat describes the engine, not the snapshot: a
+            // snapshot persisted before #213 carries no compat,
+            // and the restored model must still declare the
+            // field the engine reads.
+            compat: { maxTokensField: "max_tokens" },
             rank: model.rank,
             label: model.label,
           });
