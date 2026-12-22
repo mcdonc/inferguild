@@ -155,6 +155,10 @@ func TestResolveConfigBadValuesNameTheKey(t *testing.T) {
 			body: "rate:\n  - 1\n  - 2\n",
 			want: "rate",
 		},
+		"unknown key with a block value is named unknown": {
+			body: "nosuchkey:\n  - 1\n",
+			want: "unknown key",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fs, _ := testFlagSet(t)
