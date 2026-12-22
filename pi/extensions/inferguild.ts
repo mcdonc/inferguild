@@ -11,16 +11,31 @@
  * time the model picker opens, the served set is re-read, so a
  * node dropping a model removes it and a lane adding one shows it.
  *
- * Configuration is two environment variables:
+ * Configuration lives in pi's global settings.json — the file at
+ * getAgentDir()/settings.json, normally ~/.pi/agent/settings.json
+ * — under an `inferguild` key:
  *
- *   GUILD_HALL   the guildhall's base URL (the same value the
- *                guild CLI reads; /v1 is appended when absent)
- *   GUILD_TOKEN  a serving token (guild token issue --label ...).
- *                The token is the app's key, not the member's: it
- *                spends the tab and nothing else.
+ *   "inferguild": {
+ *     "hall": "https://your-guildhall.example",
+ *     "tokenFile": "/run/agenix/your-guild-token"
+ *   }
  *
- * Neither set? The extension registers nothing and pi starts as
- * if it were not installed — a member without a guild sees no
+ * `hall` is the guildhall's base URL, the same value the guild CLI
+ * reads; /v1 is appended when absent. `tokenFile` is the path to a
+ * file whose trimmed contents are a serving token (guild token
+ * issue --label ...). The token is the app's key, not the member's:
+ * it spends the tab and nothing else. Reading it from a file keeps
+ * the secret out of settings.json and out of the environment, where
+ * it would be world-readable.
+ *
+ * GUILD_HALL and GUILD_TOKEN still work, as a fallback for setups
+ * that predate settings.json configuration. The settings block wins
+ * over the matching variable, field by field. A tokenFile that is
+ * unreadable or empty is an error. The provider does not register,
+ * and it does not fall back to a different token.
+ *
+ * Configured nowhere? The extension registers nothing and pi starts
+ * as if it were not installed — a member without a guild sees no
  * noise.
  *
  * What each wire entry maps to (#188):
@@ -55,7 +70,9 @@
  * transient state, not a catalog to remember: it empties the live
  * picker but leaves the snapshot standing.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const PROVIDER_ID = "inferguild";
 const PROVIDER_NAME = "InferGuild";
@@ -281,12 +298,76 @@ function openaiBaseUrl(hall: string): string {
   return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
 }
 
-export default function (pi: ExtensionAPI) {
-  const hall = process.env.GUILD_HALL?.trim();
-  const token = process.env.GUILD_TOKEN?.trim();
-  if (!hall || !token) {
-    return; // no guild named in the environment — stay silent
+/** The consumer's `inferguild` block from pi's global settings.json,
+ * or null when there is no readable one. pi writes this file and
+ * keeps unknown top-level keys across its own rewrites, so a block
+ * placed here survives. Read through getAgentDir() so a relocated
+ * agent directory (PI_CODING_AGENT_DIR) is honored, not just the
+ * default ~/.pi/agent. */
+function readSettingsBlock(): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(readFileSync(join(getAgentDir(), "settings.json"), "utf8"));
+    const block = (parsed as Record<string, unknown> | null)?.[PROVIDER_ID];
+    return block !== null && typeof block === "object" && !Array.isArray(block)
+      ? (block as Record<string, unknown>)
+      : null;
+  } catch {
+    return null; // no settings file, or one that will not parse
   }
+}
+
+/** The serving token at `path`, trimmed. Null when the file does
+ * not read. The path is configuration and may be logged; the
+ * contents are the secret and are never logged. */
+function readTokenFile(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8").trim();
+  } catch {
+    return null;
+  }
+}
+
+/** The resolved guild configuration, or null when the extension
+ * should stay dormant. The settings block wins per field; the
+ * GUILD_HALL / GUILD_TOKEN environment variables are the fallback
+ * that keeps pre-settings setups working. */
+function resolveConfig(): { hall: string; token: string } | null {
+  const block = readSettingsBlock();
+
+  const settingsHall = typeof block?.hall === "string" ? block.hall.trim() : "";
+  const hall = settingsHall || (process.env.GUILD_HALL?.trim() ?? "");
+
+  const tokenFile = typeof block?.tokenFile === "string" ? block.tokenFile.trim() : "";
+  let token: string;
+  if (tokenFile) {
+    const fromFile = readTokenFile(tokenFile);
+    if (fromFile === null) {
+      console.error(
+        `inferguild: tokenFile ${stripControl(tokenFile)} did not read; provider not registered`,
+      );
+      return null;
+    }
+    if (fromFile === "") {
+      console.error(
+        `inferguild: tokenFile ${stripControl(tokenFile)} is empty; provider not registered`,
+      );
+      return null;
+    }
+    token = fromFile;
+  } else {
+    token = process.env.GUILD_TOKEN?.trim() ?? "";
+  }
+
+  if (!hall || !token) return null;
+  return { hall, token };
+}
+
+export default function (pi: ExtensionAPI) {
+  const config = resolveConfig();
+  if (!config) {
+    return; // no guild configured — stay silent
+  }
+  const { hall, token } = config;
   const baseUrl = openaiBaseUrl(hall);
 
   pi.registerProvider(PROVIDER_ID, {

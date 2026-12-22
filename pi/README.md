@@ -27,19 +27,33 @@ Or install the whole package from a checkout, with an absolute path:
 pi install /path/to/inferguild/pi
 ```
 
-Then set two environment variables and restart pi:
+Then add an `inferguild` key to pi's global `settings.json`
+(`~/.pi/agent/settings.json`) and restart pi:
 
-```bash
-export GUILD_HALL=https://your-guildhall.example   # the hall's base URL
-export GUILD_TOKEN=<serving token>                  # guild token issue --label my-pi
+```json
+{
+  "inferguild": {
+    "hall": "https://your-guildhall.example",
+    "tokenFile": "/run/agenix/your-guild-token"
+  }
+}
 ```
 
-`GUILD_HALL` is the same value the guild CLI reads. `/v1` is
-appended when it is absent. `GUILD_TOKEN` is a serving token, minted
-with `guild token issue` — the app's key, not the member's. It spends
-your tab and nothing else.
+`hall` is the same value the guild CLI reads. `/v1` is appended when
+it is absent. `tokenFile` is the path to a file. The file's contents
+are a serving token. Mint it with `guild token issue`. The token is
+the app's key, not the member's. It spends your tab and nothing else.
+Reading the token from a file keeps the secret out of `settings.json`
+and out of the process environment, where it would be world-readable.
 
-Neither variable set? The extension stays silent and pi starts as if
+The `GUILD_HALL` and `GUILD_TOKEN` environment variables still work,
+as a fallback for setups that predate `settings.json` configuration.
+The `settings.json` block wins over the matching variable, field by
+field. A `tokenFile` that is unreadable or empty is an error. The
+provider does not register, and it does not fall back to a different
+token.
+
+Configured nowhere? The extension stays silent and pi starts as if
 it were not installed.
 
 ## How it works
