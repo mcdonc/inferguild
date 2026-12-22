@@ -380,9 +380,9 @@ func (b *Billing) sharpened(model string, m *meter) bool {
 // dip below zero by the voided groats (the burn, honest: no
 // minting sink absorbs fraud). A
 // zero cost posts nothing — a free model bills no groats, and the
-// metering row is that job's record. The post never refuses: a
-// job that was served and metered is paid for, so a failed
-// append is loud in the log and nothing else.
+// metering row is that job's record. The post never refuses: the
+// job is done and the row stands whether the entry posts or not, so
+// a failed append is loud in the log and nothing else.
 func (r *Relay) postSpend(j *job, prompt, output int64, voided bool) {
 	if r.led == nil || r.cfg.Billing == nil {
 		return

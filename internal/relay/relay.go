@@ -238,6 +238,25 @@ func New(cfg Config) *Relay {
 	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log,
 		jobs: make(map[string]*job), pins: make(map[pinKey]string),
 		adm: newAdmission(cfg.Now)}
+	// #214: the ledger outlives the process, the id counter does
+	// not. An unseeded counter re-mints the job ids a previous
+	// process already recorded — each refused by the row's primary
+	// key and the journal's per-job index, the UNIQUE errors #214
+	// reports. Seed above the largest persisted job number. Fail
+	// open, loud: a store whose max cannot be read leaves the
+	// counter unseeded, and the store's keys refuse a collision as
+	// they always have. Seeding fixes restarts, not concurrency: two
+	// processes over one ledger seed from the same max and re-mint
+	// the same ids, so one ledger keeps one writer — a deployment
+	// limit the counter cannot enforce on its own.
+	if r.led != nil {
+		if maxJob, err := r.led.MaxJobNum(); err != nil {
+			r.log.Error("ledger job-id max unread; relay id counter unseeded",
+				"err", err)
+		} else if maxJob > 0 {
+			r.seq.Store(maxJob)
+		}
+	}
 	cfg.Hub.Attach(r.onFrame, r.onNodeDown)
 	return r
 }
@@ -304,6 +323,12 @@ type job struct {
 	dead     chan struct{} // closed by kill
 	reason   atomic.Pointer[string]
 	killOnce sync.Once
+	// metered is the terminal metering's once-flag (#214): a job's
+	// ledger row and spend entry post exactly once, whatever
+	// terminal paths fire for it. The store's job keys are the
+	// backstop, never the relay's guarantee — the flag keeps the
+	// second write from ever happening.
+	metered atomic.Bool
 }
 
 // kill fails the job without an event: the render loop sees dead and

@@ -1024,6 +1024,21 @@ func (q *Queries) ListPendingModelProposalsForModel(ctx context.Context, model s
 	return items, nil
 }
 
+const maxJobNum = `-- name: MaxJobNum :one
+SELECT CAST(COALESCE(MAX(num), 0) AS INTEGER) FROM (
+    SELECT CAST(SUBSTR(job, INSTR(job, '_') + 1) AS INTEGER) AS num FROM metered_jobs
+    UNION ALL
+    SELECT CAST(SUBSTR(job, INSTR(job, '_') + 1) AS INTEGER) AS num FROM journal
+)
+`
+
+func (q *Queries) MaxJobNum(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxJobNum)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const mintInvitation = `-- name: MintInvitation :one
 UPDATE invitations
 SET code = ?, minted_at = ?, expires = ?, status = 'minted'

@@ -596,3 +596,45 @@ func TestEarningsMatchesJournal(t *testing.T) {
 		t.Error("Earnings(\"\") = nil error, want a refusal")
 	}
 }
+
+// TestMaxJobNum pins the relay's restart-seed source (#214): the
+// largest job-id number the store carries, taken as a numeric max
+// across metered_jobs and journal together, so a relay seeded above
+// it never re-mints a job id a previous process already recorded.
+func TestMaxJobNum(t *testing.T) {
+	s := openStore(t)
+	if got, err := s.MaxJobNum(); err != nil || got != 0 {
+		t.Fatalf("MaxJobNum() = %d, %v on an empty store; want 0, nil",
+			got, err)
+	}
+	if err := s.EnsureMember("dev"); err != nil {
+		t.Fatalf("ensure dev: %v", err)
+	}
+	mustMetered := func(job string) {
+		t.Helper()
+		if err := s.InsertMetered(ledger.Metered{
+			Job: job, Member: "dev", Node: "n_x", Model: "m-q4",
+			Prompt: 1, Output: 0,
+		}); err != nil {
+			t.Fatalf("InsertMetered(%s): %v", job, err)
+		}
+	}
+	mustMetered("j_3")
+	mustMetered("j_11") // lexicographic order would rank 11 under 3
+	if got, err := s.MaxJobNum(); err != nil || got != 11 {
+		t.Fatalf("MaxJobNum() = %d, %v; want 11 — the numeric max, "+
+			"not the lexicographic one", got, err)
+	}
+	// A journal entry carrying a larger number lifts the seed: the
+	// max reads both tables, so a job id that only ever reached the
+	// journal still counts.
+	if _, err := s.Append(ledger.Entry{
+		Debit: "dev", Credit: "dev", Groats: 1, Kind: "spend", Job: "j_27",
+	}); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+	if got, err := s.MaxJobNum(); err != nil || got != 27 {
+		t.Fatalf("MaxJobNum() = %d, %v; want 27 — the journal counts too",
+			got, err)
+	}
+}

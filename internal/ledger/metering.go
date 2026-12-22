@@ -117,6 +117,28 @@ func (s *Store) Metered(job string) (*Metered, error) {
 	}, nil
 }
 
+// MaxJobNum returns the largest job-id number the store carries —
+// the maximum numeric suffix of the job column across metered_jobs
+// and journal together. A restarted relay seeds its id counter with
+// it, so a fresh process never mints a job id a previous process
+// already recorded (#214): the ledger outlives the process, the
+// counter does not, and an unseeded counter re-mints the old ids —
+// each one refused by the row's primary key and the journal's
+// per-job index. The parse takes SQLite's leading-numeric-prefix
+// semantics: SUBSTR reads everything after the first `_`, and CAST
+// extracts the longest numeric prefix from that. The only ids ever
+// written to these tables are the relay's `j_<digits>` ids minted
+// by nextID("j_"), and for those the parse is exact — so the max is
+// exact for every id the store can hold. 0 when the store carries no
+// numeric job suffix.
+func (s *Store) MaxJobNum() (int64, error) {
+	n, err := s.q.MaxJobNum(context.Background())
+	if err != nil {
+		return 0, fmt.Errorf("ledger: max job num: %w", err)
+	}
+	return n, nil
+}
+
 // nullInt64 and ptrInt64 translate between the store's honest
 // nil-means-absent pointers and SQL's NULL, which sqlc models as
 // sql.NullInt64.

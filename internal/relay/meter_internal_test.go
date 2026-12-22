@@ -189,3 +189,110 @@ func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 		)
 	}
 }
+
+// TestMeterTerminalWritesOnce pins the store-facing half of #214's
+// exactly-once guarantee: the metering funnel posts its row and
+// spend entry once per job, and a further call to the funnel —
+// however it arrives — is a no-op, so the store's UNIQUE keys never
+// fire and the log stays clean for a double that changed nothing.
+// (That the render loop only ever calls the funnel once per job is
+// a code-trace property, not one this test exercises; this pins what
+// the store sees.) The job delivers output so the test pins both
+// writes: the row and the entry.
+func TestMeterTerminalWritesOnce(t *testing.T) {
+	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("ledger open: %v", err)
+	}
+	defer led.Close()
+	if err := led.EnsureMember("dev"); err != nil {
+		t.Fatalf("ensure dev: %v", err)
+	}
+	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
+	r := New(Config{Hub: h, Ledger: led, Billing: &Billing{
+		RateDefault: 250, FloorDefault: -100, MaxTokens: 12,
+	}})
+	j := r.register(
+		"j_once", "n_x", "dev", "", "m-q4", "",
+		newMeter(r.cfg.Count, 100, r.cfg.Now),
+	)
+	// Delivered output, so the job bills — the guard test pins the
+	// row and the entry, not one without the other.
+	j.meter.deliver(&protocol.StreamDelta{Job: "j_once", Text: "delivered"})
+
+	r.meterTerminal(j, nil) // the first terminal path
+	r.meterTerminal(j, nil) // a duplicate — must be a no-op
+	r.meterTerminal(j, nil) // and a third, for good measure
+
+	row, err := led.Metered("j_once")
+	if err != nil || row == nil {
+		t.Fatalf("row = %v, %v — the funnel must still leave exactly one",
+			row, err)
+	}
+	if row.Prompt != 100 || row.Output != 3 {
+		t.Fatalf("row counts %d/%d, want 100/3 — the delivered delta "+
+			"(9 bytes at one token per four) is metered once",
+			row.Prompt, row.Output)
+	}
+	es, err := led.Entries()
+	if err != nil {
+		t.Fatalf("entries: %v", err)
+	}
+	spends := 0
+	for _, e := range es {
+		if e.Job == "j_once" && e.Kind == "spend" {
+			spends++
+		}
+	}
+	if spends != 1 {
+		t.Fatalf("journal holds %d spend entries for j_once, want exactly one — "+
+			"a duplicate terminal path posts nothing", spends)
+	}
+}
+
+// TestNewSeedsSeqFromLedger pins #214's root cause: the ledger
+// outlives the process, the relay's id counter does not. A relay
+// built over a ledger that already carries job rows seeds its
+// counter above the largest persisted job number, so a restarted
+// process never re-mints a job id a previous process recorded —
+// those re-mints are refused by the row's primary key and the
+// journal's per-job index, the UNIQUE errors #214 reports.
+func TestNewSeedsSeqFromLedger(t *testing.T) {
+	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("ledger open: %v", err)
+	}
+	defer led.Close()
+	if err := led.EnsureMember("dev"); err != nil {
+		t.Fatalf("ensure dev: %v", err)
+	}
+	// A previous process recorded j_42 — a row and its entry.
+	if err := led.InsertMetered(ledger.Metered{
+		Job: "j_42", Member: "dev", Node: "n_x", Model: "m-q4",
+		Prompt: 10, Output: 2,
+	}); err != nil {
+		t.Fatalf("insert metered: %v", err)
+	}
+	if _, err := led.Append(ledger.Entry{
+		Debit: "dev", Credit: "dev", Groats: 5, Kind: "spend", Job: "j_42",
+	}); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
+	r := New(Config{Hub: h, Ledger: led})
+	if got := r.seq.Load(); got != 42 {
+		t.Fatalf("seq = %d, want 42 — the counter must be seeded from the "+
+			"ledger's max persisted job number", got)
+	}
+	// An empty ledger leaves the counter at zero — the fresh-guild
+	// shape, unchanged.
+	empty, err := ledger.Open(filepath.Join(t.TempDir(), "fresh.db"))
+	if err != nil {
+		t.Fatalf("fresh open: %v", err)
+	}
+	defer empty.Close()
+	r2 := New(Config{Hub: hub.New(hub.Config{}), Ledger: empty})
+	if got := r2.seq.Load(); got != 0 {
+		t.Fatalf("seq = %d on an empty ledger, want 0", got)
+	}
+}
