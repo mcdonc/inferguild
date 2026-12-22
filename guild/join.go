@@ -58,6 +58,12 @@ func runJoin(args []string) int {
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
+	// The config file's hall fills --hall when the command line left
+	// it alone (#226). Join mints without a member token, so the
+	// config's tokenfile goes unused here.
+	if _, cfgCode := applyMemberConfig(fs); cfgCode != 0 {
+		return cfgCode
+	}
 	if code == "" && fs.NArg() == 1 {
 		code = fs.Arg(0)
 	}

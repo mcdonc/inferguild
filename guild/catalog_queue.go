@@ -4,7 +4,8 @@ package main
 // guildhall binary by #191): proposals, approve, deny — and list
 // (#180), the hall's accepted snapshot over HTTP. The founder's
 // member token drives every call through the member verbs' plumbing:
-// $GUILD_TOKEN, piped stdin, or the masked prompt, never argv. The
+// $GUILD_TOKEN, the config file's tokenfile (#226), piped stdin, or
+// the masked prompt, never argv. The
 // hall holds the queue and the signing key; the verbs supply the
 // founder's two policy fields (tier and price) and nothing else.
 // "guildhall catalog keygen" stays local — the signing key's mint
@@ -78,14 +79,15 @@ func claimPositionals(args []string) (member, model string, rest []string) {
 }
 
 // queueToken resolves the founder's credential on the member verbs'
-// rule: GUILD_TOKEN, piped stdin, or the masked prompt — never argv.
-func queueToken(verb string) (string, int) {
-	tok, err := memberToken()
+// rule: GUILD_TOKEN, the config file's tokenfile (#226), piped stdin,
+// or the masked prompt — never argv.
+func queueToken(verb, tokenfile string) (string, int) {
+	key, err := memberToken(tokenfile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: %s: %v\n", verb, err)
 		return "", 2
 	}
-	return tok, 0
+	return key, 0
 }
 
 // runCatalogProposals lists the queue: every open draft, every
@@ -97,16 +99,20 @@ func runCatalogProposals(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if fs.NArg() > 0 {
 		fs.Usage()
 		return 2
 	}
-	tok, code := queueToken("catalog proposals")
+	key, code := queueToken("catalog proposals", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("GET", hallOf(*hall),
-		"/catalog/proposals", tok, nil)
+		"/catalog/proposals", key, nil)
 	if err != nil {
 		return callFailed("catalog proposals", err)
 	}
@@ -138,6 +144,7 @@ func runCatalogApprove(args []string) int {
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
+	explicit1 := explicitFlags(fs)
 	if member == "" && fs.NArg() >= 2 {
 		// The pair sat behind flags: claim it and re-parse what
 		// follows it, so trailing flags are honored too.
@@ -148,6 +155,10 @@ func runCatalogApprove(args []string) int {
 		// first pass, and one after the pair parses here — either
 		// order must reach the hall the founder named.
 		*hall2 = *hall
+		// Seed the config path too, so a --config the first pass
+		// named is not lost when the second pass builds its own
+		// flag set (#226).
+		seedConfigPath(fs, fs2)
 		fs2.StringVar(tier, "tier", *tier, "")
 		fs2.StringVar(price, "price", *price, "")
 		fs2.StringVar(as, "as", *as, "")
@@ -156,6 +167,12 @@ func runCatalogApprove(args []string) int {
 			return 2
 		}
 		fs, hall = fs2, hall2
+	}
+	// The config overlay (#226) runs once the second pass settled:
+	// the merged explicit set guards a --hall set in either pass.
+	cfg, cfgCode := overlayMergedConfig(fs, explicit1)
+	if cfgCode != 0 {
+		return cfgCode
 	}
 	if member == "" || model == "" || fs.NArg() > 0 {
 		fs.Usage()
@@ -171,12 +188,12 @@ func runCatalogApprove(args []string) int {
 		}
 		priceIn, priceOut = &in, &out
 	}
-	tok, code := queueToken("catalog approve")
+	key, code := queueToken("catalog approve", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(*hall),
-		"/catalog/proposals/approve", tok, map[string]any{
+		"/catalog/proposals/approve", key, map[string]any{
 			"member": member, "model": model, "tier": *tier,
 			"price_in": priceIn, "price_out": priceOut, "as": *as,
 		})
@@ -221,6 +238,7 @@ func runCatalogDeny(args []string) int {
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
+	explicit1 := explicitFlags(fs)
 	if member == "" && fs.NArg() >= 2 {
 		// The pair sat behind flags: claim it and re-parse what
 		// follows it, so trailing flags are honored too.
@@ -229,6 +247,8 @@ func runCatalogDeny(args []string) int {
 		// The same seed as approve's: --hall before or after the
 		// pair, one resolved hall.
 		*hall2 = *hall
+		// The same config seed as approve's (#226).
+		seedConfigPath(fs, fs2)
 		fs2.StringVar(reason, "reason", *reason, "")
 		usage.Set(fs2, usageLine)
 		if err := fs2.Parse(fs.Args()[2:]); err != nil {
@@ -236,16 +256,22 @@ func runCatalogDeny(args []string) int {
 		}
 		fs, hall = fs2, hall2
 	}
+	// The config overlay (#226), as approve's: one merged explicit
+	// set guards a --hall set in either pass.
+	cfg, cfgCode := overlayMergedConfig(fs, explicit1)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if member == "" || model == "" || *reason == "" || fs.NArg() > 0 {
 		fs.Usage()
 		return 2
 	}
-	tok, code := queueToken("catalog deny")
+	key, code := queueToken("catalog deny", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(*hall),
-		"/catalog/proposals/deny", tok, map[string]string{
+		"/catalog/proposals/deny", key, map[string]string{
 			"member": member, "model": model, "reason": *reason,
 		})
 	if err != nil {
@@ -271,16 +297,20 @@ func runCatalogList(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if fs.NArg() > 0 {
 		fs.Usage()
 		return 2
 	}
-	tok, code := queueToken("catalog list")
+	key, code := queueToken("catalog list", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("GET", hallOf(*hall), "/catalog",
-		tok, nil)
+		key, nil)
 	if err != nil {
 		return callFailed("catalog list", err)
 	}

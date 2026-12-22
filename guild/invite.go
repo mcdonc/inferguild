@@ -48,19 +48,20 @@ func usageInvite() {
        guild invite cosign <id>
        guild invite show <id>
        guild invite list
-flags: --hall <url>; the member token comes from $GUILD_TOKEN, stdin
-when piped, or the terminal prompt`)
+flags: --hall <url>; the member token comes from $GUILD_TOKEN, the
+config file's tokenfile, stdin when piped, or the terminal prompt`)
 }
 
 // inviteToken resolves the act's credential on the member verbs'
-// rule: GUILD_TOKEN, piped stdin, or the masked prompt — never argv.
-func inviteToken(verb string) (string, int) {
-	tok, err := memberToken()
+// rule: GUILD_TOKEN, the config file's tokenfile (#226), piped stdin,
+// or the masked prompt — never argv.
+func inviteToken(verb, tokenfile string) (string, int) {
+	key, err := memberToken(tokenfile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: invite %s: %v\n", verb, err)
 		return "", 2
 	}
-	return tok, 0
+	return key, 0
 }
 
 // runInviteDraft posts the draft: the invitee identity, the mailbox
@@ -79,16 +80,20 @@ func runInviteDraft(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if *to == "" || *name == "" || *reason == "" || fs.NArg() > 0 {
 		fs.Usage()
 		return 2
 	}
-	tok, code := inviteToken("draft")
+	key, code := inviteToken("draft", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(*hall), "/invitations",
-		tok, map[string]string{
+		key, map[string]string{
 			"invitee": *name, "email": *to, "reason": *reason,
 		})
 	if err != nil {
@@ -111,6 +116,10 @@ func runInviteCosign(args []string) int {
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if id == "" && fs.NArg() == 1 {
 		id = fs.Arg(0)
 	}
@@ -118,12 +127,12 @@ func runInviteCosign(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	tok, code := inviteToken("cosign")
+	key, code := inviteToken("cosign", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(*hall),
-		"/invitations/"+id+"/cosign", tok, map[string]string{})
+		"/invitations/"+id+"/cosign", key, map[string]string{})
 	if err != nil {
 		return callFailed("invite cosign "+id, err)
 	}
@@ -144,6 +153,10 @@ func runInviteShow(args []string) int {
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if id == "" && fs.NArg() == 1 {
 		id = fs.Arg(0)
 	}
@@ -151,12 +164,12 @@ func runInviteShow(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	tok, code := inviteToken("show")
+	key, code := inviteToken("show", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("GET", hallOf(*hall),
-		"/invitations/"+id, tok, nil)
+		"/invitations/"+id, key, nil)
 	if err != nil {
 		return callFailed("invite show "+id, err)
 	}
@@ -171,16 +184,20 @@ func runInviteList(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if fs.NArg() > 0 {
 		fs.Usage()
 		return 2
 	}
-	tok, code := inviteToken("list")
+	key, code := inviteToken("list", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("GET", hallOf(*hall),
-		"/invitations", tok, nil)
+		"/invitations", key, nil)
 	if err != nil {
 		return callFailed("invite list", err)
 	}
