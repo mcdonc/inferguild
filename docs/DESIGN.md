@@ -398,6 +398,43 @@ the behavior lane (`guild/e2elane`): the engine contract's checks
 run against a locally-run llama-server wherever a maker wants to
 test one.
 
+### Configuring the hall
+
+The guildhall reads its settings from one YAML file. Point `--config`
+at the file and the hall boots from it. The file is the portable
+surface. The NixOS module renders it. Another host writes it by hand
+or renders it with its own config management.
+
+The shape is flat. Each line is one setting: a key, a colon, and one
+scalar value. The keys are the flag names that `guildhall --help`
+lists. The file's vocabulary is the command line's.
+
+```yaml
+addr: 127.0.0.1:8093
+ledger: /var/lib/guildhall/ledger.db
+tokens: /var/lib/guildhall/tokens.json
+auth: false
+rate: 1
+max-tokens: 2048
+backup-interval: 24h
+```
+
+A value is a string, an integer, a float, a duration, or a bool.
+Write a duration the way the command line takes it, like `24h` or
+`30m`. A bool is `true` or `false`. `yes`, `no`, `on`, and `off` do
+not parse. Quote a value that could be misread, such as a number you
+mean as a string. The hall refuses a value it cannot parse. The
+error reports the offending key, not just a line number.
+
+One precedence rule. An explicitly set flag wins over the file. The
+file wins over the default. With `--config` unset, the hall boots on
+flags alone, so the dev loop is unchanged.
+
+The file carries paths, never secret material. The token stores,
+member keys, and API tokens keep their own 0600 files. The config
+refers to those paths. A world-readable config is fine because it
+holds no secrets.
+
 ### Development environment and builds
 
 **Nix is for makers; tarballs are for members.** No volunteer machine
