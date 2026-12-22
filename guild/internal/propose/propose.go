@@ -132,8 +132,9 @@ func (p *Proposer) CatalogChanged() {
 	}()
 }
 
-// scan walks the lanes: skip the cataloged, skip the lane-less,
-// measure the rest, send what measures clean.
+// scan walks the lanes: skip the cataloged (reporting a collapsed
+// variant, #206), skip the lane-less, measure the rest, send what
+// measures clean.
 func (p *Proposer) scan() {
 	for i := range p.lanes {
 		lane := &p.lanes[i]
@@ -216,19 +217,22 @@ func (p *Proposer) scan() {
 
 // reportCollapse logs a lane the catalog already carries at a
 // different serving config (#206). The lane is not proposed: its id
-// belongs to a blessed entry. But when the member's claimed quant or
-// context differs from that entry's, the variant collapsed onto
+// belongs to a blessed entry. But when a serving word both sides
+// state contradicts that entry's, the variant collapsed onto
 // someone else's id, and the approval-time digest rule cannot see
 // it: the same bytes at a different window hash identical. The
 // journal reports the collision and both sets of facts, so the
 // member can rename the lane to a fresh id carrying their context.
-// A lane claiming no serving facts claims nothing to compare, and a
-// lane matching the entry is a true duplicate: both skip quietly.
+// The comparison is per stated word, the way checkWords and
+// judgeWords compare (#147): quant folds case, context is exact.
+// A lane stating no facts claims nothing to compare, and a lane
+// matching the entry is a true duplicate: both skip quietly.
 func (p *Proposer) reportCollapse(entry protocol.ModelEntry, lane *Lane) {
-	if lane.Quant == "" || lane.Context <= 0 {
-		return
-	}
-	if entry.Quant == lane.Quant && entry.Context == lane.Context {
+	quantDiffers := lane.Quant != "" && entry.Quant != "" &&
+		!strings.EqualFold(lane.Quant, entry.Quant)
+	contextDiffers := lane.Context > 0 && entry.Context > 0 &&
+		lane.Context != entry.Context
+	if !quantDiffers && !contextDiffers {
 		return
 	}
 	p.log.Info(
@@ -238,8 +242,8 @@ func (p *Proposer) reportCollapse(entry protocol.ModelEntry, lane *Lane) {
 		"cataloged_context", entry.Context,
 		"lane_quant", lane.Quant,
 		"lane_context", lane.Context,
-		"action", "rename the model id so it carries "+
-			"this variant's context and quant",
+		"reason", "rename the model id so it carries "+
+			"this variant's serving facts",
 	)
 }
 

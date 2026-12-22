@@ -354,33 +354,61 @@ func TestFailedSendNotRemembered(t *testing.T) {
 
 // TestCollapseGuard pins #206's member-side guard: a lane whose id
 // the catalog already carries at a different serving config is not
-// proposed, and the journal says so instead of skipping in silence.
-// The same id at the same facts is a true duplicate and skips
-// quietly — the guard must not cry wolf on the normal case.
+// proposed, and the journal says so with both sets of facts. The
+// comparison is per stated word, the way checkWords and judgeWords
+// compare (#147): quant folds case, context is exact. The same id
+// at the same facts is a true duplicate and skips quietly — the
+// guard must not cry wolf on the normal case.
 func TestCollapseGuard(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "m.gguf", "weights")
 
+	base := lane("m", "gguf", dir) // q4_k_m at 32768
 	cases := map[string]struct {
-		entry    protocol.ModelEntry
-		wantWarn bool
+		entry     protocol.ModelEntry
+		lane      Lane
+		wantWarn  bool
+		wantFacts []string
 	}{
 		"context collapse": {
 			entry: protocol.ModelEntry{
 				ID: "m", Quant: "q4_k_m", Context: 131072,
 			},
+			lane:     base,
 			wantWarn: true,
+			wantFacts: []string{
+				"cataloged_context=131072", "lane_context=32768",
+			},
 		},
 		"quant collapse": {
 			entry: protocol.ModelEntry{
 				ID: "m", Quant: "q8_0", Context: 32768,
 			},
+			lane:     base,
 			wantWarn: true,
+			wantFacts: []string{
+				"cataloged_quant=q8_0", "lane_quant=q4_k_m",
+			},
+		},
+		"case-only quant": {
+			entry: protocol.ModelEntry{
+				ID: "m", Quant: "Q4_K_M", Context: 32768,
+			},
+			lane:     base,
+			wantWarn: false,
 		},
 		"true duplicate": {
 			entry: protocol.ModelEntry{
 				ID: "m", Quant: "q4_k_m", Context: 32768,
 			},
+			lane:     base,
+			wantWarn: false,
+		},
+		"no-facts lane": {
+			entry: protocol.ModelEntry{
+				ID: "m", Quant: "q4_k_m", Context: 32768,
+			},
+			lane:     Lane{ID: "m", Container: "gguf", Path: dir},
 			wantWarn: false,
 		},
 	}
@@ -388,7 +416,7 @@ func TestCollapseGuard(t *testing.T) {
 		var buf bytes.Buffer
 		s := &sent{}
 		p := New(Config{
-			Lanes:  []Lane{lane("m", "gguf", dir)},
+			Lanes:  []Lane{tc.lane},
 			Engine: "llama.cpp",
 			Cataloged: func(model string) (protocol.ModelEntry, bool) {
 				return tc.entry, true
@@ -400,10 +428,18 @@ func TestCollapseGuard(t *testing.T) {
 		if len(s.frames) != 0 {
 			t.Errorf("%s: a proposal went out for a cataloged id", name)
 		}
-		warned := strings.Contains(buf.String(), "different serving config")
+		log := buf.String()
+		warned := strings.Contains(log, "different serving config")
 		if warned != tc.wantWarn {
 			t.Errorf("%s: warned=%v, want %v (log: %q)",
-				name, warned, tc.wantWarn, buf.String())
+				name, warned, tc.wantWarn, log)
+			continue
+		}
+		for _, fact := range tc.wantFacts {
+			if !strings.Contains(log, fact) {
+				t.Errorf("%s: the log lacks %q (log: %q)",
+					name, fact, log)
+			}
 		}
 	}
 }

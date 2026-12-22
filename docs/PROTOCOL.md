@@ -788,9 +788,9 @@ or at the next byte change.
             "sha256": "9f2c...", "bytes": 10485760000}]}
 ```
 
-- `model`: the proposed catalog id. This id is the sku: the catalog
-  keys entries by it, routing matches on it, and /v1/models lists
-  and addresses it. Encode in the id every serving setting that
+- `model`: the proposed catalog id. This id is the SKU. The
+  catalog keys entries by it. Routing matches on it. /v1/models
+  lists and addresses it. Encode in the id every serving setting that
   changes the product. Quant and context window belong there. Two
   members serving the same weights at different contexts then hold
   distinct ids instead of collapsing onto one entry. The id
@@ -885,15 +885,16 @@ does not carry. The founder resolves by deny or by blessing under a
 fresh namespaced id. The same id with the same bytes needs no
 second blessing: the queue row resolves, the catalog stands.
 
-The digest rule cannot see a context change: the same bytes at a
+The digest rule cannot see a context change. The same bytes at a
 different window hash identical. A member serving those bytes under
 the blessed id is never proposed. The hall never sees the
 collision. The daemon catches it on the member's side instead. When
-a lane's id is already cataloged and its claimed quant or context
-differs from the blessed entry's, the journal reports the collision
-and both sets of facts. The member renames the lane to a fresh
-namespaced id that carries their context. The guard and the
-approval-time rule point at the same resolution.
+a lane's id is already cataloged, the guard compares the lane's
+stated quant and context against the blessed entry's. When a stated
+word differs, the journal reports the collision and both sets of
+facts. The member renames the lane to a fresh namespaced id that
+carries their context. The guard and the approval-time rule point
+at the same resolution.
 
 ### What the blessing is not
 
