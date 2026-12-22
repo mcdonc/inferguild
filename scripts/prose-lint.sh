@@ -4,8 +4,8 @@
 #
 #   ride   "ride" in every form — banned outright (AGENTS.md, #872).
 #          Matches ride, rides, riding, ridden, rode, and the
-#          double-r spelling in code too (riden). "bridge" and
-#          "rider" do not match.
+#          single-r misspelling riden. "bridge" and "rider" do not
+#          match.
 #   dial   "dial" in every form — banned outright (AGENTS.md, #872).
 #          Matches dial, dials, dialed, dialing, dialled, dialling,
 #          dialer, and hyphenated forms like dial-out. "diamond" and
@@ -17,25 +17,28 @@
 #          between the article and the noun (adjectives: "names a
 #          write-capable file API"). Ordinary uses do not match:
 #          "names and values" has no article, "the function names its
-#          parameters" has "its", and a noun that is the subject of a
-#          relative clause is not the verb — a verb or pronoun right
-#          after the path noun ("the display name the invitation
-#          carries", "the cache name the file uses") rules the match
-#          out. The check is case-sensitive on purpose: the tell is
-#          the mid-sentence verb, and a sentence-leading imperative
-#          ("Name the file you want") is an instruction, not the tell.
-#          Known, accepted limits: a three-word gap is not matched
-#          ("names the config and state file"), and a possessive inside
-#          the gap ("names the guildhall's config file") is not matched.
-#          The check also cannot tell a path-verb from a noun that
-#          heads a relative clause when the two are structurally
-#          identical ("names the file it hashes" vs "the name the file
-#          uses"): it drops the noun reading only when the article is
-#          "the" and a verb or pronoun follows the path noun, which
-#          catches the common FP shape ("the name the file uses") but
-#          also drops verb-shaped sentences of that shape. The bias is
-#          toward the clean side: a missed tell is a docs nit, a false
-#          positive blocks a commit.
+#          parameters" has "its", and a noun that heads a relative
+#          clause is not the verb. The relative-clause test is a
+#          finite-verb lookahead: the word after the path noun is a
+#          pronoun ("it", "that") or one of a small set of common
+#          verbs ("uses", "carries", ...) AND a further word follows —
+#          the verb of the clause ("the cache name the file uses is
+#          the key", "the display name the invitation carries"). A
+#          pronoun at the end of the sentence ("names the file it")
+#          or a non-verb word leaves the noun the object of "name"
+#          (the tell), so it survives. Every candidate on a line is
+#          judged on its own, so a relative-clause candidate never
+#          masks a real tell later on the same line. The check is
+#          case-sensitive on purpose: the tell is the mid-sentence
+#          verb, and a sentence-leading imperative ("Name the file you
+#          want") is an instruction, not the tell. Known, accepted
+#          limits: a three-word gap is not matched ("names the config
+#          and state file"), and a possessive inside the gap ("names
+#          the guildhall's config file") is not matched. A relative
+#          clause whose verb is outside the small set ("the name the
+#          file references") is not dropped and reads as a tell — the
+#          bias is toward flagging: a false positive blocks a commit,
+#          a missed tell is a docs nit.
 #
 # Scope: markdown under docs/ and every README.md in the tree.
 # AGENTS.md is out of scope by construction — it is the rules
@@ -57,29 +60,27 @@
 set -euo pipefail
 
 RIDE_RE='\b(ride|rides|riding|ridden|rode|riden)\b'
-DIAL_RE='\bdial(s|ed|ing|led|ler)?\b'
+DIAL_RE='\bdial(l|ler|ling)?(s|ed|ing|led|er)?\b'
 # \b is a GNU grep extension; this script runs on GNU grep only (nixpkgs
 # and ubuntu-latest both provide it). On a BSD grep the pattern errors
 # and check() fails closed with a tool-error message, so the lint never
 # passes silently on an unsupported grep.
 #
-# The names match is a candidate, not a verdict: names_is_relative()
-# below drops the ones where the word right after the path noun is a
-# verb or pronoun, because that shape is a noun acting as the subject of
-# a relative clause ("the cache name the file uses"), not the path-verb
-# tell. An adjective or a sentence end leaves the noun the object of
-# "name" (the tell), so it survives. The drop list errs toward the
-# clean side: a word it wrongly drops can only be a rare real tell that
-# stays unflagged.
+# The names match is a candidate, not a verdict: names_candidates()
+# below scans every name+article+path-noun candidate on a line and
+# drops the ones whose path noun is followed by a pronoun or a common
+# verb plus one more word — the finite-verb shape of a relative clause
+# ("the cache name the file uses is the key"). Everything else survives
+# as a tell. The bias is toward flagging: a false positive blocks a
+# commit, a missed tell is a docs nit.
 NAMES_RE='\bnam(e[sd]?|ing)\s+(a|the|an)\s+([A-Za-z-]+[[:space:]]+){0,2}(files?|paths?|directories?|bindings?|locations?)\b'
-# Words that, sitting right after the path noun in a names candidate,
-# mark a relative clause ("name the file USES" — the noun is the
-# subject of a clause) rather than the path-verb tell. A pronoun or
-# verb there means the word before it ("name") is a noun; an adjective
-# or a sentence end leaves it the object of "name" (the verb tell). The
-# list errs toward the clean side: a word it wrongly drops can only be
-# a rare real tell that stays unflagged.
-NAMES_AFTER_NOUN_RE='^(that|this|these|those|it|its|which|who|whom|whose|is|are|was|were|be|been|being|use|uses|used|carry|carries|carried|hold|holds|held|map|maps|mapped|refer|refers|referred|point|points)$'
+# Pronouns and common verbs that, right after the path noun and with a
+# further word behind them, mark a relative clause ("name the file
+# USES", "name the file IT hashes") rather than the path-verb tell. The
+# set is deliberately small and common: a relative verb outside it
+# ("the name the file references") is not dropped and reads as a tell,
+# which is the safe direction.
+NAMES_REL_WORDS='^(that|this|these|those|it|its|which|who|whom|whose|is|are|was|were|be|been|being|use|uses|used|carry|carries|carried|hold|holds|held|map|maps|mapped|refer|refers|referred|point|points)$'
 
 # in_scope reports whether a repo-relative path is linted at all.
 in_scope() {
@@ -125,11 +126,18 @@ check() {
   [ -z "$out" ] && return 0
   local kept=0
   while IFS= read -r line; do
-    # names candidates get a relative-clause post-filter: a match
-    # whose article is "the" and whose path noun is followed by a verb
-    # or pronoun ("the cache name the file uses") is a noun, not the
-    # path-verb tell, and is dropped.
-    if [ "$label" = "names" ] && names_is_relative "$file" "${line%%:*}"; then
+    # names candidates get a relative-clause post-filter, judged per
+    # candidate: a line can hold both a relative-clause candidate and
+    # a real tell, and one must not mask the other.
+    if [ "$label" = "names" ]; then
+      local src cands c n
+      src=$(sed -n "${line%%:*}p" "$file")
+      cands=$(names_candidates "$src")
+      [ -n "$cands" ] || continue
+      while IFS= read -r c; do
+        printf '%s:%s: [names] %s\n' "$file" "${line%%:*}" "$c"
+        kept=$((kept + 1))
+      done <<< "$cands"
       continue
     fi
     printf '%s\n' "$line"
@@ -140,58 +148,75 @@ check() {
   return 0
 }
 
-# names_is_relative reports whether the names candidate on line N of
-# the file is a noun followed by a relative clause rather than the
-# path-verb tell. The candidate shape is "...name[s|d|ing] <article>
-# <gap...> <path-noun> <word>...". The rule: if the article is "the"
-# AND the word right after the path noun is in NAMES_AFTER_NOUN_RE (a
-# pronoun or verb), the noun is the subject of a relative clause ("the
-# cache name the file uses"), and the candidate is dropped. Every
-# other shape — "a"/"an", an adjective gap, or a non-verb word after
-# the noun — leaves "name" as the verb (the tell), so the candidate
-# survives. The "the"-only restriction is deliberate: a relative clause
-# needs the definite article, and the verb tell overwhelmingly uses
-# "a"/"an" or an adjective, so the rule catches the FP shape ("the
-# cache name the file uses") while keeping the TP shape ("names the
-# file it hashes", "named the file it wrote"). Pure bash word splitting
-# — no awk, whose ERE dialect (interval expressions, \b) differs across
-# implementations and would make this fragile.
-names_is_relative() {
-  local file="$1" lineno="$2" src words i w art j noun_idx word
-  src=$(sed -n "${lineno}p" "$file")
+# names_candidates prints one line per path-verb tell on the source
+# line: every "name[s|d|ing] <article> <gap...> <path-noun>" candidate
+# that is NOT a noun heading a relative clause. The relative-clause
+# test is a finite-verb lookahead: the word after the path noun is a
+# pronoun or a common verb (NAMES_REL_WORDS) AND a further word
+# follows — the verb of the clause ("the cache name the file uses is
+# the key", "the display name the invitation carries"). A pronoun at
+# the end of the sentence ("names the file it") or a non-verb word
+# leaves the noun the object of "name" (the tell), so it survives. The
+# gap is capped at two words, matching NAMES_RE. Pure bash word
+# splitting — no awk, whose ERE dialect (interval expressions, \b)
+# differs across implementations and would make this fragile.
+names_candidates() {
+  local src="$1"
+  local -a words
   read -ra words <<< "$src"
-  # Find the first "name-verb article" pair, walk the gap (0-2 words)
-  # to the first path noun, then read the word after it.
-  for ((i = 0; i < ${#words[@]} - 1; i++)); do
+  local i n=${#words[@]} w art j noun_idx w1 w2 cand
+  i=0
+  while [ $i -lt $n ]; do
     w="${words[$i]}"
     case "$w" in
       name|names|named|naming) ;;
-      *) continue ;;
+      *) i=$((i + 1)); continue ;;
     esac
-    art="${words[$((i + 1))]}"
+    art="${words[$((i + 1))]:-}"
     case "$art" in
       a|an|the) ;;
-      *) continue ;;
+      *) i=$((i + 1)); continue ;;
     esac
+    # Walk the gap (0-2 words) to the first path noun. A non-path word
+    # beyond the two-word gap cap ends the search: NAMES_RE would not
+    # have matched a candidate here either.
     noun_idx=-1
-    for ((j = i + 2; j < ${#words[@]}; j++)); do
+    for ((j = i + 2; j < n; j++)); do
       case "${words[$j]}" in
         file|files|path|paths|directory|directories|binding|bindings|location|locations)
           noun_idx=$j
           break
           ;;
       esac
+      if [ $((j - i - 2)) -ge 2 ]; then
+        break
+      fi
     done
-    [ $noun_idx -ge 0 ] || continue
-    word="${words[$((noun_idx + 1))]:-}"
-    # Only "the" + a pronoun/verb after the path noun is the
-    # relative-clause shape; everything else is the verb tell.
-    if [ "$art" = "the" ] && [ -n "$word" ] && printf '%s' "$word" | grep -qxE "$NAMES_AFTER_NOUN_RE"; then
-      return 0
+    if [ $noun_idx -ge 0 ]; then
+      w1="${words[$((noun_idx + 1))]:-}"
+      w2="${words[$((noun_idx + 2))]:-}"
+      # Relative clause: pronoun/common verb after the path noun AND a
+      # further word behind it (the clause's verb). Otherwise: the
+      # tell. A pronoun or verb at the very end of the sentence has no
+      # clause verb to hang on and is treated as the tell — the bias
+      # is toward flagging, and such a sentence is incomplete anyway.
+      if [ -n "$w1" ] && [ -n "$w2" ] && printf '%s' "$w1" | grep -qxE "$NAMES_REL_WORDS"; then
+        : # dropped — noun heading a relative clause
+      else
+        cand=""
+        for ((j = i; j <= noun_idx; j++)); do
+          cand="${cand:+$cand }${words[$j]}"
+        done
+        printf '%s\n' "$cand"
+      fi
     fi
-    return 1
+    # Advance past the name we just judged (or past the name alone).
+    if [ $noun_idx -ge 0 ]; then
+      i=$((noun_idx + 1))
+    else
+      i=$((i + 1))
+    fi
   done
-  return 1
 }
 
 # scan_file runs all three checks over one file. Returns 1 on any hit.
@@ -205,7 +230,8 @@ scan_file() {
 
 # has_hit is the self-test's boolean view of scan_file, with the same
 # case rules: ride and dial case-insensitive, names case-sensitive and
-# with the relative-clause post-filter applied.
+# with the per-candidate relative-clause filter applied. A grep tool
+# error (rc 2) is a failure, not a clean pass.
 has_hit() {
   grep -qiE "$RIDE_RE|$DIAL_RE" "$1" && return 0
   local out line rc=0
@@ -213,7 +239,10 @@ has_hit() {
   [ $rc -gt 1 ] && return 2
   [ -z "$out" ] && return 1
   while IFS= read -r line; do
-    names_is_relative "$1" "${line%%:*}" || return 0
+    local src cands
+    src=$(sed -n "${line%%:*}p" "$1")
+    cands=$(names_candidates "$src")
+    [ -n "$cands" ] && return 0
   done <<< "$out"
   return 1
 }
@@ -242,6 +271,9 @@ EOF
   cat > "$tmp/bad-names-inflected.md" <<'EOF'
 The test named a file it wrote, and is naming a directory now.
 EOF
+  cat > "$tmp/bad-names-mixed.md" <<'EOF'
+The cache name the file uses is fine, but the daemon names a binding too.
+EOF
   cat > "$tmp/bad-ride.md" <<'EOF'
 The token rides the same assertions, and the browser leg rides curl.
 The proxy rode the stream through; a riden entry never lands.
@@ -268,7 +300,7 @@ Name the file you want and point the config at it.
 EOF
 
   local bad good
-  for bad in bad-names bad-names-gap bad-names-a bad-names-plural bad-names-inflected bad-ride bad-dial; do
+  for bad in bad-names bad-names-gap bad-names-a bad-names-plural bad-names-inflected bad-names-mixed bad-ride bad-dial; do
     if has_hit "$tmp/$bad.md"; then
       echo "self-test: ok — $bad.md flagged"
     else
@@ -295,23 +327,28 @@ if [ "${1:-}" = "--self-test" ]; then
   exit $?
 fi
 
+# Resolve a path argument to a repo-relative, existing file. prek
+# passes repo-root-relative paths (docs/b.md); a manual run may pass
+# paths relative to the caller's cwd, which is not the repo root. The
+# caller's cwd is captured before the cd to the repo root, so a
+# cwd-relative path still resolves. in_scope only ever sees the
+# repo-relative form.
+caller_cwd="$PWD"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-# Resolve a path argument to a repo-relative, existing file. The hook
-# (prek) passes absolute paths; a manual run may pass paths relative to
-# the caller's cwd, which is not the repo root. Absolute paths are used
-# as-is; relative ones are tried against the repo root and against the
-# caller's cwd. in_scope only ever sees the repo-relative form.
 resolve_arg() {
   local a="$1" r
+  # Repo-root-relative (prek's form) and absolute both resolve here.
   if [ -f "$a" ]; then
     r="$(realpath --relative-to="$root" "$a" 2>/dev/null)" || r="$a"
     printf '%s' "$r"
     return 0
   fi
-  if [ -f "$root/$a" ]; then
-    printf '%s' "$a"
+  # Caller-cwd-relative (a manual run from another directory).
+  if [ -f "$caller_cwd/$a" ]; then
+    r="$(realpath --relative-to="$root" "$caller_cwd/$a" 2>/dev/null)" || r="$a"
+    printf '%s' "$r"
     return 0
   fi
   return 1
@@ -324,9 +361,14 @@ if [ "$#" -gt 0 ]; then
     in_scope "$rel" && files+=("$rel")
   done
 else
+  # Capture the listing into a variable, not a process substitution:
+  # a process substitution's exit status is never observed by the
+  # parent, so scope_files' fail-closed return would be silently
+  # dropped and a broken grep would degrade to "no in-scope files".
+  listing=$(scope_files) || exit 1
   while IFS= read -r f; do
     files+=("$f")
-  done < <(scope_files)
+  done <<< "$listing"
 fi
 
 if [ ${#files[@]} -eq 0 ]; then
