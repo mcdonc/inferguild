@@ -399,8 +399,8 @@ function resolveConfig(): { hall: string; apiKey: string } | null {
   // A block carrying `tokenFile` is a clean break, not a fallback.
   if (block && "tokenFile" in block) {
     console.error(
-      "inferguild: tokenFile is gone; the key is apiKeyFile, naming a " +
-        "file of the API key; provider not registered",
+      "inferguild: tokenFile is gone; use apiKeyFile, the path to a " +
+        "file whose contents are an API key; provider not registered",
     );
     return null;
   }
