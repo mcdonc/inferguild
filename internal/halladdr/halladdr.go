@@ -5,8 +5,7 @@
 // both ends move with it.
 //
 // 8080 is the most contested port on any dev box, so it is not the
-// default. 8093 belongs to no framework, and the production hall
-// already listens on it.
+// default. 8093 belongs to no framework.
 package halladdr
 
 import (

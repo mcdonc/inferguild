@@ -657,7 +657,11 @@ func TestMemberHallBase(t *testing.T) {
 // verbs' hall resolves to the shared default address, `guild
 // serve`'s --guildhall defaults to the shared /node URL, and a
 // portless hall URL keeps its scheme's standard port — the hall's
-// number arrives only when a flag or the environment names it.
+// number arrives only from the flag or the environment. The
+// `guild status` default is pinned by TestStatusDefaultHall; the
+// guildhall --addr default lives in main()'s flag setup, which has
+// no test seam, and is pinned only through internal/halladdr's own
+// TestDefaults.
 func TestHallDefault(t *testing.T) {
 	for hall, want := range map[string]string{
 		"":                       halladdr.Base(),
@@ -712,6 +716,23 @@ func daemonFlagsNoArgs(t *testing.T) *daemonOpts {
 		t.Fatalf("daemonFlags(nil) = %v, %d; want opts, 0", opts, code)
 	}
 	return opts
+}
+
+// TestStatusDefaultHall pins the `guild status` --guildhall default
+// (#194) through the help text: flag.PrintDefaults renders the flag's
+// default value, so a one-sided change to the default shows up here
+// as a missing address in the usage output.
+func TestStatusDefaultHall(t *testing.T) {
+	got := captureVerbErr(t, func() int { return runStatus([]string{"-h"}) })
+	if got.code != 2 {
+		t.Errorf("runStatus(-h) exit = %d, want 2", got.code)
+	}
+	if !strings.Contains(got.err, halladdr.Base()) {
+		t.Errorf(
+			"status help lacks the default hall %q:\n%s",
+			halladdr.Base(), got.err,
+		)
+	}
 }
 
 // TestResolveIdentityStateDirTraversable pins the state dir's mode

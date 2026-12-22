@@ -154,7 +154,7 @@ func main() {
 			os.Exit(runInvite(args))
 		}
 	}
-	fmt.Fprintf(os.Stderr, usageText)
+	fmt.Fprintf(os.Stderr, usageText, halladdr.Base())
 	os.Exit(2)
 }
 
@@ -191,7 +191,7 @@ serving verbs (the daemon under the same roof):
   guild pause | resume | status   the running daemon's control clients
 
 flags every member and founder verb takes: --hall URL (default
-$GUILD_HALL or http://127.0.0.1:8093); the member key comes from
+$GUILD_HALL or %s); the member key comes from
 $GUILD_KEY, stdin when piped, or the terminal prompt.
 `
 

@@ -16,7 +16,7 @@
      "name": "mock-8b-q4.gguf",
      "sha256": "4ef42bccecd98b9fd93e7f8f5b04ff1eed0cbb831d73e2abd31c89182a4b98b7",
      "bytes": 124,
-     "url": "http://127.0.0.1:8080/w/mock-8b-q4.gguf"
+     "url": "http://127.0.0.1:8093/w/mock-8b-q4.gguf"
     }
    ],
    "artifacts": [

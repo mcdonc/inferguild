@@ -799,7 +799,7 @@ func openCatalog(cfg serverCfg, log *slog.Logger) (*catalog.Service, error) {
 }
 
 // linkBaseURL resolves --link-base: the flag when given, else the
-// listener the guildhall serves. A bare ":8080" addr names no host
+// listener the guildhall serves. A bare ":8093" addr names no host
 // — the loopback keeps the human-facing URL usable without
 // --link-base (review nit). The scheme follows the listener: a
 // guildhall serving TLS advertises https links. The base stamps the
