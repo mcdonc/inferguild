@@ -38,6 +38,7 @@ type modelsEntryFull struct {
 	XGuildNodes              int   `json:"x-guild-nodes"`
 	XGuildQueueDepth         int   `json:"x-guild-queue-depth"`
 	XGuildReasoningMinTokens int   `json:"x-guild-reasoning-min-tokens"`
+	XGuildContext            int   `json:"x-guild-context"`
 }
 
 // openAIModel is the strict standard-client view: only the fields
@@ -188,6 +189,15 @@ func TestModelsListServesCatalog(t *testing.T) {
 				e.ID,
 				e.XGuildNodes,
 				e.XGuildQueueDepth,
+			)
+		}
+		// The catalog's context window rides out verbatim (#188):
+		// the fake's entries all carry 32768.
+		if e.XGuildContext != 32768 {
+			t.Fatalf(
+				"%s: x-guild-context %d, want 32768 — the manifest's",
+				e.ID,
+				e.XGuildContext,
 			)
 		}
 	}

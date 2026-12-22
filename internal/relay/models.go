@@ -26,6 +26,11 @@ package relay
 //     no conversion, no hiding — in x-guild-* fields. Standard
 //     clients ignore unknown fields (the OpenAI tolerance rule,
 //     both ways); guild tooling reads the rates directly.
+//   - The context window rides in x-guild-context, the manifest's
+//     own number (#188): clients that map the list to model
+//     definitions (pi's provider extension) need a window, and a
+//     hard-coded one is exactly the drift the live list exists to
+//     end.
 //
 // The list serves the served set (#179): the intersection of the
 // Book of Rates with what connected nodes are serving right now —
@@ -104,6 +109,12 @@ type modelObject struct {
 	// hint, and the gateway raises nothing. The same number the
 	// chat response carries in X-Guild-Reasoning-Budget.
 	XGuildReasoningMinTokens int `json:"x-guild-reasoning-min-tokens"`
+
+	// XGuildContext is the entry's catalog context window (#188):
+	// the manifest's own number, so clients map a real window
+	// instead of a guess. Zero: the entry names none — the client
+	// falls back to its own default.
+	XGuildContext int `json:"x-guild-context"`
 }
 
 // ModelsHandler serves GET /v1/models. Mount beside the chat
@@ -168,6 +179,7 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 			XGuildNodes:              hot,
 			XGuildQueueDepth:         queue,
 			XGuildReasoningMinTokens: e.ReasoningMinTokens,
+			XGuildContext:            e.Context,
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")
