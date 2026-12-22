@@ -897,9 +897,11 @@ for any OpenAI-compatible client):
 }
 ```
 
-**The live version** is a small provider extension with `refreshModels`
-polling the guildhall: the catalog republishes every time the model
-picker opens. Conventions for `GET /v1/models` — the served Book of
+**The live version** ships in this repo, at `pi/`: a small provider
+extension with `refreshModels` polling the guildhall, so the catalog
+republishes every time the model picker opens and no member
+hand-edits `models.json` (`pi/README.md` covers install).
+Conventions for `GET /v1/models` — the served Book of
 Rates as an API:
 
 - **The list is the served set** (#179). Every entry is a catalog

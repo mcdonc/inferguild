@@ -68,6 +68,13 @@ the AI services you already know. Same apps, same screens. The
 difference is that the computers answering you belong to your
 friends.
 
+Using pi? Install the guild's provider extension from this repo
+(`pi/extensions/inferguild.ts`, see `pi/README.md`). It discovers
+the served model list live from the guildhall, so the picker never
+rots and the footer prices your tab in groats. Set `GUILD_HALL` and
+`GUILD_TOKEN` (the serving token) and restart pi. No `models.json`
+editing, ever.
+
 The token is the app's key, not yours. It can spend your tab, and
 that is all. It cannot sign in as you, approve a machine, change
 your account, or read your balance. If your laptop leaks the token
