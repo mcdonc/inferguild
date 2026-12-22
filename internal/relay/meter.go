@@ -367,8 +367,10 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	}
 	// #214's billing decision, made explicit: a job that never
 	// completed and delivered no output bills zero. rep is non-nil
-	// exactly when the job completed — every done path carries the
-	// node's report, every failure path passes nil. A completed job
+	// exactly when the job completed: a stream.done arrived and
+	// carried the node's report, even when the client's answer could
+	// not be written; every path that ends without a done — refusal,
+	// death, timeout, client-gone — passes nil. A completed job
 	// processed the prompt, even an empty answer, and bills it.
 	// A job that failed after delivering output bills what it
 	// delivered, prompt included — the engine prefilled to produce

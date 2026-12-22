@@ -245,7 +245,10 @@ func New(cfg Config) *Relay {
 	// reports. Seed above the largest persisted job number. Fail
 	// open, loud: a store whose max cannot be read leaves the
 	// counter unseeded, and the store's keys refuse a collision as
-	// they always have.
+	// they always have. Seeding fixes restarts, not concurrency: two
+	// processes over one ledger seed from the same max and re-mint
+	// the same ids, so one ledger keeps one writer — a deployment
+	// limit the counter cannot enforce on its own.
 	if r.led != nil {
 		if maxJob, err := r.led.MaxJobNum(); err != nil {
 			r.log.Error("ledger job-id max unread; relay id counter unseeded",

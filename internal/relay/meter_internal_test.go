@@ -190,12 +190,15 @@ func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 	}
 }
 
-// TestMeterTerminalWritesOnce pins #214's exactly-once guarantee:
-// however many terminal paths fire for one job, its ledger row and
-// spend entry post exactly once. A second call to the funnel is a
-// no-op — the store's UNIQUE keys never fire, and the log stays
-// clean for a double that changed nothing. The job delivers output
-// so the test pins both writes: the row and the entry.
+// TestMeterTerminalWritesOnce pins the store-facing half of #214's
+// exactly-once guarantee: the metering funnel posts its row and
+// spend entry once per job, and a further call to the funnel —
+// however it arrives — is a no-op, so the store's UNIQUE keys never
+// fire and the log stays clean for a double that changed nothing.
+// (That the render loop only ever calls the funnel once per job is
+// a code-trace property, not one this test exercises; this pins what
+// the store sees.) The job delivers output so the test pins both
+// writes: the row and the entry.
 func TestMeterTerminalWritesOnce(t *testing.T) {
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
