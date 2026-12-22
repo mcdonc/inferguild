@@ -329,7 +329,9 @@ its requests alone. The gateway serves the hint two ways. It raises
 a client request whose `max_tokens` sits below the hint — or omits
 it — to the hint before dispatch (§5), because an engine that stops
 at length after burning the whole budget on thinking delivers an
-empty answer at full price. The raised budget is the cap the floor
+empty answer at full price. A request that names the cap as
+`max_completion_tokens` counts as naming `max_tokens` (§5's fold).
+The raised budget is the cap the floor
 check's worst-case estimate prices before dispatch, so a short cap
 near a floor can turn from passing to refused. An omitted cap prices
 at the hint, which can sit below the guildhall's configured default.
@@ -392,12 +394,17 @@ already observes, and a hall with the flags unset sweeps nothing.
 
 `request` is the client's OpenAI chat-completions body (messages and
 sampling parameters; `model` is resolved by the gateway to a catalog
-id before dispatch). The daemon maps it onto the local engine. One
-edit happens before this frame is built: the gateway raises a
+id before dispatch). The daemon maps it onto the local engine. Two
+edits happen before this frame is built. The gateway raises a
 `max_tokens` below the model's reasoning budget to that budget, and
 treats an omitted `max_tokens` the same way (§4's
 `reasoning_min_tokens`). A thinking model's
-thinking cannot swallow the whole cap (#114).
+thinking cannot swallow the whole cap (#114). And
+`max_completion_tokens` — OpenAI's current name for `max_tokens` —
+is folded into `max_tokens` and never relayed beside it (#212): the
+engine answers a body carrying both words for the one field with a
+400. A value that is not a number relays verbatim; with both words
+present the declared `max_tokens` stands.
 
 If the daemon cannot take the job (race with its own capacity), it
 replies `job.reject` `{"job": "j_01H...", "reason": "overloaded"}`

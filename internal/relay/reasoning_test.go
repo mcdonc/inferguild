@@ -369,3 +369,99 @@ func TestModelsCarriesReasoningHint(t *testing.T) {
 		t.Fatalf("label %q, want %q — no hint, no thinks mark", plain.Label, want)
 	}
 }
+
+// TestReasoningBudgetAlias pins the #212 failure chain end to end: a
+// client that sends OpenAI's current word alone —
+// max_completion_tokens, no max_tokens — still gets the raise, and
+// the dispatched request carries one word for the one field. The
+// engine refuses a body carrying both ("max_completion_tokens:
+// disagrees with max_tokens, which is the same field"), so the relay
+// body is asserted, not just the parsed field: the job's request
+// marshals with max_tokens and without the alias, the shape the
+// engine body builder produces from it.
+func TestReasoningBudgetAlias(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Billing = &relay.Billing{Catalog: reasonerCatalog(1024)}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertiseDigest(protocol.NodeStateActive, "m-think", 1, "sha256:think")
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(
+		n,
+		[]string{"alias answer"},
+		protocol.UsageReport{PromptTokens: 4, OutputTokens: 1},
+		"stop",
+	)
+
+	// Below the hint through the alias: raised, and one word on the
+	// wire.
+	resp := postChat(
+		t, srv,
+		chatBody("m-think", "hi", true, `"max_completion_tokens":200`),
+	)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	j := awaitJob(t, jobs)
+	if got := j.Request.MaxTokens; got == nil || *got != 1024 {
+		t.Fatalf("dispatched max_tokens %v, want the raised 1024", got)
+	}
+	relayBodyOf(t, j, "max_tokens", float64(1024))
+	relayBodyLacks(t, j, "max_completion_tokens")
+
+	// At the hint through the alias: the client's own ceiling, not a
+	// raise — and still one word.
+	resp = postChat(
+		t, srv,
+		chatBody("m-think", "precise", true, `"max_completion_tokens":1024`),
+	)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	j = awaitJob(t, jobs)
+	if got := j.Request.MaxTokens; got == nil || *got != 1024 {
+		t.Fatalf("dispatched max_tokens %v, want the client's 1024", got)
+	}
+	relayBodyLacks(t, j, "max_completion_tokens")
+}
+
+// relayBodyOf marshals the job's request the way the daemon's engine
+// body builder does (json.Marshal of the ChatRequest) and reads one
+// top-level field from it — the engine-visible shape, not the parsed
+// struct.
+func relayBodyOf(
+	t *testing.T,
+	j *protocol.JobStart,
+	field string,
+	want any,
+) {
+	t.Helper()
+	b, err := json.Marshal(j.Request)
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(b, &body); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	if got := body[field]; got != want {
+		t.Fatalf("relayed %s = %v, want %v: %s", field, got, want, b)
+	}
+}
+
+// relayBodyLacks asserts a field is absent from the job's marshaled
+// request — the alias must never ride beside the declared word.
+func relayBodyLacks(t *testing.T, j *protocol.JobStart, field string) {
+	t.Helper()
+	b, err := json.Marshal(j.Request)
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(b, &body); err != nil {
+		t.Fatalf("request body is not JSON: %v", err)
+	}
+	if _, ok := body[field]; ok {
+		t.Fatalf("%s re-emitted beside the declared word: %s", field, b)
+	}
+}
