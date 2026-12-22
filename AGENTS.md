@@ -96,6 +96,18 @@ signal: re-read it as a reader and split it.
   all commits go on the worktree's own branch within the worktree.
 - Worktrees should have a directory name no longer than 16 characters.
 
+## Filesystem searches
+
+- Never search `/` or `/nix/store` for a file by name (e.g. `find / -name ...`).
+  These trees are enormous and such searches are slow and wasteful. Use
+  `nix-locate` for Nix store contents, or search only the standard
+  application-specific directories (e.g. `~/.config`,
+  `/run/current-system/sw/share`, `/usr/share`).
+- Never launch a content search (e.g. a recursive `grep`/`rg` over file
+  contents) from the root of the filesystem or in `/nix/store`. The trees are
+  enormous and the search is slow and wasteful. Scope content searches to a
+  specific project directory.
+
 ## Pull request titles
 
 - Every PR created to address a GitHub issue must include that issue's
