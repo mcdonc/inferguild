@@ -28,8 +28,9 @@
  *   - id verbatim — the routing contract, boring on purpose;
  *   - label verbatim — the live state the hall leaks ("N nodes
  *     hot · queue N", "· thinks" for a reasoning model);
- *   - rank verbatim — the catalog curation order, so -spot twins
- *     sort below their interactive siblings;
+ *   - rank — the catalog curation order, clamped for pi's
+ *     shared search scale, so -spot twins sort below their
+ *     interactive siblings;
  *   - cost at groat face value: the manifest's integer groats per
  *     1k tokens, rescaled to pi's per-million-token unit, so the
  *     footer's running tab is the ledger's own number;
@@ -60,10 +61,13 @@ const PROVIDER_ID = "inferguild";
 const PROVIDER_NAME = "InferGuild";
 
 /** Fallback context window for a hall that publishes no
- * x-guild-context: the deploy catalog's most common entry, and
- * short — pi compacts early rather than overflow a model that
- * turns out to hold less. */
-const FALLBACK_CONTEXT_WINDOW = 16384;
+ * x-guild-context — one that predates the field, or an entry
+ * that names none. The catalog's windows vary entry to entry and
+ * the fallback is a single guess for all of them, so it errs to
+ * the smallest window the deploy catalog has served: pi compacts
+ * early on a window too small, and overflows the engine on one
+ * too large. */
+const FALLBACK_CONTEXT_WINDOW = 8192;
 
 /** The catalog publishes no max-output number, so the extension
  * declares one. The gateway raises a request below a reasoning
@@ -71,10 +75,23 @@ const FALLBACK_CONTEXT_WINDOW = 16384;
  * only bounds what pi offers, never what the model spends. */
 const DECLARED_MAX_TOKENS = 8192;
 
+/** pi's fuzzy search penalizes rank * 5 on one scale shared
+ * across all providers, and built-in providers leave rank
+ * unset. The catalog's curation index can run deeper than that
+ * scale wants, so the search-visible rank is clamped; the
+ * picker list is not rank-sorted — wire order survives there —
+ * so the clamp costs nothing in the list itself. */
+const RANK_SEARCH_CAP = 9;
+
 /** How long an error body may run before it is capped — above
  * the hall's longest error detail, short enough that a flood
  * cannot drown the terminal. */
 const REASON_CAP = 320;
+
+/** How many bytes of an error body are read at all. The cap
+ * bounds what a hostile hall can stream into the pi process;
+ * the rest of the body is cancelled, never drained. */
+const BODY_CAP = 1024;
 
 /** One entry of the hall's GET /v1/models answer: the OpenAI
  * fields plus the guild's additive x-guild-* extras. */
@@ -109,13 +126,50 @@ interface StoredModel extends GuildModelConfig {
   baseUrl: string;
 }
 
+/** Strip C0/C1 control characters — ANSI terminal escapes among
+ * them — so a hall cannot paint pi's console. */
+function stripControl(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+}
+
+/** Read at most `cap` bytes of a response body, cancelling the
+ * rest. A body that races the abort reads as empty. */
+async function readCapped(response: Response, cap: number): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < cap) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+    }
+  } catch {
+    // A body that races the abort is a body we do not need.
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  const buf = new Uint8Array(Math.min(total, cap));
+  let off = 0;
+  for (const chunk of chunks) {
+    const take = Math.min(chunk.length, cap - off);
+    buf.set(chunk.subarray(0, take), off);
+    off += take;
+    if (off >= cap) break;
+  }
+  return new TextDecoder().decode(buf);
+}
+
 /** The reason a non-2xx answer carries, from the shapes the hall
- * and a FastAPI-shaped peer send; capped, so a hostile body
- * cannot flood the terminal. */
+ * and a FastAPI-shaped peer send. The body is read under a byte
+ * ceiling, and the reason is control-free, single-lined, and
+ * capped before it reaches a terminal. */
 async function failureReason(response: Response): Promise<string> {
   let body: string;
   try {
-    body = await response.text();
+    body = await readCapped(response, BODY_CAP);
   } catch {
     return ""; // the read raced the abort; the status is the answer
   }
@@ -124,13 +178,13 @@ async function failureReason(response: Response): Promise<string> {
     const parsed = JSON.parse(body) as {
       detail?: unknown;
       error?: { message?: unknown };
- };
+    };
     const detail = parsed.detail ?? parsed.error?.message;
     reason = typeof detail === "string" ? detail : "";
   } catch {
-    reason = body;
+    reason = body; // truncated or malformed JSON: the raw prefix
   }
-  return reason.replace(/\s+/g, " ").trim().slice(0, REASON_CAP);
+  return stripControl(reason).replace(/\s+/g, " ").trim().slice(0, REASON_CAP);
 }
 
 /** The hall's served set, or null when the fetch failed: one
@@ -151,7 +205,7 @@ async function fetchServedSet(
       const why = await failureReason(response);
       console.error(
         `inferguild: GET ${baseUrl}/models failed: ` +
-          `${response.status} ${response.statusText}` +
+          `${response.status} ${stripControl(response.statusText)}` +
           (why ? ` — ${why}` : ""),
       );
       return null;
@@ -172,6 +226,10 @@ async function fetchServedSet(
 function toModelConfig(entry: GuildModelWire): GuildModelConfig {
   const inPer1k = entry["x-guild-price-in-per-1k"] ?? 0;
   const outPer1k = entry["x-guild-price-out-per-1k"] ?? 0;
+  // Zero names none (the wire contract), the same as absent:
+  // both take the fallback.
+  const declared = entry["x-guild-context"] ?? 0;
+  const contextWindow = declared > 0 ? declared : FALLBACK_CONTEXT_WINDOW;
   return {
     id: entry.id,
     name: entry.id,
@@ -183,9 +241,12 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
       cacheWrite: 0,
     },
     reasoning: (entry["x-guild-reasoning-min-tokens"] ?? 0) > 0,
-    contextWindow: entry["x-guild-context"] ?? FALLBACK_CONTEXT_WINDOW,
-    maxTokens: DECLARED_MAX_TOKENS,
-    rank: entry.rank,
+    contextWindow,
+    // A window smaller than the declared ceiling caps the
+    // ceiling, so max_tokens never asks the engine for more
+    // than the model holds.
+    maxTokens: Math.min(DECLARED_MAX_TOKENS, contextWindow),
+    rank: entry.rank === undefined ? undefined : Math.min(entry.rank, RANK_SEARCH_CAP),
     label: entry.label,
   };
 }
@@ -204,10 +265,12 @@ function toStoredModels(
   }));
 }
 
-/** The hall's base URL as an OpenAI-shaped endpoint: trailing
- * slashes gone, /v1 present exactly once. */
+/** The hall's base URL as an OpenAI-shaped endpoint: a ws://
+ * value (the daemon's node-dial form) rewritten to http(s),
+ * trailing slashes gone, /v1 present exactly once. */
 function openaiBaseUrl(hall: string): string {
-  const trimmed = hall.replace(/\/+$/, "");
+  const schemeFixed = hall.replace(/^ws:/i, "http:").replace(/^wss:/i, "https:");
+  const trimmed = schemeFixed.replace(/\/+$/, "");
   return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
 }
 
@@ -261,11 +324,21 @@ export default function (pi: ExtensionAPI) {
         // next offline start.
         return restore();
       }
-      const configs = served.map(toModelConfig);
+      // A malformed entry is dropped, not fatal: one bad row
+      // must not sink the whole served set.
+      const usable = served.filter(
+        (e) =>
+          e !== null && typeof e === "object" && typeof e.id === "string" && e.id !== "",
+      );
+      const configs = usable.map(toModelConfig);
       if (configs.length > 0) {
-        // Persist for the next offline start. An empty served set
-        // is a transient state — no hot nodes — and does not
-        // overwrite the snapshot.
+        // Persist for the next offline start. An empty served
+        // set is a transient state — no hot nodes — and does
+        // not overwrite the snapshot. The publish writes the
+        // snapshot only; the model list travels on the return
+        // path, where pi generation-checks it itself — so a
+        // refused write (the store moved under the refresh)
+        // costs the snapshot, not the fetch.
         await context.publish({
           persist: {
             models: toStoredModels(configs, baseUrl),

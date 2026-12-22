@@ -71,9 +71,10 @@ friends.
 Using pi? Install the guild's provider extension from this repo
 (`pi/extensions/inferguild.ts`, see `pi/README.md`). It discovers
 the served model list live from the guildhall, so the picker never
-rots and the footer prices your tab in groats. Set `GUILD_HALL` and
-`GUILD_TOKEN` (the serving token) and restart pi. No `models.json`
-editing, ever.
+rots and the footer prices your tab at the manifest's own rates.
+Pi prints its cost figures behind a `$` sign; read the number as
+groats. Set `GUILD_HALL` and `GUILD_TOKEN` (the serving token) and
+restart pi. No `models.json` editing, ever.
 
 The token is the app's key, not yours. It can spend your tab, and
 that is all. It cannot sign in as you, approve a machine, change

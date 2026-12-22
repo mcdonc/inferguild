@@ -6,8 +6,9 @@ guild's models live, from the guildhall's `GET /v1/models`.
 With this extension installed, pi shows the served Book of Rates
 in `/model`: every model at least one member node is serving right
 now, with live labels ("11 nodes hot · queue 0"), spot twins ranked
-below their interactive siblings, and the footer's running tab priced
-in groats at the manifest's own rates. No `models.json` editing, no
+below their interactive siblings, and the footer's running tab at the
+manifest's own rates. Pi prints its cost figures behind a `$` sign;
+read the number as groats. No `models.json` editing, no
 stale catalog: a node dropping a model removes it from the picker on
 the next refresh, and a lane adding one shows it.
 
@@ -62,5 +63,6 @@ The provider disappears from `models.json` entirely: if an
 
 ## What the picker will not show
 
-Balance, floor, and earnings live in `guild status`. Who served you
-is in the receipts log. The extension is the picker, nothing more.
+Balance, floor, and earnings live in `guild status`. The receipts
+log — who served each request — arrives with phase-2 and is not
+built yet. The extension is the picker, nothing more.
