@@ -416,12 +416,15 @@ tokens: /var/lib/guildhall/tokens.json
 auth: false
 rate: 1
 max-tokens: 2048
+backup-interval: 24h
 ```
 
-A value is a string, an integer, a float, or a bool. Quote a value
-that could be misread, such as a number you mean as a string. The
-hall refuses a value it cannot parse. The error reports the
-offending key, not just a line number.
+A value is a string, an integer, a float, a duration, or a bool.
+Write a duration the way the command line takes it, like `24h` or
+`30m`. A bool is `true` or `false`. `yes`, `no`, `on`, and `off` do
+not parse. Quote a value that could be misread, such as a number you
+mean as a string. The hall refuses a value it cannot parse. The
+error reports the offending key, not just a line number.
 
 One precedence rule. An explicitly set flag wins over the file. The
 file wins over the default. With `--config` unset, the hall boots on

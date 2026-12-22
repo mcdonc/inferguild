@@ -31,13 +31,14 @@ type testValues struct {
 	backupKeep     *int
 	maxTokS        *float64
 	backupInterval *time.Duration
+	founder        *string
 }
 
 // testFlagSet builds a flag set carrying one flag per value shape the
 // daemon uses — string, bool, whole number, float, duration — so the
 // overlay's behavior is exercised across the types its settings
 // actually take. The overlay is flag-agnostic: it walks the document's
-// keys and hands each to its flag's parser, so these six stand in for
+// keys and hands each to its flag's parser, so these stand in for
 // the hall's thirty-six.
 func testFlagSet(t *testing.T) (*flag.FlagSet, *testValues) {
 	t.Helper()
@@ -49,6 +50,7 @@ func testFlagSet(t *testing.T) (*flag.FlagSet, *testValues) {
 	v.backupKeep = fs.Int("backup-keep", 14, "")
 	v.maxTokS = fs.Float64("max-tok-s", 1e6, "")
 	v.backupInterval = fs.Duration("backup-interval", 24*time.Hour, "")
+	v.founder = fs.String("founder", "", "")
 	return fs, v
 }
 
@@ -200,5 +202,97 @@ func TestResolveConfigEmptyDocumentIsTheFlagBoot(t *testing.T) {
 			"empty document changed the resolved values: addr=%q rate=%d",
 			*v.addr, *v.rate,
 		)
+	}
+}
+
+// TestResolveConfigNonMappingDocumentRefusesTheBoot pins the shape
+// of a document that is valid YAML but not a mapping: a top-level
+// list or a bare scalar. The overlay walks a mapping's keys, so
+// anything else is refused at the parse, not treated as empty.
+func TestResolveConfigNonMappingDocumentRefusesTheBoot(t *testing.T) {
+	for name, body := range map[string]string{
+		"top-level list":   "- just\n- a list\n",
+		"top-level scalar": "just a string\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			fs, _ := testFlagSet(t)
+			path := writeConfigFile(t, body)
+			err := resolveConfig(path, map[string]bool{}, fs)
+			if err == nil {
+				t.Fatalf("want a refusal for %q, got nil", body)
+			}
+			if !strings.Contains(err.Error(), "parsing config") {
+				t.Errorf("error %q should report a parse refusal", err)
+			}
+		})
+	}
+}
+
+// TestResolveConfigDuplicateKeysRefuseTheBoot pins that a document
+// repeating a key is refused at the parse, not silently resolved to
+// the last value. yaml.v3 rejects duplicate keys by default, and the
+// resolver lets that refusal stand.
+func TestResolveConfigDuplicateKeysRefuseTheBoot(t *testing.T) {
+	fs, _ := testFlagSet(t)
+	path := writeConfigFile(t, "rate: 1\nrate: 2\n")
+	err := resolveConfig(path, map[string]bool{}, fs)
+	if err == nil {
+		t.Fatal("want a refusal for duplicate keys, got nil")
+	}
+	if !strings.Contains(err.Error(), "parsing config") {
+		t.Errorf("error %q should report a parse refusal", err)
+	}
+}
+
+// TestResolveConfigQuotedScalarsRoundTrip pins the seam between the
+// module's rendering and the flag parsers: the module single-quotes
+// every scalar that could be misread, and the quoted form must reach
+// each parser as the exact value the command line would carry. The
+// quotes are YAML's; the parser sees the bare value inside.
+func TestResolveConfigQuotedScalarsRoundTrip(t *testing.T) {
+	fs, v := testFlagSet(t)
+	path := writeConfigFile(t, `
+addr: 'hall.example:8093'
+auth: 'false'
+rate: '5'
+backup-keep: '7'
+max-tok-s: '250.000000'
+backup-interval: '48h'
+`)
+	if err := resolveConfig(path, map[string]bool{}, fs); err != nil {
+		t.Fatalf("resolveConfig: %v", err)
+	}
+	if *v.addr != "hall.example:8093" {
+		t.Errorf("addr = %q, want the quoted string", *v.addr)
+	}
+	if *v.auth != false {
+		t.Errorf("auth = %v, want false from 'false'", *v.auth)
+	}
+	if *v.rate != 5 {
+		t.Errorf("rate = %d, want 5 from '5'", *v.rate)
+	}
+	if *v.backupKeep != 7 {
+		t.Errorf("backup-keep = %d, want 7 from '7'", *v.backupKeep)
+	}
+	if *v.maxTokS != 250 {
+		t.Errorf("max-tok-s = %v, want 250", *v.maxTokS)
+	}
+	if *v.backupInterval != 48*time.Hour {
+		t.Errorf("backup-interval = %v, want 48h", *v.backupInterval)
+	}
+}
+
+// TestResolveConfigEscapedQuoteRoundTrips pins the single-quote
+// escape: the module doubles a quote inside a single-quoted scalar,
+// and the parser must hand the flag the value with one quote, not
+// two. A founder named O'Brien survives the round trip intact.
+func TestResolveConfigEscapedQuoteRoundTrips(t *testing.T) {
+	fs, v := testFlagSet(t)
+	path := writeConfigFile(t, "founder: 'O''Brien'\n")
+	if err := resolveConfig(path, map[string]bool{}, fs); err != nil {
+		t.Fatalf("resolveConfig: %v", err)
+	}
+	if *v.founder != "O'Brien" {
+		t.Errorf("founder = %q, want O'Brien", *v.founder)
 	}
 }

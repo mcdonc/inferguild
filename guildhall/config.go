@@ -103,15 +103,15 @@ func applyConfigFile(
 			continue
 		}
 		node := nodes[key]
-		if node.Kind != yaml.ScalarNode {
-			return fmt.Errorf(
-				"key %q: expected a single value, not a list or a block",
-				key,
-			)
-		}
 		if fs.Lookup(key) == nil {
 			return fmt.Errorf(
 				"unknown key %q — 'guildhall --help' lists the settings",
+				key,
+			)
+		}
+		if node.Kind != yaml.ScalarNode {
+			return fmt.Errorf(
+				"key %q: expected a single value, not a list or a block",
 				key,
 			)
 		}

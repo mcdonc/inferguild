@@ -161,7 +161,8 @@ let
   # --config <path>, and every setting the options produce lives in
   # the YAML document at that path. The document is parsed here —
   # split on newlines — so the assertions below pin the rendered
-  # keys and values, not a flag line.
+  # keys and values, not a flag line. The path is ExecStart's last
+  # word. A store path carries no space, so the split is safe.
   configPathOf =
     e:
     lib.last (lib.filter (s: s != "") (lib.splitString " " e));
@@ -345,6 +346,10 @@ assert lib.hasInfix "StateDirectoryMode=2770" unitText; # operatorUsers set (#17
 assert !lib.hasInfix "ReadWritePaths" unitText;
 assert lib.length execLines == 1;
 assert lib.hasInfix "/bin/guildhall --config " (lib.head execLines);
+# Exactly three tokens: the binary, --config, and the path. The
+# infix check above would not notice a flag appended after the
+# path; the token count does not let one pass.
+assert lib.length (lib.splitString " " (lib.head execLines)) == 3;
 
 runCommand "guildhall-module-eval"
 {
