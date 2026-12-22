@@ -17,14 +17,16 @@ import (
 const productionPath = "../../deploy/catalog.json"
 
 // TestProductionCatalogLoads pins the curation invariants on the
-// committed file: it is a valid Document at version 5 or newer (a
-// straight revert to the pre-256K v4 must fail CI — reload refuses
-// same-version content changes and older-than-published versions,
-// but boot checks neither, so the pin lives here), with the five
-// blessed
-// entries, every tier at or below the top node's class (#61; the
-// top node is keithmoon's t4 R9700, deploy/README.md — no entry
-// above it), and one content-addressed file per model.
+// committed file: it is a valid Document at version 5 or newer,
+// with the five blessed entries, every tier at or below the top
+// node's class (#61; the top node is keithmoon's t4 R9700,
+// deploy/README.md — no entry above it), and one
+// content-addressed file per model. The version floor catches the
+// founder reverting deploy/catalog.json to the pre-256K v4 while
+// this test stays: boot checks neither version discipline that
+// reload enforces (catalog.go floors at 1; service.go refuses
+// same-version content changes and older-than-published versions
+// only on reload), so the pin lives here.
 func TestProductionCatalogLoads(t *testing.T) {
 	doc, err := catalog.Load(productionPath)
 	if err != nil {
@@ -105,9 +107,10 @@ func TestProductionCatalogLoads(t *testing.T) {
 
 // TestProductionCatalogPriceShape pins the pricing half of the
 // curation on the committed file: positive integer groats, the out
-// half at twice the in half, and a real context — the founder's
-// edits fail CI here, loudly (the load/loads-and-tiers halves live
-// in TestProductionCatalogLoads).
+// half at twice the in half — the founder's edits fail CI here,
+// loudly (the load/loads-and-tiers halves live in
+// TestProductionCatalogLoads, which pins each entry's context
+// exactly).
 func TestProductionCatalogPriceShape(t *testing.T) {
 	doc, err := catalog.Load(productionPath)
 	if err != nil {
@@ -121,9 +124,6 @@ func TestProductionCatalogPriceShape(t *testing.T) {
 				m.Price.InPer1k,
 				m.Price.OutPer1k,
 			)
-		}
-		if m.Context <= 0 {
-			t.Fatalf("model %q carries no context", m.ID)
 		}
 	}
 }
