@@ -67,9 +67,9 @@ gets no suffix), rank clamped for pi's search scale, cost from the
 manifest's groat prices, `reasoning` on for models with a reasoning
 budget hint, and the context window from `x-guild-context`. Every
 mapped model declares `compat` with `maxTokensField:
-"max_tokens"`. Pi's compat detection defaults a provider it does not
-know to the `max_completion_tokens` alias. The declaration makes pi
-send the field the engine reads.
+"max_tokens"`. Pi's compat detection defaults a base URL it does not
+recognize to the `max_completion_tokens` alias. The declaration makes
+pi send the field the engine reads.
 
 Every successful fetch persists the catalog through pi's models
 store. If the hall is unreachable, or pi starts with the network

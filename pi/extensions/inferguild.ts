@@ -62,7 +62,7 @@
  *     publish it;
  *   - compat maxTokensField max_tokens on every mapped model —
  *     the engine's own word for the field. Pi's compat detection
- *     defaults a provider it does not know to the
+ *     defaults a base URL it does not recognize to the
  *     max_completion_tokens alias; the declaration makes pi send
  *     the field the engine reads, with no alias translation and
  *     no dependence on hall-side normalization (#213).
@@ -327,8 +327,8 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
     // not a number the client can know.
     maxTokens: Math.min(DECLARED_MAX_TOKENS, contextWindow),
     // The engine's own word for the max-tokens field (#213):
-    // pi's compat detection defaults a provider it does not
-    // know to the max_completion_tokens alias, and the hall
+    // pi's compat detection defaults a base URL it does not
+    // recognize to the max_completion_tokens alias, and the hall
     // reads max_tokens. Declared per model, pi sends the field
     // the engine wants — no alias translation, no dependence on
     // hall-side normalization or on the hall's version.
