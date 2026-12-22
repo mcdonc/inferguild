@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"io"
 	"maps"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -470,5 +473,92 @@ func TestRestoreDrill(t *testing.T) {
 			got.Earnings,
 			wantEntries[2].Groats,
 		)
+	}
+}
+
+// TestSubcommandExitUnknownWord pins the refusal for a bare first
+// word that is not a subcommand (#189): the typo'd or nonexistent
+// command is refused by name, exit 2 — not silently parsed as a
+// daemon flag run, which ended in the confusing "--tokens is
+// required" boot gate.
+func TestSubcommandExitUnknownWord(t *testing.T) {
+	old := os.Args
+	os.Args = []string{"guildhall", "badsub"}
+	defer func() { os.Args = old }()
+	got := captureStderr(t, func() int {
+		code, ran := subcommandExit()
+		if !ran {
+			t.Error("subcommandExit() ran = false, want true (the refusal exits)")
+		}
+		return code
+	})
+	if got.code != 2 {
+		t.Errorf("exit code %d, want 2", got.code)
+	}
+	if !strings.Contains(got.err, "badsub") {
+		t.Errorf("refusal does not name the word: %q", got.err)
+	}
+	for _, want := range []string{"catalog", "key", "member"} {
+		if !strings.Contains(got.err, want) {
+			t.Errorf("refusal does not name the subcommand set (%q missing): %q",
+				want, got.err)
+		}
+	}
+}
+
+// TestSubcommandExitFlagPassthrough pins the daemon path: a first
+// word that is a flag (or no first word at all) is not a subcommand
+// run — main parses flags as the daemon (#189).
+func TestSubcommandExitFlagPassthrough(t *testing.T) {
+	for _, args := range [][]string{
+		{"guildhall"},
+		{"guildhall", "--addr", "127.0.0.1:0"},
+		{"guildhall", "-h"},
+	} {
+		old := os.Args
+		os.Args = args
+		_, ran := subcommandExit()
+		os.Args = old
+		if ran {
+			t.Errorf("subcommandExit(%v) ran = true, want false", args)
+		}
+	}
+}
+
+// TestUsageListsSubcommands pins the help contract (#189): the
+// daemon's usage summary lists every subcommand with a one-line
+// purpose, so the one-shot CLIs are discoverable without reading
+// main.go. daemonUsage is what usage.SetCommandLine renders as the
+// --help summary (the testing binary overrides flag.Usage, so the
+// constant is the honest surface). It also renders through the
+// usage package to prove the multi-line summary prints intact.
+func TestUsageListsSubcommands(t *testing.T) {
+	for _, want := range []string{
+		"catalog keygen",
+		"key issue",
+		"member elevate",
+		"member list",
+		"member disable",
+		"guild", // the founder's HTTP acts pointer (#191)
+	} {
+		if !strings.Contains(daemonUsage, want) {
+			t.Errorf("daemonUsage does not mention %q:\n%s", want, daemonUsage)
+		}
+	}
+	// The summary renders through usage.Fprint with the "usage: "
+	// prefix on the first line and the section intact.
+	var buf strings.Builder
+	usage.Fprint(&buf, flag.CommandLine, daemonUsage)
+	rendered := buf.String()
+	if !strings.HasPrefix(rendered, "usage: guildhall [--flags]\n") {
+		t.Errorf(
+			"rendered usage does not open with the invocation line:\n%s",
+			rendered,
+		)
+	}
+	for _, want := range []string{"catalog keygen", "member disable"} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("rendered usage lost %q:\n%s", want, rendered)
+		}
 	}
 }

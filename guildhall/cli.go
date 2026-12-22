@@ -15,6 +15,25 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
+// daemonUsage is the summary line the daemon's --help prints first
+// (#189). It carries the subcommand section: the one-shot CLIs are
+// discoverable from the help alone, each with a one-line purpose —
+// the alternative was a bare "usage: guildhall [--flags]" that never
+// mentioned them. Fprint prints the summary first, then one block
+// per flag; only the first line takes the "usage: " prefix, so the
+// section rides the summary's own newlines.
+const daemonUsage = "guildhall [--flags]\n" +
+	"\n" +
+	"subcommands — the one-shot operators; no subcommand, the daemon:\n" +
+	"  catalog keygen              mint the catalog's ed25519 signing key\n" +
+	"  key issue --member <name>   mint a member key — bootstrap and repair\n" +
+	"  member elevate <name>       record a late founding-cohort elevation\n" +
+	"  member list                 one line per member, with provenance\n" +
+	"  member disable <name>       sweep a member out of the credential stores\n" +
+	"\n" +
+	"the founder's HTTP acts — the catalog queue, token mint and revoke,\n" +
+	"invitations — live in the `guild` command (#191)"
+
 // openAuthStores opens the two client-credential stores when auth
 // is on (#53, #133) — an authed guildhall without either file is a
 // boot failure, not an open door. Two credential kinds, two files,

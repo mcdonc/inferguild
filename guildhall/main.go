@@ -100,7 +100,13 @@ var version = "dev"
 // subcommandExit dispatches the CLI subcommands — the one-shot
 // clients and local operators that run instead of becoming the
 // server. ran false means no subcommand matched and main parses
-// flags as the daemon. Each branch's story lives with its runner:
+// flags as the daemon. A bare first word that is not a subcommand
+// is a refused unknown (#189): the daemon takes flags only, so a
+// word that is neither flag nor subcommand is a typo or a
+// nonexistent command, and the refusal names the set — the
+// alternative was a silent fall-through to the daemon that ended
+// in the confusing "--tokens is required" boot gate. Each
+// branch's story lives with its runner:
 // catalog (keygen local, the signing key's mint), key (#53, the
 // bootstrap and repair mint), member (#117's elevation, kept
 // local by #191's decision — the act that defines the privilege
@@ -122,6 +128,13 @@ func subcommandExit() (code int, ran bool) {
 		return runKey(os.Args[2:]), true
 	case "member":
 		return runMember(os.Args[2:]), true
+	}
+	if !strings.HasPrefix(os.Args[1], "-") {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: unknown subcommand %q — the subcommands are "+
+				"catalog, key, member; 'guildhall --help' lists them\n",
+			os.Args[1])
+		return 2, true
 	}
 	return 0, false
 }
@@ -312,9 +325,9 @@ func main() {
 	// the tick. They ride the notify transport — no inbox, no
 	// doorbell.
 	absc := addAbsenceFlags()
-	usage.SetCommandLine("guildhall [--flags] · subcommands: catalog keygen, " +
-		"key issue, member elevate|list|disable — the founder's HTTP " +
-		"acts live in the `guild` command (#191)")
+	// The summary carries the subcommand section (#189): see
+	// daemonUsage in cli.go.
+	usage.SetCommandLine(daemonUsage)
 	flag.Parse()
 
 	if *showVersion {
