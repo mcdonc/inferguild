@@ -1,5 +1,5 @@
 {
- "version": 4,
+ "version": 5,
  "models": [
   {
    "id": "qwen3-4b-q4",
@@ -125,7 +125,7 @@
   {
    "id": "qwen4-35b-a3b-iq4r-v4-df2",
    "quant": "IQ4R-v4",
-   "context": 65536,
+   "context": 262144,
    "price": {
     "in_per_1k": 4,
     "out_per_1k": 8

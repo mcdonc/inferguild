@@ -17,14 +17,28 @@ import (
 const productionPath = "../../deploy/catalog.json"
 
 // TestProductionCatalogLoads pins the curation invariants on the
-// committed file: it is a valid Document with the five blessed
-// entries, every tier at or below the top node's class (#61; the
-// top node is keithmoon's t4 R9700, deploy/README.md — no entry
-// above it), and one content-addressed file per model.
+// committed file: it is a valid Document at version 5 or newer,
+// with the five blessed entries, every tier at or below the top
+// node's class (#61; the top node is keithmoon's t4 R9700,
+// deploy/README.md — no entry above it), and one
+// content-addressed file per model. The version floor catches the
+// founder reverting deploy/catalog.json to the pre-256K v4 while
+// this test stays: boot checks neither version discipline that
+// reload enforces (catalog.go floors at 1; service.go refuses
+// same-version content changes and older-than-published versions
+// only on reload), so the pin lives here.
 func TestProductionCatalogLoads(t *testing.T) {
 	doc, err := catalog.Load(productionPath)
 	if err != nil {
 		t.Fatalf("the production catalog does not load: %v", err)
+	}
+	if doc.Version < 5 {
+		t.Fatalf(
+			"the production catalog is version %d, want 5 or newer — "+
+				"v4 is the 64K-qwen4 catalog; a context change without a "+
+				"version bump is refused at reload (#198)",
+			doc.Version,
+		)
 	}
 	if len(doc.Models) != 5 {
 		t.Fatalf(
@@ -35,6 +49,18 @@ func TestProductionCatalogLoads(t *testing.T) {
 	want := []string{
 		"qwen3-4b-q4", "llama3.1-8b-q4", "qwen2.5-14b-q4", "glm-4.7-flash",
 		"qwen4-35b-a3b-iq4r-v4-df2",
+	}
+	// Context pins per model (#198). The beadle's claim must exactly
+	// match the signed entry at every rebuild, so a curation typo
+	// here republishes a contract no node can match and the model
+	// silently routes nowhere — the failure the founder's edits fail
+	// CI to catch.
+	wantContext := map[string]int{
+		"qwen3-4b-q4":               16384,
+		"llama3.1-8b-q4":            16384,
+		"qwen2.5-14b-q4":            8192,
+		"glm-4.7-flash":             131072,
+		"qwen4-35b-a3b-iq4r-v4-df2": 262144,
 	}
 	// The production book stays at or below the top node's class
 	// (#61: no entry above the top node's class). The top node is
@@ -67,14 +93,24 @@ func TestProductionCatalogLoads(t *testing.T) {
 				len(m.Files),
 			)
 		}
+		if m.Context != wantContext[m.ID] {
+			t.Fatalf(
+				"model %q carries context %d, want the pinned %d — the beadle's "+
+					"claim must exactly match this number at every rebuild",
+				m.ID,
+				m.Context,
+				wantContext[m.ID],
+			)
+		}
 	}
 }
 
 // TestProductionCatalogPriceShape pins the pricing half of the
 // curation on the committed file: positive integer groats, the out
-// half at twice the in half, and a real context — the founder's
-// edits fail CI here, loudly (the load/loads-and-tiers halves live
-// in TestProductionCatalogLoads).
+// half at twice the in half — the founder's edits fail CI here,
+// loudly (the load/loads-and-tiers halves live in
+// TestProductionCatalogLoads, which pins each entry's context
+// exactly).
 func TestProductionCatalogPriceShape(t *testing.T) {
 	doc, err := catalog.Load(productionPath)
 	if err != nil {
@@ -88,9 +124,6 @@ func TestProductionCatalogPriceShape(t *testing.T) {
 				m.Price.InPer1k,
 				m.Price.OutPer1k,
 			)
-		}
-		if m.Context <= 0 {
-			t.Fatalf("model %q carries no context", m.ID)
 		}
 	}
 }

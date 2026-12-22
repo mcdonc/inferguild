@@ -15,7 +15,7 @@ re-signs on change.
 | `llama3.1-8b-q4` | Llama 3.1 8B Instruct | Q4_K_M, 4.6 GiB | t2 | the workhorse, ~30–40 tok/s on a t2 GPU |
 | `qwen2.5-14b-q4` | Qwen2.5 14B Instruct | IQ4_XS, 7.6 GiB | t2 | the tier's edge, ~15–20 tok/s on a t2 GPU |
 | `glm-4.7-flash` | GLM-4.7-Flash (MoE) | UD-Q3_K_XL, 12.8 GiB | t2 | the first attached-node entry: 128K context, ~30 tok/s hybrid-offloaded on a 12GB card (the founder's own box) |
-| `qwen4-35b-a3b-iq4r-v4-df2` | Qwen4-35B-A3B (MoE, thinking) | Radiance IQ4R-v4 + DFlash2, 40.5 GiB file, 21.7 GiB VRAM | t4 | the first t4 entry and the first `rad` container: keithmoon's Radeon AI PRO R9700 32GB (Radiance, gfx1201); 64K context, ~200 tok/s measured with DFlash2 spec-decode. The 19 GiB PLE n-gram table is host-RAM mapped, so the file over-classes to t5 while the VRAM residency is honest t4 |
+| `qwen4-35b-a3b-iq4r-v4-df2` | Qwen4-35B-A3B (MoE, thinking) | Radiance IQ4R-v4 + DFlash2, 40.5 GiB file, 21.7 GiB VRAM | t4 | the first t4 entry and the first `rad` container: keithmoon's Radeon AI PRO R9700 32GB (Radiance, gfx1201); 256K context, ~200 tok/s measured with DFlash2 spec-decode. The 19 GiB PLE n-gram table is host-RAM mapped, so the file over-classes to t5 while the VRAM residency is honest t4. The 21.7 GiB residency figure was measured at the 64K window; the 256K window adds ~4 GiB of i8 KV (about 26 GiB total, still inside t4) |
 
 Five entries, and two of them think. `glm-4.7-flash` is an
 interleaved reasoner: it spends hundreds of tokens in
