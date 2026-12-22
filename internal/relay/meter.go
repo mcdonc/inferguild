@@ -317,8 +317,23 @@ func usageOf(prompt, output int64) Usage {
 // failure (the node never saw the job). A
 // nil store keeps the client answered and the row unwritten: the
 // ledger is optional, and this funnel is where its writers all
-// land — the row and the entry, or nothing.
+// land — the row and the entry, or nothing. The writes land once
+// per job (#214): the funnel's own flag refuses a second terminal
+// path before the store's keys are touched.
 func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
+	// #214's exactly-once guarantee: a job's ledger writes post
+	// once, whatever terminal paths fire for it. Two paths can
+	// reach this funnel for one job — a terminal event and a kill
+	// landing together, say — and without the flag the second
+	// write would fail the row's job key and the journal's per-job
+	// index with a UNIQUE constraint, loud in the log for a double
+	// that changed nothing. The flag makes the second write never
+	// happen; the store's keys stay the backstop for a job id the
+	// database already carries from elsewhere.
+	if j.metered.Swap(true) {
+		r.log.Debug("terminal metering already recorded", "job", j.id)
+		return
+	}
 	// #62's decode sample files before the ledger's early return:
 	// the admission gate's measurement is the gateway's own, kept
 	// whether or not a store is configured.
@@ -343,18 +358,27 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	}
 	if err := r.led.InsertMetered(m); err != nil {
 		// The row is the audit foundation — a missing row is loud,
-		// never silent. A double-post on a terminal path refuses
-		// here, at the row's job key, and the append below refuses
-		// again at the journal's per-job index: the billing writes
-		// are idempotent, never absorbed.
+		// never silent. The once-flag above keeps this funnel's own
+		// writes single, so a constraint failure here names a job id
+		// the store already carries from elsewhere — another
+		// process's row, a restored database — and stays loud.
 		r.log.Error("metering row not written", "job", j.id, "node", j.nodeID,
 			"prompt", j.meter.prompt, "output", m.Output, "err", err)
 	}
-	// The spend entry (#34) rides the same funnel, its credit leg
-	// under #36's verdict: every terminal path — done, stream.error,
-	// client-gone — bills the row's
-	// count, priced through Billing. The entry is posted even when
-	// the row above failed to write: the counts are the meter's,
-	// not the row's.
-	r.postSpend(j, m.Prompt, m.Output, sharpened)
+	// #214's billing decision, made explicit: a job that never
+	// completed and delivered no output bills zero. rep is non-nil
+	// exactly when the job completed — every done path carries the
+	// node's report, every failure path passes nil. A completed job
+	// processed the prompt, even an empty answer, and bills it.
+	// A job that failed after delivering output bills what it
+	// delivered, prompt included — the engine prefilled to produce
+	// it. A job refused at validation, or dead before the first
+	// delta, delivered nothing: the engine never tokenized the
+	// prompt, so the row's prompt figure is the gateway's estimate
+	// of work that never ran, and a request that never ran costs
+	// nothing — per attempt, however the client retries it. The row
+	// above still records the job for audit.
+	if rep != nil || m.Output > 0 {
+		r.postSpend(j, m.Prompt, m.Output, sharpened)
+	}
 }

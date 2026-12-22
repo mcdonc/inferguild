@@ -37,6 +37,13 @@ SELECT entry, debit, credit, groats, kind, job, node, model, voided FROM journal
 INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, created, sharpened, token)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
+-- name: MaxJobNum :one
+SELECT CAST(COALESCE(MAX(num), 0) AS INTEGER) FROM (
+    SELECT CAST(SUBSTR(job, INSTR(job, '_') + 1) AS INTEGER) AS num FROM metered_jobs
+    UNION ALL
+    SELECT CAST(SUBSTR(job, INSTR(job, '_') + 1) AS INTEGER) AS num FROM journal
+);
+
 -- name: GetMetered :one
 SELECT job, member, node, model, prompt, output, node_prompt, node_output, sharpened, token
 FROM metered_jobs WHERE job = ?;
