@@ -42,7 +42,11 @@
  *
  *   - id verbatim — the routing contract, boring on purpose;
  *   - label verbatim — the live state the hall leaks ("N nodes
- *     hot · queue N", "· thinks" for a reasoning model);
+ *     hot · queue N", "· thinks" for a reasoning model) — with
+ *     the declared context window appended ("· 256K"): the
+ *     picker renders the label and no other field of the
+ *     definition, so a window that never rides the label is a
+ *     window the member cannot see at choice time (#209);
  *   - rank — the catalog curation order, clamped for pi's
  *     shared search scale, so -spot twins sort below their
  *     interactive siblings;
@@ -242,6 +246,34 @@ async function fetchServedSet(
   }
 }
 
+/** The declared context window as the label's suffix: a window
+ * that divides by 1024 reads as K (262144 → 256K, 16384 → 16K);
+ * anything else stays raw. Display only — the definition's
+ * contextWindow carries the number pi computes on. */
+function formatContextWindow(window: number): string {
+  return window % 1024 === 0 ? `${window / 1024}K` : String(window);
+}
+
+/** The hall's label with the declared context window appended
+ * ("· 256K", #209). The picker renders the label and no other
+ * field of the definition, so the window has to ride the label
+ * to be visible at all. The suffix follows the label's live
+ * state, never the other way round: the hall's label contract is
+ * live state, and the window rides at its end. Only a declared
+ * window gets a suffix — a hall that publishes no x-guild-context
+ * leaves the fallback in contextWindow, and the fallback is one
+ * guess for every entry at once; a guess does not go on the
+ * label. A hall that sends no label at all gets the suffix alone. */
+function labelWithWindow(
+  label: string | undefined,
+  declared: number,
+): string | undefined {
+  const base = label === undefined ? undefined : stripControl(label);
+  if (declared <= 0) return base;
+  const suffix = formatContextWindow(declared);
+  return base === undefined ? suffix : `${base} · ${suffix}`;
+}
+
 /** One wire entry to one pi model definition. The groat halves
  * are per 1k tokens; pi prices per million, so each half scales
  * by a thousand. The currency stays groats — face value, no
@@ -270,7 +302,7 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
     // not a number the client can know.
     maxTokens: Math.min(DECLARED_MAX_TOKENS, contextWindow),
     rank: entry.rank === undefined ? undefined : Math.min(entry.rank, RANK_SEARCH_CAP),
-    label: entry.label === undefined ? undefined : stripControl(entry.label),
+    label: labelWithWindow(entry.label, declared),
   };
 }
 
