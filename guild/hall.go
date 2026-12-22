@@ -42,14 +42,19 @@ var defaultHall = halladdr.Base()
 const hallTimeout = 15 * time.Second
 
 // memberFlagSet is a member verb's flag set: the shared --hall flag,
-// errors and usage on stderr, the verb name on every refusal.
-// memberId names the verb for the usage line ("guild link approve").
+// the --config flag of the member config file (#226), errors and
+// usage on stderr, the verb name on every refusal. memberId names
+// the verb for the usage line ("guild link approve").
 func memberFlagSet(memberId string) (*flag.FlagSet, *string) {
 	fs := flag.NewFlagSet("guild "+memberId, flag.ContinueOnError)
 	usage.Set(fs, "guild "+memberId+" --hall <url>")
 	fs.SetOutput(os.Stderr)
 	hall := fs.String("hall", os.Getenv("GUILD_HALL"),
 		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+")")
+	fs.String("config", "",
+		"path to the member config file (#226): its hall, member, and "+
+			"tokenfile fill the flags the command line left alone; default "+
+			"$XDG_CONFIG_HOME/guild/config.yaml")
 	return fs, hall
 }
 
@@ -63,13 +68,16 @@ func hallOf(hall string) string {
 }
 
 // memberToken resolves the act's credential, in the order the docs
-// promise: $GUILD_TOKEN, then piped stdin, then the masked prompt on
-// the terminal. Stdin that is not a terminal is read as the piped
-// path — a pipe, or a redirected file, one line. The key returns
-// trimmed; empty is an error.
-func memberToken() (string, error) {
+// promise: $GUILD_TOKEN, then the config file's tokenfile (#226), then
+// piped stdin, then the masked prompt on the terminal. Stdin that is
+// not a terminal is read as the piped path — a pipe, or a redirected
+// file, one line. The token returns trimmed; empty is an error.
+func memberToken(tokenfile string) (string, error) {
 	if env := os.Getenv("GUILD_TOKEN"); env != "" {
 		return strings.TrimSpace(env), nil
+	}
+	if tokenfile != "" {
+		return readMemberTokenFile(tokenfile)
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		b, rerr := io.ReadAll(io.LimitReader(os.Stdin, 4<<10))
@@ -83,6 +91,23 @@ func memberToken() (string, error) {
 		// a script with no tty wants the refusal, not a hang.
 	}
 	return promptMemberToken()
+}
+
+// readMemberTokenFile reads the member token from the file tokenfile
+// names — the tokenfile step of #226. The file holds the key and
+// nothing else; an unreadable or empty file refuses, the same rule
+// the pi extension's tokenFile holds, and the token never appears in
+// the error.
+func readMemberTokenFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("reading the token file %s: %w", path, err)
+	}
+	key := strings.TrimSpace(string(data))
+	if key == "" {
+		return "", fmt.Errorf("the token file %s is empty", path)
+	}
+	return key, nil
 }
 
 // promptMemberToken reads the key from the terminal with echo off — the
@@ -101,8 +126,8 @@ func promptMemberToken() (string, error) {
 	tty, err := os.Open("/dev/tty")
 	if err != nil {
 		return "", fmt.Errorf(
-			"no key: set $GUILD_TOKEN, pipe it on stdin, or run the verb "+
-				"at a terminal: %w", err,
+			"no member token: set $GUILD_TOKEN, name a tokenfile in the config, pipe "+
+				"it on stdin, or run the verb at a terminal: %w", err,
 		)
 	}
 	defer tty.Close()
@@ -110,12 +135,16 @@ func promptMemberToken() (string, error) {
 }
 
 // memberTokenNoStdin resolves the act's member token without touching
-// stdin: $GUILD_TOKEN, else the masked prompt. The verbs whose stdin
-// carries another secret (the API key a revoke kills) use
-// this, so the two channels never swap cargoes.
-func memberTokenNoStdin() (string, error) {
+// stdin: $GUILD_TOKEN, else the config file's tokenfile (#226), else
+// the masked prompt. The verbs whose stdin carries another secret
+// (the API key a revoke kills) use this, so the two channels
+// never swap cargoes.
+func memberTokenNoStdin(tokenfile string) (string, error) {
 	if env := os.Getenv("GUILD_TOKEN"); env != "" {
 		return strings.TrimSpace(env), nil
+	}
+	if tokenfile != "" {
+		return readMemberTokenFile(tokenfile)
 	}
 	return promptMemberToken()
 }
@@ -169,7 +198,7 @@ func readSecret(f *os.File, prompt string) (string, error) {
 // the Authorization header and nowhere else; errors quote status
 // and body, never the credential.
 func memberCall(
-	method, base, path, tok string, body any,
+	method, base, path, key string, body any,
 ) (int, []byte, error) {
 	var rd io.Reader
 	if body != nil {
@@ -186,7 +215,7 @@ func memberCall(
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Authorization", "Bearer "+key)
 	client := &http.Client{Timeout: hallTimeout}
 	resp, err := client.Do(req)
 	if err != nil {

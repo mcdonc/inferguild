@@ -62,16 +62,21 @@ func runLinkList(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	// No verb here takes a positional — above all not a secret:
 	// argv is visible to every process on the machine, so a pasted
 	// key is refused, not swallowed (#157's rule).
 	if fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
 			"guild: link list takes no arguments — secrets stay off the "+
-				"command line (the member token is $GUILD_TOKEN, stdin, or the prompt)")
+				"command line (the member token is $GUILD_TOKEN, the config's "+
+				"tokenfile, stdin, or the prompt)")
 		return 2
 	}
-	tok, err := memberToken()
+	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: link: %v\n", err)
 		return 2
@@ -115,6 +120,10 @@ func runLinkDecide(args []string, act string) int {
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if code == "" && fs.NArg() == 1 {
 		code = fs.Arg(0)
 	}
@@ -122,7 +131,7 @@ func runLinkDecide(args []string, act string) int {
 		usageLink()
 		return 2
 	}
-	tok, err := memberToken()
+	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: link %s: %v\n", act, err)
 		return 2
@@ -161,6 +170,10 @@ func runAddress(args []string) int {
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if addr == "" && fs.NArg() == 1 {
 		addr = fs.Arg(0)
 	}
@@ -168,7 +181,7 @@ func runAddress(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: guild address set <address> [--hall URL]")
 		return 2
 	}
-	tok, err := memberToken()
+	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: address: %v\n", err)
 		return 2
@@ -211,6 +224,10 @@ func runIssue(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if *label == "" || fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
 			"guild: issue takes --label (and --member for the "+
@@ -219,7 +236,7 @@ func runIssue(args []string) int {
 		usageIssue()
 		return 2
 	}
-	tok, err := memberToken()
+	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: issue: %v\n", err)
 		return 2
@@ -293,8 +310,12 @@ func runRevoke(args []string) int {
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	if member != "" && label != "" {
-		return runRevokeLabeled(member, label, hall, fs.NArg())
+		return runRevokeLabeled(member, label, hall, cfg.tokenfile, fs.NArg())
 	}
 	if member != "" || fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
@@ -304,20 +325,20 @@ func runRevoke(args []string) int {
 		usageIssue()
 		return 2
 	}
-	return runRevokeOwn(hall)
+	return runRevokeOwn(hall, cfg.tokenfile)
 }
 
 // runRevokeLabeled is the founder's half: names alone, the
 // member from the pair and the label beside it (#186's rule — the
 // founder never holds the plaintext to revoke by).
 func runRevokeLabeled(
-	member, label string, hall *string, extra int,
+	member, label string, hall *string, tokenfile string, extra int,
 ) int {
 	if extra > 0 {
 		usageIssue()
 		return 2
 	}
-	tok, err := memberToken()
+	tok, err := memberToken(tokenfile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: revoke: %v\n", err)
 		return 2
@@ -350,8 +371,8 @@ func runRevokeLabeled(
 // runRevokeOwn is the member's own half: the token's plaintext
 // on stdin (the agent recipe pipes it from where the app stores it)
 // or at the prompt, and the member token from GUILD_TOKEN or the prompt.
-func runRevokeOwn(hall *string) int {
-	tok, err := memberTokenNoStdin()
+func runRevokeOwn(hall *string, tokenfile string) int {
+	tok, err := memberTokenNoStdin(tokenfile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: revoke: %v\n", err)
 		return 2
@@ -385,6 +406,10 @@ func runTab(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
 	// The tab takes no positional — above all not the member token:
 	// argv is visible to every process on the machine, so no verb
 	// here accepts a secret there (#157's rule). The refusal names
@@ -392,10 +417,11 @@ func runTab(args []string) int {
 	if fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
 			"guild: tab takes no arguments — the member token never "+
-				"rides argv; set GUILD_TOKEN, pipe it, or type it")
+				"rides argv; set GUILD_TOKEN, name a tokenfile in the "+
+				"config, pipe it, or type it")
 		return 2
 	}
-	tok, err := memberToken()
+	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: tab: %v\n", err)
 		return 2

@@ -53,6 +53,17 @@ the same mint: the attestation prints, a prompt offers your name,
 and the key prints once. Both doors run one credential space — the
 guild cannot tell which one you walked in through.
 
+The member verbs take their settings as flags on every call, or from
+one config file. The file lives at `~/.config/guild/config.yaml`, or
+at `$XDG_CONFIG_HOME/guild/config.yaml` when that variable is set.
+It holds three lowercase keys. `hall` is the hall's URL. `member` is
+the founder's default member name. `keyfile` is the path to a file
+holding your member key, so the key itself stays out of the config.
+An explicitly set flag still wins over the file, and the file wins
+over `$GUILD_HALL`. With no file, nothing changes: the flags and the
+environment keep working as before. `--config <path>` names another
+file.
+
 ## 3. If you just want to use AI
 
 Your apps get their own credential: a **API key**. You mint

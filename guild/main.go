@@ -141,23 +141,17 @@ func dispatch(verb string, args []string) {
 }
 
 func main() {
-	// The verb dispatch (issue #157): one binary, three scopes. The
-	// serving scope — `guild serve` (the daemon the systemd unit
-	// runs), `guild setup probe/locate/check/write/schema` (the
-	// guided intake's local verbs), `guild catalog` (the accepted
-	// Book of Rates, offline — #180), and the control clients
-	// `guild pause`, `guild resume`, and `guild status` — is today's
-	// daemon surface under one roof. The member scope — `guild
-	// join`, `guild link`, `guild address`, `guild issue`, `guild
-	// revoke`, `guild tab`, and `guild invite` (#117's verbs, moved from the
-	// guildhall binary by #191) — is the hall's Bearer API driven
-	// from the member's own machine, the member token typed or piped
-	// per act, never argv, never stored. The founder scope (#191) —
-	// `guild catalog proposals|approve|deny` and the founder's
-	// halves of the token verbs — rides the same Bearer API under
-	// the founder gate: the --founder name or the founding-cohort
-	// mark, checked hall-side. `guild` with no verb prints the
-	// usage and exits 2; nothing runs by accident.
+	// The verb dispatch (issue #157): one binary, three scopes.
+	// Serving: `guild serve`, `guild setup`, `guild catalog` (#180),
+	// and the `guild pause`/`resume`/`status` control clients. Member:
+	// `guild join`, `link`, `address`, `issue`, `revoke`, `tab`, and
+	// `invite` (#117, moved from the guildhall binary by #191) — the
+	// hall's Bearer API from the member's own machine, the member
+	// token typed or piped per act, never argv, never stored. Founder
+	// (#191): `guild catalog proposals|approve|deny` and the founder's
+	// halves of the token verbs, under the founder gate (the --founder
+	// name or the founding-cohort mark, checked hall-side). No verb:
+	// usage, exit 2.
 	if len(os.Args) > 1 {
 		dispatch(os.Args[1], os.Args[2:])
 	}
@@ -198,8 +192,16 @@ serving verbs (the daemon under the same roof):
   guild pause | resume | status   the running daemon's control clients
 
 flags every member and founder verb takes: --hall URL (default
-$GUILD_HALL or %s); the member token comes from
-$GUILD_TOKEN, stdin when piped, or the terminal prompt.
+$GUILD_HALL or %s); the member token comes from $GUILD_TOKEN, the
+config file's tokenfile, stdin when piped, or the terminal prompt.
+
+the member config file (#226) carries the stable settings once:
+$XDG_CONFIG_HOME/guild/config.yaml (default ~/.config/guild/
+config.yaml) holds two lowercase keys — hall, and tokenfile,
+the path to the file holding the member token, never the token
+itself. An explicitly set flag still wins over the file, and with
+no file the verbs work exactly as they did. --config <path> names
+another file.
 `
 
 // runDaemon is the daemon proper (`guild serve`): flags in,
@@ -703,9 +705,19 @@ func runStatus(args []string) int {
 		"",
 		"manual mode: path to the phase-0 tokens file",
 	)
+	fs.String("config", "",
+		"path to the member config file (#226): its hall fills --guildhall "+
+			"when the command line left it alone; default "+
+			"$XDG_CONFIG_HOME/guild/config.yaml")
 	fs.SetOutput(os.Stderr)
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	// The config file's hall fills --guildhall when the command line
+	// left it alone (#226); the daemon-local flags stay per invocation.
+	_, code := overlayMemberConfig(fs, explicitFlags(fs), "guildhall")
+	if code != 0 {
+		return code
 	}
 
 	servingOK, ledgerOK := false, false
