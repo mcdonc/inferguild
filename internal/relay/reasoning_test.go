@@ -406,35 +406,61 @@ func TestReasoningBudgetAlias(t *testing.T) {
 	if got := j.Request.MaxTokens; got == nil || *got != 1024 {
 		t.Fatalf("dispatched max_tokens %v, want the raised 1024", got)
 	}
-	relayBodyOf(t, j, "max_tokens", float64(1024))
-	relayBodyLacks(t, j, "max_completion_tokens")
+	body := relayBody(t, j)
+	if body["max_tokens"] != float64(1024) {
+		t.Fatalf("relayed max_tokens = %v, want 1024: %v", body["max_tokens"], body)
+	}
+	if _, ok := body["max_completion_tokens"]; ok {
+		t.Fatalf("alias re-emitted beside the declared word: %v", body)
+	}
 
-	// At the hint through the alias: the client's own ceiling, not a
-	// raise — and still one word.
+	// Above the hint through the alias: the client's own ceiling, not
+	// a raise — 2048, not the hint, pins the difference — and still
+	// one word.
 	resp = postChat(
 		t, srv,
-		chatBody("m-think", "precise", true, `"max_completion_tokens":1024`),
+		chatBody("m-think", "roomy", true, `"max_completion_tokens":2048`),
+	)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	j = awaitJob(t, jobs)
+	if got := j.Request.MaxTokens; got == nil || *got != 2048 {
+		t.Fatalf("dispatched max_tokens %v, want the client's 2048", got)
+	}
+	if _, ok := relayBody(t, j)["max_completion_tokens"]; ok {
+		t.Fatalf("alias re-emitted beside the declared word")
+	}
+
+	// A malformed alias on a thinking model — the corner where the
+	// raise once met the verbatim alias on the wire (#212's frame-
+	// level form): the alias is dropped at parse, the raise sets the
+	// hint, and the engine body carries one word. A null alias never
+	// rides beside a raised max_tokens again.
+	resp = postChat(
+		t, srv,
+		chatBody("m-think", "garbage", true, `"max_completion_tokens":null`),
 	)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 	j = awaitJob(t, jobs)
 	if got := j.Request.MaxTokens; got == nil || *got != 1024 {
-		t.Fatalf("dispatched max_tokens %v, want the client's 1024", got)
+		t.Fatalf("dispatched max_tokens %v, want the raised 1024", got)
 	}
-	relayBodyLacks(t, j, "max_completion_tokens")
+	body = relayBody(t, j)
+	if body["max_tokens"] != float64(1024) {
+		t.Fatalf("relayed max_tokens = %v, want 1024: %v", body["max_tokens"], body)
+	}
+	if _, ok := body["max_completion_tokens"]; ok {
+		t.Fatalf("malformed alias re-emitted beside the raised word: %v", body)
+	}
 }
 
-// relayBodyOf marshals the job's request the way the daemon's engine
-// body builder does (json.Marshal of the ChatRequest) and reads one
-// top-level field from it — the engine-visible shape, not the parsed
-// struct.
-func relayBodyOf(
-	t *testing.T,
-	j *protocol.JobStart,
-	field string,
-	want any,
-) {
+// relayBody marshals the job's request the way the daemon's engine
+// body builder does (json.Marshal of the ChatRequest) and reads it
+// back as a map — the engine-visible shape, not the parsed struct.
+func relayBody(t *testing.T, j *protocol.JobStart) map[string]any {
 	t.Helper()
 	b, err := json.Marshal(j.Request)
 	if err != nil {
@@ -444,24 +470,5 @@ func relayBodyOf(
 	if err := json.Unmarshal(b, &body); err != nil {
 		t.Fatalf("request body is not JSON: %v", err)
 	}
-	if got := body[field]; got != want {
-		t.Fatalf("relayed %s = %v, want %v: %s", field, got, want, b)
-	}
-}
-
-// relayBodyLacks asserts a field is absent from the job's marshaled
-// request — the alias must never ride beside the declared word.
-func relayBodyLacks(t *testing.T, j *protocol.JobStart, field string) {
-	t.Helper()
-	b, err := json.Marshal(j.Request)
-	if err != nil {
-		t.Fatalf("marshal request: %v", err)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(b, &body); err != nil {
-		t.Fatalf("request body is not JSON: %v", err)
-	}
-	if _, ok := body[field]; ok {
-		t.Fatalf("%s re-emitted beside the declared word: %s", field, b)
-	}
+	return body
 }

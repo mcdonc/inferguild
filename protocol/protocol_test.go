@@ -872,9 +872,10 @@ func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
 		t.Fatalf("case-variant alias not decoded: %v", js.Request.MaxTokens)
 	}
 
-	// Malformed aliases relay verbatim and fabricate no ceiling: a
-	// string, a null, and a fractional float each stay as they
-	// arrived, and MaxTokens stays absent.
+	// Malformed aliases are dropped and fabricate no ceiling: a
+	// string, a null, and a fractional float each vanish, and
+	// MaxTokens stays absent — the file's own rule for invalid
+	// shapes of known fields.
 	for name, val := range map[string]string{
 		"string": `"8192"`,
 		"null":   `null`,
@@ -894,9 +895,42 @@ func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
 		if js.Request.MaxTokens != nil {
 			t.Fatalf("%s: ceiling fabricated: %v", name, *js.Request.MaxTokens)
 		}
-		if js.Request.unknown["max_completion_tokens"] == nil {
-			t.Fatalf("%s: malformed alias not relayed verbatim: %v",
+		if js.Request.unknown != nil {
+			t.Fatalf("%s: malformed alias not dropped: %v",
 				name, js.Request.unknown)
 		}
+		b, err := Marshal(js)
+		if err != nil {
+			t.Fatalf("Marshal %s: %v", name, err)
+		}
+		if strings.Contains(string(b), "max_completion_tokens") {
+			t.Fatalf("%s: malformed alias re-emitted: %s", name, b)
+		}
+		if strings.Contains(string(b), "max_tokens") {
+			t.Fatalf("%s: ceiling fabricated on relay: %s", name, b)
+		}
+	}
+
+	// Two case-variant aliases in one body: both are dropped, and
+	// the lowest key (Max_Completion_Tokens, the capital M) wins the
+	// value — the decode is deterministic
+	// whatever the map's iteration order.
+	m, err = Decode(
+		[]byte(
+			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",` +
+				`"job":"j_1","model":"q","tier":"open",` +
+				`"request":{"max_completion_tokens":200,` +
+				`"Max_Completion_Tokens":300}}`,
+		),
+	)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	js = m.(*JobStart)
+	if js.Request.MaxTokens == nil || *js.Request.MaxTokens != 300 {
+		t.Fatalf("lowest-key value not taken: %v", js.Request.MaxTokens)
+	}
+	if js.Request.unknown != nil {
+		t.Fatalf("variant aliases survived into unknown: %v", js.Request.unknown)
 	}
 }

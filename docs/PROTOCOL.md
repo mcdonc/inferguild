@@ -400,10 +400,11 @@ edits happen before this frame is built. The gateway raises a
 treats an omitted `max_tokens` the same way (§4's
 `reasoning_min_tokens`). A thinking model's
 thinking cannot swallow the whole cap (#114). And
-`max_completion_tokens` — OpenAI's current name for `max_tokens` —
-is folded into `max_tokens` and never relayed beside it (#212): the
+`max_completion_tokens`, OpenAI's current name for `max_tokens`, is
+folded into `max_tokens` and never relayed beside it (#212): the
 engine answers a body carrying both words for the one field with a
-400. A value that is not a number relays verbatim; with both words
+400. A plain number with the declared word absent becomes the
+ceiling. A value that is not a number is dropped. With both words
 present the declared `max_tokens` stands.
 
 If the daemon cannot take the job (race with its own capacity), it

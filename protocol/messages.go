@@ -397,9 +397,10 @@ type JobStart struct {
 // round-trip-identical); "request":null and messages:[null] relay
 // as {} and [{}]; role:"" relays as absent; content:null is preserved
 // verbatim; and max_completion_tokens — OpenAI's current name for
-// max_tokens — decodes into MaxTokens instead of relaying beside it
+// max_tokens — is folded into MaxTokens and never relayed beside it
 // (#212: the engine answers a body carrying both words for the one
-// field with a 400). A malformed alias relays verbatim; with both
+// field with a 400). A plain number with the declared word absent
+// becomes the ceiling; a malformed value is dropped; with both
 // words present the declared max_tokens stands.
 type ChatRequest struct {
 	Messages    []ChatMessage `json:"messages,omitempty"`
@@ -538,15 +539,17 @@ func matchesKnown(name string, known map[string]bool) bool {
 // and a relay that re-emits the alias beside a raised or client-set
 // max_tokens hands the engine two words for one field — the exact
 // 400 the engine answers with. The alias is matched
-// case-insensitively like a known key, and removed from unknown in
-// every well-formed case — it is never re-emitted. With the declared
-// word absent and the alias a plain number, the alias becomes
-// MaxTokens; with both words present the declared max_tokens stands.
-// A value that is not a number (a string, null, a float) relays
-// verbatim as it arrived — the client's garbage, the engine's 400,
-// and no fabricated ceiling. Several case-variant aliases in one
-// body resolve lowest-key-first, so the decode is deterministic
-// whatever the map's iteration order.
+// case-insensitively like a known key and removed from unknown in
+// every case: it is never re-emitted. A plain-number alias with the
+// declared word absent becomes MaxTokens; with both words present
+// the declared max_tokens stands. A malformed value (a string, a
+// null, a float, an overflowing number) is dropped and fabricates
+// no ceiling — the file's own rule for invalid shapes of known
+// fields (an empty messages list relays as absent, role:"" as
+// absent): a value the relay knows is malformed never reaches an
+// engine that would have to guess at it. Several case-variant
+// aliases in one body resolve lowest-key-first, so the decode is
+// deterministic whatever the map's iteration order.
 func absorbMaxTokensAlias(r *ChatRequest, unknown map[string]json.RawMessage) {
 	var names []string
 	for name := range unknown {
@@ -560,16 +563,15 @@ func absorbMaxTokensAlias(r *ChatRequest, unknown map[string]json.RawMessage) {
 	sort.Strings(names)
 	for _, name := range names {
 		raw := unknown[name]
+		delete(unknown, name)
 		if r.MaxTokens != nil {
-			delete(unknown, name) // the declared word stands
-			continue
+			continue // the declared word stands
 		}
 		var v int
 		if err := json.Unmarshal(raw, &v); err != nil ||
 			strings.TrimSpace(string(raw)) == "null" {
-			continue // not a number: relay verbatim, fabricate nothing
+			continue // malformed: dropped, fabricates nothing
 		}
-		delete(unknown, name)
 		r.MaxTokens = &v
 	}
 }
