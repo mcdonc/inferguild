@@ -21,18 +21,18 @@
  *   }
  *
  * `hall` is the guildhall's base URL, the same value the guild CLI
- * reads; /v1 is appended when absent. `tokenFile` names a file
- * whose trimmed contents are a serving token (guild token issue
- * --label ...). The token is the app's key, not the member's: it
- * spends the tab and nothing else. Reading it from a file keeps the
- * secret out of settings.json and out of the environment, where it
- * would be world-readable.
+ * reads; /v1 is appended when absent. `tokenFile` is the path to a
+ * file whose trimmed contents are a serving token (guild token
+ * issue --label ...). The token is the app's key, not the member's:
+ * it spends the tab and nothing else. Reading it from a file keeps
+ * the secret out of settings.json and out of the environment, where
+ * it would be world-readable.
  *
  * GUILD_HALL and GUILD_TOKEN still work, as a fallback for setups
  * that predate settings.json configuration. The settings block wins
- * over the matching variable, field by field. A tokenFile that
- * names an unreadable file is an error and surfaces, rather than
- * falling back to a different token.
+ * over the matching variable, field by field. A tokenFile that is
+ * unreadable or empty is an error. The provider does not register,
+ * and it does not fall back to a different token.
  *
  * Configured nowhere? The extension registers nothing and pi starts
  * as if it were not installed — a member without a guild sees no
@@ -343,13 +343,13 @@ function resolveConfig(): { hall: string; token: string } | null {
     const fromFile = readTokenFile(tokenFile);
     if (fromFile === null) {
       console.error(
-        `inferguild: tokenFile ${tokenFile} did not read; provider not registered`,
+        `inferguild: tokenFile ${stripControl(tokenFile)} did not read; provider not registered`,
       );
       return null;
     }
     if (fromFile === "") {
       console.error(
-        `inferguild: tokenFile ${tokenFile} is empty; provider not registered`,
+        `inferguild: tokenFile ${stripControl(tokenFile)} is empty; provider not registered`,
       );
       return null;
     }

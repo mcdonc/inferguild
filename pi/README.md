@@ -40,17 +40,18 @@ Then add an `inferguild` key to pi's global `settings.json`
 ```
 
 `hall` is the same value the guild CLI reads. `/v1` is appended when
-it is absent. `tokenFile` names a file whose contents are a serving
-token, minted with `guild token issue` — the app's key, not the
-member's. It spends your tab and nothing else. Reading the token from
-a file keeps the secret out of `settings.json` and out of the process
-environment, where it would be world-readable.
+it is absent. `tokenFile` is the path to a file. The file's contents
+are a serving token. Mint it with `guild token issue`. The token is
+the app's key, not the member's. It spends your tab and nothing else.
+Reading the token from a file keeps the secret out of `settings.json`
+and out of the process environment, where it would be world-readable.
 
 The `GUILD_HALL` and `GUILD_TOKEN` environment variables still work,
 as a fallback for setups that predate `settings.json` configuration.
 The `settings.json` block wins over the matching variable, field by
-field. A `tokenFile` that names an unreadable file is an error and
-surfaces, rather than falling back to a different token.
+field. A `tokenFile` that is unreadable or empty is an error. The
+provider does not register, and it does not fall back to a different
+token.
 
 Configured nowhere? The extension stays silent and pi starts as if
 it were not installed.
