@@ -295,17 +295,20 @@ func (s *Store) SetCatalog(
 	return nil
 }
 
-// Cataloged reports whether the currently accepted catalog carries
-// an entry for model — the proposal lane's gate (#119): a model the
-// Book of Rates names is never proposed again, whatever its pass
-// says about its bytes. The read is the acceptance snapshot, not
-// the verified set: a model whose verification is still running is
-// cataloged all the same, and cataloged is the whole question.
-func (s *Store) Cataloged(model string) bool {
+// Cataloged reports the accepted catalog's entry for model — the
+// proposal lane's gate (#119) and the collapse guard's comparison
+// (#206). A model the catalog carries is never proposed again,
+// whatever its pass says about its bytes. The entry's claimed quant
+// and context are what a lane is measured against: an id cataloged
+// at a different serving config is a collapsed variant, not a
+// duplicate. The read is the acceptance snapshot, not the verified
+// set: a model whose verification is still running is cataloged all
+// the same.
+func (s *Store) Cataloged(model string) (protocol.ModelEntry, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, ok := s.entries[model]
-	return ok
+	e, ok := s.entries[model]
+	return e, ok
 }
 
 // work is the worker: one verification pass at a time, in arrival

@@ -788,7 +788,14 @@ or at the next byte change.
             "sha256": "9f2c...", "bytes": 10485760000}]}
 ```
 
-- `model`: the proposed catalog id.
+- `model`: the proposed catalog id. This id is the sku: the catalog
+  keys entries by it, routing matches on it, and /v1/models lists
+  and addresses it. Encode in the id every serving setting that
+  changes the product. Quant and context window belong there. Two
+  members serving the same weights at different contexts then hold
+  distinct ids instead of collapsing onto one entry. The id
+  `qwen3-14b-q4` already carries its quant. Carry the context the
+  same way.
 - `container`: one of §4's formats — gguf, rad, or safetensors.
 - `quant`, `context`: the member's claimed serving facts. They ride
   verbatim into the drafted entry. Lies need no trust: the runtime
@@ -877,6 +884,16 @@ whatever the difference: different bytes, or a container the entry
 does not carry. The founder resolves by deny or by blessing under a
 fresh namespaced id. The same id with the same bytes needs no
 second blessing: the queue row resolves, the catalog stands.
+
+The digest rule cannot see a context change: the same bytes at a
+different window hash identical. A member serving those bytes under
+the blessed id is never proposed. The hall never sees the
+collision. The daemon catches it on the member's side instead. When
+a lane's id is already cataloged and its claimed quant or context
+differs from the blessed entry's, the journal reports the collision
+and both sets of facts. The member renames the lane to a fresh
+namespaced id that carries their context. The guard and the
+approval-time rule point at the same resolution.
 
 ### What the blessing is not
 

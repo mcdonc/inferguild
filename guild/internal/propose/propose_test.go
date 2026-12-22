@@ -4,9 +4,12 @@ package propose
 // what gets skipped, and what never sends twice.
 
 import (
+	"bytes"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mcdonc/inferguild/guild/internal/verify"
@@ -61,15 +64,18 @@ func sender(s *sent) Sender {
 func newProposer(
 	t *testing.T,
 	lanes []Lane,
-	cataloged map[string]bool,
+	cataloged map[string]protocol.ModelEntry,
 	s *sent,
 ) *Proposer {
 	t.Helper()
 	return New(Config{
-		Lanes:     lanes,
-		Engine:    "llama.cpp",
-		Cataloged: func(model string) bool { return cataloged[model] },
-		Send:      sender(s),
+		Lanes:  lanes,
+		Engine: "llama.cpp",
+		Cataloged: func(model string) (protocol.ModelEntry, bool) {
+			e, ok := cataloged[model]
+			return e, ok
+		},
+		Send: sender(s),
 	})
 }
 
@@ -81,7 +87,7 @@ func TestProposesMeasuredContainer(t *testing.T) {
 	writeFile(t, dir, "qwen3-14b-q4.gguf", "weights-bytes")
 	s := &sent{}
 	p := newProposer(t, []Lane{lane("qwen3-14b-q4", "gguf", dir)},
-		map[string]bool{}, s)
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	if len(s.frames) != 1 {
 		t.Fatalf("sent %d proposals, want 1", len(s.frames))
@@ -132,8 +138,13 @@ func TestSkips(t *testing.T) {
 	}
 	for name, tc := range cases {
 		s := &sent{}
-		p := newProposer(t, []Lane{tc.lane},
-			map[string]bool{"m": tc.cataloged}, s)
+		cat := map[string]protocol.ModelEntry{}
+		if tc.cataloged {
+			cat["m"] = protocol.ModelEntry{
+				ID: "m", Quant: "q4_k_m", Context: 32768,
+			}
+		}
+		p := newProposer(t, []Lane{tc.lane}, cat, s)
 		p.scan()
 		if len(s.frames) != 0 {
 			t.Errorf("%s: a proposal went out", name)
@@ -148,7 +159,7 @@ func TestGGUFAmbiguityRefuses(t *testing.T) {
 	empty := t.TempDir()
 	s := &sent{}
 	p := newProposer(t, []Lane{lane("m", "gguf", empty)},
-		map[string]bool{}, s)
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	if len(s.frames) != 0 {
 		t.Fatal("an empty directory proposed")
@@ -158,7 +169,8 @@ func TestGGUFAmbiguityRefuses(t *testing.T) {
 	writeFile(t, two, "a.gguf", "one")
 	writeFile(t, two, "b.gguf", "two")
 	s = &sent{}
-	p = newProposer(t, []Lane{lane("m", "gguf", two)}, map[string]bool{}, s)
+	p = newProposer(t, []Lane{lane("m", "gguf", two)},
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	if len(s.frames) != 0 {
 		t.Fatal("two containers proposed as one")
@@ -183,7 +195,7 @@ func TestSafetensorsSet(t *testing.T) {
 
 	s := &sent{}
 	p := newProposer(t, []Lane{lane("m", "safetensors", dir)},
-		map[string]bool{}, s)
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	if len(s.frames) != 1 {
 		t.Fatalf("sent %d proposals, want 1", len(s.frames))
@@ -206,7 +218,7 @@ func TestSafetensorsSet(t *testing.T) {
 		`{"weight_map": {"blk.0": "missing.safetensors"}}`)
 	s = &sent{}
 	p = newProposer(t, []Lane{lane("m", "safetensors", broken)},
-		map[string]bool{}, s)
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	if len(s.frames) != 0 {
 		t.Fatal("an incomplete set proposed")
@@ -217,7 +229,7 @@ func TestSafetensorsSet(t *testing.T) {
 	writeFile(t, bare, "model.safetensors", "whole-model")
 	s = &sent{}
 	p = newProposer(t, []Lane{lane("m", "safetensors", bare)},
-		map[string]bool{}, s)
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	if len(s.frames) != 1 || len(s.frames[0].Files) != 1 {
 		t.Fatalf("bare safetensors did not propose as one file: %+v",
@@ -238,7 +250,7 @@ func TestQuantFormatSets(t *testing.T) {
 	writeFile(t, exl2, "output.safetensors", "exl2-weights")
 	s := &sent{}
 	p := newProposer(t, []Lane{lane("m", "exl2", exl2)},
-		map[string]bool{}, s)
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	if len(s.frames) != 1 || len(s.frames[0].Files) != 2 ||
 		s.frames[0].Files[0].Name != "model.safetensors.index.json" {
@@ -257,7 +269,7 @@ func TestQuantFormatSets(t *testing.T) {
 	writeFile(t, exl3, "model-00002-of-00002.safetensors", "shard-two")
 	s = &sent{}
 	p = newProposer(t, []Lane{lane("m", "exl3", exl3)},
-		map[string]bool{}, s)
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	if len(s.frames) != 1 || len(s.frames[0].Files) != 4 ||
 		s.frames[0].Files[0].Name != "quantization_config.json" {
@@ -272,7 +284,7 @@ func TestQuantFormatSets(t *testing.T) {
 	writeFile(t, nvfp4, "model-00001-of-00001.safetensors", "nvfp4-weights")
 	s = &sent{}
 	p = newProposer(t, []Lane{lane("m", "nvfp4", nvfp4)},
-		map[string]bool{}, s)
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	if len(s.frames) != 1 || len(s.frames[0].Files) != 3 ||
 		s.frames[0].Files[0].Name != "hf_quant_config.json" {
@@ -286,7 +298,7 @@ func TestQuantFormatSets(t *testing.T) {
 		writeFile(t, plain, "model.safetensors", "plain-weights")
 		s = &sent{}
 		p = newProposer(t, []Lane{lane("m", container, plain)},
-			map[string]bool{}, s)
+			map[string]protocol.ModelEntry{}, s)
 		p.scan()
 		if len(s.frames) != 0 {
 			t.Fatalf("a marker-less directory proposed as %s", container)
@@ -303,7 +315,7 @@ func TestNoResendOfSameBytes(t *testing.T) {
 	writeFile(t, dir, "m.gguf", "weights-v1")
 	s := &sent{}
 	p := newProposer(t, []Lane{lane("m", "gguf", dir)},
-		map[string]bool{}, s)
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	p.scan()
 	if len(s.frames) != 1 {
@@ -326,7 +338,7 @@ func TestFailedSendNotRemembered(t *testing.T) {
 	writeFile(t, dir, "m.gguf", "weights")
 	s := &sent{fail: fmt.Errorf("no live guildhall session")}
 	p := newProposer(t, []Lane{lane("m", "gguf", dir)},
-		map[string]bool{}, s)
+		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	if len(s.frames) != 0 {
 		t.Fatal("a failed send was counted as sent")
@@ -337,5 +349,61 @@ func TestFailedSendNotRemembered(t *testing.T) {
 	p.scan()
 	if len(s.frames) != 1 {
 		t.Fatal("the unsent draft was not retried on the next catalog")
+	}
+}
+
+// TestCollapseGuard pins #206's member-side guard: a lane whose id
+// the catalog already carries at a different serving config is not
+// proposed, and the journal says so instead of skipping in silence.
+// The same id at the same facts is a true duplicate and skips
+// quietly — the guard must not cry wolf on the normal case.
+func TestCollapseGuard(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "m.gguf", "weights")
+
+	cases := map[string]struct {
+		entry    protocol.ModelEntry
+		wantWarn bool
+	}{
+		"context collapse": {
+			entry: protocol.ModelEntry{
+				ID: "m", Quant: "q4_k_m", Context: 131072,
+			},
+			wantWarn: true,
+		},
+		"quant collapse": {
+			entry: protocol.ModelEntry{
+				ID: "m", Quant: "q8_0", Context: 32768,
+			},
+			wantWarn: true,
+		},
+		"true duplicate": {
+			entry: protocol.ModelEntry{
+				ID: "m", Quant: "q4_k_m", Context: 32768,
+			},
+			wantWarn: false,
+		},
+	}
+	for name, tc := range cases {
+		var buf bytes.Buffer
+		s := &sent{}
+		p := New(Config{
+			Lanes:  []Lane{lane("m", "gguf", dir)},
+			Engine: "llama.cpp",
+			Cataloged: func(model string) (protocol.ModelEntry, bool) {
+				return tc.entry, true
+			},
+			Send: sender(s),
+			Log:  slog.New(slog.NewTextHandler(&buf, nil)),
+		})
+		p.scan()
+		if len(s.frames) != 0 {
+			t.Errorf("%s: a proposal went out for a cataloged id", name)
+		}
+		warned := strings.Contains(buf.String(), "different serving config")
+		if warned != tc.wantWarn {
+			t.Errorf("%s: warned=%v, want %v (log: %q)",
+				name, warned, tc.wantWarn, buf.String())
+		}
 	}
 }
