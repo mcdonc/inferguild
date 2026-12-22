@@ -35,24 +35,25 @@ Then add an `inferguild` key to pi's global `settings.json`
 {
   "inferguild": {
     "hall": "https://your-guildhall.example",
-    "tokenFile": "/run/agenix/your-guild-token"
+    "apiKeyFile": "/run/agenix/your-guild-api-key"
   }
 }
 ```
 
 `hall` is the same value the guild CLI reads. `/v1` is appended when
-it is absent. `tokenFile` is the path to a file. The file's contents
-are an API key. Mint it with `guild issue`. The token is
-the app's key, not the member's. It spends your tab and nothing else.
-Reading the token from a file keeps the secret out of `settings.json`
-and out of the process environment, where it would be world-readable.
+it is absent. `apiKeyFile` is the path to a file. The file's contents
+are an API key. Mint it with `guild issue`. The key is the app's,
+not the member's. It spends your tab and nothing else. Reading the
+key from a file keeps the secret out of `settings.json` and out of
+the process environment, where it would be world-readable.
 
 The `GUILD_HALL` and `GUILD_TOKEN` environment variables still work,
 as a fallback for setups that predate `settings.json` configuration.
 The `settings.json` block wins over the matching variable, field by
-field. A `tokenFile` that is unreadable or empty is an error. The
+field. An `apiKeyFile` that is unreadable or empty is an error. The
 provider does not register, and it does not fall back to a different
-token.
+key. A block that still carries the old `tokenFile` key is refused
+by name, not read.
 
 Configured nowhere? The extension stays silent and pi starts as if
 it were not installed.
