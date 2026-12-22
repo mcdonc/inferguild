@@ -169,7 +169,7 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   └──────────┘                          └──────────┘
 ```
 
-- **Nodes dial out.** The daemon connects to the guildhall over
+- **Nodes connect out.** The daemon connects to the guildhall over
   outbound WebSocket/TLS — no open ports, no VPN overlay, NAT-proof
   (the aisathome pattern, adopted natively; Headscale/WireGuard
   dropped). In phase 0/1 the guildhall relays token streams — the
@@ -542,7 +542,7 @@ the auto pause, and a manual `guild pause` stays down until the
 member lifts it. Driver-sourced triggers (`nvidia-smi`, amdgpu sysfs
 `gpu_busy_percent`) are phase-1 accelerators where they exist, not the
 mechanism. The command itself speaks to the running daemon over a
-Unix-domain socket in the state dir, opening no port (the dial-out
+Unix-domain socket in the state dir, opening no port (the connect-out
 rule, kept local). The README promises the outcome, not the trigger.
 
 ### The token-utility boundary (a design rule)
@@ -765,14 +765,14 @@ pretense. (The `local` sensitivity tier stays truly local either way.)
 
 What the build itself enforces (issue #23): the no-log claim is
 tested, not merely stated. A source-discipline test fails the build
-if a content-handling package names a write-capable file API. The
-dialer, the engine supervisor, and the job runner are the
+if a content-handling package references a write-capable file API. The
+daemon's connect loop, the engine supervisor, and the job runner are the
 content-handling packages. The daemon's on-disk state stays what it
 was: config, the token, and models. A canary test runs a
 full job with unique marker strings in the prompt and the completion.
 The markers must reach the client. They must appear in no log line, on
 no stderr, and in no file under the daemon's state directory. The
-token rides the same assertions. The walk compares two snapshots. A
+token is subject to the same assertions. The walk compares two snapshots. A
 file created and deleted between them escapes it. The log capture
 and the source scan carry the rest of the discipline. The daemon also refuses core dumps for itself: `RLIMIT_CORE` 0,
 plus `PR_SET_DUMPABLE` 0 on Linux. The second matters because
@@ -1028,7 +1028,7 @@ ignore them, exactly as designed.
   future port — **guildhall and
   guild from the first commit, in our own
   vocabulary** — nodes run
-  llama.cpp and dial out to the guildhall over WebSocket/TLS (no VPN
+  llama.cpp and connect out to the guildhall over WebSocket/TLS (no VPN
   overlay, no open ports), one OpenAI-compatible endpoint plus
   `GET /v1/models` (every existing client, including coding agents,
   works day one), and **the mutual-credit ledger with spend-into-debt**

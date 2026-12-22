@@ -30,7 +30,7 @@ whom. No money changes hands.
    member already runs — llama-server, vLLM, Radiance, Ollama, oMLX —
    and nothing else needs installing. It phones home to the club's
    server (the **guildhall**), offers spare GPU hours, and streams
-   answers back. It dials *out* — no open ports, no VPN, works behind
+   answers back. It connects *out* — no open ports, no VPN, works behind
    any home router.
 3. **Your own computer always wins.** The daemon never holds your GPU
    hostage: when your own work needs the GPU, it notices within
