@@ -29,12 +29,12 @@ import (
 // relay, the same listener the founder-mail lane runs on.
 func TestInviteMailLane(t *testing.T) {
 	s := serveScratch(t)
-	srv, _, keys := inviteHall(
+	srv, _, memberTokens := inviteHall(
 		t, strict(), "founder",
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"},
 		"founder",
 	)
-	status, body := inviteDo(t, srv, keys["founder"], http.MethodPost,
+	status, body := inviteDo(t, srv, memberTokens["founder"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"cy","email":"cy@example.com","reason":"my brother"}`)
 	if status != http.StatusCreated {
@@ -92,10 +92,10 @@ func TestInviteMailLane(t *testing.T) {
 // draft waits at drafted even on the same hall.
 func TestFounderSelfExecutes(t *testing.T) {
 	sender := &fakeSender{}
-	srv, led, keys := inviteHall(
+	srv, led, memberTokens := inviteHall(
 		t, generous(), "founder", sender, "founder", "ada",
 	)
-	status, body := inviteDo(t, srv, keys["founder"], http.MethodPost,
+	status, body := inviteDo(t, srv, memberTokens["founder"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"cy","email":"cy@example.com","reason":"my brother"}`)
 	if status != http.StatusCreated {
@@ -115,7 +115,7 @@ func TestFounderSelfExecutes(t *testing.T) {
 	}
 
 	// A non-founder on the same hall drafts into the gate.
-	status, body = inviteDo(t, srv, keys["ada"], http.MethodPost,
+	status, body = inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"dee","email":"dee@example.com","reason":"a friend"}`)
 	if status != http.StatusCreated ||
@@ -131,8 +131,8 @@ func TestFounderSelfExecutes(t *testing.T) {
 func TestMailPosture(t *testing.T) {
 	// Mail off: the founder's mint answers 201 with the code, and
 	// nothing was sent because nothing could be.
-	srv, _, keys := inviteHall(t, strict(), "founder", nil, "founder")
-	status, body := inviteDo(t, srv, keys["founder"], http.MethodPost,
+	srv, _, memberTokens := inviteHall(t, strict(), "founder", nil, "founder")
+	status, body := inviteDo(t, srv, memberTokens["founder"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"cy","email":"cy@example.com","reason":"my brother"}`)
 	if status != http.StatusCreated || !strings.Contains(body, `"code"`) {

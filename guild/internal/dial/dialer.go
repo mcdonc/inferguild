@@ -74,7 +74,7 @@ const maxHeartbeatS = 86400
 // the phase-0 paste, kept exactly as it was.
 //
 // OnLinkPending displays the code a member approves from the CLI
-// under their member key (called from the session goroutine; a nil
+// under their member token (called from the session goroutine; a nil
 // callback logs the code at Info — it is human-facing, not a
 // secret).
 //

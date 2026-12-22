@@ -114,7 +114,7 @@ re-run in your loop is safe, and an existing config's models are
 kept. The install's last stdout line is one JSON result; its
 "awaiting_member" field carries the link request's claim id — the
 one human step. There is no approval link: the member approves
-from the CLI, under their member key (#158). Give them the id and
+from the CLI, under their member token (#158). Give them the id and
 wait; they run ` + "`guild link list`" + ` on any machine holding
 the key and approve.
 

@@ -1,7 +1,7 @@
 package main
 
 // The guild-status end to end (issue #55): a real guildhall side —
-// hub, relay, ledger, identity, member keys, both account routes —
+// hub, relay, ledger, identity, member tokens, both account routes —
 // against a real daemon side — supervisor, dialer, mock engine, the
 // daemon's control socket — with the CLI's two halves run in
 // process. The acceptance pins live here: the report's numbers are
@@ -31,13 +31,13 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/jobs"
 	"github.com/mcdonc/inferguild/guild/internal/pause"
 	"github.com/mcdonc/inferguild/internal/account"
+	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/internal/relay"
-	"github.com/mcdonc/inferguild/internal/servingtoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -57,7 +57,7 @@ type statusStack struct {
 	d         *dial.Dialer
 	sock      string // the control socket's path
 	srv       *httptest.Server
-	tokKey    string // the spender's serving token (plaintext, printed once)
+	tokKey    string // the spender's API key (plaintext, printed once)
 	earnerKey string // the node member's own key — the page test's identity
 	stop      func()
 }
@@ -80,11 +80,11 @@ func startStatusStack(t *testing.T) *statusStack {
 	if err := idm.Bind(stNodeID, stEarner); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
-	// Two credential kinds, two files (#133): the serving tokens
-	// authenticate the OpenAI surface's chats, the member key
+	// Two credential kinds, two files (#133): the API keys
+	// authenticate the OpenAI surface's chats, the member token
 	// authenticates the member API's tab — the account root's own
 	// surface (#158 retracted the page).
-	toks, err := servingtoken.CreateFile(
+	toks, err := apikey.CreateFile(
 		filepath.Join(t.TempDir(), "api-tokens.json"),
 	)
 	if err != nil {
@@ -94,7 +94,7 @@ func startStatusStack(t *testing.T) *statusStack {
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	keys, err := memberkey.CreateFile(filepath.Join(t.TempDir(), "keys.json"))
+	keys, err := membertoken.CreateFile(filepath.Join(t.TempDir(), "keys.json"))
 	if err != nil {
 		t.Fatalf("keys: %v", err)
 	}
@@ -104,11 +104,11 @@ func startStatusStack(t *testing.T) *statusStack {
 	}
 
 	h := hub.New(hub.Config{Store: idm, Catalog: cl.Hub})
-	// The relay's identify seam (#133's shape): the serving token
+	// The relay's identify seam (#133's shape): the API key
 	// names the spender, and a first request ensures the account
 	// before any entry can carry the name.
 	identify := func(req *http.Request) (string, string, bool) {
-		tok, ok := memberkey.Bearer(req)
+		tok, ok := membertoken.Bearer(req)
 		if !ok {
 			return "", "", false
 		}

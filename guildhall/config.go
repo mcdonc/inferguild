@@ -23,7 +23,7 @@
 // the offending key.
 //
 // Secrets stay out. The file carries paths — the token store, the
-// member keys, the serving tokens, the catalog's key — never secret
+// member tokens, the API keys, the catalog's key — never secret
 // material; those keep their own 0600 files and hash-only discipline
 // (#53, #133). The config file may live beside them, world-readable
 // is fine.

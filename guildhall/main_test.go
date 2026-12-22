@@ -498,7 +498,7 @@ func TestSubcommandExitUnknownWord(t *testing.T) {
 	if !strings.Contains(got.err, "badsub") {
 		t.Errorf("refusal does not name the word: %q", got.err)
 	}
-	for _, want := range []string{"catalog", "key", "member"} {
+	for _, want := range []string{"catalog", "token", "member"} {
 		if !strings.Contains(got.err, want) {
 			t.Errorf("refusal does not name the subcommand set (%q missing): %q",
 				want, got.err)
@@ -558,7 +558,7 @@ func TestStrayPositional(t *testing.T) {
 func TestUsageListsSubcommands(t *testing.T) {
 	for _, want := range []string{
 		"catalog keygen",
-		"key issue",
+		"token issue",
 		"member elevate",
 		"member list",
 		"member disable",

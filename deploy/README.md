@@ -349,15 +349,15 @@ upgraded with already-quiet nodes hears nothing until each node
 returns once and goes quiet again: the clock starts at the first
 observation, and the first mail says the true day.
 
-## Serving tokens (#133)
+## API keys (#133)
 
-The OpenAI surface authenticates serving tokens, one per app. Start
-the guildhall with `--api-tokens /var/lib/inferguild/api-tokens.json`;
-the file must exist and parse at boot, like the keys file. The
-member mints one token per app, with their member key:
+The OpenAI surface authenticates API keys, one per app. Start
+the guildhall with `--api-keys /var/lib/inferguild/api-keys.json`;
+the file must exist and parse at boot, like the member-tokens file. The
+member mints one token per app, with their member token:
 
 ```
-guild token issue --label "laptop-openai"
+guild issue --label "laptop-openai"
 ```
 
 The token prints once. The file holds its hash, never the token, at
@@ -370,24 +370,24 @@ Revoke one app without touching the rest, by name — the founder
 holds no plaintext to revoke by:
 
 ```
-guild token revoke alice laptop-openai \
+guild revoke alice laptop-openai \
   --hall https://your-hall.example.org
 ```
 
 The revocation takes effect at the app's next request. The member
-key, the account, and the member's other tokens are untouched. A
+token, the account, and the member's other API keys are untouched. A
 leaked token costs one revoke, one re-issue by the member, and one
 app reconfigured. To cut a member off entirely — key, tokens, and
 linked node — see `guildhall member disable`.
 
-The member key never authenticates `/v1`. It drives the member API:
-links, address, serving tokens, the tab (#157; #158 retracted the
-pages, and the CLI is the only member act). A serving token can do
+The member token never authenticates `/v1`. It drives the member API:
+links, address, API keys, the tab (#157; #158 retracted the
+pages, and the CLI is the only member act). An API key can do
 one thing: spend the member's groats on completions.
 
 The NixOS module exposes the store as
-`services.guildhall.apiTokensFile`, seeded empty in the state dir
-like `memberKeysFile`.
+`services.guildhall.apiKeysFile`, seeded empty in the state dir
+like `memberTokensFile`.
 
 ## Ledger backups (issue #56)
 

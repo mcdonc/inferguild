@@ -46,28 +46,28 @@ func newTokenStub(t *testing.T, reply string, status int) *tokenStub {
 	return st
 }
 
-// TestTokenIssueForMember pins the founder's mint: the label and
+// TestIssueForMember pins the founder's mint: the label and
 // the path name the target, the founder key rides the header, and
 // the token prints once.
-func TestTokenIssueForMember(t *testing.T) {
+func TestIssueForMember(t *testing.T) {
 	st := newTokenStub(t,
-		`{"member":"ada","label":"laptop-openai","token":"st_test"}`,
+		`{"member":"ada","label":"laptop-openai","token":"sk_test"}`,
 		http.StatusCreated)
-	t.Setenv("GUILD_KEY", "mk_founder_test")
+	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	out := captureVerb(t, func() int {
-		return runTokenIssue([]string{
+		return runIssue([]string{
 			"--member", "ada", "--label", "laptop-openai",
 			"--hall", st.srv.URL,
 		})
 	})
-	if out.code != 0 || !strings.Contains(out.exit, "st_test") {
+	if out.code != 0 || !strings.Contains(out.exit, "sk_test") {
 		t.Fatalf("founder mint: exit %d, output %s", out.code, out.exit)
 	}
 	if st.path != "/members/ada/tokens" {
 		t.Fatalf("founder mint hit %s", st.path)
 	}
-	if st.bearer != "Bearer mk_founder_test" {
+	if st.bearer != "Bearer mt_founder_test" {
 		t.Fatalf("founder mint lost the Bearer: %q", st.bearer)
 	}
 	if !strings.Contains(st.body, "laptop-openai") {
@@ -75,16 +75,16 @@ func TestTokenIssueForMember(t *testing.T) {
 	}
 }
 
-// TestTokenRevokePair pins the founder's revoke: the pair rides
+// TestRevokePair pins the founder's revoke: the pair rides
 // the path and the label lands in the body.
-func TestTokenRevokePair(t *testing.T) {
+func TestRevokePair(t *testing.T) {
 	st := newTokenStub(t,
 		`{"status":"revoked","revoked":2,"member":"ada","label":"phone"}`,
 		http.StatusOK)
-	t.Setenv("GUILD_KEY", "mk_founder_test")
+	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	out := captureVerb(t, func() int {
-		return runTokenRevoke([]string{
+		return runRevoke([]string{
 			"ada", "phone", "--hall", st.srv.URL,
 		})
 	})
@@ -94,14 +94,14 @@ func TestTokenRevokePair(t *testing.T) {
 	if st.path != "/members/ada/tokens/revoke" {
 		t.Fatalf("founder revoke hit %s", st.path)
 	}
-	if st.bearer != "Bearer mk_founder_test" {
+	if st.bearer != "Bearer mt_founder_test" {
 		t.Fatalf("founder revoke lost the Bearer: %q", st.bearer)
 	}
 	if !strings.Contains(st.body, "phone") {
 		t.Fatalf("founder revoke body lost the label: %s", st.body)
 	}
 	// A half pair — a member with no label — is a usage refusal.
-	if code := runTokenRevoke([]string{
+	if code := runRevoke([]string{
 		"ada", "--hall", st.srv.URL,
 	}); code != 2 {
 		t.Fatalf("half-pair revoke exited %d, want 2", code)

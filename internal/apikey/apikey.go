@@ -1,28 +1,28 @@
-// Package servingtoken is the OpenAI surface's client credential
+// Package apikey is the OpenAI surface's client credential
 // (issue #133): which member — and which labeled app — a Bearer
 // token names — what POST /v1/chat/completions and GET /v1/models
 // authenticate against. It is deliberately a third store beside
-// internal/identity (the node tokens) and internal/memberkey (the
-// member keys): three credential kinds, three files, no cross-use.
-// A member key never opens /v1 — the identify wiring refuses the
-// mk_ prefix outright — and a serving token never signs in,
+// internal/identity (the node tokens) and internal/membertoken (the
+// member tokens): three credential kinds, three files, no cross-use.
+// A member token never opens /v1 — the identify wiring refuses the
+// mt_ prefix outright — and an API key never signs in,
 // approves a link, or reads the tab.
 //
-// The mint discipline is memberkey's: an opaque random string
-// (st_ + 32 random bytes, hex), the file holds only the SHA-256
+// The mint discipline is membertoken's: an opaque random string
+// (sk_ + 32 random bytes, hex), the file holds only the SHA-256
 // hash, the plaintext prints once and lives only in the app's
 // config. The label is the discipline's addition: the operator
 // names the app at issue time ("laptop-openai"), and the label is
 // what the metering row and the request log carry — a leak is
 // attributable to the app that held it, and one revoke kills one
-// app's access while the member key, the account, and every other
+// app's access while the member token, the account, and every other
 // token stand.
 //
 // Every lookup re-reads the file, the same discipline
-// memberkey.File and identity.File hold: a revocation takes effect
+// membertoken.File and identity.File hold: a revocation takes effect
 // at the next request with no restart and no cache to go stale. A
 // file that stopped parsing authenticates nobody (fail closed).
-package servingtoken
+package apikey
 
 import (
 	"crypto/rand"
@@ -41,12 +41,20 @@ import (
 	"github.com/mcdonc/inferguild/internal/lockfile"
 )
 
-// Prefix begins every serving token: recognizable in a config
-// file, a log line pasted by mistake, or a secret-scanning pass —
-// and useless without its random half. The identify wiring reads
-// the prefix to route the credential: st_ is a serving token,
-// anything else (a member key's mk_ above all) is refused on /v1.
-const Prefix = "st_"
+// Prefix begins every API key: recognizable in a config file, a log
+// line pasted by mistake, or a secret-scanning pass — and useless
+// without its random half. The identify wiring reads the prefix to
+// route the credential: an API key (sk_) is looked up in the
+// tokens store; anything else — a member token's mt_ above all —
+// is refused on /v1.
+const Prefix = "sk_"
+
+// IsToken reports whether tok carries the API key prefix. The
+// identify wiring routes a credential by this word: an API key is looked up
+// in the tokens store, anything else is refused on /v1.
+func IsToken(tok string) bool {
+	return strings.HasPrefix(tok, Prefix)
+}
 
 // maxLabel bounds one token's label: it is carried verbatim in
 // metering rows and log lines, and an unbounded one lets a fat
@@ -123,17 +131,17 @@ func (s *Map) Lookup(presented string) (member, label string, ok bool) {
 
 // Revoke deletes a token by its plaintext. An unknown token is an
 // error — the operator's typo should not succeed silently
-// (memberkey.Store's rule, kept here). Nothing else moves: the
-// member key, the account, and the member's other tokens stand.
+// (membertoken.Store's rule, kept here). Nothing else moves: the
+// member token, the account, and the member's other API keys stand.
 func (s *Map) Revoke(presented string) error {
 	if presented == "" {
-		return fmt.Errorf("servingtoken: revoke needs a token, not an empty string")
+		return fmt.Errorf("apikey: revoke needs a token, not an empty string")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := hash(presented)
 	if _, ok := s.m[h]; !ok {
-		return fmt.Errorf("servingtoken: no such token to revoke")
+		return fmt.Errorf("apikey: no such token to revoke")
 	}
 	delete(s.m, h)
 	return nil
@@ -144,7 +152,7 @@ func (s *Map) Revoke(presented string) error {
 // Callers that want the honest 404 distinguish it with
 // errors.Is; a store fault keeps its own error.
 var ErrNoneLabeled = errors.New(
-	"servingtoken: no token of that member and label")
+	"apikey: no token of that member and label")
 
 // RevokeLabeled deletes every token one owner and label name, and
 // returns the count: the founder's path (#186). The plaintext never
@@ -155,7 +163,7 @@ var ErrNoneLabeled = errors.New(
 // name should not succeed silently (Revoke's rule, kept here).
 func (s *Map) RevokeLabeled(member, label string) (int, error) {
 	if member == "" || label == "" {
-		return 0, fmt.Errorf("servingtoken: revoke needs a member and a " +
+		return 0, fmt.Errorf("apikey: revoke needs a member and a " +
 			"label, not empty strings")
 	}
 	s.mu.Lock()
@@ -179,7 +187,7 @@ func (s *Map) RevokeLabeled(member, label string) (int, error) {
 // error: the disable sweep wants one honest number per store.
 func (s *Map) RevokeMember(member string) (int, error) {
 	if member == "" {
-		return 0, fmt.Errorf("servingtoken: revoke needs a member, " +
+		return 0, fmt.Errorf("apikey: revoke needs a member, " +
 			"not an empty string")
 	}
 	s.mu.Lock()
@@ -210,7 +218,7 @@ type File struct {
 
 // OpenFile opens the store at path, validating that the file exists
 // and parses — a bad tokens file fails the guildhall at startup,
-// not at the first request (memberkey.OpenFile's rule, kept here).
+// not at the first request (membertoken.OpenFile's rule, kept here).
 func OpenFile(path string) (*File, error) {
 	if _, err := load(path); err != nil {
 		return nil, err
@@ -300,7 +308,7 @@ func (s *File) Lookup(presented string) (member, label string, ok bool) {
 // Revoke implements the shared method set; see Map.Revoke.
 func (s *File) Revoke(presented string) error {
 	if presented == "" {
-		return fmt.Errorf("servingtoken: revoke needs a token, not an empty string")
+		return fmt.Errorf("apikey: revoke needs a token, not an empty string")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -311,7 +319,7 @@ func (s *File) Revoke(presented string) error {
 		}
 		h := hash(presented)
 		if _, ok := m[h]; !ok {
-			return fmt.Errorf("servingtoken: no such token to revoke")
+			return fmt.Errorf("apikey: no such token to revoke")
 		}
 		delete(m, h)
 		return save(s.path, m)
@@ -322,7 +330,7 @@ func (s *File) Revoke(presented string) error {
 // Map.RevokeLabeled.
 func (s *File) RevokeLabeled(member, label string) (int, error) {
 	if member == "" || label == "" {
-		return 0, fmt.Errorf("servingtoken: revoke needs a member and a " +
+		return 0, fmt.Errorf("apikey: revoke needs a member and a " +
 			"label, not empty strings")
 	}
 	s.mu.Lock()
@@ -354,7 +362,7 @@ func (s *File) RevokeLabeled(member, label string) (int, error) {
 // RevokeMember implements the shared method set; see Map.RevokeMember.
 func (s *File) RevokeMember(member string) (int, error) {
 	if member == "" {
-		return 0, fmt.Errorf("servingtoken: revoke needs a member, " +
+		return 0, fmt.Errorf("apikey: revoke needs a member, " +
 			"not an empty string")
 	}
 	s.mu.Lock()
@@ -389,15 +397,15 @@ func (s *File) RevokeMember(member string) (int, error) {
 func generate(member, label string) (tok, hashHex string, err error) {
 	if member == "" {
 		return "", "", fmt.Errorf(
-			"servingtoken: issue needs a member, not an empty string",
+			"apikey: issue needs a member, not an empty string",
 		)
 	}
 	if err := CheckLabel(label); err != nil {
-		return "", "", fmt.Errorf("servingtoken: issue: %w", err)
+		return "", "", fmt.Errorf("apikey: issue: %w", err)
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return "", "", fmt.Errorf("servingtoken: mint: %w", err)
+		return "", "", fmt.Errorf("apikey: mint: %w", err)
 	}
 	tok = Prefix + hex.EncodeToString(raw)
 	return tok, hash(tok), nil
@@ -447,18 +455,18 @@ var now = func() string { return time.Now().UTC().Format(time.RFC3339) }
 // load reads and validates the file at path. Empty members or
 // labels are rejected at load, not at lookup — a memberless entry
 // would serve a valid token to an empty account, and a labelless
-// one would surface as an unattributable row (the memberkey
+// one would surface as an unattributable row (the membertoken
 // loader's rule for empty members). The label's shape rules hold
 // here too (checkLabel): a hand-edited entry never passed the mint.
 func load(path string) (map[string]entry, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("servingtoken: read %s: %w", path, err)
+		return nil, fmt.Errorf("apikey: read %s: %w", path, err)
 	}
 	var m map[string]entry
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, fmt.Errorf(
-			"servingtoken: parse %s: not a serving-tokens file: %w",
+			"apikey: parse %s: not an api-keys file: %w",
 			path,
 			err,
 		)
@@ -466,12 +474,12 @@ func load(path string) (map[string]entry, error) {
 	for h, e := range m {
 		if h == "" || e.Member == "" {
 			return nil, fmt.Errorf(
-				"servingtoken: %s: empty hash or member",
+				"apikey: %s: empty hash or member",
 				path,
 			)
 		}
 		if err := CheckLabel(e.Label); err != nil {
-			return nil, fmt.Errorf("servingtoken: %s: %w", path, err)
+			return nil, fmt.Errorf("apikey: %s: %w", path, err)
 		}
 	}
 	return m, nil
@@ -487,7 +495,7 @@ func load(path string) (map[string]entry, error) {
 func save(path string, m map[string]entry) error {
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
-		return fmt.Errorf("servingtoken: encode %s: %w", path, err)
+		return fmt.Errorf("apikey: encode %s: %w", path, err)
 	}
 	b = append(b, '\n')
 	mode := os.FileMode(0o600)
@@ -495,7 +503,7 @@ func save(path string, m map[string]entry) error {
 		mode = st.Mode().Perm()
 	}
 	if err := atomicfile.WriteMode(path, b, mode); err != nil {
-		return fmt.Errorf("servingtoken: write %s: %w", path, err)
+		return fmt.Errorf("apikey: write %s: %w", path, err)
 	}
 	return nil
 }

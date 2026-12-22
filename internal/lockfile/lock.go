@@ -1,5 +1,5 @@
 // Package lockfile is the credential stores' cross-process write
-// lock: the member-key and serving-token files gained a second
+// lock: the member-token and api-key files gained a second
 // writer when #157 moved the mint member-side (the guildhall's HTTP
 // handlers join the guildhall CLI at the same file), and
 // atomicfile's temp-plus-rename is atomic per write but not

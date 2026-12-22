@@ -4,8 +4,8 @@ package main
 // driven from the invitee's own terminal). The attestation is read
 // first — who vouched for whom, until when — the house rules are
 // named, a display name is collected (prefilled with the attested
-// invitee; the hall mints exactly that member), and the member key
-// prints once. The key is the account root: it is shown, never
+// invitee; the hall mints exactly that member), and the member token
+// prints once. The token is the account root: it is shown, never
 // stored, and the hall cannot re-issue it — recovery is a founder
 // conversation (#120's refusal).
 
@@ -28,11 +28,11 @@ type inviteView struct {
 	Expires  string `json:"expires"`
 }
 
-// redeemReply is POST /invite/{code}/redeem's answer. Key is shown
+// redeemReply is POST /invite/{code}/redeem's answer. Token is shown
 // once — this print is its only appearance outside the mint.
 type redeemReply struct {
 	Member string `json:"member"`
-	Key    string `json:"key"`
+	Token  string `json:"token"`
 }
 
 // runJoin implements `guild join <invite-code>`: the flags are
@@ -128,7 +128,7 @@ func joinName(flagName string, att *inviteView) (string, int) {
 	return display, 0
 }
 
-// joinMint runs the redemption. No key is offered or needed: the
+// joinMint runs the redemption. No token is offered or needed: the
 // code is the capability, the mint is its answer — printed once,
 // with the store-it-now warning and the next step.
 func joinMint(base, code, display string) int {
@@ -147,12 +147,12 @@ func joinMint(base, code, display string) int {
 		return 1
 	}
 	fmt.Fprintf(os.Stdout, "welcome to the guild, %s.\n", reply.Member)
-	fmt.Fprintf(os.Stdout, "\n%s\n\n", reply.Key)
+	fmt.Fprintf(os.Stdout, "\n%s\n\n", reply.Token)
 	fmt.Fprintln(os.Stdout,
-		"that is your member key, shown once — the hall cannot re-issue it. "+
+		"that is your member token, shown once — the hall cannot re-issue it. "+
 			"Store it now (a password manager, not a config file).")
-	fmt.Fprintf(os.Stdout, "next: export GUILD_KEY=<key> GUILD_HALL=%s, "+
-		"then `guild token issue --label myapp` mints an app's serving token.\n",
+	fmt.Fprintf(os.Stdout, "next: export GUILD_TOKEN=<token> GUILD_HALL=%s, "+
+		"then `guild issue --label myapp` mints an app's API key.\n",
 		base)
 	return 0
 }

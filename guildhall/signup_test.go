@@ -6,7 +6,7 @@ package main
 // ledger's account-accepted row with the key's fingerprint, the
 // minted key opening the member API's tab and approving the
 // member's own machine, and the founder's provenance read. The store guards
-// themselves are pinned in internal/ledger and internal/memberkey;
+// themselves are pinned in internal/ledger and internal/membertoken;
 // the page renders and refusals in internal/foyer.
 
 import (
@@ -25,17 +25,17 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/memberkey"
-	"github.com/mcdonc/inferguild/internal/servingtoken"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// memberKeyShape is the minted key's shape in a rendered page.
-var memberKeyShape = regexp.MustCompile(`mk_[0-9a-f]{64}`)
+// memberTokenShape is the minted key's shape in a rendered page.
+var memberTokenShape = regexp.MustCompile(membertoken.Prefix + "[0-9a-f]{64}")
 
 // signupHall boots the surfaces the way runServer wires them —
 // node, invitations, the public pages with the mint, and the
@@ -45,9 +45,9 @@ var memberKeyShape = regexp.MustCompile(`mk_[0-9a-f]{64}`)
 func signupHall(t *testing.T) (
 	srv *httptest.Server,
 	led *ledger.Store,
-	keys *memberkey.File,
+	memberTokens *membertoken.File,
 	h *hub.Hub,
-	ledgerPath, keysPath, fkey string,
+	ledgerPath, memberTokensPath, fkey string,
 ) {
 	t.Helper()
 	ledgerPath = filepath.Join(t.TempDir(), "ledger.db")
@@ -57,20 +57,20 @@ func signupHall(t *testing.T) (
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	keysPath = filepath.Join(t.TempDir(), "keys.json")
-	keys, err = memberkey.CreateFile(keysPath)
+	memberTokensPath = filepath.Join(t.TempDir(), "member-tokens.json")
+	memberTokens, err = membertoken.CreateFile(memberTokensPath)
 	if err != nil {
-		t.Fatalf("memberkey.CreateFile: %v", err)
+		t.Fatalf("membertoken.CreateFile: %v", err)
 	}
-	toks, err := servingtoken.CreateFile(
-		filepath.Join(t.TempDir(), "toks.json"))
+	apiKeys, err := apikey.CreateFile(
+		filepath.Join(t.TempDir(), "apiKeys.json"))
 	if err != nil {
-		t.Fatalf("servingtoken.CreateFile: %v", err)
+		t.Fatalf("apikey.CreateFile: %v", err)
 	}
 	if err := led.EnsureMember("founder"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	fkey, err = keys.Issue("founder")
+	fkey, err = memberTokens.Issue("founder")
 	if err != nil {
 		t.Fatalf("Issue(founder): %v", err)
 	}
@@ -78,12 +78,12 @@ func signupHall(t *testing.T) (
 	h = hub.New(hub.Config{})
 	t.Cleanup(func() { h.Close() })
 	isurf := &inviteSurface{
-		keys: keys, led: led, base: "http://hall.example",
+		memberTokens: memberTokens, led: led, base: "http://hall.example",
 		guild: "Longhall", limits: invite.Limits{},
 		founder: "founder", sender: nil, mailOff: "--smtp-addr",
 		log: log, floorDefault: -100,
 	}
-	msurf := memberWiringOf(keys, toks, led, h, "founder", -100,
+	msurf := memberWiringOf(memberTokens, apiKeys, led, h, "founder", -100,
 		isurf.badgesOf, log)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
@@ -96,7 +96,7 @@ func signupHall(t *testing.T) (
 	mountMemberRoutes(mux, msurf)
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv, led, keys, h, ledgerPath, keysPath, fkey
+	return srv, led, memberTokens, h, ledgerPath, memberTokensPath, fkey
 }
 
 // htmlDo is one call in the browser shape — the Accept header is
@@ -184,7 +184,7 @@ func selfInvite(
 // row → the key opening the tab → the key approving the member's
 // own machine. Serving rides the signup-lane script.
 func TestSignupJourney(t *testing.T) {
-	srv, led, keys, h, _, _, fkey := signupHall(t)
+	srv, led, memberTokens, h, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	// The page: the attestation, the rules, the form.
@@ -210,23 +210,23 @@ func TestSignupJourney(t *testing.T) {
 	if sc != http.StatusOK {
 		t.Fatalf("POST signup: %d %s", sc, page)
 	}
-	cyKey := memberKeyShape.FindString(page)
-	if cyKey == "" {
-		t.Fatalf("the joined page carries no member key: %s", page)
+	cyToken := memberTokenShape.FindString(page)
+	if cyToken == "" {
+		t.Fatalf("the joined page carries no member token: %s", page)
 	}
-	if n := len(memberKeyShape.FindAllString(page, -1)); n != 1 {
+	if n := len(memberTokenShape.FindAllString(page, -1)); n != 1 {
 		t.Fatalf("the key renders %d times; once is the contract", n)
 	}
 	// The minted key is one credential with the CLI-minted ones:
 	// it opens the member API and names its member (#158: the tab,
 	// not a page).
-	_, acct := htmlDo(t, srv, cyKey, http.MethodGet, "/account/tab", "")
+	_, acct := htmlDo(t, srv, cyToken, http.MethodGet, "/account/tab", "")
 	if !strings.Contains(acct, "cy") {
 		t.Errorf("the minted key does not open the tab: %s", acct)
 	}
-	// The keys file holds it — the founder and the ledger read one
+	// The member-tokens file holds it — the founder and the ledger read one
 	// credential space.
-	if _, ok := keys.Lookup(cyKey); !ok {
+	if _, ok := memberTokens.Lookup(cyToken); !ok {
 		t.Errorf("the minted key does not resolve in the key store")
 	}
 	if !strings.Contains(page, "shown once, and never again") {
@@ -235,7 +235,7 @@ func TestSignupJourney(t *testing.T) {
 
 	// The ledger's accepted row: sponsor, reason, accepted stamp,
 	// and the fingerprint of the key it minted — the same hash the
-	// keys file holds.
+	// member-tokens file holds.
 	grants, err := led.Grants()
 	if err != nil || len(grants) != 1 {
 		t.Fatalf("Grants = %+v, %v; want cy's row", grants, err)
@@ -243,7 +243,7 @@ func TestSignupJourney(t *testing.T) {
 	g := grants[0]
 	if g.Invitee != "cy" || g.Sponsor != "founder" ||
 		g.Reason != "climbing partner" || g.GrantedAt == "" ||
-		g.KeyHash != memberkey.Fingerprint(cyKey) {
+		g.TokenHash != membertoken.Fingerprint(cyToken) {
 		t.Fatalf("accepted row = %+v; want cy under the founder's word "+
 			"with the key's fingerprint", g)
 	}
@@ -256,7 +256,7 @@ func TestSignupJourney(t *testing.T) {
 		!strings.Contains(page, "grants exactly once") {
 		t.Fatalf("second POST: %d %s; want the once refusal", sc, page)
 	}
-	if len(memberKeyShape.FindAllString(page, -1)) != 0 {
+	if len(memberTokenShape.FindAllString(page, -1)) != 0 {
 		t.Errorf("a refused signup leaked a key: %s", page)
 	}
 
@@ -278,20 +278,22 @@ func TestSignupJourney(t *testing.T) {
 	if sc != http.StatusCreated {
 		t.Fatalf("machine POST: %d %s", sc, body)
 	}
-	for _, want := range []string{`"member": "dee"`, `"key": "mk_`} {
+	for _, want := range []string{
+		`"member": "dee"`, `"token": "` + membertoken.Prefix,
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("machine reply is not the redeem shape: %s", body)
 		}
 	}
 	var reply struct {
 		Member string `json:"member"`
-		Key    string `json:"key"`
+		Token  string `json:"token"`
 	}
 	if err := json.Unmarshal([]byte(body), &reply); err != nil ||
-		reply.Member != "dee" || !strings.HasPrefix(reply.Key, "mk_") {
+		reply.Member != "dee" || !strings.HasPrefix(reply.Token, membertoken.Prefix) {
 		t.Fatalf("machine reply = %s (%v)", body, err)
 	}
-	if _, ok := keys.Lookup(reply.Key); !ok {
+	if _, ok := memberTokens.Lookup(reply.Token); !ok {
 		t.Errorf("the machine door's key does not resolve in the key store")
 	}
 
@@ -300,7 +302,7 @@ func TestSignupJourney(t *testing.T) {
 	// member API the confirm page shares).
 	linkCode, closeLink := openLink(t, h, srv)
 	defer closeLink()
-	sc, body = htmlDo(t, srv, cyKey, http.MethodPost,
+	sc, body = htmlDo(t, srv, cyToken, http.MethodPost,
 		"/links/"+linkCode+"/approve", "")
 	if sc != http.StatusOK || !strings.Contains(body, `"member": "cy"`) {
 		t.Fatalf("self-approval: %d %s", sc, body)
@@ -382,19 +384,19 @@ func TestMemberListProvenance(t *testing.T) {
 		t.Errorf("member list lacks cy's provenance:\n%s", out.exit)
 	}
 	if !strings.Contains(out.exit,
-		"founder\tno attested invitation (founder mint or key issue)") {
+		"founder\tno attested invitation (founder mint or token issue)") {
 		t.Errorf("member list lacks the founder's honest line:\n%s", out.exit)
 	}
 }
 
 // TestSignupGrantsExactlyOnceUnderRace drives the property both
 // mints lean on: eight concurrent form POSTs on one live code —
-// exactly one success, one key left on the keys file (every loser's
+// exactly one success, one token left on the member-tokens file (every loser's
 // mint is revoked), one accepted row with the winner's fingerprint.
 // The losers' refusals are the honest answers, whichever gate
 // caught them: the pre-check's unknown, or the once-gate's 409.
 func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
-	srv, led, _, _, _, keysPath, fkey := signupHall(t)
+	srv, led, _, _, _, memberTokensPath, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	const racers = 8
@@ -440,10 +442,10 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 		}
 		if r.status == http.StatusOK || r.status == http.StatusCreated {
 			wins++
-			if mk := memberKeyShape.FindString(r.body); mk == "" {
+			if mk := memberTokenShape.FindString(r.body); mk == "" {
 				t.Errorf("a winning answer carried no key: %s", r.body)
 			}
-		} else if strings.Contains(r.body, "mk_") {
+		} else if strings.Contains(r.body, membertoken.Prefix) {
 			t.Errorf("a refused answer leaked a key: %d %s", r.status, r.body)
 		}
 	}
@@ -452,20 +454,20 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 			wins, racers)
 	}
 
-	// The keys file holds the winner's key and nothing else — every
+	// The member-tokens file holds the winner's key and nothing else — every
 	// loser's mint was revoked (the property the docs promise: the
 	// loser leaves with nothing).
-	raw, err := os.ReadFile(keysPath)
+	raw, err := os.ReadFile(memberTokensPath)
 	if err != nil {
-		t.Fatalf("read keys file: %v", err)
+		t.Fatalf("read member-tokens file: %v", err)
 	}
 	var entries map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &entries); err != nil {
-		t.Fatalf("parse keys file: %v", err)
+		t.Fatalf("parse member-tokens file: %v", err)
 	}
 	if len(entries) != 2 {
 		// The founder's key plus exactly one survivor.
-		t.Fatalf("the keys file holds %d entries; want the founder's "+
+		t.Fatalf("the member-tokens file holds %d entries; want the founder's "+
 			"and the winner's alone", len(entries))
 	}
 
@@ -474,7 +476,7 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 		t.Fatalf("Grants = %+v, %v; want the one accepted account",
 			grants, err)
 	}
-	if grants[0].Invitee != "cy" || grants[0].KeyHash == "" {
+	if grants[0].Invitee != "cy" || grants[0].TokenHash == "" {
 		t.Fatalf("accepted row = %+v; want cy with a fingerprint",
 			grants[0])
 	}

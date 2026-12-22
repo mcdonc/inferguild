@@ -4,7 +4,7 @@
 // shows the attestation the two signatures made and the mailbox the
 // invitation was made for (read-only — the sponsor attested it),
 // collects the display name and the agreement to the rules, and the
-// mint answers with the member key, shown once. The terminal path
+// mint answers with the member token, shown once. The terminal path
 // (`guild join`, #157) drives the same mint through the JSON redeem
 // route; the ledger's grant row and the keys file cannot tell them
 // apart, which is the point.
@@ -42,13 +42,13 @@ func (e *NameMismatch) Error() string {
 }
 
 // SignupGrant is the mint's answer: the member's display name and
-// the one-time key. The key exists in this reply and in the page
+// the one-time token. The token exists in this reply and in the page
 // that renders it — nowhere else, and never again. The tags are
 // the redemption route's reply shape: the two doors are
 // indistinguishable on the wire, too.
 type SignupGrant struct {
 	Member string `json:"member"`
-	Key    string `json:"key"`
+	Token  string `json:"token"`
 }
 
 // ErrInviteBroken is the mint's internal failure — a store that
@@ -103,7 +103,7 @@ func (s *Surface) SignupPageHandler() http.Handler {
 }
 
 // SignupHandler serves POST /signup/{code} — the form's target. A
-// browser gets pages: the joined page with the key on it, or the
+// browser gets pages: the joined page with the token on it, or the
 // form re-rendered with the complaint. Every other client gets the
 // mint as JSON — the redemption route's reply shape — and the same
 // refusals as plain text. The mailbox travels only on the
@@ -180,7 +180,7 @@ func (s *Surface) SignupHandler() http.Handler {
 		}
 		joinedPage.Execute(w, http.StatusOK, joinedData{
 			Base: s.Prefix, Name: s.Name, Member: grant.Member,
-			Key: grant.Key, Install: s.installLine(),
+			Token: grant.Token, Install: s.installLine(),
 		})
 	})
 }
@@ -251,10 +251,10 @@ type signupData struct {
 	Action, Note      string
 }
 
-// joinedData is the outcome page: the account exists, the key is
+// joinedData is the outcome page: the account exists, the token is
 // on it — shown once, then never again. Install is the stamped
 // one-liner, empty when the hall serves no installer.
 type joinedData struct {
-	Base, Name, Member, Key string
-	Install                 string
+	Base, Name, Member, Token string
+	Install                   string
 }

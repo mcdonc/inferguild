@@ -1,4 +1,4 @@
-package servingtoken_test
+package apikey_test
 
 import (
 	"crypto/sha256"
@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mcdonc/inferguild/internal/servingtoken"
+	"github.com/mcdonc/inferguild/internal/apikey"
 )
 
 // issueToken is the test helper: mint one labeled token for a
@@ -27,8 +27,8 @@ func issueToken(
 	if err != nil {
 		t.Fatalf("issue for %s (%q): %v", member, label, err)
 	}
-	if !strings.HasPrefix(tok, servingtoken.Prefix) {
-		t.Fatalf("token %q lacks the %q prefix", tok, servingtoken.Prefix)
+	if !strings.HasPrefix(tok, apikey.Prefix) {
+		t.Fatalf("token %q lacks the %q prefix", tok, apikey.Prefix)
 	}
 	return tok
 }
@@ -38,7 +38,7 @@ func issueToken(
 // token, an empty token, and a revoked token resolve to nothing.
 func TestIssueLookupRoundtrip(t *testing.T) {
 	t.Run("map", func(t *testing.T) {
-		s := servingtoken.NewMap(nil)
+		s := apikey.NewMap(nil)
 		tok := issueToken(t, s, "alice", "laptop-openai")
 		m, label, ok := s.Lookup(tok)
 		if !ok || m != "alice" || label != "laptop-openai" {
@@ -47,7 +47,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 				m, label, ok,
 			)
 		}
-		if _, _, ok := s.Lookup(servingtoken.Prefix + "not-a-real-token-000000"); ok {
+		if _, _, ok := s.Lookup(apikey.Prefix + "not-a-real-token-000000"); ok {
 			t.Fatal("a bogus token authenticated")
 		}
 		if _, _, ok := s.Lookup(""); ok {
@@ -62,7 +62,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 	})
 	t.Run("file", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "api-tokens.json")
-		s, err := servingtoken.CreateFile(path)
+		s, err := apikey.CreateFile(path)
 		if err != nil {
 			t.Fatalf("create: %v", err)
 		}
@@ -73,7 +73,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 		}
 		// A second handle on the same path (the running server's
 		// view) sees the CLI's writes: the file is the store.
-		srv, err := servingtoken.OpenFile(path)
+		srv, err := apikey.OpenFile(path)
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
@@ -88,7 +88,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 // file (backup leak, curious operator) yields no usable credential.
 func TestFileNeverStoresPlaintext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
-	s, err := servingtoken.CreateFile(path)
+	s, err := apikey.CreateFile(path)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestIssuePreservesStoreMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store, err := servingtoken.OpenFile(path)
+	store, err := apikey.OpenFile(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestIssuePreservesStoreMode(t *testing.T) {
 func TestRevokeStopsServiceImmediately(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
 	// The CLI mints (creating the file on the first issue).
-	cli, err := servingtoken.CreateFile(path)
+	cli, err := apikey.CreateFile(path)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 	kept := issueToken(t, cli, "carol", "phone-agent")
 	// The server opens the same path — its handle lives for the
 	// process's whole run.
-	srv, err := servingtoken.OpenFile(path)
+	srv, err := apikey.OpenFile(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 // the file is the store, and every operation re-reads it.
 func TestHandEditRevocation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
-	s, err := servingtoken.CreateFile(path)
+	s, err := apikey.CreateFile(path)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -230,8 +230,8 @@ func TestHandEditRevocation(t *testing.T) {
 // TestRevokeUnknownErrors pins the operator-typo rule: revoking a
 // token that does not exist is an error, not a silent success.
 func TestRevokeUnknownErrors(t *testing.T) {
-	s := servingtoken.NewMap(nil)
-	if err := s.Revoke(servingtoken.Prefix + "never-issued-deadbeef"); err == nil {
+	s := apikey.NewMap(nil)
+	if err := s.Revoke(apikey.Prefix + "never-issued-deadbeef"); err == nil {
 		t.Fatal("revoking an unknown token succeeded")
 	}
 }
@@ -241,7 +241,7 @@ func TestRevokeUnknownErrors(t *testing.T) {
 // labelless one would surface as a row that names no app — the
 // attribution the label exists for.
 func TestIssueNeedsMemberAndLabel(t *testing.T) {
-	s := servingtoken.NewMap(nil)
+	s := apikey.NewMap(nil)
 	if _, err := s.Issue("", "laptop-openai"); err == nil {
 		t.Fatal("issuing for an empty member succeeded")
 	}
@@ -255,7 +255,7 @@ func TestIssueNeedsMemberAndLabel(t *testing.T) {
 // ledger rows — a newline would forge log lines), and an absurd
 // length is refused.
 func TestLabelDiscipline(t *testing.T) {
-	s := servingtoken.NewMap(nil)
+	s := apikey.NewMap(nil)
 	if _, err := s.Issue("alice", "laptop\n-openai"); err == nil {
 		t.Fatal("a label with a newline was accepted")
 	}
@@ -282,7 +282,7 @@ func TestLoadEnforcesLabelDiscipline(t *testing.T) {
 	); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := servingtoken.OpenFile(path); err == nil {
+	if _, err := apikey.OpenFile(path); err == nil {
 		t.Fatal("a control-character label passed the load")
 	}
 	long := strings.Repeat("x", 129)
@@ -293,7 +293,7 @@ func TestLoadEnforcesLabelDiscipline(t *testing.T) {
 	); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := servingtoken.OpenFile(path); err == nil {
+	if _, err := apikey.OpenFile(path); err == nil {
 		t.Fatal("an over-long label passed the load")
 	}
 }
@@ -303,7 +303,7 @@ func TestLoadEnforcesLabelDiscipline(t *testing.T) {
 // log are the operator's signal, an open door is not.
 func TestFileFailsClosed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
-	s, err := servingtoken.CreateFile(path)
+	s, err := apikey.CreateFile(path)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -325,20 +325,20 @@ func TestFileFailsClosed(t *testing.T) {
 func TestCreateFileShapes(t *testing.T) {
 	dir := t.TempDir()
 	fresh := filepath.Join(dir, "new.json")
-	if _, err := servingtoken.CreateFile(fresh); err != nil {
+	if _, err := apikey.CreateFile(fresh); err != nil {
 		t.Fatalf("create fresh: %v", err)
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Fatalf("fresh file missing: %v", err)
 	}
-	if _, err := servingtoken.CreateFile(fresh); err != nil {
+	if _, err := apikey.CreateFile(fresh); err != nil {
 		t.Fatalf("reopen existing: %v", err)
 	}
 	bad := filepath.Join(dir, "bad.json")
 	if err := os.WriteFile(bad, []byte("[]"), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := servingtoken.CreateFile(bad); err == nil {
+	if _, err := apikey.CreateFile(bad); err == nil {
 		t.Fatal("created over a file that is not a serving-tokens file")
 	}
 	unlabeled := filepath.Join(dir, "unlabeled.json")
@@ -349,7 +349,7 @@ func TestCreateFileShapes(t *testing.T) {
 	); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := servingtoken.CreateFile(unlabeled); err == nil {
+	if _, err := apikey.CreateFile(unlabeled); err == nil {
 		t.Fatal("a labelless entry passed as a serving-tokens file")
 	}
 }
@@ -360,7 +360,7 @@ func TestCreateFileShapes(t *testing.T) {
 // and the other members' same-label tokens stand, and an unknown
 // pair errors rather than succeeding silently.
 func TestRevokeLabeledKillsTheAppSet(t *testing.T) {
-	s := servingtoken.NewMap(nil)
+	s := apikey.NewMap(nil)
 	tok1 := issueToken(t, s, "alice", "laptop-openai")
 	tok2 := issueToken(t, s, "alice", "laptop-openai")
 	kept := issueToken(t, s, "alice", "phone")
@@ -384,7 +384,7 @@ func TestRevokeLabeledKillsTheAppSet(t *testing.T) {
 	}
 	if n, err := s.RevokeLabeled("alice", "laptop-openai"); err == nil || n != 0 {
 		t.Fatalf("second revoke labeled = %d, %v; want 0 and an error", n, err)
-	} else if !errors.Is(err, servingtoken.ErrNoneLabeled) {
+	} else if !errors.Is(err, apikey.ErrNoneLabeled) {
 		t.Fatalf("second revoke labeled = %v; want ErrNoneLabeled", err)
 	}
 	if _, err := s.RevokeLabeled("", "laptop-openai"); err == nil {
@@ -397,7 +397,7 @@ func TestRevokeLabeledKillsTheAppSet(t *testing.T) {
 // member without tokens is an honest 0 rather than an error, and
 // the other members' tokens stand.
 func TestRevokeMemberSweepsTheMember(t *testing.T) {
-	s := servingtoken.NewMap(nil)
+	s := apikey.NewMap(nil)
 	tok1 := issueToken(t, s, "alice", "laptop-openai")
 	tok2 := issueToken(t, s, "alice", "phone")
 	kept := issueToken(t, s, "bob", "laptop-openai")
@@ -420,5 +420,25 @@ func TestRevokeMemberSweepsTheMember(t *testing.T) {
 	}
 	if _, err := s.RevokeMember(""); err == nil {
 		t.Fatal("empty member swept — empty strings must refuse")
+	}
+}
+
+// TestIsTokenPrefix pins the routing word: only the current sk_
+// prefix routes as an API key — a pre-rename st_ key does not
+// authenticate (the #228 cutover is clean), a member token does
+// not, and neither does a prefix-less string.
+func TestIsTokenPrefix(t *testing.T) {
+	body := "a3f1c9d8e7b605142233445566778899aabbccddeeff00112233445566778899a"
+	if !apikey.IsToken(apikey.Prefix + body) {
+		t.Errorf("the %s prefix must route as an API key", apikey.Prefix)
+	}
+	if apikey.IsToken("st_" + body) {
+		t.Error("the pre-rename st_ prefix must not route")
+	}
+	if apikey.IsToken("mt_" + body) {
+		t.Error("a member token must not route as an API key")
+	}
+	if apikey.IsToken(body) {
+		t.Error("a prefix-less string is not an API key")
 	}
 }

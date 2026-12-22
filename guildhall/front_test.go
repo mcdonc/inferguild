@@ -15,12 +15,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
-	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/relay"
-	"github.com/mcdonc/inferguild/internal/servingtoken"
 )
 
 // linkMountPrefixCases pins the prefix derivation: the link base's
@@ -69,19 +69,19 @@ func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 	t.Helper()
 	idm := identity.NewMap(map[string]string{"n_t": "tok"})
 	h := hub.New(hub.Config{Store: idm})
-	keysPath := t.TempDir() + "/keys.json"
-	keys, err := memberkey.CreateFile(keysPath)
+	memberTokensPath := t.TempDir() + "/member-tokens.json"
+	memberTokens, err := membertoken.CreateFile(memberTokensPath)
 	if err != nil {
-		t.Fatalf("create keys: %v", err)
+		t.Fatalf("create memberTokens: %v", err)
 	}
-	toksPath := t.TempDir() + "/api-tokens.json"
-	toks, err := servingtoken.CreateFile(toksPath)
+	apiKeysPath := t.TempDir() + "/api-keys.json"
+	apiKeys, err := apikey.CreateFile(apiKeysPath)
 	if err != nil {
-		t.Fatalf("create tokens: %v", err)
+		t.Fatalf("create api-keys: %v", err)
 	}
 	r := relay.New(relay.Config{
 		Hub:      h,
-		Identify: identifyOf(keys, toks, nil, slog.Default()),
+		Identify: identifyOf(memberTokens, apiKeys, nil, slog.Default()),
 	})
 	base := "https://hall.example/guildhall"
 	f := &foyer.Surface{
@@ -92,7 +92,8 @@ func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 	mountFoyerSurface(mux, f, linkMountPrefix(base,
 		slog.New(slog.NewTextHandler(io.Discard, nil))))
 	mountAccountSurface(mux, idm, nil, h, -100)
-	mountMemberRoutes(mux, memberWiringOf(keys, toks, nil, h, "", -100, nil,
+	mountMemberRoutes(mux, memberWiringOf(
+		memberTokens, apiKeys, nil, h, "", -100, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil))))
 	mux.Handle("/v1/models", r.ModelsHandler())
 	srv := httptest.NewServer(mux)
@@ -224,7 +225,7 @@ func TestRetiredMemberRoutesAnswerNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Authorization", "Bearer mk_deadbeef")
+		req.Header.Set("Authorization", "Bearer mt_deadbeef")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatalf("%s %s: %v", tc.method, tc.path, err)
@@ -239,7 +240,7 @@ func TestRetiredMemberRoutesAnswerNothing(t *testing.T) {
 				tc.method, tc.path, resp.StatusCode)
 		}
 		if strings.Contains(string(b), "<html") ||
-			strings.Contains(string(b), "mk_deadbeef") {
+			strings.Contains(string(b), "mt_deadbeef") {
 			t.Errorf("%s %s: the answer is a page or echoes the key: %q",
 				tc.method, tc.path, b)
 		}

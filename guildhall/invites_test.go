@@ -27,7 +27,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
-	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
 // fakeSender records what the mint sent; fail makes every Send
@@ -82,18 +82,18 @@ func inviteHallLog(
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	keysPath := filepath.Join(t.TempDir(), "keys.json")
-	keys, err := memberkey.CreateFile(keysPath)
+	memberTokensPath := filepath.Join(t.TempDir(), "member-tokens.json")
+	memberTokens, err := membertoken.CreateFile(memberTokensPath)
 	if err != nil {
-		t.Fatalf("memberkey.CreateFile: %v", err)
+		t.Fatalf("membertoken.CreateFile: %v", err)
 	}
-	t.Cleanup(func() { _ = os.Remove(keysPath) })
+	t.Cleanup(func() { _ = os.Remove(memberTokensPath) })
 	keyBy := map[string]string{}
 	for _, m := range members {
 		if err := led.EnsureMember(m); err != nil {
 			t.Fatalf("EnsureMember(%s): %v", m, err)
 		}
-		k, err := keys.Issue(m)
+		k, err := memberTokens.Issue(m)
 		if err != nil {
 			t.Fatalf("Issue(%s): %v", m, err)
 		}
@@ -146,7 +146,7 @@ func inviteHallLog(
 		}
 	}
 	isurf := &inviteSurface{
-		keys: keys, led: led, base: "http://hall.example",
+		memberTokens: memberTokens, led: led, base: "http://hall.example",
 		guild: "Longhall", limits: limits, founder: founder,
 		sender: sender, log: log, floorDefault: -100,
 	}
@@ -169,7 +169,7 @@ func inviteHallLog(
 	mountAccountSurface(
 		mux, nodes, led, hub.New(hub.Config{}), -100,
 	)
-	msurf := memberWiringOf(keys, nil, led,
+	msurf := memberWiringOf(memberTokens, nil, led,
 		hub.New(hub.Config{}), founder, -100, isurf.badgesOf, log)
 	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)
@@ -234,12 +234,12 @@ func inviteDo(
 // founder sees all, the two signatures' holders see the row.
 func TestInvitationFlowTwoMembers(t *testing.T) {
 	sender := &fakeSender{}
-	srv, led, keys := inviteHall(
+	srv, led, memberTokens := inviteHall(
 		t, generous(), "founder", sender, "founder", "ada", "brin",
 	)
 
 	// ada drafts: 201, attestation only — no code exists yet.
-	status, body := inviteDo(t, srv, keys["ada"], http.MethodPost,
+	status, body := inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"cy","email":"cy@example.com","reason":"climbing partner"}`)
 	if status != http.StatusCreated {
@@ -256,7 +256,7 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 	}
 
 	// The sponsor cannot be their own cosigner.
-	status, body = inviteDo(t, srv, keys["ada"], http.MethodPost,
+	status, body = inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations/1/cosign", `{}`)
 	if status != http.StatusForbidden ||
 		!strings.Contains(body, "two members") {
@@ -265,7 +265,7 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 
 	// brin cosigns: the mint follows, the code rides the reply, and
 	// exactly one mail goes to the attested mailbox.
-	status, body = inviteDo(t, srv, keys["brin"], http.MethodPost,
+	status, body = inviteDo(t, srv, memberTokens["brin"], http.MethodPost,
 		"/invitations/1/cosign", `{}`)
 	if status != http.StatusOK {
 		t.Fatalf("cosign: %d %s", status, body)
@@ -296,7 +296,7 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 
 	// A cosign after the mint is a 409: nothing re-mints, no
 	// second mail.
-	status, _ = inviteDo(t, srv, keys["founder"], http.MethodPost,
+	status, _ = inviteDo(t, srv, memberTokens["founder"], http.MethodPost,
 		"/invitations/1/cosign", `{}`)
 	if status != http.StatusConflict {
 		t.Fatalf("post-mint cosign: %d, want 409", status)
@@ -318,7 +318,7 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 	}
 
 	// The sponsor reads the code back (the hand-off tool).
-	sc, body = inviteDo(t, srv, keys["ada"], http.MethodGet,
+	sc, body = inviteDo(t, srv, memberTokens["ada"], http.MethodGet,
 		"/invitations/1", "")
 	if sc != http.StatusOK || !strings.Contains(body, att.Code) {
 		t.Fatalf("show: %d %s", sc, body)
@@ -327,12 +327,12 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 	// The founder reads the whole chain; ada sees her own row; a
 	// stranger's list is empty and a stranger's show is a 404 with
 	// no oracle.
-	sc, body = inviteDo(t, srv, keys["founder"], http.MethodGet,
+	sc, body = inviteDo(t, srv, memberTokens["founder"], http.MethodGet,
 		"/invitations", "")
 	if sc != http.StatusOK || !strings.Contains(body, "cy@example.com") {
 		t.Fatalf("founder list: %d %s", sc, body)
 	}
-	sc, body = inviteDo(t, srv, keys["ada"], http.MethodGet,
+	sc, body = inviteDo(t, srv, memberTokens["ada"], http.MethodGet,
 		"/invitations", "")
 	if sc != http.StatusOK || !strings.Contains(body, "cy@example.com") {
 		t.Fatalf("member list: %d %s", sc, body)
@@ -355,11 +355,11 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 // floor is refused, a keyless call is the fixed 401, a ghost id is
 // a 404, and a shapeless draft is a 400.
 func TestInvitationRefusals(t *testing.T) {
-	srv, _, keys := inviteHall(
+	srv, _, memberTokens := inviteHall(
 		t, strict(), "founder", nil, "founder", "ada", "brin",
 	)
 
-	status, body := inviteDo(t, srv, keys["ada"], http.MethodPost,
+	status, body := inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"cy","email":"cy@example.com","reason":"why"}`)
 	if status != http.StatusForbidden || !strings.Contains(body, "tenure") {
@@ -395,7 +395,7 @@ func TestInvitationRefusals(t *testing.T) {
 	if status != http.StatusUnauthorized {
 		t.Fatalf("keyless draft: %d, want 401", status)
 	}
-	status, _ = inviteDo(t, srv, "mk_wrong", http.MethodPost,
+	status, _ = inviteDo(t, srv, "mt_wrong", http.MethodPost,
 		"/invitations",
 		`{"invitee":"a","email":"b","reason":"c"}`)
 	if status != http.StatusUnauthorized {
@@ -404,17 +404,17 @@ func TestInvitationRefusals(t *testing.T) {
 
 	// A ghost id is a 404; a shapeless draft is a 400; a bad id is
 	// a 400.
-	status, _ = inviteDo(t, srv, keys["brin"], http.MethodPost,
+	status, _ = inviteDo(t, srv, memberTokens["brin"], http.MethodPost,
 		"/invitations/99/cosign", `{}`)
 	if status != http.StatusNotFound {
 		t.Fatalf("ghost cosign: %d, want 404", status)
 	}
-	status, _ = inviteDo(t, srv, keys["founder"], http.MethodPost,
+	status, _ = inviteDo(t, srv, memberTokens["founder"], http.MethodPost,
 		"/invitations", `{"invitee":"cy","reason":"no email"}`)
 	if status != http.StatusBadRequest {
 		t.Fatalf("email-less draft: %d, want 400", status)
 	}
-	status, _ = inviteDo(t, srv, keys["founder"], http.MethodPost,
+	status, _ = inviteDo(t, srv, memberTokens["founder"], http.MethodPost,
 		"/invitations/x/cosign", `{}`)
 	if status != http.StatusBadRequest {
 		t.Fatalf("bad id: %d, want 400", status)
@@ -427,10 +427,10 @@ func TestInvitationRefusals(t *testing.T) {
 // reason, and no section at all when the rulebook refuses the
 // member nothing the tab would still name.
 func TestInviteBadges(t *testing.T) {
-	srv, _, keys := inviteHall(
+	srv, _, memberTokens := inviteHall(
 		t, generous(), "founder", nil, "founder", "ada",
 	)
-	sc, tab := inviteDo(t, srv, keys["ada"], http.MethodGet,
+	sc, tab := inviteDo(t, srv, memberTokens["ada"], http.MethodGet,
 		"/account/tab", "")
 	if sc != http.StatusOK ||
 		!strings.Contains(tab, `"can_invite": true`) ||
@@ -589,13 +589,13 @@ func TestInviteNote(t *testing.T) {
 // for a relay without a sender, --smtp-addr for no relay).
 func TestMailOffHints(t *testing.T) {
 	dir := t.TempDir()
-	keysPath := filepath.Join(dir, "mk.json")
-	if werr := os.WriteFile(keysPath, []byte("{}"), 0o600); werr != nil {
-		t.Fatalf("seed keys: %v", werr)
+	memberTokensPath := filepath.Join(dir, "mk.json")
+	if werr := os.WriteFile(memberTokensPath, []byte("{}"), 0o600); werr != nil {
+		t.Fatalf("seed memberTokens: %v", werr)
 	}
-	keys, err := memberkey.OpenFile(keysPath)
+	memberTokens, err := membertoken.OpenFile(memberTokensPath)
 	if err != nil {
-		t.Fatalf("keys: %v", err)
+		t.Fatalf("memberTokens: %v", err)
 	}
 	led, err := ledger.Open(filepath.Join(dir, "ledger.db"))
 	if err != nil {
@@ -605,7 +605,9 @@ func TestMailOffHints(t *testing.T) {
 	var sink lockedBuffer
 	log := bufferLogger(&sink)
 	base := serverCfg{inv: inviteCfg{smtpAddr: "r:25"}}
-	if s := inviteWiringOf(base, keys, led, "http://127.0.0.1:1", log); s == nil {
+	if s := inviteWiringOf(
+		base, memberTokens, led, "http://127.0.0.1:1", log,
+	); s == nil {
 		t.Fatal("the surface did not wire")
 	}
 	for _, want := range []string{
@@ -621,17 +623,23 @@ func TestMailOffHints(t *testing.T) {
 	on := base
 	on.notify = notifyCfg{email: "founder@g.example"}
 	var sink2 lockedBuffer
-	inviteWiringOf(on, keys, led, "http://127.0.0.1:1", bufferLogger(&sink2))
+	inviteWiringOf(
+		on, memberTokens, led, "http://127.0.0.1:1", bufferLogger(&sink2),
+	)
 	if !strings.Contains(sink2.String(), "founder notices") {
 		t.Errorf("the aside is missing with mail on:\n%s", sink2.String())
 	}
 	// The per-mint hint follows the shape.
-	s := inviteWiringOf(base, keys, led, "http://127.0.0.1:1", discardLogger())
+	s := inviteWiringOf(
+		base, memberTokens, led, "http://127.0.0.1:1", discardLogger(),
+	)
 	if s.mailOff != "--smtp-from" {
 		t.Errorf("relay-without-sender hint = %q, want --smtp-from", s.mailOff)
 	}
 	bare := serverCfg{}
-	s2 := inviteWiringOf(bare, keys, led, "http://127.0.0.1:1", discardLogger())
+	s2 := inviteWiringOf(
+		bare, memberTokens, led, "http://127.0.0.1:1", discardLogger(),
+	)
 	if s2.mailOff != "--smtp-addr" {
 		t.Errorf("no-relay hint = %q, want --smtp-addr", s2.mailOff)
 	}
@@ -725,10 +733,10 @@ func intToStr(n int64) string {
 // double code, no double send.
 func TestConcurrentCosignRace(t *testing.T) {
 	sender := &fakeSender{}
-	srv, _, keys := inviteHall(
+	srv, _, memberTokens := inviteHall(
 		t, generous(), "founder", sender, "founder", "ada", "brin", "cy",
 	)
-	status, body := inviteDo(t, srv, keys["ada"], http.MethodPost,
+	status, body := inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"dee","email":"dee@example.com","reason":"a friend"}`)
 	if status != http.StatusCreated {
@@ -741,7 +749,7 @@ func TestConcurrentCosignRace(t *testing.T) {
 	results := make(chan result, 2)
 	for _, m := range []string{"brin", "cy"} {
 		go func(member string) {
-			sc, b := inviteDo(t, srv, keys[member], http.MethodPost,
+			sc, b := inviteDo(t, srv, memberTokens[member], http.MethodPost,
 				"/invitations/1/cosign", `{}`)
 			results <- result{sc, b}
 		}(m)
@@ -777,13 +785,13 @@ func TestConcurrentCosignRace(t *testing.T) {
 // a spent code answers 404, and the RFC3339 round-trip in the
 // lookup is the code under test, not a fake seam.
 func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
-	srv, led, keys := inviteHall(
+	srv, led, memberTokens := inviteHall(
 		t, generous(), "founder", nil, "founder", "ada",
 	)
 	// Mint a past-expiry code directly in the store: the API always
 	// stamps a week out, so the dead code is built at the ledger's
 	// own door.
-	status, _ := inviteDo(t, srv, keys["ada"], http.MethodPost,
+	status, _ := inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"cy","email":"cy@example.com","reason":"a friend"}`)
 	if status != http.StatusCreated {
@@ -804,7 +812,7 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 	}
 
 	// A spent code is unknown — grants exactly once.
-	status, _ = inviteDo(t, srv, keys["ada"], http.MethodPost,
+	status, _ = inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"dee","email":"dee@example.com","reason":"another"}`)
 	if status != http.StatusCreated {

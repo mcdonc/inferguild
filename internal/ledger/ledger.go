@@ -208,7 +208,7 @@ var schemaV4SQL string
 var schemaV5SQL string
 
 // schemaV6SQL is migration v6 (#133): the metered row's token
-// column — the serving token's label the row names. Frozen at
+// column — the API key's label the row names. Frozen at
 // release like every migration text; schema.sql is the current
 // shape this composes into.
 //
@@ -222,6 +222,15 @@ var schemaV6SQL string
 //
 //go:embed schema_v7.sql
 var schemaV7SQL string
+
+// schemaV9SQL is migration v9 (#228): the grant's recorded
+// fingerprint carries the token word — a RENAME COLUMN of v7's
+// key_hash to token_hash, the same value under the renamed word.
+// Frozen at release like every migration text; schema.sql is the
+// current shape this composes into.
+//
+//go:embed schema_v9.sql
+var schemaV9SQL string
 
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
@@ -257,12 +266,13 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 // transaction together with its version row. The catalog is
 // versioned; the ledger's store is too. Concurrency: the v1/v2
 // DDL is IF NOT EXISTS, so the loser of two processes racing a
-// fresh store's first open is benign; v3's, v4's, and v6's ALTERs
-// have no such form, and their loser fails Open loudly (duplicate
-// column) — a boot failure to fix, never corruption.
+// fresh store's first open is benign; v3's, v4's, v6's ALTERs, and
+// v9's RENAME COLUMN have no such form, and their loser fails Open
+// loudly (duplicate column) — a boot failure to fix, never
+// corruption.
 var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
-	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL,
+	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
 }
 
 func migrate(db *sql.DB) error {

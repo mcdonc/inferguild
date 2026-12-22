@@ -38,7 +38,7 @@ type Metered struct {
 	// voided. Recorded per node — the sharpened vocabulary exists
 	// from day one; routing consequences are later issues.
 	Sharpened bool
-	// Token is the serving token's label (#133) — the app whose
+	// Token is the API key's label (#133) — the app whose
 	// credential authenticated the request. A leak is attributable
 	// to its app here, not only in the guildhall's log. Empty for
 	// the dev loop and for rows written before #133.

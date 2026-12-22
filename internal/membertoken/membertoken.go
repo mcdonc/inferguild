@@ -1,20 +1,20 @@
-// Package memberkey is the guildhall's client-credential persistence
-// (issue #53): which member a Bearer key names — the account root.
+// Package membertoken is the guildhall's client-credential persistence
+// (issue #53): which member a Bearer token names — the account root.
 // It authenticates the member's acts through the member API (#157):
-// links, address, tokens, the tab. It stopped opening the
+// links, address, API keys, the tab. It stopped opening the
 // OpenAI-facing surface with #133, which gave the apps their own
-// serving tokens
-// (internal/servingtoken); the prefix is the split — a mk_ key never
-// answers /v1, an st_ token never signs in. It is deliberately a
+// API keys (internal/apikey); the prefix is the split — a mt_
+// token never answers /v1, an st_ key never signs in, and after
+// #228's clean prefix cutover an st_ key authenticates nowhere.
 // second store beside internal/identity (the node tokens #20's dials
 // authenticate with): credential kinds and files stay one-to-one,
 // no cross-use — a node token never opens a client surface and a
-// member key never dials /node.
+// member token never dials /node.
 //
-// A key is an opaque random string (mk_ + 32 random bytes, hex). The
+// A token is an opaque random string (mt_ + 32 random bytes, hex). The
 // file holds only the key's SHA-256 hash — never the key itself —
 // so a read of the file (backup leak, curious operator) yields no
-// usable credential. High-entropy keys need no salt; the hash is
+// usable credential. High-entropy tokens need no salt; the hash is
 // the whole storage story. The plaintext is printed once at issue
 // and lives only in the member's client config.
 //
@@ -23,7 +23,7 @@
 // deletes a line — takes effect at the next request with no restart
 // and no cache to go stale. A file that stopped parsing
 // authenticates nobody (fail closed).
-package memberkey
+package membertoken
 
 import (
 	"crypto/rand"
@@ -42,10 +42,10 @@ import (
 	"github.com/mcdonc/inferguild/internal/lockfile"
 )
 
-// Prefix begins every member key: recognizable in a config file, a
-// log line pasted by mistake, or a secret-scanning pass — and
+// Prefix begins every member token: recognizable in a config file,
+// a log line pasted by mistake, or a secret-scanning pass — and
 // useless without its random half.
-const Prefix = "mk_"
+const Prefix = "mt_"
 
 // entry is one key's stored shape, keyed by the key's SHA-256 hex.
 type entry struct {
@@ -109,13 +109,13 @@ func (s *Map) Lookup(presented string) (string, bool) {
 // (identity.Store's rule, kept here).
 func (s *Map) Revoke(presented string) error {
 	if presented == "" {
-		return fmt.Errorf("memberkey: revoke needs a key, not an empty string")
+		return fmt.Errorf("membertoken: revoke needs a key, not an empty string")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := Fingerprint(presented)
 	if _, ok := s.m[h]; !ok {
-		return fmt.Errorf("memberkey: no such key to revoke")
+		return fmt.Errorf("membertoken: no such key to revoke")
 	}
 	delete(s.m, h)
 	return nil
@@ -126,7 +126,8 @@ func (s *Map) Revoke(presented string) error {
 // one honest number per store — not an error.
 func (s *Map) RevokeMember(member string) (int, error) {
 	if member == "" {
-		return 0, fmt.Errorf("memberkey: revoke needs a member, not an empty string")
+		return 0, fmt.Errorf(
+			"membertoken: revoke needs a member, not an empty string")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -251,7 +252,7 @@ func (s *File) Lookup(presented string) (string, bool) {
 // Revoke implements the shared method set; see Map.Revoke.
 func (s *File) Revoke(presented string) error {
 	if presented == "" {
-		return fmt.Errorf("memberkey: revoke needs a key, not an empty string")
+		return fmt.Errorf("membertoken: revoke needs a key, not an empty string")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -262,7 +263,7 @@ func (s *File) Revoke(presented string) error {
 		}
 		h := Fingerprint(presented)
 		if _, ok := m[h]; !ok {
-			return fmt.Errorf("memberkey: no such key to revoke")
+			return fmt.Errorf("membertoken: no such key to revoke")
 		}
 		delete(m, h)
 		return save(s.path, m)
@@ -272,7 +273,8 @@ func (s *File) Revoke(presented string) error {
 // RevokeMember implements the shared method set; see Map.RevokeMember.
 func (s *File) RevokeMember(member string) (int, error) {
 	if member == "" {
-		return 0, fmt.Errorf("memberkey: revoke needs a member, not an empty string")
+		return 0, fmt.Errorf(
+			"membertoken: revoke needs a member, not an empty string")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -323,12 +325,12 @@ func Bearer(req *http.Request) (string, bool) {
 func generate(member string) (key, hashHex string, err error) {
 	if member == "" {
 		return "", "", fmt.Errorf(
-			"memberkey: issue needs a member, not an empty string",
+			"membertoken: issue needs a member, not an empty string",
 		)
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
-		return "", "", fmt.Errorf("memberkey: mint: %w", err)
+		return "", "", fmt.Errorf("membertoken: mint: %w", err)
 	}
 	key = Prefix + hex.EncodeToString(raw)
 	return key, Fingerprint(key), nil
@@ -355,19 +357,19 @@ var now = func() string { return time.Now().UTC().Format(time.RFC3339) }
 func load(path string) (map[string]entry, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("memberkey: read %s: %w", path, err)
+		return nil, fmt.Errorf("membertoken: read %s: %w", path, err)
 	}
 	var m map[string]entry
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, fmt.Errorf(
-			"memberkey: parse %s: not a member-keys file: %w",
+			"membertoken: parse %s: not a member-keys file: %w",
 			path,
 			err,
 		)
 	}
 	for h, e := range m {
 		if h == "" || e.Member == "" {
-			return nil, fmt.Errorf("memberkey: %s: empty hash or member", path)
+			return nil, fmt.Errorf("membertoken: %s: empty hash or member", path)
 		}
 	}
 	return m, nil
@@ -383,7 +385,7 @@ func load(path string) (map[string]entry, error) {
 func save(path string, m map[string]entry) error {
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
-		return fmt.Errorf("memberkey: encode %s: %w", path, err)
+		return fmt.Errorf("membertoken: encode %s: %w", path, err)
 	}
 	b = append(b, '\n')
 	mode := os.FileMode(0o600)
@@ -391,7 +393,7 @@ func save(path string, m map[string]entry) error {
 		mode = st.Mode().Perm()
 	}
 	if err := atomicfile.WriteMode(path, b, mode); err != nil {
-		return fmt.Errorf("memberkey: write %s: %w", path, err)
+		return fmt.Errorf("membertoken: write %s: %w", path, err)
 	}
 	return nil
 }

@@ -42,7 +42,7 @@ Then add an `inferguild` key to pi's global `settings.json`
 
 `hall` is the same value the guild CLI reads. `/v1` is appended when
 it is absent. `tokenFile` is the path to a file. The file's contents
-are a serving token. Mint it with `guild token issue`. The token is
+are an API key. Mint it with `guild issue`. The token is
 the app's key, not the member's. It spends your tab and nothing else.
 Reading the token from a file keeps the secret out of `settings.json`
 and out of the process environment, where it would be world-readable.

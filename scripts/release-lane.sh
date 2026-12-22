@@ -59,10 +59,10 @@ cp keys/guild-engine-signing.pub "$rel/"
 
 echo "release-lane: booting the guildhall as the release channel" >&2
 echo '{}' > "$tmp/tokens.json"
-echo '{}' > "$tmp/keys.json"
-echo '{}' > "$tmp/api-tokens.json"
+echo '{}' > "$tmp/member-tokens.json"
+echo '{}' > "$tmp/api-keys.json"
 "$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
-  --member-keys "$tmp/keys.json" --api-tokens "$tmp/api-tokens.json" \
+  --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
   --release-dir "$rel" &> "$tmp/guildhall.log" &
 gh=$!
 up=""
@@ -196,9 +196,9 @@ for _ in $(seq 1 200); do
   sleep 0.1
 done
 [ -n "$code" ] || fail "the installed daemon never requested a link: $(cat "$tmp/guild.log")"
-echo "release-lane: approving the machine (code $code) as member demo, under the member key" >&2
-demo_key=$("$tmp/guildhall" key issue --member demo --keys "$tmp/keys.json")
-GUILD_KEY="$demo_key" "$tmp/daemon" link approve "$code" --hall "http://$addr" > /dev/null
+echo "release-lane: approving the machine (code $code) as member demo, under the member token" >&2
+demo_mtok=$("$tmp/guildhall" token issue --member demo --member-tokens "$tmp/member-tokens.json")
+GUILD_TOKEN="$demo_mtok" "$tmp/daemon" link approve "$code" --hall "http://$addr" > /dev/null
 ok=""
 for _ in $(seq 1 200); do
   grep -q "guildhall connected" "$tmp/guild.log" && ok=1 && break

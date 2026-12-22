@@ -293,7 +293,7 @@ func TestFileMintAtomicNoTempLeftBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The lock file stays — the write fence's residue, the same
-	// shape memberkey and servingtoken leave — but no temp file does.
+	// shape membertoken and apikey leave — but no temp file does.
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), ".lock") {

@@ -119,10 +119,10 @@ type modelObject struct {
 
 // ModelsHandler serves GET /v1/models. Mount beside the chat
 // endpoint; the guildhall's mux owns the paths. The same
-// serving-token gate guards both client-facing routes (#53, #133):
+// api-key gate guards both client-facing routes (#53, #133):
 // the Book of Rates leaks live state, so it is no more public than
-// the chat surface — and a member key opens neither, the account
-// root's old OpenAI-surface job now the serving token's.
+// the chat surface — and a member token opens neither, the account
+// root's old OpenAI-surface job now the API key's.
 func (r *Relay) ModelsHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {

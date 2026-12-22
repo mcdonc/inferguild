@@ -56,9 +56,9 @@ var (
 // Invitation is one attestation row: who vouched for whom, for
 // whom, why, and where the lifecycle stands. Times are the store's
 // fixed-width UTC strings; Cosigner, MintedAt, Expires, GrantedAt,
-// and KeyHash are empty until their lifecycle step lands. Code is
-// empty until the mint — the two-signature gate's teeth. KeyHash is
-// the minted member key's fingerprint, written by the grant (#120):
+// and TokenHash are empty until their lifecycle step lands. Code is
+// empty until the mint — the two-signature gate's teeth. TokenHash is
+// the minted member token's fingerprint, written by the grant (#120):
 // the accepted account answers through the chain down to the key
 // it minted, and the founder can match the row to the keys-file
 // entry that holds the same hash.
@@ -76,7 +76,7 @@ type Invitation struct {
 	MintedAt   string
 	Expires    string
 	GrantedAt  string
-	KeyHash    string
+	TokenHash  string
 }
 
 // invitationOf builds the read shape from a generated row.
@@ -95,7 +95,7 @@ func invitationOf(r queries.Invitation) Invitation {
 		MintedAt:   r.MintedAt,
 		Expires:    r.Expires,
 		GrantedAt:  r.GrantedAt,
-		KeyHash:    r.KeyHash,
+		TokenHash:  r.TokenHash,
 	}
 }
 
@@ -347,8 +347,8 @@ func (s *Store) Grants() ([]Invitation, error) {
 
 // GrantInvitation marks a minted code spent — the signup surfaces'
 // (#120) redemption step, the browser page and the JSON route
-// alike. keyHash is the minted member key's fingerprint (the
-// memberkey store's own SHA-256 hex): the accepted account lands
+// alike. keyHash is the minted member token's fingerprint (the
+// membertoken store's own SHA-256 hex): the accepted account lands
 // in the attestation chain answerable — sponsor, cosigner, reason,
 // accepted-at, key. Exactly once, and only while the code lives:
 // an expired code refuses here, the one place that owns the
@@ -359,7 +359,7 @@ func (s *Store) Grants() ([]Invitation, error) {
 func (s *Store) GrantInvitation(id int64, keyHash string) error {
 	if keyHash == "" {
 		return fmt.Errorf(
-			"ledger: grant invitation %d needs the minted key's fingerprint",
+			"ledger: grant invitation %d needs the minted token's fingerprint",
 			id,
 		)
 	}
@@ -368,7 +368,7 @@ func (s *Store) GrantInvitation(id int64, keyHash string) error {
 	res, err := s.q.GrantInvitation(context.Background(),
 		queries.GrantInvitationParams{
 			GrantedAt: formatTS(time.Now()),
-			KeyHash:   keyHash,
+			TokenHash: keyHash,
 			ID:        id,
 			Expires:   formatTS(time.Now()),
 		})

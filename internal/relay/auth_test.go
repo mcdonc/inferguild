@@ -1,11 +1,11 @@
 package relay_test
 
-// The serving-token gate (#133, the gate #53 built): the
+// The api-key gate (#133, the gate #53 built): the
 // client-facing surface — POST /v1/chat/completions and GET
 // /v1/models — authenticates through Config.Identify, and ok false
 // answers 401 before the router, before the body, before anything
 // else happens. These tests pin the gate's contract: one fixed 401
-// for every bad credential — a member key included, the account
+// for every bad credential — a member token included, the account
 // root refused on this surface since #133 (no oracle), attribution
 // through to the ledger rows and the debit leg for a valid token,
 // and a revocation that stops service at the next request.
@@ -20,11 +20,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/relay"
-	"github.com/mcdonc/inferguild/internal/servingtoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -34,23 +34,23 @@ import (
 func deny(*http.Request) (string, string, bool) { return "", "", false }
 
 // lookupFrom builds the Identify main wires (#53, #133): the Bearer
-// token the request presents, through the serving-token store, to
+// token the request presents, through the api-key store, to
 // its member and label — and the member it names ensured in the
 // ledger before the request proceeds, because the metering row and
 // the debit leg both carry a foreign key on the members table. led
 // may be nil (the guildhall without --ledger). The path is
 // per-request with no cache — the same wiring the server runs,
-// member keys included in the refusal (the prefix test below).
+// member tokens included in the refusal (the prefix test below).
 func lookupFrom(
-	toks *servingtoken.Map,
+	toks *apikey.Map,
 	led *ledger.Store,
 ) func(*http.Request) (string, string, bool) {
 	return func(req *http.Request) (string, string, bool) {
-		tok, ok := memberkey.Bearer(req)
+		tok, ok := membertoken.Bearer(req)
 		if !ok {
 			return "", "", false
 		}
-		if !strings.HasPrefix(tok, servingtoken.Prefix) {
+		if !strings.HasPrefix(tok, apikey.Prefix) {
 			return "", "", false
 		}
 		member, label, ok := toks.Lookup(tok)
@@ -104,7 +104,7 @@ func bodyOf(t *testing.T, resp *http.Response) []byte {
 }
 
 // TestAuthRequiredBeforeRouter pins the gate's placement: a request
-// without a valid member key gets 401 — not the router's 404 for an
+// without a valid member token gets 401 — not the router's 404 for an
 // unserved model, not the parse errors of a bad body. The body's
 // size and shape are no business of a caller without a key.
 func TestAuthRequiredBeforeRouter(t *testing.T) {
@@ -114,7 +114,7 @@ func TestAuthRequiredBeforeRouter(t *testing.T) {
 	// The model is served by nobody, so an unauthenticated-but-let-
 	// through request would 404 at the router; a rejected one must
 	// never reach that far.
-	for _, auth := range []string{"", "Basic dXNlcjpwYXNz", "Bearer mk_garbage"} {
+	for _, auth := range []string{"", "Basic dXNlcjpwYXNz", "Bearer mt_garbage"} {
 		resp := postChatAuth(t, srv, chatBody("m-q4", "hi", false), auth)
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("auth %q: status %d, want 401", auth, resp.StatusCode)
@@ -129,15 +129,15 @@ func TestAuthRequiredBeforeRouter(t *testing.T) {
 // key and a never-issued one are the same test subject, not a
 // constant stub.
 func TestAuth401HasNoOracle(t *testing.T) {
-	toks := servingtoken.NewMap(nil)
+	toks := apikey.NewMap(nil)
 	if _, err := toks.Issue("ghost", "ghost-app"); err != nil {
 		t.Fatalf("issue: %v", err)
 	}
 	_, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Identify = lookupFrom(toks, nil)
 	})
-	// st_gone is never minted; st_real existed and was revoked —
-	// both must render the identical body. mk_real is a live member
+	// sk_gone is never minted; sk_real existed and was revoked —
+	// both must render the identical body. mt_real is a live member
 	// key: the account root, refused on this surface since #133, and
 	// its refusal is the same fixed body too (no oracle in the kind
 	// of credential either).
@@ -152,15 +152,15 @@ func TestAuth401HasNoOracle(t *testing.T) {
 	for i, auth := range []string{
 		"",
 		"Basic dXNlcjpwYXNz",
-		"Bearer st_gone",
+		"Bearer sk_gone",
 		"Bearer " + real,
-		"Bearer mk_live_member_key",
+		"Bearer mt_live_member_token",
 	} {
 		resp := postChatAuth(t, srv, chatBody("m-q4", "hi", false), auth)
 		b := bodyOf(t, resp)
 		if i == 0 {
 			first = b
-			if !strings.Contains(string(b), "invalid or missing API token") {
+			if !strings.Contains(string(b), "invalid or missing API key") {
 				t.Fatalf("body %q does not carry the fixed message", b)
 			}
 			continue
@@ -195,7 +195,7 @@ func respWwwAuth(t *testing.T, srv *httptest.Server) string {
 // request, through the same wiring, with no cached allow.
 func TestValidTokenMeteredAndDebited(t *testing.T) {
 	led := openTestLedger(t)
-	toks := servingtoken.NewMap(nil)
+	toks := apikey.NewMap(nil)
 	tok, err := toks.Issue("alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
@@ -295,10 +295,10 @@ func TestValidTokenMeteredAndDebited(t *testing.T) {
 
 // TestModelsHandlerAuth pins the second client-facing route: the
 // Book of Rates is no more public than the chat surface — 401
-// without a valid token (a member key counts as without), the list
+// without a valid token (a member token counts as without), the list
 // with one.
 func TestModelsHandlerAuth(t *testing.T) {
-	toks := servingtoken.NewMap(nil)
+	toks := apikey.NewMap(nil)
 	tok, err := toks.Issue("alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
@@ -325,15 +325,15 @@ func TestModelsHandlerAuth(t *testing.T) {
 	if resp := get(""); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("no key: status %d, want 401", resp.StatusCode)
 	}
-	if resp := get("Bearer mk_bogus"); resp.StatusCode != http.StatusUnauthorized {
+	if resp := get("Bearer mt_bogus"); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("bogus token: status %d, want 401", resp.StatusCode)
 	}
-	// A member key is not a serving token: the account root has no
+	// A member token is not an API key: the account root has no
 	// /v1 job anymore (#133).
-	resp := get("Bearer mk_real_member_key")
+	resp := get("Bearer mt_real_member_token")
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf(
-			"member key: status %d, want 401 — the account root has no /v1 job",
+			"member token: status %d, want 401 — the account root has no /v1 job",
 			resp.StatusCode,
 		)
 	}

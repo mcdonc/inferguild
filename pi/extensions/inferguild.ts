@@ -6,7 +6,7 @@
  * (#45): every entry is a catalog model at least one connected
  * node is serving right now (#179). This extension registers the
  * `inferguild` provider in code — baseUrl, openai-completions,
- * serving token — so no member hand-edits `models.json`, and
+ * API key — so no member hand-edits `models.json`, and
  * refreshes the catalog through pi's refreshModels hook: every
  * time the model picker opens, the served set is re-read, so a
  * node dropping a model removes it and a lane adding one shows it.
@@ -22,8 +22,7 @@
  *
  * `hall` is the guildhall's base URL, the same value the guild CLI
  * reads; /v1 is appended when absent. `tokenFile` is the path to a
- * file whose trimmed contents are a serving token (guild token
- * issue --label ...). The token is the app's key, not the member's:
+ * file whose trimmed contents are an API key (`guild issue --label ...`). The token is the app's key, not the member's:
  * it spends the tab and nothing else. Reading it from a file keeps
  * the secret out of settings.json and out of the environment, where
  * it would be world-readable.
@@ -376,7 +375,7 @@ function readSettingsBlock(): Record<string, unknown> | null {
   }
 }
 
-/** The serving token at `path`, trimmed. Null when the file does
+/** The API key at `path`, trimmed. Null when the file does
  * not read. The path is configuration and may be logged; the
  * contents are the secret and are never logged. */
 function readTokenFile(path: string): string | null {

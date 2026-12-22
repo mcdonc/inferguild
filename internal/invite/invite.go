@@ -140,7 +140,7 @@ type Member struct {
 // MayDraft says whether the member may write a new invitation: nil
 // grants, the error is the refusal the API and the account badge
 // both show. The founder drafts without a gate — the guild's trust
-// root mints member keys unilaterally already, and their invitation
+// root mints member tokens unilaterally already, and their invitation
 // self-executes.
 func MayDraft(g Guild, m Member) error {
 	if m.Name == g.Founder {

@@ -46,7 +46,7 @@ type Invitation struct {
 	MintedAt   string
 	Expires    string
 	GrantedAt  string
-	KeyHash    string
+	TokenHash  string
 }
 
 type Journal struct {

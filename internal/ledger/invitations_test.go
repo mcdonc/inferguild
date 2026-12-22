@@ -453,11 +453,11 @@ func TestGrantRecordsTheFingerprint(t *testing.T) {
 	if err != nil || got == nil {
 		t.Fatalf("Invitation: %v", err)
 	}
-	if got.GrantedAt == "" || got.KeyHash != fp {
+	if got.GrantedAt == "" || got.TokenHash != fp {
 		t.Fatalf("granted row = %+v; want accepted stamp and the fingerprint", got)
 	}
 	byCode, err := s.InvitationByCode("inv_FINGERPR12")
-	if err != nil || byCode == nil || byCode.KeyHash != got.KeyHash {
+	if err != nil || byCode == nil || byCode.TokenHash != got.TokenHash {
 		t.Fatalf("InvitationByCode = %+v, %v; want the same row", byCode, err)
 	}
 
@@ -469,7 +469,7 @@ func TestGrantRecordsTheFingerprint(t *testing.T) {
 	}
 	g := grants[0]
 	if g.Invitee != "cy" || g.Sponsor != "ada" || g.Cosigner != "brin" ||
-		g.KeyHash != got.KeyHash {
+		g.TokenHash != got.TokenHash {
 		t.Fatalf("grant row = %+v; want cy vouched by ada and brin", g)
 	}
 }

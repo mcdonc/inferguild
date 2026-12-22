@@ -99,6 +99,47 @@ import (
 // -ldflags "-X main.version=...". "dev" marks an unstamped build.
 var version = "dev"
 
+// dispatch routes one verb to its runner and exits with the
+// runner's code. A verb nothing claims returns here, and main
+// answers with the usage.
+func dispatch(verb string, args []string) {
+	switch verb {
+	case "serve":
+		os.Exit(runDaemon(args))
+	case "setup":
+		os.Exit(runSetup(args))
+	case "pause", "resume", "status":
+		if run, ok := controlCommands[verb]; ok {
+			os.Exit(run(args))
+		}
+	case "catalog":
+		// The founder's queue verbs (#191) take sub-verbs;
+		// anything else — the offline view's own flags — stays
+		// #180's read.
+		if len(args) > 0 {
+			switch args[0] {
+			case "proposals", "approve", "deny", "list":
+				os.Exit(runCatalogQueue(args))
+			}
+		}
+		os.Exit(runCatalogView(args))
+	case "join":
+		os.Exit(runJoin(args))
+	case "link":
+		os.Exit(runLink(args))
+	case "address":
+		os.Exit(runAddress(args))
+	case "issue":
+		os.Exit(runIssue(args))
+	case "revoke":
+		os.Exit(runRevoke(args))
+	case "tab":
+		os.Exit(runTab(args))
+	case "invite":
+		os.Exit(runInvite(args))
+	}
+}
+
 func main() {
 	// The verb dispatch (issue #157): one binary, three scopes. The
 	// serving scope — `guild serve` (the daemon the systemd unit
@@ -107,10 +148,10 @@ func main() {
 	// Book of Rates, offline — #180), and the control clients
 	// `guild pause`, `guild resume`, and `guild status` — is today's
 	// daemon surface under one roof. The member scope — `guild
-	// join`, `guild link`, `guild address`, `guild token`, `guild
-	// tab`, and `guild invite` (#117's verbs, moved from the
+	// join`, `guild link`, `guild address`, `guild issue`, `guild
+	// revoke`, `guild tab`, and `guild invite` (#117's verbs, moved from the
 	// guildhall binary by #191) — is the hall's Bearer API driven
-	// from the member's own machine, the member key typed or piped
+	// from the member's own machine, the member token typed or piped
 	// per act, never argv, never stored. The founder scope (#191) —
 	// `guild catalog proposals|approve|deny` and the founder's
 	// halves of the token verbs — rides the same Bearer API under
@@ -118,41 +159,7 @@ func main() {
 	// mark, checked hall-side. `guild` with no verb prints the
 	// usage and exits 2; nothing runs by accident.
 	if len(os.Args) > 1 {
-		verb := os.Args[1]
-		args := os.Args[2:]
-		switch verb {
-		case "serve":
-			os.Exit(runDaemon(args))
-		case "setup":
-			os.Exit(runSetup(args))
-		case "pause", "resume", "status":
-			if run, ok := controlCommands[verb]; ok {
-				os.Exit(run(args))
-			}
-		case "catalog":
-			// The founder's queue verbs (#191) take sub-verbs;
-			// anything else — the offline view's own flags — stays
-			// #180's read.
-			if len(args) > 0 {
-				switch args[0] {
-				case "proposals", "approve", "deny", "list":
-					os.Exit(runCatalogQueue(args))
-				}
-			}
-			os.Exit(runCatalogView(args))
-		case "join":
-			os.Exit(runJoin(args))
-		case "link":
-			os.Exit(runLink(args))
-		case "address":
-			os.Exit(runAddress(args))
-		case "token":
-			os.Exit(runToken(args))
-		case "tab":
-			os.Exit(runTab(args))
-		case "invite":
-			os.Exit(runInvite(args))
-		}
+		dispatch(os.Args[1], os.Args[2:])
 	}
 	fmt.Fprintf(os.Stderr, usageText, halladdr.Base())
 	os.Exit(2)
@@ -162,24 +169,24 @@ func main() {
 // one screen. An unknown verb lands here too.
 const usageText = `usage: guild <verb> [flags]
 
-member verbs (the hall's Bearer API; the member key is typed or
+member verbs (the hall's Bearer API; the member token is typed or
 piped per act — never argv, never stored):
-  guild join <invite-code>        redeem an invite; the member key prints once
+  guild join <invite-code>        redeem an invite; the member token prints once
   guild link list|approve|deny    manage machines asking to be linked
   guild address set <address>     re-point the account's address
-  guild token issue|revoke        mint and revoke serving tokens for your apps
+  guild issue|revoke          mint and revoke API keys for your apps
   guild tab                       the pull-record view: the numbers, the records
   guild invite draft|cosign|show|list
                                   the two-member attestation flow (#117)
 
 founder verbs (the same Bearer API, the founding cohort alone —
-the founder key from $GUILD_KEY, stdin, or the prompt):
+the founder key from $GUILD_TOKEN, stdin, or the prompt):
   guild catalog proposals|approve|deny
                                   read and decide the model-proposal queue
   guild catalog list              the hall's accepted Book of Rates
-  guild token issue --member <name> --label <app>
-                                  mint a serving token for a member
-  guild token revoke <member> <label>
+  guild issue --member <name> --label <app>
+                                  mint an API key for a member
+  guild revoke <member> <label>
                                   kill a member's app token by name
 
 serving verbs (the daemon under the same roof):
@@ -191,8 +198,8 @@ serving verbs (the daemon under the same roof):
   guild pause | resume | status   the running daemon's control clients
 
 flags every member and founder verb takes: --hall URL (default
-$GUILD_HALL or %s); the member key comes from
-$GUILD_KEY, stdin when piped, or the terminal prompt.
+$GUILD_HALL or %s); the member token comes from
+$GUILD_TOKEN, stdin when piped, or the terminal prompt.
 `
 
 // runDaemon is the daemon proper (`guild serve`): flags in,
@@ -663,7 +670,7 @@ type statusAccount struct {
 // capacity frame carries. The ledger half fetches the member's
 // numbers from the guildhall's account route, authenticated with
 // this node's token (the credential a linked node holds; the
-// member key stays with the member, and #133 keeps the serving
+// member token stays with the member, and #133 keeps the serving
 // tokens on the machines that call the OpenAI surface).
 // Either half may fail alone — the report prints what it got and
 // names what it could not; only both failing is a failed command.
@@ -971,7 +978,7 @@ func showLink(code, hall string) {
 	fmt.Fprintf(
 		os.Stderr,
 		"guild: this machine asks to join — approve code %s from a "+
-			"machine holding your member key (`guild link approve %s --hall %s`, "+
+			"machine holding your member token (`guild link approve %s --hall %s`, "+
 			"`guild link list` shows every machine asking); waiting\n",
 		code,
 		code,

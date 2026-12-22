@@ -1,4 +1,4 @@
-package memberkey_test
+package membertoken_test
 
 import (
 	"crypto/sha256"
@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mcdonc/inferguild/internal/memberkey"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
 // issueKey is the test helper: mint one key for a member, failing
@@ -23,8 +23,8 @@ func issueKey(t *testing.T, s interface {
 	if err != nil {
 		t.Fatalf("issue for %s: %v", member, err)
 	}
-	if !strings.HasPrefix(key, memberkey.Prefix) {
-		t.Fatalf("key %q lacks the %q prefix", key, memberkey.Prefix)
+	if !strings.HasPrefix(key, membertoken.Prefix) {
+		t.Fatalf("key %q lacks the %q prefix", key, membertoken.Prefix)
 	}
 	return key
 }
@@ -34,12 +34,12 @@ func issueKey(t *testing.T, s interface {
 // and a revoked key resolve to nothing.
 func TestIssueLookupRoundtrip(t *testing.T) {
 	t.Run("map", func(t *testing.T) {
-		s := memberkey.NewMap(nil)
+		s := membertoken.NewMap(nil)
 		key := issueKey(t, s, "alice")
 		if m, ok := s.Lookup(key); !ok || m != "alice" {
 			t.Fatalf("lookup = %q, %v; want alice, true", m, ok)
 		}
-		if _, ok := s.Lookup(memberkey.Prefix + "not-a-real-key-at-all-000000"); ok {
+		if _, ok := s.Lookup(membertoken.Prefix + "not-a-real-key"); ok {
 			t.Fatal("a bogus key authenticated")
 		}
 		if _, ok := s.Lookup(""); ok {
@@ -54,7 +54,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 	})
 	t.Run("file", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "keys.json")
-		s, err := memberkey.CreateFile(path)
+		s, err := membertoken.CreateFile(path)
 		if err != nil {
 			t.Fatalf("create: %v", err)
 		}
@@ -64,7 +64,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 		}
 		// A second handle on the same path (the running server's
 		// view) sees the CLI's writes: the file is the store.
-		srv, err := memberkey.OpenFile(path)
+		srv, err := membertoken.OpenFile(path)
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
@@ -79,7 +79,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 // (backup leak, curious operator) yields no usable credential.
 func TestFileNeverStoresPlaintext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
-	s, err := memberkey.CreateFile(path)
+	s, err := membertoken.CreateFile(path)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestIssuePreservesStoreMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store, err := memberkey.OpenFile(path)
+	store, err := membertoken.OpenFile(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -153,14 +153,14 @@ func mustMode(t *testing.T, path string) os.FileMode {
 func TestRevokeStopsServiceImmediately(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
 	// The CLI mints (creating the file on the first issue).
-	cli, err := memberkey.CreateFile(path)
+	cli, err := membertoken.CreateFile(path)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	key := issueKey(t, cli, "carol")
 	// The server opens the same path — its handle lives for the
 	// process's whole run.
-	srv, err := memberkey.OpenFile(path)
+	srv, err := membertoken.OpenFile(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 // the file is the store, and every operation re-reads it.
 func TestHandEditRevocation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
-	s, err := memberkey.CreateFile(path)
+	s, err := membertoken.CreateFile(path)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -213,8 +213,8 @@ func TestHandEditRevocation(t *testing.T) {
 // TestRevokeUnknownErrors pins the operator-typo rule: revoking a
 // key that does not exist is an error, not a silent success.
 func TestRevokeUnknownErrors(t *testing.T) {
-	s := memberkey.NewMap(nil)
-	if err := s.Revoke(memberkey.Prefix + "never-issued-deadbeef"); err == nil {
+	s := membertoken.NewMap(nil)
+	if err := s.Revoke(membertoken.Prefix + "never-issued-deadbeef"); err == nil {
 		t.Fatal("revoking an unknown key succeeded")
 	}
 }
@@ -222,7 +222,7 @@ func TestRevokeUnknownErrors(t *testing.T) {
 // TestIssueNeedsMember pins the mint rule: a key bound to no member
 // would authenticate requests to an empty account.
 func TestIssueNeedsMember(t *testing.T) {
-	s := memberkey.NewMap(nil)
+	s := membertoken.NewMap(nil)
 	if _, err := s.Issue(""); err == nil {
 		t.Fatal("issuing for an empty member succeeded")
 	}
@@ -233,7 +233,7 @@ func TestIssueNeedsMember(t *testing.T) {
 // log are the operator's signal, an open door is not.
 func TestFileFailsClosed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
-	s, err := memberkey.CreateFile(path)
+	s, err := membertoken.CreateFile(path)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -253,20 +253,20 @@ func TestFileFailsClosed(t *testing.T) {
 func TestCreateFileShapes(t *testing.T) {
 	dir := t.TempDir()
 	fresh := filepath.Join(dir, "new.json")
-	if _, err := memberkey.CreateFile(fresh); err != nil {
+	if _, err := membertoken.CreateFile(fresh); err != nil {
 		t.Fatalf("create fresh: %v", err)
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Fatalf("fresh file missing: %v", err)
 	}
-	if _, err := memberkey.CreateFile(fresh); err != nil {
+	if _, err := membertoken.CreateFile(fresh); err != nil {
 		t.Fatalf("reopen existing: %v", err)
 	}
 	bad := filepath.Join(dir, "bad.json")
 	if err := os.WriteFile(bad, []byte("[]"), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, err := memberkey.CreateFile(bad); err == nil {
+	if _, err := membertoken.CreateFile(bad); err == nil {
 		t.Fatal("created over a file that is not a keys file")
 	}
 }
@@ -280,11 +280,11 @@ func TestBearer(t *testing.T) {
 		want string
 		ok   bool
 	}{
-		{auth: "Bearer mk_abc", want: "mk_abc", ok: true},
-		{auth: "bearer mk_abc", want: "mk_abc", ok: true},
-		{auth: "BEARER mk_abc", want: "mk_abc", ok: true},
-		{auth: "Bearer  mk_spaced  ", want: "mk_spaced", ok: true},
-		{auth: "Basic mk_abc", ok: false},
+		{auth: "Bearer mt_abc", want: "mt_abc", ok: true},
+		{auth: "bearer mt_abc", want: "mt_abc", ok: true},
+		{auth: "BEARER mt_abc", want: "mt_abc", ok: true},
+		{auth: "Bearer  mt_spaced  ", want: "mt_spaced", ok: true},
+		{auth: "Basic mt_abc", ok: false},
 		{auth: "Bearer", ok: false},
 		{auth: "Bearer ", ok: false},
 		{auth: "", ok: false},
@@ -293,7 +293,7 @@ func TestBearer(t *testing.T) {
 		if c.auth != "" {
 			r.Header.Set("Authorization", c.auth)
 		}
-		got, ok := memberkey.Bearer(r)
+		got, ok := membertoken.Bearer(r)
 		if ok != c.ok || (ok && got != c.want) {
 			t.Fatalf(
 				"Bearer(%q) = %q, %v; want %q, %v",
@@ -311,7 +311,7 @@ func TestBearer(t *testing.T) {
 // (#186): every key bound to the member dies, the other members'
 // keys stand, and a member with no keys sweeps an honest zero.
 func TestRevokeMemberSweep(t *testing.T) {
-	s := memberkey.NewMap(nil)
+	s := membertoken.NewMap(nil)
 	k1 := issueKey(t, s, "alice")
 	issueKey(t, s, "alice")
 	kept := issueKey(t, s, "bob")

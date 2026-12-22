@@ -1,9 +1,9 @@
 package main
 
 // The member verbs beyond join (issue #157): link management, the
-// address re-point, the serving-token mint and revoke, and the tab
-// — ordinary client calls to the hall's member API, the member key
-// resolved per act through memberKey. Every verb takes --hall; every
+// address re-point, the api-key mint and revoke, and the tab
+// — ordinary client calls to the hall's member API, the member token
+// resolved per act through memberToken. Every verb takes --hall; every
 // refusal is one line on stderr; exit codes are the house style:
 // 2 bad invocation, 1 refused call, 0 success.
 
@@ -68,15 +68,15 @@ func runLinkList(args []string) int {
 	if fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
 			"guild: link list takes no arguments — secrets stay off the "+
-				"command line (the member key is $GUILD_KEY, stdin, or the prompt)")
+				"command line (the member token is $GUILD_TOKEN, stdin, or the prompt)")
 		return 2
 	}
-	key, err := memberKey()
+	tok, err := memberToken()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: link: %v\n", err)
 		return 2
 	}
-	status, body, err := memberCall("GET", hallOf(*hall), "/links", key, nil)
+	status, body, err := memberCall("GET", hallOf(*hall), "/links", tok, nil)
 	if err != nil {
 		return callFailed("link list", err)
 	}
@@ -122,13 +122,13 @@ func runLinkDecide(args []string, act string) int {
 		usageLink()
 		return 2
 	}
-	key, err := memberKey()
+	tok, err := memberToken()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: link %s: %v\n", act, err)
 		return 2
 	}
 	status, body, err := memberCall("POST", hallOf(*hall),
-		"/links/"+code+"/"+act, key, map[string]string{})
+		"/links/"+code+"/"+act, tok, map[string]string{})
 	if err != nil {
 		return callFailed("link "+act, err)
 	}
@@ -168,13 +168,13 @@ func runAddress(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: guild address set <address> [--hall URL]")
 		return 2
 	}
-	key, err := memberKey()
+	tok, err := memberToken()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: address: %v\n", err)
 		return 2
 	}
 	status, body, err := memberCall("POST", hallOf(*hall), "/account/address",
-		key, map[string]string{"address": addr})
+		tok, map[string]string{"address": addr})
 	if err != nil {
 		return callFailed("address set", err)
 	}
@@ -187,40 +187,21 @@ func runAddress(args []string) int {
 
 // ---------------------------------------------------------------- token
 
-// usageToken is the token verbs' usage line.
-func usageToken() {
+// usageIssue is the token verbs' usage line.
+func usageIssue() {
 	fmt.Fprintln(os.Stderr,
-		"usage: guild token issue [--member <name>] --label <app> "+
+		"usage: guild issue [--member <name>] --label <app> "+
 			"[--hall URL]\n"+
-			"       guild token revoke <member> <label> [--hall URL]\n"+
-			"       guild token revoke [--hall URL]  (your own, the "+
+			"       guild revoke <member> <label> [--hall URL]\n"+
+			"       guild revoke [--hall URL]  (your own, the "+
 			"plaintext piped on stdin)")
 }
 
-// runToken implements `guild token issue|revoke` — #154's mint
-// path, member-side. The minted serving token prints once; the
-// member key that minted it never does.
-func runToken(args []string) int {
-	if len(args) == 0 {
-		usageToken()
-		return 2
-	}
-	switch args[0] {
-	case "issue":
-		return runTokenIssue(args[1:])
-	case "revoke":
-		return runTokenRevoke(args[1:])
-	default:
-		usageToken()
-		return 2
-	}
-}
-
-// runTokenIssue implements `guild token issue --label <app>` —
+// runIssue implements `guild issue --label <app>` —
 // and, with --member, the founder's mint for another member
 // (#191): POST /members/{name}/tokens, the founding cohort's gate.
-func runTokenIssue(args []string) int {
-	fs, hall := memberFlagSet("token issue")
+func runIssue(args []string) int {
+	fs, hall := memberFlagSet("issue")
 	label := fs.String("label", "",
 		"the app the token names — the metering row carries it, so a "+
 			"leak is attributable (required)")
@@ -232,32 +213,32 @@ func runTokenIssue(args []string) int {
 	}
 	if *label == "" || fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
-			"guild: token issue takes --label (and --member for the "+
+			"guild: issue takes --label (and --member for the "+
 				"founder's mint) and no arguments — secrets stay off the "+
 				"command line")
-		usageToken()
+		usageIssue()
 		return 2
 	}
-	key, err := memberKey()
+	tok, err := memberToken()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: token issue: %v\n", err)
+		fmt.Fprintf(os.Stderr, "guild: issue: %v\n", err)
 		return 2
 	}
 	var status int
 	var body []byte
 	if *member != "" {
 		status, body, err = memberCall("POST", hallOf(*hall),
-			"/members/"+url.PathEscape(*member)+"/tokens", key,
+			"/members/"+url.PathEscape(*member)+"/tokens", tok,
 			map[string]string{"label": *label})
 	} else {
 		status, body, err = memberCall("POST", hallOf(*hall), "/tokens",
-			key, map[string]string{"label": *label})
+			tok, map[string]string{"label": *label})
 	}
 	if err != nil {
-		return callFailed("token issue", err)
+		return callFailed("issue", err)
 	}
 	if status != http.StatusCreated {
-		return refused("token issue", status, body)
+		return refused("issue", status, body)
 	}
 	var reply struct {
 		Member string `json:"member"`
@@ -265,37 +246,37 @@ func runTokenIssue(args []string) int {
 		Label  string `json:"label"`
 	}
 	if err := json.Unmarshal(body, &reply); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: token issue: the hall's answer is "+
+		fmt.Fprintf(os.Stderr, "guild: issue: the hall's answer is "+
 			"not a mint: %v\n", err)
 		return 1
 	}
 	fmt.Printf("%s\n", reply.Token)
 	if *member != "" {
 		fmt.Fprintf(os.Stderr,
-			"serving token for %s (%q) — shown once, stored only where "+
-				"the app reads it; revoke it with `guild token revoke "+
+			"API key for %s (%q) — shown once, stored only where "+
+				"the app reads it; revoke it with `guild revoke "+
 				"<member> <label>` when it leaks\n",
 			reply.Member, reply.Label)
 	} else {
 		fmt.Fprintf(os.Stderr,
-			"serving token for %q — shown once, stored only where the app "+
-				"reads it; revoke it with `guild token revoke` when it leaks\n",
+			"API key for %q — shown once, stored only where the app "+
+				"reads it; revoke it with `guild revoke` when it leaks\n",
 			reply.Label)
 	}
 	return 0
 }
 
-// runTokenRevoke implements `guild token revoke` in its two
+// runRevoke implements `guild revoke` in its two
 // shapes. With a member and label positional pair it is the
-// founder's act (#186, moved behind the member key by #191):
+// founder's act (#186, moved behind the member token by #191):
 // POST /members/{name}/tokens/revoke — names alone, no plaintext,
 // because the founder never holds the secret. Bare, it is the
 // member's own revoke: the token's plaintext on stdin (the agent
 // recipe pipes it from where the app stores it) or at the prompt,
-// and the member key from GUILD_KEY or the prompt. Neither secret
+// and the member token from GUILD_TOKEN or the prompt. Neither secret
 // rides argv.
-func runTokenRevoke(args []string) int {
-	// The founder's pair reads naturally first ("token revoke alice
+func runRevoke(args []string) int {
+	// The founder's pair reads naturally first ("revoke alice
 	// laptop-openai"), but Go's flag parsing stops at the first
 	// positional — pull them out before parsing.
 	rest := args
@@ -308,85 +289,85 @@ func runTokenRevoke(args []string) int {
 		label = rest[0]
 		rest = rest[1:]
 	}
-	fs, hall := memberFlagSet("token revoke")
+	fs, hall := memberFlagSet("revoke")
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
 	if member != "" && label != "" {
-		return runTokenRevokeLabeled(member, label, hall, fs.NArg())
+		return runRevokeLabeled(member, label, hall, fs.NArg())
 	}
 	if member != "" || fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
 			"guild: the founder's revoke takes a member and a label "+
-				"(\"guild token revoke alice laptop-openai\"); the member's "+
+				"(\"guild revoke alice laptop-openai\"); the member's "+
 				"own revoke pipes the token on stdin")
-		usageToken()
+		usageIssue()
 		return 2
 	}
-	return runTokenRevokeOwn(hall)
+	return runRevokeOwn(hall)
 }
 
-// runTokenRevokeLabeled is the founder's half: names alone, the
+// runRevokeLabeled is the founder's half: names alone, the
 // member from the pair and the label beside it (#186's rule — the
 // founder never holds the plaintext to revoke by).
-func runTokenRevokeLabeled(
+func runRevokeLabeled(
 	member, label string, hall *string, extra int,
 ) int {
 	if extra > 0 {
-		usageToken()
+		usageIssue()
 		return 2
 	}
-	key, err := memberKey()
+	tok, err := memberToken()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: token revoke: %v\n", err)
+		fmt.Fprintf(os.Stderr, "guild: revoke: %v\n", err)
 		return 2
 	}
 	status, body, err := memberCall("POST", hallOf(*hall),
-		"/members/"+url.PathEscape(member)+"/tokens/revoke", key,
+		"/members/"+url.PathEscape(member)+"/tokens/revoke", tok,
 		map[string]string{"label": label})
 	if err != nil {
-		return callFailed("token revoke", err)
+		return callFailed("revoke", err)
 	}
 	if status != http.StatusOK {
-		return refused("token revoke", status, body)
+		return refused("revoke", status, body)
 	}
 	var reply struct {
 		Revoked int    `json:"revoked"`
 		Member  string `json:"member"`
 	}
 	if err := json.Unmarshal(body, &reply); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: token revoke: the hall's answer "+
+		fmt.Fprintf(os.Stderr, "guild: revoke: the hall's answer "+
 			"is not a revoke: %v\n", err)
 		return 1
 	}
-	fmt.Printf("revoked %d serving token(s) of %s (%s) — they stop "+
-		"answering at the next request; the member key and the "+
+	fmt.Printf("revoked %d API key(s) of %s (%s) — they stop "+
+		"answering at the next request; the member token and the "+
 		"account stand\n",
 		reply.Revoked, reply.Member, label)
 	return 0
 }
 
-// runTokenRevokeOwn is the member's own half: the token's plaintext
+// runRevokeOwn is the member's own half: the token's plaintext
 // on stdin (the agent recipe pipes it from where the app stores it)
-// or at the prompt, and the member key from GUILD_KEY or the prompt.
-func runTokenRevokeOwn(hall *string) int {
-	key, err := memberKeyNoStdin()
+// or at the prompt, and the member token from GUILD_TOKEN or the prompt.
+func runRevokeOwn(hall *string) int {
+	tok, err := memberTokenNoStdin()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: token revoke: %v\n", err)
+		fmt.Fprintf(os.Stderr, "guild: revoke: %v\n", err)
 		return 2
 	}
-	tok, err := promptSecret("serving token")
+	api, err := promptSecret("API key")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: token revoke: %v\n", err)
+		fmt.Fprintf(os.Stderr, "guild: revoke: %v\n", err)
 		return 2
 	}
 	status, body, err := memberCall("POST", hallOf(*hall), "/tokens/revoke",
-		key, map[string]string{"token": tok})
+		tok, map[string]string{"token": api})
 	if err != nil {
-		return callFailed("token revoke", err)
+		return callFailed("revoke", err)
 	}
 	if status != http.StatusOK {
-		return refused("token revoke", status, body)
+		return refused("revoke", status, body)
 	}
 	fmt.Println("revoked — the token stops answering at the next request")
 	return 0
@@ -404,23 +385,23 @@ func runTab(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	// The tab takes no positional — above all not the member key:
+	// The tab takes no positional — above all not the member token:
 	// argv is visible to every process on the machine, so no verb
 	// here accepts a secret there (#157's rule). The refusal names
 	// the rule, so a member who pasted a key learns the habit.
 	if fs.NArg() > 0 {
 		fmt.Fprintln(os.Stderr,
-			"guild: tab takes no arguments — the member key never "+
-				"rides argv; set GUILD_KEY, pipe it, or type it")
+			"guild: tab takes no arguments — the member token never "+
+				"rides argv; set GUILD_TOKEN, pipe it, or type it")
 		return 2
 	}
-	key, err := memberKey()
+	tok, err := memberToken()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: tab: %v\n", err)
 		return 2
 	}
 	status, body, err := memberCall("GET", hallOf(*hall), "/account/tab",
-		key, nil)
+		tok, nil)
 	if err != nil {
 		return callFailed("tab", err)
 	}

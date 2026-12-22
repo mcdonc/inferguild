@@ -8,7 +8,7 @@
 //
 // GET /account/status is the machine route, authenticated with the
 // node token (#20 — the credential the CLI finds on the linked
-// node it runs on; a member key never travels to a node). The
+// node it runs on; a member token never travels to a node). The
 // member resolves through the node's binding in the identity
 // store, the same binding the credit leg reads. The JSON carries
 // the ledger numbers alone — the CLI's serving block is the
@@ -224,7 +224,7 @@ func (s *Surface) StatusHandler() http.Handler {
 
 // nodeAuth authenticates the request's node credential (#20): the
 // node id in X-Guild-Node, its token as the Authorization header's
-// GuildNode scheme — a separate scheme, so a member key pasted
+// GuildNode scheme — a separate scheme, so a member token pasted
 // where a node token belongs fails here, not somewhere it might be
 // mistaken for node identity. Comparison is constant-time, and
 // every failure is the same 401 (no oracle): unknown node, empty

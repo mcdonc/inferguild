@@ -32,7 +32,7 @@ const DefaultWidth = 78
 
 // Set installs a wrapped, long-form usage on fs. The summary line
 // prints first (callers pass the full invocation, e.g. "guildhall
-// key issue --member <name> [--keys keys.json]"), then one block per
+// token issue --member <name>"), then one block per
 // declared flag.
 func Set(fs *flag.FlagSet, summary string) {
 	fs.Usage = func() {

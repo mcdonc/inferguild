@@ -13,31 +13,31 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/identity"
-	"github.com/mcdonc/inferguild/internal/memberkey"
-	"github.com/mcdonc/inferguild/internal/servingtoken"
+	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
 func TestMemberDisableCLI(t *testing.T) {
 	dir := t.TempDir()
-	keysPath := filepath.Join(dir, "keys.json")
-	toksPath := filepath.Join(dir, "api-tokens.json")
+	memberTokensPath := filepath.Join(dir, "member-tokens.json")
+	apiKeysPath := filepath.Join(dir, "api-keys.json")
 	nodesPath := filepath.Join(dir, "tokens.json")
 
 	// Alice: one key, two tokens, one linked node. Bob: one of each
 	// — the sweep must leave his credentials standing.
-	keyStore, err := memberkey.CreateFile(keysPath)
+	memberTokens, err := membertoken.CreateFile(memberTokensPath)
 	if err != nil {
-		t.Fatalf("seed keys: %v", err)
+		t.Fatalf("seed member-tokens: %v", err)
 	}
-	if _, err := keyStore.Issue("alice"); err != nil {
-		t.Fatalf("seed alice key: %v", err)
+	if _, err := memberTokens.Issue("alice"); err != nil {
+		t.Fatalf("seed alice token: %v", err)
 	}
-	bobKey, err := keyStore.Issue("bob")
+	bobToken, err := memberTokens.Issue("bob")
 	if err != nil {
-		t.Fatalf("seed bob key: %v", err)
+		t.Fatalf("seed bob token: %v", err)
 	}
-	tokenStore, err := servingtoken.CreateFile(toksPath)
+	tokenStore, err := apikey.CreateFile(apiKeysPath)
 	if err != nil {
 		t.Fatalf("seed tokens: %v", err)
 	}
@@ -68,8 +68,8 @@ func TestMemberDisableCLI(t *testing.T) {
 		t.Fatalf("reseed nodes: %v", err)
 	}
 	if exit := runMember([]string{
-		"disable", "carol", "--keys", keysPath,
-		"--api-tokens", toksPath, "--tokens", nodesPath,
+		"disable", "carol", "--member-tokens", memberTokensPath,
+		"--api-keys", apiKeysPath, "--tokens", nodesPath,
 	}); exit != 1 {
 		t.Fatalf("unknown-member disable exit = %d, want 1", exit)
 	}
@@ -78,13 +78,13 @@ func TestMemberDisableCLI(t *testing.T) {
 	var out string
 	out = captureOutput(t, func() {
 		if exit := runMember([]string{
-			"disable", "alice", "--keys", keysPath,
-			"--api-tokens", toksPath, "--tokens", nodesPath,
+			"disable", "alice", "--member-tokens", memberTokensPath,
+			"--api-keys", apiKeysPath, "--tokens", nodesPath,
 		}); exit != 0 {
 			t.Fatalf("disable exit = %d, want 0", exit)
 		}
 	})
-	for _, want := range []string{"1 key", "2 serving token", "1 linked node"} {
+	for _, want := range []string{"1 member token", "2 API key", "1 linked node"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("disable output %q lacks %q", out, want)
 		}
@@ -93,27 +93,27 @@ func TestMemberDisableCLI(t *testing.T) {
 		t.Fatalf("disable output %q does not tell the node story", out)
 	}
 
-	// Alice's key is gone; Bob's still resolves.
-	keys, err := memberkey.OpenFile(keysPath)
+	// Alice's token is gone; Bob's still resolves.
+	reopened, err := membertoken.OpenFile(memberTokensPath)
 	if err != nil {
-		t.Fatalf("reopen keys: %v", err)
+		t.Fatalf("reopen member-tokens: %v", err)
 	}
-	if m, ok := keys.Lookup(bobKey); !ok || m != "bob" {
-		t.Fatalf("bob key lookup = %q, %v; want bob, true", m, ok)
+	if m, ok := reopened.Lookup(bobToken); !ok || m != "bob" {
+		t.Fatalf("bob token lookup = %q, %v; want bob, true", m, ok)
 	}
 
 	// Alice's tokens are gone; Bob's resolves.
-	toks, err := servingtoken.OpenFile(toksPath)
+	apiKeys, err := apikey.OpenFile(apiKeysPath)
 	if err != nil {
-		t.Fatalf("reopen tokens: %v", err)
+		t.Fatalf("reopen api-keys: %v", err)
 	}
-	if _, _, ok := toks.Lookup(aliceTok1); ok {
+	if _, _, ok := apiKeys.Lookup(aliceTok1); ok {
 		t.Fatal("alice's token still resolves")
 	}
-	if _, _, ok := toks.Lookup(aliceTok2); ok {
+	if _, _, ok := apiKeys.Lookup(aliceTok2); ok {
 		t.Fatal("alice's second token still resolves")
 	}
-	if m, _, ok := toks.Lookup(bobTok); !ok || m != "bob" {
+	if m, _, ok := apiKeys.Lookup(bobTok); !ok || m != "bob" {
 		t.Fatalf("bob token lookup = %q, %v; want bob, true", m, ok)
 	}
 	nodesStore, err := identity.OpenFile(nodesPath)
@@ -130,17 +130,17 @@ func TestMemberDisableCLI(t *testing.T) {
 	// The phase-0 flat shape carries no member, so a sweep cannot
 	// name it: the disable succeeds on the stores that know alice,
 	// and the flat node stays.
-	flatKeys := filepath.Join(dir, "flat-keys.json")
-	flatToks := filepath.Join(dir, "flat-toks.json")
+	flatKeys := filepath.Join(dir, "flat-member-tokens.json")
+	flatToks := filepath.Join(dir, "flat-apiKeys.json")
 	flatNodes := filepath.Join(dir, "flat-nodes.json")
-	fk, err := memberkey.CreateFile(flatKeys)
+	fk, err := membertoken.CreateFile(flatKeys)
 	if err != nil {
-		t.Fatalf("seed flat keys: %v", err)
+		t.Fatalf("seed flat memberTokens: %v", err)
 	}
 	if _, err := fk.Issue("alice"); err != nil {
 		t.Fatalf("seed flat key: %v", err)
 	}
-	if _, err := servingtoken.CreateFile(flatToks); err != nil {
+	if _, err := apikey.CreateFile(flatToks); err != nil {
 		t.Fatalf("seed flat tokens: %v", err)
 	}
 	if err := os.WriteFile(
@@ -150,8 +150,8 @@ func TestMemberDisableCLI(t *testing.T) {
 	}
 	captureOutput(t, func() {
 		if exit := runMember([]string{
-			"disable", "alice", "--keys", flatKeys,
-			"--api-tokens", flatToks, "--tokens", flatNodes,
+			"disable", "alice", "--member-tokens", flatKeys,
+			"--api-keys", flatToks, "--tokens", flatNodes,
 		}); exit != 0 {
 			t.Fatalf("flat-shape disable exit = %d, want 0", exit)
 		}

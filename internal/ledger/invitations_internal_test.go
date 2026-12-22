@@ -51,7 +51,7 @@ func TestAttestationImmutable(t *testing.T) {
 
 // TestPreHashRowsReadBackEmpty is migration v7's upgrade path
 // (#120), the v6 pattern's twin: a v6-era ledger — invitations and
-// all, no key_hash column — opens under the new binary, the ALTER
+// all, no token_hash column — opens under the new binary, the ALTER
 // lands, the pre-#120 row reads an empty fingerprint (the truth:
 // no grant had recorded one), and a fresh grant writes the hash
 // beside the accepted stamp at the new shape.
@@ -117,8 +117,8 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 	if err != nil || row == nil {
 		t.Fatalf("invitation = %v, %v; want the seeded row", row, err)
 	}
-	if row.KeyHash != "" {
-		t.Fatalf("pre-#120 row reads key_hash %q, want empty", row.KeyHash)
+	if row.TokenHash != "" {
+		t.Fatalf("pre-#120 row reads token_hash %q, want empty", row.TokenHash)
 	}
 
 	// The store still writes at the v7 shape beside the old row:
@@ -132,8 +132,91 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 		t.Fatalf("grant at the v7 shape: %v", err)
 	}
 	granted, err := s.Invitation(byID.ID)
-	if err != nil || granted == nil || granted.KeyHash != "aa64" {
+	if err != nil || granted == nil || granted.TokenHash != "aa64" {
 		t.Fatalf("granted row = %v, %v; want the fingerprint through",
 			granted, err)
+	}
+}
+
+// TestGrantedHashSurvivesTokenHashRename is migration v9's upgrade
+// path (#228): a v8-era ledger holding a GRANTED invitation — its
+// key_hash fingerprint populated — opens under the new binary, the
+// RENAME COLUMN lands, and the row reads back with the same
+// fingerprint under the token_hash name. The rename moves the
+// vocabulary, never the stored value.
+func TestGrantedHashSurvivesTokenHashRename(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v8era.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open v8-era db: %v", err)
+	}
+	// Every migration through v8: the frozen texts in order.
+	stmts := []string{schemaV1SQL, journalJobIndex, plausibilityColumns,
+		schemaV4SQL, schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL}
+	for i, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("apply migration %d: %v", i+1, err)
+		}
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		version    INTEGER PRIMARY KEY,
+		applied_at TEXT NOT NULL
+	)`); err != nil {
+		t.Fatalf("create schema_migrations: %v", err)
+	}
+	for v := 1; v <= 8; v++ {
+		if _, err := db.Exec(
+			"INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+			v, formatTS(time.Now()),
+		); err != nil {
+			t.Fatalf("record v%d: %v", v, err)
+		}
+	}
+	// The v8-era row the upgrade must carry through: granted, its
+	// fingerprint recorded at the pre-rename column's name.
+	if _, err := db.Exec(
+		`INSERT INTO members (name, created, elevated) VALUES ('ada', ?, '')`,
+		formatTS(time.Now()),
+	); err != nil {
+		t.Fatalf("seed member: %v", err)
+	}
+	if _, err := db.Exec(
+		`INSERT INTO invitations
+			(invitee, email, reason, sponsor, status, code, drafted_at,
+			 cosigned_at, minted_at, expires, granted_at, key_hash)
+		 VALUES ('ada', 'ada@example.com', 'climbing partner', 'ada',
+			 'minted', 'inv_V8GRANTED1', ?, ?, ?, ?, ?, 'dead64'),
+		 ('brin', 'brin@example.com', 'climbing partner', 'ada',
+			 'minted', 'inv_V8MINTED01', ?, ?, ?, ?, '', '')`,
+		formatTS(time.Now()), formatTS(time.Now()), formatTS(time.Now()),
+		formatTS(time.Now().Add(time.Hour)), formatTS(time.Now()),
+		formatTS(time.Now()), formatTS(time.Now()),
+		formatTS(time.Now().Add(time.Hour)), formatTS(time.Now()),
+	); err != nil {
+		t.Fatalf("seed v8-era invitations: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close v8-era db: %v", err)
+	}
+
+	s, err := Open(path) // v9 applies here
+	if err != nil {
+		t.Fatalf("open with v9 pending: %v", err)
+	}
+	defer s.Close()
+	granted, err := s.InvitationByCode("inv_V8GRANTED1")
+	if err != nil || granted == nil {
+		t.Fatalf("granted invitation = %v, %v; want the seeded row", granted, err)
+	}
+	if granted.TokenHash != "dead64" {
+		t.Fatalf("granted row's fingerprint = %q, want dead64 — "+
+			"the rename must not lose the value", granted.TokenHash)
+	}
+	unspent, err := s.InvitationByCode("inv_V8MINTED01")
+	if err != nil || unspent == nil {
+		t.Fatalf("minted invitation = %v, %v; want the seeded row", unspent, err)
+	}
+	if unspent.TokenHash != "" {
+		t.Fatalf("unspent row's fingerprint = %q, want empty", unspent.TokenHash)
 	}
 }

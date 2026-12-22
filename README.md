@@ -39,7 +39,7 @@ whom. No money changes hands.
    lend dead hours, never live ones.
 4. **It runs a tab, not a market.** Every account starts at zero.
    Using the club takes your balance negative, down to a personal
-   limit (your **floor**). Serving tokens or doing club chores earns
+   limit (your **floor**). Serving completions or doing club chores earns
    it back. No member can ever cash out — the
    ledger exists so sharing stays fair between friends, not to create
    income.

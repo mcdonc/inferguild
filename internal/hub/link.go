@@ -80,7 +80,7 @@ func (h *Hub) deprecatedURL(code string) string {
 }
 
 // ApproveLink records a member's approval of a link code — the §2
-// step, done under the member key through the member API (#157's
+// step, done under the member token through the member API (#157's
 // POST /links/{code}/approve; `guild link approve` drives it). The
 // handler reads the member from the key, so the code names the
 // object and the key authorizes — the code alone approves nothing
@@ -265,7 +265,7 @@ type LinkPendingView struct {
 // PendingLinks lists the open link requests, codes ascending. A
 // request carries no member until an approval binds one — the code
 // is the whole capability — so the list is the guild's open door:
-// any member key may pull any machine into their own account.
+// any member token may pull any machine into their own account.
 func (h *Hub) PendingLinks() []LinkPendingView {
 	h.mu.Lock()
 	defer h.mu.Unlock()

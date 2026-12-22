@@ -3,8 +3,8 @@ package main
 // The founder's catalog verbs (#119's queue client, moved from the
 // guildhall binary by #191): proposals, approve, deny — and list
 // (#180), the hall's accepted snapshot over HTTP. The founder's
-// member key drives every call through the member verbs' plumbing:
-// $GUILD_KEY, piped stdin, or the masked prompt, never argv. The
+// member token drives every call through the member verbs' plumbing:
+// $GUILD_TOKEN, piped stdin, or the masked prompt, never argv. The
 // hall holds the queue and the signing key; the verbs supply the
 // founder's two policy fields (tier and price) and nothing else.
 // "guildhall catalog keygen" stays local — the signing key's mint
@@ -77,15 +77,15 @@ func claimPositionals(args []string) (member, model string, rest []string) {
 	return member, model, rest
 }
 
-// queueKey resolves the founder's credential on the member verbs'
-// rule: GUILD_KEY, piped stdin, or the masked prompt — never argv.
-func queueKey(verb string) (string, int) {
-	key, err := memberKey()
+// queueToken resolves the founder's credential on the member verbs'
+// rule: GUILD_TOKEN, piped stdin, or the masked prompt — never argv.
+func queueToken(verb string) (string, int) {
+	tok, err := memberToken()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: %s: %v\n", verb, err)
 		return "", 2
 	}
-	return key, 0
+	return tok, 0
 }
 
 // runCatalogProposals lists the queue: every open draft, every
@@ -101,12 +101,12 @@ func runCatalogProposals(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	key, code := queueKey("catalog proposals")
+	tok, code := queueToken("catalog proposals")
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("GET", hallOf(*hall),
-		"/catalog/proposals", key, nil)
+		"/catalog/proposals", tok, nil)
 	if err != nil {
 		return callFailed("catalog proposals", err)
 	}
@@ -171,12 +171,12 @@ func runCatalogApprove(args []string) int {
 		}
 		priceIn, priceOut = &in, &out
 	}
-	key, code := queueKey("catalog approve")
+	tok, code := queueToken("catalog approve")
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(*hall),
-		"/catalog/proposals/approve", key, map[string]any{
+		"/catalog/proposals/approve", tok, map[string]any{
 			"member": member, "model": model, "tier": *tier,
 			"price_in": priceIn, "price_out": priceOut, "as": *as,
 		})
@@ -240,12 +240,12 @@ func runCatalogDeny(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	key, code := queueKey("catalog deny")
+	tok, code := queueToken("catalog deny")
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(*hall),
-		"/catalog/proposals/deny", key, map[string]string{
+		"/catalog/proposals/deny", tok, map[string]string{
 			"member": member, "model": model, "reason": *reason,
 		})
 	if err != nil {
@@ -275,12 +275,12 @@ func runCatalogList(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	key, code := queueKey("catalog list")
+	tok, code := queueToken("catalog list")
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("GET", hallOf(*hall), "/catalog",
-		key, nil)
+		tok, nil)
 	if err != nil {
 		return callFailed("catalog list", err)
 	}
