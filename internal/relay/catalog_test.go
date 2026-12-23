@@ -32,8 +32,9 @@ type fakeEntry struct {
 	rates *protocol.EntryRates
 	// the entry's minimum routing rung (#118); empty: none
 	assurMin string
-	// the entry's reasoning budget hint (#114); 0: none
-	reasoningMin int
+	// the entry's thinking flag and output cap (#236); false/0: none
+	reasoning bool
+	maxOutput int
 }
 
 // fakeRates implements relay.Catalog: per-model manifest prices,
@@ -104,18 +105,6 @@ func (f *fakeRates) AssuranceMin(model string) (string, bool) {
 	return e.assurMin, true
 }
 
-// ReasoningMin implements relay.Catalog's reasoning-budget half
-// (#114): the entry's hint, absent when it names none.
-func (f *fakeRates) ReasoningMin(model string) (int, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	e, ok := f.entries[model]
-	if !ok || e.reasoningMin <= 0 {
-		return 0, false
-	}
-	return e.reasoningMin, true
-}
-
 // Entries implements relay.Catalog's list half (#45): the fake's
 // models in a fixed order — map iteration would randomize it, and
 // the rank tests pin order.
@@ -133,7 +122,8 @@ func (f *fakeRates) Entries() []protocol.ModelEntry {
 		out = append(out, protocol.ModelEntry{
 			ID: id, Quant: "q4", Context: 32768,
 			Price: e.price, TierMin: "t3",
-			ReasoningMinTokens: e.reasoningMin,
+			Reasoning:       e.reasoning,
+			MaxOutputTokens: e.maxOutput,
 			Files: []protocol.ModelFile{
 				{
 					Name:   "model.gguf",

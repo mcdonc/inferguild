@@ -20,19 +20,20 @@ re-signs on change.
 Five entries, and two of them think. `glm-4.7-flash` is an
 interleaved reasoner: it spends hundreds of tokens in
 `reasoning_content` before any user-visible answer (~700 measured
-for one sentence). Its entry carries `reasoning_min_tokens` (#114):
-the gateway raises a client `max_tokens` below that hint to it
-before dispatch, and publishes the hint on `/v1/models` as
-`x-guild-reasoning-min-tokens`. Without the raise, a modest
-`max_tokens` buys an empty answer at full price — the engine stops
-at length with the whole budget spent thinking. `qwen4-35b-a3b-iq4r-v4-df2`
-thinks too (hint 1024: measured thinking runs ~80 tokens for a
-one-line ask but 256+ for ordinary prompts, and a budget under the
-thinking floor buys an empty answer at full price).
+for one sentence). Its entry carries the thinking flag and an
+output cap (#236): `reasoning` marks it on `/v1/models` as
+`x-guild-reasoning`, and `max_output_tokens` (32768) names the
+ceiling a client sends as `max_tokens`. A cap that leaves no room
+for the answer buys an empty reply at full price — the engine stops
+at length with the whole budget spent thinking.
+`qwen4-35b-a3b-iq4r-v4-df2`
+thinks too (measured thinking runs ~80 tokens for a one-line ask
+but 256+ for ordinary prompts, so the cap has to clear the thinking
+plus the answer).
 The other three are
-straight instruct models: no hint, no raise. The gateway meters
+straight instruct models: no flag, no cap. The gateway meters
 every token either way, and `reasoning_content` bills like content —
-the hint exists so the metered tokens produce an answer, not silence
+the cap exists so the metered tokens produce an answer, not silence
 the client never asked to read. Licenses: Apache-2.0 (the Qwen
 pair), the Llama community license (the Meta model).
 

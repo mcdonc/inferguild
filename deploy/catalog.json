@@ -1,5 +1,5 @@
 {
- "version": 5,
+ "version": 6,
  "models": [
   {
    "id": "qwen3-4b-q4",
@@ -100,7 +100,8 @@
     "out_per_1k": 8
    },
    "tier_min": "t2",
-   "reasoning_min_tokens": 1024,
+   "reasoning": true,
+   "max_output_tokens": 32768,
    "files": [
     {
      "name": "GLM-4.7-Flash-UD-Q3_K_XL.gguf",
@@ -131,7 +132,8 @@
     "out_per_1k": 8
    },
    "tier_min": "t4",
-   "reasoning_min_tokens": 1024,
+   "reasoning": true,
+   "max_output_tokens": 32768,
    "files": [
     {
      "name": "qwen4-35b-a3b-iq4r-v4-df2.rad",

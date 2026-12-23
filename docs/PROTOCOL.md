@@ -320,29 +320,25 @@ subscription is exactly that shape. The field is part of the signed
 body: weakening it is a new signature and a version bump, a loud
 visible edit.
 
-`reasoning_min_tokens` carries the entry's reasoning budget hint
-(#114): the tokens a thinking model typically spends in
-`reasoning_content` before any user-visible content. The value is a
-positive token count below the entry's `context`, or the field is
-absent — absent is a straight instruct model, and the gateway leaves
-its requests alone. The gateway serves the hint two ways. It raises
-a client request whose `max_tokens` sits below the hint — or omits
-it — to the hint before dispatch (§5), because an engine that stops
-at length after burning the whole budget on thinking delivers an
-empty answer at full price. A request that names the cap as
-`max_completion_tokens` counts as naming `max_tokens` (§5's fold; a malformed alias names nothing
-and reads as omitted).
-The raised budget is the cap the floor
-check's worst-case estimate prices before dispatch, so a short cap
-near a floor can turn from passing to refused. An omitted cap prices
-at the hint, which can sit below the guildhall's configured default.
-And the gateway publishes
-the hint on
-`/v1/models` as `x-guild-reasoning-min-tokens` (DESIGN's client
-conventions), with the same number in the chat response's
-`X-Guild-Reasoning-Budget` header, so agent integrations can budget
-without hardcoding. The field is part of the signed body: retuning
-it is a new signature and a version bump, a loud visible edit.
+`max_output_tokens` carries the entry's output cap (#236): the
+tokens one reply may spend. The value is a positive token count
+below the entry's `context`, or the field is absent — absent names
+no cap, and clients fall back to their own constant. The cap is
+the one owner of the output budget: a client sends it as
+`max_tokens`, and no layer rewrites the number along the way
+(#114's gateway raise retired with it). The gateway publishes the
+cap on `/v1/models` as `x-guild-max-output-tokens` (DESIGN's
+client conventions). The field is part of the signed body:
+retuning it is a new signature and a version bump, a loud visible
+edit.
+
+`reasoning` marks a thinking model (#236): true when the model
+spends tokens in `reasoning_content` before any user-visible
+content. The gateway publishes the flag on `/v1/models` as
+`x-guild-reasoning`, and a thinking model's label ends in
+`thinks`. The flag carries no token number — the budget lives in
+`max_output_tokens`. The field is part of the signed body, like
+every per-model fact.
 
 The entry can also carry the challenge rung's answer key (#92):
 the reference capture per probe of §9's probe file, judged within
@@ -395,18 +391,16 @@ already observes, and a hall with the flags unset sweeps nothing.
 
 `request` is the client's OpenAI chat-completions body (messages and
 sampling parameters; `model` is resolved by the gateway to a catalog
-id before dispatch). The daemon maps it onto the local engine. Two
-edits happen before this frame is built. The gateway raises a
-`max_tokens` below the model's reasoning budget to that budget, and
-treats an omitted `max_tokens` the same way (§4's
-`reasoning_min_tokens`). A thinking model's
-thinking cannot swallow the whole cap (#114). And
+id before dispatch). The daemon maps it onto the local engine. One
+edit happens before this frame is built.
 `max_completion_tokens`, OpenAI's current name for `max_tokens`, is
 folded into `max_tokens` and never relayed beside it (#212): the
 engine answers a body carrying both words for the one field with a
 400. A plain number with the declared word absent becomes the
 ceiling. A value that is not an integer is dropped. With both words
-present the declared `max_tokens` stands.
+present the declared `max_tokens` stands. The client's cap reaches
+the engine verbatim: the entry's `max_output_tokens` (§4) is the
+published ceiling clients offer, and no layer rewrites it (#236).
 
 If the daemon cannot take the job (race with its own capacity), it
 replies `job.reject` `{"job": "j_01H...", "reason": "overloaded"}`
