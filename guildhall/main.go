@@ -206,7 +206,7 @@ func main() {
 	)
 	floor := flag.Int64(
 		"floor",
-		-100,
+		-2000,
 		"groats — the floor for members without a floors row: the assembly's "+
 			"number, curated by the founder in phase 0; ≤ 0",
 	)

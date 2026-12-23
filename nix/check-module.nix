@@ -244,7 +244,7 @@ assert configHas configText "backup-dir" "/var/lib/guildhall/backups";
 assert configHas configText "backup-interval" "'24h'";
 assert configHas configText "backup-keep" "'14'";
 assert configHas configText "rate" "'1'";
-assert configHas configText "floor" "'-100'";
+assert configHas configText "floor" "'-2000'";
 assert configHas configText "max-tokens" "'2048'";
 assert configHas configText "max-tok-s" "'1000000.000000'";
 assert configHas configText "assurance-floor" "hash-verified";

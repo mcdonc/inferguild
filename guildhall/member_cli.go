@@ -32,6 +32,8 @@ func runMember(args []string) int {
 		return runMemberElevate(args[1:])
 	case "list":
 		return runMemberList(args[1:])
+	case "floor":
+		return runMemberFloor(args[1:])
 	case "disable":
 		return runMemberDisable(args[1:])
 	default:
@@ -45,6 +47,7 @@ func usageMember() {
 		"usage: guildhall member elevate <name> --reason \"<assembly decision>\" "+
 			"--ledger <path>\n"+
 			"       guildhall member list --ledger <path>\n"+
+			"       guildhall member floor <name> --groats <n> --ledger <path>\n"+
 			"       guildhall member disable <name> [--member-tokens FILE] "+
 			"[--api-keys FILE] [--tokens FILE]")
 }
@@ -96,6 +99,56 @@ func runMemberElevate(args []string) int {
 	return 0
 }
 
+// runMemberFloor records a member's floor — the assembly's number
+// (#261). Before this verb the only way to set a floor was raw SQL.
+// It is the same shape as elevate: the founder types the assembly's
+// decision and it lands in the ledger. The floor is zero or negative;
+// the store refuses a floor above zero and a floor on a ghost member.
+func runMemberFloor(args []string) int {
+	fs := flag.NewFlagSet("guildhall member floor", flag.ContinueOnError)
+	store := fs.String("ledger", "", "path to the ledger store (required)")
+	groats := fs.Int64("groats", 0,
+		"the member's floor in groats, zero or negative (required)")
+	fs.Usage = usageMember
+	rest := args
+	var name string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		name, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	if name == "" && fs.NArg() == 1 {
+		name = fs.Arg(0)
+	}
+	// --groats defaults to 0, but 0 is a legal floor, so the flag must
+	// be present rather than merely zero — Visit sees what was set.
+	groatsSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "groats" {
+			groatsSet = true
+		}
+	})
+	if name == "" || *store == "" || !groatsSet {
+		usageMember()
+		return 2
+	}
+	s, err := ledger.Open(*store)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member floor: %v\n", err)
+		return 1
+	}
+	defer s.Close()
+	if err := s.SetFloor(name, *groats); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member floor: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(os.Stderr,
+		"guildhall: %s's floor is now %d groats — the gate reads it at the "+
+			"next request\n", name, *groats)
+	return 0
+}
+
 // runMemberList prints the members with their sponsor/cosigner
 // provenance (#120): one line per member, the attestation chain's
 // word beside each name that came in through an invitation. The
@@ -134,16 +187,26 @@ func runMemberList(args []string) int {
 		byName[grants[i].Invitee] = &grants[i]
 	}
 	for _, m := range members {
+		line := ""
 		if g, ok := byName[m]; ok {
 			vouched := g.Sponsor + " and " + g.Cosigner
 			if g.Sponsor == g.Cosigner {
 				vouched = g.Sponsor + " (the founder's own invitation)"
 			}
-			fmt.Printf("%s\tinvited by %s\taccepted %s\n",
+			line = fmt.Sprintf("%s\tinvited by %s\taccepted %s",
 				m, vouched, g.GrantedAt)
-			continue
+		} else {
+			line = fmt.Sprintf(
+				"%s\tno attested invitation (founder mint or token issue)", m)
 		}
-		fmt.Printf("%s\tno attested invitation (founder mint or token issue)\n", m)
+		// The floor gate flags a rejected member (#261); the flag is
+		// the founder's cue that this member needs a decision — raise
+		// the floor, or draw from the box by hand.
+		if events, err := s.Events(m); err == nil && len(events) > 0 &&
+			events[len(events)-1].Kind == ledger.EventFloorExhausted {
+			line += "\t⚠ floor exhausted (flagged for assembly review)"
+		}
+		fmt.Println(line)
 	}
 	return 0
 }

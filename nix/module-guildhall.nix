@@ -469,7 +469,7 @@ in
 
     floor = lib.mkOption {
       type = lib.types.int;
-      default = -100;
+      default = -2000;
       description = "The spend-into-debt floor for members without a floors row (#34). Zero or negative.";
     };
 

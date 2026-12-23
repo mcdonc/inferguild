@@ -104,6 +104,82 @@ func TestFloors(t *testing.T) {
 	}
 }
 
+// TestFlagFloorExhausted pins #261's flag: the gate routes a member's
+// exhaustion to the assembly as a member event, deduped per streak so
+// a stuck member does not write one row per request. The flag ensures
+// the member first — the gate can reject a first-timer the members
+// table does not know yet, and the event's foreign key would otherwise
+// refuse the row.
+func TestFlagFloorExhausted(t *testing.T) {
+	s := openStore(t)
+	if err := s.EnsureMember("alice"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+
+	// The flag lands as a member event carrying its detail.
+	if err := s.FlagFloorExhausted(
+		"alice", "balance -2100, floor -2000",
+	); err != nil {
+		t.Fatalf("FlagFloorExhausted: %v", err)
+	}
+	events, err := s.Events("alice")
+	if err != nil {
+		t.Fatalf("Events: %v", err)
+	}
+	if len(events) != 1 || events[0].Kind != ledger.EventFloorExhausted ||
+		events[0].Detail != "balance -2100, floor -2000" {
+		t.Fatalf("events = %+v; want one floor_exhausted with the detail", events)
+	}
+
+	// Deduped per streak: a second reject with nothing else in between
+	// writes no second row.
+	if err := s.FlagFloorExhausted(
+		"alice", "balance -2200, floor -2000",
+	); err != nil {
+		t.Fatalf("FlagFloorExhausted again: %v", err)
+	}
+	if events, _ := s.Events("alice"); len(events) != 1 {
+		t.Fatalf("events after a second flag = %d; want 1 (deduped)", len(events))
+	}
+
+	// A first-timer the members table does not know is ensured by the
+	// flag, not refused by the foreign key.
+	if err := s.FlagFloorExhausted(
+		"newbie", "balance 0, floor -2000",
+	); err != nil {
+		t.Fatalf("FlagFloorExhausted on an unknown member: %v", err)
+	}
+	if ev, err := s.Events("newbie"); err != nil || len(ev) != 1 {
+		t.Fatalf("newbie events = %v (err %v); want the flag to land", ev, err)
+	}
+
+	// Once another event stands between, the next streak flags afresh.
+	if err := s.RecordAddress("alice", "alice@example.com"); err != nil {
+		t.Fatalf("RecordAddress: %v", err)
+	}
+	if err := s.FlagFloorExhausted(
+		"alice", "balance -2300, floor -2000",
+	); err != nil {
+		t.Fatalf("FlagFloorExhausted after the address change: %v", err)
+	}
+	events, _ = s.Events("alice")
+	flags := 0
+	for _, e := range events {
+		if e.Kind == ledger.EventFloorExhausted {
+			flags++
+		}
+	}
+	if flags != 2 {
+		t.Fatalf("floor_exhausted events = %d; want 2 (re-flagged "+
+			"after the address)", flags)
+	}
+
+	// An empty member is refused, not flagged.
+	if err := s.FlagFloorExhausted("", "whatever"); err == nil {
+		t.Fatal("FlagFloorExhausted on an empty member succeeded")
+	}
+}
+
 // TestAppendBalancesAndZeroSum pins the accounting core: an entry
 // moves groats from debit to credit, a same-account entry moves
 // nothing (the self-dealing shape #35 posts), and the sum of all

@@ -524,3 +524,58 @@ func (s *Store) Floor(member string) (groats int64, ok bool, err error) {
 	}
 	return g, true, nil
 }
+
+// EventFloorExhausted is the member_events kind for a member the
+// floor gate rejected (#261): the flag that routes exhaustion to the
+// assembly instead of a silent wall. The detail carries the balance
+// and floor at the reject.
+const EventFloorExhausted = "floor_exhausted"
+
+// FlagFloorExhausted records that the floor gate rejected a member —
+// the assembly's flag that their headroom is spent (#261). It is
+// phase 0's stand-in for the common box's "members at their floor
+// draw first": the founder sees the flag and decides — raise the
+// floor, or draw from the box by hand.
+//
+// Deduped per streak: a member rejected on every request would
+// otherwise write one event per request. The flag is written only
+// when the member's latest event is not already this one, so a streak
+// of rejections yields a single row; once the member does anything
+// else (an elevation, an address change) the next reject flags
+// afresh. A stale flag after the member has earned is possible — the
+// flag says "was flagged", a historical fact, and the founder reads
+// the balance for the present.
+//
+// It ensures the member first. The gate can reject a first-time
+// member the members table does not know yet — the gate runs ahead
+// of the posting path's EnsureMember — and the flag's foreign key
+// would otherwise refuse the row.
+func (s *Store) FlagFloorExhausted(member, detail string) error {
+	if member == "" {
+		return fmt.Errorf(
+			"ledger: floor flag needs a member, not an empty string",
+		)
+	}
+	if err := s.EnsureMember(member); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	events, err := s.q.ListMemberEvents(context.Background(), member)
+	if err != nil {
+		return fmt.Errorf("ledger: floor flag for %s: %w", member, err)
+	}
+	if n := len(events); n > 0 && events[n-1].Kind == EventFloorExhausted {
+		return nil // already flagged — the streak is one row
+	}
+	if _, err := s.q.InsertMemberEvent(context.Background(),
+		queries.InsertMemberEventParams{
+			Ts:     formatTS(time.Now()),
+			Member: member,
+			Kind:   EventFloorExhausted,
+			Detail: detail,
+		}); err != nil {
+		return fmt.Errorf("ledger: floor flag for %s: %w", member, err)
+	}
+	return nil
+}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -101,5 +102,45 @@ func TestFloorGateStandsAsideWhenOnlyOtherModelsServe(t *testing.T) {
 	}
 	if m := n.recvMaybe(200 * time.Millisecond); m != nil {
 		t.Fatalf("node saw %T after a 404 — no dispatch for m-q4", m)
+	}
+}
+
+// --- #261: a rejected member is flagged for the assembly ---
+
+// TestFloorGateFlagsExhaustedMember pins #261: when the gate rejects
+// below_floor, the member is flagged in the ledger — the after-path is
+// a flag the assembly can see, not a silent wall. The flag ensures the
+// member on the way (the gate runs ahead of the posting path's
+// EnsureMember), so a first-timer is flagged too. No identity store is
+// configured here, so the self-deal escape never stands aside and the
+// gate keeps its pure form: a balance-0 member cannot pay the estimate.
+func TestFloorGateFlagsExhaustedMember(t *testing.T) {
+	led := openTestLedger(t)
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: 0,
+			MaxTokens:    500,
+		}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	// Balance 0 at floor 0 cannot pay the 1-groat estimate: reject.
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusPaymentRequired {
+		t.Fatalf("status %d, want 402", resp.StatusCode)
+	}
+
+	// The reject flagged the member, and the flag ensured them.
+	events, err := led.Events("dev")
+	if err != nil {
+		t.Fatalf("Events: %v", err)
+	}
+	if len(events) == 0 ||
+		events[len(events)-1].Kind != ledger.EventFloorExhausted {
+		t.Fatalf("events = %+v; want a trailing floor_exhausted flag", events)
 	}
 }

@@ -337,14 +337,25 @@ func (r *Relay) preflight(
 		if est == math.MaxInt64 {
 			worst = "an unpriceable worst case"
 		}
+		// Flag the exhaustion for the assembly (#261): the gate is
+		// the bound, but a silent wall is not the after-path. The
+		// flag fails open like the rest of the gate — a store that
+		// cannot record it still answers the reject, loud in the log.
+		if ferr := r.led.FlagFloorExhausted(member,
+			fmt.Sprintf("balance %d, floor %d", bal, floor),
+		); ferr != nil {
+			r.log.Error("floor-exhausted flag unwritten",
+				"member", member, "err", ferr)
+		}
 		writeHTTPError(
 			w,
 			http.StatusPaymentRequired,
 			"insufficient_quota",
 			"below_floor",
 			fmt.Sprintf(
-				"member %s: balance %d groats minus %s for model %s is below your "+
-					"floor of %d groats",
+				"member %s: balance %d groats minus %s for model %s is "+
+					"below your floor of %d groats. The assembly has been "+
+					"notified and may raise your floor.",
 				member,
 				bal,
 				worst,
