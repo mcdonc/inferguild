@@ -93,17 +93,23 @@ const PROVIDER_NAME = "InferGuild";
 /** Fallback context window for a hall that publishes no
  * x-guild-context — one that predates the field, or an entry
  * that names none. The catalog's windows vary entry to entry and
- * the fallback is a single guess for all of them, so it errs to
- * the smallest window the deploy catalog has served: pi compacts
- * early on a window too small, and overflows the engine on one
- * too large. */
-const FALLBACK_CONTEXT_WINDOW = 8192;
+ * the fallback is a single guess for all of them. The two failure
+ * modes are not symmetrical (#233): a too-small guess makes pi
+ * compact far too early against a real hall, while a too-large
+ * guess only risks engine-side truncation, which the user sees
+ * and can clear. So the guess errs large. */
+const FALLBACK_CONTEXT_WINDOW = 32768;
 
 /** The catalog publishes no max-output number, so the extension
  * declares one. The gateway raises a request below a reasoning
  * model's budget hint before dispatch, so the declared ceiling
- * only bounds what pi offers, never what the model spends. */
-const DECLARED_MAX_TOKENS = 8192;
+ * only bounds what pi offers, never what the model spends.
+ *
+ * 8192 truncated thinking models mid-reasoning: the hidden chain
+ * plus a large tool-call response exhausts the budget before the
+ * answer starts (#233). 32768 still leaves the 256K window
+ * room for prompt and history. */
+const DECLARED_MAX_TOKENS = 32768;
 
 /** pi's fuzzy search penalizes rank * 5 on one scale shared
  * across all providers, and built-in providers leave rank
