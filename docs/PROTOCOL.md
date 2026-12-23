@@ -121,18 +121,19 @@ the conversion reads either. Run it as the user that runs the
 daemon, so the daemon can read its own identity:
 
     tok="$(jq -r --arg id n_abc123 \
-      'if (.[$id] | type) == "object" then .[$id].token else .[$id] end \
-      | if . == null then "" else . end' tokens.json)"
+      'if (.[$id] | type) == "object" then .[$id].token else .[$id] end
+       | if type == "string" then . else "" end' tokens.json)"
     [ -n "$tok" ] || { echo "no token for $id in tokens.json"; exit 1; }
     (umask 077; jq -n --arg id n_abc123 --arg tok "$tok" \
       '{node_id: $id, token: $tok}' > <state dir>/node.json)
 
-The guard matters: jq prints the literal string `null` for a
-missing id, and an empty or null token would write a `node.json`
-the daemon starts on and the guildhall then rejects — clearing the
-file and leaving the next `guild attach` to silently mint a second
-identity, orphaning the old node's row (#245). The umask keeps the
-file 0600 from the first write.
+The filter maps a missing id, a null, and a non-string token to the
+empty string, and the guard refuses the conversion on one. The harm
+it prevents: an empty or junk token would write a `node.json` the
+daemon starts on and the guildhall then rejects. The next
+`guild attach` would then silently mint a second identity,
+orphaning the old node's row (#245). The umask keeps the file 0600
+from the first write.
 
 ## 3. Capacity advertisement — daemon → guildhall
 

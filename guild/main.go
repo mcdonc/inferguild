@@ -280,13 +280,8 @@ func daemonBoot(opts *daemonOpts) daemonBootBits {
 	}
 	ident, err := resolveIdentity(opts.stateDir)
 	if err != nil {
-		exit := 1
-		var usage *usageError
-		if errors.As(err, &usage) {
-			exit = 2
-		}
 		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
-		return daemonBootBits{code: exit}
+		return daemonBootBits{code: 1}
 	}
 	engCfg, err := loadEngineConfig(opts.enginePath, opts.allowedHosts)
 	if err != nil {
