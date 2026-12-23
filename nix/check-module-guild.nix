@@ -325,8 +325,10 @@ assert lib.hasInfix "install -m 0644 -o alice -g users"
   cfg.system.activationScripts.guildStateDir.text;
 assert lib.hasInfix "/etc/inferguild/guild.pub"
   cfg.system.activationScripts.guildStateDir.text;
+# The guard is a real condition — the "]; then" pins it to the
+# seed it wraps, not a stray string elsewhere in the script.
 assert lib.hasInfix
-  "[ ! -e \"/home/alice/.local/state/inferguild/catalog.pub\" ]"
+  "[ ! -e \"/home/alice/.local/state/inferguild/catalog.pub\" ]; then"
   cfg.system.activationScripts.guildStateDir.text;
 assert !lib.hasInfix "StateDirectory" unitText;
 assert lib.hasInfix "ReadWritePaths=-/home/alice/.local/state/inferguild" unitText;

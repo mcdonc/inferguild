@@ -225,8 +225,9 @@ in
         unit passes no `--catalog-key`: the daemon's default
         resolves to the state dir's own copy. The founder
         distributes the key out-of-band (agenix, a store path, a
-        provisioned file). Required when the service is enabled:
-        without it the daemon refuses to boot.
+        provisioned file). Required when the service is enabled —
+        the eval's assertion forces it, and the daemon refuses to
+        boot on a state dir without a pin.
       '';
     };
 

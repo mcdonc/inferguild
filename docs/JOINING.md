@@ -165,9 +165,9 @@ at it:
 The command asks for your member token (or reads it from
 `$GUILD_TOKEN`, the config's tokenfile, or a pipe), mints this
 machine's node identity, writes the engine config, and pins the
-club's catalog trust root from the hall's public release route —
-one command, bare machine to serving node. Nothing here needs
-root. The daemon runs as you, on a state directory you own.
+club's catalog trust root from the hall's public release route.
+One command takes a bare machine to a serving node. Nothing here
+needs root. The daemon runs as you, on a state directory you own.
 Attach runs as the same user (you, or the account you made for
 the daemon). The state directory lives in your home:
 `~/.local/state/inferguild` on Linux. It is the daemon's whole
@@ -176,7 +176,11 @@ configuration after attach: `node.json` holds the identity,
 trust root. The pin stands once: a re-run keeps it. Upgrading
 from an earlier release? Your state may still live at
 `/var/lib/inferguild`. Pass `--state` to it, or move the
-directory into your home.
+directory into your home. An older state dir holds no
+`catalog.pub`, and the bare serve line needs it: re-run
+`guild attach` — it keeps the config and the identity and fetches
+the pin — or place the hall's key at `<state>/catalog.pub`
+yourself.
 
 The serve line the command prints is the one the daemon runs
 with — no engine or key flags, because the state directory holds

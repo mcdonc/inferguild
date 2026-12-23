@@ -670,6 +670,19 @@ func TestServeStateDirDefaults(t *testing.T) {
 		t.Errorf("--state did not move the defaults: %q / %q",
 			opts.enginePath, opts.catalogKeyPath)
 	}
+
+	// An explicitly empty flag resolves like an unset one — the
+	// same rule attach applies to its own --engine.
+	opts, code = daemonFlags([]string{
+		"--state", "/srv/guild", "--engine", "",
+	})
+	if code != 0 {
+		t.Fatalf("daemonFlags: exit %d", code)
+	}
+	if opts.enginePath != "/srv/guild/engine.json" {
+		t.Errorf("empty --engine did not resolve to the state dir: %q",
+			opts.enginePath)
+	}
 }
 
 // TestStatusDefaultHall pins the `guild status` --guildhall default

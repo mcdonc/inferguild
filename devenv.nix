@@ -100,13 +100,19 @@
         --arg tok "$(${pkgs.jq}/bin/jq -r '.n_dev_1.token' dev/tokens.json)" \
         '{node_id: $id, token: $tok}' > dev/state/node.json)
       # The catalog key is minted by the guildhall process on first
-      # run; wait bounded for the public half, then seed it as the
-      # state dir's pin.
+      # run; wait bounded for the public half — non-empty, because
+      # the keygen redirect creates the file before the compiler
+      # finishes — then seed it as the state dir's pin. A cold
+      # compile can take the better part of a minute.
       i=0
-      while [ ! -f dev/catalog.pub ] && [ "$i" -lt 100 ]; do
-        sleep 0.1
+      while [ ! -s dev/catalog.pub ] && [ "$i" -lt 300 ]; do
+        sleep 0.2
         i=$((i + 1))
       done
+      if [ ! -s dev/catalog.pub ]; then
+        echo "guild lane: dev/catalog.pub never appeared — is the guildhall process up?" >&2
+        exit 1
+      fi
       cp dev/engine.json dev/state/engine.json
       cp dev/catalog.pub dev/state/catalog.pub
       exec ${pkgs.go}/bin/go run ./guild serve --guildhall ws://127.0.0.1:8093/node --state dev/state

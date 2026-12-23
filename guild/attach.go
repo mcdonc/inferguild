@@ -24,6 +24,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,7 +33,6 @@ import (
 	"strings"
 
 	"github.com/mcdonc/inferguild/guild/internal/creds"
-	"github.com/mcdonc/inferguild/internal/atomicfile"
 	"github.com/mcdonc/inferguild/internal/catalog"
 )
 
@@ -324,7 +324,10 @@ func attachPin(hall, state string) int {
 	}
 	body, err := fetchSigningKey(hall)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		fmt.Fprintf(os.Stderr,
+			"guild: attach: %v — no trust root pinned; place the hall's "+
+				"public half at %s yourself, or re-run attach once the "+
+				"hall serves it\n", err, pinPath)
 		return 1
 	}
 	if _, err := catalog.ParsePublicKey(body); err != nil {
@@ -333,7 +336,43 @@ func attachPin(hall, state string) int {
 				"parseable key: %v\n", err)
 		return 1
 	}
-	if err := atomicfile.WriteMode(pinPath, body, 0o644); err != nil {
+	// The claim is exclusive, and it comes after the body is in
+	// hand: a pin that appears while the fetch was in flight — an
+	// operator's hand-placed file, the module's activation seed, a
+	// concurrent attach — keeps its name, and this run keeps that
+	// pin instead. The write follows the claim, so a standing pin
+	// is never overwritten.
+	f, err := os.OpenFile(
+		pinPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644,
+	)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			fmt.Fprintf(os.Stderr,
+				"guild: this machine keeps its catalog trust root at %s "+
+					"(pin-once)\n",
+				pinPath)
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		return 1
+	}
+	// The mode is asserted, not left to the umask: a public key is
+	// public data, and a restrictive umask must not turn the pin
+	// into a private one.
+	if err := f.Chmod(0o644); err != nil {
+		f.Close()
+		os.Remove(pinPath)
+		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		return 1
+	}
+	if _, err := f.Write(body); err != nil {
+		f.Close()
+		os.Remove(pinPath)
+		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		return 1
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(pinPath)
 		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
 		return 1
 	}
@@ -347,8 +386,18 @@ func attachPin(hall, state string) int {
 // stable URL (internal/release).
 const signingKeyFile = "guild-engine-signing.pub"
 
+// maxSigningKey bounds the release-route reply: the pinned public
+// half is a few hundred bytes; anything past this cap is not the
+// key and is refused rather than truncated into a parse refusal.
+const maxSigningKey = 16 << 10
+
 // fetchSigningKey is one public GET: the hall's release route for
 // the trust root. No member token — the route is public (#252).
+// The default client follows redirects; within this pin's
+// trust-on-first-fetch model a redirect adds no trust — an
+// attacker who can redirect the reply already controls it — and
+// the parsed key is what the daemon verifies against from then
+// on.
 func fetchSigningKey(hall string) ([]byte, error) {
 	url := hallOf(hall) + "/release/" + signingKeyFile
 	client := &http.Client{Timeout: hallTimeout}
@@ -359,14 +408,17 @@ func fetchSigningKey(hall string) ([]byte, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf(
-			"the hall's release route %s answered %s — the hall serves "+
-				"no pinned key; place one yourself at "+
-				"<state>/catalog.pub and re-run attach",
+			"the hall's release route %s answered %s",
 			url, resp.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSigningKey+1))
 	if err != nil {
 		return nil, fmt.Errorf("reading the trust root %s: %w", url, err)
+	}
+	if len(body) > maxSigningKey {
+		return nil, fmt.Errorf(
+			"the hall's release route %s served a body over %d bytes",
+			url, maxSigningKey)
 	}
 	return body, nil
 }

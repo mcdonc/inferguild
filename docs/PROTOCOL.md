@@ -127,11 +127,11 @@ over TLS, and once pinned, the key survives every later MITM
 attempt on the websocket.
 
 `guild serve` resolves its `--engine` and `--catalog-key`
-defaults to the state dir's own files, so the bare serve line
+defaults to the state dir's own files. The bare serve line
 `guild serve --guildhall <url> --state <dir>` is a working
 daemon. The NixOS module keeps the strict pin: it seeds its
-`catalogKeyFile` into the state dir at activation, seed-once,
-so the unit passes no `--engine` and no `--catalog-key`.
+`catalogKeyFile` into the state dir at activation, seed-once.
+The unit passes no `--engine` and no `--catalog-key`.
 
 The paste path this section once carried (the guildhall operator
 mints a token by hand and hands the daemon a `--node`/`--tokens`
