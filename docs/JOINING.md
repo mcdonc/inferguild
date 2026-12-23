@@ -168,7 +168,10 @@ machine's node identity, and writes the engine config — one
 command, bare machine to serving node. Nothing here needs root.
 The daemon runs as you, on a state directory you own. Attach runs
 as the same user (you, or the account you made for the daemon).
-The state lands in your home: ~/.local/state/inferguild on Linux.
+The state directory lives in your home: `~/.local/state/inferguild`
+on Linux. Upgrading from an earlier release? Your state may still
+live at `/var/lib/inferguild`. Pass `--state` to it, or move the
+directory into your home.
 On a machine with no guild binary yet, fetch it first:
 
 ```

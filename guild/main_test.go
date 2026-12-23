@@ -790,6 +790,10 @@ func TestResolveIdentityStateDirMissing(t *testing.T) {
 // loudly (naming the fix) instead of degrading — no guild.sock, no
 // persisted catalog, a hello retried forever.
 func TestResolveIdentityStateDirUnwritable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes through the 0500 dir — the probe's refusal " +
+			"needs a non-root runner")
+	}
 	dir := filepath.Join(t.TempDir(), "state")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatalf("seed the state dir: %v", err)

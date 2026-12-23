@@ -69,7 +69,10 @@ func resolveIdentity(
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				return "", nil, fmt.Errorf("state dir: %w — run "+
-					"`guild attach` first, or create the directory", err)
+					"`guild attach` first, or create the directory "+
+					"(upgrading an older node? its state was at "+
+					"/var/lib/inferguild — pass --state there, or move "+
+					"the files over)", err)
 			}
 			return "", nil, fmt.Errorf("state dir: %w", err)
 		}
