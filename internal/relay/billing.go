@@ -269,6 +269,16 @@ func (r *Relay) preflight(
 	if r.led == nil || r.cfg.Billing == nil {
 		return true
 	}
+	// The self-deal escape (#253): when every node that could serve
+	// this model posts its spend to the requester, the job cannot
+	// move the balance and the floor has nothing to guard. A solo
+	// guild's founder serving their own model is the shape this
+	// unlocks — the balance sits at 0 and can never rise, so a gate
+	// demanding balance ≥ floor + estimate would lock the model away
+	// from its own owner forever.
+	if r.selfDealtOnly(member, model) {
+		return true
+	}
 	bal, err := r.led.Balance(member)
 	if err != nil {
 		r.log.Error("balance unread; floor check skipped",
@@ -313,6 +323,42 @@ func (r *Relay) preflight(
 		return false
 	}
 	return true
+}
+
+// selfDealtOnly reports whether every node that could serve the
+// model posts its spend self-dealt, so the floor gate has nothing
+// to guard (#253). pickNode only picks nodes that serve the model,
+// so when every such node posts both legs to the requester, no
+// dispatch of this model can move the requester's balance: the
+// debit and the credit land on one account. A node counts as
+// self-dealt when its binding names the requester, or when it
+// carries no binding at all — postSpend posts an unbound node's
+// entry to the requester anyway. A node bound to a member other
+// than the requester disproves it: a job routed there is real
+// debt, and the gate must price it.
+//
+// The escape needs the identity store to be configured. With no
+// store there are no bindings to read, and the gate keeps its pure
+// shape — the flag-seam world, where the floor is the whole rule.
+// No node serving the model at all also answers false: the gate
+// keeps its shape for the unroutable case, and pickNode's honest
+// model_not_found follows.
+func (r *Relay) selfDealtOnly(member, model string) bool {
+	if r.cfg.Identity == nil {
+		return false
+	}
+	any := false
+	for _, n := range r.hub.Nodes() {
+		if !servesModel(n, model) {
+			continue
+		}
+		any = true
+		if _, m, ok := r.cfg.Identity.Lookup(n.ID); ok &&
+			m != "" && m != member {
+			return false
+		}
+	}
+	return any
 }
 
 // sharpened is #36's verdict: was this job's measured delivery

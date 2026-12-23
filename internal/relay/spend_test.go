@@ -782,3 +782,154 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 		t.Fatalf("base spend = %d groats, want %d", es[1].Groats, wantBase)
 	}
 }
+
+// --- #253: the floor gate stands aside for self-dealt jobs ---
+
+// TestSelfDealtJobBypassesFloorGate pins the escape: when the only
+// node serving the model is bound to the requester, the job posts
+// both legs to one account and the balance never moves, so the floor
+// gate stands aside even though the worst case exceeds the floor's
+// slack. This is the solo-guild shape: a founder serving their own
+// model at balance 0 would otherwise be locked out forever.
+func TestSelfDealtJobBypassesFloorGate(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "dev"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		// Worst case 200 groats (200,000-token budget at 1 grot per
+		// K) against a −100 floor: the gate would reject a balance-0
+		// member, but the only server is the requester.
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    200000,
+		}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-q4", "hi", true)
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf(
+			"status %d, want 200 — a self-dealt job cannot move the balance",
+			resp.StatusCode,
+		)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+
+	select {
+	case job := <-jobs:
+		row := waitMetered(t, led, job.Job)
+		es := waitEntries(t, led, 1)
+		want := groatsFor(row.Prompt+row.Output, 1)
+		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "n_a", "m-q4", want)
+		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+			t.Fatalf(
+				"balance %d (err %v), want 0 — the self-dealt entry moves nothing",
+				bal, err,
+			)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+	}
+}
+
+// TestFloorGateStillAppliesWhenAStrangerServes pins the escape's
+// boundary: a node bound to a member other than the requester could
+// take the job as real debt, so the floor gate applies as before.
+func TestFloorGateStillAppliesWhenAStrangerServes(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "op"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    200000,
+		}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusPaymentRequired {
+		t.Fatalf(
+			"status %d, want 402 — a stranger's node could take the job",
+			resp.StatusCode,
+		)
+	}
+	if m := n.recvMaybe(200 * time.Millisecond); m != nil {
+		t.Fatalf("node saw %T after a 402 — no dispatch below the floor", m)
+	}
+}
+
+// TestUnboundNodeBypassesFloorGate pins the unbound half of the
+// escape: a serving node with no member binding posts its entry to
+// the requester anyway, so it cannot move the balance and the gate
+// stands aside.
+func TestUnboundNodeBypassesFloorGate(t *testing.T) {
+	led := openTestLedger(t)
+	// The identity store is configured, but n_a is left unbound.
+	idm := identity.NewMap(testTokens)
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    200000,
+		}
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+
+	body := chatBody("m-q4", "hi", true)
+	jobs := serveEvents(
+		n,
+		[]string{"hello guild"},
+		protocol.UsageReport{},
+		"stop",
+	)
+	resp := postChat(t, srv, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf(
+			"status %d, want 200 — an unbound node self-deals",
+			resp.StatusCode,
+		)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	select {
+	case job := <-jobs:
+		row := waitMetered(t, led, job.Job)
+		es := waitEntries(t, led, 1)
+		want := groatsFor(row.Prompt+row.Output, 1)
+		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "n_a", "m-q4", want)
+		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+			t.Fatalf("balance %d (err %v), want 0", bal, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("node never saw the job.start")
+	}
+}
