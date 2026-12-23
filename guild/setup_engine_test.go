@@ -6,6 +6,7 @@ package main
 // through a fake docker on PATH.
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -192,5 +193,103 @@ func TestTranslateEnginePathWithoutRuntime(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if _, _, ok := translateEnginePath("/models/x"); ok {
 		t.Error("translation succeeded with no runtime on PATH")
+	}
+}
+
+func TestIsLoopbackHost(t *testing.T) {
+	// The scan gate: loopback spellings scan, everything else
+	// never does — a remote host's ports are not this machine's
+	// business (#246's review).
+	yes := []string{
+		"http://localhost:8000", "http://LOCALHOST:8000",
+		"http://127.0.0.1:8000", "http://127.0.0.2:9",
+		"http://[::1]:8000",
+	}
+	no := []string{
+		"http://example.com:8000", "http://10.0.0.1:8000",
+		"http://192.168.1.1:8000", "http://guildhall.example:443",
+	}
+	for _, raw := range yes {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !isLoopbackHost(u) {
+			t.Errorf("%s is loopback but reported not", raw)
+		}
+	}
+	for _, raw := range no {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if isLoopbackHost(u) {
+			t.Errorf("%s is not loopback but reported so", raw)
+		}
+	}
+}
+
+// brokenBodyServer answers 200 with a Content-Length it never
+// fills, then resets the connection mid-body: the failure of the
+// exchange, not of the dial.
+func brokenBodyServer(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = conn.Write([]byte(
+			"HTTP/1.1 200 OK\r\n" +
+				"Content-Length: 50\r\n\r\n{\"data\":"))
+		if tcp, ok := conn.(*net.TCPConn); ok {
+			tcp.SetLinger(0) // reset, not a clean close
+		}
+		_ = conn.Close()
+	}()
+	return "http://" + ln.Addr().String()
+}
+
+func TestProbeWithDiscoveryIgnoresMidBodyFailure(t *testing.T) {
+	// A /v1/models answer that starts and then breaks mid-body is
+	// a failure of the exchange, not of the dial: the scan stays
+	// home, or a second engine on a common port would be
+	// substituted for the one that answered (#246's review).
+	old := commonEnginePorts
+	commonEnginePorts = []int{8000}
+	defer func() { commonEnginePorts = old }()
+	_, discovered, tried, perr := probeWithDiscovery(brokenBodyServer(t))
+	if perr == nil {
+		t.Fatal("the broken body answered without error")
+	}
+	if discovered != "" || len(tried) != 0 {
+		t.Fatalf("the scan fired on a mid-body failure: %s %v",
+			discovered, tried)
+	}
+}
+
+func TestProbeWithDiscoveryIgnoresHTTPErrors(t *testing.T) {
+	// The URL named an endpoint that answered — a 404 is the
+	// endpoint's own error, and the scan stays home (#246).
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		}))
+	defer srv.Close()
+	old := commonEnginePorts
+	commonEnginePorts = []int{8000}
+	defer func() { commonEnginePorts = old }()
+	_, discovered, tried, perr := probeWithDiscovery(srv.URL)
+	if perr == nil {
+		t.Fatal("the 404 answered without error")
+	}
+	if discovered != "" || len(tried) != 0 {
+		t.Fatalf("the scan fired on an HTTP error: %s %v",
+			discovered, tried)
 	}
 }

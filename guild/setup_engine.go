@@ -96,33 +96,46 @@ func contextHintOf(v any) int {
 var commonEnginePorts = []int{8000, 8080, 8081, 11434, 1234}
 
 // enginePortHint is the actionable line a refused probe prints:
-// what to run to see what listens, and the defaults to look for.
+// what to run to see what listens, and the defaults to look for —
+// built from the scan's own list, so the hint and the scan cannot
+// drift.
 func enginePortHint() string {
+	ports := make([]string, 0, len(commonEnginePorts))
+	for _, p := range commonEnginePorts {
+		ports = append(ports, strconv.Itoa(p))
+	}
 	return "check what listens — ss -tlnp on Linux, " +
 		"lsof -iTCP -sTCP:LISTEN -P on macOS — and find the " +
-		"engine's port (the defaults are 8000, 8080, 8081, 11434, " +
-		"1234)"
+		"engine's port (the defaults are " +
+		strings.Join(ports, ", ") + ")"
 }
 
 // isLoopbackHost reports whether u's host is this machine. The
 // port scan searches ports; scanning a remote host's ports is not
-// this machine's business, so only a loopback URL scans.
+// this machine's business, so only a loopback URL scans. The host
+// is compared case-insensitively: the HTTP request itself is.
 func isLoopbackHost(u *url.URL) bool {
 	host := u.Hostname()
-	if host == "localhost" {
+	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
 }
 
-// isDialFailure reports whether err is a connection-level failure:
-// nothing listening, or the dial refused. An HTTP status or a
-// malformed answer is not one — the URL named an endpoint that
-// answered, and the endpoint's own error stands.
+// isDialFailure reports whether err is a connection-setup failure:
+// the dial itself refused, nothing listening. A failure later in
+// the exchange is not one — a read that broke mid-body, an HTTP
+// status, a malformed answer — because the URL named an endpoint
+// that answered, and substituting another engine's facts on a
+// mid-body failure is the wrong-engine swap the scan must never
+// make.
 func isDialFailure(err error) bool {
 	var opErr *net.OpError
-	return errors.As(err, &opErr)
+	if !errors.As(err, &opErr) {
+		return false
+	}
+	return opErr.Op == "dial"
 }
 
 // scanEnginePorts tries ports on u's host in order and returns the
@@ -142,8 +155,13 @@ func scanEnginePorts(
 			continue
 		}
 		tried = append(tried, port)
+		// The path prefix survives the correction — an engine
+		// behind /api stays behind /api on the new port. Userinfo
+		// does not: the daemon speaks plain HTTP to a local
+		// engine and sends no credentials.
 		candidate := u.Scheme + "://" +
-			net.JoinHostPort(u.Hostname(), strconv.Itoa(port))
+			net.JoinHostPort(u.Hostname(), strconv.Itoa(port)) +
+			u.Path
 		served, perr := probeServed(candidate)
 		if perr == nil {
 			return served, candidate, tried, nil
@@ -228,34 +246,44 @@ type containerMount struct {
 
 // runningContainerMounts reads the running containers' volume
 // mounts — docker inspect's shape, and podman's, whose CLI speaks
-// the same JSON. Neither runtime on PATH, a daemon that does not
-// answer, or nothing running: an empty list, and the reason when
-// there is one. Translation is best-effort by construction — a
-// member whose engine runs some other way loses nothing.
+// the same JSON. Both runtimes are tried in turn: docker whose
+// daemon is down, podman holding the containers, still
+// translates. Neither runtime answering, or nothing running: an
+// empty list, and the reason when there is one. Translation is
+// best-effort by construction — a member whose engine runs some
+// other way loses nothing.
 func runningContainerMounts() ([]containerMount, error) {
-	tool := ""
-	for _, cand := range []string{"docker", "podman"} {
-		if _, err := exec.LookPath(cand); err == nil {
-			tool = cand
-			break
-		}
-	}
-	if tool == "" {
-		return nil, fmt.Errorf("neither docker nor podman is on PATH")
-	}
 	ctx, cancel := context.WithTimeout(
 		context.Background(), setupProbeTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, tool, "ps", "-q").Output()
-	if err != nil {
-		return nil, fmt.Errorf("%s ps: %w", tool, err)
+	var tool string
+	var ids []string
+	var lastErr error
+	for _, cand := range []string{"docker", "podman"} {
+		if _, lookErr := exec.LookPath(cand); lookErr != nil {
+			continue
+		}
+		out, psErr := exec.CommandContext(
+			ctx, cand, "ps", "-q").Output()
+		if psErr != nil {
+			lastErr = psErr
+			continue
+		}
+		tool, ids = cand, strings.Fields(string(out))
+		break
 	}
-	ids := strings.Fields(string(out))
+	if tool == "" {
+		if lastErr != nil {
+			return nil, fmt.Errorf("ps: %w", lastErr)
+		}
+		return nil, fmt.Errorf(
+			"neither docker nor podman is on PATH")
+	}
 	if len(ids) == 0 {
 		return nil, nil
 	}
 	args := append([]string{"inspect"}, ids...)
-	out, err = exec.CommandContext(ctx, tool, args...).Output()
+	out, err := exec.CommandContext(ctx, tool, args...).Output()
 	if err != nil {
 		return nil, fmt.Errorf("%s inspect: %w", tool, err)
 	}
@@ -332,11 +360,13 @@ func pickMount(
 
 // engineContext is the derivation's answer (#246's dropped
 // context): the context the engine states for the model, the URL
-// it answered at, the ports a refused scan tried, and the failure
-// when the engine never answered.
+// it answered at, whether the served list carried the model at
+// all, the ports a refused scan tried, and the failure when the
+// engine never answered.
 type engineContext struct {
 	context  int
 	answered string
+	found    bool
 	tried    []int
 	err      error
 }
@@ -358,10 +388,11 @@ func deriveEngineContext(engineURL, model string) engineContext {
 		answered = discovered
 	}
 	for _, m := range models {
-		if m.ID == model && m.Context > 0 {
-			return engineContext{
-				context: m.Context, answered: answered,
-			}
+		if m.ID != model {
+			continue
+		}
+		return engineContext{
+			context: m.Context, answered: answered, found: true,
 		}
 	}
 	return engineContext{answered: answered}

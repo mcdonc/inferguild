@@ -93,7 +93,8 @@ engine's own view. A running container's volume mounts translate it
 into the host path. When the URL refuses on loopback, probe scans
 the common engine ports (8000, 8080, 8081, 11434, 1234) and
 reports the one that answers. Pass the context hint as step 5's
-` + "`--context`" + `.
+` + "`--context`" + ` — or leave ` + "`--context`" + ` out and
+step 5 derives it from the engine.
 
 ## 3. Locate: where do the weights live?
 

@@ -321,6 +321,9 @@ func TestIDMatchesIgnoresPunctuation(t *testing.T) {
 // ---------------------------------------------------------------- probe
 
 func TestSetupProbeReadsModelsAndHint(t *testing.T) {
+	// The hint's engine view reaches translateEnginePath; pinning
+	// PATH keeps the test off the host's container runtime.
+	t.Setenv("PATH", t.TempDir())
 	handler := http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -351,6 +354,7 @@ func TestSetupProbeReadsModelsAndHint(t *testing.T) {
 }
 
 func TestSetupProbePathLikeIDCarriesItsOwnHint(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	handler := http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(
@@ -528,6 +532,10 @@ func TestSetupProbeLabelsPathHintView(t *testing.T) {
 	// A hint the machine holds is local. One it does not hold is
 	// the engine's own view, labeled as such (#246) — and on a
 	// machine with a running container, translated alongside.
+	// PATH is pinned: the engine-view case reaches
+	// translateEnginePath, and the label — not the host's
+	// containers — is what this test pins.
+	t.Setenv("PATH", t.TempDir())
 	probeWithProps := func(props string) setupProbeResult {
 		handler := http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
