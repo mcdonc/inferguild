@@ -3,7 +3,8 @@
 # mutual-credit ledger, the release channel (#53, #54, #56), and the
 # assurance ladder's guildhall half (#84, #90).
 #
-# A minimal deployment:
+# A minimal deployment (the catalog starts scratch, state-dir
+# copy, filled through the proposal loop — #195):
 #
 #   services.guildhall = {
 #     enable = true;
@@ -11,10 +12,14 @@
 #     openFirewall = true;
 #     tlsCertFile = "/etc/guildhall/fullchain.pem";
 #     tlsKeyFile = "/etc/guildhall/key.pem";
-#     catalogFile = "/etc/guildhall/catalog.json";
-#     catalogKeyFile = "/etc/guildhall/catalog-key.pem";
+#     catalogKeyFile = "/var/lib/guildhall/catalog.pem";
 #     releaseDir = "/srv/inferguild-release";
 #   };
+#
+# An operator who wants the immutable-input discipline pins the
+# live catalog instead: catalogFile = "/etc/guildhall/catalog.json"
+# (no seeding; an approve merge into a read-only path fails
+# loudly).
 #
 # Every credential lives in the ledger (#232): member tokens, API
 # keys, and node tokens are ledger tables, minted and revoked at

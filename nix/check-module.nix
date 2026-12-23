@@ -94,6 +94,16 @@ let
   };
   badAssertions = lib.filter (a: !a.assertion && lib.hasPrefix "services.guildhall:" a.message) evalBad.config.assertions;
 
+  # The catalog seed's pairings (#195): a seed without the signing
+  # key, and a seed beside a pinned live file, each fire exactly
+  # the one module assertion.
+  badSeedNoKey = badAssertionsOf { services.guildhall.catalogSeedFile = "/srv/seed.json"; };
+  badSeedAndFile = badAssertionsOf {
+    services.guildhall.catalogKeyFile = "/var/lib/guildhall/catalog.pem";
+    services.guildhall.catalogSeedFile = "/srv/seed.json";
+    services.guildhall.catalogFile = "/etc/guildhall/catalog.json";
+  };
+
   # The path guards: a dir name systemd cannot take must fail the
   # eval, not the first boot (#124). systemd parses StateDirectory
   # as a whitespace-separated list (a space becomes two
@@ -210,12 +220,19 @@ assert configHas (configTextOf authNoSeedExec) "ledger" "/var/lib/guildhall/ledg
 # catalog on, at the state copy, no catalogFile needed.
 assert configHas (configTextOf scratchCatExec) "catalog" "/var/lib/guildhall/catalog.json";
 assert lib.hasInfix "ExecStartPre=+" scratchCatUnit;
-assert !lib.hasInfix "ExecStartPre" unitText; # the pinned live path seeds nothing
+# (the deployed shape's no-prestart pin lives in the unit block below)
 # The prestart's body rides the unit as a store path; reading the
 # script is what pins the seeding (empty document for the scratch
 # shape, the operator's seed copied when one is named).
 assert lib.hasInfix "\"version\": 1, \"models\": []" scratchCatSeed;
+# The central property is seed-once: the guard, the ownership, and
+# the mode ride the script, or a rebuild would clobber the
+# founder's edits and the check would stay green.
+assert lib.hasInfix "[ ! -e" scratchCatSeed;
+assert lib.hasInfix "chown" scratchCatSeed;
+assert lib.hasInfix "chmod 0644" scratchCatSeed;
 assert lib.hasInfix "cp /nix/store/seed/deploy/catalog.json" seededCatSeed;
+assert lib.hasInfix "[ ! -e" seededCatSeed;
 assert configHas configText "tls-cert" "/etc/guildhall/fullchain.pem";
 assert configHas configText "tls-key" "/etc/guildhall/key.pem";
 assert configHas configText "catalog" "/etc/guildhall/catalog.json";
@@ -299,6 +316,12 @@ assert configHas configTextMin "backup-dir" "/var/lib/guildhall/backups";
 assert lib.length badAssertions == 1;
 assert lib.hasInfix "challenges.enable requires catalogKeyFile" (lib.head badAssertions).message;
 
+# The catalog seed's shapes fire their pairing alone, same rule.
+assert lib.length badSeedNoKey == 1;
+assert lib.hasInfix "catalogSeedFile requires catalogKeyFile" (lib.head badSeedNoKey).message;
+assert lib.length badSeedAndFile == 1;
+assert lib.hasInfix "catalogSeedFile and catalogFile disagree" (lib.head badSeedAndFile).message;
+
 # The dataDir guard fires on every name systemd cannot take, and on
 # nothing else — exactly one failing module assertion per bad shape:
 # a space (two directories), '.' (unnormalizable, dropped), and an
@@ -359,10 +382,11 @@ assert svc.serviceConfig.StateDirectoryMode == "2770";
 assert evalMin.config.systemd.services.guildhall.serviceConfig.StateDirectoryMode == "0750";
 assert evalMin.config.users.groups.guildhall.members == [ ];
 
-# The rendered unit file: no prestart — nothing to seed (#232) —
-# systemd owns the state dir (the StateDirectory lines render; no
-# ReadWritePaths, #124), and ExecStart is one line: the binary plus
-# --config <path>.
+# The rendered unit file: the deployed shape pins its catalog at a
+# live path, so no prestart renders there (the scratch shape's
+# prestart is pinned above) — systemd owns the state dir (the
+# StateDirectory lines render; no ReadWritePaths, #124), and
+# ExecStart is one line: the binary plus --config <path>.
 assert !lib.hasInfix "ExecStartPre" unitText;
 assert lib.hasInfix "StateDirectory=guildhall" unitText;
 assert lib.hasInfix "StateDirectoryMode=2770" unitText; # operatorUsers set (#174)
