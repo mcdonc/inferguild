@@ -215,8 +215,8 @@ func TestSignupJourney(t *testing.T) {
 	if !strings.Contains(acct, "cy") {
 		t.Errorf("the minted key does not open the tab: %s", acct)
 	}
-	// The member-tokens file holds it — the founder and the ledger read one
-	// credential space.
+	// The ledger's table holds its hash — the founder and the
+	// ledger read one credential space (#232).
 	if _, ok := memberTokens.Lookup(cyToken); !ok {
 		t.Errorf("the minted key does not resolve in the key store")
 	}
@@ -225,8 +225,8 @@ func TestSignupJourney(t *testing.T) {
 	}
 
 	// The ledger's accepted row: sponsor, reason, accepted stamp,
-	// and the fingerprint of the key it minted — the same hash the
-	// member-tokens file holds.
+	// and the fingerprint of the key it minted — the hash the
+	// member_tokens table holds.
 	grants, err := led.Grants()
 	if err != nil || len(grants) != 1 {
 		t.Fatalf("Grants = %+v, %v; want cy's row", grants, err)
@@ -382,10 +382,11 @@ func TestMemberListProvenance(t *testing.T) {
 
 // TestSignupGrantsExactlyOnceUnderRace drives the property both
 // mints lean on: eight concurrent form POSTs on one live code —
-// exactly one success, one token left on the member-tokens file (every loser's
-// mint is revoked), one accepted row with the winner's fingerprint.
-// The losers' refusals are the honest answers, whichever gate
-// caught them: the pre-check's unknown, or the once-gate's 409.
+// exactly one success, one token hash left in the ledger (every
+// loser's mint rolls back with its transaction), one accepted row
+// with the winner's fingerprint. The losers' refusals are the
+// honest answers, whichever gate caught them: the pre-check's
+// unknown, or the once-gate's 409.
 func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 	srv, led, _, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")

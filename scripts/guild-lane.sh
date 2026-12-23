@@ -79,7 +79,7 @@ tok_out=$(GUILD_TOKEN="$cy_mtok" $tmp/guild issue --label myapp \
   --hall "http://$addr") || fail "guild issue failed"
 tok=$(grep -o 'sk_[0-9a-f]*' <<<"$tok_out" | head -1) \
   || fail "the token mint printed no token"
-grep -q "$tok" "$tmp/api-keys.json" && fail "the API key leaked into a store"
+grep -q "$tok" "$tmp/ledger.db" && fail "the API key leaked into the ledger"
 
 # The acceptance's last link: the minted token answers 200 on /v1.
 code_of() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
