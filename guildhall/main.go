@@ -417,13 +417,13 @@ func openNodeStore(cfg serverCfg, led *ledger.Store) *credstore.NodeTokens {
 			"guildhall: seeded %d node credential(s) from the tokens file "+
 				"into the ledger\n", n)
 	}
-	if n, err := credstore.MigrateNodeTokenFingerprints(led); err != nil {
+	if ids, err := credstore.MigrateNodeTokenFingerprints(led); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return nil
-	} else if n > 0 {
+	} else if len(ids) > 0 {
 		fmt.Fprintf(os.Stderr,
 			"guildhall: hashed %d plaintext node credential(s) in the "+
-				"ledger\n", n)
+				"ledger: %s\n", len(ids), strings.Join(ids, ", "))
 	}
 	return credstore.NewNodeTokens(led)
 }

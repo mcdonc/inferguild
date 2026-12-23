@@ -18,6 +18,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -511,6 +512,15 @@ func TestHelloAuthenticatesAgainstFingerprintStore(t *testing.T) {
 	c2.send(t, testHello(testNodeID, "ntok_wrong_token"))
 	expectError(t, c2, protocol.CodeAuthFailed)
 	c2.recvErr(t, 2*time.Second)
+
+	// The security property #244 exists for: the stored fingerprint
+	// is not a credential. An attacker who read the ledger DB holds
+	// this exact value; presenting it as the token must not get a
+	// session.
+	c3 := dialNode(t, srv, true)
+	c3.send(t, testHello(testNodeID, identity.Fingerprint(testToken)))
+	expectError(t, c3, protocol.CodeAuthFailed)
+	c3.recvErr(t, 2*time.Second)
 }
 
 // TestBadFrameKeepsSession pins that a malformed or binary frame gets

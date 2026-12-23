@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/mcdonc/inferguild/internal/account"
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -217,6 +218,71 @@ func TestAccountStatusRoute(t *testing.T) {
 			resp.StatusCode,
 			body,
 		)
+	}
+}
+
+// TestAccountStatusRouteAgainstFingerprintStore pins the account
+// surface against the ledger store (#244): nodeAuth authenticates
+// the node's token against the stored fingerprint, and the stored
+// fingerprint itself is not a credential — presenting it (what a
+// read of the database yields) is the same 401 as a wrong token.
+func TestAccountStatusRouteAgainstFingerprintStore(t *testing.T) {
+	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("open ledger: %v", err)
+	}
+	t.Cleanup(func() { _ = led.Close() })
+	for _, m := range []string{"alice", "bob"} {
+		if err := led.EnsureMember(m); err != nil {
+			t.Fatalf("ensure %s: %v", m, err)
+		}
+	}
+	if _, err := led.Append(ledger.Entry{
+		Debit: "alice", Credit: "bob", Groats: 5, Kind: "spend",
+	}); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+	nodes := credstore.NewNodeTokens(led)
+	if err := nodes.MintBound("n_a", "ntok_a", "alice"); err != nil {
+		t.Fatalf("mint: %v", err)
+	}
+	h := hub.New(hub.Config{Store: nodes})
+	t.Cleanup(h.Close)
+	acct := newSurface(nodes, led, h)
+	mux := http.NewServeMux()
+	mux.Handle("GET /account/status", acct.StatusHandler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	status := func(nodeID, token string) int {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+"/account/status", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nodeID != "" {
+			req.Header.Set("X-Guild-Node", nodeID)
+		}
+		req.Header.Set("Authorization", "GuildNode "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	// The node's token authenticates against the stored fingerprint.
+	if code := status("n_a", "ntok_a"); code != http.StatusOK {
+		t.Fatalf("node token: status %d, want 200", code)
+	}
+	// The stored fingerprint is not a credential: what a DB read
+	// yields is refused, the same as a wrong token.
+	fp := identity.Fingerprint("ntok_a")
+	if code := status("n_a", fp); code != http.StatusUnauthorized {
+		t.Fatalf("fingerprint as token: status %d, want 401", code)
+	}
+	if code := status("n_a", "ntok_wrong"); code != http.StatusUnauthorized {
+		t.Fatalf("wrong token: status %d, want 401", code)
 	}
 }
 

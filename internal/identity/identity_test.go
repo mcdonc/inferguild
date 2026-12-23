@@ -130,9 +130,10 @@ func TestFingerprintIsSHA256Hex(t *testing.T) {
 	}
 }
 
-// TestMatchesAcceptsBothForms pins the compare (#244): a presented
-// token matches the store's fingerprint and its legacy plaintext,
-// and matches neither an empty value nor a wrong token.
+// TestMatchesAcceptsBothForms pins the compare (#244): a token
+// matches the store's fingerprint, and (in the compat view) its own
+// plaintext. A wrong token matches neither, and an empty value on
+// either side authenticates nobody.
 func TestMatchesAcceptsBothForms(t *testing.T) {
 	tok := "ntok_a"
 	fp := identity.Fingerprint(tok)
@@ -153,6 +154,49 @@ func TestMatchesAcceptsBothForms(t *testing.T) {
 	}
 	if identity.Matches(tok, "") {
 		t.Fatal("an empty stored value authenticates")
+	}
+}
+
+// TestMatchesRefusesTheFingerprintItself pins the security property
+// #244 exists for: a stored fingerprint is not a credential. An
+// attacker who reads the database holds the fingerprint; presenting
+// it as the token must not authenticate — only the token the
+// fingerprint pins does.
+func TestMatchesRefusesTheFingerprintItself(t *testing.T) {
+	tok := "ntok_a"
+	fp := identity.Fingerprint(tok)
+	if identity.Matches(fp, fp) {
+		t.Fatal("the stored fingerprint authenticates when presented as the token")
+	}
+	// Another token's fingerprint presented against this row fails
+	// too — no cross-node confusion.
+	if identity.Matches(identity.Fingerprint("ntok_b"), fp) {
+		t.Fatal("another token's fingerprint matches the row")
+	}
+	// The legitimate token still does.
+	if !identity.Matches(tok, fp) {
+		t.Fatal("the pinned token does not authenticate")
+	}
+}
+
+// TestIsFingerprint pins the shape predicate the migration and the
+// compare share: a Fingerprint's output is a fingerprint; a node
+// token (ntok_ + 40 hex), uppercase hex, and short strings are not.
+func TestIsFingerprint(t *testing.T) {
+	if !identity.IsFingerprint(identity.Fingerprint("ntok_a")) {
+		t.Fatal("a Fingerprint's output is not recognised as a fingerprint")
+	}
+	if identity.IsFingerprint("ntok_a") {
+		t.Fatal("a node token looks like a fingerprint")
+	}
+	if identity.IsFingerprint("") || identity.IsFingerprint("abc") {
+		t.Fatal("a short string looks like a fingerprint")
+	}
+	if !identity.IsFingerprint(strings.Repeat("0", 64)) {
+		t.Fatal("64 hex characters are not a fingerprint")
+	}
+	if identity.IsFingerprint(strings.ToUpper(identity.Fingerprint("ntok_a"))) {
+		t.Fatal("uppercase hex is treated as a fingerprint")
 	}
 }
 

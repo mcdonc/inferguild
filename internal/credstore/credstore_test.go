@@ -250,9 +250,9 @@ func TestMigrateNodeTokenFingerprints(t *testing.T) {
 		}
 	}
 
-	n, err := credstore.MigrateNodeTokenFingerprints(led)
-	if err != nil || n != 1 {
-		t.Fatalf("migrate = %d %v; want 1 nil", n, err)
+	ids, err := credstore.MigrateNodeTokenFingerprints(led)
+	if err != nil || len(ids) != 1 || ids[0] != "n_old" {
+		t.Fatalf("migrate = %v %v; want [n_old] nil", ids, err)
 	}
 
 	var stored string
@@ -274,9 +274,9 @@ func TestMigrateNodeTokenFingerprints(t *testing.T) {
 		t.Fatalf("the fingerprint row moved: %q %v", stored, err)
 	}
 	// A second migration is a no-op.
-	n, err = credstore.MigrateNodeTokenFingerprints(led)
-	if err != nil || n != 0 {
-		t.Fatalf("second migrate = %d %v; want 0 nil", n, err)
+	ids, err = credstore.MigrateNodeTokenFingerprints(led)
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("second migrate = %v %v; want [] nil", ids, err)
 	}
 	// The node still authenticates: its presented token matches
 	// the migrated fingerprint.

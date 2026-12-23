@@ -74,22 +74,51 @@ func Fingerprint(presented string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// IsFingerprint reports whether s is a Fingerprint's storage form:
+// 64 lowercase hex characters. A node token is `ntok_` plus 40 hex
+// characters, so it can never take this shape — the predicate tells
+// a stored digest from a stored plaintext. Uppercase hex is not the
+// form Fingerprint emits, so it does not count.
+func IsFingerprint(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 // Matches reports whether a presented node token matches the
-// store's value for it. The ledger store holds a fingerprint
-// (#244); the phase-0 compat view (Map) and rows written before
-// the migration hold the plaintext. Both forms are compared, each
-// in constant time, and the two results are OR'd, so the branch
-// never leaks which form matched. An empty presented token or an
-// empty stored value authenticates nobody (the stores' rule).
+// store's value for it. The shape of the stored value decides the
+// compare, so a leaked digest is not a credential:
+//
+//   - A stored fingerprint (the ledger store, #244) is beaten only
+//     by the token it pins — Fingerprint(presented) == stored. The
+//     stored value itself does not authenticate: the fingerprint of
+//     a fingerprint is not it, so an attacker who reads the database
+//     gains nothing to present.
+//   - A stored plaintext (the phase-0 compat view, Map) is compared
+//     directly: presented == stored. This form is never persisted,
+//     so it carries no leak the fingerprint form was built to close.
+//
+// The branch keys on the stored value, which a caller never
+// controls, and each compare is constant-time. An empty presented
+// token or an empty stored value authenticates nobody (the stores'
+// rule).
 func Matches(presented, stored string) bool {
 	if presented == "" || stored == "" {
 		return false
 	}
-	fingerprint := subtle.ConstantTimeCompare(
-		[]byte(Fingerprint(presented)), []byte(stored))
-	plaintext := subtle.ConstantTimeCompare(
-		[]byte(presented), []byte(stored))
-	return fingerprint|plaintext == 1
+	if IsFingerprint(stored) {
+		return subtle.ConstantTimeCompare(
+			[]byte(Fingerprint(presented)), []byte(stored)) == 1
+	}
+	return subtle.ConstantTimeCompare(
+		[]byte(presented), []byte(stored)) == 1
 }
 
 // entry is one node's stored credential.

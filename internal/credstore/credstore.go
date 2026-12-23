@@ -547,22 +547,29 @@ func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 
 // MigrateNodeTokenFingerprints hashes every node_tokens row that
 // still holds its plaintext (#244): rows an older binary wrote,
-// before the table took fingerprints. A row whose value already
-// looks like a fingerprint (64 hex characters — a plaintext node
-// token carries the ntok_ prefix and cannot take this shape) is
+// before the table took fingerprints. A row whose value already is
+// a fingerprint (identity.IsFingerprint — a plaintext node token
+// carries the ntok_ prefix and cannot take the digest's shape) is
 // left alone, so the migration is idempotent and a row a hand edit
-// seeded as a fingerprint survives it. The rows, the hashes, and
+// seeded as a fingerprint survives it. It returns the node ids it
+// migrated, for the boot log to name. The rows, the hashes, and
 // nothing else ride one transaction: a failed migration leaves the
 // table as it was, and the next boot retries.
-func MigrateNodeTokenFingerprints(led *ledger.Store) (int, error) {
-	n := 0
+//
+// One-way by design: rolling back to a pre-#244 binary after the
+// migration leaves the plaintext gone, so the old binary's
+// plaintext compare fails every migrated node until it re-attaches
+// and mints again. The forward path is the safe one — the plaintext
+// never survives a boot on the new binary.
+func MigrateNodeTokenFingerprints(led *ledger.Store) ([]string, error) {
+	ids := []string{}
 	err := led.WithTx(func(q *queries.Queries) error {
 		rows, err := q.AllNodeTokens(context.Background())
 		if err != nil {
 			return err
 		}
 		for _, r := range rows {
-			if looksLikeFingerprint(r.Token) {
+			if identity.IsFingerprint(r.Token) {
 				continue
 			}
 			if err := q.UpdateNodeToken(context.Background(),
@@ -572,33 +579,15 @@ func MigrateNodeTokenFingerprints(led *ledger.Store) (int, error) {
 				}); err != nil {
 				return err
 			}
-			n++
+			ids = append(ids, r.NodeID)
 		}
 		return nil
 	})
 	if err != nil {
-		return 0, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"credstore: migrate node token fingerprints: %w", err)
 	}
-	return n, nil
-}
-
-// looksLikeFingerprint reports whether a stored token is already a
-// SHA-256 hex digest — the post-#244 storage form. Uppercase hex
-// is not the form Fingerprint emits, so a hand-edited row in that
-// shape is treated as plaintext and hashed: the conservative side
-// of the gate.
-func looksLikeFingerprint(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	for _, c := range []byte(s) {
-		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
-			continue
-		}
-		return false
-	}
-	return true
+	return ids, nil
 }
 
 // Compile-time conformance: the hall wires these against the

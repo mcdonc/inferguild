@@ -593,10 +593,11 @@ func (s *session) cleanup() {
 // authOK checks hello's token against the credential store (the
 // compat view of the phase-0 tokens map when Config.Store is nil).
 // The ledger store holds a fingerprint of the token (#244); the
-// compat view holds the plaintext. identity.Matches compares both
-// forms, constant-time — a bearer secret's match must not leak
-// through timing. Callers never include the token in replies or
-// logs.
+// compat view holds the plaintext. identity.Matches compares the
+// presented token against the store's value, constant-time and
+// keyed on the stored value's shape — a stored fingerprint is beaten
+// only by the token it pins, so a leaked digest is not a credential.
+// Callers never include the token in replies or logs.
 func (s *session) authOK(hello *protocol.Hello) bool {
 	want, _, ok := s.hub.cfg.Store.Lookup(hello.NodeID)
 	if !ok {
