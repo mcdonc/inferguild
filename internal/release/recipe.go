@@ -65,12 +65,15 @@ recipe version names:
       -o /tmp/inferguild-setup/SHA256SUMS
     # Verify the tarball against its line of the sums — one file
     # checked, not the whole set (only this platform's was
-    # downloaded). macOS ships shasum, not sha256sum.
+    # downloaded). macOS ships shasum, not sha256sum; the sum line
+    # picks the tool once, so a failed check is not re-read into
+    # the other one.
     cd /tmp/inferguild-setup
-    grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS \
-      | { sha256sum -c - || shasum -a 256 -c -; } \
-      || { echo "checksum failed: the download is tampered — \
-nothing was installed"; exit 1; }
+    sum="sha256sum -c -"
+    command -v sha256sum >/dev/null 2>&1 || sum="shasum -a 256 -c -"
+    grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum \
+      || { echo "checksum failed: the download is tampered —" \
+        "nothing was installed"; exit 1; }
     cd /
     tar -xzf /tmp/inferguild-setup/guild-$goos-$goarch.tar.gz \
       -C /tmp/inferguild-setup
@@ -117,7 +120,7 @@ directory; check reports the one it verified).
 
 ## 5. Attach with the four facts
 
-    sudo guild attach --engine-url <engine-url> \
+    sudo /tmp/inferguild-setup/guild attach --engine-url <engine-url> \
       --model <id> --container <c> --path <dir> --quant <q> --context <n> \
       --hall <guildhall>
 

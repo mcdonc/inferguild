@@ -106,6 +106,37 @@ sleep 1
 kill -0 "$gh2" 2>/dev/null && fail "the guildhall booted on a tampered dir"
 grep -q "sha256 mismatch" "$tmp/tampered.log" || fail "the tampered boot did not name the mismatch: $(cat "$tmp/tampered.log")"
 
+echo "release-lane: the recipe's own fetch step runs as written (pass and tamper)" >&2
+# Render the recipe the hall serves, cut out step 1's indented
+# block, substitute the lane's hall for the placeholder, and run
+# it with sh exactly as a member's agent would — then again
+# against a tampered tarball, where it must refuse and extract
+# nothing. This is the execution pin the substring tests cannot
+# be (#243 round 4: the round-3 blocker shipped because nothing
+# ran the shell).
+curl -fsSL "http://$addr/guild-recipe" -o "$tmp/recipe.md"   || fail "the hall serves no recipe"
+awk '/^## 1\./{on=1;next} /^## [0-9]/{on=0} on && /^    /{sub(/^    /,""); print}' \
+  "$tmp/recipe.md" > "$tmp/step1.sh"
+grep -q "sha256sum" "$tmp/step1.sh" \
+  || fail "step 1's block lost its checksum step: $(cat "$tmp/step1.sh")"
+sed -i "s|<guildhall>|http://$addr|g" "$tmp/step1.sh"
+rm -rf /tmp/inferguild-setup
+sh "$tmp/step1.sh" || fail "the recipe's fetch step failed on a good set: $(cat "$tmp/step1.sh")"
+test -x /tmp/inferguild-setup/guild \
+  || fail "the recipe's fetch step extracted no binary"
+cp "$rel/guild-linux-amd64.tar.gz" "$tmp/keep.tar.gz"
+printf 'x' >> "$rel/guild-linux-amd64.tar.gz"
+rm -rf /tmp/inferguild-setup
+if sh "$tmp/step1.sh" >"$tmp/step1-tamper.out" 2>"$tmp/step1-tamper.err"; then
+  fail "the recipe's fetch step accepted a tampered download"
+fi
+grep -q "checksum failed" "$tmp/step1-tamper.out" "$tmp/step1-tamper.err" \
+  || fail "the tampered run did not name the checksum: $(cat "$tmp/step1-tamper.out" "$tmp/step1-tamper.err")"
+test ! -e /tmp/inferguild-setup/guild \
+  || fail "the tampered run extracted a binary"
+cp "$tmp/keep.tar.gz" "$rel/guild-linux-amd64.tar.gz"
+rm -rf /tmp/inferguild-setup
+
 echo "release-lane: the bare-machine fetch and the attach command (#242)" >&2
 inst="$tmp/root"
 mkdir -p "$inst/usr/local/bin"

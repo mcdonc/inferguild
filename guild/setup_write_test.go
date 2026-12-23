@@ -588,8 +588,12 @@ func TestRepointNoModel(t *testing.T) {
     {"id": "m1", "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
   ]
 }`), 0o644)
-	if _, err := repointEngineURL(cfgPath, "http://new:9000"); err != nil {
+	note, err := repointEngineURL(cfgPath, "http://new:9000")
+	if err != nil {
 		t.Fatalf("repoint: %v", err)
+	}
+	if !strings.Contains(note, "engine url changed") {
+		t.Fatalf("the re-point's change note = %q", note)
 	}
 	b, err := os.ReadFile(cfgPath)
 	if err != nil {

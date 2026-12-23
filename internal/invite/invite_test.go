@@ -306,7 +306,10 @@ func TestMailCarriesTheAgentBlock(t *testing.T) {
 		"http://g.example/guild-recipe",
 		"Ask me for the engine URL",
 		"guild attach --engine-url",
-		"http://g.example/release/",
+		"http://g.example/release/guild-<goos>-<goarch>.tar.gz",
+		"SHA256SUMS",
+		"tar -xzf",
+		"sudo ./guild attach",
 		"--hall http://g.example",
 	} {
 		if !strings.Contains(body, want) {

@@ -474,6 +474,9 @@ func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 	if !strings.Contains(body, "quota of live node identities") {
 		t.Fatalf("the quota's sentence: %s", body)
 	}
+	if !strings.Contains(body, "sweeps the member's tokens and keys") {
+		t.Fatalf("the quota's sentence hides the remedy's cost: %s", body)
+	}
 	// The retired routes: no answer at all.
 	sc, _ = memberDo(t, srv, adaToken, "GET", "/links", "")
 	if sc != http.StatusNotFound {

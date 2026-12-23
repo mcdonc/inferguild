@@ -1,6 +1,6 @@
 package main
 
-// `guild attach`'s tests (#243 round 3): the identity switch's four
+// `guild attach`'s tests (#243 round 4): the identity switch's four
 // branches — a fresh machine mints (one POST /nodes, node.json
 // written 0600), a re-run adopts (no hall call), --mint replaces
 // (a second mint, a fresh secret on disk), and --adopt with

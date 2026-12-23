@@ -52,6 +52,16 @@ func TestRecipeHandlerStampsTheServedVersion(t *testing.T) {
 			t.Errorf("the recipe lacks %q", want)
 		}
 	}
+	// The enforcement, not the substring: the recipe's fetch block
+	// refuses on a failed check (exit 1 before the tar).
+	if i, j := strings.Index(body, "sha256sum -c -"),
+		strings.Index(body, "tar -xzf"); i >= 0 && j > i {
+		if !strings.Contains(body[i:j], "exit 1") {
+			t.Errorf("the recipe's check does not stop the extraction")
+		}
+	} else {
+		t.Errorf("the recipe lost its check or its extraction")
+	}
 }
 
 // TestRecipeAndJoiningTellOneStory reads docs/JOINING.md and pins
@@ -107,6 +117,16 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 	if i := strings.LastIndex(doc, "guild attach --engine-url"); i < last {
 		t.Errorf("attach at %d, after check at %d — the intake ends with attach",
 			i, last)
+	}
+	// The enforcement, not the substring: JOINING's fetch block
+	// gates the tar on the check — the tar sits inside the then-
+	// branch, the failure message in the else (round 4's
+	// papered-over fix).
+	if !strings.Contains(doc, "; then\n  tar -xzf") {
+		t.Errorf("JOINING's tar is not gated on the check's success")
+	}
+	if !strings.Contains(doc, "checksum failed") {
+		t.Errorf("JOINING's fetch block lost its failure message")
 	}
 	// The retired ceremony stays out of both texts (#242): no
 	// guild.sh installer, no claim id, no approval step.

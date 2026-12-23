@@ -69,8 +69,9 @@ func Mail(
 				"one.\n\n"+
 				"Prefer to do it by hand? The same steps, typed: "+
 				"fetch the binary from "+
-				"%s/release/guild-<goos>-<goarch>.tar.gz (verify it "+
-				"against the SHA256SUMS beside it), then run "+
+				"%s/release/guild-<goos>-<goarch>.tar.gz — verify it "+
+				"against the SHA256SUMS beside it, then extract it "+
+				"(tar -xzf) — and run "+
 				"`sudo ./guild attach --engine-url <your engine> "+
 				"--model <id> --container <c> --path <dir> "+
 				"--quant <q> --context <n> --hall %s`\n\n",
