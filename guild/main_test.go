@@ -675,6 +675,7 @@ func TestServeStateDirDefaults(t *testing.T) {
 	// same rule attach applies to its own --engine.
 	opts, code = daemonFlags([]string{
 		"--state", "/srv/guild", "--engine", "",
+		"--catalog-key", "",
 	})
 	if code != 0 {
 		t.Fatalf("daemonFlags: exit %d", code)
@@ -682,6 +683,10 @@ func TestServeStateDirDefaults(t *testing.T) {
 	if opts.enginePath != "/srv/guild/engine.json" {
 		t.Errorf("empty --engine did not resolve to the state dir: %q",
 			opts.enginePath)
+	}
+	if opts.catalogKeyPath != "/srv/guild/catalog.pub" {
+		t.Errorf("empty --catalog-key did not resolve to the state dir: %q",
+			opts.catalogKeyPath)
 	}
 }
 

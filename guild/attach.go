@@ -24,7 +24,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -336,43 +335,55 @@ func attachPin(hall, state string) int {
 				"parseable key: %v\n", err)
 		return 1
 	}
-	// The claim is exclusive, and it comes after the body is in
-	// hand: a pin that appears while the fetch was in flight — an
-	// operator's hand-placed file, the module's activation seed, a
-	// concurrent attach — keeps its name, and this run keeps that
-	// pin instead. The write follows the claim, so a standing pin
-	// is never overwritten.
-	f, err := os.OpenFile(
-		pinPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644,
-	)
+	// The claim is a link, and it comes after the body is in hand:
+	// the body lands in a temp file in the state dir, and link(2)
+	// onto the pin's name fails atomically if the name is taken —
+	// an operator's hand-placed file, the module's activation seed,
+	// a concurrent attach — so the pin never exists half-written,
+	// a kill leaves only an orphan temp, and a standing pin is
+	// never overwritten.
+	tmp, err := os.CreateTemp(state, "catalog.pub.tmp-*")
 	if err != nil {
-		if errors.Is(err, os.ErrExist) {
-			fmt.Fprintf(os.Stderr,
-				"guild: this machine keeps its catalog trust root at %s "+
-					"(pin-once)\n",
-				pinPath)
-			return 0
-		}
+		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		return 1
+	}
+	tmpPath := tmp.Name()
+	// The temp name is unlinked on every exit: the link consumed
+	// it on success, and a failed claim leaves no orphan behind.
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(body); err != nil {
+		tmp.Close()
 		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
 		return 1
 	}
 	// The mode is asserted, not left to the umask: a public key is
 	// public data, and a restrictive umask must not turn the pin
 	// into a private one.
-	if err := f.Chmod(0o644); err != nil {
-		f.Close()
-		os.Remove(pinPath)
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
 		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
 		return 1
 	}
-	if _, err := f.Write(body); err != nil {
-		f.Close()
-		os.Remove(pinPath)
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
 		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
 		return 1
 	}
-	if err := f.Close(); err != nil {
-		os.Remove(pinPath)
+	if err := tmp.Close(); err != nil {
+		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		return 1
+	}
+	if err := os.Link(tmpPath, pinPath); err != nil {
+		// A failed link with the name taken is the race this
+		// claim exists for: keep the standing pin. Any other
+		// failure is real and named.
+		if _, statErr := os.Stat(pinPath); statErr == nil {
+			fmt.Fprintf(os.Stderr,
+				"guild: this machine keeps its catalog trust root at %s "+
+					"(pin-once)\n",
+				pinPath)
+			return 0
+		}
 		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
 		return 1
 	}

@@ -33,6 +33,9 @@ import (
 // /release/guild-engine-signing.pub, pinStatus its status, and
 // pinFetches counts the fetches — the pin-once proofs read it.
 // A nil pinBody answers 404, the hall-without-a-release-set shape.
+// sentinelPinDir, when set, makes the release route drop a
+// sentinel catalog.pub into that state dir before answering — the
+// pin that appears while the fetch is in flight.
 type attachHall struct {
 	srv     *httptest.Server
 	mu      sync.Mutex
@@ -41,7 +44,8 @@ type attachHall struct {
 	pinBody []byte
 	pinStat int
 	// pinBody nil answers 404; otherwise pinStatus (0 defaults to 200).
-	pinFetches int
+	pinFetches     int
+	sentinelPinDir string
 }
 
 func newAttachHall(t *testing.T) *attachHall {
@@ -77,10 +81,22 @@ func newAttachHall(t *testing.T) *attachHall {
 			h.mu.Lock()
 			h.pinFetches++
 			body, status := h.pinBody, h.pinStat
+			sentinel := h.sentinelPinDir
 			h.mu.Unlock()
 			if body == nil {
 				http.NotFound(w, r)
 				return
+			}
+			// The pin that appears mid-fetch: the state dir already
+			// exists (attachConfig made it), so the sentinel lands
+			// before the reply does.
+			if sentinel != "" {
+				if err := os.WriteFile(
+					filepath.Join(sentinel, "catalog.pub"),
+					[]byte("sentinel pin\n"), 0o644,
+				); err != nil {
+					t.Errorf("sentinel pin: %v", err)
+				}
 			}
 			w.WriteHeader(status)
 			_, _ = w.Write(body)
@@ -283,6 +299,39 @@ func TestAttachPinOnce(t *testing.T) {
 	}
 	if !strings.Contains(out, "keeps its catalog trust root") {
 		t.Fatalf("the re-run did not say it kept the pin: %s", out)
+	}
+}
+
+// TestAttachPinRaceKeepsStandingPin is the pin-once guarantee under
+// the race the exclusive claim exists for: the pin appears while the
+// fetch is in flight — the stub hall drops it into the state dir
+// before answering — and attach keeps that pin instead of claiming
+// the name. The fetched body must not land.
+func TestAttachPinRaceKeepsStandingPin(t *testing.T) {
+	e := newAttachEnv(t)
+	pinPath := filepath.Join(e.state, "catalog.pub")
+	e.hall.sentinelPinDir = e.state
+	code, out := e.run(t)
+	if code != 0 {
+		t.Fatalf("attach: exit %d, stderr %s", code, out)
+	}
+	if e.hall.pinCount() != 1 {
+		t.Fatalf("the race test fetched the route %d times", e.hall.pinCount())
+	}
+	got, err := os.ReadFile(pinPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "sentinel pin\n" {
+		t.Fatalf("the standing pin was overwritten: %q", got)
+	}
+	if !strings.Contains(out, "keeps its catalog trust root") {
+		t.Fatalf("attach did not say it kept the pin: %s", out)
+	}
+	// The orphan temp must not survive the run.
+	matches, _ := filepath.Glob(filepath.Join(e.state, "catalog.pub.tmp-*"))
+	if len(matches) != 0 {
+		t.Fatalf("orphan temp files left behind: %v", matches)
 	}
 }
 

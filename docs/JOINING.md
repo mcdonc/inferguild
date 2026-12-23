@@ -177,9 +177,9 @@ trust root. The pin stands once: a re-run keeps it. Upgrading
 from an earlier release? Your state may still live at
 `/var/lib/inferguild`. Pass `--state` to it, or move the
 directory into your home. An older state dir holds no
-`catalog.pub`, and the bare serve line needs it: re-run
-`guild attach` — it keeps the config and the identity and fetches
-the pin — or place the hall's key at `<state>/catalog.pub`
+`catalog.pub`, and the bare serve line needs it. Re-run
+`guild attach`, which keeps the config and the identity and
+fetches the pin. Or place the hall's key at `<state>/catalog.pub`
 yourself.
 
 The serve line the command prints is the one the daemon runs
