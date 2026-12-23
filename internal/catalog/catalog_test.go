@@ -553,34 +553,34 @@ func TestValidateAcceptsAssuranceMin(t *testing.T) {
 	}
 }
 
-// TestValidateReasoningMin pins the reasoning budget hint's shape
-// (#114): zero (absent) and a hint inside the context are valid; a
-// negative count and a hint at or above the entry's own context
-// are curation typos, refused at load.
-func TestValidateReasoningMin(t *testing.T) {
-	for _, hint := range []int{0, 1, 8191} {
+// TestValidateMaxOutput pins the output cap's shape (#236): zero
+// (absent) and a cap inside the context are valid; a negative
+// count and a cap at or above the entry's own context are
+// curation typos, refused at load.
+func TestValidateMaxOutput(t *testing.T) {
+	for _, cap := range []int{0, 1, 8191} {
 		d := fixtureDoc(1)
-		d.Models[0].ReasoningMinTokens = hint
+		d.Models[0].MaxOutputTokens = cap
 		if err := catalog.Validate(d); err != nil {
-			t.Fatalf("reasoning_min_tokens %d refused: %v", hint, err)
+			t.Fatalf("max_output_tokens %d refused: %v", cap, err)
 		}
 	}
 	for _, tc := range []struct {
 		name string
-		hint int
+		cap  int
 	}{
 		{"negative", -1},
 		{"at the context", 8192},
 		{"above the context", 9000},
 	} {
 		d := fixtureDoc(1)
-		d.Models[0].ReasoningMinTokens = tc.hint
+		d.Models[0].MaxOutputTokens = tc.cap
 		err := catalog.Validate(d)
-		if err == nil || !strings.Contains(err.Error(), "reasoning_min_tokens") {
+		if err == nil || !strings.Contains(err.Error(), "max_output_tokens") {
 			t.Fatalf(
-				"%s hint %d: err %v, want a reasoning_min_tokens refusal",
+				"%s cap %d: err %v, want a max_output_tokens refusal",
 				tc.name,
-				tc.hint,
+				tc.cap,
 				err,
 			)
 		}

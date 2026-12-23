@@ -64,15 +64,6 @@ type Catalog interface {
 	// routing contract, the price the rate halves. Live at call
 	// time, like Pricing; empty when no catalog is configured.
 	Entries() []protocol.ModelEntry
-
-	// ReasoningMin returns the model's reasoning budget hint (#114):
-	// the entry's reasoning_min_tokens — the tokens a thinking model
-	// typically spends in reasoning_content before user-visible
-	// content, the floor a client's max_tokens should clear. ok is
-	// false when the catalog has no entry for the model, or the
-	// entry carries no hint. Live at call time, like the other seam
-	// reads.
-	ReasoningMin(model string) (tokens int, ok bool)
 }
 
 // Billing is #34's phase-0 price seam, half-retired by #42's Book

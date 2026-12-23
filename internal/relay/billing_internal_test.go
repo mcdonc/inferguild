@@ -34,9 +34,6 @@ func (c *rateCatalog) AssuranceMin(model string) (string, bool) {
 	return "", false
 }
 func (c *rateCatalog) Entries() []protocol.ModelEntry { return nil }
-func (c *rateCatalog) ReasoningMin(model string) (int, bool) {
-	return 0, false
-}
 
 // TestPriceForServesTheRungsRate pins the per-rung pricing (#92):
 // an override bills the rung that earned it; a rung without an

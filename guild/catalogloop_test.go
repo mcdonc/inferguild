@@ -122,19 +122,6 @@ func (c staticHubCatalog) Floor(model string) (float64, bool) {
 	return 0, false
 }
 
-// ReasoningMin answers the relay's reasoning-budget seam (#114):
-// the entry's hint, absent when it names none.
-func (c staticHubCatalog) ReasoningMin(model string) (int, bool) {
-	for i := range c.signed.Catalog.Models {
-		if c.signed.Catalog.Models[i].ID != model {
-			continue
-		}
-		h := c.signed.Catalog.Models[i].ReasoningMinTokens
-		return h, h > 0
-	}
-	return 0, false
-}
-
 // newCatalogLoop mints the key, writes the weights, signs the
 // catalog, and pre-accepts it in the store — the state a node
 // reaches moments after its first catalog.update.

@@ -271,30 +271,6 @@ func (s *Service) AssuranceMin(model string) (string, bool) {
 	return "", false
 }
 
-// ReasoningMin answers the relay's reasoning-budget seam (#114):
-// the model's reasoning_min_tokens — the tokens a thinking model
-// typically spends in reasoning_content before user-visible
-// content, the floor a client's max_tokens should clear. ok is
-// false when the catalog has no entry for the model, or the entry
-// carries no hint: a straight instruct model answers directly, and
-// the gateway leaves its requests alone. Read from the published
-// view, live at call time like the other seam reads — the hint is
-// part of the signed body, so a founder retuning it is a new
-// signature and a version bump, and the next dispatch judges under
-// the edit already.
-func (s *Service) ReasoningMin(model string) (int, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for i := range s.cur.Catalog.Models {
-		if s.cur.Catalog.Models[i].ID != model {
-			continue
-		}
-		hint := s.cur.Catalog.Models[i].ReasoningMinTokens
-		return hint, hint > 0
-	}
-	return 0, false
-}
-
 // References answers the scheduler's behavioral seam (#92): the
 // model's answer key, keyed by probe id — the canary's expected
 // text, or the logprob profile's expected values, per probe.
