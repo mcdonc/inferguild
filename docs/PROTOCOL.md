@@ -327,8 +327,8 @@ no cap, and clients fall back to their own constant. The cap is
 the one owner of the output budget: a client sends it as
 `max_tokens`, and no layer rewrites the number along the way
 (#114's gateway raise retired with it). The floor gate prices the
-cap the request carries; a request that omits the cap prices at
-the hall's configured budget (§5). The gateway publishes the
+cap the request carries. A request that omits the cap prices at
+the hall's configured budget (§6). The gateway publishes the
 cap on `/v1/models` as `x-guild-max-output-tokens` (DESIGN's
 client conventions). The field is part of the signed body:
 retuning it is a new signature and a version bump, a loud visible
