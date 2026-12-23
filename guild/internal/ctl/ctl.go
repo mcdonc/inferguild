@@ -64,7 +64,7 @@ type Response struct {
 	Reason string `json:"reason,omitempty"` // why the pause happened
 	// why the command was refused
 	Error string `json:"error,omitempty"`
-	// status: this node's id (empty while linking)
+	// status: this node's id (empty when the daemon is unlinked)
 	NodeID string `json:"node_id,omitempty"`
 	// status: a hello'd session is up
 	Connected  bool     `json:"connected,omitempty"`
@@ -94,7 +94,7 @@ type Server struct {
 // Listen opens the control socket at path and starts serving.
 // Whatever is already at the path is examined before it is
 // touched: a non-socket file is refused (never clobbered — a
-// mis-typed --control must not delete a member's file), a socket
+// regular file at the socket's path must not be deleted), a socket
 // something answers is refused (a live daemon owns it — the
 // singleton rule, enforced locally), and only a socket nothing
 // answers is removed — the stale leftover of a crashed daemon,

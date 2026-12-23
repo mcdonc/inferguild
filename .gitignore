@@ -12,6 +12,10 @@ devenv.local.yaml
 # In-flight worktrees (workon skill) — never format or lint into them
 .worktrees/
 
+# Dev state (the guild lane seeds node.json into it; a bearer-secret-
+# shaped file never enters the repo)
+dev/state/
+
 # Stamped binaries (make build)
 bin/
 

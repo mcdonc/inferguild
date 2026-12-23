@@ -102,9 +102,7 @@ func (d *Dialer) connect(ctx context.Context) (ran bool, err error) {
 		// A stored token the guildhall rejects is a spent identity:
 		// discard it (the row is gone or replaced on the hall's side;
 		// re-helloing with it is an auth-fail retry loop), and say
-		// what mends it — attach mints a fresh one (#242). The manual
-		// pair is exempt: the operator owns that fix, and
-		// Static.Clear would be a lie.
+		// what mends it — attach mints a fresh one (#242).
 		if cerr := d.creds.Clear(); cerr != nil {
 			d.log.Error("discarding rejected node token failed", "err", cerr)
 		} else {
@@ -550,7 +548,7 @@ func (s *session) drainWatch() {
 	case <-finished:
 	case <-timer.C:
 		s.d.log.Warn("drain timed out with jobs in flight; closing",
-			"node_id", s.d.cfg.NodeID)
+			"node_id", s.d.nodeID())
 	}
 	s.cancel()
 }
@@ -593,7 +591,7 @@ func (s *session) advertise() {
 	c := s.d.cfg.Capacity()
 	if c == nil {
 		s.d.log.Warn("capacity callback returned nil; advertisement skipped",
-			"node_id", s.d.cfg.NodeID)
+			"node_id", s.d.nodeID())
 		return
 	}
 	frame := *c
@@ -636,10 +634,10 @@ func (s *session) advertise() {
 	if err := validateCapacity(&frame); err != nil {
 		if s.rejectWarned.CompareAndSwap(false, true) {
 			s.d.log.Error("capacity frame rejected; advertisement skipped",
-				"node_id", s.d.cfg.NodeID, "err", err)
+				"node_id", s.d.nodeID(), "err", err)
 		} else {
 			s.d.log.Debug("capacity frame rejected; advertisement skipped",
-				"node_id", s.d.cfg.NodeID, "err", err)
+				"node_id", s.d.nodeID(), "err", err)
 		}
 		return
 	}
@@ -648,7 +646,7 @@ func (s *session) advertise() {
 		s.d.log.Debug(
 			"capacity send failed",
 			"node_id",
-			s.d.cfg.NodeID,
+			s.d.nodeID(),
 			"err",
 			err,
 		)
@@ -743,7 +741,7 @@ func (s *session) pingLoop() {
 			misses++
 			if misses >= s.d.cfg.MaxMisses {
 				s.d.log.Warn("guildhall unreachable: missed pings",
-					"node_id", s.d.cfg.NodeID, "misses", misses)
+					"node_id", s.d.nodeID(), "misses", misses)
 				// CloseNow: a guildhall that has not ponged in three
 				// intervals will not finish a close handshake either.
 				s.conn.CloseNow()

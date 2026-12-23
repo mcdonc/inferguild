@@ -66,9 +66,8 @@ func newLogger(buf *syncBuffer) *slog.Logger {
 // Tests pass the hub's URL separately.
 func testConfig() dial.Config {
 	return dial.Config{
-		NodeID:   testNodeID,
-		Token:    testToken,
-		Capacity: testCapacity,
+		Credentials: stubCreds{id: testNodeID, tok: testToken},
+		Capacity:    testCapacity,
 		Daemon: protocol.DaemonReport{
 			Name:    "daemon",
 			Version: "test",
@@ -363,15 +362,6 @@ func TestAuthFailedRetries(t *testing.T) {
 	}
 	if strings.Contains(hubLog.String(), testToken) {
 		t.Error("the hub's log contains the token")
-	}
-	// Manual mode (Credentials nil — main's wiring for --node/--tokens):
-	// a rejected token is the operator's fix, not the dialer's. The
-	// discard line would be a lie here — review finding #1's pin.
-	if strings.Contains(dialLog.String(), "discarded") {
-		t.Error(
-			"manual mode logged a discard — Static must never reach the " +
-				"clear branch",
-		)
 	}
 	stop()
 }
@@ -785,13 +775,12 @@ func TestNilCapacityCallbackSkipped(t *testing.T) {
 	stop()
 }
 
-// TestConfigErrors pins fail-fast: an empty URL, node id, or token
+// TestConfigErrors pins fail-fast: an empty URL or nil credentials
 // returns an error instead of retrying forever.
 func TestConfigErrors(t *testing.T) {
 	for name, mutate := range map[string]func(*dial.Config){
-		"no URL":     func(c *dial.Config) { c.URL = "" },
-		"no node id": func(c *dial.Config) { c.NodeID = "" },
-		"no token":   func(c *dial.Config) { c.Token = "" },
+		"no URL":         func(c *dial.Config) { c.URL = "" },
+		"no credentials": func(c *dial.Config) { c.Credentials = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := testConfig()
@@ -956,7 +945,7 @@ func (b *lockedBuffer) String() string {
 // daemon answering `guild status`. A dialer wired with no capacity
 // source reports the honest nothing.
 func TestServingWithoutCapacitySource(t *testing.T) {
-	d := dial.New(dial.Config{NodeID: "n_1", Token: "tok"})
+	d := dial.New(dial.Config{Credentials: stubCreds{id: "n_1", tok: "tok"}})
 	sv := d.Serving()
 	if sv.Connected || sv.State != "" || len(sv.Models) != 0 || sv.Depth != 0 {
 		t.Errorf(
@@ -968,3 +957,12 @@ func TestServingWithoutCapacitySource(t *testing.T) {
 		t.Errorf("Serving NodeID = %q, want n_1", sv.NodeID)
 	}
 }
+
+// stubCreds is a fixed identity for tests that need a non-nil
+// dial.Credentials but no state dir. The real thing is the state
+// dir's node.json (#250).
+type stubCreds struct{ id, tok string }
+
+func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }
+func (s stubCreds) Save(string, string) error       { return nil }
+func (s stubCreds) Clear() error                    { return nil }

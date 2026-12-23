@@ -110,9 +110,30 @@ scoped node identity alone. A node whose token is rejected
 (a revoked or replaced row) discards it and refuses — the fix is
 a fresh `guild attach`, not anything the daemon does on its own.
 
-Phase-0 shortcut: the guildhall operator may mint a token manually
-and configure the daemon with it directly (the `--node`/`--tokens`
-pair). The paste is a convenience, not a second mechanism.
+The paste path this section once carried (the guildhall operator
+mints a token by hand and hands the daemon a `--node`/`--tokens`
+pair) is retired (#250): one credential shape, the state dir's
+`node.json`, and `guild attach` is the one minting act. A
+deployment still holding a phase-0 tokens JSON converts its data
+once. The tokens file exists in two shapes (a flat `node_id ->
+token` map, and the entry-object form the guildhall writes), and
+the conversion reads either. Run it as the user that runs the
+daemon, so the daemon can read its own identity:
+
+    tok="$(jq -r --arg id n_abc123 \
+      'if (.[$id] | type) == "object" then .[$id].token else .[$id] end
+       | if type == "string" then . else "" end' tokens.json)"
+    [ -n "$tok" ] || { echo "no token for $id in tokens.json"; exit 1; }
+    (umask 077; jq -n --arg id n_abc123 --arg tok "$tok" \
+      '{node_id: $id, token: $tok}' > <state dir>/node.json)
+
+The filter maps a missing id, a null, and a non-string token to the
+empty string, and the guard refuses the conversion on one. The harm
+it prevents: an empty or junk token would write a `node.json` the
+daemon starts on and the guildhall then rejects. The next
+`guild attach` would then silently mint a second identity,
+orphaning the old node's row (#245). The umask keeps the file 0600
+from the first write.
 
 ## 3. Capacity advertisement — daemon → guildhall
 

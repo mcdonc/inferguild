@@ -49,7 +49,11 @@ grep -q "catalog open: .* (version 1, 1 models" "$tmp/guildhall.log" || { echo "
 # the pinned public half, hashes the source file against the
 # manifest, and only then loads and advertises (the guildhall's
 # registry view carries the node).
-"$tmp/daemon" serve --guildhall ws://127.0.0.1:8099/node --node n_dev_1 --tokens dev/tokens.json \
+mkdir -p "$tmp/state1"
+jq -n --arg id n_dev_1 --arg tok "$(jq -r '.n_dev_1.token' dev/tokens.json)" \
+  '{node_id: $id, token: $tok}' > "$tmp/state1/node.json"
+chmod 600 "$tmp/state1/node.json"
+"$tmp/daemon" serve --guildhall ws://127.0.0.1:8099/node --state "$tmp/state1" \
   --engine "$tmp/engine.json" --catalog-key "$tmp/pub.pem" &>"$tmp/guild.log" &
 bd=$!
 for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/guild.log" && break; sleep 0.1; done
@@ -104,7 +108,11 @@ cat >"$tmp/engine2.json" <<EOF
 EOF
 mkdir -p "$tmp/weights"
 echo "proposal-fixture-weights" >"$tmp/weights/member-new-model.gguf"
-"$tmp/daemon" serve --guildhall ws://127.0.0.1:8099/node --node n_dev_2 --tokens dev/tokens.json \
+mkdir -p "$tmp/state2"
+jq -n --arg id n_dev_2 --arg tok "$(jq -r '.n_dev_2.token' dev/tokens.json)" \
+  '{node_id: $id, token: $tok}' > "$tmp/state2/node.json"
+chmod 600 "$tmp/state2/node.json"
+"$tmp/daemon" serve --guildhall ws://127.0.0.1:8099/node --state "$tmp/state2" \
   --engine "$tmp/engine2.json" --catalog-key "$tmp/pub.pem" &>"$tmp/daemon2.log" &
 bd2=$!
 proposed=""

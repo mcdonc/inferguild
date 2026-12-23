@@ -134,9 +134,8 @@ func startE2E(t *testing.T) *e2eStack {
 		jobs.Config{Resolve: sup.EngineURL, Log: discardLogger()},
 	)
 	d := dial.New(dial.Config{
-		URL:    srv.URL + "/node",
-		NodeID: e2eNodeID,
-		Token:  e2eToken,
+		URL:         srv.URL + "/node",
+		Credentials: stubCreds{id: e2eNodeID, tok: e2eToken},
 		Daemon: protocol.DaemonReport{
 			Name:    "daemon",
 			Version: "e2e",
@@ -612,3 +611,12 @@ func waitQueueDepth(t *testing.T, h *hub.Hub, want int) {
 	n, _ := h.Get(e2eNodeID)
 	t.Fatalf("queue depth never reached %d (last frame: %+v)", want, n.Capacity)
 }
+
+// stubCreds is a fixed identity for tests that need a non-nil
+// dial.Credentials but no state dir. The real thing is the state
+// dir's node.json (#250).
+type stubCreds struct{ id, tok string }
+
+func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }
+func (s stubCreds) Save(string, string) error       { return nil }
+func (s stubCreds) Clear() error                    { return nil }

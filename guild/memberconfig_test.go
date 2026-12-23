@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mcdonc/inferguild/guild/internal/creds"
 )
 
 // memberStub is a capture server over the member verbs' routes: it
@@ -525,9 +527,8 @@ func TestMemberKeyNeverLeaks(t *testing.T) {
 // reached statusLedger through runStatus.
 func TestStatusConfigHallWiring(t *testing.T) {
 	dir := t.TempDir()
-	tokPath := filepath.Join(dir, "tokens.json")
-	if err := os.WriteFile(
-		tokPath, []byte(`{"n_1": "ntok_a"}`), 0o600,
+	if err := creds.SaveNew(
+		filepath.Join(dir, "node.json"), "n_1", "ntok_a",
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +536,7 @@ func TestStatusConfigHallWiring(t *testing.T) {
 
 	got := captureVerbErr(t, func() int {
 		return runStatus([]string{
-			"--config", path, "--node", "n_1", "--tokens", tokPath,
+			"--config", path, "--state", dir,
 		})
 	})
 	if got.code != 1 {

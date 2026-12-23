@@ -98,12 +98,11 @@ func TestEndToEndWiring(t *testing.T) {
 		RequestTimeout: 2 * time.Second,
 	})
 	d := dial.New(dial.Config{
-		URL:      hubSrv.URL + "/node",
-		NodeID:   "n_e2e",
-		Token:    "ntok_e2e",
-		Daemon:   daemonReport(e2eIdentity),
-		Capacity: sup.Capacity,
-		Catalog:  cl.Store.SetCatalog,
+		URL:         hubSrv.URL + "/node",
+		Credentials: stubCreds{id: "n_e2e", tok: "ntok_e2e"},
+		Daemon:      daemonReport(e2eIdentity),
+		Capacity:    sup.Capacity,
+		Catalog:     cl.Store.SetCatalog,
 	})
 	go func() {
 		for range sup.Changes() {
@@ -436,78 +435,6 @@ func TestWaitShutdown(t *testing.T) {
 	)
 }
 
-// TestLoadToken pins the daemon's tokens-file contract: the same
-// JSON object the guildhall reads, from which this node picks its
-// own entry. Missing nodes and empty secrets are rejected — a
-// daemon that would auth-fail forever on a bad file should fail at
-// startup instead.
-func TestLoadToken(t *testing.T) {
-	dir := t.TempDir()
-	valid := filepath.Join(dir, "valid.json")
-	if err := os.WriteFile(
-		valid,
-		[]byte(`{"n_1": "ntok_a", "n_2": "ntok_b"}`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	got, err := loadToken(valid, "n_2")
-	if err != nil {
-		t.Fatalf("valid file: %v", err)
-	}
-	if got != "ntok_b" {
-		t.Errorf("got token %q, want ntok_b", got)
-	}
-
-	// The entry-object shape — the guildhall's rewrite format, the
-	// shape the dev fixture carries — reads too: one tokens file
-	// serves both sides of the dial, whatever its shape.
-	rich := filepath.Join(dir, "rich.json")
-	if err := os.WriteFile(
-		rich,
-		[]byte(`{"n_1": {"token": "ntok_rich", "member": "op"}}`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	got, err = loadToken(rich, "n_1")
-	if err != nil {
-		t.Fatalf("rich file: %v", err)
-	}
-	if got != "ntok_rich" {
-		t.Errorf("rich file: got token %q, want ntok_rich", got)
-	}
-
-	for name, tc := range map[string]struct {
-		body   string
-		nodeID string
-	}{
-		"no entry for this node": {`{"n_1": "ntok_a"}`, "n_other"},
-		"empty token value":      {`{"n_1": ""}`, "n_1"},
-		"empty node id":          {`{"n_1": "ntok_a"}`, ""},
-		"not an object":          {`["n_1", "ntok_a"]`, "n_1"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(dir, "bad.json")
-			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := loadToken(path, tc.nodeID); err == nil {
-				t.Error("want error, got nil")
-			}
-		})
-	}
-
-	if _, err := loadToken(filepath.Join(dir, "missing.json"), "n_1"); err == nil {
-		t.Error("missing file: want error, got nil")
-	}
-}
-
-// TestVerifierConfigWiring pins the store's wiring through the one
-// constructor production uses: the container lane (#89) hashes in
-// place — a missing weights file is a refusal, never a download —
-// and engine_build_min floors nothing (#110: the floor's lane is
-// gone).
 func TestVerifierConfigWiring(t *testing.T) {
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "guild.pub")
@@ -729,7 +656,7 @@ func TestResolveIdentityStateDirOperatorOwned(t *testing.T) {
 
 	// An empty dir hands back an empty store — the daemon's
 	// startup posture names the fix, and no mode is touched.
-	_, stored, err := resolveIdentity("", "", dir)
+	stored, err := resolveIdentity(dir)
 	if err != nil {
 		t.Fatalf("resolveIdentity with a fresh state dir: %v", err)
 	}
@@ -759,7 +686,7 @@ func TestResolveIdentityStateDirOperatorOwned(t *testing.T) {
 		t.Fatalf("node.json perm: got %o, want 600 — the private dir "+
 			"must not change the secret's mode", perm)
 	}
-	_, stored, err = resolveIdentity("", "", dir)
+	stored, err = resolveIdentity(dir)
 	if err != nil {
 		t.Fatalf("resolveIdentity with a stored identity: %v", err)
 	}
@@ -770,18 +697,26 @@ func TestResolveIdentityStateDirOperatorOwned(t *testing.T) {
 	}
 }
 
-// TestResolveIdentityStateDirMissing pins the loud refusal: without
-// MkdirAll (#248) a --state that names no directory refuses at boot
-// instead of degrading into a shape that can bind no guild.sock,
-// persist no catalog, and retry a hello that can never pass.
-func TestResolveIdentityStateDirMissing(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "absent")
-	_, _, err := resolveIdentity("", "", dir)
-	if err == nil {
-		t.Fatal("resolveIdentity over a missing state dir: want a refusal")
+// TestResolveIdentityStateDirCreated pins the one creation the
+// daemon may perform (#250): a missing state dir is made, not a
+// crash loop — the unit starts before the operator's first attach
+// runs, and the empty-dir posture (warn about no identity, retry)
+// is the right first-run shape. The created mode is umask-filtered;
+// the test asserts existence, not a mode.
+func TestResolveIdentityStateDirCreated(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	stored, err := resolveIdentity(dir)
+	if err != nil {
+		t.Fatalf("resolveIdentity with a missing state dir: %v", err)
 	}
-	if !strings.Contains(err.Error(), "state dir") {
-		t.Fatalf("refusal does not name the state dir: %v", err)
+	if stored == nil {
+		t.Fatal("resolveIdentity: want the state-dir kind (stored)")
+	}
+	if _, _, ok := stored.Current(); ok {
+		t.Fatal("a created state dir reports an identity — want none")
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Fatalf("state dir after resolve: %v — want it created", err)
 	}
 }
 
@@ -803,7 +738,7 @@ func TestResolveIdentityStateDirUnwritable(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o700) })
 
-	_, _, err := resolveIdentity("", "", dir)
+	_, err := resolveIdentity(dir)
 	if err == nil {
 		t.Fatal("resolveIdentity over an unwritable state dir: want a refusal")
 	}
@@ -813,3 +748,12 @@ func TestResolveIdentityStateDirUnwritable(t *testing.T) {
 		}
 	}
 }
+
+// stubCreds is a fixed identity for tests that need a non-nil
+// dial.Credentials but no state dir. The real thing is the state
+// dir's node.json (#250).
+type stubCreds struct{ id, tok string }
+
+func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }
+func (s stubCreds) Save(string, string) error       { return nil }
+func (s stubCreds) Clear() error                    { return nil }

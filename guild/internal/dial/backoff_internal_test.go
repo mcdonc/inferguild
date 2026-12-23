@@ -67,10 +67,9 @@ func TestFullJitterBounds(t *testing.T) {
 // URL.
 func TestCapacityRequired(t *testing.T) {
 	cfg := Config{
-		URL:       "ws://127.0.0.1:1/node",
-		NodeID:    "n_t",
-		Token:     "tok_t",
-		Heartbeat: time.Millisecond,
+		URL:         "ws://127.0.0.1:1/node",
+		Credentials: stubCreds{id: "n_t", tok: "tok_t"},
+		Heartbeat:   time.Millisecond,
 	}
 	d := New(cfg)
 	err := d.Run(context.Background())
@@ -81,3 +80,12 @@ func TestCapacityRequired(t *testing.T) {
 		)
 	}
 }
+
+// stubCreds is a fixed identity for tests that need a non-nil
+// dial.Credentials but no state dir. The real thing is the state
+// dir's node.json (#250).
+type stubCreds struct{ id, tok string }
+
+func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }
+func (s stubCreds) Save(string, string) error       { return nil }
+func (s stubCreds) Clear() error                    { return nil }

@@ -87,19 +87,18 @@ func startPauseStack(t *testing.T) *pauseStack {
 		Log:               log,
 	})
 	d := dial.New(dial.Config{
-		URL:      hubSrv.URL + "/node",
-		NodeID:   "n_p22",
-		Token:    "ntok_p22",
-		Daemon:   daemonReport(e2eIdentity),
-		Capacity: sup.Capacity,
-		Catalog:  cl.Store.SetCatalog,
-		Paused:   auth.Paused,
-		Log:      log,
+		URL:         hubSrv.URL + "/node",
+		Credentials: stubCreds{id: "n_p22", tok: "ntok_p22"},
+		Daemon:      daemonReport(e2eIdentity),
+		Capacity:    sup.Capacity,
+		Catalog:     cl.Store.SetCatalog,
+		Paused:      auth.Paused,
+		Log:         log,
 	})
 	wirePause(auth, d, sup, 0)
 
 	dir := t.TempDir()
-	srv := startControl("", dir, auth, d, log)
+	srv := startControl(dir, auth, d, log)
 	if srv == nil {
 		t.Fatal("control socket did not start")
 	}
@@ -255,9 +254,10 @@ func TestRunControlCLI(t *testing.T) {
 	// exercises pause/resume only, so a dialer with nothing running
 	// behind it is the honest shape (no Run, no session, and no
 	// capacity source — which Serving guards, never dereferences).
-	d := dial.New(dial.Config{NodeID: "n_p22", Token: "ntok_p22"})
+	d := dial.New(dial.Config{
+		Credentials: stubCreds{id: "n_p22", tok: "ntok_p22"},
+	})
 	srv := startControl(
-		"",
 		dir,
 		auth,
 		d,
@@ -274,7 +274,7 @@ func TestRunControlCLI(t *testing.T) {
 	if !auth.Paused() {
 		t.Fatal("CLI pause did not pause the authority")
 	}
-	if code := runControl("resume", []string{"--control", srv.Path()}); code != 0 {
+	if code := runControl("resume", []string{"--state", dir}); code != 0 {
 		t.Fatalf("resume exit code %d, want 0", code)
 	}
 	if auth.Paused() {
@@ -283,8 +283,8 @@ func TestRunControlCLI(t *testing.T) {
 	if code := runControl("bogus", []string{"--state", dir}); code != 1 {
 		t.Fatalf("unknown-command exit code %d, want 1", code)
 	}
-	// No path at all: a usage error, exit 2.
-	if code := runControl("pause", nil); code != 2 {
-		t.Fatalf("no-socket-path exit code %d, want 2", code)
-	}
+	// The no-flags shape is deliberately unpinned here: it resolves
+	// defaultStateDir(), which on a real box holds the operator's
+	// running daemon — a unit test reaching it would pause the real
+	// daemon. The explicit --state cases above pin the error path.
 }
