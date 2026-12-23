@@ -10,6 +10,38 @@ import (
 	"database/sql"
 )
 
+const allNodeTokens = `-- name: AllNodeTokens :many
+SELECT node_id, token FROM node_tokens ORDER BY node_id
+`
+
+type AllNodeTokensRow struct {
+	NodeID string
+	Token  string
+}
+
+func (q *Queries) AllNodeTokens(ctx context.Context) ([]AllNodeTokensRow, error) {
+	rows, err := q.db.QueryContext(ctx, allNodeTokens)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AllNodeTokensRow
+	for rows.Next() {
+		var i AllNodeTokensRow
+		if err := rows.Scan(&i.NodeID, &i.Token); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const apiKeyByHash = `-- name: ApiKeyByHash :one
 SELECT member, label FROM api_keys WHERE token_hash = ?
 `
@@ -1531,6 +1563,20 @@ type SetFloorParams struct {
 
 func (q *Queries) SetFloor(ctx context.Context, arg SetFloorParams) error {
 	_, err := q.db.ExecContext(ctx, setFloor, arg.Member, arg.Groats)
+	return err
+}
+
+const updateNodeToken = `-- name: UpdateNodeToken :exec
+UPDATE node_tokens SET token = ? WHERE node_id = ?
+`
+
+type UpdateNodeTokenParams struct {
+	Token  string
+	NodeID string
+}
+
+func (q *Queries) UpdateNodeToken(ctx context.Context, arg UpdateNodeTokenParams) error {
+	_, err := q.db.ExecContext(ctx, updateNodeToken, arg.Token, arg.NodeID)
 	return err
 }
 

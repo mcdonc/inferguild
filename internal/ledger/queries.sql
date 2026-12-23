@@ -238,6 +238,12 @@ ON CONFLICT (node_id) DO UPDATE SET token = excluded.token, issued = excluded.is
 -- name: NodeTokenByNode :one
 SELECT token, member FROM node_tokens WHERE node_id = ?;
 
+-- name: AllNodeTokens :many
+SELECT node_id, token FROM node_tokens ORDER BY node_id;
+
+-- name: UpdateNodeToken :exec
+UPDATE node_tokens SET token = ? WHERE node_id = ?;
+
 -- name: BindNodeToken :execrows
 UPDATE node_tokens SET member = ? WHERE node_id = ?;
 

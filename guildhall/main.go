@@ -405,7 +405,9 @@ type serverCfg struct {
 // openNodeStore wires the ledger-backed node store (#20) and seeds
 // it from the pre-#232 tokens file the --tokens flag names, one
 // do-nothing-on-conflict import the file never reads again (#232).
-// nil (with a message on stderr) is the boot refusal.
+// It then migrates any row an older binary left plaintext to its
+// fingerprint (#244). nil (with a message on stderr) is the boot
+// refusal.
 func openNodeStore(cfg serverCfg, led *ledger.Store) *credstore.NodeTokens {
 	if n, err := credstore.ImportNodeTokensFile(led, cfg.tokensPath); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
@@ -414,6 +416,14 @@ func openNodeStore(cfg serverCfg, led *ledger.Store) *credstore.NodeTokens {
 		fmt.Fprintf(os.Stderr,
 			"guildhall: seeded %d node credential(s) from the tokens file "+
 				"into the ledger\n", n)
+	}
+	if n, err := credstore.MigrateNodeTokenFingerprints(led); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		return nil
+	} else if n > 0 {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: hashed %d plaintext node credential(s) in the "+
+				"ledger\n", n)
 	}
 	return credstore.NewNodeTokens(led)
 }

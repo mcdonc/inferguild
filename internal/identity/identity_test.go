@@ -107,6 +107,55 @@ func TestMapEmptyTokenAuthenticatesNobody(t *testing.T) {
 	}
 }
 
+// TestFingerprintIsSHA256Hex pins the storage form (#244): the
+// fingerprint is the token's SHA-256 in lowercase hex, so a read of
+// the database yields no usable credential and the digest is stable
+// across calls.
+func TestFingerprintIsSHA256Hex(t *testing.T) {
+	fp := identity.Fingerprint("ntok_a")
+	if len(fp) != 64 {
+		t.Fatalf("Fingerprint = %q; want 64 hex characters", fp)
+	}
+	// The SHA-256 of the empty string — the digest every SHA-256
+	// implementation must produce, pinning the form as a digest.
+	if got := identity.Fingerprint(""); got !=
+		"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
+		t.Fatalf("Fingerprint(\"\") = %q; want the SHA-256 digest", got)
+	}
+	if fp != identity.Fingerprint("ntok_a") {
+		t.Fatal("Fingerprint is not stable")
+	}
+	if identity.Fingerprint("ntok_a") == identity.Fingerprint("ntok_b") {
+		t.Fatal("two tokens fingerprint alike")
+	}
+}
+
+// TestMatchesAcceptsBothForms pins the compare (#244): a presented
+// token matches the store's fingerprint and its legacy plaintext,
+// and matches neither an empty value nor a wrong token.
+func TestMatchesAcceptsBothForms(t *testing.T) {
+	tok := "ntok_a"
+	fp := identity.Fingerprint(tok)
+	if !identity.Matches(tok, fp) {
+		t.Fatal("a token does not match its own fingerprint")
+	}
+	if !identity.Matches(tok, tok) {
+		t.Fatal("a token does not match its own plaintext (compat view)")
+	}
+	if identity.Matches("ntok_b", fp) {
+		t.Fatal("a wrong token matches the fingerprint")
+	}
+	if identity.Matches("ntok_b", tok) {
+		t.Fatal("a wrong token matches the plaintext")
+	}
+	if identity.Matches("", fp) || identity.Matches("", "") {
+		t.Fatal("an empty presented token authenticates")
+	}
+	if identity.Matches(tok, "") {
+		t.Fatal("an empty stored value authenticates")
+	}
+}
+
 // TestFileFlatFixtureCompat pins the phase-0 shape: the committed
 // dev fixture (node_id → token, flat strings) opens, authenticates,
 // and reports no member binding.

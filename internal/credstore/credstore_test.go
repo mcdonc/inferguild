@@ -92,8 +92,23 @@ func TestNodeTokensLifecycle(t *testing.T) {
 		t.Fatalf("Mint: %v", err)
 	}
 	tok, member, ok := s.Lookup("n_1")
-	if !ok || tok != "ntok_a" || member != "" {
-		t.Fatalf("Lookup = %q %q %v; want ntok_a '' true", tok, member, ok)
+	if !ok || member != "" {
+		t.Fatalf("Lookup = %q %q %v; want the fingerprint, '' true", tok, member, ok)
+	}
+	// #244: the row holds the fingerprint, never the plaintext.
+	if tok != identity.Fingerprint("ntok_a") {
+		t.Fatalf("Lookup = %q; want the fingerprint of ntok_a", tok)
+	}
+	if !identity.Matches("ntok_a", tok) {
+		t.Fatal("the stored fingerprint does not match the token it pins")
+	}
+	var stored string
+	if err := led.DB().QueryRow(
+		`SELECT token FROM node_tokens WHERE node_id = 'n_1'`,
+	).Scan(&stored); err != nil {
+		t.Fatalf("read the raw row: %v", err)
+	} else if stored == "ntok_a" {
+		t.Fatal("the ledger row holds the plaintext")
 	}
 	if err := s.Bind("n_1", "cy"); err != nil {
 		t.Fatalf("Bind: %v", err)
@@ -102,8 +117,11 @@ func TestNodeTokensLifecycle(t *testing.T) {
 		t.Fatalf("re-Mint: %v", err)
 	}
 	tok, member, ok = s.Lookup("n_1")
-	if !ok || tok != "ntok_b" || member != "cy" {
+	if !ok || member != "cy" || tok != identity.Fingerprint("ntok_b") {
 		t.Fatalf("re-mint lost the binding: %q %q %v", tok, member, ok)
+	}
+	if !identity.Matches("ntok_b", tok) {
+		t.Fatal("the re-mint's fingerprint does not match the new token")
 	}
 	if err := s.Bind("n_ghost", "cy"); err == nil {
 		t.Fatal("bind of unknown node succeeded")
@@ -157,8 +175,11 @@ func TestImportSeedsAndIsIdempotent(t *testing.T) {
 		t.Fatalf("member_tokens rows = %d %v; want 1", one, err)
 	}
 	tok, m, ok := credstore.NewNodeTokens(led).Lookup("n_2")
-	if !ok || tok != "ntok_b" || m != "cy" {
-		t.Fatalf("node n_2 = %q %q %v", tok, m, ok)
+	if !ok || m != "cy" || tok != identity.Fingerprint("ntok_b") {
+		t.Fatalf("node n_2 = %q %q %v; want the fingerprint of ntok_b", tok, m, ok)
+	}
+	if !identity.Matches("ntok_b", tok) {
+		t.Fatal("the seeded fingerprint does not match the file's token")
 	}
 
 	// A second import is a no-op: the table is the store's now,
@@ -200,8 +221,68 @@ func TestImportFlatNodes(t *testing.T) {
 		t.Fatalf("import flat nodes = %d %v", n, err)
 	}
 	tok, member, ok := credstore.NewNodeTokens(led).Lookup("n_3")
-	if !ok || tok != "ntok_c" || member != "" {
-		t.Fatalf("n_3 = %q %q %v; want ntok_c, no member, true", tok, member, ok)
+	if !ok || member != "" || tok != identity.Fingerprint("ntok_c") {
+		t.Fatalf("n_3 = %q %q %v; want the fingerprint of ntok_c, no member, true",
+			tok, member, ok)
+	}
+	if !identity.Matches("ntok_c", tok) {
+		t.Fatal("the seeded fingerprint does not match the file's token")
+	}
+}
+
+// TestMigrateNodeTokenFingerprints pins #244's boot migration: a
+// row an older binary left plaintext is hashed in place, a row
+// that already holds a fingerprint is left alone, the migration is
+// idempotent, and the node still authenticates afterwards — its
+// presented token matches the migrated fingerprint.
+func TestMigrateNodeTokenFingerprints(t *testing.T) {
+	led := openLedger(t)
+	// Pre-#244 rows: one plaintext, one already a fingerprint.
+	fp := identity.Fingerprint("ntok_fresh")
+	for _, row := range []struct{ id, token string }{
+		{"n_old", "ntok_old"},
+		{"n_fresh", fp},
+	} {
+		if _, err := led.DB().Exec(`INSERT INTO node_tokens`+
+			` (node_id, token, member, issued) VALUES (?, ?, '', 'now')`,
+			row.id, row.token); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := credstore.MigrateNodeTokenFingerprints(led)
+	if err != nil || n != 1 {
+		t.Fatalf("migrate = %d %v; want 1 nil", n, err)
+	}
+
+	var stored string
+	if err := led.DB().QueryRow(
+		`SELECT token FROM node_tokens WHERE node_id = 'n_old'`,
+	).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored == "ntok_old" {
+		t.Fatal("the plaintext row survived the migration")
+	}
+	if stored != identity.Fingerprint("ntok_old") {
+		t.Fatalf("migrated row = %q; want the fingerprint", stored)
+	}
+	// The fingerprint row is untouched — not re-hashed.
+	if err := led.DB().QueryRow(
+		`SELECT token FROM node_tokens WHERE node_id = 'n_fresh'`,
+	).Scan(&stored); err != nil || stored != fp {
+		t.Fatalf("the fingerprint row moved: %q %v", stored, err)
+	}
+	// A second migration is a no-op.
+	n, err = credstore.MigrateNodeTokenFingerprints(led)
+	if err != nil || n != 0 {
+		t.Fatalf("second migrate = %d %v; want 0 nil", n, err)
+	}
+	// The node still authenticates: its presented token matches
+	// the migrated fingerprint.
+	tok, _, ok := credstore.NewNodeTokens(led).Lookup("n_old")
+	if !ok || !identity.Matches("ntok_old", tok) {
+		t.Fatalf("n_old after migration = %q %v; want it to authenticate", tok, ok)
 	}
 }
 

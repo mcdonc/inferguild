@@ -421,9 +421,8 @@ const ErrNodeQuotaSentence = "this account holds its quota of " +
 // Revocation is one ledger row, and the account root never reaches
 // the node's daemon. The reply carries the plaintext token once
 // and the log carries nothing; the ledger's node_tokens row holds
-// the token as the pre-#232 tokens file held it — plaintext, the
-// hello compare's shape (#232's deliberate choice; the
-// fingerprint migration is issue #244).
+// the token's fingerprint (#244) — a read of the database yields
+// no usable credential.
 func (s *memberSurface) nodeMintHandler(
 	w http.ResponseWriter,
 	req *http.Request,

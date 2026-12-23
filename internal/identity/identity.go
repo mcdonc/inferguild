@@ -8,6 +8,9 @@
 package identity
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -23,9 +26,13 @@ import (
 // absent: an empty secret would authenticate nothing (the
 // tokens-file loader's rule, kept here for every store).
 type Store interface {
-	// Lookup returns the node's token and its member ("" when the
-	// node is not bound). ok is false when the node is unknown or
-	// its token is empty.
+	// Lookup returns the node's stored credential value and its
+	// member ("" when the node is not bound). The value is the
+	// token's fingerprint in the ledger store (#244) and the
+	// plaintext in the phase-0 compat view; callers authenticate a
+	// presented token with Matches, never by reading this back as a
+	// secret. ok is false when the node is unknown or its stored
+	// value is empty.
 	Lookup(nodeID string) (token, member string, ok bool)
 	// Mint records a node's credential — link.granted's persistent
 	// half. Re-minting an existing node replaces its token (a
@@ -55,6 +62,34 @@ type Store interface {
 type Binding struct {
 	NodeID string
 	Member string
+}
+
+// Fingerprint is a node token's storage form: SHA-256, hex. The
+// ledger's node_tokens table holds the digest, not the plaintext
+// (#244), so a read of the database yields no usable credential.
+// No salt — the tokens are 160 bits of CSPRNG output, and a salt
+// would buy nothing against a leak that cannot guess them anyway.
+func Fingerprint(presented string) string {
+	sum := sha256.Sum256([]byte(presented))
+	return hex.EncodeToString(sum[:])
+}
+
+// Matches reports whether a presented node token matches the
+// store's value for it. The ledger store holds a fingerprint
+// (#244); the phase-0 compat view (Map) and rows written before
+// the migration hold the plaintext. Both forms are compared, each
+// in constant time, and the two results are OR'd, so the branch
+// never leaks which form matched. An empty presented token or an
+// empty stored value authenticates nobody (the stores' rule).
+func Matches(presented, stored string) bool {
+	if presented == "" || stored == "" {
+		return false
+	}
+	fingerprint := subtle.ConstantTimeCompare(
+		[]byte(Fingerprint(presented)), []byte(stored))
+	plaintext := subtle.ConstantTimeCompare(
+		[]byte(presented), []byte(stored))
+	return fingerprint|plaintext == 1
 }
 
 // entry is one node's stored credential.

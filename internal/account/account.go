@@ -29,7 +29,6 @@
 package account
 
 import (
-	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -226,9 +225,11 @@ func (s *Surface) StatusHandler() http.Handler {
 // node id in X-Guild-Node, its token as the Authorization header's
 // GuildNode scheme — a separate scheme, so a member token pasted
 // where a node token belongs fails here, not somewhere it might be
-// mistaken for node identity. Comparison is constant-time, and
-// every failure is the same 401 (no oracle): unknown node, empty
-// token, and wrong token are indistinguishable from the outside.
+// mistaken for node identity. The store's value is a fingerprint of
+// the token (#244); identity.Matches compares it, constant-time,
+// and every failure is the same 401 (no oracle): unknown node,
+// empty token, and wrong token are indistinguishable from the
+// outside.
 func nodeAuth(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -243,7 +244,7 @@ func nodeAuth(
 		return "", false
 	}
 	want, _, ok := store.Lookup(nodeID)
-	if !ok || subtle.ConstantTimeCompare([]byte(tok), []byte(want)) != 1 {
+	if !ok || !identity.Matches(tok, want) {
 		w.Header().Set("WWW-Authenticate", `GuildNode realm="guildhall"`)
 		http.Error(w, "unknown node or bad token", http.StatusUnauthorized)
 		return "", false

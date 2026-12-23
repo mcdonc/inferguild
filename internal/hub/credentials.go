@@ -3,9 +3,8 @@
 // (crypto/rand — unguessable beats sequential, and nothing here
 // needs to read them back in order). The plaintext crosses the wire
 // exactly once (the mint route's reply) and then lives in the
-// node's state dir; the ledger's row holds it plaintext too —
-// the hello compare's pre-#232 shape, kept by #232 (the
-// fingerprint migration is issue #244).
+// node's state dir; the ledger's row holds the token's fingerprint
+// (#244), never the plaintext.
 
 package hub
 
@@ -16,8 +15,9 @@ import (
 
 // NewNodeCredentials mints a node identity: the id (`n_` + 8 random
 // bytes, hex) and its bearer token (`ntok_` + 20 random bytes, hex).
-// The caller persists both — the ledger's row and the node's state
-// dir hold the same plaintext secret.
+// The caller persists both — the node's state dir holds the same
+// plaintext secret the hello compare presents; the ledger stores
+// the token's fingerprint (#244).
 func NewNodeCredentials() (nodeID, token string, err error) {
 	id, err := randomHex(8, "n_")
 	if err != nil {

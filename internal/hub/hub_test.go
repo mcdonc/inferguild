@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -475,6 +478,39 @@ func TestAuthFailures(t *testing.T) {
 		strings.Contains(log, testToken) {
 		t.Errorf("token leaked into logs:\n%s", log)
 	}
+}
+
+// TestHelloAuthenticatesAgainstFingerprintStore pins #244: the
+// ledger store holds the token's fingerprint, not its plaintext,
+// and hello still authenticates — the presented token is hashed and
+// compared constant-time against the stored digest. A wrong token is
+// still refused.
+func TestHelloAuthenticatesAgainstFingerprintStore(t *testing.T) {
+	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("open ledger: %v", err)
+	}
+	t.Cleanup(func() { _ = led.Close() })
+	nodes := credstore.NewNodeTokens(led)
+	if err := nodes.Mint(testNodeID, testToken); err != nil {
+		t.Fatalf("mint: %v", err)
+	}
+	_, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.Tokens = nil
+		cfg.Store = nodes
+	})
+
+	// The plaintext token authenticates against the stored
+	// fingerprint.
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c)
+
+	// A wrong token is still refused.
+	c2 := dialNode(t, srv, true)
+	c2.send(t, testHello(testNodeID, "ntok_wrong_token"))
+	expectError(t, c2, protocol.CodeAuthFailed)
+	c2.recvErr(t, 2*time.Second)
 }
 
 // TestBadFrameKeepsSession pins that a malformed or binary frame gets
