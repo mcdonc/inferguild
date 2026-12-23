@@ -351,10 +351,9 @@ observation, and the first mail says the true day.
 
 ## API keys (#133)
 
-The OpenAI surface authenticates API keys, one per app. Start
-the guildhall with `--api-keys /var/lib/inferguild/api-keys.json`;
-the file must exist and parse at boot, like the member-tokens file. The
-member mints one token per app, with their member token:
+The OpenAI surface authenticates API keys, one per app. The keys
+live in the ledger (#232), so the hall needs no store file at
+boot. The member mints one token per app, with their member token:
 
 ```
 guild issue --label "laptop-openai"

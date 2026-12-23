@@ -69,6 +69,7 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 		protocol.AssuranceHashVerified,
 	} {
 		if err := validateBootFlags(
+			"l",
 			"t",
 			false,
 			"",
@@ -100,6 +101,7 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 		"hash-verifed",
 	} {
 		err := validateBootFlags(
+			"l",
 			"t",
 			false,
 			"",
@@ -134,6 +136,7 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 func TestChallengesFlagValidation(t *testing.T) {
 	// No probe file named: every cadence is irrelevant, no key needed.
 	if err := validateBootFlags(
+		"l",
 		"t",
 		false,
 		"",
@@ -159,6 +162,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 	}
 	// The file with its key and honest cadences passes.
 	if err := validateBootFlags(
+		"l",
 		"t",
 		false,
 		"",
@@ -185,6 +189,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 	// The file without the key is refused — the same guild key signs
 	// the catalog, the release set, and every challenge set.
 	if err := validateBootFlags(
+		"l",
 		"t",
 		false,
 		"",
@@ -210,6 +215,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 	}
 	// The cadences must be positive.
 	if err := validateBootFlags(
+		"l",
 		"t",
 		false,
 		"",
@@ -234,6 +240,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 		t.Error("zero --challenge-interval was accepted")
 	}
 	if err := validateBootFlags(
+		"l",
 		"t",
 		false,
 		"",

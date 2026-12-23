@@ -40,8 +40,8 @@ import (
 // dependency (ledger, API keys) and refuses with 503 when
 // the store it needs is not open.
 type memberSurface struct {
-	memberTokens *membertoken.File
-	apiKeys      *apikey.File
+	memberTokens membertoken.Store
+	apiKeys      apikey.Store
 	led          *ledger.Store
 	hub          *hub.Hub
 	log          *slog.Logger
@@ -67,8 +67,8 @@ type memberSurface struct {
 // still work. founder is --founder's name, empty when the hall
 // names none.
 func memberWiringOf(
-	memberTokens *membertoken.File,
-	apiKeys *apikey.File,
+	memberTokens membertoken.Store,
+	apiKeys apikey.Store,
 	led *ledger.Store,
 	h *hub.Hub,
 	founder string,
@@ -348,14 +348,13 @@ func (s *memberSurface) grantRedeemed(
 	inv *ledger.Invitation,
 	name string,
 ) {
-	if err := s.led.EnsureMember(name); err != nil {
-		s.log.Error("redeem failed to record the member", "member", name,
-			"err", err)
-		http.Error(w, "the hall could not complete the redeem — try again",
-			http.StatusInternalServerError)
-		return
-	}
-	tok, err := s.memberTokens.Issue(name)
+	// The mint is one transaction (#232): the member row, the
+	// token's hash, and the grant row ride together, so the
+	// once-gate's loser leaves nothing behind — the pre-#232
+	// handler undid the token by hand, and a failed undo left a
+	// live token nobody owned. The plaintext exists in this reply
+	// and nowhere else: the table holds its hash, the log nothing.
+	tok, hashHex, err := membertoken.Mint(name)
 	if err != nil {
 		s.log.Error("redeem failed to mint the token", "member", name,
 			"err", err)
@@ -363,26 +362,19 @@ func (s *memberSurface) grantRedeemed(
 			http.StatusInternalServerError)
 		return
 	}
-	if err := s.led.GrantInvitation(
-		inv.ID, membertoken.Fingerprint(tok),
-	); err != nil {
-		// The race lost (or the code died between the checks):
-		// undo the token and refuse. The winner's answer stands.
-		if rerr := s.memberTokens.Revoke(tok); rerr != nil {
-			// The log names the member and the invitation — never
-			// the token — so the operator can comply (the store holds
-			// hashes only, and the plaintext was never delivered).
-			s.log.Error(
-				"invite redeemed elsewhere but the loser token revocation "+
-					"failed — revoke it by hand (member token issue for this "+
-					"member, or wait for its holder; nobody holds it)",
-				"member", name, "invite", inv.ID, "revoke_err", rerr,
+	if err := s.led.GrantRedeemed(inv.ID, name, hashHex); err != nil {
+		if errors.Is(err, ledger.ErrInvitationSpent) {
+			http.Error(w,
+				"this invitation was already used or has just expired — "+
+					"a code grants exactly once",
+				http.StatusConflict,
 			)
+			return
 		}
-		http.Error(w,
-			"this invitation was already used or has just expired — "+
-				"a code grants exactly once",
-			http.StatusConflict)
+		s.log.Error("redeem failed to record the mint", "member", name,
+			"invite", inv.ID, "err", err)
+		http.Error(w, "the hall could not complete the redeem — try again",
+			http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

@@ -63,6 +63,7 @@ echo '{}' > "$tmp/member-tokens.json"
 echo '{}' > "$tmp/api-keys.json"
 "$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
   --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
+  --ledger "$tmp/ledger.db" \
   --release-dir "$rel" &> "$tmp/guildhall.log" &
 gh=$!
 up=""
@@ -100,6 +101,7 @@ bad="$tmp/bad-release"
 cp -r "$rel" "$bad"
 printf 'x' >> "$bad/guild-linux-amd64.tar.gz"
 "$tmp/guildhall" --addr 127.0.0.1:8096 --auth=false --tokens "$tmp/tokens.json" \
+  --ledger "$tmp/ledger2.db" \
   --release-dir "$bad" &> "$tmp/tampered.log" &
 gh2=$!
 sleep 1
@@ -197,7 +199,7 @@ for _ in $(seq 1 200); do
 done
 [ -n "$code" ] || fail "the installed daemon never requested a link: $(cat "$tmp/guild.log")"
 echo "release-lane: approving the machine (code $code) as member demo, under the member token" >&2
-demo_mtok=$("$tmp/guildhall" token issue --member demo --member-tokens "$tmp/member-tokens.json")
+demo_mtok=$("$tmp/guildhall" token issue --member demo --ledger "$tmp/ledger.db")
 GUILD_TOKEN="$demo_mtok" "$tmp/daemon" link approve "$code" --hall "http://$addr" > /dev/null
 ok=""
 for _ in $(seq 1 200); do

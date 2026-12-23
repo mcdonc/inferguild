@@ -70,7 +70,7 @@ cp dev/catalog.json "$tmp/catalog.json"
 echo '{}' > "$tmp/tokens.json"
 echo '{}' > "$tmp/member-tokens.json"
 echo '{}' > "$tmp/api-keys.json"
-fk_out=$($tmp/guildhall token issue --member founder --member-tokens $tmp/member-tokens.json 2>/dev/null) \
+fk_out=$($tmp/guildhall token issue --member founder --ledger "$tmp/ledger.db" 2>/dev/null) \
   || fail "the founder token mint refused: $fk_out"
 founder_mtok=$(grep -o 'mt_[0-9a-f]*' <<<"$fk_out" | head -1) \
   || fail "the founder token mint printed no token"

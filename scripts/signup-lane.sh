@@ -35,7 +35,8 @@ go build -o "$tmp/mockengine" ./dev/mockengine
 # empty — the mint that fills it is the member's own.
 echo '{}' > "$tmp/tokens.json"
 echo '{}' > "$tmp/api-keys.json"
-"$tmp/guildhall" token issue --member founder --member-tokens "$tmp/member-tokens.json" \
+echo '{}' > "$tmp/member-tokens.json" && chmod 600 "$tmp/member-tokens.json"
+"$tmp/guildhall" token issue --member founder --ledger "$tmp/ledger.db" \
   >"$tmp/founder-mtok.out" 2>/dev/null
 founder_mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/founder-mtok.out") \
   || fail "the founder token mint printed no token"
@@ -121,7 +122,7 @@ grep -q "guild link approve" <<<"$joined" \
   || fail "the joined page lost the next-step pointer"
 
 # The token never rides the hall's log or its stores in plaintext.
-grep -q "$cy_mtok" "$tmp/member-tokens.json" && fail "the member token leaked into a store"
+grep -q "$cy_mtok" "$tmp/ledger.db" && fail "the member token leaked into a store"
 grep -rq "$cy_mtok" "$tmp/guildhall.log" && fail "the member token reached the hall's log"
 
 # One credential space: the minted token opens the member API's tab

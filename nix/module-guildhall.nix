@@ -16,26 +16,28 @@
 #     releaseDir = "/srv/inferguild-release";
 #   };
 #
-# Secret files (member tokens, API keys, the catalog key) are
-# paths the operator provisions — owned by the service user, mode
-# 0600. Files from a secret manager (sops-nix, agenix) work for
-# those: the server only reads them. The challenge probe file
-# (challenges.file, #90) is a third one. The server reads it once at
-# boot and holds it in memory, never writing back. A secret manager
-# can render it the same way. The tokens store is different:
-# link.granted mints into it at runtime, so it is state, not a
-# provisioned secret — it stays inside the state dir. The founder
-# mints member tokens (the trust root's unilateral mint,
-# `guildhall token issue`); members mint their own API keys
-# through the hall's member API (`guild issue`); the founder
+# Every credential lives in the ledger (#232): member tokens, API
+# keys, and node tokens are ledger tables, minted and revoked at
+# runtime — nothing to provision. The founder mints member tokens
+# (the trust root's unilateral mint), members mint their own API
+# keys through the hall's member API (`guild issue`), the founder
 # revokes by name:
 #
-#   guildhall token issue --member alice --member-tokens /var/lib/guildhall/member-tokens.json
+#   guildhall token issue --member alice --ledger /var/lib/guildhall/ledger.db
 #   guild revoke alice laptop-openai \
 #     --hall https://guildhall.example.org
 #   (the founder key reaches the verb through $GUILD_TOKEN, piped
 #   stdin, or the terminal prompt — never argv, the same rule the
 #   member verbs hold)
+#
+# The tokensFile, memberTokensFile, and apiKeysFile options name
+# pre-#232 JSON stores, kept as optional boot-time seeds: the
+# server reads the file once at boot and inserts every hash into
+# the ledger (do-nothing on a hash it already holds, so a stale
+# file never rolls back a live re-mint). Set them only to carry an
+# old store across; a fresh hall needs none of them. The catalog
+# key and the challenge probe file stay operator-provisioned secret
+# files the server only reads.
 #
 # The daemon module (#76) joins this one under the same flake; the
 # two are independent — enabling one never requires the other.
@@ -78,46 +80,33 @@ let
     [ stateName ]
     ++ lib.optional (!backupInsideState && cfg.backup.enable) backupName;
 
-  # The member-token and API-key stores the module seeds when
-  # they are the default ones inside the state dir (the guildhall
-  # refuses to boot without either when auth is on). An operator-set
-  # path is the operator's file — the module never writes there.
-  memberTokensDefault = toString (cfg.dataDir + "/member-tokens.json");
-  memberTokensSeeded = cfg.memberTokensFile == null || toString cfg.memberTokensFile == memberTokensDefault;
-  apiKeysDefault = toString (cfg.dataDir + "/api-keys.json");
-  apiKeysSeeded = cfg.apiKeysFile == null || toString cfg.apiKeysFile == apiKeysDefault;
-  tokensDefault = toString (cfg.dataDir + "/tokens.json");
-  tokensSeeded = toString cfg.tokensFile == tokensDefault;
-
   # The hall's configuration is its config file (#193): the module
   # renders the options into one YAML document, and ExecStart shrinks
   # to the binary plus --config <path>. The keys are the flag names,
   # so the file's vocabulary is the command line's. The document
-  # carries paths, never secret material (#53, #133): the token
-  # stores, member tokens, and API keys keep their own 0600 files
-  # and the seeding below owns them.
-  memberTokensPath =
-    if cfg.memberTokensFile != null then toString cfg.memberTokensFile else toString (cfg.dataDir + "/member-tokens.json");
-  apiKeysPath =
-    if cfg.apiKeysFile != null then toString cfg.apiKeysFile else toString (cfg.dataDir + "/api-keys.json");
+  # carries paths, never secret material (#53, #133). The three
+  # seed keys appear only when the operator names a pre-#232 store
+  # to import (#232).
+  memberTokensPath = toString cfg.memberTokensFile;
+  apiKeysPath = toString cfg.apiKeysFile;
 
   configAttrs =
     {
       addr = cfg.listenAddress;
       ledger = toString cfg.dataDir + "/ledger.db";
-      tokens = toString cfg.tokensFile;
       "assurance-floor" = cfg.assuranceFloor;
       rate = cfg.rate;
       floor = cfg.floor;
       "max-tokens" = cfg.maxTokens;
       "max-tok-s" = cfg.maxTokS;
     }
-    // lib.optionalAttrs (cfg.memberTokensFile != null || cfg.auth) {
+    // lib.optionalAttrs (cfg.memberTokensFile != null) {
       "member-tokens" = memberTokensPath;
     }
-    // lib.optionalAttrs (cfg.apiKeysFile != null || cfg.auth) {
+    // lib.optionalAttrs (cfg.apiKeysFile != null) {
       "api-keys" = apiKeysPath;
     }
+    // lib.optionalAttrs (cfg.tokensFile != null) { tokens = toString cfg.tokensFile; }
     // lib.optionalAttrs (!cfg.auth) { auth = false; }
     // lib.optionalAttrs (cfg.tlsCertFile != null) {
       "tls-cert" = toString cfg.tlsCertFile;
@@ -206,11 +195,11 @@ in
       type = lib.types.path;
       default = "/var/lib/guildhall";
       description = ''
-        The guildhall's state directory: the ledger store, the default
-        member-tokens and tokens stores, and the default backup dir.
-        systemd creates it before the unit starts (StateDirectory)
-        and owns it to the service user at mode 0750, or 2770 under
-        operatorUsers. Must live under /var/lib.
+        The guildhall's state directory: the ledger store — every
+        credential table included (#232) — and the default backup
+        dir. systemd creates it before the unit starts
+        (StateDirectory) and owns it to the service user at mode
+        0750, or 2770 under operatorUsers. Must live under /var/lib.
       '';
     };
 
@@ -259,51 +248,49 @@ in
     };
 
     tokensFile = lib.mkOption {
-      type = lib.types.path;
-      default = cfg.dataDir + "/tokens.json";
-      defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/tokens.json";
+      type = lib.types.nullOr lib.types.path;
+      default = null;
       description = ''
-        The node-token store the device flow mints into (PROTOCOL
-        §2). This is state, not a provisioned secret: the server
-        mints into it at runtime (link.granted), so it must stay
-        inside dataDir (asserted) — a secret-manager-rendered file
-        can never work here. The default store is seeded empty by
-        the module.
+        A pre-#232 node-token JSON store, kept as an optional
+        boot-time seed (#232): the server reads the file once at
+        boot and inserts every binding into the ledger's node-token
+        table, do-nothing on a node id it already holds. Node
+        tokens minted at runtime (link.granted) land in the ledger
+        alone. Set it only to carry an old store across; a fresh
+        hall needs no seed.
       '';
     };
 
     memberTokensFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
-      default = cfg.dataDir + "/member-tokens.json";
-      defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/member-tokens.json";
+      default = null;
       description = ''
-        The member-tokens store — key hashes only, never the tokens.
-        The member token is the account root: it drives the member
-        API (links, address, tokens, the tab — #157, #158). It never
-        authenticates `/v1` (#133). The default store inside
-        dataDir is seeded empty by the module; mint tokens into it
-        with `guildhall token issue`. An operator-set path must exist
-        before boot. Set to `null` together with `auth = false` for
-        a guildhall with no member tokens at all.
+        A pre-#232 member-token JSON store, kept as an optional
+        boot-time seed (#232): the server reads the file once at
+        boot and inserts every hash into the ledger's member-token
+        table, do-nothing on a hash it already holds. The member
+        token is the account root: it drives the member API (links,
+        address, tokens, the tab — #157, #158) and never
+        authenticates `/v1` (#133). Mint tokens with
+        `guildhall token issue --member <name> --ledger <path>`.
+        Set it only to carry an old store across; a fresh hall
+        needs no seed.
       '';
     };
 
     apiKeysFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
-      default = cfg.dataDir + "/api-keys.json";
-      defaultText = lib.literalExpression "''${config.services.guildhall.dataDir}/api-keys.json";
+      default = null;
       description = ''
-        The api-keys store (#133) — token hashes only, never
-        the tokens. One labeled key per app; the OpenAI surface
-        authenticates it and refuses the member token. The default
-        store inside dataDir is seeded empty by the module; members
-        mint tokens into it with `guild issue` (the member
-        key through the hall's member API), and the founder revokes
-        by name with `guild revoke <member> <label>` — the
-        founder's member token through the same API (#191). An
-        operator-set path must exist before boot. Set to `null`
-        together with `auth = false` for a guildhall with no
-        API keys.
+        A pre-#232 api-key JSON store, kept as an optional boot-time
+        seed (#232): the server reads the file once at boot and
+        inserts every hash into the ledger's api-key table,
+        do-nothing on a hash it already holds. One labeled key per
+        app; the OpenAI surface authenticates it and refuses the
+        member token (#133). Members mint with `guild issue` and
+        the founder revokes by name with
+        `guild revoke <member> <label>` (#191). Set it only to
+        carry an old store across; a fresh hall needs no seed.
       '';
     };
 
@@ -312,17 +299,12 @@ in
       default = [ ];
       description = ''
         Accounts allowed to run the guildhall CLI against the state
-        dir without sudo (#174): they join the service group, the
-        state dir becomes 2770 for it, and the default stores inside
-        become 0660 with their lock siblings 0666. The CLI preserves
-        a store's mode across its atomic rewrites, so the daemon and
-        the operators share the stores. Empty: today's behavior.
-        Two boundaries to know: membership carries raw write on the
-        whole state dir (a member can delete the ledger), and the
-        ledger-backed verbs (member list, member elevate) still
-        need root — the ledger is never group-normalized. A
-        backup.dir override outside the state dir joins
-        StateDirectory and inherits the same shared mode.
+        dir without sudo (#174): they join the service group, and
+        the state dir becomes 2770 for it. The ledger file itself
+        stays 0600 — the CLI verbs that read it (member list,
+        member elevate) still need root or membership in the
+        service user. A backup.dir override outside the state dir
+        joins StateDirectory and inherits the same shared mode.
         Founder-adjacent power: members mint and revoke credentials
         for any member. Grant to admins only.
       '';
@@ -571,12 +553,6 @@ in
         message = "services.guildhall: smtpFrom requires smtpAddress — invite mail names a sender but no relay; set smtpAddress or drop smtpFrom.";
       }
       {
-        assertion = lib.hasPrefix (toString cfg.dataDir + "/") (toString cfg.tokensFile) && !lib.hasInfix "/.." (toString cfg.tokensFile);
-        message = ''
-          services.guildhall: tokensFile must live inside dataDir (${toString cfg.dataDir}) — it is state, not a provisioned secret: link.granted mints into it at runtime, and ProtectSystem=strict leaves everything outside the state dir read-only.
-        '';
-      }
-      {
         assertion = lib.hasPrefix "/var/lib/" (toString cfg.dataDir) && stateName != "";
         message = ''services.guildhall: dataDir must live under /var/lib and name a directory inside it — the unit creates it with systemd's StateDirectory, and that option only reaches inside /var/lib (#124).'';
       }
@@ -662,74 +638,20 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
 
-      # The three stores the guildhall expects but never creates:
-      # the empty member-tokens store (auth is on by default and boot
-      # refuses without it — mint the first token into it with
-      # `guildhall token issue`), the empty api-keys store (boot
-      # refuses without it too — members mint into it with
-      # `guild issue`, #133, and the founder revokes by name),
-      # and the empty tokens store
-      # (boot refuses without it too, and link.granted mints into
-      # it, so the service user owns all three). Only the default
-      # stores inside the state dir are seeded; operator-set
-      # member-token and api-keys paths are the operator's files. The state dir itself is systemd's:
-      # StateDirectory creates it owned by User=/Group= at mode 0750
-      # before the mount namespace builds, so a fresh host boots
-      # green (#124); with operatorUsers the mode renders 2770 instead
-      # of 0750. The old shape — ReadWritePaths naming the dir,
-      # plus a root-prefixed ExecStartPre to seed it — crash-looped
-      # fresh hosts at "step NAMESPACE": namespace setup precedes
-      # every exec step, so the seeding never ran against a dir that
-      # did not exist yet. The store seeding keeps its root prefix:
-      # it repairs a store a stray root run or a restored backup
-      # left root-owned, which the service user could not.
+      # The state dir is systemd's: StateDirectory creates it owned
+      # by User=/Group= at mode 0750 before the mount namespace
+      # builds, so a fresh host boots green (#124); with
+      # operatorUsers the mode renders 2770 instead of 0750. There
+      # is nothing to seed (#232): every credential table lives in
+      # the ledger the server creates itself, and the operator-set
+      # seed files are read once, never written.
 
       serviceConfig = {
         StateDirectory = lib.unique stateDirs;
         # 2770 under operatorUsers (#174): systemd re-applies the
         # StateDirectory mode after every exec step, so the operator
-        # access has to come from this option — a prestart chmod
-        # would be overwritten before the daemon runs.
+        # access has to come from this option.
         StateDirectoryMode = if cfg.operatorUsers != [ ] then "2770" else "0750";
-        ExecStartPre = [
-          "+${
-            pkgs.writeShellScript "guildhall-prestart" ''
-              set -eu
-              # Create when missing, then own and lock regardless: a
-              # stray root run or a restored backup must not leave a
-              # store unwritable for the service user (tokens are
-              # minted into at runtime). A read-only bind mount parked
-              # at a default store path fails here loudly — put
-              # provisioned files on memberTokensFile instead.
-              seed() {
-                [ -e "$1" ] || printf '{}' > "$1"
-                chown ${lib.escapeShellArg cfg.user}:${lib.escapeShellArg cfg.group} "$1"
-                chmod 0600 "$1"
-              }
-              ${lib.optionalString tokensSeeded "seed ${lib.escapeShellArg tokensDefault}"}
-              ${lib.optionalString ((cfg.memberTokensFile != null || cfg.auth) && memberTokensSeeded) "seed ${lib.escapeShellArg memberTokensDefault}"}
-              ${lib.optionalString ((cfg.apiKeysFile != null || cfg.auth) && apiKeysSeeded) "seed ${lib.escapeShellArg apiKeysDefault}"}
-              ${lib.optionalString (cfg.operatorUsers != [ ]) ''
-                # The operator accounts (#174): the stores are group
-                # writable and the lock siblings openable by both
-                # sides — the daemon's and the operators'. The CLI
-                # preserves a store's mode across its atomic
-                # rewrites, so this normalization holds between
-                # boots.
-                ops() {
-                  chmod 0660 "$1"
-                }
-                ${lib.optionalString tokensSeeded "ops ${lib.escapeShellArg tokensDefault}"}
-                ${lib.optionalString ((cfg.memberTokensFile != null || cfg.auth) && memberTokensSeeded) "ops ${lib.escapeShellArg memberTokensDefault}"}
-                ${lib.optionalString ((cfg.apiKeysFile != null || cfg.auth) && apiKeysSeeded) "ops ${lib.escapeShellArg apiKeysDefault}"}
-                for l in ${lib.escapeShellArg (toString cfg.dataDir)}/*.lock; do
-                  [ -e "$l" ] || continue
-                  chmod 0666 "$l"
-                done''
-              }
-            ''
-          }"
-        ];
         Type = "simple";
         ExecStart = "${cfg.package}/bin/guildhall --config ${configFile}";
         User = cfg.user;

@@ -16,10 +16,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/mcdonc/inferguild/internal/apikey"
-	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
 // runMember implements "guildhall member elevate", "guildhall
@@ -171,22 +169,17 @@ func runMemberList(args []string) int {
 //
 // A member unknown to all three stores is a refused disable, not a
 // silent success: the name is probably a typo.
+// runMemberDisable is the founder's sweep (#186, #232): one act,
+// one transaction across the ledger's three credential tables. The
+// pre-#232 verb took one file flag per store and could half-succeed
+// between them; the counts now come out of a single transaction,
+// and a member with nothing to sweep answers zeros, not an error.
 func runMemberDisable(args []string) int {
 	fs := flag.NewFlagSet("guildhall member disable", flag.ContinueOnError)
-	memberTokens := fs.String(
-		"member-tokens",
-		"dev/member-tokens.json",
-		"path to the member-tokens file",
-	)
-	apiKeys := fs.String(
-		"api-keys",
-		"dev/api-keys.json",
-		"path to the api-keys file",
-	)
-	tokens := fs.String(
-		"tokens",
-		"dev/tokens.json",
-		"path to the node-tokens file",
+	ledgerPath := fs.String(
+		"ledger",
+		"",
+		"path to the ledger store (required)",
 	)
 	fs.Usage = usageMember
 	rest := args
@@ -200,45 +193,23 @@ func runMemberDisable(args []string) int {
 	if name == "" && fs.NArg() == 1 {
 		name = fs.Arg(0)
 	}
-	if name == "" {
+	if name == "" || *ledgerPath == "" {
 		usageMember()
 		return 2
 	}
-
-	// Each store sweeps independently and its count stands alone; a
-	// member with no apps sweeps zero tokens, and that is an honest
-	// number, not a failure. A store the founder cannot open is a
-	// hard stop — a wrong path must not half-succeed as a full one —
-	// and the failure names what already moved, because the earlier
-	// stores did.
-	steps := []struct {
-		label string
-		run   func() (int, error)
-	}{
-		{"member token", func() (int, error) {
-			return sweepMemberTokens(*memberTokens, name)
-		}},
-		{"API key", func() (int, error) {
-			return sweepAPIKeys(*apiKeys, name)
-		}},
-		{"linked node", func() (int, error) { return sweepNodes(*tokens, name) }},
+	store, err := ledger.Open(*ledgerPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member disable: %v\n", err)
+		return 1
 	}
-	counts := make([]int, len(steps))
-	total := 0
-	for i, st := range steps {
-		n, err := st.run()
-		if err != nil {
-			fmt.Fprintf(os.Stderr,
-				"guildhall: member disable: %s: %v (already swept: "+
-					"%d member token(s), %d API key(s), %d linked node(s))\n",
-				st.label, err, counts[0], counts[1], counts[2])
-			return 1
-		}
-		counts[i] = n
-		total += n
-	}
+	defer store.Close()
 
-	if total == 0 {
+	mt, ak, nt, err := store.DisableMember(name)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member disable: %v\n", err)
+		return 1
+	}
+	if mt == 0 && ak == 0 && nt == 0 {
 		fmt.Fprintf(os.Stderr,
 			"guildhall: member disable: no member tokens, API keys, or linked nodes "+
 				"for %s — the name is unknown here, or the member is "+
@@ -246,77 +217,21 @@ func runMemberDisable(args []string) int {
 			name)
 		return 1
 	}
-
 	fmt.Fprintf(os.Stderr,
 		"guildhall: disabled %s — %d member token(s), %d API key(s), "+
 			"%d linked node(s)\n",
-		name, counts[0], counts[1], counts[2])
-	// The founder should know about memberless entries: a phase-0
-	// flat node names no member, so no sweep can reach it, and no
-	// CLI verb revokes by node id — only a hand edit does.
-	flat := flatNodes(*tokens)
-	if flat > 0 {
+		name, mt, ak, nt)
+	if flat, err := credstore.CountMemberlessNodes(store); err == nil &&
+		flat > 0 {
 		fmt.Fprintf(os.Stderr,
-			"guildhall: note — %d node credential(s) in %s carry no member "+
-				"binding (the phase-0 shape); a disable cannot name them. "+
-				"Remove them by hand if they should go.\n",
-			flat, *tokens)
+			"guildhall: note — %d node credential(s) in the ledger carry no "+
+				"member binding (the phase-0 shape); a disable cannot name "+
+				"them. Revoke them by node id if they should go.\n",
+			flat)
 	}
 	fmt.Println("disabled — the credentials stop answering at the next request; " +
 		"the ledger stands. The member's daemon lands in link.pending on its " +
 		"next connect; a request left unapproved dies on its own, and " +
 		"readmission to the guild itself needs a new invitation.")
 	return 0
-}
-
-// flatNodes counts the tokens file's memberless entries: the
-// phase-0 shape a sweep cannot attribute.
-func flatNodes(path string) int {
-	store, err := identity.OpenFile(path)
-	if err != nil {
-		return 0
-	}
-	bindings, err := store.List()
-	if err != nil {
-		return 0
-	}
-	n := 0
-	for _, b := range bindings {
-		if b.Member == "" {
-			n++
-		}
-	}
-	return n
-}
-
-// sweepMemberTokens opens the member-tokens file and sweeps one
-// member's tokens: the
-// disable verb's first step (sweepAPIKeys and sweepNodes hold the
-// same shape for their stores).
-func sweepMemberTokens(path, member string) (int, error) {
-	store, err := membertoken.OpenFile(path)
-	if err != nil {
-		return 0, err
-	}
-	return store.RevokeMember(member)
-}
-
-// sweepAPIKeys opens the api-keys file and sweeps one member's
-// tokens.
-func sweepAPIKeys(path, member string) (int, error) {
-	store, err := apikey.OpenFile(path)
-	if err != nil {
-		return 0, err
-	}
-	return store.RevokeMember(member)
-}
-
-// sweepNodes opens the node-tokens file and sweeps one member's
-// linked nodes.
-func sweepNodes(path, member string) (int, error) {
-	store, err := identity.OpenFile(path)
-	if err != nil {
-		return 0, err
-	}
-	return store.RevokeMember(member)
 }

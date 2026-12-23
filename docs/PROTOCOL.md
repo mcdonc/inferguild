@@ -659,7 +659,7 @@ race answers 409). A spent or refused signup mints nothing: no
 member row, no key, no grant.
 
 The grant records the minted key's fingerprint (SHA-256 hex, the
-member-tokens file's own storage form) beside the accepted stamp. The
+ledger's own storage form) beside the accepted stamp. The
 founder reads provenance two ways: `GET /invitations` for the rows,
 and `guildhall member list --ledger <path>` for one line per member
 with their sponsor/cosigner word.

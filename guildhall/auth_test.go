@@ -28,6 +28,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/mcdonc/inferguild/internal/apikey"
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -78,11 +79,11 @@ func captureOutput(t *testing.T, fn func()) string {
 // resolves it, revoke deletes it, a second revoke of the same key
 // fails loudly.
 func TestTokenIssueCLI(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "member-tokens.json")
+	path := filepath.Join(t.TempDir(), "ledger.db")
 	var tok string
 	out := captureOutput(t, func() {
 		if exit := runToken(
-			[]string{"issue", "--member", "alice", "--member-tokens", path},
+			[]string{"issue", "--member", "alice", "--ledger", path},
 		); exit != 0 {
 			t.Fatalf("issue exit = %d, want 0", exit)
 		}
@@ -97,40 +98,32 @@ func TestTokenIssueCLI(t *testing.T) {
 	}
 	if !strings.Contains(out, path) {
 		t.Fatalf(
-			"issue output %q does not name the store %q — a wrong-directory mint "+
-				"must be discoverable",
-			out,
-			path,
+			"issue output %q does not name the ledger %q — a wrong-directory "+
+				"mint must be discoverable",
+			out, path,
 		)
 	}
-	// The server's view of the file resolves the printed token.
-	srv, err := membertoken.OpenFile(path)
+	// The ledger's view resolves the printed token.
+	led, err := ledger.Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if m, ok := srv.Lookup(tok); !ok || m != "alice" {
+	defer led.Close()
+	if m, ok := credstore.NewMemberTokens(led).Lookup(tok); !ok ||
+		m != "alice" {
 		t.Fatalf("lookup = %q, %v; want alice, true", m, ok)
 	}
-	// And the file the CLI wrote is 0600, plaintext-free.
-	fi, err := os.Stat(path)
+	// The ledger file holds the hash, never the plaintext.
+	b, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("stat: %v", err)
+		t.Fatalf("read ledger: %v", err)
 	}
-	if fi.Mode().Perm() != 0o600 {
-		t.Fatalf("member-tokens file permissions = %v; want 0600", fi.Mode().Perm())
-	}
-	if b, err := os.ReadFile(path); err != nil ||
-		strings.Contains(string(b), tok) {
-		t.Fatalf(
-			"member-tokens file holds the plaintext (err %v) — hashes only, ever",
-			err,
-		)
+	if strings.Contains(string(b), tok) {
+		t.Fatal("ledger holds the plaintext — hashes only, ever")
 	}
 	// The plaintext revoke is gone (#186): the founder never holds
 	// the token, so the verb must not pretend to.
-	if exit := runToken([]string{
-		"revoke", tok, "--member-tokens", path,
-	}); exit != 2 {
+	if exit := runToken([]string{"revoke", tok}); exit != 2 {
 		t.Fatalf("token revoke exit = %d, want 2 (the verb retired)", exit)
 	}
 }

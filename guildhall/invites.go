@@ -174,7 +174,7 @@ func (s *inviteSurface) ruleFrame(w http.ResponseWriter) (invite.Guild, bool) {
 // when either is missing (the shapes that mint no invitations).
 func inviteWiringOf(
 	cfg serverCfg,
-	memberTokens *membertoken.File,
+	memberTokens membertoken.Store,
 	led *ledger.Store,
 	base string,
 	log *slog.Logger,
@@ -284,7 +284,7 @@ func humanWait(d time.Duration) string {
 // open: auth rides the member tokens, the rows ride the ledger, and
 // either missing means the guild mints no invitations.
 type inviteSurface struct {
-	memberTokens *membertoken.File
+	memberTokens membertoken.Store
 	led          *ledger.Store
 	base         string // the hall's advertised origin (the link base)
 	guild        string

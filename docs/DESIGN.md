@@ -412,7 +412,6 @@ lists. The file's vocabulary is the command line's.
 ```yaml
 addr: 127.0.0.1:8093
 ledger: /var/lib/guildhall/ledger.db
-tokens: /var/lib/guildhall/tokens.json
 auth: false
 rate: 1
 max-tokens: 2048
@@ -430,10 +429,10 @@ One precedence rule. An explicitly set flag wins over the file. The
 file wins over the default. With `--config` unset, the hall boots on
 flags alone, so the dev loop is unchanged.
 
-The file carries paths, never secret material. The token stores,
-member tokens, and API tokens keep their own 0600 files. The config
-refers to those paths. A world-readable config is fine because it
-holds no secrets.
+The file carries paths, never secret material. Every credential
+lives in the ledger the `ledger` key names (#232); the seed flags
+name old store files, read once at boot. A world-readable config is
+fine because it holds no secrets.
 
 ### Development environment and builds
 

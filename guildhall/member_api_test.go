@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/apikey"
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/membertoken"
@@ -32,8 +33,8 @@ import (
 func memberHall(t *testing.T) (
 	*httptest.Server,
 	*ledger.Store,
-	*membertoken.File,
-	*apikey.File,
+	membertoken.Store,
+	apikey.Store,
 	*hub.Hub,
 ) {
 	t.Helper()
@@ -42,15 +43,8 @@ func memberHall(t *testing.T) (
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	memberTokens, err := membertoken.CreateFile(
-		filepath.Join(t.TempDir(), "member-tokens.json"))
-	if err != nil {
-		t.Fatalf("membertoken.CreateFile: %v", err)
-	}
-	toks, err := apikey.CreateFile(filepath.Join(t.TempDir(), "toks.json"))
-	if err != nil {
-		t.Fatalf("apikey.CreateFile: %v", err)
-	}
+	memberTokens := credstore.NewMemberTokens(led)
+	toks := credstore.NewAPIKeys(led)
 	h := hub.New(hub.Config{})
 	if err := led.EnsureMember("ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
@@ -381,7 +375,7 @@ func TestLinkRoutesPinTheShapes(t *testing.T) {
 // mustMemberToken mints (or re-mints) a member's token; the store
 // holds every token, so the last mint is the live one.
 func mustMemberToken(
-	t *testing.T, memberTokens *membertoken.File, member string,
+	t *testing.T, memberTokens membertoken.Store, member string,
 ) string {
 	t.Helper()
 	k, err := memberTokens.Issue(member)

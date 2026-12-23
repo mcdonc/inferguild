@@ -83,6 +83,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/account"
 	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
@@ -106,8 +107,9 @@ func main() {
 	tokensPath := flag.String(
 		"tokens",
 		"",
-		"path to the tokens file (JSON: node_id → token or {token, member}; "+
-			"link.granted mints into it — 0600)",
+		"path to a pre-#232 tokens file to seed the ledger from "+
+			"(JSON: node_id → token or {token, member}); optional — node "+
+			"tokens live in the ledger, and link.granted mints there",
 	)
 	auth := flag.Bool(
 		"auth",
@@ -129,10 +131,10 @@ func main() {
 	apiKeysPath := flag.String(
 		"api-keys",
 		"",
-		"path to the api-keys file (JSON of token-hash → {member, label, "+
-			"issued}, 0600 — hashes only, never the keys): the OpenAI surface's "+
-			"credential, one labeled key per app; the member mints with "+
-			"'guild issue --label <app>', the founder mints for a member "+
+		"path to a pre-#232 api-keys file to seed the ledger from (JSON of "+
+			"token-hash → {member, label, issued} — hashes only); optional — "+
+			"the OpenAI surface authenticates from the ledger: the member mints "+
+			"with 'guild issue --label <app>', the founder mints for a member "+
 			"with 'guild issue --member <name> --label <app>' and revokes "+
 			"with 'guild revoke <member> <label>'",
 	)
@@ -322,7 +324,8 @@ func main() {
 		os.Exit(2)
 	}
 	if err := validateBootFlags(
-		*tokensPath, *auth, *memberTokensPath, *apiKeysPath, *catalogPath,
+		*tokensPath, *ledgerPath, *auth, *memberTokensPath, *apiKeysPath,
+		*catalogPath,
 		*catalogKeyPath, *releaseDir, *tlsCert, *tlsKeyPath,
 		*floor, *rate, int64(*maxTokens), *maxTokS, *backupDir,
 		*backupInterval, *backupKeep, *assuranceFloor,
@@ -401,16 +404,47 @@ type serverCfg struct {
 // order, so no request can arrive before its writer is ready. It
 // returns the process's exit code; boot failures print and exit
 // inside it (os.Exit semantics per path, as before the split).
+// openNodeStore wires the ledger-backed node store (#20) and seeds
+// it from the pre-#232 tokens file the --tokens flag names, one
+// do-nothing-on-conflict import the file never reads again (#232).
+// nil (with a message on stderr) is the boot refusal.
+func openNodeStore(cfg serverCfg, led *ledger.Store) *credstore.NodeTokens {
+	if n, err := credstore.ImportNodeTokensFile(led, cfg.tokensPath); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		return nil
+	} else if n > 0 {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: seeded %d node credential(s) from the tokens file "+
+				"into the ledger\n", n)
+	}
+	return credstore.NewNodeTokens(led)
+}
+
 func runServer(cfg serverCfg) int {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	store, err := identity.OpenFile(cfg.tokensPath)
+	// The ledger store (issue #32) opens first: every credential
+	// store lives in it (#232), and the relay, the hub, and the
+	// invitation surface all write through it — no request may
+	// arrive before the store is ready.
+	led, err := openLedger(cfg.ledgerPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return 1
 	}
+	if led == nil {
+		fmt.Fprintln(os.Stderr,
+			"guildhall: the credential stores live in the ledger — "+
+				"--ledger names no store")
+		return 1
+	}
+	// The node store (#20) is ledger-backed too — see openNodeStore.
 	// The member-token store (#53) and the api-key store (#133),
 	// both opened when auth is on — see openAuthStores.
-	memberTokens, apiKeys, code := openAuthStores(cfg)
+	store := openNodeStore(cfg, led)
+	if store == nil {
+		return 1
+	}
+	memberTokens, apiKeys, code := openAuthStores(cfg, led)
 	if code != 0 {
 		return code
 	}
@@ -426,19 +460,6 @@ func runServer(cfg serverCfg) int {
 	}
 	sched := challengeSchedulerOf(chal, challengeProfilesOf(cat), cfg, log)
 	base := linkBaseURL(cfg.addr, cfg.linkBase, cfg.tlsCert != "")
-
-	// The ledger store (issue #32) opens before the hub and the
-	// relay: the relay writes #33's metering rows, #34's spend
-	// entries, and #36's plausibility verdicts through it, and the
-	// hub's proposal intake (#119) writes its queue — no request may
-	// arrive before the store is ready, and the hub cannot be built
-	// before the intake's store exists. The invitation surface
-	// (#117) mounts from the same store below.
-	led, err := openLedger(cfg.ledgerPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
-		return 1
-	}
 
 	// The model-proposal queue (#119): wired when a ledger and a
 	// catalog file are both open — the intake stores the daemon's
@@ -527,7 +548,6 @@ func runServer(cfg serverCfg) int {
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
 		Billing: billing, Identify: identifyOf(memberTokens, apiKeys, led, log),
 		AssuranceFloor: cfg.assuranceFloor, Challenges: challengeVerdictsOf(sched)})
-	warnFreeGuildhall(cfg.auth, led)
 
 	// The release channel (#54): opened after the catalog and before
 	// the listener mounts its routes. Open proves the set coherent —
@@ -742,28 +762,12 @@ func releaseNote(rel *release.Channel) string {
 // store, the member API (#157) — links, tokens, address, tab, all
 // under the member token. Nothing member-facing is claimed that is
 // not mounted — "listening" is a fact, not a hope.
-func accountNote(memberTokens *membertoken.File) string {
+func accountNote(memberTokens membertoken.Store) string {
 	if memberTokens != nil {
 		return "; member API at /links, /tokens, /account/{address,tab} " +
 			"(member token), CLI numbers at GET /account/status (node token)"
 	}
 	return "; CLI numbers at GET /account/status (node token)"
-}
-
-// warnFreeGuildhall says the one line an authed ledgerless guildhall
-// needs heard (#53 review): the surface is gated but the service is
-// free — every request authenticates and meters nothing. The ledger
-// is optional by design (the free guild is a valid shape), so this
-// is a warning at boot, not a refusal.
-func warnFreeGuildhall(auth bool, led *ledger.Store) {
-	if auth && led == nil {
-		fmt.Fprintln(
-			os.Stderr,
-			"guildhall: auth is on but --ledger names no store — requests "+
-				"authenticate yet meter and bill nothing (every request is free); pass "+
-				"--ledger to bill",
-		)
-	}
 }
 
 // openCatalog loads the Book of Rates when the flags name it, and
@@ -839,8 +843,8 @@ func linkBaseURL(addr, base string, tlsOn bool) string {
 // relay.New's default answers ("dev", "", true), and the seam stays
 // as #17 and #33 built it.
 func identifyOf(
-	memberTokens *membertoken.File,
-	apiKeys *apikey.File,
+	memberTokens membertoken.Store,
+	apiKeys apikey.Store,
 	led *ledger.Store,
 	log *slog.Logger,
 ) func(*http.Request) (string, string, bool) {
@@ -890,7 +894,7 @@ func serveHTTP(
 	srv *http.Server,
 	ln net.Listener,
 	cfg serverCfg,
-	memberTokens *membertoken.File,
+	memberTokens membertoken.Store,
 	rel *release.Channel,
 	prefix string,
 	proposals bool,
@@ -903,18 +907,21 @@ func serveHTTP(
 			scheme, ws = "https", " (wss)"
 		}
 		if memberTokens != nil {
-			authMode = "API keys: " + cfg.apiKeysPath +
-				", member tokens: " + cfg.memberTokensPath
+			authMode = "credential stores: ledger " + cfg.ledgerPath
+		}
+		tokensNote := ""
+		if cfg.tokensPath != "" {
+			tokensNote = " (node-token seed: " + cfg.tokensPath + ")"
 		}
 		fmt.Fprintf(
 			os.Stderr,
 			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
-				"/v1/models (%s) (tokens: %s, auth: %s)%s%s%s%s%s%s%s\n",
+				"/v1/models (%s)%s (auth: %s)%s%s%s%s%s%s%s\n",
 			version,
 			ln.Addr(),
 			ws,
 			scheme,
-			cfg.tokensPath,
+			tokensNote,
 			authMode,
 			releaseNote(rel),
 			accountNote(memberTokens),

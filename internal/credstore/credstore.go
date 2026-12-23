@@ -175,6 +175,11 @@ func (s *APIKeys) RevokeLabeled(member, label string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("credstore: revoke labeled: %w", err)
 	}
+	if n == 0 {
+		// The pair is unknown, not a store failure — the file
+		// store's sentinel, kept so the route's 404 stands.
+		return 0, apikey.ErrNoneLabeled
+	}
 	return int(n), nil
 }
 

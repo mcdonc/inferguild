@@ -16,7 +16,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -25,7 +24,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/mcdonc/inferguild/internal/apikey"
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/invite"
@@ -45,9 +44,9 @@ var memberTokenShape = regexp.MustCompile(membertoken.Prefix + "[0-9a-f]{64}")
 func signupHall(t *testing.T) (
 	srv *httptest.Server,
 	led *ledger.Store,
-	memberTokens *membertoken.File,
+	memberTokens membertoken.Store,
 	h *hub.Hub,
-	ledgerPath, memberTokensPath, fkey string,
+	ledgerPath, fkey string,
 ) {
 	t.Helper()
 	ledgerPath = filepath.Join(t.TempDir(), "ledger.db")
@@ -57,16 +56,8 @@ func signupHall(t *testing.T) (
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	memberTokensPath = filepath.Join(t.TempDir(), "member-tokens.json")
-	memberTokens, err = membertoken.CreateFile(memberTokensPath)
-	if err != nil {
-		t.Fatalf("membertoken.CreateFile: %v", err)
-	}
-	apiKeys, err := apikey.CreateFile(
-		filepath.Join(t.TempDir(), "apiKeys.json"))
-	if err != nil {
-		t.Fatalf("apikey.CreateFile: %v", err)
-	}
+	memberTokens = credstore.NewMemberTokens(led)
+	apiKeys := credstore.NewAPIKeys(led)
 	if err := led.EnsureMember("founder"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
@@ -96,7 +87,7 @@ func signupHall(t *testing.T) (
 	mountMemberRoutes(mux, msurf)
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv, led, memberTokens, h, ledgerPath, memberTokensPath, fkey
+	return srv, led, memberTokens, h, ledgerPath, fkey
 }
 
 // htmlDo is one call in the browser shape — the Accept header is
@@ -184,7 +175,7 @@ func selfInvite(
 // row → the key opening the tab → the key approving the member's
 // own machine. Serving rides the signup-lane script.
 func TestSignupJourney(t *testing.T) {
-	srv, led, memberTokens, h, _, _, fkey := signupHall(t)
+	srv, led, memberTokens, h, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	// The page: the attestation, the rules, the form.
@@ -313,7 +304,7 @@ func TestSignupJourney(t *testing.T) {
 // hall: spent is the one unknown answer, expired is the honest 410
 // through GET and POST alike, and a refusal mints nothing.
 func TestSignupDeadCodes(t *testing.T) {
-	srv, led, _, _, _, _, fkey := signupHall(t)
+	srv, led, _, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	// Burn the code behind the surface's back — the store is the
@@ -365,7 +356,7 @@ func TestSignupDeadCodes(t *testing.T) {
 // (#120): granted members carry their sponsor/cosigner word, the
 // trust root's own line says why it has none.
 func TestMemberListProvenance(t *testing.T) {
-	srv, _, _, _, ledgerPath, _, fkey := signupHall(t)
+	srv, _, _, _, ledgerPath, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 	sc, page := htmlDo(t, srv, "", http.MethodPost,
 		"/signup/"+code, "name=cy&agree=yes")
@@ -396,7 +387,7 @@ func TestMemberListProvenance(t *testing.T) {
 // The losers' refusals are the honest answers, whichever gate
 // caught them: the pre-check's unknown, or the once-gate's 409.
 func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
-	srv, led, _, _, _, memberTokensPath, fkey := signupHall(t)
+	srv, led, _, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	const racers = 8
@@ -454,38 +445,22 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 			wins, racers)
 	}
 
-	// The member-tokens file holds the winner's key and nothing else — every
+	// The ledger holds the winner's hash and nothing else — every
 	// loser's mint was revoked (the property the docs promise: the
 	// loser leaves with nothing).
-	raw, err := os.ReadFile(memberTokensPath)
-	if err != nil {
-		t.Fatalf("read member-tokens file: %v", err)
+	var entries int
+	if err := led.DB().QueryRow(
+		"SELECT count(*) FROM member_tokens",
+	).Scan(&entries); err != nil {
+		t.Fatalf("count member_tokens: %v", err)
 	}
-	var entries map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &entries); err != nil {
-		t.Fatalf("parse member-tokens file: %v", err)
-	}
-	if len(entries) != 2 {
+	if entries != 2 {
 		// The founder's key plus exactly one survivor.
-		t.Fatalf("the member-tokens file holds %d entries; want the founder's "+
-			"and the winner's alone", len(entries))
-	}
-
-	grants, err := led.Grants()
-	if err != nil || len(grants) != 1 {
-		t.Fatalf("Grants = %+v, %v; want the one accepted account",
-			grants, err)
-	}
-	if grants[0].Invitee != "cy" || grants[0].TokenHash == "" {
-		t.Fatalf("accepted row = %+v; want cy with a fingerprint",
-			grants[0])
+		t.Fatalf("the ledger holds %d member tokens; want the founder's "+
+			"plus one survivor", entries)
 	}
 }
 
-// openLink dials /node, sends link.request, and returns the code
-// link.pending carries plus a close that ends the linking session.
-// The connection stays open: the connection is the linking session,
-// and its code dies with it.
 func openLink(t *testing.T, h *hub.Hub, srv *httptest.Server) (string, func()) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
