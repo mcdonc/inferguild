@@ -377,13 +377,14 @@ func (r *Relay) preflight(
 // post time. A stranger's node that connects and advertises the
 // model in the gap between this read and the pick, or an operator
 // who re-binds the serving node before the post, can still take the
-// job, and its debit lands unpriced. The bound is per attempt: a
-// job that rejected after delivering output still bills what it
-// delivered, and the dispatch budget reroutes, so one request can
-// post up to one unpriced debit per attempt — two under the default
-// budget. The damage is metered delivery's cost, never the
-// estimate's. A dispatch-time re-check of the picked node's binding
-// would close the routing gap if it ever matters.
+// job, and its debit lands unpriced. The bound is one per request,
+// not one per attempt: the shapes that bill — a reject behind output
+// already sent, a stream error, a death, a gone client — end the
+// request without rerouting, and the shapes that reroute — a reject
+// before the stream opens — deliver nothing and post nothing. The
+// damage is metered delivery's cost, never the estimate's. A
+// dispatch-time re-check of the picked node's binding would close
+// the routing gap if it ever matters.
 //
 // The escape stands aside only when no stranger node serves the
 // model at all. Serving is what servesModel reads: connected,
@@ -401,8 +402,9 @@ func (r *Relay) preflight(
 // shape: the gate keeps its pure form, the flag-seam world, where
 // the floor is the whole rule. Production always configures one
 // (guildhall exits without it). The no-node case keeps that shape
-// too: with no store, an unserved model still answers the gate's
-// below_floor, not the 404.
+// too: with no store the escape never stands aside, and the gate
+// still prices — a member below the floor gets the 402 even for an
+// unserved model.
 //
 // No node serving the model at all answers true (#259). The rule
 // holds vacuously: no node posts a debit, because no job dispatches.
