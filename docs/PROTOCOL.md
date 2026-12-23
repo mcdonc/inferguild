@@ -112,14 +112,25 @@ a fresh `guild attach`, not anything the daemon does on its own.
 
 The paste path this section once carried (the guildhall operator
 mints a token by hand and hands the daemon a `--node`/`--tokens`
-pair) is retired (#250): one credential shape — the state dir's
-`node.json` — and `guild attach` is the one minting act. A
+pair) is retired (#250): one credential shape, the state dir's
+`node.json`, and `guild attach` is the one minting act. A
 deployment still holding a phase-0 tokens JSON converts its data
-once; the entry becomes `node.json` in the state dir, `0600`,
-owned by the user that runs the daemon:
+once. The tokens file exists in two shapes (a flat `node_id ->
+token` map, and the entry-object form the guildhall writes), and
+the conversion reads either. Run it as the user that runs the
+daemon, so the daemon can read its own identity:
 
-    jq -n --arg id n_abc123 --arg tok "$(jq -r '.n_abc123.token' tokens.json)" \
-      '{node_id: $id, token: $tok}' > <state dir>/node.json
+    tok="$(jq -r --arg id n_abc123 \
+      'if (.[$id] | type) == "object" then .[$id].token else .[$id] end' \
+      tokens.json)"
+    [ -n "$tok" ] || { echo "no token for $id in tokens.json"; exit 1; }
+    (umask 077; jq -n --arg id n_abc123 --arg tok "$tok" \
+      '{node_id: $id, token: $tok}' > <state dir>/node.json)
+
+The guard matters: an empty token would write a `node.json` the
+daemon rejects, and a re-run of `guild attach` would then silently
+mint a second identity, orphaning the old node's row (#245). The
+umask keeps the file off the wire as 0600 from the first write.
 
 ## 3. Capacity advertisement — daemon → guildhall
 

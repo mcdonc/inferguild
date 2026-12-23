@@ -208,9 +208,11 @@ type Dialer struct {
 }
 
 // New builds a Dialer, completing cfg's zero values with the
-// PROTOCOL.md-derived defaults. Credentials may be nil here — an
-// identity still pending attach — and Run refuses to dial without
-// one.
+// PROTOCOL.md-derived defaults. Credentials is required to run; nil
+// is accepted only while building — Run refuses to dial without it,
+// and the status/log helpers report the unidentified shape instead
+// of panicking. An identity "pending attach" is not nil: it is the
+// state dir's File reporting ok=false.
 func New(cfg Config) *Dialer {
 	cfg.setDefaults()
 	return &Dialer{cfg: cfg, log: cfg.Log, creds: cfg.Credentials,
@@ -259,6 +261,9 @@ var errNodeGone = errors.New("no live guildhall session")
 // when no identity is stored (the attach command's to-mint state).
 // Tokens never appear here.
 func (d *Dialer) nodeID() string {
+	if d.creds == nil {
+		return "(unidentified)"
+	}
 	if id, _, ok := d.creds.Current(); ok {
 		return id
 	}
@@ -290,8 +295,10 @@ type Serving struct {
 // any goroutine — every source it reads is already goroutine-safe.
 func (d *Dialer) Serving() Serving {
 	sv := Serving{}
-	if id, _, ok := d.creds.Current(); ok {
-		sv.NodeID = id
+	if d.creds != nil {
+		if id, _, ok := d.creds.Current(); ok {
+			sv.NodeID = id
+		}
 	}
 	// The callback is required at Run, but Serving is reachable
 	// before Run validates it (a wired-but-not-run dialer) — and a

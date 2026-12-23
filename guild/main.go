@@ -231,8 +231,8 @@ func daemonFlags(args []string) (*daemonOpts, int) {
 	fs.StringVar(&opts.guildhallURL, "guildhall", halladdr.Node(),
 		"guildhall /node URL (plain ws:// in dev; TLS is a later subissue)")
 	fs.StringVar(&opts.stateDir, "state", defaultStateDir(),
-		"state directory: node.json holds the identity `guild attach` "+
-			"minted (0600); created when missing")
+		"state directory: node.json holds the identity that guild attach "+
+			"minted (0600); the directory is created when missing")
 	fs.StringVar(&opts.enginePath, "engine", "dev/engine.json",
 		"path to the engine config (JSON: identity, url or command, models)")
 	fs.StringVar(&opts.catalogKeyPath, "catalog-key", "",
@@ -278,7 +278,7 @@ func daemonBoot(opts *daemonOpts) daemonBootBits {
 	if err := limitCoreDumps(); err != nil {
 		fmt.Fprintf(os.Stderr, "guild: core dumps not disarmed: %v\n", err)
 	}
-	_, ident, err := resolveIdentity(opts.stateDir)
+	ident, err := resolveIdentity(opts.stateDir)
 	if err != nil {
 		exit := 1
 		var usage *usageError
@@ -548,7 +548,7 @@ const legacySocket = "beadle.sock"
 // path, or the state dir's legacy name when only that exists — the
 // running daemon predates the CLI and still listens there.
 func dialPath(resolved, stateDir string) string {
-	if stateDir == "" || resolved != filepath.Join(stateDir, "guild.sock") {
+	if resolved != filepath.Join(stateDir, "guild.sock") {
 		return resolved
 	}
 	if _, err := os.Stat(resolved); err == nil {

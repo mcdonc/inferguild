@@ -303,12 +303,16 @@ assert lib.length
   (badFileAssertions "/home/alice/.local/state/inferguild/node.json") == 0;
 
 # The rendered unit file: systemd owns nothing in the state dir (no
-# StateDirectory lines; no ExecStartPre — the daemon's own loud
-# refusal is what a missing dir earns, #248), the writable hole
+# StateDirectory lines; no ExecStartPre — activation creates a
+# missing dir, outside the hardened namespace), the writable hole
 # renders with its '-' prefix, and the ExecStart's backslash-newline
 # continuation survived rendering as one command: the binary alone
 # on the ExecStart line, its first argument on the next line.
 assert !lib.hasInfix "ExecStartPre" unitText;
+# Activation creates a missing state dir, owned by the service
+# user, creation-only (#250): the hardened namespace cannot.
+assert lib.hasInfix "install -d -o alice -g users -m 0755"
+  cfg.system.activationScripts.guildStateDir.text;
 assert !lib.hasInfix "StateDirectory" unitText;
 assert lib.hasInfix "ReadWritePaths=-/home/alice/.local/state/inferguild" unitText;
 assert lib.hasInfix "User=alice" unitText;

@@ -1,11 +1,11 @@
 package dial
 
 // Credentials is the daemon's node identity: what hello
-// authenticates with, and where a link.granted identity is kept
+// authenticates with, kept in the state dir's node.json
 // (PROTOCOL.md §2). A dialer whose credentials report ok=false does
-// not fail startup — it links: the mending act is `guild attach`
-// (#242), which mints and writes the state dir's node.json; the
-// dialer warns and retries until then.
+// not fail startup — the identity is pending attach: the mending
+// act is `guild attach` (#242), which mints and writes the state
+// dir's node.json; the dialer warns and retries until then.
 //
 // Implementations must be safe for concurrent use: the dialer's
 // session goroutine calls Save and Clear, Run's goroutine calls

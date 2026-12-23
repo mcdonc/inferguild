@@ -175,9 +175,8 @@ in
       description = ''
         The path to the node identity file (node.json, 0600) that
         `guild attach` wrote — the module's state anchor. The
-        daemon's --state and the control socket (--control,
-        <dir>/guild.sock) derive from the file's directory.
-        Required. The operator owns the arrangement (#248): ensure
+        daemon's --state derives from the file's directory, whose
+        guild.sock is the control socket. Required. The operator owns the arrangement (#248): ensure
         the service user can read the file (0600 means it must own
         it) and write the directory (catalog.json and guild.sock
         land there). The file may live anywhere and may be moved
@@ -390,6 +389,20 @@ in
     # user of the operator's choosing, and reading node.json (0600)
     # is that user's own arrangement — attach as them, or chown.
 
+    # A missing state dir is created at activation, owned by the
+    # service user, mode 0755 on creation only: the hardened unit
+    # cannot create it itself (the namespace is read-only), and a
+    # crash loop is not a first-run experience. An existing dir is
+    # left exactly as the operator kept it — no mode, no owner is
+    # ever enforced (#248).
+    system.activationScripts.guildStateDir =
+      lib.optionalString (cfg.identityFile != null)
+        (lib.stringAfter [ "users" ] ''
+          if [ ! -d "${stateDir}" ]; then
+            ${pkgs.coreutils}/bin/install -d -o ${cfg.user} -g ${cfg.group} -m 0755 "${stateDir}"
+          fi
+        '');
+
     systemd.services.guild = {
       description = "inferguild daemon — the guild node agent";
       wantedBy = [ "multi-user.target" ];
@@ -397,12 +410,12 @@ in
       wants = [ "network-online.target" ];
 
       # The state dir is the operator's (#248): no StateDirectory,
-      # no seeding, no mode enforcement — the unit only opens the
-      # namespace's writable hole for it. The '-' prefix lets a
-      # missing dir survive namespace setup, so the daemon's own
-      # loud refusal ("run `guild attach` first, or create the
-      # directory") reaches the journal instead of a "step
-      # NAMESPACE" failure masking it.
+      # no mode enforcement — the unit only opens the namespace's
+      # writable hole for it. The activation script below creates a
+      # missing dir (the hardened namespace cannot: ProtectSystem
+      # leaves the tree read-only inside it, so the daemon's own
+      # mkdir would EROFS), and the '-' prefix keeps a dir that
+      # vanishes between switch and boot from failing at NAMESPACE.
       serviceConfig = {
         ReadWritePaths = lib.optionals (cfg.identityFile != null)
           [ "-${stateDir}" ];

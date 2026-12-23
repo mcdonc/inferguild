@@ -511,9 +511,24 @@ func TestRunStatusExitCodes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("serving half alone answers", func(t *testing.T) {
-		// The daemon's own state dir: both halves answer.
-		code, report := runStatusCapture([]string{"--state", s.state})
+	t.Run("serving up, identity pending: ledger skips", func(t *testing.T) {
+		// A live control socket in a dir whose attach never ran (no
+		// node.json): the serving half answers, the ledger half
+		// skips with the errNoIdentity note, and the command still
+		// reports (#250's wait-for-attach posture).
+		dir := t.TempDir()
+		fake, err := ctl.Listen(
+			filepath.Join(dir, "guild.sock"),
+			nil,
+			func(ctl.Request) ctl.Response {
+				return ctl.Response{OK: true, State: protocol.NodeStateActive}
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = fake.Close() })
+		code, report := runStatusCapture([]string{"--state", dir})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
 		}

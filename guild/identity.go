@@ -35,23 +35,22 @@ import (
 // the fix: without writability the daemon could bind no guild.sock
 // and persist no catalog.json, and the empty identity would retry a
 // hello that can never pass. The mending act for that shape is a
-// chown or a re-attach by whoever owns the dir.
-func resolveIdentity(stateDir string) (string, dial.Credentials, error) {
-	if stateDir == "" {
-		return "", nil, &usageError{fmt.Errorf(
-			"requires --state (the attach command's state dir)",
-		)}
-	}
+// chown or a re-attach by whoever owns the dir. (The module's
+// hardened namespace cannot run this mkdir at all — ProtectSystem
+// leaves the tree read-only inside it — so the module's activation
+// script creates the dir first; this creation is the bare-run
+// convenience.)
+func resolveIdentity(stateDir string) (dial.Credentials, error) {
 	info, err := os.Stat(stateDir)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			return "", nil, fmt.Errorf("state dir: %w", err)
+			return nil, fmt.Errorf("state dir: %w", err)
 		}
 		if err := os.MkdirAll(stateDir, 0o755); err != nil {
-			return "", nil, fmt.Errorf("state dir: %w", err)
+			return nil, fmt.Errorf("state dir: %w", err)
 		}
 	} else if !info.IsDir() {
-		return "", nil, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"state dir: %s is not a directory", stateDir)
 	}
 	// Writability, not existence, is what serving needs. The old
@@ -65,7 +64,7 @@ func resolveIdentity(stateDir string) (string, dial.Credentials, error) {
 	// the platform.
 	const posixWOK = 0x2
 	if err := syscall.Access(stateDir, posixWOK); err != nil {
-		return "", nil, fmt.Errorf("state dir: %s: not writable "+
+		return nil, fmt.Errorf("state dir: %s: not writable "+
 			"by this user (%w) — chown it to the daemon's user, "+
 			"or run `guild attach` as them", stateDir, err)
 	}
@@ -74,12 +73,12 @@ func resolveIdentity(stateDir string) (string, dial.Credentials, error) {
 		if errors.Is(err, fs.ErrPermission) {
 			// The exact shape #248 was filed against: node.json
 			// left root-owned by a sudo attach.
-			return "", nil, fmt.Errorf("%w — node.json must "+
+			return nil, fmt.Errorf("%w — node.json must "+
 				"be readable by the user running the daemon: "+
 				"chown it to them, or re-run `guild attach` as "+
 				"that user", err)
 		}
-		return "", nil, err
+		return nil, err
 	}
-	return "", ident, nil
+	return ident, nil
 }

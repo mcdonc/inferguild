@@ -84,12 +84,15 @@
     '';
     guild.exec = ''
       # One credential shape (#250): the state dir's node.json, seeded
-      # from the dev tokens file the guildhall reads.
+      # from the dev tokens file the guildhall reads. Re-seeded on
+      # every run — hand-edits here do not survive; the tokens file
+      # is the source. The umask keeps the file 0600 from first
+      # write; dev/state/ is gitignored (a bearer-secret-shaped
+      # file never enters the repo).
       mkdir -p dev/state
-      ${pkgs.jq}/bin/jq -n --arg id n_dev_1 \
+      (umask 077; ${pkgs.jq}/bin/jq -n --arg id n_dev_1 \
         --arg tok "$(${pkgs.jq}/bin/jq -r '.n_dev_1.token' dev/tokens.json)" \
-        '{node_id: $id, token: $tok}' > dev/state/node.json
-      chmod 600 dev/state/node.json
+        '{node_id: $id, token: $tok}' > dev/state/node.json)
       exec ${pkgs.go}/bin/go run ./guild serve --guildhall ws://127.0.0.1:8093/node --state dev/state --engine dev/engine.json --catalog-key dev/catalog.pub
     '';
     mock-engine.exec = ''

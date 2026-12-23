@@ -656,7 +656,7 @@ func TestResolveIdentityStateDirOperatorOwned(t *testing.T) {
 
 	// An empty dir hands back an empty store — the daemon's
 	// startup posture names the fix, and no mode is touched.
-	_, stored, err := resolveIdentity(dir)
+	stored, err := resolveIdentity(dir)
 	if err != nil {
 		t.Fatalf("resolveIdentity with a fresh state dir: %v", err)
 	}
@@ -686,7 +686,7 @@ func TestResolveIdentityStateDirOperatorOwned(t *testing.T) {
 		t.Fatalf("node.json perm: got %o, want 600 — the private dir "+
 			"must not change the secret's mode", perm)
 	}
-	_, stored, err = resolveIdentity(dir)
+	stored, err = resolveIdentity(dir)
 	if err != nil {
 		t.Fatalf("resolveIdentity with a stored identity: %v", err)
 	}
@@ -705,7 +705,7 @@ func TestResolveIdentityStateDirOperatorOwned(t *testing.T) {
 // the test asserts existence, not a mode.
 func TestResolveIdentityStateDirCreated(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
-	_, stored, err := resolveIdentity(dir)
+	stored, err := resolveIdentity(dir)
 	if err != nil {
 		t.Fatalf("resolveIdentity with a missing state dir: %v", err)
 	}
@@ -738,7 +738,7 @@ func TestResolveIdentityStateDirUnwritable(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o700) })
 
-	_, _, err := resolveIdentity(dir)
+	_, err := resolveIdentity(dir)
 	if err == nil {
 		t.Fatal("resolveIdentity over an unwritable state dir: want a refusal")
 	}
