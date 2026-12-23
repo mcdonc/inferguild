@@ -92,10 +92,34 @@ func TestCapDispatchesVerbatim(t *testing.T) {
 	}
 
 	// An omitted cap stays omitted: the engine's own default rules
-	// the reply, not a gateway-invented number.
+	// the reply, not a gateway-invented number. The buffered path
+	// gets the same verbatim dispatch — one pass-through, applied
+	// before either render path begins.
 	resp = postChat(t, srv, chatBody("m-think", "again", true))
 	if got := sentTokens(t, awaitJob(t, jobs)); got != nil {
 		t.Fatalf("dispatched max_tokens %v, want nil — omitted stays omitted", got)
+	}
+	resp = postChat(t, srv,
+		chatBody("m-think", "buffered", false, `"max_tokens":300`))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	var body struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if len(body.Choices) != 1 || body.Choices[0].Message.Content != "the answer" {
+		t.Fatalf("buffered body %+v", body)
+	}
+	if got := sentTokens(t, awaitJob(t, jobs)); got == nil || *got != 300 {
+		t.Fatalf("dispatched max_tokens %v, want the client's 300 "+
+			"on the buffered path", got)
 	}
 }
 

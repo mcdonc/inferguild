@@ -127,14 +127,14 @@ type ModelEntry struct {
 	// MaxOutputTokens is the entry's output cap (#236): the tokens
 	// one reply may spend, published so every client offers the same
 	// ceiling instead of guessing one. It is the single owner of the
-	// output budget — the number pi sends as max_tokens, the number
-	// the floor gate prices an omitted cap at need, and the floor
-	// #114's hint used to raise from the gateway side. The engine's
-	// window still clamps everything: the value must sit below the
-	// entry's context, checked at load. Zero (absent): the entry
-	// publishes no cap, and clients fall back to their own constant.
-	// The field is part of the signed body, like every per-model
-	// fact.
+	// output budget — the number pi sends as max_tokens, never a
+	// guess. The floor gate prices the cap a request carries; an
+	// omitted cap prices at the hall's configured default, not this
+	// number. The engine's window still clamps everything: the value
+	// must sit below the entry's context, checked at load. Zero
+	// (absent): the entry publishes no cap, and clients fall back to
+	// their own constant. The field is part of the signed body, like
+	// every per-model fact.
 	MaxOutputTokens int `json:"max_output_tokens,omitempty"`
 	// Reasoning marks a thinking model (#236): the entry says "this
 	// model spends tokens in reasoning_content before it answers —

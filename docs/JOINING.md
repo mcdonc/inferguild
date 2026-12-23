@@ -124,7 +124,8 @@ Thinking burns tokens, so budget your `max_tokens` accordingly —
 and a cap below the model's thinking leaves no room for the answer.
 The gateway forwards your `max_tokens` untouched: what you ask for
 is what runs. Thinking that cannot fit produces an empty reply. The
-worst-case check on your tab prices the cap you sent, so a large
+worst-case check on your tab prices the cap you sent; a request
+without a cap is priced at the hall's configured budget. A large
 cap near your floor can be refused where a smaller one would have
 passed. The refusal message states the worst case.
 
