@@ -471,7 +471,7 @@ func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 	if sc != http.StatusConflict {
 		t.Fatalf("mint past the cap: %d %s, want 409", sc, body)
 	}
-	if !strings.Contains(body, "five live node") {
+	if !strings.Contains(body, "quota of live node identities") {
 		t.Fatalf("the quota's sentence: %s", body)
 	}
 	// The retired routes: no answer at all.

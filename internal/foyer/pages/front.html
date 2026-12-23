@@ -17,7 +17,8 @@
 <pre>sudo curl -fsSL {{.Origin}}/release/guild-$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/amd64/;s/aarch64\|arm64/arm64/').tar.gz | tar -xz guild
 sudo ./guild attach --engine-url http://127.0.0.1:8000 \
   --model &lt;model-id&gt; --container &lt;gguf|rad|safetensors&gt; \
-  --path &lt;weights-dir&gt; --quant &lt;quant&gt; --context &lt;tokens&gt;</pre>
+  --path &lt;weights-dir&gt; --quant &lt;quant&gt; --context &lt;tokens&gt; \
+  --hall {{.Origin}}</pre>
 Your engine stays yours.</li>
 {{else}}<li>Have a machine with a graphics card? Ask the founder for the install command.</li>
 {{end}}{{if .HasCatalog}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your API key, and pick a model from the list below.</li>

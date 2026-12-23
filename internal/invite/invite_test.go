@@ -304,9 +304,10 @@ func TestMailCarriesTheAgentBlock(t *testing.T) {
 	)
 	for _, want := range []string{
 		"http://g.example/guild-recipe",
-		"awaiting_member",
 		"Ask me for the engine URL",
-		"curl -fsSL http://g.example/guild.sh",
+		"guild attach --engine-url",
+		"http://g.example/release/",
+		"--hall http://g.example",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)

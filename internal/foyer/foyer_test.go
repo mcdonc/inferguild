@@ -411,6 +411,31 @@ func emptyCatalog(t *testing.T) *catalog.Service {
 	return s
 }
 
+// TestFrontDoorNoReleaseChannel pins the one-liner's channel gate:
+// a hall whose origin is a fine web URL but whose release channel
+// is not mounted shows the ask-the-founder line, not a curl for a
+// route that would 404.
+func TestFrontDoorNoReleaseChannel(t *testing.T) {
+	f := &foyer.Surface{
+		Hub:      hub.New(hub.Config{}),
+		Origin:   "https://hall.example",
+		Name:     "hall",
+		Releases: false,
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /{$}", f.FrontHandler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	_, body := get(t, srv.URL+"/")
+	if strings.Contains(body, "curl -fsSL") {
+		t.Error("no release channel, yet the page printed a fetch line")
+	}
+	if !strings.Contains(body, "Ask the founder for the install command") {
+		t.Error("the no-channel page lost the ask-the-founder line")
+	}
+}
+
 // TestFrontDoorUnstampableOrigin pins the pages' stamp guard: a
 // shell-unsafe base never reaches the page.
 func TestFrontDoorUnstampableOrigin(t *testing.T) {

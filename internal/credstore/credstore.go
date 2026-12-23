@@ -265,9 +265,11 @@ func (s *NodeTokens) Bind(nodeID, member string) error {
 
 // MaxNodeTokensPerMember caps one member's live node identities:
 // five machines is a fleet, and every mint is a live credential
-// until revoked — an unbounded generator of rows is an
-// unbounded generator of secrets. The member disables or the
-// founder's sweep is the way back down.
+// until removed — an unbounded generator of rows is an
+// unbounded generator of secrets. The way back down is the
+// founder's member disable (there is no member-side single-node
+// revoke yet, #245); attach adopts standing identities instead of
+// re-minting, so ordinary re-runs never burn the cap.
 const MaxNodeTokensPerMember = 5
 
 // ErrNodeQuota is MintBound's answer at the cap.

@@ -403,8 +403,13 @@ func inviteCodeShapeOK(code string) bool {
 
 // ErrNodeQuotaSentence is the quota's client-facing shape: a
 // fixed sentence, the store's own words never reaching the wire.
-const ErrNodeQuotaSentence = "this account holds five live node " +
-	"identities — disable or revoke one before minting another"
+// The remedy it names is the real one: re-running attach adopts
+// a standing identity (it never re-mints), and --mint is the
+// deliberate escape hatch.
+const ErrNodeQuotaSentence = "this account holds its quota of " +
+	"live node identities — re-running guild attach keeps a " +
+	"standing identity instead of minting; a fresh one needs a " +
+	"founder's cleanup first"
 
 // nodeMintHandler serves POST /nodes (#242): the member mints a node
 // identity for their own account — the one hall-side act of

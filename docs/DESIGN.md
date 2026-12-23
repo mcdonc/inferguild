@@ -324,11 +324,11 @@ store. The serving daemon holds only its node identity.
 fetches from the release set runs it, and the curl|sh script it
 replaced served the same binary again. It:
 
-- **Fetches the verified set**: the channel's boot check proves
-  the hall's copy against its SHA256SUMS before it serves a byte;
-  the member-side fetch should verify against the same sums
-  (guild.sh's member-side check died with the script — the recipe
-  says so).
+- **Fetches the set**: the channel's boot check proves the hall's
+  copy against its SHA256SUMS before it serves a byte. The
+  member-side check guild.sh performed died with the script; the
+  recipe's fetch step tells the member to verify the download
+  against the same sums by hand.
 - **Demands an engine.** `--engine-url` points the daemon at an
   OpenAI-compatible server the member runs (llama-server, vLLM,
   Radiance, Ollama, oMLX, llama-swap). Attach-only (#110): there is

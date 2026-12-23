@@ -592,7 +592,6 @@ func TestRepointNoModel(t *testing.T) {
 		t.Fatalf("repoint: %v", err)
 	}
 	b, _ := os.ReadFile(cfgPath)
-	t.Logf("CFG %s", b)
 	var cfg struct {
 		URL    string `json:"url"`
 		Models []struct {

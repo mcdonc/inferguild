@@ -65,13 +65,14 @@ func Mail(
 				"hand it this block.\n\n"+
 				"  Sign up at %s (you must click it yourself).\n"+
 				"  Then follow the agent recipe end to end: %s\n"+
-				"  Stop and show me anything marked awaiting_member.\n"+
 				"  Ask me for the engine URL if the recipe cannot find "+
 				"one.\n\n"+
 				"Prefer to do it by hand? The same steps, typed: "+
-				"curl -fsSL %s/guild.sh | sh -s -- "+
-				"--engine-url <your engine> --model <id>\n\n",
-			signupURL, recipeURL, base,
+				"fetch the binary from %s/release/ and run "+
+				"`guild attach --engine-url <your engine> --model <id> "+
+				"--container <c> --path <dir> --quant <q> "+
+				"--context <n> --hall %s`\n\n",
+			signupURL, recipeURL, base, base,
 		)
 	}
 	fmt.Fprintf(

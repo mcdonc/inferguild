@@ -138,9 +138,12 @@ running one small background program on that machine — the
 carries the member verbs you already used to join.
 
 Your daemon connects to your guild's hall. It looks for the hall at
-`127.0.0.1:8093` by default, the hall's dedicated port. `guild
-attach` writes the hall's real address into the config it lays
-down, port included, so you rarely type one. When a command takes the
+`127.0.0.1:8093` by default, the hall's dedicated port. Nothing
+writes the hall's real address for you: pass `--hall` on the
+member verbs (`guild attach`'s mint included) or set
+`$GUILD_HALL`, and put the hall's port in the URL — a URL with no
+port uses the scheme's standard port (443 for https, 80 for
+http). When a command takes the
 address by hand (`--hall`, `--guildhall`), put the hall's port in
 the URL. A URL with no port uses the scheme's standard port: 443
 for https, 80 for http.
@@ -158,7 +161,7 @@ at it:
 ```
 guild attach --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path /srv/models/qwen3-32b \
-  --quant q4_k_m --context 32768
+  --quant q4_k_m --context 32768 --hall https://guildhall.example
 ```
 
 The command asks for your member token (or reads it from
@@ -294,7 +297,8 @@ The verbs that write the state dir run under sudo.
    names and their byte total come back, or a structured error.
 5. **Attach** with the four facts — every model needs them all:
    `guild attach --engine-url http://127.0.0.1:8000 --model <id>
-   --container <c> --path <dir> --quant <q> --context <n>`. The
+   --container <c> --path <dir> --quant <q> --context <n>
+   --hall <guildhall>`. The
    member token is prompted (or read from `$GUILD_TOKEN`, the
    config's tokenfile, or a pipe); the machine's identity is minted
    and the config written through the same validators the daemon

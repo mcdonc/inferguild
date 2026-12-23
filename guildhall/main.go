@@ -193,7 +193,7 @@ func main() {
 		"",
 		"path to the staged release dir (guild tarballs per platform, "+
 			"SHA256SUMS, the pinned public key, guild.version; enables the "+
-			"release channel: /release/<file> at stable URLs, the "+
+			"release channel: /release/<file> at stable URLs. "+
 			"Integrity is checksum coverage at boot — the set's provenance "+
 			"lives in wherever it came from (a Nix closure, or your staging)",
 	)
@@ -261,7 +261,6 @@ func main() {
 		"link-base",
 		"",
 		"the hall's public base URL (default: http://<addr>) — the origin the "+
-			"the hall's public base URL (default: http://<addr>) — the origin the "+
 			"front pages stamp into their one-liner; a reverse-proxy path "+
 			"prefix here (https://host/guildhall) mounts the public pages under "+
 			"it too; the proxy must still forward the hall's own routes (/node, "+

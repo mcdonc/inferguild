@@ -241,7 +241,8 @@ func (s *Surface) installLine() string {
 		"tar -xz guild\n" +
 		"sudo ./guild attach --engine-url http://127.0.0.1:8000 \\\n" +
 		"  --model <model-id> --container <gguf|rad|safetensors> \\\n" +
-		"  --path <weights-dir> --quant <quant> --context <tokens>"
+		"  --path <weights-dir> --quant <quant> --context <tokens> \\\n" +
+		"  --hall " + origin
 }
 
 // signupData is the signup page's render: the attestation (who

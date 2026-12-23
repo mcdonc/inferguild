@@ -60,7 +60,14 @@ recipe version names:
       x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
     mkdir -p /tmp/inferguild-setup
     curl -fsSL <guildhall>/release/guild-$goos-$goarch.tar.gz \
-      | tar -xz -C /tmp/inferguild-setup
+      -o /tmp/inferguild-setup/guild-$goos-$goarch.tar.gz
+    curl -fsSL <guildhall>/release/SHA256SUMS \
+      -o /tmp/inferguild-setup/SHA256SUMS
+    (cd /tmp/inferguild-setup && sha256sum -c --ignore-missing \
+      guild-$goos-$goarch.tar.gz) \
+      || stop here: a tampered download
+    tar -xzf /tmp/inferguild-setup/guild-$goos-$goarch.tar.gz \
+      -C /tmp/inferguild-setup
 
 An Intel Mac stops here — the guild serves Apple Silicon and Linux
 amd64/arm64 only. Nothing was installed.
@@ -105,7 +112,8 @@ directory; check reports the one it verified).
 ## 5. Attach with the four facts
 
     sudo guild attach --engine-url <engine-url> \
-      --model <id> --container <c> --path <dir> --quant <q> --context <n>
+      --model <id> --container <c> --path <dir> --quant <q> --context <n> \
+      --hall <guildhall>
 
 Every model needs all four facts — byte validation is the trust
 floor (#147), and a draft is measurements, so a fact the arguments
