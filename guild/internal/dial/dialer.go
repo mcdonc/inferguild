@@ -60,12 +60,12 @@ const maxHeartbeatS = 86400
 // value is whole seconds — right for production, useless for tests,
 // which inject a sub-second override here. Zero honors the wire.
 //
-// Credentials is the node identity. Set it and the dialer owns
+// Credentials is the node identity — required. The dialer owns
 // its identity: it hellos with what is stored, and it discards a
 // stored token the guildhall rejects instead of retrying a dead
-// secret — the mending act is `guild attach` (#242). Leave it nil
-// and NodeID/Token are the manual pair — the phase-0 paste, kept
-// exactly as it was.
+// secret — the mending act is `guild attach` (#242). With nothing
+// stored yet (ok=false) the dialer warns and retries: the identity
+// is pending attach, not a misconfiguration.
 //
 // Jobs executes one job.start: it runs on its own goroutine with a
 // context canceled by job.cancel and by session death — a
@@ -79,9 +79,7 @@ const maxHeartbeatS = 86400
 // in-flight jobs finish before the session closes anyway.
 type Config struct {
 	URL         string                // ws://<guildhall>/node
-	NodeID      string                // hello's node_id (manual mode)
-	Token       string                // phase-0 manual token (§2)
-	Credentials Credentials           // node identity; nil = NodeID/Token pair
+	Credentials Credentials           // node identity; required
 	Daemon      protocol.DaemonReport // hello's inventory
 	// advertisement content; required — Run errors without it
 	Capacity func() *protocol.Capacity
@@ -196,7 +194,7 @@ func (c *Config) setDefaults() {
 type Dialer struct {
 	cfg Config
 	log *slog.Logger
-	// resolved in New: Config.Credentials, or Static over NodeID/Token
+	// resolved in New: always the configured Credentials
 	creds Credentials
 
 	seq  atomic.Int64  // message ids for frames this dialer sends
@@ -210,20 +208,16 @@ type Dialer struct {
 }
 
 // New builds a Dialer, completing cfg's zero values with the
-// PROTOCOL.md-derived defaults.
+// PROTOCOL.md-derived defaults. Credentials may be nil here — an
+// identity still pending attach — and Run refuses to dial without
+// one.
 func New(cfg Config) *Dialer {
 	cfg.setDefaults()
-	d := &Dialer{cfg: cfg, log: cfg.Log,
+	return &Dialer{cfg: cfg, log: cfg.Log, creds: cfg.Credentials,
 		poke: make(
 			chan struct{},
 			1,
 		), drainCh: make(chan struct{}), gate: newJobGate()}
-	if cfg.Credentials != nil {
-		d.creds = cfg.Credentials
-	} else {
-		d.creds = Static{NodeID: cfg.NodeID, Token: cfg.Token}
-	}
-	return d
 }
 
 // Notify asks for an out-of-band advertisement. PROTOCOL.md §1.3
@@ -407,14 +401,8 @@ func (d *Dialer) Run(ctx context.Context) error {
 		)
 	}
 	if d.cfg.Credentials == nil {
-		if d.cfg.NodeID == "" {
-			return fmt.Errorf("dial: no node id configured")
-		}
-		if d.cfg.Token == "" {
-			return fmt.Errorf(
-				"dial: no node token configured (phase-0 manual minting, PROTOCOL.md §2)",
-			)
-		}
+		return fmt.Errorf(
+			"dial: no credentials configured (the state dir's node.json)")
 	}
 
 	failures := 0

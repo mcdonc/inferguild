@@ -89,7 +89,6 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/halladdr"
-	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -215,12 +214,9 @@ names another one.
 // daemonOpts is `guild serve`'s parsed flag line.
 type daemonOpts struct {
 	guildhallURL   string
-	nodeID         string
-	tokensPath     string
 	stateDir       string
 	enginePath     string
 	catalogKeyPath string
-	controlPath    string
 	allowedHosts   string
 }
 
@@ -229,27 +225,20 @@ type daemonOpts struct {
 // a parse error (2) and --version (0).
 func daemonFlags(args []string) (*daemonOpts, int) {
 	fs := flag.NewFlagSet("guild serve", flag.ContinueOnError)
-	usage.Set(fs, "guild serve --guildhall <url> --node <id>"+
-		" --tokens <path> --state <dir>")
+	usage.Set(fs, "guild serve --guildhall <url> [--state <dir>]")
 	fs.SetOutput(os.Stderr)
 	opts := &daemonOpts{}
 	fs.StringVar(&opts.guildhallURL, "guildhall", halladdr.Node(),
 		"guildhall /node URL (plain ws:// in dev; TLS is a later subissue)")
-	fs.StringVar(&opts.nodeID, "node", "",
-		"manual mode: this node's id, with --tokens (phase-0 paste, PROTOCOL.md §2)")
-	fs.StringVar(&opts.tokensPath, "tokens", "",
-		"manual mode: path to the phase-0 tokens file (JSON: node_id → token)")
-	fs.StringVar(&opts.stateDir, "state", "",
-		"state mode: node.json holds the identity `guild attach` minted (0600)")
+	fs.StringVar(&opts.stateDir, "state", defaultStateDir(),
+		"state directory: node.json holds the identity `guild attach` "+
+			"minted (0600); created when missing")
 	fs.StringVar(&opts.enginePath, "engine", "dev/engine.json",
 		"path to the engine config (JSON: identity, url or command, models)")
 	fs.StringVar(&opts.catalogKeyPath, "catalog-key", "",
 		"path to the guild catalog key's public half (PKCS#8/PKIX PEM; the "+
 			"founder pins it where members verify — no key, no model loads: §4's "+
 			"verify-before-load)")
-	fs.StringVar(&opts.controlPath, "control", "",
-		"Unix-domain control socket for guild pause/resume; default <state "+
-			"dir>/guild.sock")
 	fs.StringVar(&opts.allowedHosts, "allowed-hosts", "",
 		"path to the tripwire overlay file (#123): engine hosts the founder "+
 			"excepted from the local-address rule — JSON with an "+
@@ -274,7 +263,6 @@ func daemonFlags(args []string) (*daemonOpts, int) {
 // the exit code when a step refuses; the rest of the shape is
 // zero then.
 type daemonBootBits struct {
-	token  string
 	ident  dial.Credentials
 	engCfg engineFile
 	store  *verify.Store
@@ -290,9 +278,7 @@ func daemonBoot(opts *daemonOpts) daemonBootBits {
 	if err := limitCoreDumps(); err != nil {
 		fmt.Fprintf(os.Stderr, "guild: core dumps not disarmed: %v\n", err)
 	}
-	token, ident, err := resolveIdentity(
-		opts.nodeID, opts.tokensPath, opts.stateDir,
-	)
+	_, ident, err := resolveIdentity(opts.stateDir)
 	if err != nil {
 		exit := 1
 		var usage *usageError
@@ -320,7 +306,7 @@ func daemonBoot(opts *daemonOpts) daemonBootBits {
 		return daemonBootBits{code: 1}
 	}
 	return daemonBootBits{
-		token: token, ident: ident,
+		ident:  ident,
 		engCfg: engCfg, store: store,
 	}
 }
@@ -334,8 +320,8 @@ func runDaemon(args []string) int {
 	if boot.code != 0 {
 		return boot.code
 	}
-	engCfg, store, token, ident :=
-		boot.engCfg, boot.store, boot.token, boot.ident
+	engCfg, store, ident :=
+		boot.engCfg, boot.store, boot.ident
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// The proposal lane's handle, declared before the dialer's config
 	// (the catalog gate closes over it) and built after the dialer
@@ -386,8 +372,6 @@ func runDaemon(args []string) int {
 	})
 	cfg := dial.Config{
 		URL:         opts.guildhallURL,
-		NodeID:      opts.nodeID,
-		Token:       token,
 		Credentials: ident,
 		Daemon:      daemonReport(engCfg.Identity),
 		Capacity:    sup.Capacity,
@@ -433,7 +417,7 @@ func runDaemon(args []string) int {
 	// The control socket: guild pause/resume/status reach the
 	// daemon here. No path means no channel — the log says what is
 	// missing.
-	ctlSrv := startControl(opts.controlPath, opts.stateDir, auth, d, log)
+	ctlSrv := startControl(opts.stateDir, auth, d, log)
 	if ctlSrv != nil {
 		defer ctlSrv.Close()
 	}
@@ -461,8 +445,12 @@ func runDaemon(args []string) int {
 	go func() { dialDone <- d.Run(ctx) }()
 	go func() { engDone <- sup.Run(ctx) }()
 
+	nodeLabel := "(unidentified — run `guild attach`)"
+	if id, _, ok := ident.Current(); ok {
+		nodeLabel = id
+	}
 	fmt.Fprintf(os.Stderr, "guild %s dialing %s as %s (engine %s)\n",
-		version, opts.guildhallURL, opts.nodeID, engCfg.Identity)
+		version, opts.guildhallURL, nodeLabel, engCfg.Identity)
 	if err := waitShutdown(sig, d, cancel, dialDone, engDone); err != nil {
 		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
 		return 1
@@ -474,22 +462,16 @@ func runDaemon(args []string) int {
 // startControl opens the control socket for `guild pause`,
 // `guild resume`, and `guild status` — the member's manual reach
 // into the running daemon, over a Unix-domain file in the state dir
-// (no listening port; the dial-out rule's spirit, kept local). A
-// nil return with no error means no path was configured, which the
-// log names: the manual-mode dev shape has no state dir, and a
-// member who wants pause there passes --control.
+// (no listening port; the dial-out rule's spirit, kept local). The
+// socket is always <state dir>/guild.sock: the one address every
+// verb agrees on (#250).
 func startControl(
-	controlPath, stateDir string,
+	stateDir string,
 	auth *pause.Authority,
 	d *dial.Dialer,
 	log *slog.Logger,
 ) *ctl.Server {
-	path, err := socketPath(controlPath, stateDir)
-	if err != nil {
-		log.Info("no control socket; guild pause needs --control or --state",
-			"err", err)
-		return nil
-	}
+	path := socketPath(stateDir)
 	srv, err := ctl.Listen(path, log, controlHandler(auth, d))
 	if err != nil {
 		log.Error("control socket failed; guild pause will not work",
@@ -548,20 +530,11 @@ func controlState(auth *pause.Authority) ctl.Response {
 	return ctl.Response{OK: true, State: protocol.NodeStateActive}
 }
 
-// socketPath resolves the control socket's location: the explicit
-// flag, else the state dir's guild.sock. Manual mode (no state
-// dir) has no default — the dial-out-only dev shape owns no path
-// until an operator picks one.
-func socketPath(controlPath, stateDir string) (string, error) {
-	if controlPath != "" {
-		return controlPath, nil
-	}
-	if stateDir != "" {
-		return filepath.Join(stateDir, "guild.sock"), nil
-	}
-	return "", errors.New(
-		"no --control and no --state (the default socket is <state dir>/guild.sock)",
-	)
+// socketPath resolves the control socket's location: always the
+// state dir's guild.sock — the one address every verb agrees on
+// (#250).
+func socketPath(stateDir string) string {
+	return filepath.Join(stateDir, "guild.sock")
 }
 
 // legacySocket is the control socket's pre-rename name. The rename
@@ -604,26 +577,17 @@ var controlCommands = map[string]func(args []string) int{
 // hang and not a silence — exit 1, the socket's path named.
 func runControl(cmd string, args []string) int {
 	fs := flag.NewFlagSet("guild "+cmd, flag.ContinueOnError)
-	usage.Set(fs, "guild "+cmd+" --control <socket> --state <dir>")
+	usage.Set(fs, "guild "+cmd+" [--state <dir>]")
 	stateDir := fs.String(
 		"state",
-		"",
-		"state directory (its guild.sock is the default control socket)",
-	)
-	controlPath := fs.String(
-		"control",
-		"",
-		"control socket path, overriding --state's default",
+		defaultStateDir(),
+		"state directory (its guild.sock is the control socket)",
 	)
 	fs.SetOutput(os.Stderr)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	path, err := socketPath(*controlPath, *stateDir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
-		return 2
-	}
+	path := socketPath(*stateDir)
 	resp, err := ctl.Call(dialPath(path, *stateDir), cmd)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
@@ -670,32 +634,17 @@ type statusAccount struct {
 // names what it could not; only both failing is a failed command.
 func runStatus(args []string) int {
 	fs := flag.NewFlagSet("guild status", flag.ContinueOnError)
-	usage.Set(fs, "guild status --guildhall <url> --tokens <path>")
+	usage.Set(fs, "guild status [--guildhall <url>] [--state <dir>]")
 	stateDir := fs.String(
 		"state",
-		"",
-		"state directory (its guild.sock is the default control socket; its "+
+		defaultStateDir(),
+		"state directory (its guild.sock is the control socket; its "+
 			"node.json the ledger half's identity)",
-	)
-	controlPath := fs.String(
-		"control",
-		"",
-		"control socket path, overriding --state's default",
 	)
 	guildhall := fs.String(
 		"guildhall",
 		halladdr.Base(),
 		"the guildhall's HTTP base URL (https when it serves TLS)",
-	)
-	nodeID := fs.String(
-		"node",
-		"",
-		"manual mode: this node's id, with --tokens (phase-0 paste, PROTOCOL.md §2)",
-	)
-	tokensPath := fs.String(
-		"tokens",
-		"",
-		"manual mode: path to the phase-0 tokens file",
 	)
 	fs.String("config", "",
 		"path to the member config file (#226): its hall fills --guildhall "+
@@ -713,14 +662,14 @@ func runStatus(args []string) int {
 	}
 
 	servingOK, ledgerOK := false, false
-	resp, err := statusServing(*controlPath, *stateDir)
+	resp, err := statusServing(*stateDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guild: serving: %v\n", err)
 	} else {
 		printServing(resp)
 		servingOK = true
 	}
-	acct, err := statusLedger(*guildhall, *nodeID, *tokensPath, *stateDir)
+	acct, err := statusLedger(*guildhall, *stateDir)
 	var usage *usageError
 	switch {
 	case err == nil:
@@ -734,7 +683,7 @@ func runStatus(args []string) int {
 	case errors.Is(err, errNoIdentity):
 		fmt.Fprintf(
 			os.Stderr,
-			"guild: ledger: no node identity (pass --state, or --node and --tokens) — "+
+			"guild: ledger: no node identity (run `guild attach`, or pass --state) — "+
 				"balance, floor, and earnings unavailable\n",
 		)
 	default:
@@ -747,13 +696,10 @@ func runStatus(args []string) int {
 }
 
 // statusServing asks the daemon for its serving state over the
-// control socket — the same channel `guild pause` speaks, the
-// same resolution of --control and --state's default.
-func statusServing(controlPath, stateDir string) (ctl.Response, error) {
-	path, err := socketPath(controlPath, stateDir)
-	if err != nil {
-		return ctl.Response{}, err
-	}
+// control socket — the same channel `guild pause` speaks, the same
+// state dir's guild.sock.
+func statusServing(stateDir string) (ctl.Response, error) {
+	path := socketPath(stateDir)
 	resp, err := ctl.Call(dialPath(path, stateDir), "status")
 	if err != nil {
 		return ctl.Response{}, err
@@ -765,13 +711,13 @@ func statusServing(controlPath, stateDir string) (ctl.Response, error) {
 }
 
 // statusLedger fetches the member's numbers from the guildhall.
-// An identity configured but unusable (a bad tokens file, an
-// identity-less state dir) is an error; no identity configured at all
-// is errNoIdentity — the half is skipped, not failed.
+// An identity present but unusable (a corrupt node.json) is an
+// error; no identity at all is errNoIdentity — the half is
+// skipped, not failed.
 func statusLedger(
-	guildhall, nodeID, tokensPath, stateDir string,
+	guildhall, stateDir string,
 ) (statusAccount, error) {
-	id, tok, ok, err := statusIdentity(nodeID, tokensPath, stateDir)
+	id, tok, ok, err := statusIdentity(stateDir)
 	if err != nil {
 		return statusAccount{}, err
 	}
@@ -817,51 +763,22 @@ func statusLedger(
 var errNoIdentity = errors.New("no node identity configured")
 
 // statusIdentity resolves the node credential the ledger half
-// authenticates with — the same two modes the daemon accepts
-// (resolveIdentity), flattened to the id-and-token pair the HTTP
-// route wants: the manual pair (--node/--tokens) or the state dir's
-// granted identity (node.json, PROTOCOL.md §2).
+// authenticates with — the state dir's node.json (#250's one
+// credential home), flattened to the id-and-token pair the HTTP
+// route wants. An empty dir is ok=false: errNoIdentity upstream
+// skips the half, it does not fail it.
 func statusIdentity(
-	nodeID, tokensPath, stateDir string,
+	stateDir string,
 ) (id, token string, ok bool, err error) {
-	manual := nodeID != "" || tokensPath != ""
-	switch {
-	case manual && stateDir != "":
-		return "", "", false, &usageError{
-			errors.New(
-				"--node/--tokens (manual) and --state are separate " +
-					"modes; pick one",
-			),
-		}
-	case manual:
-		if nodeID == "" || tokensPath == "" {
-			return "", "", false, &usageError{
-				errors.New(
-					"--node and --tokens go together (phase-0 manual minting, PROTOCOL.md §2)",
-				),
-			}
-		}
-		tok, err := loadToken(tokensPath, nodeID)
-		if err != nil {
-			return "", "", false, err
-		}
-		return nodeID, tok, true, nil
-	case stateDir != "":
-		f, err := creds.Open(filepath.Join(stateDir, "node.json"))
-		if err != nil {
-			return "", "", false, err
-		}
-		id, tok, ok := f.Current()
-		if !ok {
-			return "", "", false, fmt.Errorf(
-				"no linked identity in %s (the node has not completed the §2 flow)",
-				stateDir,
-			)
-		}
-		return id, tok, true, nil
-	default:
+	f, err := creds.Open(filepath.Join(stateDir, "node.json"))
+	if err != nil {
+		return "", "", false, err
+	}
+	id, token, ok = f.Current()
+	if !ok {
 		return "", "", false, nil
 	}
+	return id, token, true, nil
 }
 
 // printServing draws the serving half of the report. Connected
@@ -919,31 +836,3 @@ func daemonReport(engineIdentity string) protocol.DaemonReport {
 type usageError struct{ err error }
 
 func (e *usageError) Error() string { return e.err.Error() }
-
-// loadToken reads this node's token from the phase-0 tokens file
-// through identity's loader, so one fixture serves both sides of
-// the dial: flat node_id → token values and the entry-object
-// shape with member bindings — the guildhall's reads accept both,
-// and a node must not choke on a file its guildhall rewrote
-// rich. An empty node id or token value is rejected: an empty
-// secret would authenticate nothing, and a node that
-// auth-fails forever on a bad file should fail at startup
-// instead. The value is a bearer secret: never logged.
-func loadToken(path, nodeID string) (string, error) {
-	if nodeID == "" {
-		return "", fmt.Errorf("empty node id")
-	}
-	store, err := identity.OpenFile(path)
-	if err != nil {
-		return "", fmt.Errorf("read tokens file: %w", err)
-	}
-	token, _, ok := store.Lookup(nodeID)
-	if !ok || token == "" {
-		return "", fmt.Errorf(
-			"tokens file %s: no token for node %q",
-			path,
-			nodeID,
-		)
-	}
-	return token, nil
-}

@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mcdonc/inferguild/guild/internal/creds"
 	"github.com/mcdonc/inferguild/guild/internal/ctl"
 	"github.com/mcdonc/inferguild/guild/internal/dial"
 	"github.com/mcdonc/inferguild/guild/internal/engine"
@@ -55,6 +56,7 @@ type statusStack struct {
 	hub       *hub.Hub
 	led       *ledger.Store
 	d         *dial.Dialer
+	state     string // the node's state dir (socket + node.json)
 	sock      string // the control socket's path
 	srv       *httptest.Server
 	tokKey    string // the spender's API key (plaintext, printed once)
@@ -68,6 +70,13 @@ type statusStack struct {
 func startStatusStack(t *testing.T) *statusStack {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
+
+	stateDir := t.TempDir()
+	if err := creds.SaveNew(
+		filepath.Join(stateDir, "node.json"), stNodeID, stToken,
+	); err != nil {
+		t.Fatalf("seed node identity: %v", err)
+	}
 
 	cl := newCatalogLoop(t, stModel)
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
@@ -169,20 +178,23 @@ func startStatusStack(t *testing.T) *statusStack {
 		Log:            log,
 	})
 	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: log})
+	fileCreds, ferr := creds.Open(filepath.Join(stateDir, "node.json"))
+	if ferr != nil {
+		t.Fatalf("open node identity: %v", ferr)
+	}
 	d := dial.New(dial.Config{
-		URL:        srv.URL + "/node",
-		NodeID:     stNodeID,
-		Token:      stToken,
-		Daemon:     daemonReport(e2eIdentity),
-		Capacity:   sup.Capacity,
-		Jobs:       runner.Run,
-		Catalog:    cl.Store.SetCatalog,
-		Paused:     auth.Paused,
-		MinBackoff: 5 * time.Millisecond,
-		MaxBackoff: 20 * time.Millisecond,
-		Jitter:     func(d time.Duration) time.Duration { return d },
-		Heartbeat:  25 * time.Millisecond,
-		Log:        log,
+		URL:         srv.URL + "/node",
+		Credentials: fileCreds,
+		Daemon:      daemonReport(e2eIdentity),
+		Capacity:    sup.Capacity,
+		Jobs:        runner.Run,
+		Catalog:     cl.Store.SetCatalog,
+		Paused:      auth.Paused,
+		MinBackoff:  5 * time.Millisecond,
+		MaxBackoff:  20 * time.Millisecond,
+		Jitter:      func(d time.Duration) time.Duration { return d },
+		Heartbeat:   25 * time.Millisecond,
+		Log:         log,
 	})
 	go func() {
 		for range sup.Changes() {
@@ -190,8 +202,7 @@ func startStatusStack(t *testing.T) *statusStack {
 		}
 	}()
 
-	sockDir := t.TempDir()
-	sockSrv := startControl("", sockDir, auth, d, log)
+	sockSrv := startControl(stateDir, auth, d, log)
 	if sockSrv == nil {
 		t.Fatal("control socket did not start")
 	}
@@ -220,7 +231,9 @@ func startStatusStack(t *testing.T) *statusStack {
 	t.Cleanup(engSrv.Close)
 	t.Cleanup(h.Close)
 
-	s := &statusStack{hub: h, led: led, d: d, sock: sockSrv.Path(), srv: srv,
+	s := &statusStack{
+		hub: h, led: led, d: d, state: stateDir,
+		sock: sockSrv.Path(), srv: srv,
 		tokKey: spenderTok, earnerKey: earnerKey, stop: stop}
 
 	// The node is active: the registry holds a real advertisement.
@@ -352,23 +365,9 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 		)
 	}
 
-	// The tokens file the CLI reads in manual mode: the entry-object
-	// shape the guildhall itself writes.
-	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
-	body := fmt.Sprintf(
-		`{%q: {"token": %q, "member": %q}}`,
-		stNodeID,
-		stToken,
-		stEarner,
-	)
-	if err := os.WriteFile(tokensPath, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	t.Run("report matches the journal replay", func(t *testing.T) {
 		code, report := runStatusCapture([]string{
-			"--guildhall", s.srv.URL, "--control", s.sock,
-			"--node", stNodeID, "--tokens", tokensPath,
+			"--guildhall", s.srv.URL, "--state", s.state,
 		})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
@@ -418,8 +417,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 			},
 		)
 		code, report := runStatusCapture([]string{
-			"--guildhall", s.srv.URL, "--control", s.sock,
-			"--node", stNodeID, "--tokens", tokensPath,
+			"--guildhall", s.srv.URL, "--state", s.state,
 		})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
@@ -459,8 +457,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 			t.Fatalf("set floor: %v", err)
 		}
 		code, report := runStatusCapture([]string{
-			"--guildhall", s.srv.URL,
-			"--node", stNodeID, "--tokens", tokensPath,
+			"--guildhall", s.srv.URL, "--state", s.state,
 		})
 		if code != 0 {
 			t.Fatalf(
@@ -504,21 +501,19 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 
 func TestRunStatusExitCodes(t *testing.T) {
 	s := startStatusStack(t)
-	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
-	body := fmt.Sprintf(
-		`{%q: {"token": %q, "member": %q}}`,
-		stNodeID,
-		stToken,
-		stEarner,
-	)
-	if err := os.WriteFile(tokensPath, []byte(body), 0o600); err != nil {
+	loneState := filepath.Join(t.TempDir(), "lone-state")
+	if err := os.MkdirAll(loneState, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := creds.SaveNew(
+		filepath.Join(loneState, "node.json"), stNodeID, stToken,
+	); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Run("serving half alone answers", func(t *testing.T) {
-		// No identity flags: the ledger half is skipped with a note;
-		// the serving half decides, and it is up.
-		code, report := runStatusCapture([]string{"--control", s.sock})
+		// The daemon's own state dir: both halves answer.
+		code, report := runStatusCapture([]string{"--state", s.state})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
 		}
@@ -528,11 +523,11 @@ func TestRunStatusExitCodes(t *testing.T) {
 	})
 
 	t.Run("ledger half alone answers", func(t *testing.T) {
-		// No --control and no --state: no control socket to ask; the
-		// ledger half still reports.
+		// A state dir with an identity but no daemon: no control
+		// socket to ask; the ledger half still reports.
 		code, report := runStatusCapture([]string{
 			"--guildhall", s.srv.URL,
-			"--node", stNodeID, "--tokens", tokensPath,
+			"--state", loneState,
 		})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
@@ -544,9 +539,8 @@ func TestRunStatusExitCodes(t *testing.T) {
 
 	t.Run("both halves down is a failed command", func(t *testing.T) {
 		code, _ := runStatusCapture([]string{
-			"--control", filepath.Join(t.TempDir(), "absent.sock"),
+			"--state", loneState,
 			"--guildhall", "http://127.0.0.1:1",
-			"--node", stNodeID, "--tokens", tokensPath,
 		})
 		if code != 1 {
 			t.Fatalf("exit %d, want 1", code)
