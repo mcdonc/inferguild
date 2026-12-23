@@ -328,21 +328,41 @@ func (r *Relay) preflight(
 // selfDealtOnly reports whether every node that could serve the
 // model posts its spend self-dealt, so the floor gate has nothing
 // to guard (#253). pickNode only picks nodes that serve the model,
-// so when every such node posts both legs to the requester, no
-// dispatch of this model can move the requester's balance: the
-// debit and the credit land on one account. A node counts as
-// self-dealt when its binding names the requester, or when it
+// so when every such node posts both legs to the requester, the
+// dispatch that follows lands the debit and the credit on one
+// account and the requester's balance does not move. A node counts
+// as self-dealt when its binding names the requester, or when it
 // carries no binding at all — postSpend posts an unbound node's
 // entry to the requester anyway. A node bound to a member other
 // than the requester disproves it: a job routed there is real
 // debt, and the gate must price it.
 //
-// The escape needs the identity store to be configured. With no
-// store there are no bindings to read, and the gate keeps its pure
-// shape — the flag-seam world, where the floor is the whole rule.
-// No node serving the model at all also answers false: the gate
-// keeps its shape for the unroutable case, and pickNode's honest
-// model_not_found follows.
+// This is a check, not a lock — the same honesty the gate itself
+// carries. The binding landscape is read here, at pre-flight; the
+// node is picked afterward, and the credit leg is resolved again at
+// post time. A stranger's node that connects and advertises the
+// model in the gap between this read and the pick, or an operator
+// who re-binds the serving node before the post, can still take the
+// job, and that one debit lands unpriced. The window is short and
+// the damage one job's cost; a dispatch-time re-check of the picked
+// node's binding would close the routing gap if it ever matters.
+//
+// The escape stands aside only when no stranger node serves the
+// model at all. A stranger that advertises the model but cannot take
+// the job — its slots are full, its rung is below the policy floor —
+// still disproves it, because this read knows bindings, not
+// routability. A guild with any stranger advertising the model
+// therefore still gates, conservatively; narrowing that to the
+// router's own gates is future work.
+//
+// The escape also needs the identity store to be configured. With no
+// store, postSpend would self-deal every job, but there are no
+// bindings to read, and the relay chooses not to trust the no-store
+// shape: the gate keeps its pure form, the flag-seam world, where
+// the floor is the whole rule. Production always configures one
+// (guildhall exits without it). No node serving the model at all
+// also answers false — the gate keeps its shape for the unroutable
+// case, and pickNode's honest model_not_found follows.
 func (r *Relay) selfDealtOnly(member, model string) bool {
 	if r.cfg.Identity == nil {
 		return false

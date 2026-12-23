@@ -877,7 +877,58 @@ func TestFloorGateStillAppliesWhenAStrangerServes(t *testing.T) {
 			resp.StatusCode,
 		)
 	}
+	_, typ, code := errorEnvelope(t, resp)
+	if code != "below_floor" || typ != "insufficient_quota" {
+		t.Fatalf(
+			"envelope = %q/%q, want code below_floor, type insufficient_quota",
+			code, typ,
+		)
+	}
 	if m := n.recvMaybe(200 * time.Millisecond); m != nil {
+		t.Fatalf("node saw %T after a 402 — no dispatch below the floor", m)
+	}
+}
+
+// TestFloorGateAppliesInMixedGuild pins the escape's conservative
+// scope (#253): a stranger node serving the model disproves the
+// escape even when the requester's own node serves it too. The gate
+// reads bindings, not routability, so a stranger whose slots are
+// full — or whose rung this requester's floor excludes — still keeps
+// the gate on. This is the residual the solo-guild fix leaves: a
+// guild with any stranger advertising the model still gates.
+func TestFloorGateAppliesInMixedGuild(t *testing.T) {
+	led := openTestLedger(t)
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "dev"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	if err := idm.Bind("n_b", "op"); err != nil {
+		t.Fatalf("bind n_b: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+		cfg.Billing = &relay.Billing{
+			RateDefault:  1,
+			FloorDefault: -100,
+			MaxTokens:    200000,
+		}
+	})
+	self := dialFakeNode(t, srv, "n_a")
+	self.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+	stranger := dialFakeNode(t, srv, "n_b")
+	stranger.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_b")
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusPaymentRequired {
+		t.Fatalf(
+			"status %d, want 402 — a stranger serves the model, so the gate prices",
+			resp.StatusCode,
+		)
+	}
+	if m := self.recvMaybe(200 * time.Millisecond); m != nil {
 		t.Fatalf("node saw %T after a 402 — no dispatch below the floor", m)
 	}
 }
