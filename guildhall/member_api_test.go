@@ -147,6 +147,76 @@ func TestRedeemMintsOnce(t *testing.T) {
 	}
 }
 
+// TestRedeemGrantsExactlyOnceUnderRace drives the JSON door's
+// once-gate the way the signup form's race test drives the
+// browser's: eight concurrent redeems of one code, exactly one
+// mint, and the losers leave nothing behind — the ledger holds
+// one member-token row, and the transaction (not a hand-undo)
+// is what emptied them (#232).
+func TestRedeemGrantsExactlyOnceUnderRace(t *testing.T) {
+	srv, led, _, _, _ := memberHall(t)
+	inv := mintedInvitation(t, led, "cy", "inv_RACECODE99")
+
+	const racers = 8
+	type outcome struct {
+		status int
+		body   string
+	}
+	results := make(chan outcome, racers)
+	for i := 0; i < racers; i++ {
+		go func() {
+			// No t.Fatal here: a Goexit in a racer would hang the
+			// receive loop. Errors travel through the channel as a
+			// zero status and fail below, in the test goroutine.
+			req, err := http.NewRequest(http.MethodPost,
+				srv.URL+"/invite/"+inv.Code+"/redeem",
+				strings.NewReader(`{"name":"cy"}`))
+			if err != nil {
+				results <- outcome{}
+				return
+			}
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				results <- outcome{}
+				return
+			}
+			defer resp.Body.Close()
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				results <- outcome{}
+				return
+			}
+			results <- outcome{resp.StatusCode, string(b)}
+		}()
+	}
+	wins := 0
+	for i := 0; i < racers; i++ {
+		r := <-results
+		if r.status == 0 {
+			t.Errorf("a racer's request failed at the transport")
+			continue
+		}
+		if r.status == http.StatusCreated {
+			wins++
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("%d of %d racers minted; a code grants exactly once",
+			wins, racers)
+	}
+	var rows int
+	if err := led.DB().QueryRow(
+		`SELECT count(*) FROM member_tokens`,
+	).Scan(&rows); err != nil {
+		t.Fatalf("count member_tokens: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("the ledger holds %d member tokens; a lost race must "+
+			"leave nothing behind", rows)
+	}
+}
+
 // TestRedeemRefuses pins the honest refusals: a name that is not
 // the attested invitee is a 403, an expired code is a 410, and a
 // spent or unknown code is a 404 — the machine client reads plain

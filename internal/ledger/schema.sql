@@ -303,3 +303,8 @@ CREATE TABLE IF NOT EXISTS node_tokens (
     member     TEXT NOT NULL DEFAULT '',
     issued     TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS credstore_seeds (
+    store  TEXT PRIMARY KEY,
+    seeded TEXT NOT NULL
+);

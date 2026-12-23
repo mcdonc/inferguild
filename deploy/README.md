@@ -384,9 +384,9 @@ links, address, API keys, the tab (#157; #158 retracted the
 pages, and the CLI is the only member act). An API key can do
 one thing: spend the member's groats on completions.
 
-The NixOS module exposes the store as
-`services.guildhall.apiKeysFile`, seeded empty in the state dir
-like `memberTokensFile`.
+The keys live in the ledger (#232), so the module names no store:
+`services.guildhall.apiKeysFile` is only an optional seed for a
+pre-#232 JSON store, read once and never again.
 
 ## Ledger backups (issue #56)
 

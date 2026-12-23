@@ -242,6 +242,14 @@ var schemaV9SQL string
 //go:embed schema_v10.sql
 var schemaV10SQL string
 
+// schemaV11SQL is migration v11 (#232): the seed-once marker —
+// the credstore_seeds table the importers write in the same
+// transaction as the rows they seed, so a credential a revoke
+// removed cannot come back with the next boot.
+//
+//go:embed schema_v11.sql
+var schemaV11SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -283,7 +291,7 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
-	schemaV10SQL,
+	schemaV10SQL, schemaV11SQL,
 }
 
 func migrate(db *sql.DB) error {

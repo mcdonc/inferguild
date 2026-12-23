@@ -204,53 +204,59 @@ func TestIdentifyOfWiring(t *testing.T) {
 	}
 }
 
-// TestAuthedBootNeedsKeysFile pins the boot rule: --auth with no
-// member-tokens file is a boot failure, not an open door.
-func TestAuthedBootNeedsKeysFile(t *testing.T) {
-	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
-	if err := os.WriteFile(
-		tokensPath,
-		[]byte(`{"n_1": "tok_1"}`),
-		0o600,
-	); err != nil {
-		t.Fatalf("write tokens: %v", err)
+// TestAuthedBootWithoutSeedsBoots pins the post-#232 boot rule:
+// auth on, no seed files — the ledger alone carries every
+// credential, so the hall boots and serves. The pre-#232 shape
+// refused the boot without two JSON files; the stores live in the
+// ledger now.
+func TestAuthedBootWithoutSeedsBoots(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "ledger.db")
+	led, err := ledger.Open(ledgerPath)
+	if err != nil {
+		t.Fatalf("open ledger: %v", err)
 	}
-	cfg := serverCfg{addr: "127.0.0.1:0", tokensPath: tokensPath, auth: true}
-	if code := runServer(cfg); code != 1 {
-		t.Fatalf(
-			"exit = %d, want 1 — an authed guildhall without its member-tokens "+
-				"file must not boot",
-			code,
-		)
+	defer led.Close()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	cfg := serverCfg{addr: addr, ledgerPath: ledgerPath, auth: true}
+	done := make(chan int, 1)
+	go func() { done <- runServer(cfg) }()
+	var up bool
+	for i := 0; i < 100; i++ {
+		if _, err := http.Get("http://" + addr + "/v1/models"); err == nil {
+			up = true
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !up {
+		t.Fatal("the authed, unseeded hall never came up — the ledger is " +
+			"the credential store, and no seed file is required")
+	}
+	// An unkeyed request is refused: auth on means the ledger's
+	// (empty) key table answers, not an open door.
+	resp, err := http.Get("http://" + addr + "/v1/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unkeyed /v1/models = %d, want 401", resp.StatusCode)
 	}
 }
 
-// TestAuthedBootNeedsTokensFile pins the boot rule #133 added: --auth
-// with no api-keys file is a boot failure too — /v1 is the
-// guild's service, and a typo'd --api-keys path must not boot into
-// a guildhall that serves it to nobody. The member-tokens file alone (the
-// member API's root credential) is not enough.
-func TestAuthedBootNeedsTokensFile(t *testing.T) {
-	dir := t.TempDir()
-	tokensPath := filepath.Join(dir, "tokens.json")
-	if err := os.WriteFile(
-		tokensPath,
-		[]byte(`{"n_1": "tok_1"}`),
-		0o600,
-	); err != nil {
-		t.Fatalf("write tokens: %v", err)
-	}
-	memberTokensPath := filepath.Join(dir, "member-tokens.json")
-	if _, err := membertoken.CreateFile(memberTokensPath); err != nil {
-		t.Fatalf("create memberTokens: %v", err)
-	}
-	cfg := serverCfg{
-		addr: "127.0.0.1:0", tokensPath: tokensPath,
-		auth: true, memberTokensPath: memberTokensPath,
-	}
+// TestAuthedBootNeedsLedger pins the one hard boot rule left: auth
+// on with no ledger is a boot failure — with no store there is
+// nobody to authenticate.
+func TestAuthedBootNeedsLedger(t *testing.T) {
+	cfg := serverCfg{addr: "127.0.0.1:0", auth: true}
 	if code := runServer(cfg); code != 1 {
 		t.Fatalf(
-			"exit = %d, want 1 — an authed guildhall without its tokens file must "+
+			"exit = %d, want 1 — an authed guildhall without its ledger must "+
 				"not boot",
 			code,
 		)

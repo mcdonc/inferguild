@@ -32,12 +32,13 @@
 #
 # The tokensFile, memberTokensFile, and apiKeysFile options name
 # pre-#232 JSON stores, kept as optional boot-time seeds: the
-# server reads the file once at boot and inserts every hash into
-# the ledger (do-nothing on a hash it already holds, so a stale
-# file never rolls back a live re-mint). Set them only to carry an
-# old store across; a fresh hall needs none of them. The catalog
-# key and the challenge probe file stay operator-provisioned secret
-# files the server only reads.
+# server reads the file once — on a fresh ledger alone — inserts
+# every hash into the ledger, and marks the seed spent in the same
+# transaction, so a revoked credential can never resurrect on the
+# next boot with the file still configured. Set them only to carry
+# an old store across; a fresh hall needs none of them. The
+# catalog key and the challenge probe file stay
+# operator-provisioned secret files the server only reads.
 #
 # The daemon module (#76) joins this one under the same flake; the
 # two are independent — enabling one never requires the other.
@@ -252,12 +253,14 @@ in
       default = null;
       description = ''
         A pre-#232 node-token JSON store, kept as an optional
-        boot-time seed (#232): the server reads the file once at
-        boot and inserts every binding into the ledger's node-token
-        table, do-nothing on a node id it already holds. Node
-        tokens minted at runtime (link.granted) land in the ledger
-        alone. Set it only to carry an old store across; a fresh
-        hall needs no seed.
+        boot-time seed (#232): on a fresh ledger the server reads
+        the file once, inserts every binding into the ledger's
+        node-token table, and marks the seed spent in the same
+        transaction — later boots ignore the file, so a revoke
+        never resurrects (delete the credstore_seeds row to
+        re-seed). Node tokens minted at runtime (link.granted) land
+        in the ledger alone. Set it only to carry an old store
+        across; a fresh hall needs no seed.
       '';
     };
 
@@ -266,15 +269,17 @@ in
       default = null;
       description = ''
         A pre-#232 member-token JSON store, kept as an optional
-        boot-time seed (#232): the server reads the file once at
-        boot and inserts every hash into the ledger's member-token
-        table, do-nothing on a hash it already holds. The member
-        token is the account root: it drives the member API (links,
-        address, tokens, the tab — #157, #158) and never
-        authenticates `/v1` (#133). Mint tokens with
-        `guildhall token issue --member <name> --ledger <path>`.
-        Set it only to carry an old store across; a fresh hall
-        needs no seed.
+        boot-time seed (#232): on a fresh ledger the server reads
+        the file once, inserts every hash into the ledger's
+        member-token table, and marks the seed spent in the same
+        transaction — later boots ignore the file, so a revoke
+        never resurrects (delete the credstore_seeds row to
+        re-seed). The member token is the account root: it drives
+        the member API (links, address, tokens, the tab — #157,
+        #158) and never authenticates `/v1` (#133). Mint tokens
+        with `guildhall token issue --member <name> --ledger
+        <path>`. Set it only to carry an old store across; a fresh
+        hall needs no seed.
       '';
     };
 
@@ -283,9 +288,11 @@ in
       default = null;
       description = ''
         A pre-#232 api-key JSON store, kept as an optional boot-time
-        seed (#232): the server reads the file once at boot and
-        inserts every hash into the ledger's api-key table,
-        do-nothing on a hash it already holds. One labeled key per
+        seed (#232): on a fresh ledger the server reads the file
+        once, inserts every hash into the ledger's api-key table,
+        and marks the seed spent in the same transaction — later
+        boots ignore the file, so a revoke never resurrects (delete
+        the credstore_seeds row to re-seed). One labeled key per
         app; the OpenAI surface authenticates it and refuses the
         member token (#133). Members mint with `guild issue` and
         the founder revokes by name with

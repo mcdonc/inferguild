@@ -148,16 +148,11 @@ func runMemberList(args []string) int {
 	return 0
 }
 
-// runMemberDisable sweeps one member out of the three credential
-// stores (#186): the member-token file (the account root — the mint
-// and every member act dies), the api-keys file (the apps'
-// credentials die), and the node-tokens file (the linked machine's
-// credential dies). The founder holds no plaintext to revoke by —
-// the mints print once, to the member — so the sweep selects on the
-// member name each store records beside its hashes. The stores
-// re-read their files on every lookup, so the cut lands at the next
-// request with no restart. The ledger is untouched: the balance,
-// the floor, and the history stand.
+// The founder holds no plaintext to revoke by — the mints print
+// once, to the member — so the sweep selects on the member name
+// the ledger records beside each hash. The cut lands at the next
+// request with no restart. The rest of the ledger stands: the
+// balance, the floor, and the history.
 //
 // The node half has a shape the message must tell: a daemon whose
 // node token vanished auth-fails its next hello, clears its
@@ -221,8 +216,11 @@ func runMemberDisable(args []string) int {
 		"guildhall: disabled %s — %d member token(s), %d API key(s), "+
 			"%d linked node(s)\n",
 		name, mt, ak, nt)
-	if flat, err := credstore.CountMemberlessNodes(store); err == nil &&
-		flat > 0 {
+	if flat, err := credstore.CountMemberlessNodes(store); err != nil {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: member disable: could not count the memberless nodes "+
+				"(%v) — check them by hand if the phase-0 shape ever held\n", err)
+	} else if flat > 0 {
 		fmt.Fprintf(os.Stderr,
 			"guildhall: note — %d node credential(s) in the ledger carry no "+
 				"member binding (the phase-0 shape); a disable cannot name "+

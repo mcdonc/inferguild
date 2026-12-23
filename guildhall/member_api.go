@@ -336,13 +336,14 @@ func (s *memberSurface) liveRedeemable(
 	return inv, true
 }
 
-// grantRedeemed runs the mint: member row, token, then the
-// once-gate — the grant records the token's fingerprint (#120), so
-// the ledger's chain answers for the account down to the token it
-// minted. The token's plaintext exists in this reply and nowhere
-// else — the store holds its hash, the log nothing at all. A lost
-// grant (a concurrent redemption won) revokes the token it minted: a
-// code grants exactly once, and the loser leaves with nothing.
+// grantRedeemed runs the mint: member row, token hash, and grant
+// in one transaction (#232) — the grant records the token's
+// fingerprint (#120), so the ledger's chain answers for the
+// account down to the token it minted. The token's plaintext
+// exists in this reply and nowhere else — the table holds its
+// hash, the log nothing at all. A lost grant (a concurrent
+// redemption won) rolls the whole transaction back: a code grants
+// exactly once, and the loser leaves with nothing.
 func (s *memberSurface) grantRedeemed(
 	w http.ResponseWriter,
 	inv *ledger.Invitation,

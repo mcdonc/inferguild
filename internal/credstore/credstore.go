@@ -72,7 +72,10 @@ func (s *MemberTokens) Lookup(presented string) (string, bool) {
 	}
 	member, err := queries.New(s.led.DB()).MemberTokenByHash(
 		context.Background(), membertoken.Fingerprint(presented))
-	if err != nil {
+	if err != nil || member == "" {
+		// A memberless row is not a member: the file store's
+		// fail-closed rule, kept here for a row a hand edit or a
+		// bad seed could write.
 		return "", false
 	}
 	return member, true
@@ -142,7 +145,9 @@ func (s *APIKeys) Lookup(presented string) (member, label string, ok bool) {
 	}
 	row, err := queries.New(s.led.DB()).ApiKeyByHash(
 		context.Background(), apikey.Fingerprint(presented))
-	if err != nil {
+	if err != nil || row.Member == "" {
+		// A memberless row authenticates nobody — the file
+		// store's rule (Lookup fails closed, apikey.go's own).
 		return "", "", false
 	}
 	return row.Member, row.Label, true
@@ -168,6 +173,9 @@ func (s *APIKeys) Revoke(presented string) error {
 func (s *APIKeys) RevokeLabeled(member, label string) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf("credstore: revoke needs a member, not empty")
+	}
+	if label == "" {
+		return 0, fmt.Errorf("credstore: revoke needs a label, not empty")
 	}
 	n, err := queries.New(s.led.DB()).DeleteApiKeyByLabel(
 		context.Background(),
@@ -270,6 +278,9 @@ func (s *NodeTokens) Revoke(nodeID string) error {
 
 // RevokeMember removes every node bound to a member.
 func (s *NodeTokens) RevokeMember(member string) (int, error) {
+	if member == "" {
+		return 0, fmt.Errorf("identity: revoke needs a member, not an empty string")
+	}
 	n, err := queries.New(s.led.DB()).DeleteNodeTokensByMember(
 		context.Background(), member)
 	if err != nil {
@@ -326,37 +337,72 @@ type nodeTokenRow struct {
 }
 
 // ImportMemberTokensFile seeds the ledger from a member-tokens
-// file (#232). Every row inserts with ON CONFLICT DO NOTHING: a
-// hash the store already holds is the store's, and a stale file
-// never rolls back a live re-mint.
+// file (#232). The seed lands once: the importer writes its
+// credstore_seeds marker in the same transaction as the rows, so
+// a revoked credential cannot come back with the next boot just
+// because the operator left the seed configured (a failed import
+// rolls the marker back and the next boot retries). A row with no
+// member is refused at the door: it would authenticate nobody and
+// a Lookup must not answer for it.
 func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
+	return importOnce(led, "member_tokens", path,
+		func(q *queries.Queries) (int, error) {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return 0, fmt.Errorf("credstore: read %s: %w", path, err)
+			}
+			var rows map[string]memberTokenRow
+			if err := json.Unmarshal(b, &rows); err != nil {
+				return 0, fmt.Errorf("credstore: parse %s: %w", path, err)
+			}
+			n := 0
+			for h, row := range rows {
+				if row.Member == "" {
+					return 0, fmt.Errorf("row %s carries no member", h)
+				}
+				issued := row.Issued
+				if issued == "" {
+					issued = now()
+				}
+				if err := q.InsertMemberToken(context.Background(),
+					queries.InsertMemberTokenParams{
+						TokenHash: h, Member: row.Member, Issued: issued,
+					}); err != nil {
+					return 0, err
+				}
+				n++
+			}
+			return n, nil
+		})
+}
+
+// importOnce is the seed-once gate every importer rides: the
+// marker held means the store was seeded and the file never reads
+// again; the marker, the rows, and nothing else ride one
+// transaction, so a crash or a refused row seeds nothing and the
+// next boot retries the seed.
+func importOnce(
+	led *ledger.Store, store, path string,
+	seed func(q *queries.Queries) (int, error),
+) (int, error) {
 	if path == "" {
 		return 0, nil
 	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return 0, fmt.Errorf("credstore: read %s: %w", path, err)
-	}
-	var rows map[string]memberTokenRow
-	if err := json.Unmarshal(b, &rows); err != nil {
-		return 0, fmt.Errorf("credstore: parse %s: %w", path, err)
+	q := queries.New(led.DB())
+	if held, err := q.SeedMarkerHeld(context.Background(), store); err != nil {
+		return 0, fmt.Errorf("credstore: import %s: %w", path, err)
+	} else if held > 0 {
+		return 0, nil
 	}
 	n := 0
-	err = led.WithTx(func(q *queries.Queries) error {
-		for h, row := range rows {
-			issued := row.Issued
-			if issued == "" {
-				issued = now()
-			}
-			if err := q.InsertMemberToken(context.Background(),
-				queries.InsertMemberTokenParams{
-					TokenHash: h, Member: row.Member, Issued: issued,
-				}); err != nil {
-				return err
-			}
-			n++
+	err := led.WithTx(func(tx *queries.Queries) error {
+		rows, err := seed(tx)
+		if err != nil {
+			return err
 		}
-		return nil
+		n = rows
+		return tx.MarkSeeded(context.Background(),
+			queries.MarkSeededParams{Store: store, Seeded: now()})
 	})
 	if err != nil {
 		return 0, fmt.Errorf("credstore: import %s: %w", path, err)
@@ -365,89 +411,78 @@ func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
 }
 
 // ImportAPIKeysFile seeds the ledger from an api-keys file, with
-// the same do-nothing-on-conflict discipline.
+// the seed-once and no-memberless-row rules of the member-token
+// importer.
 func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
-	if path == "" {
-		return 0, nil
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return 0, fmt.Errorf("credstore: read %s: %w", path, err)
-	}
-	var rows map[string]apiKeyRow
-	if err := json.Unmarshal(b, &rows); err != nil {
-		return 0, fmt.Errorf("credstore: parse %s: %w", path, err)
-	}
-	n := 0
-	err = led.WithTx(func(q *queries.Queries) error {
-		for h, row := range rows {
-			issued := row.Issued
-			if issued == "" {
-				issued = now()
+	return importOnce(led, "api_keys", path,
+		func(q *queries.Queries) (int, error) {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return 0, fmt.Errorf("credstore: read %s: %w", path, err)
 			}
-			if err := q.InsertApiKey(context.Background(),
-				queries.InsertApiKeyParams{
-					TokenHash: h, Member: row.Member,
-					Label: row.Label, Issued: issued,
-				}); err != nil {
-				return err
+			var rows map[string]apiKeyRow
+			if err := json.Unmarshal(b, &rows); err != nil {
+				return 0, fmt.Errorf("credstore: parse %s: %w", path, err)
 			}
-			n++
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, fmt.Errorf("credstore: import %s: %w", path, err)
-	}
-	return n, nil
+			n := 0
+			for h, row := range rows {
+				if row.Member == "" {
+					return 0, fmt.Errorf("row %s carries no member", h)
+				}
+				issued := row.Issued
+				if issued == "" {
+					issued = now()
+				}
+				if err := q.InsertApiKey(context.Background(),
+					queries.InsertApiKeyParams{
+						TokenHash: h, Member: row.Member,
+						Label: row.Label, Issued: issued,
+					}); err != nil {
+					return 0, err
+				}
+				n++
+			}
+			return n, nil
+		})
 }
 
-// ImportNodeTokensFile seeds the ledger from a tokens file. The
-// file's two shapes both ride: node_id → token, and the rich
-// {token, member} entry.
+// ImportNodeTokensFile seeds the ledger from a tokens file, with
+// the seed-once rule of the other importers. The file's two
+// shapes both ride: node_id → token, and the rich {token, member}
+// entry — the flat shape carries no member on purpose (the
+// phase-0 record a sweep cannot name).
 func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
-	if path == "" {
-		return 0, nil
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return 0, fmt.Errorf("credstore: read %s: %w", path, err)
-	}
-	var flat map[string]string
-	if err := json.Unmarshal(b, &flat); err == nil {
-		rows := make(map[string]nodeTokenRow, len(flat))
-		for id, tok := range flat {
-			rows[id] = nodeTokenRow{Token: tok}
-		}
-		return importNodes(led, rows)
-	}
-	var rows map[string]nodeTokenRow
-	if err := json.Unmarshal(b, &rows); err != nil {
-		return 0, fmt.Errorf("credstore: parse %s: %w", path, err)
-	}
-	return importNodes(led, rows)
-}
-
-func importNodes(led *ledger.Store, rows map[string]nodeTokenRow) (int, error) {
-	n := 0
-	err := led.WithTx(func(q *queries.Queries) error {
-		for id, row := range rows {
-			issued := now()
-			if err := q.InsertNodeTokenIfAbsent(context.Background(),
-				queries.InsertNodeTokenIfAbsentParams{
-					NodeID: id, Token: row.Token,
-					Member: row.Member, Issued: issued,
-				}); err != nil {
-				return err
+	return importOnce(led, "node_tokens", path,
+		func(q *queries.Queries) (int, error) {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return 0, fmt.Errorf("credstore: read %s: %w", path, err)
 			}
-			n++
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, fmt.Errorf("credstore: import nodes: %w", err)
-	}
-	return n, nil
+			rows := make(map[string]nodeTokenRow)
+			var flat map[string]string
+			if json.Unmarshal(b, &flat) == nil {
+				for id, tok := range flat {
+					rows[id] = nodeTokenRow{Token: tok}
+				}
+			}
+			if len(rows) == 0 {
+				if err := json.Unmarshal(b, &rows); err != nil {
+					return 0, fmt.Errorf("credstore: parse %s: %w", path, err)
+				}
+			}
+			n := 0
+			for id, row := range rows {
+				if err := q.InsertNodeTokenIfAbsent(context.Background(),
+					queries.InsertNodeTokenIfAbsentParams{
+						NodeID: id, Token: row.Token,
+						Member: row.Member, Issued: now(),
+					}); err != nil {
+					return 0, err
+				}
+				n++
+			}
+			return n, nil
+		})
 }
 
 // Compile-time conformance: the hall wires these against the

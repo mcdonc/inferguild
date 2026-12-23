@@ -259,3 +259,10 @@ DELETE FROM api_keys WHERE member = ? AND label = ?;
 -- name: InsertNodeTokenIfAbsent :exec
 INSERT INTO node_tokens (node_id, token, member, issued) VALUES (?, ?, ?, ?)
 ON CONFLICT (node_id) DO NOTHING;
+
+-- name: SeedMarkerHeld :one
+SELECT count(*) FROM credstore_seeds WHERE store = ?;
+
+-- name: MarkSeeded :exec
+INSERT INTO credstore_seeds (store, seeded) VALUES (?, ?)
+ON CONFLICT (store) DO NOTHING;

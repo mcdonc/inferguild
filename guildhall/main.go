@@ -108,8 +108,8 @@ func main() {
 		"tokens",
 		"",
 		"path to a pre-#232 tokens file to seed the ledger from "+
-			"(JSON: node_id → token or {token, member}); optional — node "+
-			"tokens live in the ledger, and link.granted mints there",
+			"(JSON: node_id → token or {token, member}); the seed lands once — "+
+			"node tokens live in the ledger, and link.granted mints there",
 	)
 	auth := flag.Bool(
 		"auth",
@@ -122,18 +122,17 @@ func main() {
 	memberTokensPath := flag.String(
 		"member-tokens",
 		"",
-		"path to the member-tokens file (JSON of token-hash → "+
-			"{member, issued}, 0600 "+
-			"— hashes only, never the tokens; mint with 'guildhall token issue\n			"+
-			"--member "+
-			"<name>')",
+		"path to a pre-#232 member-tokens file to seed the ledger from "+
+			"(JSON of token-hash → {member, issued} — hashes only); the seed "+
+			"lands once, so a revoke never resurrects; mint with "+
+			"'guildhall token issue --member <name> --ledger <path>'",
 	)
 	apiKeysPath := flag.String(
 		"api-keys",
 		"",
 		"path to a pre-#232 api-keys file to seed the ledger from (JSON of "+
-			"token-hash → {member, label, issued} — hashes only); optional — "+
-			"the OpenAI surface authenticates from the ledger: the member mints "+
+			"token-hash → {member, label, issued} — hashes only); the seed lands "+
+			"once — the OpenAI surface authenticates from the ledger: the member mints "+
 			"with 'guild issue --label <app>', the founder mints for a member "+
 			"with 'guild issue --member <name> --label <app>' and revokes "+
 			"with 'guild revoke <member> <label>'",

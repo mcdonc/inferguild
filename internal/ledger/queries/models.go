@@ -34,6 +34,11 @@ type ApiKey struct {
 	Issued    string
 }
 
+type CredstoreSeed struct {
+	Store  string
+	Seeded string
+}
+
 type Floor struct {
 	Member string
 	Groats int64

@@ -1249,6 +1249,21 @@ func (q *Queries) ListPendingModelProposalsForModel(ctx context.Context, model s
 	return items, nil
 }
 
+const markSeeded = `-- name: MarkSeeded :exec
+INSERT INTO credstore_seeds (store, seeded) VALUES (?, ?)
+ON CONFLICT (store) DO NOTHING
+`
+
+type MarkSeededParams struct {
+	Store  string
+	Seeded string
+}
+
+func (q *Queries) MarkSeeded(ctx context.Context, arg MarkSeededParams) error {
+	_, err := q.db.ExecContext(ctx, markSeeded, arg.Store, arg.Seeded)
+	return err
+}
+
 const maxJobNum = `-- name: MaxJobNum :one
 SELECT CAST(COALESCE(MAX(num), 0) AS INTEGER) FROM (
     SELECT CAST(SUBSTR(job, INSTR(job, '_') + 1) AS INTEGER) AS num FROM metered_jobs
@@ -1410,6 +1425,17 @@ func (q *Queries) ReplayJournal(ctx context.Context) ([]ReplayJournalRow, error)
 		return nil, err
 	}
 	return items, nil
+}
+
+const seedMarkerHeld = `-- name: SeedMarkerHeld :one
+SELECT count(*) FROM credstore_seeds WHERE store = ?
+`
+
+func (q *Queries) SeedMarkerHeld(ctx context.Context, store string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, seedMarkerHeld, store)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const selfExecuteInvitation = `-- name: SelfExecuteInvitation :one
