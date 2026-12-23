@@ -215,7 +215,7 @@ func Validate(d Document) error {
 		// invariant joins the list, not the branch chain.
 		for _, check := range []func(*protocol.ModelEntry) error{
 			validateFiles, validateArtifacts, validateRates,
-			validateChallenge, validateAssuranceMin, validateReasoningMin,
+			validateChallenge, validateAssuranceMin, validateMaxOutput,
 		} {
 			if err := check(m); err != nil {
 				return err
@@ -247,27 +247,27 @@ func validateAssuranceMin(m *protocol.ModelEntry) error {
 	)
 }
 
-// validateReasoningMin checks one manifest's reasoning budget hint
-// (#114): a negative value is a typo — a budget is a count — and a
-// hint at or above the entry's context is nonsense: the thinking
-// tokens are generated tokens, and generation fits the window the
-// entry declares. Zero is absent (the omitempty contract): a
-// straight instruct model carries no hint and gets no raise.
-func validateReasoningMin(m *protocol.ModelEntry) error {
-	if m.ReasoningMinTokens < 0 {
+// validateMaxOutput checks one manifest's output cap (#236): a
+// negative value is a typo — a cap is a count — and a cap at or
+// above the entry's context is nonsense: the reply is generated
+// tokens, and generation fits the window the entry declares, with
+// room left beside the prompt. Zero is absent (the omitempty
+// contract): an entry that names no cap lets clients fall back to
+// their own constant.
+func validateMaxOutput(m *protocol.ModelEntry) error {
+	if m.MaxOutputTokens < 0 {
 		return fmt.Errorf(
-			"catalog: model %q has a negative reasoning_min_tokens — a thinking "+
-				"budget is a token count, never a debt",
+			"catalog: model %q has a negative max_output_tokens — an output "+
+				"cap is a token count, never a debt",
 			m.ID,
 		)
 	}
-	if m.ReasoningMinTokens >= m.Context {
+	if m.MaxOutputTokens >= m.Context {
 		return fmt.Errorf(
-			"catalog: model %q sets reasoning_min_tokens %d at or above its "+
-				"context %d — the thinking budget fits beside the prompt, "+
-				"inside the window",
+			"catalog: model %q sets max_output_tokens %d at or above its "+
+				"context %d — the reply fits beside the prompt, inside the window",
 			m.ID,
-			m.ReasoningMinTokens,
+			m.MaxOutputTokens,
 			m.Context,
 		)
 	}

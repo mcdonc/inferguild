@@ -103,12 +103,16 @@ type modelObject struct {
 	// jobs queued at the hot nodes
 	XGuildQueueDepth int `json:"x-guild-queue-depth"`
 
-	// The model's reasoning budget hint (#114): the tokens a
-	// thinking model typically spends in reasoning_content before
-	// user-visible content. Zero: a straight instruct model — no
-	// hint, and the gateway raises nothing. The same number the
-	// chat response carries in X-Guild-Reasoning-Budget.
-	XGuildReasoningMinTokens int `json:"x-guild-reasoning-min-tokens"`
+	// XGuildMaxOutputTokens is the entry's output cap (#236): the
+	// tokens one reply may spend, the catalog's own number so
+	// clients send it as max_tokens instead of guessing. Zero: the
+	// entry names none — the client falls back to its own constant.
+	XGuildMaxOutputTokens int `json:"x-guild-max-output-tokens"`
+
+	// XGuildReasoning marks a thinking model (#236): it spends
+	// tokens in reasoning_content before it answers. False (absent,
+	// the omitempty contract): a straight instruct model.
+	XGuildReasoning bool `json:"x-guild-reasoning,omitempty"`
 
 	// XGuildContext is the entry's catalog context window (#188):
 	// the manifest's own number, so clients map a real window
@@ -171,15 +175,16 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 			Created: created,
 			OwnedBy: modelsOwnedBy,
 			Label: modelLabel(
-				e.ID, hot, queue, e.ReasoningMinTokens,
+				e.ID, hot, queue, e.Reasoning,
 			),
-			Rank:                     i,
-			XGuildPriceInPer1k:       e.Price.InPer1k,
-			XGuildPriceOutPer1k:      e.Price.OutPer1k,
-			XGuildNodes:              hot,
-			XGuildQueueDepth:         queue,
-			XGuildReasoningMinTokens: e.ReasoningMinTokens,
-			XGuildContext:            e.Context,
+			Rank:                  i,
+			XGuildPriceInPer1k:    e.Price.InPer1k,
+			XGuildPriceOutPer1k:   e.Price.OutPer1k,
+			XGuildNodes:           hot,
+			XGuildQueueDepth:      queue,
+			XGuildMaxOutputTokens: e.MaxOutputTokens,
+			XGuildReasoning:       e.Reasoning,
+			XGuildContext:         e.Context,
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -251,10 +256,9 @@ func catalogAdvertised(b *Billing, model, digest string) bool {
 // state" — `Qwen3 14B Q4 · 11 nodes hot · queue 0s`). The queue
 // figure is the ads' own queue report, a job count, not seconds —
 // the wire carries no wait estimate to render. A thinking model
-// (#114) ends the label with "· thinks": the model reasons before
-// answering, and the hint's number is the entry's
-// x-guild-reasoning-min-tokens.
-func modelLabel(id string, nodes, queue, reasoningMin int) string {
+// (#236) ends the label with "· thinks": the model reasons before
+// answering, the fact the entry's reasoning flag names.
+func modelLabel(id string, nodes, queue int, reasoning bool) string {
 	var b strings.Builder
 	b.WriteString(prettyModel(id))
 	fmt.Fprintf(&b, " · %d node", nodes)
@@ -262,7 +266,7 @@ func modelLabel(id string, nodes, queue, reasoningMin int) string {
 		b.WriteByte('s')
 	}
 	fmt.Fprintf(&b, " hot · queue %d", queue)
-	if reasoningMin > 0 {
+	if reasoning {
 		b.WriteString(" · thinks")
 	}
 	return b.String()

@@ -124,18 +124,26 @@ type ModelEntry struct {
 	// field is part of the signed body: weakening it is a new
 	// signature and a version bump, a loud visible edit.
 	AssuranceMin string `json:"assurance_min,omitempty"`
-	// ReasoningMinTokens is the entry's reasoning budget hint
-	// (#114): the tokens a thinking model typically spends in
-	// reasoning_content before any user-visible content — GLM-4.7-
-	// Flash burns ~700 on one sentence, so a client whose max_tokens
-	// stops below the hint gets an empty answer at full price, the
-	// whole budget spent on thinking the engine never delivered. The
-	// gateway raises a request below the hint to it before dispatch
-	// (§5) and publishes the hint on /v1/models as
-	// x-guild-reasoning-min-tokens. Zero (absent): the model answers
-	// directly — no hint, no raise. The field is part of the signed
-	// body, like every per-model fact.
-	ReasoningMinTokens int `json:"reasoning_min_tokens,omitempty"`
+	// MaxOutputTokens is the entry's output cap (#236): the tokens
+	// one reply may spend, published so every client offers the same
+	// ceiling instead of guessing one. It is the single owner of the
+	// output budget — the number pi sends as max_tokens, never a
+	// guess. The floor gate prices the cap a request carries; an
+	// omitted cap prices at the hall's configured default, not this
+	// number. The engine's window still clamps everything: the value
+	// must sit below the entry's context, checked at load. Zero
+	// (absent): the entry publishes no cap, and clients fall back to
+	// their own constant. The field is part of the signed body, like
+	// every per-model fact.
+	MaxOutputTokens int `json:"max_output_tokens,omitempty"`
+	// Reasoning marks a thinking model (#236): the entry says "this
+	// model spends tokens in reasoning_content before it answers —
+	// budget for it", and nothing more. The token number a hint
+	// carried moved to MaxOutputTokens; the flag is what pickers and
+	// clients actually read. False (absent): the model answers
+	// directly. The field is part of the signed body, like every
+	// per-model fact.
+	Reasoning bool `json:"reasoning,omitempty"`
 }
 
 // EntryRates is the per-rung pricing (#92): what a slot bills at

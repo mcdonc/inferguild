@@ -56,13 +56,17 @@
  *     (#223). The manifest's x-guild-price-* fields stay on the
  *     guild side, where the currency is known; pi gets no rate
  *     and shows no cost tab;
- *   - reasoning on when x-guild-reasoning-min-tokens is set — the
- *     hint's number itself is the gateway's business (it raises a
- *     short max_tokens before dispatch), but a thinking model
- *     should offer pi's thinking levels;
+ *   - reasoning on when x-guild-reasoning is true — the hall's
+ *     own "this model thinks" flag, so a thinking model offers
+ *     pi's thinking levels;
  *   - contextWindow from x-guild-context, the catalog's own
  *     number, with a conservative fallback for a hall too old to
  *     publish it;
+ *   - maxTokens from x-guild-max-output-tokens (#236), the
+ *     catalog's output cap — the one owner of the number — with
+ *     the same fallback shape as the window for a hall too old
+ *     to publish it; pi sends it as max_tokens, never guesses
+ *     it;
  *   - compat maxTokensField max_tokens on every mapped model —
  *     the engine's own word for the field. Pi's compat detection
  *     defaults a base URL it does not recognize to the
@@ -100,16 +104,12 @@ const PROVIDER_NAME = "InferGuild";
  * and can clear. So the guess errs large. */
 const FALLBACK_CONTEXT_WINDOW = 32768;
 
-/** The catalog publishes no max-output number, so the extension
- * declares one. The gateway raises a request below a reasoning
- * model's budget hint before dispatch, so the declared ceiling
- * only bounds what pi offers, never what the model spends.
- *
- * 8192 truncated thinking models mid-reasoning: the hidden chain
- * plus a large tool-call response exhausts the budget before the
- * answer starts (#233). 32768 still leaves the 256K window
- * room for prompt and history. */
-const DECLARED_MAX_TOKENS = 32768;
+/** Fallback output cap for a hall that publishes no
+ * x-guild-max-output-tokens (#236), the same shape as the
+ * window's: an entry that names no cap leaves the ceiling to the
+ * client, and 32768 holds a thinking model's reasoning plus a
+ * large tool-call response without crowding the window. */
+const FALLBACK_MAX_TOKENS = 32768;
 
 /** pi's fuzzy search penalizes rank * 5 on one scale shared
  * across all providers, and built-in providers leave rank
@@ -137,7 +137,8 @@ interface GuildModelWire {
   id: string;
   label?: string;
   rank?: number;
-  "x-guild-reasoning-min-tokens"?: number;
+  "x-guild-max-output-tokens"?: number;
+  "x-guild-reasoning"?: boolean;
   "x-guild-context"?: number;
 }
 
@@ -300,21 +301,30 @@ function labelWithWindow(
   return `${trimmed} · ${formatContextWindow(declared)}`;
 }
 
+/** One wire number, sanitized: zero names none (the wire
+ * contract), the same as absent. A string or a non-finite number
+ * is wire garbage, not a value — JSON.parse admits 1e999 as
+ * Infinity, and a non-number would be a type lie downstream. */
+function wireNumber(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
 /** One wire entry to one pi model definition. Cost is zero: pi's
  * footer hard-codes the `$` glyph and has no currency field, so a
  * groat rate would render as dollars (#223). The ledger's number
  * stays on the guild side. */
 function toModelConfig(entry: GuildModelWire): GuildModelConfig {
-  // Zero names none (the wire contract), the same as absent:
-  // both take the fallback. A string or a non-finite number
-  // takes it too — JSON.parse admits 1e999 as Infinity, and a
-  // non-number would be a type lie in contextWindow. One
-  // sanitized read feeds both the window and the label suffix,
-  // so the two can never disagree (#209 review).
-  const raw = entry["x-guild-context"];
-  const declared =
-    typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
-  const contextWindow = declared > 0 ? declared : FALLBACK_CONTEXT_WINDOW;
+  // One sanitized read per wire field feeds both the definition
+  // and (for the window) the label suffix, so they can never
+  // disagree (#209 review).
+  const declaredContext = wireNumber(entry["x-guild-context"]);
+  const contextWindow =
+    declaredContext > 0 ? declaredContext : FALLBACK_CONTEXT_WINDOW;
+  const declaredMax = wireNumber(entry["x-guild-max-output-tokens"]);
+  const maxTokens = Math.min(
+    declaredMax > 0 ? declaredMax : FALLBACK_MAX_TOKENS,
+    contextWindow,
+  );
   return {
     id: entry.id,
     name: entry.id,
@@ -323,12 +333,11 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
     // nonzero total (#223). A supplied rate would be a groat
     // figure behind pi's hard-coded `$`.
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    reasoning: (entry["x-guild-reasoning-min-tokens"] ?? 0) > 0,
+    reasoning: entry["x-guild-reasoning"] === true,
     contextWindow,
-    // The ceiling never exceeds the window; what fits inside
-    // the window alongside the prompt is the engine's call,
-    // not a number the client can know.
-    maxTokens: Math.min(DECLARED_MAX_TOKENS, contextWindow),
+    // The catalog's cap (#236), never a guess — and never above
+    // the window: the reply fits beside the prompt, inside it.
+    maxTokens,
     // The engine's own word for the max-tokens field (#213):
     // pi's compat detection defaults a base URL it does not
     // recognize to the max_completion_tokens alias, and the hall
@@ -337,7 +346,7 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
     // hall-side normalization or on the hall's version.
     compat: { maxTokensField: "max_tokens" },
     rank: entry.rank === undefined ? undefined : Math.min(entry.rank, RANK_SEARCH_CAP),
-    label: labelWithWindow(entry.label, declared),
+    label: labelWithWindow(entry.label, declaredContext),
   };
 }
 

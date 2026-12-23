@@ -77,7 +77,7 @@ func TestDraftEntry(t *testing.T) {
 		t.Fatalf("draft lost the measured set: %+v", e.Artifacts[0].Files)
 	}
 	if e.Files != nil || e.Rates != nil || e.Challenge != nil ||
-		e.AssuranceMin != "" || e.ReasoningMinTokens != 0 {
+		e.AssuranceMin != "" || e.MaxOutputTokens != 0 || e.Reasoning {
 		t.Fatalf("draft invented founder-file material: %+v", e)
 	}
 	// The drafted entry validates whole, and its digest is the

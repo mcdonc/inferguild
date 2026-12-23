@@ -118,16 +118,16 @@ you slightly negative, and there's a limit to how far negative you can
 go. That limit is your fairness line.
 
 Some models think before they answer. The model list marks them: the
-label ends in `thinks`, and `x-guild-reasoning-min-tokens` gives the
-budget the model's thinking needs. A request whose `max_tokens` sits
-below that budget is raised to it before the model runs, and a
-request without any `max_tokens` is raised the same way. The
-response's `X-Guild-Reasoning-Budget` header repeats the number.
-Thinking that cannot fit produces an empty reply, and the raise
-exists so a short cap still gets you an answer. The raised budget is
-also what your tab's worst-case check prices, so a request near your
-floor can be refused where an unraised one would have passed. The
-refusal message states the worst case.
+label ends in `thinks`, and `x-guild-reasoning` is true for them.
+Thinking burns tokens, so budget your `max_tokens` accordingly —
+`x-guild-max-output-tokens` names the ceiling one reply may spend,
+and a cap below the model's thinking leaves no room for the answer.
+The gateway forwards your `max_tokens` untouched: what you ask for
+is what runs. Thinking that cannot fit produces an empty reply. The
+worst-case check on your tab prices the cap you sent. A request
+without a cap is priced at the hall's configured budget. A large
+cap near your floor can be refused where a smaller one would have
+passed. The refusal message states the worst case.
 
 ## 4. If you have a computer with a graphics card, you can also help
 

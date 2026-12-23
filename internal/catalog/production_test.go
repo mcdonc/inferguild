@@ -128,13 +128,13 @@ func TestProductionCatalogPriceShape(t *testing.T) {
 	}
 }
 
-// TestProductionCatalogReasoningHint pins the reasoning budget
-// hint (#114) on the committed file: the guild's two thinking
-// models — glm-4.7-flash and qwen4-35b-a3b-iq4r-v4-df2 — each
-// carry a positive hint inside their context, and the three
-// instruct entries carry none — the founder's edits fail CI here,
-// loudly.
-func TestProductionCatalogReasoningHint(t *testing.T) {
+// TestProductionCatalogOutputCap pins the output cap and the
+// thinking flag (#236) on the committed file: the guild's two
+// thinking models — glm-4.7-flash and qwen4-35b-a3b-iq4r-v4-df2 —
+// each carry a positive cap inside their context and the thinking
+// flag, and the three instruct entries carry neither — the
+// founder's edits fail CI here, loudly.
+func TestProductionCatalogOutputCap(t *testing.T) {
 	doc, err := catalog.Load(productionPath)
 	if err != nil {
 		t.Fatalf("the production catalog does not load: %v", err)
@@ -145,23 +145,30 @@ func TestProductionCatalogReasoningHint(t *testing.T) {
 	}
 	for _, m := range doc.Models {
 		if thinking[m.ID] {
-			if m.ReasoningMinTokens <= 0 || m.ReasoningMinTokens >= m.Context {
+			if !m.Reasoning {
 				t.Fatalf(
-					"model %q sets reasoning_min_tokens %d — positive, inside its "+
+					"model %q answers without the thinking flag — a thinking "+
+						"entry names it",
+					m.ID,
+				)
+			}
+			if m.MaxOutputTokens <= 0 || m.MaxOutputTokens >= m.Context {
+				t.Fatalf(
+					"model %q sets max_output_tokens %d — positive, inside its "+
 						"context %d",
 					m.ID,
-					m.ReasoningMinTokens,
+					m.MaxOutputTokens,
 					m.Context,
 				)
 			}
 			continue
 		}
-		if m.ReasoningMinTokens != 0 {
+		if m.MaxOutputTokens != 0 || m.Reasoning {
 			t.Fatalf(
-				"model %q carries reasoning_min_tokens %d — an instruct entry "+
-					"names no hint",
+				"model %q carries max_output_tokens %d or the thinking flag — "+
+					"an instruct entry names neither",
 				m.ID,
-				m.ReasoningMinTokens,
+				m.MaxOutputTokens,
 			)
 		}
 	}
