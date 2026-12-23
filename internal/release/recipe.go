@@ -86,19 +86,29 @@ amd64/arm64 only. Nothing was installed.
     /tmp/inferguild-setup/guild setup probe --engine-url <engine-url>
 
 The answer lists the ids the engine serves, each with a best-effort
-weights-path hint. Engine ids are aliases; the hint is a candidate,
-not a fact — check arbitrates.
+weights-path hint and a context hint where the engine states one.
+Engine ids are aliases; the hint is a candidate, not a fact — check
+arbitrates. A hint this machine does not hold is labeled the
+engine's own view. A running container's volume mounts translate it
+into the host path. When the URL refuses on loopback, probe scans
+the common engine ports (8000, 8080, 8081, 11434, 1234) and
+reports the one that answers. Pass the context hint as step 5's
+` + "`--context`" + `.
 
 ## 3. Locate: where do the weights live?
 
     /tmp/inferguild-setup/guild setup locate --id <id>
 
 Scans the usual roots (the Hugging Face cache, LM Studio's model
-folders, ~/models, /opt/models, /var/lib/models) and prints
+folders, ~/models, /opt/models, /var/lib/models, and the
+per-service directories under /var/lib/*/models) and prints
 candidates. When the scan comes up empty, find the weights another
 way — the engine's own launcher says where it loaded from (its
 systemd unit, compose file, or command line) — and pass the path
-directly: ` + "`setup locate --path <dir>`" + `.
+directly: ` + "`setup locate --path <dir>`" + `. A path this
+machine does not hold may be the engine's own view. A running
+container's volume mounts translate it, and the host directory
+becomes the candidate.
 
 The weights must live on this machine: the config produces the
 hash lane only (#147) — byte validation is the trust floor, and an
@@ -126,7 +136,10 @@ directory; check reports the one it verified).
 
 Every model needs all four facts — byte validation is the trust
 floor (#147), and a draft is measurements, so a fact the arguments
-do not state is a proposal the lane never sends. The command asks
+do not state is a proposal the lane never sends. Context is the
+one fact that derives: omit ` + "`--context`" + ` and attach reads
+the engine's ` + "`max_model_len`" + ` where the engine states
+one. The command asks
 for the member token (or reads it from $GUILD_TOKEN, the config's
 tokenfile, or a pipe), mints this machine's identity, writes
 engine.json, and writes node.json into the state dir — one

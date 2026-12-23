@@ -75,13 +75,16 @@ type setupLocateCandidate struct {
 
 // setupLocateResult is locate's JSON answer. Dirs carries the
 // directories the walk considered — an agent can name any of them
-// to check with --path.
+// to check with --path. TranslatedFrom names the engine-side path
+// when the candidates were found under a host path that a running
+// container's volume mounts translated (#246).
 type setupLocateResult struct {
-	ID         string                 `json:"id"`
-	Roots      int                    `json:"roots_scanned"`
-	Dirs       []string               `json:"dirs_scanned"`
-	Truncated  bool                   `json:"truncated"`
-	Candidates []setupLocateCandidate `json:"candidates"`
+	ID             string                 `json:"id"`
+	Roots          int                    `json:"roots_scanned"`
+	Dirs           []string               `json:"dirs_scanned"`
+	Truncated      bool                   `json:"truncated"`
+	Candidates     []setupLocateCandidate `json:"candidates"`
+	TranslatedFrom string                 `json:"translated_from,omitempty"`
 }
 
 // runSetupLocate answers `setup locate --id ID [--path DIR]`: the
@@ -106,6 +109,19 @@ func runSetupLocate(args []string) int {
 	res := setupLocateResult{ID: *id}
 	if *path != "" {
 		res.Candidates = locateOne(*path)
+		// The path the engine serves may be the engine's own view —
+		// a container's /models, say — and this machine does not
+		// hold it. A running container's volume mounts translate
+		// the view into the host's (#246).
+		_, statErr := os.Stat(*path)
+		if len(res.Candidates) == 0 && statErr != nil {
+			if host, name, ok := translateEnginePath(*path); ok {
+				setupNote("%s is the engine's own path — container %s "+
+					"mounts it here as %s", *path, name, host)
+				res.TranslatedFrom = *path
+				res.Candidates = locateOne(host)
+			}
+		}
 		setupPrint(res)
 		if len(res.Candidates) == 0 {
 			return 1
@@ -128,7 +144,8 @@ func runSetupLocate(args []string) int {
 		setupNote(
 			"no candidate for %q in the usual roots — find the weights "+
 				"another way (the engine's launcher says where it loaded "+
-				"from) and pass --path",
+				"from) and pass --path; a path this machine does not hold "+
+				"translates through a running container's volume mounts",
 			*id,
 		)
 		return 1
@@ -253,10 +270,12 @@ func scanRoots() (dirs []string, roots int, truncated bool) {
 }
 
 // locateRoots names the places weights live on a member's machine:
-// the HF hub cache, LM Studio's two homes, and the plain
-// directories the guild's own docs name. Missing roots are skipped
-// by scanRoots; the list is deduplicated there too (HF_HOME can
-// point at the default).
+// the HF hub cache, LM Studio's two homes, the plain directories
+// the guild's own docs name, and the per-service model directories
+// under /var/lib — an engine's own state dir often holds the
+// weights it serves (/var/lib/radiance/models among them, #246).
+// Missing roots are skipped by scanRoots; the list is deduplicated
+// there too (HF_HOME can point at the default).
 func locateRoots() []string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -277,8 +296,18 @@ func locateRoots() []string {
 			filepath.Join(home, "models"),
 		)
 	}
-	return append(roots, "/opt/models", "/var/lib/models")
+	roots = append(roots, "/opt/models", "/var/lib/models")
+	if globbed, gerr := filepath.Glob(libModelsGlob); gerr == nil {
+		roots = append(roots, globbed...)
+	}
+	return roots
 }
+
+// libModelsGlob names the per-service model directories: an
+// engine's state dir holds the weights it serves, one directory
+// per service (/var/lib/radiance/models among them, #246). The
+// glob is a variable so a test can point it at a sandbox.
+var libModelsGlob = "/var/lib/*/models"
 
 // walkDirs collects subdirectories of root, bounded by limit
 // directories total and by depth: a directory six separators below

@@ -268,6 +268,10 @@ builds.)
   authorized the mint, the machine holds only its own scoped
   credential, and the club knows that computer is yours the moment
   the command returns. Nothing to approve, nothing to click.
+  Nothing mints before this command. The setup verbs read the
+  engine and write the config only — rehearse the intake in a
+  scratch state directory if you like. `attach` is the one command
+  that mints.
 
 ### The agent recipe — or, do it by hand
 
@@ -297,17 +301,27 @@ The verbs that write the state dir run under sudo.
    amd64/arm64 only. Nothing was installed.
 2. **Probe** asks the engine what it serves:
    `/tmp/inferguild-setup/guild setup probe --engine-url …`. The
-   ids arrive with best-effort weights-path hints.
+   ids arrive with best-effort weights-path hints, and a context
+   hint where the engine states one. A hint this machine does not
+   hold is labeled the engine's own view. A running container's
+   volume mounts translate it into the host path. When the URL
+   refuses on loopback, probe scans the common engine ports
+   (8000, 8080, 8081, 11434, 1234) and reports the one that
+   answers.
 3. **Locate** finds the weights on this machine:
    `/tmp/inferguild-setup/guild setup locate --id <id>`. It scans
    the usual roots — the Hugging Face cache, LM Studio, `~/models`,
-   `/opt/models`, `/var/lib/models`. Nothing there? The engine's
-   own launcher says where it loaded from; pass that path with
-   `--path`. The weights must live on the machine that serves
-   them: the config produces the hash lane only, and byte
-   validation is the trust floor. A model whose weights live on
-   another host cannot attach to this machine; move the weights
-   local, or serve that model from the host that holds them.
+   `/opt/models`, `/var/lib/models`, and the per-service
+   directories under `/var/lib/*/models`. Nothing there? The
+   engine's own launcher says where it loaded from; pass that path
+   with `--path`. A path this machine does not hold may be the
+   engine's own view. A running container's volume mounts translate
+   it, and the host directory becomes the candidate. The weights
+   must live on the machine that serves them: the config produces
+   the hash lane only, and byte validation is the trust floor. A
+   model whose weights live on another host cannot attach to this
+   machine; move the weights local, or serve that model from the
+   host that holds them.
 4. **Check** reads one directory and names the set:
    `/tmp/inferguild-setup/guild setup check --container
    <gguf|rad|safetensors|exl2|exl3|nvfp4> --path <dir>`. The file
@@ -315,8 +329,10 @@ The verbs that write the state dir run under sudo.
 5. **Attach** with the four facts — every model needs them all:
    `guild attach --engine-url http://127.0.0.1:8000 --model <id>
    --container <c> --path <dir> --quant <q> --context <n>
-   --hall <guildhall>`. The
-   member token is prompted (or read from `$GUILD_TOKEN`, the
+   --hall <guildhall>`. Context is the one fact that derives: omit
+   `--context` and attach reads `max_model_len` from the engine's
+   model list where the engine states one.
+   The member token is prompted (or read from `$GUILD_TOKEN`, the
    config's tokenfile, or a pipe); the machine's identity is minted
    and the config written through the same validators the daemon
    boots with. Idempotent; a re-run is safe, and an existing

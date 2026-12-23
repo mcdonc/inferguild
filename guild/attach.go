@@ -82,7 +82,8 @@ func runAttach(args []string) int {
 	quant := fs.String("quant", "",
 		"the quantization the engine serves")
 	context := fs.Int("context", 0,
-		"the context window the engine serves, tokens")
+		"the context window the engine serves, tokens — derived from "+
+			"the engine when it states one and this is absent (#246)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -173,12 +174,32 @@ func attachConfig(
 		}
 		return 0
 	}
+	return attachNewModel(model, engineURL, identity, container,
+		path, quant, context, state, enginePath)
+}
+
+// attachNewModel is the model-bearing run's intake half: the
+// engine URL, the four facts — the context derived from the
+// engine where it states one and the member left it out (#246) —
+// and the config write through the setup validators.
+func attachNewModel(
+	model, engineURL, identity, container, path, quant string,
+	context int, state, enginePath string,
+) int {
 	if engineURL == "" {
 		fmt.Fprintln(os.Stderr,
 			"guild: attach needs --engine-url — the guild meters an "+
 				"engine you run, it never installs one")
 		usageAttach()
 		return 2
+	}
+	engineURL = strings.TrimSuffix(engineURL, "/")
+	// The engine may answer a fact the member did not type:
+	// /v1/models carries max_model_len where the engine states
+	// one (#246). Derivation runs before the completeness
+	// refusal, so a stated context never demands a keystroke.
+	if context <= 0 {
+		noteDerivedContext(&context, engineURL, model)
 	}
 	if container == "" || path == "" || quant == "" || context <= 0 {
 		fmt.Fprintln(os.Stderr,
@@ -199,6 +220,37 @@ func attachConfig(
 		return 1
 	}
 	return 0
+}
+
+// noteDerivedContext fills in the context the engine states and
+// says where it came from (#246). A refusal to answer, or an
+// engine that states no window, leaves the member's --context as
+// the only source — the notes name why the derivation did not
+// fill it.
+func noteDerivedContext(context *int, engineURL, model string) {
+	got := deriveEngineContext(engineURL, model)
+	switch {
+	case got.err != nil:
+		setupNote("the engine did not answer the context question: "+
+			"%v", got.err)
+		if len(got.tried) > 0 {
+			setupNote("ports tried %v — %s", got.tried,
+				enginePortHint())
+		}
+	case got.context > 0:
+		*context = got.context
+		setupNote("context %d derived from the engine's /v1/models",
+			*context)
+		if got.answered != engineURL {
+			setupNote("the engine answered at %s, not the "+
+				"--engine-url %s — the daemon probes health at the "+
+				"config's url, so re-run attach with the URL that "+
+				"answers", got.answered, engineURL)
+		}
+	default:
+		setupNote("the engine states no context for %s — name "+
+			"--context", model)
+	}
 }
 
 // attachIdentity is the identity half: a standing identity is
