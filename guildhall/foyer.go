@@ -37,7 +37,6 @@ func foyerSurfaceOf(
 		Catalog:      cat,
 		Origin:       base,
 		Name:         name,
-		Installer:    rel != nil,
 		InviteLookup: inviteLookup,
 		Signup:       signup,
 	}
@@ -162,7 +161,7 @@ func foyerNote(prefix string, keys, rel, invites bool) string {
 	}
 	forward := "/node, /v1, /style.css"
 	if rel {
-		forward += ", /guild.sh, /release"
+		forward += ", /release"
 	}
 	return "; front door at GET " + prefix + "/" + pages +
 		" (public, root too; the proxy must also forward " + forward + ")"

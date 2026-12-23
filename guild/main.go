@@ -17,10 +17,9 @@
 // self-benchmarked before the node may say active), job serving: a
 // job.start runs against the engine its model resolves to and its
 // answer streams back as guild events, with draining on shutdown
-// (§1.5) — node identity: a node with no token runs the §2 device
-// flow (link.request → link.pending → poll → link.granted), stores
-// the granted identity under --state, and discards it for relinking
-// when the guildhall rejects it — local-first pause (#22): a
+// (§1.5) — node identity: the identity `guild attach` mints and
+// stores under --state (#242; a rejected token is discarded and
+// named) — local-first pause (#22): a
 // pause authority with two ways in (the member's `guild pause` /
 // `guild resume` CLI over a Unix-domain control socket, sticky; and
 // the contention probe — a single-token generation every ~30s whose
@@ -145,8 +144,8 @@ func dispatch(verb string, args []string) {
 		os.Exit(runCatalogView(args))
 	case "join":
 		os.Exit(runJoin(args))
-	case "link":
-		os.Exit(runLink(args))
+	case "attach":
+		os.Exit(runAttach(args))
 	case "address":
 		os.Exit(runAddress(args))
 	case "issue":
@@ -167,7 +166,9 @@ const usageText = `usage: guild <verb> [flags]
 member verbs (the hall's Bearer API; the member token is typed,
 piped, or read from the config's tokenfile — never argv):
   guild join <invite-code>        redeem an invite; the member token prints once
-  guild link list|approve|deny    manage machines asking to be linked
+  guild attach                    mint this machine's node identity and
+                                  configure the engine — one command, bare
+                                  machine to serving node (#242)
   guild address set <address>     re-point the account's address
   guild issue|revoke          mint and revoke API keys for your apps
   guild tab                       the pull-record view: the numbers, the records
@@ -239,7 +240,7 @@ func daemonFlags(args []string) (*daemonOpts, int) {
 	fs.StringVar(&opts.tokensPath, "tokens", "",
 		"manual mode: path to the phase-0 tokens file (JSON: node_id → token)")
 	fs.StringVar(&opts.stateDir, "state", "",
-		"linking mode: state directory; node.json holds the granted identity (0600)")
+		"state mode: node.json holds the identity `guild attach` minted (0600)")
 	fs.StringVar(&opts.enginePath, "engine", "dev/engine.json",
 		"path to the engine config (JSON: identity, url or command, models)")
 	fs.StringVar(&opts.catalogKeyPath, "catalog-key", "",
@@ -273,12 +274,11 @@ func daemonFlags(args []string) (*daemonOpts, int) {
 // the exit code when a step refuses; the rest of the shape is
 // zero then.
 type daemonBootBits struct {
-	token   string
-	ident   dial.Credentials
-	linking bool
-	engCfg  engineFile
-	store   *verify.Store
-	code    int
+	token  string
+	ident  dial.Credentials
+	engCfg engineFile
+	store  *verify.Store
+	code   int
 }
 
 func daemonBoot(opts *daemonOpts) daemonBootBits {
@@ -290,7 +290,7 @@ func daemonBoot(opts *daemonOpts) daemonBootBits {
 	if err := limitCoreDumps(); err != nil {
 		fmt.Fprintf(os.Stderr, "guild: core dumps not disarmed: %v\n", err)
 	}
-	token, ident, linking, err := resolveIdentity(
+	token, ident, err := resolveIdentity(
 		opts.nodeID, opts.tokensPath, opts.stateDir,
 	)
 	if err != nil {
@@ -320,7 +320,7 @@ func daemonBoot(opts *daemonOpts) daemonBootBits {
 		return daemonBootBits{code: 1}
 	}
 	return daemonBootBits{
-		token: token, ident: ident, linking: linking,
+		token: token, ident: ident,
 		engCfg: engCfg, store: store,
 	}
 }
@@ -334,8 +334,8 @@ func runDaemon(args []string) int {
 	if boot.code != 0 {
 		return boot.code
 	}
-	engCfg, store, token, ident, linking :=
-		boot.engCfg, boot.store, boot.token, boot.ident, boot.linking
+	engCfg, store, token, ident :=
+		boot.engCfg, boot.store, boot.token, boot.ident
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// The proposal lane's handle, declared before the dialer's config
 	// (the catalog gate closes over it) and built after the dialer
@@ -407,11 +407,6 @@ func runDaemon(args []string) int {
 		Paused: auth.Paused,
 		Log:    log,
 	}
-	if linking {
-		cfg.OnLinkPending = func(code string) {
-			showLink(code, memberHallBase(opts.guildhallURL))
-		}
-	}
 	d := dial.New(cfg)
 	// The proposal lane (#119, §11): the member's machine drafts the
 	// catalog entries its engine serves but the Book of Rates does
@@ -466,12 +461,8 @@ func runDaemon(args []string) int {
 	go func() { dialDone <- d.Run(ctx) }()
 	go func() { engDone <- sup.Run(ctx) }()
 
-	as := opts.nodeID
-	if linking {
-		as = "(unlinked — device flow, PROTOCOL.md §2)"
-	}
-	fmt.Fprintf(os.Stderr, "guild %s linking to %s as %s (engine %s)\n",
-		version, opts.guildhallURL, as, engCfg.Identity)
+	fmt.Fprintf(os.Stderr, "guild %s dialing %s as %s (engine %s)\n",
+		version, opts.guildhallURL, opts.nodeID, engCfg.Identity)
 	if err := waitShutdown(sig, d, cancel, dialDone, engDone); err != nil {
 		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
 		return 1
@@ -955,46 +946,4 @@ func loadToken(path, nodeID string) (string, error) {
 		)
 	}
 	return token, nil
-}
-
-// memberHallBase derives the member CLI's --hall base from the
-// daemon's dial URL: the scheme swaps to http/https and the path
-// drops whole — the node endpoint may carry a reverse-proxy prefix
-// (`wss://host/guildhall/node`), and the member API mounts at the
-// host root. A string with no scheme comes back whole; the CLI's
-// own refusal is the honest answer to a flag that was never a base.
-func memberHallBase(dialURL string) string {
-	scheme, rest, ok := strings.Cut(dialURL, "://")
-	if !ok {
-		return dialURL
-	}
-	host := rest
-	if i := strings.IndexByte(rest, '/'); i >= 0 {
-		host = rest[:i]
-	}
-	switch scheme {
-	case "ws":
-		scheme = "http"
-	case "wss":
-		scheme = "https"
-	}
-	return scheme + "://" + host
-}
-
-// showLink is the member-facing half of the §2 flow: the code a
-// member approves from the CLI, under their key (#158 — no browser
-// opens anywhere in this flow). Printed while the daemon polls, so
-// an installer or a human can read the claim id from the log, with
-// the hall base the member CLI dials. Codes are human-facing, not
-// secrets.
-func showLink(code, hall string) {
-	fmt.Fprintf(
-		os.Stderr,
-		"guild: this machine asks to join — approve code %s from a "+
-			"machine holding your member token (`guild link approve %s --hall %s`, "+
-			"`guild link list` shows every machine asking); waiting\n",
-		code,
-		code,
-		hall,
-	)
 }

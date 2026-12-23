@@ -13,10 +13,10 @@
 <ul>
 <li>Membership is by invite — a member invites, another vouches, and the founder can read every invitation in the ledger. Ask someone in for one.</li>
 <li>Have an invite code? The link in your mail opens the signup page — read the rules, take your member token. Whoever holds the code becomes the member.</li>
-{{if .Installer}}<li>Have a machine with a graphics card? Run this on it:
-<pre>curl -fsSL {{.Origin}}/guild.sh | sh -s -- \
-  --engine-url http://127.0.0.1:8000 --model qwen3-32b</pre>
-The installer asks first, and your engine stays yours.</li>
+{{if .HasOrigin}}<li>Have a machine with a graphics card? Run this on it:
+<pre>curl -fsSL {{.Origin}}/release/guild-&lt;goos&gt;-&lt;goarch&gt;.tar.gz | tar -xz guild
+./guild attach --engine-url http://127.0.0.1:8000 --model qwen3-32b</pre>
+The member token is prompted, and your engine stays yours.</li>
 {{else}}<li>Have a machine with a graphics card? Ask the founder for the install command.</li>
 {{end}}{{if .HasCatalog}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your API key, and pick a model from the list below.</li>
 {{else}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your API key.</li>

@@ -34,12 +34,11 @@
   # health probe and re-benchmark cover the engine not being up yet.
   # The daemon-spawns-its-engine path (the pinned real engine) is
   # exercised by the daemon's tests and later the
-  # e2e pinned lane, not by this loop. Node identity (issue #20)
+  # e2e pinned lane, not by this loop. Node identity (issue #242)
   # keeps this loop manual: the dev daemon authenticates the fixture
-  # way, and the §2 device flow lives in scripts/link-lane.sh
-  # against a scratch guildhall. The flow needs a writable tokens
-  # file (Mint writes into whatever --tokens points at), never this
-  # loop's committed fixture. The ledger store (issue #32) opens
+  # way, and `guild attach` lives in scripts/attach-lane.sh against
+  # a scratch guildhall. The flow needs a writable identity, never
+  # this loop's committed fixture. The ledger store (issue #32) opens
   # at boot — dev/ledger.db, the dev member seeded — and takes the
   # relay's writes: metering rows (#33), spend entries (#34 — the
   # dev member debits, the daemon node's bound member earns); the
@@ -241,8 +240,8 @@
     prose-lint.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/prose-lint.sh" "$@"
     '';
-    link-lane.exec = ''
-      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/link-lane.sh" "$@"
+    attach-lane.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/attach-lane.sh" "$@"
     '';
     catalog-lane.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/catalog-lane.sh" "$@"
@@ -289,7 +288,7 @@
     echo "inferguild devenv — the phase-0 inner loop" >&2
     echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + guild + mock-engine (http://127.0.0.1:8081)" >&2
     echo "  curl -N http://127.0.0.1:8093/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
-    echo "  build / fmt / prose-lint / link-lane / catalog-lane / mock-lane / token-lane / guild-lane / signup-lane / absence-lane / release-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
+    echo "  build / fmt / prose-lint / attach-lane / catalog-lane / mock-lane / token-lane / guild-lane / signup-lane / absence-lane / release-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
   '';
 
   # https://devenv.sh/tests/

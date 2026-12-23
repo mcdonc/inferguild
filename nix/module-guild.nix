@@ -31,12 +31,11 @@
 # alone is refused at the eval (#147): the declared rung is not
 # produced at launch.
 #
-# Identity works both ways (#20). The default is the linking device
-# flow: the daemon dials unlinked, prints the approval link into the
-# journal, and the member approves it — node.json (0600) lands in
-# the state dir and survives there:
-#
-#   journalctl -u guild | grep -m1 https
+# Identity works both ways (#20, #242). The default is the
+# member-minted identity: `guild attach` (run by the member on this
+# machine) mints the node identity through the member API and
+# writes node.json (0600) into the state dir — the daemon hellos
+# with it from its first dial.
 #
 # A declarative paste instead: set nodeId and tokenFile together —
 # tokenFile is the phase-0 tokens JSON (node_id → token), a
@@ -198,12 +197,12 @@ in
       description = ''
         Manual mode's node id (`n_...`, PROTOCOL §2's phase-0
         paste). Set it together with tokenFile; leave both unset
-        for the default linking device flow — the daemon prints the
-        approval link into the journal on first boot, and node.json
-        carries the granted identity from then on. Manual mode is
-        not linking mode: the unit passes the state dir as the
-        control socket's home (`--control`), never as `--state` — the
-        daemon refuses the manual pair and `--state` together.
+        for the attach command's identity — `guild attach` writes
+        node.json into the state dir, and the daemon hellos with it
+        from then on. Manual mode is not attach mode: the unit
+        passes the state dir as the control socket's home
+        (`--control`), never as `--state` — the daemon refuses the
+        manual pair and `--state` together.
       '';
     };
 
@@ -335,7 +334,7 @@ in
       default = [ ];
       description = ''
         The models this node serves — the URL map's ids (#81). The
-        empty list is the fresh install's shape: the node links and
+        empty list is the fresh install's shape: the node
         advertises nothing until models are configured.
       '';
     };

@@ -6,11 +6,9 @@
 // endpoint — hello/welcome session setup, the node registry, and
 // liveness — the OpenAI-facing chat endpoint POST /v1/chat/completions,
 // the relay that dispatches jobs to nodes and streams their answers
-// back as SSE — and node identity: the §2 device flow (link.request
-// → link.pending → approval → link.granted), tokens minted into the
-// tokens file. #158 retires the capability approval surface
-// (POST /link/{code}/approve): approval is the member token's act
-// through the member API.
+// back as SSE — and node identity: the member API's POST /nodes
+// mints and binds (#242, replacing the §2 device flow), the node
+// token in the ledger.
 // The ledger's store landed with #32 — SQLite via modernc.org/sqlite
 // (pure Go, no cgo): members, floors, and the append-only double-entry
 // journal, opened at boot when --ledger names a path — and #33's
@@ -44,14 +42,13 @@
 // current challenge passes. #115 gives the hall its public front:
 // the front door at GET /{$} (the guild's name from --guild-name, the
 // house rules, the three pointers, the catalog's live pulse),
-// mounting under the link base's path prefix too. The confirm page
-// (GET /link/{code}, #116) is #158's retraction. The
-// daemon's verify-before-load is a later subissue. #133 moves the
+// mounting under the link base's path prefix too. The daemon's
+// verify-before-load is a later subissue. #133 moves the
 // OpenAI surface off the member token: apps authenticate with labeled,
 // individually revocable API keys — members mint them through
 // the member API, and the founder revokes by name through the same
 // API (`guild revoke <member> <label>`, #186) — and the key keeps
-// the member acts — links, address, tokens, the tab — through the
+// the member acts — attach, address, tokens, the tab — through the
 // member API (#157). #191 moves the founder's operator acts off the
 // guildhall's own CLI and onto the member token: the catalog queue
 // verbs and the founder's token mint and revoke answer the founder
@@ -109,7 +106,8 @@ func main() {
 		"",
 		"path to a pre-#232 tokens file to seed the ledger from "+
 			"(JSON: node_id → token or {token, member}); the seed lands once — "+
-			"node tokens live in the ledger, and link.granted mints there",
+			"node tokens live in the ledger, and the member API's "+
+			"POST /nodes mints there (#242)",
 	)
 	auth := flag.Bool(
 		"auth",
@@ -477,9 +475,6 @@ func runServer(cfg serverCfg) int {
 		Log:         log,
 		Catalog:     catalogOf(cat),
 		OnChallenge: challengeCallbackOf(sched),
-		// The deprecated link.pending url (#158) mints for daemons
-		// from before the retraction; see hub.Config.URLBase.
-		URLBase: base,
 	}
 	wireProposalIntake(&hubCfg, pq, store, led, log, fm)
 	h := hub.New(hubCfg)
@@ -578,18 +573,18 @@ func runServer(cfg serverCfg) int {
 		mountInvitationRoutes(mux, isurf)
 	}
 	// The member API (#157): the routes the `guild` command drives
-	// — redemption, link management, the address re-point, the
+	// — redemption, the address re-point, the
 	// api-key mint, the tab. Mounted when a key store is
 	// open; each route refuses on the deeper store it needs. The
 	// invitation rulebook (#117) feeds the tab's eligibility badges
 	// when the invitation surface is up (#158: the page that
 	// rendered them is gone; the tab is the member's read).
 	msurf := memberWiringOf(
-		memberTokens, apiKeys, led, h, cfg.inv.founder, cfg.floor,
+		memberTokens, apiKeys, led, cfg.inv.founder, cfg.floor,
 		invitesOfOf(isurf), log,
 	)
 	mountMemberRoutes(mux, msurf)
-	mountReleaseChannel(mux, rel, base, log)
+	mountReleaseChannel(mux, rel, log)
 	// #191: the queue verbs answer the founder gate — the founder's
 	// member token and the founding-cohort mark — not network locality.
 	// A nil surface (the dev loop's --auth=false) keeps the routes
@@ -647,46 +642,30 @@ func runServer(cfg serverCfg) int {
 }
 
 // mountReleaseChannel registers #54's stable URLs on the
-// guildhall's mux: the installer at /guild.sh — stamped with the
-// hall's own base, so the piped install needs no argument — and the
-// verified set under /release/. The old names (/guild.sh,
-// /guild-recipe) redirect, so an invite mail minted before the
-// #157 rename still lands. rel nil (no --release-dir) registers
-// nothing: the channel's absence is the valid dev shape. A base
-// that fails the stamp guard is never injected: the operator hears
-// a boot warning, and the served script demands an explicit URL
-// instead.
+// guildhall's mux: the verified set under /release/ and the recipe
+// pointer. guild.sh is retired (#242): the guild binary the member
+// runs `attach` from is the installer — a second delivery channel
+// for the same program was a ceremony with no reader. The old
+// /beadle-recipe name redirects, so a pre-rename mail link keeps
+// working. rel nil (no --release-dir) registers nothing: the
+// channel's absence is the valid dev shape.
 func mountReleaseChannel(
 	mux *http.ServeMux,
 	rel *release.Channel,
-	base string,
 	log *slog.Logger,
 ) {
 	if rel == nil {
 		return
 	}
-	origin := base
-	if !release.SafeOrigin(origin) {
-		log.Warn(
-			"release channel: the base URL is not stampable — /guild.sh will "+
-				"demand an explicit URL",
-			"base",
-			origin,
-		)
-		origin = ""
-	}
 	mux.Handle("/release/{file}", rel.Handler())
-	mux.Handle("/guild.sh", rel.InstallerHandler(origin))
 	// The agent recipe (#148): the canonical intake walkthrough,
 	// versioned with the guild this channel serves — the invite
 	// mail carries the pointer, never the recipe.
 	mux.Handle("/guild-recipe", rel.RecipeHandler())
-	// The #157 rename's old names: permanent redirects, so a
-	// pre-rename mail link keeps working. These literals are the
-	// old names on purpose — the from-path keeps the retired word
-	// so old links land on the new artifact.
-	mux.Handle("/beadle.sh",
-		release.OldRouteHandler("/beadle.sh", "/guild.sh"))
+	// The #157 rename's old recipe name: a permanent redirect, so a
+	// pre-rename mail link keeps working. The literal is the old
+	// name on purpose — the from-path keeps the retired word so old
+	// links land on the new artifact.
 	mux.Handle("/beadle-recipe",
 		release.OldRouteHandler("/beadle-recipe", "/guild-recipe"))
 }
@@ -763,7 +742,7 @@ func releaseNote(rel *release.Channel) string {
 // not mounted — "listening" is a fact, not a hope.
 func accountNote(memberTokens membertoken.Store) string {
 	if memberTokens != nil {
-		return "; member API at /links, /tokens, /account/{address,tab} " +
+		return "; member API at /nodes, /tokens, /account/{address,tab} " +
 			"(member token), CLI numbers at GET /account/status (node token)"
 	}
 	return "; CLI numbers at GET /account/status (node token)"
@@ -805,10 +784,10 @@ func openCatalog(cfg serverCfg, log *slog.Logger) (*catalog.Service, error) {
 // listener the guildhall serves. A bare ":8093" addr names no host
 // — the loopback keeps the human-facing URL usable without
 // --link-base (review nit). The scheme follows the listener: a
-// guildhall serving TLS advertises https links. The base stamps the
-// installer one-liner and derives the public pages' mount prefix —
-// and, until the next protocol version, the deprecated url field
-// link.pending still mints for daemons from before #158.
+// guildhall serving TLS advertises https links. The base derives
+// the public pages' mount prefix and stamps the pages' own
+// origin-guards (the front door's copy and the joined page's
+// one-liner).
 func linkBaseURL(addr, base string, tlsOn bool) string {
 	if base != "" {
 		return base

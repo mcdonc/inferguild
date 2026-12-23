@@ -632,27 +632,6 @@ func TestVerifierConfigWiring(t *testing.T) {
 	}
 }
 
-// TestMemberHallBase pins the derivation behind showLink's printed
-// command: the daemon dials the /node websocket endpoint, and the
-// member CLI dials the hall's plain-HTTPS base — the scheme swaps,
-// the path drops. Anything the derivation cannot read comes back
-// whole.
-func TestMemberHallBase(t *testing.T) {
-	for dial, want := range map[string]string{
-		"ws://127.0.0.1:8080/node":          "http://127.0.0.1:8080",
-		"wss://hall.example/node":           "https://hall.example",
-		"ws://127.0.0.1:8080/node/":         "http://127.0.0.1:8080",
-		"wss://hall.example/guildhall/node": "https://hall.example",
-		"https://hall.example":              "https://hall.example",
-		"http://127.0.0.1:8080/node":        "http://127.0.0.1:8080",
-		"not a url":                         "not a url",
-	} {
-		if got := memberHallBase(dial); got != want {
-			t.Errorf("memberHallBase(%q) = %q, want %q", dial, got, want)
-		}
-	}
-}
-
 // TestHallDefault pins the connect defaults (#194): the member
 // verbs' hall resolves to the shared default address, `guild
 // serve`'s --guildhall defaults to the shared /node URL, and a
@@ -745,18 +724,17 @@ func TestStatusDefaultHall(t *testing.T) {
 func TestResolveIdentityStateDirTraversable(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 
-	// The first call creates the dir and hands back an unlinked
-	// store — the dialer's cue to link.
-	_, stored, linking, err := resolveIdentity("", "", dir)
+	// The first call creates the dir and hands back an empty
+	// store — the daemon's startup refusal names the fix.
+	_, stored, err := resolveIdentity("", "", dir)
 	if err != nil {
 		t.Fatalf("resolveIdentity with a fresh state dir: %v", err)
 	}
-	if !linking || stored == nil {
-		t.Fatalf("resolveIdentity: want the state-dir kind (linking, stored), "+
-			"got linking=%v stored=%v", linking, stored)
+	if stored == nil {
+		t.Fatal("resolveIdentity: want the state-dir kind (stored)")
 	}
 	if _, _, ok := stored.Current(); ok {
-		t.Fatal("a fresh state dir reports an identity — want unlinked")
+		t.Fatal("a fresh state dir reports an identity — want none")
 	}
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -778,7 +756,7 @@ func TestResolveIdentityStateDirTraversable(t *testing.T) {
 		t.Fatalf("node.json perm: got %o, want 600 — the open dir must not "+
 			"open the secret (#184)", perm)
 	}
-	_, stored, _, err = resolveIdentity("", "", dir)
+	_, stored, err = resolveIdentity("", "", dir)
 	if err != nil {
 		t.Fatalf("resolveIdentity with a stored identity: %v", err)
 	}
@@ -798,7 +776,7 @@ func TestResolveIdentityStateDirRemode(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatalf("seed a 0700 state dir: %v", err)
 	}
-	if _, _, _, err := resolveIdentity("", "", dir); err != nil {
+	if _, _, err := resolveIdentity("", "", dir); err != nil {
 		t.Fatalf("resolveIdentity over an old 0700 dir: %v", err)
 	}
 	info, err := os.Stat(dir)

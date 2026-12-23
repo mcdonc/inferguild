@@ -137,12 +137,12 @@ func openWith(t *testing.T, f *fixture) (*Channel, error) {
 }
 
 // serve mounts the channel the way guildhall main does and returns
-// the test server (its URL is the stamped origin).
+// the test server.
 func serve(t *testing.T, ch *Channel) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle("/release/{file}", ch.Handler())
-	mux.Handle("/guild.sh", ch.InstallerHandler("https://hall.example"))
+	mux.Handle("/guild-recipe", ch.RecipeHandler())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
@@ -233,15 +233,10 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 		t.Errorf("POST: status %d, want 405", resp.StatusCode)
 	}
 
-	code, script := get(t, srv, "/guild.sh")
-	if code != http.StatusOK {
-		t.Fatalf("guild.sh: status %d, want 200", code)
-	}
-	if !strings.Contains(string(script), "https://hall.example") ||
-		strings.Contains(string(script), OriginPlaceholder) {
-		t.Error(
-			"guild.sh: the origin was not stamped in (or the placeholder leaked)",
-		)
+	// guild.sh is retired (#242): the route serves nothing, and the
+	// binary the member runs attach from is the installer.
+	if code, _ := get(t, srv, "/guild.sh"); code != http.StatusNotFound {
+		t.Errorf("guild.sh: status %d, want 404 (retired, #242)", code)
 	}
 }
 
@@ -449,42 +444,6 @@ func TestOpenVerifiesPinnedMetadata(t *testing.T) {
 	_, err := openWith(t, f)
 	if err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
 		t.Errorf("swapped guild.version: err = %v, want a mismatch refusal", err)
-	}
-}
-
-// TestInstallerHandlerNeverStampsAnUnsafeBase pins the stamp-site
-// guard: an empty or shell-unsafe base leaves the placeholder in the
-// served script, which then demands an explicit URL — operator-typed
-// code never ships to a member's root shell.
-func TestInstallerHandlerNeverStampsAnUnsafeBase(t *testing.T) {
-	f := stageSet(t, nil)
-	ch, err := openWith(t, f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, base := range map[string]string{
-		"empty":     "",
-		"injection": "https://hall.example/$(reboot)",
-	} {
-		t.Run(name, func(t *testing.T) {
-			mux := http.NewServeMux()
-			mux.Handle("/guild.sh", ch.InstallerHandler(base))
-			srv := httptest.NewServer(mux)
-			t.Cleanup(srv.Close)
-
-			code, body := get(t, srv, "/guild.sh")
-			if code != http.StatusOK {
-				t.Fatalf("status %d, want 200", code)
-			}
-			if !strings.Contains(string(body), OriginPlaceholder) {
-				t.Error(
-					"the placeholder is gone — the script cannot demand an explicit URL",
-				)
-			}
-			if base != "" && strings.Contains(string(body), "$(reboot)") {
-				t.Error("the unsafe base reached the served script")
-			}
-		})
 	}
 }
 

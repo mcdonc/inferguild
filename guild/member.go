@@ -1,7 +1,7 @@
 package main
 
-// The member verbs beyond join (issue #157): link management, the
-// address re-point, the api-key mint and revoke, and the tab
+// The member verbs beyond join (issue #157): the address re-point,
+// the api-key mint and revoke, and the tab
 // — ordinary client calls to the hall's member API, the member token
 // resolved per act through memberToken. Every verb takes --hall; every
 // refusal is one line on stderr; exit codes are the house style:
@@ -15,138 +15,6 @@ import (
 	"os"
 	"strings"
 )
-
-// ---------------------------------------------------------------- link
-
-// usageLink is the link verbs' usage line.
-func usageLink() {
-	fmt.Fprintln(os.Stderr,
-		"usage: guild link list [--hall URL]\n"+
-			"       guild link approve <code> [--hall URL]\n"+
-			"       guild link deny <code> [--hall URL]")
-}
-
-// runLink implements `guild link list|approve|deny` (#157): the
-// member's link acts on their own machine — list the machines
-// asking to be linked, pull one into your account, or refuse it
-// (the machine's dial loop starts over). #158 made this the only
-// approval surface: the confirm page and its capability route are
-// retired.
-func runLink(args []string) int {
-	if len(args) == 0 {
-		usageLink()
-		return 2
-	}
-	switch args[0] {
-	case "list":
-		return runLinkList(args[1:])
-	case "approve":
-		return runLinkDecide(args[1:], "approve")
-	case "deny":
-		return runLinkDecide(args[1:], "deny")
-	default:
-		usageLink()
-		return 2
-	}
-}
-
-// linkReq is one row of GET /links' answer.
-type linkReq struct {
-	Code    string `json:"code"`
-	Expires string `json:"expires"`
-}
-
-// runLinkList implements `guild link list`.
-func runLinkList(args []string) int {
-	fs, hall := memberFlagSet("link list")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(fs)
-	if cfgCode != 0 {
-		return cfgCode
-	}
-	// No verb here takes a positional — above all not a secret:
-	// argv is visible to every process on the machine, so a pasted
-	// key is refused, not swallowed (#157's rule).
-	if fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr,
-			"guild: link list takes no arguments — secrets stay off the "+
-				"command line (the member token is $GUILD_TOKEN, the config's "+
-				"tokenfile, stdin, or the prompt)")
-		return 2
-	}
-	tok, err := memberToken(cfg.tokenfile)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: link: %v\n", err)
-		return 2
-	}
-	status, body, err := memberCall("GET", hallOf(*hall), "/links", tok, nil)
-	if err != nil {
-		return callFailed("link list", err)
-	}
-	if status != http.StatusOK {
-		return refused("link list", status, body)
-	}
-	var reqs []linkReq
-	if err := json.Unmarshal(body, &reqs); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: link list: the hall's answer is not "+
-			"a link list: %v\n", err)
-		return 1
-	}
-	if len(reqs) == 0 {
-		fmt.Println("no machines are asking to be linked")
-		return 0
-	}
-	for _, r := range reqs {
-		fmt.Printf("%s  (until %s)\n", r.Code, r.Expires)
-	}
-	return 0
-}
-
-// runLinkDecide implements `guild link approve|deny <code>`: one
-// decision, one act, the key typed or piped for it alone.
-func runLinkDecide(args []string, act string) int {
-	fs, hall := memberFlagSet("link " + act)
-	// The code reads naturally first ("guild link approve
-	// ABCD-1234"), but Go's flag parsing stops at the first
-	// positional — pull a leading one out before parsing, as
-	// runJoin does.
-	rest := args
-	var code string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		code, rest = rest[0], rest[1:]
-	}
-	if err := fs.Parse(rest); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(fs)
-	if cfgCode != 0 {
-		return cfgCode
-	}
-	if code == "" && fs.NArg() == 1 {
-		code = fs.Arg(0)
-	}
-	if code == "" {
-		usageLink()
-		return 2
-	}
-	tok, err := memberToken(cfg.tokenfile)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: link %s: %v\n", act, err)
-		return 2
-	}
-	status, body, err := memberCall("POST", hallOf(*hall),
-		"/links/"+code+"/"+act, tok, map[string]string{})
-	if err != nil {
-		return callFailed("link "+act, err)
-	}
-	if status != http.StatusOK {
-		return refused("link "+act, status, body)
-	}
-	fmt.Println(strings.TrimSpace(string(body)))
-	return 0
-}
 
 // ---------------------------------------------------------------- address
 

@@ -41,8 +41,7 @@ func TestRecipeHandlerStampsTheServedVersion(t *testing.T) {
 			body)
 	}
 	for _, want := range []string{
-		"setup probe", "setup locate", "setup check", "setup write",
-		"awaiting_member",
+		"setup probe", "setup locate", "setup check", "guild attach",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the recipe lacks %q", want)
@@ -67,12 +66,11 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 		"setup probe",
 		"setup locate",
 		"setup check",
-		"setup write",
-		"awaiting_member",
+		"guild attach",
 		"hash lane only",
-		// The facts come before the install (#147's byte floor):
-		// both texts fetch the binary first and install with the
-		// four facts, and both name the sudo requirement.
+		// The facts come before attach (#147's byte floor): both
+		// texts fetch the binary first and attach with the four
+		// facts, and both name the sudo requirement.
 		"release/guild-$goos-$goarch.tar.gz",
 		"--container <c>",
 		"run under sudo",
@@ -81,11 +79,12 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 			t.Errorf("JOINING.md's intake lacks %q", want)
 		}
 	}
-	// The doc's five steps are the recipe's five steps, in order:
-	// an agent that reads one must not meet a different order in
-	// the other.
+	// The doc's steps are the recipe's steps, in order: an agent
+	// that reads one must not meet a different order in the other.
+	// The write verb stays in the doc as the "add or correct
+	// models" escape hatch, but the intake itself is the four.
 	order := []string{
-		"setup probe", "setup locate", "setup check", "setup write",
+		"setup probe", "setup locate", "setup check",
 	}
 	last := -1
 	for _, step := range order {
@@ -95,5 +94,24 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 				step, i, last)
 		}
 		last = i
+	}
+	// The attach step itself: the intake's fifth step, after check.
+	if i := strings.LastIndex(doc, "guild attach --engine-url"); i < last {
+		t.Errorf("attach at %d, after check at %d — the intake ends with attach",
+			i, last)
+	}
+	// The retired ceremony stays out of both texts (#242): no
+	// guild.sh installer, no claim id, no approval step.
+	for _, gone := range []string{
+		"guild.sh", "awaiting_member", "guild link", "claim id",
+	} {
+		if strings.Contains(doc, gone) {
+			t.Errorf("JOINING.md still carries %q (retired, #242)",
+				gone)
+		}
+		if strings.Contains(RecipeText, gone) {
+			t.Errorf("the recipe still carries %q (retired, #242)",
+				gone)
+		}
 	}
 }

@@ -170,7 +170,7 @@ func inviteHallLog(
 		mux, nodes, led, hub.New(hub.Config{}), -100,
 	)
 	msurf := memberWiringOf(memberTokens, nil, led,
-		hub.New(hub.Config{}), founder, -100, isurf.badgesOf, log)
+		founder, -100, isurf.badgesOf, log)
 	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

@@ -263,6 +263,32 @@ func (s *NodeTokens) Bind(nodeID, member string) error {
 	return nil
 }
 
+// MintBound records a minted node identity bound to a member in
+// one transaction (#242): the member API's POST /nodes. The caller
+// mints (hub.NewNodeCredentials); this method makes the insert and
+// the binding one write, so a mint can never land unbound.
+func (s *NodeTokens) MintBound(nodeID, token, member string) error {
+	if nodeID == "" || token == "" || member == "" {
+		return fmt.Errorf(
+			"credstore: mint-bound needs a node id, a token, and a member")
+	}
+	err := s.led.WithTx(func(q *queries.Queries) error {
+		if err := q.UpsertNodeToken(context.Background(),
+			queries.UpsertNodeTokenParams{
+				NodeID: nodeID, Token: token, Issued: now(),
+			}); err != nil {
+			return err
+		}
+		_, err := q.BindNodeToken(context.Background(),
+			queries.BindNodeTokenParams{Member: member, NodeID: nodeID})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("credstore: mint node for %s: %w", member, err)
+	}
+	return nil
+}
+
 // Revoke removes a node's credential; an unknown node is an error.
 func (s *NodeTokens) Revoke(nodeID string) error {
 	n, err := queries.New(s.led.DB()).DeleteNodeToken(

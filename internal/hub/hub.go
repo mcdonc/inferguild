@@ -52,8 +52,9 @@ const (
 // completed by defaults in New.
 //
 // Store is the node-credential persistence hello authenticates
-// against and link.granted mints into (PROTOCOL.md §2): Lookup /
-// Mint / Bind / Revoke, see internal/identity. When Store is nil,
+// against and node identities mint into (the member API's
+// POST /nodes, #242): Lookup / Mint / Bind / Revoke, see
+// internal/identity. When Store is nil,
 // Tokens becomes a Store — the phase-0 manual-minting shortcut's
 // compat view, kept so existing wiring and tests keep working; an
 // empty map authenticates nobody. When Store is set, Tokens is
@@ -64,22 +65,14 @@ type Config struct {
 	// node credentials; default: a view over Tokens
 	Store identity.Store
 	// the held Book of Rates; nil: no catalog, welcome carries 0 (§4's §1 half)
-	Catalog Catalog
-	// URLBase mints link.pending's deprecated url field (#158): the
-	// hall's public base, so daemons from before the retraction
-	// decode the frame. The url names a retired route — it opens
-	// nothing — and the field dies at the next protocol version.
-	// Empty (the zero value): no url mints.
-	URLBase string
-	// how long a link code stays approvable; default 10m
-	LinkCodeTTL  time.Duration
+	Catalog      Catalog
 	HeartbeatS   int           // advertised in welcome; default 10
 	PingInterval time.Duration // between pings; default 20s
 	// per-ping pong deadline; default PingInterval
 	PingTimeout time.Duration
 	// consecutive missed pings before offline; default 3
 	MaxMisses int
-	// waiting for hello (or link.request) after upgrade; default 10s
+	// waiting for hello after upgrade; default 10s
 	HandshakeTimeout time.Duration
 	// max bytes of one inbound frame; default 1 MiB
 	ReadLimit int64
@@ -128,9 +121,6 @@ type Config struct {
 func (c *Config) setDefaults() {
 	if c.Store == nil {
 		c.Store = identity.NewMap(c.Tokens)
-	}
-	if c.LinkCodeTTL <= 0 {
-		c.LinkCodeTTL = DefaultLinkCodeTTL
 	}
 	if c.HeartbeatS <= 0 {
 		c.HeartbeatS = DefaultHeartbeatS
@@ -184,8 +174,7 @@ type entry struct {
 }
 
 // Hub owns the node registry and the /node endpoint. Create with New;
-// mount Handler; query Get/Nodes; approve links with ApproveLink;
-// shut down with Close.
+// mount Handler; query Get/Nodes; shut down with Close.
 type Hub struct {
 	cfg Config
 	log *slog.Logger
@@ -194,7 +183,6 @@ type Hub struct {
 	closed   bool
 	nodes    map[string]*entry     // node_id → entry
 	sessions map[*session]struct{} // live sessions, from track to dropSession
-	links    map[string]*linkState // link code → pending §2 link
 	done     sync.WaitGroup        // running session goroutines
 
 	mid atomic.Int64 // message ids for frames this hub sends
@@ -237,7 +225,6 @@ func New(cfg Config) *Hub {
 		log:      cfg.Log,
 		nodes:    make(map[string]*entry),
 		sessions: make(map[*session]struct{}),
-		links:    make(map[string]*linkState),
 	}
 	h.handlers.Store(
 		&handlers{onFrame: cfg.OnFrame, onNodeDown: cfg.OnNodeDown},

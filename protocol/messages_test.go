@@ -61,35 +61,6 @@ var wireCases = []struct {
 		  "server_time":"2026-12-20T12:00:00Z"}`,
 	},
 	{
-		"link.request §2",
-		&LinkRequest{Envelope: env(TypeLinkRequest, "m_03H")},
-		`{"v":1,"type":"link.request","mid":"m_03H","ts":"2026-12-20T12:00:00Z"}`,
-	},
-	{
-		"link.pending §2",
-		&LinkPending{
-			Envelope: env(TypeLinkPending, "m_04H"),
-			Code:     "ABCD-1234",
-		},
-		`{"v":1,"type":"link.pending","mid":"m_04H","ts":"2026-12-20T12:00:00Z",
-		  "code":"ABCD-1234"}`,
-	},
-	{
-		"link.poll §2",
-		&LinkPoll{Envelope: env(TypeLinkPoll, "m_05H")},
-		`{"v":1,"type":"link.poll","mid":"m_05H","ts":"2026-12-20T12:00:00Z"}`,
-	},
-	{
-		"link.granted §2",
-		&LinkGranted{
-			Envelope: env(TypeLinkGranted, "m_06H"),
-			NodeID:   "n_7f3a",
-			Token:    "ntok_x",
-		},
-		`{"v":1,"type":"link.granted","mid":"m_06H","ts":"2026-12-20T12:00:00Z",
-		  "node_id":"n_7f3a","token":"ntok_x"}`,
-	},
-	{
 		"capacity §3",
 		&Capacity{
 			Envelope: env(TypeCapacity, "m_07H"),

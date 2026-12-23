@@ -3,17 +3,17 @@
 # real binaries (issue #54, attach-only since #110): a release set
 # staged the way the Nix release-set build stages it (tarballs,
 # version stamp, pinned key, checksums), the guildhall serving it
-# from --release-dir, the guild.sh installer running against it under
-# GUILD_INSTALL_ROOT, and the installed daemon dialing, requesting
-# a link, and being approved — the unit's own ExecStart line, run
-# directly with the test root prefixed.
+# from --release-dir, the set fetched and verified the way a bare
+# machine does, `guild attach` minting the identity against it, and
+# the daemon dialing — the unit's own ExecStart line, run directly
+# with the test root prefixed (#242: guild.sh is retired; the
+# binary the member runs attach from is the installer).
 #
 # Pinned here: every served artifact matches the SHA256SUMS (fetch,
-# then sha256sum -c), the installer refuses a tampered artifact with
-# nothing installed, a guildhall refuses to boot on a tampered dir,
-# and the manifest advertises the staged daemon set. The set is
-# serving nodes only — there is no engine bundle to stage or install
-# (#110).
+# then sha256sum -c), a guildhall refuses to boot on a tampered
+# dir, and the manifest advertises the staged daemon set. The set
+# is serving nodes only — there is no engine bundle to stage or
+# install (#110).
 #
 # Requires the devenv shell: the Go toolchain is nix-provisioned.
 set -euo pipefail
@@ -74,11 +74,9 @@ done
 [ -n "$up" ] || fail "the guildhall never came up: $(cat "$tmp/guildhall.log")"
 grep -q "release channel open" "$tmp/guildhall.log" || fail "no release-channel boot line: $(cat "$tmp/guildhall.log")"
 
-echo "release-lane: the installer's URL is stamped into the served script" >&2
-script="$tmp/guild.sh"
-curl -fsSL "http://$addr/guild.sh" -o "$script"
-grep -q "__GUILDHALL_URL__" "$script" && fail "the served script still carries the placeholder"
-grep -q "http://$addr" "$script" || fail "the served script does not carry the hall's URL"
+echo "release-lane: the served installer route is gone (#242)" >&2
+sc=$(curl -s -o /dev/null -w '%{http_code}' "http://$addr/guild.sh")
+[ "$sc" = "404" ] || fail "guild.sh answered $sc, want the retired 404"
 
 echo "release-lane: every served artifact matches the SHA256SUMS" >&2
 dl="$tmp/dl"
@@ -108,104 +106,62 @@ sleep 1
 kill -0 "$gh2" 2>/dev/null && fail "the guildhall booted on a tampered dir"
 grep -q "sha256 mismatch" "$tmp/tampered.log" || fail "the tampered boot did not name the mismatch: $(cat "$tmp/tampered.log")"
 
-echo "release-lane: running the installer under the test root (attach, #110)" >&2
+echo "release-lane: the bare-machine fetch and the attach command (#242)" >&2
 inst="$tmp/root"
-GUILD_INSTALL_ROOT="$inst" sh "$script" --yes \
+mkdir -p "$inst/usr/local/bin"
+curl -fsSL "http://$addr/release/guild-linux-amd64.tar.gz" \
+  | tar -xz -C "$inst/usr/local/bin" guild
+test -x "$inst/usr/local/bin/guild" || fail "the fetched binary did not land"
+( cd "$dl" && sha256sum -c SHA256SUMS > /dev/null ) \
+  || fail "the fetched set does not match the sums"
+demo_mtok=$("$tmp/guildhall" token issue --member demo --ledger "$tmp/ledger.db")
+GUILD_TOKEN="$demo_mtok" "$inst/usr/local/bin/guild" attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
-  --container gguf --path /srv/models/qwen3-32b \
-  --quant q4_k_m --context 32768 "http://$addr" \
-  &> "$tmp/install.log" || fail "the installer failed: $(cat "$tmp/install.log")"
-grep -q "verified: checksums pass" "$tmp/install.log" || fail "no verification line: $(cat "$tmp/install.log")"
-test -x "$inst/usr/local/bin/guild" || fail "the daemon binary did not install"
-jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and .models[0].id == "qwen3-32b" and .models[0].container == "gguf" and .models[0].quant == "q4_k_m" and .models[0].context == 32768' \
+  --container gguf --path dev/weights \
+  --quant q4_k_m --context 32768 \
+  --state "$inst/var/lib/inferguild" --engine "$inst/var/lib/inferguild/engine.json" \
+  --hall "http://$addr" &> "$tmp/attach.log" \
+  || fail "guild attach failed: $(cat "$tmp/attach.log")"
+grep -q "this machine is n_" "$tmp/attach.log" \
+  || fail "attach never named the identity: $(cat "$tmp/attach.log")"
+test -f "$inst/var/lib/inferguild/node.json" \
+  || fail "attach wrote no node.json"
+jq -e '.url == "http://127.0.0.1:8000" and .models[0].id == "qwen3-32b" and .models[0].container == "gguf" and .models[0].quant == "q4_k_m" and .models[0].context == 32768' \
   "$inst/var/lib/inferguild/engine.json" > /dev/null \
-  || fail "the installed engine config is wrong: $(cat "$inst/var/lib/inferguild/engine.json")"
+  || fail "the written engine config is wrong: $(cat "$inst/var/lib/inferguild/engine.json")"
 
 echo "release-lane: a model with no container is refused (#147)" >&2
-if GUILD_INSTALL_ROOT="$tmp/root-nofacts" sh "$script" --yes \
-  --engine-url http://127.0.0.1:8000 --model qwen3-32b "http://$addr" \
-  &> "$tmp/nofacts.log"; then
-  fail "the installer accepted an id-only model"
+if GUILD_TOKEN="$demo_mtok" "$inst/usr/local/bin/guild" attach \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b \
+  --state "$tmp/nofacts-state" --engine "$tmp/nofacts-engine.json" \
+  --hall "http://$addr" &> "$tmp/nofacts.log"; then
+  fail "attach accepted an id-only model"
 fi
 grep -q "container" "$tmp/nofacts.log" \
   || fail "the refusal does not name the container floor: $(cat "$tmp/nofacts.log")"
-grep -q "User=guild" "$inst/etc/systemd/system/guild.service" \
-  || fail "the unit does not name the dedicated user"
 
 echo "release-lane: no --engine-url is refused — attach-only (#110)" >&2
-if GUILD_INSTALL_ROOT="$tmp/root-nourl" sh "$script" --yes "http://$addr" &> "$tmp/nourl.log"; then
-  fail "the installer ran without an engine URL"
+if GUILD_TOKEN="$demo_mtok" "$inst/usr/local/bin/guild" attach \
+  --model qwen3-32b \
+  --state "$tmp/nourl-state" --engine "$tmp/nourl-engine.json" \
+  --hall "http://$addr" &> "$tmp/nourl.log"; then
+  fail "attach ran without an engine URL"
 fi
-grep -q "attach-only" "$tmp/nourl.log" \
-  || fail "the refusal does not name the attach-only rule: $(cat "$tmp/nourl.log")"
-test ! -e "$tmp/root-nourl/usr/local/bin/guild" \
-  || fail "the refused install wrote files"
+grep -q "engine" "$tmp/nourl.log" \
+  || fail "the refusal does not name the engine rule: $(cat "$tmp/nourl.log")"
 
-echo "release-lane: a tampered artifact refuses the install, touching nothing" >&2
-cp "$rel/guild-linux-amd64.tar.gz" "$tmp/keep.tar.gz"
-printf 'x' >> "$rel/guild-linux-amd64.tar.gz"
-if GUILD_INSTALL_ROOT="$tmp/root2" sh "$script" --yes \
-  --engine-url http://127.0.0.1:8000 --model qwen3-32b \
-  --container gguf --path /srv/models/qwen3-32b \
-  --quant q4_k_m --context 32768 "http://$addr" \
-  &> "$tmp/tamper-install.log"; then
-  fail "the installer accepted a tampered artifact"
-fi
-grep -q "checksum does not match" "$tmp/tamper-install.log" \
-  || fail "the installer did not name the checksum refusal: $(cat "$tmp/tamper-install.log")"
-test -f "$inst/usr/local/bin/guild" || fail "the refusal disturbed the earlier install"
-cp "$tmp/keep.tar.gz" "$rel/guild-linux-amd64.tar.gz"
-
-echo "release-lane: attach mode — the daemon points at an engine the member runs" >&2
-att="$tmp/root-attach"
-GUILD_INSTALL_ROOT="$att" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
-  --model qwen3-32b --container gguf --path /srv/models/qwen3-32b \
-  --quant q4_k_m --context 32768 "http://$addr" &> "$tmp/attach.log" ||
-  fail "the attach install failed: $(cat "$tmp/attach.log")"
-grep -q "attach to your engine at http://127.0.0.1:8000" "$tmp/attach.log" \
-  || fail "the attach install did not name the attach path: $(cat "$tmp/attach.log")"
-test ! -e "$att/var/lib/inferguild/engines" || fail "attach mode installed a bundle"
-jq -e '.url == "http://127.0.0.1:8000" and .identity == "attached" and (.models | length) == 1 and .models[0].id == "qwen3-32b" and ((.command // []) | length) == 0' \
-  "$att/var/lib/inferguild/engine.json" > /dev/null \
-  || fail "the attach engine config is wrong: $(cat "$att/var/lib/inferguild/engine.json")"
-echo "release-lane: attach mode takes several models behind the one URL (the map, #81)" >&2
-GUILD_INSTALL_ROOT="$tmp/root-attach2" sh "$script" --yes --engine-url http://127.0.0.1:8000 \
-  --model qwen3-32b --container gguf --path /srv/models/qwen3-32b \
-  --quant q4_k_m --context 32768 \
-  --model gpt-oss-20b --container safetensors --path /srv/models/gpt-oss-20b \
-  --quant fp8 --context 16384 "http://$addr" &> "$tmp/attach-map.log" \
-  || fail "the multi-model attach install failed: $(cat "$tmp/attach-map.log")"
-jq -e '.url == "http://127.0.0.1:8000" and (.models | length) == 2 and .models[0].id == "qwen3-32b" and .models[1].id == "gpt-oss-20b"' \
-  "$tmp/root-attach2/var/lib/inferguild/engine.json" > /dev/null \
-  || fail "the multi-model attach config is wrong: $(cat "$tmp/root-attach2/var/lib/inferguild/engine.json")"
-
-echo "release-lane: the installed daemon dials — the unit's ExecStart, run under the test root" >&2
-# The unit's ExecStart is exactly this command with unprefixed
-# paths; under the test root the same line runs against the staged
-# install (the systemd-enable path itself is exercised on a real
-# member machine, not in this lane).
-exec_line=$(sed -n 's/^ExecStart=//p' "$inst/etc/systemd/system/guild.service")
-exec_line=$(printf '%s' "$exec_line" | sed \
-  -e "s|/usr/local/bin|$inst/usr/local/bin|g" \
-  -e "s|/var/lib/inferguild|$inst/var/lib/inferguild|g" \
-  -e "s|/etc/inferguild|$inst/etc/inferguild|g")
-eval "$exec_line" &> "$tmp/guild.log" &
+echo "release-lane: the installed daemon dials — the attach-written state, run directly" >&2
+( cd "$inst" && GUILD_INSTALL_ROOT="$inst" "$inst/usr/local/bin/guild" serve \
+  --guildhall "ws://$addr/node" \
+  --state "$inst/var/lib/inferguild" \
+  --engine "$inst/var/lib/inferguild/engine.json" \
+  --catalog-key "$dl/guild-engine-signing.pub" ) &> "$tmp/guild.log" &
 bd=$!
-code=""
-for _ in $(seq 1 200); do
-  code=$(grep -m1 -oE 'code [A-Z0-9-]+' "$tmp/guild.log" 2>/dev/null | cut -d' ' -f2 || true)
-  [ -n "$code" ] && break
-  sleep 0.1
-done
-[ -n "$code" ] || fail "the installed daemon never requested a link: $(cat "$tmp/guild.log")"
-echo "release-lane: approving the machine (code $code) as member demo, under the member token" >&2
-demo_mtok=$("$tmp/guildhall" token issue --member demo --ledger "$tmp/ledger.db")
-GUILD_TOKEN="$demo_mtok" "$tmp/daemon" link approve "$code" --hall "http://$addr" > /dev/null
 ok=""
 for _ in $(seq 1 200); do
   grep -q "guildhall connected" "$tmp/guild.log" && ok=1 && break
   sleep 0.1
 done
-[ -n "$ok" ] || fail "the installed daemon never authenticated after the grant: $(cat "$tmp/guild.log" "$tmp/guildhall.log")"
+[ -n "$ok" ] || fail "the attached daemon never authenticated: $(cat "$tmp/guild.log")"
 
-echo "release-lane: install, verify, serve, dial — the release channel works end to end" >&2
+echo "release-lane: fetch, verify, attach, serve, dial — the release channel works end to end" >&2

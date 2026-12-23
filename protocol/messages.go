@@ -15,10 +15,6 @@ import (
 const (
 	TypeHello             = "hello"
 	TypeWelcome           = "welcome"
-	TypeLinkRequest       = "link.request"
-	TypeLinkPending       = "link.pending"
-	TypeLinkPoll          = "link.poll"
-	TypeLinkGranted       = "link.granted"
 	TypeCapacity          = "capacity"
 	TypeCatalogUpdate     = "catalog.update"
 	TypeJobStart          = "job.start"
@@ -152,11 +148,10 @@ const (
 	CodeInternal           = "internal"
 )
 
-// Hello is the first frame a linked daemon sends on connect
-// (PROTOCOL.md §1). A first-time node without a token uses the linking
-// flow (§2) instead of sending Hello with one. daemon.engine is the
-// llama.cpp build string; the guildhall routes against its build
-// number (engine_build_min, §4).
+// Hello is the first frame a daemon sends on connect (PROTOCOL.md
+// §1) — every node holds a minted identity (#242: the attach
+// command). daemon.engine is the llama.cpp build string; the
+// guildhall routes against its build number (engine_build_min, §4).
 type Hello struct {
 	Envelope
 	NodeID string       `json:"node_id"`
@@ -213,42 +208,6 @@ type Welcome struct {
 	HeartbeatS     int       `json:"heartbeat_s"`
 	CatalogVersion int       `json:"catalog_version"`
 	ServerTime     time.Time `json:"server_time"`
-}
-
-// LinkRequest opens the device-flow linking (§2): a node that has never
-// been linked, or whose token was revoked, asks for human approval.
-// The doc leaves its payload unspecified — the connection itself is
-// the linking session; link.pending carries the human-facing code.
-type LinkRequest struct {
-	Envelope
-}
-
-// LinkPending is the guildhall's reply to link.request (§2): the
-// code the daemon displays. A member approves it from the CLI under
-// their member token (#158). DeprecatedURL keeps the frame decodable
-// for daemons from before the retraction — it names a retired
-// route, and the field dies at the next protocol version. New
-// daemons never read it.
-type LinkPending struct {
-	Envelope
-	Code          string `json:"code"`
-	DeprecatedURL string `json:"url,omitempty"`
-}
-
-// LinkPoll asks the guildhall whether the pending link was approved
-// (§2). Payload unspecified in the doc, like link.request: the
-// connection scopes the poll to the link it opened.
-type LinkPoll struct {
-	Envelope
-}
-
-// LinkGranted is the reply once a member approves the link (§2): the
-// node's identity and token. From then on the node authenticates with
-// hello.
-type LinkGranted struct {
-	Envelope
-	NodeID string `json:"node_id"`
-	Token  string `json:"token"`
 }
 
 // Capacity is the daemon's advertisement, sent every heartbeat_s and
@@ -899,10 +858,6 @@ type Error struct {
 var messageTypes = map[string]func() Message{
 	TypeHello:             func() Message { return &Hello{} },
 	TypeWelcome:           func() Message { return &Welcome{} },
-	TypeLinkRequest:       func() Message { return &LinkRequest{} },
-	TypeLinkPending:       func() Message { return &LinkPending{} },
-	TypeLinkPoll:          func() Message { return &LinkPoll{} },
-	TypeLinkGranted:       func() Message { return &LinkGranted{} },
 	TypeCapacity:          func() Message { return &Capacity{} },
 	TypeCatalogUpdate:     func() Message { return &CatalogUpdate{} },
 	TypeJobStart:          func() Message { return &JobStart{} },

@@ -38,9 +38,9 @@ Conventions:
 ## 1. Session lifecycle
 
 ```
-offline → linking → active ⇄ paused
-                     ⇅ unhealthy (engine down; still connected)
-                  ↘ draining → offline
+offline → active ⇄ paused
+            ⇅ unhealthy (engine down; still connected)
+         ↘ draining → offline
 ```
 
 `unhealthy` stays inside the connected states on purpose (§3): the
@@ -71,8 +71,10 @@ has not yet proven it can serve.
             "engine": "llama.cpp b1234", "os": "linux"}}
 ```
 
-A first-time node without a token uses the linking flow (§2) instead
-of sending `hello` with one.
+A node with no stored identity does not get that far: the daemon
+refuses at startup instead (the identity is minted by `guild
+attach`, the member's one command, #242 — hello is the only
+handshake).
 
 ### welcome — guildhall → daemon
 
@@ -82,54 +84,35 @@ of sending `hello` with one.
  "server_time": "2026-12-20T12:00:00Z"}
 ```
 
-## 2. Linking a new node (device flow)
+## 2. Node identity — the attach command
 
-A node that has never been linked — or whose token was revoked — asks
-for a human approval:
+The device flow this section once specified (link.request →
+link.pending → poll → link.granted, a human approving a code) is
+retired (#242). The flow assumed nobody was home on the node
+machine — but attaching requires a human at its keyboard (sudo,
+the engine URL, the weights path), and that human is the member.
 
-1. The daemon sends `link.request`.
-2. The guildhall replies `link.pending` with a code:
-   `{"type": "link.pending", "code": "ABCD-1234"}`. No URL exists
-   for the member to open (#158): approval happens from the CLI.
-3. The daemon displays the code. A member approves it from the CLI
-   — `guild link approve ABCD-1234`, driven by the member API
-   (§12) under the member token — binding the node to their account.
-   Daemons from before #158 decode a `url` field beside the code;
-   halls still mint it for them, and it dies at the next protocol
-   version. It names a retired route: it opens nothing, and new
-   daemons never read it.
-4. The daemon polls with `link.poll`; on approval the guildhall
-   replies `link.granted`:
-   `{"type": "link.granted", "node_id": "n_7f3a...",
-     "token": "ntok_..."}`.
-5. From then on the node authenticates with `hello`.
+The replacement is one member-API call:
 
-Implementation rules (phased in with the flow itself):
+- The member runs `guild attach` on the machine being attached.
+  The member token authenticates it (the invitation already
+  answered the trust question), the command writes the engine
+  config through the setup verbs' validators, and calls
+  `POST /nodes` (§12) — the guildhall mints `node_id` + `ntok_...`
+  and binds them to the caller in one ledger transaction.
+- The command writes the identity to the state dir's `node.json`
+  (0600). The daemon's first `hello` carries it — connected,
+  serving, one connection, no waiting phase.
 
-- **Polling is answered, not silent.** While no approval exists, a
-  `link.poll` is answered with `link.pending` again — the same
-  code. A short-lived code that expires before approval is
-  re-minted: the next poll carries a fresh `link.pending`, and the
-  member approves the new code.
-- **The connection is the linking session.** The code lives as long
-  as the connection that opened it: a dropped connection ends its
-  link, and approval after that answers "unknown code".
-- **`link.granted` ends the session.** The guildhall closes the
-  connection after sending it; the node reconnects and
-  authenticates with `hello`. A code grants exactly once — after
-  the grant it is spent, and approving it again answers "unknown
-  code".
-- **Approval is the member token's act.** The code is an object name,
-  not a capability: `POST /links/<code>/approve` on the member API
-  (§12) authenticates the Bearer member token and reads the member
-  from it — the machine joins the token's own account, never one a
-  parameter names (#158). The capability route the confirm page
-  drove (`POST /link/<code>/approve`, the code as the whole
-  credential) is retired with the page.
+The member token is used for the one mint call and never written
+anywhere on the node: the daemon's runtime credential is the
+scoped node identity alone. A node whose token is rejected
+(a revoked or replaced row) discards it and refuses — the fix is
+a fresh `guild attach`, not anything the daemon does on its own.
 
-Phase-0 shortcut: the guildhall operator may mint a token manually and
-configure the daemon with it directly. The device flow is the target
-shape; the paste is a convenience, not a second mechanism.
+Phase-0 shortcut: the guildhall operator may mint a token manually
+and configure the daemon with it directly (the `--node`/`--tokens`
+pair). The paste is a convenience, not a second mechanism.
 
 ## 3. Capacity advertisement — daemon → guildhall
 
@@ -767,15 +750,14 @@ artifacts. The facts an entry needs — container, weights path,
 bytes, digest — live on the member's machine. This section carries
 them over the protocol instead of through a conversation: the node
 proposes its entry, the founder blesses it, the catalog flows back.
-After the invite, the member and the founder exchange exactly two
-artifacts: the member token and the link URL. Model onboarding is
-in-band.
+After the invite, the member and the founder exchange exactly one
+artifact: the member token. Model onboarding is in-band.
 
 ### model.propose — daemon → guildhall
 
 The daemon sends model.propose when a configured model it can hash
-in place is absent from the accepted catalog: when it links, and
-again whenever a catalog.update lands. The frame is
+in place is absent from the accepted catalog: after every accepted
+hello, and again whenever a catalog.update lands. The frame is
 member-authenticated — the guildhall accepts it only on a session
 that hello'd (§1), because the queue attributes the draft to the
 member the node belongs to. A daemon whose draft is already sent
@@ -820,8 +802,8 @@ therefore hash-rung eligible. The frame carries no tier and no
 price — those are guild policy, never member input, and the
 approval carries them, not the proposal.
 
-The guildhall refuses a frame from a linking session
-(bad_message), a frame past the shape above (bad_message), and a
+The guildhall refuses a frame past the shape above (bad_message)
+and a
 frame from a node with no member binding (silently: nothing to
 attribute, nothing to queue). A guildhall holding no proposal
 queue ignores the type by the forward-compatibility rule.
@@ -927,9 +909,7 @@ and a refusal is the fixed 401 or the route's own honest status.
 | ---- | ----- | ---- | --- |
 | join | `POST /invite/{code}/redeem` | the code | one redemption: the member token minted for the attested invitee (201, the token shown once) |
 | read the attestation | `GET /invite/{code}` | the code | who vouched for whom, until when (§10) |
-| list links | `GET /links` | member token | the machines asking to be linked, codes ascending |
-| approve a link | `POST /links/{code}/approve` | member token | the machine joins the caller's own account; the §2 grant follows on the node's next poll |
-| deny a link | `POST /links/{code}/deny` | member token | the request dies and the machine's reconnect loop starts over |
+| mint a node identity | `POST /nodes` | member token | the node_id and ntok_ minted and bound to the caller in one ledger transaction (#242; the reply's plaintext exists once, the store holds the hash) |
 | re-point the address | `POST /account/address` | member token | §10's address act, recorded as a member_events row |
 | mint an API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
 | revoke an API key | `POST /tokens/revoke` | member token | one of the caller's own tokens, by its plaintext |

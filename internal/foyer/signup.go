@@ -222,17 +222,20 @@ func (s *Surface) signupAction(code string) string {
 	return s.Prefix + "/signup/" + url.PathEscape(code)
 }
 
-// installLine is the success page's stamped one-liner: the same
-// guarded origin the front door prints (shell-unsafe bytes and
-// non-web schemes never reach the page), empty when the hall
-// advertises no installable origin.
+// installLine is the success page's stamped one-liner: the hall's
+// release fetch and the attach command (#242 — guild.sh is
+// retired; the binary the member runs attach from is the
+// installer), empty when the hall advertises no usable origin.
 func (s *Surface) installLine() string {
 	origin := s.stampedOrigin()
-	if !s.Installer || origin == "<your-guildhall-url>" {
+	if origin == "<your-guildhall-url>" {
 		return ""
 	}
-	return "curl -fsSL " + origin + "/guild.sh | sh -s -- " +
-		"--engine-url http://127.0.0.1:8000 --model qwen3-32b"
+	return "curl -fsSL " + origin +
+		"/release/guild-$(uname -s | tr A-Z a-z)-$(uname -m | " +
+		"sed 's/x86_64/amd64/;s/aarch64\\|arm64/arm64/').tar.gz | " +
+		"tar -xz guild && ./guild attach --engine-url " +
+		"http://127.0.0.1:8000 --model qwen3-32b"
 }
 
 // signupData is the signup page's render: the attestation (who

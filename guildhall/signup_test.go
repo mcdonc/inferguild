@@ -10,7 +10,6 @@ package main
 // the page renders and refusals in internal/foyer.
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -22,15 +21,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/membertoken"
-	"github.com/mcdonc/inferguild/protocol"
 )
 
 // memberTokenShape is the minted key's shape in a rendered page.
@@ -74,7 +70,7 @@ func signupHall(t *testing.T) (
 		founder: "founder", sender: nil, mailOff: "--smtp-addr",
 		log: log, floorDefault: -100,
 	}
-	msurf := memberWiringOf(memberTokens, apiKeys, led, h, "founder", -100,
+	msurf := memberWiringOf(memberTokens, apiKeys, led, "founder", -100,
 		isurf.badgesOf, log)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
@@ -172,10 +168,11 @@ func selfInvite(
 
 // TestSignupJourney is the no-chat journey's Go-side pin (#120):
 // invite → signup page → key shown once → the ledger's accepted
-// row → the key opening the tab → the key approving the member's
-// own machine. Serving rides the signup-lane script.
+// row → the key opening the tab → the key minting the member's
+// own machine's node identity. Serving rides the signup-lane
+// script.
 func TestSignupJourney(t *testing.T) {
-	srv, led, memberTokens, h, _, fkey := signupHall(t)
+	srv, led, memberTokens, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	// The page: the attestation, the rules, the form.
@@ -288,15 +285,19 @@ func TestSignupJourney(t *testing.T) {
 		t.Errorf("the machine door's key does not resolve in the key store")
 	}
 
-	// Self-approval: the machine asks, the minted key answers —
-	// no founder in the loop (#116's page, driven here through the
-	// member API the confirm page shares).
-	linkCode, closeLink := openLink(t, h, srv)
-	defer closeLink()
-	sc, body = htmlDo(t, srv, cyToken, http.MethodPost,
-		"/links/"+linkCode+"/approve", "")
-	if sc != http.StatusOK || !strings.Contains(body, `"member": "cy"`) {
-		t.Fatalf("self-approval: %d %s", sc, body)
+	// The mint the minted key authorizes (#242): POST /nodes binds
+	// the machine to the caller's own account — no code, no
+	// waiting phase.
+	sc, body = htmlDo(t, srv, cyToken, http.MethodPost, "/nodes", "")
+	if sc != http.StatusCreated {
+		t.Fatalf("node mint: %d %s", sc, body)
+	}
+	for _, want := range []string{
+		`"member": "cy"`, `"node_id": "n_`, `"token": "ntok_`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("node mint reply lacks %q: %s", want, body)
+		}
 	}
 }
 
@@ -459,48 +460,5 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 		// The founder's key plus exactly one survivor.
 		t.Fatalf("the ledger holds %d member tokens; want the founder's "+
 			"plus one survivor", entries)
-	}
-}
-
-func openLink(t *testing.T, h *hub.Hub, srv *httptest.Server) (string, func()) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	conn, _, err := websocket.Dial(ctx, srv.URL+"/node", nil)
-	if err != nil {
-		cancel()
-		t.Fatalf("dial /node: %v", err)
-	}
-	b, err := protocol.Marshal(&protocol.LinkRequest{
-		Envelope: protocol.Envelope{
-			V: protocol.Version, Type: protocol.TypeLinkRequest,
-			MID: "m_t", TS: time.Now().UTC(),
-		},
-	})
-	if err != nil {
-		cancel()
-		t.Fatalf("marshal link.request: %v", err)
-	}
-	if err := conn.Write(ctx, websocket.MessageText, b); err != nil {
-		cancel()
-		t.Fatalf("write link.request: %v", err)
-	}
-	typ, rb, err := conn.Read(ctx)
-	if err != nil {
-		cancel()
-		t.Fatalf("read link.pending: %v", err)
-	}
-	msg, err := protocol.Decode(rb)
-	if err != nil || typ != websocket.MessageText {
-		cancel()
-		t.Fatalf("link.pending did not decode: %v", err)
-	}
-	p, ok := msg.(*protocol.LinkPending)
-	if !ok {
-		cancel()
-		t.Fatalf("want link.pending, got %T", msg)
-	}
-	return p.Code, func() {
-		cancel()
-		conn.CloseNow()
 	}
 }

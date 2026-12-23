@@ -84,14 +84,13 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 	mountReleaseChannel(
 		mux,
 		ch,
-		"https://hall.example",
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
 	for path, want := range map[string]string{
-		"/guild.sh":           "https://hall.example",
+		"/guild-recipe":       "setup probe",
 		"/release/SHA256SUMS": "guild-linux-amd64.tar.gz",
 	} {
 		resp, err := http.Get(srv.URL + path) //nolint:noctx // test
@@ -127,13 +126,12 @@ func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	mountReleaseChannel(
 		mux,
 		nil,
-		"https://hall.example",
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	resp, err := http.Get(srv.URL + "/guild.sh") //nolint:noctx // test
+	resp, err := http.Get(srv.URL + "/guild-recipe") //nolint:noctx // test
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,43 +143,3 @@ func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 
 // sortNames keeps the fixture writer honest if it grows.
 var _ = sort.Strings
-
-// TestMountReleaseChannelRefusesUnstampableOrigin pins the stamp
-// guard: a base with shell metacharacters is never injected into the
-// served script — the installer keeps its placeholder and demands an
-// explicit URL instead.
-func TestMountReleaseChannelRefusesUnstampableOrigin(t *testing.T) {
-	dir := t.TempDir()
-	stageReleaseFixture(t, dir)
-	ch, err := release.Open(release.Config{Dir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	mountReleaseChannel(
-		mux,
-		ch,
-		"https://hall.example/$(reboot)",
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-	)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-
-	resp, err := http.Get(srv.URL + "/guild.sh") //nolint:noctx // test
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d, want 200 (unstamped fallback)", resp.StatusCode)
-	}
-	if strings.Contains(string(body), "$(reboot)") {
-		t.Error("the injected base reached the served script")
-	}
-	if !strings.Contains(string(body), release.OriginPlaceholder) {
-		t.Error(
-			"the script kept no placeholder — it cannot demand an explicit URL",
-		)
-	}
-}
