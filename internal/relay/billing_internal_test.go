@@ -122,4 +122,47 @@ func TestCostAtTheRung(t *testing.T) {
 	}
 }
 
+// TestDiscountedPrompt pins #257's cache discount: the gateway keeps
+// its own prompt total and drops the share the engine served from its
+// prefix cache. The table pins the ratio basis (the node's
+// cached/prompt split, applied to the gateway's prompt), the zero rate
+// (cached tokens bill nothing), the clamps (a report claiming more
+// cache than its own prompt is read as "all of it"), and the
+// no-report and no-cache passthroughs.
+func TestDiscountedPrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		prompt int64
+		rep    *protocol.UsageReport
+		want   int64
+	}{
+		{"nil report leaves the prompt whole", 1000, nil, 1000},
+		{"zero cached bills the whole prompt", 1000,
+			&protocol.UsageReport{PromptTokens: 1000}, 1000},
+		{"node reports no prompt, no split", 1000,
+			&protocol.UsageReport{CachedPromptTokens: 500}, 1000},
+		{"zero gateway prompt stays zero", 0,
+			&protocol.UsageReport{PromptTokens: 1000, CachedPromptTokens: 500}, 0},
+		{"half cache halves the prompt", 1000,
+			&protocol.UsageReport{PromptTokens: 1000, CachedPromptTokens: 500}, 500},
+		{"full cache bills no prompt", 1000,
+			&protocol.UsageReport{PromptTokens: 1000, CachedPromptTokens: 1000}, 0},
+		{"cache beyond the node prompt reads as all of it", 1000,
+			&protocol.UsageReport{PromptTokens: 1000, CachedPromptTokens: 4000}, 0},
+		{"the ratio, not the counts, is the split", 1000,
+			&protocol.UsageReport{PromptTokens: 2000, CachedPromptTokens: 500}, 750},
+		{"truncation errs toward billing more", 1000,
+			&protocol.UsageReport{PromptTokens: 3, CachedPromptTokens: 1}, 667},
+		{"negative cached is no discount", 1000,
+			&protocol.UsageReport{PromptTokens: 1000, CachedPromptTokens: -5}, 1000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := discountedPrompt(tc.prompt, tc.rep); got != tc.want {
+				t.Fatalf("discountedPrompt(%d, %+v) = %d, want %d",
+					tc.prompt, tc.rep, got, tc.want)
+			}
+		})
+	}
+}
+
 func intp(v int) *int { return &v }

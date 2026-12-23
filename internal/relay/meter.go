@@ -353,8 +353,10 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 		Sharpened: sharpened, Token: j.token,
 	}
 	if rep != nil {
-		p, o := int64(rep.PromptTokens), int64(rep.OutputTokens)
-		m.NodePrompt, m.NodeOutput = &p, &o
+		p := int64(rep.PromptTokens)
+		o := int64(rep.OutputTokens)
+		c := int64(rep.CachedPromptTokens)
+		m.NodePrompt, m.NodeOutput, m.NodeCached = &p, &o, &c
 	}
 	if err := r.led.InsertMetered(m); err != nil {
 		// The row is the audit foundation — a missing row is loud,
@@ -381,6 +383,9 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	// nothing — per attempt, however the client retries it. The row
 	// above still records the job for audit.
 	if rep != nil || m.Output > 0 {
-		r.postSpend(j, m.Prompt, m.Output, sharpened)
+		// #257: the prompt bills at the cache-discounted figure —
+		// the tokens the engine served from its prefix cache drop
+		// out of the billed prompt.
+		r.postSpend(j, discountedPrompt(m.Prompt, rep), m.Output, sharpened)
 	}
 }

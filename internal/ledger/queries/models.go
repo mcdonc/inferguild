@@ -106,6 +106,7 @@ type MeteredJob struct {
 	Created    string
 	Sharpened  int64
 	Token      string
+	NodeCached sql.NullInt64
 }
 
 type ModelProposal struct {

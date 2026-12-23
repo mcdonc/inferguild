@@ -211,6 +211,9 @@ func (r *Runner) runSSE(
 				PromptTokens: c.Usage.PromptTokens,
 				OutputTokens: c.Usage.CompletionTokens,
 			}
+			if c.Usage.PromptTokensDetails != nil {
+				usage.CachedPromptTokens = c.Usage.PromptTokensDetails.CachedTokens
+			}
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -241,8 +244,11 @@ func (r *Runner) runJSON(
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage *struct {
-			PromptTokens     int `json:"prompt_tokens"`
-			CompletionTokens int `json:"completion_tokens"`
+			PromptTokens        int `json:"prompt_tokens"`
+			CompletionTokens    int `json:"completion_tokens"`
+			PromptTokensDetails *struct {
+				CachedTokens int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 	}
 	if err := json.NewDecoder(
@@ -270,6 +276,9 @@ func (r *Runner) runJSON(
 		usage = protocol.UsageReport{
 			PromptTokens: body.Usage.PromptTokens,
 			OutputTokens: body.Usage.CompletionTokens,
+		}
+		if body.Usage.PromptTokensDetails != nil {
+			usage.CachedPromptTokens = body.Usage.PromptTokensDetails.CachedTokens
 		}
 	}
 	emit(
@@ -311,8 +320,11 @@ type engineChunk struct {
 		FinishReason *string     `json:"finish_reason"`
 	} `json:"choices"`
 	Usage *struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
+		PromptTokens        int `json:"prompt_tokens"`
+		CompletionTokens    int `json:"completion_tokens"`
+		PromptTokensDetails *struct {
+			CachedTokens int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
 	} `json:"usage"`
 }
 
