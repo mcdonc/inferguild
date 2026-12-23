@@ -101,14 +101,14 @@ func runAttach(args []string) int {
 	if *enginePath == "" {
 		*enginePath = filepath.Join(*state, "engine.json")
 	}
-	// The state dir's mode contract (#184) — the same one
-	// resolveIdentity holds on every daemon start.
+	// The state dir is the operator's (#248): attach creates it
+	// when missing — the mode is umask-filtered, so the operator's
+	// own umask shapes it — and forces no mode onto one that
+	// exists. The Chmod here once re-asserted #184's 0755 on every
+	// run, which silently opened a private dir behind the
+	// operator's back.
 	if err := os.MkdirAll(*state, 0o755); err != nil {
 		fmt.Fprintf(os.Stderr, "guild: attach: state dir: %v\n", err)
-		return 1
-	}
-	if err := os.Chmod(*state, 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: attach: state dir mode: %v\n", err)
 		return 1
 	}
 

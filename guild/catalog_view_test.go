@@ -6,11 +6,11 @@ package main
 // read side already pins for the setup verbs — the verb's own exit
 // codes are what an agent consumes.
 //
-// The mode contract behind the reads (#184) is pinned producer-side
-// (TestResolveIdentityStateDirTraversable, TestResolveIdentityStateDirRemode):
-// these tests run as one user, so the consumer property — a non-owner
-// reads catalog.json and is refused on node.json — stays unpinned
-// until a setpriv script or NixOS VM test names it.
+// The dir's mode is the operator's (#248) — pinned producer-side
+// (TestResolveIdentityStateDirOperatorOwned); these tests run as one
+// user, so the consumer property — a non-owner reads catalog.json
+// and is refused on node.json — stays unpinned until a setpriv
+// script or NixOS VM test names it.
 
 import (
 	"bytes"

@@ -715,17 +715,20 @@ func TestStatusDefaultHall(t *testing.T) {
 	}
 }
 
-// TestResolveIdentityStateDirTraversable pins the state dir's mode
-// (#184): the daemon creates it 0755, because catalog.json in it is
-// 0644 public data and `guild catalog` reads it as any local user —
-// a closed dir gates the public file and the reader dies at open.
-// Traversal is not a read: the identity the second call opens is
-// the store's own 0600, unchanged by the dir's openness.
-func TestResolveIdentityStateDirTraversable(t *testing.T) {
+// TestResolveIdentityStateDirOperatorOwned pins #248's posture: the
+// daemon creates nothing and forces no mode. A pre-made private dir
+// (0700, the operator's choice) resolves fine and stays 0700 — the
+// old contract re-moded it to 0755 on every start (#184, advisory
+// now). The identity file itself stays 0600: the dir's openness
+// never opens the secret.
+func TestResolveIdentityStateDirOperatorOwned(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatalf("seed a 0700 state dir: %v", err)
+	}
 
-	// The first call creates the dir and hands back an empty
-	// store — the daemon's startup refusal names the fix.
+	// An empty dir hands back an empty store — the daemon's
+	// startup posture names the fix, and no mode is touched.
 	_, stored, err := resolveIdentity("", "", dir)
 	if err != nil {
 		t.Fatalf("resolveIdentity with a fresh state dir: %v", err)
@@ -740,21 +743,21 @@ func TestResolveIdentityStateDirTraversable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat state dir: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o755 {
-		t.Fatalf("state dir perm: got %o, want 755 — the dir must not gate "+
-			"the public catalog (#184)", perm)
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("state dir perm: got %o, want 700 — the daemon must "+
+			"not force a mode onto the operator's dir (#248)", perm)
 	}
 
-	// An identity saved the link flow's way lands 0600 in the open
-	// dir, and a fresh resolve reads it.
+	// An identity saved the attach flow's way lands 0600 in the
+	// private dir, and a fresh resolve reads it.
 	if err := stored.Save("n_184", "tok_184"); err != nil {
 		t.Fatalf("save identity: %v", err)
 	}
 	if info, err = os.Stat(filepath.Join(dir, "node.json")); err != nil {
 		t.Fatalf("stat node.json: %v", err)
 	} else if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("node.json perm: got %o, want 600 — the open dir must not "+
-			"open the secret (#184)", perm)
+		t.Fatalf("node.json perm: got %o, want 600 — the private dir "+
+			"must not change the secret's mode", perm)
 	}
 	_, stored, err = resolveIdentity("", "", dir)
 	if err != nil {
@@ -767,24 +770,17 @@ func TestResolveIdentityStateDirTraversable(t *testing.T) {
 	}
 }
 
-// TestResolveIdentityStateDirRemode pins the upgrade path (#184
-// review): a dir an old binary created at 0700 is re-moded on the
-// next daemon start — MkdirAll skips an existing dir, so the Chmod
-// is what carries the mode contract.
-func TestResolveIdentityStateDirRemode(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "state")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatalf("seed a 0700 state dir: %v", err)
+// TestResolveIdentityStateDirMissing pins the loud refusal: without
+// MkdirAll (#248) a --state that names no directory refuses at boot
+// instead of degrading into a shape that can bind no guild.sock,
+// persist no catalog, and retry a hello that can never pass.
+func TestResolveIdentityStateDirMissing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "absent")
+	_, _, err := resolveIdentity("", "", dir)
+	if err == nil {
+		t.Fatal("resolveIdentity over a missing state dir: want a refusal")
 	}
-	if _, _, err := resolveIdentity("", "", dir); err != nil {
-		t.Fatalf("resolveIdentity over an old 0700 dir: %v", err)
-	}
-	info, err := os.Stat(dir)
-	if err != nil {
-		t.Fatalf("stat state dir: %v", err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o755 {
-		t.Fatalf("state dir perm after resolve: got %o, want 755 — "+
-			"an old binary's 0700 must not outlive the upgrade (#184)", perm)
+	if !strings.Contains(err.Error(), "state dir") {
+		t.Fatalf("refusal does not name the state dir: %v", err)
 	}
 }
