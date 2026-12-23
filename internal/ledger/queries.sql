@@ -204,3 +204,65 @@ SELECT day FROM absence_owner_mail WHERE member = ?;
 -- name: SetAbsenceOwnerDay :exec
 INSERT INTO absence_owner_mail (member, day) VALUES (?, ?)
 ON CONFLICT (member) DO UPDATE SET day = excluded.day;
+
+-- name: InsertMemberToken :exec
+INSERT INTO member_tokens (token_hash, member, issued) VALUES (?, ?, ?)
+ON CONFLICT (token_hash) DO NOTHING;
+
+-- name: MemberTokenByHash :one
+SELECT member FROM member_tokens WHERE token_hash = ?;
+
+-- name: DeleteMemberToken :execrows
+DELETE FROM member_tokens WHERE token_hash = ?;
+
+-- name: DeleteMemberTokensByMember :execrows
+DELETE FROM member_tokens WHERE member = ?;
+
+-- name: InsertApiKey :exec
+INSERT INTO api_keys (token_hash, member, label, issued) VALUES (?, ?, ?, ?)
+ON CONFLICT (token_hash) DO NOTHING;
+
+-- name: ApiKeyByHash :one
+SELECT member, label FROM api_keys WHERE token_hash = ?;
+
+-- name: DeleteApiKey :execrows
+DELETE FROM api_keys WHERE token_hash = ?;
+
+-- name: DeleteApiKeysByMember :execrows
+DELETE FROM api_keys WHERE member = ?;
+
+-- name: UpsertNodeToken :exec
+INSERT INTO node_tokens (node_id, token, member, issued) VALUES (?, ?, ?, ?)
+ON CONFLICT (node_id) DO UPDATE SET token = excluded.token, issued = excluded.issued;
+
+-- name: NodeTokenByNode :one
+SELECT token, member FROM node_tokens WHERE node_id = ?;
+
+-- name: BindNodeToken :execrows
+UPDATE node_tokens SET member = ? WHERE node_id = ?;
+
+-- name: DeleteNodeToken :execrows
+DELETE FROM node_tokens WHERE node_id = ?;
+
+-- name: DeleteNodeTokensByMember :execrows
+DELETE FROM node_tokens WHERE member = ?;
+
+-- name: ListNodeTokens :many
+SELECT node_id, member FROM node_tokens ORDER BY node_id;
+
+-- name: CountNodeTokensNoMember :one
+SELECT count(*) FROM node_tokens WHERE member = '';
+
+-- name: DeleteApiKeyByLabel :execrows
+DELETE FROM api_keys WHERE member = ? AND label = ?;
+
+-- name: InsertNodeTokenIfAbsent :exec
+INSERT INTO node_tokens (node_id, token, member, issued) VALUES (?, ?, ?, ?)
+ON CONFLICT (node_id) DO NOTHING;
+
+-- name: SeedMarkerHeld :one
+SELECT count(*) FROM credstore_seeds WHERE store = ?;
+
+-- name: MarkSeeded :exec
+INSERT INTO credstore_seeds (store, seeded) VALUES (?, ?)
+ON CONFLICT (store) DO NOTHING;

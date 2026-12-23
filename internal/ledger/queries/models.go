@@ -27,6 +27,18 @@ type AbsenceSeen struct {
 	LastSeen string
 }
 
+type ApiKey struct {
+	TokenHash string
+	Member    string
+	Label     string
+	Issued    string
+}
+
+type CredstoreSeed struct {
+	Store  string
+	Seeded string
+}
+
 type Floor struct {
 	Member string
 	Groats int64
@@ -76,6 +88,12 @@ type MemberEvent struct {
 	Detail string
 }
 
+type MemberToken struct {
+	TokenHash string
+	Member    string
+	Issued    string
+}
+
 type MeteredJob struct {
 	Job        string
 	Member     string
@@ -104,4 +122,11 @@ type ModelProposal struct {
 	Reason     string
 	ProposedAt string
 	DecidedAt  string
+}
+
+type NodeToken struct {
+	NodeID string
+	Token  string
+	Member string
+	Issued string
 }

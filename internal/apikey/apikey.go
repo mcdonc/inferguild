@@ -77,6 +77,29 @@ type entry struct {
 	Issued string `json:"issued,omitempty"` // RFC 3339, set at issue; audit only
 }
 
+// Store is the API-key store surface the hall drives: issue,
+// lookup, revoke, sweep. The file store and the ledger-backed
+// store in internal/credstore both implement it (#232).
+type Store interface {
+	Issue(member, label string) (string, error)
+	Lookup(presented string) (member, label string, ok bool)
+	Revoke(presented string) error
+	RevokeLabeled(member, label string) (int, error)
+	RevokeMember(member string) (int, error)
+}
+
+// Mint mints an API key and its storage hash without touching a
+// store: the ledger-backed store mints through it and inserts the
+// hash itself (#232).
+func Mint(member, label string) (token, hashHex string, err error) {
+	return generate(member, label)
+}
+
+// Fingerprint is a key's storage form: SHA-256 hex — the value the
+// api-keys file and the ledger's api_keys table key their entries
+// by (#232).
+func Fingerprint(presented string) string { return hash(presented) }
+
 // Map is the in-memory store: tests and the dev loop without a
 // file. NewMap copies m — the caller keeps its copy, the store its
 // own. The zero value is an empty store that authenticates nobody.

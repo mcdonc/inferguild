@@ -351,10 +351,9 @@ observation, and the first mail says the true day.
 
 ## API keys (#133)
 
-The OpenAI surface authenticates API keys, one per app. Start
-the guildhall with `--api-keys /var/lib/inferguild/api-keys.json`;
-the file must exist and parse at boot, like the member-tokens file. The
-member mints one token per app, with their member token:
+The OpenAI surface authenticates API keys, one per app. The keys
+live in the ledger (#232), so the hall needs no store file at
+boot. The member mints one token per app, with their member token:
 
 ```
 guild issue --label "laptop-openai"
@@ -385,9 +384,9 @@ links, address, API keys, the tab (#157; #158 retracted the
 pages, and the CLI is the only member act). An API key can do
 one thing: spend the member's groats on completions.
 
-The NixOS module exposes the store as
-`services.guildhall.apiKeysFile`, seeded empty in the state dir
-like `memberTokensFile`.
+The keys live in the ledger (#232), so the module names no store:
+`services.guildhall.apiKeysFile` is only an optional seed for a
+pre-#232 JSON store, read once and never again.
 
 ## Ledger backups (issue #56)
 

@@ -23,6 +23,7 @@ tmp=$(mktemp -d)
 # seeded empty the way the module seeds them.
 echo '{}' > "$tmp/tokens.json" && chmod 600 "$tmp/tokens.json"
 echo '{}' > "$tmp/api-keys.json" && chmod 600 "$tmp/api-keys.json"
+echo '{}' > "$tmp/member-tokens.json" && chmod 600 "$tmp/member-tokens.json"
 addr=127.0.0.1:8099
 go build -o "$tmp/guildhall" ./guildhall
 go build -o "$tmp/guild" ./guild
@@ -32,7 +33,7 @@ fail() { echo "token-lane: FAIL: $*" >&2; exit 1; }
 
 # The member token: the founder mints it unilaterally (the first
 # token creates the member-tokens file, 0600, hash-only).
-"$tmp/guildhall" token issue --member alice --member-tokens "$tmp/member-tokens.json" >"$tmp/mtok.out" 2>"$tmp/mtok.log"
+"$tmp/guildhall" token issue --member alice --ledger "$tmp/ledger.db" >"$tmp/mtok.out" 2>"$tmp/mtok.log"
 mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/mtok.out") || fail "member token mint printed no token"
 [ -n "$mtok" ] || fail "member token output unusable"
 
@@ -44,8 +45,8 @@ mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/mtok.out") || fail "member token mint printe
 gh=$!
 for _ in $(seq 1 100); do grep -q "listening on" "$tmp/guildhall.log" && break; sleep 0.1; done
 grep -q "listening on" "$tmp/guildhall.log" || fail "guildhall never came up"
-grep -q "API keys: $tmp/api-keys.json" "$tmp/guildhall.log" \
-  || fail "the boot line does not name the api-keys store"
+grep -q "credential stores: ledger $tmp/ledger.db" "$tmp/guildhall.log" \
+  || fail "the boot line does not name the ledger as the credential store"
 
 # The mints: the member surface's act (#154) — the member token
 # against POST /tokens, one label per app. The plaintext rides the
@@ -60,8 +61,7 @@ ak=$(echo "$reply" | grep -o 'sk_[0-9a-f]*') || fail "first mint printed no API 
 reply2=$(mint phone-agent) || fail "second mint request failed"
 ak2=$(echo "$reply2" | grep -o 'sk_[0-9a-f]*') || fail "second mint printed no API key"
 [ -n "$ak" ] && [ "$ak" != "$ak2" ] || fail "mint output unusable"
-[ "$(stat -c %a "$tmp/api-keys.json")" = "600" ] || fail "the api-keys file is not 0600"
-grep -q "$ak" "$tmp/api-keys.json" && fail "the api-keys file holds the plaintext"
+grep -q "$ak" "$tmp/ledger.db" && fail "the ledger holds the plaintext"
 
 code_of() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 

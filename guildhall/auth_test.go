@@ -28,6 +28,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/mcdonc/inferguild/internal/apikey"
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -78,11 +79,11 @@ func captureOutput(t *testing.T, fn func()) string {
 // resolves it, revoke deletes it, a second revoke of the same key
 // fails loudly.
 func TestTokenIssueCLI(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "member-tokens.json")
+	path := filepath.Join(t.TempDir(), "ledger.db")
 	var tok string
 	out := captureOutput(t, func() {
 		if exit := runToken(
-			[]string{"issue", "--member", "alice", "--member-tokens", path},
+			[]string{"issue", "--member", "alice", "--ledger", path},
 		); exit != 0 {
 			t.Fatalf("issue exit = %d, want 0", exit)
 		}
@@ -97,40 +98,32 @@ func TestTokenIssueCLI(t *testing.T) {
 	}
 	if !strings.Contains(out, path) {
 		t.Fatalf(
-			"issue output %q does not name the store %q — a wrong-directory mint "+
-				"must be discoverable",
-			out,
-			path,
+			"issue output %q does not name the ledger %q — a wrong-directory "+
+				"mint must be discoverable",
+			out, path,
 		)
 	}
-	// The server's view of the file resolves the printed token.
-	srv, err := membertoken.OpenFile(path)
+	// The ledger's view resolves the printed token.
+	led, err := ledger.Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if m, ok := srv.Lookup(tok); !ok || m != "alice" {
+	defer led.Close()
+	if m, ok := credstore.NewMemberTokens(led).Lookup(tok); !ok ||
+		m != "alice" {
 		t.Fatalf("lookup = %q, %v; want alice, true", m, ok)
 	}
-	// And the file the CLI wrote is 0600, plaintext-free.
-	fi, err := os.Stat(path)
+	// The ledger file holds the hash, never the plaintext.
+	b, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("stat: %v", err)
+		t.Fatalf("read ledger: %v", err)
 	}
-	if fi.Mode().Perm() != 0o600 {
-		t.Fatalf("member-tokens file permissions = %v; want 0600", fi.Mode().Perm())
-	}
-	if b, err := os.ReadFile(path); err != nil ||
-		strings.Contains(string(b), tok) {
-		t.Fatalf(
-			"member-tokens file holds the plaintext (err %v) — hashes only, ever",
-			err,
-		)
+	if strings.Contains(string(b), tok) {
+		t.Fatal("ledger holds the plaintext — hashes only, ever")
 	}
 	// The plaintext revoke is gone (#186): the founder never holds
 	// the token, so the verb must not pretend to.
-	if exit := runToken([]string{
-		"revoke", tok, "--member-tokens", path,
-	}); exit != 2 {
+	if exit := runToken([]string{"revoke", tok}); exit != 2 {
 		t.Fatalf("token revoke exit = %d, want 2 (the verb retired)", exit)
 	}
 }
@@ -211,53 +204,59 @@ func TestIdentifyOfWiring(t *testing.T) {
 	}
 }
 
-// TestAuthedBootNeedsKeysFile pins the boot rule: --auth with no
-// member-tokens file is a boot failure, not an open door.
-func TestAuthedBootNeedsKeysFile(t *testing.T) {
-	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
-	if err := os.WriteFile(
-		tokensPath,
-		[]byte(`{"n_1": "tok_1"}`),
-		0o600,
-	); err != nil {
-		t.Fatalf("write tokens: %v", err)
+// TestAuthedBootWithoutSeedsBoots pins the post-#232 boot rule:
+// auth on, no seed files — the ledger alone carries every
+// credential, so the hall boots and serves. The pre-#232 shape
+// refused the boot without two JSON files; the stores live in the
+// ledger now.
+func TestAuthedBootWithoutSeedsBoots(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "ledger.db")
+	led, err := ledger.Open(ledgerPath)
+	if err != nil {
+		t.Fatalf("open ledger: %v", err)
 	}
-	cfg := serverCfg{addr: "127.0.0.1:0", tokensPath: tokensPath, auth: true}
-	if code := runServer(cfg); code != 1 {
-		t.Fatalf(
-			"exit = %d, want 1 — an authed guildhall without its member-tokens "+
-				"file must not boot",
-			code,
-		)
+	defer led.Close()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	cfg := serverCfg{addr: addr, ledgerPath: ledgerPath, auth: true}
+	done := make(chan int, 1)
+	go func() { done <- runServer(cfg) }()
+	var up bool
+	for i := 0; i < 100; i++ {
+		if _, err := http.Get("http://" + addr + "/v1/models"); err == nil {
+			up = true
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !up {
+		t.Fatal("the authed, unseeded hall never came up — the ledger is " +
+			"the credential store, and no seed file is required")
+	}
+	// An unkeyed request is refused: auth on means the ledger's
+	// (empty) key table answers, not an open door.
+	resp, err := http.Get("http://" + addr + "/v1/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unkeyed /v1/models = %d, want 401", resp.StatusCode)
 	}
 }
 
-// TestAuthedBootNeedsTokensFile pins the boot rule #133 added: --auth
-// with no api-keys file is a boot failure too — /v1 is the
-// guild's service, and a typo'd --api-keys path must not boot into
-// a guildhall that serves it to nobody. The member-tokens file alone (the
-// member API's root credential) is not enough.
-func TestAuthedBootNeedsTokensFile(t *testing.T) {
-	dir := t.TempDir()
-	tokensPath := filepath.Join(dir, "tokens.json")
-	if err := os.WriteFile(
-		tokensPath,
-		[]byte(`{"n_1": "tok_1"}`),
-		0o600,
-	); err != nil {
-		t.Fatalf("write tokens: %v", err)
-	}
-	memberTokensPath := filepath.Join(dir, "member-tokens.json")
-	if _, err := membertoken.CreateFile(memberTokensPath); err != nil {
-		t.Fatalf("create memberTokens: %v", err)
-	}
-	cfg := serverCfg{
-		addr: "127.0.0.1:0", tokensPath: tokensPath,
-		auth: true, memberTokensPath: memberTokensPath,
-	}
+// TestAuthedBootNeedsLedger pins the one hard boot rule left: auth
+// on with no ledger is a boot failure — with no store there is
+// nobody to authenticate.
+func TestAuthedBootNeedsLedger(t *testing.T) {
+	cfg := serverCfg{addr: "127.0.0.1:0", auth: true}
 	if code := runServer(cfg); code != 1 {
 		t.Fatalf(
-			"exit = %d, want 1 — an authed guildhall without its tokens file must "+
+			"exit = %d, want 1 — an authed guildhall without its ledger must "+
 				"not boot",
 			code,
 		)

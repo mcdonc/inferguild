@@ -29,6 +29,9 @@ let
           catalogFile = "/etc/guildhall/catalog.json";
           catalogKeyFile = "/var/lib/guildhall/catalog-key.pem";
           releaseDir = "/srv/inferguild-release";
+          tokensFile = "/var/lib/guildhall/tokens.json";
+          memberTokensFile = "/var/lib/guildhall/member-tokens.json";
+          apiKeysFile = "/var/lib/guildhall/api-keys.json";
           linkBase = "https://guild.example.com";
           founder = "founder";
           operatorUsers = [ "chrism" ];
@@ -147,15 +150,11 @@ let
   badNotify = badAssertionsOf { services.guildhall.notifyFrom = "hall@g.example"; };
   badSmtpFrom = badAssertionsOf { services.guildhall.smtpFrom = "hall@g.example"; };
 
-  # The prestart script's body: the unit embeds the script's store
-  # path (+prefix); reading the script forces it (a two-line drv).
-  prestartPath = lib.removePrefix "+" (lib.head svc.serviceConfig.ExecStartPre);
-  prestart = builtins.readFile prestartPath;
-
-  # The unset shape: no operator bits anywhere in the prestart.
-  opsOffPrestart =
-    builtins.readFile
-      (lib.removePrefix "+" (lib.head evalMin.config.systemd.services.guildhall.serviceConfig.ExecStartPre));
+  # The authed-but-unseeded shape (#232): credentials live in the
+  # ledger, so an authed hall with no seed files renders no seed
+  # keys and no prestart.
+  authNoSeedEval = evalWith { services.guildhall.auth = true; };
+  authNoSeedExec = authNoSeedEval.config.systemd.services.guildhall.serviceConfig.ExecStart;
 
   # The config document (#193): ExecStart shrinks to the binary plus
   # --config <path>, and every setting the options produce lives in
@@ -182,6 +181,12 @@ assert configHas configText "ledger" "/var/lib/guildhall/ledger.db";
 assert configHas configText "tokens" "/var/lib/guildhall/tokens.json";
 assert configHas configText "member-tokens" "/var/lib/guildhall/member-tokens.json";
 assert configHas configText "api-keys" "/var/lib/guildhall/api-keys.json";
+# The same keys without the operator's seed files: absent — the
+# ledger is the credential store (#232), the seeds are opt-in.
+assert configAbsent (configTextOf authNoSeedExec) "tokens";
+assert configAbsent (configTextOf authNoSeedExec) "member-tokens";
+assert configAbsent (configTextOf authNoSeedExec) "api-keys";
+assert configHas (configTextOf authNoSeedExec) "ledger" "/var/lib/guildhall/ledger.db";
 assert configHas configText "tls-cert" "/etc/guildhall/fullchain.pem";
 assert configHas configText "tls-key" "/etc/guildhall/key.pem";
 assert configHas configText "catalog" "/etc/guildhall/catalog.json";
@@ -319,28 +324,17 @@ assert lib.length (badAssertionsOf { services.guildhall.smtpAddress = "127.0.0.1
 # The operator accounts (#174): they join the service group, the
 # state dir renders 2770 for the deployed shape (and 0750 without
 # them — the systemd fixup re-applies this mode after every exec
-# step, so the prestart can never carry the operator access), and
-# the prestart normalizes stores and locks but never the dir.
+# step, so only this option can carry the operator access).
 assert cfg.users.groups.guildhall.members == [ "chrism" ];
 assert svc.serviceConfig.StateDirectoryMode == "2770";
-assert lib.hasInfix "chmod 0660" prestart;
-assert lib.hasInfix "chmod 0666" prestart;
-assert !lib.hasInfix "chgrp" prestart;
-assert !lib.hasInfix "chmod 2770" prestart;
-assert !lib.hasInfix "chmod 0660" opsOffPrestart;
-assert !lib.hasInfix "chmod 0666" opsOffPrestart;
-assert !lib.hasInfix "*.lock" opsOffPrestart;
 assert evalMin.config.systemd.services.guildhall.serviceConfig.StateDirectoryMode == "0750";
 assert evalMin.config.users.groups.guildhall.members == [ ];
 
-# The rendered unit file: the store seeding runs as root (exactly one
-# "+" prefix — NixOS's preStart attr renders WITHOUT one, so the
-# module goes through serviceConfig.ExecStartPre), systemd owns the
-# state dir (the StateDirectory lines render; no ReadWritePaths,
-# #124), and ExecStart is one line: the binary plus --config <path>.
-assert lib.hasInfix "ExecStartPre=+" unitText;
-assert !lib.hasInfix "ExecStartPre=++" unitText;
-assert lib.hasInfix "guildhall-prestart" unitText;
+# The rendered unit file: no prestart — nothing to seed (#232) —
+# systemd owns the state dir (the StateDirectory lines render; no
+# ReadWritePaths, #124), and ExecStart is one line: the binary plus
+# --config <path>.
+assert !lib.hasInfix "ExecStartPre" unitText;
 assert lib.hasInfix "StateDirectory=guildhall" unitText;
 assert lib.hasInfix "StateDirectoryMode=2770" unitText; # operatorUsers set (#174)
 assert !lib.hasInfix "ReadWritePaths" unitText;

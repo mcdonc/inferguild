@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/credstore"
+	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/protocol"
@@ -77,31 +78,42 @@ func subcommandExit() (code int, ran bool) {
 	return 0, false
 }
 
-// openAuthStores opens the two client-credential stores when auth
-// is on (#53, #133) — an authed guildhall without either file is a
-// boot failure, not an open door. Two credential kinds, two files,
-// no cross-use: the member token is the account root (the member
-// acts — links, address, tokens, the tab — through the member API,
-// #157), the API key is the OpenAI surface's credential. The
-// files live beside the tokens file by the same rule. The dev loop
-// (--auth=false) opens neither, and the returned code is the boot
-// failure's exit code, 0 on success — the caller prints nothing;
-// the open errors carry their own line.
-func openAuthStores(cfg serverCfg) (*membertoken.File, *apikey.File, int) {
+// openAuthStores wires the two client-credential stores (#232):
+// both live in the ledger, and the files the flags name are
+// boot-time seeds — imported once, do-nothing-on-conflict, so a
+// live re-mint is never rolled back by a stale file. An authed
+// guildhall without a ledger is a boot failure: with no store
+// there is nobody to authenticate.
+func openAuthStores(cfg serverCfg, led *ledger.Store) (
+	membertoken.Store, apikey.Store, int,
+) {
 	if !cfg.auth {
 		return nil, nil, 0
 	}
-	memberTokens, err := membertoken.OpenFile(cfg.memberTokensPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+	if led == nil {
+		fmt.Fprintln(os.Stderr,
+			"guildhall: auth on needs the ledger — --ledger names no store")
 		return nil, nil, 1
 	}
-	apiKeys, err := apikey.OpenFile(cfg.apiKeysPath)
-	if err != nil {
+	if n, err := credstore.ImportMemberTokensFile(
+		led, cfg.memberTokensPath,
+	); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		return nil, nil, 1
+	} else if n > 0 {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: seeded %d member-token hash(es) from the file "+
+				"into the ledger\n", n)
 	}
-	return memberTokens, apiKeys, 0
+	if n, err := credstore.ImportAPIKeysFile(led, cfg.apiKeysPath); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		return nil, nil, 1
+	} else if n > 0 {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: seeded %d API-key hash(es) from the file "+
+				"into the ledger\n", n)
+	}
+	return credstore.NewMemberTokens(led), credstore.NewAPIKeys(led), 0
 }
 
 // strayPositional is the daemon's answer to a positional word left
@@ -131,6 +143,7 @@ func strayPositional(args []string) error {
 // refused the same way, and a challenge cadence must be positive.
 func validateBootFlags(
 	tokensPath string,
+	ledgerPath string,
 	auth bool,
 	memberTokensPath, apiKeysPath string,
 	catalogPath, catalogKeyPath, releaseDir string,
@@ -154,24 +167,10 @@ func validateBootFlags(
 			assuranceFloor,
 		)
 	}
-	if tokensPath == "" {
+	if ledgerPath == "" {
 		return fmt.Errorf(
-			"--tokens is required (phase-0 manual minting or linking target, " +
-				"PROTOCOL.md §2)",
-		)
-	}
-	if auth && memberTokensPath == "" {
-		return fmt.Errorf(
-			"--auth is on but --member-tokens names no store — mint a token\n" +
-				"('guildhall token issue --member <name>'), or pass --auth=false",
-		)
-	}
-	if auth && apiKeysPath == "" {
-		return fmt.Errorf(
-			"--auth is on but --api-keys names no store — the OpenAI surface " +
-				"authenticates API keys (#133); the member mints one " +
-				"('guild issue --label <app>') or pass --auth=false for the " +
-				"dev loop",
+			"--ledger is required: the credential stores live in the ledger " +
+				"(#232) — the token, member-token, and API-key flags seed it",
 		)
 	}
 	if catalogPath != "" && catalogKeyPath == "" {
@@ -354,16 +353,16 @@ func runToken(args []string) int {
 	if len(args) == 0 || args[0] != "issue" {
 		fmt.Fprintln(
 			os.Stderr,
-			"usage: guildhall token issue --member <name> [--member-tokens FILE]",
+			"usage: guildhall token issue --member <name> [--ledger PATH]",
 		)
 		return 2
 	}
 	return runTokenIssue(args[1:])
 }
 
-// runTokenIssue mints one member token and prints it to stdout — the
-// only time the plaintext exists outside the member's client
-// config; the member-tokens file holds its hash alone.
+// runTokenIssue mints one member token and prints it to stdout —
+// the only time the plaintext exists outside the member's client
+// config; the ledger's table holds its hash alone.
 func runTokenIssue(args []string) int {
 	fs := flag.NewFlagSet("guildhall token issue", flag.ContinueOnError)
 	member := fs.String(
@@ -371,40 +370,35 @@ func runTokenIssue(args []string) int {
 		"",
 		"member name to bind the key to (required)",
 	)
-	memberTokens := fs.String(
-		"member-tokens",
-		"dev/member-tokens.json",
-		"path to the member-tokens file (0600, created when missing)",
+	ledgerPath := fs.String(
+		"ledger",
+		"",
+		"path to the ledger store (required; the table holds the hash)",
 	)
-	usage.Set(fs, `usage: guildhall token issue --member <name>`)
+	usage.Set(fs, `usage: guildhall token issue --member <name> --ledger <path>`)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *member == "" {
+	if *member == "" || *ledgerPath == "" {
 		fs.Usage()
 		return 2
 	}
-	store, err := membertoken.CreateFile(*memberTokens)
+	store, err := ledger.Open(*ledgerPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: token issue: %v\n", err)
 		return 1
 	}
-	key, err := store.Issue(*member)
+	defer store.Close()
+	key, err := credstore.NewMemberTokens(store).Issue(*member)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: token issue: %v\n", err)
 		return 1
 	}
-	// The resolved path rides the message: a mint from the wrong
-	// directory creates a store the running server is not reading,
-	// and every request 401s with no hint why — unless the operator
-	// can see which file holds the hash (review finding).
-	path, _ := filepath.Abs(*memberTokens)
 	fmt.Fprintf(
 		os.Stderr,
-		"guildhall: token issued for %s in %s — printed once, never stored; the "+
-			"file holds only its hash\n",
-		*member,
-		path,
+		"guildhall: token issued for %s in the ledger %s — printed once, "+
+			"never stored; the table holds only its hash\n",
+		*member, *ledgerPath,
 	)
 	fmt.Println(key)
 	return 0

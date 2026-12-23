@@ -174,7 +174,7 @@ func (s *inviteSurface) ruleFrame(w http.ResponseWriter) (invite.Guild, bool) {
 // when either is missing (the shapes that mint no invitations).
 func inviteWiringOf(
 	cfg serverCfg,
-	memberTokens *membertoken.File,
+	memberTokens membertoken.Store,
 	led *ledger.Store,
 	base string,
 	log *slog.Logger,
@@ -284,7 +284,7 @@ func humanWait(d time.Duration) string {
 // open: auth rides the member tokens, the rows ride the ledger, and
 // either missing means the guild mints no invitations.
 type inviteSurface struct {
-	memberTokens *membertoken.File
+	memberTokens membertoken.Store
 	led          *ledger.Store
 	base         string // the hall's advertised origin (the link base)
 	guild        string
@@ -834,9 +834,10 @@ func refuseAll(why string) account.Invites {
 // signupOf is the signup page's mint seam (#120): the redemption
 // route's mechanics answering the foyer's error kinds, so the
 // browser form and the JSON redeem run one gate, one grant, and one
-// token mint. The name must be the attested invitee; the grant
-// records the token's fingerprint; a lost once-gate revokes the token
-// it minted, and the loser answers ErrInviteSpent with nothing in
+// token mint. The name must be the attested invitee. The mint is
+// one transaction (#232): the member row, the token's hash, and
+// the grant row ride together, so a lost once-gate leaves nothing
+// to undo and the loser answers ErrInviteSpent with nothing in
 // hand. nil (no ledger or no member-token store) mounts no signup route.
 func signupOf(
 	s *inviteSurface,
@@ -870,29 +871,19 @@ func signupOf(
 				Attested: inv.Invitee,
 			}
 		}
-		if err := s.led.EnsureMember(name); err != nil {
-			return foyer.SignupGrant{}, s.broken(err, "record", name)
-		}
-		tok, err := s.memberTokens.Issue(name)
+		tok, hashHex, err := membertoken.Mint(name)
 		if err != nil {
 			return foyer.SignupGrant{}, s.broken(err, "mint the token for", name)
 		}
-		if err := s.led.GrantInvitation(
-			inv.ID, membertoken.Fingerprint(tok),
-		); err != nil {
-			// The once-gate refused at write time — the race lost, or
-			// the code died between the check and the grant. Undo the
-			// key: the winner's answer stands, the loser leaves with
-			// nothing (the redemption route's rule, kept here).
-			if rerr := s.memberTokens.Revoke(tok); rerr != nil {
-				s.log.Error(
-					"invite redeemed elsewhere but the loser token revocation "+
-						"failed — revoke it by hand (member token issue for this "+
-						"member, or wait for its holder; nobody holds it)",
-					"member", name, "invite", inv.ID, "revoke_err", rerr,
-				)
+		if err := s.led.GrantRedeemed(inv.ID, name, hashHex); err != nil {
+			if errors.Is(err, ledger.ErrInvitationSpent) {
+				// The once-gate refused at write time — the race
+				// lost, or the code died between the check and the
+				// grant. The transaction rolled back, so the loser
+				// leaves with nothing: no member row, no token hash.
+				return foyer.SignupGrant{}, foyer.ErrInviteSpent
 			}
-			return foyer.SignupGrant{}, foyer.ErrInviteSpent
+			return foyer.SignupGrant{}, s.broken(err, "grant", code)
 		}
 		return foyer.SignupGrant{Member: name, Token: tok}, nil
 	}

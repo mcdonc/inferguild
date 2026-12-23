@@ -24,19 +24,18 @@ go build -o "$tmp/guildhall" ./guildhall
 go build -o "$tmp/guild" ./guild
 
 # The hall: authed (the member API rides the member tokens), the
-# ledger open (the tab, the invitation rows), the founder named so
-# the draft self-executes and mints at once. The api-key store starts
+# ledger open — every credential lives in it (#232), the founder's
+# token mints straight into the table. The founder is named so the
+# draft self-executes and mints at once. The api-key table starts
 # empty — the mint that fills it is the member's own
 # `guild issue`, the path this lane exists to prove.
 echo '{}' > "$tmp/tokens.json"
-echo '{}' > "$tmp/api-keys.json"
-"$tmp/guildhall" token issue --member founder --member-tokens "$tmp/member-tokens.json" \
+"$tmp/guildhall" token issue --member founder --ledger "$tmp/ledger.db" \
   >"$tmp/founder-mtok.out" 2>/dev/null
 founder_mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/founder-mtok.out") \
   || fail "the founder token mint printed no token"
 
 "$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
-  --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
   --ledger "$tmp/ledger.db" --founder founder \
   &>"$tmp/guildhall.log" &
 gh=$!
@@ -67,7 +66,7 @@ tokcount=$(grep -o 'mt_[0-9a-f]*' <<<"$name_out" | sort -u | wc -l)
 [ "$tokcount" = "1" ] || fail "join printed $tokcount distinct tokens, want exactly one"
 cy_mtok=$(grep -o 'mt_[0-9a-f]*' <<<"$name_out" | head -1)
 grep -q "shown once" <<<"$name_out" || fail "join did not say the token shows once"
-grep -q "$cy_mtok" "$tmp/member-tokens.json" && fail "the member token leaked into a store"
+grep -q "$cy_mtok" "$tmp/ledger.db" && fail "the member token leaked into the ledger"
 grep -rq "$cy_mtok" "$tmp/guildhall.log" && fail "the member token reached the hall's log"
 
 # The minted member answers the door: the tab reads the ledger.
@@ -80,7 +79,7 @@ tok_out=$(GUILD_TOKEN="$cy_mtok" $tmp/guild issue --label myapp \
   --hall "http://$addr") || fail "guild issue failed"
 tok=$(grep -o 'sk_[0-9a-f]*' <<<"$tok_out" | head -1) \
   || fail "the token mint printed no token"
-grep -q "$tok" "$tmp/api-keys.json" && fail "the API key leaked into a store"
+grep -q "$tok" "$tmp/ledger.db" && fail "the API key leaked into the ledger"
 
 # The acceptance's last link: the minted token answers 200 on /v1.
 code_of() { curl -s -o /dev/null -w '%{http_code}' "$@"; }

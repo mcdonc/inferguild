@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/apikey"
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/membertoken"
@@ -32,8 +33,8 @@ import (
 func memberHall(t *testing.T) (
 	*httptest.Server,
 	*ledger.Store,
-	*membertoken.File,
-	*apikey.File,
+	membertoken.Store,
+	apikey.Store,
 	*hub.Hub,
 ) {
 	t.Helper()
@@ -42,15 +43,8 @@ func memberHall(t *testing.T) (
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	memberTokens, err := membertoken.CreateFile(
-		filepath.Join(t.TempDir(), "member-tokens.json"))
-	if err != nil {
-		t.Fatalf("membertoken.CreateFile: %v", err)
-	}
-	toks, err := apikey.CreateFile(filepath.Join(t.TempDir(), "toks.json"))
-	if err != nil {
-		t.Fatalf("apikey.CreateFile: %v", err)
-	}
+	memberTokens := credstore.NewMemberTokens(led)
+	toks := credstore.NewAPIKeys(led)
 	h := hub.New(hub.Config{})
 	if err := led.EnsureMember("ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
@@ -150,6 +144,76 @@ func TestRedeemMintsOnce(t *testing.T) {
 	// winner's key (Lookup answers for it; the ledger has one cy).
 	if err := led.EnsureMember("cy"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
+	}
+}
+
+// TestRedeemGrantsExactlyOnceUnderRace drives the JSON door's
+// once-gate the way the signup form's race test drives the
+// browser's: eight concurrent redeems of one code, exactly one
+// mint, and the losers leave nothing behind — the ledger holds
+// one member-token row, and the transaction (not a hand-undo)
+// is what emptied them (#232).
+func TestRedeemGrantsExactlyOnceUnderRace(t *testing.T) {
+	srv, led, _, _, _ := memberHall(t)
+	inv := mintedInvitation(t, led, "cy", "inv_RACECODE99")
+
+	const racers = 8
+	type outcome struct {
+		status int
+		body   string
+	}
+	results := make(chan outcome, racers)
+	for i := 0; i < racers; i++ {
+		go func() {
+			// No t.Fatal here: a Goexit in a racer would hang the
+			// receive loop. Errors travel through the channel as a
+			// zero status and fail below, in the test goroutine.
+			req, err := http.NewRequest(http.MethodPost,
+				srv.URL+"/invite/"+inv.Code+"/redeem",
+				strings.NewReader(`{"name":"cy"}`))
+			if err != nil {
+				results <- outcome{}
+				return
+			}
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				results <- outcome{}
+				return
+			}
+			defer resp.Body.Close()
+			b, err := io.ReadAll(resp.Body)
+			if err != nil {
+				results <- outcome{}
+				return
+			}
+			results <- outcome{resp.StatusCode, string(b)}
+		}()
+	}
+	wins := 0
+	for i := 0; i < racers; i++ {
+		r := <-results
+		if r.status == 0 {
+			t.Errorf("a racer's request failed at the transport")
+			continue
+		}
+		if r.status == http.StatusCreated {
+			wins++
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("%d of %d racers minted; a code grants exactly once",
+			wins, racers)
+	}
+	var rows int
+	if err := led.DB().QueryRow(
+		`SELECT count(*) FROM member_tokens`,
+	).Scan(&rows); err != nil {
+		t.Fatalf("count member_tokens: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("the ledger holds %d member tokens; a lost race must "+
+			"leave nothing behind", rows)
 	}
 }
 
@@ -381,7 +445,7 @@ func TestLinkRoutesPinTheShapes(t *testing.T) {
 // mustMemberToken mints (or re-mints) a member's token; the store
 // holds every token, so the last mint is the live one.
 func mustMemberToken(
-	t *testing.T, memberTokens *membertoken.File, member string,
+	t *testing.T, memberTokens membertoken.Store, member string,
 ) string {
 	t.Helper()
 	k, err := memberTokens.Issue(member)

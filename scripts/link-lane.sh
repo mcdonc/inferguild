@@ -21,13 +21,14 @@ cd "$root"
 tmp=$(mktemp -d)
 echo '{}' > "$tmp/tokens.json"
 echo '{}' > "$tmp/api-keys.json"
+echo '{}' > "$tmp/member-tokens.json" && chmod 600 "$tmp/member-tokens.json"
 addr=127.0.0.1:8091
 go build -o "$tmp/guildhall" ./guildhall
 go build -o "$tmp/guild" ./guild
 go build -o "$tmp/mockengine" ./dev/mockengine
 # The second handle: demo's member token, minted locally like every
 # member's (#157) — the approval's credential.
-"$tmp/guildhall" token issue --member demo --member-tokens "$tmp/member-tokens.json" \
+"$tmp/guildhall" token issue --member demo --ledger "$tmp/ledger.db" \
   >"$tmp/demo-mtok.out" 2>/dev/null
 demo_mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/demo-mtok.out")
 # A scratch engine config: the lane's node comes up active —
@@ -54,6 +55,7 @@ ENGINE
 me=$!
 "$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
   --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
+  --ledger "$tmp/ledger.db" \
   --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" &> "$tmp/guildhall.log" &
 gh=$!
 cleanup() { kill "${me:-}" "${gh:-}" "${bd:-}" 2>/dev/null || true; }
