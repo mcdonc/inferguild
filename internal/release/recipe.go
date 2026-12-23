@@ -63,9 +63,15 @@ recipe version names:
       -o /tmp/inferguild-setup/guild-$goos-$goarch.tar.gz
     curl -fsSL <guildhall>/release/SHA256SUMS \
       -o /tmp/inferguild-setup/SHA256SUMS
-    (cd /tmp/inferguild-setup && sha256sum -c --ignore-missing \
-      guild-$goos-$goarch.tar.gz) \
-      || stop here: a tampered download
+    # Verify the tarball against its line of the sums — one file
+    # checked, not the whole set (only this platform's was
+    # downloaded). macOS ships shasum, not sha256sum.
+    cd /tmp/inferguild-setup
+    grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS \
+      | { sha256sum -c - || shasum -a 256 -c -; } \
+      || { echo "checksum failed: the download is tampered — \
+nothing was installed"; exit 1; }
+    cd /
     tar -xzf /tmp/inferguild-setup/guild-$goos-$goarch.tar.gz \
       -C /tmp/inferguild-setup
 

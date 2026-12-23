@@ -408,8 +408,9 @@ func inviteCodeShapeOK(code string) bool {
 // deliberate escape hatch.
 const ErrNodeQuotaSentence = "this account holds its quota of " +
 	"live node identities — re-running guild attach keeps a " +
-	"standing identity instead of minting; a fresh one needs a " +
-	"founder's cleanup first"
+	"standing identity instead of minting; a fresh one needs the " +
+	"founder's member disable, which also sweeps the member's " +
+	"tokens and keys (a member-side revoke is #245)"
 
 // nodeMintHandler serves POST /nodes (#242): the member mints a node
 // identity for their own account — the one hall-side act of

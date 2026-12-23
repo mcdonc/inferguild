@@ -177,21 +177,28 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 // engine). The read, the change note, the boot-path validation,
 // and the atomic write are write's own — one pipeline, so a
 // re-point cannot drift from a write.
-func repointEngineURL(enginePath, url string) error {
+func repointEngineURL(enginePath, url string) (string, error) {
 	cfg, err := readOrEmptyConfig(enginePath)
 	if err != nil {
-		return err
+		return "", err
 	}
 	res := &setupWriteResult{}
 	applyURL(cfg, url, res)
+	note := ""
+	if len(res.Warnings) > 0 {
+		note = res.Warnings[0]
+	}
 	if err := validateBootPath(cfg, enginePath); err != nil {
-		return err
+		return "", err
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
-		return fmt.Errorf("engine config: %w", err)
+		return "", fmt.Errorf("engine config: %w", err)
 	}
-	return writeOwned(enginePath, append(b, '\n'))
+	if err := writeOwned(enginePath, append(b, '\n')); err != nil {
+		return "", err
+	}
+	return note, nil
 }
 
 // catalogEntryOf reads the id's accepted entry, empty when the

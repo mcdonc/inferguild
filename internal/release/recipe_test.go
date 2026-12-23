@@ -42,6 +42,11 @@ func TestRecipeHandlerStampsTheServedVersion(t *testing.T) {
 	}
 	for _, want := range []string{
 		"setup probe", "setup locate", "setup check", "guild attach",
+		"SHA256SUMS",
+		// The portable form: macOS has no sha256sum, and the check
+		// reads the sums file's matching line, not the tarball.
+		"sha256sum -c -",
+		"shasum -a 256 -c -",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the recipe lacks %q", want)
@@ -68,6 +73,9 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 		"setup check",
 		"guild attach",
 		"hash lane only",
+		// The verify step both texts carry (#243 round 3): the
+		// fetch checks the tarball against the hall's sums.
+		"SHA256SUMS",
 		// The facts come before attach (#147's byte floor): both
 		// texts fetch the binary first and attach with the four
 		// facts, and both name the sudo requirement.

@@ -588,19 +588,28 @@ func TestRepointNoModel(t *testing.T) {
     {"id": "m1", "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
   ]
 }`), 0o644)
-	if err := repointEngineURL(cfgPath, "http://new:9000"); err != nil {
+	if _, err := repointEngineURL(cfgPath, "http://new:9000"); err != nil {
 		t.Fatalf("repoint: %v", err)
 	}
-	b, _ := os.ReadFile(cfgPath)
+	b, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read the re-pointed config: %v", err)
+	}
 	var cfg struct {
-		URL    string `json:"url"`
-		Models []struct {
+		URL      string `json:"url"`
+		Identity string `json:"identity"`
+		Models   []struct {
 			ID string `json:"id"`
 		} `json:"models"`
 	}
-	json.Unmarshal(b, &cfg)
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatalf("parse the re-pointed config: %v", err)
+	}
 	if cfg.URL != "http://new:9000" {
 		t.Fatalf("url = %s", cfg.URL)
+	}
+	if cfg.Identity != "eng" {
+		t.Fatalf("identity = %q, want the kept eng", cfg.Identity)
 	}
 	if len(cfg.Models) != 1 || cfg.Models[0].ID != "m1" {
 		t.Fatalf("models = %+v", cfg.Models)

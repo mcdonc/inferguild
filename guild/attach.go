@@ -38,6 +38,7 @@ func usageAttach() {
 			"       --path DIR --quant WORD --context N [--state DIR] "+
 			"[--hall URL]\n"+
 			"       guild attach --adopt  (an existing node.json; config only)\n"+
+			"       guild attach --mint  (a fresh identity even when one stands)\n"+
 			"\n"+
 			"mints this machine's node identity (the member token from "+
 			"$GUILD_TOKEN,\nthe config's tokenfile, stdin, or the prompt) and "+
@@ -114,46 +115,9 @@ func runAttach(args []string) int {
 		*path, *quant, *context, *state, *enginePath); code != 0 {
 		return code
 	}
-	// The identity: adopt what stands, else mint through the member
-	// API. The plaintext crosses this call's reply alone; the state
-	// dir and the ledger's row hold the same secret (the pre-#232
-	// shape, kept — the fingerprint migration is issue #244).
-	identPath := filepath.Join(*state, "node.json")
-	// A standing identity is kept, not re-minted: every re-run on
-	// the same machine adopts (the quota counts live identities,
-	// and a re-mint would leave the old row live until a cleanup
-	// that has no member-side surface yet, #245). --mint forces the
-	// fresh secret — the escape hatch for a row the hall lost.
-	_, statErr := os.Stat(identPath)
-	switch {
-	case statErr == nil:
-		if *mint {
-			ident, code := mintIdentity(cfg.tokenfile, *hall, identPath)
-			if code != 0 {
-				return code
-			}
-			fmt.Fprintf(os.Stderr, "guild: this machine is %s\n", ident)
-		} else if *adopt {
-			fmt.Fprintf(os.Stderr,
-				"guild: this machine keeps its identity at %s\n", identPath)
-		} else {
-			fmt.Fprintf(os.Stderr,
-				"guild: this machine keeps its identity at %s (a fresh "+
-					"one needs --mint)\n", identPath)
-		}
-	case *adopt:
-		fmt.Fprintf(os.Stderr,
-			"guild: attach: --adopt found no identity at %s — mint "+
-				"one instead\n", identPath)
-		return 1
-	default:
-		ident, code := mintIdentity(cfg.tokenfile, *hall, identPath)
-		if code != 0 {
-			return code
-		}
-		// The identity names the machine on the tab and in the hall's
-		// ledger — not a secret to the member who minted it.
-		fmt.Fprintf(os.Stderr, "guild: this machine is %s\n", ident)
+	if code := attachIdentity(cfg.tokenfile, *hall, *state, *adopt,
+		*mint); code != 0 {
+		return code
 	}
 
 	// The serve line: the one thing left. The unit (systemd,
@@ -198,9 +162,13 @@ func attachConfig(
 		// (the club follows your engine — the one intake a no-model
 		// run carries). The same validators a full write applies.
 		if engineURL != "" {
-			if err := repointEngineURL(enginePath, engineURL); err != nil {
+			note, err := repointEngineURL(enginePath, engineURL)
+			if err != nil {
 				fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
 				return 1
+			}
+			if note != "" {
+				setupNote("%s", note)
 			}
 		}
 		return 0
@@ -229,6 +197,60 @@ func attachConfig(
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
 		return 1
+	}
+	return 0
+}
+
+// attachIdentity is the identity half: a standing identity is
+// kept, not re-minted — every re-run on the same machine adopts
+// (the quota counts live identities, and a re-mint would leave the
+// old row live until a cleanup that has no member-side surface
+// yet, #245). --mint forces the fresh secret, the escape hatch for
+// a row the hall lost; --adopt refuses to mint at all and fails
+// when nothing stands. The mint's plaintext crosses its reply
+// alone; the state dir and the ledger's row hold the same secret
+// (the pre-#232 shape, kept — the fingerprint migration is issue
+// #244).
+func attachIdentity(
+	tokenfile, hall, state string, adopt, mint bool,
+) int {
+	if mint && adopt {
+		fmt.Fprintln(os.Stderr,
+			"guild: attach: --mint and --adopt disagree — pick one: "+
+				"mint a fresh identity, or keep the standing one")
+		return 2
+	}
+	identPath := filepath.Join(state, "node.json")
+	_, statErr := os.Stat(identPath)
+	switch {
+	case statErr == nil:
+		if mint {
+			ident, code := mintIdentity(tokenfile, hall, identPath)
+			if code != 0 {
+				return code
+			}
+			fmt.Fprintf(os.Stderr, "guild: this machine is %s\n", ident)
+		} else if adopt {
+			fmt.Fprintf(os.Stderr,
+				"guild: this machine keeps its identity at %s\n", identPath)
+		} else {
+			fmt.Fprintf(os.Stderr,
+				"guild: this machine keeps its identity at %s (a fresh "+
+					"one needs --mint)\n", identPath)
+		}
+	case adopt:
+		fmt.Fprintf(os.Stderr,
+			"guild: attach: --adopt found no identity at %s — mint "+
+				"one instead\n", identPath)
+		return 1
+	default:
+		ident, code := mintIdentity(tokenfile, hall, identPath)
+		if code != 0 {
+			return code
+		}
+		// The identity names the machine on the tab and in the hall's
+		// ledger — not a secret to the member who minted it.
+		fmt.Fprintf(os.Stderr, "guild: this machine is %s\n", ident)
 	}
 	return 0
 }
@@ -280,7 +302,9 @@ func mintIdentity(
 		fmt.Fprintf(os.Stderr,
 			"guild: attach: storing the identity: %v\n"+
 				"the minted identity %s is now orphaned — only the "+
-				"founder can remove it (a member-side revoke is #245)\n",
+				"founder can remove it, and the member disable that "+
+				"does also sweeps the account's tokens and keys "+
+				"(a member-side revoke is #245)\n",
 			err, reply.NodeID)
 		return "", 1
 	}

@@ -143,10 +143,7 @@ writes the hall's real address for you: pass `--hall` on the
 member verbs (`guild attach`'s mint included) or set
 `$GUILD_HALL`, and put the hall's port in the URL — a URL with no
 port uses the scheme's standard port (443 for https, 80 for
-http). When a command takes the
-address by hand (`--hall`, `--guildhall`), put the hall's port in
-the URL. A URL with no port uses the scheme's standard port: 443
-for https, 80 for http.
+http).
 
 ### You already run an AI server — attach it
 
@@ -174,9 +171,22 @@ binary yet, fetch it first:
 goos=$(uname -s | tr '[:upper:]' '[:lower:]')
 case $(uname -m) in \
   x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
+mkdir -p /tmp/inferguild-setup
 curl -fsSL https://guildhall.example/release/guild-$goos-$goarch.tar.gz \
-  | tar -xz guild
+  -o /tmp/inferguild-setup/guild-$goos-$goarch.tar.gz
+curl -fsSL https://guildhall.example/release/SHA256SUMS \
+  -o /tmp/inferguild-setup/SHA256SUMS
+(cd /tmp/inferguild-setup \
+  && grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS \
+  | { sha256sum -c - || shasum -a 256 -c -; })
+tar -xzf /tmp/inferguild-setup/guild-$goos-$goarch.tar.gz \
+  -C /tmp/inferguild-setup
 ```
+
+The middle step checks the download against the hall's checksums
+(one file, not the whole set). If it fails, stop: a tampered
+download installs nothing. (macOS ships `shasum`, not
+`sha256sum` — the line handles both.)
 
 One requirement sits here. The daemon speaks plain HTTP to your engine and
 sends no credentials. An engine that demands an API key cannot join yet

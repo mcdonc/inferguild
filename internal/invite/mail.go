@@ -68,10 +68,12 @@ func Mail(
 				"  Ask me for the engine URL if the recipe cannot find "+
 				"one.\n\n"+
 				"Prefer to do it by hand? The same steps, typed: "+
-				"fetch the binary from %s/release/ and run "+
-				"`guild attach --engine-url <your engine> --model <id> "+
-				"--container <c> --path <dir> --quant <q> "+
-				"--context <n> --hall %s`\n\n",
+				"fetch the binary from "+
+				"%s/release/guild-<goos>-<goarch>.tar.gz (verify it "+
+				"against the SHA256SUMS beside it), then run "+
+				"`sudo ./guild attach --engine-url <your engine> "+
+				"--model <id> --container <c> --path <dir> "+
+				"--quant <q> --context <n> --hall %s`\n\n",
 			signupURL, recipeURL, base, base,
 		)
 	}
