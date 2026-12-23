@@ -244,6 +244,9 @@ UPDATE node_tokens SET member = ? WHERE node_id = ?;
 -- name: DeleteNodeToken :execrows
 DELETE FROM node_tokens WHERE node_id = ?;
 
+-- name: CountNodeTokensByMember :one
+SELECT COUNT(*) FROM node_tokens WHERE member = ?;
+
 -- name: DeleteNodeTokensByMember :execrows
 DELETE FROM node_tokens WHERE member = ?;
 

@@ -49,7 +49,7 @@ func memberHall(t *testing.T) (
 	if err := led.EnsureMember("ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	msurf := memberWiringOf(memberTokens, toks, led, h, "", -100, nil,
+	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
@@ -414,31 +414,78 @@ func TestAddressLandsInTheLedger(t *testing.T) {
 	}
 }
 
-// TestLinkRoutesPinTheShapes pins the link verbs' hall half at the
-// routing layer: an empty registry lists an honest empty array,
-// and every decision on a code that does not exist is the one 404
-// — no oracle between unknown, spent, and never-minted. The
-// semantics with a live linking client are pinned in internal/hub.
-func TestLinkRoutesPinTheShapes(t *testing.T) {
-	srv, _, memberTokens, _, _ := memberHall(t)
+// TestNodeMintRoutePinsTheShapes pins POST /nodes (#242) at the
+// routing layer: a member token mints and binds in one reply, the
+// plaintext rides the reply alone, and the retired link routes are
+// gone — a GET /links is the 404 of any unregistered path, not a
+// registry answer.
+func TestNodeMintRoutePinsTheShapes(t *testing.T) {
+	srv, led, memberTokens, _, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 
-	sc, body := memberDo(t, srv, adaToken, "GET", "/links", "")
-	if sc != http.StatusOK || strings.TrimSpace(body) != "[]" {
-		t.Fatalf("empty list: %d %q, want []", sc, body)
+	sc, body := memberDo(t, srv, adaToken, "POST", "/nodes", "")
+	if sc != http.StatusCreated {
+		t.Fatalf("mint: %d %s, want 201", sc, body)
 	}
-	for _, decide := range []string{"approve", "deny"} {
-		sc, _ := memberDo(t, srv, adaToken, "POST",
-			"/links/ABCD-1234/"+decide, "")
-		if sc != http.StatusNotFound {
-			t.Fatalf("%s on an unknown code: %d, want 404", decide, sc)
+	var minted struct {
+		Member string `json:"member"`
+		NodeID string `json:"node_id"`
+		Token  string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(body), &minted); err != nil ||
+		minted.Member != "ada" ||
+		!strings.HasPrefix(minted.NodeID, "n_") ||
+		!strings.HasPrefix(minted.Token, "ntok_") {
+		t.Fatalf("mint reply = %s (%v), want ada's node identity", body, err)
+	}
+	// The binding the mint promised: the ledger answers the node
+	// id with ada.
+	tok, member, ok := credstore.NewNodeTokens(led).Lookup(minted.NodeID)
+	_ = tok
+	if !ok || member != "ada" {
+		t.Fatalf("the minted identity did not bind: lookup (%q, %q, %v)",
+			tok, member, ok)
+	}
+	// A second mint is a fresh identity, not a re-serve.
+	sc, body = memberDo(t, srv, adaToken, "POST", "/nodes", "")
+	var second struct {
+		NodeID string `json:"node_id"`
+	}
+	if sc != http.StatusCreated ||
+		json.Unmarshal([]byte(body), &second) != nil {
+		t.Fatalf("second mint: %d %s, want 201", sc, body)
+	}
+	if second.NodeID == minted.NodeID {
+		t.Fatalf("two mints returned one node id: %s", minted.NodeID)
+	}
+
+	// The quota (#242): the cap holds — the sixth mint is the 409,
+	// and the five that stand are all live.
+	for i := 0; i < credstore.MaxNodeTokensPerMember-2; i++ {
+		sc, _ = memberDo(t, srv, adaToken, "POST", "/nodes", "")
+		if sc != http.StatusCreated {
+			t.Fatalf("mint %d below the cap: %d", i+3, sc)
 		}
 	}
-	// A shapeless code refuses without a store round-trip.
-	sc, _ = memberDo(t, srv, adaToken, "POST",
-		"/links/not-a-code/approve", "")
+	sc, body = memberDo(t, srv, adaToken, "POST", "/nodes", "")
+	if sc != http.StatusConflict {
+		t.Fatalf("mint past the cap: %d %s, want 409", sc, body)
+	}
+	if !strings.Contains(body, "quota of live node identities") {
+		t.Fatalf("the quota's sentence: %s", body)
+	}
+	if !strings.Contains(body, "sweeps the member's tokens and keys") {
+		t.Fatalf("the quota's sentence hides the remedy's cost: %s", body)
+	}
+	// The retired routes: no answer at all.
+	sc, _ = memberDo(t, srv, adaToken, "GET", "/links", "")
 	if sc != http.StatusNotFound {
-		t.Fatalf("shapeless code: %d, want 404", sc)
+		t.Fatalf("GET /links: %d, want 404 (retired, #242)", sc)
+	}
+	sc, _ = memberDo(t, srv, adaToken, "POST",
+		"/links/ABCD-1234/approve", "")
+	if sc != http.StatusNotFound {
+		t.Fatalf("approve on a retired route: %d, want 404", sc)
 	}
 }
 
@@ -570,7 +617,7 @@ func TestFounderGateHonorsTheFounderName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apikey.CreateFile: %v", err)
 	}
-	msurf := memberWiringOf(memberTokens, toks, led, hub.New(hub.Config{}),
+	msurf := memberWiringOf(memberTokens, toks, led,
 		"first", -100, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)

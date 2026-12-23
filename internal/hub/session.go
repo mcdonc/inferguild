@@ -15,18 +15,16 @@ import (
 )
 
 // session is one daemon dial: the WebSocket connection plus its
-// node_id once hello is accepted — or its pending link while the §2
-// device flow runs (link is nil except while linking). run owns the
-// goroutine lifecycle — the read loop in the session goroutine, the
-// ping loop beside it — and cleanup runs exactly once for every
-// exit path.
+// node_id once hello is accepted. run owns the goroutine
+// lifecycle — the read loop in the session goroutine, the ping
+// loop beside it — and cleanup runs exactly once for every exit
+// path.
 type session struct {
 	hub         *Hub
 	conn        *websocket.Conn
-	remote      string     // r.RemoteAddr at upgrade, for pre-hello logs
-	nodeID      string     // set by hello
-	engineBuild int        // daemon.engine's build number, set by hello (§4)
-	link        *linkState // set by link.request; nil except while linking
+	remote      string // r.RemoteAddr at upgrade, for pre-hello logs
+	nodeID      string // set by hello
+	engineBuild int    // daemon.engine's build number, set by hello (§4)
 	// closed when the handshake's frames are out — publishes may target the
 	// session from then on
 	readyCh   chan struct{}
@@ -82,9 +80,10 @@ func (s *session) run() {
 // handshake performs PROTOCOL.md §1 setup: hello within the
 // timeout, then the version rule (AcceptsVersion — N and N−1) and
 // token auth. Failure is a session-level error: reply the error
-// frame and close. A first frame that is neither a valid hello nor
-// a link.request (the §2 device flow's opener) ends the dial —
-// there is no session to keep alive yet.
+// frame and close. A first frame that is not a valid hello ends
+// the dial — there is no session to keep alive yet. A node with no
+// identity never reaches here: its dialer refuses before dialing
+// (the attach command mints the identity, #242).
 func (s *session) handshake() error {
 	ctx, cancel := context.WithTimeout(s.ctx, s.hub.cfg.HandshakeTimeout)
 	defer cancel()
@@ -98,30 +97,7 @@ func (s *session) handshake() error {
 		s.replyClose(protocol.CodeBadMessage, err.Error())
 		return err
 	}
-	if req, ok := msg.(*protocol.LinkRequest); ok {
-		return s.linkHandshake(req)
-	}
 	return s.helloHandshake(msg.(*protocol.Hello))
-}
-
-// linkHandshake is the §2 opener: a node with no token asks to
-// link. The hub mints a code and answers link.pending; the session
-// then polls (link.poll, dispatched from handle) until a member
-// approves or the code expires and re-mints. This session never
-// registers a node — the granted identity authenticates on a fresh
-// connection.
-func (s *session) linkHandshake(req *protocol.LinkRequest) error {
-	if !protocol.AcceptsVersion(req.V) {
-		s.replyClose(
-			protocol.CodeUnsupportedVersion,
-			unsupportedVersionMessage(req.V),
-		)
-		return errors.New("unsupported version")
-	}
-	code, deprecatedURL := s.hub.startLink(s)
-	s.hub.log.Info("node linking; waiting for approval",
-		"remote", s.remote, "code", code)
-	return s.sendLinkPending(code, deprecatedURL)
 }
 
 // helloHandshake is the §1 path: version rule, token auth,
@@ -206,10 +182,9 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 	return nil
 }
 
-// decodeHandshake validates the first frame as a hello or a
-// link.request (§2's opener). All failure paths are bad_message: a
-// non-text frame, malformed JSON, or a well-formed frame of another
-// type.
+// decodeHandshake validates the first frame as a hello. All
+// failure paths are bad_message: a non-text frame, malformed
+// JSON, or a well-formed frame of another type.
 func (s *session) decodeHandshake(
 	typ websocket.MessageType,
 	b []byte,
@@ -222,10 +197,10 @@ func (s *session) decodeHandshake(
 		return nil, errors.New("first frame is not a valid message")
 	}
 	switch msg.(type) {
-	case *protocol.Hello, *protocol.LinkRequest:
+	case *protocol.Hello:
 		return msg, nil
 	default:
-		return nil, errors.New("first frame must be hello or link.request")
+		return nil, errors.New("first frame must be hello")
 	}
 }
 
@@ -275,7 +250,7 @@ func (s *session) readLoop() {
 // (§9, #90); model.propose is member-authenticated, wire-validated,
 // and forwarded to the hall's proposal queue (§11, #119). Everything
 // else — unknown types by the
-// forward-compatibility rule, and known-but-unhandled types (link.*,
+// forward-compatibility rule, and known-but-unhandled types
 // job.*, stream.*) until their subissues — is ignored without reply.
 // A repeat hello is ignored like the rest: the negotiation already
 // happened, and re-running it mid-session would re-kick sessions.
@@ -329,14 +304,14 @@ func (s *session) handle(msg protocol.Message) {
 	case *protocol.ModelPropose:
 		// §11's answer half (#119): the member's draft catalog entry.
 		// The frame is member-authenticated — it names who proposes,
-		// and the queue keys on the member — so a linking session
+		// and the queue keys on the member — so an unauthenticated session
 		// (no hello, no node identity) is refused, not stored. The
 		// shape is the catalog entry's own manifest discipline; a
 		// bad frame is a bad_message, and the session stays.
 		if s.nodeID == "" {
 			s.sendError(
 				protocol.CodeBadMessage,
-				"model.propose is member-authenticated — link first (§1), "+
+				"model.propose is member-authenticated — hello first (§1), "+
 					"then propose (§11)",
 			)
 			return
@@ -347,12 +322,6 @@ func (s *session) handle(msg protocol.Message) {
 		}
 		s.hub.touch(s)
 		s.hub.onProposal(s.nodeID, m)
-	case *protocol.LinkPoll:
-		// The §2 exception: a linking session's poll is answered
-		// (approve → grant, expired → re-mint, else pending again);
-		// a poll from an authenticated session has no link and is
-		// ignored like any other unhandled type.
-		s.hub.pollLink(s)
 	default:
 		// *protocol.Unknown lands here too — the ignore rule. Frames
 		// the hub does not act on go to the relay's OnFrame (nil =
@@ -547,94 +516,6 @@ func (s *session) send(msg protocol.Message) error {
 	return s.conn.Write(s.ctx, websocket.MessageText, b)
 }
 
-// sendLinkPending replies link.pending{code} — the §2 answer both
-// to the opening link.request and to a poll with nothing new to
-// say. The code is the payload the member acts on: they approve it
-// from the CLI, under their key (#158). DeprecatedURL (when the
-// hall carries a URLBase) rides along for daemons from before the
-// retraction, whose decoder demands the field; it dies at the next
-// protocol version. A write failure ends the session anyway.
-func (s *session) sendLinkPending(code, deprecatedURL string) error {
-	return s.send(&protocol.LinkPending{
-		Envelope: protocol.Envelope{
-			V: protocol.Version, Type: protocol.TypeLinkPending,
-			MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),
-		},
-		Code:          code,
-		DeprecatedURL: deprecatedURL,
-	})
-}
-
-// grantLink completes an approved link (§2): mint the node identity,
-// persist it and its member binding, hand it over, close. The
-// granted token exists on the wire and in the store — never in a
-// log. Closing ends the linking session; the daemon reconnects and
-// authenticates with hello, which is the flow's "from then on".
-func (s *session) grantLink(member string) {
-	nodeID, token, err := newNodeCredentials()
-	if err != nil {
-		s.failLink(err)
-		return
-	}
-	if err := s.hub.cfg.Store.Mint(nodeID, token); err != nil {
-		s.failLink(err)
-		return
-	}
-	if member != "" {
-		if err := s.hub.cfg.Store.Bind(nodeID, member); err != nil {
-			s.failLink(err)
-			return
-		}
-	}
-	s.hub.log.Info(
-		"node linked",
-		"node_id",
-		nodeID,
-		"member",
-		member,
-		"remote",
-		s.remote,
-	)
-	err = s.send(&protocol.LinkGranted{
-		Envelope: protocol.Envelope{
-			V: protocol.Version, Type: protocol.TypeLinkGranted,
-			MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),
-		},
-		NodeID: nodeID,
-		Token:  token,
-	})
-	if err != nil {
-		// The peer is gone with its secret still in the store — an
-		// orphaned credential nobody will hello with. Revoke it and
-		// let the daemon's retry relink.
-		if rerr := s.hub.cfg.Store.Revoke(nodeID); rerr != nil {
-			s.hub.log.Error("link grant send failed; orphaned credential",
-				"node_id", nodeID, "revoke_err", rerr)
-		}
-		return
-	}
-	// StatusNormalClosure: the linking session succeeded and is
-	// complete; a policy-violation close would tell the daemon it
-	// failed.
-	if cerr := s.conn.Close(websocket.StatusNormalClosure, "linked"); cerr != nil {
-		s.hub.log.Debug(
-			"close after link.granted failed",
-			"remote",
-			s.remote,
-			"err",
-			cerr,
-		)
-	}
-}
-
-// failLink reports a grant-time failure (mint or store error) to
-// the linking peer and closes: the daemon's retry re-enters the
-// flow with a fresh code.
-func (s *session) failLink(err error) {
-	s.hub.log.Error("link grant failed", "remote", s.remote, "err", err)
-	s.replyClose(protocol.CodeInternal, "link grant failed")
-}
-
 // sendError replies error{code}. Best effort: if the write fails the
 // session is ending anyway.
 func (s *session) sendError(code, message string) {
@@ -688,16 +569,13 @@ func (s *session) halt() {
 }
 
 // cleanup is the single session exit path: stop the loops, close the
-// connection, drop any pending link (the connection is the linking
-// session — its death ends the link), and leave the registry
-// consistent (node offline unless a successor session took the entry
-// over). OnNodeDown fires for every ended session that reached hello
-// — replacement included: the old session's in-flight jobs are
-// abandoned either way (§1.4).
+// connection, and leave the registry consistent (node offline
+// unless a successor session took the entry over). OnNodeDown fires
+// for every ended session that reached hello — replacement included:
+// the old session's in-flight jobs are abandoned either way (§1.4).
 func (s *session) cleanup() {
 	s.halt()
 	s.hub.dropSession(s)
-	s.hub.dropLink(s)
 	if s.nodeID != "" {
 		s.hub.log.Info(
 			"node disconnected",

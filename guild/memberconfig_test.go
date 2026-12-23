@@ -21,7 +21,7 @@ import (
 
 // memberStub is a capture server over the member verbs' routes: it
 // records the last call's path and Bearer and answers 200 with an
-// empty list, the shape `link list` reads.
+// empty tab, the shape `guild tab` reads.
 type memberStub struct {
 	srv    *httptest.Server
 	path   string
@@ -37,7 +37,7 @@ func newMemberStub(t *testing.T) *memberStub {
 		st.path = r.URL.Path
 		st.bearer = r.Header.Get("Authorization")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`[]`))
+		_, _ = w.Write([]byte(`{}`))
 	})
 	st.srv = httptest.NewServer(mux)
 	t.Cleanup(st.srv.Close)
@@ -65,20 +65,20 @@ func writeMemberConfig(t *testing.T, body string) string {
 }
 
 // TestMemberConfigHallFromConfig pins the acceptance core (#226):
-// a member with the config file runs `guild link list` with no
-// flags and no prompt — the file's hall reaches the call, the
+// a member with the config file runs `guild tab` with no flags
+// and no prompt — the file's hall reaches the call, the
 // tokenfile-less key rides $GUILD_TOKEN.
 func TestMemberConfigHallFromConfig(t *testing.T) {
 	st := newMemberStub(t)
 	writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
-	out := captureVerb(t, func() int { return runLinkList(nil) })
+	out := captureVerb(t, func() int { return runTab(nil) })
 	if out.code != 0 {
-		t.Fatalf("link list with config hall: exit %d, output %s",
+		t.Fatalf("tab with config hall: exit %d, output %s",
 			out.code, out.exit)
 	}
-	if st.path != "/links" {
+	if st.path != "/account/tab" {
 		t.Fatalf("the config's hall was not used: hit %s", st.path)
 	}
 	if st.bearer != "Bearer mt_cfg_test" {
@@ -95,12 +95,12 @@ func TestMemberConfigFlagBeatsFile(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
 	out := captureVerb(t, func() int {
-		return runLinkList([]string{"--hall", flagHall.srv.URL})
+		return runTab([]string{"--hall", flagHall.srv.URL})
 	})
 	if out.code != 0 {
 		t.Fatalf("explicit --hall: exit %d, output %s", out.code, out.exit)
 	}
-	if flagHall.path != "/links" {
+	if flagHall.path != "/account/tab" {
 		t.Fatalf("the explicit --hall lost: hit %s", flagHall.path)
 	}
 	if fileHall.path != "" {
@@ -118,11 +118,11 @@ func TestMemberConfigBeatsEnv(t *testing.T) {
 	t.Setenv("GUILD_HALL", envHall.srv.URL)
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
-	out := captureVerb(t, func() int { return runLinkList(nil) })
+	out := captureVerb(t, func() int { return runTab(nil) })
 	if out.code != 0 {
 		t.Fatalf("config over env: exit %d, output %s", out.code, out.exit)
 	}
-	if fileHall.path != "/links" {
+	if fileHall.path != "/account/tab" {
 		t.Fatalf("the file's hall lost to the env: hit %s", fileHall.path)
 	}
 	if envHall.path != "" {
@@ -143,7 +143,7 @@ func TestMemberConfigTokenfile(t *testing.T) {
 	}
 	writeMemberConfig(t, "hall: "+st.srv.URL+"\ntokenfile: "+keyPath+"\n")
 
-	out := captureVerb(t, func() int { return runLinkList(nil) })
+	out := captureVerb(t, func() int { return runTab(nil) })
 	if out.code != 0 {
 		t.Fatalf("tokenfile key: exit %d, output %s", out.code, out.exit)
 	}
@@ -179,7 +179,7 @@ func TestMemberConfigTokenfileRefusals(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeMemberConfig(t, tc.body)
-			got := captureVerbErr(t, func() int { return runLinkList(nil) })
+			got := captureVerbErr(t, func() int { return runTab(nil) })
 			if got.code != 2 {
 				t.Fatalf("exit = %d, want 2", got.code)
 			}
@@ -217,7 +217,7 @@ func TestMemberConfigUnknownKeys(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeMemberConfig(t, tc.body)
-			got := captureVerbErr(t, func() int { return runLinkList(nil) })
+			got := captureVerbErr(t, func() int { return runTab(nil) })
 			if got.code != 2 {
 				t.Fatalf("exit = %d, want 2", got.code)
 			}
@@ -238,7 +238,7 @@ func TestMemberConfigNoFile(t *testing.T) {
 	t.Setenv("GUILD_HALL", "")
 
 	out := captureVerb(t, func() int {
-		return runLinkList([]string{"--hall", st.srv.URL})
+		return runTab([]string{"--hall", st.srv.URL})
 	})
 	if out.code != 0 {
 		t.Fatalf("no-file run: exit %d, output %s", out.code, out.exit)
@@ -254,7 +254,7 @@ func TestMemberConfigNoFile(t *testing.T) {
 func TestMemberConfigExplicitPathMissing(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope.yaml")
 	got := captureVerbErr(t, func() int {
-		return runLinkList([]string{"--config", missing})
+		return runTab([]string{"--config", missing})
 	})
 	if got.code != 2 {
 		t.Fatalf("exit = %d, want 2", got.code)
@@ -396,7 +396,7 @@ func TestMemberConfigEmptyExplicitPathRefuses(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
 	got := captureVerbErr(t, func() int {
-		return runLinkList([]string{"--config", ""})
+		return runTab([]string{"--config", ""})
 	})
 	if got.code != 2 {
 		t.Errorf("empty --config: exit %d, want 2; output %s", got.code, got.err)
@@ -506,7 +506,7 @@ func TestMemberKeyNeverLeaks(t *testing.T) {
 	}
 	writeMemberConfig(t, "hall: http://127.0.0.1:9\ntokenfile: "+keyPath+"\n")
 
-	got := captureVerbErr(t, func() int { return runLinkList(nil) })
+	got := captureVerbErr(t, func() int { return runTab(nil) })
 	if got.code != 1 {
 		t.Errorf("dead hall: exit %d, want 1; output %s", got.code, got.err)
 	}

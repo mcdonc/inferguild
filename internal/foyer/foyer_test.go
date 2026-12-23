@@ -283,11 +283,11 @@ func waitFor(t *testing.T, d time.Duration, cond func() bool) {
 func TestFrontDoorRendersTheGuild(t *testing.T) {
 	cat, _ := fixtureCatalog(t)
 	f := &foyer.Surface{
-		Hub:       hub.New(hub.Config{}),
-		Catalog:   cat,
-		Origin:    "https://hall.example",
-		Name:      "Long<hall>&Co",
-		Installer: true,
+		Hub:      hub.New(hub.Config{}),
+		Catalog:  cat,
+		Origin:   "https://hall.example",
+		Name:     "Long<hall>&Co",
+		Releases: true,
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", f.FrontHandler())
@@ -306,7 +306,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"nobody here gets paid",
 		"contribute hardware, not accounts",
 		"Membership is by invite",
-		"curl -fsSL https://hall.example/guild.sh",
+		"sudo curl -fsSL https://hall.example/release/guild-$(uname -s",
 		"mock-8b-q4",
 		"<td>mock-8b-q4</td><td>0</td><td>0</td>",
 	} {
@@ -337,10 +337,11 @@ func TestFrontDoorContentType(t *testing.T) {
 }
 
 // TestFrontDoorDegradesHonestly pins the pointer fallbacks: no key
-// store, no installer, no catalog — the page says so instead of
-// pointing at routes this guildhall does not serve.
+// store, no advertised origin, no catalog — the page says so
+// instead of pointing at routes this guildhall does not serve.
 func TestFrontDoorDegradesHonestly(t *testing.T) {
-	f := &foyer.Surface{Hub: hub.New(hub.Config{}), Name: "hall"}
+	f := &foyer.Surface{Hub: hub.New(hub.Config{}), Name: "hall",
+		Origin: "not a url"}
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", f.FrontHandler())
 	srv := httptest.NewServer(mux)
@@ -410,15 +411,38 @@ func emptyCatalog(t *testing.T) *catalog.Service {
 	return s
 }
 
-// TestFrontDoorUnstampableOrigin pins the one-liner's stamp guard:
-// a shell-unsafe base never reaches the page — the same rule
-// InstallerHandler applies to the script itself.
+// TestFrontDoorNoReleaseChannel pins the one-liner's channel gate:
+// a hall whose origin is a fine web URL but whose release channel
+// is not mounted shows the ask-the-founder line, not a curl for a
+// route that would 404.
+func TestFrontDoorNoReleaseChannel(t *testing.T) {
+	f := &foyer.Surface{
+		Hub:      hub.New(hub.Config{}),
+		Origin:   "https://hall.example",
+		Name:     "hall",
+		Releases: false,
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /{$}", f.FrontHandler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	_, body := get(t, srv.URL+"/")
+	if strings.Contains(body, "curl -fsSL") {
+		t.Error("no release channel, yet the page printed a fetch line")
+	}
+	if !strings.Contains(body, "Ask the founder for the install command") {
+		t.Error("the no-channel page lost the ask-the-founder line")
+	}
+}
+
+// TestFrontDoorUnstampableOrigin pins the pages' stamp guard: a
+// shell-unsafe base never reaches the page.
 func TestFrontDoorUnstampableOrigin(t *testing.T) {
 	f := &foyer.Surface{
-		Hub:       hub.New(hub.Config{}),
-		Origin:    "https://hall.example/$(reboot)",
-		Name:      "hall",
-		Installer: true,
+		Hub:    hub.New(hub.Config{}),
+		Origin: "https://hall.example/$(reboot)",
+		Name:   "hall",
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", f.FrontHandler())
@@ -429,8 +453,8 @@ func TestFrontDoorUnstampableOrigin(t *testing.T) {
 	if strings.Contains(body, "$(reboot)") {
 		t.Error("the unstampable base reached the page")
 	}
-	if !strings.Contains(body, "&lt;your-guildhall-url&gt;/guild.sh") {
-		t.Error("the one-liner kept no placeholder")
+	if strings.Contains(body, "curl -fsSL") {
+		t.Error("an unstampable origin still rendered an install line")
 	}
 }
 
@@ -447,8 +471,7 @@ func TestFrontDoorPulseCountsHotNodes(t *testing.T) {
 		func(h *hub.Hub) *foyer.Surface {
 			return &foyer.Surface{
 				Hub: h, Catalog: cat, Name: "hall",
-				Origin:    "https://hall.example",
-				Installer: true,
+				Origin: "https://hall.example",
 			}
 		},
 	)

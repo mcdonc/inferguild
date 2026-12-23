@@ -36,21 +36,6 @@ func testProposal(model string) *protocol.ModelPropose {
 // a short head, then zero padding to the full 64 characters.
 var validHex = "9f2c6a1b" + strings.Repeat("0", 56)
 
-// expectLinkPending reads one frame and pins it as link.pending —
-// the §2 opener's reply a linking session waits for.
-func expectLinkPending(
-	t *testing.T,
-	c *testClient,
-) *protocol.LinkPending {
-	t.Helper()
-	msg := c.recvFrame(t, 2*time.Second)
-	p, ok := msg.(*protocol.LinkPending)
-	if !ok {
-		t.Fatalf("want link.pending, got %T", msg)
-	}
-	return p
-}
-
 // proposalsOf captures what the hub's OnProposal callback received.
 type proposalsOf struct {
 	got []struct {
@@ -97,8 +82,9 @@ func TestProposeForwardsToQueue(t *testing.T) {
 }
 
 // TestProposeRefusedBeforeHello pins the member-auth check: a
-// linking session has no node identity, nothing to attribute the
-// draft to, and the frame is a bad_message — never stored.
+// session that has not hello'd has no node identity, nothing to
+// attribute the draft to, and the frame is a bad_message — never
+// stored.
 func TestProposeRefusedBeforeHello(t *testing.T) {
 	var called int
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
@@ -108,8 +94,6 @@ func TestProposeRefusedBeforeHello(t *testing.T) {
 	})
 	_ = h
 	c := dialNode(t, srv, true)
-	c.send(t, testLinkRequest())
-	expectLinkPending(t, c)
 	c.send(t, testProposal("sneaky-model"))
 	expectError(t, c, protocol.CodeBadMessage)
 	time.Sleep(100 * time.Millisecond)

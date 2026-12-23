@@ -132,22 +132,23 @@ start_daemon() { # <state-dir> <engine.json> <log>
   "$tmp/guild" serve --guildhall "ws://$addr/node" --state "$1" \
     --engine "$2" --catalog-key "$tmp/pub.pem" &>"$3" &
 }
-approve() { # <link-code> <member-token>
-  curl -s -X POST "http://$addr/links/$1/approve" -H "Authorization: Bearer $2"
-}
+# Each member attaches their own machine (#242): the minted node
+# identity replaces the old self-approval, and the daemon connects
+# on its first hello.
+for pair in "a:$cy_mtok" "b:$pat_mtok"; do
+  who=${pair%%:*}; mtok=${pair##*:}
+  GUILD_TOKEN="$mtok" "$tmp/guild" attach \
+    --engine-url "http://$engaddr" \
+    --model mock-8b-q4 --container gguf --path dev/weights \
+    --quant q4_0 --context 8192 \
+    --state "$tmp/gs-$who" --engine "$tmp/engine.json" \
+    --hall "http://$addr" &>"$tmp/attach-$who.log" \
+    || fail "$who's attach refused: $(cat "$tmp/attach-$who.log")"
+done
 start_daemon "$tmp/gs-a" "$tmp/engine.json" "$tmp/guild-a.log"; bda=$!
 start_daemon "$tmp/gs-b" "$tmp/engine.json" "$tmp/guild-b.log"; bdb=$!
 for pair in "a:$cy_mtok" "b:$pat_mtok"; do
   who=${pair%%:*}; mtok=${pair##*:}
-  link=""
-  for _ in $(seq 1 200); do
-    link=$(grep -m1 -oE 'code [A-Z0-9-]+' "$tmp/guild-$who.log" 2>/dev/null | cut -d' ' -f2 || true)
-    [ -n "$link" ] && break
-    sleep 0.1
-  done
-  [ -n "$link" ] || fail "$who's daemon printed no link code: $(cat "$tmp/guild-$who.log")"
-  grep -q '"status": "approved"' <<<"$(approve "$link" "$mtok")" \
-    || fail "$who's self-approval refused"
   ok=""
   for _ in $(seq 1 200); do
     grep -q "guildhall connected" "$tmp/guild-$who.log" && ok=1 && break

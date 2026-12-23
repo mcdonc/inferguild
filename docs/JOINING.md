@@ -44,9 +44,8 @@ The page prints your **member token**. It shows once, and the guild
 cannot re-issue it, so store it in a password manager, not a
 config file. That's it. You're a member.
 
-The same page points you at the next steps: the install one-liner
-for a machine with a graphics card, and the two verbs that bind one
-(`guild link list`, `guild link approve <code>`).
+The same page points you at the next step: the one command that
+attaches a machine with a graphics card (`guild attach`).
 
 Rather do it in a terminal? `guild join <your-invite-code>` drives
 the same mint: the attestation prints, a prompt offers your name,
@@ -139,12 +138,12 @@ running one small background program on that machine — the
 carries the member verbs you already used to join.
 
 Your daemon connects to your guild's hall. It looks for the hall at
-`127.0.0.1:8093` by default, the hall's dedicated port. The
-installer normally stamps your hall's real address into the daemon,
-port included, so you rarely type one. When a command takes the
-address by hand (`--hall`, `--guildhall`), put the hall's port in
-the URL. A URL with no port uses the scheme's standard port: 443
-for https, 80 for http.
+`127.0.0.1:8093` by default, the hall's dedicated port. Nothing
+writes the hall's real address for you: pass `--hall` on the
+member verbs (`guild attach`'s mint included) or set
+`$GUILD_HALL`, and put the hall's port in the URL — a URL with no
+port uses the scheme's standard port (443 for https, 80 for
+http).
 
 ### You already run an AI server — attach it
 
@@ -157,17 +156,50 @@ llama-server. Keep it exactly as it is, and point the club's daemon
 at it:
 
 ```
-curl -fsSL https://guildhall.example/guild.sh | sh -s -- \
+sudo /tmp/inferguild-setup/guild attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path /srv/models/qwen3-32b \
-  --quant q4_k_m --context 32768
+  --quant q4_k_m --context 32768 --hall https://guildhall.example
 ```
+
+The command asks for your member token (or reads it from
+`$GUILD_TOKEN`, the config's tokenfile, or a pipe), mints this
+machine's node identity, and writes the engine config — one
+command, bare machine to serving node. On a machine with no guild
+binary yet, fetch it first:
+
+```
+goos=$(uname -s | tr '[:upper:]' '[:lower:]')
+case $(uname -m) in \
+  x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
+mkdir -p /tmp/inferguild-setup && cd /tmp/inferguild-setup
+curl -fsSL https://guildhall.example/release/guild-$goos-$goarch.tar.gz \
+  -o guild-$goos-$goarch.tar.gz
+curl -fsSL https://guildhall.example/release/SHA256SUMS -o SHA256SUMS
+sum="sha256sum -c -"
+command -v sha256sum >/dev/null 2>&1 || sum="shasum -a 256 -c -"
+if grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum; then
+  tar -xzf guild-$goos-$goarch.tar.gz
+  sudo ./guild attach \
+    --engine-url http://127.0.0.1:8000 --model qwen3-32b \
+    --container gguf --path /srv/models/qwen3-32b \
+    --quant q4_k_m --context 32768 --hall https://guildhall.example
+else
+  echo "checksum failed: the download is tampered — nothing was extracted"
+fi
+```
+
+The `if` gates everything: a checksum that fails extracts nothing
+and runs nothing — the attach sits in the then-branch, so a
+tampered download cannot fall through to it. macOS ships
+`shasum`, not `sha256sum`; the `sum` line handles both. One file
+is checked, not the whole set.
 
 One requirement sits here. The daemon speaks plain HTTP to your engine and
 sends no credentials. An engine that demands an API key cannot join yet
 (#153). If yours is key-protected, exempt loopback (`127.0.0.1`) at your
 front proxy, or point the daemon at a listener that needs no key. A
-key-protected engine refuses the installer's health check, and nothing
+key-protected engine refuses the health check, and nothing
 attaches.
 
 The one-liner runs on Linux and on Apple Silicon Macs. An Intel Mac
@@ -232,11 +264,10 @@ builds.)
       answer against the real model's reference answers. A model
       that answers like itself carries the club's behavioral
       guarantee.
-- The installer prints a claim id, the machine's link request.
-  Approve it from any machine that holds your member token:
-  `guild link list` shows every machine asking, `guild link
-  approve <code>` says yes, `guild link deny` says no. Nothing to
-  click. Now the club knows that computer is yours.
+- The identity is minted by the command itself: your member token
+  authorized the mint, the machine holds only its own scoped
+  credential, and the club knows that computer is yours the moment
+  the command returns. Nothing to approve, nothing to click.
 
 ### The agent recipe — or, do it by hand
 
@@ -247,13 +278,12 @@ versioned with the guild it installs — the mail carries the
 pointer, never the recipe, so the steps age with the software.
 
 The recipe in short: fetch the binary, probe, locate, check,
-install with the four facts, write. Each verb prints JSON and
-exits nonzero on failure. A wrong path fails at intake, not days
-later. The install and the verbs that write the state dir
-run under sudo.
+attach with the four facts. Each verb prints JSON and exits
+nonzero on failure. A wrong path fails at intake, not days later.
+The verbs that write the state dir run under sudo.
 
 1. **Fetch the binary** — no install yet. The setup verbs live in
-   the guild binary, and the installer demands the facts they
+   the guild binary, and `guild attach` demands the facts they
    discover, so run the verbs from a temp copy first:
 
        goos=$(uname -s | tr '[:upper:]' '[:lower:]')
@@ -282,39 +312,30 @@ run under sudo.
    `/tmp/inferguild-setup/guild setup check --container
    <gguf|rad|safetensors|exl2|exl3|nvfp4> --path <dir>`. The file
    names and their byte total come back, or a structured error.
-5. **Install** with the four facts — every model needs them all:
-   `curl -fsSL https://<your guildhall>/guild.sh | sh -s --
-   --engine-url http://127.0.0.1:8000 --model <id> --container <c>
-   --path <dir> --quant <q> --context <n>`. Idempotent; a re-run
-   is safe, and an existing config's models are kept. The install's
-   last stdout line is one JSON result; its `awaiting_member` field
-   carries the approval link — that one is yours to click. The
-   link is best effort; when the field is null, read the service
-   log (journalctl -u guild on Linux, the state dir's guild.log on
-   a Mac): the link prints there within seconds of the daemon
-   starting.
-6. **Write** merges the four facts into the config through the
-   same validators the daemon boots with (the verbs now live in
-   `/usr/local/bin`):
-   `guild setup write --id <id> --container <c> --path
-   <dir> --quant <q> --context <n>`. Exit 0 means the daemon will
-   boot this; a new model reaches it at the next restart
-   (systemctl restart guild on Linux). A model the
-   catalog does not carry yet is drafted and sent to the founder
-   automatically — quant and context are what the draft carries,
-   so name both.
+5. **Attach** with the four facts — every model needs them all:
+   `guild attach --engine-url http://127.0.0.1:8000 --model <id>
+   --container <c> --path <dir> --quant <q> --context <n>
+   --hall <guildhall>`. The
+   member token is prompted (or read from `$GUILD_TOKEN`, the
+   config's tokenfile, or a pipe); the machine's identity is minted
+   and the config written through the same validators the daemon
+   boots with. Idempotent; a re-run is safe, and an existing
+   config's models are kept. One model per run — a machine serving
+   several runs it again per model. A model the catalog does not
+   carry yet is drafted and sent to the founder automatically —
+   quant and context are what the draft carries, so name both.
 
 ### Either way
 
 More than one computer? Run the same command on each one. Every
-machine prints its own claim id, and approving it adds that
-computer to the same account. All your machines earn into the one
-tab, and each one is paused, updated, or uninstalled on its own.
+machine mints its own identity into the same account. All your
+machines earn into the one tab, and each one is paused, updated, or
+uninstalled on its own.
 
-Changed engines later? Point the daemon at the new one: re-run the
-installer with the new `--engine-url`, and the club follows your
-engine. The old URL's models leave the offer; the new engine's
-arrive.
+Changed engines later? Point the daemon at the new one: run
+`guild attach` with the new `--engine-url`, and the club follows
+your engine. The old URL's models leave the offer; the new
+engine's arrive.
 
 ## 5. Then… nothing
 
@@ -366,8 +387,8 @@ friends run on hardware they already own.
 | invite + house rules | two signatures before a code exists — [PROTOCOL §10](PROTOCOL.md#10-invitations--the-attestation-lifecycle); private guild, real identity, AUP — [DESIGN: lawfulness](DESIGN.md#lawfulness) |
 | use-only membership | an API key per app + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
 | one path at install | attach your engine — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
-| the installer | verification before writes, the attach config, self-benchmark, sandboxed unit — [DESIGN: distribution](DESIGN.md#guild-distribution) |
-| "yes, that's my machine" | the account-link device flow — [PROTOCOL §2](PROTOCOL.md#2-linking-a-new-node-device-flow) |
+| `guild attach` | validation before writes, the engine config, the member-token mint — [PROTOCOL §2](PROTOCOL.md#2-node-identity--the-attach-command) |
+| "yes, that's my machine" | `guild attach`'s member-token mint — [PROTOCOL §2](PROTOCOL.md#2-node-identity--the-attach-command) |
 | your model goes live | the proposal queue: the daemon drafts, the founder blesses — [PROTOCOL §11](PROTOCOL.md#11-model-proposals--daemon--guildhall) |
 | adding another computer | one node per box, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
 | a model the guild vouches for | the assurance ladder: in-place container hashing (#89), the words the config claims checked against the entry (#147) — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--daemon) |

@@ -20,10 +20,11 @@ import (
 )
 
 // foyerSurfaceOf builds the public front's dependencies (#115)
-// from the boot state: the hub (links and the live pulse), the
-// catalog (the served ids), the link base (the stamped origin),
-// and the boolean saying whether the release channel is mounted —
-// the front door must not point at a page that answers 404.
+// from the boot state: the hub (the live pulse), the catalog (the
+// served ids), the link base (the stamped origin), and the
+// release channel — the pages must not point at a route that
+// answers 404 (#242's one-liner fetches /release/<file>; a hall
+// with no channel shows the ask-the-founder line instead).
 func foyerSurfaceOf(
 	h *hub.Hub,
 	cat *catalog.Service,
@@ -37,7 +38,7 @@ func foyerSurfaceOf(
 		Catalog:      cat,
 		Origin:       base,
 		Name:         name,
-		Installer:    rel != nil,
+		Releases:     rel != nil,
 		InviteLookup: inviteLookup,
 		Signup:       signup,
 	}
@@ -162,7 +163,7 @@ func foyerNote(prefix string, keys, rel, invites bool) string {
 	}
 	forward := "/node, /v1, /style.css"
 	if rel {
-		forward += ", /guild.sh, /release"
+		forward += ", /release"
 	}
 	return "; front door at GET " + prefix + "/" + pages +
 		" (public, root too; the proxy must also forward " + forward + ")"

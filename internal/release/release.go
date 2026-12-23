@@ -1,6 +1,6 @@
 // Package release is the guildhall's release channel (issue #54):
 // it serves the artifact set CI produced — the guild binaries per
-// GOOS/GOARCH, their checksums, and the guild.sh installer — at
+// GOOS/GOARCH, and their checksums — at
 // stable URLs. Attach-only (#110): the set is serving binaries; no
 // engine bundles exist.
 //
@@ -33,46 +33,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
 )
-
-// installerSrc is the guild.sh installer, served at /guild.sh. It
-// lives with this package so the served script and the server are
-// one artifact: the guildhall always offers the installer that
-// speaks its own URL layout and manifest. /guild.sh still serves —
-// as a redirect — so an old invite mail's link keeps working; the
-// rename itself is #157's.
-//
-//go:embed guild.sh
-var installerSrc []byte
-
-// OriginPlaceholder inside guild.sh is replaced with the
-// guildhall's own public base URL before serving, so
-// `curl -fsSL https://<guildhall>/guild.sh | sh` needs no argument:
-// the script defaults to the hall it was fetched from. A script run
-// from a checkout (placeholder unreplaced) demands the URL as an
-// argument instead of guessing. An unsafe base (SafeOrigin false)
-// is never stamped: the placeholder stays, and the script demands
-// an explicit URL instead of shipping shell code into a root shell.
-const OriginPlaceholder = "__GUILDHALL_URL__"
-
-// safeOriginPattern is what may be stamped into the installer: a
-// URL-shaped string with no shell metacharacters. The stamped copy
-// becomes root-executing sh on member machines.
-var safeOriginPattern = regexp.MustCompile(`^[A-Za-z0-9.:/_+-]+$`)
-
-// SafeOrigin says whether a base URL may be stamped into guild.sh.
-// The guildhall warns (and serves the unstamped script) when its
-// configured base fails this; InstallerHandler enforces it too, so
-// the stamp site is safe for every caller.
-func SafeOrigin(base string) bool {
-	return safeOriginPattern.MatchString(base)
-}
 
 // The metadata files a release dir may hold beside the archives.
 // SHA256SUMS is the checksum index the installer re-verifies
@@ -217,28 +183,6 @@ func (c *Channel) Handler() http.Handler {
 		defer f.Close()
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		http.ServeContent(w, r, file, a.modtime, f)
-	})
-}
-
-// InstallerHandler serves GET /guild.sh with the guildhall's own
-// public base URL stamped in as the default, so the piped install
-// needs no argument. base is the operator-facing origin the hall
-// advertises (the same base link approvals use). An empty or unsafe
-// base is never stamped: the served script keeps its placeholder and
-// demands an explicit URL argument — operator-typed shell code does
-// not ship to member machines.
-func (c *Channel) InstallerHandler(base string) http.Handler {
-	script := string(installerSrc)
-	if base != "" && SafeOrigin(base) {
-		script = strings.ReplaceAll(script, OriginPlaceholder, base)
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !getOrHead(r) {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "release: GET only", http.StatusMethodNotAllowed)
-			return
-		}
-		serveBytes(w, r, []byte(script), "application/x-sh")
 	})
 }
 

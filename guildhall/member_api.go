@@ -26,6 +26,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/account"
 	"github.com/mcdonc/inferguild/internal/apikey"
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/invite"
@@ -43,7 +44,6 @@ type memberSurface struct {
 	memberTokens membertoken.Store
 	apiKeys      apikey.Store
 	led          *ledger.Store
-	hub          *hub.Hub
 	log          *slog.Logger
 	// founder is the member name --founder pins as holding the
 	// founder's prerogative by boot (#117). The founder acts route
@@ -70,7 +70,6 @@ func memberWiringOf(
 	memberTokens membertoken.Store,
 	apiKeys apikey.Store,
 	led *ledger.Store,
-	h *hub.Hub,
 	founder string,
 	floorDefault int64,
 	invitesOf func(string) account.Invites,
@@ -81,7 +80,7 @@ func memberWiringOf(
 	}
 	return &memberSurface{
 		memberTokens: memberTokens, apiKeys: apiKeys, led: led,
-		hub: h, founder: founder,
+		founder:      founder,
 		floorDefault: floorDefault, invitesOf: invitesOf, log: log,
 	}
 }
@@ -103,9 +102,7 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 		return
 	}
 	mux.Handle("POST /invite/{code}/redeem", s.redeemHandler())
-	mux.Handle("GET /links", s.auth(s.linksHandler))
-	mux.Handle("POST /links/{code}/approve", s.auth(s.linkApproveHandler))
-	mux.Handle("POST /links/{code}/deny", s.auth(s.linkDenyHandler))
+	mux.Handle("POST /nodes", s.auth(s.nodeMintHandler))
 	mux.Handle("POST /account/address", s.auth(s.addressHandler))
 	mux.Handle("POST /tokens", s.auth(s.tokenIssueHandler))
 	mux.Handle("POST /tokens/revoke", s.auth(s.tokenRevokeHandler))
@@ -402,31 +399,32 @@ func inviteCodeShapeOK(code string) bool {
 	return true
 }
 
-// ---------------------------------------------------------------- links
+// ---------------------------------------------------------------- nodes
 
-// linksHandler serves GET /links: the machines asking to be
-// linked, codes ascending. Any member token sees the open requests —
-// a request binds to no member until an approval names one.
-func (s *memberSurface) linksHandler(
-	w http.ResponseWriter,
-	req *http.Request,
-	_ string,
-) {
-	if req.Method != http.MethodGet {
-		w.Header().Set("Allow", http.MethodGet)
-		http.Error(w, "GET only", http.StatusMethodNotAllowed)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(s.hub.PendingLinks())
-}
+// ErrNodeQuotaSentence is the quota's client-facing shape: a
+// fixed sentence, the store's own words never reaching the wire.
+// The remedy it names is the real one: re-running attach adopts
+// a standing identity (it never re-mints), and --mint is the
+// deliberate escape hatch.
+const ErrNodeQuotaSentence = "this account holds its quota of " +
+	"live node identities — re-running guild attach keeps a " +
+	"standing identity instead of minting; a fresh one needs the " +
+	"founder's member disable, which also sweeps the member's " +
+	"tokens and keys (a member-side revoke is #245)"
 
-// linkApproveHandler serves POST /links/{code}/approve: the caller's
-// member name is the account the machine joins — the confirm
-// page's job (#116), driven from the member's own machine.
-func (s *memberSurface) linkApproveHandler(
+// nodeMintHandler serves POST /nodes (#242): the member mints a node
+// identity for their own account — the one hall-side act of
+// attaching a machine. The member token authorizes it (the trust
+// decision was the invitation's); the mint's own gate is the
+// member's quota (MaxNodeTokensPerMember — an unbounded generator
+// of live credentials is an unbounded generator of secrets).
+// Revocation is one ledger row, and the account root never reaches
+// the node's daemon. The reply carries the plaintext token once
+// and the log carries nothing; the ledger's node_tokens row holds
+// the token as the pre-#232 tokens file held it — plaintext, the
+// hello compare's shape (#232's deliberate choice; the
+// fingerprint migration is issue #244).
+func (s *memberSurface) nodeMintHandler(
 	w http.ResponseWriter,
 	req *http.Request,
 	member string,
@@ -436,62 +434,35 @@ func (s *memberSurface) linkApproveHandler(
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	code := req.PathValue("code")
-	if !hub.ValidLinkCode(code) {
-		http.Error(w, hub.ErrUnknownLink.Error(), http.StatusNotFound)
+	if !s.needLedger(w) {
 		return
 	}
-	if err := s.hub.ApproveLink(code, member); err != nil {
-		writeLinkErr(w, err)
+	nodeID, token, err := hub.NewNodeCredentials()
+	if err != nil {
+		s.log.Error("node mint failed", "member", member, "err", err)
+		http.Error(w, "the mint failed — try again",
+			http.StatusInternalServerError)
 		return
 	}
+	nt := credstore.NewNodeTokens(s.led)
+	if err := nt.MintBound(nodeID, token, member); err != nil {
+		if errors.Is(err, credstore.ErrNodeQuota) {
+			http.Error(w, ErrNodeQuotaSentence, http.StatusConflict)
+			return
+		}
+		s.log.Error("node mint failed", "member", member, "err", err)
+		http.Error(w, "the mint failed — try again",
+			http.StatusInternalServerError)
+		return
+	}
+	s.log.Info("node minted", "node_id", nodeID, "member", member)
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(map[string]string{
-		"status": "approved", "code": code, "member": member,
+		"member": member, "node_id": nodeID, "token": token,
 	})
-}
-
-// linkDenyHandler serves POST /links/{code}/deny: the request dies
-// and the machine's dial loop starts over. A deny is a "not into my
-// account", not a guild-wide ban.
-func (s *memberSurface) linkDenyHandler(
-	w http.ResponseWriter,
-	req *http.Request,
-	_ string,
-) {
-	if req.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "POST only", http.StatusMethodNotAllowed)
-		return
-	}
-	code := req.PathValue("code")
-	if !hub.ValidLinkCode(code) {
-		http.Error(w, hub.ErrUnknownLink.Error(), http.StatusNotFound)
-		return
-	}
-	if err := s.hub.DenyLink(code); err != nil {
-		writeLinkErr(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(map[string]string{"status": "denied", "code": code})
-}
-
-// writeLinkErr maps the hub's link errors to statuses: expired is
-// 410, unknown or spent is 404, anything else is the 500 it is.
-func writeLinkErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, hub.ErrLinkExpired):
-		http.Error(w, hub.ErrLinkExpired.Error(), http.StatusGone)
-	case errors.Is(err, hub.ErrUnknownLink):
-		http.Error(w, hub.ErrUnknownLink.Error(), http.StatusNotFound)
-	default:
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
 }
 
 // ---------------------------------------------------------------- address

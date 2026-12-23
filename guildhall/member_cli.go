@@ -156,11 +156,11 @@ func runMemberList(args []string) int {
 //
 // The node half has a shape the message must tell: a daemon whose
 // node token vanished auth-fails its next hello, clears its
-// credentials, and falls back to the link flow — link.pending, the
-// founder's approval queue. Readmission is the gate that already
-// exists: a request left unapproved dies on its own, and rejoining
-// the guild itself needs a new invitation — a swept member token has
-// no way back except one.
+// credentials, and refuses — the device flow that once re-entered
+// is retired (#242). Readmission is the gate that already exists:
+// the member mints a fresh identity with `guild attach`, and
+// rejoining the guild itself needs a new invitation — a swept
+// member token has no way back except one.
 //
 // A member unknown to all three stores is a refused disable, not a
 // silent success: the name is probably a typo.
@@ -228,8 +228,8 @@ func runMemberDisable(args []string) int {
 			flat)
 	}
 	fmt.Println("disabled — the credentials stop answering at the next request; " +
-		"the ledger stands. The member's daemon lands in link.pending on its " +
-		"next connect; a request left unapproved dies on its own, and " +
-		"readmission to the guild itself needs a new invitation.")
+		"the ledger stands. The member's daemon discards its identity on its " +
+		"next connect; a fresh one needs `guild attach`, and readmission " +
+		"to the guild itself needs a new invitation.")
 	return 0
 }

@@ -6,6 +6,7 @@ package main
 // validation, and the persistence the verbs read back.
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -570,5 +571,51 @@ func TestSetupWriteRefusesNegativeContextFlag(t *testing.T) {
 	}))
 	if err == nil || !strings.Contains(err.Error(), "negative") {
 		t.Fatalf("err: %v", err)
+	}
+}
+
+// TestRepointEngineURL pins the no-model re-point (#242): a new
+// --engine-url over a kept config changes the URL, keeps the
+// models, and passes the boot validators — the changed-engines
+// advice JOINING.md gives.
+func TestRepointNoModel(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "engine.json")
+	os.WriteFile(cfgPath, []byte(`{
+  "identity": "eng",
+  "url": "http://old:8000",
+  "models": [
+    {"id": "m1", "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
+  ]
+}`), 0o644)
+	note, err := repointEngineURL(cfgPath, "http://new:9000")
+	if err != nil {
+		t.Fatalf("repoint: %v", err)
+	}
+	if !strings.Contains(note, "engine url changed") {
+		t.Fatalf("the re-point's change note = %q", note)
+	}
+	b, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read the re-pointed config: %v", err)
+	}
+	var cfg struct {
+		URL      string `json:"url"`
+		Identity string `json:"identity"`
+		Models   []struct {
+			ID string `json:"id"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatalf("parse the re-pointed config: %v", err)
+	}
+	if cfg.URL != "http://new:9000" {
+		t.Fatalf("url = %s", cfg.URL)
+	}
+	if cfg.Identity != "eng" {
+		t.Fatalf("identity = %q, want the kept eng", cfg.Identity)
+	}
+	if len(cfg.Models) != 1 || cfg.Models[0].ID != "m1" {
+		t.Fatalf("models = %+v", cfg.Models)
 	}
 }

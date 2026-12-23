@@ -20,10 +20,6 @@ func TestDecodeRegistry(t *testing.T) {
 	}{
 		{`{"type":"hello"}`, &Hello{}},
 		{`{"type":"welcome"}`, &Welcome{}},
-		{`{"type":"link.request"}`, &LinkRequest{}},
-		{`{"type":"link.pending"}`, &LinkPending{}},
-		{`{"type":"link.poll"}`, &LinkPoll{}},
-		{`{"type":"link.granted"}`, &LinkGranted{}},
 		{`{"type":"capacity"}`, &Capacity{}},
 		{`{"type":"catalog.update"}`, &CatalogUpdate{}},
 		{`{"type":"job.start"}`, &JobStart{}},
@@ -50,22 +46,6 @@ func TestDecodeRegistry(t *testing.T) {
 // doc's literal frames parse.
 func TestDecodeDocExamplesBare(t *testing.T) {
 	m, err := Decode(
-		[]byte(
-			`{"type": "link.granted", "node_id": "n_7f3a", "token": "ntok_x"}`,
-		),
-	)
-	if err != nil {
-		t.Fatalf("link.granted: %v", err)
-	}
-	g, ok := m.(*LinkGranted)
-	if !ok {
-		t.Fatalf("link.granted: decoded to %T, want *LinkGranted", m)
-	}
-	if g.NodeID != "n_7f3a" || g.Token != "ntok_x" {
-		t.Fatalf("link.granted: got %+v", *g)
-	}
-
-	m, err = Decode(
 		[]byte(`{"type": "stream.delta", "job": "j_01H", "text": "Hello"}`),
 	)
 	if err != nil {
@@ -96,18 +76,8 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 		t.Fatalf("welcome: got %+v", *w)
 	}
 
-	// capacity, link.pending, stream.done, stream.error as printed —
+	// capacity, stream.done, stream.error as printed —
 	// envelope fields elided by the doc.
-	m, err = Decode([]byte(`{"type": "link.pending", "code": "ABCD-1234",
-	 "url": "https://guildhall.example/link/ABCD-1234"}`))
-	if err != nil {
-		t.Fatalf("link.pending: %v", err)
-	}
-	lp, ok := m.(*LinkPending)
-	if !ok || lp.Code != "ABCD-1234" {
-		t.Fatalf("link.pending: got %T %+v", m, m)
-	}
-
 	m, err = Decode(
 		[]byte(`{"type": "capacity", "mid": "m_03H", "state": "active",
 	 "gpu": {"name": "AMD Radeon 7900 XTX", "backend": "vulkan",

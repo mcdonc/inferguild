@@ -222,17 +222,27 @@ func (s *Surface) signupAction(code string) string {
 	return s.Prefix + "/signup/" + url.PathEscape(code)
 }
 
-// installLine is the success page's stamped one-liner: the same
-// guarded origin the front door prints (shell-unsafe bytes and
-// non-web schemes never reach the page), empty when the hall
-// advertises no installable origin.
+// installLine is the success page's stamped pointer: the release
+// fetch for a bare machine and the attach command's shape (#242 —
+// guild.sh is retired; the binary the member runs attach from is
+// the installer). The model facts are the member's own — the page
+// names the flags, the member fills them from their engine; an
+// id-only example would be a command attach refuses (#147's floor
+// applies here too). Empty when the hall advertises no usable
+// origin.
 func (s *Surface) installLine() string {
 	origin := s.stampedOrigin()
-	if !s.Installer || origin == "<your-guildhall-url>" {
+	if origin == "<your-guildhall-url>" || !s.Releases {
 		return ""
 	}
-	return "curl -fsSL " + origin + "/guild.sh | sh -s -- " +
-		"--engine-url http://127.0.0.1:8000 --model qwen3-32b"
+	return "sudo curl -fsSL " + origin +
+		"/release/guild-$(uname -s | tr A-Z a-z)-$(uname -m | " +
+		"sed 's/x86_64/amd64/;s/aarch64\\|arm64/arm64/').tar.gz | " +
+		"tar -xz guild\n" +
+		"sudo ./guild attach --engine-url http://127.0.0.1:8000 \\\n" +
+		"  --model <model-id> --container <gguf|rad|safetensors> \\\n" +
+		"  --path <weights-dir> --quant <quant> --context <tokens> \\\n" +
+		"  --hall " + origin
 }
 
 // signupData is the signup page's render: the attestation (who

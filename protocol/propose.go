@@ -64,7 +64,7 @@ const MaxProposalIDLen = 128
 // ModelPropose is the daemon's draft catalog entry (§11), sent when
 // a configured model it can hash in place is absent from the signed
 // catalog. Member-authenticated: the guildhall accepts it only on a
-// session that hello'd (§1) — a linking session has no member to
+// session that hello'd (§1) — an unauthenticated session has no member to
 // attribute the draft to, and the queue keys on the member.
 //
 // The fields are the ModelEntry's technical half: Model the

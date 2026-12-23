@@ -9,14 +9,14 @@ package release
 //
 // The recipe is written for the reader the intake actually has:
 // the joiner's coding agent. It is a validate loop — fetch the
-// binary, probe, locate, check, install with the four facts,
-// write — with the one human step marked (the attestation
-// approval) and the escape hatch named (the engine's launcher says
-// where the weights were loaded from). A human runs the same
-// steps typed by hand. The facts come before the install because
-// the byte floor (#147) leaves the installer no other honest
-// order: a model the arguments cannot state is a draft the
-// proposal lane never sends.
+// binary, probe, locate, check, attach with the four facts — with
+// the one human step marked (the member token, prompted once by
+// attach itself) and the escape hatch named (the engine's launcher
+// says where the weights were loaded from). A human runs the same
+// steps typed by hand. The facts come before attach because the
+// byte floor (#147) leaves the command no other honest order: a
+// model the arguments cannot state is a draft the proposal lane
+// never sends.
 
 import (
 	"fmt"
@@ -37,19 +37,20 @@ You are setting up a member's machine to share its idle GPU hours
 with the guild. The member knows two facts only: the engine URL
 (the local address of the AI server they run) and roughly what
 model it serves. Everything mechanical below is yours. The
-member's whole part is marked ` + "`awaiting_member`" + `: stop
-there, hand them the claim id, and wait.
+member's whole part is one prompt: ` + "`guild attach`" + ` asks for
+their member token and mints the identity — stop there, hand them
+the terminal, and the machine is theirs.
 
 Work through the steps in order. Each verb prints its JSON answer
 and exits nonzero on failure; read the exit code before the next
 step. Nothing here starts, stops, or configures an engine — the
-member's engine stays theirs. The install and the verbs that
-write the state dir run under sudo (the directory belongs to the
-guild's service user).
+member's engine stays theirs. The verbs that write the state dir
+run under sudo (the directory belongs to the guild's service
+user).
 
 ## 1. Fetch the guild binary — no install yet
 
-The setup verbs live in the guild binary, and the installer
+The setup verbs live in the guild binary, and ` + "`guild attach`" + `
 demands the facts they discover — so fetch the binary first and
 run the verbs from it. The guildhall serves the release set its
 recipe version names:
@@ -59,7 +60,23 @@ recipe version names:
       x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
     mkdir -p /tmp/inferguild-setup
     curl -fsSL <guildhall>/release/guild-$goos-$goarch.tar.gz \
-      | tar -xz -C /tmp/inferguild-setup
+      -o /tmp/inferguild-setup/guild-$goos-$goarch.tar.gz
+    curl -fsSL <guildhall>/release/SHA256SUMS \
+      -o /tmp/inferguild-setup/SHA256SUMS
+    # Verify the tarball against its line of the sums — one file
+    # checked, not the whole set (only this platform's was
+    # downloaded). macOS ships shasum, not sha256sum; the sum line
+    # picks the tool once, so a failed check is not re-read into
+    # the other one.
+    cd /tmp/inferguild-setup
+    sum="sha256sum -c -"
+    command -v sha256sum >/dev/null 2>&1 || sum="shasum -a 256 -c -"
+    grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum \
+      || { echo "checksum failed: the download is tampered —" \
+        "nothing was installed"; exit 1; }
+    cd /
+    tar -xzf /tmp/inferguild-setup/guild-$goos-$goarch.tar.gz \
+      -C /tmp/inferguild-setup
 
 An Intel Mac stops here — the guild serves Apple Silicon and Linux
 amd64/arm64 only. Nothing was installed.
@@ -101,52 +118,45 @@ a wrong path fails here, at intake, not days later at boot. Use the
 resolved path (an HF cache's snapshots live under a revision
 directory; check reports the one it verified).
 
-## 5. Install with the four facts
+## 5. Attach with the four facts
 
-    curl -fsSL <guildhall>/guild.sh | sh -s -- \
-      --engine-url <engine-url> \
-      --model <id> --container <c> --path <dir> --quant <q> --context <n>
+    sudo /tmp/inferguild-setup/guild attach --engine-url <engine-url> \
+      --model <id> --container <c> --path <dir> --quant <q> --context <n> \
+      --hall <guildhall>
 
 Every model needs all four facts — byte validation is the trust
 floor (#147), and a draft is measurements, so a fact the arguments
-do not state is a proposal the lane never sends. Idempotent: a
-re-run in your loop is safe, and an existing config's models are
-kept. The install's last stdout line is one JSON result; its
-"awaiting_member" field carries the link request's claim id — the
-one human step. There is no approval link: the member approves
-from the CLI, under their member token (#158). Give them the id and
-wait; they run ` + "`guild link list`" + ` on any machine holding
-the key and approve.
+do not state is a proposal the lane never sends. The command asks
+for the member token (or reads it from $GUILD_TOKEN, the config's
+tokenfile, or a pipe), mints this machine's identity, writes
+engine.json, and writes node.json into the state dir — one
+command, no code, no waiting phase (#242). Idempotent: a re-run in
+your loop is safe, and an existing config's models are kept. One
+model per run; a machine serving several runs it again per model.
 
-The id is best effort: the installer greps the fresh service log
-for it. When the field is null (or the line is absent), read the
-log yourself — Linux: journalctl -u guild -n 50;
-macOS: tail -50 "<state dir>/guild.log" — the code prints there
-within seconds of the daemon starting.
+The engine URL was asked for above — when the recipe cannot find
+one, ask the member; it is their server's local address.
 
-## 6. Write: add or correct models
+## 6. Add or correct models
 
     guild setup write --id <id> \
       --container <c> --path <dir> --quant <q> --context <n>
 
-After the install the verbs live in /usr/local/bin (the recipe's
-temp copy can go). Write merges the facts into engine.json through
-the same validators the daemon boots with, and compares them
-against the guild's accepted catalog entry when one exists: a word
-divergence warns, a contradiction with signed facts or files
-refuses. Exit 0 means the daemon will boot this.
+Write merges the facts into engine.json through the same
+validators the daemon boots with, and compares them against the
+guild's accepted catalog entry when one exists: a word divergence
+warns, a contradiction with signed facts or files refuses. Exit 0
+means the daemon will boot this.
 ` + "`setup schema`" + ` prints the config's whole shape when a field
 is unclear. A new model reaches the daemon at its next restart —
 Linux: systemctl restart guild; macOS: launchctl
 kickstart -k system/guild.
 
-The engine URL was asked for at install — when the recipe cannot
-find one, ask the member; it is their server's local address.
-
 ## 7. Run
 
-Nothing else to do: the installed service runs the daemon, and the
-daemon links itself, offers its models, and serves.
+The rest is the operator's platform: the service (systemd,
+launchd, the NixOS module) runs the daemon with the identity and
+config attach wrote. The daemon offers its models and serves.
 ` + "`guild status`" + ` shows where it stands;
 ` + "`guild pause`" + ` gives the member's GPU back,
 any time, in seconds.

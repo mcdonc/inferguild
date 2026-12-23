@@ -91,6 +91,32 @@ func (f *File) Save(nodeID, token string) error {
 	return nil
 }
 
+// SaveNew writes a fresh node identity to path, atomically, 0600 —
+// `guild attach`'s writer (#242). The dialer's own Save is the
+// granted-identity writer; this one serves the command that mints
+// before any daemon runs, so it is a package function, not a File
+// method. An existing identity is replaced: a re-attach mints a
+// fresh secret.
+func SaveNew(path, nodeID, token string) error {
+	if nodeID == "" || token == "" {
+		return fmt.Errorf(
+			"creds: an identity needs a node id and a token, not empty strings")
+	}
+	b, err := json.MarshalIndent(
+		nodeFile{NodeID: nodeID, Token: token},
+		"",
+		"  ",
+	)
+	if err != nil {
+		return fmt.Errorf("creds: encode %s: %w", path, err)
+	}
+	b = append(b, '\n')
+	if err := atomicfile.Write(path, b); err != nil {
+		return fmt.Errorf("creds: write %s: %w", path, err)
+	}
+	return nil
+}
+
 // Clear implements dial.Credentials: remove the stored identity. A
 // missing file clears fine — the goal is "no identity", and Clear
 // runs after the guildhall already rejected the token.

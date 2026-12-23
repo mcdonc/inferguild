@@ -311,47 +311,53 @@ for aarch64-darwin only. There is no engine bundle to choose,
 download, or trust: the daemon meters an engine the member runs.
 
 One binary, two scopes (#157): the member verbs (`guild join`,
-`guild link`, `guild address`, `guild issue`, `guild revoke`, `guild tab`) and the
-serving daemon (`guild serve`) are the same download. A member who
+`guild attach`, `guild address`, `guild issue`, `guild revoke`,
+`guild tab`) and the serving daemon (`guild serve`) are the same
+download. A member who
 only uses AI installs nothing and has no way to act; a member who
 serves runs the same command as the daemon. The member token never
 travels to a node: it authenticates the member verbs against the
 hall's Bearer API, typed or piped per act — never argv, never a
 store. The serving daemon holds only its node identity.
 
-The installer (`curl -fsSL https://guildhall.example/guild.sh | sh`)
-prints what it will do and asks first, then:
+`guild attach` (#242) is the install — the guild binary the member
+fetches from the release set runs it, and the curl|sh script it
+replaced served the same binary again. It:
 
-- **Verifies before it touches anything**: the guild tarball and
-  the SHA256SUMS land, and every byte checks out against its
-  checksum, before a single file is written. A tampered artifact
-  aborts with nothing installed.
+- **Fetches the set**: the channel's boot check proves the hall's
+  copy against its SHA256SUMS before it serves a byte. The
+  member-side check guild.sh performed died with the script; the
+  recipe's fetch step tells the member to verify the download
+  against the same sums by hand.
 - **Demands an engine.** `--engine-url` points the daemon at an
   OpenAI-compatible server the member runs (llama-server, vLLM,
   Radiance, Ollama, oMLX, llama-swap). Attach-only (#110): there is
-  nothing to install without it, by design — the engine is the
+  nothing to attach without it, by design — the engine is the
   member's. Each `--model` carries its full intake (#147): the
   container and its directory, plus the quant and context the
-  member claims. A model with no container is refused at install,
+  member claims. A model with no container is refused at attach,
   because the daemon refuses it at boot.
+- **Mints the identity, not a ceremony.** The member token
+  authenticates one POST /nodes; the reply's node identity lands
+  in the state dir (0600) and the ledger's row holds the same
+  plaintext secret (the hello compare's pre-#232 shape, kept —
+  the fingerprint migration is its own issue). No code, no poll,
+  no approval step — the device flow's waiting phase existed to
+  ask a human who was already at the keyboard.
 - **Gates on a self-benchmark, not the nameplate**: a 50-token
   measured run decides the node's throughput class (and rejects
   too-slow cards, aisathome-style). Measured reality also feeds the
   capacity ad.
-- Installs as root, into a system service. On Linux the script
-  creates a dedicated system user and a systemd unit, then runs
-  `systemctl enable --now`. On macOS (#107) it creates the same
-  dedicated user through dscl and stages a LaunchDaemon under
-  `/Library/LaunchDaemons`, loaded with `launchctl bootstrap
-  system`. The state dir is
-  `/Library/Application Support/inferguild`. Root is needed once,
-  at install; the running daemon never has it. Serving starts at
-  boot with nobody logged in. The Linux unit's sandboxing
-  (`ProtectSystem=strict`, `ProtectHome=yes`, `NoNewPrivileges`,
-  read-only except the state directory) makes the RAM-only privacy
-  claims kernel-enforced facts.
-- Updates by re-running the script: swaps the binary, **keeps
-  token, settings, and engine facts**.
+- Runs under sudo to write the state dir, then hands the daemon to
+  the operator's platform: the NixOS module's hardened unit, or the
+  member's own systemd/launchd service. The Linux module's
+  sandboxing (`ProtectSystem=strict`, `ProtectHome=yes`,
+  `NoNewPrivileges`, read-only except the state directory) makes
+  the RAM-only privacy claims kernel-enforced facts. The running
+  daemon never has root.
+- Updates by re-running: an existing config's models are kept
+  (**token, settings, and engine facts**), and `--adopt` re-uses a
+  standing identity.
 
 The NixOS module (#76) writes the same shape declaratively: the
 dedicated user, the hardened unit, and the attach config rendered
@@ -1043,8 +1049,8 @@ ignore them, exactly as designed.
   litestream). aisathome's `protocol/PROTOCOL.md` and `docs/credit.md` are
   the **reference spec, not a dependency**: lift the patterns
   (delivery-based credit, self-dealing denial, throughput plausibility
-  checks, gateway-authoritative token counting, account-linking device
-  flow, N−1 protocol versioning), write our own code. 5–20 friends,
+  checks, gateway-authoritative token counting, member-minted node
+  identity, N−1 protocol versioning), write our own code. 5–20 friends,
   curated model list, manual trust. Kill criterion: if usage doesn't
   stick after ~3 months, archive with pride.
 - **Phase 1:** the daemon matures — heartbeats, capacity ads,

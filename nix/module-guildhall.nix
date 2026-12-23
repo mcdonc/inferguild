@@ -266,7 +266,8 @@ in
         node-token table, and marks the seed spent in the same
         transaction — later boots ignore the file, so a revoke
         never resurrects (delete the credstore_seeds row to
-        re-seed). Node tokens minted at runtime (link.granted) land
+        re-seed). Node tokens minted at runtime (the member API's
+        POST /nodes, #242) land
         in the ledger alone. Set it only to carry an old store
         across; a fresh hall needs no seed.
       '';
@@ -283,7 +284,7 @@ in
         transaction — later boots ignore the file, so a revoke
         never resurrects (delete the credstore_seeds row to
         re-seed). The member token is the account root: it drives
-        the member API (links, address, tokens, the tab — #157,
+        the member API (nodes, address, tokens, the tab — #157, #242,
         #158) and never authenticates `/v1` (#133). Mint tokens
         with `guildhall token issue --member <name> --ledger
         <path>`. Set it only to carry an old store across; a fresh
@@ -386,7 +387,7 @@ in
       description = ''
         The staged release dir (#54, #168): guild bundles per
         platform, the version stamp, the checksum index, the pinned
-        public key. Serves /guild.sh and /release/&#60;file&#62;.
+        public key. Serves /release/&#60;file&#62;.
         A Nix store path works because the channel is read-only.
         The flake's `releaseSet` output is the no-staging shape:
         the set builds from the same pin as the daemon, and a lock
@@ -412,7 +413,7 @@ in
       type = lib.types.nullOr lib.types.str;
       default = null;
       description = ''
-        The base URL link approvals carry (`link.pending`). Default:
+        The base URL the hall's pages and generated links carry. Default:
         the guildhall's own (`http://&#60;addr&#62;`). Set it to the
         public https URL members can reach.
       '';

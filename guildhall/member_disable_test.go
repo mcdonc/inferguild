@@ -82,7 +82,7 @@ func TestMemberDisableCLI(t *testing.T) {
 			t.Fatalf("disable output %q lacks %q", out, want)
 		}
 	}
-	if !strings.Contains(out, "link.pending") {
+	if !strings.Contains(out, "guild attach") {
 		t.Fatalf("disable output %q does not tell the node story", out)
 	}
 

@@ -26,12 +26,6 @@ const (
 	DefaultWelcomeWait  = 10 * time.Second
 	DefaultPingInterval = 20 * time.Second
 
-	// DefaultLinkPollInterval is the §2 poll cadence: how often a
-	// linking daemon asks "approved yet?" — often enough that an
-	// approval shows up promptly, rarely enough that a slow human
-	// does not generate traffic. Inject LinkPollInterval for tests.
-	DefaultLinkPollInterval = 2 * time.Second
-
 	// DefaultDrainWait bounds §1.5's "finishes in-flight jobs": a job
 	// that cannot finish in 10s is abandoned, not waited out forever.
 	DefaultDrainWait = 10 * time.Second
@@ -66,17 +60,12 @@ const maxHeartbeatS = 86400
 // value is whole seconds — right for production, useless for tests,
 // which inject a sub-second override here. Zero honors the wire.
 //
-// Credentials is the node identity (§2). Set it and the dialer owns
-// its identity: it links when nothing is stored (link.request →
-// poll → link.granted → Save), and it discards a stored token the
-// guildhall rejects, re-entering the flow instead of retrying a
-// dead secret. Leave it nil and NodeID/Token are the manual pair —
-// the phase-0 paste, kept exactly as it was.
-//
-// OnLinkPending displays the code a member approves from the CLI
-// under their member token (called from the session goroutine; a nil
-// callback logs the code at Info — it is human-facing, not a
-// secret).
+// Credentials is the node identity. Set it and the dialer owns
+// its identity: it hellos with what is stored, and it discards a
+// stored token the guildhall rejects instead of retrying a dead
+// secret — the mending act is `guild attach` (#242). Leave it nil
+// and NodeID/Token are the manual pair — the phase-0 paste, kept
+// exactly as it was.
 //
 // Jobs executes one job.start: it runs on its own goroutine with a
 // context canceled by job.cancel and by session death — a
@@ -138,9 +127,6 @@ type Config struct {
 		d *protocol.ChallengeDispatch,
 		emit func(protocol.Message),
 	)
-	OnLinkPending func(code string) // display the §2 approval code
-	// §2 poll cadence; default 2s
-	LinkPollInterval time.Duration
 	// Drain's in-flight bound; default 10s
 	DrainWait time.Duration
 	// first retry delay; default 1s
@@ -193,9 +179,6 @@ func (c *Config) setDefaults() {
 	if c.MaxMisses <= 0 {
 		c.MaxMisses = 3
 	}
-	if c.LinkPollInterval <= 0 {
-		c.LinkPollInterval = DefaultLinkPollInterval
-	}
 	if c.Now == nil {
 		c.Now = time.Now
 	}
@@ -204,13 +187,12 @@ func (c *Config) setDefaults() {
 	}
 }
 
-// Dialer maintains one guildhall connection: dial, hello (or the §2
-// linking flow when no identity is stored), capacity on the
-// heartbeat and on change (Notify), jobs as the guildhall routes
-// them, and reconnect with backoff until the context is cancelled
-// or Drain is called. Create with New; run with Run; drain with
-// Drain; notify with Notify; read the node's own serving state with
-// Serving (#55's status CLI).
+// Dialer maintains one guildhall connection: dial, hello, capacity
+// on the heartbeat and on change (Notify), jobs as the guildhall
+// routes them, and reconnect with backoff until the context is
+// cancelled or Drain is called. Create with New; run with Run;
+// drain with Drain; notify with Notify; read the node's own serving
+// state with Serving (#55's status CLI).
 type Dialer struct {
 	cfg Config
 	log *slog.Logger
@@ -254,10 +236,7 @@ func New(cfg Config) *Dialer {
 // content). Non-blocking with a one-token buffer: notifies with no
 // live session park one token that the next session's first
 // advertisement drains, and notifies while one is pending coalesce.
-// One extra frame at worst, never a lost flip. A linking session
-// has no capacity loop to poke — the supervisor's flips wait for
-// the authenticated session, which advertises its first capacity
-// immediately.
+// One extra frame at worst, never a lost flip.
 func (d *Dialer) Notify() {
 	select {
 	case d.poke <- struct{}{}:
@@ -268,9 +247,7 @@ func (d *Dialer) Notify() {
 // Propose sends one model.propose (§11, #119) on the live session:
 // the member's draft catalog entry, measured on this machine. No
 // live hello'd session drops the frame — the dialer proposes after
-// every accepted catalog, so the next one carries the draft. A
-// linking session is not the live session (cur only stores hello'd
-// ones), so a draft never rides an unauthenticated link either.
+// every accepted catalog, so the next one carries the draft.
 func (d *Dialer) Propose(p *protocol.ModelPropose) error {
 	s := d.cur.Load()
 	if s == nil {
@@ -280,17 +257,18 @@ func (d *Dialer) Propose(p *protocol.ModelPropose) error {
 }
 
 // errNodeGone is Propose's answer when no live hello'd session
-// carries frames right now — between dials, or while linking. The
+// carries frames right now — between dials, or while redialing. The
 // proposer drops the draft and waits for the next accepted catalog.
 var errNodeGone = errors.New("no live guildhall session")
 
-// nodeID names this dialer's identity for logs — "(linking)" while
-// the §2 flow runs. Tokens never appear here.
+// nodeID names this dialer's identity for logs — "(unidentified)"
+// when no identity is stored (the attach command's to-mint state).
+// Tokens never appear here.
 func (d *Dialer) nodeID() string {
 	if id, _, ok := d.creds.Current(); ok {
 		return id
 	}
-	return "(linking)"
+	return "(unidentified)"
 }
 
 // Serving is the node's own serving state (#55): what the next
@@ -301,7 +279,7 @@ func (d *Dialer) nodeID() string {
 // One derivation, two skins: what `guild status` prints is what
 // the guildhall's registry holds, never a second opinion about the
 // node. Connected reports whether a hello'd session is up to carry
-// it right now; a linking or redialing node reports its state with
+// it right now; a redialing node reports its state with
 // Connected false, which is the honest shape — the engine snapshot
 // exists even when the guildhall cannot hear it. Unlike advertise,
 // the answer is not §3-validated — a broken capacity callback's
@@ -469,26 +447,19 @@ func (d *Dialer) Run(ctx context.Context) error {
 }
 
 // nextFailureCount folds one connect outcome into the backoff
-// counter: a linking session that ended by design (§2 granted an
-// identity — the next connection authenticates with it) resets to
-// the floor as success; a connection that reached steady state
-// resets to 1 (the guildhall proved itself reachable — a later drop
-// is a fresh outage); anything else compounds.
+// counter: a connection that reached steady state resets to 1
+// (the guildhall proved itself reachable — a later drop is a fresh
+// outage); anything else compounds.
 func (d *Dialer) nextFailureCount(failures int, ran bool, err error) int {
-	switch {
-	case errors.Is(err, errLinked):
-		return 0
-	case ran:
+	if ran {
 		return 1
-	default:
-		return failures + 1
 	}
+	return failures + 1
 }
 
 // logRetry reports one retry decision: one Warn per fresh outage
 // cycle (the operator-facing signal), Debug for the rest — a long
-// outage must not spam the log. A linking session that ended by
-// design is a Debug note, not an outage.
+// outage must not spam the log.
 func (d *Dialer) logRetry(
 	failures int,
 	ran bool,
@@ -496,9 +467,12 @@ func (d *Dialer) logRetry(
 	wait time.Duration,
 ) {
 	switch {
-	case errors.Is(err, errLinked):
-		d.log.Debug("linking session complete; reconnecting to authenticate")
 	case failures == 1:
+		if _, _, ok := d.creds.Current(); !ok {
+			d.log.Warn("no node identity stored; run `guild attach`",
+				"backoff", wait)
+			return
+		}
 		d.log.Warn("guildhall connection lost; retrying",
 			"node_id", d.nodeID(), "err", err, "backoff", wait)
 	default:

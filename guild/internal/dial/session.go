@@ -24,13 +24,7 @@ type session struct {
 	conn *websocket.Conn
 	// capacity cadence: welcome.heartbeat_s, or Config's override
 	heartbeat time.Duration
-	nodeID    string // hello's node_id ("" while linking)
-	// set by a §2 linkHandshake; poll loop runs instead of capacity
-	linking bool
-	// the current pending code — changes when the hub re-mints
-	linkCode string
-	// set when link.granted is stored: run returns errLinked
-	linked    bool
+	nodeID    string // hello's node_id
 	ctx       context.Context
 	cancel    context.CancelFunc
 	closeOnce sync.Once
@@ -56,12 +50,6 @@ type session struct {
 	jobs         map[string]context.CancelFunc
 	inflight     sync.WaitGroup
 }
-
-// errLinked marks a session that ended because the §2 device flow
-// granted this node an identity. Run treats it as success — no Warn,
-// backoff at the floor — and the next connection authenticates with
-// hello.
-var errLinked = errors.New("node linked; reconnecting to authenticate")
 
 // rejectedError is a session-level error frame the guildhall sent in
 // the handshake (§7): unsupported_version or auth_failed. The dialer
@@ -112,14 +100,17 @@ func (d *Dialer) connect(ctx context.Context) (ran bool, err error) {
 	if errors.As(err, &re) && re.code == protocol.CodeAuthFailed &&
 		d.cfg.Credentials != nil {
 		// A stored token the guildhall rejects is a spent identity:
-		// discard it and link again (§2 — "a node that has never
-		// been linked — or whose token was revoked"), not an
-		// auth-fail retry loop. The manual pair is exempt: the
-		// operator owns that fix, and Static.Clear would be a lie.
+		// discard it (the row is gone or replaced on the hall's side;
+		// re-helloing with it is an auth-fail retry loop), and say
+		// what mends it — attach mints a fresh one (#242). The manual
+		// pair is exempt: the operator owns that fix, and
+		// Static.Clear would be a lie.
 		if cerr := d.creds.Clear(); cerr != nil {
 			d.log.Error("discarding rejected node token failed", "err", cerr)
 		} else {
-			d.log.Info("stored node token rejected; re-entering linking")
+			d.log.Info(
+				"stored node token rejected; discarded — run " +
+					"`guild attach` to mint a new one")
 		}
 	}
 	return ran, err
@@ -137,20 +128,6 @@ func (s *session) run() (handshakeOK bool, err error) {
 		s.d.log.Debug("guildhall handshake failed",
 			"node_id", s.d.nodeID(), "err", err)
 		return false, err
-	}
-	if s.linking {
-		// §2: poll until a member approves. The hub closes the
-		// session after link.granted; readLoop's end is the signal
-		// to reconnect and hello. linked beats the read error: a
-		// session that stored its grant ended by design, whatever
-		// the close code said.
-		go s.linkPollLoop()
-		go s.pingLoop()
-		err := s.readLoop()
-		if s.linked {
-			return true, errLinked
-		}
-		return true, err
 	}
 	// The handshake's frames are out and the guildhall has this node
 	// registered: the session is the dialer's live one — Serving
@@ -177,9 +154,14 @@ func (s *session) run() (handshakeOK bool, err error) {
 func (s *session) handshake() error {
 	nodeID, token, ok := s.d.creds.Current()
 	if !ok {
-		// Nothing stored: the §2 device flow, not hello (a first-time
-		// node, or one whose token was discarded after auth_failed).
-		return s.linkHandshake()
+		// Nothing stored: there is no identity to hello with. The
+		// device flow that once mended this (§2, #158) is retired
+		// (#242) — a node is minted by `guild attach`, never by the
+		// dialer. Refuse here, loudly, instead of dialing forever.
+		return errors.New(
+			"no node identity stored — run `guild attach` to mint one " +
+				"(the device flow is retired, #242)",
+		)
 	}
 	s.nodeID = nodeID
 	hello := &protocol.Hello{
@@ -204,101 +186,6 @@ func (s *session) handshake() error {
 		return err
 	}
 	return s.decodeWelcome(typ, b)
-}
-
-// linkHandshake is the daemon's half of §2: send link.request, read
-// link.pending (the code a member approves from the CLI), and mark
-// the session linking — the poll loop and the granted handling in
-// handle take it from there.
-func (s *session) linkHandshake() error {
-	if err := s.send(&protocol.LinkRequest{
-		Envelope: protocol.Envelope{
-			V:    protocol.Version,
-			Type: protocol.TypeLinkRequest,
-			MID:  s.d.nextMID(),
-			TS:   s.d.cfg.Now().UTC(),
-		},
-	}); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(s.ctx, s.d.cfg.WelcomeWait)
-	defer cancel()
-	typ, b, err := s.conn.Read(ctx)
-	if err != nil {
-		return err
-	}
-	return s.decodeLinkPending(typ, b)
-}
-
-// decodeLinkPending validates the guildhall's reply to
-// link.request: text, decodable, link.pending, at an acceptable
-// version, with a code to show. The code is recorded for
-// re-mint detection (a later link.pending with a different code
-// re-displays); an error frame decodes to its code like a rejected
-// hello.
-func (s *session) decodeLinkPending(typ websocket.MessageType, b []byte) error {
-	if typ != websocket.MessageText {
-		return errors.New("guildhall's reply is not a text frame")
-	}
-	msg, err := protocol.Decode(b)
-	if err != nil {
-		return errors.New("guildhall's reply is not a valid message")
-	}
-	switch m := msg.(type) {
-	case *protocol.LinkPending:
-		if !protocol.AcceptsVersion(m.V) {
-			return errors.New("guildhall speaks a protocol version this daemon cannot")
-		}
-		if m.Code == "" {
-			return errors.New("link.pending without a code")
-		}
-		s.linking = true
-		s.linkCode = m.Code
-		s.notifyLink(m.Code)
-		return nil
-	case *protocol.Error:
-		return &rejectedError{code: m.Code, message: m.Message}
-	default:
-		return errors.New("guildhall's reply to link.request is not link.pending")
-	}
-}
-
-// notifyLink shows the approval code — the member's action item.
-// Codes are human-facing, not secrets; OnLinkPending installs a
-// custom display (daemon main prints it plainly).
-func (s *session) notifyLink(code string) {
-	if s.d.cfg.OnLinkPending != nil {
-		s.d.cfg.OnLinkPending(code)
-		return
-	}
-	s.d.log.Info("link this node; a member approves the code",
-		"code", code)
-}
-
-// linkPollLoop is §2's cadence: one link.poll every
-// LinkPollInterval while the session links. Replies arrive in
-// readLoop and dispatch from handle; this loop only sends.
-func (s *session) linkPollLoop() {
-	ticker := time.NewTicker(s.d.cfg.LinkPollInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-s.ctx.Done():
-			return
-		case <-ticker.C:
-			if err := s.send(&protocol.LinkPoll{
-				Envelope: protocol.Envelope{
-					V:    protocol.Version,
-					Type: protocol.TypeLinkPoll,
-					MID:  s.d.nextMID(),
-					TS:   s.d.cfg.Now().UTC(),
-				},
-			}); err != nil {
-				s.d.log.Debug("link.poll send failed", "err", err)
-				return
-			}
-		}
-	}
 }
 
 // decodeWelcome validates the welcome: text, decodable, type
@@ -379,10 +266,8 @@ func (s *session) readLoop() error {
 }
 
 // handle dispatches one decoded guildhall frame. job.start and
-// job.cancel are the job path (§5). The linking session's frames
-// are the §2 half: a re-minted pending (the old code expired)
-// re-displays, and link.granted stores the identity and ends the
-// session. catalog.update is the Book of Rates arriving (#43): it
+// job.cancel are the job path (§5). catalog.update is the Book of
+// Rates arriving (#43): it
 // goes to Config.Catalog — signature checked first, then every
 // configured model gated on the manifest — and a refused catalog
 // is logged, not applied: the last accepted one stays in force.
@@ -401,22 +286,6 @@ func (s *session) handle(msg protocol.Message) {
 		s.challenge(m)
 	case *protocol.CatalogUpdate:
 		s.catalog(m)
-	case *protocol.LinkPending:
-		if !s.linking {
-			return
-		}
-		if m.Code != s.linkCode {
-			// The old code expired; the guildhall re-minted, and the
-			// member's action item changed with it.
-			s.linkCode = m.Code
-			s.notifyLink(m.Code)
-			s.d.log.Info("link code expired; guildhall re-minted", "code", m.Code)
-		}
-	case *protocol.LinkGranted:
-		if !s.linking {
-			return
-		}
-		s.linkGranted(m)
 	default:
 	}
 }
@@ -453,36 +322,6 @@ func (s *session) catalog(m *protocol.CatalogUpdate) {
 			err,
 		)
 	}
-}
-
-// linkGranted stores the handed-over identity and ends the linking
-// session by design: the granted identity authenticates on a fresh
-// connection, never mid-link. The hub closes its side after
-// granting; cancelling here ends the read loop either way. A Save
-// failure is honest failure — without a stored token there is
-// nothing to hello with, so the session ends and Run's retry
-// relinks. The token exists on the wire and in the store, never in
-// a log.
-func (s *session) linkGranted(m *protocol.LinkGranted) {
-	if m.NodeID == "" || m.Token == "" {
-		s.d.log.Error("link.granted without an identity; relinking")
-		s.cancel()
-		return
-	}
-	if err := s.d.creds.Save(m.NodeID, m.Token); err != nil {
-		s.d.log.Error("storing granted node identity failed",
-			"node_id", m.NodeID, "err", err)
-		s.cancel()
-		return
-	}
-	s.nodeID = m.NodeID
-	s.linked = true
-	s.d.log.Info(
-		"node linked; reconnecting to authenticate",
-		"node_id",
-		m.NodeID,
-	)
-	s.cancel()
 }
 
 // challenge runs one challenge.dispatch (#91, §9): the handler runs

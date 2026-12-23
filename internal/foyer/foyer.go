@@ -34,11 +34,11 @@ package foyer
 import (
 	"embed"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/hub"
-	"github.com/mcdonc/inferguild/internal/release"
 	"github.com/mcdonc/inferguild/internal/web"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -64,19 +64,18 @@ var (
 // Surface is the public front's dependencies, wired once at boot
 // from the pieces runServer already holds. Catalog nil (no --catalog)
 // leaves the pulse table out; Origin is the link base the hall
-// advertises (the one-liner stamps it only when it passes
-// release.SafeOrigin, the guard InstallerHandler applies to the
-// script itself); Installer says whether the release channel is
-// actually mounted, so the pointers never name a route this
-// guildhall does not serve. Member surfaces carry no pointer: a
-// member acts from the CLI under their key (#158), so the front
-// door points at the installer only.
+// advertises. Member surfaces carry no installer pointer (#242
+// retired guild.sh): the member acts from the CLI under their
+// key, and the front door's copy names the hall's base alone.
 type Surface struct {
-	Hub       *hub.Hub
-	Catalog   *catalog.Service
-	Origin    string
-	Name      string
-	Installer bool
+	Hub     *hub.Hub
+	Catalog *catalog.Service
+	Origin  string
+	Name    string
+	// Releases says whether the release channel is mounted — the
+	// one-liner fetches /release/<file>, and the pages must not
+	// print a route this guildhall does not serve.
+	Releases bool
 	// Prefix is the mount prefix the guildhall derived from the
 	// link base's path (mountFoyerSurface stamps it before
 	// mounting): the pages carry it on the stylesheet href and the
@@ -117,11 +116,12 @@ func (s *Surface) FrontHandler() http.Handler {
 		if !onlyGet(w, req) {
 			return
 		}
+		origin := s.stampedOrigin()
 		frontPage.Execute(w, http.StatusOK, frontData{
 			Base:       s.Prefix,
 			Name:       s.Name,
-			Origin:     s.stampedOrigin(),
-			Installer:  s.Installer,
+			Origin:     origin,
+			HasOrigin:  origin != "<your-guildhall-url>" && s.Releases,
 			HasCatalog: s.Catalog != nil,
 			Pulse:      s.pulse(),
 		})
@@ -139,7 +139,7 @@ type frontData struct {
 	Base       string
 	Name       string
 	Origin     string
-	Installer  bool
+	HasOrigin  bool
 	HasCatalog bool
 	Pulse      []ModelPulse
 }
@@ -225,16 +225,21 @@ func hot(
 	return nodesHot, queue
 }
 
-// stampedOrigin is the origin the one-liner may carry: the link
-// base when it is a web URL that passes the same guard
-// InstallerHandler applies to guild.sh, else a placeholder —
-// shell-unsafe bytes and non-web schemes never reach a member's
-// terminal or href from a guildhall page.
+// stampedOrigin is the origin the pages may carry: the link base
+// when it is a plain web URL, else a placeholder — shell-unsafe
+// bytes and non-web schemes never reach a member's terminal or
+// href from a guildhall page.
 func (s *Surface) stampedOrigin() string {
 	web := strings.HasPrefix(s.Origin, "http://") ||
 		strings.HasPrefix(s.Origin, "https://")
-	if web && release.SafeOrigin(s.Origin) {
+	if web && safeOrigin(s.Origin) {
 		return s.Origin
 	}
 	return "<your-guildhall-url>"
 }
+
+// safeOrigin is the web-URL guard the front pages' stamps share: a
+// URL-shaped string with no shell metacharacters. It was the
+// guild.sh stamp guard's own rule (release.SafeOrigin) while that
+// route lived; the pages keep the guard for the origins they print.
+var safeOrigin = regexp.MustCompile(`^[A-Za-z0-9.:/_+-]+$`).MatchString

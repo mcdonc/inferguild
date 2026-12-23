@@ -5,10 +5,10 @@
 # renders the attestation, the house rules, and the form), the form
 # POST mints the member token — shown exactly once — and from there
 # the page's own pointers carry the journey: the minted token opens
-# the member API's tab, the beadle (the `guild serve` daemon) asks
-# for a link request, the member approves their own machine through the minted
-# token, the daemon connects, `guild issue` mints an API key, and
-# the key answers 200 on /v1. No founder message after
+# the member API's tab, `guild attach` mints the machine's node
+# identity with the same token, the daemon connects on its first
+# hello, `guild issue` mints an API key, and the key answers 200
+# on /v1. No founder message after
 # the draft; the only founder act is the draft itself. Run:
 # signup-lane in the devenv shell — the Go toolchain is
 # nix-provisioned and exists only there.
@@ -118,7 +118,7 @@ tokens_in_page=$(grep -o 'mt_[0-9a-f]*' <<<"$joined" | sort -u | wc -l)
 [ "$tokens_in_page" = "1" ] || fail "the joined page printed $tokens_in_page tokens, want exactly one"
 grep -q "shown once, and never again" <<<"$joined" \
   || fail "the joined page does not say the token shows once: $joined"
-grep -q "guild link approve" <<<"$joined" \
+grep -q "guild attach" <<<"$joined" \
   || fail "the joined page lost the next-step pointer"
 
 # The token never rides the hall's log or its stores in plaintext.
@@ -157,33 +157,27 @@ second=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' \
   -X POST "http://$addr/signup/$code" --data 'name=cy&agree=yes')
 [ "$second" = "404" ] || fail "a second signup answered $second, want the honest 404"
 
-# Steps 4–5: the beadle asks for a link, the member approves their
-# own machine with the minted token — no founder in the loop — and
-# the daemon connects.
+# Steps 4–5: `guild attach` mints the machine's node identity with
+# the same minted token — no founder in the loop, no code, no
+# waiting phase (#242) — and the daemon connects on its first
+# hello.
+GUILD_TOKEN="$cy_mtok" "$tmp/guild" attach \
+  --engine-url "http://$engaddr" \
+  --model mock-8b-q4 --container gguf --path dev/weights \
+  --quant q4_0 --context 8192 \
+  --state "$tmp/guild-state" --engine "$tmp/engine.json" \
+  --hall "http://$addr" 2>"$tmp/attach.log" \
+  || fail "guild attach refused: $(cat "$tmp/attach.log")"
 "$tmp/guild" serve --guildhall "ws://$addr/node" --state "$tmp/guild-state" \
   --engine "$tmp/engine.json" --catalog-key "$tmp/pub.pem" \
   &> "$tmp/guild.log" &
 bd=$!
-link=""
-for _ in $(seq 1 200); do
-  link=$(grep -m1 -oE 'code [A-Z0-9-]+' "$tmp/guild.log" 2>/dev/null | cut -d' ' -f2 || true)
-  [ -n "$link" ] && break
-  sleep 0.1
-done
-[ -n "$link" ] || fail "no link code appeared: $(cat "$tmp/guild.log")"
-
-# The approval is member-authenticated through the same minted token
-# (the member API route; #158 retired the confirm page's click).
-approved=$(curl -s -X POST "http://$addr/links/$link/approve" \
-  -H "Authorization: Bearer $cy_mtok")
-grep -q '"status": "approved"' <<<"$approved" \
-  || fail "the self-approval refused: $approved"
 ok=""
 for _ in $(seq 1 200); do
   grep -q "guildhall connected" "$tmp/guild.log" && ok=1 && break
   sleep 0.1
 done
-[ -n "$ok" ] || fail "the daemon never authenticated after the self-approval"
+[ -n "$ok" ] || fail "the daemon never authenticated with the minted identity: $(cat "$tmp/guild.log")"
 
 # The journey's last leg: an app's API key, minted
 # member-side, answers /v1.

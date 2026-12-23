@@ -263,6 +263,55 @@ func (s *NodeTokens) Bind(nodeID, member string) error {
 	return nil
 }
 
+// MaxNodeTokensPerMember caps one member's live node identities:
+// five machines is a fleet, and every mint is a live credential
+// until removed — an unbounded generator of rows is an
+// unbounded generator of secrets. The way back down is the
+// founder's member disable (there is no member-side single-node
+// revoke yet, #245); attach adopts standing identities instead of
+// re-minting, so ordinary re-runs never burn the cap.
+const MaxNodeTokensPerMember = 5
+
+// ErrNodeQuota is MintBound's answer at the cap.
+var ErrNodeQuota = fmt.Errorf(
+	"credstore: node quota reached — five identities are live; " +
+		"disable or revoke one first")
+
+// MintBound records a minted node identity bound to a member in
+// one transaction (#242): the member API's POST /nodes. The caller
+// mints (hub.NewNodeCredentials); this method makes the count
+// check, the insert, and the binding one write, so a mint can
+// never land unbound or over quota.
+func (s *NodeTokens) MintBound(nodeID, token, member string) error {
+	if nodeID == "" || token == "" || member == "" {
+		return fmt.Errorf(
+			"credstore: mint-bound needs a node id, a token, and a member")
+	}
+	err := s.led.WithTx(func(q *queries.Queries) error {
+		n, err := q.CountNodeTokensByMember(
+			context.Background(), member)
+		if err != nil {
+			return err
+		}
+		if n >= MaxNodeTokensPerMember {
+			return ErrNodeQuota
+		}
+		if err := q.UpsertNodeToken(context.Background(),
+			queries.UpsertNodeTokenParams{
+				NodeID: nodeID, Token: token, Issued: now(),
+			}); err != nil {
+			return err
+		}
+		_, err = q.BindNodeToken(context.Background(),
+			queries.BindNodeTokenParams{Member: member, NodeID: nodeID})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("credstore: mint node for %s: %w", member, err)
+	}
+	return nil
+}
+
 // Revoke removes a node's credential; an unknown node is an error.
 func (s *NodeTokens) Revoke(nodeID string) error {
 	n, err := queries.New(s.led.DB()).DeleteNodeToken(
