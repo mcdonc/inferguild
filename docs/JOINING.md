@@ -156,7 +156,8 @@ llama-server. Keep it exactly as it is, and point the club's daemon
 at it:
 
 ```
-sudo ./guild attach --engine-url http://127.0.0.1:8000 --model qwen3-32b \
+sudo /tmp/inferguild-setup/guild attach \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 --hall https://guildhall.example
 ```
@@ -171,6 +172,7 @@ binary yet, fetch it first:
 goos=$(uname -s | tr '[:upper:]' '[:lower:]')
 case $(uname -m) in \
   x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
+mkdir -p /tmp/inferguild-setup && cd /tmp/inferguild-setup
 curl -fsSL https://guildhall.example/release/guild-$goos-$goarch.tar.gz \
   -o guild-$goos-$goarch.tar.gz
 curl -fsSL https://guildhall.example/release/SHA256SUMS -o SHA256SUMS
@@ -178,19 +180,20 @@ sum="sha256sum -c -"
 command -v sha256sum >/dev/null 2>&1 || sum="shasum -a 256 -c -"
 if grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum; then
   tar -xzf guild-$goos-$goarch.tar.gz
+  sudo ./guild attach \
+    --engine-url http://127.0.0.1:8000 --model qwen3-32b \
+    --container gguf --path /srv/models/qwen3-32b \
+    --quant q4_k_m --context 32768 --hall https://guildhall.example
 else
   echo "checksum failed: the download is tampered — nothing was extracted"
 fi
-sudo ./guild attach \
-  --engine-url http://127.0.0.1:8000 --model qwen3-32b \
-  --container gguf --path /srv/models/qwen3-32b \
-  --quant q4_k_m --context 32768 --hall https://guildhall.example
 ```
 
-The `if` gates the extraction: a checksum that fails extracts
-nothing (macOS ships `shasum`, not `sha256sum` — the `sum` line
-handles both; one file is checked, not the whole set). The attach
-command below it is the one the fetched binary runs.
+The `if` gates everything: a checksum that fails extracts nothing
+and runs nothing — the attach sits in the then-branch, so a
+tampered download cannot fall through to it. macOS ships
+`shasum`, not `sha256sum`; the `sum` line handles both. One file
+is checked, not the whole set.
 
 One requirement sits here. The daemon speaks plain HTTP to your engine and
 sends no credentials. An engine that demands an API key cannot join yet

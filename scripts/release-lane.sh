@@ -137,6 +137,45 @@ test ! -e /tmp/inferguild-setup/guild \
 cp "$tmp/keep.tar.gz" "$rel/guild-linux-amd64.tar.gz"
 rm -rf /tmp/inferguild-setup
 
+echo "release-lane: JOINING.md's own fetch block runs as written (pass and tamper)" >&2
+# The doc's fence is the human text where round 4's blocker lived —
+# extract the fence holding the checksum step, strip the attach
+# (tested below on its own), substitute the hall, and run it: a
+# good set extracts the binary; a tampered one extracts nothing
+# and never reaches the then-branch's commands.
+awk '/^```/{if(f&&buf~/SHA256SUMS/)printf "%s",buf; f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
+  docs/JOINING.md > "$tmp/joining-block.sh"
+grep -q "sha256sum" "$tmp/joining-block.sh" \
+  || fail "JOINING's block lost its checksum step"
+sed -i -e "s|https://guildhall.example|http://$addr|g" \
+  -e "/sudo \.\/guild attach/,/--hall/d" "$tmp/joining-block.sh"
+rm -rf /tmp/inferguild-setup
+sh "$tmp/joining-block.sh" \
+  || fail "JOINING's block failed on a good set: $(cat "$tmp/joining-block.sh")"
+test -x /tmp/inferguild-setup/guild \
+  || fail "JOINING's block extracted no binary"
+printf 'x' >> "$rel/guild-linux-amd64.tar.gz"
+rm -rf /tmp/inferguild-setup
+mkdir -p /tmp/inferguild-setup
+# A planted binary in the paste dir is the round-5 attack: a
+# failed check refuses to overwrite it, and nothing may run it.
+# The doc's block is paste-safe, not a script — its failure arm
+# ends in the echo — so the exit code carries nothing; the
+# properties are the message, the refusal, and the planted
+# binary never running.
+printf '#!/bin/sh\necho PLANTED-RAN "$@" > /tmp/inferguild-setup/planted\n' \
+  > /tmp/inferguild-setup/guild
+chmod +x /tmp/inferguild-setup/guild
+sh "$tmp/joining-block.sh" >"$tmp/joining-out" 2>"$tmp/joining-err" || true
+test ! -f /tmp/inferguild-setup/planted \
+  || fail "JOINING's block ran the planted binary after a failed checksum"
+grep -q "checksum failed" "$tmp/joining-out" "$tmp/joining-err" \
+  || fail "the tampered run did not name the checksum"
+grep -q "PLANTED-RAN" /tmp/inferguild-setup/planted 2>/dev/null \
+  && fail "the planted binary ran"
+cp "$tmp/keep.tar.gz" "$rel/guild-linux-amd64.tar.gz"
+rm -rf /tmp/inferguild-setup
+
 echo "release-lane: the bare-machine fetch and the attach command (#242)" >&2
 inst="$tmp/root"
 mkdir -p "$inst/usr/local/bin"

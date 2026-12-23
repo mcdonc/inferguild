@@ -303,7 +303,7 @@ func mintIdentity(
 			"guild: attach: storing the identity: %v\n"+
 				"the minted identity %s is now orphaned — only the "+
 				"founder can remove it, and the member disable that "+
-				"does also sweeps the account's tokens and keys "+
+				"does so also sweeps the account's tokens and keys "+
 				"(a member-side revoke is #245)\n",
 			err, reply.NodeID)
 		return "", 1

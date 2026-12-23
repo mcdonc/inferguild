@@ -119,11 +119,24 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 			i, last)
 	}
 	// The enforcement, not the substring: JOINING's fetch block
-	// gates the tar on the check — the tar sits inside the then-
-	// branch, the failure message in the else (round 4's
-	// papered-over fix).
-	if !strings.Contains(doc, "; then\n  tar -xzf") {
-		t.Errorf("JOINING's tar is not gated on the check's success")
+	// gates everything on the check — the tar AND the attach sit
+	// inside the then-branch, the failure message in the else
+	// (round 4's ungated subshell; round 5's ungated attach).
+	then := strings.Index(doc, "; then\n")
+	if then < 0 {
+		t.Fatalf("JOINING's fetch block lost its if shape")
+	}
+	rest := doc[then:]
+	els := strings.Index(rest, "\nelse")
+	if els < 0 {
+		t.Fatalf("JOINING's fetch block lost its else")
+	}
+	branch := rest[:els]
+	for _, want := range []string{"tar -xzf", "sudo ./guild attach"} {
+		if !strings.Contains(branch, want) {
+			t.Errorf("JOINING's %q sits outside the then-branch",
+				want)
+		}
 	}
 	if !strings.Contains(doc, "checksum failed") {
 		t.Errorf("JOINING's fetch block lost its failure message")
