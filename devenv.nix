@@ -83,7 +83,14 @@
       exec ${pkgs.go}/bin/go run ./guildhall --addr 127.0.0.1:8093 --auth=false --tokens dev/tokens.json --ledger dev/ledger.db --catalog dev/catalog.json --catalog-key dev/catalog-key.pem
     '';
     guild.exec = ''
-      exec ${pkgs.go}/bin/go run ./guild serve --guildhall ws://127.0.0.1:8093/node --node n_dev_1 --tokens dev/tokens.json --engine dev/engine.json --catalog-key dev/catalog.pub
+      # One credential shape (#250): the state dir's node.json, seeded
+      # from the dev tokens file the guildhall reads.
+      mkdir -p dev/state
+      ${pkgs.jq}/bin/jq -n --arg id n_dev_1 \
+        --arg tok "$(${pkgs.jq}/bin/jq -r '.n_dev_1.token' dev/tokens.json)" \
+        '{node_id: $id, token: $tok}' > dev/state/node.json
+      chmod 600 dev/state/node.json
+      exec ${pkgs.go}/bin/go run ./guild serve --guildhall ws://127.0.0.1:8093/node --state dev/state --engine dev/engine.json --catalog-key dev/catalog.pub
     '';
     mock-engine.exec = ''
       # 25ms per token ≈ 40 tok/s: honestly inside the t1 tier band the
