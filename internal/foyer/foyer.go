@@ -72,6 +72,10 @@ type Surface struct {
 	Catalog *catalog.Service
 	Origin  string
 	Name    string
+	// Releases says whether the release channel is mounted — the
+	// one-liner fetches /release/<file>, and the pages must not
+	// print a route this guildhall does not serve.
+	Releases bool
 	// Prefix is the mount prefix the guildhall derived from the
 	// link base's path (mountFoyerSurface stamps it before
 	// mounting): the pages carry it on the stylesheet href and the
@@ -117,7 +121,7 @@ func (s *Surface) FrontHandler() http.Handler {
 			Base:       s.Prefix,
 			Name:       s.Name,
 			Origin:     origin,
-			HasOrigin:  origin != "<your-guildhall-url>",
+			HasOrigin:  origin != "<your-guildhall-url>" && s.Releases,
 			HasCatalog: s.Catalog != nil,
 			Pulse:      s.pulse(),
 		})

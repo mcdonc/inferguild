@@ -32,9 +32,10 @@
 // backend, SHA256SUMS) that is verified whole at boot — checksum
 // coverage, no signature; the set's provenance lives in its source
 // (a Nix closure or the operator's staging) — and served at stable
-// URLs (/release/<file> and /release/manifest.json), with the
-// guild.sh installer served at /guild.sh carrying the hall's own
-// URL. #90 adds the challenge
+// URLs (/release/<file> and /release/manifest.json) — the recipe
+// pointer beside them (#148). guild.sh is retired (#242): the
+// binary the member runs `guild attach` from is the installer.
+// #90 adds the challenge
 // rung's guildhall half (PROTOCOL.md §9): --challenges names the
 // founder-curated probe file, the scheduler dispatches signed,
 // rotating sets to the nodes and judges the answers, and the relay
@@ -192,7 +193,7 @@ func main() {
 		"",
 		"path to the staged release dir (guild tarballs per platform, "+
 			"SHA256SUMS, the pinned public key, guild.version; enables the "+
-			"release channel: /guild.sh and /release/<file> at stable URLs). "+
+			"release channel: /release/<file> at stable URLs, the "+
 			"Integrity is checksum coverage at boot — the set's provenance "+
 			"lives in wherever it came from (a Nix closure, or your staging)",
 	)
@@ -260,10 +261,11 @@ func main() {
 		"link-base",
 		"",
 		"the hall's public base URL (default: http://<addr>) — the origin the "+
-			"front door stamps into the installer one-liner; a reverse-proxy path "+
+			"the hall's public base URL (default: http://<addr>) — the origin the "+
+			"front pages stamp into their one-liner; a reverse-proxy path "+
 			"prefix here (https://host/guildhall) mounts the public pages under "+
 			"it too; the proxy must still forward the hall's own routes (/node, "+
-			"/v1, /guild.sh, /release)",
+			"/v1, /release)",
 	)
 	name := flag.String(
 		"guild-name",
@@ -704,8 +706,8 @@ func relayCatalogOf(cat *catalog.Service) relay.Catalog {
 
 // openRelease opens the release channel (#54) when --release-dir
 // names one, and returns nil,nil when it does not — a guildhall
-// without a release dir serves no /guild.sh and no /release/, and
-// that is the valid shape for a dev or memberless deployment. Open
+// without a release dir serves no /release/, and that is the
+// valid shape for a dev or memberless deployment. Open
 // proves the set coherent — every artifact against its staged
 // checksum — before a byte is served; a mismatched set fails the
 // boot here.
@@ -719,7 +721,7 @@ func openRelease(cfg serverCfg, log *slog.Logger) (*release.Channel, error) {
 	}
 	fmt.Fprintf(
 		os.Stderr,
-		"guildhall: release channel open: %s (serving /guild.sh and "+
+		"guildhall: release channel open: %s (serving "+
 			"/release/<file>; the set matched its checksums at boot)\n",
 		cfg.releaseDir,
 	)
@@ -732,7 +734,7 @@ func releaseNote(rel *release.Channel) string {
 	if rel == nil {
 		return ""
 	}
-	return "; release channel at GET /guild.sh and /release/<file>"
+	return "; release channel at GET /release/<file>"
 }
 
 // accountNote is the boot line's account-surface segment: the

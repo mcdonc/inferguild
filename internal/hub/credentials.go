@@ -2,8 +2,10 @@
 // the member — a node id and its bearer token, both random
 // (crypto/rand — unguessable beats sequential, and nothing here
 // needs to read them back in order). The plaintext crosses the wire
-// exactly once (the mint route's reply); the store keeps its SHA-256
-// hash alone (internal/credstore).
+// exactly once (the mint route's reply) and then lives in the
+// node's state dir; the ledger's row holds it plaintext too —
+// the hello compare's pre-#232 shape, kept by #232 (the
+// fingerprint migration is issue #244).
 
 package hub
 
@@ -14,8 +16,8 @@ import (
 
 // NewNodeCredentials mints a node identity: the id (`n_` + 8 random
 // bytes, hex) and its bearer token (`ntok_` + 20 random bytes, hex).
-// The caller persists both — the store keeps the token's hash, the
-// node keeps the plaintext in its state dir.
+// The caller persists both — the ledger's row and the node's state
+// dir hold the same plaintext secret.
 func NewNodeCredentials() (nodeID, token string, err error) {
 	id, err := randomHex(8, "n_")
 	if err != nil {

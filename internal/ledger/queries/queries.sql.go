@@ -123,6 +123,17 @@ func (q *Queries) CosignInvitation(ctx context.Context, arg CosignInvitationPara
 	return id, err
 }
 
+const countNodeTokensByMember = `-- name: CountNodeTokensByMember :one
+SELECT COUNT(*) FROM node_tokens WHERE member = ?
+`
+
+func (q *Queries) CountNodeTokensByMember(ctx context.Context, member string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countNodeTokensByMember, member)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countNodeTokensNoMember = `-- name: CountNodeTokensNoMember :one
 SELECT count(*) FROM node_tokens WHERE member = ''
 `

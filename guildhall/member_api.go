@@ -401,14 +401,23 @@ func inviteCodeShapeOK(code string) bool {
 
 // ---------------------------------------------------------------- nodes
 
+// ErrNodeQuotaSentence is the quota's client-facing shape: a
+// fixed sentence, the store's own words never reaching the wire.
+const ErrNodeQuotaSentence = "this account holds five live node " +
+	"identities — disable or revoke one before minting another"
+
 // nodeMintHandler serves POST /nodes (#242): the member mints a node
 // identity for their own account — the one hall-side act of
 // attaching a machine. The member token authorizes it (the trust
-// decision was the invitation's); the mint itself has no gate to
-// pass: node credentials are scoped (one hello secret), revocation
-// is one ledger row, and the account root never reaches the node's
-// daemon. The reply carries the plaintext token once; the store
-// keeps its hash, the log nothing.
+// decision was the invitation's); the mint's own gate is the
+// member's quota (MaxNodeTokensPerMember — an unbounded generator
+// of live credentials is an unbounded generator of secrets).
+// Revocation is one ledger row, and the account root never reaches
+// the node's daemon. The reply carries the plaintext token once
+// and the log carries nothing; the ledger's node_tokens row holds
+// the token as the pre-#232 tokens file held it — plaintext, the
+// hello compare's shape (#232's deliberate choice; the
+// fingerprint migration is issue #244).
 func (s *memberSurface) nodeMintHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -431,6 +440,10 @@ func (s *memberSurface) nodeMintHandler(
 	}
 	nt := credstore.NewNodeTokens(s.led)
 	if err := nt.MintBound(nodeID, token, member); err != nil {
+		if errors.Is(err, credstore.ErrNodeQuota) {
+			http.Error(w, ErrNodeQuotaSentence, http.StatusConflict)
+			return
+		}
 		s.log.Error("node mint failed", "member", member, "err", err)
 		http.Error(w, "the mint failed — try again",
 			http.StatusInternalServerError)

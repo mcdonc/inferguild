@@ -766,7 +766,7 @@ func statusServing(controlPath, stateDir string) (ctl.Response, error) {
 
 // statusLedger fetches the member's numbers from the guildhall.
 // An identity configured but unusable (a bad tokens file, an
-// unlinked state dir) is an error; no identity configured at all
+// identity-less state dir) is an error; no identity configured at all
 // is errNoIdentity — the half is skipped, not failed.
 func statusLedger(
 	guildhall, nodeID, tokensPath, stateDir string,
@@ -829,7 +829,7 @@ func statusIdentity(
 	case manual && stateDir != "":
 		return "", "", false, &usageError{
 			errors.New(
-				"--node/--tokens (manual) and --state (linking) are separate " +
+				"--node/--tokens (manual) and --state are separate " +
 					"modes; pick one",
 			),
 		}

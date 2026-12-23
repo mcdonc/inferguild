@@ -909,7 +909,7 @@ and a refusal is the fixed 401 or the route's own honest status.
 | ---- | ----- | ---- | --- |
 | join | `POST /invite/{code}/redeem` | the code | one redemption: the member token minted for the attested invitee (201, the token shown once) |
 | read the attestation | `GET /invite/{code}` | the code | who vouched for whom, until when (§10) |
-| mint a node identity | `POST /nodes` | member token | the node_id and ntok_ minted and bound to the caller in one ledger transaction (#242; the reply's plaintext exists once, the store holds the hash) |
+| mint a node identity | `POST /nodes` | member token | the node_id and ntok_ minted and bound to the caller in one ledger transaction (#242; the reply's plaintext exists once, and the row holds it plaintext — the hello compare's shape) |
 | re-point the address | `POST /account/address` | member token | §10's address act, recorded as a member_events row |
 | mint an API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
 | revoke an API key | `POST /tokens/revoke` | member token | one of the caller's own tokens, by its plaintext |

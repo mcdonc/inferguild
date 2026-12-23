@@ -324,10 +324,11 @@ store. The serving daemon holds only its node identity.
 fetches from the release set runs it, and the curl|sh script it
 replaced served the same binary again. It:
 
-- **Verifies before it touches anything**: the guild tarball and
-  the SHA256SUMS land, and every byte checks out against its
-  checksum, before a single file is written. A tampered artifact
-  aborts with nothing installed.
+- **Fetches the verified set**: the channel's boot check proves
+  the hall's copy against its SHA256SUMS before it serves a byte;
+  the member-side fetch should verify against the same sums
+  (guild.sh's member-side check died with the script — the recipe
+  says so).
 - **Demands an engine.** `--engine-url` points the daemon at an
   OpenAI-compatible server the member runs (llama-server, vLLM,
   Radiance, Ollama, oMLX, llama-swap). Attach-only (#110): there is
@@ -338,9 +339,11 @@ replaced served the same binary again. It:
   because the daemon refuses it at boot.
 - **Mints the identity, not a ceremony.** The member token
   authenticates one POST /nodes; the reply's node identity lands
-  in the state dir (0600) and the hall keeps the hash. No code, no
-  poll, no approval step — the device flow's waiting phase existed
-  to ask a human who was already at the keyboard.
+  in the state dir (0600) and the ledger's row holds the same
+  plaintext secret (the hello compare's pre-#232 shape, kept —
+  the fingerprint migration is its own issue). No code, no poll,
+  no approval step — the device flow's waiting phase existed to
+  ask a human who was already at the keyboard.
 - **Gates on a self-benchmark, not the nameplate**: a 50-token
   measured run decides the node's throughput class (and rejects
   too-slow cards, aisathome-style). Measured reality also feeds the

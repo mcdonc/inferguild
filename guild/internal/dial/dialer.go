@@ -279,7 +279,7 @@ func (d *Dialer) nodeID() string {
 // One derivation, two skins: what `guild status` prints is what
 // the guildhall's registry holds, never a second opinion about the
 // node. Connected reports whether a hello'd session is up to carry
-// it right now; a linking or redialing node reports its state with
+// it right now; a redialing node reports its state with
 // Connected false, which is the honest shape — the engine snapshot
 // exists even when the guildhall cannot hear it. Unlike advertise,
 // the answer is not §3-validated — a broken capacity callback's
@@ -468,6 +468,11 @@ func (d *Dialer) logRetry(
 ) {
 	switch {
 	case failures == 1:
+		if _, _, ok := d.creds.Current(); !ok {
+			d.log.Warn("no node identity stored; run `guild attach`",
+				"backoff", wait)
+			return
+		}
 		d.log.Warn("guildhall connection lost; retrying",
 			"node_id", d.nodeID(), "err", err, "backoff", wait)
 	default:

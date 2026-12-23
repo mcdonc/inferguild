@@ -366,10 +366,10 @@ func TestAuthFailedRetries(t *testing.T) {
 	}
 	// Manual mode (Credentials nil — main's wiring for --node/--tokens):
 	// a rejected token is the operator's fix, not the dialer's. The
-	// relink line would be a lie here — review finding #1's pin.
-	if strings.Contains(dialLog.String(), "re-entering linking") {
+	// discard line would be a lie here — review finding #1's pin.
+	if strings.Contains(dialLog.String(), "discarded") {
 		t.Error(
-			"manual mode logged 're-entering linking' — Static must never reach the " +
+			"manual mode logged a discard — Static must never reach the " +
 				"clear branch",
 		)
 	}

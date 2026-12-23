@@ -172,6 +172,28 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	return res, nil
 }
 
+// repointEngineURL re-points a kept config's engine URL: `guild
+// attach`'s no-model run with --engine-url (the club follows your
+// engine). The read, the change note, the boot-path validation,
+// and the atomic write are write's own — one pipeline, so a
+// re-point cannot drift from a write.
+func repointEngineURL(enginePath, url string) error {
+	cfg, err := readOrEmptyConfig(enginePath)
+	if err != nil {
+		return err
+	}
+	res := &setupWriteResult{}
+	applyURL(cfg, url, res)
+	if err := validateBootPath(cfg, enginePath); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("engine config: %w", err)
+	}
+	return writeOwned(enginePath, append(b, '\n'))
+}
+
 // catalogEntryOf reads the id's accepted entry, empty when the
 // state dir holds no linked catalog or the catalog lacks the id.
 func catalogEntryOf(

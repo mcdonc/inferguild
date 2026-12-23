@@ -20,7 +20,6 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
 	"net/http"
 	"os"
@@ -124,8 +123,7 @@ func runAttach(args []string) int {
 			return 1
 		}
 	} else {
-		ident, code := mintIdentity(fs, cfg.tokenfile, *hall, *state,
-			identPath)
+		ident, code := mintIdentity(cfg.tokenfile, *hall, identPath)
 		if code != 0 {
 			return code
 		}
@@ -172,6 +170,15 @@ func attachConfig(
 			usageAttach()
 			return 2
 		}
+		// The re-point: a new --engine-url over a kept config
+		// (the club follows your engine — the one intake a no-model
+		// run carries). The same validators a full write applies.
+		if engineURL != "" {
+			if err := repointEngineURL(enginePath, engineURL); err != nil {
+				fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+				return 1
+			}
+		}
 		return 0
 	}
 	if engineURL == "" {
@@ -204,10 +211,13 @@ func attachConfig(
 
 // mintIdentity is attach's one hall round-trip: POST /nodes with
 // the member token, store the reply's identity. The member token's
-// resolution order is the member verbs' own; the state dir's mode
-// contract (#184) is the daemon's.
+// resolution order is the member verbs' own. A state-dir write
+// failure after a successful mint revokes the row through the
+// founder's route the CLI shares — the plaintext existed only in
+// the reply, and an unwritten identity nobody can present is an
+// orphaned secret.
 func mintIdentity(
-	fs *flag.FlagSet, tokenfile, hall, state, identPath string,
+	tokenfile, hall, identPath string,
 ) (nodeID string, code int) {
 	tok, err := memberToken(tokenfile)
 	if err != nil {
@@ -238,8 +248,17 @@ func mintIdentity(
 		return "", 1
 	}
 	if err := creds.SaveNew(identPath, reply.NodeID, reply.Token); err != nil {
+		// The orphaned row: the plaintext existed only in this
+		// reply and the state dir never got it. The row sits dead
+		// under the quota until removed — name it so the operator
+		// can (the founder's member disable sweeps it). There is no
+		// member-side single-node revoke yet; inventing one is its
+		// own issue, not this failure path's.
 		fmt.Fprintf(os.Stderr,
-			"guild: attach: storing the identity: %v\n", err)
+			"guild: attach: storing the identity: %v\n"+
+				"the minted identity %s is now orphaned — the founder's "+
+				"member disable removes it\n",
+			err, reply.NodeID)
 		return "", 1
 	}
 	return reply.NodeID, 0

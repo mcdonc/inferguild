@@ -458,6 +458,22 @@ func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 	if second.NodeID == minted.NodeID {
 		t.Fatalf("two mints returned one node id: %s", minted.NodeID)
 	}
+
+	// The quota (#242): the cap holds — the sixth mint is the 409,
+	// and the five that stand are all live.
+	for i := 0; i < credstore.MaxNodeTokensPerMember-2; i++ {
+		sc, _ = memberDo(t, srv, adaToken, "POST", "/nodes", "")
+		if sc != http.StatusCreated {
+			t.Fatalf("mint %d below the cap: %d", i+3, sc)
+		}
+	}
+	sc, body = memberDo(t, srv, adaToken, "POST", "/nodes", "")
+	if sc != http.StatusConflict {
+		t.Fatalf("mint past the cap: %d %s, want 409", sc, body)
+	}
+	if !strings.Contains(body, "five live node") {
+		t.Fatalf("the quota's sentence: %s", body)
+	}
 	// The retired routes: no answer at all.
 	sc, _ = memberDo(t, srv, adaToken, "GET", "/links", "")
 	if sc != http.StatusNotFound {

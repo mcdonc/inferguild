@@ -9,13 +9,15 @@ config file.</p>
 it — each app gets its own API key
 (<code>guild issue --label myapp</code>).</p>
 {{if .Install}}<h2>have a computer with a graphics card?</h2>
-<p>run this on it — the installer asks first, and your engine stays
-yours:</p>
+<p>run this on it — the member token is prompted, and your engine
+stays yours. The model facts are yours to fill: the container your
+engine loads, the folder holding the weights, the quant, the
+context window:</p>
 <pre>{{.Install}}</pre>
-{{end}}<h2>then: your machine's link</h2>
-<p>when the daemon starts it prints a claim id. Run
-<code>guild link list</code> on any machine holding your member
-key, then <code>guild link approve <em>code</em></code>. That's
-your machine, joining your account — nothing to click. No founder
-in the loop: the approval is yours to give.</p>
+{{end}}<h2>then: nothing</h2>
+<p><code>guild attach</code> mints the machine's identity with
+your member token and writes its config — the machine joins your
+account the moment the command returns. There is nothing to
+approve and no founder in the loop; start the daemon with the
+serve line the command prints.</p>
 {{end}}

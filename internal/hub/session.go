@@ -15,11 +15,10 @@ import (
 )
 
 // session is one daemon dial: the WebSocket connection plus its
-// node_id once hello is accepted — or its pending link while the §2
-// device flow runs (link is nil except while linking). run owns the
-// goroutine lifecycle — the read loop in the session goroutine, the
-// ping loop beside it — and cleanup runs exactly once for every
-// exit path.
+// node_id once hello is accepted. run owns the goroutine
+// lifecycle — the read loop in the session goroutine, the ping
+// loop beside it — and cleanup runs exactly once for every exit
+// path.
 type session struct {
 	hub         *Hub
 	conn        *websocket.Conn
@@ -251,7 +250,7 @@ func (s *session) readLoop() {
 // (§9, #90); model.propose is member-authenticated, wire-validated,
 // and forwarded to the hall's proposal queue (§11, #119). Everything
 // else — unknown types by the
-// forward-compatibility rule, and known-but-unhandled types (link.*,
+// forward-compatibility rule, and known-but-unhandled types
 // job.*, stream.*) until their subissues — is ignored without reply.
 // A repeat hello is ignored like the rest: the negotiation already
 // happened, and re-running it mid-session would re-kick sessions.
@@ -305,14 +304,14 @@ func (s *session) handle(msg protocol.Message) {
 	case *protocol.ModelPropose:
 		// §11's answer half (#119): the member's draft catalog entry.
 		// The frame is member-authenticated — it names who proposes,
-		// and the queue keys on the member — so a linking session
+		// and the queue keys on the member — so an unauthenticated session
 		// (no hello, no node identity) is refused, not stored. The
 		// shape is the catalog entry's own manifest discipline; a
 		// bad frame is a bad_message, and the session stays.
 		if s.nodeID == "" {
 			s.sendError(
 				protocol.CodeBadMessage,
-				"model.propose is member-authenticated — link first (§1), "+
+				"model.propose is member-authenticated — hello first (§1), "+
 					"then propose (§11)",
 			)
 			return

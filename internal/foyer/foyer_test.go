@@ -283,10 +283,11 @@ func waitFor(t *testing.T, d time.Duration, cond func() bool) {
 func TestFrontDoorRendersTheGuild(t *testing.T) {
 	cat, _ := fixtureCatalog(t)
 	f := &foyer.Surface{
-		Hub:     hub.New(hub.Config{}),
-		Catalog: cat,
-		Origin:  "https://hall.example",
-		Name:    "Long<hall>&Co",
+		Hub:      hub.New(hub.Config{}),
+		Catalog:  cat,
+		Origin:   "https://hall.example",
+		Name:     "Long<hall>&Co",
+		Releases: true,
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", f.FrontHandler())
@@ -305,7 +306,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"nobody here gets paid",
 		"contribute hardware, not accounts",
 		"Membership is by invite",
-		"curl -fsSL https://hall.example/release/guild-&lt;goos&gt;-",
+		"sudo curl -fsSL https://hall.example/release/guild-$(uname -s",
 		"mock-8b-q4",
 		"<td>mock-8b-q4</td><td>0</td><td>0</td>",
 	} {
