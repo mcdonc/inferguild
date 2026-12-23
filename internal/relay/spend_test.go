@@ -928,6 +928,13 @@ func TestFloorGateAppliesInMixedGuild(t *testing.T) {
 			resp.StatusCode,
 		)
 	}
+	_, typ, code := errorEnvelope(t, resp)
+	if code != "below_floor" || typ != "insufficient_quota" {
+		t.Fatalf(
+			"envelope = %q/%q, want code below_floor, type insufficient_quota",
+			code, typ,
+		)
+	}
 	if m := self.recvMaybe(200 * time.Millisecond); m != nil {
 		t.Fatalf("node saw %T after a 402 — no dispatch below the floor", m)
 	}
