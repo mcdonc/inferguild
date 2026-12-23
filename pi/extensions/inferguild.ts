@@ -93,11 +93,11 @@ const PROVIDER_NAME = "InferGuild";
 /** Fallback context window for a hall that publishes no
  * x-guild-context — one that predates the field, or an entry
  * that names none. The catalog's windows vary entry to entry and
- * the fallback is a single guess for all of them. It reads the
- * smallest serving rung the engines chapter documents (#233):
- * an 8192 guess made pi compact far too early against a real
- * hall, and a too-large guess only risks engine-side truncation
- * instead of pi-side compaction. */
+ * the fallback is a single guess for all of them. The two failure
+ * modes are not symmetrical (#233): a too-small guess makes pi
+ * compact far too early against a real hall, while a too-large
+ * guess only risks engine-side truncation, which the user sees
+ * and can clear. So the guess errs large. */
 const FALLBACK_CONTEXT_WINDOW = 32768;
 
 /** The catalog publishes no max-output number, so the extension
@@ -107,8 +107,8 @@ const FALLBACK_CONTEXT_WINDOW = 32768;
  *
  * 8192 truncated thinking models mid-reasoning: the hidden chain
  * plus a large tool-call response exhausts the budget before the
- * answer starts (#233). 32768 matches the smallest serving rung
- * and still leaves the 256K window room for prompt and history. */
+ * answer starts (#233). 32768 still leaves the 256K window
+ * room for prompt and history. */
 const DECLARED_MAX_TOKENS = 32768;
 
 /** pi's fuzzy search penalizes rank * 5 on one scale shared
