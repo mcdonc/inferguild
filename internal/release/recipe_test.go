@@ -6,6 +6,7 @@ package release
 // readers, pinned together so they cannot drift.
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,9 +31,11 @@ func TestRecipeHandlerStampsTheServedVersion(t *testing.T) {
 	if !strings.Contains(ct, "text/markdown") {
 		t.Errorf("content type %q", ct)
 	}
-	buf := make([]byte, 1<<16)
-	n, _ := resp.Body.Read(buf)
-	body := string(buf[:n])
+	bodyBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(bodyBytes)
 	// The stamp is the deployed set's own version, read from the
 	// same guild.version the installer reads — never a newer verb
 	// set than the binary an agent is about to download.
@@ -47,6 +50,9 @@ func TestRecipeHandlerStampsTheServedVersion(t *testing.T) {
 		// reads the sums file's matching line, not the tarball.
 		"sha256sum -c -",
 		"shasum -a 256 -c -",
+		// The no-sudo posture (#248) is pinned in BOTH texts — the
+		// doc half lives in TestRecipeAndJoiningTellOneStory.
+		"nothing needs sudo",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the recipe lacks %q", want)

@@ -162,6 +162,33 @@ let
     (a: !a.assertion && lib.hasPrefix "services.guild:" a.message)
     evalBad.config.assertions;
 
+  # The state-dir sanity guards (#248): identityFile's directory is
+  # the unit's writable hole, so a degenerate one must fail the
+  # eval, not the first boot — and never the namespace.
+  identityFileEval =
+    f:
+    nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        self.nixosModules.guild
+        {
+          services.guild = {
+            enable = true;
+            user = "alice";
+            guildhallUrl = "https://guild.example.com";
+            catalogKeyFile = "/etc/inferguild/guild.pub";
+            engineUrl = "http://127.0.0.1:8000";
+            identityFile = f;
+          };
+        }
+      ];
+    };
+  badFileAssertions =
+    f:
+    lib.filter
+      (a: !a.assertion && lib.hasPrefix "services.guild:" a.message)
+      (identityFileEval f).config.assertions;
+
   # The rendered unit file — the text systemd actually reads, not
   # just the serviceConfig attrs (the preStart prefix and the
   # ExecStart line continuation render here, and only here).
@@ -262,6 +289,22 @@ assert lib.all
     "there is nothing to hash otherwise"
     "byte validation is the trust floor"
   ];
+
+# The root case is one failure: dirOf "/node.json" is "/", which
+# trims to "" — the root/empty guard fires; the normalized-segment
+# guard sees no segments and stays silent.
+assert lib.length (badFileAssertions "/node.json") == 1;
+assert lib.any (a: lib.hasInfix "filesystem root" a.message)
+  (badFileAssertions "/node.json");
+assert lib.length (badFileAssertions "/srv/./node.json") == 1;
+assert lib.hasInfix "normalized"
+  (lib.head (badFileAssertions "/srv/./node.json")).message;
+assert lib.length (badFileAssertions "/home/node.json") == 1;
+assert lib.hasInfix "nest inside"
+  (lib.head (badFileAssertions "/home/node.json")).message;
+# A sane nested path fires nothing.
+assert lib.length
+  (badFileAssertions "/home/alice/.local/state/inferguild/node.json") == 0;
 
 # The rendered unit file: systemd owns nothing in the state dir (no
 # StateDirectory lines; no ExecStartPre — the daemon's own loud

@@ -31,12 +31,27 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// defaultStateDir is where the installed daemon keeps its state —
-// the installer's STATE_DIR, mirrored here so the verbs and the
-// unit agree without a shared config.
+// defaultStateDir is where a bare command lands its state: the
+// member's own XDG state directory (#248) — writable without
+// root, so attach and serve run as the member. The unit names its
+// own directory explicitly (the module's identityFile); this
+// default is the CLI's alone.
 func defaultStateDir() string {
 	if runtime.GOOS == "darwin" {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, "Library",
+				"Application Support", "inferguild")
+		}
 		return "/Library/Application Support/inferguild"
+	}
+	// XDG: $XDG_STATE_HOME, else ~/.local/state. The /var fallback
+	// is root's shape, reached only when $HOME is unset — a daemon
+	// context, not a member at a keyboard.
+	if x := os.Getenv("XDG_STATE_HOME"); x != "" {
+		return filepath.Join(x, "inferguild")
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".local", "state", "inferguild")
 	}
 	return "/var/lib/inferguild"
 }

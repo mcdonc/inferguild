@@ -408,6 +408,20 @@ in
         assertion = cfg.user != null;
         message = ''services.guild: user is required — the existing account the daemon runs as; the module creates no account (#248).'';
       }
+      {
+        assertion = cfg.identityFile == null || (stateDir != "/" && stateDir != "");
+        message = ''services.guild: identityFile's directory cannot be the filesystem root — the unit's writable hole would be the whole disk (#248). Nest the file one level deeper.'';
+      }
+      {
+        assertion = cfg.identityFile == null || lib.all
+          (s: s != "" && s != "." && s != "..")
+          (lib.tail (lib.splitString "/" stateDir));
+        message = ''services.guild: identityFile's directory must be a normalized path — no empty, '.', or '..' segments. ReadWritePaths demands a real directory: a dotted path fails the unit at NAMESPACE, not here at the eval.'';
+      }
+      {
+        assertion = cfg.identityFile == null || (stateDir != "/home" && stateDir != "/root");
+        message = ''services.guild: identityFile must nest inside /home or /root, not sit directly in it — the unit hides those trees (ProtectHome), so a state dir at the top of one is unreachable to the daemon.'';
+      }
     ];
 
     # No account is minted (#248): the daemon runs as an existing

@@ -784,3 +784,28 @@ func TestResolveIdentityStateDirMissing(t *testing.T) {
 		t.Fatalf("refusal does not name the state dir: %v", err)
 	}
 }
+
+// TestResolveIdentityStateDirUnwritable pins the boot-time probe: a
+// dir that exists but is not writable to the daemon's user refuses
+// loudly (naming the fix) instead of degrading — no guild.sock, no
+// persisted catalog, a hello retried forever.
+func TestResolveIdentityStateDirUnwritable(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatalf("seed the state dir: %v", err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatalf("strip write bits: %v", err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+
+	_, _, err := resolveIdentity("", "", dir)
+	if err == nil {
+		t.Fatal("resolveIdentity over an unwritable state dir: want a refusal")
+	}
+	for _, want := range []string{"not writable", "chown"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("refusal lacks %q: %v", want, err)
+		}
+	}
+}

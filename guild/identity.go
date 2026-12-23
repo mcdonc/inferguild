@@ -6,9 +6,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/mcdonc/inferguild/guild/internal/creds"
 	"github.com/mcdonc/inferguild/guild/internal/dial"
@@ -64,15 +67,41 @@ func resolveIdentity(
 		// attach` (or a plain mkdir) by whoever owns the dir.
 		info, err := os.Stat(stateDir)
 		if err != nil {
-			return "", nil, fmt.Errorf("state dir: %w — run "+
-				"`guild attach` first, or create the directory", err)
+			if errors.Is(err, fs.ErrNotExist) {
+				return "", nil, fmt.Errorf("state dir: %w — run "+
+					"`guild attach` first, or create the directory", err)
+			}
+			return "", nil, fmt.Errorf("state dir: %w", err)
 		}
 		if !info.IsDir() {
 			return "", nil, fmt.Errorf(
 				"state dir: %s is not a directory", stateDir)
 		}
+		// Writability, not existence, is what serving needs. The
+		// old chmod turned an unwritable dir into an EPERM at boot;
+		// the probe keeps that loudness without the mode
+		// enforcement — a dir the daemon cannot write into fails
+		// here, naming the fix, instead of degrading (no socket, no
+		// persisted catalog) and retrying a hello forever.
+		// posixWOK is POSIX's write-access mode: Go 1.27 dropped
+		// syscall's mode constants, and the value is fixed by the
+		// interface (faccessat/at-fdcwd semantics), not the platform.
+		const posixWOK = 0x2
+		if err := syscall.Access(stateDir, posixWOK); err != nil {
+			return "", nil, fmt.Errorf("state dir: %s: not writable "+
+				"by this user (%w) — chown it to the daemon's user, "+
+				"or run `guild attach` as them", stateDir, err)
+		}
 		ident, err := creds.Open(filepath.Join(stateDir, "node.json"))
 		if err != nil {
+			if errors.Is(err, fs.ErrPermission) {
+				// The exact shape #248 was filed against: node.json
+				// left root-owned by a sudo attach.
+				return "", nil, fmt.Errorf("%w — node.json must "+
+					"be readable by the user running the daemon: "+
+					"chown it to them, or re-run `guild attach` as "+
+					"that user", err)
+			}
 			return "", nil, err
 		}
 		return "", ident, nil

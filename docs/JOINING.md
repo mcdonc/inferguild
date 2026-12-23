@@ -165,11 +165,11 @@ at it:
 The command asks for your member token (or reads it from
 `$GUILD_TOKEN`, the config's tokenfile, or a pipe), mints this
 machine's node identity, and writes the engine config — one
-command, bare machine to serving node. Nothing here needs root:
-the daemon runs as you, on a state directory you own, so attach
-runs as you too (or as the account you made for it — the same one
-the daemon runs under). On a machine with no guild
-binary yet, fetch it first:
+command, bare machine to serving node. Nothing here needs root.
+The daemon runs as you, on a state directory you own. Attach runs
+as the same user (you, or the account you made for the daemon).
+The state lands in your home: ~/.local/state/inferguild on Linux.
+On a machine with no guild binary yet, fetch it first:
 
 ```
 goos=$(uname -s | tr '[:upper:]' '[:lower:]')
@@ -287,8 +287,8 @@ pointer, never the recipe, so the steps age with the software.
 The recipe in short: fetch the binary, probe, locate, check,
 attach with the four facts. Each verb prints JSON and exits
 nonzero on failure. A wrong path fails at intake, not days later.
-The verbs run as the user who will run the daemon — that user
-owns the state dir, and nothing needs sudo.
+The verbs run as the user who will run the daemon. That user owns
+the state dir, and nothing needs sudo.
 
 1. **Fetch the binary** — no install yet. The setup verbs live in
    the guild binary, and `guild attach` demands the facts they

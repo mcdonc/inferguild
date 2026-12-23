@@ -45,8 +45,7 @@ Work through the steps in order. Each verb prints its JSON answer
 and exits nonzero on failure; read the exit code before the next
 step. Nothing here starts, stops, or configures an engine — the
 member's engine stays theirs. The verbs run as the user who will
-run the daemon — that user owns the state dir, and nothing needs
-sudo (#248).
+run the daemon. That user owns the state dir, and nothing needs sudo (#248).
 
 ## 1. Fetch the guild binary — no install yet
 
