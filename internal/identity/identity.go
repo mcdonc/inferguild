@@ -101,14 +101,22 @@ func IsFingerprint(s string) bool {
 //     stored value itself does not authenticate: the fingerprint of
 //     a fingerprint is not it, so an attacker who reads the database
 //     gains nothing to present.
-//   - A stored plaintext (the phase-0 compat view, Map) is compared
-//     directly: presented == stored. This form is never persisted,
-//     so it carries no leak the fingerprint form was built to close.
+//   - A stored plaintext — the phase-0 compat view (Map) and the
+//     legacy File store — is compared directly: presented == stored.
+//     The compat view is never persisted; File holds its plaintext
+//     on disk the way the phase-0 tokens file did. Neither is the
+//     ledger, so neither carries the leak the fingerprint form
+//     exists to close.
 //
 // The branch keys on the stored value, which a caller never
 // controls, and each compare is constant-time. An empty presented
 // token or an empty stored value authenticates nobody (the stores'
 // rule).
+//
+// A stored 64-hex value is treated as a fingerprint even if a hand
+// edit placed it there as plaintext. Minted tokens (`ntok_` plus 40
+// hex) can never take that shape, and the boot migration uses the
+// same gate, so the compare and the migration cannot disagree.
 func Matches(presented, stored string) bool {
 	if presented == "" || stored == "" {
 		return false
