@@ -1,21 +1,17 @@
-# The Book of Rates — the production catalog
+# The Book of Rates
 
-`catalog.json` is the founder-curated catalog the deployed guildhall
-holds. The guildhall loads it at boot (`--catalog`), signs it with the
-guild key (`--catalog-key`), and publishes it to nodes as
-`catalog.update` (PROTOCOL §4). An edit to the file reaches connected
-nodes without a guildhall restart: the service watches the file and
-re-signs on change.
+The catalog is the founder-curated price list the guildhall signs
+and publishes. Nodes receive it as `catalog.update` (PROTOCOL §4);
+an edit reaches connected nodes without a guildhall restart: the
+service watches the file and re-signs on change.
 
-## The entries
+The catalog starts from scratch (#195): a fresh hall runs with
+version 1 and no models. Entries are not carried over from an old
+file and are not written by hand ahead of the members — they
+arrive through the proposal loop below, and the founder blesses
+each one into the signed document.
 
-| id | model | weights | tier | why |
-|---|---|---|---|---|
-| `qwen3-4b-q4` | Qwen3-4B-Instruct-2507 | Q4_K_M, 2.3 GiB | t1 | CPU-viable, served by any member machine |
-| `llama3.1-8b-q4` | Llama 3.1 8B Instruct | Q4_K_M, 4.6 GiB | t2 | the workhorse, ~30–40 tok/s on a t2 GPU |
-| `qwen2.5-14b-q4` | Qwen2.5 14B Instruct | IQ4_XS, 7.6 GiB | t2 | the tier's edge, ~15–20 tok/s on a t2 GPU |
-| `glm-4.7-flash` | GLM-4.7-Flash (MoE) | UD-Q3_K_XL, 12.8 GiB | t2 | the first attached-node entry: 128K context, ~30 tok/s hybrid-offloaded on a 12GB card (the founder's own box) |
-| `qwen4-35b-a3b-iq4r-v4-df2` | Qwen4-35B-A3B (MoE, thinking) | Radiance IQ4R-v4 + DFlash2, 40.5 GiB file, 21.7 GiB VRAM | t4 | the first t4 entry and the first `rad` container: keithmoon's Radeon AI PRO R9700 32GB (Radiance, gfx1201); 256K context, ~200 tok/s measured with DFlash2 spec-decode. The 19 GiB PLE n-gram table is host-RAM mapped, so the file over-classes to t5 while the VRAM residency is honest t4. The 21.7 GiB residency figure was measured at the 64K window; the 256K window adds ~4 GiB of i8 KV (about 26 GiB total, still inside t4) |
+## Where the catalog lives
 
 Five entries, and two of them think. `glm-4.7-flash` is an
 interleaved reasoner: it spends hundreds of tokens in
@@ -37,73 +33,71 @@ the cap exists so the metered tokens produce an answer, not silence
 the client never asked to read. Licenses: Apache-2.0 (the Qwen
 pair), the Llama community license (the Meta model).
 
-There was no t3-or-above entry by design while the guild's serving
-hardware was one RTX 3060 12GB (t2). The t4 entry exists because a
-t4-capable node does: keithmoon's R9700 (32GB, Radiance) — the first
-hash-rung `rad` container, benchmarked on the same silicon that
-serves it (228 tok/s c=1 per the model card). A tier no node can
-serve would be a model `/v1/models` advertises and nobody can
-answer; this one has a node.
+After the first boot the state copy is the source of truth. The
+repo holds no production catalog anymore: the committed
+`deploy/catalog.json` is gone, and `dev/catalog.json` stays only
+as the test fixture. An operator who wants a backup policy
+commits the hall's blessed copy somewhere themselves.
 
-## Hashes and sizes
+Two options steer the shape:
 
-The `sha256` and `bytes` values come from the source repos' LFS
-metadata, which stores the sha256 of the exact object bytes. They
-are the content-addressing core: the entry's gguf artifact set
-(#89) points at the same file (no url — attach mode never fetches), and
-a member declaring the container gets it hashed in place — one
-mismatched byte refuses the model. Single file per model; no
-shards.
+- `catalogSeedFile`: the bootstrap content, copied into the state
+  copy exactly once. A flake-input store path works — it is read
+  one time. Leave it unset to start from scratch.
+- `catalogFile`: pins the live file at a given path instead of the
+  state copy. The module seeds nothing there, and an approve
+  merge into a path the service cannot write (a `/nix/store`
+  path, for one) fails loudly at the merge. This is the
+  immutable-input discipline, kept for operators who want it.
 
-## Sources
-
-- `unsloth/Qwen3-4B-Instruct-2507-GGUF` — Qwen published no official
-  GGUF repo for this model (only FP8), so the well-known unsloth
-  mirror stands in.
-- `bartowski/Meta-Llama-3.1-8B-Instruct-GGUF`,
-  `bartowski/Qwen2.5-14B-Instruct-GGUF` — the standard quant mirrors.
-- `unsloth/GLM-4.7-Flash-GGUF` — the GLM entry's source. Attach-only
-  (#110): the guild does not fetch it; the member's engine holds the
-  file, and the recorded sha256 is what the container lane holds the
-  declared directory to.
-- `rkcth/Qwen4-35B-A3B-Radiance-IQ4R-v4` — the qwen4 entry's source:
-  a Radiance `.rad` container (weights, tokenizer, chat template,
-  and the bundled RadixArk DFlash2 drafter in the `-df2` file),
-  quantized from `Qwen/Qwen4-35B-A3B` (Apache-2.0), sha256 taken
-  from the repo's SHA256SUMS. Attach-only like the GLM entry. The
-  tier is t4, not the bytes-derived t5: the file carries the 19.07
-  GiB PLE n-gram table, which Radiance maps in host RAM — the card
-  holds 21.7 GiB, and the founder's override records the residency,
-  not the file.
-
-The urls are external mirrors, recorded for the member's
-convenience — the guildhall serves no weights, and attach mode
-never fetches. Before blessing a new entry, fetch it once and hash
-it: the recorded sha256 is what members' declared containers are
-held to.
-
-## Prices and bands
-
-Prices are the founder's assembly (DESIGN: catalog changes are assembly
-actions): integer groats per 1,000 tokens, the out half at twice the
-in half.
-
-Tier floors follow #61's shape. The bands stay the tier table's
-generous defaults for now. The serving machine's self-benchmark has
-yet to measure real tok/s, and the pilot's first HITL pass is what
-confirms these entries. The benchmark and the plausibility ceiling
-(#36) must agree. A measured band that disagrees with the table is a
-catalog edit, not a code change.
+Both require `catalogKeyFile`: the seeded catalog is served
+signed, and nothing republishes without the key.
 
 ## Deploying
 
-```
-guildhall catalog keygen -o keys/catalog.pem   # once; 0600
-guildhall --catalog deploy/catalog.json --catalog-key keys/catalog.pem ...
+On the module, the scratch start is the default — name the key,
+and everything else follows:
+
+```nix
+services.guildhall = {
+  enable = true;
+  catalogKeyFile = "/var/lib/guildhall/catalog.pem";
+};
 ```
 
-`dev/catalog.json` stays the test fixture. The mock model and these
-three never share a file.
+The first boot seeds `/var/lib/guildhall/catalog.json` empty, the
+watch signs version 1, and `/v1/models` serves the honest empty
+list until the first blessing lands.
+
+To carry an existing catalog across instead, name it as the seed —
+any JSON document the operator holds, a store path included:
+
+```nix
+catalogSeedFile = "/srv/guildhall-bootstrap/catalog.json";
+```
+
+By hand, the same shape is two flags:
+
+```
+guildhall catalog keygen -o keys/catalog.pem   # once; 0600
+guildhall --catalog /var/lib/guildhall/catalog.json \
+  --catalog-key keys/catalog.pem ...
+```
+
+## Prices and tiers
+
+Prices are the founder's assembly (DESIGN: catalog changes are
+assembly actions): integer groats per 1,000 tokens, the out half
+at twice the in half. An entry can carry two per-entry knobs the
+proposal flow takes from the draft or the founder sets at the
+bless: `max_output_tokens` names the ceiling a client may send as
+`max_tokens` (#236 — the entry owns the output budget), and the
+thinking flag with its minimum-thinking hint keeps a budget under
+the thinking floor from buying an empty answer. Tier floors follow #61's shape, and a tier
+no node can serve is a model `/v1/models` advertises and nobody
+can answer — bless a tier only when a connected node can hold it.
+A measured serving band that disagrees with the table is a
+catalog edit, not a code change.
 
 ## Intake: entries arrive as proposals (#119)
 
@@ -127,9 +121,10 @@ price list the founder is blessing into — with the same fields the
 member-side `guild catalog` prints from the daemon's persisted
 copy. `--json` carries the whole signed shape.
 
-Approval merges the draft into `catalog.json` as a new version and
-the watch re-signs and republishes — the same file, the same key,
-no hand-written numbers. The proposing node re-hashes its weights
+Approval merges the draft into the hall's catalog file — the
+state-dir copy on the module (#195) — as a new version, and the
+watch re-signs and republishes: the same file, the same key, no
+hand-written numbers, no rebuild. The proposing node re-hashes its weights
 against the now-signed entry and serves after the next
 `catalog.update`. A deny records the reason in the ledger and the
 member's model simply stays out of the offer.
@@ -360,8 +355,8 @@ boot. The member mints one token per app, with their member token:
 guild issue --label "laptop-openai"
 ```
 
-The token prints once. The file holds its hash, never the token, at
-mode 0600. The label is the app's name, and it is required: the
+The token prints once; the ledger holds its hash, never the
+token. The label is the app's name, and it is required: the
 ledger's metering row and the guildhall's dispatched-request log
 carry it, so a leak is attributable to the app that held the
 credential.

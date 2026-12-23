@@ -156,6 +156,25 @@ let
   authNoSeedEval = evalWith { services.guildhall.auth = true; };
   authNoSeedExec = authNoSeedEval.config.systemd.services.guildhall.serviceConfig.ExecStart;
 
+  # The scratch catalog shape (#195): key set, no catalogFile — the
+  # hall runs on the state-dir copy, seeded empty by the prestart.
+  scratchCatEval = evalWith { services.guildhall.catalogKeyFile = "/var/lib/guildhall/catalog.pem"; };
+  scratchCatExec = scratchCatEval.config.systemd.services.guildhall.serviceConfig.ExecStart;
+  scratchCatUnit = scratchCatEval.config.systemd.units."guildhall.service".text;
+
+  # The seeded scratch: a flake-input store path is legal bootstrap.
+  seededCatEval = evalWith {
+    services.guildhall.catalogKeyFile = "/var/lib/guildhall/catalog.pem";
+    services.guildhall.catalogSeedFile = "/nix/store/seed/deploy/catalog.json";
+  };
+  seededCatUnit = seededCatEval.config.systemd.units."guildhall.service".text;
+  # The prestart script's body: the unit embeds the script's store
+  # path (+prefix); reading the script is what pins the seeding.
+  scratchCatSeed = builtins.readFile
+    (lib.removePrefix "+" (lib.head scratchCatEval.config.systemd.services.guildhall.serviceConfig.ExecStartPre));
+  seededCatSeed = builtins.readFile
+    (lib.removePrefix "+" (lib.head seededCatEval.config.systemd.services.guildhall.serviceConfig.ExecStartPre));
+
   # The config document (#193): ExecStart shrinks to the binary plus
   # --config <path>, and every setting the options produce lives in
   # the YAML document at that path. The document is parsed here —
@@ -187,6 +206,16 @@ assert configAbsent (configTextOf authNoSeedExec) "tokens";
 assert configAbsent (configTextOf authNoSeedExec) "member-tokens";
 assert configAbsent (configTextOf authNoSeedExec) "api-keys";
 assert configHas (configTextOf authNoSeedExec) "ledger" "/var/lib/guildhall/ledger.db";
+# The scratch catalog (#195): the key alone turns the state-dir
+# catalog on, at the state copy, no catalogFile needed.
+assert configHas (configTextOf scratchCatExec) "catalog" "/var/lib/guildhall/catalog.json";
+assert lib.hasInfix "ExecStartPre=+" scratchCatUnit;
+assert !lib.hasInfix "ExecStartPre" unitText; # the pinned live path seeds nothing
+# The prestart's body rides the unit as a store path; reading the
+# script is what pins the seeding (empty document for the scratch
+# shape, the operator's seed copied when one is named).
+assert lib.hasInfix "\"version\": 1, \"models\": []" scratchCatSeed;
+assert lib.hasInfix "cp /nix/store/seed/deploy/catalog.json" seededCatSeed;
 assert configHas configText "tls-cert" "/etc/guildhall/fullchain.pem";
 assert configHas configText "tls-key" "/etc/guildhall/key.pem";
 assert configHas configText "catalog" "/etc/guildhall/catalog.json";
@@ -353,7 +382,7 @@ runCommand "guildhall-module-eval"
   # outside-backup-dir shape, whose StateDirectory carries two
   # names, rendered as repeated lines).
   passthru = {
-    inherit unitText backupUnitText;
+    inherit unitText backupUnitText scratchCatUnit scratchCatSeed seededCatSeed;
   };
   meta.description = "eval-level assertions for the guildhall NixOS module";
 }
