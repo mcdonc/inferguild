@@ -2,9 +2,10 @@
 # configurations are evaluated against the real module, and the
 # facts a NixOS config renders are asserted IN Nix — the flag line
 # the options produce, the engine config's exact JSON bytes, the
-# unit's hardening, the user it creates. A broken module fails the
-# evaluation itself (`nix flake check` never gets past eval); the
-# runCommand is the green stamp.
+# unit's hardening, the user it runs as (#248: the module creates
+# no account). A broken module fails the evaluation itself
+# (`nix flake check` never gets past eval); the runCommand is the
+# green stamp.
 #
 # The engine-config assertion is identity-by-hash: the check renders
 # the expected JSON with the same pkgs instance the module evaluated
@@ -23,10 +24,13 @@
 
 let
   # The deployed shape: every surface of the module set at once —
-  # manual paste identity (nodeId + tokenFile), a shared engine URL,
-  # two models (one with its own url, one carrying the full intake:
-  # container, directory, and the claimed words, #147), and a
-  # parallel override.
+  # an existing human account (alice; the module creates none,
+  # #248), the identity file under her home (the state dir is its
+  # directory, so the unit must not hide /home there), manual paste
+  # identity (nodeId + tokenFile), a shared engine URL, two models
+  # (one with its own url, one carrying the full intake: container,
+  # directory, and the claimed words, #147), and a parallel
+  # override.
   eval = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -34,6 +38,8 @@ let
       {
         services.guild = {
           enable = true;
+          user = "alice";
+          identityFile = "/home/alice/.local/state/inferguild/node.json";
           guildhallUrl = "https://guild.example.com";
           catalogKeyFile = "/etc/inferguild/guild.pub";
           engineUrl = "http://127.0.0.1:8000";
@@ -91,10 +97,11 @@ let
     url = "http://127.0.0.1:8000";
   });
 
-  # The minimal shape: enable plus the two required options — the
-  # linking device flow (no nodeId/tokenFile), the shared engine URL
-  # default identity. The conditional half of the flag line: what
-  # must be absent.
+  # The minimal shape: enable, the required inputs (#248's two —
+  # user and identityFile — beside the always-required guildhallUrl
+  # and catalogKeyFile), the shared engine URL default identity.
+  # Attach mode: no manual flags, no --control, and the state dir
+  # outside /home, so ProtectHome stays on.
   evalMin = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -102,6 +109,8 @@ let
       {
         services.guild = {
           enable = true;
+          user = "alice";
+          identityFile = "/srv/inferguild/node.json";
           guildhallUrl = "http://hall.lan:8080";
           catalogKeyFile = "/etc/inferguild/guild.pub";
         };
@@ -109,6 +118,7 @@ let
     ];
   };
   execMin = evalMin.config.systemd.services.guild.serviceConfig.ExecStart;
+  svcMin = evalMin.config.systemd.services.guild.serviceConfig;
   expectedEngineMin = evalMin.pkgs.writeText "guild-engine.json"
     (builtins.toJSON {
       identity = "attached";
@@ -116,16 +126,17 @@ let
       models = [ ];
     });
 
-  # The negative shape: four of the module's guards fire together,
-  # and no other module assertion does — the token pairing (manual
-  # mode needs both options), the URL-map hole (no shared engine URL
-  # and a model with no url of its own), the container lane's
-  # declaration rule (a container without its directory has nothing
-  # to hash), and the id-only floor (#147: an attached model names
-  # its container and its directory). Forcing config.assertions
-  # evaluates the failed entries without reaching the toplevel that
-  # throws; the check reads the failures instead of crashing the
-  # eval.
+  # The negative shape: six of the module's guards fire together,
+  # and no other module assertion does — the required user (#248:
+  # the module creates no account), the required identityFile, the
+  # token pairing (manual mode needs both options), the URL-map hole
+  # (no shared engine URL and a model with no url of its own), the
+  # container lane's declaration rule (a container without its
+  # directory has nothing to hash), and the id-only floor (#147: an
+  # attached model names its container and its directory). Forcing
+  # config.assertions evaluates the failed entries without reaching
+  # the toplevel that throws; the check reads the failures instead
+  # of crashing the eval.
   evalBad = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -151,15 +162,11 @@ let
     (a: !a.assertion && lib.hasPrefix "services.guild:" a.message)
     evalBad.config.assertions;
 
-  # The stateDir guard: a name systemd cannot take must fail the eval,
-  # not the first boot. systemd parses StateDirectory as a
-  # whitespace-separated list (a space becomes two directories), and
-  # silently drops names it cannot normalize: '.' ("path is not
-  # normalized"), and anything reading as absolute — '/var/lib//x'
-  # yields stateName "/x" ("path is absolute"). All three slipped past
-  # earlier assertions in this PR's history.
-  stateDirEval =
-    stateDir:
+  # The state-dir sanity guards (#248): identityFile's directory is
+  # the unit's writable hole, so a degenerate one must fail the
+  # eval, not the first boot — and never the namespace.
+  identityFileEval =
+    f:
     nixpkgs.lib.nixosSystem {
       inherit system;
       modules = [
@@ -167,19 +174,20 @@ let
         {
           services.guild = {
             enable = true;
+            user = "alice";
             guildhallUrl = "https://guild.example.com";
             catalogKeyFile = "/etc/inferguild/guild.pub";
             engineUrl = "http://127.0.0.1:8000";
-            inherit stateDir;
+            identityFile = f;
           };
         }
       ];
     };
-  badStateAssertions =
-    stateDir:
+  badFileAssertions =
+    f:
     lib.filter
       (a: !a.assertion && lib.hasPrefix "services.guild:" a.message)
-      (stateDirEval stateDir).config.assertions;
+      (identityFileEval f).config.assertions;
 
   # The rendered unit file — the text systemd actually reads, not
   # just the serviceConfig attrs (the preStart prefix and the
@@ -209,25 +217,28 @@ in
 assert lib.hasInfix "/bin/guild" exec;
 assert lib.hasInfix " --guildhall wss://guild.example.com/node" exec;
 assert !lib.hasInfix " --state " exec;
-assert lib.hasInfix " --control /var/lib/inferguild/guild.sock" exec;
+assert lib.hasInfix " --control /home/alice/.local/state/inferguild/guild.sock" exec;
 assert argAfter " --engine " exec == toString expectedEngine;
 assert lib.hasInfix " --catalog-key /etc/inferguild/guild.pub" exec;
 assert lib.hasInfix " --node n_abc123" exec;
 assert lib.hasInfix " --tokens /run/secrets/inferguild-tokens.json" exec;
 
-# The unit boots with the system, as the hardened service user:
-# unprivileged user, no privilege escalation, strict filesystem,
-# empty capability set, writable footprint the state dir alone — and
-# no PrivateDevices: the metered engine needs the GPU devices.
-assert svc.serviceConfig.User == "guild";
-assert svc.serviceConfig.Group == "guild";
+# The unit boots with the system, as an existing user of the
+# operator's choosing (#248): no privilege escalation, strict
+# filesystem, empty capability set, writable footprint the state dir
+# alone — and no PrivateDevices: the metered engine needs the GPU
+# devices. Home-hiding follows the state dir: under /home it gives
+# way, so the daemon can reach its own identity.
+assert svc.serviceConfig.User == "alice";
+assert svc.serviceConfig.Group == "users";
 assert svc.serviceConfig.NoNewPrivileges or false == true;
 assert svc.serviceConfig.ProtectSystem == "strict";
-assert svc.serviceConfig.ProtectHome or false == true;
+assert svc.serviceConfig.ProtectHome or true == false;
 assert svc.serviceConfig.CapabilityBoundingSet == [ "" ];
-assert !(svc.serviceConfig ? ReadWritePaths);
-assert svc.serviceConfig.StateDirectory == "inferguild";
-assert svc.serviceConfig.StateDirectoryMode == "0755";
+assert svc.serviceConfig.ReadWritePaths
+  == [ "-/home/alice/.local/state/inferguild" ];
+assert !(svc.serviceConfig ? StateDirectory);
+assert !(svc.serviceConfig ? StateDirectoryMode);
 assert !(svc.serviceConfig.PrivateDevices or false);
 assert svc.serviceConfig.Restart == "always";
 assert svc.serviceConfig.RestartSec == 5;
@@ -239,57 +250,73 @@ assert svc.serviceConfig.RestrictAddressFamilies == [
 ];
 assert cfg.systemd.services.guild.after == [ "network-online.target" ];
 assert cfg.systemd.services.guild.wantedBy == [ "multi-user.target" ];
-assert cfg.users.users.guild.isSystemUser or false == true;
-assert cfg.users.users.guild.uid or 0 == 983;
+
+# No account is minted (#248): the operator's user exists already,
+# and the module adds nothing beside it.
+assert !(cfg.users.users ? alice);
 
 # The minimal shape: ws (not wss) from an http base, the derived
-# /node suffix, no manual-mode flags, the default identity and
-# parallel, an empty model list — the fresh install's shape.
+# /node suffix, no manual-mode flags, no --control, the default
+# identity and parallel, an empty model list — the fresh install's
+# shape. Its state dir sits outside /home, so ProtectHome stays on
+# while the writable hole still opens, and the group default is the
+# conventional human-accounts group.
 assert lib.hasInfix " --guildhall ws://hall.lan:8080/node" execMin;
 assert !lib.hasInfix " --node " execMin;
 assert !lib.hasInfix " --tokens " execMin;
 assert !lib.hasInfix " --control " execMin;
-assert lib.hasInfix " --state /var/lib/inferguild" execMin;
+assert lib.hasInfix " --state /srv/inferguild" execMin;
 assert argAfter " --engine " execMin == toString expectedEngineMin;
 assert lib.hasInfix "\"models\":[]" (expectedEngineMin.text);
+assert svcMin.ProtectHome or false == true;
+assert svcMin.ReadWritePaths == [ "-/srv/inferguild" ];
+assert svcMin.Group == "users";
 
-# The negative shape: exactly the four guards above fail — the
-# token pairing, the URL-map hole, the container declaration rule,
-# and the id-only floor — and no other module assertion does. (A
-# bare nixosSystem eval also carries NixOS's own fileSystems/loader
-# failures in config.assertions. Those are outside this check.)
-assert lib.length badAssertions == 4;
+# The negative shape: exactly the six guards above fail — the
+# required user, the required identityFile, the token pairing, the
+# URL-map hole, the container declaration rule, and the id-only
+# floor — and no other module assertion does. (A bare nixosSystem
+# eval also carries NixOS's own fileSystems/loader failures in
+# config.assertions. Those are outside this check.)
+assert lib.length badAssertions == 6;
 assert lib.all
   (sub: lib.any (a: lib.hasInfix sub a.message) badAssertions)
   [
+    "user is required"
+    "identityFile is required"
     "nodeId and tokenFile name the pair"
     "the map (#81) needs one or the other"
     "there is nothing to hash otherwise"
     "byte validation is the trust floor"
   ];
 
-# The stateDir guard fires on every name systemd cannot take, and on
-# nothing else — exactly one failing module assertion per bad shape:
-# a space (two directories), '.' (unnormalizable, dropped), and an
-# empty segment ('/var/lib//x' reads as absolute '/x', dropped).
-assert lib.length (badStateAssertions "/var/lib/my guild") == 1;
-assert lib.hasInfix "no empty" (lib.head (badStateAssertions "/var/lib/my guild")).message;
-assert lib.length (badStateAssertions "/var/lib/.") == 1;
-assert lib.length (badStateAssertions "/var/lib//x") == 1;
-# A legal name stays legal — one segment, charset-safe.
-assert lib.length (badStateAssertions "/var/lib/a/b") == 0;
+# The root case is one failure: dirOf "/node.json" is "/", which
+# trims to "" — the root/empty guard fires; the normalized-segment
+# guard sees no segments and stays silent.
+assert lib.length (badFileAssertions "/node.json") == 1;
+assert lib.any (a: lib.hasInfix "filesystem root" a.message)
+  (badFileAssertions "/node.json");
+assert lib.length (badFileAssertions "/srv/./node.json") == 1;
+assert lib.hasInfix "normalized"
+  (lib.head (badFileAssertions "/srv/./node.json")).message;
+assert lib.length (badFileAssertions "/home/node.json") == 1;
+assert lib.hasInfix "nest inside"
+  (lib.head (badFileAssertions "/home/node.json")).message;
+# A sane nested path fires nothing.
+assert lib.length
+  (badFileAssertions "/home/alice/.local/state/inferguild/node.json") == 0;
 
-# The rendered unit file: systemd owns the state dir (the
-# StateDirectory lines render; no ExecStartPre — the seeding is not
-# an exec step anymore, #113), and the ExecStart's backslash-newline
-# continuation survived rendering as one command: the binary alone on
-# the ExecStart line, its first argument on the next line.
+# The rendered unit file: systemd owns nothing in the state dir (no
+# StateDirectory lines; no ExecStartPre — the daemon's own loud
+# refusal is what a missing dir earns, #248), the writable hole
+# renders with its '-' prefix, and the ExecStart's backslash-newline
+# continuation survived rendering as one command: the binary alone
+# on the ExecStart line, its first argument on the next line.
 assert !lib.hasInfix "ExecStartPre" unitText;
-assert lib.hasInfix "StateDirectory=inferguild" unitText;
-assert lib.hasInfix "StateDirectoryMode=0755" unitText;
-assert !lib.hasInfix "ReadWritePaths" unitText;
-assert lib.hasInfix "User=guild" unitText;
-assert lib.hasInfix "Group=guild" unitText;
+assert !lib.hasInfix "StateDirectory" unitText;
+assert lib.hasInfix "ReadWritePaths=-/home/alice/.local/state/inferguild" unitText;
+assert lib.hasInfix "User=alice" unitText;
+assert lib.hasInfix "Group=users" unitText;
 assert lib.length execLines == 1;
 assert lib.hasSuffix "/bin/guild serve \\" execLine;
 assert lib.hasInfix " --guildhall wss://guild.example.com/node \\" firstArg;

@@ -348,10 +348,12 @@ replaced served the same binary again. It:
   measured run decides the node's throughput class (and rejects
   too-slow cards, aisathome-style). Measured reality also feeds the
   capacity ad.
-- Runs under sudo to write the state dir, then hands the daemon to
-  the operator's platform: the NixOS module's hardened unit, or the
-  member's own systemd/launchd service. The Linux module's
-  sandboxing (`ProtectSystem=strict`, `ProtectHome=yes`,
+- Runs as the operator's own account, the one that ran the
+  attach. That account owns the state dir. Nothing needs sudo, and
+  the daemon forces no mode onto the dir (#248). Attach then hands
+  the daemon to the operator's platform: the NixOS module's
+  hardened unit, or the member's own systemd/launchd service. The
+  Linux module's sandboxing (`ProtectSystem=strict`,
   `NoNewPrivileges`, read-only except the state directory) makes
   the RAM-only privacy claims kernel-enforced facts. The running
   daemon never has root.
@@ -391,7 +393,7 @@ does.
 
 ```
 /usr/local/bin/guild                 # the member command (one binary, #157)
-/var/lib/inferguild/                 # Linux; macOS: /Library/Application Support/inferguild
+~/.local/state/inferguild/           # Linux (the member's XDG state dir, #248); macOS: ~/Library/Application Support/inferguild
   engine.json                        # the attach config: identity, url, models
   tokens.json, models/...
 ```

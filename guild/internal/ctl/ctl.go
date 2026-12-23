@@ -99,10 +99,9 @@ type Server struct {
 // singleton rule, enforced locally), and only a socket nothing
 // answers is removed — the stale leftover of a crashed daemon,
 // which would otherwise refuse every future listen. The socket is
-// mode 0600, and that mode is the whole gate: the state dir is
-// 0755, because the catalog file in it is public data any local
-// user reads (#184). The channel stays this user's through the
-// socket's own mode alone.
+// mode 0600, and that mode is the whole gate: the state dir's mode
+// is the operator's (#248), so the socket's own file mode is all
+// the daemon may rely on.
 func Listen(
 	path string,
 	log *slog.Logger,

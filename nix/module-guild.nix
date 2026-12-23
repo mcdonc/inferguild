@@ -2,14 +2,17 @@
 # declarative install and configuration of the daemon — the node
 # agent that dials the guildhall, meters the member's engine, and
 # serves the member's idle GPU hours. The NixOS expression of the
-# same outcome as the install script's unit (#72): a dedicated
-# unprivileged system user, the hardened unit, serving from boot. No
-# install script, no hand-edited unit.
+# same outcome as the install script's unit (#72): an existing user
+# of the operator's choosing (the module creates no account, #248),
+# the hardened unit, serving from boot. No install script, no
+# hand-edited unit.
 #
 # A minimal deployment:
 #
 #   services.guild = {
 #     enable = true;
+#     user = "alice";
+#     identityFile = "/home/alice/.local/state/inferguild/node.json";
 #     guildhallUrl = "https://guild.example.com";
 #     catalogKeyFile = "/etc/inferguild/guild.pub";
 #     engineUrl = "http://127.0.0.1:8000";
@@ -27,15 +30,20 @@
 # never spawns one, so there is no engine derivation in this module
 # and no backend to choose. Every model names the container (#89)
 # and the directory it lies in — hashed in place for the hash rung;
-# keep such directories outside /home (the unit hides it). An id
+# keep such directories outside /home when you can (the unit hides
+# that tree unless the state dir itself lives under it, #248). An id
 # alone is refused at the eval (#147): the declared rung is not
 # produced at launch.
 #
 # Identity works both ways (#20, #242). The default is the
 # member-minted identity: `guild attach` (run by the member on this
 # machine) mints the node identity through the member API and
-# writes node.json (0600) into the state dir — the daemon hellos
-# with it from its first dial.
+# writes node.json (0600) — identityFile names that file's path,
+# and the daemon hellos with it from its first dial. The state dir
+# is the file's directory: the module derives --state and the
+# control socket's home from it, and enforces nothing about its
+# mode (#248) — reading the file and the dir is the operator's
+# arrangement.
 #
 # A declarative paste instead: set nodeId and tokenFile together —
 # tokenFile is the phase-0 tokens JSON (node_id → token), a
@@ -86,11 +94,13 @@ let
   # the pairing is the paste path; nulls mean the device flow.
   manualMode = cfg.nodeId != null && cfg.tokenFile != null;
 
-  # systemd's StateDirectory names paths relative to /var/lib; the
-  # assertion below pins stateDir to that tree, so the name is the
-  # remainder of the path. Nested names ("a/b") are legal.
-  stateName = lib.removeSuffix "/"
-    (lib.removePrefix "/var/lib/" (toString cfg.stateDir));
+  # The state dir is identityFile's directory (#248): the operator
+  # names the file, the module derives --state and --control from
+  # its dirname. optionalString keeps the derivation lazy, so a
+  # config missing identityFile lands on the module's own friendly
+  # assertion instead of a coercion error.
+  stateDir = lib.optionalString (cfg.identityFile != null)
+    (lib.removeSuffix "/" (toString (builtins.dirOf cfg.identityFile)));
 
   # The daemon's whole configuration is its flag line and the
   # rendered engine config — the module builds both from the options
@@ -101,13 +111,13 @@ let
       "--engine ${escapeExecArg (toString engineConfig)}"
       "--catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
     ]
-    ++ lib.optionals manualMode [
+    ++ lib.optionals (manualMode && cfg.identityFile != null) [
       "--node ${escapeExecArg cfg.nodeId}"
       "--tokens ${escapeExecArg (toString cfg.tokenFile)}"
-      "--control ${escapeExecArg (toString cfg.stateDir + "/guild.sock")}"
+      "--control ${escapeExecArg (stateDir + "/guild.sock")}"
     ]
-    ++ lib.optionals (!manualMode) [
-      "--state ${escapeExecArg (toString cfg.stateDir)}"
+    ++ lib.optionals (!manualMode && cfg.identityFile != null) [
+      "--state ${escapeExecArg stateDir}"
     ]
   );
 
@@ -165,30 +175,41 @@ in
       '';
     };
 
-    stateDir = lib.mkOption {
-      type = lib.types.path;
-      default = "/var/lib/inferguild";
+    identityFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
       description = ''
-        The daemon's state directory: node.json holds the granted
-        identity (0600, written by the device flow) and guild.sock
-        is the control socket (`guild pause`, `guild status`).
-        systemd creates it before the unit starts (StateDirectory)
-        and owns it to the service user at mode 0755 — the accepted
-        catalog (0644) is public data any local user reads with
-        `guild catalog` (#184). Must live under /var/lib.
+        The path to the node identity file (node.json, 0600) that
+        `guild attach` wrote — the module's state anchor. The
+        daemon's --state and the control socket (--control,
+        <dir>/guild.sock) derive from the file's directory.
+        Required. The operator owns the arrangement (#248): ensure
+        the service user can read the file (0600 means it must own
+        it) and write the directory (catalog.json and guild.sock
+        land there). The file may live anywhere and may be moved
+        after attach. In manual mode (nodeId + tokenFile) only the
+        directory is used — it hosts the control socket. Not a
+        store path: node.json is mutable 0600 state, never store
+        content.
       '';
     };
 
     user = lib.mkOption {
-      type = lib.types.str;
-      default = "guild";
-      description = "The unprivileged system user the daemon runs as (the install script's #72 user; #157 names it guild).";
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        The existing user the daemon runs as — your own account, or
+        an account you created for it. Required; the module creates
+        no account (#248). The unit does not change any file's
+        owner: `guild attach` as this user (or a chown) is what
+        makes node.json readable.
+      '';
     };
 
     group = lib.mkOption {
       type = lib.types.str;
-      default = "guild";
-      description = "The group of the service user.";
+      default = "users";
+      description = "The group the daemon runs as (the service user's primary group; the default is the conventional human-accounts group).";
     };
 
     nodeId = lib.mkOption {
@@ -302,9 +323,10 @@ in
             description = ''
               The directory the declared container lies in (an HF
               snapshot directory, say) — required, beside the
-              container. Keep it outside /home: the unit hides that
-              tree. Readable is enough — nothing here is ever
-              written.
+              container. Keep it outside /home when you can: the
+              unit hides that tree unless the state dir itself
+              lives under it (#248). Readable is enough — nothing
+              here is ever written.
             '';
           };
           quant = lib.mkOption {
@@ -375,33 +397,36 @@ in
         message = "services.guild: model ids must be unique — one entry per id (the daemon refuses duplicates at boot).";
       }
       {
-        assertion = lib.hasPrefix "/var/lib/" (toString cfg.stateDir) && stateName != "";
-        message = ''services.guild: stateDir must live under /var/lib — the unit creates it with systemd's StateDirectory, and that option only reaches inside /var/lib.'';
+        assertion = cfg.identityFile != null;
+        message = ''services.guild: identityFile is required — the path to the node.json `guild attach` wrote; --state and the control socket derive from its directory (#248).'';
       }
       {
-        assertion = lib.all
-          (s: s != "" && s != "." && s != ".." && builtins.match "[a-zA-Z0-9._-]+" s != null)
-          (lib.splitString "/" stateName);
-        message = ''services.guild: the stateDir's path under /var/lib may use only letters, digits, '.', '-' and '_' in each '/'-separated segment, with no empty, '.', or '..' segments — systemd parses StateDirectory as a whitespace-separated list (a space silently becomes two directories) and silently drops names it cannot normalize.'';
+        assertion = cfg.identityFile == null || !lib.hasPrefix "/nix/store/" (toString cfg.identityFile);
+        message = ''services.guild: identityFile must be a real path on the machine, not a store path — node.json is mutable 0600 state.'';
+      }
+      {
+        assertion = cfg.user != null;
+        message = ''services.guild: user is required — the existing account the daemon runs as; the module creates no account (#248).'';
+      }
+      {
+        assertion = cfg.identityFile == null || (stateDir != "/" && stateDir != "");
+        message = ''services.guild: identityFile's directory cannot be the filesystem root — the unit's writable hole would be the whole disk (#248). Nest the file one level deeper.'';
+      }
+      {
+        assertion = cfg.identityFile == null || lib.all
+          (s: s != "" && s != "." && s != "..")
+          (lib.tail (lib.splitString "/" stateDir));
+        message = ''services.guild: identityFile's directory must be a normalized path — no empty, '.', or '..' segments. ReadWritePaths demands a real directory: a dotted path fails the unit at NAMESPACE, not here at the eval.'';
+      }
+      {
+        assertion = cfg.identityFile == null || (stateDir != "/home" && stateDir != "/root");
+        message = ''services.guild: identityFile must nest inside /home or /root, not sit directly in it — the unit hides those trees (ProtectHome), so a state dir at the top of one is unreachable to the daemon.'';
       }
     ];
 
-    users.users.${cfg.user} = {
-      isSystemUser = true;
-      group = cfg.group;
-      # Pinned so a host's user churn never strands stateDir
-      # ownership on a shifted uid. 983 sits below the human range
-      # beside the guildhall's 982; change both together.
-      uid = 983;
-      # The install script's --home-dir STATE_DIR (#72): any $HOME
-      # lookup lands in the one writable place, not in an unwritable
-      # NixOS default.
-      home = cfg.stateDir;
-      description = "inferguild daemon service user";
-    };
-    users.groups.${cfg.group} = {
-      gid = 983;
-    };
+    # No account is minted (#248): the daemon runs as an existing
+    # user of the operator's choosing, and reading node.json (0600)
+    # is that user's own arrangement — attach as them, or chown.
 
     systemd.services.guild = {
       description = "inferguild daemon — the guild node agent";
@@ -409,18 +434,16 @@ in
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
 
-      # State the daemon expects but never creates: the state dir
-      # (node.json, guild.sock). systemd owns it: StateDirectory
-      # creates the dir owned by User=/Group= at mode 0755 before the
-      # mount namespace builds, so a fresh host boots green (#113).
-      # The old shape — ReadWritePaths naming the dir, plus a
-      # root-prefixed ExecStartPre to seed it — crash-looped fresh
-      # hosts at "step NAMESPACE": namespace setup precedes every
-      # exec step, so the seeding never ran against a dir that did
-      # not exist yet.
+      # The state dir is the operator's (#248): no StateDirectory,
+      # no seeding, no mode enforcement — the unit only opens the
+      # namespace's writable hole for it. The '-' prefix lets a
+      # missing dir survive namespace setup, so the daemon's own
+      # loud refusal ("run `guild attach` first, or create the
+      # directory") reaches the journal instead of a "step
+      # NAMESPACE" failure masking it.
       serviceConfig = {
-        StateDirectory = stateName;
-        StateDirectoryMode = "0755";
+        ReadWritePaths = lib.optionals (cfg.identityFile != null)
+          [ "-${stateDir}" ];
         Type = "simple";
         ExecStart = "${cfg.package}/bin/guild serve \\\n    ${args}";
         User = cfg.user;
@@ -441,7 +464,13 @@ in
         # state dir.
         NoNewPrivileges = true;
         ProtectSystem = "strict";
-        ProtectHome = true;
+        # Home-hiding follows the state dir (#248): a dir under
+        # /home (or /root) needs its tree visible, so the hardening
+        # gives way there; anywhere else the tree stays hidden.
+        # Model directories under a hidden tree fail at hash time —
+        # keep them as visible as the state dir is.
+        ProtectHome = !(lib.hasPrefix "/home/" stateDir
+          || lib.hasPrefix "/root/" stateDir);
         PrivateTmp = true;
         ProtectKernelTunables = true;
         ProtectKernelModules = true;
@@ -463,15 +492,15 @@ in
     };
 
     # The operator's CLI on PATH — `guild pause --state <stateDir>`,
-    # `guild resume`, and `guild status`. The state dir is 0755:
-    # catalog.json and engine.json are 0644 public data, and
-    # `guild catalog` reads the catalog as any local user (#184).
-    # The dir's openness grants traversal and listing; the reads it
-    # opens are the 0644 residents above. The secrets are 0600 at
-    # the file level, and the daemon chmods the control socket to
-    # 0600 too, so only root (through sudo) and the service user
-    # connect. In manual mode (`nodeId` + `tokenFile`) status resolves the identity from --node/--tokens,
-    # not the state dir — the device flow's node.json is not there.
+    # `guild resume`, and `guild status`. The state dir's mode is the
+    # operator's (#248): keep it traversable and `guild catalog`
+    # reads the 0644 catalog as any local user (#184, advisory);
+    # keep it private and the node is theirs alone. Either way the
+    # secrets hold: node.json is 0600 at the file level, and the
+    # daemon chmods the control socket to 0600, so pause and status
+    # connect as the service user (or root) only. In manual mode
+    # (`nodeId` + `tokenFile`) status resolves the identity from
+    # --node/--tokens, not the state dir.
     environment.systemPackages = [ cfg.package ];
   };
 }

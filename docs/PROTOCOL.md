@@ -89,8 +89,8 @@ handshake).
 The device flow this section once specified (link.request →
 link.pending → poll → link.granted, a human approving a code) is
 retired (#242). The flow assumed nobody was home on the node
-machine — but attaching requires a human at its keyboard (sudo,
-the engine URL, the weights path), and that human is the member.
+machine — but attaching requires a human at its keyboard (the
+engine URL, the weights path), and that human is the member.
 
 The replacement is one member-API call:
 

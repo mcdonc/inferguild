@@ -156,7 +156,7 @@ llama-server. Keep it exactly as it is, and point the club's daemon
 at it:
 
 ```
-sudo /tmp/inferguild-setup/guild attach \
+/tmp/inferguild-setup/guild attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 --hall https://guildhall.example
@@ -165,8 +165,14 @@ sudo /tmp/inferguild-setup/guild attach \
 The command asks for your member token (or reads it from
 `$GUILD_TOKEN`, the config's tokenfile, or a pipe), mints this
 machine's node identity, and writes the engine config — one
-command, bare machine to serving node. On a machine with no guild
-binary yet, fetch it first:
+command, bare machine to serving node. Nothing here needs root.
+The daemon runs as you, on a state directory you own. Attach runs
+as the same user (you, or the account you made for the daemon).
+The state directory lives in your home: `~/.local/state/inferguild`
+on Linux. Upgrading from an earlier release? Your state may still
+live at `/var/lib/inferguild`. Pass `--state` to it, or move the
+directory into your home.
+On a machine with no guild binary yet, fetch it first:
 
 ```
 goos=$(uname -s | tr '[:upper:]' '[:lower:]')
@@ -180,7 +186,7 @@ sum="sha256sum -c -"
 command -v sha256sum >/dev/null 2>&1 || sum="shasum -a 256 -c -"
 if grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum; then
   tar -xzf guild-$goos-$goarch.tar.gz
-  sudo ./guild attach \
+  ./guild attach \
     --engine-url http://127.0.0.1:8000 --model qwen3-32b \
     --container gguf --path /srv/models/qwen3-32b \
     --quant q4_k_m --context 32768 --hall https://guildhall.example
@@ -284,7 +290,8 @@ pointer, never the recipe, so the steps age with the software.
 The recipe in short: fetch the binary, probe, locate, check,
 attach with the four facts. Each verb prints JSON and exits
 nonzero on failure. A wrong path fails at intake, not days later.
-The verbs that write the state dir run under sudo.
+The verbs run as the user who will run the daemon. That user owns
+the state dir, and nothing needs sudo.
 
 1. **Fetch the binary** — no install yet. The setup verbs live in
    the guild binary, and `guild attach` demands the facts they

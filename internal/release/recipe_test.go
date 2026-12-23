@@ -6,6 +6,7 @@ package release
 // readers, pinned together so they cannot drift.
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,9 +31,11 @@ func TestRecipeHandlerStampsTheServedVersion(t *testing.T) {
 	if !strings.Contains(ct, "text/markdown") {
 		t.Errorf("content type %q", ct)
 	}
-	buf := make([]byte, 1<<16)
-	n, _ := resp.Body.Read(buf)
-	body := string(buf[:n])
+	bodyBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(bodyBytes)
 	// The stamp is the deployed set's own version, read from the
 	// same guild.version the installer reads — never a newer verb
 	// set than the binary an agent is about to download.
@@ -47,6 +50,9 @@ func TestRecipeHandlerStampsTheServedVersion(t *testing.T) {
 		// reads the sums file's matching line, not the tarball.
 		"sha256sum -c -",
 		"shasum -a 256 -c -",
+		// The no-sudo posture (#248) is pinned in BOTH texts — the
+		// doc half lives in TestRecipeAndJoiningTellOneStory.
+		"nothing needs sudo",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the recipe lacks %q", want)
@@ -88,10 +94,11 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 		"SHA256SUMS",
 		// The facts come before attach (#147's byte floor): both
 		// texts fetch the binary first and attach with the four
-		// facts, and both name the sudo requirement.
+		// facts, and both name the no-sudo posture (#248: the
+		// daemon's user runs attach).
 		"release/guild-$goos-$goarch.tar.gz",
 		"--container <c>",
-		"run under sudo",
+		"nothing needs sudo",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("JOINING.md's intake lacks %q", want)
@@ -132,7 +139,7 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 		t.Fatalf("JOINING's fetch block lost its else")
 	}
 	branch := rest[:els]
-	for _, want := range []string{"tar -xzf", "sudo ./guild attach"} {
+	for _, want := range []string{"tar -xzf", "./guild attach"} {
 		if !strings.Contains(branch, want) {
 			t.Errorf("JOINING's %q sits outside the then-branch",
 				want)

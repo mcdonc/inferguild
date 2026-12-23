@@ -1,13 +1,17 @@
 // The daemon's credential mode resolution (#157's serving scope):
 // one place decides between the manual pair and the state-dir
-// identity, and owns the state dir's mode contract (#184).
+// identity. The state dir is the operator's (#248): the daemon
+// creates nothing and forces no mode onto it.
 
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/mcdonc/inferguild/guild/internal/creds"
 	"github.com/mcdonc/inferguild/guild/internal/dial"
@@ -45,23 +49,62 @@ func resolveIdentity(
 		}
 		return token, nil, nil
 	case stateDir != "":
-		// 0755 is the contract, not a default (#184): catalog.json
-		// in the dir is 0644 public data any local user reads, so
-		// the dir must not gate it. MkdirAll's mode is umask-
-		// filtered and skipped for an existing dir — an operator's
-		// 027 umask or an old binary's 0700 would keep the catalog
-		// gated — so the Chmod enforces the mode on every start.
-		// The module path has the same semantics: systemd applies
-		// StateDirectoryMode unconditionally. Secrets stay 0600 at
-		// the file level; traversal is not a read.
-		if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		// The daemon creates nothing and forces no mode (#248). The
+		// old self-heal — MkdirAll, plus a Chmod back to 0755 on
+		// every start (#184's contract) — required the service user
+		// to own the dir, the exact ownership tangle #248 removes:
+		// a daemon that does not own the dir got EPERM here and
+		// refused to boot. The dir's mode is the operator's choice;
+		// #184 is advisory now. An open dir lets `guild catalog`
+		// read the 0644 snapshot as any local user; a private one
+		// does not, and that is fine on a single-user node. Secrets
+		// stay 0600 at the file level either way.
+		//
+		// A missing dir is a loud refusal, not a degraded boot:
+		// without it the daemon could bind no guild.sock and persist
+		// no catalog.json, and the empty identity would retry a
+		// hello that can never pass. The mending act is `guild
+		// attach` (or a plain mkdir) by whoever owns the dir.
+		info, err := os.Stat(stateDir)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return "", nil, fmt.Errorf("state dir: %w — run "+
+					"`guild attach` first, or create the directory "+
+					"(upgrading an older node? its state was at "+
+					"/var/lib/inferguild — pass --state there, or move "+
+					"the files over)", err)
+			}
 			return "", nil, fmt.Errorf("state dir: %w", err)
 		}
-		if err := os.Chmod(stateDir, 0o755); err != nil {
-			return "", nil, fmt.Errorf("state dir mode: %w", err)
+		if !info.IsDir() {
+			return "", nil, fmt.Errorf(
+				"state dir: %s is not a directory", stateDir)
+		}
+		// Writability, not existence, is what serving needs. The
+		// old chmod turned an unwritable dir into an EPERM at boot;
+		// the probe keeps that loudness without the mode
+		// enforcement — a dir the daemon cannot write into fails
+		// here, naming the fix, instead of degrading (no socket, no
+		// persisted catalog) and retrying a hello forever.
+		// posixWOK is POSIX's write-access mode: Go 1.27 dropped
+		// syscall's mode constants, and the value is fixed by the
+		// interface (faccessat/at-fdcwd semantics), not the platform.
+		const posixWOK = 0x2
+		if err := syscall.Access(stateDir, posixWOK); err != nil {
+			return "", nil, fmt.Errorf("state dir: %s: not writable "+
+				"by this user (%w) — chown it to the daemon's user, "+
+				"or run `guild attach` as them", stateDir, err)
 		}
 		ident, err := creds.Open(filepath.Join(stateDir, "node.json"))
 		if err != nil {
+			if errors.Is(err, fs.ErrPermission) {
+				// The exact shape #248 was filed against: node.json
+				// left root-owned by a sudo attach.
+				return "", nil, fmt.Errorf("%w — node.json must "+
+					"be readable by the user running the daemon: "+
+					"chown it to them, or re-run `guild attach` as "+
+					"that user", err)
+			}
 			return "", nil, err
 		}
 		return "", ident, nil
