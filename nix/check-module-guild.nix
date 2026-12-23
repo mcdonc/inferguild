@@ -3,7 +3,9 @@
 # facts a NixOS config renders are asserted IN Nix — the flag line
 # the options produce, the engine config's exact JSON bytes, the
 # unit's hardening, the user it runs as (#248: the module creates
-# no account). A broken module fails the evaluation itself
+# no account). One credential shape (#250): the identity is always
+# the state dir's node.json, so the flag line is --state only. A
+# broken module fails the evaluation itself
 # (`nix flake check` never gets past eval); the runCommand is the
 # green stamp.
 #
@@ -26,11 +28,10 @@ let
   # The deployed shape: every surface of the module set at once —
   # an existing human account (alice; the module creates none,
   # #248), the identity file under her home (the state dir is its
-  # directory, so the unit must not hide /home there), manual paste
-  # identity (nodeId + tokenFile), a shared engine URL, two models
-  # (one with its own url, one carrying the full intake: container,
-  # directory, and the claimed words, #147), and a parallel
-  # override.
+  # directory, so the unit must not hide /home there), a shared
+  # engine URL, two models (one with its own url, one carrying the
+  # full intake: container, directory, and the claimed words,
+  # #147), and a parallel override.
   eval = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -45,8 +46,6 @@ let
           engineUrl = "http://127.0.0.1:8000";
           engineIdentity = "vllm 0.8.5";
           parallel = 3;
-          nodeId = "n_abc123";
-          tokenFile = "/run/secrets/inferguild-tokens.json";
           models = [
             {
               id = "qwen3-8b-q4";
@@ -99,9 +98,8 @@ let
 
   # The minimal shape: enable, the required inputs (#248's two —
   # user and identityFile — beside the always-required guildhallUrl
-  # and catalogKeyFile), the shared engine URL default identity.
-  # Attach mode: no manual flags, no --control, and the state dir
-  # outside /home, so ProtectHome stays on.
+  # and catalogKeyFile), the shared engine URL default identity,
+  # and the state dir outside /home, so ProtectHome stays on.
   evalMin = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
@@ -126,10 +124,10 @@ let
       models = [ ];
     });
 
-  # The negative shape: six of the module's guards fire together,
+  # The negative shape: five of the module's guards fire together,
   # and no other module assertion does — the required user (#248:
   # the module creates no account), the required identityFile, the
-  # token pairing (manual mode needs both options), the URL-map hole
+  # URL-map hole
   # (no shared engine URL and a model with no url of its own), the
   # container lane's declaration rule (a container without its
   # directory has nothing to hash), and the id-only floor (#147: an
@@ -146,7 +144,6 @@ let
           enable = true;
           guildhallUrl = "https://guild.example.com";
           catalogKeyFile = "/etc/inferguild/guild.pub";
-          nodeId = "n_abc123";
           models = [
             {
               id = "qwen3-8b-q4";
@@ -216,12 +213,12 @@ let
 in
 assert lib.hasInfix "/bin/guild" exec;
 assert lib.hasInfix " --guildhall wss://guild.example.com/node" exec;
-assert !lib.hasInfix " --state " exec;
-assert lib.hasInfix " --control /home/alice/.local/state/inferguild/guild.sock" exec;
+assert lib.hasInfix " --state /home/alice/.local/state/inferguild" exec;
+assert !lib.hasInfix " --node " exec;
+assert !lib.hasInfix " --tokens " exec;
+assert !lib.hasInfix " --control " exec;
 assert argAfter " --engine " exec == toString expectedEngine;
 assert lib.hasInfix " --catalog-key /etc/inferguild/guild.pub" exec;
-assert lib.hasInfix " --node n_abc123" exec;
-assert lib.hasInfix " --tokens /run/secrets/inferguild-tokens.json" exec;
 
 # The unit boots with the system, as an existing user of the
 # operator's choosing (#248): no privilege escalation, strict
@@ -272,19 +269,18 @@ assert svcMin.ProtectHome or false == true;
 assert svcMin.ReadWritePaths == [ "-/srv/inferguild" ];
 assert svcMin.Group == "users";
 
-# The negative shape: exactly the six guards above fail — the
-# required user, the required identityFile, the token pairing, the
-# URL-map hole, the container declaration rule, and the id-only
-# floor — and no other module assertion does. (A bare nixosSystem
-# eval also carries NixOS's own fileSystems/loader failures in
-# config.assertions. Those are outside this check.)
-assert lib.length badAssertions == 6;
+# The negative shape: exactly the five guards above fail — the
+# required user, the required identityFile, the URL-map hole, the
+# container declaration rule, and the id-only floor — and no other
+# module assertion does. (A bare nixosSystem eval also carries
+# NixOS's own fileSystems/loader failures in config.assertions.
+# Those are outside this check.)
+assert lib.length badAssertions == 5;
 assert lib.all
   (sub: lib.any (a: lib.hasInfix sub a.message) badAssertions)
   [
     "user is required"
     "identityFile is required"
-    "nodeId and tokenFile name the pair"
     "the map (#81) needs one or the other"
     "there is nothing to hash otherwise"
     "byte validation is the trust floor"

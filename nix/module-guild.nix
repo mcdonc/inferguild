@@ -45,10 +45,12 @@
 # mode (#248) — reading the file and the dir is the operator's
 # arrangement.
 #
-# A declarative paste instead: set nodeId and tokenFile together —
-# tokenFile is the phase-0 tokens JSON (node_id → token), a
-# secret-manager-rendered file (sops-nix, agenix) the unit only
-# reads.
+# The paste path the module once carried (nodeId + tokenFile, the
+# phase-0 tokens JSON) is retired (#250): one credential shape, the
+# state dir's node.json, and `guild attach` is the one minting act.
+# An older paste deployment converts its data once — the tokens
+# JSON's entry becomes node.json in the state dir, 0600, owned by
+# the service user.
 #
 # The guildhall module (#77) joins this one under the same flake;
 # the two are independent — enabling one never requires the other.
@@ -90,15 +92,12 @@ let
     in
     "${scheme}://${builtins.head hostPath}${prefix}/node";
 
-  # The node token (#20): manual mode is both flags or neither —
-  # the pairing is the paste path; nulls mean the device flow.
-  manualMode = cfg.nodeId != null && cfg.tokenFile != null;
-
   # The state dir is identityFile's directory (#248): the operator
-  # names the file, the module derives --state and --control from
-  # its dirname. optionalString keeps the derivation lazy, so a
-  # config missing identityFile lands on the module's own friendly
-  # assertion instead of a coercion error.
+  # names the file, the module derives --state from its dirname
+  # (the control socket is <dir>/guild.sock). optionalString keeps
+  # the derivation lazy, so a config missing identityFile lands on
+  # the module's own friendly assertion instead of a coercion
+  # error.
   stateDir = lib.optionalString (cfg.identityFile != null)
     (lib.removeSuffix "/" (toString (builtins.dirOf cfg.identityFile)));
 
@@ -111,12 +110,7 @@ let
       "--engine ${escapeExecArg (toString engineConfig)}"
       "--catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
     ]
-    ++ lib.optionals (manualMode && cfg.identityFile != null) [
-      "--node ${escapeExecArg cfg.nodeId}"
-      "--tokens ${escapeExecArg (toString cfg.tokenFile)}"
-      "--control ${escapeExecArg (stateDir + "/guild.sock")}"
-    ]
-    ++ lib.optionals (!manualMode && cfg.identityFile != null) [
+    ++ lib.optionals (cfg.identityFile != null) [
       "--state ${escapeExecArg stateDir}"
     ]
   );
@@ -187,10 +181,8 @@ in
         the service user can read the file (0600 means it must own
         it) and write the directory (catalog.json and guild.sock
         land there). The file may live anywhere and may be moved
-        after attach. In manual mode (nodeId + tokenFile) only the
-        directory is used — it hosts the control socket. Not a
-        store path: node.json is mutable 0600 state, never store
-        content.
+        after attach. Not a store path: node.json is mutable 0600
+        state, never store content.
       '';
     };
 
@@ -210,32 +202,6 @@ in
       type = lib.types.str;
       default = "users";
       description = "The group the daemon runs as (the service user's primary group; the default is the conventional human-accounts group).";
-    };
-
-    nodeId = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      description = ''
-        Manual mode's node id (`n_...`, PROTOCOL §2's phase-0
-        paste). Set it together with tokenFile; leave both unset
-        for the attach command's identity — `guild attach` writes
-        node.json into the state dir, and the daemon hellos with it
-        from then on. Manual mode is not attach mode: the unit
-        passes the state dir as the control socket's home
-        (`--control`), never as `--state` — the daemon refuses the
-        manual pair and `--state` together.
-      '';
-    };
-
-    tokenFile = lib.mkOption {
-      type = lib.types.nullOr lib.types.path;
-      default = null;
-      description = ''
-        Manual mode's tokens file — the phase-0 JSON map
-        (node_id → token), read-only to the unit. A
-        secret-manager-rendered file works (sops-nix, agenix): the
-        daemon only reads it. Must be set together with nodeId.
-      '';
     };
 
     catalogKeyFile = lib.mkOption {
@@ -377,10 +343,6 @@ in
         message = ''services.guild: catalogKeyFile is required — without the pinned guild key nothing verifies, and the daemon refuses to boot (#43).'';
       }
       {
-        assertion = (cfg.nodeId != null) == (cfg.tokenFile != null);
-        message = ''services.guild: nodeId and tokenFile name the pair — set both (manual paste, #20) or neither (the linking device flow).'';
-      }
-      {
         assertion = cfg.engineUrl != null || lib.all (m: m.url != null) cfg.models;
         message = ''services.guild: engineUrl is required unless every model names its own url — the map (#81) needs one or the other.'';
       }
@@ -498,9 +460,7 @@ in
     # keep it private and the node is theirs alone. Either way the
     # secrets hold: node.json is 0600 at the file level, and the
     # daemon chmods the control socket to 0600, so pause and status
-    # connect as the service user (or root) only. In manual mode
-    # (`nodeId` + `tokenFile`) status resolves the identity from
-    # --node/--tokens, not the state dir.
+    # connect as the service user (or root) only.
     environment.systemPackages = [ cfg.package ];
   };
 }

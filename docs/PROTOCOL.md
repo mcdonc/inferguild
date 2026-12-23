@@ -110,9 +110,16 @@ scoped node identity alone. A node whose token is rejected
 (a revoked or replaced row) discards it and refuses — the fix is
 a fresh `guild attach`, not anything the daemon does on its own.
 
-Phase-0 shortcut: the guildhall operator may mint a token manually
-and configure the daemon with it directly (the `--node`/`--tokens`
-pair). The paste is a convenience, not a second mechanism.
+The paste path this section once carried (the guildhall operator
+mints a token by hand and hands the daemon a `--node`/`--tokens`
+pair) is retired (#250): one credential shape — the state dir's
+`node.json` — and `guild attach` is the one minting act. A
+deployment still holding a phase-0 tokens JSON converts its data
+once; the entry becomes `node.json` in the state dir, `0600`,
+owned by the user that runs the daemon:
+
+    jq -n --arg id n_abc123 --arg tok "$(jq -r '.n_abc123.token' tokens.json)" \
+      '{node_id: $id, token: $tok}' > <state dir>/node.json
 
 ## 3. Capacity advertisement — daemon → guildhall
 
