@@ -40,7 +40,16 @@ demo_mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/demo-mtok.out") \
 # loads only after the signature and the shard hash pass.
 go run ./guildhall catalog keygen -o "$tmp/key.pem" > "$tmp/pub.pem" 2>/dev/null
 cp dev/catalog.json "$tmp/catalog.json"
-cat > "$tmp/engine.json" <<'ENGINE'
+
+# The state dir is the daemon's whole configuration (#252), and the
+# lane seeds it fixtures-first — one shape, fixtures included:
+# engine.json (attach merges the model into it, the identity it
+# carries stands) and catalog.pub (the pin-once guard: a standing
+# pin is never overwritten, so attach skips the release route the
+# scratch hall does not serve). node.json is not a fixture — the
+# mint below writes it.
+mkdir -p "$tmp/guild-state"
+cat > "$tmp/guild-state/engine.json" <<'ENGINE'
 {
   "identity": "mock-engine b0",
   "url": "http://127.0.0.1:8092",
@@ -51,6 +60,8 @@ cat > "$tmp/engine.json" <<'ENGINE'
   ]
 }
 ENGINE
+cp "$tmp/pub.pem" "$tmp/guild-state/catalog.pub"
+
 "$tmp/mockengine" --addr 127.0.0.1:8092 --model mock-8b-q4 --parallel 2 &> "$tmp/mockengine.log" &
 me=$!
 "$tmp/guildhall" --addr "$addr" --ledger "$tmp/ledger.db" \
@@ -64,28 +75,39 @@ done
 [ -n "$up" ] || fail "the scratch guildhall never came up: $(cat "$tmp/guildhall.log")"
 
 # The one command: attach mints the identity (the member token
-# piped on stdin — never argv) and writes the engine config through
-# the boot validators. The state dir is the lane's scratch dir.
+# piped on stdin — never argv) and merges the model into the seeded
+# engine config. No --engine and no --catalog-key: the state dir's
+# own files are the defaults (#252).
 GUILD_TOKEN="$demo_mtok" "$tmp/guild" attach \
   --engine-url http://127.0.0.1:8092 \
   --model mock-8b-q4 --container gguf --path dev/weights \
   --quant q4_0 --context 8192 \
-  --state "$tmp/guild-state" --engine "$tmp/engine.json" \
+  --state "$tmp/guild-state" \
   --hall "http://$addr" 2>"$tmp/attach.log" \
   || fail "guild attach refused: $(cat "$tmp/attach.log")"
 grep -q "this machine is n_" "$tmp/attach.log" \
   || fail "attach never named the minted identity: $(cat "$tmp/attach.log")"
-grep -q '"identity": "mock-engine b0"' "$tmp/engine.json" \
-  || fail "attach did not write the engine config"
+grep -q '"identity": "mock-engine b0"' "$tmp/guild-state/engine.json" \
+  || fail "attach did not keep the seeded engine config"
+grep -q '"mock-8b-q4"' "$tmp/guild-state/engine.json" \
+  || fail "attach did not merge the model into the engine config"
 [ -f "$tmp/guild-state/node.json" ] \
   || fail "attach wrote no node.json"
 grep -q 'ntok_' "$tmp/guild-state/node.json" \
   || fail "node.json carries no node token"
+# The pin-once guard: the standing catalog.pub survives, and the
+# serve line carries no config flags (#252).
+cmp -s "$tmp/guild-state/catalog.pub" "$tmp/pub.pem" \
+  || fail "attach overwrote the standing trust root"
+grep -q "keeps its catalog trust root" "$tmp/attach.log" \
+  || fail "attach never named the standing pin: $(cat "$tmp/attach.log")"
+grep -q "guild serve --guildhall ws://$addr/node --state $tmp/guild-state" "$tmp/attach.log" \
+  || fail "the serve line lost its shape: $(cat "$tmp/attach.log")"
 
-# The daemon serves on its first hello — the identity attach minted.
+# The daemon serves on its first hello — the identity attach minted,
+# the config and the trust root read from the state dir alone.
 "$tmp/guild" serve --guildhall "ws://$addr/node" \
-  --state "$tmp/guild-state" --engine "$tmp/engine.json" \
-  --catalog-key "$tmp/pub.pem" &> "$tmp/guild.log" &
+  --state "$tmp/guild-state" &> "$tmp/guild.log" &
 bd=$!
 ok=""
 for _ in $(seq 1 200); do
@@ -103,8 +125,7 @@ echo "attach-lane: minted, connected, serving — the one-command journey works"
   >/dev/null 2>&1 || true
 kill "$bd" 2>/dev/null || true
 "$tmp/guild" serve --guildhall "ws://$addr/node" \
-  --state "$tmp/guild-state" --engine "$tmp/engine.json" \
-  --catalog-key "$tmp/pub.pem" &> "$tmp/guild2.log" &
+  --state "$tmp/guild-state" &> "$tmp/guild2.log" &
 bd=$!
 gone=""
 for _ in $(seq 1 200); do

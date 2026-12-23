@@ -160,16 +160,20 @@ second=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' \
 # Steps 4–5: `guild attach` mints the machine's node identity with
 # the same minted token — no founder in the loop, no code, no
 # waiting phase (#242) — and the daemon connects on its first
-# hello.
+# hello. The state dir is the daemon's whole configuration (#252):
+# seeded fixtures-first, attach merges into the config and keeps
+# the standing pin, and serve runs bare.
+mkdir -p "$tmp/guild-state"
+cp "$tmp/engine.json" "$tmp/guild-state/engine.json"
+cp "$tmp/pub.pem" "$tmp/guild-state/catalog.pub"
 GUILD_TOKEN="$cy_mtok" "$tmp/guild" attach \
   --engine-url "http://$engaddr" \
   --model mock-8b-q4 --container gguf --path dev/weights \
   --quant q4_0 --context 8192 \
-  --state "$tmp/guild-state" --engine "$tmp/engine.json" \
+  --state "$tmp/guild-state" \
   --hall "http://$addr" 2>"$tmp/attach.log" \
   || fail "guild attach refused: $(cat "$tmp/attach.log")"
 "$tmp/guild" serve --guildhall "ws://$addr/node" --state "$tmp/guild-state" \
-  --engine "$tmp/engine.json" --catalog-key "$tmp/pub.pem" \
   &> "$tmp/guild.log" &
 bd=$!
 ok=""

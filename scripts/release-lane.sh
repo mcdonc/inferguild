@@ -4,10 +4,11 @@
 # staged the way the Nix release-set build stages it (tarballs,
 # version stamp, pinned key, checksums), the guildhall serving it
 # from --release-dir, the set fetched and verified the way a bare
-# machine does, `guild attach` minting the identity against it, and
-# the daemon dialing — the unit's own ExecStart line, run directly
-# with the test root prefixed (#242: guild.sh is retired; the
-# binary the member runs attach from is the installer).
+# machine does, `guild attach` minting the identity against it and
+# pinning the trust root from the same channel (#252), and the
+# daemon dialing on the bare serve line — the unit's own ExecStart
+# line, run directly with the test root prefixed (#242: guild.sh is
+# retired; the binary the member runs attach from is the installer).
 #
 # Pinned here: every served artifact matches the SHA256SUMS (fetch,
 # then sha256sum -c), a guildhall refuses to boot on a tampered
@@ -189,7 +190,7 @@ GUILD_TOKEN="$demo_mtok" "$inst/usr/local/bin/guild" attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path dev/weights \
   --quant q4_k_m --context 32768 \
-  --state "$inst/var/lib/inferguild" --engine "$inst/var/lib/inferguild/engine.json" \
+  --state "$inst/var/lib/inferguild" \
   --hall "http://$addr" &> "$tmp/attach.log" \
   || fail "guild attach failed: $(cat "$tmp/attach.log")"
 grep -q "this machine is n_" "$tmp/attach.log" \
@@ -199,6 +200,17 @@ test -f "$inst/var/lib/inferguild/node.json" \
 jq -e '.url == "http://127.0.0.1:8000" and .models[0].id == "qwen3-32b" and .models[0].container == "gguf" and .models[0].quant == "q4_k_m" and .models[0].context == 32768' \
   "$inst/var/lib/inferguild/engine.json" > /dev/null \
   || fail "the written engine config is wrong: $(cat "$inst/var/lib/inferguild/engine.json")"
+
+# The trust root rides the attach (#252): the hall's release route
+# served guild-engine-signing.pub, attach checked it parses and
+# pinned it — the state dir is the daemon's whole configuration, so
+# the serve line carries no --engine and no --catalog-key.
+grep -q "pinned the catalog trust root" "$tmp/attach.log" \
+  || fail "attach never pinned the trust root: $(cat "$tmp/attach.log")"
+cmp -s "$inst/var/lib/inferguild/catalog.pub" "$dl/guild-engine-signing.pub" \
+  || fail "the pinned trust root is not the hall's key"
+grep -q "guild serve --guildhall ws://$addr/node --state $inst/var/lib/inferguild" "$tmp/attach.log" \
+  || fail "the serve line lost its shape: $(cat "$tmp/attach.log")"
 
 echo "release-lane: a model with no container is refused (#147)" >&2
 if GUILD_TOKEN="$demo_mtok" "$inst/usr/local/bin/guild" attach \
@@ -221,11 +233,11 @@ grep -q "engine" "$tmp/nourl.log" \
   || fail "the refusal does not name the engine rule: $(cat "$tmp/nourl.log")"
 
 echo "release-lane: the installed daemon dials — the attach-written state, run directly" >&2
+# The bare serve line (#252): no --engine, no --catalog-key — the
+# state dir attach wrote is the daemon's whole configuration.
 ( cd "$inst" && GUILD_INSTALL_ROOT="$inst" "$inst/usr/local/bin/guild" serve \
   --guildhall "ws://$addr/node" \
-  --state "$inst/var/lib/inferguild" \
-  --engine "$inst/var/lib/inferguild/engine.json" \
-  --catalog-key "$dl/guild-engine-signing.pub" ) &> "$tmp/guild.log" &
+  --state "$inst/var/lib/inferguild" ) &> "$tmp/guild.log" &
 bd=$!
 ok=""
 for _ in $(seq 1 200); do

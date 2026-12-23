@@ -128,25 +128,28 @@ cat > "$tmp/engine.json" <<ENGINE
 ENGINE
 "$tmp/mockengine" --addr "$engaddr" --model mock-8b-q4 --parallel 2 &>"$tmp/mockengine.log" &
 me=$!
-start_daemon() { # <state-dir> <engine.json> <log>
-  "$tmp/guild" serve --guildhall "ws://$addr/node" --state "$1" \
-    --engine "$2" --catalog-key "$tmp/pub.pem" &>"$3" &
+start_daemon() { # <state-dir> <log>
+  "$tmp/guild" serve --guildhall "ws://$addr/node" --state "$1" &>"$2" &
 }
-# Each member attaches their own machine (#242): the minted node
-# identity replaces the old self-approval, and the daemon connects
-# on its first hello.
+# Each member attaches their own machine (#242): the state dir is
+# the daemon's whole configuration (#252), so it is seeded
+# fixtures-first — engine.json and the pin stand through attach's
+# pin-once guard, and the mint writes node.json.
 for pair in "a:$cy_mtok" "b:$pat_mtok"; do
   who=${pair%%:*}; mtok=${pair##*:}
+  mkdir -p "$tmp/gs-$who"
+  cp "$tmp/engine.json" "$tmp/gs-$who/engine.json"
+  cp "$tmp/pub.pem" "$tmp/gs-$who/catalog.pub"
   GUILD_TOKEN="$mtok" "$tmp/guild" attach \
     --engine-url "http://$engaddr" \
     --model mock-8b-q4 --container gguf --path dev/weights \
     --quant q4_0 --context 8192 \
-    --state "$tmp/gs-$who" --engine "$tmp/engine.json" \
+    --state "$tmp/gs-$who" \
     --hall "http://$addr" &>"$tmp/attach-$who.log" \
     || fail "$who's attach refused: $(cat "$tmp/attach-$who.log")"
 done
-start_daemon "$tmp/gs-a" "$tmp/engine.json" "$tmp/guild-a.log"; bda=$!
-start_daemon "$tmp/gs-b" "$tmp/engine.json" "$tmp/guild-b.log"; bdb=$!
+start_daemon "$tmp/gs-a" "$tmp/guild-a.log"; bda=$!
+start_daemon "$tmp/gs-b" "$tmp/guild-b.log"; bdb=$!
 for pair in "a:$cy_mtok" "b:$pat_mtok"; do
   who=${pair%%:*}; mtok=${pair##*:}
   ok=""
@@ -194,7 +197,7 @@ sleep 1
 
 # Proof 3 — the return resets: cy's daemon comes back, the model is
 # advertised again, and a quiet spell that ended mails nobody late.
-start_daemon "$tmp/gs-a" "$tmp/engine.json" "$tmp/guild-a2.log"; bda=$!
+start_daemon "$tmp/gs-a" "$tmp/guild-a2.log"; bda=$!
 ok=""
 for _ in $(seq 1 200); do
   grep -q "guildhall connected" "$tmp/guild-a2.log" && ok=1 && break
@@ -229,8 +232,11 @@ cat > "$tmp/engine2.json" <<ENGINE2
 }
 ENGINE2
 kill "$bda" "$bdb" 2>/dev/null; bda=""; bdb=""
-start_daemon "$tmp/gs-a" "$tmp/engine2.json" "$tmp/guild-a3.log"; bda=$!
-start_daemon "$tmp/gs-b" "$tmp/engine2.json" "$tmp/guild-b3.log"; bdb=$!
+# The state dir is the whole configuration: the second engine's
+# config replaces each state dir's engine.json before the restart.
+for who in a b; do cp "$tmp/engine2.json" "$tmp/gs-$who/engine.json"; done
+start_daemon "$tmp/gs-a" "$tmp/guild-a3.log"; bda=$!
+start_daemon "$tmp/gs-b" "$tmp/guild-b3.log"; bdb=$!
 for who in a b; do
   ok=""
   for _ in $(seq 1 200); do

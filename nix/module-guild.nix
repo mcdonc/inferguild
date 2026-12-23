@@ -25,7 +25,10 @@
 #   };
 #
 # The module renders the daemon's engine config from the options
-# into a store file — nothing under /etc to hand-edit. Attach-only
+# into a store file and seeds it into the state dir as engine.json
+# at activation — nothing under /etc to hand-edit, and the unit's
+# flag line is --guildhall and --state only (#252: the state dir is
+# the daemon's whole configuration). Attach-only
 # (#110): the daemon meters an engine the member runs; the module
 # never spawns one, so there is no engine derivation in this module
 # and no backend to choose. Every model names the container (#89)
@@ -39,11 +42,15 @@
 # member-minted identity: `guild attach` (run by the member on this
 # machine) mints the node identity through the member API and
 # writes node.json (0600) — identityFile names that file's path,
-# and the daemon hellos with it from its first dial. The state dir
-# is the file's directory: the module derives --state and the
-# control socket's home from it, and enforces nothing about its
-# mode (#248) — reading the file and the dir is the operator's
-# arrangement.
+# and the daemon hellos with it from its first dial. Attach also
+# pins the trust root (#252): catalog.pub, fetched from the hall's
+# public release route, pin-once. The module's catalogKeyFile seeds
+# the same file at activation, seed-once, so a deployment that
+# declares the key keeps its out-of-band pin without passing
+# --catalog-key. The state dir is the file's directory: the module
+# derives --state and the control socket's home from it, and
+# enforces nothing about its mode (#248) — reading the file and the
+# dir is the operator's arrangement.
 #
 # The paste path the module once carried (nodeId + tokenFile, the
 # phase-0 tokens JSON) is retired (#250): one credential shape, the
@@ -101,14 +108,13 @@ let
   stateDir = lib.optionalString (cfg.identityFile != null)
     (lib.removeSuffix "/" (toString (builtins.dirOf cfg.identityFile)));
 
-  # The daemon's whole configuration is its flag line and the
-  # rendered engine config — the module builds both from the options
-  # above.
+  # The daemon's whole configuration is the state dir (#252): the
+  # flag line names the hall and the state dir, and the activation
+  # script below seeds the dir's engine.json and catalog.pub. The
+  # module builds all of it from the options above.
   args = lib.concatStringsSep " \\\n    " (
     [
       "--guildhall ${escapeExecArg nodeUrl}"
-      "--engine ${escapeExecArg (toString engineConfig)}"
-      "--catalog-key ${escapeExecArg (toString cfg.catalogKeyFile)}"
     ]
     ++ lib.optionals (cfg.identityFile != null) [
       "--state ${escapeExecArg stateDir}"
@@ -123,13 +129,13 @@ let
     in lib.length ids == lib.length (lib.unique ids);
 
   # The engine config, rendered from the options into the store —
-  # the file the installer would have written to
-  # $STATE_DIR/engine.json, only now a store path the unit reads.
-  # Attach mode is the shape (#110): the engine's URL, the identity
-  # label, and the model map — every model with its container
-  # declaration (#89, mandatory since #147) and the serving facts
-  # it claims (#147, optional: an absent word claims nothing, and
-  # the entry's word governs).
+  # the file the activation script seeds into the state dir as
+  # engine.json, the place the daemon's default --engine resolves
+  # (#252). Attach mode is the shape (#110): the engine's URL, the
+  # identity label, and the model map — every model with its
+  # container declaration (#89, mandatory since #147) and the
+  # serving facts it claims (#147, optional: an absent word claims
+  # nothing, and the entry's word governs).
   engineConfig = pkgs.writeText "guild-engine.json" (builtins.toJSON ({
     identity = cfg.engineIdentity;
     parallel = cfg.parallel;
@@ -178,8 +184,9 @@ in
         daemon's --state derives from the file's directory, whose
         guild.sock is the control socket. Required. The operator owns the arrangement (#248): ensure
         the service user can read the file (0600 means it must own
-        it) and write the directory (catalog.json and guild.sock
-        land there). The file may live anywhere and may be moved
+        it) and write the directory (catalog.json, guild.sock, and
+        the seeded engine.json and catalog.pub land there). The
+        file may live anywhere and may be moved
         after attach. Not a store path: node.json is mutable 0600
         state, never store content.
       '';
@@ -209,11 +216,17 @@ in
       description = ''
         The guild catalog key's public half (PKCS#8/PKIX PEM) — the
         key the daemon pins to verify every catalog and challenge
-        before a model may advertise or serve (#43, §4). The install
-        script fetches it from the guildhall and pins it;
-        declaratively the founder distributes it out-of-band (a
-        store path, a provisioned file). Required when the service
-        is enabled: without it the daemon refuses to boot.
+        before a model may advertise or serve (#43, §4). The module
+        seeds it into the state dir at activation as catalog.pub,
+        0644 (public data), seed-once (#195's pattern): a pin that
+        already stands — an earlier seed, or the trust root
+        `guild attach` pinned from the hall's release route (#252)
+        — is never overwritten; remove the file to re-seed. The
+        unit passes no `--catalog-key`: the daemon's default
+        resolves to the state dir's own copy. The founder
+        distributes the key out-of-band (agenix, a store path, a
+        provisioned file). Required when the service is enabled:
+        without it the daemon refuses to boot.
       '';
     };
 
@@ -396,11 +409,25 @@ in
     # creation-only contract — install -d alone would re-mode an
     # existing dir. An existing dir is left exactly as the operator
     # kept it; no mode, no owner is ever enforced (#248).
+    #
+    # The state dir is the daemon's whole configuration (#252), so
+    # the activation script seeds it: engine.json is the module's
+    # rendered config, refreshed on every activation — the options
+    # are the source of truth — and catalog.pub is seeded from
+    # catalogKeyFile once, pin-once: a standing pin (an earlier
+    # seed, or `guild attach`'s own trust-on-first-fetch pin) is
+    # never overwritten. Both land 0644 (public data), owned by the
+    # service user; node.json stays the service user's own 0600
+    # attach product.
     system.activationScripts.guildStateDir =
       lib.optionalString (cfg.identityFile != null)
         (lib.stringAfter [ "users" ] ''
           if [ ! -d "${stateDir}" ]; then
             ${pkgs.coreutils}/bin/install -d -o ${cfg.user} -g ${cfg.group} -m 0755 "${stateDir}"
+          fi
+          ${pkgs.coreutils}/bin/install -m 0644 -o ${cfg.user} -g ${cfg.group} ${engineConfig} "${stateDir}/engine.json"
+          if [ ! -e "${stateDir}/catalog.pub" ]; then
+            ${pkgs.coreutils}/bin/install -m 0644 -o ${cfg.user} -g ${cfg.group} ${lib.escapeShellArg (toString cfg.catalogKeyFile)} "${stateDir}/catalog.pub"
           fi
         '');
 

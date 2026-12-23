@@ -624,6 +624,54 @@ func daemonFlagsNoArgs(t *testing.T) *daemonOpts {
 	return opts
 }
 
+// TestServeStateDirDefaults pins the state dir as the whole
+// configuration (#252): an unset --engine or --catalog-key resolves
+// to the state dir's own engine.json and catalog.pub, --state moves
+// both together, and an explicit flag still wins.
+func TestServeStateDirDefaults(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+
+	opts := daemonFlagsNoArgs(t)
+	if want := filepath.Join(state, "inferguild"); opts.stateDir != want {
+		t.Fatalf("stateDir = %q, want %q", opts.stateDir, want)
+	}
+	if got := opts.enginePath; got !=
+		filepath.Join(state, "inferguild", "engine.json") {
+		t.Errorf("engine default = %q, want the state dir's engine.json",
+			got)
+	}
+	if got := opts.catalogKeyPath; got !=
+		filepath.Join(state, "inferguild", "catalog.pub") {
+		t.Errorf("catalog-key default = %q, want the state dir's catalog.pub",
+			got)
+	}
+
+	opts, code := daemonFlags([]string{
+		"--state", "/srv/guild",
+		"--engine", "/etc/guild/engine.json",
+		"--catalog-key", "/etc/guild/guild.pub",
+	})
+	if code != 0 {
+		t.Fatalf("daemonFlags: exit %d", code)
+	}
+	if opts.enginePath != "/etc/guild/engine.json" ||
+		opts.catalogKeyPath != "/etc/guild/guild.pub" {
+		t.Errorf("explicit flags lost: %q / %q",
+			opts.enginePath, opts.catalogKeyPath)
+	}
+
+	opts, code = daemonFlags([]string{"--state", "/srv/guild"})
+	if code != 0 {
+		t.Fatalf("daemonFlags: exit %d", code)
+	}
+	if opts.enginePath != "/srv/guild/engine.json" ||
+		opts.catalogKeyPath != "/srv/guild/catalog.pub" {
+		t.Errorf("--state did not move the defaults: %q / %q",
+			opts.enginePath, opts.catalogKeyPath)
+	}
+}
+
 // TestStatusDefaultHall pins the `guild status` --guildhall default
 // (#194) through the help text: the usage renderer (internal/usage,
 // #166) appends a non-zero default to the flag's entry, so a

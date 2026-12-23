@@ -10,7 +10,11 @@ package main
 // the real route returns.
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -24,17 +28,37 @@ import (
 // attachHall is the mint route's stub: it counts the mints, records
 // the Bearer, and answers 201 with the reply shape the real route
 // carries. mintN is the identity counter — every mint a fresh node
-// id, as the real route promises.
+// id, as the real route promises. It also serves the release
+// route's trust root (#252): pinBody is the key body answered at
+// /release/guild-engine-signing.pub, pinStatus its status, and
+// pinFetches counts the fetches — the pin-once proofs read it.
+// A nil pinBody answers 404, the hall-without-a-release-set shape.
 type attachHall struct {
-	srv    *httptest.Server
-	mu     sync.Mutex
-	mints  int
-	bearer string
+	srv     *httptest.Server
+	mu      sync.Mutex
+	mints   int
+	bearer  string
+	pinBody []byte
+	pinStat int
+	// pinBody nil answers 404; otherwise pinStatus (0 defaults to 200).
+	pinFetches int
 }
 
 func newAttachHall(t *testing.T) *attachHall {
 	t.Helper()
-	h := &attachHall{}
+	h := &attachHall{pinStat: http.StatusOK}
+	// The served trust root: a freshly minted ed25519 public half,
+	// PEM-wrapped the way 'guildhall catalog keygen' prints it.
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.pinBody = pem.EncodeToMemory(
+		&pem.Block{Type: "PUBLIC KEY", Bytes: der})
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /nodes", func(w http.ResponseWriter, r *http.Request) {
 		h.mu.Lock()
@@ -48,9 +72,37 @@ func newAttachHall(t *testing.T) *attachHall {
 			`{"member": "ada", "node_id": "n_test%d", "token": "ntok_test%d"}`,
 			n, n)
 	})
+	mux.HandleFunc("GET /release/guild-engine-signing.pub",
+		func(w http.ResponseWriter, r *http.Request) {
+			h.mu.Lock()
+			h.pinFetches++
+			body, status := h.pinBody, h.pinStat
+			h.mu.Unlock()
+			if body == nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.WriteHeader(status)
+			_, _ = w.Write(body)
+		})
 	h.srv = httptest.NewServer(mux)
 	t.Cleanup(h.srv.Close)
 	return h
+}
+
+// setPin overrides the release route's reply — the refusal tests
+// serve a body that is not a key, or no route at all (nil body).
+func (h *attachHall) setPin(body []byte, status int) {
+	h.mu.Lock()
+	h.pinBody, h.pinStat = body, status
+	h.mu.Unlock()
+}
+
+// pinCount is how many times the release route was fetched.
+func (h *attachHall) pinCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.pinFetches
 }
 
 // attachEnv is one test's machine: a state dir, an engine config,
@@ -152,6 +204,124 @@ func TestAttachFreshMachineMints(t *testing.T) {
 	}
 	if perm := info.Mode().Perm(); perm != 0o600 {
 		t.Fatalf("node.json perm %o, want 600", perm)
+	}
+	// The trust root rides along (#252): the state dir is the whole
+	// configuration, so the serve line carries no --engine and no
+	// --catalog-key.
+	if strings.Contains(errOut, "--engine") ||
+		strings.Contains(errOut, "--catalog-key") {
+		t.Fatalf("the serve line still carries config flags: %s", errOut)
+	}
+	if !strings.Contains(errOut, "guild serve --guildhall") ||
+		!strings.Contains(errOut, "--state "+e.state) {
+		t.Fatalf("the serve line lost its shape: %s", errOut)
+	}
+}
+
+// ---------------------------------------------------------------- pin
+
+// TestAttachPinsTrustRoot pins the pin (#252): a fresh attach
+// fetches the hall's release route once, checks the body parses,
+// and writes catalog.pub 0644 — public data, never 0600.
+func TestAttachPinsTrustRoot(t *testing.T) {
+	e := newAttachEnv(t)
+	code, out := e.run(t)
+	if code != 0 {
+		t.Fatalf("attach: exit %d, stderr %s", code, out)
+	}
+	if e.hall.pinCount() != 1 {
+		t.Fatalf("release route fetched %d times, want 1", e.hall.pinCount())
+	}
+	got, err := os.ReadFile(filepath.Join(e.state, "catalog.pub"))
+	if err != nil {
+		t.Fatalf("catalog.pub: %v", err)
+	}
+	e.hall.mu.Lock()
+	want := append([]byte(nil), e.hall.pinBody...)
+	e.hall.mu.Unlock()
+	if string(got) != string(want) {
+		t.Fatalf("pinned body is not the served key:\n got %q\nwant %q",
+			got, want)
+	}
+	info, err := os.Stat(filepath.Join(e.state, "catalog.pub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o644 {
+		t.Fatalf("catalog.pub perm %o, want 644 (public data)", perm)
+	}
+	if !strings.Contains(out, "pinned the catalog trust root") {
+		t.Fatalf("the pin never announced itself: %s", out)
+	}
+}
+
+// TestAttachPinOnce pins the pin-once rule: a standing catalog.pub
+// is never overwritten and the route is not fetched at all — an
+// operator's, an earlier attach's, or the module's seed owns the
+// file.
+func TestAttachPinOnce(t *testing.T) {
+	e := newAttachEnv(t)
+	pinPath := filepath.Join(e.state, "catalog.pub")
+	sentinel := []byte("-----BEGIN PUBLIC KEY-----\nstanding\n")
+	if err := os.WriteFile(pinPath, sentinel, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out := e.run(t)
+	if code != 0 {
+		t.Fatalf("attach: exit %d, stderr %s", code, out)
+	}
+	if e.hall.pinCount() != 0 {
+		t.Fatalf("a standing pin still fetched the route %d times",
+			e.hall.pinCount())
+	}
+	got, err := os.ReadFile(pinPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(sentinel) {
+		t.Fatalf("the standing pin was overwritten: %q", got)
+	}
+	if !strings.Contains(out, "keeps its catalog trust root") {
+		t.Fatalf("the re-run did not say it kept the pin: %s", out)
+	}
+}
+
+// TestAttachRefusesNonPEMPin pins the parse refusal: the release
+// route serves a body that is not a parseable PEM public key,
+// attach refuses, and nothing lands in the state dir.
+func TestAttachRefusesNonPEMPin(t *testing.T) {
+	e := newAttachEnv(t)
+	e.hall.setPin([]byte("this is not a key"), http.StatusOK)
+	code, out := e.run(t)
+	if code != 1 {
+		t.Fatalf("non-PEM pin: exit %d, want 1, stderr %s", code, out)
+	}
+	if !strings.Contains(out, "parseable") {
+		t.Fatalf("the refusal does not name the parse: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(e.state, "catalog.pub")); err == nil {
+		t.Fatal("an unparsed body landed in catalog.pub")
+	}
+}
+
+// TestAttachRefusesMissingRoute pins the no-key refusal: the hall
+// serves no release set, attach refuses naming the route, and the
+// fix it offers is the operator's own pin.
+func TestAttachRefusesMissingRoute(t *testing.T) {
+	e := newAttachEnv(t)
+	e.hall.setPin(nil, 0)
+	code, out := e.run(t)
+	if code != 1 {
+		t.Fatalf("missing route: exit %d, want 1, stderr %s", code, out)
+	}
+	if !strings.Contains(out, "/release/guild-engine-signing.pub") {
+		t.Fatalf("the refusal does not name the route: %s", out)
+	}
+	if !strings.Contains(out, "catalog.pub") {
+		t.Fatalf("the refusal does not name the fix: %s", out)
+	}
+	if _, err := os.Stat(filepath.Join(e.state, "catalog.pub")); err == nil {
+		t.Fatal("a missing route wrote a pin")
 	}
 }
 

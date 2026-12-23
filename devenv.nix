@@ -25,8 +25,10 @@
   # the welcome heartbeat and on change, and runs the jobs the relay
   # routes to it — an external engine in dev is architecturally
   # honest (issue #3; DESIGN: node anatomy). dev/engine.json names
-  # the engine and its model; the daemon's --engine flag defaults to
-  # that file. Kill the mock-engine process under `devenv up` and the
+  # the engine and its model; the loop seeds it as the state dir's
+  # engine.json, and the daemon's --engine flag defaults to that
+  # (#252: the state dir is the daemon's whole configuration). Kill
+  # the mock-engine process under `devenv up` and the
   # guildhall log shows the node flip to unhealthy; bring it back and
   # curl the chat endpoint — the whole supervision and relay story in
   # one loop. Process order needs no dependency wiring: the daemon's
@@ -70,10 +72,12 @@
     guildhall.exec = ''
       # The catalog key (#42) is minted on first run — dev-only, never
       # committed, the same fixture discipline as the dev tokens. The
-      # public half lands beside it: the daemon pins it (--catalog-key)
-      # and refuses every catalog the private half did not sign. Both
-      # halves are deleted together to re-mint — a pub half without
-      # its key pins a key nobody holds.
+      # public half lands beside it: the dev loop's guild process
+      # seeds it into the state dir as the daemon's trust root (#252),
+      # and the daemon refuses every catalog the private half did not
+      # sign. Both halves are deleted together to re-mint — a pub half
+      # without its key pins a key nobody holds, and the guild process
+      # re-seeds the state dir's copy on every run.
       if [ ! -f dev/catalog-key.pem ] || [ ! -f dev/catalog.pub ]; then
         ${pkgs.go}/bin/go run ./guildhall catalog keygen -o dev/catalog-key.pem > dev/catalog.pub 2>/dev/null
       fi
@@ -83,17 +87,29 @@
       exec ${pkgs.go}/bin/go run ./guildhall --addr 127.0.0.1:8093 --auth=false --tokens dev/tokens.json --ledger dev/ledger.db --catalog dev/catalog.json --catalog-key dev/catalog-key.pem
     '';
     guild.exec = ''
-      # One credential shape (#250): the state dir's node.json, seeded
-      # from the dev tokens file the guildhall reads. Re-seeded on
-      # every run — hand-edits here do not survive; the tokens file
-      # is the source. The umask keeps the file 0600 from first
-      # write; dev/state/ is gitignored (a bearer-secret-shaped
-      # file never enters the repo).
+      # The state dir is the daemon's whole configuration (#252): all
+      # three fixtures are seeded — node.json from the dev tokens
+      # file the guildhall reads (re-seeded on every run; the tokens
+      # file is the source; the umask keeps it 0600 from first write),
+      # the engine config, and the trust root the dev guildhall signs
+      # with. dev/state/ is gitignored (a bearer-secret-shaped file
+      # never enters the repo). The serve line is bare: no --engine,
+      # no --catalog-key — both resolve to the state dir's own files.
       mkdir -p dev/state
       (umask 077; ${pkgs.jq}/bin/jq -n --arg id n_dev_1 \
         --arg tok "$(${pkgs.jq}/bin/jq -r '.n_dev_1.token' dev/tokens.json)" \
         '{node_id: $id, token: $tok}' > dev/state/node.json)
-      exec ${pkgs.go}/bin/go run ./guild serve --guildhall ws://127.0.0.1:8093/node --state dev/state --engine dev/engine.json --catalog-key dev/catalog.pub
+      # The catalog key is minted by the guildhall process on first
+      # run; wait bounded for the public half, then seed it as the
+      # state dir's pin.
+      i=0
+      while [ ! -f dev/catalog.pub ] && [ "$i" -lt 100 ]; do
+        sleep 0.1
+        i=$((i + 1))
+      done
+      cp dev/engine.json dev/state/engine.json
+      cp dev/catalog.pub dev/state/catalog.pub
+      exec ${pkgs.go}/bin/go run ./guild serve --guildhall ws://127.0.0.1:8093/node --state dev/state
     '';
     mock-engine.exec = ''
       # 25ms per token ≈ 40 tok/s: honestly inside the t1 tier band the

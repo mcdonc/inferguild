@@ -6,11 +6,15 @@ package main
 // decision was the invitation's); the command writes the engine
 // config through the setup verbs' validators, mints the node
 // identity through the member API's POST /nodes, and drops it in
-// the state dir the daemon reads. No code, no key, no poll, no
-// waiting phase — the device flow this replaces (§2, #158) existed
-// to bridge "an anonymous machine" to "a human who decides", and
-// the human was already standing at the keyboard holding a
-// credential.
+// the state dir the daemon reads. It also pins the trust root
+// (#252): the catalog key's public half, fetched from the hall's
+// public release route and written as catalog.pub, pin-once — so
+// the state dir is the daemon's whole configuration and `guild
+// serve` needs no --engine and no --catalog-key. No code, no key,
+// no poll, no waiting phase — the device flow this replaces (§2,
+// #158) existed to bridge "an anonymous machine" to "a human who
+// decides", and the human was already standing at the keyboard
+// holding a credential.
 //
 // The member token stays with the member: it is read through the
 // member verbs' usual order ($GUILD_TOKEN, the config's tokenfile,
@@ -21,12 +25,15 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/mcdonc/inferguild/guild/internal/creds"
+	"github.com/mcdonc/inferguild/internal/atomicfile"
+	"github.com/mcdonc/inferguild/internal/catalog"
 )
 
 // ---------------------------------------------------------------- attach
@@ -58,8 +65,8 @@ func runAttach(args []string) int {
 		"the engine's base URL — the local address of the AI server "+
 			"this machine runs")
 	state := fs.String("state", defaultStateDir(),
-		"the state directory the daemon reads (node.json and "+
-			"engine.json live here)")
+		"the state directory the daemon reads (node.json, engine.json, "+
+			"and catalog.pub live here)")
 	enginePath := fs.String("engine", "",
 		"the engine config path (default <state>/engine.json)")
 	adopt := fs.Bool("adopt", false,
@@ -116,21 +123,24 @@ func runAttach(args []string) int {
 		*path, *quant, *context, *state, *enginePath); code != 0 {
 		return code
 	}
+	if code := attachPin(*hall, *state); code != 0 {
+		return code
+	}
 	if code := attachIdentity(cfg.tokenfile, *hall, *state, *adopt,
 		*mint); code != 0 {
 		return code
 	}
 
-	// The serve line: the one thing left. The unit (systemd,
-	// launchd, the NixOS module) is the operator's platform; the
-	// command the unit runs is this.
+	// The serve line: the one thing left. The state dir is the
+	// daemon's whole configuration (#252) — the engine config and
+	// the pinned trust root live beside the identity — so the line
+	// carries no --engine and no --catalog-key.
 	ws := strings.Replace(hallOf(*hall), "http://", "ws://", 1)
 	ws = strings.Replace(ws, "https://", "wss://", 1)
 	fmt.Fprintf(os.Stderr,
 		"attached — the daemon serves with:\n"+
-			"  guild serve --guildhall %s/node --state %s --engine %s "+
-			"--catalog-key <pinned guild.pub>\n",
-		ws, *state, *enginePath)
+			"  guild serve --guildhall %s/node --state %s\n",
+		ws, *state)
 	return 0
 }
 
@@ -289,6 +299,76 @@ func noteDerivedContext(context *int, engineURL, model string) {
 		setupNote("the engine states no context for %s — name "+
 			"--context", model)
 	}
+}
+
+// attachPin pins the trust root (#252): the hall already serves
+// the catalog key's public half on its release route, and the
+// route is public — no member token involved. Attach fetches it,
+// checks it parses as the guild key's public half, and writes it
+// as <state>/catalog.pub, 0644: public data. Pin-once: a standing
+// pin is never overwritten — an earlier attach's, an operator's,
+// or the NixOS module's seed owns the file from then on. The pin
+// is trust-on-first-fetch: an attacker present during attach
+// could plant their key — the same trust level as the documented
+// member flow of downloading the key from the hall over TLS, and
+// once pinned the key survives every later MITM attempt on the
+// websocket.
+func attachPin(hall, state string) int {
+	pinPath := filepath.Join(state, "catalog.pub")
+	if _, err := os.Stat(pinPath); err == nil {
+		fmt.Fprintf(os.Stderr,
+			"guild: this machine keeps its catalog trust root at %s "+
+				"(pin-once)\n",
+			pinPath)
+		return 0
+	}
+	body, err := fetchSigningKey(hall)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		return 1
+	}
+	if _, err := catalog.ParsePublicKey(body); err != nil {
+		fmt.Fprintf(os.Stderr,
+			"guild: attach: the hall's release route did not serve a "+
+				"parseable key: %v\n", err)
+		return 1
+	}
+	if err := atomicfile.WriteMode(pinPath, body, 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(os.Stderr,
+		"guild: pinned the catalog trust root at %s\n", pinPath)
+	return 0
+}
+
+// signingKeyFile is the catalog key's public half in the hall's
+// release set — the metadata file the release channel serves at a
+// stable URL (internal/release).
+const signingKeyFile = "guild-engine-signing.pub"
+
+// fetchSigningKey is one public GET: the hall's release route for
+// the trust root. No member token — the route is public (#252).
+func fetchSigningKey(hall string) ([]byte, error) {
+	url := hallOf(hall) + "/release/" + signingKeyFile
+	client := &http.Client{Timeout: hallTimeout}
+	resp, err := client.Get(url)
+	if err != nil {
+		return nil, fmt.Errorf("fetching the trust root %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf(
+			"the hall's release route %s answered %s — the hall serves "+
+				"no pinned key; place one yourself at "+
+				"<state>/catalog.pub and re-run attach",
+			url, resp.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	if err != nil {
+		return nil, fmt.Errorf("reading the trust root %s: %w", url, err)
+	}
+	return body, nil
 }
 
 // attachIdentity is the identity half: a standing identity is

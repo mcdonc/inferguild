@@ -233,12 +233,13 @@ func daemonFlags(args []string) (*daemonOpts, int) {
 	fs.StringVar(&opts.stateDir, "state", defaultStateDir(),
 		"state directory: node.json holds the identity that guild attach "+
 			"minted (0600); the directory is created when missing")
-	fs.StringVar(&opts.enginePath, "engine", "dev/engine.json",
-		"path to the engine config (JSON: identity, url or command, models)")
+	fs.StringVar(&opts.enginePath, "engine", "",
+		"path to the engine config (JSON: identity, url or command, models); "+
+			"default <state>/engine.json — the config guild attach wrote")
 	fs.StringVar(&opts.catalogKeyPath, "catalog-key", "",
-		"path to the guild catalog key's public half (PKCS#8/PKIX PEM; the "+
-			"founder pins it where members verify — no key, no model loads: §4's "+
-			"verify-before-load)")
+		"path to the guild catalog key's public half (PKCS#8/PKIX PEM); "+
+			"default <state>/catalog.pub — the trust root guild attach pinned. "+
+			"No key, no model loads: §4's verify-before-load")
 	fs.StringVar(&opts.allowedHosts, "allowed-hosts", "",
 		"path to the tripwire overlay file (#123): engine hosts the founder "+
 			"excepted from the local-address rule — JSON with an "+
@@ -251,6 +252,17 @@ func daemonFlags(args []string) (*daemonOpts, int) {
 	if *showVersion {
 		fmt.Println("guild", version)
 		return nil, 0
+	}
+	// The state dir is the daemon's whole configuration (#252): an
+	// unset engine or catalog-key flag resolves to the state dir's
+	// own file — the engine config attach writes and the trust root
+	// attach pins. Both stay as overrides: the NixOS module and a
+	// hand-run daemon can point anywhere.
+	if opts.enginePath == "" {
+		opts.enginePath = filepath.Join(opts.stateDir, "engine.json")
+	}
+	if opts.catalogKeyPath == "" {
+		opts.catalogKeyPath = filepath.Join(opts.stateDir, "catalog.pub")
 	}
 	return opts, 0
 }
