@@ -470,7 +470,7 @@ in
     floor = lib.mkOption {
       type = lib.types.int;
       default = -2000;
-      description = "The spend-into-debt floor for members without a floors row (#34). Zero or negative.";
+      description = "The spend-into-debt floor for members without a floors row (#34). Zero or negative. The -2000 default is sized so one large request fits; -100 could not cover a max_tokens-sized request (#261).";
     };
 
     maxTokens = lib.mkOption {

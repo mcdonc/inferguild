@@ -354,8 +354,9 @@ func (r *Relay) preflight(
 			"below_floor",
 			fmt.Sprintf(
 				"member %s: balance %d groats minus %s for model %s is "+
-					"below your floor of %d groats. The assembly has been "+
-					"notified and may raise your floor.",
+					"below your floor of %d groats. This rejection is "+
+					"recorded for assembly review, which may raise your "+
+					"floor.",
 				member,
 				bal,
 				worst,

@@ -200,9 +200,14 @@ func runMemberList(args []string) int {
 				"%s\tno attested invitation (founder mint or token issue)", m)
 		}
 		// The floor gate flags a rejected member (#261); the flag is
-		// the founder's cue that this member needs a decision — raise
-		// the floor, or draw from the box by hand.
-		if events, err := s.Events(m); err == nil && len(events) > 0 &&
+		// the founder's cue that this member needs a decision — move
+		// the floor with `member floor`, which clears it, or draw from
+		// the box by hand.
+		events, err := s.Events(m)
+		if err != nil {
+			fmt.Fprintf(os.Stderr,
+				"guildhall: member list: events for %s: %v\n", m, err)
+		} else if len(events) > 0 &&
 			events[len(events)-1].Kind == ledger.EventFloorExhausted {
 			line += "\t⚠ floor exhausted (flagged for assembly review)"
 		}

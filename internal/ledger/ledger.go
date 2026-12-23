@@ -481,9 +481,15 @@ func (s *Store) Members() ([]string, error) {
 	return names, nil
 }
 
-// SetFloor records a member's floor — the assembly's number, negative or
-// zero. The member must exist: a floor on a ghost member is an
-// operator typo and must not succeed silently.
+// SetFloor records a member's floor — the assembly's number, negative
+// or zero — and writes it as a floor_set member event (#261), the
+// way Elevate writes its elevate. The event clears the
+// floor_exhausted flag the gate writes: the marker reads "the latest
+// event is the flag," so the assembly's remedy — moving the floor —
+// stands between the flag and the marker, clearing it and resetting
+// the flag's dedup streak. The member must exist: a floor on a ghost
+// member is an operator typo and must not succeed silently (the
+// floors foreign key refuses it before any event is written).
 func (s *Store) SetFloor(member string, groats int64) error {
 	if member == "" {
 		return fmt.Errorf("ledger: floor needs a member, not an empty string")
@@ -501,6 +507,19 @@ func (s *Store) SetFloor(member string, groats int64) error {
 	if err := s.q.SetFloor(context.Background(), queries.SetFloorParams{
 		Member: member, Groats: groats,
 	}); err != nil {
+		return fmt.Errorf("ledger: floor %d for %s: %w", groats, member, err)
+	}
+	// The decision is a member event, the way Elevate writes its
+	// elevate (#261). It is what clears the floor_exhausted flag:
+	// the marker reads "latest event is the flag," so the remedy —
+	// moving the floor — supersedes it and resets the dedup streak.
+	if _, err := s.q.InsertMemberEvent(context.Background(),
+		queries.InsertMemberEventParams{
+			Ts:     formatTS(time.Now()),
+			Member: member,
+			Kind:   EventFloorSet,
+			Detail: fmt.Sprintf("floor is now %d groats", groats),
+		}); err != nil {
 		return fmt.Errorf("ledger: floor %d for %s: %w", groats, member, err)
 	}
 	return nil
@@ -531,20 +550,36 @@ func (s *Store) Floor(member string) (groats int64, ok bool, err error) {
 // and floor at the reject.
 const EventFloorExhausted = "floor_exhausted"
 
+// EventFloorSet is the member_events kind for the assembly moving a
+// member's floor (#261) — SetFloor's record of the decision. It is
+// what clears EventFloorExhausted's marker: the flag stands until a
+// later event — the remedy — supersedes it.
+const EventFloorSet = "floor_set"
+
 // FlagFloorExhausted records that the floor gate rejected a member —
 // the assembly's flag that their headroom is spent (#261). It is
 // phase 0's stand-in for the common box's "members at their floor
-// draw first": the founder sees the flag and decides — raise the
-// floor, or draw from the box by hand.
+// draw first": the founder sees the flag and decides — move the
+// floor with `member floor`, or draw from the box by hand.
 //
 // Deduped per streak: a member rejected on every request would
 // otherwise write one event per request. The flag is written only
-// when the member's latest event is not already this one, so a streak
-// of rejections yields a single row; once the member does anything
-// else (an elevation, an address change) the next reject flags
-// afresh. A stale flag after the member has earned is possible — the
-// flag says "was flagged", a historical fact, and the founder reads
-// the balance for the present.
+// when the member's latest event is not already this one. Any later
+// event resets the streak — the assembly's floor decision (SetFloor's
+// floor_set) clears the marker, and so does an elevation or an
+// address change. The dedup is best-effort across processes: the CLI
+// and the relay are separate processes on one sqlite file, and a
+// check-then-insert race can write a second row — harmless, the
+// marker reads the latest.
+//
+// Two accepted edges. Earning writes a journal entry, not a member
+// event, so a member who earns after being flagged keeps the flag,
+// and a later reject in that window does not rewrite its detail — the
+// flag is a historical fact and the founder reads the balance for the
+// present. And the flag ensures the member (below), so one only ever
+// rejected at the gate still gains a members row and shows in
+// `member list`. The per-reject cost is one ensured write and one
+// event read; the dedup keeps the rows down. Phase 0 accepts both.
 //
 // It ensures the member first. The gate can reject a first-time
 // member the members table does not know yet — the gate runs ahead

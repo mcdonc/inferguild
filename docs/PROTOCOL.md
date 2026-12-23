@@ -692,7 +692,8 @@ The grant records the minted key's fingerprint (SHA-256 hex, the
 ledger's own storage form) beside the accepted stamp. The
 founder reads provenance two ways: `GET /invitations` for the rows,
 and `guildhall member list --ledger <path>` for one line per member
-with their sponsor/cosigner word.
+with their sponsor/cosigner word. A member the floor gate rejected
+carries a marker: the assembly should review their floor (#261).
 
 ### Eligibility
 
@@ -989,7 +990,8 @@ keygen`, the first member token, offline repair — and the ledger acts
 that hold the privilege set from outside the API: `member elevate`
 (stays local by #191's decision, because a founder-key compromise
 must not reach the act that grows the founding cohort), `member
-list`, and `member disable` (#186's sweep of the three stores).
+list`, `member floor` (the assembly's number for a member, #261),
+and `member disable` (#186's sweep of the three stores).
 
 A machine reads the account numbers from a node instead:
 `GET /account/status` authenticates the node token (the

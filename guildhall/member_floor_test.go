@@ -63,6 +63,13 @@ func TestMemberFloorCLI(t *testing.T) {
 	}); exit != 1 {
 		t.Fatalf("positive floor exit = %d, want 1", exit)
 	}
+
+	// A floor on a ghost member is refused by the store's foreign key.
+	if exit := runMember([]string{
+		"floor", "ghost", "--groats", "-500", "--ledger", path,
+	}); exit != 1 {
+		t.Fatalf("ghost floor exit = %d, want 1", exit)
+	}
 }
 
 func TestMemberListFlagsFloorExhausted(t *testing.T) {
@@ -88,5 +95,49 @@ func TestMemberListFlagsFloorExhausted(t *testing.T) {
 	})
 	if !strings.Contains(out, "floor exhausted") {
 		t.Fatalf("list output %q lacks the floor-exhausted flag", out)
+	}
+}
+
+// TestMemberFloorClearsExhaustedFlag pins #261's remedy loop: the
+// gate flags a stuck member, the founder moves the floor, and the
+// move — a floor_set member event — stands between the flag and the
+// marker, clearing it. Without that event the marker would read
+// "floor exhausted" forever, present tense, after the decision that
+// answers it.
+func TestMemberFloorClearsExhaustedFlag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	led, err := ledger.Open(path)
+	if err != nil {
+		t.Fatalf("open ledger: %v", err)
+	}
+	defer led.Close()
+	if err := led.EnsureMember("alice"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	if err := led.FlagFloorExhausted(
+		"alice", "balance 0, floor -2000",
+	); err != nil {
+		t.Fatalf("FlagFloorExhausted: %v", err)
+	}
+	out := captureOutput(t, func() {
+		if exit := runMember([]string{"list", "--ledger", path}); exit != 0 {
+			t.Fatalf("list exit = %d, want 0", exit)
+		}
+	})
+	if !strings.Contains(out, "floor exhausted") {
+		t.Fatalf("list output %q lacks the flag before the remedy", out)
+	}
+	if exit := runMember([]string{
+		"floor", "alice", "--groats", "-5000", "--ledger", path,
+	}); exit != 0 {
+		t.Fatalf("floor exit = %d, want 0", exit)
+	}
+	out = captureOutput(t, func() {
+		if exit := runMember([]string{"list", "--ledger", path}); exit != 0 {
+			t.Fatalf("list exit = %d, want 0", exit)
+		}
+	})
+	if strings.Contains(out, "floor exhausted") {
+		t.Fatalf("list output %q still shows the flag after the remedy", out)
 	}
 }

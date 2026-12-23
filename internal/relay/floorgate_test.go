@@ -111,7 +111,10 @@ func TestFloorGateStandsAsideWhenOnlyOtherModelsServe(t *testing.T) {
 // below_floor, the member is flagged in the ledger — the after-path is
 // a flag the assembly can see, not a silent wall. The flag ensures the
 // member on the way (the gate runs ahead of the posting path's
-// EnsureMember), so a first-timer is flagged too. No identity store is
+// EnsureMember), so a first-timer is flagged too. The ensured member
+// shows in `member list` until served or attested — an accepted side
+// effect of flagging at the gate, acknowledged in FlagFloorExhausted.
+// No identity store is
 // configured here, so the self-deal escape never stands aside and the
 // gate keeps its pure form: a balance-0 member cannot pay the estimate.
 func TestFloorGateFlagsExhaustedMember(t *testing.T) {
