@@ -10,7 +10,8 @@ package dial
 // Implementations must be safe for concurrent use: the dialer's
 // session goroutine calls Save and Clear, Run's goroutine calls
 // Current for logs. The state directory supplies the file-backed
-// kind (guild/internal/creds).
+// kind (guild/internal/creds); there is no other credential shape
+// (#250).
 type Credentials interface {
 	// Current returns the stored identity. ok=false means none is
 	// stored — the identity is pending attach; warn, do not hello.

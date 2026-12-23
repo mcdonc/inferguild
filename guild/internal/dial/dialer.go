@@ -388,11 +388,12 @@ func (d *Dialer) ResumeJobs() {
 // and the floor is PROTOCOL.md's chosen minimum, jittered.
 //
 // Run returns ctx.Err() once cancelled, or a configuration error
-// without retrying: an empty URL, a missing capacity source, or (in
-// manual mode — no Credentials) an empty node id or token, can
-// never succeed, so retrying it would only hide the misconfiguration.
-// With Credentials set an absent identity is not an error: the
-// dialer links (§2).
+// without retrying: an empty URL, a missing capacity source, or
+// nil Credentials can never succeed, so retrying it would only
+// hide the misconfiguration. Credentials set but reporting no
+// stored identity (ok=false) is not an error: the identity is
+// pending attach, and the dialer retries with a warning until
+// `guild attach` mints one.
 func (d *Dialer) Run(ctx context.Context) error {
 	if d.cfg.URL == "" {
 		return fmt.Errorf("dial: no guildhall URL configured")

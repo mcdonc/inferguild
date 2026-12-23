@@ -390,11 +390,12 @@ in
     # is that user's own arrangement — attach as them, or chown.
 
     # A missing state dir is created at activation, owned by the
-    # service user, mode 0755 on creation only: the hardened unit
-    # cannot create it itself (the namespace is read-only), and a
-    # crash loop is not a first-run experience. An existing dir is
-    # left exactly as the operator kept it — no mode, no owner is
-    # ever enforced (#248).
+    # service user, mode 0755: the hardened unit cannot create it
+    # itself (the namespace is read-only), and a crash loop is not a
+    # first-run experience. The existence guard is the whole
+    # creation-only contract — install -d alone would re-mode an
+    # existing dir. An existing dir is left exactly as the operator
+    # kept it; no mode, no owner is ever enforced (#248).
     system.activationScripts.guildStateDir =
       lib.optionalString (cfg.identityFile != null)
         (lib.stringAfter [ "users" ] ''

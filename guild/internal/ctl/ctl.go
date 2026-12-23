@@ -64,7 +64,7 @@ type Response struct {
 	Reason string `json:"reason,omitempty"` // why the pause happened
 	// why the command was refused
 	Error string `json:"error,omitempty"`
-	// status: this node's id (empty while linking)
+	// status: this node's id (empty when the daemon is unlinked)
 	NodeID string `json:"node_id,omitempty"`
 	// status: a hello'd session is up
 	Connected  bool     `json:"connected,omitempty"`

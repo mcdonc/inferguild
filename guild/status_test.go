@@ -265,11 +265,26 @@ func statusPoll(
 // runStatusCapture runs the CLI with the report captured; the exit
 // code and the report come back for the assertions.
 func runStatusCapture(args []string) (int, string) {
+	code, report, _ := runStatusCaptureErr(args)
+	return code, report
+}
+
+// runStatusCaptureErr also captures stderr — the ledger half's
+// skip and refusal notes go there, not to the report.
+func runStatusCaptureErr(args []string) (int, string, string) {
 	var buf bytes.Buffer
+	var errBuf bytes.Buffer
 	old := statusOut
+	oldErr := os.Stderr
 	statusOut = &buf
-	defer func() { statusOut = old }()
-	return runStatus(args), buf.String()
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+	code := runStatus(args)
+	_ = w.Close()
+	os.Stderr = oldErr
+	statusOut = old
+	_, _ = errBuf.ReadFrom(r)
+	return code, buf.String(), errBuf.String()
 }
 
 // postChat spends one metered request: the spender's key on the
@@ -511,7 +526,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("serving up, identity pending: ledger skips", func(t *testing.T) {
+	t.Run("pending_no_node_json", func(t *testing.T) {
 		// A live control socket in a dir whose attach never ran (no
 		// node.json): the serving half answers, the ledger half
 		// skips with the errNoIdentity note, and the command still
@@ -528,12 +543,20 @@ func TestRunStatusExitCodes(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = fake.Close() })
-		code, report := runStatusCapture([]string{"--state", dir})
+		code, report, errOut := runStatusCaptureErr([]string{"--state", dir})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
 		}
 		if !strings.Contains(report, "serving:") {
 			t.Errorf("no serving block:\n%s", report)
+		}
+		// The skip is observable: the note names the fix on stderr,
+		// and no ledger block reached the report.
+		if !strings.Contains(errOut, "no node identity") {
+			t.Errorf("stderr lacks the skip note:\n%s", errOut)
+		}
+		if strings.Contains(report, "member:") {
+			t.Errorf("a ledger block rendered with no identity:\n%s", report)
 		}
 	})
 
@@ -565,7 +588,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	t.Run("daemon_without_identity", func(t *testing.T) {
 		// A state dir whose daemon runs but whose §2 flow never
 		// completed (no node.json): the serving half answers, the
-		// ledger half is an error, and the command still reports.
+		// ledger half skips with a note, and the command still reports.
 		// The name stays short on purpose — it becomes the control
 		// socket's path, and Unix socket paths are bounded.
 		dir := t.TempDir()

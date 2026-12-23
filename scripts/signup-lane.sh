@@ -185,11 +185,19 @@ tok_out=$(GUILD_TOKEN="$cy_mtok" $tmp/guild issue --label myapp \
   --hall "http://$addr") || fail "guild issue failed"
 tok=$(grep -o 'sk_[0-9a-f]*' <<<"$tok_out" | head -1) \
   || fail "the API key mint printed no token"
-ans=$(curl -s -o /dev/null -w '%{http_code}' \
-  http://"$addr"/v1/chat/completions \
-  -H "Authorization: Bearer $tok" \
-  -H 'content-type: application/json' \
-  -d '{"model":"mock-8b-q4","messages":[{"role":"user","content":"hello guild"}]}')
+# Connected is not serving: the node advertises after its first
+# probe and benchmark pass, so the first /v1 calls 404 until the
+# routing table carries the model. Wait bounded, then judge.
+ans=""
+for _ in $(seq 1 200); do
+  ans=$(curl -s -o /dev/null -w '%{http_code}' \
+    http://"$addr"/v1/chat/completions \
+    -H "Authorization: Bearer $tok" \
+    -H 'content-type: application/json' \
+    -d '{"model":"mock-8b-q4","messages":[{"role":"user","content":"hello guild"}]}')
+  [ "$ans" = "200" ] && break
+  sleep 0.1
+done
 [ "$ans" = "200" ] || fail "the minted token does not answer /v1: $ans"
 
 echo "signup-lane: PASS — invite → page → token once → account → self-approval → serving, no founder message after the draft" >&2
