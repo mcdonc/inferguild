@@ -273,7 +273,11 @@ func TestIsLoopbackHost(t *testing.T) {
 
 // brokenBodyServer answers 200 with a Content-Length it never
 // fills, then resets the connection mid-body: the failure of the
-// exchange, not of the dial.
+// exchange, not of the dial. It reads the request before answering:
+// the client has connected and written by then, so the reset lands
+// in the read phase. Without that, the reset can race the
+// connection's establishment and surface as a dial failure, which
+// the scan reads as "nothing listening" and fires on.
 func brokenBodyServer(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -286,6 +290,8 @@ func brokenBodyServer(t *testing.T) string {
 		if err != nil {
 			return
 		}
+		buf := make([]byte, 4096)
+		_, _ = conn.Read(buf)
 		_, _ = conn.Write([]byte(
 			"HTTP/1.1 200 OK\r\n" +
 				"Content-Length: 50\r\n\r\n{\"data\":"))
