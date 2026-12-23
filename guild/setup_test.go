@@ -321,6 +321,9 @@ func TestIDMatchesIgnoresPunctuation(t *testing.T) {
 // ---------------------------------------------------------------- probe
 
 func TestSetupProbeReadsModelsAndHint(t *testing.T) {
+	// The hint's engine view reaches translateEnginePath; pinning
+	// PATH keeps the test off the host's container runtime.
+	t.Setenv("PATH", t.TempDir())
 	handler := http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -351,6 +354,7 @@ func TestSetupProbeReadsModelsAndHint(t *testing.T) {
 }
 
 func TestSetupProbePathLikeIDCarriesItsOwnHint(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	handler := http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(
@@ -409,6 +413,12 @@ func TestSetupProbeDownEngineIsExitOne(t *testing.T) {
 		func(w http.ResponseWriter, r *http.Request) {}))
 	url := srv.URL
 	srv.Close() // nothing listens now
+	// The scan list is emptied so the refusal is deterministic on
+	// any machine: a live engine on a common port must not turn
+	// this down-engine test into a discovery (#246).
+	old := commonEnginePorts
+	commonEnginePorts = nil
+	defer func() { commonEnginePorts = old }()
 	out := captureStdout(t, func() {
 		code := runSetupProbe([]string{"--engine-url", url})
 		if code != 1 {
@@ -421,5 +431,220 @@ func TestSetupProbeDownEngineIsExitOne(t *testing.T) {
 	decodeInto(t, out, &res)
 	if res.Error == "" {
 		t.Fatal("the refusal carried no error")
+	}
+}
+
+func TestSetupProbeRefusalNamesTriedPorts(t *testing.T) {
+	// A refused loopback URL that nothing answers: the error
+	// carries the ports tried and the listening-ports hint, not a
+	// bare connection refused (#246). The URL's own port is in the
+	// scan list here and still never retried — it just refused.
+	dead1 := closedLoopbackURL(t)
+	dead2 := closedLoopbackURL(t)
+	old := commonEnginePorts
+	commonEnginePorts = []int{portOf(t, dead1), portOf(t, dead2)}
+	defer func() { commonEnginePorts = old }()
+	out := captureStdout(t, func() {
+		code := runSetupProbe([]string{"--engine-url", dead2})
+		if code != 1 {
+			t.Fatalf("exit %d, want 1", code)
+		}
+	})
+	var res struct {
+		Error string `json:"error"`
+		Tried []int  `json:"ports_tried"`
+		Hint  string `json:"hint"`
+	}
+	decodeInto(t, out, &res)
+	if res.Error == "" || res.Hint == "" {
+		t.Fatalf("refusal: %+v", res)
+	}
+	if len(res.Tried) != 1 || res.Tried[0] != portOf(t, dead1) {
+		t.Errorf("tried: %v", res.Tried)
+	}
+}
+
+func TestSetupProbeDiscoversEnginePort(t *testing.T) {
+	// The engine lives on a common port the URL did not name:
+	// probe scans, reports the one that answers, and names both
+	// URLs in the JSON (#246).
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/models", func(
+		w http.ResponseWriter, _ *http.Request,
+	) {
+		_, _ = w.Write([]byte(`{"data":[{"id":"found-me"}]}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	old := commonEnginePorts
+	commonEnginePorts = []int{portOf(t, srv.URL)}
+	defer func() { commonEnginePorts = old }()
+	dead := closedLoopbackURL(t)
+	out := captureStdout(t, func() {
+		code := runSetupProbe([]string{"--engine-url", dead})
+		if code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+	})
+	var res setupProbeResult
+	decodeInto(t, out, &res)
+	if res.EngineURL != srv.URL {
+		t.Errorf("engine_url = %s, want %s", res.EngineURL, srv.URL)
+	}
+	if res.EngineURLRequested != dead {
+		t.Errorf("engine_url_requested = %s", res.EngineURLRequested)
+	}
+	if len(res.Models) != 1 || res.Models[0].ID != "found-me" {
+		t.Errorf("models: %+v", res.Models)
+	}
+}
+
+func TestSetupProbeCarriesContextHint(t *testing.T) {
+	// The engine's /v1/models answer carries max_model_len; probe
+	// stops dropping it and reports it as the model's context
+	// hint (#246).
+	handler := http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/v1/models":
+				_, _ = w.Write([]byte(
+					`{"data":[{"id":"q4","max_model_len":262144}]}`))
+			case "/props":
+				_, _ = w.Write([]byte(`{"model_path":""}`))
+			}
+		})
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	out := captureStdout(t, func() {
+		code := runSetupProbe([]string{"--engine-url", srv.URL})
+		if code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+	})
+	var res setupProbeResult
+	decodeInto(t, out, &res)
+	if res.Models[0].ContextHint != 262144 {
+		t.Fatalf("context hint: %+v", res.Models[0])
+	}
+}
+
+func TestSetupProbeLabelsPathHintView(t *testing.T) {
+	// A hint the machine holds is local. One it does not hold is
+	// the engine's own view, labeled as such (#246) — and on a
+	// machine with a running container, translated alongside.
+	// PATH is pinned: the engine-view case reaches
+	// translateEnginePath, and the label — not the host's
+	// containers — is what this test pins.
+	t.Setenv("PATH", t.TempDir())
+	probeWithProps := func(props string) setupProbeResult {
+		handler := http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/models":
+					_, _ = w.Write([]byte(`{"data":[{"id":"mock"}]}`))
+				case "/props":
+					_, _ = w.Write([]byte(props))
+				}
+			})
+		srv := httptest.NewServer(handler)
+		defer srv.Close()
+		out := captureStdout(t, func() {
+			code := runSetupProbe([]string{"--engine-url", srv.URL})
+			if code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+		})
+		var res setupProbeResult
+		decodeInto(t, out, &res)
+		return res
+	}
+	dir := t.TempDir()
+	weights := filepath.Join(dir, "mock.gguf")
+	if err := os.WriteFile(weights, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	localProps, err := json.Marshal(map[string]string{
+		"model_path": weights,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := probeWithProps(string(localProps)).Models[0]
+	if m.PathHint != weights || m.PathHintLocal == nil ||
+		!*m.PathHintLocal {
+		t.Fatalf("a hint this machine holds: %+v", m)
+	}
+	m = probeWithProps(
+		`{"model_path":"/nonexistent-view/models/mock.gguf"}`).Models[0]
+	if m.PathHintLocal == nil || *m.PathHintLocal {
+		t.Fatalf("the engine's own view: %+v", m)
+	}
+	if m.PathHint != "/nonexistent-view/models/mock.gguf" {
+		t.Fatalf("the hint changed: %+v", m)
+	}
+}
+
+func TestSetupLocateFindsServiceDirWeights(t *testing.T) {
+	// The per-service glob root finds weights under a service's
+	// state dir — no docker, no /var/lib write needed (#246).
+	root := t.TempDir()
+	svc := filepath.Join(root, "lib", "radiance", "models")
+	if err := os.MkdirAll(svc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(svc, "zzglobtest-9b.gguf"), []byte("x"), 0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+	old := libModelsGlob
+	libModelsGlob = filepath.Join(root, "lib", "*", "models")
+	defer func() { libModelsGlob = old }()
+	out := captureStdout(t, func() {
+		code := runSetupLocate([]string{"--id", "zzglobtest-9b"})
+		if code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+	})
+	var res setupLocateResult
+	decodeInto(t, out, &res)
+	if len(res.Candidates) != 1 {
+		t.Fatalf("candidates: %+v", res.Candidates)
+	}
+	if res.Candidates[0].Path != svc {
+		t.Errorf("path = %s, want %s", res.Candidates[0].Path, svc)
+	}
+}
+
+func TestSetupLocateTranslatesContainerPath(t *testing.T) {
+	// The engine's path this machine does not hold translates
+	// through the running container's mount, and the host
+	// directory's set becomes the candidate (#246).
+	hostRoot := t.TempDir()
+	modelDir := filepath.Join(hostRoot, "models", "qwen4")
+	if err := os.MkdirAll(modelDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(modelDir, "Qwen4-Q4_K_M.gguf"), []byte("x"),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+	writeFakeDocker(t, filepath.Join(hostRoot, "models"), "/models")
+	out := captureStdout(t, func() {
+		code := runSetupLocate([]string{"--path", "/models/qwen4"})
+		if code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+	})
+	var res setupLocateResult
+	decodeInto(t, out, &res)
+	if res.TranslatedFrom != "/models/qwen4" {
+		t.Fatalf("translated_from: %+v", res)
+	}
+	if len(res.Candidates) != 1 ||
+		res.Candidates[0].Path != modelDir {
+		t.Fatalf("candidates: %+v", res.Candidates)
 	}
 }

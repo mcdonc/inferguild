@@ -25,18 +25,10 @@ import (
 
 	"fmt"
 	"github.com/mcdonc/inferguild/internal/usage"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
-
-// setupProbeTimeout bounds one HTTP probe of the engine. A health
-// endpoint that takes longer is a wrong URL or a wedged engine —
-// both are intake failures, not waits.
-const setupProbeTimeout = 5 * time.Second
 
 // setupCommands is the verb table main() dispatches on. Adding a
 // verb is one entry and one run function.
@@ -105,26 +97,38 @@ func setupFlagSet(verb string) *flag.FlagSet {
 
 // ---------------------------------------------------------------- probe
 
-// setupProbeModel is one served id and the best-effort weights
-// location hint found for it. A hint is a candidate, not a fact —
-// `setup check` arbitrates against the bytes on disk.
+// setupProbeModel is one served id, the context the engine states
+// for it, and the best-effort weights location hint found for it.
+// A hint is a candidate, not a fact — `setup check` arbitrates
+// against the bytes on disk. PathHintLocal marks whether the hint
+// names a path on this machine; PathHintHost carries the host's
+// translation when a running container's mounts supply one (#246).
 type setupProbeModel struct {
-	ID       string `json:"id"`
-	PathHint string `json:"path_hint,omitempty"`
+	ID            string `json:"id"`
+	PathHint      string `json:"path_hint,omitempty"`
+	PathHintLocal *bool  `json:"path_hint_local,omitempty"`
+	PathHintHost  string `json:"path_hint_host,omitempty"`
+	ContextHint   int    `json:"context_hint,omitempty"`
 }
 
-// setupProbeResult is probe's JSON answer.
+// setupProbeResult is probe's JSON answer. EngineURLRequested
+// appears when the engine answered at a port other than the one
+// asked for — the refusal scan found it elsewhere (#246).
 type setupProbeResult struct {
-	EngineURL string            `json:"engine_url"`
-	Models    []setupProbeModel `json:"models"`
+	EngineURL          string            `json:"engine_url"`
+	EngineURLRequested string            `json:"engine_url_requested,omitempty"`
+	Models             []setupProbeModel `json:"models"`
 }
 
 // runSetupProbe answers `setup probe --engine-url URL`: the ids the
-// engine's OpenAI surface serves, plus a best-effort weights path
-// per id. The /v1/models list is the contract; the hint comes from
-// llama.cpp's /props (its model_path) when the engine speaks it,
-// and from any id that already looks like a path — engines name
-// aliases freely, so hints stay candidates.
+// engine's OpenAI surface serves, the context it states for each,
+// and a best-effort weights path per id. The /v1/models list is the
+// contract; the hint comes from llama.cpp's /props (its model_path)
+// when the engine speaks it, and from any id that already looks
+// like a path — engines name aliases freely, so hints stay
+// candidates. A hint this machine does not hold is labeled the
+// engine's own view, and translated through a running container's
+// mounts when one covers it (#246).
 func runSetupProbe(args []string) int {
 	fs := setupFlagSet("probe")
 	url := fs.String("engine-url", "", "the engine's base URL")
@@ -136,97 +140,86 @@ func runSetupProbe(args []string) int {
 		return 2
 	}
 	*url = strings.TrimSuffix(*url, "/")
-	ids, err := probeModelIDs(*url)
+	models, discovered, tried, err := probeWithDiscovery(*url)
 	if err != nil {
-		setupPrint(struct {
-			Error string `json:"error"`
-		}{Error: err.Error()})
+		setupPrintRefusal(err, tried)
 		return 1
 	}
 	res := setupProbeResult{EngineURL: *url}
+	if discovered != "" {
+		setupNote("the engine at %s refused the connection — it "+
+			"answers at %s", *url, discovered)
+		res.EngineURL = discovered
+		res.EngineURLRequested = *url
+	}
 	// The /props hint is single-model (the path is the loaded
 	// weights'); a multi-model engine's ids are never stamped with
 	// another model's path.
 	hint := ""
-	if len(ids) == 1 {
-		hint = probeProps(*url)
+	if len(models) == 1 {
+		hint = probeProps(res.EngineURL)
 	}
-	for _, id := range ids {
-		m := setupProbeModel{ID: id}
-		switch {
-		case hint != "":
-			m.PathHint = hint
-		case looksLikePath(id):
-			m.PathHint = id
+	for _, m := range models {
+		pm := setupProbeModel{ID: m.ID, ContextHint: m.Context}
+		pathHint := hint
+		if pathHint == "" && looksLikePath(m.ID) {
+			pathHint = m.ID
 		}
-		res.Models = append(res.Models, m)
+		if pathHint != "" {
+			pm.PathHint = pathHint
+			labelPathHint(&pm, pathHint)
+		}
+		res.Models = append(res.Models, pm)
 	}
 	setupPrint(res)
 	return 0
 }
 
-// probeModelIDs reads the engine's /v1/models and returns the ids
-// in served order.
-func probeModelIDs(base string) ([]string, error) {
-	var doc struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
+// setupPrintRefusal is probe's failure shape: the error, the ports
+// a refused scan tried, and the hint that follows them (#246). A
+// bare connection refused helps nothing; the tried list and the
+// listening-ports line are the member's next move.
+func setupPrintRefusal(err error, tried []int) {
+	res := struct {
+		Error string `json:"error"`
+		Tried []int  `json:"ports_tried,omitempty"`
+		Hint  string `json:"hint,omitempty"`
+	}{Error: err.Error()}
+	if len(tried) > 0 {
+		res.Tried = tried
+		res.Hint = enginePortHint()
+		setupNote("%s", res.Hint)
 	}
-	if err := setupGetJSON(base+"/v1/models", &doc); err != nil {
-		return nil, fmt.Errorf("probe %s: %w", base+"/v1/models", err)
-	}
-	ids := make([]string, 0, len(doc.Data))
-	for _, m := range doc.Data {
-		if m.ID != "" {
-			ids = append(ids, m.ID)
-		}
-	}
-	if len(ids) == 0 {
-		return nil, fmt.Errorf(
-			"probe %s: the engine serves no models — is it fully started?",
-			base+"/v1/models",
-		)
-	}
-	return ids, nil
+	setupPrint(res)
 }
 
-// probeProps fetches llama.cpp's /props once and returns its
-// model_path hint — the loaded weights' location. The endpoint is
-// best effort in every direction: an engine that refuses it, names
-// no path, or answers non-JSON yields an empty string, and the
-// verb carries on with the ids alone. Hints are candidates, not
-// facts — `setup check` arbitrates against the bytes on disk.
-func probeProps(base string) string {
-	var doc struct {
-		ModelPath string `json:"model_path"`
+// labelPathHint marks a path hint's point of view. A hint this
+// machine holds is the member's path. One it does not hold is the
+// engine's own view — a containerized engine's /models is a volume
+// mount, and the host path may differ — and the label says so, in
+// the JSON and in a note. A running container's mounts translate
+// the view into the host's when one covers it (#246).
+func labelPathHint(m *setupProbeModel, pathHint string) {
+	local := true
+	if _, err := os.Stat(pathHint); err != nil {
+		local = false
 	}
-	if err := setupGetJSON(base+"/props", &doc); err != nil {
-		return ""
+	m.PathHintLocal = &local
+	if local {
+		return
 	}
-	return doc.ModelPath
-}
-
-// setupGetJSON GETs url and decodes the body as JSON, with the
-// probe timeout.
-func setupGetJSON(url string, v any) error {
-	client := &http.Client{Timeout: setupProbeTimeout}
-	resp, err := client.Get(url)
-	if err != nil {
-		return err
+	setupNote("path_hint %s is the engine's own path — it does not "+
+		"exist on this machine; a containerized engine's /models is "+
+		"a volume mount, and the host path may differ", pathHint)
+	if host, name, ok := translateEnginePath(pathHint); ok {
+		m.PathHintHost = host
+		setupNote("the host path is %s — container %s mounts it here",
+			host, name)
+		return
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(body, v); err != nil {
-		return fmt.Errorf("the answer is not JSON: %w", err)
-	}
-	return nil
+	setupNote("no running container's mounts translate it — rescan " +
+		"with setup locate --id, or ask the engine's launcher where " +
+		"it loaded from")
 }
 
 // looksLikePath reports whether an id is already a filesystem path —
