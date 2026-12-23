@@ -4,15 +4,17 @@
 # the options produce, the engine config's exact JSON bytes, the
 # unit's hardening, the user it runs as (#248: the module creates
 # no account). One credential shape (#250): the identity is always
-# the state dir's node.json, so the flag line is --state only. A
-# broken module fails the evaluation itself
+# the state dir's node.json. The state dir is the daemon's whole
+# configuration (#252): the flag line is --guildhall and --state
+# only, and the activation script seeds the dir's engine.json and
+# catalog.pub. A broken module fails the evaluation itself
 # (`nix flake check` never gets past eval); the runCommand is the
 # green stamp.
 #
 # The engine-config assertion is identity-by-hash: the check renders
 # the expected JSON with the same pkgs instance the module evaluated
-# under, and the ExecStart must carry THAT derivation's store path.
-# Different bytes would hash to a different path and fail the
+# under, and the activation script must seed THAT derivation's store
+# path. Different bytes would hash to a different path and fail the
 # assertion — content and wiring are pinned together, with no
 # import-from-derivation. Attach-only (#110): the rendered config is
 # the URL map, never a command.
@@ -187,20 +189,8 @@ let
       (identityFileEval f).config.assertions;
 
   # The rendered unit file — the text systemd actually reads, not
-  # just the serviceConfig attrs (the preStart prefix and the
-  # ExecStart line continuation render here, and only here).
-  # argAfter pulls one flag's value out of the ExecStart line: the
-  # first space-delimited token after the flag — a string compare
-  # against a store path, since builtins.match refuses patterns that
-  # mention one, and the ExecStart line carries backslash-newline
-  # continuations a regex cannot span.
-  argAfter =
-    needle: line:
-    let
-      parts = lib.splitString needle line;
-    in
-    if lib.length parts < 2 then null
-    else builtins.head (lib.splitString " " (builtins.elemAt parts 1));
+  # just the serviceConfig attrs (the ExecStart line continuation
+  # renders here, and only here).
   unitText = cfg.systemd.units."guild.service".text;
   unitLines = lib.filter (l: l != "") (lib.splitString "\n" unitText);
   execLines = lib.filter (lib.hasPrefix "ExecStart=") unitLines;
@@ -217,8 +207,11 @@ assert lib.hasInfix " --state /home/alice/.local/state/inferguild" exec;
 assert !lib.hasInfix " --node " exec;
 assert !lib.hasInfix " --tokens " exec;
 assert !lib.hasInfix " --control " exec;
-assert argAfter " --engine " exec == toString expectedEngine;
-assert lib.hasInfix " --catalog-key /etc/inferguild/guild.pub" exec;
+# The state dir is the whole configuration (#252): the unit passes
+# no --engine and no --catalog-key — both resolve to the state dir's
+# own files, seeded at activation below.
+assert !lib.hasInfix " --engine " exec;
+assert !lib.hasInfix " --catalog-key " exec;
 
 # The unit boots with the system, as an existing user of the
 # operator's choosing (#248): no privilege escalation, strict
@@ -263,7 +256,8 @@ assert !lib.hasInfix " --node " execMin;
 assert !lib.hasInfix " --tokens " execMin;
 assert !lib.hasInfix " --control " execMin;
 assert lib.hasInfix " --state /srv/inferguild" execMin;
-assert argAfter " --engine " execMin == toString expectedEngineMin;
+assert !lib.hasInfix " --engine " execMin;
+assert !lib.hasInfix " --catalog-key " execMin;
 assert lib.hasInfix "\"models\":[]" (expectedEngineMin.text);
 assert svcMin.ProtectHome or false == true;
 assert svcMin.ReadWritePaths == [ "-/srv/inferguild" ];
@@ -304,14 +298,37 @@ assert lib.length
 
 # The rendered unit file: systemd owns nothing in the state dir (no
 # StateDirectory lines; no ExecStartPre — activation creates a
-# missing dir, outside the hardened namespace), the writable hole
-# renders with its '-' prefix, and the ExecStart's backslash-newline
-# continuation survived rendering as one command: the binary alone
-# on the ExecStart line, its first argument on the next line.
+# missing dir and seeds the config, outside the hardened namespace),
+# the writable hole renders with its '-' prefix, and the ExecStart's
+# backslash-newline continuation survived rendering as one command:
+# the binary alone on the ExecStart line, its first argument on the
+# next line.
 assert !lib.hasInfix "ExecStartPre" unitText;
 # Activation creates a missing state dir, owned by the service
-# user, creation-only (#250): the hardened namespace cannot.
+# user, creation-only (#250): the hardened namespace cannot. It
+# also seeds the state dir as the daemon's whole configuration
+# (#252): the rendered engine config refreshed on every activation,
+# and the trust root seeded once — pin-once, the [ ! -e ] guard —
+# both 0644 (public data) owned by the service user.
 assert lib.hasInfix "install -d -o alice -g users -m 0755"
+  cfg.system.activationScripts.guildStateDir.text;
+# The needle carries a derivation's output path; lib.hasInfix builds
+# a regex from it, and Nix refuses regexes that mention a store path
+# — discard the context, keep the bytes.
+assert lib.hasInfix
+  (builtins.unsafeDiscardStringContext (toString expectedEngine))
+  cfg.system.activationScripts.guildStateDir.text;
+assert lib.hasInfix
+  "/home/alice/.local/state/inferguild/engine.json"
+  cfg.system.activationScripts.guildStateDir.text;
+assert lib.hasInfix "install -m 0644 -o alice -g users"
+  cfg.system.activationScripts.guildStateDir.text;
+assert lib.hasInfix "/etc/inferguild/guild.pub"
+  cfg.system.activationScripts.guildStateDir.text;
+# The guard is a real condition — the "]; then" pins it to the
+# seed it wraps, not a stray string elsewhere in the script.
+assert lib.hasInfix
+  "[ ! -e \"/home/alice/.local/state/inferguild/catalog.pub\" ]; then"
   cfg.system.activationScripts.guildStateDir.text;
 assert !lib.hasInfix "StateDirectory" unitText;
 assert lib.hasInfix "ReadWritePaths=-/home/alice/.local/state/inferguild" unitText;
@@ -325,7 +342,7 @@ runCommand "guild-module-eval"
 {
   # The rendered engine config, exposed for debugging: `nix eval
   # .#checks.<system>.guild-module.passthru.engineJson` shows the
-  # exact file the unit hands the daemon.
+  # exact file activation seeds into the state dir as engine.json.
   passthru.engineJson = expectedEngine.text;
   passthru.unitText = unitText;
   meta.description = "eval-level assertions for the daemon NixOS module";

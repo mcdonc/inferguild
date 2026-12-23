@@ -60,12 +60,15 @@ for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; 
 grep -q "catalog open" "$tmp/guildhall.log" || fail "guildhall never opened its catalog"
 
 # 2. the dial: the daemon connects, verifies, hashes, advertises.
+# The state dir is the daemon's whole configuration (#252): the
+# lane seeds all three fixtures and serve runs bare.
 mkdir -p "$tmp/state1"
 jq -n --arg id n_dev_1 --arg tok "$(jq -r '.n_dev_1.token' "$tokens")" \
   '{node_id: $id, token: $tok}' > "$tmp/state1/node.json"
 chmod 600 "$tmp/state1/node.json"
-"$tmp/daemon" serve --guildhall "ws://$gh_addr/node" --state "$tmp/state1" \
-  --engine "$tmp/engine.json" --catalog-key "$tmp/pub.pem" &>"$tmp/guild.log" &
+cp "$tmp/engine.json" "$tmp/state1/engine.json"
+cp "$tmp/pub.pem" "$tmp/state1/catalog.pub"
+"$tmp/daemon" serve --guildhall "ws://$gh_addr/node" --state "$tmp/state1" &>"$tmp/guild.log" &
 bd=$!
 for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/guild.log" && break; sleep 0.1; done
 grep -q "guildhall connected" "$tmp/guild.log" || fail "daemon never connected"

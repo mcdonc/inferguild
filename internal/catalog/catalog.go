@@ -34,6 +34,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -614,25 +615,32 @@ func LoadPublicKey(path string) (ed25519.PublicKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
 	}
+	ed, err := ParsePublicKey(b)
+	if err != nil {
+		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+	}
+	return ed, nil
+}
+
+// ParsePublicKey checks a key body in memory: PEM, PKIX, ed25519.
+// It is LoadPublicKey's parse without the file — `guild attach`
+// checks the hall's release-route reply before it pins, and the
+// daemon checks the pinned file with the same code, so a body
+// passes one exactly when it passes the other.
+func ParsePublicKey(b []byte) (ed25519.PublicKey, error) {
 	blk, _ := pem.Decode(b)
 	if blk == nil || blk.Type != "PUBLIC KEY" {
-		return nil, fmt.Errorf(
-			"catalog: key %s is not a PEM PUBLIC KEY (the half 'guildhall catalog "+
-				"keygen' prints)",
-			path,
+		return nil, errors.New(
+			"not a PEM PUBLIC KEY (the half 'guildhall catalog keygen' prints)",
 		)
 	}
 	k, err := x509.ParsePKIXPublicKey(blk.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("catalog: key %s: %w", path, err)
+		return nil, err
 	}
 	ed, ok := k.(ed25519.PublicKey)
 	if !ok {
-		return nil, fmt.Errorf(
-			"catalog: key %s holds a %T key, want ed25519",
-			path,
-			k,
-		)
+		return nil, fmt.Errorf("holds a %T key, want ed25519", k)
 	}
 	return ed, nil
 }

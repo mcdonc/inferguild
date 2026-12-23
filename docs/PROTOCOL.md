@@ -97,7 +97,8 @@ The replacement is one member-API call:
 - The member runs `guild attach` on the machine being attached.
   The member token authenticates it (the invitation already
   answered the trust question), the command writes the engine
-  config through the setup verbs' validators, and calls
+  config through the setup verbs' validators, pins the trust root
+  from the hall's public release route (below), and calls
   `POST /nodes` (§12) — the guildhall mints `node_id` + `ntok_...`
   and binds them to the caller in one ledger transaction.
 - The command writes the identity to the state dir's `node.json`
@@ -109,6 +110,28 @@ anywhere on the node: the daemon's runtime credential is the
 scoped node identity alone. A node whose token is rejected
 (a revoked or replaced row) discards it and refuses — the fix is
 a fresh `guild attach`, not anything the daemon does on its own.
+
+The state dir is the daemon's whole configuration (#252). After a
+successful attach it holds three files: `node.json` (0600, the
+identity), `engine.json` (the engine config), and `catalog.pub`
+(the trust root, 0644). Attach pins the trust root from the
+hall's public release route: `GET /release/guild-engine-signing.pub`,
+no member token involved. The body must parse as a PKIX PEM
+public key, or attach refuses. The pin is pin-once: an existing
+`catalog.pub` is never overwritten.
+
+The pin is trust-on-first-fetch. An attacker present during
+attach could plant their key. That is the same trust level as
+the documented member flow of downloading the key from the hall
+over TLS, and once pinned, the key survives every later MITM
+attempt on the websocket.
+
+`guild serve` resolves its `--engine` and `--catalog-key`
+defaults to the state dir's own files. The bare serve line
+`guild serve --guildhall <url> --state <dir>` is a working
+daemon. The NixOS module keeps the strict pin: it seeds its
+`catalogKeyFile` into the state dir at activation, seed-once.
+The unit passes no `--engine` and no `--catalog-key`.
 
 The paste path this section once carried (the guildhall operator
 mints a token by hand and hands the daemon a `--node`/`--tokens`

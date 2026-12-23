@@ -177,8 +177,9 @@ type fileStamp struct {
 func New(cfg Config) (*Store, error) {
 	if cfg.KeyPath == "" {
 		return nil, fmt.Errorf(
-			"verify: no guild key pinned — --catalog-key is required (a node that " +
-				"cannot verify serves nothing)",
+			"verify: no guild key pinned — name one with --catalog-key " +
+				"(default <state>/catalog.pub, the half guild attach pins); " +
+				"a node that cannot verify serves nothing",
 		)
 	}
 	pub, err := catalog.LoadPublicKey(cfg.KeyPath)
