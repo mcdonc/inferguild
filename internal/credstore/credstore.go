@@ -9,9 +9,12 @@
 //
 // The member token and the API key ride their files' own storage
 // form — SHA-256 hex, hashes only, never the secret. The node
-// token rides the tokens file's own form — the hub compares the
-// presented token against what a node minted — so the table holds
-// what the file held.
+// token joins them (#244): the table holds the token's SHA-256
+// fingerprint, and the hub's compare hashes the presented token
+// against it. A read of the ledger yields no usable node
+// credential; the phase-0 tokens file's plaintext is fingerprinted
+// at import time, and boot migrates any row an older binary left
+// plaintext.
 package credstore
 
 import (
@@ -213,8 +216,10 @@ func NewNodeTokens(led *ledger.Store) *NodeTokens {
 	return &NodeTokens{led: led}
 }
 
-// Lookup returns a node's token and member; an unknown or empty
-// token authenticates nobody.
+// Lookup returns a node's stored value and member; an unknown or
+// empty token authenticates nobody. The stored value is the
+// token's fingerprint (#244) — callers compare it with
+// identity.Matches, never read it back as a secret.
 func (s *NodeTokens) Lookup(nodeID string) (token, member string, ok bool) {
 	if nodeID == "" {
 		return "", "", false
@@ -230,8 +235,9 @@ func (s *NodeTokens) Lookup(nodeID string) (token, member string, ok bool) {
 	return row.Token, row.Member, true
 }
 
-// Mint records a node's credential; a re-mint replaces the token
-// and keeps the member binding.
+// Mint records a node's credential as its fingerprint (#244): the
+// plaintext is never stored. A re-mint replaces the token and keeps
+// the member binding.
 func (s *NodeTokens) Mint(nodeID, token string) error {
 	if nodeID == "" || token == "" {
 		return fmt.Errorf(
@@ -240,7 +246,8 @@ func (s *NodeTokens) Mint(nodeID, token string) error {
 	return s.led.WithTx(func(q *queries.Queries) error {
 		return q.UpsertNodeToken(context.Background(),
 			queries.UpsertNodeTokenParams{
-				NodeID: nodeID, Token: token, Issued: now(),
+				NodeID: nodeID, Token: identity.Fingerprint(token),
+				Issued: now(),
 			})
 	})
 }
@@ -281,7 +288,8 @@ var ErrNodeQuota = fmt.Errorf(
 // one transaction (#242): the member API's POST /nodes. The caller
 // mints (hub.NewNodeCredentials); this method makes the count
 // check, the insert, and the binding one write, so a mint can
-// never land unbound or over quota.
+// never land unbound or over quota. The row holds the token's
+// fingerprint, never its plaintext (#244).
 func (s *NodeTokens) MintBound(nodeID, token, member string) error {
 	if nodeID == "" || token == "" || member == "" {
 		return fmt.Errorf(
@@ -298,7 +306,8 @@ func (s *NodeTokens) MintBound(nodeID, token, member string) error {
 		}
 		if err := q.UpsertNodeToken(context.Background(),
 			queries.UpsertNodeTokenParams{
-				NodeID: nodeID, Token: token, Issued: now(),
+				NodeID: nodeID, Token: identity.Fingerprint(token),
+				Issued: now(),
 			}); err != nil {
 			return err
 		}
@@ -499,7 +508,9 @@ func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
 // the seed-once rule of the other importers. The file's two
 // shapes both ride: node_id → token, and the rich {token, member}
 // entry — the flat shape carries no member on purpose (the
-// phase-0 record a sweep cannot name).
+// phase-0 record a sweep cannot name). The file holds plaintext;
+// the import fingerprints each token on the way in (#244), so the
+// table never learns the plaintext it read.
 func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 	return importOnce(led, "node_tokens", path,
 		func(q *queries.Queries) (int, error) {
@@ -523,7 +534,7 @@ func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 			for id, row := range rows {
 				if err := q.InsertNodeTokenIfAbsent(context.Background(),
 					queries.InsertNodeTokenIfAbsentParams{
-						NodeID: id, Token: row.Token,
+						NodeID: id, Token: identity.Fingerprint(row.Token),
 						Member: row.Member, Issued: now(),
 					}); err != nil {
 					return 0, err
@@ -532,6 +543,51 @@ func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 			}
 			return n, nil
 		})
+}
+
+// MigrateNodeTokenFingerprints hashes every node_tokens row that
+// still holds its plaintext (#244): rows an older binary wrote,
+// before the table took fingerprints. A row whose value already is
+// a fingerprint (identity.IsFingerprint — a plaintext node token
+// carries the ntok_ prefix and cannot take the digest's shape) is
+// left alone, so the migration is idempotent and a row a hand edit
+// seeded as a fingerprint survives it. It returns the node ids it
+// migrated, for the boot log to name. The rows, the hashes, and
+// nothing else ride one transaction: a failed migration leaves the
+// table as it was, and the next boot retries.
+//
+// One-way by design: rolling back to a pre-#244 binary after the
+// migration leaves the plaintext gone, so the old binary's
+// plaintext compare fails every migrated node until it re-attaches
+// and mints again. The forward path is the safe one — the plaintext
+// never survives a boot on the new binary.
+func MigrateNodeTokenFingerprints(led *ledger.Store) ([]string, error) {
+	ids := []string{}
+	err := led.WithTx(func(q *queries.Queries) error {
+		rows, err := q.AllNodeTokens(context.Background())
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if identity.IsFingerprint(r.Token) {
+				continue
+			}
+			if err := q.UpdateNodeToken(context.Background(),
+				queries.UpdateNodeTokenParams{
+					NodeID: r.NodeID,
+					Token:  identity.Fingerprint(r.Token),
+				}); err != nil {
+				return err
+			}
+			ids = append(ids, r.NodeID)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf(
+			"credstore: migrate node token fingerprints: %w", err)
+	}
+	return ids, nil
 }
 
 // Compile-time conformance: the hall wires these against the

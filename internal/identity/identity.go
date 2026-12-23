@@ -8,6 +8,9 @@
 package identity
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -23,9 +26,13 @@ import (
 // absent: an empty secret would authenticate nothing (the
 // tokens-file loader's rule, kept here for every store).
 type Store interface {
-	// Lookup returns the node's token and its member ("" when the
-	// node is not bound). ok is false when the node is unknown or
-	// its token is empty.
+	// Lookup returns the node's stored credential value and its
+	// member ("" when the node is not bound). The value is the
+	// token's fingerprint in the ledger store (#244) and the
+	// plaintext in the phase-0 compat view; callers authenticate a
+	// presented token with Matches, never by reading this back as a
+	// secret. ok is false when the node is unknown or its stored
+	// value is empty.
 	Lookup(nodeID string) (token, member string, ok bool)
 	// Mint records a node's credential — link.granted's persistent
 	// half. Re-minting an existing node replaces its token (a
@@ -55,6 +62,71 @@ type Store interface {
 type Binding struct {
 	NodeID string
 	Member string
+}
+
+// Fingerprint is a node token's storage form: SHA-256, hex. The
+// ledger's node_tokens table holds the digest, not the plaintext
+// (#244), so a read of the database yields no usable credential.
+// No salt — the tokens are 160 bits of CSPRNG output, and a salt
+// would buy nothing against a leak that cannot guess them anyway.
+func Fingerprint(presented string) string {
+	sum := sha256.Sum256([]byte(presented))
+	return hex.EncodeToString(sum[:])
+}
+
+// IsFingerprint reports whether s is a Fingerprint's storage form:
+// 64 lowercase hex characters. A node token is `ntok_` plus 40 hex
+// characters, so it can never take this shape — the predicate tells
+// a stored digest from a stored plaintext. Uppercase hex is not the
+// form Fingerprint emits, so it does not count.
+func IsFingerprint(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// Matches reports whether a presented node token matches the
+// store's value for it. The shape of the stored value decides the
+// compare, so a leaked digest is not a credential:
+//
+//   - A stored fingerprint (the ledger store, #244) is beaten only
+//     by the token it pins — Fingerprint(presented) == stored. The
+//     stored value itself does not authenticate: the fingerprint of
+//     a fingerprint is not it, so an attacker who reads the database
+//     gains nothing to present.
+//   - A stored plaintext — the phase-0 compat view (Map) and the
+//     legacy File store — is compared directly: presented == stored.
+//     The compat view is never persisted; File holds its plaintext
+//     on disk the way the phase-0 tokens file did. Neither is the
+//     ledger, so neither carries the leak the fingerprint form
+//     exists to close.
+//
+// The branch keys on the stored value, which a caller never
+// controls, and each compare is constant-time. An empty presented
+// token or an empty stored value authenticates nobody (the stores'
+// rule).
+//
+// A stored 64-hex value is treated as a fingerprint even if a hand
+// edit placed it there as plaintext. Minted tokens (`ntok_` plus 40
+// hex) can never take that shape, and the boot migration uses the
+// same gate, so the compare and the migration cannot disagree.
+func Matches(presented, stored string) bool {
+	if presented == "" || stored == "" {
+		return false
+	}
+	if IsFingerprint(stored) {
+		return subtle.ConstantTimeCompare(
+			[]byte(Fingerprint(presented)), []byte(stored)) == 1
+	}
+	return subtle.ConstantTimeCompare(
+		[]byte(presented), []byte(stored)) == 1
 }
 
 // entry is one node's stored credential.

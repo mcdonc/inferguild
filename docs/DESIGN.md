@@ -338,10 +338,9 @@ replaced served the same binary again. It:
   member claims. A model with no container is refused at attach,
   because the daemon refuses it at boot.
 - **Mints the identity, not a ceremony.** The member token
-  authenticates one POST /nodes; the reply's node identity lands
-  in the state dir (0600) and the ledger's row holds the same
-  plaintext secret (the hello compare's pre-#232 shape, kept —
-  the fingerprint migration is its own issue). No code, no poll,
+  authenticates one POST /nodes. The reply's node identity lands
+  in the state dir (0600). The ledger's row holds the token's
+  SHA-256 fingerprint, not the plaintext (#244). No code, no poll,
   no approval step — the device flow's waiting phase existed to
   ask a human who was already at the keyboard.
 - **Gates on a self-benchmark, not the nameplate**: a 50-token

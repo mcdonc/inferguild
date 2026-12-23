@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"strconv"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -592,13 +592,16 @@ func (s *session) cleanup() {
 
 // authOK checks hello's token against the credential store (the
 // compat view of the phase-0 tokens map when Config.Store is nil).
-// The comparison is constant-time — a bearer secret's match must not
-// leak through timing. Callers never include the token in replies or
-// logs.
+// The ledger store holds a fingerprint of the token (#244); the
+// compat view holds the plaintext. identity.Matches compares the
+// presented token against the store's value, constant-time and
+// keyed on the stored value's shape — a stored fingerprint is beaten
+// only by the token it pins, so a leaked digest is not a credential.
+// Callers never include the token in replies or logs.
 func (s *session) authOK(hello *protocol.Hello) bool {
 	want, _, ok := s.hub.cfg.Store.Lookup(hello.NodeID)
 	if !ok {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(hello.Token), []byte(want)) == 1
+	return identity.Matches(hello.Token, want)
 }
