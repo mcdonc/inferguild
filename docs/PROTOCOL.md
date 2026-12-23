@@ -456,6 +456,13 @@ contract):
 gateway counts tokens itself and is the metering authority — node
 reports are kept for audit, never used for credit.
 
+`usage_report` may also carry `cached_prompt_tokens`: the number of
+prompt tokens the engine served from its prefix cache. The gateway
+bills these tokens at zero. The node's report still never sets the
+total. The gateway counts the prompt itself. The report provides the
+cached share, and the gateway applies it to that count. A report
+without the field, or one carrying zero, discounts nothing.
+
 ### job.cancel — guildhall → daemon
 
 ```json

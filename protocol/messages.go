@@ -832,6 +832,15 @@ type StreamDone struct {
 type UsageReport struct {
 	PromptTokens int `json:"prompt_tokens"`
 	OutputTokens int `json:"output_tokens"`
+	// CachedPromptTokens is the engine's measured count of prompt
+	// tokens it served from its prefix cache (#257), repacked from
+	// the engine's usage.prompt_tokens_details.cached_tokens. The
+	// gateway discounts these from the billed prompt. Like the rest
+	// of the report it is audit data from the node — it narrows the
+	// billed prompt, but never moves a balance on its own. omitempty:
+	// zero cached tokens are the wire's absent — a report without the
+	// field and a report carrying zero read the same.
+	CachedPromptTokens int `json:"cached_prompt_tokens,omitempty"`
 }
 
 // StreamError fails one job (§5) — a job-level error; the session

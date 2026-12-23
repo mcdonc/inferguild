@@ -81,7 +81,8 @@ CREATE TABLE IF NOT EXISTS metered_jobs (
     node_output INTEGER,
     created     TEXT NOT NULL,
     sharpened   INTEGER NOT NULL DEFAULT 0,
-    token       TEXT NOT NULL DEFAULT ''
+    token       TEXT NOT NULL DEFAULT '',
+    node_cached INTEGER
 );
 
 -- Metering rows are written once, on the terminal path (#33's

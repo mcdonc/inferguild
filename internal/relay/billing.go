@@ -235,6 +235,36 @@ func costP(p protocol.Price, prompt, output int64) int64 {
 	return (g + 999) / 1000
 }
 
+// discountedPrompt splits the gateway's prompt count into the part
+// the engine reprocessed and the part it answered from its prefix
+// cache, and returns the part that bills (#257). Cached tokens were
+// a KV reuse, not work, so they bill at zero — the cache's rate is
+// zero by decision, so no catalog field carries it. The gateway keeps
+// authority over the total (#33: it prices its own count, never the
+// node's) and borrows only the split: the share of the engine's prompt
+// it served from cache, applied to the gateway's prompt. A nil report,
+// a node that reported no prompt, or zero cached tokens leave the
+// prompt whole — no split, no discount. The arithmetic is integer and
+// clamped on both sides: the cached part never exceeds the gateway's
+// prompt, and a report claiming a larger cache than its own prompt is
+// read as "all of it". Truncation errs toward billing a token or two
+// more, never fewer.
+func discountedPrompt(prompt int64, rep *protocol.UsageReport) int64 {
+	if rep == nil || prompt <= 0 || rep.PromptTokens <= 0 ||
+		rep.CachedPromptTokens <= 0 {
+		return prompt
+	}
+	cached := int64(rep.CachedPromptTokens)
+	if cached > int64(rep.PromptTokens) {
+		cached = int64(rep.PromptTokens)
+	}
+	cachedPart := mulClamp(prompt, cached) / int64(rep.PromptTokens)
+	if cachedPart > prompt {
+		cachedPart = prompt
+	}
+	return prompt - cachedPart
+}
+
 // estimate is the pre-flight worst case: the request's max_tokens,
 // or the config budget when the request omits it (or names a
 // non-positive one — the same dodge, the same answer), priced at

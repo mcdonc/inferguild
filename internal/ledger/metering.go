@@ -33,6 +33,13 @@ type Metered struct {
 	// the report that did arrive.
 	NodePrompt *int64
 	NodeOutput *int64
+	// NodeCached is the engine's measured prefix-cache hit count
+	// (#257), which the node repacks from the engine's
+	// usage.prompt_tokens_details.cached_tokens. Audit data like the
+	// two above: the gateway narrows the billed prompt by the cached
+	// share this implies, but the number never moves a balance on its
+	// own. nil when no report arrived.
+	NodeCached *int64
 	// Sharpened is #36's verdict on this row: the measured delivery
 	// rate exceeded the model's band, so the job's credit leg was
 	// voided. Recorded per node — the sharpened vocabulary exists
@@ -66,11 +73,13 @@ func (s *Store) InsertMetered(m Metered) error {
 		)
 	}
 	if (m.NodePrompt != nil && *m.NodePrompt < 0) ||
-		(m.NodeOutput != nil && *m.NodeOutput < 0) {
+		(m.NodeOutput != nil && *m.NodeOutput < 0) ||
+		(m.NodeCached != nil && *m.NodeCached < 0) {
 		return fmt.Errorf(
-			"ledger: the node's reported counts are non-negative, not %d/%d",
+			"ledger: the node's reported counts are non-negative, not %d/%d/%d",
 			deref(m.NodePrompt),
 			deref(m.NodeOutput),
+			deref(m.NodeCached),
 		)
 	}
 	var sharpened int64
@@ -83,7 +92,8 @@ func (s *Store) InsertMetered(m Metered) error {
 		Job: m.Job, Member: m.Member, Node: m.Node, Model: m.Model,
 		Prompt: m.Prompt, Output: m.Output,
 		NodePrompt: nullInt64(m.NodePrompt), NodeOutput: nullInt64(m.NodeOutput),
-		Created: formatTS(time.Now()), Sharpened: sharpened, Token: m.Token,
+		NodeCached: nullInt64(m.NodeCached),
+		Created:    formatTS(time.Now()), Sharpened: sharpened, Token: m.Token,
 	}); err != nil {
 		return fmt.Errorf("ledger: metered %s: %w", m.Job, err)
 	}
@@ -112,8 +122,9 @@ func (s *Store) Metered(job string) (*Metered, error) {
 		NodePrompt: ptrInt64(
 			row.NodePrompt,
 		), NodeOutput: ptrInt64(row.NodeOutput),
-		Sharpened: row.Sharpened != 0,
-		Token:     row.Token,
+		NodeCached: ptrInt64(row.NodeCached),
+		Sharpened:  row.Sharpened != 0,
+		Token:      row.Token,
 	}, nil
 }
 

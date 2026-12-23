@@ -250,6 +250,15 @@ var schemaV10SQL string
 //go:embed schema_v11.sql
 var schemaV11SQL string
 
+// schemaV12SQL is migration v12 (#257): the metered row's
+// cached-token count — the engine's measured prefix-cache hits
+// beside the node's prompt and output, the audit half of the
+// cache discount. Frozen at release like every migration text;
+// schema.sql is the current shape this composes into.
+//
+//go:embed schema_v12.sql
+var schemaV12SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -291,7 +300,7 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
-	schemaV10SQL, schemaV11SQL,
+	schemaV10SQL, schemaV11SQL, schemaV12SQL,
 }
 
 func migrate(db *sql.DB) error {

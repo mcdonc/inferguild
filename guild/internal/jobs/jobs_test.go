@@ -117,7 +117,7 @@ func TestRunNormalizesSSE(t *testing.T) {
 				`{"choices":[{"index":0,"delta":{"content":"guild"}}]}`,
 				`{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
 				`{"choices":[],"usage":{"prompt_tokens":2,` +
-					`"completion_tokens":2}}`,
+					`"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":1}}}`,
 			} {
 				fmt.Fprintf(w, "data: %s\n\n", piece)
 			}
@@ -154,7 +154,8 @@ func TestRunNormalizesSSE(t *testing.T) {
 		t.Fatalf("finish %q", done.FinishReason)
 	}
 	if done.UsageReport.PromptTokens != 2 ||
-		done.UsageReport.OutputTokens != 2 {
+		done.UsageReport.OutputTokens != 2 ||
+		done.UsageReport.CachedPromptTokens != 1 {
 		t.Fatalf("usage %+v", done.UsageReport)
 	}
 	if done.Job != "j_1" {
@@ -283,7 +284,8 @@ func TestRunJSONEngine(t *testing.T) {
 				[]byte(
 					`{"choices":[{"index":0,"message":{"role":"assistant",` +
 						`"content":"whole reply"},"finish_reason":"stop"}],` +
-						`"usage":{"prompt_tokens":1,"completion_tokens":2}}`,
+						`"usage":{"prompt_tokens":1,"completion_tokens":2,` +
+						`"prompt_tokens_details":{"cached_tokens":1}}}`,
 				),
 			)
 		},
@@ -297,7 +299,8 @@ func TestRunJSONEngine(t *testing.T) {
 		t.Fatalf("delta %+v", events[0])
 	}
 	done, ok := events[1].(*protocol.StreamDone)
-	if !ok || done.UsageReport.OutputTokens != 2 {
+	if !ok || done.UsageReport.OutputTokens != 2 ||
+		done.UsageReport.CachedPromptTokens != 1 {
 		t.Fatalf("done %+v", events[1])
 	}
 }
