@@ -310,6 +310,39 @@ func TestAttachContextRefusesWhenEngineSaysNothing(t *testing.T) {
 		t.Errorf("the note does not name the engine's silence: %s",
 			out)
 	}
+	// The refusal names only what is missing: --container, --path,
+	// and --quant were given, so the diagnosis line must not ask
+	// for them. (The usage line below does name every flag — that
+	// is the flag set's text, not the diagnosis.)
+	line, _, _ := strings.Cut(out, "\n")
+	for _, flag := range []string{"--container", "--path", "--quant"} {
+		if strings.Contains(line, flag) {
+			t.Errorf("the refusal asks for %s though it was given: %q",
+				flag, line)
+		}
+	}
+}
+
+// TestAttachNotesNoServedModel pins the absent-model note (#246):
+// the engine answers with a list that carries none of the model
+// attach named, so the note says the list carries no such model
+// and the refusal names the context the engine never offered.
+func TestAttachNotesNoServedModel(t *testing.T) {
+	e := newAttachEnv(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(
+			`{"data":[{"id":"other-model","max_model_len":4096}]}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	code, out := e.runNoContext(t, srv.URL)
+	if code != 2 {
+		t.Fatalf("exit %d, want 2, stderr %s", code, out)
+	}
+	if !strings.Contains(out, "model list carries no") {
+		t.Errorf("the note does not name the absent model: %s", out)
+	}
 }
 
 // TestAttachContextDerivationNamesRefusedScan pins the refused

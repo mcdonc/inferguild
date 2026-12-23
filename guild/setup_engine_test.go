@@ -186,6 +186,48 @@ func TestTranslateEnginePathThroughFakeDocker(t *testing.T) {
 	}
 }
 
+// writeDownDockerPodmanUp pins PATH to a docker whose `ps` fails the
+// way a stopped daemon's does and a podman that answers: the
+// discovery falls through to podman and still translates.
+func writeDownDockerPodmanUp(t *testing.T, source, dest string) {
+	t.Helper()
+	bin := t.TempDir()
+	docker := "#!/bin/sh\nexit 1\n"
+	podman := "#!/bin/sh\ncase \"$1\" in\n" +
+		"  ps) echo cid123 ;;\n" +
+		"  inspect)\n" +
+		"    json='[{\"Name\":\"/radiance\",\"Mounts\":['\n" +
+		"    json=\"$json\"'{\"Type\":\"bind\",'\n" +
+		"    json=\"$json\"'\"Source\":\"" + source + "\",'\n" +
+		"    json=\"$json\"'\"Destination\":\"" + dest + "\"}]}]'\n" +
+		"    printf '%s' \"$json\" ;;\nesac\n"
+	for name, body := range map[string]string{
+		"docker": docker,
+		"podman": podman,
+	} {
+		if err := os.WriteFile(
+			filepath.Join(bin, name), []byte(body), 0o755,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+}
+
+func TestTranslateEnginePathFallsBackToPodman(t *testing.T) {
+	writeDownDockerPodmanUp(t, "/var/lib/radiance/models", "/models")
+	host, name, ok := translateEnginePath("/models/qwen4/mock.gguf")
+	if !ok {
+		t.Fatal("the podman fallback did not translate")
+	}
+	if host != "/var/lib/radiance/models/qwen4/mock.gguf" {
+		t.Fatalf("host %s", host)
+	}
+	if name != "radiance" {
+		t.Fatalf("container %s", name)
+	}
+}
+
 func TestTranslateEnginePathWithoutRuntime(t *testing.T) {
 	// No docker and no podman on PATH: the engine's word stands,
 	// and the failure is quiet — translation is a bonus, not a

@@ -147,8 +147,19 @@ func attachConfig(
 	context int, state, enginePath string,
 ) int {
 	// The trim happens once, here: both intake halves write the
-	// config's URL in the same shape.
+	// config's URL in the same shape. A URL that trims to nothing
+	// (a bare slash) is the member's typo, not the absent flag: it
+	// is refused here, where the re-point path would otherwise
+	// keep the old config and exit 0.
+	rawURL := engineURL
 	engineURL = strings.TrimSuffix(engineURL, "/")
+	if rawURL != "" && engineURL == "" {
+		fmt.Fprintln(os.Stderr,
+			"guild: attach: --engine-url names no engine — a bare "+
+				"slash is not a URL")
+		usageAttach()
+		return 2
+	}
 	if model != "" && identity == "" {
 		if _, err := os.Stat(enginePath); err != nil {
 			identity = "attached"

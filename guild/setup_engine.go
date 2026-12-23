@@ -157,11 +157,12 @@ func scanEnginePorts(
 		tried = append(tried, port)
 		// The path prefix survives the correction — an engine
 		// behind /api stays behind /api on the new port. Userinfo
-		// does not: the daemon speaks plain HTTP to a local
-		// engine and sends no credentials.
+		// and query do not: the daemon speaks plain HTTP to a
+		// local engine, sends no credentials, and an engine URL
+		// carries no query.
 		candidate := u.Scheme + "://" +
 			net.JoinHostPort(u.Hostname(), strconv.Itoa(port)) +
-			u.Path
+			u.EscapedPath()
 		served, perr := probeServed(candidate)
 		if perr == nil {
 			return served, candidate, tried, nil
@@ -258,7 +259,7 @@ func runningContainerMounts() ([]containerMount, error) {
 	defer cancel()
 	var tool string
 	var ids []string
-	var lastErr error
+	var failures []string
 	for _, cand := range []string{"docker", "podman"} {
 		if _, lookErr := exec.LookPath(cand); lookErr != nil {
 			continue
@@ -266,15 +267,16 @@ func runningContainerMounts() ([]containerMount, error) {
 		out, psErr := exec.CommandContext(
 			ctx, cand, "ps", "-q").Output()
 		if psErr != nil {
-			lastErr = psErr
+			failures = append(failures,
+				fmt.Sprintf("%s ps: %v", cand, psErr))
 			continue
 		}
 		tool, ids = cand, strings.Fields(string(out))
 		break
 	}
 	if tool == "" {
-		if lastErr != nil {
-			return nil, fmt.Errorf("ps: %w", lastErr)
+		if len(failures) > 0 {
+			return nil, errors.New(strings.Join(failures, "; "))
 		}
 		return nil, fmt.Errorf(
 			"neither docker nor podman is on PATH")
