@@ -88,10 +88,11 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 		"SHA256SUMS",
 		// The facts come before attach (#147's byte floor): both
 		// texts fetch the binary first and attach with the four
-		// facts, and both name the sudo requirement.
+		// facts, and both name the no-sudo posture (#248: the
+		// daemon's user runs attach).
 		"release/guild-$goos-$goarch.tar.gz",
 		"--container <c>",
-		"run under sudo",
+		"nothing needs sudo",
 	} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("JOINING.md's intake lacks %q", want)
@@ -132,7 +133,7 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 		t.Fatalf("JOINING's fetch block lost its else")
 	}
 	branch := rest[:els]
-	for _, want := range []string{"tar -xzf", "sudo ./guild attach"} {
+	for _, want := range []string{"tar -xzf", "./guild attach"} {
 		if !strings.Contains(branch, want) {
 			t.Errorf("JOINING's %q sits outside the then-branch",
 				want)

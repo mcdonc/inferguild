@@ -348,13 +348,15 @@ replaced served the same binary again. It:
   measured run decides the node's throughput class (and rejects
   too-slow cards, aisathome-style). Measured reality also feeds the
   capacity ad.
-- Runs under sudo to write the state dir, then hands the daemon to
-  the operator's platform: the NixOS module's hardened unit, or the
-  member's own systemd/launchd service. The Linux module's
-  sandboxing (`ProtectSystem=strict`, `ProtectHome=yes`,
-  `NoNewPrivileges`, read-only except the state directory) makes
-  the RAM-only privacy claims kernel-enforced facts. The running
-  daemon never has root.
+- Runs as the operator's own account — the same one that ran the
+  attach, and the owner of the state dir (nothing needs sudo, and
+  the daemon forces no mode onto the dir, #248) — then hands the
+  daemon to the operator's platform: the NixOS module's hardened
+  unit, or the member's own systemd/launchd service. The Linux
+  module's sandboxing (`ProtectSystem=strict`, `NoNewPrivileges`,
+  read-only except the state directory) makes the RAM-only
+  privacy claims kernel-enforced facts. The running daemon never
+  has root.
 - Updates by re-running: an existing config's models are kept
   (**token, settings, and engine facts**), and `--adopt` re-uses a
   standing identity.

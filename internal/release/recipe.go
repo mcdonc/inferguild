@@ -44,9 +44,9 @@ the terminal, and the machine is theirs.
 Work through the steps in order. Each verb prints its JSON answer
 and exits nonzero on failure; read the exit code before the next
 step. Nothing here starts, stops, or configures an engine — the
-member's engine stays theirs. The verbs that write the state dir
-run under sudo (the directory belongs to the guild's service
-user).
+member's engine stays theirs. The verbs run as the user who will
+run the daemon — that user owns the state dir, and nothing needs
+sudo (#248).
 
 ## 1. Fetch the guild binary — no install yet
 
@@ -131,7 +131,7 @@ directory; check reports the one it verified).
 
 ## 5. Attach with the four facts
 
-    sudo /tmp/inferguild-setup/guild attach --engine-url <engine-url> \
+    /tmp/inferguild-setup/guild attach --engine-url <engine-url> \
       --model <id> --container <c> --path <dir> --quant <q> --context <n> \
       --hall <guildhall>
 

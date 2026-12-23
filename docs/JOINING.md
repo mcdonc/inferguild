@@ -156,7 +156,7 @@ llama-server. Keep it exactly as it is, and point the club's daemon
 at it:
 
 ```
-sudo /tmp/inferguild-setup/guild attach \
+/tmp/inferguild-setup/guild attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 --hall https://guildhall.example
@@ -165,7 +165,10 @@ sudo /tmp/inferguild-setup/guild attach \
 The command asks for your member token (or reads it from
 `$GUILD_TOKEN`, the config's tokenfile, or a pipe), mints this
 machine's node identity, and writes the engine config — one
-command, bare machine to serving node. On a machine with no guild
+command, bare machine to serving node. Nothing here needs root:
+the daemon runs as you, on a state directory you own, so attach
+runs as you too (or as the account you made for it — the same one
+the daemon runs under). On a machine with no guild
 binary yet, fetch it first:
 
 ```
@@ -180,7 +183,7 @@ sum="sha256sum -c -"
 command -v sha256sum >/dev/null 2>&1 || sum="shasum -a 256 -c -"
 if grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum; then
   tar -xzf guild-$goos-$goarch.tar.gz
-  sudo ./guild attach \
+  ./guild attach \
     --engine-url http://127.0.0.1:8000 --model qwen3-32b \
     --container gguf --path /srv/models/qwen3-32b \
     --quant q4_k_m --context 32768 --hall https://guildhall.example
@@ -284,7 +287,8 @@ pointer, never the recipe, so the steps age with the software.
 The recipe in short: fetch the binary, probe, locate, check,
 attach with the four facts. Each verb prints JSON and exits
 nonzero on failure. A wrong path fails at intake, not days later.
-The verbs that write the state dir run under sudo.
+The verbs run as the user who will run the daemon — that user
+owns the state dir, and nothing needs sudo.
 
 1. **Fetch the binary** — no install yet. The setup verbs live in
    the guild binary, and `guild attach` demands the facts they
