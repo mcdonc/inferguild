@@ -148,7 +148,7 @@ awk '/^```/{if(f&&buf~/SHA256SUMS/)printf "%s",buf; f=!f; buf=""; next} f{buf=bu
 grep -q "sha256sum" "$tmp/joining-block.sh" \
   || fail "JOINING's block lost its checksum step"
 sed -i -e "s|https://guildhall.example|http://$addr|g" \
-  -e "/sudo \.\/guild attach/,/--hall/d" "$tmp/joining-block.sh"
+  -e "/guild attach/,/--hall/d" "$tmp/joining-block.sh"
 rm -rf /tmp/inferguild-setup
 sh "$tmp/joining-block.sh" \
   || fail "JOINING's block failed on a good set: $(cat "$tmp/joining-block.sh")"
