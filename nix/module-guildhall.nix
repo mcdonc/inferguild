@@ -3,7 +3,8 @@
 # mutual-credit ledger, the release channel (#53, #54, #56), and the
 # assurance ladder's guildhall half (#84, #90).
 #
-# A minimal deployment:
+# A minimal deployment (the catalog starts scratch, state-dir
+# copy, filled through the proposal loop — #195):
 #
 #   services.guildhall = {
 #     enable = true;
@@ -11,10 +12,14 @@
 #     openFirewall = true;
 #     tlsCertFile = "/etc/guildhall/fullchain.pem";
 #     tlsKeyFile = "/etc/guildhall/key.pem";
-#     catalogFile = "/etc/guildhall/catalog.json";
-#     catalogKeyFile = "/etc/guildhall/catalog-key.pem";
+#     catalogKeyFile = "/var/lib/guildhall/catalog.pem";
 #     releaseDir = "/srv/inferguild-release";
 #   };
+#
+# An operator who wants the immutable-input discipline pins the
+# live catalog instead: catalogFile = "/etc/guildhall/catalog.json"
+# (no seeding; an approve merge into a read-only path fails
+# loudly).
 #
 # Every credential lives in the ledger (#232): member tokens, API
 # keys, and node tokens are ledger tables, minted and revoked at
@@ -113,8 +118,11 @@ let
       "tls-cert" = toString cfg.tlsCertFile;
       "tls-key" = toString cfg.tlsKeyFile;
     }
-    // lib.optionalAttrs (cfg.catalogFile != null) {
-      catalog = toString cfg.catalogFile;
+    // lib.optionalAttrs (cfg.catalogFile != null || cfg.catalogKeyFile != null) {
+      catalog =
+        if cfg.catalogFile != null
+        then toString cfg.catalogFile
+        else toString (cfg.dataDir + "/catalog.json");
     }
     // lib.optionalAttrs (cfg.catalogKeyFile != null) {
       "catalog-key" = toString cfg.catalogKeyFile;
@@ -333,10 +341,30 @@ in
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = ''
-        The founder-curated catalog (JSON, PROTOCOL §4) — the Book of
+        The live catalog file (JSON, PROTOCOL §4) — the Book of
         Rates the guildhall signs and publishes as catalog.update.
-        Requires catalogKeyFile. The deployed catalog lives in
-        deploy/catalog.json.
+        Requires catalogKeyFile. The default (null) is the state
+        dir's own catalog.json: the module seeds it once (empty, or
+        from catalogSeedFile) and the founder's approved merges
+        write it there — no rebuild for a bless (#195). Set a path
+        only to pin the file yourself, the immutable-input
+        discipline: the module seeds nothing, and an approve merge
+        into a read-only path (a /nix/store path, for one) fails
+        loudly at the merge.
+      '';
+    };
+
+    catalogSeedFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        The catalog's bootstrap content (#195), copied once into
+        the state-dir catalog when the hall first boots with the
+        state-dir shape (catalogKeyFile set, catalogFile null). A
+        flake-input store path works — it is read exactly once,
+        and the founder's edits land in the state copy from then
+        on. Leave null to start from scratch: an empty document,
+        version 1, no models, filled through the proposal loop.
       '';
     };
 
@@ -544,6 +572,14 @@ in
         message = "services.guildhall: catalogFile requires catalogKeyFile — the founder curates the file, the key signs it.";
       }
       {
+        assertion = cfg.catalogSeedFile != null -> cfg.catalogKeyFile != null;
+        message = "services.guildhall: catalogSeedFile requires catalogKeyFile — the seeded catalog is served signed, and nothing republishes without the key.";
+      }
+      {
+        assertion = !(cfg.catalogSeedFile != null && cfg.catalogFile != null);
+        message = "services.guildhall: catalogSeedFile and catalogFile disagree — the seed bootstraps the state-dir catalog, catalogFile pins a live file. Set one.";
+      }
+      {
         assertion = cfg.challenges.enable -> cfg.catalogKeyFile != null;
         message = "services.guildhall: challenges.enable requires catalogKeyFile — the same guild key that signs the catalog signs every challenge set.";
       }
@@ -648,10 +684,15 @@ in
       # The state dir is systemd's: StateDirectory creates it owned
       # by User=/Group= at mode 0750 before the mount namespace
       # builds, so a fresh host boots green (#124); with
-      # operatorUsers the mode renders 2770 instead of 0750. There
-      # is nothing to seed (#232): every credential table lives in
-      # the ledger the server creates itself, and the operator-set
-      # seed files are read once, never written.
+      # operatorUsers the mode renders 2770 instead of 0750. The
+      # credentials need no seeding (#232): every credential table
+      # lives in the ledger the server creates itself. The catalog
+      # does (#195): in the state-dir shape (key set, no catalogFile
+      # override) one root-prefixed prestart copies the operator's
+      # seed — or writes an empty document, version 1, no models —
+      # into dataDir/catalog.json when absent, and hands the file to
+      # the service user. The founder's approved merges write it
+      # from then on; a rebuild never re-seeds over their edits.
 
       serviceConfig = {
         StateDirectory = lib.unique stateDirs;
@@ -659,6 +700,25 @@ in
         # StateDirectory mode after every exec step, so the operator
         # access has to come from this option.
         StateDirectoryMode = if cfg.operatorUsers != [ ] then "2770" else "0750";
+        ExecStartPre = lib.optionals (cfg.catalogKeyFile != null && cfg.catalogFile == null) [
+          "+${
+            pkgs.writeShellScript "guildhall-catalog-seed" ''
+              set -eu
+              live=${lib.escapeShellArg (toString (cfg.dataDir + "/catalog.json"))}
+              if [ ! -e "$live" ]; then
+                ${
+                  if cfg.catalogSeedFile != null
+                  then
+                    "cp ${lib.escapeShellArg (toString cfg.catalogSeedFile)} \"$live\""
+                  else
+                    "printf '%s' '{\"version\": 1, \"models\": []}' > \"$live\""
+                }
+                chown ${lib.escapeShellArg cfg.user}:${lib.escapeShellArg cfg.group} "$live"
+                chmod 0644 "$live"
+              fi
+            ''
+          }"
+        ];
         Type = "simple";
         ExecStart = "${cfg.package}/bin/guildhall --config ${configFile}";
         User = cfg.user;
