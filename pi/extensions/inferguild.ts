@@ -49,8 +49,7 @@
  *     definition, so a window that never rides the label is a
  *     window the member cannot see at choice time (#209);
  *   - rank — the catalog curation order, clamped for pi's
- *     shared search scale, so -spot twins sort below their
- *     interactive siblings;
+ *     shared search scale;
  *   - cost zero: pi's footer hard-codes the `$` glyph and offers
  *     no currency field, so a groat rate would render as dollars
  *     (#223). The manifest's x-guild-price-* fields stay on the

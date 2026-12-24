@@ -9,8 +9,7 @@ package relay
 // What each entry carries, and why:
 //
 //   - The id is the manifest's id, verbatim — the routing
-//     contract, boring on purpose (base model + quant; the -spot
-//     suffix is reserved for the phase-1 queue class).
+//     contract, boring on purpose (base model + quant).
 //   - The label leaks live state for clients that render it: how
 //     many nodes are hot (connected and active, advertising the
 //     model — a slot at a rung that claims no bytes counts as it
@@ -19,9 +18,7 @@ package relay
 //     dispatch, which wants a free slot too) and how many jobs the
 //     hot nodes report queued.
 //   - rank is present and stable: the founder's curation order,
-//     so pickers and search keep a deterministic order and the
-//     spot siblings of phase 1 have a slot to sort below their
-//     interactive twins.
+//     so pickers and search keep a deterministic order.
 //   - Cost is published at groat face value — the manifest price,
 //     no conversion, no hiding — in x-guild-* fields. Standard
 //     clients ignore unknown fields (the OpenAI tolerance rule,
@@ -91,7 +88,7 @@ type modelObject struct {
 	Label string `json:"label"` // live state for clients that render it
 	// Rank keeps the entry's catalog curation index even when
 	// unserved siblings are omitted (#179), so ranks are stable
-	// across served-set churn; spot sorts below interactive.
+	// across served-set churn.
 	Rank int `json:"rank"`
 
 	// The rate details, at groat face value — the manifest price's

@@ -15,10 +15,10 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #46: the minimal router — session pinning (interactive queue
-// --- only), the engine_build_min dispatch gate (§4's guildhall
-// --- half), and the verified-only gate (#44) carried into the
-// --- grown-up pickNode. Capacity stays the pre-#46 pick rule.
+// --- #46: the minimal router — session pinning, the
+// --- engine_build_min dispatch gate (§4's guildhall half), and
+// --- the verified-only gate (#44) carried into the grown-up
+// --- pickNode. Capacity stays the pre-#46 pick rule.
 
 // pinWorld is the two-node shape the pin tests share.
 type pinWorld struct {

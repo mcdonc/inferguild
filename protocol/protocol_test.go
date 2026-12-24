@@ -165,7 +165,7 @@ func TestDecodeIgnoresUnknownFields(t *testing.T) {
 		"models":[{"id":"qwen3-14b-q4","digest":"sha256:9f2c","slots_free":2}],
 		"queue":{"depth":1},
 		"tiers":["open"],
-		"spot":{"queue":"discounted"},"preempt":true,"seed":"s1",
+		"seed":"s1",
 		"peer":"guildB","p2p":{"endpoint":"hint"},
 		"receipt":{"sig":"rs1"},
 		"mystery": 42}`))
