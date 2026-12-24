@@ -247,3 +247,52 @@ func callFailed(verb string, err error) int {
 	fmt.Fprintf(os.Stderr, "guild: %s: %v\n", verb, err)
 	return 1
 }
+
+// memberGet is the read member verbs' shared skeleton: the flag
+// set, the member config, the argv refusal, the token, and one
+// authenticated GET. The hall's answer hands to render, which
+// unmarshals and draws it; --json short-circuits with the verbatim
+// answer for scripts. memberId names the verb for the flag set and
+// every error.
+//
+// The argv refusal carries the house rule (#157): argv is visible
+// to every process on the machine, so no member verb takes a secret
+// there. The refusal names the rule, so a member who pasted a key
+// learns the habit.
+func memberGet(
+	memberId, path string, args []string, render func([]byte) int,
+) int {
+	fs, hall := memberFlagSet(memberId)
+	asJSON := fs.Bool("json", false, "print the hall's JSON verbatim")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	cfg, cfgCode := applyMemberConfig(fs)
+	if cfgCode != 0 {
+		return cfgCode
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr,
+			"guild: %s takes no arguments — the member token never "+
+				"rides argv; set GUILD_TOKEN, name a tokenfile in the "+
+				"config, pipe it, or type it\n", memberId)
+		return 2
+	}
+	tok, err := memberToken(cfg.tokenfile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guild: %s: %v\n", memberId, err)
+		return 2
+	}
+	status, body, err := memberCall("GET", hallOf(*hall), path, tok, nil)
+	if err != nil {
+		return callFailed(memberId, err)
+	}
+	if status != http.StatusOK {
+		return refused(memberId, status, body)
+	}
+	if *asJSON {
+		fmt.Println(strings.TrimSpace(string(body)))
+		return 0
+	}
+	return render(body)
+}

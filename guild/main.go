@@ -102,8 +102,8 @@ func main() {
 	// Serving: `guild serve` (the systemd unit's daemon), `guild
 	// setup` (the guided intake), `guild catalog` (#180), and the
 	// `guild pause`/`resume`/`status` control clients. Member: `guild
-	// join`, `link`, `address`, `issue`, `revoke`, `tab`, `invite`
-	// (#117, moved from the guildhall by #191) — the hall's Bearer
+	// join`, `link`, `address`, `issue`, `revoke`, `tab`, `invite`,
+	// `leaderboard` (#285) — the hall's Bearer
 	// API from the member's own machine, the member token typed,
 	// piped, or read from the config's tokenfile, never argv.
 	// Founder (#191): `guild catalog proposals|approve|deny` and the
@@ -117,15 +117,35 @@ func main() {
 	os.Exit(2)
 }
 
+// runners are the verbs whose whole command line goes to one
+// runner, across the scopes (issue #157): serving and member. The
+// control clients and the catalog's sub-verbs carry their own
+// routing in dispatch.
+var runners = map[string]func(args []string) int{
+	// serving: the daemon under the same roof
+	"serve": runDaemon,
+	"setup": runSetup,
+	// member: the hall's Bearer API from the member's own machine
+	// — the member token typed, piped, or read from the config's
+	// tokenfile, never argv.
+	"join":        runJoin,
+	"attach":      runAttach,
+	"address":     runAddress,
+	"issue":       runIssue,
+	"revoke":      runRevoke,
+	"tab":         runTab,
+	"leaderboard": runLeaderboard,
+	"invite":      runInvite,
+}
+
 // dispatch routes one verb to its runner and exits with the
 // runner's code. A verb nothing claims returns here, and main
 // answers with the usage.
 func dispatch(verb string, args []string) {
+	if run, ok := runners[verb]; ok {
+		os.Exit(run(args))
+	}
 	switch verb {
-	case "serve":
-		os.Exit(runDaemon(args))
-	case "setup":
-		os.Exit(runSetup(args))
 	case "pause", "resume", "status":
 		if run, ok := controlCommands[verb]; ok {
 			os.Exit(run(args))
@@ -141,20 +161,6 @@ func dispatch(verb string, args []string) {
 			}
 		}
 		os.Exit(runCatalogView(args))
-	case "join":
-		os.Exit(runJoin(args))
-	case "attach":
-		os.Exit(runAttach(args))
-	case "address":
-		os.Exit(runAddress(args))
-	case "issue":
-		os.Exit(runIssue(args))
-	case "revoke":
-		os.Exit(runRevoke(args))
-	case "tab":
-		os.Exit(runTab(args))
-	case "invite":
-		os.Exit(runInvite(args))
 	}
 }
 
@@ -171,6 +177,8 @@ piped, or read from the config's tokenfile — never argv):
   guild address set <address>     re-point the account's address
   guild issue|revoke          mint and revoke API keys for your apps
   guild tab                       the pull-record view: the numbers, the records
+  guild leaderboard               the guild's one board: groats released,
+                                  rolling 90 days, top ten places
   guild invite draft|cosign|show|list
                                   the two-member attestation flow (#117)
 

@@ -270,51 +270,16 @@ func runRevokeOwn(hall *string, tokenfile string) int {
 // records, and the member events, in one pull. -json renders the
 // hall's answer verbatim for scripts.
 func runTab(args []string) int {
-	fs, hall := memberFlagSet("tab")
-	asJSON := fs.Bool("json", false, "print the hall's JSON verbatim")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(fs)
-	if cfgCode != 0 {
-		return cfgCode
-	}
-	// The tab takes no positional — above all not the member token:
-	// argv is visible to every process on the machine, so no verb
-	// here accepts a secret there (#157's rule). The refusal names
-	// the rule, so a member who pasted a key learns the habit.
-	if fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr,
-			"guild: tab takes no arguments — the member token never "+
-				"rides argv; set GUILD_TOKEN, name a tokenfile in the "+
-				"config, pipe it, or type it")
-		return 2
-	}
-	tok, err := memberToken(cfg.tokenfile)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: tab: %v\n", err)
-		return 2
-	}
-	status, body, err := memberCall("GET", hallOf(*hall), "/account/tab",
-		tok, nil)
-	if err != nil {
-		return callFailed("tab", err)
-	}
-	if status != http.StatusOK {
-		return refused("tab", status, body)
-	}
-	if *asJSON {
-		fmt.Println(strings.TrimSpace(string(body)))
+	return memberGet("tab", "/account/tab", args, func(body []byte) int {
+		var t tabReply
+		if err := json.Unmarshal(body, &t); err != nil {
+			fmt.Fprintf(os.Stderr, "guild: tab: the hall's answer is not a "+
+				"tab: %v\n", err)
+			return 1
+		}
+		printTab(t)
 		return 0
-	}
-	var t tabReply
-	if err := json.Unmarshal(body, &t); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: tab: the hall's answer is not a "+
-			"tab: %v\n", err)
-		return 1
-	}
-	printTab(t)
-	return 0
+	})
 }
 
 // tabReply mirrors the hall's GET /account/tab shape — the fields
