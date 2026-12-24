@@ -73,6 +73,8 @@ type engineFile struct {
 	ProbeRecoverCount int `json:"probe_recover_count"`
 	// in-flight grace period; default 10
 	PauseDrainS float64 `json:"pause_drain_s"`
+	// re-advertise cooldown after a preemption; default 300
+	PauseCooldownS float64 `json:"pause_cooldown_s"`
 }
 
 // ProbeInterval is the probe cadence as a duration (0 = default).
@@ -89,6 +91,13 @@ func (f engineFile) ProbeFloor() time.Duration {
 // the dialer's default).
 func (f engineFile) PauseDrain() time.Duration {
 	return time.Duration(f.PauseDrainS * float64(time.Second))
+}
+
+// PauseCooldown is the hold on re-entry (#268): how long the
+// machine must be idle before a preemption's auto pause may end on
+// its own and the node re-advertises (0 = the default).
+func (f engineFile) PauseCooldown() time.Duration {
+	return time.Duration(f.PauseCooldownS * float64(time.Second))
 }
 
 // loadEngineConfig reads and sanity-checks the engine config — the
@@ -365,7 +374,8 @@ func modelLocations(f engineFile) []verify.ModelLoc {
 // happened).
 func (f engineFile) validateLocalFirst(path string) error {
 	switch {
-	case f.ProbeIntervalS < 0 || f.PauseDrainS < 0 || f.ProbeFloorMS < 0:
+	case f.ProbeIntervalS < 0 || f.PauseDrainS < 0 || f.ProbeFloorMS < 0 ||
+		f.PauseCooldownS < 0:
 		return fmt.Errorf(
 			"engine config %s: local-first timings must be zero (default) or positive",
 			path,

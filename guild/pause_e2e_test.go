@@ -81,10 +81,13 @@ func startPauseStack(t *testing.T) *pauseStack {
 		ProbeFloor:        time.Millisecond,
 		ProbeRecoverCount: 2,
 		ProbeTimeout:      2 * time.Second,
-		OnContention:      func(reason string) { auth.AutoPause(reason) },
-		OnRecovery:        func() { auth.AutoResume() },
-		Verifier:          cl.Store, // no verified manifest, no advertisement (#43)
-		Log:               log,
+		// The hold on re-entry (#268) shrunk to a few ticks, so the
+		// end-to-end recovery test runs in milliseconds.
+		PauseCooldown: 150 * time.Millisecond,
+		OnContention:  func(reason string) { auth.AutoPause(reason) },
+		OnRecovery:    func() { auth.AutoResume() },
+		Verifier:      cl.Store, // no verified manifest, no advertisement (#43)
+		Log:           log,
 	})
 	d := dial.New(dial.Config{
 		URL:         hubSrv.URL + "/node",

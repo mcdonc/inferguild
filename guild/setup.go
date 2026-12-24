@@ -256,6 +256,7 @@ var setupSchemaExample = `{
   "probe_floor_ms": 250,
   "probe_recover_count": 2,
   "pause_drain_s": 10,
+  "pause_cooldown_s": 300,
   "notes": {
     "identity": "the engine's label; first word = the family the club records",
     "url": "shared engine base URL; a model's own url overrides it (#81)",
@@ -272,6 +273,7 @@ var setupSchemaExample = `{
     "probe_floor_ms": "absolute collapse floor, milliseconds; 0 = default 250",
     "probe_recover_count": "clean probes that end a collapse; 0 = default 2",
     "pause_drain_s": "in-flight grace, seconds; 0 = default 10; at most 25",
+    "pause_cooldown_s": "idle seconds before re-advertising (#268); 0 = 300",
     "notes": "this documentation block; loadEngineConfig ignores unknown keys"
   }
 }`

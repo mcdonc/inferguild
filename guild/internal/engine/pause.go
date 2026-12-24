@@ -1,5 +1,7 @@
 package engine
 
+import "time"
+
 // The supervisor's pause lifecycle (issue #22): the authority in
 // daemon/internal/pause decides; these methods execute. Pause stops
 // serving, Resume re-proves, and the engine — the member's own, not
@@ -19,6 +21,11 @@ package engine
 // stated kind would lag the authority's.
 func (s *Supervisor) Pause(reason string, auto bool) {
 	s.mu.Lock()
+	// Every pause era starts with a spent cooldown clock (#268):
+	// whatever quiet streak a prior era left must not be inherited.
+	// (A mid-era re-collapse is zeroed by the probe's own busy
+	// evidence — the authority does not re-pause an auto pause.)
+	s.idleSince = time.Time{}
 	if s.paused {
 		// The kind moves even when the pause already holds: from
 		// auto to manual (the member's upgrade); the reverse cannot
@@ -60,6 +67,9 @@ func (s *Supervisor) Resume() {
 	s.pauseReason = ""
 	// the next probes judge the engine fresh: warm up first
 	s.probeEpoch++
+	// and the era ends with a spent clock (#268): an active node
+	// never carries a quiet streak into its next pause.
+	s.idleSince = time.Time{}
 	s.mu.Unlock()
 
 	if s.runCtx != nil {

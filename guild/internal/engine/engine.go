@@ -57,11 +57,15 @@ const (
 	// the learned time-to-first-token baseline (with an absolute
 	// floor, so a sub-millisecond baseline cannot make noise read
 	// as collapse), and recovery after 2 consecutive clean probes.
+	// The re-advertise cooldown (#268): the machine must be idle
+	// for 5 minutes before a preemption's auto pause may end on
+	// its own — every take-back of the GPU restarts the clock.
 	DefaultProbeInterval     = 30 * time.Second
 	DefaultProbeCollapse     = 4.0
 	DefaultProbeFloor        = 250 * time.Millisecond
 	DefaultProbeRecoverCount = 2
 	DefaultProbeTimeout      = 10 * time.Second
+	DefaultPauseCooldown     = 5 * time.Minute
 )
 
 // Verifier is the catalog-verification gate (#43, PROTOCOL.md §4):
@@ -174,11 +178,23 @@ type Supervisor struct {
 	// evidence about load. runCtx is Run's context, stored so
 	// Pause/Resume — called from the authority's transition
 	// goroutine, not Run's loop — can run a probe at once.
+	//
+	// idleSince is the cooldown clock (#268): when the machine was
+	// first observed quiet after the last busy evidence, zero when
+	// there is no quiet streak. It lives under mu, not probeMu,
+	// because Pause and Resume — which zero it at the era's edges —
+	// run under probeMu via the probe's reports and could never take
+	// probeMu themselves. A collapse verdict or a slot-busy tick
+	// zeroes it; a clean verdict starts it; the recovery report
+	// spends it on firing. Every pause era therefore starts and ends
+	// with a spent clock, so a reclaim costs a cooldown's worth of
+	// advertising and no stale clock can outlive the era that set it.
 	paused      bool
 	pauseAuto   bool
 	pauseReason string
 	probeEpoch  int
 	runCtx      context.Context
+	idleSince   time.Time
 
 	// Contention-probe state (contention.go): one probe at a time
 	// (probeMu), the learned TTFT baselines, the round-robin cursor,

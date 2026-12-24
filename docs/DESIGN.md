@@ -604,7 +604,11 @@ jobs. The guild's own queue can never be the slowdown it measures.
 On an attached node, whatever remains is the member's side of the
 machine. Recovery is probe-driven on both shapes: clean readings lift
 the auto pause, and a manual `guild pause` stays down until the
-member lifts it. Driver-sourced triggers (`nvidia-smi`, amdgpu sysfs
+member lifts it. A reclaimed node does not re-advertise at once. It
+waits out a cooldown of idleness (#268). Every take-back of the GPU
+then costs a cooldown's worth of advertising. Advertised capacity
+converges to capacity that is actually on offer.
+Driver-sourced triggers (`nvidia-smi`, amdgpu sysfs
 `gpu_busy_percent`) are phase-1 accelerators where they exist, not the
 mechanism. The command itself speaks to the running daemon over a
 Unix-domain socket in the state dir, opening no port (the connect-out

@@ -64,3 +64,40 @@ func TestProbeTargetPrunesStaleBaselines(t *testing.T) {
 		t.Error("the serving id's baseline was pruned")
 	}
 }
+
+// TestReportCleanCooldownMechanics pins the cooldown clock's
+// mechanics deterministically (#268), without the probe's timing:
+// the clock starts at the first clean verdict, the report holds
+// while the clock is young, fires once it is old, and is spent on
+// firing — a re-report needs a fresh cooldown, never a stale
+// clock's echo. This is the review's re-fire repro as a regression
+// test: without the spend-on-fire, the last two verdicts would fire
+// a second time against the aged clock.
+func TestReportCleanCooldownMechanics(t *testing.T) {
+	s := New(Config{Identity: "x", ProbeRecoverCount: 2, PauseCooldown: time.Hour})
+	fired := 0
+	s.cfg.OnRecovery = func() { fired++ }
+
+	// reportClean's caller invariant: probeMu held.
+	s.probeMu.Lock()
+	s.reportClean() // clean #1: the clock starts; streak 1 < 2
+	s.reportClean() // clean #2: streak complete; clock young — held
+	s.probeMu.Unlock()
+	if fired != 0 {
+		t.Fatal("recovery fired while the cooldown was young")
+	}
+
+	// Age the clock past the cooldown: the next clean verdict
+	// fires and spends it.
+	s.mu.Lock()
+	s.idleSince = time.Now().Add(-2 * time.Hour)
+	s.mu.Unlock()
+	s.probeMu.Lock()
+	s.reportClean() // streak 3 >= 2; clock old — fires, clock spent
+	s.reportClean() // fresh clock; streak 1 < 2 — held
+	s.reportClean() // streak 2 >= 2; fresh clock young — held
+	s.probeMu.Unlock()
+	if fired != 1 {
+		t.Fatalf("recovery re-fired on a spent clock: fired=%d", fired)
+	}
+}
