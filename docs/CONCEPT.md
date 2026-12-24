@@ -23,6 +23,15 @@ Go rationale: easier to distribute a single binary to club members (the "guild"
 binary) than a Python distribution.  Go is not necessarily a hard requirement
 though.
 
+Most problematic issues right now:
+
+- balancing and fairness (the common box, drafts, earning groats, gifting
+  groats, reliability).
+  
+- reliability
+
+- complexity
+
 ## The spirit: a gift economy
 
 The guild runs on the rules of a gift economy, not a market.
