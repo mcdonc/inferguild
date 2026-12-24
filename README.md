@@ -229,6 +229,7 @@ Full comparison and the empty-lane note:
 | common box     | the club's own account — opt-out surplus sweeps on the assembly's interval (daily by default), distributed floor-first |
 | draw cap       | how much a member may draw from the common box per sweep interval, set by the assembly |
 | foyer          | the club's front page, with its leaderboard |
+| leaderboard    | the guild's one board — groats released, rolling 90 days, top ten places |
 | Book of Rates  | the model catalog and price list            |
 | sharpened      | a cheating node (doctored goods)            |
 | assembly       | a members' meeting / governance vote        |

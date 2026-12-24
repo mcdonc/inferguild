@@ -126,6 +126,28 @@ system, like a babysitting co-op or a time bank:
   spot-check audits, docs, onboarding). (Weight seeding — the
   distribution era's GPU-less earning channel — retired with #110:
   the guild moves no weights.)
+- **Status comes from releasing, not from keeping.** One leaderboard
+  ranks the guild on **groats released**: everything that left a
+  member's balance for the guild without buying inference. Sweeps,
+  gifts into the common box, and gifts to other members are one
+  circulation figure. Swept groats count. Membership is passive by
+  design, and the honored virtue is letting surplus circulate by
+  default. Counting only active gifts would reward performative
+  gifting. Counting sweeps makes the quiet month the honored thing,
+  and an assembly-night handout cannot outshine it. Gifts in cancel
+  gifts out, so round-trip gifting between two members nets to zero.
+  The window is rolling, ninety days. Status is re-earned, and an
+  all-time board would be a tenure list. A guild of ten or fewer
+  lists its whole membership, the weak places included, and the cut
+  arrives as members join: the overtaken fall past it. The board
+  shows the top ten places in ranking order, and the members beyond
+  the cut are counted, not listed. Voided entries count nowhere. A reliability
+  side column (#270) lands when that measure does; until then the
+  board is circulation alone. The board is the members' read: the
+  route answers the member token, not the public internet. Phase 0:
+  the guildhall serves `GET /leaderboard` behind the member-token
+  gate, and the `guildhall leaderboard` verb reads the ledger file
+  for the operator.
 - **Verification:** receipts signed by both parties, plus random replay
   spot-checks. No blockchain, no ZK — boring accounting plus sampling.
 - **Nobody hands their GPU over:** the daemon is local-first, the

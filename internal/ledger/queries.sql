@@ -320,3 +320,20 @@ WHERE kind = 'draw' AND credit = ? AND ts >= ? AND ts < ?;
 -- name: CountMemberEventsInWindow :one
 SELECT COUNT(*) FROM member_events
 WHERE member = ? AND kind = ? AND ts >= ? AND ts < ?;
+
+-- name: LeaderboardReleased :many
+SELECT m.name AS member,
+       COALESCE(SUM(CASE
+           WHEN j.debit = m.name AND j.kind IN ('sweep', 'gift') THEN j.groats
+           WHEN j.credit = m.name AND j.kind = 'gift' THEN -j.groats
+           ELSE 0
+       END), 0) + 0 AS released
+FROM members m
+LEFT JOIN journal j
+    ON (j.debit = m.name OR j.credit = m.name)
+    AND j.kind IN ('sweep', 'gift')
+    AND j.voided = 0
+    AND j.ts >= ? AND j.ts < ?
+WHERE m.system = 0
+GROUP BY m.name
+ORDER BY released DESC, m.name ASC;

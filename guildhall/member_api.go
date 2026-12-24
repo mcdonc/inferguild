@@ -172,6 +172,26 @@ func (s *memberSurface) founderAuth(
 	})
 }
 
+// memberGateOf hands another surface the member-token gate: the
+// leaderboard mounts through it (#267) — the board is the
+// members' read, and a token opens it, not the URL. Any member's
+// token serves; the board is guild-wide, not self-scoped. A nil
+// surface (no member-token store, the dev loop's --auth=false)
+// answers nil, and the caller keeps the unauthenticated posture
+// the dev loop runs on.
+func memberGateOf(s *memberSurface) func(http.Handler) http.Handler {
+	if s == nil {
+		return nil
+	}
+	return func(next http.Handler) http.Handler {
+		return s.auth(
+			func(w http.ResponseWriter, req *http.Request, _ string) {
+				next.ServeHTTP(w, req)
+			},
+		)
+	}
+}
+
 // founderGateOf hands another surface the founder's gate: the
 // proposal routes mount through it (#191) instead of their own
 // phase-0 locality posture. A nil surface (no member-token store, the dev
