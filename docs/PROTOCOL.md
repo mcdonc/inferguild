@@ -519,12 +519,12 @@ close the connection; job-level errors fail that job only.
 
 ## 8. Reserved for later (implementations must ignore these fields)
 
-`spot` / `preempt` (phase-1 queue classes), `model.load` /
-`model.unload` (phase-1 dynamic placement — guildhall → daemon load
-requests), `peer` (federation provenance), `receipt.sig`, `p2p`
-(phase-2 endpoint hints for direct client↔node transport), `seed`
-(swarm participation). The ignore-unknown-fields rule is the
-mechanism: v1 software must keep working when these appear.
+`model.load` / `model.unload` (phase-1 dynamic placement — guildhall
+→ daemon load requests), `peer` (federation provenance),
+`receipt.sig`, `p2p` (phase-2 endpoint hints for direct
+client↔node transport), `seed` (swarm participation). The
+ignore-unknown-fields rule is the mechanism: v1 software must keep
+working when these appear.
 
 ## 9. Challenges — guildhall ↔ daemon
 

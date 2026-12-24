@@ -640,8 +640,8 @@ they break the daemon's never-execute-unapproved-code property and put
 strangers' workloads on volunteer home machines; they put user files at
 rest on nodes, widening the privacy hole from "the node sees your
 plaintext" to "the node stores your life" (and hitting disk, which the
-hardened daemon forbids); they pin state, killing the spot queue's
-scatter-to-idle property; and staged context at the gateway would give
+hardened daemon forbids); they pin state, leaving work bound to the
+node that holds it; and staged context at the gateway would give
 the guildhall per-user state — stateless relay of streams is one thing
 (phase 0/1, see the transport note), holding member context is another
 entirely.
@@ -760,17 +760,12 @@ Capability-matching lives in three other layers:
    what only that rig can serve and a 3060 earns what its card can
    attract. Hardware self-sorts by groats-per-token; the router holds
    no opinion about hardware.
-2. **Two queues.** *Interactive*: full rate, sticky sessions pinned to
-   the fastest node with the model hot — first token and tok/s matter.
-   *Background (spot)*: discounted, preemptible, low priority, runs on
-   **any idle node, strong or weak**. The split is efficient, not just
+2. **One queue.** Every request is interactive: full rate, sticky
+   sessions pinned to the fastest node with the model hot — first
+   token and tok/s matter. The concentration is efficient, not just
    tidy: decode is bandwidth-bound and batches well, so one 5090 rig
    serving 30 concurrent streams beats 30 single-stream 3060s (weights
-   resident once, bandwidth amortized across the batch) — interactive
-   traffic wants to *concentrate*. A batch job is one long patient
-   stream that doesn't care about 15 tok/s or being restarted later —
-   background traffic wants to *scatter* into surplus, and the 3060 in
-   a student's closet becomes a productive spot-market citizen.
+   resident once, bandwidth amortized across the batch).
 3. **Placement policy.** A node loads the highest-tier model it can
    hold with headroom; popular small models replicate on small cards.
    This is what keeps a big rig from squatting VRAM on an 8B when it is
@@ -785,13 +780,11 @@ rate, and ad churn over a rolling thirty-day window. The fresh pick
 discounts each node's claimed bench by that measure, so interactive
 traffic favors the node that keeps its promises. The discount is a
 placement input, not a gate: a heavily discounted node still routes
-when it is the only candidate. Spot work will soak up the capacity
-the discount pushes off interactive traffic, when the spot queue
-lands.
+when it is the only candidate.
 
-Side benefit: a ~200W small box is a genuinely efficient home for
-patient work — matching delay-tolerant jobs to small cards lowers the
-guild's watts-per-groat.
+Side benefit: a ~200W small box is a genuinely efficient home for the
+small models it can hold — matching those models to modest cards
+lowers the guild's watts-per-groat.
 
 If "effort" ever belongs in the loop, it is client-side and advisory:
 a tiny local classifier suggesting the tier for a prompt, overruleable
@@ -1005,8 +998,7 @@ works — including coding agents such as pi. The mapping is one-to-one:
 | --------------------------------- | ---------------------------------------------------- |
 | the guild                         | a provider entry (base URL + API key)          |
 | the Book of Rates                 | the served model list — `GET /v1/models`             |
-| model + quant + queue class       | the model ID (`qwen3-32b-q4`, `qwen3-14b-q4-spot`)   |
-| interactive vs. spot queues       | sibling entries; spot ranked below interactive       |
+| model + quant                     | the model ID (`qwen3-32b-q4`)                        |
 | groat pricing                     | the model's cost metadata                            |
 
 **Day one, zero client code** (pi's `models.json`; the same shape works
@@ -1022,9 +1014,7 @@ for any OpenAI-compatible client):
       "models": [
         { "id": "qwen3-32b-q4", "name": "Qwen3 32B Q4",
           "contextWindow": 32768, "maxTokens": 8192,
-          "cost": { "input": 0.06, "output": 0.6 } },
-        { "id": "qwen3-14b-q4-spot", "name": "Qwen3 14B Q4 · spot",
-          "cost": { "input": 0.02, "output": 0.2 } }
+          "cost": { "input": 0.06, "output": 0.6 } }
       ]
     }
   }
@@ -1053,7 +1043,7 @@ Rates as an API:
   front door's table shows every entry.
 
 - **IDs are the routing contract** — boring on purpose: base model +
-  quant, plus a `-spot` suffix for the preemptible queue class.
+  quant.
 - **Labels leak live state** (clients that render them, e.g. pi's
   `label`): nodes hot, queue depth — `Qwen3 14B Q4 · 11 nodes hot ·
   queue 0s`. A thinking model's label ends with `· thinks` (#236).
@@ -1064,8 +1054,7 @@ Rates as an API:
   cap as `max_tokens` and never guess it; the gateway forwards what
   the client chose (#114's raise retired — the published number is
   the one owner of the budget).
-- **Rank** places spot siblings below their interactive twins in
-  pickers and search.
+- **Rank** keeps the catalog's curation order in pickers and search.
 - **Cost is published at groat face value.** The rates are the
   ledger's own numbers, in the guild's currency. A client that meters
   per-session cost can display the running tab from them. Pi's footer
@@ -1146,10 +1135,10 @@ ignore them, exactly as designed.
   curated model list, manual trust. Kill criterion: if usage doesn't
   stick after ~3 months, archive with pride.
 - **Phase 1:** the daemon matures — heartbeats, capacity ads,
-   activity-based preemption; router with locality, placement policy, and
-   interactive/spot queues, sensitivity-tier routing, receipt credits,
-   replay spot-checks, canary leak tests, moderation tier, client
-   secret-scanning before send.
+   activity-based preemption; router with locality, placement policy,
+   sensitivity-tier routing, receipt credits, replay spot-checks,
+   canary leak tests, moderation tier, client secret-scanning before
+   send.
 - **Phase 2:** direct client↔node QUIC with hole punching — the
   guildhall graduates to metadata-only + blind relay fallback, session
   pinning, popularity-based model replication, node trust scores.

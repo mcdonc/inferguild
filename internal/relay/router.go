@@ -318,10 +318,10 @@ func (r *Relay) classifyPickFailure(
 // pin's node when one stands (the scan skips it either way, routed
 // or not).
 //
-// The pin (#46) is in-memory and interactive-queue-only: a member's
-// follow-up request for the same model lands back on the node where
-// the model is hot, because first token and tok/s matter (DESIGN:
-// Routing — the KV cache is the point). The pin breaks on node
+// The pin (#46) is in-memory: a member's follow-up request for the
+// same model lands back on the node where the model is hot, because
+// first token and tok/s matter (DESIGN: Routing — the KV cache is
+// the point). The pin breaks on node
 // death, on a reroute (the home refused this job), when the node
 // stops advertising the model (it went cold), or when a gate refuses
 // the home (a floor the catalog raised, a digest it stopped
@@ -335,7 +335,7 @@ func (r *Relay) classifyPickFailure(
 // way a reroute moves it. Hot but out of free
 // slots keeps the pin: the cache is still warm, and the next request
 // with a free slot lands home — this request scans for capacity
-// elsewhere. The spot queue is phase 1; nothing here pins for it.
+// elsewhere.
 // A statistical rejecter (#276) does not break the pin: the ratio
 // sinks the home in the scan for fresh members, and the pin holds
 // until the home actually refuses this session's job — the reroute

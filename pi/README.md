@@ -5,13 +5,12 @@ guild's models live, from the guildhall's `GET /v1/models`.
 
 With this extension installed, pi shows the served Book of Rates
 in `/model`: every model at least one member node is serving right
-now, with live labels ("11 nodes hot · queue 0"), and spot twins
-ranked below their interactive siblings. Pi's footer hard-codes a
-`$` glyph and offers no currency field, so the extension supplies
-no cost rate. The groat figures stay on the guild side, where the
-currency is known. No `models.json` editing, no stale catalog: a
-node dropping a model removes it from the picker on the next
-refresh, and a lane adding one shows it.
+now, with live labels ("11 nodes hot · queue 0"). Pi's footer
+hard-codes a `$` glyph and offers no currency field, so the
+extension supplies no cost rate. The groat figures stay on the
+guild side, where the currency is known. No `models.json` editing,
+no stale catalog: a node dropping a model removes it from the
+picker on the next refresh, and a lane adding one shows it.
 
 ## Install
 

@@ -236,7 +236,6 @@ Full comparison and the empty-lane note:
 | assembly       | a members' meeting / governance vote        |
 | treasury       | where settled cash lands (deferred)         |
 | canary         | fake secret routed to a node to test leaks  |
-| spot queue     | discounted, preemptible background queue    |
 | personal node  | a member's own box hosting their own agent workspace |
 
 ## License
