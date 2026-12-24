@@ -376,10 +376,10 @@ func TestNotifySenderOf(t *testing.T) {
 	}
 }
 
-// TestNotifyNote pins the boot line: the off shape claims no
-// segment, the on shape names the inbox and the relay in force,
-// and a doorbell with no queue behind it claims nothing either —
-// the runServer warning names the missing flags instead.
+// TestNotifyNote pins the boot block's founder-mail line: the off
+// shape claims no line, the on shape names the inbox and the relay
+// in force, and a doorbell with no queue behind it claims nothing
+// either — the runServer warning names the missing flags instead.
 func TestNotifyNote(t *testing.T) {
 	if got := notifyNote(notifyCfg{}, "", true); got != "" {
 		t.Errorf("an off doorbell claimed %q", got)
@@ -389,14 +389,14 @@ func TestNotifyNote(t *testing.T) {
 	); got != "" {
 		t.Errorf("a queueless doorbell claimed %q", got)
 	}
-	want := "; founder mail: blessing notices to founder@g.example" +
+	want := "founder mail: blessing notices to founder@g.example" +
 		", verdict mail to members via 127.0.0.1:25"
 	if got := notifyNote(
 		notifyCfg{email: "founder@g.example"}, "", true,
 	); got != want {
 		t.Errorf("note = %q, want %q", got, want)
 	}
-	want = "; founder mail: blessing notices to founder@g.example" +
+	want = "founder mail: blessing notices to founder@g.example" +
 		", verdict mail to members via relay:2525"
 	if got := notifyNote(
 		notifyCfg{email: "founder@g.example"}, "relay:2525", true,

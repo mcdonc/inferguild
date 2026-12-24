@@ -74,7 +74,7 @@ for _ in $(seq 1 100); do
 done
 [ -n "$up" ] || fail "the guildhall never came up: $(cat "$tmp/guildhall.log")"
 grep -q "signup at GET and POST /signup/<code>" "$tmp/guildhall.log" \
-  || fail "the boot line does not name the signup page: $(grep 'listening' "$tmp/guildhall.log")"
+  || fail "the boot block does not name the signup page: $(grep 'listening' "$tmp/guildhall.log")"
 
 # The invite: the founder's one act. The draft self-executes.
 GUILD_TOKEN="$founder_mtok" "$tmp/guild" invite draft --to cy@example.com \

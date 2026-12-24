@@ -64,7 +64,7 @@ for _ in $(seq 1 100); do grep -q "listening" "$tmp/sink.log" && break; sleep 0.
 grep -q "listening" "$tmp/sink.log" || fail "the sink never came up: $(cat "$tmp/sink.log")"
 
 # The hall: holds in seconds, the relay wired, the founder's own
-# inbox on — the boot line must name the doorbell.
+# inbox on — the boot block must name the doorbell.
 "$tmp/guildhall" catalog keygen -o "$tmp/key.pem" > "$tmp/pub.pem" 2>/dev/null
 cp dev/catalog.json "$tmp/catalog.json"
 echo '{}' > "$tmp/node-tokens.json"
@@ -88,7 +88,7 @@ grep -q "listening on" "$tmp/guildhall.log" \
   || fail "the guildhall never came up: $(cat "$tmp/guildhall.log")"
 grep -q "absence doorbell: owner mail after 3s, founder model mail after 2s" \
   "$tmp/guildhall.log" \
-  || fail "the boot line does not name the doorbell: $(grep listening "$tmp/guildhall.log")"
+  || fail "the boot block does not name the doorbell: $(grep listening "$tmp/guildhall.log")"
 
 # Two members, two nodes, one model: cy and pat each take an
 # invite (the address rides it — the doorbell's recipient), join

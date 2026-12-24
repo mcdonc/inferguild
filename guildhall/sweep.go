@@ -270,11 +270,11 @@ func (s *sweepSweeper) sleepBeforeRetry() bool {
 	}
 }
 
-// sweepNote is the boot line's sweep segment (#265): the interval,
+// sweepNote is the boot block's sweep line (#265): the interval,
 // the slice, and the keep-back in force — the interval the loop
 // actually runs on, clamped like the loop's own.
 func sweepNote(cfg sweepCfg) string {
-	return "; sweep every " + cfg.every().String() + ": " +
+	return "sweep every " + cfg.every().String() + ": " +
 		strconv.FormatInt(cfg.sliceBP, 10) + "bp of the surplus above " +
 		strconv.FormatInt(cfg.keepBack, 10) + " kept back"
 }

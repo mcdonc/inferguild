@@ -722,7 +722,7 @@ The requirement is the friendlier of two thresholds:
 required = min(pct/100 · guild_lifetime, cap)
 ```
 
-Four guildhall flags set the rule, reported on the boot line:
+Four guildhall flags set the rule, reported on the boot block:
 
 - `--invite-since` (default 10) — the sponsor's percentage of guild
   lifetime.
@@ -759,7 +759,7 @@ prerogative: sponsor = cosigner = founder. This is what unblocks a
 one-member guild. The exemption belongs to the founder alone.
 
 **Member cap.** `--max-members N` (default 0, no cap) sets the
-number the founder chose: the guild stays closed at N. The boot line
+number the founder chose: the guild stays closed at N. The boot block
 reports the cap. When the hall holds N enabled members, no more
 invitations are offered. New drafts are refused with a 403 carrying
 the rulebook's sentence, and the founder is bound: the cap is a

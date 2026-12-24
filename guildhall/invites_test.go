@@ -542,9 +542,9 @@ func TestInviteFlagValidation(t *testing.T) {
 	}
 }
 
-// TestInviteNote pins the boot line's segment: the limits in force,
-// the member cap (#280), the founder, and the mail posture — and
-// silence when the surface is not mounted.
+// TestInviteNote pins the boot block's invitation line: the limits
+// in force, the member cap (#280), the founder, and the mail
+// posture — and silence when the surface is not mounted.
 func TestInviteNote(t *testing.T) {
 	c := inviteCfg{sponsorPct: 10, cosignerPct: 50,
 		sponsorWait: 90 * 24 * time.Hour, cosignerWait: 180 * 24 * time.Hour,
@@ -560,7 +560,7 @@ func TestInviteNote(t *testing.T) {
 			t.Errorf("note %q lacks %q", note, want)
 		}
 	}
-	// The cap set (#280): the boot line carries the number.
+	// The cap set (#280): the boot block carries the number.
 	cCap := c
 	cCap.maxMembers = 20
 	if got := inviteNote(cCap, true); !strings.Contains(
@@ -584,7 +584,7 @@ func TestInviteNote(t *testing.T) {
 		t.Errorf("founderless note = %q", got)
 	}
 	// The newly-legal shape (#121): a relay without a sender keeps
-	// the mail-off boot line — the relay alone carries no mail.
+	// the mail-off invitation line — the relay alone carries no mail.
 	c4 := c
 	c4.smtpFrom = ""
 	if got := inviteNote(c4, true); !strings.Contains(
@@ -796,7 +796,7 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 	}
 }
 
-// TestFoyerNoteOmitsUnmountedInvitePage pins the boot line's
+// TestFoyerNoteOmitsUnmountedInvitePage pins the boot block's
 // honesty: a ledgerless guildhall does not advertise the invite
 // page it would 404 on.
 func TestFoyerNoteOmitsUnmountedInvitePage(t *testing.T) {
