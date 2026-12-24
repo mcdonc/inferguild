@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\n  \"identity\": \"mock-engine b0\",\n  \"url\": \"http://127.0.0.1:8081\",\n  \"parallel\": 2,\n  \"models\": [\n    {\n      \"id\": \"mock-8b-q4\",\n      \"container\": \"gguf\",\n      \"path\": \"dev/weights\",\n      \"quant\": \"q4_0\",\n      \"context\": 8192\n    }\n  ]\n}\n")
