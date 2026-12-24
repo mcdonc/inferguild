@@ -56,7 +56,7 @@ func TestIssueForMember(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	out := captureVerb(t, func() int {
-		return runIssue([]string{
+		return runIssue(discardLog(), []string{
 			"--member", "ada", "--label", "laptop-openai",
 			"--hall", st.srv.URL,
 		})
@@ -84,7 +84,7 @@ func TestRevokePair(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	out := captureVerb(t, func() int {
-		return runRevoke([]string{
+		return runRevoke(discardLog(), []string{
 			"ada", "phone", "--hall", st.srv.URL,
 		})
 	})
@@ -101,7 +101,7 @@ func TestRevokePair(t *testing.T) {
 		t.Fatalf("founder revoke body lost the label: %s", st.body)
 	}
 	// A half pair — a member with no label — is a usage refusal.
-	if code := runRevoke([]string{
+	if code := runRevoke(discardLog(), []string{
 		"ada", "--hall", st.srv.URL,
 	}); code != 2 {
 		t.Fatalf("half-pair revoke exited %d, want 2", code)

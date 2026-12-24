@@ -52,7 +52,7 @@ func TestApproveParsesPositionals(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	out := captureVerb(t, func() int {
-		return runCatalogApprove([]string{
+		return runCatalogApprove(discardLog(), []string{
 			"alice", "qwen3-14b-q4", "--hall", srv.URL,
 		})
 	})
@@ -71,7 +71,7 @@ func TestApproveParsesPositionals(t *testing.T) {
 		delete(*got, k)
 	}
 	out = captureVerb(t, func() int {
-		return runCatalogApprove([]string{
+		return runCatalogApprove(discardLog(), []string{
 			"--tier", "t2", "--price", "2:4", "alice", "qwen3-14b-q4",
 			"--hall", srv.URL,
 		})
@@ -100,13 +100,13 @@ func TestApproveRefuses(t *testing.T) {
 	srv, _ := captureHall(t, "POST /catalog/proposals/approve",
 		`{}`, http.StatusOK)
 
-	if code := runCatalogApprove([]string{
+	if code := runCatalogApprove(discardLog(), []string{
 		"--hall", srv.URL,
 	}); code != 2 {
 		t.Fatalf("a memberless approve exited %d, want 2", code)
 	}
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
-	if code := runCatalogApprove([]string{
+	if code := runCatalogApprove(discardLog(), []string{
 		"alice", "qwen3-14b-q4", "--price", "2:4x", "--hall", srv.URL,
 	}); code != 2 {
 		t.Fatalf("a junk price half exited %d, want 2", code)
@@ -120,7 +120,7 @@ func TestDenyRequiresReason(t *testing.T) {
 		`{}`, http.StatusOK)
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
-	if code := runCatalogDeny([]string{
+	if code := runCatalogDeny(discardLog(), []string{
 		"alice", "qwen3-14b-q4", "--hall", srv.URL,
 	}); code != 2 {
 		t.Fatalf("a reasonless deny exited %d, want 2", code)
@@ -136,7 +136,7 @@ func TestProposalsAndList(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
 	out := captureVerb(t, func() int {
-		return runCatalogProposals([]string{"--hall", srv.URL})
+		return runCatalogProposals(discardLog(), []string{"--hall", srv.URL})
 	})
 	if out.code != 0 || !strings.Contains(out.exit, "mock-8b-q4") {
 		t.Fatalf("proposals: exit %d, output %s", out.code, out.exit)
@@ -154,7 +154,7 @@ func TestProposalsAndList(t *testing.T) {
 	// var); point it at a buffer for the capture.
 	oldOut, buf := catalogOut, &bytes.Buffer{}
 	catalogOut = buf
-	code := runCatalogList([]string{"--hall", srv2.URL})
+	code := runCatalogList(discardLog(), []string{"--hall", srv2.URL})
 	catalogOut = oldOut
 	if code != 0 ||
 		!strings.Contains(buf.String(), "mock-8b-q4") ||
@@ -171,7 +171,7 @@ func TestQueueRefusedReportsSentence(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_plain_test")
 
 	out := captureVerbErr(t, func() int {
-		return runCatalogProposals([]string{"--hall", srv.URL})
+		return runCatalogProposals(captureLog(), []string{"--hall", srv.URL})
 	})
 	if out.code != 1 || !strings.Contains(out.err, "cohort") {
 		t.Fatalf("refused proposals: exit %d, stderr %s",
@@ -191,7 +191,7 @@ func TestApproveHallBeforePair(t *testing.T) {
 	t.Setenv("GUILD_HALL", "")
 
 	out := captureVerb(t, func() int {
-		return runCatalogApprove([]string{
+		return runCatalogApprove(discardLog(), []string{
 			"--hall", srv.URL, "alice", "qwen3-14b-q4",
 		})
 	})
@@ -206,7 +206,7 @@ func TestApproveHallBeforePair(t *testing.T) {
 	srv2, got2 := captureHall(t, "POST /catalog/proposals/deny",
 		`{"denied": true}`, http.StatusOK)
 	out = captureVerb(t, func() int {
-		return runCatalogDeny([]string{
+		return runCatalogDeny(discardLog(), []string{
 			"--hall", srv2.URL, "alice", "qwen3-14b-q4",
 			"--reason", "wrong shape",
 		})

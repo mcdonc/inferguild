@@ -9,9 +9,25 @@ package main
 import (
 	"bytes"
 	"io"
+	"log/slog"
 	"os"
 	"testing"
 )
+
+// captureLog returns a logger writing to the current os.Stderr.
+// Build it inside a capture closure — the ones captureVerbErr and
+// swapStdStreams set up — so the log lines ride the pipe and the
+// test can assert on them. Built outside a closure it writes to the
+// real stderr instead.
+func captureLog() *slog.Logger {
+	return slog.New(slog.NewTextHandler(os.Stderr, nil))
+}
+
+// discardLog returns a logger that throws everything away — for
+// tests that exercise a verb's exit code or stdout, not its log.
+func discardLog() *slog.Logger {
+	return slog.New(slog.DiscardHandler)
+}
 
 // captureVerb runs fn with os.Stdout through a pipe and returns the
 // captured text plus fn's exit code. The drain goroutine copies

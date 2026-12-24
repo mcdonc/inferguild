@@ -696,7 +696,9 @@ func TestServeStateDirDefaults(t *testing.T) {
 // one-sided change to the default shows up here as a missing address
 // in the usage output.
 func TestStatusDefaultHall(t *testing.T) {
-	got := captureVerbErr(t, func() int { return runStatus([]string{"-h"}) })
+	got := captureVerbErr(t, func() int {
+		return runStatus(captureLog(), []string{"-h"})
+	})
 	if got.code != 2 {
 		t.Errorf("runStatus(-h) exit = %d, want 2", got.code)
 	}

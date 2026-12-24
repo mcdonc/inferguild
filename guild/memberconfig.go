@@ -28,6 +28,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -47,8 +48,10 @@ type memberConfig struct {
 // config file and writes its hall into the flag the command line
 // left alone. The returned config carries the tokenfile for the key
 // resolution. Exit 2 with a printed error when the file refuses.
-func applyMemberConfig(fs *flag.FlagSet) (*memberConfig, int) {
-	return overlayMemberConfig(fs, explicitFlags(fs), "hall")
+func applyMemberConfig(
+	log *slog.Logger, fs *flag.FlagSet,
+) (*memberConfig, int) {
+	return overlayMemberConfig(log, fs, explicitFlags(fs), "hall")
 }
 
 // explicitFlags records which flags the command line set, the
@@ -65,15 +68,15 @@ func explicitFlags(fs *flag.FlagSet) map[string]bool {
 // set flags; the catalog verbs' two-pass parse merges its two
 // passes' sets before calling here.
 func overlayMemberConfig(
-	fs *flag.FlagSet, explicit map[string]bool, hallFlag string,
+	log *slog.Logger, fs *flag.FlagSet, explicit map[string]bool, hallFlag string,
 ) (*memberConfig, int) {
 	cfg, err := loadMemberConfig(fs, explicit)
 	if err == nil && cfg.hall != "" && !explicit[hallFlag] {
 		err = fs.Set(hallFlag, cfg.hall)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: %s: %v\n",
-			strings.TrimPrefix(fs.Name(), "guild "), err)
+		log.Error("guild: the member config", "verb",
+			strings.TrimPrefix(fs.Name(), "guild "), "err", err)
 		return nil, 2
 	}
 	return cfg, 0
@@ -199,11 +202,11 @@ func seedConfigPath(from, to *flag.FlagSet) {
 // verbs' pair-behind-flags parse counts a --hall from either pass
 // as set, so the two passes' explicit sets merge here.
 func overlayMergedConfig(
-	fs *flag.FlagSet, firstPass map[string]bool,
+	log *slog.Logger, fs *flag.FlagSet, firstPass map[string]bool,
 ) (*memberConfig, int) {
 	explicit := explicitFlags(fs)
 	for k := range firstPass {
 		explicit[k] = true
 	}
-	return overlayMemberConfig(fs, explicit, "hall")
+	return overlayMemberConfig(log, fs, explicit, "hall")
 }

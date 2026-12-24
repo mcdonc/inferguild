@@ -175,7 +175,7 @@ func (e *attachEnv) run(t *testing.T, extra ...string) (int, string) {
 		"--state", e.state,
 		"--engine", filepath.Join(e.state, "engine.json"),
 	}, extra...)
-	out := captureVerbErr(t, func() int { return runAttach(args) })
+	out := captureVerbErr(t, func() int { return runAttach(captureLog(), args) })
 	return out.code, out.err
 }
 
@@ -465,7 +465,7 @@ func (e *attachEnv) runNoContext(
 		"--state", e.state,
 		"--engine", filepath.Join(e.state, "engine.json"),
 	}
-	out := captureVerbErr(t, func() int { return runAttach(args) })
+	out := captureVerbErr(t, func() int { return runAttach(captureLog(), args) })
 	return out.code, out.err
 }
 
