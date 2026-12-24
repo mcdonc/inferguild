@@ -327,11 +327,15 @@ func (t *Tracker) Flush() {
 	// load failed — it deletes aged-out rows the window has already
 	// forgotten, never in-window data.
 	if now.Sub(t.lastPrune) >= t.cfg.BucketSize {
-		t.lastPrune = now
 		if n, err := t.store.ReliabilityPruneBefore(cutoff); err != nil {
 			t.log.Error("reliability bucket prune failed", "err", err)
-		} else if n > 0 {
-			t.log.Debug("reliability window pruned", "buckets", n)
+		} else {
+			// The clock advances only on success: a failed DELETE
+			// retries on the next flush, not a bucket size later.
+			t.lastPrune = now
+			if n > 0 {
+				t.log.Debug("reliability window pruned", "buckets", n)
+			}
 		}
 	}
 	// A window load that failed leaves this run's history partial.
@@ -427,13 +431,15 @@ func (t *Tracker) Interrupted(nodeID string, count int) {
 	if count <= 0 {
 		return
 	}
+	// The gate check and the count share one lock hold: a
+	// StopCountingInterruptions landing between them would otherwise
+	// drop a count for a session that ended before shutdown began.
 	t.mu.Lock()
-	stopping := t.stopCountingInterruptions
-	t.mu.Unlock()
-	if stopping {
+	defer t.mu.Unlock()
+	if t.stopCountingInterruptions {
 		return
 	}
-	t.countLocked(nodeID, 0, int64(count))
+	t.countUnlocked(nodeID, 0, int64(count))
 }
 
 // StopCountingInterruptions marks the tracker as shutting down:
@@ -476,12 +482,17 @@ func (t *Tracker) Snapshot() map[string]Totals {
 }
 
 // countLocked adds completed and interrupted to the node's current
-// hour bucket. t.mu must be held.
+// hour bucket.
 func (t *Tracker) countLocked(nodeID string, completed, interrupted int64) {
-	now := t.cfg.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.countUnlocked(nodeID, completed, interrupted)
+}
 
+// countUnlocked adds completed and interrupted to the node's current
+// hour bucket. t.mu must be held.
+func (t *Tracker) countUnlocked(nodeID string, completed, interrupted int64) {
+	now := t.cfg.Now()
 	b := t.bucketLocked(nodeID, now)
 	b.Completed += completed
 	b.Interrupted += interrupted

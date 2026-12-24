@@ -95,6 +95,12 @@ func (s *fakeStore) count(t *testing.T) int {
 	return len(s.rows)
 }
 
+func (s *fakeStore) pruneCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.pruned)
+}
+
 var errFakeSave = &fakeSaveError{}
 
 type fakeSaveError struct{}
@@ -484,6 +490,11 @@ func TestLoadFailureRefusesToPersist(t *testing.T) {
 	if snap := tr.Snapshot(); snap["n1"].AdvertisedMs != 90_000 {
 		t.Errorf("in-memory AdvertisedMs = %d, want 90000",
 			snap["n1"].AdvertisedMs)
+	}
+	// The prune still runs under a load failure: it deletes only
+	// aged-out rows the window has forgotten, never in-window data.
+	if store.pruneCount() == 0 {
+		t.Errorf("the store prune never ran under a load failure")
 	}
 }
 
