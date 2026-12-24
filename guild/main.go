@@ -59,13 +59,15 @@
 // end — the markers must reach the client and appear nowhere else.
 // Manifest digests, attestation cross-examination, and TLS are
 // later subissues; see issue #1, the phase-0 checklist.
+//
+// The command tree lives in cli.go (issue #290): one cobra command
+// per verb, the help generated from the declared tree.
 package main
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -89,139 +91,13 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
-	"github.com/mcdonc/inferguild/internal/halladdr"
-	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/protocol"
+	"github.com/spf13/cobra"
 )
 
 // version is stamped at build time by the Makefile via
 // -ldflags "-X main.version=...". "dev" marks an unstamped build.
 var version = "dev"
-
-func main() {
-	// The verb dispatch (issue #157): one binary, three scopes.
-	// Serving: `guild serve` (the systemd unit's daemon), `guild
-	// setup` (the guided intake), `guild catalog` (#180), and the
-	// `guild pause`/`resume`/`status` control clients. Member: `guild
-	// join`, `attach`, `address`, `issue`, `revoke`, `tab`, `invite`,
-	// `leaderboard` (#285) — the hall's Bearer API from the member's
-	// own machine, the member token typed, piped, or read from the
-	// config's tokenfile, never argv.
-	// Founder (#191): `guild catalog proposals|approve|deny` and the
-	// founder's halves of the token verbs, under the founder gate
-	// (the --founder name or the founding-cohort mark, checked
-	// hall-side). No verb: usage, exit 2.
-	// The CLI's shared logger (#288): one text-handler logger for
-	// every verb's diagnostics, built once here and threaded into the
-	// runners. The daemon keeps its own.
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if len(os.Args) > 1 {
-		dispatch(os.Args[1], os.Args[2:], log)
-	}
-	fmt.Fprintf(os.Stderr, usageText, halladdr.Base())
-	os.Exit(2)
-}
-
-// runners are the verbs whose whole command line goes to one
-// runner, across the scopes (issue #157): serving and member. The
-// control clients and the catalog's sub-verbs carry their own
-// routing in dispatch.
-var runners = map[string]func(*slog.Logger, []string) int{
-	// serving: the guided intake. The daemon (`serve`) keeps its own
-	// logger and is dispatched apart, below.
-	"setup": runSetup,
-	// member: the hall's Bearer API from the member's own machine
-	// — the member token typed, piped, or read from the config's
-	// tokenfile, never argv.
-	"join":        runJoin,
-	"attach":      runAttach,
-	"address":     runAddress,
-	"issue":       runIssue,
-	"revoke":      runRevoke,
-	"tab":         runTab,
-	"leaderboard": runLeaderboard,
-	"invite":      runInvite,
-}
-
-// dispatch routes one verb to its runner and exits with the
-// runner's code. A verb nothing claims returns here, and main
-// answers with the usage.
-func dispatch(verb string, args []string, log *slog.Logger) {
-	// The daemon becomes one, with its own logger; the CLI verbs take
-	// the shared one (#288).
-	if verb == "serve" {
-		os.Exit(runDaemon(args))
-	}
-	if run, ok := runners[verb]; ok {
-		os.Exit(run(log, args))
-	}
-	switch verb {
-	case "pause", "resume", "status":
-		if run, ok := controlCommands[verb]; ok {
-			os.Exit(run(log, args))
-		}
-	case "catalog":
-		// The founder's queue verbs (#191) take sub-verbs;
-		// anything else — the offline view's own flags — stays
-		// #180's read.
-		if len(args) > 0 {
-			switch args[0] {
-			case "proposals", "approve", "deny", "list":
-				os.Exit(runCatalogQueue(log, args))
-			}
-		}
-		os.Exit(runCatalogView(args))
-	}
-}
-
-// usageText is the bare `guild` answer: the verbs, three scopes,
-// one screen. An unknown verb lands here too.
-const usageText = `usage: guild <verb> [flags]
-
-member verbs (the hall's Bearer API; the member token is typed,
-piped, or read from the config's tokenfile — never argv):
-  guild join <invite-code>        redeem an invite; the member token prints once
-  guild attach                    mint this machine's node identity and
-                                  configure the engine — one command, bare
-                                  machine to serving node (#242)
-  guild address set <address>     re-point the account's address
-  guild issue|revoke          mint and revoke API keys for your apps
-  guild tab                       the pull-record view: the numbers, the records
-  guild leaderboard               the guild's one board: groats released,
-                                  rolling 90 days, top ten places
-  guild invite draft|cosign|show|list
-                                  the two-member attestation flow (#117)
-
-founder verbs (the same Bearer API, the founding cohort alone —
-the founder's member token from $GUILD_TOKEN, the config's
-  tokenfile, stdin, or the prompt):
-  guild catalog proposals|approve|deny
-                                  read and decide the model-proposal queue
-  guild catalog list              the hall's accepted Book of Rates
-  guild issue --member <name> --label <app>
-                                  mint an API key for a member
-  guild revoke <member> <label>
-                                  kill a member's app token by name
-
-serving verbs (the daemon under the same roof):
-  guild serve                     run the daemon (the systemd unit's ExecStart)
-  guild setup probe|locate|check|write|schema
-                                  the guided intake's local verbs
-  guild catalog                   the accepted Book of Rates (offline, from
-                                  the daemon's verified snapshot)
-  guild pause | resume | status   the running daemon's control clients
-
-flags every member and founder verb takes: --hall URL (default
-$GUILD_HALL or %s); the member token comes from $GUILD_TOKEN, the
-config file's tokenfile, stdin when piped, or the terminal prompt.
-
-the member config file (#226) carries the stable settings once:
-$XDG_CONFIG_HOME/guild/config.yaml (default ~/.config/guild/
-config.yaml) holds two lowercase keys — hall, the hall's URL, and
-tokenfile, the path to the file holding the member token, never
-  the token itself. An explicitly set flag wins over the file. --config <path>
-names another one.
-`
 
 // runDaemon is the daemon proper (`guild serve`): flags in,
 // identity and engine config resolved, the pause authority wired
@@ -238,38 +114,20 @@ type daemonOpts struct {
 	allowedHosts   string
 }
 
-// daemonFlags parses `guild serve`'s flags. The second return is
-// the exit code for the shapes that stop before the daemon runs:
-// a parse error (2) and --version (0).
-func daemonFlags(args []string) (*daemonOpts, int) {
-	fs := flag.NewFlagSet("guild serve", flag.ContinueOnError)
-	usage.Set(fs, "guild serve --guildhall <url> [--state <dir>]")
-	fs.SetOutput(os.Stderr)
-	opts := &daemonOpts{}
-	fs.StringVar(&opts.guildhallURL, "guildhall", halladdr.Node(),
-		"guildhall /node URL (plain ws:// in dev; TLS is a later subissue)")
-	fs.StringVar(&opts.stateDir, "state", defaultStateDir(),
-		"state directory: node.json holds the identity that guild attach "+
-			"minted (0600); the directory is created when missing")
-	fs.StringVar(&opts.enginePath, "engine", "",
-		"path to the engine config (JSON: identity, url or command, models); "+
-			"default <state>/engine.json — the config guild attach wrote")
-	fs.StringVar(&opts.catalogKeyPath, "catalog-key", "",
-		"path to the guild catalog key's public half (PKCS#8/PKIX PEM); "+
-			"default <state>/catalog.pub — the trust root guild attach pinned. "+
-			"No key, no model loads: §4's verify-before-load")
-	fs.StringVar(&opts.allowedHosts, "allowed-hosts", "",
-		"path to the tripwire overlay file (#123): engine hosts the founder "+
-			"excepted from the local-address rule — JSON with an "+
-			`"engine_host_exceptions"`+" array, e.g. [\"10.0.0.5\"]; the rule "+
-			"itself is built in (engine urls must point at this machine)")
-	showVersion := fs.Bool("version", false, "print name and version, exit 0")
-	if err := fs.Parse(args); err != nil {
-		return nil, 2
-	}
-	if *showVersion {
-		fmt.Println("guild", version)
-		return nil, 0
+// resolveDaemonOpts reads `guild serve`'s flags off the command
+// (cli.go declares them) and resolves the state dir's defaults.
+func resolveDaemonOpts(cmd *cobra.Command) *daemonOpts {
+	guildhallURL, _ := cmd.Flags().GetString("guildhall")
+	stateDir, _ := cmd.Flags().GetString("state")
+	enginePath, _ := cmd.Flags().GetString("engine")
+	catalogKeyPath, _ := cmd.Flags().GetString("catalog-key")
+	allowedHosts, _ := cmd.Flags().GetString("allowed-hosts")
+	opts := &daemonOpts{
+		guildhallURL:   guildhallURL,
+		stateDir:       stateDir,
+		enginePath:     enginePath,
+		catalogKeyPath: catalogKeyPath,
+		allowedHosts:   allowedHosts,
 	}
 	// The state dir is the daemon's whole configuration (#252): an
 	// unset engine or catalog-key flag resolves to the state dir's
@@ -282,7 +140,7 @@ func daemonFlags(args []string) (*daemonOpts, int) {
 	if opts.catalogKeyPath == "" {
 		opts.catalogKeyPath = filepath.Join(opts.stateDir, "catalog.pub")
 	}
-	return opts, 0
+	return opts
 }
 
 // daemonBoot resolves what the daemon runs on before any loop
@@ -299,8 +157,7 @@ type daemonBootBits struct {
 	code   int
 }
 
-func daemonBoot(opts *daemonOpts) daemonBootBits {
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+func daemonBoot(log *slog.Logger, opts *daemonOpts) daemonBootBits {
 	// RAM-only discipline, first thing after the flag check (#23):
 	// a core dump is RAM on disk, so disarm it for this process
 	// before anything else runs — the engine children inherit the
@@ -336,18 +193,18 @@ func daemonBoot(opts *daemonOpts) daemonBootBits {
 	}
 }
 
-func runDaemon(args []string) int {
-	opts, code := daemonFlags(args)
-	if code != 0 || opts == nil {
-		return code
+func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	if showVersion, _ := cmd.Flags().GetBool("version"); showVersion {
+		fmt.Println("guild", version)
+		return 0
 	}
-	boot := daemonBoot(opts)
+	opts := resolveDaemonOpts(cmd)
+	boot := daemonBoot(log, opts)
 	if boot.code != 0 {
 		return boot.code
 	}
 	engCfg, store, ident :=
 		boot.engCfg, boot.store, boot.ident
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// The proposal lane's handle, declared before the dialer's config
 	// (the catalog gate closes over it) and built after the dialer
 	// (its Send is the dialer's Propose). Run starts below, after the
@@ -592,45 +449,23 @@ func dialPath(resolved, stateDir string) string {
 	return resolved
 }
 
-// controlCommands are the CLI subcommands that talk to a running
-// daemon instead of becoming one: verb → the flags-then-run pair.
-// pause/resume are control-socket clients; status is that plus the
-// guildhall's account route (#55).
-var controlCommands = map[string]func(*slog.Logger, []string) int{
-	"pause": func(log *slog.Logger, args []string) int {
-		return runControl(log, "pause", args)
-	},
-	"resume": func(log *slog.Logger, args []string) int {
-		return runControl(log, "resume", args)
-	},
-	"status": runStatus,
-}
-
 // runControl is the CLI half of `guild pause` / `guild resume`:
 // speak one command to the daemon's control socket, print the
 // state it landed on, and exit. No daemon is a clear error, not a
 // hang and not a silence — exit 1, the socket's path named.
-func runControl(log *slog.Logger, cmd string, args []string) int {
-	fs := flag.NewFlagSet("guild "+cmd, flag.ContinueOnError)
-	usage.Set(fs, "guild "+cmd+" [--state <dir>]")
-	stateDir := fs.String(
-		"state",
-		defaultStateDir(),
-		"state directory (its guild.sock is the control socket)",
-	)
-	fs.SetOutput(os.Stderr)
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	path := socketPath(*stateDir)
-	resp, err := ctl.Call(dialPath(path, *stateDir), cmd)
+func runControl(
+	log *slog.Logger, cmdName string, cmd *cobra.Command, args []string,
+) int {
+	stateDir, _ := cmd.Flags().GetString("state")
+	path := socketPath(stateDir)
+	resp, err := ctl.Call(dialPath(path, stateDir), cmdName)
 	if err != nil {
-		log.Error("guild: the control call failed", "cmd", cmd, "err", err)
+		log.Error("guild: the control call failed", "cmd", cmdName, "err", err)
 		return 1
 	}
 	if !resp.OK {
 		log.Error("guild: the control call was refused",
-			"cmd", cmd, "error", resp.Error)
+			"cmd", cmdName, "error", resp.Error)
 		return 1
 	}
 	if resp.State == protocol.NodeStatePaused {
@@ -663,44 +498,27 @@ type statusAccount struct {
 // tokens on the machines that call the OpenAI surface).
 // Either half may fail alone — the report prints what it got and
 // names what it could not; only both failing is a failed command.
-func runStatus(log *slog.Logger, args []string) int {
-	fs := flag.NewFlagSet("guild status", flag.ContinueOnError)
-	usage.Set(fs, "guild status [--guildhall <url>] [--state <dir>]")
-	stateDir := fs.String(
-		"state",
-		defaultStateDir(),
-		"state directory (its guild.sock is the control socket; its "+
-			"node.json the ledger half's identity)",
-	)
-	guildhall := fs.String(
-		"guildhall",
-		halladdr.Base(),
-		"the guildhall's HTTP base URL (https when it serves TLS)",
-	)
-	fs.String("config", "",
-		"path to the member config file (#226): its hall fills --guildhall "+
-			"when the command line left it alone; default "+
-			"$XDG_CONFIG_HOME/guild/config.yaml")
-	fs.SetOutput(os.Stderr)
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
+func runStatus(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	// The config file's hall fills --guildhall when the command line
 	// left it alone (#226); the daemon-local flags stay per invocation.
-	_, code := overlayMemberConfig(log, fs, explicitFlags(fs), "guildhall")
+	// Read the flags after the overlay so the file's hall is the one
+	// that reaches the ledger half.
+	_, code := overlayMemberConfig(log, cmd, explicitFlags(cmd), "guildhall")
 	if code != 0 {
 		return code
 	}
+	stateDir, _ := cmd.Flags().GetString("state")
+	guildhall, _ := cmd.Flags().GetString("guildhall")
 
 	servingOK, ledgerOK := false, false
-	resp, err := statusServing(*stateDir)
+	resp, err := statusServing(stateDir)
 	if err != nil {
 		log.Warn("guild: the serving half failed", "err", err)
 	} else {
 		printServing(resp)
 		servingOK = true
 	}
-	acct, err := statusLedger(*guildhall, *stateDir)
+	acct, err := statusLedger(guildhall, stateDir)
 	var usage *usageError
 	switch {
 	case err == nil:

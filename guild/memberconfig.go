@@ -26,7 +26,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -34,6 +33,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"gopkg.in/yaml.v3"
 )
 
@@ -49,34 +50,34 @@ type memberConfig struct {
 // left alone. The returned config carries the tokenfile for the key
 // resolution. Exit 2 with a printed error when the file refuses.
 func applyMemberConfig(
-	log *slog.Logger, fs *flag.FlagSet,
+	log *slog.Logger, cmd *cobra.Command,
 ) (*memberConfig, int) {
-	return overlayMemberConfig(log, fs, explicitFlags(fs), "hall")
+	return overlayMemberConfig(log, cmd, explicitFlags(cmd), "hall")
 }
 
 // explicitFlags records which flags the command line set, the
 // overlay's "an explicitly set flag wins" rule.
-func explicitFlags(fs *flag.FlagSet) map[string]bool {
+func explicitFlags(cmd *cobra.Command) map[string]bool {
 	explicit := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	cmd.Flags().Visit(func(f *pflag.Flag) { explicit[f.Name] = true })
 	return explicit
 }
 
 // overlayMemberConfig writes the file's hall into hallFlag (the
 // member verbs' --hall; `guild status` names it --guildhall),
 // skipped when the command line set the flag. explicit carries the
-// set flags; the catalog verbs' two-pass parse merges its two
-// passes' sets before calling here.
+// set flags.
 func overlayMemberConfig(
-	log *slog.Logger, fs *flag.FlagSet, explicit map[string]bool, hallFlag string,
+	log *slog.Logger, cmd *cobra.Command,
+	explicit map[string]bool, hallFlag string,
 ) (*memberConfig, int) {
-	cfg, err := loadMemberConfig(fs, explicit)
+	cfg, err := loadMemberConfig(cmd, explicit)
 	if err == nil && cfg.hall != "" && !explicit[hallFlag] {
-		err = fs.Set(hallFlag, cfg.hall)
+		err = cmd.Flags().Set(hallFlag, cfg.hall)
 	}
 	if err != nil {
 		log.Error("guild: the member config", "verb",
-			strings.TrimPrefix(fs.Name(), "guild "), "err", err)
+			strings.TrimPrefix(cmd.CommandPath(), "guild "), "err", err)
 		return nil, 2
 	}
 	return cfg, 0
@@ -89,10 +90,10 @@ func overlayMemberConfig(
 // `--config "$UNSET_VAR"` is a shell bug, not a request for the
 // default file.
 func loadMemberConfig(
-	fs *flag.FlagSet, explicit map[string]bool,
+	cmd *cobra.Command, explicit map[string]bool,
 ) (*memberConfig, error) {
 	path := ""
-	if f := fs.Lookup("config"); f != nil {
+	if f := cmd.Flags().Lookup("config"); f != nil {
 		path = f.Value.String()
 	}
 	if path == "" {
@@ -184,29 +185,4 @@ func defaultMemberConfigPath() string {
 		return ""
 	}
 	return filepath.Join(dir, "guild", "config.yaml")
-}
-
-// seedConfigPath carries the first pass's --config into the second
-// pass's flag set (#226), so a path named before the pair is not
-// lost when the second pass builds its own set. The second pass's
-// own --config, parsed after the seed, still wins.
-func seedConfigPath(from, to *flag.FlagSet) {
-	v := from.Lookup("config")
-	if v != nil && v.Value.String() != "" {
-		_ = to.Set("config", v.Value.String())
-	}
-}
-
-// overlayMergedConfig is the two-pass verbs' overlay (#226): the
-// file fills the hall flag when neither pass set it. The catalog
-// verbs' pair-behind-flags parse counts a --hall from either pass
-// as set, so the two passes' explicit sets merge here.
-func overlayMergedConfig(
-	log *slog.Logger, fs *flag.FlagSet, firstPass map[string]bool,
-) (*memberConfig, int) {
-	explicit := explicitFlags(fs)
-	for k := range firstPass {
-		explicit[k] = true
-	}
-	return overlayMemberConfig(log, fs, explicit, "hall")
 }

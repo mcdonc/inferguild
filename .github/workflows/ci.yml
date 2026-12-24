@@ -180,15 +180,15 @@ jobs:
       # binaries. make build is the stamped (ldflags) path; running
       # the binaries is the smoke test. Both mains now run long-lived
       # loops (guildhall serves #8; daemon dials forever #12), so
-      # both smoke runs are -version — a looping main must not hang
+      # both smoke runs are --version — a looping main must not hang
       # CI.
       - name: make build + smoke-run the binaries
         run: |
           devenv shell -- bash -c '
             set -e
             make build
-            bin/guild serve -version
-            bin/guildhall -version
+            bin/guild serve --version
+            bin/guildhall --version
           '
 
   # The NixOS flake (issues #19, #77, #76, #157): the guildhall and guild

@@ -40,22 +40,21 @@ func TestBoxCLI(t *testing.T) {
 	}
 
 	// No ledger named is a usage refusal.
-	if exit := runBox(discardLog(), []string{}); exit != 2 {
+	if exit, _, _ := execGuildhall(t, "box"); exit != 2 {
 		t.Fatalf("no-ledger box exit = %d, want 2", exit)
 	}
 	// A stray word is a usage refusal too: the verb takes no
 	// positionals.
-	if exit := runBox(
-		discardLog(), []string{"extra", "--ledger", path},
+	if exit, _, _ := execGuildhall(t, "box",
+		"extra", "--ledger", path,
 	); exit != 2 {
 		t.Fatalf("positional box exit = %d, want 2", exit)
 	}
 
-	out := captureOutput(t, func() {
-		if exit := runBox(discardLog(), []string{"--ledger", path}); exit != 0 {
-			t.Fatalf("box exit = %d, want 0", exit)
-		}
-	})
+	code, out, _ := execGuildhall(t, "box", "--ledger", path)
+	if code != 0 {
+		t.Fatalf("box exit = %d, want 0", code)
+	}
 	if !strings.Contains(out, "the common box") ||
 		!strings.Contains(out, "30 groats") {
 		t.Fatalf("box output %q lacks the depth", out)

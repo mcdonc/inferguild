@@ -67,7 +67,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"log/slog"
 	"net"
@@ -81,7 +80,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/account"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/credstore"
-	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -89,304 +87,96 @@ import (
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/internal/release"
 	"github.com/mcdonc/inferguild/internal/reliability"
-	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/protocol"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // version is stamped at build time by the Makefile via
 // -ldflags "-X main.version=...". "dev" marks an unstamped build.
 var version = "dev"
 
-func main() {
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if code, ran := subcommandExit(log); ran {
-		os.Exit(code)
-	}
-
-	addr := flag.String("addr", halladdr.Listen(), "listen address")
-	tokensPath := flag.String(
-		"tokens",
-		"",
-		"path to a pre-#232 tokens file to seed the ledger from "+
-			"(JSON: node_id → token or {token, member}); the seed lands once — "+
-			"node tokens live in the ledger, and the member API's "+
-			"POST /nodes mints there (#242)",
-	)
-	auth := flag.Bool(
-		"auth",
-		true,
-		"auth on the OpenAI surface (Bearer API keys from --api-keys; a "+
-			"request without a valid token — a member token included — gets 401). "+
-			"The dev loop passes --auth=false explicitly — auth is the default, "+
-			"not the silent mode",
-	)
-	memberTokensPath := flag.String(
-		"member-tokens",
-		"",
-		"path to a pre-#232 member-tokens file to seed the ledger from "+
-			"(JSON of token-hash → {member, issued} — hashes only); the seed "+
-			"lands once, so a revoke never resurrects; mint with "+
-			"'guildhall token issue --member <name> --ledger <path>'",
-	)
-	apiKeysPath := flag.String(
-		"api-keys",
-		"",
-		"path to a pre-#232 api-keys file to seed the ledger from (JSON of "+
-			"token-hash → {member, label, issued} — hashes only); the seed lands "+
-			"once — the OpenAI surface authenticates from the ledger: the member mints "+
-			"with 'guild issue --label <app>', the founder mints for a member "+
-			"with 'guild issue --member <name> --label <app>' and revokes "+
-			"with 'guild revoke <member> <label>'",
-	)
-	tlsCert := flag.String(
-		"tls-cert",
-		"",
-		"path to the TLS certificate chain (PEM) — with --tls-key, one listener "+
-			"serves https/wss; operator-provided certs (ACME stays out: a fronting "+
-			"proxy is the other road)",
-	)
-	tlsKeyPath := flag.String(
-		"tls-key",
-		"",
-		"path to the TLS private key (PEM)",
-	)
-	ledgerPath := flag.String(
-		"ledger",
-		"",
-		"path to the ledger store (SQLite: members, floors, the append-only "+
-			"journal; the dev member is seeded at boot; the relay writes metering "+
-			"rows (#33), spend entries (#34), and plausibility verdicts (#36))",
-	)
-	backupDir := flag.String(
-		"backup-dir",
-		"",
-		"directory for nightly ledger snapshots (VACUUM INTO — a consistent copy "+
-			"even under live writes; the guildhall snapshots itself, one less moving "+
-			"part; empty: no backups)",
-	)
-	backupInterval := flag.Duration(
-		"backup-interval",
-		24*time.Hour,
-		"time between ledger snapshots when --backup-dir is set (the nightly "+
-			"cadence; the first snapshot runs at boot)",
-	)
-	backupKeep := flag.Int(
-		"backup-keep",
-		14,
-		"snapshots kept in --backup-dir; older ones are pruned after each "+
-			"snapshot (the newest always survives — retention never deletes the only "+
-			"copy)",
-	)
-	catalogPath := flag.String(
-		"catalog",
-		"",
-		"path to the founder-curated catalog file (JSON: version + model "+
-			"manifests, PROTOCOL.md §4; loaded, signed, and published to nodes as "+
-			"catalog.update — a model with a manifest entry is priced and banded by it)",
-	)
-	catalogKeyPath := flag.String(
-		"catalog-key",
-		"",
-		"path to the guild's ed25519 signing key (PKCS#8 PEM, owner-only 0600; "+
-			"signs the catalog — mint one with 'guildhall catalog keygen')",
-	)
-	releaseDir := flag.String(
-		"release-dir",
-		"",
-		"path to the staged release dir (guild tarballs per platform, "+
-			"SHA256SUMS, the pinned public key, guild.version; enables the "+
-			"release channel: /release/<file> at stable URLs. "+
-			"Integrity is checksum coverage at boot — the set's provenance "+
-			"lives in wherever it came from (a Nix closure, or your staging)",
-	)
-	rate := flag.Int64(
-		"rate",
-		1,
-		"groats per 1,000 tokens — the default rate for every model (0: the "+
-			"guild is free, rows but no entries; per-model rates arrive with the "+
-			"Book of Rates)",
-	)
-	floor := flag.Int64(
-		"floor",
-		-100,
-		"groats — the floor for members without a floors row: the assembly's "+
-			"number, curated by the founder in phase 0; ≤ 0",
-	)
-	drawCapDefault := flag.Int64(
-		"draw-cap-default",
-		0,
-		"groats — the guild's draw cap for members with no draw_cap row "+
-			"(#266): when the floor gate would refuse, the common box funds the "+
-			"member up to this cap per sweep interval; 0 until the assembly "+
-			"grants one",
-	)
-	maxTokens := flag.Int(
-		"max-tokens",
-		2048,
-		"worst-case tokens a request that omits max_tokens is priced at in the "+
-			"floor check",
-	)
-	assuranceFloor := flag.String(
-		"assurance-floor",
-		"declared",
-		"the moot's dispatch floor (#84): the assurance rung — declared, "+
-			"challenge-verified, hash-verified — a node's advertised model must meet "+
-			"before the relay sends it a job; declared routes every rung the ads "+
-			"carry, and a requester may tighten it per request with the "+
-			"X-Guild-Assurance-Min header, never loosen it",
-	)
-	challengesPath := flag.String(
-		"challenges",
-		"",
-		"path to the challenge probe file (#90, PROTOCOL.md §9: JSON — per model,"+
-			" the pool of probe variants the signed sets are built from; the "+
-			"scheduler dispatches them, judges the answers, and mints the "+
-			"challenge-verified rung) — needs --catalog-key, the same guild key that "+
-			"signs every set",
-	)
-	challengeInterval := flag.Duration(
-		"challenge-interval",
-		time.Hour,
-		"spot-check cadence (#90): how long one challenge answer keeps a "+
-			"node+model fresh, and the scheduler's tick — a node that never answers "+
-			"hears its set again at every tick; the first tick runs at boot",
-	)
-	challengeRotate := flag.Duration(
-		"challenge-rotate",
-		24*time.Hour,
-		"how often the live challenge set id rotates (#90): a fresh id re-signs "+
-			"the set, lapses every verdict earned under the old one, and the nodes "+
-			"earn the rung again",
-	)
-	maxTokS := flag.Float64(
-		"max-tok-s",
-		1e6,
-		"tokens per second — the plausibility ceiling for models without a "+
-			"catalog entry: a measured delivery rate above it voids the job's credit "+
-			"(0: unjudged). The default is the test tier, generous enough that the "+
-			"mock engine's instant replies pass; a model with a manifest entry is "+
-			"banded at its performance-class tier instead",
-	)
-	linkBase := flag.String(
-		"link-base",
-		"",
-		"the hall's public base URL (default: http://<addr>) — the origin the "+
-			"front pages stamp into their one-liner; a reverse-proxy path "+
-			"prefix here (https://host/guildhall) mounts the public pages under "+
-			"it too; the proxy must still forward the hall's own routes (/node, "+
-			"/v1, /release)",
-	)
-	name := flag.String(
-		"guild-name",
-		"inferguild",
-		"the guild's name — the front door's headline (#115); each deployment "+
-			"is an inferguild of its own, so the founder names theirs",
-	)
-	configPath := flag.String(
-		"config",
-		"",
-		"path to a YAML config file carrying the hall's settings (#193); an "+
-			"explicitly set flag still wins over the file, and with this unset the "+
-			"hall boots on flags alone — the dev loop keeps working unchanged",
-	)
-	showVersion := flag.Bool("version", false, "print name and version, exit 0")
-	// The invitation flags (#117): the four limits, the founder's
-	// name, and the mail relay. Declared and resolved in one place
-	// (addInviteFlags); main validates and hands them to the
-	// server unchanged.
-	inv := addInviteFlags()
-	// The founder-notice flags (#121): the inbox that turns the
-	// doorbell on, and its From override.
-	ntfy := addNotifyFlags()
-	// The absence doorbell's flags (#122): the two quiet holds and
-	// the tick. They ride the notify transport — no inbox, no
-	// doorbell.
-	absc := addAbsenceFlags()
-	// The surplus sweep's flags (#265): the interval, the slice, and
-	// the keep-back. The assembly sets them; the hall executes.
-	swp := addSweepFlags()
-	// The summary carries the subcommand section (#189): see
-	// daemonUsage in cli.go.
-	usage.SetCommandLine(daemonUsage)
-	flag.Parse()
-
-	// The daemon takes flags only: a positional word left after
-	// parsing is a typo or a misfired command, refused, not ignored
-	// (#189's second shape — the first word is subcommandExit's).
-	if err := strayPositional(flag.Args()); err != nil {
-		log.Error("stray word on the command line", "err", err)
-		os.Exit(2)
-	}
-
-	if *showVersion {
+// runDaemon is the daemon's boot: the config overlay (#193), the
+// boot gates, and runServer. The flag line it resolves was declared
+// on the root command by addDaemonFlags (cli.go, issue #290).
+func runDaemon(cmd *cobra.Command, args []string, o *daemonOpts) int {
+	if *o.showVersion {
 		fmt.Println("guildhall", version)
-		return
+		return 0
 	}
+	// The daemon's logger (#288): one text-handler logger for the boot
+	// gates' diagnostics, built here; runServer builds its own for the
+	// serve half. Both write the same text shape to stderr.
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// The config file (#193): when --config names a document, its values
 	// fill the slots the command line did not set. The explicit set is what
-	// flag.Parse saw on the command line; the overlay respects it, so a flag
+	// the parse saw on the command line; the overlay respects it, so a flag
 	// given here always beats the file, and the file beats the default. With
 	// --config unset, resolveConfig is the no-op that keeps the flags-only
 	// boot byte-for-byte today's behavior.
 	explicit := map[string]bool{}
-	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
-	if err := resolveConfig(*configPath, explicit, flag.CommandLine); err != nil {
+	cmd.Flags().Visit(func(f *pflag.Flag) { explicit[f.Name] = true })
+	if err := resolveConfig(*o.configPath, explicit, cmd.Flags()); err != nil {
 		log.Error("the config file could not be applied", "err", err)
-		os.Exit(2)
+		return 2
 	}
 	if err := validateBootFlags(
-		*tokensPath, *ledgerPath, *auth, *memberTokensPath, *apiKeysPath,
-		*catalogPath,
-		*catalogKeyPath, *releaseDir, *tlsCert, *tlsKeyPath,
-		*floor, *rate, int64(*maxTokens), *maxTokS, *backupDir,
-		*backupInterval, *backupKeep, *assuranceFloor,
-		*challengesPath, *challengeInterval, *challengeRotate,
+		*o.tokensPath, *o.ledgerPath, *o.auth, *o.memberTokensPath,
+		*o.apiKeysPath, *o.catalogPath, *o.catalogKeyPath,
+		*o.releaseDir, *o.tlsCert, *o.tlsKeyPath,
+		*o.floor, *o.rate, int64(*o.maxTokens), *o.maxTokS,
+		*o.backupDir, *o.backupInterval, *o.backupKeep,
+		*o.assuranceFloor, *o.challengesPath, *o.challengeInterval,
+		*o.challengeRotate,
 	); err != nil {
 		log.Error("the boot flags do not agree", "err", err)
-		os.Exit(2)
+		return 2
 	}
-	if err := inv.validate(); err != nil {
+	if err := o.inv.validate(); err != nil {
 		log.Error("the invitation settings are invalid", "err", err)
-		os.Exit(2)
+		return 2
 	}
-	if err := ntfy.validate(); err != nil {
+	if err := o.notify.validate(); err != nil {
 		log.Error("the notification settings are invalid", "err", err)
-		os.Exit(2)
+		return 2
 	}
-	if err := absc.validate(); err != nil {
+	if err := o.absence.validate(); err != nil {
 		log.Error("the absence settings are invalid", "err", err)
-		os.Exit(2)
+		return 2
 	}
-	if err := swp.validate(); err != nil {
+	if err := o.sweep.validate(); err != nil {
 		log.Error("the sweep settings are invalid", "err", err)
-		os.Exit(2)
+		return 2
 	}
-	if *drawCapDefault < 0 {
+	if *o.drawCapDefault < 0 {
 		log.Error("the draw cap default must not be negative",
-			"cap", *drawCapDefault)
-		os.Exit(2)
+			"cap", *o.drawCapDefault)
+		return 2
 	}
-	os.Exit(runServer(serverCfg{
-		addr: *addr, tokensPath: *tokensPath, ledgerPath: *ledgerPath,
-		catalogPath: *catalogPath, catalogKeyPath: *catalogKeyPath,
-		releaseDir: *releaseDir,
-		rate:       *rate, floor: *floor,
-		drawCapDefault: *drawCapDefault,
-		maxTokens:      int64(*maxTokens), maxTokS: *maxTokS,
-		linkBase: *linkBase, auth: *auth,
-		memberTokensPath: *memberTokensPath, apiKeysPath: *apiKeysPath,
-		guildName: *name,
-		tlsCert:   *tlsCert, tlsKeyPath: *tlsKeyPath,
-		backupDir: *backupDir, backupInterval: *backupInterval,
-		backupKeep:     *backupKeep,
-		assuranceFloor: *assuranceFloor,
-		challengesPath: *challengesPath, challengeInterval: *challengeInterval,
-		challengeRotate: *challengeRotate,
-		inv:             *inv,
-		notify:          *ntfy,
-		absence:         *absc,
-		sweep:           *swp,
-	}))
+	return runServer(serverCfg{
+		addr: *o.addr, tokensPath: *o.tokensPath,
+		ledgerPath:  *o.ledgerPath,
+		catalogPath: *o.catalogPath, catalogKeyPath: *o.catalogKeyPath,
+		releaseDir: *o.releaseDir,
+		rate:       *o.rate, floor: *o.floor,
+		drawCapDefault: *o.drawCapDefault,
+		maxTokens:      int64(*o.maxTokens), maxTokS: *o.maxTokS,
+		linkBase: *o.linkBase, auth: *o.auth,
+		memberTokensPath: *o.memberTokensPath,
+		apiKeysPath:      *o.apiKeysPath,
+		guildName:        *o.guildName,
+		tlsCert:          *o.tlsCert, tlsKeyPath: *o.tlsKeyPath,
+		backupDir: *o.backupDir, backupInterval: *o.backupInterval,
+		backupKeep:        *o.backupKeep,
+		assuranceFloor:    *o.assuranceFloor,
+		challengesPath:    *o.challengesPath,
+		challengeInterval: *o.challengeInterval,
+		challengeRotate:   *o.challengeRotate,
+		inv:               *o.inv,
+		notify:            *o.notify,
+		absence:           *o.absence,
+		sweep:             *o.sweep,
+	})
 }
 
 // serverCfg is the resolved command line — the values runServer
@@ -435,9 +225,7 @@ type serverCfg struct {
 // fingerprint (#244). nil (with a message on stderr) is the boot
 // refusal.
 func openNodeStore(
-	log *slog.Logger,
-	cfg serverCfg,
-	led *ledger.Store,
+	log *slog.Logger, cfg serverCfg, led *ledger.Store,
 ) *credstore.NodeTokens {
 	if n, err := credstore.ImportNodeTokensFile(led, cfg.tokensPath); err != nil {
 		log.Error("the node credential seed import failed", "err", err)

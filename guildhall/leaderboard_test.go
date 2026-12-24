@@ -238,24 +238,21 @@ func TestLeaderboardCLI(t *testing.T) {
 	seedBoard(t, path)
 
 	// No ledger named is a usage refusal.
-	if exit := runLeaderboard(discardLog(), []string{}); exit != 2 {
-		t.Fatalf("no-ledger leaderboard exit = %d, want 2", exit)
+	if code, _, _ := execGuildhall(t, "leaderboard"); code != 2 {
+		t.Fatalf("no-ledger leaderboard exit = %d, want 2", code)
 	}
 	// A stray word is a usage refusal too: the verb takes no
 	// positionals.
-	if exit := runLeaderboard(
-		discardLog(), []string{"extra", "--ledger", path},
-	); exit != 2 {
-		t.Fatalf("positional leaderboard exit = %d, want 2", exit)
+	if code, _, _ := execGuildhall(
+		t, "leaderboard", "extra", "--ledger", path,
+	); code != 2 {
+		t.Fatalf("positional leaderboard exit = %d, want 2", code)
 	}
 
-	out := captureOutput(t, func() {
-		if exit := runLeaderboard(
-			discardLog(), []string{"--ledger", path},
-		); exit != 0 {
-			t.Fatalf("leaderboard exit = %d, want 0", exit)
-		}
-	})
+	code, out, _ := execGuildhall(t, "leaderboard", "--ledger", path)
+	if code != 0 {
+		t.Fatalf("leaderboard exit = %d, want 0", code)
+	}
 	for _, want := range []string{
 		"the leaderboard — groats released, rolling 90 days",
 		"1. alice — 40",
@@ -278,13 +275,10 @@ func TestLeaderboardCLICutsAtTen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	seedFullBoard(t, path)
 
-	out := captureOutput(t, func() {
-		if exit := runLeaderboard(
-			discardLog(), []string{"--ledger", path},
-		); exit != 0 {
-			t.Fatalf("leaderboard exit = %d, want 0", exit)
-		}
-	})
+	code, out, _ := execGuildhall(t, "leaderboard", "--ledger", path)
+	if code != 0 {
+		t.Fatalf("leaderboard exit = %d, want 0", code)
+	}
 	for _, want := range []string{
 		"1. m12 — 12",
 		"10. m03 — 3",
@@ -304,13 +298,10 @@ func TestLeaderboardCLICutsAtTen(t *testing.T) {
 // silence.
 func TestLeaderboardCLIEmpty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	out := captureOutput(t, func() {
-		if exit := runLeaderboard(
-			discardLog(), []string{"--ledger", path},
-		); exit != 0 {
-			t.Fatalf("empty leaderboard exit = %d, want 0", exit)
-		}
-	})
+	code, out, _ := execGuildhall(t, "leaderboard", "--ledger", path)
+	if code != 0 {
+		t.Fatalf("empty leaderboard exit = %d, want 0", code)
+	}
 	if !strings.Contains(out, "no members") {
 		t.Errorf("empty board output %q lacks the no-members line", out)
 	}
@@ -500,13 +491,10 @@ func TestLeaderboardCLISideColumn(t *testing.T) {
 		t.Fatalf("close ledger: %v", err)
 	}
 
-	out := captureOutput(t, func() {
-		if exit := runLeaderboard(
-			discardLog(), []string{"--ledger", path},
-		); exit != 0 {
-			t.Fatalf("leaderboard exit = %d, want 0", exit)
-		}
-	})
+	code, out, _ := execGuildhall(t, "leaderboard", "--ledger", path)
+	if code != 0 {
+		t.Fatalf("leaderboard exit = %d, want 0", code)
+	}
 	for _, want := range []string{
 		"reliability: uptime while advertised and interrupted jobs, rolling 30 days",
 		"1. alice — 40  (uptime 93.33%, 1 of 8 jobs interrupted)",
@@ -554,13 +542,10 @@ func TestLeaderboardCLINeverAdvertisedWithJobs(t *testing.T) {
 		t.Fatalf("close ledger: %v", err)
 	}
 
-	out := captureOutput(t, func() {
-		if exit := runLeaderboard(
-			discardLog(), []string{"--ledger", path},
-		); exit != 0 {
-			t.Fatalf("leaderboard exit = %d, want 0", exit)
-		}
-	})
+	code, out, _ := execGuildhall(t, "leaderboard", "--ledger", path)
+	if code != 0 {
+		t.Fatalf("leaderboard exit = %d, want 0", code)
+	}
 	if !strings.Contains(out, "(never advertised, 1 of 3 jobs interrupted)") {
 		t.Errorf("leaderboard output %q lacks erin's never-advertised column",
 			out)

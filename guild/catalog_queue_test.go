@@ -51,14 +51,11 @@ func TestApproveParsesPositionals(t *testing.T) {
 		`{"approved": true}`, http.StatusOK)
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
-	out := captureVerb(t, func() int {
-		return runCatalogApprove(discardLog(), []string{
-			"alice", "qwen3-14b-q4", "--hall", srv.URL,
-		})
-	})
-	if out.code != 0 {
+	code, _, _ := execGuild(t, "catalog", "approve",
+		"alice", "qwen3-14b-q4", "--hall", srv.URL)
+	if code != 0 {
 		t.Fatalf("flags-last form exited %d — the verb strip ate the member",
-			out.code)
+			code)
 	}
 	if (*got)["member"] != "alice" || (*got)["model"] != "qwen3-14b-q4" {
 		t.Fatalf("posted body lost the pair: %v", *got)
@@ -70,14 +67,11 @@ func TestApproveParsesPositionals(t *testing.T) {
 	for k := range *got {
 		delete(*got, k)
 	}
-	out = captureVerb(t, func() int {
-		return runCatalogApprove(discardLog(), []string{
-			"--tier", "t2", "--price", "2:4", "alice", "qwen3-14b-q4",
-			"--hall", srv.URL,
-		})
-	})
-	if out.code != 0 {
-		t.Fatalf("flags-first form exited %d", out.code)
+	code, _, _ = execGuild(t, "catalog", "approve", "--tier", "t2",
+		"--price", "2:4", "alice", "qwen3-14b-q4",
+		"--hall", srv.URL)
+	if code != 0 {
+		t.Fatalf("flags-first form exited %d", code)
 	}
 	if (*got)["member"] != "alice" || (*got)["model"] != "qwen3-14b-q4" {
 		t.Fatalf("flags-first body lost the pair: %v", *got)
@@ -100,15 +94,15 @@ func TestApproveRefuses(t *testing.T) {
 	srv, _ := captureHall(t, "POST /catalog/proposals/approve",
 		`{}`, http.StatusOK)
 
-	if code := runCatalogApprove(discardLog(), []string{
+	if code, _, _ := execGuild(t, "catalog", "approve",
 		"--hall", srv.URL,
-	}); code != 2 {
+	); code != 2 {
 		t.Fatalf("a memberless approve exited %d, want 2", code)
 	}
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
-	if code := runCatalogApprove(discardLog(), []string{
+	if code, _, _ := execGuild(t, "catalog", "approve",
 		"alice", "qwen3-14b-q4", "--price", "2:4x", "--hall", srv.URL,
-	}); code != 2 {
+	); code != 2 {
 		t.Fatalf("a junk price half exited %d, want 2", code)
 	}
 }
@@ -120,9 +114,9 @@ func TestDenyRequiresReason(t *testing.T) {
 		`{}`, http.StatusOK)
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
-	if code := runCatalogDeny(discardLog(), []string{
+	if code, _, _ := execGuild(t, "catalog", "deny",
 		"alice", "qwen3-14b-q4", "--hall", srv.URL,
-	}); code != 2 {
+	); code != 2 {
 		t.Fatalf("a reasonless deny exited %d, want 2", code)
 	}
 }
@@ -135,11 +129,9 @@ func TestProposalsAndList(t *testing.T) {
 		`[{"member":"daemon","model":"mock-8b-q4"}]`, http.StatusOK)
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
-	out := captureVerb(t, func() int {
-		return runCatalogProposals(discardLog(), []string{"--hall", srv.URL})
-	})
-	if out.code != 0 || !strings.Contains(out.exit, "mock-8b-q4") {
-		t.Fatalf("proposals: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "catalog", "proposals", "--hall", srv.URL)
+	if code != 0 || !strings.Contains(out, "mock-8b-q4") {
+		t.Fatalf("proposals: exit %d, output %s", code, out)
 	}
 	if (*got)["bearer"] != "Bearer mt_founder_test" {
 		t.Fatalf("proposals lost the Bearer: %v", *got)
@@ -154,7 +146,7 @@ func TestProposalsAndList(t *testing.T) {
 	// var); point it at a buffer for the capture.
 	oldOut, buf := catalogOut, &bytes.Buffer{}
 	catalogOut = buf
-	code := runCatalogList(discardLog(), []string{"--hall", srv2.URL})
+	code, _, _ = execGuild(t, "catalog", "list", "--hall", srv2.URL)
 	catalogOut = oldOut
 	if code != 0 ||
 		!strings.Contains(buf.String(), "mock-8b-q4") ||
@@ -170,34 +162,29 @@ func TestQueueRefusedReportsSentence(t *testing.T) {
 		"the founding cohort alone may act here", http.StatusForbidden)
 	t.Setenv("GUILD_TOKEN", "mt_plain_test")
 
-	out := captureVerbErr(t, func() int {
-		return runCatalogProposals(captureLog(), []string{"--hall", srv.URL})
-	})
-	if out.code != 1 || !strings.Contains(out.err, "cohort") {
+	code, _, errOut := execGuild(t, "catalog", "proposals", "--hall", srv.URL)
+	if code != 1 || !strings.Contains(errOut, "cohort") {
 		t.Fatalf("refused proposals: exit %d, stderr %s",
-			out.code, out.err)
+			code, errOut)
 	}
 }
 
-// TestApproveHallBeforePair pins the flag-order fix: a --hall that
-// parses in the first pass (before the positional pair) must
-// survive the second pass — the founder names the hall, whichever
-// side of the pair the flag lands on. The pair-after-flags form
-// once fell to the dev default and blessed the wrong hall.
+// TestApproveHallBeforePair pins the flag-order shape: a --hall
+// ahead of the positional pair reaches the call — the founder names
+// the hall, whichever side of the pair the flag lands on. The
+// pair-after-flags form once fell to the dev default and blessed
+// the wrong hall.
 func TestApproveHallBeforePair(t *testing.T) {
 	srv, got := captureHall(t, "POST /catalog/proposals/approve",
 		`{"approved": true}`, http.StatusOK)
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 	t.Setenv("GUILD_HALL", "")
 
-	out := captureVerb(t, func() int {
-		return runCatalogApprove(discardLog(), []string{
-			"--hall", srv.URL, "alice", "qwen3-14b-q4",
-		})
-	})
-	if out.code != 0 {
+	code, out, _ := execGuild(t, "catalog", "approve", "--hall", srv.URL,
+		"alice", "qwen3-14b-q4")
+	if code != 0 {
 		t.Fatalf("hall-first approve exited %d — output %s",
-			out.code, out.exit)
+			code, out)
 	}
 	if (*got)["member"] != "alice" || (*got)["model"] != "qwen3-14b-q4" {
 		t.Fatalf("hall-first body lost the pair: %v", *got)
@@ -205,14 +192,10 @@ func TestApproveHallBeforePair(t *testing.T) {
 
 	srv2, got2 := captureHall(t, "POST /catalog/proposals/deny",
 		`{"denied": true}`, http.StatusOK)
-	out = captureVerb(t, func() int {
-		return runCatalogDeny(discardLog(), []string{
-			"--hall", srv2.URL, "alice", "qwen3-14b-q4",
-			"--reason", "wrong shape",
-		})
-	})
-	if out.code != 0 {
-		t.Fatalf("hall-first deny exited %d — output %s", out.code, out.exit)
+	code, out, _ = execGuild(t, "catalog", "deny", "--hall", srv2.URL,
+		"alice", "qwen3-14b-q4", "--reason", "wrong shape")
+	if code != 0 {
+		t.Fatalf("hall-first deny exited %d — output %s", code, out)
 	}
 	if (*got2)["member"] != "alice" ||
 		(*got2)["reason"] != "wrong shape" {

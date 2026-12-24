@@ -38,41 +38,6 @@ import (
 )
 
 // captureStdout runs fn with stdout (and stderr) through pipes and
-// returns what the fn printed, the runLink/token CLI capture pattern.
-func captureOutput(t *testing.T, fn func()) string {
-	t.Helper()
-	oldOut, oldErr := os.Stdout, os.Stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	re, we, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout, os.Stderr = w, we
-	fn()
-	os.Stdout, os.Stderr = oldOut, oldErr
-	w.Close()
-	we.Close()
-	var buf strings.Builder
-	bufA := make([]byte, 4096)
-	for {
-		n, err := r.Read(bufA)
-		buf.Write(bufA[:n])
-		if err != nil {
-			break
-		}
-	}
-	for {
-		n, err := re.Read(bufA)
-		buf.Write(bufA[:n])
-		if err != nil {
-			break
-		}
-	}
-	return buf.String()
-}
 
 // TestTokenIssueCLI pins the operator's mint: issue prints the
 // plaintext once (the file holds only its hash), a fresh store
@@ -81,13 +46,11 @@ func captureOutput(t *testing.T, fn func()) string {
 func TestTokenIssueCLI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	var tok string
-	out := captureOutput(t, func() {
-		if exit := runToken(captureLog(),
-			[]string{"issue", "--member", "alice", "--ledger", path},
-		); exit != 0 {
-			t.Fatalf("issue exit = %d, want 0", exit)
-		}
-	})
+	code, out, errOut := execGuildhall(t, "token", "issue",
+		"--member", "alice", "--ledger", path)
+	if code != 0 {
+		t.Fatalf("issue exit = %d, want 0", code)
+	}
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, membertoken.Prefix) {
 			tok = strings.TrimSpace(line)
@@ -96,11 +59,11 @@ func TestTokenIssueCLI(t *testing.T) {
 	if tok == "" {
 		t.Fatalf("issue printed no token: %q", out)
 	}
-	if !strings.Contains(out, path) {
+	if !strings.Contains(errOut, path) {
 		t.Fatalf(
-			"issue output %q does not name the ledger %q — a wrong-directory "+
+			"issue stderr %q does not name the ledger %q — a wrong-directory "+
 				"mint must be discoverable",
-			out, path,
+			errOut, path,
 		)
 	}
 	// The ledger's view resolves the printed token.
@@ -123,7 +86,7 @@ func TestTokenIssueCLI(t *testing.T) {
 	}
 	// The plaintext revoke is gone (#186): the founder never holds
 	// the token, so the verb must not pretend to.
-	if exit := runToken(discardLog(), []string{"revoke", tok}); exit != 2 {
+	if exit, _, _ := execGuildhall(t, "token", "revoke", tok); exit != 2 {
 		t.Fatalf("token revoke exit = %d, want 2 (the verb retired)", exit)
 	}
 }

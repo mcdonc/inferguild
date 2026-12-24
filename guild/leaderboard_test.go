@@ -66,11 +66,9 @@ func TestLeaderboardPrint(t *testing.T) {
 	}`, 0)
 	clearMemberEnv(t)
 
-	out := captureVerb(t, func() int {
-		return runLeaderboard(discardLog(), []string{"--hall", st.srv.URL})
-	})
-	if out.code != 0 {
-		t.Fatalf("leaderboard: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "leaderboard", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("leaderboard: exit %d, output %s", code, out)
 	}
 	if st.path != "/leaderboard" {
 		t.Fatalf("the verb did not read the board: hit %s", st.path)
@@ -84,13 +82,13 @@ func TestLeaderboardPrint(t *testing.T) {
 		"2. bob — 90 groats",
 		"not shown: 3 members beyond the cut",
 	} {
-		if !strings.Contains(out.exit, want) {
-			t.Fatalf("output lacks %q:\n%s", want, out.exit)
+		if !strings.Contains(out, want) {
+			t.Fatalf("output lacks %q:\n%s", want, out)
 		}
 	}
 	// The ranking order survives the print: alice stands before bob.
-	if strings.Index(out.exit, "alice") > strings.Index(out.exit, "bob") {
-		t.Fatalf("the board lost its ranking order:\n%s", out.exit)
+	if strings.Index(out, "alice") > strings.Index(out, "bob") {
+		t.Fatalf("the board lost its ranking order:\n%s", out)
 	}
 }
 
@@ -100,17 +98,15 @@ func TestLeaderboardEmpty(t *testing.T) {
 	st := newBoardStub(t, `{"window_days": 90, "ranked": [], "not_shown": 0}`, 0)
 	clearMemberEnv(t)
 
-	out := captureVerb(t, func() int {
-		return runLeaderboard(discardLog(), []string{"--hall", st.srv.URL})
-	})
-	if out.code != 0 {
-		t.Fatalf("empty board: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "leaderboard", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("empty board: exit %d, output %s", code, out)
 	}
-	if !strings.Contains(out.exit, "no members — the board is empty") {
-		t.Fatalf("the empty board does not say so:\n%s", out.exit)
+	if !strings.Contains(out, "no members — the board is empty") {
+		t.Fatalf("the empty board does not say so:\n%s", out)
 	}
-	if strings.Contains(out.exit, "not shown") {
-		t.Fatalf("an empty board grew a beyond-the-cut line:\n%s", out.exit)
+	if strings.Contains(out, "not shown") {
+		t.Fatalf("an empty board grew a beyond-the-cut line:\n%s", out)
 	}
 }
 
@@ -122,14 +118,12 @@ func TestLeaderboardJSON(t *testing.T) {
 	st := newBoardStub(t, body, 0)
 	clearMemberEnv(t)
 
-	out := captureVerb(t, func() int {
-		return runLeaderboard(discardLog(), []string{"--json", "--hall", st.srv.URL})
-	})
-	if out.code != 0 {
-		t.Fatalf("--json: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "leaderboard", "--json", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("--json: exit %d, output %s", code, out)
 	}
-	if strings.TrimSpace(out.exit) != body {
-		t.Fatalf("--json did not render the hall's answer verbatim:\n%s", out.exit)
+	if strings.TrimSpace(out) != body {
+		t.Fatalf("--json did not render the hall's answer verbatim:\n%s", out)
 	}
 }
 
@@ -139,15 +133,13 @@ func TestLeaderboardRefused(t *testing.T) {
 	st := newBoardStub(t, `no`, http.StatusUnauthorized)
 	clearMemberEnv(t)
 
-	got := captureVerbErr(t, func() int {
-		return runLeaderboard(captureLog(), []string{"--hall", st.srv.URL})
-	})
-	if got.code != 1 {
-		t.Fatalf("refused: exit = %d, want 1", got.code)
+	code, _, errOut := execGuild(t, "leaderboard", "--hall", st.srv.URL)
+	if code != 1 {
+		t.Fatalf("refused: exit = %d, want 1", code)
 	}
-	if !strings.Contains(got.err, "refused") ||
-		!strings.Contains(got.err, "leaderboard") {
-		t.Fatalf("the refusal does not name the verb:\n%s", got.err)
+	if !strings.Contains(errOut, "refused") ||
+		!strings.Contains(errOut, "leaderboard") {
+		t.Fatalf("the refusal does not name the verb:\n%s", errOut)
 	}
 }
 
@@ -158,18 +150,16 @@ func TestLeaderboardPositional(t *testing.T) {
 	st := newBoardStub(t, `{}`, 0)
 	clearMemberEnv(t)
 
-	got := captureVerbErr(t, func() int {
-		return runLeaderboard(captureLog(),
-			[]string{"--hall", st.srv.URL, "mt_secret"})
-	})
-	if got.code != 2 {
-		t.Fatalf("positional: exit = %d, want 2", got.code)
+	code, _, errOut := execGuild(t, "leaderboard", "--hall", st.srv.URL,
+		"mt_secret")
+	if code != 2 {
+		t.Fatalf("positional: exit = %d, want 2", code)
 	}
-	if !strings.Contains(got.err, "never") {
-		t.Fatalf("the refusal does not name the rule:\n%s", got.err)
+	if !strings.Contains(errOut, "never") {
+		t.Fatalf("the refusal does not name the rule:\n%s", errOut)
 	}
-	if strings.Contains(got.err, "mt_secret") {
-		t.Fatalf("the refusal echoed the secret:\n%s", got.err)
+	if strings.Contains(errOut, "mt_secret") {
+		t.Fatalf("the refusal echoed the secret:\n%s", errOut)
 	}
 }
 
@@ -192,11 +182,9 @@ func TestLeaderboardTokenfile(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "")
 	t.Setenv("GUILD_HALL", "")
 
-	out := captureVerb(t, func() int {
-		return runLeaderboard(discardLog(), []string{"--config", cfgPath})
-	})
-	if out.code != 0 {
-		t.Fatalf("tokenfile run: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "leaderboard", "--config", cfgPath)
+	if code != 0 {
+		t.Fatalf("tokenfile run: exit %d, output %s", code, out)
 	}
 	if st.bearer != "Bearer mt_lb_file" {
 		t.Fatalf("the tokenfile key did not ride the header: %q", st.bearer)
@@ -219,17 +207,15 @@ func TestLeaderboardTokenRefusal(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "")
 	t.Setenv("GUILD_HALL", "")
 
-	got := captureVerbErr(t, func() int {
-		return runLeaderboard(captureLog(), []string{"--config", cfgPath})
-	})
-	if got.code != 2 {
-		t.Fatalf("token refusal: exit = %d, want 2", got.code)
+	code, _, errOut := execGuild(t, "leaderboard", "--config", cfgPath)
+	if code != 2 {
+		t.Fatalf("token refusal: exit = %d, want 2", code)
 	}
-	if !strings.Contains(got.err, "leaderboard") {
-		t.Fatalf("the error does not name the verb:\n%s", got.err)
+	if !strings.Contains(errOut, "leaderboard") {
+		t.Fatalf("the error does not name the verb:\n%s", errOut)
 	}
-	if !strings.Contains(got.err, "reading the token file") {
-		t.Fatalf("the error does not name the fault:\n%s", got.err)
+	if !strings.Contains(errOut, "reading the token file") {
+		t.Fatalf("the error does not name the fault:\n%s", errOut)
 	}
 }
 
@@ -239,13 +225,11 @@ func TestLeaderboardNotABoard(t *testing.T) {
 	st := newBoardStub(t, `this is not json`, 0)
 	clearMemberEnv(t)
 
-	got := captureVerbErr(t, func() int {
-		return runLeaderboard(captureLog(), []string{"--hall", st.srv.URL})
-	})
-	if got.code != 1 {
-		t.Fatalf("malformed: exit = %d, want 1", got.code)
+	code, _, errOut := execGuild(t, "leaderboard", "--hall", st.srv.URL)
+	if code != 1 {
+		t.Fatalf("malformed: exit = %d, want 1", code)
 	}
-	if !strings.Contains(got.err, "not a board") {
-		t.Fatalf("the error does not name the fault:\n%s", got.err)
+	if !strings.Contains(errOut, "not a board") {
+		t.Fatalf("the error does not name the fault:\n%s", errOut)
 	}
 }

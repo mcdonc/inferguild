@@ -581,7 +581,7 @@ func TestHallDefault(t *testing.T) {
 			t.Errorf("hallOf(%q) = %q, want %q", hall, got, want)
 		}
 	}
-	if got := daemonFlagsNoArgs(t).guildhallURL; got != halladdr.Node() {
+	if got := serveOptsFrom(t).guildhallURL; got != halladdr.Node() {
 		t.Errorf(
 			"guild serve --guildhall default = %q, want %q",
 			got, halladdr.Node(),
@@ -600,28 +600,14 @@ func TestHallDefault(t *testing.T) {
 			want: "wss://hall.example:443/node",
 		},
 	} {
-		opts, code := daemonFlags(tc.args)
-		if code != 0 {
-			t.Fatalf("daemonFlags(%q): exit %d", tc.args, code)
-		}
+		opts := serveOptsFrom(t, tc.args...)
 		if opts.guildhallURL != tc.want {
 			t.Errorf(
-				"daemonFlags(%q).guildhallURL = %q, want %q",
+				"serve --guildhall %q = %q, want %q",
 				tc.args, opts.guildhallURL, tc.want,
 			)
 		}
 	}
-}
-
-// daemonFlagsNoArgs parses an empty flag line, failing the test on
-// the shapes that stop before the daemon runs.
-func daemonFlagsNoArgs(t *testing.T) *daemonOpts {
-	t.Helper()
-	opts, code := daemonFlags(nil)
-	if code != 0 || opts == nil {
-		t.Fatalf("daemonFlags(nil) = %v, %d; want opts, 0", opts, code)
-	}
-	return opts
 }
 
 // TestServeStateDirDefaults pins the state dir as the whole
@@ -632,7 +618,7 @@ func TestServeStateDirDefaults(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
 
-	opts := daemonFlagsNoArgs(t)
+	opts := serveOptsFrom(t)
 	if want := filepath.Join(state, "inferguild"); opts.stateDir != want {
 		t.Fatalf("stateDir = %q, want %q", opts.stateDir, want)
 	}
@@ -647,24 +633,18 @@ func TestServeStateDirDefaults(t *testing.T) {
 			got)
 	}
 
-	opts, code := daemonFlags([]string{
+	opts = serveOptsFrom(t,
 		"--state", "/srv/guild",
 		"--engine", "/etc/guild/engine.json",
 		"--catalog-key", "/etc/guild/guild.pub",
-	})
-	if code != 0 {
-		t.Fatalf("daemonFlags: exit %d", code)
-	}
+	)
 	if opts.enginePath != "/etc/guild/engine.json" ||
 		opts.catalogKeyPath != "/etc/guild/guild.pub" {
 		t.Errorf("explicit flags lost: %q / %q",
 			opts.enginePath, opts.catalogKeyPath)
 	}
 
-	opts, code = daemonFlags([]string{"--state", "/srv/guild"})
-	if code != 0 {
-		t.Fatalf("daemonFlags: exit %d", code)
-	}
+	opts = serveOptsFrom(t, "--state", "/srv/guild")
 	if opts.enginePath != "/srv/guild/engine.json" ||
 		opts.catalogKeyPath != "/srv/guild/catalog.pub" {
 		t.Errorf("--state did not move the defaults: %q / %q",
@@ -673,13 +653,10 @@ func TestServeStateDirDefaults(t *testing.T) {
 
 	// An explicitly empty flag resolves like an unset one — the
 	// same rule attach applies to its own --engine.
-	opts, code = daemonFlags([]string{
+	opts = serveOptsFrom(t,
 		"--state", "/srv/guild", "--engine", "",
 		"--catalog-key", "",
-	})
-	if code != 0 {
-		t.Fatalf("daemonFlags: exit %d", code)
-	}
+	)
 	if opts.enginePath != "/srv/guild/engine.json" {
 		t.Errorf("empty --engine did not resolve to the state dir: %q",
 			opts.enginePath)
@@ -691,21 +668,19 @@ func TestServeStateDirDefaults(t *testing.T) {
 }
 
 // TestStatusDefaultHall pins the `guild status` --guildhall default
-// (#194) through the help text: the usage renderer (internal/usage,
-// #166) appends a non-zero default to the flag's entry, so a
-// one-sided change to the default shows up here as a missing address
-// in the usage output.
+// (#194) through the generated help: cobra's flag usage appends a
+// non-zero default to the flag's entry, so a one-sided change to
+// the default shows up here as a missing address in the help. Help
+// is a first-class request now (#290): exit 0, on stdout.
 func TestStatusDefaultHall(t *testing.T) {
-	got := captureVerbErr(t, func() int {
-		return runStatus(captureLog(), []string{"-h"})
-	})
-	if got.code != 2 {
-		t.Errorf("runStatus(-h) exit = %d, want 2", got.code)
+	code, out, _ := execGuild(t, "status", "-h")
+	if code != 0 {
+		t.Errorf("status -h exit = %d, want 0", code)
 	}
-	if !strings.Contains(got.err, halladdr.Base()) {
+	if !strings.Contains(out, halladdr.Base()) {
 		t.Errorf(
 			"status help lacks the default hall %q:\n%s",
-			halladdr.Base(), got.err,
+			halladdr.Base(), out,
 		)
 	}
 }

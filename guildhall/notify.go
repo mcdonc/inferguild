@@ -11,7 +11,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/mail"
 	"github.com/mcdonc/inferguild/protocol"
+	"github.com/spf13/pflag"
 )
 
 // defaultRelay is the loopback relay founder mail sends through
@@ -75,20 +75,20 @@ func relayOf(smtpAddr string) string {
 	return smtpAddr
 }
 
-// addNotifyFlags declares #121's flags on the process flag set and
-// returns the resolved values. The relay and its sender live with
-// the invite flags (--smtp-addr, --smtp-from); the inbox here is
-// what turns the doorbell on.
-func addNotifyFlags() *notifyCfg {
+// addNotifyFlags declares #121's flags on the daemon's flag set
+// and returns the resolved values. The relay and its sender live
+// with the invite flags (--smtp-addr, --smtp-from); the inbox here
+// is what turns the doorbell on.
+func addNotifyFlags(fs *pflag.FlagSet) *notifyCfg {
 	c := &notifyCfg{}
-	flag.StringVar(
+	fs.StringVar(
 		&c.email, "notify-email", "",
 		"the founder's inbox (#121): every queued catalog proposal "+
 			"emails it one notice, and the member verdict mail (#126) "+
 			"rides the same switch (empty: hall mail is off — the "+
 			"queue, the CLI, and the ledger stay the source of truth)",
 	)
-	flag.StringVar(
+	fs.StringVar(
 		&c.from, "notify-from", "",
 		"the address the founder mail is sent from (default: the "+
 			"--notify-email address itself)",

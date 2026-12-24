@@ -16,6 +16,8 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+
+	"github.com/spf13/cobra"
 )
 
 // inviteView is the hall's JSON attestation (GET /invite/{code}
@@ -42,44 +44,28 @@ type redeemReply struct {
 // 1 refused call, 0 joined. The three steps live in helpers —
 // read the attestation, resolve the name, run the mint — and the
 // handler is their wiring.
-func runJoin(log *slog.Logger, args []string) int {
-	fs, hall := memberFlagSet("join")
-	name := fs.String("name", "",
-		"display name to join as (default: the attested invitee, "+
-			"offered at a prompt)")
-	// The code reads naturally first ("guild join inv_…"), but Go's
-	// flag parsing stops at the first positional — pull a leading
-	// one out before parsing, as runLink does below; a code given after
-	// the flags still works through fs.Arg.
-	rest := args
-	var code string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		code, rest = rest[0], rest[1:]
-	}
-	if err := fs.Parse(rest); err != nil {
-		return 2
-	}
-	// The config file's hall fills --hall when the command line left
-	// it alone (#226). Join mints without a member token, so the
-	// config's tokenfile goes unused here.
-	if _, cfgCode := applyMemberConfig(log, fs); cfgCode != 0 {
+func runJoin(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	if _, cfgCode := applyMemberConfig(log, cmd); cfgCode != 0 {
 		return cfgCode
 	}
-	if code == "" && fs.NArg() == 1 {
-		code = fs.Arg(0)
+	// The code reads naturally first ("guild join inv_…"); cobra's
+	// parser takes it wherever it sits among the flags.
+	code := ""
+	if len(args) > 0 {
+		code = args[0]
 	}
 	if code == "" {
-		fmt.Fprintln(os.Stderr,
-			"usage: guild join <invite-code> "+
-				"[--name <name>] [--hall URL]")
+		_ = cmd.Usage()
 		return 2
 	}
-	base := hallOf(*hall)
+	hall, _ := cmd.Flags().GetString("hall")
+	name, _ := cmd.Flags().GetString("name")
+	base := hallOf(hall)
 	att, step := joinAttestation(log, base, code)
 	if att == nil {
 		return step
 	}
-	display, step := joinName(log, *name, att)
+	display, step := joinName(log, name, att)
 	if step != 0 {
 		return step
 	}
@@ -90,7 +76,9 @@ func runJoin(log *slog.Logger, args []string) int {
 // for whom, until when — and prints it with the house rules: the
 // member sees whose word they are walking in on before anything is
 // minted. nil with a nonzero code means the run stops here.
-func joinAttestation(log *slog.Logger, base, code string) (*inviteView, int) {
+func joinAttestation(
+	log *slog.Logger, base, code string,
+) (*inviteView, int) {
 	status, body, err := memberCall("GET", base, "/invite/"+code, "", nil)
 	if err != nil {
 		return nil, callFailed(log, "join", err)

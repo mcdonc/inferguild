@@ -29,6 +29,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/atomicfile"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/protocol"
+	"github.com/spf13/cobra"
 )
 
 // defaultStateDir is where a bare command lands its state: the
@@ -76,40 +77,33 @@ const (
 // the engine config, judge them against the accepted catalog when
 // one exists, validate the whole document the way boot will, and
 // write it atomically. Exit 0 means the daemon will boot this.
-func runSetupWrite(args []string) int {
-	fs := setupFlagSet("write")
-	id := fs.String("id", "", "the model id the engine serves")
-	container := fs.String("container", "",
-		"gguf, rad, safetensors, exl2, exl3, or nvfp4 (#89)")
-	path := fs.String("path", "", "the directory the container lies in")
-	quant := fs.String("quant", "", "the quantization the engine serves")
-	context := fs.Int("context", 0, "the context window, tokens")
-	engineURL := fs.String("engine-url", "", "the engine's base URL")
-	identity := fs.String("engine-identity", "",
-		"the engine's label, when the config does not carry one yet")
-	state := fs.String("state", defaultStateDir(), "the state directory")
-	enginePath := fs.String("engine", "",
-		"the engine config path (default <state>/engine.json)")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if *id == "" {
+func runSetupWrite(cmd *cobra.Command, args []string) int {
+	id, _ := cmd.Flags().GetString("id")
+	container, _ := cmd.Flags().GetString("container")
+	path, _ := cmd.Flags().GetString("path")
+	quant, _ := cmd.Flags().GetString("quant")
+	context, _ := cmd.Flags().GetInt("context")
+	engineURL, _ := cmd.Flags().GetString("engine-url")
+	identity, _ := cmd.Flags().GetString("engine-identity")
+	state, _ := cmd.Flags().GetString("state")
+	enginePath, _ := cmd.Flags().GetString("engine")
+	if id == "" {
 		setupNote("write needs --id")
 		return 2
 	}
-	if *enginePath == "" {
-		*enginePath = filepath.Join(*state, "engine.json")
+	if enginePath == "" {
+		enginePath = filepath.Join(state, "engine.json")
 	}
 	w, err := writeConfig(writeInput{
-		id:         *id,
-		container:  *container,
-		path:       *path,
-		quant:      *quant,
-		context:    *context,
-		engineURL:  *engineURL,
-		identity:   *identity,
-		state:      *state,
-		enginePath: *enginePath,
+		id:         id,
+		container:  container,
+		path:       path,
+		quant:      quant,
+		context:    context,
+		engineURL:  engineURL,
+		identity:   identity,
+		state:      state,
+		enginePath: enginePath,
 	})
 	if err != nil {
 		setupPrint(struct {

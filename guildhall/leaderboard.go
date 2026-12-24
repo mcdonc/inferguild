@@ -2,17 +2,16 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/reliability"
+	"github.com/spf13/cobra"
 )
 
 // leaderboardShown is how many places the board displays (#267):
@@ -199,22 +198,17 @@ func leaderboardHandler(
 // — it opens the store, prints the board, and never writes. The
 // reliability side column (#270) rides the same read: the ledger's
 // buckets and the node bindings, summed per member.
-func runLeaderboard(log *slog.Logger, args []string) int {
-	fs := flag.NewFlagSet("guildhall leaderboard", flag.ContinueOnError)
-	ledgerPath := fs.String(
-		"ledger",
-		"",
-		"path to the ledger store (required)",
-	)
-	fs.Usage = usageLeaderboard
-	if err := fs.Parse(args); err != nil {
+func runLeaderboard(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	if len(args) > 0 {
+		_ = cmd.Usage()
 		return 2
 	}
-	if fs.NArg() > 0 || *ledgerPath == "" {
-		usageLeaderboard()
+	ledgerPath, _ := cmd.Flags().GetString("ledger")
+	if ledgerPath == "" {
+		_ = cmd.Usage()
 		return 2
 	}
-	s, err := ledger.Open(*ledgerPath)
+	s, err := ledger.Open(ledgerPath)
 	if err != nil {
 		log.Error("guildhall: leaderboard: opening the ledger", "err", err)
 		return 1
@@ -274,11 +268,4 @@ func formatReliability(rl reliabilityRowJSON) string {
 	}
 	return fmt.Sprintf("(uptime %.2f%%, %d of %d jobs interrupted)",
 		float64(*rl.UptimeBP)/100, rl.Interrupted, work)
-}
-
-func usageLeaderboard() {
-	fmt.Fprintln(os.Stderr,
-		"usage: guildhall leaderboard [--ledger <path>]\n"+
-			"       the board — groats released over the rolling window, "+
-			"the top places in ranking order")
 }

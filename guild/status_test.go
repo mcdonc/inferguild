@@ -264,27 +264,26 @@ func statusPoll(
 
 // runStatusCapture runs the CLI with the report captured; the exit
 // code and the report come back for the assertions.
-func runStatusCapture(args []string) (int, string) {
-	code, report, _ := runStatusCaptureErr(args)
+func runStatusCapture(t *testing.T, args []string) (int, string) {
+	code, report, _ := runStatusCaptureErr(t, args)
 	return code, report
 }
 
 // runStatusCaptureErr also captures stderr — the ledger half's
-// skip and refusal notes go there, not to the report.
-func runStatusCaptureErr(args []string) (int, string, string) {
+// skip and refusal notes go there, not to the report. The CLI runs
+// through the real command tree (issue #290); the report's writer
+// is swapped so the assertions read it apart from the stream.
+func runStatusCaptureErr(
+	t *testing.T, args []string,
+) (int, string, string) {
 	var buf bytes.Buffer
-	var errBuf bytes.Buffer
 	old := statusOut
-	oldErr := os.Stderr
 	statusOut = &buf
-	r, w, _ := os.Pipe()
-	os.Stderr = w
-	code := runStatus(captureLog(), args)
-	_ = w.Close()
-	os.Stderr = oldErr
+	root := newRootCmd()
+	root.SetArgs(append([]string{"status"}, args...))
+	code, _, errOut := execRoot(t, root)
 	statusOut = old
-	_, _ = errBuf.ReadFrom(r)
-	return code, buf.String(), errBuf.String()
+	return code, buf.String(), errOut
 }
 
 // postChat spends one metered request: the spender's key on the
@@ -381,7 +380,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 	}
 
 	t.Run("report matches the journal replay", func(t *testing.T) {
-		code, report := runStatusCapture([]string{
+		code, report := runStatusCapture(t, []string{
 			"--guildhall", s.srv.URL, "--state", s.state,
 		})
 		if code != 0 {
@@ -431,7 +430,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 				return true
 			},
 		)
-		code, report := runStatusCapture([]string{
+		code, report := runStatusCapture(t, []string{
 			"--guildhall", s.srv.URL, "--state", s.state,
 		})
 		if code != 0 {
@@ -471,7 +470,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 		if err := s.led.SetFloor(stEarner, bal+1); err != nil {
 			t.Fatalf("set floor: %v", err)
 		}
-		code, report := runStatusCapture([]string{
+		code, report := runStatusCapture(t, []string{
 			"--guildhall", s.srv.URL, "--state", s.state,
 		})
 		if code != 0 {
@@ -543,7 +542,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = fake.Close() })
-		code, report, errOut := runStatusCaptureErr([]string{"--state", dir})
+		code, report, errOut := runStatusCaptureErr(t, []string{"--state", dir})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
 		}
@@ -563,7 +562,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	t.Run("ledger half alone answers", func(t *testing.T) {
 		// A state dir with an identity but no daemon: no control
 		// socket to ask; the ledger half still reports.
-		code, report := runStatusCapture([]string{
+		code, report := runStatusCapture(t, []string{
 			"--guildhall", s.srv.URL,
 			"--state", loneState,
 		})
@@ -576,7 +575,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	})
 
 	t.Run("both halves down is a failed command", func(t *testing.T) {
-		code, _ := runStatusCapture([]string{
+		code, _ := runStatusCapture(t, []string{
 			"--state", loneState,
 			"--guildhall", "http://127.0.0.1:1",
 		})
@@ -603,7 +602,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = fake.Close() })
-		code, report := runStatusCapture([]string{
+		code, report := runStatusCapture(t, []string{
 			"--guildhall", s.srv.URL,
 			"--state", dir,
 		})
@@ -620,7 +619,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	})
 
 	t.Run("usage error exits 2", func(t *testing.T) {
-		if code := runStatus(discardLog(), []string{"-bogus"}); code != 2 {
+		if code, _, _ := execGuild(t, "status", "-bogus"); code != 2 {
 			t.Fatalf("exit %d, want 2", code)
 		}
 	})

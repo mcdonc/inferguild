@@ -47,22 +47,20 @@ func TestTabRefusalNamesTheRule(t *testing.T) {
 	st := newJSONStub(t, `{}`)
 	clearMemberEnv(t)
 
-	got := captureVerbErr(t, func() int {
-		return runTab(captureLog(), []string{"--hall", st.srv.URL, "mt_secret"})
-	})
-	if got.code != 2 {
-		t.Fatalf("positional: exit = %d, want 2", got.code)
+	code, _, errOut := execGuild(t, "tab", "--hall", st.srv.URL, "mt_secret")
+	if code != 2 {
+		t.Fatalf("positional: exit = %d, want 2", code)
 	}
 	for _, want := range []string{
 		"takes no arguments",
 		"never rides argv",
 	} {
-		if !strings.Contains(got.err, want) {
-			t.Fatalf("the refusal lacks %q:\n%s", want, got.err)
+		if !strings.Contains(errOut, want) {
+			t.Fatalf("the refusal lacks %q:\n%s", want, errOut)
 		}
 	}
-	if strings.Contains(got.err, "mt_secret") {
-		t.Fatalf("the refusal echoed the secret:\n%s", got.err)
+	if strings.Contains(errOut, "mt_secret") {
+		t.Fatalf("the refusal echoed the secret:\n%s", errOut)
 	}
 }
 
@@ -73,14 +71,12 @@ func TestTabJSONVerbatim(t *testing.T) {
 	st := newJSONStub(t, body)
 	clearMemberEnv(t)
 
-	out := captureVerb(t, func() int {
-		return runTab(discardLog(), []string{"--json", "--hall", st.srv.URL})
-	})
-	if out.code != 0 {
-		t.Fatalf("--json: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "tab", "--json", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("--json: exit %d, output %s", code, out)
 	}
-	if strings.TrimSpace(out.exit) != body {
-		t.Fatalf("--json did not render verbatim:\n%s", out.exit)
+	if strings.TrimSpace(out) != body {
+		t.Fatalf("--json did not render verbatim:\n%s", out)
 	}
 	if st.path != "/account/tab" {
 		t.Fatalf("tab hit %s, want /account/tab", st.path)

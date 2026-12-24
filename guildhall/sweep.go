@@ -22,15 +22,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // Defaults: the sweep runs daily, takes one percent of each surplus
@@ -53,22 +53,22 @@ type sweepCfg struct {
 	keepBack int64         // groats of balance exempt from sweeping
 }
 
-// addSweepFlags declares #265's flags on the process flag set and
+// addSweepFlags declares #265's flags on the daemon's flag set and
 // returns the resolved values.
-func addSweepFlags() *sweepCfg {
+func addSweepFlags(fs *pflag.FlagSet) *sweepCfg {
 	c := &sweepCfg{}
-	flag.DurationVar(&c.interval, "sweep-interval", defaultSweepInterval,
+	fs.DurationVar(&c.interval, "sweep-interval", defaultSweepInterval,
 		"how often the common box is fed (#265): the time between "+
 			"sweeps of the positive balances (default 24h — daily; the "+
 			"assembly sets the interval, the hall executes, and each "+
 			"interval is swept once)",
 	)
-	flag.Int64Var(&c.sliceBP, "sweep-slice-bp", defaultSweepSliceBP,
+	fs.Int64Var(&c.sliceBP, "sweep-slice-bp", defaultSweepSliceBP,
 		"basis points of each positive surplus the sweep gives up to "+
 			"the common box (#265): 100 is one percent (default 100; 0 "+
 			"stops the giving, and the log still records the day)",
 	)
-	flag.Int64Var(&c.keepBack, "sweep-keepback", defaultSweepKeepBack,
+	fs.Int64Var(&c.keepBack, "sweep-keepback", defaultSweepKeepBack,
 		"groats of balance kept exempt from the sweep (#265): each "+
 			"member's first keep-back groats are never swept (default 0; "+
 			"the assembly's number)",
@@ -288,59 +288,27 @@ func sweepNote(cfg sweepCfg) string {
 // daemon would. The hand-run verb has no retry: a transient lock
 // surfaces as an error and the founder runs it again — the log's
 // dedup keeps a second run honest.
-func runSweep(log *slog.Logger, args []string) int {
-	fs := flag.NewFlagSet("guildhall sweep", flag.ContinueOnError)
-	ledgerPath := fs.String(
-		"ledger",
-		"",
-		"path to the ledger store (required)",
-	)
-	dryRun := fs.Bool(
-		"dry-run",
-		false,
-		"show the plan and write nothing — the preview with the books open",
-	)
-	dayFlag := fs.String(
-		"day",
-		"",
-		"sweep this UTC day (YYYY-MM-DD) — the backfill: replays the "+
-			"journal as the day closed, for a day the hall missed; the "+
-			"exemptions are read as they stand now",
-	)
-	interval := fs.Duration(
-		"interval",
-		defaultSweepInterval,
-		"the sweep interval the daemon runs under — the bucket the day "+
-			"falls in (default 24h)",
-	)
-	sliceBP := fs.Int64(
-		"slice-bp",
-		defaultSweepSliceBP,
-		"basis points of each surplus above the keep-back (100 = 1%; default 100)",
-	)
-	keepBack := fs.Int64(
-		"keepback",
-		defaultSweepKeepBack,
-		"groats of balance kept exempt from the sweep (default 0)",
-	)
-	fs.Usage = usageSweep
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if !validateSweepFlags(fs, *ledgerPath, *interval, *sliceBP,
-		*keepBack) {
-		usageSweep()
+func runSweep(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	ledgerPath, _ := cmd.Flags().GetString("ledger")
+	dryRun, _ := cmd.Flags().GetBool("dry-run")
+	dayFlag, _ := cmd.Flags().GetString("day")
+	interval, _ := cmd.Flags().GetDuration("interval")
+	sliceBP, _ := cmd.Flags().GetInt64("slice-bp")
+	keepBack, _ := cmd.Flags().GetInt64("keepback")
+	if !validateSweepFlags(args, ledgerPath, interval, sliceBP,
+		keepBack) {
+		_ = cmd.Usage()
 		return 2
 	}
 	// The day is resolved before the ledger opens: a bad --day must
 	// not leave a created-and-migrated store file behind on a
 	// usage refusal.
 	now := time.Now()
-	day, cutoff, code := sweepWindow(log, *dayFlag, *interval, now)
+	day, cutoff, code := sweepWindow(log, dayFlag, interval, now)
 	if code != 0 {
 		return code
 	}
-	s, err := ledger.Open(*ledgerPath)
+	s, err := ledger.Open(ledgerPath)
 	if err != nil {
 		log.Error("guildhall: sweep: opening the ledger", "err", err)
 		return 1
@@ -349,11 +317,11 @@ func runSweep(log *slog.Logger, args []string) int {
 	res, err := s.Sweep(ledger.SweepOpts{
 		Day:      day,
 		Interval: interval.String(),
-		SliceBP:  *sliceBP,
-		KeepBack: *keepBack,
+		SliceBP:  sliceBP,
+		KeepBack: keepBack,
 		Now:      now,
 		Cutoff:   cutoff,
-		Dry:      *dryRun,
+		Dry:      dryRun,
 	})
 	if err != nil {
 		if errors.Is(err, ledger.ErrSweepLogged) {
@@ -364,7 +332,7 @@ func runSweep(log *slog.Logger, args []string) int {
 		log.Error("guildhall: sweep", "err", err)
 		return 1
 	}
-	printSweep(res, *dryRun)
+	printSweep(res, dryRun)
 	return 0
 }
 
@@ -372,12 +340,12 @@ func runSweep(log *slog.Logger, args []string) int {
 // cannot mean: a stray word, no ledger, a non-positive interval, a
 // slice outside the basis points, a negative keep-back.
 func validateSweepFlags(
-	fs *flag.FlagSet,
+	args []string,
 	ledgerPath string,
 	interval time.Duration,
 	sliceBP, keepBack int64,
 ) bool {
-	if fs.NArg() > 0 || ledgerPath == "" || interval <= 0 ||
+	if len(args) > 0 || ledgerPath == "" || interval <= 0 ||
 		sliceBP < 0 || sliceBP > 10000 || keepBack < 0 {
 		return false
 	}
@@ -433,14 +401,6 @@ func printSweep(res ledger.SweepResult, dry bool) {
 		fmt.Printf("guildhall: %d member(s), %d groats into the box — it holds %d\n",
 			len(res.Lines), res.Total, res.BoxAfter)
 	}
-}
-
-func usageSweep() {
-	fmt.Fprintln(os.Stderr,
-		"usage: guildhall sweep [--ledger <path>] [--dry-run] [--day YYYY-MM-DD]\n"+
-			"                      [--interval D] [--slice-bp N] [--keepback N]\n"+
-			"       the hand-run sweep: the founder's preview with the books open,\n"+
-			"       the day's feed run by hand, and the backfill of a missed day")
 }
 
 // sweepLogHandler serves GET /sweeps (#265) — the public sweep log:

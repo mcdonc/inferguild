@@ -61,25 +61,24 @@ func TestMemberDisableCLI(t *testing.T) {
 	}
 
 	// An unknown name refuses loudly: nothing moved.
-	if exit := runMember(discardLog(), []string{
-		"disable", "carol", "--ledger", path,
-	}); exit != 1 {
+	if exit, _, _ := execGuildhall(t, "member", "disable",
+		"carol", "--ledger", path,
+	); exit != 1 {
 		t.Fatalf("unknown-member disable exit = %d, want 1", exit)
 	}
 
-	// The disable itself: one verb, one ledger, name alone.
-	out := captureOutput(t, func() {
-		if exit := runMember(captureLog(), []string{
-			"disable", "alice", "--ledger", path,
-		}); exit != 0 {
-			t.Fatalf("disable exit = %d, want 0", exit)
-		}
-	})
+	// The disable itself: one verb, one ledger, name alone. The
+	// counts ride stderr; the node story rides stdout.
+	code, out, errOut := execGuildhall(t, "member", "disable",
+		"alice", "--ledger", path)
+	if code != 0 {
+		t.Fatalf("disable exit = %d, want 0", code)
+	}
 	for _, want := range []string{
 		"member disabled", "tokens=1", "api_keys=2", "nodes=1",
 	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("disable output %q lacks %q", out, want)
+		if !strings.Contains(errOut, want) {
+			t.Fatalf("disable stderr %q lacks %q", errOut, want)
 		}
 	}
 	if !strings.Contains(out, "guild attach") {
@@ -115,15 +114,13 @@ func TestMemberDisableCLI(t *testing.T) {
 	if err := nodes.Mint("n_old", "ntok_old"); err != nil {
 		t.Fatalf("seed flat node: %v", err)
 	}
-	out = captureOutput(t, func() {
-		if exit := runMember(captureLog(), []string{
-			"disable", "bob", "--ledger", path,
-		}); exit != 0 {
-			t.Fatalf("flat-shape disable exit = %d, want 0", exit)
-		}
-	})
-	if !strings.Contains(out, "no member binding") {
-		t.Fatalf("disable output %q lacks the flat-node note", out)
+	code, _, errOut = execGuildhall(t, "member", "disable",
+		"bob", "--ledger", path)
+	if code != 0 {
+		t.Fatalf("flat-shape disable exit = %d, want 0", code)
+	}
+	if !strings.Contains(errOut, "no member binding") {
+		t.Fatalf("disable stderr %q lacks the flat-node note", errOut)
 	}
 	if _, _, ok := nodes.Lookup("n_old"); !ok {
 		t.Fatal("the flat-shape node vanished — a sweep cannot name it, so it stays")

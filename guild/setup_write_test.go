@@ -345,22 +345,19 @@ func TestSetupWriteCLIShape(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, _ := ggufDir(t, "mock-8b-q4")
-	out := captureStdout(t, func() {
-		code := runSetupWrite([]string{
-			"--id", "mock-8b-q4",
-			"--container", "gguf",
-			"--path", dir,
-			"--quant", "q4_k_m",
-			"--context", "32768",
-			"--engine-url", "http://127.0.0.1:8000",
-			"--engine-identity", "llama.cpp b6322",
-			"--state", state,
-			"--engine", cfgPath,
-		})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "write",
+		"--id", "mock-8b-q4",
+		"--container", "gguf",
+		"--path", dir,
+		"--quant", "q4_k_m",
+		"--context", "32768",
+		"--engine-url", "http://127.0.0.1:8000",
+		"--engine-identity", "llama.cpp b6322",
+		"--state", state,
+		"--engine", cfgPath)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupWriteResult
 	decodeInto(t, out, &res)
 	if res.Written != cfgPath || !res.HashLane {

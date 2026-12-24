@@ -13,8 +13,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
-	"strings"
+
+	"github.com/spf13/cobra"
 )
 
 // ---------------------------------------------------------------- address
@@ -22,40 +22,28 @@ import (
 // runAddress implements `guild address set <address>` (#128's act):
 // the member re-points their address, self-executing, recorded in
 // the ledger, never verified.
-func runAddress(log *slog.Logger, args []string) int {
-	if len(args) == 0 || args[0] != "set" {
-		fmt.Fprintln(os.Stderr, "usage: guild address set <address> [--hall URL]")
-		return 2
-	}
-	fs, hall := memberFlagSet("address set")
-	// The address reads naturally first, but Go's flag parsing
-	// stops at the first positional — pull a leading one out before
-	// parsing, as runJoin does.
-	rest := args[1:]
-	var addr string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		addr, rest = rest[0], rest[1:]
-	}
-	if err := fs.Parse(rest); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(log, fs)
+func runAddress(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
 	}
-	if addr == "" && fs.NArg() == 1 {
-		addr = fs.Arg(0)
+	// The address reads naturally first; cobra's parser takes it
+	// wherever it sits among the flags.
+	addr := ""
+	if len(args) > 0 {
+		addr = args[0]
 	}
-	if addr == "" || fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: guild address set <address> [--hall URL]")
+	if addr == "" || len(args) > 1 {
+		_ = cmd.Usage()
 		return 2
 	}
+	hall, _ := cmd.Flags().GetString("hall")
 	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
 		log.Error("guild: address", "err", err)
 		return 2
 	}
-	status, body, err := memberCall("POST", hallOf(*hall), "/account/address",
+	status, body, err := memberCall("POST", hallOf(hall), "/account/address",
 		tok, map[string]string{"address": addr})
 	if err != nil {
 		return callFailed(log, "address set", err)
@@ -69,39 +57,22 @@ func runAddress(log *slog.Logger, args []string) int {
 
 // ---------------------------------------------------------------- token
 
-// usageIssue is the token verbs' usage line.
-func usageIssue() {
-	fmt.Fprintln(os.Stderr,
-		"usage: guild issue [--member <name>] --label <app> "+
-			"[--hall URL]\n"+
-			"       guild revoke <member> <label> [--hall URL]\n"+
-			"       guild revoke [--hall URL]  (your own, the "+
-			"plaintext piped on stdin)")
-}
-
 // runIssue implements `guild issue --label <app>` —
 // and, with --member, the founder's mint for another member
 // (#191): POST /members/{name}/tokens, the founding cohort's gate.
-func runIssue(log *slog.Logger, args []string) int {
-	fs, hall := memberFlagSet("issue")
-	label := fs.String("label", "",
-		"the app the token names — the metering row carries it, so a "+
-			"leak is attributable (required)")
-	member := fs.String("member", "",
-		"mint for this member instead of yourself — the founder's "+
-			"act, the founding cohort alone")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(log, fs)
+func runIssue(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
 	}
-	if *label == "" || fs.NArg() > 0 {
+	hall, _ := cmd.Flags().GetString("hall")
+	label, _ := cmd.Flags().GetString("label")
+	member, _ := cmd.Flags().GetString("member")
+	if label == "" || len(args) > 0 {
 		log.Error("guild: issue takes --label (and --member for the " +
 			"founder's mint) and no arguments — secrets stay off the " +
 			"command line")
-		usageIssue()
+		_ = cmd.Usage()
 		return 2
 	}
 	tok, err := memberToken(cfg.tokenfile)
@@ -111,13 +82,13 @@ func runIssue(log *slog.Logger, args []string) int {
 	}
 	var status int
 	var body []byte
-	if *member != "" {
-		status, body, err = memberCall("POST", hallOf(*hall),
-			"/members/"+url.PathEscape(*member)+"/tokens", tok,
-			map[string]string{"label": *label})
+	if member != "" {
+		status, body, err = memberCall("POST", hallOf(hall),
+			"/members/"+url.PathEscape(member)+"/tokens", tok,
+			map[string]string{"label": label})
 	} else {
-		status, body, err = memberCall("POST", hallOf(*hall), "/tokens",
-			tok, map[string]string{"label": *label})
+		status, body, err = memberCall("POST", hallOf(hall), "/tokens",
+			tok, map[string]string{"label": label})
 	}
 	if err != nil {
 		return callFailed(log, "issue", err)
@@ -135,7 +106,7 @@ func runIssue(log *slog.Logger, args []string) int {
 		return 1
 	}
 	fmt.Printf("%s\n", reply.Token)
-	if *member != "" {
+	if member != "" {
 		log.Info("guild: the API key is shown once and stored only where "+
 			"the app reads it; revoke it with `guild revoke <member> <label>` "+
 			"when it leaks", "member", reply.Member, "label", reply.Label)
@@ -156,58 +127,55 @@ func runIssue(log *slog.Logger, args []string) int {
 // recipe pipes it from where the app stores it) or at the prompt,
 // and the member token from GUILD_TOKEN, the config's tokenfile, or
 // the prompt. Neither secret rides argv.
-func runRevoke(log *slog.Logger, args []string) int {
-	// The founder's pair reads naturally first ("revoke alice
-	// laptop-openai"), but Go's flag parsing stops at the first
-	// positional — pull them out before parsing.
-	rest := args
-	var member, label string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		member = rest[0]
-		rest = rest[1:]
-	}
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		label = rest[0]
-		rest = rest[1:]
-	}
-	fs, hall := memberFlagSet("revoke")
-	if err := fs.Parse(rest); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(log, fs)
+func runRevoke(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
 	}
-	if member != "" && label != "" {
-		return runRevokeLabeled(log, member, label, hall, cfg.tokenfile, fs.NArg())
-	}
-	if member != "" || fs.NArg() > 0 {
-		log.Error("guild: the founder's revoke takes a member and a label " +
-			"(\"guild revoke alice laptop-openai\"); the member's " +
-			"own revoke pipes the token on stdin")
-		usageIssue()
+	hall, _ := cmd.Flags().GetString("hall")
+	// The founder's pair reads naturally first ("revoke alice
+	// laptop-openai"); cobra's parser takes them wherever they sit.
+	var member, label string
+	switch len(args) {
+	case 0:
+	case 1:
+		member = args[0]
+	case 2:
+		member, label = args[0], args[1]
+	default:
+		refuseRevokeShape(log)
 		return 2
 	}
+	if member != "" && label == "" {
+		refuseRevokeShape(log)
+		return 2
+	}
+	if member != "" {
+		return runRevokeLabeled(log, member, label, hall, cfg.tokenfile)
+	}
 	return runRevokeOwn(log, hall, cfg.tokenfile)
+}
+
+// refuseRevokeShape is the founder's-pair refusal: the pair or the
+// member's own stdin shape, never a half-pair.
+func refuseRevokeShape(log *slog.Logger) {
+	log.Error("guild: the founder's revoke takes a member and a label " +
+		"(\"guild revoke alice laptop-openai\"); the member's " +
+		"own revoke pipes the token on stdin")
 }
 
 // runRevokeLabeled is the founder's half: names alone, the
 // member from the pair and the label beside it (#186's rule — the
 // founder never holds the plaintext to revoke by).
 func runRevokeLabeled(
-	log *slog.Logger, member, label string, hall *string,
-	tokenfile string, extra int,
+	log *slog.Logger, member, label, hall, tokenfile string,
 ) int {
-	if extra > 0 {
-		usageIssue()
-		return 2
-	}
 	tok, err := memberToken(tokenfile)
 	if err != nil {
 		log.Error("guild: revoke", "err", err)
 		return 2
 	}
-	status, body, err := memberCall("POST", hallOf(*hall),
+	status, body, err := memberCall("POST", hallOf(hall),
 		"/members/"+url.PathEscape(member)+"/tokens/revoke", tok,
 		map[string]string{"label": label})
 	if err != nil {
@@ -235,7 +203,7 @@ func runRevokeLabeled(
 // on stdin (the agent recipe pipes it from where the app stores it)
 // or at the prompt, and the member token from GUILD_TOKEN, the
 // config's tokenfile, or the prompt.
-func runRevokeOwn(log *slog.Logger, hall *string, tokenfile string) int {
+func runRevokeOwn(log *slog.Logger, hall, tokenfile string) int {
 	tok, err := memberTokenNoStdin(tokenfile)
 	if err != nil {
 		log.Error("guild: revoke", "err", err)
@@ -246,7 +214,7 @@ func runRevokeOwn(log *slog.Logger, hall *string, tokenfile string) int {
 		log.Error("guild: revoke", "err", err)
 		return 2
 	}
-	status, body, err := memberCall("POST", hallOf(*hall), "/tokens/revoke",
+	status, body, err := memberCall("POST", hallOf(hall), "/tokens/revoke",
 		tok, map[string]string{"token": api})
 	if err != nil {
 		return callFailed(log, "revoke", err)
@@ -264,8 +232,8 @@ func runRevokeOwn(log *slog.Logger, hall *string, tokenfile string) int {
 // account's numbers, the newest journal lines, the proposal
 // records, and the member events, in one pull. -json renders the
 // hall's answer verbatim for scripts.
-func runTab(log *slog.Logger, args []string) int {
-	return memberGet(log, "tab", "/account/tab", args, func(body []byte) int {
+func runTab(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	return memberGet(log, cmd, args, "/account/tab", func(body []byte) int {
 		var t tabReply
 		if err := json.Unmarshal(body, &t); err != nil {
 			log.Error("guild: tab: the hall's answer is not a tab", "err", err)

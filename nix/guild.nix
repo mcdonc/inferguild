@@ -39,7 +39,7 @@ buildGoModule {
 
   # One Go module covers both binaries (one go.mod at the repo
   # root), so this is guildhall.nix's hash.
-  vendorHash = "sha256-d7lx9uvh3UquMy/YXcmfK0KIHR325ccuBDyBZwEHUL8=";
+  vendorHash = "sha256-UJOxOvWCIgcTOAsk8SxqSY8KHrg01J9sZdPvp+VHCac=";
 
   # The stamping rev, for consumers that want it declaratively
   # (#177). The literal "unstable" for the module default build,

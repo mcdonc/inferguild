@@ -34,78 +34,41 @@ import (
 
 	"github.com/mcdonc/inferguild/guild/internal/creds"
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/spf13/cobra"
 )
 
 // ---------------------------------------------------------------- attach
-
-// usageAttach is the attach verb's usage line.
-func usageAttach() {
-	fmt.Fprintln(os.Stderr,
-		"usage: guild attach --engine-url URL --model ID --container FMT\n"+
-			"       --path DIR --quant WORD --context N [--state DIR] "+
-			"[--hall URL]\n"+
-			"       guild attach --adopt  (an existing node.json; config only)\n"+
-			"       guild attach --mint  (a fresh identity even when one stands)\n"+
-			"\n"+
-			"mints this machine's node identity (the member token from "+
-			"$GUILD_TOKEN,\nthe config's tokenfile, stdin, or the prompt) and "+
-			"writes the engine\nconfig the daemon boots, then prints how to "+
-			"start it. One model per\nrun — a re-run keeps the models already "+
-			"in the config (#81's map).")
-}
 
 // runAttach implements `guild attach`. The steps: parse the model
 // intake, write the engine config (the setup write verb's own
 // validators — what the daemon would refuse at boot, attach
 // refuses now), mint the node identity over the member API, write
 // node.json into the state dir, and print the serve line.
-func runAttach(log *slog.Logger, args []string) int {
-	fs, hall := memberFlagSet("attach")
-	engineURL := fs.String("engine-url", "",
-		"the engine's base URL — the local address of the AI server "+
-			"this machine runs")
-	state := fs.String("state", defaultStateDir(),
-		"the state directory the daemon reads (node.json, engine.json, "+
-			"and catalog.pub live here)")
-	enginePath := fs.String("engine", "",
-		"the engine config path (default <state>/engine.json)")
-	adopt := fs.Bool("adopt", false,
-		"keep a standing identity, never mint — fails when none "+
-			"stands (the default already adopts)")
-	mint := fs.Bool("mint", false,
-		"mint a fresh identity even when one stands — the escape "+
-			"hatch for a row the hall lost")
-	identity := fs.String("engine-identity", "",
-		"the engine's label, when the config does not carry one yet "+
-			"(default: attached)")
-	model := fs.String("model", "",
-		"the model this engine serves (one per run; the config keeps "+
-			"prior models)")
-	container := fs.String("container", "",
-		"the catalog format the engine loads: gguf, rad, safetensors, "+
-			"exl2, exl3, nvfp4")
-	path := fs.String("path", "",
-		"the directory the container lies in")
-	quant := fs.String("quant", "",
-		"the quantization the engine serves")
-	context := fs.Int("context", 0,
-		"the context window the engine serves, tokens — derived from "+
-			"the engine when it states one and this is absent (#246)")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(log, fs)
+func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
 	}
-	if fs.NArg() > 0 {
+	if len(args) > 0 {
 		log.Error("guild: attach takes flags only — no positionals, and " +
 			"secrets never ride the command line")
-		usageAttach()
+		_ = cmd.Usage()
 		return 2
 	}
-	if *enginePath == "" {
-		*enginePath = filepath.Join(*state, "engine.json")
+	engineURL, _ := cmd.Flags().GetString("engine-url")
+	state, _ := cmd.Flags().GetString("state")
+	enginePath, _ := cmd.Flags().GetString("engine")
+	adopt, _ := cmd.Flags().GetBool("adopt")
+	mint, _ := cmd.Flags().GetBool("mint")
+	identity, _ := cmd.Flags().GetString("engine-identity")
+	model, _ := cmd.Flags().GetString("model")
+	container, _ := cmd.Flags().GetString("container")
+	path, _ := cmd.Flags().GetString("path")
+	quant, _ := cmd.Flags().GetString("quant")
+	context, _ := cmd.Flags().GetInt("context")
+	hall, _ := cmd.Flags().GetString("hall")
+	if enginePath == "" {
+		enginePath = filepath.Join(state, "engine.json")
 	}
 	// The state dir is the operator's (#248): attach creates it
 	// when missing — the mode is umask-filtered, so the operator's
@@ -113,20 +76,20 @@ func runAttach(log *slog.Logger, args []string) int {
 	// exists. The Chmod here once re-asserted #184's 0755 on every
 	// run, which silently opened a private dir behind the
 	// operator's back.
-	if err := os.MkdirAll(*state, 0o755); err != nil {
+	if err := os.MkdirAll(state, 0o755); err != nil {
 		log.Error("guild: attach: state dir", "err", err)
 		return 1
 	}
 
-	if code := attachConfig(log, *model, *engineURL, *identity, *container,
-		*path, *quant, *context, *state, *enginePath); code != 0 {
+	if code := attachConfig(cmd, log, model, engineURL, identity, container,
+		path, quant, context, state, enginePath); code != 0 {
 		return code
 	}
-	if code := attachPin(log, *hall, *state); code != 0 {
+	if code := attachPin(log, hall, state); code != 0 {
 		return code
 	}
-	if code := attachIdentity(log, cfg.tokenfile, *hall, *state, *adopt,
-		*mint); code != 0 {
+	if code := attachIdentity(log, cfg.tokenfile, hall, state, adopt,
+		mint); code != 0 {
 		return code
 	}
 
@@ -134,12 +97,12 @@ func runAttach(log *slog.Logger, args []string) int {
 	// daemon's whole configuration (#252) — the engine config and
 	// the pinned trust root live beside the identity — so the line
 	// carries no --engine and no --catalog-key.
-	ws := strings.Replace(hallOf(*hall), "http://", "ws://", 1)
+	ws := strings.Replace(hallOf(hall), "http://", "ws://", 1)
 	ws = strings.Replace(ws, "https://", "wss://", 1)
 	fmt.Fprintf(os.Stderr,
 		"attached — the daemon serves with:\n"+
 			"  guild serve --guildhall %s/node --state %s\n",
-		ws, *state)
+		ws, state)
 	return 0
 }
 
@@ -152,7 +115,8 @@ func runAttach(log *slog.Logger, args []string) int {
 // fresh config with no --engine-identity carries the installer's
 // old default.
 func attachConfig(
-	log *slog.Logger, model, engineURL, identity, container, path, quant string,
+	cmd *cobra.Command, log *slog.Logger,
+	model, engineURL, identity, container, path, quant string,
 	context int, state, enginePath string,
 ) int {
 	// The trim happens once, here: both intake halves write the
@@ -165,7 +129,7 @@ func attachConfig(
 	if rawURL != "" && engineURL == "" {
 		log.Error("guild: attach: --engine-url names no engine — a bare " +
 			"slash is not a URL")
-		usageAttach()
+		_ = cmd.Usage()
 		return 2
 	}
 	if model != "" && identity == "" {
@@ -177,7 +141,7 @@ func attachConfig(
 		if _, err := os.Stat(enginePath); err != nil {
 			log.Error("guild: attach needs --engine-url and --model on a fresh " +
 				"machine — there is no engine config to keep")
-			usageAttach()
+			_ = cmd.Usage()
 			return 2
 		}
 		// The re-point: a new --engine-url over a kept config
@@ -195,7 +159,7 @@ func attachConfig(
 		}
 		return 0
 	}
-	return attachNewModel(log, model, engineURL, identity, container,
+	return attachNewModel(cmd, log, model, engineURL, identity, container,
 		path, quant, context, state, enginePath)
 }
 
@@ -204,13 +168,14 @@ func attachConfig(
 // engine where it states one and the member left it out (#246) —
 // and the config write through the setup validators.
 func attachNewModel(
-	log *slog.Logger, model, engineURL, identity, container, path, quant string,
+	cmd *cobra.Command, log *slog.Logger,
+	model, engineURL, identity, container, path, quant string,
 	context int, state, enginePath string,
 ) int {
 	if engineURL == "" {
 		log.Error("guild: attach needs --engine-url — the guild meters an " +
 			"engine you run, it never installs one")
-		usageAttach()
+		_ = cmd.Usage()
 		return 2
 	}
 	// The engine may answer a fact the member did not type:
@@ -223,7 +188,7 @@ func attachNewModel(
 	if missing := missingIntake(container, path, quant, context); missing != "" {
 		log.Error("guild: attach: a --model needs its whole intake — "+
 			"byte validation is the trust floor, #147", "missing", missing)
-		usageAttach()
+		_ = cmd.Usage()
 		return 2
 	}
 	if _, err := writeConfig(writeInput{

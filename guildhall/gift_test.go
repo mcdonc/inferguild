@@ -35,20 +35,18 @@ func TestGiftCLI(t *testing.T) {
 	}
 
 	// A bad amount is a usage refusal, not a ledger act.
-	if exit := runGift(discardLog(), []string{
+	if exit, _, _ := execGuildhall(t, "gift",
 		"alice", "bob", "abc", "--ledger", path,
-	}); exit != 2 {
+	); exit != 2 {
 		t.Fatalf("bad-amount gift exit = %d, want 2", exit)
 	}
 
 	// The gift itself: one verb, one ledger, the books print open.
-	out := captureOutput(t, func() {
-		if exit := runGift(discardLog(), []string{
-			"alice", "bob", "30", "--note", "thanks", "--ledger", path,
-		}); exit != 0 {
-			t.Fatalf("gift exit = %d, want 0", exit)
-		}
-	})
+	code, out, _ := execGuildhall(t, "gift",
+		"alice", "bob", "30", "--note", "thanks", "--ledger", path)
+	if code != 0 {
+		t.Fatalf("gift exit = %d, want 0", code)
+	}
 	for _, want := range []string{
 		"entry", "alice → bob: 30 groats", `"thanks"`,
 		"alice balance: 20 groats", "bob balance: 30 groats",
@@ -64,9 +62,9 @@ func TestGiftCLI(t *testing.T) {
 		t.Fatalf("reopen ledger: %v", err)
 	}
 	defer s.Close()
-	if exit := runGift(discardLog(), []string{
+	if exit, _, _ := execGuildhall(t, "gift",
 		"alice", "bob", "9999", "--ledger", path,
-	}); exit != 1 {
+	); exit != 1 {
 		t.Fatalf("past-floor gift exit = %d, want 1", exit)
 	}
 	if bal, _ := s.Balance("alice"); bal != 20 {
@@ -77,9 +75,9 @@ func TestGiftCLI(t *testing.T) {
 	}
 
 	// An unknown member refuses loudly, naming the member.
-	if exit := runGift(discardLog(), []string{
+	if exit, _, _ := execGuildhall(t, "gift",
 		"carol", "bob", "5", "--ledger", path,
-	}); exit != 1 {
+	); exit != 1 {
 		t.Fatalf("unknown-member gift exit = %d, want 1", exit)
 	}
 

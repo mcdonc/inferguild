@@ -17,7 +17,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -28,6 +27,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
+	"github.com/spf13/pflag"
 )
 
 // Defaults: the owner hears at a week, the founder at three days,
@@ -49,24 +49,24 @@ type absenceCfg struct {
 	sweep      time.Duration // the tick
 }
 
-// addAbsenceFlags declares #122's flags on the process flag set and
-// returns the resolved values.
-func addAbsenceFlags() *absenceCfg {
+// addAbsenceFlags declares #122's flags on the daemon's flag set
+// and returns the resolved values.
+func addAbsenceFlags(fs *pflag.FlagSet) *absenceCfg {
 	c := &absenceCfg{}
-	flag.DurationVar(&c.ownerAfter, "absence-owner-after",
+	fs.DurationVar(&c.ownerAfter, "absence-owner-after",
 		defaultAbsenceOwnerAfter,
 		"the quiet hold that fires the owner's doorbell (#122): a node "+
 			"disconnected, or a cataloged slot vanished while the node stayed "+
 			"up, for this long mails the member once (default 168h — 7 days; "+
 			"0s disables owner mail)",
 	)
-	flag.DurationVar(&c.modelAfter, "absence-model-after",
+	fs.DurationVar(&c.modelAfter, "absence-model-after",
 		defaultAbsenceModelAfter,
 		"the zero-serving hold that fires the founder's doorbell (#122): "+
 			"a cataloged model no connected node advertises for this long "+
 			"mails the founder once (default 72h — 3 days; 0s disables it)",
 	)
-	flag.DurationVar(&c.sweep, "absence-sweep", defaultAbsenceSweep,
+	fs.DurationVar(&c.sweep, "absence-sweep", defaultAbsenceSweep,
 		"how often the hall checks for absence (#122; default 15m)",
 	)
 	return c

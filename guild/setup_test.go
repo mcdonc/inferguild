@@ -7,7 +7,6 @@ package main
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,31 +28,6 @@ func ggufDir(t *testing.T, name string) (string, int64) {
 		t.Fatal(err)
 	}
 	return dir, int64(len(b))
-}
-
-// captureStdout runs fn with os.Stdout swapped for a pipe and
-// returns everything the verb printed — the JSON contract's read
-// side. Reads to EOF: a large locate answer must not truncate on a
-// buffer-sized read.
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-	old := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = w
-	defer func() { os.Stdout = old }()
-	done := make(chan string, 1)
-	go func() {
-		b, _ := io.ReadAll(r)
-		done <- string(b)
-	}()
-	fn()
-	w.Close()
-	out := <-done
-	r.Close()
-	return out
 }
 
 // decodeInto parses one line of JSON into v.
@@ -81,11 +55,10 @@ func TestSetupSchemaIsAConfigTheDaemonBoots(t *testing.T) {
 }
 
 func TestSetupSchemaNamesEveryField(t *testing.T) {
-	out := captureStdout(t, func() {
-		if code := runSetupSchema(nil); code != 0 {
-			t.Fatalf("schema exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "schema")
+	if code != 0 {
+		t.Fatalf("schema exit %d", code)
+	}
 	// Every field of engineFile and ModelSpec, by json tag: an
 	// agent must never guess a field name.
 	fields := []string{
@@ -200,26 +173,21 @@ func TestSetupCheckRefusesAmbiguousSnapshots(t *testing.T) {
 
 func TestSetupCheckCLIShape(t *testing.T) {
 	dir, _ := ggufDir(t, "m")
-	out := captureStdout(t, func() {
-		code := runSetupCheck([]string{
-			"--container", "gguf", "--path", dir,
-		})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "check", "--container", "gguf",
+		"--path", dir)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupCheckResult
 	decodeInto(t, out, &res)
 	if res.Container != "gguf" || len(res.Files) != 1 {
 		t.Fatalf("answer: %+v", res)
 	}
 	// The refusal shape: one JSON object with the error, exit 1.
-	out = captureStdout(t, func() {
-		code := runSetupCheck([]string{"--container", "gguf"})
-		if code != 2 {
-			t.Fatalf("missing --path exited %d, want 2", code)
-		}
-	})
+	code, out, _ = execGuild(t, "setup", "check", "--container", "gguf")
+	if code != 2 {
+		t.Fatalf("missing --path exited %d, want 2", code)
+	}
 	if strings.TrimSpace(out) != "" {
 		t.Errorf("a usage refusal printed stdout %q", out)
 	}
@@ -245,12 +213,10 @@ func TestSetupLocateFindsHFHubWeights(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	out := captureStdout(t, func() {
-		code := runSetupLocate([]string{"--id", id})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "locate", "--id", id)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupLocateResult
 	decodeInto(t, out, &res)
 	if len(res.Candidates) != 1 {
@@ -270,12 +236,10 @@ func TestSetupLocateFindsHFHubWeights(t *testing.T) {
 
 func TestSetupLocatePathModeSkipsTheWalk(t *testing.T) {
 	dir, want := ggufDir(t, "somewhere-model")
-	out := captureStdout(t, func() {
-		code := runSetupLocate([]string{"--id", "x", "--path", dir})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "locate", "--id", "x", "--path", dir)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupLocateResult
 	decodeInto(t, out, &res)
 	if len(res.Candidates) != 1 || res.Candidates[0].Bytes != want {
@@ -287,12 +251,10 @@ func TestSetupLocateNoMatchIsExitOne(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("HF_HOME", filepath.Join(home, "hf"))
-	out := captureStdout(t, func() {
-		code := runSetupLocate([]string{"--id", "no-such-model-xyz"})
-		if code != 1 {
-			t.Fatalf("exit %d, want 1", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "locate", "--id", "no-such-model-xyz")
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
 	var res setupLocateResult
 	decodeInto(t, out, &res)
 	if len(res.Candidates) != 0 {
@@ -337,12 +299,10 @@ func TestSetupProbeReadsModelsAndHint(t *testing.T) {
 		})
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
-	out := captureStdout(t, func() {
-		code := runSetupProbe([]string{"--engine-url", srv.URL})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "probe", "--engine-url", srv.URL)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupProbeResult
 	decodeInto(t, out, &res)
 	if len(res.Models) != 1 || res.Models[0].ID != "qwenmock-14b" {
@@ -362,12 +322,10 @@ func TestSetupProbePathLikeIDCarriesItsOwnHint(t *testing.T) {
 		})
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
-	out := captureStdout(t, func() {
-		code := runSetupProbe([]string{"--engine-url", srv.URL})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "probe", "--engine-url", srv.URL)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupProbeResult
 	decodeInto(t, out, &res)
 	if res.Models[0].PathHint != "/models/only.gguf" {
@@ -392,12 +350,10 @@ func TestSetupProbeMultiModelNeverBorrowsOneHint(t *testing.T) {
 		})
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
-	out := captureStdout(t, func() {
-		code := runSetupProbe([]string{"--engine-url", srv.URL})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "probe", "--engine-url", srv.URL)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupProbeResult
 	decodeInto(t, out, &res)
 	for _, m := range res.Models {
@@ -419,12 +375,10 @@ func TestSetupProbeDownEngineIsExitOne(t *testing.T) {
 	old := commonEnginePorts
 	commonEnginePorts = nil
 	defer func() { commonEnginePorts = old }()
-	out := captureStdout(t, func() {
-		code := runSetupProbe([]string{"--engine-url", url})
-		if code != 1 {
-			t.Fatalf("exit %d, want 1", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "probe", "--engine-url", url)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
 	var res struct {
 		Error string `json:"error"`
 	}
@@ -444,12 +398,10 @@ func TestSetupProbeRefusalNamesTriedPorts(t *testing.T) {
 	old := commonEnginePorts
 	commonEnginePorts = []int{portOf(t, dead1), portOf(t, dead2)}
 	defer func() { commonEnginePorts = old }()
-	out := captureStdout(t, func() {
-		code := runSetupProbe([]string{"--engine-url", dead2})
-		if code != 1 {
-			t.Fatalf("exit %d, want 1", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "probe", "--engine-url", dead2)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
 	var res struct {
 		Error string `json:"error"`
 		Tried []int  `json:"ports_tried"`
@@ -480,12 +432,10 @@ func TestSetupProbeDiscoversEnginePort(t *testing.T) {
 	commonEnginePorts = []int{portOf(t, srv.URL)}
 	defer func() { commonEnginePorts = old }()
 	dead := closedLoopbackURL(t)
-	out := captureStdout(t, func() {
-		code := runSetupProbe([]string{"--engine-url", dead})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "probe", "--engine-url", dead)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupProbeResult
 	decodeInto(t, out, &res)
 	if res.EngineURL != srv.URL {
@@ -515,12 +465,10 @@ func TestSetupProbeCarriesContextHint(t *testing.T) {
 		})
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
-	out := captureStdout(t, func() {
-		code := runSetupProbe([]string{"--engine-url", srv.URL})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "probe", "--engine-url", srv.URL)
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupProbeResult
 	decodeInto(t, out, &res)
 	if res.Models[0].ContextHint != 262144 {
@@ -548,12 +496,11 @@ func TestSetupProbeLabelsPathHintView(t *testing.T) {
 			})
 		srv := httptest.NewServer(handler)
 		defer srv.Close()
-		out := captureStdout(t, func() {
-			code := runSetupProbe([]string{"--engine-url", srv.URL})
-			if code != 0 {
-				t.Fatalf("exit %d", code)
-			}
-		})
+		code, out, _ := execGuild(t, "setup", "probe",
+			"--engine-url", srv.URL)
+		if code != 0 {
+			t.Fatalf("exit %d", code)
+		}
 		var res setupProbeResult
 		decodeInto(t, out, &res)
 		return res
@@ -600,12 +547,10 @@ func TestSetupLocateFindsServiceDirWeights(t *testing.T) {
 	old := libModelsGlob
 	libModelsGlob = filepath.Join(root, "lib", "*", "models")
 	defer func() { libModelsGlob = old }()
-	out := captureStdout(t, func() {
-		code := runSetupLocate([]string{"--id", "zzglobtest-9b"})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "locate", "--id", "zzglobtest-9b")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupLocateResult
 	decodeInto(t, out, &res)
 	if len(res.Candidates) != 1 {
@@ -632,12 +577,10 @@ func TestSetupLocateTranslatesContainerPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFakeDocker(t, filepath.Join(hostRoot, "models"), "/models")
-	out := captureStdout(t, func() {
-		code := runSetupLocate([]string{"--path", "/models/qwen4"})
-		if code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-	})
+	code, out, _ := execGuild(t, "setup", "locate", "--path", "/models/qwen4")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
 	var res setupLocateResult
 	decodeInto(t, out, &res)
 	if res.TranslatedFrom != "/models/qwen4" {

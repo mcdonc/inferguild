@@ -12,7 +12,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -27,6 +26,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
 	"github.com/mcdonc/inferguild/internal/membertoken"
+	"github.com/spf13/pflag"
 )
 
 // inviteCfg is the resolved invitation flags — the four limits,
@@ -92,45 +92,45 @@ func senderOf(c *inviteCfg) mail.Sender {
 	return &mail.SMTP{Addr: c.smtpAddr, From: c.smtpFrom}
 }
 
-// addInviteFlags declares #117's flags on the process flag set and
-// returns the resolved values: the four limits, the founder's
+// addInviteFlags declares #117's flags on the daemon's flag set
+// and returns the resolved values: the four limits, the founder's
 // name, and the mail relay. Defaults are the issue's sane ones —
 // 10% and 50% of guild lifetime, capped at 90d and 180d.
-func addInviteFlags() *inviteCfg {
+func addInviteFlags(fs *pflag.FlagSet) *inviteCfg {
 	c := &inviteCfg{}
-	flag.Float64Var(
+	fs.Float64Var(
 		&c.sponsorPct, "invite-since", 10,
 		"percent of guild lifetime a member needs to draft an invitation "+
 			"(#117; the percentage governs a young guild)",
 	)
-	flag.Float64Var(
+	fs.Float64Var(
 		&c.cosignerPct, "cosign-since", 50,
 		"percent of guild lifetime a member needs to cosign one (#117)",
 	)
-	flag.DurationVar(
+	fs.DurationVar(
 		&c.sponsorWait, "invite-max-wait", 90*24*time.Hour,
 		"high-water cap on the sponsor's tenure requirement (#117; the cap "+
 			"governs an old guild — no member ever waits longer; 0 disables)",
 	)
-	flag.DurationVar(
+	fs.DurationVar(
 		&c.cosignerWait, "cosign-max-wait", 180*24*time.Hour,
 		"high-water cap on the cosigner's tenure requirement (#117; "+
 			"0 disables the cap)",
 	)
-	flag.StringVar(
+	fs.StringVar(
 		&c.founder, "founder", "",
 		"the member name acting with the founder's prerogative (#117): their "+
 			"drafts self-execute, their invitations need no cosign, and "+
 			"invite list reads the whole attestation chain",
 	)
-	flag.StringVar(
+	fs.StringVar(
 		&c.smtpAddr, "smtp-addr", "",
 		"host:port of the SMTP relay the hall's mail sends through (invite "+
 			"mail needs --smtp-from beside it — without one, mints fall back "+
 			"to hand-delivery; the founder notices #121 sends over the same "+
 			"relay From the --notify-email address)",
 	)
-	flag.StringVar(
+	fs.StringVar(
 		&c.smtpFrom, "smtp-from", "",
 		"the address the invite mail is sent from (required with "+
 			"--smtp-addr)",

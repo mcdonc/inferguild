@@ -7,33 +7,27 @@ package main
 // metrics read it later from the same projection.
 
 import (
-	"flag"
 	"fmt"
 	"log/slog"
-	"os"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/spf13/cobra"
 )
 
 // runBox implements "guildhall box": one read, the box's balance. The
 // box is a member row like any other (#264), so its depth is the
 // plain journal projection — no special read, no stored number.
-func runBox(log *slog.Logger, args []string) int {
-	fs := flag.NewFlagSet("guildhall box", flag.ContinueOnError)
-	ledgerPath := fs.String(
-		"ledger",
-		"",
-		"path to the ledger store (required)",
-	)
-	fs.Usage = usageBox
-	if err := fs.Parse(args); err != nil {
+func runBox(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	if len(args) > 0 {
+		_ = cmd.Usage()
 		return 2
 	}
-	if fs.NArg() > 0 || *ledgerPath == "" {
-		usageBox()
+	ledgerPath, _ := cmd.Flags().GetString("ledger")
+	if ledgerPath == "" {
+		_ = cmd.Usage()
 		return 2
 	}
-	s, err := ledger.Open(*ledgerPath)
+	s, err := ledger.Open(ledgerPath)
 	if err != nil {
 		log.Error("guildhall: box: opening the ledger", "err", err)
 		return 1
@@ -46,10 +40,4 @@ func runBox(log *slog.Logger, args []string) int {
 	}
 	fmt.Printf("guildhall: the common box — %d groats\n", bal)
 	return 0
-}
-
-func usageBox() {
-	fmt.Fprintln(os.Stderr,
-		"usage: guildhall box [--ledger <path>]\n"+
-			"       the depth of the common box — the club's own account's balance")
 }
