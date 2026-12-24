@@ -77,6 +77,25 @@ make restore-drill  # the backup restore drill (issue #56)
 
 CI runs the same suite in the same lock-pinned shell.
 
+### Fuzz tests
+
+Every parser that faces untrusted input has a fuzz target. The
+targets cover the protocol frames and the chat-request unmarshalers,
+the catalog document and the guild key, the relay's request body,
+the config loaders, and the token and key parsers. The seed corpora
+run with the suite. CI runs each target through a short mutation
+pass.
+
+To fuzz one target by hand:
+
+```bash
+go test ./protocol -run '^$' -fuzz FuzzDecode -fuzztime 30s
+```
+
+When the fuzzer finds a crash it minimizes the input and reports it.
+The input stays in the fuzz cache. Add it to the target's testdata
+corpus as a regression test before the target ships.
+
 ## Pre-commit hooks
 
 The hooks are declared in `devenv.nix` and installed through
