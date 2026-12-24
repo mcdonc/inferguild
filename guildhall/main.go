@@ -209,6 +209,14 @@ func main() {
 		"groats — the floor for members without a floors row: the assembly's "+
 			"number, curated by the founder in phase 0; ≤ 0",
 	)
+	drawCapDefault := flag.Int64(
+		"draw-cap-default",
+		0,
+		"groats — the guild's draw cap for members with no draw_cap row "+
+			"(#266): when the floor gate would refuse, the common box funds the "+
+			"member up to this cap per sweep interval; 0 until the assembly "+
+			"grants one",
+	)
 	maxTokens := flag.Int(
 		"max-tokens",
 		2048,
@@ -350,12 +358,19 @@ func main() {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
+	if *drawCapDefault < 0 {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: --draw-cap-default is %d — a draw cap is not "+
+				"negative\n", *drawCapDefault)
+		os.Exit(2)
+	}
 	os.Exit(runServer(serverCfg{
 		addr: *addr, tokensPath: *tokensPath, ledgerPath: *ledgerPath,
 		catalogPath: *catalogPath, catalogKeyPath: *catalogKeyPath,
 		releaseDir: *releaseDir,
 		rate:       *rate, floor: *floor,
-		maxTokens: int64(*maxTokens), maxTokS: *maxTokS,
+		drawCapDefault: *drawCapDefault,
+		maxTokens:      int64(*maxTokens), maxTokS: *maxTokS,
 		linkBase: *linkBase, auth: *auth,
 		memberTokensPath: *memberTokensPath, apiKeysPath: *apiKeysPath,
 		guildName: *name,
@@ -389,6 +404,7 @@ type serverCfg struct {
 	tlsKeyPath        string
 	rate              int64
 	floor             int64
+	drawCapDefault    int64
 	maxTokens         int64
 	maxTokS           float64
 	assuranceFloor    string
@@ -559,7 +575,9 @@ func runServer(cfg serverCfg) int {
 	// the posting path and the floor rule are the ones #34 built.
 	billing := &relay.Billing{
 		RateDefault: cfg.rate, FloorDefault: cfg.floor, MaxTokens: cfg.maxTokens,
-		BandDefault: cfg.maxTokS,
+		BandDefault:    cfg.maxTokS,
+		DrawCycle:      cfg.sweep.interval,
+		DrawCapDefault: cfg.drawCapDefault,
 	}
 	billing.Catalog = relayCatalogOf(cat)
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,

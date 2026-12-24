@@ -82,8 +82,18 @@ system, like a babysitting co-op or a time bank:
   month's sweeps, the totals, who was exempted, the box's depth
   trajectory. Anomalies get discussed. The slice gets adjusted for
   the next month. Distribution is a standing rule, not a
-  vote per gift: members at their floor draw first. When the box is
-  rich and nobody is at the floor, the assembly spends it on Book of Rates
+  vote per gift: members at their floor draw first. When a member at
+  the floor asks to spend, the floor gate automatically draws the
+  shortfall from the box instead of refusing: the box is debited, the
+  member credited, in one journal entry. A member draws only up to a
+  cap the assembly grants. The cap resets on the sweep interval. It
+  bounds what a compromised key or a runaway client can take. The
+  first refusal of a member's cycle is recorded as a member event.
+  Later refusals in that cycle fold into the same record, so the
+  events table does not grow at request rate. Opting a member out of
+  draws is an assembly decision, like the sweep opt-out. When the box
+  is rich and
+  nobody is at the floor, the assembly spends it on Book of Rates
   labor (audits, curation). A box that keeps growing is the
   sign that supply outruns demand. Swept groats reach members who will
   spend them, and that spending is what suppliers earn from. A member

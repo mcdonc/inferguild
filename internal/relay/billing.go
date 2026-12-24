@@ -1,9 +1,11 @@
 package relay
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
+	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/protocol"
@@ -87,6 +89,16 @@ type Billing struct {
 	FloorDefault int64 // groats, ≤ 0, when the member has no floors row
 	// worst-case tokens when the request omits max_tokens
 	MaxTokens int64
+
+	// DrawCycle is the sweep interval the draw cap resets on (#266):
+	// the cycle a member's per-cycle draw counts within. The sweep's
+	// interval, the guild's rhythm.
+	DrawCycle time.Duration
+	// DrawCapDefault is the guild's draw cap for a member with no
+	// draw_cap row (#266): the assembly's number for members it has
+	// not given an individual cap. Zero grants nothing until the
+	// assembly sets one.
+	DrawCapDefault int64
 
 	// Bands is #36's plausibility seam: per-model ceilings in
 	// delivered tokens per second. An answer whose measured rate
@@ -333,28 +345,92 @@ func (r *Relay) preflight(
 	// so the sum cannot wrap — the comparison never overflows on
 	// either side, whatever the client sent.
 	if bal < floor+est {
-		worst := fmt.Sprintf("worst-case %d groats", est)
+		// #266: the refusal is no longer automatic. The member draws
+		// from the common box the shortfall that would clear the
+		// gate, bounded by the member's per-cycle cap and the box's
+		// depth. The draw clears the gate or the refusal stands —
+		// all-or-nothing, so a partial draw never moves groats for a
+		// job that stays refused. Note the posture split: an
+		// unreadable balance fails open above, but a draw that fails
+		// refuses the gate — a gate that cannot be funded stays
+		// closed.
 		if est == math.MaxInt64 {
-			worst = "an unpriceable worst case"
+			// An unpriceable worst case has no computable shortfall;
+			// it refuses as it always has.
+			r.refuseBelowFloor(w, member, model, bal, floor,
+				"an unpriceable worst case")
+			return false
 		}
-		writeHTTPError(
-			w,
-			http.StatusPaymentRequired,
-			"insufficient_quota",
-			"below_floor",
-			fmt.Sprintf(
-				"member %s: balance %d groats minus %s for model %s is below your "+
-					"floor of %d groats",
-				member,
-				bal,
-				worst,
-				model,
-				floor,
-			),
-		)
-		return false
+		shortfall := floor + est - bal
+		if _, derr := r.led.Draw(member, shortfall,
+			r.cfg.Billing.DrawCycle, time.Now(),
+			r.cfg.Billing.DrawCapDefault,
+		); derr != nil {
+			// The refusal stands: the box is dry, the cap is
+			// spent, or the assembly granted no cap. The draw
+			// records the member's first refusal of the cycle;
+			// the log surfaces it, coalesced refusals quiet.
+			r.logDrawRefusal(derr, member, model, shortfall)
+			r.refuseBelowFloor(w, member, model, bal, floor,
+				fmt.Sprintf("worst-case %d groats", est))
+			return false
+		}
+		return true
 	}
 	return true
+}
+
+// logDrawRefusal surfaces a refused draw to the operator. A refusal
+// that recorded the member's first refusal of the cycle warns; one
+// coalesced into that record is debug, so a client retrying the gate
+// does not spam the log. A draw that could not read the ledger at
+// all — not a refusal — warns.
+func (r *Relay) logDrawRefusal(
+	derr error, member, model string, shortfall int64,
+) {
+	var refused *ledger.DrawRefused
+	if errors.As(derr, &refused) {
+		if refused.Recorded {
+			r.log.Warn("draw refused the gate; recorded",
+				"member", member, "model", model,
+				"shortfall", shortfall, "err", derr)
+			return
+		}
+		r.log.Debug("draw refused the gate; coalesced",
+			"member", member, "model", model,
+			"shortfall", shortfall, "err", derr)
+		return
+	}
+	r.log.Warn("draw could not fund the gate",
+		"member", member, "model", model,
+		"shortfall", shortfall, "err", derr)
+}
+
+// refuseBelowFloor writes the gate's 402: the member's balance
+// minus the worst case lands below the floor. #266 made this the
+// exceptional answer — the box draw comes first — but when the
+// draw cannot fund the gate, this is still what the client hears.
+func (r *Relay) refuseBelowFloor(
+	w http.ResponseWriter,
+	member, model string,
+	bal, floor int64,
+	worst string,
+) {
+	writeHTTPError(
+		w,
+		http.StatusPaymentRequired,
+		"insufficient_quota",
+		"below_floor",
+		fmt.Sprintf(
+			"member %s: balance %d groats minus %s for model %s "+
+				"is below your floor of %d groats",
+			member,
+			bal,
+			worst,
+			model,
+			floor,
+		),
+	)
 }
 
 // selfDealtOnly reports whether every node that could serve the

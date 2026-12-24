@@ -368,3 +368,16 @@ CREATE TABLE IF NOT EXISTS sweep_opt_out (
 -- default contributes — a member with no row here is swept like
 -- any other. The decision itself is a member_events record; this
 -- table is only what the sweep reads.
+
+CREATE TABLE IF NOT EXISTS draw_cap (
+    member  TEXT PRIMARY KEY REFERENCES members(name),
+    cap     INTEGER NOT NULL,
+    decided TEXT NOT NULL
+);
+
+-- The draw's per-member cap (#266): one row per member the assembly
+-- has given a draw bound. cap is the groats the member may draw in
+-- one sweep interval; decided is when the assembly recorded it. A
+-- member with no row draws at the guild's default cap. The decision
+-- itself is a member_events record; this table is only what the
+-- draw reads.

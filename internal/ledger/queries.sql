@@ -302,3 +302,21 @@ ON CONFLICT (member) DO UPDATE SET decided = excluded.decided;
 
 -- name: DeleteSweepOptOut :execrows
 DELETE FROM sweep_opt_out WHERE member = ?;
+
+-- name: GetDrawCap :one
+SELECT member, cap, decided FROM draw_cap WHERE member = ?;
+
+-- name: ListDrawCaps :many
+SELECT member, cap, decided FROM draw_cap ORDER BY member;
+
+-- name: SetDrawCap :exec
+INSERT INTO draw_cap (member, cap, decided) VALUES (?, ?, ?)
+ON CONFLICT (member) DO UPDATE SET cap = excluded.cap, decided = excluded.decided;
+
+-- name: SumDrawsInWindow :one
+SELECT COALESCE(SUM(groats), 0) + 0 FROM journal
+WHERE kind = 'draw' AND credit = ? AND ts >= ? AND ts < ?;
+
+-- name: CountMemberEventsInWindow :one
+SELECT COUNT(*) FROM member_events
+WHERE member = ? AND kind = ? AND ts >= ? AND ts < ?;

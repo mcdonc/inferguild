@@ -293,6 +293,14 @@ var schemaV14SQL string
 //go:embed schema_v15.sql
 var schemaV15SQL string
 
+// schemaV16SQL is migration v16 (#266): the draw's per-member cap —
+// the bound the assembly sets on each member's draw from the common
+// box. Frozen at release like every migration text; schema.sql is
+// the current shape this composes into.
+//
+//go:embed schema_v16.sql
+var schemaV16SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -335,7 +343,7 @@ var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
 	schemaV10SQL, schemaV11SQL, schemaV12SQL, schemaV13SQL,
-	schemaV14SQL, schemaV15SQL,
+	schemaV14SQL, schemaV15SQL, schemaV16SQL,
 }
 
 func migrate(db *sql.DB) error {

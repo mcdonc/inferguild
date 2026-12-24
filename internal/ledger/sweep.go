@@ -66,11 +66,25 @@ func SweepWindow(at time.Time, interval time.Duration) (
 	day string,
 	close time.Time,
 ) {
+	_, close, day = cycleBucket(at, interval)
+	return day, close
+}
+
+// cycleBucket returns the interval bucket a moment falls in as its
+// open, its close, and its label. The sweep's dedup window and the
+// draw's cap-reset window both derive from it, so a cap resets when
+// the sweep's bucket rolls and the two never disagree about where
+// the boundary is. A non-positive interval falls back to the daily
+// default.
+func cycleBucket(at time.Time, interval time.Duration) (
+	start, end time.Time,
+	day string,
+) {
 	if interval <= 0 {
 		interval = 24 * time.Hour
 	}
-	start := at.UTC().Truncate(interval)
-	return start.Format(sweepDayLayout), start.Add(interval)
+	start = at.UTC().Truncate(interval)
+	return start, start.Add(interval), start.Format(sweepDayLayout)
 }
 
 // ErrSweepLogged is the sweep's answer when the interval bucket
