@@ -140,6 +140,25 @@ func TestPlacementWeightFactorsMultiply(t *testing.T) {
 	}
 }
 
+// TestPlacementWeightsBeforeStart pins the pre-caching shape: a
+// tracker that has not run Start has nothing published, and the
+// read computes from the live window instead of returning an empty
+// map.
+func TestPlacementWeightsBeforeStart(t *testing.T) {
+	clock := &fakeClock{t: base()}
+	tr := New(Config{Now: clock.Now, FlushEvery: -1}) // no Start
+	defer tr.Close()
+
+	tr.Advertised("n1", protocol.NodeStateActive)
+	clock.Advance(24 * time.Hour)
+	tr.Disconnected("n1")
+
+	w := tr.PlacementWeights()
+	if len(w) != 1 || !nearly(w["n1"], 1) {
+		t.Fatalf("weights before Start = %v, want n1 at 1", w)
+	}
+}
+
 // TestPlacementWeightsReadsTheWindow drives the tracker through
 // the feeds and reads the weights back: a node that advertises
 // faithfully all day weighs 1; a node flapping its state every

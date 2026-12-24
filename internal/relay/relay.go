@@ -96,7 +96,9 @@ type Reliability interface {
 // alongside the ad's bench. *reliability.Tracker satisfies it;
 // tests hand a fake. The weights are in [0,1]: 1.0 for a node
 // that keeps its promises, and 1.0 for a node with no evidence
-// either way — unproven is neutral, not untrustworthy.
+// either way — unproven is neutral, not untrustworthy. The
+// returned map is a snapshot: callers must not mutate it, and
+// implementations must not mutate a returned map in place.
 type PlacementWeigher interface {
 	// PlacementWeights returns one weight per node id, keyed by
 	// node id. A node missing from the map weighs neutral.

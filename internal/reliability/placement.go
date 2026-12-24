@@ -144,8 +144,9 @@ func shrink(d, n, k float64) float64 {
 // relay's successor-session race lets a late cleanup close the
 // successor's era and bank the dead session's churn. A reconnect's
 // noise therefore rides into the window until the window fades it.
-// The fix's home is the feed pipeline's session generation (#270's
-// plumbing), not this read.
+// The fix would be a session-generation guard on the feed
+// pipeline (#270's plumbing); no such guard exists yet. This read
+// records the hazard — it does not claim the fix.
 func (t *Tracker) PlacementWeights() map[string]float64 {
 	if p := t.weights.Load(); p != nil {
 		return *p
