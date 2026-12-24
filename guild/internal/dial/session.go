@@ -695,7 +695,7 @@ func validateCapacity(c *protocol.Capacity) error {
 	default:
 		return fmt.Errorf("engine.mode %q is not one of §3's", c.Engine.Mode)
 	}
-	if len(c.Tiers) != 1 || c.Tiers[0] != "open" {
+	if len(c.Tiers) != 1 || c.Tiers[0] != protocol.SensitivityOpen {
 		return fmt.Errorf("tiers %v — phase 0 serves [open] only (§3)", c.Tiers)
 	}
 	b, err := json.Marshal(c)

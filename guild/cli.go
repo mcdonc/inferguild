@@ -188,6 +188,7 @@ explicitly set flag wins over the file; --config names another.`,
 		newJoinCmd(),
 		newAttachCmd(),
 		newAddressCmd(),
+		newEndorseCmd(),
 		newIssueCmd(),
 		newRevokeCmd(),
 		newTabCmd(),
@@ -286,6 +287,23 @@ func newAddressCmd() *cobra.Command {
 	}
 	addMemberFlags(set)
 	cmd.AddCommand(set)
+	return cmd
+}
+
+// newEndorseCmd: `guild endorse <member>` (#275's act).
+func newEndorseCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "endorse <member>",
+		Short: "vouch for a member — their nodes take your trusted-tier requests",
+		Long: `endorse records your vouch for a member in the ledger (the
+member_events row, visible in the tab). The router reads your vouches
+into a set at dispatch: a trusted-tier request (the
+x-guild-sensitivity-tier header) considers only nodes whose owner you
+endor. Absent the header, requests are open and route anywhere.`,
+		GroupID: memberGroup,
+		RunE:    wrap(runEndorse),
+	}
+	addMemberFlags(cmd)
 	return cmd
 }
 
