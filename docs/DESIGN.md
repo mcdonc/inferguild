@@ -837,8 +837,10 @@ pretense. (The `local` sensitivity tier stays truly local either way.)
   absent reads as `open`. The gateway refuses `local` requests and
   never dispatches them. That refusal is the local-only mode. A
   `trusted` request considers only the nodes whose owner the requester
-  endorses. The vouch is `guild endorse <member>`, a member_events row
-  the router reads into a set at dispatch. A member may endorse
+  endorses. Phase 0 ships direct endorsements only. The second-order
+  reading is a later phase. The router's gate is where its closure
+  would attach. The vouch is `guild endorse <member>`, a member_events
+  row the router reads into a set at dispatch. A member may endorse
   themselves; their own nodes then take their trusted requests. A
   requester with no vouches routes trusted requests nowhere, and the
   hall answers model-not-found. Open routes as it always has.

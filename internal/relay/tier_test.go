@@ -260,3 +260,97 @@ func TestOpenTierIgnoresEndorsements(t *testing.T) {
 		t.Fatal("the open request never reached n_a")
 	}
 }
+
+// TestTrustedTierRoutesToTheEndorsedPin pins the pin branch's
+// positive half: a trusted request whose pinned node's owner is
+// endorsed routes straight to the pin — not to the scan's first
+// pick. n_a is endorsed and sorts first by id, so a detour to the
+// scan would land on n_a; landing on n_b proves the pin branch
+// admitted the endorsed home.
+func TestTrustedTierRoutesToTheEndorsedPin(t *testing.T) {
+	led := openTestLedger(t)
+	for _, name := range []string{"dana", "bram"} {
+		if err := led.EnsureMember(name); err != nil {
+			t.Fatalf("EnsureMember(%s): %v", name, err)
+		}
+	}
+	// dev endorses both owners, so the scan's first pick (n_a by id
+	// order) is a candidate too — the pin is what decides.
+	if err := led.RecordEndorsement("dev", "dana"); err != nil {
+		t.Fatalf("RecordEndorsement: %v", err)
+	}
+	if err := led.RecordEndorsement("dev", "bram"); err != nil {
+		t.Fatalf("RecordEndorsement: %v", err)
+	}
+	idm := identity.NewMap(testTokens)
+	if err := idm.Bind("n_a", "bram"); err != nil {
+		t.Fatalf("bind n_a: %v", err)
+	}
+	if err := idm.Bind("n_b", "dana"); err != nil {
+		t.Fatalf("bind n_b: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		cfg.Identity = idm
+	})
+	w := &tierWorld{hub: h, srv: srv}
+	// Only n_b stands when the pin forms: the open request pins it.
+	w.nB = dialFakeNode(t, srv, "n_b")
+	w.nB.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_b")
+	w.jobsB = serveEvents(w.nB, []string{"hi"}, protocol.UsageReport{}, "stop")
+	resp := postChatTier(t, srv, chatBody("m-q4", "hi", true), "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("open: status %d, want 200", resp.StatusCode)
+	}
+	select {
+	case <-w.jobsB:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the open request never reached n_b")
+	}
+	// n_a joins: endorsed, and first in the id order — the scan's
+	// pick. The pin on n_b is what a trusted request must honor.
+	w.nA = dialFakeNode(t, srv, "n_a")
+	w.nA.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_a")
+	w.jobsA = serveEvents(w.nA, []string{"hi"}, protocol.UsageReport{}, "stop")
+	resp = postChatTier(t, srv, chatBody("m-q4", "hi", true), "trusted")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("trusted: status %d, want 200", resp.StatusCode)
+	}
+	select {
+	case <-w.jobsB:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the trusted request never reached the pinned endorsed node")
+	}
+	noJob(t, w.jobsA, "the trusted request detoured to the scan's first pick")
+}
+
+// TestTrustedTierNoIdentityFailsClosed pins the fail-closed shape:
+// with no identity store the bindings are unreadable, so no node's
+// owner can be read into the endorsement set — a trusted request
+// finds no endorsed nodes and is answered model-not-found, never
+// widened to the registry.
+func TestTrustedTierNoIdentityFailsClosed(t *testing.T) {
+	led := openTestLedger(t)
+	if err := led.EnsureMember("dana"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	if err := led.RecordEndorsement("dev", "dana"); err != nil {
+		t.Fatalf("RecordEndorsement: %v", err)
+	}
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Ledger = led
+		// No Identity: the owner bindings are unreadable.
+	})
+	nB := dialFakeNode(t, srv, "n_b")
+	nB.advertise(protocol.NodeStateActive, "m-q4", 1)
+	waitActive(t, h, "n_b")
+	jobsB := serveEvents(nB, []string{"hi"}, protocol.UsageReport{}, "stop")
+	resp := postChatTier(t, srv, chatBody("m-q4", "hi", true), "trusted")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("trusted without an identity store: status %d, want 404",
+			resp.StatusCode)
+	}
+	noJob(t, jobsB, "the trusted request reached a node with no readable owner")
+}

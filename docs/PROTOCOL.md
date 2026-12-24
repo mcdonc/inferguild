@@ -260,7 +260,8 @@ made from this message alone.
   every node serves `open` only. The field exists now so that trusted
   and legal-risk tiering later needs no protocol change. The request
   side carries its tier already (#275): the chat request's
-  `x-guild-sensitivity-tier` header, absent reading as `open`. The
+  `x-guild-sensitivity-tier` header (the value is case-exact,
+  lowercase), absent reading as `open`. The
   guildhall refuses `local` requests and never dispatches them. A
   `trusted` request considers only the nodes whose owner the
   requester endorses; the vouch is `guild endorse <member>`, a
