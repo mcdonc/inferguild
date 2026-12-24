@@ -569,6 +569,7 @@ func TestUsageListsSubcommands(t *testing.T) {
 		"member elevate",
 		"member list",
 		"member disable",
+		"gift",  // the founder's gift verb (#263)
 		"guild", // the founder's HTTP acts pointer (#191)
 	} {
 		if !strings.Contains(daemonUsage, want) {

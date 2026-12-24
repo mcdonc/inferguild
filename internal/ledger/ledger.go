@@ -259,6 +259,14 @@ var schemaV11SQL string
 //go:embed schema_v12.sql
 var schemaV12SQL string
 
+// schemaV13SQL is migration v13 (#263): the journal's note column —
+// the gift verb's optional one-line note, carried on the entry like
+// every other field. Frozen at release like every migration text;
+// schema.sql is the current shape this composes into.
+//
+//go:embed schema_v13.sql
+var schemaV13SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -300,7 +308,7 @@ ALTER TABLE metered_jobs ADD COLUMN sharpened INTEGER NOT NULL DEFAULT 0;`
 var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
-	schemaV10SQL, schemaV11SQL, schemaV12SQL,
+	schemaV10SQL, schemaV11SQL, schemaV12SQL, schemaV13SQL,
 }
 
 func migrate(db *sql.DB) error {

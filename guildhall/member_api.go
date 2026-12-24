@@ -749,6 +749,7 @@ type tabEntry struct {
 	Node   string `json:"node,omitempty"`
 	Model  string `json:"model,omitempty"`
 	Voided bool   `json:"voided,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // tabProposal is one proposal record as the tab carries it.
@@ -861,7 +862,7 @@ func (s *memberSurface) tabHandler(
 		entries = append(entries, tabEntry{
 			ID: r.ID, Debit: r.Debit, Credit: r.Credit, Groats: r.Groats,
 			Kind: r.Kind, Job: r.Job, Node: r.Node, Model: r.Model,
-			Voided: r.Voided,
+			Voided: r.Voided, Note: r.Note,
 		})
 	}
 	props, err := s.led.ProposalsFor(member)

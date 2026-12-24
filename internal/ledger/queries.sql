@@ -15,8 +15,8 @@ ON CONFLICT (member) DO UPDATE SET groats = excluded.groats;
 SELECT groats FROM floors WHERE member = ?;
 
 -- name: AppendEntry :one
-INSERT INTO journal (ts, debit, credit, groats, kind, job, node, model, voided)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO journal (ts, debit, credit, groats, kind, job, node, model, voided, note)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING entry;
 
 -- name: BalanceOf :one
@@ -25,13 +25,13 @@ SELECT COALESCE(SUM(CASE WHEN credit = ? AND voided = 0 THEN groats ELSE 0 END),
 FROM journal;
 
 -- name: EarningsOf :one
-SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0;
+SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0 AND kind <> 'gift';
 
 -- name: ReplayJournal :many
 SELECT debit, credit, groats, voided FROM journal ORDER BY entry;
 
 -- name: ListJournal :many
-SELECT entry, debit, credit, groats, kind, job, node, model, voided FROM journal ORDER BY entry;
+SELECT entry, debit, credit, groats, kind, job, node, model, voided, note FROM journal ORDER BY entry;
 
 -- name: InsertMetered :exec
 INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, node_cached, created, sharpened, token)
@@ -155,7 +155,7 @@ RETURNING id, member, node, model, container, quant, context, engine,
     files, status, reason, proposed_at, decided_at;
 
 -- name: ListJournalForMember :many
-SELECT entry, debit, credit, groats, kind, job, node, model, voided
+SELECT entry, debit, credit, groats, kind, job, node, model, voided, note
 FROM journal WHERE debit = ? OR credit = ?
 ORDER BY entry DESC LIMIT ?;
 

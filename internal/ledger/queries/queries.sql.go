@@ -59,8 +59,8 @@ func (q *Queries) ApiKeyByHash(ctx context.Context, tokenHash string) (ApiKeyByH
 }
 
 const appendEntry = `-- name: AppendEntry :one
-INSERT INTO journal (ts, debit, credit, groats, kind, job, node, model, voided)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO journal (ts, debit, credit, groats, kind, job, node, model, voided, note)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING entry
 `
 
@@ -74,6 +74,7 @@ type AppendEntryParams struct {
 	Node   string
 	Model  string
 	Voided int64
+	Note   string
 }
 
 func (q *Queries) AppendEntry(ctx context.Context, arg AppendEntryParams) (int64, error) {
@@ -87,6 +88,7 @@ func (q *Queries) AppendEntry(ctx context.Context, arg AppendEntryParams) (int64
 		arg.Node,
 		arg.Model,
 		arg.Voided,
+		arg.Note,
 	)
 	var entry int64
 	err := row.Scan(&entry)
@@ -393,7 +395,7 @@ func (q *Queries) DraftInvitation(ctx context.Context, arg DraftInvitationParams
 }
 
 const earningsOf = `-- name: EarningsOf :one
-SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0
+SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0 AND kind <> 'gift'
 `
 
 func (q *Queries) EarningsOf(ctx context.Context, credit string) (int64, error) {
@@ -967,7 +969,7 @@ func (q *Queries) ListInvitationsFor(ctx context.Context, arg ListInvitationsFor
 }
 
 const listJournal = `-- name: ListJournal :many
-SELECT entry, debit, credit, groats, kind, job, node, model, voided FROM journal ORDER BY entry
+SELECT entry, debit, credit, groats, kind, job, node, model, voided, note FROM journal ORDER BY entry
 `
 
 type ListJournalRow struct {
@@ -980,6 +982,7 @@ type ListJournalRow struct {
 	Node   string
 	Model  string
 	Voided int64
+	Note   string
 }
 
 func (q *Queries) ListJournal(ctx context.Context) ([]ListJournalRow, error) {
@@ -1001,6 +1004,7 @@ func (q *Queries) ListJournal(ctx context.Context) ([]ListJournalRow, error) {
 			&i.Node,
 			&i.Model,
 			&i.Voided,
+			&i.Note,
 		); err != nil {
 			return nil, err
 		}
@@ -1016,7 +1020,7 @@ func (q *Queries) ListJournal(ctx context.Context) ([]ListJournalRow, error) {
 }
 
 const listJournalForMember = `-- name: ListJournalForMember :many
-SELECT entry, debit, credit, groats, kind, job, node, model, voided
+SELECT entry, debit, credit, groats, kind, job, node, model, voided, note
 FROM journal WHERE debit = ? OR credit = ?
 ORDER BY entry DESC LIMIT ?
 `
@@ -1037,6 +1041,7 @@ type ListJournalForMemberRow struct {
 	Node   string
 	Model  string
 	Voided int64
+	Note   string
 }
 
 func (q *Queries) ListJournalForMember(ctx context.Context, arg ListJournalForMemberParams) ([]ListJournalForMemberRow, error) {
@@ -1058,6 +1063,7 @@ func (q *Queries) ListJournalForMember(ctx context.Context, arg ListJournalForMe
 			&i.Node,
 			&i.Model,
 			&i.Voided,
+			&i.Note,
 		); err != nil {
 			return nil, err
 		}

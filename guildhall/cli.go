@@ -32,6 +32,7 @@ const daemonUsage = "guildhall [--flags]\n" +
 	"  member elevate <name>       record a late founding-cohort elevation\n" +
 	"  member list                 one line per member, with provenance\n" +
 	"  member disable <name>       sweep a member out of the credential stores\n" +
+	"  gift <from> <to> <amount>   move groats between members — books open\n" +
 	"\n" +
 	"the founder's and the members' HTTP acts — the catalog queue,\n" +
 	"token mint and revoke, invitations — live in the `guild` command (#191)"
@@ -67,11 +68,13 @@ func subcommandExit() (code int, ran bool) {
 		return runToken(os.Args[2:]), true
 	case "member":
 		return runMember(os.Args[2:]), true
+	case "gift":
+		return runGift(os.Args[2:]), true
 	}
 	if !strings.HasPrefix(os.Args[1], "-") {
 		fmt.Fprintf(os.Stderr,
 			"guildhall: unknown subcommand %q — the subcommands are "+
-				"catalog, token, member; 'guildhall --help' lists them\n",
+				"catalog, token, member, gift; 'guildhall --help' lists them\n",
 			os.Args[1])
 		return 2, true
 	}

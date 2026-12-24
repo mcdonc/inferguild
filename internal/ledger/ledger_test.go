@@ -537,6 +537,9 @@ func TestEarningsMatchesJournal(t *testing.T) {
 		// A self-dealt job: the entry exists for audit, the balance
 		// nets to nothing, and the credit leg still counts as earned.
 		{Debit: "bob", Credit: "bob", Groats: 6, Kind: "spend"},
+		// A gift (#263): the balance moves, the earnings do not —
+		// a gift is given, not served for.
+		{Debit: "alice", Credit: "bob", Groats: 7, Kind: "gift"},
 	}
 	for i, e := range appends {
 		if _, err := s.Append(e); err != nil {
@@ -554,7 +557,7 @@ func TestEarningsMatchesJournal(t *testing.T) {
 	}
 	earned := make(map[string]int64)
 	for _, e := range es {
-		if !e.Voided {
+		if !e.Voided && e.Kind != "gift" {
 			earned[e.Credit] += e.Groats
 		}
 	}
@@ -582,14 +585,15 @@ func TestEarningsMatchesJournal(t *testing.T) {
 		}
 	}
 	// bob's numbers, stated: 5 + 4 + 6 earned (the voided 3 earns
-	// nothing), balance 5 + 4 + 6 − 2 = 13.
+	// nothing). The balance is derived below.
 	if got, _ := s.Earnings("bob"); got != 15 {
 		t.Errorf("Earnings(bob) = %d, want 15", got)
 	}
 	// The balance nets the self-dealt entry to nothing and pays the
-	// debit leg: 5 + 4 − 2 = 7.
-	if got, _ := s.Balance("bob"); got != 7 {
-		t.Errorf("Balance(bob) = %d, want 7", got)
+	// debit leg: 5 + 4 − 2 = 7, plus the gift's 7 = 14. The gift
+	// moves the balance but not the earnings above.
+	if got, _ := s.Balance("bob"); got != 14 {
+		t.Errorf("Balance(bob) = %d, want 14", got)
 	}
 	// No member, no numbers: an empty name is refused, not zero.
 	if _, err := s.Earnings(""); err == nil {

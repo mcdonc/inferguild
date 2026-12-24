@@ -9,9 +9,10 @@
 -- moves from debit to credit, so direction is explicit and zero is
 -- representable (a metered job that delivered nothing). kind is the
 -- entry's reason — the writers own the vocabulary ("spend", "earn",
--- "void", fees later) — so an entry always says what it was for.
--- job, node, and model carry the provenance when the entry came
--- from a relayed job.
+-- "void", "gift", fees later) — so an entry always says what it was
+-- for. job, node, and model carry the provenance when the entry came
+-- from a relayed job. note is an optional one-line record on the
+-- entry — the gift verb's note (#263) — empty when it carries none.
 --
 -- A floor is negative or zero: mutual credit starts at zero and
 -- spends down; a floor above zero would be a minimum balance, not a
@@ -46,7 +47,8 @@ CREATE TABLE IF NOT EXISTS journal (
     job    TEXT NOT NULL DEFAULT '',
     node   TEXT NOT NULL DEFAULT '',
     model  TEXT NOT NULL DEFAULT '',
-    voided INTEGER NOT NULL DEFAULT 0
+    voided INTEGER NOT NULL DEFAULT 0,
+    note   TEXT NOT NULL DEFAULT ''
 );
 
 -- One entry per job, when the entry carries one: the relay's
