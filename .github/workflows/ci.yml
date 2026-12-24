@@ -162,6 +162,15 @@ jobs:
               "./internal/invite FuzzCodeAndEmail"
             do
               set -- $t
+              # The gate must not erode silently: go test exits 0
+              # with a warning when -fuzz matches no target, so
+              # check the name exists first. A renamed or deleted
+              # target fails the job instead of dropping out of
+              # coverage unnoticed.
+              if ! go test "$1" -list ".*" 2>/dev/null | grep -qx "$2"; then
+                echo "::error::fuzz target $2 not found in $1"
+                exit 1
+              fi
               echo "fuzzing $1 $2"
               go test "$1" -run "^$" -fuzz "^$2$" -fuzztime 5s
             done

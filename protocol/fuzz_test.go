@@ -304,7 +304,8 @@ func FuzzSplitUnknown(f *testing.F) {
 
 // FuzzAbsorbMaxTokensAlias feeds the alias absorber directly. After
 // absorption the alias word is gone from the preserved set in every
-// case variant; whatever ceiling it fabricates, it fabricates.
+// case variant, and a ceiling the absorber sets is one of the set's
+// own plain numbers — never a fabricated one.
 func FuzzAbsorbMaxTokensAlias(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte(`null`))
@@ -323,11 +324,42 @@ func FuzzAbsorbMaxTokensAlias(f *testing.F) {
 		if err := json.Unmarshal(b, &unknown); err != nil {
 			return
 		}
+		// The ceilings the set offers: plain numbers the absorber
+		// may pick up. A null or a malformed value is not one —
+		// the absorber's own rules, mirrored here.
+		var offered []int
+		for name := range unknown {
+			if !strings.EqualFold(name, maxTokensAlias) {
+				continue
+			}
+			var v int
+			if err := json.Unmarshal(unknown[name], &v); err != nil ||
+				strings.TrimSpace(string(unknown[name])) == "null" {
+				continue
+			}
+			offered = append(offered, v)
+		}
 		r := &ChatRequest{}
 		absorbMaxTokensAlias(r, unknown)
 		for name := range unknown {
 			if strings.EqualFold(name, maxTokensAlias) {
 				t.Fatalf("alias %q survived absorption", name)
+			}
+		}
+		// The ceiling the absorber set is one of the set's own
+		// plain numbers: it never fabricates one, and never keeps
+		// a malformed one.
+		if r.MaxTokens != nil {
+			found := false
+			for _, v := range offered {
+				if *r.MaxTokens == v {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("MaxTokens = %d, not one of the offered %v",
+					*r.MaxTokens, offered)
 			}
 		}
 	})

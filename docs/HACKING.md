@@ -92,9 +92,9 @@ To fuzz one target by hand:
 go test ./protocol -run '^$' -fuzz FuzzDecode -fuzztime 30s
 ```
 
-When the fuzzer finds a crash it minimizes the input and reports it.
+When the fuzzer finds a crash, it minimizes the input and reports it.
 The input stays in the fuzz cache. Add it to the target's testdata
-corpus as a regression test before the target ships.
+corpus as a regression test before a new target lands.
 
 ## Pre-commit hooks
 
