@@ -12,6 +12,17 @@ OpenAI-compatible API, and keep tabs on who has helped whom. No money
 changes hands. This document explains the intent at a high level. It
 is the short answer to "what are we building, and why?"
 
+## Status
+
+The current implementation is only a spike, not precious. It is phase 0: a few
+weekends of Go, a handful of friends, two or three models, and manual
+trust. The plan is a checklist in
+[issue #1](https://github.com/mcdonc/inferguild/issues/1).
+
+Go rationale: easier to distribute a single binary to club members (the "guild"
+binary) than a Python distribution.  Go is not necessarily a hard requirement
+though.
+
 ## The spirit: a gift economy
 
 The guild runs on the rules of a gift economy, not a market.
@@ -42,19 +53,6 @@ The guild runs on the rules of a gift economy, not a market.
   request carries a sensitivity tier, and the honest limits are
   written down rather than promised away.
 
-## Sensitivity tiers
-
-Every request declares one of three tiers:
-
-- **local** — never leaves your own machine.
-- **trusted** — served only by members you vouch for.
-- **open** — any member may serve it.
-
-The member whose machine serves your request can see it. No
-encryption fixes that on home GPUs today. The tiers exist so you
-choose how far that view reaches. The guild is private, not anonymous:
-members are protected from each other, not from lawful process.
-
 ## The tab
 
 Every member keeps a tab, like at a bar. The ledger's unit is the
@@ -78,8 +76,8 @@ A few moving parts:
 
 ## The machines
 
-Helping means running one small program on a machine with a GPU. You
-bring the engine you already run, such as llama-server, vLLM,
+Helping means running one small program (`guild`) on a machine with a GPU. You
+bring the engine you already run, such as llama-server, vLLM, oMLX,
 Radiance, or Ollama, and the club's daemon meters it. The daemon
 connects outward, so there are no open ports and no VPN.
 
@@ -119,6 +117,19 @@ in a pool, and the hall spreads load across the pool. The hall also
 prefers to send a conversation back to the machine that already holds
 its model in memory, so a hot model keeps answering without a reload.
 
+## Sensitivity tiers
+
+Every request declares one of three tiers:
+
+- **local** — never leaves your own machine.
+- **trusted** — served only by members you vouch for.
+- **open** — any member may serve it.
+
+The member whose machine serves your request can see it. No
+encryption fixes that on home GPUs today. The tiers exist so you
+choose how far that view reaches. The guild is private, not anonymous:
+members are protected from each other, not from lawful process.
+
 ## Governance
 
 Members set the rules at the **assembly**: prices, floors, the
@@ -142,9 +153,3 @@ One command uninstalls everything the club put on your machine. No
 residue. Your engine was never the club's, and it keeps running
 untouched.
 
-## Status
-
-The current implementation is only a spike. It is phase 0: a few
-weekends of Go, a handful of friends, two or three models, and manual
-trust. The plan is a checklist in
-[issue #1](https://github.com/mcdonc/inferguild/issues/1).
