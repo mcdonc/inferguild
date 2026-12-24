@@ -29,6 +29,7 @@ import (
 
 	"fmt"
 	"github.com/mcdonc/inferguild/internal/usage"
+	"log/slog"
 	"os"
 	"path/filepath"
 )
@@ -38,6 +39,7 @@ func main() {
 }
 
 func run() int {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	bundle := flag.String("bundle", "", "extracted bundle directory to audit")
 	backend := flag.String(
 		"backend",
@@ -54,7 +56,7 @@ func run() int {
 
 	if *selftest {
 		if err := selfTest(); err != nil {
-			fmt.Fprintf(os.Stderr, "engine-audit: SELFTEST FAIL: %v\n", err)
+			log.Error("engine-audit: the selftest failed", "err", err)
 			return 1
 		}
 		fmt.Println(
@@ -70,10 +72,12 @@ func run() int {
 	}
 	b := Backend(*backend)
 	if _, ok := allowlist[b]; !ok {
-		fmt.Fprintf(
-			os.Stderr,
-			"engine-audit: unknown backend %q (want cpu, vulkan, cuda12, rocm)\n",
+		log.Error(
+			"engine-audit: unknown backend",
+			"backend",
 			*backend,
+			"want",
+			"cpu, vulkan, cuda12, rocm",
 		)
 		return 2
 	}

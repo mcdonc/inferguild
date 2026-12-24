@@ -11,7 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"os"
 	"strings"
@@ -19,32 +19,37 @@ import (
 )
 
 func main() {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	addr := flag.String("addr", "127.0.0.1:2525", "listen address")
 	out := flag.String("out", "", "file the accepted messages append to")
 	flag.Parse()
 	if *out == "" {
-		log.Fatal("smtpsink: --out is required")
+		log.Error("smtpsink: --out is required")
+		os.Exit(1)
 	}
 	f, err := os.OpenFile(*out, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
-		log.Fatalf("smtpsink: %v", err)
+		log.Error("smtpsink: opening the out file", "err", err)
+		os.Exit(1)
 	}
 	defer f.Close()
 	var mu sync.Mutex
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		log.Fatalf("smtpsink: %v", err)
+		log.Error("smtpsink: the listen failed", "err", err)
+		os.Exit(1)
 	}
-	fmt.Fprintf(os.Stderr, "smtpsink listening on %s, out %s\n", *addr, *out)
+	log.Info("smtpsink: listening", "addr", *addr, "out", *out)
 	for {
 		c, err := ln.Accept()
 		if err != nil {
-			log.Fatalf("smtpsink: %v", err)
+			log.Error("smtpsink: the accept failed", "err", err)
+			os.Exit(1)
 		}
 		go func() {
 			defer c.Close()
 			if err := serve(c, f, &mu); err != nil {
-				fmt.Fprintf(os.Stderr, "smtpsink: %v\n", err)
+				log.Error("smtpsink: the conversation failed", "err", err)
 			}
 		}()
 	}
