@@ -103,8 +103,8 @@ The guild runs on the rules of a gift economy, not a market.
    members at their floor draw from it. At launch the club mints a
    small seed of groats into the box, so a new member at the floor has
    somewhere to draw before any surplus exists. Members can gift
-   groats to one another. The foyer, the club's front page, posts a
-   leaderboard of groats released and reliability, and `guild tab`
+   groats to one another. The leaderboard ranks members by the
+   groats they released over the last ninety days, and `guild tab`
    shows your whole record: balance, limit, entries, and proposals.
 6. **Only checked models are served.** The club keeps a signed catalog
    (the **Book of Rates**): which models, which quantizations, which
@@ -228,7 +228,7 @@ Full comparison and the empty-lane note:
 | floor          | per-member credit limit, set by the assembly |
 | common box     | the club's own account — opt-out surplus sweeps on the assembly's interval (daily by default), distributed floor-first |
 | draw cap       | how much a member may draw from the common box per sweep interval, set by the assembly |
-| foyer          | the club's front page, with its leaderboard |
+| foyer          | the club's front page |
 | leaderboard    | the guild's one board — groats released, rolling 90 days, top ten places |
 | Book of Rates  | the model catalog and price list            |
 | sharpened      | a cheating node (doctored goods)            |
