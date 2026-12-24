@@ -93,13 +93,10 @@ bring the engine you already run, such as llama-server, vLLM, oMLX,
 Radiance, or Ollama, and the club's daemon meters it. The daemon
 connects outward, so there are no open ports and no VPN.
 
-Your own computer always wins. When your work needs the GPU, the
-daemon notices within moments, stops taking guild work, and frees the
-model's memory. `guild pause` and `guild resume` are the manual
-switch. If your local use needs the memory a guild model holds, the
-node shuts its offering down rather than fight you for the GPU. A
-node that flaps between offered and withdrawn is debounced, so the
-club's routing stays steady.
+Your own computer always wins. When your work needs the GPU, the daemon notices
+within moments and stops taking guild work. A node that flaps between offered
+and withdrawn is debounced, so the club's routing stays steady.  `guild pause`
+and `guild resume` are the manual switch.
 
 The club nudges the quiet: serve nothing for a week and you get one
 mail. Pausing is normal and never mails.
