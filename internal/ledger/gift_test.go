@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -155,6 +156,11 @@ func TestGiftRefusals(t *testing.T) {
 		{"unknown giver", "carol", "bob", 10, "", -100},
 		{"unknown receiver", "alice", "carol", 10, "", -100},
 		{"positive floor default", "alice", "bob", 10, "", 100},
+		// The overflow-safe floor comparison (bal < floor+groats)
+		// holds at the int64 ceiling: the gift refuses, it does not
+		// wrap.
+		{"max int64", "alice", "bob", math.MaxInt64, "", -100},
+		{"newline in the note", "alice", "bob", 10, "two\nlines", -100},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

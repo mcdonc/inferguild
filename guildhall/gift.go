@@ -83,12 +83,16 @@ func runGift(args []string) int {
 		line += fmt.Sprintf(" (%q)", *note)
 	}
 	fmt.Println(line)
+	// The balance lines are a best-effort echo: the entry is
+	// committed and printed, so a failed read here reports itself
+	// without turning the committed gift into a failure.
 	for _, m := range []string{from, to} {
 		bal, err := s.Balance(m)
 		if err != nil {
 			fmt.Fprintf(os.Stderr,
-				"guildhall: gift: balance for %s: %v\n", m, err)
-			return 1
+				"guildhall: gift: balance for %s: %v — the gift is "+
+					"committed\n", m, err)
+			continue
 		}
 		fmt.Printf("  %s balance: %d groats\n", m, bal)
 	}

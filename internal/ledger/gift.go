@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger/queries"
@@ -54,6 +55,13 @@ func (s *Store) Gift(
 			"ledger: floor default %d is positive — a floor is "+
 				"negative or zero",
 			floorDefault,
+		)
+	}
+	// The note is one line: a newline would break the tab's
+	// rendering and the journal's one-entry-per-line reading.
+	if strings.ContainsAny(note, "\n\r") {
+		return 0, errors.New(
+			"ledger: a gift's note is one line, and this one is not",
 		)
 	}
 	var id int64
