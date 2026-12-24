@@ -133,6 +133,16 @@ type ModelProposal struct {
 	DecidedAt  string
 }
 
+type NodeReliability struct {
+	Node         string
+	Bucket       string
+	AdvertisedMs int64
+	OfferedMs    int64
+	Completed    int64
+	Interrupted  int64
+	Transitions  int64
+}
+
 type NodeToken struct {
 	NodeID string
 	Token  string

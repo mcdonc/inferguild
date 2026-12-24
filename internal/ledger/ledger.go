@@ -301,6 +301,15 @@ var schemaV15SQL string
 //go:embed schema_v16.sql
 var schemaV16SQL string
 
+// schemaV17SQL is migration v17 (#270): the commitment tracker's
+// buckets — the capacity ad measured across restarts. Operational
+// state, not records: the tracker rewrites and deletes rows as eras
+// bank and the window ages. Frozen at release like every migration
+// text; schema.sql is the current shape this composes into.
+//
+//go:embed schema_v17.sql
+var schemaV17SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -343,7 +352,7 @@ var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
 	schemaV10SQL, schemaV11SQL, schemaV12SQL, schemaV13SQL,
-	schemaV14SQL, schemaV15SQL, schemaV16SQL,
+	schemaV14SQL, schemaV15SQL, schemaV16SQL, schemaV17SQL,
 }
 
 func migrate(db *sql.DB) error {

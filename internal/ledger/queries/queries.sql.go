@@ -375,6 +375,18 @@ func (q *Queries) DeleteNodeTokensByMember(ctx context.Context, member string) (
 	return result.RowsAffected()
 }
 
+const deleteReliabilityBucketsBefore = `-- name: DeleteReliabilityBucketsBefore :execrows
+DELETE FROM node_reliability WHERE bucket < ?
+`
+
+func (q *Queries) DeleteReliabilityBucketsBefore(ctx context.Context, bucket string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteReliabilityBucketsBefore, bucket)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteSweepOptOut = `-- name: DeleteSweepOptOut :execrows
 DELETE FROM sweep_opt_out WHERE member = ?
 `
@@ -1498,6 +1510,44 @@ func (q *Queries) ListPendingModelProposalsForModel(ctx context.Context, model s
 	return items, nil
 }
 
+const listReliabilityBuckets = `-- name: ListReliabilityBuckets :many
+SELECT node, bucket, advertised_ms, offered_ms, completed, interrupted, transitions
+FROM node_reliability
+WHERE bucket >= ?
+ORDER BY node, bucket
+`
+
+func (q *Queries) ListReliabilityBuckets(ctx context.Context, bucket string) ([]NodeReliability, error) {
+	rows, err := q.db.QueryContext(ctx, listReliabilityBuckets, bucket)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NodeReliability
+	for rows.Next() {
+		var i NodeReliability
+		if err := rows.Scan(
+			&i.Node,
+			&i.Bucket,
+			&i.AdvertisedMs,
+			&i.OfferedMs,
+			&i.Completed,
+			&i.Interrupted,
+			&i.Transitions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSweepLogs = `-- name: ListSweepLogs :many
 SELECT day, ts, interval, slice_bp, keep_back, members, groats
 FROM sweep_log ORDER BY day
@@ -1962,6 +2012,40 @@ func (q *Queries) UpsertNodeToken(ctx context.Context, arg UpsertNodeTokenParams
 		arg.Token,
 		arg.Member,
 		arg.Issued,
+	)
+	return err
+}
+
+const upsertReliabilityBucket = `-- name: UpsertReliabilityBucket :exec
+INSERT INTO node_reliability (node, bucket, advertised_ms, offered_ms, completed, interrupted, transitions)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (node, bucket) DO UPDATE SET
+    advertised_ms = excluded.advertised_ms,
+    offered_ms = excluded.offered_ms,
+    completed = excluded.completed,
+    interrupted = excluded.interrupted,
+    transitions = excluded.transitions
+`
+
+type UpsertReliabilityBucketParams struct {
+	Node         string
+	Bucket       string
+	AdvertisedMs int64
+	OfferedMs    int64
+	Completed    int64
+	Interrupted  int64
+	Transitions  int64
+}
+
+func (q *Queries) UpsertReliabilityBucket(ctx context.Context, arg UpsertReliabilityBucketParams) error {
+	_, err := q.db.ExecContext(ctx, upsertReliabilityBucket,
+		arg.Node,
+		arg.Bucket,
+		arg.AdvertisedMs,
+		arg.OfferedMs,
+		arg.Completed,
+		arg.Interrupted,
+		arg.Transitions,
 	)
 	return err
 }

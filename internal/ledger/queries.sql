@@ -337,3 +337,22 @@ LEFT JOIN journal j
 WHERE m.system = 0
 GROUP BY m.name
 ORDER BY released DESC, m.name ASC;
+
+-- name: UpsertReliabilityBucket :exec
+INSERT INTO node_reliability (node, bucket, advertised_ms, offered_ms, completed, interrupted, transitions)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (node, bucket) DO UPDATE SET
+    advertised_ms = excluded.advertised_ms,
+    offered_ms = excluded.offered_ms,
+    completed = excluded.completed,
+    interrupted = excluded.interrupted,
+    transitions = excluded.transitions;
+
+-- name: ListReliabilityBuckets :many
+SELECT node, bucket, advertised_ms, offered_ms, completed, interrupted, transitions
+FROM node_reliability
+WHERE bucket >= ?
+ORDER BY node, bucket;
+
+-- name: DeleteReliabilityBucketsBefore :execrows
+DELETE FROM node_reliability WHERE bucket < ?;
