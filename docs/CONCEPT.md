@@ -26,7 +26,7 @@ The guild runs on the rules of a gift economy, not a market.
 - **Local and guild hardware first.** Do the heavy, everyday work on
   local or guild GPUs. Reach for frontier models sparingly, when the
   job truly needs them.
-- **Efficiency through difference.** Members' idle hours never
+- **Efficiency through difference.** Members' idle hours often
   coincide with each other's demand hours. My GPU sleeps while you
   work; yours serves while I sleep. Pooling across time zones and
   machines keeps more silicon busy than any one owner could.
@@ -123,8 +123,7 @@ its model in memory, so a hot model keeps answering without a reload.
 
 Members set the rules at the **assembly**: prices, floors, the
 catalog, and policy. A trusted member runs the **guildhall**, the
-small server that carries the rules out. It costs about $5 a month to
-host.
+small server that carries the rules out.
 
 ## Using the guild
 
