@@ -381,3 +381,26 @@ CREATE TABLE IF NOT EXISTS draw_cap (
 -- member with no row draws at the guild's default cap. The decision
 -- itself is a member_events record; this table is only what the
 -- draw reads.
+
+-- The commitment tracker's buckets (#270): the capacity ad is a
+-- commitment, and this table is how the guildhall measures it across
+-- restarts. One row per node per hour: advertised_ms is the ad-up
+-- time, offered_ms the ad-active time, completed and interrupted the
+-- job receipts and the in-flight jobs the node's own session end
+-- cut, transitions the churn — ad state flips and session ends.
+-- Operational state, not records: the tracker rewrites rows in place
+-- as eras bank, and deletes the rows the thirty-day window has aged
+-- out. No append-only trigger — the journal and the immutable
+-- records answer the audit questions; this table only keeps the
+-- window across a restart.
+
+CREATE TABLE IF NOT EXISTS node_reliability (
+    node          TEXT NOT NULL,
+    bucket        TEXT NOT NULL,
+    advertised_ms INTEGER NOT NULL,
+    offered_ms    INTEGER NOT NULL,
+    completed     INTEGER NOT NULL,
+    interrupted   INTEGER NOT NULL,
+    transitions   INTEGER NOT NULL,
+    PRIMARY KEY (node, bucket)
+);

@@ -11,8 +11,11 @@
 // fails the same way — its late writes warn, and the next boot's
 // catch-up finds the bucket already swept or sweeps it once), the
 // HTTP server stops taking requests, the nodes are disconnected
-// (their in-flight jobs fail client-side, §1.4), and the ledger
-// store closes cleanly.
+// (their in-flight jobs fail client-side, §1.4), the commitment
+// tracker stops counting interruptions (the guildhall ended that
+// work, not the nodes), banks its last elapsed time (the session
+// ends have already fed their churn), and the ledger store closes
+// cleanly.
 // Every exit path after the store opens funnels through here —
 // os.Exit skips defers, so the error path calls this before
 // exiting, not a deferred close. Boot failures before this point
@@ -28,6 +31,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/reliability"
 )
 
 func shutdown(
@@ -35,6 +39,7 @@ func shutdown(
 	backupDone, absenceDone, sweepDone <-chan struct{},
 	srv *http.Server,
 	h *hub.Hub,
+	tr *reliability.Tracker,
 	led *ledger.Store,
 ) {
 	watchCancel()
@@ -69,7 +74,17 @@ func shutdown(
 	if err := srv.Shutdown(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: shutdown: %v\n", err)
 	}
+	// The session ends that follow are the guildhall's, not the
+	// nodes': the hub is halting every connection. The tracker stops
+	// counting interruptions so a restart does not mark every busy
+	// member's node. Elapsed time still banks (Disconnected) — the
+	// ad was up until the guildhall went down.
+	tr.StopCountingInterruptions()
 	h.Close()
+	// The tracker banks its last elapsed time after the hub closes —
+	// the session ends have already fed their churn — and before the
+	// ledger, whose store the final flush writes.
+	tr.Close()
 	if led != nil {
 		if err := led.Close(); err != nil {
 			fmt.Fprintf(os.Stderr, "guildhall: ledger close: %v\n", err)

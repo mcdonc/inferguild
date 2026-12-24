@@ -17,9 +17,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/reliability"
 )
 
 // seedBoard builds a small board: five members with alice
@@ -109,7 +111,8 @@ func earnBoardLedger(
 
 // TestLeaderboardRoute pins the handler's shape: the window, the
 // places with their released groats in board order, the count
-// beyond the cut, and the method refusal beside it.
+// beyond the cut, the method refusal beside it, and the side
+// column's absence — no bindings, no reliability, every row null.
 func TestLeaderboardRoute(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	seedBoard(t, path)
@@ -119,17 +122,23 @@ func TestLeaderboardRoute(t *testing.T) {
 	}
 	defer led.Close()
 
-	h := leaderboardHandler(led)
+	h := leaderboardHandler(led, credstore.NewNodeTokens(led))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/leaderboard", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /leaderboard = %d, want 200", rec.Code)
 	}
 	var body struct {
-		WindowDays int `json:"window_days"`
-		Ranked     []struct {
-			Member   string `json:"member"`
-			Released int64  `json:"released"`
+		WindowDays            int `json:"window_days"`
+		ReliabilityWindowDays int `json:"reliability_window_days"`
+		Ranked                []struct {
+			Member      string `json:"member"`
+			Released    int64  `json:"released"`
+			Reliability *struct {
+				UptimeBP    *int  `json:"uptime_bp"`
+				Completed   int64 `json:"completed"`
+				Interrupted int64 `json:"interrupted"`
+			} `json:"reliability"`
 		} `json:"ranked"`
 		NotShown int `json:"not_shown"`
 	}
@@ -138,6 +147,10 @@ func TestLeaderboardRoute(t *testing.T) {
 	}
 	if body.WindowDays != 90 {
 		t.Errorf("window_days = %d, want 90", body.WindowDays)
+	}
+	if body.ReliabilityWindowDays != 30 {
+		t.Errorf("reliability_window_days = %d, want 30",
+			body.ReliabilityWindowDays)
 	}
 	// Five rows, under the cut: alice 40, bob 10, then the weak
 	// places at the bottom, in board order.
@@ -154,6 +167,10 @@ func TestLeaderboardRoute(t *testing.T) {
 		if body.Ranked[i].Member != want[i].Member ||
 			body.Ranked[i].Released != want[i].Released {
 			t.Errorf("row %d = %+v, want %+v", i, body.Ranked[i], want[i])
+		}
+		if body.Ranked[i].Reliability != nil {
+			t.Errorf("row %d (%s) carries a side column with no bindings",
+				i, body.Ranked[i].Member)
 		}
 	}
 	if body.NotShown != 0 {
@@ -179,7 +196,7 @@ func TestLeaderboardRouteCutsAtTen(t *testing.T) {
 	}
 	defer led.Close()
 
-	h := leaderboardHandler(led)
+	h := leaderboardHandler(led, credstore.NewNodeTokens(led))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/leaderboard", nil))
 	if rec.Code != http.StatusOK {
@@ -315,7 +332,7 @@ func TestLeaderboardRouteIsMembersOnly(t *testing.T) {
 	// The production mount path, not a hand-copy of it: the gate
 	// this test proves is the one runServer mounts.
 	mux := http.NewServeMux()
-	mountLeaderboardRoute(mux, led, msurf)
+	mountLeaderboardRoute(mux, led, msurf, credstore.NewNodeTokens(led))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
@@ -347,5 +364,193 @@ func TestLeaderboardRouteIsMembersOnly(t *testing.T) {
 	if len(got.Ranked) != 5 || got.Ranked[0].Member != "alice" ||
 		got.Ranked[0].Released != 40 {
 		t.Fatalf("gated board = %+v, want five rows, alice 40 first", got.Ranked)
+	}
+}
+
+// seedSideColumn adds the side column's inputs (#270): three
+// bound nodes — two alice's, one bob's — and an unbound fourth,
+// plus one bucket each. The numbers: alice's nodes advertised
+// 1_500_000ms and offered 1_400_000 (93.33%), finished 7 jobs with
+// 1 interrupted; bob's advertised 200_000 and offered 100_000
+// (50.00%), with 0 finished and 2 interrupted. The unbound node's
+// bucket belongs to no member and sums nowhere.
+func seedSideColumn(t *testing.T, led *ledger.Store) {
+	t.Helper()
+	nodes := credstore.NewNodeTokens(led)
+	for _, bd := range []struct{ node, member string }{
+		{"n1", "alice"}, {"n2", "alice"}, {"n3", "bob"},
+	} {
+		if err := nodes.MintBound(
+			bd.node, "ntok_"+bd.node+"_secret", bd.member,
+		); err != nil {
+			t.Fatalf("MintBound %s: %v", bd.node, err)
+		}
+	}
+	start := time.Now().UTC().Truncate(time.Hour)
+	for _, b := range []reliability.Bucket{
+		{Node: "n1", Start: start,
+			AdvertisedMs: 1_000_000, OfferedMs: 900_000,
+			Completed: 5, Interrupted: 1, Transitions: 3},
+		{Node: "n2", Start: start,
+			AdvertisedMs: 500_000, OfferedMs: 500_000,
+			Completed: 2, Interrupted: 0, Transitions: 1},
+		{Node: "n3", Start: start,
+			AdvertisedMs: 200_000, OfferedMs: 100_000,
+			Completed: 0, Interrupted: 2, Transitions: 2},
+		{Node: "n9", Start: start,
+			AdvertisedMs: 100_000, OfferedMs: 100_000,
+			Completed: 9, Interrupted: 9, Transitions: 1},
+	} {
+		if err := led.ReliabilitySave(b); err != nil {
+			t.Fatalf("ReliabilitySave %s: %v", b.Node, err)
+		}
+	}
+}
+
+// TestLeaderboardRouteSideColumn pins the side column's shape:
+// per member, the summed uptime across the member's nodes and the
+// job receipts the interruption rate reads on. A member whose
+// nodes never advertised carries null — no denominator, not a
+// zero — and an unbound node's buckets belong to no member.
+func TestLeaderboardRouteSideColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	seedBoard(t, path)
+	led, err := ledger.Open(path)
+	if err != nil {
+		t.Fatalf("reopen ledger: %v", err)
+	}
+	defer led.Close()
+	seedSideColumn(t, led)
+
+	h := leaderboardHandler(led, credstore.NewNodeTokens(led))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/leaderboard", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /leaderboard = %d, want 200", rec.Code)
+	}
+	var body struct {
+		Ranked []struct {
+			Member      string `json:"member"`
+			Released    int64  `json:"released"`
+			Reliability *struct {
+				UptimeBP    *int  `json:"uptime_bp"`
+				Completed   int64 `json:"completed"`
+				Interrupted int64 `json:"interrupted"`
+			} `json:"reliability"`
+		} `json:"ranked"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode /leaderboard: %v — body %q", err, rec.Body.String())
+	}
+	byMember := make(map[string]*struct {
+		UptimeBP    *int  `json:"uptime_bp"`
+		Completed   int64 `json:"completed"`
+		Interrupted int64 `json:"interrupted"`
+	})
+	for i := range body.Ranked {
+		byMember[body.Ranked[i].Member] = body.Ranked[i].Reliability
+	}
+	alice := byMember["alice"]
+	if alice == nil || alice.UptimeBP == nil {
+		t.Fatalf("alice carries no uptime: %+v", alice)
+	}
+	if *alice.UptimeBP != 9333 || alice.Completed != 7 ||
+		alice.Interrupted != 1 {
+		t.Errorf("alice's side column = %+v, want 9333bp, 7/1", alice)
+	}
+	bob := byMember["bob"]
+	if bob == nil || bob.UptimeBP == nil || *bob.UptimeBP != 5000 ||
+		bob.Completed != 0 || bob.Interrupted != 2 {
+		t.Errorf("bob's side column = %+v, want 5000bp, 0/2", bob)
+	}
+	for _, m := range []string{"carol", "dave", "dev"} {
+		if byMember[m] != nil {
+			t.Errorf("%s carries a side column with no bindings", m)
+		}
+	}
+	// The unbound node's buckets (n9: 9 completed, 9 interrupted)
+	// belong to no member: nobody's column carries them.
+	for m, rl := range byMember {
+		if rl != nil && rl.Completed >= 9 {
+			t.Errorf("%s carries the unbound node's jobs", m)
+		}
+	}
+}
+
+// TestLeaderboardCLISideColumn pins the verb's side column: the
+// uptime in percent and the interrupted share of the finished
+// work, beside the circulation figure.
+func TestLeaderboardCLISideColumn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	seedBoard(t, path)
+	led, err := ledger.Open(path)
+	if err != nil {
+		t.Fatalf("reopen ledger: %v", err)
+	}
+	seedSideColumn(t, led)
+	if err := led.Close(); err != nil {
+		t.Fatalf("close ledger: %v", err)
+	}
+
+	out := captureOutput(t, func() {
+		if exit := runLeaderboard([]string{"--ledger", path}); exit != 0 {
+			t.Fatalf("leaderboard exit = %d, want 0", exit)
+		}
+	})
+	for _, want := range []string{
+		"reliability: uptime while advertised and interrupted jobs, rolling 30 days",
+		"1. alice — 40  (uptime 93.33%, 1 of 8 jobs interrupted)",
+		"2. bob — 10  (uptime 50.00%, 2 of 2 jobs interrupted)",
+		"5. carol — -10\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("leaderboard output %q lacks %q", out, want)
+		}
+	}
+	// No bindings, no column: the absent column prints nothing, the
+	// way the JSON carries null.
+	if strings.Contains(out, "never advertised") {
+		t.Errorf("board printed a column for a member without nodes: %q", out)
+	}
+}
+
+// TestLeaderboardCLINeverAdvertisedWithJobs pins the CLI's edge: a
+// member whose nodes carry job counts but zero advertised time. The
+// uptime has no denominator — "never advertised" — but the counts
+// still print, matching the JSON that carries them beside the null.
+func TestLeaderboardCLINeverAdvertisedWithJobs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	seedBoard(t, path)
+	led, err := ledger.Open(path)
+	if err != nil {
+		t.Fatalf("reopen ledger: %v", err)
+	}
+	if err := led.EnsureMember("erin"); err != nil {
+		t.Fatalf("EnsureMember erin: %v", err)
+	}
+	nodes := credstore.NewNodeTokens(led)
+	if err := nodes.MintBound("n5", "ntok_n5_secret", "erin"); err != nil {
+		t.Fatalf("MintBound n5: %v", err)
+	}
+	start := time.Now().UTC().Truncate(time.Hour)
+	if err := led.ReliabilitySave(reliability.Bucket{
+		Node: "n5", Start: start,
+		AdvertisedMs: 0, OfferedMs: 0,
+		Completed: 2, Interrupted: 1, Transitions: 1,
+	}); err != nil {
+		t.Fatalf("ReliabilitySave n5: %v", err)
+	}
+	if err := led.Close(); err != nil {
+		t.Fatalf("close ledger: %v", err)
+	}
+
+	out := captureOutput(t, func() {
+		if exit := runLeaderboard([]string{"--ledger", path}); exit != 0 {
+			t.Fatalf("leaderboard exit = %d, want 0", exit)
+		}
+	})
+	if !strings.Contains(out, "(never advertised, 1 of 3 jobs interrupted)") {
+		t.Errorf("leaderboard output %q lacks erin's never-advertised column",
+			out)
 	}
 }

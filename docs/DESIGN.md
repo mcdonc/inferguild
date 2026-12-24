@@ -141,9 +141,15 @@ system, like a babysitting co-op or a time bank:
   lists its whole membership, the weak places included, and the cut
   arrives as members join: the overtaken fall past it. The board
   shows the top ten places in ranking order, and the members beyond
-  the cut are counted, not listed. Voided entries count nowhere. A reliability
-  side column (#270) lands when that measure does; until then the
-  board is circulation alone. The board is the members' read: the
+  the cut are counted, not listed. Voided entries count nowhere. A
+  reliability side column (#270) stands beside the circulation
+  figure. It measures the capacity ad as a commitment. It reports,
+  per member, how much of the advertised time was really on offer.
+  It also reports how much of the finished work the member's own
+  session ends cut. Both cover a rolling thirty days, summed across
+  the member's nodes. The measure is the overclaim, not the
+  take-back. The column is display only. The daemon behaves the same
+  either way. The board is the members' read: the
   route answers the member token, not the public internet. Phase 0:
   the guildhall serves `GET /leaderboard` behind the member-token
   gate, and the `guildhall leaderboard` verb reads the ledger file

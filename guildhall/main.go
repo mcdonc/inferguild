@@ -88,7 +88,9 @@ import (
 	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/internal/release"
+	"github.com/mcdonc/inferguild/internal/reliability"
 	"github.com/mcdonc/inferguild/internal/usage"
+	"github.com/mcdonc/inferguild/protocol"
 )
 
 // version is stamped at build time by the Makefile via
@@ -505,11 +507,21 @@ func runServer(cfg serverCfg) int {
 	// inbox is configured — the queue then runs exactly as before.
 	fm := founderMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log)
 	warnDoorbellWithoutQueue(fm, pq, log)
+	// The commitment tracker (#270): the capacity ad is a commitment,
+	// and this is how the guildhall measures it. The hub's ads and
+	// session ends and the relay's job paths feed it; the window
+	// loads from the ledger before the hub serves, and the flush
+	// loop banks the open eras.
+	tr := reliability.New(reliability.Config{Store: led, Log: log})
+	tr.Start()
 	hubCfg := hub.Config{
 		Store:       store,
 		Log:         log,
 		Catalog:     catalogOf(cat),
 		OnChallenge: challengeCallbackOf(sched),
+		OnCapacity: func(nodeID string, c *protocol.Capacity) {
+			tr.Advertised(nodeID, c.State)
+		},
 	}
 	wireProposalIntake(&hubCfg, pq, store, led, log, fm)
 	h := hub.New(hubCfg)
@@ -582,7 +594,8 @@ func runServer(cfg serverCfg) int {
 	billing.Catalog = relayCatalogOf(cat)
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
 		Billing: billing, Identify: identifyOf(memberTokens, apiKeys, led, log),
-		AssuranceFloor: cfg.assuranceFloor, Challenges: challengeVerdictsOf(sched)})
+		AssuranceFloor: cfg.assuranceFloor, Challenges: challengeVerdictsOf(sched),
+		Reliability: tr})
 
 	// The release channel (#54): opened after the catalog and before
 	// the listener mounts its routes. Open proves the set coherent —
@@ -640,9 +653,10 @@ func runServer(cfg serverCfg) int {
 	// open, every day.
 	mux.Handle("GET /sweeps", sweepLogHandler(led))
 	// The leaderboard (#267): the guild's one board, groats released
-	// over the rolling window, the top places in ranking order. The
-	// board is the members' read — the member-token gate opens it.
-	mountLeaderboardRoute(mux, led, msurf)
+	// over the rolling window, the top places in ranking order, and
+	// the reliability side column (#270). The board is the members'
+	// read — the member-token gate opens it.
+	mountLeaderboardRoute(mux, led, msurf, store)
 	srv := &http.Server{Handler: mux}
 	errCh := serveHTTP(srv, ln, cfg, memberTokens, rel, prefix, pq != nil)
 
@@ -684,6 +698,7 @@ func runServer(cfg serverCfg) int {
 		sweepDone,
 		srv,
 		h,
+		tr,
 		led,
 	)
 	if serveErr != nil {
