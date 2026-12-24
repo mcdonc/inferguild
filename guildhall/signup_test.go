@@ -345,9 +345,10 @@ func TestSignupDeadCodes(t *testing.T) {
 	if sc != http.StatusGone || !strings.Contains(page, "expired") {
 		t.Fatalf("expired POST: %d %s", sc, page)
 	}
-	// A refusal mints nothing: only the founder was ever a member.
-	if members, err := led.Members(); err != nil || len(members) != 1 ||
-		members[0] != "founder" {
+	// A refusal mints nothing: the club's account (#264) and the
+	// founder were the only members, ever.
+	if members, err := led.Members(); err != nil || len(members) != 2 ||
+		members[0] != ledger.BoxMember || members[1] != "founder" {
 		t.Errorf("a refused signup minted a member row: %+v, %v",
 			members, err)
 	}

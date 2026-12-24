@@ -422,3 +422,33 @@ func TestStoreRefusals(t *testing.T) {
 		t.Fatal("the flat node vanished — a memberless node is no member's to sweep")
 	}
 }
+
+// TestSystemMemberHoldsNoCredentials pins #264's credential doors:
+// the club's account holds no member token, no API key, and binds no
+// node — it authenticates nowhere, spends nowhere, and serves
+// nowhere. The refusal is the flag, not the store: an ordinary
+// member's issuance stands.
+func TestSystemMemberHoldsNoCredentials(t *testing.T) {
+	led := openLedger(t)
+	mts := credstore.NewMemberTokens(led)
+	if _, err := mts.Issue(ledger.BoxMember); err == nil {
+		t.Error("a member token was issued to the club's account; want a refusal")
+	}
+	aks := credstore.NewAPIKeys(led)
+	if _, err := aks.Issue(ledger.BoxMember, "pi"); err == nil {
+		t.Error("an API key was issued to the club's account; want a refusal")
+	}
+	nodes := credstore.NewNodeTokens(led)
+	if err := nodes.MintBound("n_box", "ntok_box", ledger.BoxMember); err == nil {
+		t.Error("a node was bound to the club's account; want a refusal")
+	}
+	if _, err := mts.Issue("cy"); err != nil {
+		t.Errorf("member token for cy: %v", err)
+	}
+	if _, err := aks.Issue("cy", "pi"); err != nil {
+		t.Errorf("api key for cy: %v", err)
+	}
+	if err := nodes.MintBound("n_cy", "ntok_cy", "cy"); err != nil {
+		t.Errorf("node for cy: %v", err)
+	}
+}

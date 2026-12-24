@@ -183,10 +183,12 @@ func TestIdentifyOfWiring(t *testing.T) {
 			member, label, ok,
 		)
 	}
-	// The ensure ran: the account the row will name exists.
+	// The ensure ran: the account the row will name exists — and the
+	// club's account is in the list from the first open (#264).
 	names, err := led.Members()
-	if err != nil || len(names) != 1 || names[0] != "alice" {
-		t.Fatalf("members = %v (err %v), want [alice]", names, err)
+	if err != nil || len(names) != 2 ||
+		names[0] != ledger.BoxMember || names[1] != "alice" {
+		t.Fatalf("members = %v (err %v), want [common-box alice]", names, err)
 	}
 	req.Header.Del("Authorization")
 	if _, _, ok := identify(req); ok {

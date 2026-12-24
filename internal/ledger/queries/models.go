@@ -79,6 +79,7 @@ type Member struct {
 	Name     string
 	Created  string
 	Elevated string
+	System   int64
 }
 
 type MemberEvent struct {

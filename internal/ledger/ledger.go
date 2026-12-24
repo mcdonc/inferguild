@@ -112,7 +112,15 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("ledger: open %s: %w", path, err)
 	}
-	return &Store{db: db, q: queries.New(db)}, nil
+	store := &Store{db: db, q: queries.New(db)}
+	// The club's account is in the store from the first open (#264):
+	// the box is a member row like any other, and every guard on its
+	// invariants reads the flag the open leaves standing.
+	if err := store.ensureBox(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("ledger: open %s: %w", path, err)
+	}
+	return store, nil
 }
 
 // Close closes the store. The WAL is checkpointed by the driver on
@@ -267,6 +275,16 @@ var schemaV12SQL string
 //go:embed schema_v13.sql
 var schemaV13SQL string
 
+// schemaV14SQL is migration v14 (#264): the system flag on the member
+// row — the common box's mark. The club's own account is a member row
+// flagged system: it holds a balance and receives gifts like any
+// member, but holds no floor, binds no node, and carries no API key.
+// Frozen at release like every migration text; schema.sql is the
+// current shape this composes into.
+//
+//go:embed schema_v14.sql
+var schemaV14SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -309,6 +327,7 @@ var migrations = []string{
 	schemaV1SQL, journalJobIndex, plausibilityColumns, schemaV4SQL,
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
 	schemaV10SQL, schemaV11SQL, schemaV12SQL, schemaV13SQL,
+	schemaV14SQL,
 }
 
 func migrate(db *sql.DB) error {
@@ -415,6 +434,8 @@ var ErrInvitationSpent = errors.New("ledger: invitation already granted")
 // its own, and a failed undo left a live token nobody owned. The
 // once-gate is the grant's UPDATE ... WHERE granted_at = ”: zero
 // rows is the loser, and the rollback takes the token insert with it.
+// The club's account is no one's invitee (#264): the mint refuses a
+// system member before any row is written.
 func (s *Store) GrantRedeemed(invID int64, member, tokenHash string) error {
 	if member == "" {
 		return fmt.Errorf("ledger: redeem needs a member, not an empty string")
@@ -427,6 +448,21 @@ func (s *Store) GrantRedeemed(invID int64, member, tokenHash string) error {
 	return s.WithTx(func(q *queries.Queries) error {
 		now := formatTS(time.Now())
 		ctx := context.Background()
+		// The club's account is no one's invitee (#264): an
+		// invitation to the common box would mint a member token for
+		// it, and the box holds no token — the flag refuses the mint
+		// before the member row or the token hash is written.
+		r, err := q.GetMember(ctx, member)
+		switch {
+		case err == nil && r.System != 0:
+			return fmt.Errorf(
+				"ledger: redeem invitation %d: %s is the club's account — "+
+					"an invitation to it mints no member token",
+				invID, member,
+			)
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("ledger: redeem: member %s: %w", member, err)
+		}
 		if err := q.EnsureMember(ctx, queries.EnsureMemberParams{
 			Name: member, Created: now,
 		}); err != nil {
@@ -491,7 +527,9 @@ func (s *Store) Members() ([]string, error) {
 
 // SetFloor records a member's floor — the assembly's number, negative or
 // zero. The member must exist: a floor on a ghost member is an
-// operator typo and must not succeed silently.
+// operator typo and must not succeed silently. The club's account
+// holds no floor (#264): it does not spend against one, and a floor
+// row on the box would be a number nothing reads.
 func (s *Store) SetFloor(member string, groats int64) error {
 	if member == "" {
 		return fmt.Errorf("ledger: floor needs a member, not an empty string")
@@ -506,6 +544,20 @@ func (s *Store) SetFloor(member string, groats int64) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	r, err := s.q.GetMember(context.Background(), member)
+	if err == nil && r.System != 0 {
+		return fmt.Errorf(
+			"ledger: floor %d for %s: the club's account holds no floor — "+
+				"it does not spend against one",
+			groats,
+			member,
+		)
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		// A ghost stands for the foreign key to refuse below, as it
+		// always has; a store failure is the caller's to hear.
+		return fmt.Errorf("ledger: floor: member %s: %w", member, err)
+	}
 	if err := s.q.SetFloor(context.Background(), queries.SetFloorParams{
 		Member: member, Groats: groats,
 	}); err != nil {

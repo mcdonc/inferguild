@@ -59,9 +59,10 @@ func TestMembersPersistAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Members: %v", err)
 	}
-	// Creation order, not name order: dev was seeded first.
-	if fmt.Sprint(names) != "[dev alice]" {
-		t.Fatalf("Members after reopen = %v; want [dev alice]", names)
+	// Creation order, not name order: the club's account was created
+	// at the first open (#264), dev was seeded next, alice after.
+	if fmt.Sprint(names) != "[common-box dev alice]" {
+		t.Fatalf("Members after reopen = %v; want [common-box dev alice]", names)
 	}
 }
 
