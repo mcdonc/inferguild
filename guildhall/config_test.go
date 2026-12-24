@@ -175,6 +175,31 @@ func TestResolveConfigBadValuesNameTheKey(t *testing.T) {
 	}
 }
 
+// TestNodeTokensYamlKey pins the renamed config key (#240) against
+// the daemon's real flag set. The overlay walks keys against flag
+// names, so node-tokens: resolves to the seed flag, and the old bare
+// tokens: is refused by name — not silently defaulted. The synthetic
+// table above never carried the token flag, so this runs against the
+// surface the daemon ships.
+func TestNodeTokensYamlKey(t *testing.T) {
+	fs := newRootCmd().Flags()
+
+	path := writeConfigFile(t, "node-tokens: /node-tokens.json\n")
+	if err := resolveConfig(path, map[string]bool{}, fs); err != nil {
+		t.Fatalf("node-tokens: key refused: %v", err)
+	}
+	got, _ := fs.GetString("node-tokens")
+	if got != "/node-tokens.json" {
+		t.Errorf("node-tokens flag = %q, want the file's value", got)
+	}
+
+	old := writeConfigFile(t, "tokens: /tokens.json\n")
+	err := resolveConfig(old, map[string]bool{}, fs)
+	if err == nil || !strings.Contains(err.Error(), `unknown key "tokens"`) {
+		t.Errorf("tokens: key err = %v, want unknown key \"tokens\"", err)
+	}
+}
+
 // TestResolveConfigMissingFileRefusesTheBoot pins that a --config
 // naming no readable document is a refusal, not a silent fall back to
 // flags: the operator asked for a file, and the file is not there.

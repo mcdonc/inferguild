@@ -565,8 +565,9 @@ func TestNodeTokenSeedLogsUnderNewName(t *testing.T) {
 	if !strings.Contains(out, "node-token") {
 		t.Errorf("the seed log line does not carry the node-token name:\n%s", out)
 	}
-	if strings.Contains(out, "tokens file") {
-		t.Errorf("the seed log line still says the bare tokens file:\n%s", out)
+	if strings.Contains(out, "node credentials") ||
+		strings.Contains(out, "the tokens file") {
+		t.Errorf("the seed log line still uses the pre-rename wording:\n%s", out)
 	}
 
 	tok, member, ok := store.Lookup("n_1")
@@ -578,6 +579,32 @@ func TestNodeTokenSeedLogsUnderNewName(t *testing.T) {
 	}
 	if member != "" {
 		t.Errorf("member = %q, want empty for the flat seed shape", member)
+	}
+}
+
+// TestNodeTokensFlagSurface pins the renamed flag surface (#240):
+// the old bare --tokens is gone — cobra refuses it as an unknown
+// flag, exit 2 — and --node-tokens is the registered seed flag, so a
+// bare --node-tokens complains about the missing argument, not the
+// flag's name. Together they say the flag carries the qualified name
+// the three credential stores read as one.
+func TestNodeTokensFlagSurface(t *testing.T) {
+	code, _, errOut := execGuildhall(t, "--tokens", "x")
+	if code != 2 {
+		t.Errorf("exit code %d, want 2", code)
+	}
+	if !strings.Contains(errOut, "unknown flag") ||
+		!strings.Contains(errOut, "--tokens") {
+		t.Errorf("--tokens refusal: %q", errOut)
+	}
+
+	code, _, errOut = execGuildhall(t, "--node-tokens")
+	if code != 2 {
+		t.Errorf("exit code %d, want 2", code)
+	}
+	if !strings.Contains(errOut, "flag needs an argument") ||
+		!strings.Contains(errOut, "--node-tokens") {
+		t.Errorf("--node-tokens complaint: %q", errOut)
 	}
 }
 
