@@ -3,7 +3,7 @@ package main
 // The engine config's file layer (the operator's half of
 // engine.Config): the JSON document an operator writes and edits —
 // identity, the external engine URLs or the engine command, the
-// static model list, the local-first knobs — and the load-time
+// static model list, the local-first knob — and the load-time
 // refusals that keep every lane in it honest. Split out of main.go
 // for the file-length cap (#9): the daemon wiring above and this
 // config layer below are different readers' code.
@@ -39,9 +39,9 @@ func tripwireLists(overlayPath string) (*tripwire.Lists, error) {
 
 // engineFile is the on-disk half of engine.Config: the parts an
 // operator writes down — identity, the member's engine URLs, the
-// static phase-0 model list, and the local-first knobs (the pause
-// grace period — every value optional, zero or absent meaning the
-// honest default). The URL half is a map (#81): a shared top-level
+// static phase-0 model list, and the local-first knob (the pause
+// grace period, optional — zero or absent meaning the honest
+// default). The URL half is a map (#81): a shared top-level
 // url that attached models resolve to, a per-model url for engines
 // that serve one model per process, either or both. The runtime
 // half — defaults, timings, endpoint derivation — is engine.Config's
@@ -60,9 +60,9 @@ type engineFile struct {
 	// child sizes itself with its model's parallel.
 	Parallel int `json:"parallel"`
 
-	// The local-first knob, optional. Durations are seconds because
-	// an operator writes "30", not "30000000000".
-	// in-flight grace period; default 10
+	// PauseDrainS is the pause effects' in-flight grace period;
+	// default 10 seconds. Optional; durations are seconds because an
+	// operator writes "30", not "30000000000".
 	PauseDrainS float64 `json:"pause_drain_s"`
 }
 
