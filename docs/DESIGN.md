@@ -640,11 +640,11 @@ they break the daemon's never-execute-unapproved-code property and put
 strangers' workloads on volunteer home machines; they put user files at
 rest on nodes, widening the privacy hole from "the node sees your
 plaintext" to "the node stores your life" (and hitting disk, which the
-hardened daemon forbids); they pin state, leaving work bound to the
-node that holds it; and staged context at the gateway would give
-the guildhall per-user state — stateless relay of streams is one thing
-(phase 0/1, see the transport note), holding member context is another
-entirely.
+hardened daemon forbids); they pin state, stranding work on a node
+that can go down or be taken back; and staged context at the gateway
+would give the guildhall per-user state — stateless relay of streams is
+one thing (phase 0/1, see the transport note), holding member context
+is another entirely.
 
 Members who want agent workspaces enroll a **personal node** — their own
 box serving their own container environment alongside inference.
@@ -761,7 +761,7 @@ Capability-matching lives in three other layers:
    attract. Hardware self-sorts by groats-per-token; the router holds
    no opinion about hardware.
 2. **One queue.** Every request is interactive: full rate, sticky
-   sessions pinned to the fastest node with the model hot — first
+   sessions pinned to the fastest node with the model hot. First
    token and tok/s matter. The concentration is efficient, not just
    tidy: decode is bandwidth-bound and batches well, so one 5090 rig
    serving 30 concurrent streams beats 30 single-stream 3060s (weights
@@ -783,7 +783,7 @@ placement input, not a gate: a heavily discounted node still routes
 when it is the only candidate.
 
 Side benefit: a ~200W small box is a genuinely efficient home for the
-small models it can hold — matching those models to modest cards
+small models it can hold. Matching those models to modest cards
 lowers the guild's watts-per-groat.
 
 If "effort" ever belongs in the loop, it is client-side and advisory:
