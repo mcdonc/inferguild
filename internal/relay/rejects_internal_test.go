@@ -185,3 +185,29 @@ func TestRejectsPerNode(t *testing.T) {
 		t.Fatalf("n_b's serve disturbed n_a's verdict: %v", set)
 	}
 }
+
+func TestRejectsFreshVerdictSurvivesItsOwnFeed(t *testing.T) {
+	// Every clock reading jumps a day. file takes one reading and
+	// uses it to stamp the verdict and cut the prune: a second,
+	// later reading would sit past the fresh verdict's stamp and
+	// prune it away the instant it was filed. The verdict must
+	// survive its own feed whatever the clock does between calls.
+	tick := 0
+	clock := func() time.Time {
+		tick++
+		return time.Unix(1000, 0).Add(time.Duration(tick) * 24 * time.Hour)
+	}
+	rj := newRejects(clock)
+	ratio, concluded, routine := rj.reject("n_a")
+	if concluded != 1 || routine || ratio != 0 {
+		t.Fatalf(
+			"the fresh verdict did not survive its own feed: %v/%d routine=%v",
+			ratio, concluded, routine,
+		)
+	}
+	// The shape the feed reports is the ring's: one concluded
+	// verdict, under the hysteresis floor, not judged.
+	if set := rj.routineSet(); len(set) != 0 {
+		t.Fatalf("routineSet judged the fed node: %v", set)
+	}
+}

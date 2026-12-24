@@ -120,9 +120,10 @@ func (t *rejects) served(
 }
 
 // file appends one verdict to the node's ring, prunes the window,
-// and reports the node's verdict shape. The fresh verdict is
-// stamped now, so pruning here can never empty the ring — only
-// the reads' touch can; the map's dead cells go away on the next
+// and reports the node's verdict shape. One clock reading stamps
+// the verdict and cuts the prune, so the fresh verdict's own feed
+// can never empty the ring — the stamp is never before the cut it
+// is judged against. The map's dead cells go away on the next
 // routineSet.
 func (t *rejects) file(
 	nodeID string,
@@ -130,12 +131,13 @@ func (t *rejects) file(
 ) (ratio float64, concluded int, routine bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	now := t.now()
 	t.verdicts[nodeID] = pruneRejects(
 		append(t.verdicts[nodeID],
-			rejectVerdict{at: t.now(), rejected: rejected}),
-		t.now(),
+			rejectVerdict{at: now, rejected: rejected}),
+		now,
 	)
-	return t.shapeLocked(nodeID)
+	return t.shapeAtLocked(nodeID, now)
 }
 
 // routineSet returns every node currently judged a routine
@@ -155,14 +157,24 @@ func (t *rejects) routineSet() map[string]bool {
 	return out
 }
 
-// shapeLocked reports one node's verdict shape: the reject ratio
-// over its recent ring, the concluded count, and whether the node
-// is a routine rejecter. Under the hysteresis floor the ratio
-// reads zero — not judged is not rejecting. t.mu must be held.
+// shapeLocked reports one node's verdict shape, taking its own
+// clock reading — the fade's cut. routineSet's path; file judges
+// against the reading it stamped with, via shapeAtLocked.
 func (t *rejects) shapeLocked(
 	nodeID string,
 ) (ratio float64, concluded int, routine bool) {
-	now := t.now()
+	return t.shapeAtLocked(nodeID, t.now())
+}
+
+// shapeAtLocked reports one node's verdict shape against a given
+// clock reading: the reject ratio over its recent ring, the
+// concluded count, and whether the node is a routine rejecter.
+// Under the hysteresis floor the ratio reads zero — not judged is
+// not rejecting. t.mu must be held.
+func (t *rejects) shapeAtLocked(
+	nodeID string,
+	now time.Time,
+) (ratio float64, concluded int, routine bool) {
 	v := pruneRejects(t.verdicts[nodeID], now)
 	if len(v) == 0 {
 		delete(t.verdicts, nodeID)

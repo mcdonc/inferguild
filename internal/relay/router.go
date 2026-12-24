@@ -128,6 +128,10 @@ const (
 // slots keeps the pin: the cache is still warm, and the next request
 // with a free slot lands home — this request scans for capacity
 // elsewhere. The spot queue is phase 1; nothing here pins for it.
+// A statistical rejecter (#276) does not break the pin: the ratio
+// sinks the home in the scan for fresh members, and the pin holds
+// until the home actually refuses this session's job — the reroute
+// that refuses is the break.
 //
 // Each node is judged at most once per pick, so a refusal logs once
 // — the operator's clue lives here, in the guildhall's log, because

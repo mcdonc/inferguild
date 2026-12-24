@@ -111,14 +111,16 @@ func (a *admission) record(nodeID, model string, toks int64, secs float64) {
 	if toks <= 0 || secs <= 0 {
 		return
 	}
+	now := a.now()
 	k := admitKey{nodeID, model}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	// The fresh sample is stamped now, so pruning here can never
-	// empty the ring — only gated's touch can; the map's dead cells
-	// go away on the next verdict read.
+	// empty the ring — one reading stamps and cuts, and only
+	// gated's touch can; the map's dead cells go away on the next
+	// verdict read.
 	a.samples[k] = pruneDecode(append(a.samples[k],
-		decodeSample{at: a.now(), toks: toks, secs: secs}), a.now())
+		decodeSample{at: now, toks: toks, secs: secs}), now)
 }
 
 // gated answers the admission gate for one node+model against the
