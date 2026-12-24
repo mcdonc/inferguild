@@ -218,14 +218,29 @@ func (s *Store) CosignInvitation(
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.q.CosignInvitation(context.Background(),
+	// A legacy drafted invitation can still name the box (#264):
+	// refuse it here so the dead-end code never reaches cosign or
+	// mint. The draft verbs already refuse; this closes the
+	// pre-#264 upgrade path the delta review flagged.
+	inv, err := s.invitation(id)
+	if err != nil {
+		return nil, err
+	}
+	if inv != nil {
+		if err := s.refuseSystemInvitee(
+			"cosign invitation", inv.Invitee,
+		); err != nil {
+			return nil, err
+		}
+	}
+	if _, cerr := s.q.CosignInvitation(context.Background(),
 		queries.CosignInvitationParams{
 			Cosigner:   sql.NullString{String: cosigner, Valid: true},
 			CosignedAt: formatTS(time.Now()),
 			ID:         id,
 			Sponsor:    cosigner,
-		}); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		}); cerr != nil {
+		if errors.Is(cerr, sql.ErrNoRows) {
 			// The gate refused: the row is past the draft stage, or
 			// the sponsor tried to cosign their own draft. The
 			// distinction is a read, not a guess.
@@ -235,7 +250,7 @@ func (s *Store) CosignInvitation(
 			}
 			return nil, ErrNotDraftable
 		}
-		return nil, fmt.Errorf("ledger: cosign invitation %d: %w", id, err)
+		return nil, fmt.Errorf("ledger: cosign invitation %d: %w", id, cerr)
 	}
 	return s.invitation(id)
 }

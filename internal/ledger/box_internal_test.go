@@ -226,3 +226,43 @@ func TestDraftRefusesTheClubAccount(t *testing.T) {
 		t.Errorf("the refused drafts left %d invitation(s) for the box; want 0", n)
 	}
 }
+
+// TestCosignRefusesALegacyBoxInvitation pins the cosign gate
+// (#264): a legacy drafted invitation that names the club's account
+// — one a pre-gate store holds, since the draft verbs refuse now —
+// is refused at cosign, so the dead-end code never reaches mint.
+// The refusal carries ErrSystemMember.
+func TestCosignRefusesALegacyBoxInvitation(t *testing.T) {
+	s, _ := openInternal(t)
+	if _, err := s.db.Exec(
+		"INSERT INTO members (name, created, elevated)"+
+			" VALUES ('ada', ?, '')",
+		formatTS(time.Now()),
+	); err != nil {
+		t.Fatalf("seed ada: %v", err)
+	}
+	// A legacy drafted invitation to the box, inserted the way a
+	// pre-gate store would hold it.
+	now := formatTS(time.Now())
+	res, err := s.db.Exec(
+		"INSERT INTO invitations (invitee, email, reason, sponsor,"+
+			" status, drafted_at)"+
+			" VALUES (?, 'box@example.com', 'legacy box draft',"+
+			" 'ada', 'drafted', ?)",
+		BoxMember, now,
+	)
+	if err != nil {
+		t.Fatalf("seed legacy drafted invitation: %v", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		t.Fatalf("last insert id: %v", err)
+	}
+	_, err = s.CosignInvitation(id, "ada")
+	if err == nil {
+		t.Fatal("a cosign of a legacy drafted box invitation was " +
+			"accepted; want a refusal")
+	} else if !errors.Is(err, ErrSystemMember) {
+		t.Errorf("cosign refusal = %v; want ErrSystemMember", err)
+	}
+}
