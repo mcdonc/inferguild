@@ -88,17 +88,22 @@ const (
 // by the ad's own bench for the model, fastest first, the node id
 // breaking ties. The pick is deterministic, and it concentrates
 // interactive traffic on the strong rigs (DESIGN: Routing). The
-// bench is the node's own claim — #270 (the ad as commitment) is
-// what makes it trustworthy. #62's decode floor stays the hard gate
-// beneath the preference, but the gate judges the relay's own
-// measurements, and only once the catalog sets the model's floor
-// and samples accumulate: until then the claim stands, as #277
-// accepts. A node with no bench reading for the model ranks below
-// every measured one — unproven is not faster — and the guild
-// daemon reaches active only after its startup self-benchmark
-// passes, so that shape is the transient or a stranger's unproven
-// claim. excluded holds the nodes that already rejected or failed
-// this request (reroute bookkeeping).
+// bench is the node's own claim, and a measured one: the daemon's
+// supervisor times a real generation against the engine and banks
+// the rate from the reply's completion tokens, not a hand-typed
+// number. #270's commitment tracker measures availability overclaim
+// — advertised versus offered time, interruptions — so a false
+// rate surfaces there only if the node proves unreliable. #62's
+// decode floor stays the hard gate beneath the preference, but the
+// gate judges the relay's own measurements, and only once the
+// catalog sets the model's floor and samples accumulate: until then
+// the claim stands, as #277 accepts. A node with no bench reading
+// for the model ranks below every measured one — unproven is not
+// faster — and the guild daemon serves a model only after its
+// startup self-benchmark passes for it, so the unbenched shape is
+// the transient or a stranger's unproven claim. excluded holds the
+// nodes that already rejected or failed this request (reroute
+// bookkeeping).
 //
 // The pin (#46) is in-memory and interactive-queue-only: a member's
 // follow-up request for the same model lands back on the node where
