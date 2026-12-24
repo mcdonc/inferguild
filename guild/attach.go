@@ -136,9 +136,10 @@ func runAttach(log *slog.Logger, args []string) int {
 	// carries no --engine and no --catalog-key.
 	ws := strings.Replace(hallOf(*hall), "http://", "ws://", 1)
 	ws = strings.Replace(ws, "https://", "wss://", 1)
-	serve := fmt.Sprintf(
-		"guild serve --guildhall %s/node --state %s", ws, *state)
-	log.Info("guild: attached — the daemon serves with:", "serve", serve)
+	fmt.Fprintf(os.Stderr,
+		"attached — the daemon serves with:\n"+
+			"  guild serve --guildhall %s/node --state %s\n",
+		ws, *state)
 	return 0
 }
 
@@ -310,8 +311,10 @@ func noteDerivedContext(context *int, engineURL, model string) {
 func attachPin(log *slog.Logger, hall, state string) int {
 	pinPath := filepath.Join(state, "catalog.pub")
 	if _, err := os.Stat(pinPath); err == nil {
-		log.Info("guild: this machine keeps its catalog trust root "+
-			"(pin-once)", "path", pinPath)
+		fmt.Fprintf(os.Stderr,
+			"guild: this machine keeps its catalog trust root at %s "+
+				"(pin-once)\n",
+			pinPath)
 		return 0
 	}
 	body, err := fetchSigningKey(hall)
@@ -369,14 +372,17 @@ func attachPin(log *slog.Logger, hall, state string) int {
 		// claim exists for: keep the standing pin. Any other
 		// failure is real and named.
 		if _, statErr := os.Stat(pinPath); statErr == nil {
-			log.Info("guild: this machine keeps its catalog trust root "+
-				"(pin-once)", "path", pinPath)
+			fmt.Fprintf(os.Stderr,
+				"guild: this machine keeps its catalog trust root at %s "+
+					"(pin-once)\n",
+				pinPath)
 			return 0
 		}
 		log.Error("guild: attach: link the pin into place", "err", err)
 		return 1
 	}
-	log.Info("guild: pinned the catalog trust root", "path", pinPath)
+	fmt.Fprintf(os.Stderr,
+		"guild: pinned the catalog trust root at %s\n", pinPath)
 	return 0
 }
 
@@ -449,13 +455,14 @@ func attachIdentity(
 			if code != 0 {
 				return code
 			}
-			log.Info("guild: this machine is", "identity", ident)
+			fmt.Fprintf(os.Stderr, "guild: this machine is %s\n", ident)
 		} else if adopt {
-			log.Info("guild: this machine keeps its identity",
-				"path", identPath)
+			fmt.Fprintf(os.Stderr,
+				"guild: this machine keeps its identity at %s\n", identPath)
 		} else {
-			log.Info("guild: this machine keeps its identity (a fresh "+
-				"one needs --mint)", "path", identPath)
+			fmt.Fprintf(os.Stderr,
+				"guild: this machine keeps its identity at %s (a fresh "+
+					"one needs --mint)\n", identPath)
 		}
 	case adopt:
 		log.Error("guild: attach: --adopt found no identity — mint "+
@@ -468,7 +475,7 @@ func attachIdentity(
 		}
 		// The identity names the machine on the tab and in the hall's
 		// ledger — not a secret to the member who minted it.
-		log.Info("guild: this machine is", "identity", ident)
+		fmt.Fprintf(os.Stderr, "guild: this machine is %s\n", ident)
 	}
 	return 0
 }
