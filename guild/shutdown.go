@@ -101,7 +101,7 @@ func wirePause(
 	if drainWait <= 0 {
 		drainWait = dial.DefaultDrainWait
 	}
-	auth.SetEffects(func(k pause.Kind, reason string) {
+	auth.SetEffects(func(k pause.Kind, _ string) {
 		if k == pause.KindActive {
 			d.ResumeJobs()
 			sup.Resume()
@@ -109,6 +109,6 @@ func wirePause(
 		}
 		d.Notify()
 		d.PauseJobs(drainWait)
-		sup.Pause(reason)
+		sup.Pause()
 	})
 }

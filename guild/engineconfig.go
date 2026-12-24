@@ -60,7 +60,7 @@ type engineFile struct {
 	// child sizes itself with its model's parallel.
 	Parallel int `json:"parallel"`
 
-	// Local-first knobs, all optional. Durations are seconds because
+	// The local-first knob, optional. Durations are seconds because
 	// an operator writes "30", not "30000000000".
 	// in-flight grace period; default 10
 	PauseDrainS float64 `json:"pause_drain_s"`
@@ -346,7 +346,7 @@ func (f engineFile) validateLocalFirst(path string) error {
 	switch {
 	case f.PauseDrainS < 0:
 		return fmt.Errorf(
-			"engine config %s: local-first timings must be zero (default) or positive",
+			"engine config %s: pause_drain_s must be zero (default) or positive",
 			path,
 		)
 	case f.PauseDrainS > maxPauseDrainS:

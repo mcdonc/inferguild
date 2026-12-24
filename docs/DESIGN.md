@@ -1145,7 +1145,7 @@ ignore them, exactly as designed.
   curated model list, manual trust. Kill criterion: if usage doesn't
   stick after ~3 months, archive with pride.
 - **Phase 1:** the daemon matures — heartbeats, capacity ads,
-   local-first preemption; router with locality, placement policy, and
+   activity-based preemption; router with locality, placement policy, and
    interactive/spot queues, sensitivity-tier routing, receipt credits,
    replay spot-checks, canary leak tests, moderation tier, client
    secret-scanning before send.

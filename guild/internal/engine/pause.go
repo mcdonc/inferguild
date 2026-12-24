@@ -12,15 +12,13 @@ package engine
 // benchmark is retired — while the engine itself keeps running and
 // the health probe keeps its facts current. Called from the
 // authority's transition goroutine.
-func (s *Supervisor) Pause(reason string) {
+func (s *Supervisor) Pause() {
 	s.mu.Lock()
 	if s.paused {
-		s.pauseReason = reason
 		s.mu.Unlock()
 		return
 	}
 	s.paused = true
-	s.pauseReason = reason
 	// The advertisement keeps only facts: the engine is not ours to
 	// stop, so its models stay (the probe keeps them current). The
 	// benchmark is retired — the next one re-earns active.
@@ -42,7 +40,6 @@ func (s *Supervisor) Resume() {
 		return
 	}
 	s.paused = false
-	s.pauseReason = ""
 	s.mu.Unlock()
 
 	if s.runCtx != nil {

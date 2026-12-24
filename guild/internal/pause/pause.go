@@ -14,7 +14,6 @@ package pause
 import (
 	"log/slog"
 	"sync"
-	"time"
 )
 
 // Kind is the authority's state: serving, or paused by the member.
@@ -47,10 +46,9 @@ func (k Kind) String() string {
 type Authority struct {
 	log *slog.Logger
 
-	mu     sync.Mutex // guards kind, reason, since
+	mu     sync.Mutex // guards kind, reason
 	kind   Kind
 	reason string
-	since  time.Time
 
 	transMu sync.Mutex // serializes transitions and their effects
 	effects func(to Kind, reason string)
@@ -120,7 +118,6 @@ func (a *Authority) transition(
 	}
 	a.kind = to
 	a.reason = reason
-	a.since = time.Now()
 	a.mu.Unlock()
 
 	select {

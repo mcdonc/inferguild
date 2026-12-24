@@ -379,8 +379,8 @@ engine's arrive.
 
 ## 5. Then… nothing
 
-The program sits quietly in the background. When your computer is
-idle, it answers other members' requests, and your tab earns credit
+The program sits quietly in the background. While it is active, it
+answers other members' requests, and your tab earns credit
 back. The credit pays for your own usage later. When you start a
 game or real work, tell it to step aside: `guild pause`. Your engine
 keeps its memory, and the daemon stops sending it club work.

@@ -55,8 +55,8 @@ The guild runs on the rules of a gift economy, not a market.
   parity with the cheapest hosted APIs, with no margin and no capital
   to pay off.
 - **Lend what is spare.** You may offer your GPU and the models on it
-  to the club. While your own work needs the GPU, the offering is
-  removed transparently. Members lend dead hours, never live ones.
+  to the club. When your own work needs it, `guild pause` removes the
+  offering transparently. Members lend dead hours, never live ones.
 - **No request goes unserved.** Availability allowing, the guild aims
   to answer every request from some member's hardware.
 - **Membership is personal.** A current member invites a newcomer,

@@ -157,12 +157,11 @@ type Supervisor struct {
 	// (#310). The engine is not ours to stop — pause retires the
 	// benchmark and flips the advertisement's state, and the health
 	// probe keeps the facts current. runCtx is Run's context,
-	// stored so Pause/Resume — called from the authority's
+	// stored so Resume — called from the authority's
 	// transition goroutine, not Run's loop — can run a probe at
 	// once.
-	paused      bool
-	pauseReason string
-	runCtx      context.Context
+	paused bool
+	runCtx context.Context
 
 	changes chan struct{}
 	benchMu sync.Mutex // one benchmark attempt at a time

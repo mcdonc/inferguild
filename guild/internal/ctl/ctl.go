@@ -59,7 +59,7 @@ type Response struct {
 	OK bool `json:"ok"`
 	// "active" | "paused" | "draining" | "unhealthy"
 	State string `json:"state,omitempty"`
-	// pause kind: "manual"
+	// pause kind: "manual" — the only kind in phase 0 (#310)
 	Kind   string `json:"kind,omitempty"`
 	Reason string `json:"reason,omitempty"` // why the pause happened
 	// why the command was refused
