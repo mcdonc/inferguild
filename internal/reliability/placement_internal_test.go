@@ -25,29 +25,67 @@ func TestPlacementWeightNeutral(t *testing.T) {
 	}
 }
 
-// TestPlacementWeightUptime pins the overclaim factor: of the
-// advertised time, the fraction really on offer. Half offered
-// weighs half.
+// TestPlacementWeightUptime pins the overclaim factor and its
+// shrinkage: at a day of advertised history (the smoothing
+// constant) the raw deviation is halved, and a month of history
+// weighs the raw ratio nearly whole. A half hour of paused
+// advertising barely discounts — evidence, not a verdict.
 func TestPlacementWeightUptime(t *testing.T) {
-	w := PlacementWeight(Totals{
-		AdvertisedMs: 2 * 3600_000,
-		OfferedMs:    3600_000,
-	})
-	if !nearly(w, 0.5) {
-		t.Fatalf("weight = %v, want 0.5 — half the ad was an overclaim", w)
+	hour := int64(time.Hour / time.Millisecond)
+	// One day advertised, none offered: deviation 1, n = k, so the
+	// factor is halved.
+	if w := PlacementWeight(Totals{
+		AdvertisedMs: 24 * hour,
+	}); !nearly(w, 0.5) {
+		t.Fatalf("weight at one day of overclaim = %v, want 0.5", w)
+	}
+	// A month advertised, half offered: deviation 0.5, n = 720,
+	// k = 24, so the factor is 1 - 0.5 × 720/744 ≈ 0.516.
+	if w := PlacementWeight(Totals{
+		AdvertisedMs: 720 * hour, OfferedMs: 360 * hour,
+	}); !nearly(w, 1-0.5*720/744) {
+		t.Fatalf("weight at a month of half-uptime = %v, want %v",
+			w, 1-0.5*720/744)
+	}
+	// Half an hour advertised, none offered: the deviation shrinks
+	// to almost nothing — a first half hour is not a verdict.
+	if w := PlacementWeight(Totals{
+		AdvertisedMs: hour / 2,
+	}); w < 0.95 {
+		t.Fatalf("weight after half an hour of overclaim = %v, want near 1", w)
 	}
 }
 
-// TestPlacementWeightInterruptions pins the intact-work factor:
-// the share of finished jobs the node's own session ends cut.
-// Half the work cut weighs half.
+// TestPlacementWeightInterruptions pins the intact factor and the
+// small-sample shape the review asked for: one cut job out of one
+// is an unlucky session end, not a bench block — the weight stays
+// high — while four cut jobs out of four halve it, and a month of
+// the same ratio converges on the raw share.
 func TestPlacementWeightInterruptions(t *testing.T) {
-	w := PlacementWeight(Totals{
-		Completed:   10,
-		Interrupted: 10,
-	})
-	if !nearly(w, 0.5) {
-		t.Fatalf("weight = %v, want 0.5 — half the work was cut", w)
+	// One cut job, nothing else: deviation 1, n = 1, k = 4, so the
+	// deviation shrinks to a fifth and the weight stays 0.8.
+	if w := PlacementWeight(Totals{Interrupted: 1}); !nearly(w, 0.8) {
+		t.Fatalf("weight of one cut job = %v, want 0.8 — one unlucky "+
+			"session end is not a verdict", w)
+	}
+	// Four cut jobs out of four: n = k, the deviation is halved.
+	if w := PlacementWeight(Totals{Interrupted: 4}); !nearly(w, 0.5) {
+		t.Fatalf("weight of four cut jobs = %v, want 0.5", w)
+	}
+	// Ten completed, ten interrupted: deviation 0.5, n = 20,
+	// k = 4, so the factor is 1 - 0.5 × 20/24.
+	if w := PlacementWeight(Totals{
+		Completed: 10, Interrupted: 10,
+	}); !nearly(w, 1-0.5*20/24) {
+		t.Fatalf("weight of a 10/10 split = %v, want %v", w, 1-0.5*20/24)
+	}
+	// A month of the same 10/10 ratio: n = 20000, the deviation
+	// weighs nearly raw.
+	if w := PlacementWeight(Totals{
+		Completed: 10000, Interrupted: 10000,
+	}); w > 0.51 {
+		t.Fatalf("weight at a month of the same ratio = %v, "+
+			"want near 0.5", w)
 	}
 }
 
@@ -89,12 +127,13 @@ func TestPlacementWeightChurnFloor(t *testing.T) {
 }
 
 // TestPlacementWeightFactorsMultiply pins the product: the factors
-// stack. Half the ad offered, half the work cut, churn within the
-// tolerance: half of half.
+// stack. A day of pure overclaim weighs half; four cut jobs weigh
+// half; together a quarter.
 func TestPlacementWeightFactorsMultiply(t *testing.T) {
+	hour := int64(time.Hour / time.Millisecond)
 	w := PlacementWeight(Totals{
-		AdvertisedMs: 7200_000, OfferedMs: 3600_000,
-		Completed: 10, Interrupted: 10,
+		AdvertisedMs: 24 * hour, // offered: none
+		Interrupted:  4,         // completed: none
 	})
 	if !nearly(w, 0.25) {
 		t.Fatalf("weight = %v, want 0.25", w)
@@ -126,6 +165,10 @@ func TestPlacementWeightsReadsTheWindow(t *testing.T) {
 		tr.Advertised("n2", protocol.NodeStateActive)
 	}
 
+	// The flush loop would publish on its cadence; the hand-driven
+	// test drives it by hand, and the read takes the publication.
+	tr.Flush()
+
 	w := tr.PlacementWeights()
 	if len(w) != 2 {
 		t.Fatalf("weights = %v, want two nodes", w)
@@ -133,8 +176,10 @@ func TestPlacementWeightsReadsTheWindow(t *testing.T) {
 	if !nearly(w["n1"], 1) {
 		t.Errorf("faithful node weighs %v, want 1", w["n1"])
 	}
-	// uptime 0.5 × churn 4/24 = 1/12.
-	if want := 0.5 * (ChurnTolerancePerDay / 24); !nearly(w["n2"], want) {
+	// uptime: deviation 0.5 shrunk by n = 24, k = 24 → 0.75.
+	// churn: 24 per day against the tolerance of 4 → 4/24 = 1/6.
+	// 0.75 × 1/6 = 1/8.
+	if want := 0.75 * (ChurnTolerancePerDay / 24); !nearly(w["n2"], want) {
 		t.Errorf("flapping node weighs %v, want %v", w["n2"], want)
 	}
 	if !(w["n2"] < w["n1"]) {

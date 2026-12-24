@@ -684,6 +684,40 @@ func TestZeroWeightNodeStillRoutes(t *testing.T) {
 	}
 }
 
+// TestPinSurvivesADiscountedRival pins the pin's side of #269: the
+// weight orders fresh picks only. n_a is pinned — the first request
+// took it while it was the only candidate — and n_b arrives
+// faithful, a fresh pick's winner: 20 × 1.0 beats 50 × 0.2. The
+// follow-up must still land home; the discount never reaches the
+// pin branch.
+func TestPinSurvivesADiscountedRival(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Placement = &fakePlacement{weights: map[string]float64{
+			"n_a": 0.2,
+			"n_b": 1.0,
+		}}
+	})
+	jobsA := dialBenchedNode(t, h, srv, "n_a", 50)
+	firstRequest(t, srv)
+	select {
+	case <-jobsA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the first request never reached n_a")
+	}
+
+	// n_b arrives while the session is pinned, and a fresh pick
+	// would prefer it.
+	jobsB := dialBenchedNode(t, h, srv, "n_b", 20)
+
+	followUp(t, srv)
+	select {
+	case <-jobsA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the follow-up left the pinned home")
+	}
+	noJob(t, jobsB, "the pin branch weighed the rival")
+}
+
 // The nil-Placement shape is pinned by the #277 tests above:
 // TestFreshPickFavorsTheFastestBench and friends wire no
 // weigher, and the bench orders alone — the pre-#269 shape.

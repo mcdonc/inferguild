@@ -281,9 +281,11 @@ func (r *Relay) placementWeights() map[string]float64 {
 }
 
 // weightOf reads one node's placement weight (#269). Absent —
-// never advertised, no window history — or a broken feed outside
-// [0,1] (NaN included): neutral, the pre-#269 shape, never trusted
-// extra.
+// never advertised, no window history — or outside the contract's
+// [0,1] (negative, NaN, above one): neutral, the pre-#269 shape.
+// A broken feed never earns extra trust: a weight above one would
+// outrank every promise-keeping node, and a negative one would
+// bench-block a node the tracker has not measured.
 func weightOf(weights map[string]float64, id string) float64 {
 	w, ok := weights[id]
 	if !ok || !(w >= 0 && w <= 1) {

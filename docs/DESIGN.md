@@ -780,15 +780,15 @@ Capability-matching lives in three other layers:
    concurrent short sessions, the 5090 rig has dozens — another reason
    interactive traffic prefers it.
 
-Placement also weighs the guild's own measurement of the node
-(#269). The commitment tracker (#270) measures uptime while
-advertised, the interruption rate, and ad churn over a rolling
-thirty-day window. The fresh pick discounts each node's claimed
-bench by that measure, so interactive traffic favors the node that
-keeps its promises. The discount is a placement input, not a gate:
-a heavily discounted node still routes when it is the only
-candidate. Spot work will soak up the capacity the discount pushes
-off interactive traffic, when the spot queue lands.
+Placement also weighs the node's reliability (#269). The commitment
+tracker (#270) measures uptime while advertised, the interruption
+rate, and ad churn over a rolling thirty-day window. The fresh pick
+discounts each node's claimed bench by that measure, so interactive
+traffic favors the node that keeps its promises. The discount is a
+placement input, not a gate: a heavily discounted node still routes
+when it is the only candidate. Spot work will soak up the capacity
+the discount pushes off interactive traffic, when the spot queue
+lands.
 
 Side benefit: a ~200W small box is a genuinely efficient home for
 patient work — matching delay-tolerant jobs to small cards lowers the
