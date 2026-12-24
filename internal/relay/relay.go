@@ -656,13 +656,16 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		r.dropPin(member, model, nodeID)
 	}
 	for attempt := 1; attempt <= r.cfg.MaxAttempts; attempt++ {
-		nodeID, rung, ok := r.pickNode(member, model, excluded, assurFloor, endorsed)
-		if !ok {
+		nodeID, rung, reason := r.pickNode(
+			member, model, excluded, assurFloor, endorsed,
+		)
+		if reason != pickRoute {
 			if attempt == 1 {
-				// Nothing in the registry serves the model at all —
-				// the guild does not have what the client asked for.
-				writeHTTPError(w, http.StatusNotFound, "invalid_request_error",
-					"model_not_found", "no node is serving "+model)
+				// The registry has no route for the model; the reason
+				// decides the honest status (#294) — a model nobody
+				// serves is a 404, a model that is served but has no
+				// capacity right now is a 503.
+				r.answerNoRoute(w, reason, model)
 				return
 			}
 			break // reroutes exhausted
@@ -750,6 +753,30 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		"overloaded",
 		"no node could take the job",
 	)
+}
+
+// answerNoRoute answers a first-attempt pick failure with the
+// honest status (#294). A model the registry does not serve — the
+// catalog does not list it, or no connected node advertises it — is
+// a 404 model_not_found: the guild does not have what the client
+// asked for. A model that is served but has no capacity right now
+// (every advertising node full or not active) is a 503 overloaded:
+// the client should retry, not give up or fall back to another
+// provider. A policy-gated refusal stays a 404 — the router does not
+// leak which gate bit, or that one bit at all (the refusal is logged
+// for the operator).
+func (r *Relay) answerNoRoute(
+	w http.ResponseWriter,
+	reason pickReason,
+	model string,
+) {
+	if reason == pickNoCapacity {
+		writeHTTPError(w, http.StatusServiceUnavailable, "server_error",
+			"overloaded", "no node could take the job for "+model)
+		return
+	}
+	writeHTTPError(w, http.StatusNotFound, "invalid_request_error",
+		"model_not_found", "no node is serving "+model)
 }
 
 // requestAssuranceFloor resolves one request's dispatch floor (#84):

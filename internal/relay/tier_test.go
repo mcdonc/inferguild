@@ -202,6 +202,80 @@ func TestTrustedTierUnboundNodeIsNotEndorsed(t *testing.T) {
 	noJob(t, jobsA, "the trusted request reached an unbound node")
 }
 
+// TestTrustedTierFullEndorsedNodeAnswersOverloaded pins the #294 ×
+// #275 interaction on the busy side: a trusted request's candidate
+// universe is the endorsed nodes only. The endorsed node (n_b) is
+// full while the unendorsed node (n_a) holds a free slot — but n_a is
+// not a candidate, so its capacity neither routes nor softens the
+// answer. An endorsement-unaware classifier would read n_a's free
+// slot and call the model policy-gated (404); the classifier honors
+// the trust set, sees the endorsed node served-but-full, and answers
+// 503 overloaded.
+func TestTrustedTierFullEndorsedNodeAnswersOverloaded(t *testing.T) {
+	w := tierFixture(t, true)
+	// The endorsed node goes full; the unendorsed node keeps its slot.
+	w.nB.advertise(protocol.NodeStateActive, "m-q4", 0)
+	waitSlots(t, w.hub, "n_b", []protocol.ModelSlot{{
+		ID: "m-q4", SlotsFree: 0, Assurance: protocol.AssuranceHashVerified,
+	}})
+
+	resp := postChatTier(t, w.srv, chatBody("m-q4", "hi", true), "trusted")
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf(
+			"trusted, endorsed node full: status %d, want 503 overloaded",
+			resp.StatusCode,
+		)
+	}
+	_, typ, code := errorEnvelope(t, resp)
+	if code != "overloaded" || typ != "server_error" {
+		t.Fatalf(
+			"envelope = %q/%q, want overloaded/server_error", code, typ,
+		)
+	}
+	noJob(t, w.jobsA, "the trusted request reached the unendorsed node")
+	noJob(t, w.jobsB, "the trusted request reached the full endorsed node")
+}
+
+// TestTrustedTierUnendorsedOnlyAnswersNotFound pins the #294 × #275
+// interaction on the absent side: only the unendorsed node (n_a)
+// advertises the model, and it is full. An endorsement-unaware
+// classifier would read n_a's advertisement and answer 503;
+// the trusted request's universe excludes n_a, so the endorsed node
+// (n_b) does not serve the model at all. The honest 404
+// model_not_found answers — never the 503 that would leak an
+// unendorsed node's capacity to a requester who does not trust it.
+func TestTrustedTierUnendorsedOnlyAnswersNotFound(t *testing.T) {
+	w := tierFixture(t, true)
+	// The endorsed node stops serving m-q4; the unendorsed node keeps
+	// it, but full.
+	w.nB.advertise(protocol.NodeStateActive, "m-other", 1)
+	w.nA.advertise(protocol.NodeStateActive, "m-q4", 0)
+	waitSlots(t, w.hub, "n_b", []protocol.ModelSlot{{
+		ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+	}})
+	waitSlots(t, w.hub, "n_a", []protocol.ModelSlot{{
+		ID: "m-q4", SlotsFree: 0, Assurance: protocol.AssuranceHashVerified,
+	}})
+
+	resp := postChatTier(t, w.srv, chatBody("m-q4", "hi", true), "trusted")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf(
+			"trusted, only unendorsed serving: status %d, want 404",
+			resp.StatusCode,
+		)
+	}
+	_, typ, code := errorEnvelope(t, resp)
+	if code != "model_not_found" || typ != "invalid_request_error" {
+		t.Fatalf(
+			"envelope = %q/%q, want "+
+				"model_not_found/invalid_request_error",
+			code, typ,
+		)
+	}
+	noJob(t, w.jobsA, "the trusted request reached the unendorsed node")
+	noJob(t, w.jobsB, "the trusted request reached the endorsed node")
+}
+
 // TestTrustedTierKeepsTheOpenPin pins the pin's survival: the
 // trusted gate is the requester's policy, not a property of the
 // home — an open request's warm pin survives a trusted detour, and

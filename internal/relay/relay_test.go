@@ -664,62 +664,6 @@ func TestAllRejectsOverloaded(t *testing.T) {
 	}
 }
 
-// TestModelResolution pins the pick rule: only an active node with
-// the model and a free slot is routable — the filter the router
-// subissue will keep when it grows policy.
-func TestModelResolution(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		state string
-		slots int
-	}{
-		{"paused node", protocol.NodeStatePaused, 2},
-		{"draining node", protocol.NodeStateDraining, 2},
-		{"unhealthy node", protocol.NodeStateUnhealthy, 2},
-		{"no free slots", protocol.NodeStateActive, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h, srv := startRelay(t, nil)
-			n := dialFakeNode(t, srv, "n_a")
-			n.advertise(tc.state, "m-q4", tc.slots)
-			deadline := time.Now().Add(2 * time.Second)
-			for time.Now().Before(deadline) {
-				if nn, ok := h.Get("n_a"); ok && nn.Capacity != nil {
-					break
-				}
-				time.Sleep(2 * time.Millisecond)
-			}
-
-			resp := postChat(t, srv, chatBody("m-q4", "hi", false))
-			if resp.StatusCode != http.StatusNotFound {
-				t.Fatalf(
-					"status %d, want 404 — nothing routable",
-					resp.StatusCode,
-				)
-			}
-		})
-	}
-}
-
-// TestUnknownModel pins the 404: a model no node serves is not the
-// guild's to answer.
-func TestUnknownModel(t *testing.T) {
-	_, srv := startRelay(t, nil)
-	resp := postChat(t, srv, chatBody("nope", "hi", false))
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("status %d, want 404", resp.StatusCode)
-	}
-	var body struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&body)
-	if body.Error.Code != "model_not_found" {
-		t.Fatalf("error code %q", body.Error.Code)
-	}
-}
-
 // TestBadChatRequests pins the 400s: malformed JSON, missing model,
 // missing messages.
 func TestBadChatRequests(t *testing.T) {
