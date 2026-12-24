@@ -16,10 +16,6 @@ whom. No money changes hands.
 > Full design notes: [docs/DESIGN.md](docs/DESIGN.md).
 > The wire protocol: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 > Engines (bring your own — the attach contract): [docs/ENGINES.md](docs/ENGINES.md).
->
-> **Name:** the project is the loom; each deployment is *an* inferguild
-> ("spin one up for your friends"). Distinctive launch names held in
-> reserve: *Needfire*, *Longhall*, *Guildmoot*.
 
 Go rationale: a single binary is easier to distribute to club members
 than a Python distribution. Go is not necessarily a hard requirement.
@@ -35,8 +31,8 @@ Most problematic issues right now:
 
 The guild runs on the rules of a gift economy, not a market.
 
-- **A group of friends, not a business.** Members know each other.
-  There is no operator, no payment processor, and no legal department.
+- **A group of friends, not a business.** There is no operator, no
+  payment processor, and no legal department.
 - **Less beholden to the labs.** Frontier inference is consolidating
   into a few companies. A guild depends on none of their prices,
   their payment processors, or their product decisions.
@@ -63,9 +59,8 @@ The guild runs on the rules of a gift economy, not a market.
 - **Membership is personal.** A current member invites a newcomer,
   and a second member cosigns. The total number of members is capped,
   so the group keeps knowing each other.
-- **Privacy as far as technology allows, and no farther.** Every
-  request carries a sensitivity tier, and the honest limits are
-  written down rather than promised away.
+- **Privacy as far as technology allows, and no farther.** The honest
+  limits are written down rather than promised away.
 
 ## How it works
 
@@ -114,10 +109,10 @@ The guild runs on the rules of a gift economy, not a market.
    GPUs they fit, and the price. A machine may only serve catalog
    models, and each offer carries its own kind of check. A new model
    starts as a proposal: the daemon on a member's machine measures the
-   weights, drafts the entry, and the founder blesses it; the model
+   weights, drafts the entry, and the founder blesses it. The model
    joins the offer with the next catalog update. Naming the weights
    folder an attached engine loads lets the daemon verify the files
-   byte by byte against the catalog — the weights never leave the
+   byte by byte against the catalog. The weights never leave the
    member's hands. The model also keeps answering the club's periodic
    test questions against the real model's reference answers. A model
    standing on its member's word alone is offered only where the
