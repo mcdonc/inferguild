@@ -47,7 +47,7 @@
   # remaining writers (#35–#36) land on the same store.
   #
   # The dev fixture binds both dev nodes to the `demo` member
-  # (the tokens file's entry-object shape) so the credit leg has a
+  # (the node-tokens file's entry-object shape) so the credit leg has a
   # counterparty in the loop; the floor and rate defaults are
   # guildhall's --floor and --rate flags. The dev member's balance
   # only descends — when it hits the floor, delete dev/ledger.db
@@ -84,12 +84,12 @@
       # --auth=false is the dev loop's explicit posture (#53): member
       # keys are the production default, and the loop opts out by
       # naming the flag, never by silence.
-      exec ${pkgs.go}/bin/go run ./guildhall --addr 127.0.0.1:8093 --auth=false --tokens dev/tokens.json --ledger dev/ledger.db --catalog dev/catalog.json --catalog-key dev/catalog-key.pem
+      exec ${pkgs.go}/bin/go run ./guildhall --addr 127.0.0.1:8093 --auth=false --node-tokens dev/node-tokens.json --ledger dev/ledger.db --catalog dev/catalog.json --catalog-key dev/catalog-key.pem
     '';
     guild.exec = ''
       # The state dir is the daemon's whole configuration (#252): all
-      # three fixtures are seeded — node.json from the dev tokens
-      # file the guildhall reads (re-seeded on every run; the tokens
+      # three fixtures are seeded — node.json from the dev node-tokens
+      # file the guildhall reads (re-seeded on every run; the node-tokens
       # file is the source; the umask keeps it 0600 from first write),
       # the engine config, and the trust root the dev guildhall signs
       # with. dev/state/ is gitignored (a bearer-secret-shaped file
@@ -97,7 +97,7 @@
       # no --catalog-key — both resolve to the state dir's own files.
       mkdir -p dev/state
       (umask 077; ${pkgs.jq}/bin/jq -n --arg id n_dev_1 \
-        --arg tok "$(${pkgs.jq}/bin/jq -r '.n_dev_1.token' dev/tokens.json)" \
+        --arg tok "$(${pkgs.jq}/bin/jq -r '.n_dev_1.token' dev/node-tokens.json)" \
         '{node_id: $id, token: $tok}' > dev/state/node.json)
       # The catalog key is minted by the guildhall process on first
       # run; wait bounded for the public half — non-empty, because

@@ -39,7 +39,7 @@ me=$!
 cat >"$tmp/engine.json" <<EOF
 {"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "parallel": 2, "models": [{"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights", "quant": "q4_0", "context": 8192}]}
 EOF
-"$tmp/guildhall" --addr 127.0.0.1:8099 --auth=false --tokens dev/tokens.json \
+"$tmp/guildhall" --addr 127.0.0.1:8099 --auth=false --node-tokens dev/node-tokens.json \
   --ledger "$tmp/ledger.db" --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &
 gh=$!
 for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; sleep 0.1; done
@@ -52,7 +52,7 @@ grep -q "catalog open: .* (version 1, 1 models" "$tmp/guildhall.log" || { echo "
 # whole configuration (#252): the lane seeds all three fixtures —
 # node.json, engine.json, catalog.pub — and serve runs bare.
 mkdir -p "$tmp/state1"
-jq -n --arg id n_dev_1 --arg tok "$(jq -r '.n_dev_1.token' dev/tokens.json)" \
+jq -n --arg id n_dev_1 --arg tok "$(jq -r '.n_dev_1.token' dev/node-tokens.json)" \
   '{node_id: $id, token: $tok}' > "$tmp/state1/node.json"
 chmod 600 "$tmp/state1/node.json"
 cp "$tmp/engine.json" "$tmp/state1/engine.json"
@@ -112,7 +112,7 @@ EOF
 mkdir -p "$tmp/weights"
 echo "proposal-fixture-weights" >"$tmp/weights/member-new-model.gguf"
 mkdir -p "$tmp/state2"
-jq -n --arg id n_dev_2 --arg tok "$(jq -r '.n_dev_2.token' dev/tokens.json)" \
+jq -n --arg id n_dev_2 --arg tok "$(jq -r '.n_dev_2.token' dev/node-tokens.json)" \
   '{node_id: $id, token: $tok}' > "$tmp/state2/node.json"
 chmod 600 "$tmp/state2/node.json"
 cp "$tmp/engine2.json" "$tmp/state2/engine.json"

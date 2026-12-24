@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"maps"
 	"math"
 	"net/http"
@@ -527,6 +529,55 @@ func TestDaemonPathFromFlags(t *testing.T) {
 	code, out, _ := execGuildhall(t, "-h")
 	if code != 0 || !strings.Contains(out, "Available Commands") {
 		t.Errorf("guildhall -h: exit %d, help %q", code, out)
+	}
+}
+
+// TestNodeTokenSeedLogsUnderNewName pins #240: the hall seeded
+// from a node-tokens file logs the seed under the node-token name
+// — the set the --node-tokens, --member-tokens, and --api-keys
+// flags seed reads as one — and the seeded node authenticates: the
+// ledger answers with the fingerprint the import computed.
+func TestNodeTokenSeedLogsUnderNewName(t *testing.T) {
+	dir := t.TempDir()
+	led, err := ledger.Open(filepath.Join(dir, "ledger.db"))
+	if err != nil {
+		t.Fatalf("open ledger: %v", err)
+	}
+	t.Cleanup(func() { led.Close() })
+
+	seedPath := filepath.Join(dir, "node-tokens.json")
+	seed := []byte(`{"n_1": "ntok_1"}`)
+	if err := os.WriteFile(seedPath, seed, 0o600); err != nil {
+		t.Fatalf("write node-tokens file: %v", err)
+	}
+
+	var logs bytes.Buffer
+	store := openNodeStore(
+		slog.New(slog.NewTextHandler(&logs, nil)),
+		serverCfg{nodeTokensPath: seedPath},
+		led,
+	)
+	if store == nil {
+		t.Fatalf("openNodeStore refused the seed; logs:\n%s", logs.String())
+	}
+
+	out := logs.String()
+	if !strings.Contains(out, "node-token") {
+		t.Errorf("the seed log line does not carry the node-token name:\n%s", out)
+	}
+	if strings.Contains(out, "tokens file") {
+		t.Errorf("the seed log line still says the bare tokens file:\n%s", out)
+	}
+
+	tok, member, ok := store.Lookup("n_1")
+	if !ok {
+		t.Fatalf("the seeded node does not authenticate")
+	}
+	if tok != identity.Fingerprint("ntok_1") {
+		t.Errorf("ledger holds %q, want the seeded token's fingerprint", tok)
+	}
+	if member != "" {
+		t.Errorf("member = %q, want empty for the flat seed shape", member)
 	}
 }
 

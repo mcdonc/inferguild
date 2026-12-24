@@ -36,12 +36,12 @@ fail() { echo "mock-lane: FAIL: $*" >&2; exit 1; }
 gh_addr=127.0.0.1:8096
 me_addr=127.0.0.1:8097
 
-# The tokens fixture is dev/tokens.json itself: the node maps to the
+# The node-tokens fixture is dev/node-tokens.json itself: the node maps to the
 # member demo, and with --auth=false the gateway's client-side
 # member is dev — the double entry's two halves, two members, the
 # shape the meter pin below reads (the serving member's numbers
 # through the account status route, #55).
-tokens=dev/tokens.json
+nodeTokens=dev/node-tokens.json
 
 # 1. the catalog trust boundary: a fresh key, the guildhall signing
 # the dev catalog, the daemon verifying against the pinned public
@@ -53,7 +53,7 @@ me=$!
 cat >"$tmp/engine.json" <<EOF
 {"identity": "mock-engine b0", "url": "http://$me_addr", "parallel": 2, "models": [{"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights", "quant": "q4_0", "context": 8192}]}
 EOF
-"$tmp/guildhall" --addr "$gh_addr" --auth=false --tokens "$tokens" \
+"$tmp/guildhall" --addr "$gh_addr" --auth=false --node-tokens "$nodeTokens" \
   --ledger "$tmp/ledger.db" --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &
 gh=$!
 for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; sleep 0.1; done
@@ -63,7 +63,7 @@ grep -q "catalog open" "$tmp/guildhall.log" || fail "guildhall never opened its 
 # The state dir is the daemon's whole configuration (#252): the
 # lane seeds all three fixtures and serve runs bare.
 mkdir -p "$tmp/state1"
-jq -n --arg id n_dev_1 --arg tok "$(jq -r '.n_dev_1.token' "$tokens")" \
+jq -n --arg id n_dev_1 --arg tok "$(jq -r '.n_dev_1.token' "$nodeTokens")" \
   '{node_id: $id, token: $tok}' > "$tmp/state1/node.json"
 chmod 600 "$tmp/state1/node.json"
 cp "$tmp/engine.json" "$tmp/state1/engine.json"

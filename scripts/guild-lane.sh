@@ -29,13 +29,13 @@ go build -o "$tmp/guild" ./guild
 # draft self-executes and mints at once. The api-key table starts
 # empty — the mint that fills it is the member's own
 # `guild issue`, the path this lane exists to prove.
-echo '{}' > "$tmp/tokens.json"
+echo '{}' > "$tmp/node-tokens.json"
 "$tmp/guildhall" token issue --member founder --ledger "$tmp/ledger.db" \
   >"$tmp/founder-mtok.out" 2>/dev/null
 founder_mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/founder-mtok.out") \
   || fail "the founder token mint printed no token"
 
-"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+"$tmp/guildhall" --addr "$addr" --node-tokens "$tmp/node-tokens.json" \
   --ledger "$tmp/ledger.db" --founder founder \
   &>"$tmp/guildhall.log" &
 gh=$!

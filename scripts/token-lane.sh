@@ -21,7 +21,7 @@ cd "$root"
 tmp=$(mktemp -d)
 # Both stores must exist at boot, mode 0600 — bearer-secret files,
 # seeded empty the way the module seeds them.
-echo '{}' > "$tmp/tokens.json" && chmod 600 "$tmp/tokens.json"
+echo '{}' > "$tmp/node-tokens.json" && chmod 600 "$tmp/node-tokens.json"
 echo '{}' > "$tmp/api-keys.json" && chmod 600 "$tmp/api-keys.json"
 echo '{}' > "$tmp/member-tokens.json" && chmod 600 "$tmp/member-tokens.json"
 addr=127.0.0.1:8099
@@ -39,7 +39,7 @@ mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/mtok.out") || fail "member token mint printe
 
 # The authed guildhall: both stores named (both must exist at
 # boot), the ledger open so the boot line carries the whole story.
-"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+"$tmp/guildhall" --addr "$addr" --node-tokens "$tmp/node-tokens.json" \
   --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
   --ledger "$tmp/ledger.db" --founder alice &>"$tmp/guildhall.log" &
 gh=$!

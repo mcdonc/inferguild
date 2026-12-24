@@ -59,10 +59,10 @@ cp keys/guild-engine-signing.pub "$rel/"
 (cd "$rel" && sha256sum *.tar.gz guild.version > SHA256SUMS)
 
 echo "release-lane: booting the guildhall as the release channel" >&2
-echo '{}' > "$tmp/tokens.json"
+echo '{}' > "$tmp/node-tokens.json"
 echo '{}' > "$tmp/member-tokens.json"
 echo '{}' > "$tmp/api-keys.json"
-"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+"$tmp/guildhall" --addr "$addr" --node-tokens "$tmp/node-tokens.json" \
   --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
   --ledger "$tmp/ledger.db" \
   --release-dir "$rel" &> "$tmp/guildhall.log" &
@@ -99,7 +99,7 @@ echo "release-lane: a tampered release dir refuses the boot" >&2
 bad="$tmp/bad-release"
 cp -r "$rel" "$bad"
 printf 'x' >> "$bad/guild-linux-amd64.tar.gz"
-"$tmp/guildhall" --addr 127.0.0.1:8096 --auth=false --tokens "$tmp/tokens.json" \
+"$tmp/guildhall" --addr 127.0.0.1:8096 --auth=false --node-tokens "$tmp/node-tokens.json" \
   --ledger "$tmp/ledger2.db" \
   --release-dir "$bad" &> "$tmp/tampered.log" &
 gh2=$!

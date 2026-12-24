@@ -121,7 +121,7 @@ func runDaemon(cmd *cobra.Command, args []string, o *daemonOpts) int {
 		return 2
 	}
 	if err := validateBootFlags(
-		*o.tokensPath, *o.ledgerPath, *o.auth, *o.memberTokensPath,
+		*o.nodeTokensPath, *o.ledgerPath, *o.auth, *o.memberTokensPath,
 		*o.apiKeysPath, *o.catalogPath, *o.catalogKeyPath,
 		*o.releaseDir, *o.tlsCert, *o.tlsKeyPath,
 		*o.floor, *o.rate, int64(*o.maxTokens), *o.maxTokS,
@@ -154,7 +154,7 @@ func runDaemon(cmd *cobra.Command, args []string, o *daemonOpts) int {
 		return 2
 	}
 	return runServer(serverCfg{
-		addr: *o.addr, tokensPath: *o.tokensPath,
+		addr: *o.addr, nodeTokensPath: *o.nodeTokensPath,
 		ledgerPath:  *o.ledgerPath,
 		catalogPath: *o.catalogPath, catalogKeyPath: *o.catalogKeyPath,
 		releaseDir: *o.releaseDir,
@@ -183,7 +183,7 @@ func runDaemon(cmd *cobra.Command, args []string, o *daemonOpts) int {
 // boots from. main validates them; runServer consumes them.
 type serverCfg struct {
 	addr              string
-	tokensPath        string
+	nodeTokensPath    string
 	ledgerPath        string
 	catalogPath       string
 	catalogKeyPath    string
@@ -219,19 +219,21 @@ type serverCfg struct {
 // returns the process's exit code; boot failures print and exit
 // inside it (os.Exit semantics per path, as before the split).
 // openNodeStore wires the ledger-backed node store (#20) and seeds
-// it from the pre-#232 tokens file the --tokens flag names, one
-// do-nothing-on-conflict import the file never reads again (#232).
+// it from the pre-#232 node-tokens file the --node-tokens flag names,
+// one do-nothing-on-conflict import the file never reads again (#232).
 // It then migrates any row an older binary left plaintext to its
 // fingerprint (#244). nil (with a message on stderr) is the boot
 // refusal.
 func openNodeStore(
 	log *slog.Logger, cfg serverCfg, led *ledger.Store,
 ) *credstore.NodeTokens {
-	if n, err := credstore.ImportNodeTokensFile(led, cfg.tokensPath); err != nil {
-		log.Error("the node credential seed import failed", "err", err)
+	if n, err := credstore.ImportNodeTokensFile(
+		led, cfg.nodeTokensPath,
+	); err != nil {
+		log.Error("the node-token seed import failed", "err", err)
 		return nil
 	} else if n > 0 {
-		log.Info("seeded node credentials from the tokens file into the "+
+		log.Info("seeded node-token hashes from the file into the "+
 			"ledger", "count", n)
 	}
 	if ids, err := credstore.MigrateNodeTokenFingerprints(led); err != nil {
@@ -688,9 +690,9 @@ func serveHTTP(
 		if memberTokens != nil {
 			authMode = "credential stores: ledger " + cfg.ledgerPath
 		}
-		tokensNote := ""
-		if cfg.tokensPath != "" {
-			tokensNote = " (node-token seed: " + cfg.tokensPath + ")"
+		nodeTokensNote := ""
+		if cfg.nodeTokensPath != "" {
+			nodeTokensNote = " (node-token seed: " + cfg.nodeTokensPath + ")"
 		}
 		fmt.Fprintf(
 			os.Stderr,
@@ -700,7 +702,7 @@ func serveHTTP(
 			ln.Addr(),
 			ws,
 			scheme,
-			tokensNote,
+			nodeTokensNote,
 			authMode,
 			releaseNote(rel),
 			accountNote(memberTokens),

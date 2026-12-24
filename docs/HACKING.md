@@ -65,7 +65,7 @@ curl -N http://127.0.0.1:8093/v1/chat/completions \
 ```
 
 The comments in `devenv.nix` carry the loop's details: how the
-catalog key is minted on first run, what the dev tokens seed, and how
+catalog key is minted on first run, what the dev node-tokens file seeds, and how
 to reset the dev ledger when the balance runs out.
 
 ## Tests

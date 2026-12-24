@@ -33,7 +33,7 @@ go build -o "$tmp/mockengine" ./dev/mockengine
 # The hall: authed, ledger open, the founder named so the draft
 # self-executes and mints at once. The api-keys store starts
 # empty — the mint that fills it is the member's own.
-echo '{}' > "$tmp/tokens.json"
+echo '{}' > "$tmp/node-tokens.json"
 echo '{}' > "$tmp/api-keys.json"
 echo '{}' > "$tmp/member-tokens.json" && chmod 600 "$tmp/member-tokens.json"
 "$tmp/guildhall" token issue --member founder --ledger "$tmp/ledger.db" \
@@ -61,7 +61,7 @@ ENGINE
 "$tmp/mockengine" --addr "$engaddr" --model mock-8b-q4 --parallel 2 &> "$tmp/mockengine.log" &
 me=$!
 
-"$tmp/guildhall" --addr "$addr" --tokens "$tmp/tokens.json" \
+"$tmp/guildhall" --addr "$addr" --node-tokens "$tmp/node-tokens.json" \
   --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
   --ledger "$tmp/ledger.db" --founder founder \
   --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" \
