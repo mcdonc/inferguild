@@ -2,15 +2,15 @@
 
 Project-specific guidance for coding agents working in this repo.
 
-## Prefix most commands with `devenv --quiet shell --`
+## Prefix most commands with `devenv --quiet -O dotenv.enable:bool false shell --`
 
-This project uses [devenv](https://devenv.sh) (Nix-based) for its dev environment. **Every command that touches the project toolchain must be run through the devenv shell**, including git. The toolchain — , Go, pre-commit hooks, etc. — only exists inside the shell.
+This project uses [devenv](https://devenv.sh) (Nix-based) for its dev environment. **Every command that touches the project toolchain must be run through the devenv shell**, including git. The toolchain — Go, pre-commit hooks, etc. — only exists inside the shell.
 
 ```bash
-devenv --quiet -- git commit -m "..."
+devenv --quiet -O dotenv.enable:bool false shell -- git commit -m "..."
 ```
 
-The flags: `--quiet` suppresses noisy devenv output; . `shell --` launches an ephemeral shell with the full environment, runs the command, and exits — this is the pattern agents should use for one-off commands. (`devenv shell` with no `--` drops into an interactive shell; not useful for non-interactive agents.) This applies to **all** commands: builds, tests, lint, `git`, `podman`, `flutter`, `gh`.
+The flags: `--quiet` suppresses noisy devenv output; `-O dotenv.enable:bool false` disables dotenv loading; `shell --` launches an ephemeral shell with the full environment, runs the command, and exits — this is the pattern agents should use for one-off commands. (`devenv shell` with no `--` drops into an interactive shell; not useful for non-interactive agents.) This applies to **all** commands: builds, tests, lint, `git`, `podman`, `flutter`, `gh`.
 
 A long-running interactive `devenv up` (backend + proxy + workspace image build) is a human-facing workflow; agents generally don't run it. If you need the backend up for something, ask.
 
@@ -87,26 +87,6 @@ chapters. A docs sentence over roughly 30 words, or carrying more
 than one aside, or hinging on `, so` or a semicolon between two full
 sentences, or hiding most of its content in parentheses, is a rewrite
 signal: re-read it as a reader and split it.
-
-## Worktrees
-
-- When asked to create a worktree, put the worktree inside the repository
-  root's `.worktrees` subdirectory. When using a worktree, do not commit
-  anything to the main branch or use the main repository to commit anything —
-  all commits go on the worktree's own branch within the worktree.
-- Worktrees should have a directory name no longer than 16 characters.
-
-## Filesystem searches
-
-- Never search `/` or `/nix/store` for a file by name (e.g. `find / -name ...`).
-  These trees are enormous and such searches are slow and wasteful. Use
-  `nix-locate` for Nix store contents, or search only the standard
-  application-specific directories (e.g. `~/.config`,
-  `/run/current-system/sw/share`, `/usr/share`).
-- Never launch a content search (e.g. a recursive `grep`/`rg` over file
-  contents) from the root of the filesystem or in `/nix/store`. The trees are
-  enormous and the search is slow and wasteful. Scope content searches to a
-  specific project directory.
 
 ## Pull request titles
 
