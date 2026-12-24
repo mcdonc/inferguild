@@ -653,9 +653,10 @@ func runServer(cfg serverCfg) int {
 	// open, every day.
 	mux.Handle("GET /sweeps", sweepLogHandler(led))
 	// The leaderboard (#267): the guild's one board, groats released
-	// over the rolling window, the top places in ranking order. The
-	// board is the members' read — the member-token gate opens it.
-	mountLeaderboardRoute(mux, led, msurf)
+	// over the rolling window, the top places in ranking order, and
+	// the reliability side column (#270). The board is the members'
+	// read — the member-token gate opens it.
+	mountLeaderboardRoute(mux, led, msurf, store)
 	srv := &http.Server{Handler: mux}
 	errCh := serveHTTP(srv, ln, cfg, memberTokens, rel, prefix, pq != nil)
 
