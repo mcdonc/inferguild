@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA89sGdmT1z2ykv4kyO1rRzSW21t92meeUAdEMeN9T6xI=\n-----END PUBLIC KEY-----\n")
