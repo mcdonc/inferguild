@@ -1,6 +1,8 @@
 package relay
 
 import (
+	"sort"
+
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -72,7 +74,8 @@ const (
 // pickNode chooses the node for one dispatch: the member's pinned
 // node when it can still take the model, else the first active,
 // connected node whose advertisement carries the model with a free
-// slot — and whose slot's assurance rung is at or above assurFloor,
+// slot — scanned fastest-bench first (#277), the node id breaking
+// ties — and whose slot's assurance rung is at or above assurFloor,
 // the policy floor the moot's config and the requester's header
 // resolved to (#84: a declared model routes only where policy
 // allows it), and whose slot's digest the signed catalog confirms
@@ -81,9 +84,13 @@ const (
 // advertisement invalid").
 // §3: "routing decisions are made from this message alone" — the
 // capacity advertisement, plus the Book of Rates that says what its
-// digests and build floors mean. Nodes() is sorted by id, so a fresh
-// pick is deterministic; excluded holds the nodes that already
-// rejected or failed this request (reroute bookkeeping).
+// digests and build floors mean. A fresh pick orders the candidates
+// by the ad's own bench for the model, fastest first, the node id
+// breaking ties — deterministic, and it concentrates interactive
+// traffic on the strong rigs (DESIGN: Routing). The bench is the
+// node's own claim; #62's decode floor stays the hard gate beneath
+// the preference. excluded holds the nodes that already rejected or
+// failed this request (reroute bookkeeping).
 //
 // The pin (#46) is in-memory and interactive-queue-only: a member's
 // follow-up request for the same model lands back on the node where
@@ -121,11 +128,12 @@ const (
 // with or without a Book of Rates.
 //
 // The router stays dumb on purpose: declared properties only —
-// model, build, capacity, pin (DESIGN, Routing) — plus the one
-// measured property, the decode rate the admission gate reads (#62):
-// a measurement of the node's own serving, not a guess about the
-// task. No task-difficulty guessing, no nameplate hardware
-// opinions; tier pricing does the matching.
+// model, build, capacity, pin (DESIGN, Routing) — plus two measured
+// properties of the node's own serving: the ad's bench, which
+// orders the fresh pick (#277), and the decode rate the admission
+// gate reads (#62). Neither is a guess about the task. No
+// task-difficulty guessing, no nameplate hardware opinions; tier
+// pricing does the matching.
 func (r *Relay) pickNode(
 	member, model string,
 	excluded map[string]bool,
@@ -142,6 +150,10 @@ func (r *Relay) pickNode(
 		}
 	}
 	nodes := r.hub.Nodes()
+	// #277: the fresh-pick scan below reads this order — fastest
+	// bench first. The pin branch judges by id lookup and does not
+	// care.
+	orderByBench(nodes, model)
 	minRate, minRateOK := r.decodeFloor(model)
 	entryMin := r.entryMinimum(model)
 
@@ -188,6 +200,37 @@ func (r *Relay) pickNode(
 		return n.ID, rung, true
 	}
 	return "", "", false
+}
+
+// orderByBench sorts one Nodes() snapshot for the fresh-pick scan:
+// the ad's own bench for the model (#277), fastest first, the node
+// id breaking ties so the pick stays deterministic and testable.
+// Interactive traffic concentrating on the strong rigs is the
+// DESIGN's stated efficiency win (DESIGN: Routing); the id order
+// Nodes() returns scatters it.
+func orderByBench(nodes []hub.Node, model string) {
+	sort.Slice(nodes, func(i, j int) bool {
+		bi, bj := benchOf(nodes[i], model), benchOf(nodes[j], model)
+		if bi != bj {
+			return bi > bj
+		}
+		return nodes[i].ID < nodes[j].ID
+	})
+}
+
+// benchOf reads one node's self-benchmark for the model: the
+// "<model>_tok_s" entry the capacity ad's Bench carries. Absent,
+// zero, negative, or NaN reads as 0 — an unmeasured node ranks
+// below every measured one.
+func benchOf(n hub.Node, model string) float64 {
+	if n.Capacity == nil {
+		return 0
+	}
+	rate := n.Capacity.Bench[model+"_tok_s"]
+	if !(rate > 0) { // false for 0, negatives, and NaN
+		return 0
+	}
+	return rate
 }
 
 // nodeByID finds one node in a Nodes() snapshot.

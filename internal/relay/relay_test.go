@@ -151,6 +151,35 @@ func (n *fakeNode) advertiseDigest(
 	}})
 }
 
+// advertiseBench sends one capacity frame carrying the model's
+// self-benchmark (#277's ordering input): the same slot
+// advertiseDigest sends, plus the "<model>_tok_s" bench entry the
+// fresh pick orders candidates by.
+func (n *fakeNode) advertiseBench(
+	state, model string,
+	slots int,
+	digest string,
+	tokS float64,
+) {
+	n.send(&protocol.Capacity{
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeCapacity,
+			MID:  "n_c",
+			TS:   time.Now().UTC(),
+		},
+		State: state,
+		GPU:   protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
+		Bench: map[string]float64{model + "_tok_s": tokS},
+		Models: []protocol.ModelSlot{{
+			ID: model, SlotsFree: slots, Digest: digest,
+			Assurance: protocol.AssuranceHashVerified,
+		}},
+		Queue: protocol.QueueReport{},
+		Tiers: []string{"open"},
+	})
+}
+
 // advertiseEngine sends one capacity frame carrying the engine
 // identity (#83) — the mode the build-floor gate scopes by. The slot
 // claims hash-verified explicitly: an attached frame must state its

@@ -290,3 +290,139 @@ func TestRerouteBreaksThePin(t *testing.T) {
 		t.Fatal("the follow-up went back to the node that refused")
 	}
 }
+
+// --- #277: the fresh pick orders candidates by the ad's own bench —
+// --- the measured tok/s the capacity ad carries — fastest first,
+// --- the node id breaking ties. The pin's economics survive
+// --- unchanged: the first request takes the best hot node,
+// --- follow-ups land home.
+
+// dialBenchedNode dials nodeID, brings it active serving m-q4 with
+// the given self-benchmark, and returns its job channel.
+func dialBenchedNode(
+	t *testing.T,
+	h *hub.Hub,
+	srv *httptest.Server,
+	nodeID string,
+	tokS float64,
+) chan *protocol.JobStart {
+	t.Helper()
+	n := dialFakeNode(t, srv, nodeID)
+	n.advertiseBench(protocol.NodeStateActive, "m-q4", 2, "sha256:ok", tokS)
+	waitActive(t, h, nodeID)
+	return serveEvents(n, []string{"hi"}, protocol.UsageReport{}, "stop")
+}
+
+// firstRequest sends the member's first request for m-q4 and expects
+// a 200.
+func firstRequest(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("first request: status %d, want 200", resp.StatusCode)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+}
+
+// TestFreshPickFavorsTheFastestBench pins the ordering (#277): with
+// no pin yet, the first request takes the node whose ad carries the
+// faster bench for the model — even when the slower node sorts
+// first in the registry. Interactive traffic concentrates on the
+// strong rigs; the id order scatters it.
+func TestFreshPickFavorsTheFastestBench(t *testing.T) {
+	h, srv := startRelay(t, nil)
+	// n_a sorts first by id but benchmarks slower.
+	jobsA := dialBenchedNode(t, h, srv, "n_a", 10)
+	jobsB := dialBenchedNode(t, h, srv, "n_b", 50)
+
+	firstRequest(t, srv)
+	select {
+	case <-jobsB:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the fresh pick ignored the faster bench")
+	}
+	noJob(t, jobsA, "the slower node took the fresh pick")
+}
+
+// TestEqualBenchTieBreaksOnNodeID pins the deterministic half of
+// #277: identical benches (here, equal rates) fall back to the node
+// id order, so the scan stays testable and reproducible.
+func TestEqualBenchTieBreaksOnNodeID(t *testing.T) {
+	h, srv := startRelay(t, nil)
+	jobsA := dialBenchedNode(t, h, srv, "n_a", 50)
+	jobsB := dialBenchedNode(t, h, srv, "n_b", 50)
+
+	firstRequest(t, srv)
+	select {
+	case <-jobsA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the tie did not break to the lower node id")
+	}
+	noJob(t, jobsB, "the tie broke to the wrong node")
+}
+
+// TestUnbenchedNodeSortsBelowBenched pins the unmeasured shape: a
+// node whose ad carries no bench for the model (or one benched for
+// a different model) ranks below every node with a measured rate —
+// an unmeasured node is no faster than a slow one.
+func TestUnbenchedNodeSortsBelowBenched(t *testing.T) {
+	h, srv := startRelay(t, nil)
+	// n_a sorts first by id and serves the model, but its bench
+	// belongs to another model — for m-q4 it reads unbenched.
+	nA := dialFakeNode(t, srv, "n_a")
+	nA.send(&protocol.Capacity{
+		Envelope: protocol.Envelope{
+			V:    protocol.Version,
+			Type: protocol.TypeCapacity,
+			MID:  "n_c",
+			TS:   time.Now().UTC(),
+		},
+		State: protocol.NodeStateActive,
+		GPU:   protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
+		Bench: map[string]float64{"m-other_tok_s": 99},
+		Models: []protocol.ModelSlot{{
+			ID: "m-q4", SlotsFree: 2, Digest: "sha256:ok",
+			Assurance: protocol.AssuranceHashVerified,
+		}},
+		Queue: protocol.QueueReport{},
+		Tiers: []string{"open"},
+	})
+	waitActive(t, h, "n_a")
+	jobsA := serveEvents(nA, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobsB := dialBenchedNode(t, h, srv, "n_b", 50)
+
+	firstRequest(t, srv)
+	select {
+	case <-jobsB:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the unbenched node outranked the benched one")
+	}
+	noJob(t, jobsA, "the unbenched node took the fresh pick")
+}
+
+// TestPinSurvivesAFasterNodeArrival pins the pin's side of #277:
+// once a session is pinned, a faster-benched node showing up later
+// does not steal the follow-ups — the first request took the best
+// hot node, and the follow-ups land home.
+func TestPinSurvivesAFasterNodeArrival(t *testing.T) {
+	h, srv := startRelay(t, nil)
+	jobsA := dialBenchedNode(t, h, srv, "n_a", 10)
+
+	firstRequest(t, srv)
+	select {
+	case <-jobsA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the first request never reached the only node")
+	}
+
+	// A faster node arrives while the session is pinned.
+	jobsB := dialBenchedNode(t, h, srv, "n_b", 50)
+
+	followUp(t, srv)
+	select {
+	case <-jobsA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the follow-up left the pinned home")
+	}
+	noJob(t, jobsB, "the faster node stole the pinned session")
+}
