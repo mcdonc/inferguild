@@ -720,9 +720,17 @@ func TestBusySlotsHoldReadvertise(t *testing.T) {
 		return n >= 1 && stateIs(s, protocol.NodeStatePaused)
 	})
 
-	// The coast clears: clean probes land and start the clock.
+	// The coast clears: clean probes land and start the clock. The
+	// first probe of the era is the warm-up (the pause bumped the
+	// epoch); the second is a judged clean verdict — by the time it
+	// has generated, the clock is set. Polling the generation count
+	// makes the stale-clock setup provable instead of timing-
+	// dependent.
 	e.SetTokenDelay(3 * time.Millisecond)
-	time.Sleep(50 * time.Millisecond)
+	started := e.Stats().Started
+	poll(t, "a clean verdict lands (clock starts)", 2*time.Second, func() bool {
+		return e.Stats().Started >= started+2
+	})
 	// The machine is busy through its engine's slots — longer than
 	// a cooldown. The probe skips these ticks; each skip is busy
 	// evidence and zeroes the clock.

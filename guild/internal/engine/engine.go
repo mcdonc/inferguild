@@ -178,11 +178,23 @@ type Supervisor struct {
 	// evidence about load. runCtx is Run's context, stored so
 	// Pause/Resume — called from the authority's transition
 	// goroutine, not Run's loop — can run a probe at once.
+	//
+	// idleSince is the cooldown clock (#268): when the machine was
+	// first observed quiet after the last busy evidence, zero when
+	// there is no quiet streak. It lives under mu, not probeMu,
+	// because Pause and Resume — which zero it at the era's edges —
+	// run under probeMu via the probe's reports and could never take
+	// probeMu themselves. A collapse verdict or a slot-busy tick
+	// zeroes it; a clean verdict starts it; the recovery report
+	// spends it on firing. Every pause era therefore starts and ends
+	// with a spent clock, so a reclaim costs a cooldown's worth of
+	// advertising and no stale clock can outlive the era that set it.
 	paused      bool
 	pauseAuto   bool
 	pauseReason string
 	probeEpoch  int
 	runCtx      context.Context
+	idleSince   time.Time
 
 	// Contention-probe state (contention.go): one probe at a time
 	// (probeMu), the learned TTFT baselines, the round-robin cursor,
@@ -195,14 +207,6 @@ type Supervisor struct {
 	probeIdx   int
 	recoverRun int
 	probeSeen  int
-	// idleSince is the cooldown clock (#268): when the machine was
-	// first observed quiet after the last busy evidence, zero when
-	// there is no quiet streak. A collapse verdict or a slot-busy
-	// tick zeroes it; a clean verdict starts it. The recovery report
-	// fires only once it is a PauseCooldown old — the hold on
-	// re-entry, so a reclaim costs a cooldown's worth of
-	// advertising.
-	idleSince time.Time
 
 	changes chan struct{}
 	benchMu sync.Mutex // one benchmark attempt at a time

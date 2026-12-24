@@ -62,9 +62,12 @@ import (
 // a tick that finds the slots busy — zeroes it, so every take-back
 // of the GPU restarts the clock. The cooldown costs the owner
 // nothing — the GPU was in use anyway. It only stops the node from
-// re-promising capacity it will immediately withdraw again. A
-// MANUAL pause parks the probe itself: stickiness — no reading
-// lifts what the member set by hand.
+// re-promising capacity it will immediately withdraw again. The
+// clock's era boundaries are enforced where the eras are: Pause and
+// Resume zero it, so every pause era starts and ends spent, and the
+// report spends it on firing — one report per era, never a stale
+// clock's echo. A MANUAL pause parks the probe itself: stickiness —
+// no reading lifts what the member set by hand.
 //
 // The probe rides the Run loop's probe ticker, one attempt at a
 // time (probeMu's TryLock coalesces overlaps — a probe wedged on
@@ -146,7 +149,7 @@ func (s *Supervisor) probeContention(ctx context.Context) {
 		// Nothing serving to probe through: the engine is gone or
 		// every slot is busy. Either way the quiet claim is unearned
 		// (#268): the cooldown clock does not run.
-		s.idleSince = time.Time{}
+		s.markBusy()
 		return
 	}
 	// The fresh slot read is the placement rule's teeth: the health
@@ -155,11 +158,16 @@ func (s *Supervisor) probeContention(ctx context.Context) {
 	// probe's own queue wait into "foreign load".
 	free, err := s.freeSlots(ctx, baseURL)
 	if err != nil {
-		return // the read failed: health's domain, no evidence either way
+		// The read failed: health's domain, no evidence either way
+		// (#22). The cooldown clock keeps running through an error
+		// window — a recovery landing after a long one judges a
+		// pace it has not seen. Accepted: errors are not busy
+		// evidence, and driver-sourced triggers are the phase-1 fix.
+		return
 	}
 	if free < 1 {
-		s.idleSince = time.Time{} // slots busy: the machine is generating
-		return                    // off the serving slots, skip the tick
+		s.markBusy() // slots busy: the machine is generating (#268)
+		return       // off the serving slots, skip the tick
 	}
 	b := s.baselineFor(baseURL, model.ID)
 	switch s.probeMeasure(ctx, b, baseURL, model) {
@@ -270,7 +278,9 @@ func (s *Supervisor) syncProbeEpoch() {
 // it reports contention (the authority pauses). A collapsed probe
 // never folds into the baseline. The busy evidence also zeroes the
 // cooldown clock (#268): the machine is generating, and the quiet
-// streak that re-advertises the node starts over.
+// streak that re-advertises the node starts over. (An auto pause
+// already holding is not re-paused — the authority refuses — so
+// this is the only zeroing a mid-era collapse gets.)
 // probeMu-held.
 func (s *Supervisor) reportCollapse(
 	model ModelSpec,
@@ -278,7 +288,7 @@ func (s *Supervisor) reportCollapse(
 	elapsed time.Duration,
 ) {
 	s.recoverRun = 0
-	s.idleSince = time.Time{}
+	s.markBusy()
 	if s.cfg.OnContention != nil {
 		s.cfg.OnContention(fmt.Sprintf(
 			"%s: time-to-first-token %s vs %s baseline (%.1fx)",
@@ -290,27 +300,49 @@ func (s *Supervisor) reportCollapse(
 	}
 }
 
-// reportClean is one clean probe while auto-paused: the Kth in a
-// row reports recovery (the authority resumes) — unless the
-// cooldown still runs (#268). The first clean verdict after busy
-// evidence starts the idle clock; the report waits until the clock
-// is PauseCooldown old. A streak that completed early holds: the
-// node does not re-advertise capacity the member may withdraw again
-// within the cooldown. probeMu-held.
+// reportClean is one clean probe while auto-paused: the Kth clean
+// verdict in a row reports recovery (the authority resumes) —
+// unless the cooldown still runs (#268). The first clean verdict
+// after busy evidence starts the idle clock; the report waits until
+// the clock is PauseCooldown old. A streak that completed early
+// holds: the node does not re-advertise capacity the member may
+// withdraw again within the cooldown. The clock is spent on firing,
+// so one pause era yields one report and a stale clock can never
+// echo into the next. probeMu-held; the clock lives under mu (the
+// pause state's own mutex — Pause and Resume zero it at the era's
+// edges), and recoverRun is the caller's probeMu-held field, touched
+// by no other goroutine, so both are read and written here in one
+// mu section and the report fires outside every lock.
 func (s *Supervisor) reportClean() {
 	now := time.Now()
+	s.recoverRun++
+	s.mu.Lock()
 	if s.idleSince.IsZero() {
 		s.idleSince = now // quiet at last: the cooldown clock starts
 	}
-	s.recoverRun++
-	if s.recoverRun < s.cfg.ProbeRecoverCount || s.cfg.OnRecovery == nil {
-		return
+	fire := s.recoverRun >= s.cfg.ProbeRecoverCount &&
+		s.cfg.OnRecovery != nil &&
+		!now.Before(s.idleSince.Add(s.cfg.PauseCooldown))
+	if fire {
+		s.recoverRun = 0
+		s.idleSince = time.Time{} // one report per pause era: the clock is spent
 	}
-	if now.Before(s.idleSince.Add(s.cfg.PauseCooldown)) {
-		return // held: idle for less than the cooldown — no re-advertise yet
+	s.mu.Unlock()
+	if fire {
+		s.cfg.OnRecovery()
 	}
-	s.recoverRun = 0
-	s.cfg.OnRecovery()
+}
+
+// markBusy zeroes the cooldown clock (#268): the machine is
+// generating — a collapse verdict, a slot-busy tick — and the quiet
+// streak that re-advertises the node starts over. Callers hold
+// probeMu; mu is taken inside, and the probeMu → mu order is the
+// house's (probeTarget, and the report → authority → Pause chain,
+// already run it).
+func (s *Supervisor) markBusy() {
+	s.mu.Lock()
+	s.idleSince = time.Time{}
+	s.mu.Unlock()
 }
 
 // collapsed judges one elapsed probe against a ready baseline: N×
