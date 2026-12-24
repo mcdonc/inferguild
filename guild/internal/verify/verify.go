@@ -786,8 +786,16 @@ func (s *Store) persistStamps(verified map[string]verification) {
 	if s.cfg.StampPath == "" {
 		return
 	}
-	prior, _ := readStampFile(s.cfg.StampPath)
-	models := make(map[string]stampModel, len(verified))
+	prior, perr := readStampFile(s.cfg.StampPath)
+	if perr != nil && !errors.Is(perr, os.ErrNotExist) {
+		// The bank cannot merge what it cannot read. The write
+		// still proceeds — it repairs the file — but a refused
+		// model's kept entry may be lost, and the operator hears
+		// it rather than finding out at the next restart.
+		s.log.Warn("stamp cache prior unreadable; merge skipped",
+			"path", s.cfg.StampPath, "err", perr)
+	}
+	models := make(map[string]stampModel, len(s.cfg.Models))
 	for _, loc := range s.cfg.Models {
 		v, ok := verified[loc.ID]
 		if !ok {

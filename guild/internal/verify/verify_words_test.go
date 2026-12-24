@@ -50,12 +50,6 @@ func (s *safeBuffer) String() string {
 	return s.b.String()
 }
 
-func (s *safeBuffer) Reset() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.b.Reset()
-}
-
 // wordStore builds a store over the fixture's catalog whose one
 // model loc carries the words under test, logging refusals into buf
 // so the pins can assert the refusal line names both words.
