@@ -96,34 +96,35 @@ func subcommandExit(log *slog.Logger) (code int, ran bool) {
 // live re-mint is never rolled back by a stale file. An authed
 // guildhall without a ledger is a boot failure: with no store
 // there is nobody to authenticate.
-func openAuthStores(cfg serverCfg, led *ledger.Store) (
+func openAuthStores(
+	log *slog.Logger,
+	cfg serverCfg,
+	led *ledger.Store,
+) (
 	membertoken.Store, apikey.Store, int,
 ) {
 	if !cfg.auth {
 		return nil, nil, 0
 	}
 	if led == nil {
-		fmt.Fprintln(os.Stderr,
-			"guildhall: auth on needs the ledger — --ledger names no store")
+		log.Error("auth on needs the ledger — --ledger names no store")
 		return nil, nil, 1
 	}
 	if n, err := credstore.ImportMemberTokensFile(
 		led, cfg.memberTokensPath,
 	); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the member-token seed import failed", "err", err)
 		return nil, nil, 1
 	} else if n > 0 {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: seeded %d member-token hash(es) from the file "+
-				"into the ledger\n", n)
+		log.Info("seeded member-token hashes from the file into the "+
+			"ledger", "count", n)
 	}
 	if n, err := credstore.ImportAPIKeysFile(led, cfg.apiKeysPath); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the API-key seed import failed", "err", err)
 		return nil, nil, 1
 	} else if n > 0 {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: seeded %d API-key hash(es) from the file "+
-				"into the ledger\n", n)
+		log.Info("seeded API-key hashes from the file into the ledger",
+			"count", n)
 	}
 	return credstore.NewMemberTokens(led), credstore.NewAPIKeys(led), 0
 }

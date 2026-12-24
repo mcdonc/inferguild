@@ -314,7 +314,7 @@ func main() {
 	// parsing is a typo or a misfired command, refused, not ignored
 	// (#189's second shape — the first word is subcommandExit's).
 	if err := strayPositional(flag.Args()); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("stray word on the command line", "err", err)
 		os.Exit(2)
 	}
 
@@ -331,7 +331,7 @@ func main() {
 	explicit := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
 	if err := resolveConfig(*configPath, explicit, flag.CommandLine); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the config file could not be applied", "err", err)
 		os.Exit(2)
 	}
 	if err := validateBootFlags(
@@ -342,29 +342,28 @@ func main() {
 		*backupInterval, *backupKeep, *assuranceFloor,
 		*challengesPath, *challengeInterval, *challengeRotate,
 	); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the boot flags do not agree", "err", err)
 		os.Exit(2)
 	}
 	if err := inv.validate(); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the invitation settings are invalid", "err", err)
 		os.Exit(2)
 	}
 	if err := ntfy.validate(); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the notification settings are invalid", "err", err)
 		os.Exit(2)
 	}
 	if err := absc.validate(); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the absence settings are invalid", "err", err)
 		os.Exit(2)
 	}
 	if err := swp.validate(); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the sweep settings are invalid", "err", err)
 		os.Exit(2)
 	}
 	if *drawCapDefault < 0 {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: --draw-cap-default is %d — a draw cap is not "+
-				"negative\n", *drawCapDefault)
+		log.Error("the draw cap default must not be negative",
+			"cap", *drawCapDefault)
 		os.Exit(2)
 	}
 	os.Exit(runServer(serverCfg{
@@ -435,22 +434,25 @@ type serverCfg struct {
 // It then migrates any row an older binary left plaintext to its
 // fingerprint (#244). nil (with a message on stderr) is the boot
 // refusal.
-func openNodeStore(cfg serverCfg, led *ledger.Store) *credstore.NodeTokens {
+func openNodeStore(
+	log *slog.Logger,
+	cfg serverCfg,
+	led *ledger.Store,
+) *credstore.NodeTokens {
 	if n, err := credstore.ImportNodeTokensFile(led, cfg.tokensPath); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the node credential seed import failed", "err", err)
 		return nil
 	} else if n > 0 {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: seeded %d node credential(s) from the tokens file "+
-				"into the ledger\n", n)
+		log.Info("seeded node credentials from the tokens file into the "+
+			"ledger", "count", n)
 	}
 	if ids, err := credstore.MigrateNodeTokenFingerprints(led); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the node credential fingerprint migration failed",
+			"err", err)
 		return nil
 	} else if len(ids) > 0 {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: hashed %d plaintext node credential(s) in the "+
-				"ledger: %s\n", len(ids), strings.Join(ids, ", "))
+		log.Info("hashed plaintext node credentials in the ledger",
+			"count", len(ids), "node_ids", strings.Join(ids, ", "))
 	}
 	return credstore.NewNodeTokens(led)
 }
@@ -463,23 +465,22 @@ func runServer(cfg serverCfg) int {
 	// arrive before the store is ready.
 	led, err := openLedger(cfg.ledgerPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the ledger store could not open", "err", err)
 		return 1
 	}
 	if led == nil {
-		fmt.Fprintln(os.Stderr,
-			"guildhall: the credential stores live in the ledger — "+
-				"--ledger names no store")
+		log.Error("the credential stores live in the ledger — " +
+			"--ledger names no store")
 		return 1
 	}
 	// The node store (#20) is ledger-backed too — see openNodeStore.
 	// The member-token store (#53) and the api-key store (#133),
 	// both opened when auth is on — see openAuthStores.
-	store := openNodeStore(cfg, led)
+	store := openNodeStore(log, cfg, led)
 	if store == nil {
 		return 1
 	}
-	memberTokens, apiKeys, code := openAuthStores(cfg, led)
+	memberTokens, apiKeys, code := openAuthStores(log, cfg, led)
 	if code != 0 {
 		return code
 	}
@@ -490,7 +491,7 @@ func runServer(cfg serverCfg) int {
 	// trusts what this guildhall would publish or dispatch.
 	cat, chal, err := openCuratedStores(cfg, log)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the curated stores could not open", "err", err)
 		return 1
 	}
 	sched := challengeSchedulerOf(chal, challengeProfilesOf(cat), cfg, log)
@@ -546,7 +547,7 @@ func runServer(cfg serverCfg) int {
 	// print a line the lane scripts then grep for.
 	ln, err := net.Listen("tcp", cfg.addr)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: listen %s: %v\n", cfg.addr, err)
+		log.Error("the listener could not bind", "addr", cfg.addr, "err", err)
 		return 1
 	}
 
@@ -556,7 +557,8 @@ func runServer(cfg serverCfg) int {
 	// not the nightly snapshot months later.
 	if cfg.backupDir != "" {
 		if err := ensureBackupDir(cfg.backupDir); err != nil {
-			fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+			log.Error("the backup directory could not be prepared",
+				"err", err)
 			return 1
 		}
 	}
@@ -605,7 +607,7 @@ func runServer(cfg serverCfg) int {
 	// bad catalog file does.
 	rel, err := openRelease(cfg, log)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		log.Error("the release channel could not open", "err", err)
 		return 1
 	}
 
@@ -689,6 +691,7 @@ func runServer(cfg serverCfg) int {
 	}
 
 	shutdown(
+		log,
 		watchCancel,
 		challengeCancel,
 		backupCancel,
@@ -703,7 +706,7 @@ func runServer(cfg serverCfg) int {
 		led,
 	)
 	if serveErr != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: %v\n", serveErr)
+		log.Error("the server failed", "err", serveErr)
 		return 1
 	}
 	return 0
