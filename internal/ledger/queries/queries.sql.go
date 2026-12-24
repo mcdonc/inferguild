@@ -422,6 +422,21 @@ func (q *Queries) ElevateMember(ctx context.Context, arg ElevateMemberParams) (i
 	return result.RowsAffected()
 }
 
+const ensureBox = `-- name: EnsureBox :exec
+INSERT INTO members (name, created, system) VALUES (?, ?, 1)
+ON CONFLICT (name) DO UPDATE SET system = 1 WHERE members.system = 0
+`
+
+type EnsureBoxParams struct {
+	Name    string
+	Created string
+}
+
+func (q *Queries) EnsureBox(ctx context.Context, arg EnsureBoxParams) error {
+	_, err := q.db.ExecContext(ctx, ensureBox, arg.Name, arg.Created)
+	return err
+}
+
 const ensureMember = `-- name: EnsureMember :exec
 
 INSERT OR IGNORE INTO members (name, created) VALUES (?, ?)
@@ -541,13 +556,18 @@ func (q *Queries) GetInvitationByCode(ctx context.Context, code string) (Invitat
 }
 
 const getMember = `-- name: GetMember :one
-SELECT name, created, elevated FROM members WHERE name = ?
+SELECT name, created, elevated, system FROM members WHERE name = ?
 `
 
 func (q *Queries) GetMember(ctx context.Context, name string) (Member, error) {
 	row := q.db.QueryRowContext(ctx, getMember, name)
 	var i Member
-	err := row.Scan(&i.Name, &i.Created, &i.Elevated)
+	err := row.Scan(
+		&i.Name,
+		&i.Created,
+		&i.Elevated,
+		&i.System,
+	)
 	return i, err
 }
 

@@ -19,7 +19,9 @@ package credstore
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -39,6 +41,23 @@ const tsLayout = "2006-01-02T15:04:05.000000000Z07:00"
 // now is the issued stamp for a row minted this instant.
 func now() string { return time.Now().UTC().Format(tsLayout) }
 
+// refusesSystem reports whether member is the club's account (#264):
+// the box holds no credential of any kind — it authenticates nowhere,
+// spends nowhere, and serves nowhere — so every issuance door
+// refuses it. An unknown member is not the box: the ghost posture the
+// issuance paths already carry stands for rows the store does not
+// know.
+func refusesSystem(q *queries.Queries, member string) (bool, error) {
+	r, err := q.GetMember(context.Background(), member)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return r.System != 0, nil
+}
+
 // MemberTokens is the ledger-backed member-token store: the
 // membertoken.Store surface over the ledger's member_tokens table.
 type MemberTokens struct{ led *ledger.Store }
@@ -49,13 +68,22 @@ func NewMemberTokens(led *ledger.Store) *MemberTokens {
 }
 
 // Issue mints a member token and records its hash: the plaintext
-// is returned once, nothing in the store can reproduce it.
+// is returned once, nothing in the store can reproduce it. The
+// club's account holds no token (#264): it authenticates nowhere.
 func (s *MemberTokens) Issue(member string) (string, error) {
 	tok, h, err := membertoken.Mint(member)
 	if err != nil {
 		return "", err
 	}
 	err = s.led.WithTx(func(q *queries.Queries) error {
+		refuse, err := refusesSystem(q, member)
+		if err != nil {
+			return err
+		}
+		if refuse {
+			return errors.New("credstore: the club's account holds no member " +
+				"token — it authenticates nowhere")
+		}
 		return q.InsertMemberToken(context.Background(),
 			queries.InsertMemberTokenParams{
 				TokenHash: h, Member: member, Issued: now(),
@@ -123,13 +151,22 @@ type APIKeys struct{ led *ledger.Store }
 func NewAPIKeys(led *ledger.Store) *APIKeys { return &APIKeys{led: led} }
 
 // Issue mints an API key for a member and label, and records its
-// hash: the plaintext is returned once.
+// hash: the plaintext is returned once. The club's account holds no
+// key (#264): it spends nowhere.
 func (s *APIKeys) Issue(member, label string) (string, error) {
 	tok, h, err := apikey.Mint(member, label)
 	if err != nil {
 		return "", err
 	}
 	err = s.led.WithTx(func(q *queries.Queries) error {
+		refuse, err := refusesSystem(q, member)
+		if err != nil {
+			return err
+		}
+		if refuse {
+			return errors.New("credstore: the club's account holds no api " +
+				"key — it spends nowhere")
+		}
 		return q.InsertApiKey(context.Background(),
 			queries.InsertApiKeyParams{
 				TokenHash: h, Member: member, Label: label, Issued: now(),
@@ -253,10 +290,19 @@ func (s *NodeTokens) Mint(nodeID, token string) error {
 }
 
 // Bind records which member a node belongs to; an unknown node is
-// an error, symmetric with Revoke.
+// an error, symmetric with Revoke. The club's account binds no node
+// (#264): it serves nowhere.
 func (s *NodeTokens) Bind(nodeID, member string) error {
 	if nodeID == "" {
 		return fmt.Errorf("credstore: bind needs a node id, not empty")
+	}
+	refuse, err := refusesSystem(queries.New(s.led.DB()), member)
+	if err != nil {
+		return fmt.Errorf("credstore: bind node: %w", err)
+	}
+	if refuse {
+		return errors.New("credstore: the club's account binds no node " +
+			"— it serves nowhere")
 	}
 	n, err := queries.New(s.led.DB()).BindNodeToken(
 		context.Background(),
@@ -296,6 +342,14 @@ func (s *NodeTokens) MintBound(nodeID, token, member string) error {
 			"credstore: mint-bound needs a node id, a token, and a member")
 	}
 	err := s.led.WithTx(func(q *queries.Queries) error {
+		refuse, err := refusesSystem(q, member)
+		if err != nil {
+			return err
+		}
+		if refuse {
+			return errors.New("credstore: the club's account binds no node " +
+				"— it serves nowhere")
+		}
 		n, err := q.CountNodeTokensByMember(
 			context.Background(), member)
 		if err != nil {
@@ -418,6 +472,17 @@ func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
 				if row.Member == "" {
 					return 0, fmt.Errorf("row %s carries no member", h)
 				}
+				refuse, err := refusesSystem(q, row.Member)
+				if err != nil {
+					return 0, err
+				}
+				if refuse {
+					return 0, fmt.Errorf(
+						"row %s names the club's account — it holds no "+
+							"member token",
+						h,
+					)
+				}
 				issued := row.Issued
 				if issued == "" {
 					issued = now()
@@ -487,6 +552,17 @@ func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
 				if row.Member == "" {
 					return 0, fmt.Errorf("row %s carries no member", h)
 				}
+				refuse, err := refusesSystem(q, row.Member)
+				if err != nil {
+					return 0, err
+				}
+				if refuse {
+					return 0, fmt.Errorf(
+						"row %s names the club's account — it holds no "+
+							"api key",
+						h,
+					)
+				}
 				issued := row.Issued
 				if issued == "" {
 					issued = now()
@@ -532,6 +608,19 @@ func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 			}
 			n := 0
 			for id, row := range rows {
+				if row.Member != "" {
+					refuse, err := refusesSystem(q, row.Member)
+					if err != nil {
+						return 0, err
+					}
+					if refuse {
+						return 0, fmt.Errorf(
+							"row %s names the club's account — it binds "+
+								"no node",
+							id,
+						)
+					}
+				}
 				if err := q.InsertNodeTokenIfAbsent(context.Background(),
 					queries.InsertNodeTokenIfAbsentParams{
 						NodeID: id, Token: identity.Fingerprint(row.Token),

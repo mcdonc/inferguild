@@ -49,7 +49,11 @@ SELECT job, member, node, model, prompt, output, node_prompt, node_output, node_
 FROM metered_jobs WHERE job = ?;
 
 -- name: GetMember :one
-SELECT name, created, elevated FROM members WHERE name = ?;
+SELECT name, created, elevated, system FROM members WHERE name = ?;
+
+-- name: EnsureBox :exec
+INSERT INTO members (name, created, system) VALUES (?, ?, 1)
+ON CONFLICT (name) DO UPDATE SET system = 1 WHERE members.system = 0;
 
 -- name: ElevateMember :execrows
 UPDATE members SET elevated = ? WHERE name = ? AND elevated = '';

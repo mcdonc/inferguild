@@ -156,6 +156,10 @@ func TestGiftRefusals(t *testing.T) {
 		{"unknown giver", "carol", "bob", 10, "", -100},
 		{"unknown receiver", "alice", "carol", 10, "", -100},
 		{"positive floor default", "alice", "bob", 10, "", 100},
+		// The club's account gives only by draw or assembly
+		// spending (#264): the gift refuses on the flag, whatever
+		// the box's balance.
+		{"from the club's account", ledger.BoxMember, "bob", 10, "", -100},
 		// The overflow-safe floor comparison (bal < floor+groats)
 		// holds at the int64 ceiling: the gift refuses, it does not
 		// wrap.

@@ -460,7 +460,7 @@ func (s *inviteSurface) draftHandler(
 			time.Now().Add(invite.CodeTTL),
 		)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			serveDraftError(w, err)
 			return
 		}
 		s.deliver(inv)
@@ -471,10 +471,21 @@ func (s *inviteSurface) draftHandler(
 		body.Invitee, body.Email, body.Reason, member,
 	)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		serveDraftError(w, err)
 		return
 	}
 	s.serveAttestation(w, http.StatusCreated, inv)
+}
+
+// serveDraftError writes a draft or self-execute refusal: the club's
+// account is not an invitee (#264), a 400 with the store's own
+// sentence; anything else reads as a fault and is a 500.
+func serveDraftError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ledger.ErrSystemMember) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
 // cosignHandler serves POST /invitations/{id}/cosign: the second

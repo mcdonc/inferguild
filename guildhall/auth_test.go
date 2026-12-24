@@ -183,10 +183,12 @@ func TestIdentifyOfWiring(t *testing.T) {
 			member, label, ok,
 		)
 	}
-	// The ensure ran: the account the row will name exists.
+	// The ensure ran: the account the row will name exists — and the
+	// club's account is in the list from the first open (#264).
 	names, err := led.Members()
-	if err != nil || len(names) != 1 || names[0] != "alice" {
-		t.Fatalf("members = %v (err %v), want [alice]", names, err)
+	if err != nil || len(names) != 2 ||
+		names[0] != ledger.BoxMember || names[1] != "alice" {
+		t.Fatalf("members = %v (err %v), want [common-box alice]", names, err)
 	}
 	req.Header.Del("Authorization")
 	if _, _, ok := identify(req); ok {
@@ -201,6 +203,50 @@ func TestIdentifyOfWiring(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+key)
 	if _, _, ok := identify(req); ok {
 		t.Fatal("a member token authenticated the OpenAI surface")
+	}
+}
+
+// TestIdentifyOfRefusesTheClubAccount pins the runtime backstop
+// (#264): an API key that names the common box — one a legacy store
+// or a seed file could carry — authenticates nowhere. The issuance
+// doors refuse the name, so the row here is raw, but the seam that
+// resolves a key to a member consults the flag and refuses it, the
+// same fixed refusal and no oracle. An ordinary key resolves.
+func TestIdentifyOfRefusesTheClubAccount(t *testing.T) {
+	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("open ledger: %v", err)
+	}
+	t.Cleanup(func() { led.Close() })
+	// Plant the box's key the way a pre-gate store would carry it.
+	boxTok := "sk_" + strings.Repeat("ab", 32)
+	if _, err := led.DB().Exec(
+		"INSERT INTO api_keys (token_hash, member, label, issued)"+
+			" VALUES (?, 'common-box', 'pi', '2026-01-01T00:00:00Z')",
+		apikey.Fingerprint(boxTok),
+	); err != nil {
+		t.Fatalf("plant the box's key: %v", err)
+	}
+	identify := identifyOf(
+		membertoken.NewMap(nil), credstore.NewAPIKeys(led), led,
+		slog.Default(),
+	)
+	req, _ := http.NewRequest(
+		http.MethodPost, "http://x/v1/chat/completions", nil,
+	)
+	req.Header.Set("Authorization", "Bearer "+boxTok)
+	if member, _, ok := identify(req); ok {
+		t.Fatalf("a key naming the club's account authenticated "+
+			"as %q; want a refusal", member)
+	}
+	// An ordinary member's key resolves, flag or no flag.
+	aliceTok, err := credstore.NewAPIKeys(led).Issue("alice", "laptop-openai")
+	if err != nil {
+		t.Fatalf("issue alice's key: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+aliceTok)
+	if member, _, ok := identify(req); !ok || member != "alice" {
+		t.Fatalf("an ordinary key did not resolve: %q, %v", member, ok)
 	}
 }
 

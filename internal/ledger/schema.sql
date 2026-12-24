@@ -26,10 +26,17 @@
 -- TRIGGER, DROP TABLE — is file ownership, outside the store's
 -- promise.
 
+-- The system column is the common box's mark (#264): the club's own
+-- account is a member row in the members table, flagged system, so
+-- it holds a balance and receives gifts like any member — but it
+-- holds no floor, binds no node, and carries no API key. Every
+-- member other than the box carries 0.
+
 CREATE TABLE IF NOT EXISTS members (
     name     TEXT PRIMARY KEY,
     created  TEXT NOT NULL,
-    elevated TEXT NOT NULL DEFAULT ''
+    elevated TEXT NOT NULL DEFAULT '',
+    system   INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS floors (

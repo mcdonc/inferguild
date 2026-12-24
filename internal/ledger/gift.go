@@ -15,8 +15,10 @@ import (
 // entry, the giver's balance down and the receiver's up, the total
 // unchanged. The gift checks the giver's floor — the entry refuses
 // when it would carry the giver below it; the receiver has no
-// ceiling. The check and the entry ride one transaction, so the
-// gate cannot pass against a balance the entry then moves past.
+// ceiling. The giver may not be the club's account (#264): the box
+// gives only by draw or assembly spending, never by gift. The check
+// and the entry ride one transaction, so the gate cannot pass
+// against a balance the entry then moves past.
 //
 // floorDefault is the assembly's number for a giver with no floors
 // row (the relay's gate resolves the same way: the row when it
@@ -67,19 +69,8 @@ func (s *Store) Gift(
 	var id int64
 	err := s.WithTx(func(q *queries.Queries) error {
 		ctx := context.Background()
-		// Both members must exist: a gift to a ghost is a typo, and
-		// the journal's foreign keys would refuse it anyway — the
-		// read here only makes the refusal name the member.
-		for _, m := range []string{from, to} {
-			if _, err := q.GetMember(ctx, m); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return fmt.Errorf(
-						"ledger: gift %s → %s: member %s is unknown",
-						from, to, m,
-					)
-				}
-				return fmt.Errorf("ledger: gift: member %s: %w", m, err)
-			}
+		if err := giftPartners(ctx, q, from, to); err != nil {
+			return err
 		}
 		bal, err := q.BalanceOf(ctx, queries.BalanceOfParams{
 			Credit: from, Debit: from,
@@ -118,4 +109,39 @@ func (s *Store) Gift(
 		return 0, fmt.Errorf("ledger: gift %s → %s %d: %w", from, to, groats, err)
 	}
 	return id, nil
+}
+
+// giftPartners reads both members' rows before the entry is written:
+// the existence check names the unknown member (the journal's foreign
+// keys would refuse a ghost anyway — the read only makes the refusal
+// name it), and the giver's system flag is the box's guard (#264).
+// The club's account gives only by draw or assembly spending: a gift
+// carries groats into the box, never out of it. The flag is the check
+// — the box is the only system member today, and the day another joins
+// the same sentence holds for it.
+func giftPartners(
+	ctx context.Context,
+	q *queries.Queries,
+	from, to string,
+) error {
+	for _, m := range []string{from, to} {
+		r, err := q.GetMember(ctx, m)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf(
+					"ledger: gift %s → %s: member %s is unknown",
+					from, to, m,
+				)
+			}
+			return fmt.Errorf("ledger: gift: member %s: %w", m, err)
+		}
+		if m == from && r.System != 0 {
+			return fmt.Errorf(
+				"ledger: gift %s → %s: %w — groats leave it only by "+
+					"draw or assembly spending, never by gift",
+				from, to, ErrSystemMember,
+			)
+		}
+	}
+	return nil
 }

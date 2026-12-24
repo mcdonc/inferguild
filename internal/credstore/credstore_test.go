@@ -2,6 +2,7 @@ package credstore_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -420,5 +421,102 @@ func TestStoreRefusals(t *testing.T) {
 	}
 	if _, _, ok := nodes.Lookup("n_flat"); !ok {
 		t.Fatal("the flat node vanished — a memberless node is no member's to sweep")
+	}
+}
+
+// TestSystemMemberHoldsNoCredentials pins #264's credential doors:
+// the club's account holds no member token, no API key, and binds no
+// node — it authenticates nowhere, spends nowhere, and serves
+// nowhere. The refusal is the flag, not the store: an ordinary
+// member's issuance stands.
+func TestSystemMemberHoldsNoCredentials(t *testing.T) {
+	led := openLedger(t)
+	mts := credstore.NewMemberTokens(led)
+	if _, err := mts.Issue(ledger.BoxMember); err == nil {
+		t.Error("a member token was issued to the club's account; want a refusal")
+	}
+	aks := credstore.NewAPIKeys(led)
+	if _, err := aks.Issue(ledger.BoxMember, "pi"); err == nil {
+		t.Error("an API key was issued to the club's account; want a refusal")
+	}
+	nodes := credstore.NewNodeTokens(led)
+	if err := nodes.MintBound("n_box", "ntok_box", ledger.BoxMember); err == nil {
+		t.Error("a node was bound to the club's account; want a refusal")
+	}
+	if _, err := mts.Issue("cy"); err != nil {
+		t.Errorf("member token for cy: %v", err)
+	}
+	if _, err := aks.Issue("cy", "pi"); err != nil {
+		t.Errorf("api key for cy: %v", err)
+	}
+	if err := nodes.MintBound("n_cy", "ntok_cy", "cy"); err != nil {
+		t.Errorf("node for cy: %v", err)
+	}
+}
+
+// TestImportRefusesTheClubAccount pins the importer's door (#264): a
+// seed file that names the club's account is refused — the box holds
+// no member token, no API key, and binds no node — and the refused
+// row seeds nothing (the marker does not land, so the next boot
+// retries and fails just as loudly).
+func TestImportRefusesTheClubAccount(t *testing.T) {
+	led := openLedger(t)
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	box := ledger.BoxMember
+	mt := write("member-tokens.json",
+		fmt.Sprintf(`{"aaa":{"member":%q,"issued":"2026-01-01T00:00:00Z"}}`, box))
+	ak := write("api-keys.json",
+		fmt.Sprintf(`{"bbb":{"member":%q,"label":"pi"}}`, box))
+	nt := write("tokens.json",
+		fmt.Sprintf(`{"n_1":{"token":"ntok_a","member":%q}}`, box))
+
+	if _, err := credstore.ImportMemberTokensFile(led, mt); err == nil {
+		t.Error("a member-token file naming the club's account " +
+			"imported; want a refusal")
+	}
+	if _, err := credstore.ImportAPIKeysFile(led, ak); err == nil {
+		t.Error("an API-key file naming the club's account imported; want a refusal")
+	}
+	if _, err := credstore.ImportNodeTokensFile(led, nt); err == nil {
+		t.Error("a node file binding the club's account imported; want a refusal")
+	}
+	// Nothing seeded: no rows and no marker, so a retry fails again.
+	for _, q := range []string{
+		"SELECT count(*) FROM member_tokens",
+		"SELECT count(*) FROM api_keys",
+		"SELECT count(*) FROM node_tokens",
+		"SELECT count(*) FROM credstore_seeds",
+	} {
+		var one int
+		if err := led.DB().QueryRow(q).Scan(&one); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		} else if one != 0 {
+			t.Errorf("%s = %d; want 0 — a refused row seeds nothing", q, one)
+		}
+	}
+}
+
+// TestBindRefusesTheClubAccount pins Bind's guard (#264): the club's
+// account binds no node — it serves nowhere. MintBound refuses the
+// name; Bind is the identity.Store seam a future caller could reach,
+// and it refuses the same way. An ordinary member's bind stands.
+func TestBindRefusesTheClubAccount(t *testing.T) {
+	led := openLedger(t)
+	nodes := credstore.NewNodeTokens(led)
+	if err := nodes.Mint("n_x", "ntok_x"); err != nil {
+		t.Fatalf("mint: %v", err)
+	}
+	if err := nodes.Bind("n_x", ledger.BoxMember); err == nil {
+		t.Error("a node was bound to the club's account; want a refusal")
+	}
+	if err := nodes.Bind("n_x", "cy"); err != nil {
+		t.Errorf("bind cy: %v", err)
 	}
 }
