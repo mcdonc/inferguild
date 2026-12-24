@@ -543,9 +543,8 @@ func TestInviteFlagValidation(t *testing.T) {
 }
 
 // TestInviteNote pins the boot block's invitation line: the limits
-// in force,
-// the member cap (#280), the founder, and the mail posture — and
-// silence when the surface is not mounted.
+// in force, the member cap (#280), the founder, and the mail
+// posture — and silence when the surface is not mounted.
 func TestInviteNote(t *testing.T) {
 	c := inviteCfg{sponsorPct: 10, cosignerPct: 50,
 		sponsorWait: 90 * 24 * time.Hour, cosignerWait: 180 * 24 * time.Hour,

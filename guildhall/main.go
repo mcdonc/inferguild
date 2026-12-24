@@ -666,6 +666,64 @@ func linkBaseURL(addr, base string, tlsOn bool) string {
 	return scheme + "://" + addr
 }
 
+// bootBlock assembles the startup announcement as its own lines:
+// the listening line first, then one line per mounted surface,
+// each under the "guildhall:" prefix. A surface that is not
+// mounted claims no line. It is pure and returns the lines
+// separately so a test pins the shape (#313); the caller prints
+// the joined block in one write, so the lane scripts' sync point
+// (the listening line) implies the whole block is in the log.
+func bootBlock(
+	version string,
+	addr net.Addr,
+	cfg serverCfg,
+	memberTokens membertoken.Store,
+	rel *release.Channel,
+	prefix string,
+	proposals bool,
+) []string {
+	scheme, ws := "http", " (ws)"
+	authMode := "off (--auth=false, dev loop)"
+	if cfg.tlsCert != "" {
+		scheme, ws = "https", " (wss)"
+	}
+	if memberTokens != nil {
+		authMode = "credential stores: ledger " + cfg.ledgerPath
+	}
+	nodeTokensNote := ""
+	if cfg.nodeTokensPath != "" {
+		nodeTokensNote = " (node-token seed: " + cfg.nodeTokensPath + ")"
+	}
+	lines := []string{
+		fmt.Sprintf(
+			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
+				"/v1/models (%s)%s (auth: %s)",
+			version,
+			addr,
+			ws,
+			scheme,
+			nodeTokensNote,
+			authMode,
+		),
+	}
+	for _, note := range [...]string{
+		releaseNote(rel),
+		accountNote(memberTokens),
+		inviteNote(cfg.inv, memberTokens != nil && cfg.ledgerPath != ""),
+		foyerNote(prefix, memberTokens != nil, rel != nil,
+			cfg.ledgerPath != ""),
+		proposalNote(proposals),
+		notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals),
+		absenceNote(cfg.absence, cfg.notify),
+		sweepNote(cfg.sweep),
+	} {
+		if note != "" {
+			lines = append(lines, "guildhall: "+note)
+		}
+	}
+	return lines
+}
+
 // serveHTTP announces the listener and the boot block (the
 // listening line is the lane scripts' sync point, so it prints
 // only after net.Listen bound — "listening" is a fact, not a
@@ -683,48 +741,10 @@ func serveHTTP(
 ) <-chan error {
 	errCh := make(chan error, 1)
 	go func() {
-		scheme, ws := "http", " (ws)"
-		authMode := "off (--auth=false, dev loop)"
-		if cfg.tlsCert != "" {
-			scheme, ws = "https", " (wss)"
-		}
-		if memberTokens != nil {
-			authMode = "credential stores: ledger " + cfg.ledgerPath
-		}
-		nodeTokensNote := ""
-		if cfg.nodeTokensPath != "" {
-			nodeTokensNote = " (node-token seed: " + cfg.nodeTokensPath + ")"
-		}
-		fmt.Fprintf(
-			os.Stderr,
-			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
-				"/v1/models (%s)%s (auth: %s)\n",
-			version,
-			ln.Addr(),
-			ws,
-			scheme,
-			nodeTokensNote,
-			authMode,
-		)
-		// The boot block: one focused line per surface (#313), so
-		// an operator reads the hall's shape without parsing one
-		// wall of text. A surface that is not mounted claims no
-		// line.
-		for _, note := range [...]string{
-			releaseNote(rel),
-			accountNote(memberTokens),
-			inviteNote(cfg.inv, memberTokens != nil && cfg.ledgerPath != ""),
-			foyerNote(prefix, memberTokens != nil, rel != nil,
-				cfg.ledgerPath != ""),
-			proposalNote(proposals),
-			notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals),
-			absenceNote(cfg.absence, cfg.notify),
-			sweepNote(cfg.sweep),
-		} {
-			if note != "" {
-				fmt.Fprintf(os.Stderr, "guildhall: %s\n", note)
-			}
-		}
+		// One write for the whole block: a script that sees the
+		// listening line must find the notes already there.
+		fmt.Fprint(os.Stderr, strings.Join(bootBlock(version, ln.Addr(),
+			cfg, memberTokens, rel, prefix, proposals), "\n")+"\n")
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)
 			return

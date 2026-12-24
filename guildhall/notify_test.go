@@ -377,10 +377,9 @@ func TestNotifySenderOf(t *testing.T) {
 }
 
 // TestNotifyNote pins the boot block's founder-mail line: the off
-// shape claims no
-// segment, the on shape names the inbox and the relay in force,
-// and a doorbell with no queue behind it claims nothing either —
-// the runServer warning names the missing flags instead.
+// shape claims no line, the on shape names the inbox and the relay
+// in force, and a doorbell with no queue behind it claims nothing
+// either — the runServer warning names the missing flags instead.
 func TestNotifyNote(t *testing.T) {
 	if got := notifyNote(notifyCfg{}, "", true); got != "" {
 		t.Errorf("an off doorbell claimed %q", got)
