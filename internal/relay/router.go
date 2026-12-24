@@ -75,7 +75,8 @@ const (
 // node when it can still take the model, else the first active,
 // connected node whose advertisement carries the model with a free
 // slot — scanned fastest-bench first (#277), the node id breaking
-// ties — and whose slot's assurance rung is at or above assurFloor,
+// ties, and #276's routine rejecters sunk behind the steady ones
+// — and whose slot's assurance rung is at or above assurFloor,
 // the policy floor the moot's config and the requester's header
 // resolved to (#84: a declared model routes only where policy
 // allows it), and whose slot's digest the signed catalog confirms
@@ -86,24 +87,28 @@ const (
 // capacity advertisement, plus the Book of Rates that says what its
 // digests and build floors mean. A fresh pick orders the candidates
 // by the ad's own bench for the model, fastest first, the node id
-// breaking ties. The pick is deterministic, and it concentrates
-// interactive traffic on the strong rigs (DESIGN: Routing). The
-// bench is the node's own claim, and a measured one: the daemon's
-// supervisor times a real generation against the engine and banks
-// the rate from the reply's completion tokens, not a hand-typed
-// number. #270's commitment tracker measures availability overclaim
-// — advertised versus offered time, interruptions — so a false
-// rate surfaces there only if the node proves unreliable. #62's
-// decode floor stays the hard gate beneath the preference, but the
-// gate judges the relay's own measurements, and only once the
-// catalog sets the model's floor and samples accumulate: until then
-// the claim stands, as #277 accepts. A node with no bench reading
-// for the model ranks below every measured one — unproven is not
-// faster — and the guild daemon serves a model only after its
-// startup self-benchmark passes for it, so the unbenched shape is
-// the transient or a stranger's unproven claim. excluded holds the
-// nodes that already rejected or failed this request (reroute
-// bookkeeping).
+// breaking ties, with the nodes that routinely reject their own ad
+// (#276: job.reject is the node's confession that the ad raced its
+// capacity) sunk behind the steady ones — the bench still orders
+// within each group, and a routine rejecter never leaves the
+// registry, only the front of it. The pick is deterministic, and it
+// concentrates interactive traffic on the strong rigs (DESIGN:
+// Routing). The bench is the node's own claim, and a measured one:
+// the daemon's supervisor times a real generation against the
+// engine and banks the rate from the reply's completion tokens, not
+// a hand-typed number. #270's commitment tracker measures
+// availability overclaim — advertised versus offered time,
+// interruptions — so a false rate surfaces there only if the node
+// proves unreliable. #62's decode floor stays the hard gate beneath
+// the preference, but the gate judges the relay's own measurements,
+// and only once the catalog sets the model's floor and samples
+// accumulate: until then the claim stands, as #277 accepts. A node
+// with no bench reading for the model ranks below every measured
+// one — unproven is not faster — and the guild daemon serves a
+// model only after its startup self-benchmark passes for it, so the
+// unbenched shape is the transient or a stranger's unproven claim.
+// excluded holds the nodes that already rejected or failed this
+// request (reroute bookkeeping).
 //
 // The pin (#46) is in-memory and interactive-queue-only: a member's
 // follow-up request for the same model lands back on the node where
@@ -123,6 +128,10 @@ const (
 // slots keeps the pin: the cache is still warm, and the next request
 // with a free slot lands home — this request scans for capacity
 // elsewhere. The spot queue is phase 1; nothing here pins for it.
+// A statistical rejecter (#276) does not break the pin: the ratio
+// sinks the home in the scan for fresh members, and the pin holds
+// until the home actually refuses this session's job — the reroute
+// that refuses is the break.
 //
 // Each node is judged at most once per pick, so a refusal logs once
 // — the operator's clue lives here, in the guildhall's log, because
@@ -141,12 +150,13 @@ const (
 // with or without a Book of Rates.
 //
 // The router stays dumb on purpose: declared properties only —
-// model, build, capacity, pin (DESIGN, Routing) — plus two measured
-// properties of the node's own serving: the ad's bench, which
-// orders the fresh pick (#277), and the decode rate the admission
-// gate reads (#62). Neither is a guess about the task. No
-// task-difficulty guessing, no nameplate hardware opinions; tier
-// pricing does the matching.
+// model, build, capacity, pin (DESIGN, Routing) — plus three
+// measured properties of the node's own serving: the ad's bench,
+// which orders the fresh pick (#277), the decode rate the admission
+// gate reads (#62), and the rolling reject ratio that sinks routine
+// rejecters behind the steady (#276). None is a guess about the
+// task. No task-difficulty guessing, no nameplate hardware
+// opinions; tier pricing does the matching.
 func (r *Relay) pickNode(
 	member, model string,
 	excluded map[string]bool,
@@ -163,10 +173,10 @@ func (r *Relay) pickNode(
 		}
 	}
 	nodes := r.hub.Nodes()
-	// #277: the fresh-pick scan below reads this order — fastest
-	// bench first. The pin branch judges by id lookup and does not
-	// care.
-	orderByBench(nodes, model)
+	// #277 and #276: the fresh-pick scan below reads this order —
+	// fastest bench first, the routine rejecters sunk behind the
+	// steady. The pin branch judges by id lookup and does not care.
+	orderByWorth(nodes, model, r.rej.routineSet())
 	minRate, minRateOK := r.decodeFloor(model)
 	entryMin := r.entryMinimum(model)
 
@@ -215,16 +225,22 @@ func (r *Relay) pickNode(
 	return "", "", false
 }
 
-// orderByBench sorts one Nodes() snapshot for the fresh-pick scan:
-// the ad's own bench for the model (#277), fastest first, the node
-// id breaking ties so the pick stays deterministic and testable.
-// Interactive traffic concentrating on the strong rigs is the
-// DESIGN's stated efficiency win (DESIGN: Routing); the id order
-// Nodes() returns scatters it. The comparator is a total order —
-// registry ids are unique — so sort.Slice's instability cannot
-// change the result; keep it that way.
-func orderByBench(nodes []hub.Node, model string) {
+// orderByWorth sorts one Nodes() snapshot for the fresh-pick scan:
+// the routine rejecters last (#276 — a node that routinely rejects
+// its own ad sinks behind the steady ones without ever leaving the
+// registry), then the ad's own bench for the model (#277), fastest
+// first, the node id breaking ties so the pick stays deterministic
+// and testable. Interactive traffic concentrating on the strong
+// rigs is the DESIGN's stated efficiency win (DESIGN: Routing); the
+// id order Nodes() returns scatters it. The comparator is a total
+// order — registry ids are unique — so sort.Slice's instability
+// cannot change the result; keep it that way.
+func orderByWorth(nodes []hub.Node, model string, routine map[string]bool) {
 	sort.Slice(nodes, func(i, j int) bool {
+		ri, rj := routine[nodes[i].ID], routine[nodes[j].ID]
+		if ri != rj {
+			return rj // the steady first; the routine rejecters sink
+		}
 		bi, bj := benchOf(nodes[i], model), benchOf(nodes[j], model)
 		if bi != bj {
 			return bi > bj

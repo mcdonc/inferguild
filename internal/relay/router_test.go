@@ -1,6 +1,7 @@
 package relay_test
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -425,4 +426,163 @@ func TestPinSurvivesAFasterNodeArrival(t *testing.T) {
 		t.Fatal("the follow-up left the pinned home")
 	}
 	noJob(t, jobsB, "the faster node stole the pinned session")
+}
+
+// --- #276: a node that routinely rejects sinks in the fresh pick —
+// --- the rolling reject ratio, fed by the job.reject frames, weighs
+// --- into the candidate order. The rejecting node never leaves the
+// --- registry; it sinks behind the steady, and it serves its way
+// --- back.
+
+// freshMemberRelay starts a relay whose Identify mints a new member
+// per request: every request scans afresh, and no pin carries one
+// request's pick into the next phase of the test.
+func freshMemberRelay(t *testing.T) (*hub.Hub, *httptest.Server) {
+	t.Helper()
+	var members atomic.Int64
+	return startRelay(t, func(cfg *relay.Config) {
+		cfg.Identify = func(*http.Request) (string, string, bool) {
+			return fmt.Sprintf("mem%d", members.Add(1)), "", true
+		}
+	})
+}
+
+// chat200 sends one streaming request and expects the 200, drained.
+func chat200(t *testing.T, srv *httptest.Server, why string) {
+	t.Helper()
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%s: status %d, want 200", why, resp.StatusCode)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+}
+
+// expectJob waits for one job.start through ch or fails the test.
+func expectJob(t *testing.T, ch chan *protocol.JobStart, why string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("%s: the job never arrived", why)
+	}
+}
+
+// TestRoutineRejecterSinksBehindTheSteady pins #276's core: a node
+// that routinely rejects its own ad sinks behind the steady node in
+// the fresh pick — even with the faster bench and the id that sorts
+// first. Three rejects of three concluded jobs is the hysteresis
+// floor at a ratio of one; the fourth request takes the steady node
+// directly, and the rejecter — still advertising, still in the
+// registry — takes nothing.
+func TestRoutineRejecterSinksBehindTheSteady(t *testing.T) {
+	h, srv := freshMemberRelay(t)
+	// n_a sorts first by id and benchmarks faster — but it refuses
+	// every job it is sent.
+	nA := dialFakeNode(t, srv, "n_a")
+	nA.advertiseBench(protocol.NodeStateActive, "m-q4", 2, "sha256:ok", 100)
+	waitActive(t, h, "n_a")
+	jobsA := make(chan *protocol.JobStart, 32)
+	go func() {
+		for {
+			m := nA.recvMaybe(8 * time.Second)
+			if m == nil {
+				return
+			}
+			job, ok := m.(*protocol.JobStart)
+			if !ok {
+				continue
+			}
+			jobsA <- job
+			nA.send(&protocol.JobReject{Job: job.Job, Reason: "overloaded"})
+		}
+	}()
+	jobsB := dialBenchedNode(t, h, srv, "n_b", 10)
+
+	// Three requests: each scan leads with n_a (the faster bench),
+	// each reject reroutes to n_b, each request answers 200. The
+	// third reject is the hysteresis floor — three of three
+	// concluded jobs rejected.
+	for i := 1; i <= 3; i++ {
+		chat200(t, srv, fmt.Sprintf("request %d", i))
+		expectJob(t, jobsA, fmt.Sprintf("request %d's first attempt", i))
+		expectJob(t, jobsB, fmt.Sprintf("request %d's reroute", i))
+	}
+
+	// The fourth request: n_a is a routine rejecter, so it sinks
+	// behind n_b despite the faster bench — the scan takes n_b
+	// directly, and n_a takes nothing.
+	chat200(t, srv, "the fourth request")
+	expectJob(t, jobsB, "the fourth request's pick")
+	noJob(t, jobsA, "the routine rejecter took the fourth pick")
+}
+
+// TestTheSinkRecoversByServing pins #276's fade: the signal fades on
+// the rolling window, and a node that fixed itself serves its way
+// back. The rejecter sinks; the steady node goes down, and the
+// rejecter — the only node left — serves four jobs, diluting its
+// ratio under half. When the steady node returns, the recovered
+// rejecter leads the scan again on its bench — the confession
+// faded, and the registry never lost the node.
+func TestTheSinkRecoversByServing(t *testing.T) {
+	h, srv := freshMemberRelay(t)
+	// n_a rejects its first three jobs, then serves.
+	nA := dialFakeNode(t, srv, "n_a")
+	nA.advertiseBench(protocol.NodeStateActive, "m-q4", 2, "sha256:ok", 100)
+	waitActive(t, h, "n_a")
+	jobsA := make(chan *protocol.JobStart, 32)
+	var dispatched atomic.Int64
+	go func() {
+		for {
+			m := nA.recvMaybe(8 * time.Second)
+			if m == nil {
+				return
+			}
+			job, ok := m.(*protocol.JobStart)
+			if !ok {
+				continue
+			}
+			jobsA <- job
+			if dispatched.Add(1) <= 3 {
+				nA.send(&protocol.JobReject{Job: job.Job, Reason: "overloaded"})
+				continue
+			}
+			nA.send(&protocol.StreamDelta{Job: job.Job, Text: "hi"})
+			nA.send(
+				&protocol.StreamDone{Job: job.Job, FinishReason: "stop"},
+			)
+		}
+	}()
+	nB := dialFakeNode(t, srv, "n_b")
+	nB.advertiseBench(protocol.NodeStateActive, "m-q4", 2, "sha256:ok", 10)
+	waitActive(t, h, "n_b")
+	jobsB := serveEvents(nB, []string{"hi"}, protocol.UsageReport{}, "stop")
+
+	// Three rejects: n_a is a routine rejecter (3 of 3).
+	for i := 1; i <= 3; i++ {
+		chat200(t, srv, fmt.Sprintf("request %d", i))
+		expectJob(t, jobsA, fmt.Sprintf("request %d's first attempt", i))
+		expectJob(t, jobsB, fmt.Sprintf("request %d's reroute", i))
+	}
+
+	// The steady node goes down: the rejecter is the only node
+	// left, and it serves — four serves dilute 3 rejects of 3 to
+	// 3 of 7, under half.
+	nB.close()
+	waitOffline(t, h, "n_b")
+	for i := 1; i <= 4; i++ {
+		chat200(t, srv, fmt.Sprintf("recovery request %d", i))
+		expectJob(t, jobsA, fmt.Sprintf("recovery request %d", i))
+	}
+
+	// The steady node returns. The recovered rejecter leads the
+	// scan again on its faster bench — the fresh pick lands on n_a,
+	// and the returned node takes nothing.
+	nB = dialFakeNode(t, srv, "n_b")
+	nB.advertiseBench(protocol.NodeStateActive, "m-q4", 2, "sha256:ok", 10)
+	waitActive(t, h, "n_b")
+	jobsB = serveEvents(nB, []string{"hi"}, protocol.UsageReport{}, "stop")
+
+	chat200(t, srv, "the post-recovery request")
+	expectJob(t, jobsA, "the recovered node's pick")
+	noJob(t, jobsB, "the recovered node did not lead the scan")
 }
