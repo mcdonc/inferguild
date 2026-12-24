@@ -331,6 +331,7 @@ type tabReply struct {
 		Credit string `json:"credit"`
 		Groats int64  `json:"groats"`
 		Kind   string `json:"kind"`
+		Note   string `json:"note,omitempty"`
 		Voided bool   `json:"voided"`
 	} `json:"entries"`
 	Proposals []struct {
@@ -371,6 +372,9 @@ func printTab(t tabReply) {
 			}
 			fmt.Printf("  #%d %s → %s %d groats (%s)%s\n",
 				e.ID, e.Debit, e.Credit, e.Groats, e.Kind, mark)
+			if e.Note != "" {
+				fmt.Printf("     note: %s\n", e.Note)
+			}
 		}
 	}
 	if len(t.Proposals) == 0 {

@@ -72,6 +72,7 @@ type Journal struct {
 	Node   string
 	Model  string
 	Voided int64
+	Note   string
 }
 
 type Member struct {

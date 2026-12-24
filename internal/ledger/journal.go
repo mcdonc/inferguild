@@ -23,15 +23,18 @@ type Entry struct {
 	Job    string // provenance, when the entry came from a relayed job
 	Node   string
 	Model  string
-	Voided bool // #36: the credit leg earned nothing — a burn, audit-visible
+	Voided bool   // #36: the credit leg earned nothing — a burn, audit-visible
+	Note   string // #263: an optional one-line record on the entry (gifts)
 	// the read half: Entries fills it; Append assigns it and returns it separately
 	ID int64
 }
 
-// Append writes one journal entry and returns its id — the only way
-// journal rows appear. The database's foreign keys refuse a ghost
-// member, and the entry is committed whole: an appended entry never
-// changes (the triggers refuse UPDATE, DELETE, and REPLACE).
+// Append writes one journal entry and returns its id — the store's
+// single-entry write path (the gift verb appends its own entry
+// inside its transaction, #263). The database's foreign keys refuse
+// a ghost member, and the entry is committed whole: an appended
+// entry never changes (the triggers refuse UPDATE, DELETE, and
+// REPLACE).
 func (s *Store) Append(e Entry) (int64, error) {
 	if e.Debit == "" || e.Credit == "" {
 		return 0, fmt.Errorf(
@@ -63,6 +66,7 @@ func (s *Store) Append(e Entry) (int64, error) {
 		Node:   e.Node,
 		Model:  e.Model,
 		Voided: voided,
+		Note:   e.Note,
 	})
 	if err != nil {
 		return 0, fmt.Errorf(
@@ -116,7 +120,7 @@ func (s *Store) Entries() ([]Entry, error) {
 		out = append(out, Entry{
 			ID: r.Entry, Debit: r.Debit, Credit: r.Credit, Groats: r.Groats,
 			Kind: r.Kind, Job: r.Job, Node: r.Node, Model: r.Model,
-			Voided: r.Voided != 0,
+			Voided: r.Voided != 0, Note: r.Note,
 		})
 	}
 	return out, nil
@@ -147,10 +151,13 @@ func (s *Store) ReplayBalances() (map[string]int64, error) {
 // Earnings is a member's credited total: every non-voided credit
 // leg that names the member, summed — what serving others has paid
 // them, the number the account surface shows beside the balance
-// (#55). Like Balance it is a projection over the journal alone; a
-// member with no entries has earned 0. A self-dealt entry (the
-// member on both legs) counts here and nets to nothing on the
-// balance — the audit entry exists, the account does not move.
+// (#55). Gift credits are not earnings (#263): a gift is given,
+// not served for, and the leaderboard counts what members release,
+// not what they receive. Like Balance it is a projection over the
+// journal alone; a member with no entries has earned 0. A
+// self-dealt entry (the member on both legs) counts here and nets
+// to nothing on the balance — the audit entry exists, the account
+// does not move.
 func (s *Store) Earnings(member string) (int64, error) {
 	if member == "" {
 		return 0, fmt.Errorf(
@@ -191,13 +198,12 @@ func (s *Store) EntriesFor(member string, limit int) ([]Entry, error) {
 		out = append(out, Entry{
 			ID: r.Entry, Debit: r.Debit, Credit: r.Credit, Groats: r.Groats,
 			Kind: r.Kind, Job: r.Job, Node: r.Node, Model: r.Model,
-			Voided: r.Voided != 0,
+			Voided: r.Voided != 0, Note: r.Note,
 		})
 	}
 	return out, nil
 }
 
-// tabLimit is the tab's default entry cap: the newest 200 lines.
 // The list is a pull-record view, not a bulk export; a member who
 // wants more history asks the founder.
 const tabLimit = 200
