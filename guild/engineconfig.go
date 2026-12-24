@@ -412,10 +412,11 @@ func (f engineFile) validateLocalFirst(path string) error {
 // test pins is the wiring production runs.
 //
 // stampPath is the state dir's verify-stamps.json, named by the
-// caller: the --catalog-key flag can point at a key outside the
-// state dir (the NixOS module seeds one from /etc), and a stamp
-// file written beside a read-only key could never persist. The
-// state dir is always the daemon's writable home.
+// caller rather than derived from keyPath: --catalog-key can point
+// at a key outside the state dir (a manual deployment may pin a
+// read-only key from elsewhere), and a stamp file beside a
+// read-only key could never persist. The state dir is always the
+// daemon's writable home.
 func verifierConfig(
 	f engineFile,
 	keyPath string,

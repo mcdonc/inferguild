@@ -657,7 +657,11 @@ func (s *Store) hashUnchanged(
 
 // stamped reports whether an identical stamp is in the verified
 // set or the loaded cache — a record of a file that hashed clean,
-// from this lifetime's passes or the last one's (#308).
+// from this lifetime's passes or the last one's (#308). The scan
+// ignores the model-id key, and that is safe: a hit requires the
+// file's current kernel identity and the current manifest's hash
+// (want), so a cross-model reuse only fires when the claim "these
+// bytes hash to this value" is true for the requesting model too.
 func (s *Store) stamped(st fileStamp) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -708,33 +712,26 @@ type stampEntry struct {
 	Want  string `json:"want"`
 }
 
-// loadStamps reads the persisted cache into s.loaded. Every
-// failure to load it is a miss, not a refusal: no file (the first
-// lifetime on this box), unreadable bytes, a wrong version, or a
-// broken shape all log and leave the store empty — the first pass
-// re-hashes what the file would have saved.
-func (s *Store) loadStamps() {
-	b, err := os.ReadFile(s.cfg.StampPath)
+// readStampFile parses the persisted cache. Every failure — a
+// missing file, unreadable bytes, a broken shape, a future version
+// — returns the error and an empty map, so callers treat it as a
+// miss and never as a refusal: the stamps are a cache, and a cache
+// that does not load is a miss.
+func readStampFile(path string) (map[string]verification, error) {
+	b, err := os.ReadFile(path)
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			s.log.Warn("stamp cache not loaded; the first pass will re-hash",
-				"path", s.cfg.StampPath, "err", err)
-		}
-		return
+		return nil, err
 	}
 	var doc stampFile
 	if err := json.Unmarshal(b, &doc); err != nil {
-		s.log.Warn("stamp cache not loaded; the first pass will re-hash",
-			"path", s.cfg.StampPath, "err", err)
-		return
+		return nil, fmt.Errorf("stamp file: %w", err)
 	}
 	if doc.Version != stampFileVersion {
-		s.log.Warn("stamp cache not loaded; version mismatch",
-			"path", s.cfg.StampPath, "version", doc.Version,
-			"want", stampFileVersion)
-		return
+		return nil, fmt.Errorf(
+			"stamp file version %d, want %d", doc.Version, stampFileVersion,
+		)
 	}
-	loaded := make(map[string]verification, len(doc.Models))
+	out := make(map[string]verification, len(doc.Models))
 	for id, m := range doc.Models {
 		v := verification{digest: m.Digest, assurance: m.Assurance}
 		for _, e := range m.Stamps {
@@ -747,7 +744,22 @@ func (s *Store) loadStamps() {
 				want:  e.Want,
 			})
 		}
-		loaded[id] = v
+		out[id] = v
+	}
+	return out, nil
+}
+
+// loadStamps reads the persisted cache into s.loaded. A file that
+// does not load logs and leaves the store empty — the first pass
+// re-hashes what the file would have saved.
+func (s *Store) loadStamps() {
+	loaded, err := readStampFile(s.cfg.StampPath)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			s.log.Warn("stamp cache not loaded; the first pass will re-hash",
+				"path", s.cfg.StampPath, "err", err)
+		}
+		return
 	}
 	s.loaded = loaded
 	if len(loaded) > 0 {
@@ -757,21 +769,34 @@ func (s *Store) loadStamps() {
 }
 
 // persistStamps banks the pass's verified stamps to StampPath so
-// the next lifetime's first pass cache-hits them (#308). The write
-// is best-effort: a failure costs the next restart its re-hash,
-// never the pass that just landed — the verified set is already in
-// memory and serving. The file is atomic and 0600, the shape the
+// the next lifetime's first pass cache-hits them (#308). A model
+// the pass refused keeps its banked entry: a refusal is often
+// transient — a stat that failed, a catalog entry about to be
+// corrected — and wiping good stamps would cost the next restart
+// the full re-hash this issue exists to remove. A kept stamp can
+// never falsely hit: a cache hit requires the file's current
+// kernel identity and the current manifest's hash, so the kept
+// entry only fires while the claim is still true. The write is
+// best-effort: a failure costs the next restart its re-hash, never
+// the pass that just landed — the verified set is already in memory
+// and serving. The file is atomic and 0600, the shape the
 // credential files use: the stamps attest bytes, and a
 // world-writable attestation cache is a forgery surface.
 func (s *Store) persistStamps(verified map[string]verification) {
 	if s.cfg.StampPath == "" {
 		return
 	}
-	doc := stampFile{
-		Version: stampFileVersion,
-		Models:  make(map[string]stampModel, len(verified)),
-	}
-	for id, v := range verified {
+	prior, _ := readStampFile(s.cfg.StampPath)
+	models := make(map[string]stampModel, len(verified))
+	for _, loc := range s.cfg.Models {
+		v, ok := verified[loc.ID]
+		if !ok {
+			// Refused this pass: keep what was banked, if anything.
+			v, ok = prior[loc.ID]
+			if !ok {
+				continue
+			}
+		}
 		m := stampModel{Digest: v.digest, Assurance: v.assurance}
 		for _, st := range v.stamps {
 			m.Stamps = append(m.Stamps, stampEntry{
@@ -783,8 +808,9 @@ func (s *Store) persistStamps(verified map[string]verification) {
 				Want:  st.want,
 			})
 		}
-		doc.Models[id] = m
+		models[loc.ID] = m
 	}
+	doc := stampFile{Version: stampFileVersion, Models: models}
 	b, err := json.Marshal(doc)
 	if err != nil {
 		s.log.Warn("stamp cache not persisted; the next restart will re-hash",

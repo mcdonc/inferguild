@@ -2,7 +2,8 @@ package verify_test
 
 // The stamp cache's persistence pins (#308): the stamps survive a
 // restart and an unchanged container cache-hits, a changed file
-// re-hashes and refuses, a substituted file still misses on the
+// re-hashes and refuses, a refused pass keeps the banked stamps
+// for the next restart, a substituted file still misses on the
 // kernel identity, a stamp file that does not load is a miss and
 // never a refusal, and the hashing window names itself in the
 // journal before the first byte is read.
@@ -116,9 +117,70 @@ func TestStampsMissWhenTheFileChanged(t *testing.T) {
 	if _, _, ok := store2.Verified("mock-8b-q4"); ok {
 		t.Fatal("mismatched bytes verified off a stale stamp")
 	}
+	// The refused model's banked stamps survive the pass: a
+	// refusal is often transient, and a kept stamp can never
+	// falsely hit — the hit requires the file's current identity
+	// and the current manifest's hash (see
+	// TestRefusedPassKeepsTheBankedStamps).
 	doc := readStamps(t, f.stampPath)
-	if _, present := doc.Models["mock-8b-q4"]; present {
-		t.Fatal("the refused model's stamps survived the pass")
+	if _, present := doc.Models["mock-8b-q4"]; !present {
+		t.Fatal("the refused pass wiped the model's banked stamps")
+	}
+}
+
+// TestRefusedPassKeepsTheBankedStamps pins the merge half of
+// persistence: a pass that refuses a model — the catalog entry
+// wobbled, a stat failed — does not wipe the model's banked
+// stamps, so a restart after the wobble still cache-hits instead
+// of re-hashing. The kept stamp can never falsely hit: the hit
+// requires the file's current kernel identity and the current
+// manifest's hash, so the entry only fires while the claim is
+// still true. The wobble here is in the catalog — the weights file
+// is never touched, the shape every transient refusal shares.
+func TestRefusedPassKeepsTheBankedStamps(t *testing.T) {
+	f := newFixture(t)
+	if err := f.accept(1, f.entries); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.hashes.count(); n != 1 {
+		t.Fatalf("the first pass hashed %d times, want 1", n)
+	}
+
+	// A catalog that names different bytes for the file: the pass
+	// refuses the model, the bytes hashing to something else. Only
+	// the artifact set matters — that is what the hash lane reads.
+	wobbled := deepCopyEntries(f.entries)
+	wobbled[0].Artifacts[0].Files[0].SHA256 = flipHexByte(
+		wobbled[0].Artifacts[0].Files[0].SHA256,
+	)
+	if err := f.accept(2, wobbled); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+		t.Fatal("the wobbled catalog verified the model")
+	}
+	doc := readStamps(t, f.stampPath)
+	if _, present := doc.Models["mock-8b-q4"]; !present {
+		t.Fatal("the refused pass wiped the model's banked stamps")
+	}
+
+	// The catalog is corrected; a restart over the untouched file
+	// cache-hits the banked stamps instead of re-hashing. The
+	// refusal pass's one re-hash is the only hash in the count.
+	store2 := f.reborn(nil)
+	if err := f.acceptOn(store2, 3, f.entries); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.hashes.count(); n != 2 {
+		t.Fatalf(
+			"the restart re-hashed: %d hashes, want 2 — "+
+				"the banked stamp should have cache-hit",
+			n,
+		)
+	}
+	if _, assurance, ok := store2.Verified("mock-8b-q4"); !ok ||
+		assurance != protocol.AssuranceHashVerified {
+		t.Fatal("the corrected catalog did not verify off the banked stamps")
 	}
 }
 
