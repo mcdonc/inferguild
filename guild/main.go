@@ -103,10 +103,10 @@ func main() {
 	// Serving: `guild serve` (the systemd unit's daemon), `guild
 	// setup` (the guided intake), `guild catalog` (#180), and the
 	// `guild pause`/`resume`/`status` control clients. Member: `guild
-	// join`, `link`, `address`, `issue`, `revoke`, `tab`, `invite`,
-	// `leaderboard` (#285) — the hall's Bearer
-	// API from the member's own machine, the member token typed,
-	// piped, or read from the config's tokenfile, never argv.
+	// join`, `attach`, `address`, `issue`, `revoke`, `tab`, `invite`,
+	// `leaderboard` (#285) — the hall's Bearer API from the member's
+	// own machine, the member token typed, piped, or read from the
+	// config's tokenfile, never argv.
 	// Founder (#191): `guild catalog proposals|approve|deny` and the
 	// founder's halves of the token verbs, under the founder gate
 	// (the --founder name or the founding-cohort mark, checked
