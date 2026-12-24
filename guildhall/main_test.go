@@ -493,7 +493,7 @@ func TestSubcommandExitUnknownWord(t *testing.T) {
 	os.Args = []string{"guildhall", "badsub"}
 	defer func() { os.Args = old }()
 	got := captureStderr(t, func() int {
-		code, ran := subcommandExit()
+		code, ran := subcommandExit(captureLog())
 		if !ran {
 			t.Error("subcommandExit() ran = false, want true (the refusal exits)")
 		}
@@ -526,7 +526,7 @@ func TestSubcommandExitFlagPassthrough(t *testing.T) {
 			old := os.Args
 			defer func() { os.Args = old }()
 			os.Args = args
-			if _, ran := subcommandExit(); ran {
+			if _, ran := subcommandExit(discardLog()); ran {
 				t.Errorf("subcommandExit(%v) ran = true, want false", args)
 			}
 		})

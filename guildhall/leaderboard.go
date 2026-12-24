@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -198,7 +199,7 @@ func leaderboardHandler(
 // — it opens the store, prints the board, and never writes. The
 // reliability side column (#270) rides the same read: the ledger's
 // buckets and the node bindings, summed per member.
-func runLeaderboard(args []string) int {
+func runLeaderboard(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guildhall leaderboard", flag.ContinueOnError)
 	ledgerPath := fs.String(
 		"ledger",
@@ -215,19 +216,19 @@ func runLeaderboard(args []string) int {
 	}
 	s, err := ledger.Open(*ledgerPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: leaderboard: %v\n", err)
+		log.Error("guildhall: leaderboard: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
 	now := time.Now().UTC()
 	rows, err := s.Leaderboard(ledger.LeaderboardWindow, now)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: leaderboard: %v\n", err)
+		log.Error("guildhall: leaderboard: reading the board", "err", err)
 		return 1
 	}
 	rel, err := reliabilityByMember(s, credstore.NewNodeTokens(s), now)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: leaderboard: %v\n", err)
+		log.Error("guildhall: leaderboard: reading the reliability", "err", err)
 		return 1
 	}
 	fmt.Printf("guildhall: the leaderboard — groats released, rolling %d days\n",

@@ -48,13 +48,13 @@ func TestTabRefusalNamesTheRule(t *testing.T) {
 	clearMemberEnv(t)
 
 	got := captureVerbErr(t, func() int {
-		return runTab([]string{"--hall", st.srv.URL, "mt_secret"})
+		return runTab(captureLog(), []string{"--hall", st.srv.URL, "mt_secret"})
 	})
 	if got.code != 2 {
 		t.Fatalf("positional: exit = %d, want 2", got.code)
 	}
 	for _, want := range []string{
-		"guild: tab takes no arguments",
+		"takes no arguments",
 		"never rides argv",
 	} {
 		if !strings.Contains(got.err, want) {
@@ -74,7 +74,7 @@ func TestTabJSONVerbatim(t *testing.T) {
 	clearMemberEnv(t)
 
 	out := captureVerb(t, func() int {
-		return runTab([]string{"--json", "--hall", st.srv.URL})
+		return runTab(discardLog(), []string{"--json", "--hall", st.srv.URL})
 	})
 	if out.code != 0 {
 		t.Fatalf("--json: exit %d, output %s", out.code, out.exit)

@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -58,7 +59,7 @@ func usageAttach() {
 // validators — what the daemon would refuse at boot, attach
 // refuses now), mint the node identity over the member API, write
 // node.json into the state dir, and print the serve line.
-func runAttach(args []string) int {
+func runAttach(log *slog.Logger, args []string) int {
 	fs, hall := memberFlagSet("attach")
 	engineURL := fs.String("engine-url", "",
 		"the engine's base URL — the local address of the AI server "+
@@ -93,14 +94,13 @@ func runAttach(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, cfgCode := applyMemberConfig(fs)
+	cfg, cfgCode := applyMemberConfig(log, fs)
 	if cfgCode != 0 {
 		return cfgCode
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr,
-			"guild: attach takes flags only — no positionals, and "+
-				"secrets never ride the command line")
+		log.Error("guild: attach takes flags only — no positionals, and " +
+			"secrets never ride the command line")
 		usageAttach()
 		return 2
 	}
@@ -114,18 +114,18 @@ func runAttach(args []string) int {
 	// run, which silently opened a private dir behind the
 	// operator's back.
 	if err := os.MkdirAll(*state, 0o755); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: attach: state dir: %v\n", err)
+		log.Error("guild: attach: state dir", "err", err)
 		return 1
 	}
 
-	if code := attachConfig(*model, *engineURL, *identity, *container,
+	if code := attachConfig(log, *model, *engineURL, *identity, *container,
 		*path, *quant, *context, *state, *enginePath); code != 0 {
 		return code
 	}
-	if code := attachPin(*hall, *state); code != 0 {
+	if code := attachPin(log, *hall, *state); code != 0 {
 		return code
 	}
-	if code := attachIdentity(cfg.tokenfile, *hall, *state, *adopt,
+	if code := attachIdentity(log, cfg.tokenfile, *hall, *state, *adopt,
 		*mint); code != 0 {
 		return code
 	}
@@ -152,7 +152,7 @@ func runAttach(args []string) int {
 // fresh config with no --engine-identity carries the installer's
 // old default.
 func attachConfig(
-	model, engineURL, identity, container, path, quant string,
+	log *slog.Logger, model, engineURL, identity, container, path, quant string,
 	context int, state, enginePath string,
 ) int {
 	// The trim happens once, here: both intake halves write the
@@ -163,9 +163,8 @@ func attachConfig(
 	rawURL := engineURL
 	engineURL = strings.TrimSuffix(engineURL, "/")
 	if rawURL != "" && engineURL == "" {
-		fmt.Fprintln(os.Stderr,
-			"guild: attach: --engine-url names no engine — a bare "+
-				"slash is not a URL")
+		log.Error("guild: attach: --engine-url names no engine — a bare " +
+			"slash is not a URL")
 		usageAttach()
 		return 2
 	}
@@ -176,9 +175,8 @@ func attachConfig(
 	}
 	if model == "" {
 		if _, err := os.Stat(enginePath); err != nil {
-			fmt.Fprintln(os.Stderr,
-				"guild: attach needs --engine-url and --model on a fresh "+
-					"machine — there is no engine config to keep")
+			log.Error("guild: attach needs --engine-url and --model on a fresh " +
+				"machine — there is no engine config to keep")
 			usageAttach()
 			return 2
 		}
@@ -188,7 +186,7 @@ func attachConfig(
 		if engineURL != "" {
 			note, err := repointEngineURL(enginePath, engineURL)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+				log.Error("guild: attach", "err", err)
 				return 1
 			}
 			if note != "" {
@@ -197,7 +195,7 @@ func attachConfig(
 		}
 		return 0
 	}
-	return attachNewModel(model, engineURL, identity, container,
+	return attachNewModel(log, model, engineURL, identity, container,
 		path, quant, context, state, enginePath)
 }
 
@@ -206,13 +204,12 @@ func attachConfig(
 // engine where it states one and the member left it out (#246) —
 // and the config write through the setup validators.
 func attachNewModel(
-	model, engineURL, identity, container, path, quant string,
+	log *slog.Logger, model, engineURL, identity, container, path, quant string,
 	context int, state, enginePath string,
 ) int {
 	if engineURL == "" {
-		fmt.Fprintln(os.Stderr,
-			"guild: attach needs --engine-url — the guild meters an "+
-				"engine you run, it never installs one")
+		log.Error("guild: attach needs --engine-url — the guild meters an " +
+			"engine you run, it never installs one")
 		usageAttach()
 		return 2
 	}
@@ -224,9 +221,8 @@ func attachNewModel(
 		noteDerivedContext(&context, engineURL, model)
 	}
 	if missing := missingIntake(container, path, quant, context); missing != "" {
-		fmt.Fprintf(os.Stderr,
-			"guild: attach: a --model needs its whole intake — %s "+
-				"(byte validation is the trust floor, #147)\n", missing)
+		log.Error("guild: attach: a --model needs its whole intake — "+
+			"byte validation is the trust floor, #147", "missing", missing)
 		usageAttach()
 		return 2
 	}
@@ -237,7 +233,7 @@ func attachNewModel(
 		state:      state,
 		enginePath: enginePath,
 	}); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		log.Error("guild: attach", "err", err)
 		return 1
 	}
 	return 0
@@ -312,7 +308,7 @@ func noteDerivedContext(context *int, engineURL, model string) {
 // member flow of downloading the key from the hall over TLS, and
 // once pinned the key survives every later MITM attempt on the
 // websocket.
-func attachPin(hall, state string) int {
+func attachPin(log *slog.Logger, hall, state string) int {
 	pinPath := filepath.Join(state, "catalog.pub")
 	if _, err := os.Stat(pinPath); err == nil {
 		fmt.Fprintf(os.Stderr,
@@ -323,16 +319,14 @@ func attachPin(hall, state string) int {
 	}
 	body, err := fetchSigningKey(hall)
 	if err != nil {
-		fmt.Fprintf(os.Stderr,
-			"guild: attach: %v — no trust root pinned; place the hall's "+
-				"public half at %s yourself, or re-run attach once the "+
-				"hall serves it\n", err, pinPath)
+		log.Error("guild: attach: no trust root pinned; place the hall's "+
+			"public half at the pin path yourself, or re-run attach once "+
+			"the hall serves it", "err", err, "path", pinPath)
 		return 1
 	}
 	if _, err := catalog.ParsePublicKey(body); err != nil {
-		fmt.Fprintf(os.Stderr,
-			"guild: attach: the hall's release route did not serve a "+
-				"parseable key: %v\n", err)
+		log.Error("guild: attach: the hall's release route did not serve a "+
+			"parseable key", "err", err)
 		return 1
 	}
 	// The claim is a link, and it comes after the body is in hand:
@@ -344,7 +338,7 @@ func attachPin(hall, state string) int {
 	// never overwritten.
 	tmp, err := os.CreateTemp(state, "catalog.pub.tmp-*")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		log.Error("guild: attach: create the temp pin", "err", err)
 		return 1
 	}
 	tmpPath := tmp.Name()
@@ -353,7 +347,7 @@ func attachPin(hall, state string) int {
 	defer os.Remove(tmpPath)
 	if _, err := tmp.Write(body); err != nil {
 		tmp.Close()
-		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		log.Error("guild: attach: write the temp pin", "err", err)
 		return 1
 	}
 	// The mode is asserted, not left to the umask: a public key is
@@ -361,16 +355,16 @@ func attachPin(hall, state string) int {
 	// into a private one.
 	if err := tmp.Chmod(0o644); err != nil {
 		tmp.Close()
-		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		log.Error("guild: attach: chmod the temp pin", "err", err)
 		return 1
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		log.Error("guild: attach: sync the temp pin", "err", err)
 		return 1
 	}
 	if err := tmp.Close(); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		log.Error("guild: attach: close the temp pin", "err", err)
 		return 1
 	}
 	if err := os.Link(tmpPath, pinPath); err != nil {
@@ -384,7 +378,7 @@ func attachPin(hall, state string) int {
 				pinPath)
 			return 0
 		}
-		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		log.Error("guild: attach: link the pin into place", "err", err)
 		return 1
 	}
 	fmt.Fprintf(os.Stderr,
@@ -445,12 +439,11 @@ func fetchSigningKey(hall string) ([]byte, error) {
 // (the pre-#232 shape, kept — the fingerprint migration is issue
 // #244).
 func attachIdentity(
-	tokenfile, hall, state string, adopt, mint bool,
+	log *slog.Logger, tokenfile, hall, state string, adopt, mint bool,
 ) int {
 	if mint && adopt {
-		fmt.Fprintln(os.Stderr,
-			"guild: attach: --mint and --adopt disagree — pick one: "+
-				"mint a fresh identity, or keep the standing one")
+		log.Error("guild: attach: --mint and --adopt disagree — pick one: " +
+			"mint a fresh identity, or keep the standing one")
 		return 2
 	}
 	identPath := filepath.Join(state, "node.json")
@@ -458,7 +451,7 @@ func attachIdentity(
 	switch {
 	case statErr == nil:
 		if mint {
-			ident, code := mintIdentity(tokenfile, hall, identPath)
+			ident, code := mintIdentity(log, tokenfile, hall, identPath)
 			if code != 0 {
 				return code
 			}
@@ -472,12 +465,11 @@ func attachIdentity(
 					"one needs --mint)\n", identPath)
 		}
 	case adopt:
-		fmt.Fprintf(os.Stderr,
-			"guild: attach: --adopt found no identity at %s — mint "+
-				"one instead\n", identPath)
+		log.Error("guild: attach: --adopt found no identity — mint "+
+			"one instead", "path", identPath)
 		return 1
 	default:
-		ident, code := mintIdentity(tokenfile, hall, identPath)
+		ident, code := mintIdentity(log, tokenfile, hall, identPath)
 		if code != 0 {
 			return code
 		}
@@ -496,20 +488,20 @@ func attachIdentity(
 // the reply, and an unwritten identity nobody can present is an
 // orphaned secret.
 func mintIdentity(
-	tokenfile, hall, identPath string,
+	log *slog.Logger, tokenfile, hall, identPath string,
 ) (nodeID string, code int) {
 	tok, err := memberToken(tokenfile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: attach: %v\n", err)
+		log.Error("guild: attach", "err", err)
 		return "", 2
 	}
 	status, body, err := memberCall("POST", hallOf(hall), "/nodes",
 		tok, map[string]string{})
 	if err != nil {
-		return "", callFailed("attach", err)
+		return "", callFailed(log, "attach", err)
 	}
 	if status != http.StatusCreated {
-		return "", refused("attach", status, body)
+		return "", refused(log, "attach", status, body)
 	}
 	var reply struct {
 		Member string `json:"member"`
@@ -517,13 +509,11 @@ func mintIdentity(
 		Token  string `json:"token"`
 	}
 	if err := json.Unmarshal(body, &reply); err != nil {
-		fmt.Fprintf(os.Stderr,
-			"guild: attach: the hall's answer is not a mint: %v\n", err)
+		log.Error("guild: attach: the hall's answer is not a mint", "err", err)
 		return "", 1
 	}
 	if reply.NodeID == "" || reply.Token == "" {
-		fmt.Fprintln(os.Stderr,
-			"guild: attach: the hall minted no identity — try again")
+		log.Error("guild: attach: the hall minted no identity — try again")
 		return "", 1
 	}
 	if err := creds.SaveNew(identPath, reply.NodeID, reply.Token); err != nil {
@@ -532,13 +522,11 @@ func mintIdentity(
 		// under the quota until removed — name it so the operator
 		// can (the founder's member disable sweeps the whole
 		// account's rows; a single-node revoke is #245).
-		fmt.Fprintf(os.Stderr,
-			"guild: attach: storing the identity: %v\n"+
-				"the minted identity %s is now orphaned — only the "+
-				"founder can remove it, and the member disable that "+
-				"does so also sweeps the account's tokens and keys "+
-				"(a member-side revoke is #245)\n",
-			err, reply.NodeID)
+		log.Error("guild: attach: storing the identity; the minted "+
+			"identity is now orphaned — only the founder can remove it, "+
+			"and the member disable that does so also sweeps the account's "+
+			"tokens and keys (a member-side revoke is #245)",
+			"err", err, "identity", reply.NodeID)
 		return "", 1
 	}
 	return reply.NodeID, 0

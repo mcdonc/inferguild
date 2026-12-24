@@ -14,6 +14,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strconv"
@@ -28,20 +29,20 @@ import (
 // catalog` with no sub-verb stays the node-side offline view
 // (catalog_view.go); these four are the founder's HTTP reads and
 // decisions against the running hall.
-func runCatalogQueue(args []string) int {
+func runCatalogQueue(log *slog.Logger, args []string) int {
 	if len(args) == 0 {
 		usageCatalogQueue()
 		return 2
 	}
 	switch args[0] {
 	case "proposals":
-		return runCatalogProposals(args[1:])
+		return runCatalogProposals(log, args[1:])
 	case "approve":
-		return runCatalogApprove(args[1:])
+		return runCatalogApprove(log, args[1:])
 	case "deny":
-		return runCatalogDeny(args[1:])
+		return runCatalogDeny(log, args[1:])
 	case "list":
-		return runCatalogList(args[1:])
+		return runCatalogList(log, args[1:])
 	default:
 		usageCatalogQueue()
 		return 2
@@ -81,10 +82,10 @@ func claimPositionals(args []string) (member, model string, rest []string) {
 // queueToken resolves the founder's credential on the member verbs'
 // rule: GUILD_TOKEN, the config file's tokenfile (#226), piped stdin,
 // or the masked prompt — never argv.
-func queueToken(verb, tokenfile string) (string, int) {
+func queueToken(log *slog.Logger, verb, tokenfile string) (string, int) {
 	key, err := memberToken(tokenfile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: %s: %v\n", verb, err)
+		log.Error("guild", "verb", verb, "err", err)
 		return "", 2
 	}
 	return key, 0
@@ -93,13 +94,13 @@ func queueToken(verb, tokenfile string) (string, int) {
 // runCatalogProposals lists the queue: every open draft, every
 // technical field pre-filled, the derived defaults spelled, the
 // conflicts named.
-func runCatalogProposals(args []string) int {
+func runCatalogProposals(log *slog.Logger, args []string) int {
 	fs, hall := memberFlagSet("catalog proposals")
 	usage.Set(fs, "guild catalog proposals --hall <url>")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, cfgCode := applyMemberConfig(fs)
+	cfg, cfgCode := applyMemberConfig(log, fs)
 	if cfgCode != 0 {
 		return cfgCode
 	}
@@ -107,17 +108,17 @@ func runCatalogProposals(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	key, code := queueToken("catalog proposals", cfg.tokenfile)
+	key, code := queueToken(log, "catalog proposals", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("GET", hallOf(*hall),
 		"/catalog/proposals", key, nil)
 	if err != nil {
-		return callFailed("catalog proposals", err)
+		return callFailed(log, "catalog proposals", err)
 	}
 	if status != http.StatusOK {
-		return refused("catalog proposals", status, body)
+		return refused(log, "catalog proposals", status, body)
 	}
 	fmt.Println(strings.TrimSpace(string(body)))
 	return 0
@@ -126,7 +127,7 @@ func runCatalogProposals(args []string) int {
 // runCatalogApprove blesses one draft: the member+model, the two
 // policy fields (absent flags take the hall's derived defaults),
 // and --as for the namespaced-id resolution of a conflict.
-func runCatalogApprove(args []string) int {
+func runCatalogApprove(log *slog.Logger, args []string) int {
 	usageLine := "guild catalog approve <member> <model> " +
 		"[--tier T] [--price IN:OUT] [--as ID] --hall <url>"
 	fs, hall := memberFlagSet("catalog approve")
@@ -170,7 +171,7 @@ func runCatalogApprove(args []string) int {
 	}
 	// The config overlay (#226) runs once the second pass settled:
 	// the merged explicit set guards a --hall set in either pass.
-	cfg, cfgCode := overlayMergedConfig(fs, explicit1)
+	cfg, cfgCode := overlayMergedConfig(log, fs, explicit1)
 	if cfgCode != 0 {
 		return cfgCode
 	}
@@ -182,13 +183,12 @@ func runCatalogApprove(args []string) int {
 	if *price != "" {
 		in, out, err := parsePrice(*price)
 		if err != nil {
-			fmt.Fprintf(os.Stderr,
-				"guild: catalog approve: %v\n", err)
+			log.Error("guild: catalog approve", "err", err)
 			return 2
 		}
 		priceIn, priceOut = &in, &out
 	}
-	key, code := queueToken("catalog approve", cfg.tokenfile)
+	key, code := queueToken(log, "catalog approve", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
@@ -198,10 +198,10 @@ func runCatalogApprove(args []string) int {
 			"price_in": priceIn, "price_out": priceOut, "as": *as,
 		})
 	if err != nil {
-		return callFailed("catalog approve", err)
+		return callFailed(log, "catalog approve", err)
 	}
 	if status != http.StatusOK {
-		return refused("catalog approve", status, body)
+		return refused(log, "catalog approve", status, body)
 	}
 	fmt.Println(strings.TrimSpace(string(body)))
 	return 0
@@ -227,7 +227,7 @@ func parsePrice(s string) (int64, int64, error) {
 
 // runCatalogDeny refuses one draft: the reason is required, and the
 // honest no says why.
-func runCatalogDeny(args []string) int {
+func runCatalogDeny(log *slog.Logger, args []string) int {
 	usageLine := "guild catalog deny <member> <model>" +
 		" --reason \"...\" --hall <url>"
 	fs, hall := memberFlagSet("catalog deny")
@@ -258,7 +258,7 @@ func runCatalogDeny(args []string) int {
 	}
 	// The config overlay (#226), as approve's: one merged explicit
 	// set guards a --hall set in either pass.
-	cfg, cfgCode := overlayMergedConfig(fs, explicit1)
+	cfg, cfgCode := overlayMergedConfig(log, fs, explicit1)
 	if cfgCode != 0 {
 		return cfgCode
 	}
@@ -266,7 +266,7 @@ func runCatalogDeny(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	key, code := queueToken("catalog deny", cfg.tokenfile)
+	key, code := queueToken(log, "catalog deny", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
@@ -275,10 +275,10 @@ func runCatalogDeny(args []string) int {
 			"member": member, "model": model, "reason": *reason,
 		})
 	if err != nil {
-		return callFailed("catalog deny", err)
+		return callFailed(log, "catalog deny", err)
 	}
 	if status != http.StatusOK {
-		return refused("catalog deny", status, body)
+		return refused(log, "catalog deny", status, body)
 	}
 	fmt.Println(strings.TrimSpace(string(body)))
 	return 0
@@ -290,14 +290,14 @@ func runCatalogDeny(args []string) int {
 // reading the price list the hall publishes, not the file on some
 // machine. --json hands the whole signed shape to an agent or a
 // pipe.
-func runCatalogList(args []string) int {
+func runCatalogList(log *slog.Logger, args []string) int {
 	fs, hall := memberFlagSet("catalog list")
 	asJSON := fs.Bool("json", false, "print the whole snapshot as JSON")
 	usage.Set(fs, "guild catalog list [--json] --hall <url>")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, cfgCode := applyMemberConfig(fs)
+	cfg, cfgCode := applyMemberConfig(log, fs)
 	if cfgCode != 0 {
 		return cfgCode
 	}
@@ -305,17 +305,17 @@ func runCatalogList(args []string) int {
 		fs.Usage()
 		return 2
 	}
-	key, code := queueToken("catalog list", cfg.tokenfile)
+	key, code := queueToken(log, "catalog list", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
 	status, body, err := memberCall("GET", hallOf(*hall), "/catalog",
 		key, nil)
 	if err != nil {
-		return callFailed("catalog list", err)
+		return callFailed(log, "catalog list", err)
 	}
 	if status != http.StatusOK {
-		return refused("catalog list", status, body)
+		return refused(log, "catalog list", status, body)
 	}
 	var wire struct {
 		CatalogVersion int              `json:"catalog_version"`
@@ -323,13 +323,12 @@ func runCatalogList(args []string) int {
 		Catalog        protocol.Catalog `json:"catalog"`
 	}
 	if err := json.Unmarshal(body, &wire); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: catalog list: parse /catalog: %v\n",
-			err)
+		log.Error("guild: catalog list: parse /catalog", "err", err)
 		return 1
 	}
 	v := catalogview.New(wire.CatalogVersion, wire.Catalog, wire.Signature)
 	if err := catalogview.Render(catalogOut, v, *asJSON); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: catalog list: %v\n", err)
+		log.Error("guild: catalog list", "err", err)
 		return 1
 	}
 	if !*asJSON && len(wire.Catalog.Models) == 0 {

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -156,18 +155,15 @@ func runSelftest(log *slog.Logger) error {
 
 	if len(failures) > 0 {
 		for _, f := range failures {
-			fmt.Fprintf(os.Stderr, "engine-lane: selftest: %s\n", f)
+			log.Error("engine-lane: selftest", "failure", f)
 		}
 		return fmt.Errorf(
 			"selftest: the lane cannot detect a broken engine (%d detection failures)",
 			len(failures),
 		)
 	}
-	fmt.Fprintf(
-		os.Stderr,
-		"engine-lane: selftest passed — every check fails against the broken "+
-			"engine, no supervisor reaches active\n",
-	)
+	log.Info("engine-lane: selftest passed — every check fails against the " +
+		"broken engine, no supervisor reaches active")
 	return nil
 }
 

@@ -67,7 +67,7 @@ func TestLeaderboardPrint(t *testing.T) {
 	clearMemberEnv(t)
 
 	out := captureVerb(t, func() int {
-		return runLeaderboard([]string{"--hall", st.srv.URL})
+		return runLeaderboard(discardLog(), []string{"--hall", st.srv.URL})
 	})
 	if out.code != 0 {
 		t.Fatalf("leaderboard: exit %d, output %s", out.code, out.exit)
@@ -101,7 +101,7 @@ func TestLeaderboardEmpty(t *testing.T) {
 	clearMemberEnv(t)
 
 	out := captureVerb(t, func() int {
-		return runLeaderboard([]string{"--hall", st.srv.URL})
+		return runLeaderboard(discardLog(), []string{"--hall", st.srv.URL})
 	})
 	if out.code != 0 {
 		t.Fatalf("empty board: exit %d, output %s", out.code, out.exit)
@@ -123,7 +123,7 @@ func TestLeaderboardJSON(t *testing.T) {
 	clearMemberEnv(t)
 
 	out := captureVerb(t, func() int {
-		return runLeaderboard([]string{"--json", "--hall", st.srv.URL})
+		return runLeaderboard(discardLog(), []string{"--json", "--hall", st.srv.URL})
 	})
 	if out.code != 0 {
 		t.Fatalf("--json: exit %d, output %s", out.code, out.exit)
@@ -140,12 +140,13 @@ func TestLeaderboardRefused(t *testing.T) {
 	clearMemberEnv(t)
 
 	got := captureVerbErr(t, func() int {
-		return runLeaderboard([]string{"--hall", st.srv.URL})
+		return runLeaderboard(captureLog(), []string{"--hall", st.srv.URL})
 	})
 	if got.code != 1 {
 		t.Fatalf("refused: exit = %d, want 1", got.code)
 	}
-	if !strings.Contains(got.err, "guild: leaderboard refused:") {
+	if !strings.Contains(got.err, "refused") ||
+		!strings.Contains(got.err, "leaderboard") {
 		t.Fatalf("the refusal does not name the verb:\n%s", got.err)
 	}
 }
@@ -158,7 +159,8 @@ func TestLeaderboardPositional(t *testing.T) {
 	clearMemberEnv(t)
 
 	got := captureVerbErr(t, func() int {
-		return runLeaderboard([]string{"--hall", st.srv.URL, "mt_secret"})
+		return runLeaderboard(captureLog(),
+			[]string{"--hall", st.srv.URL, "mt_secret"})
 	})
 	if got.code != 2 {
 		t.Fatalf("positional: exit = %d, want 2", got.code)
@@ -191,7 +193,7 @@ func TestLeaderboardTokenfile(t *testing.T) {
 	t.Setenv("GUILD_HALL", "")
 
 	out := captureVerb(t, func() int {
-		return runLeaderboard([]string{"--config", cfgPath})
+		return runLeaderboard(discardLog(), []string{"--config", cfgPath})
 	})
 	if out.code != 0 {
 		t.Fatalf("tokenfile run: exit %d, output %s", out.code, out.exit)
@@ -218,12 +220,12 @@ func TestLeaderboardTokenRefusal(t *testing.T) {
 	t.Setenv("GUILD_HALL", "")
 
 	got := captureVerbErr(t, func() int {
-		return runLeaderboard([]string{"--config", cfgPath})
+		return runLeaderboard(captureLog(), []string{"--config", cfgPath})
 	})
 	if got.code != 2 {
 		t.Fatalf("token refusal: exit = %d, want 2", got.code)
 	}
-	if !strings.Contains(got.err, "guild: leaderboard:") {
+	if !strings.Contains(got.err, "leaderboard") {
 		t.Fatalf("the error does not name the verb:\n%s", got.err)
 	}
 	if !strings.Contains(got.err, "reading the token file") {
@@ -238,7 +240,7 @@ func TestLeaderboardNotABoard(t *testing.T) {
 	clearMemberEnv(t)
 
 	got := captureVerbErr(t, func() int {
-		return runLeaderboard([]string{"--hall", st.srv.URL})
+		return runLeaderboard(captureLog(), []string{"--hall", st.srv.URL})
 	})
 	if got.code != 1 {
 		t.Fatalf("malformed: exit = %d, want 1", got.code)

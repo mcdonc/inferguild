@@ -279,7 +279,7 @@ func runStatusCaptureErr(args []string) (int, string, string) {
 	statusOut = &buf
 	r, w, _ := os.Pipe()
 	os.Stderr = w
-	code := runStatus(args)
+	code := runStatus(captureLog(), args)
 	_ = w.Close()
 	os.Stderr = oldErr
 	statusOut = old
@@ -620,7 +620,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	})
 
 	t.Run("usage error exits 2", func(t *testing.T) {
-		if code := runStatus([]string{"-bogus"}); code != 2 {
+		if code := runStatus(discardLog(), []string{"-bogus"}); code != 2 {
 			t.Fatalf("exit %d, want 2", code)
 		}
 	})

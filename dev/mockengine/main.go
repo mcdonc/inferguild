@@ -10,8 +10,7 @@ package main
 
 import (
 	"flag"
-	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 
@@ -20,6 +19,7 @@ import (
 )
 
 func main() {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	addr := flag.String(
 		"addr",
 		"127.0.0.1:8081",
@@ -52,16 +52,22 @@ func main() {
 		TokenDelay: *tokenDelay,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "mockengine: %v\n", err)
+		log.Error("mockengine: the engine", "err", err)
 		os.Exit(1)
 	}
-	fmt.Fprintf(
-		os.Stderr,
-		"mockengine serving http://%s (model %s, %d slots, token-delay %s)\n",
+	log.Info(
+		"mockengine: serving",
+		"addr",
 		*addr,
+		"model",
 		*model,
+		"slots",
 		*parallel,
+		"token-delay",
 		tokenDelay.String(),
 	)
-	log.Fatal(http.ListenAndServe(*addr, e.Handler()))
+	if err := http.ListenAndServe(*addr, e.Handler()); err != nil {
+		log.Error("mockengine: the server", "err", err)
+		os.Exit(1)
+	}
 }

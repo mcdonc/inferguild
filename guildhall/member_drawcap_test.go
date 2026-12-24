@@ -26,7 +26,7 @@ func TestMemberDrawCapCLI(t *testing.T) {
 
 	// The decision: a cap and the reason, both recorded.
 	captureOutput(t, func() {
-		if exit := runMember([]string{
+		if exit := runMember(discardLog(), []string{
 			"draw-cap", "alice", "500",
 			"--reason", "the assembly's decision", "--ledger", path,
 		}); exit != 0 {
@@ -46,7 +46,7 @@ func TestMemberDrawCapCLI(t *testing.T) {
 
 	// Cap 0 is an opt-out: the row stands, the message says so.
 	out := captureOutput(t, func() {
-		if exit := runMember([]string{
+		if exit := runMember(captureLog(), []string{
 			"draw-cap", "bob", "0",
 			"--reason", "bob's key was compromised", "--ledger", path,
 		}); exit != 0 {
@@ -66,7 +66,7 @@ func TestMemberDrawCapCLI(t *testing.T) {
 	// The member and the cap may follow the flags: a flags-first
 	// ordering lands the same decision.
 	captureOutput(t, func() {
-		if exit := runMember([]string{
+		if exit := runMember(discardLog(), []string{
 			"draw-cap", "--ledger", path, "--reason", "flags first",
 			"carol", "250",
 		}); exit != 0 {
@@ -82,27 +82,27 @@ func TestMemberDrawCapCLI(t *testing.T) {
 
 	// A stray word is a refusal, not a silent ignore: the verb names
 	// one member and one cap.
-	if exit := runMember([]string{
+	if exit := runMember(discardLog(), []string{
 		"draw-cap", "alice", "500", "bob",
 		"--reason", "x", "--ledger", path,
 	}); exit != 2 {
 		t.Errorf("stray-word draw-cap exit = %d, want 2", exit)
 	}
 	// A missing reason is not a decision: the verb refuses.
-	if exit := runMember([]string{
+	if exit := runMember(discardLog(), []string{
 		"draw-cap", "alice", "500", "--ledger", path,
 	}); exit != 2 {
 		t.Errorf("reasonless draw-cap exit = %d, want 2", exit)
 	}
 	// The cap is a whole number of groats, not a word.
-	if exit := runMember([]string{
+	if exit := runMember(discardLog(), []string{
 		"draw-cap", "alice", "lots",
 		"--reason", "x", "--ledger", path,
 	}); exit != 2 {
 		t.Errorf("non-numeric cap exit = %d, want 2", exit)
 	}
 	// An unknown member refuses loudly: nothing is recorded.
-	if exit := runMember([]string{
+	if exit := runMember(discardLog(), []string{
 		"draw-cap", "dave", "500", "--reason", "x", "--ledger", path,
 	}); exit != 1 {
 		t.Errorf("unknown-member draw-cap exit = %d, want 1", exit)

@@ -84,13 +84,14 @@ type laneConfig struct {
 }
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintf(os.Stderr, "engine-lane: %v\n", err)
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(os.Args[1:], log); err != nil {
+		log.Error("engine-lane", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
+func run(args []string, log *slog.Logger) error {
 	cfg := &laneConfig{}
 	flag.BoolVar(
 		&cfg.selftest,
@@ -157,7 +158,6 @@ func run(args []string) error {
 	flag.IntVar(&cfg.ctx, "ctx", defaultCtx, "llama-server --ctx-size")
 	usage.SetCommandLine("guild e2elane [--flags]")
 	flag.Parse()
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 	if cfg.selftest {
 		return runSelftest(log)
@@ -208,7 +208,7 @@ func runReal(cfg *laneConfig, log *slog.Logger) error {
 	}
 	baseA := fmt.Sprintf("http://127.0.0.1:%d", supA.port)
 	phaseAChecks(ctx, baseA, cfg, gold, report, log)
-	if err := gold.put(); err != nil {
+	if err := gold.put(log); err != nil {
 		return err
 	}
 
@@ -224,7 +224,7 @@ func runReal(cfg *laneConfig, log *slog.Logger) error {
 	baseB := fmt.Sprintf("http://127.0.0.1:%d", supB.port)
 	phaseBChecks(ctx, baseB, report, log)
 
-	return finish(report, cfg.outDir, gold)
+	return finish(report, cfg.outDir, gold, log)
 }
 
 // check is one behavior the suite pins. name is the report key and
@@ -303,7 +303,12 @@ func runChecks(report *report, log *slog.Logger, runs []check) {
 
 // finish writes the report artifact and fails the lane on any failed
 // check or missing golden.
-func finish(report *report, outDir string, gold *goldens) error {
+func finish(
+	report *report,
+	outDir string,
+	gold *goldens,
+	log *slog.Logger,
+) error {
 	path := filepath.Join(outDir, "lane-report.json")
 	b, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
@@ -323,10 +328,11 @@ func finish(report *report, outDir string, gold *goldens) error {
 			path,
 		)
 	}
-	fmt.Fprintf(
-		os.Stderr,
-		"engine-lane: all %d checks passed (report: %s)\n",
+	log.Info(
+		"engine-lane: all checks passed",
+		"total",
 		report.total,
+		"report",
 		path,
 	)
 	return nil

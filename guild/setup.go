@@ -25,6 +25,7 @@ import (
 
 	"fmt"
 	"github.com/mcdonc/inferguild/internal/usage"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,7 +44,7 @@ var setupCommands = map[string]func([]string) int{
 // runSetup answers `guild setup <verb> ...`. An unknown
 // verb is a usage error (exit 2) that names the verbs — an agent
 // that mistypes should discover the contract from the refusal.
-func runSetup(args []string) int {
+func runSetup(log *slog.Logger, args []string) int {
 	if len(args) == 0 {
 		fmt.Fprintf(os.Stderr,
 			"usage: guild setup <verb> [flags]\n"+
@@ -59,9 +60,8 @@ func runSetup(args []string) int {
 	}
 	run, ok := setupCommands[args[0]]
 	if !ok {
-		fmt.Fprintf(os.Stderr,
-			"setup: unknown verb %q — the verbs are probe, locate, "+
-				"check, write, schema\n", args[0])
+		log.Error("setup: unknown verb — the verbs are probe, locate, "+
+			"check, write, schema", "verb", args[0])
 		return 2
 	}
 	return run(args[1:])

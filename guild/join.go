@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 )
@@ -41,7 +42,7 @@ type redeemReply struct {
 // 1 refused call, 0 joined. The three steps live in helpers —
 // read the attestation, resolve the name, run the mint — and the
 // handler is their wiring.
-func runJoin(args []string) int {
+func runJoin(log *slog.Logger, args []string) int {
 	fs, hall := memberFlagSet("join")
 	name := fs.String("name", "",
 		"display name to join as (default: the attested invitee, "+
@@ -61,7 +62,7 @@ func runJoin(args []string) int {
 	// The config file's hall fills --hall when the command line left
 	// it alone (#226). Join mints without a member token, so the
 	// config's tokenfile goes unused here.
-	if _, cfgCode := applyMemberConfig(fs); cfgCode != 0 {
+	if _, cfgCode := applyMemberConfig(log, fs); cfgCode != 0 {
 		return cfgCode
 	}
 	if code == "" && fs.NArg() == 1 {
@@ -74,33 +75,33 @@ func runJoin(args []string) int {
 		return 2
 	}
 	base := hallOf(*hall)
-	att, step := joinAttestation(base, code)
+	att, step := joinAttestation(log, base, code)
 	if att == nil {
 		return step
 	}
-	display, step := joinName(*name, att)
+	display, step := joinName(log, *name, att)
 	if step != 0 {
 		return step
 	}
-	return joinMint(base, code, display)
+	return joinMint(log, base, code, display)
 }
 
 // joinAttestation reads the hall's word on the code — who vouched
 // for whom, until when — and prints it with the house rules: the
 // member sees whose word they are walking in on before anything is
 // minted. nil with a nonzero code means the run stops here.
-func joinAttestation(base, code string) (*inviteView, int) {
+func joinAttestation(log *slog.Logger, base, code string) (*inviteView, int) {
 	status, body, err := memberCall("GET", base, "/invite/"+code, "", nil)
 	if err != nil {
-		return nil, callFailed("join", err)
+		return nil, callFailed(log, "join", err)
 	}
 	if status != 200 {
-		return nil, refused("join", status, body)
+		return nil, refused(log, "join", status, body)
 	}
 	var att inviteView
 	if err := json.Unmarshal(body, &att); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: join: the hall's answer is not an "+
-			"attestation: %v\n", err)
+		log.Error("guild: join: the hall's answer is not an attestation",
+			"err", err)
 		return nil, 1
 	}
 	vouchedBy := att.Sponsor
@@ -119,16 +120,17 @@ func joinAttestation(base, code string) (*inviteView, int) {
 // joinName resolves the display name: the flag, else the prompt
 // prefilled with the attested invitee. The hall mints exactly the
 // attested invitee, so a mismatch is named before the call.
-func joinName(flagName string, att *inviteView) (string, int) {
+func joinName(
+	log *slog.Logger, flagName string, att *inviteView,
+) (string, int) {
 	display := flagName
 	if display == "" {
 		display = promptDefault("display name", att.Invitee)
 	}
 	if display != att.Invitee {
-		fmt.Fprintf(os.Stderr,
-			"guild: join: the invitation mints %s, the person the sponsor "+
-				"vouched for — %s cannot join with this code\n",
-			att.Invitee, display)
+		log.Error("guild: join: the invitation mints the person the sponsor "+
+			"vouched for — that member cannot join with this code",
+			"invited", att.Invitee, "name", display)
 		return "", 1
 	}
 	return display, 0
@@ -137,19 +139,18 @@ func joinName(flagName string, att *inviteView) (string, int) {
 // joinMint runs the redemption. No token is offered or needed: the
 // code is the capability, the mint is its answer — printed once,
 // with the store-it-now warning and the next step.
-func joinMint(base, code, display string) int {
+func joinMint(log *slog.Logger, base, code, display string) int {
 	status, body, err := memberCall("POST", base, "/invite/"+code+"/redeem",
 		"", map[string]string{"name": display})
 	if err != nil {
-		return callFailed("join", err)
+		return callFailed(log, "join", err)
 	}
 	if status != 201 {
-		return refused("join", status, body)
+		return refused(log, "join", status, body)
 	}
 	var reply redeemReply
 	if err := json.Unmarshal(body, &reply); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: join: the hall's answer is not a "+
-			"mint: %v\n", err)
+		log.Error("guild: join: the hall's answer is not a mint", "err", err)
 		return 1
 	}
 	fmt.Fprintf(os.Stdout, "welcome to the guild, %s.\n", reply.Member)

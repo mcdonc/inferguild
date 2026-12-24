@@ -288,7 +288,7 @@ func sweepNote(cfg sweepCfg) string {
 // daemon would. The hand-run verb has no retry: a transient lock
 // surfaces as an error and the founder runs it again — the log's
 // dedup keeps a second run honest.
-func runSweep(args []string) int {
+func runSweep(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guildhall sweep", flag.ContinueOnError)
 	ledgerPath := fs.String(
 		"ledger",
@@ -336,13 +336,13 @@ func runSweep(args []string) int {
 	// not leave a created-and-migrated store file behind on a
 	// usage refusal.
 	now := time.Now()
-	day, cutoff, code := sweepWindow(*dayFlag, *interval, now)
+	day, cutoff, code := sweepWindow(log, *dayFlag, *interval, now)
 	if code != 0 {
 		return code
 	}
 	s, err := ledger.Open(*ledgerPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: sweep: %v\n", err)
+		log.Error("guildhall: sweep: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
@@ -357,12 +357,11 @@ func runSweep(args []string) int {
 	})
 	if err != nil {
 		if errors.Is(err, ledger.ErrSweepLogged) {
-			fmt.Fprintf(os.Stderr,
-				"guildhall: sweep: %s is already swept — the log stands, "+
-					"each interval is swept once\n", day)
+			log.Info("guildhall: sweep: the day is already swept — the log "+
+				"stands, each interval is swept once", "day", day)
 			return 0
 		}
-		fmt.Fprintf(os.Stderr, "guildhall: sweep: %v\n", err)
+		log.Error("guildhall: sweep", "err", err)
 		return 1
 	}
 	printSweep(res, *dryRun)
@@ -394,6 +393,7 @@ func validateSweepFlags(
 // state early, and the log's dedup keeps the daemon from sweeping
 // the bucket twice.
 func sweepWindow(
+	log *slog.Logger,
 	dayFlag string, interval time.Duration, now time.Time,
 ) (day string, cutoff time.Time, code int) {
 	if dayFlag == "" {
@@ -401,8 +401,8 @@ func sweepWindow(
 	}
 	d, err := time.Parse("2006-01-02", dayFlag)
 	if err != nil {
-		fmt.Fprintln(os.Stderr,
-			"guildhall: sweep: --day wants a UTC day as YYYY-MM-DD")
+		log.Error("guildhall: sweep: --day wants a UTC day as YYYY-MM-DD",
+			"day", dayFlag)
 		return "", cutoff, 2
 	}
 	day, cutoff = ledger.SweepWindow(d, interval)

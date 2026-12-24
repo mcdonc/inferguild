@@ -24,9 +24,8 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/hub"
@@ -35,6 +34,7 @@ import (
 )
 
 func shutdown(
+	log *slog.Logger,
 	watchCancel, challengeCancel, backupCancel, absenceCancel, sweepCancel func(),
 	backupDone, absenceDone, sweepDone <-chan struct{},
 	srv *http.Server,
@@ -62,17 +62,15 @@ func shutdown(
 		select {
 		case <-j.done:
 		case <-time.After(5 * time.Second):
-			fmt.Fprintf(
-				os.Stderr,
-				"guildhall: shutdown: the %s did not stop in 5s; continuing\n",
-				j.name,
-			)
+			log.Warn("shutdown: the join did not stop in 5s; continuing",
+				"what", j.name)
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: shutdown: %v\n", err)
+		log.Error("shutdown: the HTTP server did not stop cleanly",
+			"err", err)
 	}
 	// The session ends that follow are the guildhall's, not the
 	// nodes': the hub is halting every connection. The tracker stops
@@ -87,8 +85,8 @@ func shutdown(
 	tr.Close()
 	if led != nil {
 		if err := led.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "guildhall: ledger close: %v\n", err)
+			log.Error("shutdown: the ledger close failed", "err", err)
 		}
 	}
-	fmt.Fprintln(os.Stderr, "guildhall: shut down")
+	log.Info("shut down")
 }

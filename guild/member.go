@@ -10,6 +10,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,7 +22,7 @@ import (
 // runAddress implements `guild address set <address>` (#128's act):
 // the member re-points their address, self-executing, recorded in
 // the ledger, never verified.
-func runAddress(args []string) int {
+func runAddress(log *slog.Logger, args []string) int {
 	if len(args) == 0 || args[0] != "set" {
 		fmt.Fprintln(os.Stderr, "usage: guild address set <address> [--hall URL]")
 		return 2
@@ -38,7 +39,7 @@ func runAddress(args []string) int {
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
-	cfg, cfgCode := applyMemberConfig(fs)
+	cfg, cfgCode := applyMemberConfig(log, fs)
 	if cfgCode != 0 {
 		return cfgCode
 	}
@@ -51,16 +52,16 @@ func runAddress(args []string) int {
 	}
 	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: address: %v\n", err)
+		log.Error("guild: address", "err", err)
 		return 2
 	}
 	status, body, err := memberCall("POST", hallOf(*hall), "/account/address",
 		tok, map[string]string{"address": addr})
 	if err != nil {
-		return callFailed("address set", err)
+		return callFailed(log, "address set", err)
 	}
 	if status != http.StatusOK {
-		return refused("address set", status, body)
+		return refused(log, "address set", status, body)
 	}
 	fmt.Printf("address recorded — the ledger carries the change: %s\n", addr)
 	return 0
@@ -81,7 +82,7 @@ func usageIssue() {
 // runIssue implements `guild issue --label <app>` —
 // and, with --member, the founder's mint for another member
 // (#191): POST /members/{name}/tokens, the founding cohort's gate.
-func runIssue(args []string) int {
+func runIssue(log *slog.Logger, args []string) int {
 	fs, hall := memberFlagSet("issue")
 	label := fs.String("label", "",
 		"the app the token names — the metering row carries it, so a "+
@@ -92,21 +93,20 @@ func runIssue(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, cfgCode := applyMemberConfig(fs)
+	cfg, cfgCode := applyMemberConfig(log, fs)
 	if cfgCode != 0 {
 		return cfgCode
 	}
 	if *label == "" || fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr,
-			"guild: issue takes --label (and --member for the "+
-				"founder's mint) and no arguments — secrets stay off the "+
-				"command line")
+		log.Error("guild: issue takes --label (and --member for the " +
+			"founder's mint) and no arguments — secrets stay off the " +
+			"command line")
 		usageIssue()
 		return 2
 	}
 	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: issue: %v\n", err)
+		log.Error("guild: issue", "err", err)
 		return 2
 	}
 	var status int
@@ -120,10 +120,10 @@ func runIssue(args []string) int {
 			tok, map[string]string{"label": *label})
 	}
 	if err != nil {
-		return callFailed("issue", err)
+		return callFailed(log, "issue", err)
 	}
 	if status != http.StatusCreated {
-		return refused("issue", status, body)
+		return refused(log, "issue", status, body)
 	}
 	var reply struct {
 		Member string `json:"member"`
@@ -131,22 +131,18 @@ func runIssue(args []string) int {
 		Label  string `json:"label"`
 	}
 	if err := json.Unmarshal(body, &reply); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: issue: the hall's answer is "+
-			"not a mint: %v\n", err)
+		log.Error("guild: issue: the hall's answer is not a mint", "err", err)
 		return 1
 	}
 	fmt.Printf("%s\n", reply.Token)
 	if *member != "" {
-		fmt.Fprintf(os.Stderr,
-			"API key for %s (%q) — shown once, stored only where "+
-				"the app reads it; revoke it with `guild revoke "+
-				"<member> <label>` when it leaks\n",
-			reply.Member, reply.Label)
+		log.Info("guild: the API key is shown once and stored only where "+
+			"the app reads it; revoke it with `guild revoke <member> <label>` "+
+			"when it leaks", "member", reply.Member, "label", reply.Label)
 	} else {
-		fmt.Fprintf(os.Stderr,
-			"API key for %q — shown once, stored only where the app "+
-				"reads it; revoke it with `guild revoke` when it leaks\n",
-			reply.Label)
+		log.Info("guild: the API key is shown once and stored only where "+
+			"the app reads it; revoke it with `guild revoke` when it leaks",
+			"label", reply.Label)
 	}
 	return 0
 }
@@ -160,7 +156,7 @@ func runIssue(args []string) int {
 // recipe pipes it from where the app stores it) or at the prompt,
 // and the member token from GUILD_TOKEN, the config's tokenfile, or
 // the prompt. Neither secret rides argv.
-func runRevoke(args []string) int {
+func runRevoke(log *slog.Logger, args []string) int {
 	// The founder's pair reads naturally first ("revoke alice
 	// laptop-openai"), but Go's flag parsing stops at the first
 	// positional — pull them out before parsing.
@@ -178,29 +174,29 @@ func runRevoke(args []string) int {
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
-	cfg, cfgCode := applyMemberConfig(fs)
+	cfg, cfgCode := applyMemberConfig(log, fs)
 	if cfgCode != 0 {
 		return cfgCode
 	}
 	if member != "" && label != "" {
-		return runRevokeLabeled(member, label, hall, cfg.tokenfile, fs.NArg())
+		return runRevokeLabeled(log, member, label, hall, cfg.tokenfile, fs.NArg())
 	}
 	if member != "" || fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr,
-			"guild: the founder's revoke takes a member and a label "+
-				"(\"guild revoke alice laptop-openai\"); the member's "+
-				"own revoke pipes the token on stdin")
+		log.Error("guild: the founder's revoke takes a member and a label " +
+			"(\"guild revoke alice laptop-openai\"); the member's " +
+			"own revoke pipes the token on stdin")
 		usageIssue()
 		return 2
 	}
-	return runRevokeOwn(hall, cfg.tokenfile)
+	return runRevokeOwn(log, hall, cfg.tokenfile)
 }
 
 // runRevokeLabeled is the founder's half: names alone, the
 // member from the pair and the label beside it (#186's rule — the
 // founder never holds the plaintext to revoke by).
 func runRevokeLabeled(
-	member, label string, hall *string, tokenfile string, extra int,
+	log *slog.Logger, member, label string, hall *string,
+	tokenfile string, extra int,
 ) int {
 	if extra > 0 {
 		usageIssue()
@@ -208,25 +204,24 @@ func runRevokeLabeled(
 	}
 	tok, err := memberToken(tokenfile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: revoke: %v\n", err)
+		log.Error("guild: revoke", "err", err)
 		return 2
 	}
 	status, body, err := memberCall("POST", hallOf(*hall),
 		"/members/"+url.PathEscape(member)+"/tokens/revoke", tok,
 		map[string]string{"label": label})
 	if err != nil {
-		return callFailed("revoke", err)
+		return callFailed(log, "revoke", err)
 	}
 	if status != http.StatusOK {
-		return refused("revoke", status, body)
+		return refused(log, "revoke", status, body)
 	}
 	var reply struct {
 		Revoked int    `json:"revoked"`
 		Member  string `json:"member"`
 	}
 	if err := json.Unmarshal(body, &reply); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: revoke: the hall's answer "+
-			"is not a revoke: %v\n", err)
+		log.Error("guild: revoke: the hall's answer is not a revoke", "err", err)
 		return 1
 	}
 	fmt.Printf("revoked %d API key(s) of %s (%s) — they stop "+
@@ -240,24 +235,24 @@ func runRevokeLabeled(
 // on stdin (the agent recipe pipes it from where the app stores it)
 // or at the prompt, and the member token from GUILD_TOKEN, the
 // config's tokenfile, or the prompt.
-func runRevokeOwn(hall *string, tokenfile string) int {
+func runRevokeOwn(log *slog.Logger, hall *string, tokenfile string) int {
 	tok, err := memberTokenNoStdin(tokenfile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: revoke: %v\n", err)
+		log.Error("guild: revoke", "err", err)
 		return 2
 	}
 	api, err := promptSecret("API key")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: revoke: %v\n", err)
+		log.Error("guild: revoke", "err", err)
 		return 2
 	}
 	status, body, err := memberCall("POST", hallOf(*hall), "/tokens/revoke",
 		tok, map[string]string{"token": api})
 	if err != nil {
-		return callFailed("revoke", err)
+		return callFailed(log, "revoke", err)
 	}
 	if status != http.StatusOK {
-		return refused("revoke", status, body)
+		return refused(log, "revoke", status, body)
 	}
 	fmt.Println("revoked — the token stops answering at the next request")
 	return 0
@@ -269,12 +264,11 @@ func runRevokeOwn(hall *string, tokenfile string) int {
 // account's numbers, the newest journal lines, the proposal
 // records, and the member events, in one pull. -json renders the
 // hall's answer verbatim for scripts.
-func runTab(args []string) int {
-	return memberGet("tab", "/account/tab", args, func(body []byte) int {
+func runTab(log *slog.Logger, args []string) int {
+	return memberGet(log, "tab", "/account/tab", args, func(body []byte) int {
 		var t tabReply
 		if err := json.Unmarshal(body, &t); err != nil {
-			fmt.Fprintf(os.Stderr, "guild: tab: the hall's answer is not a "+
-				"tab: %v\n", err)
+			log.Error("guild: tab: the hall's answer is not a tab", "err", err)
 			return 1
 		}
 		printTab(t)

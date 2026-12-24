@@ -35,7 +35,7 @@ func TestGiftCLI(t *testing.T) {
 	}
 
 	// A bad amount is a usage refusal, not a ledger act.
-	if exit := runGift([]string{
+	if exit := runGift(discardLog(), []string{
 		"alice", "bob", "abc", "--ledger", path,
 	}); exit != 2 {
 		t.Fatalf("bad-amount gift exit = %d, want 2", exit)
@@ -43,7 +43,7 @@ func TestGiftCLI(t *testing.T) {
 
 	// The gift itself: one verb, one ledger, the books print open.
 	out := captureOutput(t, func() {
-		if exit := runGift([]string{
+		if exit := runGift(discardLog(), []string{
 			"alice", "bob", "30", "--note", "thanks", "--ledger", path,
 		}); exit != 0 {
 			t.Fatalf("gift exit = %d, want 0", exit)
@@ -64,7 +64,7 @@ func TestGiftCLI(t *testing.T) {
 		t.Fatalf("reopen ledger: %v", err)
 	}
 	defer s.Close()
-	if exit := runGift([]string{
+	if exit := runGift(discardLog(), []string{
 		"alice", "bob", "9999", "--ledger", path,
 	}); exit != 1 {
 		t.Fatalf("past-floor gift exit = %d, want 1", exit)
@@ -77,7 +77,7 @@ func TestGiftCLI(t *testing.T) {
 	}
 
 	// An unknown member refuses loudly, naming the member.
-	if exit := runGift([]string{
+	if exit := runGift(discardLog(), []string{
 		"carol", "bob", "5", "--ledger", path,
 	}); exit != 1 {
 		t.Fatalf("unknown-member gift exit = %d, want 1", exit)

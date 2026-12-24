@@ -111,8 +111,12 @@ func main() {
 	// founder's halves of the token verbs, under the founder gate
 	// (the --founder name or the founding-cohort mark, checked
 	// hall-side). No verb: usage, exit 2.
+	// The CLI's shared logger (#288): one text-handler logger for
+	// every verb's diagnostics, built once here and threaded into the
+	// runners. The daemon keeps its own.
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if len(os.Args) > 1 {
-		dispatch(os.Args[1], os.Args[2:])
+		dispatch(os.Args[1], os.Args[2:], log)
 	}
 	fmt.Fprintf(os.Stderr, usageText, halladdr.Base())
 	os.Exit(2)
@@ -122,9 +126,9 @@ func main() {
 // runner, across the scopes (issue #157): serving and member. The
 // control clients and the catalog's sub-verbs carry their own
 // routing in dispatch.
-var runners = map[string]func(args []string) int{
-	// serving: the daemon under the same roof
-	"serve": runDaemon,
+var runners = map[string]func(*slog.Logger, []string) int{
+	// serving: the guided intake. The daemon (`serve`) keeps its own
+	// logger and is dispatched apart, below.
 	"setup": runSetup,
 	// member: the hall's Bearer API from the member's own machine
 	// — the member token typed, piped, or read from the config's
@@ -142,14 +146,19 @@ var runners = map[string]func(args []string) int{
 // dispatch routes one verb to its runner and exits with the
 // runner's code. A verb nothing claims returns here, and main
 // answers with the usage.
-func dispatch(verb string, args []string) {
+func dispatch(verb string, args []string, log *slog.Logger) {
+	// The daemon becomes one, with its own logger; the CLI verbs take
+	// the shared one (#288).
+	if verb == "serve" {
+		os.Exit(runDaemon(args))
+	}
 	if run, ok := runners[verb]; ok {
-		os.Exit(run(args))
+		os.Exit(run(log, args))
 	}
 	switch verb {
 	case "pause", "resume", "status":
 		if run, ok := controlCommands[verb]; ok {
-			os.Exit(run(args))
+			os.Exit(run(log, args))
 		}
 	case "catalog":
 		// The founder's queue verbs (#191) take sub-verbs;
@@ -158,7 +167,7 @@ func dispatch(verb string, args []string) {
 		if len(args) > 0 {
 			switch args[0] {
 			case "proposals", "approve", "deny", "list":
-				os.Exit(runCatalogQueue(args))
+				os.Exit(runCatalogQueue(log, args))
 			}
 		}
 		os.Exit(runCatalogView(args))
@@ -291,25 +300,25 @@ type daemonBootBits struct {
 }
 
 func daemonBoot(opts *daemonOpts) daemonBootBits {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// RAM-only discipline, first thing after the flag check (#23):
 	// a core dump is RAM on disk, so disarm it for this process
 	// before anything else runs — the engine children inherit the
 	// rlimit half; the dumpable half is this process's own (see
 	// corelimit_unix.go). Best effort.
 	if err := limitCoreDumps(); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: core dumps not disarmed: %v\n", err)
+		log.Warn("guild: core dumps not disarmed", "err", err)
 	}
 	ident, err := resolveIdentity(opts.stateDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
+		log.Error("guild: the node identity", "err", err)
 		return daemonBootBits{code: 1}
 	}
 	engCfg, err := loadEngineConfig(opts.enginePath, opts.allowedHosts)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
+		log.Error("guild: the engine config", "err", err)
 		return daemonBootBits{code: 1}
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// The trust boundary (#43, §4): every configured model is gated
 	// on the signed catalog before it may load, advertise, or serve.
 	// Without a pinned key nothing can verify — a node that cannot
@@ -318,7 +327,7 @@ func daemonBoot(opts *daemonOpts) daemonBootBits {
 	// outranks convenience").
 	store, err := verify.New(verifierConfig(engCfg, opts.catalogKeyPath, log))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
+		log.Error("guild: the verify store", "err", err)
 		return daemonBootBits{code: 1}
 	}
 	return daemonBootBits{
@@ -470,13 +479,14 @@ func runDaemon(args []string) int {
 	if id, _, ok := ident.Current(); ok {
 		nodeLabel = id
 	}
-	fmt.Fprintf(os.Stderr, "guild %s dialing %s as %s (engine %s)\n",
-		version, opts.guildhallURL, nodeLabel, engCfg.Identity)
+	log.Info("guild dialing the hall",
+		"version", version, "guildhall", opts.guildhallURL,
+		"node", nodeLabel, "engine", engCfg.Identity)
 	if err := waitShutdown(sig, d, cancel, dialDone, engDone); err != nil {
-		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
+		log.Error("guild: the daemon stopped with an error", "err", err)
 		return 1
 	}
-	fmt.Fprintln(os.Stderr, "guild: shut down")
+	log.Info("guild: shut down")
 	return 0
 }
 
@@ -586,9 +596,13 @@ func dialPath(resolved, stateDir string) string {
 // daemon instead of becoming one: verb → the flags-then-run pair.
 // pause/resume are control-socket clients; status is that plus the
 // guildhall's account route (#55).
-var controlCommands = map[string]func(args []string) int{
-	"pause":  func(args []string) int { return runControl("pause", args) },
-	"resume": func(args []string) int { return runControl("resume", args) },
+var controlCommands = map[string]func(*slog.Logger, []string) int{
+	"pause": func(log *slog.Logger, args []string) int {
+		return runControl(log, "pause", args)
+	},
+	"resume": func(log *slog.Logger, args []string) int {
+		return runControl(log, "resume", args)
+	},
 	"status": runStatus,
 }
 
@@ -596,7 +610,7 @@ var controlCommands = map[string]func(args []string) int{
 // speak one command to the daemon's control socket, print the
 // state it landed on, and exit. No daemon is a clear error, not a
 // hang and not a silence — exit 1, the socket's path named.
-func runControl(cmd string, args []string) int {
+func runControl(log *slog.Logger, cmd string, args []string) int {
 	fs := flag.NewFlagSet("guild "+cmd, flag.ContinueOnError)
 	usage.Set(fs, "guild "+cmd+" [--state <dir>]")
 	stateDir := fs.String(
@@ -611,22 +625,18 @@ func runControl(cmd string, args []string) int {
 	path := socketPath(*stateDir)
 	resp, err := ctl.Call(dialPath(path, *stateDir), cmd)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
+		log.Error("guild: the control call failed", "cmd", cmd, "err", err)
 		return 1
 	}
 	if !resp.OK {
-		fmt.Fprintf(os.Stderr, "guild: %s: %s\n", cmd, resp.Error)
+		log.Error("guild: the control call was refused",
+			"cmd", cmd, "error", resp.Error)
 		return 1
 	}
 	if resp.State == protocol.NodeStatePaused {
-		fmt.Fprintf(
-			os.Stderr,
-			"guild: paused (%s — %s)\n",
-			resp.Kind,
-			resp.Reason,
-		)
+		log.Info("guild: paused", "kind", resp.Kind, "reason", resp.Reason)
 	} else {
-		fmt.Fprintln(os.Stderr, "guild: active — serving")
+		log.Info("guild: active — serving")
 	}
 	return 0
 }
@@ -653,7 +663,7 @@ type statusAccount struct {
 // tokens on the machines that call the OpenAI surface).
 // Either half may fail alone — the report prints what it got and
 // names what it could not; only both failing is a failed command.
-func runStatus(args []string) int {
+func runStatus(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guild status", flag.ContinueOnError)
 	usage.Set(fs, "guild status [--guildhall <url>] [--state <dir>]")
 	stateDir := fs.String(
@@ -677,7 +687,7 @@ func runStatus(args []string) int {
 	}
 	// The config file's hall fills --guildhall when the command line
 	// left it alone (#226); the daemon-local flags stay per invocation.
-	_, code := overlayMemberConfig(fs, explicitFlags(fs), "guildhall")
+	_, code := overlayMemberConfig(log, fs, explicitFlags(fs), "guildhall")
 	if code != 0 {
 		return code
 	}
@@ -685,7 +695,7 @@ func runStatus(args []string) int {
 	servingOK, ledgerOK := false, false
 	resp, err := statusServing(*stateDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: serving: %v\n", err)
+		log.Warn("guild: the serving half failed", "err", err)
 	} else {
 		printServing(resp)
 		servingOK = true
@@ -699,16 +709,14 @@ func runStatus(args []string) int {
 	case errors.As(err, &usage):
 		// A miscombination of modes is a command-line mistake, like
 		// the daemon's own resolveIdentity: exit 2.
-		fmt.Fprintf(os.Stderr, "guild: %v\n", err)
+		log.Error("guild: status", "err", err)
 		return 2
 	case errors.Is(err, errNoIdentity):
-		fmt.Fprintf(
-			os.Stderr,
-			"guild: ledger: no node identity (run `guild attach`, or pass --state) — "+
-				"balance, floor, and earnings unavailable\n",
-		)
+		log.Warn("guild: the ledger half has no node identity — run " +
+			"`guild attach`, or pass --state; balance, floor, and " +
+			"earnings are unavailable")
 	default:
-		fmt.Fprintf(os.Stderr, "guild: ledger: %v\n", err)
+		log.Warn("guild: the ledger half failed", "err", err)
 	}
 	if !servingOK && !ledgerOK {
 		return 1

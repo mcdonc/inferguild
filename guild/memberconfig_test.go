@@ -75,7 +75,7 @@ func TestMemberConfigHallFromConfig(t *testing.T) {
 	writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
-	out := captureVerb(t, func() int { return runTab(nil) })
+	out := captureVerb(t, func() int { return runTab(discardLog(), nil) })
 	if out.code != 0 {
 		t.Fatalf("tab with config hall: exit %d, output %s",
 			out.code, out.exit)
@@ -97,7 +97,7 @@ func TestMemberConfigFlagBeatsFile(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
 	out := captureVerb(t, func() int {
-		return runTab([]string{"--hall", flagHall.srv.URL})
+		return runTab(discardLog(), []string{"--hall", flagHall.srv.URL})
 	})
 	if out.code != 0 {
 		t.Fatalf("explicit --hall: exit %d, output %s", out.code, out.exit)
@@ -120,7 +120,7 @@ func TestMemberConfigBeatsEnv(t *testing.T) {
 	t.Setenv("GUILD_HALL", envHall.srv.URL)
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
-	out := captureVerb(t, func() int { return runTab(nil) })
+	out := captureVerb(t, func() int { return runTab(discardLog(), nil) })
 	if out.code != 0 {
 		t.Fatalf("config over env: exit %d, output %s", out.code, out.exit)
 	}
@@ -145,7 +145,7 @@ func TestMemberConfigTokenfile(t *testing.T) {
 	}
 	writeMemberConfig(t, "hall: "+st.srv.URL+"\ntokenfile: "+keyPath+"\n")
 
-	out := captureVerb(t, func() int { return runTab(nil) })
+	out := captureVerb(t, func() int { return runTab(discardLog(), nil) })
 	if out.code != 0 {
 		t.Fatalf("tokenfile key: exit %d, output %s", out.code, out.exit)
 	}
@@ -181,7 +181,7 @@ func TestMemberConfigTokenfileRefusals(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeMemberConfig(t, tc.body)
-			got := captureVerbErr(t, func() int { return runTab(nil) })
+			got := captureVerbErr(t, func() int { return runTab(captureLog(), nil) })
 			if got.code != 2 {
 				t.Fatalf("exit = %d, want 2", got.code)
 			}
@@ -219,7 +219,7 @@ func TestMemberConfigUnknownKeys(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeMemberConfig(t, tc.body)
-			got := captureVerbErr(t, func() int { return runTab(nil) })
+			got := captureVerbErr(t, func() int { return runTab(captureLog(), nil) })
 			if got.code != 2 {
 				t.Fatalf("exit = %d, want 2", got.code)
 			}
@@ -240,7 +240,7 @@ func TestMemberConfigNoFile(t *testing.T) {
 	t.Setenv("GUILD_HALL", "")
 
 	out := captureVerb(t, func() int {
-		return runTab([]string{"--hall", st.srv.URL})
+		return runTab(discardLog(), []string{"--hall", st.srv.URL})
 	})
 	if out.code != 0 {
 		t.Fatalf("no-file run: exit %d, output %s", out.code, out.exit)
@@ -256,7 +256,7 @@ func TestMemberConfigNoFile(t *testing.T) {
 func TestMemberConfigExplicitPathMissing(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope.yaml")
 	got := captureVerbErr(t, func() int {
-		return runTab([]string{"--config", missing})
+		return runTab(captureLog(), []string{"--config", missing})
 	})
 	if got.code != 2 {
 		t.Fatalf("exit = %d, want 2", got.code)
@@ -281,7 +281,8 @@ func TestStatusConfigHall(t *testing.T) {
 		if err := fs.Parse(args); err != nil {
 			t.Fatal(err)
 		}
-		_, code := overlayMemberConfig(fs, explicitFlags(fs), "guildhall")
+		_, code := overlayMemberConfig(
+			discardLog(), fs, explicitFlags(fs), "guildhall")
 		if code != 0 {
 			t.Fatalf("overlay exit %d", code)
 		}
@@ -325,7 +326,7 @@ func TestCatalogApproveConfigHall(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
 	out := captureVerb(t, func() int {
-		return runCatalogApprove([]string{"alice", "qwen3-14b-q4"})
+		return runCatalogApprove(discardLog(), []string{"alice", "qwen3-14b-q4"})
 	})
 	if out.code != 0 || fileHall.path != "/catalog/proposals/approve" {
 		t.Fatalf("config hall: exit %d, path %s, output %s",
@@ -339,7 +340,7 @@ func TestCatalogApproveConfigHall(t *testing.T) {
 	// second run's hits are the second run's alone.
 	fileHall.path, fileHall.bearer = "", ""
 	out = captureVerb(t, func() int {
-		return runCatalogApprove([]string{
+		return runCatalogApprove(discardLog(), []string{
 			"--hall", flagHall.srv.URL, "alice", "qwen3-14b-q4",
 		})
 	})
@@ -398,7 +399,7 @@ func TestMemberConfigEmptyExplicitPathRefuses(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
 	got := captureVerbErr(t, func() int {
-		return runTab([]string{"--config", ""})
+		return runTab(captureLog(), []string{"--config", ""})
 	})
 	if got.code != 2 {
 		t.Errorf("empty --config: exit %d, want 2; output %s", got.code, got.err)
@@ -488,7 +489,8 @@ func TestCatalogApproveConfigSeed(t *testing.T) {
 	path := writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 	out := captureVerb(t, func() int {
-		return runCatalogApprove([]string{"--config", path, "alice", "qwen3-14b-q4"})
+		return runCatalogApprove(discardLog(),
+			[]string{"--config", path, "alice", "qwen3-14b-q4"})
 	})
 	if out.code != 0 || st.path != "/catalog/proposals/approve" {
 		t.Fatalf("seeded --config: exit %d, path %s, output %s",
@@ -508,7 +510,7 @@ func TestMemberKeyNeverLeaks(t *testing.T) {
 	}
 	writeMemberConfig(t, "hall: http://127.0.0.1:9\ntokenfile: "+keyPath+"\n")
 
-	got := captureVerbErr(t, func() int { return runTab(nil) })
+	got := captureVerbErr(t, func() int { return runTab(captureLog(), nil) })
 	if got.code != 1 {
 		t.Errorf("dead hall: exit %d, want 1; output %s", got.code, got.err)
 	}
@@ -535,7 +537,7 @@ func TestStatusConfigHallWiring(t *testing.T) {
 	path := writeMemberConfig(t, "hall: http://127.0.0.1:9\n")
 
 	got := captureVerbErr(t, func() int {
-		return runStatus([]string{
+		return runStatus(captureLog(), []string{
 			"--config", path, "--state", dir,
 		})
 	})

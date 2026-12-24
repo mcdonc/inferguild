@@ -9,6 +9,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
@@ -17,7 +18,7 @@ import (
 // runBox implements "guildhall box": one read, the box's balance. The
 // box is a member row like any other (#264), so its depth is the
 // plain journal projection — no special read, no stored number.
-func runBox(args []string) int {
+func runBox(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guildhall box", flag.ContinueOnError)
 	ledgerPath := fs.String(
 		"ledger",
@@ -34,13 +35,13 @@ func runBox(args []string) int {
 	}
 	s, err := ledger.Open(*ledgerPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: box: %v\n", err)
+		log.Error("guildhall: box: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
 	bal, err := s.Balance(ledger.BoxMember)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: box: %v\n", err)
+		log.Error("guildhall: box: reading the balance", "err", err)
 		return 1
 	}
 	fmt.Printf("guildhall: the common box — %d groats\n", bal)

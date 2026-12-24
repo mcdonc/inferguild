@@ -367,7 +367,7 @@ func TestMemberListProvenance(t *testing.T) {
 	}
 
 	out := captureStdout(t, func() int {
-		return runMemberList([]string{"--ledger", ledgerPath})
+		return runMemberList(discardLog(), []string{"--ledger", ledgerPath})
 	})
 	if out.code != 0 {
 		t.Errorf("member list exit = %d", out.code)

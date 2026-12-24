@@ -58,7 +58,7 @@ func TestInviteDraftPostsAttestation(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_ada_test")
 
 	out := captureVerb(t, func() int {
-		return runInviteDraft([]string{
+		return runInviteDraft(discardLog(), []string{
 			"--to", "cy@example.com", "--name", "cy",
 			"--reason", "climbing partner", "--hall", st.srv.URL,
 		})
@@ -77,7 +77,7 @@ func TestInviteDraftPostsAttestation(t *testing.T) {
 		}
 	}
 	// A missing field is a usage error before any request.
-	if code := runInviteDraft([]string{
+	if code := runInviteDraft(discardLog(), []string{
 		"--to", "cy@example.com", "--name", "cy", "--hall", st.srv.URL,
 	}); code != 2 {
 		t.Fatalf("reasonless draft exited %d, want 2", code)
@@ -93,7 +93,7 @@ func TestInviteCosignShowList(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_ada_test")
 
 	out := captureVerb(t, func() int {
-		return runInviteCosign([]string{"1", "--hall", st.srv.URL})
+		return runInviteCosign(discardLog(), []string{"1", "--hall", st.srv.URL})
 	})
 	if out.code != 0 || !strings.Contains(out.exit, "inv_") {
 		t.Fatalf("cosign: exit %d, output %s", out.code, out.exit)
@@ -103,7 +103,7 @@ func TestInviteCosignShowList(t *testing.T) {
 	}
 
 	out = captureVerb(t, func() int {
-		return runInviteShow([]string{"1", "--hall", st.srv.URL})
+		return runInviteShow(discardLog(), []string{"1", "--hall", st.srv.URL})
 	})
 	if out.code != 0 || !strings.Contains(out.exit, "inv_") {
 		t.Fatalf("show: exit %d, output %s", out.code, out.exit)
@@ -113,7 +113,7 @@ func TestInviteCosignShowList(t *testing.T) {
 	}
 
 	out = captureVerb(t, func() int {
-		return runInviteList([]string{"--hall", st.srv.URL})
+		return runInviteList(discardLog(), []string{"--hall", st.srv.URL})
 	})
 	if out.code != 0 {
 		t.Fatalf("list: exit %d, output %s", out.code, out.exit)
@@ -131,7 +131,7 @@ func TestInviteRefusalKeepsSentence(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_ada_test")
 
 	out := captureVerbErr(t, func() int {
-		return runInviteDraft([]string{
+		return runInviteDraft(captureLog(), []string{
 			"--to", "x@y.io", "--name", "x", "--reason", "why",
 			"--hall", st.srv.URL,
 		})
@@ -145,7 +145,7 @@ func TestInviteRefusalKeepsSentence(t *testing.T) {
 // exits 2 before any request (the keyless memberToken path is the
 // shared plumbing's, not this verb's).
 func TestInviteBareRefuses(t *testing.T) {
-	if code := runInvite([]string{}); code != 2 {
+	if code := runInvite(discardLog(), []string{}); code != 2 {
 		t.Fatalf("bare invite exited %d, want 2", code)
 	}
 }

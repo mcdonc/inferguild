@@ -9,7 +9,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os"
+	"log/slog"
 )
 
 // runLeaderboard implements `guild leaderboard`: the board, read
@@ -17,13 +17,13 @@ import (
 // rolling window, the top places in ranking order, and the count of
 // members beyond the cut. --json renders the hall's answer verbatim
 // for scripts.
-func runLeaderboard(args []string) int {
-	return memberGet("leaderboard", "/leaderboard", args,
+func runLeaderboard(log *slog.Logger, args []string) int {
+	return memberGet(log, "leaderboard", "/leaderboard", args,
 		func(body []byte) int {
 			var board leaderboardReply
 			if err := json.Unmarshal(body, &board); err != nil {
-				fmt.Fprintf(os.Stderr, "guild: leaderboard: the hall's "+
-					"answer is not a board: %v\n", err)
+				log.Error("guild: leaderboard: the hall's answer is not a "+
+					"board", "err", err)
 				return 1
 			}
 			printLeaderboard(board)

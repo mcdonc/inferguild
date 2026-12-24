@@ -25,6 +25,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/mcdonc/inferguild/internal/usage"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -236,15 +237,16 @@ func memberCall(
 
 // refused renders a refused call: status and the hall's sentence.
 // Exit 1, the house style's operational failure.
-func refused(verb string, status int, body []byte) int {
-	fmt.Fprintf(os.Stderr, "guild: %s refused: %s: %s\n",
-		verb, http.StatusText(status), strings.TrimSpace(string(body)))
+func refused(log *slog.Logger, verb string, status int, body []byte) int {
+	log.Error("guild: the call was refused",
+		"verb", verb, "status", http.StatusText(status),
+		"body", strings.TrimSpace(string(body)))
 	return 1
 }
 
 // callFailed renders a call that never reached the hall.
-func callFailed(verb string, err error) int {
-	fmt.Fprintf(os.Stderr, "guild: %s: %v\n", verb, err)
+func callFailed(log *slog.Logger, verb string, err error) int {
+	log.Error("guild: the call failed", "verb", verb, "err", err)
 	return 1
 }
 
@@ -260,35 +262,35 @@ func callFailed(verb string, err error) int {
 // there. The refusal names the rule, so a member who pasted a key
 // learns the habit.
 func memberGet(
-	memberId, path string, args []string, render func([]byte) int,
+	log *slog.Logger, memberId, path string, args []string,
+	render func([]byte) int,
 ) int {
 	fs, hall := memberFlagSet(memberId)
 	asJSON := fs.Bool("json", false, "print the hall's JSON verbatim")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, cfgCode := applyMemberConfig(fs)
+	cfg, cfgCode := applyMemberConfig(log, fs)
 	if cfgCode != 0 {
 		return cfgCode
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(os.Stderr,
-			"guild: %s takes no arguments — the member token never "+
-				"rides argv; set GUILD_TOKEN, name a tokenfile in the "+
-				"config, pipe it, or type it\n", memberId)
+		log.Error("guild: the verb takes no arguments — the member token "+
+			"never rides argv; set GUILD_TOKEN, name a tokenfile in the "+
+			"config, pipe it, or type it", "verb", memberId)
 		return 2
 	}
 	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guild: %s: %v\n", memberId, err)
+		log.Error("guild: the member token", "verb", memberId, "err", err)
 		return 2
 	}
 	status, body, err := memberCall("GET", hallOf(*hall), path, tok, nil)
 	if err != nil {
-		return callFailed(memberId, err)
+		return callFailed(log, memberId, err)
 	}
 	if status != http.StatusOK {
-		return refused(memberId, status, body)
+		return refused(log, memberId, status, body)
 	}
 	if *asJSON {
 		fmt.Println(strings.TrimSpace(string(body)))
