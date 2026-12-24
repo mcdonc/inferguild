@@ -7,6 +7,15 @@ INSERT OR IGNORE INTO members (name, created) VALUES (?, ?);
 -- name: ListMembers :many
 SELECT name FROM members ORDER BY created, name;
 
+-- name: CountMembers :one
+SELECT COUNT(*) FROM members WHERE system = 0 AND disabled = '' AND name <> 'dev';
+
+-- name: SetMemberDisabled :execrows
+UPDATE members SET disabled = ? WHERE name = ? AND disabled = '';
+
+-- name: ClearMemberDisabled :execrows
+UPDATE members SET disabled = '' WHERE name = ? AND disabled <> '';
+
 -- name: SetFloor :exec
 INSERT INTO floors (member, groats) VALUES (?, ?)
 ON CONFLICT (member) DO UPDATE SET groats = excluded.groats;
@@ -49,7 +58,7 @@ SELECT job, member, node, model, prompt, output, node_prompt, node_output, node_
 FROM metered_jobs WHERE job = ?;
 
 -- name: GetMember :one
-SELECT name, created, elevated, system FROM members WHERE name = ?;
+SELECT name, created, elevated, system, disabled FROM members WHERE name = ?;
 
 -- name: EnsureBox :exec
 INSERT INTO members (name, created, system) VALUES (?, ?, 1)

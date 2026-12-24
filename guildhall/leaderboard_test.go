@@ -325,7 +325,7 @@ func TestLeaderboardRouteIsMembersOnly(t *testing.T) {
 	defer led.Close()
 	memberTokens := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
-	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil,
+	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil, 0,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	// The production mount path, not a hand-copy of it: the gate

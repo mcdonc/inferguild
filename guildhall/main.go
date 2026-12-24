@@ -429,7 +429,7 @@ func runServer(cfg serverCfg) int {
 	// rendered them is gone; the tab is the member's read).
 	msurf := memberWiringOf(
 		memberTokens, apiKeys, led, cfg.inv.founder, cfg.floor,
-		invitesOfOf(isurf), log,
+		invitesOfOf(isurf), cfg.inv.maxMembers, log,
 	)
 	mountMemberRoutes(mux, msurf)
 	mountReleaseChannel(mux, rel, log)

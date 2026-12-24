@@ -86,6 +86,7 @@ type Member struct {
 	Created  string
 	Elevated string
 	System   int64
+	Disabled string
 }
 
 type MemberEvent struct {

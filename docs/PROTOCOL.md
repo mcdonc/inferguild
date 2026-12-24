@@ -743,6 +743,27 @@ drafts mints without a cosign, and the attestation records the
 prerogative: sponsor = cosigner = founder. This is what unblocks a
 one-member guild. The exemption belongs to the founder alone.
 
+**Member cap.** `--max-members N` (default 0, no cap) sets the
+number the founder chose: the guild stays closed at N. The boot line
+reports the cap. When the hall holds N enabled members, no more
+invitations are offered. New drafts are refused with a 403 carrying
+the rulebook's sentence, and the founder is bound: the cap is a
+capacity rule, not a trust rule.
+
+Codes already in flight refuse at redemption, so a code minted
+before the cap was hit cannot push the guild past it. A refused code
+stays live for when a slot opens, or the founder lifts the cap. A
+redemption for a member who already counts grows nothing, so it
+passes even at a full guild.
+
+The count is of enabled members only. A disabled member (#186) frees
+a slot: the disable sweep leaves a disabled mark on the member row.
+Re-admission is a fresh invitation, and the grant clears the mark.
+Re-admission at a full guild is refused. Cosigning an existing draft
+may proceed past the cap; the redemption backstop catches overflow.
+The tab's can-invite badge carries the same refusal sentence as the
+API; the can-cosign badge is untouched.
+
 ### The attestation record
 
 The ledger holds one row per invitation. The attested fields are

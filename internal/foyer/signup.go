@@ -29,6 +29,18 @@ import (
 // two surfaces run one mint — a code grants exactly once.
 var ErrInviteSpent = errors.New("invite code already used")
 
+// ErrGuildFull is the member cap's answer (#280): the guild holds
+// its size cap and the code cannot land until a slot opens. The
+// refusal is the fact, not a fault — the code stays live for the
+// next attempt, and the hall's own sentences (the rulebook's,
+// carried by the API and the tab badge) name the number; the page's
+// kind carries the same fact in the page's register, the way
+// ErrInviteSpent does.
+var ErrGuildFull = errors.New(
+	"the guild is full — the hall holds its member cap; a slot must " +
+		"open before this code can be redeemed",
+)
+
 // NameMismatch is the identity refusal: the form's display name is
 // not the attested invitee, and the invitation mints exactly that
 // person — the sponsor vouched for them, not for the person who
@@ -151,6 +163,9 @@ func (s *Surface) SignupHandler() http.Handler {
 				s.serveInviteRefusal(w, req, http.StatusConflict,
 					"this invitation was already used or has just expired — "+
 						"a code grants exactly once")
+			case errors.Is(err, ErrGuildFull):
+				s.serveInviteRefusal(w, req, http.StatusConflict,
+					ErrGuildFull.Error())
 			case errors.Is(err, ErrInviteUnknown):
 				s.serveInviteRefusal(w, req, http.StatusNotFound,
 					inviteUnknownText)

@@ -310,6 +310,16 @@ var schemaV16SQL string
 //go:embed schema_v17.sql
 var schemaV17SQL string
 
+// schemaV18SQL is migration v18 (#280): the disabled mark on the
+// member row — the founder's disable (#186) leaves its state where
+// the guild's size cap can read it. A disabled member frees a slot
+// against --max-members; a redemption re-admits the member and
+// clears the mark. Frozen at release like every migration text;
+// schema.sql is the current shape this composes into.
+//
+//go:embed schema_v18.sql
+var schemaV18SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -353,6 +363,7 @@ var migrations = []string{
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
 	schemaV10SQL, schemaV11SQL, schemaV12SQL, schemaV13SQL,
 	schemaV14SQL, schemaV15SQL, schemaV16SQL, schemaV17SQL,
+	schemaV18SQL,
 }
 
 func migrate(db *sql.DB) error {
@@ -460,7 +471,11 @@ var ErrInvitationSpent = errors.New("ledger: invitation already granted")
 // once-gate is the grant's UPDATE ... WHERE granted_at = ”: zero
 // rows is the loser, and the rollback takes the token insert with it.
 // The club's account is no one's invitee (#264): the mint refuses a
-// system member before any row is written.
+// system member before any row is written. The grant is also the
+// re-admission (#280): an invitee the founder disabled comes back
+// through a fresh invitation, and the grant clears the disabled
+// mark in the same transaction — the way back in is the invitation,
+// never the mark's erasure alone.
 func (s *Store) GrantRedeemed(invID int64, member, tokenHash string) error {
 	if member == "" {
 		return fmt.Errorf("ledger: redeem needs a member, not an empty string")
@@ -493,6 +508,13 @@ func (s *Store) GrantRedeemed(invID int64, member, tokenHash string) error {
 		}); err != nil {
 			return fmt.Errorf("ledger: redeem member %s: %w", member, err)
 		}
+		// The re-admission (#280): a disabled invitee comes back
+		// through this invitation, and the mark clears with the
+		// grant — one transaction, so a lost once-gate leaves the
+		// mark standing for the next live code.
+		if _, err := q.ClearMemberDisabled(ctx, member); err != nil {
+			return fmt.Errorf("ledger: redeem member %s: %w", member, err)
+		}
 		if err := q.InsertMemberToken(ctx, queries.InsertMemberTokenParams{
 			TokenHash: tokenHash, Member: member, Issued: now,
 		}); err != nil {
@@ -513,8 +535,13 @@ func (s *Store) GrantRedeemed(invID int64, member, tokenHash string) error {
 
 // DisableMember sweeps one member's credentials across the three
 // credential tables in one transaction (#232): member tokens, API
-// keys, linked nodes. The counts are the rows each sweep removed;
-// a zero is a normal answer for a member without that kind.
+// keys, linked nodes — and leaves the disabled mark on the member
+// row (#280), so the guild's size cap reads the member as freed.
+// A disable that sweeps nothing leaves the mark as it stood: the
+// name is unknown here or the member is already disabled, and the
+// refusal is the caller's. The counts are the rows each sweep
+// removed; a zero is a normal answer for a member without that
+// kind.
 func (s *Store) DisableMember(member string) (int, int, int, error) {
 	if member == "" {
 		return 0, 0, 0, fmt.Errorf(
@@ -533,6 +560,16 @@ func (s *Store) DisableMember(member string) (int, int, int, error) {
 		if nt, err = q.DeleteNodeTokensByMember(ctx, member); err != nil {
 			return err
 		}
+		// The mark rides the sweep's transaction: the credentials
+		// gone and the slot freed are one act, not two.
+		if mt+ak+nt > 0 {
+			if _, err := q.SetMemberDisabled(ctx,
+				queries.SetMemberDisabledParams{
+					Disabled: formatTS(time.Now()), Name: member,
+				}); err != nil {
+				return fmt.Errorf("mark %s disabled: %w", member, err)
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -548,6 +585,45 @@ func (s *Store) Members() ([]string, error) {
 		return nil, fmt.Errorf("ledger: members: %w", err)
 	}
 	return names, nil
+}
+
+// MemberCount counts the guild against its size cap (#280): the
+// enabled member rows, the common box and the dev member excluded.
+// A disabled member frees a slot and counts nowhere; the box was
+// never a member of the guild; and dev is the relay's Identify
+// default every hall seeds at boot — a member row like any other,
+// but never one of the guild's people, so the cap's number is the
+// founder's without an off-by-one. The read runs without the write
+// lock, like Members and Floor: the single connection serializes it.
+func (s *Store) MemberCount() (int, error) {
+	n, err := s.q.CountMembers(context.Background())
+	if err != nil {
+		return 0, fmt.Errorf("ledger: member count: %w", err)
+	}
+	return int(n), nil
+}
+
+// AdmitGrowth reports whether a mint for member grows the guild's
+// enabled size (#280): the name has no row, or its row carries the
+// disabled mark — the grant re-admits the disabled and adds the
+// new. A counted member grows nothing, and so does the common box:
+// the box was never a member of the guild, and the #264 gate
+// refuses its redemption on its own. The cap gate reads this before
+// the mint.
+func (s *Store) AdmitGrowth(member string) (bool, error) {
+	if member == "" {
+		return false, fmt.Errorf(
+			"ledger: admit growth needs a member, not an empty string")
+	}
+	r, err := s.q.GetMember(context.Background(), member)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf(
+			"ledger: admit growth %s: %w", member, err)
+	}
+	return r.Disabled != "", nil
 }
 
 // SetFloor records a member's floor — the assembly's number, negative or
