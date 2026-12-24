@@ -120,6 +120,9 @@ func (s *Store) DraftInvitation(
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.refuseSystemInvitee("draft invitation", invitee); err != nil {
+		return nil, err
+	}
 	r, err := s.q.DraftInvitation(context.Background(),
 		queries.DraftInvitationParams{
 			Invitee:   invitee,
@@ -133,6 +136,25 @@ func (s *Store) DraftInvitation(
 	}
 	inv := invitationOf(r)
 	return &inv, nil
+}
+
+// refuseSystemInvitee refuses an invitee that is the club's account
+// (#264): an invitation to the common box would mint a code that
+// could never be redeemed, and a dead-end code is one the
+// attestation should never reach. The box is not an invitee. The
+// caller holds the store's lock; the read runs under it.
+func (s *Store) refuseSystemInvitee(verb, invitee string) error {
+	r, err := s.q.GetMember(context.Background(), invitee)
+	if err == nil && r.System != 0 {
+		return fmt.Errorf(
+			"ledger: %s: %w — %s is not an invitee",
+			verb, ErrSystemMember, invitee,
+		)
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("ledger: %s: member %s: %w", verb, invitee, err)
+	}
+	return nil
 }
 
 // SelfExecuteInvitation records the founder's prerogative: sponsor
@@ -152,6 +174,11 @@ func (s *Store) SelfExecuteInvitation(
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.refuseSystemInvitee(
+		"self-execute invitation", invitee,
+	); err != nil {
+		return nil, err
+	}
 	now := formatTS(time.Now())
 	r, err := s.q.SelfExecuteInvitation(context.Background(),
 		queries.SelfExecuteInvitationParams{

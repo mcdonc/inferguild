@@ -456,9 +456,9 @@ func (s *Store) GrantRedeemed(invID int64, member, tokenHash string) error {
 		switch {
 		case err == nil && r.System != 0:
 			return fmt.Errorf(
-				"ledger: redeem invitation %d: %s is the club's account — "+
-					"an invitation to it mints no member token",
-				invID, member,
+				"ledger: redeem invitation %d: %w — %s is not an invitee "+
+					"and mints no member token",
+				invID, ErrSystemMember, member,
 			)
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return fmt.Errorf("ledger: redeem: member %s: %w", member, err)
@@ -547,10 +547,11 @@ func (s *Store) SetFloor(member string, groats int64) error {
 	r, err := s.q.GetMember(context.Background(), member)
 	if err == nil && r.System != 0 {
 		return fmt.Errorf(
-			"ledger: floor %d for %s: the club's account holds no floor — "+
-				"it does not spend against one",
+			"ledger: floor %d for %s: %w — it holds no floor and does "+
+				"not spend against one",
 			groats,
 			member,
+			ErrSystemMember,
 		)
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

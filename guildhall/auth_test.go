@@ -206,6 +206,50 @@ func TestIdentifyOfWiring(t *testing.T) {
 	}
 }
 
+// TestIdentifyOfRefusesTheClubAccount pins the runtime backstop
+// (#264): an API key that names the common box — one a legacy store
+// or a seed file could carry — authenticates nowhere. The issuance
+// doors refuse the name, so the row here is raw, but the seam that
+// resolves a key to a member consults the flag and refuses it, the
+// same fixed refusal and no oracle. An ordinary key resolves.
+func TestIdentifyOfRefusesTheClubAccount(t *testing.T) {
+	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("open ledger: %v", err)
+	}
+	t.Cleanup(func() { led.Close() })
+	// Plant the box's key the way a pre-gate store would carry it.
+	boxTok := "sk_" + strings.Repeat("ab", 32)
+	if _, err := led.DB().Exec(
+		"INSERT INTO api_keys (token_hash, member, label, issued)"+
+			" VALUES (?, 'common-box', 'pi', '2026-01-01T00:00:00Z')",
+		apikey.Fingerprint(boxTok),
+	); err != nil {
+		t.Fatalf("plant the box's key: %v", err)
+	}
+	identify := identifyOf(
+		membertoken.NewMap(nil), credstore.NewAPIKeys(led), led,
+		slog.Default(),
+	)
+	req, _ := http.NewRequest(
+		http.MethodPost, "http://x/v1/chat/completions", nil,
+	)
+	req.Header.Set("Authorization", "Bearer "+boxTok)
+	if member, _, ok := identify(req); ok {
+		t.Fatalf("a key naming the club's account authenticated "+
+			"as %q; want a refusal", member)
+	}
+	// An ordinary member's key resolves, flag or no flag.
+	aliceTok, err := credstore.NewAPIKeys(led).Issue("alice", "laptop-openai")
+	if err != nil {
+		t.Fatalf("issue alice's key: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+aliceTok)
+	if member, _, ok := identify(req); !ok || member != "alice" {
+		t.Fatalf("an ordinary key did not resolve: %q, %v", member, ok)
+	}
+}
+
 // TestAuthedBootWithoutSeedsBoots pins the post-#232 boot rule:
 // auth on, no seed files — the ledger alone carries every
 // credential, so the hall boots and serves. The pre-#232 shape

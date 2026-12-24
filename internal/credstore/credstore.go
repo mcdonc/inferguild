@@ -290,10 +290,19 @@ func (s *NodeTokens) Mint(nodeID, token string) error {
 }
 
 // Bind records which member a node belongs to; an unknown node is
-// an error, symmetric with Revoke.
+// an error, symmetric with Revoke. The club's account binds no node
+// (#264): it serves nowhere.
 func (s *NodeTokens) Bind(nodeID, member string) error {
 	if nodeID == "" {
 		return fmt.Errorf("credstore: bind needs a node id, not empty")
+	}
+	refuse, err := refusesSystem(queries.New(s.led.DB()), member)
+	if err != nil {
+		return fmt.Errorf("credstore: bind node: %w", err)
+	}
+	if refuse {
+		return errors.New("credstore: the club's account binds no node " +
+			"— it serves nowhere")
 	}
 	n, err := queries.New(s.led.DB()).BindNodeToken(
 		context.Background(),
@@ -463,6 +472,17 @@ func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
 				if row.Member == "" {
 					return 0, fmt.Errorf("row %s carries no member", h)
 				}
+				refuse, err := refusesSystem(q, row.Member)
+				if err != nil {
+					return 0, err
+				}
+				if refuse {
+					return 0, fmt.Errorf(
+						"row %s names the club's account — it holds no "+
+							"member token",
+						h,
+					)
+				}
 				issued := row.Issued
 				if issued == "" {
 					issued = now()
@@ -532,6 +552,17 @@ func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
 				if row.Member == "" {
 					return 0, fmt.Errorf("row %s carries no member", h)
 				}
+				refuse, err := refusesSystem(q, row.Member)
+				if err != nil {
+					return 0, err
+				}
+				if refuse {
+					return 0, fmt.Errorf(
+						"row %s names the club's account — it holds no "+
+							"api key",
+						h,
+					)
+				}
 				issued := row.Issued
 				if issued == "" {
 					issued = now()
@@ -577,6 +608,19 @@ func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 			}
 			n := 0
 			for id, row := range rows {
+				if row.Member != "" {
+					refuse, err := refusesSystem(q, row.Member)
+					if err != nil {
+						return 0, err
+					}
+					if refuse {
+						return 0, fmt.Errorf(
+							"row %s names the club's account — it binds "+
+								"no node",
+							id,
+						)
+					}
+				}
 				if err := q.InsertNodeTokenIfAbsent(context.Background(),
 					queries.InsertNodeTokenIfAbsentParams{
 						NodeID: id, Token: identity.Fingerprint(row.Token),

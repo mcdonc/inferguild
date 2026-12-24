@@ -137,9 +137,9 @@ func giftPartners(
 		}
 		if m == from && r.System != 0 {
 			return fmt.Errorf(
-				"ledger: gift %s → %s: %s is the club's account — groats "+
-					"leave it only by draw or assembly spending, never by gift",
-				from, to, from,
+				"ledger: gift %s → %s: %w — groats leave it only by "+
+					"draw or assembly spending, never by gift",
+				from, to, ErrSystemMember,
 			)
 		}
 	}
