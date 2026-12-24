@@ -58,7 +58,7 @@ func (s *Store) Gift(
 		)
 	}
 	// The note is one line: a newline would break the tab's
-	// rendering and the journal's one-entry-per-line reading.
+	// rendering.
 	if strings.ContainsAny(note, "\n\r") {
 		return 0, errors.New(
 			"ledger: a gift's note is one line, and this one is not",

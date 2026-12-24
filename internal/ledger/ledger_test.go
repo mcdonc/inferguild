@@ -585,7 +585,7 @@ func TestEarningsMatchesJournal(t *testing.T) {
 		}
 	}
 	// bob's numbers, stated: 5 + 4 + 6 earned (the voided 3 earns
-	// nothing), balance 5 + 4 + 6 − 2 = 13.
+	// nothing). The balance is derived below.
 	if got, _ := s.Earnings("bob"); got != 15 {
 		t.Errorf("Earnings(bob) = %d, want 15", got)
 	}
