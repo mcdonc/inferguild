@@ -14,17 +14,68 @@ whom. No money changes hands.
 > [issue #1](https://github.com/mcdonc/inferguild/issues/1).
 > The member's joining story: [docs/JOINING.md](docs/JOINING.md).
 > Full design notes: [docs/DESIGN.md](docs/DESIGN.md).
+> The wire protocol: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 > Engines (bring your own — the attach contract): [docs/ENGINES.md](docs/ENGINES.md).
 >
 > **Name:** the project is the loom; each deployment is *an* inferguild
 > ("spin one up for your friends"). Distinctive launch names held in
 > reserve: *Needfire*, *Longhall*, *Guildmoot*.
 
+Go rationale: a single binary is easier to distribute to club members
+than a Python distribution. Go is not necessarily a hard requirement.
+
+Most problematic issues right now:
+
+- balancing and fairness (the common box, drafts, earning groats,
+  gifting groats, reliability).
+- reliability
+- complexity
+
+## The spirit: a gift economy
+
+The guild runs on the rules of a gift economy, not a market.
+
+- **A group of friends, not a business.** Members know each other.
+  There is no operator, no payment processor, and no legal department.
+- **Less beholden to the labs.** Frontier inference is consolidating
+  into a few companies. A guild depends on none of their prices,
+  their payment processors, or their product decisions.
+- **No hardware necessary.** A member doesn't need to serve up a model
+  to be a guild member. He can draw from the common box or accept a
+  gift of groats from a friend so as not to drop to his floor.
+- **Local and guild hardware first.** Do the heavy, everyday work on
+  local or guild GPUs. Reach for frontier models sparingly, when the
+  job truly needs them.
+- **Efficiency through difference.** Members' idle hours often
+  coincide with each other's demand hours. My GPU sleeps while you
+  work; yours serves while I sleep. Pooling across time zones and
+  machines keeps more silicon busy than any one owner could — the
+  babysitting-co-op trick, applied to silicon.
+- **Electricity, not margin.** The real cost is electricity on
+  machines people already own — roughly $0.30 per million tokens, at
+  parity with the cheapest hosted APIs, with no margin and no capital
+  to pay off.
+- **Lend what is spare.** You may offer your GPU and the models on it
+  to the club. While your own work needs the GPU, the offering is
+  removed transparently. Members lend dead hours, never live ones.
+- **No request goes unserved.** Availability allowing, the guild aims
+  to answer every request from some member's hardware.
+- **Membership is personal.** A current member invites a newcomer,
+  and a second member cosigns. The total number of members is capped,
+  so the group keeps knowing each other.
+- **Privacy as far as technology allows, and no farther.** Every
+  request carries a sensitivity tier, and the honest limits are
+  written down rather than promised away.
+
 ## How it works
 
 1. **One API.** Anything that speaks the OpenAI chat API can use the
    guild — curl, apps, coding agents like Claude Code or pi. You ask
-   for a model by name, like on any hosted service.
+   for a model by name, like on any hosted service. Each app gets its
+   own API key: `guild issue` mints one, `guild revoke` kills a leaked
+   one. A pi extension ships with the project. It discovers the
+   served model list live from the guildhall, so the picker never
+   rots.
 2. **Member machines do the work.** On a machine with a GPU, `guild
    serve` runs the daemon: it meters an OpenAI-compatible engine the
    member already runs — llama-server, vLLM, Radiance, Ollama, oMLX —
@@ -32,33 +83,54 @@ whom. No money changes hands.
    server (the **guildhall**), offers spare GPU hours, and streams
    answers back. It connects *out* — no open ports, no VPN, works behind
    any home router.
-3. **Your own computer always wins.** The daemon never holds your GPU
+3. **The hall routes.** A request arrives at the guildhall, and the
+   hall routes it to a member's machine. Members' copies of the same
+   model wind up together in a pool, and the hall spreads load across
+   the pool. The hall also prefers to send a conversation back to the
+   machine that already holds its model in memory, so a hot model
+   keeps answering without a reload.
+4. **Your own computer always wins.** The daemon never holds your GPU
    hostage: when your own work needs the GPU, it notices within
    moments, stops taking guild work, and frees the model's memory —
-   and you can always tell it directly (`guild pause`). Members
-   lend dead hours, never live ones.
-4. **It runs a tab, not a market.** Every account starts at zero.
+   and you can always tell it directly (`guild pause` and `guild
+   resume`). A node that flaps between offered and withdrawn is
+   debounced, so the club's routing stays steady. The club nudges the
+   quiet: serve nothing for a week and you get one mail. Pausing is
+   normal and never mails.
+5. **It runs a tab, not a market.** Every account starts at zero.
    Using the club takes your balance negative, down to a personal
-   limit (your **floor**). Serving completions or doing club chores earns
-   it back. No member can ever cash out — the
-   ledger exists so sharing stays fair between friends, not to create
-   income.
-5. **Only checked models are served.** The club keeps a signed catalog
+   limit (your **floor**). Serving completions or doing club chores
+   earns it back. No member can ever cash out — the ledger exists so
+   sharing stays fair between friends, not to create income. Surplus
+   sweeps into the club's account (the **common box**) each cycle, and
+   members at their floor draw from it. At launch the club mints a
+   small seed of groats into the box, so a new member at the floor has
+   somewhere to draw before any surplus exists. Members can gift
+   groats to one another. The foyer, the club's front page, posts a
+   leaderboard of groats released and reliability, and `guild tab`
+   shows your whole record: balance, limit, entries, and proposals.
+6. **Only checked models are served.** The club keeps a signed catalog
    (the **Book of Rates**): which models, which quantizations, which
    GPUs they fit, and the price. A machine may only serve catalog
-   models, and each offer carries its own kind of check. Naming the
-   weights folder an attached engine loads lets the daemon verify the
-   files byte by byte against the catalog; the model also keeps
-   answering the club's periodic test questions against the real
-   model's reference answers. A model standing on its member's word
-   alone is offered only where the asker accepts
-   that. So `qwen3-32b-q4` is a guarantee, not a label, and the
-   catalog says which one.
-6. **Members set the rules.** Prices, floors, the catalog, and policy
+   models, and each offer carries its own kind of check. A new model
+   starts as a proposal: the daemon on a member's machine measures the
+   weights, drafts the entry, and the founder blesses it; the model
+   joins the offer with the next catalog update. Naming the weights
+   folder an attached engine loads lets the daemon verify the files
+   byte by byte against the catalog — the weights never leave the
+   member's hands. The model also keeps answering the club's periodic
+   test questions against the real model's reference answers. A model
+   standing on its member's word alone is offered only where the
+   asker accepts that. So `qwen3-32b-q4` is a guarantee, not a label,
+   and the catalog says which one.
+7. **Members set the rules.** Prices, floors, the catalog, and policy
    are decided at the members' meeting (the **assembly**). A trusted
    member runs the software that carries them out — the guildhall, a
    small server that costs about $5 a month to host.
-7. **Small on purpose.** All of this works because the group knows
+8. **Leaving is one command.** It uninstalls everything the club put
+   on your machine. No residue. Your engine was never the club's, and
+   it keeps running untouched.
+9. **Small on purpose.** All of this works because the group knows
    each other — at club size, a defaulted tab means losing your
    friends' trust. Tools for strangers — real money, an operator,
    lawyers at scale — are out of scope by design.
@@ -95,6 +167,7 @@ whom. No money changes hands.
   encryption fixes that on home GPUs today. So every request carries a
   *sensitivity tier*: **local** (never leaves your machine),
   **trusted** (only members you vouch for), or **open** (any member).
+  The tiers exist so you choose how far that view reaches.
 - The daemon has no logging code at all. "No logs" is an absence in
   the program, not a promise in a config file. The tests keep it
   absent: a canary job's markers must never appear in a log line, on
@@ -112,18 +185,6 @@ whom. No money changes hands.
 The full threat table, the disclosure ladder, and the deferred pieces:
 [DESIGN.md — privacy](docs/DESIGN.md#privacy-model) and
 [DESIGN.md — lawfulness](docs/DESIGN.md#lawfulness).
-
-## Why bother
-
-- Frontier inference is consolidating into a few companies. A guild is
-  independent of their prices, their payment processors, and their
-  product decisions.
-- The real cost is electricity on machines people already own —
-  roughly $0.30 per million tokens, at parity with the cheapest
-  hosted APIs, with no margin and no capital to pay off.
-- Pooling pays because members *differ*: my GPU is idle while I sleep,
-  yours is idle while you work. Together we cover each other around
-  the clock — the babysitting-co-op trick, applied to silicon.
 
 ## Plan
 
@@ -170,6 +231,7 @@ Full comparison and the empty-lane note:
 | floor          | per-member credit limit, set by the assembly |
 | common box     | the club's own account — opt-out surplus sweeps on the assembly's interval (daily by default), distributed floor-first |
 | draw cap       | how much a member may draw from the common box per sweep interval, set by the assembly |
+| foyer          | the club's front page, with its leaderboard |
 | Book of Rates  | the model catalog and price list            |
 | sharpened      | a cheating node (doctored goods)            |
 | assembly       | a members' meeting / governance vote        |
