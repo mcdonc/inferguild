@@ -629,7 +629,7 @@ func TestProposalRoutesFounderGated(t *testing.T) {
 		t.Fatalf("Issue(founder): %v", err)
 	}
 	msurf := memberWiringOf(memberTokens, nil, s.led, "founder", -100,
-		nil, discardLogger())
+		nil, 0, discardLogger())
 	mux := http.NewServeMux()
 	mountProposalRoutes(mux, s.q, founderGateOf(msurf))
 	srv := httptest.NewServer(mux)

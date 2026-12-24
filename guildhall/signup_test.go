@@ -71,7 +71,7 @@ func signupHall(t *testing.T) (
 		log: log, floorDefault: -100,
 	}
 	msurf := memberWiringOf(memberTokens, apiKeys, led, "founder", -100,
-		isurf.badgesOf, log)
+		isurf.badgesOf, 0, log)
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	mountInvitationRoutes(mux, isurf)

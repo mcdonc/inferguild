@@ -31,12 +31,20 @@
 -- it holds a balance and receives gifts like any member — but it
 -- holds no floor, binds no node, and carries no API key. Every
 -- member other than the box carries 0.
+--
+-- The disabled column is the founder's disable mark (#186's state,
+-- #280's read): a timestamp when the disable swept the member's
+-- credentials, '' when the member stands. A disabled member frees
+-- a slot against the guild's --max-members cap and counts nowhere;
+-- a redemption re-admits the member and clears the mark in the
+-- grant's own transaction (#280).
 
 CREATE TABLE IF NOT EXISTS members (
     name     TEXT PRIMARY KEY,
     created  TEXT NOT NULL,
     elevated TEXT NOT NULL DEFAULT '',
-    system   INTEGER NOT NULL DEFAULT 0
+    system   INTEGER NOT NULL DEFAULT 0,
+    disabled TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS floors (

@@ -170,7 +170,7 @@ func inviteHallLog(
 		mux, nodes, led, hub.New(hub.Config{}), -100,
 	)
 	msurf := memberWiringOf(memberTokens, nil, led,
-		founder, -100, isurf.badgesOf, log)
+		founder, -100, isurf.badgesOf, 0, log)
 	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -502,8 +502,9 @@ func TestMemberElevateCLI(t *testing.T) {
 }
 
 // TestInviteFlagValidation pins the boot gate: percentages outside
-// (0, 100] are refused, a negative cap is refused, and a sender
-// named without its relay is refused. A relay named without its
+// (0, 100] are refused, a negative cap is refused, a negative
+// member cap is refused (#280), and a sender named without its
+// relay is refused. A relay named without its
 // sender is accepted — the transport is shared (#121), so the
 // relay may stand for the founder's notices alone; invite mail
 // then degrades to hand-delivery.
@@ -513,6 +514,8 @@ func TestInviteFlagValidation(t *testing.T) {
 		"sane defaults": {sponsorPct: 10, cosignerPct: 50,
 			sponsorWait: 90 * day, cosignerWait: 180 * day},
 		"caps disabled": {sponsorPct: 10, cosignerPct: 50},
+		"member cap set": {sponsorPct: 10, cosignerPct: 50,
+			maxMembers: 20},
 		"relay + from": {sponsorPct: 10, cosignerPct: 50,
 			sponsorWait: 90 * day, cosignerWait: 180 * day,
 			smtpAddr: "relay.example:25", smtpFrom: "hall@g.example"},
@@ -528,6 +531,8 @@ func TestInviteFlagValidation(t *testing.T) {
 		"over pct": {sponsorPct: 10, cosignerPct: 101},
 		"negative cap": {sponsorPct: 10, cosignerPct: 50,
 			sponsorWait: -day, cosignerWait: day},
+		"negative member cap": {sponsorPct: 10, cosignerPct: 50,
+			maxMembers: -1},
 		"from without relay": {sponsorPct: 10, cosignerPct: 50,
 			sponsorWait: day, cosignerWait: day, smtpFrom: "h@g.example"},
 	} {
@@ -538,8 +543,8 @@ func TestInviteFlagValidation(t *testing.T) {
 }
 
 // TestInviteNote pins the boot line's segment: the limits in force,
-// the founder, and the mail posture — and silence when the surface
-// is not mounted.
+// the member cap (#280), the founder, and the mail posture — and
+// silence when the surface is not mounted.
 func TestInviteNote(t *testing.T) {
 	c := inviteCfg{sponsorPct: 10, cosignerPct: 50,
 		sponsorWait: 90 * 24 * time.Hour, cosignerWait: 180 * 24 * time.Hour,
@@ -548,11 +553,20 @@ func TestInviteNote(t *testing.T) {
 	note := inviteNote(c, true)
 	for _, want := range []string{
 		"sponsor 10% or 90d", "cosign 50% or 180d",
-		"founder founder", "mail via relay.example:25",
+		"member cap off", "founder founder",
+		"mail via relay.example:25",
 	} {
 		if !strings.Contains(note, want) {
 			t.Errorf("note %q lacks %q", note, want)
 		}
+	}
+	// The cap set (#280): the boot line carries the number.
+	cCap := c
+	cCap.maxMembers = 20
+	if got := inviteNote(cCap, true); !strings.Contains(
+		got, "member cap 20",
+	) {
+		t.Errorf("capped note = %q; want the member cap", got)
 	}
 	if got := inviteNote(c, false); got != "" {
 		t.Errorf("unmounted note = %q, want silence", got)

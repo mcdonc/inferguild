@@ -1,6 +1,7 @@
 package invite
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -207,24 +208,79 @@ func TestOldGuildCapAdmits(t *testing.T) {
 }
 
 // TestValidate pins the flag gate: percentages live in (0, 100],
-// caps are zero or positive.
+// caps are zero or positive, and the member cap is zero or
+// positive.
 func TestValidate(t *testing.T) {
 	for name, l := range map[string]Limits{
-		"sane defaults": {10, 50, 90 * 24 * time.Hour, 180 * 24 * time.Hour},
-		"caps disabled": {10, 50, 0, 0},
+		"sane defaults": {
+			SponsorPct: 10, CosignerPct: 50,
+			SponsorMaxWait:  90 * 24 * time.Hour,
+			CosignerMaxWait: 180 * 24 * time.Hour,
+		},
+		"caps disabled": {
+			SponsorPct: 10, CosignerPct: 50,
+		},
+		"member cap set": {
+			SponsorPct: 10, CosignerPct: 50, MaxMembers: 20,
+		},
 	} {
 		if err := l.Validate(); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	for name, l := range map[string]Limits{
-		"zero pct":     {0, 50, 0, 0},
-		"over pct":     {10, 101, 0, 0},
-		"negative cap": {10, 50, -time.Hour, 0},
+		"zero pct": {SponsorPct: 0, CosignerPct: 50},
+		"over pct": {SponsorPct: 10, CosignerPct: 101},
+		"negative cap": {
+			SponsorPct: 10, CosignerPct: 50,
+			SponsorMaxWait: -time.Hour,
+		},
+		"negative member cap": {
+			SponsorPct: 10, CosignerPct: 50, MaxMembers: -1,
+		},
 	} {
 		if err := l.Validate(); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// TestMayAdmit pins the size cap (#280): the gate is pure, the
+// sentence carries the number, and the cap binds everyone — the
+// founder's name is no exception, because this is a capacity rule,
+// not a trust rule.
+func TestMayAdmit(t *testing.T) {
+	g, _ := base()
+	g.Limits.MaxMembers = 3
+	// Under the cap: every count below it admits.
+	for _, members := range []int{0, 1, 2} {
+		if err := MayAdmit(g, members); err != nil {
+			t.Fatalf("%d members under a cap of 3 refused: %v",
+				members, err)
+		}
+	}
+	// At the cap: the refusal, with the number in it.
+	err := MayAdmit(g, 3)
+	if err == nil {
+		t.Fatal("a full guild was admitted one more member")
+	}
+	var full *GuildFull
+	if !errors.As(err, &full) || full.Cap != 3 {
+		t.Fatalf("refusal = %v; want the GuildFull typed refusal", err)
+	}
+	if !strings.Contains(err.Error(), "3 members") {
+		t.Errorf("refusal %q lacks the cap's number", err)
+	}
+	// Past the cap the same sentence holds — the count cannot
+	// outrun the gate.
+	if err := MayAdmit(g, 9); err == nil ||
+		!strings.Contains(err.Error(), "3 members") {
+		t.Errorf("past-cap guild = %v; want the same refusal", err)
+	}
+	// No cap: every count admits.
+	g.Limits.MaxMembers = 0
+	if err := MayAdmit(g, 10000); err != nil {
+		t.Fatalf("capless guild refused: %v", err)
 	}
 }
 

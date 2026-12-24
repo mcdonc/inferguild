@@ -29,14 +29,16 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// inviteCfg is the resolved invitation flags — the four limits,
-// the founder's name, and the mail relay. main validates the flag
-// values; runServer wires the surface from them.
+// inviteCfg is the resolved invitation flags — the four tenure
+// limits, the member cap (#280), the founder's name, and the mail
+// relay. main validates the flag values; runServer wires the
+// surface from them.
 type inviteCfg struct {
 	sponsorPct   float64
 	cosignerPct  float64
 	sponsorWait  time.Duration
 	cosignerWait time.Duration
+	maxMembers   int
 	founder      string
 	smtpAddr     string
 	smtpFrom     string
@@ -55,6 +57,7 @@ func (c *inviteCfg) validate() error {
 		CosignerPct:     c.cosignerPct,
 		SponsorMaxWait:  c.sponsorWait,
 		CosignerMaxWait: c.cosignerWait,
+		MaxMembers:      c.maxMembers,
 	}
 	if err := l.Validate(); err != nil {
 		return err
@@ -75,6 +78,7 @@ func (c *inviteCfg) limits() invite.Limits {
 		CosignerPct:     c.cosignerPct,
 		SponsorMaxWait:  c.sponsorWait,
 		CosignerMaxWait: c.cosignerWait,
+		MaxMembers:      c.maxMembers,
 	}
 }
 
@@ -93,9 +97,10 @@ func senderOf(c *inviteCfg) mail.Sender {
 }
 
 // addInviteFlags declares #117's flags on the daemon's flag set
-// and returns the resolved values: the four limits, the founder's
-// name, and the mail relay. Defaults are the issue's sane ones —
-// 10% and 50% of guild lifetime, capped at 90d and 180d.
+// and returns the resolved values: the four limits, the member cap
+// (#280), the founder's name, and the mail relay. Defaults are the
+// issue's sane ones — 10% and 50% of guild lifetime, capped at 90d
+// and 180d, and no member cap.
 func addInviteFlags(fs *pflag.FlagSet) *inviteCfg {
 	c := &inviteCfg{}
 	fs.Float64Var(
@@ -116,6 +121,12 @@ func addInviteFlags(fs *pflag.FlagSet) *inviteCfg {
 		&c.cosignerWait, "cosign-max-wait", 180*24*time.Hour,
 		"high-water cap on the cosigner's tenure requirement (#117; "+
 			"0 disables the cap)",
+	)
+	fs.IntVar(
+		&c.maxMembers, "max-members", 0,
+		"the most enabled members the guild holds: at the cap no new "+
+			"draft is offered and live codes refuse at redemption (#280); "+
+			"a disabled member frees a slot; 0 means no cap",
 	)
 	fs.StringVar(
 		&c.founder, "founder", "",
@@ -247,9 +258,10 @@ func inviteLookupOf(
 }
 
 // inviteNote is the boot line's invitation segment (#117): the
-// limits in force, the founder, and the mail posture — reported at
-// boot, as the issue asks, so the operator reads the guild's
-// vetting rule without opening the ledger.
+// limits in force, the member cap (#280), the founder, and the
+// mail posture — reported at boot, as the issue asks, so the
+// operator reads the guild's vetting rule without opening the
+// ledger.
 func inviteNote(c inviteCfg, mounted bool) string {
 	if !mounted {
 		return ""
@@ -262,12 +274,16 @@ func inviteNote(c inviteCfg, mounted bool) string {
 	if founder == "" {
 		founder = "none set"
 	}
+	memberCap := "off"
+	if c.maxMembers > 0 {
+		memberCap = strconv.Itoa(c.maxMembers)
+	}
 	return "; invitations: sponsor " + strconv.FormatFloat(
 		c.sponsorPct, 'g', -1, 64,
 	) + "% or " + humanWait(c.sponsorWait) + ", cosign " +
 		strconv.FormatFloat(c.cosignerPct, 'g', -1, 64) + "% or " +
-		humanWait(c.cosignerWait) + ", founder " + founder +
-		", mail " + mailWord
+		humanWait(c.cosignerWait) + ", member cap " + memberCap +
+		", founder " + founder + ", mail " + mailWord
 }
 
 // humanWait renders a cap for the boot line: whole days when the
@@ -438,15 +454,7 @@ func (s *inviteSurface) draftHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	facts, err := s.factsOf(member)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := invite.MayDraft(frame, facts); err != nil {
-		// 403 with the rulebook's sentence: the refusal is the
-		// account badge's reason, word for word.
-		http.Error(w, err.Error(), http.StatusForbidden)
+	if !s.draftGate(w, frame, member) {
 		return
 	}
 	if invite.SelfExecutes(s.founder, member) {
@@ -824,7 +832,18 @@ func (s *inviteSurface) badgesOf(member string) account.Invites {
 		return refuseAll(err.Error())
 	}
 	var b account.Invites
-	if err := invite.MayDraft(frame, facts); err != nil {
+	// The cap rides the invite badge (#280): a full guild offers
+	// no draft to anyone, the founder included, and the badge
+	// says the same word the API would. The cosign badge is
+	// untouched — cosigning an existing draft may proceed, and the
+	// redemption backstop catches overflow.
+	members, err := s.led.MemberCount()
+	if err != nil {
+		return refuseAll(err.Error())
+	}
+	if err := invite.MayAdmit(frame, members); err != nil {
+		b.NotInvite = err.Error()
+	} else if err := invite.MayDraft(frame, facts); err != nil {
 		b.NotInvite = err.Error()
 	} else {
 		b.CanInvite = true
@@ -881,6 +900,16 @@ func signupOf(
 			return foyer.SignupGrant{}, &foyer.NameMismatch{
 				Attested: inv.Invitee,
 			}
+		}
+		// The cap's backstop (#280): the mint grows the guild for
+		// a new or disabled invitee, and a growth at the cap is
+		// refused — the code stays live for when a slot opens.
+		if err := admitGate(s.led, s.limits.MaxMembers, name); err != nil {
+			var full *invite.GuildFull
+			if errors.As(err, &full) {
+				return foyer.SignupGrant{}, foyer.ErrGuildFull
+			}
+			return foyer.SignupGrant{}, s.broken(err, "admit", name)
 		}
 		tok, hashHex, err := membertoken.Mint(name)
 		if err != nil {

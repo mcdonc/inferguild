@@ -130,6 +130,18 @@ func (q *Queries) BindNodeToken(ctx context.Context, arg BindNodeTokenParams) (i
 	return result.RowsAffected()
 }
 
+const clearMemberDisabled = `-- name: ClearMemberDisabled :execrows
+UPDATE members SET disabled = '' WHERE name = ? AND disabled <> ''
+`
+
+func (q *Queries) ClearMemberDisabled(ctx context.Context, name string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearMemberDisabled, name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const cosignInvitation = `-- name: CosignInvitation :one
 UPDATE invitations
 SET cosigner = ?, cosigned_at = ?, status = 'signed'
@@ -176,6 +188,17 @@ func (q *Queries) CountMemberEventsInWindow(ctx context.Context, arg CountMember
 		arg.Ts,
 		arg.Ts_2,
 	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countMembers = `-- name: CountMembers :one
+SELECT COUNT(*) FROM members WHERE system = 0 AND disabled = '' AND name <> 'dev'
+`
+
+func (q *Queries) CountMembers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countMembers)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -615,7 +638,7 @@ func (q *Queries) GetInvitationByCode(ctx context.Context, code string) (Invitat
 }
 
 const getMember = `-- name: GetMember :one
-SELECT name, created, elevated, system FROM members WHERE name = ?
+SELECT name, created, elevated, system, disabled FROM members WHERE name = ?
 `
 
 func (q *Queries) GetMember(ctx context.Context, name string) (Member, error) {
@@ -626,6 +649,7 @@ func (q *Queries) GetMember(ctx context.Context, name string) (Member, error) {
 		&i.Created,
 		&i.Elevated,
 		&i.System,
+		&i.Disabled,
 	)
 	return i, err
 }
@@ -1901,6 +1925,23 @@ type SetFloorParams struct {
 func (q *Queries) SetFloor(ctx context.Context, arg SetFloorParams) error {
 	_, err := q.db.ExecContext(ctx, setFloor, arg.Member, arg.Groats)
 	return err
+}
+
+const setMemberDisabled = `-- name: SetMemberDisabled :execrows
+UPDATE members SET disabled = ? WHERE name = ? AND disabled = ''
+`
+
+type SetMemberDisabledParams struct {
+	Disabled string
+	Name     string
+}
+
+func (q *Queries) SetMemberDisabled(ctx context.Context, arg SetMemberDisabledParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setMemberDisabled, arg.Disabled, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setSweepOptOut = `-- name: SetSweepOptOut :exec

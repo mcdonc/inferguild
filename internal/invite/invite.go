@@ -1,9 +1,10 @@
 // Package invite is the invitation's rulebook (#117): the tenure
-// math, the two-signature policy decisions, the code mint, and the
-// invite mail's text — all pure, no store and no HTTP, so the
-// properties the issue pins (never wait longer than the cap; the
-// percentage only shortens the wait; no code before both
-// signatures) are testable without a ledger.
+// math, the two-signature policy decisions, the guild's member cap
+// (#280), the code mint, and the invite mail's text — all pure, no
+// store and no HTTP, so the properties the issue pins (never wait
+// longer than the cap; the percentage only shortens the wait; no
+// code before both signatures; no invitation past the member cap)
+// are testable without a ledger.
 //
 // The store half lives in internal/ledger (the attestation rows and
 // their guarded lifecycle); the guildhall wires the two together
@@ -21,18 +22,22 @@ import (
 
 // Limits is the resolved flag set: the two tenure percentages of
 // guild lifetime and the two high-water caps that bound them (0
-// disables a cap, leaving the pure-percentage rule).
+// disables a cap, leaving the pure-percentage rule), and the
+// guild's member cap (#280) — the most enabled members the hall
+// holds before it stops offering invitations (0 disables).
 type Limits struct {
 	SponsorPct      float64 // percent of guild lifetime a sponsor needs
 	CosignerPct     float64 // percent of guild lifetime a cosigner needs
 	SponsorMaxWait  time.Duration
 	CosignerMaxWait time.Duration
+	MaxMembers      int // enabled members the guild holds; 0 = no cap
 }
 
 // Validate refuses the limits no guild can mean: a percentage
 // outside (0, 100] never qualifies anyone (0 means everyone, 100 or
-// more means nobody without a cap), and a negative cap is a
-// duration typo.
+// more means nobody without a cap), a negative cap is a
+// duration typo, and a negative member cap is the same typo one
+// knob over.
 func (l Limits) Validate() error {
 	for _, p := range []struct {
 		flag string
@@ -61,6 +66,13 @@ func (l Limits) Validate() error {
 				c.flag, c.cap,
 			)
 		}
+	}
+	if l.MaxMembers < 0 {
+		return fmt.Errorf(
+			"--max-members is %d — the cap is zero (no cap) or a positive "+
+				"member count",
+			l.MaxMembers,
+		)
 	}
 	return nil
 }
@@ -241,6 +253,37 @@ func ValidEmail(s string) bool {
 // cosign: the founder's alone.
 func SelfExecutes(founder, sponsor string) bool {
 	return founder != "" && sponsor == founder
+}
+
+// GuildFull is the member cap's refusal (#280): the guild holds
+// its size cap and no more invitations land until a slot opens.
+// The sentence carries the number, and the surfaces classify by
+// type — the draft answers 403, the redeem answers 409 and keeps
+// the code live, the tab badge carries the sentence as the invite
+// no's reason, and the signup seam wraps it as its own kind. A
+// store fault is not this: the seam tells them apart.
+type GuildFull struct{ Cap int }
+
+func (e *GuildFull) Error() string {
+	return fmt.Sprintf(
+		"the guild is closed at %d members — a slot must open (a "+
+			"disable frees one) before another invitation is offered",
+		e.Cap,
+	)
+}
+
+// MayAdmit says whether the guild may take one more member: nil
+// grants, the error is the refusal the draft, the tab badge, and
+// the mint's backstop all show. members is the enabled member
+// count — disabled members free their slots (#186), and the common
+// box was never one. The cap is a capacity rule, not a trust rule:
+// it binds everyone, the founder included. 0 means no cap.
+func MayAdmit(g Guild, members int) error {
+	cap := g.Limits.MaxMembers
+	if cap <= 0 || members < cap {
+		return nil
+	}
+	return &GuildFull{Cap: cap}
 }
 
 // round renders a duration for a refusal: days when the span is

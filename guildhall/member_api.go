@@ -59,13 +59,17 @@ type memberSurface struct {
 	// leaves the section out of the tab: the ledgerless shapes
 	// that mint no invitations show none.
 	invitesOf func(string) account.Invites
+	// maxMembers is the guild's size cap (#280): the redeem's
+	// backstop refuses a mint that would grow the guild at the
+	// cap. 0 means no cap.
+	maxMembers int
 }
 
 // memberWiringOf builds the member surface: mounted when a token
 // store is open, nil when not. led and apiKeys may each be nil — the
 // routes that need them refuse with 503, the routes that do not
 // still work. founder is --founder's name, empty when the hall
-// names none.
+// names none. maxMembers is the size cap (#280); 0 means no cap.
 func memberWiringOf(
 	memberTokens membertoken.Store,
 	apiKeys apikey.Store,
@@ -73,6 +77,7 @@ func memberWiringOf(
 	founder string,
 	floorDefault int64,
 	invitesOf func(string) account.Invites,
+	maxMembers int,
 	log *slog.Logger,
 ) *memberSurface {
 	if memberTokens == nil {
@@ -81,7 +86,8 @@ func memberWiringOf(
 	return &memberSurface{
 		memberTokens: memberTokens, apiKeys: apiKeys, led: led,
 		founder:      founder,
-		floorDefault: floorDefault, invitesOf: invitesOf, log: log,
+		floorDefault: floorDefault, invitesOf: invitesOf,
+		maxMembers: maxMembers, log: log,
 	}
 }
 
@@ -309,8 +315,36 @@ func (s *memberSurface) redeemHandler() http.Handler {
 			)
 			return
 		}
+		if !s.capGate(w, name) {
+			return
+		}
 		s.grantRedeemed(w, inv, name)
 	})
+}
+
+// capGate refuses the redeem when the size cap holds and the mint
+// would grow the guild (#280): the rulebook's sentence goes out at
+// 409 and the code stays live for when a slot opens; a store fault
+// is the fixed sentence, the truth the log's — the public route's
+// rule, shared.
+func (s *memberSurface) capGate(
+	w http.ResponseWriter,
+	invitee string,
+) bool {
+	err := admitGate(s.led, s.maxMembers, invitee)
+	if err == nil {
+		return true
+	}
+	var full *invite.GuildFull
+	if errors.As(err, &full) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return false
+	}
+	s.log.Error("redeem refused on the hall's side",
+		"member", invitee, "err", err)
+	http.Error(w, "the hall could not complete the redeem — try again",
+		http.StatusInternalServerError)
+	return false
 }
 
 // liveRedeemable judges one invite code: the minted shape, a real
