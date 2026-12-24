@@ -301,18 +301,21 @@ func (s *Supervisor) reportCollapse(
 }
 
 // reportClean is one clean probe while auto-paused: the Kth clean
-// verdict in a row reports recovery (the authority resumes) —
-// unless the cooldown still runs (#268). The first clean verdict
-// after busy evidence starts the idle clock; the report waits until
-// the clock is PauseCooldown old. A streak that completed early
-// holds: the node does not re-advertise capacity the member may
-// withdraw again within the cooldown. The clock is spent on firing,
-// so one pause era yields one report and a stale clock can never
-// echo into the next. probeMu-held; the clock lives under mu (the
-// pause state's own mutex — Pause and Resume zero it at the era's
-// edges), and recoverRun is the caller's probeMu-held field, touched
-// by no other goroutine, so both are read and written here in one
-// mu section and the report fires outside every lock.
+// verdict of the streak reports recovery (the authority resumes) —
+// unless the cooldown still runs (#268). The streak counts clean
+// verdicts and breaks only on busy evidence or an era boundary, so
+// its members need not be consecutive probes. The first clean
+// verdict after busy evidence starts the idle clock; the report
+// waits until the clock is PauseCooldown old. A streak that
+// completed early holds: the node does not re-advertise capacity
+// the member may withdraw again within the cooldown. The clock is
+// spent on firing, so one pause era yields one report and a stale
+// clock can never echo into the next. probeMu-held; recoverRun is
+// the caller's probeMu-exclusive field and is bumped before the
+// section below, race-free under probeMu. The clock lives under mu
+// (the pause state's own mutex — Pause and Resume zero it at the
+// era's edges), so the clock and the fire decision share one mu
+// section, and the report fires outside every lock.
 func (s *Supervisor) reportClean() {
 	now := time.Now()
 	s.recoverRun++
