@@ -8,6 +8,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -220,5 +221,73 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 	if err != nil || len(list) != credstore.MaxNodeTokensPerMember {
 		t.Fatalf("ListForMember = %d rows %v, want the cap",
 			len(list), err)
+	}
+}
+
+// TestNodeMintReplacesOnChunkedBody pins the optional body's door:
+// a chunked request — ContentLength -1, the header declaring no
+// length — carrying replaces is decoded like any other. The review's
+// finding: a length-gated decode silently dropped the field on this
+// wire, leaving the old identity live while the client believed the
+// replacement happened.
+func TestNodeMintReplacesOnChunkedBody(t *testing.T) {
+	srv, led, memberTokens, _, _ := memberHall(t)
+	adaToken := mustMemberToken(t, memberTokens, "ada")
+	nodes := credstore.NewNodeTokens(led)
+
+	sc, body := memberDo(t, srv, adaToken, "POST", "/nodes", "")
+	if sc != http.StatusCreated {
+		t.Fatalf("mint: %d %s, want 201", sc, body)
+	}
+	var first struct {
+		NodeID string `json:"node_id"`
+	}
+	if err := json.Unmarshal([]byte(body), &first); err != nil {
+		t.Fatalf("the mint is not JSON: %v", err)
+	}
+
+	// The body's type is unknown to net/http and ContentLength -1
+	// forces chunked encoding — the request arrives with no declared
+	// length at all.
+	req, err := http.NewRequest("POST", srv.URL+"/nodes",
+		io.LimitReader(strings.NewReader(
+			`{"replaces":"`+first.NodeID+`"}`), 4096))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = -1
+	req.Header.Set("Authorization", "Bearer "+adaToken)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	buf, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("chunked re-mint: %d %s, want 201", resp.StatusCode,
+			buf)
+	}
+	if _, _, ok := nodes.Lookup(first.NodeID); ok {
+		t.Fatal("the chunked re-mint left the replaced row live")
+	}
+}
+
+// TestNodeMintRefusesMalformedBody pins the optional body's door's
+// other face: a body that is not one JSON object is a 400, and a
+// wrong-typed field is too — the route never guesses.
+func TestNodeMintRefusesMalformedBody(t *testing.T) {
+	srv, _, memberTokens, _, _ := memberHall(t)
+	adaToken := mustMemberToken(t, memberTokens, "ada")
+
+	for _, bad := range []string{"not json", `{"replaces":123}`, `[]`} {
+		sc, _ := memberDo(t, srv, adaToken, "POST", "/nodes", bad)
+		if sc != http.StatusBadRequest {
+			t.Fatalf("mint with body %q: %d, want 400", bad, sc)
+		}
+	}
+	// An empty body is the ordinary fresh machine: 201.
+	sc, _ := memberDo(t, srv, adaToken, "POST", "/nodes", "")
+	if sc != http.StatusCreated {
+		t.Fatalf("empty body: %d, want 201", sc)
 	}
 }

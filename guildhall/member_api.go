@@ -258,6 +258,28 @@ func decodeBody(w http.ResponseWriter, req *http.Request, v any) bool {
 	return true
 }
 
+// decodeOptionalBody reads one JSON object like decodeBody, but an
+// empty body is not a refusal: the optional-field route treats "no
+// body" as "no field". A body that is not one JSON object is still a
+// 400. The gate is the bytes, not the header — a chunked or
+// length-less body (ContentLength -1) decodes like any other, so a
+// documented field is never silently dropped on the wire it happens
+// to travel on.
+func decodeOptionalBody(
+	w http.ResponseWriter, req *http.Request, v any,
+) bool {
+	dec := json.NewDecoder(io.LimitReader(req.Body, 1<<16))
+	if err := dec.Decode(v); err != nil {
+		if errors.Is(err, io.EOF) {
+			return true
+		}
+		http.Error(w, "the body is one JSON object",
+			http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
 // ---------------------------------------------------------------- join
 
 // redeemBody is POST /invite/{code}/redeem's shape: the display
@@ -506,10 +528,8 @@ func (s *memberSurface) nodeMintHandler(
 		return
 	}
 	var body nodeMintBody
-	if req.ContentLength > 0 {
-		if !decodeBody(w, req, &body) {
-			return
-		}
+	if !decodeOptionalBody(w, req, &body) {
+		return
 	}
 	nodeID, token, err := hub.NewNodeCredentials()
 	if err != nil {
