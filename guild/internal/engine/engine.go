@@ -57,11 +57,15 @@ const (
 	// the learned time-to-first-token baseline (with an absolute
 	// floor, so a sub-millisecond baseline cannot make noise read
 	// as collapse), and recovery after 2 consecutive clean probes.
+	// The re-advertise cooldown (#268): the machine must be idle
+	// for 5 minutes before a preemption's auto pause may end on
+	// its own — every take-back of the GPU restarts the clock.
 	DefaultProbeInterval     = 30 * time.Second
 	DefaultProbeCollapse     = 4.0
 	DefaultProbeFloor        = 250 * time.Millisecond
 	DefaultProbeRecoverCount = 2
 	DefaultProbeTimeout      = 10 * time.Second
+	DefaultPauseCooldown     = 5 * time.Minute
 )
 
 // Verifier is the catalog-verification gate (#43, PROTOCOL.md §4):
@@ -191,6 +195,14 @@ type Supervisor struct {
 	probeIdx   int
 	recoverRun int
 	probeSeen  int
+	// idleSince is the cooldown clock (#268): when the machine was
+	// first observed quiet after the last busy evidence, zero when
+	// there is no quiet streak. A collapse verdict or a slot-busy
+	// tick zeroes it; a clean verdict starts it. The recovery report
+	// fires only once it is a PauseCooldown old — the hold on
+	// re-entry, so a reclaim costs a cooldown's worth of
+	// advertising.
+	idleSince time.Time
 
 	changes chan struct{}
 	benchMu sync.Mutex // one benchmark attempt at a time

@@ -91,7 +91,7 @@ func TestSetupSchemaNamesEveryField(t *testing.T) {
 	fields := []string{
 		"identity", "url", "parallel", "models",
 		"probe_interval_s", "probe_collapse", "probe_floor_ms",
-		"probe_recover_count", "pause_drain_s",
+		"probe_recover_count", "pause_drain_s", "pause_cooldown_s",
 		"id", "container", "path", "quant", "context",
 	}
 	for _, f := range fields {

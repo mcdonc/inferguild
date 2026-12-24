@@ -28,6 +28,10 @@ func probeConfig(url string, mutate func(*engine.Config)) engine.Config {
 	cfg.ProbeRecoverCount = 2
 	cfg.RequestTimeout = 2 * time.Second
 	cfg.ProbeTimeout = 2 * time.Second
+	// The re-advertise cooldown (#268) shrunk to a few ticks, so
+	// the recovery tests run in milliseconds; the hold tests
+	// lengthen it through mutate.
+	cfg.PauseCooldown = 50 * time.Millisecond
 	if mutate != nil {
 		mutate(&cfg)
 	}
@@ -585,4 +589,155 @@ func TestWarmupTimeoutIsBounded(t *testing.T) {
 	if _, r := rec.counts(); r != 0 {
 		t.Fatal("recovery reported under timeout-level load")
 	}
+}
+
+// TestRecoveryHoldsForCooldown pins the hold on re-entry (#268):
+// after a preemption, the recovery report waits for the cooldown.
+// The streak completes quickly — two clean probes — but the report
+// fires only once the machine has been idle for the full cooldown.
+// The node does not re-advertise capacity it may immediately
+// withdraw again.
+func TestRecoveryHoldsForCooldown(t *testing.T) {
+	e, srv := startMock(t, nil)
+	e.SetTokenDelay(3 * time.Millisecond)
+	rec := &probeRecorder{}
+	var s *engine.Supervisor
+	s = engine.New(probeConfig(srv.URL, func(c *engine.Config) {
+		c.PauseCooldown = 300 * time.Millisecond
+		c.OnContention = func(reason string) {
+			rec.contentionCB(reason)
+			s.Pause(reason, true) // the authority's effect, as main wires it
+		}
+		c.OnRecovery = rec.recoveryCB
+	}))
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	waitActive(t, s)
+	e.SetTokenDelay(400 * time.Millisecond) // foreign load: TTFT collapse
+	poll(t, "contention reported and auto-paused", 2*time.Second, func() bool {
+		n, _ := rec.counts()
+		return n >= 1 && stateIs(s, protocol.NodeStatePaused)
+	})
+
+	e.SetTokenDelay(3 * time.Millisecond) // the coast clears
+	// Half a cooldown after the pace recovered, the streak is
+	// complete but the clock has not run: no recovery report.
+	time.Sleep(150 * time.Millisecond)
+	if _, r := rec.counts(); r != 0 {
+		t.Fatal("recovery fired before the cooldown ran")
+	}
+	// Past the cooldown with the machine idle: the report fires.
+	poll(t, "recovery after the cooldown", 2*time.Second, func() bool {
+		_, r := rec.counts()
+		return r >= 1
+	})
+}
+
+// TestReclaimRestartsCooldown pins the issue's economics (#268):
+// every take-back of the GPU restarts the cooldown clock. The
+// machine goes quiet, is reclaimed, goes quiet again — and the
+// second recovery waits a full cooldown from the second quieting,
+// even though the first cooldown already ran. Pause/resume cycling
+// costs a cooldown's worth of advertising each cycle.
+func TestReclaimRestartsCooldown(t *testing.T) {
+	e, srv := startMock(t, nil)
+	e.SetTokenDelay(3 * time.Millisecond)
+	rec := &probeRecorder{}
+	var s *engine.Supervisor
+	s = engine.New(probeConfig(srv.URL, func(c *engine.Config) {
+		c.PauseCooldown = 300 * time.Millisecond
+		c.OnContention = func(reason string) {
+			rec.contentionCB(reason)
+			s.Pause(reason, true)
+		}
+		c.OnRecovery = rec.recoveryCB
+	}))
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	waitActive(t, s)
+	// First cycle: collapse, the coast clears, recovery waits its
+	// cooldown and fires.
+	e.SetTokenDelay(400 * time.Millisecond)
+	poll(t, "first contention reported", 2*time.Second, func() bool {
+		n, _ := rec.counts()
+		return n >= 1
+	})
+	e.SetTokenDelay(3 * time.Millisecond)
+	poll(t, "first recovery after its cooldown", 2*time.Second, func() bool {
+		_, r := rec.counts()
+		return r >= 1
+	})
+
+	// The reclaim: the machine is busy again. The clock restarts.
+	e.SetTokenDelay(400 * time.Millisecond)
+	poll(t, "second contention reported", 2*time.Second, func() bool {
+		n, _ := rec.counts()
+		return n >= 2
+	})
+	e.SetTokenDelay(3 * time.Millisecond) // quiet again
+	// Half a cooldown after the second quieting: still held. A
+	// stale clock from the first cycle would have fired by now.
+	time.Sleep(150 * time.Millisecond)
+	if _, r := rec.counts(); r != 1 {
+		t.Fatalf("second recovery fired before its cooldown: recoveries=%d", r)
+	}
+	poll(t, "second recovery after its cooldown", 2*time.Second, func() bool {
+		_, r := rec.counts()
+		return r >= 2
+	})
+}
+
+// TestBusySlotsHoldReadvertise pins the idle signal's honesty
+// (#268): a tick that finds the slots busy is busy evidence —
+// something is generating — and zeroes the cooldown clock. The
+// machine goes quiet, is busy through its engine's slots for
+// longer than a cooldown, and goes quiet again: the second
+// recovery waits a full cooldown from the second quieting. The
+// stale clock from the first quieting must not re-advertise the
+// node into load.
+func TestBusySlotsHoldReadvertise(t *testing.T) {
+	e, srv := startMock(t, nil)
+	e.SetTokenDelay(3 * time.Millisecond)
+	rec := &probeRecorder{}
+	var s *engine.Supervisor
+	s = engine.New(probeConfig(srv.URL, func(c *engine.Config) {
+		c.PauseCooldown = 300 * time.Millisecond
+		c.OnContention = func(reason string) {
+			rec.contentionCB(reason)
+			s.Pause(reason, true)
+		}
+		c.OnRecovery = rec.recoveryCB
+	}))
+	stop := runSupervisor(t, s)
+	defer stop()
+
+	waitActive(t, s)
+	e.SetTokenDelay(400 * time.Millisecond)
+	poll(t, "contention reported and auto-paused", 2*time.Second, func() bool {
+		n, _ := rec.counts()
+		return n >= 1 && stateIs(s, protocol.NodeStatePaused)
+	})
+
+	// The coast clears: clean probes land and start the clock.
+	e.SetTokenDelay(3 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	// The machine is busy through its engine's slots — longer than
+	// a cooldown. The probe skips these ticks; each skip is busy
+	// evidence and zeroes the clock.
+	e.SetSlotsBusy(2)
+	time.Sleep(400 * time.Millisecond)
+	e.SetSlotsBusy(0) // quiet again, slots free
+	// A stale clock would re-advertise within a tick of the slots
+	// freeing. The honest clock starts now: half a cooldown after
+	// the slots freed, still held.
+	time.Sleep(150 * time.Millisecond)
+	if _, r := rec.counts(); r != 0 {
+		t.Fatalf("recovery fired onto a stale idle clock: recoveries=%d", r)
+	}
+	poll(t, "recovery after a fresh cooldown", 2*time.Second, func() bool {
+		_, r := rec.counts()
+		return r >= 1
+	})
 }

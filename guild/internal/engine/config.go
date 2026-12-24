@@ -91,6 +91,16 @@ type Config struct {
 	ProbeRecoverCount int           // default 2
 	ProbeTimeout      time.Duration // default 10s
 
+	// PauseCooldown is the hold on re-entry (#268): after a
+	// preemption, the recovery report — the one that ends the auto
+	// pause and re-advertises the node — fires only once the machine
+	// has been idle for the cooldown. Every take-back of the GPU
+	// restarts the clock, so pause/resume cycling costs a cooldown's
+	// worth of advertising and advertised capacity converges to
+	// capacity actually on offer. Zero or absent is the 5-minute
+	// default.
+	PauseCooldown time.Duration // default 5m
+
 	Log *slog.Logger // default: discard (main installs one)
 }
 
@@ -116,8 +126,8 @@ func (c *Config) setDefaults() {
 
 // setProbeDefaults completes the contention probe's knobs (issue
 // #22) — split from setDefaults so both stay under the complexity
-// gate: cadence, collapse factor and floor, recovery count, and the
-// probe request's timeout.
+// gate: cadence, collapse factor and floor, recovery count, the
+// probe request's timeout, and the re-advertise cooldown (#268).
 func (c *Config) setProbeDefaults() {
 	if c.ProbeInterval <= 0 {
 		c.ProbeInterval = DefaultProbeInterval
@@ -133,6 +143,9 @@ func (c *Config) setProbeDefaults() {
 	}
 	if c.ProbeTimeout <= 0 {
 		c.ProbeTimeout = DefaultProbeTimeout
+	}
+	if c.PauseCooldown <= 0 {
+		c.PauseCooldown = DefaultPauseCooldown
 	}
 }
 

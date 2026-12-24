@@ -357,6 +357,11 @@ func runDaemon(args []string) int {
 		ProbeCollapse:     engCfg.ProbeCollapse,
 		ProbeFloor:        engCfg.ProbeFloor(),
 		ProbeRecoverCount: engCfg.ProbeRecoverCount,
+		// The hold on re-entry (#268): a preemption's auto pause
+		// ends on its own only once the machine has been idle for
+		// the cooldown, so a reclaim costs a cooldown's worth of
+		// advertising.
+		PauseCooldown: engCfg.PauseCooldown(),
 	})
 	// The job half (§5): each job.start resolves its model to the
 	// engine endpoint serving it — the supervisor's map — and its

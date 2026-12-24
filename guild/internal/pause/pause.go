@@ -13,7 +13,8 @@
 // Stickiness is the wire-level half of PROTOCOL §3's MUST: a manual
 // pause out-ranks the probe, and no probe reading lifts it — only
 // `guild resume` does. An auto pause lifts itself when the probe
-// recovers, and `guild resume` lifts it too.
+// recovers and the machine has been idle for the cooldown (#268),
+// and `guild resume` lifts it too.
 package pause
 
 import (

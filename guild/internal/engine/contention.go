@@ -20,7 +20,8 @@ import (
 // collapse against the learned baseline is foreign load: the probe
 // reports it (OnContention), the pause authority pauses, and this
 // supervisor's Pause parks the children — VRAM freed. When probes
-// recover (OnRecovery), the auto pause ends.
+// recover (OnRecovery) and the machine has been idle for the
+// cooldown (#268), the auto pause ends.
 //
 // Placement ("off the serving slots"): the probe asks one endpoint
 // for one token only when a FRESH /slots read (taken at probe time,
@@ -54,8 +55,16 @@ import (
 // While an AUTO pause holds, the probe keeps measuring — the
 // engine is not ours to stop, so something still serves: the
 // member's other work, the engine's other clients. K clean probes
-// resume. A MANUAL pause parks the probe itself: stickiness — no
-// reading lifts what the member set by hand.
+// resume, and the hold on re-entry (#268) gates the report: the
+// recovery fires only once the machine has been idle for
+// PauseCooldown. The idle clock starts at the first clean verdict
+// after busy evidence and any busy evidence — a collapse verdict,
+// a tick that finds the slots busy — zeroes it, so every take-back
+// of the GPU restarts the clock. The cooldown costs the owner
+// nothing — the GPU was in use anyway. It only stops the node from
+// re-promising capacity it will immediately withdraw again. A
+// MANUAL pause parks the probe itself: stickiness — no reading
+// lifts what the member set by hand.
 //
 // The probe rides the Run loop's probe ticker, one attempt at a
 // time (probeMu's TryLock coalesces overlaps — a probe wedged on
@@ -134,15 +143,23 @@ func (s *Supervisor) probeContention(ctx context.Context) {
 	}
 	baseURL, model, ok := s.probeTarget()
 	if !ok {
-		return // nothing serving to probe through
+		// Nothing serving to probe through: the engine is gone or
+		// every slot is busy. Either way the quiet claim is unearned
+		// (#268): the cooldown clock does not run.
+		s.idleSince = time.Time{}
+		return
 	}
 	// The fresh slot read is the placement rule's teeth: the health
 	// probe's cached count can be a full interval stale, and a guild
 	// job that took the last slot in that window must not turn the
 	// probe's own queue wait into "foreign load".
 	free, err := s.freeSlots(ctx, baseURL)
-	if err != nil || free < 1 {
-		return // no free slot now: off the serving slots, skip the tick
+	if err != nil {
+		return // the read failed: health's domain, no evidence either way
+	}
+	if free < 1 {
+		s.idleSince = time.Time{} // slots busy: the machine is generating
+		return                    // off the serving slots, skip the tick
 	}
 	b := s.baselineFor(baseURL, model.ID)
 	switch s.probeMeasure(ctx, b, baseURL, model) {
@@ -251,13 +268,17 @@ func (s *Supervisor) syncProbeEpoch() {
 
 // reportCollapse is one collapsed (or timed-out) probe's verdict:
 // it reports contention (the authority pauses). A collapsed probe
-// never folds into the baseline. probeMu-held.
+// never folds into the baseline. The busy evidence also zeroes the
+// cooldown clock (#268): the machine is generating, and the quiet
+// streak that re-advertises the node starts over.
+// probeMu-held.
 func (s *Supervisor) reportCollapse(
 	model ModelSpec,
 	b *ttft,
 	elapsed time.Duration,
 ) {
 	s.recoverRun = 0
+	s.idleSince = time.Time{}
 	if s.cfg.OnContention != nil {
 		s.cfg.OnContention(fmt.Sprintf(
 			"%s: time-to-first-token %s vs %s baseline (%.1fx)",
@@ -270,13 +291,26 @@ func (s *Supervisor) reportCollapse(
 }
 
 // reportClean is one clean probe while auto-paused: the Kth in a
-// row reports recovery (the authority resumes). probeMu-held.
+// row reports recovery (the authority resumes) — unless the
+// cooldown still runs (#268). The first clean verdict after busy
+// evidence starts the idle clock; the report waits until the clock
+// is PauseCooldown old. A streak that completed early holds: the
+// node does not re-advertise capacity the member may withdraw again
+// within the cooldown. probeMu-held.
 func (s *Supervisor) reportClean() {
-	s.recoverRun++
-	if s.recoverRun >= s.cfg.ProbeRecoverCount && s.cfg.OnRecovery != nil {
-		s.recoverRun = 0
-		s.cfg.OnRecovery()
+	now := time.Now()
+	if s.idleSince.IsZero() {
+		s.idleSince = now // quiet at last: the cooldown clock starts
 	}
+	s.recoverRun++
+	if s.recoverRun < s.cfg.ProbeRecoverCount || s.cfg.OnRecovery == nil {
+		return
+	}
+	if now.Before(s.idleSince.Add(s.cfg.PauseCooldown)) {
+		return // held: idle for less than the cooldown — no re-advertise yet
+	}
+	s.recoverRun = 0
+	s.cfg.OnRecovery()
 }
 
 // collapsed judges one elapsed probe against a ready baseline: N×
