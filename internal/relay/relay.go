@@ -656,7 +656,9 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		r.dropPin(member, model, nodeID)
 	}
 	for attempt := 1; attempt <= r.cfg.MaxAttempts; attempt++ {
-		nodeID, rung, reason := r.pickNode(member, model, excluded, assurFloor, endorsed)
+		nodeID, rung, reason := r.pickNode(
+			member, model, excluded, assurFloor, endorsed,
+		)
 		if reason != pickRoute {
 			if attempt == 1 {
 				// The registry has no route for the model; the reason

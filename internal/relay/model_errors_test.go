@@ -79,6 +79,55 @@ func TestBusyVersusAbsent(t *testing.T) {
 	}
 }
 
+// TestPolicyGatedBeatsBusy pins the precedence when a model is both
+// full and gated: one node advertises it active with zero free slots,
+// a second advertises it with a free slot a dispatch gate refuses
+// (here an assurance rung under the moot's floor). The classifier
+// reads the advertisement, not the gate verdicts, so the free slot on
+// the gated node makes the answer policy-gated — a 404 — rather than
+// the 503 a full-only registry would give. The precedence is
+// deliberate: the gate is the guild's word about a node, and
+// non-leakage keeps it a 404 even when it harshens the answer.
+func TestPolicyGatedBeatsBusy(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		// The moot's floor is hash-verified; a declared slot is
+		// under it, so the gated node's free slot is refused.
+		cfg.AssuranceFloor = protocol.AssuranceHashVerified
+	})
+	nFull := dialFakeNode(t, srv, "n_a")
+	nFull.advertise(protocol.NodeStateActive, "m-q4", 0)
+	waitActive(t, h, "n_a")
+	nGated := dialFakeNode(t, srv, "n_b")
+	nGated.advertiseSlots(protocol.NodeStateActive, []protocol.ModelSlot{{
+		ID: "m-q4", SlotsFree: 1, Assurance: protocol.AssuranceDeclared,
+	}})
+	waitActive(t, h, "n_b")
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf(
+			"full + gated: status %d, want 404 — policy-gated "+
+				"beats busy, not overloaded",
+			resp.StatusCode,
+		)
+	}
+	_, typ, code := errorEnvelope(t, resp)
+	if code != "model_not_found" || typ != "invalid_request_error" {
+		t.Fatalf(
+			"envelope = %q/%q, want "+
+				"model_not_found/invalid_request_error",
+			code, typ,
+		)
+	}
+	// A pick-time refusal dispatches nothing.
+	if m := nFull.recvMaybe(150 * time.Millisecond); m != nil {
+		t.Fatalf("full node received %T — no dispatch expected", m)
+	}
+	if m := nGated.recvMaybe(150 * time.Millisecond); m != nil {
+		t.Fatalf("gated node received %T — no dispatch expected", m)
+	}
+}
+
 // TestModelResolution pins the pick rule: only an active node with
 // the model and a free slot is routable. Every shape below is a node
 // advertising the model but unable to take the job — paused,

@@ -272,12 +272,16 @@ func (r *Relay) pickNode(
 //     present means a gate refused it, and the router's deliberate
 //     non-leakage keeps the answer a 404.
 //
-// Called only for a first attempt, where excluded is empty; a later
-// attempt's failure is the reroute budget running out, which the
-// caller answers 503 on its own. The trusted tier's endorsement set
-// (#275) narrows the universe here exactly as it does in the scan:
-// an unendorsed node is invisible, so a model only unendorsed nodes
-// serve reads as not served, never as served-but-busy.
+// The caller consults this reason only on a first attempt, where
+// excluded is empty and the registry snapshot is the whole story. On
+// a later attempt the failure is the reroute budget running out, and
+// the caller answers the trailing 503 on its own: this classifier
+// cannot see a node that rejected a job, so its output there (where
+// excluded is not empty) is not a client answer and must not be
+// treated as one. The trusted tier's endorsement set (#275) narrows
+// the universe here exactly as it does in the scan: an unendorsed
+// node is invisible, so a model only unendorsed nodes serve reads as
+// not served, never as served-but-busy.
 func (r *Relay) classifyPickFailure(
 	nodes []hub.Node, model string, endorsed map[string]bool,
 ) pickReason {
