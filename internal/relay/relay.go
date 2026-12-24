@@ -58,6 +58,16 @@ const defaultMaxAttempts = 2
 // Authorization header's key).
 const HeaderAssuranceMin = "X-Guild-Assurance-Min"
 
+// HeaderSensitivityTier is the requester's per-request sensitivity
+// tier (#275, DESIGN: Privacy model): local, trusted, or open — how
+// far the prompt may reach. Absent reads as open, the phase-0
+// shape. The gateway refuses local (it never leaves the machine),
+// and trusted narrows the router's candidate universe to the nodes
+// whose owner the requester endorses. Same envelope shape as
+// HeaderAssuranceMin: a header beside it, never a body field the
+// relay forwards to the engine.
+const HeaderSensitivityTier = "X-Guild-Sensitivity-Tier"
+
 // Verdicts is the challenge rung's mint (#90): the challenge
 // scheduler's answer to one question — does this node currently
 // pass the guild's signed behavioral challenge for this model?
@@ -611,6 +621,17 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
+	// The sensitivity tier (#275): the requester's word for how far
+	// the prompt may reach, local already refused.
+	tier, ok := r.resolveTier(w, req)
+	if !ok {
+		return
+	}
+	// The trusted set (#275): for a trusted request, the members
+	// the requester endorses — read into a set at dispatch, the
+	// issue's smallest shape. Open carries no set: the router's
+	// gate admits every node, today's behavior unchanged.
+	endorsed := r.endorsedSetFor(tier, member)
 	// The floor gate (#34): worst-case price before dispatch — a
 	// member below its floor is answered here, before any node is
 	// picked or any job.start sent.
@@ -635,7 +656,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		r.dropPin(member, model, nodeID)
 	}
 	for attempt := 1; attempt <= r.cfg.MaxAttempts; attempt++ {
-		nodeID, rung, ok := r.pickNode(member, model, excluded, assurFloor)
+		nodeID, rung, ok := r.pickNode(member, model, excluded, assurFloor, endorsed)
 		if !ok {
 			if attempt == 1 {
 				// Nothing in the registry serves the model at all —
@@ -671,6 +692,8 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 			label,
 			"assurance",
 			rung,
+			"tier",
+			tier,
 		)
 		err := r.hub.Send(nodeID, &protocol.JobStart{
 			Envelope: protocol.Envelope{
@@ -679,7 +702,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 			},
 			Job:     jobID,
 			Model:   model,
-			Tier:    "open", // phase 0 serves the open tier only (§3)
+			Tier:    tier, // the request's sensitivity tier (#275)
 			Request: creq,
 		})
 		if err != nil {
@@ -761,6 +784,82 @@ func (r *Relay) requestAssuranceFloor(
 		return asked, true
 	}
 	return r.cfg.AssuranceFloor, true
+}
+
+// resolveTier resolves one request's sensitivity tier (#275): the
+// tier word, with local already refused. ok false: the client
+// already heard its answer — an unknown word's 400 or the local
+// tier's refusal, both before any node is picked and before any
+// balance is checked: the gateway never dispatches a local request,
+// and the refusal is the local-only mode DESIGN's table promises.
+func (r *Relay) resolveTier(
+	w http.ResponseWriter,
+	req *http.Request,
+) (string, bool) {
+	tier, ok := r.requestSensitivityTier(w, req)
+	if !ok {
+		return "", false
+	}
+	if tier == protocol.SensitivityLocal {
+		writeHTTPError(w, http.StatusBadRequest, "invalid_request_error",
+			"local_tier_unsupported",
+			"the local tier never leaves the member's machine — the "+
+				"guildhall dispatches trusted and open requests only; "+
+				"serve local requests on your own machine")
+		return "", false
+	}
+	return tier, true
+}
+
+// requestSensitivityTier resolves one request's sensitivity tier
+// (#275): the requester's tier word from HeaderSensitivityTier,
+// absent reading as open. A garbage word is answered here with a
+// 400 — before any node is picked — because silently reading a typo
+// as open would route a prompt the client meant to keep closer.
+func (r *Relay) requestSensitivityTier(
+	w http.ResponseWriter,
+	req *http.Request,
+) (string, bool) {
+	asked := req.Header.Get(HeaderSensitivityTier)
+	if asked == "" {
+		return protocol.SensitivityOpen, true
+	}
+	if !protocol.SensitivityKnown(asked) {
+		writeHTTPError(
+			w,
+			http.StatusBadRequest,
+			"invalid_request_error",
+			"bad_request",
+			HeaderSensitivityTier+" must be local, trusted, or open",
+		)
+		return "", false
+	}
+	return asked, true
+}
+
+// endorsedSetFor reads the trusted tier's endorsement set (#275):
+// the members the requester endorses, into a set at dispatch — the
+// issue's smallest shape, a member_events walk per request. Open
+// carries no set (nil: the router's gate admits every node). A
+// ledgerless hall holds no vouches, so a trusted request there
+// finds no endorsed nodes — an empty set, the same honest nothing
+// as a member who vouches for nobody. A store that fails to answer
+// fails closed: an unreadable vouch list is not a license to route
+// wider than the policy asked.
+func (r *Relay) endorsedSetFor(tier, member string) map[string]bool {
+	if tier != protocol.SensitivityTrusted {
+		return nil
+	}
+	if r.led == nil {
+		return map[string]bool{}
+	}
+	set, err := r.led.EndorsedMembers(member)
+	if err != nil {
+		r.log.Error("endorsement set unread; trusted routes nowhere",
+			"member", member, "err", err)
+		return map[string]bool{}
+	}
+	return set
 }
 
 // readBody reads the request body within the frame-budget bound.

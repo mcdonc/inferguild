@@ -414,6 +414,88 @@ func TestAddressLandsInTheLedger(t *testing.T) {
 	}
 }
 
+// TestEndorseRoutePinsTheShapes pins POST /account/endorse (#275):
+// the member token names the endorser, the body names the vouched
+// member, and the record is a member_events row the tab carries. An
+// unknown target is the route's honest 404; an empty body is a 400;
+// a self-vouch stands.
+func TestEndorseRoutePinsTheShapes(t *testing.T) {
+	srv, led, memberTokens, _, _ := memberHall(t)
+	if err := led.EnsureMember("bob"); err != nil {
+		t.Fatalf("EnsureMember(bob): %v", err)
+	}
+	adaToken := mustMemberToken(t, memberTokens, "ada")
+
+	sc, body := memberDo(t, srv, adaToken, "POST", "/account/endorse",
+		`{"member":"bob"}`)
+	if sc != http.StatusOK {
+		t.Fatalf("endorse: %d %s", sc, body)
+	}
+	set, err := led.EndorsedMembers("ada")
+	if err != nil {
+		t.Fatalf("EndorsedMembers: %v", err)
+	}
+	if !set["bob"] || len(set) != 1 {
+		t.Fatalf("ada's set = %v, want {bob}", set)
+	}
+	// The row is a visible member event, the tab's shape.
+	events, err := led.Events("ada")
+	if err != nil {
+		t.Fatalf("Events: %v", err)
+	}
+	found := false
+	for _, e := range events {
+		if e.Kind == ledger.EventEndorsed && e.Detail == "bob" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no endorsement event: %+v", events)
+	}
+
+	// An unknown target is nobody: the honest 404.
+	if sc, _ := memberDo(t, srv, adaToken, "POST", "/account/endorse",
+		`{"member":"nobody"}`); sc != http.StatusNotFound {
+		t.Fatalf("unknown target: status %d, want 404", sc)
+	}
+	// An empty target is a bad invocation.
+	if sc, _ := memberDo(t, srv, adaToken, "POST", "/account/endorse",
+		`{"member":"  "}`); sc != http.StatusBadRequest {
+		t.Fatalf("empty target: status %d, want 400", sc)
+	}
+	// A self-vouch stands: ada's own nodes take her trusted
+	// requests.
+	if sc, body := memberDo(t, srv, adaToken, "POST", "/account/endorse",
+		`{"member":"ada"}`); sc != http.StatusOK {
+		t.Fatalf("self-endorse: %d %s", sc, body)
+	}
+	set, err = led.EndorsedMembers("ada")
+	if err != nil {
+		t.Fatalf("EndorsedMembers: %v", err)
+	}
+	if !set["ada"] || !set["bob"] || len(set) != 2 {
+		t.Fatalf("ada's set = %v, want {bob, ada}", set)
+	}
+
+	// The credential names the endorser: bob's vouch is bob's row,
+	// not ada's.
+	bobToken := mustMemberToken(t, memberTokens, "bob")
+	if err := led.EnsureMember("cy"); err != nil {
+		t.Fatalf("EnsureMember(cy): %v", err)
+	}
+	if sc, body := memberDo(t, srv, bobToken, "POST", "/account/endorse",
+		`{"member":"cy"}`); sc != http.StatusOK {
+		t.Fatalf("bob's endorse: %d %s", sc, body)
+	}
+	adaSet, err := led.EndorsedMembers("ada")
+	if err != nil {
+		t.Fatalf("EndorsedMembers(ada): %v", err)
+	}
+	if adaSet["cy"] {
+		t.Fatalf("ada's set carries bob's vouch: %v", adaSet)
+	}
+}
+
 // TestNodeMintRoutePinsTheShapes pins POST /nodes (#242) at the
 // routing layer: a member token mints and binds in one reply, the
 // plaintext rides the reply alone, and the retired link routes are

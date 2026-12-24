@@ -99,3 +99,44 @@ func TestRevokePair(t *testing.T) {
 		t.Fatalf("half-pair revoke exited %d, want 2", code)
 	}
 }
+
+// TestEndorseVerb pins #275's act at the CLI: `guild endorse
+// <member>` posts the vouch to /account/endorse with the member's
+// Bearer, the target rides the body, and the reply names the vouch.
+func TestEndorseVerb(t *testing.T) {
+	st := &tokenStub{}
+	seen := func(w http.ResponseWriter, r *http.Request) {
+		st.path = r.URL.Path
+		st.bearer = r.Header.Get("Authorization")
+		buf := make([]byte, 4096)
+		n, _ := r.Body.Read(buf)
+		st.body = string(buf[:n])
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"member":"ada","endorsed":"bob"}`))
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /account/endorse", seen)
+	st.srv = httptest.NewServer(mux)
+	t.Cleanup(st.srv.Close)
+
+	t.Setenv("GUILD_TOKEN", "mt_ada_test")
+	code, out, _ := execGuild(t, "endorse", "bob", "--hall", st.srv.URL)
+	if code != 0 || !strings.Contains(out, "endorsed bob") {
+		t.Fatalf("endorse: exit %d, output %s", code, out)
+	}
+	if st.path != "/account/endorse" {
+		t.Fatalf("endorse hit %s", st.path)
+	}
+	if st.bearer != "Bearer mt_ada_test" {
+		t.Fatalf("endorse lost the Bearer: %q", st.bearer)
+	}
+	if !strings.Contains(st.body, `"bob"`) {
+		t.Fatalf("endorse body lost the target: %s", st.body)
+	}
+	// No target is a usage refusal.
+	if code, _, _ := execGuild(t, "endorse", "--hall",
+		st.srv.URL,
+	); code != 2 {
+		t.Fatalf("targetless endorse exited %d, want 2", code)
+	}
+}

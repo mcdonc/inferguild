@@ -118,28 +118,22 @@ const (
 // nodes that already rejected or failed this request (reroute
 // bookkeeping).
 //
-// The pin (#46) is in-memory and interactive-queue-only: a member's
-// follow-up request for the same model lands back on the node where
-// the model is hot, because first token and tok/s matter (DESIGN:
-// Routing — the KV cache is the point). The pin breaks on node
-// death, on a reroute (the home refused this job), when the node
-// stops advertising the model (it went cold), or when a gate refuses
-// the home (a floor the catalog raised, a digest it stopped
-// attesting — the guild's word about that node changed — or a
-// measured decode rate under the model's tier floor, #62: the
-// node's own performance disqualified it — or an assurance rung
-// below the policy floor, #84: this request's floor excludes the
-// node's rung — or below the entry's own minimum (#118): the
-// founder's per-entry floor excludes the node's rung for every
-// requester), so the session moves the
-// way a reroute moves it. Hot but out of free
-// slots keeps the pin: the cache is still warm, and the next request
-// with a free slot lands home — this request scans for capacity
-// elsewhere. The spot queue is phase 1; nothing here pins for it.
-// A statistical rejecter (#276) does not break the pin: the ratio
-// sinks the home in the scan for fresh members, and the pin holds
-// until the home actually refuses this session's job — the reroute
-// that refuses is the break.
+// The trusted tier (#275) narrows the candidate universe before
+// any of this: a trusted request considers only the nodes whose
+// owner sits in the requester's endorsement set, and a node outside
+// it is not a candidate at all — the pin is not theirs to break
+// either (the gate is the requester's policy, not a property of the
+// home, so an open request's warm pin survives a trusted detour).
+// The set is the seam peering would attach to: federated capacity
+// serves the open tier only unless peering carries cross-guild
+// endorsement (DESIGN: When guilds peer), and this gate is where
+// that rule would live — phase 0 has no peers, so the gate judges
+// the registry's own nodes alone.
+//
+// The pin (#46) is pickPinned's subject: the member's pinned node
+// when it can still take the model, the scan's pick otherwise. The
+// pin's break-and-keep rules — and the trusted tier's refusal to
+// break it — live with the branch that judges it.
 //
 // Each node is judged at most once per pick, so a refusal logs once
 // — the operator's clue lives here, in the guildhall's log, because
@@ -171,6 +165,7 @@ func (r *Relay) pickNode(
 	member, model string,
 	excluded map[string]bool,
 	assurFloor string,
+	endorsed map[string]bool,
 ) (nodeID, rung string, ok bool) {
 	// The catalog's membership rule (#79): a model the Book of Rates
 	// does not list is not routable at any rung — the guild cannot
@@ -191,39 +186,27 @@ func (r *Relay) pickNode(
 	minRate, minRateOK := r.decodeFloor(model)
 	entryMin := r.entryMinimum(model)
 
-	home := "" // the node the pin branch already judged; the scan skips it
-	if pinned, ok := r.pinOf(member, model); ok {
-		home = pinned
-		n, found := nodeByID(nodes, pinned)
-		hot := found && servesModel(n, model)
-		v, rung := vSkip, ""
-		if hot {
-			v, rung = r.judge(n, model, minRate, minRateOK, assurFloor, entryMin)
-		}
-		switch {
-		case excluded[pinned]:
-			// The home refused or failed this very job: it has
-			// forfeited the session for now. (A concurrent request
-			// may have re-pinned it in between; this drop can remove
-			// that fresh pin — conservative, and the node did refuse
-			// a job.)
-			r.dropPin(member, model, pinned)
-		case v == vRoute:
-			return pinned, rung, true
-		case hot && v == vSkip:
-			// Hot but no usable slot right now: keep the home, take
-			// capacity wherever it is this once — the scan's pick does
-			// not steal the pin (setPinIfAbsent), so the next request
-			// with a free slot lands home.
-		default:
-			// Dead, inactive, the model went cold there, or a gate
-			// refuses the home: the session moves, like a reroute.
-			r.dropPin(member, model, pinned)
-		}
+	// The pin branch: the member's pinned node when it can still
+	// take the model. home is the node the branch already judged;
+	// the scan skips it either way.
+	home, nodeID, rung, ok := r.pickPinned(
+		nodes, member, model, excluded,
+		minRate, minRateOK, assurFloor, entryMin, endorsed,
+	)
+	if ok {
+		return nodeID, rung, true
 	}
 
 	for _, n := range nodes {
 		if excluded[n.ID] || n.ID == home {
+			continue
+		}
+		if !r.ownerEndorsed(n, endorsed) {
+			// Outside this request's trusted set (#275): not a
+			// candidate, quietly — the gate is the requester's own
+			// policy, not a defect of the node, and a trusted scan
+			// would otherwise log every unendorsed node on every
+			// request.
 			continue
 		}
 		v, rung := r.judge(n, model, minRate, minRateOK, assurFloor, entryMin)
@@ -234,6 +217,100 @@ func (r *Relay) pickNode(
 		return n.ID, rung, true
 	}
 	return "", "", false
+}
+
+// pickPinned judges the member's pinned node for one dispatch — the
+// pin's half of pickNode. ok true routes to the pin; home is the
+// pin's node when one stands (the scan skips it either way, routed
+// or not).
+//
+// The pin (#46) is in-memory and interactive-queue-only: a member's
+// follow-up request for the same model lands back on the node where
+// the model is hot, because first token and tok/s matter (DESIGN:
+// Routing — the KV cache is the point). The pin breaks on node
+// death, on a reroute (the home refused this job), when the node
+// stops advertising the model (it went cold), or when a gate refuses
+// the home (a floor the catalog raised, a digest it stopped
+// attesting — the guild's word about that node changed — or a
+// measured decode rate under the model's tier floor, #62: the
+// node's own performance disqualified it — or an assurance rung
+// below the policy floor, #84: this request's floor excludes the
+// node's rung — or below the entry's own minimum (#118): the
+// founder's per-entry floor excludes the node's rung for every
+// requester), so the session moves the
+// way a reroute moves it. Hot but out of free
+// slots keeps the pin: the cache is still warm, and the next request
+// with a free slot lands home — this request scans for capacity
+// elsewhere. The spot queue is phase 1; nothing here pins for it.
+// A statistical rejecter (#276) does not break the pin: the ratio
+// sinks the home in the scan for fresh members, and the pin holds
+// until the home actually refuses this session's job — the reroute
+// that refuses is the break.
+//
+// The trusted tier's gate (#275) is not a gate that breaks the pin:
+// it is the requester's policy, not a property of the home, so an
+// open request's warm pin survives a trusted detour — an unendorsed
+// home reads as hot-but-unusable, the keep-and-detour shape.
+func (r *Relay) pickPinned(
+	nodes []hub.Node,
+	member, model string,
+	excluded map[string]bool,
+	minRate float64,
+	minRateOK bool,
+	assurFloor, entryMin string,
+	endorsed map[string]bool,
+) (home, nodeID, rung string, ok bool) {
+	pinned, has := r.pinOf(member, model)
+	if !has {
+		return "", "", "", false
+	}
+	home = pinned
+	n, found := nodeByID(nodes, pinned)
+	hot := found && servesModel(n, model)
+	v, rung := vSkip, ""
+	if hot && r.ownerEndorsed(n, endorsed) {
+		v, rung = r.judge(n, model, minRate, minRateOK, assurFloor, entryMin)
+	}
+	switch {
+	case excluded[pinned]:
+		// The home refused or failed this very job: it has
+		// forfeited the session for now. (A concurrent request
+		// may have re-pinned it in between; this drop can remove
+		// that fresh pin — conservative, and the node did refuse
+		// a job.)
+		r.dropPin(member, model, pinned)
+	case v == vRoute:
+		return home, pinned, rung, true
+	case hot && v == vSkip:
+		// Hot but no usable slot right now — or outside this
+		// request's trusted set (#275): keep the home, take
+		// capacity wherever it is this once. The scan's pick does
+		// not steal the pin (setPinIfAbsent), so the next request
+		// with a free slot — or an open one — lands home.
+	default:
+		// Dead, inactive, the model went cold there, or a gate
+		// refuses the home: the session moves, like a reroute.
+		r.dropPin(member, model, pinned)
+	}
+	return home, "", "", false
+}
+
+// ownerEndorsed is the trusted tier's gate (#275): a node is a
+// candidate for a trusted request only when its owner sits in the
+// requester's endorsement set. A nil set is no restriction — the
+// open tier's shape, today's behavior. A node with no member
+// binding is not endorsed: there is no owner to have vouched, and a
+// node nobody owns carries no trust the ladder can read. The binding
+// is the same identity store the spend's credit leg reads (#20).
+func (r *Relay) ownerEndorsed(n hub.Node, endorsed map[string]bool) bool {
+	if endorsed == nil {
+		return true
+	}
+	if r.cfg.Identity == nil {
+		return false
+	}
+	_, owner, ok := r.cfg.Identity.Lookup(n.ID)
+	return ok && endorsed[owner]
 }
 
 // orderCandidates sorts one Nodes() snapshot for the fresh-pick

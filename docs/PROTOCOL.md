@@ -258,7 +258,13 @@ made from this message alone.
   there is no other kind.
 - `tiers`: which sensitivity tiers this node will serve. In phase 0
   every node serves `open` only. The field exists now so that trusted
-  and legal-risk tiering later needs no protocol change.
+  and legal-risk tiering later needs no protocol change. The request
+  side carries its tier already (#275): the chat request's
+  `x-guild-sensitivity-tier` header, absent reading as `open`. The
+  guildhall refuses `local` requests and never dispatches them. A
+  `trusted` request considers only the nodes whose owner the
+  requester endorses; the vouch is `guild endorse <member>`, a
+  member_events row the router reads into a set at dispatch.
 - `slots_free`: concurrent-session headroom (KV-cache proxy) — the
   real-time admission signal. Slots are engine-level concurrency,
   never per-model: every model one engine serves advertises the same
@@ -417,6 +423,11 @@ already observes, and a hall with the flags unset sweeps nothing.
    "messages": [{"role": "user", "content": "…"}],
    "temperature": 0.7, "max_tokens": 1024, "stream": true}}
 ```
+
+`tier` is the sensitivity tier the gateway resolved for the request
+(#275): `trusted` or `open`. `local` is never dispatched. The daemon
+does not read the field in phase 0; the advertisement serves `open`
+only.
 
 `request` is the client's OpenAI chat-completions body (messages and
 sampling parameters; `model` is resolved by the gateway to a catalog
@@ -962,6 +973,7 @@ and a refusal is the fixed 401 or the route's own honest status.
 | read the attestation | `GET /invite/{code}` | the code | who vouched for whom, until when (§10) |
 | mint a node identity | `POST /nodes` | member token | the node_id and ntok_ minted and bound to the caller in one ledger transaction (#242); the reply carries the plaintext once, and the row keeps only its SHA-256 fingerprint (#244) |
 | re-point the address | `POST /account/address` | member token | §10's address act, recorded as a member_events row |
+| endorse a member | `POST /account/endorse` | member token | the caller's vouch for the named member (#275), recorded as a member_events row; the vouched member's nodes take the caller's trusted-tier requests |
 | mint an API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
 | revoke an API key | `POST /tokens/revoke` | member token | one of the caller's own tokens, by its plaintext |
 | the tab | `GET /account/tab` | member token | the balance, floor, earnings, address, invitation badges, newest entries, proposal records, and member events in one pull |

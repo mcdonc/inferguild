@@ -668,7 +668,8 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 		// Queue.depth is stamped by the dialer's session (see the
 		// method doc); the supervisor has no queue of its own.
 		Queue: protocol.QueueReport{},
-		Tiers: []string{"open"}, // phase 0: every node serves open only
+		// phase 0: every node serves open only
+		Tiers: []string{protocol.SensitivityOpen},
 	}
 }
 

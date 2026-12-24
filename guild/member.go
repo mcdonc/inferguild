@@ -19,40 +19,67 @@ import (
 
 // ---------------------------------------------------------------- address
 
-// runAddress implements `guild address set <address>` (#128's act):
-// the member re-points their address, self-executing, recorded in
-// the ledger, never verified.
-func runAddress(cmd *cobra.Command, log *slog.Logger, args []string) int {
+// memberActOne is the one-arg member act's skeleton (#157's house
+// shape): the member config, the token, the POST, the refusal
+// rendering. The verb names the call for the errors, the path and
+// the body key ride the call — the body is built here, from the
+// checked argument, never at the call site — and the success line
+// is the act's own. The argument is the act's target, exactly one,
+// usage otherwise.
+func memberActOne(
+	cmd *cobra.Command,
+	log *slog.Logger,
+	args []string,
+	verb, path, bodyKey, success string,
+) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
 	}
-	// The address reads naturally first; cobra's parser takes it
-	// wherever it sits among the flags.
-	addr := ""
+	target := ""
 	if len(args) > 0 {
-		addr = args[0]
+		target = args[0]
 	}
-	if addr == "" || len(args) > 1 {
+	if target == "" || len(args) > 1 {
 		_ = cmd.Usage()
 		return 2
 	}
 	hall, _ := cmd.Flags().GetString("hall")
 	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
-		log.Error("guild: address", "err", err)
+		log.Error("guild: "+verb, "err", err)
 		return 2
 	}
-	status, body, err := memberCall("POST", hallOf(hall), "/account/address",
-		tok, map[string]string{"address": addr})
+	status, respBody, err := memberCall("POST", hallOf(hall), path, tok,
+		map[string]string{bodyKey: target})
 	if err != nil {
-		return callFailed(log, "address set", err)
+		return callFailed(log, verb, err)
 	}
 	if status != http.StatusOK {
-		return refused(log, "address set", status, body)
+		return refused(log, verb, status, respBody)
 	}
-	fmt.Printf("address recorded — the ledger carries the change: %s\n", addr)
+	fmt.Printf(success, target)
 	return 0
+}
+
+// runAddress implements `guild address set <address>` (#128's act):
+// the member re-points their address, self-executing, recorded in
+// the ledger, never verified.
+func runAddress(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	return memberActOne(cmd, log, args, "address set", "/account/address",
+		"address", "address recorded — the ledger carries the change: %s\n")
+}
+
+// ---------------------------------------------------------------- endorse
+
+// runEndorse implements `guild endorse <member>` (#275's act): the
+// member vouches for another member — "I know Dana" — and the
+// vouched member's nodes take the caller's trusted-tier requests.
+// Self-executing, recorded in the ledger as a member event, visible
+// in the tab.
+func runEndorse(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	return memberActOne(cmd, log, args, "endorse", "/account/endorse",
+		"member", "endorsed %s — their nodes take your trusted-tier requests\n")
 }
 
 // ---------------------------------------------------------------- token
