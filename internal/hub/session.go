@@ -287,6 +287,10 @@ func (s *session) handle(msg protocol.Message) {
 		}
 		s.hub.updateCapacity(s, m)
 		s.hub.touch(s)
+		// #270's feed: the registry holds the ad now, and the
+		// commitment tracker hears it. The callback runs on this read
+		// goroutine — a tracker that blocks stalls this node's frames.
+		s.hub.onCapacity(s.nodeID, m)
 	case *protocol.ChallengeResult:
 		// §9's answer half (#90): the capture for one dispatched set.
 		// The hub validates the frame's addressing — set id and model

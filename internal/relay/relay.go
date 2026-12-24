@@ -64,6 +64,25 @@ type Verdicts interface {
 	Passing(nodeID, model string) bool
 }
 
+// Reliability is the commitment tracker's feed (#270): the jobs the
+// node completed and the in-flight jobs its own session end cut.
+// The tracker's other feeds — the capacity ads and the session ends
+// themselves — ride the hub's hooks; the relay carries the job
+// paths. *reliability.Tracker satisfies it; tests hand a fake. nil
+// means no tracker is wired and nothing is recorded.
+type Reliability interface {
+	// Served records one job the node completed: a stream.done for
+	// a job the relay still tracks. The node's receipt that it
+	// finished the work.
+	Served(nodeID string)
+	// Interrupted records count in-flight jobs the node's own
+	// session end cut — a drain that ran out of grace, a death
+	// mid-stream, a reconnect's abandoned session. The node ended
+	// the work, and the guild's clients saw capacity disappear
+	// under them.
+	Interrupted(nodeID string, count int)
+}
+
 // eventBuffer bounds one job's relay queue. Deltas pile up when the
 // client drains slowly (TCP backpressure on a streaming response);
 // past the bound the job fails honestly instead of stalling the
@@ -153,6 +172,12 @@ type Config struct {
 	// its ad carries; nil means no minter is wired and every slot
 	// routes on its advertised rung alone (the pre-#90 shape).
 	Challenges Verdicts
+
+	// Reliability is the commitment tracker's feed (#270): the
+	// node's job receipts and its session-end interruptions. nil:
+	// no tracker wired, nothing recorded — the measure's other
+	// feeds (the hub's ads and session ends) run regardless.
+	Reliability Reliability
 
 	// Count is the gateway's token counter (#33) — the metering
 	// authority's measure. Default: ApproxCounter (one token per
@@ -385,6 +410,16 @@ func (r *Relay) onFrame(nodeID string, m protocol.Message) {
 	if j == nil {
 		return // a frame for a finished job — the node was late
 	}
+	// #270's receipt: a done for a job the relay still tracks is the
+	// node's word that it finished the work. A late done for an
+	// untracked job is not — the job was already gone (a client that
+	// walked away, an overflow), and work nobody waits for is not a
+	// receipt the guild counts.
+	if _, ok := m.(*protocol.StreamDone); ok {
+		if rel := r.cfg.Reliability; rel != nil {
+			rel.Served(nodeID)
+		}
+	}
 	if d, ok := m.(*protocol.StreamDelta); ok {
 		j.meter.saw(d)
 	}
@@ -432,6 +467,13 @@ func (r *Relay) onNodeDown(nodeID string) {
 	}
 	r.dropPinsToLocked(nodeID) // node death breaks its session pins (#46)
 	r.mu.Unlock()
+	// #270's interruption: the node's session ended with jobs in
+	// flight — the node ended the work, whatever ended it.
+	if len(doomed) > 0 {
+		if rel := r.cfg.Reliability; rel != nil {
+			rel.Interrupted(nodeID, len(doomed))
+		}
+	}
 	for _, j := range doomed {
 		// The successor-session race: a job dispatched to the node's
 		// new session can be caught here by the old session's late
