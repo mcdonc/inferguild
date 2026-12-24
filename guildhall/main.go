@@ -291,6 +291,9 @@ func main() {
 	// the tick. They ride the notify transport — no inbox, no
 	// doorbell.
 	absc := addAbsenceFlags()
+	// The surplus sweep's flags (#265): the interval, the slice, and
+	// the keep-back. The assembly sets them; the hall executes.
+	swp := addSweepFlags()
 	// The summary carries the subcommand section (#189): see
 	// daemonUsage in cli.go.
 	usage.SetCommandLine(daemonUsage)
@@ -343,6 +346,10 @@ func main() {
 		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
 		os.Exit(2)
 	}
+	if err := swp.validate(); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: %v\n", err)
+		os.Exit(2)
+	}
 	os.Exit(runServer(serverCfg{
 		addr: *addr, tokensPath: *tokensPath, ledgerPath: *ledgerPath,
 		catalogPath: *catalogPath, catalogKeyPath: *catalogKeyPath,
@@ -361,6 +368,7 @@ func main() {
 		inv:             *inv,
 		notify:          *ntfy,
 		absence:         *absc,
+		sweep:           *swp,
 	}))
 }
 
@@ -394,6 +402,7 @@ type serverCfg struct {
 	inv               inviteCfg
 	notify            notifyCfg
 	absence           absenceCfg
+	sweep             sweepCfg
 }
 
 // runServer boots and serves: the tokens store, the catalog, the
@@ -498,6 +507,10 @@ func runServer(cfg serverCfg) int {
 		cfg.absence, cfg.notify, cfg.inv.smtpAddr, cfg.guildName,
 		h, store, led, cat, log,
 	)
+	// The surplus sweep (#265): the feed of the common box on its
+	// interval. It needs nothing but the ledger, and the ledger is
+	// open — the sweep runs.
+	sw := sweepSweeperOf(led, cfg.sweep, log)
 
 	// Bind before logging: "listening" must be a fact, not a hope —
 	// a busy port must fail the startup log with its error, not
@@ -604,6 +617,10 @@ func runServer(cfg serverCfg) int {
 	// `guild catalog list`, mounted beside the queue verbs — the
 	// phase-0 posture, the loopback or the proxy is the gate.
 	mux.Handle("GET /catalog", catalogHandler(cat))
+	// The public sweep log (#265): the intervals swept, the settings
+	// each ran under, the totals, and the exemptions. The books stay
+	// open, every day.
+	mux.Handle("GET /sweeps", sweepLogHandler(led))
 	srv := &http.Server{Handler: mux}
 	errCh := serveHTTP(srv, ln, cfg, memberTokens, rel, prefix, pq != nil)
 
@@ -617,6 +634,7 @@ func runServer(cfg serverCfg) int {
 	challengeCancel := startChallenges(sched)
 	backupCancel, backupDone := startBackupLoop(led, cfg, log)
 	absenceCancel, absenceDone := startAbsenceSweep(abs)
+	sweepCancel, sweepDone := startSweepLoop(sw)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -638,8 +656,10 @@ func runServer(cfg serverCfg) int {
 		challengeCancel,
 		backupCancel,
 		absenceCancel,
+		sweepCancel,
 		backupDone,
 		absenceDone,
+		sweepDone,
 		srv,
 		h,
 		led,
@@ -843,7 +863,7 @@ func serveHTTP(
 		fmt.Fprintf(
 			os.Stderr,
 			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
-				"/v1/models (%s)%s (auth: %s)%s%s%s%s%s%s%s\n",
+				"/v1/models (%s)%s (auth: %s)%s%s%s%s%s%s%s%s\n",
 			version,
 			ln.Addr(),
 			ws,
@@ -858,6 +878,7 @@ func serveHTTP(
 			proposalNote(proposals),
 			notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals),
 			absenceNote(cfg.absence, cfg.notify),
+			sweepNote(cfg.sweep),
 		)
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)

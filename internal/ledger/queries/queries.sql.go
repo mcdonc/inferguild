@@ -351,6 +351,18 @@ func (q *Queries) DeleteNodeTokensByMember(ctx context.Context, member string) (
 	return result.RowsAffected()
 }
 
+const deleteSweepOptOut = `-- name: DeleteSweepOptOut :execrows
+DELETE FROM sweep_opt_out WHERE member = ?
+`
+
+func (q *Queries) DeleteSweepOptOut(ctx context.Context, member string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSweepOptOut, member)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const draftInvitation = `-- name: DraftInvitation :one
 INSERT INTO invitations (invitee, email, reason, sponsor, drafted_at)
 VALUES (?, ?, ?, ?, ?)
@@ -641,6 +653,26 @@ func (q *Queries) GetPendingModelProposal(ctx context.Context, arg GetPendingMod
 	return i, err
 }
 
+const getSweepLog = `-- name: GetSweepLog :one
+SELECT day, ts, interval, slice_bp, keep_back, members, groats
+FROM sweep_log WHERE day = ?
+`
+
+func (q *Queries) GetSweepLog(ctx context.Context, day string) (SweepLog, error) {
+	row := q.db.QueryRowContext(ctx, getSweepLog, day)
+	var i SweepLog
+	err := row.Scan(
+		&i.Day,
+		&i.Ts,
+		&i.Interval,
+		&i.SliceBp,
+		&i.KeepBack,
+		&i.Members,
+		&i.Groats,
+	)
+	return i, err
+}
+
 const grantInvitation = `-- name: GrantInvitation :execrows
 UPDATE invitations SET granted_at = ?, token_hash = ?
 WHERE id = ? AND status = 'minted' AND granted_at = ''
@@ -831,6 +863,37 @@ func (q *Queries) InsertNodeTokenIfAbsent(ctx context.Context, arg InsertNodeTok
 		arg.Issued,
 	)
 	return err
+}
+
+const insertSweepLog = `-- name: InsertSweepLog :one
+INSERT INTO sweep_log (day, ts, interval, slice_bp, keep_back, members, groats)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+RETURNING day
+`
+
+type InsertSweepLogParams struct {
+	Day      string
+	Ts       string
+	Interval string
+	SliceBp  int64
+	KeepBack int64
+	Members  int64
+	Groats   int64
+}
+
+func (q *Queries) InsertSweepLog(ctx context.Context, arg InsertSweepLogParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, insertSweepLog,
+		arg.Day,
+		arg.Ts,
+		arg.Interval,
+		arg.SliceBp,
+		arg.KeepBack,
+		arg.Members,
+		arg.Groats,
+	)
+	var day string
+	err := row.Scan(&day)
+	return day, err
 }
 
 const listAbsenceEpisodes = `-- name: ListAbsenceEpisodes :many
@@ -1322,6 +1385,69 @@ func (q *Queries) ListPendingModelProposalsForModel(ctx context.Context, model s
 	return items, nil
 }
 
+const listSweepLogs = `-- name: ListSweepLogs :many
+SELECT day, ts, interval, slice_bp, keep_back, members, groats
+FROM sweep_log ORDER BY day
+`
+
+func (q *Queries) ListSweepLogs(ctx context.Context) ([]SweepLog, error) {
+	rows, err := q.db.QueryContext(ctx, listSweepLogs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SweepLog
+	for rows.Next() {
+		var i SweepLog
+		if err := rows.Scan(
+			&i.Day,
+			&i.Ts,
+			&i.Interval,
+			&i.SliceBp,
+			&i.KeepBack,
+			&i.Members,
+			&i.Groats,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSweepOptOuts = `-- name: ListSweepOptOuts :many
+SELECT member FROM sweep_opt_out ORDER BY member
+`
+
+func (q *Queries) ListSweepOptOuts(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSweepOptOuts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var member string
+		if err := rows.Scan(&member); err != nil {
+			return nil, err
+		}
+		items = append(items, member)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markSeeded = `-- name: MarkSeeded :exec
 INSERT INTO credstore_seeds (store, seeded) VALUES (?, ?)
 ON CONFLICT (store) DO NOTHING
@@ -1462,7 +1588,7 @@ func (q *Queries) ProposeModel(ctx context.Context, arg ProposeModelParams) (Mod
 }
 
 const replayJournal = `-- name: ReplayJournal :many
-SELECT debit, credit, groats, voided FROM journal ORDER BY entry
+SELECT debit, credit, groats, voided, ts FROM journal ORDER BY entry
 `
 
 type ReplayJournalRow struct {
@@ -1470,6 +1596,7 @@ type ReplayJournalRow struct {
 	Credit string
 	Groats int64
 	Voided int64
+	Ts     string
 }
 
 func (q *Queries) ReplayJournal(ctx context.Context) ([]ReplayJournalRow, error) {
@@ -1486,6 +1613,7 @@ func (q *Queries) ReplayJournal(ctx context.Context) ([]ReplayJournalRow, error)
 			&i.Credit,
 			&i.Groats,
 			&i.Voided,
+			&i.Ts,
 		); err != nil {
 			return nil, err
 		}
@@ -1593,6 +1721,21 @@ type SetFloorParams struct {
 
 func (q *Queries) SetFloor(ctx context.Context, arg SetFloorParams) error {
 	_, err := q.db.ExecContext(ctx, setFloor, arg.Member, arg.Groats)
+	return err
+}
+
+const setSweepOptOut = `-- name: SetSweepOptOut :exec
+INSERT INTO sweep_opt_out (member, decided) VALUES (?, ?)
+ON CONFLICT (member) DO UPDATE SET decided = excluded.decided
+`
+
+type SetSweepOptOutParams struct {
+	Member  string
+	Decided string
+}
+
+func (q *Queries) SetSweepOptOut(ctx context.Context, arg SetSweepOptOutParams) error {
+	_, err := q.db.ExecContext(ctx, setSweepOptOut, arg.Member, arg.Decided)
 	return err
 }
 

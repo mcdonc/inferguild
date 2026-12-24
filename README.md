@@ -168,7 +168,7 @@ Full comparison and the empty-lane note:
 | guildhall      | the control plane                           |
 | groats         | credit units (mutual credit, spend-into-debt); from the fourpenny coin — "the big penny" that became the byword for a trifle |
 | floor          | per-member credit limit, set by the assembly |
-| common box     | the club's own account — opt-out surplus sweeps in each cycle, distributed floor-first |
+| common box     | the club's own account — opt-out surplus sweeps on the assembly's interval (daily by default), distributed floor-first |
 | Book of Rates  | the model catalog and price list            |
 | sharpened      | a cheating node (doctored goods)            |
 | assembly       | a members' meeting / governance vote        |

@@ -67,19 +67,30 @@ system, like a babysitting co-op or a time bank:
   the usual place to make one. Selling groats for cash is not a gift.
   That line is drawn in the [settlement notes](#debt-settlement-deferred).
 - **The common box is the club's own account.** A member can gift into
-  it like any other gift. At each cycle the guildhall sweeps positive
-  balances into the box. A member contributes by default. Opting out is
-  a public choice the assembly can see. The opt-out keeps the default a
-  norm rather than a tax. The assembly sets the cycle, the sweep size, and
-  any amount a member keeps. Distribution is a standing rule, not a
+  it like any other gift. The guildhall sweeps positive balances into
+  the box on an interval: daily by default. The assembly sets the
+  interval, the slice, and the keep-back, the balance a member holds
+  exempt from sweeping. The guildhall executes. Each sweep gives up a
+  slice of the surplus above the keep-back. Each interval is swept
+  once: the sweep is idempotent across restarts, deduped by interval. Each
+  sweep writes one journal entry per member and appends to the public
+  sweep log. The books stay open, every day. A member contributes by
+  default. Opting out is an assembly decision, recorded per member.
+  The exemptions are public: the sweep log names them, and the
+  assembly's review asks who was exempted. The opt-out keeps the
+  default a norm rather than a tax. The assembly's monthly job is review: last
+  month's sweeps, the totals, who was exempted, the box's depth
+  trajectory. Anomalies get discussed. The slice gets adjusted for
+  the next month. Distribution is a standing rule, not a
   vote per gift: members at their floor draw first. When the box is
   rich and nobody is at the floor, the assembly spends it on Book of Rates
   labor (audits, curation). A box that keeps growing is the
   sign that supply outruns demand. Swept groats reach members who will
   spend them, and that spending is what suppliers earn from. A member
   with cash can donate to the box once the treasury exists. See the
-  [settlement notes](#debt-settlement-deferred). Phase 0:
-  the founder runs the sweep by hand at assembly night, with the books open.
+  [settlement notes](#debt-settlement-deferred). Phase 0: the
+  guildhall runs the sweep, and the founder replays a day by hand
+  with the books open.
 - **No money in or out** in v1 — groats never convert to cash. Dues are
   a per-guild option (money *into* a club is fine; cash-out never is).
   Cash settlement of tabs is [deferred](#debt-settlement-deferred).
