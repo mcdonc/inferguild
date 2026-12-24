@@ -65,11 +65,12 @@ type Verdicts interface {
 }
 
 // Reliability is the commitment tracker's feed (#270): the jobs the
-// node completed and the in-flight jobs its own session end cut.
-// The tracker's other feeds — the capacity ads and the session ends
-// themselves — ride the hub's hooks; the relay carries the job
-// paths. *reliability.Tracker satisfies it; tests hand a fake. nil
-// means no tracker is wired and nothing is recorded.
+// node completed, the in-flight jobs its own session end cut, and
+// the session ends themselves. The tracker's capacity-ad feed comes
+// from the hub's OnCapacity hook; the relay is hooked to the hub's
+// node-down, so it carries the session-end and job feeds.
+// *reliability.Tracker satisfies it; tests hand a fake. nil means
+// no tracker is wired and nothing is recorded.
 type Reliability interface {
 	// Served records one job the node completed: a stream.done for
 	// a job the relay still tracks. The node's receipt that it
@@ -81,6 +82,11 @@ type Reliability interface {
 	// the work, and the guild's clients saw capacity disappear
 	// under them.
 	Interrupted(nodeID string, count int)
+	// Disconnected records the end of the node's session: the
+	// relay's node-down hook, which also fires for a replaced
+	// session, so a reconnect's churn counts. The tracker closes
+	// the node's advertisement era and banks its elapsed time.
+	Disconnected(nodeID string)
 }
 
 // eventBuffer bounds one job's relay queue. Deltas pile up when the
@@ -341,6 +347,11 @@ type job struct {
 	// backstop, never the relay's guarantee — the flag keeps the
 	// second write from ever happening.
 	metered atomic.Bool
+	// served is the node's receipt flag (#270): stream.done arrived
+	// for this job. A later session end must not count the job as
+	// interrupted — the work is finished and the renderer is still
+	// delivering it to the client.
+	served atomic.Bool
 }
 
 // kill fails the job without an event: the render loop sees dead and
@@ -416,6 +427,11 @@ func (r *Relay) onFrame(nodeID string, m protocol.Message) {
 	// walked away, an overflow), and work nobody waits for is not a
 	// receipt the guild counts.
 	if _, ok := m.(*protocol.StreamDone); ok {
+		// The job is served: the node's word that it finished the
+		// work. The flag keeps a later session end from counting the
+		// job as interrupted — the renderer is still delivering it
+		// to the client.
+		j.served.Store(true)
 		if rel := r.cfg.Reliability; rel != nil {
 			rel.Served(nodeID)
 		}
@@ -468,13 +484,26 @@ func (r *Relay) onNodeDown(nodeID string) {
 	r.dropPinsToLocked(nodeID) // node death breaks its session pins (#46)
 	r.mu.Unlock()
 	// #270's interruption: the node's session ended with jobs in
-	// flight — the node ended the work, whatever ended it.
-	if len(doomed) > 0 {
+	// flight — the node ended the work, whatever ended it. A job
+	// that already received stream.done is the node's receipt: the
+	// work is finished and the renderer is still delivering it to
+	// the client, so it is neither killed nor counted here —
+	// counting it would mark a served job as interrupted.
+	unserved := 0
+	for _, j := range doomed {
+		if !j.served.Load() {
+			unserved++
+		}
+	}
+	if unserved > 0 {
 		if rel := r.cfg.Reliability; rel != nil {
-			rel.Interrupted(nodeID, len(doomed))
+			rel.Interrupted(nodeID, unserved)
 		}
 	}
 	for _, j := range doomed {
+		if j.served.Load() {
+			continue // the node finished it; the renderer delivers it
+		}
 		// The successor-session race: a job dispatched to the node's
 		// new session can be caught here by the old session's late
 		// cleanup. Cancelling is correct either way — the node's
@@ -482,6 +511,15 @@ func (r *Relay) onNodeDown(nodeID string) {
 		// the relay no longer tracks must not keep slots busy.
 		j.kill("serving node disconnected")
 		go r.cancelAtNode(j)
+	}
+	// #270's session end: close the node's advertisement era and
+	// bank its elapsed time. This fires for a replaced session too,
+	// so a reconnect's churn counts. The successor-session race
+	// reaches here as well: a late cleanup can close the successor's
+	// era when the successor's ad beat the cleanup — the next ad or
+	// state flip reopens it.
+	if rel := r.cfg.Reliability; rel != nil {
+		rel.Disconnected(nodeID)
 	}
 }
 
