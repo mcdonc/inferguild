@@ -263,10 +263,9 @@ func TestOpenTierIgnoresEndorsements(t *testing.T) {
 
 // TestTrustedTierRoutesToTheEndorsedPin pins the pin branch's
 // positive half: a trusted request whose pinned node's owner is
-// endorsed routes straight to the pin — not to the scan's first
-// pick. n_a is endorsed and sorts first by id, so a detour to the
-// scan would land on n_a; landing on n_b proves the pin branch
-// admitted the endorsed home.
+// endorsed routes straight to the pin — not to the scan. The scan
+// skips the pinned home, so a detour can only land on n_a; landing
+// on n_b proves the pin branch admitted the endorsed home.
 func TestTrustedTierRoutesToTheEndorsedPin(t *testing.T) {
 	led := openTestLedger(t)
 	for _, name := range []string{"dana", "bram"} {
@@ -308,8 +307,9 @@ func TestTrustedTierRoutesToTheEndorsedPin(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the open request never reached n_b")
 	}
-	// n_a joins: endorsed, and first in the id order — the scan's
-	// pick. The pin on n_b is what a trusted request must honor.
+	// n_a joins: endorsed, so a detour to the scan would land on
+	// it — the scan skips the pinned home. The pin on n_b is what
+	// a trusted request must honor.
 	w.nA = dialFakeNode(t, srv, "n_a")
 	w.nA.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
@@ -327,10 +327,10 @@ func TestTrustedTierRoutesToTheEndorsedPin(t *testing.T) {
 }
 
 // TestTrustedTierNoIdentityFailsClosed pins the fail-closed shape:
-// with no identity store the bindings are unreadable, so no node's
-// owner can be read into the endorsement set — a trusted request
-// finds no endorsed nodes and is answered model-not-found, never
-// widened to the registry.
+// with no identity store the node-to-owner bindings are unreadable,
+// so no node matches the endorsement set — a trusted request finds
+// no endorsed nodes and is answered model-not-found, never widened
+// to the registry.
 func TestTrustedTierNoIdentityFailsClosed(t *testing.T) {
 	led := openTestLedger(t)
 	if err := led.EnsureMember("dana"); err != nil {
