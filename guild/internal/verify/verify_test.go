@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -36,6 +37,11 @@ type fixture struct {
 	store   *verify.Store
 	hashes  *hashCounter
 	entries []protocol.ModelEntry
+	// keyPath is the pinned guild key and stampPath the stamp
+	// cache's file: reborn (#308) rebuilds a store over the same
+	// world, so a test that restarts the daemon shape reads these.
+	keyPath   string
+	stampPath string
 }
 
 type pemBlock struct{ PEM []byte }
@@ -73,6 +79,10 @@ func (h *hashCounter) count() int {
 }
 
 func newFixture(t *testing.T) *fixture {
+	return newFixtureWithLog(t, discardLogger())
+}
+
+func newFixtureWithLog(t *testing.T, log *slog.Logger) *fixture {
 	t.Helper()
 	dir := t.TempDir()
 	f := &fixture{t: t, dir: dir}
@@ -94,6 +104,8 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.WriteFile(keyPath, f.pub.PEM, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	f.keyPath = keyPath
+	f.stampPath = filepath.Join(dir, "verify-stamps.json")
 
 	f.entries = []protocol.ModelEntry{{
 		ID:      "mock-8b-q4",
@@ -118,20 +130,49 @@ func newFixture(t *testing.T) *fixture {
 
 	f.hashes = &hashCounter{inner: verifyHash}
 	store, err := verify.New(verify.Config{
-		KeyPath: keyPath,
-		Models: []verify.ModelLoc{{
-			ID:        "mock-8b-q4",
-			Base:      dir,
-			Container: "gguf",
-		}},
-		Hash: f.hashes.hash,
-		Log:  discardLogger(),
+		KeyPath:   keyPath,
+		Models:    f.models(),
+		StampPath: f.stampPath,
+		Hash:      f.hashes.hash,
+		Log:       log,
 	})
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
 	}
 	f.store = store
 	return f
+}
+
+// models is the fixture's configured model: the gguf container lane
+// (#89) over the weights file in dir.
+func (f *fixture) models() []verify.ModelLoc {
+	return []verify.ModelLoc{{
+		ID:        "mock-8b-q4",
+		Base:      f.dir,
+		Container: "gguf",
+	}}
+}
+
+// reborn builds a second store over the fixture's world — the same
+// weights file, the same pinned key, the same stamp file (#308's
+// restart shape): the new lifetime's first pass must cache-hit the
+// stamps the old lifetime banked, unless the file moved.
+func (f *fixture) reborn(log *slog.Logger) *verify.Store {
+	f.t.Helper()
+	if log == nil {
+		log = discardLogger()
+	}
+	store, err := verify.New(verify.Config{
+		KeyPath:   f.keyPath,
+		Models:    f.models(),
+		StampPath: f.stampPath,
+		Hash:      f.hashes.hash,
+		Log:       log,
+	})
+	if err != nil {
+		f.t.Fatalf("verify.New (reborn): %v", err)
+	}
+	return store
 }
 
 // assuranceOf reads one model's verified rung: the #84 assertions'
@@ -145,13 +186,23 @@ func assuranceOf(s *verify.Store, model string) (string, bool) {
 // the snapshot to the store, then waits out the worker's pass —
 // SetCatalog enqueues, the pass lands asynchronously.
 func (f *fixture) accept(version int, entries []protocol.ModelEntry) error {
+	return f.acceptOn(f.store, version, entries)
+}
+
+// acceptOn is accept against an arbitrary store — the reborn one
+// (#308) as often as the fixture's own.
+func (f *fixture) acceptOn(
+	store *verify.Store,
+	version int,
+	entries []protocol.ModelEntry,
+) error {
 	doc := catalog.Document{Version: version, Models: entries}
 	signed, err := catalog.Sign(doc, f.priv)
 	if err != nil {
 		f.t.Fatalf("catalog.Sign: %v", err)
 	}
-	passes := f.store.Passes()
-	if err := f.store.SetCatalog(
+	passes := store.Passes()
+	if err := store.SetCatalog(
 		signed.Version,
 		signed.Catalog,
 		signed.Signature,
@@ -160,7 +211,7 @@ func (f *fixture) accept(version int, entries []protocol.ModelEntry) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if !f.store.WaitPass(ctx, passes) {
+	if !store.WaitPass(ctx, passes) {
 		f.t.Fatal("the verification pass never landed")
 	}
 	return nil

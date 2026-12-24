@@ -495,7 +495,12 @@ func TestVerifierConfigWiring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("map config: %v", err)
 	}
-	vcfg := verifierConfig(cfg, keyPath, slog.New(slog.DiscardHandler))
+	vcfg := verifierConfig(
+		cfg,
+		keyPath,
+		filepath.Join(dir, "verify-stamps.json"),
+		slog.New(slog.DiscardHandler),
+	)
 
 	accept := func(t *testing.T, store *verify.Store) {
 		t.Helper()
@@ -548,7 +553,12 @@ func TestVerifierConfigWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 	store, err = verify.New(
-		verifierConfig(cfg, keyPath, slog.New(slog.DiscardHandler)),
+		verifierConfig(
+			cfg,
+			keyPath,
+			filepath.Join(dir, "verify-stamps.json"),
+			slog.New(slog.DiscardHandler),
+		),
 	)
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
