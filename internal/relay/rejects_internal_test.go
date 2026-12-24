@@ -205,8 +205,9 @@ func TestRejectsFreshVerdictSurvivesItsOwnFeed(t *testing.T) {
 			ratio, concluded, routine,
 		)
 	}
-	// The shape the feed reports is the ring's: one concluded
-	// verdict, under the hysteresis floor, not judged.
+	// routineSet reads a day later on this clock: the single
+	// verdict has aged out of the window, and nothing is judged
+	// routine.
 	if set := rj.routineSet(); len(set) != 0 {
 		t.Fatalf("routineSet judged the fed node: %v", set)
 	}
