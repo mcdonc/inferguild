@@ -71,6 +71,38 @@ const (
 	vRoute // a free slot, attested, at or above the build floor
 )
 
+// pickReason is how one pickNode call ended (#294). A pick that
+// finds no node separates the honest answers, because they read
+// differently to the client: 404 model_not_found says "this model
+// does not exist here" and a client gives up or falls back, while
+// 503 overloaded says "retry later". A busy node frees its slots in
+// seconds to minutes, so a model that is served but has no capacity
+// right now must not answer the 404 that means "never".
+type pickReason int
+
+const (
+	// pickRoute: a node was picked; nodeID and rung carry it.
+	pickRoute pickReason = iota
+	// pickNotServed: the Book of Rates does not list the model, or no
+	// connected node advertises it. The guild does not have what the
+	// client asked for → 404 model_not_found.
+	pickNotServed
+	// pickNoCapacity: a connected node advertises the model, but no
+	// advertising node is active with a free slot — every one is either
+	// at zero free slots or not active (paused, draining, or unhealthy).
+	// The model is served; it has no capacity this moment → 503
+	// overloaded.
+	pickNoCapacity
+	// pickPolicyGated: an advertising node is active with a free slot,
+	// so a dispatch gate is the only thing between the request and a
+	// route (assurance floor #84, entry minimum #118, digest gate #44,
+	// decode-rate floor #62). The router's deliberate non-leakage keeps
+	// this a 404: the client is not told which gate bit, or that one
+	// bit at all — the refusal is logged for the operator, not the
+	// client.
+	pickPolicyGated
+)
+
 // pickNode chooses the node for one dispatch: the member's pinned
 // node when it can still take the model, else the first active,
 // connected node whose advertisement carries the model with a free
@@ -166,7 +198,7 @@ func (r *Relay) pickNode(
 	excluded map[string]bool,
 	assurFloor string,
 	endorsed map[string]bool,
-) (nodeID, rung string, ok bool) {
+) (nodeID, rung string, reason pickReason) {
 	// The catalog's membership rule (#79): a model the Book of Rates
 	// does not list is not routable at any rung — the guild cannot
 	// price what it never blessed, and the declared rung is not a
@@ -174,7 +206,7 @@ func (r *Relay) pickNode(
 	// nothing is refused here.
 	if b := r.cfg.Billing; b != nil && b.Catalog != nil {
 		if _, _, listed := b.Catalog.Pricing(model); !listed {
-			return "", "", false
+			return "", "", pickNotServed
 		}
 	}
 	nodes := r.hub.Nodes()
@@ -194,7 +226,7 @@ func (r *Relay) pickNode(
 		minRate, minRateOK, assurFloor, entryMin, endorsed,
 	)
 	if ok {
-		return nodeID, rung, true
+		return nodeID, rung, pickRoute
 	}
 
 	for _, n := range nodes {
@@ -214,9 +246,67 @@ func (r *Relay) pickNode(
 			continue
 		}
 		r.setPinIfAbsent(member, model, n.ID)
-		return n.ID, rung, true
+		return n.ID, rung, pickRoute
 	}
-	return "", "", false
+	return "", "", r.classifyPickFailure(nodes, model, endorsed)
+}
+
+// classifyPickFailure decides why pickNode's scan found no node,
+// from the registry snapshot the scan already read (#294). It reads
+// the advertisement, not the gate verdicts, because judge() folds
+// "not active" and "active but full" into one vSkip and the two want
+// different client answers:
+//
+//   - pickNotServed (404): no connected, endorsed node's
+//     advertisement carries the model. The guild does not have what
+//     the client asked for — or has it only where this request's
+//     trust does not reach.
+//   - pickNoCapacity (503): a connected node advertises the model,
+//     but no advertising node is active with a free slot — every one
+//     is either at zero free slots or not active (paused, draining, or
+//     unhealthy). The model is served; it has no capacity this moment,
+//     and the client should retry rather than give up.
+//   - pickPolicyGated (404): an advertising node is active with a
+//     free slot, so the only thing standing between the request and
+//     a route is a dispatch gate. A scan that failed with a free slot
+//     present means a gate refused it, and the router's deliberate
+//     non-leakage keeps the answer a 404.
+//
+// Called only for a first attempt, where excluded is empty; a later
+// attempt's failure is the reroute budget running out, which the
+// caller answers 503 on its own. The trusted tier's endorsement set
+// (#275) narrows the universe here exactly as it does in the scan:
+// an unendorsed node is invisible, so a model only unendorsed nodes
+// serve reads as not served, never as served-but-busy.
+func (r *Relay) classifyPickFailure(
+	nodes []hub.Node, model string, endorsed map[string]bool,
+) pickReason {
+	advertised, activeWithFree := false, false
+	for _, n := range nodes {
+		if !n.Connected || n.Capacity == nil {
+			continue
+		}
+		if !r.ownerEndorsed(n, endorsed) {
+			continue
+		}
+		for _, ms := range n.Capacity.Models {
+			if ms.ID != model {
+				continue
+			}
+			advertised = true
+			if n.State == protocol.NodeStateActive && ms.SlotsFree > 0 {
+				activeWithFree = true
+			}
+		}
+	}
+	switch {
+	case !advertised:
+		return pickNotServed
+	case activeWithFree:
+		return pickPolicyGated
+	default:
+		return pickNoCapacity
+	}
 }
 
 // pickPinned judges the member's pinned node for one dispatch — the
