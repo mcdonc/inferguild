@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -110,7 +111,7 @@ func loadGoldens(dir string, write bool) (*goldens, error) {
 }
 
 // put writes the golden files in --write-golden mode.
-func (g *goldens) put() error {
+func (g *goldens) put(log *slog.Logger) error {
 	if !g.write {
 		return nil
 	}
@@ -126,10 +127,11 @@ func (g *goldens) put() error {
 		if err := os.WriteFile(path, p.b, 0o644); err != nil {
 			return err
 		}
-		fmt.Fprintf(
-			os.Stderr,
-			"engine-lane: golden written: %s (%d bytes)\n",
+		log.Info(
+			"engine-lane: golden written",
+			"path",
 			path,
+			"bytes",
 			len(p.b),
 		)
 	}
