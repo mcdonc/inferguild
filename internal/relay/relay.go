@@ -5,8 +5,10 @@
 // a node, and renders the node's stream.* events back to the client
 // as SSE — or one JSON body for stream:false (the same events,
 // buffered). job.cancel goes to the node when the client walks away;
-// job.reject reroutes once; a dead connection fails the client
-// stream (§1.4: jobs in flight on a dead connection are abandoned).
+// job.reject reroutes once, and a node that routinely rejects sinks
+// behind the steady in the routing order (#276); a dead connection
+// fails the client stream (§1.4: jobs in flight on a dead connection
+// are abandoned).
 //
 // The guild's contract ends at the node: the daemon normalizes its
 // engine's output into stream events (§5 — SSE is a client-facing
@@ -214,6 +216,10 @@ type Relay struct {
 
 	// measured decode rates per node+model — the admission gate's feed (#62)
 	adm *admission
+
+	// the rolling reject record the fresh-pick scan's ordering
+	// reads (#276): per node, the recent concluded-job verdicts
+	rej *rejects
 }
 
 // New builds a Relay and attaches it to the hub: node frames route
@@ -255,7 +261,7 @@ func New(cfg Config) *Relay {
 	}
 	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log,
 		jobs: make(map[string]*job), pins: make(map[pinKey]string),
-		adm: newAdmission(cfg.Now)}
+		adm: newAdmission(cfg.Now), rej: newRejects(cfg.Now)}
 	// #214: the ledger outlives the process, the id counter does
 	// not. An unseeded counter re-mints the job ids a previous
 	// process already recorded — each refused by the row's primary
@@ -403,6 +409,10 @@ func (r *Relay) unregister(j *job) {
 // lands before the queue, so a delta is always stamped before any
 // count of it can exist — and the delta that overflows the queue
 // still stamps, like every other arrival.
+//
+// The terminal frames also feed the two rolling measures: a done
+// is the node's receipt (#270's Served, #276's concluded job), a
+// reject is the node's confession (#276's reject ratio).
 func (r *Relay) onFrame(nodeID string, m protocol.Message) {
 	var jobID string
 	switch msg := m.(type) {
@@ -435,6 +445,22 @@ func (r *Relay) onFrame(nodeID string, m protocol.Message) {
 		if rel := r.cfg.Reliability; rel != nil {
 			rel.Served(nodeID)
 		}
+		// #276's receipt beside the confession: the done is the
+		// concluded job the reject ratio counts — the node took the
+		// job and finished it, which is what an ad is for.
+		r.rej.served(nodeID)
+	}
+	// #276's confession: a reject for a job the node had not
+	// finished is the node's own word that its ad raced its
+	// capacity — the cheapest signal in the system, filed into the
+	// rolling ratio the fresh pick weighs. A reject after a done is
+	// late garbage: the job is served, and a receipt is a receipt.
+	if rej, ok := m.(*protocol.JobReject); ok && !j.served.Load() {
+		ratio, concluded, routine := r.rej.reject(nodeID)
+		r.log.Warn("node rejected a job",
+			"node_id", nodeID, "job", jobID, "model", j.model,
+			"reason", rej.Reason, "reject_ratio", ratio,
+			"concluded", concluded, "routine", routine)
 	}
 	if d, ok := m.(*protocol.StreamDelta); ok {
 		j.meter.saw(d)
