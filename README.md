@@ -17,6 +17,8 @@ whom. No money changes hands.
 > The wire protocol: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 > Engines (bring your own — the attach contract): [docs/ENGINES.md](docs/ENGINES.md).
 
+## Status
+
 Go rationale: a single binary is easier to distribute to club members
 than a Python distribution. Go is not necessarily a hard requirement.
 
