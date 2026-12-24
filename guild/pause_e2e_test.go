@@ -19,7 +19,7 @@ import (
 )
 
 // pauseStack is the daemon's whole #22 wiring — the authority, its
-// effects (wirePause), the probe's reports, the dialer's Paused
+// effects (wirePause), the dialer's Paused
 // seam, the control socket — exactly as main assembles it, run
 // against a real hub and a real mock engine.
 type pauseStack struct {
@@ -36,10 +36,7 @@ type pauseStack struct {
 	log        *syncBuffer
 }
 
-// startPauseStack builds and runs the stack. The probe's timings
-// are the engine tests' milliseconds; the hub keeps its default
-// 10s heartbeat, so any registry flip inside the polls is the
-// on-change poke, not the cadence.
+// startPauseStack builds and runs the stack.
 func startPauseStack(t *testing.T) *pauseStack {
 	t.Helper()
 	e, err := mockengine.New(mockengine.Config{
@@ -70,24 +67,15 @@ func startPauseStack(t *testing.T) *pauseStack {
 
 	auth := pause.New(log)
 	sup := engine.New(engine.Config{
-		Identity:          e2eIdentity,
-		URL:               mockSrv.URL,
-		Models:            []engine.ModelSpec{{ID: "mock-8b-q4"}},
-		GPUProbe:          gpu.OS,
-		HealthInterval:    20 * time.Millisecond,
-		BenchInterval:     10 * time.Second,
-		RequestTimeout:    2 * time.Second,
-		ProbeInterval:     15 * time.Millisecond,
-		ProbeFloor:        time.Millisecond,
-		ProbeRecoverCount: 2,
-		ProbeTimeout:      2 * time.Second,
-		// The hold on re-entry (#268) shrunk to a few ticks, so the
-		// end-to-end recovery test runs in milliseconds.
-		PauseCooldown: 150 * time.Millisecond,
-		OnContention:  func(reason string) { auth.AutoPause(reason) },
-		OnRecovery:    func() { auth.AutoResume() },
-		Verifier:      cl.Store, // no verified manifest, no advertisement (#43)
-		Log:           log,
+		Identity:       e2eIdentity,
+		URL:            mockSrv.URL,
+		Models:         []engine.ModelSpec{{ID: "mock-8b-q4"}},
+		GPUProbe:       gpu.OS,
+		HealthInterval: 20 * time.Millisecond,
+		BenchInterval:  10 * time.Second,
+		RequestTimeout: 2 * time.Second,
+		Verifier:       cl.Store, // no verified manifest, no advertisement (#43)
+		Log:            log,
 	})
 	d := dial.New(dial.Config{
 		URL:         hubSrv.URL + "/node",
@@ -184,59 +172,6 @@ func TestControlSocketPauseResume(t *testing.T) {
 		t.Fatalf("resume response %+v", resp)
 	}
 	poll(t, "node active again after resume", 3*time.Second, func() bool {
-		st, _ := s.registryState()
-		return st == protocol.NodeStateActive
-	})
-}
-
-// TestProbePauseEndToEnd is the automatic path's acceptance over
-// the whole stack, with the TTFT injected through the mock engine:
-// the collapse pauses the node in the guildhall (the member's GPU
-// is busy; the router stops seeing it), and the pace's recovery
-// resumes it. A manual pause in the middle parks the probe —
-// stickiness, end to end: recovery readings arrive and the node
-// stays paused until `guild resume`.
-func TestProbePauseEndToEnd(t *testing.T) {
-	s := startPauseStack(t)
-	poll(t, "node active in the registry", 3*time.Second, func() bool {
-		st, conn := s.registryState()
-		return conn && st == protocol.NodeStateActive
-	})
-
-	// Foreign load: TTFT collapses.
-	s.mock.SetTokenDelay(400 * time.Millisecond)
-	poll(t, "node auto-paused in the registry", 3*time.Second, func() bool {
-		st, _ := s.registryState()
-		return st == protocol.NodeStatePaused
-	})
-
-	// The coast clears: the probe recovers, the auto pause ends.
-	s.mock.SetTokenDelay(3 * time.Millisecond)
-	poll(t, "node active again after recovery", 5*time.Second, func() bool {
-		st, _ := s.registryState()
-		return st == protocol.NodeStateActive
-	})
-
-	// Stickiness: a manual pause out-ranks the probe. Collapse and
-	// recovery both arrive under it, and neither lifts the pause.
-	path := s.ctl.Path()
-	if resp, err := ctl.Call(path, "pause"); err != nil || !resp.OK {
-		t.Fatalf("manual pause: resp %+v err %v", resp, err)
-	}
-	poll(t, "node paused in the registry", 3*time.Second, func() bool {
-		st, _ := s.registryState()
-		return st == protocol.NodeStatePaused
-	})
-	s.mock.SetTokenDelay(400 * time.Millisecond)
-	s.mock.SetTokenDelay(3 * time.Millisecond)
-	time.Sleep(150 * time.Millisecond) // readings that must not lift it
-	if st, _ := s.registryState(); st != protocol.NodeStatePaused {
-		t.Fatalf("probe reading lifted a manual pause: state %s", st)
-	}
-	if resp, err := ctl.Call(path, "resume"); err != nil || !resp.OK {
-		t.Fatalf("resume: resp %+v err %v", resp, err)
-	}
-	poll(t, "node active after guild resume", 3*time.Second, func() bool {
 		st, _ := s.registryState()
 		return st == protocol.NodeStateActive
 	})

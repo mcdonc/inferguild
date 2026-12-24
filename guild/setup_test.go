@@ -63,8 +63,7 @@ func TestSetupSchemaNamesEveryField(t *testing.T) {
 	// agent must never guess a field name.
 	fields := []string{
 		"identity", "url", "parallel", "models",
-		"probe_interval_s", "probe_collapse", "probe_floor_ms",
-		"probe_recover_count", "pause_drain_s", "pause_cooldown_s",
+		"pause_drain_s",
 		"id", "container", "path", "quant", "context",
 	}
 	for _, f := range fields {

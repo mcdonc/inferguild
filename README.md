@@ -55,8 +55,8 @@ The guild runs on the rules of a gift economy, not a market.
   parity with the cheapest hosted APIs, with no margin and no capital
   to pay off.
 - **Lend what is spare.** You may offer your GPU and the models on it
-  to the club. While your own work needs the GPU, the offering is
-  removed transparently. Members lend dead hours, never live ones.
+  to the club. When your own work needs it, `guild pause` removes the
+  offering transparently. Members lend dead hours, never live ones.
 - **No request goes unserved.** Availability allowing, the guild aims
   to answer every request from some member's hardware.
 - **Membership is personal.** A current member invites a newcomer,
@@ -88,11 +88,11 @@ The guild runs on the rules of a gift economy, not a market.
    machine that already holds its model in memory, so a hot model
    keeps answering without a reload.
 4. **Your own computer always wins.** The daemon never holds your GPU
-   hostage: when your own work needs the GPU, it notices within
-   moments, stops taking guild work, and frees the model's memory —
-   and you can always tell it directly (`guild pause` and `guild
-   resume`). A node that flaps between offered and withdrawn is
-   debounced, so the club's routing stays steady. The club nudges the
+   hostage. When your own work needs it, tell the daemon to step
+   aside (`guild pause`): it stops taking guild work within moments,
+   and `guild resume` brings it back. The daemon does not watch your
+   GPU or pause on its own; automatic step-aside is a later feature
+   (#310). The club nudges the
    quiet: serve nothing for a week and you get one mail. Pausing is
    normal and never mails.
 5. **It runs a tab, not a market.** Every account starts at zero.

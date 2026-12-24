@@ -180,11 +180,14 @@ made from this message alone.
  "tiers": ["open"]}
 ```
 
-- `state`: `active` (may take work), `paused` (local use has the GPU;
-  the guildhall must not route here), `draining` (finishing only), or
+- `state`: `active` (may take work), `paused` (the member has taken
+  the node back; the guildhall must not route here), `draining`
+  (finishing only), or
   `unhealthy` (the node's engine is down).
-  **Local-first is a protocol-level guarantee:** the daemon MUST enter
-  `paused` whenever the member's own load needs the GPU.
+  **Local-first is a protocol-level guarantee:** the member stops
+  guild work with `guild pause`, and the daemon MUST stop taking
+  guild work in the `paused` state. Automatic step-aside is a phase 1
+  feature (#310); in phase 0 the pause is the member's command.
   **Health is honest too:** a node whose engine is broken MUST NOT
   advertise `active`. It advertises `unhealthy` and alerts its member
   locally, and the guildhall MUST NOT route to an `unhealthy` node.

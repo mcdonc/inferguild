@@ -90,11 +90,8 @@ type drainer interface {
 // and any job.start that raced the flip is rejected — then waits
 // (bounded by drainWait, the grace period) for in-flight jobs, then
 // stops guild serving. A resume opens the job gate and lets the
-// supervisor's startup
-// path re-prove the node before the advertisement may say active
-// again. Auto pauses carry the probe's reason and auto flag, so
-// the supervisor knows to keep measuring; manual pauses park the
-// probe (stickiness).
+// supervisor's startup path re-prove the node before the
+// advertisement may say active again.
 func wirePause(
 	auth *pause.Authority,
 	d *dial.Dialer,
@@ -104,7 +101,7 @@ func wirePause(
 	if drainWait <= 0 {
 		drainWait = dial.DefaultDrainWait
 	}
-	auth.SetEffects(func(k pause.Kind, reason string) {
+	auth.SetEffects(func(k pause.Kind, _ string) {
 		if k == pause.KindActive {
 			d.ResumeJobs()
 			sup.Resume()
@@ -112,6 +109,6 @@ func wirePause(
 		}
 		d.Notify()
 		d.PauseJobs(drainWait)
-		sup.Pause(reason, k == pause.KindAuto)
+		sup.Pause()
 	})
 }

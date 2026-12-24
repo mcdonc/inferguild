@@ -21,12 +21,11 @@
 // (§1.5) — node identity: the identity `guild attach` mints and
 // stores under --state (#242; a rejected token is discarded and
 // named) — local-first pause (#22): a
-// pause authority with two ways in (the member's `guild pause` /
-// `guild resume` CLI over a Unix-domain control socket, sticky; and
-// the contention probe — a single-token generation every ~30s whose
-// time-to-first-token collapse is foreign load, auto-resuming when
-// probes recover), whose effects stop new jobs, finish in-flight
-// work bounded, free VRAM, and advertise `paused` out-of-band —
+// pause authority with one way in (the member's `guild pause` /
+// `guild resume` CLI over a Unix-domain control socket, sticky
+// until `guild resume`), whose effects stop new jobs, finish
+// in-flight work bounded, and advertise `paused` out-of-band.
+// Activity-based auto pause is a phase 1 feature (#310).
 // `guild status` (#55, the member-facing `guild status`): the
 // member's ledger numbers (balance, floor, earnings) fetched from
 // the guildhall's account route with the node's own token, beside
@@ -228,20 +227,6 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		// #43: no verified manifest, no load, no advertisement, no job
 		Verifier: store,
 		Log:      log,
-		// The contention probe's two reports (#22): collapse is the
-		// authority's auto pause, recovery its auto resume. The
-		// authority runs the effects; the supervisor is one of them.
-		OnContention:      func(reason string) { auth.AutoPause(reason) },
-		OnRecovery:        func() { auth.AutoResume() },
-		ProbeInterval:     engCfg.ProbeInterval(),
-		ProbeCollapse:     engCfg.ProbeCollapse,
-		ProbeFloor:        engCfg.ProbeFloor(),
-		ProbeRecoverCount: engCfg.ProbeRecoverCount,
-		// The hold on re-entry (#268): a preemption's auto pause
-		// ends on its own only once the machine has been idle for
-		// the cooldown, so a reclaim costs a cooldown's worth of
-		// advertising.
-		PauseCooldown: engCfg.PauseCooldown(),
 	})
 	// The job half (§5): each job.start resolves its model to the
 	// engine endpoint serving it — the supervisor's map — and its

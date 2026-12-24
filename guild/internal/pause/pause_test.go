@@ -39,83 +39,6 @@ func TestManualPauseLifecycle(t *testing.T) {
 	}
 }
 
-// TestAutoPauseAutoResume pins the probe's half: AutoPause works
-// from active only, AutoResume lifts an auto pause.
-func TestAutoPauseAutoResume(t *testing.T) {
-	a := pause.New(slog.New(slog.DiscardHandler))
-	if !a.AutoPause("ttft collapse") {
-		t.Fatal("auto-pause from active should transition")
-	}
-	if a.Kind() != pause.KindAuto {
-		t.Fatalf("kind %v", a.Kind())
-	}
-	if a.AutoPause("again") {
-		t.Fatal("auto-pause while paused should be a no-op")
-	}
-	if !a.AutoResume() {
-		t.Fatal("auto-resume from auto pause should transition")
-	}
-	if a.Paused() {
-		t.Fatal("auto-resume should leave active")
-	}
-	if a.AutoResume() {
-		t.Fatal("auto-resume while active should be a no-op")
-	}
-}
-
-// TestManualPauseIsSticky is the acceptance the issue names: probe
-// recovery must not lift a manual pause. AutoResume refuses the
-// manual kind; only Resume ends it.
-func TestManualPauseIsSticky(t *testing.T) {
-	a := pause.New(slog.New(slog.DiscardHandler))
-	a.Pause("member said stop")
-	for i := 0; i < 3; i++ {
-		if a.AutoResume() {
-			t.Fatal("auto-resume lifted a manual pause")
-		}
-		if !a.Paused() {
-			t.Fatal("manual pause did not survive probe recovery")
-		}
-	}
-	if !a.Resume() {
-		t.Fatal("resume should end a manual pause")
-	}
-}
-
-// TestManualUpgradesAuto pins the override: a member's pause during
-// a probe pause turns the stop sticky — the recovery that would
-// have lifted the auto pause must not lift the manual one.
-func TestManualUpgradesAuto(t *testing.T) {
-	a := pause.New(slog.New(slog.DiscardHandler))
-	a.AutoPause("ttft collapse")
-	if !a.Pause("member said stop") {
-		t.Fatal("manual pause should upgrade an auto pause")
-	}
-	if a.Kind() != pause.KindManual {
-		t.Fatalf("kind %v after upgrade", a.Kind())
-	}
-	if a.AutoResume() {
-		t.Fatal("auto-resume lifted a manual pause upgraded from auto")
-	}
-	if !a.Resume() {
-		t.Fatal("resume should end the upgraded pause")
-	}
-}
-
-// TestResumeLiftsAuto pins the CLI's reach: `guild resume` ends an
-// auto pause too — the member said serve, and the probe's next
-// reading, not a cooldown, decides what follows.
-func TestResumeLiftsAuto(t *testing.T) {
-	a := pause.New(slog.New(slog.DiscardHandler))
-	a.AutoPause("ttft collapse")
-	if !a.Resume() {
-		t.Fatal("resume should end an auto pause")
-	}
-	if a.Paused() {
-		t.Fatal("resume left the node paused")
-	}
-}
-
 // TestEffectsRunOnTransition pins the wiring shape main uses: the
 // effects see the new kind and the reason, run before the call
 // returns, and run only for accepted transitions.
@@ -126,9 +49,7 @@ func TestEffectsRunOnTransition(t *testing.T) {
 		calls = append(calls, to.String()+":"+reason)
 	})
 	a.Pause("member said stop")
-	a.Pause("again")             // no-op: no effect
-	a.AutoPause("ttft collapse") // refused while paused: no effect
-	a.AutoResume()               // refused while manual: no effect
+	a.Pause("again") // no-op: no effect
 	a.Resume()
 	want := []string{"manual:member said stop", "active:"}
 	if len(calls) != len(want) {

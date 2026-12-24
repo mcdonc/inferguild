@@ -51,21 +51,6 @@ const (
 
 	DefaultRequestTimeout = 10 * time.Second
 	DefaultBenchTimeout   = 60 * time.Second
-
-	// Contention-probe defaults (issue #22): a single-token
-	// generation every 30s while serving, a collapse judged at 4×
-	// the learned time-to-first-token baseline (with an absolute
-	// floor, so a sub-millisecond baseline cannot make noise read
-	// as collapse), and recovery after 2 consecutive clean probes.
-	// The re-advertise cooldown (#268): the machine must be idle
-	// for 5 minutes before a preemption's auto pause may end on
-	// its own — every take-back of the GPU restarts the clock.
-	DefaultProbeInterval     = 30 * time.Second
-	DefaultProbeCollapse     = 4.0
-	DefaultProbeFloor        = 250 * time.Millisecond
-	DefaultProbeRecoverCount = 2
-	DefaultProbeTimeout      = 10 * time.Second
-	DefaultPauseCooldown     = 5 * time.Minute
 )
 
 // Verifier is the catalog-verification gate (#43, PROTOCOL.md §4):
@@ -167,46 +152,16 @@ type Supervisor struct {
 
 	// Pause state (issue #22): the supervisor is the effects half
 	// of the pause authority — it stops and restarts serving on
-	// command. paused with auto=false is the member's manual pause;
-	// auto=true is the probe's own (the probe keeps measuring and
-	// ends it on recovery). The engine is not ours to stop — pause
-	// retires the benchmark and flips the advertisement's state, and
-	// the probe keeps the facts current. probeEpoch counts the
-	// engine-lifetime boundaries (pause, resume): the contention
-	// probe uses it to re-warm its baselines after each — a freshly
-	// (re)loaded engine's first generation is warm-up cost, not
-	// evidence about load. runCtx is Run's context, stored so
-	// Pause/Resume — called from the authority's transition
-	// goroutine, not Run's loop — can run a probe at once.
-	//
-	// idleSince is the cooldown clock (#268): when the machine was
-	// first observed quiet after the last busy evidence, zero when
-	// there is no quiet streak. It lives under mu, not probeMu,
-	// because Pause and Resume — which zero it at the era's edges —
-	// run under probeMu via the probe's reports and could never take
-	// probeMu themselves. A collapse verdict or a slot-busy tick
-	// zeroes it; a clean verdict starts it; the recovery report
-	// spends it on firing. Every pause era therefore starts and ends
-	// with a spent clock, so a reclaim costs a cooldown's worth of
-	// advertising and no stale clock can outlive the era that set it.
-	paused      bool
-	pauseAuto   bool
-	pauseReason string
-	probeEpoch  int
-	runCtx      context.Context
-	idleSince   time.Time
-
-	// Contention-probe state (contention.go): one probe at a time
-	// (probeMu), the learned TTFT baselines, the round-robin cursor,
-	// the recovery streak, and the epoch the probe last saw — all
-	// probeMu-held, touched by no other goroutine. (The epoch
-	// itself, probeEpoch above, is mu-held: Pause and Resume bump it
-	// from the effects goroutine.)
-	probeMu    sync.Mutex
-	ttft       map[ttftKey]*ttft
-	probeIdx   int
-	recoverRun int
-	probeSeen  int
+	// command. The pause is the member's own: `guild pause` sets it,
+	// `guild resume` lifts it, and nothing automatic touches it
+	// (#310). The engine is not ours to stop — pause retires the
+	// benchmark and flips the advertisement's state, and the health
+	// probe keeps the facts current. runCtx is Run's context,
+	// stored so Resume — called from the authority's
+	// transition goroutine, not Run's loop — can run a probe at
+	// once.
+	paused bool
+	runCtx context.Context
 
 	changes chan struct{}
 	benchMu sync.Mutex // one benchmark attempt at a time
@@ -237,18 +192,15 @@ func New(cfg Config) *Supervisor {
 		state:   protocol.NodeStateUnhealthy,
 		changes: make(chan struct{}, 1),
 
-		ttft: map[ttftKey]*ttft{},
-
 		identityFamily: family,
 		identityMode:   protocol.EngineModeAttached,
 		engineVersion:  version,
 	}
 }
 
-// Run supervises until ctx is done: the health probe, the
-// self-benchmark, the contention probe. A configuration error
-// returns before anything starts; after that Run returns only
-// ctx.Err().
+// Run supervises until ctx is done: the health probe and the
+// self-benchmark. A configuration error returns before anything
+// starts; after that Run returns only ctx.Err().
 func (s *Supervisor) Run(ctx context.Context) error {
 	if err := s.cfg.validate(); err != nil {
 		return err
@@ -270,8 +222,6 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	defer healthT.Stop()
 	benchT := time.NewTicker(s.cfg.BenchInterval)
 	defer benchT.Stop()
-	probeT := time.NewTicker(s.cfg.ProbeInterval)
-	defer probeT.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -280,8 +230,6 @@ func (s *Supervisor) Run(ctx context.Context) error {
 			s.probe(ctx)
 		case <-benchT.C:
 			go s.benchmark(ctx)
-		case <-probeT.C:
-			go s.probeContention(ctx)
 		}
 	}
 }
