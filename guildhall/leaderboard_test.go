@@ -513,3 +513,44 @@ func TestLeaderboardCLISideColumn(t *testing.T) {
 		t.Errorf("board printed a column for a member without nodes: %q", out)
 	}
 }
+
+// TestLeaderboardCLINeverAdvertisedWithJobs pins the CLI's edge: a
+// member whose nodes carry job counts but zero advertised time. The
+// uptime has no denominator — "never advertised" — but the counts
+// still print, matching the JSON that carries them beside the null.
+func TestLeaderboardCLINeverAdvertisedWithJobs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	seedBoard(t, path)
+	led, err := ledger.Open(path)
+	if err != nil {
+		t.Fatalf("reopen ledger: %v", err)
+	}
+	if err := led.EnsureMember("erin"); err != nil {
+		t.Fatalf("EnsureMember erin: %v", err)
+	}
+	nodes := credstore.NewNodeTokens(led)
+	if err := nodes.MintBound("n5", "ntok_n5_secret", "erin"); err != nil {
+		t.Fatalf("MintBound n5: %v", err)
+	}
+	start := time.Now().UTC().Truncate(time.Hour)
+	if err := led.ReliabilitySave(reliability.Bucket{
+		Node: "n5", Start: start,
+		AdvertisedMs: 0, OfferedMs: 0,
+		Completed: 2, Interrupted: 1, Transitions: 1,
+	}); err != nil {
+		t.Fatalf("ReliabilitySave n5: %v", err)
+	}
+	if err := led.Close(); err != nil {
+		t.Fatalf("close ledger: %v", err)
+	}
+
+	out := captureOutput(t, func() {
+		if exit := runLeaderboard([]string{"--ledger", path}); exit != 0 {
+			t.Fatalf("leaderboard exit = %d, want 0", exit)
+		}
+	})
+	if !strings.Contains(out, "(never advertised, 1 of 3 jobs interrupted)") {
+		t.Errorf("leaderboard output %q lacks erin's never-advertised column",
+			out)
+	}
+}

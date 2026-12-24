@@ -227,8 +227,10 @@ func (h *Hub) onChallenge(nodeID string, msg *protocol.ChallengeResult) {
 
 // onCapacity forwards a validated capacity advertisement to the
 // registry observer's callback, when one is wired (#270) — the
-// commitment tracker's feed. The ad is stored in the registry first;
-// the callback sees the frame the registry now holds.
+// commitment tracker's feed. The registry does not always hold the
+// ad first: a stale session's frame reaches the observer even when
+// updateCapacity no-ops, so the callback sees the validated frame,
+// not necessarily the one the registry stored.
 func (h *Hub) onCapacity(nodeID string, c *protocol.Capacity) {
 	if cb := h.cfg.OnCapacity; cb != nil {
 		cb(nodeID, c)
