@@ -12,8 +12,10 @@
 // catch-up finds the bucket already swept or sweeps it once), the
 // HTTP server stops taking requests, the nodes are disconnected
 // (their in-flight jobs fail client-side, §1.4), the commitment
-// tracker banks its last elapsed time (the session ends have
-// already fed their churn), and the ledger store closes cleanly.
+// tracker stops counting interruptions (the guildhall ended that
+// work, not the nodes), banks its last elapsed time (the session
+// ends have already fed their churn), and the ledger store closes
+// cleanly.
 // Every exit path after the store opens funnels through here —
 // os.Exit skips defers, so the error path calls this before
 // exiting, not a deferred close. Boot failures before this point
@@ -72,6 +74,12 @@ func shutdown(
 	if err := srv.Shutdown(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "guildhall: shutdown: %v\n", err)
 	}
+	// The session ends that follow are the guildhall's, not the
+	// nodes': the hub is halting every connection. The tracker stops
+	// counting interruptions so a restart does not mark every busy
+	// member's node. Elapsed time still banks (Disconnected) — the
+	// ad was up until the guildhall went down.
+	tr.StopCountingInterruptions()
 	h.Close()
 	// The tracker banks its last elapsed time after the hub closes —
 	// the session ends have already fed their churn — and before the

@@ -34,9 +34,11 @@
 // ads and session ends, the relay's receipts and killed jobs — no
 // new signaling. The buckets live in the ledger's
 // node_reliability table (operational state, like the absence
-// doorbell's memory): a restart reloads the window, and the flush
-// loop banks the open era's elapsed time so a crash loses at most
-// one flush interval.
+// doorbell's memory): a restart reloads the window from the store,
+// and the flush loop banks the open era's elapsed time as it goes.
+// A crash therefore loses the time since the last flush and the gap
+// from the crash to the node's next ad — eras live in memory, and a
+// guildhall that is down observes nothing.
 package reliability
 
 import (
@@ -62,8 +64,8 @@ const (
 	BucketSize = time.Hour
 
 	// FlushEvery is how often the open era's elapsed time banks into
-	// the store. A crash loses at most one flush interval of an
-	// open era's time, plus the counters since the last flush.
+	// the store. A crash loses the open era's time since the last
+	// flush, plus the counters banked after it.
 	FlushEvery = time.Minute
 )
 
@@ -167,13 +169,30 @@ type Tracker struct {
 	store Store // nil: memory-only
 	log   *slog.Logger
 
-	mu        sync.Mutex
-	nodes     map[string]*era       // node id → the ad era in progress
-	buckets   map[bucketKey]*Bucket // (node, hour) → the banked totals
-	dirty     map[bucketKey]bool    // buckets the flush loop must save
-	lastFlush time.Time
-	loaded    bool
-	started   bool
+	mu      sync.Mutex
+	nodes   map[string]*era       // node id → the ad era in progress
+	buckets map[bucketKey]*Bucket // (node, hour) → the banked totals
+	dirty   map[bucketKey]bool    // buckets the flush loop must save
+	loaded  bool
+	started bool
+
+	// loadFailed marks a window load that errored. The run then
+	// refuses to persist its buckets: a partial history must never
+	// overwrite the stored rows it failed to read. In-memory
+	// measuring continues; nothing is written to the store.
+	loadFailed bool
+
+	// stopCountingInterruptions is set at shutdown. Session ends are
+	// then the guildhall's, not the node's, so they are not counted
+	// as interruptions (guildhall/shutdown.go). Disconnected still
+	// banks elapsed time — the ad was up until the guildhall went
+	// down.
+	stopCountingInterruptions bool
+
+	// lastPrune is the store prune's last run. The prune is throttled
+	// to the bucket size: the DELETE scans the table, and the fade
+	// only needs to keep up with the window, not with every flush.
+	lastPrune time.Time
 
 	// saveMu serializes store writes: the flush loop's saves and
 	// Close's final flush never interleave, so an older snapshot
@@ -224,9 +243,11 @@ func New(cfg Config) *Tracker {
 
 // Start loads the persisted window (once) and begins the flush
 // loop at cfg.FlushEvery. A store that fails the load logs the
-// error and leaves the window empty: the tracker keeps measuring,
-// and the next flush banks over the gap. FlushEvery zero or
-// negative starts no loop — the caller drives Flush by hand.
+// error and leaves the window empty: the tracker keeps measuring
+// in memory, but the run persists nothing — a partial history must
+// never overwrite the stored rows it failed to read. FlushEvery
+// zero or negative starts no loop — the caller drives Flush by
+// hand.
 func (t *Tracker) Start() {
 	t.mu.Lock()
 	if t.started {
@@ -243,7 +264,11 @@ func (t *Tracker) Start() {
 }
 
 // Close stops the flush loop and banks the last elapsed time. Safe
-// to call more than once, and safe to call without Start.
+// to call more than once, and safe to call without Start. Feeds
+// (Advertised, Disconnected, Served, Interrupted) must stop before
+// Close: the guildhall's shutdown joins the hub first, so the last
+// session ends bank their churn before the final flush. A feed
+// after Close mutates state that will never be saved again.
 func (t *Tracker) Close() {
 	t.closeOnce.Do(func() {
 		t.mu.Lock()
@@ -275,7 +300,6 @@ func (t *Tracker) Flush() {
 			e.flushed = now
 		}
 	}
-	t.lastFlush = now
 	// The aged-out buckets leave memory here; the store's rows leave
 	// below, outside the mutex — a slow database must never stall a
 	// feed.
@@ -297,10 +321,25 @@ func (t *Tracker) Flush() {
 	if t.store == nil {
 		return
 	}
-	if n, err := t.store.ReliabilityPruneBefore(cutoff); err != nil {
-		t.log.Error("reliability bucket prune failed", "err", err)
-	} else if n > 0 {
-		t.log.Debug("reliability window pruned", "buckets", n)
+	// The store prune is throttled to the bucket size: the DELETE
+	// scans the table, and the fade only needs to keep up with the
+	// window, not with every flush. It runs even when the window
+	// load failed — it deletes aged-out rows the window has already
+	// forgotten, never in-window data.
+	if now.Sub(t.lastPrune) >= t.cfg.BucketSize {
+		t.lastPrune = now
+		if n, err := t.store.ReliabilityPruneBefore(cutoff); err != nil {
+			t.log.Error("reliability bucket prune failed", "err", err)
+		} else if n > 0 {
+			t.log.Debug("reliability window pruned", "buckets", n)
+		}
+	}
+	// A window load that failed leaves this run's history partial.
+	// Persisting those buckets would overwrite the stored rows they
+	// failed to read, so the run measures in memory and persists
+	// nothing. The load's error is already logged.
+	if t.loadFailed {
+		return
 	}
 	for _, b := range dirty {
 		if err := t.store.ReliabilitySave(b); err != nil {
@@ -381,12 +420,33 @@ func (t *Tracker) Served(nodeID string) {
 // end cut (#270's feed, the relay's node-down hook). The node ended
 // the work — a drain that ran out of grace, a death mid-stream, a
 // reconnect's abandoned session — and the guild's clients saw
-// capacity disappear under them.
+// capacity disappear under them. At shutdown the feed is ignored
+// (StopCountingInterruptions): the guildhall, not the node, ended
+// the work.
 func (t *Tracker) Interrupted(nodeID string, count int) {
 	if count <= 0 {
 		return
 	}
+	t.mu.Lock()
+	stopping := t.stopCountingInterruptions
+	t.mu.Unlock()
+	if stopping {
+		return
+	}
 	t.countLocked(nodeID, 0, int64(count))
+}
+
+// StopCountingInterruptions marks the tracker as shutting down:
+// subsequent Interrupted feeds are ignored. The guildhall's
+// shutdown halts every session, so the session ends that follow are
+// the guildhall's, not the node's — counting them would mark every
+// busy member's node as interrupted on every restart. Disconnected
+// still banks elapsed time and counts churn: the ad was up until
+// the guildhall went down, and the session did end.
+func (t *Tracker) StopCountingInterruptions() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.stopCountingInterruptions = true
 }
 
 // Snapshot returns the window's per-node totals, one entry per node
@@ -503,7 +563,14 @@ func (t *Tracker) load() {
 	since := t.cfg.Now().Add(-t.cfg.Window)
 	rows, err := t.store.ReliabilityLoad(since)
 	if err != nil {
-		t.log.Error("reliability window load failed; starting empty", "err", err)
+		// The window is partial: mark the run so Flush refuses to
+		// persist its buckets, which would overwrite the stored
+		// rows this failed read. Measuring continues in memory.
+		t.mu.Lock()
+		t.loadFailed = true
+		t.mu.Unlock()
+		t.log.Error("reliability window load failed; "+
+			"not persisting this run's buckets", "err", err)
 		return
 	}
 	t.mu.Lock()

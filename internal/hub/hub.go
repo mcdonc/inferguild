@@ -97,16 +97,21 @@ type Config struct {
 	// the session's read goroutine: it must not block.
 	OnChallenge func(nodeID string, msg *protocol.ChallengeResult)
 
-	// OnCapacity receives every validated capacity advertisement the
-	// hub stores in the registry (#270) — the commitment tracker's
-	// feed: the ad is the node's claim of capacity, and the tracker
-	// measures whether the claim outlived the node. The frame has
-	// passed the hub's wire validation (state, rung, slots) when this
-	// fires, so the callback sees fact, never garbage. nil: the frame
-	// is stored and nothing else. Read straight from Config — set
-	// once at New, unlike the Attach-swapped pair — and called on the
-	// session's read goroutine: it must not block (it stalls that
-	// node's frames) and must not call back into the hub.
+	// OnCapacity receives every validated capacity advertisement
+	// (#270) — the commitment tracker's feed: the ad is the node's
+	// claim of capacity, and the tracker measures whether the claim
+	// outlived the node. The frame has passed the hub's wire
+	// validation (state, rung, slots) when this fires, so the
+	// callback sees fact, never garbage. The registry does not always
+	// hold the ad first: a stale session's frame still fires the
+	// observer even after a successor took the entry over, because
+	// updateCapacity no-ops for a non-owning session. The ad is real
+	// and the successor re-advertises, so the tracker sees a true
+	// frame either way. nil: the frame is validated and nothing else.
+	// Read straight from Config — set once at New, unlike the
+	// Attach-swapped pair — and called on the session's read
+	// goroutine: it must not block (it stalls that node's frames) and
+	// must not call back into the hub.
 	OnCapacity func(nodeID string, c *protocol.Capacity)
 
 	// OnProposal receives every decoded model.propose (§11, #119)

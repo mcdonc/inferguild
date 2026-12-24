@@ -27,11 +27,14 @@ func (c *fakeClock) Advance(d time.Duration) {
 
 // fakeStore is the tracker's persistence seam in memory. fails
 // makes the next n saves fail, so the dirty-retry path has a test.
+// failLoad makes the window load error, so the refusal-to-persist
+// path has a test.
 type fakeStore struct {
-	mu     sync.Mutex
-	rows   map[bucketKey]Bucket
-	fails  int
-	pruned []time.Time
+	mu       sync.Mutex
+	rows     map[bucketKey]Bucket
+	fails    int
+	failLoad bool
+	pruned   []time.Time
 }
 
 func newFakeStore() *fakeStore {
@@ -41,6 +44,9 @@ func newFakeStore() *fakeStore {
 func (s *fakeStore) ReliabilityLoad(since time.Time) ([]Bucket, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failLoad {
+		return nil, errFakeLoad
+	}
 	var out []Bucket
 	for _, b := range s.rows {
 		if !b.Start.Before(since) {
@@ -94,6 +100,12 @@ var errFakeSave = &fakeSaveError{}
 type fakeSaveError struct{}
 
 func (*fakeSaveError) Error() string { return "fake save failure" }
+
+var errFakeLoad = &fakeLoadError{}
+
+type fakeLoadError struct{}
+
+func (*fakeLoadError) Error() string { return "fake load failure" }
 
 // base is the tests' clock origin: 10:30 UTC, mid-hour, so the
 // bucket-split tests cross a real boundary.
@@ -438,5 +450,77 @@ func TestConcurrentFeeds(t *testing.T) {
 	totals := tr.Snapshot()
 	if len(totals) != 8 {
 		t.Errorf("snapshot has %d nodes, want 8", len(totals))
+	}
+}
+
+// TestLoadFailureRefusesToPersist pins #270's review fix: when the
+// window load errors, the run's history is partial, and persisting
+// its buckets would overwrite the stored rows it failed to read. The
+// run keeps measuring in memory; the store keeps what it had.
+func TestLoadFailureRefusesToPersist(t *testing.T) {
+	store := newFakeStore()
+	store.failLoad = true
+	hour := base().Truncate(BucketSize)
+	// A stored row with distinctive values — the partial history must
+	// not overwrite it.
+	store.rows[keyOf("n1", hour)] = Bucket{
+		Node: "n1", Start: hour,
+		AdvertisedMs: 111, OfferedMs: 222,
+		Completed: 99, Interrupted: 7, Transitions: 3,
+	}
+
+	tr, clock := newTestTracker(t, store) // Start → the load fails
+	defer tr.Close()
+
+	tr.Advertised("n1", "active")
+	clock.Advance(90 * time.Second)
+	tr.Flush() // banks the era in memory; the save is refused
+
+	got := store.row(t, "n1", base())
+	if got.OfferedMs != 222 || got.Completed != 99 || got.Interrupted != 7 {
+		t.Errorf("stored row was overwritten by a partial history: %+v", got)
+	}
+	// The run still measures: the in-memory window holds the era.
+	if snap := tr.Snapshot(); snap["n1"].AdvertisedMs != 90_000 {
+		t.Errorf("in-memory AdvertisedMs = %d, want 90000",
+			snap["n1"].AdvertisedMs)
+	}
+}
+
+// TestStopCountingInterruptions pins #270's review fix: at shutdown
+// the guildhall ends the sessions, so the interruptions that follow
+// are not the nodes'. StopCountingInterruptions gates the Interrupted
+// feed; the receipt (Served) and the session end (Disconnected) still
+// count — the ad was up until the guildhall went down, and the
+// session did end.
+func TestStopCountingInterruptions(t *testing.T) {
+	tr, clock := newTestTracker(t, nil)
+	defer tr.Close()
+
+	tr.Advertised("n1", "active")
+	clock.Advance(60 * time.Second)
+	tr.StopCountingInterruptions()
+
+	tr.Interrupted("n1", 3) // the guildhall ended the work, not the node
+	tr.Served("n1")         // the receipt still counts
+	tr.Disconnected("n1")   // the session end still banks and churns
+
+	snap := tr.Snapshot()
+	tot := snap["n1"]
+	if tot.Interrupted != 0 {
+		t.Errorf("Interrupted = %d, want 0 — the shutdown gate did not hold",
+			tot.Interrupted)
+	}
+	if tot.Completed != 1 {
+		t.Errorf("Completed = %d, want 1 — Served should not be gated",
+			tot.Completed)
+	}
+	if tot.Transitions != 1 {
+		t.Errorf("Transitions = %d, want 1 — Disconnected should still churn",
+			tot.Transitions)
+	}
+	if tot.AdvertisedMs != 60_000 {
+		t.Errorf("AdvertisedMs = %d, want 60000 — Disconnected should still bank",
+			tot.AdvertisedMs)
 	}
 }

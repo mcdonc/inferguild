@@ -254,13 +254,19 @@ func runLeaderboard(args []string) int {
 
 // formatReliability is the side column's printed shape: the uptime
 // in percent, and the interrupted share of the jobs the member's
-// nodes finished. "never advertised" is the absence of a
-// denominator — not a zero.
+// nodes finished. A member whose nodes never advertised has no
+// denominator — "never advertised", not a zero — but any job counts
+// still print, matching the JSON that carries them beside the null
+// uptime.
 func formatReliability(rl reliabilityRowJSON) string {
-	if rl.UptimeBP == nil {
-		return "(never advertised)"
-	}
 	work := rl.Completed + rl.Interrupted
+	if rl.UptimeBP == nil {
+		if work == 0 {
+			return "(never advertised)"
+		}
+		return fmt.Sprintf("(never advertised, %d of %d jobs interrupted)",
+			rl.Interrupted, work)
+	}
 	if work == 0 {
 		return fmt.Sprintf("(uptime %.2f%%, no jobs)",
 			float64(*rl.UptimeBP)/100)
