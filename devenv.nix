@@ -303,6 +303,11 @@
   # must keep stdout clean for the command itself, or anything that
   # captures it (the CI gofmt gate) captures the banner too — that
   # was review finding #1 / a real red CI run on PR #5.
+  # Every banner line stays within 79 characters (#301) so the banner
+  # never wraps in a standard-width terminal. The curl example wraps
+  # with shell continuations, and its JSON payload splits between
+  # tokens — a newline there is valid JSON whitespace, so the copied
+  # command stays one valid request.
   enterShell = ''
     # The Go module cache must not live in the working tree (#211). devenv
     # points GOPATH at <project-root>/.devenv/state/go, and a git worktree is
@@ -318,9 +323,22 @@
     export GOMODCACHE="$go_cache_root/inferguild/go-mod"
     mkdir -p "$GOMODCACHE"
     echo "inferguild devenv — the phase-0 inner loop" >&2
-    echo "  devenv up     # guildhall (ws /node + http /v1/chat/completions) + guild + mock-engine (http://127.0.0.1:8081)" >&2
-    echo "  curl -N http://127.0.0.1:8093/v1/chat/completions -H 'content-type: application/json' -d '{\"model\":\"mock-8b-q4\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hello guild\"}]}'  # the spike's first request" >&2
-    echo "  build / fmt / prose-lint / attach-lane / catalog-lane / mock-lane / token-lane / guild-lane / signup-lane / absence-lane / release-lane     # the dev-loop commands (each a scripts/*.sh)" >&2
+    echo "" >&2
+    echo "  devenv up" >&2
+    echo "      guildhall: ws /node + http /v1/chat/completions" >&2
+    echo "      guild + mock-engine on http://127.0.0.1:8081" >&2
+    echo "" >&2
+    echo "  the spike's first request:" >&2
+    echo "  curl -N http://127.0.0.1:8093/v1/chat/completions \\" >&2
+    echo "       -H 'content-type: application/json' \\" >&2
+    echo "       -d '{\"model\":\"mock-8b-q4\",\"stream\":true," >&2
+    echo "           \"messages\":[{\"role\":\"user\"," >&2
+    echo "                        \"content\":\"hello guild\"}]}'" >&2
+    echo "" >&2
+    echo "  dev-loop commands (each a scripts/*.sh):" >&2
+    echo "      build, fmt, prose-lint" >&2
+    echo "      attach-lane, catalog-lane, mock-lane, token-lane" >&2
+    echo "      guild-lane, signup-lane, absence-lane, release-lane" >&2
   '';
 
   # https://devenv.sh/tests/
