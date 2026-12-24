@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"strings"
@@ -59,32 +60,31 @@ const daemonUsage = "guildhall [--flags]\n" +
 // surface, not this machine's disk. Link approval is not here
 // either: it is the member token's act, driven by the `guild` CLI
 // against the member API (#157, #158).
-func subcommandExit() (code int, ran bool) {
+func subcommandExit(log *slog.Logger) (code int, ran bool) {
 	if len(os.Args) <= 1 {
 		return 0, false
 	}
 	switch os.Args[1] {
 	case "catalog":
-		return runCatalog(os.Args[2:]), true
+		return runCatalog(log, os.Args[2:]), true
 	case "token":
-		return runToken(os.Args[2:]), true
+		return runToken(log, os.Args[2:]), true
 	case "member":
-		return runMember(os.Args[2:]), true
+		return runMember(log, os.Args[2:]), true
 	case "gift":
-		return runGift(os.Args[2:]), true
+		return runGift(log, os.Args[2:]), true
 	case "box":
-		return runBox(os.Args[2:]), true
+		return runBox(log, os.Args[2:]), true
 	case "sweep":
-		return runSweep(os.Args[2:]), true
+		return runSweep(log, os.Args[2:]), true
 	case "leaderboard":
-		return runLeaderboard(os.Args[2:]), true
+		return runLeaderboard(log, os.Args[2:]), true
 	}
 	if !strings.HasPrefix(os.Args[1], "-") {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: unknown subcommand %q — the subcommands are "+
-				"catalog, token, member, gift, box, sweep, leaderboard; "+
-				"'guildhall --help' lists them\n",
-			os.Args[1])
+		log.Error("unknown subcommand — the subcommands are catalog, "+
+			"token, member, gift, box, sweep, leaderboard; "+
+			"'guildhall --help' lists them",
+			"subcommand", os.Args[1])
 		return 2, true
 	}
 	return 0, false
@@ -322,7 +322,7 @@ func validateBillingFlags(floor, rate, maxTokens int64, maxTokS float64) error {
 // (the daemon reads it with its verify-before-load, the next
 // issue). An existing key file is refused: rotating the trust
 // root is a deliberate act, not a re-run.
-func runCatalog(args []string) int {
+func runCatalog(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guildhall catalog keygen", flag.ContinueOnError)
 	out := fs.String(
 		"o",
@@ -339,15 +339,11 @@ func runCatalog(args []string) int {
 	}
 	pub, err := catalog.GenerateKey(*out)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: keygen: %v\n", err)
+		log.Error("catalog keygen failed", "err", err)
 		return 1
 	}
-	fmt.Fprintf(
-		os.Stderr,
-		"guildhall: key written: %s (0600) — the private half never leaves the "+
-			"guildhall\n",
-		*out,
-	)
+	log.Info("key written — the private half never leaves the guildhall",
+		"path", *out, "mode", "0600")
 	fmt.Println(string(pub))
 	return 0
 }
@@ -361,7 +357,7 @@ func runCatalog(args []string) int {
 // moved to "guildhall member disable" (#186): the founder has no
 // plaintext to revoke by, and the disable sweep covers the member-tokens file
 // file.
-func runToken(args []string) int {
+func runToken(log *slog.Logger, args []string) int {
 	if len(args) == 0 || args[0] != "issue" {
 		fmt.Fprintln(
 			os.Stderr,
@@ -369,13 +365,13 @@ func runToken(args []string) int {
 		)
 		return 2
 	}
-	return runTokenIssue(args[1:])
+	return runTokenIssue(log, args[1:])
 }
 
 // runTokenIssue mints one member token and prints it to stdout —
 // the only time the plaintext exists outside the member's client
 // config; the ledger's table holds its hash alone.
-func runTokenIssue(args []string) int {
+func runTokenIssue(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guildhall token issue", flag.ContinueOnError)
 	member := fs.String(
 		"member",
@@ -397,21 +393,17 @@ func runTokenIssue(args []string) int {
 	}
 	store, err := ledger.Open(*ledgerPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: token issue: %v\n", err)
+		log.Error("token issue: opening the ledger", "err", err)
 		return 1
 	}
 	defer store.Close()
 	key, err := credstore.NewMemberTokens(store).Issue(*member)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: token issue: %v\n", err)
+		log.Error("token issue: minting the token", "err", err)
 		return 1
 	}
-	fmt.Fprintf(
-		os.Stderr,
-		"guildhall: token issued for %s in the ledger %s — printed once, "+
-			"never stored; the table holds only its hash\n",
-		*member, *ledgerPath,
-	)
+	log.Info("token issued — printed once, never stored; the table holds "+
+		"only its hash", "member", *member, "ledger", *ledgerPath)
 	fmt.Println(key)
 	return 0
 }

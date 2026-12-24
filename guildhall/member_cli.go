@@ -13,6 +13,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -24,24 +25,24 @@ import (
 // runMember implements "guildhall member elevate", "guildhall
 // member list", "guildhall member disable", the sweep's
 // exemption verbs (#265), and the draw cap (#266).
-func runMember(args []string) int {
+func runMember(log *slog.Logger, args []string) int {
 	if len(args) == 0 {
 		usageMember()
 		return 2
 	}
 	switch args[0] {
 	case "elevate":
-		return runMemberElevate(args[1:])
+		return runMemberElevate(log, args[1:])
 	case "list":
-		return runMemberList(args[1:])
+		return runMemberList(log, args[1:])
 	case "disable":
-		return runMemberDisable(args[1:])
+		return runMemberDisable(log, args[1:])
 	case "opt-out":
-		return runMemberSweepOptOut(args[1:], true)
+		return runMemberSweepOptOut(log, args[1:], true)
 	case "opt-in":
-		return runMemberSweepOptOut(args[1:], false)
+		return runMemberSweepOptOut(log, args[1:], false)
 	case "draw-cap":
-		return runMemberDrawCap(args[1:])
+		return runMemberDrawCap(log, args[1:])
 	default:
 		usageMember()
 		return 2
@@ -66,7 +67,7 @@ func usageMember() {
 // runMemberElevate records the founding-cohort mark and its
 // assembly rationale in one ledger write. The mark is permanent:
 // the store refuses a second elevation, and the message says so.
-func runMemberElevate(args []string) int {
+func runMemberElevate(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guildhall member elevate", flag.ContinueOnError)
 	store := fs.String("ledger", "", "path to the ledger store (required)")
 	reason := fs.String("reason", "",
@@ -89,23 +90,21 @@ func runMemberElevate(args []string) int {
 	}
 	s, err := ledger.Open(*store)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member elevate: %v\n", err)
+		log.Error("guildhall: member elevate: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
 	if err := s.Elevate(name, *reason); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member elevate: %v\n", err)
+		log.Error("guildhall: member elevate", "err", err)
 		return 1
 	}
-	fmt.Fprintf(os.Stderr,
-		"guildhall: %s is of the founding cohort — the mark is permanent and "+
-			"the decision is in the ledger\n",
-		name)
+	log.Info("guildhall: the member is of the founding cohort — the mark "+
+		"is permanent and the decision is in the ledger", "member", name)
 	events, err := s.Events(name)
 	if err == nil && len(events) > 0 {
 		last := events[len(events)-1]
-		fmt.Fprintf(os.Stderr, "ledger: %s %s — %s\n", last.Kind, last.Member,
-			last.Detail)
+		log.Info("guildhall: ledger event", "kind", last.Kind,
+			"member", last.Member, "detail", last.Detail)
 	}
 	return 0
 }
@@ -116,7 +115,7 @@ func runMemberElevate(args []string) int {
 // founder and the key-issue'd members have no grant row — their
 // line says so, because that absence is the fact (the trust root
 // mints unilaterally; everyone else answered to two signatures).
-func runMemberList(args []string) int {
+func runMemberList(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guildhall member list", flag.ContinueOnError)
 	store := fs.String("ledger", "", "path to the ledger store (required)")
 	fs.Usage = usageMember
@@ -129,18 +128,18 @@ func runMemberList(args []string) int {
 	}
 	s, err := ledger.Open(*store)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member list: %v\n", err)
+		log.Error("guildhall: member list: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
 	members, err := s.Members()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member list: %v\n", err)
+		log.Error("guildhall: member list: reading members", "err", err)
 		return 1
 	}
 	grants, err := s.Grants()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member list: %v\n", err)
+		log.Error("guildhall: member list: reading grants", "err", err)
 		return 1
 	}
 	byName := make(map[string]*ledger.Invitation, len(grants))
@@ -169,7 +168,11 @@ func runMemberList(args []string) int {
 // elevation's rationale rides beside the mark. The default
 // contributes: a member with no decision recorded is swept like any
 // other.
-func runMemberSweepOptOut(args []string, optOut bool) int {
+func runMemberSweepOptOut(
+	log *slog.Logger,
+	args []string,
+	optOut bool,
+) int {
 	verb := "opt-out"
 	if !optOut {
 		verb = "opt-in"
@@ -200,7 +203,8 @@ func runMemberSweepOptOut(args []string, optOut bool) int {
 	}
 	s, err := ledger.Open(*store)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member %s: %v\n", verb, err)
+		log.Error("guildhall: member decision: opening the ledger",
+			"decision", verb, "err", err)
 		return 1
 	}
 	defer s.Close()
@@ -210,17 +214,16 @@ func runMemberSweepOptOut(args []string, optOut bool) int {
 		err = s.ClearSweepOptOut(name, *reason)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member %s: %v\n", verb, err)
+		log.Error("guildhall: member decision", "decision", verb, "err", err)
 		return 1
 	}
 	if optOut {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: %s is exempt from the surplus sweep — the decision "+
-				"is in the ledger, and the sweep skips the member\n", name)
+		log.Info("guildhall: the member is exempt from the surplus sweep — "+
+			"the decision is in the ledger, and the sweep skips the member",
+			"member", name)
 	} else {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: %s contributes to the sweep again — the decision "+
-				"is in the ledger\n", name)
+		log.Info("guildhall: the member contributes to the sweep again — "+
+			"the decision is in the ledger", "member", name)
 	}
 	return 0
 }
@@ -230,7 +233,7 @@ func runMemberSweepOptOut(args []string, optOut bool) int {
 // cap of zero opts the member out — the draw draws nothing for them.
 // The decision is the record: the reason rides member_events beside
 // the state the draw reads, the way the sweep's exemption does.
-func runMemberDrawCap(args []string) int {
+func runMemberDrawCap(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guildhall member draw-cap", flag.ContinueOnError)
 	store := fs.String("ledger", "", "path to the ledger store (required)")
 	reason := fs.String("reason", "",
@@ -262,29 +265,28 @@ func runMemberDrawCap(args []string) int {
 	}
 	cap, err := strconv.ParseInt(capStr, 10, 64)
 	if err != nil {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: member draw-cap: the cap is a whole number of "+
-				"groats, not %q\n", capStr)
+		log.Error("guildhall: member draw-cap: the cap is a whole number "+
+			"of groats", "cap", capStr)
 		return 2
 	}
 	s, err := ledger.Open(*store)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member draw-cap: %v\n", err)
+		log.Error("guildhall: member draw-cap: opening the ledger",
+			"err", err)
 		return 1
 	}
 	defer s.Close()
 	if err := s.SetDrawCap(name, cap, *reason); err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member draw-cap: %v\n", err)
+		log.Error("guildhall: member draw-cap", "err", err)
 		return 1
 	}
 	if cap == 0 {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: %s is opted out of draws — the decision is in "+
-				"the ledger\n", name)
+		log.Info("guildhall: the member is opted out of draws — the "+
+			"decision is in the ledger", "member", name)
 	} else {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: %s may draw %d groats per sweep interval — the "+
-				"decision is in the ledger\n", name, cap)
+		log.Info("guildhall: the member may draw groats per sweep "+
+			"interval — the decision is in the ledger", "member", name,
+			"cap", cap)
 	}
 	return 0
 }
@@ -322,7 +324,7 @@ func drawCapRefuses(
 // pre-#232 verb took one file flag per store and could half-succeed
 // between them; the counts now come out of a single transaction,
 // and a member with nothing to sweep answers zeros, not an error.
-func runMemberDisable(args []string) int {
+func runMemberDisable(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guildhall member disable", flag.ContinueOnError)
 	ledgerPath := fs.String(
 		"ledger",
@@ -347,38 +349,33 @@ func runMemberDisable(args []string) int {
 	}
 	store, err := ledger.Open(*ledgerPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member disable: %v\n", err)
+		log.Error("guildhall: member disable: opening the ledger",
+			"err", err)
 		return 1
 	}
 	defer store.Close()
 
 	mt, ak, nt, err := store.DisableMember(name)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: member disable: %v\n", err)
+		log.Error("guildhall: member disable", "err", err)
 		return 1
 	}
 	if mt == 0 && ak == 0 && nt == 0 {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: member disable: no member tokens, API keys, or linked nodes "+
-				"for %s — the name is unknown here, or the member is "+
-				"already disabled\n",
-			name)
+		log.Error("guildhall: member disable: no member tokens, API keys, "+
+			"or linked nodes — the name is unknown here, or the member is "+
+			"already disabled", "member", name)
 		return 1
 	}
-	fmt.Fprintf(os.Stderr,
-		"guildhall: disabled %s — %d member token(s), %d API key(s), "+
-			"%d linked node(s)\n",
-		name, mt, ak, nt)
+	log.Info("guildhall: member disabled", "member", name, "tokens", mt,
+		"api_keys", ak, "nodes", nt)
 	if flat, err := credstore.CountMemberlessNodes(store); err != nil {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: member disable: could not count the memberless nodes "+
-				"(%v) — check them by hand if the phase-0 shape ever held\n", err)
+		log.Warn("guildhall: member disable: could not count the "+
+			"memberless nodes — check them by hand if the phase-0 shape "+
+			"ever held", "err", err)
 	} else if flat > 0 {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: note — %d node credential(s) in the ledger carry no "+
-				"member binding (the phase-0 shape); a disable cannot name "+
-				"them. Revoke them by node id if they should go.\n",
-			flat)
+		log.Info("guildhall: note — node credentials in the ledger carry "+
+			"no member binding (the phase-0 shape); a disable cannot name "+
+			"them. Revoke them by node id if they should go.", "count", flat)
 	}
 	fmt.Println("disabled — the credentials stop answering at the next request; " +
 		"the ledger stands. The member's daemon discards its identity on its " +

@@ -82,7 +82,7 @@ func TestTokenIssueCLI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	var tok string
 	out := captureOutput(t, func() {
-		if exit := runToken(
+		if exit := runToken(captureLog(),
 			[]string{"issue", "--member", "alice", "--ledger", path},
 		); exit != 0 {
 			t.Fatalf("issue exit = %d, want 0", exit)
@@ -123,7 +123,7 @@ func TestTokenIssueCLI(t *testing.T) {
 	}
 	// The plaintext revoke is gone (#186): the founder never holds
 	// the token, so the verb must not pretend to.
-	if exit := runToken([]string{"revoke", tok}); exit != 2 {
+	if exit := runToken(discardLog(), []string{"revoke", tok}); exit != 2 {
 		t.Fatalf("token revoke exit = %d, want 2 (the verb retired)", exit)
 	}
 }

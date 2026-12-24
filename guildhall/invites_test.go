@@ -463,7 +463,7 @@ func TestMemberElevateCLI(t *testing.T) {
 	_ = led.Close()
 
 	errOut := captureStderr(t, func() int {
-		return runMember([]string{"elevate", "late",
+		return runMember(captureLog(), []string{"elevate", "late",
 			"--reason", "contributed the disk shelf", "--ledger", store})
 	})
 	if errOut.code != 0 || !strings.Contains(errOut.err, "founding cohort") {
@@ -484,20 +484,20 @@ func TestMemberElevateCLI(t *testing.T) {
 		t.Fatalf("events = %+v, %v", events, err)
 	}
 	// The mark is permanent: a second elevate fails the CLI.
-	if code := runMember([]string{"elevate", "late",
+	if code := runMember(discardLog(), []string{"elevate", "late",
 		"--reason", "again", "--ledger", store}); code != 1 {
 		t.Fatalf("second elevate exit = %d, want 1", code)
 	}
 	// A ghost and a reasonless call are refused.
-	if code := runMember([]string{"elevate", "ghost",
+	if code := runMember(discardLog(), []string{"elevate", "ghost",
 		"--reason", "why", "--ledger", store}); code != 1 {
 		t.Fatalf("ghost elevate exit = %d, want 1", code)
 	}
-	if code := runMember([]string{"elevate", "late",
+	if code := runMember(discardLog(), []string{"elevate", "late",
 		"--ledger", store}); code != 2 {
 		t.Fatalf("reasonless elevate exit = %d, want 2", code)
 	}
-	if code := runMember([]string{"elevate", "late",
+	if code := runMember(discardLog(), []string{"elevate", "late",
 		"--reason", "why"}); code != 2 {
 		t.Fatalf("ledgerless elevate exit = %d, want 2", code)
 	}

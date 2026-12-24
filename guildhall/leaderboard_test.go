@@ -238,17 +238,21 @@ func TestLeaderboardCLI(t *testing.T) {
 	seedBoard(t, path)
 
 	// No ledger named is a usage refusal.
-	if exit := runLeaderboard([]string{}); exit != 2 {
+	if exit := runLeaderboard(discardLog(), []string{}); exit != 2 {
 		t.Fatalf("no-ledger leaderboard exit = %d, want 2", exit)
 	}
 	// A stray word is a usage refusal too: the verb takes no
 	// positionals.
-	if exit := runLeaderboard([]string{"extra", "--ledger", path}); exit != 2 {
+	if exit := runLeaderboard(
+		discardLog(), []string{"extra", "--ledger", path},
+	); exit != 2 {
 		t.Fatalf("positional leaderboard exit = %d, want 2", exit)
 	}
 
 	out := captureOutput(t, func() {
-		if exit := runLeaderboard([]string{"--ledger", path}); exit != 0 {
+		if exit := runLeaderboard(
+			discardLog(), []string{"--ledger", path},
+		); exit != 0 {
 			t.Fatalf("leaderboard exit = %d, want 0", exit)
 		}
 	})
@@ -275,7 +279,9 @@ func TestLeaderboardCLICutsAtTen(t *testing.T) {
 	seedFullBoard(t, path)
 
 	out := captureOutput(t, func() {
-		if exit := runLeaderboard([]string{"--ledger", path}); exit != 0 {
+		if exit := runLeaderboard(
+			discardLog(), []string{"--ledger", path},
+		); exit != 0 {
 			t.Fatalf("leaderboard exit = %d, want 0", exit)
 		}
 	})
@@ -299,7 +305,9 @@ func TestLeaderboardCLICutsAtTen(t *testing.T) {
 func TestLeaderboardCLIEmpty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	out := captureOutput(t, func() {
-		if exit := runLeaderboard([]string{"--ledger", path}); exit != 0 {
+		if exit := runLeaderboard(
+			discardLog(), []string{"--ledger", path},
+		); exit != 0 {
 			t.Fatalf("empty leaderboard exit = %d, want 0", exit)
 		}
 	})
@@ -493,7 +501,9 @@ func TestLeaderboardCLISideColumn(t *testing.T) {
 	}
 
 	out := captureOutput(t, func() {
-		if exit := runLeaderboard([]string{"--ledger", path}); exit != 0 {
+		if exit := runLeaderboard(
+			discardLog(), []string{"--ledger", path},
+		); exit != 0 {
 			t.Fatalf("leaderboard exit = %d, want 0", exit)
 		}
 	})
@@ -545,7 +555,9 @@ func TestLeaderboardCLINeverAdvertisedWithJobs(t *testing.T) {
 	}
 
 	out := captureOutput(t, func() {
-		if exit := runLeaderboard([]string{"--ledger", path}); exit != 0 {
+		if exit := runLeaderboard(
+			discardLog(), []string{"--ledger", path},
+		); exit != 0 {
 			t.Fatalf("leaderboard exit = %d, want 0", exit)
 		}
 	})

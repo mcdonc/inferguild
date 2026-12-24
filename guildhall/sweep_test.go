@@ -435,14 +435,14 @@ func TestSweepCLI(t *testing.T) {
 		{"--ledger", path, "--interval", "0s"},
 		{"--ledger", path, "--day", "junk"},
 	} {
-		if exit := runSweep(args); exit != 2 {
+		if exit := runSweep(discardLog(), args); exit != 2 {
 			t.Errorf("runSweep(%v) exit = %d, want 2", args, exit)
 		}
 	}
 
 	// The preview computes the plan and writes nothing.
 	out := captureOutput(t, func() {
-		if exit := runSweep([]string{
+		if exit := runSweep(discardLog(), []string{
 			"--ledger", path, "--dry-run", "--slice-bp", "1000",
 		}); exit != 0 {
 			t.Fatalf("dry-run exit = %d, want 0", exit)
@@ -460,7 +460,7 @@ func TestSweepCLI(t *testing.T) {
 
 	// The real feed moves the groats and writes the log.
 	out = captureOutput(t, func() {
-		if exit := runSweep([]string{
+		if exit := runSweep(discardLog(), []string{
 			"--ledger", path, "--slice-bp", "1000",
 		}); exit != 0 {
 			t.Fatalf("sweep exit = %d, want 0", exit)
@@ -475,7 +475,7 @@ func TestSweepCLI(t *testing.T) {
 
 	// The same day again: the log stands, the exit is clean.
 	out = captureOutput(t, func() {
-		if exit := runSweep([]string{
+		if exit := runSweep(captureLog(), []string{
 			"--ledger", path, "--slice-bp", "1000",
 		}); exit != 0 {
 			t.Fatalf("repeat sweep exit = %d, want 0", exit)
@@ -490,7 +490,7 @@ func TestSweepCLI(t *testing.T) {
 	// still logs the day.
 	past := time.Now().UTC().AddDate(0, 0, -2).Format("2006-01-02")
 	out = captureOutput(t, func() {
-		if exit := runSweep([]string{
+		if exit := runSweep(discardLog(), []string{
 			"--ledger", path, "--day", past, "--slice-bp", "1000",
 		}); exit != 0 {
 			t.Fatalf("backfill exit = %d, want 0", exit)
@@ -507,7 +507,7 @@ func TestSweepCLI(t *testing.T) {
 	// resolved before the ledger opens, so a usage refusal never
 	// creates-and-migrates a database.
 	fresh := filepath.Join(t.TempDir(), "fresh.db")
-	if exit := runSweep([]string{
+	if exit := runSweep(discardLog(), []string{
 		"--ledger", fresh, "--day", "junk",
 	}); exit != 2 {
 		t.Errorf("junk-day sweep exit = %d, want 2", exit)
@@ -606,7 +606,7 @@ func TestSweepOptOutCLI(t *testing.T) {
 	// The opt-out: the decision is the record, and the sweep skips
 	// the member.
 	captureOutput(t, func() {
-		if exit := runMember([]string{
+		if exit := runMember(discardLog(), []string{
 			"opt-out", "alice", "--reason", "the assembly's decision",
 			"--ledger", path,
 		}); exit != 0 {
@@ -619,7 +619,7 @@ func TestSweepOptOutCLI(t *testing.T) {
 		t.Fatalf("alice events = %+v, want the recorded decision", events)
 	}
 	captureOutput(t, func() {
-		if exit := runSweep([]string{
+		if exit := runSweep(discardLog(), []string{
 			"--ledger", path, "--slice-bp", "1000",
 		}); exit != 0 {
 			t.Fatalf("sweep exit = %d, want 0", exit)
@@ -632,7 +632,7 @@ func TestSweepOptOutCLI(t *testing.T) {
 	// The opt-in ends the exemption: the next day's sweep takes the
 	// slice again.
 	captureOutput(t, func() {
-		if exit := runMember([]string{
+		if exit := runMember(discardLog(), []string{
 			"opt-in", "alice", "--reason", "the assembly reconsiders",
 			"--ledger", path,
 		}); exit != 0 {
@@ -644,7 +644,7 @@ func TestSweepOptOutCLI(t *testing.T) {
 	}
 	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
 	captureOutput(t, func() {
-		if exit := runSweep([]string{
+		if exit := runSweep(discardLog(), []string{
 			"--ledger", path, "--day", tomorrow, "--slice-bp", "1000",
 		}); exit != 0 {
 			t.Fatalf("post-opt-in sweep exit = %d, want 0", exit)
@@ -655,13 +655,13 @@ func TestSweepOptOutCLI(t *testing.T) {
 	}
 	// A stray word to the opt-out verb is a refusal, not a silent
 	// ignore: the decision names one member.
-	if exit := runMember([]string{
+	if exit := runMember(discardLog(), []string{
 		"opt-out", "alice", "bob", "--reason", "x", "--ledger", path,
 	}); exit != 2 {
 		t.Errorf("stray-word opt-out exit = %d, want 2", exit)
 	}
 	// A missing reason is not a decision: the verb refuses.
-	if exit := runMember([]string{
+	if exit := runMember(discardLog(), []string{
 		"opt-out", "alice", "--ledger", path,
 	}); exit != 2 {
 		t.Errorf("opt-out without a reason exit = %d, want 2", exit)

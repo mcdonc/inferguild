@@ -61,7 +61,7 @@ func TestMemberDisableCLI(t *testing.T) {
 	}
 
 	// An unknown name refuses loudly: nothing moved.
-	if exit := runMember([]string{
+	if exit := runMember(discardLog(), []string{
 		"disable", "carol", "--ledger", path,
 	}); exit != 1 {
 		t.Fatalf("unknown-member disable exit = %d, want 1", exit)
@@ -69,14 +69,14 @@ func TestMemberDisableCLI(t *testing.T) {
 
 	// The disable itself: one verb, one ledger, name alone.
 	out := captureOutput(t, func() {
-		if exit := runMember([]string{
+		if exit := runMember(captureLog(), []string{
 			"disable", "alice", "--ledger", path,
 		}); exit != 0 {
 			t.Fatalf("disable exit = %d, want 0", exit)
 		}
 	})
 	for _, want := range []string{
-		"1 member token", "2 API key", "1 linked node",
+		"member disabled", "tokens=1", "api_keys=2", "nodes=1",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("disable output %q lacks %q", out, want)
@@ -116,7 +116,7 @@ func TestMemberDisableCLI(t *testing.T) {
 		t.Fatalf("seed flat node: %v", err)
 	}
 	out = captureOutput(t, func() {
-		if exit := runMember([]string{
+		if exit := runMember(captureLog(), []string{
 			"disable", "bob", "--ledger", path,
 		}); exit != 0 {
 			t.Fatalf("flat-shape disable exit = %d, want 0", exit)

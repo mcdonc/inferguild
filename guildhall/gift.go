@@ -12,6 +12,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -24,7 +25,7 @@ import (
 // parsed after them; a flag before the first positional also works,
 // because flag.Parse stops at the first non-flag word and the words
 // after it are the rest of the positionals.
-func runGift(args []string) int {
+func runGift(log *slog.Logger, args []string) int {
 	fs := flag.NewFlagSet("guildhall gift", flag.ContinueOnError)
 	ledgerPath := fs.String(
 		"ledger",
@@ -60,20 +61,19 @@ func runGift(args []string) int {
 	from, to, amount := pos[0], pos[1], pos[2]
 	groats, err := strconv.ParseInt(amount, 10, 64)
 	if err != nil || groats <= 0 {
-		fmt.Fprintf(os.Stderr,
-			"guildhall: gift: amount %q is not a positive number of "+
-				"groats\n", amount)
+		log.Error("guildhall: gift: the amount is not a positive number "+
+			"of groats", "amount", amount)
 		return 2
 	}
 	s, err := ledger.Open(*ledgerPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: gift: %v\n", err)
+		log.Error("guildhall: gift: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
 	id, err := s.Gift(from, to, groats, *note, *floorDefault)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "guildhall: gift: %v\n", err)
+		log.Error("guildhall: gift", "err", err)
 		return 1
 	}
 	// The books open: the entry, the gift, and both new balances.
@@ -89,9 +89,8 @@ func runGift(args []string) int {
 	for _, m := range []string{from, to} {
 		bal, err := s.Balance(m)
 		if err != nil {
-			fmt.Fprintf(os.Stderr,
-				"guildhall: gift: balance for %s: %v — the gift is "+
-					"committed\n", m, err)
+			log.Warn("guildhall: gift: the balance read failed — the gift "+
+				"is committed", "member", m, "err", err)
 			continue
 		}
 		fmt.Printf("  %s balance: %d groats\n", m, bal)

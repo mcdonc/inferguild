@@ -98,7 +98,8 @@ import (
 var version = "dev"
 
 func main() {
-	if code, ran := subcommandExit(); ran {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if code, ran := subcommandExit(log); ran {
 		os.Exit(code)
 	}
 
