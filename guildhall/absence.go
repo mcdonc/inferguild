@@ -733,14 +733,14 @@ func (s *absenceSweeper) founderRing(
 	}
 }
 
-// absenceNote is the boot line's absence segment (#122): the holds
+// absenceNote is the boot block's absence line (#122): the holds
 // in force, or silence when hall mail is off — a doorbell with no
 // relay is not a doorbell.
 func absenceNote(c absenceCfg, notify notifyCfg) string {
 	if notify.email == "" {
 		return ""
 	}
-	return "; absence doorbell: owner mail after " +
+	return "absence doorbell: owner mail after " +
 		c.ownerAfter.String() + ", founder model mail after " +
 		c.modelAfter.String()
 }

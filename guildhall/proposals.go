@@ -213,14 +213,14 @@ func proposalQueueOf(
 	return &proposalQueue{led: led, path: catPath, vm: vm, log: log}
 }
 
-// proposalNote is the boot line's proposal segment (#119): the
+// proposalNote is the boot block's proposal line (#119): the
 // routes that are actually mounted, named — "listening" is a fact,
 // not a hope.
 func proposalNote(mounted bool) string {
 	if !mounted {
 		return ""
 	}
-	return "; model proposals at GET /catalog/proposals (queue), POST " +
+	return "model proposals at GET /catalog/proposals (queue), POST " +
 		"/catalog/proposals/approve and /deny (guild catalog ...)"
 }
 

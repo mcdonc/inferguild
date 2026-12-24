@@ -257,7 +257,7 @@ func inviteLookupOf(
 	}
 }
 
-// inviteNote is the boot line's invitation segment (#117): the
+// inviteNote is the boot block's invitation line (#117): the
 // limits in force, the member cap (#280), the founder, and the
 // mail posture — reported at boot, as the issue asks, so the
 // operator reads the guild's vetting rule without opening the
@@ -278,7 +278,7 @@ func inviteNote(c inviteCfg, mounted bool) string {
 	if c.maxMembers > 0 {
 		memberCap = strconv.Itoa(c.maxMembers)
 	}
-	return "; invitations: sponsor " + strconv.FormatFloat(
+	return "invitations: sponsor " + strconv.FormatFloat(
 		c.sponsorPct, 'g', -1, 64,
 	) + "% or " + humanWait(c.sponsorWait) + ", cosign " +
 		strconv.FormatFloat(c.cosignerPct, 'g', -1, 64) + "% or " +
@@ -286,7 +286,7 @@ func inviteNote(c inviteCfg, mounted bool) string {
 		", founder " + founder + ", mail " + mailWord
 }
 
-// humanWait renders a cap for the boot line: whole days when the
+// humanWait renders a cap for the boot block: whole days when the
 // span is days, Go's shape otherwise.
 func humanWait(d time.Duration) string {
 	if d > 0 && d%(24*time.Hour) == 0 {

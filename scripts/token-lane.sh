@@ -38,7 +38,7 @@ mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/mtok.out") || fail "member token mint printe
 [ -n "$mtok" ] || fail "member token output unusable"
 
 # The authed guildhall: both stores named (both must exist at
-# boot), the ledger open so the boot line carries the whole story.
+# boot), the ledger open so the boot block carries the whole story.
 "$tmp/guildhall" --addr "$addr" --node-tokens "$tmp/node-tokens.json" \
   --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
   --ledger "$tmp/ledger.db" --founder alice &>"$tmp/guildhall.log" &
@@ -46,7 +46,7 @@ gh=$!
 for _ in $(seq 1 100); do grep -q "listening on" "$tmp/guildhall.log" && break; sleep 0.1; done
 grep -q "listening on" "$tmp/guildhall.log" || fail "guildhall never came up"
 grep -q "credential stores: ledger $tmp/ledger.db" "$tmp/guildhall.log" \
-  || fail "the boot line does not name the ledger as the credential store"
+  || fail "the boot block does not name the ledger as the credential store"
 
 # The mints: the member surface's act (#154) — the member token
 # against POST /tokens, one label per app. The plaintext rides the

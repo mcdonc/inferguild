@@ -66,7 +66,7 @@ func (c *notifyCfg) senderOf(smtpAddr string) mail.Sender {
 
 // relayOf resolves the doorbell's relay: the hall's --smtp-addr
 // when it names one, the loopback default when it does not. The
-// same resolution serves the sender and the boot line — one
+// same resolution serves the sender and the boot block — one
 // place, not three.
 func relayOf(smtpAddr string) string {
 	if smtpAddr == "" {
@@ -216,7 +216,7 @@ func warnDoorbellWithoutQueue(
 	)
 }
 
-// notifyNote is the boot line's founder-mail segment (#121, #126):
+// notifyNote is the boot block's founder-mail line (#121, #126):
 // the inbox and the relay actually in force. Two silences: a
 // disabled doorbell claims no line, and neither does a doorbell
 // with no queue behind it — "listening" is a fact, not a hope. The
@@ -226,6 +226,6 @@ func notifyNote(c notifyCfg, smtpAddr string, mounted bool) string {
 	if c.email == "" || !mounted {
 		return ""
 	}
-	return "; founder mail: blessing notices to " + c.email +
+	return "founder mail: blessing notices to " + c.email +
 		", verdict mail to members via " + relayOf(smtpAddr)
 }

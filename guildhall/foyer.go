@@ -137,7 +137,7 @@ func linkMountPrefix(base string, log *slog.Logger) string {
 	return prefix
 }
 
-// foyerNote is the boot line's public-front segment (#115): the
+// foyerNote is the boot block's public-front line (#115): the
 // pages and their mount shape. A prefix (the link base carried
 // a reverse-proxy path) is named with its forwarding requirement:
 // the hall's own routes stay mounted at the root, so a
@@ -159,12 +159,12 @@ func foyerNote(prefix string, keys, rel, invites bool) string {
 		}
 	}
 	if prefix == "" {
-		return "; front door at GET /" + pages + " (public)"
+		return "front door at GET /" + pages + " (public)"
 	}
 	forward := "/node, /v1, /style.css"
 	if rel {
 		forward += ", /release"
 	}
-	return "; front door at GET " + prefix + "/" + pages +
+	return "front door at GET " + prefix + "/" + pages +
 		" (public, root too; the proxy must also forward " + forward + ")"
 }

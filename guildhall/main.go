@@ -590,26 +590,26 @@ func openRelease(cfg serverCfg, log *slog.Logger) (*release.Channel, error) {
 	return ch, nil
 }
 
-// releaseNote is the boot line's release-channel segment: the
-// installer's URL when the channel is open, nothing when not.
+// releaseNote is the boot block's release-channel line: the
+// release route when the channel is open, nothing when not.
 func releaseNote(rel *release.Channel) string {
 	if rel == nil {
 		return ""
 	}
-	return "; release channel at GET /release/<file>"
+	return "release channel at GET /release/<file>"
 }
 
-// accountNote is the boot line's account-surface segment: the
+// accountNote is the boot block's account-surface line: the
 // status route (the CLI's numbers, node token) and, with a key
 // store, the member API (#157) — links, tokens, address, tab, all
 // under the member token. Nothing member-facing is claimed that is
 // not mounted — "listening" is a fact, not a hope.
 func accountNote(memberTokens membertoken.Store) string {
 	if memberTokens != nil {
-		return "; member API at /nodes, /tokens, /account/{address,tab} " +
+		return "member API at /nodes, /tokens, /account/{address,tab} " +
 			"(member token), CLI numbers at GET /account/status (node token)"
 	}
-	return "; CLI numbers at GET /account/status (node token)"
+	return "CLI numbers at GET /account/status (node token)"
 }
 
 // openCatalog loads the Book of Rates when the flags name it, and
@@ -666,11 +666,12 @@ func linkBaseURL(addr, base string, tlsOn bool) string {
 	return scheme + "://" + addr
 }
 
-// serveHTTP announces the listener (the boot line is the lane
-// scripts' sync point, so it prints only after net.Listen bound —
-// "listening" is a fact, not a hope) and serves until the server
-// stops. The returned channel carries Serve's outcome: a listener
-// that fails mid-run funnels through shutdown like a signal does.
+// serveHTTP announces the listener and the boot block (the
+// listening line is the lane scripts' sync point, so it prints
+// only after net.Listen bound — "listening" is a fact, not a
+// hope) and serves until the server stops. The returned channel
+// carries Serve's outcome: a listener that fails mid-run funnels
+// through shutdown like a signal does.
 func serveHTTP(
 	srv *http.Server,
 	ln net.Listener,
@@ -697,13 +698,19 @@ func serveHTTP(
 		fmt.Fprintf(
 			os.Stderr,
 			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
-				"/v1/models (%s)%s (auth: %s)%s%s%s%s%s%s%s%s\n",
+				"/v1/models (%s)%s (auth: %s)\n",
 			version,
 			ln.Addr(),
 			ws,
 			scheme,
 			nodeTokensNote,
 			authMode,
+		)
+		// The boot block: one focused line per surface (#313), so
+		// an operator reads the hall's shape without parsing one
+		// wall of text. A surface that is not mounted claims no
+		// line.
+		for _, note := range [...]string{
 			releaseNote(rel),
 			accountNote(memberTokens),
 			inviteNote(cfg.inv, memberTokens != nil && cfg.ledgerPath != ""),
@@ -713,7 +720,11 @@ func serveHTTP(
 			notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals),
 			absenceNote(cfg.absence, cfg.notify),
 			sweepNote(cfg.sweep),
-		)
+		} {
+			if note != "" {
+				fmt.Fprintf(os.Stderr, "guildhall: %s\n", note)
+			}
+		}
 		if cfg.tlsCert != "" {
 			errCh <- srv.ServeTLS(ln, cfg.tlsCert, cfg.tlsKeyPath)
 			return
