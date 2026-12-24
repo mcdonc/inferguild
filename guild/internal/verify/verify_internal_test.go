@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -83,14 +84,18 @@ func TestHashUnchangedRefusesMidHashMutation(t *testing.T) {
 	if err := os.WriteFile(file, []byte("honest"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := &Store{hash: func(path string) (string, error) {
-		// The mutation lands while the "hash" runs — after the pre-stat.
-		if err := os.WriteFile(path, []byte("substituted"), 0o644); err != nil {
-			return "", err
-		}
-		return "deadbeef", nil
-	}}
+	s := &Store{
+		hash: func(path string) (string, error) {
+			// The mutation lands while the "hash" runs — after the pre-stat.
+			if err := os.WriteFile(path, []byte("substituted"), 0o644); err != nil {
+				return "", err
+			}
+			return "deadbeef", nil
+		},
+		log: slog.New(slog.DiscardHandler),
+	}
 	if _, _, err := s.hashUnchanged(
+		"shard",
 		file,
 		protocol.ModelFile{SHA256: "aabb"},
 	); err == nil {

@@ -406,19 +406,27 @@ func (f engineFile) validateLocalFirst(path string) error {
 }
 
 // verifierConfig translates the engine config into the verifier's
-// tuning (#43): the pinned key and the models' on-disk locations.
-// runDaemon and the wiring test build the store through this one
-// constructor, so the wiring the test pins is the wiring production
-// runs.
+// tuning (#43): the pinned key, the models' on-disk locations, and
+// the stamp cache's file (#308). runDaemon and the wiring test
+// build the store through this one constructor, so the wiring the
+// test pins is the wiring production runs.
+//
+// stampPath is the state dir's verify-stamps.json, named by the
+// caller: the --catalog-key flag can point at a key outside the
+// state dir (the NixOS module seeds one from /etc), and a stamp
+// file written beside a read-only key could never persist. The
+// state dir is always the daemon's writable home.
 func verifierConfig(
 	f engineFile,
 	keyPath string,
+	stampPath string,
 	log *slog.Logger,
 ) verify.Config {
 	return verify.Config{
-		KeyPath: keyPath,
-		Models:  modelLocations(f),
-		Log:     log,
+		KeyPath:   keyPath,
+		Models:    modelLocations(f),
+		StampPath: stampPath,
+		Log:       log,
 	}
 }
 

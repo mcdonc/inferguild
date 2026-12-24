@@ -182,7 +182,12 @@ func daemonBoot(log *slog.Logger, opts *daemonOpts) daemonBootBits {
 	// verify serves nothing, so a missing key is a startup refusal,
 	// not a degraded boot (DESIGN: "the model-ID-is-a-guarantee rule
 	// outranks convenience").
-	store, err := verify.New(verifierConfig(engCfg, opts.catalogKeyPath, log))
+	store, err := verify.New(verifierConfig(
+		engCfg,
+		opts.catalogKeyPath,
+		filepath.Join(opts.stateDir, "verify-stamps.json"),
+		log,
+	))
 	if err != nil {
 		log.Error("guild: the verify store", "err", err)
 		return daemonBootBits{code: 1}

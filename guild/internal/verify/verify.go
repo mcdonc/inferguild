@@ -25,6 +25,16 @@
 // is kernel-managed identity (inode, ctime) plus size and mtime —
 // a substituted file with a restored mtime still misses, because
 // ctime moves with the write and cannot be set back.
+//
+// The cache outlives the process (#308): a pass banks its stamps
+// to StampPath in the member-local state dir, and the next
+// lifetime's first pass cache-hits the files the last one verified
+// instead of re-hashing them. A stamp file that does not load —
+// missing, unreadable, broken, or a future version — is a miss,
+// never a refusal: the first pass simply hashes. A cache miss
+// logs the work it is about to do (the model, the path, the byte
+// count), so the window between "guildhall connected" and the
+// model becoming routable names itself in the journal.
 package verify
 
 import (
@@ -33,6 +43,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -42,6 +53,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/mcdonc/inferguild/internal/atomicfile"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -90,6 +102,16 @@ type Config struct {
 	// default: streaming sha256; injectable so the cache test can count
 	Hash HashFunc
 	Log  *slog.Logger // default: discard (main installs one)
+	// StampPath is where the stamp cache persists across restarts
+	// (#308): the verified stamps each pass banks, written in the
+	// member-local state dir — the daemon's writable home, which
+	// the pinned key's own location does not always share (the
+	// --catalog-key flag can point elsewhere). Empty means
+	// memory-only — the shape the dev lanes use. A stamp file is a
+	// claim that these bytes passed against this manifest hash, so
+	// it is written under the same protection as the credential
+	// files: atomic, 0600.
+	StampPath string
 }
 
 // HashFunc hashes one file to its sha256 hex digest.
@@ -116,6 +138,14 @@ type Store struct {
 	// the accepted snapshot's signature (same-version detection)
 	signature string
 	verified  map[string]verification // id → digest/stamps
+	// loaded is the stamp cache read from StampPath at New: the
+	// previous lifetime's verified stamps (#308). It is written
+	// once, before the worker starts, and never moves again;
+	// stamped() consults it beside the in-memory set, so the new
+	// lifetime's first pass cache-hits the files the last one
+	// banked. Empty when StampPath is unset or the file does not
+	// load.
+	loaded map[string]verification
 	// the accepted snapshot's entries, by id — the proposal lane's
 	// read (#119): which ids the hall's Book of Rates already
 	// carries, so a node proposes only what is missing.
@@ -199,6 +229,9 @@ func New(cfg Config) (*Store, error) {
 	}
 	if s.hash == nil {
 		s.hash = HashFile
+	}
+	if cfg.StampPath != "" {
+		s.loadStamps()
 	}
 	go s.work()
 	return s, nil
@@ -353,6 +386,18 @@ func (s *Store) apply(job catalogJob) {
 		}
 		s.verified = verified
 	}
+	s.mu.Unlock()
+
+	// The stamps are banked before the pass's completion broadcast:
+	// a waiter woken by the broadcast — and a test that reads the
+	// stamp file the moment WaitPass returns — finds the cache
+	// already on disk. The write is small and atomic, and the
+	// worker goroutine is this pass's alone.
+	if !superseded {
+		s.persistStamps(verified)
+	}
+
+	s.mu.Lock()
 	s.passes++
 	close(s.waitCh)
 	s.waitCh = make(chan struct{})
@@ -535,7 +580,7 @@ func (s *Store) verifyContainer(
 				err,
 			)
 		}
-		stamp, sum, err := s.hashUnchanged(path, *f)
+		stamp, sum, err := s.hashUnchanged(loc.ID, path, *f)
 		if err != nil {
 			return verification{}, fmt.Errorf("set file %s: %w", f.Name, err)
 		}
@@ -579,7 +624,7 @@ func (s *Store) verifyContainer(
 // manifest hash itself: the stamp is the record that these exact
 // bytes already passed against it.
 func (s *Store) hashUnchanged(
-	path string,
+	model, path string,
 	f protocol.ModelFile,
 ) (fileStamp, string, error) {
 	before, err := statStamp(path, strings.ToLower(f.SHA256))
@@ -589,6 +634,11 @@ func (s *Store) hashUnchanged(
 	if s.stamped(before) {
 		return before, before.want, nil
 	}
+	// The cache miss is the silent window: the model is not
+	// advertised until this hash and the rest of the pass land.
+	// Name the work before the first byte is read (#308).
+	s.log.Info("verifying container; hashing in place",
+		"model", model, "path", path, "bytes", before.size)
 	sum, err := s.hash(path)
 	if err != nil {
 		return fileStamp{}, "", err
@@ -606,7 +656,8 @@ func (s *Store) hashUnchanged(
 }
 
 // stamped reports whether an identical stamp is in the verified
-// set — a previous pass's record of a file that hashed clean.
+// set or the loaded cache — a record of a file that hashed clean,
+// from this lifetime's passes or the last one's (#308).
 func (s *Store) stamped(st fileStamp) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -617,7 +668,133 @@ func (s *Store) stamped(st fileStamp) bool {
 			}
 		}
 	}
+	for _, v := range s.loaded {
+		for _, p := range v.stamps {
+			if p == st {
+				return true
+			}
+		}
+	}
 	return false
+}
+
+// stampFileVersion is the on-disk shape's version. A file at any
+// other version is ignored, not migrated: the stamps are a cache,
+// and a cache that does not load is a miss.
+const stampFileVersion = 1
+
+// stampFile is the persisted stamp cache: the verified stamps per
+// model. The wire form exists because verification and fileStamp
+// are unexported; the fields are the six the kernel identity
+// carries, and a stamp that does not round-trip exactly is a miss
+// by construction.
+type stampFile struct {
+	Version int                   `json:"version"`
+	Models  map[string]stampModel `json:"models"`
+}
+
+type stampModel struct {
+	Digest    string       `json:"digest"`
+	Assurance string       `json:"assurance"`
+	Stamps    []stampEntry `json:"stamps"`
+}
+
+type stampEntry struct {
+	Path  string `json:"path"`
+	Ino   uint64 `json:"ino"`
+	Ctime int64  `json:"ctime"`
+	Size  int64  `json:"size"`
+	Mtime int64  `json:"mtime"`
+	Want  string `json:"want"`
+}
+
+// loadStamps reads the persisted cache into s.loaded. Every
+// failure to load it is a miss, not a refusal: no file (the first
+// lifetime on this box), unreadable bytes, a wrong version, or a
+// broken shape all log and leave the store empty — the first pass
+// re-hashes what the file would have saved.
+func (s *Store) loadStamps() {
+	b, err := os.ReadFile(s.cfg.StampPath)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			s.log.Warn("stamp cache not loaded; the first pass will re-hash",
+				"path", s.cfg.StampPath, "err", err)
+		}
+		return
+	}
+	var doc stampFile
+	if err := json.Unmarshal(b, &doc); err != nil {
+		s.log.Warn("stamp cache not loaded; the first pass will re-hash",
+			"path", s.cfg.StampPath, "err", err)
+		return
+	}
+	if doc.Version != stampFileVersion {
+		s.log.Warn("stamp cache not loaded; version mismatch",
+			"path", s.cfg.StampPath, "version", doc.Version,
+			"want", stampFileVersion)
+		return
+	}
+	loaded := make(map[string]verification, len(doc.Models))
+	for id, m := range doc.Models {
+		v := verification{digest: m.Digest, assurance: m.Assurance}
+		for _, e := range m.Stamps {
+			v.stamps = append(v.stamps, fileStamp{
+				path:  e.Path,
+				ino:   e.Ino,
+				ctime: e.Ctime,
+				size:  e.Size,
+				mtime: e.Mtime,
+				want:  e.Want,
+			})
+		}
+		loaded[id] = v
+	}
+	s.loaded = loaded
+	if len(loaded) > 0 {
+		s.log.Info("stamp cache loaded",
+			"path", s.cfg.StampPath, "models", len(loaded))
+	}
+}
+
+// persistStamps banks the pass's verified stamps to StampPath so
+// the next lifetime's first pass cache-hits them (#308). The write
+// is best-effort: a failure costs the next restart its re-hash,
+// never the pass that just landed — the verified set is already in
+// memory and serving. The file is atomic and 0600, the shape the
+// credential files use: the stamps attest bytes, and a
+// world-writable attestation cache is a forgery surface.
+func (s *Store) persistStamps(verified map[string]verification) {
+	if s.cfg.StampPath == "" {
+		return
+	}
+	doc := stampFile{
+		Version: stampFileVersion,
+		Models:  make(map[string]stampModel, len(verified)),
+	}
+	for id, v := range verified {
+		m := stampModel{Digest: v.digest, Assurance: v.assurance}
+		for _, st := range v.stamps {
+			m.Stamps = append(m.Stamps, stampEntry{
+				Path:  st.path,
+				Ino:   st.ino,
+				Ctime: st.ctime,
+				Size:  st.size,
+				Mtime: st.mtime,
+				Want:  st.want,
+			})
+		}
+		doc.Models[id] = m
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		s.log.Warn("stamp cache not persisted; the next restart will re-hash",
+			"path", s.cfg.StampPath, "err", err)
+		return
+	}
+	if err := atomicfile.WriteMode(s.cfg.StampPath, b, 0o600); err != nil {
+		s.log.Warn("stamp cache not persisted; the next restart will re-hash",
+			"path", s.cfg.StampPath, "err", err)
+	}
 }
 
 // Verified reports model's verification: the manifest digest the

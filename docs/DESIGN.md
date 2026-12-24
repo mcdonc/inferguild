@@ -297,7 +297,8 @@ holds them. What the signature buys is verification **in place**:
   for weights the engine never loaded. The ad then claims
   hash-verified with the set's manifest digest. Cost is trivial:
   hashing tens of GB takes a minute, once per container, cached —
-  never per request.
+  never per request. The cache persists in the state dir, so a
+  restart re-hashes only files that changed.
 - **The word check polices what the bytes cannot (#147).** The
   founder blesses an entry with serving facts, and the daemon
   holds the signed entry: a config whose quant or context
