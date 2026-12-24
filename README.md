@@ -12,6 +12,7 @@ whom. No money changes hands.
 > **Status:** phase 0 — building the spike. The plan is a
 > checklist in
 > [issue #1](https://github.com/mcdonc/inferguild/issues/1).
+> Building and the dev loop: [docs/HACKING.md](docs/HACKING.md).
 > The member's joining story: [docs/JOINING.md](docs/JOINING.md).
 > Full design notes: [docs/DESIGN.md](docs/DESIGN.md).
 > The wire protocol: [docs/PROTOCOL.md](docs/PROTOCOL.md).
