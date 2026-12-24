@@ -247,8 +247,8 @@ func (s *Map) List() ([]Binding, error) {
 }
 
 // File is the file-backed Store: the tokens file's phase-0 shape
-// (a flat JSON object of node_id → token — dev/tokens.json, the
-// fixture both binaries read) extended with per-node member
+// (a flat JSON object of node_id → token — dev/node-tokens.json, the
+// fixture the dev loop reads) extended with per-node member
 // bindings. Reads accept both shapes: flat string values (no
 // member) and entry objects (token + member). Writes always use the
 // entry-object shape, written 0600 — the file holds bearer secrets —

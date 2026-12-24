@@ -35,7 +35,7 @@
 #   stdin, or the terminal prompt — never argv, the same rule the
 #   member verbs hold)
 #
-# The tokensFile, memberTokensFile, and apiKeysFile options name
+# The nodeTokensFile, memberTokensFile, and apiKeysFile options name
 # pre-#232 JSON stores, kept as optional boot-time seeds: the
 # server reads the file once — on a fresh ledger alone — inserts
 # every hash into the ledger, and marks the seed spent in the same
@@ -112,7 +112,9 @@ let
     // lib.optionalAttrs (cfg.apiKeysFile != null) {
       "api-keys" = apiKeysPath;
     }
-    // lib.optionalAttrs (cfg.tokensFile != null) { tokens = toString cfg.tokensFile; }
+    // lib.optionalAttrs (cfg.nodeTokensFile != null) {
+      "node-tokens" = toString cfg.nodeTokensFile;
+    }
     // lib.optionalAttrs (!cfg.auth) { auth = false; }
     // lib.optionalAttrs (cfg.tlsCertFile != null) {
       "tls-cert" = toString cfg.tlsCertFile;
@@ -256,7 +258,7 @@ in
       '';
     };
 
-    tokensFile = lib.mkOption {
+    nodeTokensFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = ''

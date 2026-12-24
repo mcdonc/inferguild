@@ -384,7 +384,7 @@ func newLeaderboardCmd() *cobra.Command {
 // declares every flag on the root command and returns the carrier.
 type daemonOpts struct {
 	addr              *string
-	tokensPath        *string
+	nodeTokensPath    *string
 	auth              *bool
 	memberTokensPath  *string
 	apiKeysPath       *string
@@ -424,10 +424,10 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 	o := &daemonOpts{}
 	fs := cmd.Flags()
 	o.addr = fs.String("addr", halladdr.Listen(), "listen address")
-	o.tokensPath = fs.String(
-		"tokens",
+	o.nodeTokensPath = fs.String(
+		"node-tokens",
 		"",
-		"path to a pre-#232 tokens file to seed the ledger from "+
+		"path to a pre-#232 node-tokens file to seed the ledger from "+
 			"(JSON: node_id → token or {token, member}); the seed lands once — "+
 			"node tokens live in the ledger, and the member API's "+
 			"POST /nodes mints there (#242)",

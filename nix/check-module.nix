@@ -29,7 +29,7 @@ let
           catalogFile = "/etc/guildhall/catalog.json";
           catalogKeyFile = "/var/lib/guildhall/catalog-key.pem";
           releaseDir = "/srv/inferguild-release";
-          tokensFile = "/var/lib/guildhall/tokens.json";
+          nodeTokensFile = "/var/lib/guildhall/tokens.json";
           memberTokensFile = "/var/lib/guildhall/member-tokens.json";
           apiKeysFile = "/var/lib/guildhall/api-keys.json";
           linkBase = "https://guild.example.com";
@@ -207,12 +207,12 @@ in
   # module's defaults for the numeric floors.
 assert configHas configText "addr" "'0.0.0.0:443'";
 assert configHas configText "ledger" "/var/lib/guildhall/ledger.db";
-assert configHas configText "tokens" "/var/lib/guildhall/tokens.json";
+assert configHas configText "node-tokens" "/var/lib/guildhall/tokens.json";
 assert configHas configText "member-tokens" "/var/lib/guildhall/member-tokens.json";
 assert configHas configText "api-keys" "/var/lib/guildhall/api-keys.json";
 # The same keys without the operator's seed files: absent — the
 # ledger is the credential store (#232), the seeds are opt-in.
-assert configAbsent (configTextOf authNoSeedExec) "tokens";
+assert configAbsent (configTextOf authNoSeedExec) "node-tokens";
 assert configAbsent (configTextOf authNoSeedExec) "member-tokens";
 assert configAbsent (configTextOf authNoSeedExec) "api-keys";
 assert configHas (configTextOf authNoSeedExec) "ledger" "/var/lib/guildhall/ledger.db";

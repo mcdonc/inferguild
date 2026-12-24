@@ -64,7 +64,7 @@ func openAuthStores(
 // challenge sets need it too. A probe file without its key is
 // refused the same way, and a challenge cadence must be positive.
 func validateBootFlags(
-	tokensPath string,
+	nodeTokensPath string,
 	ledgerPath string,
 	auth bool,
 	memberTokensPath, apiKeysPath string,
@@ -92,7 +92,7 @@ func validateBootFlags(
 	if ledgerPath == "" {
 		return fmt.Errorf(
 			"--ledger is required: the credential stores live in the ledger " +
-				"(#232) — the token, member-token, and API-key flags seed it",
+				"(#232) — the node-token, member-token, and API-key flags seed it",
 		)
 	}
 	if catalogPath != "" && catalogKeyPath == "" {

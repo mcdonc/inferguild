@@ -67,14 +67,14 @@ grep -q "listening" "$tmp/sink.log" || fail "the sink never came up: $(cat "$tmp
 # inbox on — the boot line must name the doorbell.
 "$tmp/guildhall" catalog keygen -o "$tmp/key.pem" > "$tmp/pub.pem" 2>/dev/null
 cp dev/catalog.json "$tmp/catalog.json"
-echo '{}' > "$tmp/tokens.json"
+echo '{}' > "$tmp/node-tokens.json"
 echo '{}' > "$tmp/member-tokens.json"
 echo '{}' > "$tmp/api-keys.json"
 fk_out=$($tmp/guildhall token issue --member founder --ledger "$tmp/ledger.db" 2>/dev/null) \
   || fail "the founder token mint refused: $fk_out"
 founder_mtok=$(grep -o 'mt_[0-9a-f]*' <<<"$fk_out" | head -1) \
   || fail "the founder token mint printed no token"
-"$tmp/guildhall" --addr "$addr" --auth --tokens "$tmp/tokens.json" \
+"$tmp/guildhall" --addr "$addr" --auth --node-tokens "$tmp/node-tokens.json" \
   --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
   --ledger "$tmp/ledger.db" --founder founder --guild-name testguild \
   --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" \
