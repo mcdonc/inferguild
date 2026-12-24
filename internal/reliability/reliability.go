@@ -44,6 +44,7 @@ package reliability
 import (
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mcdonc/inferguild/protocol"
@@ -201,6 +202,12 @@ type Tracker struct {
 	// cannot land after a newer one.
 	saveMu sync.Mutex
 
+	// weights is the published placement read (#269, placement.go):
+	// the window's per-node weights, recomputed by Flush and published
+	// atomically so the dispatch path reads them lock-free instead of
+	// scanning the window under mu. nil until the first publication.
+	weights atomic.Pointer[map[string]float64]
+
 	stopCh chan struct{}
 	doneCh chan struct{} // closed when the flush loop exits
 
@@ -259,6 +266,9 @@ func (t *Tracker) Start() {
 	t.started = true
 	t.mu.Unlock()
 	t.load()
+	// Publish the placement weights (#269) once after the load, so
+	// the dispatch path has a map to read before the first flush.
+	t.publishWeights()
 	if t.cfg.FlushEvery <= 0 {
 		return
 	}
@@ -318,7 +328,15 @@ func (t *Tracker) Flush() {
 		}
 	}
 	t.dirty = make(map[bucketKey]bool)
+	// Publish the placement weights (#269) from the window as it now
+	// stands: the dispatch path reads the published map, not this
+	// scan, so the cadence of the publish is the cadence of the
+	// refresh.
+	totals := t.totalsLocked()
 	t.mu.Unlock()
+
+	weights := weightsFrom(totals)
+	t.weights.Store(&weights)
 
 	if t.store == nil {
 		return
@@ -462,10 +480,15 @@ func (t *Tracker) StopCountingInterruptions() {
 // with a bucket inside the window. It is the read surface for the
 // board's side column and for #269's placement.
 func (t *Tracker) Snapshot() map[string]Totals {
-	now := t.cfg.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.totalsLocked()
+}
 
+// totalsLocked sums the in-window buckets per node. t.mu must be
+// held.
+func (t *Tracker) totalsLocked() map[string]Totals {
+	now := t.cfg.Now()
 	out := make(map[string]Totals)
 	cutoff := now.Add(-t.cfg.Window)
 	for k, b := range t.buckets {

@@ -598,7 +598,10 @@ func runServer(cfg serverCfg) int {
 	r := relay.New(relay.Config{Hub: h, Ledger: led, Identity: store, Log: log,
 		Billing: billing, Identify: identifyOf(memberTokens, apiKeys, led, log),
 		AssuranceFloor: cfg.assuranceFloor, Challenges: challengeVerdictsOf(sched),
-		Reliability: tr})
+		// #269: the tracker's placement read — the same object
+		// feeds the measure (#270) and discounts the fresh pick's
+		// bench for the node that keeps its promises.
+		Reliability: tr, Placement: tr})
 
 	// The release channel (#54): opened after the catalog and before
 	// the listener mounts its routes. Open proves the set coherent —
