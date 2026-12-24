@@ -39,15 +39,14 @@ func tripwireLists(overlayPath string) (*tripwire.Lists, error) {
 
 // engineFile is the on-disk half of engine.Config: the parts an
 // operator writes down — identity, the member's engine URLs, the
-// static phase-0 model list, and the local-first knobs (issue #22's
-// config task: probe cadence, thresholds, grace period — every
-// value optional, zero or absent meaning the honest default). The
-// URL half is a map (#81): a shared top-level url that attached
-// models resolve to, a per-model url for engines that serve one
-// model per process, either or both. The runtime half — defaults,
-// timings, endpoint derivation — is engine.Config's own, at Run:
-// here the goal is a file a member can read and edit without
-// learning the Go types.
+// static phase-0 model list, and the local-first knobs (the pause
+// grace period — every value optional, zero or absent meaning the
+// honest default). The URL half is a map (#81): a shared top-level
+// url that attached models resolve to, a per-model url for engines
+// that serve one model per process, either or both. The runtime
+// half — defaults, timings, endpoint derivation — is engine.Config's
+// own, at Run: here the goal is a file a member can read and edit
+// without learning the Go types.
 type engineFile struct {
 	Identity string             `json:"identity"`
 	URL      string             `json:"url"`
@@ -61,43 +60,16 @@ type engineFile struct {
 	// child sizes itself with its model's parallel.
 	Parallel int `json:"parallel"`
 
-	// Local-first knobs (issue #22), all optional. Durations are
-	// seconds because an operator writes "30", not "30000000000".
-	// probe cadence; default 30
-	ProbeIntervalS float64 `json:"probe_interval_s"`
-	// N× baseline; default 4
-	ProbeCollapse float64 `json:"probe_collapse"`
-	// absolute floor; default 250
-	ProbeFloorMS int `json:"probe_floor_ms"`
-	// K clean probes; default 2
-	ProbeRecoverCount int `json:"probe_recover_count"`
+	// Local-first knobs, all optional. Durations are seconds because
+	// an operator writes "30", not "30000000000".
 	// in-flight grace period; default 10
 	PauseDrainS float64 `json:"pause_drain_s"`
-	// re-advertise cooldown after a preemption; default 300
-	PauseCooldownS float64 `json:"pause_cooldown_s"`
-}
-
-// ProbeInterval is the probe cadence as a duration (0 = default).
-func (f engineFile) ProbeInterval() time.Duration {
-	return time.Duration(f.ProbeIntervalS * float64(time.Second))
-}
-
-// ProbeFloor is the collapse floor as a duration (0 = default).
-func (f engineFile) ProbeFloor() time.Duration {
-	return time.Duration(f.ProbeFloorMS) * time.Millisecond
 }
 
 // PauseDrain is the pause effects' in-flight grace period (0 =
 // the dialer's default).
 func (f engineFile) PauseDrain() time.Duration {
 	return time.Duration(f.PauseDrainS * float64(time.Second))
-}
-
-// PauseCooldown is the hold on re-entry (#268): how long the
-// machine must be idle before a preemption's auto pause may end on
-// its own and the node re-advertises (0 = the default).
-func (f engineFile) PauseCooldown() time.Duration {
-	return time.Duration(f.PauseCooldownS * float64(time.Second))
 }
 
 // loadEngineConfig reads and sanity-checks the engine config — the
@@ -367,29 +339,14 @@ func modelLocations(f engineFile) []verify.ModelLoc {
 	return locs
 }
 
-// validateLocalFirst refuses the nonsensical local-first knobs at
-// startup, not mid-pause: negative anything, a collapse factor at
-// or below 1 (every probe would read as collapsed), a recovery
-// count below 1 (recovery would fire on a probe that never
-// happened).
+// validateLocalFirst refuses the nonsensical local-first knob at
+// startup, not mid-pause: a negative grace period, and a grace
+// period past the control channel's reply budget.
 func (f engineFile) validateLocalFirst(path string) error {
 	switch {
-	case f.ProbeIntervalS < 0 || f.PauseDrainS < 0 || f.ProbeFloorMS < 0 ||
-		f.PauseCooldownS < 0:
+	case f.PauseDrainS < 0:
 		return fmt.Errorf(
 			"engine config %s: local-first timings must be zero (default) or positive",
-			path,
-		)
-	case f.ProbeCollapse < 0 || (f.ProbeCollapse > 0 && f.ProbeCollapse <= 1):
-		return fmt.Errorf(
-			"engine config %s: probe_collapse must exceed 1 (zero = the default)",
-			path,
-		)
-	case f.ProbeRecoverCount < 0 || (f.ProbeRecoverCount > 0 &&
-		f.ProbeRecoverCount < 1):
-		return fmt.Errorf(
-			"engine config %s: probe_recover_count must be at least 1 (zero = the "+
-				"default)",
 			path,
 		)
 	case f.PauseDrainS > maxPauseDrainS:

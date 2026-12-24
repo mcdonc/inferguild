@@ -88,11 +88,11 @@ The guild runs on the rules of a gift economy, not a market.
    machine that already holds its model in memory, so a hot model
    keeps answering without a reload.
 4. **Your own computer always wins.** The daemon never holds your GPU
-   hostage: when your own work needs the GPU, it notices within
-   moments, stops taking guild work, and frees the model's memory —
-   and you can always tell it directly (`guild pause` and `guild
-   resume`). A node that flaps between offered and withdrawn is
-   debounced, so the club's routing stays steady. The club nudges the
+   hostage. When your own work needs it, tell the daemon to step
+   aside (`guild pause`): it stops taking guild work within moments,
+   and `guild resume` brings it back. The daemon does not watch your
+   GPU or pause on its own; automatic step-aside is a later feature
+   (#310). The club nudges the
    quiet: serve nothing for a week and you get one mail. Pausing is
    normal and never mails.
 5. **It runs a tab, not a market.** Every account starts at zero.

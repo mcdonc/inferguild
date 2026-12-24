@@ -1,20 +1,14 @@
 // Package pause is the daemon's pause authority (issue #22): the
-// one decision point that says whether this node serves. Two ways
-// in — the member's `guild pause` (manual, sticky until
-// `guild resume`) and the contention probe (automatic, auto-resume
-// when the coast clears) — and one set of effects, wired by main:
-// the advertisement says paused, new jobs are rejected, in-flight
-// work finishes bounded, the engine children stop.
+// one decision point that says whether this node serves. One way
+// in — the member's `guild pause` (sticky until `guild resume`) —
+// and one set of effects, wired by main: the advertisement says
+// paused, new jobs are rejected, and in-flight work finishes
+// bounded. Pausing is a member action: nothing automatic ends or
+// begins it. Activity-based auto pause is a phase 1 feature (#310).
 //
 // The singleton rule (DESIGN, node anatomy) is why the authority is
-// per-process and singular: two serving nodes on one box would each read
-// the other's work as foreign load. One daemon, one authority.
-//
-// Stickiness is the wire-level half of PROTOCOL §3's MUST: a manual
-// pause out-ranks the probe, and no probe reading lifts it — only
-// `guild resume` does. An auto pause lifts itself when the probe
-// recovers and the machine has been idle for the cooldown (#268),
-// and `guild resume` lifts it too.
+// per-process and singular: two serving nodes on one box would each
+// advertise the same GPU's hours. One daemon, one authority.
 package pause
 
 import (
@@ -23,21 +17,15 @@ import (
 	"time"
 )
 
-// Kind is the authority's state. The distinction the effects and the
-// stickiness rule turn on is manual versus automatic: a manual pause
-// parks the contention probe (nothing automatic may end it), an auto
-// pause keeps measuring and ends itself on recovery.
+// Kind is the authority's state: serving, or paused by the member.
 type Kind int
 
 const (
 	// KindActive is serving: jobs run, the advertisement says active.
 	KindActive Kind = iota
-	// KindManual is paused by the member: sticky — AutoResume
-	// refuses it, the probe parks, only Resume ends it.
+	// KindManual is paused by the member: sticky — only Resume ends
+	// it.
 	KindManual
-	// KindAuto is paused by the contention probe: AutoResume ends it
-	// when the probe recovers, and Resume ends it on command.
-	KindAuto
 )
 
 // String names the kind for logs and the control socket's replies.
@@ -47,8 +35,6 @@ func (k Kind) String() string {
 		return "active"
 	case KindManual:
 		return "manual"
-	case KindAuto:
-		return "auto"
 	}
 	return "unknown"
 }
@@ -95,41 +81,19 @@ func (a *Authority) SetEffects(f func(to Kind, reason string)) {
 	a.transMu.Unlock()
 }
 
-// Pause enters the manual pause — sticky. From active it is the
-// member's command; from an auto pause it upgrades the stop to
-// sticky (the probe stops measuring; recovery cannot lift it).
-// Returns whether the state moved.
+// Pause enters the member's pause — sticky until Resume. Returns
+// whether the state moved.
 func (a *Authority) Pause(reason string) bool {
 	return a.transition(KindManual, reason, func(from Kind) bool {
-		return from != KindManual
-	})
-}
-
-// Resume ends any pause — manual or auto — and returns whether the
-// state moved. The CLI verb: the member said serve again, so the
-// probe's opinion is settled by its next reading, not by this call.
-func (a *Authority) Resume() bool {
-	return a.transition(KindActive, "", func(from Kind) bool {
-		return from != KindActive
-	})
-}
-
-// AutoPause enters the probe's pause — foreign load — but only from
-// active: a node already paused (either kind) stays paused, and the
-// reading that arrives while paused is the recovery signal, not a
-// second trigger. Returns whether the state moved.
-func (a *Authority) AutoPause(reason string) bool {
-	return a.transition(KindAuto, reason, func(from Kind) bool {
 		return from == KindActive
 	})
 }
 
-// AutoResume ends an auto pause — the probe recovered — and returns
-// whether the state moved. The stickiness rule: a manual pause is
-// refused. No probe reading lifts what the member set by hand.
-func (a *Authority) AutoResume() bool {
+// Resume ends the pause and returns whether the state moved. The
+// CLI verb: the member said serve again.
+func (a *Authority) Resume() bool {
 	return a.transition(KindActive, "", func(from Kind) bool {
-		return from == KindAuto
+		return from != KindActive
 	})
 }
 
@@ -184,12 +148,6 @@ func (a *Authority) logPause(from, to Kind, reason string) {
 			"reason",
 			reason,
 		)
-	case from == KindActive && to == KindAuto:
-		a.log.Error("serving paused — local load has the GPU",
-			"reason", reason)
-	case from == KindAuto && to == KindManual:
-		a.log.Warn("pause upgraded to manual — probe recovery will not lift it",
-			"reason", reason)
 	}
 }
 

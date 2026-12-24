@@ -26,7 +26,7 @@ type Config struct {
 	// shape). A model may name its own URL instead — one process per
 	// model (the vLLM shape) — and the shared URL may be empty when
 	// every model does. The engine is not ours to spawn: health,
-	// benchmark, contention, and pause all measure through it. Each
+	// benchmark, and pause all measure through it. Each
 	// URL's slots are that engine's own (#82): one /slots answer, or
 	// Parallel below, covers every model behind it.
 	URL string
@@ -69,38 +69,6 @@ type Config struct {
 	RequestTimeout time.Duration // per probe request; default 10s
 	BenchTimeout   time.Duration // per self-benchmark request; default 60s
 
-	// Contention-probe wiring (issue #22). OnContention is the
-	// probe's collapse report — the pause authority's AutoPause.
-	// OnRecovery is its recovery report — AutoResume. Either may
-	// be nil: the unwired case. Both are called on the
-	// probe's goroutine; main wires them to the authority, whose
-	// effects run the pause (this supervisor's Pause) — see the
-	// effects note in contention.go.
-	OnContention func(reason string)
-	OnRecovery   func()
-
-	// Probe timings, every one injectable so tests run in
-	// milliseconds. ProbeInterval is the cadence (~30s); ProbeCollapse
-	// is the N× baseline threshold; ProbeFloor is the absolute time
-	// under which a collapse never triggers; ProbeRecoverCount is
-	// the K consecutive clean probes that end an auto pause;
-	// ProbeTimeout bounds one probe request.
-	ProbeInterval     time.Duration // default 30s
-	ProbeCollapse     float64       // default 4 (×baseline)
-	ProbeFloor        time.Duration // default 250ms
-	ProbeRecoverCount int           // default 2
-	ProbeTimeout      time.Duration // default 10s
-
-	// PauseCooldown is the hold on re-entry (#268): after a
-	// preemption, the recovery report — the one that ends the auto
-	// pause and re-advertises the node — fires only once the machine
-	// has been idle for the cooldown. Every take-back of the GPU
-	// restarts the clock, so pause/resume cycling costs a cooldown's
-	// worth of advertising and advertised capacity converges to
-	// capacity actually on offer. Zero or absent is the 5-minute
-	// default.
-	PauseCooldown time.Duration // default 5m
-
 	Log *slog.Logger // default: discard (main installs one)
 }
 
@@ -118,34 +86,8 @@ func (c *Config) setDefaults() {
 	if c.BenchTimeout <= 0 {
 		c.BenchTimeout = DefaultBenchTimeout
 	}
-	c.setProbeDefaults()
 	if c.Parallel < 1 {
 		c.Parallel = 1 // a missing slots count reads as one slot, never zero (#82)
-	}
-}
-
-// setProbeDefaults completes the contention probe's knobs (issue
-// #22) — split from setDefaults so both stay under the complexity
-// gate: cadence, collapse factor and floor, recovery count, the
-// probe request's timeout, and the re-advertise cooldown (#268).
-func (c *Config) setProbeDefaults() {
-	if c.ProbeInterval <= 0 {
-		c.ProbeInterval = DefaultProbeInterval
-	}
-	if c.ProbeCollapse <= 1 {
-		c.ProbeCollapse = DefaultProbeCollapse
-	}
-	if c.ProbeFloor <= 0 {
-		c.ProbeFloor = DefaultProbeFloor
-	}
-	if c.ProbeRecoverCount < 1 {
-		c.ProbeRecoverCount = DefaultProbeRecoverCount
-	}
-	if c.ProbeTimeout <= 0 {
-		c.ProbeTimeout = DefaultProbeTimeout
-	}
-	if c.PauseCooldown <= 0 {
-		c.PauseCooldown = DefaultPauseCooldown
 	}
 }
 

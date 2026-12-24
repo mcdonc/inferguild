@@ -382,15 +382,15 @@ engine's arrive.
 The program sits quietly in the background. When your computer is
 idle, it answers other members' requests, and your tab earns credit
 back. The credit pays for your own usage later. When you start a
-game or real work, it steps aside: your engine keeps its memory,
-and the daemon stops sending it club work. You can always tell it
-to knock it off: `guild pause`.
+game or real work, tell it to step aside: `guild pause`. Your engine
+keeps its memory, and the daemon stops sending it club work.
+`guild resume` brings it back when you are done.
 
 Your own use of your own machine never touches the club: the engine
-serves you at localhost, and the daemon adds club load only when
-you're idle. One limit: the automatic step-aside listens through the
-engine's own slot reporting, and some engines (vLLM) don't offer it.
-On those machines the manual `guild pause` is the off switch.
+serves you at localhost. The club's work only reaches your node
+while the node is active. `guild pause` is the off switch, and it
+works on every engine. The daemon does not watch your GPU or step
+aside on its own; automatic step-aside is a later feature (#310).
 
 One more thing the silence means. Serve nothing for a week and the
 club nudges you once, by mail. Pausing is normal and never mails;
@@ -435,6 +435,6 @@ friends run on hardware they already own.
 | named weights on an attached model | in-place hashing against the catalog's artifact set — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs) |
 | the club's test questions | signed, rotating challenges and spot checks — [PROTOCOL §9](PROTOCOL.md#9-challenges--guildhall--daemon) |
 | "offered only where your word is enough" | the assurance ladder and the dispatch floor — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--daemon--guildhall) |
-| steps aside on its own | local-first pause — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--daemon--guildhall) |
+| steps aside on your command | local-first pause — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--daemon--guildhall) |
 | the tab and its limit | spend-into-debt, floors, delivery-based credit — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
 | `guild status` / `guild tab` | the guild command's surfaces — [DESIGN: client integration](DESIGN.md#client-integration--a-guild-is-a-provider) |

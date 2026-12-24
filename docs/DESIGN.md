@@ -156,8 +156,9 @@ system, like a babysitting co-op or a time bank:
   for the operator.
 - **Verification:** receipts signed by both parties, plus random replay
   spot-checks. No blockchain, no ZK — boring accounting plus sampling.
-- **Nobody hands their GPU over:** the daemon is local-first, the
-  member's own use always preempts guild work. Suppliers sell dead
+- **Nobody hands their GPU over:** the daemon is local-first, and the
+  member's own use always preempts guild work. `guild pause` stops
+  guild work on the spot. Suppliers sell dead
   hours, never live ones.
 
 Honest limit: this works at 20–100 people because defaulting means losing
@@ -429,13 +430,14 @@ The NixOS module (#76) writes the same shape declaratively: the
 dedicated user, the hardened unit, and the attach config rendered
 into the store — no engine derivation in the closure at all.
 
-Local-first signals, for the auto pause and beyond (phase 0 ships
-`guild pause` + engine slot pressure, both portable):
+Local-first signals, for the member's take-back and beyond (phase 0
+ships `guild pause` + engine slot pressure, both portable;
+activity-based detection is phase 1, #310):
 
 | Signal | NVIDIA | AMD | Intel | Universal |
 | ------ | ------ | --- | ----- | --------- |
 | GPU presence | `nvidia-smi -L` | `lspci` | `lspci` | `lspci -nn` (VGA/3D) |
-| Utilization (local-first) | `nvidia-smi --query-gpu=utilization.gpu` | amdgpu sysfs: `/sys/class/drm/card*/device/gpu_busy_percent` (kernel-maintained, no ROCm needed) | `intel_gpu_top` if present | contention probe (TTFT collapse) + `guild pause` |
+| Utilization | `nvidia-smi --query-gpu=utilization.gpu` | amdgpu sysfs: `/sys/class/drm/card*/device/gpu_busy_percent` (kernel-maintained, no ROCm needed) | `intel_gpu_top` if present | phase 0: `guild pause` (manual); auto-detection is phase 1 |
 | VRAM | nvidia-smi query | sysfs `mem_info_vram_total` | vulkaninfo memory heaps | llama-server slot/KV headroom — the actual admission signal |
 
 Principle: **driver queries are for local-first signals; the truth is
@@ -447,8 +449,8 @@ There is none (#110). The engine never links into the daemon —
 **no cgo, ever**: the daemon stays a single static binary
 (`CGO_ENABLED=0`) — and it never ships or spawns one. The member
 runs the engine; the daemon attaches to it, probes it, benchmarks
-it, meters the guild's work against it, and pauses when the member
-needs the machine. The guild's word is about models, prices, and
+it, and meters the guild's work against it. The member reclaims the
+machine with `guild pause`. The guild's word is about models, prices, and
 assurance rungs — never about engine bytes. What the guild stands
 behind is the assurance ladder (#84): the container hash (#89)
 raises a member's own rung by hashing their declared weights in
@@ -549,9 +551,9 @@ one daemon                identity, token, WS connection, local-first, secrets
   its slots are that engine's own (#82) — the `/slots` answer when
   the engine speaks it, the configured `parallel` when it does not.
 - The daemon is a singleton per box on purpose: one token and one
-  `hello`, one local-first pause authority (two serving nodes would each
-  read the other's work as foreign load), one systemd unit, one set
-  of checksums.
+  `hello`, one local-first pause authority, one systemd unit, one set
+  of checksums. Two serving nodes on one box would each advertise the
+  same GPU's hours.
 - The local constraint is VRAM arithmetic — the same check the
   guildhall cross-examines in capacity ads: a 24GB card holds one
   32B, or two 14Bs, or a 14B plus an 8B. Choosing what stays loaded
@@ -591,32 +593,28 @@ supports is what the member runs, and the self-benchmark doubles as
 the engine health check — a broken engine flips the node to
 `unhealthy` and alerts the member instead of failing mid-job.
 
-**Local-first, stated honestly: the outcome is universal, the trigger
-speed is not.** The daemon never holds the GPU hostage. Stopping new
-guild work is instant on every shape: the queue is the daemon's own.
-The engine is the member's, so a pause is the advertisement alone:
-the capacity ad flips to `paused`, and the guildhall must not route to
+**Local-first, stated honestly: the pause is the member's.** The
+daemon never holds the GPU hostage. The member stops guild work with
+`guild pause`, and the stop is instant: the queue is the daemon's own.
+The engine is the member's, so a pause is the advertisement alone.
+The capacity ad flips to `paused`, and the guildhall must not route to
 a paused node. The member's engine keeps running with its
 memory exactly as they left it. Their own session never notices.
+`guild resume` ends the pause, and the node re-proves itself before
+it may say active again.
 
-Noticing the member's own load is one mechanism on both shapes: the
-**contention probe**. Every ~30s while serving, it sends a one-token
-generation through the engine's own API surface and measures the
-time-to-first-token against a learned baseline. A collapse is foreign
-load. The measurement runs through the engine, not a vendor API, and
-that is why it works on every card (NVIDIA, AMD, Intel, Apple). The
-probe fires only when a fresh `/slots` read shows a slot free of guild
-jobs. The guild's own queue can never be the slowdown it measures.
-On an attached node, whatever remains is the member's side of the
-machine. Recovery is probe-driven on both shapes: clean readings lift
-the auto pause, and a manual `guild pause` stays down until the
-member lifts it. A reclaimed node does not re-advertise at once. It
-waits out a cooldown of idleness (#268). Every take-back of the GPU
-then costs a cooldown's worth of advertising. Advertised capacity
-converges to capacity that is actually on offer.
-Driver-sourced triggers (`nvidia-smi`, amdgpu sysfs
-`gpu_busy_percent`) are phase-1 accelerators where they exist, not the
-mechanism. The command itself speaks to the running daemon over a
+Pausing is a member action in phase 0. The daemon does not watch the
+GPU and does not pause on its own. Activity-based detection is a
+phase 1 feature (#310): the daemon would notice the member's own load
+and step aside without being asked. The signals table above records
+two candidate shapes. One is a contention probe that measures
+time-to-first-token through the engine. The other is driver-sourced
+queries (`nvidia-smi`, amdgpu sysfs `gpu_busy_percent`) where the
+driver offers them. Neither ships. The probe has a measured flaw: it
+needs a fresh `/slots` read, and engines that answer no `/slots`
+leave it blind (#310).
+
+The command itself speaks to the running daemon over a
 Unix-domain socket in the state dir, opening no port (the connect-out
 rule, kept local). The README promises the outcome, not the trigger.
 

@@ -33,10 +33,10 @@ behind its port. `/version` upgrades the advertisement's
 `engine.version`; without it the config's label stands in.
 
 The engine is the member's: its lifecycle, its weights, its
-formats, its updates. The daemon probes, benchmarks, meters guild
-jobs against it, and pauses serving when the member needs the
-machine — it never spawns, restarts, patches, or updates the
-engine.
+formats, its updates. The daemon probes, benchmarks, and meters
+guild jobs against it. The member pauses serving with `guild pause`
+when they need the machine. The daemon never spawns, restarts,
+patches, or updates the engine.
 
 ## Attach mode
 

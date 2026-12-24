@@ -46,9 +46,7 @@ type Config struct {
 	// streamed and whole alike. Zero generates instantly, which is
 	// fine for protocol tests; a small nonzero value makes the
 	// supervisor's self-benchmark measure a real rate instead of
-	// dividing by microseconds. Tests that re-pace a running engine
-	// use SetTokenDelay — the contention probe's injectable
-	// time-to-first-token.
+	// dividing by microseconds.
 	TokenDelay time.Duration
 
 	// Literal, when non-empty, is the exact text every completion
@@ -87,7 +85,7 @@ type Engine struct {
 	generating atomic.Bool
 	started    atomic.Int64
 	canceled   atomic.Int64
-	// Config.TokenDelay, mutable per request (see SetTokenDelay)
+	// Config.TokenDelay, fixed at construction
 	tokenDelay atomic.Int64
 	slotsBusy  atomic.Int64 // slots reported busy (see SetSlotsBusy)
 }
@@ -116,17 +114,8 @@ func New(cfg Config) (*Engine, error) {
 // failure injection.
 func (e *Engine) SetHealthy(ok bool) { e.healthy.Store(ok) }
 
-// SetTokenDelay re-paces generation after New — the
-// time-to-first-token injection the contention probe's tests use
-// (a baseline learned at one pace, a collapse at another, recovery
-// back at the first). Any goroutine may call it; handlers read the
-// current pace per request.
-func (e *Engine) SetTokenDelay(d time.Duration) { e.tokenDelay.Store(int64(d)) }
-
 // SetSlotsBusy marks the first n slots busy in /slots — the loaded
-// engine's shape. Zero (the default) reports every slot free. The
-// contention probe reads the count and stays off busy slots, so its
-// own queue wait never reads as foreign load.
+// engine's shape. Zero (the default) reports every slot free.
 func (e *Engine) SetSlotsBusy(n int) { e.slotsBusy.Store(int64(n)) }
 
 // SetVersion re-writes the /version self-report after New — the
@@ -226,8 +215,7 @@ type slot struct {
 // handleSlots reports the engine's slots. The mock does not run
 // jobs, so every slot reads free by default — the count a healthy,
 // idle engine honestly reports. SetSlotsBusy marks slots busy for
-// the tests that need a loaded engine's shape (the contention
-// probe's "off the serving slots" rule).
+// the tests that need a loaded engine's shape.
 func (e *Engine) handleSlots(w http.ResponseWriter, _ *http.Request) {
 	total := 0
 	for _, m := range e.cfg.Models {
