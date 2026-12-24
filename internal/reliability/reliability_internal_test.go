@@ -28,13 +28,15 @@ func (c *fakeClock) Advance(d time.Duration) {
 // fakeStore is the tracker's persistence seam in memory. fails
 // makes the next n saves fail, so the dirty-retry path has a test.
 // failLoad makes the window load error, so the refusal-to-persist
-// path has a test.
+// path has a test. failPrune makes the prune fail, so the
+// prune-retry path has a test.
 type fakeStore struct {
-	mu       sync.Mutex
-	rows     map[bucketKey]Bucket
-	fails    int
-	failLoad bool
-	pruned   []time.Time
+	mu        sync.Mutex
+	rows      map[bucketKey]Bucket
+	fails     int
+	failLoad  bool
+	failPrune bool
+	pruned    []time.Time
 }
 
 func newFakeStore() *fakeStore {
@@ -70,6 +72,9 @@ func (s *fakeStore) ReliabilitySave(b Bucket) error {
 func (s *fakeStore) ReliabilityPruneBefore(t time.Time) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failPrune {
+		return 0, errFakePrune
+	}
 	s.pruned = append(s.pruned, t)
 	var n int64
 	for k, b := range s.rows {
@@ -112,6 +117,12 @@ var errFakeLoad = &fakeLoadError{}
 type fakeLoadError struct{}
 
 func (*fakeLoadError) Error() string { return "fake load failure" }
+
+var errFakePrune = &fakePruneError{}
+
+type fakePruneError struct{}
+
+func (*fakePruneError) Error() string { return "fake prune failure" }
 
 // base is the tests' clock origin: 10:30 UTC, mid-hour, so the
 // bucket-split tests cross a real boundary.
@@ -383,6 +394,33 @@ func TestSaveFailureStaysDirty(t *testing.T) {
 	tr.Flush() // the retry lands it
 	if store.count(t) != 1 {
 		t.Errorf("store rows after retry = %d, want 1", store.count(t))
+	}
+}
+
+// TestPruneRetry pins the prune retry: a failed prune leaves the
+// prune clock behind, so the next flush tries again. Had the clock
+// advanced before the DELETE ran, a failed prune would wait a whole
+// bucket size for its retry.
+func TestPruneRetry(t *testing.T) {
+	store := newFakeStore()
+	tr, _ := newTestTracker(t, store)
+	defer tr.Close()
+
+	store.failPrune = true
+	tr.Advertised("n1", "active")
+	tr.Flush() // the prune fails; the clock must stay behind
+
+	if store.pruneCount() != 0 {
+		t.Fatalf("prunes recorded after a failed prune = %d, want 0",
+			store.pruneCount())
+	}
+
+	store.failPrune = false
+	tr.Flush() // the retry lands
+
+	if store.pruneCount() != 1 {
+		t.Errorf("prunes recorded after the retry = %d, want 1",
+			store.pruneCount())
 	}
 }
 

@@ -132,7 +132,9 @@ type Config struct {
 	// Flush by hand.
 	FlushEvery time.Duration
 	// Now is the clock; default time.Now. It must never run
-	// backwards: an era's elapsed time is banked forward-only.
+	// backwards: an era's elapsed time is banked forward-only. It
+	// must not call back into the tracker: Interrupted reads it
+	// while holding the tracker's lock.
 	Now func() time.Time
 	// Log is the operator's log; default: discard.
 	Log *slog.Logger
@@ -431,9 +433,10 @@ func (t *Tracker) Interrupted(nodeID string, count int) {
 	if count <= 0 {
 		return
 	}
-	// The gate check and the count share one lock hold: a
-	// StopCountingInterruptions landing between them would otherwise
-	// drop a count for a session that ended before shutdown began.
+	// The check and the count are one atomic operation, so no
+	// observer can see the gate flip between them. The gate exists
+	// because an interruption caused by the guildhall's own shutdown
+	// is not the node's failure.
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.stopCountingInterruptions {
