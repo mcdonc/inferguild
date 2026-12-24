@@ -39,6 +39,12 @@ type CredstoreSeed struct {
 	Seeded string
 }
 
+type DrawCap struct {
+	Member  string
+	Cap     int64
+	Decided string
+}
+
 type Floor struct {
 	Member string
 	Groats int64

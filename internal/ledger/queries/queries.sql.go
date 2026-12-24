@@ -157,6 +157,30 @@ func (q *Queries) CosignInvitation(ctx context.Context, arg CosignInvitationPara
 	return id, err
 }
 
+const countMemberEventsInWindow = `-- name: CountMemberEventsInWindow :one
+SELECT COUNT(*) FROM member_events
+WHERE member = ? AND kind = ? AND ts >= ? AND ts < ?
+`
+
+type CountMemberEventsInWindowParams struct {
+	Member string
+	Kind   string
+	Ts     string
+	Ts_2   string
+}
+
+func (q *Queries) CountMemberEventsInWindow(ctx context.Context, arg CountMemberEventsInWindowParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countMemberEventsInWindow,
+		arg.Member,
+		arg.Kind,
+		arg.Ts,
+		arg.Ts_2,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countNodeTokensByMember = `-- name: CountNodeTokensByMember :one
 SELECT COUNT(*) FROM node_tokens WHERE member = ?
 `
@@ -498,6 +522,17 @@ func (q *Queries) GetAbsenceOwnerDay(ctx context.Context, member string) (string
 	var day string
 	err := row.Scan(&day)
 	return day, err
+}
+
+const getDrawCap = `-- name: GetDrawCap :one
+SELECT member, cap, decided FROM draw_cap WHERE member = ?
+`
+
+func (q *Queries) GetDrawCap(ctx context.Context, member string) (DrawCap, error) {
+	row := q.db.QueryRowContext(ctx, getDrawCap, member)
+	var i DrawCap
+	err := row.Scan(&i.Member, &i.Cap, &i.Decided)
+	return i, err
 }
 
 const getFloor = `-- name: GetFloor :one
@@ -945,6 +980,33 @@ func (q *Queries) ListAbsenceSeen(ctx context.Context) ([]AbsenceSeen, error) {
 	for rows.Next() {
 		var i AbsenceSeen
 		if err := rows.Scan(&i.Node, &i.Model, &i.LastSeen); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDrawCaps = `-- name: ListDrawCaps :many
+SELECT member, cap, decided FROM draw_cap ORDER BY member
+`
+
+func (q *Queries) ListDrawCaps(ctx context.Context) ([]DrawCap, error) {
+	rows, err := q.db.QueryContext(ctx, listDrawCaps)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DrawCap
+	for rows.Next() {
+		var i DrawCap
+		if err := rows.Scan(&i.Member, &i.Cap, &i.Decided); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1709,6 +1771,22 @@ func (q *Queries) SetAbsenceOwnerDay(ctx context.Context, arg SetAbsenceOwnerDay
 	return err
 }
 
+const setDrawCap = `-- name: SetDrawCap :exec
+INSERT INTO draw_cap (member, cap, decided) VALUES (?, ?, ?)
+ON CONFLICT (member) DO UPDATE SET cap = excluded.cap, decided = excluded.decided
+`
+
+type SetDrawCapParams struct {
+	Member  string
+	Cap     int64
+	Decided string
+}
+
+func (q *Queries) SetDrawCap(ctx context.Context, arg SetDrawCapParams) error {
+	_, err := q.db.ExecContext(ctx, setDrawCap, arg.Member, arg.Cap, arg.Decided)
+	return err
+}
+
 const setFloor = `-- name: SetFloor :exec
 INSERT INTO floors (member, groats) VALUES (?, ?)
 ON CONFLICT (member) DO UPDATE SET groats = excluded.groats
@@ -1737,6 +1815,24 @@ type SetSweepOptOutParams struct {
 func (q *Queries) SetSweepOptOut(ctx context.Context, arg SetSweepOptOutParams) error {
 	_, err := q.db.ExecContext(ctx, setSweepOptOut, arg.Member, arg.Decided)
 	return err
+}
+
+const sumDrawsInWindow = `-- name: SumDrawsInWindow :one
+SELECT COALESCE(SUM(groats), 0) + 0 FROM journal
+WHERE kind = 'draw' AND credit = ? AND ts >= ? AND ts < ?
+`
+
+type SumDrawsInWindowParams struct {
+	Credit string
+	Ts     string
+	Ts_2   string
+}
+
+func (q *Queries) SumDrawsInWindow(ctx context.Context, arg SumDrawsInWindowParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sumDrawsInWindow, arg.Credit, arg.Ts, arg.Ts_2)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const updateNodeToken = `-- name: UpdateNodeToken :exec

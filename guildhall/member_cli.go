@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/mcdonc/inferguild/internal/credstore"
@@ -21,8 +22,8 @@ import (
 )
 
 // runMember implements "guildhall member elevate", "guildhall
-// member list", "guildhall member disable", and the sweep's
-// exemption verbs (#265).
+// member list", "guildhall member disable", the sweep's
+// exemption verbs (#265), and the draw cap (#266).
 func runMember(args []string) int {
 	if len(args) == 0 {
 		usageMember()
@@ -39,6 +40,8 @@ func runMember(args []string) int {
 		return runMemberSweepOptOut(args[1:], true)
 	case "opt-in":
 		return runMemberSweepOptOut(args[1:], false)
+	case "draw-cap":
+		return runMemberDrawCap(args[1:])
 	default:
 		usageMember()
 		return 2
@@ -55,7 +58,9 @@ func usageMember() {
 			"       guildhall member opt-out <name> --reason \"<assembly decision>\" "+
 			"--ledger <path>   (exempt from the surplus sweep, #265)\n"+
 			"       guildhall member opt-in <name> --reason \"<assembly decision>\" "+
-			"--ledger <path>    (end the exemption, #265)")
+			"--ledger <path>    (end the exemption, #265)\n"+
+			"       guildhall member draw-cap <name> <cap> --reason \"<assembly "+
+			"decision>\" --ledger <path>   (the per-cycle draw cap, #266)")
 }
 
 // runMemberElevate records the founding-cohort mark and its
@@ -218,6 +223,82 @@ func runMemberSweepOptOut(args []string, optOut bool) int {
 				"is in the ledger\n", name)
 	}
 	return 0
+}
+
+// runMemberDrawCap records the assembly's draw decision (#266): the
+// cap a member may draw from the common box per sweep interval. A
+// cap of zero opts the member out — the draw draws nothing for them.
+// The decision is the record: the reason rides member_events beside
+// the state the draw reads, the way the sweep's exemption does.
+func runMemberDrawCap(args []string) int {
+	fs := flag.NewFlagSet("guildhall member draw-cap", flag.ContinueOnError)
+	store := fs.String("ledger", "", "path to the ledger store (required)")
+	reason := fs.String("reason", "",
+		"the assembly's decision, recorded verbatim (required)")
+	fs.Usage = usageMember
+	rest := args
+	var name, capStr string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		name, rest = rest[0], rest[1:]
+	}
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		capStr, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	// A stray word is a refusal, not a silent ignore: the verb names
+	// one member and one cap. The member and the cap may also follow
+	// the flags.
+	stray := fs.NArg()
+	if name == "" && stray >= 2 {
+		name = fs.Arg(0)
+		capStr = fs.Arg(1)
+		stray -= 2
+	}
+	if drawCapRefuses(name, capStr, stray, *store, *reason) {
+		usageMember()
+		return 2
+	}
+	cap, err := strconv.ParseInt(capStr, 10, 64)
+	if err != nil {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: member draw-cap: the cap is a whole number of "+
+				"groats, not %q\n", capStr)
+		return 2
+	}
+	s, err := ledger.Open(*store)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member draw-cap: %v\n", err)
+		return 1
+	}
+	defer s.Close()
+	if err := s.SetDrawCap(name, cap, *reason); err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member draw-cap: %v\n", err)
+		return 1
+	}
+	if cap == 0 {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: %s is opted out of draws — the decision is in "+
+				"the ledger\n", name)
+	} else {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: %s may draw %d groats per sweep interval — the "+
+				"decision is in the ledger\n", name, cap)
+	}
+	return 0
+}
+
+// drawCapRefuses reports whether the draw-cap invocation is missing
+// a piece: the member, the cap, a stray word, the ledger, or the
+// reason. A malformed decision is refused, not guessed.
+func drawCapRefuses(
+	name, capStr string,
+	stray int,
+	store, reason string,
+) bool {
+	return name == "" || capStr == "" || stray > 0 ||
+		store == "" || reason == ""
 }
 
 // The founder holds no plaintext to revoke by — the mints print
