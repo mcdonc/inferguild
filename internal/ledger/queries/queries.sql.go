@@ -931,6 +931,57 @@ func (q *Queries) InsertSweepLog(ctx context.Context, arg InsertSweepLogParams) 
 	return day, err
 }
 
+const leaderboardReleased = `-- name: LeaderboardReleased :many
+SELECT m.name AS member,
+       COALESCE(SUM(CASE
+           WHEN j.debit = m.name AND j.kind IN ('sweep', 'gift') THEN j.groats
+           WHEN j.credit = m.name AND j.kind = 'gift' THEN -j.groats
+           ELSE 0
+       END), 0) + 0 AS released
+FROM members m
+LEFT JOIN journal j
+    ON (j.debit = m.name OR j.credit = m.name)
+    AND j.kind IN ('sweep', 'gift')
+    AND j.voided = 0
+    AND j.ts >= ? AND j.ts < ?
+WHERE m.system = 0
+GROUP BY m.name
+ORDER BY released DESC, m.name ASC
+`
+
+type LeaderboardReleasedParams struct {
+	Ts   string
+	Ts_2 string
+}
+
+type LeaderboardReleasedRow struct {
+	Member   string
+	Released int64
+}
+
+func (q *Queries) LeaderboardReleased(ctx context.Context, arg LeaderboardReleasedParams) ([]LeaderboardReleasedRow, error) {
+	rows, err := q.db.QueryContext(ctx, leaderboardReleased, arg.Ts, arg.Ts_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LeaderboardReleasedRow
+	for rows.Next() {
+		var i LeaderboardReleasedRow
+		if err := rows.Scan(&i.Member, &i.Released); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAbsenceEpisodes = `-- name: ListAbsenceEpisodes :many
 SELECT subject, kind, detail, opened_at, mailed_at FROM absence_episodes
 ORDER BY kind, subject

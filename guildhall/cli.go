@@ -76,11 +76,14 @@ func subcommandExit() (code int, ran bool) {
 		return runBox(os.Args[2:]), true
 	case "sweep":
 		return runSweep(os.Args[2:]), true
+	case "leaderboard":
+		return runLeaderboard(os.Args[2:]), true
 	}
 	if !strings.HasPrefix(os.Args[1], "-") {
 		fmt.Fprintf(os.Stderr,
 			"guildhall: unknown subcommand %q — the subcommands are "+
-				"catalog, token, member, gift, box, sweep; 'guildhall --help' lists them\n",
+				"catalog, token, member, gift, box, sweep, leaderboard; "+
+				"'guildhall --help' lists them\n",
 			os.Args[1])
 		return 2, true
 	}
