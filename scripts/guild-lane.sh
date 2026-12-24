@@ -74,6 +74,17 @@ tab=$(GUILD_TOKEN="$cy_mtok" "$tmp/guild" tab --hall "http://$addr") \
   || fail "guild tab failed"
 grep -q "member:   cy" <<<"$tab" || fail "the tab is not cy's: $tab"
 
+# The board: the member's read of the guild's one board (#285), the
+# hall's GET /leaderboard answer printed whole.
+board=$(GUILD_TOKEN="$cy_mtok" "$tmp/guild" leaderboard --hall "http://$addr") \
+  || fail "guild leaderboard failed"
+grep -q "the leaderboard — groats released, rolling 90 days" <<<"$board" \
+  || fail "the leaderboard did not print the board: $board"
+board_json=$(GUILD_TOKEN="$cy_mtok" "$tmp/guild" leaderboard --json \
+  --hall "http://$addr") || fail "guild leaderboard --json failed"
+grep -q '"window_days":90' <<<"$board_json" \
+  || fail "the --json board lacks the window: $board_json"
+
 # The API key: minted member-side, printed once.
 tok_out=$(GUILD_TOKEN="$cy_mtok" $tmp/guild issue --label myapp \
   --hall "http://$addr") || fail "guild issue failed"

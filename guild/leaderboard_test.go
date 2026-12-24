@@ -9,6 +9,8 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -149,7 +151,8 @@ func TestLeaderboardRefused(t *testing.T) {
 }
 
 // TestLeaderboardPositional pins the token's rule: a secret on argv
-// is refused, and the refusal names the rule.
+// is refused, the refusal names the rule, and the secret never
+// echoes back.
 func TestLeaderboardPositional(t *testing.T) {
 	st := newBoardStub(t, `{}`, 0)
 	clearMemberEnv(t)
@@ -162,6 +165,69 @@ func TestLeaderboardPositional(t *testing.T) {
 	}
 	if !strings.Contains(got.err, "never") {
 		t.Fatalf("the refusal does not name the rule:\n%s", got.err)
+	}
+	if strings.Contains(got.err, "mt_secret") {
+		t.Fatalf("the refusal echoed the secret:\n%s", got.err)
+	}
+}
+
+// TestLeaderboardTokenfile pins the verb's own tokenfile branch
+// (#285's acceptance: GUILD_TOKEN, tokenfile, pipe, or typed): the
+// config's tokenfile supplies the key, and the key rides the header.
+func TestLeaderboardTokenfile(t *testing.T) {
+	st := newBoardStub(t, `{"window_days":90,"ranked":[],"not_shown":0}`, 0)
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "mtok")
+	if err := os.WriteFile(keyPath, []byte("mt_lb_file\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dir, "config.yaml")
+	cfgBody := "hall: " + st.srv.URL + "\ntokenfile: " + keyPath + "\n"
+	if err := os.WriteFile(cfgPath, []byte(cfgBody), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GUILD_TOKEN", "")
+	t.Setenv("GUILD_HALL", "")
+
+	out := captureVerb(t, func() int {
+		return runLeaderboard([]string{"--config", cfgPath})
+	})
+	if out.code != 0 {
+		t.Fatalf("tokenfile run: exit %d, output %s", out.code, out.exit)
+	}
+	if st.bearer != "Bearer mt_lb_file" {
+		t.Fatalf("the tokenfile key did not ride the header: %q", st.bearer)
+	}
+}
+
+// TestLeaderboardTokenRefusal pins the verb's own token failure:
+// the config names a tokenfile that is not there, and the verb
+// refuses with exit 2, naming the verb and the fault.
+func TestLeaderboardTokenRefusal(t *testing.T) {
+	st := newBoardStub(t, `{}`, 0)
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	cfgBody := "hall: " + st.srv.URL +
+		"\ntokenfile: " + filepath.Join(dir, "nope") + "\n"
+	if err := os.WriteFile(cfgPath, []byte(cfgBody), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GUILD_TOKEN", "")
+	t.Setenv("GUILD_HALL", "")
+
+	got := captureVerbErr(t, func() int {
+		return runLeaderboard([]string{"--config", cfgPath})
+	})
+	if got.code != 2 {
+		t.Fatalf("token refusal: exit = %d, want 2", got.code)
+	}
+	if !strings.Contains(got.err, "guild: leaderboard:") {
+		t.Fatalf("the error does not name the verb:\n%s", got.err)
+	}
+	if !strings.Contains(got.err, "reading the token file") {
+		t.Fatalf("the error does not name the fault:\n%s", got.err)
 	}
 }
 

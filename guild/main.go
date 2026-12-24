@@ -3,8 +3,9 @@
 // member who only uses AI installs this one binary and has a way
 // to act; a member who serves runs the same command as the daemon.
 // One command per side of the wire: guildhall runs the hall, guild
-// runs the member. The member verbs (join, link, address, token,
-// tab, status) are ordinary client calls to the hall's Bearer API;
+// runs the member. The member verbs (join, attach, address,
+// issue, revoke, tab, leaderboard, invite) are ordinary client
+// calls to the hall's Bearer API;
 // `guild serve` boots the daemon — the node agent that offers
 // spare GPU hours to the guild and streams answers back over an
 // outbound connection (see README and docs/DESIGN.md).
