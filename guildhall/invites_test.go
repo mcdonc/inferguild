@@ -462,12 +462,10 @@ func TestMemberElevateCLI(t *testing.T) {
 	}
 	_ = led.Close()
 
-	errOut := captureStderr(t, func() int {
-		return runMember(captureLog(), []string{"elevate", "late",
-			"--reason", "contributed the disk shelf", "--ledger", store})
-	})
-	if errOut.code != 0 || !strings.Contains(errOut.err, "founding cohort") {
-		t.Fatalf("elevate: exit %d, stderr %s", errOut.code, errOut.err)
+	code, _, errText := execGuildhall(t, "member", "elevate", "late",
+		"--reason", "contributed the disk shelf", "--ledger", store)
+	if code != 0 || !strings.Contains(errText, "founding cohort") {
+		t.Fatalf("elevate: exit %d, stderr %s", code, errText)
 	}
 	led2, err := ledger.Open(store)
 	if err != nil {
@@ -484,21 +482,21 @@ func TestMemberElevateCLI(t *testing.T) {
 		t.Fatalf("events = %+v, %v", events, err)
 	}
 	// The mark is permanent: a second elevate fails the CLI.
-	if code := runMember(discardLog(), []string{"elevate", "late",
-		"--reason", "again", "--ledger", store}); code != 1 {
+	if code, _, _ := execGuildhall(t, "member", "elevate", "late",
+		"--reason", "again", "--ledger", store); code != 1 {
 		t.Fatalf("second elevate exit = %d, want 1", code)
 	}
 	// A ghost and a reasonless call are refused.
-	if code := runMember(discardLog(), []string{"elevate", "ghost",
-		"--reason", "why", "--ledger", store}); code != 1 {
+	if code, _, _ := execGuildhall(t, "member", "elevate", "ghost",
+		"--reason", "why", "--ledger", store); code != 1 {
 		t.Fatalf("ghost elevate exit = %d, want 1", code)
 	}
-	if code := runMember(discardLog(), []string{"elevate", "late",
-		"--ledger", store}); code != 2 {
+	if code, _, _ := execGuildhall(t, "member", "elevate", "late",
+		"--ledger", store); code != 2 {
 		t.Fatalf("reasonless elevate exit = %d, want 2", code)
 	}
-	if code := runMember(discardLog(), []string{"elevate", "late",
-		"--reason", "why"}); code != 2 {
+	if code, _, _ := execGuildhall(t, "member", "elevate", "late",
+		"--reason", "why"); code != 2 {
 		t.Fatalf("ledgerless elevate exit = %d, want 2", code)
 	}
 }
@@ -668,58 +666,6 @@ func TestWarnDoorbellWithoutQueue(t *testing.T) {
 	if sink.String() != "" {
 		t.Errorf("a quiet shape logged:\n%s", sink.String())
 	}
-}
-
-// captureStdout runs fn with os.Stdout through a pipe and returns
-// the captured text plus fn's exit code.
-func captureStdout(t *testing.T, fn func() int) (got struct {
-	exit string
-	code int
-}) {
-	t.Helper()
-	old := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = w
-	code := fn()
-	os.Stdout = old
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got.exit, got.code = string(b), code
-	return got
-}
-
-// captureStderr runs fn with os.Stderr through a pipe and returns
-// the captured text plus fn's exit code.
-func captureStderr(t *testing.T, fn func() int) (got struct {
-	err  string
-	code int
-}) {
-	t.Helper()
-	old := os.Stderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stderr = w
-	code := fn()
-	os.Stderr = old
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got.err, got.code = string(b), code
-	return got
 }
 
 // intToStr is the tests' id-to-path formatter.

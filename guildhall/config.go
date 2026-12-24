@@ -30,11 +30,11 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"os"
 	"sort"
 
+	"github.com/spf13/pflag"
 	"gopkg.in/yaml.v3"
 )
 
@@ -64,7 +64,7 @@ func loadConfigNodes(path string) (map[string]yaml.Node, error) {
 func resolveConfig(
 	path string,
 	explicit map[string]bool,
-	fs *flag.FlagSet,
+	fs *pflag.FlagSet,
 ) error {
 	if path == "" {
 		return nil
@@ -87,7 +87,7 @@ func resolveConfig(
 func applyConfigFile(
 	path string,
 	explicit map[string]bool,
-	fs *flag.FlagSet,
+	fs *pflag.FlagSet,
 ) error {
 	nodes, err := loadConfigNodes(path)
 	if err != nil {

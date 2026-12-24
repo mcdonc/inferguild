@@ -1,12 +1,13 @@
 package main
 
 import (
-	"flag"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/pflag"
 )
 
 // writeConfigFile drops a config document in a temp dir and returns
@@ -40,9 +41,9 @@ type testValues struct {
 // actually take. The overlay is flag-agnostic: it walks the document's
 // keys and hands each to its flag's parser, so these stand in for
 // the hall's thirty-six.
-func testFlagSet(t *testing.T) (*flag.FlagSet, *testValues) {
+func testFlagSet(t *testing.T) (*pflag.FlagSet, *testValues) {
 	t.Helper()
-	fs := flag.NewFlagSet("guildhall-test", flag.ContinueOnError)
+	fs := pflag.NewFlagSet("guildhall-test", pflag.ContinueOnError)
 	v := &testValues{}
 	v.addr = fs.String("addr", "127.0.0.1:8093", "")
 	v.auth = fs.Bool("auth", true, "")

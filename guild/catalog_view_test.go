@@ -72,7 +72,7 @@ func TestGuildCatalogTable(t *testing.T) {
 	catalogOut = &buf
 	defer func() { catalogOut = old }()
 
-	if code := runCatalogView([]string{"--state", dir}); code != 0 {
+	if code, _, _ := execGuild(t, "catalog", "--state", dir); code != 0 {
 		t.Fatalf("exit %d, want 0:\n%s", code, buf.String())
 	}
 	out := buf.String()
@@ -96,8 +96,8 @@ func TestGuildCatalogJSON(t *testing.T) {
 	catalogOut = &buf
 	defer func() { catalogOut = old }()
 
-	if code := runCatalogView(
-		[]string{"--state", dir, "--json"},
+	if code, _, _ := execGuild(t, "catalog",
+		"--state", dir, "--json",
 	); code != 0 {
 		t.Fatalf("exit %d, want 0", code)
 	}
@@ -121,7 +121,7 @@ func TestGuildCatalogNotLinked(t *testing.T) {
 	catalogOut, catalogErr = &buf, &errBuf
 	defer func() { catalogOut, catalogErr = oldOut, oldErr }()
 
-	if code := runCatalogView([]string{"--state", ""}); code != 1 {
+	if code, _, _ := execGuild(t, "catalog", "--state", ""); code != 1 {
 		t.Fatalf("empty state dir: exit %d, want 1", code)
 	}
 	if !strings.Contains(errBuf.String(), "manual dev mode") {
@@ -130,7 +130,7 @@ func TestGuildCatalogNotLinked(t *testing.T) {
 	}
 	errBuf.Reset()
 	missing := t.TempDir()
-	if code := runCatalogView([]string{"--state", missing}); code != 1 {
+	if code, _, _ := execGuild(t, "catalog", "--state", missing); code != 1 {
 		t.Fatalf("missing file: exit %d, want 1", code)
 	}
 	if !strings.Contains(errBuf.String(), "not linked yet") ||
@@ -151,7 +151,7 @@ func TestGuildCatalogCorruptFile(t *testing.T) {
 	); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if code := runCatalogView([]string{"--state", dir}); code != 1 {
+	if code, _, _ := execGuild(t, "catalog", "--state", dir); code != 1 {
 		t.Fatalf("exit %d, want 1 for a corrupt snapshot", code)
 	}
 }
@@ -160,7 +160,7 @@ func TestGuildCatalogCorruptFile(t *testing.T) {
 // reads its snapshot from --state, never from a path argument — a
 // stray positional is a command-line mistake (exit 2).
 func TestGuildCatalogRefusesArguments(t *testing.T) {
-	if code := runCatalogView([]string{"some/path.json"}); code != 2 {
+	if code, _, _ := execGuild(t, "catalog", "some/path.json"); code != 2 {
 		t.Fatalf("exit %d, want 2 for a positional", code)
 	}
 }

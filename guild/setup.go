@@ -13,7 +13,7 @@ package main
 // write` judges its facts against the state dir's accepted catalog
 // file (catalogfile.go), not against a live hall.
 //
-// This file carries the dispatch, the output shape, probe (what
+// This file carries the command tree, the output shape, probe (what
 // does the engine serve?), and schema (what shape is engine.json?).
 // locate and check live in setup_locate.go, write in
 // setup_write.go — different readers' code, and the file-length
@@ -21,50 +21,103 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
-
 	"fmt"
-	"github.com/mcdonc/inferguild/internal/usage"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/spf13/cobra"
 )
 
-// setupCommands is the verb table main() dispatches on. Adding a
-// verb is one entry and one run function.
-var setupCommands = map[string]func([]string) int{
-	"probe":  runSetupProbe,
-	"locate": runSetupLocate,
-	"check":  runSetupCheck,
-	"write":  runSetupWrite,
-	"schema": runSetupSchema,
+// newSetupCmd: `guild setup probe|locate|check|write|schema` — the
+// guided intake's local verbs (#148). The parent takes no act of
+// its own: bare, it prints its usage and exits 2, as the
+// hand-written dispatch did; an unknown verb is cobra's refusal,
+// naming the set.
+func newSetupCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:          "setup",
+		Short:        "the guided intake's local verbs",
+		GroupID:      servingGroup,
+		Args:         refuseUnknown,
+		RunE:         parentUsage,
+		SilenceUsage: false,
+	}
+	cmd.AddCommand(
+		newSetupProbeCmd(),
+		newSetupLocateCmd(),
+		newSetupCheckCmd(),
+		newSetupWriteCmd(),
+		newSetupSchemaCmd(),
+	)
+	return cmd
 }
 
-// runSetup answers `guild setup <verb> ...`. An unknown
-// verb is a usage error (exit 2) that names the verbs — an agent
-// that mistypes should discover the contract from the refusal.
-func runSetup(log *slog.Logger, args []string) int {
-	if len(args) == 0 {
-		fmt.Fprintf(os.Stderr,
-			"usage: guild setup <verb> [flags]\n"+
-				"verbs: probe, locate, check, write, schema\n"+
-				"each verb prints JSON and exits nonzero on failure\n")
-		return 2
+// newSetupProbeCmd: `guild setup probe`.
+func newSetupProbeCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "probe",
+		Short: "what does the engine serve? — ids, contexts, path hints",
+		RunE:  wrapPlain(runSetupProbe),
 	}
-	if args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprintf(os.Stderr,
-			"usage: guild setup <verb> [flags]\n"+
-				"verbs: probe, locate, check, write, schema\n")
-		return 0
+	cmd.Flags().String("engine-url", "", "the engine's base URL")
+	return cmd
+}
+
+// newSetupLocateCmd: `guild setup locate`.
+func newSetupLocateCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "locate",
+		Short: "where are the weights? — scan the roots, or one directory",
+		RunE:  wrapPlain(runSetupLocate),
 	}
-	run, ok := setupCommands[args[0]]
-	if !ok {
-		log.Error("setup: unknown verb — the verbs are probe, locate, "+
-			"check, write, schema", "verb", args[0])
-		return 2
+	cmd.Flags().String("id", "", "the model id probe served")
+	cmd.Flags().String("path", "", "check only this directory")
+	return cmd
+}
+
+// newSetupCheckCmd: `guild setup check`.
+func newSetupCheckCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "check",
+		Short: "are the bytes whole? — one container set, counted",
+		RunE:  wrapPlain(runSetupCheck),
 	}
-	return run(args[1:])
+	cmd.Flags().String("container", "",
+		"the container format: gguf, rad, safetensors, exl2, exl3, nvfp4")
+	cmd.Flags().String("path", "", "the directory the container lies in")
+	return cmd
+}
+
+// newSetupWriteCmd: `guild setup write`.
+func newSetupWriteCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "write",
+		Short: "merge the facts into the engine config, judged and written",
+		RunE:  wrapPlain(runSetupWrite),
+	}
+	cmd.Flags().String("id", "", "the model id the engine serves")
+	cmd.Flags().String("container", "",
+		"gguf, rad, safetensors, exl2, exl3, or nvfp4 (#89)")
+	cmd.Flags().String("path", "", "the directory the container lies in")
+	cmd.Flags().String("quant", "", "the quantization the engine serves")
+	cmd.Flags().Int("context", 0, "the context window, tokens")
+	cmd.Flags().String("engine-url", "", "the engine's base URL")
+	cmd.Flags().String("engine-identity", "",
+		"the engine's label, when the config does not carry one yet")
+	cmd.Flags().String("state", defaultStateDir(), "the state directory")
+	cmd.Flags().String("engine", "",
+		"the engine config path (default <state>/engine.json)")
+	return cmd
+}
+
+// newSetupSchemaCmd: `guild setup schema`.
+func newSetupSchemaCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "schema",
+		Short: "what shape is engine.json? — the document contract",
+		RunE:  wrapPlain(runSetupSchema),
+	}
 }
 
 // setupPrint writes one verb's JSON answer — one line, so a caller
@@ -84,15 +137,6 @@ func setupPrint(v any) {
 // agent may surface to the member, never part of the JSON contract.
 func setupNote(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, "setup: "+format+"\n", a...)
-}
-
-// setupFlagSet is a verb's flag set: errors and usage go to stderr,
-// and the verb name prefixes every refusal.
-func setupFlagSet(verb string) *flag.FlagSet {
-	fs := flag.NewFlagSet("guild setup "+verb, flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	usage.Set(fs, "guild setup "+verb)
-	return fs
 }
 
 // ---------------------------------------------------------------- probe
@@ -129,28 +173,24 @@ type setupProbeResult struct {
 // candidates. A hint this machine does not hold is labeled the
 // engine's own view, and translated through a running container's
 // mounts when one covers it (#246).
-func runSetupProbe(args []string) int {
-	fs := setupFlagSet("probe")
-	url := fs.String("engine-url", "", "the engine's base URL")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if *url == "" {
+func runSetupProbe(cmd *cobra.Command, args []string) int {
+	url, _ := cmd.Flags().GetString("engine-url")
+	if url == "" {
 		setupNote("probe needs --engine-url")
 		return 2
 	}
-	*url = strings.TrimSuffix(*url, "/")
-	models, discovered, tried, err := probeWithDiscovery(*url)
+	url = strings.TrimSuffix(url, "/")
+	models, discovered, tried, err := probeWithDiscovery(url)
 	if err != nil {
 		setupPrintRefusal(err, tried)
 		return 1
 	}
-	res := setupProbeResult{EngineURL: *url}
+	res := setupProbeResult{EngineURL: url}
 	if discovered != "" {
 		setupNote("the engine at %s refused the connection — it "+
-			"answers at %s", *url, discovered)
+			"answers at %s", url, discovered)
 		res.EngineURL = discovered
-		res.EngineURLRequested = *url
+		res.EngineURLRequested = url
 	}
 	// The /props hint is single-model (the path is the loaded
 	// weights'); a multi-model engine's ids are never stamped with
@@ -282,7 +322,7 @@ var setupSchemaExample = `{
 // shape on stdout. The example is loadEngineConfig-clean by
 // construction (setupSchemaExampleValid pins it), so the shape an
 // agent copies is the shape the daemon boots.
-func runSetupSchema(args []string) int {
+func runSetupSchema(cmd *cobra.Command, args []string) int {
 	if len(args) > 0 {
 		setupNote("schema takes no flags")
 		return 2

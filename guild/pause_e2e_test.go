@@ -248,8 +248,7 @@ func TestProbePauseEndToEnd(t *testing.T) {
 func TestRunControlCLI(t *testing.T) {
 	dir := t.TempDir()
 	// No daemon at the default path: the clear error, exit 1.
-	if code := runControl(discardLog(), "pause",
-		[]string{"--state", dir}); code != 1 {
+	if code, _, _ := execGuild(t, "pause", "--state", dir); code != 1 {
 		t.Fatalf("no-daemon exit code %d, want 1", code)
 	}
 
@@ -272,22 +271,25 @@ func TestRunControlCLI(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = srv.Close() })
 
-	if code := runControl(discardLog(), "pause",
-		[]string{"--state", dir}); code != 0 {
+	if code, _, _ := execGuild(t, "pause", "--state", dir); code != 0 {
 		t.Fatalf("pause exit code %d, want 0", code)
 	}
 	if !auth.Paused() {
 		t.Fatal("CLI pause did not pause the authority")
 	}
-	if code := runControl(discardLog(), "resume",
-		[]string{"--state", dir}); code != 0 {
+	if code, _, _ := execGuild(t, "resume", "--state", dir); code != 0 {
 		t.Fatalf("resume exit code %d, want 0", code)
 	}
 	if auth.Paused() {
 		t.Fatal("CLI resume did not resume the authority")
 	}
-	if code := runControl(discardLog(), "bogus",
-		[]string{"--state", dir}); code != 1 {
+	// The ctl layer's unknown-command refusal: no CLI verb carries
+	// it, but the runner's error path is the same one the verbs run.
+	bogusCmd := newControlCmd("pause", "pause")
+	if err := bogusCmd.ParseFlags([]string{"--state", dir}); err != nil {
+		t.Fatal(err)
+	}
+	if code := runControl(discardLog(), "bogus", bogusCmd, nil); code != 1 {
 		t.Fatalf("unknown-command exit code %d, want 1", code)
 	}
 	// The no-flags shape is deliberately unpinned here: it resolves

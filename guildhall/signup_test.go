@@ -162,10 +162,6 @@ func selfInvite(
 	return att.Code
 }
 
-// captureStdout runs fn with stdout piped and returns what it
-// printed — the CLI verbs' read. (The shared captureStdout in
-// invites_test.go serves the exit-code shape.)
-
 // TestSignupJourney is the no-chat journey's Go-side pin (#120):
 // invite → signup page → key shown once → the ledger's accepted
 // row → the key opening the tab → the key minting the member's
@@ -366,19 +362,18 @@ func TestMemberListProvenance(t *testing.T) {
 		t.Fatalf("POST signup: %d %s", sc, page)
 	}
 
-	out := captureStdout(t, func() int {
-		return runMemberList(discardLog(), []string{"--ledger", ledgerPath})
-	})
-	if out.code != 0 {
-		t.Errorf("member list exit = %d", out.code)
+	exit, out, _ := execGuildhall(t, "member", "list",
+		"--ledger", ledgerPath)
+	if exit != 0 {
+		t.Errorf("member list exit = %d", exit)
 	}
-	if !strings.Contains(out.exit,
+	if !strings.Contains(out,
 		"cy\tinvited by founder (the founder's own invitation)") {
-		t.Errorf("member list lacks cy's provenance:\n%s", out.exit)
+		t.Errorf("member list lacks cy's provenance:\n%s", out)
 	}
-	if !strings.Contains(out.exit,
+	if !strings.Contains(out,
 		"founder\tno attested invitation (founder mint or token issue)") {
-		t.Errorf("member list lacks the founder's honest line:\n%s", out.exit)
+		t.Errorf("member list lacks the founder's honest line:\n%s", out)
 	}
 }
 

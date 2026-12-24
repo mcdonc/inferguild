@@ -8,49 +8,86 @@ package main
 // stored. The sponsor reads a code back with "invite show" when the
 // mail degraded to hand-delivery; "invite list" reads the
 // attestation chain.
+//
+// The command tree (issue #290): invite carries the four verbs as
+// cobra subcommands, so the help lists them with one-line purposes
+// and each verb's flags print from the declared tree.
 
 import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 
-	"github.com/mcdonc/inferguild/internal/usage"
+	"github.com/spf13/cobra"
 )
 
-// runInvite implements "guild invite draft|cosign|show|list".
-// Exit codes follow the house style: 2 for a bad invocation, 1 for
-// a refused call, 0 success (the attestation JSON on stdout).
-func runInvite(log *slog.Logger, args []string) int {
-	if len(args) == 0 {
-		usageInvite()
-		return 2
+// newInviteCmd: `guild invite draft|cosign|show|list`.
+func newInviteCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:          "invite",
+		Short:        "the two-member attestation flow (#117)",
+		GroupID:      memberGroup,
+		Args:         refuseUnknown,
+		RunE:         parentUsage,
+		SilenceUsage: false,
 	}
-	switch args[0] {
-	case "draft":
-		return runInviteDraft(log, args[1:])
-	case "cosign":
-		return runInviteCosign(log, args[1:])
-	case "show":
-		return runInviteShow(log, args[1:])
-	case "list":
-		return runInviteList(log, args[1:])
-	default:
-		usageInvite()
-		return 2
-	}
+	cmd.AddCommand(
+		newInviteDraftCmd(),
+		newInviteSubCmd("cosign",
+			"sign the attestation — the mint and the mail follow",
+			runInviteCosign),
+		newInviteSubCmd("show",
+			"read one attestation back — the sponsor's tool",
+			runInviteShow),
+		newInviteListCmd(),
+	)
+	return cmd
 }
 
-func usageInvite() {
-	fmt.Fprintln(os.Stderr, `usage: guild invite draft --to <email>`+
-		` --name <invitee> --reason "<why>"
-       guild invite cosign <id>
-       guild invite show <id>
-       guild invite list
-flags: --hall <url>; the member token comes from $GUILD_TOKEN, the
-config file's tokenfile, stdin when piped, or the terminal prompt`)
+// newInviteDraftCmd: `guild invite draft`.
+func newInviteDraftCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "draft",
+		Short: "draft an invitation — the invitee, the mailbox, the reason",
+		RunE:  wrap(runInviteDraft),
+	}
+	addMemberFlags(cmd)
+	cmd.Flags().String("to", "",
+		"the invitee's email — the mailbox the attestation carries "+
+			"(required)")
+	cmd.Flags().String("name", "",
+		"the invitee's display name (required)")
+	cmd.Flags().String("reason", "",
+		"one line the invitee and the founder will both read (required)")
+	return cmd
+}
+
+// newInviteSubCmd builds the id-taking subcommands (cosign, show):
+// the same shape, one id each.
+func newInviteSubCmd(
+	verb, short string,
+	run func(*cobra.Command, *slog.Logger, []string) int,
+) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   verb + " <id>",
+		Short: short,
+		RunE:  wrap(run),
+	}
+	addMemberFlags(cmd)
+	return cmd
+}
+
+// newInviteListCmd: `guild invite list`.
+func newInviteListCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "read the attestation chain",
+		RunE:  wrap(runInviteList),
+	}
+	addMemberFlags(cmd)
+	return cmd
 }
 
 // inviteToken resolves the act's credential on the member verbs'
@@ -67,35 +104,26 @@ func inviteToken(log *slog.Logger, verb, tokenfile string) (string, int) {
 
 // runInviteDraft posts the draft: the invitee identity, the mailbox
 // the attestation carries, the reason both audiences read.
-func runInviteDraft(log *slog.Logger, args []string) int {
-	fs, hall := memberFlagSet("invite draft")
-	to := fs.String("to", "",
-		"the invitee's email — the mailbox the attestation carries "+
-			"(required)")
-	name := fs.String("name", "",
-		"the invitee's display name (required)")
-	reason := fs.String("reason", "",
-		"one line the invitee and the founder will both read (required)")
-	usage.Set(fs, "guild invite draft --to <email> --name <invitee>"+
-		" --reason \"<why>\" --hall <url>")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(log, fs)
+func runInviteDraft(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
 	}
-	if *to == "" || *name == "" || *reason == "" || fs.NArg() > 0 {
-		fs.Usage()
+	to, _ := cmd.Flags().GetString("to")
+	name, _ := cmd.Flags().GetString("name")
+	reason, _ := cmd.Flags().GetString("reason")
+	if to == "" || name == "" || reason == "" || len(args) > 0 {
+		_ = cmd.Usage()
 		return 2
 	}
+	hall, _ := cmd.Flags().GetString("hall")
 	key, code := inviteToken(log, "draft", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
-	status, body, err := memberCall("POST", hallOf(*hall), "/invitations",
+	status, body, err := memberCall("POST", hallOf(hall), "/invitations",
 		key, map[string]string{
-			"invitee": *name, "email": *to, "reason": *reason,
+			"invitee": name, "email": to, "reason": reason,
 		})
 	if err != nil {
 		return callFailed(log, "invite draft", err)
@@ -103,36 +131,35 @@ func runInviteDraft(log *slog.Logger, args []string) int {
 	return printAttestation(log, "invite draft", status, body)
 }
 
+// inviteID pulls the attestation id off the command line: the
+// leading positional, cobra's parser having taken the flags
+// wherever they sit.
+func inviteID(args []string) string {
+	if len(args) > 0 {
+		return args[0]
+	}
+	return ""
+}
+
 // runInviteCosign posts the second signature. When this call
 // completes the attestation, the mint and the mail happen
 // server-side; the reply carries the code.
-func runInviteCosign(log *slog.Logger, args []string) int {
-	fs, hall := memberFlagSet("invite cosign")
-	usage.Set(fs, "guild invite cosign <id> --hall <url>")
-	rest := args
-	var id string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		id, rest = rest[0], rest[1:]
-	}
-	if err := fs.Parse(rest); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(log, fs)
+func runInviteCosign(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
 	}
-	if id == "" && fs.NArg() == 1 {
-		id = fs.Arg(0)
-	}
-	if id == "" {
-		fs.Usage()
+	id := inviteID(args)
+	if id == "" || len(args) > 1 {
+		_ = cmd.Usage()
 		return 2
 	}
+	hall, _ := cmd.Flags().GetString("hall")
 	key, code := inviteToken(log, "cosign", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
-	status, body, err := memberCall("POST", hallOf(*hall),
+	status, body, err := memberCall("POST", hallOf(hall),
 		"/invitations/"+id+"/cosign", key, map[string]string{})
 	if err != nil {
 		return callFailed(log, "invite cosign "+id, err)
@@ -143,33 +170,22 @@ func runInviteCosign(log *slog.Logger, args []string) int {
 // runInviteShow reads one attestation back — the sponsor's tool
 // when the mail degraded to hand-delivery: the code is in the
 // reply.
-func runInviteShow(log *slog.Logger, args []string) int {
-	fs, hall := memberFlagSet("invite show")
-	usage.Set(fs, "guild invite show <id> --hall <url>")
-	rest := args
-	var id string
-	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		id, rest = rest[0], rest[1:]
-	}
-	if err := fs.Parse(rest); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(log, fs)
+func runInviteShow(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
 	}
-	if id == "" && fs.NArg() == 1 {
-		id = fs.Arg(0)
-	}
-	if id == "" {
-		fs.Usage()
+	id := inviteID(args)
+	if id == "" || len(args) > 1 {
+		_ = cmd.Usage()
 		return 2
 	}
+	hall, _ := cmd.Flags().GetString("hall")
 	key, code := inviteToken(log, "show", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
-	status, body, err := memberCall("GET", hallOf(*hall),
+	status, body, err := memberCall("GET", hallOf(hall),
 		"/invitations/"+id, key, nil)
 	if err != nil {
 		return callFailed(log, "invite show "+id, err)
@@ -179,25 +195,21 @@ func runInviteShow(log *slog.Logger, args []string) int {
 
 // runInviteList reads the member's (or, for the founder, the whole
 // guild's) attestation chain.
-func runInviteList(log *slog.Logger, args []string) int {
-	fs, hall := memberFlagSet("invite list")
-	usage.Set(fs, "guild invite list --hall <url>")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(log, fs)
+func runInviteList(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
 	}
-	if fs.NArg() > 0 {
-		fs.Usage()
+	if len(args) > 0 {
+		_ = cmd.Usage()
 		return 2
 	}
+	hall, _ := cmd.Flags().GetString("hall")
 	key, code := inviteToken(log, "list", cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
-	status, body, err := memberCall("GET", hallOf(*hall),
+	status, body, err := memberCall("GET", hallOf(hall),
 		"/invitations", key, nil)
 	if err != nil {
 		return callFailed(log, "invite list", err)
@@ -216,7 +228,8 @@ func printAttestation(
 	}
 	var v any
 	if err := json.Unmarshal(body, &v); err != nil {
-		log.Error("guild: the hall's answer is not JSON", "verb", verb, "err", err)
+		log.Error("guild: the hall's answer is not JSON", "verb", verb,
+			"err", err)
 		return 1
 	}
 	fmt.Println(strings.TrimSpace(string(body)))

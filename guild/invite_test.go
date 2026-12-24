@@ -57,14 +57,11 @@ func TestInviteDraftPostsAttestation(t *testing.T) {
 		`{"status":"drafted","invitee":"cy"}`, http.StatusCreated)
 	t.Setenv("GUILD_TOKEN", "mt_ada_test")
 
-	out := captureVerb(t, func() int {
-		return runInviteDraft(discardLog(), []string{
-			"--to", "cy@example.com", "--name", "cy",
-			"--reason", "climbing partner", "--hall", st.srv.URL,
-		})
-	})
-	if out.code != 0 || !strings.Contains(out.exit, "drafted") {
-		t.Fatalf("draft: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "invite", "draft", "--to", "cy@example.com",
+		"--name", "cy", "--reason", "climbing partner",
+		"--hall", st.srv.URL)
+	if code != 0 || !strings.Contains(out, "drafted") {
+		t.Fatalf("draft: exit %d, output %s", code, out)
 	}
 	if st.bearer != "Bearer mt_ada_test" {
 		t.Fatalf("draft lost the member token: %q", st.bearer)
@@ -77,9 +74,9 @@ func TestInviteDraftPostsAttestation(t *testing.T) {
 		}
 	}
 	// A missing field is a usage error before any request.
-	if code := runInviteDraft(discardLog(), []string{
+	if code, _, _ := execGuild(t, "invite", "draft",
 		"--to", "cy@example.com", "--name", "cy", "--hall", st.srv.URL,
-	}); code != 2 {
+	); code != 2 {
 		t.Fatalf("reasonless draft exited %d, want 2", code)
 	}
 }
@@ -92,31 +89,25 @@ func TestInviteCosignShowList(t *testing.T) {
 		http.StatusOK)
 	t.Setenv("GUILD_TOKEN", "mt_ada_test")
 
-	out := captureVerb(t, func() int {
-		return runInviteCosign(discardLog(), []string{"1", "--hall", st.srv.URL})
-	})
-	if out.code != 0 || !strings.Contains(out.exit, "inv_") {
-		t.Fatalf("cosign: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "invite", "cosign", "1", "--hall", st.srv.URL)
+	if code != 0 || !strings.Contains(out, "inv_") {
+		t.Fatalf("cosign: exit %d, output %s", code, out)
 	}
 	if st.method != http.MethodPost || st.path != "/invitations/1/cosign" {
 		t.Fatalf("cosign hit %s %s", st.method, st.path)
 	}
 
-	out = captureVerb(t, func() int {
-		return runInviteShow(discardLog(), []string{"1", "--hall", st.srv.URL})
-	})
-	if out.code != 0 || !strings.Contains(out.exit, "inv_") {
-		t.Fatalf("show: exit %d, output %s", out.code, out.exit)
+	code, out, _ = execGuild(t, "invite", "show", "1", "--hall", st.srv.URL)
+	if code != 0 || !strings.Contains(out, "inv_") {
+		t.Fatalf("show: exit %d, output %s", code, out)
 	}
 	if st.method != http.MethodGet || st.path != "/invitations/1" {
 		t.Fatalf("show hit %s %s", st.method, st.path)
 	}
 
-	out = captureVerb(t, func() int {
-		return runInviteList(discardLog(), []string{"--hall", st.srv.URL})
-	})
-	if out.code != 0 {
-		t.Fatalf("list: exit %d, output %s", out.code, out.exit)
+	code, out, _ = execGuild(t, "invite", "list", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("list: exit %d, output %s", code, out)
 	}
 	if st.method != http.MethodGet || st.path != "/invitations" {
 		t.Fatalf("list hit %s %s", st.method, st.path)
@@ -130,14 +121,10 @@ func TestInviteRefusalKeepsSentence(t *testing.T) {
 		http.StatusForbidden)
 	t.Setenv("GUILD_TOKEN", "mt_ada_test")
 
-	out := captureVerbErr(t, func() int {
-		return runInviteDraft(captureLog(), []string{
-			"--to", "x@y.io", "--name", "x", "--reason", "why",
-			"--hall", st.srv.URL,
-		})
-	})
-	if out.code != 1 || !strings.Contains(out.err, "tenure") {
-		t.Fatalf("refused draft: exit %d, stderr %s", out.code, out.err)
+	code, _, errOut := execGuild(t, "invite", "draft", "--to", "x@y.io",
+		"--name", "x", "--reason", "why", "--hall", st.srv.URL)
+	if code != 1 || !strings.Contains(errOut, "tenure") {
+		t.Fatalf("refused draft: exit %d, stderr %s", code, errOut)
 	}
 }
 
@@ -145,7 +132,7 @@ func TestInviteRefusalKeepsSentence(t *testing.T) {
 // exits 2 before any request (the keyless memberToken path is the
 // shared plumbing's, not this verb's).
 func TestInviteBareRefuses(t *testing.T) {
-	if code := runInvite(discardLog(), []string{}); code != 2 {
+	if code, _, _ := execGuild(t, "invite"); code != 2 {
 		t.Fatalf("bare invite exited %d, want 2", code)
 	}
 }

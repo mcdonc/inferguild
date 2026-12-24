@@ -23,6 +23,7 @@ import (
 
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/protocol"
+	"github.com/spf13/cobra"
 )
 
 // setupContainers is the detection order, most specific first: the
@@ -94,31 +95,27 @@ type setupLocateResult struct {
 // (the escape hatch for weights outside the usual roots, and the
 // agent recipe's fallback when the launcher says where the engine
 // loaded from).
-func runSetupLocate(args []string) int {
-	fs := setupFlagSet("locate")
-	id := fs.String("id", "", "the model id probe served")
-	path := fs.String("path", "", "check only this directory")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if *id == "" && *path == "" {
+func runSetupLocate(cmd *cobra.Command, args []string) int {
+	id, _ := cmd.Flags().GetString("id")
+	path, _ := cmd.Flags().GetString("path")
+	if id == "" && path == "" {
 		setupNote("locate needs --id (scan the usual roots) or " +
 			"--path (check one directory)")
 		return 2
 	}
-	res := setupLocateResult{ID: *id}
-	if *path != "" {
-		res.Candidates = locateOne(*path)
+	res := setupLocateResult{ID: id}
+	if path != "" {
+		res.Candidates = locateOne(path)
 		// The path the engine serves may be the engine's own view —
 		// a container's /models, say — and this machine does not
 		// hold it. A running container's volume mounts translate
 		// the view into the host's (#246).
-		_, statErr := os.Stat(*path)
+		_, statErr := os.Stat(path)
 		if len(res.Candidates) == 0 && statErr != nil {
-			if host, name, ok := translateEnginePath(*path); ok {
+			if host, name, ok := translateEnginePath(path); ok {
 				setupNote("%s is the engine's own path — container %s "+
-					"mounts it here as %s", *path, name, host)
-				res.TranslatedFrom = *path
+					"mounts it here as %s", path, name, host)
+				res.TranslatedFrom = path
 				res.Candidates = locateOne(host)
 			}
 		}
@@ -133,7 +130,7 @@ func runSetupLocate(args []string) int {
 	res.Dirs = dirs
 	res.Truncated = truncated
 	for _, dir := range dirs {
-		if !idMatches(dir, *id) {
+		if !idMatches(dir, id) {
 			continue
 		}
 		c := locateOne(dir)
@@ -146,7 +143,7 @@ func runSetupLocate(args []string) int {
 				"another way (the engine's launcher says where it loaded "+
 				"from) and pass --path; a path this machine does not hold "+
 				"translates through a running container's volume mounts",
-			*id,
+			id,
 		)
 		return 1
 	}
@@ -367,24 +364,19 @@ type setupCheckResult struct {
 // A path naming an HF model's top directory resolves to the one
 // snapshot that holds a set; zero or several refuse — the member's
 // engine loads exactly one, and which one is not guessable.
-func runSetupCheck(args []string) int {
-	fs := setupFlagSet("check")
-	container := fs.String("container", "",
-		"the container format: gguf, rad, safetensors, exl2, exl3, nvfp4")
-	path := fs.String("path", "", "the directory the container lies in")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
+func runSetupCheck(cmd *cobra.Command, args []string) int {
+	container, _ := cmd.Flags().GetString("container")
+	path, _ := cmd.Flags().GetString("path")
 	switch {
-	case *path == "":
+	case path == "":
 		setupNote("check needs --path")
 		return 2
-	case *container == "":
+	case container == "":
 		setupNote("check needs --container " +
 			"(gguf, rad, safetensors, exl2, exl3, nvfp4)")
 		return 2
 	}
-	res, err := checkSet(*container, *path)
+	res, err := checkSet(container, path)
 	if err != nil {
 		setupPrint(struct {
 			Error string `json:"error"`

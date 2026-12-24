@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+
+	"github.com/spf13/cobra"
 )
 
 // runLeaderboard implements `guild leaderboard`: the board, read
@@ -17,8 +19,8 @@ import (
 // rolling window, the top places in ranking order, and the count of
 // members beyond the cut. --json renders the hall's answer verbatim
 // for scripts.
-func runLeaderboard(log *slog.Logger, args []string) int {
-	return memberGet(log, "leaderboard", "/leaderboard", args,
+func runLeaderboard(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	return memberGet(log, cmd, args, "/leaderboard",
 		func(body []byte) int {
 			var board leaderboardReply
 			if err := json.Unmarshal(body, &board); err != nil {

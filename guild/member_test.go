@@ -55,14 +55,10 @@ func TestIssueForMember(t *testing.T) {
 		http.StatusCreated)
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
-	out := captureVerb(t, func() int {
-		return runIssue(discardLog(), []string{
-			"--member", "ada", "--label", "laptop-openai",
-			"--hall", st.srv.URL,
-		})
-	})
-	if out.code != 0 || !strings.Contains(out.exit, "sk_test") {
-		t.Fatalf("founder mint: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "issue", "--member", "ada",
+		"--label", "laptop-openai", "--hall", st.srv.URL)
+	if code != 0 || !strings.Contains(out, "sk_test") {
+		t.Fatalf("founder mint: exit %d, output %s", code, out)
 	}
 	if st.path != "/members/ada/tokens" {
 		t.Fatalf("founder mint hit %s", st.path)
@@ -83,13 +79,9 @@ func TestRevokePair(t *testing.T) {
 		http.StatusOK)
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
-	out := captureVerb(t, func() int {
-		return runRevoke(discardLog(), []string{
-			"ada", "phone", "--hall", st.srv.URL,
-		})
-	})
-	if out.code != 0 || !strings.Contains(out.exit, "2") {
-		t.Fatalf("founder revoke: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "revoke", "ada", "phone", "--hall", st.srv.URL)
+	if code != 0 || !strings.Contains(out, "2") {
+		t.Fatalf("founder revoke: exit %d, output %s", code, out)
 	}
 	if st.path != "/members/ada/tokens/revoke" {
 		t.Fatalf("founder revoke hit %s", st.path)
@@ -101,9 +93,9 @@ func TestRevokePair(t *testing.T) {
 		t.Fatalf("founder revoke body lost the label: %s", st.body)
 	}
 	// A half pair — a member with no label — is a usage refusal.
-	if code := runRevoke(discardLog(), []string{
+	if code, _, _ := execGuild(t, "revoke",
 		"ada", "--hall", st.srv.URL,
-	}); code != 2 {
+	); code != 2 {
 		t.Fatalf("half-pair revoke exited %d, want 2", code)
 	}
 }

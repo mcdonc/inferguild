@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
 	"io"
 	"maps"
 	"math"
@@ -18,7 +17,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/usage"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -483,114 +481,123 @@ func TestRestoreDrill(t *testing.T) {
 	}
 }
 
-// TestSubcommandExitUnknownWord pins the refusal for a bare first
-// word that is not a subcommand (#189): the typo'd or nonexistent
+// TestUnknownWordRefused pins the refusal for a bare first word
+// that is not a subcommand (#189): the typo'd or nonexistent
 // command is refused by name, exit 2 — not silently parsed as a
 // daemon flag run, which ended in the confusing "--tokens is
-// required" boot gate.
-func TestSubcommandExitUnknownWord(t *testing.T) {
-	old := os.Args
-	os.Args = []string{"guildhall", "badsub"}
-	defer func() { os.Args = old }()
-	got := captureStderr(t, func() int {
-		code, ran := subcommandExit(captureLog())
-		if !ran {
-			t.Error("subcommandExit() ran = false, want true (the refusal exits)")
-		}
-		return code
-	})
-	if got.code != 2 {
-		t.Errorf("exit code %d, want 2", got.code)
+// required" boot gate. The valid set is named, generated from the
+// tree (#290).
+func TestUnknownWordRefused(t *testing.T) {
+	code, _, errOut := execGuildhall(t, "badsub")
+	if code != 2 {
+		t.Errorf("exit code %d, want 2", code)
 	}
-	if !strings.Contains(got.err, "badsub") {
-		t.Errorf("refusal does not name the word: %q", got.err)
+	if !strings.Contains(errOut, "badsub") {
+		t.Errorf("refusal does not name the word: %q", errOut)
 	}
 	for _, want := range []string{"catalog", "token", "member"} {
-		if !strings.Contains(got.err, want) {
+		if !strings.Contains(errOut, want) {
 			t.Errorf("refusal does not name the subcommand set (%q missing): %q",
-				want, got.err)
+				want, errOut)
 		}
 	}
 }
 
-// TestSubcommandExitFlagPassthrough pins the daemon path: a first
-// word that is a flag (or no first word at all) is not a subcommand
-// run — main parses flags as the daemon (#189).
-func TestSubcommandExitFlagPassthrough(t *testing.T) {
+// TestDaemonPathFromFlags pins the daemon path: a first word that
+// is a flag (or no first word at all) is not a subcommand run — the
+// tree routes to the daemon's boot (#189). The boot refuses on the
+// missing --ledger before any listener opens, so the test never
+// starts a server: the refusal is the proof the flags reached the
+// daemon.
+func TestDaemonPathFromFlags(t *testing.T) {
 	for _, args := range [][]string{
-		{"guildhall"},
-		{"guildhall", "--addr", "127.0.0.1:0"},
-		{"guildhall", "-h"},
+		{},
+		{"--addr", "127.0.0.1:0"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			old := os.Args
-			defer func() { os.Args = old }()
-			os.Args = args
-			if _, ran := subcommandExit(discardLog()); ran {
-				t.Errorf("subcommandExit(%v) ran = true, want false", args)
+			code, _, errOut := execGuildhall(t, args...)
+			if code != 2 || !strings.Contains(errOut, "--ledger") {
+				t.Errorf("daemon path (%v): exit %d, stderr %q",
+					args, code, errOut)
 			}
 		})
 	}
+	// The help flag answers on stdout and exits 0 — the daemon's
+	// own help, listing the subcommands.
+	code, out, _ := execGuildhall(t, "-h")
+	if code != 0 || !strings.Contains(out, "Available Commands") {
+		t.Errorf("guildhall -h: exit %d, help %q", code, out)
+	}
 }
 
-// TestStrayPositional pins the daemon's refusal of a positional word
-// left over after flag.Parse (#189's second shape): the daemon takes
-// flags only, so a stray word is a usage error naming the word — not
-// a silent boot. The empty case is the daemon's honest path.
-func TestStrayPositional(t *testing.T) {
-	if err := strayPositional(nil); err != nil {
-		t.Errorf("strayPositional(nil) = %v, want nil", err)
+// TestStrayPositionalRefused pins the daemon's refusal of a
+// positional word left over after the flags (#189's second shape):
+// the daemon takes flags only, so a stray word is a usage error
+// naming the word — not a silent boot. The validator is the root
+// command's Args; the honest path is no word at all.
+func TestStrayPositionalRefused(t *testing.T) {
+	root := newRootCmd()
+	if err := daemonArgs(root, nil); err != nil {
+		t.Errorf("daemonArgs(nil) = %v, want nil", err)
 	}
-	if err := strayPositional([]string{}); err != nil {
-		t.Errorf("strayPositional([]) = %v, want nil", err)
+	if err := daemonArgs(root, []string{}); err != nil {
+		t.Errorf("daemonArgs([]) = %v, want nil", err)
 	}
-	err := strayPositional([]string{"badsub"})
+	err := daemonArgs(root, []string{"badsub"})
 	if err == nil {
-		t.Fatal("strayPositional([badsub]) = nil, want an error")
+		t.Fatal("daemonArgs([badsub]) = nil, want an error")
 	}
 	for _, want := range []string{"badsub", "flags only"} {
 		if !strings.Contains(err.Error(), want) {
-			t.Errorf("strayPositional error does not mention %q: %v", want, err)
+			t.Errorf("daemonArgs error does not mention %q: %v", want, err)
 		}
+	}
+	// The end-to-end shape: a word after the flags reaches the same
+	// refusal through the tree.
+	code, _, errOut := execGuildhall(t, "--addr", ":1", "badsub")
+	if code != 2 || !strings.Contains(errOut, "badsub") {
+		t.Errorf("stray word: exit %d, stderr %q", code, errOut)
 	}
 }
 
-// TestUsageListsSubcommands pins the help contract (#189): the
-// daemon's usage summary lists every subcommand with a one-line
-// purpose, so the one-shot CLIs are discoverable without reading
-// main.go. daemonUsage is what usage.SetCommandLine renders as the
-// --help summary (the testing binary overrides flag.Usage, so the
-// constant is the honest surface). It also renders through the
-// usage package to prove the multi-line summary prints intact.
-func TestUsageListsSubcommands(t *testing.T) {
+// TestHelpListsSubcommands pins the help contract (#189, #290):
+// the daemon's help lists every subcommand with a one-line purpose,
+// so the one-shot CLIs are discoverable without reading main.go.
+// Cobra generates the list from the tree, so it cannot drift from
+// the commands; the test pins the shipped surface.
+func TestHelpListsSubcommands(t *testing.T) {
+	code, out, _ := execGuildhall(t, "--help")
+	if code != 0 {
+		t.Fatalf("guildhall --help: exit %d", code)
+	}
 	for _, want := range []string{
-		"catalog keygen",
-		"token issue",
-		"member elevate",
-		"member list",
-		"member disable",
-		"gift",  // the founder's gift verb (#263)
-		"box",   // the club's account's depth (#264)
+		"catalog",
+		"token",
+		"member",
+		"gift", // the founder's gift verb (#263)
+		"box",  // the club's account's depth (#264)
+		"sweep",
+		"leaderboard",
 		"guild", // the founder's HTTP acts pointer (#191)
 	} {
-		if !strings.Contains(daemonUsage, want) {
-			t.Errorf("daemonUsage does not mention %q:\n%s", want, daemonUsage)
+		if !strings.Contains(out, want) {
+			t.Errorf("help does not mention %q:\n%s", want, out)
 		}
 	}
-	// The summary renders through usage.Fprint with the "usage: "
-	// prefix on the first line and the section intact.
-	var buf strings.Builder
-	usage.Fprint(&buf, flag.CommandLine, daemonUsage)
-	rendered := buf.String()
-	if !strings.HasPrefix(rendered, "usage: guildhall [--flags]\n") {
-		t.Errorf(
-			"rendered usage does not open with the invocation line:\n%s",
-			rendered,
-		)
+	// The sub-verbs hang under their parents: catalog's keygen and
+	// member's acts show on their own help.
+	code, out, _ = execGuildhall(t, "catalog", "--help")
+	if code != 0 || !strings.Contains(out, "keygen") {
+		t.Errorf("catalog help lacks keygen: exit %d\n%s", code, out)
 	}
-	for _, want := range []string{"catalog keygen", "member disable"} {
-		if !strings.Contains(rendered, want) {
-			t.Errorf("rendered usage lost %q:\n%s", want, rendered)
+	code, out, _ = execGuildhall(t, "member", "--help")
+	if code != 0 {
+		t.Fatalf("member --help: exit %d", code)
+	}
+	for _, want := range []string{"elevate", "list", "disable", "opt-out",
+		"opt-in", "draw-cap"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("member help does not mention %q:\n%s", want, out)
 		}
 	}
 }

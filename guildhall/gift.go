@@ -10,68 +10,43 @@ package main
 // break it.").
 
 import (
-	"flag"
 	"fmt"
 	"log/slog"
-	"os"
 	"strconv"
-	"strings"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/spf13/cobra"
 )
 
-// runGift implements "guildhall gift". The positionals are the
-// gift's shape — from, to, amount — and everything flag-shaped is
-// parsed after them; a flag before the first positional also works,
-// because flag.Parse stops at the first non-flag word and the words
-// after it are the rest of the positionals.
-func runGift(log *slog.Logger, args []string) int {
-	fs := flag.NewFlagSet("guildhall gift", flag.ContinueOnError)
-	ledgerPath := fs.String(
-		"ledger",
-		"",
-		"path to the ledger store (required)",
-	)
-	note := fs.String(
-		"note",
-		"",
-		"one-line note for the journal entry",
-	)
-	floorDefault := fs.Int64(
-		"floor",
-		-100,
-		"the floor for a giver without a floors row — the assembly's "+
-			"number, matching the daemon's --floor; ≤ 0",
-	)
-	fs.Usage = usageGift
-	rest := args
-	var pos []string
-	for len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-		pos = append(pos, rest[0])
-		rest = rest[1:]
-	}
-	if err := fs.Parse(rest); err != nil {
+// runGift implements "guildhall gift": the positionals are the
+// gift's shape — from, to, amount — and cobra's parser takes the
+// flags wherever they sit.
+func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	if len(args) != 3 {
+		_ = cmd.Usage()
 		return 2
 	}
-	pos = append(pos, fs.Args()...)
-	if len(pos) != 3 || *ledgerPath == "" {
-		usageGift()
+	from, to, amount := args[0], args[1], args[2]
+	ledgerPath, _ := cmd.Flags().GetString("ledger")
+	note, _ := cmd.Flags().GetString("note")
+	floorDefault, _ := cmd.Flags().GetInt64("floor")
+	if ledgerPath == "" {
+		_ = cmd.Usage()
 		return 2
 	}
-	from, to, amount := pos[0], pos[1], pos[2]
 	groats, err := strconv.ParseInt(amount, 10, 64)
 	if err != nil || groats <= 0 {
 		log.Error("guildhall: gift: the amount is not a positive number "+
 			"of groats", "amount", amount)
 		return 2
 	}
-	s, err := ledger.Open(*ledgerPath)
+	s, err := ledger.Open(ledgerPath)
 	if err != nil {
 		log.Error("guildhall: gift: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
-	id, err := s.Gift(from, to, groats, *note, *floorDefault)
+	id, err := s.Gift(from, to, groats, note, floorDefault)
 	if err != nil {
 		log.Error("guildhall: gift", "err", err)
 		return 1
@@ -79,8 +54,8 @@ func runGift(log *slog.Logger, args []string) int {
 	// The books open: the entry, the gift, and both new balances.
 	fmt.Printf("guildhall: gift recorded — entry %d\n", id)
 	line := fmt.Sprintf("  %s → %s: %d groats", from, to, groats)
-	if *note != "" {
-		line += fmt.Sprintf(" (%q)", *note)
+	if note != "" {
+		line += fmt.Sprintf(" (%q)", note)
 	}
 	fmt.Println(line)
 	// The balance lines are a best-effort echo: the entry is
@@ -96,12 +71,4 @@ func runGift(log *slog.Logger, args []string) int {
 		fmt.Printf("  %s balance: %d groats\n", m, bal)
 	}
 	return 0
-}
-
-func usageGift() {
-	fmt.Fprintln(os.Stderr,
-		"usage: guildhall gift <from> <to> <amount> [--note \"...\"] "+
-			"[--ledger <path>]\n"+
-			"       a gift moves groats between members — one journal "+
-			"entry, the giver's floor checked")
 }

@@ -9,8 +9,6 @@ package main
 // guildhall package (#193).
 
 import (
-	"flag"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/mcdonc/inferguild/guild/internal/creds"
+	"github.com/spf13/cobra"
 )
 
 // memberStub is a capture server over the member verbs' routes: it
@@ -75,10 +74,10 @@ func TestMemberConfigHallFromConfig(t *testing.T) {
 	writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
-	out := captureVerb(t, func() int { return runTab(discardLog(), nil) })
-	if out.code != 0 {
+	code, out, _ := execGuild(t, "tab")
+	if code != 0 {
 		t.Fatalf("tab with config hall: exit %d, output %s",
-			out.code, out.exit)
+			code, out)
 	}
 	if st.path != "/account/tab" {
 		t.Fatalf("the config's hall was not used: hit %s", st.path)
@@ -96,11 +95,9 @@ func TestMemberConfigFlagBeatsFile(t *testing.T) {
 	writeMemberConfig(t, "hall: "+fileHall.srv.URL+"\n")
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
-	out := captureVerb(t, func() int {
-		return runTab(discardLog(), []string{"--hall", flagHall.srv.URL})
-	})
-	if out.code != 0 {
-		t.Fatalf("explicit --hall: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "tab", "--hall", flagHall.srv.URL)
+	if code != 0 {
+		t.Fatalf("explicit --hall: exit %d, output %s", code, out)
 	}
 	if flagHall.path != "/account/tab" {
 		t.Fatalf("the explicit --hall lost: hit %s", flagHall.path)
@@ -120,9 +117,9 @@ func TestMemberConfigBeatsEnv(t *testing.T) {
 	t.Setenv("GUILD_HALL", envHall.srv.URL)
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
-	out := captureVerb(t, func() int { return runTab(discardLog(), nil) })
-	if out.code != 0 {
-		t.Fatalf("config over env: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "tab")
+	if code != 0 {
+		t.Fatalf("config over env: exit %d, output %s", code, out)
 	}
 	if fileHall.path != "/account/tab" {
 		t.Fatalf("the file's hall lost to the env: hit %s", fileHall.path)
@@ -145,9 +142,9 @@ func TestMemberConfigTokenfile(t *testing.T) {
 	}
 	writeMemberConfig(t, "hall: "+st.srv.URL+"\ntokenfile: "+keyPath+"\n")
 
-	out := captureVerb(t, func() int { return runTab(discardLog(), nil) })
-	if out.code != 0 {
-		t.Fatalf("tokenfile key: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "tab")
+	if code != 0 {
+		t.Fatalf("tokenfile key: exit %d, output %s", code, out)
 	}
 	if st.bearer != "Bearer mt_tokenfile_test" {
 		t.Fatalf("the tokenfile's key did not ride: %q", st.bearer)
@@ -181,12 +178,12 @@ func TestMemberConfigTokenfileRefusals(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeMemberConfig(t, tc.body)
-			got := captureVerbErr(t, func() int { return runTab(captureLog(), nil) })
-			if got.code != 2 {
-				t.Fatalf("exit = %d, want 2", got.code)
+			code, _, errOut := execGuild(t, "tab")
+			if code != 2 {
+				t.Fatalf("exit = %d, want 2", code)
 			}
-			if !strings.Contains(got.err, tc.want) {
-				t.Fatalf("error lacks %q:\n%s", tc.want, got.err)
+			if !strings.Contains(errOut, tc.want) {
+				t.Fatalf("error lacks %q:\n%s", tc.want, errOut)
 			}
 		})
 	}
@@ -219,12 +216,12 @@ func TestMemberConfigUnknownKeys(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeMemberConfig(t, tc.body)
-			got := captureVerbErr(t, func() int { return runTab(captureLog(), nil) })
-			if got.code != 2 {
-				t.Fatalf("exit = %d, want 2", got.code)
+			code, _, errOut := execGuild(t, "tab")
+			if code != 2 {
+				t.Fatalf("exit = %d, want 2", code)
 			}
-			if !strings.Contains(got.err, tc.want) {
-				t.Fatalf("error lacks %q:\n%s", tc.want, got.err)
+			if !strings.Contains(errOut, tc.want) {
+				t.Fatalf("error lacks %q:\n%s", tc.want, errOut)
 			}
 		})
 	}
@@ -239,11 +236,9 @@ func TestMemberConfigNoFile(t *testing.T) {
 	t.Setenv("GUILD_TOKEN", "mt_nofile_test")
 	t.Setenv("GUILD_HALL", "")
 
-	out := captureVerb(t, func() int {
-		return runTab(discardLog(), []string{"--hall", st.srv.URL})
-	})
-	if out.code != 0 {
-		t.Fatalf("no-file run: exit %d, output %s", out.code, out.exit)
+	code, out, _ := execGuild(t, "tab", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("no-file run: exit %d, output %s", code, out)
 	}
 	if st.bearer != "Bearer mt_nofile_test" {
 		t.Fatalf("the key did not ride: %q", st.bearer)
@@ -255,38 +250,36 @@ func TestMemberConfigNoFile(t *testing.T) {
 // refuses instead of falling back to the default.
 func TestMemberConfigExplicitPathMissing(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope.yaml")
-	got := captureVerbErr(t, func() int {
-		return runTab(captureLog(), []string{"--config", missing})
-	})
-	if got.code != 2 {
-		t.Fatalf("exit = %d, want 2", got.code)
+	code, _, errOut := execGuild(t, "tab", "--config", missing)
+	if code != 2 {
+		t.Fatalf("exit = %d, want 2", code)
 	}
-	if !strings.Contains(got.err, "reading config") {
-		t.Fatalf("error lacks the config path:\n%s", got.err)
+	if !strings.Contains(errOut, "reading config") {
+		t.Fatalf("error lacks the config path:\n%s", errOut)
 	}
 }
 
 // TestStatusConfigHall pins the `guild status` half: the file's hall
 // fills --guildhall when the command line left it alone, and an
 // explicit --guildhall still wins. The overlay is the same code the
-// member verbs run, over the status flag set's own hall flag.
+// member verbs run, over the status command's own hall flag.
 func TestStatusConfigHall(t *testing.T) {
 	path := writeMemberConfig(t, "hall: https://hall.example\n")
 
 	statusHall := func(args ...string) string {
-		fs := flag.NewFlagSet("guild status", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
-		hall := fs.String("guildhall", "https://default.example", "")
-		fs.String("config", "", "")
-		if err := fs.Parse(args); err != nil {
+		cmd := &cobra.Command{Use: "status"}
+		cmd.Flags().String("guildhall", "https://default.example", "")
+		cmd.Flags().String("config", "", "")
+		if err := cmd.ParseFlags(args); err != nil {
 			t.Fatal(err)
 		}
-		_, code := overlayMemberConfig(
-			discardLog(), fs, explicitFlags(fs), "guildhall")
+		_, code := overlayMemberConfig(discardLog(), cmd, explicitFlags(cmd),
+			"guildhall")
 		if code != 0 {
 			t.Fatalf("overlay exit %d", code)
 		}
-		return *hall
+		hall, _ := cmd.Flags().GetString("guildhall")
+		return hall
 	}
 
 	if got := statusHall("--config", path); got != "https://hall.example" {
@@ -298,10 +291,9 @@ func TestStatusConfigHall(t *testing.T) {
 	}
 }
 
-// TestCatalogApproveConfigHall pins the two-pass verbs (#191's
-// pair-behind-flags shape): the file's hall reaches the approve call
-// when the pair leads, and a --hall set in the first pass still
-// beats the file.
+// TestCatalogApproveConfigHall pins the queue verbs' config overlay:
+// the file's hall reaches the approve call when the pair leads, and
+// an explicit --hall still beats the file.
 func TestCatalogApproveConfigHall(t *testing.T) {
 	approveStub := func(t *testing.T) *memberStub {
 		t.Helper()
@@ -325,12 +317,10 @@ func TestCatalogApproveConfigHall(t *testing.T) {
 	writeMemberConfig(t, "hall: "+fileHall.srv.URL+"\n")
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
-	out := captureVerb(t, func() int {
-		return runCatalogApprove(discardLog(), []string{"alice", "qwen3-14b-q4"})
-	})
-	if out.code != 0 || fileHall.path != "/catalog/proposals/approve" {
+	code, out, _ := execGuild(t, "catalog", "approve", "alice", "qwen3-14b-q4")
+	if code != 0 || fileHall.path != "/catalog/proposals/approve" {
 		t.Fatalf("config hall: exit %d, path %s, output %s",
-			out.code, fileHall.path, out.exit)
+			code, fileHall.path, out)
 	}
 	if fileHall.bearer != "Bearer mt_cfg_test" {
 		t.Fatalf("the key did not ride: %q", fileHall.bearer)
@@ -339,17 +329,14 @@ func TestCatalogApproveConfigHall(t *testing.T) {
 	// The first run already hit fileHall; clear the counters so the
 	// second run's hits are the second run's alone.
 	fileHall.path, fileHall.bearer = "", ""
-	out = captureVerb(t, func() int {
-		return runCatalogApprove(discardLog(), []string{
-			"--hall", flagHall.srv.URL, "alice", "qwen3-14b-q4",
-		})
-	})
-	if out.code != 0 || flagHall.path != "/catalog/proposals/approve" {
-		t.Fatalf("first-pass --hall: exit %d, path %s, output %s",
-			out.code, flagHall.path, out.exit)
+	code, out, _ = execGuild(t, "catalog", "approve", "--hall", flagHall.srv.URL,
+		"alice", "qwen3-14b-q4")
+	if code != 0 || flagHall.path != "/catalog/proposals/approve" {
+		t.Fatalf("explicit --hall: exit %d, path %s, output %s",
+			code, flagHall.path, out)
 	}
 	if fileHall.path != "" {
-		t.Fatalf("the file's hall overrode the first-pass flag: hit %s",
+		t.Fatalf("the file's hall overrode the explicit flag: hit %s",
 			fileHall.path)
 	}
 }
@@ -398,14 +385,12 @@ func TestMemberConfigEmptyExplicitPathRefuses(t *testing.T) {
 	writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
 
-	got := captureVerbErr(t, func() int {
-		return runTab(captureLog(), []string{"--config", ""})
-	})
-	if got.code != 2 {
-		t.Errorf("empty --config: exit %d, want 2; output %s", got.code, got.err)
+	code, _, errOut := execGuild(t, "tab", "--config", "")
+	if code != 2 {
+		t.Errorf("empty --config: exit %d, want 2; output %s", code, errOut)
 	}
-	if !strings.Contains(got.err, "names no file") {
-		t.Errorf("empty --config error: %q", got.err)
+	if !strings.Contains(errOut, "names no file") {
+		t.Errorf("empty --config error: %q", errOut)
 	}
 	if st.path != "" {
 		t.Errorf("the default file was read: hit %s", st.path)
@@ -488,13 +473,11 @@ func TestCatalogApproveConfigSeed(t *testing.T) {
 
 	path := writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
 	t.Setenv("GUILD_TOKEN", "mt_cfg_test")
-	out := captureVerb(t, func() int {
-		return runCatalogApprove(discardLog(),
-			[]string{"--config", path, "alice", "qwen3-14b-q4"})
-	})
-	if out.code != 0 || st.path != "/catalog/proposals/approve" {
+	code, out, _ := execGuild(t, "catalog", "approve", "--config", path,
+		"alice", "qwen3-14b-q4")
+	if code != 0 || st.path != "/catalog/proposals/approve" {
 		t.Fatalf("seeded --config: exit %d, path %s, output %s",
-			out.code, st.path, out.exit)
+			code, st.path, out)
 	}
 }
 
@@ -510,15 +493,15 @@ func TestMemberKeyNeverLeaks(t *testing.T) {
 	}
 	writeMemberConfig(t, "hall: http://127.0.0.1:9\ntokenfile: "+keyPath+"\n")
 
-	got := captureVerbErr(t, func() int { return runTab(captureLog(), nil) })
-	if got.code != 1 {
-		t.Errorf("dead hall: exit %d, want 1; output %s", got.code, got.err)
+	code, _, errOut := execGuild(t, "tab")
+	if code != 1 {
+		t.Errorf("dead hall: exit %d, want 1; output %s", code, errOut)
 	}
-	if !strings.Contains(got.err, "127.0.0.1:9") {
-		t.Errorf("the failure did not name the hall: %q", got.err)
+	if !strings.Contains(errOut, "127.0.0.1:9") {
+		t.Errorf("the failure did not name the hall: %q", errOut)
 	}
-	if strings.Contains(got.err, secret) {
-		t.Errorf("the key leaked into the error: %q", got.err)
+	if strings.Contains(errOut, secret) {
+		t.Errorf("the key leaked into the error: %q", errOut)
 	}
 }
 
@@ -536,15 +519,11 @@ func TestStatusConfigHallWiring(t *testing.T) {
 	}
 	path := writeMemberConfig(t, "hall: http://127.0.0.1:9\n")
 
-	got := captureVerbErr(t, func() int {
-		return runStatus(captureLog(), []string{
-			"--config", path, "--state", dir,
-		})
-	})
-	if got.code != 1 {
-		t.Errorf("status: exit %d, want 1; output %s", got.code, got.err)
+	code, _, errOut := execGuild(t, "status", "--config", path, "--state", dir)
+	if code != 1 {
+		t.Errorf("status: exit %d, want 1; output %s", code, errOut)
 	}
-	if !strings.Contains(got.err, "127.0.0.1:9") {
-		t.Errorf("the file's hall did not reach the ledger half: %q", got.err)
+	if !strings.Contains(errOut, "127.0.0.1:9") {
+		t.Errorf("the file's hall did not reach the ledger half: %q", errOut)
 	}
 }

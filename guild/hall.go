@@ -19,11 +19,7 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
-
 	"fmt"
-	"github.com/mcdonc/inferguild/internal/halladdr"
-	"github.com/mcdonc/inferguild/internal/usage"
 	"io"
 	"log/slog"
 	"net/http"
@@ -31,6 +27,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/halladdr"
+	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
@@ -43,22 +41,19 @@ var defaultHall = halladdr.Base()
 // pulls a real record.
 const hallTimeout = 15 * time.Second
 
-// memberFlagSet is a member verb's flag set: the shared --hall flag,
-// the --config flag of the member config file (#226), errors and
-// usage on stderr, the verb name on every refusal. memberId names
-// the verb for the usage line ("guild link approve").
-func memberFlagSet(memberId string) (*flag.FlagSet, *string) {
-	fs := flag.NewFlagSet("guild "+memberId, flag.ContinueOnError)
-	usage.Set(fs, "guild "+memberId+" --hall <url>")
-	fs.SetOutput(os.Stderr)
-	hall := fs.String("hall", os.Getenv("GUILD_HALL"),
+// addMemberFlags declares the two flags every member verb takes:
+// the shared --hall flag and the --config flag of the member config
+// file (#226). The member token itself never rides the command line
+// — it comes from $GUILD_TOKEN, the config's tokenfile, piped
+// stdin, or the prompt (memberToken below).
+func addMemberFlags(cmd *cobra.Command) {
+	cmd.Flags().String("hall", os.Getenv("GUILD_HALL"),
 		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+")")
-	fs.String("config", "",
+	cmd.Flags().String("config", "",
 		"path to the member config file (#226): its hall fills --hall "+
 			"when the command line left it alone, and its tokenfile names "+
 			"the member token's file; default "+
 			"$XDG_CONFIG_HOME/guild/config.yaml")
-	return fs, hall
 }
 
 // hallOf resolves the base URL: the flag (which already carries the
@@ -237,7 +232,9 @@ func memberCall(
 
 // refused renders a refused call: status and the hall's sentence.
 // Exit 1, the house style's operational failure.
-func refused(log *slog.Logger, verb string, status int, body []byte) int {
+func refused(
+	log *slog.Logger, verb string, status int, body []byte,
+) int {
 	log.Error("guild: the call was refused",
 		"verb", verb, "status", http.StatusText(status),
 		"body", strings.TrimSpace(string(body)))
@@ -250,11 +247,11 @@ func callFailed(log *slog.Logger, verb string, err error) int {
 	return 1
 }
 
-// memberGet is the read member verbs' shared skeleton: the flag
-// set, the member config, the argv refusal, the token, and one
-// authenticated GET. The hall's answer hands to render, which
-// unmarshals and draws it; --json short-circuits with the verbatim
-// answer for scripts. memberId names the verb for the flag set and
+// memberGet is the read member verbs' shared skeleton: the member
+// config, the argv refusal, the token, and one authenticated GET.
+// The hall's answer hands to render, which unmarshals and draws it;
+// --json short-circuits with the verbatim answer for scripts. The
+// verb's name comes from the command, for the flag's story and
 // every error.
 //
 // The argv refusal carries the house rule (#157): argv is visible
@@ -262,37 +259,36 @@ func callFailed(log *slog.Logger, verb string, err error) int {
 // there. The refusal names the rule, so a member who pasted a key
 // learns the habit.
 func memberGet(
-	log *slog.Logger, memberId, path string, args []string,
-	render func([]byte) int,
+	log *slog.Logger, cmd *cobra.Command, args []string,
+	path string, render func([]byte) int,
 ) int {
-	fs, hall := memberFlagSet(memberId)
-	asJSON := fs.Bool("json", false, "print the hall's JSON verbatim")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	cfg, cfgCode := applyMemberConfig(log, fs)
+	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
 	}
-	if fs.NArg() > 0 {
-		log.Error("guild: the verb takes no arguments — the member token "+
-			"never rides argv; set GUILD_TOKEN, name a tokenfile in the "+
-			"config, pipe it, or type it", "verb", memberId)
+	if len(args) > 0 {
+		log.Error("guild: the verb takes no arguments — the member "+
+			"token never rides argv; set GUILD_TOKEN, name a tokenfile in "+
+			"the config, pipe it, or type it", "verb", cmd.Name())
 		return 2
 	}
+	hall, _ := cmd.Flags().GetString("hall")
+	asJSON, _ := cmd.Flags().GetBool("json")
 	tok, err := memberToken(cfg.tokenfile)
 	if err != nil {
-		log.Error("guild: the member token", "verb", memberId, "err", err)
+		log.Error("guild: the member token", "verb", cmd.Name(), "err", err)
 		return 2
 	}
-	status, body, err := memberCall("GET", hallOf(*hall), path, tok, nil)
+	status, body, err := memberCall(
+		"GET", hallOf(hall), path, tok, nil,
+	)
 	if err != nil {
-		return callFailed(log, memberId, err)
+		return callFailed(log, cmd.Name(), err)
 	}
 	if status != http.StatusOK {
-		return refused(log, memberId, status, body)
+		return refused(log, cmd.Name(), status, body)
 	}
-	if *asJSON {
+	if asJSON {
 		fmt.Println(strings.TrimSpace(string(body)))
 		return 0
 	}
