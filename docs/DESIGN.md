@@ -58,7 +58,8 @@ system, like a babysitting co-op or a time bank:
 - **Earning pulls you back toward zero**, on requester-signed receipts
   for completed streams.
 - All balances sum to ≈ 0. Every positive balance is someone's debt: no
-  minting sink, no float to reserve, nothing to back.
+  minting sink, no float to reserve, nothing to back. The founding mint
+  below is the one stated exception.
 - **Balances are giftable.** A member with credit can give some of it to
   another member. The ledger writes one entry: the giver's balance goes
   down and the receiver's goes up. The total is unchanged, and no floor
@@ -91,6 +92,21 @@ system, like a babysitting co-op or a time bank:
   [settlement notes](#debt-settlement-deferred). Phase 0: the
   guildhall runs the sweep, and the founder replays a day by hand
   with the books open.
+- **A founding mint seeds the box at launch.** On the first day, the
+  guild mints a set of groats into the common box. No member earned
+  them. The assembly invents them as seed capital. A new member who
+  reaches their floor then has somewhere to draw, before any swept
+  surplus exists. This is the one stated exception to the zero-sum rule
+  above. The minted groats carry no cash backing. The community's trust
+  backs them. The deferred donation mint in the
+  [settlement notes](#debt-settlement-deferred) is cash-backed. This
+  mint is not. The assembly sets the amount, and the mint is one
+  recorded journal entry. Keep the seed modest. It caps the guild's
+  total unearned spending until the gift economy circulates on its own.
+  Over-seed and groats lose their meaning: everyone sits positive, and
+  nobody needs to serve. Distribution needs no new rule: the box pays
+  out floor-first by its standing rule. Phase 0: a hand-written mint
+  entry at assembly night.
 - **No money in or out** in v1 — groats never convert to cash. Dues are
   a per-guild option (money *into* a club is fine; cash-out never is).
   Cash settlement of tabs is [deferred](#debt-settlement-deferred).

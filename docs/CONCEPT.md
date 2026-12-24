@@ -78,7 +78,9 @@ A few moving parts:
 
 - **The common box** is the club's own account. Surplus sweeps into it
   each cycle, and members who have run down to their floor draw from
-  it.
+  it. At launch the club mints a small seed of groats into it, so a
+  new member at the floor has somewhere to draw before any surplus
+  exists.
 - **Gifts** move groats between members, so one friend can cover
   another's balance.
 - **The foyer** is the club's front page. Its leaderboard tracks
