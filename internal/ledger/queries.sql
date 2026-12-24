@@ -28,7 +28,7 @@ FROM journal;
 SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0 AND kind <> 'gift';
 
 -- name: ReplayJournal :many
-SELECT debit, credit, groats, voided FROM journal ORDER BY entry;
+SELECT debit, credit, groats, voided, ts FROM journal ORDER BY entry;
 
 -- name: ListJournal :many
 SELECT entry, debit, credit, groats, kind, job, node, model, voided, note FROM journal ORDER BY entry;
@@ -279,3 +279,26 @@ SELECT count(*) FROM credstore_seeds WHERE store = ?;
 -- name: MarkSeeded :exec
 INSERT INTO credstore_seeds (store, seeded) VALUES (?, ?)
 ON CONFLICT (store) DO NOTHING;
+
+-- name: InsertSweepLog :one
+INSERT INTO sweep_log (day, ts, interval, slice_bp, keep_back, members, groats)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+RETURNING day;
+
+-- name: GetSweepLog :one
+SELECT day, ts, interval, slice_bp, keep_back, members, groats
+FROM sweep_log WHERE day = ?;
+
+-- name: ListSweepLogs :many
+SELECT day, ts, interval, slice_bp, keep_back, members, groats
+FROM sweep_log ORDER BY day;
+
+-- name: ListSweepOptOuts :many
+SELECT member FROM sweep_opt_out ORDER BY member;
+
+-- name: SetSweepOptOut :exec
+INSERT INTO sweep_opt_out (member, decided) VALUES (?, ?)
+ON CONFLICT (member) DO UPDATE SET decided = excluded.decided;
+
+-- name: DeleteSweepOptOut :execrows
+DELETE FROM sweep_opt_out WHERE member = ?;

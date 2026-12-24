@@ -1,15 +1,18 @@
 // shutdown brings the server down in order: the catalog watch and
 // the challenge scheduler stop first (nothing left to publish or
-// dispatch), the backup loop and the absence sweep are cancelled
-// and joined next (an in-flight snapshot or tick finishes, or the
-// join gives up after 5s — past that cap, the ledger's close itself
-// waits out a still-running VACUUM, which is what actually keeps
-// the ledger from closing under a live snapshot; an absence tick
-// that outlives the join was already mid-send when the cancel
-// landed, and its late writes fail as the logged warnings the
-// failure posture promises), the HTTP server stops taking requests,
-// the nodes are disconnected (their in-flight jobs fail
-// client-side, §1.4), and the ledger store closes cleanly.
+// dispatch), the backup loop, the absence sweep, and the surplus
+// sweep are cancelled and joined next (an in-flight snapshot or tick
+// finishes, or the join gives up after 5s — past that cap, the
+// ledger's close itself waits out a still-running VACUUM, which is
+// what actually keeps the ledger from closing under a live snapshot;
+// an absence tick that outlives the join was already mid-send when
+// the cancel landed, and its late writes fail as the logged warnings
+// the failure posture promises; a sweep tick that outlives the join
+// fails the same way — its late writes warn, and the next boot's
+// catch-up finds the bucket already swept or sweeps it once), the
+// HTTP server stops taking requests, the nodes are disconnected
+// (their in-flight jobs fail client-side, §1.4), and the ledger
+// store closes cleanly.
 // Every exit path after the store opens funnels through here —
 // os.Exit skips defers, so the error path calls this before
 // exiting, not a deferred close. Boot failures before this point
@@ -28,8 +31,8 @@ import (
 )
 
 func shutdown(
-	watchCancel, challengeCancel, backupCancel, absenceCancel func(),
-	backupDone, absenceDone <-chan struct{},
+	watchCancel, challengeCancel, backupCancel, absenceCancel, sweepCancel func(),
+	backupDone, absenceDone, sweepDone <-chan struct{},
 	srv *http.Server,
 	h *hub.Hub,
 	led *ledger.Store,
@@ -38,12 +41,14 @@ func shutdown(
 	challengeCancel()
 	backupCancel()
 	absenceCancel()
+	sweepCancel()
 	joins := []struct {
 		name string
 		done <-chan struct{}
 	}{
 		{"backup loop", backupDone},
 		{"absence sweep", absenceDone},
+		{"surplus sweep", sweepDone},
 	}
 	for _, j := range joins {
 		if j.done == nil {

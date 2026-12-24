@@ -133,3 +133,18 @@ type NodeToken struct {
 	Member string
 	Issued string
 }
+
+type SweepLog struct {
+	Day      string
+	Ts       string
+	Interval string
+	SliceBp  int64
+	KeepBack int64
+	Members  int64
+	Groats   int64
+}
+
+type SweepOptOut struct {
+	Member  string
+	Decided string
+}

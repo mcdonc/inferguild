@@ -21,7 +21,8 @@ import (
 )
 
 // runMember implements "guildhall member elevate", "guildhall
-// member list", and "guildhall member disable" (#186).
+// member list", "guildhall member disable", and the sweep's
+// exemption verbs (#265).
 func runMember(args []string) int {
 	if len(args) == 0 {
 		usageMember()
@@ -34,6 +35,10 @@ func runMember(args []string) int {
 		return runMemberList(args[1:])
 	case "disable":
 		return runMemberDisable(args[1:])
+	case "opt-out":
+		return runMemberSweepOptOut(args[1:], true)
+	case "opt-in":
+		return runMemberSweepOptOut(args[1:], false)
 	default:
 		usageMember()
 		return 2
@@ -46,7 +51,11 @@ func usageMember() {
 			"--ledger <path>\n"+
 			"       guildhall member list --ledger <path>\n"+
 			"       guildhall member disable <name> [--member-tokens FILE] "+
-			"[--api-keys FILE] [--tokens FILE]")
+			"[--api-keys FILE] [--tokens FILE]\n"+
+			"       guildhall member opt-out <name> --reason \"<assembly decision>\" "+
+			"--ledger <path>   (exempt from the surplus sweep, #265)\n"+
+			"       guildhall member opt-in <name> --reason \"<assembly decision>\" "+
+			"--ledger <path>    (end the exemption, #265)")
 }
 
 // runMemberElevate records the founding-cohort mark and its
@@ -144,6 +153,69 @@ func runMemberList(args []string) int {
 			continue
 		}
 		fmt.Printf("%s\tno attested invitation (founder mint or token issue)\n", m)
+	}
+	return 0
+}
+
+// runMemberSweepOptOut records the assembly's sweep decision (#265):
+// opt-out exempts the member from the surplus sweep, opt-in ends the
+// exemption. The decision is the record — the reason rides
+// member_events beside the state the sweep reads, the way the
+// elevation's rationale rides beside the mark. The default
+// contributes: a member with no decision recorded is swept like any
+// other.
+func runMemberSweepOptOut(args []string, optOut bool) int {
+	verb := "opt-out"
+	if !optOut {
+		verb = "opt-in"
+	}
+	fs := flag.NewFlagSet("guildhall member "+verb, flag.ContinueOnError)
+	store := fs.String("ledger", "", "path to the ledger store (required)")
+	reason := fs.String("reason", "",
+		"the assembly's decision, recorded verbatim (required)")
+	fs.Usage = usageMember
+	rest := args
+	var name string
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		name, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
+		return 2
+	}
+	// A stray word is a refusal, not a silent ignore: the verb
+	// names one member, and the sweep's decisions are per member.
+	stray := fs.NArg()
+	if name == "" && stray == 1 {
+		name = fs.Arg(0)
+		stray = 0
+	}
+	if name == "" || stray > 0 || *store == "" || *reason == "" {
+		usageMember()
+		return 2
+	}
+	s, err := ledger.Open(*store)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member %s: %v\n", verb, err)
+		return 1
+	}
+	defer s.Close()
+	if optOut {
+		err = s.SetSweepOptOut(name, *reason)
+	} else {
+		err = s.ClearSweepOptOut(name, *reason)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "guildhall: member %s: %v\n", verb, err)
+		return 1
+	}
+	if optOut {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: %s is exempt from the surplus sweep — the decision "+
+				"is in the ledger, and the sweep skips the member\n", name)
+	} else {
+		fmt.Fprintf(os.Stderr,
+			"guildhall: %s contributes to the sweep again — the decision "+
+				"is in the ledger\n", name)
 	}
 	return 0
 }
