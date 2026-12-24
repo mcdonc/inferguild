@@ -43,6 +43,9 @@ The guild runs on the rules of a gift economy, not a market.
 - **Less beholden to the labs.** Frontier inference is consolidating
   into a few companies. A guild depends on none of their prices,
   their payment processors, or their product decisions.
+- **No hardware necessary** A member doesn't need to serve up a model to
+  be a guild member.  He can draw from the common box or accept a gift
+  of groats from a friend so as not to drop to his floor.
 - **Local and guild hardware first.** Do the heavy, everyday work on
   local or guild GPUs. Reach for frontier models sparingly, when the
   job truly needs them.
