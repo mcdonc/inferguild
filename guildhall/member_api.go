@@ -4,9 +4,9 @@ package main
 // command drives, so the member verbs are ordinary client calls —
 // the member token authenticates every one of them, the way the
 // invitations API (#117) established. One file holds the whole
-// surface: redemption (join), link management (list, approve,
-// deny), the address re-point, the api-key mint and revoke,
-// and the tab.
+// surface: redemption (join), the node identity's mint, list, and
+// revoke (#242, #245), the address re-point, the api-key mint and
+// revoke, and the tab.
 //
 // The member token's discipline carries here untouched: it travels in
 // the Authorization header alone, is never logged, and never
@@ -108,7 +108,9 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 		return
 	}
 	mux.Handle("POST /invite/{code}/redeem", s.redeemHandler())
+	mux.Handle("GET /nodes", s.auth(s.nodeListHandler))
 	mux.Handle("POST /nodes", s.auth(s.nodeMintHandler))
+	mux.Handle("POST /nodes/{id}/revoke", s.auth(s.nodeRevokeHandler))
 	mux.Handle("POST /account/address", s.auth(s.addressHandler))
 	mux.Handle("POST /account/endorse", s.auth(s.endorseHandler))
 	mux.Handle("POST /tokens", s.auth(s.tokenIssueHandler))
@@ -459,13 +461,24 @@ func inviteCodeShapeOK(code string) bool {
 // ErrNodeQuotaSentence is the quota's client-facing shape: a
 // fixed sentence, the store's own words never reaching the wire.
 // The remedy it names is the real one: re-running attach adopts
-// a standing identity (it never re-mints), and --mint is the
-// deliberate escape hatch.
+// a standing identity (it never re-mints), and a fresh one needs a
+// revoked slot — the member's own `guild nodes revoke` (#245) or,
+// failing that, the founder's member disable.
 const ErrNodeQuotaSentence = "this account holds its quota of " +
 	"live node identities — re-running guild attach keeps a " +
-	"standing identity instead of minting; a fresh one needs the " +
-	"founder's member disable, which also sweeps the member's " +
-	"tokens and keys (a member-side revoke is #245)"
+	"standing identity instead of minting; a fresh one needs a " +
+	"revoked slot: guild nodes revoke <node-id> kills one of " +
+	"your machines, or the founder's member disable, which also " +
+	"sweeps the member's tokens and keys"
+
+// nodeMintBody is POST /nodes's optional shape: the identity the
+// mint supersedes (#245). A re-mint over a standing identity names
+// it here, and the mint transaction revokes it — a re-attach
+// leaves one live row, not two. Absent (the ordinary fresh
+// machine), nothing is revoked.
+type nodeMintBody struct {
+	Replaces string `json:"replaces"`
+}
 
 // nodeMintHandler serves POST /nodes (#242): the member mints a node
 // identity for their own account — the one hall-side act of
@@ -477,7 +490,8 @@ const ErrNodeQuotaSentence = "this account holds its quota of " +
 // the node's daemon. The reply carries the plaintext token once
 // and the log carries nothing; the ledger's node_tokens row holds
 // the token's fingerprint (#244) — a read of the database yields
-// no usable credential.
+// no usable credential. A replaces field (#245) revokes the
+// identity the mint supersedes, in the same transaction.
 func (s *memberSurface) nodeMintHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -491,6 +505,12 @@ func (s *memberSurface) nodeMintHandler(
 	if !s.needLedger(w) {
 		return
 	}
+	var body nodeMintBody
+	if req.ContentLength > 0 {
+		if !decodeBody(w, req, &body) {
+			return
+		}
+	}
 	nodeID, token, err := hub.NewNodeCredentials()
 	if err != nil {
 		s.log.Error("node mint failed", "member", member, "err", err)
@@ -499,7 +519,8 @@ func (s *memberSurface) nodeMintHandler(
 		return
 	}
 	nt := credstore.NewNodeTokens(s.led)
-	if err := nt.MintBound(nodeID, token, member); err != nil {
+	if err := nt.MintBound(nodeID, token, member,
+		strings.TrimSpace(body.Replaces)); err != nil {
 		if errors.Is(err, credstore.ErrNodeQuota) {
 			http.Error(w, ErrNodeQuotaSentence, http.StatusConflict)
 			return
@@ -517,6 +538,122 @@ func (s *memberSurface) nodeMintHandler(
 	_ = enc.Encode(map[string]string{
 		"member": member, "node_id": nodeID, "token": token,
 	})
+}
+
+// nodeEntry is one live node identity as GET /nodes carries it
+// (#245): the id, the issued stamp, and the last-seen when the
+// registry knows one. No credential material rides the read.
+type nodeEntry struct {
+	NodeID   string `json:"node_id"`
+	Issued   string `json:"issued"`
+	LastSeen string `json:"last_seen,omitempty"`
+}
+
+// nodeListReply is GET /nodes's whole answer (#245): the caller's
+// live node identities, how many, and the quota's cap — the
+// member's visibility into which machines hold identities against
+// their account and how close they sit to the cap.
+type nodeListReply struct {
+	Member string      `json:"member"`
+	Nodes  []nodeEntry `json:"nodes"`
+	Quota  int         `json:"quota"`
+}
+
+// nodeListHandler serves GET /nodes (#245): the member's live node
+// identities in one read — the inventory `guild nodes` draws. The
+// member token is the only credential that opens it, and the answer
+// is self-scoped: another member's nodes are not in the list at
+// all, never a refusal.
+func (s *memberSurface) nodeListHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.needLedger(w) {
+		return
+	}
+	infos, err := credstore.NewNodeTokens(s.led).ListForMember(member)
+	if err != nil {
+		s.log.Error("node list failed", "member", member, "err", err)
+		http.Error(w, "the list failed — try again",
+			http.StatusInternalServerError)
+		return
+	}
+	nodes := make([]nodeEntry, 0, len(infos))
+	for _, i := range infos {
+		nodes = append(nodes, nodeEntry{
+			NodeID: i.NodeID, Issued: i.Issued, LastSeen: i.LastSeen,
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(nodeListReply{
+		Member: member, Nodes: nodes,
+		Quota: credstore.MaxNodeTokensPerMember,
+	})
+}
+
+// nodeRevokeHandler serves POST /nodes/{id}/revoke (#245): the
+// member kills one of their own node identities. The ownership
+// rule is the api-key revoke's (#157): a node bound to another
+// member is a 404 — the reply says nothing about whose it was (no
+// oracle), and the caller's own nodes stand. The revoked node's
+// next hello auth-fails, the daemon discards the identity, and
+// `guild attach` mints a fresh one.
+func (s *memberSurface) nodeRevokeHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.needLedger(w) {
+		return
+	}
+	id := strings.TrimSpace(req.PathValue("id"))
+	if id == "" {
+		http.Error(w, "the revoke needs a node id", http.StatusBadRequest)
+		return
+	}
+	nt := credstore.NewNodeTokens(s.led)
+	// The ownership check first, so a race and a stranger's node
+	// stay apart the way the api-key revoke keeps them: the lookup
+	// answers who owns the id (or that it is nobody's), and the
+	// owner-scoped delete does the killing.
+	_, owner, ok := nt.Lookup(id)
+	if !ok || owner != member {
+		http.Error(w, "no such node on your account", http.StatusNotFound)
+		return
+	}
+	gone, err := nt.RevokeOwned(id, member)
+	if err != nil {
+		s.log.Error("node revoke failed",
+			"member", member, "node", id, "err", err)
+		http.Error(w, "the revoke failed — try again",
+			http.StatusInternalServerError)
+		return
+	}
+	if !gone {
+		// The only way past the ownership check is a concurrent
+		// revoke deleting it first — the caller's goal is already
+		// met, so the answer is the same success. Gone is gone,
+		// whoever said it first.
+		s.log.Info("node revoke raced a concurrent revoke; answering "+
+			"the same success", "member", member, "node", id)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(map[string]string{"status": "revoked", "node_id": id})
 }
 
 // ---------------------------------------------------------------- address

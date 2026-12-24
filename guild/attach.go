@@ -396,10 +396,11 @@ func fetchSigningKey(hall string) ([]byte, error) {
 // attachIdentity is the identity half: a standing identity is
 // kept, not re-minted — every re-run on the same machine adopts
 // (the quota counts live identities, and a re-mint would leave the
-// old row live until a cleanup that has no member-side surface
-// yet, #245). --mint forces the fresh secret, the escape hatch for
-// a row the hall lost; --adopt refuses to mint at all and fails
-// when nothing stands. The mint's plaintext crosses its reply
+// old row live until it is revoked). --mint forces the fresh
+// secret, and the mint carries the identity it replaces (#245): the
+// hall revokes the old row in the same transaction, so a re-mint
+// leaves one live row, not two. --adopt refuses to mint at all and
+// fails when nothing stands. The mint's plaintext crosses its reply
 // alone; the state dir and the ledger's row hold the same secret
 // (the pre-#232 shape, kept — the fingerprint migration is issue
 // #244).
@@ -416,7 +417,8 @@ func attachIdentity(
 	switch {
 	case statErr == nil:
 		if mint {
-			ident, code := mintIdentity(log, tokenfile, hall, identPath)
+			ident, code := mintIdentity(log, tokenfile, hall, identPath,
+				standingNodeID(identPath))
 			if code != 0 {
 				return code
 			}
@@ -434,7 +436,7 @@ func attachIdentity(
 			"one instead", "path", identPath)
 		return 1
 	default:
-		ident, code := mintIdentity(log, tokenfile, hall, identPath)
+		ident, code := mintIdentity(log, tokenfile, hall, identPath, "")
 		if code != 0 {
 			return code
 		}
@@ -445,35 +447,58 @@ func attachIdentity(
 	return 0
 }
 
+// standingNodeID reads the state dir's standing identity so a
+// --mint re-attach can name it as the one it replaces (#245): the
+// hall revokes the named row in the mint's own transaction, and a
+// re-attach leaves one live row, not two. Best-effort — a missing
+// or unreadable file mints without a replaces (the old row, if any,
+// stays for `guild nodes` to show and `guild nodes revoke` to kill).
+func standingNodeID(identPath string) string {
+	f, err := creds.Open(identPath)
+	if err != nil {
+		return ""
+	}
+	id, _, ok := f.Current()
+	if !ok {
+		return ""
+	}
+	return id
+}
+
 // mintIdentity is attach's one hall round-trip: POST /nodes with
 // the member token, store the reply's identity. The member token's
-// resolution order is the member verbs' own. A state-dir write
-// failure after a successful mint revokes the row through the
-// founder's route the CLI shares — the plaintext existed only in
-// the reply, and an unwritten identity nobody can present is an
-// orphaned secret.
+// resolution order is the member verbs' own. replaces names the
+// identity the mint supersedes (#245) when one stands: the hall
+// revokes it in the mint's transaction. A state-dir write failure
+// after a successful mint leaves the row orphaned — the plaintext
+// existed only in the reply — and `guild nodes revoke` (#245)
+// removes it without the founder.
 func mintIdentity(
-	log *slog.Logger, tokenfile, hall, identPath string,
+	log *slog.Logger, tokenfile, hall, identPath, replaces string,
 ) (nodeID string, code int) {
 	tok, err := memberToken(tokenfile)
 	if err != nil {
 		log.Error("guild: attach", "err", err)
 		return "", 2
 	}
-	status, body, err := memberCall("POST", hallOf(hall), "/nodes",
-		tok, map[string]string{})
+	body := map[string]string{}
+	if replaces != "" {
+		body["replaces"] = replaces
+	}
+	status, respBody, err := memberCall("POST", hallOf(hall), "/nodes",
+		tok, body)
 	if err != nil {
 		return "", callFailed(log, "attach", err)
 	}
 	if status != http.StatusCreated {
-		return "", refused(log, "attach", status, body)
+		return "", refused(log, "attach", status, respBody)
 	}
 	var reply struct {
 		Member string `json:"member"`
 		NodeID string `json:"node_id"`
 		Token  string `json:"token"`
 	}
-	if err := json.Unmarshal(body, &reply); err != nil {
+	if err := json.Unmarshal(respBody, &reply); err != nil {
 		log.Error("guild: attach: the hall's answer is not a mint", "err", err)
 		return "", 1
 	}
@@ -483,14 +508,12 @@ func mintIdentity(
 	}
 	if err := creds.SaveNew(identPath, reply.NodeID, reply.Token); err != nil {
 		// The orphaned row: the plaintext existed only in this
-		// reply and the state dir never got it. The row sits dead
-		// under the quota until removed — name it so the operator
-		// can (the founder's member disable sweeps the whole
-		// account's rows; a single-node revoke is #245).
+		// reply and the state dir never got it. The member-side
+		// revoke (#245) removes it — name the id so the operator
+		// can act on it without the founder.
 		log.Error("guild: attach: storing the identity; the minted "+
-			"identity is now orphaned — only the founder can remove it, "+
-			"and the member disable that does so also sweeps the account's "+
-			"tokens and keys (a member-side revoke is #245)",
+			"identity is now orphaned — `guild nodes revoke "+
+			reply.NodeID+"` removes it (a member-side revoke, #245)",
 			"err", err, "identity", reply.NodeID)
 		return "", 1
 	}

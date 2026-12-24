@@ -37,10 +37,13 @@ import (
 // sentinel catalog.pub into that state dir before answering — the
 // pin that appears while the fetch is in flight.
 type attachHall struct {
-	srv     *httptest.Server
-	mu      sync.Mutex
-	mints   int
-	bearer  string
+	srv    *httptest.Server
+	mu     sync.Mutex
+	mints  int
+	bearer string
+	// bodies carries every mint request's body, in order — the
+	// replaces field's proof reads it (#245).
+	bodies  []string
 	pinBody []byte
 	pinStat int
 	// pinBody nil answers 404; otherwise pinStatus (0 defaults to 200).
@@ -65,16 +68,19 @@ func newAttachHall(t *testing.T) *attachHall {
 		&pem.Block{Type: "PUBLIC KEY", Bytes: der})
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /nodes", func(w http.ResponseWriter, r *http.Request) {
+		buf := make([]byte, 4096)
+		n, _ := r.Body.Read(buf)
 		h.mu.Lock()
 		h.mints++
 		h.bearer = r.Header.Get("Authorization")
-		n := h.mints
+		h.bodies = append(h.bodies, string(buf[:n]))
+		cnt := h.mints
 		h.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		fmt.Fprintf(w,
 			`{"member": "ada", "node_id": "n_test%d", "token": "ntok_test%d"}`,
-			n, n)
+			cnt, cnt)
 	})
 	mux.HandleFunc("GET /release/guild-engine-signing.pub",
 		func(w http.ResponseWriter, r *http.Request) {
@@ -400,7 +406,9 @@ func TestAttachRerunAdopts(t *testing.T) {
 }
 
 // TestAttachMintFlagReplaces pins --mint: a forced fresh secret,
-// a second hall call, a new identity on disk.
+// a second hall call, a new identity on disk — and the second
+// mint carries the identity it replaces (#245), so the hall
+// revokes the old row in the same transaction.
 func TestAttachMintFlagReplaces(t *testing.T) {
 	e := newAttachEnv(t)
 	if code, out := e.run(t); code != 0 {
@@ -416,6 +424,20 @@ func TestAttachMintFlagReplaces(t *testing.T) {
 	id, tok := e.nodeJSON(t)
 	if id != "n_test2" || tok != "ntok_test2" {
 		t.Fatalf("the minted replacement = %s/%s", id, tok)
+	}
+	e.hall.mu.Lock()
+	bodies := append([]string(nil), e.hall.bodies...)
+	e.hall.mu.Unlock()
+	if len(bodies) != 2 {
+		t.Fatalf("mint bodies = %d, want 2", len(bodies))
+	}
+	// The fresh machine's mint replaces nothing.
+	if strings.Contains(bodies[0], "replaces") {
+		t.Fatalf("the first mint carries a replaces: %s", bodies[0])
+	}
+	// The re-mint names the standing identity it supersedes.
+	if !strings.Contains(bodies[1], `"replaces":"n_test1"`) {
+		t.Fatalf("the re-mint lost the replaced identity: %s", bodies[1])
 	}
 }
 

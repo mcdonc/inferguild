@@ -378,8 +378,9 @@ for aarch64-darwin only. There is no engine bundle to choose,
 download, or trust: the daemon meters an engine the member runs.
 
 One binary, two scopes (#157): the member verbs (`guild join`,
-`guild attach`, `guild address`, `guild issue`, `guild revoke`,
-`guild tab`) and the serving daemon (`guild serve`) are the same
+`guild attach`, `guild nodes`, `guild address`, `guild issue`,
+`guild revoke`, `guild tab`) and the serving daemon (`guild serve`)
+are the same
 download. A member who
 only uses AI installs nothing and has no way to act; a member who
 serves runs the same command as the daemon. The member token never

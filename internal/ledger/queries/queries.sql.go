@@ -386,6 +386,23 @@ func (q *Queries) DeleteNodeToken(ctx context.Context, nodeID string) (int64, er
 	return result.RowsAffected()
 }
 
+const deleteNodeTokenOwnedBy = `-- name: DeleteNodeTokenOwnedBy :execrows
+DELETE FROM node_tokens WHERE node_id = ? AND member = ?
+`
+
+type DeleteNodeTokenOwnedByParams struct {
+	NodeID string
+	Member string
+}
+
+func (q *Queries) DeleteNodeTokenOwnedBy(ctx context.Context, arg DeleteNodeTokenOwnedByParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteNodeTokenOwnedBy, arg.NodeID, arg.Member)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteNodeTokensByMember = `-- name: DeleteNodeTokensByMember :execrows
 DELETE FROM node_tokens WHERE member = ?
 `
@@ -965,6 +982,42 @@ func (q *Queries) InsertSweepLog(ctx context.Context, arg InsertSweepLogParams) 
 	var day string
 	err := row.Scan(&day)
 	return day, err
+}
+
+const lastSeenForNodes = `-- name: LastSeenForNodes :many
+SELECT a.node AS node, MAX(a.last_seen) AS last_seen
+FROM absence_seen a
+JOIN node_tokens nt ON nt.node_id = a.node
+WHERE nt.member = ?
+GROUP BY a.node
+`
+
+type LastSeenForNodesRow struct {
+	Node     string
+	LastSeen interface{}
+}
+
+func (q *Queries) LastSeenForNodes(ctx context.Context, member string) ([]LastSeenForNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, lastSeenForNodes, member)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LastSeenForNodesRow
+	for rows.Next() {
+		var i LastSeenForNodesRow
+		if err := rows.Scan(&i.Node, &i.LastSeen); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const leaderboardReleased = `-- name: LeaderboardReleased :many
@@ -1716,6 +1769,39 @@ func (q *Queries) NodeTokenByNode(ctx context.Context, nodeID string) (NodeToken
 	var i NodeTokenByNodeRow
 	err := row.Scan(&i.Token, &i.Member)
 	return i, err
+}
+
+const nodeTokensByMember = `-- name: NodeTokensByMember :many
+SELECT node_id, issued FROM node_tokens WHERE member = ?
+ORDER BY issued, node_id
+`
+
+type NodeTokensByMemberRow struct {
+	NodeID string
+	Issued string
+}
+
+func (q *Queries) NodeTokensByMember(ctx context.Context, member string) ([]NodeTokensByMemberRow, error) {
+	rows, err := q.db.QueryContext(ctx, nodeTokensByMember, member)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NodeTokensByMemberRow
+	for rows.Next() {
+		var i NodeTokensByMemberRow
+		if err := rows.Scan(&i.NodeID, &i.Issued); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const proposeModel = `-- name: ProposeModel :one
