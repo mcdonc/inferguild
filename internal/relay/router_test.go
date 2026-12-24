@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -586,3 +587,103 @@ func TestTheSinkRecoversByServing(t *testing.T) {
 	expectJob(t, jobsA, "the recovered node's pick")
 	noJob(t, jobsB, "the recovered node did not lead the scan")
 }
+
+// --- #269: the fresh pick discounts the ad's bench by the
+// --- node's placement weight — the commitment tracker's measure
+// --- of how the node has kept its promises. A flappy node's
+// --- claimed capacity counts at a discount; the stable node
+// --- wins the interactive traffic. The pin's economics survive
+// --- unchanged: the discount orders fresh picks only.
+
+// fakePlacement is the commitment tracker's placement read (#269)
+// in memory: the test hands the weights a node's window earned.
+type fakePlacement struct {
+	mu      sync.Mutex
+	weights map[string]float64
+}
+
+func (f *fakePlacement) PlacementWeights() map[string]float64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make(map[string]float64, len(f.weights))
+	for k, v := range f.weights {
+		out[k] = v
+	}
+	return out
+}
+
+// TestFlappyFastNodeLosesToStableSlowNode pins the discount's
+// effect on the ordering: the fast node is flappy (weight 0.2),
+// the slow node faithful (weight 1.0). The discounted claim —
+// 50 × 0.2 = 10 — loses to the plain one (20 × 1.0 = 20), even
+// though the flappy node sorts first by id and benchmarks faster:
+// without the weight it would win (#277's shape). The interactive
+// queue favors the node that keeps its promises.
+func TestFlappyFastNodeLosesToStableSlowNode(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Placement = &fakePlacement{weights: map[string]float64{
+			"n_a": 0.2, // flappy: most of its ad was an overclaim
+			"n_b": 1.0, // faithful: the ad was the capacity
+		}}
+	})
+	// n_a sorts first by id and benchmarks faster.
+	jobsA := dialBenchedNode(t, h, srv, "n_a", 50)
+	jobsB := dialBenchedNode(t, h, srv, "n_b", 20)
+
+	firstRequest(t, srv)
+	select {
+	case <-jobsB:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the flappy node stole the pick from the stable one")
+	}
+	noJob(t, jobsA, "the discounted node took the fresh pick")
+}
+
+// TestUnknownNodeWeighsNeutral pins the unproven shape: a node
+// missing from the weight map weighs neutral, so the discount
+// cannot punish a node the tracker never measured. n_b is fast
+// but discounted to 5; n_a is absent (neutral) and slower at 10 —
+// the unmeasured node wins on the plain claim.
+func TestUnknownNodeWeighsNeutral(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Placement = &fakePlacement{weights: map[string]float64{
+			"n_b": 0.1,
+		}}
+	})
+	jobsA := dialBenchedNode(t, h, srv, "n_a", 10)
+	jobsB := dialBenchedNode(t, h, srv, "n_b", 50)
+
+	firstRequest(t, srv)
+	select {
+	case <-jobsA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the discounted node outranked the neutral one")
+	}
+	noJob(t, jobsB, "the discounted node took the fresh pick")
+}
+
+// TestZeroWeightNodeStillRoutes pins the discount's limits: the
+// weight is a placement input, not a gate. The only node serving
+// the model weighs zero — it advertised capacity that was never
+// on offer — and the request still lands there. The guild answers
+// with what it has; the discount decides whom it prefers, not
+// whom it may use.
+func TestZeroWeightNodeStillRoutes(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.Placement = &fakePlacement{weights: map[string]float64{
+			"n_a": 0,
+		}}
+	})
+	jobsA := dialBenchedNode(t, h, srv, "n_a", 50)
+
+	firstRequest(t, srv)
+	select {
+	case <-jobsA:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the zero-weight node refused the only request")
+	}
+}
+
+// The nil-Placement shape is pinned by the #277 tests above:
+// TestFreshPickFavorsTheFastestBench and friends wire no
+// weigher, and the bench orders alone — the pre-#269 shape.
