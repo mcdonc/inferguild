@@ -263,6 +263,20 @@ UPDATE node_tokens SET member = ? WHERE node_id = ?;
 -- name: DeleteNodeToken :execrows
 DELETE FROM node_tokens WHERE node_id = ?;
 
+-- name: DeleteNodeTokenOwnedBy :execrows
+DELETE FROM node_tokens WHERE node_id = ? AND member = ?;
+
+-- name: NodeTokensByMember :many
+SELECT node_id, issued FROM node_tokens WHERE member = ?
+ORDER BY issued, node_id;
+
+-- name: LastSeenForNodes :many
+SELECT a.node AS node, MAX(a.last_seen) AS last_seen
+FROM absence_seen a
+JOIN node_tokens nt ON nt.node_id = a.node
+WHERE nt.member = ?
+GROUP BY a.node;
+
 -- name: CountNodeTokensByMember :one
 SELECT COUNT(*) FROM node_tokens WHERE member = ?;
 

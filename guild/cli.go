@@ -187,6 +187,7 @@ explicitly set flag wins over the file; --config names another.`,
 		// member verbs
 		newJoinCmd(),
 		newAttachCmd(),
+		newNodesCmd(),
 		newAddressCmd(),
 		newEndorseCmd(),
 		newIssueCmd(),
@@ -268,6 +269,39 @@ fresh identity even when one stands.`,
 	cmd.Flags().Int("context", 0,
 		"the context window the engine serves, tokens — derived from "+
 			"the engine when it states one and this is absent (#246)")
+	return cmd
+}
+
+// newNodesCmd: `guild nodes` and `guild nodes revoke <node-id>`
+// (#245) — the member's read and cleanup of their node identities.
+// The list is the parent's own act; the revoke is the subcommand.
+func newNodesCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "nodes",
+		Short: "the machines holding live identities against your account",
+		Long: `nodes lists the node identities minted against the
+member's account — the node id, when it was issued, and the last
+time the hall saw the machine. ` + "`guild nodes revoke <node-id>`" + `
+kills one of them: its next hello fails auth, the daemon discards
+the identity, and guild attach mints a fresh one.`,
+		GroupID: memberGroup,
+		Args:    refuseUnknown,
+		RunE:    wrap(runNodes),
+	}
+	addMemberFlags(cmd)
+	cmd.Flags().Bool("json", false, "print the hall's JSON verbatim")
+	revoke := &cobra.Command{
+		Use:   "revoke <node-id>",
+		Short: "kill one of your node identities",
+		Long: `revoke removes one of the member's own node identities
+from the hall: the node's next hello fails auth, the daemon
+discards the identity, and guild attach mints a fresh one. A node
+bound to another member is a 404, the same sentence as an unknown
+id — no oracle.`,
+		RunE: wrap(runNodeRevoke),
+	}
+	addMemberFlags(revoke)
+	cmd.AddCommand(revoke)
 	return cmd
 }
 

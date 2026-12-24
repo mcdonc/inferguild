@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/credstore"
@@ -440,7 +441,9 @@ func TestSystemMemberHoldsNoCredentials(t *testing.T) {
 		t.Error("an API key was issued to the club's account; want a refusal")
 	}
 	nodes := credstore.NewNodeTokens(led)
-	if err := nodes.MintBound("n_box", "ntok_box", ledger.BoxMember); err == nil {
+	if err := nodes.MintBound(
+		"n_box", "ntok_box", ledger.BoxMember, "",
+	); err == nil {
 		t.Error("a node was bound to the club's account; want a refusal")
 	}
 	if _, err := mts.Issue("cy"); err != nil {
@@ -449,7 +452,7 @@ func TestSystemMemberHoldsNoCredentials(t *testing.T) {
 	if _, err := aks.Issue("cy", "pi"); err != nil {
 		t.Errorf("api key for cy: %v", err)
 	}
-	if err := nodes.MintBound("n_cy", "ntok_cy", "cy"); err != nil {
+	if err := nodes.MintBound("n_cy", "ntok_cy", "cy", ""); err != nil {
 		t.Errorf("node for cy: %v", err)
 	}
 }
@@ -518,5 +521,130 @@ func TestBindRefusesTheClubAccount(t *testing.T) {
 	}
 	if err := nodes.Bind("n_x", "cy"); err != nil {
 		t.Errorf("bind cy: %v", err)
+	}
+}
+
+// TestNodeTokensMemberScoped pins the member-side read and cleanup
+// (#245): ListForMember carries only the member's own nodes — no
+// credential material, the last-seen when the registry knows one —
+// and RevokeOwned kills only the member's own row: a stranger's
+// node and an unknown id both report false and stand.
+func TestNodeTokensMemberScoped(t *testing.T) {
+	led := openLedger(t)
+	nodes := credstore.NewNodeTokens(led)
+	for _, b := range []struct{ node, member string }{
+		{"n_a1", "ada"}, {"n_a2", "ada"}, {"n_b1", "bob"},
+	} {
+		if err := nodes.MintBound(b.node, "ntok_"+b.node, b.member, ""); err != nil {
+			t.Fatalf("MintBound %s: %v", b.node, err)
+		}
+	}
+	if err := led.SetAbsenceSeen("n_a1", "", time.Now().UTC()); err != nil {
+		t.Fatalf("SetAbsenceSeen: %v", err)
+	}
+
+	list, err := nodes.ListForMember("ada")
+	if err != nil || len(list) != 2 {
+		t.Fatalf("ListForMember(ada) = %+v %v; want two rows", list, err)
+	}
+	byID := map[string]credstore.NodeInfo{}
+	for _, n := range list {
+		byID[n.NodeID] = n
+	}
+	if byID["n_a1"].LastSeen == "" {
+		t.Error("the observed node lost its last-seen")
+	}
+	if byID["n_a2"].Issued == "" {
+		t.Error("a row carries no issued stamp")
+	}
+	if _, ok := byID["n_b1"]; ok {
+		t.Error("another member's node leaked into the list")
+	}
+
+	// The member's own row dies; a stranger's and an unknown id
+	// report false and stand.
+	if gone, err := nodes.RevokeOwned("n_a1", "ada"); err != nil || !gone {
+		t.Fatalf("RevokeOwned(own) = %v %v; want true nil", gone, err)
+	}
+	if _, _, ok := nodes.Lookup("n_a1"); ok {
+		t.Error("the revoked node still answers")
+	}
+	if gone, err := nodes.RevokeOwned("n_b1", "ada"); err != nil || gone {
+		t.Fatalf("RevokeOwned(stranger's) = %v %v; want false nil",
+			gone, err)
+	}
+	if _, _, ok := nodes.Lookup("n_b1"); !ok {
+		t.Error("the stranger's node died anyway")
+	}
+	if gone, err := nodes.RevokeOwned("n_ghost", "ada"); err != nil || gone {
+		t.Fatalf("RevokeOwned(unknown) = %v %v; want false nil",
+			gone, err)
+	}
+}
+
+// TestNodeMintBoundReplaces pins the replaces field (#245): the
+// mint transaction revokes the identity the mint supersedes when
+// it is the caller's own row, deletes nothing when it names a
+// stranger's or nothing, and at the cap fits the revoked slot's
+// place — a re-attach leaves one live row, not two.
+func TestNodeMintBoundReplaces(t *testing.T) {
+	led := openLedger(t)
+	nodes := credstore.NewNodeTokens(led)
+	if err := nodes.MintBound("n_a1", "ntok_a1", "ada", ""); err != nil {
+		t.Fatalf("MintBound n_a1: %v", err)
+	}
+	if err := nodes.MintBound("n_b1", "ntok_b1", "bob", ""); err != nil {
+		t.Fatalf("MintBound n_b1: %v", err)
+	}
+
+	// A replaces naming another member's node deletes nothing.
+	if err := nodes.MintBound("n_a2", "ntok_a2", "ada", "n_b1"); err != nil {
+		t.Fatalf("MintBound replaces-stranger: %v", err)
+	}
+	if _, _, ok := nodes.Lookup("n_b1"); !ok {
+		t.Fatal("a cross-member replaces deleted the stranger's row")
+	}
+
+	// A replaces naming the caller's own row revokes it in the
+	// same transaction: one live row, not two.
+	if err := nodes.MintBound("n_a3", "ntok_a3", "ada", "n_a2"); err != nil {
+		t.Fatalf("MintBound replaces-own: %v", err)
+	}
+	if _, _, ok := nodes.Lookup("n_a2"); ok {
+		t.Fatal("the replaced row is still live")
+	}
+	if _, member, ok := nodes.Lookup("n_a3"); !ok || member != "ada" {
+		t.Fatalf("the replacement did not bind: %q %q %v", "n_a3", member, ok)
+	}
+
+	// A replaces naming nothing is a no-op mint.
+	if err := nodes.MintBound("n_a4", "ntok_a4", "ada", "n_ghost"); err != nil {
+		t.Fatalf("MintBound replaces-unknown: %v", err)
+	}
+
+	// At the cap, a plain mint is the quota's answer — and a
+	// replaces-mint fits the revoked slot's place.
+	for i := 0; i < credstore.MaxNodeTokensPerMember-3; i++ {
+		if err := nodes.MintBound(
+			fmt.Sprintf("n_cap%d", i), fmt.Sprintf("ntok_cap%d", i),
+			"ada", "",
+		); err != nil {
+			t.Fatalf("MintBound cap%d: %v", i, err)
+		}
+	}
+	err := nodes.MintBound("n_six", "ntok_six", "ada", "")
+	if !errors.Is(err, credstore.ErrNodeQuota) {
+		t.Fatalf("mint past the cap: %v; want the quota's answer", err)
+	}
+	if err := nodes.MintBound("n_re", "ntok_re", "ada", "n_cap0"); err != nil {
+		t.Fatalf("the replaces-mint at the cap: %v", err)
+	}
+	if _, _, ok := nodes.Lookup("n_cap0"); ok {
+		t.Fatal("the replaces-mint left the old row live")
+	}
+	list, err := nodes.ListForMember("ada")
+	if err != nil || len(list) != credstore.MaxNodeTokensPerMember {
+		t.Fatalf("ListForMember = %d rows %v; want the cap",
+			len(list), err)
 	}
 }

@@ -243,7 +243,7 @@ func TestAccountStatusRouteAgainstFingerprintStore(t *testing.T) {
 		t.Fatalf("append: %v", err)
 	}
 	nodes := credstore.NewNodeTokens(led)
-	if err := nodes.MintBound("n_a", "ntok_a", "alice"); err != nil {
+	if err := nodes.MintBound("n_a", "ntok_a", "alice", ""); err != nil {
 		t.Fatalf("mint: %v", err)
 	}
 	h := hub.New(hub.Config{Store: nodes})

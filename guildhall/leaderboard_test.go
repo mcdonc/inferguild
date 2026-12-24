@@ -380,7 +380,7 @@ func seedSideColumn(t *testing.T, led *ledger.Store) {
 		{"n1", "alice"}, {"n2", "alice"}, {"n3", "bob"},
 	} {
 		if err := nodes.MintBound(
-			bd.node, "ntok_"+bd.node+"_secret", bd.member,
+			bd.node, "ntok_"+bd.node+"_secret", bd.member, "",
 		); err != nil {
 			t.Fatalf("MintBound %s: %v", bd.node, err)
 		}
@@ -527,7 +527,7 @@ func TestLeaderboardCLINeverAdvertisedWithJobs(t *testing.T) {
 		t.Fatalf("EnsureMember erin: %v", err)
 	}
 	nodes := credstore.NewNodeTokens(led)
-	if err := nodes.MintBound("n5", "ntok_n5_secret", "erin"); err != nil {
+	if err := nodes.MintBound("n5", "ntok_n5_secret", "erin", ""); err != nil {
 		t.Fatalf("MintBound n5: %v", err)
 	}
 	start := time.Now().UTC().Truncate(time.Hour)

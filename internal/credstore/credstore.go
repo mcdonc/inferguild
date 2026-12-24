@@ -319,10 +319,11 @@ func (s *NodeTokens) Bind(nodeID, member string) error {
 // MaxNodeTokensPerMember caps one member's live node identities:
 // five machines is a fleet, and every mint is a live credential
 // until removed — an unbounded generator of rows is an
-// unbounded generator of secrets. The way back down is the
-// founder's member disable (there is no member-side single-node
-// revoke yet, #245); attach adopts standing identities instead of
-// re-minting, so ordinary re-runs never burn the cap.
+// unbounded generator of secrets. The way back down is a member-side
+// revoke (#245: `guild nodes revoke`, POST /nodes/{id}/revoke) or
+// the founder's member disable; attach adopts standing identities
+// instead of re-minting, and a --mint re-mint carries the identity
+// it replaces, so ordinary runs never burn the cap.
 const MaxNodeTokensPerMember = 5
 
 // ErrNodeQuota is MintBound's answer at the cap.
@@ -336,7 +337,16 @@ var ErrNodeQuota = fmt.Errorf(
 // check, the insert, and the binding one write, so a mint can
 // never land unbound or over quota. The row holds the token's
 // fingerprint, never its plaintext (#244).
-func (s *NodeTokens) MintBound(nodeID, token, member string) error {
+//
+// replaces names the identity the mint supersedes (#245): when it
+// is the caller's own live row, the same transaction revokes it
+// first, so a re-attach leaves one live row, not two, and a mint
+// at the cap still fits the revoked slot's place. A replaces that
+// names nothing, or names another member's node, deletes nothing —
+// the owner-scoped delete is the whole check.
+func (s *NodeTokens) MintBound(
+	nodeID, token, member, replaces string,
+) error {
 	if nodeID == "" || token == "" || member == "" {
 		return fmt.Errorf(
 			"credstore: mint-bound needs a node id, a token, and a member")
@@ -349,6 +359,15 @@ func (s *NodeTokens) MintBound(nodeID, token, member string) error {
 		if refuse {
 			return errors.New("credstore: the club's account binds no node " +
 				"— it serves nowhere")
+		}
+		if replaces != "" {
+			if _, err := q.DeleteNodeTokenOwnedBy(
+				context.Background(),
+				queries.DeleteNodeTokenOwnedByParams{
+					NodeID: replaces, Member: member,
+				}); err != nil {
+				return err
+			}
 		}
 		n, err := q.CountNodeTokensByMember(
 			context.Background(), member)
@@ -373,6 +392,73 @@ func (s *NodeTokens) MintBound(nodeID, token, member string) error {
 		return fmt.Errorf("credstore: mint node for %s: %w", member, err)
 	}
 	return nil
+}
+
+// NodeInfo is one of a member's live node identities as the
+// member-side read carries it (#245): the node id, the row's
+// issued stamp, and the last time the hall observed the node —
+// empty when the registry has not seen it. No credential material.
+type NodeInfo struct {
+	NodeID   string
+	Issued   string
+	LastSeen string
+}
+
+// ListForMember returns the member's live node identities (#245):
+// node id and issued stamp, in issued order, each carrying the
+// last-seen the absence registry holds when it knows one. The read
+// is the member's own account view — the listing `guild nodes`
+// draws — and carries no token, fingerprint, or plaintext.
+func (s *NodeTokens) ListForMember(member string) ([]NodeInfo, error) {
+	if member == "" {
+		return nil, fmt.Errorf("credstore: list needs a member, not empty")
+	}
+	q := queries.New(s.led.DB())
+	rows, err := q.NodeTokensByMember(context.Background(), member)
+	if err != nil {
+		return nil, fmt.Errorf("credstore: list member nodes: %w", err)
+	}
+	seen, err := q.LastSeenForNodes(context.Background(), member)
+	if err != nil {
+		return nil, fmt.Errorf("credstore: list member nodes: %w", err)
+	}
+	byNode := make(map[string]string, len(seen))
+	for _, r := range seen {
+		// MAX() over a TEXT column comes back untyped; the
+		// column's shape is the ledger's fixed-width UTC stamp.
+		if stamp, ok := r.LastSeen.(string); ok {
+			byNode[r.Node] = stamp
+		}
+	}
+	out := make([]NodeInfo, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, NodeInfo{
+			NodeID: r.NodeID, Issued: r.Issued, LastSeen: byNode[r.NodeID],
+		})
+	}
+	return out, nil
+}
+
+// RevokeOwned removes one of the member's own nodes (#245): the
+// delete is scoped to the owner, so a node bound to another member
+// (or unknown) deletes nothing and reports false — the route's
+// 404-oracle answer, decided by the write alone. The node's next
+// hello auth-fails, the daemon discards the identity, and
+// `guild attach` mints a fresh one.
+func (s *NodeTokens) RevokeOwned(nodeID, member string) (bool, error) {
+	if nodeID == "" || member == "" {
+		return false, fmt.Errorf(
+			"credstore: owned revoke needs a node id and a member")
+	}
+	n, err := queries.New(s.led.DB()).DeleteNodeTokenOwnedBy(
+		context.Background(),
+		queries.DeleteNodeTokenOwnedByParams{
+			NodeID: nodeID, Member: member,
+		})
+	if err != nil {
+		return false, fmt.Errorf("credstore: revoke owned node: %w", err)
+	}
+	return n > 0, nil
 }
 
 // Revoke removes a node's credential; an unknown node is an error.

@@ -111,6 +111,18 @@ scoped node identity alone. A node whose token is rejected
 (a revoked or replaced row) discards it and refuses — the fix is
 a fresh `guild attach`, not anything the daemon does on its own.
 
+The member sees and cleans up the identities minted against their
+account (#245). `GET /nodes` answers with the caller's live node
+identities: the node id, the issued stamp, and the last-seen when
+the registry knows one. The reply also carries the quota's cap.
+`POST /nodes/{id}/revoke` kills one of the caller's own; a
+stranger's node gets the same 404 sentence as an unknown id. The
+CLI verbs are `guild nodes` and `guild nodes revoke <node-id>`.
+
+`guild attach --mint` sends the standing identity in the mint's
+`replaces` field, and the mint's transaction revokes it. The
+re-mint leaves one live row, not two.
+
 The state dir is the daemon's whole configuration (#252). After a
 successful attach it holds three files: `node.json` (0600, the
 identity), `engine.json` (the engine config), and `catalog.pub`
@@ -996,7 +1008,9 @@ and a refusal is the fixed 401 or the route's own honest status.
 | ---- | ----- | ---- | --- |
 | join | `POST /invite/{code}/redeem` | the code | one redemption: the member token minted for the attested invitee (201, the token shown once) |
 | read the attestation | `GET /invite/{code}` | the code | who vouched for whom, until when (§10) |
-| mint a node identity | `POST /nodes` | member token | the node_id and ntok_ minted and bound to the caller in one ledger transaction (#242); the reply carries the plaintext once, and the row keeps only its SHA-256 fingerprint (#244) |
+| mint a node identity | `POST /nodes` | member token | the node_id and ntok_ minted and bound to the caller in one ledger transaction (#242); the reply carries the plaintext once, and the row keeps only its SHA-256 fingerprint (#244). An optional `replaces` field revokes the identity the mint supersedes in the same transaction (#245) |
+| list node identities | `GET /nodes` | member token | the caller's live node identities: node id, issued stamp, and last-seen when the registry knows one, plus the quota's cap (#245) |
+| revoke a node identity | `POST /nodes/{id}/revoke` | member token | one of the caller's own, by id; a stranger's node gets the same 404 sentence as an unknown id (#245) |
 | re-point the address | `POST /account/address` | member token | §10's address act, recorded as a member_events row |
 | endorse a member | `POST /account/endorse` | member token | the caller's vouch for the named member (#275), recorded as a member_events row; the vouched member's nodes take the caller's trusted-tier requests |
 | mint an API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
