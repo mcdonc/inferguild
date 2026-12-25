@@ -386,6 +386,12 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 		// #257: the prompt bills at the cache-discounted figure —
 		// the tokens the engine served from its prefix cache drop
 		// out of the billed prompt.
-		r.postSpend(j, discountedPrompt(m.Prompt, rep), m.Output, sharpened)
+		r.postSpend(j, discountedPrompt(m.Prompt, rep), m.Output)
+	}
+	// #336: the plausibility verdict no longer denies the credit.
+	// It becomes a member event on the node operator's tab, a
+	// conversation the founder can close by hand.
+	if sharpened {
+		r.flagPlausibility(j)
 	}
 }

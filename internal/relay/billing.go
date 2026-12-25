@@ -533,8 +533,8 @@ func (b *Billing) sharpened(model string, m *meter) bool {
 }
 
 // postSpend is the terminal posting (#34, its credit rules
-// refined by #35, its plausibility verdict by #36, its prices by
-// #42's manifest halves): the metering row's counts are priced —
+// refined by #35, its prices by #42's manifest halves): the
+// metering row's counts are priced —
 // prompt at the in-per-K half, output at the out-per-K half — and
 // posted
 // as one double entry — debit the requesting member, credit the
@@ -554,19 +554,16 @@ func (b *Billing) sharpened(model string, m *meter) bool {
 // zero-sum invariant holds by construction. A node with no
 // binding (or no identity store) posts the same self-dealt shape:
 // the entry kept for audit, the balance unchanged. A measured
-// rate above the band voids the credit leg — but only when there
-// is one: a void denies an earner, and a self-dealt entry has
-// none, so it posts unvoided and the #35 net-zero stands (the
-// verdict still lives on the row, sharpened per node). A voided
-// entry posts with Voided set — the debit stands, the
-// counterparty's balance never moves, and the replayed balances
-// dip below zero by the voided groats (the burn, honest: no
-// minting sink absorbs fraud). A
+// rate above the band no longer denies the credit (#336). The
+// entry posts as earned, and the verdict rides the metering row,
+// where flagPlausibility turns it into a member event. Money
+// moves on trust, and the flag opens a conversation the founder
+// can close by hand. A
 // zero cost posts nothing — a free model bills no groats, and the
 // metering row is that job's record. The post never refuses: the
 // job is done and the row stands whether the entry posts or not, so
 // a failed append is loud in the log and nothing else.
-func (r *Relay) postSpend(j *job, prompt, output int64, voided bool) {
+func (r *Relay) postSpend(j *job, prompt, output int64) {
 	if r.led == nil || r.cfg.Billing == nil {
 		return
 	}
@@ -574,15 +571,7 @@ func (r *Relay) postSpend(j *job, prompt, output int64, voided bool) {
 	if groats == 0 {
 		return
 	}
-	credit := j.member
-	if r.cfg.Identity != nil {
-		if _, m, ok := r.cfg.Identity.Lookup(j.nodeID); ok && m != "" {
-			credit = m
-		}
-	}
-	// A self-dealt entry has no earner to deny: the void targets
-	// the credit leg, and there is none.
-	voided = voided && credit != j.member
+	credit := r.creditMember(j)
 	// Both accounts must exist for the append's foreign keys; a
 	// self-dealt entry needs one.
 	parts := []string{j.member}
@@ -598,7 +587,7 @@ func (r *Relay) postSpend(j *job, prompt, output int64, voided bool) {
 	}
 	if _, err := r.led.Append(ledger.Entry{
 		Debit: j.member, Credit: credit, Groats: groats, Kind: "spend",
-		Job: j.id, Node: j.nodeID, Model: j.model, Voided: voided,
+		Job: j.id, Node: j.nodeID, Model: j.model,
 	}); err != nil {
 		// The entry is the billing record — a missing entry is
 		// loud, never silent, and never absorbed into the client's
@@ -607,5 +596,54 @@ func (r *Relay) postSpend(j *job, prompt, output int64, voided bool) {
 		r.log.Error("spend entry not written", "job", j.id,
 			"member", j.member, "counterparty", credit,
 			"groats", groats, "err", err)
+	}
+}
+
+// creditMember resolves the member a job's serving node pays.
+// It is identity's node→member binding (#20), or the requesting
+// member when the node has no binding. The latter is the
+// self-dealt shape, where both legs post to one account and the
+// balance is unchanged.
+func (r *Relay) creditMember(j *job) string {
+	if r.cfg.Identity != nil {
+		if _, m, ok := r.cfg.Identity.Lookup(j.nodeID); ok && m != "" {
+			return m
+		}
+	}
+	return j.member
+}
+
+// flagPlausibility is what a flagged job leaves behind (#336).
+// The measured delivery rate exceeded the model's band ceiling,
+// but the credit is not denied. The spend posted as earned, and
+// the verdict becomes a member event on the node operator's tab,
+// naming the job, the model, and the two rates. It is a
+// conversation, not a verdict. The founder reviews flagged jobs
+// and reverses a real problem by hand. The measurement is the
+// gateway's alone: delivered output tokens over the relay's own
+// first-to-last delta window, the figure sharpened judged. It is
+// never the node's count or its clock.
+func (r *Relay) flagPlausibility(j *job) {
+	if r.led == nil || r.cfg.Billing == nil {
+		return
+	}
+	ceiling := r.cfg.Billing.ceiling(j.model)
+	if ceiling <= 0 {
+		return
+	}
+	w, ok := j.meter.window()
+	if !ok {
+		return
+	}
+	rate := float64(j.meter.outputTokens()) / w.Seconds()
+	detail := fmt.Sprintf(
+		"job %s on %s delivered %.0f tok/s, above the %.0f tok/s ceiling; "+
+			"check your node's config",
+		j.id, j.model, rate, ceiling,
+	)
+	if err := r.led.AddMemberEvent(
+		r.creditMember(j), ledger.EventPlausibility, detail,
+	); err != nil {
+		r.log.Error("plausibility event not written", "job", j.id, "err", err)
 	}
 }
