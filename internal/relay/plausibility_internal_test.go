@@ -27,7 +27,7 @@ func delta(text string) *protocol.StreamDelta {
 
 // TestSharpenedArithmetic pins the verdict's exact rule: the
 // measured rate — delivered output tokens over the relay's own
-// first-to-last window — voids only strictly above the ceiling.
+// first-to-last window — flags only strictly above the ceiling.
 func TestSharpenedArithmetic(t *testing.T) {
 	// 8 deltas of 4 bytes, 100ms apart: 32 bytes → 8 tokens over
 	// 700ms — 8/0.7 ≈ 11.43 tok/s.
@@ -42,7 +42,7 @@ func TestSharpenedArithmetic(t *testing.T) {
 		ceiling float64
 		want    bool
 	}{
-		{"above the ceiling voids", 11, true},
+		{"above the ceiling flags", 11, true},
 		{"exactly at the ceiling is inside", 11.428571428571429, false},
 		{"far inside passes", 1e9, false},
 	}
@@ -101,11 +101,11 @@ func TestSharpenedBandPerModel(t *testing.T) {
 	m.saw(delta("abcd"))
 	m.deliver(delta("abcd"))
 	b := &Billing{
-		BandDefault: 1e-6, // voids everything multi-delta
+		BandDefault: 1e-6, // flags everything multi-delta
 		Bands:       map[string]float64{"m-loose": 1e9, "m-off": 0},
 	}
 	if !b.sharpened("m-q4", m) {
-		t.Error("the default band voids the unlisted model")
+		t.Error("the default band flags the unlisted model")
 	}
 	if b.sharpened("m-loose", m) {
 		t.Error("the per-model loose band admits it")

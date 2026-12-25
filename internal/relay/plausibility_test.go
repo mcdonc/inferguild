@@ -22,7 +22,7 @@ import (
 // --- allows are flagged for review (#336), not denied
 
 // The bands in these tests are deliberately absurd — 1e-6 tok/s
-// voids any multi-delta stream the test can produce, 1e9 admits
+// flags any multi-delta stream the test can produce, 1e9 admits
 // any — so the verdicts are deterministic whatever the machine's
 // real timing; the arithmetic at realistic rates is pinned in the
 // internal tests.
@@ -115,6 +115,9 @@ func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 		if !strings.Contains(ev.Detail, "m-q4") {
 			t.Fatalf("plausibility event detail %q does not name the model", ev.Detail)
 		}
+		if !strings.Contains(ev.Detail, "n_a") {
+			t.Fatalf("plausibility event detail %q does not name the node", ev.Detail)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
 	}
@@ -122,7 +125,7 @@ func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 
 // TestPlausibleSpeedEarnsNormally is the regression guard: a stream
 // inside the band posts the ordinary credit-rules entry — the check
-// must not void honest nodes.
+// must not flag honest nodes.
 func TestPlausibleSpeedEarnsNormally(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -276,7 +279,7 @@ func TestLyingReportChangesNoVerdict(t *testing.T) {
 	body := chatBody("m-q4", "hi", true)
 	// The report is absurd — a billion tokens against a two-word
 	// exchange. If the report were the measurement, the rate would
-	// void the node; the gateway's count says the stream is slow.
+	// flag the node; the gateway's count says the stream is slow.
 	jobs := serveEvents(
 		n,
 		[]string{"hello", " guild"},
@@ -478,7 +481,7 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 // ~50ms apart — 16 bytes over three intervals is 4 tokens in
 // ~150ms ≈ 27 tok/s — and the band sits ~2× above it: loose
 // enough for scheduling jitter, tight enough that the absurd-band
-// void tests bracket the other side.
+// flag tests bracket the other side.
 func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -533,7 +536,7 @@ func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	row := waitMetered(t, led, job)
 	if row.Sharpened {
 		t.Fatalf(
-			"a ~20 tok/s stream was voided at a 60 tok/s band — the paced rate is " +
+			"a ~20 tok/s stream was flagged at a 60 tok/s band — the paced rate is " +
 				"inside",
 		)
 	}

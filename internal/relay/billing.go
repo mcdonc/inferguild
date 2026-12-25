@@ -640,10 +640,11 @@ func (r *Relay) flagPlausibility(j *job, rate, ceiling float64) {
 		return
 	}
 	credit := r.creditMember(j)
-	// A self-dealt job has no distinct node operator to notify:
-	// the member is both requester and server, so there is no one
-	// to tell to check their node. The flag targets the operator,
-	// so it stays silent here — matching the old self-deal void
+	// The flag targets the node operator, and a self-dealt job has
+	// no identified one: with a binding the operator is the
+	// requester themselves, and with no binding the node is
+	// unidentified. Either way there is no operator to notify, so
+	// the flag stays silent — matching the old self-deal void
 	// exemption (#336).
 	if credit == j.member {
 		return
