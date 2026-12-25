@@ -253,6 +253,13 @@ func TestSendThroughSelfSignedLoopbackRelay(t *testing.T) {
 // production before the loopback branch.
 func TestSendRefusesUntrustedCertOffLoopback(t *testing.T) {
 	addr := nonLoopbackIP(t)
+	// The address is bindable-in-name-only on some machines; a
+	// listen failure there is an environment gap, not a defect.
+	probe, err := net.Listen("tcp", net.JoinHostPort(addr, "0"))
+	if err != nil {
+		t.Skipf("cannot bind a relay to %s: %v", addr, err)
+	}
+	_ = probe.Close()
 	s := serveScratchOn(
 		t, net.JoinHostPort(addr, "0"), true,
 		selfSignedCert(t, "scratch.example.com"),
@@ -261,7 +268,7 @@ func TestSendRefusesUntrustedCertOffLoopback(t *testing.T) {
 		Addr: s.ln.Addr().String(),
 		From: "hall@guild.example",
 	}
-	err := sender.Send("cy@example.com", "your invitation", "body")
+	err = sender.Send("cy@example.com", "your invitation", "body")
 	if err == nil {
 		t.Fatal("an untrusted certificate off loopback was accepted")
 	}
