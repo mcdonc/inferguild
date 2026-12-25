@@ -26,7 +26,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -72,7 +71,11 @@ func overlayMemberConfig(
 	log *slog.Logger, cmd *cobra.Command,
 	explicit map[string]bool, hallFlag string,
 ) (*memberConfig, int) {
-	cfg, err := loadMemberConfig(cmd, explicit)
+	cfg, note, err := loadMemberConfig(cmd, explicit)
+	if note != "" {
+		log.Warn("guild: the member config", "verb",
+			strings.TrimPrefix(cmd.CommandPath(), "guild "), "note", note)
+	}
 	if err == nil && cfg.hall != "" && !explicit[hallFlag] {
 		err = cmd.Flags().Set(hallFlag, cfg.hall)
 	}
@@ -89,17 +92,20 @@ func overlayMemberConfig(
 // no-change path; a missing explicit file refuses, the operator
 // asked for that file. An explicitly set but empty path refuses too:
 // `--config "$UNSET_VAR"` is a shell bug, not a request for the
-// default file.
+// default file. The middle return is a warning note, empty unless the
+// default file is missing while a config sits at the documented path;
+// the caller surfaces it and keeps loading. It is never a refusal, an
+// explicit $XDG_CONFIG_HOME is the member's choice (#324).
 func loadMemberConfig(
 	cmd *cobra.Command, explicit map[string]bool,
-) (*memberConfig, error) {
+) (*memberConfig, string, error) {
 	path := ""
 	if f := cmd.Flags().Lookup("config"); f != nil {
 		path = f.Value.String()
 	}
 	if path == "" {
 		if explicit["config"] {
-			return nil, fmt.Errorf(
+			return nil, "", fmt.Errorf(
 				"--config names no file: the flag is set but empty; " +
 					"name a file, or unset the flag for the XDG default",
 			)
@@ -107,19 +113,17 @@ func loadMemberConfig(
 		path = defaultMemberConfigPath()
 	}
 	if path == "" {
-		return &memberConfig{}, nil
+		return &memberConfig{}, "", nil
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) && !explicit["config"] {
-			if note := misplacedConfigNote(path); note != "" {
-				return nil, errors.New(note)
-			}
-			return &memberConfig{}, nil
+			return &memberConfig{}, misplacedConfigNote(path), nil
 		}
-		return nil, fmt.Errorf("reading config %s: %w", path, err)
+		return nil, "", fmt.Errorf("reading config %s: %w", path, err)
 	}
-	return parseMemberConfig(data, path)
+	cfg, err := parseMemberConfig(data, path)
+	return cfg, "", err
 }
 
 // parseMemberConfig parses the file's bytes into the config. A key
@@ -206,24 +210,27 @@ func documentedMemberConfigPath() string {
 	return filepath.Join(home, ".config", "guild", "config.yaml")
 }
 
-// misplacedConfigNote reports the silent miss the docs never allowed:
-// the resolved default holds no file, yet a config sits at the location
+// misplacedConfigNote reports the miss the docs never allowed: the
+// resolved default holds no file, yet a config sits at the location
 // JOINING.md documents and the resolved path is not that one. The
-// member's file is there and was not read, so the load says so instead
-// of answering an empty config (#324). Empty string when there is
-// nothing to report.
+// member's file is there and was not read, so the load says so. It is
+// a warning, never a refusal: an explicit $XDG_CONFIG_HOME is the
+// member's choice to make, and the empty config is what the spec
+// promises when that directory holds no file (#324). Empty string when
+// there is nothing to report.
 func misplacedConfigNote(resolved string) string {
 	doc := documentedMemberConfigPath()
 	if doc == "" || doc == resolved {
 		return ""
 	}
-	if _, err := os.Stat(doc); err != nil {
+	info, err := os.Stat(doc)
+	if err != nil || !info.Mode().IsRegular() {
 		return ""
 	}
 	return fmt.Sprintf(
-		"a member config exists at %s, but the default resolves to %s "+
-			"and that file is absent, so it was not read; unset "+
-			"$XDG_CONFIG_HOME or move the file to the resolved path",
-		doc, resolved,
+		"a member config exists at %s but was not read: the default "+
+			"resolves to %s, which holds no config; move the file to %s "+
+			"to have it used",
+		doc, resolved, resolved,
 	)
 }

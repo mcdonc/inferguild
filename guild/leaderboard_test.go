@@ -49,10 +49,14 @@ func newBoardStub(t *testing.T, body string, status int) *boardStub {
 func clearMemberEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	// The misplaced-config note (#324) consults ~/.config; an empty
-	// HOME keeps a developer's real file from turning these runs into
-	// a refusal, the way the XDG line above keeps config out.
-	t.Setenv("HOME", t.TempDir())
+	// A developer's real ~/.config/guild/config.yaml must not leak in:
+	// it would fire the misplaced-config warning (#324) and make
+	// stderr depend on the home the run happens under. HOME is the
+	// Unix variable, USERPROFILE the Windows one; Go's UserHomeDir
+	// reads each on its platform.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("GUILD_TOKEN", "mt_lb_test")
 	t.Setenv("GUILD_HALL", "")
 }

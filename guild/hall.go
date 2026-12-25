@@ -53,7 +53,8 @@ func addMemberFlags(cmd *cobra.Command) {
 		"path to the member config file (#226): its hall fills --hall "+
 			"when the command line left it alone, and its tokenfile names "+
 			"the member token's file; default "+
-			"$XDG_CONFIG_HOME/guild/config.yaml")
+			"$XDG_CONFIG_HOME/guild/config.yaml, else "+
+			"~/.config/guild/config.yaml")
 }
 
 // hallOf resolves the base URL: the flag (which already carries the

@@ -229,14 +229,16 @@ func TestMemberConfigUnknownKeys(t *testing.T) {
 
 // TestMemberConfigNoFile pins the no-change path: an empty XDG dir
 // (no config file) leaves the verbs exactly as they were — the flag
-// and the environment alone carry the invocation. HOME is emptied too:
-// the misplaced-config note (#324) consults ~/.config, and a developer
-// machine that holds a real file there must not turn this run into a
-// refusal.
+// and the environment alone carry the invocation. HOME and USERPROFILE
+// are emptied too: a developer's real ~/.config/guild/config.yaml
+// would otherwise fire the misplaced-config warning (#324) and make
+// stderr depend on the home the run happens under.
 func TestMemberConfigNoFile(t *testing.T) {
 	st := newMemberStub(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("GUILD_TOKEN", "mt_nofile_test")
 	t.Setenv("GUILD_HALL", "")
 
@@ -505,6 +507,7 @@ func TestMemberConfigHomeFallback(t *testing.T) {
 	}
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("GUILD_TOKEN", "mt_home_test")
 
 	code, out, _ := execGuild(t, "tab")
@@ -520,36 +523,48 @@ func TestMemberConfigHomeFallback(t *testing.T) {
 	}
 }
 
-// TestMemberConfigMisplacedDiagnostic pins #324's safety net: the
-// default resolves to an absent file ($XDG_CONFIG_HOME points at a
-// directory with no guild config), but a config sits at the location
-// JOINING.md documents. The load refuses instead of answering a silent
-// empty config, and the error names the file that was not read.
+// TestMemberConfigMisplacedDiagnostic pins #324's safety net as a
+// warning, not a refusal: the default resolves to an absent file
+// ($XDG_CONFIG_HOME points at a directory with no guild config), but a
+// config sits at the location JOINING.md documents. The XDG override is
+// honored — the verb runs off the flag and the environment, and the
+// unread config's tokenfile is never used — while the warning names the
+// file that was not read.
 func TestMemberConfigMisplacedDiagnostic(t *testing.T) {
+	st := newMemberStub(t)
 	home := t.TempDir()
 	dir := filepath.Join(home, ".config", "guild")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	body := "hall: https://hall.example\n"
+	// A key the unread config would name if it were read. The file
+	// carries no hall, so the stub hall below is the only one in play;
+	// the tokenfile is what tells us whether the config was read, since
+	// a file's tokenfile outranks the environment.
+	stale := filepath.Join(home, "stale-key")
+	if err := os.WriteFile(stale, []byte("mt_stale_key"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(dir, "config.yaml")
+	body := "tokenfile: " + stale + "\n"
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // set, holds no guild config
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("GUILD_TOKEN", "mt_diag_test")
 
-	code, _, errOut := execGuild(t, "tab")
-	if code != 2 {
-		t.Fatalf("misplaced config: exit %d, want 2; output %s", code,
-			errOut)
+	code, out, errOut := execGuild(t, "tab", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("a misplaced config warns, it does not refuse: exit %d, "+
+			"output %s", code, out)
+	}
+	if st.bearer != "Bearer mt_diag_test" {
+		t.Fatalf("the unread config's tokenfile was used: %q", st.bearer)
 	}
 	if !strings.Contains(errOut, path) {
-		t.Fatalf("error does not name the documented file:\n%s", errOut)
-	}
-	if !strings.Contains(errOut, "was not read") {
-		t.Fatalf("error lacks the not-read sentence:\n%s", errOut)
+		t.Fatalf("the warning does not name the unread file:\n%s", errOut)
 	}
 }
 
