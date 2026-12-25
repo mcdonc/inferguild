@@ -38,8 +38,8 @@ func startSignupPage(
 }
 
 // startSignupPageAt mounts the same routes over a named origin — the
-// fallback and release-divergence branches of the cash-in page need
-// origins the canned helper never builds (#330).
+// fallback branch of the cash-in page needs an origin the canned
+// helper never builds (#330).
 func startSignupPageAt(
 	t *testing.T,
 	lookup func(string) (foyer.InviteView, error),
