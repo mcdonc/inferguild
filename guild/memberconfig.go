@@ -26,6 +26,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -111,6 +112,9 @@ func loadMemberConfig(
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) && !explicit["config"] {
+			if note := misplacedConfigNote(path); note != "" {
+				return nil, errors.New(note)
+			}
 			return &memberConfig{}, nil
 		}
 		return nil, fmt.Errorf("reading config %s: %w", path, err)
@@ -176,13 +180,50 @@ func unknownMemberConfigKey(key, path string) error {
 		"keys are hall, tokenfile", path, key)
 }
 
-// defaultMemberConfigPath is the XDG default: $XDG_CONFIG_HOME, else
-// ~/.config, with the guild's file beneath. An empty string means no
-// config directory resolves and there is no default file to read.
+// defaultMemberConfigPath resolves the default file: $XDG_CONFIG_HOME
+// when it is set, else ~/.config, with the guild's file beneath. These
+// are the two locations JOINING.md names, on every platform. The
+// resolution is spelled out rather than left to os.UserConfigDir: that
+// helper's platform convention picks ~/Library/Application Support on
+// macOS, a location the docs never promised, so a member's
+// ~/.config/guild/config.yaml went unread there (#324). An empty
+// string means no config directory resolves and there is no default
+// file to read.
 func defaultMemberConfigPath() string {
-	dir, err := os.UserConfigDir()
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		return filepath.Join(dir, "guild", "config.yaml")
+	}
+	return documentedMemberConfigPath()
+}
+
+// documentedMemberConfigPath is the location JOINING.md promises when
+// $XDG_CONFIG_HOME is not set: ~/.config/guild/config.yaml.
+func documentedMemberConfigPath() string {
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(dir, "guild", "config.yaml")
+	return filepath.Join(home, ".config", "guild", "config.yaml")
+}
+
+// misplacedConfigNote reports the silent miss the docs never allowed:
+// the resolved default holds no file, yet a config sits at the location
+// JOINING.md documents and the resolved path is not that one. The
+// member's file is there and was not read, so the load says so instead
+// of answering an empty config (#324). Empty string when there is
+// nothing to report.
+func misplacedConfigNote(resolved string) string {
+	doc := documentedMemberConfigPath()
+	if doc == "" || doc == resolved {
+		return ""
+	}
+	if _, err := os.Stat(doc); err != nil {
+		return ""
+	}
+	return fmt.Sprintf(
+		"a member config exists at %s, but the default resolves to %s "+
+			"and that file is absent, so it was not read; unset "+
+			"$XDG_CONFIG_HOME or move the file to the resolved path",
+		doc, resolved,
+	)
 }

@@ -49,6 +49,10 @@ func newBoardStub(t *testing.T, body string, status int) *boardStub {
 func clearMemberEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	// The misplaced-config note (#324) consults ~/.config; an empty
+	// HOME keeps a developer's real file from turning these runs into
+	// a refusal, the way the XDG line above keeps config out.
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("GUILD_TOKEN", "mt_lb_test")
 	t.Setenv("GUILD_HALL", "")
 }

@@ -149,6 +149,10 @@ func newAttachEnv(t *testing.T) *attachEnv {
 	// The XDG config default must not leak a tokenfile into the
 	// test's resolution.
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	// The misplaced-config note (#324) consults ~/.config; an empty
+	// HOME keeps a developer's real file from turning these runs into
+	// a refusal, the way the XDG line above keeps its tokenfile out.
+	t.Setenv("HOME", t.TempDir())
 	return e
 }
 
