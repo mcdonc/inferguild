@@ -671,6 +671,47 @@ func TestDuplicateDialReplaces(t *testing.T) {
 	})
 }
 
+// TestLastAdvertisedCarriesAcrossReconnect pins #317's hub memory:
+// the per-model "last advertised" stamp survives a reconnect under the
+// same node id, so the router can answer "restarting, retry shortly"
+// while the fresh session has yet to advertise. The stamp is a deep
+// copy too — mutating a returned snapshot cannot corrupt the
+// registry's memory, the same contract as the capacity copy.
+func TestLastAdvertisedCarriesAcrossReconnect(t *testing.T) {
+	h, srv := startTestHub(t, nil)
+	c1 := dialNode(t, srv, true)
+	c1.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c1)
+	c1.send(t, testCapacity(protocol.NodeStateActive))
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return !n.LastAdvertised["m-q4"].IsZero()
+	})
+
+	// Reconnect under the same id: the stamp crosses over even before
+	// the fresh session advertises anything.
+	c2 := dialNode(t, srv, true)
+	c2.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c2)
+	c1.recvErr(t, 2*time.Second)
+
+	n, _ := nodeState(t, h, testNodeID)
+	if n.LastAdvertised["m-q4"].IsZero() {
+		t.Errorf(
+			"LastAdvertised[m-q4] did not carry across the reconnect: %+v",
+			n.LastAdvertised,
+		)
+	}
+
+	// Deep copy: mutating the returned snapshot cannot corrupt the
+	// registry's memory.
+	n.LastAdvertised["m-q4"] = time.Time{}
+	n2, _ := nodeState(t, h, testNodeID)
+	if n2.LastAdvertised["m-q4"].IsZero() {
+		t.Errorf("registry LastAdvertised corrupted via returned copy")
+	}
+}
+
 // TestHandshakeBadFirstFrame pins every first-frame failure branch
 // of the handshake: a well-formed non-hello, garbage JSON, and a
 // binary frame all get bad_message, close, and no registry entry.

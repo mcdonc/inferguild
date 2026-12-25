@@ -197,3 +197,166 @@ func TestUnknownModel(t *testing.T) {
 		t.Fatalf("error code %q", body.Error.Code)
 	}
 }
+
+// --- #317: the restart window. A model whose only server advertised
+// --- it within the window and is now unreachable — re-dialed but not
+// --- yet advertising, or unhealthy while it re-verifies — is "not
+// --- now," not "never": the retryable 503 model_unavailable, not the
+// --- 404 model_not_found. The window is bounded — past it the memory
+// --- retires and the 404 returns — and it is classification-only:
+// --- nothing dispatches to a node that has not re-advertised the
+// --- model, and an active node that simply stopped carrying it is a
+// --- 404, not a restart.
+
+// TestRestartWindowAnswersUnavailable pins the retryable 503 across
+// the two unreachable shapes the registry can tell apart from
+// "never": a node that re-dialed under the same id but has not
+// advertised yet (its restart memory crossed the reconnect), and a
+// node that is advertising without the model while it re-verifies
+// (unhealthy, the boot shape). Neither dispatches.
+func TestRestartWindowAnswersUnavailable(t *testing.T) {
+	t.Run("reconnecting", func(t *testing.T) {
+		h, srv := startRelay(t, nil)
+		n := dialFakeNode(t, srv, "n_a")
+		n.advertise(protocol.NodeStateActive, "m-q4", 2)
+		waitActive(t, h, "n_a")
+		n.close()
+		waitOffline(t, h, "n_a")
+
+		// The same id redials; the restart memory crossed the
+		// reconnect, but the fresh session has not advertised yet.
+		n2 := dialFakeNode(t, srv, "n_a")
+		resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf(
+				"reconnecting: status %d, want 503 model_unavailable",
+				resp.StatusCode,
+			)
+		}
+		_, typ, code := errorEnvelope(t, resp)
+		if code != "model_unavailable" || typ != "server_error" {
+			t.Fatalf(
+				"reconnecting envelope = %q/%q, want "+
+					"model_unavailable/server_error",
+				code, typ,
+			)
+		}
+		// Classification-only: the un-advertised session must not
+		// receive a job off the carried-over memory.
+		if m := n2.recvMaybe(150 * time.Millisecond); m != nil {
+			t.Fatalf(
+				"reconnecting node received %T — carried memory must not route",
+				m,
+			)
+		}
+	})
+
+	t.Run("verifying", func(t *testing.T) {
+		h, srv := startRelay(t, nil)
+		n := dialFakeNode(t, srv, "n_a")
+		n.advertise(protocol.NodeStateActive, "m-q4", 2)
+		waitActive(t, h, "n_a")
+		// The node re-advertises unhealthy carrying a different
+		// model: m-q4 is out of the frame while it re-verifies, and
+		// the node is not active — the boot shape (#317's step 3).
+		n.advertiseSlots(protocol.NodeStateUnhealthy, []protocol.ModelSlot{{
+			ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+		}})
+		waitSlots(t, h, "n_a", []protocol.ModelSlot{{
+			ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+		}})
+
+		resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf(
+				"verifying: status %d, want 503 model_unavailable",
+				resp.StatusCode,
+			)
+		}
+		_, typ, code := errorEnvelope(t, resp)
+		if code != "model_unavailable" || typ != "server_error" {
+			t.Fatalf(
+				"verifying envelope = %q/%q, want "+
+					"model_unavailable/server_error",
+				code, typ,
+			)
+		}
+		if m := n.recvMaybe(150 * time.Millisecond); m != nil {
+			t.Fatalf(
+				"verifying node received %T — must not dispatch to a "+
+					"node not advertising the model",
+				m,
+			)
+		}
+	})
+}
+
+// TestRestartWindowExpiresToNotFound pins the window's bound: once a
+// node has been gone past the restart window its memory retires and
+// the answer reverts to the 404 — a node dead for good must not keep
+// promising its return. The sleep bounds the test: time.Sleep
+// guarantees at least the window plus the sleep, so the memory is
+// unambiguously old by the request.
+func TestRestartWindowExpiresToNotFound(t *testing.T) {
+	h, srv := startRelay(t, func(cfg *relay.Config) {
+		cfg.RestartWindow = 50 * time.Millisecond
+	})
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 2)
+	waitActive(t, h, "n_a")
+	n.close()
+	waitOffline(t, h, "n_a")
+
+	time.Sleep(120 * time.Millisecond)
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf(
+			"past the window: status %d, want 404 model_not_found",
+			resp.StatusCode,
+		)
+	}
+	_, typ, code := errorEnvelope(t, resp)
+	if code != "model_not_found" || typ != "invalid_request_error" {
+		t.Fatalf(
+			"past the window: envelope = %q/%q, want "+
+				"model_not_found/invalid_request_error",
+			code, typ,
+		)
+	}
+}
+
+// TestRestartWindowDoesNotFireForActiveNode pins the window's other
+// bound: a node that is connected and active and simply not carrying
+// the model has made its decision — the model went cold there, not
+// the node going away — so the answer stays the 404, not the restart
+// window's 503. This is also the shape #275's trust boundary leans
+// on: an endorsed node that stopped serving a model must not read as
+// "restarting" to a requester whose universe excludes the nodes that
+// still serve it.
+func TestRestartWindowDoesNotFireForActiveNode(t *testing.T) {
+	h, srv := startRelay(t, nil)
+	n := dialFakeNode(t, srv, "n_a")
+	n.advertise(protocol.NodeStateActive, "m-q4", 2)
+	waitActive(t, h, "n_a")
+	// The node stays active but stops carrying m-q4.
+	n.advertise(protocol.NodeStateActive, "m-other", 1)
+	waitSlots(t, h, "n_a", []protocol.ModelSlot{{
+		ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+	}})
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf(
+			"active node dropped the model: status %d, want 404 — "+
+				"the restart window must not fire for an active node",
+			resp.StatusCode,
+		)
+	}
+	_, _, code := errorEnvelope(t, resp)
+	if code != "model_not_found" {
+		t.Fatalf(
+			"active node dropped the model: code %q, want model_not_found",
+			code,
+		)
+	}
+}

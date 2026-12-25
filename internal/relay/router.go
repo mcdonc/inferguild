@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"net/http"
 	"sort"
 
 	"github.com/mcdonc/inferguild/internal/hub"
@@ -101,6 +102,16 @@ const (
 	// bit at all — the refusal is logged for the operator, not the
 	// client.
 	pickPolicyGated
+	// pickRestarting (#317): no connected node advertises the model,
+	// but an endorsed node advertised it within the restart window and
+	// is now unreachable — offline mid-restart, re-dialed but not yet
+	// re-advertised, or advertising without the model while it
+	// re-verifies. The model is served; its server is coming back, so
+	// this answers 503 model_unavailable — "retry shortly" — not the
+	// 404 that means "never". The window is what separates "coming
+	// back" from "gone": past it, the memory retires and the answer
+	// falls back to the 404 it was before.
+	pickRestarting
 )
 
 // pickNode chooses the node for one dispatch: the member's pinned
@@ -271,6 +282,13 @@ func (r *Relay) pickNode(
 //     a route is a dispatch gate. A scan that failed with a free slot
 //     present means a gate refused it, and the router's deliberate
 //     non-leakage keeps the answer a 404.
+//   - pickRestarting (503, #317): no connected node advertises the
+//     model, but an endorsed node advertised it within the restart
+//     window and is now unreachable — restarting, re-dialing, or
+//     re-verifying. The model is served and its server is coming
+//     back, so the answer is the retryable 503, not the 404 that
+//     means "never". The window bounds the promise: past it the
+//     memory retires and the answer reverts to the 404.
 //
 // The caller consults this reason only on a first attempt, where
 // excluded is empty and the registry snapshot is the whole story. On
@@ -303,6 +321,13 @@ func (r *Relay) classifyPickFailure(
 			}
 		}
 	}
+	// Nothing advertises the model, but an endorsed node carried it
+	// within the restart window and is unreachable now: its server is
+	// coming back, so the answer is "retry shortly," not "never"
+	// (#317).
+	if !advertised && r.servedRecently(nodes, model, endorsed) {
+		return pickRestarting
+	}
 	switch {
 	case !advertised:
 		return pickNotServed
@@ -310,6 +335,67 @@ func (r *Relay) classifyPickFailure(
 		return pickPolicyGated
 	default:
 		return pickNoCapacity
+	}
+}
+
+// servedRecently reports whether an endorsed node carried the model
+// in a recent advertisement and is not active right now — offline
+// mid-restart (its entry keeps the memory), re-dialed but not yet
+// advertising, or unhealthy while it re-verifies (#317). A node that
+// is connected and active and simply not carrying the model has made
+// its decision: the model went cold there, not the node going away
+// (#275's universe keeps that a 404), so it does not count. The
+// window is the bound: past it the memory retires and the node stops
+// counting as coming back.
+func (r *Relay) servedRecently(
+	nodes []hub.Node, model string, endorsed map[string]bool,
+) bool {
+	now := r.cfg.Now()
+	for _, n := range nodes {
+		if !r.ownerEndorsed(n, endorsed) {
+			continue
+		}
+		if n.Connected && n.State == protocol.NodeStateActive {
+			continue
+		}
+		if at, ok := n.LastAdvertised[model]; ok &&
+			now.Sub(at) < r.cfg.RestartWindow {
+			return true
+		}
+	}
+	return false
+}
+
+// answerNoRoute answers a first-attempt pick failure with the
+// honest status (#294, #317). A model the registry does not serve —
+// the catalog does not list it, or no node advertised it within the
+// restart window — is a 404 model_not_found: the guild does not have
+// what the client asked for. A model that is served but has no
+// capacity right now (every advertising node full or not active) is
+// a 503 overloaded: the client should retry, not give up or fall back
+// to another provider. A model whose server is restarting — an
+// endorsed node advertised it within the window and is now
+// unreachable (#317) — is a 503 model_unavailable: the same "retry
+// shortly," because the server is coming back. A policy-gated refusal
+// stays a 404 — the router does not leak which gate bit, or that one
+// bit at all (the refusal is logged for the operator).
+func (r *Relay) answerNoRoute(
+	w http.ResponseWriter,
+	reason pickReason,
+	model string,
+) {
+	switch reason {
+	case pickNoCapacity:
+		writeHTTPError(w, http.StatusServiceUnavailable, "server_error",
+			"overloaded", "no node could take the job for "+model)
+	case pickRestarting:
+		writeHTTPError(w, http.StatusServiceUnavailable, "server_error",
+			"model_unavailable",
+			"the node serving "+model+
+				" is restarting or re-verifying; retry shortly")
+	default:
+		writeHTTPError(w, http.StatusNotFound, "invalid_request_error",
+			"model_not_found", "no node is serving "+model)
 	}
 }
 

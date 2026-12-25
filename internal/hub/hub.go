@@ -174,6 +174,15 @@ func (c *Config) setDefaults() {
 // connection is gone. EngineBuild is the build number hello's
 // daemon.engine reported, when its identity names one — a reported
 // fact now (§3), floored against nothing (#110).
+//
+// LastAdvertised (#317) is the restart window's memory: per model,
+// when this node last carried it in a capacity advertisement. It
+// outlives the advertisement it was learned from — a model that drops
+// out of a later frame keeps its timestamp, and a reconnect carries
+// the map across — so the router can tell "this node served the model
+// moments ago and is restarting or re-verifying" from "no node ever
+// served it." It is classification-only: the router never routes on
+// it (servesModel and judge read Capacity and State, never this).
 type Node struct {
 	ID          string
 	Connected   bool
@@ -181,6 +190,8 @@ type Node struct {
 	LastSeen    time.Time
 	EngineBuild int
 	Capacity    *protocol.Capacity
+
+	LastAdvertised map[string]time.Time
 }
 
 // entry is the registry's live record: the snapshot (node) plus the
@@ -416,14 +427,22 @@ func (h *Hub) Send(nodeID string, msg protocol.Message) error {
 func (h *Hub) register(s *session) (replaced *session) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// The restart window's memory (#317) crosses the reconnect: a
+	// node that re-dials under the same id keeps the models it last
+	// advertised, so the router can answer "restarting" rather than
+	// "never" while the fresh session has yet to advertise. The map
+	// is cloned so the successor owns it outright.
+	var lastAd map[string]time.Time
 	if e, ok := h.nodes[s.nodeID]; ok {
 		replaced = e.session
+		lastAd = copyStringTimeMap(e.node.LastAdvertised)
 	}
 	h.nodes[s.nodeID] = &entry{
 		node: Node{
-			ID:          s.nodeID,
-			Connected:   true,
-			EngineBuild: s.engineBuild,
+			ID:             s.nodeID,
+			Connected:      true,
+			EngineBuild:    s.engineBuild,
+			LastAdvertised: lastAd,
 		},
 		session: s,
 	}
@@ -437,9 +456,21 @@ func (h *Hub) updateCapacity(s *session, c *protocol.Capacity) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if e, ok := h.nodes[s.nodeID]; ok && e.session == s {
+		now := h.cfg.Now()
 		e.node.State = c.State
 		e.node.Capacity = copyCapacity(c)
-		e.node.LastSeen = h.cfg.Now()
+		e.node.LastSeen = now
+		// The restart window's memory (#317): stamp every model this
+		// ad carries. A model absent from a later frame keeps its
+		// stamp — the recency window, not an explicit delete, retires
+		// it — so a model that briefly drops out (re-verifying) is
+		// still remembered as recently served.
+		if e.node.LastAdvertised == nil {
+			e.node.LastAdvertised = make(map[string]time.Time, len(c.Models))
+		}
+		for _, ms := range c.Models {
+			e.node.LastAdvertised[ms.ID] = now
+		}
 	}
 }
 
@@ -473,6 +504,7 @@ func (h *Hub) dropSession(s *session) {
 func (n Node) snapshot() Node {
 	out := n
 	out.Capacity = copyCapacity(n.Capacity)
+	out.LastAdvertised = copyStringTimeMap(n.LastAdvertised)
 	return out
 }
 
@@ -495,6 +527,19 @@ func copyStringFloatMap(m map[string]float64) map[string]float64 {
 		return nil
 	}
 	out := make(map[string]float64, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// copyStringTimeMap copies the restart window's memory (#317); nil
+// preserves as nil, the same contract as the bench copy above.
+func copyStringTimeMap(m map[string]time.Time) map[string]time.Time {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]time.Time, len(m))
 	for k, v := range m {
 		out[k] = v
 	}
