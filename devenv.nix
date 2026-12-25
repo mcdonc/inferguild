@@ -84,7 +84,12 @@
       # --auth=false is the dev loop's explicit posture (#53): member
       # keys are the production default, and the loop opts out by
       # naming the flag, never by silence.
-      exec ${pkgs.go}/bin/go run ./guildhall --addr 127.0.0.1:8093 --auth=false --node-tokens dev/node-tokens.json --ledger dev/ledger.db --catalog dev/catalog.json --catalog-key dev/catalog-key.pem
+      # --founder chrism is the dev loop's trust root: chrism's
+      # drafts self-execute, the code mints at once, and the signup
+      # URL comes back in the CLI reply. Invite mail stays off — the
+      # loop names no SMTP relay — so the code is hand-delivered.
+      # --smtp-addr and --smtp-from on the line below turn mail on.
+      exec ${pkgs.go}/bin/go run ./guildhall --addr 127.0.0.1:8093 --auth=false --founder chrism --node-tokens dev/node-tokens.json --ledger dev/ledger.db --catalog dev/catalog.json --catalog-key dev/catalog-key.pem
     '';
     guild.exec = ''
       # The state dir is the daemon's whole configuration (#252): all
