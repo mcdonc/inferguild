@@ -178,7 +178,7 @@ from an earlier release? The state dir is `guild` now. Older
 builds used `inferguild`. Your identity still lives at the old
 path: `~/.local/state/inferguild` on Linux,
 `~/Library/Application Support/inferguild` on macOS, or
-`/var/lib/inferguild` on the oldest builds. Pass `--state` at
+`/var/lib/inferguild` on the oldest builds. Point `--state` at
 the old directory, or move it to the new name. A bare
 `guild attach` under the new default finds nothing to adopt
 and mints a second identity. Re-run `guild attach --state
