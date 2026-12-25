@@ -1026,7 +1026,7 @@ and a refusal is the fixed 401 or the route's own honest status.
 | re-point the address | `POST /account/address` | member token | §10's address act, recorded as a member_events row |
 | mint an API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
 | revoke an API key | `POST /tokens/revoke` | member token | one of the caller's own tokens, by its plaintext |
-| the tab | `GET /account/tab` | member token | the balance, floor, earnings, address, invitation badges, newest entries, proposal records, and member events in one pull |
+| the tab | `GET /account/tab` | member token | the balance, floor, earnings, address, invitation badges, newest entries capped at 20 (#334), proposal records, and member events in one pull |
 
 The founder acts through the same API under the founder gate
 (#191): the member `--founder` pins, or a member the assembly
