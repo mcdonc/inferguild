@@ -188,6 +188,7 @@ explicitly set flag wins over the file; --config names another.`,
 		newJoinCmd(),
 		newAttachCmd(),
 		newNodesCmd(),
+		newFleetCmd(),
 		newAddressCmd(),
 		newIssueCmd(),
 		newRevokeCmd(),
@@ -301,6 +302,24 @@ id — no oracle.`,
 	}
 	addMemberFlags(revoke)
 	cmd.AddCommand(revoke)
+	return cmd
+}
+
+// newFleetCmd: `guild fleet` (#319) — the fleet: the connected
+// nodes and the models they serve, the member's read of the hall's
+// registry, guild-wide. --by-model groups by the catalog model;
+// --json prints the hall's answer verbatim.
+func newFleetCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "fleet",
+		Short:   "the fleet: nodes online and the models they serve",
+		GroupID: memberGroup,
+		RunE:    wrap(runFleet),
+	}
+	addMemberFlags(cmd)
+	cmd.Flags().Bool("json", false, "print the hall's JSON verbatim")
+	cmd.Flags().Bool("by-model", false,
+		"group the nodes by the catalog model they serve")
 	return cmd
 }
 
