@@ -626,11 +626,11 @@ func (s *session) advertise() {
 	// The callback is pluggable, so its output is §3-checked at the
 	// wire's edge — against the same value policy the hub enforces
 	// on arrival: a frame that cannot be routed on — an unknown
-	// state, a memory model outside §3, a tier phase 0 does not
-	// serve, a body the hub would drop at its read limit — is
-	// skipped, never sent. One Error per fresh bad streak, Debug
-	// for the repeats (a callback stuck returning garbage must not
-	// fill the log every heartbeat), reset when a frame passes.
+	// state, a memory model outside §3, a body the hub would drop at
+	// its read limit — is skipped, never sent. One Error per fresh
+	// bad streak, Debug for the repeats (a callback stuck returning
+	// garbage must not fill the log every heartbeat), reset when a
+	// frame passes.
 	if err := validateCapacity(&frame); err != nil {
 		if s.rejectWarned.CompareAndSwap(false, true) {
 			s.d.log.Error("capacity frame rejected; advertisement skipped",
@@ -673,8 +673,8 @@ const maxCapacityFrame = protocol.MaxFrameBytes
 // validateCapacity holds §3's shape at the wire — the same checks
 // the hub applies on arrival, so a bad frame is caught before it
 // costs the connection: the state is one of the four, the memory
-// model is one of §3's (or absent), the tiers are phase 0's
-// ["open"], and the frame fits the guild's frame limit.
+// model is one of §3's (or absent), and the frame fits the guild's
+// frame limit.
 func validateCapacity(c *protocol.Capacity) error {
 	switch c.State {
 	case protocol.NodeStateActive, protocol.NodeStatePaused,
@@ -694,9 +694,6 @@ func validateCapacity(c *protocol.Capacity) error {
 	case "", protocol.EngineModeAttached:
 	default:
 		return fmt.Errorf("engine.mode %q is not one of §3's", c.Engine.Mode)
-	}
-	if len(c.Tiers) != 1 || c.Tiers[0] != protocol.SensitivityOpen {
-		return fmt.Errorf("tiers %v — phase 0 serves [open] only (§3)", c.Tiers)
 	}
 	b, err := json.Marshal(c)
 	if err != nil {

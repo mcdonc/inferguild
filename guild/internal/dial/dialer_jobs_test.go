@@ -120,7 +120,6 @@ func jobStartFrame(jobID string) *protocol.JobStart {
 		},
 		Job:   jobID,
 		Model: "mock-1",
-		Tier:  "open",
 		Request: protocol.ChatRequest{
 			Messages: []protocol.ChatMessage{
 				{Role: "user", Content: []byte(`"hi"`)},

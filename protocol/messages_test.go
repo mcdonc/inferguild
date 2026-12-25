@@ -82,7 +82,6 @@ var wireCases = []struct {
 				{ID: "qwen3-14b-q4", Digest: "sha256:9f2c", SlotsFree: 2},
 			},
 			Queue: QueueReport{Depth: 1},
-			Tiers: []string{"open"},
 		},
 		`{"v":1,"type":"capacity","mid":"m_07H","ts":"2026-12-20T12:00:00Z",
 		  "state":"active",
@@ -92,8 +91,7 @@ var wireCases = []struct {
 		  "engine":{"family":"llama.cpp","version":"b1234","mode":"attached"},
 		  "bench":{"qwen3-14b-q4_tok_s":31},
 		  "models":[{"id":"qwen3-14b-q4","digest":"sha256:9f2c","slots_free":2}],
-		  "queue":{"depth":1},
-		  "tiers":["open"]}`,
+		  "queue":{"depth":1}}`,
 	},
 	{
 		"catalog.update §4",
@@ -127,7 +125,6 @@ var wireCases = []struct {
 			Envelope: env(TypeJobStart, "m_09H"),
 			Job:      "j_01H",
 			Model:    "qwen3-14b-q4",
-			Tier:     "open",
 			Request: ChatRequest{
 				Messages: []ChatMessage{
 					{Role: "user", Content: json.RawMessage(`"hi"`)},
@@ -138,7 +135,7 @@ var wireCases = []struct {
 			},
 		},
 		`{"v":1,"type":"job.start","mid":"m_09H","ts":"2026-12-20T12:00:00Z",
-		  "job":"j_01H","model":"qwen3-14b-q4","tier":"open",
+		  "job":"j_01H","model":"qwen3-14b-q4",
 		  "request":{"messages":[{"role":"user","content":"hi"}],
 		             "temperature":0.7,"max_tokens":1024,"stream":true}}`,
 	},

@@ -21,7 +21,6 @@ func testJobStart() *protocol.JobStart {
 	return &protocol.JobStart{
 		Job:   "j_1",
 		Model: "mock-8b-q4",
-		Tier:  "open",
 		Request: protocol.ChatRequest{
 			Messages: []protocol.ChatMessage{
 				{Role: "user", Content: []byte(`"hello guild"`)},

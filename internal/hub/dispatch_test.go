@@ -21,7 +21,6 @@ func testJobStart(jobID string) *protocol.JobStart {
 		},
 		Job:   jobID,
 		Model: "m-q4",
-		Tier:  "open",
 		Request: protocol.ChatRequest{
 			Messages: []protocol.ChatMessage{
 				{Role: "user", Content: []byte(`"hello"`)},

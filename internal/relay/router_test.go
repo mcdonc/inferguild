@@ -387,7 +387,6 @@ func TestUnbenchedNodeSortsBelowBenched(t *testing.T) {
 			Assurance: protocol.AssuranceHashVerified,
 		}},
 		Queue: protocol.QueueReport{},
-		Tiers: []string{"open"},
 	})
 	waitActive(t, h, "n_a")
 	jobsA := serveEvents(nA, []string{"hi"}, protocol.UsageReport{}, "stop")

@@ -260,7 +260,6 @@ func testAd(state string) *protocol.Capacity {
 			SlotsFree: 2,
 		}},
 		Queue: protocol.QueueReport{Depth: 2},
-		Tiers: []string{"open"},
 	}
 }
 

@@ -330,10 +330,7 @@ func TestRestartWindowExpiresToNotFound(t *testing.T) {
 // bound: a node that is connected and active and simply not carrying
 // the model has made its decision — the model went cold there, not
 // the node going away — so the answer stays the 404, not the restart
-// window's 503. This is also the shape #275's trust boundary leans
-// on: an endorsed node that stopped serving a model must not read as
-// "restarting" to a requester whose universe excludes the nodes that
-// still serve it.
+// window's 503.
 func TestRestartWindowDoesNotFireForActiveNode(t *testing.T) {
 	h, srv := startRelay(t, nil)
 	n := dialFakeNode(t, srv, "n_a")
