@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -285,15 +286,20 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 		es := waitEntries(t, led, 1)
 		want := groatsInOut(row.Prompt, row.Output, 250, 250)
 		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-man", want)
-		if !es[0].Voided {
-			t.Fatal("the entry does not carry the voided credit")
+		if es[0].Voided {
+			t.Fatal("the entry voided the credit — #336 posts it as earned")
 		}
-		if bal, err := led.Balance("op"); err != nil || bal != 0 {
+		if bal, err := led.Balance("op"); err != nil || bal != want {
 			t.Fatalf(
-				"op earned %d (err %v), want 0 — faster than the tier band earns nothing",
+				"op earned %d (err %v), want %d — the credit posts as earned",
 				bal,
 				err,
+				want,
 			)
+		}
+		ev := waitMemberEvent(t, led, "op", ledger.EventPlausibility)
+		if !strings.Contains(ev.Detail, "m-man") {
+			t.Fatalf("plausibility event detail %q does not name the model", ev.Detail)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")

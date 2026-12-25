@@ -13,25 +13,27 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
 // --- #36: throughput plausibility — answers faster than the class
-// --- allows earn nothing (PROTOCOL §6, on the credit leg #35 posts)
+// --- allows are flagged for review (#336), not denied
 
 // The bands in these tests are deliberately absurd — 1e-6 tok/s
-// voids any multi-delta stream the test can produce, 1e9 admits
+// flags any multi-delta stream the test can produce, 1e9 admits
 // any — so the verdicts are deterministic whatever the machine's
 // real timing; the arithmetic at realistic rates is pinned in the
 // internal tests.
 
-// TestTooFastEarnsNothing pins the core: a job whose measured
-// delivery rate exceeds the band posts a voided credit — the
-// member's debit stands, the node's balance is unchanged, the row
-// and the journal entry carry the verdict, and the replayed
-// balances dip below zero by exactly the voided groats (the burn).
-func TestTooFastEarnsNothing(t *testing.T) {
+// TestTooFastIsFlaggedAndPaid pins #336's core: a job whose
+// measured delivery rate exceeds the band still posts its credit —
+// the member's debit stands, the node is paid, and the replayed
+// balances sum to zero — and the verdict rides the metering row as
+// a plausibility member event on the node operator. A conversation,
+// not a verdict.
+func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
 	if err := idm.Bind("n_a", "op"); err != nil {
@@ -75,8 +77,8 @@ func TestTooFastEarnsNothing(t *testing.T) {
 		es := waitEntries(t, led, 1)
 		g := groatsFor(row.Prompt+row.Output, 250)
 		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-q4", g)
-		if !es[0].Voided {
-			t.Fatal("the entry does not carry the voided credit")
+		if es[0].Voided {
+			t.Fatal("the entry voided the credit — #336 posts it as earned")
 		}
 		if bal, err := led.Balance("dev"); err != nil || bal != -g {
 			t.Fatalf(
@@ -86,11 +88,12 @@ func TestTooFastEarnsNothing(t *testing.T) {
 				g,
 			)
 		}
-		if bal, err := led.Balance("op"); err != nil || bal != 0 {
+		if bal, err := led.Balance("op"); err != nil || bal != g {
 			t.Fatalf(
-				"op earned %d (err %v), want 0 — too fast earns nothing",
+				"op earned %d (err %v), want %d — the credit posts as earned",
 				bal,
 				err,
+				g,
 			)
 		}
 		bals, err := led.ReplayBalances()
@@ -101,13 +104,19 @@ func TestTooFastEarnsNothing(t *testing.T) {
 		for _, v := range bals {
 			sum += v
 		}
-		if sum != -g {
+		if sum != 0 {
 			t.Fatalf(
-				"balances sum to %d, want −%d — the burn dips the supply by the voided "+
-					"groats",
+				"balances sum to %d, want 0 — the credit posts and #35's net-zero "+
+					"stands",
 				sum,
-				g,
 			)
+		}
+		ev := waitMemberEvent(t, led, "op", ledger.EventPlausibility)
+		if !strings.Contains(ev.Detail, "m-q4") {
+			t.Fatalf("plausibility event detail %q does not name the model", ev.Detail)
+		}
+		if !strings.Contains(ev.Detail, "n_a") {
+			t.Fatalf("plausibility event detail %q does not name the node", ev.Detail)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
@@ -116,7 +125,7 @@ func TestTooFastEarnsNothing(t *testing.T) {
 
 // TestPlausibleSpeedEarnsNormally is the regression guard: a stream
 // inside the band posts the ordinary credit-rules entry — the check
-// must not void honest nodes.
+// must not flag honest nodes.
 func TestPlausibleSpeedEarnsNormally(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -270,7 +279,7 @@ func TestLyingReportChangesNoVerdict(t *testing.T) {
 	body := chatBody("m-q4", "hi", true)
 	// The report is absurd — a billion tokens against a two-word
 	// exchange. If the report were the measurement, the rate would
-	// void the node; the gateway's count says the stream is slow.
+	// flag the node; the gateway's count says the stream is slow.
 	jobs := serveEvents(
 		n,
 		[]string{"hello", " guild"},
@@ -361,21 +370,29 @@ func TestBufferedStreamIsJudged(t *testing.T) {
 			)
 		}
 		es := waitEntries(t, led, 1)
-		if !es[0].Voided {
-			t.Fatal("the buffered stream's credit was not voided")
+		if es[0].Voided {
+			t.Fatal("the buffered stream's credit was voided — #336 posts it as earned")
 		}
-		if bal, err := led.Balance("op"); err != nil || bal != 0 {
-			t.Fatalf("op earned %d (err %v), want 0", bal, err)
+		if bal, err := led.Balance("op"); err != nil || bal <= 0 {
+			t.Fatalf(
+				"op earned %d (err %v), want the credit — judged, not denied",
+				bal, err,
+			)
+		}
+		ev := waitMemberEvent(t, led, "op", ledger.EventPlausibility)
+		if ev.Detail == "" {
+			t.Fatal("the buffered stream's flag wrote no detail")
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
 	}
 }
 
-// TestVerdictRecordedPerNodeAndCounted pins the sharpened mark's
-// bookkeeping: the verdict is recorded per node — two voided jobs
-// on the tight-band model, one honest job on the loose-band model —
-// and the count comes off the journal.
+// TestVerdictRecordedPerNodeAndCounted pins the verdict's
+// bookkeeping under #336: it no longer voids, so it is not counted
+// off the journal. It rides the member events — two too-fast jobs
+// on the tight-band model flag op twice, one honest job on the
+// loose-band model flags no one — and both operators are paid.
 func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -428,28 +445,23 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 	<-jobsA
 	<-jobsB
 
-	es := waitEntries(t, led, 3)
-	var sharpenedN, honestN int
-	for _, e := range es {
-		switch {
-		case e.Voided && e.Node == "n_a":
-			sharpenedN++
-		case !e.Voided && e.Node == "n_b":
-			honestN++
+	// #336: the verdict no longer voids, so it is not counted off the
+	// journal. It rides the member events: n_a's two too-fast jobs
+	// flag op twice, n_b's honest job flags no one.
+	waitEntries(t, led, 3)
+	waitMemberEventCount(t, led, "op", ledger.EventPlausibility, 2)
+	evsOp2, errOp2 := led.Events("op2")
+	if errOp2 != nil {
+		t.Fatalf("events for op2: %v", errOp2)
+	}
+	for _, e := range evsOp2 {
+		if e.Kind == ledger.EventPlausibility {
+			t.Fatal("op2's honest job wrote a plausibility event")
 		}
 	}
-	if sharpenedN != 2 {
+	if bal, err := led.Balance("op"); err != nil || bal <= 0 {
 		t.Fatalf(
-			"n_a has %d voided entries, want 2 — the verdict is recorded per node",
-			sharpenedN,
-		)
-	}
-	if honestN != 1 {
-		t.Fatalf("n_b has %d honest entries, want 1", honestN)
-	}
-	if bal, err := led.Balance("op"); err != nil || bal != 0 {
-		t.Fatalf(
-			"op earned %d (err %v), want 0 — both sharpened jobs earned nothing",
+			"op earned %d (err %v), want the credit — flagged, not denied",
 			bal,
 			err,
 		)
@@ -469,7 +481,7 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 // ~50ms apart — 16 bytes over three intervals is 4 tokens in
 // ~150ms ≈ 27 tok/s — and the band sits ~2× above it: loose
 // enough for scheduling jitter, tight enough that the absurd-band
-// void tests bracket the other side.
+// flag tests bracket the other side.
 func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -524,7 +536,7 @@ func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	row := waitMetered(t, led, job)
 	if row.Sharpened {
 		t.Fatalf(
-			"a ~20 tok/s stream was voided at a 60 tok/s band — the paced rate is " +
+			"a ~20 tok/s stream was flagged at a 60 tok/s band — the paced rate is " +
 				"inside",
 		)
 	}
@@ -539,9 +551,10 @@ func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 }
 
 // TestSelfDealtVerdictKeepsNetZero pins the self-dealt + sharpened
-// case: a void denies an earner, and a self-dealt entry has none —
-// the verdict lands on the row (sharpened, recorded per node), the
-// entry posts unvoided, and #35's net-zero stands.
+// case: the verdict lands on the row (sharpened, recorded per
+// node), the entry posts as earned, #35's net-zero stands, and no
+// plausibility event is written — a self-dealt job has no distinct
+// node operator to notify (#336).
 func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 	led := openTestLedger(t)
 	// n_a belongs to dev, the requester: whatever it earns, it
@@ -591,7 +604,7 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 		es := waitEntries(t, led, 1)
 		if es[0].Voided {
 			t.Fatal(
-				"a self-dealt entry was voided — there is no earner to deny",
+				"a self-dealt entry was voided — #336 posts the credit as earned",
 			)
 		}
 		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
@@ -614,6 +627,25 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 				"balances sum to %d, want 0 — no burn without an earner",
 				sum,
 			)
+		}
+		// #336: the self-deal is exempt from the flag — dev is both
+		// requester and server, so there is no node operator to
+		// notify. Poll briefly to confirm no event ever appears.
+		deadline := time.Now().Add(250 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			events, err := led.Events("dev")
+			if err != nil {
+				t.Fatalf("events for dev: %v", err)
+			}
+			for _, e := range events {
+				if e.Kind == ledger.EventPlausibility {
+					t.Fatal(
+						"a self-dealt job wrote a plausibility event — " +
+							"the exemption is broken",
+					)
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")
@@ -730,18 +762,20 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 		)
 	}
 	es := waitEntries(t, led, 1)
-	if !es[0].Voided {
-		t.Fatal(
-			"the slow client saved the too-fast node — the credit was not voided",
-		)
+	if es[0].Voided {
+		t.Fatal("the slow client's job voided the credit — #336 posts it as earned")
 	}
-	if bal, err := led.Balance("op"); err != nil || bal != 0 {
+	if bal, err := led.Balance("op"); err != nil || bal <= 0 {
 		t.Fatalf(
-			"op earned %d (err %v), want 0 — the node produced faster than the band "+
-				"allows",
+			"op earned %d (err %v), want the credit — the node produced faster than "+
+				"the band allows, but #336 flags rather than denies",
 			bal,
 			err,
 		)
+	}
+	ev := waitMemberEvent(t, led, "op", ledger.EventPlausibility)
+	if ev.Detail == "" {
+		t.Fatal("the too-fast node's flag wrote no detail")
 	}
 }
 
