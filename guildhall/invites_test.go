@@ -892,6 +892,28 @@ func TestPendingQueue(t *testing.T) {
 	}
 }
 
+// TestPendingQueueIsNotGatedOnCosign pins "visibility is not
+// eligibility" (#321): a member who cannot cosign — the strict
+// hall's tenure gate refuses everyone but the founder — still
+// reads the queue. The read path never consults the rulebook.
+func TestPendingQueueIsNotGatedOnCosign(t *testing.T) {
+	srv, led, memberTokens := inviteHall(
+		t, strict(), "founder", nil, "founder", "ada",
+	)
+	// A drafted row seeded past the API: the draft gate would
+	// refuse ada in a strict hall, but the queue is a read.
+	if _, err := led.DraftInvitation(
+		"cy", "cy@example.com", "why", "ada",
+	); err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	status, body := inviteDo(t, srv, memberTokens["ada"], http.MethodGet,
+		"/invitations/pending", "")
+	if status != http.StatusOK || !strings.Contains(body, `"id": 1`) {
+		t.Fatalf("strict-member pending: %d %s", status, body)
+	}
+}
+
 // TestFoyerNoteOmitsUnmountedInvitePage pins the boot block's
 // honesty: a ledgerless guildhall does not advertise the invite
 // page it would 404 on.

@@ -10,7 +10,7 @@ package main
 // mail degraded to hand-delivery; "invite list" reads the
 // attestation chain.
 //
-// The command tree (issue #290): invite carries the four verbs as
+// The command tree (issue #290): invite carries the five verbs as
 // cobra subcommands, so the help lists them with one-line purposes
 // and each verb's flags print from the declared tree.
 
