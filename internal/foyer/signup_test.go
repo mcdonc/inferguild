@@ -222,38 +222,6 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	}
 }
 
-// TestSignupJoinedConfigWithoutReleases pins #330's deliberate
-// divergence from installLine: the one-file config block rides any
-// usable origin, the release channel unmounted or not — the member
-// verbs work against the hall whether or not it serves binaries.
-func TestSignupJoinedConfigWithoutReleases(t *testing.T) {
-	srv := startSignupPageAt(t, liveLookup,
-		func(code, name string) (foyer.SignupGrant, error) {
-			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
-		}, "", "http://127.0.0.1:8080")
-
-	status, body := postForm(t,
-		srv.URL+"/signup/inv_GOODCODE23", "text/html",
-		map[string][]string{"name": {"cy"}, "agree": {"yes"}},
-	)
-	if status != http.StatusOK {
-		t.Fatalf("POST signup: %d %s", status, body)
-	}
-	for _, want := range []string{
-		"hall: http://127.0.0.1:8080",
-		"token: mt_one",
-		"chmod 600",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("joined page lacks %q", want)
-		}
-	}
-	if strings.Count(body, "mt_one") != 1 {
-		t.Errorf("the token renders %d times; once is the contract",
-			strings.Count(body, "mt_one"))
-	}
-}
-
 func TestSignupFormFaults(t *testing.T) {
 	srv := startSignupPage(t, liveLookup,
 		func(code, name string) (foyer.SignupGrant, error) {

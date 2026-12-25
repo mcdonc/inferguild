@@ -73,7 +73,8 @@ func hallOf(hall string) string {
 // its tokenfile (#226), then piped stdin, then the masked prompt on
 // the terminal. Stdin that is not a terminal is read as the piped
 // path — a pipe, or a redirected file, one line. The key returns
-// trimmed; a blank one is unset and the next road answers.
+// trimmed; a blank env or inline token is unset and the next road
+// answers — a blank tokenfile refuses (readMemberTokenFile).
 func memberToken(cfg *memberConfig) (string, error) {
 	if env := strings.TrimSpace(os.Getenv("GUILD_TOKEN")); env != "" {
 		return env, nil

@@ -382,6 +382,31 @@ func TestReadMemberTokenFile(t *testing.T) {
 	}
 }
 
+// TestMemberTokenBlankEnvFallsThrough pins the blank-env edge: a
+// whitespace-only $GUILD_TOKEN is unset, and the next road answers —
+// the tokenfile's key, not an empty Bearer on the wire.
+func TestMemberTokenBlankEnvFallsThrough(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "key")
+	if err := os.WriteFile(
+		keyPath, []byte("mt_tokenfile_key\n"), 0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GUILD_TOKEN", "   ")
+
+	key, err := memberToken(&memberConfig{tokenfile: keyPath})
+	if err != nil || key != "mt_tokenfile_key" {
+		t.Fatalf("blank env + tokenfile = %q, %v; want the tokenfile's key",
+			key, err)
+	}
+	key, err = memberTokenNoStdin(&memberConfig{tokenfile: keyPath})
+	if err != nil || key != "mt_tokenfile_key" {
+		t.Fatalf("blank env + tokenfile (no stdin) = %q, %v; want the "+
+			"tokenfile's key", key, err)
+	}
+}
+
 // TestMemberConfigEmptyExplicitPathRefuses pins the shell-bug case:
 // `--config ""` — an unset variable expanded into the flag — refuses
 // instead of silently activating the XDG default. The default is
