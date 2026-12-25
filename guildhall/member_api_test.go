@@ -332,6 +332,51 @@ func TestTabIsTheMembersOwn(t *testing.T) {
 	}
 }
 
+// TestTabCarriesOnlyTheNewestEntries pins #334's cap at the API:
+// the tab's entry list is the newest tabLimit lines, so a member
+// with a long journal gets a displayable list — newest first — not
+// the whole journal.
+func TestTabCarriesOnlyTheNewestEntries(t *testing.T) {
+	srv, led, memberTokens, _, _ := memberHall(t)
+	if err := led.EnsureMember("dev"); err != nil {
+		t.Fatalf("EnsureMember(dev): %v", err)
+	}
+	// More entries than the tab's cap, in append order.
+	const n = 25
+	var ids []int64
+	for i := 0; i < n; i++ {
+		id, err := led.Append(ledger.Entry{
+			Debit: "ada", Credit: "dev", Groats: 1, Kind: "test-spend",
+		})
+		if err != nil {
+			t.Fatalf("append %d: %v", i, err)
+		}
+		ids = append(ids, id)
+	}
+	adaToken := mustMemberToken(t, memberTokens, "ada")
+
+	sc, body := memberDo(t, srv, adaToken, "GET", "/account/tab", "")
+	if sc != http.StatusOK {
+		t.Fatalf("tab: %d %s", sc, body)
+	}
+	var tab struct {
+		Entries []struct {
+			ID int64 `json:"id"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal([]byte(body), &tab); err != nil {
+		t.Fatalf("decode tab: %v (%s)", err, body)
+	}
+	if len(tab.Entries) != 20 {
+		t.Fatalf("tab carries %d entries, want 20", len(tab.Entries))
+	}
+	// Newest first: the tail of the journal, the oldest five off.
+	if tab.Entries[0].ID != ids[n-1] || tab.Entries[19].ID != ids[n-20] {
+		t.Fatalf("tab entries are not the newest 20: head %d, tail %d; want %d, %d",
+			tab.Entries[0].ID, tab.Entries[19].ID, ids[n-1], ids[n-20])
+	}
+}
+
 // TestAddressLandsInTheLedger pins #128's act: the re-point is a
 // member event the tab carries, self-executing, never verified.
 func TestAddressLandsInTheLedger(t *testing.T) {

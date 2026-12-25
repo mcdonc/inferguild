@@ -205,5 +205,6 @@ func (s *Store) EntriesFor(member string, limit int) ([]Entry, error) {
 }
 
 // The list is a pull-record view, not a bulk export; a member who
-// wants more history asks the founder.
-const tabLimit = 200
+// wants more history asks the founder. The cap is display-sized
+// (#334): the tab renders the last ~20 entries, not the journal.
+const tabLimit = 20
