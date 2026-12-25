@@ -462,7 +462,7 @@ does.
 
 ```
 /usr/local/bin/guild                 # the member command (one binary, #157)
-~/.local/state/guild/                # Linux (the member's XDG state dir, #248); macOS: ~/Library/Application Support/guild
+~/.local/state/guild/                # the member's XDG state dir, same on every platform (#248, #331)
   engine.json                        # the attach config: identity, url, models
   tokens.json, models/...
 ```

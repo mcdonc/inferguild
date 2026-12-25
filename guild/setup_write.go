@@ -22,7 +22,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
@@ -34,17 +33,13 @@ import (
 
 // defaultStateDir is where a bare command lands its state: the
 // member's own XDG state directory (#248) — writable without
-// root, so attach and serve run as the member. The unit names its
-// own directory explicitly (the module's identityFile); this
-// default is the CLI's alone.
+// root, so attach and serve run as the member. The same path on
+// every platform, macOS included (#331): the docs describe one
+// state dir, and a darwin branch would split it into a second
+// location the docs never promised. The unit names its own
+// directory explicitly (the module's identityFile); this default
+// is the CLI's alone.
 func defaultStateDir() string {
-	if runtime.GOOS == "darwin" {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, "Library",
-				"Application Support", "guild")
-		}
-		return "/Library/Application Support/guild"
-	}
 	// XDG: $XDG_STATE_HOME, else ~/.local/state. The /var fallback
 	// is root's shape, reached only when $HOME is unset — a daemon
 	// context, not a member at a keyboard.
