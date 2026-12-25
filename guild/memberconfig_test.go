@@ -540,9 +540,10 @@ func TestMemberConfigTokenPrecedence(t *testing.T) {
 
 // TestMemberConfigLooseTokenWarning pins #330's permissions
 // guardrail as a warning, not a refusal: a config that carries the
-// token inline and is readable beyond its owner warns on every verb
-// run, and the verb still succeeds. A 0600 config is silent, and the
-// warning never carries the key.
+// token inline and is not owner-only warns on every verb
+// run, and the verb still succeeds. A 0600 config is silent, a config
+// without the inline token is silent at any mode, and the warning
+// never carries the key.
 func TestMemberConfigLooseTokenWarning(t *testing.T) {
 	st := newMemberStub(t)
 	path := writeMemberConfig(t,
@@ -579,6 +580,21 @@ func TestMemberConfigLooseTokenWarning(t *testing.T) {
 	}
 	if strings.Contains(errOut, "mt_inline_key") {
 		t.Error("the warning leaks the token")
+	}
+
+	// A loose config without the inline token stays silent — the
+	// #226 shape, world-readable is fine.
+	plain := writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
+	if err := os.Chmod(plain, 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GUILD_TOKEN", "mt_env_key")
+	code, out, errOut = execGuild(t, "tab")
+	if code != 0 {
+		t.Fatalf("plain loose config: exit %d, output %s", code, out)
+	}
+	if strings.Contains(errOut, "chmod") {
+		t.Errorf("a config without the inline token warned: %s", errOut)
 	}
 }
 

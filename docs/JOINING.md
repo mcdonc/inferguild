@@ -61,7 +61,7 @@ It holds three lowercase keys. `hall` is the hall's URL. `tokenfile`
 is the path to a file holding your member token. `token` carries the
 member token itself, so the config is the one file. A config that
 carries `token` belongs at mode 600. The verbs warn when they read
-one that group or other can read. The verbs read the key from
+one that is not owner-only. The verbs read the key from
 `$GUILD_TOKEN`, then the config's `token`, then its `tokenfile`,
 then a pipe, then the prompt.
 An explicitly set flag still wins over the file, and the file wins

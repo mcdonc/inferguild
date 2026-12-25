@@ -7,13 +7,15 @@
 // The member token's discipline is the acceptance criterion's core:
 // no verb accepts it on the command line — argv is visible to every
 // other process on the machine and lives in shell history. The key
-// comes from $GUILD_TOKEN, from the config file's tokenfile (#226, a
-// path to a file holding the key), from stdin when stdin is piped
-// (the agent recipe's path), or from a masked prompt on the terminal
-// (the member typing it per act). It is never logged, never written
-// to a store, never echoed into an error message: the only place a
-// key or a freshly minted secret travels is stdout, once — the reply
-// that carries it.
+// comes from $GUILD_TOKEN, from the config file's token (#330, the
+// key itself) or its tokenfile (#226, a path to a file holding the
+// key), from stdin when stdin is piped (the agent recipe's path), or
+// from a masked prompt on the terminal (the member typing it per
+// act). It is never logged, never echoed into an error message, never
+// written by the tool: the only place a key or a freshly minted
+// secret travels is stdout, once — the reply that carries it. A
+// config may carry the key inline (#330); such a file belongs at mode
+// 600, and the loader warns when it reads one that is not owner-only.
 
 package main
 
@@ -71,10 +73,10 @@ func hallOf(hall string) string {
 // its tokenfile (#226), then piped stdin, then the masked prompt on
 // the terminal. Stdin that is not a terminal is read as the piped
 // path — a pipe, or a redirected file, one line. The key returns
-// trimmed; empty is an error.
+// trimmed; a blank one is unset and the next road answers.
 func memberToken(cfg *memberConfig) (string, error) {
-	if env := os.Getenv("GUILD_TOKEN"); env != "" {
-		return strings.TrimSpace(env), nil
+	if env := strings.TrimSpace(os.Getenv("GUILD_TOKEN")); env != "" {
+		return env, nil
 	}
 	if cfg != nil {
 		if cfg.token != "" {
@@ -148,12 +150,13 @@ func promptKey() (string, error) {
 
 // memberTokenNoStdin resolves the act's member token without touching
 // stdin: $GUILD_TOKEN, else the config's inline token (#330), else
-// its tokenfile (#226), else the masked prompt. The verbs whose stdin
-// carries another secret (the API key a revoke kills) use this, so
-// the two channels never swap cargoes.
+// its tokenfile (#226), else the masked prompt. A blank $GUILD_TOKEN
+// is unset, the next road answers. The verbs whose stdin carries
+// another secret (the API key a revoke kills) use this, so the two
+// channels never swap cargoes.
 func memberTokenNoStdin(cfg *memberConfig) (string, error) {
-	if env := os.Getenv("GUILD_TOKEN"); env != "" {
-		return strings.TrimSpace(env), nil
+	if env := strings.TrimSpace(os.Getenv("GUILD_TOKEN")); env != "" {
+		return env, nil
 	}
 	if cfg != nil {
 		if cfg.token != "" {

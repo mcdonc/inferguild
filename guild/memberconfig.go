@@ -18,7 +18,7 @@
 // the member key; token carries the key itself, so the config is the
 // one file. #157's "never stored" discipline amends again to name the
 // permissions: a config that carries the key belongs at 0600, and the
-// loader warns when it reads one that group or other can read.
+// loader warns when it reads one that is not owner-only.
 // tokenfile keeps the key out of this file; both roads stay open.
 //
 // The keys are lowercase, never camelCase: hall, token, tokenfile. A
@@ -97,8 +97,8 @@ func overlayMemberConfig(
 // `--config "$UNSET_VAR"` is a shell bug, not a request for the
 // default file. The middle return is a warning note, empty unless the
 // default file is missing while a config sits at the documented path,
-// or the read file carries the token inline while group or other can
-// read it (#330); the caller surfaces it and keeps loading. It is
+// or the read file carries the token inline while it is not
+// owner-only (#330); the caller surfaces it and keeps loading. It is
 // never a refusal, an explicit $XDG_CONFIG_HOME is the member's
 // choice (#324).
 func loadMemberConfig(
@@ -135,10 +135,10 @@ func loadMemberConfig(
 }
 
 // looseTokenNote reports the leak the inline key can make (#330): the
-// config carries the member token, and the file is readable beyond
-// its owner. The warning names the file and the fix, never the key.
-// A config without the inline token is fine world-readable — the
-// #226 shape — so the note is empty without a secret to expose.
+// config carries the member token, and the file is not owner-only.
+// The warning names the file and the fix, never the key. A config
+// without the inline token is fine world-readable — the #226 shape —
+// so the note is empty without a secret to expose.
 func looseTokenNote(cfg *memberConfig, path string) string {
 	if cfg == nil || cfg.token == "" {
 		return ""
@@ -151,7 +151,7 @@ func looseTokenNote(cfg *memberConfig, path string) string {
 		return ""
 	}
 	return fmt.Sprintf(
-		"%s carries the member token but is readable beyond its owner "+
+		"%s carries the member token but is not owner-only "+
 			"(mode %04o); chmod 600 %s to quiet this warning",
 		path, info.Mode().Perm(), path,
 	)

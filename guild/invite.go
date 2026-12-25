@@ -7,9 +7,8 @@ package main
 // The member token rides the same discipline every member verb holds:
 // $GUILD_TOKEN, the config's token or tokenfile, piped stdin, or the
 // masked prompt — never argv. The sponsor reads a code back with
-// "invite show" when the
-// mail degraded to hand-delivery; "invite list" reads the
-// attestation chain.
+// "invite show" when the mail degraded to hand-delivery; "invite
+// list" reads the attestation chain.
 //
 // The command tree (issue #290): invite carries the five verbs as
 // cobra subcommands, so the help lists them with one-line purposes
