@@ -190,16 +190,16 @@ GUILD_TOKEN="$demo_mtok" "$inst/usr/local/bin/guild" attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path dev/weights \
   --quant q4_k_m --context 32768 \
-  --state "$inst/var/lib/inferguild" \
+  --state "$inst/var/lib/guild" \
   --hall "http://$addr" &> "$tmp/attach.log" \
   || fail "guild attach failed: $(cat "$tmp/attach.log")"
 grep -q "this machine is n_" "$tmp/attach.log" \
   || fail "attach never named the identity: $(cat "$tmp/attach.log")"
-test -f "$inst/var/lib/inferguild/node.json" \
+test -f "$inst/var/lib/guild/node.json" \
   || fail "attach wrote no node.json"
 jq -e '.url == "http://127.0.0.1:8000" and .models[0].id == "qwen3-32b" and .models[0].container == "gguf" and .models[0].quant == "q4_k_m" and .models[0].context == 32768' \
-  "$inst/var/lib/inferguild/engine.json" > /dev/null \
-  || fail "the written engine config is wrong: $(cat "$inst/var/lib/inferguild/engine.json")"
+  "$inst/var/lib/guild/engine.json" > /dev/null \
+  || fail "the written engine config is wrong: $(cat "$inst/var/lib/guild/engine.json")"
 
 # The trust root rides the attach (#252): the hall's release route
 # served guild-engine-signing.pub, attach checked it parses and
@@ -207,9 +207,9 @@ jq -e '.url == "http://127.0.0.1:8000" and .models[0].id == "qwen3-32b" and .mod
 # the serve line carries no --engine and no --catalog-key.
 grep -q "pinned the catalog trust root" "$tmp/attach.log" \
   || fail "attach never pinned the trust root: $(cat "$tmp/attach.log")"
-cmp -s "$inst/var/lib/inferguild/catalog.pub" "$dl/guild-engine-signing.pub" \
+cmp -s "$inst/var/lib/guild/catalog.pub" "$dl/guild-engine-signing.pub" \
   || fail "the pinned trust root is not the hall's key"
-grep -q "guild serve --guildhall ws://$addr/node --state $inst/var/lib/inferguild" "$tmp/attach.log" \
+grep -q "guild serve --guildhall ws://$addr/node --state $inst/var/lib/guild" "$tmp/attach.log" \
   || fail "the serve line lost its shape: $(cat "$tmp/attach.log")"
 
 echo "release-lane: a model with no container is refused (#147)" >&2
@@ -237,7 +237,7 @@ echo "release-lane: the installed daemon dials — the attach-written state, run
 # state dir attach wrote is the daemon's whole configuration.
 ( cd "$inst" && GUILD_INSTALL_ROOT="$inst" "$inst/usr/local/bin/guild" serve \
   --guildhall "ws://$addr/node" \
-  --state "$inst/var/lib/inferguild" ) &> "$tmp/guild.log" &
+  --state "$inst/var/lib/guild" ) &> "$tmp/guild.log" &
 bd=$!
 ok=""
 for _ in $(seq 1 200); do

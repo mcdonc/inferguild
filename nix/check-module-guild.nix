@@ -42,7 +42,7 @@ let
         services.guild = {
           enable = true;
           user = "alice";
-          identityFile = "/home/alice/.local/state/inferguild/node.json";
+          identityFile = "/home/alice/.local/state/guild/node.json";
           guildhallUrl = "https://guild.example.com";
           catalogKeyFile = "/etc/inferguild/guild.pub";
           engineUrl = "http://127.0.0.1:8000";
@@ -203,7 +203,7 @@ let
 in
 assert lib.hasInfix "/bin/guild" exec;
 assert lib.hasInfix " --guildhall wss://guild.example.com/node" exec;
-assert lib.hasInfix " --state /home/alice/.local/state/inferguild" exec;
+assert lib.hasInfix " --state /home/alice/.local/state/guild" exec;
 assert !lib.hasInfix " --node " exec;
 assert !lib.hasInfix " --tokens " exec;
 assert !lib.hasInfix " --control " exec;
@@ -226,7 +226,7 @@ assert svc.serviceConfig.ProtectSystem == "strict";
 assert svc.serviceConfig.ProtectHome or true == false;
 assert svc.serviceConfig.CapabilityBoundingSet == [ "" ];
 assert svc.serviceConfig.ReadWritePaths
-  == [ "-/home/alice/.local/state/inferguild" ];
+  == [ "-/home/alice/.local/state/guild" ];
 assert !(svc.serviceConfig ? StateDirectory);
 assert !(svc.serviceConfig ? StateDirectoryMode);
 assert !(svc.serviceConfig.PrivateDevices or false);
@@ -294,7 +294,7 @@ assert lib.hasInfix "nest inside"
   (lib.head (badFileAssertions "/home/node.json")).message;
 # A sane nested path fires nothing.
 assert lib.length
-  (badFileAssertions "/home/alice/.local/state/inferguild/node.json") == 0;
+  (badFileAssertions "/home/alice/.local/state/guild/node.json") == 0;
 
 # The rendered unit file: systemd owns nothing in the state dir (no
 # StateDirectory lines; no ExecStartPre — activation creates a
@@ -319,7 +319,7 @@ assert lib.hasInfix
   (builtins.unsafeDiscardStringContext (toString expectedEngine))
   cfg.system.activationScripts.guildStateDir.text;
 assert lib.hasInfix
-  "/home/alice/.local/state/inferguild/engine.json"
+  "/home/alice/.local/state/guild/engine.json"
   cfg.system.activationScripts.guildStateDir.text;
 assert lib.hasInfix "install -m 0644 -o alice -g users"
   cfg.system.activationScripts.guildStateDir.text;
@@ -328,10 +328,10 @@ assert lib.hasInfix "/etc/inferguild/guild.pub"
 # The guard is a real condition — the "]; then" pins it to the
 # seed it wraps, not a stray string elsewhere in the script.
 assert lib.hasInfix
-  "[ ! -e \"/home/alice/.local/state/inferguild/catalog.pub\" ]; then"
+  "[ ! -e \"/home/alice/.local/state/guild/catalog.pub\" ]; then"
   cfg.system.activationScripts.guildStateDir.text;
 assert !lib.hasInfix "StateDirectory" unitText;
-assert lib.hasInfix "ReadWritePaths=-/home/alice/.local/state/inferguild" unitText;
+assert lib.hasInfix "ReadWritePaths=-/home/alice/.local/state/guild" unitText;
 assert lib.hasInfix "User=alice" unitText;
 assert lib.hasInfix "Group=users" unitText;
 assert lib.length execLines == 1;

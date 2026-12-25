@@ -629,16 +629,16 @@ func TestServeStateDirDefaults(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", state)
 
 	opts := serveOptsFrom(t)
-	if want := filepath.Join(state, "inferguild"); opts.stateDir != want {
+	if want := filepath.Join(state, "guild"); opts.stateDir != want {
 		t.Fatalf("stateDir = %q, want %q", opts.stateDir, want)
 	}
 	if got := opts.enginePath; got !=
-		filepath.Join(state, "inferguild", "engine.json") {
+		filepath.Join(state, "guild", "engine.json") {
 		t.Errorf("engine default = %q, want the state dir's engine.json",
 			got)
 	}
 	if got := opts.catalogKeyPath; got !=
-		filepath.Join(state, "inferguild", "catalog.pub") {
+		filepath.Join(state, "guild", "catalog.pub") {
 		t.Errorf("catalog-key default = %q, want the state dir's catalog.pub",
 			got)
 	}

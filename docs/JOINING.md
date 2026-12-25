@@ -176,24 +176,29 @@ One command takes a bare machine to a serving node. Nothing here
 needs root. The daemon runs as you, on a state directory you own.
 Attach runs as the same user (you, or the account you made for
 the daemon). The state directory lives in your home:
-`~/.local/state/inferguild` on Linux. It is the daemon's whole
+`~/.local/state/guild` on Linux. It is the daemon's whole
 configuration after attach: `node.json` holds the identity,
 `engine.json` the engine config, and `catalog.pub` the pinned
 trust root. The pin stands once: a re-run keeps it. Upgrading
-from an earlier release? Your state may still live at
-`/var/lib/inferguild`. Pass `--state` to it, or move the
-directory into your home. An older state dir holds no
-`catalog.pub`, and the bare serve line needs it. Re-run
-`guild attach`, which keeps the config and the identity and
-fetches the pin. Or place the hall's key at `<state>/catalog.pub`
-yourself.
+from an earlier release? The state dir is `guild` now. Older
+builds used `inferguild`. Your identity still lives at the old
+path: `~/.local/state/inferguild` on Linux,
+`~/Library/Application Support/inferguild` on macOS, or
+`/var/lib/inferguild` on the oldest builds. Point `--state` at
+the old directory, or move it to the new name. A bare
+`guild attach` under the new default finds nothing to adopt
+and mints a second identity. Re-run `guild attach --state
+<old dir>` instead. It keeps the config and the identity and
+fetches the pin. An older state dir holds no `catalog.pub`,
+and the bare serve line needs it. The re-run fetches it. Or
+place the hall's key at `<state>/catalog.pub` yourself.
 
 The serve line the command prints is the one the daemon runs
 with — no engine or key flags, because the state directory holds
 all three files:
 
 ```
-guild serve --guildhall ws://guildhall.example/node --state ~/.local/state/inferguild
+guild serve --guildhall ws://guildhall.example/node --state ~/.local/state/guild
 ```
 On a machine with no guild binary yet, fetch it first:
 
