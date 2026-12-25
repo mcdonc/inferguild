@@ -339,14 +339,17 @@ func (r *Relay) classifyPickFailure(
 }
 
 // servedRecently reports whether an endorsed node carried the model
-// in a recent advertisement and is not active right now — offline
-// mid-restart (its entry keeps the memory), re-dialed but not yet
-// advertising, or unhealthy while it re-verifies (#317). A node that
-// is connected and active and simply not carrying the model has made
-// its decision: the model went cold there, not the node going away
-// (#275's universe keeps that a 404), so it does not count. The
-// window is the bound: past it the memory retires and the node stops
-// counting as coming back.
+// in a recent advertisement and is not making a deliberate claim
+// about its models right now (#317). It counts the shapes that read
+// as "coming back": offline mid-restart (its entry keeps the memory),
+// re-dialed but not yet advertising, or unhealthy while it re-verifies
+// or its engine is down. It does not count a connected node
+// advertising active, paused, or draining: that frame is a deliberate
+// statement, so a model missing from it went cold on purpose, the
+// node is paused, or it is leaving — none of those is "restarting,
+// retry shortly" (#275's universe keeps the deliberate shape a 404).
+// The window is the bound: past it the memory retires and the node
+// stops counting as coming back.
 func (r *Relay) servedRecently(
 	nodes []hub.Node, model string, endorsed map[string]bool,
 ) bool {
@@ -355,7 +358,11 @@ func (r *Relay) servedRecently(
 		if !r.ownerEndorsed(n, endorsed) {
 			continue
 		}
-		if n.Connected && n.State == protocol.NodeStateActive {
+		// A connected node advertising anything but "no ad yet" or
+		// "unhealthy" has made a deliberate claim; only the unreachable
+		// or transitional shapes count as coming back.
+		if n.Connected && n.State != protocol.NodeStateUnhealthy &&
+			n.State != "" {
 			continue
 		}
 		if at, ok := n.LastAdvertised[model]; ok &&
@@ -391,7 +398,7 @@ func (r *Relay) answerNoRoute(
 	case pickRestarting:
 		writeHTTPError(w, http.StatusServiceUnavailable, "server_error",
 			"model_unavailable",
-			"the node serving "+model+
+			"a node that served "+model+
 				" is restarting or re-verifying; retry shortly")
 	default:
 		writeHTTPError(w, http.StatusNotFound, "invalid_request_error",

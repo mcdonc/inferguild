@@ -294,9 +294,10 @@ func TestRestartWindowAnswersUnavailable(t *testing.T) {
 // TestRestartWindowExpiresToNotFound pins the window's bound: once a
 // node has been gone past the restart window its memory retires and
 // the answer reverts to the 404 — a node dead for good must not keep
-// promising its return. The sleep bounds the test: time.Sleep
-// guarantees at least the window plus the sleep, so the memory is
-// unambiguously old by the request.
+// promising its return. The stamp is taken before the close and
+// offline waits, which only add elapsed time, so the 120ms sleep puts
+// elapsed well past the 50ms window and the memory is unambiguously
+// old by the request.
 func TestRestartWindowExpiresToNotFound(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.RestartWindow = 50 * time.Millisecond
@@ -358,5 +359,49 @@ func TestRestartWindowDoesNotFireForActiveNode(t *testing.T) {
 			"active node dropped the model: code %q, want model_not_found",
 			code,
 		)
+	}
+}
+
+// TestRestartWindowDoesNotFireForPausedOrDrainingNode pins the other
+// half of the deliberate-claim boundary (#317): a connected node
+// advertising paused or draining has made a deliberate statement about
+// itself, so a model missing from that frame is not "restarting, retry
+// shortly" even though its stamp is still inside the window. Paused
+// means the member stopped it on purpose; draining means it is
+// leaving — neither is a node coming back. Both answer the 404.
+func TestRestartWindowDoesNotFireForPausedOrDrainingNode(t *testing.T) {
+	for _, state := range []string{
+		protocol.NodeStatePaused, protocol.NodeStateDraining,
+	} {
+		t.Run(state, func(t *testing.T) {
+			h, srv := startRelay(t, nil)
+			n := dialFakeNode(t, srv, "n_a")
+			n.advertise(protocol.NodeStateActive, "m-q4", 2)
+			waitActive(t, h, "n_a")
+			// The node stays connected but stops carrying m-q4 and
+			// announces paused / draining instead.
+			n.advertise(state, "m-other", 1)
+			waitSlots(t, h, "n_a", []protocol.ModelSlot{{
+				ID: "m-other", SlotsFree: 1,
+				Assurance: protocol.AssuranceHashVerified,
+			}})
+
+			resp := postChat(t, srv, chatBody("m-q4", "hi", false))
+			if resp.StatusCode != http.StatusNotFound {
+				t.Fatalf(
+					"%s node dropped the model: status %d, want 404 — "+
+						"a deliberate frame is not a restart",
+					state, resp.StatusCode,
+				)
+			}
+			_, _, code := errorEnvelope(t, resp)
+			if code != "model_not_found" {
+				t.Fatalf(
+					"%s node dropped the model: code %q, want "+
+						"model_not_found",
+					state, code,
+				)
+			}
+		})
 	}
 }

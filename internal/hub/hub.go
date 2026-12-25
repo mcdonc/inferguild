@@ -471,6 +471,41 @@ func (h *Hub) updateCapacity(s *session, c *protocol.Capacity) {
 		for _, ms := range c.Models {
 			e.node.LastAdvertised[ms.ID] = now
 		}
+		pruneAdvertisedMemory(e.node.LastAdvertised)
+	}
+}
+
+// maxAdvertisedMemory caps how many models' stamps one entry remembers
+// (#317). The stamps exist only to answer the restart window's "was
+// this model served recently" question; nothing else reads them.
+// Without a cap the map would grow for the life of the hub: a daemon
+// rotating weight (model ids carrying a version suffix) accumulates a
+// stamp per version, and a buggy or hostile node can send frames full
+// of distinct model ids without bound. The restart window only asks
+// about recent advertisements, so the cap keeps the most recent
+// maxAdvertisedMemory stamps and drops older ones. A node serving more
+// distinct models than this is not a shape phase 0 has to answer for.
+const maxAdvertisedMemory = 256
+
+// pruneAdvertisedMemory keeps the most recent maxAdvertisedMemory
+// stamps and drops the oldest. Called under h.mu from updateCapacity.
+// The common case — a node re-advertising its standing models — never
+// crosses the cap and returns without sorting.
+func pruneAdvertisedMemory(m map[string]time.Time) {
+	if len(m) <= maxAdvertisedMemory {
+		return
+	}
+	type stamp struct {
+		model string
+		at    time.Time
+	}
+	all := make([]stamp, 0, len(m))
+	for model, at := range m {
+		all = append(all, stamp{model, at})
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].at.After(all[j].at) })
+	for _, s := range all[maxAdvertisedMemory:] {
+		delete(m, s.model)
 	}
 }
 

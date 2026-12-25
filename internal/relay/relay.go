@@ -130,13 +130,15 @@ const eventBuffer = 128
 const DefaultJobTimeout = 5 * time.Minute
 
 // DefaultRestartWindow bounds the restart window's promise (#317): a
-// model an endorsed node advertised within this long is answered with
-// the retryable 503 model_unavailable while that node is unreachable —
-// restarting, re-dialing, or re-verifying — instead of the 404 that
-// means "never." Long enough to cover a node's boot, container
-// re-verification, and self-benchmark; short enough that a node gone
-// for good stops promising its return. Configurable, because a guild
-// with slow-to-verify weights may want it longer.
+// model a node in the request's universe advertised within this long
+// is answered with the retryable 503 model_unavailable while that
+// node is unreachable — restarting, re-dialing, or re-verifying —
+// instead of the 404 that means "never." The universe is the endorsed
+// set for a trusted request and every node for an open one. Long
+// enough to cover a node's boot, container re-verification, and
+// self-benchmark; short enough that a node gone for good stops
+// promising its return. Configurable, because a guild with
+// slow-to-verify weights may want it longer.
 const DefaultRestartWindow = 10 * time.Minute
 
 // maxBufferedResponse bounds the non-streaming path's accumulation.
@@ -240,10 +242,10 @@ type Config struct {
 	// wall-clock bound per dispatched job; default DefaultJobTimeout
 	JobTimeout time.Duration
 	// RestartWindow bounds the restart window (#317): how long after
-	// an endorsed node last advertised a model the guild still answers
-	// "restarting, retry shortly" (503 model_unavailable) rather than
-	// "never" (404 model_not_found) while that node is unreachable.
-	// Default DefaultRestartWindow.
+	// a node in the request's universe last advertised a model the
+	// guild still answers "restarting, retry shortly" (503
+	// model_unavailable) rather than "never" (404 model_not_found)
+	// while that node is unreachable. Default DefaultRestartWindow.
 	RestartWindow time.Duration
 	Now           func() time.Time // clock; default time.Now
 	Log           *slog.Logger     // default: discard (main installs one)
