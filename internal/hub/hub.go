@@ -483,14 +483,21 @@ func (h *Hub) updateCapacity(s *session, c *protocol.Capacity) {
 // stamp per version, and a buggy or hostile node can send frames full
 // of distinct model ids without bound. The restart window only asks
 // about recent advertisements, so the cap keeps the most recent
-// maxAdvertisedMemory stamps and drops older ones. A node serving more
-// distinct models than this is not a shape phase 0 has to answer for.
+// maxAdvertisedMemory stamps and drops older ones. This is a count cap,
+// not a time cap, so it interacts with RestartWindow: a node that
+// accumulates more distinct ids than this within one window has its
+// oldest in-window stamps pruned and those models answer 404 during an
+// outage. A node serving more distinct models than this is not a shape
+// phase 0 has to answer for.
 const maxAdvertisedMemory = 256
 
 // pruneAdvertisedMemory keeps the most recent maxAdvertisedMemory
 // stamps and drops the oldest. Called under h.mu from updateCapacity.
 // The common case — a node re-advertising its standing models — never
-// crosses the cap and returns without sorting.
+// crosses the cap and returns without sorting. When one frame alone
+// carries more than the cap, its stamps share a timestamp and the sort
+// is unstable over map order, so the kept subset is arbitrary and
+// shifts frame to frame.
 func pruneAdvertisedMemory(m map[string]time.Time) {
 	if len(m) <= maxAdvertisedMemory {
 		return
