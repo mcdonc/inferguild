@@ -88,10 +88,12 @@ func newCatalogListCmd() *cobra.Command {
 }
 
 // queueToken resolves the founder's credential on the member verbs'
-// rule: GUILD_TOKEN, the config file's tokenfile (#226), piped stdin,
-// or the masked prompt — never argv.
-func queueToken(log *slog.Logger, verb, tokenfile string) (string, int) {
-	key, err := memberToken(tokenfile)
+// rule: GUILD_TOKEN, the config's token or tokenfile (#226, #330),
+// piped stdin, or the masked prompt — never argv.
+func queueToken(
+	log *slog.Logger, verb string, cfg *memberConfig,
+) (string, int) {
+	key, err := memberToken(cfg)
 	if err != nil {
 		log.Error("guild", "verb", verb, "err", err)
 		return "", 2
@@ -114,7 +116,7 @@ func runCatalogProposals(
 		return 2
 	}
 	hall, _ := cmd.Flags().GetString("hall")
-	key, code := queueToken(log, "catalog proposals", cfg.tokenfile)
+	key, code := queueToken(log, "catalog proposals", cfg)
 	if code != 0 {
 		return code
 	}
@@ -161,7 +163,7 @@ func runCatalogApprove(
 		}
 		priceIn, priceOut = &in, &out
 	}
-	key, code := queueToken(log, "catalog approve", cfg.tokenfile)
+	key, code := queueToken(log, "catalog approve", cfg)
 	if code != 0 {
 		return code
 	}
@@ -216,7 +218,7 @@ func runCatalogDeny(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return 2
 	}
 	hall, _ := cmd.Flags().GetString("hall")
-	key, code := queueToken(log, "catalog deny", cfg.tokenfile)
+	key, code := queueToken(log, "catalog deny", cfg)
 	if code != 0 {
 		return code
 	}
@@ -251,7 +253,7 @@ func runCatalogList(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 	hall, _ := cmd.Flags().GetString("hall")
 	asJSON, _ := cmd.Flags().GetBool("json")
-	key, code := queueToken(log, "catalog list", cfg.tokenfile)
+	key, code := queueToken(log, "catalog list", cfg)
 	if code != 0 {
 		return code
 	}

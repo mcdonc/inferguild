@@ -17,9 +17,9 @@ package main
 // holding a credential.
 //
 // The member token stays with the member: it is read through the
-// member verbs' usual order ($GUILD_TOKEN, the config's tokenfile,
-// piped stdin, the masked prompt — never argv), used for the one
-// mint call, and never written anywhere. The daemon's runtime
+// member verbs' usual order ($GUILD_TOKEN, the config's token or
+// tokenfile, piped stdin, the masked prompt — never argv), used for
+// the one mint call, and never written anywhere. The daemon's runtime
 // credential is the scoped node identity alone.
 
 import (
@@ -88,7 +88,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if code := attachPin(log, hall, state); code != 0 {
 		return code
 	}
-	if code := attachIdentity(log, cfg.tokenfile, hall, state, adopt,
+	if code := attachIdentity(log, cfg, hall, state, adopt,
 		mint); code != 0 {
 		return code
 	}
@@ -405,7 +405,8 @@ func fetchSigningKey(hall string) ([]byte, error) {
 // (the pre-#232 shape, kept — the fingerprint migration is issue
 // #244).
 func attachIdentity(
-	log *slog.Logger, tokenfile, hall, state string, adopt, mint bool,
+	log *slog.Logger, cfg *memberConfig, hall, state string,
+	adopt, mint bool,
 ) int {
 	if mint && adopt {
 		log.Error("guild: attach: --mint and --adopt disagree — pick one: " +
@@ -417,7 +418,7 @@ func attachIdentity(
 	switch {
 	case statErr == nil:
 		if mint {
-			ident, code := mintIdentity(log, tokenfile, hall, identPath,
+			ident, code := mintIdentity(log, cfg, hall, identPath,
 				standingNodeID(identPath))
 			if code != 0 {
 				return code
@@ -436,7 +437,7 @@ func attachIdentity(
 			"one instead", "path", identPath)
 		return 1
 	default:
-		ident, code := mintIdentity(log, tokenfile, hall, identPath, "")
+		ident, code := mintIdentity(log, cfg, hall, identPath, "")
 		if code != 0 {
 			return code
 		}
@@ -474,9 +475,9 @@ func standingNodeID(identPath string) string {
 // existed only in the reply — and `guild nodes revoke` (#245)
 // removes it without the founder.
 func mintIdentity(
-	log *slog.Logger, tokenfile, hall, identPath, replaces string,
+	log *slog.Logger, cfg *memberConfig, hall, identPath, replaces string,
 ) (nodeID string, code int) {
-	tok, err := memberToken(tokenfile)
+	tok, err := memberToken(cfg)
 	if err != nil {
 		log.Error("guild: attach", "err", err)
 		return "", 2

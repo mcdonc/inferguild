@@ -122,7 +122,9 @@ func TestSignupFormMints(t *testing.T) {
 		"welcome to Longhall, cy",
 		"mt_one",
 		"shown once, and never again",
-		"password manager",
+		"hall: http://127.0.0.1:8080",
+		"token: mt_one",
+		"chmod 600",
 		"guild issue",
 		"guild attach",
 	} {

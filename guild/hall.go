@@ -44,15 +44,15 @@ const hallTimeout = 15 * time.Second
 // addMemberFlags declares the two flags every member verb takes:
 // the shared --hall flag and the --config flag of the member config
 // file (#226). The member token itself never rides the command line
-// — it comes from $GUILD_TOKEN, the config's tokenfile, piped
-// stdin, or the prompt (memberToken below).
+// — it comes from $GUILD_TOKEN, the config's token or tokenfile,
+// piped stdin, or the prompt (memberToken below).
 func addMemberFlags(cmd *cobra.Command) {
 	cmd.Flags().String("hall", os.Getenv("GUILD_HALL"),
 		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+")")
 	cmd.Flags().String("config", "",
 		"path to the member config file (#226): its hall fills --hall "+
-			"when the command line left it alone, and its tokenfile names "+
-			"the member token's file; default "+
+			"when the command line left it alone, and its token or "+
+			"tokenfile supplies the member token; default "+
 			"$XDG_CONFIG_HOME/guild/config.yaml, else "+
 			"~/.config/guild/config.yaml")
 }
@@ -67,16 +67,22 @@ func hallOf(hall string) string {
 }
 
 // memberToken resolves the act's credential, in the order the docs
-// promise: $GUILD_TOKEN, then the config file's tokenfile (#226), then
-// piped stdin, then the masked prompt on the terminal. Stdin that is
-// not a terminal is read as the piped path — a pipe, or a redirected
-// file, one line. The key returns trimmed; empty is an error.
-func memberToken(tokenfile string) (string, error) {
+// promise: $GUILD_TOKEN, then the config's inline token (#330), then
+// its tokenfile (#226), then piped stdin, then the masked prompt on
+// the terminal. Stdin that is not a terminal is read as the piped
+// path — a pipe, or a redirected file, one line. The key returns
+// trimmed; empty is an error.
+func memberToken(cfg *memberConfig) (string, error) {
 	if env := os.Getenv("GUILD_TOKEN"); env != "" {
 		return strings.TrimSpace(env), nil
 	}
-	if tokenfile != "" {
-		return readMemberTokenFile(tokenfile)
+	if cfg != nil {
+		if cfg.token != "" {
+			return strings.TrimSpace(cfg.token), nil
+		}
+		if cfg.tokenfile != "" {
+			return readMemberTokenFile(cfg.tokenfile)
+		}
 	}
 	if !term.IsTerminal(int(os.Stdin.Fd())) {
 		b, rerr := io.ReadAll(io.LimitReader(os.Stdin, 4<<10))
@@ -131,8 +137,9 @@ func promptKey() (string, error) {
 	tty, err := os.Open("/dev/tty")
 	if err != nil {
 		return "", fmt.Errorf(
-			"no member token: set $GUILD_TOKEN, name a tokenfile in the "+
-				"config, pipe it on stdin, or run the verb at a terminal: %w", err,
+			"no member token: set $GUILD_TOKEN, name the token or a "+
+				"tokenfile in the config, pipe it on stdin, or run the "+
+				"verb at a terminal: %w", err,
 		)
 	}
 	defer tty.Close()
@@ -140,16 +147,21 @@ func promptKey() (string, error) {
 }
 
 // memberTokenNoStdin resolves the act's member token without touching
-// stdin: $GUILD_TOKEN, else the config file's tokenfile (#226), else
-// the masked prompt. The verbs whose stdin carries another secret
-// (the API key a revoke kills) use this, so the two channels
-// never swap cargoes.
-func memberTokenNoStdin(tokenfile string) (string, error) {
+// stdin: $GUILD_TOKEN, else the config's inline token (#330), else
+// its tokenfile (#226), else the masked prompt. The verbs whose stdin
+// carries another secret (the API key a revoke kills) use this, so
+// the two channels never swap cargoes.
+func memberTokenNoStdin(cfg *memberConfig) (string, error) {
 	if env := os.Getenv("GUILD_TOKEN"); env != "" {
 		return strings.TrimSpace(env), nil
 	}
-	if tokenfile != "" {
-		return readMemberTokenFile(tokenfile)
+	if cfg != nil {
+		if cfg.token != "" {
+			return strings.TrimSpace(cfg.token), nil
+		}
+		if cfg.tokenfile != "" {
+			return readMemberTokenFile(cfg.tokenfile)
+		}
 	}
 	return promptKey()
 }
@@ -269,13 +281,14 @@ func memberGet(
 	}
 	if len(args) > 0 {
 		log.Error("guild: the verb takes no arguments — the member "+
-			"token never rides argv; set GUILD_TOKEN, name a tokenfile in "+
-			"the config, pipe it, or type it", "verb", cmd.Name())
+			"token never rides argv; set GUILD_TOKEN, name the token or "+
+			"a tokenfile in the config, pipe it, or type it",
+			"verb", cmd.Name())
 		return 2
 	}
 	hall, _ := cmd.Flags().GetString("hall")
 	asJSON, _ := cmd.Flags().GetBool("json")
-	tok, err := memberToken(cfg.tokenfile)
+	tok, err := memberToken(cfg)
 	if err != nil {
 		log.Error("guild: the member token", "verb", cmd.Name(), "err", err)
 		return 2

@@ -4,7 +4,7 @@ package main
 // one board (#267). The hall serves GET /leaderboard behind the
 // member-token gate; this verb is the member's way to it, the same
 // shape as `guild tab` — the token typed, piped, or read from the
-// config's tokenfile, never argv.
+// config's token or tokenfile, never argv.
 
 import (
 	"encoding/json"

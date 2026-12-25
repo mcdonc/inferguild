@@ -196,6 +196,7 @@ func (s *Surface) SignupHandler() http.Handler {
 		joinedPage.Execute(w, http.StatusOK, joinedData{
 			Base: s.Prefix, Name: s.Name, Member: grant.Member,
 			Token: grant.Token, Install: s.installLine(),
+			Origin: s.cashInOrigin(),
 		})
 	})
 }
@@ -247,7 +248,7 @@ func (s *Surface) signupAction(code string) string {
 // origin.
 func (s *Surface) installLine() string {
 	origin := s.stampedOrigin()
-	if origin == "<your-guildhall-url>" || !s.Releases {
+	if origin == originPlaceholder || !s.Releases {
 		return ""
 	}
 	return "sudo curl -fsSL " + origin +
@@ -276,10 +277,26 @@ type signupData struct {
 	Action, Note      string
 }
 
+// cashInOrigin is the origin the cash-in page's config block
+// carries (#330): the stamped origin when it is a usable web URL,
+// else empty — the page falls back to the bare token. Unlike
+// installLine, the release channel is no condition: the member
+// verbs work against the hall whether or not it serves binaries.
+func (s *Surface) cashInOrigin() string {
+	origin := s.stampedOrigin()
+	if origin == originPlaceholder {
+		return ""
+	}
+	return origin
+}
+
 // joinedData is the outcome page: the account exists, the token is
 // on it — shown once, then never again. Install is the stamped
-// one-liner, empty when the hall serves no installer.
+// one-liner, empty when the hall serves no installer. Origin is the
+// hall's URL for the one-file config the page hands over (#330),
+// empty when the hall stamps no usable origin.
 type joinedData struct {
 	Base, Name, Member, Token string
 	Install                   string
+	Origin                    string
 }
