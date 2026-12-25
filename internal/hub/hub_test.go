@@ -671,6 +671,89 @@ func TestDuplicateDialReplaces(t *testing.T) {
 	})
 }
 
+// TestLastAdvertisedCarriesAcrossReconnect pins #317's hub memory:
+// the per-model "last advertised" stamp survives a reconnect under the
+// same node id, so the router can answer "restarting, retry shortly"
+// while the fresh session has yet to advertise. The stamp is a deep
+// copy too — mutating a returned snapshot cannot corrupt the
+// registry's memory, the same contract as the capacity copy.
+func TestLastAdvertisedCarriesAcrossReconnect(t *testing.T) {
+	h, srv := startTestHub(t, nil)
+	c1 := dialNode(t, srv, true)
+	c1.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c1)
+	c1.send(t, testCapacity(protocol.NodeStateActive))
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return !n.LastAdvertised["m-q4"].IsZero()
+	})
+
+	// Reconnect under the same id: the stamp crosses over even before
+	// the fresh session advertises anything.
+	c2 := dialNode(t, srv, true)
+	c2.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c2)
+	c1.recvErr(t, 2*time.Second)
+
+	n, _ := nodeState(t, h, testNodeID)
+	if n.LastAdvertised["m-q4"].IsZero() {
+		t.Errorf(
+			"LastAdvertised[m-q4] did not carry across the reconnect: %+v",
+			n.LastAdvertised,
+		)
+	}
+
+	// Deep copy: mutating the returned snapshot cannot corrupt the
+	// registry's memory.
+	n.LastAdvertised["m-q4"] = time.Time{}
+	n2, _ := nodeState(t, h, testNodeID)
+	if n2.LastAdvertised["m-q4"].IsZero() {
+		t.Errorf("registry LastAdvertised corrupted via returned copy")
+	}
+}
+
+// TestLastAdvertisedIsCapped pins the bound that keeps one entry's
+// restart memory from growing for the life of the hub (#317 review).
+// A daemon rotating weight accumulates a stamp per version, and a buggy
+// or hostile node can advertise a great many distinct model ids. The
+// cap keeps only the most recent stamps, so the map — and the
+// per-pick snapshot copy that travels with it — stays bounded.
+func TestLastAdvertisedIsCapped(t *testing.T) {
+	const wantCap = 256 // mirrors hub.maxAdvertisedMemory
+	h, srv := startTestHub(t, nil)
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	expectWelcome(t, c)
+
+	big := testCapacity(protocol.NodeStateActive)
+	big.Models = nil
+	for i := 0; i < wantCap+50; i++ {
+		big.Models = append(big.Models, protocol.ModelSlot{
+			ID:        fmt.Sprintf("m-%04d", i),
+			Digest:    "sha256:ab",
+			Assurance: protocol.AssuranceHashVerified,
+			SlotsFree: 1,
+		})
+	}
+	c.send(t, big)
+
+	// The stamp and the prune happen under one lock hold, so a
+	// snapshot sees either the empty map or the capped one, never an
+	// intermediate size.
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return len(n.LastAdvertised) == wantCap
+	})
+	n, _ := nodeState(t, h, testNodeID)
+	if len(n.LastAdvertised) != wantCap {
+		t.Fatalf(
+			"LastAdvertised size = %d after advertising %d models, "+
+				"want the cap %d",
+			len(n.LastAdvertised), wantCap+50, wantCap,
+		)
+	}
+}
+
 // TestHandshakeBadFirstFrame pins every first-frame failure branch
 // of the handshake: a well-formed non-hello, garbage JSON, and a
 // binary frame all get bad_message, close, and no registry entry.

@@ -81,7 +81,8 @@ type errorBody struct {
 // bytes were sent. Status mapping (client contract, not §7's codes):
 // 400 invalid_request_error (bad body), 404 model_not_found, 405
 // method, 413 too large, 502 engine_error (a node failed the job),
-// 503 overloaded (dispatch could not place the job).
+// 503 overloaded (dispatch could not place the job), 503
+// model_unavailable (the serving node is restarting — #317).
 func writeHTTPError(w http.ResponseWriter, status int, typ, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -90,13 +91,16 @@ func writeHTTPError(w http.ResponseWriter, status int, typ, code, msg string) {
 }
 
 // statusFor maps a §7 code from a stream.error to the client-facing
-// HTTP status for the pre-stream failure path.
+// HTTP status for the pre-stream failure path. model_unavailable is
+// the retryable 503 it is at pick time (#317): the model is served,
+// its server is temporarily unavailable — not the 404 that means
+// "never."
 func statusFor(code string) int {
 	switch code {
 	case protocol.CodeOverloaded:
 		return http.StatusServiceUnavailable
 	case protocol.CodeModelUnavailable:
-		return http.StatusNotFound
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusBadGateway
 	}

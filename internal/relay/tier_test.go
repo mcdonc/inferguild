@@ -276,6 +276,86 @@ func TestTrustedTierUnendorsedOnlyAnswersNotFound(t *testing.T) {
 	noJob(t, w.jobsB, "the trusted request reached the endorsed node")
 }
 
+// TestTrustedTierRestartWindowIgnoresUnendorsedMemory pins the #317 ×
+// #275 interaction on the leak side: the unendorsed node (n_a) served
+// m-q4 and is now offline with a fresh stamp — exactly the shape that
+// produces the restart 503 — but it is not in a trusted request's
+// universe. The endorsed node (n_b) dropped the model while staying
+// active, so its deliberate frame does not count either. The honest
+// 404 answers: a trusted requester must not be promised "retry
+// shortly" about capacity it does not trust. An endorsement-unaware
+// servedRecently would read n_a's offline stamp and leak the 503.
+func TestTrustedTierRestartWindowIgnoresUnendorsedMemory(t *testing.T) {
+	w := tierFixture(t, true)
+	// The endorsed node drops m-q4 but stays active: its frame is a
+	// deliberate claim, so it does not count as restarting.
+	w.nB.advertise(protocol.NodeStateActive, "m-other", 1)
+	waitSlots(t, w.hub, "n_b", []protocol.ModelSlot{{
+		ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+	}})
+	// The unendorsed node served m-q4 and goes offline, freezing a
+	// fresh stamp on it — the leak shape, if endorsements were ignored.
+	w.nA.close()
+	waitOffline(t, w.hub, "n_a")
+
+	resp := postChatTier(t, w.srv, chatBody("m-q4", "hi", true), "trusted")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf(
+			"trusted, unendorsed memory only: status %d, want 404 — "+
+				"the restart window must not leak an unendorsed node",
+			resp.StatusCode,
+		)
+	}
+	_, typ, code := errorEnvelope(t, resp)
+	if code != "model_not_found" || typ != "invalid_request_error" {
+		t.Fatalf(
+			"envelope = %q/%q, want "+
+				"model_not_found/invalid_request_error",
+			code, typ,
+		)
+	}
+	noJob(t, w.jobsA, "the trusted request reached the unendorsed node")
+	noJob(t, w.jobsB, "the trusted request reached the endorsed node")
+}
+
+// TestTrustedTierRestartWindowFiresForEndorsedNode pins the positive
+// direction of the #317 × #275 interaction: the endorsed node (n_b)
+// served m-q4 and is offline within the window, so a trusted request's
+// universe contains a node that recently served the model. The answer
+// is the retryable 503 — the trust gate narrows the universe, it does
+// not blunt the restart window inside it.
+func TestTrustedTierRestartWindowFiresForEndorsedNode(t *testing.T) {
+	w := tierFixture(t, true)
+	// The unendorsed node drops m-q4, so the only fresh memory of it
+	// is the endorsed node's.
+	w.nA.advertise(protocol.NodeStateActive, "m-other", 1)
+	waitSlots(t, w.hub, "n_a", []protocol.ModelSlot{{
+		ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+	}})
+	// The endorsed node goes offline, freezing a fresh stamp on m-q4.
+	w.nB.close()
+	waitOffline(t, w.hub, "n_b")
+
+	resp := postChatTier(t, w.srv, chatBody("m-q4", "hi", true), "trusted")
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf(
+			"trusted, endorsed node offline in window: status %d, "+
+				"want 503 model_unavailable",
+			resp.StatusCode,
+		)
+	}
+	_, typ, code := errorEnvelope(t, resp)
+	if code != "model_unavailable" || typ != "server_error" {
+		t.Fatalf(
+			"envelope = %q/%q, want "+
+				"model_unavailable/server_error",
+			code, typ,
+		)
+	}
+	noJob(t, w.jobsA, "the trusted request reached the unendorsed node")
+	noJob(t, w.jobsB, "the trusted request reached the endorsed node")
+}
+
 // TestTrustedTierKeepsTheOpenPin pins the pin's survival: the
 // trusted gate is the requester's policy, not a property of the
 // home — an open request's warm pin survives a trusted detour, and

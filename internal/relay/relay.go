@@ -129,6 +129,18 @@ const eventBuffer = 128
 // and configurable, because the guild sets its own tolerance.
 const DefaultJobTimeout = 5 * time.Minute
 
+// DefaultRestartWindow bounds the restart window's promise (#317): a
+// model a node in the request's universe advertised within this long
+// is answered with the retryable 503 model_unavailable while that
+// node is unreachable — restarting, re-dialing, or re-verifying —
+// instead of the 404 that means "never." The universe is the endorsed
+// set for a trusted request and every node for an open one. Long
+// enough to cover a node's boot, container re-verification, and
+// self-benchmark; short enough that a node gone for good stops
+// promising its return. Configurable, because a guild with
+// slow-to-verify weights may want it longer.
+const DefaultRestartWindow = 10 * time.Minute
+
 // maxBufferedResponse bounds the non-streaming path's accumulation.
 // The streaming path writes chunks as they arrive; stream:false
 // buffers the whole answer in guildhall memory before the client
@@ -229,8 +241,14 @@ type Config struct {
 	MaxAttempts int // dispatch attempts per request; default 2
 	// wall-clock bound per dispatched job; default DefaultJobTimeout
 	JobTimeout time.Duration
-	Now        func() time.Time // clock; default time.Now
-	Log        *slog.Logger     // default: discard (main installs one)
+	// RestartWindow bounds the restart window (#317): how long after
+	// a node in the request's universe last advertised a model the
+	// guild still answers "restarting, retry shortly" (503
+	// model_unavailable) rather than "never" (404 model_not_found)
+	// while that node is unreachable. Default DefaultRestartWindow.
+	RestartWindow time.Duration
+	Now           func() time.Time // clock; default time.Now
+	Log           *slog.Logger     // default: discard (main installs one)
 }
 
 // Relay is the endpoint. New wires it to the hub (frame and
@@ -269,6 +287,9 @@ func New(cfg Config) *Relay {
 	}
 	if cfg.JobTimeout <= 0 {
 		cfg.JobTimeout = DefaultJobTimeout
+	}
+	if cfg.RestartWindow <= 0 {
+		cfg.RestartWindow = DefaultRestartWindow
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -753,30 +774,6 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 		"overloaded",
 		"no node could take the job",
 	)
-}
-
-// answerNoRoute answers a first-attempt pick failure with the
-// honest status (#294). A model the registry does not serve — the
-// catalog does not list it, or no connected node advertises it — is
-// a 404 model_not_found: the guild does not have what the client
-// asked for. A model that is served but has no capacity right now
-// (every advertising node full or not active) is a 503 overloaded:
-// the client should retry, not give up or fall back to another
-// provider. A policy-gated refusal stays a 404 — the router does not
-// leak which gate bit, or that one bit at all (the refusal is logged
-// for the operator).
-func (r *Relay) answerNoRoute(
-	w http.ResponseWriter,
-	reason pickReason,
-	model string,
-) {
-	if reason == pickNoCapacity {
-		writeHTTPError(w, http.StatusServiceUnavailable, "server_error",
-			"overloaded", "no node could take the job for "+model)
-		return
-	}
-	writeHTTPError(w, http.StatusNotFound, "invalid_request_error",
-		"model_not_found", "no node is serving "+model)
 }
 
 // requestAssuranceFloor resolves one request's dispatch floor (#84):
