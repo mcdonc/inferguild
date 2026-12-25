@@ -229,10 +229,16 @@ func TestMemberConfigUnknownKeys(t *testing.T) {
 
 // TestMemberConfigNoFile pins the no-change path: an empty XDG dir
 // (no config file) leaves the verbs exactly as they were — the flag
-// and the environment alone carry the invocation.
+// and the environment alone carry the invocation. HOME and USERPROFILE
+// are emptied too: a developer's real ~/.config/guild/config.yaml
+// would otherwise fire the misplaced-config warning (#324) and make
+// stderr depend on the home the run happens under.
 func TestMemberConfigNoFile(t *testing.T) {
 	st := newMemberStub(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("GUILD_TOKEN", "mt_nofile_test")
 	t.Setenv("GUILD_HALL", "")
 
@@ -478,6 +484,106 @@ func TestCatalogApproveConfigSeed(t *testing.T) {
 	if code != 0 || st.path != "/catalog/proposals/approve" {
 		t.Fatalf("seeded --config: exit %d, path %s, output %s",
 			code, st.path, out)
+	}
+}
+
+// TestMemberConfigHomeFallback pins #324's core: with $XDG_CONFIG_HOME
+// unset, the default resolves to ~/.config/guild/config.yaml on every
+// platform, so the file the docs promise is read. os.UserConfigDir's
+// macOS convention (~/Library/Application Support) is gone; the
+// resolution is the environment's alone, so this holds wherever the
+// suite runs.
+func TestMemberConfigHomeFallback(t *testing.T) {
+	st := newMemberStub(t)
+	home := t.TempDir()
+	dir := filepath.Join(home, ".config", "guild")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	body := "hall: " + st.srv.URL + "\n"
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GUILD_TOKEN", "mt_home_test")
+
+	code, out, _ := execGuild(t, "tab")
+	if code != 0 {
+		t.Fatalf("tab with the ~/.config fallback: exit %d, output %s",
+			code, out)
+	}
+	if st.path != "/account/tab" {
+		t.Fatalf("the ~/.config file was not read: hit %s", st.path)
+	}
+	if st.bearer != "Bearer mt_home_test" {
+		t.Fatalf("the key did not ride the header: %q", st.bearer)
+	}
+}
+
+// TestMemberConfigMisplacedDiagnostic pins #324's safety net as a
+// warning, not a refusal: the default resolves to an absent file
+// ($XDG_CONFIG_HOME points at a directory with no guild config), but a
+// config sits at the location JOINING.md documents. The XDG override is
+// honored — the verb runs off the flag and the environment — while the
+// warning names the file that was not read.
+func TestMemberConfigMisplacedDiagnostic(t *testing.T) {
+	st := newMemberStub(t)
+	home := t.TempDir()
+	dir := filepath.Join(home, ".config", "guild")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// The misplaced config carries a key the parser refuses, so the
+	// exit-0 check below is what pins "not read": a loader that
+	// consulted this file would hit the unknown key and exit 2. A
+	// tokenfile could not do this — $GUILD_TOKEN outranks it, so the
+	// verb would exit 0 either way and prove nothing.
+	path := filepath.Join(dir, "config.yaml")
+	body := "hallkey: x\n"
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // set, holds no guild config
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GUILD_TOKEN", "mt_diag_test")
+
+	code, out, errOut := execGuild(t, "tab", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("a misplaced config warns, it does not refuse: exit %d, "+
+			"output %s", code, out)
+	}
+	if !strings.Contains(errOut, path) {
+		t.Fatalf("the warning does not name the unread file:\n%s", errOut)
+	}
+}
+
+// TestMemberConfigMisplacedDirectoryNoNote pins the IsRegular guard:
+// the documented path exists but is a directory, not a config file. The
+// note must stay silent — a directory is not "a member config" — and the
+// verb runs off the flag and the environment as usual.
+func TestMemberConfigMisplacedDirectoryNoNote(t *testing.T) {
+	st := newMemberStub(t)
+	home := t.TempDir()
+	doc := filepath.Join(home, ".config", "guild", "config.yaml")
+	if err := os.MkdirAll(doc, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GUILD_TOKEN", "mt_dir_test")
+
+	code, out, errOut := execGuild(t, "tab", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("a directory at the documented path: exit %d, output %s",
+			code, out)
+	}
+	if strings.Contains(errOut, "member config exists") {
+		t.Fatalf("the note fired for a directory:\n%s", errOut)
 	}
 }
 

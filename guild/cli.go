@@ -451,6 +451,7 @@ func newStatusCmd() *cobra.Command {
 	cmd.Flags().String("config", "",
 		"path to the member config file (#226): its hall fills --guildhall "+
 			"when the command line left it alone; default "+
-			"$XDG_CONFIG_HOME/guild/config.yaml")
+			"$XDG_CONFIG_HOME/guild/config.yaml, else "+
+			"~/.config/guild/config.yaml")
 	return cmd
 }

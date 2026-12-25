@@ -149,6 +149,14 @@ func newAttachEnv(t *testing.T) *attachEnv {
 	// The XDG config default must not leak a tokenfile into the
 	// test's resolution.
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	// A developer's real ~/.config/guild/config.yaml must not leak in
+	// either: it would fire the misplaced-config warning (#324) and
+	// make stderr depend on the home the run happens under. HOME is the
+	// Unix variable, USERPROFILE the Windows one; Go's UserHomeDir
+	// reads each on its platform.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	return e
 }
 
