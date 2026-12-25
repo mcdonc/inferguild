@@ -19,7 +19,7 @@ import (
 )
 
 // --- #36: throughput plausibility — answers faster than the class
-// --- allows earn nothing (PROTOCOL §6, on the credit leg #35 posts)
+// --- allows are flagged for review (#336), not denied
 
 // The bands in these tests are deliberately absurd — 1e-6 tok/s
 // voids any multi-delta stream the test can produce, 1e9 admits
@@ -548,9 +548,10 @@ func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 }
 
 // TestSelfDealtVerdictKeepsNetZero pins the self-dealt + sharpened
-// case: a void denies an earner, and a self-dealt entry has none —
-// the verdict lands on the row (sharpened, recorded per node), the
-// entry posts unvoided, and #35's net-zero stands.
+// case: the verdict lands on the row (sharpened, recorded per
+// node), the entry posts as earned, #35's net-zero stands, and no
+// plausibility event is written — a self-dealt job has no distinct
+// node operator to notify (#336).
 func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 	led := openTestLedger(t)
 	// n_a belongs to dev, the requester: whatever it earns, it
@@ -600,7 +601,7 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 		es := waitEntries(t, led, 1)
 		if es[0].Voided {
 			t.Fatal(
-				"a self-dealt entry was voided — there is no earner to deny",
+				"a self-dealt entry was voided — #336 posts the credit as earned",
 			)
 		}
 		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
@@ -623,6 +624,25 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 				"balances sum to %d, want 0 — no burn without an earner",
 				sum,
 			)
+		}
+		// #336: the self-deal is exempt from the flag — dev is both
+		// requester and server, so there is no node operator to
+		// notify. Poll briefly to confirm no event ever appears.
+		deadline := time.Now().Add(250 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			events, err := led.Events("dev")
+			if err != nil {
+				t.Fatalf("events for dev: %v", err)
+			}
+			for _, e := range events {
+				if e.Kind == ledger.EventPlausibility {
+					t.Fatal(
+						"a self-dealt job wrote a plausibility event — " +
+							"the exemption is broken",
+					)
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("node never saw the job.start")

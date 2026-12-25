@@ -102,18 +102,17 @@ type Billing struct {
 
 	// Bands is #36's plausibility seam: per-model ceilings in
 	// delivered tokens per second. An answer whose measured rate
-	// exceeds the ceiling has its credit leg voided — the cheapest
-	// cheat is substitution, an 8B under a 32B's name, ~3× too
-	// fast. A manifest entry's tier is the model's ceiling when the
-	// catalog is set (the same tier table DESIGN's tier pricing
-	// feeds, so the check and the prices stay commensurable); the
-	// map and default serve models without an entry. The table's
-	// slow end is different: TokSMin is the admission gate's floor
-	// (#62) and reads from the catalog alone — no flag-seam
-	// fallback, no floor without a Book of Rates. A non-positive
-	// ceiling (the unset default) judges nothing — void only what a
-	// band says is impossible, and the ceiling is generous: the
-	// void is for the impossible, not the impressive.
+	// exceeds the ceiling is flagged for review (#336) — the
+	// cheapest cheat is substitution, an 8B under a 32B's name,
+	// ~3× too fast. A manifest entry's tier is the model's ceiling
+	// when the catalog is set (the same tier table DESIGN's tier
+	// pricing feeds, so the check and the prices stay
+	// commensurable); the map and default serve models without an
+	// entry. The table's slow end is different: TokSMin is the
+	// admission gate's floor (#62) and reads from the catalog alone
+	// — no flag-seam fallback, no floor without a Book of Rates. A
+	// non-positive ceiling (the unset default) judges nothing —
+	// the flag is for the impossible, not the impressive.
 	Bands       map[string]float64
 	BandDefault float64
 
@@ -507,62 +506,76 @@ func (r *Relay) selfDealtOnly(member, model string) bool {
 	return true
 }
 
-// sharpened is #36's verdict: was this job's measured delivery
-// rate above the model's band ceiling? The measurement is the
-// gateway's alone — delivered output tokens over the relay's own
-// first-to-last delta window — never the node's count (its
-// usage_report is audit data) and never its clock (the envelope
-// timestamps are never read). The ceiling is the model's manifest
-// tier band when the catalog lists it, the flag seam otherwise.
-// No band, no window (a one-delta answer), or no delivered output
-// is not judged; a rate exactly at the ceiling is inside it.
-func (b *Billing) sharpened(model string, m *meter) bool {
-	ceiling := b.ceiling(model)
+// plausibility is #36's verdict and #336's flag measurement in one
+// read: was this job's measured delivery rate above the model's
+// band ceiling, and what were the rate and the ceiling. Reading
+// once keeps the metering row's verdict and the member event's
+// numbers consistent even while the meter's window is still live —
+// a delta landing between two separate reads could move the rate
+// across the ceiling and make the event contradict the row. The
+// measurement is the gateway's alone: delivered output tokens over
+// the relay's own first-to-last delta window, never the node's
+// count (its usage_report is audit data) and never its clock (the
+// envelope timestamps are never read). The ceiling is the model's
+// manifest tier band when the catalog lists it, the flag seam
+// otherwise. No band, no window (a one-delta answer), or no
+// delivered output is not judged; a rate exactly at the ceiling is
+// inside it.
+func (b *Billing) plausibility(
+	model string, m *meter,
+) (flagged bool, rate, ceiling float64) {
+	ceiling = b.ceiling(model)
 	if ceiling <= 0 {
-		return false
+		return false, 0, 0
 	}
 	w, ok := m.window()
 	if !ok {
-		return false
+		return false, 0, 0
 	}
 	tokens := m.outputTokens()
 	if tokens <= 0 {
-		return false
+		return false, 0, 0
 	}
-	return float64(tokens)/w.Seconds() > ceiling
+	rate = float64(tokens) / w.Seconds()
+	return rate > ceiling, rate, ceiling
 }
 
-// postSpend is the terminal posting (#34, its credit rules
-// refined by #35, its prices by #42's manifest halves): the
-// metering row's counts are priced —
-// prompt at the in-per-K half, output at the out-per-K half — and
-// posted
-// as one double entry — debit the requesting member, credit the
-// serving node's member from identity's node→member binding
-// (#20). The credit leg obeys PROTOCOL §6. Its amount is the
-// delivered count — the same number the debit bills, from the
-// same row: a stream abandoned mid-way earns half, a connection
-// that dies mid-stream earns what had been delivered, and the
-// node's usage_report is never an input (it stays in the row,
-// audit data for the plausibility check). The prompt half rides
-// both legs too, by the issue's definition — the number the debit
-// bills — not §6's strictest reading (output only). When the
-// binding names
-// the requesting member itself, both legs post to that one
-// account: the usage is metered and journaled, the balance is
-// unchanged — work served to yourself earns nothing, and the
-// zero-sum invariant holds by construction. A node with no
-// binding (or no identity store) posts the same self-dealt shape:
-// the entry kept for audit, the balance unchanged. A measured
-// rate above the band no longer denies the credit (#336). The
-// entry posts as earned, and the verdict rides the metering row,
-// where flagPlausibility turns it into a member event. Money
-// moves on trust, and the flag opens a conversation the founder
-// can close by hand. A
-// zero cost posts nothing — a free model bills no groats, and the
-// metering row is that job's record. The post never refuses: the
-// job is done and the row stands whether the entry posts or not, so
-// a failed append is loud in the log and nothing else.
+// sharpened is #36's verdict: was this job's measured delivery rate
+// above the model's band ceiling? The bool half of plausibility,
+// which carries the shared measurement.
+func (b *Billing) sharpened(model string, m *meter) bool {
+	flagged, _, _ := b.plausibility(model, m)
+	return flagged
+}
+
+// postSpend is the terminal posting (#34, its credit rules refined
+// by #35, its prices by #42's manifest halves): the metering row's
+// counts are priced — prompt at the in-per-K half, output at the
+// out-per-K half — and posted as one double entry — debit the
+// requesting member, credit the serving node's member from
+// identity's node→member binding (#20). The credit leg obeys
+// PROTOCOL §6. Its amount is the delivered count — the same number
+// the debit bills, from the same row: a stream abandoned mid-way
+// earns half, a connection that dies mid-stream earns what had been
+// delivered, and the node's usage_report is never an input (it stays
+// in the row, audit data for the plausibility check). The prompt
+// half rides both legs too, by the issue's definition — the number
+// the debit bills — not §6's strictest reading (output only). When
+// the binding names the requesting member itself, both legs post to
+// that one account: the usage is metered and journaled, the balance
+// is unchanged — work served to yourself earns nothing, and the
+// zero-sum invariant holds by construction. A node with no binding
+// (or no identity store) posts the same self-dealt shape: the entry
+// kept for audit, the balance unchanged. A measured rate above the
+// band no longer denies the credit (#336). The entry posts as
+// earned, and the verdict rides the metering row, where
+// flagPlausibility turns it into a member event. Money moves on
+// trust, and the flag opens a conversation the founder can close by
+// hand. A zero cost posts nothing — a free model bills no groats,
+// and the metering row is that job's record. The post never
+// refuses: the job is done and the row stands whether the entry
+// posts or not, so a failed append is loud in the log and nothing
+// else.
 func (r *Relay) postSpend(j *job, prompt, output int64) {
 	if r.led == nil || r.cfg.Billing == nil {
 		return
@@ -617,32 +630,39 @@ func (r *Relay) creditMember(j *job) string {
 // The measured delivery rate exceeded the model's band ceiling,
 // but the credit is not denied. The spend posted as earned, and
 // the verdict becomes a member event on the node operator's tab,
-// naming the job, the model, and the two rates. It is a
+// naming the job, the model, the node, and the two rates. It is a
 // conversation, not a verdict. The founder reviews flagged jobs
-// and reverses a real problem by hand. The measurement is the
-// gateway's alone: delivered output tokens over the relay's own
-// first-to-last delta window, the figure sharpened judged. It is
-// never the node's count or its clock.
-func (r *Relay) flagPlausibility(j *job) {
-	if r.led == nil || r.cfg.Billing == nil {
+// and reverses a real problem by hand. The rate and ceiling are
+// the figures plausibility measured at verdict time, handed in so
+// the event and the row cannot disagree.
+func (r *Relay) flagPlausibility(j *job, rate, ceiling float64) {
+	if r.led == nil {
 		return
 	}
-	ceiling := r.cfg.Billing.ceiling(j.model)
-	if ceiling <= 0 {
+	credit := r.creditMember(j)
+	// A self-dealt job has no distinct node operator to notify:
+	// the member is both requester and server, so there is no one
+	// to tell to check their node. The flag targets the operator,
+	// so it stays silent here — matching the old self-deal void
+	// exemption (#336).
+	if credit == j.member {
 		return
 	}
-	w, ok := j.meter.window()
-	if !ok {
+	// member_events.member carries a foreign key to members. On a
+	// free model postSpend returns before ensuring anyone, so
+	// ensure the operator here rather than let the insert fail.
+	if err := r.led.EnsureMember(credit); err != nil {
+		r.log.Error("plausibility event not written: member ensure failed",
+			"job", j.id, "member", credit, "err", err)
 		return
 	}
-	rate := float64(j.meter.outputTokens()) / w.Seconds()
 	detail := fmt.Sprintf(
-		"job %s on %s delivered %.0f tok/s, above the %.0f tok/s ceiling; "+
-			"check your node's config",
-		j.id, j.model, rate, ceiling,
+		"job %s on %s from node %s delivered %.0f tok/s, "+
+			"above the %.0f tok/s ceiling; check your node's config",
+		j.id, j.model, j.nodeID, rate, ceiling,
 	)
 	if err := r.led.AddMemberEvent(
-		r.creditMember(j), ledger.EventPlausibility, detail,
+		credit, ledger.EventPlausibility, detail,
 	); err != nil {
 		r.log.Error("plausibility event not written", "job", j.id, "err", err)
 	}

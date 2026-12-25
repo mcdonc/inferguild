@@ -342,11 +342,15 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 		return
 	}
 	// #36's verdict runs before the writes it marks: the gateway's
-	// own count and clock are the measurement, and both the row and
-	// the journal entry carry the result — the node's report and
-	// timestamps are never inputs.
-	sharpened := r.cfg.Billing != nil &&
-		r.cfg.Billing.sharpened(j.model, j.meter)
+	// own count and clock are the measurement. The verdict rides the
+	// metering row, and the rate and ceiling feed the member event —
+	// the node's report and timestamps are never inputs. Read once
+	// (plausibility) so the row and the event cannot disagree.
+	var sharpened bool
+	var rate, ceiling float64
+	if r.cfg.Billing != nil {
+		sharpened, rate, ceiling = r.cfg.Billing.plausibility(j.model, j.meter)
+	}
 	m := ledger.Metered{
 		Job: j.id, Member: j.member, Node: j.nodeID, Model: j.model,
 		Prompt: j.meter.prompt, Output: j.meter.outputTokens(),
@@ -392,6 +396,6 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	// It becomes a member event on the node operator's tab, a
 	// conversation the founder can close by hand.
 	if sharpened {
-		r.flagPlausibility(j)
+		r.flagPlausibility(j, rate, ceiling)
 	}
 }

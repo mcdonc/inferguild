@@ -41,9 +41,10 @@ type Metered struct {
 	// own. nil when no report arrived.
 	NodeCached *int64
 	// Sharpened is #36's verdict on this row: the measured delivery
-	// rate exceeded the model's band, so the job's credit leg was
-	// voided. Recorded per node — the sharpened vocabulary exists
-	// from day one; routing consequences are later issues.
+	// rate exceeded the model's band, so the job is flagged for
+	// review (#336). The credit is not denied — the entry posts as
+	// earned — and the flag becomes a member event on the node
+	// operator's tab. Recorded per node.
 	Sharpened bool
 	// Token is the API key's label (#133) — the app whose
 	// credential authenticated the request. A leak is attributable
