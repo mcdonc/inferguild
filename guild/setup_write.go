@@ -41,20 +41,20 @@ func defaultStateDir() string {
 	if runtime.GOOS == "darwin" {
 		if home, err := os.UserHomeDir(); err == nil {
 			return filepath.Join(home, "Library",
-				"Application Support", "inferguild")
+				"Application Support", "guild")
 		}
-		return "/Library/Application Support/inferguild"
+		return "/Library/Application Support/guild"
 	}
 	// XDG: $XDG_STATE_HOME, else ~/.local/state. The /var fallback
 	// is root's shape, reached only when $HOME is unset — a daemon
 	// context, not a member at a keyboard.
 	if x := os.Getenv("XDG_STATE_HOME"); x != "" {
-		return filepath.Join(x, "inferguild")
+		return filepath.Join(x, "guild")
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".local", "state", "inferguild")
+		return filepath.Join(home, ".local", "state", "guild")
 	}
-	return "/var/lib/inferguild"
+	return "/var/lib/guild"
 }
 
 // setupWriteResult is write's JSON answer.

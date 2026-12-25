@@ -170,12 +170,12 @@ One command takes a bare machine to a serving node. Nothing here
 needs root. The daemon runs as you, on a state directory you own.
 Attach runs as the same user (you, or the account you made for
 the daemon). The state directory lives in your home:
-`~/.local/state/inferguild` on Linux. It is the daemon's whole
+`~/.local/state/guild` on Linux. It is the daemon's whole
 configuration after attach: `node.json` holds the identity,
 `engine.json` the engine config, and `catalog.pub` the pinned
 trust root. The pin stands once: a re-run keeps it. Upgrading
 from an earlier release? Your state may still live at
-`/var/lib/inferguild`. Pass `--state` to it, or move the
+`/var/lib/guild`. Pass `--state` to it, or move the
 directory into your home. An older state dir holds no
 `catalog.pub`, and the bare serve line needs it. Re-run
 `guild attach`, which keeps the config and the identity and
@@ -187,7 +187,7 @@ with — no engine or key flags, because the state directory holds
 all three files:
 
 ```
-guild serve --guildhall ws://guildhall.example/node --state ~/.local/state/inferguild
+guild serve --guildhall ws://guildhall.example/node --state ~/.local/state/guild
 ```
 On a machine with no guild binary yet, fetch it first:
 
