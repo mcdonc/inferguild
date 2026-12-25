@@ -179,7 +179,7 @@ explicitly set flag wins over the file; --config names another.`,
 		},
 		&cobra.Group{
 			ID:    servingGroup,
-			Title: "serving verbs (the daemon under the same roof):",
+			Title: "serving verbs (the daemon):",
 		},
 	)
 	root.AddCommand(
