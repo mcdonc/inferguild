@@ -3,10 +3,14 @@
 // founder mail and #122's doorbells will ride. Plain SMTP, no
 // credentials and no TLS-by-default: phase 0's relay is the guild's
 // own, on a trusted network, and the configuration surface stays
-// two flags (--smtp-addr, --smtp-from). A configured relay that
-// refuses the message is the caller's error to log loudly — invites
-// are load-bearing mail, so a dead relay is an error line, not a
-// quiet warning.
+// two flags (--smtp-addr, --smtp-from). A relay advertising
+// STARTTLS is verified against the dial host, except for a loopback
+// relay (127.0.0.1, ::1, or localhost), which skips the certificate
+// check (#322): a MITM there requires prior control of the machine,
+// at which point the certificate buys nothing. A configured relay
+// that refuses the message is the caller's error to log loudly —
+// invites are load-bearing mail, so a dead relay is an error line,
+// not a quiet warning.
 package mail
 
 import (
@@ -110,14 +114,35 @@ func (s *SMTP) dial(host string, budget time.Duration) (*smtp.Client, error) {
 		return nil, fmt.Errorf("mail: greet %s: %w", s.Addr, err)
 	}
 	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(
-			&tls.Config{ServerName: host},
-		); err != nil {
+		cfg := &tls.Config{ServerName: host}
+		// The loopback relay is the box's own postfix (#322):
+		// it presents the public hostname's certificate, and
+		// the dial host is an address the certificate never
+		// covers. Skip the check there; everywhere else it
+		// stands. Encryption never falls back to plain text —
+		// the session is still TLS, only the check is skipped.
+		if isLoopbackHost(host) {
+			cfg.InsecureSkipVerify = true
+		}
+		if err := c.StartTLS(cfg); err != nil {
 			c.Close()
 			return nil, fmt.Errorf("mail: starttls %s: %w", s.Addr, err)
 		}
 	}
 	return c, nil
+}
+
+// isLoopbackHost says whether the relay's dial host is the box's
+// own: a literal loopback address (127.0.0.0/8, ::1) or the name
+// localhost. The relay on loopback is the guild's own postfix, and
+// its certificate — minted for the public hostname — never matches
+// the dial address (#322). Everything else is verified strictly.
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // sendOn drives one transaction over an open client: envelope,
