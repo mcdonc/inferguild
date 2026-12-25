@@ -54,7 +54,6 @@ func advertiseRung(
 		Engine: engine,
 		Models: slots,
 		Queue:  protocol.QueueReport{},
-		Tiers:  []string{"open"},
 	})
 	waitSlots(t, h, n.nodeID, slots)
 }
@@ -812,7 +811,6 @@ func TestMixedRungSlotsGateAndRoute(t *testing.T) {
 			},
 		},
 		Queue: protocol.QueueReport{},
-		Tiers: []string{"open"},
 	})
 	waitSlots(t, h, "n_a", []protocol.ModelSlot{
 		{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
@@ -883,7 +881,6 @@ func TestMixedRungSlotsGateAndRoute(t *testing.T) {
 			},
 		},
 		Queue: protocol.QueueReport{},
-		Tiers: []string{"open"},
 	})
 	waitSlots(t, h, "n_a", []protocol.ModelSlot{
 		{

@@ -90,7 +90,6 @@ func testCapacity() *protocol.Capacity {
 		State: protocol.NodeStateActive,
 		GPU:   protocol.GPUReport{Name: "cpu", Backend: "cpu"},
 		Queue: protocol.QueueReport{},
-		Tiers: []string{"open"},
 	}
 }
 
@@ -183,9 +182,6 @@ func TestConnectRegistersNode(t *testing.T) {
 			c.Queue.Depth,
 		)
 	}
-	if len(c.Tiers) != 1 || c.Tiers[0] != "open" {
-		t.Errorf("stub tiers = %v, want [open] (phase 0)", c.Tiers)
-	}
 	if err := stop(); err != nil && err != context.Canceled {
 		t.Errorf("Run returned %v, want context.Canceled", err)
 	}
@@ -226,7 +222,6 @@ func TestHeartbeatCadence(t *testing.T) {
 		return &protocol.Capacity{
 			State: protocol.NodeStateActive,
 			GPU:   protocol.GPUReport{Name: "slow-control", Backend: "cpu"},
-			Tiers: []string{"open"},
 		}
 	}
 	d2 := dial.New(cfg)
@@ -818,7 +813,6 @@ func TestInvalidCapacityFrameSkipped(t *testing.T) {
 		{"bad memory model", func(c *protocol.Capacity) {
 			c.GPU.MemoryModel = "spectrum"
 		}},
-		{"wrong tier", func(c *protocol.Capacity) { c.Tiers = []string{"secret"} }},
 		{"oversize frame", func(c *protocol.Capacity) {
 			c.Bench = map[string]float64{strings.Repeat("x", 2<<20): 1}
 		}},

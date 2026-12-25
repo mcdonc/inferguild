@@ -162,10 +162,11 @@ The guild runs on the rules of a gift economy, not a market.
 ## Privacy and law, honestly
 
 - **The member whose machine serves your request can see it.** No
-  encryption fixes that on home GPUs today. So every request carries a
-  *sensitivity tier*: **local** (never leaves your machine),
-  **trusted** (only members you vouch for), or **open** (any member).
-  The tiers exist so you choose how far that view reaches.
+  encryption fixes that on home GPUs today. Phase 0 routes every
+  request the same way. Sensitivity-tier routing is a phase 1 feature:
+  each request would carry a *local* (never leaves your machine),
+  *trusted* (only members you vouch for), or *open* (any member) tier,
+  so you choose how far that view reaches.
 - The daemon has no logging code at all. "No logs" is an absence in
   the program, not a promise in a config file. The tests keep it
   absent: a canary job's markers must never appear in a log line, on

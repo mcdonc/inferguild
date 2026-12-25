@@ -293,7 +293,6 @@ func testCapacity(state string) *protocol.Capacity {
 			},
 		},
 		Queue: protocol.QueueReport{Depth: 1},
-		Tiers: []string{"open"},
 	}
 }
 
@@ -372,9 +371,6 @@ func TestSessionHappyPath(t *testing.T) {
 			"registry capacity.queue = %+v, want depth 1",
 			n.Capacity.Queue,
 		)
-	}
-	if len(n.Capacity.Tiers) != 1 || n.Capacity.Tiers[0] != "open" {
-		t.Errorf("registry capacity.tiers = %v, want [open]", n.Capacity.Tiers)
 	}
 	if n.LastSeen.IsZero() {
 		t.Error("registry last-seen is zero")
@@ -633,13 +629,11 @@ func TestSnapshotIsolation(t *testing.T) {
 	n1, _ := nodeState(t, h, testNodeID)
 	n1.Capacity.Bench["m-q4_tok_s"] = 999
 	n1.Capacity.Models[0].SlotsFree = 99
-	n1.Capacity.Tiers[0] = "hacked"
 	n1.State = "bogus"
 
 	n2, _ := nodeState(t, h, testNodeID)
 	if n2.Capacity.Bench["m-q4_tok_s"] != 31 ||
 		n2.Capacity.Models[0].SlotsFree != 2 ||
-		n2.Capacity.Tiers[0] != "open" ||
 		n2.State != protocol.NodeStateActive {
 		t.Errorf("registry snapshot corrupted via returned copy: %+v", n2)
 	}

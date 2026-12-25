@@ -257,8 +257,8 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 			c.GPU.MemoryModel,
 		)
 	}
-	if c.Queue.Depth != 0 || len(c.Tiers) != 1 || c.Tiers[0] != "open" {
-		t.Errorf("queue/tiers = %+v/%v, want 0/[open]", c.Queue, c.Tiers)
+	if c.Queue.Depth != 0 {
+		t.Errorf("queue = %+v, want depth 0", c.Queue)
 	}
 	if digest := c.Models[0].Digest; digest == "" {
 		t.Errorf("digest = %q, want the verified manifest digest (#43)", digest)

@@ -188,8 +188,7 @@ made from this message alone.
    {"id": "qwen3-14b-q4", "digest": "sha256:9f2c...",
     "assurance": "hash-verified", "slots_free": 2}
  ],
- "queue": {"depth": 1},
- "tiers": ["open"]}
+ "queue": {"depth": 1}}
 ```
 
 - `state`: `active` (may take work), `paused` (the member has taken
@@ -271,16 +270,6 @@ made from this message alone.
   heartbeat, is the honest carrier of a reported version. Absent
   `engine` (a node that predates the field) reads as attached —
   there is no other kind.
-- `tiers`: which sensitivity tiers this node will serve. In phase 0
-  every node serves `open` only. The field exists now so that trusted
-  and legal-risk tiering later needs no protocol change. The request
-  side carries its tier already (#275): the chat request's
-  `x-guild-sensitivity-tier` header (the value is case-exact,
-  lowercase), absent reading as `open`. The
-  guildhall refuses `local` requests and never dispatches them. A
-  `trusted` request considers only the nodes whose owner the
-  requester endorses; the vouch is `guild endorse <member>`, a
-  member_events row the router reads into a set at dispatch.
 - `slots_free`: concurrent-session headroom (KV-cache proxy) — the
   real-time admission signal. Slots are engine-level concurrency,
   never per-model: every model one engine serves advertises the same
@@ -434,16 +423,14 @@ already observes, and a hall with the flags unset sweeps nothing.
 
 ```json
 {"v": 1, "type": "job.start", "mid": "m_05H...", "job": "j_01H...",
- "model": "qwen3-14b-q4", "tier": "open",
+ "model": "qwen3-14b-q4",
  "request": {
    "messages": [{"role": "user", "content": "…"}],
    "temperature": 0.7, "max_tokens": 1024, "stream": true}}
 ```
 
-`tier` is the sensitivity tier the gateway resolved for the request
-(#275): `trusted` or `open`. `local` is never dispatched. The daemon
-does not read the field in phase 0; the advertisement serves `open`
-only.
+Sensitivity-tier routing is a phase 1 feature (#320). The frame
+carries no tier: the gateway routes every request the same way.
 
 `request` is the client's OpenAI chat-completions body (messages and
 sampling parameters; `model` is resolved by the gateway to a catalog
@@ -1012,7 +999,6 @@ and a refusal is the fixed 401 or the route's own honest status.
 | list node identities | `GET /nodes` | member token | the caller's live node identities: node id, issued stamp, and last-seen when the registry knows one, plus the quota's cap (#245) |
 | revoke a node identity | `POST /nodes/{id}/revoke` | member token | one of the caller's own, by id; a stranger's node gets the same 404 sentence as an unknown id (#245) |
 | re-point the address | `POST /account/address` | member token | §10's address act, recorded as a member_events row |
-| endorse a member | `POST /account/endorse` | member token | the caller's vouch for the named member (#275), recorded as a member_events row; the vouched member's nodes take the caller's trusted-tier requests |
 | mint an API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
 | revoke an API key | `POST /tokens/revoke` | member token | one of the caller's own tokens, by its plaintext |
 | the tab | `GET /account/tab` | member token | the balance, floor, earnings, address, invitation badges, newest entries, proposal records, and member events in one pull |

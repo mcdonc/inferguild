@@ -103,7 +103,7 @@ const (
 	// client.
 	pickPolicyGated
 	// pickRestarting (#317): no connected node advertises the model,
-	// but an endorsed node advertised it within the restart window and
+	// but a node advertised it within the restart window and
 	// is now unreachable — offline mid-restart, re-dialed but not yet
 	// re-advertised, or advertising without the model while it
 	// re-verifies. The model is served; its server is coming back, so
@@ -161,22 +161,9 @@ const (
 // nodes that already rejected or failed this request (reroute
 // bookkeeping).
 //
-// The trusted tier (#275) narrows the candidate universe before
-// any of this: a trusted request considers only the nodes whose
-// owner sits in the requester's endorsement set, and a node outside
-// it is not a candidate at all — the pin is not theirs to break
-// either (the gate is the requester's policy, not a property of the
-// home, so an open request's warm pin survives a trusted detour).
-// The set is the seam peering would attach to: federated capacity
-// serves the open tier only unless peering carries cross-guild
-// endorsement (DESIGN: When guilds peer), and this gate is where
-// that rule would live — phase 0 has no peers, so the gate judges
-// the registry's own nodes alone.
-//
 // The pin (#46) is pickPinned's subject: the member's pinned node
 // when it can still take the model, the scan's pick otherwise. The
-// pin's break-and-keep rules — and the trusted tier's refusal to
-// break it — live with the branch that judges it.
+// pin's break-and-keep rules live with the branch that judges it.
 //
 // Each node is judged at most once per pick, so a refusal logs once
 // — the operator's clue lives here, in the guildhall's log, because
@@ -208,7 +195,6 @@ func (r *Relay) pickNode(
 	member, model string,
 	excluded map[string]bool,
 	assurFloor string,
-	endorsed map[string]bool,
 ) (nodeID, rung string, reason pickReason) {
 	// The catalog's membership rule (#79): a model the Book of Rates
 	// does not list is not routable at any rung — the guild cannot
@@ -234,7 +220,7 @@ func (r *Relay) pickNode(
 	// the scan skips it either way.
 	home, nodeID, rung, ok := r.pickPinned(
 		nodes, member, model, excluded,
-		minRate, minRateOK, assurFloor, entryMin, endorsed,
+		minRate, minRateOK, assurFloor, entryMin,
 	)
 	if ok {
 		return nodeID, rung, pickRoute
@@ -244,14 +230,6 @@ func (r *Relay) pickNode(
 		if excluded[n.ID] || n.ID == home {
 			continue
 		}
-		if !r.ownerEndorsed(n, endorsed) {
-			// Outside this request's trusted set (#275): not a
-			// candidate, quietly — the gate is the requester's own
-			// policy, not a defect of the node, and a trusted scan
-			// would otherwise log every unendorsed node on every
-			// request.
-			continue
-		}
 		v, rung := r.judge(n, model, minRate, minRateOK, assurFloor, entryMin)
 		if v != vRoute {
 			continue
@@ -259,7 +237,7 @@ func (r *Relay) pickNode(
 		r.setPinIfAbsent(member, model, n.ID)
 		return n.ID, rung, pickRoute
 	}
-	return "", "", r.classifyPickFailure(nodes, model, endorsed)
+	return "", "", r.classifyPickFailure(nodes, model)
 }
 
 // classifyPickFailure decides why pickNode's scan found no node,
@@ -268,10 +246,9 @@ func (r *Relay) pickNode(
 // "not active" and "active but full" into one vSkip and the two want
 // different client answers:
 //
-//   - pickNotServed (404): no connected, endorsed node's
+//   - pickNotServed (404): no connected node's
 //     advertisement carries the model. The guild does not have what
-//     the client asked for — or has it only where this request's
-//     trust does not reach.
+//     the client asked for.
 //   - pickNoCapacity (503): a connected node advertises the model,
 //     but no advertising node is active with a free slot — every one
 //     is either at zero free slots or not active (paused, draining, or
@@ -283,7 +260,7 @@ func (r *Relay) pickNode(
 //     present means a gate refused it, and the router's deliberate
 //     non-leakage keeps the answer a 404.
 //   - pickRestarting (503, #317): no connected node advertises the
-//     model, but an endorsed node advertised it within the restart
+//     model, but a node advertised it within the restart
 //     window and is now unreachable — restarting, re-dialing, or
 //     re-verifying. The model is served and its server is coming
 //     back, so the answer is the retryable 503, not the 404 that
@@ -296,19 +273,13 @@ func (r *Relay) pickNode(
 // the caller answers the trailing 503 on its own: this classifier
 // cannot see a node that rejected a job, so its output there (where
 // excluded is not empty) is not a client answer and must not be
-// treated as one. The trusted tier's endorsement set (#275) narrows
-// the universe here exactly as it does in the scan: an unendorsed
-// node is invisible, so a model only unendorsed nodes serve reads as
-// not served, never as served-but-busy.
+// treated as one.
 func (r *Relay) classifyPickFailure(
-	nodes []hub.Node, model string, endorsed map[string]bool,
+	nodes []hub.Node, model string,
 ) pickReason {
 	advertised, activeWithFree := false, false
 	for _, n := range nodes {
 		if !n.Connected || n.Capacity == nil {
-			continue
-		}
-		if !r.ownerEndorsed(n, endorsed) {
 			continue
 		}
 		for _, ms := range n.Capacity.Models {
@@ -321,11 +292,11 @@ func (r *Relay) classifyPickFailure(
 			}
 		}
 	}
-	// Nothing advertises the model, but an endorsed node carried it
+	// Nothing advertises the model, but a node carried it
 	// within the restart window and is unreachable now: its server is
 	// coming back, so the answer is "retry shortly," not "never"
 	// (#317).
-	if !advertised && r.servedRecently(nodes, model, endorsed) {
+	if !advertised && r.servedRecently(nodes, model) {
 		return pickRestarting
 	}
 	switch {
@@ -338,7 +309,7 @@ func (r *Relay) classifyPickFailure(
 	}
 }
 
-// servedRecently reports whether an endorsed node carried the model
+// servedRecently reports whether a node carried the model
 // in a recent advertisement and is not making a deliberate claim
 // about its models right now (#317). It counts the shapes that read
 // as "coming back": offline mid-restart (its entry keeps the memory),
@@ -347,17 +318,14 @@ func (r *Relay) classifyPickFailure(
 // advertising active, paused, or draining: that frame is a deliberate
 // statement, so a model missing from it went cold on purpose, the
 // node is paused, or it is leaving — none of those is "restarting,
-// retry shortly" (#275's universe keeps the deliberate shape a 404).
+// retry shortly" (the deliberate shape keeps a 404).
 // The window is the bound: past it the memory retires and the node
 // stops counting as coming back.
 func (r *Relay) servedRecently(
-	nodes []hub.Node, model string, endorsed map[string]bool,
+	nodes []hub.Node, model string,
 ) bool {
 	now := r.cfg.Now()
 	for _, n := range nodes {
-		if !r.ownerEndorsed(n, endorsed) {
-			continue
-		}
 		// A connected node advertising anything but "no ad yet" or
 		// "unhealthy" has made a deliberate claim; only the unreachable
 		// or transitional shapes count as coming back.
@@ -380,8 +348,8 @@ func (r *Relay) servedRecently(
 // what the client asked for. A model that is served but has no
 // capacity right now (every advertising node full or not active) is
 // a 503 overloaded: the client should retry, not give up or fall back
-// to another provider. A model whose server is restarting — an
-// endorsed node advertised it within the window and is now
+// to another provider. A model whose server is restarting — a
+// node advertised it within the window and is now
 // unreachable (#317) — is a 503 model_unavailable: the same "retry
 // shortly," because the server is coming back. A policy-gated refusal
 // stays a 404 — the router does not leak which gate bit, or that one
@@ -433,11 +401,6 @@ func (r *Relay) answerNoRoute(
 // sinks the home in the scan for fresh members, and the pin holds
 // until the home actually refuses this session's job — the reroute
 // that refuses is the break.
-//
-// The trusted tier's gate (#275) is not a gate that breaks the pin:
-// it is the requester's policy, not a property of the home, so an
-// open request's warm pin survives a trusted detour — an unendorsed
-// home reads as hot-but-unusable, the keep-and-detour shape.
 func (r *Relay) pickPinned(
 	nodes []hub.Node,
 	member, model string,
@@ -445,7 +408,6 @@ func (r *Relay) pickPinned(
 	minRate float64,
 	minRateOK bool,
 	assurFloor, entryMin string,
-	endorsed map[string]bool,
 ) (home, nodeID, rung string, ok bool) {
 	pinned, has := r.pinOf(member, model)
 	if !has {
@@ -455,7 +417,7 @@ func (r *Relay) pickPinned(
 	n, found := nodeByID(nodes, pinned)
 	hot := found && servesModel(n, model)
 	v, rung := vSkip, ""
-	if hot && r.ownerEndorsed(n, endorsed) {
+	if hot {
 		v, rung = r.judge(n, model, minRate, minRateOK, assurFloor, entryMin)
 	}
 	switch {
@@ -469,35 +431,16 @@ func (r *Relay) pickPinned(
 	case v == vRoute:
 		return home, pinned, rung, true
 	case hot && v == vSkip:
-		// Hot but no usable slot right now — or outside this
-		// request's trusted set (#275): keep the home, take
+		// Hot but no usable slot right now: keep the home, take
 		// capacity wherever it is this once. The scan's pick does
 		// not steal the pin (setPinIfAbsent), so the next request
-		// with a free slot — or an open one — lands home.
+		// with a free slot lands home.
 	default:
 		// Dead, inactive, the model went cold there, or a gate
 		// refuses the home: the session moves, like a reroute.
 		r.dropPin(member, model, pinned)
 	}
 	return home, "", "", false
-}
-
-// ownerEndorsed is the trusted tier's gate (#275): a node is a
-// candidate for a trusted request only when its owner sits in the
-// requester's endorsement set. A nil set is no restriction — the
-// open tier's shape, today's behavior. A node with no member
-// binding is not endorsed: there is no owner to have vouched, and a
-// node nobody owns carries no trust the ladder can read. The binding
-// is the same identity store the spend's credit leg reads (#20).
-func (r *Relay) ownerEndorsed(n hub.Node, endorsed map[string]bool) bool {
-	if endorsed == nil {
-		return true
-	}
-	if r.cfg.Identity == nil {
-		return false
-	}
-	_, owner, ok := r.cfg.Identity.Lookup(n.ID)
-	return ok && endorsed[owner]
 }
 
 // orderCandidates sorts one Nodes() snapshot for the fresh-pick

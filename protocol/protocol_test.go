@@ -84,7 +84,7 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 	          "vram_total_mb": 24564, "vram_free_mb": 4100},
 	 "bench": {"qwen3-14b-q4_tok_s": 31},
 	 "models": [{"id": "qwen3-14b-q4", "digest": "sha256:9f2c", "slots_free": 2}],
-	 "queue": {"depth": 1}, "tiers": ["open"]}`),
+	 "queue": {"depth": 1}}`),
 	)
 	if err != nil {
 		t.Fatalf("capacity: %v", err)
@@ -164,7 +164,6 @@ func TestDecodeIgnoresUnknownFields(t *testing.T) {
 		"bench":{"qwen3-14b-q4_tok_s":31},
 		"models":[{"id":"qwen3-14b-q4","digest":"sha256:9f2c","slots_free":2}],
 		"queue":{"depth":1},
-		"tiers":["open"],
 		"seed":"s1",
 		"peer":"guildB","p2p":{"endpoint":"hint"},
 		"receipt":{"sig":"rs1"},
@@ -450,7 +449,7 @@ func TestRegistryComplete(t *testing.T) {
 // uninterpreted message fields (tool_calls, name) pass through.
 func TestChatRequestPassthrough(t *testing.T) {
 	in := `{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
-		 "job":"j_1","model":"q","tier":"open",
+		 "job":"j_1","model":"q",
 		 "request":{"messages":[{"role":"user",
 		  "content":[{"type":"text","text":"hi"}]},
 		                          {"role":"assistant","content":"hello",
@@ -526,7 +525,7 @@ func TestChatRequestCaseVariantKeys(t *testing.T) {
 	m, err := Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
-		 "job":"j_1","model":"q","tier":"open",
+		 "job":"j_1","model":"q",
 		 "request":{"Temperature":0.7,"max_tokens":100}}`,
 		),
 	)
@@ -574,7 +573,7 @@ func TestChatRequestFoldVariantKeys(t *testing.T) {
 	m, err := Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
-		 "job":"j_1","model":"q","tier":"open",
+		 "job":"j_1","model":"q",
 		 "request":{"\u017ftream":true}}`,
 		),
 	)
@@ -622,7 +621,7 @@ func TestChatMessageNormalizations(t *testing.T) {
 	m, err := Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
-		 "job":"j_1","model":"q","tier":"open",
+		 "job":"j_1","model":"q",
 		 "request":{"messages":[{"Role":"assistant","content":null}]}}`,
 		),
 	)
@@ -666,7 +665,7 @@ func TestChatMessageNormalizations(t *testing.T) {
 	m, err = Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
-		 "job":"j_1","model":"q","tier":"open",
+		 "job":"j_1","model":"q",
 		 "request":{"messages":[]}}`,
 		),
 	)
@@ -691,7 +690,7 @@ func TestChatMessageNormalizations(t *testing.T) {
 	m, err = Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
-		 "job":"j_1","model":"q","tier":"open",
+		 "job":"j_1","model":"q",
 		 "request":{"messages":[null,{"role":"","content":"hi"}]}}`,
 		),
 	)
@@ -720,7 +719,7 @@ func TestChatMessageNormalizations(t *testing.T) {
 	m, err = Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
-		 "job":"j_1","model":"q","tier":"open",
+		 "job":"j_1","model":"q",
 		 "request":null}`,
 		),
 	)
@@ -752,7 +751,7 @@ func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
 	m, err := Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
-		 "job":"j_1","model":"q","tier":"open",
+		 "job":"j_1","model":"q",
 		 "request":{"messages":[{"role":"user","content":"hi"}],
 		  "max_completion_tokens":3000}}`,
 		),
@@ -798,7 +797,7 @@ func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
 	m, err = Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
-		 "job":"j_1","model":"q","tier":"open",
+		 "job":"j_1","model":"q",
 		 "request":{"max_tokens":100,"max_completion_tokens":8192}}`,
 		),
 	)
@@ -830,7 +829,7 @@ func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
 	m, err = Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
-		 "job":"j_1","model":"q","tier":"open",
+		 "job":"j_1","model":"q",
 		 "request":{"Max_Completion_Tokens":200}}`,
 		),
 	)
@@ -854,7 +853,7 @@ func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
 		m, err := Decode(
 			[]byte(
 				`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",` +
-					`"job":"j_1","model":"q","tier":"open",` +
+					`"job":"j_1","model":"q",` +
 					`"request":{"max_completion_tokens":` + val + `}}`,
 			),
 		)
@@ -888,7 +887,7 @@ func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
 	m, err = Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",` +
-				`"job":"j_1","model":"q","tier":"open",` +
+				`"job":"j_1","model":"q",` +
 				`"request":{"max_completion_tokens":200,` +
 				`"Max_Completion_Tokens":300}}`,
 		),

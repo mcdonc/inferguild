@@ -70,18 +70,6 @@ func runAddress(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		"address", "address recorded — the ledger carries the change: %s\n")
 }
 
-// ---------------------------------------------------------------- endorse
-
-// runEndorse implements `guild endorse <member>` (#275's act): the
-// member vouches for another member — "I know Dana" — and the
-// vouched member's nodes take the caller's trusted-tier requests.
-// Self-executing, recorded in the ledger as a member event, visible
-// in the tab.
-func runEndorse(cmd *cobra.Command, log *slog.Logger, args []string) int {
-	return memberActOne(cmd, log, args, "endorse", "/account/endorse",
-		"member", "endorsed %s — their nodes take your trusted-tier requests\n")
-}
-
 // ---------------------------------------------------------------- token
 
 // runIssue implements `guild issue --label <app>` —

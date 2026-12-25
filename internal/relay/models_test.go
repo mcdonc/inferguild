@@ -89,7 +89,6 @@ func (n *fakeNode) advertiseQueued(
 		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
 		Models: slots,
 		Queue:  protocol.QueueReport{Depth: depth},
-		Tiers:  []string{"open"},
 	})
 }
 

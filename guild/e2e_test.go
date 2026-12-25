@@ -565,9 +565,6 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 	if frame.Queue.Depth != 0 {
 		t.Errorf("queue depth = %d, want 0 at rest", frame.Queue.Depth)
 	}
-	if len(frame.Tiers) != 1 || frame.Tiers[0] != "open" {
-		t.Errorf("tiers = %v, want [open]", frame.Tiers)
-	}
 
 	// The depth rises with an in-flight job: a long streaming
 	// request holds the queue open long enough to observe.

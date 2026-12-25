@@ -40,11 +40,11 @@ var (
 		`"bench":{"mock-8b-q4_tok_s":41.5},"models":[{"id":"mock-8b-q4",` +
 		`"digest":"` + fuzzDigest + `",` +
 		`"assurance":"hash-verified","slots_free":2}],` +
-		`"queue":{"depth":0},"tiers":["t1","t2"]}`
+		`"queue":{"depth":0}}`
 
 	fuzzJobStart = `{"v":1,"type":"job.start","mid":"m4",` +
 		`"ts":"2025-01-01T00:00:00Z",` +
-		`"job":"job-1","model":"mock-8b-q4","tier":"t1",` +
+		`"job":"job-1","model":"mock-8b-q4",` +
 		`"request":{"messages":[{"role":"user","content":"hello guild"}],` +
 		`"temperature":0.7,"max_completion_tokens":64,"stream":false,` +
 		`"custom":{"nested":[1,2,3]}}}`

@@ -176,7 +176,6 @@ func (n *fakeNode) advertiseBench(
 			Assurance: protocol.AssuranceHashVerified,
 		}},
 		Queue: protocol.QueueReport{},
-		Tiers: []string{"open"},
 	})
 }
 
@@ -211,7 +210,6 @@ func (n *fakeNode) advertiseEngine(
 			},
 		},
 		Queue: protocol.QueueReport{},
-		Tiers: []string{"open"},
 	})
 }
 
@@ -230,7 +228,6 @@ func (n *fakeNode) advertiseSlots(state string, slots []protocol.ModelSlot) {
 		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
 		Models: slots,
 		Queue:  protocol.QueueReport{},
-		Tiers:  []string{"open"},
 	})
 }
 
@@ -492,8 +489,8 @@ func TestStreamingHappyPath(t *testing.T) {
 
 	select {
 	case job := <-jobs:
-		if job.Model != "m-q4" || job.Tier != "open" {
-			t.Fatalf("job.start model=%q tier=%q", job.Model, job.Tier)
+		if job.Model != "m-q4" {
+			t.Fatalf("job.start model=%q", job.Model)
 		}
 		b, err := json.Marshal(job.Request)
 		if err != nil {

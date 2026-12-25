@@ -112,7 +112,6 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 	mux.Handle("POST /nodes", s.auth(s.nodeMintHandler))
 	mux.Handle("POST /nodes/{id}/revoke", s.auth(s.nodeRevokeHandler))
 	mux.Handle("POST /account/address", s.auth(s.addressHandler))
-	mux.Handle("POST /account/endorse", s.auth(s.endorseHandler))
 	mux.Handle("POST /tokens", s.auth(s.tokenIssueHandler))
 	mux.Handle("POST /tokens/revoke", s.auth(s.tokenRevokeHandler))
 	mux.Handle("POST /members/{name}/tokens",
@@ -722,67 +721,6 @@ func (s *memberSurface) addressHandler(
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(map[string]string{"member": member, "address": addr})
-}
-
-// ---------------------------------------------------------------- endorsements
-
-// endorseBody is POST /account/endorse's shape: the member the
-// caller vouches for.
-type endorseBody struct {
-	Member string `json:"member"`
-}
-
-// endorseHandler serves POST /account/endorse — #275's act: the
-// member vouches for another member ("I know Dana"), and the
-// vouched member's nodes take the caller's trusted-tier requests.
-// The record is the ledger's member_events row (kind "endorse"),
-// visible in the tab like every other member event; the router
-// reads the rows into a set at dispatch. A member may endorse
-// themselves — their own machine is the local tier's business, but
-// the vouch is theirs to give.
-func (s *memberSurface) endorseHandler(
-	w http.ResponseWriter,
-	req *http.Request,
-	member string,
-) {
-	if req.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "POST only", http.StatusMethodNotAllowed)
-		return
-	}
-	if !s.needLedger(w) {
-		return
-	}
-	var body endorseBody
-	if !decodeBody(w, req, &body) {
-		return
-	}
-	target := strings.TrimSpace(body.Member)
-	if target == "" {
-		http.Error(w, "endorsement needs a member to endorse", http.StatusBadRequest)
-		return
-	}
-	if err := s.led.EnsureMember(member); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	// The vouch names somebody: an unknown target is the route's
-	// honest 404, before the write.
-	if _, _, ok, err := s.led.MemberFacts(target); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	} else if !ok {
-		http.Error(w, "no member named "+target, http.StatusNotFound)
-		return
-	}
-	if err := s.led.RecordEndorsement(member, target); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(map[string]string{"member": member, "endorsed": target})
 }
 
 // ---------------------------------------------------------------- tab

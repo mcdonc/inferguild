@@ -223,7 +223,6 @@ type Capacity struct {
 	Bench  map[string]float64 `json:"bench"`
 	Models []ModelSlot        `json:"models"`
 	Queue  QueueReport        `json:"queue"`
-	Tiers  []string           `json:"tiers"`
 }
 
 // EngineReport is the advertisement's engine identity (§3): what
@@ -332,7 +331,6 @@ type JobStart struct {
 	Envelope
 	Job     string      `json:"job"`
 	Model   string      `json:"model"`
-	Tier    string      `json:"tier"`
 	Request ChatRequest `json:"request"`
 }
 

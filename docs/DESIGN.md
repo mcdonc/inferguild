@@ -270,8 +270,9 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   the phase gate).
 - **Privacy:** no FHE/MPC at usable speeds, so prompts are visible to
   serving nodes — see the [Privacy model](#privacy-model) for the honest
-  threat table and the layered answer: trust tiers, no-log/diskless
-  defaults, and an optional local-classifier moderation tier.
+  threat table and the layered answer: no-log/diskless
+  defaults, an optional local-classifier moderation tier, and trust
+  tiers in phase 1.
 - **Multi-node models** (70B+ via pipeline parallelism) are a phase-3
   stretch goal, not the core. The catalog defines what fits on one
   member box.
@@ -751,7 +752,7 @@ A new surface passes #157's gates, applied per act:
 ## Routing
 
 The router stays dumb on purpose: it routes on **declared properties
-only** — model, context length, max tokens, sensitivity tier, priority.
+only** — model, context length, max tokens, priority.
 It never guesses task difficulty, because a request that looks casual
 may be an interactive session where 12 tok/s feels broken.
 Capability-matching lives in three other layers:
@@ -816,27 +817,19 @@ Honest accounting: with the outbound-WebSocket relay, the hole is the
 serving node *plus the guildhall operator* — a known, trusted member at
 guild scale, like whoever runs the guild's chat server. The
 metadata-only guildhall is the phase-2 graduation, not a phase-0
-pretense. (The `local` sensitivity tier stays truly local either way.)
+pretense.
 
-- **Privacy is a routing problem.** Requests carry a sensitivity tier:
-  *local* (never leaves your machine — the gateway has a local-only
-  mode), *trusted* (nodes endorsed by you or by members you endorse; at
-  20–100 people, "I know Dana" *is* a trust system), *open* (anywhere
-  in the guild). The guild never needs your secrets — it needs your
-  casual inference.
-
-  The mechanics (#275): the chat request carries the tier as the
-  `x-guild-sensitivity-tier` header, beside `x-guild-assurance-min`;
-  absent reads as `open`. The gateway refuses `local` requests and
-  never dispatches them. That refusal is the local-only mode. A
-  `trusted` request considers only the nodes whose owner the requester
-  endorses. Phase 0 ships direct endorsements only. The second-order
-  reading is a later phase. The router's gate is where its closure
-  would attach. The vouch is `guild endorse <member>`, a member_events
-  row the router reads into a set at dispatch. A member may endorse
-  themselves; their own nodes then take their trusted requests. A
-  requester with no vouches routes trusted requests nowhere, and the
-  hall answers model-not-found. Open routes as it always has.
+- **Privacy is a routing problem.** Sensitivity-tier routing is a
+  phase-1 feature (#320), not shipped behavior. Phase 0 routes every
+  request on declared properties alone. A requester's reach is bounded
+  by the guild's curated member list, not by a per-request trust word.
+  The phase-1 design carries a sensitivity tier on each request:
+  *local* (never leaves your machine), *trusted* (nodes endorsed by you
+  or by members you endorse; at 20–100 people, "I know Dana" *is* a
+  trust system), and *open* (anywhere in the guild). The guild never
+  needs your secrets — it needs your casual inference. The router's
+  gate is where the trusted tier's closure would attach, and the
+  second-order reading of a vouch is a later phase still.
 - **The daemon is structurally hard to snoop with.** The default build
   has no content-logging code path at all — "no logs" is an absence in
   the code, not a promise in a config file. RAM-only handling,
@@ -918,8 +911,8 @@ the plaintext; the problem to solve is the bystander, not the asker.
 posture: no knowledge (the router chooses), no retention (RAM-only, no
 content code path — nothing to hand over, nothing to later possess),
 good-faith screening available (the moderation tier), and a lawful
-interlocutor for investigators to talk to instead of him. The
-sensitivity tiers double as **legal-risk tiers**: a nervous member
+interlocutor for investigators to talk to instead of him. The phase-1
+sensitivity tiers will double as **legal-risk tiers**: a nervous member
 serves trusted-tier requests only — endorsed members whose traffic
 they have vouched to tolerate.
 - **The guildhall answers to a disclosure ladder:**
@@ -1069,7 +1062,6 @@ What the model picker will *not* show, and where it lives instead:
 | Concern                                  | Surface                              |
 | ---------------------------------------- | ------------------------------------ |
 | balance, floor, earnings, serving state  | `guild status` (the guild CLI) |
-| sensitivity tier (local/trusted/open)    | client policy, per request           |
 | who served you                           | the receipts log, post hoc           |
 | membership in several guilds             | several providers — a longer picker  |
 

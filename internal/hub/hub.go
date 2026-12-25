@@ -559,7 +559,6 @@ func copyCapacity(c *protocol.Capacity) *protocol.Capacity {
 	out := *c
 	out.Bench = copyStringFloatMap(c.Bench)
 	out.Models = append([]protocol.ModelSlot(nil), c.Models...)
-	out.Tiers = append([]string(nil), c.Tiers...)
 	return &out
 }
 
