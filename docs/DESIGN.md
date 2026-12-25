@@ -1065,7 +1065,7 @@ What the model picker will *not* show, and where it lives instead:
 | who served you                           | the receipts log, post hoc           |
 | membership in several guilds             | several providers — a longer picker  |
 
-### When guilds peer
+### When guilds peer (phase 3)
 
 Federation is nearly invisible to client config: peering happens behind
 the guildhall, and `/v1/models` just changes shape. The rendering rules:

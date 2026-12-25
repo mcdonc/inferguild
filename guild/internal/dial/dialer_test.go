@@ -165,8 +165,7 @@ func TestConnectRegistersNode(t *testing.T) {
 		t.Error("registry LastSeen is zero after the first capacity")
 	}
 	// The tests' advertisement, pinned through the wire: active, cpu
-	// (never an overclaim), nothing measured or loaded, empty queue,
-	// open tier only.
+	// (never an overclaim), nothing measured or loaded, empty queue.
 	c := n.Capacity
 	if c == nil {
 		t.Fatal("registry capacity is nil")
