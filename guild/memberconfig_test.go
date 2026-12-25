@@ -527,9 +527,8 @@ func TestMemberConfigHomeFallback(t *testing.T) {
 // warning, not a refusal: the default resolves to an absent file
 // ($XDG_CONFIG_HOME points at a directory with no guild config), but a
 // config sits at the location JOINING.md documents. The XDG override is
-// honored — the verb runs off the flag and the environment, and the
-// unread config's tokenfile is never used — while the warning names the
-// file that was not read.
+// honored — the verb runs off the flag and the environment — while the
+// warning names the file that was not read.
 func TestMemberConfigMisplacedDiagnostic(t *testing.T) {
 	st := newMemberStub(t)
 	home := t.TempDir()
@@ -537,16 +536,13 @@ func TestMemberConfigMisplacedDiagnostic(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	// A key the unread config would name if it were read. The file
-	// carries no hall, so the stub hall below is the only one in play;
-	// the tokenfile is what tells us whether the config was read, since
-	// a file's tokenfile outranks the environment.
-	stale := filepath.Join(home, "stale-key")
-	if err := os.WriteFile(stale, []byte("mt_stale_key"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	// The misplaced config carries a key the parser refuses, so the
+	// exit-0 check below is what pins "not read": a loader that
+	// consulted this file would hit the unknown key and exit 2. A
+	// tokenfile could not do this — $GUILD_TOKEN outranks it, so the
+	// verb would exit 0 either way and prove nothing.
 	path := filepath.Join(dir, "config.yaml")
-	body := "tokenfile: " + stale + "\n"
+	body := "hallkey: x\n"
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -560,11 +556,34 @@ func TestMemberConfigMisplacedDiagnostic(t *testing.T) {
 		t.Fatalf("a misplaced config warns, it does not refuse: exit %d, "+
 			"output %s", code, out)
 	}
-	if st.bearer != "Bearer mt_diag_test" {
-		t.Fatalf("the unread config's tokenfile was used: %q", st.bearer)
-	}
 	if !strings.Contains(errOut, path) {
 		t.Fatalf("the warning does not name the unread file:\n%s", errOut)
+	}
+}
+
+// TestMemberConfigMisplacedDirectoryNoNote pins the IsRegular guard:
+// the documented path exists but is a directory, not a config file. The
+// note must stay silent — a directory is not "a member config" — and the
+// verb runs off the flag and the environment as usual.
+func TestMemberConfigMisplacedDirectoryNoNote(t *testing.T) {
+	st := newMemberStub(t)
+	home := t.TempDir()
+	doc := filepath.Join(home, ".config", "guild", "config.yaml")
+	if err := os.MkdirAll(doc, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GUILD_TOKEN", "mt_dir_test")
+
+	code, out, errOut := execGuild(t, "tab", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("a directory at the documented path: exit %d, output %s",
+			code, out)
+	}
+	if strings.Contains(errOut, "member config exists") {
+		t.Fatalf("the note fired for a directory:\n%s", errOut)
 	}
 }
 
