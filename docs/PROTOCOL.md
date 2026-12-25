@@ -708,6 +708,26 @@ founder reads provenance two ways: `GET /invitations` for the rows,
 and `guildhall member list --ledger <path>` for one line per member
 with their sponsor/cosigner word.
 
+### The pending queue (#321)
+
+A draft is invisible to everyone but its sponsor and the founder
+until a member reads the queue. `GET /invitations/pending` answers
+the drafted rows in id order. `guild invite pending` prints them.
+Every member with a valid token reads the queue: visibility is not
+eligibility. A member without the cosign tenure sees the queue and
+reads the can-cosign badge for why they cannot sign.
+
+Each entry carries the full attestation, the same wire shape the
+other invitation routes answer: invitee, email, reason, sponsor,
+and the drafted stamp. It also carries the id, so a member can run
+`guild invite cosign <id>` without the sponsor announcing it. The
+caller's own drafts appear in the list. The caller cannot cosign
+them, and the cosign gate refuses at signing time.
+
+A cosigned or minted row never appears: pending means drafted. The
+cosign moves a row to signed and the mint moves it to minted, both
+inside one handler call. An empty queue answers `[]`.
+
 ### Eligibility
 
 Tenure is measured against ledger genesis. Genesis is migration

@@ -796,6 +796,102 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 	}
 }
 
+// TestPendingQueue pins #321's route: GET /invitations/pending
+// answers the drafted rows every authenticated member reads, each
+// with its full attestation and id. Cosigned and minted rows leave
+// the queue, an empty queue answers [], and a keyless or bad-token
+// call is the fixed 401.
+func TestPendingQueue(t *testing.T) {
+	srv, led, memberTokens := inviteHall(
+		t, generous(), "founder", nil, "founder", "ada", "brin", "cy",
+	)
+
+	// The keyless call is the fixed 401 — no oracle, same sentence.
+	status, body := inviteDo(t, srv, "", http.MethodGet,
+		"/invitations/pending", "")
+	if status != http.StatusUnauthorized ||
+		!strings.Contains(body, "invalid or missing member token") {
+		t.Fatalf("keyless pending: %d %s", status, body)
+	}
+	status, body = inviteDo(t, srv, "not_a_token", http.MethodGet,
+		"/invitations/pending", "")
+	if status != http.StatusUnauthorized {
+		t.Fatalf("bad-token pending: %d %s", status, body)
+	}
+
+	// An empty queue answers [] — the list shape, not null.
+	status, body = inviteDo(t, srv, memberTokens["ada"], http.MethodGet,
+		"/invitations/pending", "")
+	if status != http.StatusOK || strings.TrimSpace(body) != "[]" {
+		t.Fatalf("empty pending: %d %q", status, body)
+	}
+
+	// ada drafts: the queue answers the full attestation, and any
+	// member reads it — visibility is not eligibility.
+	status, _ = inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
+		"/invitations",
+		`{"invitee":"cy","email":"cy@example.com","reason":"climbing partner"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("draft: %d", status)
+	}
+	status, body = inviteDo(t, srv, memberTokens["cy"], http.MethodGet,
+		"/invitations/pending", "")
+	if status != http.StatusOK {
+		t.Fatalf("pending: %d %s", status, body)
+	}
+	var queue []attestation
+	if err := json.Unmarshal([]byte(body), &queue); err != nil {
+		t.Fatalf("decode pending: %v", err)
+	}
+	if len(queue) != 1 {
+		t.Fatalf("pending queue = %+v; want one row", queue)
+	}
+	q := queue[0]
+	if q.ID != 1 || q.Invitee != "cy" || q.Sponsor != "ada" ||
+		q.Reason != "climbing partner" || q.Status != "drafted" ||
+		q.DraftedAt == "" || q.Email != "cy@example.com" {
+		t.Fatalf("pending row = %+v; want the full attestation", q)
+	}
+
+	// The caller's own draft appears too — the caller cannot
+	// cosign it, and the cosign gate refuses at signing time.
+	status, body = inviteDo(t, srv, memberTokens["ada"], http.MethodGet,
+		"/invitations/pending", "")
+	if status != http.StatusOK || !strings.Contains(body, `"id": 1`) {
+		t.Fatalf("own pending: %d %s", status, body)
+	}
+
+	// A signed row (cosigned, not yet minted) is past cosign and
+	// leaves the queue; so does a minted one.
+	if _, err := led.CosignInvitation(1, "brin"); err != nil {
+		t.Fatalf("cosign: %v", err)
+	}
+	status, body = inviteDo(t, srv, memberTokens["cy"], http.MethodGet,
+		"/invitations/pending", "")
+	if status != http.StatusOK || strings.TrimSpace(body) != "[]" {
+		t.Fatalf("after cosign: %d %q", status, body)
+	}
+
+	// A second draft cosigned through the API mints at once and
+	// never lingers in the queue.
+	status, _ = inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
+		"/invitations",
+		`{"invitee":"dee","email":"dee@example.com","reason":"again"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("draft 2: %d", status)
+	}
+	status, body = inviteDo(t, srv, memberTokens["brin"], http.MethodPost,
+		"/invitations/2/cosign", `{}`)
+	if status != http.StatusOK {
+		t.Fatalf("cosign 2: %d %s", status, body)
+	}
+	status, body = inviteDo(t, srv, memberTokens["cy"], http.MethodGet,
+		"/invitations/pending", "")
+	if status != http.StatusOK || strings.TrimSpace(body) != "[]" {
+		t.Fatalf("after mint: %d %q", status, body)
+	}
+}
+
 // TestFoyerNoteOmitsUnmountedInvitePage pins the boot block's
 // honesty: a ledgerless guildhall does not advertise the invite
 // page it would 404 on.

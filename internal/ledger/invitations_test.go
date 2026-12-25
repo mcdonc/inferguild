@@ -163,6 +163,83 @@ func TestDraftValidation(t *testing.T) {
 	}
 }
 
+// TestPendingInvitations pins the queue read (#321): drafted rows
+// only, in id order. A cosign moves a row to signed and a mint to
+// minted; both are past cosign and leave the queue. An empty queue
+// answers an empty list, not an error.
+func TestPendingInvitations(t *testing.T) {
+	s := openStore(t)
+	seedMembers(t, s, "ada", "brin", "cy")
+
+	pending, err := s.PendingInvitations()
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("empty PendingInvitations = %+v, %v; want none",
+			pending, err)
+	}
+
+	first, err := s.DraftInvitation(
+		"dee", "dee@example.com", "one", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	second, err := s.DraftInvitation(
+		"eli", "eli@example.com", "two", "brin",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	third, err := s.DraftInvitation(
+		"fay", "fay@example.com", "three", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+
+	pending, err = s.PendingInvitations()
+	if err != nil || len(pending) != 3 {
+		t.Fatalf("PendingInvitations = %+v, %v; want the three drafts",
+			pending, err)
+	}
+	for i, want := range []int64{first.ID, second.ID, third.ID} {
+		if pending[i].ID != want {
+			t.Fatalf("pending[%d].ID = %d; want %d (id order)",
+				i, pending[i].ID, want)
+		}
+	}
+
+	// A cosign moves the row out of the queue: signed is past
+	// cosign, not queue material.
+	if _, err := s.CosignInvitation(second.ID, "cy"); err != nil {
+		t.Fatalf("CosignInvitation: %v", err)
+	}
+	pending, err = s.PendingInvitations()
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("after cosign = %+v, %v; want the two remaining drafts",
+			pending, err)
+	}
+	for _, p := range pending {
+		if p.ID == second.ID {
+			t.Fatal("a signed row is still in the queue")
+		}
+	}
+
+	// A mint moves the row out too.
+	if _, err := s.CosignInvitation(first.ID, "cy"); err != nil {
+		t.Fatalf("CosignInvitation: %v", err)
+	}
+	if _, err := s.MintInvitation(
+		first.ID, "inv_PENDING1", time.Now().Add(time.Hour),
+	); err != nil {
+		t.Fatalf("MintInvitation: %v", err)
+	}
+	pending, err = s.PendingInvitations()
+	if err != nil || len(pending) != 1 || pending[0].ID != third.ID {
+		t.Fatalf("after mint = %+v, %v; want only the last draft",
+			pending, err)
+	}
+}
+
 // TestElevation pins the late-founder path: the mark lands with the
 // assembly decision as a visible event, a second elevate refuses
 // (the mark is permanent), a ghost is refused, and an unnamed

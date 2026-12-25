@@ -1,8 +1,9 @@
 package main
 
 // The members' invitation verbs (#117, moved from the guildhall
-// binary by #191): draft, cosign, show, list — the same HTTP client
-// of the hall's invitation API, now on the member verbs' plumbing.
+// binary by #191): draft, cosign, show, list, pending — the same
+// HTTP client of the hall's invitation API, now on the member verbs'
+// plumbing.
 // The member token rides the same discipline every member verb holds:
 // $GUILD_TOKEN, piped stdin, or the masked prompt — never argv, never
 // stored. The sponsor reads a code back with "invite show" when the
@@ -23,7 +24,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newInviteCmd: `guild invite draft|cosign|show|list`.
+// newInviteCmd: `guild invite draft|cosign|show|list|pending`.
 func newInviteCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "invite",
@@ -42,6 +43,7 @@ func newInviteCmd() *cobra.Command {
 			"read one attestation back — the sponsor's tool",
 			runInviteShow),
 		newInviteListCmd(),
+		newInvitePendingCmd(),
 	)
 	return cmd
 }
@@ -85,6 +87,17 @@ func newInviteListCmd() *cobra.Command {
 		Use:   "list",
 		Short: "read the attestation chain",
 		RunE:  wrap(runInviteList),
+	}
+	addMemberFlags(cmd)
+	return cmd
+}
+
+// newInvitePendingCmd: `guild invite pending`.
+func newInvitePendingCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "pending",
+		Short: "list the drafts awaiting a cosign (#321)",
+		RunE:  wrap(runInvitePending),
 	}
 	addMemberFlags(cmd)
 	return cmd
@@ -193,9 +206,15 @@ func runInviteShow(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return printAttestation(log, "invite show "+id, status, body)
 }
 
-// runInviteList reads the member's (or, for the founder, the whole
-// guild's) attestation chain.
-func runInviteList(cmd *cobra.Command, log *slog.Logger, args []string) int {
+// inviteListGet is the shape the two list reads share (list, and
+// pending #321): the member config, the argv refusal, the token,
+// and one authenticated GET whose answer prints as the attestation
+// JSON. verb is the act's name in the error story, path the route
+// the answer comes from.
+func inviteListGet(
+	cmd *cobra.Command, log *slog.Logger, args []string,
+	verb, path string,
+) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
@@ -205,16 +224,32 @@ func runInviteList(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return 2
 	}
 	hall, _ := cmd.Flags().GetString("hall")
-	key, code := inviteToken(log, "list", cfg.tokenfile)
+	key, code := inviteToken(log, verb, cfg.tokenfile)
 	if code != 0 {
 		return code
 	}
-	status, body, err := memberCall("GET", hallOf(hall),
-		"/invitations", key, nil)
+	status, body, err := memberCall("GET", hallOf(hall), path, key, nil)
 	if err != nil {
-		return callFailed(log, "invite list", err)
+		return callFailed(log, "invite "+verb, err)
 	}
-	return printAttestation(log, "invite list", status, body)
+	return printAttestation(log, "invite "+verb, status, body)
+}
+
+// runInviteList reads the member's (or, for the founder, the whole
+// guild's) attestation chain.
+func runInviteList(cmd *cobra.Command, log *slog.Logger, args []string) int {
+	return inviteListGet(cmd, log, args, "list", "/invitations")
+}
+
+// runInvitePending reads the queue of drafts awaiting a cosign.
+// Visibility is not eligibility: every member with a valid token
+// reads the queue, and each entry carries its attestation id, so
+// the member can run `guild invite cosign <id>` without the sponsor
+// announcing it.
+func runInvitePending(
+	cmd *cobra.Command, log *slog.Logger, args []string,
+) int {
+	return inviteListGet(cmd, log, args, "pending", "/invitations/pending")
 }
 
 // printAttestation is the verbs' shared output: the JSON on stdout,

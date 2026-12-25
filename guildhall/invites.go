@@ -373,6 +373,7 @@ func mountInvitationRoutes(mux *http.ServeMux, s *inviteSurface) {
 	mux.Handle("POST /invitations", s.auth(s.draftHandler))
 	mux.Handle("POST /invitations/{id}/cosign", s.auth(s.cosignHandler))
 	mux.Handle("GET /invitations", s.auth(s.listHandler))
+	mux.Handle("GET /invitations/pending", s.auth(s.pendingHandler))
 	mux.Handle("GET /invitations/{id}", s.auth(s.getHandler))
 }
 
@@ -698,6 +699,39 @@ func (s *inviteSurface) listHandler(
 	} else {
 		inv, err = s.led.InvitationsFor(member)
 	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	out := make([]attestation, 0, len(inv))
+	for i := range inv {
+		out = append(out, newAttestation(&inv[i], s))
+	}
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(out)
+}
+
+// pendingHandler serves GET /invitations/pending: the queue of
+// drafts awaiting a cosign (#321). Every authenticated member reads
+// it — visibility is not eligibility — and each entry carries its
+// attestation id, so a member can read the queue and run
+// `guild invite cosign <id>` without the sponsor announcing it.
+// The full attestation answers: a member who cosigns sees the whole
+// row anyway, and a reduced shape would push members back to
+// asking the sponsor for the reason. An empty queue answers [].
+func (s *inviteSurface) pendingHandler(
+	w http.ResponseWriter,
+	req *http.Request,
+	member string,
+) {
+	if req.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	inv, err := s.led.PendingInvitations()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

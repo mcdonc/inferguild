@@ -367,6 +367,25 @@ func (s *Store) InvitationsFor(member string) ([]Invitation, error) {
 	return out, nil
 }
 
+// PendingInvitations lists the drafts awaiting a cosign — the
+// queue every member may read (#321), in id order. Pending means
+// drafted: a cosign moves a row to signed and the mint moves it to
+// minted, both inside one handler call, so a signed row is past
+// cosign and is not queue material.
+func (s *Store) PendingInvitations() ([]Invitation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.q.ListPendingInvitations(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("ledger: pending invitations: %w", err)
+	}
+	out := make([]Invitation, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, invitationOf(r))
+	}
+	return out, nil
+}
+
 // Grants lists the accepted accounts — the rows whose code was
 // redeemed, grant order. Every member who joined through an
 // invitation appears here with their sponsor, cosigner, accepted
