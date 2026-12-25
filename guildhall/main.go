@@ -453,6 +453,12 @@ func runServer(cfg serverCfg) int {
 	// the reliability side column (#270). The board is the members'
 	// read — the member-token gate opens it.
 	mountLeaderboardRoute(mux, led, msurf, store)
+	// The fleet view (#319): the hall's registry — the connected
+	// nodes, their states, and the models they serve — so a member
+	// can read why a model is not responding. Guild-wide, distinct
+	// from the node-identity route (#245, GET /nodes); the
+	// member-token gate opens it, the members' read like the board.
+	mountFleetRoute(mux, h, msurf, store, cat)
 	srv := &http.Server{Handler: mux}
 	errCh := serveHTTP(srv, ln, cfg, memberTokens, rel, prefix, pq != nil)
 
