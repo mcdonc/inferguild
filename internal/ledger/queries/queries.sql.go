@@ -1500,6 +1500,50 @@ func (q *Queries) ListNodeTokens(ctx context.Context) ([]ListNodeTokensRow, erro
 	return items, nil
 }
 
+const listPendingInvitations = `-- name: ListPendingInvitations :many
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at, token_hash
+FROM invitations WHERE status = 'drafted' ORDER BY id
+`
+
+func (q *Queries) ListPendingInvitations(ctx context.Context) ([]Invitation, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingInvitations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Invitation
+	for rows.Next() {
+		var i Invitation
+		if err := rows.Scan(
+			&i.ID,
+			&i.Invitee,
+			&i.Email,
+			&i.Reason,
+			&i.Sponsor,
+			&i.Cosigner,
+			&i.Status,
+			&i.Code,
+			&i.DraftedAt,
+			&i.CosignedAt,
+			&i.MintedAt,
+			&i.Expires,
+			&i.GrantedAt,
+			&i.TokenHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingModelProposals = `-- name: ListPendingModelProposals :many
 SELECT id, member, node, model, container, quant, context, engine,
     files, status, reason, proposed_at, decided_at

@@ -81,7 +81,7 @@ func runCatalogView(cmd *cobra.Command, args []string) int {
 func newCatalogCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "catalog",
-		Short: "the Book of Rates: offline view, founder queue beneath",
+		Short: "the Book of Rates: offline view",
 		Long: `catalog with no sub-verb is the offline view: the state dir's
 accepted snapshot, rendered from the daemon's verified file (#180).
 

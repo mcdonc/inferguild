@@ -43,6 +43,7 @@ func newInviteStub(t *testing.T, reply string, status int) *inviteStub {
 	mux.HandleFunc("POST /invitations", seen)
 	mux.HandleFunc("POST /invitations/{id}/cosign", seen)
 	mux.HandleFunc("GET /invitations", seen)
+	mux.HandleFunc("GET /invitations/pending", seen)
 	mux.HandleFunc("GET /invitations/{id}", seen)
 	st.srv = httptest.NewServer(mux)
 	t.Cleanup(st.srv.Close)
@@ -111,6 +112,31 @@ func TestInviteCosignShowList(t *testing.T) {
 	}
 	if st.method != http.MethodGet || st.path != "/invitations" {
 		t.Fatalf("list hit %s %s", st.method, st.path)
+	}
+}
+
+// TestInvitePending pins the queue verb (#321): the call is a GET
+// on /invitations/pending with the member token, and the hall's
+// JSON array prints on stdout as-is.
+func TestInvitePending(t *testing.T) {
+	st := newInviteStub(t, `[]`, http.StatusOK)
+	t.Setenv("GUILD_TOKEN", "mt_ada_test")
+
+	code, out, _ := execGuild(t, "invite", "pending", "--hall", st.srv.URL)
+	if code != 0 || strings.TrimSpace(out) != "[]" {
+		t.Fatalf("pending: exit %d, output %s", code, out)
+	}
+	if st.method != http.MethodGet || st.path != "/invitations/pending" {
+		t.Fatalf("pending hit %s %s", st.method, st.path)
+	}
+	if st.bearer != "Bearer mt_ada_test" {
+		t.Fatalf("pending lost the member token: %q", st.bearer)
+	}
+
+	// The queue takes no argument: an id is a usage error.
+	if code, _, _ := execGuild(t, "invite", "pending", "1",
+		"--hall", st.srv.URL); code != 2 {
+		t.Fatalf("pending with an argument exited %d, want 2", code)
 	}
 }
 

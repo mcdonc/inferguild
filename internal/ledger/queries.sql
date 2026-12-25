@@ -122,6 +122,11 @@ SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
     drafted_at, cosigned_at, minted_at, expires, granted_at, token_hash
 FROM invitations WHERE sponsor = ? OR cosigner = ? ORDER BY id;
 
+-- name: ListPendingInvitations :many
+SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
+    drafted_at, cosigned_at, minted_at, expires, granted_at, token_hash
+FROM invitations WHERE status = 'drafted' ORDER BY id;
+
 -- name: GrantInvitation :execrows
 UPDATE invitations SET granted_at = ?, token_hash = ?
 WHERE id = ? AND status = 'minted' AND granted_at = ''

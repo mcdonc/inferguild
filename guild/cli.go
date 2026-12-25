@@ -174,13 +174,12 @@ explicitly set flag wins over the file; --config names another.`,
 	root.CompletionOptions.HiddenDefaultCmd = true
 	root.AddGroup(
 		&cobra.Group{
-			ID: memberGroup,
-			Title: "member verbs (the hall's Bearer API; the member token is " +
-				"typed, piped, or read from the config's tokenfile — never argv):",
+			ID:    memberGroup,
+			Title: "member verbs (the hall's Bearer API):",
 		},
 		&cobra.Group{
 			ID:    servingGroup,
-			Title: "serving verbs (the daemon under the same roof):",
+			Title: "serving verbs (the daemon):",
 		},
 	)
 	root.AddCommand(
