@@ -45,7 +45,7 @@ func memberActOne(
 		return 2
 	}
 	hall, _ := cmd.Flags().GetString("hall")
-	tok, err := memberToken(cfg.tokenfile)
+	tok, err := memberToken(cfg)
 	if err != nil {
 		log.Error("guild: "+verb, "err", err)
 		return 2
@@ -90,7 +90,7 @@ func runIssue(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		_ = cmd.Usage()
 		return 2
 	}
-	tok, err := memberToken(cfg.tokenfile)
+	tok, err := memberToken(cfg)
 	if err != nil {
 		log.Error("guild: issue", "err", err)
 		return 2
@@ -140,8 +140,8 @@ func runIssue(cmd *cobra.Command, log *slog.Logger, args []string) int {
 // because the founder never holds the secret. Bare, it is the
 // member's own revoke: the token's plaintext on stdin (the agent
 // recipe pipes it from where the app stores it) or at the prompt,
-// and the member token from GUILD_TOKEN, the config's tokenfile, or
-// the prompt. Neither secret rides argv.
+// and the member token from GUILD_TOKEN, the config's token or
+// tokenfile, or the prompt. Neither secret rides argv.
 func runRevoke(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
@@ -166,9 +166,9 @@ func runRevoke(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return 2
 	}
 	if member != "" {
-		return runRevokeLabeled(log, member, label, hall, cfg.tokenfile)
+		return runRevokeLabeled(log, member, label, hall, cfg)
 	}
-	return runRevokeOwn(log, hall, cfg.tokenfile)
+	return runRevokeOwn(log, hall, cfg)
 }
 
 // refuseRevokeShape is the founder's-pair refusal: the pair or the
@@ -183,9 +183,9 @@ func refuseRevokeShape(log *slog.Logger) {
 // member from the pair and the label beside it (#186's rule — the
 // founder never holds the plaintext to revoke by).
 func runRevokeLabeled(
-	log *slog.Logger, member, label, hall, tokenfile string,
+	log *slog.Logger, member, label, hall string, cfg *memberConfig,
 ) int {
-	tok, err := memberToken(tokenfile)
+	tok, err := memberToken(cfg)
 	if err != nil {
 		log.Error("guild: revoke", "err", err)
 		return 2
@@ -217,9 +217,9 @@ func runRevokeLabeled(
 // runRevokeOwn is the member's own half: the token's plaintext
 // on stdin (the agent recipe pipes it from where the app stores it)
 // or at the prompt, and the member token from GUILD_TOKEN, the
-// config's tokenfile, or the prompt.
-func runRevokeOwn(log *slog.Logger, hall, tokenfile string) int {
-	tok, err := memberTokenNoStdin(tokenfile)
+// config's token or tokenfile, or the prompt.
+func runRevokeOwn(log *slog.Logger, hall string, cfg *memberConfig) int {
+	tok, err := memberTokenNoStdin(cfg)
 	if err != nil {
 		log.Error("guild: revoke", "err", err)
 		return 2

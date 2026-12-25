@@ -23,6 +23,9 @@ func FuzzMemberConfig(f *testing.F) {
 	f.Add([]byte("null\n"))
 	f.Add([]byte("hall: http://127.0.0.1:8093\n"))
 	f.Add([]byte("tokenfile: /home/member/.config/guild/token\n"))
+	f.Add([]byte("token: mt_fuzz_seed\n"))
+	f.Add([]byte("token: \"   \"\n"))
+	f.Add([]byte("token:\n"))
 	f.Add([]byte("hall: http://127.0.0.1:8093\n" +
 		"tokenfile: /home/member/.config/guild/token\n"))
 	f.Add([]byte("bogus: 1\n"))

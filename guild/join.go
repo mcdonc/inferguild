@@ -145,10 +145,10 @@ func joinMint(log *slog.Logger, base, code, display string) int {
 	fmt.Fprintf(os.Stdout, "\n%s\n\n", reply.Token)
 	fmt.Fprintln(os.Stdout,
 		"that is your member token, shown once — the hall cannot re-issue it. "+
-			"Store it now (a password manager, not a config file).")
-	fmt.Fprintf(os.Stdout, "next: export GUILD_TOKEN=<token> GUILD_HALL=%s, "+
-		"then `guild issue --label myapp` mints an app's API key.\n",
-		base)
+			"Store it now: a password manager, or the config's token at mode 600.")
+	fmt.Fprintf(os.Stdout, "next: `guild issue --label myapp` mints an app's "+
+		"API key — the member token rides the config or $GUILD_TOKEN "+
+		"(GUILD_HALL=%s).\n", base)
 	return 0
 }
 

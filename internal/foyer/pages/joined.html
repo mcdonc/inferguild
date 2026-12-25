@@ -1,9 +1,19 @@
 {{define "title"}}welcome — {{.Name}}{{end}}
 {{define "content"}}<h1>welcome to {{.Name}}, {{.Member}}</h1>
 <p>your member token — <strong>shown once, and never again</strong>. The
-hall cannot re-issue it, so store it now: a password manager, not a
-config file.</p>
+hall cannot re-issue it, so store it now.</p>
+{{if .Origin}}
+<p>the one-file way: save this as
+<code>~/.config/guild/config.yaml</code> and run <code>chmod 600</code>
+on the file — the token rides inside:</p>
+<pre>hall: {{.Origin}}
+token: {{.Token}}</pre>
+{{else}}
+<p>store it in a password manager, or in a config file that names it
+as <code>token</code> — and <code>chmod 600</code> a config that
+carries one.</p>
 <pre>{{.Token}}</pre>
+{{end}}
 <p>the token is your account: it opens your tab
 (<code>guild tab</code>) and mints your machines' identities
 (<code>guild attach</code>). Apps never get it — each app gets its

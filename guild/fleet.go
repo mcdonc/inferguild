@@ -3,9 +3,10 @@ package main
 // The fleet verb (#319): the member-side read of the fleet. The
 // hall serves GET /fleet behind the member-token gate; this verb is
 // the member's way to it, the same shape as `guild leaderboard` —
-// the token typed, piped, or read from the config's tokenfile,
-// never argv. Two renderings of one snapshot: a flat list of nodes,
-// or the same nodes grouped by the catalog model they serve.
+// the token typed, piped, or read from the config's token or
+// tokenfile, never argv. Two renderings of one snapshot: a flat list
+// of nodes, or the same nodes grouped by the catalog model they
+// serve.
 //
 // This is distinct from `guild nodes` (#245), which lists the
 // caller's own node identities. The fleet is guild-wide: every

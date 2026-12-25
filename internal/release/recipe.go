@@ -141,7 +141,7 @@ one fact that derives: omit ` + "`--context`" + ` and attach reads
 the engine's ` + "`max_model_len`" + ` where the engine states
 one. The command asks
 for the member token (or reads it from $GUILD_TOKEN, the config's
-tokenfile, or a pipe), mints this machine's identity, writes
+token or tokenfile, or a pipe), mints this machine's identity, writes
 engine.json, and writes node.json into the state dir — one
 command, no code, no waiting phase (#242). Idempotent: a re-run in
 your loop is safe, and an existing config's models are kept. One

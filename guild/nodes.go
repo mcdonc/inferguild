@@ -98,7 +98,7 @@ func runNodeRevoke(
 	}
 	id := args[0]
 	hall, _ := cmd.Flags().GetString("hall")
-	tok, err := memberToken(cfg.tokenfile)
+	tok, err := memberToken(cfg)
 	if err != nil {
 		log.Error("guild: nodes revoke", "err", err)
 		return 2

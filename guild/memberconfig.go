@@ -6,23 +6,24 @@
 // forever. This file adds the other road: the config at
 // $XDG_CONFIG_HOME/guild/config.yaml (default
 // ~/.config/guild/config.yaml) carries the stable settings once —
-// the hall URL and the path of the file holding the member token — so
-// the verbs run with no flags.
+// the hall URL and the member key, inline or by the path of the file
+// holding it — so the verbs run with no flags.
 //
 // --config <path> names another file, the same shape #193 gave the
 // daemon. Precedence is one rule: an explicitly set flag wins over
 // the file, the file wins over the environment and the built-in
 // default. No file, no change: the dev loop keeps working.
 //
-// Secrets stay paths. tokenfile names a file that holds the member
-// key; the key itself never enters this file. #157's "never stored"
-// discipline amends to name the path: the key may live on disk in
-// its own 0600 file, and this one may sit beside it, world-readable
-// is fine.
+// The key may ride inline (#330). tokenfile names a file that holds
+// the member key; token carries the key itself, so the config is the
+// one file. #157's "never stored" discipline amends again to name the
+// permissions: a config that carries the key belongs at 0600, and the
+// loader warns when it reads one that is not owner-only.
+// tokenfile keeps the key out of this file; both roads stay open.
 //
-// The keys are lowercase, never camelCase: hall, tokenfile. A key the
-// file does not know is refused by name, the daemon's rule (#193); a
-// camelCase spelling gets the lowercase hint.
+// The keys are lowercase, never camelCase: hall, token, tokenfile. A
+// key the file does not know is refused by name, the daemon's rule
+// (#193); a camelCase spelling gets the lowercase hint.
 package main
 
 import (
@@ -42,13 +43,15 @@ import (
 // overlay writes only the flags a value is actually set for.
 type memberConfig struct {
 	hall      string
+	token     string
 	tokenfile string
 }
 
 // applyMemberConfig is the member verbs' whole overlay: it reads the
 // config file and writes its hall into the flag the command line
-// left alone. The returned config carries the tokenfile for the key
-// resolution. Exit 2 with a printed error when the file refuses.
+// left alone. The returned config carries the key's fields (token,
+// tokenfile) for the key resolution. Exit 2 with a printed error when
+// the file refuses.
 func applyMemberConfig(
 	log *slog.Logger, cmd *cobra.Command,
 ) (*memberConfig, int) {
@@ -93,9 +96,11 @@ func overlayMemberConfig(
 // asked for that file. An explicitly set but empty path refuses too:
 // `--config "$UNSET_VAR"` is a shell bug, not a request for the
 // default file. The middle return is a warning note, empty unless the
-// default file is missing while a config sits at the documented path;
-// the caller surfaces it and keeps loading. It is never a refusal, an
-// explicit $XDG_CONFIG_HOME is the member's choice (#324).
+// default file is missing while a config sits at the documented path,
+// or the read file carries the token inline while it is not
+// owner-only (#330); the caller surfaces it and keeps loading. It is
+// never a refusal, an explicit $XDG_CONFIG_HOME is the member's
+// choice (#324).
 func loadMemberConfig(
 	cmd *cobra.Command, explicit map[string]bool,
 ) (*memberConfig, string, error) {
@@ -123,13 +128,41 @@ func loadMemberConfig(
 		return nil, "", fmt.Errorf("reading config %s: %w", path, err)
 	}
 	cfg, err := parseMemberConfig(data, path)
-	return cfg, "", err
+	if err != nil {
+		return nil, "", err
+	}
+	return cfg, looseTokenNote(cfg, path), nil
+}
+
+// looseTokenNote reports the leak the inline key can make (#330): the
+// config carries the member token, and the file is not owner-only.
+// The warning names the file and the fix, never the key. A config
+// without the inline token is fine world-readable — the #226 shape —
+// so the note is empty without a secret to expose.
+func looseTokenNote(cfg *memberConfig, path string) string {
+	if cfg == nil || cfg.token == "" {
+		return ""
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	if info.Mode().Perm()&0o077 == 0 {
+		return ""
+	}
+	return fmt.Sprintf(
+		"%s carries the member token but is not owner-only "+
+			"(mode %04o); chmod 600 %s to quiet this warning",
+		path, info.Mode().Perm(), path,
+	)
 }
 
 // parseMemberConfig parses the file's bytes into the config. A key
 // the member config does not carry is refused by name, and a value
-// that is a list or a block refuses as one; the keys visit in sorted
-// order, so a file with two faults reports the same one every run.
+// that is a list or a block refuses as one; the token's value is
+// trimmed, and a blank one is unset (#330's edge: never an empty key
+// on the wire); the keys visit in sorted order, so a file with two
+// faults reports the same one every run.
 func parseMemberConfig(data []byte, path string) (*memberConfig, error) {
 	var nodes map[string]yaml.Node
 	if err := yaml.Unmarshal(data, &nodes); err != nil {
@@ -156,6 +189,8 @@ func parseMemberConfig(data []byte, path string) (*memberConfig, error) {
 		switch key {
 		case "hall":
 			cfg.hall = node.Value
+		case "token":
+			cfg.token = strings.TrimSpace(node.Value)
 		case "tokenfile":
 			cfg.tokenfile = node.Value
 		}
@@ -166,7 +201,7 @@ func parseMemberConfig(data []byte, path string) (*memberConfig, error) {
 // knownMemberConfigKey reports whether the file carries the key.
 func knownMemberConfigKey(key string) bool {
 	switch key {
-	case "hall", "tokenfile":
+	case "hall", "token", "tokenfile":
 		return true
 	}
 	return false
@@ -178,10 +213,10 @@ func knownMemberConfigKey(key string) bool {
 func unknownMemberConfigKey(key, path string) error {
 	if strings.ContainsAny(key, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
 		return fmt.Errorf("config %s: key %q: the member config's keys "+
-			"are lowercase: hall, tokenfile", path, key)
+			"are lowercase: hall, token, tokenfile", path, key)
 	}
 	return fmt.Errorf("config %s: unknown key %q — the member config's "+
-		"keys are hall, tokenfile", path, key)
+		"keys are hall, token, tokenfile", path, key)
 }
 
 // defaultMemberConfigPath resolves the default file: $XDG_CONFIG_HOME

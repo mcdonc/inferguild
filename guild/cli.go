@@ -148,11 +148,11 @@ func newRootCmd() *cobra.Command {
 Member verbs act on the hall's Bearer API from the member's own
 machine: join, attach, address, issue, revoke, tab, leaderboard,
 and invite. The member token is typed, piped, or read from the
-config's tokenfile — never argv.
+config — its token or tokenfile — never argv.
 
 Founder verbs act on the same API, the founding cohort alone —
 the founder's member token from $GUILD_TOKEN, the config's
-tokenfile, stdin, or the prompt: the catalog queue under
+token or tokenfile, stdin, or the prompt: the catalog queue under
 catalog, and the founder's halves of issue and revoke.
 
 Serving verbs run the daemon under the same roof: serve is the
@@ -162,9 +162,10 @@ daemon's control clients.
 
 Every member and founder verb takes --hall URL (default
 $GUILD_HALL or the dev hall). The member config file (#226)
-carries the stable settings once — hall, the hall's URL, and
-tokenfile, the path to the file holding the member token. An
-explicitly set flag wins over the file; --config names another.`,
+carries the stable settings once — hall, the hall's URL, token,
+the member token itself, and tokenfile, the path to the file
+holding it. An explicitly set flag wins over the file; --config
+names another.`,
 		Args: refuseUnknown,
 		RunE: parentUsage,
 	}
@@ -227,7 +228,8 @@ func newAttachCmd() *cobra.Command {
 		Use:   "attach",
 		Short: "mint this machine's node identity and configure the engine",
 		Long: `attach mints this machine's node identity (the member token
-from $GUILD_TOKEN, the config's tokenfile, stdin, or the prompt)
+from $GUILD_TOKEN, the config's token or tokenfile, stdin, or the
+prompt)
 and writes the engine config the daemon boots, then prints how to
 start it. One model per run — a re-run keeps the models already in
 the config (#81's map).

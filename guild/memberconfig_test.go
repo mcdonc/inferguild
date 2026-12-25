@@ -3,10 +3,10 @@ package main
 // The member config file's tests (issue #226): the file's hall
 // fills the flags the command line left alone, the file beats the
 // environment, an explicit flag beats the file, the tokenfile step
-// supplies the member token, and a refusing file (unknown key, empty
-// tokenfile, unreadable path) exits 2 with a sentence that names the
-// fault. The daemon-side half of the same shape lives in the
-// guildhall package (#193).
+// or the inline token (#330) supplies the member token, and a
+// refusing file (unknown key, empty tokenfile, unreadable path)
+// exits 2 with a sentence that names the fault. The daemon-side half
+// of the same shape lives in the guildhall package (#193).
 
 import (
 	"net/http"
@@ -376,9 +376,34 @@ func TestReadMemberTokenFile(t *testing.T) {
 	}
 
 	t.Setenv("GUILD_TOKEN", "mt_env_wins")
-	key, err = memberToken(path)
+	key, err = memberToken(&memberConfig{tokenfile: path})
 	if err != nil || key != "mt_env_wins" {
 		t.Fatalf("memberToken with env + tokenfile = %q, %v; want the env", key, err)
+	}
+}
+
+// TestMemberTokenBlankEnvFallsThrough pins the blank-env edge: a
+// whitespace-only $GUILD_TOKEN is unset, and the next road answers —
+// the tokenfile's key, not an empty Bearer on the wire.
+func TestMemberTokenBlankEnvFallsThrough(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "key")
+	if err := os.WriteFile(
+		keyPath, []byte("mt_tokenfile_key\n"), 0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GUILD_TOKEN", "   ")
+
+	key, err := memberToken(&memberConfig{tokenfile: keyPath})
+	if err != nil || key != "mt_tokenfile_key" {
+		t.Fatalf("blank env + tokenfile = %q, %v; want the tokenfile's key",
+			key, err)
+	}
+	key, err = memberTokenNoStdin(&memberConfig{tokenfile: keyPath})
+	if err != nil || key != "mt_tokenfile_key" {
+		t.Fatalf("blank env + tokenfile (no stdin) = %q, %v; want the "+
+			"tokenfile's key", key, err)
 	}
 }
 
@@ -437,7 +462,7 @@ func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 
 	// memberTokenNoStdin: the tokenfile supplies the key; the pipe is
 	// never read — its cargo is still there.
-	key, err := memberTokenNoStdin(keyPath)
+	key, err := memberTokenNoStdin(&memberConfig{tokenfile: keyPath})
 	if err != nil || key != "mt_tokenfile_key" {
 		t.Fatalf("memberTokenNoStdin: key %q, err %v; want the tokenfile's", key, err)
 	}
@@ -451,12 +476,150 @@ func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 	}
 
 	// memberToken: the tokenfile outranks a piped stdin the same way.
-	key, err = memberToken(keyPath)
+	key, err = memberToken(&memberConfig{tokenfile: keyPath})
 	if err != nil || key != "mt_tokenfile_key" {
 		t.Fatalf("memberToken: key %q, err %v; want the tokenfile's", key, err)
 	}
 	if n, _ := r.Read(buf); n != 0 {
 		t.Errorf("stdin consumed by memberToken: %q", buf[:n])
+	}
+}
+
+// TestMemberConfigInlineToken pins #330's acceptance core: the
+// config carries the key as token, and the member verbs run with no
+// tokenfile and no environment — the one-file road.
+func TestMemberConfigInlineToken(t *testing.T) {
+	st := newMemberStub(t)
+	writeMemberConfig(t, "hall: "+st.srv.URL+"\ntoken: mt_inline_key\n")
+	t.Setenv("GUILD_TOKEN", "")
+
+	code, out, _ := execGuild(t, "tab")
+	if code != 0 {
+		t.Fatalf("tab with inline token: exit %d, output %s", code, out)
+	}
+	if st.bearer != "Bearer mt_inline_key" {
+		t.Errorf("bearer %q; want the inline token", st.bearer)
+	}
+}
+
+// TestMemberConfigBlankTokenIsUnset pins the whitespace edge (#330):
+// a token value of only whitespace is unset, the struct's own rule —
+// never an empty key on the wire. The tokenfile path refuses an
+// empty file; the inline path treats blank as absent and falls to
+// the next road.
+func TestMemberConfigBlankTokenIsUnset(t *testing.T) {
+	cfg, err := parseMemberConfig(
+		[]byte("hall: http://h\ntoken: \"   \"\n"), "config.yaml",
+	)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if cfg.token != "" {
+		t.Errorf("token = %q; want unset", cfg.token)
+	}
+	if cfg.hall != "http://h" {
+		t.Errorf("hall = %q; want the URL", cfg.hall)
+	}
+}
+
+// TestMemberConfigTokenPrecedence pins the key's resolution order
+// (#330): $GUILD_TOKEN, then the config's token, then its
+// tokenfile.
+func TestMemberConfigTokenPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "key")
+	if err := os.WriteFile(
+		keyPath, []byte("mt_tokenfile_key\n"), 0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GUILD_TOKEN", "")
+
+	// token outranks tokenfile.
+	key, err := memberToken(&memberConfig{
+		token: "mt_inline", tokenfile: keyPath,
+	})
+	if err != nil || key != "mt_inline" {
+		t.Fatalf("token + tokenfile = %q, %v; want the inline token",
+			key, err)
+	}
+
+	// $GUILD_TOKEN outranks both.
+	t.Setenv("GUILD_TOKEN", "mt_env")
+	key, err = memberToken(&memberConfig{
+		token: "mt_inline", tokenfile: keyPath,
+	})
+	if err != nil || key != "mt_env" {
+		t.Fatalf("env + token + tokenfile = %q, %v; want the env",
+			key, err)
+	}
+
+	// tokenfile alone keeps working.
+	t.Setenv("GUILD_TOKEN", "")
+	key, err = memberToken(&memberConfig{tokenfile: keyPath})
+	if err != nil || key != "mt_tokenfile_key" {
+		t.Fatalf("tokenfile alone = %q, %v; want the file's key",
+			key, err)
+	}
+}
+
+// TestMemberConfigLooseTokenWarning pins #330's permissions
+// guardrail as a warning, not a refusal: a config that carries the
+// token inline and is not owner-only warns on every verb
+// run, and the verb still succeeds. A 0600 config is silent, a config
+// without the inline token is silent at any mode, and the warning
+// never carries the key.
+func TestMemberConfigLooseTokenWarning(t *testing.T) {
+	st := newMemberStub(t)
+	path := writeMemberConfig(t,
+		"hall: "+st.srv.URL+"\ntoken: mt_inline_key\n",
+	)
+	t.Setenv("GUILD_TOKEN", "")
+
+	// 0600: quiet.
+	code, out, errOut := execGuild(t, "tab")
+	if code != 0 {
+		t.Fatalf("0600 config: exit %d, output %s", code, errOut)
+	}
+	if strings.Contains(errOut, "chmod") {
+		t.Errorf("0600 config warned: %s", errOut)
+	}
+
+	// 0644: warns, names the file and the fix, and still runs.
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = execGuild(t, "tab")
+	if code != 0 {
+		t.Fatalf("a loose config warns, it does not refuse: exit %d, "+
+			"output %s", code, out)
+	}
+	if !strings.Contains(errOut, path) ||
+		!strings.Contains(errOut, "chmod 600") {
+		t.Errorf("the warning does not name the file and the fix:\n%s",
+			errOut)
+	}
+	if st.bearer != "Bearer mt_inline_key" {
+		t.Errorf("bearer %q; the loose config still supplied the key",
+			st.bearer)
+	}
+	if strings.Contains(errOut, "mt_inline_key") {
+		t.Error("the warning leaks the token")
+	}
+
+	// A loose config without the inline token stays silent — the
+	// #226 shape, world-readable is fine.
+	plain := writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
+	if err := os.Chmod(plain, 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GUILD_TOKEN", "mt_env_key")
+	code, out, errOut = execGuild(t, "tab")
+	if code != 0 {
+		t.Fatalf("plain loose config: exit %d, output %s", code, out)
+	}
+	if strings.Contains(errOut, "chmod") {
+		t.Errorf("a config without the inline token warned: %s", errOut)
 	}
 }
 

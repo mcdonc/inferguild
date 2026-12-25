@@ -40,9 +40,11 @@ short version: "be fair, don't be a creep, nobody here gets paid,
 contribute hardware, not accounts"). Your mailbox is already on
 the invitation, shown read-only; you type your display name — the
 one your sponsor attested — tick the agreement, and press join.
-The page prints your **member token**. It shows once, and the guild
-cannot re-issue it, so store it in a password manager, not a
-config file. That's it. You're a member.
+The page prints your **member token**. It shows once. The guild
+cannot re-issue it, so store it now. The page hands over the
+one-file config that carries it: the `hall` URL and the `token`,
+for `~/.config/guild/config.yaml`. Save the file, then `chmod 600`
+it. That's it. You're a member.
 
 The same page points you at the next step: the one command that
 attaches a machine with a graphics card (`guild attach`).
@@ -55,9 +57,13 @@ guild cannot tell which one you walked in through.
 The member verbs take their settings as flags on every call, or from
 one config file. The file lives at `~/.config/guild/config.yaml`, or
 at `$XDG_CONFIG_HOME/guild/config.yaml` when that variable is set.
-It holds two lowercase keys. `hall` is the hall's URL. `tokenfile`
-is the path to a file holding your member token, so the token
-itself stays out of the config.
+It holds three lowercase keys. `hall` is the hall's URL. `tokenfile`
+is the path to a file holding your member token. `token` carries the
+member token itself, so the config is the one file. A config that
+carries `token` belongs at mode 600. The verbs warn when they read
+one that is not owner-only. The verbs read the key from
+`$GUILD_TOKEN`, then the config's `token`, then its `tokenfile`,
+then a pipe, then the prompt.
 An explicitly set flag still wins over the file, and the file wins
 over `$GUILD_HALL`. With no file, nothing changes: the flags and the
 environment keep working as before. `--config <path>` names another
@@ -163,7 +169,7 @@ at it:
 ```
 
 The command asks for your member token (or reads it from
-`$GUILD_TOKEN`, the config's tokenfile, or a pipe), mints this
+`$GUILD_TOKEN`, the config's token or tokenfile, or a pipe), mints this
 machine's node identity, writes the engine config, and pins the
 club's catalog trust root from the hall's public release route.
 One command takes a bare machine to a serving node. Nothing here
@@ -357,7 +363,7 @@ the state dir, and nothing needs sudo.
    `--context` and attach reads `max_model_len` from the engine's
    model list where the engine states one.
    The member token is prompted (or read from `$GUILD_TOKEN`, the
-   config's tokenfile, or a pipe); the machine's identity is minted
+   config's token or tokenfile, or a pipe); the machine's identity is minted
    and the config written through the same validators the daemon
    boots with. Idempotent; a re-run is safe, and an existing
    config's models are kept. One model per run — a machine serving

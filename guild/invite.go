@@ -5,10 +5,10 @@ package main
 // HTTP client of the hall's invitation API, now on the member verbs'
 // plumbing.
 // The member token rides the same discipline every member verb holds:
-// $GUILD_TOKEN, piped stdin, or the masked prompt — never argv, never
-// stored. The sponsor reads a code back with "invite show" when the
-// mail degraded to hand-delivery; "invite list" reads the
-// attestation chain.
+// $GUILD_TOKEN, the config's token or tokenfile, piped stdin, or the
+// masked prompt — never argv. The sponsor reads a code back with
+// "invite show" when the mail degraded to hand-delivery; "invite
+// list" reads the attestation chain.
 //
 // The command tree (issue #290): invite carries the five verbs as
 // cobra subcommands, so the help lists them with one-line purposes
@@ -104,10 +104,12 @@ func newInvitePendingCmd() *cobra.Command {
 }
 
 // inviteToken resolves the act's credential on the member verbs'
-// rule: GUILD_TOKEN, the config file's tokenfile (#226), piped stdin,
-// or the masked prompt — never argv.
-func inviteToken(log *slog.Logger, verb, tokenfile string) (string, int) {
-	key, err := memberToken(tokenfile)
+// rule: GUILD_TOKEN, the config's token or tokenfile (#226, #330),
+// piped stdin, or the masked prompt — never argv.
+func inviteToken(
+	log *slog.Logger, verb string, cfg *memberConfig,
+) (string, int) {
+	key, err := memberToken(cfg)
 	if err != nil {
 		log.Error("guild: invite", "verb", verb, "err", err)
 		return "", 2
@@ -130,7 +132,7 @@ func runInviteDraft(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return 2
 	}
 	hall, _ := cmd.Flags().GetString("hall")
-	key, code := inviteToken(log, "draft", cfg.tokenfile)
+	key, code := inviteToken(log, "draft", cfg)
 	if code != 0 {
 		return code
 	}
@@ -168,7 +170,7 @@ func runInviteCosign(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return 2
 	}
 	hall, _ := cmd.Flags().GetString("hall")
-	key, code := inviteToken(log, "cosign", cfg.tokenfile)
+	key, code := inviteToken(log, "cosign", cfg)
 	if code != 0 {
 		return code
 	}
@@ -194,7 +196,7 @@ func runInviteShow(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return 2
 	}
 	hall, _ := cmd.Flags().GetString("hall")
-	key, code := inviteToken(log, "show", cfg.tokenfile)
+	key, code := inviteToken(log, "show", cfg)
 	if code != 0 {
 		return code
 	}
@@ -224,7 +226,7 @@ func inviteListGet(
 		return 2
 	}
 	hall, _ := cmd.Flags().GetString("hall")
-	key, code := inviteToken(log, verb, cfg.tokenfile)
+	key, code := inviteToken(log, verb, cfg)
 	if code != 0 {
 		return code
 	}

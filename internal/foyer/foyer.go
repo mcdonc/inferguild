@@ -121,7 +121,7 @@ func (s *Surface) FrontHandler() http.Handler {
 			Base:       s.Prefix,
 			Name:       s.Name,
 			Origin:     origin,
-			HasOrigin:  origin != "<your-guildhall-url>" && s.Releases,
+			HasOrigin:  origin != originPlaceholder && s.Releases,
 			HasCatalog: s.Catalog != nil,
 			Pulse:      s.pulse(),
 		})
@@ -225,6 +225,10 @@ func hot(
 	return nodesHot, queue
 }
 
+// originPlaceholder is the stand-in stampedOrigin answers with when
+// the hall's origin is not a usable web URL; the pages gate on it.
+const originPlaceholder = "<your-guildhall-url>"
+
 // stampedOrigin is the origin the pages may carry: the link base
 // when it is a plain web URL, else a placeholder — shell-unsafe
 // bytes and non-web schemes never reach a member's terminal or
@@ -235,7 +239,7 @@ func (s *Surface) stampedOrigin() string {
 	if web && safeOrigin(s.Origin) {
 		return s.Origin
 	}
-	return "<your-guildhall-url>"
+	return originPlaceholder
 }
 
 // safeOrigin is the web-URL guard the front pages' stamps share: a
