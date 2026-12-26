@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Serve the docs site locally (#374): what the Deploy Docs
+# workflow would publish, re-rendered in realtime while the
+# docs change.
+#
+# The script serves whatever this checkout holds — the current
+# branch's docs, watched live: edits to the chapters, the site
+# config, or the renderings rebuild the site, and the open
+# browser tab reloads itself (edit a chapter, save, watch the
+# page rerender). The deployed dev view on GitHub Pages is
+# always main's docs; this preview is the editor's own tree.
+#
+# zensical is a docs tool, not a project dependency, so it lives
+# in a script-managed venv under the devenv state dir — pinned
+# to the version .github/workflows/docs.yml pins, created on
+# first run and reused after.
+#
+# Environment:
+#   DOCS_SERVE_PORT  the port to bind (default 8924)
+set -euo pipefail
+
+root="${DEVENV_ROOT:?run me from the devenv shell (docs)}"
+port="${DOCS_SERVE_PORT:-8924}"
+
+# The toolchain venv: pinned beside the devenv's other tool
+# state, keyed to the pinned version (a version bump rebuilds
+# it on the next run).
+version="0.0.71"
+venv="$root/.devenv/state/docs-venv"
+if [ ! -x "$venv/bin/zensical" ] ||
+  ! "$venv/bin/zensical" --version 2>/dev/null | grep -q "$version"; then
+  echo "docs: preparing the zensical==$version venv under $venv" >&2
+  rm -rf "$venv"
+  # The base interpreter, not the shell's active venv: a nested
+  # venv inherits the parent's site-packages in pip's resolver,
+  # and the docs toolchain owns nothing of the project's.
+  base="$(python3 -c 'import sys; print(sys.base_prefix)')"
+  "$base/bin/python3" -m venv "$venv"
+  "$venv/bin/pip" install --quiet "zensical==$version"
+fi
+
+cd "$root"
+echo "docs: building (strict — a broken link fails here)" >&2
+"$venv/bin/zensical" build >/dev/null
+
+echo "docs: serving this checkout's docs at http://127.0.0.1:$port/" \
+  "(edits re-render in realtime; Ctrl-C stops)" >&2
+exec python3 "$root/scripts/serve-docs.py" \
+  "$root/site" "$root/docs" \
+  "[\"$venv/bin/zensical\", \"build\"]" "$port"

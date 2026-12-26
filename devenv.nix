@@ -9,6 +9,12 @@
   # identical toolchain (issue #3: "identical in dev and CI").
   languages.go.enable = true;
 
+  # The docs toolchain (#374): zensical is a Python tool, and the docs
+  # script keeps it in a venv under the devenv state dir, pinned to the
+  # version .github/workflows/docs.yml pins. The project itself stays
+  # Go — python exists here for the docs build and serve only.
+  languages.python.enable = true;
+
   # sqlc generates the ledger's typed query layer (#32): the schema
   # and the queries live in internal/ledger/*.sql, the generated Go
   # is committed under internal/ledger/queries/, and `sqlc generate`
@@ -249,9 +255,11 @@
       entry = "${pkgs.writeShellScript "prose-lint-hook" ''
         ${pkgs.bash}/bin/bash "$(git rev-parse --show-toplevel)/scripts/prose-lint.sh" "$@"
       ''}";
-      # Only the markdown the lint scopes: docs/ and READMEs.
-      # AGENTS.md and other markdown never reach it.
-      files = "^(docs/.*\\.md|.*README\\.md)$";
+      # Only the markdown the lint scopes: docs/, READMEs, and the
+      # root-level chapters (#374). AGENTS.md matches the pattern but
+      # the script's in_scope skips it — the rules document carries
+      # the banned words as examples.
+      files = "^(docs/.*\\.md|.*README\\.md|[^/]+\\.md)$";
       language = "system";
     };
   };
@@ -276,6 +284,9 @@
     '';
     prose-lint.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/prose-lint.sh" "$@"
+    '';
+    docs.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/serve-docs.sh" "$@"
     '';
     attach-lane.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/attach-lane.sh" "$@"
@@ -344,6 +355,8 @@
     echo "      build, fmt, prose-lint" >&2
     echo "      attach-lane, catalog-lane, mock-lane, token-lane" >&2
     echo "      guild-lane, signup-lane, absence-lane, release-lane" >&2
+    echo "" >&2
+    echo "  the docs preview: docs — strict build, serves on the loopback (#374)" >&2
   '';
 
   # https://devenv.sh/tests/

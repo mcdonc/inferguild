@@ -36,3 +36,6 @@ dev/catalog.pub
 # in engines/lane/golden)
 lane-out/
 
+# The docs site build (zensical; #374)
+site/
+
