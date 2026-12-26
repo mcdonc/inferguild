@@ -157,6 +157,12 @@ func TestSignupFormMints(t *testing.T) {
 		t.Errorf("the token renders %d times; once is the contract",
 			strings.Count(body, "mt_one"))
 	}
+	// #342's collision guard: the CLI reads GUILD_TOKEN as the
+	// member token, so the page must never teach it as the pi key.
+	if strings.Contains(body, "GUILD_TOKEN") ||
+		strings.Contains(body, "GUILD_HALL") {
+		t.Error("the joined page teaches the CLI's member-token env vars to pi")
+	}
 
 	// A machine client (no Accept header) reads the mint as JSON —
 	// the redemption route's reply shape.
