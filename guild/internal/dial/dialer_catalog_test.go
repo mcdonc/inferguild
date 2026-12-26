@@ -42,8 +42,6 @@ func catalogUpdateFrame(version int) *protocol.CatalogUpdate {
 type catalogProbe struct {
 	mu       sync.Mutex
 	versions []int
-	badSig   int
-	nocb     int
 }
 
 func (p *catalogProbe) saw(version int) {

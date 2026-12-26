@@ -42,7 +42,7 @@ func TestRunJSONEngineErrorBodyIsAnError(t *testing.T) {
 		)
 	}
 	if e.Code != protocol.CodeEngineError ||
-		!strings.Contains(e.Message, "model not loaded") {
+		e.Message != "engine error: model not loaded" {
 		t.Fatalf("error %+v", e)
 	}
 }
@@ -122,8 +122,8 @@ func TestRunJSONEngineErrorStringShape(t *testing.T) {
 	if !ok {
 		t.Fatalf("want stream.error, got %T", events[0])
 	}
-	if !strings.Contains(e.Message, "model not loaded") {
-		t.Fatalf("error %+v", e)
+	if want := "engine error: model not loaded"; e.Message != want {
+		t.Fatalf("message = %q, want %q", e.Message, want)
 	}
 }
 
@@ -148,5 +148,29 @@ func TestRunJSONEngineErrorNullIsNotAnError(t *testing.T) {
 	}
 	if _, ok := events[0].(*protocol.StreamDelta); !ok {
 		t.Fatalf("want a delta, got %T", events[0])
+	}
+}
+
+// TestRunSSEErrorStringShape pins the SSE lane's twin: a bare-string
+// error chunk is stream.error with the string itself, not a decode
+// failure's gibberish.
+func TestRunSSEErrorStringShape(t *testing.T) {
+	_, srv := startCaptureEngine(
+		t,
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: {\"error\":\"detokenization failed\"}\n\n")
+		},
+	)
+	events := collect(context.Background(), runner(srv.URL), testJobStart())
+	if len(events) != 1 {
+		t.Fatalf("want one event, got %d: %+v", len(events), events)
+	}
+	e, ok := events[0].(*protocol.StreamError)
+	if !ok {
+		t.Fatalf("want stream.error, got %T", events[0])
+	}
+	if want := "engine error: detokenization failed"; e.Message != want {
+		t.Fatalf("message = %q, want %q", e.Message, want)
 	}
 }
