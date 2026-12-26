@@ -29,7 +29,7 @@ func startInvitePage(
 
 func TestInviteConfirmPage(t *testing.T) {
 	live := func(code string) (foyer.InviteView, error) {
-		if code != "inv_GOODCODE23" {
+		if code != "inv_TESTCREW23" {
 			return foyer.InviteView{}, foyer.ErrInviteUnknown
 		}
 		return foyer.InviteView{
@@ -40,7 +40,7 @@ func TestInviteConfirmPage(t *testing.T) {
 		}, nil
 	}
 	srv := startInvitePage(t, live)
-	status, body := get(t, srv.URL+"/invite/inv_GOODCODE23")
+	status, body := get(t, srv.URL+"/invite/inv_TESTCREW23")
 	if status != http.StatusOK {
 		t.Fatalf("GET invite: %d, want 200", status)
 	}
@@ -51,7 +51,7 @@ func TestInviteConfirmPage(t *testing.T) {
 		"climbing partner",
 		"cy@example.com",
 		"expires 4 July 2025",
-		"inv_GOODCODE23",
+		"inv_TESTCREW23",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -68,7 +68,7 @@ func TestInviteConfirmFounder(t *testing.T) {
 		}, nil
 	}
 	srv := startInvitePage(t, live)
-	status, body := get(t, srv.URL+"/invite/inv_GOODCODE23")
+	status, body := get(t, srv.URL+"/invite/inv_TESTCREW23")
 	if status != http.StatusOK {
 		t.Fatalf("GET invite: %d", status)
 	}
@@ -80,7 +80,7 @@ func TestInviteConfirmFounder(t *testing.T) {
 
 func TestInviteRefusals(t *testing.T) {
 	lookup := func(code string) (foyer.InviteView, error) {
-		if code == "inv_EXPIRED234" {
+		if code == "inv_PASTDATE99" {
 			return foyer.InviteView{}, foyer.ErrInviteExpired
 		}
 		return foyer.InviteView{}, foyer.ErrInviteUnknown
@@ -91,8 +91,8 @@ func TestInviteRefusals(t *testing.T) {
 		want int
 		text string
 	}{
-		"expired":   {"/invite/inv_EXPIRED234", http.StatusGone, "expired"},
-		"unknown":   {"/invite/inv_UNKNOWN234", http.StatusNotFound, "unknown"},
+		"expired":   {"/invite/inv_PASTDATE99", http.StatusGone, "expired"},
+		"unknown":   {"/invite/inv_STRANGER99", http.StatusNotFound, "unknown"},
 		"shapeless": {"/invite/hello", http.StatusNotFound, "unknown"},
 		"truncated": {"/invite/inv_", http.StatusNotFound, "unknown"},
 	} {
@@ -136,7 +136,7 @@ func TestUnmountedInviteLookup(t *testing.T) {
 	mux.Handle("GET /invite/{code}", s.InvitePageHandler())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	status, _ := get(t, srv.URL+"/invite/inv_GOODCODE23")
+	status, _ := get(t, srv.URL+"/invite/inv_TESTCREW23")
 	if status != http.StatusNotFound {
 		t.Fatalf("unmounted lookup: %d, want 404", status)
 	}
@@ -160,7 +160,7 @@ func TestHouseRulesCarryTheDuty(t *testing.T) {
 
 func TestInviteJSONAnswer(t *testing.T) {
 	live := func(code string) (foyer.InviteView, error) {
-		if code != "inv_GOODCODE23" {
+		if code != "inv_TESTCREW23" {
 			return foyer.InviteView{}, foyer.ErrInviteUnknown
 		}
 		return foyer.InviteView{
@@ -171,7 +171,7 @@ func TestInviteJSONAnswer(t *testing.T) {
 		}, nil
 	}
 	srv := startInvitePage(t, live)
-	url := srv.URL + "/invite/inv_GOODCODE23"
+	url := srv.URL + "/invite/inv_TESTCREW23"
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		t.Fatalf("GET invite: %v", err)
@@ -201,9 +201,9 @@ func TestInviteJSONAnswer(t *testing.T) {
 func TestInviteJSONRefusals(t *testing.T) {
 	lookup := func(code string) (foyer.InviteView, error) {
 		switch code {
-		case "inv_EXPIRED234":
+		case "inv_PASTDATE99":
 			return foyer.InviteView{}, foyer.ErrInviteExpired
-		case "inv_GOODCODE23":
+		case "inv_TESTCREW23":
 			return foyer.InviteView{Invitee: "cy"}, nil
 		}
 		return foyer.InviteView{}, foyer.ErrInviteUnknown
@@ -223,11 +223,11 @@ func TestInviteJSONRefusals(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
 	}
-	sc, body := jsonGet("/invite/inv_EXPIRED234")
+	sc, body := jsonGet("/invite/inv_PASTDATE99")
 	if sc != http.StatusGone || !strings.Contains(body, "expired") {
 		t.Errorf("expired: %d %q", sc, body)
 	}
-	sc, body = jsonGet("/invite/inv_UNKNOWN123")
+	sc, body = jsonGet("/invite/inv_STRANGER93")
 	if sc != http.StatusNotFound || body == "" {
 		t.Errorf("unknown: %d %q", sc, body)
 	}

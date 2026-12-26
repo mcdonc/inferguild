@@ -534,7 +534,9 @@ type nodeTokenRow struct {
 // because the operator left the seed configured (a failed import
 // rolls the marker back and the next boot retries). A row with no
 // member is refused at the door: it would authenticate nobody and
-// a Lookup must not answer for it.
+// a Lookup must not answer for it. A row keyed by the empty
+// string is refused with it — the keys file's own load rule,
+// kept here.
 func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
 	return importOnce(led, "member_tokens", path,
 		func(q *queries.Queries) (int, error) {
@@ -548,8 +550,9 @@ func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
 			}
 			n := 0
 			for h, row := range rows {
-				if row.Member == "" {
-					return 0, fmt.Errorf("row %s carries no member", h)
+				if h == "" || row.Member == "" {
+					return 0, fmt.Errorf(
+						"row %s: empty hash or member", h)
 				}
 				refuse, err := refusesSystem(q, row.Member)
 				if err != nil {
@@ -614,7 +617,9 @@ func importOnce(
 
 // ImportAPIKeysFile seeds the ledger from an api-keys file, with
 // the seed-once and no-memberless-row rules of the member-token
-// importer.
+// importer, and the label discipline the file store enforces at
+// load: a label the file store's own load would refuse must not
+// slip through the seed into metering rows and log lines.
 func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
 	return importOnce(led, "api_keys", path,
 		func(q *queries.Queries) (int, error) {
@@ -628,8 +633,12 @@ func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
 			}
 			n := 0
 			for h, row := range rows {
-				if row.Member == "" {
-					return 0, fmt.Errorf("row %s carries no member", h)
+				if h == "" || row.Member == "" {
+					return 0, fmt.Errorf(
+						"row %s: empty hash or member", h)
+				}
+				if err := apikey.CheckLabel(row.Label); err != nil {
+					return 0, fmt.Errorf("row %s: %w", h, err)
 				}
 				refuse, err := refusesSystem(q, row.Member)
 				if err != nil {
@@ -663,7 +672,9 @@ func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
 // the seed-once rule of the other importers. The file's two
 // shapes both ride: node_id → token, and the rich {token, member}
 // entry — the flat shape carries no member on purpose (the
-// phase-0 record a sweep cannot name). The file holds plaintext;
+// phase-0 record a sweep cannot name). A row with an empty node
+// id or an empty token is refused — the tokens file's own load
+// rule, kept here. The file holds plaintext;
 // the import fingerprints each token on the way in (#244), so the
 // table never learns the plaintext it read.
 func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
@@ -687,6 +698,10 @@ func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 			}
 			n := 0
 			for id, row := range rows {
+				if id == "" || row.Token == "" {
+					return 0, fmt.Errorf(
+						"row %s: empty node id or token", id)
+				}
 				if row.Member != "" {
 					refuse, err := refusesSystem(q, row.Member)
 					if err != nil {

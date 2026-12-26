@@ -316,7 +316,7 @@ func (s *memberSurface) liveRedeemable(
 	w http.ResponseWriter,
 	code string,
 ) (*ledger.Invitation, bool) {
-	if !inviteCodeShapeOK(code) {
+	if !invite.ValidCode(code) {
 		http.Error(w, foyer.ErrInviteUnknown.Error(), http.StatusNotFound)
 		return nil, false
 	}
@@ -400,20 +400,6 @@ func (s *memberSurface) grantRedeemed(
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(redeemReply{Member: name, Token: tok})
-}
-
-func inviteCodeShapeOK(code string) bool {
-	if len(code) != len("inv_")+10 || !strings.HasPrefix(code, "inv_") {
-		return false
-	}
-	for _, c := range code[len("inv_"):] {
-		switch {
-		case c >= '2' && c <= '9', c >= 'A' && c <= 'Z':
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 // ---------------------------------------------------------------- nodes

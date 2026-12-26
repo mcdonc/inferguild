@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -590,5 +591,105 @@ func TestNodeMintBoundReplaces(t *testing.T) {
 	if err != nil || len(list) != credstore.MaxNodeTokensPerMember {
 		t.Fatalf("ListForMember = %d rows %v; want the cap",
 			len(list), err)
+	}
+}
+
+// TestImportRefusesUndisciplinedRows pins the importers' door rules
+// (#367): the seed files are hand-edit surfaces like the file
+// stores, and a row the file store's own load would refuse must
+// not slip through the seed into the tables — an empty hash, a
+// label that breaks the mint's discipline, an empty node id or
+// token. A refused import seeds nothing and writes no marker.
+func TestImportRefusesUndisciplinedRows(t *testing.T) {
+	led := openLedger(t)
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for name, run := range map[string]func() (int, error){
+		"empty hash (member tokens)": func() (int, error) {
+			return credstore.ImportMemberTokensFile(led,
+				write("mt.json", `{"":{"member":"cy"}}`))
+		},
+		"empty hash (api keys)": func() (int, error) {
+			return credstore.ImportAPIKeysFile(led,
+				write("ak.json", `{"":{"member":"cy","label":"pi"}}`))
+		},
+		"control-character label": func() (int, error) {
+			return credstore.ImportAPIKeysFile(led,
+				write("ak-ctl.json",
+					`{"bbb":{"member":"cy","label":"bad\nlabel"}}`))
+		},
+		"empty label": func() (int, error) {
+			return credstore.ImportAPIKeysFile(led,
+				write("ak-empty.json",
+					`{"ccc":{"member":"cy","label":""}}`))
+		},
+		"oversize label": func() (int, error) {
+			return credstore.ImportAPIKeysFile(led,
+				write("ak-big.json", fmt.Sprintf(
+					`{"ddd":{"member":"cy","label":"%s"}}`,
+					strings.Repeat("x", apikey.MaxLabel+1))))
+		},
+		"empty node id": func() (int, error) {
+			return credstore.ImportNodeTokensFile(led,
+				write("nt.json", `{"":"ntok_a"}`))
+		},
+		"empty node token": func() (int, error) {
+			return credstore.ImportNodeTokensFile(led,
+				write("nt-empty.json", `{"n_x":""}`))
+		},
+		"rich row without a token": func() (int, error) {
+			return credstore.ImportNodeTokensFile(led,
+				write("nt-rich.json", `{"n_y":{"member":"cy"}}`))
+		},
+	} {
+		if n, err := run(); err == nil {
+			t.Errorf("%s: imported %d rows", name, n)
+		}
+	}
+	for _, table := range []string{
+		"member_tokens", "api_keys", "node_tokens",
+	} {
+		var n int
+		if err := led.DB().QueryRow(
+			`SELECT count(*) FROM ` + table,
+		).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("%s holds %d rows %v; a refused import seeds nothing",
+				table, n, err)
+		}
+	}
+}
+
+// TestNodeRotationKillsTheReplacedToken pins the member-side
+// rotation while sessions are live (#367): the replaces-mint revokes
+// the superseded identity in the same transaction that lands the
+// new one, so the old token stops authenticating at the next
+// Lookup and the new one answers — a connected session dies at its
+// next hello, not at the mint.
+func TestNodeRotationKillsTheReplacedToken(t *testing.T) {
+	led := openLedger(t)
+	nodes := credstore.NewNodeTokens(led)
+	if err := nodes.MintBound("n_a1", "ntok_old", "ada", ""); err != nil {
+		t.Fatalf("MintBound: %v", err)
+	}
+	stored, _, ok := nodes.Lookup("n_a1")
+	if !ok || !identity.Matches("ntok_old", stored) {
+		t.Fatalf("the live node does not answer its token: %q %v", stored, ok)
+	}
+	if err := nodes.MintBound("n_a2", "ntok_new", "ada", "n_a1"); err != nil {
+		t.Fatalf("rotate: %v", err)
+	}
+	if _, _, ok := nodes.Lookup("n_a1"); ok {
+		t.Fatal("the replaced identity still answers")
+	}
+	stored, member, ok := nodes.Lookup("n_a2")
+	if !ok || member != "ada" || !identity.Matches("ntok_new", stored) {
+		t.Fatalf("the replacement does not answer: %q %q %v",
+			stored, member, ok)
 	}
 }

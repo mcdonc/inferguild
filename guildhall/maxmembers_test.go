@@ -170,7 +170,7 @@ func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
 	if n, err := led.MemberCount(); err != nil || n != 2 {
 		t.Fatalf("MemberCount = %d, %v; want 2", n, err)
 	}
-	inv := mintedInvitation(t, led, "ada", "inv_REENABLE23")
+	inv := mintedInvitation(t, led, "ada", "inv_RENEW23456")
 
 	sc, body := memberDo(t, srv, "", "POST",
 		"/invite/"+inv.Code+"/redeem", `{"name":"ada"}`)
@@ -208,7 +208,7 @@ func TestMaxMembersCountedRedeemPasses(t *testing.T) {
 
 func TestMaxMembersSignupDoor(t *testing.T) {
 	srv, led, _ := capHall(t, 2, "founder", "ada")
-	inv := mintedInvitation(t, led, "cy", "inv_FULLCAP234")
+	inv := mintedInvitation(t, led, "cy", "inv_MAXCAP2345")
 
 	sc, page := htmlDo(t, srv, "", http.MethodPost,
 		"/signup/"+inv.Code, "name=cy&agree=yes")

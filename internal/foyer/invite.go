@@ -15,7 +15,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
+
+	"github.com/mcdonc/inferguild/internal/invite"
 )
 
 // The lookup seam's answers, mapped to statuses the same way the
@@ -54,7 +55,9 @@ func (s *Surface) InvitePageHandler() http.Handler {
 			return
 		}
 		code := req.PathValue("code")
-		if !inviteCodeShape(code) {
+		// The mint's own shape check — one implementation, so the
+		// page and the redeem cannot disagree about what a code is.
+		if !invite.ValidCode(code) {
 			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 			return
 		}
@@ -104,20 +107,6 @@ func (s *Surface) serveInviteRefusal(
 	why string,
 ) {
 	http.Error(w, why, status)
-}
-
-func inviteCodeShape(code string) bool {
-	if len(code) != len("inv_")+10 || !strings.HasPrefix(code, "inv_") {
-		return false
-	}
-	for _, c := range code[len("inv_"):] {
-		switch {
-		case c >= '2' && c <= '9', c >= 'A' && c <= 'Z':
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 // The refusal texts: what happened and what works — a fresh invite

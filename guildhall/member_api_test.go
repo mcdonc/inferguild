@@ -89,7 +89,7 @@ func mintedInvitation(
 
 func TestRedeemMintsOnce(t *testing.T) {
 	srv, led, memberTokens, _, _ := memberHall(t)
-	inv := mintedInvitation(t, led, "cy", "inv_TESTCODE23")
+	inv := mintedInvitation(t, led, "cy", "inv_TESTCREW23")
 
 	sc, body := memberDo(t, srv, "", "POST",
 		"/invite/"+inv.Code+"/redeem", `{"name":"cy"}`)
@@ -134,7 +134,7 @@ func TestRedeemMintsOnce(t *testing.T) {
 // is what emptied them (#232).
 func TestRedeemGrantsExactlyOnceUnderRace(t *testing.T) {
 	srv, led, _, _, _ := memberHall(t)
-	inv := mintedInvitation(t, led, "cy", "inv_RACECODE99")
+	inv := mintedInvitation(t, led, "cy", "inv_RACECREW99")
 
 	const racers = 8
 	type outcome struct {
@@ -198,14 +198,14 @@ func TestRedeemGrantsExactlyOnceUnderRace(t *testing.T) {
 
 func TestRedeemRefuses(t *testing.T) {
 	srv, led, _, _, _ := memberHall(t)
-	wrong := mintedInvitation(t, led, "cy", "inv_WRONGNAME2")
+	wrong := mintedInvitation(t, led, "cy", "inv_WR9NGNAME2")
 
 	rsc, rbody := memberDo(t, srv, "", "POST",
 		"/invite/"+wrong.Code+"/redeem", `{"name":"not-cy"}`)
 	if rsc != http.StatusForbidden {
 		t.Fatalf("wrong name: %d %s", rsc, rbody)
 	}
-	expired := mintedInvitation(t, led, "old", "inv_OLDCODE23")
+	expired := mintedInvitation(t, led, "old", "inv_SPENTAGE23")
 	if err := led.GrantInvitation(expired.ID, "aa64"); err != nil {
 		t.Fatalf("grant: %v", err)
 	}
@@ -217,6 +217,12 @@ func TestRedeemRefuses(t *testing.T) {
 	if sc, body := memberDo(t, srv, "", "POST",
 		"/invite/inv_NEVERWAS23/redeem", `{"name":"cy"}`); sc != http.StatusNotFound {
 		t.Fatalf("unknown code: %d %s, want 404", sc, body)
+	}
+	// The mint's alphabet refuses a never-minted shape — a code
+	// the mint cannot draw answers like any unknown (no oracle).
+	if sc, body := memberDo(t, srv, "", "POST",
+		"/invite/inv_OLDCAFE99/redeem", `{"name":"cy"}`); sc != http.StatusNotFound {
+		t.Fatalf("shape-refused code: %d %s, want 404", sc, body)
 	}
 }
 

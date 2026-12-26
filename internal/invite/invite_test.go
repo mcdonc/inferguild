@@ -2,7 +2,9 @@ package invite
 
 import (
 	"errors"
+	"math"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -206,6 +208,15 @@ func TestValidate(t *testing.T) {
 		"negative member cap": {
 			SponsorPct: 10, CosignerPct: 50, MaxMembers: -1,
 		},
+		// NaN passes no comparison: without the outright refusal it
+		// slips the range check and the tenure gate opens for
+		// everyone. The infinities are refused with it.
+		"nan sponsor pct":  {SponsorPct: math.NaN(), CosignerPct: 50},
+		"nan cosigner pct": {SponsorPct: 10, CosignerPct: math.NaN()},
+		"infinite pct":     {SponsorPct: math.Inf(1), CosignerPct: 50},
+		"negative infinite pct": {
+			SponsorPct: math.Inf(-1), CosignerPct: 50,
+		},
 	} {
 		if err := l.Validate(); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -249,6 +260,9 @@ func TestMayAdmit(t *testing.T) {
 
 func TestCodes(t *testing.T) {
 	seen := make(map[string]bool, 1000)
+	inPool := func(r rune) bool {
+		return strings.ContainsRune(alphabet, r)
+	}
 	for i := 0; i < 1000; i++ {
 		c, err := NewCode()
 		if err != nil {
@@ -256,6 +270,15 @@ func TestCodes(t *testing.T) {
 		}
 		if !ValidCode(c) {
 			t.Fatalf("minted %q; not the pinned shape", c)
+		}
+		// The check's class and the mint's pool are one string, so
+		// a minted code's every character is drawn from the pool —
+		// the property the L drift broke before the class was built
+		// from the alphabet itself.
+		for _, r := range c[len("inv_"):] {
+			if !inPool(r) {
+				t.Fatalf("minted %q; %q is outside the alphabet", c, r)
+			}
 		}
 		if seen[c] {
 			t.Fatalf("minted %q twice in %d draws", c, i+1)
@@ -265,10 +288,54 @@ func TestCodes(t *testing.T) {
 	for _, bad := range []string{
 		"", "inv_", "inv_0AAAAAAAAA", "inv_ILOAAAAAAAA",
 		"inv_lowercase", "ABCD-1234", "inv_AAAAAAAAAAA",
+		// L sits inside the old check's J-N range while the mint
+		// never draws it: a code carrying it is not the minted shape,
+		// wherever in the body it lands.
+		"inv_L2345678AB", "inv_2345678ABL", "inv_234L678AB",
 	} {
 		if ValidCode(bad) {
 			t.Errorf("ValidCode(%q) accepted", bad)
 		}
+	}
+}
+
+// TestNewCodeConcurrentMints pins the mint under concurrent
+// callers: the draws are independent CSPRNG reads, so parallel
+// mints never produce one code twice and never leave the pinned
+// shape — the collision the invitations table's unique index
+// backstops, held off by the mint's own width.
+func TestNewCodeConcurrentMints(t *testing.T) {
+	const workers, each = 16, 128
+	got := make(chan string, workers*each)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < each; j++ {
+				c, err := NewCode()
+				if err != nil {
+					t.Errorf("NewCode: %v", err)
+					return
+				}
+				got <- c
+			}
+		}()
+	}
+	wg.Wait()
+	close(got)
+	seen := make(map[string]bool, workers*each)
+	for c := range got {
+		if !ValidCode(c) {
+			t.Fatalf("minted %q; not the pinned shape", c)
+		}
+		if seen[c] {
+			t.Fatalf("concurrent mints drew %q twice", c)
+		}
+		seen[c] = true
+	}
+	if len(seen) != workers*each {
+		t.Fatalf("collected %d codes; want %d", len(seen), workers*each)
 	}
 }
 

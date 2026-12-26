@@ -490,12 +490,12 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 		t.Fatalf("cosign: %v", err)
 	}
 	if _, err := led.MintInvitation(
-		1, "inv_PASTCODE23", time.Now().Add(-time.Minute),
+		1, "inv_PASTDATE23", time.Now().Add(-time.Minute),
 	); err != nil {
 		t.Fatalf("mint past: %v", err)
 	}
 	sc, page := inviteDo(t, srv, "", http.MethodGet,
-		"/invite/inv_PASTCODE23", "")
+		"/invite/inv_PASTDATE23", "")
 	if sc != http.StatusGone || !strings.Contains(page, "expired") {
 		t.Fatalf("expired code: %d %s; want the 410 refusal", sc, page)
 	}
@@ -510,7 +510,7 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 		t.Fatalf("cosign 2: %v", err)
 	}
 	if _, err := led.MintInvitation(
-		2, "inv_SPENTCOD34", time.Now().Add(time.Hour),
+		2, "inv_SPENTCREW3", time.Now().Add(time.Hour),
 	); err != nil {
 		t.Fatalf("mint 2: %v", err)
 	}
@@ -518,7 +518,7 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 		t.Fatalf("grant: %v", err)
 	}
 	sc, _ = inviteDo(t, srv, "", http.MethodGet,
-		"/invite/inv_SPENTCOD34", "")
+		"/invite/inv_SPENTCREW3", "")
 	if sc != http.StatusNotFound {
 		t.Fatalf("spent code: %d, want 404", sc)
 	}

@@ -16,6 +16,7 @@ package invite
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
@@ -37,7 +38,9 @@ type Limits struct {
 // outside (0, 100] never qualifies anyone (0 means everyone, 100 or
 // more means nobody without a cap), a negative cap is a
 // duration typo, and a negative member cap is the same typo one
-// knob over.
+// knob over. NaN is refused with them: it passes no comparison at
+// all, so it slips past the range check and turns the tenure
+// threshold into garbage that admits everyone.
 func (l Limits) Validate() error {
 	for _, p := range []struct {
 		flag string
@@ -46,7 +49,7 @@ func (l Limits) Validate() error {
 		{"--invite-since", l.SponsorPct},
 		{"--cosign-since", l.CosignerPct},
 	} {
-		if p.pct <= 0 || p.pct > 100 {
+		if math.IsNaN(p.pct) || p.pct <= 0 || p.pct > 100 {
 			return fmt.Errorf(
 				"%s is %g — a percentage of guild lifetime, in (0, 100]",
 				p.flag, p.pct,

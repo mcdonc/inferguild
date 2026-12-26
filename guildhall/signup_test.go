@@ -277,17 +277,17 @@ func TestSignupDeadCodes(t *testing.T) {
 
 	if _, err := led.SelfExecuteInvitation(
 		"old", "old@example.com", "gone", "founder",
-		"inv_LONGPAST23", time.Now().Add(-time.Minute),
+		"inv_PASTCASE99", time.Now().Add(-time.Minute),
 	); err != nil {
 		t.Fatalf("seed expired: %v", err)
 	}
 	sc, page = htmlDo(t, srv, "", http.MethodGet,
-		"/signup/inv_LONGPAST23", "")
+		"/signup/inv_PASTCASE99", "")
 	if sc != http.StatusGone || !strings.Contains(page, "expired") {
 		t.Fatalf("expired GET: %d %s", sc, page)
 	}
 	sc, page = htmlDo(t, srv, "", http.MethodPost,
-		"/signup/inv_LONGPAST23", "name=old&agree=yes")
+		"/signup/inv_PASTCASE99", "name=old&agree=yes")
 	if sc != http.StatusGone || !strings.Contains(page, "expired") {
 		t.Fatalf("expired POST: %d %s", sc, page)
 	}

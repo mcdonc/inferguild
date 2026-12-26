@@ -35,8 +35,8 @@ func startSignupSurface(t *testing.T, s *foyer.Surface) *httptest.Server {
 }
 
 func liveLookup(code string) (foyer.InviteView, error) {
-	if code != "inv_GOODCODE23" {
-		if code == "inv_DEADCODE99" {
+	if code != "inv_TESTCREW23" {
+		if code == "inv_DEADCAFE99" {
 			return foyer.InviteView{}, foyer.ErrInviteExpired
 		}
 		return foyer.InviteView{}, foyer.ErrInviteUnknown
@@ -51,7 +51,7 @@ func liveLookup(code string) (foyer.InviteView, error) {
 
 func TestSignupPageRenders(t *testing.T) {
 	srv := startSignupPage(t, liveLookup, nil, "")
-	status, body := get(t, srv.URL+"/signup/inv_GOODCODE23")
+	status, body := get(t, srv.URL+"/signup/inv_TESTCREW23")
 	if status != http.StatusOK {
 		t.Fatalf("GET signup: %d, want 200", status)
 	}
@@ -67,7 +67,7 @@ func TestSignupPageRenders(t *testing.T) {
 		`value="cy@example.com" readonly`,
 		`name="name" value="cy"`,
 		`type="checkbox" name="agree"`,
-		`action="/signup/inv_GOODCODE23"`,
+		`action="/signup/inv_TESTCREW23"`,
 		"join Longhall</button>",
 	} {
 		if !strings.Contains(body, want) {
@@ -79,11 +79,11 @@ func TestSignupPageRenders(t *testing.T) {
 func TestSignupPageRefusals(t *testing.T) {
 	srv := startSignupPage(t, liveLookup, nil, "")
 
-	status, body := get(t, srv.URL+"/signup/inv_DEADCODE99")
+	status, body := get(t, srv.URL+"/signup/inv_DEADCAFE99")
 	if status != http.StatusGone || !strings.Contains(body, "expired") {
 		t.Fatalf("expired: %d %s; want the 410 refusal", status, body)
 	}
-	status, body = get(t, srv.URL+"/signup/inv_SPENTCODE1")
+	status, body = get(t, srv.URL+"/signup/inv_SPENTCASE9")
 	if status != http.StatusNotFound ||
 		!strings.Contains(body, "grants exactly once") {
 		t.Fatalf("unknown: %d %s; want the 404 refusal", status, body)
@@ -104,13 +104,13 @@ func TestSignupFormMints(t *testing.T) {
 		}, "")
 
 	status, body := postForm(t,
-		srv.URL+"/signup/inv_GOODCODE23", "text/html",
+		srv.URL+"/signup/inv_TESTCREW23", "text/html",
 		map[string][]string{"name": {"cy"}, "agree": {"yes"}},
 	)
 	if status != http.StatusOK {
 		t.Fatalf("POST signup: %d %s", status, body)
 	}
-	if gotCode != "inv_GOODCODE23" || gotName != "cy" {
+	if gotCode != "inv_TESTCREW23" || gotName != "cy" {
 		t.Fatalf("seam got code %q name %q", gotCode, gotName)
 	}
 	for _, want := range []string{
@@ -164,7 +164,7 @@ func TestSignupFormMints(t *testing.T) {
 	}
 
 	status, body = postForm(t,
-		srv.URL+"/signup/inv_GOODCODE23", "",
+		srv.URL+"/signup/inv_TESTCREW23", "",
 		map[string][]string{"name": {"cy"}, "agree": {"yes"}},
 	)
 	if status != http.StatusCreated {
@@ -198,7 +198,7 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 		Releases: true,
 	})
 	status, body := postForm(t,
-		srv.URL+"/signup/inv_GOODCODE23", "text/html",
+		srv.URL+"/signup/inv_TESTCREW23", "text/html",
 		map[string][]string{"name": {"cy"}, "agree": {"yes"}},
 	)
 	if status != http.StatusOK {
@@ -251,7 +251,7 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	})
 
 	status, body := postForm(t,
-		srv.URL+"/signup/inv_GOODCODE23", "text/html",
+		srv.URL+"/signup/inv_TESTCREW23", "text/html",
 		map[string][]string{"name": {"cy"}, "agree": {"yes"}},
 	)
 	if status != http.StatusOK {
@@ -288,9 +288,9 @@ func TestSignupFormFaults(t *testing.T) {
 	srv := startSignupPage(t, liveLookup,
 		func(code, name string) (foyer.SignupGrant, error) {
 			switch code {
-			case "inv_DEADCODE99":
+			case "inv_DEADCAFE99":
 				return foyer.SignupGrant{}, foyer.ErrInviteExpired
-			case "inv_SPENTCODE1":
+			case "inv_SPENTCASE9":
 				return foyer.SignupGrant{}, foyer.ErrInviteUnknown
 			}
 			switch name {
@@ -309,7 +309,7 @@ func TestSignupFormFaults(t *testing.T) {
 		}, "")
 
 	post := func(form map[string][]string) (int, string) {
-		return postForm(t, srv.URL+"/signup/inv_GOODCODE23",
+		return postForm(t, srv.URL+"/signup/inv_TESTCREW23",
 			"text/html, text/plain", form)
 	}
 
@@ -344,13 +344,13 @@ func TestSignupFormFaults(t *testing.T) {
 		t.Fatalf("spent: %d %s", status, body)
 	}
 
-	status, body = postForm(t, srv.URL+"/signup/inv_DEADCODE99",
+	status, body = postForm(t, srv.URL+"/signup/inv_DEADCAFE99",
 		"text/html, text/plain",
 		map[string][]string{"name": {"cy"}, "agree": {"yes"}})
 	if status != http.StatusGone || !strings.Contains(body, "expired") {
 		t.Fatalf("expired POST: %d %s", status, body)
 	}
-	status, body = postForm(t, srv.URL+"/signup/inv_SPENTCODE1",
+	status, body = postForm(t, srv.URL+"/signup/inv_SPENTCASE9",
 		"text/html, text/plain",
 		map[string][]string{"name": {"cy"}, "agree": {"yes"}})
 	if status != http.StatusNotFound ||
@@ -373,12 +373,12 @@ func TestSignupPrefixTwins(t *testing.T) {
 		func(string, string) (foyer.SignupGrant, error) {
 			return foyer.SignupGrant{Member: "cy", Token: "mt_one"}, nil
 		}, "/my/hall")
-	status, body := get(t, srv.URL+"/my/hall/signup/inv_GOODCODE23")
+	status, body := get(t, srv.URL+"/my/hall/signup/inv_TESTCREW23")
 	if status != http.StatusOK {
 		t.Fatalf("prefixed GET: %d", status)
 	}
 	if !strings.Contains(body,
-		`action="/my/hall/signup/inv_GOODCODE23"`) {
+		`action="/my/hall/signup/inv_TESTCREW23"`) {
 		t.Errorf("prefixed action wrong: %s", body)
 	}
 	if !strings.Contains(body, `href="/my/hall/style.css"`) {
@@ -389,9 +389,9 @@ func TestSignupPrefixTwins(t *testing.T) {
 func TestInvitePageLinksSignup(t *testing.T) {
 
 	srv := startInvitePageFull(t, liveLookup)
-	status, body := get(t, srv.URL+"/invite/inv_GOODCODE23")
+	status, body := get(t, srv.URL+"/invite/inv_TESTCREW23")
 	if status != http.StatusOK ||
-		!strings.Contains(body, `href="/signup/inv_GOODCODE23"`) {
+		!strings.Contains(body, `href="/signup/inv_TESTCREW23"`) {
 		t.Fatalf("invite page lacks the signup link: %d %s", status, body)
 	}
 }
