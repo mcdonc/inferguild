@@ -38,19 +38,21 @@ hall's models to pi's model list automatically. To set it up:</p>
 <li>Download <code>pi/extensions/inferguild.ts</code> from the
 guild's repo (<code>github.com/mcdonc/inferguild</code>) into
 <code>~/.pi/agent/extensions/</code>.</li>
-<li>Mint a key for pi: run <code>guild issue --label pi</code>.</li>
 <li>Open <code>~/.pi/agent/settings.json</code> and add an
-<code>inferguild</code> block:
+<code>inferguild</code> block with this hall:
 <pre>{
   "inferguild": {
-    "hall": "{{if .Origin}}{{.Origin}}{{else}}this page's address{{end}}",
-    "apiKey": "sk_..."
+    "hall": "{{if .Origin}}{{.Origin}}{{else}}this page's address{{end}}"
   }
 }</pre>
-The <code>apiKey</code> is the key you just minted. You can use
-<code>apiKeyFile</code>, a path to a file holding the key, instead
-of <code>apiKey</code>.</li>
-<li>Restart pi.</li>
+Then restart pi.</li>
+<li>Mint a key for pi: run <code>guild issue --label pi</code>.
+It prints the key once.</li>
+<li>In pi, run <code>/login inferguild</code> and paste the key.
+Pi checks it against the hall and stores it in its own
+credential store. The key does not go in
+<code>settings.json</code>. The prompt shows the key as you
+paste it; pi does not mask login prompts.</li>
 </ol>
 <h2>share a GPU (optional)</h2>
 <p>Have a machine with a graphics card? Share it, if you like.</p>

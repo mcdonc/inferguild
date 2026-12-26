@@ -312,6 +312,9 @@
     token-lane.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/token-lane.sh" "$@"
     '';
+    pi-lane.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/pi-lane.sh" "$@"
+    '';
   };
 
   # https://devenv.sh/basics/
