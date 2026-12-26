@@ -275,7 +275,11 @@ made from this message alone.
   real-time admission signal. Slots are engine-level concurrency,
   never per-model: every model one engine serves advertises the same
   count (#82). An engine that reports no slots of its own (vLLM has
-  no `/slots`) advertises its configured concurrency.
+  no `/slots`) advertises its configured concurrency. The guildhall
+  counts each node's dispatched-not-terminal jobs. A node whose
+  in-flight work has reached the advertised headroom counts as full.
+  A burst beyond a node's capacity is answered 503 overloaded rather
+  than dispatched to a node that cannot serve it (#380).
 
 ## 4. Catalog — guildhall → daemon
 
