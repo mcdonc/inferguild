@@ -621,8 +621,11 @@ func (s *inviteSurface) mintSigned(
 // deliver sends the invite mail for a minted invitation. Mail off
 // is the designed degradation: the code stays minted, single-use,
 // and retrievable, and the log says the sponsor must hand it over.
-// A configured relay that fails is the loudness the issue demands —
-// an error line, and the mint stands.
+// The send rides its own goroutine (#323): a greylist window runs
+// minutes, and the retry budget must not block the sponsor's draft
+// or cosign reply. The log line moves with the send — the failure
+// logs after the retries are exhausted, not at the first refusal,
+// and the minted code stays retrievable throughout.
 func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 	if inv.Status != ledger.StatusMinted {
 		return
@@ -641,18 +644,22 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 		s.recipeURL(),
 		expiresOf(inv),
 	)
-	if err := s.sender.Send(inv.Email, subject, body); err != nil {
-		s.log.Error(
-			"invite mail failed — the code stays minted and retrievable; "+
-				"hand-deliver it to the invitee",
-			"invite", inv.ID, "to", inv.Email, "err", err,
+	go func() {
+		if err := mail.SendWithRetry(
+			s.sender, inv.Email, subject, body, mail.RetryCfg{},
+		); err != nil {
+			s.log.Error(
+				"invite mail failed — the code stays minted and retrievable; "+
+					"hand-deliver it to the invitee",
+				"invite", inv.ID, "to", inv.Email, "err", err,
+			)
+			return
+		}
+		s.log.Info(
+			"invite mailed", "invite", inv.ID, "to", inv.Email,
+			"sponsor", inv.Sponsor,
 		)
-		return
-	}
-	s.log.Info(
-		"invite mailed", "invite", inv.ID, "to", inv.Email,
-		"sponsor", inv.Sponsor,
-	)
+	}()
 }
 
 // signupURL is the mail's link: the hall's advertised origin plus

@@ -123,8 +123,10 @@ func founderMailOf(
 
 // proposed emails one queued draft. The send rides its own
 // goroutine: the intake's goroutine must not wait out a slow
-// relay, and one mail per proposal needs no ordering. A failure is
-// one warning line — the draft is already queued, durable, and
+// relay, and one mail per proposal needs no ordering. A temporary
+// refusal (the 4xx family, greylisting among them) retries inside a
+// bounded budget on a fresh conversation (#323). A failure is one
+// warning line — the draft is already queued, durable, and
 // approvable without the mail.
 func (m *founderMail) proposed(
 	member, node string,
@@ -135,7 +137,9 @@ func (m *founderMail) proposed(
 	}
 	subject, body := blessingMail(m.guild, member, node, p)
 	go func() {
-		if err := m.sender.Send(m.to, subject, body); err != nil {
+		if err := mail.SendWithRetry(
+			m.sender, m.to, subject, body, mail.RetryCfg{},
+		); err != nil {
 			m.log.Warn(
 				"founder notice failed — the proposal stays queued, "+
 					"intact, and approvable; the queue is the source of "+

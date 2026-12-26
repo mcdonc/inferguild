@@ -284,9 +284,9 @@ func TestVerdictNoAddressSkips(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	fake := surf.q.vm.sender.(*fakeSender)
-	if fake.calls != 0 {
+	if fake.callCount() != 0 {
 		t.Errorf("%d mails for a member with no address on file",
-			fake.calls)
+			fake.callCount())
 	}
 	// The verdict stands: the row is decided, the reason recorded.
 	if _, pending := surf.led.PendingProposal(

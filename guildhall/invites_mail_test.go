@@ -105,8 +105,10 @@ func TestFounderSelfExecutes(t *testing.T) {
 		!strings.Contains(body, `"status": "minted"`) {
 		t.Fatalf("founder draft did not self-execute: %s", body)
 	}
-	if sender.calls != 1 {
-		t.Fatalf("%d mails for the founder's mint; want one", sender.calls)
+	sender.waitCalls(t, 1)
+	if sender.callCount() != 1 {
+		t.Fatalf("%d mails for the founder's mint; want one",
+			sender.callCount())
 	}
 	inv, err := led.Invitations()
 	if err != nil || len(inv) != 1 ||
@@ -142,7 +144,9 @@ func TestMailPosture(t *testing.T) {
 	// Dead relay: the mint keeps the code minted, single-use, and
 	// retrievable — the response carries it, and show returns it.
 	// The failure is loud: one error line, not a quiet warning —
-	// invites are load-bearing mail (#127).
+	// invites are load-bearing mail (#127). The send rides the
+	// mint's own goroutine (#323), so the line is waited for, not
+	// read at the handler's return.
 	var sink lockedBuffer
 	dead := &fakeSender{fail: errors.New("relay down")}
 	srv2, _, keys2 := inviteHallLog(
@@ -153,6 +157,17 @@ func TestMailPosture(t *testing.T) {
 		`{"invitee":"cy","email":"cy@example.com","reason":"my brother"}`)
 	if status != http.StatusCreated || !strings.Contains(body, `"code"`) {
 		t.Fatalf("dead-relay mint: %d %s", status, body)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if strings.Contains(sink.String(), "invite mail failed") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no error line for the dead relay:\n%s",
+				sink.String())
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	var att struct {
 		ID int64 `json:"id"`

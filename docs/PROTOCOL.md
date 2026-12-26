@@ -673,10 +673,13 @@ members' CLI; the daemon wire (§1–§9) carries none of it.
 The hall emails the invite on mint: the signup URL, the sponsor and
 cosigner names, the reason, the expiry (#127). Transport is plain
 SMTP with STARTTLS when the relay offers it (`--smtp-addr`,
-`--smtp-from`). A relay that refuses the mail logs an error line and
-leaves the code minted, single-use, and retrievable from the CLI.
-The sponsor hand-delivers, and nothing is lost. Forwarding the mail
-changes nothing: whoever holds the code becomes the member.
+`--smtp-from`). The hall retries a temporary refusal (4xx,
+greylisting among them) on a fresh conversation inside a bounded
+budget. The hall never retries a permanent refusal (5xx). When the
+mail fails for good, the hall logs an error line and leaves the code
+minted, single-use, and retrievable from the CLI. The sponsor
+hand-delivers, and nothing is lost. Forwarding the mail changes
+nothing: whoever holds the code becomes the member.
 
 ### The signup surfaces (#120)
 

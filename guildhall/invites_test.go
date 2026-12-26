@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,8 +32,11 @@ import (
 )
 
 // fakeSender records what the mint sent; fail makes every Send
-// fail (the dead relay).
+// fail (the dead relay). The send rides the mint's own goroutine
+// (#323), so every field is locked: reads go through callCount,
+// snapshot, or waitCalls.
 type fakeSender struct {
+	mu      sync.Mutex
 	to      []string
 	subject string
 	body    string
@@ -41,6 +45,8 @@ type fakeSender struct {
 }
 
 func (f *fakeSender) Send(to, subject, body string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls++
 	if f.fail != nil {
 		return f.fail
@@ -49,6 +55,38 @@ func (f *fakeSender) Send(to, subject, body string) error {
 	f.subject = subject
 	f.body = body
 	return nil
+}
+
+// callCount reports how many sends the sender has taken.
+func (f *fakeSender) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+// snapshot reads the recorded recipients and body.
+func (f *fakeSender) snapshot() (to []string, subject, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.to, f.subject, f.body
+}
+
+// waitCalls blocks until the sender has taken at least n sends. A
+// call count read right after the handler returns is a race, not
+// a fact: the mint's send rides its own goroutine (#323).
+func (f *fakeSender) waitCalls(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if f.callCount() >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sender took %d sends; want %d",
+				f.callCount(), n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // inviteHall boots the surfaces the way runServer wires them: a
@@ -283,14 +321,15 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 	if att.SignupURL != "http://hall.example/signup/"+att.Code {
 		t.Fatalf("signup url = %q", att.SignupURL)
 	}
-	if sender.calls != 1 || len(sender.to) != 1 ||
-		sender.to[0] != "cy@example.com" {
+	sender.waitCalls(t, 1)
+	to, _, body := sender.snapshot()
+	if len(to) != 1 || to[0] != "cy@example.com" {
 		t.Fatalf("mail = %d calls to %v; exactly one, to the invitee",
-			sender.calls, sender.to)
+			sender.callCount(), to)
 	}
 	for _, want := range []string{"ada", "brin", "climbing partner"} {
-		if !strings.Contains(sender.body, want) {
-			t.Errorf("mail body lacks %q:\n%s", want, sender.body)
+		if !strings.Contains(body, want) {
+			t.Errorf("mail body lacks %q:\n%s", want, body)
 		}
 	}
 
@@ -301,8 +340,9 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 	if status != http.StatusConflict {
 		t.Fatalf("post-mint cosign: %d, want 409", status)
 	}
-	if sender.calls != 1 {
-		t.Fatalf("%d mails after a refused cosign; want one", sender.calls)
+	if sender.callCount() != 1 {
+		t.Fatalf("%d mails after a refused cosign; want one",
+			sender.callCount())
 	}
 
 	// The confirm page renders the attestation the two signatures
@@ -734,9 +774,10 @@ func TestConcurrentCosignRace(t *testing.T) {
 		t.Fatalf("race = %d winners, %d conflicts; want one each",
 			winners, conflicts)
 	}
-	if sender.calls != 1 {
+	sender.waitCalls(t, 1)
+	if sender.callCount() != 1 {
 		t.Fatalf("%d mails from the race; exactly one mint sends one",
-			sender.calls)
+			sender.callCount())
 	}
 }
 

@@ -84,11 +84,13 @@ func (m *verdictMail) denied(member, model, reason string) {
 
 // send resolves the recipient and hands one mail to the relay on
 // its own goroutine: the deciding handler must not wait out a slow
-// relay, and one mail per verdict needs no ordering. A member with
+// relay, and one mail per verdict needs no ordering. A temporary
+// refusal retries inside a bounded budget (#323). A member with
 // no address on file (the founder's case, until `guild address`
 // records one) skips with one log line. A failed send is one
-// warning. The verdict is already recorded when either line prints
-// — neither line recalls it.
+// warning, logged after the retries are exhausted. The verdict is
+// already recorded when either line prints — neither line recalls
+// it.
 func (m *verdictMail) send(member, model, subject, body string) {
 	go func() {
 		to, ok, err := m.led.AddressOf(member)
@@ -108,7 +110,9 @@ func (m *verdictMail) send(member, model, subject, body string) {
 			)
 			return
 		}
-		if err := m.sender.Send(to, subject, body); err != nil {
+		if err := mail.SendWithRetry(
+			m.sender, to, subject, body, mail.RetryCfg{},
+		); err != nil {
 			m.log.Warn(
 				"verdict mail failed — the verdict stands, recorded in "+
 					"the ledger",
