@@ -380,6 +380,24 @@ content. The gateway publishes the flag on `/v1/models` as
 `max_output_tokens`. The field is part of the signed body, like
 every per-model fact.
 
+`tok_s_ceiling` carries the entry's plausibility ceiling (#390):
+the delivered tokens per second above which an answer is flagged
+for review (#36, #336). The tier band is the default. An entry's
+own ceiling replaces it when positive, raise or lower. A MoE with
+few active parameters serves far faster than its VRAM class
+suggests, and the entry's ceiling carries the honest number for
+that shape. The value never falls below the tier's floor —
+admission pins nodes at or above the floor, and a sub-floor
+ceiling flags every job that runs above it.
+
+One rollout consequence: a catalog that carries the field is
+refused wholesale by pre-#390 daemons. The daemon decodes the
+frame into structs, drops the unknown field, and the signature
+check fails on the re-marshaled body. The fleet upgrades before
+a version with `tok_s_ceiling` publishes. The field is part of
+the signed body: raising it is a new signature and a version
+bump, a loud visible edit.
+
 The entry can also carry the challenge rung's answer key (#92):
 the reference capture per probe of §9's probe file, judged within
 the tolerance band its quant class pins. That field never reaches
@@ -392,7 +410,8 @@ Rates.
 One compatibility field, enforced at both ends:
 
 - `tier_min` is a **performance class** (VRAM band + expected tok/s
-  band), not a vendor name. AMD, Intel, NVIDIA, and Apple nodes are
+  band), not a vendor name. An entry's `tok_s_ceiling` replaces the
+  band's fast end (#390). AMD, Intel, NVIDIA, and Apple nodes are
   commensurable by measurement. (The retired `engine_build_min`
   floor — the pinned bundle's build, gating guild-built nodes —
   left with the distribution, #110: what an attached engine

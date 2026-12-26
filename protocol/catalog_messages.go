@@ -144,6 +144,18 @@ type ModelEntry struct {
 	// directly. The field is part of the signed body, like every
 	// per-model fact.
 	Reasoning bool `json:"reasoning,omitempty"`
+	// TokSCeiling is the entry's plausibility ceiling (#390): the
+	// delivered tokens per second above which an answer is flagged
+	// for review (#36). The tier table's band is the default, and
+	// the band assumes speed tracks VRAM class — a MoE with few
+	// active parameters serves far faster than its class suggests.
+	// The entry's own ceiling is the honest read for that shape.
+	// Zero (absent): the tier band judges. The value is held to
+	// the tier's floor at load (Validate), so it can never flag
+	// every job an admitted node serves. The field is part of the
+	// signed body, like every per-model fact: changing it is a new
+	// signature and a version bump, a loud visible edit.
+	TokSCeiling float64 `json:"tok_s_ceiling,omitempty"`
 }
 
 // EntryRates is the per-rung pricing (#92): what a slot bills at
