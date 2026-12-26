@@ -371,6 +371,18 @@ func TestSendRefusesHeaderBreaks(t *testing.T) {
 	); err == nil {
 		t.Error("a line-broken subject was accepted")
 	}
+	// The strip runs before this refusal, and stripping can never
+	// create a line break: \r and \n are ASCII and survive it. A
+	// subject carrying both a high-order byte and a CRLF must
+	// still be refused, not laundered by the strip.
+	if err := sender.Send(
+		"cy@example.com", "subject —\r\nBcc: x@y", "body",
+	); err == nil {
+		t.Error(
+			"a subject carrying a high-order byte and a line " +
+				"break was accepted",
+		)
+	}
 	if s.from != "" {
 		t.Errorf("a refused mail reached the relay (%q)", s.from)
 	}
@@ -381,6 +393,7 @@ func TestStripHighOrder(t *testing.T) {
 		{"ascii passes through", "your invitation", "your invitation"},
 		{"empty stays empty", "", ""},
 		{"em dash drops", "blessing pending — chrism9", "blessing pending  chrism9"},
+		{"all-non-ascii empties", "—", ""},
 		{"accents drop", "café modèle", "caf modle"},
 		{"emoji drops", "model 🚀", "model "},
 		{"stray utf8 bytes drop", "bad\xffbyte", "badbyte"},

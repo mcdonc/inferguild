@@ -700,7 +700,7 @@ nudges once, and silence answers the rest.
 func founderAbsenceMail(
 	guild, model string, since time.Time, node, member string,
 ) (string, string) {
-	subject := guild + ": catalog model unanswerable — " + model
+	subject := guild + ": catalog model unanswerable - " + model
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s has been unanswerable since %s — ",
 		model, since.Format("Mon, Jan 2"))

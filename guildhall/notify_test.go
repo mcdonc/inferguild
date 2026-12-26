@@ -186,7 +186,7 @@ func TestFounderMailLane(t *testing.T) {
 		t.Fatalf("envelope = %q → %q", msg.from, msg.to)
 	}
 	for _, want := range []string{
-		"Subject: testguild: catalog blessing pending — daemon / qwen3-14b-q4",
+		"Subject: testguild: catalog blessing pending - daemon / qwen3-14b-q4",
 		"To: founder@g.example",
 		"member     daemon",
 		"node       n_daemon",

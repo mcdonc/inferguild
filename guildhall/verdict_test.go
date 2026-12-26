@@ -65,7 +65,7 @@ func TestVerdictApprovedLane(t *testing.T) {
 		t.Fatalf("envelope = %q → %q", msg.from, msg.to)
 	}
 	for _, want := range []string{
-		"Subject: testguild: blessed — qwen3-14b-q4",
+		"Subject: testguild: blessed - qwen3-14b-q4",
 		"To: cy@example.com",
 		"member     daemon",
 		"model      qwen3-14b-q4",
@@ -112,7 +112,7 @@ func TestVerdictAlreadyBlessedMail(t *testing.T) {
 	}
 	msg := s.wait(t)
 	for _, want := range []string{
-		"Subject: testguild: blessed — glm-4.7-flash",
+		"Subject: testguild: blessed - glm-4.7-flash",
 		"tier       t2",
 		"price      3 in / 6 out groats per K-token",
 	} {
@@ -142,7 +142,7 @@ func TestVerdictDeniedLane(t *testing.T) {
 		t.Fatalf("envelope to = %q", msg.to)
 	}
 	for _, want := range []string{
-		"Subject: testguild: not blessed — mistral-7b-q4",
+		"Subject: testguild: not blessed - mistral-7b-q4",
 		"model      mistral-7b-q4",
 		reason,
 		"1. Serve a model the catalog already carries",
@@ -194,7 +194,7 @@ func TestVerdictConcurrentApproves(t *testing.T) {
 			ok200)
 	}
 	msg := s.wait(t)
-	if !strings.Contains(msg.data, "Subject: testguild: blessed — qwen3-14b-q4") {
+	if !strings.Contains(msg.data, "Subject: testguild: blessed - qwen3-14b-q4") {
 		t.Errorf("the racing winner's mail is the wrong one:\n%s", msg.data)
 	}
 	assertOneMail(t, s)
@@ -216,7 +216,7 @@ func TestVerdictNamespacedID(t *testing.T) {
 	}
 	msg := s.wait(t)
 	for _, want := range []string{
-		"Subject: testguild: blessed — daemon/qwen3-14b-q4",
+		"Subject: testguild: blessed - daemon/qwen3-14b-q4",
 		"model      daemon/qwen3-14b-q4",
 		"your draft was qwen3-14b-q4",
 	} {

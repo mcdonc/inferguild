@@ -112,7 +112,7 @@ func blessedMail(
 	guild, member, id, model, tier string,
 	price protocol.Price,
 ) (string, string) {
-	subject := guild + ": blessed — " + id
+	subject := guild + ": blessed - " + id
 	var b strings.Builder
 	fmt.Fprintf(&b, "Your catalog proposal is blessed.\n\n")
 	fmt.Fprintf(&b, "  member     %s\n", member)
@@ -144,7 +144,7 @@ blessing.
 func denialMail(
 	guild, member, model, reason string,
 ) (string, string) {
-	subject := guild + ": not blessed — " + model
+	subject := guild + ": not blessed - " + model
 	var b strings.Builder
 	fmt.Fprintf(&b, "Your catalog proposal was denied.\n\n")
 	fmt.Fprintf(&b, "  member     %s\n", member)
