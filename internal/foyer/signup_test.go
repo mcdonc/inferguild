@@ -135,9 +135,10 @@ func TestSignupFormMints(t *testing.T) {
 		"guild issue",
 		// #342: joining and sharing a GPU are separate sections; a
 		// hall with no release channel keeps the ask-the-founder
-		// line and prints no install command.
+		// lines and prints no fetch or attach command.
 		"use the guild",
 		"share a GPU (optional)",
+		"serves no guild binary",
 		"Ask the founder for the install command",
 		// #342's property: the join needs no hardware, and the pi
 		// path lives with the member verbs, not the share.
@@ -217,6 +218,7 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 		"use the guild",
 		"share a GPU (optional)",
 		"sudo curl -fsSL http://127.0.0.1:8080/release/guild-$(uname -s",
+		"guild issue --label myapp",
 		"then: nothing",
 		"guild attach",
 		"Using pi?",
@@ -227,6 +229,15 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 	}
 	if strings.Contains(body, "Ask the founder") {
 		t.Error("the install branch rendered the ask-the-founder fallback")
+	}
+	// #342: the binary download belongs to the member verbs (the
+	// keys come from it), so the fetch must come before the share's
+	// attach command — fetching is not part of attaching.
+	fetch := strings.Index(body, "sudo curl")
+	attach := strings.Index(body, "sudo ./guild attach")
+	if fetch < 0 || attach < 0 || fetch > attach {
+		t.Errorf("the binary fetch (index %d) must come before the "+
+			"attach command (index %d)", fetch, attach)
 	}
 	if strings.Count(body, "mt_one") != 1 {
 		t.Errorf("the token renders %d times; once is the contract",
