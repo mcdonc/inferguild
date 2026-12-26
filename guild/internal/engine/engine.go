@@ -623,9 +623,8 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 // not the sum: the dialer's semaphore is one number, and the
 // largest count is the one it never over-drives. The trade is
 // honest: a burst aimed at a smaller endpoint can still exceed
-// that endpoint's own slots — per-endpoint admission is open
-// follow-up work. Zero until the first healthy probe. Safe from
-// any goroutine.
+// that endpoint's own slots — per-endpoint admission is #403.
+// Zero until the first healthy probe. Safe from any goroutine.
 func (s *Supervisor) Slots() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

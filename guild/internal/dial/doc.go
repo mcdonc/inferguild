@@ -13,8 +13,7 @@
 // change (Dialer.Notify) — §1.3's both halves. Job admission is
 // gated on the endpoint's slot count (§7, #381) — the total, not
 // the slots_free the advertisement carries: a job.start beyond it
-// is answered job.reject "overloaded" for the gateway to reroute,
-// rather than fired at a full engine to become its 429.
+// is answered job.reject "overloaded" for the gateway to reroute.
 //
 // Liveness is symmetric by design: the guildhall pings the daemon
 // (§1.4 — the daemon answers by reading, which coder/websocket's

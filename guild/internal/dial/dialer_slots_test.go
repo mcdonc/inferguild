@@ -54,13 +54,16 @@ func (b *blockingJobs) waitStarted(t *testing.T, n int) {
 }
 
 // waitIdleAd waits for the busy→idle poke's advertisement — a
-// depth-0 capacity frame. It is the release proof: the idle
-// crossing fires from the deferred cleanup, in the same jobsMu
-// critical section that returns the job's permit, so the frame's
-// arrival says the permit is back. Sound only with the heartbeat
-// parked long (no cadence ad can carry depth 0 between crossings):
-// the depth-0 frames are the session-start ad (consumed before the
-// jobs begin) and this poke.
+// depth-0 capacity frame — and is the release proof for the job
+// path: the idle crossing fires from the deferred cleanup, in the
+// same jobsMu critical section that returns the job's permit.
+// What it proves is queue.depth == 0, not slotUsed == 0 — a
+// challenge holding a permit pokes nothing — so it is a barrier
+// only where no challenge can hold one, which is every call site
+// here. Sound only with the heartbeat parked long: the depth-0
+// frames are the session-start ad (consumed first, or eaten by a
+// recvType's capacity-skip before the dones are read) and this
+// poke.
 func waitIdleAd(t *testing.T, p *framePump, d time.Duration) {
 	t.Helper()
 	deadline := time.After(d)

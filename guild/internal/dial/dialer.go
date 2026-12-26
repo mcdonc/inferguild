@@ -69,7 +69,7 @@ const maxHeartbeatS = 86400
 // the session's semaphore is one number, and the count the gate
 // never over-drives is the largest one's — a burst for a smaller
 // endpoint can still exceed that endpoint (per-endpoint admission
-// is open follow-up work). The member's own local traffic is not
+// is #403). The member's own local traffic is not
 // admitted by this gate: it counts guild work only, and the
 // engine's own queueing applies to everything else.
 //

@@ -275,10 +275,10 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		Credentials: ident,
 		Daemon:      daemonReport(engCfg.Identity),
 		Capacity:    sup.Capacity,
-		// The admission gate (#381): the endpoint's slot count. A
-		// job.start beyond it is answered §7's overloaded reject for
-		// the gateway to reroute, rather than fired at a full engine
-		// to become its 429 (#379).
+		// The admission gate (#381): the endpoint's slot count —
+		// the largest endpoint's on a multi-process node (per-endpoint
+		// admission is #403). A job.start beyond it is answered §7's
+		// overloaded reject for the gateway to reroute.
 		Slots:      sup.Slots,
 		Jobs:       runner.Run,
 		Challenges: challenger.Run,
