@@ -625,7 +625,10 @@ func (s *inviteSurface) mintSigned(
 // minutes, and the retry budget must not block the sponsor's draft
 // or cosign reply. The log line moves with the send — the failure
 // logs after the retries are exhausted, not at the first refusal,
-// and the minted code stays retrievable throughout.
+// and the minted code stays retrievable throughout. A shutdown
+// abandons an in-flight send mid-retry: the process ends before
+// the outcome line prints, and the code waits for hand-delivery
+// exactly as a failed send would.
 func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 	if inv.Status != ledger.StatusMinted {
 		return

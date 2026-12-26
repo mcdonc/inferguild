@@ -174,6 +174,7 @@ func TestTemporary(t *testing.T) {
 		{"wrapped 450", wrapped, true},
 		{"550", hardReject, false},
 		{"500", &textproto.Error{Code: 500, Msg: "syntax"}, false},
+		{"354", &textproto.Error{Code: 354, Msg: "go ahead"}, false},
 		{"250", &textproto.Error{Code: 250, Msg: "ok"}, false},
 		{"transport", errors.New("connection refused"), false},
 		{"wrapped transport",

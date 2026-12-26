@@ -30,12 +30,13 @@ import (
 )
 
 // The default retry budget (#323). The budget owns every wait
-// between attempts, so a relay that soft-rejects forever cannot
-// hold a sender past it. The first wait is half a minute: short
-// enough that a brief blip clears before the next knock. The
-// doubling walks the waits out to the cap, so the tail of the
-// budget covers greylist windows that run minutes — the five-
-// minute window outlives a 30s/60s budget and not this one.
+// between attempts: the loop stops at the budget, plus at most
+// the one conversation already in flight when it runs out. The
+// first wait is half a minute: short enough that a brief blip
+// clears before the next knock. The doubling walks the waits out
+// to the cap, so the tail of the budget covers greylist windows
+// that run minutes — the five-minute window outlives a 30s/60s
+// budget and not this one.
 const (
 	// DefaultRetryBudget is the whole retry window, from the first
 	// attempt to the last wait.
@@ -95,7 +96,9 @@ func SendWithRetry(
 		}
 		// The quit-phase marker is terminal whatever reply code it
 		// carries: the mail is already in the relay's queue, and a
-		// retry would deliver it twice.
+		// retry would deliver it twice. A 4xx at the closing dot
+		// stays retryable: the relay that answers it did not queue
+		// the mail (RFC 5321), so the retry delivers it once.
 		if errors.Is(err, errQuitDelivered) || !temporary(err) {
 			return err
 		}
@@ -105,6 +108,12 @@ func SendWithRetry(
 		}
 		if backoff < cfg.MaxBackoff {
 			backoff *= 2
+			// The doubling cannot wrap into a negative wait that
+			// would hammer the relay: a config near the int64
+			// ceiling clamps to the cap instead.
+			if backoff <= 0 || backoff > cfg.MaxBackoff {
+				backoff = cfg.MaxBackoff
+			}
 		}
 		if !time.Now().Add(wait).Before(deadline) {
 			return fmt.Errorf(

@@ -52,6 +52,11 @@ func TestInviteMailRetryDoesNotBlockTheHandler(t *testing.T) {
 	srv, _, memberTokens := inviteHall(
 		t, strict(), "founder", grey, "founder",
 	)
+	// A synchronous deliver would hold this request for the whole
+	// 15-minute budget, and the test would die at Go's timeout ten
+	// minutes out — a hang, not a failure. The client's deadline
+	// turns that regression into inviteDo's fast fatal.
+	srv.Client().Timeout = 2 * time.Second
 	start := time.Now()
 	status, body := inviteDo(t, srv, memberTokens["founder"],
 		http.MethodPost, "/invitations",
