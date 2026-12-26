@@ -52,8 +52,9 @@ release set under `/release`. The set holds one tarball per
 platform, plus the `SHA256SUMS` checksum file. Linux x86, Linux
 ARM, and Apple Silicon Macs get a tarball. An Intel Mac does not.
 
-The invite mail has the hall's URL. The page after you join
-shows a one-liner for the fetch. Swap the hall's URL in:
+The invite mail carries a signup link. The link starts with
+the hall's URL. The page after you join shows a one-liner for
+the fetch. Swap the hall's URL in:
 
 ```bash
 curl -fsSL https://guildhall.example/release/guild-$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/amd64/;s/aarch64\|arm64/arm64/').tar.gz | tar -xz guild
@@ -81,13 +82,15 @@ curl -fsSL https://guildhall.example/release/guild-$goos-$goarch.tar.gz \
 curl -fsSL https://guildhall.example/release/SHA256SUMS -o SHA256SUMS
 sum="sha256sum -c -"
 command -v sha256sum >/dev/null 2>&1 || sum="shasum -a 256 -c -"
-grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum \
-  || { echo "checksum failed: the download is tampered"; exit 1; }
-tar -xzf guild-$goos-$goarch.tar.gz
+if grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum; then
+  tar -xzf guild-$goos-$goarch.tar.gz
+else
+  echo "checksum failed: the download is tampered — nothing was extracted"
+fi
 ```
 
-A failed check means the download is tampered. Nothing was
-installed.
+The `if` gates the unpack. A failed check extracts nothing and
+runs nothing.
 
 ## Rather use a terminal?
 

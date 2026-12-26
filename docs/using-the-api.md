@@ -19,7 +19,7 @@ you join and on the hall's front page. Those one-liners skip the
 checksum check. The checksum-checked fetch is the agent recipe,
 served at `/guild-recipe` on the hall. If you run an engine and
 want to help, [Sharing your GPU](sharing-your-gpu.md)
-walks through the same download.
+walks through the attach.
 
 ## Mint an API key
 
