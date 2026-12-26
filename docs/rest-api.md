@@ -95,9 +95,9 @@ separate from the tab.
 - **404** for an unknown or spent invite code, or a node that is
   not yours.
 - **410** for an expired invite code.
-- **500** when the hall's own store breaks mid-request. The body is
-  a fixed sentence; the log carries the fault. A code the hall
-  could not read is not called spent.
+- **500** when the hall's own store breaks mid-request. The body
+  is a fixed sentence. The log carries the fault, and a code the
+  hall could not read is not called spent.
 - **503** when a route's store is missing. The body says which one.
 
 ## Next
