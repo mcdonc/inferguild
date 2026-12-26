@@ -159,7 +159,7 @@ func (s *Service) Pricing(model string) (protocol.Price, float64, bool) {
 			// unknown class reads as ceiling 0 — unjudged, the
 			// defensive zero.
 			t, _ := TierOf(e.TierMin)
-			// The entry's own ceiling overrides the tier band when
+			// The entry's own ceiling replaces the tier band when
 			// positive (#390): the band assumes speed tracks VRAM
 			// class, and a MoE with few active parameters serves far
 			// faster than its class suggests. Zero (absent) defers

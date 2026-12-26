@@ -388,7 +388,7 @@ few active parameters serves far faster than its VRAM class
 suggests, and the entry's ceiling carries the honest number for
 that shape. The value never falls below the tier's floor —
 admission pins nodes at or above the floor, and a sub-floor
-ceiling would flag every job every admitted node serves.
+ceiling flags every job that runs above it.
 
 One rollout consequence: a catalog that carries the field is
 refused wholesale by pre-#390 daemons. The daemon decodes the

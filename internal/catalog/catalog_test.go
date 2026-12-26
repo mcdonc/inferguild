@@ -547,10 +547,13 @@ func TestValidateMaxOutput(t *testing.T) {
 // ceiling replaces it — both valid. A negative ceiling is a
 // curation typo refused at load, and a ceiling below the tier's
 // floor is refused too: admission (#62) pins nodes at or above
-// the floor, so a sub-floor ceiling flags every job every
-// admitted node serves.
+// the floor, so a sub-floor ceiling flags every job that runs
+// above it.
 func TestValidateTokSCeiling(t *testing.T) {
-	for _, ceiling := range []float64{0, 60, 250} {
+	// 25 is t3's floor: the boundary the guard's strict < permits,
+	// pinned so a regression to <= cannot refuse the at-floor
+	// ceiling silently.
+	for _, ceiling := range []float64{0, 25, 60, 250} {
 		d := fixtureDoc(1)
 		d.Models[0].TokSCeiling = ceiling
 		if err := catalog.Validate(d); err != nil {

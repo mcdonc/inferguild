@@ -267,9 +267,9 @@ func validateMaxOutput(m *protocol.ModelEntry) error {
 // ceiling replaces it. A negative ceiling is refused — a rate is
 // never negative. A ceiling below the tier's own floor is refused
 // too: admission (#62) pins nodes at or above the floor, so a
-// sub-floor ceiling flags every job every admitted node serves —
-// the flood that the flag seam's quiet-when-unset posture guards
-// against, read from the other side.
+// sub-floor ceiling flags every job that runs above it — the
+// flood the quiet-when-unset posture guards against, read from
+// the other side.
 func validateTokSCeiling(m *protocol.ModelEntry) error {
 	if m.TokSCeiling < 0 {
 		return fmt.Errorf(
@@ -283,7 +283,7 @@ func validateTokSCeiling(m *protocol.ModelEntry) error {
 		return fmt.Errorf(
 			"catalog: model %q sets tok_s_ceiling %v below its tier's floor "+
 				"%v — admission pins nodes at or above the floor, so a sub-floor "+
-				"ceiling flags every job every admitted node serves",
+				"ceiling flags every job that runs above it",
 			m.ID,
 			m.TokSCeiling,
 			t.TokSMin,
