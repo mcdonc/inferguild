@@ -25,6 +25,13 @@ type session struct {
 	remote      string // r.RemoteAddr at upgrade, for pre-hello logs
 	nodeID      string // set by hello
 	engineBuild int    // daemon.engine's build number, set by hello (§4)
+	// registered is set once register installed this session as
+	// the node's live entry. cleanup's node-down half — the
+	// disconnect log and the OnNodeDown callback — runs only for
+	// registered sessions: nodeID is taken from hello before the
+	// auth check, so without the gate a dial that failed auth
+	// under a live node's id would end that node's jobs.
+	registered bool
 	// closed when the handshake's frames are out — publishes may target the
 	// session from then on
 	readyCh   chan struct{}
@@ -58,7 +65,10 @@ func (s *session) run() {
 	defer s.cleanup()
 	s.conn.SetReadLimit(s.hub.cfg.ReadLimit)
 	if err := s.handshake(); err != nil {
-		s.hub.log.Debug("node session ended in handshake",
+		// Covers every pre-steady-state exit: a bad first frame, a
+		// refused hello, and a catch-up catalog send that failed on
+		// a connection already past its welcome.
+		s.hub.log.Debug("node session ended before steady state",
 			"remote", s.remote, "node_id", s.nodeID, "err", err)
 		return
 	}
@@ -105,6 +115,7 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 			"node_id", s.nodeID, "remote", s.remote)
 		replaced.halt()
 	}
+	s.registered = true
 	s.hub.log.Info("node connected",
 		"node_id", s.nodeID, "remote", s.remote, "v", hello.V,
 		"daemon", hello.Daemon.Name, "daemon_version", hello.Daemon.Version,
@@ -164,10 +175,10 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 	// node would hold the pre-publish catalog until the next change
 	// or its next reconnect — a reconnect racing an edit can hold a
 	// stale Book of Rates indefinitely. Re-read the held catalog once
-	// the session is publishable and send the newer version if the
-	// world moved. A duplicate (a publish that did reach the node)
-	// is harmless: the daemon re-applies a version it already holds
-	// and refuses an older one.
+	// the session is publishable and send it when the version is
+	// not the one the handshake already delivered. A duplicate (a
+	// publish that did reach the node) is harmless: the daemon
+	// re-applies a version it already holds and refuses a regression.
 	if c := s.hub.cfg.Catalog; c != nil {
 		if v, body, sig := c.Snapshot(); v > 0 && v != catalogVer {
 			if err := s.send(&protocol.CatalogUpdate{
@@ -487,17 +498,25 @@ func (s *session) halt() {
 func (s *session) cleanup() {
 	s.halt()
 	s.hub.dropSession(s)
-	if s.nodeID != "" {
-		s.hub.log.Info(
-			"node disconnected",
-			"node_id",
-			s.nodeID,
-			"remote",
-			s.remote,
-		)
-		if onNodeDown := s.hub.handlers.Load().onNodeDown; onNodeDown != nil {
-			onNodeDown(s.nodeID)
-		}
+	// Only a session that registered owns node-down semantics. A
+	// hello that failed decode, version, or auth leaves nodeID set
+	// but never registered: nothing was routed through it, and the
+	// node it named — possibly live under another session — must
+	// not hear its jobs end. A replaced session did register, so it
+	// still fires: its own jobs are gone even though the node stays
+	// online.
+	if s.nodeID == "" || !s.registered {
+		return
+	}
+	s.hub.log.Info(
+		"node disconnected",
+		"node_id",
+		s.nodeID,
+		"remote",
+		s.remote,
+	)
+	if onNodeDown := s.hub.handlers.Load().onNodeDown; onNodeDown != nil {
+		onNodeDown(s.nodeID)
 	}
 }
 

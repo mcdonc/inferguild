@@ -123,14 +123,18 @@ type Config struct {
 	// goroutine: it must not block.
 	OnProposal func(nodeID string, msg *protocol.ModelPropose)
 
-	// OnNodeDown is called once for every session that completed its
-	// handshake and then ended — node death, liveness failure,
-	// replacement by a reconnect, or hub Close. PROTOCOL.md §1.4:
-	// jobs in flight on a dead connection are abandoned, so the relay
-	// fails the client streams it had on that node. A replacement
-	// fires this for the old session even though the node stays
-	// online: the old session's jobs are gone regardless. Handshake
-	// failures never fire it — no node identity, nothing routed.
+	// OnNodeDown is called once for every session that ended after
+	// it registered — node death, liveness failure, replacement by
+	// a reconnect, hub Close, or a catalog catch-up send that
+	// failed on a dead connection after the welcome was out.
+	// PROTOCOL.md §1.4: jobs in flight on a dead connection are
+	// abandoned, so the relay fails the client streams it had on
+	// that node. A replacement fires this for the old session even
+	// though the node stays online: the old session's jobs are gone
+	// regardless. Hello failures (bad frame, version, auth) never
+	// fire it — the session never registered, nothing was routed
+	// through it, and a dial that failed auth under a live node's
+	// id must not end that node's jobs.
 	OnNodeDown func(nodeID string)
 }
 
@@ -390,7 +394,8 @@ func (h *Hub) nextMID() string {
 // job.cancel pass through like any other frame, and the caller builds
 // the complete message, envelope included (Marshal's checks apply).
 // ErrNodeOffline means the node has no live session — the routing
-// decision was stale, or the session's handshake never finished; a
+// decision was stale, or the session died before its handshake's
+// frames were out; a
 // write error means the connection died mid-send. coder/websocket
 // serializes writes internally, so Send is safe beside the ping loop
 // and the session's own replies.

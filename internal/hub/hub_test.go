@@ -436,6 +436,64 @@ func TestAuthFailures(t *testing.T) {
 	}
 }
 
+// TestAuthFailureUnderLiveNodeIdDoesNotFireNodeDown pins the
+// guard: an unauthenticated dial that claims a live node's id
+// fails hello, and its cleanup must not fire OnNodeDown for that
+// node — the callback is the relay's kill switch for the node's
+// in-flight jobs, and a dial that never registered must not pull
+// it. Before the registered gate, nodeID was set from hello
+// before the auth check, so this very dial ended the live
+// session's jobs and closed the tracker's era.
+func TestAuthFailureUnderLiveNodeIdDoesNotFireNodeDown(t *testing.T) {
+	down := &downRecorder{}
+	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.OnNodeDown = down.onNodeDown
+	})
+	// The live session: connected, advertising, carrying jobs.
+	c1 := connectNode(t, srv, testNodeID)
+	c1.send(t, testCapacity(protocol.NodeStateActive))
+	waitFor(t, 2*time.Second, func() bool {
+		n, _ := nodeState(t, h, testNodeID)
+		return n.Connected && n.State == protocol.NodeStateActive
+	})
+
+	// The hostile dial: same node id, wrong token.
+	c2 := dialNode(t, srv, true)
+	c2.send(t, testHello(testNodeID, "ntok_wrong_token"))
+	expectError(t, c2, protocol.CodeAuthFailed)
+	c2.recvErr(t, 2*time.Second)
+	// The failed dial's cleanup is asynchronous: give it time to
+	// run if it is going to, then hold the line.
+	time.Sleep(500 * time.Millisecond)
+	if got := down.count(testNodeID); got != 0 {
+		t.Fatalf(
+			"OnNodeDown fired %d time(s) for a dial that never "+
+				"registered — a bad-token hello must not end the live "+
+				"node's jobs",
+			got,
+		)
+	}
+	// The live session is untouched.
+	n, ok := nodeState(t, h, testNodeID)
+	if !ok || !n.Connected || n.State != protocol.NodeStateActive {
+		t.Fatalf("live session disturbed by the failed dial: %+v", n)
+	}
+	c1.send(t, &protocol.StreamDelta{
+		Envelope: protocol.Envelope{
+			V: protocol.Version, Type: protocol.TypeStreamDelta,
+			MID: "bd_5", TS: time.Now().UTC(),
+		},
+		Job: "j_1", Text: "still alive",
+	})
+	c1.recvNothing(t, 200*time.Millisecond)
+	c1.close()
+	waitFor(
+		t,
+		2*time.Second,
+		func() bool { return down.count(testNodeID) == 1 },
+	)
+}
+
 func TestHelloAuthenticatesAgainstFingerprintStore(t *testing.T) {
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {

@@ -19,7 +19,13 @@ type fakeCatalog struct {
 func (f *fakeCatalog) Snapshot() (int, protocol.Catalog, string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.version, f.cat, f.sig
+	// The Models slice is copied like the real service's Snapshot
+	// copies the body: the hub marshals what Snapshot returns
+	// outside this lock, and set() mutates the entry in place —
+	// sharing the backing array would race the marshal.
+	cat := f.cat
+	cat.Models = append([]protocol.ModelEntry(nil), f.cat.Models...)
+	return f.version, cat, f.sig
 }
 
 // set moves the fake to a new version — the catalog service's
@@ -201,7 +207,9 @@ func (h *heldCatalog) unhold() {
 }
 
 // bump moves the held catalog to a new version — the publish that
-// lands while a handshake is parked on the first Snapshot.
+// lands while a handshake is parked on the first Snapshot. Only
+// the version and signature move: the body is content-blind to
+// the hub, and the test asserts version and signature.
 func (h *heldCatalog) bump(v int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -251,8 +259,11 @@ func TestHandshakeCatchesUpConcurrentPublish(t *testing.T) {
 	_ = h
 	c := dialNode(t, srv, true)
 	c.send(t, testHello(testNodeID, testToken))
-	held.waitParked(t)
+	// The cleanup goes in before the park wait: a waitParked
+	// timeout must not leave the park holding the session
+	// goroutine — hub.Close would hang the whole suite.
 	t.Cleanup(held.unhold)
+	held.waitParked(t)
 	held.bump(2) // the publish lands mid-handshake
 	held.unhold()
 

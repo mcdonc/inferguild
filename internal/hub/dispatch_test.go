@@ -99,8 +99,11 @@ func TestSendWaitsForHandshake(t *testing.T) {
 	})
 	c := dialNode(t, srv, true)
 	c.send(t, testHello(testNodeID, testToken))
-	held.waitParked(t)
+	// The cleanup goes in before the park wait: a waitParked
+	// timeout must not leave the park holding the session
+	// goroutine — hub.Close would hang the whole suite.
 	t.Cleanup(held.unhold)
+	held.waitParked(t)
 	// Registered, handshake not finished: Send can find the session.
 	waitFor(t, 2*time.Second, func() bool {
 		n, ok := h.Get(testNodeID)
@@ -116,12 +119,11 @@ func TestSendWaitsForHandshake(t *testing.T) {
 	held.unhold()
 
 	expectWelcome(t, c)
-	if msg := c.recvFrame(t, 2*time.Second); msg == nil {
-		t.Fatal("no on-connect catalog.update")
-	} else if _, ok := msg.(*protocol.CatalogUpdate); !ok {
+	msg := c.recvFrame(t, 2*time.Second)
+	if _, ok := msg.(*protocol.CatalogUpdate); !ok {
 		t.Fatalf("want catalog.update, got %T", msg)
 	}
-	msg := c.recvFrame(t, 2*time.Second)
+	msg = c.recvFrame(t, 2*time.Second)
 	js, ok := msg.(*protocol.JobStart)
 	if !ok {
 		t.Fatalf("want job.start after welcome, got %T", msg)
@@ -145,8 +147,11 @@ func TestSendFailsWhenSessionDiesMidHandshake(t *testing.T) {
 	})
 	c := dialNode(t, srv, true)
 	c.send(t, testHello(testNodeID, testToken))
-	held.waitParked(t)
+	// The cleanup goes in before the park wait: a waitParked
+	// timeout must not leave the park holding the session
+	// goroutine — hub.Close would hang the whole suite.
 	t.Cleanup(held.unhold)
+	held.waitParked(t)
 
 	sent := make(chan error, 1)
 	go func() { sent <- h.Send(testNodeID, testJobStart("j_1")) }()
