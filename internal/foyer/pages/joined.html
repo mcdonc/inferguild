@@ -21,6 +21,13 @@ carries one.</p>
 each app gets its own API key. Point any OpenAI-compatible app at
 the hall's <code>/v1</code> with your API key. You do not need a
 machine with a graphics card to use the guild.</p>
+<p>Using pi? The guild ships a pi extension that discovers the
+served model list live, so the picker never rots. Download
+<code>pi/extensions/inferguild.ts</code> from the guild's repo
+(<code>github.com/mcdonc/inferguild</code>) and save it into
+<code>~/.pi/agent/extensions/</code>. Set <code>GUILD_HALL</code> to
+this hall and <code>GUILD_TOKEN</code> to the API key you minted,
+and restart pi.</p>
 <h2>share a GPU (optional)</h2>
 <p>Have a machine with a graphics card? Share it, if you like.</p>
 {{if .Install}}

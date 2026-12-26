@@ -25,58 +25,20 @@ func startSignupPage(
 	prefix string,
 ) *httptest.Server {
 	t.Helper()
-	s := &foyer.Surface{
+	return startSignupSurface(t, &foyer.Surface{
 		Name: "Longhall", Origin: "http://127.0.0.1:8080",
 		InviteLookup: lookup, Signup: signup, Prefix: prefix,
-	}
-	mux := http.NewServeMux()
-	mux.Handle("GET "+prefix+"/signup/{code}", s.SignupPageHandler())
-	mux.Handle("POST "+prefix+"/signup/{code}", s.SignupHandler())
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
+	})
 }
 
-// startSignupPageAt mounts the same routes over a named origin — the
-// fallback branch of the cash-in page needs an origin the canned
-// helper never builds (#330).
-func startSignupPageAt(
-	t *testing.T,
-	lookup func(string) (foyer.InviteView, error),
-	signup func(string, string) (foyer.SignupGrant, error),
-	prefix, origin string,
-) *httptest.Server {
+// startSignupSurface mounts the signup routes over a ready Surface
+// — the origin, release channel, and prefix a test needs live in
+// the surface itself.
+func startSignupSurface(t *testing.T, s *foyer.Surface) *httptest.Server {
 	t.Helper()
-	s := &foyer.Surface{
-		Name: "Longhall", Origin: origin,
-		InviteLookup: lookup, Signup: signup, Prefix: prefix,
-	}
 	mux := http.NewServeMux()
-	mux.Handle("GET "+prefix+"/signup/{code}", s.SignupPageHandler())
-	mux.Handle("POST "+prefix+"/signup/{code}", s.SignupHandler())
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
-}
-
-// startSignupPageReleasing is startSignupPage with the release
-// channel mounted — the joined page's install branch needs it
-// (#342).
-func startSignupPageReleasing(
-	t *testing.T,
-	lookup func(string) (foyer.InviteView, error),
-	signup func(string, string) (foyer.SignupGrant, error),
-	prefix string,
-) *httptest.Server {
-	t.Helper()
-	s := &foyer.Surface{
-		Name: "Longhall", Origin: "http://127.0.0.1:8080",
-		InviteLookup: lookup, Signup: signup, Prefix: prefix,
-		Releases: true,
-	}
-	mux := http.NewServeMux()
-	mux.Handle("GET "+prefix+"/signup/{code}", s.SignupPageHandler())
-	mux.Handle("POST "+prefix+"/signup/{code}", s.SignupHandler())
+	mux.Handle("GET "+s.Prefix+"/signup/{code}", s.SignupPageHandler())
+	mux.Handle("POST "+s.Prefix+"/signup/{code}", s.SignupHandler())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
@@ -177,6 +139,12 @@ func TestSignupFormMints(t *testing.T) {
 		"use the guild",
 		"share a GPU (optional)",
 		"Ask the founder for the install command",
+		// #342's property: the join needs no hardware, and the pi
+		// path lives with the member verbs, not the share.
+		"machine with a graphics card to use the guild",
+		"Using pi?",
+		"GUILD_HALL",
+		"GUILD_TOKEN",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)
@@ -224,10 +192,14 @@ func TestSignupFormMints(t *testing.T) {
 // optional "share a GPU" section — separate from the token and the
 // site's own verbs — and the ask-the-founder fallback stays away.
 func TestSignupJoinedInstallBranch(t *testing.T) {
-	srv := startSignupPageReleasing(t, liveLookup,
-		func(code, name string) (foyer.SignupGrant, error) {
+	srv := startSignupSurface(t, &foyer.Surface{
+		Name: "Longhall", Origin: "http://127.0.0.1:8080",
+		InviteLookup: liveLookup,
+		Signup: func(code, name string) (foyer.SignupGrant, error) {
 			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
-		}, "")
+		},
+		Releases: true,
+	})
 	status, body := postForm(t,
 		srv.URL+"/signup/inv_GOODCODE23", "text/html",
 		map[string][]string{"name": {"cy"}, "agree": {"yes"}},
@@ -249,6 +221,10 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 	if strings.Contains(body, "Ask the founder") {
 		t.Error("the install branch rendered the ask-the-founder fallback")
 	}
+	if strings.Count(body, "mt_one") != 1 {
+		t.Errorf("the token renders %d times; once is the contract",
+			strings.Count(body, "mt_one"))
+	}
 }
 
 // TestSignupJoinedFallbackNoOrigin pins #330's fallback branch: a hall
@@ -256,10 +232,13 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 // the password-manager advice — the config block stays away, and the
 // token still renders exactly once.
 func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
-	srv := startSignupPageAt(t, liveLookup,
-		func(code, name string) (foyer.SignupGrant, error) {
+	srv := startSignupSurface(t, &foyer.Surface{
+		Name: "Longhall", Origin: "ftp://127.0.0.1:8080",
+		InviteLookup: liveLookup,
+		Signup: func(code, name string) (foyer.SignupGrant, error) {
 			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
-		}, "", "ftp://127.0.0.1:8080")
+		},
+	})
 
 	status, body := postForm(t,
 		srv.URL+"/signup/inv_GOODCODE23", "text/html",

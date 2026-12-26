@@ -46,8 +46,9 @@ one-file config that carries it: the `hall` URL and the `token`,
 for `~/.config/guild/config.yaml`. Save the file, then `chmod 600`
 it. That's it. You're a member.
 
-The same page points you at the next step: the one command that
-attaches a machine with a graphics card (`guild attach`).
+The same page points you at the next steps. Section 3 is using the
+guild: it needs no hardware. Section 4 is sharing a machine with a
+graphics card: optional, and you might never do it.
 
 Rather do it in a terminal? `guild join <your-invite-code>` drives
 the same mint: the attestation prints, a prompt offers your name,

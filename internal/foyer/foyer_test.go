@@ -306,12 +306,22 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"contribute hardware, not accounts",
 		"Membership is by invite",
 		"sudo curl -fsSL https://hall.example/release/guild-$(uname -s",
+		// #342: the GPU item reads as an optional share, and the
+		// /v1 item comes before it — using the guild is not
+		// continued by attaching a machine.
+		"Share it, if you like",
 		"mock-8b-q4",
 		"<td>mock-8b-q4</td><td>0</td><td>0</td>",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q", want)
 		}
+	}
+	v1 := strings.Index(body, "Point any OpenAI-compatible app")
+	gpu := strings.Index(body, "Have a machine with a graphics card")
+	if v1 < 0 || gpu < 0 || v1 > gpu {
+		t.Errorf("the /v1 item (index %d) must come before "+
+			"the GPU item (index %d)", v1, gpu)
 	}
 }
 
@@ -350,6 +360,7 @@ func TestFrontDoorDegradesHonestly(t *testing.T) {
 	for _, want := range []string{
 		"Membership is by invite",
 		"answer for who you bring",
+		"Share it, if you like",
 		"Ask the founder for the install command",
 		"serves nothing right now",
 	} {
