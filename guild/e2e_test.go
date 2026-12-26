@@ -51,6 +51,10 @@ type engineCapture struct {
 	// guild job lands on a full engine. Probes (/health, /slots)
 	// pass through — the engine is healthy, just busy.
 	refuseChat atomic.Bool
+	// refused counts the chat requests the engine answered 429 —
+	// the e2e pin's proof the engine-429 path ran, distinguishing
+	// it from the gate's or the router's own overloaded answers.
+	refused atomic.Int64
 	// The burst test's gauge (#381): chat requests in flight at the
 	// engine, and the busiest instant ever seen. The capacity gate
 	// is the thing under test — the engine must never hold more
@@ -70,6 +74,7 @@ func (c *engineCapture) wrap(next http.Handler) http.Handler {
 			return
 		}
 		if c.refuseChat.Load() {
+			c.refused.Add(1)
 			http.Error(w, "all slots busy", http.StatusTooManyRequests)
 			return
 		}
@@ -669,6 +674,16 @@ func TestE2EEngine429AnswersOverloaded(t *testing.T) {
 	)
 	if err != nil {
 		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	// The engine's 429 must have been the reject's producer — the
+	// only other source of a 503 "overloaded" here is the router,
+	// and this count separates them.
+	if n := s.capture.refused.Load(); n == 0 {
+		t.Fatal(
+			"the engine never answered 429 — the 503 came from the guild, " +
+				"not the path under test",
+		)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable {
