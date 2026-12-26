@@ -63,7 +63,9 @@ error.
 A 429 can still happen: the gate counts guild work only, and
 the member's local traffic can fill the engine. A job the engine
 answers 429 gets the same §7 reject (#379). The client sees the
-retryable 503, not a 502.
+retryable 503, not a 502. Challenge probes keep their own path: a
+429 there fails the probe, and the scheduler re-dispatches the set
+on its next tick (§9).
 
 The engine is the member's: its lifecycle, its weights, its
 formats, its updates. The daemon probes, benchmarks, and meters

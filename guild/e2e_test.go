@@ -45,6 +45,12 @@ type e2eStack struct {
 
 type engineCapture struct {
 	body chan string
+	// refuseChat answers every chat completion with the engine's
+	// own 429 (#379's e2e pin): the engine is full of the member's
+	// local traffic, which the admission gate does not count, so a
+	// guild job lands on a full engine. Probes (/health, /slots)
+	// pass through — the engine is healthy, just busy.
+	refuseChat atomic.Bool
 	// The burst test's gauge (#381): chat requests in flight at the
 	// engine, and the busiest instant ever seen. The capacity gate
 	// is the thing under test — the engine must never hold more
@@ -61,6 +67,10 @@ func (c *engineCapture) wrap(next http.Handler) http.Handler {
 		// channel fed by those would wedge the engine.
 		if r.URL.Path != "/v1/chat/completions" {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if c.refuseChat.Load() {
+			http.Error(w, "all slots busy", http.StatusTooManyRequests)
 			return
 		}
 		n := c.inflight.Add(1)
@@ -638,5 +648,47 @@ func TestE2ECapacityGateCapsEngineConcurrency(t *testing.T) {
 				"must meet the gate, not the engine",
 			max,
 		)
+	}
+}
+
+// TestE2EEngine429AnswersOverloaded pins #379 end to end. The
+// engine answers 429 — its own admission refusal, the member's
+// local traffic filling the slots the daemon's gate does not
+// count — and the client must see the retryable 503 "overloaded",
+// never the 502 engine_error the runner's old stream.error mapping
+// produced. One node serves the model, so the single reroute has
+// nowhere to go and the hall's answer is terminal.
+func TestE2EEngine429AnswersOverloaded(t *testing.T) {
+	s := startE2E(t)
+	s.capture.refuseChat.Store(true)
+
+	resp, err := http.Post(
+		s.srv.URL+"/v1/chat/completions",
+		"application/json",
+		strings.NewReader(chatBodyE2E(e2eModel, "hello guild", false)),
+	)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf(
+			"status %d, want 503 — the engine's 429 became a client "+
+				"error: %s",
+			resp.StatusCode,
+			body,
+		)
+	}
+	var e struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&e); err != nil {
+		t.Fatalf("decode error body: %v", err)
+	}
+	if e.Error.Code != protocol.CodeOverloaded {
+		t.Fatalf("code %q, want overloaded", e.Error.Code)
 	}
 }

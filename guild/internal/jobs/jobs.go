@@ -71,10 +71,11 @@ func New(cfg Config) *Runner {
 // Run executes one job against the engine and emits its stream
 // events: stream.delta per engine delta (text, reasoning, tool-call
 // fragments), then exactly one terminal — stream.done after [DONE],
-// or stream.error when the engine failed. The one non-terminal
-// answer is a 429: the engine's own admission backpressure, not a
-// job failure, answered as §7's job.reject {"reason": "overloaded"}
-// for the gateway to reroute (#379). Emitted messages carry
+// or stream.error when the engine failed. The engine's 429 is the
+// one exception: its own admission backpressure, not a failure,
+// answered as §7's job.reject {"reason": "overloaded"} for the
+// gateway to reroute (#379) — a terminal, but not a stream event.
+// Emitted messages carry
 // their job id but no envelope: the session stamps mid/ts on send
 // (the Config.Capacity pattern — a caller's cached frame is never
 // mutated, two jobs never share a mid).
