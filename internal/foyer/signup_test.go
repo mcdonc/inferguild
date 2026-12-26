@@ -143,8 +143,8 @@ func TestSignupFormMints(t *testing.T) {
 		// path lives with the member verbs, not the share.
 		"machine with a graphics card to use the guild",
 		"Using pi?",
-		"GUILD_HALL",
-		"GUILD_TOKEN",
+		"settings.json",
+		"apiKeyFile",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)
@@ -213,6 +213,7 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 		"sudo curl -fsSL http://127.0.0.1:8080/release/guild-$(uname -s",
 		"then: nothing",
 		"guild attach",
+		"Using pi?",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)

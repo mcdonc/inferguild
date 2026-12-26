@@ -90,9 +90,9 @@ Using pi? Install the guild's provider extension from this repo
 the served model list live from the guildhall, so the picker never
 rots. Pi's footer hard-codes a `$` glyph and has no currency
 field, so the extension supplies no cost rate and shows no cost
-tab. The ledger's groats stay on the guild side. Set
-`GUILD_HALL` and `GUILD_TOKEN` (the API key) and restart pi.
-No `models.json` editing, ever.
+tab. The ledger's groats stay on the guild side. Point pi's
+`settings.json` at the guild (`hall` and `apiKeyFile`, per
+`pi/README.md`) and restart pi. No `models.json` editing, ever.
 
 The token is the app's key, not yours. It can spend your tab, and
 that is all. It cannot sign in as you, approve a machine, change

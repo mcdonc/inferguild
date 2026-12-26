@@ -24,10 +24,13 @@ machine with a graphics card to use the guild.</p>
 <p>Using pi? The guild ships a pi extension that discovers the
 served model list live, so the picker never rots. Download
 <code>pi/extensions/inferguild.ts</code> from the guild's repo
-(<code>github.com/mcdonc/inferguild</code>) and save it into
-<code>~/.pi/agent/extensions/</code>. Set <code>GUILD_HALL</code> to
-this hall and <code>GUILD_TOKEN</code> to the API key you minted,
-and restart pi.</p>
+(<code>github.com/mcdonc/inferguild</code>) into
+<code>~/.pi/agent/extensions/</code>, mint a key for pi
+(<code>guild issue --label pi</code>), and point pi's
+<code>settings.json</code> (<code>~/.pi/agent/settings.json</code>)
+at the guild: the <code>inferguild</code> block's <code>hall</code>
+is this hall's address and its <code>apiKeyFile</code> is the key's
+file. Restart pi.</p>
 <h2>share a GPU (optional)</h2>
 <p>Have a machine with a graphics card? Share it, if you like.</p>
 {{if .Install}}
