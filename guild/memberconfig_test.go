@@ -599,6 +599,14 @@ func TestMemberConfigLooseTokenWarning(t *testing.T) {
 		t.Errorf("the warning does not name the file and the fix:\n%s",
 			errOut)
 	}
+	// #356: the warning is plain text, not a log record, and the
+	// fix rides its own line.
+	if strings.Contains(errOut, "level=") {
+		t.Errorf("the warning is still a log record:\n%s", errOut)
+	}
+	if !strings.Contains(errOut, "fix: chmod 600") {
+		t.Errorf("the warning has no fix line:\n%s", errOut)
+	}
 	if st.bearer != "Bearer mt_inline_key" {
 		t.Errorf("bearer %q; the loose config still supplied the key",
 			st.bearer)

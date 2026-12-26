@@ -48,17 +48,26 @@ func newTokenStub(t *testing.T, reply string, status int) *tokenStub {
 
 // TestIssueForMember pins the founder's mint: the label and
 // the path name the target, the founder key rides the header, and
-// the token prints once.
+// the token prints once. The notice rides stderr as plain lines
+// (#356): the shown-once fact and the founder's revoke command, and
+// no log record.
 func TestIssueForMember(t *testing.T) {
 	st := newTokenStub(t,
 		`{"member":"ada","label":"laptop-openai","token":"sk_test"}`,
 		http.StatusCreated)
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
-	code, out, _ := execGuild(t, "issue", "--member", "ada",
+	code, out, errOut := execGuild(t, "issue", "--member", "ada",
 		"--label", "laptop-openai", "--hall", st.srv.URL)
 	if code != 0 || !strings.Contains(out, "sk_test") {
 		t.Fatalf("founder mint: exit %d, output %s", code, out)
+	}
+	if !strings.Contains(errOut, "shown once") ||
+		!strings.Contains(errOut, "guild revoke ada laptop-openai") {
+		t.Errorf("founder mint lost the notice:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "level=") {
+		t.Errorf("the notice is still a log record:\n%s", errOut)
 	}
 	if st.path != "/members/ada/tokens" {
 		t.Fatalf("founder mint hit %s", st.path)

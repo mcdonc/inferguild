@@ -264,6 +264,32 @@ func callFailed(log *slog.Logger, verb string, err error) int {
 	return 1
 }
 
+// plainStderr writes lines to stderr as plain text: no timestamps,
+// no level fields. Each line wraps at 80 columns — the first line
+// carries the "guild: " prefix, continuation lines indent by two
+// spaces — and words stay whole, so a path or a command survives on
+// one line. The member verbs speak to the member at a terminal, not
+// to a log collector (#356).
+func plainStderr(lines ...string) {
+	const width = 80
+	for _, line := range lines {
+		words := strings.Fields(line)
+		if len(words) == 0 {
+			continue
+		}
+		cur := "guild: " + words[0]
+		for _, w := range words[1:] {
+			if len(cur)+1+len(w) > width {
+				fmt.Fprintln(os.Stderr, cur)
+				cur = "  " + w
+				continue
+			}
+			cur += " " + w
+		}
+		fmt.Fprintln(os.Stderr, cur)
+	}
+}
+
 // memberGet is the read member verbs' shared skeleton: the member
 // config, the argv refusal, the token, and one authenticated GET.
 // The hall's answer hands to render, which unmarshals and draws it;

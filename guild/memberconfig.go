@@ -69,15 +69,15 @@ func explicitFlags(cmd *cobra.Command) map[string]bool {
 // overlayMemberConfig writes the file's hall into hallFlag (the
 // member verbs' --hall; `guild status` names it --guildhall),
 // skipped when the command line set the flag. explicit carries the
-// set flags.
+// set flags. A load note reaches stderr as plain wrapped lines,
+// never as a log record (#356).
 func overlayMemberConfig(
 	log *slog.Logger, cmd *cobra.Command,
 	explicit map[string]bool, hallFlag string,
 ) (*memberConfig, int) {
 	cfg, note, err := loadMemberConfig(cmd, explicit)
 	if note != "" {
-		log.Warn("guild: the member config", "verb",
-			strings.TrimPrefix(cmd.CommandPath(), "guild "), "note", note)
+		plainStderr(strings.Split(note, "\n")...)
 	}
 	if err == nil && cfg.hall != "" && !explicit[hallFlag] {
 		err = cmd.Flags().Set(hallFlag, cfg.hall)
@@ -136,9 +136,11 @@ func loadMemberConfig(
 
 // looseTokenNote reports the leak the inline key can make (#330): the
 // config carries the member token, and the file is not owner-only.
-// The warning names the file and the fix, never the key. A config
-// without the inline token is fine world-readable — the #226 shape —
-// so the note is empty without a secret to expose.
+// The note carries the problem and the fix as two lines, each wrapped
+// to 80 columns by the emitter (#356), and it names the file and the
+// fix, never the key. A config without the inline token is fine
+// world-readable — the #226 shape — so the note is empty without a
+// secret to expose.
 func looseTokenNote(cfg *memberConfig, path string) string {
 	if cfg == nil || cfg.token == "" {
 		return ""
@@ -151,8 +153,9 @@ func looseTokenNote(cfg *memberConfig, path string) string {
 		return ""
 	}
 	return fmt.Sprintf(
-		"%s carries the member token but is not owner-only "+
-			"(mode %04o); chmod 600 %s to quiet this warning",
+		"warning: %s carries the member token but is not "+
+			"owner-only (mode %04o).\n"+
+			"fix: chmod 600 %s",
 		path, info.Mode().Perm(), path,
 	)
 }
@@ -248,7 +251,8 @@ func documentedMemberConfigPath() string {
 // misplacedConfigNote reports the miss the docs never allowed: the
 // resolved default holds no file, yet a config sits at the location
 // JOINING.md documents and the resolved path is not that one. The
-// member's file is there and was not read, so the load says so. It is
+// member's file is there and was not read, so the load says so. The
+// note carries the problem and the fix as plain lines (#356). It is
 // a warning, never a refusal: an explicit $XDG_CONFIG_HOME is the
 // member's choice to make, and the empty config is what the spec
 // promises when that directory holds no file (#324). Empty string when
@@ -263,9 +267,10 @@ func misplacedConfigNote(resolved string) string {
 		return ""
 	}
 	return fmt.Sprintf(
-		"a member config exists at %s but was not read: the default "+
-			"resolves to %s, which holds no config; move the file to %s "+
-			"to have it used",
+		"warning: a member config exists at %s but was not read.\n"+
+			"warning: the default resolves to %s, which holds no "+
+			"config.\n"+
+			"fix: move the file to %s to have it used",
 		doc, resolved, resolved,
 	)
 }
