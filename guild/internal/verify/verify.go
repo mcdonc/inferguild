@@ -146,6 +146,21 @@ type Store struct {
 	// banked. Empty when StampPath is unset or the file does not
 	// load.
 	loaded map[string]verification
+	// bank is the stamp cache's in-memory half: every stamp the
+	// last applied pass banked — the verified models' stamps plus
+	// the kept stamps of refused ones, the same keep rule
+	// persistStamps applies to the file. It is seeded from loaded
+	// and swapped once per applied pass, and stamped() consults it
+	// beside the live set, so a model a newer catalog dropped and a
+	// later one restored cache-hits within the same lifetime — the
+	// bytes and the manifest hash are unchanged, and only the
+	// entry's absence made the pass refuse. Without it, the restore
+	// re-hashes what a restart would have hit off the file. A kept
+	// stamp is safe by construction: a hit requires the file's
+	// current kernel identity and the current manifest's hash, so a
+	// banked entry only fires while the claim is still true.
+	// Guarded by mu.
+	bank map[string]verification
 	// the accepted snapshot's entries, by id — the proposal lane's
 	// read (#119): which ids the hall's Book of Rates already
 	// carries, so a node proposes only what is missing.
@@ -233,6 +248,7 @@ func New(cfg Config) (*Store, error) {
 	if cfg.StampPath != "" {
 		s.loadStamps()
 	}
+	s.bank = s.loaded
 	go s.work()
 	return s, nil
 }
@@ -383,6 +399,7 @@ func (s *Store) apply(job catalogJob) {
 			s.gen++
 		}
 		s.verified = verified
+		s.bank = s.nextBank(verified)
 	}
 	s.mu.Unlock()
 
@@ -410,6 +427,23 @@ func (s *Store) apply(job catalogJob) {
 		"catalog_version", job.version, "models", len(job.entries),
 		"verified", strings.Join(served, ","),
 		"refused", strings.Join(refused, ","))
+}
+
+// nextBank builds the pass's stamp bank: every verified model's
+// stamps, plus the refused ones' banked entries kept — the
+// in-memory half of persistStamps' keep rule. Call with mu held.
+func (s *Store) nextBank(
+	verified map[string]verification,
+) map[string]verification {
+	bank := make(map[string]verification, len(s.cfg.Models))
+	for _, loc := range s.cfg.Models {
+		if v, ok := verified[loc.ID]; ok {
+			bank[loc.ID] = v
+		} else if v, ok := s.bank[loc.ID]; ok {
+			bank[loc.ID] = v
+		}
+	}
+	return bank
 }
 
 func (s *Store) check(
@@ -615,10 +649,12 @@ func (s *Store) stamped(st fileStamp) bool {
 			}
 		}
 	}
-	for _, v := range s.loaded {
-		for _, p := range v.stamps {
-			if p == st {
-				return true
+	for _, m := range []map[string]verification{s.loaded, s.bank} {
+		for _, v := range m {
+			for _, p := range v.stamps {
+				if p == st {
+					return true
+				}
 			}
 		}
 	}

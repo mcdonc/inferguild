@@ -143,7 +143,7 @@ func dialjobConfig(url string) dial.Config {
 // guildhall as full frames — envelope stamped by the session (mid,
 // ts, v, type), job id carried, exactly one terminal event.
 func TestJobStartRunsAndEmits(t *testing.T) {
-	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
 			return
 		}
@@ -177,9 +177,26 @@ func TestJobStartRunsAndEmits(t *testing.T) {
 		}
 	})
 
-	d := dial.New(dialjobConfig(f.url()))
+	cfg := dialjobConfig(f.url())
+	// The handler the assertions always named: a delta, then a done
+	// with usage. The test never set one — it passed only because the
+	// body never waited for the script, so the connection (and every
+	// assertion) was cancelled before it ran.
+	cfg.Jobs = func(
+		_ context.Context,
+		job *protocol.JobStart,
+		emit func(protocol.Message),
+	) {
+		emit(&protocol.StreamDelta{Job: job.Job, Text: "part one"})
+		emit(&protocol.StreamDone{
+			Job: job.Job, FinishReason: "stop",
+			UsageReport: protocol.UsageReport{PromptTokens: 3},
+		})
+	}
+	d := dial.New(cfg)
 	stop := runDialer(t, d)
 	defer stop()
+	wait()
 }
 
 func TestJobCancelAbortsJob(t *testing.T) {
@@ -224,7 +241,7 @@ func TestJobCancelAbortsJob(t *testing.T) {
 }
 
 func TestJobStartRejectedWhenUnwired(t *testing.T) {
-	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
 			return
 		}
@@ -244,6 +261,7 @@ func TestJobStartRejectedWhenUnwired(t *testing.T) {
 	d := dial.New(dialjobConfig(f.url()))
 	stop := runDialer(t, d)
 	defer stop()
+	wait()
 }
 
 func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {

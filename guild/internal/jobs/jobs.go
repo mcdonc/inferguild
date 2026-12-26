@@ -224,6 +224,15 @@ func (r *Runner) runJSON(
 	emit func(protocol.Message),
 ) {
 	var body struct {
+		// The in-band error shape: the SSE lane's engineChunk.Error,
+		// with the JSON lane's twin. An OpenAI-compatible engine that
+		// fails after a 200 answers with an error object in the body
+		// (the compat shims' shape). It outranks the choices: a job the
+		// engine says failed is stream.error, never a clean empty
+		// completion billed as success.
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
 		Choices []struct {
 			Message struct {
 				Content   string `json:"content"`
@@ -243,6 +252,10 @@ func (r *Runner) runJSON(
 		io.LimitReader(resp.Body, maxEvent),
 	).Decode(&body); err != nil {
 		emit(errEvent(job, "bad engine response: "+err.Error()))
+		return
+	}
+	if body.Error != nil {
+		emit(errEvent(job, "engine error: "+body.Error.Message))
 		return
 	}
 	finish := "stop"

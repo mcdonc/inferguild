@@ -53,6 +53,37 @@ func resultFor(d *protocol.ChallengeDispatch) *protocol.ChallengeResult {
 	return res
 }
 
+// startScriptedFake runs one script per connection and returns the
+// fake plus a wait the test body MUST call before returning: the
+// script's assertions run on the server's goroutine, and a body
+// that returns without waiting lets t.Cleanup cancel the dialer's
+// handshake mid-flight — the script never runs, no assertion ever
+// executes, and the test passes having connected to nothing. Every
+// script-driven test in this suite goes through here so the trap
+// cannot come back (the challenge and pause tests sat in it: their
+// coverage was zero while their results were green).
+func startScriptedFake(
+	t *testing.T,
+	script func(*fakeGuildhall, *websocket.Conn),
+) (*fakeGuildhall, func()) {
+	t.Helper()
+	done := make(chan struct{})
+	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		defer close(done)
+		script(f, conn)
+	})
+	return f, func() {
+		t.Helper()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal(
+				"the script never finished — the dialer never connected",
+			)
+		}
+	}
+}
+
 func waitDrainingAd(
 	t *testing.T,
 	p *framePump,
@@ -84,7 +115,7 @@ func waitDrainingAd(
 // and the emitted challenge.result goes out as a full frame —
 // envelope stamped by the session, set and probe ids carried.
 func TestChallengeDispatchRunsAndEmits(t *testing.T) {
-	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
 			return
 		}
@@ -123,10 +154,11 @@ func TestChallengeDispatchRunsAndEmits(t *testing.T) {
 	d := dial.New(cfg)
 	stop := runDialer(t, d)
 	defer stop()
+	wait()
 }
 
 func TestChallengeSkippedWhenUnwired(t *testing.T) {
-	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
 			return
 		}
@@ -139,10 +171,11 @@ func TestChallengeSkippedWhenUnwired(t *testing.T) {
 	d := dial.New(dialjobConfig(f.url()))
 	stop := runDialer(t, d)
 	defer stop()
+	wait()
 }
 
 func TestChallengeSkippedWhenPaused(t *testing.T) {
-	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
 			return
 		}
@@ -164,16 +197,18 @@ func TestChallengeSkippedWhenPaused(t *testing.T) {
 	d := dial.New(cfg)
 	stop := runDialer(t, d)
 	defer stop()
+	wait()
 }
 
 func TestChallengeSkippedWhenDraining(t *testing.T) {
-	var dd *dial.Dialer
-	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+	connected := make(chan struct{})
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
 			return
 		}
 		f.send(conn, welcomeFrame())
 		pump := startPump(conn)
+		close(connected)
 		waitDrainingAd(t, pump, f, conn, func() {
 			f.send(conn, challengeDispatchFrame("ch_3"))
 			pump.recvNothingJob(t, 400*time.Millisecond)
@@ -188,10 +223,16 @@ func TestChallengeSkippedWhenDraining(t *testing.T) {
 	) {
 		t.Error("a draining daemon ran a challenge set")
 	}
-	dd = dial.New(cfg)
+	dd := dial.New(cfg)
 	stop := runDialer(t, dd)
 	defer stop()
+	select {
+	case <-connected:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the session never came up before Drain")
+	}
 	dd.Drain()
+	wait()
 }
 
 func TestChallengeDispatchOverDefaultReadLimit(t *testing.T) {
@@ -215,7 +256,7 @@ func TestChallengeDispatchOverDefaultReadLimit(t *testing.T) {
 		)
 	}
 
-	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
 			return
 		}
@@ -244,6 +285,7 @@ func TestChallengeDispatchOverDefaultReadLimit(t *testing.T) {
 	d := dial.New(cfg)
 	stop := runDialer(t, d)
 	defer stop()
+	wait()
 }
 
 func mustJSON(t *testing.T, s string) json.RawMessage {
