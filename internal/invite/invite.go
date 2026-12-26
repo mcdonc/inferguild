@@ -80,14 +80,27 @@ func (l Limits) Validate() error {
 	return nil
 }
 
+// never is the wait no tenure reaches: the answer a percentage
+// that qualifies nobody produces. The percentage leg at pct ≥ 100
+// has no solution, and a NaN or +Inf pct converts to the
+// indefinite integer — a number every comparison reads backwards.
+const never = time.Duration(1) << 62
+
 // Threshold is the tenure requirement at one instant: the
 // friendlier of the percentage of guild lifetime and the absolute
 // cap — min(pct·lifetime, cap), with cap 0 meaning no cap. This is
 // the whole eligibility rule; tenure clears eligibility when it
 // passes this number, and because the number only ever grows (the
 // percentage leg grows with the guild, the cap never moves), a
-// member who qualifies never un-qualifies.
+// member who qualifies never un-qualifies. A NaN or infinite pct
+// answers never: NaN passes no comparison and both convert to the
+// indefinite integer, which every tenure clears. Validate refuses
+// them at the flags; this guard holds for a caller that skips the
+// gate.
 func Threshold(pct float64, lifetime, maxWait time.Duration) time.Duration {
+	if math.IsNaN(pct) || math.IsInf(pct, 1) {
+		return never
+	}
 	if pct <= 0 {
 		return 0
 	}
@@ -102,6 +115,7 @@ func Threshold(pct float64, lifetime, maxWait time.Duration) time.Duration {
 // clears Threshold, given the guild's lifetime has grown to
 // join − genesis by the day they join. The percentage leg solves
 // w = pct·(join − genesis)/(100 − pct); the cap bounds the answer.
+// A NaN pct answers never, for the reason Threshold's guard gives.
 // This function is the property tests' instrument — the surfaces
 // decide from Threshold alone.
 func Wait(
@@ -117,11 +131,13 @@ func Wait(
 		lag = 0
 	}
 	var w time.Duration
-	if pct >= 100 {
+	if pct >= 100 || math.IsNaN(pct) {
 		// The percentage leg never clears: lifetime ≥ tenure, so
 		// pct·lifetime ≥ tenure for every member but the one whose
 		// join is genesis itself. The cap is the only way through.
-		w = time.Duration(1 << 62)
+		// NaN joins it: it solves no equation and converts to the
+		// indefinite integer, a wait every member already has.
+		w = never
 	} else {
 		w = time.Duration(float64(lag) * pct / (100 - pct))
 	}

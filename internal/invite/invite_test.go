@@ -291,11 +291,46 @@ func TestCodes(t *testing.T) {
 		// L sits inside the old check's J-N range while the mint
 		// never draws it: a code carrying it is not the minted shape,
 		// wherever in the body it lands.
-		"inv_L2345678AB", "inv_2345678ABL", "inv_234L678AB",
+		"inv_L2345678AB", "inv_23L56789AB", "inv_2345678ABL",
 	} {
 		if ValidCode(bad) {
 			t.Errorf("ValidCode(%q) accepted", bad)
 		}
+	}
+	// The shape's class is the alphabet interpolated raw: a regex
+	// metacharacter in the pool would silently change the class's
+	// meaning, so the pool carries none.
+	if strings.ContainsAny(alphabet, `]\-^\`) {
+		t.Fatalf("alphabet %q carries a class metacharacter", alphabet)
+	}
+}
+
+// TestNonFinitePercentagesFailClosed pins the local guards: the
+// Validate gate refuses NaN and the infinities at the flags, and
+// the pure functions hold the same line for a caller that skips
+// the gate. A NaN or +Inf percentage converts to the indefinite
+// integer, the threshold every tenure clears — the guards answer
+// the never no tenure reaches instead.
+func TestNonFinitePercentagesFailClosed(t *testing.T) {
+	year := 365 * 24 * time.Hour
+	if th := Threshold(math.NaN(), year, 0); th != never {
+		t.Fatalf("Threshold(NaN) = %s; want the never answer", th)
+	}
+	if th := Threshold(math.Inf(1), year, 0); th != never {
+		t.Fatalf("Threshold(+Inf) = %s; want the never answer", th)
+	}
+	g := Guild{
+		Genesis: time.Now().Add(-year), Now: time.Now(),
+		Limits: Limits{SponsorPct: math.NaN()},
+	}
+	genesis := Member{
+		Name: "first", Joined: g.Genesis, GoodStanding: true,
+	}
+	if err := MayDraft(g, genesis); err == nil {
+		t.Fatal("a NaN percentage admitted the guild's first member")
+	}
+	if w := Wait(g.Now, g.Genesis, math.NaN(), 0); w != never {
+		t.Fatalf("Wait(NaN) = %s; want the never answer", w)
 	}
 }
 

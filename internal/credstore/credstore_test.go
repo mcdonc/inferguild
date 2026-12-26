@@ -663,6 +663,15 @@ func TestImportRefusesUndisciplinedRows(t *testing.T) {
 				table, n, err)
 		}
 	}
+	// No marker either: the next boot retries the seed, which is the
+	// contract a fixed file relies on.
+	var seeds int
+	if err := led.DB().QueryRow(
+		`SELECT count(*) FROM credstore_seeds`,
+	).Scan(&seeds); err != nil || seeds != 0 {
+		t.Fatalf("credstore_seeds holds %d markers %v; a refused import "+
+			"writes none", seeds, err)
+	}
 }
 
 // TestNodeRotationKillsTheReplacedToken pins the member-side

@@ -550,9 +550,13 @@ func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
 			}
 			n := 0
 			for h, row := range rows {
-				if h == "" || row.Member == "" {
+				if h == "" {
 					return 0, fmt.Errorf(
-						"row %s: empty hash or member", h)
+						"a row is keyed by the empty hash — no presented " +
+							"token hashes to it")
+				}
+				if row.Member == "" {
+					return 0, fmt.Errorf("row %s: empty member", h)
 				}
 				refuse, err := refusesSystem(q, row.Member)
 				if err != nil {
@@ -633,9 +637,13 @@ func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
 			}
 			n := 0
 			for h, row := range rows {
-				if h == "" || row.Member == "" {
+				if h == "" {
 					return 0, fmt.Errorf(
-						"row %s: empty hash or member", h)
+						"a row is keyed by the empty hash — no presented " +
+							"token hashes to it")
+				}
+				if row.Member == "" {
+					return 0, fmt.Errorf("row %s: empty member", h)
 				}
 				if err := apikey.CheckLabel(row.Label); err != nil {
 					return 0, fmt.Errorf("row %s: %w", h, err)
@@ -698,9 +706,12 @@ func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 			}
 			n := 0
 			for id, row := range rows {
-				if id == "" || row.Token == "" {
+				if id == "" {
 					return 0, fmt.Errorf(
-						"row %s: empty node id or token", id)
+						"a row is keyed by the empty node id")
+				}
+				if row.Token == "" {
+					return 0, fmt.Errorf("row %s: empty token", id)
 				}
 				if row.Member != "" {
 					refuse, err := refusesSystem(q, row.Member)
