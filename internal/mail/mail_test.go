@@ -375,3 +375,41 @@ func TestSendRefusesHeaderBreaks(t *testing.T) {
 		t.Errorf("a refused mail reached the relay (%q)", s.from)
 	}
 }
+
+func TestStripHighOrder(t *testing.T) {
+	for _, tc := range []struct{ name, in, want string }{
+		{"ascii passes through", "your invitation", "your invitation"},
+		{"empty stays empty", "", ""},
+		{"em dash drops", "blessing pending — chrism9", "blessing pending  chrism9"},
+		{"accents drop", "café modèle", "caf modle"},
+		{"emoji drops", "model 🚀", "model "},
+		{"stray utf8 bytes drop", "bad\xffbyte", "badbyte"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := stripHighOrder(tc.in); got != tc.want {
+				t.Errorf("stripHighOrder(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSendStripsHighOrderFromSubject(t *testing.T) {
+	s := serveScratch(t, false)
+	sender := &SMTP{Addr: s.ln.Addr().String(), From: "hall@guild.example"}
+	if err := sender.Send(
+		"cy@example.com",
+		"gemma: catalog blessing pending — chrism9 / gemma-4",
+		"héllo — wörld body",
+	); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if !strings.Contains(
+		s.data,
+		"Subject: gemma: catalog blessing pending  chrism9 / gemma-4\n",
+	) {
+		t.Errorf("subject not stripped to ascii:\n%s", s.data)
+	}
+	if !strings.Contains(s.data, "héllo — wörld body") {
+		t.Errorf("body lost its utf8:\n%s", s.data)
+	}
+}
