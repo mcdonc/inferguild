@@ -68,7 +68,7 @@ jq -n --arg id n_dev_1 --arg tok "$(jq -r '.n_dev_1.token' "$nodeTokens")" \
 chmod 600 "$tmp/state1/node.json"
 cp "$tmp/engine.json" "$tmp/state1/engine.json"
 cp "$tmp/pub.pem" "$tmp/state1/catalog.pub"
-"$tmp/daemon" serve --hall "ws://$gh_addr/node" --state "$tmp/state1" &>"$tmp/guild.log" &
+"$tmp/daemon" serve --hall "http://$gh_addr" --state "$tmp/state1" &>"$tmp/guild.log" &
 bd=$!
 for _ in $(seq 1 200); do grep -q "guildhall connected" "$tmp/guild.log" && break; sleep 0.1; done
 grep -q "guildhall connected" "$tmp/guild.log" || fail "daemon never connected"

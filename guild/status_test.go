@@ -525,6 +525,36 @@ func TestRunStatusExitCodes(t *testing.T) {
 		}
 	})
 
+	t.Run("hall from the environment and the config file", func(t *testing.T) {
+		// #395: $GUILD_HALL is the flag's default, and the config
+		// file's hall fills the flag when it is left alone. Both
+		// roads reach the ledger half without a --hall on the line.
+		writeMemberConfig(t, "")
+		t.Setenv("GUILD_HALL", s.srv.URL)
+		code, report := runStatusCapture(t, []string{
+			"--state", loneState,
+		})
+		if code != 0 {
+			t.Fatalf("exit %d, want 0:\n%s", code, report)
+		}
+		if !strings.Contains(report, "member:") {
+			t.Errorf("no ledger block:\n%s", report)
+		}
+
+		writeMemberConfig(t, "hall: "+s.srv.URL+"\n")
+		t.Setenv("GUILD_HALL", "")
+		// The file sits at the XDG default; no --config names it.
+		code, report = runStatusCapture(t, []string{
+			"--state", loneState,
+		})
+		if code != 0 {
+			t.Fatalf("exit %d, want 0:\n%s", code, report)
+		}
+		if !strings.Contains(report, "member:") {
+			t.Errorf("no ledger block:\n%s", report)
+		}
+	})
+
 	t.Run("both halves down is a failed command", func(t *testing.T) {
 		code, _ := runStatusCapture(t, []string{
 			"--state", loneState,

@@ -21,7 +21,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/spf13/cobra"
 )
 
@@ -125,8 +124,9 @@ daemon proper, setup the guided intake, catalog the offline
 Book of Rates, and pause, resume, and status the running
 daemon's control clients.
 
-Every member and founder verb takes --hall URL (default
-$GUILD_HALL or the dev hall). The member config file (#226)
+Every verb takes --hall, the guildhall's base URL (default
+$GUILD_HALL or the dev hall). The daemon dials the hall's /node
+socket, derived from the same base. The member config file (#226)
 carries the stable settings once — hall, the hall's URL, token,
 the member token itself, and tokenfile, the path to the file
 holding it. An explicitly set flag wins over the file; --config
@@ -368,8 +368,15 @@ func newServeCmd() *cobra.Command {
 		Args:    daemonOnly,
 		RunE:    wrap(runDaemon),
 	}
-	cmd.Flags().String("hall", halladdr.Node(),
-		"hall /node URL (plain ws:// in dev; TLS is a later subissue)")
+	cmd.Flags().String("hall", os.Getenv("GUILD_HALL"),
+		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+
+			"); the daemon dials its /node socket, derived from the "+
+			"base: http upgrades to ws, https to wss")
+	cmd.Flags().String("config", "",
+		"path to the member config file (#226): its hall fills --hall "+
+			"when the command line left it alone; default "+
+			"$XDG_CONFIG_HOME/guild/config.yaml, else "+
+			"~/.config/guild/config.yaml")
 	cmd.Flags().String("state", defaultStateDir(),
 		"state directory: node.json holds the identity that guild attach "+
 			"minted (0600); the directory is created when missing")
@@ -415,8 +422,8 @@ func newStatusCmd() *cobra.Command {
 	cmd.Flags().String("state", defaultStateDir(),
 		"state directory (its guild.sock is the control socket; its "+
 			"node.json the ledger half's identity)")
-	cmd.Flags().String("hall", halladdr.Base(),
-		"the guildhall's HTTP base URL (https when it serves TLS)")
+	cmd.Flags().String("hall", os.Getenv("GUILD_HALL"),
+		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+")")
 	cmd.Flags().String("config", "",
 		"path to the member config file (#226): its hall fills --hall "+
 			"when the command line left it alone; default "+

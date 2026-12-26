@@ -91,13 +91,13 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	// The serve line: the one thing left. The state dir is the
 	// daemon's whole configuration (#252) — the engine config and
 	// the pinned trust root live beside the identity — so the line
-	// carries no --engine and no --catalog-key.
-	ws := strings.Replace(hallOf(hall), "http://", "ws://", 1)
-	ws = strings.Replace(ws, "https://", "wss://", 1)
+	// carries no --engine and no --catalog-key. The hall is the
+	// base every verb takes (#395); the daemon derives its /node
+	// socket from it.
 	fmt.Fprintf(os.Stderr,
 		"attached — the daemon serves with:\n"+
-			"  guild serve --hall %s/node --state %s\n",
-		ws, state)
+			"  guild serve --hall %s --state %s\n",
+		hallOf(hall), state)
 	return 0
 }
 

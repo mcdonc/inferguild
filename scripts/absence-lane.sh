@@ -129,7 +129,7 @@ ENGINE
 "$tmp/mockengine" --addr "$engaddr" --model mock-8b-q4 --parallel 2 &>"$tmp/mockengine.log" &
 me=$!
 start_daemon() { # <state-dir> <log>
-  "$tmp/guild" serve --hall "ws://$addr/node" --state "$1" &>"$2" &
+  "$tmp/guild" serve --hall "http://$addr" --state "$1" &>"$2" &
 }
 # Each member attaches their own machine (#242): the state dir is
 # the daemon's whole configuration (#252), so it is seeded

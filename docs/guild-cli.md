@@ -3,16 +3,16 @@
 `guild` is one binary with three kinds of command. This page is the
 member's map of it.
 
-Every member verb reads the hall's URL from your config file, under
-`hall`. `--hall <url>` overrides the file for one call. `$GUILD_HALL`
-fills in when the file has no `hall`. A URL with no port uses the
-scheme's standard port. The serving verbs read `--state` and
-`--hall` instead: the daemon's own state directory, and the
-hall's base URL for `status`.
+Every verb finds the hall the same way. `--hall <url>` wins for
+one call. Next is the config file's `hall` key, then `$GUILD_HALL`,
+then the dev hall. A URL with no port uses the scheme's standard
+port. `serve` and `status` also take `--state`, the daemon's own
+state directory. `serve` connects to the hall's `/node` socket: it
+derives the URL from the base, http to ws and https to wss.
 
 ## The config file
 
-The member verbs read one file. It lives at
+Every verb reads one file. It lives at
 `~/.config/guild/config.yaml`, or at `$XDG_CONFIG_HOME/guild/config.yaml`.
 It holds three keys:
 

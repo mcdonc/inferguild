@@ -81,23 +81,12 @@ let
       + lib.replaceStrings [ "\\" "\"" "%" "$" ] [ "\\\\" "\\\"" "%%" "$$" ] s
       + "\"";
 
-  # The daemon's --hall flag wants the /node websocket URL; the
-  # option carries the guildhall's base URL (the same base `guild
-  # status --hall` takes). https upgrades to wss, like the
-  # install script stamps it. A base with a path — a reverse-proxy
-  # prefix such as https://host/guildhall — keeps the path: the hall
-  # serves /node under the prefix, so the socket URL is the prefix
-  # plus /node, never a bare /node at the host.
-  nodeUrl =
-    let
-      base = lib.removeSuffix "/" cfg.guildhallUrl;
-      scheme = if lib.hasPrefix "https://" base || lib.hasPrefix "wss://" base then "wss" else "ws";
-      rest = lib.removePrefix "wss://" (lib.removePrefix "ws://"
-        (lib.removePrefix "https://" (lib.removePrefix "http://" base)));
-      hostPath = lib.splitString "/" rest;
-      prefix = lib.concatMapStrings (p: "/" + p) (builtins.tail hostPath);
-    in
-    "${scheme}://${builtins.head hostPath}${prefix}/node";
+  # The daemon's --hall flag takes the hall's base URL (#395) — the
+  # same base every guild verb's --hall takes. The daemon derives
+  # the /node websocket URL from it: http upgrades to ws, https to
+  # wss, and a base with a path — a reverse-proxy prefix such as
+  # https://host/guildhall — keeps the path, so the hall serves
+  # /node under the prefix, never a bare /node at the host.
 
   # The state dir is identityFile's directory (#248): the operator
   # names the file, the module derives --state from its dirname
@@ -114,7 +103,7 @@ let
   # module builds all of it from the options above.
   args = lib.concatStringsSep " \\\n    " (
     [
-      "--hall ${escapeExecArg nodeUrl}"
+      "--hall ${escapeExecArg cfg.guildhallUrl}"
     ]
     ++ lib.optionals (cfg.identityFile != null) [
       "--state ${escapeExecArg stateDir}"
@@ -168,7 +157,7 @@ in
       default = null;
       description = ''
         The guildhall's base URL (`http://` or `https://` — the same
-        base `guild status --hall` takes). The module derives
+        base every guild verb's --hall takes). The daemon derives
         the `/node` websocket URL from it: http upgrades to ws,
         https to wss. A reverse-proxy path prefix survives. Required
         when the service is enabled.
@@ -352,7 +341,7 @@ in
       }
       {
         assertion = cfg.guildhallUrl == null || lib.hasPrefix "http://" cfg.guildhallUrl || lib.hasPrefix "https://" cfg.guildhallUrl;
-        message = ''services.guild: guildhallUrl must be http(s) ("https://guild.example.com") — the module derives the /node websocket URL from it.'';
+        message = ''services.guild: guildhallUrl must be http(s) ("https://guild.example.com") — the daemon derives the /node websocket URL from it.'';
       }
       {
         assertion = cfg.catalogKeyFile != null;

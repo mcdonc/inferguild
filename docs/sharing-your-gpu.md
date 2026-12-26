@@ -91,7 +91,7 @@ The attach command prints the line to run. For an https hall it
 looks like this:
 
 ```bash
-guild serve --hall wss://guildhall.example/node --state ~/.local/state/guild
+guild serve --hall https://guildhall.example --state ~/.local/state/guild
 ```
 
 The state directory holds the identity, the engine config, and the

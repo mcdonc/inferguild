@@ -523,6 +523,7 @@ func TestVerifierConfigWiring(t *testing.T) {
 }
 
 func TestHallDefault(t *testing.T) {
+	t.Setenv("GUILD_HALL", "")
 	for hall, want := range map[string]string{
 		"":                       halladdr.Base(),
 		"https://host":           "https://host",
@@ -535,7 +536,7 @@ func TestHallDefault(t *testing.T) {
 			t.Errorf("hallOf(%q) = %q, want %q", hall, got, want)
 		}
 	}
-	if got := serveOptsFrom(t).guildhallURL; got != halladdr.Node() {
+	if got := serveOptsFrom(t).nodeURL; got != halladdr.Node() {
 		t.Errorf(
 			"guild serve --hall default = %q, want %q",
 			got, halladdr.Node(),
@@ -546,21 +547,40 @@ func TestHallDefault(t *testing.T) {
 		want string
 	}{
 		{
-			args: []string{"--hall", "ws://hall.example/node"},
-			want: "ws://hall.example/node",
+			args: []string{"--hall", "https://hall.example"},
+			want: "wss://hall.example/node",
 		},
 		{
+			args: []string{"--hall", "http://hall.example:8080"},
+			want: "ws://hall.example:8080/node",
+		},
+		{
+			// A reverse-proxy prefix survives: the socket is the
+			// prefix plus /node, never a bare /node at the host.
+			args: []string{"--hall", "https://host/guildhall"},
+			want: "wss://host/guildhall/node",
+		},
+		{
+			// The serve lines printed before #395 carried the
+			// socket URL; NodeURL passes one through instead of
+			// doubling /node.
 			args: []string{"--hall", "wss://hall.example:443/node"},
 			want: "wss://hall.example:443/node",
 		},
 	} {
 		opts := serveOptsFrom(t, tc.args...)
-		if opts.guildhallURL != tc.want {
+		if opts.nodeURL != tc.want {
 			t.Errorf(
 				"serve --hall %q = %q, want %q",
-				tc.args, opts.guildhallURL, tc.want,
+				tc.args, opts.nodeURL, tc.want,
 			)
 		}
+	}
+	// $GUILD_HALL is the flag's default (#395): the env var beats
+	// the dev hall when nothing else names one.
+	t.Setenv("GUILD_HALL", "https://env.example")
+	if got := serveOptsFrom(t).nodeURL; got != "wss://env.example/node" {
+		t.Errorf("serve with $GUILD_HALL = %q, want the env hall's socket", got)
 	}
 }
 

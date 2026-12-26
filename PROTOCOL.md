@@ -140,8 +140,9 @@ attempt on the websocket.
 
 `guild serve` resolves its `--engine` and `--catalog-key`
 defaults to the state dir's own files. The bare serve line
-`guild serve --hall <url> --state <dir>` is a working
-daemon. The NixOS module keeps the strict pin: it seeds its
+`guild serve --hall <base> --state <dir>` is a working
+daemon; the base is the hall's HTTP URL, and the daemon derives
+its `/node` socket from it. The NixOS module keeps the strict pin: it seeds its
 `catalogKeyFile` into the state dir at activation, seed-once.
 The unit passes no `--engine` and no `--catalog-key`.
 
