@@ -42,6 +42,14 @@ wait inside the engine, beyond what the admission signal carries.
 Only running sessions hold KV cache, and `slots_free` is a
 KV-cache proxy (§3). The honest number is the running one.
 
+The daemon uses the same number as a job gate (#381). A
+`job.start` beyond the endpoint's slots is answered `job.reject
+{"reason": "overloaded"}` (§7), and the gateway reroutes it to
+another node. The request never reaches a full engine, so the
+engine's own 429 never becomes the client's error. The gate
+follows the probe: an engine restarted with a different slot
+count re-sizes the gate within a heartbeat.
+
 The engine is the member's: its lifecycle, its weights, its
 formats, its updates. The daemon probes, benchmarks, and meters
 guild jobs against it. The member pauses serving with `guild pause`

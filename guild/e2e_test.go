@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,6 +45,12 @@ type e2eStack struct {
 
 type engineCapture struct {
 	body chan string
+	// The burst test's gauge (#381): chat requests in flight at the
+	// engine, and the busiest instant ever seen. The capacity gate
+	// is the thing under test — the engine must never hold more
+	// concurrent jobs than the /slots answer it gives.
+	inflight atomic.Int64
+	maxSeen  atomic.Int64
 }
 
 func (c *engineCapture) wrap(next http.Handler) http.Handler {
@@ -55,6 +62,14 @@ func (c *engineCapture) wrap(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		n := c.inflight.Add(1)
+		for {
+			m := c.maxSeen.Load()
+			if n <= m || c.maxSeen.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		defer c.inflight.Add(-1)
 		b, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(
 			bytes.NewReader(b),
@@ -63,6 +78,9 @@ func (c *engineCapture) wrap(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// maxConcurrent reports the busiest instant the engine saw.
+func (c *engineCapture) maxConcurrent() int64 { return c.maxSeen.Load() }
 
 func startE2E(t *testing.T) *e2eStack {
 	t.Helper()
@@ -118,7 +136,11 @@ func startE2E(t *testing.T) *e2eStack {
 			OS:      "linux",
 		},
 		Capacity: sup.Capacity,
-		Jobs:     runner.Run,
+		// #381: the admission gate. The mock's /slots answers two —
+		// the e2e engine's real capacity — so a burst beyond two
+		// meets the gate, not the engine.
+		Slots: sup.Slots,
+		Jobs:  runner.Run,
 
 		Catalog:    cl.Store.SetCatalog,
 		MinBackoff: 5 * time.Millisecond,
@@ -563,3 +585,57 @@ type stubCreds struct{ id, tok string }
 func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }
 func (s stubCreds) Save(string, string) error       { return nil }
 func (s stubCreds) Clear() error                    { return nil }
+
+// TestE2ECapacityGateCapsEngineConcurrency pins #381 end to end: a
+// burst beyond the node's advertised slots is refused at the daemon
+// (§7's overloaded reject) instead of fired at the engine, so the
+// engine never holds more concurrent jobs than the /slots answer it
+// gives — the mock says two, five arrive, the engine runs at most
+// two. What the refused requests' clients see is the hall's answer
+// with no other node to reroute to (#380 owns that half); this test
+// pins the engine-side invariant the gate exists for.
+func TestE2ECapacityGateCapsEngineConcurrency(t *testing.T) {
+	s := startE2E(t)
+
+	const burst = 5 // the gate is 2: the mock's /slots answer
+	results := make(chan int, burst)
+	for i := 0; i < burst; i++ {
+		go func() {
+			resp, err := http.Post(
+				s.srv.URL+"/v1/chat/completions",
+				"application/json",
+				strings.NewReader(
+					chatBodyE2E(e2eModel, "hello guild", false),
+				),
+			)
+			if err != nil {
+				results <- 0
+				return
+			}
+			defer resp.Body.Close()
+			io.Copy(io.Discard, resp.Body)
+			results <- resp.StatusCode
+		}()
+	}
+
+	served := 0
+	for i := 0; i < burst; i++ {
+		if code := <-results; code == http.StatusOK {
+			served++
+		}
+	}
+	if served < 2 {
+		t.Fatalf(
+			"only %d of %d requests served — the gate under-admits",
+			served,
+			burst,
+		)
+	}
+	if max := s.capture.maxConcurrent(); max > 2 {
+		t.Fatalf(
+			"the engine held %d concurrent jobs, want at most 2 — the burst "+
+				"must meet the gate, not the engine",
+			max,
+		)
+	}
+}

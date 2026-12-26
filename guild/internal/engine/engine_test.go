@@ -685,3 +685,120 @@ func TestGPUProbeInjected(t *testing.T) {
 	}
 	stop()
 }
+
+// TestSlotsIsTheEndpointTotal pins the admission capacity's probe
+// source (#381): Slots is the /slots answer's own count — the total
+// slot list, not the free slots the advertisement carries. A busy
+// engine reports fewer free; its capacity to run jobs at once is
+// unchanged, and the daemon's gate must size by the second number.
+func TestSlotsIsTheEndpointTotal(t *testing.T) {
+	e, srv := startMock(t, nil) // one model, Parallel 2 → /slots [2]
+	e.SetSlotsBusy(2)           // both busy: slots_free 0, total still 2
+	s := engine.New(urlConfig(srv.URL))
+	stop := runSupervisor(t, s)
+	defer stop()
+	poll(t, "active with every slot busy", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+	c := s.Capacity()
+	if len(c.Models) != 1 || c.Models[0].SlotsFree != 0 {
+		t.Fatalf(
+			"models = %+v, want %s advertising 0 free (the busy engine's word)",
+			c.Models,
+			testModel,
+		)
+	}
+	if got := s.Slots(); got != 2 {
+		t.Errorf("Slots() = %d, want 2 — the total, not the free count", got)
+	}
+}
+
+// TestSlotsFallsBackToParallel pins the no-/slots fallback: an
+// engine that speaks no /slots (vLLM's shape) sizes the gate from
+// the configured parallel (#82).
+func TestSlotsFallsBackToParallel(t *testing.T) {
+	e, _ := startMock(t, nil)
+	noSlots := httptest.NewServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/slots") {
+				http.NotFound(w, r)
+				return
+			}
+			e.Handler().ServeHTTP(w, r)
+		}),
+	)
+	t.Cleanup(noSlots.Close)
+
+	cfg := urlConfig(noSlots.URL)
+	cfg.Parallel = 4
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	defer stop()
+	poll(t, "active without /slots", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+	if got := s.Slots(); got != 4 {
+		t.Errorf("Slots() = %d, want the configured parallel 4", got)
+	}
+}
+
+// TestSlotsTakesTheLargestEndpoint pins the multi-endpoint ruling:
+// a process-per-model engine (vLLM's shape) gets the largest
+// endpoint's count, never the sum — a job resolves to one
+// endpoint, so a burst for one model can never rightly consume the
+// others' counts, and the node's one semaphore says the largest
+// honest number.
+func TestSlotsTakesTheLargestEndpoint(t *testing.T) {
+	_, srv1 := startMock(t, func(c *mockengine.Config) {
+		c.Models = []mockengine.Model{{ID: testModel, Parallel: 2}}
+	})
+	_, srv2 := startMock(t, func(c *mockengine.Config) {
+		c.Models = []mockengine.Model{{ID: secondModel, Parallel: 3}}
+	})
+	cfg := urlConfig(srv1.URL)
+	cfg.URL = ""
+	cfg.Models = []engine.ModelSpec{
+		{ID: testModel, URL: srv1.URL},
+		{ID: secondModel, URL: srv2.URL},
+	}
+	cfg.Verifier = newStubVerifier(testModel, secondModel)
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	defer stop()
+	poll(t, "active with both per-URL models", 5*time.Second, func() bool {
+		c := s.Capacity()
+		return c.State == protocol.NodeStateActive && len(c.Models) == 2
+	})
+	if got := s.Slots(); got != 3 {
+		t.Errorf("Slots() = %d, want the largest endpoint's 3, not the sum 5", got)
+	}
+}
+
+// TestSlotsHoldsLastKnownWhenEndpointsDie pins the probe's keep:
+// every endpoint failing health leaves the last known capacity in
+// place — the node is unhealthy on the same probe and nothing
+// routes to it, and a gate that flopped to zero would be a second
+// opinion nobody asked for.
+func TestSlotsHoldsLastKnownWhenEndpointsDie(t *testing.T) {
+	e, srv := startMock(t, nil) // Parallel 2
+	s := engine.New(urlConfig(srv.URL))
+	stop := runSupervisor(t, s)
+	defer stop()
+	poll(t, "active", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateActive)
+	})
+	if got := s.Slots(); got != 2 {
+		t.Fatalf("Slots() = %d before the failure, want 2", got)
+	}
+
+	e.SetHealthy(false)
+	poll(t, "unhealthy with the engine down", 2*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateUnhealthy)
+	})
+	if got := s.Slots(); got != 2 {
+		t.Errorf(
+			"Slots() = %d with every endpoint down, want the last known 2",
+			got,
+		)
+	}
+}

@@ -10,7 +10,11 @@
 // thinly, and one session per connection. The dialer always dials
 // out; the daemon never accepts connections (Conventions: Transport).
 // Advertisements flow on the welcome.heartbeat_s cadence and on
-// change (Dialer.Notify) — §1.3's both halves.
+// change (Dialer.Notify) — §1.3's both halves. Job admission is
+// gated on the same advertised slots (§7, #381): a job.start
+// beyond the endpoint's capacity is answered job.reject
+// "overloaded" for the gateway to reroute, never fired at a full
+// engine to become its 429.
 //
 // Liveness is symmetric by design: the guildhall pings the daemon
 // (§1.4 — the daemon answers by reading, which coder/websocket's

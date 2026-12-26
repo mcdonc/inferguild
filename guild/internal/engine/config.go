@@ -34,8 +34,10 @@ type Config struct {
 	// Parallel is the engine-level concurrency (#82): the slots_free
 	// every model of the engine advertises when it speaks no /slots
 	// — vLLM has no such endpoint, and a swap-on-demand engine's
-	// slots belong to the engine, not to a model process. Zero or
-	// absent reads as one slot, never zero.
+	// slots belong to the engine, not to a model process. The same
+	// number is the daemon's job gate (#381): job.starts beyond it
+	// are answered overloaded (§7), never sent to a full engine.
+	// Zero or absent reads as one slot, never zero.
 	Parallel int
 
 	// Models is the static phase-0 model list — the map's ids (#81),

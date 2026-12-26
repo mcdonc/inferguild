@@ -56,6 +56,22 @@ const maxHeartbeatS = 86400
 // queue.depth itself — the live job count lives where the session
 // can read it under one lock.
 //
+// Slots supplies the admission capacity (#381): how many jobs run
+// at once. It is the endpoint's advertised slot count — the
+// engine's /slots answer when it speaks one, the configured
+// parallel otherwise (#82) — and the session's semaphore is sized
+// from it. startJob claims one permit per job and answers §7's
+// job.reject {"reason": "overloaded"} when none is left; the
+// gateway reroutes, and the reject is the node's confession for
+// #276's ratio. Called once at session start (before the loops)
+// and then from the capacity loop's goroutine at every
+// advertisement, the same cadence as Capacity, so an engine
+// restarted with a different slot count re-sizes the gate within a
+// heartbeat. Daemon main wires the engine supervisor's Slots.
+// Nil = no gate: every job.start runs, the pre-#381 shape. A
+// negative answer reads as zero — a broken source closes the
+// gate, never opens it.
+//
 // Heartbeat overrides welcome.heartbeat_s when positive. The wire
 // value is whole seconds — right for production, useless for tests,
 // which inject a sub-second override here. Zero honors the wire.
@@ -83,7 +99,9 @@ type Config struct {
 	Daemon      protocol.DaemonReport // hello's inventory
 	// advertisement content; required — Run errors without it
 	Capacity func() *protocol.Capacity
-	Jobs     func(
+	// admission capacity; nil = no gate (the pre-#381 shape)
+	Slots func() int
+	Jobs  func(
 		ctx context.Context,
 		job *protocol.JobStart,
 		emit func(protocol.Message),
