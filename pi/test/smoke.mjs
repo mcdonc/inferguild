@@ -1,4 +1,4 @@
-// smoke.mjs — the pi extension's contract test (#188, #376).
+// smoke.mjs — the pi extension's contract test (#188, #376, #385).
 //
 // The extension is TypeScript loaded by an external product, so
 // this harness does not stub that product's seams: it loads the
@@ -14,13 +14,20 @@
 // the same way.
 //
 // What is covered: keyless registration with the /login door,
-// login storing the credential and the refresh that follows, a
-// wrong key rejected at the prompt, the GUILD_TOKEN ambient
+// registration with no hall at all, login minting the app key from
+// the member token and storing it (the label `pi` on the mint, the
+// member token never stored), login asking for the hall when none
+// is configured and persisting it to settings.json so the next
+// session does not ask again, the guild member config as an
+// optional token source (inline token, tokenfile, broken tokenfile
+// falling to the prompt) and an optional hall source, a refused
+// member token failing at the prompt, the GUILD_TOKEN ambient
 // fallback, offline snapshot restore, a dead hall keeping the
 // snapshot, an empty served set staying transient, the
-// settings.json hall, a broken apiKeyFile, tokenFile refusal, no
-// hall at all, an aborted login never resolving with a credential,
-// an unreachable hall reported as not answering, and one
+// settings.json hall, a broken apiKeyFile, tokenFile refusal, an
+// aborted login never resolving with a credential, an unreachable
+// hall reported as not answering, a re-login minting a fresh key,
+// the member token never becoming the ambient key, and one
 // end-to-end chat request proving the stored key reaches the wire
 // as the Authorization header and max_tokens rides the request the
 // engine reads.
@@ -30,7 +37,13 @@
 // binary does — the Go lanes own those.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,6 +91,14 @@ let servedSet = [
 let hallUp = true;
 const seenAuth = [];
 const chatRequests = [];
+// The member API's credential space (#385): the member tokens
+// POST /tokens accepts, the app keys the OpenAI-facing endpoints
+// accept (the legacy `good-key` plus every key this hall mints),
+// and the mints seen so far.
+const memberTokens = new Set(["mt_member1", "mt_member2"]);
+const appKeys = new Set(["good-key"]);
+const mints = [];
+const bearerOf = (req) => (req.headers.authorization ?? "").replace(/^Bearer /, "");
 const hall = createServer((req, res) => {
   if (!hallUp) {
     res.destroy();
@@ -85,7 +106,7 @@ const hall = createServer((req, res) => {
   }
   seenAuth.push(req.headers.authorization);
   if (req.url === "/v1/models") {
-    if (req.headers.authorization === "Bearer good-key") {
+    if (appKeys.has(bearerOf(req))) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ data: servedSet }));
     } else {
@@ -94,11 +115,36 @@ const hall = createServer((req, res) => {
     }
     return;
   }
+  if (req.method === "POST" && req.url === "/tokens") {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      if (!memberTokens.has(bearerOf(req))) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ detail: "unknown member token" }));
+        return;
+      }
+      let body;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString());
+      } catch {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ detail: "malformed body" }));
+        return;
+      }
+      mints.push({ auth: req.headers.authorization, label: body.label });
+      const key = `sk_minted_${mints.length}`;
+      appKeys.add(key);
+      res.writeHead(201, { "content-type": "application/json" });
+      res.end(JSON.stringify({ member: "cy", label: body.label, token: key }));
+    });
+    return;
+  }
   if (req.method === "POST" && req.url === "/v1/chat/completions") {
     const chunks = [];
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
-      if (req.headers.authorization !== "Bearer good-key") {
+      if (!appKeys.has(bearerOf(req))) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ detail: "unknown api key" }));
         return;
@@ -145,10 +191,34 @@ function freshAgentDir(settings) {
   return dir;
 }
 
+/** Reset the extension's input environment: a fresh agent dir
+ * (optionally carrying settings.json), an empty XDG config home so
+ * no guild config leaks in from the machine running the tests, and
+ * the GUILD_* variables set or unset as the test asks. */
+function resetEnv({
+  settings = null,
+  guildHall = HALL_URL,
+  guildToken = null,
+} = {}) {
+  process.env.PI_CODING_AGENT_DIR = freshAgentDir(settings);
+  process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "pi-ext-xdg-"));
+  if (guildHall) process.env.GUILD_HALL = guildHall;
+  else delete process.env.GUILD_HALL;
+  if (guildToken) process.env.GUILD_TOKEN = guildToken;
+  else delete process.env.GUILD_TOKEN;
+}
+
+/** Write the guild member config under the current XDG_CONFIG_HOME. */
+function writeGuildConfig(body) {
+  const dir = join(process.env.XDG_CONFIG_HOME, "guild");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "config.yaml"), body);
+}
+
 /** Load the extension with a stub pi runtime and return what it
- * registered. The factory reads settings.json and the environment
- * at call time, so each call sees the current PI_CODING_AGENT_DIR
- * / GUILD_* values. */
+ * registered. The factory reads settings.json, the guild config,
+ * and the environment at call time, so each call sees the current
+ * PI_CODING_AGENT_DIR / XDG_CONFIG_HOME / GUILD_* values. */
 async function loadExtension() {
   const registrations = [];
   const pi = { registerProvider: (arg) => registrations.push(arg) };
@@ -157,8 +227,9 @@ async function loadExtension() {
   return registrations;
 }
 
-/** A login interaction whose prompt always answers `key`. */
-const scriptedLogin = (key) => {
+/** A login interaction that answers the hall prompt with `hall` and
+ * the member-token prompt with `token`, recording every prompt. */
+const scriptedHallLogin = (hall, token) => {
   const prompts = [];
   const events = [];
   const controller = new AbortController();
@@ -170,7 +241,27 @@ const scriptedLogin = (key) => {
       signal: controller.signal,
       prompt: async (p) => {
         prompts.push(p);
-        return key;
+        return p.type === "text" ? hall : token;
+      },
+      notify: (e) => events.push(e),
+    },
+  };
+};
+
+/** A login interaction whose prompt always answers `answer`. */
+const scriptedLogin = (answer) => {
+  const prompts = [];
+  const events = [];
+  const controller = new AbortController();
+  return {
+    prompts,
+    events,
+    controller,
+    interaction: {
+      signal: controller.signal,
+      prompt: async (p) => {
+        prompts.push(p);
+        return answer;
       },
       notify: (e) => events.push(e),
     },
@@ -183,9 +274,7 @@ const credentials = new InMemoryCredentialStore();
 const modelsStore = new InMemoryModelsStore();
 
 // ---------- 1: hall via env, no key — registers keyless ----------
-process.env.PI_CODING_AGENT_DIR = freshAgentDir(null);
-process.env.GUILD_HALL = HALL_URL;
-delete process.env.GUILD_TOKEN;
+resetEnv();
 {
   const [provider] = await loadExtension();
   assert.ok(provider, "provider registered");
@@ -199,23 +288,32 @@ delete process.env.GUILD_TOKEN;
   console.log("ok 1 — keyless registration, /login door present");
 }
 
-// ---------- 2: login stores the key; refresh uses it ----------
+// ---------- 2: login mints the key; the member token is not kept ----------
 {
+  resetEnv();
   const [provider] = await loadExtension();
   const models = createModels({ credentials, modelsStore });
   models.setProvider(provider);
-  const { interaction, prompts, events } = scriptedLogin("good-key");
+  const { interaction, prompts, events } = scriptedLogin("mt_member1");
   const credential = await models.login("inferguild", "api_key", interaction);
   // The prompt type is secret; pi's CLI masks it. The TUI does not
   // mask login prompts for any provider — the docs say so.
   assert.deepEqual(prompts.map((p) => p.type), ["secret"]);
-  assert.deepEqual(credential, { type: "api_key", key: "good-key" });
-  assert.ok(events.some((e) => e.type === "progress"), "the check shows progress");
+  assert.deepEqual(credential, { type: "api_key", key: "sk_minted_1" });
+  assert.equal(mints.length, 1, "the login minted once");
+  assert.equal(mints[0].label, "pi", "the mint carries the pi label");
+  assert.equal(mints[0].auth, "Bearer mt_member1", "the mint carries the member token");
+  assert.ok(events.some((e) => e.type === "progress"), "the mint shows progress");
   const auth = await models.getAuth("inferguild");
-  assert.equal(auth.auth.apiKey, "good-key");
+  assert.equal(auth.auth.apiKey, "sk_minted_1");
   assert.equal(auth.auth.baseUrl, HALL_URL + "/v1");
   assert.equal(auth.source, "stored credential");
-  assert.deepEqual(await credentials.read("inferguild"), { type: "api_key", key: "good-key" });
+  const stored = await credentials.read("inferguild");
+  assert.deepEqual(stored, { type: "api_key", key: "sk_minted_1" });
+  assert.ok(
+    !JSON.stringify(stored).includes("mt_member1"),
+    "the member token is transient — pi stores the app key only",
+  );
   await models.refresh({ force: true, allowNetwork: true });
   const listed = models.getModels("inferguild");
   assert.equal(listed.length, 2);
@@ -233,25 +331,27 @@ delete process.env.GUILD_TOKEN;
   const second = listed.find((m) => m.id === "tiny-3b");
   assert.equal(second.contextWindow, 16384);
   assert.equal(second.label, "16K", "no wire label: the window suffix alone");
-  assert.equal(seenAuth.at(-1), "Bearer good-key", "the catalog fetch carries the stored key");
-  console.log("ok 2 — login stores the credential; refresh maps the served set");
+  assert.equal(seenAuth.at(-1), "Bearer sk_minted_1", "the catalog fetch carries the minted key");
+  console.log("ok 2 — login mints the key; refresh maps the served set; the member token is not stored");
 }
 
-// ---------- 3: a wrong key fails at login ----------
+// ---------- 3: a refused member token fails at login ----------
 {
+  resetEnv();
   const [provider] = await loadExtension();
   const models = createModels({ credentials, modelsStore });
   models.setProvider(provider);
-  const { interaction } = scriptedLogin("wrong-key");
+  const { interaction } = scriptedLogin("mt_wrong");
   await assert.rejects(
     () => models.login("inferguild", "api_key", interaction),
-    /the hall refused the key: 401 .*unknown api key/,
+    /the hall refused the member token: 401 .*unknown member token/,
   );
-  console.log("ok 3 — a wrong key fails at the prompt, not at first use");
+  console.log("ok 3 — a refused member token fails at the prompt, not at first use");
 }
 
 // ---------- 4: an aborted login never resolves with a credential ----------
 {
+  resetEnv();
   const [provider] = await loadExtension();
   // Called directly, not through Models.login: the extension must
   // own the invariant itself, not lean on pi's abort race.
@@ -259,35 +359,32 @@ delete process.env.GUILD_TOKEN;
   const login = provider.auth.apiKey.login({
     signal: controller.signal,
     prompt: async () => {
-      controller.abort(); // Esc pressed right after submitting the key
-      return "good-key";
+      controller.abort(); // Esc pressed right after submitting the token
+      return "mt_member1";
     },
     notify: () => {},
   });
   await assert.rejects(() => login, /Login cancelled/);
-  console.log("ok 4 — an aborted key check cancels the login, saves nothing");
+  console.log("ok 4 — an aborted mint cancels the login, saves nothing");
 }
 
-// ---------- 5: an unreachable hall is not a refused key ----------
+// ---------- 5: an unreachable hall is not a refused token ----------
 {
-  process.env.PI_CODING_AGENT_DIR = freshAgentDir(null);
-  process.env.GUILD_HALL = "http://127.0.0.1:1"; // nothing listens
+  resetEnv({ guildHall: "http://127.0.0.1:1" }); // nothing listens
   const [provider] = await loadExtension();
-  const { interaction } = scriptedLogin("good-key");
+  const { interaction } = scriptedLogin("mt_member1");
   await assert.rejects(
     () => provider.auth.apiKey.login(interaction),
     /the hall did not answer/,
   );
-  process.env.GUILD_HALL = HALL_URL;
   console.log("ok 5 — an unreachable hall reads as not answering, not refused");
 }
 
 // ---------- 6: ambient GUILD_TOKEN under no stored credential ----------
 {
   const freshCreds = new InMemoryCredentialStore();
-  process.env.GUILD_TOKEN = "good-key";
+  resetEnv({ guildToken: "good-key" });
   const [provider] = await loadExtension();
-  delete process.env.GUILD_TOKEN;
   const models = createModels({ credentials: freshCreds, modelsStore: new InMemoryModelsStore() });
   models.setProvider(provider);
   const auth = await models.getAuth("inferguild");
@@ -300,6 +397,7 @@ delete process.env.GUILD_TOKEN;
 
 // ---------- 7: offline start restores the snapshot ----------
 {
+  resetEnv();
   const [provider] = await loadExtension();
   const models = createModels({ credentials, modelsStore });
   models.setProvider(provider);
@@ -316,6 +414,7 @@ delete process.env.GUILD_TOKEN;
 // ---------- 8: a dead hall keeps the snapshot standing ----------
 {
   hallUp = false;
+  resetEnv();
   const [provider] = await loadExtension();
   const models = createModels({ credentials, modelsStore });
   models.setProvider(provider);
@@ -328,6 +427,7 @@ delete process.env.GUILD_TOKEN;
 // ---------- 9: an empty served set is transient, not remembered ----------
 {
   servedSet = [];
+  resetEnv();
   const [provider] = await loadExtension();
   const models = createModels({ credentials, modelsStore });
   models.setProvider(provider);
@@ -351,8 +451,7 @@ delete process.env.GUILD_TOKEN;
 
 // ---------- 10: settings.json hall, no key ----------
 {
-  process.env.PI_CODING_AGENT_DIR = freshAgentDir({ inferguild: { hall: HALL_URL } });
-  delete process.env.GUILD_HALL;
+  resetEnv({ settings: { inferguild: { hall: HALL_URL } }, guildHall: null });
   const [provider] = await loadExtension();
   assert.equal(provider.baseUrl, HALL_URL + "/v1");
   console.log("ok 10 — a settings.json hall registers the provider");
@@ -360,8 +459,9 @@ delete process.env.GUILD_TOKEN;
 
 // ---------- 11: a broken apiKeyFile registers keyless ----------
 {
-  process.env.PI_CODING_AGENT_DIR = freshAgentDir({
-    inferguild: { hall: HALL_URL, apiKeyFile: "/nonexistent/key" },
+  resetEnv({
+    settings: { inferguild: { hall: HALL_URL, apiKeyFile: "/nonexistent/key" } },
+    guildHall: null,
   });
   const errors = [];
   const orig = console.error;
@@ -381,27 +481,31 @@ delete process.env.GUILD_TOKEN;
 
 // ---------- 12: tokenFile refused by name ----------
 {
-  process.env.PI_CODING_AGENT_DIR = freshAgentDir({
-    inferguild: { hall: HALL_URL, tokenFile: "/tmp/x" },
+  resetEnv({
+    settings: { inferguild: { hall: HALL_URL, tokenFile: "/tmp/x" } },
+    guildHall: null,
   });
   const registered = await loadExtension();
   assert.equal(registered.length, 0, "tokenFile refuses registration");
   console.log("ok 12 — tokenFile still refused");
 }
 
-// ---------- 13: no hall anywhere — dormant ----------
+// ---------- 13: no hall anywhere — still registers, keyless ----------
 {
-  process.env.PI_CODING_AGENT_DIR = freshAgentDir(null);
-  delete process.env.GUILD_HALL;
-  delete process.env.GUILD_TOKEN;
-  const registered = await loadExtension();
-  assert.equal(registered.length, 0);
-  console.log("ok 13 — no hall: silent");
+  resetEnv({ guildHall: null });
+  const [provider] = await loadExtension();
+  assert.ok(provider, "the extension registers even with no hall (#385)");
+  assert.equal(provider.id, "inferguild");
+  assert.equal(provider.baseUrl, undefined, "no hall: no baseUrl yet");
+  const models = createModels({ credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore() });
+  models.setProvider(provider);
+  assert.equal(await models.getAuth("inferguild"), undefined, "keyless is not configured");
+  console.log("ok 13 — no hall: registers keyless, /login door present");
 }
 
 // ---------- 14: chat end to end — the stored key reaches the wire ----------
 {
-  process.env.GUILD_HALL = HALL_URL; // test 13 left no hall configured
+  resetEnv();
   const [provider] = await loadExtension();
   const models = createModels({ credentials, modelsStore });
   models.setProvider(provider);
@@ -416,10 +520,313 @@ delete process.env.GUILD_TOKEN;
     "the streamed reply parses",
   );
   assert.equal(chatRequests.length, 1);
-  assert.equal(seenAuth.at(-1), "Bearer good-key", "chat carries the stored key");
+  assert.equal(seenAuth.at(-1), "Bearer sk_minted_1", "chat carries the minted key");
   assert.equal(chatRequests[0].max_tokens, 8192, "max_tokens rides the field the engine reads");
   assert.equal(chatRequests[0].stream, true);
   console.log("ok 14 — chat: the stored key authorizes, max_tokens rides the wire");
+}
+
+// ---------- 15: the guild config registers the hall; login needs no input ----------
+{
+  resetEnv({ guildHall: null });
+  writeGuildConfig(`hall: ${HALL_URL}\ntoken: mt_member2\n`);
+  const [provider] = await loadExtension();
+  assert.ok(provider, "the config's hall registers the provider");
+  assert.equal(provider.baseUrl, HALL_URL + "/v1");
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const { interaction, prompts } = scriptedLogin("SHOULD_NOT_ASK");
+  const credential = await models.login("inferguild", "api_key", interaction);
+  assert.deepEqual(prompts, [], "the config's token is zero-input");
+  assert.deepEqual(credential, { type: "api_key", key: "sk_minted_2" });
+  assert.equal(mints.at(-1).auth, "Bearer mt_member2");
+  console.log("ok 15 — the guild config: hall registers, token mints, zero input");
+}
+
+// ---------- 16: the config's tokenfile supplies the member token ----------
+{
+  resetEnv({ guildHall: null });
+  const tokenPath = join(process.env.XDG_CONFIG_HOME, "guild", "token");
+  writeGuildConfig(`hall: ${HALL_URL}\ntokenfile: ${tokenPath}\n`); // makes the guild dir
+  writeFileSync(tokenPath, "mt_member1\n"); // trailing newline: trimmed
+  const [provider] = await loadExtension();
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const { interaction, prompts } = scriptedLogin("SHOULD_NOT_ASK");
+  const credential = await models.login("inferguild", "api_key", interaction);
+  assert.deepEqual(prompts, [], "the tokenfile is zero-input too");
+  assert.deepEqual(credential, { type: "api_key", key: "sk_minted_3" });
+  assert.equal(mints.at(-1).auth, "Bearer mt_member1");
+  console.log("ok 16 — the config's tokenfile mints without a prompt");
+}
+
+// ---------- 17: the hall's sources — settings beats config, config beats env ----------
+{
+  resetEnv({
+    settings: { inferguild: { hall: "http://127.0.0.1:9" } },
+    guildHall: "http://127.0.0.1:10",
+  });
+  writeGuildConfig(`hall: ${HALL_URL}\n`);
+  const [provider] = await loadExtension();
+  assert.equal(
+    provider.baseUrl,
+    "http://127.0.0.1:9/v1",
+    "the settings block wins over the guild config",
+  );
+  // And the config beats the variable: drop the settings block.
+  process.env.PI_CODING_AGENT_DIR = freshAgentDir(null);
+  process.env.GUILD_HALL = "http://127.0.0.1:10";
+  const [provider2] = await loadExtension();
+  assert.equal(
+    provider2.baseUrl,
+    HALL_URL + "/v1",
+    "the guild config wins over GUILD_HALL, as the CLI gives it",
+  );
+  console.log("ok 17 — settings.json > guild config > GUILD_HALL");
+}
+
+// ---------- 18: a config hall with no token falls to the prompt ----------
+{
+  resetEnv({ guildHall: null });
+  writeGuildConfig(`hall: ${HALL_URL}\n`);
+  const [provider] = await loadExtension();
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const { interaction, prompts } = scriptedLogin("mt_member1");
+  const credential = await models.login("inferguild", "api_key", interaction);
+  assert.equal(prompts.length, 1, "no config token: the secret prompt");
+  assert.equal(prompts[0].type, "secret");
+  assert.match(prompts[0].message, /member token/i);
+  assert.deepEqual(credential, { type: "api_key", key: "sk_minted_4" });
+  console.log("ok 18 — no config token: the prompt path mints");
+}
+
+// ---------- 19: a re-login mints a fresh key ----------
+{
+  resetEnv();
+  const [provider] = await loadExtension();
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const first = scriptedLogin("mt_member1");
+  assert.deepEqual(await models.login("inferguild", "api_key", first.interaction), {
+    type: "api_key",
+    key: "sk_minted_5",
+  });
+  const second = scriptedLogin("mt_member1");
+  assert.deepEqual(await models.login("inferguild", "api_key", second.interaction), {
+    type: "api_key",
+    key: "sk_minted_6",
+  });
+  const stored = await credentials.read("inferguild");
+  assert.deepEqual(stored, { type: "api_key", key: "sk_minted_6" }, "the fresh key replaces the stored one");
+  console.log("ok 19 — a re-login after a revoke mints a fresh key");
+}
+
+// ---------- 20: the member token never becomes the ambient key ----------
+{
+  resetEnv({ guildHall: null });
+  writeGuildConfig(`hall: ${HALL_URL}\ntoken: mt_member2\n`);
+  const [provider] = await loadExtension();
+  const models = createModels({
+    credentials: new InMemoryCredentialStore(),
+    modelsStore: new InMemoryModelsStore(),
+  });
+  models.setProvider(provider);
+  assert.equal(
+    await models.getAuth("inferguild"),
+    undefined,
+    "the member token is not an app key: keyless until login mints",
+  );
+  console.log("ok 20 — the config's member token stays out of the ambient key slot");
+}
+
+// ---------- 21: a broken tokenfile falls to the prompt ----------
+{
+  resetEnv({ guildHall: null });
+  writeGuildConfig(`hall: ${HALL_URL}\ntokenfile: /nonexistent/token\n`);
+  const errors = [];
+  const orig = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
+  let credential;
+  try {
+    const [provider] = await loadExtension();
+    const models = createModels({ credentials, modelsStore });
+    models.setProvider(provider);
+    const { interaction, prompts } = scriptedLogin("mt_member1");
+    credential = await models.login("inferguild", "api_key", interaction);
+    assert.equal(prompts.length, 1, "the broken tokenfile falls to the prompt");
+  } finally {
+    console.error = orig;
+  }
+  assert.ok(
+    errors.some((e) => e.includes("tokenfile") && e.includes("did not read")),
+    errors.join(" | "),
+  );
+  assert.deepEqual(credential, { type: "api_key", key: "sk_minted_7" });
+  console.log("ok 21 — a broken tokenfile warns and falls to the prompt");
+}
+
+// ---------- 22: the config read: comments, quotes, comment-only values ----------
+{
+  resetEnv({ guildHall: null });
+  const tokenPath = join(process.env.XDG_CONFIG_HOME, "guild", "token");
+  // Config A: the hall and the tokenfile carry trailing comments;
+  // the token is a comment-only value, so it stays unset and the
+  // tokenfile carries the member token.
+  writeGuildConfig(
+    `hall: ${HALL_URL}  # the guildhall\n` +
+      `token: # none inline\n` +
+      `tokenfile: ${tokenPath}  # mt_member1 waits here\n`,
+  );
+  writeFileSync(tokenPath, "mt_member1\n");
+  let [provider] = await loadExtension();
+  assert.equal(provider.baseUrl, HALL_URL + "/v1", "the hall read past its comment");
+  let models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  let { interaction, prompts } = scriptedLogin("SHOULD_NOT_ASK");
+  let credential = await models.login("inferguild", "api_key", interaction);
+  assert.deepEqual(prompts, [], "the tokenfile path is zero-input");
+  assert.deepEqual(credential, { type: "api_key", key: "sk_minted_8" });
+  assert.equal(mints.at(-1).auth, "Bearer mt_member1");
+  // Config B: a quoted token with a trailing comment.
+  writeGuildConfig(`hall: ${HALL_URL}\ntoken: "mt_member2"  # from guild join\n`);
+  [provider] = await loadExtension();
+  models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  ({ interaction, prompts } = scriptedLogin("SHOULD_NOT_ASK"));
+  credential = await models.login("inferguild", "api_key", interaction);
+  assert.deepEqual(prompts, [], "the quoted token is zero-input too");
+  assert.deepEqual(credential, { type: "api_key", key: "sk_minted_9" });
+  assert.equal(mints.at(-1).auth, "Bearer mt_member2");
+  console.log("ok 22 — the config read: trailing comments, quoted values, comment-only tokens");
+}
+
+// ---------- 23: no hall configured — login asks, mints, and persists the hall ----------
+{
+  resetEnv({ guildHall: null });
+  const [provider] = await loadExtension();
+  assert.equal(provider.baseUrl, undefined, "hall-less at registration");
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const { interaction, prompts } = scriptedHallLogin(HALL_URL, "mt_member1");
+  const credential = await models.login("inferguild", "api_key", interaction);
+  assert.deepEqual(
+    prompts.map((p) => p.type),
+    ["text", "secret"],
+    "login asks the hall first, then the member token",
+  );
+  assert.match(prompts[0].message, /hall/i);
+  assert.deepEqual(credential, { type: "api_key", key: "sk_minted_10" });
+  assert.equal(mints.at(-1).auth, "Bearer mt_member1");
+  assert.equal(mints.at(-1).label, "pi");
+  // The hall was persisted to settings.json, and the provider
+  // adopted it for this session.
+  const settingsPath = join(process.env.PI_CODING_AGENT_DIR, "settings.json");
+  const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
+  assert.equal(settings.inferguild.hall, HALL_URL, "the hall is remembered");
+  assert.ok(
+    !JSON.stringify(settings).includes("mt_member1"),
+    "settings.json carries the hall but never the member token",
+  );
+  assert.equal(provider.baseUrl, HALL_URL + "/v1", "the session adopts the hall");
+  // The catalog refresh now works against the learned hall.
+  await models.refresh({ force: true, allowNetwork: true });
+  assert.equal(models.getModels("inferguild").length, 2);
+  console.log("ok 23 — no hall: login asks, mints, and persists the hall to settings.json");
+}
+
+// ---------- 24: the next session finds the persisted hall — no hall prompt ----------
+{
+  // Same agent dir as test 23 (settings.json now carries the hall);
+  // a fresh load simulates the next pi session.
+  const [provider] = await loadExtension();
+  assert.equal(provider.baseUrl, HALL_URL + "/v1", "the persisted hall registers");
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const { interaction, prompts } = scriptedHallLogin("SHOULD_NOT_ASK", "mt_member2");
+  await models.login("inferguild", "api_key", interaction);
+  assert.deepEqual(
+    prompts.map((p) => p.type),
+    ["secret"],
+    "the hall is known: only the member token is asked",
+  );
+  console.log("ok 24 — the next session finds the hall without asking");
+}
+
+// ---------- 25: an aborted login that asked for the hall persists nothing ----------
+{
+  resetEnv({ guildHall: null });
+  const [provider] = await loadExtension();
+  const controller = new AbortController();
+  const prompts = [];
+  const login = provider.auth.apiKey.login({
+    signal: controller.signal,
+    prompt: async (p) => {
+      prompts.push(p);
+      if (p.type === "secret") controller.abort(); // Esc after submitting the token
+      return p.type === "text" ? HALL_URL : "mt_member1";
+    },
+    notify: () => {},
+  });
+  await assert.rejects(() => login, /Login cancelled/);
+  assert.deepEqual(
+    prompts.map((p) => p.type),
+    ["text", "secret"],
+    "the hall was asked before the cancel",
+  );
+  const settingsPath = join(process.env.PI_CODING_AGENT_DIR, "settings.json");
+  const persisted = existsSync(settingsPath)
+    ? JSON.parse(readFileSync(settingsPath, "utf8"))
+    : null;
+  assert.ok(
+    persisted === null || !persisted.inferguild?.hall,
+    "an aborted login leaves no hall in settings.json",
+  );
+  console.log("ok 25 — an aborted login that asked for the hall persists nothing");
+}
+
+// ---------- 26: an indented hall: is not this file's hall — login asks instead ----------
+{
+  resetEnv({ guildHall: null });
+  // A nested `hall:` the guild CLI would reject. The extension must
+  // ignore it rather than send the member token to that address.
+  writeGuildConfig("profiles:\n  work:\n    hall: http://127.0.0.1:9\n");
+  const [provider] = await loadExtension();
+  assert.equal(
+    provider.baseUrl,
+    undefined,
+    "a nested hall: is ignored, so no hall at registration",
+  );
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const { interaction, prompts } = scriptedHallLogin(HALL_URL, "mt_member1");
+  const credential = await models.login("inferguild", "api_key", interaction);
+  assert.equal(prompts[0].type, "text", "login asks for the hall instead");
+  assert.equal(mints.at(-1).auth, "Bearer mt_member1", "the real member token minted");
+  assert.deepEqual(credential, { type: "api_key", key: "sk_minted_12" });
+  console.log("ok 26 — an indented hall: is ignored; login asks instead");
+}
+
+// ---------- 27: a settings write that fails does not orphan the minted key ----------
+{
+  resetEnv({ guildHall: null });
+  // Make settings.json a directory so the remember-write fails with
+  // EISDIR even for root. The key is already minted, so the login
+  // must still hand back the credential.
+  mkdirSync(join(process.env.PI_CODING_AGENT_DIR, "settings.json"), {
+    recursive: true,
+  });
+  const [provider] = await loadExtension();
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const { interaction } = scriptedHallLogin(HALL_URL, "mt_member1");
+  const credential = await models.login("inferguild", "api_key", interaction);
+  assert.deepEqual(
+    credential,
+    { type: "api_key", key: "sk_minted_13" },
+    "the key is returned despite the failed write",
+  );
+  console.log("ok 27 — a failed settings write does not orphan the minted key");
 }
 
 hall.close();

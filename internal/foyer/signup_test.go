@@ -129,8 +129,8 @@ func TestSignupFormMints(t *testing.T) {
 
 		"machine with a graphics card to use the guild",
 		"Using pi?",
-		"settings.json",
-		"guild issue --label pi",
+		"credential store",
+		"hall's address",
 		"/login inferguild",
 	} {
 		if !strings.Contains(body, want) {
@@ -139,6 +139,15 @@ func TestSignupFormMints(t *testing.T) {
 	}
 	if strings.Contains(body, "curl -fsSL") {
 		t.Error("no release channel, yet the joined page printed a fetch line")
+	}
+	// #385: the pi steps shrank to install and /login — the mint
+	// step and the settings.json block are gone, and login asks
+	// for the hall rather than reading a guild config.
+	if strings.Contains(body, "guild issue --label pi") {
+		t.Error("the joined page still teaches the guild issue mint step for pi")
+	}
+	if strings.Contains(body, `"inferguild":`) {
+		t.Error("the joined page still renders the settings.json pi block")
 	}
 	if strings.Count(body, "mt_one") != 1 {
 		t.Errorf("the token renders %d times; once is the contract",
@@ -149,10 +158,8 @@ func TestSignupFormMints(t *testing.T) {
 		strings.Contains(body, "GUILD_HALL") {
 		t.Error("the joined page teaches the CLI's member-token env vars to pi")
 	}
-	// The origin branch stamps the hall address into the pi block;
-	// the no-origin phrasing stays out of it.
 	if strings.Contains(body, "this page's address") {
-		t.Error("the origin branch used the no-origin hall phrasing")
+		t.Error("the joined page used the no-origin hall phrasing")
 	}
 
 	status, body = postForm(t,
@@ -231,8 +238,8 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 // that stamps no usable web origin hands the member the bare token and
 // the password-manager advice — the config block stays away, and the
 // token still renders exactly once. The pi paragraph still renders
-// (#342's nits), and with no origin to stamp its hall is the page's
-// own address.
+// (#342's nits); since #385 it teaches no settings.json block and no
+// guild issue mint step — /login mints the key itself.
 func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	srv := startSignupSurface(t, &foyer.Surface{
 		Name: "Longhall", Origin: "ftp://127.0.0.1:8080",
@@ -254,8 +261,6 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 		"<pre>mt_one</pre>",
 
 		"Using pi?",
-		"settings.json",
-		"this page's address",
 		"/login inferguild",
 	} {
 		if !strings.Contains(body, want) {
@@ -264,6 +269,13 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	}
 	if strings.Contains(body, "hall: ftp://") {
 		t.Error("the config block rendered without a usable origin")
+	}
+	if strings.Contains(body, `"inferguild":`) ||
+		strings.Contains(body, "this page's address") {
+		t.Error("the pi steps still render the settings.json hall block")
+	}
+	if strings.Contains(body, "guild issue --label pi") {
+		t.Error("the pi steps still render the guild issue mint step")
 	}
 	if strings.Count(body, "mt_one") != 1 {
 		t.Errorf("the token renders %d times; once is the contract",
