@@ -329,6 +329,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#get-the-guild-binary" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Get the guild binary
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Get the guild binary">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#check-the-sums-optional" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Check the sums (optional)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#rather-use-a-terminal" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -948,6 +976,34 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#get-the-guild-binary" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Get the guild binary
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Get the guild binary">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#check-the-sums-optional" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Check the sums (optional)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#rather-use-a-terminal" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1032,9 +1088,44 @@ private:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>chmod<span class="w"> </span><span class="m">600</span><span class="w"> </span>~/.config/guild/config.yaml
 </span></code></pre></div>
 <p>You are a member now.</p>
+<h2 id="get-the-guild-binary">Get the guild binary<a class="headerlink" href="#get-the-guild-binary" title="Permanent link">&para;</a></h2>
+<p>The member verbs live in the <code>guild</code> binary. The hall serves a
+release set under <code>/release</code>. The set holds one tarball per
+platform, plus the <code>SHA256SUMS</code> checksum file. Linux x86, Linux
+ARM, and Apple Silicon Macs get a tarball. An Intel Mac does not.</p>
+<p>The invite mail carries a signup link. The link starts with
+the hall's URL. The page after you join shows a one-liner for
+the fetch. Swap the hall's URL in:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://guildhall.example/release/guild-<span class="k">$(</span>uname<span class="w"> </span>-s<span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span>A-Z<span class="w"> </span>a-z<span class="k">)</span>-<span class="k">$(</span>uname<span class="w"> </span>-m<span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span><span class="s1">'s/x86_64/amd64/;s/aarch64\|arm64/arm64/'</span><span class="k">)</span>.tar.gz<span class="w"> </span><span class="p">|</span><span class="w"> </span>tar<span class="w"> </span>-xz<span class="w"> </span>guild
+</span></code></pre></div>
+<p>The <code>guild</code> binary unpacks into the current directory. Move it
+somewhere on your <code>PATH</code>, or run it as <code>./guild</code>.</p>
+<p>Some halls serve no release set. Ask the founder for the install
+command.</p>
+<h3 id="check-the-sums-optional">Check the sums (optional)<a class="headerlink" href="#check-the-sums-optional" title="Permanent link">&para;</a></h3>
+<p>The one-liner above skips the checksum check. To check the
+download, fetch the tarball and the sums as files first, then
+unpack. One file is checked, not the whole set. macOS ships
+<code>shasum</code>, not <code>sha256sum</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nv">goos</span><span class="o">=</span><span class="k">$(</span>uname<span class="w"> </span>-s<span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span>A-Z<span class="w"> </span>a-z<span class="k">)</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="k">case</span><span class="w"> </span><span class="k">$(</span>uname<span class="w"> </span>-m<span class="k">)</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>x86_64<span class="o">)</span><span class="w"> </span><span class="nv">goarch</span><span class="o">=</span>amd64<span class="w"> </span><span class="p">;;</span><span class="w"> </span>aarch64<span class="p">|</span>arm64<span class="o">)</span><span class="w"> </span><span class="nv">goarch</span><span class="o">=</span>arm64<span class="w"> </span><span class="p">;;</span><span class="w"> </span><span class="k">esac</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://guildhall.example/release/guild-<span class="nv">$goos</span>-<span class="nv">$goarch</span>.tar.gz<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span>-o<span class="w"> </span>guild-<span class="nv">$goos</span>-<span class="nv">$goarch</span>.tar.gz
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://guildhall.example/release/SHA256SUMS<span class="w"> </span>-o<span class="w"> </span>SHA256SUMS
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="nv">sum</span><span class="o">=</span><span class="s2">"sha256sum -c -"</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="nb">command</span><span class="w"> </span>-v<span class="w"> </span>sha256sum<span class="w"> </span>&gt;/dev/null<span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nv">sum</span><span class="o">=</span><span class="s2">"shasum -a 256 -c -"</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="k">if</span><span class="w"> </span>grep<span class="w"> </span><span class="s2">"guild-</span><span class="nv">$goos</span><span class="s2">-</span><span class="nv">$goarch</span><span class="s2">.tar.gz</span>$<span class="s2">"</span><span class="w"> </span>SHA256SUMS<span class="w"> </span><span class="p">|</span><span class="w"> </span><span class="nv">$sum</span><span class="p">;</span><span class="w"> </span><span class="k">then</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">  </span>tar<span class="w"> </span>-xzf<span class="w"> </span>guild-<span class="nv">$goos</span>-<span class="nv">$goarch</span>.tar.gz
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="k">else</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"checksum failed: the download is tampered — nothing was extracted"</span>
+</span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="k">fi</span>
+</span></code></pre></div>
+<p>The <code>if</code> gates the unpack. A failed check extracts nothing and
+runs nothing.</p>
 <h2 id="rather-use-a-terminal">Rather use a terminal?<a class="headerlink" href="#rather-use-a-terminal" title="Permanent link">&para;</a></h2>
 <p><code>guild join</code> does the same thing:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>guild<span class="w"> </span>join<span class="w"> </span>&lt;your-invite-code&gt;
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>guild<span class="w"> </span>join<span class="w"> </span>&lt;your-invite-code&gt;
 </span></code></pre></div>
 <p>It prints the invite, asks for your name, and prints your token
 once. It writes no config file. Save the token in your config file
