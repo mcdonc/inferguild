@@ -59,11 +59,14 @@ credited, in one entry. You draw only up to the cap. The cap
 resets on the sweep interval. The cap bounds what a leaked key can
 take.
 
-With no cap, the hall refuses the request instead. The refusal is
-a 402. The design calls for a founding mint to seed the box at
-launch, so a new member at the floor has somewhere to draw. The
-software does not mint yet. Until it does, the box holds only what
-the sweeps put there.
+With no cap, the hall refuses the request instead. With a cap, the
+hall still refuses when your cap is spent or the box is dry. The
+refusal is a 402.
+
+The design calls for a founding mint to seed the box at launch, so
+a new member at the floor has somewhere to draw. The software does
+not mint yet. Until it does, the box holds only what the sweeps and
+the gifts put there.
 
 ## Gifts
 

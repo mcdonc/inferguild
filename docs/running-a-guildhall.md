@@ -12,25 +12,35 @@ hall. A small VPS is enough.
 
 ## First boot
 
-1. Make the state directory. Mint the catalog key into it. The
-   private key goes to the file, at mode 600. The public half
-   prints to stdout:
+Run the hall as its own user. Every step below runs as that user,
+so the ledger and the key belong to it.
+
+1. Make the user and the state directory, owned by the user:
 
    ```bash
-   sudo mkdir -p /var/lib/guildhall
-   sudo guildhall catalog keygen --output /var/lib/guildhall/catalog.pem
+   sudo useradd --system --home-dir /var/lib/guildhall guildhall
+   sudo install -d -o guildhall -g guildhall -m 750 /var/lib/guildhall
+   ```
+
+2. Mint the catalog key into it. The private key goes to the file,
+   at mode 600. The public half prints to stdout:
+
+   ```bash
+   sudo -u guildhall guildhall catalog keygen --output /var/lib/guildhall/catalog.pem
    ```
 
    Keep the private key in the state directory. Give the public half
    to the members who set up a machine by hand.
 
-2. Mint your own member token. It makes you the first member:
+3. Mint your own member token. You become the first member when you
+   first use it:
 
    ```bash
-   guildhall token issue --member <your-name> --ledger /var/lib/guildhall/ledger.db
+   sudo -u guildhall guildhall token issue --member <your-name> \
+     --ledger /var/lib/guildhall/ledger.db
    ```
 
-3. Start the hall:
+4. Start the hall as the `guildhall` user:
 
    ```bash
    guildhall --addr 0.0.0.0:443 \
@@ -40,8 +50,12 @@ hall. A small VPS is enough.
      --founder <your-name>
    ```
 
-On NixOS, the `services.guildhall` module writes the unit for you.
-[The guildhall CLI](guildhall-cli.md) lists every flag.
+   Run it under systemd, with `User=guildhall`. The service file is
+   yours to write on a plain Linux host.
+
+On NixOS, the `services.guildhall` module writes the unit for you
+and owns the directory the same way. [The guildhall CLI](guildhall-cli.md)
+lists every flag.
 
 ## The state directory
 

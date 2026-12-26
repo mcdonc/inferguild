@@ -6,9 +6,9 @@ member's map of it.
 Every member verb reads the hall's URL from your config file, under
 `hall`. `--hall <url>` overrides the file for one call. `$GUILD_HALL`
 fills in when the file has no `hall`. A URL with no port uses the
-scheme's standard port. The serving verbs read `--guildhall` and
-`--state` instead: the daemon's own state directory, and the hall's
-node URL.
+scheme's standard port. The serving verbs read `--state` and
+`--guildhall` instead: the daemon's own state directory, and the
+hall's base URL for `status`.
 
 ## The config file
 
@@ -41,7 +41,6 @@ when it is not.
 | `revoke`         | revoke one of your API keys by its plaintext.             |
 | `address set`    | re-point the club's mail for you.                         |
 | `tab`            | your balance, floor, entries, and standing.               |
-| `status`         | your ledger numbers and this machine's serving state.     |
 | `leaderboard`    | the guild's one board.                                    |
 | `fleet`          | the nodes online and the models they serve.               |
 | `nodes`          | the machines holding identities on your account.          |
@@ -64,9 +63,8 @@ when it is not.
 | `setup`   | the guided intake: `probe`, `locate`, `check`, `write`, `schema`.           |
 
 The serving verbs read the state directory, `~/.local/state/guild`
-by default. `--state <dir>` selects another. `status` reads the
-config file's `hall` for the ledger half, the way the member verbs
-do, and the state directory for the serving half.
+by default. `--state <dir>` selects another. `status` also reads the
+config file's `hall`, the way the member verbs do.
 
 ## Invitations
 
