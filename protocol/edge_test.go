@@ -139,8 +139,9 @@ func TestDecodeHugeValues(t *testing.T) {
 	}
 
 	// In-range extremes are values, not refusals: MaxInt64 in the
-	// wire's 64-bit integer fields, MaxInt32 in an int field, and a
-	// string a full frame wide.
+	// wire's 64-bit integer fields, MaxInt32 in an int field (the
+	// largest value in-range on every platform Go defines an int),
+	// and a string a full frame wide.
 	m, err := Decode([]byte(
 		`{"v":1,"type":"welcome","mid":"m","ts":"2025-01-01T00:00:00Z",` +
 			`"heartbeat_s":9223372036854775807,"catalog_version":2147483647,` +
@@ -204,6 +205,14 @@ func edgeEnv(typ, mid string, ts time.Time) Envelope {
 func TestRoundTripEdgeValues(t *testing.T) {
 	offsetTS := parseTS(t, "2025-06-01T12:00:00+05:45")
 	nanoTS := parseTS(t, "2025-06-01T12:00:00.123456789Z")
+
+	capsDispatch := &ChallengeDispatch{
+		Envelope:  env(TypeChallengeDispatch, "m"),
+		Challenge: strings.Repeat("c", MaxChallengeIDLen),
+		Model:     strings.Repeat("m", MaxChallengeIDLen),
+		Signature: "ed25519:x",
+		Probes:    probesAtTheCaps(),
+	}
 
 	msgs := []struct {
 		name string
@@ -334,13 +343,7 @@ func TestRoundTripEdgeValues(t *testing.T) {
 		},
 		{
 			"challenge.dispatch at the caps",
-			&ChallengeDispatch{
-				Envelope:  env(TypeChallengeDispatch, "m"),
-				Challenge: strings.Repeat("c", MaxChallengeIDLen),
-				Model:     strings.Repeat("m", MaxChallengeIDLen),
-				Signature: "ed25519:x",
-				Probes:    probesAtTheCaps(),
-			},
+			capsDispatch,
 		},
 		{
 			"challenge.result empty everything",
@@ -434,13 +437,21 @@ func TestRoundTripEdgeValues(t *testing.T) {
 	for _, tc := range msgs {
 		roundTrip(t, tc.name, tc.msg)
 	}
+
+	// The at-the-caps fixture is also a set the validator accepts:
+	// the wire's round-trip edge and the validator's acceptance edge
+	// are the same shape, pinned by one fixture.
+	if err := ValidateChallenge(capsDispatch); err != nil {
+		t.Fatalf("at-the-caps dispatch refused by ValidateChallenge: %v", err)
+	}
 }
 
 // probesAtTheCaps builds a probe set with every count and bound at
 // its cap: MaxChallengeProbes probes, MaxChallengeTokens tokens,
 // MaxChallengeTopLogprobs alternatives, and distinct ids — the set
-// both round-trips and passes ValidateChallenge, so the wire edges
-// and the validator's acceptance edge stay the same fixture.
+// both round-trips and passes ValidateChallenge (TestRoundTripEdge
+// Values asserts both), so the wire edges and the validator's
+// acceptance edge stay the same fixture.
 func probesAtTheCaps() []ChallengeProbe {
 	probes := make([]ChallengeProbe, MaxChallengeProbes)
 	for i := range probes {

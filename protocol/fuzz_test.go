@@ -149,9 +149,9 @@ func addSkewSeeds(f *testing.F) {
 // first byte, and one byte short of the whole frame — and the
 // deterministic sweep (TestDecodeEveryTruncation) walks every offset
 // plus the closed-early forms; these seeds point the mutation engine
-// at the same terrain.
+// at the prefix terrain.
 func addTruncationSeeds(f *testing.F) {
-	for _, cut := range []int{1, 17, 31, 59, 73, 87, 105, 199, 313, 457} {
+	for _, cut := range []int{1, 17, 31, 59, 73, 87, 105, 179, 251} {
 		frames := []string{
 			fuzzHello, fuzzJobStart, fuzzChallengeDispatch,
 		}
@@ -167,13 +167,14 @@ func addTruncationSeeds(f *testing.F) {
 }
 
 // addHugeSeeds seeds the hostile-size shapes (issue #364): integer
-// overflow on the welcome, error, and challenge-result numeric
-// fields, a float past float64's range, a near-MaxFrameBytes string,
-// a timestamp outside RFC3339's years, and nesting an order of
-// magnitude inside encoding/json's limit (the deterministic sweep
-// pins the past-the-limit refusal). Every one is an error or a
-// value, never a panic; TestDecodeHugeValues pins each refusal by
-// name.
+// overflow on the welcome and error numeric fields, a float past
+// float64's range on a challenge-result field, a 64 KiB string (a
+// sixteenth of MaxFrameBytes; the deterministic test pins the
+// full-scale case), a timestamp outside RFC3339's years, and nesting
+// an order of magnitude inside encoding/json's limit (the
+// deterministic sweep pins the past-the-limit refusal). Every one
+// is an error or a value, never a panic; TestDecodeHugeValues pins
+// each refusal by name.
 func addHugeSeeds(f *testing.F) {
 	f.Add([]byte(
 		`{"v":1,"type":"welcome","mid":"m","ts":"2025-01-01T00:00:00Z",` +
