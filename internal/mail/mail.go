@@ -7,16 +7,21 @@
 // STARTTLS is verified against the dial host, except for a loopback
 // relay (127.0.0.1, ::1, or localhost), which skips the certificate
 // check (#322): a MITM there requires prior control of the machine,
-// at which point the certificate buys nothing. A configured relay
-// that refuses the message is the caller's error to log loudly —
-// invites are load-bearing mail, so a dead relay is an error line,
-// not a quiet warning.
+// at which point the certificate buys nothing. A refusal splits in
+// two (#323): the 4xx family is temporary, and SendWithRetry
+// retries it inside a bounded budget on fresh conversations; a
+// permanent refusal (5xx) or an exhausted budget ends the loop and
+// hands the error back. A configured relay that refuses the message
+// is then the caller's error to log loudly — invites are
+// load-bearing mail, so a dead relay is an error line, not a quiet
+// warning.
 package mail
 
 import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/smtp"
@@ -35,6 +40,15 @@ type Sender interface {
 // sender past it.
 const sessionBudget = 30 * time.Second
 
+// errQuitDelivered marks a failure in the quit phase: the DATA was
+// already accepted — the 250 to the closing dot — and the mail sits
+// in the relay's queue. The conversation's exit is not the mail's
+// fate: a relay that answers QUIT with the 4xx family's closing
+// reply (421 is legitimate at shutdown, RFC 5321 §4.3.2) must not
+// earn a retry, because the retry would deliver the mail twice.
+// SendWithRetry reads the marker and stops (#323).
+var errQuitDelivered = errors.New("mail: quit after delivery")
+
 // SMTP sends through a plain SMTP relay at Addr (host:port),
 // using From as the envelope and header sender. STARTTLS is used
 // when the relay advertises it; plain text is the fallback, not a
@@ -50,7 +64,11 @@ type SMTP struct {
 	Timeout time.Duration
 }
 
-// Send delivers one plain-text mail. The recipient address and the
+// Send delivers one plain-text mail, one attempt: it never
+// retries. A greylist window runs minutes and outlives the
+// session, and some callers (the absence sweep) retry on their own
+// cadence, so the retry budget is the caller's choice —
+// SendWithRetry carries it (#323). The recipient address and the
 // subject are header content: a line break in either is an
 // injection, not a typo, and the send refuses both before the
 // conversation starts. The body is safe by construction (DATA is
@@ -87,7 +105,7 @@ func (s *SMTP) Send(to, subject, body string) error {
 		return err
 	}
 	if err := c.Quit(); err != nil {
-		return fmt.Errorf("mail: quit: %w", err)
+		return fmt.Errorf("%w: %w", errQuitDelivered, err)
 	}
 	return nil
 }
