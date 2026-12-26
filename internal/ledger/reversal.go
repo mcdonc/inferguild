@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger/queries"
@@ -32,6 +33,13 @@ const reversalJobSuffix = ":rev"
 // they stood before the job and the total is unchanged. It is a
 // refund, not a burn: no groats leave circulation, and the operator
 // is not driven below zero by a loss they never kept.
+//
+// Two kinds of original are refused. A voided entry's credit leg
+// counted nowhere (#36's pre-#336 burn), so a mirror would move the
+// burn onto the operator: there is nothing to refund. A non-spend
+// entry is not metered work — the gift, draw, sweep, and reversal
+// entries are not what the review queue lists, and the verb is not
+// for unwinding them.
 //
 // job names the original entry. The reversal carries job with a
 // ":rev" suffix, so reversing the same job twice is refused by the
@@ -59,6 +67,20 @@ func (s *Store) Reverse(job string) (int64, error) {
 				"ledger: reversal: reading job %s: %w", job, err,
 			)
 		}
+		if orig.Voided != 0 {
+			return fmt.Errorf(
+				"ledger: reversal: job %s is voided; its credit leg never "+
+					"paid the operator, there is nothing to refund",
+				job,
+			)
+		}
+		if orig.Kind != "spend" {
+			return fmt.Errorf(
+				"ledger: reversal: job %s is a %q entry, not a spend; "+
+					"only metered spend is reversible",
+				job, orig.Kind,
+			)
+		}
 		revJob := job + reversalJobSuffix
 		if _, err := q.GetEntryByJob(ctx, revJob); err == nil {
 			return fmt.Errorf(
@@ -69,8 +91,9 @@ func (s *Store) Reverse(job string) (int64, error) {
 				"ledger: reversal: checking job %s: %w", job, err,
 			)
 		}
+		now := formatTS(time.Now())
 		id, err = q.AppendEntry(ctx, queries.AppendEntryParams{
-			Ts:     formatTS(time.Now()),
+			Ts:     now,
 			Debit:  orig.Credit,
 			Credit: orig.Debit,
 			Groats: orig.Groats,
@@ -80,10 +103,20 @@ func (s *Store) Reverse(job string) (int64, error) {
 			Model:  orig.Model,
 		})
 		if err != nil {
+			// Two processes over one ledger can pass the once-gate
+			// together, and the per-job index then refuses the second
+			// insert. The transaction rolls back — the money never
+			// moved — so the loser reports the same refusal the
+			// sequential path gives, not the raw constraint.
+			if isUniqueJobViolation(err) {
+				return fmt.Errorf(
+					"ledger: reversal: job %s is already reversed", job,
+				)
+			}
 			return fmt.Errorf("ledger: reversal: appending: %w", err)
 		}
 		_, err = q.InsertMemberEvent(ctx, queries.InsertMemberEventParams{
-			Ts:     formatTS(time.Now()),
+			Ts:     now,
 			Member: orig.Credit,
 			Kind:   EventReversal,
 			Detail: fmt.Sprintf(
@@ -97,4 +130,14 @@ func (s *Store) Reverse(job string) (int64, error) {
 		return 0, err
 	}
 	return id, nil
+}
+
+// isUniqueJobViolation reports whether err is the per-job index's
+// refusal — the cross-process double-reversal the once-gate check
+// cannot see. The driver's message is matched as text; the internal
+// test pins it against the real error so a driver reword cannot
+// silently widen the match away.
+func isUniqueJobViolation(err error) bool {
+	return err != nil &&
+		strings.Contains(err.Error(), "UNIQUE constraint failed: journal.job")
 }

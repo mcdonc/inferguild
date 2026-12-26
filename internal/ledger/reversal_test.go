@@ -44,6 +44,11 @@ func TestReverseUnwindsAFlaggedJob(t *testing.T) {
 	if e, _ := s.Earnings("alice"); e != 0 {
 		t.Errorf("alice earnings after reversal = %d, want 0", e)
 	}
+	// The operator's earnings are net of the refund: the credited
+	// 500 went back, so serving no longer paid it to him.
+	if e, _ := s.Earnings("bob"); e != 0 {
+		t.Errorf("bob earnings after reversal = %d, want 0 — net of the refund", e)
+	}
 	// The reversal entry mirrors the spend.
 	entries, err := s.Entries()
 	if err != nil {
@@ -89,5 +94,62 @@ func TestReverseUnwindsAFlaggedJob(t *testing.T) {
 	if _, err := s.Reverse("j_999"); err == nil ||
 		!strings.Contains(err.Error(), "j_999") {
 		t.Errorf("Reverse(j_999) = %v; want an error naming the job", err)
+	}
+}
+
+// TestReverseRefusesWhatItCannotRefund pins the guards on the
+// reversal (#339, review): a voided original never paid the
+// operator, so a mirror would move the burn onto them; a non-spend
+// entry is not metered work, and the verb is not for unwinding it —
+// not even another reversal.
+func TestReverseRefusesWhatItCannotRefund(t *testing.T) {
+	s := openStore(t)
+	for _, m := range []string{"alice", "bob"} {
+		if err := s.EnsureMember(m); err != nil {
+			t.Fatalf("EnsureMember %s: %v", m, err)
+		}
+	}
+	// A voided spend: its credit leg counted nowhere, so there is
+	// nothing to refund.
+	if _, err := s.Append(ledger.Entry{
+		Debit: "alice", Credit: "bob", Groats: 500, Kind: "spend",
+		Job: "j_1", Node: "n_1", Model: "m1", Voided: true,
+	}); err != nil {
+		t.Fatalf("append voided spend: %v", err)
+	}
+	if _, err := s.Reverse("j_1"); err == nil ||
+		!strings.Contains(err.Error(), "voided") {
+		t.Errorf("Reverse(voided j_1) = %v; want a refusal naming the void", err)
+	}
+	// A gift is not metered work.
+	if _, err := s.Append(ledger.Entry{
+		Debit: "alice", Credit: "bob", Groats: 100, Kind: "gift",
+		Job: "j_2", Note: "a gift",
+	}); err != nil {
+		t.Fatalf("append gift: %v", err)
+	}
+	if _, err := s.Reverse("j_2"); err == nil ||
+		!strings.Contains(err.Error(), "gift") {
+		t.Errorf("Reverse(gift j_2) = %v; want a refusal naming the kind", err)
+	}
+	// A real spend, reversed once; the reversal itself is not
+	// reversible either.
+	if _, err := s.Append(ledger.Entry{
+		Debit: "alice", Credit: "bob", Groats: 500, Kind: "spend",
+		Job: "j_3", Node: "n_1", Model: "m1",
+	}); err != nil {
+		t.Fatalf("append spend: %v", err)
+	}
+	if _, err := s.Reverse("j_3"); err != nil {
+		t.Fatalf("Reverse(j_3): %v", err)
+	}
+	if _, err := s.Reverse("j_3:rev"); err == nil ||
+		!strings.Contains(err.Error(), "reversal") {
+		t.Errorf("Reverse(j_3:rev) = %v; want a refusal naming the kind", err)
+	}
+	// The guards moved no money: bob keeps the gift, the voided
+	// credit never counted, and the spend and its refund cancel.
+	if bal, _ := s.Balance("bob"); bal != 100 {
+		t.Errorf("bob balance = %d, want 100 — the guards moved nothing", bal)
 	}
 }

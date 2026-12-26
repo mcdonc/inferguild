@@ -34,7 +34,9 @@ SELECT COALESCE(SUM(CASE WHEN credit = ? AND voided = 0 THEN groats ELSE 0 END),
 FROM journal;
 
 -- name: EarningsOf :one
-SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0 AND kind NOT IN ('gift', 'reversal');
+SELECT CAST(COALESCE(SUM(CASE WHEN credit = ? AND kind NOT IN ('gift', 'reversal') THEN groats ELSE 0 END), 0)
+     - COALESCE(SUM(CASE WHEN debit = ? AND kind = 'reversal' THEN groats ELSE 0 END), 0) AS INTEGER)
+FROM journal WHERE voided = 0;
 
 -- name: ReplayJournal :many
 SELECT debit, credit, groats, voided, ts FROM journal ORDER BY entry;

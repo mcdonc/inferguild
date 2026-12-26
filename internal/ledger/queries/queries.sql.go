@@ -483,11 +483,18 @@ func (q *Queries) DraftInvitation(ctx context.Context, arg DraftInvitationParams
 }
 
 const earningsOf = `-- name: EarningsOf :one
-SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0 AND kind NOT IN ('gift', 'reversal')
+SELECT CAST(COALESCE(SUM(CASE WHEN credit = ? AND kind NOT IN ('gift', 'reversal') THEN groats ELSE 0 END), 0)
+     - COALESCE(SUM(CASE WHEN debit = ? AND kind = 'reversal' THEN groats ELSE 0 END), 0) AS INTEGER)
+FROM journal WHERE voided = 0
 `
 
-func (q *Queries) EarningsOf(ctx context.Context, credit string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, earningsOf, credit)
+type EarningsOfParams struct {
+	Credit string
+	Debit  string
+}
+
+func (q *Queries) EarningsOf(ctx context.Context, arg EarningsOfParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, earningsOf, arg.Credit, arg.Debit)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
