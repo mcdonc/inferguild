@@ -159,6 +159,30 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 	// target this session — anything they add lands after what the
 	// node has already read.
 	close(s.readyCh)
+	// A publish that landed while this handshake ran skipped the
+	// session (it was not ready): its frame never arrived, and the
+	// node would hold the pre-publish catalog until the next change
+	// or its next reconnect — a reconnect racing an edit can hold a
+	// stale Book of Rates indefinitely. Re-read the held catalog once
+	// the session is publishable and send the newer version if the
+	// world moved. A duplicate (a publish that did reach the node)
+	// is harmless: the daemon re-applies a version it already holds
+	// and refuses an older one.
+	if c := s.hub.cfg.Catalog; c != nil {
+		if v, body, sig := c.Snapshot(); v > 0 && v != catalogVer {
+			if err := s.send(&protocol.CatalogUpdate{
+				Envelope: protocol.Envelope{
+					V: protocol.Version, Type: protocol.TypeCatalogUpdate,
+					MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),
+				},
+				CatalogVersion: v,
+				Signature:      sig,
+				Catalog:        body,
+			}); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 

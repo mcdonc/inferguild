@@ -390,9 +390,21 @@ func (h *Hub) nextMID() string {
 // job.cancel pass through like any other frame, and the caller builds
 // the complete message, envelope included (Marshal's checks apply).
 // ErrNodeOffline means the node has no live session — the routing
-// decision was stale; a write error means the connection died
-// mid-send. coder/websocket serializes writes internally, so Send is
-// safe beside the ping loop and the session's own replies.
+// decision was stale, or the session's handshake never finished; a
+// write error means the connection died mid-send. coder/websocket
+// serializes writes internally, so Send is safe beside the ping loop
+// and the session's own replies.
+//
+// The frame waits for the session's handshake to finish: §1 puts
+// welcome first, and register runs before the welcome is written,
+// so a dispatch that finds the entry in that window (a job.cancel
+// from a killed job whose node re-dialed, a challenge dispatch
+// racing a reconnect) would land ahead of the welcome — the
+// daemon's decoder treats any non-welcome first frame as a fatal
+// handshake failure, so the frame that jumped the queue kills the
+// session it was sent to. The wait ends when the handshake's frames
+// are out or the session dies; Send's callers run off the session's
+// read goroutine, so the wait never blocks the node's own frames.
 func (h *Hub) Send(nodeID string, msg protocol.Message) error {
 	h.mu.Lock()
 	e, ok := h.nodes[nodeID]
@@ -402,7 +414,15 @@ func (h *Hub) Send(nodeID string, msg protocol.Message) error {
 	}
 	s := e.session
 	h.mu.Unlock()
-	return s.send(msg)
+	select {
+	case <-s.readyCh:
+		return s.send(msg)
+	case <-s.ctx.Done():
+		// The handshake died — the connection, a replacement dial,
+		// or hub Close. The dispatch decision was stale: offline is
+		// the honest answer, same as a node that never registered.
+		return ErrNodeOffline
+	}
 }
 
 // register installs s as node_id's live session, returning the session
