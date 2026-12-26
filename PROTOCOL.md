@@ -410,7 +410,7 @@ Rates.
 One compatibility field, enforced at both ends:
 
 - `tier_min` is a **performance class** (VRAM band + expected tok/s
-  band), not a vendor name. An entry's `tok_s_ceiling` overrides the
+  band), not a vendor name. An entry's `tok_s_ceiling` replaces the
   band's fast end (#390). AMD, Intel, NVIDIA, and Apple nodes are
   commensurable by measurement. (The retired `engine_build_min`
   floor — the pinned bundle's build, gating guild-built nodes —
