@@ -72,3 +72,33 @@ func serveOptsFrom(t *testing.T, args ...string) *daemonOpts {
 	}
 	return resolveDaemonOpts(cmd)
 }
+
+// TestRootVersion pins the root --version (#350): the bare binary
+// prints its version stamp and exits 0 — the same line `guild serve
+// --version` gives — without printing usage. Cobra's version
+// handling runs before Args and RunE, so the root's usage refusal
+// never fires.
+func TestRootVersion(t *testing.T) {
+	code, out, errOut := execGuild(t, "--version")
+	if code != 0 {
+		t.Fatalf("guild --version: exit %d, want 0", code)
+	}
+	if errOut != "" {
+		t.Fatalf("guild --version: stderr %q, want empty", errOut)
+	}
+	if want := "guild " + version + "\n"; out != want {
+		t.Fatalf("guild --version: stdout %q, want %q", out, want)
+	}
+	// The serve verb's copy of the flag still works and prints the
+	// same line.
+	code, out, errOut = execGuild(t, "serve", "--version")
+	if code != 0 {
+		t.Fatalf("guild serve --version: exit %d, want 0", code)
+	}
+	if errOut != "" {
+		t.Fatalf("guild serve --version: stderr %q, want empty", errOut)
+	}
+	if want := "guild " + version + "\n"; out != want {
+		t.Fatalf("guild serve --version: stdout %q, want %q", out, want)
+	}
+}

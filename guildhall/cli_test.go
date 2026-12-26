@@ -63,3 +63,20 @@ func execRoot(
 	}
 	return exitCode, outBuf.String(), errBuf.String()
 }
+
+// TestRootVersion pins the root --version (#350): the daemon root
+// carries the flag (addDaemonFlags), and runDaemon prints the
+// version stamp and exits 0 before any boot work — the same line
+// every stamped build reports.
+func TestRootVersion(t *testing.T) {
+	code, out, errOut := execGuildhall(t, "--version")
+	if code != 0 {
+		t.Fatalf("guildhall --version: exit %d, want 0", code)
+	}
+	if errOut != "" {
+		t.Fatalf("guildhall --version: stderr %q, want empty", errOut)
+	}
+	if want := "guildhall " + version + "\n"; out != want {
+		t.Fatalf("guildhall --version: stdout %q, want %q", out, want)
+	}
+}

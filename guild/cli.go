@@ -141,8 +141,9 @@ const (
 // verbs, and the catalog's founder queue beneath it.
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
-		Use:   "guild",
-		Short: "the member-side command: the member verbs, the serving daemon",
+		Use:     "guild",
+		Version: version,
+		Short:   "the member-side command: the member verbs, the serving daemon",
 		Long: `guild carries three scopes on one binary (#157).
 
 Member verbs act on the hall's Bearer API from the member's own
@@ -169,6 +170,14 @@ names another.`,
 		Args: refuseUnknown,
 		RunE: parentUsage,
 	}
+	// The root's --version (#350): the build's version stamp, the
+	// same line `guild serve --version` prints. The flag is declared
+	// here so it carries the house description and no shorthand; with
+	// Version set above, cobra's version handling prints the template
+	// below and exits 0 before Args or RunE run — the bare
+	// `guild --version` never reaches the usage refusal.
+	root.Flags().Bool("version", false, "print name and version, exit 0")
+	root.SetVersionTemplate("{{.Name}} {{.Version}}\n")
 	// The completion command is not one of guild's verbs; hiding it
 	// keeps it out of the generated help and the Args refusals'
 	// valid sets (#290).
