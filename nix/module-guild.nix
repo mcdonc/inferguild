@@ -262,7 +262,10 @@ in
       description = ''
         The engine-level concurrency (#82): the slots_free every
         model advertises when the engine speaks no /slots. One, the
-        honest default, never zero.
+        honest default, never zero. Size it to the engine's running
+        concurrency, not its request-queue acceptance (#382):
+        Radiance and vLLM call the running number max-num-seqs,
+        llama-server --parallel.
       '';
     };
 
