@@ -26,3 +26,12 @@ build:
 .PHONY: restore-drill
 restore-drill:
 	go test ./guildhall -run TestRestoreDrill -count=1 -v
+
+# The migration drill (issue #363): the restore drill's pattern
+# applied one schema version at a time across the whole migration
+# catalog — seed the version's data, restore the snapshot (the
+# copy's migrations land at Restore's open), replay-check the
+# numbers. Proves an old ledger's rows survive every upgrade.
+.PHONY: migration-drill
+migration-drill:
+	go test ./internal/ledger -run TestMigrationDrill -count=1 -v
