@@ -220,15 +220,24 @@ printf 'x' >> "$rel/guild-linux-amd64.tar.gz"
 rm -rf "$dod2"; mkdir -p "$dod2"
 # The planted binary is the round-5 attack again, in the fence's
 # own cwd: a failed check must leave it untouched and never run
-# it (the fence is paste-safe, not a script — no exit 1 to lean
-# on; the if/else must gate the unpack on its own).
+# it. "Untouched" is asserted, not implied — an unconditional
+# tar after a failed echo would overwrite the planted binary
+# without running it, and an exit 1 (the agent recipe's script
+# shape) would pass a run that never reaches the tar. The cmp
+# catches the first, the grep the second; a sh run alone sees
+# neither, because exit 1 halts the script before the unpack.
 printf '#!/bin/sh\necho PLANTED-RAN "$@" > planted.out\n' > "$dod2/guild"
 chmod +x "$dod2/guild"
+cp "$dod2/guild" "$tmp/planted-ref"
 ( cd "$dod2" && sh "$tmp/docs-block.sh" ) >"$tmp/docs-out" 2>"$tmp/docs-err" || true
 test ! -f "$dod2/planted.out" \
   || fail "the docs fence ran the planted binary after a failed checksum"
+cmp -s "$dod2/guild" "$tmp/planted-ref" \
+  || fail "the tampered docs fence extracted over the planted binary"
 grep -q "checksum failed" "$tmp/docs-out" "$tmp/docs-err" \
   || fail "the tampered docs fence did not name the checksum"
+grep -q "exit 1" "$tmp/docs-block.sh" \
+  && fail "the docs fence uses exit 1 — it is paste text, not a script"
 cp "$tmp/keep.tar.gz" "$rel/guild-linux-amd64.tar.gz"
 
 echo "release-lane: the bare-machine fetch and the attach command (#242)" >&2
