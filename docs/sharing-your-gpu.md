@@ -11,8 +11,8 @@ Helping is optional. You might never do it.
   serve.
 - An AI server you already run. vLLM, Radiance, and llama-server
   work. Ollama cannot attach today.
-- The `guild` binary. [Using the API](using-the-api.md) shows the
-  download.
+- The `guild` binary. [Getting an invite](getting-an-invite.md)
+  shows the download.
 - Your member token, in the config file or `$GUILD_TOKEN`.
 
 ## What helping means

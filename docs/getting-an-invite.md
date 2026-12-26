@@ -45,6 +45,53 @@ chmod 600 ~/.config/guild/config.yaml
 
 You are a member now.
 
+## Get the guild binary
+
+The member verbs live in the `guild` binary. The hall serves a
+release set under `/release`. The set holds one tarball per
+platform, plus the `SHA256SUMS` checksum file. Linux x86, Linux
+ARM, and Apple Silicon Macs get a tarball. An Intel Mac does not.
+
+The invite mail carries a signup link. The link starts with
+the hall's URL. The page after you join shows a one-liner for
+the fetch. Swap the hall's URL in:
+
+```bash
+curl -fsSL https://guildhall.example/release/guild-$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/amd64/;s/aarch64\|arm64/arm64/').tar.gz | tar -xz guild
+```
+
+The `guild` binary unpacks into the current directory. Move it
+somewhere on your `PATH`, or run it as `./guild`.
+
+Some halls serve no release set. Ask the founder for the install
+command.
+
+### Check the sums (optional)
+
+The one-liner above skips the checksum check. To check the
+download, fetch the tarball and the sums as files first, then
+unpack. One file is checked, not the whole set. macOS ships
+`shasum`, not `sha256sum`:
+
+```bash
+goos=$(uname -s | tr A-Z a-z)
+case $(uname -m) in \
+  x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
+curl -fsSL https://guildhall.example/release/guild-$goos-$goarch.tar.gz \
+  -o guild-$goos-$goarch.tar.gz
+curl -fsSL https://guildhall.example/release/SHA256SUMS -o SHA256SUMS
+sum="sha256sum -c -"
+command -v sha256sum >/dev/null 2>&1 || sum="shasum -a 256 -c -"
+if grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum; then
+  tar -xzf guild-$goos-$goarch.tar.gz
+else
+  echo "checksum failed: the download is tampered — nothing was extracted"
+fi
+```
+
+The `if` gates the unpack. A failed check extracts nothing and
+runs nothing.
+
 ## Rather use a terminal?
 
 `guild join` does the same thing:

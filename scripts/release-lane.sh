@@ -177,6 +177,69 @@ grep -q "PLANTED-RAN" /tmp/inferguild-setup/planted 2>/dev/null \
 cp "$tmp/keep.tar.gz" "$rel/guild-linux-amd64.tar.gz"
 rm -rf /tmp/inferguild-setup
 
+echo "release-lane: docs/getting-an-invite.md's fences run as written (#404)" >&2
+# The first docs page shows the download now (#404): the served
+# one-liner, and a checked fence beside it. Both are human text a
+# member pastes. The lane runs each exactly as printed — the
+# one-liner in a scratch dir (it unpacks into the cwd), the
+# checked fence pass and tamper with a planted binary, the same
+# paste-safety properties JOINING's block carries. The one-liner
+# is also pinned char-for-char against the front page's served
+# line (origin substituted): signup_test.go pins the joined
+# page's line, and nothing else holds the docs copy to it.
+awk '/^```/{if(f&&buf~/tar -xz guild/)printf "%s",buf; f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
+  docs/getting-an-invite.md > "$tmp/docs-oneliner"
+grep -q "release/guild-" "$tmp/docs-oneliner" \
+  || fail "the docs one-liner lost its fetch: $(cat "$tmp/docs-oneliner")"
+sed "s|https://guildhall.example|http://$addr|g" "$tmp/docs-oneliner" \
+  > "$tmp/docs-oneliner-run.sh"
+dod="$tmp/docs-one-dir"; rm -rf "$dod"; mkdir -p "$dod"
+( cd "$dod" && sh "$tmp/docs-oneliner-run.sh" ) \
+  || fail "the docs one-liner failed on a good set: $(cat "$tmp/docs-oneliner")"
+test -x "$dod/guild" \
+  || fail "the docs one-liner extracted no binary"
+curl -fsSL "http://$addr/" | sed 's/<[^>]*>//g' | grep '^curl -fsSL' \
+  > "$tmp/served-oneliner" \
+  || fail "the front page serves no fetch line"
+sed "s|http://$addr|https://guildhall.example|" "$tmp/served-oneliner" \
+  > "$tmp/served-oneliner-docs"
+diff -u "$tmp/served-oneliner-docs" "$tmp/docs-oneliner" \
+  || fail "the docs one-liner and the served line drifted"
+
+awk '/^```/{if(f&&buf~/SHA256SUMS/)printf "%s",buf; f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
+  docs/getting-an-invite.md > "$tmp/docs-block.sh"
+grep -q "sha256sum" "$tmp/docs-block.sh" \
+  || fail "the docs fence lost its checksum step"
+sed -i "s|https://guildhall.example|http://$addr|g" "$tmp/docs-block.sh"
+dod2="$tmp/docs-block-dir"; rm -rf "$dod2"; mkdir -p "$dod2"
+( cd "$dod2" && sh "$tmp/docs-block.sh" ) \
+  || fail "the docs fence failed on a good set: $(cat "$tmp/docs-block.sh")"
+test -x "$dod2/guild" \
+  || fail "the docs fence extracted no binary"
+printf 'x' >> "$rel/guild-linux-amd64.tar.gz"
+rm -rf "$dod2"; mkdir -p "$dod2"
+# The planted binary is the round-5 attack again, in the fence's
+# own cwd: a failed check must leave it untouched and never run
+# it. "Untouched" is asserted, not implied — an unconditional
+# tar after a failed echo would overwrite the planted binary
+# without running it, and an exit 1 (the agent recipe's script
+# shape) would pass a run that never reaches the tar. The cmp
+# catches the first, the grep the second; a sh run alone sees
+# neither, because exit 1 halts the script before the unpack.
+printf '#!/bin/sh\necho PLANTED-RAN "$@" > planted.out\n' > "$dod2/guild"
+chmod +x "$dod2/guild"
+cp "$dod2/guild" "$tmp/planted-ref"
+( cd "$dod2" && sh "$tmp/docs-block.sh" ) >"$tmp/docs-out" 2>"$tmp/docs-err" || true
+test ! -f "$dod2/planted.out" \
+  || fail "the docs fence ran the planted binary after a failed checksum"
+cmp -s "$dod2/guild" "$tmp/planted-ref" \
+  || fail "the tampered docs fence extracted over the planted binary"
+grep -q "checksum failed" "$tmp/docs-out" "$tmp/docs-err" \
+  || fail "the tampered docs fence did not name the checksum"
+grep -q "exit 1" "$tmp/docs-block.sh" \
+  && fail "the docs fence uses exit 1 — it is paste text, not a script"
+cp "$tmp/keep.tar.gz" "$rel/guild-linux-amd64.tar.gz"
+
 echo "release-lane: the bare-machine fetch and the attach command (#242)" >&2
 inst="$tmp/root"
 mkdir -p "$inst/usr/local/bin"
