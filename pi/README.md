@@ -46,10 +46,14 @@ Then run `/login inferguild` in pi. Pi asks for an API key. Mint
 one first with `guild issue --label pi`, paste what the command
 printed, and pi checks the key against the hall and stores it in
 its own credential store (`~/.pi/agent/auth.json`). The key never
-touches `settings.json` or the process environment. The key is
-the app's, not the member's. It spends your tab and nothing
+touches `settings.json` or the process environment. Pi's TUI does
+not mask login prompts: the key shows while you paste it, and the
+dialog echoes it until the check finishes. That is pi's behavior
+for every provider. The key is the app's, not the member's. It spends your tab and nothing
 else. The ledger row carries the label `pi`, and `guild revoke`
-still works: the stored key is an ordinary app key.
+still works: the stored key is an ordinary app key. After a
+revoke, chat fails with the hall's 401 until you `/login
+inferguild` again.
 
 The older key forms still work, for setups that predate `/login`.
 `apiKeyFile` is the path to a file whose contents are an API key.
@@ -59,17 +63,21 @@ file. When both are present, `apiKey` wins. `GUILD_TOKEN` and
 `settings.json` configuration. The settings block wins over the
 matching variable, field by field. A key stored by `/login` wins
 over all of the ambient forms: pi resolves the stored credential
-first, so chat and the model catalog use one key. An
-`apiKeyFile` that is unreadable or empty is an error. The
-provider registers without a key, logs why, and does not fall
-back to a different key. Run `/login inferguild`, or fix the
-file. A block that still carries the old `tokenFile` key is
+first, so chat and the model catalog use one key. After
+`/logout`, the ambient key takes over again. An `apiKeyFile`
+that is unreadable or empty is an error. The provider registers
+without a key and does not fall back to a different key. The
+error line goes to pi's stderr, and pi's fullscreen TUI hides
+it; the visible signal is `/login`'s "not configured" entry.
+Run `/login inferguild`, or fix the file. A block that still carries the old `tokenFile` key is
 refused by name, not read.
 
 No `hall` anywhere? The extension stays silent and pi starts as
 if it were not installed. A `hall` with no key registers the
-provider anyway: `/login` lists it as not configured, and
-`/model` shows no models for it until a key arrives.
+provider anyway: `/login` lists it as not configured, and a
+first install shows no models. A restored snapshot still lists
+its models; picking one fails as not configured until a key
+arrives.
 
 ## How it works
 

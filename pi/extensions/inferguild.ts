@@ -30,9 +30,10 @@
  * there by `/login inferguild`. The login prompt asks for the
  * key `guild issue` printed and checks it against the hall
  * before saving, so a wrong key fails at login, not at first
- * use. The key is the app's, not the member's: it spends the
- * tab and nothing else. `guild revoke` keeps working, because
- * the stored key is an ordinary app key.
+ * use, and a cancelled check cancels the login. The key is the
+ * app's, not the member's: it spends the tab and nothing else.
+ * `guild revoke` keeps working, because the stored key is an
+ * ordinary app key.
  *
  * The provider registers whenever the hall URL is known, key or
  * no key (#376 stage 1): pi lists a registered-but-keyless
@@ -292,31 +293,54 @@ async function fetchServedSet(
   }
 }
 
+/** How long login's key check waits for the hall before it gives
+ * up: the login dialog has no timeout of its own, and a hall
+ * that accepts the connection but never answers would pin the
+ * login open until the member cancels. */
+const LOGIN_VERIFY_TIMEOUT_MS = 15_000;
+
 /** Null when the hall accepts `apiKey`, else the reason it did
  * not: the status line plus the body's reason, the same shape
  * the refresh path logs. Login runs this so a wrong key fails
  * at the prompt, not at first use — the error lands in pi's
- * login dialog instead of a console the member may not watch. */
+ * login dialog instead of a console the member may not watch.
+ * A cancelled login throws pi's own cancel wording, which the
+ * dialog maps back to the provider list instead of an error
+ * screen. A hall that refuses the key and a hall that never
+ * answers carry different messages: "refused" claims an answer,
+ * and a fetch error is not one. */
 async function verifyKey(
   baseUrl: string,
   apiKey: string,
   signal: AbortSignal,
 ): Promise<string | null> {
+  const deadline = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(LOGIN_VERIFY_TIMEOUT_MS),
+  ]);
+  let response: Response;
   try {
-    const response = await fetch(`${baseUrl}/models`, {
+    response = await fetch(`${baseUrl}/models`, {
       headers: { Authorization: `Bearer ${apiKey}` },
-      signal,
+      signal: deadline,
     });
-    if (response.ok) return null;
-    const why = await failureReason(response);
-    return (
-      `${response.status} ${stripControl(response.statusText)}` +
-      (why ? ` — ${why}` : "")
-    );
   } catch (err) {
-    if (signal.aborted) return null; // a cancel is not a verdict
-    return err instanceof Error ? err.message : String(err);
+    // A cancel is not a verdict on the key: the login itself is
+    // over. Throw pi's cancel wording so the dialog backs out
+    // quietly instead of reporting an unverified key as saved.
+    if (signal.aborted) throw new Error("Login cancelled");
+    if (deadline.aborted) {
+      return `the hall did not answer within ${LOGIN_VERIFY_TIMEOUT_MS / 1000}s`;
+    }
+    const reason = err instanceof Error ? err.message : String(err);
+    return `the hall did not answer: ${reason}`;
   }
+  if (response.ok) return null;
+  const why = await failureReason(response);
+  return (
+    `the hall refused the key: ${response.status} ${stripControl(response.statusText)}` +
+    (why ? ` — ${why}` : "")
+  );
 }
 
 /** The declared context window as the label's suffix: a window
@@ -382,6 +406,7 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
     declaredMax > 0 ? declaredMax : FALLBACK_MAX_TOKENS,
     contextWindow,
   );
+  const declaredRank = entry.rank;
   return {
     id: entry.id,
     name: entry.id,
@@ -402,7 +427,13 @@ function toModelConfig(entry: GuildModelWire): GuildModelConfig {
     // the engine wants — no alias translation, no dependence on
     // hall-side normalization or on the hall's version.
     compat: { maxTokensField: "max_tokens" },
-    rank: entry.rank === undefined ? undefined : Math.min(entry.rank, RANK_SEARCH_CAP),
+    // A rank that is not a finite number is wire garbage: leave
+    // it unset, like an absent one, instead of handing pi a NaN.
+    // Negative ranks clamp to 0 — the search penalty's floor.
+    rank:
+      typeof declaredRank === "number" && Number.isFinite(declaredRank)
+        ? Math.min(Math.max(declaredRank, 0), RANK_SEARCH_CAP)
+        : undefined,
     label: labelWithWindow(entry.label, declaredContext),
   };
 }
@@ -592,7 +623,11 @@ export default function (pi: ExtensionAPI) {
             message: "checking the key against the hall",
           });
           const why = await verifyKey(baseUrl, key, interaction.signal);
-          if (why) throw new Error(`the hall refused the key: ${why}`);
+          if (why) throw new Error(why);
+          // The extension owns this invariant, not pi's login
+          // wrapper: a cancelled login never resolves with a
+          // credential, verified or not.
+          if (interaction.signal.aborted) throw new Error("Login cancelled");
           return { type: "api_key", key } satisfies ApiKeyCredential;
         },
         resolve: async ({ credential }) => {

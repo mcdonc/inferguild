@@ -264,6 +264,33 @@ jobs:
       - name: Run the token lane (API key in, member token out)
         run: devenv shell -- token-lane
 
+  # The pi lane (#376): the pi extension's contract test. The
+  # extension is TypeScript that pi loads, so the lane installs a
+  # pinned pi from npm and drives the extension through pi's own
+  # jiti loader and compat Models runtime against a stub hall —
+  # registration, /login, the catalog snapshot, and one chat
+  # request end to end. The path gate skips it for docs-only
+  # diffs.
+  pi-lane:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+
+      - name: Install devenv
+        shell: bash
+        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
+
+      - name: Run the pi lane (extension contract against a pinned pi)
+        run: devenv shell -- pi-lane
+
   # The consumer journey's end-to-end lane (issue #157): invite →
   # guild join (token shown once) → guild issue → the minted
   # token answering 200 on /v1.
