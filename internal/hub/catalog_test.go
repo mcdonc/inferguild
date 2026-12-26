@@ -45,6 +45,16 @@ func newFakeCatalog(v int) *fakeCatalog {
 	}
 }
 
+// catalogUpdateBudget is how long expectCatalogUpdate waits for the
+// broadcast frame. The frame reaches the test asynchronously: the hub
+// writes it to the socket, and the client's reader goroutine decodes
+// it into c.frames. Under a loaded CI runner that reader can be
+// starved past the 2s the other frame waits use, and a frame that
+// normally lands in milliseconds trips the deadline (#346). A budget
+// this generous means a wait that reaches it is a real failure, not
+// load.
+const catalogUpdateBudget = 30 * time.Second
+
 // expectCatalogUpdate reads one frame and pins it as a
 // catalog.update for the fake's current state.
 func expectCatalogUpdate(
@@ -53,7 +63,7 @@ func expectCatalogUpdate(
 	f *fakeCatalog,
 ) *protocol.CatalogUpdate {
 	t.Helper()
-	msg := c.recvFrame(t, 2*time.Second)
+	msg := c.recvFrame(t, catalogUpdateBudget)
 	u, ok := msg.(*protocol.CatalogUpdate)
 	if !ok {
 		t.Fatalf("want catalog.update, got %T", msg)
