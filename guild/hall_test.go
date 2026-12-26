@@ -154,13 +154,25 @@ func TestPlainStderrWrap(t *testing.T) {
 	}
 
 	// A single word wider than the width stands whole on its own
-	// line rather than splitting.
+	// line rather than splitting: the short lead stays on the first
+	// line, the wide word takes the continuation alone.
 	wide := strings.Repeat("x", 90)
 	got = captureVerbErr(t, func() int {
 		plainStderr("fix: " + wide)
 		return 0
 	}).err
-	if !strings.Contains(got, wide) {
-		t.Errorf("the wide word was split: %q", got)
+	lines = strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+	if len(lines) != 2 || lines[0] != "guild: fix:" ||
+		lines[1] != "  "+wide {
+		t.Errorf("the wide word did not stand on its own line: %q", got)
+	}
+
+	// Every input line gets its own prefix and wrap.
+	got = captureVerbErr(t, func() int {
+		plainStderr("first note here", "second note here")
+		return 0
+	}).err
+	if want := "guild: first note here\nguild: second note here\n"; got != want {
+		t.Errorf("two lines = %q, want %q", got, want)
 	}
 }
