@@ -724,6 +724,10 @@ resetEnv();
   const settingsPath = join(process.env.PI_CODING_AGENT_DIR, "settings.json");
   const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
   assert.equal(settings.inferguild.hall, HALL_URL, "the hall is remembered");
+  assert.ok(
+    !JSON.stringify(settings).includes("mt_member1"),
+    "settings.json carries the hall but never the member token",
+  );
   assert.equal(provider.baseUrl, HALL_URL + "/v1", "the session adopts the hall");
   // The catalog refresh now works against the learned hall.
   await models.refresh({ force: true, allowNetwork: true });
@@ -747,6 +751,82 @@ resetEnv();
     "the hall is known: only the member token is asked",
   );
   console.log("ok 24 — the next session finds the hall without asking");
+}
+
+// ---------- 25: an aborted login that asked for the hall persists nothing ----------
+{
+  resetEnv({ guildHall: null });
+  const [provider] = await loadExtension();
+  const controller = new AbortController();
+  const prompts = [];
+  const login = provider.auth.apiKey.login({
+    signal: controller.signal,
+    prompt: async (p) => {
+      prompts.push(p);
+      if (p.type === "secret") controller.abort(); // Esc after submitting the token
+      return p.type === "text" ? HALL_URL : "mt_member1";
+    },
+    notify: () => {},
+  });
+  await assert.rejects(() => login, /Login cancelled/);
+  assert.deepEqual(
+    prompts.map((p) => p.type),
+    ["text", "secret"],
+    "the hall was asked before the cancel",
+  );
+  const settingsPath = join(process.env.PI_CODING_AGENT_DIR, "settings.json");
+  const persisted = existsSync(settingsPath)
+    ? JSON.parse(readFileSync(settingsPath, "utf8"))
+    : null;
+  assert.ok(
+    persisted === null || !persisted.inferguild?.hall,
+    "an aborted login leaves no hall in settings.json",
+  );
+  console.log("ok 25 — an aborted login that asked for the hall persists nothing");
+}
+
+// ---------- 26: an indented hall: is not this file's hall — login asks instead ----------
+{
+  resetEnv({ guildHall: null });
+  // A nested `hall:` the guild CLI would reject. The extension must
+  // ignore it rather than send the member token to that address.
+  writeGuildConfig("profiles:\n  work:\n    hall: http://127.0.0.1:9\n");
+  const [provider] = await loadExtension();
+  assert.equal(
+    provider.baseUrl,
+    undefined,
+    "a nested hall: is ignored, so no hall at registration",
+  );
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const { interaction, prompts } = scriptedHallLogin(HALL_URL, "mt_member1");
+  const credential = await models.login("inferguild", "api_key", interaction);
+  assert.equal(prompts[0].type, "text", "login asks for the hall instead");
+  assert.equal(mints.at(-1).auth, "Bearer mt_member1", "the real member token minted");
+  assert.deepEqual(credential, { type: "api_key", key: "sk_minted_12" });
+  console.log("ok 26 — an indented hall: is ignored; login asks instead");
+}
+
+// ---------- 27: a settings write that fails does not orphan the minted key ----------
+{
+  resetEnv({ guildHall: null });
+  // Make settings.json a directory so the remember-write fails with
+  // EISDIR even for root. The key is already minted, so the login
+  // must still hand back the credential.
+  mkdirSync(join(process.env.PI_CODING_AGENT_DIR, "settings.json"), {
+    recursive: true,
+  });
+  const [provider] = await loadExtension();
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const { interaction } = scriptedHallLogin(HALL_URL, "mt_member1");
+  const credential = await models.login("inferguild", "api_key", interaction);
+  assert.deepEqual(
+    credential,
+    { type: "api_key", key: "sk_minted_13" },
+    "the key is returned despite the failed write",
+  );
+  console.log("ok 27 — a failed settings write does not orphan the minted key");
 }
 
 hall.close();

@@ -671,7 +671,12 @@ function readGuildConfig(): GuildConfig | null {
   }
   const cfg: GuildConfig = { hall: "", token: "", tokenfile: "" };
   for (const raw of text.split(/\r?\n/)) {
-    const match = /^(hall|token|tokenfile):[ \t]*(.*)$/.exec(raw.trim());
+    // The key must sit at column 0. The guild CLI reads a flat file
+    // and refuses anything nested (guild/memberconfig.go), so a
+    // `hall:` indented under some other key is not this file's
+    // hall. Matching the untrimmed line keeps the member token from
+    // riding to a hall the CLI would reject.
+    const match = /^(hall|token|tokenfile):[ \t]*(.*)$/.exec(raw);
     if (match) cfg[match[1] as keyof GuildConfig] = guildConfigValue(match[2]);
   }
   return cfg.hall || cfg.token || cfg.tokenfile ? cfg : null;
@@ -758,10 +763,9 @@ export default function (pi: ExtensionAPI) {
   // config, GUILD_HALL — and login fills it in (and persists it to
   // settings.json) when none does. Empty means no hall yet: the
   // provider registers keyless and hall-less, and /login drives
-  // the rest. baseUrl/hallBase are derived and updated with it.
+  // the rest. baseUrl is derived from it and updated with it.
   let hall = config.hall;
   let baseUrl = hall ? openaiBaseUrl(hall) : undefined;
-  let hallBase = hall ? hallBaseUrl(hall) : undefined;
   const completions = openAICompletionsApi();
 
   /** The live model list: the snapshot restored at registration,
@@ -857,8 +861,23 @@ export default function (pi: ExtensionAPI) {
           // settings.json so the next session does not ask again.
           hall = targetHall;
           baseUrl = openaiBaseUrl(targetHall);
-          hallBase = hallBaseUrl(targetHall);
-          if (askedForHall) persistHallToSettings(targetHall);
+          if (askedForHall) {
+            // The remember-write is a convenience, never a gate:
+            // the key is already minted and shown once, so a write
+            // that fails (unwritable agent dir, full disk) must not
+            // fail the login or orphan the key. Log and carry on;
+            // the next session asks for the hall again.
+            try {
+              persistHallToSettings(targetHall);
+            } catch (err) {
+              const why = err instanceof Error ? err.message : String(err);
+              console.error(
+                `inferguild: the key was minted but the hall could not be ` +
+                  `saved to settings.json: ${why}; pi will ask for the ` +
+                  "hall again next session",
+              );
+            }
+          }
           return { type: "api_key", key } satisfies ApiKeyCredential;
         },
         resolve: async ({ credential }) => {

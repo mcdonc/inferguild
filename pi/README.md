@@ -44,12 +44,14 @@ revoke, chat fails with the hall's 401 until you `/login
 inferguild` again, which mints a fresh key.
 
 You never have to configure the hall by hand — `/login inferguild`
-asks for it and remembers it. You can also set it yourself in one
-of three places, in this order: the `inferguild` block in pi's
-global `settings.json` (`~/.pi/agent/settings.json`), the `hall`
-key in the guild config file (`~/.config/guild/config.yaml`,
-optional — the same file the guild CLI reads), and the `GUILD_HALL`
-variable. If the guild config carries a `token` (or `tokenfile`),
+asks for it and remembers it. A hall that is already configured is
+used as-is and never overridden, so fixing a wrong hall means
+editing the config that carries it. You can also set the hall
+yourself in one of three places, in this order: the `inferguild`
+block in pi's global `settings.json` (`~/.pi/agent/settings.json`),
+the `hall` key in the guild config file
+(`~/.config/guild/config.yaml`, optional — the same file the guild
+CLI reads), and the `GUILD_HALL` variable. If the guild config carries a `token` (or `tokenfile`),
 the login reads the member token from it and asks for nothing at
 all. `/v1` is appended when it is absent. The settings block is
 configuration, not a secret: no key lives in it.

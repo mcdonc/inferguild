@@ -1026,9 +1026,8 @@ dollars, so pi's provider extension supplies no rates (#223).
 **The live version** ships in this repo, at `pi/`: a small provider
 extension with `refreshModels` polling the guildhall, so the catalog
 republishes every time the model picker opens and no member
-hand-edits `models.json` (`pi/README.md` covers install).
-Conventions for `GET /v1/models` — the served Book of
-Rates as an API:
+hand-edits `models.json`. Conventions for `GET /v1/models` — the served
+Book of Rates as an API:
 
 - **The list is the served set** (#179). Every entry is a catalog
   model at least one connected node is serving right now, so a
