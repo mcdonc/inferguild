@@ -39,9 +39,9 @@ served model list live, so the picker never rots. Download
 (<code>guild issue --label pi</code>), and point pi's
 <code>settings.json</code> (<code>~/.pi/agent/settings.json</code>)
 at the guild: the <code>inferguild</code> block's <code>hall</code>
-is this hall's address and its <code>apiKey</code> is the key you
-minted (or <code>apiKeyFile</code>, the path to a file holding it).
-Restart pi.</p>
+is {{if .Origin}}<code>{{.Origin}}</code>{{else}}this page's address{{end}}
+and its <code>apiKey</code> is the key you minted (or
+<code>apiKeyFile</code>, the path to a file holding it). Restart pi.</p>
 <h2>share a GPU (optional)</h2>
 <p>Have a machine with a graphics card? Share it, if you like.</p>
 {{if .Attach}}

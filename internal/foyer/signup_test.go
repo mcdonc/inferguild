@@ -164,6 +164,11 @@ func TestSignupFormMints(t *testing.T) {
 		strings.Contains(body, "GUILD_HALL") {
 		t.Error("the joined page teaches the CLI's member-token env vars to pi")
 	}
+	// The origin branch stamps the hall address into the pi block;
+	// the no-origin phrasing stays out of it.
+	if strings.Contains(body, "this page's address") {
+		t.Error("the origin branch used the no-origin hall phrasing")
+	}
 
 	// A machine client (no Accept header) reads the mint as JSON —
 	// the redemption route's reply shape.
@@ -248,7 +253,9 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 // TestSignupJoinedFallbackNoOrigin pins #330's fallback branch: a hall
 // that stamps no usable web origin hands the member the bare token and
 // the password-manager advice — the config block stays away, and the
-// token still renders exactly once.
+// token still renders exactly once. The pi paragraph still renders
+// (#342's nits), and with no origin to stamp its hall is the page's
+// own address.
 func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	srv := startSignupSurface(t, &foyer.Surface{
 		Name: "Longhall", Origin: "ftp://127.0.0.1:8080",
@@ -268,6 +275,12 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	for _, want := range []string{
 		"password manager",
 		"<pre>mt_one</pre>",
+		// #342's nits: the pi paragraph renders in the fallback
+		// branch too, and with no origin to stamp, its hall is
+		// the page's own address.
+		"Using pi?",
+		"settings.json",
+		"this page's address",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)
