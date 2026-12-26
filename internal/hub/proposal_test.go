@@ -52,8 +52,16 @@ type proposalCapture struct {
 func TestProposeForwardsToQueue(t *testing.T) {
 	proposals := make(chan proposalCapture, 4)
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		// Non-blocking send: OnProposal runs on the session's read
+		// goroutine and must not block it (hub.go's contract). The
+		// channel starts empty, so the first capture always lands and
+		// the test reads from the front; only excess duplicates can be
+		// dropped, and any duplicate the test does receive fails it.
 		cfg.OnProposal = func(nodeID string, p *protocol.ModelPropose) {
-			proposals <- proposalCapture{nodeID, p}
+			select {
+			case proposals <- proposalCapture{nodeID, p}:
+			default:
+			}
 		}
 	})
 	_ = h
@@ -68,9 +76,9 @@ func TestProposeForwardsToQueue(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("queue callback saw 0 proposals, want 1")
 	}
-	// Exactly one: a duplicate forward would already be buffered by
-	// the time the first is received, so a short wait for a second
-	// catches it.
+	// Exactly one: a duplicate from the same frame is sent back-to-back
+	// on the callback's goroutine, so it is already buffered when the
+	// first is received and this short wait catches it.
 	select {
 	case extra := <-proposals:
 		t.Fatalf("queue callback saw a duplicate proposal: %+v", extra)
