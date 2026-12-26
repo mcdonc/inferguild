@@ -20,6 +20,31 @@ repo_url = "https://github.com/mcdonc/inferguild"
 repo_name = "mcdonc/inferguild"
 copyright = "Copyright &copy; 2026 Chris McDonough"
 
+# The member's reading order: the journey first, then the money,
+# then the club, then the reference pages. index.md is the home.
+nav = [
+  { "Getting an invite" = "getting-an-invite.md" },
+  { "Using the API" = "using-the-api.md" },
+  { "Checking your balance" = "checking-your-balance.md" },
+  { "Sharing your GPU" = "sharing-your-gpu.md" },
+  { "Credit rules" = "credit-rules.md" },
+  { "Choosing a model" = "choosing-a-model.md" },
+  { "The foyer" = "the-foyer.md" },
+  { "Challenges" = "challenges.md" },
+  { "Absences" = "absences.md" },
+  { "Model proposals" = "model-proposals.md" },
+  { "Assemblies" = "assemblies.md" },
+  { "Privacy and the hall" = "privacy-and-the-hall.md" },
+  { "Leaving" = "leaving.md" },
+  { "The guild CLI" = "guild-cli.md" },
+  { "The guildhall CLI" = "guildhall-cli.md" },
+  { "Running a guildhall" = "running-a-guildhall.md" },
+  { "The REST API" = "rest-api.md" },
+  { "Troubleshooting" = "troubleshooting.md" },
+  { "Glossary" = "glossary.md" },
+  { "Changelog" = "changes.md" },
+]
+
 [project.theme.palette]
 scheme = "default"
 primary = "amber"

@@ -1,0 +1,104 @@
+# The REST API
+
+The hall serves plain HTTPS. Every member act is one route. The
+`guild` command is the front door to all of them, so most members
+never call these routes by hand.
+
+This page is for the member who writes a script, and for the
+operator who wants to see what the CLI sends.
+
+## Rules
+
+- The member token travels in the `Authorization` header alone.
+  Never in a parameter.
+- Every member route reads the member from the token. No route
+  takes a member name.
+- No member route renders HTML. The answer is JSON.
+- A bad or missing token is the same 401 everywhere.
+- A route whose store is missing answers 503 and says which one.
+
+## Public routes
+
+| Route                         | What it does                                    |
+| ----------------------------- | ----------------------------------------------- |
+| `GET /invite/{code}`          | who vouched for whom, and until when            |
+| `POST /invite/{code}/redeem`  | redeem an invite. The member token prints once. |
+| `GET /signup/{code}`          | the signup page                                 |
+| `POST /signup/{code}`         | join at the page                                |
+| `GET /v1/models`              | the served Book of Rates                        |
+| `POST /v1/chat/completions`   | the OpenAI-compatible relay                     |
+| `GET /catalog`                | the accepted Book of Rates                      |
+| `GET /sweeps`                 | the sweep log. The books are open.              |
+
+The two OpenAI routes need an API key, not a member token. The
+invite routes need the code itself.
+
+## Member routes
+
+The member token authorizes every route here.
+
+| Route                           | What it does                                         |
+| ------------------------------- | ---------------------------------------------------- |
+| `GET /account/tab`              | balance, floor, earnings, address, entries, standing |
+| `POST /account/address`         | re-point the club's mail for you                     |
+| `POST /tokens`                  | mint an API key. The plaintext is in the reply.      |
+| `POST /tokens/revoke`           | revoke one of your keys by its plaintext             |
+| `POST /nodes`                   | mint a node identity for a machine                   |
+| `GET /nodes`                    | the machines holding identities on your account      |
+| `POST /nodes/{id}/revoke`       | kill one of your node identities                     |
+| `GET /fleet`                    | the nodes online and the models they serve           |
+| `GET /leaderboard`              | the guild's one board                                |
+| `GET /invitations`              | the attestation chain                                |
+| `GET /invitations/pending`      | the drafts waiting for a signature                   |
+| `GET /invitations/{id}`         | one attestation                                      |
+| `POST /invitations`             | draft an invite                                      |
+| `POST /invitations/{id}/cosign` | sign one. The mint and the mail follow.              |
+
+## Founder routes
+
+The founder's member token authorizes these. Any other member gets
+403.
+
+| Route                                | What it does                                  |
+| ------------------------------------ | --------------------------------------------- |
+| `GET /catalog/proposals`             | every open model draft                        |
+| `POST /catalog/proposals/approve`    | bless one                                     |
+| `POST /catalog/proposals/deny`       | refuse one with a reason                      |
+| `POST /members/{name}/tokens`        | mint an API key for another member            |
+| `POST /members/{name}/tokens/revoke` | revoke one by name, with no plaintext         |
+
+## The node route
+
+A machine reads its own numbers with its node token. The scheme is
+different:
+
+```
+Authorization: GuildNode <node-token>
+X-Guild-Node: <node-id>
+```
+
+| Route                 | What it does                          |
+| --------------------- | ------------------------------------- |
+| `GET /account/status` | the bound member's ledger numbers     |
+
+A member token never travels to a node. That is why this route is
+separate from the tab.
+
+## Status codes
+
+- **201** on a mint. The token or key is in this reply and nowhere
+  else.
+- **401** for a bad or missing token. The same sentence everywhere.
+- **402** when the floor would be crossed. The body states the
+  worst case.
+- **403** for a founder route under a plain member token.
+- **404** for an unknown or spent invite code, or a node that is
+  not yours.
+- **410** for an expired invite code.
+- **503** when a route's store is missing. The body says which one.
+
+## Next
+
+- [The guild CLI](guild-cli.md)
+- [Using the API](using-the-api.md)
+- PROTOCOL.md in the repository holds the routes' full semantics.
