@@ -201,7 +201,7 @@ func inviteMux(
 	mountInvitationRoutes(mux, isurf)
 	f := &foyer.Surface{
 		Name: "Longhall", Origin: "http://hall.example",
-		InviteLookup: inviteLookupOf(led),
+		InviteLookup: inviteLookupOf(led, log),
 		Signup:       signupOf(isurf),
 	}
 	mountFoyerSurface(mux, f, "")

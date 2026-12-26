@@ -210,8 +210,15 @@ func TestHandEditRevocation(t *testing.T) {
 
 func TestRevokeUnknownErrors(t *testing.T) {
 	s := apikey.NewMap(nil)
-	if err := s.Revoke(apikey.Prefix + "never-issued-deadbeef"); err == nil {
+	err := s.Revoke(apikey.Prefix + "never-issued-deadbeef")
+	if err == nil {
 		t.Fatal("revoking an unknown token succeeded")
+	}
+	// The typed sentinel: a route that has already confirmed
+	// ownership reads it as the raced revoke — the idempotent
+	// success — and any other error as a store fault.
+	if !errors.Is(err, apikey.ErrNoneToRevoke) {
+		t.Fatalf("unknown revoke = %v, want ErrNoneToRevoke", err)
 	}
 }
 

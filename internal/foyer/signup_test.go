@@ -95,6 +95,27 @@ func TestSignupPageRefusals(t *testing.T) {
 	}
 }
 
+// TestSignupPageBrokenLedgerRefusal pins the signup page's read
+// door: a lookup that would not read answers 500 with the fixed
+// sentence. The old answer was the unknown-code 404 — a lie about
+// a code the ledger may well hold, and one the invitee then takes
+// to their sponsor, who can find nothing wrong.
+func TestSignupPageBrokenLedgerRefusal(t *testing.T) {
+	broken := func(string) (foyer.InviteView, error) {
+		return foyer.InviteView{}, foyer.ErrInviteUnreadable
+	}
+	srv := startSignupPage(t, broken, nil, "")
+	status, body := get(t, srv.URL+"/signup/inv_TESTCREW23")
+	if status != http.StatusInternalServerError ||
+		!strings.Contains(body, "could not read this invitation") {
+		t.Fatalf("GET signup under a broken store: %d %s, want the 500 "+
+			"fixed sentence", status, body)
+	}
+	if strings.Contains(body, "never minted") {
+		t.Fatalf("the broken store read as an unknown code: %s", body)
+	}
+}
+
 func TestSignupFormMints(t *testing.T) {
 	var gotCode, gotName string
 	srv := startSignupPage(t, liveLookup,

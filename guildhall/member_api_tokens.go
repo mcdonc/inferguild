@@ -95,12 +95,24 @@ func (s *memberSurface) tokenRevokeHandler(
 		return
 	}
 	if err := s.apiKeys.Revoke(tok); err != nil {
-		// The only way past the ownership check is a concurrent
-		// revoke deleting it first — the caller's goal is already
-		// met, so the answer is the same success. Revoke here is
-		// idempotent: gone is gone, whoever said it first.
-		s.log.Info("token revoke raced a concurrent revoke; answering "+
-			"the same success", "member", member)
+		if errors.Is(err, apikey.ErrNoneToRevoke) {
+			// The only way past the ownership check to this answer is
+			// a concurrent revoke deleting it first — the caller's
+			// goal is already met, so the answer is the same
+			// success. Gone is gone, whoever said it first.
+			s.log.Info("token revoke raced a concurrent revoke; answering "+
+				"the same success", "member", member)
+		} else {
+			// A store fault is not a raced win: the key the member
+			// meant to kill is still live, and the answer must not
+			// say otherwise. The truth goes to the log; the fixed
+			// sentence to the client, the node revoke's own posture.
+			s.log.Error("token revoke failed",
+				"member", member, "err", err)
+			http.Error(w, "the revoke failed — try again",
+				http.StatusInternalServerError)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)

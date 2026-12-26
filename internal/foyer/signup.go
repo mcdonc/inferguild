@@ -78,7 +78,9 @@ var ErrInviteBroken = errors.New(
 // SignupPageHandler serves GET /signup/{code} — the mail link's
 // target. A live code renders the attestation, the house rules, and
 // the form; an expired or spent code renders the honest refusal at
-// the status the mint route would answer.
+// the status the mint route would answer, and a store that would
+// not read answers the mint route's own shape too: 500 with the
+// fixed sentence, never a 404 that calls a live code unknown.
 func (s *Surface) SignupPageHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if !onlyGet(w, req) {
@@ -110,6 +112,9 @@ func (s *Surface) SignupPageHandler() http.Handler {
 			})
 		case errors.Is(err, ErrInviteExpired):
 			s.serveInviteRefusal(w, req, http.StatusGone, inviteExpiredText)
+		case errors.Is(err, ErrInviteUnreadable):
+			s.serveInviteRefusal(w, req, http.StatusInternalServerError,
+				ErrInviteUnreadable.Error())
 		default:
 			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 		}
