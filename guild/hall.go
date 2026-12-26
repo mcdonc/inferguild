@@ -265,11 +265,13 @@ func callFailed(log *slog.Logger, verb string, err error) int {
 }
 
 // plainStderr writes lines to stderr as plain text: no timestamps,
-// no level fields. Each line wraps at 80 columns — the first line
-// carries the "guild: " prefix, continuation lines indent by two
-// spaces — and words stay whole, so a path or a command survives on
-// one line. The member verbs speak to the member at a terminal, not
-// to a log collector (#356).
+// no level fields. Each line wraps at 80 columns where the words
+// allow: the first line carries the "guild: " prefix, continuation
+// lines indent by two spaces, and words stay whole, so a path or a
+// command survives on one line. A single word wider than the width
+// stands on its own line rather than splitting. The emitter reflows
+// whitespace, so notes carry plain prose only. The member verbs
+// speak to the member at a terminal, not to a log collector (#356).
 func plainStderr(lines ...string) {
 	const width = 80
 	for _, line := range lines {

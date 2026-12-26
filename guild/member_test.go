@@ -80,6 +80,36 @@ func TestIssueForMember(t *testing.T) {
 	}
 }
 
+// TestIssueOwnMember pins the member's own mint (#356's notice):
+// the token is the only thing on stdout, and the notice carries the
+// member's-own revoke hint — the generic `guild revoke`, never the
+// founder's pair — and no log record.
+func TestIssueOwnMember(t *testing.T) {
+	st := newTokenStub(t,
+		`{"member":"ada","label":"laptop-openai","token":"sk_test"}`,
+		http.StatusCreated)
+	t.Setenv("GUILD_TOKEN", "mt_member_test")
+
+	code, out, errOut := execGuild(t, "issue",
+		"--label", "laptop-openai", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("own mint: exit %d, stderr %s", code, errOut)
+	}
+	if out != "sk_test\n" {
+		t.Errorf("stdout = %q; the key is the only thing on it", out)
+	}
+	if !strings.Contains(errOut, "shown once") ||
+		!strings.Contains(errOut, "if it leaks: guild revoke\n") {
+		t.Errorf("own mint lost the generic revoke hint:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "revoke ada") {
+		t.Errorf("own mint points at the founder's revoke:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "level=") {
+		t.Errorf("the notice is still a log record:\n%s", errOut)
+	}
+}
+
 // TestRevokePair pins the founder's revoke: the pair rides
 // the path and the label lands in the body.
 func TestRevokePair(t *testing.T) {
