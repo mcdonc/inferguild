@@ -21,12 +21,14 @@
  *   }
  *
  * `hall` is the guildhall's base URL, the same value the guild CLI
- * reads; /v1 is appended when absent. `apiKeyFile` is the path to a
- * file whose trimmed contents are an API key (`guild issue --label
- * ...`). The key is the app's, not the member's: it spends the tab
- * and nothing else. Reading it from a file keeps the secret out of
- * settings.json and out of the environment, where it would be
- * world-readable.
+ * reads; /v1 is appended when absent. The key has two forms:
+ * `apiKeyFile` is the path to a file whose trimmed contents are an
+ * API key (`guild issue --label ...`), and `apiKey` embeds the key
+ * directly in the block, with no separate file. When both are
+ * present, `apiKey` wins. The key is the app's, not the member's:
+ * it spends the tab and nothing else. Reading it from a file keeps
+ * the secret out of settings.json and out of the environment, where
+ * it would be world-readable; `apiKey` trades that for convenience.
  *
  * GUILD_HALL and GUILD_TOKEN still work, as a fallback for setups
  * that predate settings.json configuration. The settings block wins
@@ -422,9 +424,15 @@ function resolveConfig(): { hall: string; apiKey: string } | null {
   const settingsHall = typeof block?.hall === "string" ? block.hall.trim() : "";
   const hall = settingsHall || (process.env.GUILD_HALL?.trim() ?? "");
 
+  // The key has three sources, in order: an inline `apiKey`, an
+  // `apiKeyFile` path, then the GUILD_TOKEN fallback. When both
+  // settings keys are present the inline one wins.
+  const apiKeyInline = typeof block?.apiKey === "string" ? block.apiKey.trim() : "";
   const apiKeyFile = typeof block?.apiKeyFile === "string" ? block.apiKeyFile.trim() : "";
   let apiKey: string;
-  if (apiKeyFile) {
+  if (apiKeyInline) {
+    apiKey = apiKeyInline;
+  } else if (apiKeyFile) {
     const fromFile = readApiKeyFile(apiKeyFile);
     if (fromFile === null) {
       console.error(
