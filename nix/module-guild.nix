@@ -263,7 +263,7 @@ in
         Radiance and vLLM call the running number max-num-seqs,
         llama-server --parallel. The daemon gates jobs on the same
         number (#381): work beyond it is turned away, and the hall
-        reroutes it to another node.
+        routes it elsewhere when it can.
       '';
     };
 

@@ -48,7 +48,8 @@ type engineCapture struct {
 	// The burst test's gauge (#381): chat requests in flight at the
 	// engine, and the busiest instant ever seen. The capacity gate
 	// is the thing under test — the engine must never hold more
-	// concurrent jobs than the /slots answer it gives.
+	// concurrent jobs than its /slots answer (one endpoint here; a
+	// multi-endpoint node gates on the largest endpoint's count).
 	inflight atomic.Int64
 	maxSeen  atomic.Int64
 }

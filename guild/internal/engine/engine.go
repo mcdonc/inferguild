@@ -334,11 +334,13 @@ func (s *Supervisor) probe(ctx context.Context) {
 	s.models = models
 	s.device = device
 	s.engineVersion = version
-	// Zero is the all-endpoints-down scan: no healthy engine
-	// answered, so nothing moved and the last known capacity stands
-	// (the node is unhealthy on the same probe, nothing routes to
-	// it). Any healthy endpoint answers at least one slot — parallel
-	// never reads below one — so a positive count is a real move.
+	// Zero is the nothing-answered scan — every endpoint failed
+	// its health probe, or an engine's /slots answered an empty
+	// list. Nothing moved, and the last known capacity stands: the
+	// node is unhealthy on the same probe when the endpoints are
+	// down, and an engine that reports no slots advertises no room
+	// either way. A positive count is a real move (the fallback
+	// never reads below one).
 	if slots > 0 {
 		s.slots = slots
 	}
@@ -618,9 +620,12 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 // its capacity semaphore from this number and answers §7's
 // overloaded reject when the permits are spent. Multi-endpoint
 // nodes (a process per model) take the largest endpoint's count,
-// not the sum: a job resolves to one endpoint, so no dispatch
-// stream can consume more than one endpoint's slots. Zero until
-// the first healthy probe. Safe from any goroutine.
+// not the sum: the dialer's semaphore is one number, and the
+// largest count is the one it never over-drives. The trade is
+// honest: a burst aimed at a smaller endpoint can still exceed
+// that endpoint's own slots — per-endpoint admission is open
+// follow-up work. Zero until the first healthy probe. Safe from
+// any goroutine.
 func (s *Supervisor) Slots() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -53,6 +53,57 @@ func (b *blockingJobs) waitStarted(t *testing.T, n int) {
 	}
 }
 
+// waitIdleAd waits for the busy→idle poke's advertisement — a
+// depth-0 capacity frame. It is the release proof: the idle
+// crossing fires from the deferred cleanup, in the same jobsMu
+// critical section that returns the job's permit, so the frame's
+// arrival says the permit is back. Sound only with the heartbeat
+// parked long (no cadence ad can carry depth 0 between crossings):
+// the depth-0 frames are the session-start ad (consumed before the
+// jobs begin) and this poke.
+func waitIdleAd(t *testing.T, p *framePump, d time.Duration) {
+	t.Helper()
+	deadline := time.After(d)
+	for {
+		select {
+		case fr, ok := <-p.ch:
+			if !ok {
+				t.Fatal("connection closed while waiting for the idle ad")
+			}
+			if c, isC := fr.msg.(*protocol.Capacity); isC &&
+				c.Queue.Depth == 0 {
+				return
+			}
+		case <-deadline:
+			t.Fatal("no depth-0 advertisement — the permit release never landed")
+		}
+	}
+}
+
+// drainAds consumes every advertisement already in flight, then
+// waits out a quiet window — the resize proof's first half: the
+// queue must hold nothing the poke's answer could be confused
+// with. With the heartbeat parked long, nothing new arrives
+// unprompted, and the quiet window outlasts any loop iteration
+// caught mid-send.
+func drainAds(t *testing.T, p *framePump, quiet time.Duration) {
+	t.Helper()
+	for {
+		deadline := time.After(quiet)
+		select {
+		case fr, ok := <-p.ch:
+			if !ok {
+				return
+			}
+			if _, isC := fr.msg.(*protocol.Capacity); !isC {
+				t.Fatalf("frame while draining: %s", fr.env.Type)
+			}
+		case <-deadline:
+			return
+		}
+	}
+}
+
 // TestJobStartRejectedWhenOverloaded pins §7's daemon half (#381):
 // the third job.start against a two-slot gate is refused with
 // reason "overloaded" — the gateway's reroute signal — while the
@@ -60,7 +111,7 @@ func (b *blockingJobs) waitStarted(t *testing.T, n int) {
 // admission: the reject arrives while the node still holds both
 // jobs, which is exactly the burst the engine's 429 used to answer
 // (#379). A permit released is a permit claimable: once the parked
-// jobs finish, the next job.start runs instead of being refused.
+// jobs retire, the next job.start runs instead of being refused.
 func TestJobStartRejectedWhenOverloaded(t *testing.T) {
 	blocked := newBlockingJobs()
 	scriptDone := make(chan struct{})
@@ -84,14 +135,18 @@ func TestJobStartRejectedWhenOverloaded(t *testing.T) {
 			t.Fatalf("reject %+v, want j_o3 overloaded", rej)
 		}
 
+		// The idle ad is the release proof (see waitIdleAd): both
+		// permits are back before j_o4 is sent.
 		close(blocked.release)
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
+		waitIdleAd(t, pump, 2*time.Second)
 		f.send(conn, jobStartFrame("j_o4"))
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
 	})
 
 	cfg := dialjobConfig(f.url())
+	cfg.Heartbeat = 10 * time.Second
 	cfg.Jobs = blocked.Run
 	cfg.Slots = func() int { return 2 }
 	d := dial.New(cfg)
@@ -109,13 +164,18 @@ func TestJobStartRejectedWhenOverloaded(t *testing.T) {
 // TestOverloadedGateResizesOnAdvertisement pins the refresh: the
 // semaphore is sized at every advertisement, so a source whose
 // answer moved (the supervisor's probe saw an engine restarted
-// with another slot count) re-opens the gate within a heartbeat.
-// Two capacity frames after the move guarantee the refresh that
-// preceded the second one read the new value.
+// with another slot count) re-opens the gate within a poke. The
+// proof is the poke, not a frame count: with the heartbeat parked
+// and the queue drained, the one frame Notify produces was
+// preceded — same loop iteration, program order — by the refresh
+// that read the new value. (Counting received frames cannot prove
+// this: an ad produced before the store can sit queued behind it,
+// and CI's two-core runner showed exactly that masquerade.)
 func TestOverloadedGateResizesOnAdvertisement(t *testing.T) {
 	blocked := newBlockingJobs()
 	var slots atomic.Int64
 	slots.Store(1)
+	var d *dial.Dialer
 	scriptDone := make(chan struct{})
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		defer close(scriptDone)
@@ -137,7 +197,8 @@ func TestOverloadedGateResizesOnAdvertisement(t *testing.T) {
 		}
 
 		slots.Store(2)
-		pump.recvCapacity(t, 2*time.Second)
+		drainAds(t, pump, 150*time.Millisecond)
+		d.Notify()
 		pump.recvCapacity(t, 2*time.Second)
 		f.send(conn, jobStartFrame("j_r3"))
 		close(blocked.release)
@@ -146,9 +207,10 @@ func TestOverloadedGateResizesOnAdvertisement(t *testing.T) {
 	})
 
 	cfg := dialjobConfig(f.url())
+	cfg.Heartbeat = 10 * time.Second
 	cfg.Jobs = blocked.Run
 	cfg.Slots = func() int { return int(slots.Load()) }
-	d := dial.New(cfg)
+	d = dial.New(cfg)
 	stop := runDialer(t, d)
 	defer stop()
 
@@ -164,7 +226,10 @@ func TestOverloadedGateResizesOnAdvertisement(t *testing.T) {
 // rides: job.cancel ends the handler, and the deferred cleanup
 // hands the permit back with the map entry — an aborted job cannot
 // strand its slot and leave the node confessing an overload it no
-// longer has.
+// longer has. The idle ad after the cancel is the proof the
+// deferred cleanup ran (cancelJob itself deletes the map entry and
+// pokes nothing; the poke comes from the cleanup, after the
+// release).
 func TestCancelledJobFreesPermit(t *testing.T) {
 	canceled := make(chan struct{}, 1)
 	started := make(chan struct{}, 1)
@@ -176,11 +241,13 @@ func TestCancelledJobFreesPermit(t *testing.T) {
 		}
 		f.send(conn, welcomeFrame())
 		pump := startPump(conn)
+		pump.recvCapacity(t, 2*time.Second) // the session-start ad (depth 0)
 
 		f.send(conn, jobStartFrame("j_c1"))
 		<-started
 		f.send(conn, jobCancelFrame("j_c1"))
 		<-canceled
+		waitIdleAd(t, pump, 2*time.Second)
 
 		f.send(conn, jobStartFrame("j_c2"))
 		done := pump.recvType(
@@ -194,6 +261,7 @@ func TestCancelledJobFreesPermit(t *testing.T) {
 	})
 
 	cfg := dialjobConfig(f.url())
+	cfg.Heartbeat = 10 * time.Second
 	cfg.Jobs = func(
 		ctx context.Context,
 		job *protocol.JobStart,
@@ -216,6 +284,92 @@ func TestCancelledJobFreesPermit(t *testing.T) {
 	case <-scriptDone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the script never finished — j_c2's done is missing")
+	}
+}
+
+// TestChallengeClaimsCapacityPermit pins the challenge half of the
+// gate: a probe set is engine work, so a dispatch against a spent
+// gate is skipped — the runner never runs, silence is the refusal,
+// and the scheduler re-dispatches — and one against a gate with a
+// free permit runs. The j_r2-style second job.start is the skip
+// proof: readLoop handles frames in order, so j_2's overloaded
+// reject says the dispatch before it was already decided.
+func TestChallengeClaimsCapacityPermit(t *testing.T) {
+	held := make(chan struct{})
+	scriptDone := make(chan struct{})
+	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		defer close(scriptDone)
+		if f.readHello(conn) == nil {
+			return
+		}
+		f.send(conn, welcomeFrame())
+		pump := startPump(conn)
+		pump.recvCapacity(t, 2*time.Second) // the session-start ad (depth 0)
+
+		// One permit, spent on j_1; the dispatch that follows is
+		// skipped — readLoop handles it after j_1's claim, with the
+		// permit held.
+		f.send(conn, jobStartFrame("j_1"))
+		f.send(conn, challengeDispatchFrame("ch_full"))
+		f.send(conn, jobStartFrame("j_2"))
+		rej := pump.recvType(
+			t,
+			protocol.TypeJobReject,
+			2*time.Second,
+		).(*protocol.JobReject)
+		if rej.Job != "j_2" || rej.Reason != protocol.CodeOverloaded {
+			t.Fatalf("reject %+v, want j_2 overloaded", rej)
+		}
+
+		// The permit comes back with j_1's retirement; the idle ad
+		// is the release proof, and the retried dispatch runs.
+		close(held)
+		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
+		waitIdleAd(t, pump, 2*time.Second)
+		f.send(conn, challengeDispatchFrame("ch_retry"))
+		res := pump.recvType(
+			t,
+			protocol.TypeChallengeResult,
+			2*time.Second,
+		).(*protocol.ChallengeResult)
+		if res.Challenge != "ch_retry" {
+			t.Fatalf("result %+v, want ch_retry", res)
+		}
+	})
+
+	cfg := dialjobConfig(f.url())
+	cfg.Heartbeat = 10 * time.Second
+	cfg.Jobs = func(
+		_ context.Context,
+		job *protocol.JobStart,
+		emit func(protocol.Message),
+	) {
+		if job.Job == "j_1" {
+			<-held
+		}
+		emit(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
+	}
+	cfg.Challenges = func(
+		_ context.Context,
+		d *protocol.ChallengeDispatch,
+		emit func(protocol.Message),
+	) {
+		if d.Challenge == "ch_full" {
+			t.Errorf("the runner ran for %s — a full gate skips the set",
+				d.Challenge)
+			return
+		}
+		emit(resultFor(d))
+	}
+	cfg.Slots = func() int { return 1 }
+	d := dial.New(cfg)
+	stop := runDialer(t, d)
+	defer stop()
+
+	select {
+	case <-scriptDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the script never finished — the result frame is missing")
 	}
 }
 
@@ -293,6 +447,51 @@ func TestOverloadGateClampsNegativeSource(t *testing.T) {
 		t.Errorf("the handler ran past a closed gate")
 	}
 	cfg.Slots = func() int { return -3 }
+	d := dial.New(cfg)
+	stop := runDialer(t, d)
+	defer stop()
+
+	select {
+	case <-scriptDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the script never finished — the reject is missing")
+	}
+}
+
+// TestPausedOutranksOverloaded pins the reason precedence: a
+// paused node says "paused" even with the gate shut, because the
+// honest confession for a job.start on a paused node is the pause
+// — the capacity number is not interesting until serving resumes.
+func TestPausedOutranksOverloaded(t *testing.T) {
+	scriptDone := make(chan struct{})
+	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		defer close(scriptDone)
+		if f.readHello(conn) == nil {
+			return
+		}
+		f.send(conn, welcomeFrame())
+		pump := startPump(conn)
+		f.send(conn, jobStartFrame("j_pr"))
+		rej := pump.recvType(
+			t,
+			protocol.TypeJobReject,
+			2*time.Second,
+		).(*protocol.JobReject)
+		if rej.Job != "j_pr" || rej.Reason != "paused" {
+			t.Fatalf("reject %+v, want j_pr paused", rej)
+		}
+	})
+
+	cfg := dialjobConfig(f.url())
+	cfg.Jobs = func(
+		_ context.Context,
+		_ *protocol.JobStart,
+		_ func(protocol.Message),
+	) {
+		t.Errorf("the handler ran while paused")
+	}
+	cfg.Paused = func() bool { return true }
+	cfg.Slots = func() int { return 0 }
 	d := dial.New(cfg)
 	stop := runDialer(t, d)
 	defer stop()

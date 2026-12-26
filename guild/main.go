@@ -18,9 +18,9 @@
 // self-benchmarked before the node may say active), job serving: a
 // job.start runs against the engine its model resolves to and its
 // answer streams back as guild events, admitted at the node's
-// advertised capacity — a job.start beyond the endpoint's slots
-// is answered §7's overloaded reject and the gateway reroutes it
-// (#381) — with draining on shutdown (§1.5) — node identity: the
+// slot count — a job.start beyond it is answered §7's overloaded
+// reject and the gateway reroutes it (#381) — with draining on
+// shutdown (§1.5) — node identity: the
 // identity `guild attach` mints and
 // stores under --state (#242; a rejected token is discarded and
 // named) — local-first pause (#22): a
@@ -275,10 +275,10 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		Credentials: ident,
 		Daemon:      daemonReport(engCfg.Identity),
 		Capacity:    sup.Capacity,
-		// The admission gate (#381): the endpoint's advertised slots.
-		// A job.start beyond them is answered §7's overloaded reject
-		// for the gateway to reroute, never fired at a full engine to
-		// become its 429 (#379).
+		// The admission gate (#381): the endpoint's slot count. A
+		// job.start beyond it is answered §7's overloaded reject for
+		// the gateway to reroute, rather than fired at a full engine
+		// to become its 429 (#379).
 		Slots:      sup.Slots,
 		Jobs:       runner.Run,
 		Challenges: challenger.Run,

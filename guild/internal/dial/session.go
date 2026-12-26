@@ -320,6 +320,14 @@ func (s *session) challenge(d *protocol.ChallengeDispatch) {
 		// the flip landed between Paused() and here (issue #22's gate)
 		reason = "paused"
 	}
+	if reason == "" && !s.claimSlotLocked() {
+		// The same admission a job claims (#381): a probe set is
+		// engine work too, and a node at its advertised slots sends
+		// no request past the gate. The pause gate's claim goes
+		// back — the set never ran.
+		s.d.gate.release()
+		reason = protocol.CodeOverloaded
+	}
 	if reason == "" {
 		s.inflight.Add(1) // the drain wait counts this set, as it counts a job
 	}
@@ -341,6 +349,7 @@ func (s *session) challenge(d *protocol.ChallengeDispatch) {
 		defer s.d.gate.release()
 		defer s.inflight.Done()
 		defer cancel()
+		defer s.releaseSlot()
 		s.d.cfg.Challenges(cctx, d, func(m protocol.Message) {
 			if err := s.sendStamped(m); err != nil {
 				s.d.log.Debug("challenge result send failed",
@@ -481,6 +490,16 @@ func (s *session) releaseSlotLocked() {
 		return
 	}
 	s.slotUsed--
+}
+
+// releaseSlot returns one permit, taking jobsMu itself — the
+// challenge goroutine's deferred release (a challenge claims a
+// permit the way a job claims). The job path uses
+// releaseSlotLocked inside its own critical section.
+func (s *session) releaseSlot() {
+	s.jobsMu.Lock()
+	s.releaseSlotLocked()
+	s.jobsMu.Unlock()
 }
 
 // refreshSlots re-sizes the semaphore from Config.Slots. Every

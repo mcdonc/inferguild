@@ -106,14 +106,15 @@ pinned key. Run the daemon under systemd so it starts at boot.
 
 The daemon does not over-send your engine. It takes at most as
 many jobs at once as the engine can truly run. The rest are turned
-away, and the hall routes them to another machine that serves the
-same model.
+away. The hall routes them to another machine when one serves the
+same model, and otherwise the client is told to retry later.
 
 Your engine's running concurrency is the number. Radiance and
 vLLM call it `max-num-seqs`. llama-server calls it `--parallel`.
 The setup verbs write it into the engine config as `parallel`.
 When your engine reports its own slots, the daemon reads that
-instead.
+instead. One engine process is the common shape. With several,
+the limit is the largest one's count.
 
 ## Pause and resume
 

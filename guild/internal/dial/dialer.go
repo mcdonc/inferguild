@@ -57,13 +57,28 @@ const maxHeartbeatS = 86400
 // can read it under one lock.
 //
 // Slots supplies the admission capacity (#381): how many jobs run
-// at once. It is the endpoint's advertised slot count — the
-// engine's /slots answer when it speaks one, the configured
-// parallel otherwise (#82) — and the session's semaphore is sized
-// from it. startJob claims one permit per job and answers §7's
-// job.reject {"reason": "overloaded"} when none is left; the
-// gateway reroutes, and the reject is the node's confession for
-// #276's ratio. Called once at session start (before the loops)
+// at once. It is the endpoint's slot count — the engine's /slots
+// answer when it speaks one, the configured parallel otherwise
+// (#82) — and the session's semaphore is sized from it. Two
+// rulings inside that. The count is the /slots total, never the
+// free count the advertisement carries: free already subtracts the
+// node's own running jobs (the engine counts them busy), and a
+// free-sized gate would settle at half capacity on an engine
+// serving only guild traffic. And a multi-endpoint node (a process
+// per model) answers the largest endpoint's count, not the sum:
+// the session's semaphore is one number, and the count the gate
+// never over-drives is the largest one's — a burst for a smaller
+// endpoint can still exceed that endpoint (per-endpoint admission
+// is open follow-up work). The member's own local traffic is not
+// admitted by this gate: it counts guild work only, and the
+// engine's own queueing applies to everything else.
+//
+// startJob claims one permit per job, and a challenge dispatch
+// claims one for its probe set; exhaustion answers §7's
+// job.reject {"reason": "overloaded"} for the job (the gateway
+// reroutes, and the reject is the node's confession for #276's
+// ratio) and a silent skip for the challenge, which the scheduler
+// re-dispatches. Called once at session start (before the loops)
 // and then from the capacity loop's goroutine at every
 // advertisement, the same cadence as Capacity, so an engine
 // restarted with a different slot count re-sizes the gate within a
@@ -132,9 +147,10 @@ type Config struct {
 	// captures and canary completions through the engine's OpenAI
 	// surface, one challenge.result frame back. It runs on its own
 	// goroutine with a context canceled by session death, and claims
-	// the same pause gate a job claims: a paused or draining daemon
-	// skips the set and the guildhall re-dispatches — local-first
-	// covers challenge traffic too. A skipped set answers nothing;
+	// the same pause gate and capacity permit a job claims: a
+	// paused, draining, or at-capacity daemon skips the set and the
+	// guildhall re-dispatches — local-first covers challenge traffic
+	// too. A skipped set answers nothing;
 	// silence is the refusal, and no rung is judged from it. Nil =
 	// no runner wired: dispatches are ignored (the pre-challenge
 	// daemon's shape, and the unwired honesty of jobs.Config).
