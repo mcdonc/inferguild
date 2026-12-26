@@ -106,8 +106,8 @@ The installer flags:
   several ids behind the one URL (#81). Name the id to carry the
   model's serving settings. The same weights at different contexts
   then stay distinct ids (PROTOCOL.md §11). Each entry resolves to
-  `--engine-url` unless a hand edit gives the model its own `url`.
-  A re-run keeps an existing config's models.
+  `--engine-url`, or to the model's own `url` when its run named a
+  different engine. A re-run keeps an existing config's models.
 - `--container FMT`, `--path DIR`, `--quant WORD`, `--context N`
   are the model's intake (#147), each applied to the `--model`
   before the next one: the format the engine loads, the directory

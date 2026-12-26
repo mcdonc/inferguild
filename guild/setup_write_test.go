@@ -109,6 +109,114 @@ func TestSetupWriteFreshConfigBoots(t *testing.T) {
 	}
 }
 
+// TestSetupWriteDifferentURLIsTheModelsOwn pins #394's map half: a
+// run whose engine URL differs from the standing shared URL writes
+// that model's own URL. The shared URL stands, so the models
+// resolving to it keep their engine — a second attach must not
+// re-point them.
+func TestSetupWriteDifferentURLIsTheModelsOwn(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.path = dir }))
+	res := mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) {
+			in.path = dir
+			in.id = "mock-14b-q4"
+			in.engineURL = "http://127.0.0.1:8001"
+		}))
+	warned := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "model url set") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("the own-url write did not note it: %+v", res.Warnings)
+	}
+	cfg := bootCheck(t, cfgPath)
+	if cfg.URL != "http://127.0.0.1:8000" {
+		t.Fatalf("shared url = %s, want the standing one", cfg.URL)
+	}
+	if len(cfg.Models) != 2 {
+		t.Fatalf("models: %+v", cfg.Models)
+	}
+	if cfg.Models[0].ID != "mock-8b-q4" || cfg.Models[0].URL != "" {
+		t.Fatalf("the first model left the shared lane: %+v", cfg.Models[0])
+	}
+	if cfg.Models[1].ID != "mock-14b-q4" ||
+		cfg.Models[1].URL != "http://127.0.0.1:8001" {
+		t.Fatalf("the second model missed its own url: %+v", cfg.Models[1])
+	}
+}
+
+func TestSetupWriteReattachMovesTheModelsOwnURL(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.path = dir }))
+	mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) {
+			in.path = dir
+			in.engineURL = "http://127.0.0.1:8001"
+		}))
+	res := mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) {
+			in.path = dir
+			in.engineURL = "http://127.0.0.1:8002"
+		}))
+	warned := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "model url changed") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("the moved url did not warn: %+v", res.Warnings)
+	}
+	cfg := bootCheck(t, cfgPath)
+	if cfg.URL != "http://127.0.0.1:8000" {
+		t.Fatalf("shared url = %s", cfg.URL)
+	}
+	if len(cfg.Models) != 1 || cfg.Models[0].URL != "http://127.0.0.1:8002" {
+		t.Fatalf("models: %+v", cfg.Models)
+	}
+}
+
+func TestSetupWriteReattachAtSharedClearsOwnURL(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.path = dir }))
+	mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) {
+			in.path = dir
+			in.engineURL = "http://127.0.0.1:8001"
+		}))
+	res := mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.path = dir }))
+	noted := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "model url cleared") {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Fatalf("the reclaim did not note it: %+v", res.Warnings)
+	}
+	cfg := bootCheck(t, cfgPath)
+	if cfg.URL != "http://127.0.0.1:8000" {
+		t.Fatalf("shared url = %s", cfg.URL)
+	}
+	if len(cfg.Models) != 1 || cfg.Models[0].URL != "" {
+		t.Fatalf("the shared lane did not reclaim the model: %+v",
+			cfg.Models)
+	}
+}
+
 func TestSetupWriteRefusesMissingServingFacts(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
@@ -534,7 +642,10 @@ func TestRepointNoModel(t *testing.T) {
   "identity": "eng",
   "url": "http://old:8000",
   "models": [
-    {"id": "m1", "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
+    {"id": "m1", "container": "gguf", "path": "/w",
+     "quant": "q4", "context": 8},
+    {"id": "m2", "url": "http://own:8500",
+     "container": "gguf", "path": "/w2", "quant": "q4", "context": 8}
   ]
 }`), 0o644)
 	note, err := repointEngineURL(cfgPath, "http://new:9000")
@@ -544,6 +655,9 @@ func TestRepointNoModel(t *testing.T) {
 	if !strings.Contains(note, "engine url changed") {
 		t.Fatalf("the re-point's change note = %q", note)
 	}
+	if !strings.Contains(note, "left the offer: m1") {
+		t.Fatalf("the note does not name the dropped model: %q", note)
+	}
 	b, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatalf("read the re-pointed config: %v", err)
@@ -552,7 +666,8 @@ func TestRepointNoModel(t *testing.T) {
 		URL      string `json:"url"`
 		Identity string `json:"identity"`
 		Models   []struct {
-			ID string `json:"id"`
+			ID  string `json:"id"`
+			URL string `json:"url"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(b, &cfg); err != nil {
@@ -564,7 +679,119 @@ func TestRepointNoModel(t *testing.T) {
 	if cfg.Identity != "eng" {
 		t.Fatalf("identity = %q, want the kept eng", cfg.Identity)
 	}
-	if len(cfg.Models) != 1 || cfg.Models[0].ID != "m1" {
+	// The old URL's models leave the offer (#394). A model with its
+	// own URL was never the shared URL's to move, so it stays.
+	if len(cfg.Models) != 1 || cfg.Models[0].ID != "m2" {
 		t.Fatalf("models = %+v", cfg.Models)
+	}
+	if cfg.Models[0].URL != "http://own:8500" {
+		t.Fatalf("m2's own url moved: %+v", cfg.Models[0])
+	}
+}
+
+func TestRepointSameURLIsANoOp(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "engine.json")
+	os.WriteFile(cfgPath, []byte(`{
+  "identity": "eng",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "m1", "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
+  ]
+}`), 0o644)
+	note, err := repointEngineURL(cfgPath, "http://127.0.0.1:8000")
+	if err != nil {
+		t.Fatalf("repoint: %v", err)
+	}
+	if note != "" {
+		t.Fatalf("a no-op re-point noted %q", note)
+	}
+	cfg, err := loadEngineConfig(cfgPath, "")
+	if err != nil {
+		t.Fatalf("the config does not boot: %v", err)
+	}
+	if len(cfg.Models) != 1 || cfg.Models[0].ID != "m1" {
+		t.Fatalf("a no-op re-point dropped models: %+v", cfg.Models)
+	}
+}
+
+func TestRepointRefusesWhenItWouldDropEverything(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "engine.json")
+	before := `{"identity": "eng", "url": "http://old:8000", "models": [
+    {"id": "m1", "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
+  ]}`
+	os.WriteFile(cfgPath, []byte(before), 0o644)
+	_, err := repointEngineURL(cfgPath, "http://new:9000")
+	if err == nil || !strings.Contains(err.Error(), "--model run each") {
+		t.Fatalf("the total drop's refusal = %v", err)
+	}
+	b, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != before {
+		t.Fatalf("the refusal rewrote the config:\n%s", b)
+	}
+}
+
+// TestRepointWithNothingOnTheSharedLaneNotesNoDrop pins the empty
+// case: a config whose every model has its own URL drops nothing,
+// and the note must not claim models left when none did.
+func TestRepointWithNothingOnTheSharedLaneNotesNoDrop(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "engine.json")
+	os.WriteFile(cfgPath, []byte(`{
+  "identity": "eng",
+  "url": "http://old:8000",
+  "models": [
+    {"id": "m1", "url": "http://127.0.0.1:8501",
+     "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
+  ]
+}`), 0o644)
+	note, err := repointEngineURL(cfgPath, "http://new:9000")
+	if err != nil {
+		t.Fatalf("repoint: %v", err)
+	}
+	if strings.Contains(note, "left the offer") {
+		t.Fatalf("the note claims a drop that did not happen: %q", note)
+	}
+	if !strings.Contains(note, "engine url changed") {
+		t.Fatalf("the note lost the change: %q", note)
+	}
+}
+
+// TestSetupWritePromotingASharedURLNotesTheMove pins the hand-edited
+// shape: a config with per-model urls and no shared one. The run's
+// URL becomes the shared URL, and a model whose own url it replaces
+// is noted.
+func TestSetupWritePromotingASharedURLNotesTheMove(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	os.WriteFile(cfgPath, []byte(`{
+  "identity": "eng",
+  "models": [
+    {"id": "mock-8b-q4", "url": "http://127.0.0.1:8501",
+     "container": "gguf", "path": "/w", "quant": "q4_k_m", "context": 8}
+  ]
+}`), 0o644)
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	res := mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.path = dir }))
+	noted := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "model url changed") {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Fatalf("the promotion did not note the move: %+v", res.Warnings)
+	}
+	cfg := bootCheck(t, cfgPath)
+	if cfg.URL != "http://127.0.0.1:8000" {
+		t.Fatalf("shared url = %s", cfg.URL)
+	}
+	if len(cfg.Models) != 1 || cfg.Models[0].URL != "" {
+		t.Fatalf("the model kept its own url: %+v", cfg.Models)
 	}
 }

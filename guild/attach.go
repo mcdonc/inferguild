@@ -107,12 +107,15 @@ func attachConfig(
 	context int, state, enginePath string,
 ) int {
 	// The trim happens once, here: both intake halves write the
-	// config's URL in the same shape. A URL that trims to nothing
+	// config's URL in the same shape — every trailing slash goes,
+	// matching the runtime's endpoint grouping (engine.go's
+	// deriveEndpoints trims all, so http://x:8000// and
+	// http://x:8000 are one engine). A URL that trims to nothing
 	// (a bare slash) is the member's typo, not the absent flag: it
 	// is refused here, where the re-point path would otherwise
 	// keep the old config and exit 0.
 	rawURL := engineURL
-	engineURL = strings.TrimSuffix(engineURL, "/")
+	engineURL = strings.TrimRight(engineURL, "/")
 	if rawURL != "" && engineURL == "" {
 		log.Error("guild: attach: --engine-url names no engine — a bare " +
 			"slash is not a URL")
@@ -174,15 +177,21 @@ func attachNewModel(
 		_ = cmd.Usage()
 		return 2
 	}
-	if _, err := writeConfig(writeInput{
+	res, err := writeConfig(writeInput{
 		id: model, container: container, path: path,
 		quant: quant, context: context,
 		engineURL: engineURL, identity: identity,
 		state:      state,
 		enginePath: enginePath,
-	}); err != nil {
+	})
+	if err != nil {
 		log.Error("guild: attach", "err", err)
 		return 1
+	}
+	// The write's own notes (a per-model url, a prefill) belong on
+	// the member's screen too, not only setup write's JSON (#394).
+	for _, w := range res.Warnings {
+		setupNote("%s", w)
 	}
 	return 0
 }

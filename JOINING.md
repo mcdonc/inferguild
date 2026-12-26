@@ -266,12 +266,14 @@ builds.)
   each followed by its `--container`, `--path`, `--quant`, and
   `--context` (#147): the club routes on proven bytes and on the
   serving facts you claim, so a model with no container is a config
-  the daemon refuses, at install and at boot. All of the models sit
-  behind the one `--engine-url`. A server that keeps
+  the daemon refuses, at install and at boot. The models sit
+  behind the `--engine-url` their run named. A server that keeps
   a separate process per model (vLLM) needs its own port per model:
-  a later hand edit gives each model its own `url` in the config.
-  Radiance keeps a fleet of models behind one port: one URL, several
-  `--model` flags. A model the fleet has not loaded yet can still be
+  give each model's run its own port. The first run's port becomes
+  the config's shared URL. Each later run writes its model's own
+  `url` in the config. Radiance keeps a fleet of models behind
+  one port: one URL, several `--model` flags. A model the fleet has
+  not loaded yet can still be
   offered. The daemon's own speed test is what loads it first, and
   the load never falls on a guild job.
 - Label the engine so the club knows what it is talking to:
@@ -388,7 +390,13 @@ the state dir, and nothing needs sudo.
    and the config written through the same validators the daemon
    boots with. Idempotent; a re-run is safe, and an existing
    config's models are kept. One model per run — a machine serving
-   several runs it again per model. A model the catalog does not
+   several runs it again per model. Each run's `--engine-url` names
+   the engine that serves that model. A URL that differs from the
+   config's shared URL becomes the model's own. The other models
+   keep the URLs they have. One machine can serve models from
+   several engine processes this way. The node carries one engine
+   label in its advertisement, so the processes should run the same
+   engine software. A model the catalog does not
    carry yet is drafted and sent to the founder automatically —
    quant and context are what the draft carries, so name both.
 
@@ -399,10 +407,12 @@ machine mints its own identity into the same account. All your
 machines earn into the one tab, and each one is paused, updated, or
 uninstalled on its own.
 
-Changed engines later? Point the daemon at the new one: run
-`guild attach` with the new `--engine-url`, and the club follows
-your engine. The old URL's models leave the offer; the new
-engine's arrive.
+Changed engines later? Point each model at the new one: run
+`guild attach` with the new `--engine-url` and the model, once per
+model. Each run points its model at the new engine. A run with no
+`--model` moves the config's shared URL instead, and the old URL's
+models leave the offer. That run refuses when it would drop every
+model. It says so and names the fix.
 
 ## 5. Then… nothing
 
