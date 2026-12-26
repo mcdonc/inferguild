@@ -278,8 +278,9 @@ made from this message alone.
   no `/slots`) advertises its configured concurrency. The guildhall
   counts each node's dispatched-not-terminal jobs. A node whose
   in-flight work has reached the advertised headroom counts as full.
-  A burst beyond a node's capacity is answered 503 overloaded rather
-  than dispatched to a node that cannot serve it (#380).
+  A burst beyond a node's capacity is not dispatched to that node.
+  The excess routes to another node with capacity, or is answered 503
+  overloaded when none has (#380).
 
 ## 4. Catalog — guildhall → daemon
 

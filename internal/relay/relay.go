@@ -270,12 +270,14 @@ type Relay struct {
 	// and a kill path can both reach it.
 	//
 	// Residuals, named: the check-then-dispatch race — two concurrent
-	// picks can both read a free slot before either registers, and the
-	// daemon's own gate (#381) rejects the excess with job.reject,
-	// which the relay reroutes; and a served job keeps counting until
-	// its renderer finishes delivering the tail (#270's session-end
-	// case), a hair overconservative while the node's slot is already
-	// free.
+	// picks can both read a free slot before either registers, and
+	// the daemon's own gate (#381, wired by the shipped binary) rejects
+	// the excess with job.reject, which the relay reroutes; and a
+	// served job keeps counting until its renderer finishes delivering
+	// the tail (#270's session-end case) — overconservative while the
+	// node's slot is already free, held as long as a stalled client
+	// blocks the renderer's writes, which the job deadline cannot
+	// preempt.
 	inflight map[string]int // node id → dispatched-not-terminal jobs
 
 	// measured decode rates per node+model — the admission gate's feed (#62)
@@ -452,6 +454,13 @@ func (r *Relay) unregister(j *job) {
 		// both reach unregister for one job.
 		if r.inflight[j.nodeID] > 0 {
 			r.inflight[j.nodeID]--
+		} else {
+			// Unreachable under the invariant — every r.jobs entry
+			// was counted at register, and only this path decrements
+			// — but loud rather than silently absorbing a broken
+			// one, the ledger-seed posture.
+			r.log.Error("unregister: in-flight count already zero",
+				"node_id", j.nodeID, "job", j.id)
 		}
 		if r.inflight[j.nodeID] == 0 {
 			delete(r.inflight, j.nodeID)
