@@ -69,9 +69,12 @@ func execRoot(
 // version stamp and exits 0 before any boot work — the same line
 // every stamped build reports.
 func TestRootVersion(t *testing.T) {
-	code, out, _ := execGuildhall(t, "--version")
+	code, out, errOut := execGuildhall(t, "--version")
 	if code != 0 {
 		t.Fatalf("guildhall --version: exit %d, want 0", code)
+	}
+	if errOut != "" {
+		t.Fatalf("guildhall --version: stderr %q, want empty", errOut)
 	}
 	if want := "guildhall " + version + "\n"; out != want {
 		t.Fatalf("guildhall --version: stdout %q, want %q", out, want)
