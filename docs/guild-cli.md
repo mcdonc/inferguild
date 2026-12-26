@@ -3,12 +3,13 @@
 `guild` is one binary with three kinds of command. This page is the
 member's map of it.
 
-Every verb finds the hall the same way. `--hall <url>` wins for
-one call. Next is the config file's `hall` key, then `$GUILD_HALL`,
-then the dev hall. A URL with no port uses the scheme's standard
-port. `serve` and `status` also take `--state`, the daemon's own
-state directory. `serve` connects to the hall's `/node` socket: it
-derives the URL from the base, http to ws and https to wss.
+Every verb that talks to the hall finds its URL the same way.
+`--hall <url>` wins for one call. Next is the config file's `hall`
+key, then `$GUILD_HALL`, then the dev hall. A URL with no port uses
+the scheme's standard port. `serve` and `status` also take `--state`,
+the daemon's own state directory. `serve` connects to the hall's
+`/node` socket: it derives the URL from the base, http to ws and
+https to wss.
 
 ## The config file
 
@@ -63,7 +64,7 @@ when it is not.
 | `setup`   | the guided intake: `probe`, `locate`, `check`, `write`, `schema`.           |
 
 The serving verbs read the state directory, `~/.local/state/guild`
-by default. `--state <dir>` selects another. `status` also reads the
+by default. `--state <dir>` selects another. Both also read the
 config file's `hall`, the way the member verbs do.
 
 ## Invitations

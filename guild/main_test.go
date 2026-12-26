@@ -556,7 +556,7 @@ func TestHallDefault(t *testing.T) {
 		},
 		{
 			// A reverse-proxy prefix survives: the socket is the
-			// prefix plus /node, never a bare /node at the host.
+			// prefix plus /node.
 			args: []string{"--hall", "https://host/guildhall"},
 			want: "wss://host/guildhall/node",
 		},
@@ -581,6 +581,18 @@ func TestHallDefault(t *testing.T) {
 	t.Setenv("GUILD_HALL", "https://env.example")
 	if got := serveOptsFrom(t).nodeURL; got != "wss://env.example/node" {
 		t.Errorf("serve with $GUILD_HALL = %q, want the env hall's socket", got)
+	}
+	// The config file's hall is the usual road (#395): no flag, and
+	// the file's base derives the socket. An explicit flag beats it.
+	path := writeMemberConfig(t, "hall: https://hall.example\n")
+	t.Setenv("GUILD_HALL", "")
+	got := serveOptsFrom(t, "--config", path)
+	if got.nodeURL != "wss://hall.example/node" {
+		t.Errorf("serve from the config = %q, want the file's hall", got.nodeURL)
+	}
+	got = serveOptsFrom(t, "--config", path, "--hall", "http://explicit.example")
+	if got.nodeURL != "ws://explicit.example/node" {
+		t.Errorf("explicit --hall = %q, want the flag's", got.nodeURL)
 	}
 }
 

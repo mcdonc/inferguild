@@ -5,7 +5,8 @@
 # unit's hardening, the user it runs as (#248: the module creates
 # no account). One credential shape (#250): the identity is always
 # the state dir's node.json. The state dir is the daemon's whole
-# configuration (#252): the flag line is --hall and --state
+# configuration (#252): the flag line is --hall, --config, and
+# --state only
 # only, and the activation script seeds the dir's engine.json and
 # catalog.pub. A broken module fails the evaluation itself
 # (`nix flake check` never gets past eval); the runCommand is the
@@ -203,6 +204,7 @@ let
 in
 assert lib.hasInfix "/bin/guild" exec;
 assert lib.hasInfix " --hall https://guild.example.com" exec;
+assert lib.hasInfix " --config /dev/null" exec;
 assert lib.hasInfix " --state /home/alice/.local/state/guild" exec;
 assert !lib.hasInfix " --node " exec;
 assert !lib.hasInfix " --tokens " exec;
@@ -253,6 +255,7 @@ assert !(cfg.users.users ? alice);
 # while the writable hole still opens, and the group default is the
 # conventional human-accounts group.
 assert lib.hasInfix " --hall http://hall.lan:8080" execMin;
+assert lib.hasInfix " --config /dev/null" execMin;
 assert !lib.hasInfix " --node " execMin;
 assert !lib.hasInfix " --tokens " execMin;
 assert !lib.hasInfix " --control " execMin;

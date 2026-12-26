@@ -114,6 +114,20 @@ type daemonOpts struct {
 	allowedHosts   string
 }
 
+func resolveServeOpts(
+	cmd *cobra.Command, log *slog.Logger,
+) (*daemonOpts, int) {
+	// The member config's hall fills --hall when the command line
+	// left it alone (#395) — the same rule every verb follows. The
+	// NixOS unit passes --hall explicitly with --config /dev/null,
+	// so no member file can fail its boot; a hand-run daemon reads
+	// the file like every verb.
+	if _, code := applyMemberConfig(log, cmd); code != 0 {
+		return nil, code
+	}
+	return resolveDaemonOpts(cmd), 0
+}
+
 func resolveDaemonOpts(cmd *cobra.Command) *daemonOpts {
 	// The dial URL resolves like every verb's hall (#395): the
 	// flag, the member config's hall, $GUILD_HALL, then the dev
@@ -205,14 +219,10 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		fmt.Println("guild", version)
 		return 0
 	}
-	// The member config's hall fills --hall when the command line
-	// left it alone (#395) — the same rule every verb follows. The
-	// NixOS unit passes --hall explicitly, so it never reads the
-	// file.
-	if _, code := applyMemberConfig(log, cmd); code != 0 {
+	opts, code := resolveServeOpts(cmd, log)
+	if code != 0 {
 		return code
 	}
-	opts := resolveDaemonOpts(cmd)
 	boot := daemonBoot(log, opts)
 	if boot.code != 0 {
 		return boot.code

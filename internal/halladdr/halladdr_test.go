@@ -27,6 +27,9 @@ func TestNodeURL(t *testing.T) {
 		"https://host/node":           "wss://host/node",
 		"ws://hall.example":           "ws://hall.example/node",
 		"wss://hall.example:443/node": "wss://hall.example:443/node",
+		// http:// inside a path is not a scheme; it survives
+		// untouched instead of being rewritten mid-string.
+		"wss://host/http://x": "wss://host/http://x/node",
 	} {
 		if got := NodeURL(base); got != want {
 			t.Errorf("NodeURL(%q) = %q, want %q", base, got, want)
