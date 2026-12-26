@@ -983,14 +983,15 @@
 <h1 id="the-guild-cli">The guild CLI<a class="headerlink" href="#the-guild-cli" title="Permanent link">&para;</a></h1>
 <p><code>guild</code> is one binary with three kinds of command. This page is the
 member's map of it.</p>
-<p>Every member verb reads the hall's URL from your config file, under
-<code>hall</code>. <code>--hall &lt;url&gt;</code> overrides the file for one call. <code>$GUILD_HALL</code>
-fills in when the file has no <code>hall</code>. A URL with no port uses the
-scheme's standard port. The serving verbs read <code>--state</code> and
-<code>--hall</code> instead: the daemon's own state directory, and the
-hall's base URL for <code>status</code>.</p>
+<p>Every verb that talks to the hall finds its URL the same way.
+<code>--hall &lt;url&gt;</code> wins for one call. Next is the config file's <code>hall</code>
+key, then <code>$GUILD_HALL</code>, then the dev hall. A URL with no port uses
+the scheme's standard port. <code>serve</code> and <code>status</code> also take <code>--state</code>,
+the daemon's own state directory. <code>serve</code> connects to the hall's
+<code>/node</code> socket: it derives the URL from the base, http to ws and
+https to wss.</p>
 <h2 id="the-config-file">The config file<a class="headerlink" href="#the-config-file" title="Permanent link">&para;</a></h2>
-<p>The member verbs read one file. It lives at
+<p>Every verb reads one file. It lives at
 <code>~/.config/guild/config.yaml</code>, or at <code>$XDG_CONFIG_HOME/guild/config.yaml</code>.
 It holds three keys:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">hall</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://guildhall.example</span>
@@ -1097,7 +1098,7 @@ when it is not.</p>
 </tbody>
 </table>
 <p>The serving verbs read the state directory, <code>~/.local/state/guild</code>
-by default. <code>--state &lt;dir&gt;</code> selects another. <code>status</code> also reads the
+by default. <code>--state &lt;dir&gt;</code> selects another. Both also read the
 config file's <code>hall</code>, the way the member verbs do.</p>
 <h2 id="invitations">Invitations<a class="headerlink" href="#invitations" title="Permanent link">&para;</a></h2>
 <p><code>guild invite</code> has five subcommands.</p>
