@@ -36,8 +36,8 @@ var (
 	// lie about a code the ledger may well hold, and the real
 	// error carries paths this page's audience must not read. The
 	// hall logs the truth. The mint doors hold the same line for
-	// their own reads (the signup seam's ErrInviteBroken), so a
-	// fault reads identically whichever door it meets.
+	// their own reads (the signup seam's ErrInviteBroken): the
+	// posture is one, the sentence names the door it meets.
 	ErrInviteUnreadable = errors.New(
 		"the hall could not read this invitation — try again; if it " +
 			"keeps failing, tell the guild's founder",

@@ -11,6 +11,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -145,10 +146,10 @@ func TestTokenRevokeRacedStaysASuccess(t *testing.T) {
 
 // TestMemberRoutesShareOneGuard pins the audit's finding: every
 // member surface answers the same 401 — the same sentence, the
-// same WWW-Authenticate — because every route mounts behind one
-// auth. The redeem route is public by design (the invite code is
-// the capability) and the invitations routes' guard is pinned in
-// invites_test.go; this table walks the rest.
+// same WWW-Authenticate header — because every route mounts behind
+// one auth. The redeem route is public by design (the invite code
+// is the capability) and the invitations routes' guard is pinned
+// in invites_test.go; this table walks the rest.
 func TestMemberRoutesShareOneGuard(t *testing.T) {
 	srv, _ := tokenHall(t, &scriptedKeys{})
 	for _, tc := range []struct {
@@ -164,11 +165,26 @@ func TestMemberRoutesShareOneGuard(t *testing.T) {
 		{http.MethodPost, "/members/ada/tokens/revoke"},
 		{http.MethodGet, "/account/tab"},
 	} {
-		sc, body := memberDo(t, srv, "", tc.method, tc.path, "")
-		if sc != http.StatusUnauthorized ||
+		req, err := http.NewRequest(tc.method, srv.URL+tc.path, nil)
+		if err != nil {
+			t.Fatalf("%s %s: %v", tc.method, tc.path, err)
+		}
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", tc.method, tc.path, err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		body := string(b)
+		if resp.StatusCode != http.StatusUnauthorized ||
 			!strings.Contains(body, "invalid or missing member token") {
 			t.Errorf("%s %s keyless: %d %s, want the shared 401",
-				tc.method, tc.path, sc, body)
+				tc.method, tc.path, resp.StatusCode, body)
+		}
+		if got := resp.Header.Get("WWW-Authenticate"); got !=
+			`Bearer realm="guildhall"` {
+			t.Errorf("%s %s guard header = %q, want the shared realm",
+				tc.method, tc.path, got)
 		}
 	}
 }

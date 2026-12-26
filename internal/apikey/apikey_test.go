@@ -209,16 +209,28 @@ func TestHandEditRevocation(t *testing.T) {
 }
 
 func TestRevokeUnknownErrors(t *testing.T) {
-	s := apikey.NewMap(nil)
-	err := s.Revoke(apikey.Prefix + "never-issued-deadbeef")
+	// Every store must answer the typed sentinel: the route's
+	// raced-or-fault split reads it, so a regression to a plain
+	// error in any one of them turns every raced revoke into a 500.
+	mapStore := apikey.NewMap(nil)
+	err := mapStore.Revoke(apikey.Prefix + "never-issued-deadbeef")
 	if err == nil {
 		t.Fatal("revoking an unknown token succeeded")
 	}
-	// The typed sentinel: a route that has already confirmed
-	// ownership reads it as the raced revoke — the idempotent
-	// success — and any other error as a store fault.
 	if !errors.Is(err, apikey.ErrNoneToRevoke) {
-		t.Fatalf("unknown revoke = %v, want ErrNoneToRevoke", err)
+		t.Fatalf("map unknown revoke = %v, want ErrNoneToRevoke", err)
+	}
+	path := filepath.Join(t.TempDir(), "api-tokens.json")
+	fileStore, err := apikey.CreateFile(path)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	err = fileStore.Revoke(apikey.Prefix + "never-issued-deadbeef")
+	if err == nil {
+		t.Fatal("revoking an unknown file token succeeded")
+	}
+	if !errors.Is(err, apikey.ErrNoneToRevoke) {
+		t.Fatalf("file unknown revoke = %v, want ErrNoneToRevoke", err)
 	}
 }
 
