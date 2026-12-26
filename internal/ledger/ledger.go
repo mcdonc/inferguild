@@ -458,6 +458,19 @@ func (s *Store) WithTx(fn func(q *queries.Queries) error) error {
 // loser leaves no member row and no token row behind.
 var ErrInvitationSpent = errors.New("ledger: invitation already granted")
 
+// ErrGuildFull is GrantRedeemed's answer when the mint would grow
+// the guild past its size cap (#280): the member is new or disabled,
+// and the enabled count already holds the cap. The hall's mint
+// doors check the cap before the grant for their own words, but
+// that check reads the count outside the grant — two concurrent
+// redemptions can both pass it and both mint, and the cap is
+// bypassable by exactly the race. GrantRedeemed re-reads the count
+// inside the grant's own transaction, where the write lock holds
+// every other grant out, so the loser of the race is refused here
+// and rolls back whole: no member row, no token, the code stays
+// live for when a slot opens. maxMembers ≤ 0 disables the check.
+var ErrGuildFull = errors.New("ledger: the guild is at its member cap")
+
 // GrantRedeemed runs the join mint as one transaction (#232): the
 // member row, the member token's hash, and the grant row. Before
 // #232 the handler ran the three writes apart and undid the token by
@@ -470,8 +483,13 @@ var ErrInvitationSpent = errors.New("ledger: invitation already granted")
 // re-admission (#280): an invitee the founder disabled comes back
 // through a fresh invitation, and the grant clears the disabled
 // mark in the same transaction — the way back in is the invitation,
-// never the mark's erasure alone.
-func (s *Store) GrantRedeemed(invID int64, member, tokenHash string) error {
+// never the mark's erasure alone. maxMembers is the guild's size
+// cap (#280): a mint that grows the guild past it is refused inside
+// the transaction (ErrGuildFull), the backstop the doors' pre-check
+// cannot lose to a race. Zero or negative disables the check.
+func (s *Store) GrantRedeemed(
+	invID int64, member, tokenHash string, maxMembers int,
+) error {
 	if member == "" {
 		return fmt.Errorf("ledger: redeem needs a member, not an empty string")
 	}
@@ -483,20 +501,8 @@ func (s *Store) GrantRedeemed(invID int64, member, tokenHash string) error {
 	return s.WithTx(func(q *queries.Queries) error {
 		now := formatTS(time.Now())
 		ctx := context.Background()
-		// The club's account is no one's invitee (#264): an
-		// invitation to the common box would mint a member token for
-		// it, and the box holds no token — the flag refuses the mint
-		// before the member row or the token hash is written.
-		r, err := q.GetMember(ctx, member)
-		switch {
-		case err == nil && r.System != 0:
-			return fmt.Errorf(
-				"ledger: redeem invitation %d: %w — %s is not an invitee "+
-					"and mints no member token",
-				invID, ErrSystemMember, member,
-			)
-		case err != nil && !errors.Is(err, sql.ErrNoRows):
-			return fmt.Errorf("ledger: redeem: member %s: %w", member, err)
+		if err := redeemGate(ctx, q, invID, member, maxMembers); err != nil {
+			return err
 		}
 		if err := q.EnsureMember(ctx, queries.EnsureMemberParams{
 			Name: member, Created: now,
@@ -526,6 +532,53 @@ func (s *Store) GrantRedeemed(invID int64, member, tokenHash string) error {
 		}
 		return nil
 	})
+}
+
+// redeemGate is the grant's front door, run inside the grant's own
+// transaction. The club's account is no one's invitee (#264): an
+// invitation to the common box would mint a member token for it, and
+// the box holds no token — the flag refuses the mint before any row
+// is written. The size cap's backstop (#280) lives here too: a mint
+// that grows the guild (a new or disabled invitee) at the cap is
+// refused inside the grant's transaction, where the write lock holds
+// every other grant out until this one commits. The mint doors'
+// pre-check reads the count outside the grant, and two concurrent
+// redemptions can both pass it and both mint — the cap is
+// bypassable by exactly that race; this read cannot lose it.
+// maxMembers <= 0 disables the cap check.
+func redeemGate(
+	ctx context.Context,
+	q *queries.Queries,
+	invID int64,
+	member string,
+	maxMembers int,
+) error {
+	r, err := q.GetMember(ctx, member)
+	switch {
+	case err == nil && r.System != 0:
+		return fmt.Errorf(
+			"ledger: redeem invitation %d: %w — %s is not an invitee "+
+				"and mints no member token",
+			invID, ErrSystemMember, member,
+		)
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("ledger: redeem: member %s: %w", member, err)
+	}
+	grows := errors.Is(err, sql.ErrNoRows) || (err == nil && r.Disabled != "")
+	if maxMembers <= 0 || !grows {
+		return nil
+	}
+	n, cerr := q.CountMembers(ctx)
+	if cerr != nil {
+		return fmt.Errorf(
+			"ledger: redeem invitation %d: count members: %w", invID, cerr)
+	}
+	if int(n) >= maxMembers {
+		return fmt.Errorf(
+			"ledger: redeem invitation %d for %s: %w — %d of a cap of %d",
+			invID, member, ErrGuildFull, n, maxMembers)
+	}
+	return nil
 }
 
 // DisableMember sweeps one member's credentials across the three

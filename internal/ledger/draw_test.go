@@ -474,3 +474,44 @@ func TestDrawConcurrentCannotOverspendACap(t *testing.T) {
 		t.Errorf("replay sum = %d, want 0", sum)
 	}
 }
+
+// TestDrawIsNotEarnings pins the earnings surface's semantics
+// (#362): a draw is the box funding a member, given by the club, not
+// served for. Earnings is what serving others paid the member —
+// before the fix, a draw's credit leg inflated it, and the account
+// tab showed drawn groats as serving income.
+func TestDrawIsNotEarnings(t *testing.T) {
+	s := openStore(t)
+	drawSetup(t, s, 100, 50)
+	if _, err := s.Draw("alice", 30, 24*time.Hour, sweepNow, 0); err != nil {
+		t.Fatalf("Draw: %v", err)
+	}
+	if e, _ := s.Earnings("alice"); e != 0 {
+		t.Errorf("Earnings(alice) = %d after a draw of 30, want 0 — a "+
+			"draw is the box funding the member, not serving income", e)
+	}
+	// Serving is what the tab counts: a spend credit lands, a draw
+	// does not move it.
+	if _, err := s.Append(ledger.Entry{
+		Debit: "sponsor", Credit: "alice", Groats: 12, Kind: "spend",
+		Job: "j_drawearn",
+	}); err != nil {
+		t.Fatalf("append spend: %v", err)
+	}
+	if e, _ := s.Earnings("alice"); e != 12 {
+		t.Errorf("Earnings(alice) = %d, want 12 — the spend credit "+
+			"alone", e)
+	}
+	// The sweep's receipts are the box's, not a member's keep either.
+	day := ledger.SweepDay(sweepNow, 24*time.Hour)
+	if _, err := s.Sweep(ledger.SweepOpts{
+		Day: day, Interval: "24h0m0s", SliceBP: 1000, KeepBack: 0,
+		Now: sweepNow,
+	}); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	if e, _ := s.Earnings(ledger.BoxMember); e != 0 {
+		t.Errorf("Earnings(box) = %d after a sweep, want 0 — the sweep "+
+			"receipt is the box's, not earned", e)
+	}
+}

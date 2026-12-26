@@ -155,12 +155,15 @@ func (s *Store) ReplayBalances() (map[string]int64, error) {
 // balance (#55). A refund is not earnings in either direction: the
 // requester who receives it did not serve for it, and the operator
 // who gives it back did not keep it. Gift credits are not earnings
-// (#263): a gift is given, not served for, and the leaderboard
-// counts what members release, not what they receive. Like Balance
-// it is a projection over the journal alone; a member with no
-// entries has earned 0. A self-dealt entry (the member on both
-// legs) counts here and nets to nothing on the balance — the audit
-// entry exists, the account does not move.
+// (#263): a gift is given, not served for. Draw credits are neither
+// (#266): a draw is the box funding a member's shortfall, given by
+// the club, not served for — counting it would show drawn groats as
+// serving income on the member's tab. Sweep credits are the box's
+// receipts and pay no member's tab either. Like Balance it is a
+// projection over the journal alone; a member with no entries has
+// earned 0. A self-dealt entry (the member on both legs) counts here
+// and nets to nothing on the balance — the audit entry exists, the
+// account does not move.
 func (s *Store) Earnings(member string) (int64, error) {
 	if member == "" {
 		return 0, fmt.Errorf(

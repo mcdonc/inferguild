@@ -677,18 +677,30 @@ func signupOf(
 		if err != nil {
 			return foyer.SignupGrant{}, s.broken(err, "mint the token for", name)
 		}
-		if err := s.led.GrantRedeemed(inv.ID, name, hashHex); err != nil {
-			if errors.Is(err, ledger.ErrInvitationSpent) {
-				// The once-gate refused at write time — the race
-				// lost, or the code died between the check and the
-				// grant. The transaction rolled back, so the loser
-				// leaves with nothing: no member row, no token hash.
-				return foyer.SignupGrant{}, foyer.ErrInviteSpent
-			}
-			return foyer.SignupGrant{}, s.broken(err, "grant", code)
+		if err := s.led.GrantRedeemed(
+			inv.ID, name, hashHex, s.limits.MaxMembers,
+		); err != nil {
+			return foyer.SignupGrant{}, s.grantRefusal(err, code)
 		}
 		return foyer.SignupGrant{Member: name, Token: tok}, nil
 	}
+}
+
+// grantRefusal classifies the grant's own refusals, both of which
+// rolled back whole — no member row, no token behind. The
+// once-gate's loss (ErrInvitationSpent) is another hand's win on the
+// same code; the cap's backstop (ErrGuildFull) lost a race the
+// admit gate could not see, and the code stays live for when a slot
+// opens. Every other failure speaks through the hall's fixed
+// refusal.
+func (s *inviteSurface) grantRefusal(err error, code string) error {
+	if errors.Is(err, ledger.ErrInvitationSpent) {
+		return foyer.ErrInviteSpent
+	}
+	if errors.Is(err, ledger.ErrGuildFull) {
+		return foyer.ErrGuildFull
+	}
+	return s.broken(err, "grant", code)
 }
 
 func (s *inviteSurface) broken(err error, what, subject string) error {

@@ -42,7 +42,7 @@ func TestGrantRedeemedMintsAtomically(t *testing.T) {
 	s := openStore(t)
 	id := mintCode(t, s)
 
-	if err := s.GrantRedeemed(id, "cy", "deadbeef"); err != nil {
+	if err := s.GrantRedeemed(id, "cy", "deadbeef", 0); err != nil {
 		t.Fatalf("GrantRedeemed: %v", err)
 	}
 	if got := countRows(t, s,
@@ -65,10 +65,10 @@ func TestGrantRedeemedSpentRollsBack(t *testing.T) {
 	s := openStore(t)
 	id := mintCode(t, s)
 
-	if err := s.GrantRedeemed(id, "cy", "hash_one"); err != nil {
+	if err := s.GrantRedeemed(id, "cy", "hash_one", 0); err != nil {
 		t.Fatalf("first GrantRedeemed: %v", err)
 	}
-	err := s.GrantRedeemed(id, "cy", "hash_two")
+	err := s.GrantRedeemed(id, "cy", "hash_two", 0)
 	if !errors.Is(err, ledger.ErrInvitationSpent) {
 		t.Fatalf("second GrantRedeemed = %v; want ErrInvitationSpent", err)
 	}
@@ -85,10 +85,10 @@ func TestGrantRedeemedSpentRollsBack(t *testing.T) {
 
 func TestGrantRedeemedNeedsMemberAndHash(t *testing.T) {
 	s := openStore(t)
-	if err := s.GrantRedeemed(1, "", "h"); err == nil {
+	if err := s.GrantRedeemed(1, "", "h", 0); err == nil {
 		t.Fatal("empty member accepted")
 	}
-	if err := s.GrantRedeemed(1, "cy", ""); err == nil {
+	if err := s.GrantRedeemed(1, "cy", "", 0); err == nil {
 		t.Fatal("empty fingerprint accepted")
 	}
 }
