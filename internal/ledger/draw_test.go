@@ -474,3 +474,77 @@ func TestDrawConcurrentCannotOverspendACap(t *testing.T) {
 		t.Errorf("replay sum = %d, want 0", sum)
 	}
 }
+
+// TestDrawIsNotEarnings pins the earnings surface's semantics
+// (#362): a draw is the box funding a member, given by the club, not
+// served for. Earnings is what serving others paid the member —
+// before the fix, a draw's credit leg inflated it, and the account
+// tab showed drawn groats as serving income.
+func TestDrawIsNotEarnings(t *testing.T) {
+	s := openStore(t)
+	drawSetup(t, s, 100, 50)
+	if _, err := s.Draw("alice", 30, 24*time.Hour, sweepNow, 0); err != nil {
+		t.Fatalf("Draw: %v", err)
+	}
+	if e, _ := s.Earnings("alice"); e != 0 {
+		t.Errorf("Earnings(alice) = %d after a draw of 30, want 0 — a "+
+			"draw is the box funding the member, not serving income", e)
+	}
+	// Serving is what the tab counts: a spend credit lands, a draw
+	// does not move it.
+	if _, err := s.Append(ledger.Entry{
+		Debit: "sponsor", Credit: "alice", Groats: 12, Kind: "spend",
+		Job: "j_drawearn",
+	}); err != nil {
+		t.Fatalf("append spend: %v", err)
+	}
+	if e, _ := s.Earnings("alice"); e != 12 {
+		t.Errorf("Earnings(alice) = %d, want 12 — the spend credit "+
+			"alone", e)
+	}
+	// The sweep's receipts are the box's, not a member's keep either.
+	day := ledger.SweepDay(sweepNow, 24*time.Hour)
+	if _, err := s.Sweep(ledger.SweepOpts{
+		Day: day, Interval: "24h0m0s", SliceBP: 1000, KeepBack: 0,
+		Now: sweepNow,
+	}); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	if e, _ := s.Earnings(ledger.BoxMember); e != 0 {
+		t.Errorf("Earnings(box) = %d after a sweep, want 0 — the sweep "+
+			"receipt is the box's, not earned", e)
+	}
+}
+
+// TestDrawWindowBoundaries pins the cycle window's bottom edge: a
+// draw landing exactly on the bucket's start counts against that
+// cycle's cap. The window is half-open, [start, end), and the store
+// sums it with ts >= start — an edge that moved to ts > start would
+// let a boundary draw slip the cap (the property test's clock hits
+// boundaries only by luck, so the edge gets its own case).
+func TestDrawWindowBoundaries(t *testing.T) {
+	s := openStore(t)
+	drawSetup(t, s, 1000, 50)
+	midnight := time.Date(2026, 6, 7, 0, 0, 0, 0, time.UTC)
+	noon := time.Date(2026, 6, 7, 12, 0, 0, 0, time.UTC)
+	nextMidnight := midnight.Add(24 * time.Hour)
+
+	if _, err := s.Draw("alice", 30, 24*time.Hour, midnight, 0); err != nil {
+		t.Fatalf("draw at the cycle's start: %v", err)
+	}
+	// 30 of the 50 cap is spent; 25 more does not fit — the
+	// midnight draw counts against the cycle it opened.
+	if _, err := s.Draw("alice", 25, 24*time.Hour, noon, 0); err == nil {
+		t.Fatal("a draw of 25 past the cap's remaining 20 was allowed" +
+			" — the boundary draw escaped the cycle's window")
+	}
+	// The next bucket opens with the cap reset: the same 25 lands.
+	res, err := s.Draw("alice", 25, 24*time.Hour, nextMidnight, 0)
+	if err != nil {
+		t.Fatalf("draw at the next cycle's start: %v", err)
+	}
+	if res.Remaining != 25 {
+		t.Errorf("remaining = %d, want 25 — the cap reset at the bucket",
+			res.Remaining)
+	}
+}

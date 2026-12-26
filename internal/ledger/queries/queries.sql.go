@@ -483,7 +483,7 @@ func (q *Queries) DraftInvitation(ctx context.Context, arg DraftInvitationParams
 }
 
 const earningsOf = `-- name: EarningsOf :one
-SELECT CAST(COALESCE(SUM(CASE WHEN credit = ? AND kind NOT IN ('gift', 'reversal') THEN groats ELSE 0 END), 0)
+SELECT CAST(COALESCE(SUM(CASE WHEN credit = ? AND kind NOT IN ('gift', 'draw', 'sweep', 'reversal') THEN groats ELSE 0 END), 0)
      - COALESCE(SUM(CASE WHEN debit = ? AND kind = 'reversal' THEN groats ELSE 0 END), 0) AS INTEGER)
 FROM journal WHERE voided = 0
 `

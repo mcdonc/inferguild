@@ -369,13 +369,24 @@ func (s *memberSurface) grantRedeemed(
 			http.StatusInternalServerError)
 		return
 	}
-	if err := s.led.GrantRedeemed(inv.ID, name, hashHex); err != nil {
+	if err := s.led.GrantRedeemed(
+		inv.ID, name, hashHex, s.maxMembers,
+	); err != nil {
 		if errors.Is(err, ledger.ErrInvitationSpent) {
 			http.Error(w,
 				"this invitation was already used or has just expired — "+
 					"a code grants exactly once",
 				http.StatusConflict,
 			)
+			return
+		}
+		// The cap's backstop lost the race the pre-check could not
+		// see: another redeem minted between the gate and this
+		// transaction. The answer is the gate's own — the guild is
+		// full, and the code stays live for when a slot opens.
+		if errors.Is(err, ledger.ErrGuildFull) {
+			http.Error(w, (&invite.GuildFull{Cap: s.maxMembers}).Error(),
+				http.StatusConflict)
 			return
 		}
 		s.log.Error("redeem failed to record the mint", "member", name,

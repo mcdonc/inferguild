@@ -150,7 +150,7 @@ func TestRedeemRefusesTheClubAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("last insert id: %v", err)
 	}
-	err = s.GrantRedeemed(invID, BoxMember, "hash")
+	err = s.GrantRedeemed(invID, BoxMember, "hash", 0)
 	if err == nil {
 		t.Fatal("a redeem of an invitation to the box was accepted; want a refusal")
 	} else if !errors.Is(err, ErrSystemMember) {
