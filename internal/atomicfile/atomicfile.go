@@ -15,8 +15,10 @@ import (
 // on a power loss mid-write the old file survives, and after the
 // rename the new one is complete — ext4's delayed allocation would
 // otherwise let a zero-length file surface after a rename that hit
-// disk before its data did (review finding #3). The temp file is
-// removed on every failure path.
+// disk before its data did (review finding #3). The directory's own
+// entry is fsynced after the rename, so the swap itself is durable
+// too: a power loss right after the rename finds the new file, not
+// the old one. The temp file is removed on every failure path.
 func Write(path string, b []byte) error {
 	return WriteMode(path, b, 0o600)
 }
@@ -52,6 +54,16 @@ func WriteMode(path string, b []byte, mode os.FileMode) error {
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("atomicfile: rename into %s: %w", path, err)
+	}
+	// The rename is atomic, but it is not durable until its directory
+	// entry is: fsync the directory so a power loss after the rename
+	// finds the new file rather than the old one. Best-effort, the
+	// same care Restore takes on a restored ledger — a directory that
+	// will not sync is a failing disk, and the rename has already
+	// committed the data.
+	if d, err := os.Open(dirOf(path)); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
 	}
 	return nil
 }
