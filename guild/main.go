@@ -8,7 +8,7 @@
 // calls to the hall's Bearer API;
 // `guild serve` boots the daemon — the node agent that offers
 // spare GPU hours to the guild and streams answers back over an
-// outbound connection (see README and docs/DESIGN.md).
+// outbound connection (see README and DESIGN.md).
 //
 // What exists today (issues #12, #16, #17, #20, #21, #22, #43,
 // #55): the guildhall link — hello, capacity advertisement on the

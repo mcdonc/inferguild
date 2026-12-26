@@ -1,0 +1,50 @@
+# inferguild's docs site (#374): strict mode makes a broken internal
+# link fail the build the way a lint gate fails — not ship.
+#
+# The docs_dir is zensical's default (docs/): the site carries the
+# documents written from scratch in docs/, while the project chapters
+# (CONCEPT, DESIGN, ENGINES, HACKING, JOINING, PROTOCOL) live at the
+# repo root, where GitHub readers find them beside the code.
+#
+# Versioning is mike's (squidfunk's fork, which builds through
+# zensical): the docs workflow deploys each v* tag as a versioned
+# snapshot, main as the in-flight "dev" view, and "latest" as an
+# alias the root redirects to.
+[project]
+strict = true
+site_name = "inferguild"
+site_description = "Software for a small, private AI club"
+site_author = "Chris McDonough"
+site_url = "https://mcdonc.github.io/inferguild/"
+repo_url = "https://github.com/mcdonc/inferguild"
+repo_name = "mcdonc/inferguild"
+copyright = "Copyright &copy; 2026 Chris McDonough"
+
+[project.theme.palette]
+scheme = "default"
+primary = "amber"
+accent = "amber"
+
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.attr_list]
+[project.markdown_extensions.def_list]
+[project.markdown_extensions.footnotes]
+[project.markdown_extensions.tables]
+[project.markdown_extensions.toc]
+permalink = true
+[project.markdown_extensions.pymdownx.highlight]
+anchor_linenums = true
+line_spans = "__span"
+pygments_lang_class = true
+[project.markdown_extensions.pymdownx.inlinehilite]
+[project.markdown_extensions.pymdownx.superfences]
+custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+[project.markdown_extensions.pymdownx.tabbed]
+alternate_style = true
+[project.markdown_extensions.pymdownx.details]
+
+[project.extra.version]
+provider = "mike"
+default = "latest"

@@ -4,7 +4,7 @@ package release
 // guildhall serves at /guild-recipe, versioned with the guild it
 // deploys. The invite mail carries the pointer, never the recipe —
 // the mail is minted once and read weeks later, and the recipe
-// moves with the verbs. docs/JOINING.md's intake section is the
+// moves with the verbs. JOINING.md's intake section is the
 // same text; a test pins the two together so they cannot drift.
 //
 // The recipe is written for the reader the intake actually has:

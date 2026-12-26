@@ -62,7 +62,7 @@ func TestRecipeHandlerStampsTheServedVersion(t *testing.T) {
 }
 
 func TestRecipeAndJoiningTellOneStory(t *testing.T) {
-	joining, err := os.ReadFile("../../docs/JOINING.md")
+	joining, err := os.ReadFile("../../JOINING.md")
 	if err != nil {
 		t.Fatalf("read JOINING.md: %v", err)
 	}

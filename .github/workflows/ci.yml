@@ -50,10 +50,11 @@ jobs:
 
   # The docs prose lint (issue #204): the AGENTS.md banned-verb tells
   # a script can check — "names <path>", and every form of ride and
-  # dial — in docs/ and the READMEs. Deliberately outside the path
-  # gate above: the lint exists for docs-only diffs, and a gate keyed
-  # on code changes would skip exactly the diffs it is for. The script
-  # needs only bash and grep, so it runs straight from the checkout.
+  # dial — in the root chapters, docs/, and the READMEs. Deliberately
+  # outside the path gate above: the lint exists for docs-only diffs,
+  # and a gate keyed on code changes would skip exactly the diffs it
+  # is for. The script needs only bash and grep, so it runs straight
+  # from the checkout.
   prose-lint:
     runs-on: ubuntu-latest
     steps:
@@ -62,7 +63,7 @@ jobs:
       - name: Prose lint self-test (pattern fixtures)
         run: bash scripts/prose-lint.sh --self-test
 
-      - name: Prose lint (banned-verb tells in docs/ and READMEs)
+      - name: Prose lint (banned-verb tells in the root chapters, docs/, and READMEs)
         run: bash scripts/prose-lint.sh
 
   devenv:

@@ -1,6 +1,6 @@
 // Package protocol holds the wire message types shared by the daemon
 // and the guildhall — the Go implementation of the contract in
-// docs/PROTOCOL.md.
+// PROTOCOL.md.
 //
 // The package is the v1 surface of that contract: every message embeds
 // Envelope (v, type, mid, ts), Marshal and Decode move frames across

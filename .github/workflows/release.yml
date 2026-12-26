@@ -1,7 +1,7 @@
 # The release workflow (attach-only, #110): the guild distributes one
 # artifact class — the daemon — for the platforms it serves. There
 # is no engine matrix to build, verify, or sign: every daemon meters
-# an engine the member runs (docs/ENGINES.md's attach chapter), so
+# an engine the member runs (ENGINES.md's attach chapter), so
 # the release set is serving nodes, one checksum index, and the
 # pinned public half.
 #

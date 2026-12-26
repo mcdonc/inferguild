@@ -1,11 +1,11 @@
 # inferguild — design notes
 
-> The [README](../README.md) is the short, human version. This document
+> The [README](README.md) is the short, human version. This document
 > is the full design record: positioning, economics, architecture,
 > routing, privacy, lawfulness, client integration, federation,
 > roadmap, and prior art. Vocabulary (daemon, guildhall, groats, floor,
 > assembly) is defined in the
-> [README glossary](../README.md#glossary).
+> [README glossary](README.md#glossary).
 
 ## What inferguild is (and is not)
 
@@ -1114,7 +1114,7 @@ ignore them, exactly as designed.
 - **Phase 0 — the spike (weeks):** a fresh **Go** build — decided:
   the guild's single-static-binary distribution, the aisathome
   reference stack, and the attach-only engine story (#110) all point
-  one way; `docs/PROTOCOL.md` remains the portability guarantee for any
+  one way; `PROTOCOL.md` remains the portability guarantee for any
   future port — **guildhall and
   guild from the first commit, in our own
   vocabulary** — nodes run

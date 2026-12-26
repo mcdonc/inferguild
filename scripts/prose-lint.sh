@@ -47,7 +47,10 @@
 #          bias is toward flagging: a false positive blocks a commit,
 #          a missed tell is a docs nit.
 #
-# Scope: markdown under docs/ and every README.md in the tree.
+# Scope: markdown under docs/, every README.md in the tree, and
+# the root-level .md chapters (the six that moved out of docs/ in
+# #374 — the pattern is "any root .md", so a chapter added later is
+# covered without an edit here).
 # AGENTS.md is out of scope by construction — it is the rules
 # document and must carry the banned words as examples. Code
 # comments and docstrings are out of scope too (AGENTS.md exempts
@@ -91,17 +94,25 @@ NAMES_REL_WORDS='^(that|this|these|those|it|its|which|who|whom|whose|is|are|was|
 
 # in_scope reports whether a repo-relative path is linted at all.
 in_scope() {
-  [[ "$1" =~ ^docs/.*\.md$ ]] || [[ "$1" =~ (^|/)README\.md$ ]]
+  [[ "$1" =~ ^docs/.*\.md$ ]] && return 0
+  [[ "$1" =~ (^|/)README\.md$ ]] && return 0
+  # The root-level chapters (#374): any root .md, AGENTS.md except —
+  # the rules document carries the banned words as examples.
+  [[ "$1" =~ ^[^/]+\.md$ && "$1" != "AGENTS.md" ]] && return 0
+  return 1
 }
 
-# scope_files lists every in-scope file. In a git tree, tracked files
-# only (.worktrees is untracked and excluded); untracked files are the
-# author's to stage, and the hook lints staged files directly. Outside
-# a git tree, a pruned find takes over.
+# scope_files lists every candidate markdown file; the main loop
+# filters the listing through in_scope, the single source of truth
+# for the scope (the argument path filters through it the same way).
+# In a git tree, tracked files only (.worktrees is untracked and
+# excluded); untracked files are the author's to stage, and the hook
+# lints staged files directly. Outside a git tree, a pruned find
+# takes over.
 scope_files() {
   local rc=0
   if git rev-parse --git-dir >/dev/null 2>&1; then
-    git ls-files | grep -E '^docs/.*\.md$|(^|/)README\.md$' || rc=$?
+    git ls-files | grep -E '\.md$' || rc=$?
     # Fail closed on a listing tool error, the same way check() does:
     # a broken grep here would otherwise degrade to "no in-scope files"
     # and the lint would pass on an empty set.
@@ -111,7 +122,7 @@ scope_files() {
     fi
   else
     find . \( -name .git -o -name .worktrees -o -name .devenv -o -name node_modules \) -prune -o \
-      -type f \( -path './docs/*.md' -o -name 'README.md' \) -print | sed 's|^\./||'
+      -type f -name '*.md' -print | sed 's|^\./||'
   fi
 }
 
@@ -395,7 +406,9 @@ else
   # dropped and a broken grep would degrade to "no in-scope files".
   listing=$(scope_files) || exit 1
   while IFS= read -r f; do
-    files+=("$f")
+    if in_scope "$f"; then
+      files+=("$f")
+    fi
   done <<< "$listing"
 fi
 
