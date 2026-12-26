@@ -257,7 +257,9 @@ var setupSchemaExample = `{
   "notes": {
     "identity": "the engine's label; first word = the family the club records",
     "url": "shared engine base URL; a model's own url overrides it (#81)",
-    "parallel": "engine concurrency when the engine speaks no /slots (#82)",
+    "parallel": "engine concurrency when the engine speaks no /slots ` +
+	`(#82); match the running number (max-num-seqs, --parallel), never ` +
+	`the queue acceptance (#382)",
     "models": "one entry per model the daemon offers the club (#81)",
     "models[].id": "the id the engine's /v1/models serves; probe reads it",
     "models[].url": "a per-model base URL; empty resolves to the shared url",

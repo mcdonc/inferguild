@@ -32,6 +32,16 @@ slots belong to the engine, and one engine answers for every id
 behind its port. `/version` upgrades the advertisement's
 `engine.version`; without it the config's label stands in.
 
+Sizing `parallel` when the engine speaks no `/slots` (#382): set
+it to the engine's running concurrency, not to the request count
+it accepts before refusing. Radiance and vLLM call the running
+number `max-num-seqs`. llama-server calls it `--parallel`.
+Radiance at `max-num-seqs: 2` accepts 16 concurrent requests
+before refusing more (measured on v2.12.0). The extra requests
+wait inside the engine, beyond what the admission signal carries.
+Only running sessions hold KV cache, and `slots_free` is a
+KV-cache proxy (§3). The honest number is the running one.
+
 The engine is the member's: its lifecycle, its weights, its
 formats, its updates. The daemon probes, benchmarks, and meters
 guild jobs against it. The member pauses serving with `guild pause`
