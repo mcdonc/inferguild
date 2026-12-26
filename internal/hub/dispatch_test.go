@@ -83,6 +83,92 @@ func TestSendToNodeWithoutSession(t *testing.T) {
 	}
 }
 
+// TestSendWaitsForHandshake pins §1's frame order against the
+// reconnect race: register runs before the welcome is written, so
+// a dispatch that finds the entry in that window (a job.cancel
+// from a killed job whose node re-dialed, a challenge dispatch
+// racing a reconnect) would land ahead of the welcome — and the
+// daemon's decoder treats any non-welcome first frame as a fatal
+// handshake failure, tearing the fresh session down. The
+// handshake is held deterministically: the catalog fake parks the
+// session between register and its welcome write.
+func TestSendWaitsForHandshake(t *testing.T) {
+	held := newHeldCatalog(1)
+	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.Catalog = held
+	})
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	// The cleanup goes in before the park wait: a waitParked
+	// timeout must not leave the park holding the session
+	// goroutine — hub.Close would hang the whole suite.
+	t.Cleanup(held.unhold)
+	held.waitParked(t)
+	// Registered, handshake not finished: Send can find the session.
+	waitFor(t, 2*time.Second, func() bool {
+		n, ok := h.Get(testNodeID)
+		return ok && n.Connected
+	})
+
+	sent := make(chan error, 1)
+	go func() { sent <- h.Send(testNodeID, testJobStart("j_1")) }()
+
+	// The frame must not jump the handshake: nothing reaches the
+	// node while its welcome has not gone out.
+	c.recvNothing(t, 150*time.Millisecond)
+	held.unhold()
+
+	expectWelcome(t, c)
+	msg := c.recvFrame(t, 2*time.Second)
+	if _, ok := msg.(*protocol.CatalogUpdate); !ok {
+		t.Fatalf("want catalog.update, got %T", msg)
+	}
+	msg = c.recvFrame(t, 2*time.Second)
+	js, ok := msg.(*protocol.JobStart)
+	if !ok {
+		t.Fatalf("want job.start after welcome, got %T", msg)
+	}
+	if js.Job != "j_1" {
+		t.Fatalf("job.start fields mangled: job=%q", js.Job)
+	}
+	if err := <-sent; err != nil {
+		t.Fatalf("Send after the handshake finished: %v", err)
+	}
+}
+
+// TestSendFailsWhenSessionDiesMidHandshake pins the wait's other
+// exit: a session whose handshake never completes (the connection
+// dies before the welcome lands) answers offline, not a hang and
+// not a frame the daemon cannot parse.
+func TestSendFailsWhenSessionDiesMidHandshake(t *testing.T) {
+	held := newHeldCatalog(1)
+	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.Catalog = held
+	})
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	// The cleanup goes in before the park wait: a waitParked
+	// timeout must not leave the park holding the session
+	// goroutine — hub.Close would hang the whole suite.
+	t.Cleanup(held.unhold)
+	held.waitParked(t)
+
+	sent := make(chan error, 1)
+	go func() { sent <- h.Send(testNodeID, testJobStart("j_1")) }()
+	c.recvNothing(t, 150*time.Millisecond)
+
+	c.close()
+	held.unhold() // the welcome write fails on the dead conn
+	select {
+	case err := <-sent:
+		if !errors.Is(err, hub.ErrNodeOffline) {
+			t.Fatalf("session died mid-handshake: want ErrNodeOffline, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Send hung on a session whose handshake died")
+	}
+}
+
 type frameRecorder struct {
 	mu     sync.Mutex
 	frames []string

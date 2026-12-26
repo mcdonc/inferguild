@@ -29,10 +29,10 @@ type Catalog interface {
 // Snapshot on the session's own goroutine, so the version the
 // welcome names and the body that follows it stay in order — a
 // publish interleaved ahead of them could deliver the new version
-// before the welcome that names it. The skip has one accepted
-// window: a publish landing between a handshake's Snapshot read
-// and its ready close leaves that node on the pre-publish catalog
-// until the next change or its next reconnect.
+// before the welcome that names it. A publish that lands in that
+// window is not lost: the handshake re-reads the catalog once its
+// frames are out and sends the newer version itself (session.go,
+// helloHandshake's catch-up).
 func (h *Hub) PublishCatalog() {
 	c := h.cfg.Catalog
 	if c == nil {
