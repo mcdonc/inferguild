@@ -10,7 +10,7 @@ import (
 // pins are dropped — the same judge() refusal the build floor and
 // the digest gate answer, fed by a measurement the relay was
 // already taking. #36 reads the delivery rate at the fast end
-// (substitution voids credit above the band); this reads the same
+// (a rate above the band is flagged); this reads the same
 // stream at the slow end (unusable hardware loses its pins below
 // it). The floor is the tier table's TokSMin, read live from the
 // Book of Rates: no catalog configured, no floor known, no gate —
@@ -37,7 +37,7 @@ import (
 //   - No recent samples, no gate. Samples age out of the window,
 //     so a node left idle (or gated and therefore idle) returns to
 //     unjudged: the first job after idle must be allowed to
-//     measure. The void is for the impossible (#36's ceiling); the
+//     measure. The flag is for the impossible (#36's ceiling); the
 //     gate is for the measurably unusable.
 //
 // Residuals, named: a node whose whole reply fits in the first

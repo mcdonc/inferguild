@@ -539,3 +539,31 @@ func TestMigrationsComposeToCurrentSchema(t *testing.T) {
 		)
 	}
 }
+
+// TestUniqueJobViolationMessage pins the driver's error text the
+// reversal maps to "already reversed" (#339): two processes over one
+// ledger can pass the once-gate together and collide on the per-job
+// index, and the loser must report the same refusal the sequential
+// path gives. The match is on the message text, so pin it here
+// against the real error — a driver reword of the constraint message
+// has to reach the mapping.
+func TestUniqueJobViolationMessage(t *testing.T) {
+	s, _ := openInternal(t)
+	if err := s.EnsureMember("alice"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	const insert = `INSERT INTO journal (ts, debit, credit, groats, kind, job)` +
+		` VALUES ('t1', 'alice', 'alice', 5, 'spend', 'j1')`
+	if _, err := s.db.Exec(insert); err != nil {
+		t.Fatalf("first insert: %v", err)
+	}
+	_, err := s.db.Exec(insert)
+	if err == nil {
+		t.Fatal("second insert of the same job accepted; the per-job index is gone")
+	}
+	if !isUniqueJobViolation(err) {
+		t.Errorf(
+			"isUniqueJobViolation(%v) = false; want the index's refusal matched", err,
+		)
+	}
+}

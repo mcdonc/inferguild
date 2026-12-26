@@ -34,13 +34,19 @@ SELECT COALESCE(SUM(CASE WHEN credit = ? AND voided = 0 THEN groats ELSE 0 END),
 FROM journal;
 
 -- name: EarningsOf :one
-SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0 AND kind <> 'gift';
+SELECT CAST(COALESCE(SUM(CASE WHEN credit = ? AND kind NOT IN ('gift', 'reversal') THEN groats ELSE 0 END), 0)
+     - COALESCE(SUM(CASE WHEN debit = ? AND kind = 'reversal' THEN groats ELSE 0 END), 0) AS INTEGER)
+FROM journal WHERE voided = 0;
 
 -- name: ReplayJournal :many
 SELECT debit, credit, groats, voided, ts FROM journal ORDER BY entry;
 
 -- name: ListJournal :many
 SELECT entry, debit, credit, groats, kind, job, node, model, voided, note FROM journal ORDER BY entry;
+
+-- name: GetEntryByJob :one
+SELECT entry, ts, debit, credit, groats, kind, job, node, model, voided, note
+FROM journal WHERE job = ?;
 
 -- name: InsertMetered :exec
 INSERT INTO metered_jobs (job, member, node, model, prompt, output, node_prompt, node_output, node_cached, created, sharpened, token)
@@ -54,8 +60,12 @@ SELECT CAST(COALESCE(MAX(num), 0) AS INTEGER) FROM (
 );
 
 -- name: GetMetered :one
-SELECT job, member, node, model, prompt, output, node_prompt, node_output, node_cached, sharpened, token
+SELECT job, member, node, model, prompt, output, node_prompt, node_output, node_cached, sharpened, token, created
 FROM metered_jobs WHERE job = ?;
+
+-- name: ListFlaggedJobs :many
+SELECT job, member, node, model, prompt, output, node_prompt, node_output, node_cached, sharpened, token, created
+FROM metered_jobs WHERE sharpened = 1 ORDER BY created, job;
 
 -- name: GetMember :one
 SELECT name, created, elevated, system, disabled FROM members WHERE name = ?;

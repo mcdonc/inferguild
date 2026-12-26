@@ -172,6 +172,8 @@ token mint and revoke, invitations — live in the "guild" command
 		newMemberCmd(),
 		newGiftCmd(),
 		newBoxCmd(),
+		newFlaggedCmd(),
+		newReverseCmd(),
 		newSweepCmd(),
 		newLeaderboardCmd(),
 	)
@@ -319,6 +321,34 @@ func newBoxCmd() *cobra.Command {
 		Use:   "box",
 		Short: "the common box's depth — the club's account",
 		RunE:  wrap(runBox),
+	}
+	cmd.Flags().String(
+		"ledger", "", "path to the ledger store (required)",
+	)
+	return cmd
+}
+
+// newFlaggedCmd: `guildhall flagged` — the plausibility review queue
+// (flagged.go).
+func newFlaggedCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "flagged",
+		Short: "the review queue — jobs the plausibility check flagged",
+		RunE:  wrap(runFlagged),
+	}
+	cmd.Flags().String(
+		"ledger", "", "path to the ledger store (required)",
+	)
+	return cmd
+}
+
+// newReverseCmd: `guildhall reverse` — the manual reversal of a
+// flagged job (reverse.go).
+func newReverseCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "reverse <job>",
+		Short: "reverse a flagged job's credit — the founder's undo",
+		RunE:  wrap(runReverse),
 	}
 	cmd.Flags().String(
 		"ledger", "", "path to the ledger store (required)",
@@ -582,10 +612,11 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 		"max-tok-s",
 		1e6,
 		"tokens per second — the plausibility ceiling for models without a "+
-			"catalog entry: a measured delivery rate above it voids the job's credit "+
-			"(0: unjudged). The default is the test tier, generous enough that the "+
-			"mock engine's instant replies pass; a model with a manifest entry is "+
-			"banded at its performance-class tier instead",
+			"catalog entry: a measured delivery rate above it flags the job "+
+			"for review (0: unjudged). The default is the test tier, "+
+			"generous enough that the mock engine's instant replies pass; "+
+			"a model with a manifest entry is banded at its performance-class "+
+			"tier instead",
 	)
 	o.linkBase = fs.String(
 		"link-base",

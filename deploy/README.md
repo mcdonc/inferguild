@@ -145,8 +145,10 @@ The rule stops the honest accidents: a pasted subscription url, an
 engine on someone else's box. A shim on the member's own loopback
 is deliberate fraud on hardware the guild never controls. The
 plausibility ceiling (#36) and the admission floor (#62) are its
-economic answer: a forwarded model answers too fast for its tier
-and earns nothing. The founder's approval is the rest.
+economic answer. A forwarded model answers too fast for its tier.
+The job still pays, and the flag opens a review: `guildhall
+flagged` lists the queue, and the founder can reverse a job judged
+illegitimate by hand (#339). The founder's approval is the rest.
 
 ## The doorbell: pending blessings email the founder (#121)
 

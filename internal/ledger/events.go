@@ -16,6 +16,13 @@ import (
 // reviews flagged jobs and reverses a real problem by hand.
 const EventPlausibility = "plausibility"
 
+// EventReversal is the member event a manual reversal leaves for the
+// node operator (#339): the founder reversed the credit the flagged
+// job earned, and the groats went back to the requester. It closes
+// the conversation EventPlausibility opened — the operator hears
+// what became of the job they were notified about.
+const EventReversal = "reversal"
+
 // AddMemberEvent appends one visible member event. member_events
 // is append-only and the tab renders whatever kinds it carries, so
 // a writer only supplies the member, the kind, and the detail. The
