@@ -29,8 +29,9 @@ Apps never get the member token.</p>
 come from <code>guild issue</code>, which reads your member token and
 prints an API key per app.</p>
 {{end}}
-<p>Point any OpenAI-compatible app at the hall's <code>/v1</code> with
-your API key.</p>
+<p>Point any OpenAI-compatible app at
+{{if .Origin}}<code>{{.Origin}}/v1</code>{{else}}the hall's
+<code>/v1</code>{{end}} with your API key.</p>
 <p>Using pi? The guild ships a pi extension that adds this
 hall's models to pi's model list automatically. To set it up:</p>
 <ol>

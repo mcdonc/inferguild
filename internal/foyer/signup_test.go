@@ -227,6 +227,7 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 		"then: nothing",
 		"guild attach",
 		"http://127.0.0.1:8080/guild-recipe",
+		"http://127.0.0.1:8080/v1",
 		"Using pi?",
 	} {
 		if !strings.Contains(body, want) {
