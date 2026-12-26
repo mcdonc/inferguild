@@ -37,7 +37,8 @@ day. Everyone who invites came in through one of these doors.
 Open the link from your invite mail. The page shows who invited
 you, who vouched, and why, beside the one-page house rules (the
 short version: "be fair, don't be a creep, nobody here gets paid,
-contribute hardware, not accounts"). Your mailbox is already on
+contribute hardware, not accounts, the models you serve are not
+yours to listen to"). Your mailbox is already on
 the invitation, shown read-only; you type your display name — the
 one your sponsor attested — tick the agreement, and press join.
 The page prints your **member token**. It shows once. The guild
