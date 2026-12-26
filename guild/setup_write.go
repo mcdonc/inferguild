@@ -129,8 +129,12 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	applyURL(cfg, in.engineURL, res)
 	spec, existingIdx := specFor(cfg, in.id)
+	// The map's write half (#394): the run's URL lands on the model
+	// when it differs from the standing shared one, never under the
+	// models the shared URL already covers — re-pointing those is
+	// the no-model run's explicit act.
+	applyModelURL(cfg, &spec, in.engineURL, res)
 	if err := applyFacts(in, &spec); err != nil {
 		return nil, err
 	}
@@ -170,20 +174,38 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 
 // repointEngineURL re-points a kept config's engine URL: `guild
 // attach`'s no-model run with --engine-url (the club follows your
-// engine). The read, the change note, the boot-path validation,
-// and the atomic write are write's own — one pipeline, so a
-// re-point cannot drift from a write.
+// engine). The models the old URL served leave the offer —
+// JOINING's promise, honored here (#394) — while models with their
+// own URLs keep them: the shared URL never served those. A drop
+// that would leave no models refuses instead: the write path
+// never produces a config the daemon refuses to boot, and the
+// refusal names the re-attach that moves the models instead. The
+// read, the change note, the boot-path validation, and the atomic
+// write are write's own — one pipeline, so a re-point cannot
+// drift from a write.
 func repointEngineURL(enginePath, url string) (string, error) {
 	cfg, err := readOrEmptyConfig(enginePath)
 	if err != nil {
 		return "", err
 	}
 	res := &setupWriteResult{}
-	applyURL(cfg, url, res)
-	note := ""
-	if len(res.Warnings) > 0 {
-		note = res.Warnings[0]
+	old := cfg.URL
+	if old != "" && old != url {
+		dropped := dropResolvedTo(cfg, old)
+		if len(cfg.Models) == 0 {
+			return "", fmt.Errorf(
+				"re-point %s -> %s would drop every model (%s) and "+
+					"leave the config with none — attach the models the "+
+					"new engine serves instead: one --model run each at "+
+					"the new --engine-url",
+				old, url, strings.Join(dropped, ", "))
+		}
+		res.Warnings = append(res.Warnings,
+			"the old url's models left the offer: "+
+				strings.Join(dropped, ", "))
 	}
+	applyURL(cfg, url, res)
+	note := strings.Join(res.Warnings, "; ")
 	if err := validateBootPath(cfg, enginePath); err != nil {
 		return "", err
 	}
@@ -209,6 +231,10 @@ func catalogEntryOf(
 	return entry
 }
 
+// applyURL swaps the config's shared URL — the re-point's move,
+// never a model run's (#394): a write that re-pointed the shared
+// URL under kept models would send their jobs to an engine that
+// never loaded them.
 func applyURL(cfg *engineFile, url string, res *setupWriteResult) {
 	if url == "" {
 		return
@@ -218,6 +244,66 @@ func applyURL(cfg *engineFile, url string, res *setupWriteResult) {
 			"engine url changed: "+cfg.URL+" -> "+url)
 	}
 	cfg.URL = url
+}
+
+// applyModelURL settles where a model's run URL lands (#81, #394):
+// the shared URL on a config without one, the shared lane when the
+// run's URL matches it, and the model's own url when the run names
+// a different engine — the one-process-per-model shape, writable
+// from the CLI instead of hand-edited engine.json.
+func applyModelURL(
+	cfg *engineFile,
+	spec *engine.ModelSpec,
+	url string,
+	res *setupWriteResult,
+) {
+	if url == "" {
+		return
+	}
+	switch {
+	case cfg.URL == url:
+		// the shared URL already covers this model; the own-url
+		// lane stays empty so the map reads clean
+		spec.URL = ""
+	case cfg.URL == "":
+		cfg.URL = url
+		spec.URL = ""
+	default:
+		if spec.URL != "" && spec.URL != url {
+			res.Warnings = append(res.Warnings,
+				"model url changed: "+spec.URL+" -> "+url)
+		} else if spec.URL == "" {
+			res.Warnings = append(res.Warnings,
+				"model url set: "+url)
+		}
+		spec.URL = url
+	}
+}
+
+// dropResolvedTo removes the models that resolve to url — the
+// shared URL's own models, plus any whose per-model url names the
+// same engine — and returns their ids. The caller re-points, so
+// these models leave the offer with the old URL (#394); the member
+// re-attaches what the new engine serves.
+func dropResolvedTo(cfg *engineFile, url string) []string {
+	if url == "" {
+		return nil
+	}
+	var dropped []string
+	kept := cfg.Models[:0]
+	for _, m := range cfg.Models {
+		resolved := m.URL
+		if resolved == "" {
+			resolved = url
+		}
+		if resolved == url {
+			dropped = append(dropped, m.ID)
+			continue
+		}
+		kept = append(kept, m)
+	}
+	cfg.Models = kept
+	return dropped
 }
 
 func applyFacts(in writeInput, spec *engine.ModelSpec) error {

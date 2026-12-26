@@ -200,7 +200,8 @@ from $GUILD_TOKEN, the config's token or tokenfile, stdin, or the
 prompt)
 and writes the engine config the daemon boots, then prints how to
 start it. One model per run — a re-run keeps the models already in
-the config (#81's map).
+the config, and a run whose --engine-url differs from the config's
+shared URL writes that model's own (#81's map).
 
 --adopt keeps a standing identity, never mints; --mint mints a
 fresh identity even when one stands.`,

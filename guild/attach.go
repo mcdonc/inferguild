@@ -174,15 +174,21 @@ func attachNewModel(
 		_ = cmd.Usage()
 		return 2
 	}
-	if _, err := writeConfig(writeInput{
+	res, err := writeConfig(writeInput{
 		id: model, container: container, path: path,
 		quant: quant, context: context,
 		engineURL: engineURL, identity: identity,
 		state:      state,
 		enginePath: enginePath,
-	}); err != nil {
+	})
+	if err != nil {
 		log.Error("guild: attach", "err", err)
 		return 1
+	}
+	// The write's own notes (a per-model url, a prefill) belong on
+	// the member's screen too, not only setup write's JSON (#394).
+	for _, w := range res.Warnings {
+		setupNote("%s", w)
 	}
 	return 0
 }

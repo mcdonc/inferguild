@@ -55,7 +55,10 @@ config. It pins the club's catalog key. Nothing here needs root.
 The daemon runs as you.
 
 Run `guild attach` once per model. A re-run keeps the models
-already in the config.
+already in the config. Each model keeps the URL its run named. A
+run whose `--engine-url` differs from the config's shared URL
+writes that model's own URL. One machine can serve models from
+several engines this way.
 
 ### Which container is mine
 
@@ -159,9 +162,15 @@ one.
 
 ## Change engines
 
-Point the daemon at the new one. Run `guild attach` with the new
-`--engine-url`. The models already in the config stay, and now
-answer from the new engine.
+Point each model at the new one. Run `guild attach` with the new
+`--engine-url` and the model, once per model. Each run points its
+model at the new engine.
+
+To move the config's shared URL instead, run `guild attach` with
+the new `--engine-url` and no `--model`. The models that URL
+served leave the config. A model with its own URL keeps it. The
+run refuses when it would drop every model, and says what to do
+instead.
 
 ## Next
 

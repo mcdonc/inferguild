@@ -388,7 +388,11 @@ the state dir, and nothing needs sudo.
    and the config written through the same validators the daemon
    boots with. Idempotent; a re-run is safe, and an existing
    config's models are kept. One model per run — a machine serving
-   several runs it again per model. A model the catalog does not
+   several runs it again per model. Each run's `--engine-url` names
+   the engine that serves that model. A URL that differs from the
+   config's shared URL becomes the model's own. The other models
+   keep the URLs they have. One machine can serve models from
+   several engines this way. A model the catalog does not
    carry yet is drafted and sent to the founder automatically —
    quant and context are what the draft carries, so name both.
 
@@ -399,10 +403,12 @@ machine mints its own identity into the same account. All your
 machines earn into the one tab, and each one is paused, updated, or
 uninstalled on its own.
 
-Changed engines later? Point the daemon at the new one: run
-`guild attach` with the new `--engine-url`, and the club follows
-your engine. The old URL's models leave the offer; the new
-engine's arrive.
+Changed engines later? Point each model at the new one: run
+`guild attach` with the new `--engine-url` and the model, once per
+model. Each run points its model at the new engine. A run with no
+`--model` moves the config's shared URL instead, and the old URL's
+models leave the offer. That run refuses when it would drop every
+model; it says so and names the fix.
 
 ## 5. Then… nothing
 

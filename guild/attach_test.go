@@ -564,3 +564,103 @@ func TestAttachDerivesContextFromDiscoveredEngine(t *testing.T) {
 			cfg.URL, dead)
 	}
 }
+
+// attachArgs is one model run's full flag set: attach through the
+// CLI with the facts spelled, context stated so derivation stays
+// out of the way.
+func (e *attachEnv) attachRun(
+	t *testing.T, model, engineURL string, extra ...string,
+) (int, string) {
+	t.Helper()
+	args := append([]string{
+		"--hall", e.hall.srv.URL,
+		"--engine-url", engineURL,
+		"--model", model, "--container", "gguf",
+		"--path", "dev/weights", "--quant", "q4_0",
+		"--context", "8192",
+		"--state", e.state,
+		"--engine", filepath.Join(e.state, "engine.json"),
+	}, extra...)
+	code, _, errOut := execGuild(t, append([]string{"attach"}, args...)...)
+	return code, errOut
+}
+
+func readEngineFile(t *testing.T, e *attachEnv) engineFile {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(e.state, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg engineFile
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+// TestAttachSecondURLKeepsTheFirstsModel is #394's repro: a second
+// model at a different engine URL must not re-point the first. The
+// second model takes its own URL (#81's map); the shared URL the
+// first model resolves to stands.
+func TestAttachSecondURLKeepsTheFirstsModel(t *testing.T) {
+	e := newAttachEnv(t)
+	u1, u2 := e.engineStub(t), e.engineStub(t)
+	if code, out := e.attachRun(t, "m-a", u1); code != 0 {
+		t.Fatalf("first attach: exit %d, stderr %s", code, out)
+	}
+	code, out := e.attachRun(t, "m-b", u2)
+	if code != 0 {
+		t.Fatalf("second attach: exit %d, stderr %s", code, out)
+	}
+	if !strings.Contains(out, "model url set") {
+		t.Errorf("the second run did not note its own url: %s", out)
+	}
+	cfg := readEngineFile(t, e)
+	if cfg.URL != u1 {
+		t.Fatalf("shared url = %s, want the first run's %s", cfg.URL, u1)
+	}
+	if len(cfg.Models) != 2 {
+		t.Fatalf("models: %+v", cfg.Models)
+	}
+	if cfg.Models[0].ID != "m-a" || cfg.Models[0].URL != "" {
+		t.Fatalf("m-a left the shared lane: %+v", cfg.Models[0])
+	}
+	if cfg.Models[1].ID != "m-b" || cfg.Models[1].URL != u2 {
+		t.Fatalf("m-b missed its own url: %+v", cfg.Models[1])
+	}
+}
+
+// TestAttachNoModelRepointDropsTheOldURLsModels walks the engine
+// move: the no-model run re-points the shared URL, and the models
+// it served leave the offer. A model with its own URL stays.
+func TestAttachNoModelRepointDropsTheOldURLsModels(t *testing.T) {
+	e := newAttachEnv(t)
+	u1, u2, u3 := e.engineStub(t), e.engineStub(t), e.engineStub(t)
+	if code, out := e.attachRun(t, "m-a", u1); code != 0 {
+		t.Fatalf("first attach: exit %d, stderr %s", code, out)
+	}
+	if code, out := e.attachRun(t, "m-b", u2); code != 0 {
+		t.Fatalf("second attach: exit %d, stderr %s", code, out)
+	}
+	code, _, errOut := execGuild(t, "attach",
+		"--hall", e.hall.srv.URL,
+		"--engine-url", u3,
+		"--state", e.state,
+		"--engine", filepath.Join(e.state, "engine.json"))
+	if code != 0 {
+		t.Fatalf("the re-point: exit %d, stderr %s", code, errOut)
+	}
+	if !strings.Contains(errOut, "left the offer") {
+		t.Errorf("the re-point did not name the drop: %s", errOut)
+	}
+	cfg := readEngineFile(t, e)
+	if cfg.URL != u3 {
+		t.Fatalf("shared url = %s, want the re-point's %s", cfg.URL, u3)
+	}
+	if len(cfg.Models) != 1 || cfg.Models[0].ID != "m-b" {
+		t.Fatalf("models: %+v", cfg.Models)
+	}
+	if cfg.Models[0].URL != u2 {
+		t.Fatalf("m-b's own url moved: %+v", cfg.Models[0])
+	}
+}
