@@ -188,7 +188,7 @@ func (r *Runner) runSSE(
 			return
 		}
 		if c.Error != nil {
-			emit(errEvent(job, "engine error: "+c.Error.Message))
+			emit(errEvent(job, "engine error: "+errorText(*c.Error)))
 			return
 		}
 		for i := range c.Choices {
@@ -224,6 +224,15 @@ func (r *Runner) runJSON(
 	emit func(protocol.Message),
 ) {
 	var body struct {
+		// The in-band error shape: the SSE lane's engineChunk.Error,
+		// with the JSON lane's twin. An OpenAI-compatible engine that
+		// fails after a 200 answers with an error object in the body
+		// (the compat shims' shape), and some shims answer with a bare
+		// string. Both outrank the choices: a job the engine says
+		// failed is stream.error, never a clean empty completion
+		// billed as success. Raw keeps every shape readable; a null or
+		// absent field decodes to nil and is not an error.
+		Error   *json.RawMessage `json:"error"`
 		Choices []struct {
 			Message struct {
 				Content   string `json:"content"`
@@ -243,6 +252,10 @@ func (r *Runner) runJSON(
 		io.LimitReader(resp.Body, maxEvent),
 	).Decode(&body); err != nil {
 		emit(errEvent(job, "bad engine response: "+err.Error()))
+		return
+	}
+	if raw := body.Error; raw != nil {
+		emit(errEvent(job, "engine error: "+errorText(*raw)))
 		return
 	}
 	finish := "stop"
@@ -294,11 +307,30 @@ func (r *Runner) emitDeltas(
 	}
 }
 
+// errorText renders one in-band error body for stream.error's
+// message: the object's message field when it has one, the string
+// itself for a bare string, the raw JSON otherwise — an unknown
+// shape stays legible instead of a decode error.
+func errorText(raw json.RawMessage) string {
+	var obj struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &obj) == nil && obj.Message != "" {
+		return obj.Message
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return string(raw)
+}
+
 // engineChunk is the part of an SSE payload the runner reads.
 type engineChunk struct {
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error"`
+	// Error is the in-band error shape — runJSON's Error, with this
+	// lane's twin: an object, a bare string, any legible JSON. Raw
+	// keeps every shape decodable; null and absent decode to nil.
+	Error   *json.RawMessage `json:"error"`
 	Choices []struct {
 		Delta        engineDelta `json:"delta"`
 		FinishReason *string     `json:"finish_reason"`

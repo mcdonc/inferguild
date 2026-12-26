@@ -861,3 +861,12 @@ type stubCreds struct{ id, tok string }
 func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }
 func (s stubCreds) Save(string, string) error       { return nil }
 func (s stubCreds) Clear() error                    { return nil }
+
+// newLockedLogger builds a Debug-level text logger over a
+// lockedBuffer — the -race-safe read-while-writing shape the
+// catalog tests use.
+func newLockedLogger(buf *lockedBuffer) *slog.Logger {
+	return slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+	}))
+}

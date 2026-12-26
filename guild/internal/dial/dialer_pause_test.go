@@ -15,7 +15,7 @@ import (
 func TestPauseAdvertisesAndRejects(t *testing.T) {
 	var paused atomic.Bool
 	var d *dial.Dialer
-	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
 			return
 		}
@@ -79,6 +79,7 @@ func TestPauseAdvertisesAndRejects(t *testing.T) {
 	d = dial.New(cfg)
 	stop := runDialer(t, d)
 	defer stop()
+	wait()
 }
 
 func TestPauseJobsDrainsInflight(t *testing.T) {
