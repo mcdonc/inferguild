@@ -100,10 +100,11 @@ let
     (lib.removeSuffix "/" (toString (builtins.dirOf cfg.identityFile)));
 
   # The daemon's whole configuration is the state dir (#252): the
-  # flag line names the hall, the state dir, and an empty --config
-  # (#395). The hall is explicit, so the member config's hall road
-  # adds nothing — and /dev/null keeps a malformed member file from
-  # failing the unit's boot. The activation script below seeds the
+  # flag line names the hall, the state dir, and a --config that
+  # reads as empty (#395). The hall is explicit, so the member
+  # config's hall road adds nothing — and /dev/null keeps a
+  # malformed member file from failing the unit's boot. The
+  # activation script below seeds the
   # dir's engine.json and catalog.pub. The module builds all of it
   # from the options above.
   args = lib.concatStringsSep " \\\n    " (

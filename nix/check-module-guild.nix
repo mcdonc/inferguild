@@ -6,8 +6,7 @@
 # no account). One credential shape (#250): the identity is always
 # the state dir's node.json. The state dir is the daemon's whole
 # configuration (#252): the flag line is --hall, --config, and
-# --state only
-# only, and the activation script seeds the dir's engine.json and
+# --state only, and the activation script seeds the dir's engine.json and
 # catalog.pub. A broken module fails the evaluation itself
 # (`nix flake check` never gets past eval); the runCommand is the
 # green stamp.
