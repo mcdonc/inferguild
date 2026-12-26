@@ -114,8 +114,9 @@ vLLM call it `max-num-seqs`. llama-server calls it `--parallel`.
 The setup verbs write it into the engine config as `parallel`.
 When your engine reports its own slots, the daemon reads that
 instead. One engine process is the common shape. There the daemon
-never over-sends it. With several processes, the limit is the
-largest one's count.
+never over-sends it. With several processes, each process gets
+its own limit. A burst on one model can spend only that
+process's count.
 
 ## Pause and resume
 

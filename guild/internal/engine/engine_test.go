@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -708,8 +709,9 @@ func TestSlotsIsTheEndpointTotal(t *testing.T) {
 			testModel,
 		)
 	}
-	if got := s.Slots(); got != 2 {
-		t.Errorf("Slots() = %d, want 2 — the total, not the free count", got)
+	if pools, _ := s.Slots(); pools[srv.URL] != 2 {
+		t.Errorf("pools[%s] = %d, want 2 — the total, not the free count",
+			srv.URL, pools[srv.URL])
 	}
 }
 
@@ -737,19 +739,71 @@ func TestSlotsFallsBackToParallel(t *testing.T) {
 	poll(t, "active without /slots", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
-	if got := s.Slots(); got != 4 {
-		t.Errorf("Slots() = %d, want the configured parallel 4", got)
+	if pools, _ := s.Slots(); pools[noSlots.URL] != 4 {
+		t.Errorf(
+			"pools[%s] = %d, want the configured parallel 4",
+			noSlots.URL,
+			pools[noSlots.URL],
+		)
 	}
 }
 
-// TestSlotsTakesTheLargestEndpoint pins the multi-endpoint ruling:
-// a process-per-model engine (vLLM's shape) gets the largest
-// endpoint's count, never the sum — a job resolves to one
-// endpoint, so a burst for one model can never rightly consume the
-// others' counts, and the node's one semaphore says the largest
-// honest number.
-func TestSlotsTakesTheLargestEndpoint(t *testing.T) {
+// TestSlotsReportsEachEndpoint pins the multi-endpoint report
+// (#403): each endpoint answers its own count — never a sum, never
+// a node-level max — and the model half maps each configured model
+// to the URL its jobs resolve to, verified or not: the gate
+// answers capacity, never trust.
+func TestSlotsReportsEachEndpoint(t *testing.T) {
 	_, srv1 := startMock(t, func(c *mockengine.Config) {
+		c.Models = []mockengine.Model{{ID: testModel, Parallel: 2}}
+	})
+	_, srv2 := startMock(t, func(c *mockengine.Config) {
+		c.Models = []mockengine.Model{{ID: secondModel, Parallel: 3}}
+	})
+	// unverified stays a config member only: the report covers it,
+	// the advertisement does not.
+	const unverified = "mock-unlisted-q4"
+	cfg := urlConfig(srv1.URL)
+	cfg.URL = ""
+	cfg.Models = []engine.ModelSpec{
+		{ID: testModel, URL: srv1.URL},
+		{ID: secondModel, URL: srv2.URL},
+		{ID: unverified, URL: srv1.URL},
+	}
+	cfg.Verifier = newStubVerifier(testModel, secondModel)
+	s := engine.New(cfg)
+	stop := runSupervisor(t, s)
+	defer stop()
+	poll(t, "active with both per-URL models", 5*time.Second, func() bool {
+		c := s.Capacity()
+		return c.State == protocol.NodeStateActive && len(c.Models) == 2
+	})
+	pools, models := s.Slots()
+	if len(pools) != 2 || pools[srv1.URL] != 2 || pools[srv2.URL] != 3 {
+		t.Fatalf(
+			"pools = %v, want each endpoint's own count: %s→2, %s→3",
+			pools, srv1.URL, srv2.URL,
+		)
+	}
+	want := map[string]string{
+		testModel:   srv1.URL,
+		secondModel: srv2.URL,
+		unverified:  srv1.URL,
+	}
+	if !reflect.DeepEqual(models, want) {
+		t.Fatalf("models = %v, want %v — the grouping is the report's other half",
+			models, want)
+	}
+}
+
+// TestSlotsHoldsLastKnownPerEndpoint pins the probe's keep, per
+// endpoint (#403): one of two endpoints failing its health probe
+// keeps its own last known count while the live endpoint keeps
+// answering — the pools are independent budgets, and the dead
+// one's number is not the live one's business (the node is
+// unhealthy on the same probe, so nothing routes here anyway).
+func TestSlotsHoldsLastKnownPerEndpoint(t *testing.T) {
+	e1, srv1 := startMock(t, func(c *mockengine.Config) {
 		c.Models = []mockengine.Model{{ID: testModel, Parallel: 2}}
 	})
 	_, srv2 := startMock(t, func(c *mockengine.Config) {
@@ -769,8 +823,28 @@ func TestSlotsTakesTheLargestEndpoint(t *testing.T) {
 		c := s.Capacity()
 		return c.State == protocol.NodeStateActive && len(c.Models) == 2
 	})
-	if got := s.Slots(); got != 3 {
-		t.Errorf("Slots() = %d, want the largest endpoint's 3, not the sum 5", got)
+	if pools, _ := s.Slots(); pools[srv1.URL] != 2 || pools[srv2.URL] != 3 {
+		t.Fatalf("pools = %v, want %s→2 and %s→3", pools, srv1.URL, srv2.URL)
+	}
+
+	e1.SetHealthy(false)
+	poll(t, "unhealthy with one endpoint down", 5*time.Second, func() bool {
+		return stateIs(s, protocol.NodeStateUnhealthy)
+	})
+	pools, _ := s.Slots()
+	if pools[srv1.URL] != 2 {
+		t.Errorf(
+			"pools[%s] = %d with the endpoint down, want its last known 2",
+			srv1.URL,
+			pools[srv1.URL],
+		)
+	}
+	if pools[srv2.URL] != 3 {
+		t.Errorf(
+			"pools[%s] = %d with the endpoint live, want its current 3",
+			srv2.URL,
+			pools[srv2.URL],
+		)
 	}
 }
 
@@ -787,18 +861,20 @@ func TestSlotsHoldsLastKnownWhenEndpointsDie(t *testing.T) {
 	poll(t, "active", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
-	if got := s.Slots(); got != 2 {
-		t.Fatalf("Slots() = %d before the failure, want 2", got)
+	if pools, _ := s.Slots(); pools[srv.URL] != 2 {
+		t.Fatalf("pools[%s] = %d before the failure, want 2",
+			srv.URL, pools[srv.URL])
 	}
 
 	e.SetHealthy(false)
 	poll(t, "unhealthy with the engine down", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateUnhealthy)
 	})
-	if got := s.Slots(); got != 2 {
+	if pools, _ := s.Slots(); pools[srv.URL] != 2 {
 		t.Errorf(
-			"Slots() = %d with every endpoint down, want the last known 2",
-			got,
+			"pools[%s] = %d with every endpoint down, want the last known 2",
+			srv.URL,
+			pools[srv.URL],
 		)
 	}
 }
