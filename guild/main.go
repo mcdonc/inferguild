@@ -114,7 +114,7 @@ type daemonOpts struct {
 }
 
 func resolveDaemonOpts(cmd *cobra.Command) *daemonOpts {
-	guildhallURL, _ := cmd.Flags().GetString("guildhall")
+	guildhallURL, _ := cmd.Flags().GetString("hall")
 	stateDir, _ := cmd.Flags().GetString("state")
 	enginePath, _ := cmd.Flags().GetString("engine")
 	catalogKeyPath, _ := cmd.Flags().GetString("catalog-key")
@@ -325,7 +325,7 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		nodeLabel = id
 	}
 	log.Info("guild dialing the hall",
-		"version", version, "guildhall", opts.guildhallURL,
+		"version", version, "hall", opts.guildhallURL,
 		"node", nodeLabel, "engine", engCfg.Identity)
 	if err := waitShutdown(sig, d, cancel, dialDone, engDone); err != nil {
 		log.Error("guild: the daemon stopped with an error", "err", err)
@@ -455,16 +455,16 @@ type statusAccount struct {
 }
 
 func runStatus(cmd *cobra.Command, log *slog.Logger, args []string) int {
-	// The config file's hall fills --guildhall when the command line
+	// The config file's hall fills --hall when the command line
 	// left it alone (#226); the daemon-local flags stay per invocation.
 	// Read the flags after the overlay so the file's hall is the one
 	// that reaches the ledger half.
-	_, code := overlayMemberConfig(log, cmd, explicitFlags(cmd), "guildhall")
+	_, code := overlayMemberConfig(log, cmd, explicitFlags(cmd), "hall")
 	if code != 0 {
 		return code
 	}
 	stateDir, _ := cmd.Flags().GetString("state")
-	guildhall, _ := cmd.Flags().GetString("guildhall")
+	hall, _ := cmd.Flags().GetString("hall")
 
 	servingOK, ledgerOK := false, false
 	resp, err := statusServing(stateDir)
@@ -474,7 +474,7 @@ func runStatus(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		printServing(resp)
 		servingOK = true
 	}
-	acct, err := statusLedger(guildhall, stateDir)
+	acct, err := statusLedger(hall, stateDir)
 	var usage *usageError
 	switch {
 	case err == nil:

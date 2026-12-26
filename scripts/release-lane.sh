@@ -209,7 +209,7 @@ grep -q "pinned the catalog trust root" "$tmp/attach.log" \
   || fail "attach never pinned the trust root: $(cat "$tmp/attach.log")"
 cmp -s "$inst/var/lib/guild/catalog.pub" "$dl/guild-engine-signing.pub" \
   || fail "the pinned trust root is not the hall's key"
-grep -q "guild serve --guildhall ws://$addr/node --state $inst/var/lib/guild" "$tmp/attach.log" \
+grep -q "guild serve --hall ws://$addr/node --state $inst/var/lib/guild" "$tmp/attach.log" \
   || fail "the serve line lost its shape: $(cat "$tmp/attach.log")"
 
 echo "release-lane: a model with no container is refused (#147)" >&2
@@ -236,7 +236,7 @@ echo "release-lane: the installed daemon dials — the attach-written state, run
 # The bare serve line (#252): no --engine, no --catalog-key — the
 # state dir attach wrote is the daemon's whole configuration.
 ( cd "$inst" && GUILD_INSTALL_ROOT="$inst" "$inst/usr/local/bin/guild" serve \
-  --guildhall "ws://$addr/node" \
+  --hall "ws://$addr/node" \
   --state "$inst/var/lib/guild" ) &> "$tmp/guild.log" &
 bd=$!
 ok=""

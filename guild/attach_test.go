@@ -201,7 +201,7 @@ func TestAttachFreshMachineMints(t *testing.T) {
 		strings.Contains(errOut, "--catalog-key") {
 		t.Fatalf("the serve line still carries config flags: %s", errOut)
 	}
-	if !strings.Contains(errOut, "guild serve --guildhall") ||
+	if !strings.Contains(errOut, "guild serve --hall") ||
 		!strings.Contains(errOut, "--state "+e.state) {
 		t.Fatalf("the serve line lost its shape: %s", errOut)
 	}

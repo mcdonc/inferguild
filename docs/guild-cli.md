@@ -7,7 +7,7 @@ Every member verb reads the hall's URL from your config file, under
 `hall`. `--hall <url>` overrides the file for one call. `$GUILD_HALL`
 fills in when the file has no `hall`. A URL with no port uses the
 scheme's standard port. The serving verbs read `--state` and
-`--guildhall` instead: the daemon's own state directory, and the
+`--hall` instead: the daemon's own state directory, and the
 hall's base URL for `status`.
 
 ## The config file
@@ -58,7 +58,7 @@ when it is not.
 | `serve`   | run the daemon.                                                             |
 | `pause`   | stop club work on this machine.                                             |
 | `resume`  | start club work again.                                                      |
-| `status`  | the ledger numbers and the serving state. `--guildhall <url>` for the hall. |
+| `status`  | the ledger numbers and the serving state. `--hall <url>` for the hall.      |
 | `catalog` | the Book of Rates as your daemon last accepted it.                          |
 | `setup`   | the guided intake: `probe`, `locate`, `check`, `write`, `schema`.           |
 

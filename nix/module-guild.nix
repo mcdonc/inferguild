@@ -27,7 +27,7 @@
 # The module renders the daemon's engine config from the options
 # into a store file and seeds it into the state dir as engine.json
 # at activation — nothing under /etc to hand-edit, and the unit's
-# flag line is --guildhall and --state only (#252: the state dir is
+# flag line is --hall and --state only (#252: the state dir is
 # the daemon's whole configuration). Attach-only
 # (#110): the daemon meters an engine the member runs; the module
 # never spawns one, so there is no engine derivation in this module
@@ -81,9 +81,9 @@ let
       + lib.replaceStrings [ "\\" "\"" "%" "$" ] [ "\\\\" "\\\"" "%%" "$$" ] s
       + "\"";
 
-  # The daemon's --guildhall flag wants the /node websocket URL; the
+  # The daemon's --hall flag wants the /node websocket URL; the
   # option carries the guildhall's base URL (the same base `guild
-  # status --guildhall` takes). https upgrades to wss, like the
+  # status --hall` takes). https upgrades to wss, like the
   # install script stamps it. A base with a path — a reverse-proxy
   # prefix such as https://host/guildhall — keeps the path: the hall
   # serves /node under the prefix, so the socket URL is the prefix
@@ -114,7 +114,7 @@ let
   # module builds all of it from the options above.
   args = lib.concatStringsSep " \\\n    " (
     [
-      "--guildhall ${escapeExecArg nodeUrl}"
+      "--hall ${escapeExecArg nodeUrl}"
     ]
     ++ lib.optionals (cfg.identityFile != null) [
       "--state ${escapeExecArg stateDir}"
@@ -168,7 +168,7 @@ in
       default = null;
       description = ''
         The guildhall's base URL (`http://` or `https://` — the same
-        base `guild status --guildhall` takes). The module derives
+        base `guild status --hall` takes). The module derives
         the `/node` websocket URL from it: http upgrades to ws,
         https to wss. A reverse-proxy path prefix survives. Required
         when the service is enabled.

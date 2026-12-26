@@ -30,7 +30,7 @@ func Base() string {
 }
 
 // Node is the default /node dial URL the daemon dials when no
-// --guildhall flag names a guildhall.
+// --hall flag names a guildhall.
 func Node() string {
 	return "ws://" + Listen() + "/node"
 }

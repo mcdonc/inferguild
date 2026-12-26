@@ -204,7 +204,7 @@ with — no engine or key flags, because the state directory holds
 all three files:
 
 ```
-guild serve --guildhall ws://guildhall.example/node --state ~/.local/state/guild
+guild serve --hall ws://guildhall.example/node --state ~/.local/state/guild
 ```
 On a machine with no guild binary yet, fetch it first:
 

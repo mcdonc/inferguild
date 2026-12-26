@@ -96,7 +96,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	ws = strings.Replace(ws, "https://", "wss://", 1)
 	fmt.Fprintf(os.Stderr,
 		"attached — the daemon serves with:\n"+
-			"  guild serve --guildhall %s/node --state %s\n",
+			"  guild serve --hall %s/node --state %s\n",
 		ws, state)
 	return 0
 }
