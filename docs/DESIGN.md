@@ -335,8 +335,10 @@ holds them. What the signature buys is verification **in place**:
   violation), VRAM arithmetic cross-checks (claiming a 32B Q4 loaded
   *and* 20GB free on 24GB is self-contradiction in the same capacity
   ad), and replay spot-checks (same prompt, two nodes, temperature 0 —
-  substitution diverges systematically). Caught = `sharpened`, credit
-  voided.
+  substitution diverges systematically). Caught = `sharpened`. The
+  credit still posts as earned. The flag opens a conversation. The
+  founder reviews flagged jobs and reverses a real problem by hand
+  (#339).
 - **Why it's load-bearing:** the model ID is the routing contract, the
   pricing contract, and part of the legal posture. Substituting an 8B
   under a 32B's name is 4× credit inflation — the cheapest cheat in

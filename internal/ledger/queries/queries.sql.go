@@ -483,7 +483,7 @@ func (q *Queries) DraftInvitation(ctx context.Context, arg DraftInvitationParams
 }
 
 const earningsOf = `-- name: EarningsOf :one
-SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0 AND kind <> 'gift'
+SELECT CAST(COALESCE(SUM(groats), 0) AS INTEGER) FROM journal WHERE credit = ? AND voided = 0 AND kind NOT IN ('gift', 'reversal')
 `
 
 func (q *Queries) EarningsOf(ctx context.Context, credit string) (int64, error) {
@@ -587,6 +587,30 @@ func (q *Queries) GetDrawCap(ctx context.Context, member string) (DrawCap, error
 	return i, err
 }
 
+const getEntryByJob = `-- name: GetEntryByJob :one
+SELECT entry, ts, debit, credit, groats, kind, job, node, model, voided, note
+FROM journal WHERE job = ?
+`
+
+func (q *Queries) GetEntryByJob(ctx context.Context, job string) (Journal, error) {
+	row := q.db.QueryRowContext(ctx, getEntryByJob, job)
+	var i Journal
+	err := row.Scan(
+		&i.Entry,
+		&i.Ts,
+		&i.Debit,
+		&i.Credit,
+		&i.Groats,
+		&i.Kind,
+		&i.Job,
+		&i.Node,
+		&i.Model,
+		&i.Voided,
+		&i.Note,
+	)
+	return i, err
+}
+
 const getFloor = `-- name: GetFloor :one
 SELECT groats FROM floors WHERE member = ?
 `
@@ -672,7 +696,7 @@ func (q *Queries) GetMember(ctx context.Context, name string) (Member, error) {
 }
 
 const getMetered = `-- name: GetMetered :one
-SELECT job, member, node, model, prompt, output, node_prompt, node_output, node_cached, sharpened, token
+SELECT job, member, node, model, prompt, output, node_prompt, node_output, node_cached, sharpened, token, created
 FROM metered_jobs WHERE job = ?
 `
 
@@ -688,6 +712,7 @@ type GetMeteredRow struct {
 	NodeCached sql.NullInt64
 	Sharpened  int64
 	Token      string
+	Created    string
 }
 
 func (q *Queries) GetMetered(ctx context.Context, job string) (GetMeteredRow, error) {
@@ -705,6 +730,7 @@ func (q *Queries) GetMetered(ctx context.Context, job string) (GetMeteredRow, er
 		&i.NodeCached,
 		&i.Sharpened,
 		&i.Token,
+		&i.Created,
 	)
 	return i, err
 }
@@ -1147,6 +1173,62 @@ func (q *Queries) ListDrawCaps(ctx context.Context) ([]DrawCap, error) {
 	for rows.Next() {
 		var i DrawCap
 		if err := rows.Scan(&i.Member, &i.Cap, &i.Decided); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFlaggedJobs = `-- name: ListFlaggedJobs :many
+SELECT job, member, node, model, prompt, output, node_prompt, node_output, node_cached, sharpened, token, created
+FROM metered_jobs WHERE sharpened = 1 ORDER BY created, job
+`
+
+type ListFlaggedJobsRow struct {
+	Job        string
+	Member     string
+	Node       string
+	Model      string
+	Prompt     int64
+	Output     int64
+	NodePrompt sql.NullInt64
+	NodeOutput sql.NullInt64
+	NodeCached sql.NullInt64
+	Sharpened  int64
+	Token      string
+	Created    string
+}
+
+func (q *Queries) ListFlaggedJobs(ctx context.Context) ([]ListFlaggedJobsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFlaggedJobs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFlaggedJobsRow
+	for rows.Next() {
+		var i ListFlaggedJobsRow
+		if err := rows.Scan(
+			&i.Job,
+			&i.Member,
+			&i.Node,
+			&i.Model,
+			&i.Prompt,
+			&i.Output,
+			&i.NodePrompt,
+			&i.NodeOutput,
+			&i.NodeCached,
+			&i.Sharpened,
+			&i.Token,
+			&i.Created,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

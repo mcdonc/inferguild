@@ -51,6 +51,9 @@ type Metered struct {
 	// to its app here, not only in the guildhall's log. Empty for
 	// the dev loop and for rows written before #133.
 	Token string
+	// Created is when the terminal path wrote the row — the
+	// review queue's timestamp (#339).
+	Created string
 }
 
 // InsertMetered records a finished job's counts — one row per job,
@@ -126,7 +129,36 @@ func (s *Store) Metered(job string) (*Metered, error) {
 		NodeCached: ptrInt64(row.NodeCached),
 		Sharpened:  row.Sharpened != 0,
 		Token:      row.Token,
+		Created:    row.Created,
 	}, nil
+}
+
+// FlaggedJobs is the founder's review queue (#339): every metered
+// job the plausibility check marked sharpened, oldest first. The
+// credit posted as earned for each, so a flagged job is a
+// conversation to open, not a loss already taken. The rows carry the
+// same shape Metered reads back — node report and all — so the
+// review sees the audit pair beside the gateway's count.
+func (s *Store) FlaggedJobs() ([]Metered, error) {
+	rows, err := s.q.ListFlaggedJobs(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("ledger: flagged jobs: %w", err)
+	}
+	out := make([]Metered, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Metered{
+			Job: r.Job, Member: r.Member, Node: r.Node, Model: r.Model,
+			Prompt: r.Prompt, Output: r.Output,
+			NodePrompt: ptrInt64(
+				r.NodePrompt,
+			), NodeOutput: ptrInt64(r.NodeOutput),
+			NodeCached: ptrInt64(r.NodeCached),
+			Sharpened:  r.Sharpened != 0,
+			Token:      r.Token,
+			Created:    r.Created,
+		})
+	}
+	return out, nil
 }
 
 // MaxJobNum returns the largest job-id number the store carries —

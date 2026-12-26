@@ -497,8 +497,9 @@ Stated here because the protocol makes them enforceable:
 - **Self-dealing denial:** the gateway knows which member owns which
   node; work served to yourself is metered and earns nothing.
 - **Throughput plausibility:** answers faster than the model-on-GPU
-  class allows are voided. This check reads the same stream events —
-  no extra protocol.
+  class allows are flagged for review. The credit still posts as
+  earned. The member is notified (#336). This check reads the same
+  stream events — no extra protocol.
 - **Replay spot-checks compare same-build pairs** (or fuzzily):
   llama.cpp inference is deterministic per build, but kernels differ
   numerically across builds — a routine engine upgrade must not look

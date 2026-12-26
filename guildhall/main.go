@@ -794,7 +794,7 @@ func openLedger(path string) (*ledger.Store, error) {
 	fmt.Fprintf(
 		os.Stderr,
 		"guildhall: ledger open: %s (metering rows #33, spend entries #34, "+
-			"credit rules #35, plausibility voids #36)\n",
+			"credit rules #35, plausibility flags #36)\n",
 		path,
 	)
 	return s, nil
