@@ -515,3 +515,36 @@ func TestDrawIsNotEarnings(t *testing.T) {
 			"receipt is the box's, not earned", e)
 	}
 }
+
+// TestDrawWindowBoundaries pins the cycle window's bottom edge: a
+// draw landing exactly on the bucket's start counts against that
+// cycle's cap. The window is half-open, [start, end), and the store
+// sums it with ts >= start — an edge that moved to ts > start would
+// let a boundary draw slip the cap (the property test's clock hits
+// boundaries only by luck, so the edge gets its own case).
+func TestDrawWindowBoundaries(t *testing.T) {
+	s := openStore(t)
+	drawSetup(t, s, 1000, 50)
+	midnight := time.Date(2026, 6, 7, 0, 0, 0, 0, time.UTC)
+	noon := time.Date(2026, 6, 7, 12, 0, 0, 0, time.UTC)
+	nextMidnight := midnight.Add(24 * time.Hour)
+
+	if _, err := s.Draw("alice", 30, 24*time.Hour, midnight, 0); err != nil {
+		t.Fatalf("draw at the cycle's start: %v", err)
+	}
+	// 30 of the 50 cap is spent; 25 more does not fit — the
+	// midnight draw counts against the cycle it opened.
+	if _, err := s.Draw("alice", 25, 24*time.Hour, noon, 0); err == nil {
+		t.Fatal("a draw of 25 past the cap's remaining 20 was allowed" +
+			" — the boundary draw escaped the cycle's window")
+	}
+	// The next bucket opens with the cap reset: the same 25 lands.
+	res, err := s.Draw("alice", 25, 24*time.Hour, nextMidnight, 0)
+	if err != nil {
+		t.Fatalf("draw at the next cycle's start: %v", err)
+	}
+	if res.Remaining != 25 {
+		t.Errorf("remaining = %d, want 25 — the cap reset at the bucket",
+			res.Remaining)
+	}
+}

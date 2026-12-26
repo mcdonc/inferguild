@@ -216,7 +216,7 @@ func TestGrantRedeemedRefusesAtTheCap(t *testing.T) {
 // one grant lands and the other five are refused with ErrGuildFull.
 // Before the backstop, the cap check lived outside the grant's
 // transaction, and every goroutine that read the count before any
-// mint committed would have minted — the guild would hold seven
+// mint committed would have minted — the guild would hold eight
 // members of a cap of three.
 func TestGrantRedeemedCapHoldsUnderConcurrency(t *testing.T) {
 	s := openStore(t)

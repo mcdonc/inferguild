@@ -442,7 +442,7 @@ func checkInvariants(
 			t.Fatalf("step %d: Balance(%s) = %d, want the model's %d",
 				step, m, bal, model.bals[m])
 		}
-		if model.bals[m] != 0 && replay[m] != model.bals[m] {
+		if replay[m] != model.bals[m] {
 			t.Fatalf("step %d: replay[%s] = %d, want the model's %d",
 				step, m, replay[m], model.bals[m])
 		}

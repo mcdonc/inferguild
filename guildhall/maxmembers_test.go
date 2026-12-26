@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -278,5 +279,45 @@ func TestMaxMembersBadge(t *testing.T) {
 	if !tab.Invitations.CanCosign {
 		t.Errorf("the cosign badge must stand past the cap: %+v",
 			tab.Invitations)
+	}
+}
+
+// TestGrantRefusalMapping pins the backstop's client-facing shape
+// (#362): the grant's own refusals map to the same words the doors'
+// pre-checks answer with, so a race lost between the gate and the
+// grant reads identically to a gate refusal. The branches live
+// behind a race the tests cannot schedule, so the classifier is
+// tested straight.
+func TestGrantRefusalMapping(t *testing.T) {
+	s := &inviteSurface{log: slog.New(slog.DiscardHandler)}
+
+	if err := s.grantRefusal(
+		ledger.ErrInvitationSpent, "inv_X",
+	); err != foyer.ErrInviteSpent {
+		t.Errorf("spent grant = %v, want foyer.ErrInviteSpent", err)
+	}
+	if err := s.grantRefusal(
+		ledger.ErrGuildFull, "inv_X",
+	); err != foyer.ErrGuildFull {
+		t.Errorf("full-cap grant = %v, want foyer.ErrGuildFull", err)
+	}
+	// Anything else is the hall's fixed refusal, wrapped with the
+	// cause for the log.
+	other := s.grantRefusal(errors.New("boom"), "inv_X")
+	if !errors.Is(other, foyer.ErrInviteBroken) {
+		t.Errorf("store-fault grant = %v, want the broken-refusal wrap",
+			other)
+	}
+
+	// The redeem door answers the backstop with the rulebook's own
+	// sentence, the same word the pre-check's 409 carries: a client
+	// cannot tell the race's refusal from the gate's.
+	cap := 3
+	want := invite.MayAdmit(
+		invite.Guild{Limits: invite.Limits{MaxMembers: cap}}, cap,
+	).Error()
+	if got := (&invite.GuildFull{Cap: cap}).Error(); got != want {
+		t.Errorf("the backstop's sentence = %q, want the gate's %q",
+			got, want)
 	}
 }

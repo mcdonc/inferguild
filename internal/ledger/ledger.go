@@ -469,6 +469,10 @@ var ErrInvitationSpent = errors.New("ledger: invitation already granted")
 // every other grant out, so the loser of the race is refused here
 // and rolls back whole: no member row, no token, the code stays
 // live for when a slot opens. maxMembers ≤ 0 disables the check.
+// Precedence, shared with the doors' pre-check: the cap is judged
+// before the once-gate, so a spent code at a full cap answers this
+// error — the code is not live, and a retry after a slot opens
+// answers ErrInvitationSpent instead.
 var ErrGuildFull = errors.New("ledger: the guild is at its member cap")
 
 // GrantRedeemed runs the join mint as one transaction (#232): the
