@@ -116,12 +116,12 @@ func (s *Surface) FrontHandler() http.Handler {
 		if !onlyGet(w, req) {
 			return
 		}
-		origin := s.stampedOrigin()
+		origin := s.cashInOrigin()
 		frontPage.Execute(w, http.StatusOK, frontData{
 			Base:       s.Prefix,
 			Name:       s.Name,
 			Origin:     origin,
-			HasOrigin:  origin != originPlaceholder && s.Releases,
+			HasOrigin:  origin != "" && s.Releases,
 			HasCatalog: s.Catalog != nil,
 			Pulse:      s.pulse(),
 		})

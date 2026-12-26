@@ -13,9 +13,7 @@
 <ul>
 <li>Membership is by invite — a member invites, another vouches, and the founder can read every invitation in the ledger. Ask someone in for one.</li>
 <li>Have an invite code? The link in your mail opens the signup page — read the rules, take your member token. Whoever holds the code becomes the member.</li>
-{{if .HasCatalog}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your API key, and pick a model from the list below.</li>
-{{else}}<li>Point any OpenAI-compatible app at this hall's <code>/v1</code> with your API key.</li>
-{{end}}
+<li>Point any OpenAI-compatible app at {{if .Origin}}<code>{{.Origin}}/v1</code>{{else}}this hall's <code>/v1</code>{{end}} with your API key{{if .HasCatalog}}, and pick a model from the list below{{end}}.</li>
 {{if .HasOrigin}}<li>Have a machine with a graphics card? Share it, if you like. Fetch the guild binary, then attach it to your engine — the member token is prompted, and the model facts are yours:
 <pre>curl -fsSL {{.Origin}}/release/guild-$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/amd64/;s/aarch64\|arm64/arm64/').tar.gz | tar -xz guild
 ./guild attach --engine-url http://127.0.0.1:8000 \

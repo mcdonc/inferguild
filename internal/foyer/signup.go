@@ -288,12 +288,12 @@ type signupData struct {
 	Action, Note      string
 }
 
-// cashInOrigin is the origin the cash-in page's config block
-// carries (#330): the stamped origin when it is a usable web URL,
-// else empty — the page falls back to the bare token. Unlike
-// fetchLine and attachLine, the release channel is no condition: the
-// member verbs work against the hall whether or not it serves
-// binaries.
+// cashInOrigin is the hall's usable web origin, or empty when it
+// stamps none (#330). The cash-in page's config block and the front
+// door's /v1 pointer both use it, and each falls back when it is
+// empty. Unlike fetchLine and attachLine, the release channel is no
+// condition: the member verbs work against the hall whether or not
+// it serves binaries.
 func (s *Surface) cashInOrigin() string {
 	origin := s.stampedOrigin()
 	if origin == originPlaceholder {

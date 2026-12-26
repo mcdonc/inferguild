@@ -305,6 +305,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"nobody here gets paid",
 		"contribute hardware, not accounts",
 		"Membership is by invite",
+		"https://hall.example/v1",
 		"curl -fsSL https://hall.example/release/guild-$(uname -s",
 		// #342: the GPU item reads as an optional share, and the
 		// /v1 item comes before it — using the guild is not
@@ -443,6 +444,11 @@ func TestFrontDoorNoReleaseChannel(t *testing.T) {
 	}
 	if !strings.Contains(body, "Ask the founder for the install command") {
 		t.Error("the no-channel page lost the ask-the-founder line")
+	}
+	// The /v1 route is served whether or not the release channel
+	// is mounted, so the concrete URL appears here.
+	if !strings.Contains(body, "https://hall.example/v1") {
+		t.Error("no release channel, yet the /v1 pointer lost the concrete URL")
 	}
 }
 
