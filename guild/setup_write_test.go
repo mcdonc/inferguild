@@ -196,8 +196,17 @@ func TestSetupWriteReattachAtSharedClearsOwnURL(t *testing.T) {
 			in.path = dir
 			in.engineURL = "http://127.0.0.1:8001"
 		}))
-	mustWrite(t, writeInputFor(state, cfgPath,
+	res := mustWrite(t, writeInputFor(state, cfgPath,
 		func(in *writeInput) { in.path = dir }))
+	noted := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "model url cleared") {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Fatalf("the reclaim did not note it: %+v", res.Warnings)
+	}
 	cfg := bootCheck(t, cfgPath)
 	if cfg.URL != "http://127.0.0.1:8000" {
 		t.Fatalf("shared url = %s", cfg.URL)
@@ -749,5 +758,40 @@ func TestRepointWithNothingOnTheSharedLaneNotesNoDrop(t *testing.T) {
 	}
 	if !strings.Contains(note, "engine url changed") {
 		t.Fatalf("the note lost the change: %q", note)
+	}
+}
+
+// TestSetupWritePromotingASharedURLNotesTheMove pins the hand-edited
+// shape: a config with per-model urls and no shared one. The run's
+// URL becomes the shared URL, and a model whose own url it replaces
+// is noted.
+func TestSetupWritePromotingASharedURLNotesTheMove(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	os.WriteFile(cfgPath, []byte(`{
+  "identity": "eng",
+  "models": [
+    {"id": "mock-8b-q4", "url": "http://127.0.0.1:8501",
+     "container": "gguf", "path": "/w", "quant": "q4_k_m", "context": 8}
+  ]
+}`), 0o644)
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	res := mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.path = dir }))
+	noted := false
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "model url changed") {
+			noted = true
+		}
+	}
+	if !noted {
+		t.Fatalf("the promotion did not note the move: %+v", res.Warnings)
+	}
+	cfg := bootCheck(t, cfgPath)
+	if cfg.URL != "http://127.0.0.1:8000" {
+		t.Fatalf("shared url = %s", cfg.URL)
+	}
+	if len(cfg.Models) != 1 || cfg.Models[0].URL != "" {
+		t.Fatalf("the model kept its own url: %+v", cfg.Models)
 	}
 }

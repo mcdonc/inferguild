@@ -269,8 +269,9 @@ builds.)
   the daemon refuses, at install and at boot. The models sit
   behind the `--engine-url` their run named. A server that keeps
   a separate process per model (vLLM) needs its own port per model:
-  give each model's run that port, and the run writes the model's
-  own `url` in the config. Radiance keeps a fleet of models behind
+  give each model's run its own port. The first run's port becomes
+  the config's shared URL. Each later run writes its model's own
+  `url` in the config. Radiance keeps a fleet of models behind
   one port: one URL, several `--model` flags. A model the fleet has
   not loaded yet can still be
   offered. The daemon's own speed test is what loads it first, and
