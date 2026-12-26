@@ -2,7 +2,7 @@
 
 This is the developer's entry point. It takes you from a bare machine
 to a running inner loop. The project's story and its design live in
-[README.md](../README.md) and [DESIGN.md](DESIGN.md). This document
+[README.md](README.md) and [DESIGN.md](DESIGN.md). This document
 covers setup and the daily loop only.
 
 ## Prerequisites
@@ -157,3 +157,5 @@ This document is the map. The territory carries the detail:
   rules. Written for coding agents, but accurate for humans too.
 - [issue #1](https://github.com/mcdonc/inferguild/issues/1): the
   phase-0 checklist.
+- The docs site: the `docs` devenv command previews it locally. The
+  published home is https://mcdonc.github.io/inferguild/ (#374).

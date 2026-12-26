@@ -1,11 +1,11 @@
 # inferguild — design notes
 
-> The [README](../README.md) is the short, human version. This document
+> The [README](README.md) is the short, human version. This document
 > is the full design record: positioning, economics, architecture,
 > routing, privacy, lawfulness, client integration, federation,
 > roadmap, and prior art. Vocabulary (daemon, guildhall, groats, floor,
 > assembly) is defined in the
-> [README glossary](../README.md#glossary).
+> [README glossary](README.md#glossary).
 
 ## What inferguild is (and is not)
 

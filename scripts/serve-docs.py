@@ -145,8 +145,11 @@ async def rebuild_loop(
                 "rebuilt — tabs reload on their next poll",
                 file=sys.stderr,
             )
+            # A successful rebuild is the only thing that moves the
+            # revision: a failed one leaves the tabs on the last good
+            # build (the error branch above).
+            revision["value"] = str(time.time())
         current = now
-        revision["value"] = str(time.time())
 
 
 def main() -> int:
