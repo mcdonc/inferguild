@@ -54,6 +54,7 @@ guild address set you@newplace.example
 
 The change is recorded in your tab. Nobody confirms it. Nothing else
 moves.
+
 ## Next
 
 - [Credit rules](credit-rules.md)

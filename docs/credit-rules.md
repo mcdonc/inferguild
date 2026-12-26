@@ -50,18 +50,20 @@ the public sweep log. The books stay open.
 
 ### Draws
 
-When you are at the floor and ask to spend, the hall tries to draw
-the shortfall from the box. The box is debited, you are credited,
-in one entry.
+A draw needs a cap. The assembly grants the cap per member, and
+the hall's `--draw-cap-default` sets it for members with no row.
 
-A draw happens only when the assembly has granted a draw cap. With
-no cap, the hall refuses the request instead. The refusal is a 402.
+With a cap, when you are at the floor and ask to spend, the hall
+draws the shortfall from the box. The box is debited, you are
+credited, in one entry. You draw only up to the cap. The cap
+resets on the sweep interval. The cap bounds what a leaked key can
+take.
 
-You draw only up to the cap. The cap resets on the sweep interval.
-The cap bounds what a leaked key can take.
-
-A founding mint seeds the box at launch. A new member at the floor
-has somewhere to draw before any sweep runs.
+With no cap, the hall refuses the request instead. The refusal is
+a 402. The design calls for a founding mint to seed the box at
+launch, so a new member at the floor has somewhere to draw. The
+software does not mint yet. Until it does, the box holds only what
+the sweeps put there.
 
 ## Gifts
 

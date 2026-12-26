@@ -27,45 +27,45 @@ operator who wants to see what the CLI sends.
 | `POST /signup/{code}`         | join at the page                                |
 | `GET /v1/models`              | the served Book of Rates                        |
 | `POST /v1/chat/completions`   | the OpenAI-compatible relay                     |
+| `GET /catalog`                | the accepted Book of Rates                      |
+| `GET /sweeps`                 | the sweep log. The books are open.              |
 
 The two OpenAI routes need an API key, not a member token. The
-invite routes need the code itself. `GET /catalog` and
-`GET /sweeps` are public too: the catalog read and the sweep log,
-with the books open.
+invite routes need the code itself.
 
 ## Member routes
 
 The member token authorizes every route here.
 
-| Route                       | What it does                                       |
-| --------------------------- | -------------------------------------------------- |
-| `GET /account/tab`          | balance, floor, earnings, address, entries, standing |
-| `POST /account/address`     | re-point the club's mail for you                   |
-| `POST /tokens`              | mint an API key. The plaintext is in the reply.    |
-| `POST /tokens/revoke`       | revoke one of your keys by its plaintext           |
-| `POST /nodes`               | mint a node identity for a machine                 |
-| `GET /nodes`                | the machines holding identities on your account    |
-| `POST /nodes/{id}/revoke`   | kill one of your node identities                   |
-| `GET /fleet`                | the nodes online and the models they serve         |
-| `GET /leaderboard`          | the guild's one board                              |
-| `GET /invitations`          | the attestation chain                              |
-| `GET /invitations/pending`  | the drafts waiting for a signature                 |
-| `GET /invitations/{id}`     | one attestation                                    |
-| `POST /invitations`         | draft an invite                                    |
-| `POST /invitations/{id}/cosign` | sign one. The mint and the mail follow.        |
+| Route                           | What it does                                         |
+| ------------------------------- | ---------------------------------------------------- |
+| `GET /account/tab`              | balance, floor, earnings, address, entries, standing |
+| `POST /account/address`         | re-point the club's mail for you                     |
+| `POST /tokens`                  | mint an API key. The plaintext is in the reply.      |
+| `POST /tokens/revoke`           | revoke one of your keys by its plaintext             |
+| `POST /nodes`                   | mint a node identity for a machine                   |
+| `GET /nodes`                    | the machines holding identities on your account      |
+| `POST /nodes/{id}/revoke`       | kill one of your node identities                     |
+| `GET /fleet`                    | the nodes online and the models they serve           |
+| `GET /leaderboard`              | the guild's one board                                |
+| `GET /invitations`              | the attestation chain                                |
+| `GET /invitations/pending`      | the drafts waiting for a signature                   |
+| `GET /invitations/{id}`         | one attestation                                      |
+| `POST /invitations`             | draft an invite                                      |
+| `POST /invitations/{id}/cosign` | sign one. The mint and the mail follow.              |
 
 ## Founder routes
 
 The founder's member token authorizes these. Any other member gets
 403.
 
-| Route                              | What it does                                  |
-| ---------------------------------- | --------------------------------------------- |
-| `GET /catalog/proposals`           | every open model draft                        |
-| `POST /catalog/proposals/approve`  | bless one                                      |
-| `POST /catalog/proposals/deny`     | refuse one with a reason                       |
-| `POST /members/{name}/tokens`      | mint an API key for another member             |
-| `POST /members/{name}/tokens/revoke` | revoke one by name, with no plaintext       |
+| Route                                | What it does                                  |
+| ------------------------------------ | --------------------------------------------- |
+| `GET /catalog/proposals`             | every open model draft                        |
+| `POST /catalog/proposals/approve`    | bless one                                     |
+| `POST /catalog/proposals/deny`       | refuse one with a reason                      |
+| `POST /members/{name}/tokens`        | mint an API key for another member            |
+| `POST /members/{name}/tokens/revoke` | revoke one by name, with no plaintext         |
 
 ## The node route
 
@@ -77,18 +77,13 @@ Authorization: GuildNode <node-token>
 X-Guild-Node: <node-id>
 ```
 
-| Route                | What it does                          |
-| -------------------- | ------------------------------------- |
-| `GET /account/status`| the bound member's ledger numbers     |
+| Route                 | What it does                          |
+| --------------------- | ------------------------------------- |
+| `GET /account/status` | the bound member's ledger numbers     |
 
 A member token never travels to a node. That is why this route is
 separate from the tab.
 
-## Public logs
-
-| Route        | What it shows                                  |
-| ------------ | ---------------------------------------------- |
-| `GET /sweeps`| the sweep log. The books are open.             |
 ## Status codes
 
 - **201** on a mint. The token or key is in this reply and nowhere

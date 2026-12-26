@@ -12,12 +12,13 @@ hall. A small VPS is enough.
 
 ## First boot
 
-1. Mint the catalog key. The private key goes to the file. The
-   public half prints to stdout:
+1. Make the state directory. Mint the catalog key into it. The
+   private key goes to the file, at mode 600. The public half
+   prints to stdout:
 
    ```bash
-   guildhall catalog keygen --output /var/lib/guildhall/catalog.pem
-   chmod 600 /var/lib/guildhall/catalog.pem
+   sudo mkdir -p /var/lib/guildhall
+   sudo guildhall catalog keygen --output /var/lib/guildhall/catalog.pem
    ```
 
    Keep the private key in the state directory. Give the public half
