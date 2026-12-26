@@ -36,25 +36,32 @@ func testProposal(model string) *protocol.ModelPropose {
 // a short head, then zero padding to the full 64 characters.
 var validHex = "9f2c6a1b" + strings.Repeat("0", 56)
 
-// proposalsOf captures what the hub's OnProposal callback received.
-type proposalsOf struct {
-	got []struct {
-		node string
-		p    *protocol.ModelPropose
-	}
+// proposalCapture is one draft the hub's OnProposal callback received.
+// The callback runs on the session's goroutine and the test asserts
+// from its own, so the capture travels over a channel — a slice shared
+// by both goroutines is a data race, the append landing against the
+// len and index reads (#349).
+type proposalCapture struct {
+	node string
+	p    *protocol.ModelPropose
 }
 
 // TestProposeForwardsToQueue pins the happy path: an authenticated
 // session's well-formed draft reaches the queue callback with the
 // node id it arrived on.
 func TestProposeForwardsToQueue(t *testing.T) {
-	seen := &proposalsOf{}
+	proposals := make(chan proposalCapture, 4)
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		// Non-blocking send: OnProposal runs on the session's read
+		// goroutine and must not block it (hub.go's contract). The
+		// channel starts empty, so the first capture always lands and
+		// the test reads from the front; only excess duplicates can be
+		// dropped, and any duplicate the test does receive fails it.
 		cfg.OnProposal = func(nodeID string, p *protocol.ModelPropose) {
-			seen.got = append(seen.got, struct {
-				node string
-				p    *protocol.ModelPropose
-			}{nodeID, p})
+			select {
+			case proposals <- proposalCapture{nodeID, p}:
+			default:
+			}
 		}
 	})
 	_ = h
@@ -63,20 +70,25 @@ func TestProposeForwardsToQueue(t *testing.T) {
 	expectWelcome(t, c)
 
 	c.send(t, testProposal("qwen3-14b-q4"))
-	deadline := time.Now().Add(2 * time.Second)
-	for len(seen.got) == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
+	var got proposalCapture
+	select {
+	case got = <-proposals:
+	case <-time.After(2 * time.Second):
+		t.Fatal("queue callback saw 0 proposals, want 1")
 	}
-	if len(seen.got) != 1 {
-		t.Fatalf("queue callback saw %d proposals, want 1", len(seen.got))
+	// Exactly one: a duplicate from the same frame is sent back-to-back
+	// on the callback's goroutine, so it is already buffered when the
+	// first is received and this short wait catches it.
+	select {
+	case extra := <-proposals:
+		t.Fatalf("queue callback saw a duplicate proposal: %+v", extra)
+	case <-time.After(200 * time.Millisecond):
 	}
-	if seen.got[0].node != testNodeID {
-		t.Errorf("proposal attributed to %q, want %q",
-			seen.got[0].node, testNodeID)
+	if got.node != testNodeID {
+		t.Errorf("proposal attributed to %q, want %q", got.node, testNodeID)
 	}
-	if seen.got[0].p.Model != "qwen3-14b-q4" {
-		t.Errorf("proposal model = %q, want qwen3-14b-q4",
-			seen.got[0].p.Model)
+	if got.p.Model != "qwen3-14b-q4" {
+		t.Errorf("proposal model = %q, want qwen3-14b-q4", got.p.Model)
 	}
 	c.recvNothing(t, 200*time.Millisecond) // a good draft draws no reply
 }
@@ -86,19 +98,29 @@ func TestProposeForwardsToQueue(t *testing.T) {
 // attribute the draft to, and the frame is a bad_message — never
 // stored.
 func TestProposeRefusedBeforeHello(t *testing.T) {
-	var called int
+	// A channel, not a shared int: the callback writes and the test
+	// reads, and an unsynchronized counter is the same race (#349).
+	// The non-blocking send keeps the callback from ever blocking the
+	// session goroutine.
+	called := make(chan struct{}, 1)
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.OnProposal = func(nodeID string, p *protocol.ModelPropose) {
-			called++
+			select {
+			case called <- struct{}{}:
+			default:
+			}
 		}
 	})
 	_ = h
 	c := dialNode(t, srv, true)
 	c.send(t, testProposal("sneaky-model"))
 	expectError(t, c, protocol.CodeBadMessage)
-	time.Sleep(100 * time.Millisecond)
-	if called != 0 {
+	// Give an erroneous callback its window to fire; a receive that
+	// lands is the race-free form of "called != 0".
+	select {
+	case <-called:
 		t.Fatal("the queue callback ran for an unauthenticated draft")
+	case <-time.After(100 * time.Millisecond):
 	}
 }
 
@@ -107,10 +129,15 @@ func TestProposeRefusedBeforeHello(t *testing.T) {
 // cannot hold, a missing quant — each a bad_message, and the
 // callback never fires.
 func TestProposeRefusedShapes(t *testing.T) {
-	var called int
+	// A channel, not a shared int — the same race-free "did it fire"
+	// signal as TestProposeRefusedBeforeHello (#349).
+	called := make(chan struct{}, 1)
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.OnProposal = func(nodeID string, p *protocol.ModelPropose) {
-			called++
+			select {
+			case called <- struct{}{}:
+			default:
+			}
 		}
 	})
 	_ = h
@@ -145,9 +172,10 @@ func TestProposeRefusedShapes(t *testing.T) {
 		breakIt(p)
 		c.send(t, p)
 		expectError(t, c, protocol.CodeBadMessage)
-		time.Sleep(50 * time.Millisecond)
-		if called != 0 {
+		select {
+		case <-called:
 			t.Fatalf("%s: the queue callback ran for a malformed draft", name)
+		case <-time.After(50 * time.Millisecond):
 		}
 	}
 }
