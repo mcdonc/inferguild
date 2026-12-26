@@ -28,7 +28,9 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -454,7 +456,15 @@ func (s *Supervisor) probeEndpoint(
 		baseURL+"/health",
 		&health,
 	); err != nil {
-		return slotProbe{}, gpu.Device{}, fmt.Errorf("health probe: %w", err)
+		// The health answer is the 200 itself. The contract's table
+		// says the body may carry a device report, and vLLM (a named
+		// engine) answers 200 with no body at all. An empty body is
+		// not a health failure: there is no device report, and the OS
+		// probe labels the node. A truncated or otherwise broken body
+		// is a different error and still fails the probe.
+		if !errors.Is(err, io.EOF) {
+			return slotProbe{}, gpu.Device{}, fmt.Errorf("health probe: %w", err)
+		}
 	}
 	if health.Device != nil {
 		dev = gpu.Device{
