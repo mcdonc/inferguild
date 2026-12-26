@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -62,14 +63,24 @@ func resultFor(d *protocol.ChallengeDispatch) *protocol.ChallengeResult {
 // script-driven test in this suite goes through here so the trap
 // cannot come back (the challenge and pause tests sat in it: their
 // coverage was zero while their results were green).
+//
+// wait() returns when the FIRST script invocation completes. The
+// close goes through a sync.Once because the wrapper runs once per
+// accepted connection and the dialer redials on a 5ms floor after
+// the script ends: a second connection would close the channel
+// again, and the recovered panic would kill that script — and its
+// assertions — silently, the exact vacuity shape this helper
+// exists to remove. Later invocations still run the script in
+// full; only the signal is once.
 func startScriptedFake(
 	t *testing.T,
 	script func(*fakeGuildhall, *websocket.Conn),
 ) (*fakeGuildhall, func()) {
 	t.Helper()
 	done := make(chan struct{})
+	var once sync.Once
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
-		defer close(done)
+		defer once.Do(func() { close(done) })
 		script(f, conn)
 	})
 	return f, func() {

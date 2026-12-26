@@ -227,12 +227,12 @@ func (r *Runner) runJSON(
 		// The in-band error shape: the SSE lane's engineChunk.Error,
 		// with the JSON lane's twin. An OpenAI-compatible engine that
 		// fails after a 200 answers with an error object in the body
-		// (the compat shims' shape). It outranks the choices: a job the
-		// engine says failed is stream.error, never a clean empty
-		// completion billed as success.
-		Error *struct {
-			Message string `json:"message"`
-		} `json:"error"`
+		// (the compat shims' shape), and some shims answer with a bare
+		// string. Both outrank the choices: a job the engine says
+		// failed is stream.error, never a clean empty completion
+		// billed as success. Raw keeps every shape readable; null and
+		// an absent field are not errors.
+		Error   *json.RawMessage `json:"error"`
 		Choices []struct {
 			Message struct {
 				Content   string `json:"content"`
@@ -254,8 +254,8 @@ func (r *Runner) runJSON(
 		emit(errEvent(job, "bad engine response: "+err.Error()))
 		return
 	}
-	if body.Error != nil {
-		emit(errEvent(job, "engine error: "+body.Error.Message))
+	if raw := body.Error; raw != nil && string(*raw) != "null" {
+		emit(errEvent(job, "engine error: "+errorText(*raw)))
 		return
 	}
 	finish := "stop"
@@ -305,6 +305,20 @@ func (r *Runner) emitDeltas(
 	for _, frag := range d.ToolCalls {
 		emit(&protocol.StreamDelta{Job: job.Job, ToolCall: frag})
 	}
+}
+
+// errorText renders one in-band error body for stream.error's
+// message: the object's message field when it has one, the raw JSON
+// otherwise — a bare string arrives as "boom", an unknown shape
+// stays legible instead of a decode error.
+func errorText(raw json.RawMessage) string {
+	var obj struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &obj) == nil && obj.Message != "" {
+		return obj.Message
+	}
+	return string(raw)
 }
 
 // engineChunk is the part of an SSE payload the runner reads.

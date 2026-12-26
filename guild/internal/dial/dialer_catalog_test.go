@@ -3,6 +3,7 @@ package dial_test
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,22 +33,67 @@ func catalogUpdateFrame(version int) *protocol.CatalogUpdate {
 	}
 }
 
+// catalogProbe records what the wired catalog callback saw, safe to
+// read from the test goroutine while the session's read loop writes
+// it: the read loop processes the catalog.update after the first
+// capacity frame is already out (the capacity loop starts first),
+// so the body must poll for the handler's evidence rather than
+// assert it synchronously.
+type catalogProbe struct {
+	mu       sync.Mutex
+	versions []int
+	badSig   int
+	nocb     int
+}
+
+func (p *catalogProbe) saw(version int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.versions = append(p.versions, version)
+}
+
+func (p *catalogProbe) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.versions)
+}
+
+func (p *catalogProbe) last() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.versions) == 0 {
+		return 0
+	}
+	return p.versions[len(p.versions)-1]
+}
+
+// pushCatalog is the scripted fake's catalog half: send the update,
+// then prove the connection outlives it — one more capacity frame
+// after the push. The frame is a survival check, not an ordering
+// barrier: the callback's evidence is the body's poll.
+func pushCatalog(
+	t *testing.T,
+	f *fakeGuildhall,
+	conn *websocket.Conn,
+	version int,
+) {
+	t.Helper()
+	if f.readHello(conn) == nil {
+		return
+	}
+	f.send(conn, welcomeFrame())
+	pump := startPump(conn)
+	f.send(conn, catalogUpdateFrame(version))
+	pump.recvCapacity(t, 2*time.Second)
+}
+
 // TestCatalogUpdatePassedToCallback pins the session's catalog half
 // (§4): the update reaches the wired verifier whole — version,
 // signature, and models — and the session stays up afterwards.
 func TestCatalogUpdatePassedToCallback(t *testing.T) {
-	versions := make(chan int, 2)
+	probe := &catalogProbe{}
 	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
-		if f.readHello(conn) == nil {
-			return
-		}
-		f.send(conn, welcomeFrame())
-		pump := startPump(conn)
-		f.send(conn, catalogUpdateFrame(7))
-
-		// The cadence after the push is the survival assertion: a
-		// catalog update, accepted or refused, is never fatal.
-		pump.recvCapacity(t, 2*time.Second)
+		pushCatalog(t, f, conn, 7)
 	})
 
 	cfg := dialjobConfig(f.url())
@@ -58,7 +104,7 @@ func TestCatalogUpdatePassedToCallback(t *testing.T) {
 		if len(cat.Models) != 1 || cat.Models[0].ID != "mock-1" {
 			t.Errorf("callback catalog = %+v", cat.Models)
 		}
-		versions <- version
+		probe.saw(version)
 		return nil
 	}
 	d := dial.New(cfg)
@@ -66,13 +112,10 @@ func TestCatalogUpdatePassedToCallback(t *testing.T) {
 	defer stop()
 	wait()
 
-	select {
-	case v := <-versions:
-		if v != 7 {
-			t.Errorf("callback version = %d, want 7", v)
-		}
-	default:
-		t.Error("the wired callback never saw the catalog update")
+	poll(t, "the wired callback to see the update", 2*time.Second,
+		func() bool { return probe.count() >= 1 })
+	if got := probe.last(); got != 7 {
+		t.Errorf("callback version = %d, want 7", got)
 	}
 }
 
@@ -83,13 +126,7 @@ func TestCatalogUpdatePassedToCallback(t *testing.T) {
 func TestCatalogRefusalKeptSessionAlive(t *testing.T) {
 	logBuf := &lockedBuffer{}
 	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
-		if f.readHello(conn) == nil {
-			return
-		}
-		f.send(conn, welcomeFrame())
-		pump := startPump(conn)
-		f.send(conn, catalogUpdateFrame(8))
-		pump.recvCapacity(t, 2*time.Second)
+		pushCatalog(t, f, conn, 8)
 	})
 
 	cfg := dialjobConfig(f.url())
@@ -102,8 +139,11 @@ func TestCatalogRefusalKeptSessionAlive(t *testing.T) {
 	defer stop()
 	wait()
 
-	if !strings.Contains(logBuf.String(), "catalog update refused") {
-		t.Error("the log never names the refusal")
+	poll(t, "the refusal in the log", 2*time.Second, func() bool {
+		return strings.Contains(logBuf.String(), "catalog update refused")
+	})
+	if !strings.Contains(logBuf.String(), "refused: signature did not verify") {
+		t.Error("the log never carries the refusal's reason")
 	}
 }
 
@@ -113,13 +153,7 @@ func TestCatalogRefusalKeptSessionAlive(t *testing.T) {
 func TestCatalogUnwiredWarns(t *testing.T) {
 	logBuf := &lockedBuffer{}
 	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
-		if f.readHello(conn) == nil {
-			return
-		}
-		f.send(conn, welcomeFrame())
-		pump := startPump(conn)
-		f.send(conn, catalogUpdateFrame(9))
-		pump.recvCapacity(t, 2*time.Second)
+		pushCatalog(t, f, conn, 9)
 	})
 
 	cfg := dialjobConfig(f.url())
@@ -129,7 +163,7 @@ func TestCatalogUnwiredWarns(t *testing.T) {
 	defer stop()
 	wait()
 
-	if !strings.Contains(logBuf.String(), "no verifier wired") {
-		t.Error("the log never names the missing verifier")
-	}
+	poll(t, "the missing-verifier warning", 2*time.Second, func() bool {
+		return strings.Contains(logBuf.String(), "no verifier wired")
+	})
 }

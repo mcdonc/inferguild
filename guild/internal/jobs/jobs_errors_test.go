@@ -102,3 +102,51 @@ func TestRunSSEErrorChunkStillBounded(t *testing.T) {
 		t.Fatalf("error %+v", e)
 	}
 }
+
+// TestRunJSONEngineErrorStringShape pins the shim that answers with
+// a bare string: still stream.error, and the message is the string
+// itself, not a decode failure's gibberish.
+func TestRunJSONEngineErrorStringShape(t *testing.T) {
+	_, srv := startCaptureEngine(
+		t,
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"error":"model not loaded"}`)
+		},
+	)
+	events := collect(context.Background(), runner(srv.URL), testJobStart())
+	if len(events) != 1 {
+		t.Fatalf("want one event, got %d: %+v", len(events), events)
+	}
+	e, ok := events[0].(*protocol.StreamError)
+	if !ok {
+		t.Fatalf("want stream.error, got %T", events[0])
+	}
+	if !strings.Contains(e.Message, "model not loaded") {
+		t.Fatalf("error %+v", e)
+	}
+}
+
+// TestRunJSONEngineErrorNullIsNotAnError pins the null guard: an
+// engine that echoes `"error": null` on success is a success.
+func TestRunJSONEngineErrorNullIsNotAnError(t *testing.T) {
+	_, srv := startCaptureEngine(
+		t,
+		func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(
+				w,
+				`{"choices":[{"index":0,"message":{"role":"assistant",`+
+					`"content":"fine"},"finish_reason":"stop"}],`+
+					`"error":null}`,
+			)
+		},
+	)
+	events := collect(context.Background(), runner(srv.URL), testJobStart())
+	if len(events) != 2 {
+		t.Fatalf("want delta + done, got %d: %+v", len(events), events)
+	}
+	if _, ok := events[0].(*protocol.StreamDelta); !ok {
+		t.Fatalf("want a delta, got %T", events[0])
+	}
+}

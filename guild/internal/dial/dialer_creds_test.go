@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -212,10 +211,7 @@ func TestRejectedTokenIsDiscarded(t *testing.T) {
 	creds := &rotatingCreds{id: testNodeID, tok: "spent-token"}
 	logBuf := &lockedBuffer{}
 	tokens := &tokenLog{}
-	var conns atomic.Int64
-
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
-		n := conns.Add(1)
 		hello := readHelloShort(t, conn, 250*time.Millisecond)
 		if hello != nil {
 			tokens.add(hello.Token)
@@ -224,9 +220,7 @@ func TestRejectedTokenIsDiscarded(t *testing.T) {
 				websocket.StatusPolicyViolation,
 				protocol.CodeAuthFailed,
 			)
-			return
 		}
-		_ = n
 	})
 	cfg := testConfig()
 	cfg.URL = f.url()
@@ -252,7 +246,7 @@ func TestRejectedTokenIsDiscarded(t *testing.T) {
 	// coming (the dialer retries toward a pending attach), but none
 	// hellos with the spent secret again.
 	poll(t, "more dials after the discard", 2*time.Second, func() bool {
-		return conns.Load() >= 4
+		return f.conns.Load() >= 4
 	})
 	spent := tokens.count("spent-token")
 	time.Sleep(200 * time.Millisecond)
