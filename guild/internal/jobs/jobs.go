@@ -71,7 +71,11 @@ func New(cfg Config) *Runner {
 // Run executes one job against the engine and emits its stream
 // events: stream.delta per engine delta (text, reasoning, tool-call
 // fragments), then exactly one terminal — stream.done after [DONE],
-// or stream.error when the engine failed. Emitted messages carry
+// or stream.error when the engine failed. The engine's 429 is the
+// one exception: its own admission backpressure, not a failure,
+// answered as §7's job.reject {"reason": "overloaded"} for the
+// gateway to reroute (#379) — a terminal, but not a stream event.
+// Emitted messages carry
 // their job id but no envelope: the session stamps mid/ts on send
 // (the Config.Capacity pattern — a caller's cached frame is never
 // mutated, two jobs never share a mid).
@@ -116,6 +120,23 @@ func (r *Runner) Run(
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusTooManyRequests {
+			// The engine's 429 is its own admission refusal — all slots
+			// busy, often with the member's local traffic (the gate
+			// counts guild work only). It is the same race §7 defines
+			// for the daemon's own gate: the honest answer is the
+			// overloaded reject, which the gateway reroutes and #276's
+			// ratio counts as the node's confession — not a job
+			// failure the client would see as a 502. Only the 429:
+			// every other status is a failure (#379).
+			r.log.Warn("engine answered a job 429 — rejected as overloaded",
+				"job", job.Job, "model", job.Model)
+			emit(&protocol.JobReject{
+				Job:    job.Job,
+				Reason: protocol.CodeOverloaded,
+			})
+			return
+		}
 		r.log.Warn("engine answered a job with a failure status",
 			"job", job.Job, "model", job.Model, "status", resp.Status)
 		emit(errEvent(job, "engine returned "+resp.Status))
