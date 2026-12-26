@@ -55,20 +55,20 @@ of <code>apiKey</code>.</li>
 <h2>share a GPU (optional)</h2>
 <p>Have a machine with a graphics card? Share it, if you like.</p>
 {{if .Attach}}
-<p>Attach the machine you fetched — the member token comes from the
-guild config you saved, and your engine stays yours. The model facts
-are yours to fill: the container your engine loads, the folder
-holding the weights, the quant, the context window:</p>
+<p>Attach the machine you fetched. The member token comes from the
+guild config you saved. Your engine stays yours. Fill in the model
+facts: the container your engine loads, the folder holding the
+weights, the quant, the context window:</p>
 <pre>{{.Attach}}</pre>
-<p>then: nothing. <code>guild attach</code> mints the machine's
-identity with your member token and writes its config — the machine
-joins your account the moment the command returns. There is nothing
-to approve and no founder in the loop; start the daemon with the
-serve line the command prints.</p>
-<p>Or let your agent do it — point it at the hall's agent recipe:
-{{.Origin}}/guild-recipe. It walks the attach and names the service
-(systemd, launchd, or whatever your machine uses) that keeps the
-daemon serving across reboots.</p>
+<p>When the command returns, the machine has joined your account.
+<code>guild attach</code> minted the machine's identity with your
+member token and wrote its config. Nothing needs approval, and no
+founder is in the loop. Start the daemon with the serve line the
+command prints.</p>
+<p>Or let your agent do it. Point it at the hall's agent recipe:
+{{.Origin}}/guild-recipe. The recipe walks the attach. It names the
+service that keeps the daemon serving across reboots: systemd,
+launchd, or whatever your machine uses.</p>
 {{else}}
 <p>Ask the founder for the install command.</p>
 {{end}}

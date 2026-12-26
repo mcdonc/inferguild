@@ -224,7 +224,7 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 		"share a GPU (optional)",
 		"curl -fsSL http://127.0.0.1:8080/release/guild-$(uname -s",
 		"guild issue --label myapp",
-		"then: nothing",
+		"joined your account",
 		"guild attach",
 		"http://127.0.0.1:8080/guild-recipe",
 		"http://127.0.0.1:8080/v1",
