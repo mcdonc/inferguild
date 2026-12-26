@@ -18,9 +18,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// runGift implements "guildhall gift": the positionals are the
-// gift's shape — from, to, amount — and cobra's parser takes the
-// flags wherever they sit.
 func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 3 {
 		_ = cmd.Usage()
@@ -51,7 +48,6 @@ func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		log.Error("guildhall: gift", "err", err)
 		return 1
 	}
-	// The books open: the entry, the gift, and both new balances.
 	fmt.Printf("guildhall: gift recorded — entry %d\n", id)
 	line := fmt.Sprintf("  %s → %s: %d groats", from, to, groats)
 	if note != "" {

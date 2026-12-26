@@ -146,7 +146,6 @@ type Config struct {
 	Log *slog.Logger
 }
 
-// setDefaults completes the zero fields.
 func (c *Config) setDefaults() {
 	if c.DrainWait <= 0 {
 		c.DrainWait = DefaultDrainWait
@@ -257,9 +256,6 @@ func (d *Dialer) Propose(p *protocol.ModelPropose) error {
 // proposer drops the draft and waits for the next accepted catalog.
 var errNodeGone = errors.New("no live guildhall session")
 
-// nodeID names this dialer's identity for logs — "(unidentified)"
-// when no identity is stored (the attach command's to-mint state).
-// Tokens never appear here.
 func (d *Dialer) nodeID() string {
 	if d.creds == nil {
 		return "(unidentified)"
@@ -337,7 +333,6 @@ func (d *Dialer) Drain() {
 	d.drainOnce.Do(func() { close(d.drainCh) })
 }
 
-// drained reports whether Drain has been called.
 func (d *Dialer) drained() bool {
 	select {
 	case <-d.drainCh:
@@ -442,10 +437,6 @@ func (d *Dialer) Run(ctx context.Context) error {
 	}
 }
 
-// nextFailureCount folds one connect outcome into the backoff
-// counter: a connection that reached steady state resets to 1
-// (the guildhall proved itself reachable — a later drop is a fresh
-// outage); anything else compounds.
 func (d *Dialer) nextFailureCount(failures int, ran bool, err error) int {
 	if ran {
 		return 1
@@ -453,9 +444,6 @@ func (d *Dialer) nextFailureCount(failures int, ran bool, err error) int {
 	return failures + 1
 }
 
-// logRetry reports one retry decision: one Warn per fresh outage
-// cycle (the operator-facing signal), Debug for the rest — a long
-// outage must not spam the log.
 func (d *Dialer) logRetry(
 	failures int,
 	ran bool,
@@ -477,9 +465,6 @@ func (d *Dialer) logRetry(
 	}
 }
 
-// backoff returns the sleep after failures consecutive failures:
-// MinBackoff doubled per failure, capped at MaxBackoff (PROTOCOL.md,
-// Conventions: 1s → 30s).
 func (d *Dialer) backoff(failures int) time.Duration {
 	if failures < 1 {
 		failures = 1
@@ -510,8 +495,6 @@ func fullJitter(b time.Duration) time.Duration {
 	return time.Duration(rand.Int64N(int64(b)))
 }
 
-// nextMID returns a message id for a frame this dialer sends: opaque
-// and unique per sender is the envelope's whole requirement.
 func (d *Dialer) nextMID() string {
 	return "bd_" + strconv.FormatInt(d.seq.Add(1), 10)
 }

@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-// TestAllowedPinsTheDriverSeam is the allowlist's table: the names a
-// shipped ELF may resolve against the host, per backend. libcuda is
-// the cuda seam (libggml-cuda links the driver API directly),
-// libvulkan the vulkan one, libhsa-* the deferred rocm one — and a
-// name outside the backend's list must never pass.
 func TestAllowedPinsTheDriverSeam(t *testing.T) {
 	cases := []struct {
 		b    Backend
@@ -23,18 +18,18 @@ func TestAllowedPinsTheDriverSeam(t *testing.T) {
 			CUDA12,
 			"libcublas.so.12",
 			false,
-		}, // the runtime ships; the driver does not
+		},
 		{CUDA12, "libnvidia-ml.so.1", false},
 		{Vulkan, "libvulkan.so.1", true},
 		{
 			Vulkan,
 			"libLLVM-19.so.1",
 			false,
-		}, // the ICD's pulls are runtime dlopens, never DT_NEEDED
+		},
 		{ROCm, "libhsa-runtime64.so.1", true},
 		{ROCm, "libroc.so.1", false},
-		{CPU, "libcuda.so.1", false}, // the portable floor allows nothing
-		{CPU, "libc.so.6", false},    // libc ships in the bundle
+		{CPU, "libcuda.so.1", false},
+		{CPU, "libc.so.6", false},
 	}
 	for _, c := range cases {
 		if got := allowedHost(c.b, c.name); got != c.want {
@@ -49,11 +44,6 @@ func TestAllowedPinsTheDriverSeam(t *testing.T) {
 	}
 }
 
-// TestForbiddenMemberPinsTheAntiShadowRule is the other direction of
-// the allowlist: a driver library must never SHIP. libcuda in a
-// cuda12 bundle would shadow the host's and break the driver seam;
-// libvulkan is the documented exception (the bundle ships the
-// loader); a name off every list is uninteresting here.
 func TestForbiddenMemberPinsTheAntiShadowRule(t *testing.T) {
 	cases := []struct {
 		b    Backend
@@ -64,14 +54,14 @@ func TestForbiddenMemberPinsTheAntiShadowRule(t *testing.T) {
 			CUDA12,
 			"libcuda.so.1",
 			true,
-		}, // the exact SONAME the seam names
-		{CUDA12, "libcuda.so.1.890", false}, // an exact entry matches exactly
+		},
+		{CUDA12, "libcuda.so.1.890", false},
 		{
 			CUDA12,
 			"libcudart.so.12",
 			false,
-		}, // the runtime is the bundle's to carry
-		{ROCm, "libhsa-runtime64.so.1", true}, // the rocm glob family
+		},
+		{ROCm, "libhsa-runtime64.so.1", true},
 		{
 			Vulkan,
 			"libvulkan.so.1",
@@ -81,7 +71,7 @@ func TestForbiddenMemberPinsTheAntiShadowRule(t *testing.T) {
 			CPU,
 			"libcuda.so.1",
 			true,
-		}, // the rule is global: no bundle carries a driver
+		},
 	}
 	for _, c := range cases {
 		if got := forbiddenMember(c.b, c.name); got != c.want {
@@ -96,10 +86,6 @@ func TestForbiddenMemberPinsTheAntiShadowRule(t *testing.T) {
 	}
 }
 
-// TestCheckFailsAShippedDriverBundle pins the anti-shadow rule end to
-// end: a bundle whose lib/ carries libcuda.so.1 fails the cuda12
-// audit even though every DT_NEEDED resolves — resolution never
-// blesses a member the backend must not carry.
 func TestCheckFailsAShippedDriverBundle(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skipf(
@@ -150,11 +136,6 @@ func TestCheckFailsAShippedDriverBundle(t *testing.T) {
 	}
 }
 
-// TestCheckOnARealBundle drives the whole check against a bundle
-// whose engine stand-in is the test binary — a real ELF with real
-// DT_NEEDED entries. Unmet, it must fail; satisfied with stubs, it
-// must pass; and the layout pins must fail a bundle missing the
-// loader, libc, or the wrapper.
 func TestCheckOnARealBundle(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skipf(

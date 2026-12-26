@@ -50,9 +50,6 @@ func selfTest() error {
 		)
 	}
 
-	// 2. The negative control: the engine stand-in is a dynamic
-	// ELF whose DT_NEEDED entries resolve nowhere in the empty
-	// lib/. The wrapper and the layout go in; the needs stay unmet.
 	needed, err := plantUnmet(dir, donor)
 	if err != nil {
 		return err
@@ -63,9 +60,7 @@ func selfTest() error {
 			needed,
 		)
 	} else {
-		// The failure must be the DT_NEEDED verdicts, not the layout
-		// pins alone: each unmet need is named in a verdict, or the
-		// negative control proves nothing about dependency detection.
+
 		joined := strings.Join(vs, "\n")
 		for _, n := range needed {
 			if !strings.Contains(joined, n) {
@@ -87,8 +82,6 @@ func selfTest() error {
 		return fmt.Errorf("the repaired bundle still fails: %v", vs)
 	}
 
-	// 4. The repair must be real: pulling one stub back out fails
-	// the audit again.
 	last := needed[len(needed)-1]
 	if err := os.Remove(filepath.Join(dir, "lib", last)); err != nil {
 		return err
@@ -99,16 +92,10 @@ func selfTest() error {
 	return nil
 }
 
-// failsNot inverts check: true when the audit FAILS the bundle (the
-// expected verdict in the selftest's broken stages).
 func failsNot(dir string) bool {
 	return len(check(dir, CPU)) == 0
 }
 
-// donorELF finds the selftest's engine stand-in: a readable ELF with
-// DT_NEEDED entries. The audit binary itself is usually one, but a
-// cgo-less build is static; the shell is a dynamic donor on every
-// Linux this lane runs on (the Nix bash, the runners' dash).
 func donorELF() (string, bool) {
 	if me, err := os.Executable(); err == nil {
 		if needed, err := readNeeded(me); err == nil && len(needed) > 0 {
@@ -152,6 +139,7 @@ func plantUnmet(dir, donor string) ([]string, error) {
 	); err != nil {
 		return nil, err
 	}
+
 	// The launch-shape stubs go in only when they are not the
 	// donor's own needs: a libc-only donor (a CGO Go binary's usual
 	// shape) with libc pre-planted has nothing unmet, and the
@@ -180,12 +168,11 @@ func plantUnmet(dir, donor string) ([]string, error) {
 	return needed, nil
 }
 
-// stubAll satisfies every unmet need with a stub member of lib/.
 func stubAll(dir string, needed []string) error {
 	for _, n := range needed {
 		p := filepath.Join(dir, "lib", n)
 		if _, err := os.Stat(p); err == nil {
-			continue // the layout stage already placed it
+			continue
 		}
 		if err := os.WriteFile(p, []byte("stub"), 0o644); err != nil {
 			return err

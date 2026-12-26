@@ -9,20 +9,13 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// sweepNow is the fixed clock the sweep tests run under: a Sunday
-// noon UTC, so the daily bucket is the plain day and a twelve-hour
-// interval splits it cleanly.
 var sweepNow = time.Date(2026, 6, 7, 12, 0, 0, 0, time.UTC)
 
-// The buckets the day tests assert against: sweepNow's daily bucket
-// and the noon bucket a twelve-hour interval splits the day into.
 const (
 	dailyBucket = "2026-06-07T00:00:00Z"
 	noonBucket  = "2026-06-07T12:00:00Z"
 )
 
-// earn credits a member from the dev account — the test's way of
-// putting real credit on a balance.
 func earn(t *testing.T, s *ledger.Store, member string, groats int64) {
 	t.Helper()
 	if _, err := s.Append(ledger.Entry{
@@ -32,10 +25,6 @@ func earn(t *testing.T, s *ledger.Store, member string, groats int64) {
 	}
 }
 
-// TestSweepMovesSurplusIntoTheBox pins #265's core: one sweep reads
-// the balances, takes the slice of each surplus above the keep-back,
-// writes one journal entry per member into the box plus one log row,
-// and the total is unchanged — mutual credit, no minting sink.
 func TestSweepMovesSurplusIntoTheBox(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob", "dev"} {
@@ -59,7 +48,7 @@ func TestSweepMovesSurplusIntoTheBox(t *testing.T) {
 	if len(res.Lines) != 2 {
 		t.Errorf("sweep lines = %d, want 2", len(res.Lines))
 	}
-	// The balances moved: alice 45, bob 27, the box holds the 8.
+
 	if bal, _ := s.Balance("alice"); bal != 45 {
 		t.Errorf("alice balance = %d, want 45", bal)
 	}
@@ -72,8 +61,7 @@ func TestSweepMovesSurplusIntoTheBox(t *testing.T) {
 	if res.BoxAfter != 8 {
 		t.Errorf("BoxAfter = %d, want 8", res.BoxAfter)
 	}
-	// The journal carries one entry per member: kind "sweep", the
-	// day on the note, debit the member, credit the box.
+
 	entries, err := s.Entries()
 	if err != nil {
 		t.Fatalf("entries: %v", err)
@@ -97,7 +85,7 @@ func TestSweepMovesSurplusIntoTheBox(t *testing.T) {
 	if sweeps != 2 {
 		t.Errorf("sweep entries = %d, want 2", sweeps)
 	}
-	// The total is unchanged: mutual credit, no minting sink.
+
 	replay, err := s.ReplayBalances()
 	if err != nil {
 		t.Fatalf("replay: %v", err)
@@ -109,8 +97,7 @@ func TestSweepMovesSurplusIntoTheBox(t *testing.T) {
 	if sum != 0 {
 		t.Errorf("replay sum = %d, want 0", sum)
 	}
-	// The log row is the interval's proof, with the settings it ran
-	// under and the totals.
+
 	logs, err := s.SweepLogs()
 	if err != nil {
 		t.Fatalf("sweep logs: %v", err)
@@ -126,9 +113,6 @@ func TestSweepMovesSurplusIntoTheBox(t *testing.T) {
 	}
 }
 
-// TestSweepDedupsTheDay pins the restart contract: a second sweep of
-// the same interval bucket refuses — each interval is swept once — and
-// nothing is written twice.
 func TestSweepDedupsTheDay(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "dev"} {
@@ -145,12 +129,11 @@ func TestSweepDedupsTheDay(t *testing.T) {
 	if _, err := s.Sweep(opts); err != nil {
 		t.Fatalf("first sweep: %v", err)
 	}
-	// A restart's catch-up, a founder's replay, a second guildhall:
-	// all refuse the same way.
+
 	if _, err := s.Sweep(opts); !errors.Is(err, ledger.ErrSweepLogged) {
 		t.Errorf("second sweep err = %v, want ErrSweepLogged", err)
 	}
-	// And the refusal wrote nothing: one log row, one sweep entry.
+
 	logs, _ := s.SweepLogs()
 	if len(logs) != 1 {
 		t.Errorf("sweep log rows = %d, want 1", len(logs))
@@ -168,10 +151,6 @@ func TestSweepDedupsTheDay(t *testing.T) {
 	}
 }
 
-// TestSweepKeepBackAndZeroSlices pins the math's edges: the
-// keep-back exempts its groats from the slice, a surplus at or below
-// the keep-back is untouched, a negative balance is untouched, and a
-// slice that floors to zero writes no entry.
 func TestSweepKeepBackAndZeroSlices(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob", "carol", "dan", "dev"} {
@@ -179,10 +158,10 @@ func TestSweepKeepBackAndZeroSlices(t *testing.T) {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	earn(t, s, "alice", 50) // surplus 40 above the keep-back of 10
-	earn(t, s, "bob", 10)   // exactly the keep-back: nothing to sweep
-	earn(t, s, "dan", 5)    // ten percent of 5 floors to zero
-	earn(t, s, "carol", 20) // then spends into debt: never swept
+	earn(t, s, "alice", 50)
+	earn(t, s, "bob", 10)
+	earn(t, s, "dan", 5)
+	earn(t, s, "carol", 20)
 	if _, err := s.Gift("carol", "dev", 25, "spend", -100); err != nil {
 		t.Fatalf("gift: %v", err)
 	}
@@ -211,9 +190,6 @@ func TestSweepKeepBackAndZeroSlices(t *testing.T) {
 	}
 }
 
-// TestSweepSkipsOptOutAndBox pins the two exemptions: the
-// assembly's opted-out member is not swept, and the club's own
-// account — the receiver — is never swept, whatever its balance.
 func TestSweepSkipsOptOutAndBox(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob", "dev"} {
@@ -228,8 +204,7 @@ func TestSweepSkipsOptOutAndBox(t *testing.T) {
 	); err != nil {
 		t.Fatalf("SetSweepOptOut: %v", err)
 	}
-	// The box earns a balance of its own (a gift into it) — the
-	// sweep must leave it alone.
+
 	if _, err := s.Gift(
 		"dev", ledger.BoxMember, 20, "donation", -100,
 	); err != nil {
@@ -246,8 +221,7 @@ func TestSweepSkipsOptOutAndBox(t *testing.T) {
 	if len(res.Lines) != 1 || res.Lines[0].Member != "bob" {
 		t.Errorf("sweep lines = %+v, want bob only", res.Lines)
 	}
-	// The box's depth the sweep leaves: the 20 it held plus the 3
-	// bob gives up.
+
 	if res.BoxAfter != 23 {
 		t.Errorf("BoxAfter = %d, want 23 (20 gifted + 3 swept)", res.BoxAfter)
 	}
@@ -259,9 +233,6 @@ func TestSweepSkipsOptOutAndBox(t *testing.T) {
 	}
 }
 
-// TestSweepDryWritesNothing pins the preview: the plan computes, the
-// box's future depth shows, and the journal and the log stay clean —
-// then the real sweep of the same day still works.
 func TestSweepDryWritesNothing(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "dev"} {
@@ -288,7 +259,7 @@ func TestSweepDryWritesNothing(t *testing.T) {
 	if len(logs) != 0 {
 		t.Errorf("sweep log rows = %d, want 0 — the preview wrote nothing", len(logs))
 	}
-	// The real sweep then lands.
+
 	if _, err := s.Sweep(ledger.SweepOpts{
 		Day: day, Interval: "24h0m0s", SliceBP: 1000,
 		Now: sweepNow,
@@ -299,8 +270,7 @@ func TestSweepDryWritesNothing(t *testing.T) {
 	if len(logs) != 1 {
 		t.Errorf("sweep log rows = %d, want 1 after the real sweep", len(logs))
 	}
-	// A preview of the swept day refuses, so the preview tells the
-	// truth.
+
 	if _, err := s.Sweep(ledger.SweepOpts{
 		Day: day, Interval: "24h0m0s", SliceBP: 1000,
 		Now: sweepNow, Dry: true,
@@ -320,11 +290,8 @@ func TestSweepBackfillReplaysTheDay(t *testing.T) {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	earn(t, s, "alice", 50) // ts is the real now
-	// The earning's timestamp is the real now, so the cutoffs are
-	// too: a day before it, the journal as it stood holds no
-	// credit, and the sweep finds no surplus. The two cutoffs sit
-	// on different days whatever hour the test runs in.
+	earn(t, s, "alice", 50)
+
 	now := time.Now()
 	past := now.Add(-48 * time.Hour)
 	pastDay := ledger.SweepDay(past, 24*time.Hour)
@@ -338,7 +305,7 @@ func TestSweepBackfillReplaysTheDay(t *testing.T) {
 	if len(res.Lines) != 0 || res.Total != 0 {
 		t.Errorf("backfill before the earning = %+v, want no surplus", res)
 	}
-	// The cutoff after the earning: the replay sees the 50.
+
 	future := now.Add(time.Hour)
 	day := ledger.SweepDay(future, 24*time.Hour)
 	res, err = s.Sweep(ledger.SweepOpts{
@@ -353,9 +320,6 @@ func TestSweepBackfillReplaysTheDay(t *testing.T) {
 	}
 }
 
-// TestSweepOptOutDecisions pins the assembly's exemption as a
-// recorded decision: the state row the sweep reads, the member_events
-// record beside it, and the refusals a typo deserves.
 func TestSweepOptOutDecisions(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "dev"} {
@@ -381,8 +345,7 @@ func TestSweepOptOutDecisions(t *testing.T) {
 		events[0].Detail != "the assembly's decision" {
 		t.Errorf("alice events = %+v, want the opt-out decision", events)
 	}
-	// A second opt-out re-decides: the row moves, the new decision
-	// rides beside the old.
+
 	if err := s.SetSweepOptOut("alice", "the assembly reconsiders"); err != nil {
 		t.Fatalf("re-decide: %v", err)
 	}
@@ -390,7 +353,7 @@ func TestSweepOptOutDecisions(t *testing.T) {
 	if len(events) != 2 {
 		t.Errorf("alice events = %d, want 2 after the re-decision", len(events))
 	}
-	// Clearing ends the exemption and records the decision.
+
 	if err := s.ClearSweepOptOut(
 		"alice", "the assembly invites her back",
 	); err != nil {
@@ -404,18 +367,16 @@ func TestSweepOptOutDecisions(t *testing.T) {
 	if len(events) != 3 || events[2].Kind != ledger.EventSweepOptIn {
 		t.Errorf("alice events = %+v, want the opt-in decision last", events)
 	}
-	// Clearing a member who never opted out is a typo, not a
-	// decision.
+
 	if err := s.ClearSweepOptOut("alice", "again"); err == nil {
 		t.Error("clear of a non-opt-out = nil, want a refusal")
 	}
-	// The club's account holds no opt-out — it never contributes.
+
 	err = s.SetSweepOptOut(ledger.BoxMember, "x")
 	if !errors.Is(err, ledger.ErrSystemMember) {
 		t.Errorf("box opt-out err = %v, want ErrSystemMember", err)
 	}
-	// A ghost member is refused, and a decision without a reason is
-	// not a decision.
+
 	if err := s.SetSweepOptOut("ghost", "x"); err == nil {
 		t.Error("opt-out of a ghost = nil, want a refusal")
 	}
@@ -424,8 +385,6 @@ func TestSweepOptOutDecisions(t *testing.T) {
 	}
 }
 
-// TestSweepLogIsAppendOnly pins the log's discipline: the triggers
-// refuse the rewrite, the way the journal's do.
 func TestSweepLogIsAppendOnly(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "dev"} {
@@ -453,9 +412,6 @@ func TestSweepLogIsAppendOnly(t *testing.T) {
 	}
 }
 
-// TestSweepDayBuckets pins the dedup key's shape: the daily bucket
-// is the UTC day, a twelve-hour interval splits the day in half, and
-// a non-positive interval falls back to the daily default.
 func TestSweepDayBuckets(t *testing.T) {
 	if got := ledger.SweepDay(sweepNow, 24*time.Hour); got != dailyBucket {
 		t.Errorf("daily bucket = %q, want the UTC day", got)
@@ -473,9 +429,6 @@ func TestSweepDayBuckets(t *testing.T) {
 	}
 }
 
-// TestSweepValidatesItsInputs pins the refusals: a slice outside the
-// basis points, a negative keep-back, an empty day, and a zero clock
-// are misconfigurations, not sweeps.
 func TestSweepValidatesItsInputs(t *testing.T) {
 	s := openStore(t)
 	base := ledger.SweepOpts{

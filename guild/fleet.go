@@ -22,11 +22,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// runFleet implements `guild fleet`: the fleet, read from the hall —
-// the connected nodes, their states, and the models they serve.
-// --by-model groups the nodes by the catalog model they serve, so a
-// member can see which nodes offer a model (or that none does).
-// --json renders the hall's answer verbatim for scripts.
 func runFleet(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return memberGet(log, cmd, args, "/fleet",
 		func(body []byte) int {
@@ -81,9 +76,6 @@ type fleetServing struct {
 	slotsFree int
 }
 
-// printFleetFlat draws the fleet as one line per node: the id, the
-// member, the state, the last-seen, and the models with their free
-// slots. An empty fleet says so, honest and plain.
 func printFleetFlat(s fleetReply) {
 	if len(s.Nodes) == 0 {
 		fmt.Println("the fleet — no nodes")
@@ -108,13 +100,6 @@ func printFleetFlat(s fleetReply) {
 	}
 }
 
-// printFleetByModel draws the fleet grouped by the catalog model.
-// The spine is the catalog, so a cataloged model with no serving
-// node shows "(no node advertises this)" — the absence is the
-// diagnostic. A model a node serves that the catalog does not list
-// is footnoted: unroutable, but advertised. An empty catalog falls
-// back to what the nodes advertise, so the view is never blank for
-// no reason of its own.
 func printFleetByModel(s fleetReply) {
 	fmt.Println("the fleet, by model")
 	serving := map[string][]fleetServing{}
@@ -173,8 +158,6 @@ func printFleetByModel(s fleetReply) {
 	}
 }
 
-// formatFleetLastSeen is the flat view's last-seen field: the UTC
-// clock, or a dash when the hall has never heard from the node.
 func formatFleetLastSeen(t time.Time) string {
 	if t.IsZero() {
 		return "-"
@@ -182,8 +165,6 @@ func formatFleetLastSeen(t time.Time) string {
 	return t.UTC().Format("2006-01-02 15:04:05")
 }
 
-// formatFleetModels is the flat view's models field: each advertised
-// model with its free slots, or a dash when the node serves none.
 func formatFleetModels(models []fleetModel) string {
 	if len(models) == 0 {
 		return "—"

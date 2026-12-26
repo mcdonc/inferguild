@@ -17,10 +17,6 @@ import (
 // They reach into s.db on purpose: the point is that raw SQL cannot
 // get around what the store promises.
 
-// entryCount and meteredCount exist for the discipline pins: the
-// concurrency test asserts every appended entry survived, which the
-// zero-sum alone cannot see (a lost entry leaves the projection and
-// the replay agreeing on the wrong number).
 func entryCount(s *Store) (int64, error) {
 	var n int64
 	if err := s.db.QueryRow("SELECT COUNT(*) FROM journal").Scan(&n); err != nil {
@@ -50,11 +46,6 @@ func openInternal(t *testing.T) (*Store, string) {
 	return s, path
 }
 
-// TestJournalTriggersRefuseRewrites pins the append-only discipline
-// where it lives: in the database. UPDATE, DELETE, and REPLACE on a
-// journal row all fail with the trigger's error — REPLACE's implicit
-// delete fires the guard only because recursive_triggers is on, so
-// the INSERT OR REPLACE idiom cannot rewrite accounting history.
 func TestJournalTriggersRefuseRewrites(t *testing.T) {
 	s, _ := openInternal(t)
 	if err := s.EnsureMember("alice"); err != nil {
@@ -88,7 +79,7 @@ func TestJournalTriggersRefuseRewrites(t *testing.T) {
 			t.Fatalf("%q = %v; want the append-only trigger's refusal", q, err)
 		}
 	}
-	// The refused rewrites left the entry as it was appended.
+
 	if bal, err := s.Balance("alice"); err != nil || bal != 0 {
 		t.Fatalf("Balance after refused rewrites = %d, %v; want 0", bal, err)
 	}
@@ -97,9 +88,6 @@ func TestJournalTriggersRefuseRewrites(t *testing.T) {
 	}
 }
 
-// TestMeteredTriggersRefuseRewrites gives metered rows the same
-// pin: written once on the terminal path, never rewritten — by
-// UPDATE, DELETE, or the REPLACE idiom.
 func TestMeteredTriggersRefuseRewrites(t *testing.T) {
 	s, _ := openInternal(t)
 	if err := s.EnsureMember("dev"); err != nil {
@@ -131,9 +119,6 @@ func TestMeteredTriggersRefuseRewrites(t *testing.T) {
 	}
 }
 
-// TestForeignKeysRefuseGhostMembers pins foreign_keys=ON as a fact:
-// raw SQL naming an unknown member is refused by the database, not
-// only by the Go validation in front of it.
 func TestForeignKeysRefuseGhostMembers(t *testing.T) {
 	s, _ := openInternal(t)
 	for _, m := range []string{"alice", "dev"} {
@@ -188,8 +173,6 @@ func TestPragmasVerifiedAtOpen(t *testing.T) {
 			mode, bt, fk, rt, busyTimeout.Milliseconds())
 	}
 
-	// A connection opened without the DSN pragmas must fail
-	// verification: a degraded mode is a boot failure.
 	bare, err := sql.Open(
 		"sqlite",
 		"file:"+filepath.Join(t.TempDir(), "bare.db"),
@@ -203,9 +186,6 @@ func TestPragmasVerifiedAtOpen(t *testing.T) {
 	}
 }
 
-// appliedOnce checks schema_migrations with raw SQL on purpose:
-// the version row is the database's own record of what ran — the
-// store's methods are not involved in the pin.
 func appliedOnce(s *Store, t *testing.T) {
 	t.Helper()
 	var n int64
@@ -231,9 +211,6 @@ func appliedOnce(s *Store, t *testing.T) {
 	}
 }
 
-// TestMigrationsRecordedOnce pins the versioning discipline: every
-// version is recorded exactly once, and a reopen is a no-op — the
-// version row, not a file's shape, is what says a migration ran.
 func TestMigrationsRecordedOnce(t *testing.T) {
 	s, path := openInternal(t)
 	appliedOnce(s, t)
@@ -248,18 +225,13 @@ func TestMigrationsRecordedOnce(t *testing.T) {
 	appliedOnce(s2, t)
 }
 
-// TestPreTokenRowsReadBackEmpty pins the v6 upgrade's read rule
-// (#133): a ledger whose metered rows predate the token column
-// opens, keeps its rows, and reads every one of them back with an
-// empty label — a pre-#133 row is a pre-token row, the migration
-// comment's claim.
 func TestPreTokenRowsReadBackEmpty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v5era.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("open v5-era db: %v", err)
 	}
-	// Every migration through v5: the frozen texts in order.
+
 	stmts := []string{schemaV1SQL, journalJobIndex, plausibilityColumns,
 		schemaV4SQL, schemaV5SQL}
 	for i, stmt := range stmts {
@@ -281,8 +253,7 @@ func TestPreTokenRowsReadBackEmpty(t *testing.T) {
 			t.Fatalf("record v%d: %v", v, err)
 		}
 	}
-	// The v5-era row the upgrade must carry through: written raw, at
-	// the v5 shape, before v6 exists to name the column it adds.
+
 	if _, err := db.Exec(
 		`INSERT INTO members (name, created, elevated) VALUES ('alice', ?, '')`,
 		formatTS(time.Now()),
@@ -301,7 +272,7 @@ func TestPreTokenRowsReadBackEmpty(t *testing.T) {
 		t.Fatalf("close v5-era db: %v", err)
 	}
 
-	s, err := Open(path) // v6 applies here
+	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("open with v6 pending: %v", err)
 	}
@@ -316,7 +287,7 @@ func TestPreTokenRowsReadBackEmpty(t *testing.T) {
 	if row.Token != "" {
 		t.Fatalf("pre-token row reads token %q, want empty", row.Token)
 	}
-	// And the store still writes at the v6 shape beside the old row.
+
 	if err := s.EnsureMember("bob"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
@@ -332,11 +303,6 @@ func TestPreTokenRowsReadBackEmpty(t *testing.T) {
 	}
 }
 
-// TestV1LedgerUpgradesToPerJobIndex pins the upgrade path #34's
-// guard depends on: a ledger last opened under v1 alone — the
-// journal before the per-job index — gains the index on its next
-// open, so the double-post refusal reaches existing stores, not
-// only fresh ones.
 func TestV1LedgerUpgradesToPerJobIndex(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v1era.db")
 	db, err := sql.Open("sqlite", path)
@@ -362,7 +328,7 @@ func TestV1LedgerUpgradesToPerJobIndex(t *testing.T) {
 		t.Fatalf("close v1-era db: %v", err)
 	}
 
-	s, err := Open(path) // v2 applies here
+	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("open with v2 pending: %v", err)
 	}
@@ -433,7 +399,7 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 			goroutines*each,
 		)
 	}
-	// 4 goroutines each way, 1 groat per entry: net zero movement.
+
 	var sum int64
 	for _, m := range []string{"alice", "bob"} {
 		bal, err := s.Balance(m)
@@ -450,22 +416,12 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 	}
 }
 
-// ddlNorm makes one DDL text comparable: whitespace runs become
-// single spaces, and the space sqlite leaves before an
-// ALTER-appended comma goes away. Token-structural, still strict
-// about everything real.
 func ddlNorm(ddl string) string {
 	joined := strings.Join(strings.Fields(ddl), " ")
 	joined = strings.ReplaceAll(joined, " ,", ",")
 	return strings.ReplaceAll(joined, " )", ")")
 }
 
-// objectsOf dumps one database's schema objects — everything
-// sqlite_master holds that is not bookkeeping — as comparable
-// strings. DDL text is whitespace-normalized: sqlite stores a
-// CREATE as its source wrote it but appends ALTER-added columns
-// inline, so byte comparison would flag equivalent schemas;
-// token comparison still catches every real drift.
 func objectsOf(t *testing.T, path string) []string {
 	t.Helper()
 	db, err := sql.Open("sqlite", path)
@@ -494,12 +450,6 @@ func objectsOf(t *testing.T, path string) []string {
 	return out
 }
 
-// TestMigrationsComposeToCurrentSchema pins the two-source
-// discipline mechanically: applying every migration, in order, to a
-// fresh database must land on exactly the schema schema.sql
-// describes. The prose in schema.sql says the composition equals
-// the file; this test is the failure that fires when it stops being
-// true.
 func TestMigrationsComposeToCurrentSchema(t *testing.T) {
 	migrated := filepath.Join(t.TempDir(), "migrated.db")
 	db, err := sql.Open("sqlite", migrated)
@@ -540,13 +490,6 @@ func TestMigrationsComposeToCurrentSchema(t *testing.T) {
 	}
 }
 
-// TestUniqueJobViolationMessage pins the driver's error text the
-// reversal maps to "already reversed" (#339): two processes over one
-// ledger can pass the once-gate together and collide on the per-job
-// index, and the loser must report the same refusal the sequential
-// path gives. The match is on the message text, so pin it here
-// against the real error — a driver reword of the constraint message
-// has to reach the mapping.
 func TestUniqueJobViolationMessage(t *testing.T) {
 	s, _ := openInternal(t)
 	if err := s.EnsureMember("alice"); err != nil {

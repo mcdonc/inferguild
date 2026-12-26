@@ -76,7 +76,6 @@ var allowlist = map[Backend][]allowEntry{
 	ROCm: {{pattern: "libhsa-*"}},
 }
 
-// allowedHost reports whether name may resolve against the host.
 func allowedHost(b Backend, name string) bool {
 	for _, e := range allowlist[b] {
 		if matchEntry(e.pattern, name) {
@@ -86,12 +85,6 @@ func allowedHost(b Backend, name string) bool {
 	return false
 }
 
-// forbiddenMember reports whether name is a driver library that
-// must never ship. The rule is global: the driver families any
-// backend names as host-only (libcuda, libhsa-*) are shadow hazards
-// in every bundle, not just their own — the cpu bundle carries the
-// same rule as the cuda one. Shippable entries (the vulkan loader)
-// are excluded.
 func forbiddenMember(_ Backend, name string) bool {
 	for _, entries := range allowlist {
 		for _, e := range entries {
@@ -103,15 +96,12 @@ func forbiddenMember(_ Backend, name string) bool {
 	return false
 }
 
-// matchEntry: entries are exact names or trailing-* globs (libhsa-*).
 func matchEntry(pattern, name string) bool {
 	return pattern == name ||
 		(strings.HasSuffix(pattern, "*") &&
 			strings.HasPrefix(name, strings.TrimSuffix(pattern, "*")))
 }
 
-// allowPatterns returns the backend's allowlist patterns, for the
-// command's report line.
 func allowPatterns(b Backend) []string {
 	pats := make([]string, len(allowlist[b]))
 	for i, e := range allowlist[b] {
@@ -120,10 +110,6 @@ func allowPatterns(b Backend) []string {
 	return pats
 }
 
-// check walks the bundle and returns its violations, sorted: every
-// DT_NEEDED of every shipped ELF that resolves neither inside the
-// bundle nor on the backend's allowlist, plus any missing piece of
-// the hermetic-launch layout.
 func check(bundleDir string, b Backend) []string {
 	var bad []string
 	if err := layoutPins(bundleDir); err != nil {
@@ -199,12 +185,6 @@ func check(bundleDir string, b Backend) []string {
 	return bad
 }
 
-// layoutPins asserts the hermetic-launch shape: bin/llama-server
-// (the real engine), bin/llama-server-run (the wrapper the daemon
-// execs), and the bundled loader plus libc.so.6 in lib/. The audit
-// is the launch story's structural half: with these present, the
-// wrapper's exec through lib/ld-linux runs the engine on the
-// bundle's own glibc, whatever the host's is.
 func layoutPins(bundleDir string) error {
 	for _, member := range []string{"bin/llama-server", "bin/llama-server-run"} {
 		info, err := os.Stat(filepath.Join(bundleDir, member))
@@ -226,7 +206,6 @@ func layoutPins(bundleDir string) error {
 	return nil
 }
 
-// findLoader returns the bundled loader's name (lib/ld-linux-*.so.*).
 func findLoader(lib string) (string, error) {
 	matches, err := filepath.Glob(filepath.Join(lib, "ld-linux-*.so.*"))
 	if err != nil {
@@ -240,9 +219,6 @@ func findLoader(lib string) (string, error) {
 	return filepath.Base(matches[0]), nil
 }
 
-// entries lists a bundle directory's member names, sorted. An
-// unreadable directory is an error, not an empty list: the audit
-// refuses to bless what it cannot see.
 func entries(bundleDir, sub string) ([]string, error) {
 	list, err := os.ReadDir(filepath.Join(bundleDir, sub))
 	if err != nil {
@@ -256,11 +232,6 @@ func entries(bundleDir, sub string) ([]string, error) {
 	return names, nil
 }
 
-// elfFiles returns every regular ELF file under the bundle, as
-// bundle-relative paths. Symlinks are skipped: their targets are
-// walked as real files in their own right. A walk error surfaces as
-// (nil, err) — the caller reports it rather than auditing a subtree
-// it could not read.
 func elfFiles(bundleDir string) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(

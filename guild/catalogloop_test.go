@@ -22,36 +22,26 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// catalogLoop is the test stand-in for the founder's half of the
-// trust boundary (#43): a real guild key, a real signed catalog
-// over a real (tiny) weights file, and the store pinned to the
-// public half — the whole chain the daemon's gates read, with none
-// of it faked. The weights are bytes that hash fast; the machinery
-// is the point, not the model.
 type catalogLoop struct {
 	Store *verify.Store
+
 	// hub.Config.Catalog: the signed snapshot, republished on change by the hub
 	// itself
 	Hub hub.Catalog
-	// the relay's seams over the same snapshot (#42 pricing, #44 attestation)
+
 	Rates relay.Catalog
+
 	// the local file the external-engine lane hashes in place of a download
 	Weights string
-	Digest  string // the manifest digest the verified advertisement carries
+	Digest  string
 }
 
-// staticHubCatalog is the hub-side catalog service stand-in: one
-// signed snapshot, forever — and the relay's seams over it, the
-// pricing half (#42) and the attestation half (#44), so the e2e
-// stack runs the real gates end to end.
 type staticHubCatalog struct{ signed catalog.Signed }
 
 func (c staticHubCatalog) Snapshot() (int, protocol.Catalog, string) {
 	return c.signed.Version, c.signed.Catalog, c.signed.Signature
 }
 
-// Pricing answers the billing seam: the entry's halves at its
-// tier's ceiling.
 func (c staticHubCatalog) Pricing(
 	model string,
 ) (protocol.Price, float64, bool) {
@@ -66,8 +56,6 @@ func (c staticHubCatalog) Pricing(
 	return protocol.Price{}, 0, false
 }
 
-// AssuranceMin answers the entry-minimum seam (#118): the entry's
-// minimum routing rung, absent when the entry requires nothing.
 func (c staticHubCatalog) AssuranceMin(model string) (string, bool) {
 	for i := range c.signed.Catalog.Models {
 		if c.signed.Catalog.Models[i].ID != model {
@@ -79,8 +67,6 @@ func (c staticHubCatalog) AssuranceMin(model string) (string, bool) {
 	return "", false
 }
 
-// Entries answers the models-list seam (#45): the signed snapshot's
-// manifests, copied, in curation order.
 func (c staticHubCatalog) Entries() []protocol.ModelEntry {
 	out := make([]protocol.ModelEntry, len(c.signed.Catalog.Models))
 	copy(out, c.signed.Catalog.Models)
@@ -97,8 +83,6 @@ func (c staticHubCatalog) Rate(model, rung string) (protocol.Price, bool) {
 	return protocol.Price{}, false
 }
 
-// Advertised answers the attestation gate: the advertised digest is
-// the signed manifest's, recomputed live.
 func (c staticHubCatalog) Advertised(model, digest string) bool {
 	for i := range c.signed.Catalog.Models {
 		if c.signed.Catalog.Models[i].ID != model {
@@ -110,8 +94,6 @@ func (c staticHubCatalog) Advertised(model, digest string) bool {
 	return false
 }
 
-// Floor answers the admission gate's seam (#62): the entry's
-// tier's TokSMin, from the same signed snapshot.
 func (c staticHubCatalog) Floor(model string) (float64, bool) {
 	for i := range c.signed.Catalog.Models {
 		if c.signed.Catalog.Models[i].ID == model {
@@ -122,9 +104,6 @@ func (c staticHubCatalog) Floor(model string) (float64, bool) {
 	return 0, false
 }
 
-// newCatalogLoop mints the key, writes the weights, signs the
-// catalog, and pre-accepts it in the store — the state a node
-// reaches moments after its first catalog.update.
 func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 	t.Helper()
 
@@ -196,7 +175,7 @@ func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
 	}
-	// SetCatalog enqueues; the worker's pass lands the verification.
+
 	passes := store.Passes()
 	if err := store.SetCatalog(
 		signed.Version,

@@ -234,9 +234,6 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	}
 }
 
-// watchVerify re-probes on every verification move (#89): a catalog
-// landing (or a container hash finishing) changes the verified set,
-// and the next probe is what turns that into advertisement content.
 func (s *Supervisor) watchVerify(ctx context.Context) {
 	gen := s.cfg.Verifier.Generation()
 	for s.cfg.Verifier.Wait(ctx, gen) {
@@ -245,9 +242,6 @@ func (s *Supervisor) watchVerify(ctx context.Context) {
 	}
 }
 
-// deriveEndpoints builds the probe list: the map's models grouped
-// by resolved URL — the model's own, else the shared one (#81's
-// map; first-seen order preserved).
 func (s *Supervisor) deriveEndpoints() []endpoint {
 	// The map (#81): models grouped by resolved URL — the model's
 	// own, else the shared one (first-seen order preserved).
@@ -282,13 +276,6 @@ func (s *Supervisor) deriveEndpoints() []endpoint {
 	return eps
 }
 
-// probe is the shallow half of health, every HealthInterval: GET
-// /health and GET /slots per endpoint (an engine that speaks no
-// /slots falls back to its configured concurrency, #82). A failed
-// probe drops the endpoint's models from the advertisement and
-// invalidates the benchmark — the rate measured an engine that is
-// now gone. A recovered probe re-runs the deep check before the
-// node may return to active: the re-benchmark trigger below.
 func (s *Supervisor) probe(ctx context.Context) {
 	if s.probesSuppressed() {
 		return
@@ -341,12 +328,6 @@ func (s *Supervisor) probe(ctx context.Context) {
 	}
 }
 
-// scanEndpoints probes every configured endpoint and collects the
-// advertisement's raw findings: the verified models (sorted), the
-// health problems, and the first reported device. The first endpoint
-// that reports a device labels the node (deterministic in endpoint
-// order); endpoints that report nothing — real llama-server today —
-// leave the field to the next one, and finally to the OS probe.
 func (s *Supervisor) scanEndpoints(
 	ctx context.Context,
 ) (models []protocol.ModelSlot, problems []string, device gpu.Device) {
@@ -373,23 +354,6 @@ func (s *Supervisor) scanEndpoints(
 	return models, problems, device
 }
 
-// verifiedSlots is one endpoint's advertisement models (#43, #89):
-// the configured models the catalog vouches for, each with its
-// manifest digest (§3's models[].digest — the identity of the exact
-// verified artifact, empty at the declared rung) and the free-slot
-// count. The verification
-// gate lives here, at the source: a model the catalog does not
-// vouch for is in no frame at all, so the guildhall cannot route to
-// it — the §3 rule (a model missing from the signed catalog
-// invalidates the whole advertisement) enforced where the frame is
-// built, not downstream where a frame might already have moved.
-// Each slot also carries its assurance rung (§3's models[].assurance,
-// #84) — what the verifier answered, hash-verified for hashed
-// weights, declared for an attached model with nothing local to
-// hash. Slots are the engine's (#82): every model of the endpoint
-// advertises the same count, the probed /slots answer when the
-// engine speaks it, the endpoint's configured concurrency
-// otherwise.
 func (s *Supervisor) verifiedSlots(
 	free, parallel int,
 	ms []ModelSpec,
@@ -417,16 +381,6 @@ func (s *Supervisor) verifiedSlots(
 	return slots
 }
 
-// probeEndpoint checks one engine URL: /health must answer 200;
-// /slots, when it answers, gives the free-slot count (llama-server's
-// slot reporting; the mock speaks the same shape). A missing or
-// unreadable /slots is not a health failure: the caller falls back
-// to the endpoint's configured concurrency (#82) — engine-level in
-// attach mode (vLLM has no /slots; a swap-on-demand engine's slots
-// are the engine's). /health
-// may also carry the engine's own device report (the mock's cpu
-// device; real llama-server sends none) — the caller prefers it for
-// the advertisement's gpu.name/backend over OS labeling.
 func (s *Supervisor) probeEndpoint(
 	ctx context.Context,
 	baseURL string,
@@ -472,8 +426,6 @@ func (s *Supervisor) probeEndpoint(
 	return free, dev, nil
 }
 
-// getJSON performs one bounded JSON request and decodes the body
-// into out. A non-200 status is an error carrying it.
 func (s *Supervisor) getJSON(
 	ctx context.Context,
 	method, url string,
@@ -499,14 +451,6 @@ func (s *Supervisor) getJSON(
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-// recompute derives the advertised state from the collected facts —
-// the last probe's health problems and the benchmark's verdict —
-// applies it, and pokes Changes() when the advertisement moved: a
-// state transition always moves it; callers pass contentChanged
-// when models or bench entries did. Log lines ride the problem
-// the member-facing alert: phase 0's alert is a loud local line
-// (Error level — it shows in journalctl and the service status),
-// not notification plumbing.
 func (s *Supervisor) recompute(contentChanged bool) {
 	s.mu.Lock()
 	problems := append([]string(nil), s.healthProblems...)

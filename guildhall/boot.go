@@ -18,12 +18,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// openAuthStores wires the two client-credential stores (#232):
-// both live in the ledger, and the files the flags name are
-// boot-time seeds — imported once, do-nothing-on-conflict, so a
-// live re-mint is never rolled back by a stale file. An authed
-// guildhall without a ledger is a boot failure: with no store
-// there is nobody to authenticate.
 func openAuthStores(
 	log *slog.Logger, cfg serverCfg, led *ledger.Store,
 ) (
@@ -55,14 +49,6 @@ func openAuthStores(
 	return credstore.NewMemberTokens(led), credstore.NewAPIKeys(led), 0
 }
 
-// validateBootFlags refuses the boot misconfigurations no flag
-// combination can mean: the billing gates (validateBillingFlags),
-// the stores a mode needs, and the pairs a feature needs — a catalog
-// without its key, a TLS listener without its key, and a release dir
-// without the guild key that must have signed what it serves. The
-// key alone (no catalog) is valid: the release channel and the
-// challenge sets need it too. A probe file without its key is
-// refused the same way, and a challenge cadence must be positive.
 func validateBootFlags(
 	nodeTokensPath string,
 	ledgerPath string,
@@ -125,9 +111,6 @@ func validateBootFlags(
 	return nil
 }
 
-// validateChallengeFlags refuses the probe file's boot
-// misconfigurations (#90): a file without its signing key, and a
-// named file with a non-positive cadence.
 func validateChallengeFlags(
 	challengesPath, catalogKeyPath string,
 	challengeInterval, challengeRotate time.Duration,
@@ -156,9 +139,6 @@ func validateChallengeFlags(
 	return nil
 }
 
-// validateBackupFlags refuses the snapshot cadence's boot
-// misconfigurations (#56): a non-positive or sub-minute interval,
-// and a retention that would delete the only copy.
 func validateBackupFlags(
 	backupDir string,
 	backupInterval time.Duration,
@@ -190,14 +170,6 @@ func validateBackupFlags(
 	return nil
 }
 
-// validateBillingFlags refuses the misconfigurations a floor, a
-// rate, a budget, or a band cannot mean: a positive floor is a
-// minimum balance, not a limit, and would 402 every member at
-// balance zero forever; a negative rate would pay members to
-// spend; a non-positive worst-case budget would price every
-// request that omits max_tokens at zero — the exact dodge the
-// estimate exists to close; a negative or non-finite band ceiling
-// is silently unjudged otherwise (0 alone means unjudged).
 func validateBillingFlags(floor, rate, maxTokens int64, maxTokS float64) error {
 	if floor > 0 {
 		return fmt.Errorf(

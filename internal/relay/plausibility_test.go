@@ -18,21 +18,12 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #36: throughput plausibility — answers faster than the class
-// --- allows are flagged for review (#336), not denied
-
 // The bands in these tests are deliberately absurd — 1e-6 tok/s
 // flags any multi-delta stream the test can produce, 1e9 admits
 // any — so the verdicts are deterministic whatever the machine's
 // real timing; the arithmetic at realistic rates is pinned in the
 // internal tests.
 
-// TestTooFastIsFlaggedAndPaid pins #336's core: a job whose
-// measured delivery rate exceeds the band still posts its credit —
-// the member's debit stands, the node is paid, and the replayed
-// balances sum to zero — and the verdict rides the metering row as
-// a plausibility member event on the node operator. A conversation,
-// not a verdict.
 func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -185,9 +176,6 @@ func TestPlausibleSpeedEarnsNormally(t *testing.T) {
 	}
 }
 
-// TestOneDeltaNotJudged pins the short-stream rule: a one-delta
-// answer posts normally even under an absurdly tight band — a rate
-// needs a window.
 func TestOneDeltaNotJudged(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -217,7 +205,7 @@ func TestOneDeltaNotJudged(t *testing.T) {
 			}
 			if job, ok := m.(*protocol.JobStart); ok {
 				jobIDs <- job.Job
-				// One delta, then done: no window, no verdict.
+
 				n.send(&protocol.StreamDelta{Job: job.Job, Text: "hello guild"})
 				n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
 			}
@@ -252,10 +240,6 @@ func TestOneDeltaNotJudged(t *testing.T) {
 	}
 }
 
-// TestLyingReportChangesNoVerdict pins the measurement's
-// gateway-side rule: a node that reports an absurd usage_report
-// changes nothing — the verdict reads the gateway's count, and the
-// discrepancy stays in the row for the audit.
 func TestLyingReportChangesNoVerdict(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -277,9 +261,7 @@ func TestLyingReportChangesNoVerdict(t *testing.T) {
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-q4", "hi", true)
-	// The report is absurd — a billion tokens against a two-word
-	// exchange. If the report were the measurement, the rate would
-	// flag the node; the gateway's count says the stream is slow.
+
 	jobs := serveEvents(
 		n,
 		[]string{"hello", " guild"},
@@ -325,10 +307,6 @@ func TestLyingReportChangesNoVerdict(t *testing.T) {
 	}
 }
 
-// TestBufferedStreamIsJudged pins the buffered half: stream:false
-// accumulates deltas before the single body write, and the window
-// stamps the arrivals — substitution via the buffered path earns
-// nothing either.
 func TestBufferedStreamIsJudged(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -388,11 +366,6 @@ func TestBufferedStreamIsJudged(t *testing.T) {
 	}
 }
 
-// TestVerdictRecordedPerNodeAndCounted pins the verdict's
-// bookkeeping under #336: it no longer voids, so it is not counted
-// off the journal. It rides the member events — two too-fast jobs
-// on the tight-band model flag op twice, one honest job on the
-// loose-band model flags no one — and both operators are paid.
 func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -445,9 +418,6 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 	<-jobsA
 	<-jobsB
 
-	// #336: the verdict no longer voids, so it is not counted off the
-	// journal. It rides the member events: n_a's two too-fast jobs
-	// flag op twice, n_b's honest job flags no one.
 	waitEntries(t, led, 3)
 	waitMemberEventCount(t, led, "op", ledger.EventPlausibility, 2)
 	evsOp2, errOp2 := led.Events("op2")
@@ -475,21 +445,13 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 	}
 }
 
-// TestPacedStreamJudgedAtRealisticBand pins the integration the
-// absurd bands cannot: a realistically paced stream, judged at a
-// realistic band, through the real render path. Deltas arrive
-// ~50ms apart — 16 bytes over three intervals is 4 tokens in
-// ~150ms ≈ 27 tok/s — and the band sits ~2× above it: loose
-// enough for scheduling jitter, tight enough that the absurd-band
-// flag tests bracket the other side.
 func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
 	if err := idm.Bind("n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
-	// ~27 tok/s paced; the band sits ~2× above it. The impossible
-	// side is pinned by the absurd-band tests.
+
 	band := 60.0
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
@@ -550,15 +512,9 @@ func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	}
 }
 
-// TestSelfDealtVerdictKeepsNetZero pins the self-dealt + sharpened
-// case: the verdict lands on the row (sharpened, recorded per
-// node), the entry posts as earned, #35's net-zero stands, and no
-// plausibility event is written — a self-dealt job has no distinct
-// node operator to notify (#336).
 func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 	led := openTestLedger(t)
-	// n_a belongs to dev, the requester: whatever it earns, it
-	// earns from itself.
+
 	idm := identity.NewMap(testTokens)
 	if err := idm.Bind("n_a", "dev"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
@@ -677,9 +633,7 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 			RateDefault:  250,
 			FloorDefault: -100,
 			MaxTokens:    12,
-			// 50k tok/s: far above the ~20k a client-paced window
-			// would read, far below the hundreds of thousands the
-			// node's send span gives.
+
 			BandDefault: 5e4,
 		}})
 	mux := http.NewServeMux()
@@ -716,8 +670,6 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 		}
 	}()
 
-	// The client dials with a small receive buffer: the server's
-	// writes wait on this client's reads.
 	client := &http.Client{Transport: &http.Transport{
 		DialContext: func(
 			ctx context.Context, network, addr string,
@@ -742,8 +694,7 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
-	// Read nothing for a while: the node has long finished sending;
-	// the relay's writes wait on this client.
+
 	time.Sleep(2500 * time.Millisecond)
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 1<<16), 1<<20)
@@ -783,10 +734,6 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 // client-paced writes back-pressure deterministically.
 const tinyBuf = 8 << 10
 
-// tinySendListener hands every accepted connection a small send
-// buffer — a slow client then stalls the server's writes on any
-// kernel, instead of the kernel absorbing megabytes before the
-// client's pace matters.
 type tinySendListener struct{ net.Listener }
 
 func (l tinySendListener) Accept() (net.Conn, error) {

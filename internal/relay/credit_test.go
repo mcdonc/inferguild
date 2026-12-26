@@ -14,13 +14,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #35: credit rules — delivery-based only, no credit for
-// --- self-served answers (PROTOCOL §6, pinned on the posting path)
-
-// TestClientGoneCreditsDeliveredOnly pins the delivery rule on the
-// credit side: a client that walks away mid-stream leaves the node
-// credited for the delivered tokens only — the same partial count
-// the member was debited for.
 func TestClientGoneCreditsDeliveredOnly(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -114,13 +107,9 @@ func TestClientGoneCreditsDeliveredOnly(t *testing.T) {
 	}
 }
 
-// TestSelfDealtBoundNodeNetsZero pins the self-dealing denial: a
-// member served by their own node is debited (metered) and earns
-// nothing — the entry exists with both legs on the one account, the
-// balance is unchanged, and the zero-sum invariant holds.
 func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
 	led := openTestLedger(t)
-	// n_a belongs to dev, the member making the request.
+
 	idm := identity.NewMap(testTokens)
 	if err := idm.Bind("n_a", "dev"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
@@ -155,7 +144,7 @@ func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
 
 	select {
 	case job := <-jobs:
-		row := waitMetered(t, led, job.Job) // metered, whatever the credit says
+		row := waitMetered(t, led, job.Job)
 		es := waitEntries(t, led, 1)
 		g := groatsFor(row.Prompt+row.Output, 250)
 		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-q4", g)
@@ -185,11 +174,6 @@ func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
 	}
 }
 
-// TestLyingNodeEarnsNothingExtra pins the one-input rule: a node
-// that over-reports its usage_report inflates neither the debit nor
-// the credit — the gateway's count is the only input to a credit —
-// and the discrepancy stays in the row for the plausibility issue
-// to judge.
 func TestLyingNodeEarnsNothingExtra(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -210,7 +194,7 @@ func TestLyingNodeEarnsNothingExtra(t *testing.T) {
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-q4", "hi", false)
-	// The report is absurd — 9999/9999 against a two-word exchange.
+
 	jobs := serveEvents(n, []string{"hello guild"},
 		protocol.UsageReport{PromptTokens: 9999, OutputTokens: 9999}, "stop")
 
@@ -223,7 +207,7 @@ func TestLyingNodeEarnsNothingExtra(t *testing.T) {
 	select {
 	case job := <-jobs:
 		row := waitMetered(t, led, job.Job)
-		// The lie stays in the row — audit data, never credit data.
+
 		if row.NodePrompt == nil || *row.NodePrompt != 9999 ||
 			row.NodeOutput == nil || *row.NodeOutput != 9999 {
 			t.Fatalf(
@@ -248,10 +232,6 @@ func TestLyingNodeEarnsNothingExtra(t *testing.T) {
 	}
 }
 
-// TestNodeDeathCreditsDelivered pins the dead-connection case: a
-// node whose connection dies mid-stream earns only what had been
-// delivered at the moment of death — the same count the client's
-// failure was metered for.
 func TestNodeDeathCreditsDelivered(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -284,7 +264,7 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 			if job, ok := m.(*protocol.JobStart); ok {
 				jobIDs <- job.Job
 				n.send(&protocol.StreamDelta{Job: job.Job, Text: "partial"})
-				<-hold // hold the stream open until the test kills the node, then end
+				<-hold
 				return
 			}
 		}
@@ -304,7 +284,7 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 		t.Fatal("the content chunk never arrived")
 	}
 	n.close()
-	close(hold) // the pump's next recv on the dead connection ends it
+	close(hold)
 
 	wantPrompt, wantOutput := wantCounts(t, body, "partial")
 	row := waitMetered(t, led, <-jobIDs)
@@ -321,16 +301,9 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 	}
 }
 
-// TestEarnedTotalIsCreditLegs pins the earnings replay: a member's
-// earned total is the sum of their unvoided credit legs over the
-// journal — the query the guild status item will surface to members
-// later, computed here from the journal alone. Dev both spends
-// (twice) and earns (once, from their own node); op only earns.
 func TestEarnedTotalIsCreditLegs(t *testing.T) {
 	led := openTestLedger(t)
-	// Two nodes, two models: n_a serves m-q4 and belongs to op; n_b
-	// serves m-5 and belongs to dev, the requester — the second
-	// request is self-served.
+
 	idm := identity.NewMap(testTokens)
 	if err := idm.Bind("n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
@@ -386,10 +359,6 @@ func TestEarnedTotalIsCreditLegs(t *testing.T) {
 		t.Fatalf("journal holds %d entries, want one per job", len(es))
 	}
 
-	// The earned and spent totals, replayed from the journal alone:
-	// a member's earned total is the sum of their credit legs —
-	// the unvoided ones (#36): a voided credit is a burn, not an
-	// earning.
 	spent := map[string]int64{}
 	earned := map[string]int64{}
 	for _, e := range es {

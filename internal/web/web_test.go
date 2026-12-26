@@ -72,14 +72,10 @@ func TestPagesCannotSeeEachOther(t *testing.T) {
 	}
 }
 
-// TestStylesheetHandler pins the stylesheet's answer: text/css,
-// revalidation (no-cache with a content ETag — a redeploy that
-// changed the CSS is picked up on the next view), and a 304 for a
-// matching If-None-Match.
 func TestStylesheetHandler(t *testing.T) {
 	srv := httptest.NewServer(StylesheetHandler())
 	t.Cleanup(srv.Close)
-	resp, err := http.Get(srv.URL) //nolint:noctx // test
+	resp, err := http.Get(srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +98,7 @@ func TestStylesheetHandler(t *testing.T) {
 		t.Error("stylesheet body is not the compiled-in css")
 	}
 
-	req, err := http.NewRequest(http.MethodGet, srv.URL, nil) //nolint:noctx
+	req, err := http.NewRequest(http.MethodGet, srv.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

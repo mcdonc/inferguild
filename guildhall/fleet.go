@@ -47,12 +47,6 @@ type fleetSlotJSON struct {
 	SlotsFree int    `json:"slots_free"`
 }
 
-// fleetHandler serves GET /fleet (#319): the fleet, the nodes as
-// the registry holds them, plus the catalog's model list — the
-// spine a model-grouped read groups on, so a cataloged model with
-// no serving node is visible as absent. The three reads are seams,
-// not concrete types, so the handler is testable without a live
-// hub: the nodes, the node-to-member binding, and the catalog ids.
 func fleetHandler(
 	nodes func() []hub.Node,
 	memberOf func(nodeID string) string,
@@ -97,12 +91,6 @@ func fleetHandler(
 	})
 }
 
-// mountFleetRoute wires the fleet view's route (#319): the handler
-// over the hub's registry, the node bindings, and the catalog,
-// behind the member-token gate — the fleet is the members' read. A
-// nil surface (the dev loop's --auth=false) leaves the route
-// unauthenticated, the phase-0 posture the lanes run on. A nil
-// catalog (none configured) is an empty spine — an honest nothing.
 func mountFleetRoute(
 	mux *http.ServeMux, h *hub.Hub, s *memberSurface,
 	store identity.Store, cat *catalog.Service,

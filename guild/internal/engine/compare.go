@@ -5,7 +5,6 @@ package engine
 
 import "github.com/mcdonc/inferguild/protocol"
 
-// equalStrings compares two string lists for content equality.
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -18,8 +17,6 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// equalModels compares two slot lists for content equality — the
-// "did the advertisement move" half of recompute.
 func equalModels(a, b []protocol.ModelSlot) bool {
 	if len(a) != len(b) {
 		return false

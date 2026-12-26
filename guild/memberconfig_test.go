@@ -1,13 +1,5 @@
 package main
 
-// The member config file's tests (issue #226): the file's hall
-// fills the flags the command line left alone, the file beats the
-// environment, an explicit flag beats the file, the tokenfile step
-// or the inline token (#330) supplies the member token, and a
-// refusing file (unknown key, empty tokenfile, unreadable path)
-// exits 2 with a sentence that names the fault. The daemon-side half
-// of the same shape lives in the guildhall package (#193).
-
 import (
 	"net/http"
 	"net/http/httptest"
@@ -20,16 +12,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// memberStub is a capture server over the member verbs' routes: it
-// records the last call's path and Bearer and answers 200 with an
-// empty tab, the shape `guild tab` reads.
 type memberStub struct {
 	srv    *httptest.Server
 	path   string
 	bearer string
 }
 
-// newMemberStub boots the capture server and closes it with the test.
 func newMemberStub(t *testing.T) *memberStub {
 	t.Helper()
 	st := &memberStub{}
@@ -45,10 +33,6 @@ func newMemberStub(t *testing.T) *memberStub {
 	return st
 }
 
-// writeMemberConfig writes the config file under a fresh temp dir,
-// points the XDG default at it, and clears the environment so the
-// test's resolution is the file's alone. The body is the file's
-// whole content; the tests that name --config write their own file.
 func writeMemberConfig(t *testing.T, body string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -65,10 +49,6 @@ func writeMemberConfig(t *testing.T, body string) string {
 	return path
 }
 
-// TestMemberConfigHallFromConfig pins the acceptance core (#226):
-// a member with the config file runs `guild tab` with no flags
-// and no prompt — the file's hall reaches the call, the
-// tokenfile-less key rides $GUILD_TOKEN.
 func TestMemberConfigHallFromConfig(t *testing.T) {
 	st := newMemberStub(t)
 	writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
@@ -87,8 +67,6 @@ func TestMemberConfigHallFromConfig(t *testing.T) {
 	}
 }
 
-// TestMemberConfigFlagBeatsFile pins the precedence's first half:
-// an explicitly set --hall wins over the file's hall.
 func TestMemberConfigFlagBeatsFile(t *testing.T) {
 	fileHall := newMemberStub(t)
 	flagHall := newMemberStub(t)
@@ -107,9 +85,6 @@ func TestMemberConfigFlagBeatsFile(t *testing.T) {
 	}
 }
 
-// TestMemberConfigBeatsEnv pins the precedence's second half: the
-// file's hall wins over $GUILD_HALL, the environment default the
-// flag carries.
 func TestMemberConfigBeatsEnv(t *testing.T) {
 	envHall := newMemberStub(t)
 	fileHall := newMemberStub(t)
@@ -129,9 +104,6 @@ func TestMemberConfigBeatsEnv(t *testing.T) {
 	}
 }
 
-// TestMemberConfigTokenfile pins the tokenfile step: the file the config
-// names supplies the member token, trimmed, and the environment stays
-// out of the way.
 func TestMemberConfigTokenfile(t *testing.T) {
 	st := newMemberStub(t)
 	dir := t.TempDir()
@@ -151,9 +123,6 @@ func TestMemberConfigTokenfile(t *testing.T) {
 	}
 }
 
-// TestMemberConfigTokenfileRefusals pins the tokenfile's two refusals:
-// an empty file and an unreadable path both exit 2 and name the
-// fault without ever printing a key.
 func TestMemberConfigTokenfileRefusals(t *testing.T) {
 	dir := t.TempDir()
 	emptyPath := filepath.Join(dir, "empty-key")
@@ -189,9 +158,6 @@ func TestMemberConfigTokenfileRefusals(t *testing.T) {
 	}
 }
 
-// TestMemberConfigUnknownKeys pins the refusal of a key the member
-// config does not carry, by name — the daemon's rule (#193) — and
-// the lowercase hint when the spelling went camelCase.
 func TestMemberConfigUnknownKeys(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -227,12 +193,6 @@ func TestMemberConfigUnknownKeys(t *testing.T) {
 	}
 }
 
-// TestMemberConfigNoFile pins the no-change path: an empty XDG dir
-// (no config file) leaves the verbs exactly as they were — the flag
-// and the environment alone carry the invocation. HOME and USERPROFILE
-// are emptied too: a developer's real ~/.config/guild/config.yaml
-// would otherwise fire the misplaced-config warning (#324) and make
-// stderr depend on the home the run happens under.
 func TestMemberConfigNoFile(t *testing.T) {
 	st := newMemberStub(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -251,9 +211,6 @@ func TestMemberConfigNoFile(t *testing.T) {
 	}
 }
 
-// TestMemberConfigExplicitPathMissing pins the explicit file's
-// refusal: --config names a file that is not there, and the verb
-// refuses instead of falling back to the default.
 func TestMemberConfigExplicitPathMissing(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "nope.yaml")
 	code, _, errOut := execGuild(t, "tab", "--config", missing)
@@ -265,10 +222,6 @@ func TestMemberConfigExplicitPathMissing(t *testing.T) {
 	}
 }
 
-// TestStatusConfigHall pins the `guild status` half: the file's hall
-// fills --guildhall when the command line left it alone, and an
-// explicit --guildhall still wins. The overlay is the same code the
-// member verbs run, over the status command's own hall flag.
 func TestStatusConfigHall(t *testing.T) {
 	path := writeMemberConfig(t, "hall: https://hall.example\n")
 
@@ -297,9 +250,6 @@ func TestStatusConfigHall(t *testing.T) {
 	}
 }
 
-// TestCatalogApproveConfigHall pins the queue verbs' config overlay:
-// the file's hall reaches the approve call when the pair leads, and
-// an explicit --hall still beats the file.
 func TestCatalogApproveConfigHall(t *testing.T) {
 	approveStub := func(t *testing.T) *memberStub {
 		t.Helper()
@@ -332,8 +282,6 @@ func TestCatalogApproveConfigHall(t *testing.T) {
 		t.Fatalf("the key did not ride: %q", fileHall.bearer)
 	}
 
-	// The first run already hit fileHall; clear the counters so the
-	// second run's hits are the second run's alone.
 	fileHall.path, fileHall.bearer = "", ""
 	code, out, _ = execGuild(t, "catalog", "approve", "--hall", flagHall.srv.URL,
 		"alice", "qwen3-14b-q4")
@@ -347,9 +295,6 @@ func TestCatalogApproveConfigHall(t *testing.T) {
 	}
 }
 
-// TestReadMemberTokenFile pins the tokenfile reader alone: the trailing
-// newline trims, an empty file refuses, an unreadable path refuses,
-// and $GUILD_TOKEN still outranks the file.
 func TestReadMemberTokenFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "key")
@@ -382,9 +327,6 @@ func TestReadMemberTokenFile(t *testing.T) {
 	}
 }
 
-// TestMemberTokenBlankEnvFallsThrough pins the blank-env edge: a
-// whitespace-only $GUILD_TOKEN is unset, and the next road answers —
-// the tokenfile's key, not an empty Bearer on the wire.
 func TestMemberTokenBlankEnvFallsThrough(t *testing.T) {
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "key")
@@ -407,10 +349,6 @@ func TestMemberTokenBlankEnvFallsThrough(t *testing.T) {
 	}
 }
 
-// TestMemberConfigEmptyExplicitPathRefuses pins the shell-bug case:
-// `--config ""` — an unset variable expanded into the flag — refuses
-// instead of silently activating the XDG default. The default is
-// what you get by not setting the flag, not by setting it to nothing.
 func TestMemberConfigEmptyExplicitPathRefuses(t *testing.T) {
 	st := newMemberStub(t)
 	writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
@@ -428,11 +366,6 @@ func TestMemberConfigEmptyExplicitPathRefuses(t *testing.T) {
 	}
 }
 
-// TestMemberKeyNoStdinCargoGuard pins the property memberTokenNoStdin
-// exists for: the API key a revoke pipes on stdin and the
-// member token are different secrets, and the key resolver never reads
-// stdin — the tokenfile (or $GUILD_TOKEN) supplies the key, and the
-// piped cargo stays on the token channel.
 func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "key")
@@ -441,7 +374,7 @@ func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	// stdin: a pipe carrying the API key's shape.
+
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -460,8 +393,6 @@ func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 	})
 	t.Setenv("GUILD_TOKEN", "")
 
-	// memberTokenNoStdin: the tokenfile supplies the key; the pipe is
-	// never read — its cargo is still there.
 	key, err := memberTokenNoStdin(&memberConfig{tokenfile: keyPath})
 	if err != nil || key != "mt_tokenfile_key" {
 		t.Fatalf("memberTokenNoStdin: key %q, err %v; want the tokenfile's", key, err)
@@ -475,7 +406,6 @@ func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 		t.Errorf("stdin cargo: %q", buf[:n])
 	}
 
-	// memberToken: the tokenfile outranks a piped stdin the same way.
 	key, err = memberToken(&memberConfig{tokenfile: keyPath})
 	if err != nil || key != "mt_tokenfile_key" {
 		t.Fatalf("memberToken: key %q, err %v; want the tokenfile's", key, err)
@@ -485,9 +415,6 @@ func TestMemberKeyNoStdinCargoGuard(t *testing.T) {
 	}
 }
 
-// TestMemberConfigInlineToken pins #330's acceptance core: the
-// config carries the key as token, and the member verbs run with no
-// tokenfile and no environment — the one-file road.
 func TestMemberConfigInlineToken(t *testing.T) {
 	st := newMemberStub(t)
 	writeMemberConfig(t, "hall: "+st.srv.URL+"\ntoken: mt_inline_key\n")
@@ -502,11 +429,6 @@ func TestMemberConfigInlineToken(t *testing.T) {
 	}
 }
 
-// TestMemberConfigBlankTokenIsUnset pins the whitespace edge (#330):
-// a token value of only whitespace is unset, the struct's own rule —
-// never an empty key on the wire. The tokenfile path refuses an
-// empty file; the inline path treats blank as absent and falls to
-// the next road.
 func TestMemberConfigBlankTokenIsUnset(t *testing.T) {
 	cfg, err := parseMemberConfig(
 		[]byte("hall: http://h\ntoken: \"   \"\n"), "config.yaml",
@@ -522,9 +444,6 @@ func TestMemberConfigBlankTokenIsUnset(t *testing.T) {
 	}
 }
 
-// TestMemberConfigTokenPrecedence pins the key's resolution order
-// (#330): $GUILD_TOKEN, then the config's token, then its
-// tokenfile.
 func TestMemberConfigTokenPrecedence(t *testing.T) {
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "key")
@@ -535,7 +454,6 @@ func TestMemberConfigTokenPrecedence(t *testing.T) {
 	}
 	t.Setenv("GUILD_TOKEN", "")
 
-	// token outranks tokenfile.
 	key, err := memberToken(&memberConfig{
 		token: "mt_inline", tokenfile: keyPath,
 	})
@@ -544,7 +462,6 @@ func TestMemberConfigTokenPrecedence(t *testing.T) {
 			key, err)
 	}
 
-	// $GUILD_TOKEN outranks both.
 	t.Setenv("GUILD_TOKEN", "mt_env")
 	key, err = memberToken(&memberConfig{
 		token: "mt_inline", tokenfile: keyPath,
@@ -554,7 +471,6 @@ func TestMemberConfigTokenPrecedence(t *testing.T) {
 			key, err)
 	}
 
-	// tokenfile alone keeps working.
 	t.Setenv("GUILD_TOKEN", "")
 	key, err = memberToken(&memberConfig{tokenfile: keyPath})
 	if err != nil || key != "mt_tokenfile_key" {
@@ -563,12 +479,6 @@ func TestMemberConfigTokenPrecedence(t *testing.T) {
 	}
 }
 
-// TestMemberConfigLooseTokenWarning pins #330's permissions
-// guardrail as a warning, not a refusal: a config that carries the
-// token inline and is not owner-only warns on every verb
-// run, and the verb still succeeds. A 0600 config is silent, a config
-// without the inline token is silent at any mode, and the warning
-// never carries the key.
 func TestMemberConfigLooseTokenWarning(t *testing.T) {
 	st := newMemberStub(t)
 	path := writeMemberConfig(t,
@@ -576,7 +486,6 @@ func TestMemberConfigLooseTokenWarning(t *testing.T) {
 	)
 	t.Setenv("GUILD_TOKEN", "")
 
-	// 0600: quiet.
 	code, out, errOut := execGuild(t, "tab")
 	if code != 0 {
 		t.Fatalf("0600 config: exit %d, output %s", code, errOut)
@@ -585,7 +494,6 @@ func TestMemberConfigLooseTokenWarning(t *testing.T) {
 		t.Errorf("0600 config warned: %s", errOut)
 	}
 
-	// 0644: warns, names the file and the fix, and still runs.
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -599,8 +507,7 @@ func TestMemberConfigLooseTokenWarning(t *testing.T) {
 		t.Errorf("the warning does not name the file and the fix:\n%s",
 			errOut)
 	}
-	// #356: the warning is plain text, not a log record, and the
-	// fix rides its own line.
+
 	if strings.Contains(errOut, "level=") {
 		t.Errorf("the warning is still a log record:\n%s", errOut)
 	}
@@ -615,8 +522,6 @@ func TestMemberConfigLooseTokenWarning(t *testing.T) {
 		t.Error("the warning leaks the token")
 	}
 
-	// A loose config without the inline token stays silent — the
-	// #226 shape, world-readable is fine.
 	plain := writeMemberConfig(t, "hall: "+st.srv.URL+"\n")
 	if err := os.Chmod(plain, 0644); err != nil {
 		t.Fatal(err)
@@ -631,11 +536,6 @@ func TestMemberConfigLooseTokenWarning(t *testing.T) {
 	}
 }
 
-// TestCatalogApproveConfigSeed pins the --config-seeded second pass:
-// --config ahead of the pair parses in the first pass, and the
-// second parse — the one that reads the pair as positionals — must
-// carry it, or the file's hall is lost on exactly the call shape
-// the two-pass design exists for.
 func TestCatalogApproveConfigSeed(t *testing.T) {
 	st := &memberStub{}
 	mux := http.NewServeMux()
@@ -658,12 +558,6 @@ func TestCatalogApproveConfigSeed(t *testing.T) {
 	}
 }
 
-// TestMemberConfigHomeFallback pins #324's core: with $XDG_CONFIG_HOME
-// unset, the default resolves to ~/.config/guild/config.yaml on every
-// platform, so the file the docs promise is read. os.UserConfigDir's
-// macOS convention (~/Library/Application Support) is gone; the
-// resolution is the environment's alone, so this holds wherever the
-// suite runs.
 func TestMemberConfigHomeFallback(t *testing.T) {
 	st := newMemberStub(t)
 	home := t.TempDir()
@@ -694,12 +588,6 @@ func TestMemberConfigHomeFallback(t *testing.T) {
 	}
 }
 
-// TestMemberConfigMisplacedDiagnostic pins #324's safety net as a
-// warning, not a refusal: the default resolves to an absent file
-// ($XDG_CONFIG_HOME points at a directory with no guild config), but a
-// config sits at the location JOINING.md documents. The XDG override is
-// honored — the verb runs off the flag and the environment — while the
-// warning names the file that was not read.
 func TestMemberConfigMisplacedDiagnostic(t *testing.T) {
 	st := newMemberStub(t)
 	home := t.TempDir()
@@ -717,7 +605,7 @@ func TestMemberConfigMisplacedDiagnostic(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // set, holds no guild config
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("GUILD_TOKEN", "mt_diag_test")
@@ -732,10 +620,6 @@ func TestMemberConfigMisplacedDiagnostic(t *testing.T) {
 	}
 }
 
-// TestMemberConfigMisplacedDirectoryNoNote pins the IsRegular guard:
-// the documented path exists but is a directory, not a config file. The
-// note must stay silent — a directory is not "a member config" — and the
-// verb runs off the flag and the environment as usual.
 func TestMemberConfigMisplacedDirectoryNoNote(t *testing.T) {
 	st := newMemberStub(t)
 	home := t.TempDir()
@@ -758,9 +642,6 @@ func TestMemberConfigMisplacedDirectoryNoNote(t *testing.T) {
 	}
 }
 
-// TestMemberKeyNeverLeaks pins the security property the tokenfile
-// step promises: a real key in the tokenfile, an adjacent failure
-// (the hall unreachable), and the key appears nowhere in the error.
 func TestMemberKeyNeverLeaks(t *testing.T) {
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "key")
@@ -782,11 +663,6 @@ func TestMemberKeyNeverLeaks(t *testing.T) {
 	}
 }
 
-// TestStatusConfigHallWiring pins the runStatus wiring the helper
-// test cannot: `guild status --config <path>` registers --config on
-// its own flag set and hands the file's hall to the ledger half —
-// the dead hall's URL appears in the error only if the file's hall
-// reached statusLedger through runStatus.
 func TestStatusConfigHallWiring(t *testing.T) {
 	dir := t.TempDir()
 	if err := creds.SaveNew(

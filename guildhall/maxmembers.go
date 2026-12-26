@@ -16,16 +16,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// admitGate answers whether a mint for invitee may land at the
-// guild's size cap (#280): a redemption grows the guild when the
-// invitee is a new name or one the founder disabled — the grant
-// re-admits the disabled and adds the new — and the gate refuses a
-// growth at the cap with the rulebook's sentence, so a code minted
-// before the cap was hit cannot push the guild past it. A
-// redemption for a member who already counts grows nothing and
-// passes; a cap of 0 is no cap at all. The refusal is
-// invite.GuildFull; anything else is a store fault, and the
-// caller answers it its own way.
 func admitGate(
 	led *ledger.Store, maxMembers int, invitee string,
 ) error {
@@ -52,11 +42,6 @@ func admitGate(
 	}, members)
 }
 
-// draftGate runs the rulebook's word on one draft, the size cap
-// first (#280): the cap binds everyone — the founder included,
-// because it is a capacity rule, not a trust rule — and then the
-// member's own tenure and standing. A refusal writes its own
-// response; ok false means stop.
 func (s *inviteSurface) draftGate(
 	w http.ResponseWriter,
 	frame invite.Guild,

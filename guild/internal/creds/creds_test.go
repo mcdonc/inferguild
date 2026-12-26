@@ -8,9 +8,6 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/creds"
 )
 
-// TestFileLifecycle pins the stored identity's contract: a missing
-// file is an unlinked node (not an error), Save writes the identity
-// Current returns, and Clear removes it.
 func TestFileLifecycle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "node.json")
 
@@ -47,9 +44,6 @@ func TestFileLifecycle(t *testing.T) {
 	}
 }
 
-// TestFileSavePerms pins the at-rest rule: the identity file is a
-// bearer secret, written 0600, and Save's replacement is atomic (no
-// temp stragglers beside it).
 func TestFileSavePerms(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "node.json")
@@ -82,9 +76,6 @@ func TestFileSavePerms(t *testing.T) {
 	}
 }
 
-// TestOpenRejectsCorruptFile pins startup validation: a file that
-// exists but does not parse, or parses to half an identity, fails
-// Open — the daemon should fail at startup, not at the first hello.
 func TestOpenRejectsCorruptFile(t *testing.T) {
 	dir := t.TempDir()
 	for name, body := range map[string]string{
@@ -108,8 +99,6 @@ func TestOpenRejectsCorruptFile(t *testing.T) {
 	}
 }
 
-// TestSaveRejectsEmpty pins the mint rule: half an identity is not
-// stored, and a good identity is not clobbered by a bad Save.
 func TestSaveRejectsEmpty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "node.json")
 	f, err := creds.Open(path)

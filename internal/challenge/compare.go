@@ -9,18 +9,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// judgeProbe applies #92's behavioral rule to one probe's outcome:
-// does the capture match the catalog's answer key within the quant
-// class's band? A reference-bearing probe that drifts past the
-// band fails the set; the returned reason names the rule that
-// refused it (ids and counts for the log, never the capture).
-//
-// The comparison is positional over logprob values, never over
-// token spellings: llama.cpp and vLLM detokenize differently ("·
-// alpha" against "alpha"), so the words are engine noise while the
-// logprob profile is the model's own voice. Generation divergence
-// at temperature 0 is bounded by the band's token ratio, compared
-// over the shorter of the two sequences.
 func judgeProbe(
 	ref *protocol.ChallengeReference,
 	band catalog.Band,
@@ -32,12 +20,6 @@ func judgeProbe(
 	return judgeLogprobs(ref.Logprobs, band, res)
 }
 
-// judgeCanary compares a canary's completion with its reference,
-// normalized: trimmed, lowercased, whitespace runs collapsed. The
-// words are the evidence; the detokenizer's spacing is engine
-// noise on every class, and a byte-for-byte compare would refuse
-// honest hardware over a leading space. An empty capture fails —
-// an engine that answered nothing said nothing.
 func judgeCanary(want string, res *protocol.ProbeResult) (bool, string) {
 	if res.Text == "" {
 		return false, "empty canary text"
@@ -48,11 +30,6 @@ func judgeCanary(want string, res *protocol.ProbeResult) (bool, string) {
 	return true, ""
 }
 
-// judgeLogprobs compares a capture's per-token logprobs with the
-// reference profile: the token count within the band's ratio, each
-// compared position within MaxTokenDelta, the mean |Δ| over the
-// window within MaxMeanDelta. nats, positionally, in generation
-// order.
 func judgeLogprobs(
 	want []float64,
 	band catalog.Band,
@@ -114,9 +91,6 @@ func judgeLogprobs(
 	return true, ""
 }
 
-// normalize flattens a canary's text to the words that carry the
-// evidence: trimmed, lowercased, whitespace runs collapsed. The
-// detokenizer's spacing is engine noise; the words are the claim.
 func normalize(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }

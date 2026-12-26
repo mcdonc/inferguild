@@ -114,12 +114,6 @@ func PlacementWeight(t Totals) float64 {
 	return uptime * intact * churn
 }
 
-// shrink pulls a deviation d toward neutral by the sample size n
-// that supports it: d × n/(n+k). At n = k the deviation is halved;
-// as n grows the raw deviation weighs in; at n = 0 it does not
-// weigh at all. The small-sample shape every ratio in the weight
-// shares: evidence accumulates, and the verdict follows the
-// evidence.
 func shrink(d, n, k float64) float64 {
 	return d * n / (n + k)
 }
@@ -154,19 +148,11 @@ func (t *Tracker) PlacementWeights() map[string]float64 {
 	return t.computeWeights()
 }
 
-// publishWeights recomputes the published weights from the current
-// window and stores them. Start calls it once after the load, so
-// the map exists before the first dispatch; the flush loop refreshes
-// it through Flush's own in-memory phase, which stores the same map
-// directly.
 func (t *Tracker) publishWeights() {
 	weights := weightsFrom(t.windowTotals())
 	t.weights.Store(&weights)
 }
 
-// computeWeights builds the weight map from the live window without
-// publishing — the pre-caching shape, for a tracker that has not
-// published yet.
 func (t *Tracker) computeWeights() map[string]float64 {
 	return weightsFrom(t.windowTotals())
 }
@@ -189,10 +175,6 @@ func weightsFrom(totals map[string]Totals) map[string]float64 {
 	return weights
 }
 
-// clamp01 bounds a factor or deviation to [0,1]: the totals are
-// non-negative by construction, and the bound keeps a defensive
-// read (a corrupted bucket, a future feed with inverted semantics)
-// from ever weighing above a promise-keeping node.
 func clamp01(v float64) float64 {
 	if v < 0 {
 		return 0

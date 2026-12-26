@@ -132,11 +132,6 @@ func (s *Store) Reverse(job string) (int64, error) {
 	return id, nil
 }
 
-// isUniqueJobViolation reports whether err is the per-job index's
-// refusal — the cross-process double-reversal the once-gate check
-// cannot see. The driver's message is matched as text; the internal
-// test pins it against the real error so a driver reword cannot
-// silently widen the match away.
 func isUniqueJobViolation(err error) bool {
 	return err != nil &&
 		strings.Contains(err.Error(), "UNIQUE constraint failed: journal.job")

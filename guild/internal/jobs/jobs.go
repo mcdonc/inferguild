@@ -128,11 +128,6 @@ func (r *Runner) Run(
 	r.runSSE(ctx, job, resp, emit)
 }
 
-// engineBody builds the engine request from the job: the client's
-// body (ChatRequest re-emits every unknown field verbatim) plus the
-// two fields the gateway owns — model (resolved before dispatch) and
-// stream, forced true because the daemon needs deltas to emit, even
-// for a client that asked for one JSON body (the gateway buffers).
 func engineBody(job *protocol.JobStart) ([]byte, error) {
 	b, err := json.Marshal(job.Request)
 	if err != nil {
@@ -151,10 +146,6 @@ func engineBody(job *protocol.JobStart) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
-// runSSE parses the engine's SSE stream into events. OpenAI's shape:
-// data: {chunk} lines ending in data: [DONE]. The stream's own error
-// payloads (data: {"error": …}) fail the job; EOF without [DONE] is
-// an engine death mid-stream, not a completion.
 func (r *Runner) runSSE(
 	ctx context.Context,
 	job *protocol.JobStart,
@@ -227,9 +218,6 @@ func (r *Runner) runSSE(
 	emit(errEvent(job, "engine closed the stream without [DONE]"))
 }
 
-// runJSON handles an engine that answered one JSON body instead of
-// SSE (a nonconforming engine, or one that ignored stream:true):
-// one delta with the whole text, then done.
 func (r *Runner) runJSON(
 	job *protocol.JobStart,
 	resp *http.Response,
@@ -290,10 +278,6 @@ func (r *Runner) runJSON(
 	)
 }
 
-// emitDeltas turns one engine delta into events: text and reasoning
-// each carry their own field; a tool_calls array becomes one event
-// per fragment, raw (the doc leaves the shape unspecified; the relay
-// passes fragments through, and phase 0 engines do not emit them).
 func (r *Runner) emitDeltas(
 	job *protocol.JobStart,
 	d *engineDelta,
@@ -336,8 +320,6 @@ type engineDelta struct {
 	ToolCalls []json.RawMessage `json:"tool_calls"`
 }
 
-// errEvent is stream.error's shape: job-level, engine_error — the
-// session stays open, the job fails (§7).
 func errEvent(job *protocol.JobStart, message string) *protocol.StreamError {
 	return &protocol.StreamError{
 		Job:     job.Job,

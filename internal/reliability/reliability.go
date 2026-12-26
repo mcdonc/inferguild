@@ -535,13 +535,6 @@ func (t *Tracker) closeEraLocked(nodeID string, e *era, to time.Time) {
 	t.dirty[keyOf(nodeID, to)] = true
 }
 
-// accumulateLocked banks [from, to) into the buckets it crosses:
-// advertised time for every instant, offered time for instants when
-// the ad said active. The span is split at bucket boundaries — the
-// walk starts at from itself, never at from's bucket opening, so a
-// mid-bucket from never re-banks time the previous walk already
-// banked — and an empty or backwards span banks nothing. t.mu must
-// be held.
 func (t *Tracker) accumulateLocked(
 	nodeID string, from, to time.Time, active bool,
 ) {
@@ -583,9 +576,6 @@ func (t *Tracker) bucketLocked(nodeID string, t0 time.Time) *Bucket {
 	return b
 }
 
-// load reloads the persisted window. A failed load logs and leaves
-// the window empty: the tracker keeps measuring, and the next flush
-// banks over the gap.
 func (t *Tracker) load() {
 	t.mu.Lock()
 	if t.loaded {
@@ -618,8 +608,6 @@ func (t *Tracker) load() {
 	}
 }
 
-// flushLoop banks the open eras on cfg.FlushEvery's cadence until
-// Close stops it.
 func (t *Tracker) flushLoop() {
 	defer close(t.doneCh)
 	tick := time.NewTicker(t.cfg.FlushEvery)
@@ -634,7 +622,6 @@ func (t *Tracker) flushLoop() {
 	}
 }
 
-// keyOf is the bucket map key for a node and a bucket opening.
 func keyOf(nodeID string, start time.Time) bucketKey {
 	return bucketKey{nodeID, start.Unix()}
 }

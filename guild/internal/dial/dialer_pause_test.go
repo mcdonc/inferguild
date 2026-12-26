@@ -12,12 +12,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// TestPauseAdvertisesAndRejects is the wire-level acceptance: while
-// the authority holds the pause, every advertisement says paused —
-// out-of-band, through the on-change poke, not at the next
-// heartbeat — and a job.start that arrives anyway is rejected with
-// reason "paused". The connection stays up (§3: paused is an
-// advertisement, not a disconnect), and resume reopens serving.
 func TestPauseAdvertisesAndRejects(t *testing.T) {
 	var paused atomic.Bool
 	var d *dial.Dialer
@@ -34,7 +28,8 @@ func TestPauseAdvertisesAndRejects(t *testing.T) {
 		}
 
 		paused.Store(true)
-		d.Notify() // the authority's change poke, as main forwards it
+		d.Notify()
+
 		// The paused advertisement is poked out-of-band: the
 		// heartbeat here is a full second, so only the on-change
 		// path can deliver inside this 200ms bound.
@@ -72,7 +67,7 @@ func TestPauseAdvertisesAndRejects(t *testing.T) {
 	})
 
 	cfg := dialjobConfig(f.url())
-	cfg.Heartbeat = time.Second // the cadence must not be what carries the flip
+	cfg.Heartbeat = time.Second
 	cfg.Jobs = func(
 		_ context.Context,
 		job *protocol.JobStart,
@@ -86,9 +81,6 @@ func TestPauseAdvertisesAndRejects(t *testing.T) {
 	defer stop()
 }
 
-// TestPauseJobsDrainsInflight pins the effects' order: the gate
-// holds (a job.start that raced the flip is rejected), the
-// in-flight job finishes, and the drain reports clean.
 func TestPauseJobsDrainsInflight(t *testing.T) {
 	started := make(chan struct{}, 1)
 	held := make(chan struct{})
@@ -100,7 +92,7 @@ func TestPauseJobsDrainsInflight(t *testing.T) {
 		f.send(conn, welcomeFrame())
 		pump := startPump(conn)
 		f.send(conn, jobStartFrame("j_d1"))
-		<-held // the gate is up — main saw the handler start and held it
+		<-held
 		f.send(conn, jobStartFrame("j_d2"))
 		rej := pump.recvType(
 			t,
@@ -110,8 +102,7 @@ func TestPauseJobsDrainsInflight(t *testing.T) {
 		if rej.Job != "j_d2" || rej.Reason != "paused" {
 			t.Fatalf("reject %+v, want reason paused", rej)
 		}
-		// The in-flight job finishes — the bounded drain is a wait,
-		// not a kill.
+
 		close(released)
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
 	})
@@ -139,7 +130,6 @@ func TestPauseJobsDrainsInflight(t *testing.T) {
 	}
 	close(held)
 
-	// The job finishes; the drain completes clean.
 	drainDone := make(chan bool, 1)
 	go func() { drainDone <- d.PauseJobs(2 * time.Second) }()
 	select {
@@ -167,7 +157,7 @@ func TestPauseJobsTimesOut(t *testing.T) {
 		startPump(conn)
 		f.send(conn, jobStartFrame("j_t1"))
 		<-started
-		<-gate // held for the whole test; session teardown cancels it
+		<-gate
 	})
 
 	cfg := dialjobConfig(f.url())
@@ -179,7 +169,7 @@ func TestPauseJobsTimesOut(t *testing.T) {
 		started <- struct{}{}
 		select {
 		case <-gate:
-		case <-ctx.Done(): // session teardown
+		case <-ctx.Done():
 		}
 	}
 	d := dial.New(cfg)

@@ -10,15 +10,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #259: the gate stands aside when no node serves the model ---
-
-// TestFloorGateStandsAsideWhenNoNodeServes pins #259: when no node
-// advertises the model, the escape's rule holds vacuously — nothing
-// dispatches, nothing charges — and the request answers with
-// pickNode's honest model_not_found instead of below_floor. This is
-// the solo guild mid-restart: the founder's balance sits at 0, the
-// worst case exceeds the floor's slack, and the old shape answered
-// 402 for the whole window the only node was down.
 func TestFloorGateStandsAsideWhenNoNodeServes(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -28,9 +19,7 @@ func TestFloorGateStandsAsideWhenNoNodeServes(t *testing.T) {
 	_, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		// Worst case 200 groats (200,000-token budget at 1 grot per
-		// K) against a −100 floor: a balance-0 member cannot pay it.
-		// No node is connected at all — the only node is mid-restart.
+
 		cfg.Billing = &relay.Billing{
 			RateDefault:  1,
 			FloorDefault: -100,
@@ -61,11 +50,6 @@ func TestFloorGateStandsAsideWhenNoNodeServes(t *testing.T) {
 	}
 }
 
-// TestFloorGateStandsAsideWhenOnlyOtherModelsServe pins the other
-// shape of #259: a node is connected, but it advertises a different
-// model. The serving loop skips it, so the rule still holds
-// vacuously and model_not_found answers. This is the node-up-but-
-// model-not-loaded window.
 func TestFloorGateStandsAsideWhenOnlyOtherModelsServe(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)

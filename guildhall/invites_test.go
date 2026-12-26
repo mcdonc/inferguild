@@ -1,13 +1,5 @@
 package main
 
-// The guildhall side of #117: the invitation API over a real ledger
-// and key store, the two-signature gate end to end, and the CLI's
-// shapes. The rulebook's arithmetic is pinned in internal/invite;
-// the store's guards in internal/ledger. These tests pin the
-// wiring. The founder's self-execution and the mail lanes live in
-// invites_mail_test.go; the shared fixtures live in
-// invites_fixtures_test.go (one package, three files).
-
 import (
 	"encoding/json"
 	"net/http"
@@ -23,18 +15,12 @@ import (
 	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
-// TestInvitationFlowTwoMembers walks the issue's core: the draft
-// carries no code, the sponsor cannot vouch for themselves, the
-// cosign mints without founder action, exactly one mail leaves, the
-// confirm page renders the attestation, and the chain reads — the
-// founder sees all, the two signatures' holders see the row.
 func TestInvitationFlowTwoMembers(t *testing.T) {
 	sender := &fakeSender{}
 	srv, led, memberTokens := inviteHall(
 		t, generous(), "founder", sender, "founder", "ada", "brin",
 	)
 
-	// ada drafts: 201, attestation only — no code exists yet.
 	status, body := inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"cy","email":"cy@example.com","reason":"climbing partner"}`)
@@ -45,13 +31,11 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 		t.Fatalf("the draft leaked a code: %s", body)
 	}
 
-	// The store holds no code to find, either.
 	inv, err := led.Invitations()
 	if err != nil || len(inv) != 1 || inv[0].Code != "" {
 		t.Fatalf("store after draft = %+v, %v; one codeless row", inv, err)
 	}
 
-	// The sponsor cannot be their own cosigner.
 	status, body = inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations/1/cosign", `{}`)
 	if status != http.StatusForbidden ||
@@ -59,8 +43,6 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 		t.Fatalf("self-cosign: %d %s", status, body)
 	}
 
-	// brin cosigns: the mint follows, the code rides the reply, and
-	// exactly one mail goes to the attested mailbox.
 	status, body = inviteDo(t, srv, memberTokens["brin"], http.MethodPost,
 		"/invitations/1/cosign", `{}`)
 	if status != http.StatusOK {
@@ -91,8 +73,6 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 		}
 	}
 
-	// A cosign after the mint is a 409: nothing re-mints, no
-	// second mail.
 	status, _ = inviteDo(t, srv, memberTokens["founder"], http.MethodPost,
 		"/invitations/1/cosign", `{}`)
 	if status != http.StatusConflict {
@@ -103,8 +83,6 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 			sender.callCount())
 	}
 
-	// The confirm page renders the attestation the two signatures
-	// made.
 	sc, page := inviteDo(t, srv, "", http.MethodGet,
 		"/invite/"+att.Code, "")
 	if sc != http.StatusOK ||
@@ -115,7 +93,6 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 		t.Fatalf("confirm page: %d %s", sc, page)
 	}
 
-	// The sponsor reads the code back (the hand-off tool).
 	sc, body = inviteDo(t, srv, memberTokens["ada"], http.MethodGet,
 		"/invitations/1", "")
 	if sc != http.StatusOK || !strings.Contains(body, att.Code) {
@@ -148,10 +125,6 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 	}
 }
 
-// TestInvitationRefusals pins the gate's refusals at the API: below
-// the percentage cannot draft or cosign, a member past the fairness
-// floor is refused, a keyless call is the fixed 401, a ghost id is
-// a 404, and a shapeless draft is a 400.
 func TestInvitationRefusals(t *testing.T) {
 	srv, _, memberTokens := inviteHall(
 		t, strict(), "founder", nil, "founder", "ada", "brin",
@@ -164,10 +137,6 @@ func TestInvitationRefusals(t *testing.T) {
 		t.Fatalf("strict draft: %d %s", status, body)
 	}
 
-	// An out-of-standing member is refused with the floor's
-	// sentence, whatever their tenure: push ada's tab 150 groats
-	// past zero against a -100 floor — on the hall that will judge
-	// her, its own ledger.
 	srv2, led2, keys2 := inviteHall(
 		t, generous(), "founder", nil, "founder", "ada", "helper",
 	)
@@ -187,7 +156,6 @@ func TestInvitationRefusals(t *testing.T) {
 		t.Fatalf("out-of-standing draft: %d %s", status, body)
 	}
 
-	// No key, wrong key: the one fixed 401.
 	status, _ = inviteDo(t, srv, "", http.MethodPost, "/invitations",
 		`{"invitee":"a","email":"b","reason":"c"}`)
 	if status != http.StatusUnauthorized {
@@ -200,8 +168,6 @@ func TestInvitationRefusals(t *testing.T) {
 		t.Fatalf("wrong key: %d, want 401", status)
 	}
 
-	// A ghost id is a 404; a shapeless draft is a 400; a bad id is
-	// a 400.
 	status, _ = inviteDo(t, srv, memberTokens["brin"], http.MethodPost,
 		"/invitations/99/cosign", `{}`)
 	if status != http.StatusNotFound {
@@ -219,11 +185,6 @@ func TestInvitationRefusals(t *testing.T) {
 	}
 }
 
-// TestInviteBadges pins the tab's eligibility section (#117's
-// badges, carried by the member API since #158 retracted the page
-// that rendered them): the two server-computed answers with a no's
-// reason, and no section at all when the rulebook refuses the
-// member nothing the tab would still name.
 func TestInviteBadges(t *testing.T) {
 	srv, _, memberTokens := inviteHall(
 		t, generous(), "founder", nil, "founder", "ada",
@@ -246,9 +207,6 @@ func TestInviteBadges(t *testing.T) {
 	}
 }
 
-// TestMemberElevateCLI pins the founder's elevation command: the
-// mark lands, the decision is in the ledger, and the refusals
-// (ghost, no reason, double mark) exit 1 or 2 without half-writes.
 func TestMemberElevateCLI(t *testing.T) {
 	store := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(store)
@@ -279,12 +237,12 @@ func TestMemberElevateCLI(t *testing.T) {
 		events[0].Detail != "contributed the disk shelf" {
 		t.Fatalf("events = %+v, %v", events, err)
 	}
-	// The mark is permanent: a second elevate fails the CLI.
+
 	if code, _, _ := execGuildhall(t, "member", "elevate", "late",
 		"--reason", "again", "--ledger", store); code != 1 {
 		t.Fatalf("second elevate exit = %d, want 1", code)
 	}
-	// A ghost and a reasonless call are refused.
+
 	if code, _, _ := execGuildhall(t, "member", "elevate", "ghost",
 		"--reason", "why", "--ledger", store); code != 1 {
 		t.Fatalf("ghost elevate exit = %d, want 1", code)
@@ -299,13 +257,6 @@ func TestMemberElevateCLI(t *testing.T) {
 	}
 }
 
-// TestInviteFlagValidation pins the boot gate: percentages outside
-// (0, 100] are refused, a negative cap is refused, a negative
-// member cap is refused (#280), and a sender named without its
-// relay is refused. A relay named without its
-// sender is accepted — the transport is shared (#121), so the
-// relay may stand for the founder's notices alone; invite mail
-// then degrades to hand-delivery.
 func TestInviteFlagValidation(t *testing.T) {
 	day := 24 * time.Hour
 	for name, c := range map[string]*inviteCfg{
@@ -340,9 +291,6 @@ func TestInviteFlagValidation(t *testing.T) {
 	}
 }
 
-// TestInviteNote pins the boot block's invitation line: the limits
-// in force, the member cap (#280), the founder, and the mail
-// posture — and silence when the surface is not mounted.
 func TestInviteNote(t *testing.T) {
 	c := inviteCfg{sponsorPct: 10, cosignerPct: 50,
 		sponsorWait: 90 * 24 * time.Hour, cosignerWait: 180 * 24 * time.Hour,
@@ -358,7 +306,6 @@ func TestInviteNote(t *testing.T) {
 			t.Errorf("note %q lacks %q", note, want)
 		}
 	}
-	// The cap set (#280): the boot block carries the number.
 	cCap := c
 	cCap.maxMembers = 20
 	if got := inviteNote(cCap, true); !strings.Contains(
@@ -381,8 +328,7 @@ func TestInviteNote(t *testing.T) {
 	if got := inviteNote(c3, true); !strings.Contains(got, "none set") {
 		t.Errorf("founderless note = %q", got)
 	}
-	// The newly-legal shape (#121): a relay without a sender keeps
-	// the mail-off invitation line — the relay alone carries no mail.
+
 	c4 := c
 	c4.smtpFrom = ""
 	if got := inviteNote(c4, true); !strings.Contains(
@@ -392,11 +338,6 @@ func TestInviteNote(t *testing.T) {
 	}
 }
 
-// TestMailOffHints pins the two mail-off log lines against the
-// shapes #121 legalized: the boot warning's founder-notices aside
-// is present only when founder mail is on, and the per-mint
-// warning hints at the flag that is actually missing (--smtp-from
-// for a relay without a sender, --smtp-addr for no relay).
 func TestMailOffHints(t *testing.T) {
 	dir := t.TempDir()
 	memberTokensPath := filepath.Join(dir, "mk.json")
@@ -439,7 +380,7 @@ func TestMailOffHints(t *testing.T) {
 	if !strings.Contains(sink2.String(), "founder notices") {
 		t.Errorf("the aside is missing with mail on:\n%s", sink2.String())
 	}
-	// The per-mint hint follows the shape.
+
 	s := inviteWiringOf(
 		base, memberTokens, led, "http://127.0.0.1:1", discardLogger(),
 	)
@@ -455,10 +396,6 @@ func TestMailOffHints(t *testing.T) {
 	}
 }
 
-// TestWarnDoorbellWithoutQueue pins the queueless doorbell's boot
-// warning: a configured inbox with no queue gets the one line
-// naming the missing flags, and a queue's presence keeps the log
-// quiet.
 func TestWarnDoorbellWithoutQueue(t *testing.T) {
 	var sink lockedBuffer
 	log := bufferLogger(&sink)
@@ -480,7 +417,6 @@ func TestWarnDoorbellWithoutQueue(t *testing.T) {
 	}
 }
 
-// intToStr is the tests' id-to-path formatter.
 func intToStr(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
@@ -539,17 +475,11 @@ func TestConcurrentCosignRace(t *testing.T) {
 	}
 }
 
-// TestExpiredAndSpentCodesThroughTheRealLookup drives
-// inviteLookupOf over real ledger rows — a past expiry answers 410,
-// a spent code answers 404, and the RFC3339 round-trip in the
-// lookup is the code under test, not a fake seam.
 func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 	srv, led, memberTokens := inviteHall(
 		t, generous(), "founder", nil, "founder", "ada",
 	)
-	// Mint a past-expiry code directly in the store: the API always
-	// stamps a week out, so the dead code is built at the ledger's
-	// own door.
+
 	status, _ := inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"cy","email":"cy@example.com","reason":"a friend"}`)
@@ -570,7 +500,6 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 		t.Fatalf("expired code: %d %s; want the 410 refusal", sc, page)
 	}
 
-	// A spent code is unknown — grants exactly once.
 	status, _ = inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"dee","email":"dee@example.com","reason":"another"}`)
@@ -595,11 +524,6 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 	}
 }
 
-// TestPendingQueue pins #321's route: GET /invitations/pending
-// answers the drafted rows every authenticated member reads, each
-// with its full attestation and id. Cosigned and minted rows leave
-// the queue, an empty queue answers [], and a keyless or bad-token
-// call is the fixed 401.
 func TestPendingQueue(t *testing.T) {
 	srv, led, memberTokens := inviteHall(
 		t, generous(), "founder", nil, "founder", "ada", "brin", "cy",
@@ -618,15 +542,12 @@ func TestPendingQueue(t *testing.T) {
 		t.Fatalf("bad-token pending: %d %s", status, body)
 	}
 
-	// An empty queue answers [] — the list shape, not null.
 	status, body = inviteDo(t, srv, memberTokens["ada"], http.MethodGet,
 		"/invitations/pending", "")
 	if status != http.StatusOK || strings.TrimSpace(body) != "[]" {
 		t.Fatalf("empty pending: %d %q", status, body)
 	}
 
-	// ada drafts: the queue answers the full attestation, and any
-	// member reads it — visibility is not eligibility.
 	status, _ = inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"cy","email":"cy@example.com","reason":"climbing partner"}`)
@@ -652,16 +573,12 @@ func TestPendingQueue(t *testing.T) {
 		t.Fatalf("pending row = %+v; want the full attestation", q)
 	}
 
-	// The caller's own draft appears too — the caller cannot
-	// cosign it, and the cosign gate refuses at signing time.
 	status, body = inviteDo(t, srv, memberTokens["ada"], http.MethodGet,
 		"/invitations/pending", "")
 	if status != http.StatusOK || !strings.Contains(body, `"id": 1`) {
 		t.Fatalf("own pending: %d %s", status, body)
 	}
 
-	// A signed row (cosigned, not yet minted) is past cosign and
-	// leaves the queue; so does a minted one.
 	if _, err := led.CosignInvitation(1, "brin"); err != nil {
 		t.Fatalf("cosign: %v", err)
 	}
@@ -671,8 +588,6 @@ func TestPendingQueue(t *testing.T) {
 		t.Fatalf("after cosign: %d %q", status, body)
 	}
 
-	// A second draft cosigned through the API mints at once and
-	// never lingers in the queue.
 	status, _ = inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"dee","email":"dee@example.com","reason":"again"}`)
@@ -691,16 +606,11 @@ func TestPendingQueue(t *testing.T) {
 	}
 }
 
-// TestPendingQueueIsNotGatedOnCosign pins "visibility is not
-// eligibility" (#321): a member who cannot cosign — the strict
-// hall's tenure gate refuses everyone but the founder — still
-// reads the queue. The read path never consults the rulebook.
 func TestPendingQueueIsNotGatedOnCosign(t *testing.T) {
 	srv, led, memberTokens := inviteHall(
 		t, strict(), "founder", nil, "founder", "ada",
 	)
-	// A drafted row seeded past the API: the draft gate would
-	// refuse ada in a strict hall, but the queue is a read.
+
 	if _, err := led.DraftInvitation(
 		"cy", "cy@example.com", "why", "ada",
 	); err != nil {
@@ -713,16 +623,12 @@ func TestPendingQueueIsNotGatedOnCosign(t *testing.T) {
 	}
 }
 
-// TestFoyerNoteOmitsUnmountedInvitePage pins the boot block's
-// honesty: a ledgerless guildhall does not advertise the invite
-// page it would 404 on.
 func TestFoyerNoteOmitsUnmountedInvitePage(t *testing.T) {
 	withPage := foyerNote("", false, false, true)
 	if !strings.Contains(withPage, "GET /invite/<code>") {
 		t.Errorf("mounted note lacks the invite page: %q", withPage)
 	}
-	// The signup page (#120) is named only when the mint is mounted:
-	// a ledger without a key store resolves codes but mints nothing.
+
 	withSignup := foyerNote("", true, false, true)
 	if !strings.Contains(withSignup, "GET and POST /signup/<code>") {
 		t.Errorf("note with the mint lacks the signup page: %q", withSignup)

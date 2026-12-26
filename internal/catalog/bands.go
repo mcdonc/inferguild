@@ -63,20 +63,11 @@ var bands = map[string]Band{
 	},
 }
 
-// bandOfClass returns the table's row for a quant class name.
 func bandOfClass(class string) (Band, bool) {
 	b, ok := bands[class]
 	return b, ok
 }
 
-// quantClass maps a manifest's quant word to its band class: the
-// GGUF family by prefix (q4_0, q4_k_m, q8_0, iq2_xxs — the store's
-// k-quant spellings), the Radiance and EXL3 classes by their
-// versioned names, BF16 by its own. The match is case-insensitive
-// on the class word. ok is false for a quant the table does not
-// cover: an unmapped quant has no band, and a model without a band
-// earns no challenge verdict — the founder fixes the quant word or
-// the table grows a row, never a guessed tolerance.
 func quantClass(quant string) (string, bool) {
 	q := strings.ToLower(strings.TrimSpace(quant))
 	switch {

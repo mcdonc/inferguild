@@ -77,8 +77,6 @@ func Fprint(w io.Writer, fs *flag.FlagSet, summary string) {
 	}
 }
 
-// width reads the terminal width the way CLI tools conventionally
-// do: COLUMNS, or the default.
 func width() int {
 	w := DefaultWidth
 	if c := os.Getenv("COLUMNS"); c != "" {
@@ -89,7 +87,6 @@ func width() int {
 	return w
 }
 
-// digits parses a non-negative integer, -1 on anything else.
 func digits(s string) int {
 	n := 0
 	if s == "" {
@@ -104,8 +101,6 @@ func digits(s string) int {
 	return n
 }
 
-// renderName is one flag's first line: the long form plus the value
-// placeholder. Single-character names keep the short-option dash.
 func renderName(f *flag.Flag, ph string) string {
 	prefix := "--"
 	if len(f.Name) == 1 {
@@ -117,10 +112,6 @@ func renderName(f *flag.Flag, ph string) string {
 	return prefix + f.Name
 }
 
-// placeholder is the value's display name: a backquoted word in the
-// usage text (consumed from it, PrintDefaults's rule, kept verbatim
-// — no case change), else the flag's type name. Booleans take no
-// placeholder. The second return is the consumed text.
 func placeholder(f *flag.Flag) (string, string) {
 	usage := f.Usage
 	for {
@@ -145,8 +136,6 @@ func placeholder(f *flag.Flag) (string, string) {
 	return typeName(f), usage
 }
 
-// typeName is the flag's value type, the placeholder PrintDefaults
-// prints when the usage text carries no backquoted name.
 func typeName(f *flag.Flag) string {
 	typ := reflect.TypeOf(f.Value)
 	if typ == nil || typ.Kind() != reflect.Pointer {
@@ -168,9 +157,6 @@ func typeName(f *flag.Flag) string {
 	}
 }
 
-// renderDefault is the `(default X)` suffix, printed when the
-// default is not the zero value — PrintDefaults's rule, kept so a
-// flag at its default stays quiet.
 func renderDefault(f *flag.Flag) string {
 	if isZeroValue(f, f.DefValue) {
 		return ""
@@ -185,9 +171,6 @@ func renderDefault(f *flag.Flag) string {
 	return fmt.Sprintf("(default %v)", f.DefValue)
 }
 
-// isZeroValue mirrors flag's own check: the String() of a zero of
-// the flag value's concrete type, compared against the default. A
-// value that cannot be zeroed reports non-zero (its default shows).
 func isZeroValue(f *flag.Flag, value string) (zero bool) {
 	typ := reflect.TypeOf(f.Value)
 	if typ == nil || typ.Kind() != reflect.Pointer {

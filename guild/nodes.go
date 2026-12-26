@@ -23,11 +23,6 @@ import (
 
 // ---------------------------------------------------------------- list
 
-// runNodes implements `guild nodes`: the member's live node
-// identities in one pull — which machines hold credentials against
-// the account, when each was issued, and how close the account sits
-// to the quota. -json renders the hall's answer verbatim for
-// scripts.
 func runNodes(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return memberGet(log, cmd, args, "/nodes", func(body []byte) int {
 		var r nodesReply
@@ -53,10 +48,6 @@ type nodesReply struct {
 	Quota int `json:"quota"`
 }
 
-// printNodes draws the list: the member, the count against the
-// quota, then one line per machine — the id whole, so it can be
-// copied into `guild nodes revoke`. A node the registry has never
-// seen says so rather than showing a blank.
 func printNodes(r nodesReply) {
 	fmt.Printf("member: %s\n", r.Member)
 	if len(r.Nodes) == 0 {
@@ -78,11 +69,6 @@ func printNodes(r nodesReply) {
 
 // ---------------------------------------------------------------- revoke
 
-// runNodeRevoke implements `guild nodes revoke <node-id>`: the
-// member kills one of their own node identities. A node bound to
-// another member is the hall's 404 — the same sentence for an
-// unknown id and a stranger's (no oracle), and the caller's own
-// nodes stand.
 func runNodeRevoke(
 	cmd *cobra.Command, log *slog.Logger, args []string,
 ) int {

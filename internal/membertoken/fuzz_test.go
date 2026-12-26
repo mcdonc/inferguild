@@ -16,8 +16,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
-// fuzzToken is a seed's presented token and its storage hash: the
-// mt_ prefix over 64 hex characters, the shape Mint produces.
 const (
 	fuzzToken = "mt_" +
 		"7ea9a34ed6ad7df3f01aebdc5ea33b5dc6092ac2662522b7ee7228605cf2052a"
@@ -25,10 +23,6 @@ const (
 		"f91cefb725d57e30b91c356cbbb62320"
 )
 
-// TestFuzzSeedTokenResolves pins the seed store's hit path: the seed
-// token resolves to its member, so the corpus's hit case is the pair
-// the store actually holds. A mistyped constant fails here, not
-// silently in the corpus.
 func TestFuzzSeedTokenResolves(t *testing.T) {
 	member, ok := fuzzStore().Lookup(fuzzToken)
 	if !ok || member != "demo" {
@@ -37,14 +31,10 @@ func TestFuzzSeedTokenResolves(t *testing.T) {
 	}
 }
 
-// fuzzStore is the seed store: the one token, resolved to its
-// member.
 func fuzzStore() *membertoken.Map {
 	return membertoken.NewMap(map[string]string{fuzzTokenHash: "demo"})
 }
 
-// FuzzPresented feeds arbitrary strings through the presented-key
-// path: header extraction, hash fingerprinting, and store lookup.
 func FuzzPresented(f *testing.F) {
 	f.Add("")
 	f.Add(" ")
@@ -65,14 +55,12 @@ func FuzzPresented(f *testing.F) {
 		if ok && strings.TrimSpace(tok) == "" {
 			t.Fatalf("Bearer(%q) accepted an empty token", s)
 		}
-		// The fingerprint is the storage form: 64 hex characters,
-		// the file's and the ledger's key.
+
 		fp := membertoken.Fingerprint(s)
 		if len(fp) != 64 {
 			t.Fatalf("Fingerprint(%q) = %q, want 64 characters", s, fp)
 		}
-		// The seed store resolves its one token and nothing
-		// else: a hit names the member, a miss names nobody.
+
 		member, ok := fuzzStore().Lookup(s)
 		if ok && member != "demo" {
 			t.Fatalf("Lookup(%q) = %q, want the seed's member", s, member)

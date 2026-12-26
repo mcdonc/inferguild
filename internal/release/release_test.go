@@ -18,14 +18,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 )
 
-// A staged fixture is the staging script's product shape: guild
-// tarballs per platform, one engine bundle per backend, CI's
-// version map, the guild version stamp, the public half, and the
-// SHA256SUMS — everything Open demands. The mutate hook rewrites
-// the staged set before the sums are built, which is how the tamper
-// scenarios produce their broken dirs without a second staging
-// path.
-
 type fixture struct {
 	dir string
 }
@@ -36,8 +28,6 @@ type tarEntry struct {
 	body string
 }
 
-// tarGz builds one archive in memory: the release dir's artifacts
-// are real tarballs, hashed and served as-is.
 func tarGz(t *testing.T, entries ...tarEntry) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -62,11 +52,6 @@ func tarGz(t *testing.T, entries ...tarEntry) []byte {
 	return buf.Bytes()
 }
 
-// stageSet stages a complete, correctly signed release set. mutate
-// runs after the artifacts exist but before the sums are built, so a
-// scenario can reshape the set the sums will cover. Mutations that
-// must break already-signed bytes are applied after stageSet
-// returns, with a plain file write.
 func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 	t.Helper()
 	f := &fixture{dir: t.TempDir()}
@@ -104,10 +89,6 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 		mutate(files)
 	}
 
-	// The staging contract: one sha256sum text line per pinned
-	// file — the archives plus the guild version stamp — sorted by
-	// name. Checksums, not signatures: the set's provenance is
-	// wherever it was staged from.
 	var names []string
 	for name := range files {
 		if strings.HasSuffix(name, ".tar.gz") || name == "guild.version" {
@@ -130,14 +111,11 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 	return f
 }
 
-// openWith is Open at the fixture's dir.
 func openWith(t *testing.T, f *fixture) (*Channel, error) {
 	t.Helper()
 	return Open(Config{Dir: f.dir})
 }
 
-// serve mounts the channel the way guildhall main does and returns
-// the test server.
 func serve(t *testing.T, ch *Channel) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -148,10 +126,9 @@ func serve(t *testing.T, ch *Channel) *httptest.Server {
 	return srv
 }
 
-// get fetches one path from the server.
 func get(t *testing.T, srv *httptest.Server, path string) (int, []byte) {
 	t.Helper()
-	resp, err := http.Get(srv.URL + path) //nolint:noctx // test helper
+	resp, err := http.Get(srv.URL + path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,10 +138,6 @@ func get(t *testing.T, srv *httptest.Server, path string) (int, []byte) {
 	return resp.StatusCode, buf.Bytes()
 }
 
-// TestOpenServesTheVerifiedSet is the channel's happy path: the set
-// opens, every artifact is served byte-for-byte what CI staged, the
-// manifest advertises exactly the staged bundles, and the installer
-// carries the hall's origin instead of the placeholder.
 func TestOpenServesTheVerifiedSet(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
@@ -199,7 +172,6 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 		}
 	}
 
-	// manifest.json is asserted in TestOpenServesTheVerifiedSet.
 	if code, _ := get(t, srv, "/release/manifest.json"); code != http.StatusOK {
 		t.Fatalf("manifest: status %d, want 200", code)
 	}
@@ -224,7 +196,7 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 		srv.URL+"/release/SHA256SUMS",
 		"text/plain",
 		strings.NewReader("x"),
-	) //nolint:noctx // test
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,16 +205,11 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 		t.Errorf("POST: status %d, want 405", resp.StatusCode)
 	}
 
-	// guild.sh is retired (#242): the route serves nothing, and the
-	// binary the member runs attach from is the installer.
 	if code, _ := get(t, srv, "/guild.sh"); code != http.StatusNotFound {
 		t.Errorf("guild.sh: status %d, want 404 (retired, #242)", code)
 	}
 }
 
-// TestManifestAdvertisesTheBundleSet pins the advertisement other
-// tools compare against: the guild version, every platform and
-// backend with its stable file, the pinned hash, and the sums refs.
 func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 	f := stageSet(t, nil)
 	ch, err := openWith(t, f)
@@ -291,9 +258,6 @@ func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 	}
 }
 
-// TestOpenRefusesTamperedArtifact is the boot-time integrity rule:
-// what the sums pin is byte-for-byte what the dir holds, or the
-// channel never opens.
 func TestOpenRefusesTamperedArtifact(t *testing.T) {
 	f := stageSet(t, nil)
 	tampered := tarGz(
@@ -316,9 +280,6 @@ func TestOpenRefusesTamperedArtifact(t *testing.T) {
 	}
 }
 
-// TestOpenRefusesUncoveredFiles pins the flat-set rule: an archive
-// outside SHA256SUMS and an unknown non-metadata file each refuse
-// the dir — a release dir is CI's staged set or it is nothing.
 func TestOpenRefusesUncoveredFiles(t *testing.T) {
 	f := stageSet(t, nil)
 	extra := tarGz(
@@ -351,8 +312,6 @@ func TestOpenRefusesUncoveredFiles(t *testing.T) {
 	}
 }
 
-// TestOpenRefusesBadSums pins the strict sums parse: a traversal
-// name and a line for a file that is not staged each refuse the set.
 func TestOpenRefusesBadSums(t *testing.T) {
 	f := stageSet(t, nil)
 	sum, err := fileSha256(filepath.Join(f.dir, "guild-linux-amd64.tar.gz"))
@@ -391,8 +350,6 @@ func TestOpenRefusesBadSums(t *testing.T) {
 	}
 }
 
-// TestOpenRefusesMissingPieces walks the incomplete-set cases: no
-// sums, and no guild version stamp.
 func TestOpenRefusesMissingPieces(t *testing.T) {
 	remove := func(name string) *fixture {
 		f := stageSet(t, nil)
@@ -413,9 +370,6 @@ func TestOpenRefusesMissingPieces(t *testing.T) {
 	}
 }
 
-// TestManifestRefusesGuildVersionWithoutArchives pins the staging
-// debris rule: a guild.version with no daemon tarballs is a half
-// stage, not a set.
 func TestManifestRefusesGuildVersionWithoutArchives(t *testing.T) {
 	f := stageSet(t, func(files map[string][]byte) {
 		delete(files, "guild-linux-amd64.tar.gz")
@@ -428,10 +382,6 @@ func TestManifestRefusesGuildVersionWithoutArchives(t *testing.T) {
 	}
 }
 
-// TestOpenVerifiesPinnedMetadata pins the version stamp's
-// integrity: guild.version is pinned in SHA256SUMS, so a swapped
-// stamp refuses the boot — the manifest and the update checks only
-// read pinned facts.
 func TestOpenVerifiesPinnedMetadata(t *testing.T) {
 	f := stageSet(t, nil)
 	if err := os.WriteFile(
@@ -447,29 +397,20 @@ func TestOpenVerifiesPinnedMetadata(t *testing.T) {
 	}
 }
 
-// TestOldRouteHandlerRedirects pins the rename's compat routes
-// (#157): the old URL answers 301 naming the new one, the query
-// string survives, and non-GET methods are refused — a pre-rename
-// invite link must land on the new artifact, never a 404.
 func TestOldRouteHandlerRedirects(t *testing.T) {
 	mux := http.NewServeMux()
-	// Only the old name mounts the redirect — the real server
-	// mounts the installer at the new one, and a redirect handler
-	// on every path would loop on its own target.
+
 	mux.Handle("/beadle.sh", OldRouteHandler("/beadle.sh", "/guild.sh"))
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	// A redirect-following client would chase the 301 into the
-	// mux's 404 and hide the answer; this one reports the redirect
-	// itself.
 	noFollow := &http.Client{
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
 	req0, err := http.NewRequest(http.MethodGet,
-		srv.URL+"/beadle.sh?x=1", nil) //nolint:noctx // test
+		srv.URL+"/beadle.sh?x=1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +427,7 @@ func TestOldRouteHandlerRedirects(t *testing.T) {
 	}
 
 	req, err := http.NewRequest(http.MethodPost,
-		srv.URL+"/beadle.sh", nil) //nolint:noctx // test
+		srv.URL+"/beadle.sh", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

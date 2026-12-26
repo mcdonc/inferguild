@@ -111,8 +111,6 @@ func proposalIntakeOf(
 	}
 }
 
-// intakeOne queues one arrived draft: the ledger half of the
-// intake, run off the read goroutine.
 func intakeOne(
 	nodes identity.Store,
 	led *ledger.Store,
@@ -152,15 +150,6 @@ func intakeOne(
 	fm.proposed(member, nodeID, p)
 }
 
-// mountProposalRoutes registers the founder's queue surface on
-// the guildhall's mux: the founder reads the queue, approves, and
-// denies. #191 moves the gate off network locality: when a member
-// key store is open, every route mounts behind founderGateOf —
-// the founder's member token and the founding-cohort mark decide who
-// may act, and a deployment may expose the hall past localhost
-// without exposing the queue. A nil gate (no key store, the dev
-// loop's --auth=false) keeps the phase-0 posture: the routes stand
-// unauthenticated, for the lanes and the local hall.
 func mountProposalRoutes(
 	mux *http.ServeMux,
 	q *proposalQueue,
@@ -180,10 +169,6 @@ func mountProposalRoutes(
 	mux.Handle("POST /catalog/proposals/deny", gateOf(q.denyHandler()))
 }
 
-// wireProposalIntake mounts the hub's OnProposal callback when the
-// queue exists — the hub cannot be built before the intake's store
-// exists, and a hall without the queue drops proposals by the
-// ignore rule instead.
 func wireProposalIntake(
 	cfg *hub.Config,
 	pq *proposalQueue,
@@ -198,9 +183,6 @@ func wireProposalIntake(
 	cfg.OnProposal = proposalIntakeOf(nodes, led, log, fm)
 }
 
-// proposalQueueOf builds the queue from the boot state, nil when
-// the hall holds no ledger or no catalog — the shapes that hold no
-// Book of Rates to bless into.
 func proposalQueueOf(
 	led *ledger.Store,
 	catPath string,
@@ -213,9 +195,6 @@ func proposalQueueOf(
 	return &proposalQueue{led: led, path: catPath, vm: vm, log: log}
 }
 
-// proposalNote is the boot block's proposal line (#119): the
-// routes that are actually mounted, named — "listening" is a fact,
-// not a hope.
 func proposalNote(mounted bool) string {
 	if !mounted {
 		return ""
@@ -245,8 +224,6 @@ type proposalView struct {
 	Conflicts      []string             `json:"conflicts,omitempty"`
 }
 
-// listHandler serves GET /catalog/proposals: every open draft,
-// oldest first.
 func (q *proposalQueue) listHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {
@@ -272,7 +249,6 @@ func (q *proposalQueue) listHandler() http.Handler {
 	})
 }
 
-// viewOf builds one draft's founder-facing view.
 func (q *proposalQueue) viewOf(
 	p *ledger.ModelProposal,
 	doc catalog.Document,
@@ -332,12 +308,6 @@ type approveBody struct {
 	As       string `json:"as"`
 }
 
-// approveHandler serves POST /catalog/proposals/approve: the
-// founder's one line. The draft merges into the founder's catalog
-// file (a new version — the watch re-signs and republishes), the
-// queue records the blessing, and the member's visible events
-// carry it. The only fields this call supplies are tier and price;
-// everything else was measured on the member's machine.
 func (q *proposalQueue) approveHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
@@ -431,13 +401,6 @@ type approveResult struct {
 	Note           string         `json:"note"`
 }
 
-// merge writes the blessed entry into the founder's file and
-// returns the reply. The two refusals: a catalog already holding
-// the id with different bytes (the §11 conflict — namespaced id or
-// deny, never a silent overwrite), and a founder file that will
-// not load. The same-bytes case is the blessing already standing —
-// approved with already_blessed set, the queue row resolved by the
-// caller.
 func (q *proposalQueue) merge(
 	w http.ResponseWriter,
 	p *ledger.ModelProposal,
@@ -532,12 +495,6 @@ type denyBody struct {
 	Reason string `json:"reason"`
 }
 
-// denyHandler serves POST /catalog/proposals/deny: the draft leaves
-// the queue, the ledger records the no with its reason, and the
-// member's visible events carry it (#126's verdict mail rides the
-// same record). The node's model stays unrouted — nothing in the
-// catalog, nothing advertised — and the member sees that honest
-// state in guild status.
 func (q *proposalQueue) denyHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
@@ -593,8 +550,6 @@ func (q *proposalQueue) denyHandler() http.Handler {
 	})
 }
 
-// pending fetches the open draft a decision names, mapping the
-// queue's empty answer to 404.
 func (q *proposalQueue) pending(
 	w http.ResponseWriter,
 	member, model string,
@@ -613,11 +568,6 @@ func (q *proposalQueue) pending(
 	return p, true
 }
 
-// resolvePolicy reads the founder's two fields against the draft's
-// measured set: an absent tier takes the derived default, a given
-// tier must be one of the table's classes, and an absent price half
-// takes the derived one. The draft is the only technical input —
-// and it was measured, not typed.
 func resolvePolicy(
 	w http.ResponseWriter,
 	body *approveBody,
@@ -658,8 +608,6 @@ func resolvePolicy(
 	return tier, price, true
 }
 
-// ledgerProposalOf unwraps a queue row back into the wire draft it
-// queued — the shape DraftEntry reads.
 func ledgerProposalOf(p *ledger.ModelProposal) *protocol.ModelPropose {
 	return &protocol.ModelPropose{
 		Model:     p.Model,
@@ -671,7 +619,6 @@ func ledgerProposalOf(p *ledger.ModelProposal) *protocol.ModelPropose {
 	}
 }
 
-// entryByID returns the doc's entry with that id, nil when absent.
 func entryByID(doc catalog.Document, id string) *protocol.ModelEntry {
 	for i := range doc.Models {
 		if doc.Models[i].ID == id {
@@ -681,8 +628,6 @@ func entryByID(doc catalog.Document, id string) *protocol.ModelEntry {
 	return nil
 }
 
-// containerDigest returns the entry's artifact-set digest for that
-// container format; ok false when the entry holds no set in it.
 func containerDigest(
 	e *protocol.ModelEntry,
 	container string,
@@ -757,10 +702,6 @@ const (
 	maxWeightsBytes  = int64(1) << 50
 )
 
-// tierNeedMiB folds the draft into one VRAM need, in MiB: the
-// weights' byte total plus the window's cache allowance, rounded
-// up — the band fit wants the ceiling comparison, and a fraction
-// of a MiB is still a MiB the card must find.
 func tierNeedMiB(files []protocol.ModelFile, context int) int64 {
 	total := int64(0)
 	for i := range files {
@@ -785,13 +726,6 @@ func tierNeedMiB(files []protocol.ModelFile, context int) int64 {
 	return (total + (1 << 20) - 1) >> 20
 }
 
-// highPrecision reports whether a quant label carries a
-// high-precision marker — the 8-bit and floating-point families
-// whose weights roughly double the low-bit quants' footprint. The
-// read is a substring scan for the family markers ("q8_0", "fp16"
-// match; "q4_k_m" and "ud-q3-k-xl" do not), not a token grammar —
-// quant labels are informal, and a marker anywhere in one means
-// the fat class.
 func highPrecision(quant string) bool {
 	q := strings.ToLower(quant)
 	for _, prefix := range []string{"q8", "fp", "bf", "f16", "float"} {
@@ -802,7 +736,6 @@ func highPrecision(quant string) bool {
 	return false
 }
 
-// nextTier climbs the tier table one class, capped at t5.
 func nextTier(tier string) string {
 	switch tier {
 	case "t1":
@@ -815,7 +748,6 @@ func nextTier(tier string) string {
 	return "t5"
 }
 
-// writeJSON answers one small JSON body at status.
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

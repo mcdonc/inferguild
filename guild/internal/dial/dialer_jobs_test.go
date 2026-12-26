@@ -23,15 +23,11 @@ type framePump struct {
 	closed chan struct{}
 }
 
-// pumpedFrame is one decoded frame plus its envelope.
 type pumpedFrame struct {
 	msg protocol.Message
 	env protocol.Envelope
 }
 
-// startPump begins draining conn. Run it after readHello — the hello
-// is the script's own first read, everything after belongs to the
-// pump.
 func startPump(conn *websocket.Conn) *framePump {
 	p := &framePump{ch: make(chan pumpedFrame, 64), closed: make(chan struct{})}
 	go func() {
@@ -87,8 +83,6 @@ func (p *framePump) recvType(
 	}
 }
 
-// recvNothingJob asserts the silence §5 promises after job.cancel:
-// no stream.* frame (capacity's cadence is fine) within d.
 func (p *framePump) recvNothingJob(t *testing.T, d time.Duration) {
 	t.Helper()
 	deadline := time.After(d)
@@ -110,7 +104,6 @@ func (p *framePump) recvNothingJob(t *testing.T, d time.Duration) {
 	}
 }
 
-// jobStartFrame is the fake guildhall's §5 dispatch.
 func jobStartFrame(jobID string) *protocol.JobStart {
 	stream := true
 	return &protocol.JobStart{
@@ -129,7 +122,6 @@ func jobStartFrame(jobID string) *protocol.JobStart {
 	}
 }
 
-// jobCancelFrame is §5's "the client went away".
 func jobCancelFrame(jobID string) *protocol.JobCancel {
 	return &protocol.JobCancel{
 		Envelope: protocol.Envelope{
@@ -140,9 +132,6 @@ func jobCancelFrame(jobID string) *protocol.JobCancel {
 	}
 }
 
-// dialjobConfig is testConfig with the fake guildhall's URL and
-// room for the test's Jobs handler (nil by default — the unwired
-// daemon).
 func dialjobConfig(url string) dial.Config {
 	cfg := testConfig()
 	cfg.URL = url
@@ -193,9 +182,6 @@ func TestJobStartRunsAndEmits(t *testing.T) {
 	defer stop()
 }
 
-// TestJobCancelAbortsJob pins §5's cancel path: job.cancel ends the
-// running handler's context — the engine request aborts with it —
-// and the session emits nothing further for that job.
 func TestJobCancelAbortsJob(t *testing.T) {
 	canceled := make(chan struct{}, 1)
 	started := make(chan struct{}, 1)
@@ -206,7 +192,7 @@ func TestJobCancelAbortsJob(t *testing.T) {
 		f.send(conn, welcomeFrame())
 		pump := startPump(conn)
 		f.send(conn, jobStartFrame("j_1"))
-		<-started // the handler is running
+		<-started
 		f.send(conn, jobCancelFrame("j_1"))
 		pump.recvNothingJob(t, 300*time.Millisecond)
 	})
@@ -224,8 +210,7 @@ func TestJobCancelAbortsJob(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Errorf("job context not canceled by job.cancel")
 		}
-		// Nothing further is emitted — §5: a cancelled job needs
-		// neither done nor error.
+
 	}
 	d := dial.New(cfg)
 	stop := runDialer(t, d)
@@ -238,9 +223,6 @@ func TestJobCancelAbortsJob(t *testing.T) {
 	}
 }
 
-// TestJobStartRejectedWhenUnwired pins the phase-0 honesty: a node
-// without a Jobs handler declines every job — job-level reject, the
-// session stays open.
 func TestJobStartRejectedWhenUnwired(t *testing.T) {
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
@@ -259,15 +241,11 @@ func TestJobStartRejectedWhenUnwired(t *testing.T) {
 		}
 	})
 
-	d := dial.New(dialjobConfig(f.url())) // no Jobs configured
+	d := dial.New(dialjobConfig(f.url()))
 	stop := runDialer(t, d)
 	defer stop()
 }
 
-// TestDrainFinishesInFlightAndRejectsNew pins §1.5 end to end on the
-// wire: Drain advertises draining immediately (the §1.3 on-change
-// half), a job.start that arrives now is rejected, the in-flight job
-// finishes cleanly, and Run returns nil instead of redialing.
 func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {
 	inFlight := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -326,7 +304,7 @@ func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {
 			t.Errorf("reject %+v", rej)
 		}
 
-		close(release) // let the in-flight job finish
+		close(release)
 		done := pump.recvType(
 			t,
 			protocol.TypeStreamDone,
@@ -367,8 +345,6 @@ func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {
 	}
 }
 
-// recvCapacity returns the next capacity advertisement, skipping
-// other frames.
 func (p *framePump) recvCapacity(
 	t *testing.T,
 	d time.Duration,
@@ -378,9 +354,6 @@ func (p *framePump) recvCapacity(
 	return m.(*protocol.Capacity)
 }
 
-// recvCapacitySkipStreams is recvCapacity tolerating the job's own
-// stream frames between advertisements — the crossing pokes land
-// while a job's events are still in flight.
 func (p *framePump) recvCapacitySkipStreams(
 	t *testing.T,
 	d time.Duration,
@@ -402,12 +375,6 @@ func (p *framePump) recvCapacitySkipStreams(
 	}
 }
 
-// TestJobCrossingPokesAdvertisement pins #21's on-change half for
-// the queue: a job crossing the node from idle to busy — and back
-// to idle — emits an advertisement within milliseconds, not on the
-// heartbeat's schedule (pinned slow here, 10s, so a frame inside
-// 500ms can only be the poke), and the poked frames carry the
-// crossed depth.
 func TestJobCrossingPokesAdvertisement(t *testing.T) {
 	release := make(chan struct{})
 	sawBusy := make(chan struct{})
@@ -421,7 +388,7 @@ func TestJobCrossingPokesAdvertisement(t *testing.T) {
 		pump := startPump(conn)
 		f.send(conn, jobStartFrame("j_cross"))
 
-		pump.recvCapacity(t, 2*time.Second) // the post-welcome ad
+		pump.recvCapacity(t, 2*time.Second)
 		// The poked frames carry the crossed depth, not the
 		// pre-crossing one: the count is read under the same lock the
 		// crossing detection holds — a counter incremented on the
@@ -429,7 +396,7 @@ func TestJobCrossingPokesAdvertisement(t *testing.T) {
 		busy := pump.recvCapacitySkipStreams(
 			t,
 			500*time.Millisecond,
-		) // idle→busy poke
+		)
 		if busy.Queue.Depth != 1 {
 			t.Fatalf(
 				"poked frame's queue depth = %d, want 1 — the crossing it exists to "+
@@ -442,7 +409,7 @@ func TestJobCrossingPokesAdvertisement(t *testing.T) {
 		idle := pump.recvCapacitySkipStreams(
 			t,
 			500*time.Millisecond,
-		) // busy→idle poke
+		)
 		if idle.Queue.Depth != 0 {
 			t.Fatalf(
 				"poked frame's queue depth = %d, want 0 after the last job finished",
@@ -451,7 +418,7 @@ func TestJobCrossingPokesAdvertisement(t *testing.T) {
 		}
 	})
 	cfg := dialjobConfig(f.url())
-	cfg.Heartbeat = 10 * time.Second // the heartbeat will not fire
+	cfg.Heartbeat = 10 * time.Second
 	cfg.Jobs = func(
 		_ context.Context,
 		job *protocol.JobStart,

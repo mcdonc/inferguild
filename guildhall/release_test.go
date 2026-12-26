@@ -17,15 +17,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/release"
 )
 
-// The guildhall side of #54: the release channel mounts on the
-// guildhall's mux at the stable URLs and serves exactly what the
-// release package verified. The channel's own verification rules
-// (checksums, coverage) are pinned in internal/release; the tests
-// here pin the wiring — the routes and the stamped installer.
-
-// stageReleaseFixture stages a minimal CI-shaped set in dir — the
-// pinned public half, the version stamp, one bundle, and its sums
-// line — enough to exercise the guildhall's mounting and serving.
 func stageReleaseFixture(t *testing.T, dir string) {
 	t.Helper()
 	keyPath := filepath.Join(t.TempDir(), "guild.pem")
@@ -47,8 +38,7 @@ func stageReleaseFixture(t *testing.T, dir string) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	// A daemon tarball: the version stamp is only valid beside one
-	// (the debris rule).
+
 	if err := os.WriteFile(
 		filepath.Join(dir, "guild-linux-amd64.tar.gz"),
 		[]byte("fake tarball\n"),
@@ -67,11 +57,6 @@ func stageReleaseFixture(t *testing.T, dir string) {
 	}
 }
 
-// TestMountReleaseChannelServesTheStableURLs boots the channel the
-// way runServer does and asserts the member-facing surface: the
-// installer at /guild.sh with the hall's origin stamped, the set
-// under /release/, the old /guild.sh name redirecting (#157), and
-// 404s for anything else.
 func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 	dir := t.TempDir()
 	stageReleaseFixture(t, dir)
@@ -93,7 +78,7 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 		"/guild-recipe":       "setup probe",
 		"/release/SHA256SUMS": "guild-linux-amd64.tar.gz",
 	} {
-		resp, err := http.Get(srv.URL + path) //nolint:noctx // test
+		resp, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +93,7 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 	}
 	resp, err := http.Get(
 		srv.URL + "/release/secret.pem",
-	) //nolint:noctx // test
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,9 +103,6 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 	}
 }
 
-// TestMountReleaseChannelWithoutDirRegistersNothing pins the off
-// shape: a guildhall with no --release-dir serves no /guild.sh —
-// the dev loop's valid posture.
 func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	mux := http.NewServeMux()
 	mountReleaseChannel(
@@ -131,7 +113,7 @@ func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	resp, err := http.Get(srv.URL + "/guild-recipe") //nolint:noctx // test
+	resp, err := http.Get(srv.URL + "/guild-recipe")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,5 +123,4 @@ func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	}
 }
 
-// sortNames keeps the fixture writer honest if it grows.
 var _ = sort.Strings

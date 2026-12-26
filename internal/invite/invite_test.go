@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// base is a test guild: genesis at a fixed instant, the sane
-// defaults the flags carry.
 func base() (Guild, Limits) {
 	l := Limits{
 		SponsorPct: 10, CosignerPct: 50,
@@ -23,14 +21,10 @@ func base() (Guild, Limits) {
 	}, l
 }
 
-// member builds a subject with the common shape.
 func member(name string, joined time.Time) Member {
 	return Member{Name: name, Joined: joined, GoodStanding: true}
 }
 
-// TestThresholdPinsTheRule checks the arithmetic the docs promise:
-// the requirement is the friendlier of the percentage leg and the
-// cap.
 func TestThresholdPinsTheRule(t *testing.T) {
 	year := 365 * 24 * time.Hour
 	day := 24 * time.Hour
@@ -53,10 +47,6 @@ func TestThresholdPinsTheRule(t *testing.T) {
 	}
 }
 
-// TestNoOneWaitsLongerThanTheCap pins the issue's first property:
-// whatever the percentage says, no member at any join time waits
-// longer than the cap — the percentage can only make the wait
-// earlier, never later.
 func TestNoOneWaitsLongerThanTheCap(t *testing.T) {
 	genesis := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	day := 24 * time.Hour
@@ -78,10 +68,6 @@ func TestNoOneWaitsLongerThanTheCap(t *testing.T) {
 	}
 }
 
-// TestPercentageOnlyShortensTheWait pins the second property: with
-// the cap fixed, the wait under any percentage is at most the wait
-// under 100% (the cap itself), and the wait is monotonic — later
-// joiners never wait less, so the seniority gradient survives.
 func TestPercentageOnlyShortensTheWait(t *testing.T) {
 	genesis := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 	day := 24 * time.Hour
@@ -102,9 +88,6 @@ func TestPercentageOnlyShortensTheWait(t *testing.T) {
 	}
 }
 
-// TestWaitVsThreshold cross-checks the two functions: after waiting
-// exactly Wait's answer, the member's tenure clears Threshold as
-// the guild stands at that future instant.
 func TestWaitVsThreshold(t *testing.T) {
 	genesis := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
 	day := 24 * time.Hour
@@ -125,14 +108,9 @@ func TestWaitVsThreshold(t *testing.T) {
 	}
 }
 
-// TestMayDraft pins the draft gate: below the percentage is
-// refused, the cap admits early members in an old guild, an
-// elevated member drafts the day the mark lands, a member past the
-// fairness floor is refused regardless of tenure, and the founder
-// drafts without a gate.
 func TestMayDraft(t *testing.T) {
 	g, _ := base()
-	// The guild is one year old; 10% of that is ~36.5 days.
+
 	tenured := member("tenured", g.Genesis.Add(40*24*time.Hour))
 	if err := MayDraft(g, tenured); err != nil {
 		t.Fatalf("40d tenure refused: %v", err)
@@ -157,12 +135,9 @@ func TestMayDraft(t *testing.T) {
 	}
 }
 
-// TestMayCosign pins the cosign gate at its own threshold, and the
-// distinctness rule: sponsor and cosigner are two members.
 func TestMayCosign(t *testing.T) {
 	g, l := base()
-	// The threshold is the friendlier leg: 50%% of a 1-year guild is
-	// ~182.5d, the 180d cap binds first.
+
 	half := member("half", g.Now.Add(-181*24*time.Hour))
 	if err := MayCosign(g, half); err != nil {
 		t.Fatalf("181d tenure refused to cosign: %v", err)
@@ -187,29 +162,22 @@ func TestMayCosign(t *testing.T) {
 	}
 }
 
-// TestOldGuildCapAdmits pins the cap's purpose with the issue's own
-// scenario: a member of a very old guild would wait decades at a
-// bare percentage, and the cap is what keeps the cosigner pool
-// alive.
 func TestOldGuildCapAdmits(t *testing.T) {
 	g, _ := base()
-	old := time.Date(2044, 1, 1, 0, 0, 0, 0, time.UTC) // 20 years in
+	old := time.Date(2044, 1, 1, 0, 0, 0, 0, time.UTC)
 	g.Now = old
 	join := g.Now.Add(-181 * 24 * time.Hour)
 	m := member("newcomer", join)
 	if err := MayCosign(g, m); err != nil {
 		t.Fatalf("20-year-old guild refused a 181d member: %v", err)
 	}
-	// Without the cap the same member would need 50% of 20 years.
+
 	g.Limits.CosignerMaxWait = 0
 	if err := MayCosign(g, m); err == nil {
 		t.Fatal("capless old guild admitted a 181d cosigner")
 	}
 }
 
-// TestValidate pins the flag gate: percentages live in (0, 100],
-// caps are zero or positive, and the member cap is zero or
-// positive.
 func TestValidate(t *testing.T) {
 	for name, l := range map[string]Limits{
 		"sane defaults": {
@@ -245,21 +213,17 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// TestMayAdmit pins the size cap (#280): the gate is pure, the
-// sentence carries the number, and the cap binds everyone — the
-// founder's name is no exception, because this is a capacity rule,
-// not a trust rule.
 func TestMayAdmit(t *testing.T) {
 	g, _ := base()
 	g.Limits.MaxMembers = 3
-	// Under the cap: every count below it admits.
+
 	for _, members := range []int{0, 1, 2} {
 		if err := MayAdmit(g, members); err != nil {
 			t.Fatalf("%d members under a cap of 3 refused: %v",
 				members, err)
 		}
 	}
-	// At the cap: the refusal, with the number in it.
+
 	err := MayAdmit(g, 3)
 	if err == nil {
 		t.Fatal("a full guild was admitted one more member")
@@ -271,21 +235,18 @@ func TestMayAdmit(t *testing.T) {
 	if !strings.Contains(err.Error(), "3 members") {
 		t.Errorf("refusal %q lacks the cap's number", err)
 	}
-	// Past the cap the same sentence holds — the count cannot
-	// outrun the gate.
+
 	if err := MayAdmit(g, 9); err == nil ||
 		!strings.Contains(err.Error(), "3 members") {
 		t.Errorf("past-cap guild = %v; want the same refusal", err)
 	}
-	// No cap: every count admits.
+
 	g.Limits.MaxMembers = 0
 	if err := MayAdmit(g, 10000); err != nil {
 		t.Fatalf("capless guild refused: %v", err)
 	}
 }
 
-// TestCodes pins the code's shape and its randomness: every minted
-// code validates, and a thousand mints never repeat.
 func TestCodes(t *testing.T) {
 	seen := make(map[string]bool, 1000)
 	for i := 0; i < 1000; i++ {
@@ -311,9 +272,6 @@ func TestCodes(t *testing.T) {
 	}
 }
 
-// TestMail pins the envelope: the names, the reason, the URL, the
-// expiry — and the founder's self-executed wording, which never
-// prints the founder twice.
 func TestMail(t *testing.T) {
 	expires := time.Date(2025, 7, 4, 0, 0, 0, 0, time.UTC)
 	subject, body := Mail(
@@ -345,9 +303,6 @@ func TestMail(t *testing.T) {
 	}
 }
 
-// TestEmailValidation pins the draft's address gate: one @, no
-// whitespace or control characters, both halves present. A line
-// break in the address is an injection attempt, not a typo.
 func TestEmailValidation(t *testing.T) {
 	for _, ok := range []string{
 		"cy@example.com", "a@b", "first.last@sub.domain.example",
@@ -366,10 +321,6 @@ func TestEmailValidation(t *testing.T) {
 	}
 }
 
-// TestEligibilityNeverRevokes pins the third property: once a
-// member is eligible at some instant, they stay eligible at every
-// later instant — the requirement grows at pct/100 per tick while
-// tenure grows at 1.
 func TestEligibilityNeverRevokes(t *testing.T) {
 	for _, pct := range []float64{10, 50, 99} {
 		genesis := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)

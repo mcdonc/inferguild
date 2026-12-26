@@ -57,11 +57,6 @@ type modelSets struct {
 	Variants [][]protocol.ChallengeProbe `json:"variants"`
 }
 
-// validate checks the curation invariants: a version from 1, at
-// least one model, unique model ids, and every variant a set the
-// wire would accept — ValidateChallenge is the same gate the
-// guildhall applies before signing a set, so a bad probe fails at
-// boot, loudly, not at the first dispatch.
 func validate(d document) error {
 	if d.Version < 1 {
 		return fmt.Errorf(
@@ -187,11 +182,6 @@ func Open(cfg StoreConfig) (*Store, error) {
 	return s, nil
 }
 
-// signSet builds the signed dispatch for the live variant of ls: a
-// fresh set id and the guild key's signature over the set's
-// canonical form. The probes were validated at load, so the
-// signing gate cannot fail on shape; the error returns cover the
-// id mint and the key.
 func (s *Store) signSet(
 	model string,
 	ls *liveSet,
@@ -213,9 +203,6 @@ func (s *Store) signSet(
 	return d, nil
 }
 
-// newSetID mints a fresh rotation identity — §9's "ch_" prefix over
-// random bytes. The id is what a replay trips on: results name the
-// set they answer, and the store accepts only the id it has out.
 func newSetID() (string, error) {
 	b := make([]byte, 12)
 	if _, err := rand.Read(b); err != nil {

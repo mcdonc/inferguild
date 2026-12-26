@@ -9,9 +9,6 @@ import (
 	"fmt"
 )
 
-// readNeeded returns the file's DT_NEEDED entries, in link order.
-// A non-ELF file (the wrapper script) or a static ELF returns nil:
-// nothing to resolve. The caller has already filtered to ELF magic.
 func readNeeded(path string) ([]string, error) {
 	f, err := elf.Open(path)
 	if err != nil {

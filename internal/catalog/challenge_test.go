@@ -9,9 +9,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #92: per-quant tolerance bands, the answer key, and the
-// per-rung rates.
-
 func TestBandOfMapsQuantClasses(t *testing.T) {
 	for _, tc := range []struct {
 		quant string
@@ -30,9 +27,7 @@ func TestBandOfMapsQuantClasses(t *testing.T) {
 			t.Errorf("BandOf(%q) ok = %t, want %t", tc.quant, ok, tc.want)
 		}
 	}
-	// The classes are ordered by fidelity: the lossier the quant,
-	// the looser the band. The gguf row never judges tighter than
-	// bf16's.
+
 	bf, _ := catalog.BandOf("bf16")
 	gg, _ := catalog.BandOf("q4_k_m")
 	if gg.MaxTokenDelta <= bf.MaxTokenDelta ||
@@ -104,8 +99,7 @@ func TestSignCoversThePublishedViewOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}
-	// The answer key never ships: the signed body carries rates but
-	// no references.
+
 	if len(signed.Catalog.Models) != 1 {
 		t.Fatalf("signed body holds %d entries", len(signed.Catalog.Models))
 	}
@@ -126,8 +120,7 @@ func TestSignCoversThePublishedViewOnly(t *testing.T) {
 	if err := catalog.Verify(signed, pub); err != nil {
 		t.Fatalf("the published view does not verify: %v", err)
 	}
-	// The signature is over exactly the stripped bytes: an attacker
-	// re-attaching the answer key cannot ride the guild's signature.
+
 	tampered := signed
 	tampered.Catalog = protocol.Catalog{Models: challengeDoc(1).Models}
 	if err := catalog.Verify(tampered, pub); err == nil {
@@ -137,14 +130,12 @@ func TestSignCoversThePublishedViewOnly(t *testing.T) {
 
 func TestServiceSeamsAnswerFromTheRightViews(t *testing.T) {
 	svc, path, _ := openFixture(t, 1)
-	// Rates are the public contract: a rates change is a new version
-	// (the bump discipline), unlike a references-only edit below.
+
 	writeDoc(t, path, challengeDoc(2))
 	if _, err := svc.Reload(); err != nil {
 		t.Fatalf("reload: %v", err)
 	}
 
-	// Snapshot and Entries are the published view: no answer key.
 	_, cat, _ := svc.Snapshot()
 	if cat.Models[0].Challenge != nil {
 		t.Error("Snapshot leaked the answer key")
@@ -153,7 +144,6 @@ func TestServiceSeamsAnswerFromTheRightViews(t *testing.T) {
 		t.Error("Entries leaked the answer key")
 	}
 
-	// The behavioral seam reads the private view, keyed by probe.
 	refs, ok := svc.References("mock-8b-q4")
 	if !ok || len(refs) != 2 {
 		t.Fatalf("References = %d keys, %t; want 2", len(refs), ok)
@@ -167,8 +157,7 @@ func TestServiceSeamsAnswerFromTheRightViews(t *testing.T) {
 	if _, ok := svc.References("other-model"); ok {
 		t.Error("an uncovered model produced a reference")
 	}
-	// The references are copies: mutating what the seam handed back
-	// cannot reach the held answer key.
+
 	forged := refs["p_canary"]
 	forged.Canary = "forged"
 	again, _ := svc.References("mock-8b-q4")
@@ -176,7 +165,6 @@ func TestServiceSeamsAnswerFromTheRightViews(t *testing.T) {
 		t.Error("a mutated reference corrupted the held view")
 	}
 
-	// The tolerance seam reads the quant class off the entry.
 	band, ok := svc.Band("mock-8b-q4")
 	if !ok {
 		t.Fatal("the q4_0 entry has no band")
@@ -189,7 +177,6 @@ func TestServiceSeamsAnswerFromTheRightViews(t *testing.T) {
 		t.Error("an uncovered model produced a band")
 	}
 
-	// The pricing seam reads the published view's overrides.
 	if p, ok := svc.Rate("mock-8b-q4", protocol.AssuranceChallengeVerified); !ok ||
 		p.InPer1k != 3 {
 		t.Errorf("Rate(challenge) = %+v, %t", p, ok)
@@ -214,8 +201,6 @@ func TestReloadRefreshesReferencesWithoutABump(t *testing.T) {
 		t.Fatalf("reload: %v", err)
 	}
 
-	// The founder sharpens the answer key; the version stays — the
-	// published bytes do not change, so no bump is owed.
 	d := challengeDoc(2)
 	d.Models[0].Challenge.References[0].Canary = "gamma, then delta"
 	writeDoc(t, path, d)
@@ -230,7 +215,7 @@ func TestReloadRefreshesReferencesWithoutABump(t *testing.T) {
 		refs["p_canary"].Canary != "gamma, then delta" {
 		t.Errorf("the private view kept the stale answer key (ok %t)", ok)
 	}
-	// And the published view stays verbatim what it was.
+
 	_, cat, sig := svc.Snapshot()
 	b, _ := json.Marshal(cat.Models[0].ID)
 	if !strings.Contains(string(b), "mock-8b-q4") || sig == "" {

@@ -86,8 +86,6 @@ type sources struct {
 	readFile func(name string) (string, error)
 }
 
-// execRun runs one command and returns its stdout, bounded by
-// commandTimeout.
 func execRun(name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
@@ -100,7 +98,6 @@ func execRun(name string, args ...string) (string, error) {
 	return out.String(), nil
 }
 
-// osReadFile reads one file as a string.
 func osReadFile(name string) (string, error) {
 	b, err := os.ReadFile(name)
 	if err != nil {
@@ -121,17 +118,10 @@ type osProbe struct {
 	vram  func() (total, free int) // per-call source; nil = none
 }
 
-// newProbe builds a probe over the given sources.
 func newProbe(src sources) *osProbe {
 	return &osProbe{src: src}
 }
 
-// probe merges the cached OS label, the engine's device report,
-// and the per-call VRAM source into one §3 gpu object. When the
-// engine reports a device, that report is the whole label: name
-// and backend as the engine runs them, VRAM zero — the OS's
-// numbers were measured on silicon the engine did not claim, and
-// an unknown is zero, never a guess.
 func (p *osProbe) probe(dev Device) protocol.GPUReport {
 	p.once.Do(p.measure)
 	r := p.label
@@ -150,12 +140,6 @@ func (p *osProbe) probe(dev Device) protocol.GPUReport {
 	return r
 }
 
-// measure derives the static label once. The memory model is
-// platform shape (§3: unified on Apple, discrete elsewhere); the
-// name and backend come from the light probes, in preference
-// order: nvidia-smi (the CUDA bundle's own tool), the amdgpu sysfs
-// files, vulkaninfo --summary, system_profiler on Apple. All are
-// labeling only.
 func (p *osProbe) measure() {
 	p.label = protocol.GPUReport{
 		Backend:     "cpu",
@@ -185,9 +169,6 @@ func (p *osProbe) measure() {
 	// engine or the tools are absent, and an unknown stays zero.
 }
 
-// nvidia queries nvidia-smi for the label and installs VRAM as a
-// per-call source. ok is false when the tool is absent or answers
-// nothing usable.
 func (p *osProbe) nvidia() (name string, vram func() (int, int), ok bool) {
 	out, err := p.src.run(
 		"nvidia-smi",
@@ -219,9 +200,6 @@ func (p *osProbe) nvidia() (name string, vram func() (int, int), ok bool) {
 	return name, query, true
 }
 
-// parseNvidia parses one csv line of nvidia-smi's query output
-// ("NVIDIA GeForce RTX 4090, 24564, 4100" — name, MiB total, MiB
-// free).
 func parseNvidia(out string) (name string, total, free int, ok bool) {
 	line := strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
 	fields := strings.Split(line, ",")
@@ -237,11 +215,6 @@ func parseNvidia(out string) (name string, total, free int, ok bool) {
 	return name, total, free, true
 }
 
-// amdSysfs reads the amdgpu VRAM sysfs files (bytes; DESIGN's
-// vendor matrix — kernel-maintained, no ROCm needed) and installs
-// VRAM as a per-call source. The device name comes from
-// product_name where the kernel exposes it. ok is false when no
-// card exposes the files.
 func (p *osProbe) amdSysfs() (name string, vram func() (int, int), ok bool) {
 	for i := 0; i < 8; i++ {
 		dir := "/sys/class/drm/card" + strconv.Itoa(i) + "/device"
@@ -273,10 +246,6 @@ func (p *osProbe) amdSysfs() (name string, vram func() (int, int), ok bool) {
 	return "", nil, false
 }
 
-// vulkanName reads the first deviceName out of `vulkaninfo
-// --summary`. VRAM from Vulkan's memory heaps is not parsed: the
-// heap layout does not map honestly onto the card's VRAM, so the
-// fields stay zero rather than guess.
 func vulkanName(run func(name string, args ...string) (string, error)) string {
 	out, err := run("vulkaninfo", "--summary")
 	if err != nil {
@@ -294,11 +263,6 @@ func vulkanName(run func(name string, args ...string) (string, error)) string {
 	return ""
 }
 
-// darwinName reads the first display device's model out of
-// `system_profiler SPDisplaysDataType -json`. The wired limit the
-// unified fields would need is not exposed by any public interface,
-// so Apple reports the label and leaves VRAM at zero (§3: zeros,
-// never whole-system RAM).
 func darwinName(run func(name string, args ...string) (string, error)) string {
 	out, err := run("system_profiler", "SPDisplaysDataType", "-json")
 	if err != nil {

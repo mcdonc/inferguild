@@ -1,10 +1,5 @@
 package main
 
-// The fleet view's hall half (#319): the handler over the registry
-// snapshot (ungated here, the gate through its own test), the method
-// refusal, the honest empty fleet, and the member gate on the
-// production mount path.
-
 import (
 	"encoding/json"
 	"io"
@@ -22,9 +17,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// fleetSeed is a three-node fleet for the handler tests: node-1 is
-// alice's, active, serving two models; node-2 is bob's, paused,
-// serving one; node-3 is offline and unbound, serving nothing.
 func fleetSeed() []hub.Node {
 	seen := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
 	return []hub.Node{
@@ -49,8 +41,6 @@ func fleetSeed() []hub.Node {
 	}
 }
 
-// fleetBound binds node-1 to alice and node-2 to bob; node-3 is
-// unbound and reads as "".
 func fleetBound(nodeID string) string {
 	switch nodeID {
 	case "node-1":
@@ -61,14 +51,10 @@ func fleetBound(nodeID string) string {
 	return ""
 }
 
-// fleetCatalog is the Book of Rates the spine reads: two models, the
-// second with no serving node.
 func fleetCatalog() []string {
 	return []string{"mock-8b-q4", "lonely-model"}
 }
 
-// TestFleetHandlerShape pins the snapshot's shape: every node with
-// its member, state, and models, and the catalog spine whole.
 func TestFleetHandlerShape(t *testing.T) {
 	h := fleetHandler(
 		func() []hub.Node { return fleetSeed() },
@@ -118,7 +104,6 @@ func TestFleetHandlerShape(t *testing.T) {
 	}
 }
 
-// TestFleetHandlerMethod pins the refusal: anything but GET is a 405.
 func TestFleetHandlerMethod(t *testing.T) {
 	h := fleetHandler(
 		func() []hub.Node { return nil },
@@ -132,8 +117,6 @@ func TestFleetHandlerMethod(t *testing.T) {
 	}
 }
 
-// TestFleetHandlerEmpty pins the honest empty: no nodes and no
-// catalog read as empty lists, not nulls.
 func TestFleetHandlerEmpty(t *testing.T) {
 	h := fleetHandler(
 		func() []hub.Node { return nil },
@@ -149,9 +132,6 @@ func TestFleetHandlerEmpty(t *testing.T) {
 	}
 }
 
-// TestFleetRouteIsMembersOnly pins the gate on the production mount
-// path: no token or a bad token is a 401, and any member's token
-// opens the guild-wide fleet.
 func TestFleetRouteIsMembersOnly(t *testing.T) {
 	if memberGateOf(nil) != nil {
 		t.Error("memberGateOf(nil) is a gate, want nil (dev posture)")

@@ -74,12 +74,6 @@ func TestSnapshotIsConsistentUnderLiveWrites(t *testing.T) {
 	wg.Wait()
 	after := snapshotEntryCount(t, s)
 
-	// The snapshot is a whole image: its journal replays to a zero
-	// sum (every row is double-entry and Append commits it whole),
-	// and its entry count is within the window the writers were
-	// live. No parity check: two appends per writer iteration are
-	// two independent transactions, and a snapshot between them
-	// holds an odd count of perfectly whole rows.
 	copied, err := ledger.Open(snap)
 	if err != nil {
 		t.Fatalf("Open snapshot: %v", err)
@@ -97,13 +91,10 @@ func TestSnapshotIsConsistentUnderLiveWrites(t *testing.T) {
 	}
 }
 
-// jobName gives each racing writer's pair a unique job id, so the
-// double-entry runs never trip the one-entry-per-job rule.
 func jobName(w, i int) string {
 	return "j-live-" + string(rune('a'+w)) + "-" + string(rune('a'+i%26))
 }
 
-// snapshotEntryCount counts journal rows through the public read.
 func snapshotEntryCount(t *testing.T, s *ledger.Store) int {
 	t.Helper()
 	entries, err := s.Entries()
@@ -113,9 +104,6 @@ func snapshotEntryCount(t *testing.T, s *ledger.Store) int {
 	return len(entries)
 }
 
-// TestSnapshotNamesOrderChronologically pins the retention order:
-// two snapshots sort lexicographically the way they were taken, the
-// fixed-width timestamp's promise.
 func TestSnapshotNamesOrderChronologically(t *testing.T) {
 	s := openStore(t)
 	dir := t.TempDir()
@@ -138,8 +126,6 @@ func TestSnapshotNamesOrderChronologically(t *testing.T) {
 	}
 }
 
-// TestSnapshotRefusesMissingDir pins the loud failure: a backup into
-// a directory that does not exist is an error, not a silent no-op.
 func TestSnapshotRefusesMissingDir(t *testing.T) {
 	s := openStore(t)
 	if _, err := s.Snapshot(""); err == nil {
@@ -150,9 +136,6 @@ func TestSnapshotRefusesMissingDir(t *testing.T) {
 	}
 }
 
-// TestRestoreRebuildsTheLedger pins the restore path end to end at
-// the store level: the restored store replays the same balances and
-// the same entries the source held, on a fresh path in an empty dir.
 func TestRestoreRebuildsTheLedger(t *testing.T) {
 	path := storePath(t)
 	s, err := ledger.Open(path)
@@ -230,9 +213,7 @@ func TestRestoreRebuildsTheLedger(t *testing.T) {
 			t.Fatalf("restored entry #%d = %+v, want %+v", i, e, wantEntries[i])
 		}
 	}
-	// The restore kept writing possible: an append on the restored
-	// store lands and replays — a restored ledger is a working
-	// ledger, not a museum piece.
+
 	if _, err := r.Append(ledger.Entry{
 		Debit:  "dev",
 		Credit: "alice",
@@ -252,9 +233,6 @@ func TestRestoreRebuildsTheLedger(t *testing.T) {
 	}
 }
 
-// TestRestoreRefusals pins the restore's guards: an absent snapshot,
-// a destination that already exists (never restore over a store),
-// and the same path on both sides are all refusals.
 func TestRestoreRefusals(t *testing.T) {
 	s := openStore(t)
 	dir := t.TempDir()
@@ -288,10 +266,6 @@ func TestRestoreRefusals(t *testing.T) {
 	}
 }
 
-// TestRestoreRefusesANonLedgerFile pins the copy verification: a
-// file that is not a ledger store fails the restore, and the
-// unusable copy is removed — the drill fails loudly, never
-// "restored" into a store that cannot boot.
 func TestRestoreRefusesANonLedgerFile(t *testing.T) {
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "fake.db")
@@ -311,9 +285,6 @@ func TestRestoreRefusesANonLedgerFile(t *testing.T) {
 	}
 }
 
-// TestPruneSnapshots pins retention: keep the newest N, delete the
-// rest, and never delete the only copy — keep below 1 is refused,
-// and a prune that has nothing over keep leaves every file.
 func TestPruneSnapshots(t *testing.T) {
 	s := openStore(t)
 	dir := t.TempDir()
@@ -344,7 +315,6 @@ func TestPruneSnapshots(t *testing.T) {
 		}
 	}
 
-	// Nothing over keep: a prune with room to spare deletes nothing.
 	if err := ledger.PruneSnapshots(dir, 5); err != nil {
 		t.Fatalf("PruneSnapshots(keep=5): %v", err)
 	}
@@ -359,7 +329,6 @@ func TestPruneSnapshots(t *testing.T) {
 		t.Fatalf("keep=5 prune left %d files, want 2", remaining)
 	}
 
-	// The only copy: keep=1 over one file leaves it.
 	if err := ledger.PruneSnapshots(dir, 1); err != nil {
 		t.Fatalf("PruneSnapshots(keep=1): %v", err)
 	}

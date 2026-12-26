@@ -1,14 +1,5 @@
 package main
 
-// The guild-status end to end (issue #55): a real guildhall side —
-// hub, relay, ledger, identity, member tokens, both account routes —
-// against a real daemon side — supervisor, dialer, mock engine, the
-// daemon's control socket — with the CLI's two halves run in
-// process. The acceptance pins live here: the report's numbers are
-// the journal's numbers, a member below its floor sees numbers not
-// an error, and the serving state the CLI prints is the capacity
-// advertisement the guildhall holds.
-
 import (
 	"bytes"
 	"context"
@@ -45,28 +36,23 @@ import (
 const (
 	stNodeID  = "n_st"
 	stToken   = "ntok_st"
-	stSpender = "cli"  // the member whose key spends
-	stEarner  = "node" // the member the node is bound to — the credit leg
+	stSpender = "cli"
+	stEarner  = "node"
 	stModel   = "mock-8b-q4"
 )
 
-// statusStack is the whole spike in process, with the account
-// routes mounted and the daemon's control socket listening.
 type statusStack struct {
 	hub       *hub.Hub
 	led       *ledger.Store
 	d         *dial.Dialer
-	state     string // the node's state dir (socket + node.json)
-	sock      string // the control socket's path
+	state     string
+	sock      string
 	srv       *httptest.Server
-	tokKey    string // the spender's API key (plaintext, printed once)
-	earnerKey string // the node member's own key — the page test's identity
+	tokKey    string
+	earnerKey string
 	stop      func()
 }
 
-// startStatusStack wires the stack and waits for the node to be
-// active — the same gate the e2e lane uses, because a node that has
-// not advertised cannot have a serving state to report.
 func startStatusStack(t *testing.T) *statusStack {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
@@ -89,10 +75,7 @@ func startStatusStack(t *testing.T) *statusStack {
 	if err := idm.Bind(stNodeID, stEarner); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
-	// Two credential kinds, two files (#133): the API keys
-	// authenticate the OpenAI surface's chats, the member token
-	// authenticates the member API's tab — the account root's own
-	// surface (#158 retracted the page).
+
 	toks, err := apikey.CreateFile(
 		filepath.Join(t.TempDir(), "api-tokens.json"),
 	)
@@ -113,9 +96,7 @@ func startStatusStack(t *testing.T) *statusStack {
 	}
 
 	h := hub.New(hub.Config{Store: idm, Catalog: cl.Hub})
-	// The relay's identify seam (#133's shape): the API key
-	// names the spender, and a first request ensures the account
-	// before any entry can carry the name.
+
 	identify := func(req *http.Request) (string, string, bool) {
 		tok, ok := membertoken.Bearer(req)
 		if !ok {
@@ -151,10 +132,6 @@ func startStatusStack(t *testing.T) *statusStack {
 	mux.Handle("GET /account/status", acct.StatusHandler())
 	srv := httptest.NewServer(mux)
 
-	// 5ms per token ≈ 200 tok/s: honestly inside the t1 band the
-	// catalog prices the model at, so the plausibility check credits
-	// the job instead of voiding it — the earnings number must be a
-	// credit, not a burn.
 	eng, err := mockengine.New(mockengine.Config{
 		Models:     []mockengine.Model{{ID: stModel, Parallel: 2}},
 		TokenDelay: 5 * time.Millisecond,
@@ -236,7 +213,6 @@ func startStatusStack(t *testing.T) *statusStack {
 		sock: sockSrv.Path(), srv: srv,
 		tokKey: spenderTok, earnerKey: earnerKey, stop: stop}
 
-	// The node is active: the registry holds a real advertisement.
 	statusPoll(t, "node active in the registry", 5*time.Second, func() bool {
 		n, ok := h.Get(stNodeID)
 		return ok && n.Connected && n.State == protocol.NodeStateActive
@@ -262,17 +238,11 @@ func statusPoll(
 	t.Errorf("timed out waiting for %s", what)
 }
 
-// runStatusCapture runs the CLI with the report captured; the exit
-// code and the report come back for the assertions.
 func runStatusCapture(t *testing.T, args []string) (int, string) {
 	code, report, _ := runStatusCaptureErr(t, args)
 	return code, report
 }
 
-// runStatusCaptureErr also captures stderr — the ledger half's
-// skip and refusal notes go there, not to the report. The CLI runs
-// through the real command tree (issue #290); the report's writer
-// is swapped so the assertions read it apart from the stream.
 func runStatusCaptureErr(
 	t *testing.T, args []string,
 ) (int, string, string) {
@@ -286,8 +256,6 @@ func runStatusCaptureErr(
 	return code, buf.String(), errOut
 }
 
-// postChat spends one metered request: the spender's key on the
-// OpenAI surface, the model routed to the stack's node.
 func (s *statusStack) postChat(t *testing.T) {
 	t.Helper()
 	req, err := http.NewRequest(
@@ -316,9 +284,6 @@ func (s *statusStack) postChat(t *testing.T) {
 	}
 }
 
-// earned computes the earner's credited total from the journal —
-// the definition the account surface's earnings number must agree
-// with.
 func earnedBy(t *testing.T, s *ledger.Store, member string) int64 {
 	t.Helper()
 	es, err := s.Entries()
@@ -337,9 +302,6 @@ func earnedBy(t *testing.T, s *ledger.Store, member string) int64 {
 func TestGuildStatusEndToEnd(t *testing.T) {
 	s := startStatusStack(t)
 
-	// Two metered jobs: the spender debits, the node's member earns
-	// (two credit legs — one job's groat leaves no room below zero
-	// for the below-floor state later in the flow).
 	s.postChat(t)
 	statusPoll(
 		t,
@@ -399,9 +361,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 	})
 
 	t.Run("CLI serving state agrees with the capacity ad", func(t *testing.T) {
-		// The daemon's word (the control socket) and the
-		// guildhall's word (the registry's last advertisement)
-		// must say the same thing — one derivation, two skins.
+
 		statusPoll(
 			t,
 			"control-socket state to agree with the registry",
@@ -449,11 +409,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 	})
 
 	t.Run("below floor shows numbers, not an error", func(t *testing.T) {
-		// Spend the node's member into its debt — a debit leg the
-		// journal holds, as any writer's would be — then raise its
-		// floor above the balance. The dispatch gate would refuse
-		// the member's next request, and the account surface must
-		// show both numbers and exit 0 anyway.
+
 		earn := earnedBy(t, s.led, stEarner)
 		if err := s.led.EnsureMember("carol"); err != nil {
 			t.Fatalf("ensure carol: %v", err)
@@ -491,8 +447,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 	})
 
 	t.Run("the retracted account page answers the mux's 404", func(t *testing.T) {
-		// #158: no member-authenticated HTML remains. The route is
-		// unmounted, and the mux's plain 404 is the honest answer.
+
 		req, err := http.NewRequest(http.MethodGet, s.srv.URL+"/account", nil)
 		if err != nil {
 			t.Fatal(err)
@@ -526,10 +481,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	}
 
 	t.Run("pending_no_node_json", func(t *testing.T) {
-		// A live control socket in a dir whose attach never ran (no
-		// node.json): the serving half answers, the ledger half
-		// skips with the errNoIdentity note, and the command still
-		// reports (#250's wait-for-attach posture).
+
 		dir := t.TempDir()
 		fake, err := ctl.Listen(
 			filepath.Join(dir, "guild.sock"),
@@ -560,8 +512,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	})
 
 	t.Run("ledger half alone answers", func(t *testing.T) {
-		// A state dir with an identity but no daemon: no control
-		// socket to ask; the ledger half still reports.
+
 		code, report := runStatusCapture(t, []string{
 			"--guildhall", s.srv.URL,
 			"--state", loneState,
@@ -585,11 +536,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	})
 
 	t.Run("daemon_without_identity", func(t *testing.T) {
-		// A state dir whose daemon runs but whose §2 flow never
-		// completed (no node.json): the serving half answers, the
-		// ledger half skips with a note, and the command still reports.
-		// The name stays short on purpose — it becomes the control
-		// socket's path, and Unix socket paths are bounded.
+
 		dir := t.TempDir()
 		fake, err := ctl.Listen(
 			filepath.Join(dir, "guild.sock"),

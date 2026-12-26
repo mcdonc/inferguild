@@ -14,9 +14,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// listHandler serves GET /invitations: the founder reads the whole
-// attestation chain (the issue's visibility promise); a member
-// reads the invitations they stand behind.
 func (s *inviteSurface) listHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -50,14 +47,6 @@ func (s *inviteSurface) listHandler(
 	_ = enc.Encode(out)
 }
 
-// pendingHandler serves GET /invitations/pending: the queue of
-// drafts awaiting a cosign (#321). Every authenticated member reads
-// it — visibility is not eligibility — and each entry carries its
-// attestation id, so a member can read the queue and run
-// `guild invite cosign <id>` without the sponsor announcing it.
-// The full attestation answers: a member who cosigns sees the whole
-// row anyway, and a reduced shape would push members back to
-// asking the sponsor for the reason. An empty queue answers [].
 func (s *inviteSurface) pendingHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -83,10 +72,6 @@ func (s *inviteSurface) pendingHandler(
 	_ = enc.Encode(out)
 }
 
-// getHandler serves GET /invitations/{id}: one attestation, visible
-// to the founder and the two members whose signatures it carries —
-// nobody else, and with no difference between unknown and
-// unseen (no oracle).
 func (s *inviteSurface) getHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -113,8 +98,6 @@ func (s *inviteSurface) getHandler(
 	s.serveAttestation(w, http.StatusOK, inv)
 }
 
-// maySee answers who can read one attestation: the founder, the
-// sponsor, or the cosigner.
 func (s *inviteSurface) maySee(
 	member string,
 	inv *ledger.Invitation,
@@ -148,7 +131,6 @@ type attestation struct {
 	MintedAt   string `json:"minted_at,omitempty"`
 }
 
-// newAttestation maps a row to its wire shape.
 func newAttestation(inv *ledger.Invitation, s *inviteSurface) attestation {
 	a := attestation{
 		ID: inv.ID, Invitee: inv.Invitee, Email: inv.Email,
@@ -176,10 +158,6 @@ func (s *inviteSurface) serveAttestation(
 	_ = enc.Encode(newAttestation(inv, s))
 }
 
-// expiresOf parses a minted row's expiry for the mail's human
-// date. The mint always stamps a parseable expiry, so the zero
-// value answers only a corrupted row — and the store's own gate
-// would have refused that grant long before the mail.
 func expiresOf(inv *ledger.Invitation) time.Time {
 	t, err := time.Parse(time.RFC3339Nano, inv.Expires)
 	if err != nil {

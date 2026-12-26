@@ -1,12 +1,5 @@
 package main
 
-// The token verbs' founder halves' tests (#191): --member routes
-// the mint to POST /members/{name}/tokens with the founder's
-// Bearer, the member+label pair routes the revoke to
-// /members/{name}/tokens/revoke, and a half pair (a member with no
-// label) is a usage refusal. The hall-side halves — the gate, the
-// store — are pinned in the guildhall package.
-
 import (
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +7,6 @@ import (
 	"testing"
 )
 
-// tokenStub boots a capture server over the founder token routes
-// and records the last call's path, body, and Bearer.
 type tokenStub struct {
 	srv    *httptest.Server
 	path   string
@@ -23,7 +14,6 @@ type tokenStub struct {
 	bearer string
 }
 
-// newTokenStub answers the founder routes with reply at status.
 func newTokenStub(t *testing.T, reply string, status int) *tokenStub {
 	t.Helper()
 	st := &tokenStub{}
@@ -46,11 +36,6 @@ func newTokenStub(t *testing.T, reply string, status int) *tokenStub {
 	return st
 }
 
-// TestIssueForMember pins the founder's mint: the label and
-// the path name the target, the founder key rides the header, and
-// the token prints once. The notice rides stderr as plain lines
-// (#356): the shown-once fact and the founder's revoke command, and
-// no log record.
 func TestIssueForMember(t *testing.T) {
 	st := newTokenStub(t,
 		`{"member":"ada","label":"laptop-openai","token":"sk_test"}`,
@@ -81,10 +66,6 @@ func TestIssueForMember(t *testing.T) {
 	}
 }
 
-// TestIssueOwnMember pins the member's own mint (#356's notice):
-// the token is the only thing on stdout, and the notice carries the
-// member's-own revoke hint — the generic `guild revoke`, never the
-// founder's pair — and no log record.
 func TestIssueOwnMember(t *testing.T) {
 	st := newTokenStub(t,
 		`{"member":"ada","label":"laptop-openai","token":"sk_test"}`,
@@ -112,10 +93,6 @@ func TestIssueOwnMember(t *testing.T) {
 	}
 }
 
-// TestIssueForMemberOmittingMember pins the hint's source: the
-// founder's revoke hint comes from the flags, not the reply, so a
-// hall answer that omits the member still names the founder's act
-// rather than degrading to the member's-own revoke.
 func TestIssueForMemberOmittingMember(t *testing.T) {
 	st := newTokenStub(t,
 		`{"label":"laptop-openai","token":"sk_test"}`,
@@ -132,8 +109,6 @@ func TestIssueForMemberOmittingMember(t *testing.T) {
 	}
 }
 
-// TestRevokePair pins the founder's revoke: the pair rides
-// the path and the label lands in the body.
 func TestRevokePair(t *testing.T) {
 	st := newTokenStub(t,
 		`{"status":"revoked","revoked":2,"member":"ada","label":"phone"}`,
@@ -153,7 +128,7 @@ func TestRevokePair(t *testing.T) {
 	if !strings.Contains(st.body, "phone") {
 		t.Fatalf("founder revoke body lost the label: %s", st.body)
 	}
-	// A half pair — a member with no label — is a usage refusal.
+
 	if code, _, _ := execGuild(t, "revoke",
 		"ada", "--hall", st.srv.URL,
 	); code != 2 {

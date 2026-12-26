@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// fakeClock is the tracker's injectable clock: tests move it by
-// hand, so every era boundary and bucket edge is exact.
 type fakeClock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -124,39 +122,31 @@ type fakePruneError struct{}
 
 func (*fakePruneError) Error() string { return "fake prune failure" }
 
-// base is the tests' clock origin: 10:30 UTC, mid-hour, so the
-// bucket-split tests cross a real boundary.
 func base() time.Time {
 	return time.Date(2026, 1, 1, 10, 30, 0, 0, time.UTC)
 }
 
-// newTestTracker builds a tracker on the fake clock with the real
-// bucket size and no flush loop — tests drive Flush by hand.
 func newTestTracker(t *testing.T, store Store) (*Tracker, *fakeClock) {
 	t.Helper()
 	clock := &fakeClock{t: base()}
 	tr := New(Config{
 		Store:      store,
 		Now:        clock.Now,
-		FlushEvery: -1, // no loop
+		FlushEvery: -1,
 	})
 	tr.Start()
 	return tr, clock
 }
 
-// TestEraBanksAdvertisedAndOffered pins the measure's core: the ad
-// up is advertised time, the ad active is offered time, a state flip
-// banks the old era and counts churn, and the session end banks the
-// last era and counts churn too.
 func TestEraBanksAdvertisedAndOffered(t *testing.T) {
 	tr, clock := newTestTracker(t, nil)
 	defer tr.Close()
 
 	tr.Advertised("n1", "active")
 	clock.Advance(90 * time.Second)
-	tr.Advertised("n1", "paused") // flip: the active era banks 90s
+	tr.Advertised("n1", "paused")
 	clock.Advance(60 * time.Second)
-	tr.Disconnected("n1") // the paused era banks 60s, churn again
+	tr.Disconnected("n1")
 
 	tot := tr.Snapshot()["n1"]
 	if tot.Node != "n1" {
@@ -175,8 +165,6 @@ func TestEraBanksAdvertisedAndOffered(t *testing.T) {
 	}
 }
 
-// TestFirstAdIsNotChurn pins the era's opening: a node's first ad
-// opens the era without counting churn; only its end counts.
 func TestFirstAdIsNotChurn(t *testing.T) {
 	tr, clock := newTestTracker(t, nil)
 	defer tr.Close()
@@ -196,19 +184,16 @@ func TestFirstAdIsNotChurn(t *testing.T) {
 	}
 }
 
-// TestReconnectChurn pins the session-end churn across a reconnect:
-// down, up, down — two churns, and the elapsed time banks across
-// both eras.
 func TestReconnectChurn(t *testing.T) {
 	tr, clock := newTestTracker(t, nil)
 	defer tr.Close()
 
 	tr.Advertised("n1", "active")
 	clock.Advance(60 * time.Second)
-	tr.Disconnected("n1") // churn 1
+	tr.Disconnected("n1")
 	tr.Advertised("n1", "active")
 	clock.Advance(60 * time.Second)
-	tr.Disconnected("n1") // churn 2
+	tr.Disconnected("n1")
 
 	tot := tr.Snapshot()["n1"]
 	if tot.Transitions != 2 {
@@ -219,17 +204,13 @@ func TestReconnectChurn(t *testing.T) {
 	}
 }
 
-// TestBucketSplit pins the boundary walk: an era opening mid-hour
-// and closing past the next boundary banks each hour's share, and a
-// mid-bucket accumulation never re-banks the previous walk's time.
 func TestBucketSplit(t *testing.T) {
 	store := newFakeStore()
 	tr, clock := newTestTracker(t, store)
 	defer tr.Close()
 
-	// base is 10:30 — the era opens mid-bucket and crosses 11:00.
 	tr.Advertised("n1", "active")
-	clock.Advance(75 * time.Minute) // closes at 11:45
+	clock.Advance(75 * time.Minute)
 	tr.Disconnected("n1")
 
 	hour10 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
@@ -248,20 +229,17 @@ func TestBucketSplit(t *testing.T) {
 	}
 }
 
-// TestMidEraFlushNoDoubleCount pins the flushed boundary: a flush
-// mid-era banks the elapsed time, and the era's close banks only
-// what came after — the same span is never banked twice.
 func TestMidEraFlushNoDoubleCount(t *testing.T) {
 	tr, clock := newTestTracker(t, nil)
 	defer tr.Close()
 
 	tr.Advertised("n1", "active")
 	clock.Advance(60 * time.Second)
-	tr.Flush() // banks 60s of the open era
+	tr.Flush()
 	clock.Advance(30 * time.Second)
-	tr.Flush() // banks 30s more
+	tr.Flush()
 	clock.Advance(60 * time.Second)
-	tr.Disconnected("n1") // banks the last 60s
+	tr.Disconnected("n1")
 
 	tot := tr.Snapshot()["n1"]
 	if tot.AdvertisedMs != 150_000 {
@@ -270,9 +248,6 @@ func TestMidEraFlushNoDoubleCount(t *testing.T) {
 	}
 }
 
-// TestCountersLandInCurrentBucket pins the job feeds: receipts and
-// interruptions land in the node's hour bucket at the counting
-// instant.
 func TestCountersLandInCurrentBucket(t *testing.T) {
 	tr, clock := newTestTracker(t, nil)
 	defer tr.Close()
@@ -282,7 +257,7 @@ func TestCountersLandInCurrentBucket(t *testing.T) {
 	tr.Interrupted("n1", 3)
 	clock.Advance(time.Hour)
 	tr.Served("n2")
-	tr.Interrupted("n2", 0) // zero is a no-op, not a bucket-maker
+	tr.Interrupted("n2", 0)
 
 	tot1 := tr.Snapshot()["n1"]
 	if tot1.Completed != 2 || tot1.Interrupted != 3 {
@@ -330,9 +305,6 @@ func TestStoreRoundTrip(t *testing.T) {
 	}
 }
 
-// TestWindowFade pins the window's edge: a bucket older than the
-// window leaves memory and the store alike, and the store's prune
-// rides the same cutoff.
 func TestWindowFade(t *testing.T) {
 	store := newFakeStore()
 	clock := &fakeClock{t: base()}
@@ -346,9 +318,6 @@ func TestWindowFade(t *testing.T) {
 	tr.Start()
 	defer tr.Close()
 
-	// An era at base (10:30), banked, then the clock jumps two
-	// hours and a day: the 10:00 bucket is outside the window. The
-	// era closes mid-bucket, so its churn rides the same row.
 	tr.Advertised("n1", "active")
 	clock.Advance(15 * time.Minute)
 	tr.Disconnected("n1")
@@ -375,8 +344,6 @@ func TestWindowFade(t *testing.T) {
 	}
 }
 
-// TestSaveFailureStaysDirty pins the retry: a failed save keeps the
-// bucket dirty, and the next flush lands it.
 func TestSaveFailureStaysDirty(t *testing.T) {
 	store := newFakeStore()
 	store.fails = 1
@@ -386,21 +353,17 @@ func TestSaveFailureStaysDirty(t *testing.T) {
 	tr.Advertised("n1", "active")
 	clock.Advance(60 * time.Second)
 	tr.Disconnected("n1")
-	tr.Flush() // the save fails; the bucket must stay dirty
+	tr.Flush()
 	if store.count(t) != 0 {
 		t.Fatalf("store rows after failed save = %d, want 0", store.count(t))
 	}
 
-	tr.Flush() // the retry lands it
+	tr.Flush()
 	if store.count(t) != 1 {
 		t.Errorf("store rows after retry = %d, want 1", store.count(t))
 	}
 }
 
-// TestPruneRetry pins the prune retry: a failed prune leaves the
-// prune clock behind, so the next flush tries again. Had the clock
-// advanced before the DELETE ran, a failed prune would wait a whole
-// bucket size for its retry.
 func TestPruneRetry(t *testing.T) {
 	store := newFakeStore()
 	tr, _ := newTestTracker(t, store)
@@ -408,7 +371,7 @@ func TestPruneRetry(t *testing.T) {
 
 	store.failPrune = true
 	tr.Advertised("n1", "active")
-	tr.Flush() // the prune fails; the clock must stay behind
+	tr.Flush()
 
 	if store.pruneCount() != 0 {
 		t.Fatalf("prunes recorded after a failed prune = %d, want 0",
@@ -416,7 +379,7 @@ func TestPruneRetry(t *testing.T) {
 	}
 
 	store.failPrune = false
-	tr.Flush() // the retry lands
+	tr.Flush()
 
 	if store.pruneCount() != 1 {
 		t.Errorf("prunes recorded after the retry = %d, want 1",
@@ -424,8 +387,6 @@ func TestPruneRetry(t *testing.T) {
 	}
 }
 
-// TestFlushLoopBanksWithoutHandDriving pins the ticker path: with a
-// real flush cadence, the open era's elapsed time banks on its own.
 func TestFlushLoopBanksWithoutHandDriving(t *testing.T) {
 	store := newFakeStore()
 	clock := &fakeClock{t: base()}
@@ -505,8 +466,7 @@ func TestLoadFailureRefusesToPersist(t *testing.T) {
 	store := newFakeStore()
 	store.failLoad = true
 	hour := base().Truncate(BucketSize)
-	// A stored row with distinctive values — the partial history must
-	// not overwrite it.
+
 	store.rows[keyOf("n1", hour)] = Bucket{
 		Node: "n1", Start: hour,
 		AdvertisedMs: 111, OfferedMs: 222,
@@ -518,13 +478,13 @@ func TestLoadFailureRefusesToPersist(t *testing.T) {
 
 	tr.Advertised("n1", "active")
 	clock.Advance(90 * time.Second)
-	tr.Flush() // banks the era in memory; the save is refused
+	tr.Flush()
 
 	got := store.row(t, "n1", base())
 	if got.OfferedMs != 222 || got.Completed != 99 || got.Interrupted != 7 {
 		t.Errorf("stored row was overwritten by a partial history: %+v", got)
 	}
-	// The run still measures: the in-memory window holds the era.
+
 	if snap := tr.Snapshot(); snap["n1"].AdvertisedMs != 90_000 {
 		t.Errorf("in-memory AdvertisedMs = %d, want 90000",
 			snap["n1"].AdvertisedMs)
@@ -536,12 +496,6 @@ func TestLoadFailureRefusesToPersist(t *testing.T) {
 	}
 }
 
-// TestStopCountingInterruptions pins #270's review fix: at shutdown
-// the guildhall ends the sessions, so the interruptions that follow
-// are not the nodes'. StopCountingInterruptions gates the Interrupted
-// feed; the receipt (Served) and the session end (Disconnected) still
-// count — the ad was up until the guildhall went down, and the
-// session did end.
 func TestStopCountingInterruptions(t *testing.T) {
 	tr, clock := newTestTracker(t, nil)
 	defer tr.Close()
@@ -550,9 +504,9 @@ func TestStopCountingInterruptions(t *testing.T) {
 	clock.Advance(60 * time.Second)
 	tr.StopCountingInterruptions()
 
-	tr.Interrupted("n1", 3) // the guildhall ended the work, not the node
-	tr.Served("n1")         // the receipt still counts
-	tr.Disconnected("n1")   // the session end still banks and churns
+	tr.Interrupted("n1", 3)
+	tr.Served("n1")
+	tr.Disconnected("n1")
 
 	snap := tr.Snapshot()
 	tot := snap["n1"]

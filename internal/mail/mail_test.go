@@ -15,9 +15,6 @@ import (
 	"time"
 )
 
-// scratch is the issue's scratch SMTP listener: a minimal relay on
-// a loopback port that records what one client sent and speaks
-// enough of RFC 5321 for net/smtp to complete a transaction.
 type scratch struct {
 	ln       net.Listener
 	from     string
@@ -27,19 +24,11 @@ type scratch struct {
 	cert     *tls.Certificate
 }
 
-// serveScratch listens on 127.0.0.1 and serves one SMTP session in
-// the background. The exchange is fixed: greeting, EHLO (with
-// STARTTLS advertised when asked), MAIL, RCPT, DATA, QUIT.
 func serveScratch(t *testing.T, advertiseSTARTTLS bool) *scratch {
 	t.Helper()
 	return serveScratchOn(t, "127.0.0.1:0", advertiseSTARTTLS, nil)
 }
 
-// serveScratchOn is serveScratch on a chosen listen address, with
-// an optional certificate: when cert is non-nil and STARTTLS is
-// advertised, the relay completes the handshake with it — the shape
-// of a real postfix on loopback, offering a certificate the dial
-// host cannot match (#322).
 func serveScratchOn(
 	t *testing.T,
 	addr string,
@@ -133,10 +122,6 @@ func serveScratchOn(
 	return s
 }
 
-// TestSendAgainstScratchListener is the acceptance proof: the mint's
-// mail rides a real SMTP conversation to a scratch listener, and the
-// message arrives whole — headers, body, and the envelope the relay
-// saw.
 func TestSendAgainstScratchListener(t *testing.T) {
 	s := serveScratch(t, false)
 	sender := &SMTP{Addr: s.ln.Addr().String(), From: "hall@guild.example"}
@@ -147,7 +132,7 @@ func TestSendAgainstScratchListener(t *testing.T) {
 		t.Fatalf("Send: %v", err)
 	}
 	if s.from != "<hall@guild.example>" || s.to != "<cy@example.com>" {
-		// net/smtp wraps both envelope addresses in angle brackets.
+
 		t.Fatalf("envelope = %q → %q", s.from, s.to)
 	}
 	for _, want := range []string{
@@ -164,11 +149,6 @@ func TestSendAgainstScratchListener(t *testing.T) {
 	}
 }
 
-// selfSignedCert mints a throwaway self-signed certificate: no CA
-// stands behind it, and its names match no dial host. It is the
-// shape of the certificate a loopback relay presents — the box's own
-// postfix offering the public hostname's cert — and the shape the
-// hall must not refuse on loopback (#322).
 func selfSignedCert(t *testing.T, dnsNames ...string) *tls.Certificate {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -202,11 +182,6 @@ func selfSignedCert(t *testing.T, dnsNames ...string) *tls.Certificate {
 	}
 }
 
-// TestSendThroughSelfSignedLoopbackRelay is #322's acceptance proof:
-// a relay on loopback advertising STARTTLS with a certificate the
-// dial host cannot match — the box's own postfix, offering the public
-// hostname's cert — completes the session. All three loopback forms
-// take the skip branch: 127.0.0.1, ::1, and localhost.
 func TestSendThroughSelfSignedLoopbackRelay(t *testing.T) {
 	for _, tc := range []struct{ name, listen, dial string }{
 		{"ipv4", "127.0.0.1:0", "127.0.0.1"},
@@ -246,15 +221,9 @@ func TestSendThroughSelfSignedLoopbackRelay(t *testing.T) {
 	}
 }
 
-// TestSendRefusesUntrustedCertOffLoopback pins the other half of
-// #322: strict verification survives for every relay that is not the
-// box's own. A self-signed certificate on a non-loopback relay fails
-// the handshake — the same class of failure the hall saw in
-// production before the loopback branch.
 func TestSendRefusesUntrustedCertOffLoopback(t *testing.T) {
 	addr := nonLoopbackIP(t)
-	// The address is bindable-in-name-only on some machines; a
-	// listen failure there is an environment gap, not a defect.
+
 	probe, err := net.Listen("tcp", net.JoinHostPort(addr, "0"))
 	if err != nil {
 		t.Skipf("cannot bind a relay to %s: %v", addr, err)
@@ -278,9 +247,6 @@ func TestSendRefusesUntrustedCertOffLoopback(t *testing.T) {
 	}
 }
 
-// nonLoopbackIP returns the machine's first non-loopback IPv4
-// address, for binding a relay the dial host cannot be. Skips the
-// test when the machine has none.
 func nonLoopbackIP(t *testing.T) string {
 	t.Helper()
 	addrs, err := net.InterfaceAddrs()
@@ -305,9 +271,6 @@ func nonLoopbackIP(t *testing.T) string {
 	return ""
 }
 
-// TestIsLoopbackHost pins the detection the skip branch keys on: the
-// literal loopback addresses and the name localhost, and nothing
-// else.
 func TestIsLoopbackHost(t *testing.T) {
 	yes := []string{
 		"127.0.0.1", "127.0.1.1", "::1", "localhost", "LOCALHOST",
@@ -329,11 +292,8 @@ func TestIsLoopbackHost(t *testing.T) {
 	}
 }
 
-// TestSendFailsOnDeadRelay pins the degradation the issue demands:
-// a dead relay is an error, the caller's signal to log loudly and
-// leave the mint standing.
 func TestSendFailsOnDeadRelay(t *testing.T) {
-	// Port 1 on the loopback: nothing listens there.
+
 	sender := &SMTP{Addr: "127.0.0.1:1", From: "hall@guild.example"}
 	if err := sender.Send(
 		"cy@example.com", "subject", "body",
@@ -358,7 +318,7 @@ func TestSendBoundsAHungRelay(t *testing.T) {
 			return
 		}
 		close(accepted)
-		// Hold the socket open, say nothing.
+
 		time.Sleep(5 * time.Second)
 		conn.Close()
 	}()
@@ -385,9 +345,6 @@ func TestSendBoundsAHungRelay(t *testing.T) {
 	}
 }
 
-// TestRenderDots pins the RFC 5321 dot-stuffing: a body line that
-// starts with a dot travels doubled, so it cannot end the DATA
-// early.
 func TestRenderDots(t *testing.T) {
 	msg := string(render(
 		"hall@guild.example", "cy@example.com", "subject",
@@ -401,8 +358,6 @@ func TestRenderDots(t *testing.T) {
 	}
 }
 
-// TestSendRefusesHeaderBreaks pins the injection gate: a line break
-// in the recipient or the subject never reaches the wire.
 func TestSendRefusesHeaderBreaks(t *testing.T) {
 	s := serveScratch(t, false)
 	sender := &SMTP{Addr: s.ln.Addr().String(), From: "hall@guild.example"}

@@ -25,15 +25,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// The e2e shape from the issue's acceptance: a real hub, a real
-// relay, a real dialer, a real engine supervisor, a real jobs
-// runner, and the real mock engine — every layer in the path, none
-// faked. One server carries the guildhall's two surfaces; a second
-// carries the engine. It lives under daemon/ because it composes
-// both components' internals (daemon/internal/*, internal/relay),
-// which only a node-rooted package may import — the same
-// composition the umbrella's e2e harness lane will need later.
-
 const (
 	e2eNodeID   = "n_e2e"
 	e2eToken    = "ntok_e2e_secret"
@@ -41,19 +32,16 @@ const (
 	e2eIdentity = "mock-e2e b0"
 )
 
-// e2eStack is the whole spike in-process.
 type e2eStack struct {
 	hub     *hub.Hub
-	srv     *httptest.Server // guildhall: /node + /v1/chat/completions
+	srv     *httptest.Server
 	engine  *mockengine.Engine
 	engineS *httptest.Server
 	capture *engineCapture
-	cl      *catalogLoop // the trust boundary's fixture (#43)
-	stop    func()       // stops dialer and supervisor
+	cl      *catalogLoop
+	stop    func()
 }
 
-// engineCapture records the last engine request body — the fidelity
-// probe for the whole relay path.
 type engineCapture struct {
 	body chan string
 }
@@ -70,22 +58,15 @@ func (c *engineCapture) wrap(next http.Handler) http.Handler {
 		b, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(
 			bytes.NewReader(b),
-		) // put it back first — a full channel must not strand a consumed body
+		)
 		c.body <- string(b)
 		next.ServeHTTP(w, r)
 	})
 }
 
-// startE2E wires the full stack and waits for the node to register
-// as active — the supervisor's first probe and benchmark gate the
-// advertisement (a node may not say active before it generated).
 func startE2E(t *testing.T) *e2eStack {
 	t.Helper()
 
-	// The trust boundary in the loop (#43): the signed catalog the
-	// hub publishes, the guild key's public half pinned in the
-	// store, and every gate (advertisement, job resolution) reading
-	// it — attach mode with the real machinery.
 	cl := newCatalogLoop(t, e2eModel)
 
 	h := hub.New(
@@ -94,9 +75,7 @@ func startE2E(t *testing.T) *e2eStack {
 			Catalog: cl.Hub,
 		},
 	)
-	// The relay runs the attestation gate over the same Book of
-	// Rates the hub publishes (#44): the node's advertised digests
-	// route only where the signed catalog confirms them.
+
 	r := relay.New(
 		relay.Config{Hub: h, Billing: &relay.Billing{Catalog: cl.Rates}},
 	)
@@ -115,18 +94,14 @@ func startE2E(t *testing.T) *e2eStack {
 	capture := &engineCapture{body: make(chan string, 8)}
 	engineS := httptest.NewServer(capture.wrap(eng.Handler()))
 
-	// main's wiring shape (#21): the supervisor composes the
-	// advertisement — its own facts plus the GPU probe over the
-	// engine-reported device; the session stamps queue.depth per
-	// frame. The resolver order is main's, unclosed over.
 	sup := engine.New(engine.Config{
 		Identity:       e2eIdentity,
 		URL:            engineS.URL,
 		Models:         []engine.ModelSpec{{ID: e2eModel}},
 		GPUProbe:       gpu.OS,
-		Verifier:       cl.Store, // no verified manifest, no advertisement (#43)
+		Verifier:       cl.Store,
 		HealthInterval: 10 * time.Millisecond,
-		// one startup benchmark; the cadence is #16's own test's job
+
 		BenchInterval: time.Hour,
 		Log:           discardLogger(),
 	})
@@ -144,7 +119,7 @@ func startE2E(t *testing.T) *e2eStack {
 		},
 		Capacity: sup.Capacity,
 		Jobs:     runner.Run,
-		// every catalog.update is signature-checked, then hashed (#43)
+
 		Catalog:    cl.Store.SetCatalog,
 		MinBackoff: 5 * time.Millisecond,
 		MaxBackoff: 20 * time.Millisecond,
@@ -152,8 +127,7 @@ func startE2E(t *testing.T) *e2eStack {
 		Heartbeat:  25 * time.Millisecond,
 		Log:        discardLogger(),
 	})
-	// §1.3's "and on change": supervisor flips become out-of-band
-	// advertisements — the real wiring's shape.
+
 	go func() {
 		for range sup.Changes() {
 			d.Notify()
@@ -195,14 +169,10 @@ func startE2E(t *testing.T) *e2eStack {
 	return s
 }
 
-// discardLogger keeps the e2e output clean; the components' logs are
-// their own tests' concern.
 func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// chatBodyE2E builds a client request body; extra appends more
-// members (the fidelity fixture's unknown field).
 func chatBodyE2E(model, content string, stream bool, extra ...string) string {
 	s := fmt.Sprintf(
 		`{"model":%q,"messages":[{"role":"user","content":%q}]`,
@@ -218,8 +188,6 @@ func chatBodyE2E(model, content string, stream bool, extra ...string) string {
 	return s + "}"
 }
 
-// ssePayloads drains an SSE response into its data: payloads
-// ([DONE] included).
 func ssePayloads(t *testing.T, resp *http.Response) []string {
 	t.Helper()
 	var out []string
@@ -238,8 +206,6 @@ func ssePayloads(t *testing.T, resp *http.Response) []string {
 	return out
 }
 
-// decodeChoice reads one chunk's first choice: role, content,
-// finish reason.
 func decodeChoice(t *testing.T, payload string) (string, string, string) {
 	t.Helper()
 	var c struct {
@@ -284,17 +250,10 @@ func identity() func(time.Duration) time.Duration {
 	return func(d time.Duration) time.Duration { return d }
 }
 
-// mockReply is the reply the client sees for n streamed tokens: the
-// mock emits "mock" per chunk, and the relay concatenates deltas
-// verbatim — no separators are invented on the way through.
 func mockReply(n int) string {
 	return strings.Repeat("mock", n)
 }
 
-// TestE2EStreamingThroughDaemon is the spike's first end-to-end
-// request: a client POST streams a live node's answer — role chunk,
-// content, finish, usage, [DONE] — and the request the engine saw
-// still carries the client's unknown fields plus the resolved model.
 func TestE2EStreamingThroughDaemon(t *testing.T) {
 	s := startE2E(t)
 
@@ -345,9 +304,6 @@ func TestE2EStreamingThroughDaemon(t *testing.T) {
 		t.Fatalf("finish %q", finish)
 	}
 
-	// The capture holds every chat POST — the supervisor's startup
-	// benchmark among them — so scan for the job's request (the one
-	// carrying the client's fields), not the first arrival.
 	deadline := time.After(2 * time.Second)
 	for {
 		found := false
@@ -380,7 +336,6 @@ func TestE2EStreamingThroughDaemon(t *testing.T) {
 	}
 }
 
-// TestE2ENonStreaming pins the buffered path through the full stack.
 func TestE2ENonStreaming(t *testing.T) {
 	s := startE2E(t)
 
@@ -420,10 +375,6 @@ func TestE2ENonStreaming(t *testing.T) {
 	}
 }
 
-// TestE2EClientDisconnectCancelsEngine pins §5 end to end: the client
-// walks away mid-stream, the gateway sends job.cancel, the daemon
-// aborts the engine request — and the mock engine counts the abort,
-// the engine-side proof that the whole chain cancelled.
 func TestE2EClientDisconnectCancelsEngine(t *testing.T) {
 	s := startE2E(t)
 
@@ -483,7 +434,7 @@ func TestE2ENodeDeathFailsClient(t *testing.T) {
 	if !sc.Scan() {
 		t.Fatalf("no first SSE line")
 	}
-	s.stop() // the daemon dies mid-stream
+	s.stop()
 
 	payloads := ssePayloads(t, resp)
 	joined := strings.Join(payloads, "\n")
@@ -566,8 +517,6 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 		t.Errorf("queue depth = %d, want 0 at rest", frame.Queue.Depth)
 	}
 
-	// The depth rises with an in-flight job: a long streaming
-	// request holds the queue open long enough to observe.
 	streamed := make(chan error, 1)
 	go func() {
 		resp, err := http.Post(
@@ -609,9 +558,6 @@ func waitQueueDepth(t *testing.T, h *hub.Hub, want int) {
 	t.Fatalf("queue depth never reached %d (last frame: %+v)", want, n.Capacity)
 }
 
-// stubCreds is a fixed identity for tests that need a non-nil
-// dial.Credentials but no state dir. The real thing is the state
-// dir's node.json (#250).
 type stubCreds struct{ id, tok string }
 
 func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }

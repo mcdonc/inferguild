@@ -14,14 +14,13 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// fixtureDoc is a valid one-model document.
 func fixtureDoc(version int) catalog.Document {
 	return catalog.Document{
 		Version: version,
 		Models: []protocol.ModelEntry{{
 			ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
 			Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
-			// DESIGN's tier anchor: t3 is 16–24GB, ~25–40 tok/s.
+
 			TierMin: "t3",
 			Files: []protocol.ModelFile{{
 				Name:   "mock-8b-q4.gguf",
@@ -33,10 +32,6 @@ func fixtureDoc(version int) catalog.Document {
 	}
 }
 
-// badSet is one artifact set of the named format carrying one
-// well-formed file — the seed the Validate table's mutations bend.
-// The url is empty on purpose: an attached set is hashed where it
-// lies, never fetched, so a set line owes no transport.
 func badSet(format string) []protocol.ArtifactSet {
 	return []protocol.ArtifactSet{{
 		Format: format,
@@ -48,7 +43,6 @@ func badSet(format string) []protocol.ArtifactSet {
 	}}
 }
 
-// writeTemp parks b in a temp file and returns the path.
 func writeTemp(t *testing.T, b []byte) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "f")
@@ -58,12 +52,6 @@ func writeTemp(t *testing.T, b []byte) string {
 	return p
 }
 
-// TestTierPriceColumn pins the price column (#150): the class's
-// price answers from the table — the founder's ladder, byte for
-// byte (1/2, 2/4, 3/6, 4/8, 6/12; the out half at twice the in
-// half) — so the bless's suggestion and the founder's hand-set
-// prices stay commensurable by construction. An unknown class
-// prices nothing.
 func TestTierPriceColumn(t *testing.T) {
 	want := map[string][2]int64{
 		"t1": {1, 2},
@@ -87,10 +75,6 @@ func TestTierPriceColumn(t *testing.T) {
 	}
 }
 
-// TestSmallestTierFor pins the band walk (#150): the smallest
-// class whose ceiling holds the need — boundaries inclusive at
-// the ceiling, and the ceilingless top class catches what the
-// table cannot bound.
 func TestSmallestTierFor(t *testing.T) {
 	cases := []struct {
 		need int64
@@ -113,11 +97,6 @@ func TestSmallestTierFor(t *testing.T) {
 		}
 	}
 
-	// The map and the walk stay in sync: a class the table names
-	// but the walk cannot reach is a class the suggestion never
-	// returns. The ceiling rung proves each class's own band
-	// selects it; the top class proves by its floor, its ceiling
-	// being none.
 	for _, id := range []string{"t1", "t2", "t3", "t4", "t5"} {
 		cl, ok := catalog.TierOf(id)
 		if !ok {
@@ -134,10 +113,6 @@ func TestSmallestTierFor(t *testing.T) {
 	}
 }
 
-// TestAttachedContainers pins the identity-level entries (#89): a
-// model entry carries the attached containers — a safetensors index
-// plus its shards, a .rad container, a second GGUF — url-less,
-// one set per format, and the signature covers every set's bytes.
 func TestAttachedContainers(t *testing.T) {
 	doc := fixtureDoc(1)
 	doc.Models[0].Artifacts = []protocol.ArtifactSet{
@@ -180,8 +155,6 @@ func TestAttachedContainers(t *testing.T) {
 		t.Fatalf("the identity-level entry does not validate: %v", err)
 	}
 
-	// The round trip: what the guildhall signs, a node verifies —
-	// every container's hashes travel inside the signature.
 	_, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +197,6 @@ func TestAttachedContainers(t *testing.T) {
 	}
 }
 
-// genKey mints an in-memory key pair.
 func genKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(nil)
@@ -234,7 +206,6 @@ func genKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	return pub, priv
 }
 
-// signFixture signs fixtureDoc's shape at version.
 func signFixture(
 	t *testing.T,
 	version int,
@@ -248,9 +219,6 @@ func signFixture(
 	return s
 }
 
-// TestSignVerifyRoundTrip pins the acceptance round trip: a
-// document signed with the guild key verifies against the public
-// key — signature prefixed, version and body intact.
 func TestSignVerifyRoundTrip(t *testing.T) {
 	pub, priv := genKey(t)
 	s := signFixture(t, 14, priv)
@@ -272,14 +240,10 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 	}
 }
 
-// TestTamperedCatalogFails pins the other acceptance half: a
-// tampered body, a moved version, an unsigned catalog, a malformed
-// signature, and the wrong key all fail verification.
 func TestTamperedCatalogFails(t *testing.T) {
 	pub, priv := genKey(t)
 	s := signFixture(t, 14, priv)
 
-	// A tampered price.
 	tamperedPrice := s
 	tamperedPrice.Catalog.Models[0].Price.OutPer1k = 99
 	if err := catalog.Verify(tamperedPrice, pub); err == nil {
@@ -288,28 +252,24 @@ func TestTamperedCatalogFails(t *testing.T) {
 		)
 	}
 
-	// A tampered file hash.
 	tamperedHash := s
 	tamperedHash.Catalog.Models[0].Files[0].SHA256 = strings.Repeat("ab12", 16)
 	if err := catalog.Verify(tamperedHash, pub); err == nil {
 		t.Fatal("a tampered file hash verified")
 	}
 
-	// A moved version: same bytes relabeled.
 	moved := s
 	moved.Version = 15
 	if err := catalog.Verify(moved, pub); err == nil {
 		t.Fatal("a version relabel verified — the signature covers the version")
 	}
 
-	// Unsigned.
 	unsigned := s
 	unsigned.Signature = ""
 	if err := catalog.Verify(unsigned, pub); err == nil {
 		t.Fatal("an unsigned catalog verified")
 	}
 
-	// Malformed signatures.
 	for _, bad := range []string{
 		"not-a-sig",
 		catalog.SigPrefix + "!!!",
@@ -322,16 +282,12 @@ func TestTamperedCatalogFails(t *testing.T) {
 		}
 	}
 
-	// The wrong key.
 	otherPub, _ := genKey(t)
 	if err := catalog.Verify(s, otherPub); err == nil {
 		t.Fatal("a signature verified against a key that did not sign it")
 	}
 }
 
-// TestSignRejectsInvalidDocuments pins sign's input gate: a
-// document Validate refuses is never signed, so nothing unverified
-// reaches the wire through this path.
 func TestSignRejectsInvalidDocuments(t *testing.T) {
 	_, priv := genKey(t)
 	bad := fixtureDoc(1)
@@ -496,16 +452,14 @@ func TestValidate(t *testing.T) {
 			t.Errorf("%s: err = %v, want one naming %q", c.name, err, c.want)
 		}
 	}
-	// The fixture itself validates, and an empty model list is a
-	// valid catalog — a guild with nothing approved yet.
+
 	if err := catalog.Validate(fixtureDoc(1)); err != nil {
 		t.Fatalf("fixture does not validate: %v", err)
 	}
 	if err := catalog.Validate(catalog.Document{Version: 1}); err != nil {
 		t.Fatalf("an empty catalog does not validate: %v", err)
 	}
-	// The snapshot quant formats (#143) validate as multi-file sets;
-	// the marker-quant ones must carry their quant config.
+
 	for _, tc := range []struct{ format, marker string }{
 		{"exl2", ""},
 		{"exl3", protocol.MarkerEXL3},
@@ -534,10 +488,6 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// TestValidateAcceptsAssuranceMin pins the entry minimum's
-// acceptance half (#118): every ladder rung word is a valid
-// requirement, and the unset field stays valid — an entry without
-// one routes at the policy floor as before.
 func TestValidateAcceptsAssuranceMin(t *testing.T) {
 	for _, rung := range []string{
 		"",
@@ -587,8 +537,6 @@ func TestValidateMaxOutput(t *testing.T) {
 	}
 }
 
-// TestLoad reads a real file: the good fixture parses, and a
-// malformed or invalid one fails with the path in the error.
 func TestLoad(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "catalog.json")
@@ -620,9 +568,6 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// TestKeyFileDiscipline pins the key's 0600 discipline: a key file
-// the group or the world can read is refused, and an owner-only
-// one loads.
 func TestKeyFileDiscipline(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "key.pem")
@@ -642,8 +587,6 @@ func TestKeyFileDiscipline(t *testing.T) {
 		)
 	}
 
-	// WriteFile does not chmod an existing file, so the tight key
-	// goes to a fresh path.
 	path = filepath.Join(dir, "key-tight.pem")
 	if err := os.WriteFile(path, pemBytes, 0o600); err != nil {
 		t.Fatalf("write tight key: %v", err)
@@ -670,10 +613,6 @@ func TestKeyFileFormat(t *testing.T) {
 	}
 }
 
-// TestGenerateKey pins the keygen's contract: a fresh key at the
-// path (owner-only, PKCS#8 PEM), the public half returned as PEM,
-// and an existing path refused — rotation is deliberate, never an
-// accident of re-running the command.
 func TestGenerateKey(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "key.pem")
@@ -716,7 +655,6 @@ func TestGenerateKey(t *testing.T) {
 		t.Fatalf("generated pair does not sign and verify: %v", err)
 	}
 
-	// A second run refuses to clobber the trust root.
 	if _, err := catalog.GenerateKey(path); err == nil {
 		t.Fatal(
 			"keygen overwrote an existing key — the guild key is the trust root",
@@ -724,12 +662,6 @@ func TestGenerateKey(t *testing.T) {
 	}
 }
 
-// challengeFixture builds a well-formed two-probe set for the
-// signature tests. The first probe's message decodes from JSON with
-// an unknown field and an escape-bearing string — the
-// canonicalization's unknown-field preservation is part of the
-// signing contract (signedChallengeDoc's comment), and the fixture
-// holds it to the round trip.
 func challengeFixture() *protocol.ChallengeDispatch {
 	zero := 0.0
 	var templated protocol.ChatMessage
@@ -759,8 +691,6 @@ func challengeFixture() *protocol.ChallengeDispatch {
 	}
 }
 
-// signChallenge signs the fixture set and stores the signature on
-// it, the guildhall's rotation-time shape.
 func signChallenge(
 	t *testing.T,
 	d *protocol.ChallengeDispatch,
@@ -774,17 +704,11 @@ func signChallenge(
 	d.Signature = sig
 }
 
-// TestChallengeSignVerifyRoundTrip pins the dispatch round trip:
-// a set signed at rotation verifies at the daemon, across a wire
-// round trip — the guildhall signs its Go value, the daemon
-// re-canonicalizes what the JSON decode handed it, and the two
-// must agree byte for byte.
 func TestChallengeSignVerifyRoundTrip(t *testing.T) {
 	pub, priv := genKey(t)
 	d := challengeFixture()
 	signChallenge(t, d, priv)
 
-	// The wire hop: encode, decode, verify the decoded copy.
 	b, err := json.Marshal(d)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -801,15 +725,11 @@ func TestChallengeSignVerifyRoundTrip(t *testing.T) {
 	}
 }
 
-// TestChallengeSignatureFailures pins the refusal half: a tampered
-// probe, a re-labeled set, an unsigned dispatch, and a foreign key
-// all fail — the daemon answers nothing it cannot attribute.
 func TestChallengeSignatureFailures(t *testing.T) {
 	pub, priv := genKey(t)
 	d := challengeFixture()
 	signChallenge(t, d, priv)
 
-	// A swapped prompt: the capture would vouch for a different one.
 	swapped := *d
 	swapped.Probes = append([]protocol.ChallengeProbe(nil), d.Probes...)
 	swapped.Probes[1].Messages = []protocol.ChatMessage{
@@ -819,30 +739,24 @@ func TestChallengeSignatureFailures(t *testing.T) {
 		t.Fatal("a swapped prompt verified — the signature covers the probes")
 	}
 
-	// A re-labeled set: same probes, different rotation identity.
 	relabeled := *d
 	relabeled.Challenge = "ch_other"
 	if err := catalog.VerifyChallenge(&relabeled, pub); err == nil {
 		t.Fatal("a re-labeled set verified — the signature covers the set id")
 	}
 
-	// Unsigned.
 	unsigned := *d
 	unsigned.Signature = ""
 	if err := catalog.VerifyChallenge(&unsigned, pub); err == nil {
 		t.Fatal("an unsigned dispatch verified")
 	}
 
-	// The wrong key.
 	otherPub, _ := genKey(t)
 	if err := catalog.VerifyChallenge(d, otherPub); err == nil {
 		t.Fatal("a signature verified against a key that did not sign it")
 	}
 }
 
-// TestSignChallengeRejectsBadSets pins the signer's input gate: a
-// set Validate refuses is never signed, so the guildhall cannot
-// bless a dispatch the daemon would refuse unread.
 func TestSignChallengeRejectsBadSets(t *testing.T) {
 	_, priv := genKey(t)
 	d := challengeFixture()

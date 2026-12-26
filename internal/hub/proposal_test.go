@@ -1,9 +1,5 @@
 package hub_test
 
-// The model.propose wire (#119, §11): member-authenticated, shaped
-// like the catalog entry it drafts, forwarded to the hall's queue
-// callback — and refused everywhere the rule says refuse.
-
 import (
 	"strings"
 	"testing"
@@ -13,8 +9,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// testProposal is a well-formed draft: one gguf container, measured
-// files, claimed quant and context.
 func testProposal(model string) *protocol.ModelPropose {
 	return &protocol.ModelPropose{
 		Envelope: protocol.Envelope{
@@ -32,8 +26,6 @@ func testProposal(model string) *protocol.ModelPropose {
 	}
 }
 
-// validHex is a well-formed sha256 field value for the fixtures:
-// a short head, then zero padding to the full 64 characters.
 var validHex = "9f2c6a1b" + strings.Repeat("0", 56)
 
 // proposalCapture is one draft the hub's OnProposal callback received.
@@ -46,9 +38,6 @@ type proposalCapture struct {
 	p    *protocol.ModelPropose
 }
 
-// TestProposeForwardsToQueue pins the happy path: an authenticated
-// session's well-formed draft reaches the queue callback with the
-// node id it arrived on.
 func TestProposeForwardsToQueue(t *testing.T) {
 	proposals := make(chan proposalCapture, 4)
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
@@ -90,13 +79,9 @@ func TestProposeForwardsToQueue(t *testing.T) {
 	if got.p.Model != "qwen3-14b-q4" {
 		t.Errorf("proposal model = %q, want qwen3-14b-q4", got.p.Model)
 	}
-	c.recvNothing(t, 200*time.Millisecond) // a good draft draws no reply
+	c.recvNothing(t, 200*time.Millisecond)
 }
 
-// TestProposeRefusedBeforeHello pins the member-auth check: a
-// session that has not hello'd has no node identity, nothing to
-// attribute the draft to, and the frame is a bad_message — never
-// stored.
 func TestProposeRefusedBeforeHello(t *testing.T) {
 	// A channel, not a shared int: the callback writes and the test
 	// reads, and an unsynchronized counter is the same race (#349).
@@ -124,10 +109,6 @@ func TestProposeRefusedBeforeHello(t *testing.T) {
 	}
 }
 
-// TestProposeRefusedShapes pins the wire's shape refusals: an
-// unknown container, an empty model, a file count the format
-// cannot hold, a missing quant — each a bad_message, and the
-// callback never fires.
 func TestProposeRefusedShapes(t *testing.T) {
 	// A channel, not a shared int — the same race-free "did it fire"
 	// signal as TestProposeRefusedBeforeHello (#349).

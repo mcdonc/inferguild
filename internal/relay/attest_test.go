@@ -12,16 +12,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #44: the attestation gate — capacity ads carry manifest
-// --- digests, and the guildhall routes only what the signed
-// --- catalog confirms. Routing-only by design: an unverified slot
-// --- never receives a job.start; nothing else about the node
-// --- changes.
-
-// TestUnknownDigestGetsNoDispatch pins the gate: a node advertising
-// a digest the catalog does not know is not dispatched for that
-// model — and its cataloged slot on the same node keeps routing.
-// The gate skips the slot, never the node.
 func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -29,11 +19,7 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		// The catalog's word: m-ok's digest is sha256:ok. m-forg is
-		// LISTED — the headline fraud, foreign bytes under the signed
-		// name. m-empty is listed with an empty digest: the pre-#43
-		// daemon's shape, nothing to attest. m-bad is not in the
-		// catalog at all. Every refusal path, one advertisement.
+
 		"m-ok": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
@@ -61,32 +47,27 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 			Catalog:      cat,
 		}
 	})
-	// Every slot states its rung (#110: required everywhere): the
-	// hash-verified slots claim the byte guarantee over their digest
-	// — the gate the attestation test exists for — and m-empty is
-	// the declared shape, listed with nothing hashed.
+
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseSlots(protocol.NodeStateActive, []protocol.ModelSlot{
 		{ID: "m-bad", SlotsFree: 1, Digest: "sha256:lying",
-			Assurance: protocol.AssuranceHashVerified}, // unlisted
+			Assurance: protocol.AssuranceHashVerified},
 		{
 			ID:        "m-forg",
 			SlotsFree: 1,
 			Digest:    "sha256:lying",
 			Assurance: protocol.AssuranceHashVerified,
-		}, // listed, foreign bytes
+		},
 		{
 			ID:        "m-empty",
 			SlotsFree: 1,
 			Assurance: protocol.AssuranceDeclared,
-		}, // listed, nothing hashed
+		},
 		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified}, // the honest slot
+			Assurance: protocol.AssuranceHashVerified},
 	})
 	waitActive(t, h, "n_a")
 
-	// One job-loop reader for both phases: the refused dispatch must
-	// not produce a job.start; the cataloged one must.
 	jobs := serveEvents(
 		n,
 		[]string{"hello guild"},
@@ -94,9 +75,6 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 		"stop",
 	)
 
-	// Every refused shape: no dispatch, the client sees the honest
-	// model_not_found — the truth is in the guildhall's log, not the
-	// client's error.
 	for _, model := range []string{"m-bad", "m-forg"} {
 		resp := postChat(t, srv, chatBody(model, "hi", true))
 		if resp.StatusCode != http.StatusNotFound {
@@ -114,9 +92,6 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 		}
 	}
 
-	// The declared slot routes at its rung (#110): listed, no digest
-	// claimed, no bytes attested — the catalog lists it, the default
-	// price meters it.
 	respEmpty := postChat(t, srv, chatBody("m-empty", "hi", true))
 	if respEmpty.StatusCode != 200 {
 		t.Fatalf(
@@ -135,7 +110,6 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 		t.Fatal("the declared listed model never saw a job.start")
 	}
 
-	// The cataloged model on the same node: routes normally.
 	resp2 := postChat(t, srv, chatBody("m-ok", "hi", true))
 	if resp2.StatusCode != 200 {
 		t.Fatalf("cataloged model: status %d, want 200", resp2.StatusCode)
@@ -150,9 +124,7 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 		row := waitMetered(t, led, job.Job)
 		want := groatsInOut(row.Prompt, row.Output, 1, 2)
 		es := waitEntries(t, led, 2)
-		// Two dispatches landed: the declared one (the default rate)
-		// and the cataloged one (its manifest price). Entries are
-		// journal order; the assertions pick by model.
+
 		byJob := map[string]ledger.Entry{}
 		for _, e := range es {
 			byJob[e.Job] = e
@@ -166,12 +138,6 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 	}
 }
 
-// TestRepublishedCatalogRoutesNewDispatches pins the liveness half:
-// a catalog that gains the model routes new dispatches for it
-// without a reconnect — the gate reads the Book of Rates live at
-// dispatch, the same liveness the pricing seam has. (The real path
-// is the service's watch reload firing hub.PublishCatalog; the
-// fake's set stands in at the same seam.)
 func TestRepublishedCatalogRoutesNewDispatches(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -194,8 +160,6 @@ func TestRepublishedCatalogRoutesNewDispatches(t *testing.T) {
 	n.advertiseDigest(protocol.NodeStateActive, "m-new", 1, "sha256:new")
 	waitActive(t, h, "n_a")
 
-	// Before the republish: the catalog does not know the model, and
-	// the slot does not route.
 	jobs := serveEvents(n, []string{"first"}, protocol.UsageReport{}, "stop")
 	resp := postChat(t, srv, chatBody("m-new", "hi", true))
 	if resp.StatusCode != http.StatusNotFound {
@@ -211,9 +175,6 @@ func TestRepublishedCatalogRoutesNewDispatches(t *testing.T) {
 	case <-time.After(150 * time.Millisecond):
 	}
 
-	// The founder publishes the entry — the reload that republishes
-	// catalog.update to the node. Same node, same advertisement, no
-	// reconnect: the next dispatch routes.
 	cat.set(
 		"m-new",
 		fakeEntry{
@@ -240,10 +201,6 @@ func TestRepublishedCatalogRoutesNewDispatches(t *testing.T) {
 	}
 }
 
-// TestNoCatalogSkipsTheGate pins the seam boundary: with no Book of
-// Rates configured, there is nothing to attest against — every slot
-// routes, the pre-catalog world. The digest on the wire is carried
-// but unjudged; the gate exists only where a catalog does.
 func TestNoCatalogSkipsTheGate(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -254,7 +211,7 @@ func TestNoCatalogSkipsTheGate(t *testing.T) {
 			FloorDefault: -100,
 			MaxTokens:    100,
 		}
-		// Billing.Catalog nil: no Book of Rates.
+
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseDigest(protocol.NodeStateActive, "m-any", 1, "sha256:whatever")

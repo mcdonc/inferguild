@@ -1,14 +1,5 @@
 package verify_test
 
-// The word check's pins (#147): a config word contradicting the
-// signed entry refuses the model — both words at the declared rung,
-// context at the hash rung too, where the bytes pin the weights but
-// not the window. Matching (or absent) words serve as before, and
-// the hash rung overrides the quant word check: verified bytes serve
-// even against a stale entry word — the entry is the founder's to
-// correct, not the member's to out-argue with a contradicting
-// config.
-
 import (
 	"bytes"
 	"context"
@@ -50,9 +41,6 @@ func (s *safeBuffer) String() string {
 	return s.b.String()
 }
 
-// wordStore builds a store over the fixture's catalog whose one
-// model loc carries the words under test, logging refusals into buf
-// so the pins can assert the refusal line names both words.
 func wordStore(
 	t *testing.T,
 	f *fixture,
@@ -76,8 +64,6 @@ func wordStore(
 	return store
 }
 
-// acceptAndVerify feeds the fixture's entries to the store and waits
-// out the pass, so the verdict is readable when it returns.
 func acceptAndVerify(t *testing.T, store *verify.Store, f *fixture) {
 	t.Helper()
 	signed := f.mustSign(1, f.entries)
@@ -96,8 +82,6 @@ func acceptAndVerify(t *testing.T, store *verify.Store, f *fixture) {
 	}
 }
 
-// refusalsNamed checks that one refusal line named both words — the
-// operator fixes the config from the journal alone.
 func refusalsNamed(t *testing.T, buf *safeBuffer, want ...string) {
 	t.Helper()
 	log := buf.String()
@@ -113,15 +97,9 @@ func refusalsNamed(t *testing.T, buf *safeBuffer, want ...string) {
 	}
 }
 
-// TestDeclaredRungWordCheck pins the declared rung's word check
-// (#147): a config quant or context contradicting the signed entry
-// refuses the model, the refusal log naming both words; matching
-// words serve exactly as before; and an absent word claims nothing,
-// so the entry's word governs alone.
 func TestDeclaredRungWordCheck(t *testing.T) {
 	f := newFixture(t)
 
-	// A contradicting quant refuses, naming both words.
 	var buf safeBuffer
 	store := wordStore(t, f, verify.ModelLoc{Quant: "q8_0"}, &buf)
 	acceptAndVerify(t, store, f)
@@ -130,12 +108,6 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 	}
 	refusalsNamed(t, &buf, "q8_0", "q4_0")
 
-	// A contradicting context refuses too — smaller included: the
-	// entry's number is the routing contract, and a node serving
-	// less breaks the requests it routes. Exact match, decided.
-	// A fresh buffer per store: the previous store's trailing line
-	// may land after the pass landed, and must not ride into this
-	// store's reads.
 	var buf2 safeBuffer
 	store = wordStore(t, f, verify.ModelLoc{Context: 4096}, &buf2)
 	acceptAndVerify(t, store, f)
@@ -144,7 +116,6 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 	}
 	refusalsNamed(t, &buf2, "4096", "8192")
 
-	// A larger context contradicts the same way.
 	var buf3 safeBuffer
 	store = wordStore(t, f, verify.ModelLoc{Context: 16384}, &buf3)
 	acceptAndVerify(t, store, f)
@@ -153,8 +124,6 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 	}
 	refusalsNamed(t, &buf3, "16384", "8192")
 
-	// Matching words serve as before — the honest case changes
-	// nothing.
 	store = wordStore(
 		t,
 		f,
@@ -172,8 +141,6 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 		)
 	}
 
-	// Quant compares case-insensitively, the way every other quant
-	// reader treats the word.
 	store = wordStore(
 		t,
 		f,
@@ -185,8 +152,6 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 		t.Error("a case-variant of the entry's quant refused")
 	}
 
-	// An absent word claims nothing: the entry's word governs alone,
-	// and the model serves at the declared rung.
 	store = wordStore(t, f, verify.ModelLoc{}, &safeBuffer{})
 	acceptAndVerify(t, store, f)
 	if _, assurance, ok := store.Verified("mock-8b-q4"); !ok ||
@@ -199,17 +164,9 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 	}
 }
 
-// TestHashRungWordCheck pins the hash rung's half of the word check
-// (#147): the context word is checked at the byte rung too — the
-// bytes pin the weights, not the window — while the quant word is
-// not: different quant means different bytes, so the hashes already
-// arbitrate it, and verified weights serve even against a stale
-// entry word.
 func TestHashRungWordCheck(t *testing.T) {
 	f := newFixture(t)
 
-	// A contradicting context refuses a hash-verified model: same
-	// weights, smaller window, the words decide.
 	var buf safeBuffer
 	store := wordStore(
 		t,
@@ -223,7 +180,6 @@ func TestHashRungWordCheck(t *testing.T) {
 	}
 	refusalsNamed(t, &buf, "1024", "8192")
 
-	// The matching context serves hash-verified as before.
 	store = wordStore(
 		t,
 		f,
@@ -241,9 +197,6 @@ func TestHashRungWordCheck(t *testing.T) {
 		)
 	}
 
-	// A stale entry quant word does not un-serve verified bytes: the
-	// hash rung overrides the word check, and the founder corrects
-	// the entry instead.
 	store = wordStore(
 		t,
 		f,

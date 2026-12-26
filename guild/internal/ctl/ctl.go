@@ -216,13 +216,6 @@ func (s *Server) acceptLoop() {
 	}
 }
 
-// serveOne reads one request line, runs the handler, writes one
-// response line. The read deadline is short — a written request
-// arrives immediately — and the write deadline is set fresh after
-// the handler returns, because a command's effects (a pause's
-// bounded drain) legitimately take seconds. Any failure ends the
-// exchange — the CLI speaks one command per connection, so there
-// is nothing to resynchronize.
 func (s *Server) serveOne(conn net.Conn) {
 	_ = conn.SetReadDeadline(time.Now().Add(ExchangeTimeout))
 	line, err := readLine(conn)
@@ -302,11 +295,6 @@ func Call(path, cmd string) (Response, error) {
 	return resp, nil
 }
 
-// readLine reads one newline-terminated line, bounded by MaxLine:
-// ReadSlice fills at most its buffer, so a peer that never sends a
-// newline (or sends a line longer than the bound) is cut off at the
-// limit instead of growing a buffer without bound — which is what
-// ReadString would do.
 func readLine(conn net.Conn) (string, error) {
 	line, err := bufio.NewReaderSize(conn, MaxLine).ReadSlice('\n')
 	if err == bufio.ErrBufferFull {

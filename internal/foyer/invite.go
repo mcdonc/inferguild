@@ -97,10 +97,6 @@ func (s *Surface) InvitePageHandler() http.Handler {
 	})
 }
 
-// serveInviteRefusal writes the invite refusal at the given status:
-// the plain sentence, for every client — the browser included
-// (#158: the refusal pages died with the member pages, and a
-// refusal is one honest line, not a page about it).
 func (s *Surface) serveInviteRefusal(
 	w http.ResponseWriter,
 	_ *http.Request,
@@ -110,10 +106,6 @@ func (s *Surface) serveInviteRefusal(
 	http.Error(w, why, status)
 }
 
-// inviteCodeShape gates the path bytes before the lookup sees them:
-// the minted shape is inv_ plus ten characters. A URL outside the
-// shape was never minted, and the page refuses it without a store
-// round-trip.
 func inviteCodeShape(code string) bool {
 	if len(code) != len("inv_")+10 || !strings.HasPrefix(code, "inv_") {
 		return false

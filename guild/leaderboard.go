@@ -14,11 +14,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// runLeaderboard implements `guild leaderboard`: the board, read
-// from the hall — the members ranked by groats released over the
-// rolling window, the top places in ranking order, and the count of
-// members beyond the cut. --json renders the hall's answer verbatim
-// for scripts.
 func runLeaderboard(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return memberGet(log, cmd, args, "/leaderboard",
 		func(body []byte) int {
@@ -44,8 +39,6 @@ type leaderboardReply struct {
 	NotShown int `json:"not_shown"`
 }
 
-// printLeaderboard draws the board: the window first, then the
-// ranked rows, and the count beyond the cut — honest when empty.
 func printLeaderboard(b leaderboardReply) {
 	fmt.Printf("the leaderboard — groats released, rolling %d days\n",
 		b.WindowDays)

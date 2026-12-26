@@ -8,13 +8,8 @@ import (
 	"github.com/mcdonc/inferguild/internal/reliability"
 )
 
-// The store satisfies the tracker's persistence seam (#270).
 var _ reliability.Store = (*ledger.Store)(nil)
 
-// TestReliabilityBucketsRoundTrip pins the tracker's storage duty:
-// a bucket saves, reloads from the since bound, and survives the
-// reopen. The upsert replaces the row whole — the tracker's
-// in-memory totals are authoritative.
 func TestReliabilityBucketsRoundTrip(t *testing.T) {
 	path := storePath(t)
 	s, err := ledger.Open(path)
@@ -34,8 +29,7 @@ func TestReliabilityBucketsRoundTrip(t *testing.T) {
 	if err := s.ReliabilitySave(b); err != nil {
 		t.Fatalf("ReliabilitySave: %v", err)
 	}
-	// The second save replaces the row: the flush loop banks a
-	// bucket's whole total, never a delta.
+
 	b.Completed = 9
 	if err := s.ReliabilitySave(b); err != nil {
 		t.Fatalf("ReliabilitySave (upsert): %v", err)
@@ -52,7 +46,6 @@ func TestReliabilityBucketsRoundTrip(t *testing.T) {
 		t.Errorf("loaded bucket = %+v, want %+v", got[0], b)
 	}
 
-	// The since bound excludes the bucket: the window's edge.
 	got, err = s.ReliabilityLoad(b.Start.Add(time.Hour))
 	if err != nil {
 		t.Fatalf("ReliabilityLoad (since): %v", err)
@@ -78,8 +71,6 @@ func TestReliabilityBucketsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestReliabilityPrune pins the window's fade at the store's end:
-// the buckets before the cutoff leave, and the rest stay.
 func TestReliabilityPrune(t *testing.T) {
 	s := openStore(t)
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -117,9 +108,6 @@ func TestReliabilityPrune(t *testing.T) {
 	}
 }
 
-// sameBucket compares two buckets field by field; the instants are
-// compared with Equal, so a UTC round-trip through the store's
-// fixed-width shape compares clean.
 func sameBucket(a, b reliability.Bucket) bool {
 	return a.Node == b.Node && a.Start.Equal(b.Start) &&
 		a.AdvertisedMs == b.AdvertisedMs &&

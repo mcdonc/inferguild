@@ -1,11 +1,5 @@
 package main
 
-// The founder's member disable end to end (#186, #232): one verb,
-// one ledger, one transaction — the member's keys, tokens, and node
-// credentials all die by name alone, the other members' credentials
-// stand, and a name none of the stores know is a loud refusal, not
-// a silent success.
-
 import (
 	"path/filepath"
 	"strings"
@@ -26,8 +20,6 @@ func TestMemberDisableCLI(t *testing.T) {
 	apiKeys := credstore.NewAPIKeys(led)
 	nodes := credstore.NewNodeTokens(led)
 
-	// Alice: one token, two keys, one linked node. Bob: one of each
-	// — the sweep must leave his credentials standing.
 	if _, err := memberTokens.Issue("alice"); err != nil {
 		t.Fatalf("seed alice token: %v", err)
 	}
@@ -60,15 +52,12 @@ func TestMemberDisableCLI(t *testing.T) {
 		t.Fatalf("bind bob node: %v", err)
 	}
 
-	// An unknown name refuses loudly: nothing moved.
 	if exit, _, _ := execGuildhall(t, "member", "disable",
 		"carol", "--ledger", path,
 	); exit != 1 {
 		t.Fatalf("unknown-member disable exit = %d, want 1", exit)
 	}
 
-	// The disable itself: one verb, one ledger, name alone. The
-	// counts ride stderr; the node story rides stdout.
 	code, out, errOut := execGuildhall(t, "member", "disable",
 		"alice", "--ledger", path)
 	if code != 0 {
@@ -85,7 +74,6 @@ func TestMemberDisableCLI(t *testing.T) {
 		t.Fatalf("disable output %q does not tell the node story", out)
 	}
 
-	// Alice's credentials are gone; Bob's still resolve.
 	if _, ok := memberTokens.Lookup(bobToken); !ok {
 		t.Fatal("bob token died with the sweep")
 	}
@@ -108,9 +96,6 @@ func TestMemberDisableCLI(t *testing.T) {
 		t.Fatalf("bob node lookup = %q, %v; want bob, true", m, ok)
 	}
 
-	// The phase-0 flat shape carries no member, so a sweep cannot
-	// name it: the disable succeeds on what knows bob, the note
-	// names the flat node, and the node stays.
 	if err := nodes.Mint("n_old", "ntok_old"); err != nil {
 		t.Fatalf("seed flat node: %v", err)
 	}

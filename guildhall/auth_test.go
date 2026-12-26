@@ -1,11 +1,5 @@
 package main
 
-// The guildhall-side half of issue #53: the operator CLI's token mint
-// (issue/revoke against the member-tokens file), the Identify wiring's
-// ledger ensure, the boot rule that an authed guildhall names its
-// member-tokens file, and the pinned fact that the /node dial — the #20
-// node-token path — never learned about member tokens.
-
 import (
 	"context"
 	"crypto/ecdsa"
@@ -37,12 +31,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// captureStdout runs fn with stdout (and stderr) through pipes and
-
-// TestTokenIssueCLI pins the operator's mint: issue prints the
-// plaintext once (the file holds only its hash), a fresh store
-// resolves it, revoke deletes it, a second revoke of the same key
-// fails loudly.
 func TestTokenIssueCLI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	var tok string
@@ -66,7 +54,7 @@ func TestTokenIssueCLI(t *testing.T) {
 			errOut, path,
 		)
 	}
-	// The ledger's view resolves the printed token.
+
 	led, err := ledger.Open(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -76,7 +64,7 @@ func TestTokenIssueCLI(t *testing.T) {
 		m != "alice" {
 		t.Fatalf("lookup = %q, %v; want alice, true", m, ok)
 	}
-	// The ledger file holds the hash, never the plaintext.
+
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read ledger: %v", err)
@@ -84,21 +72,12 @@ func TestTokenIssueCLI(t *testing.T) {
 	if strings.Contains(string(b), tok) {
 		t.Fatal("ledger holds the plaintext — hashes only, ever")
 	}
-	// The plaintext revoke is gone (#186): the founder never holds
-	// the token, so the verb must not pretend to.
+
 	if exit, _, _ := execGuildhall(t, "token", "revoke", tok); exit != 2 {
 		t.Fatalf("token revoke exit = %d, want 2 (the verb retired)", exit)
 	}
 }
 
-// TestIdentifyOfWiring pins the seam main builds (#133): nil stores
-// (the dev loop) return nil — the relay's "dev" default stays, and
-// it needs both files, the gate running only when both stores exist;
-// a token's member is ensured in the ledger on first request, so
-// the metering row and the debit leg never name a ghost; the token's
-// label rides out beside the member; a member token — the account
-// root — resolves to nothing on this surface; a missing or unknown
-// token resolves to nothing.
 func TestIdentifyOfWiring(t *testing.T) {
 	if identifyOf(nil, nil, nil, slog.Default()) != nil {
 		t.Fatal("the dev loop (--auth=false) must keep the relay's default seam")
@@ -146,8 +125,7 @@ func TestIdentifyOfWiring(t *testing.T) {
 			member, label, ok,
 		)
 	}
-	// The ensure ran: the account the row will name exists — and the
-	// club's account is in the list from the first open (#264).
+
 	names, err := led.Members()
 	if err != nil || len(names) != 2 ||
 		names[0] != ledger.BoxMember || names[1] != "alice" {
@@ -161,8 +139,7 @@ func TestIdentifyOfWiring(t *testing.T) {
 	if _, _, ok := identify(req); ok {
 		t.Fatal("an unknown token authenticated")
 	}
-	// The member token is the account root: it opens /account and the
-	// approval route, never the OpenAI surface (#133).
+
 	req.Header.Set("Authorization", "Bearer "+key)
 	if _, _, ok := identify(req); ok {
 		t.Fatal("a member token authenticated the OpenAI surface")
@@ -181,7 +158,7 @@ func TestIdentifyOfRefusesTheClubAccount(t *testing.T) {
 		t.Fatalf("open ledger: %v", err)
 	}
 	t.Cleanup(func() { led.Close() })
-	// Plant the box's key the way a pre-gate store would carry it.
+
 	boxTok := "sk_" + strings.Repeat("ab", 32)
 	if _, err := led.DB().Exec(
 		"INSERT INTO api_keys (token_hash, member, label, issued)"+
@@ -202,7 +179,7 @@ func TestIdentifyOfRefusesTheClubAccount(t *testing.T) {
 		t.Fatalf("a key naming the club's account authenticated "+
 			"as %q; want a refusal", member)
 	}
-	// An ordinary member's key resolves, flag or no flag.
+
 	aliceTok, err := credstore.NewAPIKeys(led).Issue("alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue alice's key: %v", err)
@@ -213,11 +190,6 @@ func TestIdentifyOfRefusesTheClubAccount(t *testing.T) {
 	}
 }
 
-// TestAuthedBootWithoutSeedsBoots pins the post-#232 boot rule:
-// auth on, no seed files — the ledger alone carries every
-// credential, so the hall boots and serves. The pre-#232 shape
-// refused the boot without two JSON files; the stores live in the
-// ledger now.
 func TestAuthedBootWithoutSeedsBoots(t *testing.T) {
 	ledgerPath := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(ledgerPath)
@@ -246,8 +218,7 @@ func TestAuthedBootWithoutSeedsBoots(t *testing.T) {
 		t.Fatal("the authed, unseeded hall never came up — the ledger is " +
 			"the credential store, and no seed file is required")
 	}
-	// An unkeyed request is refused: auth on means the ledger's
-	// (empty) key table answers, not an open door.
+
 	resp, err := http.Get("http://" + addr + "/v1/models")
 	if err != nil {
 		t.Fatal(err)
@@ -258,9 +229,6 @@ func TestAuthedBootWithoutSeedsBoots(t *testing.T) {
 	}
 }
 
-// TestAuthedBootNeedsLedger pins the one hard boot rule left: auth
-// on with no ledger is a boot failure — with no store there is
-// nobody to authenticate.
 func TestAuthedBootNeedsLedger(t *testing.T) {
 	cfg := serverCfg{addr: "127.0.0.1:0", auth: true}
 	if code := runServer(cfg); code != 1 {
@@ -272,10 +240,6 @@ func TestAuthedBootNeedsLedger(t *testing.T) {
 	}
 }
 
-// TestNodeDialUnchangedUnderAuth pins the two-credentials rule at
-// the mux: the node dial authenticates by its node token exactly as
-// #20 built it — no member token anywhere in the exchange — while the
-// client surface beside it refuses unkeyed requests.
 func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
 	if err := os.WriteFile(
@@ -300,8 +264,7 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create tokens: %v", err)
 	}
-	// The client surface runs the real seam — an authed Identify
-	// with nobody issued a token: every unkeyed request is refused.
+
 	r := relay.New(
 		relay.Config{
 			Hub: h, Identify: identifyOf(memberTokens, apiKeys, nil, slog.Default()),
@@ -314,8 +277,6 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	// The node dial: no Authorization header at all, and the §1
-	// handshake completes on the node token alone.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, srv.URL+"/node", nil)
@@ -353,7 +314,6 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 		t.Fatalf("want welcome, got %T", msg)
 	}
 
-	// Beside it, the client surface refuses the unkeyed.
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodPost, "/v1/chat/completions"},
 		{http.MethodGet, "/v1/models"},
@@ -379,10 +339,6 @@ func TestNodeDialUnchangedUnderAuth(t *testing.T) {
 	}
 }
 
-// TestLinkBaseURLFollowsTLS pins the scheme: a TLS listener
-// derives https bases — the stamped installer one-liner and the
-// deprecated link.pending url must name a scheme a visitor can
-// reach.
 func TestLinkBaseURLFollowsTLS(t *testing.T) {
 	if got := linkBaseURL(":8093", "", false); got != "http://127.0.0.1:8093" {
 		t.Fatalf("plain listener: %q", got)
@@ -399,8 +355,6 @@ func TestLinkBaseURLFollowsTLS(t *testing.T) {
 	}
 }
 
-// selfSignedCert mints one in-memory cert pair, PEM-encoded — the
-// files the operator points --tls-cert/--tls-key at.
 func selfSignedCert(t *testing.T) ([]byte, []byte) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -437,10 +391,6 @@ func selfSignedCert(t *testing.T) ([]byte, []byte) {
 	return certPEM, keyPEM
 }
 
-// TestTLSServesTheSameSurface pins the listener: the flag pair is
-// two files, served in the runServer order (cert, then key), and
-// the same mux answers over https — the member-token gate included.
-// TLS changes the transport, never the auth posture.
 func TestTLSServesTheSameSurface(t *testing.T) {
 	certPEM, keyPEM := selfSignedCert(t)
 	dir := t.TempDir()
@@ -485,13 +435,13 @@ func TestTLSServesTheSameSurface(t *testing.T) {
 		ln,
 		certPath,
 		keyPath,
-	) //nolint:errcheck — the test reads through the client
+	)
 	t.Cleanup(func() { srv.Close() })
 
 	client := &http.Client{Transport: &http.Transport{
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: true,
-		}, // a self-signed test cert, verified nowhere
+		},
 	}}
 	url := "https://" + ln.Addr().String() + "/v1/models"
 	resp, err := client.Get(url)

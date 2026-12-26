@@ -1,8 +1,5 @@
 package catalog
 
-// Proposal blessing tests (#119): the artifacts-only entry shape
-// Validate admits, and the draft-to-entry constructor.
-
 import (
 	"strings"
 	"testing"
@@ -10,7 +7,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// proposal is a well-formed draft for the fixtures below.
 func proposal() *protocol.ModelPropose {
 	return &protocol.ModelPropose{
 		Model:     "qwen3-14b-q4",
@@ -24,12 +20,6 @@ func proposal() *protocol.ModelPropose {
 	}
 }
 
-// TestValidateArtifactsOnlyEntry pins the container-addressed
-// shape: a proposal-blessed entry carries its files in the artifact
-// set, no top-level manifest, no source URL — content-addressed
-// through the containers, with no transport promise the guild does
-// not keep. An entry with neither files nor artifacts is still
-// refused.
 func TestValidateArtifactsOnlyEntry(t *testing.T) {
 	p := proposal()
 	doc := Document{
@@ -55,10 +45,6 @@ func TestValidateArtifactsOnlyEntry(t *testing.T) {
 	}
 }
 
-// TestDraftEntry pins the draft-to-entry constructor: the
-// proposal's identity and measured set verbatim, the founder's two
-// policy fields filled, and none of the founder-file-only material
-// present.
 func TestDraftEntry(t *testing.T) {
 	p := proposal()
 	price := protocol.Price{InPer1k: 2, OutPer1k: 4}
@@ -80,8 +66,7 @@ func TestDraftEntry(t *testing.T) {
 		e.AssuranceMin != "" || e.MaxOutputTokens != 0 || e.Reasoning {
 		t.Fatalf("draft invented founder-file material: %+v", e)
 	}
-	// The drafted entry validates whole, and its digest is the
-	// proposal's own — the self-fulfilling half of §11.
+
 	doc := Document{Version: 7, Models: []protocol.ModelEntry{e}}
 	if err := Validate(doc); err != nil {
 		t.Fatalf("drafted entry does not validate: %v", err)
@@ -93,10 +78,6 @@ func TestDraftEntry(t *testing.T) {
 	}
 }
 
-// TestValidateSharedShardRules pins the delegation: catalog's
-// exported helpers answer with protocol's canonical rule, so the
-// catalog validation, the daemon's verify-time re-check, and the
-// proposal path hold one line.
 func TestValidateSharedShardRules(t *testing.T) {
 	if err := ValidShardName("../escape.gguf"); err == nil {
 		t.Fatal("a path separator passed the shard-name rule")

@@ -7,10 +7,6 @@ import (
 	"syscall"
 )
 
-// statStamp snapshots a file's kernel-managed identity into a
-// stamp: inode and ctime (both move on write, neither can be set
-// back by the writer), size, mtime, and the expected hash. Linux's
-// Stat_t carries the ctime as Ctim.
 func statStamp(path, want string) (fileStamp, error) {
 	st, err := os.Stat(path)
 	if err != nil {

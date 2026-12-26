@@ -34,10 +34,6 @@ type verdictMail struct {
 	log    *slog.Logger
 }
 
-// verdictMailOf builds the verdict sender from the same notify
-// flags the doorbell rides: the relay is the hall's --smtp-addr,
-// the From is --notify-from or the inbox itself. Nil when no inbox
-// is configured — the off shape that sends nothing.
 func verdictMailOf(
 	c notifyCfg,
 	smtpAddr, guild string,
@@ -57,10 +53,6 @@ func verdictMailOf(
 	}
 }
 
-// approved mails the accepted verdict: the blessed entry's id, the
-// tier and price the approval set, and the instruction, which is
-// nothing to do. id is the blessed entry (the --as resolution when
-// the founder named one); model is the draft's own id.
 func (m *verdictMail) approved(
 	member, id, model, tier string,
 	price protocol.Price,
@@ -72,8 +64,6 @@ func (m *verdictMail) approved(
 	m.send(member, id, subject, body)
 }
 
-// denied mails the refused verdict: the founder's reason verbatim,
-// and the three doors that follow from it.
 func (m *verdictMail) denied(member, model, reason string) {
 	if m == nil {
 		return
@@ -82,15 +72,6 @@ func (m *verdictMail) denied(member, model, reason string) {
 	m.send(member, model, subject, body)
 }
 
-// send resolves the recipient and hands one mail to the relay on
-// its own goroutine: the deciding handler must not wait out a slow
-// relay, and one mail per verdict needs no ordering. A temporary
-// refusal retries inside a bounded budget (#323). A member with
-// no address on file (the founder's case, until `guild address`
-// records one) skips with one log line. A failed send is one
-// warning, logged after the retries are exhausted. The verdict is
-// already recorded when either line prints — neither line recalls
-// it.
 func (m *verdictMail) send(member, model, subject, body string) {
 	go func() {
 		to, ok, err := m.led.AddressOf(member)
@@ -127,9 +108,6 @@ func (m *verdictMail) send(member, model, subject, body string) {
 	}()
 }
 
-// blessedMail renders the accepted verdict: who was blessed, under
-// what id, at what policy, and the nothing-to-do instruction.
-// Plain text, one mail per approval — no HTML, no digesting.
 func blessedMail(
 	guild, member, id, model, tier string,
 	price protocol.Price,
@@ -163,8 +141,6 @@ blessing.
 	return subject, b.String()
 }
 
-// denialMail renders the refused verdict: the founder's reason
-// verbatim, then the three doors.
 func denialMail(
 	guild, member, model, reason string,
 ) (string, string) {

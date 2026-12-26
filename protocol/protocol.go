@@ -11,9 +11,6 @@ import (
 // Versioning).
 const Version = 1
 
-// accepts reports whether a receiver speaking protocol version cur must
-// accept peer version v: the current version and the one before it (N−1).
-// Version 0 never existed, so while cur is 1 only version 1 is accepted.
 func accepts(cur, v int) bool {
 	return v == cur || (cur > 1 && v == cur-1)
 }
@@ -50,7 +47,6 @@ type Envelope struct {
 	TS   time.Time `json:"ts"`
 }
 
-// isMessage satisfies Message for every struct that embeds Envelope.
 func (Envelope) isMessage() {}
 
 // Unknown is the decode result for a frame whose type is not registered.
@@ -100,17 +96,6 @@ func Marshal(m Message) ([]byte, error) {
 	return b, nil
 }
 
-// forwardFrame re-emits a frame's original bytes. The frame's own
-// envelope governs: the type must be present and unregistered (a
-// frame whose type this build knows would not have decoded to
-// Unknown), and the struct's envelope must agree with the frame's —
-// for decoded frames that holds by construction, and a disagreement
-// means the caller is about to emit bytes that do not match the
-// message it claims to hold. Nothing else is re-validated: the bytes
-// are not this build's to rewrite, and a relay forwards future-
-// version and otherwise-odd frames — fidelity over validation. The
-// bytes are copied, so the caller cannot corrupt the message by
-// mutating the result.
 func forwardFrame(u *Unknown) ([]byte, error) {
 	var env Envelope
 	if err := json.Unmarshal(u.Frame, &env); err != nil {
@@ -134,14 +119,10 @@ func forwardFrame(u *Unknown) ([]byte, error) {
 	return append([]byte(nil), u.Frame...), nil
 }
 
-// sameEnvelope reports whether two envelopes describe the same frame.
-// TS compares by instant: the same bytes parsed twice can carry
-// different zone representations.
 func sameEnvelope(a, b Envelope) bool {
 	return a.V == b.V && a.Type == b.Type && a.MID == b.MID && a.TS.Equal(b.TS)
 }
 
-// checkEnvelope enforces the fields every frame carries.
 func checkEnvelope(env Envelope) error {
 	switch {
 	case env.V != Version:
@@ -156,10 +137,6 @@ func checkEnvelope(env Envelope) error {
 	return nil
 }
 
-// checkLabel enforces the agreement between a message's concrete Go
-// type and its wire type. Unknown is exempt from the registry — its
-// wire type is unknown by construction — but must not claim a
-// registered type, which would marshal a body-less frame of that type.
 func checkLabel(m Message, env Envelope) error {
 	if u, ok := m.(*Unknown); ok {
 		if _, registered := messageTypes[u.Type]; registered {

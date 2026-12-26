@@ -10,10 +10,6 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// writeConfigFile drops a config document in a temp dir and returns
-// its path. The tests resolve against it the way the daemon would:
-// --config names it, and the overlay fills the slots the command line
-// did not.
 func writeConfigFile(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")
@@ -23,8 +19,6 @@ func writeConfigFile(t *testing.T, body string) string {
 	return path
 }
 
-// testValues are the resolved-value pointers a test flag set hands
-// back, so a test can read what the overlay wrote.
 type testValues struct {
 	addr           *string
 	auth           *bool
@@ -35,12 +29,6 @@ type testValues struct {
 	founder        *string
 }
 
-// testFlagSet builds a flag set carrying one flag per value shape the
-// daemon uses — string, bool, whole number, float, duration — so the
-// overlay's behavior is exercised across the types its settings
-// actually take. The overlay is flag-agnostic: it walks the document's
-// keys and hands each to its flag's parser, so these stand in for
-// the hall's thirty-six.
 func testFlagSet(t *testing.T) (*pflag.FlagSet, *testValues) {
 	t.Helper()
 	fs := pflag.NewFlagSet("guildhall-test", pflag.ContinueOnError)
@@ -55,9 +43,6 @@ func testFlagSet(t *testing.T) (*pflag.FlagSet, *testValues) {
 	return fs, v
 }
 
-// TestResolveConfigFlagsOnly pins the dev loop's guarantee: with no
-// --config, resolveConfig is the no-op and the flag values (or the
-// defaults they carry) stand exactly as before the file existed.
 func TestResolveConfigFlagsOnly(t *testing.T) {
 	fs, v := testFlagSet(t)
 	if err := resolveConfig("", map[string]bool{}, fs); err != nil {
@@ -69,9 +54,6 @@ func TestResolveConfigFlagsOnly(t *testing.T) {
 	}
 }
 
-// TestResolveConfigFileOnly pins the file's half of the surface: with
-// no flag set on the command line, every key the document names fills
-// its flag, across the value shapes.
 func TestResolveConfigFileOnly(t *testing.T) {
 	fs, v := testFlagSet(t)
 	path := writeConfigFile(t, `
@@ -105,13 +87,9 @@ backup-interval: 48h
 	}
 }
 
-// TestResolveConfigFlagOverridesFile pins the precedence's head: a
-// flag set on the command line beats the file even when the file names
-// the same key. A flag the command line did not set still takes the
-// file's value.
 func TestResolveConfigFlagOverridesFile(t *testing.T) {
 	fs, v := testFlagSet(t)
-	*v.addr = "flag.example:1234" // as if --addr were on the command line
+	*v.addr = "flag.example:1234"
 	path := writeConfigFile(t, `
 addr: hall.example:8093
 rate: 5
@@ -128,9 +106,6 @@ rate: 5
 	}
 }
 
-// TestResolveConfigBadValuesNameTheKey pins the boot's failure shape:
-// a value the flag's parser refuses, and a key the flag set does not
-// know, are both refused by name — not by a line number alone.
 func TestResolveConfigBadValuesNameTheKey(t *testing.T) {
 	for name, tc := range map[string]struct {
 		body string
@@ -175,12 +150,6 @@ func TestResolveConfigBadValuesNameTheKey(t *testing.T) {
 	}
 }
 
-// TestNodeTokensYamlKey pins the renamed config key (#240) against
-// the daemon's real flag set. The overlay walks keys against flag
-// names, so node-tokens: resolves to the seed flag, and the old bare
-// tokens: is refused by name — not silently defaulted. The synthetic
-// table above never carried the token flag, so this runs against the
-// surface the daemon ships.
 func TestNodeTokensYamlKey(t *testing.T) {
 	fs := newRootCmd().Flags()
 
@@ -200,9 +169,6 @@ func TestNodeTokensYamlKey(t *testing.T) {
 	}
 }
 
-// TestResolveConfigMissingFileRefusesTheBoot pins that a --config
-// naming no readable document is a refusal, not a silent fall back to
-// flags: the operator asked for a file, and the file is not there.
 func TestResolveConfigMissingFileRefusesTheBoot(t *testing.T) {
 	fs, _ := testFlagSet(t)
 	err := resolveConfig(
@@ -218,9 +184,6 @@ func TestResolveConfigMissingFileRefusesTheBoot(t *testing.T) {
 	}
 }
 
-// TestResolveConfigEmptyDocumentIsTheFlagBoot pins the empty document:
-// a file that names no key leaves every slot at its flag or default,
-// the same resolved surface the flags-only boot produces.
 func TestResolveConfigEmptyDocumentIsTheFlagBoot(t *testing.T) {
 	fs, v := testFlagSet(t)
 	path := writeConfigFile(t, "# nothing but a comment\n")
@@ -235,10 +198,6 @@ func TestResolveConfigEmptyDocumentIsTheFlagBoot(t *testing.T) {
 	}
 }
 
-// TestResolveConfigNonMappingDocumentRefusesTheBoot pins the shape
-// of a document that is valid YAML but not a mapping: a top-level
-// list or a bare scalar. The overlay walks a mapping's keys, so
-// anything else is refused at the parse, not treated as empty.
 func TestResolveConfigNonMappingDocumentRefusesTheBoot(t *testing.T) {
 	for name, body := range map[string]string{
 		"top-level list":   "- just\n- a list\n",
@@ -258,10 +217,6 @@ func TestResolveConfigNonMappingDocumentRefusesTheBoot(t *testing.T) {
 	}
 }
 
-// TestResolveConfigDuplicateKeysRefuseTheBoot pins that a document
-// repeating a key is refused at the parse, not silently resolved to
-// the last value. yaml.v3 rejects duplicate keys by default, and the
-// resolver lets that refusal stand.
 func TestResolveConfigDuplicateKeysRefuseTheBoot(t *testing.T) {
 	fs, _ := testFlagSet(t)
 	path := writeConfigFile(t, "rate: 1\nrate: 2\n")
@@ -274,11 +229,6 @@ func TestResolveConfigDuplicateKeysRefuseTheBoot(t *testing.T) {
 	}
 }
 
-// TestResolveConfigQuotedScalarsRoundTrip pins the seam between the
-// module's rendering and the flag parsers: the module single-quotes
-// every scalar that could be misread, and the quoted form must reach
-// each parser as the exact value the command line would carry. The
-// quotes are YAML's; the parser sees the bare value inside.
 func TestResolveConfigQuotedScalarsRoundTrip(t *testing.T) {
 	fs, v := testFlagSet(t)
 	path := writeConfigFile(t, `
@@ -312,10 +262,6 @@ backup-interval: '48h'
 	}
 }
 
-// TestResolveConfigEscapedQuoteRoundTrips pins the single-quote
-// escape: the module doubles a quote inside a single-quoted scalar,
-// and the parser must hand the flag the value with one quote, not
-// two. A founder named O'Brien survives the round trip intact.
 func TestResolveConfigEscapedQuoteRoundTrips(t *testing.T) {
 	fs, v := testFlagSet(t)
 	path := writeConfigFile(t, "founder: 'O''Brien'\n")

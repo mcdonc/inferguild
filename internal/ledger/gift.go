@@ -111,14 +111,6 @@ func (s *Store) Gift(
 	return id, nil
 }
 
-// giftPartners reads both members' rows before the entry is written:
-// the existence check names the unknown member (the journal's foreign
-// keys would refuse a ghost anyway — the read only makes the refusal
-// name it), and the giver's system flag is the box's guard (#264).
-// The club's account gives only by draw or assembly spending: a gift
-// carries groats into the box, never out of it. The flag is the check
-// — the box is the only system member today, and the day another joins
-// the same sentence holds for it.
 func giftPartners(
 	ctx context.Context,
 	q *queries.Queries,

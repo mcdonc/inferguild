@@ -1,11 +1,5 @@
 package main
 
-// The member cap (#280) end to end: the draft gate binds everyone,
-// the founder included; the two mint doors refuse a growth at the
-// cap and keep the code live; a disable frees the slot; the
-// re-admission at a full guild refuses; and the tab's invite badge
-// says the API's word while the cosign badge stands untouched.
-
 import (
 	"encoding/json"
 	"io"
@@ -24,13 +18,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// capHall wires the whole invitation world over a fresh ledger: the
-// invitation surface, the member routes, and the signup page — with
-// ledger-backed member tokens, because the disable sweep reads the
-// ledger's credential tables and the cap reads the ledger's member
-// rows. founder and members are seeded with member tokens; the
-// tenure limits are the generous ones (10% of a young guild), and
-// the cap under test rides both surfaces.
 func capHall(
 	t *testing.T, maxMembers int, founder string, members ...string,
 ) (*httptest.Server, *ledger.Store, map[string]string) {
@@ -109,10 +96,6 @@ func capHall(
 	return srv, led, keyBy
 }
 
-// TestMaxMembersDraftRefusedAtCap pins the draft gate: at the cap
-// no new draft is offered, and the founder is bound — the cap is a
-// capacity rule, not a trust rule. The refusal is the rulebook's
-// sentence at 403, and nothing is written.
 func TestMaxMembersDraftRefusedAtCap(t *testing.T) {
 	srv, led, keyBy := capHall(t, 2, "founder", "ada")
 	if n, err := led.MemberCount(); err != nil || n != 2 {
@@ -132,9 +115,6 @@ func TestMaxMembersDraftRefusedAtCap(t *testing.T) {
 	}
 }
 
-// TestMaxMembersDraftPassesBelowCap pins the other side: below the
-// cap the draft lands as it always did — the founder's
-// self-execution included.
 func TestMaxMembersDraftPassesBelowCap(t *testing.T) {
 	srv, led, keyBy := capHall(t, 3, "founder", "ada")
 	sc, body := inviteDo(t, srv, keyBy["founder"], "POST", "/invitations",
@@ -150,10 +130,6 @@ func TestMaxMembersDraftPassesBelowCap(t *testing.T) {
 	}
 }
 
-// TestMaxMembersRedeemRefusedAtCap pins the redemption backstop: a
-// code minted before the cap was hit refuses at the cap with the
-// rulebook's sentence, the code is not burned, and a slot opening
-// lets the same code through.
 func TestMaxMembersRedeemRefusedAtCap(t *testing.T) {
 	srv, led, _ := capHall(t, 2, "founder", "ada")
 	inv := mintedInvitation(t, led, "cy", "inv_REDEEMCAP2")
@@ -164,13 +140,13 @@ func TestMaxMembersRedeemRefusedAtCap(t *testing.T) {
 		!strings.Contains(body, "closed at 2 members") {
 		t.Fatalf("redeem at the cap: %d %s", sc, body)
 	}
-	// The code is not burned: still minted, still unspent.
+
 	back, err := led.InvitationByCode(inv.Code)
 	if err != nil || back == nil || back.Status != ledger.StatusMinted ||
 		back.GrantedAt != "" {
 		t.Fatalf("the refused code changed: %+v, %v", back, err)
 	}
-	// A disable frees a slot — and the same code lands.
+
 	mt, ak, nt, err := led.DisableMember("ada")
 	if err != nil || mt+ak+nt == 0 {
 		t.Fatalf("DisableMember(ada): %d %d %d, %v", mt, ak, nt, err)
@@ -185,11 +161,6 @@ func TestMaxMembersRedeemRefusedAtCap(t *testing.T) {
 	}
 }
 
-// TestMaxMembersReEnableAtFullRefused pins the re-admission rule:
-// a disabled member comes back through a fresh invitation, and the
-// cap refuses the re-admission at a full guild — the code stays
-// live, and when a slot opens the re-admission lands and clears the
-// mark.
 func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
 	srv, led, _ := capHall(t, 2, "founder", "bob", "ada")
 	if _, _, _, err := led.DisableMember("ada"); err != nil {
@@ -200,16 +171,13 @@ func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
 	}
 	inv := mintedInvitation(t, led, "ada", "inv_REENABLE23")
 
-	// The re-admission would grow the guild at the cap: refused,
-	// and the code is not burned.
 	sc, body := memberDo(t, srv, "", "POST",
 		"/invite/"+inv.Code+"/redeem", `{"name":"ada"}`)
 	if sc != http.StatusConflict ||
 		!strings.Contains(body, "closed at 2 members") {
 		t.Fatalf("re-enable at the full guild: %d %s", sc, body)
 	}
-	// A slot opens: bob steps aside, and ada's live code lands —
-	// the re-admission clears the mark.
+
 	if _, _, _, err := led.DisableMember("bob"); err != nil {
 		t.Fatalf("DisableMember(bob): %v", err)
 	}
@@ -224,10 +192,6 @@ func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
 	}
 }
 
-// TestMaxMembersCountedRedeemPasses pins the growth rule's other
-// side: a redemption for a member who already counts grows nothing
-// and passes even at the cap — the gate refuses growth, not the
-// minting of a token for a standing member.
 func TestMaxMembersCountedRedeemPasses(t *testing.T) {
 	srv, led, _ := capHall(t, 2, "founder", "ada")
 	inv := mintedInvitation(t, led, "ada", "inv_REDEEM2345")
@@ -241,10 +205,6 @@ func TestMaxMembersCountedRedeemPasses(t *testing.T) {
 	}
 }
 
-// TestMaxMembersSignupDoor pins the browser door: the signup page's
-// mint runs the same cap and answers its own register — the JSON
-// door answers the rulebook's sentence — and neither burns the
-// code. The refusals mint nothing.
 func TestMaxMembersSignupDoor(t *testing.T) {
 	srv, led, _ := capHall(t, 2, "founder", "ada")
 	inv := mintedInvitation(t, led, "cy", "inv_FULLCAP234")
@@ -266,17 +226,12 @@ func TestMaxMembersSignupDoor(t *testing.T) {
 		!strings.Contains(body, "closed at 2 members") {
 		t.Fatalf("redeem at the cap: %d %s", sc, body)
 	}
-	// A refusal minted nothing: the box and the two seeded members
-	// are the whole ledger.
+
 	if members, err := led.Members(); err != nil || len(members) != 3 {
 		t.Errorf("members after the refusals: %+v, %v", members, err)
 	}
 }
 
-// TestMaxMembersCosignProceeds pins the issue's decision: refusing
-// at the draft is the clean gate, and cosigning an existing draft
-// may proceed past the cap — the redemption backstop catches
-// overflow.
 func TestMaxMembersCosignProceeds(t *testing.T) {
 	srv, led, keyBy := capHall(t, 2, "founder", "ada")
 	draft, err := led.DraftInvitation(
@@ -297,9 +252,6 @@ func TestMaxMembersCosignProceeds(t *testing.T) {
 	}
 }
 
-// TestMaxMembersBadge pins the tab's invite badge: a full guild
-// offers no draft to anyone, the badge says the API's word, and the
-// cosign badge is untouched by the cap.
 func TestMaxMembersBadge(t *testing.T) {
 	srv, _, keyBy := capHall(t, 2, "founder", "ada")
 	sc, body := memberDo(t, srv, keyBy["ada"], "GET", "/account/tab", "")

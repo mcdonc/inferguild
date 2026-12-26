@@ -13,8 +13,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/apikey"
 )
 
-// issueToken is the test helper: mint one labeled token for a
-// member, failing the test on error.
 func issueToken(
 	t *testing.T,
 	s interface {
@@ -33,9 +31,6 @@ func issueToken(
 	return tok
 }
 
-// TestIssueLookupRoundtrip pins the basic contract on both stores:
-// the token resolves to its member and its label; a different
-// token, an empty token, and a revoked token resolve to nothing.
 func TestIssueLookupRoundtrip(t *testing.T) {
 	t.Run("map", func(t *testing.T) {
 		s := apikey.NewMap(nil)
@@ -71,8 +66,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 			m != "bob" || label != "phone-agent" {
 			t.Fatalf("lookup = %q, %q, %v; want bob, phone-agent, true", m, label, ok)
 		}
-		// A second handle on the same path (the running server's
-		// view) sees the CLI's writes: the file is the store.
+
 		srv, err := apikey.OpenFile(path)
 		if err != nil {
 			t.Fatalf("open: %v", err)
@@ -110,8 +104,7 @@ func TestFileNeverStoresPlaintext(t *testing.T) {
 				"would have nothing to match",
 		)
 	}
-	// 0600, the keys file's mode: the members a hash names are
-	// private too.
+
 	fi, err := os.Stat(path)
 	if err != nil {
 		t.Fatalf("stat: %v", err)
@@ -119,15 +112,12 @@ func TestFileNeverStoresPlaintext(t *testing.T) {
 	if fi.Mode().Perm() != 0o600 {
 		t.Fatalf("tokens file permissions = %v; want 0600", fi.Mode().Perm())
 	}
-	// And the label is on disk, so the rows can name it.
+
 	if !strings.Contains(string(b), "laptop-openai") {
 		t.Fatal("the tokens file dropped the label")
 	}
 }
 
-// TestIssuePreservesStoreMode pins the shared-store rule (#174):
-// a store an operator made group-accessible keeps that mode across
-// the CLI's atomic rewrites.
 func TestIssuePreservesStoreMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o660)
@@ -158,22 +148,16 @@ func TestIssuePreservesStoreMode(t *testing.T) {
 	}
 }
 
-// TestRevokeStopsServiceImmediately pins the no-cache rule through
-// two independent handles: the server's long-lived File sees a
-// revocation the CLI wrote through its own short-lived File — at
-// the very next Lookup, with nothing to go stale. The member's
-// other token keeps answering: a revoke kills one app's access.
 func TestRevokeStopsServiceImmediately(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
-	// The CLI mints (creating the file on the first issue).
+
 	cli, err := apikey.CreateFile(path)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	tok := issueToken(t, cli, "carol", "laptop-openai")
 	kept := issueToken(t, cli, "carol", "phone-agent")
-	// The server opens the same path — its handle lives for the
-	// process's whole run.
+
 	srv, err := apikey.OpenFile(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -181,26 +165,23 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 	if _, _, ok := srv.Lookup(tok); !ok {
 		t.Fatal("server handle did not see the CLI's mint")
 	}
-	// The CLI revokes through its own handle.
+
 	if err := cli.Revoke(tok); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
-	// The server's next request fails — immediately, no restart.
+
 	if _, _, ok := srv.Lookup(tok); ok {
 		t.Fatal(
 			"a revoked token still answered after a cross-handle revoke — something " +
 				"cached the allow",
 		)
 	}
-	// The sibling token never noticed.
+
 	if m, _, ok := srv.Lookup(kept); !ok || m != "carol" {
 		t.Fatalf("sibling token lookup = %q, %v; want carol, true", m, ok)
 	}
 }
 
-// TestHandEditRevocation pins the operator's escape hatch: deleting
-// the entry from the file by hand takes effect at the next lookup —
-// the file is the store, and every operation re-reads it.
 func TestHandEditRevocation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
 	s, err := apikey.CreateFile(path)
@@ -227,8 +208,6 @@ func TestHandEditRevocation(t *testing.T) {
 	}
 }
 
-// TestRevokeUnknownErrors pins the operator-typo rule: revoking a
-// token that does not exist is an error, not a silent success.
 func TestRevokeUnknownErrors(t *testing.T) {
 	s := apikey.NewMap(nil)
 	if err := s.Revoke(apikey.Prefix + "never-issued-deadbeef"); err == nil {
@@ -236,10 +215,6 @@ func TestRevokeUnknownErrors(t *testing.T) {
 	}
 }
 
-// TestIssueNeedsMemberAndLabel pins the mint rules: a token bound
-// to no member would serve requests to an empty account, and a
-// labelless one would surface as a row that names no app — the
-// attribution the label exists for.
 func TestIssueNeedsMemberAndLabel(t *testing.T) {
 	s := apikey.NewMap(nil)
 	if _, err := s.Issue("", "laptop-openai"); err == nil {
@@ -250,10 +225,6 @@ func TestIssueNeedsMemberAndLabel(t *testing.T) {
 	}
 }
 
-// TestLabelDiscipline pins the label's shape rules: control
-// characters are refused (the label lands verbatim in log lines and
-// ledger rows — a newline would forge log lines), and an absurd
-// length is refused.
 func TestLabelDiscipline(t *testing.T) {
 	s := apikey.NewMap(nil)
 	if _, err := s.Issue("alice", "laptop\n-openai"); err == nil {
@@ -298,9 +269,6 @@ func TestLoadEnforcesLabelDiscipline(t *testing.T) {
 	}
 }
 
-// TestFileFailsClosed pins the broken-file rule: a file that
-// stopped parsing authenticates nobody — the auth failures in the
-// log are the operator's signal, an open door is not.
 func TestFileFailsClosed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
 	s, err := apikey.CreateFile(path)
@@ -318,10 +286,6 @@ func TestFileFailsClosed(t *testing.T) {
 	}
 }
 
-// TestCreateFileShapes pins the CLI constructor: it mints a missing
-// file, refuses nothing that parses, and fails on garbage — and a
-// file carrying an unlabeled or memberless entry is not a
-// serving-tokens file.
 func TestCreateFileShapes(t *testing.T) {
 	dir := t.TempDir()
 	fresh := filepath.Join(dir, "new.json")
@@ -354,11 +318,6 @@ func TestCreateFileShapes(t *testing.T) {
 	}
 }
 
-// TestRevokeLabeledKillsTheAppSet pins the founder's by-name revoke
-// (#186): every token one member-and-label pair names dies — two
-// mints under one label are one revoke — the member's other labels
-// and the other members' same-label tokens stand, and an unknown
-// pair errors rather than succeeding silently.
 func TestRevokeLabeledKillsTheAppSet(t *testing.T) {
 	s := apikey.NewMap(nil)
 	tok1 := issueToken(t, s, "alice", "laptop-openai")
@@ -392,10 +351,6 @@ func TestRevokeLabeledKillsTheAppSet(t *testing.T) {
 	}
 }
 
-// TestRevokeMemberSweepsTheMember pins the disable sweep's store
-// half (#186): every token bound to the member dies, zero for a
-// member without tokens is an honest 0 rather than an error, and
-// the other members' tokens stand.
 func TestRevokeMemberSweepsTheMember(t *testing.T) {
 	s := apikey.NewMap(nil)
 	tok1 := issueToken(t, s, "alice", "laptop-openai")
@@ -423,10 +378,6 @@ func TestRevokeMemberSweepsTheMember(t *testing.T) {
 	}
 }
 
-// TestIsTokenPrefix pins the routing word: only the current sk_
-// prefix routes as an API key — a pre-rename st_ key does not
-// authenticate (the #228 cutover is clean), a member token does
-// not, and neither does a prefix-less string.
 func TestIsTokenPrefix(t *testing.T) {
 	body := "a3f1c9d8e7b605142233445566778899aabbccddeeff00112233445566778899a"
 	if !apikey.IsToken(apikey.Prefix + body) {

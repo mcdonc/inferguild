@@ -13,8 +13,6 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/ctl"
 )
 
-// startCtl serves a handler over a socket in a temp dir, returning
-// the socket path.
 func startCtl(t *testing.T, handle func(ctl.Request) ctl.Response) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "guild.sock")
@@ -26,8 +24,6 @@ func startCtl(t *testing.T, handle func(ctl.Request) ctl.Response) string {
 	return path
 }
 
-// TestPauseResumeRoundTrip pins the exchange: one JSON command in,
-// one JSON verdict out, the authority's state carried back.
 func TestPauseResumeRoundTrip(t *testing.T) {
 	paused := false
 	path := startCtl(t, func(req ctl.Request) ctl.Response {
@@ -65,9 +61,6 @@ func TestPauseResumeRoundTrip(t *testing.T) {
 	}
 }
 
-// TestUnknownCommand pins the refusal shape: a command the daemon
-// does not know answers OK=false with the error, not a dropped
-// connection.
 func TestUnknownCommand(t *testing.T) {
 	path := startCtl(t, func(req ctl.Request) ctl.Response {
 		return ctl.Response{OK: false, Error: "unknown command " + req.Cmd}
@@ -108,7 +101,7 @@ func TestNoDaemon(t *testing.T) {
 // it) is removed so the new one can own the path.
 func TestStaleSocketRemovedOnListen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "guild.sock")
-	// A real stale socket: bind, then close without unlinking.
+
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -137,9 +130,6 @@ func TestStaleSocketRemovedOnListen(t *testing.T) {
 	}
 }
 
-// TestListenRefusesLiveDaemon pins the singleton rule's local half:
-// a socket something answers means a daemon owns it — the second
-// one refuses to start, not silently steals the path.
 func TestListenRefusesLiveDaemon(t *testing.T) {
 	path := startCtl(
 		t,
@@ -153,15 +143,12 @@ func TestListenRefusesLiveDaemon(t *testing.T) {
 	if !strings.Contains(err.Error(), "already listening") {
 		t.Fatalf("err %v, want the already-listening refusal", err)
 	}
-	// The first daemon still owns the path.
+
 	if resp, err := ctl.Call(path, "pause"); err != nil || !resp.OK {
 		t.Fatalf("first daemon disturbed: resp %+v err %v", resp, err)
 	}
 }
 
-// TestListenRefusesNonSocket pins the clobber guard: a regular file
-// at the path is refused, not removed — a mistyped --control must not
-// delete a member's file.
 func TestListenRefusesNonSocket(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "guild.sock")
 	if err := os.WriteFile(path, []byte("member data"), 0o644); err != nil {
@@ -178,6 +165,8 @@ func TestListenRefusesNonSocket(t *testing.T) {
 	}
 }
 
+// TestSlowEffectsStillAnswer pins the deadline split's point: a
+// command whose effects run seconds (a pause's bounded drain) still
 // TestSlowEffectsStillAnswer pins the deadline split's point: a
 // command whose effects run seconds (a pause's bounded drain) still
 // answers — the reply's budget is ResponseTimeout, not the request

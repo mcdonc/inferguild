@@ -15,8 +15,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// testJobStart builds a job whose request carries an unknown field —
-// fidelity is part of every assertion that inspects the engine body.
 func testJobStart() *protocol.JobStart {
 	return &protocol.JobStart{
 		Job:   "j_1",
@@ -29,8 +27,6 @@ func testJobStart() *protocol.JobStart {
 	}
 }
 
-// collect runs one job and returns the emitted events (messages
-// arrive without envelopes; the dial session stamps those).
 func collect(
 	ctx context.Context,
 	r *jobs.Runner,
@@ -46,8 +42,6 @@ func collect(
 	return out
 }
 
-// lastEngineBody records the raw body of the last chat request an
-// engine handler saw.
 type lastEngineBody struct {
 	mu   sync.Mutex
 	body []byte
@@ -59,8 +53,6 @@ func (l *lastEngineBody) get() []byte {
 	return l.body
 }
 
-// startCaptureEngine serves scripted chat responses and records the
-// request body.
 func startCaptureEngine(
 	t *testing.T,
 	chat http.HandlerFunc,
@@ -91,20 +83,14 @@ func startCaptureEngine(
 	return cap, srv
 }
 
-// fixedResolver resolves every model to one URL.
 func fixedResolver(url string) func(string) (string, bool) {
 	return func(string) (string, bool) { return url, true }
 }
 
-// runner resolves through the fixed resolver.
 func runner(url string) *jobs.Runner {
 	return jobs.New(jobs.Config{Resolve: fixedResolver(url)})
 }
 
-// TestRunNormalizesSSE pins the core mapping: an engine SSE stream
-// becomes stream.delta events (one per content chunk) terminated by
-// stream.done carrying the finish reason and the engine's usage
-// count. No envelope — the session owns mid/ts.
 func TestRunNormalizesSSE(t *testing.T) {
 	_, srv := startCaptureEngine(
 		t,
@@ -162,11 +148,6 @@ func TestRunNormalizesSSE(t *testing.T) {
 	}
 }
 
-// TestEngineRequestBody pins the request the daemon sends: the
-// client's body verbatim — unknown fields included — plus the model
-// the gateway resolved and stream forced true, because the daemon
-// needs deltas to emit (a non-streaming client is buffered at the
-// gateway, not here).
 func TestEngineRequestBody(t *testing.T) {
 	cap, srv := startCaptureEngine(
 		t,
@@ -187,7 +168,7 @@ func TestEngineRequestBody(t *testing.T) {
 	)
 
 	job := testJobStart()
-	// An unknown client field, decoded the way the relay decodes it.
+
 	if err := json.Unmarshal(
 		[]byte(`{"x_guild_note":"keep me","user":"pinned-1",`+
 			`"messages":[{"role":"user","content":"hi"}],"stream":false}`),
@@ -213,10 +194,6 @@ func TestEngineRequestBody(t *testing.T) {
 	}
 }
 
-// TestRunEngineError pins the failure shapes: a non-200 answer is one
-// stream.error (job-level, engine_error — §7), and so is an EOF
-// without [DONE] (the engine died mid-stream). An unresolvable model
-// fails the same way — the advertisement this job rode is gone.
 func TestRunEngineError(t *testing.T) {
 	_, srv := startCaptureEngine(
 		t,
@@ -246,7 +223,7 @@ func TestRunEngineError(t *testing.T) {
 				"data: %s\n\n",
 				`{"choices":[{"index":0,"delta":{"content":"partial"}}]}`,
 			)
-			// EOF — no [DONE], no error: the engine vanished.
+
 		},
 	)
 	events = collect(context.Background(), runner(srv2.URL), testJobStart())
@@ -258,7 +235,6 @@ func TestRunEngineError(t *testing.T) {
 		t.Fatalf("want EOF error naming the missing [DONE], got %+v", events[1])
 	}
 
-	// No endpoint for the model: the job fails, the session stays.
 	unresolved := jobs.New(
 		jobs.Config{Resolve: func(string) (string, bool) { return "", false }},
 	)
@@ -272,8 +248,6 @@ func TestRunEngineError(t *testing.T) {
 	}
 }
 
-// TestRunJSONEngine pins the fallback: an engine that answers one
-// JSON body instead of SSE still becomes delta + done.
 func TestRunJSONEngine(t *testing.T) {
 	_, srv := startCaptureEngine(
 		t,
@@ -304,9 +278,6 @@ func TestRunJSONEngine(t *testing.T) {
 	}
 }
 
-// TestRunCancelledEmitsNothing pins §5's cancel discipline: a
-// context that ends mid-stream (job.cancel, or the session dying —
-// §1.4) emits nothing further — no done, no error.
 func TestRunCancelledEmitsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	_, srv := startCaptureEngine(
@@ -318,9 +289,8 @@ func TestRunCancelledEmitsNothing(t *testing.T) {
 				"data: %s\n\n",
 				`{"choices":[{"index":0,"delta":{"content":"one"}}]}`,
 			)
-			cancel() // the client walks away mid-stream
-			// The next read fails with the request context; the runner
-			// must observe ctx and stop without a terminal event.
+			cancel()
+
 			<-r.Context().Done()
 		},
 	)
@@ -339,9 +309,6 @@ func TestRunCancelledEmitsNothing(t *testing.T) {
 	}
 }
 
-// TestRunAgainstMockengine runs the real mock engine (the same one
-// the supervisor probes and the e2e lane composes): its SSE stream
-// becomes events with the engine's usage.
 func TestRunAgainstMockengine(t *testing.T) {
 	eng, err := mockengine.New(mockengine.Config{
 		Models: []mockengine.Model{{ID: "mock-8b-q4", Parallel: 1}},

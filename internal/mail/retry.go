@@ -63,7 +63,6 @@ type RetryCfg struct {
 	MaxBackoff time.Duration
 }
 
-// withDefaults fills the zero fields with the package defaults.
 func (c RetryCfg) withDefaults() RetryCfg {
 	if c.Budget <= 0 {
 		c.Budget = DefaultRetryBudget
@@ -125,12 +124,6 @@ func SendWithRetry(
 	}
 }
 
-// temporary says whether err is the SMTP 4xx family: the relay
-// refused the mail this time and invites the retry. A permanent
-// refusal (5xx), a transport failure, and anything carrying no
-// reply code are not temporary. net/smtp answers a non-success
-// reply code with a *textproto.Error, and Send wraps it, so
-// errors.As reaches the code through the wrap.
 func temporary(err error) bool {
 	var te *textproto.Error
 	if errors.As(err, &te) {

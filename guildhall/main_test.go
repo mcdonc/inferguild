@@ -22,9 +22,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// TestValidateBillingFlags pins the startup gate on the billing
-// flags: each misconfiguration the economics cannot mean is
-// refused, and the honest defaults pass.
 func TestValidateBillingFlags(t *testing.T) {
 	for name, tc := range map[string]struct {
 		floor, rate, maxTokens int64
@@ -58,10 +55,6 @@ func TestValidateBillingFlags(t *testing.T) {
 	}
 }
 
-// TestAssuranceFloorFlagValidation pins the boot gate for the moot's
-// dispatch floor (#84): the three rungs pass, any other word fails
-// loudly at startup — the library's defensive declared-default never
-// gets a chance to swallow a typo.
 func TestAssuranceFloorFlagValidation(t *testing.T) {
 	for _, word := range []string{
 		protocol.AssuranceDeclared,
@@ -129,12 +122,8 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 	}
 }
 
-// TestChallengesFlagValidation pins the boot gate for the challenge
-// probe file (#90): the file needs the guild key that signs its
-// sets, and a named file needs positive cadences — a typo'd or
-// zeroed cadence fails loudly at startup, not at the first tick.
 func TestChallengesFlagValidation(t *testing.T) {
-	// No probe file named: every cadence is irrelevant, no key needed.
+
 	if err := validateBootFlags(
 		"l",
 		"t",
@@ -160,7 +149,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 	); err != nil {
 		t.Errorf("no probe file: %v", err)
 	}
-	// The file with its key and honest cadences passes.
+
 	if err := validateBootFlags(
 		"l",
 		"t",
@@ -186,8 +175,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 	); err != nil {
 		t.Errorf("probe file with key: %v", err)
 	}
-	// The file without the key is refused — the same guild key signs
-	// the catalog, the release set, and every challenge set.
+
 	if err := validateBootFlags(
 		"l",
 		"t",
@@ -213,7 +201,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 	); err == nil {
 		t.Error("probe file without --catalog-key was accepted")
 	}
-	// The cadences must be positive.
+
 	if err := validateBootFlags(
 		"l",
 		"t",
@@ -266,15 +254,8 @@ func TestChallengesFlagValidation(t *testing.T) {
 	}
 }
 
-// TestRestoreDrill is issue #56's restore drill — the proof a backup
-// is not a rumor. Seed a store, snapshot it live, restore it into an
-// empty data dir, replay-check the numbers, and serve the guildhall's
-// account surface from the restored store. CI runs it with the test
-// gate; an operator runs the same drill with `make restore-drill`.
 func TestRestoreDrill(t *testing.T) {
-	// 1. Seed: members, a floor, and a window of entries — spends,
-	// an earn, and one voided burn — the shapes the projection must
-	// survive.
+
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("Open seed store: %v", err)
@@ -339,7 +320,6 @@ func TestRestoreDrill(t *testing.T) {
 		t.Fatalf("Entries: %v", err)
 	}
 
-	// 2. Snapshot — the same VACUUM INTO the nightly loop runs.
 	snap, err := led.Snapshot(t.TempDir())
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
@@ -348,8 +328,6 @@ func TestRestoreDrill(t *testing.T) {
 		t.Fatalf("Close seed store: %v", err)
 	}
 
-	// 3. Restore into an empty data dir — the drill's discipline:
-	// a restore never goes over a live store.
 	dest := filepath.Join(t.TempDir(), "ledger.db")
 	if err := ledger.Restore(snap, dest); err != nil {
 		t.Fatalf("Restore: %v", err)
@@ -360,9 +338,6 @@ func TestRestoreDrill(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = restored.Close() })
 
-	// 4. Replay sanity: the restored balances equal the seed's, the
-	// SQL projection agrees with the journal replay member by member,
-	// and the entries came over whole.
 	gotBals, err := restored.ReplayBalances()
 	if err != nil {
 		t.Fatalf("ReplayBalances restored: %v", err)
@@ -403,13 +378,6 @@ func TestRestoreDrill(t *testing.T) {
 		}
 	}
 
-	// 5. Serve: the account surface over the restored store — the
-	// guildhall's own status route, a real node credential, the
-	// numbers the seed left. A restored ledger the guildhall cannot
-	// serve from is still a rumor.
-	// An empty tokens store: OpenFile validates an existing file, so
-	// the drill writes the empty shape first, exactly the file a
-	// fresh deployment's first mint grows from.
 	tokensPath := filepath.Join(t.TempDir(), "tokens.json")
 	if err := os.WriteFile(tokensPath, []byte("{}"), 0o600); err != nil {
 		t.Fatalf("seed tokens file: %v", err)
@@ -483,12 +451,6 @@ func TestRestoreDrill(t *testing.T) {
 	}
 }
 
-// TestUnknownWordRefused pins the refusal for a bare first word
-// that is not a subcommand (#189): the typo'd or nonexistent
-// command is refused by name, exit 2 — not silently parsed as a
-// daemon flag run, which ended in the confusing "--tokens is
-// required" boot gate. The valid set is named, generated from the
-// tree (#290).
 func TestUnknownWordRefused(t *testing.T) {
 	code, _, errOut := execGuildhall(t, "badsub")
 	if code != 2 {
@@ -505,12 +467,6 @@ func TestUnknownWordRefused(t *testing.T) {
 	}
 }
 
-// TestDaemonPathFromFlags pins the daemon path: a first word that
-// is a flag (or no first word at all) is not a subcommand run — the
-// tree routes to the daemon's boot (#189). The boot refuses on the
-// missing --ledger before any listener opens, so the test never
-// starts a server: the refusal is the proof the flags reached the
-// daemon.
 func TestDaemonPathFromFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{},
@@ -524,19 +480,13 @@ func TestDaemonPathFromFlags(t *testing.T) {
 			}
 		})
 	}
-	// The help flag answers on stdout and exits 0 — the daemon's
-	// own help, listing the subcommands.
+
 	code, out, _ := execGuildhall(t, "-h")
 	if code != 0 || !strings.Contains(out, "Available Commands") {
 		t.Errorf("guildhall -h: exit %d, help %q", code, out)
 	}
 }
 
-// TestNodeTokenSeedLogsUnderNewName pins #240: the hall seeded
-// from a node-tokens file logs the seed under the node-token name
-// — the set the --node-tokens, --member-tokens, and --api-keys
-// flags seed reads as one — and the seeded node authenticates: the
-// ledger answers with the fingerprint the import computed.
 func TestNodeTokenSeedLogsUnderNewName(t *testing.T) {
 	dir := t.TempDir()
 	led, err := ledger.Open(filepath.Join(dir, "ledger.db"))
@@ -582,12 +532,6 @@ func TestNodeTokenSeedLogsUnderNewName(t *testing.T) {
 	}
 }
 
-// TestNodeTokensFlagSurface pins the renamed flag surface (#240):
-// the old bare --tokens is gone — cobra refuses it as an unknown
-// flag, exit 2 — and --node-tokens is the registered seed flag, so a
-// bare --node-tokens complains about the missing argument, not the
-// flag's name. Together they say the flag carries the qualified name
-// the three credential stores read as one.
 func TestNodeTokensFlagSurface(t *testing.T) {
 	code, _, errOut := execGuildhall(t, "--tokens", "x")
 	if code != 2 {
@@ -608,11 +552,6 @@ func TestNodeTokensFlagSurface(t *testing.T) {
 	}
 }
 
-// TestStrayPositionalRefused pins the daemon's refusal of a
-// positional word left over after the flags (#189's second shape):
-// the daemon takes flags only, so a stray word is a usage error
-// naming the word — not a silent boot. The validator is the root
-// command's Args; the honest path is no word at all.
 func TestStrayPositionalRefused(t *testing.T) {
 	root := newRootCmd()
 	if err := daemonArgs(root, nil); err != nil {
@@ -630,19 +569,13 @@ func TestStrayPositionalRefused(t *testing.T) {
 			t.Errorf("daemonArgs error does not mention %q: %v", want, err)
 		}
 	}
-	// The end-to-end shape: a word after the flags reaches the same
-	// refusal through the tree.
+
 	code, _, errOut := execGuildhall(t, "--addr", ":1", "badsub")
 	if code != 2 || !strings.Contains(errOut, "badsub") {
 		t.Errorf("stray word: exit %d, stderr %q", code, errOut)
 	}
 }
 
-// TestHelpListsSubcommands pins the help contract (#189, #290):
-// the daemon's help lists every subcommand with a one-line purpose,
-// so the one-shot CLIs are discoverable without reading main.go.
-// Cobra generates the list from the tree, so it cannot drift from
-// the commands; the test pins the shipped surface.
 func TestHelpListsSubcommands(t *testing.T) {
 	code, out, _ := execGuildhall(t, "--help")
 	if code != 0 {
@@ -652,18 +585,16 @@ func TestHelpListsSubcommands(t *testing.T) {
 		"catalog",
 		"token",
 		"member",
-		"gift", // the founder's gift verb (#263)
-		"box",  // the club's account's depth (#264)
+		"gift",
+		"box",
 		"sweep",
 		"leaderboard",
-		"guild", // the founder's HTTP acts pointer (#191)
+		"guild",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("help does not mention %q:\n%s", want, out)
 		}
 	}
-	// The sub-verbs hang under their parents: catalog's keygen and
-	// member's acts show on their own help.
 	code, out, _ = execGuildhall(t, "catalog", "--help")
 	if code != 0 || !strings.Contains(out, "keygen") {
 		t.Errorf("catalog help lacks keygen: exit %d\n%s", code, out)

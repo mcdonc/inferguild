@@ -13,8 +13,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
-// issueKey is the test helper: mint one key for a member, failing
-// the test on error.
 func issueKey(t *testing.T, s interface {
 	Issue(member string) (string, error)
 }, member string) string {
@@ -29,9 +27,6 @@ func issueKey(t *testing.T, s interface {
 	return key
 }
 
-// TestIssueLookupRoundtrip pins the basic contract on both stores:
-// the key resolves to its member; a different key, an empty key,
-// and a revoked key resolve to nothing.
 func TestIssueLookupRoundtrip(t *testing.T) {
 	t.Run("map", func(t *testing.T) {
 		s := membertoken.NewMap(nil)
@@ -62,8 +57,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 		if m, ok := s.Lookup(key); !ok || m != "bob" {
 			t.Fatalf("lookup = %q, %v; want bob, true", m, ok)
 		}
-		// A second handle on the same path (the running server's
-		// view) sees the CLI's writes: the file is the store.
+
 		srv, err := membertoken.OpenFile(path)
 		if err != nil {
 			t.Fatalf("open: %v", err)
@@ -101,16 +95,12 @@ func TestFileNeverStoresPlaintext(t *testing.T) {
 				"would have nothing to match",
 		)
 	}
-	// 0600: the members a hash names are private too.
+
 	if perm := mustMode(t, path).Perm(); perm != 0o600 {
 		t.Fatalf("keys file permissions = %v; want 0600", perm)
 	}
 }
 
-// TestIssuePreservesStoreMode pins the shared-store rule (#174): a
-// store an operator made group-accessible keeps that mode across
-// the CLI's atomic rewrites — a rename that stamped 0600 would
-// lock the daemon out of a file the operator just wrote.
 func TestIssuePreservesStoreMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o660)
@@ -146,20 +136,15 @@ func mustMode(t *testing.T, path string) os.FileMode {
 	return fi.Mode()
 }
 
-// TestRevokeStopsServiceImmediately pins the no-cache rule through
-// two independent handles: the server's long-lived File sees a
-// revocation the CLI wrote through its own short-lived File — at
-// the very next Lookup, with nothing to go stale.
 func TestRevokeStopsServiceImmediately(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
-	// The CLI mints (creating the file on the first issue).
+
 	cli, err := membertoken.CreateFile(path)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	key := issueKey(t, cli, "carol")
-	// The server opens the same path — its handle lives for the
-	// process's whole run.
+
 	srv, err := membertoken.OpenFile(path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -167,11 +152,11 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 	if _, ok := srv.Lookup(key); !ok {
 		t.Fatal("server handle did not see the CLI's mint")
 	}
-	// The CLI revokes through its own handle.
+
 	if err := cli.Revoke(key); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
-	// The server's next request fails — immediately, no restart.
+
 	if _, ok := srv.Lookup(key); ok {
 		t.Fatal(
 			"a revoked key still answered after a cross-handle revoke — something " +
@@ -180,9 +165,6 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 	}
 }
 
-// TestHandEditRevocation pins the operator's escape hatch: deleting
-// the entry from the file by hand takes effect at the next lookup —
-// the file is the store, and every operation re-reads it.
 func TestHandEditRevocation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
 	s, err := membertoken.CreateFile(path)
@@ -190,7 +172,7 @@ func TestHandEditRevocation(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 	key := issueKey(t, s, "dave")
-	// The operator reads the file, finds the hash, deletes the line.
+
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read: %v", err)
@@ -210,8 +192,6 @@ func TestHandEditRevocation(t *testing.T) {
 	}
 }
 
-// TestRevokeUnknownErrors pins the operator-typo rule: revoking a
-// key that does not exist is an error, not a silent success.
 func TestRevokeUnknownErrors(t *testing.T) {
 	s := membertoken.NewMap(nil)
 	if err := s.Revoke(membertoken.Prefix + "never-issued-deadbeef"); err == nil {
@@ -219,8 +199,6 @@ func TestRevokeUnknownErrors(t *testing.T) {
 	}
 }
 
-// TestIssueNeedsMember pins the mint rule: a key bound to no member
-// would authenticate requests to an empty account.
 func TestIssueNeedsMember(t *testing.T) {
 	s := membertoken.NewMap(nil)
 	if _, err := s.Issue(""); err == nil {
@@ -228,9 +206,6 @@ func TestIssueNeedsMember(t *testing.T) {
 	}
 }
 
-// TestFileFailsClosed pins the broken-file rule: a file that
-// stopped parsing authenticates nobody — the auth failures in the
-// log are the operator's signal, an open door is not.
 func TestFileFailsClosed(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keys.json")
 	s, err := membertoken.CreateFile(path)
@@ -248,8 +223,6 @@ func TestFileFailsClosed(t *testing.T) {
 	}
 }
 
-// TestCreateFileShapes pins the CLI constructor: it mints a missing
-// file, refuses nothing that parses, and fails on garbage.
 func TestCreateFileShapes(t *testing.T) {
 	dir := t.TempDir()
 	fresh := filepath.Join(dir, "new.json")
@@ -271,9 +244,6 @@ func TestCreateFileShapes(t *testing.T) {
 	}
 }
 
-// TestBearer pins the header parse: the scheme is case-insensitive
-// per RFC 6750, anything that is not a bearer scheme is not a key,
-// and a bare scheme with no token carries no key either.
 func TestBearer(t *testing.T) {
 	for _, c := range []struct {
 		auth string
@@ -307,9 +277,6 @@ func TestBearer(t *testing.T) {
 	}
 }
 
-// TestRevokeMemberSweep pins the disable sweep's keys-file half
-// (#186): every key bound to the member dies, the other members'
-// keys stand, and a member with no keys sweeps an honest zero.
 func TestRevokeMemberSweep(t *testing.T) {
 	s := membertoken.NewMap(nil)
 	k1 := issueKey(t, s, "alice")

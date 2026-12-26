@@ -16,18 +16,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// startBackupLoop runs issue #56's nightly snapshot: VACUUM INTO a
-// timestamped file in the backup dir, then retention prunes to the
-// newest --backup-keep. The loop takes the issue's "one less moving
-// part" option: the guildhall snapshots itself, no systemd timer.
-// The first snapshot runs immediately — a guildhall that has been
-// up for a minute has a backup for that minute — and the interval
-// ticks after. A failed snapshot or prune is logged, never fatal:
-// a backup problem must not take the serving guildhall down, and
-// the previous snapshots stand. The returned cancel ends the loop
-// and the done channel closes when it has fully stopped (an
-// in-flight snapshot included) — shutdown cancels, then joins, so
-// the ledger never closes under a live snapshot.
 func startBackupLoop(
 	led *ledger.Store,
 	cfg serverCfg,
@@ -78,10 +66,6 @@ func startBackupLoop(
 	return cancel, done
 }
 
-// ensureBackupDir creates the backup dir when missing (0700 — the
-// snapshots are money) and proves it writable with a probe file,
-// removed again. A dir that passes boot is one the nightly loop can
-// write.
 func ensureBackupDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("backup dir %s: %w", dir, err)

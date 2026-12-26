@@ -201,12 +201,6 @@ func (s *Surface) SignupHandler() http.Handler {
 	})
 }
 
-// signupRefuse answers a form fault: the form re-rendered with the
-// complaint and the name as typed (only the tick box to redo), or
-// the bare sentence for every non-browser client. The attestation
-// rides again when the lookup still answers — the code went live
-// for this render and can die between the fault and the re-render,
-// and then the form speaks without it.
 func (s *Surface) signupRefuse(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -231,19 +225,10 @@ func (s *Surface) signupRefuse(
 	signupPage.Execute(w, status, d)
 }
 
-// signupAction builds the signup form's POST target — the mount
-// prefix, then the route. Same derivation as approveAction's: the
-// guildhall stamps the prefix, not the request path.
 func (s *Surface) signupAction(code string) string {
 	return s.Prefix + "/signup/" + url.PathEscape(code)
 }
 
-// fetchLine is the joined page's stamped download: the release
-// fetch for a bare machine (#242 — guild.sh is retired; the binary
-// the member runs is the installer). The member needs it to mint
-// API keys, so it lives with the "use the guild" verbs, not only
-// with the optional share. Empty when the hall advertises no usable
-// origin or serves no release channel.
 func (s *Surface) fetchLine() string {
 	origin := s.stampedOrigin()
 	if origin == originPlaceholder || !s.Releases {
@@ -255,14 +240,6 @@ func (s *Surface) fetchLine() string {
 		"tar -xz guild"
 }
 
-// attachLine is the joined page's stamped share command: the attach
-// shape (#242), run from the binary fetchLine downloaded. The model
-// facts are the member's own — the page names the flags, the member
-// fills them from their engine; an id-only example would be a
-// command attach refuses (#147's floor applies here too). No
-// --hall: the member config saved at cash-in carries it, and the
-// member token with it. Empty under the same conditions as
-// fetchLine.
 func (s *Surface) attachLine() string {
 	origin := s.stampedOrigin()
 	if origin == originPlaceholder || !s.Releases {
@@ -289,12 +266,6 @@ type signupData struct {
 	Action, Note      string
 }
 
-// cashInOrigin is the hall's usable web origin, or empty when it
-// stamps none (#330). The cash-in page's config block and the front
-// door's /v1 pointer both use it, and each falls back when it is
-// empty. Unlike fetchLine and attachLine, the release channel is no
-// condition: the member verbs work against the hall whether or not
-// it serves binaries.
 func (s *Surface) cashInOrigin() string {
 	origin := s.stampedOrigin()
 	if origin == originPlaceholder {

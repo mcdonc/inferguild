@@ -1,9 +1,5 @@
 package main
 
-// The founder's box verb end to end (#264): one verb, one ledger —
-// the depth prints, and the usage refusals (no ledger, a stray word)
-// are loud, not silent.
-
 import (
 	"path/filepath"
 	"strings"
@@ -23,8 +19,7 @@ func TestBoxCLI(t *testing.T) {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	// Alice earns 50, then gifts 30 into the box: the depth is the
-	// plain journal projection, no special read.
+
 	if _, err := led.Append(ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
@@ -39,12 +34,10 @@ func TestBoxCLI(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	// No ledger named is a usage refusal.
 	if exit, _, _ := execGuildhall(t, "box"); exit != 2 {
 		t.Fatalf("no-ledger box exit = %d, want 2", exit)
 	}
-	// A stray word is a usage refusal too: the verb takes no
-	// positionals.
+
 	if exit, _, _ := execGuildhall(t, "box",
 		"extra", "--ledger", path,
 	); exit != 2 {

@@ -7,12 +7,6 @@ import (
 	"testing"
 )
 
-// TestSetDumpablePinsTheCall pins the Linux belt through the prctl
-// seam: option PR_SET_DUMPABLE with argument 0 — the call that still
-// gates core dumps when core_pattern is a pipe to systemd-coredump
-// and the kernel does not consult RLIMIT_CORE. The remaining
-// arguments are the prctl signature's unused slots; they are pinned
-// too so a later edit cannot smuggle flags in.
 func TestSetDumpablePinsTheCall(t *testing.T) {
 	var got [5]uintptr
 	orig := prctl

@@ -56,8 +56,6 @@ func WriteMode(path string, b []byte, mode os.FileMode) error {
 	return nil
 }
 
-// dirOf is path's directory; a bare name means the current
-// directory.
 func dirOf(path string) string {
 	for i := len(path) - 1; i >= 0; i-- {
 		if path[i] == '/' {

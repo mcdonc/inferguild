@@ -20,11 +20,6 @@ type tokenIssueBody struct {
 	Label string `json:"label"`
 }
 
-// tokenIssueHandler serves POST /tokens — #154's mint path,
-// member-side: the member token mints an API key for the
-// caller's own account, one label per app. The founder hand-carry
-// dies. The plaintext rides this reply alone; the store keeps its
-// hash.
 func (s *memberSurface) tokenIssueHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -72,10 +67,6 @@ type tokenRevokeBody struct {
 	Token string `json:"token"`
 }
 
-// tokenRevokeHandler serves POST /tokens/revoke: the member kills
-// one of their own API keys by its plaintext. A token bound
-// to another member is a 404 — the reply says nothing about whose
-// it was (no oracle), and the caller's own tokens stand.
 func (s *memberSurface) tokenRevokeHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -117,12 +108,6 @@ func (s *memberSurface) tokenRevokeHandler(
 	_ = enc.Encode(map[string]string{"status": "revoked"})
 }
 
-// memberTokenIssueHandler serves POST /members/{name}/tokens
-// (#191): the founder mints an API key for another member.
-// POST /tokens mints the caller's own (#154, #157); this is the
-// same mint with the member read from the path and the founder's
-// token on the call. The target must be a member the ledger knows
-// — a token for a ghost is a metering row nobody can reconcile.
 func (s *memberSurface) memberTokenIssueHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -183,13 +168,6 @@ type memberTokenRevokeBody struct {
 	Label string `json:"label"`
 }
 
-// memberTokenRevokeHandler serves POST /members/{name}/tokens/
-// revoke (#186's founder half, moved behind the member token by
-// #191): the founder kills a member's app token by the two names
-// the store records beside every hash — the member from the path,
-// the label from the body. No plaintext changes hands; the leak
-// report names the app, not the secret. A member/label pair the
-// store does not know is the honest 404.
 func (s *memberSurface) memberTokenRevokeHandler(
 	w http.ResponseWriter,
 	req *http.Request,

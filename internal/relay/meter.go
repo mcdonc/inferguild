@@ -75,13 +75,10 @@ func (ApproxCounter) Output(text, reasoning, toolBytes int64) int64 {
 	return approxTokensN(text + reasoning + toolBytes)
 }
 
-// approxTokens is the arithmetic: one token per four bytes, rounded
-// up — never a zero count for nonzero bytes.
 func approxTokens(s string) int64 {
 	return approxTokensN(int64(len(s)))
 }
 
-// approxTokensN is approxTokens over a byte count.
 func approxTokensN(n int64) int64 {
 	return (n + 3) / 4
 }
@@ -99,7 +96,6 @@ type outBytes struct {
 	tools     int64
 }
 
-// add records one delta's bytes.
 func (o *outBytes) add(d *protocol.StreamDelta) {
 	o.text += int64(len(d.Text))
 	o.reasoning += int64(len(d.Reasoning))
@@ -152,14 +148,10 @@ type meter struct {
 	first   outBytes
 }
 
-// newMeter fixes the prompt half from the dispatch-time count.
 func newMeter(c Counter, prompt int64, now func() time.Time) *meter {
 	return &meter{counter: c, prompt: prompt, now: now}
 }
 
-// saw stamps the plausibility window with one delta the relay
-// received from the node — called from onFrame at arrival, on the
-// hub's read goroutine, for both render paths alike.
 func (m *meter) saw(d *protocol.StreamDelta) {
 	t := m.now()
 	m.windowMu.Lock()
@@ -173,9 +165,6 @@ func (m *meter) saw(d *protocol.StreamDelta) {
 	m.deltas++
 }
 
-// window is the plausibility rate's denominator: first received
-// delta to last. A single delta (or none) leaves no window — too
-// short to judge is not judged.
 func (m *meter) window() (time.Duration, bool) {
 	m.windowMu.Lock()
 	defer m.windowMu.Unlock()
@@ -195,22 +184,6 @@ func (m *meter) windowLocked() (time.Duration, bool) {
 	return w, true
 }
 
-// decode is the admission gate's measurement (#62): the node's
-// arrived output tokens after the first delta, over the relay's own
-// first-to-last arrival window — #36's delivery rate with the
-// prefill-shaped half removed. The numerator is what the node
-// PRODUCED (every stamped delta's bytes), not what the client
-// stayed to receive: a stalled client, a failed body write, or a
-// timeout must not freeze the count while the window runs on, and a
-// buffered answer that never committed must still measure — the
-// node whose buffered answers never complete is exactly who this
-// gate must hear about. Everything the window measures happened
-// after the first delta landed, which is why a huge prompt with a
-// small reply cannot read as slow: the prompt's prefill is over
-// before the window begins. Fewer than two deltas (no window) or
-// no bytes after the first (a reply that fit in the first chunk —
-// a buffering node's shape) is no measurement: too short to judge
-// is not judged, the window's own rule.
 func (m *meter) decode() (int64, time.Duration, bool) {
 	m.windowMu.Lock()
 	defer m.windowMu.Unlock()
@@ -232,7 +205,6 @@ func (m *meter) decode() (int64, time.Duration, bool) {
 	return toks, w, true
 }
 
-// maxZero floors one byte count at zero.
 func maxZero(n int64) int64 {
 	if n < 0 {
 		return 0
@@ -240,28 +212,14 @@ func maxZero(n int64) int64 {
 	return n
 }
 
-// deliver records one delta the client received: the streaming
-// path, after the chunk's write succeeded. Delivered, not
-// generated — output nobody read never reaches this. The window
-// was already stamped at arrival; the counts are the client-side
-// half, and only this half is delivery-gated.
 func (m *meter) deliver(d *protocol.StreamDelta) {
 	m.out.add(d)
 }
 
-// stage records one delta the buffered path accumulated. Nothing is
-// delivered until the single completion body is written, so the
-// staged bytes commit when that write succeeds — or are discarded
-// on every failure path, where the client received nothing. The
-// window was already stamped at arrival either way: the node's
-// production timeline exists whether or not the client stayed.
 func (m *meter) stage(d *protocol.StreamDelta) {
 	m.staged.add(d)
 }
 
-// commit moves the staged bytes into the delivered half: the
-// buffered body was written, and its whole content is delivered at
-// once.
 func (m *meter) commit() {
 	m.out.text += m.staged.text
 	m.out.reasoning += m.staged.reasoning
@@ -269,14 +227,10 @@ func (m *meter) commit() {
 	m.staged = outBytes{}
 }
 
-// outputTokens is the delivered output's token count — the
-// counter's one rounding of the delivered byte totals.
 func (m *meter) outputTokens() int64 {
 	return m.counter.Output(m.out.text, m.out.reasoning, m.out.tools)
 }
 
-// pendingTokens is the count the buffered body is about to claim:
-// delivered plus staged bytes, before the commit.
 func (m *meter) pendingTokens() int64 {
 	return m.counter.Output(
 		m.out.text+m.staged.text,
@@ -300,26 +254,6 @@ func usageOf(prompt, output int64) Usage {
 	}
 }
 
-// meterTerminal records a terminal job's metering row — the audit
-// pairing §5 names: the node's report is kept beside the gateway's
-// count, for audit, never for credit. The report is nil when none
-// arrived: a job that died, timed out, or lost its client before
-// the node finished. Called after the client's answer, on the
-// answer's goroutine — streaming answers are flushed per chunk
-// before this runs, and the buffered body's flush lands after the
-// insert: the cost of one row plus one journal entry (#34's
-// posting, #35's credit rules, #36's verdict marking both) —
-// keep the store's write path as short. Every
-// terminal path lands here. The exceptions: a job.reject that
-// reroutes (nothing was delivered — the next attempt's job carries
-// its own row; a request whose every attempt rejected fails having
-// delivered nothing, and writes no row either) and a dispatch
-// failure (the node never saw the job). A
-// nil store keeps the client answered and the row unwritten: the
-// ledger is optional, and this funnel is where its writers all
-// land — the row and the entry, or nothing. The writes land once
-// per job (#214): the funnel's own flag refuses a second terminal
-// path before the store's keys are touched.
 func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	// #214's exactly-once guarantee: a job's ledger writes post
 	// once, whatever terminal paths fire for it. Two paths can

@@ -13,8 +13,6 @@ import (
 	"testing"
 )
 
-// FuzzCodeAndEmail feeds arbitrary strings through the code-shape
-// check and the mailbox check.
 func FuzzCodeAndEmail(f *testing.F) {
 	f.Add("")
 	f.Add("inv_23456789AB")
@@ -32,10 +30,9 @@ func FuzzCodeAndEmail(f *testing.F) {
 	f.Add("member@exa\x00mple.com")
 	f.Add(strings.Repeat("a", 200) + "@example.com")
 	f.Fuzz(func(t *testing.T, s string) {
-		// The code's shape: syntax only, an answer either way.
+
 		_ = ValidCode(s)
-		// The mailbox: one @, both halves present, nothing
-		// that could break the mail's To header.
+
 		_ = ValidEmail(s)
 	})
 }

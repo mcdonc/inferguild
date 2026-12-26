@@ -8,8 +8,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 )
 
-// guardFake records the commitment feeds (#270) for the internal
-// guard test. It counts the interrupted total and the session ends.
 type guardFake struct {
 	mu           sync.Mutex
 	interrupted  int

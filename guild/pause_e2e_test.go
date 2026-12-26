@@ -18,10 +18,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// pauseStack is the daemon's whole #22 wiring — the authority, its
-// effects (wirePause), the dialer's Paused
-// seam, the control socket — exactly as main assembles it, run
-// against a real hub and a real mock engine.
 type pauseStack struct {
 	h    *hub.Hub
 	hubS *httptest.Server
@@ -36,7 +32,6 @@ type pauseStack struct {
 	log        *syncBuffer
 }
 
-// startPauseStack builds and runs the stack.
 func startPauseStack(t *testing.T) *pauseStack {
 	t.Helper()
 	e, err := mockengine.New(mockengine.Config{
@@ -51,8 +46,7 @@ func startPauseStack(t *testing.T) *pauseStack {
 
 	logBuf := &syncBuffer{}
 	log := slog.New(slog.NewTextHandler(logBuf, nil))
-	// The catalog loop (#43): the gates read the signed manifest like
-	// production's do.
+
 	cl := newCatalogLoop(t, "mock-8b-q4")
 	h := hub.New(hub.Config{
 		Tokens:  map[string]string{"n_p22": "ntok_p22"},
@@ -74,7 +68,7 @@ func startPauseStack(t *testing.T) *pauseStack {
 		HealthInterval: 20 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
 		RequestTimeout: 2 * time.Second,
-		Verifier:       cl.Store, // no verified manifest, no advertisement (#43)
+		Verifier:       cl.Store,
 		Log:            log,
 	})
 	d := dial.New(dial.Config{
@@ -121,7 +115,6 @@ func startPauseStack(t *testing.T) *pauseStack {
 	}
 }
 
-// registryState reports the node's state as the guildhall sees it.
 func (s *pauseStack) registryState() (string, bool) {
 	n, ok := s.h.Get("n_p22")
 	if !ok {
@@ -130,13 +123,6 @@ func (s *pauseStack) registryState() (string, bool) {
 	return n.State, n.Connected
 }
 
-// TestControlSocketPauseResume is the manual path's acceptance over
-// the whole stack: `guild pause` (the CLI's own transport, ctl.Call)
-// lands a paused advertisement in the guildhall's registry within
-// moments — the hub's heartbeat is 10s, so only the on-change poke
-// explains the speed — the connection stays up (§3: paused is an
-// advertisement, not a disconnect), and `guild resume` returns the
-// node to active with the engine re-proven.
 func TestControlSocketPauseResume(t *testing.T) {
 	s := startPauseStack(t)
 	poll(t, "node active in the registry", 3*time.Second, func() bool {
@@ -177,21 +163,15 @@ func TestControlSocketPauseResume(t *testing.T) {
 	})
 }
 
-// TestRunControlCLI pins the CLI's own plumbing (the same code
-// `guild pause` runs): no daemon is exit 1 with the path named,
-// a live daemon answers with the state it landed on.
 func TestRunControlCLI(t *testing.T) {
 	dir := t.TempDir()
-	// No daemon at the default path: the clear error, exit 1.
+
 	if code, _, _ := execGuild(t, "pause", "--state", dir); code != 1 {
 		t.Fatalf("no-daemon exit code %d, want 1", code)
 	}
 
 	auth := pause.New(nil)
-	// The handler reads the dialer for the status command; this test
-	// exercises pause/resume only, so a dialer with nothing running
-	// behind it is the honest shape (no Run, no session, and no
-	// capacity source — which Serving guards, never dereferences).
+
 	d := dial.New(dial.Config{
 		Credentials: stubCreds{id: "n_p22", tok: "ntok_p22"},
 	})
@@ -218,8 +198,7 @@ func TestRunControlCLI(t *testing.T) {
 	if auth.Paused() {
 		t.Fatal("CLI resume did not resume the authority")
 	}
-	// The ctl layer's unknown-command refusal: no CLI verb carries
-	// it, but the runner's error path is the same one the verbs run.
+
 	bogusCmd := newControlCmd("pause", "pause")
 	if err := bogusCmd.ParseFlags([]string{"--state", dir}); err != nil {
 		t.Fatal(err)
@@ -227,8 +206,5 @@ func TestRunControlCLI(t *testing.T) {
 	if code := runControl(discardLog(), "bogus", bogusCmd, nil); code != 1 {
 		t.Fatalf("unknown-command exit code %d, want 1", code)
 	}
-	// The no-flags shape is deliberately unpinned here: it resolves
-	// defaultStateDir(), which on a real box holds the operator's
-	// running daemon — a unit test reaching it would pause the real
-	// daemon. The explicit --state cases above pin the error path.
+
 }

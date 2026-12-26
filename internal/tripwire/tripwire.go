@@ -121,9 +121,6 @@ func LocalHost(host string) (bool, string) {
 	return false, ""
 }
 
-// isULA reports fc00::/7 — the IPv6 unique-local range netip has no
-// helper for. An address whose first byte reads fc or fd is a LAN
-// of one's own, not a ride across the internet.
 func isULA(a [16]byte) bool {
 	return a[0] == 0xfc || a[0] == 0xfd
 }

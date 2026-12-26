@@ -76,8 +76,6 @@ func Render(w io.Writer, v View, asJSON bool) error {
 	return tw.Flush()
 }
 
-// rung is the entry's minimum routing rung (#118), "-" when the
-// entry names none — the declared rung suffices.
 func rung(e protocol.ModelEntry) string {
 	if e.AssuranceMin == "" {
 		return "-"
@@ -85,9 +83,6 @@ func rung(e protocol.ModelEntry) string {
 	return e.AssuranceMin
 }
 
-// containers joins the entry's attached-node container formats —
-// the shapes a member's own engine can load (#89). "-" when the
-// entry carries none (transport files only).
 func containers(e protocol.ModelEntry) string {
 	if len(e.Artifacts) == 0 {
 		return "-"

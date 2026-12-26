@@ -337,9 +337,6 @@ func Bearer(req *http.Request) (string, bool) {
 	return tok, true
 }
 
-// generate mints one key for member: the plaintext (returned once)
-// and its storage hash. The member must be named — a key bound to
-// no member would authenticate requests to an empty account.
 func generate(member string) (key, hashHex string, err error) {
 	if member == "" {
 		return "", "", fmt.Errorf(
@@ -368,10 +365,6 @@ func Fingerprint(presented string) string {
 // now is the issue timestamp's clock; a var for tests.
 var now = func() string { return time.Now().UTC().Format(time.RFC3339) }
 
-// load reads and validates the file at path. Empty members are
-// rejected at load, not at lookup — a memberless entry would
-// authenticate a valid key to an empty account, a silent hole the
-// loader closes (the tokens-file loader's rule for empty tokens).
 func load(path string) (map[string]entry, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {

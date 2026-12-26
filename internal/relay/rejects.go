@@ -91,28 +91,16 @@ type rejects struct {
 	verdicts map[string][]rejectVerdict // oldest first, pruned on touch
 }
 
-// newRejects builds the tracker on the relay's clock.
 func newRejects(now func() time.Time) *rejects {
 	return &rejects{now: now, verdicts: make(map[string][]rejectVerdict)}
 }
 
-// reject files one JobReject the node sent for a job the relay
-// tracked, and reports the node's post-feed verdict shape: the
-// reject ratio, the concluded count, and whether the node is now
-// a routine rejecter. The shape feeds the refusal's log line — the
-// operator's clue lives in the guildhall's log, because the client
-// sees only the reroute or the honest failure.
 func (t *rejects) reject(
 	nodeID string,
 ) (ratio float64, concluded int, routine bool) {
 	return t.file(nodeID, true)
 }
 
-// served files one stream.done the node sent for a job the relay
-// tracked: the receipt beside the confession in the ring. A node
-// that serves its way back dilutes its own ratio, and recovery
-// needs no outside help. The return is the node's post-feed
-// verdict shape, as reject's is.
 func (t *rejects) served(
 	nodeID string,
 ) (ratio float64, concluded int, routine bool) {
@@ -140,11 +128,6 @@ func (t *rejects) file(
 	return t.shapeAtLocked(nodeID, now)
 }
 
-// routineSet returns every node currently judged a routine
-// rejecter — the scan reads it once per pick, and the comparator
-// sinks them behind the steady. A node with nothing recent, or
-// too few concluded jobs to judge, is absent: the benefit of the
-// doubt is the steady side.
 func (t *rejects) routineSet() map[string]bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -194,9 +177,6 @@ func (t *rejects) shapeAtLocked(
 	return ratio, len(v), ratio >= rejectRoutineRatio
 }
 
-// pruneRejects drops a ring's stale verdicts (older than the
-// recent window) and caps its length at the ring bound, oldest
-// first.
 func pruneRejects(v []rejectVerdict, now time.Time) []rejectVerdict {
 	cut := now.Add(-rejectWindow)
 	stale := 0

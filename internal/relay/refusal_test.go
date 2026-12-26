@@ -39,13 +39,6 @@ func wantNoSpendEntry(t *testing.T, s *ledger.Store, job string) {
 	}
 }
 
-// TestEngineRefusedJobBillsNothing pins #214's billing decision: a
-// job the engine refused before generating — stream.error with no
-// delta delivered — writes its metering row (audit) but posts no
-// spend entry. The engine never tokenized the prompt; the row's
-// prompt figure is the gateway's estimate of work that never ran,
-// and a request that never ran costs nothing, per attempt, however
-// the client retries it.
 func TestEngineRefusedJobBillsNothing(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -96,10 +89,6 @@ func TestEngineRefusedJobBillsNothing(t *testing.T) {
 	wantNoSpendEntry(t, led, job)
 }
 
-// TestEngineRefusedBufferedBillsNothing is the buffered half of #214's
-// decision: stream:false changes the rendering, not the billing — a
-// refusal that delivered nothing posts no entry, and the row stands
-// as the job's audit record.
 func TestEngineRefusedBufferedBillsNothing(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -146,12 +135,6 @@ func TestEngineRefusedBufferedBillsNothing(t *testing.T) {
 	wantNoSpendEntry(t, led, job)
 }
 
-// TestNodeDeathBeforeFirstDeltaBillsNothing pins the zero-billing
-// side of #214's decision on a path distinct from the engine refusal:
-// a node that dies before delivering a single delta never had the
-// engine tokenize the prompt, so the job bills zero — where the old
-// unconditional post would have charged the prompt estimate. The row
-// still stands for audit.
 func TestNodeDeathBeforeFirstDeltaBillsNothing(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -175,7 +158,7 @@ func TestNodeDeathBeforeFirstDeltaBillsNothing(t *testing.T) {
 			}
 			if job, ok := m.(*protocol.JobStart); ok {
 				jobIDs <- job.Job
-				n.close() // die before delivering anything
+				n.close()
 				return
 			}
 		}
@@ -198,12 +181,6 @@ func TestNodeDeathBeforeFirstDeltaBillsNothing(t *testing.T) {
 	wantNoSpendEntry(t, led, job)
 }
 
-// TestCompletedEmptyAnswerBillsThePrompt pins the other side of #214's
-// decision: a job that completed (stream.done) with an empty answer
-// still bills the prompt — the engine prefilled and processed it,
-// even though it returned no output. This is the branch the
-// refused-job tests do not cover, and the one a future refactor could
-// silently flip to zero.
 func TestCompletedEmptyAnswerBillsThePrompt(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -227,7 +204,7 @@ func TestCompletedEmptyAnswerBillsThePrompt(t *testing.T) {
 			}
 			if job, ok := m.(*protocol.JobStart); ok {
 				jobIDs <- job.Job
-				// Complete with no deltas at all: an empty answer.
+
 				n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
 			}
 		}
@@ -247,7 +224,7 @@ func TestCompletedEmptyAnswerBillsThePrompt(t *testing.T) {
 	if row.Output != 0 {
 		t.Fatalf("row output %d, want 0 — the answer was empty", row.Output)
 	}
-	// The prompt is billed: the engine processed it.
+
 	es := waitEntries(t, led, 1)
 	wantPrompt, _ := wantCounts(t, body)
 	wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-q4",

@@ -113,8 +113,6 @@ type daemonOpts struct {
 	allowedHosts   string
 }
 
-// resolveDaemonOpts reads `guild serve`'s flags off the command
-// (cli.go declares them) and resolves the state dir's defaults.
 func resolveDaemonOpts(cmd *cobra.Command) *daemonOpts {
 	guildhallURL, _ := cmd.Flags().GetString("guildhall")
 	stateDir, _ := cmd.Flags().GetString("state")
@@ -337,12 +335,6 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-// startControl opens the control socket for `guild pause`,
-// `guild resume`, and `guild status` — the member's manual reach
-// into the running daemon, over a Unix-domain file in the state dir
-// (no listening port; the dial-out rule's spirit, kept local). The
-// socket is always <state dir>/guild.sock: the one address every
-// verb agrees on (#250).
 func startControl(
 	stateDir string,
 	auth *pause.Authority,
@@ -360,14 +352,6 @@ func startControl(
 	return srv
 }
 
-// controlHandler answers the CLI's commands: pause and resume hit
-// the authority, and every answer reports the state the authority
-// landed on. The effects (the drain) run inside the
-// call — the CLI's reply arrives when the transition is done, which
-// is what a member typing `guild pause` wants to know. Status
-// (#55) reads the dialer's Serving — the same derivation the next
-// capacity frame carries, never a second opinion — and answers at
-// once (no drain runs behind it).
 func controlHandler(
 	auth *pause.Authority,
 	d *dial.Dialer,
@@ -395,7 +379,6 @@ func controlHandler(
 	}
 }
 
-// controlState reports where the authority stands after a command.
 func controlState(auth *pause.Authority) ctl.Response {
 	if auth.Paused() {
 		return ctl.Response{
@@ -408,9 +391,6 @@ func controlState(auth *pause.Authority) ctl.Response {
 	return ctl.Response{OK: true, State: protocol.NodeStateActive}
 }
 
-// socketPath resolves the control socket's location: always the
-// state dir's guild.sock — the one address every verb agrees on
-// (#250).
 func socketPath(stateDir string) string {
 	return filepath.Join(stateDir, "guild.sock")
 }
@@ -422,9 +402,6 @@ func socketPath(stateDir string) string {
 // config format are otherwise unchanged.
 const legacySocket = "beadle.sock"
 
-// dialPath picks the socket a control client calls: the resolved
-// path, or the state dir's legacy name when only that exists — the
-// running daemon predates the CLI and still listens there.
 func dialPath(resolved, stateDir string) string {
 	if resolved != filepath.Join(stateDir, "guild.sock") {
 		return resolved
@@ -477,17 +454,6 @@ type statusAccount struct {
 	Earnings int64  `json:"earnings"`
 }
 
-// runStatus is the CLI half of `guild status` (issue #55 — the
-// member-facing `guild status`): two halves, one boring report.
-// The serving half reads the running daemon's control socket, whose
-// answer is the dialer's own Serving — the same derivation the next
-// capacity frame carries. The ledger half fetches the member's
-// numbers from the guildhall's account route, authenticated with
-// this node's token (the credential a linked node holds; the
-// member token stays with the member, and #133 keeps the serving
-// tokens on the machines that call the OpenAI surface).
-// Either half may fail alone — the report prints what it got and
-// names what it could not; only both failing is a failed command.
 func runStatus(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	// The config file's hall fills --guildhall when the command line
 	// left it alone (#226); the daemon-local flags stay per invocation.
@@ -532,9 +498,6 @@ func runStatus(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-// statusServing asks the daemon for its serving state over the
-// control socket — the same channel `guild pause` speaks, the same
-// state dir's guild.sock.
 func statusServing(stateDir string) (ctl.Response, error) {
 	path := socketPath(stateDir)
 	resp, err := ctl.Call(dialPath(path, stateDir), "status")
@@ -547,10 +510,6 @@ func statusServing(stateDir string) (ctl.Response, error) {
 	return resp, nil
 }
 
-// statusLedger fetches the member's numbers from the guildhall.
-// An identity present but unusable (a corrupt node.json) is an
-// error; no identity at all is errNoIdentity — the half is
-// skipped, not failed.
 func statusLedger(
 	guildhall, stateDir string,
 ) (statusAccount, error) {
@@ -599,11 +558,6 @@ func statusLedger(
 // failure — the serving half stands on its own.
 var errNoIdentity = errors.New("no node identity configured")
 
-// statusIdentity resolves the node credential the ledger half
-// authenticates with — the state dir's node.json (#250's one
-// credential home), flattened to the id-and-token pair the HTTP
-// route wants. An empty dir is ok=false: errNoIdentity upstream
-// skips the half, it does not fail it.
 func statusIdentity(
 	stateDir string,
 ) (id, token string, ok bool, err error) {
@@ -618,9 +572,6 @@ func statusIdentity(
 	return id, token, true, nil
 }
 
-// printServing draws the serving half of the report. Connected
-// false means the guildhall cannot hear this node right now — the
-// state is still the node's own truth, printed with the fact named.
 func printServing(resp ctl.Response) {
 	if resp.NodeID != "" {
 		fmt.Fprintf(statusOut, "\nnode:     %s\n", resp.NodeID)
@@ -637,10 +588,6 @@ func printServing(resp ctl.Response) {
 	fmt.Fprintf(statusOut, "queue:    %d jobs\n", resp.QueueDepth)
 }
 
-// printAccount draws the ledger half: the member's numbers, the
-// balance the journal replays to and the floor the dispatch gate
-// enforces — a member below its floor sees both numbers, not an
-// error (#55's acceptance).
 func printAccount(acct statusAccount) {
 	fmt.Fprintf(statusOut, "\nmember:   %s\n", acct.Member)
 	fmt.Fprintf(statusOut, "balance:  %d groats\n", acct.Balance)
@@ -652,13 +599,6 @@ func printAccount(acct statusAccount) {
 // the report without a subprocess.
 var statusOut io.Writer = os.Stdout
 
-// daemonReport is hello's inventory (PROTOCOL.md §1): the daemon's
-// own name and version, the engine build string, and the OS. The
-// engine identity is a config fact (engine.Config.Identity —
-// "llama.cpp b1234" in production, "mock-engine b0" in dev), not
-// something the daemon could measure honestly at runtime; the
-// guildhall routes against engine build numbers, so a made-up value
-// would poison future routing.
 func daemonReport(engineIdentity string) protocol.DaemonReport {
 	return protocol.DaemonReport{
 		Name:    "guild",

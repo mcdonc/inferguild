@@ -97,7 +97,7 @@ func TestNodeTokensLifecycle(t *testing.T) {
 	if !ok || member != "" {
 		t.Fatalf("Lookup = %q %q %v; want the fingerprint, '' true", tok, member, ok)
 	}
-	// #244: the row holds the fingerprint, never the plaintext.
+
 	if tok != identity.Fingerprint("ntok_a") {
 		t.Fatalf("Lookup = %q; want the fingerprint of ntok_a", tok)
 	}
@@ -168,8 +168,6 @@ func TestImportSeedsAndIsIdempotent(t *testing.T) {
 		t.Fatalf("import nodes = %d %v", n, err)
 	}
 
-	// The seeded hashes answer: the member_tokens row's hash is
-	// the file's key itself, checked by count below.
 	var one int
 	if err := led.DB().QueryRow(
 		`SELECT count(*) FROM member_tokens WHERE member = 'cy'`,
@@ -184,8 +182,6 @@ func TestImportSeedsAndIsIdempotent(t *testing.T) {
 		t.Fatal("the seeded fingerprint does not match the file's token")
 	}
 
-	// A second import is a no-op: the table is the store's now,
-	// and the seed lands once (#232). The counts stay put.
 	for path, importFn := range map[string]func() (int, error){
 		"member tokens": func() (int, error) {
 			return credstore.ImportMemberTokensFile(led, mt)
@@ -210,9 +206,6 @@ func TestImportSeedsAndIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestImportFlatNodes pins the phase-0 shape: node_id → token,
-// no member — it imports, Lookup answers with an empty member,
-// and a sweep cannot name it.
 func TestImportFlatNodes(t *testing.T) {
 	led := openLedger(t)
 	flat := filepath.Join(t.TempDir(), "flat.json")
@@ -239,7 +232,7 @@ func TestImportFlatNodes(t *testing.T) {
 // presented token matches the migrated fingerprint.
 func TestMigrateNodeTokenFingerprints(t *testing.T) {
 	led := openLedger(t)
-	// Pre-#244 rows: one plaintext, one already a fingerprint.
+
 	fp := identity.Fingerprint("ntok_fresh")
 	for _, row := range []struct{ id, token string }{
 		{"n_old", "ntok_old"},
@@ -269,29 +262,24 @@ func TestMigrateNodeTokenFingerprints(t *testing.T) {
 	if stored != identity.Fingerprint("ntok_old") {
 		t.Fatalf("migrated row = %q; want the fingerprint", stored)
 	}
-	// The fingerprint row is untouched — not re-hashed.
+
 	if err := led.DB().QueryRow(
 		`SELECT token FROM node_tokens WHERE node_id = 'n_fresh'`,
 	).Scan(&stored); err != nil || stored != fp {
 		t.Fatalf("the fingerprint row moved: %q %v", stored, err)
 	}
-	// A second migration is a no-op.
+
 	ids, err = credstore.MigrateNodeTokenFingerprints(led)
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("second migrate = %v %v; want [] nil", ids, err)
 	}
-	// The node still authenticates: its presented token matches
-	// the migrated fingerprint.
+
 	tok, _, ok := credstore.NewNodeTokens(led).Lookup("n_old")
 	if !ok || !identity.Matches("ntok_old", tok) {
 		t.Fatalf("n_old after migration = %q %v; want it to authenticate", tok, ok)
 	}
 }
 
-// TestSeedNeverResurrects pins the rule the seed-once gate exists
-// for (#232): seed, revoke, re-boot with the same file — the
-// revoked credential stays dead. The pre-review shape (ON CONFLICT
-// DO NOTHING on every boot) brought it back.
 func TestSeedNeverResurrects(t *testing.T) {
 	led := openLedger(t)
 	dir := t.TempDir()
@@ -308,7 +296,7 @@ func TestSeedNeverResurrects(t *testing.T) {
 	if err != nil || rows != 2 {
 		t.Fatalf("sweep = %d %v; want 2", rows, err)
 	}
-	// The reboot: the same file, the ledger already seeded.
+
 	if n, err := credstore.ImportMemberTokensFile(led, mt); err != nil {
 		t.Fatalf("re-import: %v", err)
 	} else if n != 0 {
@@ -322,10 +310,6 @@ func TestSeedNeverResurrects(t *testing.T) {
 	}
 }
 
-// TestImportRefusesMemberlessRows pins the door check: a row with
-// no member would authenticate nobody and a Lookup must not
-// answer for it, so the whole import fails and the table stays
-// empty.
 func TestImportRefusesMemberlessRows(t *testing.T) {
 	led := openLedger(t)
 	dir := t.TempDir()
@@ -356,9 +340,6 @@ func TestImportRefusesMemberlessRows(t *testing.T) {
 	}
 }
 
-// TestLookupFailsClosedOnMemberlessRow pins the store rule: a row
-// that carries no member authenticates nobody, whatever put it
-// there.
 func TestLookupFailsClosedOnMemberlessRow(t *testing.T) {
 	led := openLedger(t)
 	if _, err := led.DB().Exec(
@@ -383,11 +364,6 @@ func TestLookupFailsClosedOnMemberlessRow(t *testing.T) {
 	}
 }
 
-// TestStoreRefusals pin the file stores' input rules, kept over
-// the ledger: an empty label is a refusal (not a sweep of every
-// label), an unknown member-label pair is ErrNoneLabeled (the
-// route's 404), an empty member cannot sweep the nodes, and the
-// phase-0 flat node survives a real sweep.
 func TestStoreRefusals(t *testing.T) {
 	led := openLedger(t)
 	aks := credstore.NewAPIKeys(led)
@@ -425,11 +401,6 @@ func TestStoreRefusals(t *testing.T) {
 	}
 }
 
-// TestSystemMemberHoldsNoCredentials pins #264's credential doors:
-// the club's account holds no member token, no API key, and binds no
-// node — it authenticates nowhere, spends nowhere, and serves
-// nowhere. The refusal is the flag, not the store: an ordinary
-// member's issuance stands.
 func TestSystemMemberHoldsNoCredentials(t *testing.T) {
 	led := openLedger(t)
 	mts := credstore.NewMemberTokens(led)
@@ -457,11 +428,6 @@ func TestSystemMemberHoldsNoCredentials(t *testing.T) {
 	}
 }
 
-// TestImportRefusesTheClubAccount pins the importer's door (#264): a
-// seed file that names the club's account is refused — the box holds
-// no member token, no API key, and binds no node — and the refused
-// row seeds nothing (the marker does not land, so the next boot
-// retries and fails just as loudly).
 func TestImportRefusesTheClubAccount(t *testing.T) {
 	led := openLedger(t)
 	dir := t.TempDir()
@@ -490,7 +456,7 @@ func TestImportRefusesTheClubAccount(t *testing.T) {
 	if _, err := credstore.ImportNodeTokensFile(led, nt); err == nil {
 		t.Error("a node file binding the club's account imported; want a refusal")
 	}
-	// Nothing seeded: no rows and no marker, so a retry fails again.
+
 	for _, q := range []string{
 		"SELECT count(*) FROM member_tokens",
 		"SELECT count(*) FROM api_keys",
@@ -506,10 +472,6 @@ func TestImportRefusesTheClubAccount(t *testing.T) {
 	}
 }
 
-// TestBindRefusesTheClubAccount pins Bind's guard (#264): the club's
-// account binds no node — it serves nowhere. MintBound refuses the
-// name; Bind is the identity.Store seam a future caller could reach,
-// and it refuses the same way. An ordinary member's bind stands.
 func TestBindRefusesTheClubAccount(t *testing.T) {
 	led := openLedger(t)
 	nodes := credstore.NewNodeTokens(led)
@@ -524,11 +486,6 @@ func TestBindRefusesTheClubAccount(t *testing.T) {
 	}
 }
 
-// TestNodeTokensMemberScoped pins the member-side read and cleanup
-// (#245): ListForMember carries only the member's own nodes — no
-// credential material, the last-seen when the registry knows one —
-// and RevokeOwned kills only the member's own row: a stranger's
-// node and an unknown id both report false and stand.
 func TestNodeTokensMemberScoped(t *testing.T) {
 	led := openLedger(t)
 	nodes := credstore.NewNodeTokens(led)
@@ -561,8 +518,6 @@ func TestNodeTokensMemberScoped(t *testing.T) {
 		t.Error("another member's node leaked into the list")
 	}
 
-	// The member's own row dies; a stranger's and an unknown id
-	// report false and stand.
 	if gone, err := nodes.RevokeOwned("n_a1", "ada"); err != nil || !gone {
 		t.Fatalf("RevokeOwned(own) = %v %v; want true nil", gone, err)
 	}
@@ -582,11 +537,6 @@ func TestNodeTokensMemberScoped(t *testing.T) {
 	}
 }
 
-// TestNodeMintBoundReplaces pins the replaces field (#245): the
-// mint transaction revokes the identity the mint supersedes when
-// it is the caller's own row, deletes nothing when it names a
-// stranger's or nothing, and at the cap fits the revoked slot's
-// place — a re-attach leaves one live row, not two.
 func TestNodeMintBoundReplaces(t *testing.T) {
 	led := openLedger(t)
 	nodes := credstore.NewNodeTokens(led)
@@ -597,7 +547,6 @@ func TestNodeMintBoundReplaces(t *testing.T) {
 		t.Fatalf("MintBound n_b1: %v", err)
 	}
 
-	// A replaces naming another member's node deletes nothing.
 	if err := nodes.MintBound("n_a2", "ntok_a2", "ada", "n_b1"); err != nil {
 		t.Fatalf("MintBound replaces-stranger: %v", err)
 	}
@@ -605,8 +554,6 @@ func TestNodeMintBoundReplaces(t *testing.T) {
 		t.Fatal("a cross-member replaces deleted the stranger's row")
 	}
 
-	// A replaces naming the caller's own row revokes it in the
-	// same transaction: one live row, not two.
 	if err := nodes.MintBound("n_a3", "ntok_a3", "ada", "n_a2"); err != nil {
 		t.Fatalf("MintBound replaces-own: %v", err)
 	}
@@ -617,13 +564,10 @@ func TestNodeMintBoundReplaces(t *testing.T) {
 		t.Fatalf("the replacement did not bind: %q %q %v", "n_a3", member, ok)
 	}
 
-	// A replaces naming nothing is a no-op mint.
 	if err := nodes.MintBound("n_a4", "ntok_a4", "ada", "n_ghost"); err != nil {
 		t.Fatalf("MintBound replaces-unknown: %v", err)
 	}
 
-	// At the cap, a plain mint is the quota's answer — and a
-	// replaces-mint fits the revoked slot's place.
 	for i := 0; i < credstore.MaxNodeTokensPerMember-3; i++ {
 		if err := nodes.MintBound(
 			fmt.Sprintf("n_cap%d", i), fmt.Sprintf("ntok_cap%d", i),

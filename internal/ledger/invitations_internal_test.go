@@ -7,12 +7,6 @@ import (
 	"time"
 )
 
-// TestAttestationImmutable pins the trigger (#117): once the draft
-// lands, nothing rewrites who vouched for whom, for whom, or why —
-// an UPDATE may move only the lifecycle (cosigner, status, the
-// timestamps, the code). Raw SQL, because the store's own methods
-// never touch the attested fields: this proves the database holds
-// the line even when a future writer forgets.
 func TestAttestationImmutable(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
@@ -43,25 +37,19 @@ func TestAttestationImmutable(t *testing.T) {
 			t.Errorf("%s rewrite was accepted", name)
 		}
 	}
-	// The lifecycle fields still move.
+
 	if _, err := s.CosignInvitation(inv.ID, "brin"); err != nil {
 		t.Fatalf("CosignInvitation after the probes: %v", err)
 	}
 }
 
-// TestPreHashRowsReadBackEmpty is migration v7's upgrade path
-// (#120), the v6 pattern's twin: a v6-era ledger — invitations and
-// all, no token_hash column — opens under the new binary, the ALTER
-// lands, the pre-#120 row reads an empty fingerprint (the truth:
-// no grant had recorded one), and a fresh grant writes the hash
-// beside the accepted stamp at the new shape.
 func TestPreHashRowsReadBackEmpty(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v6era.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("open v6-era db: %v", err)
 	}
-	// Every migration through v6: the frozen texts in order.
+
 	stmts := []string{schemaV1SQL, journalJobIndex, plausibilityColumns,
 		schemaV4SQL, schemaV5SQL, schemaV6SQL}
 	for i, stmt := range stmts {
@@ -83,10 +71,7 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 			t.Fatalf("record v%d: %v", v, err)
 		}
 	}
-	// The v6-era rows the upgrade must carry through: written raw,
-	// at the v6 shape, before v7 exists to name the column it adds.
-	// The invitation is minted but unspent, so the grant can run at
-	// the new shape once the upgrade lands.
+
 	if _, err := db.Exec(
 		`INSERT INTO members (name, created, elevated) VALUES ('ada', ?, '')`,
 		formatTS(time.Now()),
@@ -108,7 +93,7 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 		t.Fatalf("close v6-era db: %v", err)
 	}
 
-	s, err := Open(path) // v7 applies here
+	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("open with v7 pending: %v", err)
 	}
@@ -121,9 +106,6 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 		t.Fatalf("pre-#120 row reads token_hash %q, want empty", row.TokenHash)
 	}
 
-	// The store still writes at the v7 shape beside the old row:
-	// the grant takes the fingerprint, and the immutability trigger
-	// never named it.
 	byID, err := s.InvitationByCode("inv_OLDEROW12")
 	if err != nil || byID == nil {
 		t.Fatalf("read back: %v", err)
@@ -138,19 +120,13 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 	}
 }
 
-// TestGrantedHashSurvivesTokenHashRename is migration v9's upgrade
-// path (#228): a v8-era ledger holding a GRANTED invitation — its
-// key_hash fingerprint populated — opens under the new binary, the
-// RENAME COLUMN lands, and the row reads back with the same
-// fingerprint under the token_hash name. The rename moves the
-// vocabulary, never the stored value.
 func TestGrantedHashSurvivesTokenHashRename(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v8era.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("open v8-era db: %v", err)
 	}
-	// Every migration through v8: the frozen texts in order.
+
 	stmts := []string{schemaV1SQL, journalJobIndex, plausibilityColumns,
 		schemaV4SQL, schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL}
 	for i, stmt := range stmts {
@@ -172,8 +148,7 @@ func TestGrantedHashSurvivesTokenHashRename(t *testing.T) {
 			t.Fatalf("record v%d: %v", v, err)
 		}
 	}
-	// The v8-era row the upgrade must carry through: granted, its
-	// fingerprint recorded at the pre-rename column's name.
+
 	if _, err := db.Exec(
 		`INSERT INTO members (name, created, elevated) VALUES ('ada', ?, '')`,
 		formatTS(time.Now()),
@@ -199,7 +174,7 @@ func TestGrantedHashSurvivesTokenHashRename(t *testing.T) {
 		t.Fatalf("close v8-era db: %v", err)
 	}
 
-	s, err := Open(path) // v9 applies here
+	s, err := Open(path)
 	if err != nil {
 		t.Fatalf("open with v9 pending: %v", err)
 	}

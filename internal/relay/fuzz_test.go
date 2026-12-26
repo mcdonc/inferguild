@@ -14,9 +14,6 @@ import (
 	"testing"
 )
 
-// FuzzParseChatRequest feeds arbitrary client bodies to the body
-// parse. The accept path hands back a request the router can
-// dispatch; the refuse path has already written the 400.
 func FuzzParseChatRequest(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte(`null`))
@@ -38,9 +35,7 @@ func FuzzParseChatRequest(f *testing.F) {
 		w := httptest.NewRecorder()
 		creq, model, ok := parseChatRequest(w, b)
 		if ok {
-			// The accept path: a model to route and messages to
-			// serve — the two facts the router and the engine
-			// mapping both rely on.
+
 			if model == "" {
 				t.Fatalf("parseChatRequest(%q) accepted with no model", b)
 			}
@@ -49,7 +44,7 @@ func FuzzParseChatRequest(f *testing.F) {
 			}
 			return
 		}
-		// The refuse path: the client already heard the 400.
+
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("parseChatRequest(%q) refused with status %d, want 400",
 				b, w.Code)

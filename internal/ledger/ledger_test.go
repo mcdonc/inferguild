@@ -10,8 +10,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// openStore opens a fresh store in a temp dir and closes it when the
-// test ends.
 func openStore(t *testing.T) *ledger.Store {
 	t.Helper()
 	s, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
@@ -22,7 +20,6 @@ func openStore(t *testing.T) *ledger.Store {
 	return s
 }
 
-// storePath names a ledger file the test opens and reopens itself.
 func storePath(t *testing.T) string {
 	t.Helper()
 	return filepath.Join(t.TempDir(), "ledger.db")
@@ -59,17 +56,12 @@ func TestMembersPersistAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Members: %v", err)
 	}
-	// Creation order, not name order: the club's account was created
-	// at the first open (#264), dev was seeded next, alice after.
+
 	if fmt.Sprint(names) != "[common-box dev alice]" {
 		t.Fatalf("Members after reopen = %v; want [common-box dev alice]", names)
 	}
 }
 
-// TestFloors pins the floor rules of issue #32: a floor is negative
-// or zero, it lives on a member that exists, it can change (the assembly
-// moves it), and absence is a distinct fact the caller resolves
-// against its own default.
 func TestFloors(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"dev", "alice"} {
@@ -84,31 +76,27 @@ func TestFloors(t *testing.T) {
 	if err != nil || !ok || g != -5 {
 		t.Fatalf("Floor(alice) = %d, %v, %v; want -5, true, nil", g, ok, err)
 	}
-	// No floor row for dev: the caller applies the config default.
+
 	if g, ok, err := s.Floor("dev"); err != nil || ok || g != 0 {
 		t.Fatalf("Floor(dev) = %d, %v, %v; want 0, false, nil", g, ok, err)
 	}
-	// The assembly moves a floor.
+
 	if err := s.SetFloor("alice", -10); err != nil {
 		t.Fatalf("SetFloor again: %v", err)
 	}
 	if g, _, _ := s.Floor("alice"); g != -10 {
 		t.Fatalf("Floor after move = %d; want -10", g)
 	}
-	// A floor above zero is a minimum balance, not a limit.
+
 	if err := s.SetFloor("alice", 1); err == nil {
 		t.Fatal("SetFloor(+1) succeeded; a floor is negative or zero")
 	}
-	// A floor on a ghost member is an operator typo, not a row.
+
 	if err := s.SetFloor("ghost", -5); err == nil {
 		t.Fatal("SetFloor on an unknown member succeeded")
 	}
 }
 
-// TestAppendBalancesAndZeroSum pins the accounting core: an entry
-// moves groats from debit to credit, a same-account entry moves
-// nothing (the self-dealing shape #35 posts), and the sum of all
-// balances stays zero — mutual credit has no minting sink.
 func TestAppendBalancesAndZeroSum(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob"} {
@@ -154,8 +142,7 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 			)
 		}
 	}
-	// The self-dealing shape: both legs on one account. The entry
-	// exists for audit; the balance does not move.
+
 	if _, err := s.Append(ledger.Entry{
 		Debit:  "alice",
 		Credit: "alice",
@@ -170,9 +157,7 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 	if got, _ := s.Balance("alice"); got != -2 {
 		t.Fatalf("Balance(alice) after same-account entry = %d; want -2", got)
 	}
-	// Zero is representable — a metered job that delivered nothing
-	// still posts its entry (the schema's CHECK is groats >= 0, and
-	// the zero-sum keeps holding).
+
 	if _, err := s.Append(ledger.Entry{
 		Debit:  "alice",
 		Credit: "bob",
@@ -202,7 +187,6 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 	zeroSum(t, s)
 }
 
-// zeroSum asserts the invariant over every member the store knows.
 func zeroSum(t *testing.T, s *ledger.Store) {
 	t.Helper()
 	names, err := s.Members()
@@ -222,9 +206,6 @@ func zeroSum(t *testing.T, s *ledger.Store) {
 	}
 }
 
-// TestAppendRefusesMalformedEntries pins the validation in front of
-// the database's own: missing members, a missing kind, and a
-// negative amount never reach SQL.
 func TestAppendRefusesMalformedEntries(t *testing.T) {
 	s := openStore(t)
 	if err := s.EnsureMember("alice"); err != nil {
@@ -281,12 +262,6 @@ func TestAppendRefusesSecondEntryForJob(t *testing.T) {
 	}
 }
 
-// TestVoidedEntryBurnsCredit pins #36's accounting: a voided
-// entry moves the debit leg and not the credit leg — the member
-// pays, the counterparty earns nothing, and the replayed balances
-// sum dips below zero by exactly the voided groats. The burn is
-// honest: no minting sink absorbs it (DESIGN's "All balances sum
-// to ≈ 0" — the ≈ is the voided credit).
 func TestVoidedEntryBurnsCredit(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob"} {
@@ -349,11 +324,6 @@ func TestVoidedEntryBurnsCredit(t *testing.T) {
 	}
 }
 
-// TestRandomizedProjectionEqualsReplay is issue #32's headline pin:
-// after a randomized entry sequence, the SQL projection (Balance)
-// and the from-scratch replay agree to the groat — and the replay
-// still agrees after a close/reopen, which is the
-// storage-engine-swappable-by-replay property itself.
 func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 	path := storePath(t)
 	s, err := ledger.Open(path)
@@ -378,10 +348,7 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 			Job:    fmt.Sprintf("job-%d", i),
 			Node:   "n_1",
 			Model:  "m1",
-			// A quarter of the entries carry #36's voided credit:
-			// the projection-vs-replay equivalence must hold under
-			// burns, and the sum must dip by exactly the burned
-			// groats.
+
 			Voided: rng.IntN(4) == 0,
 		}
 		if e.Voided {
@@ -436,9 +403,6 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 	}
 }
 
-// TestOpenRefusesDSNMetacharacters pins the path guard: the path is
-// interpolated into a file: DSN, and '?', '#', or '%' would
-// silently address the wrong file — a wrong ledger, not an error.
 func TestOpenRefusesDSNMetacharacters(t *testing.T) {
 	for _, name := range []string{"wei?rd.db", "ha#sh.db", "pct%2F.db"} {
 		if _, err := ledger.Open(filepath.Join(t.TempDir(), name)); err == nil {
@@ -451,10 +415,6 @@ func TestOpenRefusesDSNMetacharacters(t *testing.T) {
 	}
 }
 
-// TestMeteredRows pins the audit pairing of PROTOCOL.md §6: the
-// gateway's count and the node's report share one row, the node's
-// report may be absent (nil, not zero), a job gets exactly one row,
-// and an unknown job reads back as absent rather than an error.
 func TestMeteredRows(t *testing.T) {
 	s := openStore(t)
 	if err := s.EnsureMember("dev"); err != nil {
@@ -479,7 +439,7 @@ func TestMeteredRows(t *testing.T) {
 			got,
 		)
 	}
-	// A job with no report keeps nil, not a zero.
+
 	if err := s.InsertMetered(ledger.Metered{
 		Job:    "job-2",
 		Member: "dev",
@@ -495,17 +455,17 @@ func TestMeteredRows(t *testing.T) {
 		got.NodeOutput != nil {
 		t.Fatalf("Metered(job-2) = %+v, %v; want nil node counts", got, err)
 	}
-	// One row per job: the terminal paths must not double-post.
+
 	if err := s.InsertMetered(
 		ledger.Metered{Job: "job-2", Member: "dev", Node: "n_1", Model: "m1"},
 	); err == nil {
 		t.Fatal("InsertMetered accepted a second row for job-2")
 	}
-	// An unknown job is absent, not an error.
+
 	if got, err := s.Metered("job-404"); err != nil || got != nil {
 		t.Fatalf("Metered(job-404) = %v, %v; want nil, nil", got, err)
 	}
-	// Malformed rows never reach SQL.
+
 	for name, m := range map[string]ledger.Metered{
 		"empty job":    {Member: "dev", Node: "n", Model: "m"},
 		"ghost member": {Job: "job-3", Member: "ghost", Node: "n", Model: "m"},
@@ -518,11 +478,6 @@ func TestMeteredRows(t *testing.T) {
 	}
 }
 
-// TestEarningsMatchesJournal pins the account surface's earnings
-// number (#55): every non-voided credit leg the member holds,
-// summed — a projection over the journal alone, agreeing with what
-// a replay of the credit legs adds up to. A voided credit earns
-// nothing (the burn), and a member with no entries has earned 0.
 func TestEarningsMatchesJournal(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob", "dev"} {
@@ -535,11 +490,9 @@ func TestEarningsMatchesJournal(t *testing.T) {
 		{Debit: "alice", Credit: "bob", Groats: 3, Kind: "spend", Voided: true},
 		{Debit: "bob", Credit: "alice", Groats: 2, Kind: "spend"},
 		{Debit: "dev", Credit: "bob", Groats: 4, Kind: "spend"},
-		// A self-dealt job: the entry exists for audit, the balance
-		// nets to nothing, and the credit leg still counts as earned.
+
 		{Debit: "bob", Credit: "bob", Groats: 6, Kind: "spend"},
-		// A gift (#263): the balance moves, the earnings do not —
-		// a gift is given, not served for.
+
 		{Debit: "alice", Credit: "bob", Groats: 7, Kind: "gift"},
 	}
 	for i, e := range appends {
@@ -547,7 +500,7 @@ func TestEarningsMatchesJournal(t *testing.T) {
 			t.Fatalf("append #%d: %v", i, err)
 		}
 	}
-	// The replay is the definition; Earnings must agree with it.
+
 	replay, err := s.ReplayBalances()
 	if err != nil {
 		t.Fatalf("replay: %v", err)
@@ -585,27 +538,20 @@ func TestEarningsMatchesJournal(t *testing.T) {
 			)
 		}
 	}
-	// bob's numbers, stated: 5 + 4 + 6 earned (the voided 3 earns
-	// nothing). The balance is derived below.
+
 	if got, _ := s.Earnings("bob"); got != 15 {
 		t.Errorf("Earnings(bob) = %d, want 15", got)
 	}
-	// The balance nets the self-dealt entry to nothing and pays the
-	// debit leg: 5 + 4 − 2 = 7, plus the gift's 7 = 14. The gift
-	// moves the balance but not the earnings above.
+
 	if got, _ := s.Balance("bob"); got != 14 {
 		t.Errorf("Balance(bob) = %d, want 14", got)
 	}
-	// No member, no numbers: an empty name is refused, not zero.
+
 	if _, err := s.Earnings(""); err == nil {
 		t.Error("Earnings(\"\") = nil error, want a refusal")
 	}
 }
 
-// TestMaxJobNum pins the relay's restart-seed source (#214): the
-// largest job-id number the store carries, taken as a numeric max
-// across metered_jobs and journal together, so a relay seeded above
-// it never re-mints a job id a previous process already recorded.
 func TestMaxJobNum(t *testing.T) {
 	s := openStore(t)
 	if got, err := s.MaxJobNum(); err != nil || got != 0 {
@@ -625,14 +571,12 @@ func TestMaxJobNum(t *testing.T) {
 		}
 	}
 	mustMetered("j_3")
-	mustMetered("j_11") // lexicographic order would rank 11 under 3
+	mustMetered("j_11")
 	if got, err := s.MaxJobNum(); err != nil || got != 11 {
 		t.Fatalf("MaxJobNum() = %d, %v; want 11 — the numeric max, "+
 			"not the lexicographic one", got, err)
 	}
-	// A journal entry carrying a larger number lifts the seed: the
-	// max reads both tables, so a job id that only ever reached the
-	// journal still counts.
+
 	if _, err := s.Append(ledger.Entry{
 		Debit: "dev", Credit: "dev", Groats: 1, Kind: "spend", Job: "j_27",
 	}); err != nil {

@@ -1,10 +1,5 @@
 package main
 
-// The engine-facts tests (#246): the context hint's reading, the
-// port scan's discipline, and the container translation — pure
-// matching against synthetic mounts, and the whole translation
-// through a fake docker on PATH.
-
 import (
 	"net"
 	"net/http"
@@ -16,7 +11,6 @@ import (
 	"testing"
 )
 
-// portOf parses a loopback test server's URL down to its port.
 func portOf(t *testing.T, rawURL string) int {
 	t.Helper()
 	u, err := url.Parse(rawURL)
@@ -30,8 +24,6 @@ func portOf(t *testing.T, rawURL string) int {
 	return port
 }
 
-// closedLoopbackURL boots and immediately closes a test server,
-// returning a loopback URL nothing listens on anymore.
 func closedLoopbackURL(t *testing.T) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(
@@ -41,10 +33,6 @@ func closedLoopbackURL(t *testing.T) string {
 	return raw
 }
 
-// writeFakeDocker puts a docker stand-in on PATH answering one
-// running container — "radiance" — with the one bind mount the
-// test names. The inspect answer is built one quoted piece per
-// line, so every line stays inside the column gate.
 func writeFakeDocker(t *testing.T, source, dest string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -105,9 +93,7 @@ func TestProbeServedReadsContext(t *testing.T) {
 }
 
 func TestScanEnginePortsSkipsNonEngines(t *testing.T) {
-	// A port that answers but serves no model list is passed
-	// over; the first that serves one wins, and the tried list
-	// keeps the order (#246).
+
 	nonEngine := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
@@ -186,9 +172,6 @@ func TestTranslateEnginePathThroughFakeDocker(t *testing.T) {
 	}
 }
 
-// writeDownDockerPodmanUp pins PATH to a docker whose `ps` fails the
-// way a stopped daemon's does and a podman that answers: the
-// discovery falls through to podman and still translates.
 func writeDownDockerPodmanUp(t *testing.T, source, dest string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -229,9 +212,7 @@ func TestTranslateEnginePathFallsBackToPodman(t *testing.T) {
 }
 
 func TestTranslateEnginePathWithoutRuntime(t *testing.T) {
-	// No docker and no podman on PATH: the engine's word stands,
-	// and the failure is quiet — translation is a bonus, not a
-	// gate (#246).
+
 	t.Setenv("PATH", t.TempDir())
 	if _, _, ok := translateEnginePath("/models/x"); ok {
 		t.Error("translation succeeded with no runtime on PATH")
@@ -239,9 +220,7 @@ func TestTranslateEnginePathWithoutRuntime(t *testing.T) {
 }
 
 func TestIsLoopbackHost(t *testing.T) {
-	// The scan gate: loopback spellings scan, everything else
-	// never does — a remote host's ports are not this machine's
-	// business (#246's review).
+
 	yes := []string{
 		"http://localhost:8000", "http://LOCALHOST:8000",
 		"http://127.0.0.1:8000", "http://127.0.0.2:9",
@@ -296,7 +275,7 @@ func brokenBodyServer(t *testing.T) string {
 			"HTTP/1.1 200 OK\r\n" +
 				"Content-Length: 50\r\n\r\n{\"data\":"))
 		if tcp, ok := conn.(*net.TCPConn); ok {
-			tcp.SetLinger(0) // reset, not a clean close
+			tcp.SetLinger(0)
 		}
 		_ = conn.Close()
 	}()
@@ -304,10 +283,7 @@ func brokenBodyServer(t *testing.T) string {
 }
 
 func TestProbeWithDiscoveryIgnoresMidBodyFailure(t *testing.T) {
-	// A /v1/models answer that starts and then breaks mid-body is
-	// a failure of the exchange, not of the dial: the scan stays
-	// home, or a second engine on a common port would be
-	// substituted for the one that answered (#246's review).
+
 	old := commonEnginePorts
 	commonEnginePorts = []int{8000}
 	defer func() { commonEnginePorts = old }()
@@ -322,8 +298,7 @@ func TestProbeWithDiscoveryIgnoresMidBodyFailure(t *testing.T) {
 }
 
 func TestProbeWithDiscoveryIgnoresHTTPErrors(t *testing.T) {
-	// The URL named an endpoint that answered — a 404 is the
-	// endpoint's own error, and the scan stays home (#246).
+
 	srv := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNotFound)

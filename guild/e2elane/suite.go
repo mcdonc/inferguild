@@ -16,13 +16,7 @@ import (
 	"time"
 )
 
-// The pinned prompt set and sampling constants. Every number here is
-// a lane constant on purpose: the golden files only make sense
-// against the exact requests that produced them, and a request edit
-// must be a golden re-pin, never a silent drift.
 const (
-	// systemPrompt and userPrompt are the template golden's messages;
-	// userPromptAlone drives the completion golden.
 	systemPrompt  = "You are a storyteller."
 	userPrompt    = "Say OK."
 	storyPrompt   = "Once upon a time"
@@ -30,12 +24,6 @@ const (
 	pinnedTokens  = 16
 	pinnedModelID = "stories260K"
 
-	// The reasoning check forces the emission with a grammar: the
-	// output text is the literal, so the extraction behavior — not
-	// the model's verbal habits — is what varies. The expectations
-	// below are mechanical slices of the literal (everything between
-	// the tags, everything after them), verified exact against the
-	// pinned build.
 	reasoningGrammar    = `root ::= "<think> slot two busy </think> The end."`
 	reasoningWant       = " slot two busy "
 	reasoningContentGap = " The end."
@@ -47,10 +35,6 @@ const (
 	// recorded to the lane report, not asserted.
 	prefillFloor = 50
 
-	// thinkTemplate declares the markers the deepseek reasoning
-	// format extracts: template-source detection keys on the
-	// reasoning_content reference, and the rendered prompt leaves
-	// the assistant turn open for the forced emission.
 	thinkTemplate = "{%- for message in messages -%}" +
 		"{%- if message.reasoning_content -%}" +
 		"{{- '<|im_start|>' + message['role'] + '\\n<think>\\n' + " +
@@ -74,8 +58,8 @@ const (
 type goldens struct {
 	dir        string
 	write      bool
-	template   []byte // checkTemplate's expected rendered prompt
-	completion []byte // checkCompletion's expected content, stream and not
+	template   []byte
+	completion []byte
 	loaded     []string
 }
 
@@ -110,7 +94,6 @@ func loadGoldens(dir string, write bool) (*goldens, error) {
 	return g, nil
 }
 
-// put writes the golden files in --write-golden mode.
 func (g *goldens) put(log *slog.Logger) error {
 	if !g.write {
 		return nil
@@ -138,8 +121,6 @@ func (g *goldens) put(log *slog.Logger) error {
 	return nil
 }
 
-// err fails the lane when --write-golden left a golden unwritten: a
-// re-pin run must produce every golden, or it pinned nothing.
 func (g *goldens) err() error {
 	if !g.write {
 		return nil
@@ -153,9 +134,6 @@ func (g *goldens) err() error {
 	return nil
 }
 
-// checkTemplate compares golden/template.txt with /apply-template's
-// render of the pinned messages — the pinned GGUF's own chat
-// template, byte for byte.
 func checkTemplate(ctx context.Context, base string, gold *goldens) error {
 	var out struct {
 		Prompt string `json:"prompt"`
@@ -182,9 +160,6 @@ func checkTemplate(ctx context.Context, base string, gold *goldens) error {
 	return nil
 }
 
-// checkCompletion pins a greedy generation: pinned prompt, pinned
-// seed and temperature and max_tokens, pinned threads — the content
-// must be the golden, byte for byte.
 func checkCompletion(ctx context.Context, base string, gold *goldens) error {
 	resp, err := chat(ctx, base, completionBody(false))
 	if err != nil {
@@ -219,9 +194,6 @@ func checkCompletion(ctx context.Context, base string, gold *goldens) error {
 	return nil
 }
 
-// checkCompletionStream pins the same generation over the SSE path:
-// the deltas must concatenate to the golden text — the path job
-// serving relays.
 func checkCompletionStream(
 	ctx context.Context,
 	base string,
@@ -232,8 +204,7 @@ func checkCompletionStream(
 		return err
 	}
 	if gold.write {
-		// The stream and non-stream bodies are the same tokens; the
-		// non-stream check already pinned the golden.
+
 		return nil
 	}
 	if text != string(gold.completion) {
@@ -276,7 +247,6 @@ func checkSlots(ctx context.Context, base string, parallel int) error {
 	return nil
 }
 
-// checkHealth is the shallow probe's shape: /health answers ok.
 func checkHealth(ctx context.Context, base string) error {
 	var h struct {
 		Status string `json:"status"`
@@ -290,10 +260,6 @@ func checkHealth(ctx context.Context, base string) error {
 	return nil
 }
 
-// checkPrefill records the pinned model's prefill: a fresh prompt
-// (the suffix defeats the server's KV cache) must prefill at a sane
-// rate, and the measured timings go to the lane report — the
-// recorded number is the artifact, the floor the only assertion.
 func checkPrefill(ctx context.Context, base string) (*engineTimings, error) {
 	body := fmt.Sprintf(
 		`{"model":%q,"messages":[{"role":"user","content":"Once upon a time, in `+
@@ -335,9 +301,6 @@ func checkPrefill(ctx context.Context, base string) (*engineTimings, error) {
 	}, nil
 }
 
-// checkReasoning pins marker extraction: the grammar-forced emission
-// must come back split — the inside of the tags as reasoning_content,
-// everything after them as content — exactly, both halves.
 func checkReasoning(ctx context.Context, base string) error {
 	resp, err := chat(ctx, base, reasoningBody(false))
 	if err != nil {
@@ -359,9 +322,6 @@ func checkReasoning(ctx context.Context, base string) error {
 	return nil
 }
 
-// checkReasoningStream pins the same split over the SSE path — the
-// path job serving relays: reasoning deltas and content deltas must
-// each concatenate to their exact half.
 func checkReasoningStream(ctx context.Context, base string) error {
 	text, reasoning, err := streamReasoning(ctx, base, reasoningBody(true))
 	if err != nil {
@@ -380,8 +340,6 @@ func checkReasoningStream(ctx context.Context, base string) error {
 	return nil
 }
 
-// completionBody is the golden generation's request — identical
-// bodies for the stream and non-stream pins.
 func completionBody(stream bool) string {
 	return fmt.Sprintf(
 		`{"model":%q,"messages":[{"role":"user","content":%q}],"max_tokens":%d,`+
@@ -394,7 +352,6 @@ func completionBody(stream bool) string {
 	)
 }
 
-// reasoningBody is the grammar-forced request.
 func reasoningBody(stream bool) string {
 	return fmt.Sprintf(
 		`{"model":%q,"messages":[{"role":"user","content":%q}],"max_tokens":%d,`+
@@ -408,7 +365,6 @@ func reasoningBody(stream bool) string {
 	)
 }
 
-// engineTimings is the recorded prefill artifact's shape.
 type engineTimings struct {
 	PromptN            int64   `json:"prompt_n"`
 	PromptMS           float64 `json:"prompt_ms"`
@@ -417,7 +373,6 @@ type engineTimings struct {
 	PredictedPerSecond float64 `json:"predicted_per_second"`
 }
 
-// chatResponse is the slice of the OpenAI response the checks read.
 type chatResponse struct {
 	Choices []struct {
 		Message struct {
@@ -440,7 +395,6 @@ type chatResponse struct {
 	} `json:"timings"`
 }
 
-// chat POSTs one completion body and decodes the response.
 func chat(ctx context.Context, base, body string) (*chatResponse, error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
@@ -473,14 +427,11 @@ func chat(ctx context.Context, base, body string) (*chatResponse, error) {
 	return &out, nil
 }
 
-// streamText drains one SSE stream into its concatenated content.
 func streamText(ctx context.Context, base, body string) (string, error) {
 	text, _, err := stream(ctx, base, body)
 	return text, err
 }
 
-// streamReasoning drains one SSE stream into its concatenated
-// reasoning and content halves.
 func streamReasoning(
 	ctx context.Context,
 	base, body string,
@@ -488,8 +439,6 @@ func streamReasoning(
 	return stream(ctx, base, body)
 }
 
-// stream drains an SSE chat completion: content and reasoning deltas
-// concatenated, the [DONE] sentinel required.
 func stream(ctx context.Context, base, body string) (string, string, error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
@@ -554,7 +503,6 @@ func stream(ctx context.Context, base, body string) (string, string, error) {
 	return text.String(), reasoning.String(), nil
 }
 
-// getJSON is a GET with a decode.
 func getJSON(ctx context.Context, url string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -581,7 +529,6 @@ func getJSON(ctx context.Context, url string, out any) error {
 	return nil
 }
 
-// postJSON is a POST with a decode.
 func postJSON(ctx context.Context, url, body string, out any) error {
 	req, err := http.NewRequestWithContext(
 		ctx,

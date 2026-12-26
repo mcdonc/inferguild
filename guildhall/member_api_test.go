@@ -1,12 +1,5 @@
 package main
 
-// The member API's tests (#157): redemption (the code grants once,
-// the loser leaves with nothing), the api-key mint and its
-// ownership rule, the address re-point's ledger record, and the
-// tab's scoping. The store guards themselves are pinned in
-// internal/ledger and internal/membertoken; these tests pin the
-// wiring — the statuses a client sees and the records that land.
-
 import (
 	"encoding/json"
 	"io"
@@ -25,11 +18,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
-// memberHall boots the member surface the way runServer wires it:
-// ledger, key store, api-key store, a live hub, and the
-// member routes plus the public redemption route. Returns the
-// server, the stores, and the hub — the tests seed invitations
-// through the ledger and links through the hub.
 func memberHall(t *testing.T) (
 	*httptest.Server,
 	*ledger.Store,
@@ -58,8 +46,6 @@ func memberHall(t *testing.T) (
 	return srv, led, memberTokens, toks, h
 }
 
-// memberDo is one call against the member surface: optional bearer
-// key, optional JSON body.
 func memberDo(
 	t *testing.T, srv *httptest.Server, key, method, path, body string,
 ) (int, string) {
@@ -84,8 +70,6 @@ func memberDo(
 	return resp.StatusCode, string(buf[:n])
 }
 
-// mintedInvitation seeds one minted, unspent invitation for the
-// tests to redeem — the founder's self-executed shape.
 func mintedInvitation(
 	t *testing.T, led *ledger.Store, invitee, code string,
 ) *ledger.Invitation {
@@ -103,10 +87,6 @@ func mintedInvitation(
 	return inv
 }
 
-// TestRedeemMintsOnce pins the happy path and the once-gate: the
-// first redeem answers 201 with a member token; the second redeem of
-// the same code answers 409 and leaves no second key on the
-// account.
 func TestRedeemMintsOnce(t *testing.T) {
 	srv, led, memberTokens, _, _ := memberHall(t)
 	inv := mintedInvitation(t, led, "cy", "inv_TESTCODE23")
@@ -140,8 +120,7 @@ func TestRedeemMintsOnce(t *testing.T) {
 	if sc != http.StatusNotFound {
 		t.Fatalf("second redeem: %d %s, want 404", sc, body)
 	}
-	// The loser left nothing behind: the account holds exactly the
-	// winner's key (Lookup answers for it; the ledger has one cy).
+
 	if err := led.EnsureMember("cy"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
@@ -217,10 +196,6 @@ func TestRedeemGrantsExactlyOnceUnderRace(t *testing.T) {
 	}
 }
 
-// TestRedeemRefuses pins the honest refusals: a name that is not
-// the attested invitee is a 403, an expired code is a 410, and a
-// spent or unknown code is a 404 — the machine client reads plain
-// sentences, not pages.
 func TestRedeemRefuses(t *testing.T) {
 	srv, led, _, _, _ := memberHall(t)
 	wrong := mintedInvitation(t, led, "cy", "inv_WRONGNAME2")
@@ -245,15 +220,9 @@ func TestRedeemRefuses(t *testing.T) {
 	}
 }
 
-// TestTokenMintIsMemberScoped pins #154's mint path member-side:
-// the member token mints an API key bound to the caller, the
-// token answers /v1's gate (via the store, not a live relay), and
-// a revoke of someone else's token is a 404 that leaves the token
-// standing.
 func TestTokenMintIsMemberScoped(t *testing.T) {
 	srv, _, memberTokens, toks, _ := memberHall(t)
-	// The routes re-read the store every call, so minting bob's key
-	// after the surface was wired is enough — the same File backs it.
+
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	bobToken := mustMemberToken(t, memberTokens, "bob")
 
@@ -274,7 +243,6 @@ func TestTokenMintIsMemberScoped(t *testing.T) {
 		t.Fatalf("minted token bound wrong: %q %q %v", member, label, ok)
 	}
 
-	// The wrong member's revoke is a 404 and the token stands.
 	if sc, body := memberDo(t, srv, bobToken, "POST", "/tokens/revoke",
 		`{"token":"`+mint.Token+`"}`); sc != http.StatusNotFound {
 		t.Fatalf("foreign revoke: %d %s, want 404", sc, body)
@@ -282,7 +250,7 @@ func TestTokenMintIsMemberScoped(t *testing.T) {
 	if _, _, ok := toks.Lookup(mint.Token); !ok {
 		t.Fatal("a foreign revoke killed the token")
 	}
-	// The owner's revoke kills it.
+
 	if sc, body := memberDo(t, srv, adaToken, "POST", "/tokens/revoke",
 		`{"token":"`+mint.Token+`"}`); sc != http.StatusOK {
 		t.Fatalf("owner revoke: %d %s", sc, body)
@@ -292,9 +260,6 @@ func TestTokenMintIsMemberScoped(t *testing.T) {
 	}
 }
 
-// TestTabIsTheMembersOwn pins the tab's scoping: ada's key reads
-// ada's numbers, her entries, and her records — and a fresh
-// member's tab is honest zeros, not another member's numbers.
 func TestTabIsTheMembersOwn(t *testing.T) {
 	srv, led, memberTokens, _, _ := memberHall(t)
 	if err := led.EnsureMember("dev"); err != nil {
@@ -332,16 +297,12 @@ func TestTabIsTheMembersOwn(t *testing.T) {
 	}
 }
 
-// TestTabCarriesOnlyTheNewestEntries pins #334's cap at the API:
-// the tab's entry list is the newest tabLimit lines, so a member
-// with a long journal gets a displayable list — newest first — not
-// the whole journal.
 func TestTabCarriesOnlyTheNewestEntries(t *testing.T) {
 	srv, led, memberTokens, _, _ := memberHall(t)
 	if err := led.EnsureMember("dev"); err != nil {
 		t.Fatalf("EnsureMember(dev): %v", err)
 	}
-	// More entries than the tab's cap, in append order.
+
 	const n = 25
 	var ids []int64
 	for i := 0; i < n; i++ {
@@ -370,15 +331,13 @@ func TestTabCarriesOnlyTheNewestEntries(t *testing.T) {
 	if len(tab.Entries) != 20 {
 		t.Fatalf("tab carries %d entries, want 20", len(tab.Entries))
 	}
-	// Newest first: the tail of the journal, the oldest five off.
+
 	if tab.Entries[0].ID != ids[n-1] || tab.Entries[19].ID != ids[n-20] {
 		t.Fatalf("tab entries are not the newest 20: head %d, tail %d; want %d, %d",
 			tab.Entries[0].ID, tab.Entries[19].ID, ids[n-1], ids[n-20])
 	}
 }
 
-// TestAddressLandsInTheLedger pins #128's act: the re-point is a
-// member event the tab carries, self-executing, never verified.
 func TestAddressLandsInTheLedger(t *testing.T) {
 	srv, led, memberTokens, _, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
@@ -401,14 +360,12 @@ func TestAddressLandsInTheLedger(t *testing.T) {
 	if !found {
 		t.Fatalf("no address event: %+v", events)
 	}
-	// A non-address is refused.
+
 	if sc, _ := memberDo(t, srv, adaToken, "POST", "/account/address",
 		`{"address":"not an address"}`); sc != http.StatusBadRequest {
 		t.Fatal("a non-address was recorded")
 	}
 
-	// The tab carries the resolved word (#128): the page's line in
-	// machine shape.
 	sc, body = memberDo(t, srv, adaToken, "GET", "/account/tab", "")
 	if sc != http.StatusOK {
 		t.Fatalf("tab: %d %s", sc, body)
@@ -423,9 +380,6 @@ func TestAddressLandsInTheLedger(t *testing.T) {
 		t.Fatalf("tab address = %q; want the recorded word", tab.Address)
 	}
 
-	// Another member's token writes only their own record: the route
-	// names no member, the credential does. Bob re-points; ada's row
-	// and ada's tab keep ada's word.
 	bobToken := mustMemberToken(t, memberTokens, "bob")
 	if sc, body := memberDo(t, srv, bobToken, "POST", "/account/address",
 		`{"address":"bob@example.com"}`); sc != http.StatusOK {
@@ -459,11 +413,6 @@ func TestAddressLandsInTheLedger(t *testing.T) {
 	}
 }
 
-// TestNodeMintRoutePinsTheShapes pins POST /nodes (#242) at the
-// routing layer: a member token mints and binds in one reply, the
-// plaintext rides the reply alone, and the retired link routes are
-// gone — a GET /links is the 404 of any unregistered path, not a
-// registry answer.
 func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 	srv, led, memberTokens, _, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
@@ -483,15 +432,14 @@ func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 		!strings.HasPrefix(minted.Token, "ntok_") {
 		t.Fatalf("mint reply = %s (%v), want ada's node identity", body, err)
 	}
-	// The binding the mint promised: the ledger answers the node
-	// id with ada.
+
 	tok, member, ok := credstore.NewNodeTokens(led).Lookup(minted.NodeID)
 	_ = tok
 	if !ok || member != "ada" {
 		t.Fatalf("the minted identity did not bind: lookup (%q, %q, %v)",
 			tok, member, ok)
 	}
-	// A second mint is a fresh identity, not a re-serve.
+
 	sc, body = memberDo(t, srv, adaToken, "POST", "/nodes", "")
 	var second struct {
 		NodeID string `json:"node_id"`
@@ -504,8 +452,6 @@ func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 		t.Fatalf("two mints returned one node id: %s", minted.NodeID)
 	}
 
-	// The quota (#242): the cap holds — the sixth mint is the 409,
-	// and the five that stand are all live.
 	for i := 0; i < credstore.MaxNodeTokensPerMember-2; i++ {
 		sc, _ = memberDo(t, srv, adaToken, "POST", "/nodes", "")
 		if sc != http.StatusCreated {
@@ -522,7 +468,7 @@ func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 	if !strings.Contains(body, "sweeps the member's tokens and keys") {
 		t.Fatalf("the quota's sentence hides the remedy's cost: %s", body)
 	}
-	// The retired routes: no answer at all.
+
 	sc, _ = memberDo(t, srv, adaToken, "GET", "/links", "")
 	if sc != http.StatusNotFound {
 		t.Fatalf("GET /links: %d, want 404 (retired, #242)", sc)
@@ -534,8 +480,6 @@ func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 	}
 }
 
-// mustMemberToken mints (or re-mints) a member's token; the store
-// holds every token, so the last mint is the live one.
 func mustMemberToken(
 	t *testing.T, memberTokens membertoken.Store, member string,
 ) string {
@@ -547,12 +491,6 @@ func mustMemberToken(
 	return k
 }
 
-// TestFounderTokenRoutes pins #191's founder mint and #186's
-// founder revoke over the member API: a founding-cohort member
-// mints an API key for another member and kills a member's
-// app by member+label, a plain member gets the fixed 403, and an
-// unknown member or label is the honest 404. The target's other
-// tokens and other members' tokens stand.
 func TestFounderTokenRoutes(t *testing.T) {
 	srv, led, memberTokens, toks, _ := memberHall(t)
 	if err := led.EnsureMember("brin"); err != nil {
@@ -564,8 +502,6 @@ func TestFounderTokenRoutes(t *testing.T) {
 	brinToken := mustMemberToken(t, memberTokens, "brin")
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 
-	// The founder mints for ada: 201, the reply carries the token,
-	// and the store answers it as ada's.
 	sc, body := memberDo(t, srv, brinToken, "POST",
 		"/members/ada/tokens", `{"label":"laptop-openai"}`)
 	if sc != http.StatusCreated {
@@ -588,29 +524,24 @@ func TestFounderTokenRoutes(t *testing.T) {
 		t.Fatalf("the minted token does not answer as ada's")
 	}
 
-	// A plain member may not act here: the fixed 403, and the
-	// store is untouched.
 	sc, body = memberDo(t, srv, adaToken, "POST",
 		"/members/ada/tokens", `{"label":"second"}`)
 	if sc != http.StatusForbidden {
 		t.Fatalf("plain-member mint: %d %s, want 403", sc, body)
 	}
-	// No key is the member surface's own 401.
+
 	sc, _ = memberDo(t, srv, "", "POST",
 		"/members/ada/tokens", `{"label":"second"}`)
 	if sc != http.StatusUnauthorized {
 		t.Fatalf("keyless mint: %d, want 401", sc)
 	}
-	// A ghost target is a 404, not a token nobody can reconcile.
+
 	sc, _ = memberDo(t, srv, brinToken, "POST",
 		"/members/ghost/tokens", `{"label":"app"}`)
 	if sc != http.StatusNotFound {
 		t.Fatalf("ghost mint: %d, want 404", sc)
 	}
 
-	// The founder revokes ada's app by the two names: the token
-	// dies, the count is in the reply, and an unknown pair is the
-	// honest 404.
 	sc, body = memberDo(t, srv, brinToken, "POST",
 		"/members/ada/tokens/revoke", `{"label":"laptop-openai"}`)
 	if sc != http.StatusOK {
@@ -627,7 +558,7 @@ func TestFounderTokenRoutes(t *testing.T) {
 	if sc != http.StatusNotFound {
 		t.Fatalf("re-revoke: %d, want 404", sc)
 	}
-	// A plain member cannot revoke either.
+
 	sc, _ = memberDo(t, srv, adaToken, "POST",
 		"/members/ada/tokens/revoke", `{"label":"laptop-openai"}`)
 	if sc != http.StatusForbidden {
@@ -635,13 +566,8 @@ func TestFounderTokenRoutes(t *testing.T) {
 	}
 }
 
-// TestFounderGateHonorsTheFounderName pins the gate's other half:
-// the member --founder pins holds the prerogative by boot, with no
-// ledger elevation behind it — the hall's first member, whose acts
-// route through the flag, not the assembly's mark.
 func TestFounderGateHonorsTheFounderName(t *testing.T) {
-	// memberHall wires no founder name; build the same shape with
-	// one, as runServer does from --founder.
+
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger.Open: %v", err)

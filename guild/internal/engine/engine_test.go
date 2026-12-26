@@ -17,8 +17,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// testModel is the one model the URL-mode tests serve; secondModel
-// joins it in the map tests (#81).
 const (
 	testModel   = "mock-8b-q4"
 	secondModel = "mock-70b-q4"
@@ -44,8 +42,6 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// startMock serves one mock engine, paced by a per-token delay so
-// the self-benchmark measures a real rate.
 func startMock(
 	t *testing.T,
 	mutate func(*mockengine.Config),
@@ -54,7 +50,7 @@ func startMock(
 	cfg := mockengine.Config{
 		Models:     []mockengine.Model{{ID: testModel, Parallel: 2}},
 		TokenDelay: time.Millisecond,
-		Version:    "0.9.1", // the self-report the attach tests pin (#83)
+		Version:    "0.9.1",
 	}
 	if mutate != nil {
 		mutate(&cfg)
@@ -68,7 +64,6 @@ func startMock(
 	return e, srv
 }
 
-// urlConfig builds a fast-timing URL-mode supervisor config.
 func urlConfig(url string) engine.Config {
 	return engine.Config{
 		Identity: "mock-engine b0",
@@ -77,7 +72,7 @@ func urlConfig(url string) engine.Config {
 		GPUProbe: testProbe,
 		Verifier: newStubVerifier(
 			testModel,
-		), // the gate is required; the stub vouches for the test model
+		),
 		HealthInterval: 15 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
 		RequestTimeout: 2 * time.Second,
@@ -95,8 +90,6 @@ func testProbe(dev gpu.Device) protocol.GPUReport {
 	}
 }
 
-// runSupervisor runs s until the test ends, returning a stop that
-// cancels and waits for Run to return.
 func runSupervisor(t *testing.T, s *engine.Supervisor) (stop func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -128,19 +121,11 @@ func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
 	t.Errorf("timed out waiting for %s", what)
 }
 
-// stateIs reports whether the supervisor's advertisement currently
-// carries state.
 func stateIs(s *engine.Supervisor, state string) bool {
 	c := s.Capacity()
 	return c.State == state
 }
 
-// TestAttachEngineIdentityReported pins the advertisement's engine
-// identity in attach mode (#83): the family is the config label's
-// first word, the mode says attached, and the version is the
-// engine's own /version answer — the config's "b0" fallback never
-// shows while the engine speaks. A version change at the engine (a
-// member restarted it) moves the next heartbeat's advertisement.
 func TestAttachEngineIdentityReported(t *testing.T) {
 	e, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
@@ -163,8 +148,6 @@ func TestAttachEngineIdentityReported(t *testing.T) {
 		)
 	}
 
-	// The engine restarted at a new version: the next probe's
-	// advertisement carries its word, not the config's.
 	e.SetVersion("1.2.0")
 	poll(
 		t,
@@ -177,10 +160,6 @@ func TestAttachEngineIdentityReported(t *testing.T) {
 	stop()
 }
 
-// TestAttachEngineIdentityFallback pins the no-answer path: an
-// engine that speaks no /version (the mock with Version "") leaves
-// the identity at the config label's two halves — family and version
-// both the member's declared word.
 func TestAttachEngineIdentityFallback(t *testing.T) {
 	_, srv := startMock(t, func(cfg *mockengine.Config) { cfg.Version = "" })
 	s := engine.New(urlConfig(srv.URL))
@@ -201,10 +180,6 @@ func TestAttachEngineIdentityFallback(t *testing.T) {
 	stop()
 }
 
-// TestAttachedIdentityFallback pins the identity fallback half
-// (#83): before the first probe, the advertisement's version is the
-// config label's — hello carries the config string because it is
-// sent before any probe. Mode is attached, always (#110).
 func TestAttachedIdentityFallback(t *testing.T) {
 	s := engine.New(engine.Config{
 		Identity: "llama.cpp b4321",
@@ -224,10 +199,6 @@ func TestAttachedIdentityFallback(t *testing.T) {
 	}
 }
 
-// TestURLModeAdvertisesActive is the happy path: the engine probes
-// healthy, the self-benchmark passes, and the advertisement carries
-// the honest facts — active, the model with its slots, a measured
-// rate — plus the stub fields the capacity subissue owns.
 func TestURLModeAdvertisesActive(t *testing.T) {
 	_, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
@@ -244,10 +215,7 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	if rate := c.Bench[testModel+"_tok_s"]; rate <= 0 {
 		t.Errorf("bench[%s_tok_s] = %v, want a measured rate", testModel, rate)
 	}
-	// The mock engine reports a cpu device in /health; the probe
-	// forwards it — the honest dev label (gpu.OS does the same
-	// merge, with the platform's memory model where the tests fix
-	// discrete).
+
 	if c.GPU.Name != "cpu" || c.GPU.Backend != "cpu" {
 		t.Errorf("GPU = %+v, want the mock's cpu device", c.GPU)
 	}
@@ -263,8 +231,7 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	if digest := c.Models[0].Digest; digest == "" {
 		t.Errorf("digest = %q, want the verified manifest digest (#43)", digest)
 	}
-	// The ad's rung (#84): what the verifier answered — hash-verified
-	// for hashed weights, the stub's default.
+
 	if rung := c.Models[0].Assurance; rung != protocol.AssuranceHashVerified {
 		t.Errorf("assurance = %q, want hash-verified", rung)
 	}
@@ -273,12 +240,6 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	}
 }
 
-// TestAdvertisedRungIsTheVerifiers pins the stamping half of #84:
-// the supervisor stamps each slot with the rung the verifier
-// answered — a declared-attached verification advertises declared —
-// verbatim, with no derivation of its own. (The declared rung's
-// empty digest is the store's pin; the stub carries a digest so the
-// pass-through, not the emptiness, is what this test shows.)
 func TestAdvertisedRungIsTheVerifiers(t *testing.T) {
 	_, srv := startMock(t, nil)
 	ver := newStubVerifier(testModel)
@@ -306,12 +267,6 @@ func TestAdvertisedRungIsTheVerifiers(t *testing.T) {
 	}
 }
 
-// TestHealthFlipAlertsAndRecovers pins the shallow probe's cycle:
-// the engine's health breaks, the node flips unhealthy with the
-// member-facing alert in the log, the models vanish from the
-// advertisement (the engine is gone, not idle), and recovery —
-// probe plus re-benchmark — returns the node to active with a
-// fresh rate.
 func TestHealthFlipAlertsAndRecovers(t *testing.T) {
 	e, srv := startMock(t, nil)
 	logBuf := &syncBuffer{}
@@ -350,11 +305,6 @@ func TestHealthFlipAlertsAndRecovers(t *testing.T) {
 	stop()
 }
 
-// TestBenchFailureIsUnhealthyWhileHealthIsGreen pins the deep check:
-// /health answers ok while generation fails, and only the
-// self-benchmark catches it — the node never reaches active, the
-// models still advertise (the engine is up), and the problem is
-// named in the log.
 func TestBenchFailureIsUnhealthyWhileHealthIsGreen(t *testing.T) {
 	e, srv := startMock(t, nil)
 	e.SetGenerating(false)
@@ -364,7 +314,7 @@ func TestBenchFailureIsUnhealthyWhileHealthIsGreen(t *testing.T) {
 	s := engine.New(cfg)
 	stop := runSupervisor(t, s)
 
-	time.Sleep(150 * time.Millisecond) // probes and benchmarks run
+	time.Sleep(150 * time.Millisecond)
 	c := s.Capacity()
 	if c.State != protocol.NodeStateUnhealthy {
 		t.Errorf("state = %q, want unhealthy — generation is broken", c.State)
@@ -401,11 +351,11 @@ func TestBenchFailureIsUnhealthyWhileHealthIsGreen(t *testing.T) {
 // slow is a low rate, not unhealthy.
 func TestSlowEngineBenchmarkedNotBroken(t *testing.T) {
 	_, srv := startMock(t, func(c *mockengine.Config) {
-		c.TokenDelay = 30 * time.Millisecond // 50 tokens ≈ 1.5s
+		c.TokenDelay = 30 * time.Millisecond
 	})
 	cfg := urlConfig(srv.URL)
-	cfg.RequestTimeout = 200 * time.Millisecond // probes stay snappy
-	cfg.BenchTimeout = 10 * time.Second         // the bench gets room
+	cfg.RequestTimeout = 200 * time.Millisecond
+	cfg.BenchTimeout = 10 * time.Second
 	s := engine.New(cfg)
 	stop := runSupervisor(t, s)
 	poll(t, "active with a measured (slow) rate", 5*time.Second, func() bool {
@@ -418,11 +368,6 @@ func TestSlowEngineBenchmarkedNotBroken(t *testing.T) {
 	stop()
 }
 
-// TestAttachSlotsConfiguredConcurrency pins the general slots_free
-// answer for attached nodes (#82): an engine without /slots (vLLM
-// has no such endpoint) is healthy, and slots_free reads the
-// engine-level Parallel — the slots belong to the engine, not to a
-// model process. A missing Parallel reads as one slot, never zero.
 func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 	e, _ := startMock(t, nil)
 	noSlots := httptest.NewServer(
@@ -485,7 +430,7 @@ func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	parked := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Path, "/slots") {
-				http.NotFound(w, r) // vLLM's shape: no slot reporting at all
+				http.NotFound(w, r)
 				return
 			}
 			if strings.HasSuffix(r.URL.Path, "/v1/chat/completions") {
@@ -499,7 +444,7 @@ func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	t.Cleanup(parked.Close)
 
 	cfg := urlConfig(parked.URL)
-	cfg.Parallel = 3 // the engine's concurrency, configured
+	cfg.Parallel = 3
 	s := engine.New(cfg)
 	stop := runSupervisor(t, s)
 	defer stop()
@@ -523,10 +468,6 @@ func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	}
 }
 
-// TestAttachMapManyModelsOneURL pins the Radiance shape (#81):
-// several ids behind one port — the shared URL is the map's
-// default, the ids share its probe and slot counts, and the
-// advertisement carries both with measured rates.
 func TestAttachMapManyModelsOneURL(t *testing.T) {
 	_, srv := startMock(t, func(c *mockengine.Config) {
 		c.Models = []mockengine.Model{
@@ -576,19 +517,13 @@ func TestAttachMapManyModelsOneURL(t *testing.T) {
 	stop()
 }
 
-// TestAttachMapModelPerURL pins the vLLM shape (#81): one model per
-// engine process — each id names its own URL, the shared one stays
-// empty, each URL is probed on its own, and a dead URL drops only
-// its own id from the advertisement. The node flips unhealthy with
-// it: the N-engine semantics spawn mode's per-child ports already
-// have, inherited unchanged.
 func TestAttachMapModelPerURL(t *testing.T) {
-	_, srv1 := startMock(t, nil) // serves testModel
+	_, srv1 := startMock(t, nil)
 	_, srv2 := startMock(t, func(c *mockengine.Config) {
 		c.Models = []mockengine.Model{{ID: secondModel, Parallel: 3}}
 	})
 	cfg := urlConfig(srv1.URL)
-	cfg.URL = "" // the map's per-model half only (#81)
+	cfg.URL = ""
 	cfg.Models = []engine.ModelSpec{
 		{ID: testModel, URL: srv1.URL},
 		{ID: secondModel, URL: srv2.URL},
@@ -612,8 +547,6 @@ func TestAttachMapModelPerURL(t *testing.T) {
 	stop()
 }
 
-// TestConfigErrors pins fail-fast: a config that can never succeed
-// returns an error from Run without starting anything.
 func TestConfigErrors(t *testing.T) {
 	url := engine.Config{
 		Identity: "x",
@@ -631,8 +564,7 @@ func TestConfigErrors(t *testing.T) {
 			c.Models = append(c.Models, c.Models[0])
 		},
 		"model with neither url": func(c *engine.Config) {
-			// The map's hole (#81): a sibling names its own URL, the
-			// shared one is empty, and this model resolves to neither.
+
 			c.URL = ""
 			c.Models = []engine.ModelSpec{
 				{ID: "m1", URL: "http://a"},
@@ -659,9 +591,6 @@ func TestConfigErrors(t *testing.T) {
 	}
 }
 
-// TestChangesPokedOnStateFlip pins the notification wire: every
-// state transition makes a Changes token readable — the signal main
-// forwards to the dialer's out-of-band advertisement.
 func TestChangesPokedOnStateFlip(t *testing.T) {
 	e, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
@@ -670,8 +599,7 @@ func TestChangesPokedOnStateFlip(t *testing.T) {
 	poll(t, "active before the flip", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
-	// Drain whatever the startup flip left, so the next read can
-	// only be the flip under test.
+
 	for {
 		select {
 		case <-s.Changes():
@@ -692,9 +620,6 @@ func TestChangesPokedOnStateFlip(t *testing.T) {
 	stop()
 }
 
-// TestCapacitySnapshotIsolation pins the deep copy: a caller cannot
-// corrupt the supervisor's next advertisement through a returned
-// frame — Capacity hands out copies, never its own slices or maps.
 func TestCapacitySnapshotIsolation(t *testing.T) {
 	_, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
@@ -720,12 +645,6 @@ func TestCapacitySnapshotIsolation(t *testing.T) {
 	stop()
 }
 
-// TestGPUProbeInjected pins the injected-probe path — the unified
-// semantics of #21's acceptance on any platform: a probe reporting
-// the wired limit and its headroom lands in the advertisement
-// verbatim, and the engine-reported device reaches the probe as its
-// argument (the mock's cpu device — "as the engine really runs
-// them").
 func TestGPUProbeInjected(t *testing.T) {
 	_, srv := startMock(t, nil)
 	var gotDev gpu.Device
@@ -735,8 +654,8 @@ func TestGPUProbeInjected(t *testing.T) {
 			Name:        "Apple M2 Max",
 			Backend:     "metal",
 			MemoryModel: protocol.MemoryModelUnified,
-			VRAMTotalMB: 12288, // the OS-granted wired limit
-			VRAMFreeMB:  8192,  // its headroom
+			VRAMTotalMB: 12288,
+			VRAMFreeMB:  8192,
 		}
 	})
 	cfg := urlConfig(srv.URL)

@@ -23,12 +23,6 @@ import (
 // cures itself as members join.
 const leaderboardShown = 10
 
-// cutLeaderboard makes the board's one cut (#267): the top
-// leaderboardShown rows in ranking order, and a count of the
-// members beyond it. The board shows the top; the rest are not
-// displayed, only counted. The ledger still returns the whole
-// board, so a later surface (reputation, the router's
-// tie-breaks) can read past the cut.
 func cutLeaderboard(
 	rows []ledger.LeaderboardRow,
 ) (shown []ledger.LeaderboardRow, notShown int) {
@@ -38,12 +32,6 @@ func cutLeaderboard(
 	return rows, 0
 }
 
-// mountLeaderboardRoute wires the board's route (#267): the
-// handler over the ledger, behind the member-token gate — the
-// board is the members' read. A nil surface (no member-token
-// store, the dev loop's --auth=false) leaves the route
-// unauthenticated, the phase-0 posture the lanes run on. The node
-// store binds nodes to members (#270's side column reads it).
 func mountLeaderboardRoute(
 	mux *http.ServeMux, led *ledger.Store, s *memberSurface,
 	nodes identity.Store,
@@ -80,14 +68,6 @@ type leaderboardRowJSON struct {
 	Reliability *reliabilityRowJSON `json:"reliability"`
 }
 
-// reliabilityByMember is the side column's one read (#270), shared
-// by the route and the verb: the window's buckets and the node
-// bindings, summed per member. The buckets are the ledger's — the
-// tracker flushes them on its cadence, so the board reads at most a
-// flush behind the live measure. A member's column sums across the
-// member's nodes: of the capacity the member advertised, how much
-// was really on offer, and how much work the nodes' session ends
-// cut. Unbound nodes belong to no member and sum nowhere.
 func reliabilityByMember(
 	led *ledger.Store, nodes identity.Store, now time.Time,
 ) (map[string]reliabilityRowJSON, error) {
@@ -145,14 +125,6 @@ func reliabilityByMember(
 	return out, nil
 }
 
-// leaderboardHandler serves GET /leaderboard (#267) — the guild's
-// one board: groats released over the rolling window, the top
-// places in ranking order, how many members stand beyond the cut,
-// and the reliability side column (#270) beside each. The books stay
-// open; this surface is their read. The groats window is the design's
-// ninety days, not a setting — status is re-earned on the same clock
-// for everyone. The commitment window is its own (#270): a month of
-// evidence answers whether the ad was kept.
 func leaderboardHandler(
 	led *ledger.Store, nodes identity.Store,
 ) http.Handler {
@@ -193,11 +165,6 @@ func leaderboardHandler(
 	})
 }
 
-// runLeaderboard is the `guildhall leaderboard` verb (#267): the
-// board, read straight off a ledger file. A read verb like `box`
-// — it opens the store, prints the board, and never writes. The
-// reliability side column (#270) rides the same read: the ledger's
-// buckets and the node bindings, summed per member.
 func runLeaderboard(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) > 0 {
 		_ = cmd.Usage()
@@ -247,12 +214,6 @@ func runLeaderboard(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-// formatReliability is the side column's printed shape: the uptime
-// in percent, and the interrupted share of the jobs the member's
-// nodes finished. A member whose nodes never advertised has no
-// denominator — "never advertised", not a zero — but any job counts
-// still print, matching the JSON that carries them beside the null
-// uptime.
 func formatReliability(rl reliabilityRowJSON) string {
 	work := rl.Completed + rl.Interrupted
 	if rl.UptimeBP == nil {

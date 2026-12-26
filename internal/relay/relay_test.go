@@ -19,15 +19,11 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// Test node identities: two, because reroute needs a second node.
 var testTokens = map[string]string{
 	"n_a": "ntok_a_secret",
 	"n_b": "ntok_b_secret",
 }
 
-// startRelay mounts a real hub and a real relay on one server — the
-// guildhall shape: /node for the daemon, /v1/chat/completions for
-// the client, /v1/models for the picker (#45).
 func startRelay(
 	t *testing.T,
 	mutate func(*relay.Config),
@@ -48,11 +44,6 @@ func startRelay(
 	return h, srv
 }
 
-// fakeNode is a scripted daemon: it dials, handshakes, advertises,
-// and hands the test whatever the gateway sends (job.start,
-// job.cancel) through a pump — coder/websocket closes a connection
-// whose Read context was cancelled, so per-read timeouts cannot back
-// the scripts.
 type fakeNode struct {
 	t      *testing.T
 	nodeID string
@@ -62,10 +53,6 @@ type fakeNode struct {
 	seq    atomic.Int64
 }
 
-// dialFakeNode connects and completes §1's handshake. engine is the
-// daemon.engine identity hello reports (default "mock" — no build
-// token, build 0); the build-floor tests pass "llama.cpp b1337"
-// shapes.
 func dialFakeNode(
 	t *testing.T,
 	srv *httptest.Server,
@@ -109,7 +96,6 @@ func dialFakeNode(
 	return n
 }
 
-// pump drains the connection into frames.
 func (n *fakeNode) pump() {
 	defer close(n.gone)
 	for {
@@ -128,18 +114,12 @@ func (n *fakeNode) pump() {
 	}
 }
 
-// advertise sends one capacity frame: state, one model, its slots.
-// The slot claims hash-verified over its digest — attach-only
-// (#110), every frame states the rung.
 func (n *fakeNode) advertise(state, model string, slots int) {
 	n.advertiseSlots(state, []protocol.ModelSlot{{
 		ID: model, SlotsFree: slots, Assurance: protocol.AssuranceHashVerified,
 	}})
 }
 
-// advertiseDigest sends one capacity frame whose slot carries a
-// manifest digest — the shape a #43 daemon sends and the digest
-// gate reads.
 func (n *fakeNode) advertiseDigest(
 	state, model string,
 	slots int,
@@ -151,10 +131,6 @@ func (n *fakeNode) advertiseDigest(
 	}})
 }
 
-// advertiseBench sends one capacity frame carrying the model's
-// self-benchmark (#277's ordering input): the same slot
-// advertiseDigest sends, plus the "<model>_tok_s" bench entry the
-// fresh pick orders candidates by.
 func (n *fakeNode) advertiseBench(
 	state, model string,
 	slots int,
@@ -179,12 +155,6 @@ func (n *fakeNode) advertiseBench(
 	})
 }
 
-// advertiseEngine sends one capacity frame carrying the engine
-// identity (#83) — the mode the build-floor gate scopes by. The slot
-// claims hash-verified explicitly: an attached frame must state its
-// rung (the hub refuses absent on attached, #84's arrival check),
-// and a stated hash rung with a digest is the shape either mode's
-// honest daemon sends.
 func (n *fakeNode) advertiseEngine(
 	state, model string,
 	slots int,
@@ -213,9 +183,6 @@ func (n *fakeNode) advertiseEngine(
 	})
 }
 
-// advertiseSlots sends one capacity frame with a full slot list —
-// the multi-model shape the digest gate's tests need (one slot the
-// catalog attests, one it refuses).
 func (n *fakeNode) advertiseSlots(state string, slots []protocol.ModelSlot) {
 	n.send(&protocol.Capacity{
 		Envelope: protocol.Envelope{
@@ -231,9 +198,6 @@ func (n *fakeNode) advertiseSlots(state string, slots []protocol.ModelSlot) {
 	})
 }
 
-// send writes one frame, stamping the envelope on stream.* and
-// job.reject frames the script built bare (the real daemon's session
-// does this — protocol.Marshal refuses an unstamped frame).
 func (n *fakeNode) send(m protocol.Message) {
 	m = n.stamp(m)
 	b, err := protocol.Marshal(m)
@@ -247,7 +211,6 @@ func (n *fakeNode) send(m protocol.Message) {
 	}
 }
 
-// stamp fills a bare job frame's envelope.
 func (n *fakeNode) stamp(m protocol.Message) protocol.Message {
 	env := protocol.Envelope{
 		V:   protocol.Version,
@@ -271,7 +234,6 @@ func (n *fakeNode) stamp(m protocol.Message) protocol.Message {
 	return m
 }
 
-// recv returns the next frame from the gateway.
 func (n *fakeNode) recv(d time.Duration) protocol.Message {
 	n.t.Helper()
 	select {
@@ -293,12 +255,10 @@ func (n *fakeNode) recvMaybe(d time.Duration) protocol.Message {
 	}
 }
 
-// close tears the node down.
 func (n *fakeNode) close() {
 	n.conn.CloseNow()
 }
 
-// postChat sends one client request.
 func postChat(t *testing.T, srv *httptest.Server, body string) *http.Response {
 	t.Helper()
 	resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json",
@@ -310,8 +270,6 @@ func postChat(t *testing.T, srv *httptest.Server, body string) *http.Response {
 	return resp
 }
 
-// chatBody builds a client request body; extra appends more members
-// (unknown fields, the fidelity fixtures).
 func chatBody(model, content string, stream bool, extra ...string) string {
 	s := fmt.Sprintf(
 		`{"model":%q,"messages":[{"role":"user","content":%q}]`,
@@ -327,8 +285,6 @@ func chatBody(model, content string, stream bool, extra ...string) string {
 	return s + "}"
 }
 
-// ssePayloads drains an SSE response into its data: payloads
-// ([DONE] included, as the empty string is not a payload).
 func ssePayloads(t *testing.T, resp *http.Response) []string {
 	t.Helper()
 	var out []string
@@ -347,7 +303,6 @@ func ssePayloads(t *testing.T, resp *http.Response) []string {
 	return out
 }
 
-// decodeChoice reads one chunk's first choice.
 func decodeChoice(t *testing.T, payload string) (string, string, string) {
 	t.Helper()
 	var c struct {
@@ -372,9 +327,6 @@ func decodeChoice(t *testing.T, payload string) (string, string, string) {
 	return c.Choices[0].Delta.Role, c.Choices[0].Delta.Content, finish
 }
 
-// serveEvents runs the node's whole job loop: answer every job.start
-// with the given deltas and a done carrying the given usage. Returns
-// the received job.start frames (in order) through a channel.
 func serveEvents(
 	n *fakeNode,
 	texts []string,
@@ -408,11 +360,6 @@ func serveEvents(
 	return seen
 }
 
-// TestStreamingHappyPath pins the whole streaming contract over a
-// real hub and relay: the response is SSE — role chunk, content
-// chunks that concatenate to the node's text, a finish chunk, a
-// usage chunk, [DONE] — and the dispatch reached the node as a
-// job.start whose request round-trips the client's unknown fields.
 func TestStreamingHappyPath(t *testing.T) {
 	h, srv := startRelay(t, nil)
 	n := dialFakeNode(t, srv, "n_a")
@@ -472,9 +419,7 @@ func TestStreamingHappyPath(t *testing.T) {
 		finish != "stop" {
 		t.Fatalf("role=%q text=%q finish=%q", role, text.String(), finish)
 	}
-	// #33: the numbers are the gateway's own count — the request it
-	// parsed, the deltas it delivered. The node's 4/2 report is
-	// ignored here; it rides the log line and the metering row.
+
 	wantPrompt, wantOutput := wantCounts(t,
 		chatBody("m-q4", "hi", true, `"x_guild":"keep-me"`), "hello ", "guild")
 	if usage == nil || usage.PromptTokens != int(wantPrompt) ||
@@ -507,7 +452,6 @@ func TestStreamingHappyPath(t *testing.T) {
 	}
 }
 
-// pickNonEmpty returns the first non-empty of a, b.
 func pickNonEmpty(a, b string) string {
 	if a != "" {
 		return a
@@ -515,8 +459,6 @@ func pickNonEmpty(a, b string) string {
 	return b
 }
 
-// TestNonStreamingHappyPath pins the buffered path: stream:false
-// returns one chat.completion JSON body with message and usage.
 func TestNonStreamingHappyPath(t *testing.T) {
 	h, srv := startRelay(t, nil)
 	n := dialFakeNode(t, srv, "n_a")
@@ -558,7 +500,7 @@ func TestNonStreamingHappyPath(t *testing.T) {
 		body.Choices[0].FinishReason != "stop" {
 		t.Fatalf("choice: %+v", body.Choices[0])
 	}
-	// #33: the gateway's own count, not the node's 1/2 report.
+
 	wantPrompt, wantOutput := wantCounts(
 		t,
 		chatBody("m-q4", "hi", false),
@@ -576,9 +518,6 @@ func TestNonStreamingHappyPath(t *testing.T) {
 	}
 }
 
-// TestRejectReroutesOnce pins §5's reroute: a rejecting node hands
-// the job to the next node — a fresh job id, the same request — and
-// the client never knows.
 func TestRejectReroutesOnce(t *testing.T) {
 	h, srv := startRelay(t, nil)
 	nA := dialFakeNode(t, srv, "n_a")
@@ -624,8 +563,6 @@ func TestRejectReroutesOnce(t *testing.T) {
 	}
 }
 
-// TestAllRejectsOverloaded pins the exhausted budget: every attempt
-// rejected → 503 with the overloaded code, OpenAI error shape.
 func TestAllRejectsOverloaded(t *testing.T) {
 	h, srv := startRelay(t, nil)
 	n := dialFakeNode(t, srv, "n_a")
@@ -661,8 +598,6 @@ func TestAllRejectsOverloaded(t *testing.T) {
 	}
 }
 
-// TestBadChatRequests pins the 400s: malformed JSON, missing model,
-// missing messages.
 func TestBadChatRequests(t *testing.T) {
 	_, srv := startRelay(t, nil)
 	for _, body := range []string{
@@ -696,7 +631,7 @@ func TestNodeDeathMidStream(t *testing.T) {
 			if job, ok := m.(*protocol.JobStart); ok {
 				n.send(&protocol.StreamDelta{Job: job.Job, Text: "partial"})
 				ready <- struct{}{}
-				select {} // hold the stream open until the test kills us
+				select {}
 			}
 		}
 	}()
@@ -718,8 +653,6 @@ func TestNodeDeathMidStream(t *testing.T) {
 	}
 }
 
-// TestClientDisconnectSendsCancel pins §5 from the gateway side: the
-// client walking away mid-stream reaches the node as job.cancel.
 func TestClientDisconnectSendsCancel(t *testing.T) {
 	h, srv := startRelay(t, nil)
 	n := dialFakeNode(t, srv, "n_a")
@@ -756,7 +689,6 @@ func TestClientDisconnectSendsCancel(t *testing.T) {
 	}
 	defer resp.Body.Close()
 
-	// Read one line of the stream, then walk away.
 	sc := bufio.NewScanner(resp.Body)
 	if !sc.Scan() {
 		t.Fatalf("no first SSE line")
@@ -773,8 +705,6 @@ func TestClientDisconnectSendsCancel(t *testing.T) {
 	}
 }
 
-// TestToolCallMergeNonStream pins the buffered rendering of
-// tool-call fragments: one call per index, arguments concatenated.
 func TestToolCallMergeNonStream(t *testing.T) {
 	h, srv := startRelay(t, nil)
 	n := dialFakeNode(t, srv, "n_a")
@@ -853,10 +783,6 @@ func TestToolCallMergeNonStream(t *testing.T) {
 	}
 }
 
-// TestJobTimeoutFailsClient pins the wall-clock bound: a node that
-// accepts job.start and never answers must not pin the handler —
-// the job times out, the client gets an error, and job.cancel is
-// sent so the node stops generating for nobody.
 func TestJobTimeoutFailsClient(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {

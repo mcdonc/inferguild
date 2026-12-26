@@ -1,13 +1,5 @@
 package mail
 
-// The retry budget's proofs (#323): a 4xx soft reject earns a
-// retry on a fresh conversation, a 5xx refusal ends the loop at
-// once, an exhausted budget ends it loud, and a real relay that
-// greylists the first attempt accepts the second — the whole
-// conversation restarted, the greylist record expired, the mail
-// delivered. The fake senders pin the loop's mechanics; the
-// scratch relay pins the conversation restart.
-
 import (
 	"bufio"
 	"errors"
@@ -20,17 +12,11 @@ import (
 	"time"
 )
 
-// softReject and hardReject are the two refusal families the
-// classifier draws the line between: 450 is "try again later",
-// 550 is "never mind".
 var (
 	softReject = &textproto.Error{Code: 450, Msg: "try again later"}
 	hardReject = &textproto.Error{Code: 550, Msg: "no such user"}
 )
 
-// scriptedSender answers each attempt with the scripted reply for
-// that attempt number. replies runs out by returning nil (the
-// accepted send); repeat is what every attempt after that answers.
 type scriptedSender struct {
 	mu      sync.Mutex
 	replies []error
@@ -57,18 +43,12 @@ func (s *scriptedSender) callCount() int {
 	return s.calls
 }
 
-// fastRetry is the test's shrink of the default budget: the loop
-// turns in milliseconds instead of minutes.
 var fastRetry = RetryCfg{
 	Budget:     500 * time.Millisecond,
 	Backoff:    10 * time.Millisecond,
 	MaxBackoff: 20 * time.Millisecond,
 }
 
-// TestSendWithRetryRetriesTemporary pins the greylist beat: the
-// first attempt soft-rejects, the second is accepted, and the same
-// mail rides both — the retry restarts the conversation, not a
-// fragment of it.
 func TestSendWithRetryRetriesTemporary(t *testing.T) {
 	s := &scriptedSender{
 		replies: []error{softReject},
@@ -89,9 +69,6 @@ func TestSendWithRetryRetriesTemporary(t *testing.T) {
 	}
 }
 
-// TestSendWithRetryStopsAtPermanent pins the 5xx half: a policy
-// reject or a dead address does not change on a second attempt, so
-// the loop ends at the first refusal and hands the error back.
 func TestSendWithRetryStopsAtPermanent(t *testing.T) {
 	s := &scriptedSender{repeat: hardReject}
 	err := SendWithRetry(
@@ -109,10 +86,6 @@ func TestSendWithRetryStopsAtPermanent(t *testing.T) {
 	}
 }
 
-// TestSendWithRetryTransportFailureNoRetry pins the boundary: a
-// failure that carries no reply code (a refused dial, a stall) is
-// not the relay's verdict on the mail, and the loop passes it
-// through at once.
 func TestSendWithRetryTransportFailureNoRetry(t *testing.T) {
 	blip := errors.New("mail: dial 127.0.0.1:25: connection refused")
 	s := &scriptedSender{repeat: blip}
@@ -127,10 +100,6 @@ func TestSendWithRetryTransportFailureNoRetry(t *testing.T) {
 	}
 }
 
-// TestSendWithRetryBudgetExhausted pins the bound: a relay that
-// soft-rejects forever cannot hold the loop past the budget. The
-// loop stops loud — the error names the budget — and the attempt
-// count stays bounded by the window, not by the relay.
 func TestSendWithRetryBudgetExhausted(t *testing.T) {
 	s := &scriptedSender{repeat: softReject}
 	err := SendWithRetry(
@@ -158,9 +127,6 @@ func TestSendWithRetryBudgetExhausted(t *testing.T) {
 	}
 }
 
-// TestTemporary pins the classifier's line: the 4xx family is
-// temporary through the wrap Send puts on it; the 5xx family, a
-// transport failure, and a codeless error are not.
 func TestTemporary(t *testing.T) {
 	wrapped := fmt.Errorf("mail: RCPT TO cy@example.com: %w", softReject)
 	cases := []struct {
@@ -190,11 +156,6 @@ func TestTemporary(t *testing.T) {
 	}
 }
 
-// TestSendWithRetryQuitPhaseNoRetry pins the loop's half of the
-// duplicate-mail bound: the quit-phase marker is terminal whatever
-// reply code it carries — the 421 inside it is a 4xx family reply,
-// and a classifier that only read the code would retry the
-// delivered mail.
 func TestSendWithRetryQuitPhaseNoRetry(t *testing.T) {
 	quitFail := fmt.Errorf("%w: %w", errQuitDelivered,
 		&textproto.Error{Code: 421, Msg: "closing transmission channel"})
@@ -211,35 +172,23 @@ func TestSendWithRetryQuitPhaseNoRetry(t *testing.T) {
 	}
 }
 
-// greylistRelay is the scratch relay with a greylist habit: the
-// first conversation's MAIL FROM earns a 450 soft reject and the
-// connection closes; every conversation after it runs the full
-// transaction and records the accepted message. It is the shape of
-// the production refusal (#323): a new sender/IP/recipient combo
-// soft-rejected, the retry minutes later accepted.
 type greylistRelay struct {
 	ln        net.Listener
 	mails     chan string
-	conns     chan struct{} // one token per accepted conversation
-	quitReply string        // the QUIT reply; empty takes "221 bye"
+	conns     chan struct{}
+	quitReply string
 }
 
-// greylistOpts shapes the scratch MTA: greylistFirst soft-rejects
-// the first conversation's MAIL FROM (the greylist habit), and
-// quitReply is what every accepted session answers QUIT with.
 type greylistOpts struct {
 	greylistFirst bool
 	quitReply     string
 }
 
-// serveGreylist listens on the loopback and greylists the first
-// connection, then relays until the test ends.
 func serveGreylist(t *testing.T) *greylistRelay {
 	t.Helper()
 	return serveGreylistOpts(t, greylistOpts{greylistFirst: true})
 }
 
-// serveGreylistOpts is serveGreylist with the MTA's habits shaped.
 func serveGreylistOpts(t *testing.T, opts greylistOpts) *greylistRelay {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -313,8 +262,6 @@ func greylistOnce(conn net.Conn) {
 	}
 }
 
-// serveOne drives one accepted SMTP session and records the
-// message body.
 func (g *greylistRelay) serveOne(conn net.Conn) {
 	defer func() {
 		_ = conn.Close()
@@ -371,11 +318,6 @@ func (g *greylistRelay) serveOne(conn net.Conn) {
 	}
 }
 
-// TestSendWithRetryAgainstGreylistRelay is the acceptance proof
-// (#323): a relay that soft-rejects the first attempt with 4xx and
-// accepts the second delivers the mail — the retry restarted the
-// whole conversation (dial, EHLO, MAIL, RCPT, DATA), the greylist
-// record had expired, and the relay took exactly two connections.
 func TestSendWithRetryAgainstGreylistRelay(t *testing.T) {
 	g := serveGreylist(t)
 	sender := &SMTP{
@@ -393,8 +335,7 @@ func TestSendWithRetryAgainstGreylistRelay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SendWithRetry: %v", err)
 	}
-	// The token lands when the accepted session closes, which is
-	// after the mail was recorded: wait for it first.
+
 	select {
 	case <-g.conns:
 	case <-time.After(5 * time.Second):
@@ -417,11 +358,6 @@ func TestSendWithRetryAgainstGreylistRelay(t *testing.T) {
 	}
 }
 
-// TestSendWithRetryStopsAtQuitRefusal pins the duplicate-mail bound
-// against the real sender: a relay that accepts the whole
-// transaction and then answers QUIT with 421 — the closing reply
-// RFC 5321 allows at shutdown — earns no retry. The mail was
-// delivered; a second conversation would deliver it twice.
 func TestSendWithRetryStopsAtQuitRefusal(t *testing.T) {
 	g := serveGreylistOpts(t, greylistOpts{
 		quitReply: "421 closing transmission channel",

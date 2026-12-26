@@ -23,7 +23,7 @@ func TestAbsenceSeenRoundTrip(t *testing.T) {
 	if err := s.SetAbsenceSeen("n_a", "m-7b", t0); err != nil {
 		t.Fatalf("set model row: %v", err)
 	}
-	// The move forward: the same row rewritten, not duplicated.
+
 	if err := s.SetAbsenceSeen("n_a", "", t1); err != nil {
 		t.Fatalf("move session row: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestAbsenceEpisodeRoundTrip(t *testing.T) {
 	if !got.OpenedAt.Equal(opened) || got.Mailed() {
 		t.Fatalf("unmailed episode came back wrong: %+v", got)
 	}
-	// The mail lands: the episode carries it, same row.
+
 	ep.MailedAt = opened.Add(48 * time.Hour)
 	if err := s.SetAbsenceEpisode(ep); err != nil {
 		t.Fatalf("set mailed episode: %v", err)
@@ -93,8 +93,7 @@ func TestAbsenceEpisodeRoundTrip(t *testing.T) {
 	if !got.Mailed() || !got.MailedAt.Equal(ep.MailedAt) {
 		t.Fatalf("mailed episode came back wrong: %+v", got)
 	}
-	// The model kind's detail rides the same shape, and the kinds do
-	// not collide: one subject, two rows.
+
 	mep := AbsenceEpisode{
 		Subject: "m-7b", Kind: AbsenceModel, Detail: "n_b",
 		OpenedAt: opened, MailedAt: opened.Add(time.Hour),
@@ -132,7 +131,7 @@ func TestAbsenceOwnerMailDayRoundTrip(t *testing.T) {
 	if err != nil || !ok || day != "2024-12-16" {
 		t.Fatalf("cap day: ok=%v day=%q err=%v", ok, day, err)
 	}
-	// A later mail in a later day moves the cap forward.
+
 	if err := s.SetAbsenceOwnerMailDay("chrism", "2024-12-17"); err != nil {
 		t.Fatalf("move cap: %v", err)
 	}

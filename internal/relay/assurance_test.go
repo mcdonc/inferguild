@@ -13,12 +13,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #84: the assurance ladder in the ad and the dispatch floor —
-// the moot's configured floor and the requester's per-request one
-// (whichever is stricter) gate which advertised rungs route. The
-// refusal shape is engine_build_min's: routing-only, the node
-// skipped, the client answered with the honest model_not_found.
-
 // advertiseRung sends one capacity frame whose slot carries the
 // named rung and (for the hash lane) the manifest digest. Declared
 // slots come from an attached engine only (the hub refuses a
@@ -58,8 +52,6 @@ func advertiseRung(
 	waitSlots(t, h, n.nodeID, slots)
 }
 
-// expectNoDispatch answers a request with the honest 404 and fails
-// the test if a job.start reached the node anyway.
 func expectNoDispatch(
 	t *testing.T,
 	srv *httptest.Server,
@@ -80,11 +72,6 @@ func expectNoDispatch(
 	noJob(t, jobs, why)
 }
 
-// TestAssuranceFloorGatesDispatch pins the moot's floor (#84): with
-// the floor at challenge-verified, a declared-only node gets no
-// dispatch — and the same node, re-advertising an attested hash
-// slot, routes. The gate is per-request policy, not a registry
-// change: the node stays connected and active throughout.
 func TestAssuranceFloorGatesDispatch(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {
@@ -123,11 +110,6 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 		"a declared rung below the moot's floor",
 	)
 
-	// The same node claims the hash rung with an attested digest: the
-	// floor admits it. (A daemon cannot send challenge-verified —
-	// the mint is guildhall-side, #90 — so the hash rung, or a
-	// challenge verdict through cfg.Challenges, is the way past this
-	// floor.)
 	advertiseRung(
 		t,
 		h,
@@ -153,23 +135,10 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 	}
 }
 
-// fakeVerdicts is the challenge scheduler's seam (#90): the test's
-// word on which node+model pairs currently pass. Flip `pass` between
-// requests — a request reads it once, and no request is in flight
-// while a test flips it.
 type fakeVerdicts struct{ pass bool }
 
 func (f *fakeVerdicts) Passing(nodeID, model string) bool { return f.pass }
 
-// TestEntryMinimumGatesDispatch pins the entry minimum (#118): the
-// cataloged entry requiring hash-verified is not routed to a node
-// serving it at declared only — the weights-less-proxy shape stays
-// unroutable with the entry present. The challenge mint cannot
-// rescue the shape: a passing verdict lifts the rung to
-// challenge-verified, and the entry still refuses it, because no
-// mint mints bytes. Only the node advertising an attested hash slot
-// routes. The gate is per-entry catalog policy, not a registry
-// change: the node stays connected and active throughout.
 func TestEntryMinimumGatesDispatch(t *testing.T) {
 	verdicts := &fakeVerdicts{pass: true}
 	cat := &fakeRates{entries: map[string]fakeEntry{
@@ -201,8 +170,6 @@ func TestEntryMinimumGatesDispatch(t *testing.T) {
 		"stop",
 	)
 
-	// Declared under a hash-verified entry minimum: no dispatch,
-	// whatever the challenge verdict would mint on top.
 	expectNoDispatch(
 		t,
 		srv,
@@ -212,8 +179,6 @@ func TestEntryMinimumGatesDispatch(t *testing.T) {
 		"a declared rung under the entry's hash-verified minimum",
 	)
 
-	// The same node claims the hash rung with an attested digest: the
-	// entry admits it — the only shape the founder's floor accepts.
 	advertiseRung(
 		t,
 		h,
@@ -275,12 +240,6 @@ func TestEntryMinimumGatesDispatch(t *testing.T) {
 	}
 }
 
-// TestChallengeVerdictMintsTheRung pins the mint (#90, §9): at a
-// challenge-verified floor, a declared slot routes only while its
-// node's current challenge verdict stands — passing mints the rung,
-// a lapsed verdict unmints it, and the ad's word is never the gate's
-// input on its own. The verdict upgrades only: a hash-verified slot
-// keeps routing with no verdict at all.
 func TestChallengeVerdictMintsTheRung(t *testing.T) {
 	verdicts := &fakeVerdicts{pass: false}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -304,7 +263,6 @@ func TestChallengeVerdictMintsTheRung(t *testing.T) {
 		"stop",
 	)
 
-	// No verdict: the declared rung faces the floor alone.
 	expectNoDispatch(
 		t,
 		srv,
@@ -314,7 +272,6 @@ func TestChallengeVerdictMintsTheRung(t *testing.T) {
 		"a declared rung with no challenge verdict",
 	)
 
-	// The verdict stands: the same declared slot routes.
 	verdicts.pass = true
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
@@ -332,14 +289,9 @@ func TestChallengeVerdictMintsTheRung(t *testing.T) {
 		t.Fatal("the minted slot was never dispatched")
 	}
 
-	// The verdict lapses (a rotation the node has not answered): the
-	// rung unmints, and the floor gates again.
 	verdicts.pass = false
 	expectNoDispatch(t, srv, n, jobs, "m-q4", "a lapsed challenge verdict")
 
-	// The mint upgrades only: a hash-verified slot keeps routing
-	// with no verdict at all — a failed challenge never downgrades
-	// the ad's own claim.
 	advertiseRung(
 		t,
 		h,
@@ -360,9 +312,6 @@ func TestChallengeVerdictMintsTheRung(t *testing.T) {
 	}
 }
 
-// TestRequesterAssuranceFloor pins the requester's per-request floor
-// (#84): a header asking for the hash rung refuses a hash-verified
-// slot alone — and the same request without the header routes.
 func TestRequesterAssuranceFloor(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {
@@ -391,7 +340,6 @@ func TestRequesterAssuranceFloor(t *testing.T) {
 		"stop",
 	)
 
-	// The rung the ad claims is hash-verified; the digest attests.
 	resp := postChatAssurance(
 		t,
 		srv,
@@ -413,9 +361,6 @@ func TestRequesterAssuranceFloor(t *testing.T) {
 		t.Fatal("the hash-verified slot was never dispatched")
 	}
 
-	// A weaker node under the same header: refused. The request
-	// carries the header — expectNoDispatch posts without it, and
-	// without it the declared slot routes at the moot's floor.
 	advertiseRung(
 		t,
 		h,
@@ -439,8 +384,6 @@ func TestRequesterAssuranceFloor(t *testing.T) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 	noJob(t, jobs, "a declared rung under the requester's hash floor")
 
-	// The header gone: the declared slot routes again — the floor is
-	// per-request, never sticky.
 	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf(
@@ -453,10 +396,6 @@ func TestRequesterAssuranceFloor(t *testing.T) {
 	}
 }
 
-// TestRequesterFloorCannotLoosenMootFloor pins the stricter-wins rule
-// (#84): a requester naming declared under a moot floor of
-// challenge-verified gets the moot's floor — policy is a floor, not
-// a negotiation.
 func TestRequesterFloorCannotLoosenMootFloor(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.AssuranceFloor = protocol.AssuranceChallengeVerified
@@ -488,10 +427,6 @@ func TestRequesterFloorCannotLoosenMootFloor(t *testing.T) {
 	)
 }
 
-// TestGarbageAssuranceHeaderIs400 pins the header's value policy: an
-// unknown rung word is a client error answered with the rungs a
-// correct client sends — never silently read as declared, which
-// would downgrade exactly the policy the client asked for.
 func TestGarbageAssuranceHeaderIs400(t *testing.T) {
 	_, srv := startRelay(t, nil)
 	for _, word := range []string{
@@ -512,12 +447,8 @@ func TestGarbageAssuranceHeaderIs400(t *testing.T) {
 	}
 }
 
-// TestDeclaredSlotRoutesWithoutDigest pins the declared rung's wire
-// shape (#84): a declared slot carries no digest, and it routes at a
-// floor that admits it — with no Book of Rates configured, nothing
-// is attestable and nothing needs to be; the rung is the claim.
 func TestDeclaredSlotRoutesWithoutDigest(t *testing.T) {
-	h, srv := startRelay(t, nil) // no catalog: the floor alone judges
+	h, srv := startRelay(t, nil)
 	n := dialFakeNode(t, srv, "n_a")
 	advertiseRung(
 		t,
@@ -555,13 +486,6 @@ func TestDeclaredSlotRoutesWithoutDigest(t *testing.T) {
 	}
 }
 
-// TestHashRungNeedsAttestedDigest pins the digest gate's scoping to
-// the rung that claims hashed bytes (#44 under #84's ladder): a slot
-// claiming hash-verified must name a digest the signed catalog
-// confirms — an unknown digest, or an empty one, is refused even at
-// a floor that admits the rung. A declared slot under the same
-// catalog routes: its rung faced the floor, and no bytes were
-// claimed.
 func TestHashRungNeedsAttestedDigest(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {
@@ -590,8 +514,6 @@ func TestHashRungNeedsAttestedDigest(t *testing.T) {
 		"stop",
 	)
 
-	// The lying shape: the hash rung with nothing to attest. The
-	// catalog is configured, so the claim needs the proof.
 	expectNoDispatch(
 		t,
 		srv,
@@ -601,8 +523,6 @@ func TestHashRungNeedsAttestedDigest(t *testing.T) {
 		"a hash-verified claim with no digest",
 	)
 
-	// Foreign bytes: the digest names something the guild never
-	// signed.
 	advertiseRung(
 		t,
 		h,
@@ -620,7 +540,6 @@ func TestHashRungNeedsAttestedDigest(t *testing.T) {
 		"a hash-verified claim with a foreign digest",
 	)
 
-	// The honest hash slot attests and routes.
 	advertiseRung(
 		t,
 		h,
@@ -637,8 +556,6 @@ func TestHashRungNeedsAttestedDigest(t *testing.T) {
 		t.Fatalf("drain SSE: %v", err)
 	}
 
-	// The declared rung under the same catalog: no digest, no
-	// attestation — the floor admitted it, so it routes.
 	advertiseRung(
 		t,
 		h,
@@ -659,11 +576,6 @@ func TestHashRungNeedsAttestedDigest(t *testing.T) {
 	}
 }
 
-// TestAssuranceFloorMovesThePin pins the pin half of the gate (#84,
-// #46's shape): a session pinned to a declared home drops the pin
-// when the requester's floor excludes the rung — the session moves
-// the way a reroute moves it, and a later request under the default
-// floor lands on the node again.
 func TestAssuranceFloorMovesThePin(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {
@@ -687,7 +599,6 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 	waitActive(t, h, "n_b")
 	jobsB := serveEvents(nB, []string{"one"}, protocol.UsageReport{}, "stop")
 
-	// The pin forms on n_b (the only node serving the model).
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("first request: status %d, want 200", resp.StatusCode)
@@ -701,7 +612,6 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 		t.Fatal("the pin's home was never dispatched")
 	}
 
-	// A hash-verified node appears, sorting first in the registry.
 	nA := dialFakeNode(t, srv, "n_a")
 	advertiseRung(
 		t,
@@ -714,8 +624,6 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 	waitActive(t, h, "n_a")
 	jobsA := serveEvents(nA, []string{"two"}, protocol.UsageReport{}, "stop")
 
-	// The requester's floor refuses the declared home: the pin
-	// breaks, the hash-verified node takes the job.
 	resp = postChatAssurance(
 		t,
 		srv,
@@ -738,9 +646,6 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 	}
 	noJob(t, jobsB, "the declared home under a hash floor")
 
-	// The pin is gone: the next unrunged request scans from the top
-	// and lands on n_a (its rung clears every floor), not on the old
-	// home.
 	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("follow-up: status %d, want 200", resp.StatusCode)
@@ -755,14 +660,6 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 	}
 }
 
-// TestMixedRungSlotsGateAndRoute pins the per-slot loop's two
-// halves (router.go's judge): under a hash floor, the loop gates a
-// declared slot and still routes the attested hash slot beside it —
-// and when every free slot fails its own claim's proof, the whole
-// node gates. (The positive half cannot tell which slot took the
-// job — job.start names no slot — but a bug that routed the declared
-// slot would still have to survive TestHashRungNeedsAttestedDigest's
-// single-slot refusals to reach a 200 here.)
 func TestMixedRungSlotsGateAndRoute(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {
@@ -781,13 +678,7 @@ func TestMixedRungSlotsGateAndRoute(t *testing.T) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	// One slot per model is the wire's rule (#92's review): a model
-	// naming a declared slot beside a hash-verified twin would make
-	// the billed rung ambiguous, so the duplicate ad is refused at
-	// arrival (hub test) and this test routes across models
-	// instead. The declared model gates at the hash floor; the
-	// attested one routes. An attached engine (the only honest
-	// source of a declared slot) carries both.
+
 	n.send(&protocol.Capacity{
 		Envelope: protocol.Envelope{
 			V:    protocol.Version,
@@ -856,9 +747,6 @@ func TestMixedRungSlotsGateAndRoute(t *testing.T) {
 		t.Fatal("the attested slot was never dispatched")
 	}
 
-	// A foreign-digest hash claim gates the same way, alone: every
-	// free slot for the model failed its rung's proof, and the
-	// client sees the honest model_not_found.
 	n.send(&protocol.Capacity{
 		Envelope: protocol.Envelope{
 			V:    protocol.Version,
@@ -900,8 +788,6 @@ func TestMixedRungSlotsGateAndRoute(t *testing.T) {
 	)
 }
 
-// postChatAssurance sends one client request carrying the
-// X-Guild-Assurance-Min header ("" sends none).
 func postChatAssurance(
 	t *testing.T,
 	srv *httptest.Server,

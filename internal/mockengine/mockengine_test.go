@@ -13,8 +13,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/mockengine"
 )
 
-// startMock serves one engine behind httptest, with the toggles the
-// supervisor tests also use.
 func startMock(
 	t *testing.T,
 	mutate func(*mockengine.Config),
@@ -35,8 +33,6 @@ func startMock(
 	return e, srv
 }
 
-// TestHealthToggle pins the shallow-probe surface: 200 ok while
-// healthy, 503 after SetHealthy(false), 200 again after recovery.
 func TestHealthToggle(t *testing.T) {
 	e, srv := startMock(t, nil)
 	for _, ok := range []bool{true, false, true} {
@@ -110,7 +106,6 @@ func TestSlotsAndModels(t *testing.T) {
 	}
 }
 
-// chat posts one completion body to the mock.
 func chat(t *testing.T, srv *httptest.Server, body string) (int, []byte) {
 	t.Helper()
 	resp, err := http.Post(
@@ -126,10 +121,6 @@ func chat(t *testing.T, srv *httptest.Server, body string) (int, []byte) {
 	return resp.StatusCode, b
 }
 
-// TestChatCompletionWhole pins the benchmark's contract: max_tokens
-// controls the count, usage.completion_tokens reports it exactly,
-// and the content carries one word per token. An unknown model is
-// 404; a generation-disabled engine is 500 while /health stays 200.
 func TestChatCompletionWhole(t *testing.T) {
 	e, srv := startMock(t, nil)
 
@@ -199,9 +190,6 @@ func TestChatCompletionWhole(t *testing.T) {
 	}
 }
 
-// TestChatCompletionStream pins the SSE wire: a delta chunk per
-// token, the last carrying finish_reason, a usage-only chunk, and
-// [DONE] as the final line.
 func TestChatCompletionStream(t *testing.T) {
 	_, srv := startMock(t, nil)
 	resp, err := http.Post(
@@ -287,9 +275,6 @@ func TestChatCompletionStream(t *testing.T) {
 	}
 }
 
-// TestTokenDelayPacesGeneration pins the pacing knob the benchmark
-// measures against: a whole completion of N tokens takes at least
-// N × TokenDelay.
 func TestTokenDelayPacesGeneration(t *testing.T) {
 	_, srv := startMock(t, func(c *mockengine.Config) {
 		c.TokenDelay = 3 * time.Millisecond
@@ -309,8 +294,6 @@ func TestTokenDelayPacesGeneration(t *testing.T) {
 	}
 }
 
-// TestNewRequiresModels pins fail-fast on an empty or id-less model
-// list: an engine serving nothing cannot answer the benchmark.
 func TestNewRequiresModels(t *testing.T) {
 	for name, cfg := range map[string]mockengine.Config{
 		"no models": {},
@@ -324,8 +307,6 @@ func TestNewRequiresModels(t *testing.T) {
 	}
 }
 
-// TestBodyDecodeErrors pins the 400s: a body that is not JSON or not
-// an object of the right shape is rejected, not guessed at.
 func TestBodyDecodeErrors(t *testing.T) {
 	_, srv := startMock(t, nil)
 	for _, body := range []string{"not json", `[1,2,3]`} {
@@ -385,14 +366,13 @@ func TestChatCompletionLogprobs(t *testing.T) {
 		first.TopLogprobs[0].Logprob != -0.6 {
 		t.Fatalf("alternatives: %+v", first.TopLogprobs)
 	}
-	if content[3].Logprob != -0.4 { // -0.1 * (1 + 3 mod 7)
+	if content[3].Logprob != -0.4 {
 		t.Fatalf(
 			"fourth entry logprob = %v, want -0.4 (the series is fixed)",
 			content[3].Logprob,
 		)
 	}
 
-	// No ask, no logprobs — the field is absent, not empty.
 	code, b = chat(
 		t,
 		srv,

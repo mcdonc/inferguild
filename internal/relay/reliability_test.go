@@ -12,9 +12,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// fakeReliability records the commitment tracker's feeds (#270):
-// the jobs the node completed, the in-flight jobs its session end
-// cut, and the session ends themselves.
 type fakeReliability struct {
 	mu           sync.Mutex
 	served       []string
@@ -65,7 +62,6 @@ func (f *fakeReliability) disconnectedCount(nodeID string) int {
 	return f.disconnected[nodeID]
 }
 
-// waitServed waits for the receipt to land.
 func waitServed(t *testing.T, f *fakeReliability) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -94,9 +90,6 @@ func waitDisconnected(t *testing.T, f *fakeReliability, nodeID string) {
 	t.Fatalf("the tracker never heard node %s disconnect", nodeID)
 }
 
-// TestCompletedJobFeedsTheTracker pins #270's receipt: a job the
-// node completes (stream.done for a job the relay tracks) is the
-// node's word that it finished the work, and the tracker hears it.
 func TestCompletedJobFeedsTheTracker(t *testing.T) {
 	f := newFakeReliability()
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -128,10 +121,6 @@ func TestCompletedJobFeedsTheTracker(t *testing.T) {
 	waitServed(t, f)
 }
 
-// TestNodeDeathFeedsInterruptions pins #270's interruption: a node
-// that dies with jobs in flight ended the work, and the tracker
-// hears the count. The jobs are doomed (§1.4) — the receipt never
-// comes — so this is the only word the guild gets about them.
 func TestNodeDeathFeedsInterruptions(t *testing.T) {
 	f := newFakeReliability()
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -147,12 +136,12 @@ func TestNodeDeathFeedsInterruptions(t *testing.T) {
 		if job, ok := m.(*protocol.JobStart); ok {
 			_ = job
 			close(jobSeen)
-			n.close() // die before delivering anything
+			n.close()
 		}
 	}()
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
-	resp.Body.Close() // a dead node mid-stream is a 502
+	resp.Body.Close()
 
 	<-jobSeen
 	deadline := time.Now().Add(2 * time.Second)
@@ -165,8 +154,6 @@ func TestNodeDeathFeedsInterruptions(t *testing.T) {
 	t.Fatal("the tracker never heard an interruption")
 }
 
-// TestNoReliabilityWiredIsSilent pins the nil shape: the dispatch
-// and the death run exactly as before, with nothing recorded.
 func TestNoReliabilityWiredIsSilent(t *testing.T) {
 	h, srv := startRelay(t, nil)
 	n := dialFakeNode(t, srv, "n_a")
@@ -194,10 +181,6 @@ func TestNoReliabilityWiredIsSilent(t *testing.T) {
 	resp.Body.Close()
 }
 
-// TestSessionEndFeedsDisconnected pins #270's session-end feed: a
-// node whose session ends — even with no jobs in flight — closes the
-// tracker's advertisement era. Without this feed the era never closes
-// and the offline node's advertised time accrues forever.
 func TestSessionEndFeedsDisconnected(t *testing.T) {
 	f := newFakeReliability()
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -207,7 +190,7 @@ func TestSessionEndFeedsDisconnected(t *testing.T) {
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
-	n.close() // the session ends; the era must close with it
+	n.close()
 	waitDisconnected(t, f, "n_a")
 }
 
@@ -247,11 +230,11 @@ func TestServedJobIsNotCountedAsInterrupted(t *testing.T) {
 			n.send(&protocol.StreamDelta{Job: job.Job, Text: big})
 		}
 		n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
-		n.close() // done is processed before the close is detected
+		n.close()
 	}()
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
-	_ = resp // the body is never read: the renderer backs up on it
+	_ = resp
 
 	waitDisconnected(t, f, "n_a")
 	if got := f.interruptedCount("n_a"); got != 0 {

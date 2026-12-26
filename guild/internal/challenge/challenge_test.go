@@ -17,18 +17,13 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// discard keeps the tests' output clean; log content is the
-// canary test's concern (#23), these tests assert frames.
 func discard() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
-// zero is the sampling pin challenge sets carry.
 func zero() *float64 {
 	z := 0.0
 	return &z
 }
 
-// profileProbe is a well-formed logprob probe; canaryProbe is a
-// well-formed canary.
 func profileProbe(id string) protocol.ChallengeProbe {
 	return protocol.ChallengeProbe{
 		ID:   id,
@@ -53,9 +48,6 @@ func canaryProbe(id string) protocol.ChallengeProbe {
 	}
 }
 
-// dispatch builds a set for model with the given probes, signature
-// already checked (the tests inject a passing Verify unless they
-// test the refusal).
 func dispatch(
 	model string,
 	probes ...protocol.ChallengeProbe,
@@ -68,11 +60,8 @@ func dispatch(
 	}
 }
 
-// passAll is the Verify injection the non-signature tests use.
 func passAll(*protocol.ChallengeDispatch) error { return nil }
 
-// testRunner wires a Runner against the engine server, recording
-// every chat request body the engine saw.
 type harness struct {
 	r        *challenge.Runner
 	engine   *mockengine.Engine
@@ -100,7 +89,7 @@ func startHarness(t *testing.T, mut func(cfg *challenge.Config)) *harness {
 				b, _ := io.ReadAll(r.Body)
 				r.Body = io.NopCloser(
 					bytes.NewReader(b),
-				) // put it back — a consumed body fails the engine
+				)
 				select {
 				case h.requests <- string(b):
 				default:
@@ -129,8 +118,6 @@ func startHarness(t *testing.T, mut func(cfg *challenge.Config)) *harness {
 	return h
 }
 
-// run executes one dispatch through the runner and returns the
-// emitted result, failing if none arrives or the wrong type does.
 func run(
 	t *testing.T,
 	h *harness,
@@ -152,8 +139,6 @@ func run(
 	}
 }
 
-// runSilent executes one dispatch the daemon must refuse: no frame
-// may arrive, and no engine request may fire.
 func runSilent(t *testing.T, h *harness, d *protocol.ChallengeDispatch) {
 	t.Helper()
 	done := make(chan struct{})
@@ -170,6 +155,7 @@ func runSilent(t *testing.T, h *harness, d *protocol.ChallengeDispatch) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("runner did not return within 2s")
 	}
+
 	// The refusal paths log and return; the engine must have seen
 	// no probe (the channel still holds nothing but the harness's
 	// buffer — drain to be sure nothing raced in).
@@ -183,11 +169,6 @@ func runSilent(t *testing.T, h *harness, d *protocol.ChallengeDispatch) {
 	}
 }
 
-// TestLogprobCapture pins the logprob probe end to end: the engine
-// request is a whole completion with the model resolved, the
-// sampling pinned, and logprobs on; the capture arrives in the
-// result with every token, its logprob, and the requested
-// alternatives.
 func TestLogprobCapture(t *testing.T) {
 	h := startHarness(t, nil)
 	res := run(t, h, dispatch("mock-8b-q4", profileProbe("p1")))
@@ -225,7 +206,6 @@ func TestLogprobCapture(t *testing.T) {
 		t.Fatalf("a logprob capture leaked the completion text: %q", pr.Text)
 	}
 
-	// The engine request asked the OpenAI surface the challenge way.
 	select {
 	case req := <-h.requests:
 		var body map[string]any
@@ -256,8 +236,6 @@ func TestLogprobCapture(t *testing.T) {
 	}
 }
 
-// TestCanaryCapture pins the canary probe: no logprobs on the wire
-// ask, the completion text is what the result carries.
 func TestCanaryCapture(t *testing.T) {
 	h := startHarness(t, nil)
 	res := run(t, h, dispatch("mock-8b-q4", canaryProbe("c1")))
@@ -281,8 +259,6 @@ func TestCanaryCapture(t *testing.T) {
 	}
 }
 
-// TestMixedSetPreservesOrder pins a mixed set: both kinds answer in
-// one result frame, in dispatch order, ids correlated.
 func TestMixedSetPreservesOrder(t *testing.T) {
 	h := startHarness(t, nil)
 	res := run(
@@ -311,9 +287,6 @@ func TestMixedSetPreservesOrder(t *testing.T) {
 	}
 }
 
-// TestRefusesBadSignature pins the attribution gate: an unsigned or
-// foreign-signed set is answered by no one — no result frame, no
-// engine request.
 func TestRefusesBadSignature(t *testing.T) {
 	h := startHarness(t, func(cfg *challenge.Config) {
 		cfg.Verify = func(d *protocol.ChallengeDispatch) error {
@@ -332,8 +305,6 @@ type errStub struct{ s string }
 
 func (e errStub) Error() string { return e.s }
 
-// TestRefusesBadShape pins the shape gate: a set past the caps or a
-// probe with an unknown kind never reaches the engine.
 func TestRefusesBadShape(t *testing.T) {
 	h := startHarness(t, nil)
 
@@ -348,21 +319,14 @@ func TestRefusesBadShape(t *testing.T) {
 	runSilent(t, h, badKind)
 }
 
-// TestRefusesUnknownModel pins the resolve miss: a model this
-// daemon no longer serves answers nothing.
 func TestRefusesUnknownModel(t *testing.T) {
 	h := startHarness(t, nil)
 	runSilent(t, h, dispatch("gone-model", canaryProbe("c1")))
 }
 
-// TestProbeFailureIsRecorded pins the honest hole: an engine that
-// refuses one probe fails that probe, and the set still answers —
-// the other probes' captures ride along.
 func TestProbeFailureIsRecorded(t *testing.T) {
 	h := startHarness(t, nil)
 
-	// The engine refuses the model after the first probe: flip
-	// generation off once the first chat request lands.
 	first := make(chan struct{}, 1)
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/chat/completions" {
@@ -398,9 +362,6 @@ func TestProbeFailureIsRecorded(t *testing.T) {
 	}
 }
 
-// TestRunAbandonsOnContext pins the cancel discipline: a ctx that
-// ends mid-run emits nothing — a cut-short capture would read as a
-// verdict the guildhall cannot place.
 func TestRunAbandonsOnContext(t *testing.T) {
 	h := startHarness(t, nil)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -416,9 +377,6 @@ func TestRunAbandonsOnContext(t *testing.T) {
 	}
 }
 
-// TestRefusesWithoutVerifier pins the fail-closed default: a runner
-// with no Verify wired answers nothing — the same refusal-by-absence
-// as a dialer with no Catalog callback.
 func TestRefusesWithoutVerifier(t *testing.T) {
 	h := startHarness(t, func(cfg *challenge.Config) {
 		cfg.Verify = nil
@@ -426,23 +384,16 @@ func TestRefusesWithoutVerifier(t *testing.T) {
 	runSilent(t, h, dispatch("mock-8b-q4", canaryProbe("c1")))
 }
 
-// TestOversizedCaptureFailsItsProbe pins the outbound budget: an
-// engine that answers with body-sized output — a capture, a text,
-// or an error message — gets that probe failed honestly. The set
-// still answers, the other probes ride along, and the result frame
-// stays under the hub's read limit.
 func TestOversizedCaptureFailsItsProbe(t *testing.T) {
 	h := startHarness(t, nil)
 
-	// A canary probe whose answer is far past any sane capture.
 	giant := make([]byte, 512*1024)
 	for i := range giant {
 		giant[i] = byte('a' + i%26)
 	}
 	giantServed := false
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Answer the first request with the giant body, the rest
-		// with the mock's honest surface.
+
 		if r.URL.Path == "/v1/chat/completions" && !giantServed {
 			giantServed = true
 			w.Header().Set("Content-Type", "application/json")
@@ -513,7 +464,7 @@ func TestOversizedErrorMessageFailsItsProbe(t *testing.T) {
 	big := strings.Repeat(
 		"engine error filler — ",
 		3200,
-	) // ~72 KiB: under maxCapture, past maxProbeCapture
+	)
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

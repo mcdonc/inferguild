@@ -1,12 +1,5 @@
 package main
 
-// The guildhall side of #115: the public pages mount on the real
-// mux shapes — exact root for the front door, the proxy-prefix
-// twin when the link base carries a path — and nothing else moves:
-// wrong API paths keep their own answers. The pages' content is
-// pinned in internal/foyer; the member pages are retracted (#158)
-// and their routes are pinned absent here.
-
 import (
 	"io"
 	"log/slog"
@@ -23,9 +16,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/relay"
 )
 
-// linkMountPrefixCases pins the prefix derivation: the link base's
-// own path is the public pages' second mount point, its trailing
-// slash is trimmed, and a base without a path mounts nothing.
 var linkMountPrefixCases = map[string]string{
 	"":                                "",
 	"http://127.0.0.1:8080":           "",
@@ -40,13 +30,10 @@ var linkMountPrefixCases = map[string]string{
 	// mount nothing.
 	"https://host/link/{code}": "",
 	"https://host/a b":         "",
-	// Dot segments resolve, they never survive as dots.
+
 	"https://host/a/../b": "/b",
 }
 
-// TestLinkMountPrefix pins the derivation table above: the operator
-// names the prefix once (in --link-base), and the public mounts
-// agree on it.
 func TestLinkMountPrefix(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	for base, want := range linkMountPrefixCases {
@@ -59,12 +46,6 @@ func TestLinkMountPrefix(t *testing.T) {
 	}
 }
 
-// startFrontMux builds the public surface the way runServer wires
-// it: node, the foyer routes at root and prefix, the account and
-// member routes, and an authed models route, so the wrong-API-path
-// criterion — and the retraction's 404s — are pinned against real
-// handlers. No ledger mounts: the routes that need one refuse with
-// their own 503, which is beside this test's point.
 func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 	t.Helper()
 	idm := identity.NewMap(map[string]string{"n_t": "tok"})
@@ -104,7 +85,6 @@ func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 	return h, srv
 }
 
-// frontGet fetches one path without following redirects.
 func frontGet(
 	t *testing.T,
 	srv *httptest.Server,
@@ -132,11 +112,6 @@ func frontGet(
 	return resp, string(b)
 }
 
-// TestFrontDoorMountsExactRootAndPrefix pins the mount shape: the
-// front door renders at / and under the link base's path prefix
-// (the reverse-proxy shape — the pages render under the prefix
-// with no rewrite rule); any other path keeps its old answer; the API
-// surface stays authed.
 func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
 	_, srv := startFrontMux(t)
 
@@ -162,8 +137,6 @@ func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
 		)
 	}
 
-	// The API surface does not move: unauthed models still 401s its
-	// JSON, and paths nobody serves still 404.
 	resp, body = frontGet(t, srv, "/v1/models")
 	if resp.StatusCode != http.StatusUnauthorized ||
 		!strings.Contains(body, `"error"`) {
@@ -179,9 +152,6 @@ func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
 		t.Errorf("GET /random: %d, want 404", resp.StatusCode)
 	}
 
-	// The pages' stylesheet (#142) mounts at the root and under
-	// the prefix, the same two ways the pages do. (The ETag/304
-	// behavior itself is pinned in internal/web's own tests.)
 	for _, path := range []string{"/style.css", "/guildhall/style.css"} {
 		resp, _ = frontGet(t, srv, path)
 		if resp.StatusCode != http.StatusOK ||
@@ -191,10 +161,8 @@ func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
 		}
 	}
 
-	// The front door is exact-root only: POSTing to it is a 405,
-	// the mux pattern's own answer.
 	resp, err := http.Post(srv.URL+"/", "text/plain",
-		strings.NewReader("")) //nolint:noctx // test
+		strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,10 +172,6 @@ func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
 	}
 }
 
-// TestRetiredMemberRoutesAnswerNothing pins the retraction (#158):
-// the confirm page, the capability approve route, and the account
-// page are unmounted — the mux's plain 404 is the whole answer, no
-// HTML and no member name in it.
 func TestRetiredMemberRoutesAnswerNothing(t *testing.T) {
 	_, srv := startFrontMux(t)
 

@@ -29,10 +29,6 @@ var (
 	catalogErr io.Writer = os.Stderr
 )
 
-// runCatalogView answers `guild catalog`: the persisted snapshot as
-// a table, or --json for the whole signed shape. Exit codes follow
-// the house rule: 2 a command-line mistake, 1 an unreadable or
-// absent catalog, 0 success.
 func runCatalogView(cmd *cobra.Command, args []string) int {
 	state, _ := cmd.Flags().GetString("state")
 	asJSON, _ := cmd.Flags().GetBool("json")
@@ -74,10 +70,6 @@ func runCatalogView(cmd *cobra.Command, args []string) int {
 	return 0
 }
 
-// newCatalogCmd: `guild catalog` — the node-side offline view
-// (#180) with the founder's queue verbs beneath it (#191). The
-// parent takes the view's flags and its own run; the subcommands
-// are the founder's HTTP reads and decisions.
 func newCatalogCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "catalog",

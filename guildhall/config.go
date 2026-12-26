@@ -38,9 +38,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// loadConfigNodes reads the config file and returns its top-level
-// mapping as nodes, one per key. An empty document is an empty
-// mapping: every setting falls back to its flag or default.
 func loadConfigNodes(path string) (map[string]yaml.Node, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -56,11 +53,6 @@ func loadConfigNodes(path string) (map[string]yaml.Node, error) {
 	return nodes, nil
 }
 
-// resolveConfig applies the config file when one is named. With no
-// path it is the no-op that keeps the flags-only boot — the dev loop,
-// the lanes, today's behavior — untouched: the overlay never runs, so
-// the flag values (or the defaults they carry) stand exactly as they
-// did before the file existed.
 func resolveConfig(
 	path string,
 	explicit map[string]bool,
@@ -72,18 +64,6 @@ func resolveConfig(
 	return applyConfigFile(path, explicit, fs)
 }
 
-// applyConfigFile overlays the document at path onto the flag set.
-// The keys are the flag names, so the file's vocabulary is the command
-// line's, and the flake's module renders the same names it would have
-// passed as flags.
-//
-// Each key the document names — and the command line did not set — is
-// written to its flag with the flag's own parser, so the file and the
-// flags agree on what every value means. A key the flag set does not
-// know is refused by name, catching the typo that would otherwise be
-// a silent default. A value the parser refuses is refused by key and
-// by value. The keys are visited in sorted order, so a document with
-// more than one bad key reports the same one every boot.
 func applyConfigFile(
 	path string,
 	explicit map[string]bool,

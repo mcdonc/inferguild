@@ -144,16 +144,10 @@ type frontData struct {
 	Pulse      []ModelPulse
 }
 
-// wantsHTML says whether the client asked for a page: browsers send
-// an Accept header preferring text/html; the CLI and every script
-// client send none (or */*), and get the JSON or plain-text answer.
 func wantsHTML(req *http.Request) bool {
 	return strings.Contains(req.Header.Get("Accept"), "text/html")
 }
 
-// onlyGet gates the public pages: GET renders, HEAD is the same
-// answer with the body net/http discards, anything else is a 405
-// with the right Allow.
 func onlyGet(w http.ResponseWriter, req *http.Request) bool {
 	switch req.Method {
 	case http.MethodGet, http.MethodHead:
@@ -191,14 +185,6 @@ func (s *Surface) pulse() []ModelPulse {
 	return out
 }
 
-// hot counts the nodes hot for one model over one registry
-// snapshot — connected, active, and advertising it under a digest
-// the Book of Rates attests when the slot's rung claims hashed
-// bytes. It is relay.hotNodes' twin by definition: the per-model
-// counts the two surfaces show agree. The sets they list do not
-// (#179): the front door lists every catalog entry, /v1/models
-// only the served ones. pulse guards the nil catalog, so this may
-// assume one.
 func hot(
 	nodes []hub.Node,
 	cat *catalog.Service,
@@ -229,10 +215,6 @@ func hot(
 // the hall's origin is not a usable web URL; the pages gate on it.
 const originPlaceholder = "<your-guildhall-url>"
 
-// stampedOrigin is the origin the pages may carry: the link base
-// when it is a plain web URL, else a placeholder — shell-unsafe
-// bytes and non-web schemes never reach a member's terminal or
-// href from a guildhall page.
 func (s *Surface) stampedOrigin() string {
 	web := strings.HasPrefix(s.Origin, "http://") ||
 		strings.HasPrefix(s.Origin, "https://")

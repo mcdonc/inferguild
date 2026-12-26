@@ -1,10 +1,5 @@
 package main
 
-// The founder's gift verb end to end (#263): one verb, one ledger —
-// the gift lands as a journal entry, the books print open, and the
-// refusals (a gift past the floor, an unknown member, a bad amount)
-// are loud, not silent.
-
 import (
 	"path/filepath"
 	"strings"
@@ -24,7 +19,7 @@ func TestGiftCLI(t *testing.T) {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	// Alice earns 50 so the gift moves real credit.
+
 	if _, err := led.Append(ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
@@ -34,14 +29,12 @@ func TestGiftCLI(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	// A bad amount is a usage refusal, not a ledger act.
 	if exit, _, _ := execGuildhall(t, "gift",
 		"alice", "bob", "abc", "--ledger", path,
 	); exit != 2 {
 		t.Fatalf("bad-amount gift exit = %d, want 2", exit)
 	}
 
-	// The gift itself: one verb, one ledger, the books print open.
 	code, out, _ := execGuildhall(t, "gift",
 		"alice", "bob", "30", "--note", "thanks", "--ledger", path)
 	if code != 0 {
@@ -56,7 +49,6 @@ func TestGiftCLI(t *testing.T) {
 		}
 	}
 
-	// A gift past the floor refuses loudly, and nothing moved.
 	s, err := ledger.Open(path)
 	if err != nil {
 		t.Fatalf("reopen ledger: %v", err)
@@ -74,15 +66,12 @@ func TestGiftCLI(t *testing.T) {
 		t.Errorf("bob balance = %d after the refused gift, want 30", bal)
 	}
 
-	// An unknown member refuses loudly, naming the member.
 	if exit, _, _ := execGuildhall(t, "gift",
 		"carol", "bob", "5", "--ledger", path,
 	); exit != 1 {
 		t.Fatalf("unknown-member gift exit = %d, want 1", exit)
 	}
 
-	// The gift is in the journal with its note, and the tab's read
-	// (EntriesFor) carries it to both members.
 	entries, err := s.Entries()
 	if err != nil {
 		t.Fatalf("entries: %v", err)

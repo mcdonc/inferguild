@@ -1,12 +1,5 @@
 package main
 
-// The read member verbs' shared skeleton (#285's memberGet): the
-// tab's behavior the refactor preserved — the argv refusal's
-// sentence and the --json verbatim contract — pinned as unit tests,
-// so the preservation guarantee lives in `go test` and not only in
-// the lane's grep. The leaderboard's equivalents live in
-// leaderboard_test.go; this file's job is the shared path.
-
 import (
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +7,6 @@ import (
 	"testing"
 )
 
-// jsonStub answers any path with a canned body and records the last
-// call's path and Bearer.
 type jsonStub struct {
 	srv    *httptest.Server
 	path   string
@@ -23,7 +14,6 @@ type jsonStub struct {
 	body   string
 }
 
-// newJSONStub boots the capture server and closes it with the test.
 func newJSONStub(t *testing.T, body string) *jsonStub {
 	t.Helper()
 	st := &jsonStub{body: body}
@@ -39,10 +29,6 @@ func newJSONStub(t *testing.T, body string) *jsonStub {
 	return st
 }
 
-// TestTabRefusalNamesTheRule pins the shared skeleton's argv
-// refusal for tab: the sentence names the rule (#157's house rule),
-// and the secret on argv never echoes back. The lane greps this
-// text for "never"; the unit pins it whole.
 func TestTabRefusalNamesTheRule(t *testing.T) {
 	st := newJSONStub(t, `{}`)
 	clearMemberEnv(t)
@@ -64,8 +50,6 @@ func TestTabRefusalNamesTheRule(t *testing.T) {
 	}
 }
 
-// TestTabJSONVerbatim pins tab's --json contract: the hall's answer
-// renders verbatim, the contract leaderboard shares.
 func TestTabJSONVerbatim(t *testing.T) {
 	body := `{"member":"cy","balance":-5,"floor":-100,"earnings":0}`
 	st := newJSONStub(t, body)

@@ -12,9 +12,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// fixtureDoc is a valid one-model document with two variants: the
-// second differs in probe ids, so a rotation visibly changes the set
-// a node is asked to answer.
 func fixtureDoc() document {
 	zero := 0.0
 	return document{
@@ -67,7 +64,6 @@ func fixtureDoc() document {
 	}
 }
 
-// writeFixture marshals d into a temp file and returns its path.
 func writeFixture(t *testing.T, d document) string {
 	t.Helper()
 	b, err := json.Marshal(d)
@@ -81,7 +77,6 @@ func writeFixture(t *testing.T, d document) string {
 	return path
 }
 
-// testKey mints an ed25519 pair for signing and verifying sets.
 func testKey(t *testing.T) (ed25519.PrivateKey, ed25519.PublicKey) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -114,12 +109,11 @@ func TestOpenSignsTheLiveSet(t *testing.T) {
 	if set.Model != "m-q4" || set.Signature == "" || len(set.Probes) != 2 {
 		t.Fatalf("live set is %+v", set)
 	}
-	// What the store holds is what a node would verify: the
-	// signature covers the set's canonical form under the guild key.
+
 	if err := catalog.VerifyChallenge(&set, pub); err != nil {
 		t.Fatalf("the live set does not verify: %v", err)
 	}
-	// The second variant stays in the pool, not out.
+
 	if _, ok := st.Current("other-model"); ok {
 		t.Error("an uncovered model produced a set")
 	}
@@ -189,8 +183,7 @@ func TestRotateAdvancesVariantAndResigns(t *testing.T) {
 	if err := catalog.VerifyChallenge(&after, pub); err != nil {
 		t.Fatalf("the rotated set does not verify: %v", err)
 	}
-	// The next rotation wraps back to the first variant, under yet
-	// another id.
+
 	if n := st.Rotate(); n != 1 {
 		t.Fatalf("second rotation moved %d sets, want 1", n)
 	}

@@ -19,13 +19,6 @@ import (
 
 // ---------------------------------------------------------------- address
 
-// memberActOne is the one-arg member act's skeleton (#157's house
-// shape): the member config, the token, the POST, the refusal
-// rendering. The verb names the call for the errors, the path and
-// the body key ride the call — the body is built here, from the
-// checked argument, never at the call site — and the success line
-// is the act's own. The argument is the act's target, exactly one,
-// usage otherwise.
 func memberActOne(
 	cmd *cobra.Command,
 	log *slog.Logger,
@@ -62,9 +55,6 @@ func memberActOne(
 	return 0
 }
 
-// runAddress implements `guild address set <address>` (#128's act):
-// the member re-points their address, self-executing, recorded in
-// the ledger, never verified.
 func runAddress(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return memberActOne(cmd, log, args, "address set", "/account/address",
 		"address", "address recorded — the ledger carries the change: %s\n")
@@ -72,9 +62,6 @@ func runAddress(cmd *cobra.Command, log *slog.Logger, args []string) int {
 
 // ---------------------------------------------------------------- token
 
-// runIssue implements `guild issue --label <app>` —
-// and, with --member, the founder's mint for another member
-// (#191): POST /members/{name}/tokens, the founding cohort's gate.
 func runIssue(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
@@ -140,15 +127,6 @@ func runIssue(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-// runRevoke implements `guild revoke` in its two
-// shapes. With a member and label positional pair it is the
-// founder's act (#186, moved behind the member token by #191):
-// POST /members/{name}/tokens/revoke — names alone, no plaintext,
-// because the founder never holds the secret. Bare, it is the
-// member's own revoke: the token's plaintext on stdin (the agent
-// recipe pipes it from where the app stores it) or at the prompt,
-// and the member token from GUILD_TOKEN, the config's token or
-// tokenfile, or the prompt. Neither secret rides argv.
 func runRevoke(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
@@ -178,17 +156,12 @@ func runRevoke(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return runRevokeOwn(log, hall, cfg)
 }
 
-// refuseRevokeShape is the founder's-pair refusal: the pair or the
-// member's own stdin shape, never a half-pair.
 func refuseRevokeShape(log *slog.Logger) {
 	log.Error("guild: the founder's revoke takes a member and a label " +
 		"(\"guild revoke alice laptop-openai\"); the member's " +
 		"own revoke pipes the token on stdin")
 }
 
-// runRevokeLabeled is the founder's half: names alone, the
-// member from the pair and the label beside it (#186's rule — the
-// founder never holds the plaintext to revoke by).
 func runRevokeLabeled(
 	log *slog.Logger, member, label, hall string, cfg *memberConfig,
 ) int {
@@ -221,10 +194,6 @@ func runRevokeLabeled(
 	return 0
 }
 
-// runRevokeOwn is the member's own half: the token's plaintext
-// on stdin (the agent recipe pipes it from where the app stores it)
-// or at the prompt, and the member token from GUILD_TOKEN, the
-// config's token or tokenfile, or the prompt.
 func runRevokeOwn(log *slog.Logger, hall string, cfg *memberConfig) int {
 	tok, err := memberTokenNoStdin(cfg)
 	if err != nil {
@@ -250,10 +219,6 @@ func runRevokeOwn(log *slog.Logger, hall string, cfg *memberConfig) int {
 
 // ---------------------------------------------------------------- tab
 
-// runTab implements `guild tab`: the pull-record view — the
-// account's numbers, the newest journal lines, the proposal
-// records, and the member events, in one pull. -json renders the
-// hall's answer verbatim for scripts.
 func runTab(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return memberGet(log, cmd, args, "/account/tab", func(body []byte) int {
 		var t tabReply
@@ -298,8 +263,6 @@ type tabReply struct {
 	} `json:"events"`
 }
 
-// printTab draws the tab: numbers first, then the entries, the
-// proposals, and the events — each section honest when empty.
 func printTab(t tabReply) {
 	fmt.Printf("member:   %s\n", t.Member)
 	fmt.Printf("balance:  %d groats\n", t.Balance)

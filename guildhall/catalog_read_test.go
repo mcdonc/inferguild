@@ -1,11 +1,5 @@
 package main
 
-// The hall-side catalog read (#180): the GET /catalog route
-// against a real signed catalog — the hall's price list for
-// `guild catalog list` (#191's move), the envelope intact for
-// --json. The client verb's tests live beside it in the guild
-// package.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -19,8 +13,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// catalogReadSurface boots a signing catalog and mounts the read
-// route behind httptest — the shape main() assembles at boot.
 func catalogReadSurface(t *testing.T) (*catalog.Service, *httptest.Server) {
 	t.Helper()
 	dir := t.TempDir()
@@ -76,8 +68,6 @@ func catalogReadSurface(t *testing.T) (*catalog.Service, *httptest.Server) {
 	return cat, srv
 }
 
-// TestCatalogRouteServesSnapshot pins the route: the accepted
-// snapshot's version, signature, and catalog from one atomic read.
 func TestCatalogRouteServesSnapshot(t *testing.T) {
 	cat, srv := catalogReadSurface(t)
 	resp, err := http.Get(srv.URL + "/catalog")
@@ -103,9 +93,6 @@ func TestCatalogRouteServesSnapshot(t *testing.T) {
 	}
 }
 
-// TestCatalogRouteNoCatalog pins the catalogless hall: the route is
-// up and answers 503 by name — the founder's CLI reports a missing
-// Book of Rates, not a mystery 404.
 func TestCatalogRouteNoCatalog(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle("GET /catalog", catalogHandler(nil))

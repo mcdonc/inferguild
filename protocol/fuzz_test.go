@@ -14,11 +14,6 @@ import (
 	"testing"
 )
 
-// Seed frames: one per registered wire type, plus the shapes a
-// hostile peer sends — no type, a wrongly-typed field, malformed
-// JSON, and a frame of a type this build does not know. The digest
-// is 64 hex characters because the catalog gates read it that way;
-// Decode itself only routes on the envelope.
 var (
 	fuzzDigest = strings.Repeat("a", 64)
 
@@ -93,12 +88,9 @@ var (
 		`"ts":"2025-01-01T00:00:00Z",` +
 		`"code":"bad_message","message":"the frame is malformed"}`
 
-	// A frame of a type this build does not know: it decodes to
-	// *Unknown, the forward-compatibility path.
 	fuzzUnknownType = `{"v":2,"type":"model.load","mid":"m14",` +
 		`"ts":"2025-01-01T00:00:00Z","path":"/models/x"}`
 
-	// A frame with no type at all.
 	fuzzNoType = `{"v":1,"mid":"m15","ts":"2025-01-01T00:00:00Z"}`
 )
 
@@ -156,10 +148,6 @@ func FuzzDecode(f *testing.F) {
 	})
 }
 
-// Seed bodies for the chat-request unmarshaler: the known fields,
-// the max_completion_tokens alias in its shapes, case variants,
-// preserved unknown fields, and the invalid shapes the type's docs
-// pin.
 func FuzzChatRequestUnmarshal(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte(`null`))
@@ -194,16 +182,13 @@ func FuzzChatRequestUnmarshal(f *testing.F) {
 		if err := json.Unmarshal(b, &r); err != nil {
 			return
 		}
-		// The alias never survives into the preserved set: a
-		// relay re-emitting it beside max_tokens hands the
-		// engine two words for one field (#212).
+
 		for name := range r.unknown {
 			if strings.EqualFold(name, maxTokensAlias) {
 				t.Fatalf("alias %q survived absorption in %q", name, b)
 			}
 		}
-		// The re-emit is byte-stable: decoding the emitted bytes
-		// and emitting again reproduces them exactly.
+
 		out, err := json.Marshal(&r)
 		if err != nil {
 			t.Fatalf("Marshal(ChatRequest %q) failed: %v", b, err)
@@ -222,9 +207,6 @@ func FuzzChatRequestUnmarshal(f *testing.F) {
 	})
 }
 
-// FuzzChatMessageUnmarshal feeds the message unmarshaler the same
-// way: known fields, preserved uninterpreted fields, and the
-// invalid shapes. The re-emit is byte-stable.
 func FuzzChatMessageUnmarshal(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte(`null`))
@@ -302,10 +284,6 @@ func FuzzSplitUnknown(f *testing.F) {
 	})
 }
 
-// FuzzAbsorbMaxTokensAlias feeds the alias absorber directly. After
-// absorption the alias word is gone from the preserved set in every
-// case variant, and a ceiling the absorber sets is one of the set's
-// own plain numbers — never a fabricated one.
 func FuzzAbsorbMaxTokensAlias(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte(`null`))
@@ -324,9 +302,7 @@ func FuzzAbsorbMaxTokensAlias(f *testing.F) {
 		if err := json.Unmarshal(b, &unknown); err != nil {
 			return
 		}
-		// The ceilings the set offers: plain numbers the absorber
-		// may pick up. A null or a malformed value is not one —
-		// the absorber's own rules, mirrored here.
+
 		var offered []int
 		for name := range unknown {
 			if !strings.EqualFold(name, maxTokensAlias) {
@@ -346,9 +322,7 @@ func FuzzAbsorbMaxTokensAlias(f *testing.F) {
 				t.Fatalf("alias %q survived absorption", name)
 			}
 		}
-		// The ceiling the absorber set is one of the set's own
-		// plain numbers: it never fabricates one, and never keeps
-		// a malformed one.
+
 		if r.MaxTokens != nil {
 			found := false
 			for _, v := range offered {
@@ -365,10 +339,6 @@ func FuzzAbsorbMaxTokensAlias(f *testing.F) {
 	})
 }
 
-// FuzzMergeUnknown feeds the re-emitter directly. A body that parses
-// as a preserved set merges into a body that parses as an object,
-// and the merged output is an object carrying every preserved key
-// and value.
 func FuzzMergeUnknown(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte(`null`))
@@ -395,11 +365,7 @@ func FuzzMergeUnknown(f *testing.F) {
 			if !ok {
 				t.Fatalf("merged output lost key %q of %q", name, b)
 			}
-			// The value survives as a JSON value, not necessarily
-			// byte for byte: the merge re-encodes through
-			// encoding/json, which escapes <, >, and & in the
-			// re-emitted bytes. Comparing the values' encodings
-			// pins the JSON, not the bytes.
+
 			gb, err := json.Marshal(got)
 			if err != nil {
 				t.Fatalf("re-encode of merged key %q failed: %v", name, err)

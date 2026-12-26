@@ -13,8 +13,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// challengeDispatchFrame is the fake guildhall's §9 dispatch: one
-// logprob probe, one canary.
 func challengeDispatchFrame(challengeID string) *protocol.ChallengeDispatch {
 	zero := 0.0
 	return &protocol.ChallengeDispatch{
@@ -44,8 +42,6 @@ func challengeDispatchFrame(challengeID string) *protocol.ChallengeDispatch {
 	}
 }
 
-// resultFor is the runner stand-in's answer: one result frame, one
-// entry per probe.
 func resultFor(d *protocol.ChallengeDispatch) *protocol.ChallengeResult {
 	res := &protocol.ChallengeResult{Challenge: d.Challenge, Model: d.Model}
 	for _, p := range d.Probes {
@@ -57,9 +53,6 @@ func resultFor(d *protocol.ChallengeDispatch) *protocol.ChallengeResult {
 	return res
 }
 
-// waitDrainingAd reads frames until the advertisement says draining
-// — Drain's first effect is that out-of-band frame, and everything
-// a drain-skips test does waits for it.
 func waitDrainingAd(
 	t *testing.T,
 	p *framePump,
@@ -132,9 +125,6 @@ func TestChallengeDispatchRunsAndEmits(t *testing.T) {
 	defer stop()
 }
 
-// TestChallengeSkippedWhenUnwired pins the pre-challenge daemon's
-// shape: dispatches to a dialer with no Challenges handler are
-// ignored — silence, and the connection stays up.
 func TestChallengeSkippedWhenUnwired(t *testing.T) {
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
@@ -146,14 +136,11 @@ func TestChallengeSkippedWhenUnwired(t *testing.T) {
 		pump.recvNothingJob(t, 300*time.Millisecond)
 	})
 
-	d := dial.New(dialjobConfig(f.url())) // no Challenges configured
+	d := dial.New(dialjobConfig(f.url()))
 	stop := runDialer(t, d)
 	defer stop()
 }
 
-// TestChallengeSkippedWhenPaused pins local-first over challenge
-// traffic (#22, #91): a paused daemon answers no set — nothing is
-// emitted, so the guildhall's scheduler re-dispatches later.
 func TestChallengeSkippedWhenPaused(t *testing.T) {
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if f.readHello(conn) == nil {
@@ -179,8 +166,6 @@ func TestChallengeSkippedWhenPaused(t *testing.T) {
 	defer stop()
 }
 
-// TestChallengeSkippedWhenDraining pins §1.5 over challenge
-// traffic: a draining daemon answers no set.
 func TestChallengeSkippedWhenDraining(t *testing.T) {
 	var dd *dial.Dialer
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
@@ -209,18 +194,12 @@ func TestChallengeSkippedWhenDraining(t *testing.T) {
 	dd.Drain()
 }
 
-// TestChallengeDispatchOverDefaultReadLimit pins the read budget:
-// coder/websocket reads at 32 KiB unless told otherwise, and §9's
-// caps bound probe count and tokens, never prompt size — a legal
-// dispatch rides a bigger frame than the default. The session sets
-// the guild's limit, so a frame-sized set is answered, not a
-// message-too-big close.
 func TestChallengeDispatchOverDefaultReadLimit(t *testing.T) {
 	big := challengeDispatchFrame("ch_big")
 	prompt := strings.Repeat(
 		"challenge prompt filler — ",
 		1600,
-	) // ~42 KB of content
+	)
 	big.Probes[0].Messages = []protocol.ChatMessage{
 		{Role: "user", Content: mustJSON(t, prompt)},
 	}
@@ -267,8 +246,6 @@ func TestChallengeDispatchOverDefaultReadLimit(t *testing.T) {
 	defer stop()
 }
 
-// mustJSON encodes s as a JSON string value for a ChatMessage's
-// raw content field.
 func mustJSON(t *testing.T, s string) json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(s)

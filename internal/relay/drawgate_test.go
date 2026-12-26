@@ -12,17 +12,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #266: the floor gate is no longer a refusal it cannot
-// --- answer. When a request's worst case would breach the floor,
-// --- the gate asks the common box to draw the member the shortfall
-// --- and lets the request through on the draw. The box is the
-// --- buffer, the draw is the mechanism, and the per-cycle cap is
-// --- the bound on what one member can take.
-
-// fundBox puts groats in the common box so a draw has something to
-// draw, and grants dev a per-cycle cap. Both are the assembly's
-// doing: the box is filled by contribution, the cap is decided at
-// assembly night.
 func fundBoxAndCap(t *testing.T, s *ledger.Store, cap int64) {
 	t.Helper()
 	if err := s.EnsureMember("sponsor"); err != nil {
@@ -42,10 +31,6 @@ func fundBoxAndCap(t *testing.T, s *ledger.Store, cap int64) {
 	}
 }
 
-// drawBilling is the gate's billing for these tests: a 500-token
-// budget at 1 grot per K prices the worst case at 1 grot, against a
-// floor of 0. A member at 0 cannot pay it, so the gate would refuse
-// — the draw is what answers instead.
 func drawBilling() *relay.Billing {
 	return &relay.Billing{
 		RateDefault:    1,
@@ -56,10 +41,6 @@ func drawBilling() *relay.Billing {
 	}
 }
 
-// TestFloorGateDrawsFromTheBoxWhenItCanFund pins the buffer working:
-// a member at the floor, a box that can pay the shortfall, and a cap
-// that allows it — the gate draws instead of refusing, the request
-// runs, and the draw is one journal entry, box down and member up.
 func TestFloorGateDrawsFromTheBoxWhenItCanFund(t *testing.T) {
 	led := openTestLedger(t)
 	fundBoxAndCap(t, led, 50)
@@ -88,9 +69,6 @@ func TestFloorGateDrawsFromTheBoxWhenItCanFund(t *testing.T) {
 		t.Fatal("node never saw the job.start")
 	}
 
-	// The draw landed as its own journal entry: the box paid, dev
-	// was credited, and the amount is the shortfall the gate needed
-	// (floor 0 + estimate 1 − balance 0).
 	es := waitEntries(t, led, 2)
 	var draw *ledger.Entry
 	for i := range es {
@@ -114,12 +92,9 @@ func TestFloorGateDrawsFromTheBoxWhenItCanFund(t *testing.T) {
 	}
 }
 
-// TestFloorGateRefusesWhenTheBoxIsDry pins the box's limit: the cap
-// allows the draw, but the box has no groats to give, so the
-// refusal stands — and the assembly hears of it as a member event.
 func TestFloorGateRefusesWhenTheBoxIsDry(t *testing.T) {
 	led := openTestLedger(t)
-	// A cap, so the box — not the cap — is what binds.
+
 	if err := led.EnsureMember("dev"); err != nil {
 		t.Fatalf("EnsureMember dev: %v", err)
 	}
@@ -141,8 +116,6 @@ func TestFloorGateRefusesWhenTheBoxIsDry(t *testing.T) {
 		t.Errorf("envelope = %q/%q, want below_floor/insufficient_quota", code, typ)
 	}
 
-	// The refusal is recorded: the assembly sees a member who was
-	// refused a draw, not a silent 402.
 	events, err := led.Events("dev")
 	if err != nil {
 		t.Fatalf("Events: %v", err)
@@ -156,7 +129,7 @@ func TestFloorGateRefusesWhenTheBoxIsDry(t *testing.T) {
 	if !refused {
 		t.Error("a dry-box refusal wrote no member event")
 	}
-	// Nothing moved: no draw entry, dev's balance untouched.
+
 	if es, _ := led.Entries(); len(es) != 0 {
 		t.Errorf("journal holds %d entries, want none — a refused draw posts nothing",
 			len(es))
@@ -166,10 +139,6 @@ func TestFloorGateRefusesWhenTheBoxIsDry(t *testing.T) {
 	}
 }
 
-// TestFloorGateRefusesWhenNoCapIsGranted pins the default: no cap
-// row and a zero guild default means nothing is granted, so the
-// refusal stands — and the assembly hears of it as a member event,
-// like every other refusal.
 func TestFloorGateRefusesWhenNoCapIsGranted(t *testing.T) {
 	led := openTestLedger(t)
 	if err := led.EnsureMember("dev"); err != nil {
@@ -203,14 +172,9 @@ func TestFloorGateRefusesWhenNoCapIsGranted(t *testing.T) {
 	}
 }
 
-// TestFloorGateRefusesWhenTheCapCannotFund pins the cap's limit: the
-// worst case asks the box for more than the member's cap allows, so
-// the cap binds — before the box is even consulted — the refusal
-// stands, and the assembly hears of it as a member event.
 func TestFloorGateRefusesWhenTheCapCannotFund(t *testing.T) {
 	led := openTestLedger(t)
-	// A cap of 1 against a worst case of 2: the draw needs 2, the
-	// cap funds at most 1.
+
 	if err := led.EnsureMember("dev"); err != nil {
 		t.Fatalf("EnsureMember dev: %v", err)
 	}
@@ -220,7 +184,7 @@ func TestFloorGateRefusesWhenTheCapCannotFund(t *testing.T) {
 	}
 	_, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
-		// 1500 tokens at 1 grot per K prices the worst case at 2.
+
 		cfg.Billing = &relay.Billing{
 			RateDefault: 1, FloorDefault: 0, MaxTokens: 1500,
 			DrawCycle: 24 * time.Hour, DrawCapDefault: 0,
@@ -238,8 +202,6 @@ func TestFloorGateRefusesWhenTheCapCannotFund(t *testing.T) {
 			code, typ)
 	}
 
-	// The refusal is recorded: the assembly sees a member whose cap
-	// could not fund the draw.
 	events, err := led.Events("dev")
 	if err != nil {
 		t.Fatalf("Events: %v", err)
@@ -255,15 +217,13 @@ func TestFloorGateRefusesWhenTheCapCannotFund(t *testing.T) {
 	if !refused {
 		t.Error("a cap refusal wrote no member event")
 	}
-	// The detail names the cap, not the box: the cap bound before
-	// the box was consulted, even though the box is dry too.
+
 	if !strings.Contains(detail, "cap") ||
 		strings.Contains(detail, "box") {
 		t.Errorf("refusal detail = %q, want it to name the cap, "+
 			"not the box", detail)
 	}
-	// Nothing moved: the cap bound before the box, so the box is
-	// untouched and dev's balance is too.
+
 	if es, _ := led.Entries(); len(es) != 0 {
 		t.Errorf("journal holds %d entries, want none", len(es))
 	}

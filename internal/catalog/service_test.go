@@ -18,10 +18,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// openFixture writes a catalog file and key into a temp dir, opens
-// a Service over them, and returns the service, the file's path,
-// and the public half of the generated key (for verifying what the
-// service publishes). version starts the document at v.
 func openFixture(t *testing.T, v int) (*catalog.Service, string, []byte) {
 	t.Helper()
 	dir := t.TempDir()
@@ -45,7 +41,6 @@ func openFixture(t *testing.T, v int) (*catalog.Service, string, []byte) {
 	return s, path, pubPEM
 }
 
-// writeCatalog writes fixtureDoc at version v to path.
 func writeCatalog(t *testing.T, path string, v int) {
 	t.Helper()
 	b, err := json.Marshal(fixtureDoc(v))
@@ -57,9 +52,6 @@ func writeCatalog(t *testing.T, path string, v int) {
 	}
 }
 
-// TestOpenSignsTheDocument pins the boot half of the acceptance: a
-// signed, versioned catalog loads at boot, and what Open holds
-// verifies against the guild's public key.
 func TestOpenSignsTheDocument(t *testing.T) {
 	s, _, pubPEM := openFixture(t, 7)
 	v, cat, sig := s.Snapshot()
@@ -78,8 +70,6 @@ func TestOpenSignsTheDocument(t *testing.T) {
 	}
 }
 
-// TestSnapshotIsACopy pins isolation: a caller mutating the body a
-// Snapshot handed it cannot corrupt the next Snapshot.
 func TestSnapshotIsACopy(t *testing.T) {
 	s, _, _ := openFixture(t, 1)
 	_, cat, _ := s.Snapshot()
@@ -95,9 +85,6 @@ func TestSnapshotIsACopy(t *testing.T) {
 	}
 }
 
-// TestPricingAnswersTheSeam pins the relay's read: the model's
-// manifest price and its tier's ceiling, an unlisted model's
-// not-found.
 func TestPricingAnswersTheSeam(t *testing.T) {
 	s, _, _ := openFixture(t, 1)
 	p, ceiling, ok := s.Pricing("mock-8b-q4")
@@ -120,9 +107,6 @@ func TestPricingAnswersTheSeam(t *testing.T) {
 	}
 }
 
-// TestFloorAnswersTheSeam pins the admission gate's read (#62): the
-// model's tier floor is its class's TokSMin, and an unlisted model
-// names no floor — the gate judges nothing.
 func TestFloorAnswersTheSeam(t *testing.T) {
 	s, _, _ := openFixture(t, 1)
 	floor, ok := s.Floor("mock-8b-q4")
@@ -138,9 +122,6 @@ func TestFloorAnswersTheSeam(t *testing.T) {
 	}
 }
 
-// TestAssuranceMinAnswersTheSeam pins the router's read (#118): the
-// entry's minimum rung where the founder set one, not-found where
-// the entry requires nothing or the model is unlisted.
 func TestAssuranceMinAnswersTheSeam(t *testing.T) {
 	s, path, _ := openFixture(t, 1)
 	if rung, ok := s.AssuranceMin("mock-8b-q4"); ok || rung != "" {
@@ -170,9 +151,6 @@ func TestAssuranceMinAnswersTheSeam(t *testing.T) {
 	}
 }
 
-// TestReloadPublishesTheChange pins the wire's other half: the
-// founder edits the file with a version bump, Reload swaps the
-// signed snapshot, and the OnChange callbacks fire.
 func TestReloadPublishesTheChange(t *testing.T) {
 	s, path, pubPEM := openFixture(t, 1)
 	fired := make(chan int, 4)
@@ -181,7 +159,6 @@ func TestReloadPublishesTheChange(t *testing.T) {
 		fired <- v
 	})
 
-	// An unchanged reload publishes nothing.
 	if published, err := s.Reload(); published || err != nil {
 		t.Fatalf(
 			"unchanged reload: published=%v err=%v, want false nil",
@@ -223,7 +200,6 @@ func TestReloadPublishesTheChange(t *testing.T) {
 func TestReloadVersionDiscipline(t *testing.T) {
 	s, path, _ := openFixture(t, 2)
 
-	// Same version, changed content.
 	d := fixtureDoc(2)
 	d.Models[0].Price.OutPer1k = 9
 	writeDoc(t, path, d)
@@ -248,7 +224,6 @@ func TestReloadVersionDiscipline(t *testing.T) {
 		)
 	}
 
-	// A broken file keeps the snapshot.
 	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
 		t.Fatalf("write broken file: %v", err)
 	}
@@ -265,9 +240,6 @@ func TestReloadVersionDiscipline(t *testing.T) {
 	}
 }
 
-// TestRunWatchesTheFile pins the watch: with a short interval, an
-// edit with a version bump reaches Snapshot on its own — the
-// founder never restarts the guildhall.
 func TestRunWatchesTheFile(t *testing.T) {
 	s, path, _ := openFixture(t, 1)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -294,9 +266,6 @@ func TestRunWatchesTheFile(t *testing.T) {
 	}
 }
 
-// TestOpenRefusesBadConfig pins the flag pair's discipline: no
-// path, no key, a missing key file, a missing catalog file, and an
-// invalid catalog all fail at boot.
 func TestOpenRefusesBadConfig(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "catalog.json")
@@ -340,7 +309,6 @@ func TestOpenRefusesBadConfig(t *testing.T) {
 	}
 }
 
-// writeDoc writes an arbitrary document to path.
 func writeDoc(t *testing.T, path string, d catalog.Document) {
 	t.Helper()
 	b, err := json.Marshal(d)
@@ -352,7 +320,6 @@ func writeDoc(t *testing.T, path string, d catalog.Document) {
 	}
 }
 
-// parsePub decodes a public key PEM.
 func parsePub(t *testing.T, pemBytes []byte) ed25519.PublicKey {
 	t.Helper()
 	blk, _ := pem.Decode(pemBytes)
@@ -370,18 +337,9 @@ func parsePub(t *testing.T, pemBytes []byte) ed25519.PublicKey {
 	return ed
 }
 
-// TestManifestDigestAndAdvertised pin the attestation gate's seam
-// (#44): the digest recomputed from the signed entry's files is the
-// documented canonical domain, and Advertised answers it live —
-// the model's digest matches, a foreign digest does not, an
-// unlisted model does not, and a file-less entry attests nothing.
 func TestManifestDigestAndAdvertised(t *testing.T) {
 	s, _, _ := openFixture(t, 1)
 
-	// The formula, restated where it is pinned: one line per file —
-	// name, NUL, hash, NUL, size, newline — sha256'd, "sha256:"
-	// prefixed. The URL is absent: the artifact's identity is its
-	// bytes, not its transport.
 	d, ok := catalog.ManifestDigest(
 		&protocol.ModelEntry{Files: []protocol.ModelFile{{
 			Name: "mock-8b-q4.gguf", SHA256: strings.Repeat("9f2c", 16), Bytes: 1048576,
@@ -405,7 +363,6 @@ func TestManifestDigestAndAdvertised(t *testing.T) {
 		t.Fatal("a file-less entry has a digest")
 	}
 
-	// The service answers the gate from the signed entry.
 	if !s.Advertised("mock-8b-q4", d) {
 		t.Fatal("the manifest's own digest does not attest")
 	}
@@ -423,11 +380,6 @@ func TestManifestDigestAndAdvertised(t *testing.T) {
 	}
 }
 
-// TestAdvertisedAcrossArtifacts pins the attestation gate's reach
-// across the attached containers (#89): an entry's top-level files
-// digest and every artifact set's digest attest — the same canonical
-// domain whatever container the bytes ride in — and a digest from a
-// container the guild did not sign does not.
 func TestAdvertisedAcrossArtifacts(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "catalog.json")

@@ -31,26 +31,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// The RAM-only canary (#23): the local, in-repo ancestor of the
-// guild's phase-1 canary requests. One full job runs through the
-// real stack — hub, relay, dialer, supervisor, jobs runner, mock
-// engine — carrying two unique markers: one in the prompt (the
-// request path), one in the completion (the response path; the mock
-// engine's Literal reply is configured with it, so the marker never
-// appears in the request). The markers must reach their rightful
-// destinations — the engine sees the prompt, the client sees the
-// completion — and appear nowhere else: not in the daemon's captured
-// log output, not on stderr, not in any file under the daemon's
-// state directory, before or after the run. The token rides the same
-// assertions: the Conventions rule (never logged, never echoed)
-// pinned beside the content rule.
-//
-// The same discipline, by construction: the daemon's one slog logger
-// (main wires exactly one into dial, engine, and jobs) writes to a
-// RAM buffer at debug level, and os.Stderr is swapped to a pipe for
-// the run — a component printing directly instead of logging lands
-// in the capture too.
-
 const (
 	canaryNodeID   = "n_canary"
 	canaryToken    = "ntok_canary_secret"
@@ -62,13 +42,6 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	promptMarker := marker(t, "prompt")
 	completionMarker := marker(t, "completion")
 
-	// The daemon's whole on-disk state, the linked shape: the granted
-	// identity (node.json, written once by Save) and the engine
-	// config. The stack below builds its engine config in code — the
-	// files exist for the walk: the sanctioned set, byte-identical
-	// after the run, nothing new beside it. Nothing derived from
-	// traffic may land here; today nothing writes here at all, which
-	// is exactly what the walk must keep true.
 	stateDir := t.TempDir()
 	ident, err := creds.Open(filepath.Join(stateDir, "node.json"))
 	if err != nil {
@@ -112,11 +85,6 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	fmt.Fprintln(os.Stderr, stderrControl)
 	fmt.Println(stdoutControl)
 
-	// The stack, e2e's shape with canary wiring: the mock engine
-	// answers with the completion marker, and the dialer
-	// authenticates from the state dir's stored identity. The
-	// catalog loop is in the stack too (#43): the gates read the
-	// signed manifest like production's do.
 	cl := newCatalogLoop(t, canaryModel)
 	h := hub.New(
 		hub.Config{
@@ -124,9 +92,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 			Catalog: cl.Hub,
 		},
 	)
-	// The relay runs the attestation gate over the same Book of
-	// Rates the hub publishes (#44): the node's advertised digests
-	// route only where the signed catalog confirms them.
+
 	r := relay.New(
 		relay.Config{Hub: h, Billing: &relay.Billing{Catalog: cl.Rates}},
 	)
@@ -152,8 +118,8 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		Identity:       canaryIdentity,
 		URL:            engineS.URL,
 		Models:         []engine.ModelSpec{{ID: canaryModel}},
-		GPUProbe:       gpu.OS,   // main's wiring shape (#21)
-		Verifier:       cl.Store, // the gates read the signed manifest (#43)
+		GPUProbe:       gpu.OS,
+		Verifier:       cl.Store,
 		HealthInterval: 10 * time.Millisecond,
 		BenchInterval:  time.Hour,
 		Log:            daemonLog,
@@ -190,8 +156,6 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	go func() { engDone <- sup.Run(ctx) }()
 	waitActive(t, h, canaryNodeID)
 
-	// The job itself: a streaming request whose prompt carries the
-	// request marker.
 	resp, err := http.Post(
 		srv.URL+"/v1/chat/completions",
 		"application/json",
@@ -243,8 +207,6 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		}
 	}
 
-	// Shut the stack down inside the capture window, so shutdown
-	// paths are asserted too — then stop capturing.
 	cancel()
 	for _, ch := range []<-chan error{dialDone, engDone} {
 		select {
@@ -270,9 +232,6 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		)
 	}
 
-	// The assertions: neither marker — nor the token — in the
-	// daemon's log output, on either standard stream, or in the state
-	// directory.
 	for name, got := range map[string]string{
 		"daemon log": logs.String(),
 		"stderr":     stderr,
@@ -314,8 +273,6 @@ func marker(t *testing.T, kind string) string {
 	return "canary-" + kind + "-" + hex.EncodeToString(b[:])
 }
 
-// canaryBuffer is a mutex-guarded bytes.Buffer: the three
-// components' log writers append concurrently.
 type canaryBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -393,15 +350,10 @@ func swapStdStreams(t *testing.T) (restore func() (stderr, stdout string)) {
 	return restore
 }
 
-// capWriter adapts a canaryBuffer to slog's handler writer
-// interface — the slog default logger's capture during the swap.
 type capWriter struct{ buf *canaryBuffer }
 
 func (w capWriter) Write(p []byte) (int, error) { return w.buf.Write(p) }
 
-// treeSnapshot fingerprints every file under root — size, mtime,
-// SHA-256 — so a created, removed, or modified file (content or
-// touch) shows up as a map diff.
 func treeSnapshot(t *testing.T, root string) map[string]string {
 	t.Helper()
 	out := map[string]string{}

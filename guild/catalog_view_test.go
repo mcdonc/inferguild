@@ -1,17 +1,5 @@
 package main
 
-// The member-side catalog reader's tests (#180): the table and the
-// --json against a real persisted snapshot, the not-linked refusals
-// (no state dir, missing file), and the corrupt-file refusal the
-// read side already pins for the setup verbs — the verb's own exit
-// codes are what an agent consumes.
-//
-// The dir's mode is the operator's (#248) — pinned producer-side
-// (TestResolveIdentityStateDirOperatorOwned); these tests run as one
-// user, so the consumer property — a non-owner reads catalog.json
-// and is refused on node.json — stays unpinned until a setpriv
-// script or NixOS VM test names it.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -24,8 +12,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// seedSnapshot writes a persisted snapshot into a temp state dir,
-// the shape persistCatalog writes: version, signature, catalog.
 func seedSnapshot(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -61,10 +47,6 @@ func seedSnapshot(t *testing.T) string {
 	return dir
 }
 
-// TestGuildCatalogTable pins the default view: one row per model in
-// document order, the same fields catalogview renders for the
-// operator side — the two surfaces read alike because they answer
-// the same question about two copies of the snapshot.
 func TestGuildCatalogTable(t *testing.T) {
 	dir := seedSnapshot(t)
 	var buf bytes.Buffer
@@ -86,9 +68,6 @@ func TestGuildCatalogTable(t *testing.T) {
 	}
 }
 
-// TestGuildCatalogJSON pins --json: the whole signed shape decodes
-// into the view — version and signature included, so an agent can
-// read the manifest the hall signed.
 func TestGuildCatalogJSON(t *testing.T) {
 	dir := seedSnapshot(t)
 	var buf bytes.Buffer
@@ -111,10 +90,6 @@ func TestGuildCatalogJSON(t *testing.T) {
 	}
 }
 
-// TestGuildCatalogNotLinked pins the honest refusals: no state dir
-// (manual dev mode) and a state dir with no snapshot both exit 1
-// and say why — a missing price list is a message, not an empty
-// table that reads like a guild with no models.
 func TestGuildCatalogNotLinked(t *testing.T) {
 	var buf, errBuf bytes.Buffer
 	oldOut, oldErr := catalogOut, catalogErr
@@ -140,10 +115,6 @@ func TestGuildCatalogNotLinked(t *testing.T) {
 	}
 }
 
-// TestGuildCatalogCorruptFile pins the parse refusal: a file that
-// exists but does not parse is a real error (exit 1) — a hand edit
-// must not pass as an absent catalog (readPersistedCatalog's rule,
-// the verb inherits it).
 func TestGuildCatalogCorruptFile(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(
@@ -156,9 +127,6 @@ func TestGuildCatalogCorruptFile(t *testing.T) {
 	}
 }
 
-// TestGuildCatalogRefusesArguments pins the usage shape: the verb
-// reads its snapshot from --state, never from a path argument — a
-// stray positional is a command-line mistake (exit 2).
 func TestGuildCatalogRefusesArguments(t *testing.T) {
 	if code, _, _ := execGuild(t, "catalog", "some/path.json"); code != 2 {
 		t.Fatalf("exit %d, want 2 for a positional", code)

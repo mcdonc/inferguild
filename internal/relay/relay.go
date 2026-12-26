@@ -346,19 +346,6 @@ func (r *Relay) Handler() http.Handler {
 	})
 }
 
-// authMember resolves the request's member through Identify — the
-// one gate both client-facing handlers share (#53, #133). ok false
-// writes the 401 itself: one fixed message whether the token was
-// missing, malformed, unknown, or revoked — or a member token, which
-// the OpenAI surface refuses since #133 (the key is the account
-// root; apps carry API keys). WWW-Authenticate names the
-// scheme a correct client should retry with. It runs after the
-// handler's method check (a wrong method is 405 with no auth
-// check) and before the body is read or the router consulted. The
-// /node route never passes through here: node tokens (#20) are a
-// different credential for a different surface. The label rides
-// out with the member — the log line's and the metering row's
-// attribution word.
 func (r *Relay) authMember(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -404,17 +391,11 @@ type job struct {
 	served atomic.Bool
 }
 
-// kill fails the job without an event: the render loop sees dead and
-// reports the reason to the client.
 func (j *job) kill(reason string) {
 	j.reason.Store(&reason)
 	j.killOnce.Do(func() { close(j.dead) })
 }
 
-// register books a job before dispatch, so a node that answers
-// instantly finds its listener. rung is the routed slot's effective
-// rung — the spend bills at that rung's rate (#92). token is the
-// request's credential label (#133), carried to the row and the log.
 func (r *Relay) register(
 	id, nodeID, member, token, model, rung string,
 	m *meter,
@@ -436,7 +417,6 @@ func (r *Relay) register(
 	return j
 }
 
-// unregister removes a job; late frames for it are ignored.
 func (r *Relay) unregister(j *job) {
 	r.mu.Lock()
 	delete(r.jobs, j.id)
@@ -512,16 +492,12 @@ func (r *Relay) onFrame(nodeID string, m protocol.Message) {
 	r.deliverTo(j, m)
 }
 
-// jobOf looks up an in-flight job.
 func (r *Relay) jobOf(jobID string) *job {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.jobs[jobID]
 }
 
-// deliverTo queues one event for its job. A full queue means the
-// client is not draining: the job dies with an honest reason rather
-// than stalling the node's session goroutine.
 func (r *Relay) deliverTo(j *job, m protocol.Message) {
 	select {
 	case j.ch <- m:
@@ -539,10 +515,6 @@ func (r *Relay) deliverTo(j *job, m protocol.Message) {
 	}
 }
 
-// onNodeDown fails every job the dead session carried (§1.4: jobs
-// in flight on a dead connection are abandoned — no resumption, no
-// reroute). Replacement fires this too: the old session's jobs are
-// gone even though the node reconnected.
 func (r *Relay) onNodeDown(nodeID string) {
 	r.mu.Lock()
 	doomed := make([]*job, 0, len(r.jobs))
@@ -604,11 +576,6 @@ const (
 	outcomeClientGone                // client disconnected mid-render
 )
 
-// serveChat runs one client request end to end: authenticate,
-// parse, resolve, dispatch (with the one reroute), render. Auth
-// runs first — a 401 answers before the body is read, the model
-// resolved, or the router consulted; the request's size and shape
-// are no business of a caller without a key.
 func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 	member, label, ok := r.authMember(w, req)
 	if !ok {
@@ -751,12 +718,6 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 	)
 }
 
-// requestAssuranceFloor resolves one request's dispatch floor (#84):
-// the requester's rung word from HeaderAssuranceMin, never below the
-// moot's configured floor — a requester may tighten the guild's
-// policy for their own request, never loosen it. ok false writes the
-// 400: an unknown word is a client error, and the reply names the
-// rungs a correct client sends.
 func (r *Relay) requestAssuranceFloor(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -785,9 +746,6 @@ func (r *Relay) requestAssuranceFloor(
 	return r.cfg.AssuranceFloor, true
 }
 
-// readBody reads the request body within the frame-budget bound.
-// Only an over-budget body is 413; any other read error (a client
-// that vanished mid-upload) is a plain bad request.
 func (r *Relay) readBody(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -812,10 +770,6 @@ func (r *Relay) readBody(
 	return body, true
 }
 
-// parseChatRequest validates the client body: the model (resolved by
-// the gateway before dispatch — protocol.ChatRequest carries it
-// deliberately not), the messages, and the whole body through
-// ChatRequest's preserving decode so unknown fields survive.
 func parseChatRequest(
 	w http.ResponseWriter,
 	body []byte,
@@ -847,11 +801,6 @@ func parseChatRequest(
 	return creq, head.Model, true
 }
 
-// clientGone is the disconnect path: the job is cancelled at its
-// node, best effort (§5), and the request ends without further
-// writes. A report that had already arrived (a done whose final
-// chunks could not be written) is kept in the row — §5: reports
-// are audit data. Usually none had.
 func (r *Relay) clientGone(j *job, rep *protocol.UsageReport) outcome {
 	r.unregister(j)
 	r.cancelAtNode(j)
@@ -860,12 +809,6 @@ func (r *Relay) clientGone(j *job, rep *protocol.UsageReport) outcome {
 	return outcomeClientGone
 }
 
-// cancelAtNode sends job.cancel for j, best effort (§5): the client
-// will not read the answer, and the node should stop generating it.
-// Every abandon path uses this — a client that walks away, a job
-// that times out, a relay-side kill — because §6's delivery-based
-// credit pays only for delivered output, and a generation nobody
-// reads earns the node nothing while holding its slots.
 func (r *Relay) cancelAtNode(j *job) {
 	_ = r.hub.Send(j.nodeID, &protocol.JobCancel{
 		Envelope: protocol.Envelope{
@@ -876,7 +819,6 @@ func (r *Relay) cancelAtNode(j *job) {
 	})
 }
 
-// nextID mints an id with the given prefix.
 func (r *Relay) nextID(prefix string) string {
 	return prefix + strconv.FormatInt(r.seq.Add(1), 10)
 }

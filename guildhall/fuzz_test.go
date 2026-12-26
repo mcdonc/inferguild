@@ -13,10 +13,6 @@ import (
 	"testing"
 )
 
-// FuzzConfigFile feeds arbitrary YAML documents through the config
-// overlay: the YAML parse, the key check, the value-shape check,
-// and the flag parser's own value parse, across the value shapes
-// the hall's settings take.
 func FuzzConfigFile(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte("null\n"))
