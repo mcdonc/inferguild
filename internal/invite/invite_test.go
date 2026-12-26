@@ -365,7 +365,7 @@ func TestMailCarriesTheAgentBlock(t *testing.T) {
 		"http://g.example/release/guild-<goos>-<goarch>.tar.gz",
 		"SHA256SUMS",
 		"tar -xzf",
-		"sudo ./guild attach",
+		"./guild attach",
 		"--hall http://g.example",
 	} {
 		if !strings.Contains(body, want) {

@@ -5,7 +5,7 @@ hall cannot re-issue it, so store it now.</p>
 {{if .Origin}}
 <p>the one-file way: save this as
 <code>~/.config/guild/config.yaml</code> and run <code>chmod 600</code>
-on the file — the token rides inside:</p>
+on the file. Your member token is on the <code>token:</code> line:</p>
 <pre>hall: {{.Origin}}
 token: {{.Token}}</pre>
 {{else}}
@@ -15,15 +15,15 @@ carries one.</p>
 <pre>{{.Token}}</pre>
 {{end}}
 <h2>use the guild</h2>
-<p>the token is your account: it opens your tab (<code>guild tab</code>).
+<p>the token is your account: the member commands read it.
 You do not need a machine with a graphics card to use the guild.</p>
 {{if .Fetch}}
 <p>The keys come from the guild binary. Fetch it:</p>
 <pre>{{.Fetch}}</pre>
 <p>Then <code>guild issue --label myapp</code> mints a key for that
-app — one per app. It reads your member token (the config you saved,
-or a prompt) and prints the key once. Apps never get the member
-token.</p>
+app. Each app gets its own key. The command reads your member token
+from the config you saved or from a prompt. It prints the key once.
+Apps never get the member token.</p>
 {{else}}
 <p>The hall serves no guild binary — ask the founder for one. The keys
 come from <code>guild issue</code>, which reads your member token and
@@ -64,6 +64,10 @@ identity with your member token and writes its config — the machine
 joins your account the moment the command returns. There is nothing
 to approve and no founder in the loop; start the daemon with the
 serve line the command prints.</p>
+<p>Or let your agent do it — point it at the hall's agent recipe:
+{{.Origin}}/guild-recipe. It walks the attach and names the service
+(systemd, launchd, or whatever your machine uses) that keeps the
+daemon serving across reboots.</p>
 {{else}}
 <p>Ask the founder for the install command.</p>
 {{end}}

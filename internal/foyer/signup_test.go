@@ -222,10 +222,11 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 	for _, want := range []string{
 		"use the guild",
 		"share a GPU (optional)",
-		"sudo curl -fsSL http://127.0.0.1:8080/release/guild-$(uname -s",
+		"curl -fsSL http://127.0.0.1:8080/release/guild-$(uname -s",
 		"guild issue --label myapp",
 		"then: nothing",
 		"guild attach",
+		"http://127.0.0.1:8080/guild-recipe",
 		"Using pi?",
 	} {
 		if !strings.Contains(body, want) {
@@ -238,8 +239,8 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 	// #342: the binary download belongs to the member verbs (the
 	// keys come from it), so the fetch must come before the share's
 	// attach command — fetching is not part of attaching.
-	fetch := strings.Index(body, "sudo curl")
-	attach := strings.Index(body, "sudo ./guild attach")
+	fetch := strings.Index(body, "curl -fsSL")
+	attach := strings.Index(body, "./guild attach")
 	if fetch < 0 || attach < 0 || fetch > attach {
 		t.Errorf("the binary fetch (index %d) must come before the "+
 			"attach command (index %d)", fetch, attach)

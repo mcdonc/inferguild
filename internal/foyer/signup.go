@@ -249,7 +249,7 @@ func (s *Surface) fetchLine() string {
 	if origin == originPlaceholder || !s.Releases {
 		return ""
 	}
-	return "sudo curl -fsSL " + origin +
+	return "curl -fsSL " + origin +
 		"/release/guild-$(uname -s | tr A-Z a-z)-$(uname -m | " +
 		"sed 's/x86_64/amd64/;s/aarch64\\|arm64/arm64/').tar.gz | " +
 		"tar -xz guild"
@@ -266,7 +266,7 @@ func (s *Surface) attachLine() string {
 	if origin == originPlaceholder || !s.Releases {
 		return ""
 	}
-	return "sudo ./guild attach --engine-url http://127.0.0.1:8000 \\\n" +
+	return "./guild attach --engine-url http://127.0.0.1:8000 \\\n" +
 		"  --model <model-id> --container <gguf|rad|safetensors> \\\n" +
 		"  --path <weights-dir> --quant <quant> --context <tokens> \\\n" +
 		"  --hall " + origin

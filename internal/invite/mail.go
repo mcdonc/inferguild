@@ -72,7 +72,7 @@ func Mail(
 				"%s/release/guild-<goos>-<goarch>.tar.gz — verify it "+
 				"against the SHA256SUMS beside it, then extract it "+
 				"(tar -xzf) — and run "+
-				"`sudo ./guild attach --engine-url <your engine> "+
+				"`./guild attach --engine-url <your engine> "+
 				"--model <id> --container <c> --path <dir> "+
 				"--quant <q> --context <n> --hall %s`\n\n",
 			signupURL, recipeURL, base, base,

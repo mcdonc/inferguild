@@ -305,7 +305,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"nobody here gets paid",
 		"contribute hardware, not accounts",
 		"Membership is by invite",
-		"sudo curl -fsSL https://hall.example/release/guild-$(uname -s",
+		"curl -fsSL https://hall.example/release/guild-$(uname -s",
 		// #342: the GPU item reads as an optional share, and the
 		// /v1 item comes before it — using the guild is not
 		// continued by attaching a machine.
