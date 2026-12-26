@@ -20,7 +20,7 @@ The root chapters and `docs/` read as machine-written when every sentence carrie
 three facts, two em-dash asides, and a verb no human picks. Operator
 docs are instructions: write the simple sentence, and add complexity
 only when the simple sentence is wrong. Docstrings keep their own
-voice; this rule is for the docs prose.
+voice; this rule is for these chapters and `docs/`.
 
 - **One fact per sentence.** A sentence that states the behavior, its
   reason, and its exception wants to be three sentences. Break it.
