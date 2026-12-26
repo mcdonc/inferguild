@@ -80,9 +80,10 @@ const (
 	pickNotServed
 	// pickNoCapacity: a connected node advertises the model, but no
 	// advertising node is active with a free slot — every one is either
-	// at zero free slots or not active (paused, draining, or unhealthy).
-	// The model is served; it has no capacity this moment → 503
-	// overloaded.
+	// full (zero free slots on the ad, or its dispatched-not-terminal
+	// jobs at the advertised count, #380) or not active (paused,
+	// draining, or unhealthy). The model is served; it has no capacity
+	// this moment → 503 overloaded.
 	pickNoCapacity
 	// pickPolicyGated: an advertising node is active with a free slot,
 	// so a dispatch gate is the only thing between the request and a
@@ -161,12 +162,18 @@ func (r *Relay) classifyPickFailure(
 		if !n.Connected || n.Capacity == nil {
 			continue
 		}
+		// #380: the same gap the scan closes. The ad's free count is
+		// the node's word from the last heartbeat; a node whose
+		// dispatched jobs have reached that count is not free, and the
+		// classifier must not call it free and answer the gate's 404
+		// where the honest answer is the full node's 503.
+		busy := r.inflightOf(n.ID)
 		for _, ms := range n.Capacity.Models {
 			if ms.ID != model {
 				continue
 			}
 			advertised = true
-			if n.State == protocol.NodeStateActive && ms.SlotsFree > 0 {
+			if n.State == protocol.NodeStateActive && ms.SlotsFree > busy {
 				activeWithFree = true
 			}
 		}
@@ -386,8 +393,47 @@ func (r *Relay) judge(
 	}
 	floorRank := protocol.AssuranceRank(assurFloor)
 	gated := false
+	// #380: the ad is the node's word from the last heartbeat, and
+	// the relay's own count of dispatched-not-terminal jobs is the
+	// gap closed against it: a node whose in-flight work has reached
+	// its advertised headroom is full, whatever the snapshot still
+	// says.
+	//
+	// The count is per node, and slots are engine-level (#82). For a
+	// single-engine daemon the node's count and the advertised
+	// headroom are the one engine's, and the comparison is exact. A
+	// daemon serving several endpoints (#403) advertises each
+	// endpoint's own headroom per model, while this count sums the
+	// node's jobs across endpoints — a busy endpoint can spend another
+	// endpoint's headroom here, and the node skips a model whose
+	// endpoint is idle. That under-dispatches, in the safe direction:
+	// the daemon's per-endpoint gate (#403) admits what this count
+	// refuses, and the excess comes back as job.reject for the relay
+	// to reroute.
+	busy := r.inflightOf(n.ID)
 	for _, ms := range n.Capacity.Models {
-		if ms.ID != model || ms.SlotsFree <= 0 {
+		if ms.ID != model {
+			continue
+		}
+		if ms.SlotsFree <= busy {
+			// The refusal is loud, like the other routing refusals:
+			// the ad claimed headroom and this node's in-flight work
+			// spent it — the operator's clue when a node looks free
+			// and the clients get 503. A zero-slot ad is full by its
+			// own word; there is nothing new to say.
+			if ms.SlotsFree > 0 {
+				r.log.Warn(
+					"node skipped for routing: dispatched jobs fill the advertised slots",
+					"node_id",
+					n.ID,
+					"model",
+					model,
+					"slots_free",
+					ms.SlotsFree,
+					"in_flight",
+					busy,
+				)
+			}
 			continue
 		}
 		rung := r.mintedRung(n, model, ms.EffectiveAssurance())

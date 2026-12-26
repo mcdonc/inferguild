@@ -255,6 +255,31 @@ type Relay struct {
 	jobs map[string]*job   // job id → in-flight job
 	pins map[pinKey]string // member+model → pinned node id (#46); guarded by mu
 
+	// inflight counts dispatched-not-terminal jobs per node (#380):
+	// register adds the dispatch, unregister takes it back. Slots are
+	// engine-level (#82), and the advertisement's free count is the
+	// node's word from the last heartbeat — a burst inside that window
+	// outran it, so the router judges a node's in-flight work against
+	// its advertised headroom instead of trusting the snapshot alone.
+	//
+	// The count rides the job's exit from r.jobs, not the terminal
+	// frame alone: a node death, a client that walks away, a timeout,
+	// or an overflow all end a job without a frame, and the count has
+	// to come back with them or it leaks. The presence check in
+	// unregister keeps the decrement once-per-job — a terminal path
+	// and a kill path can both reach it.
+	//
+	// Residuals, named: the check-then-dispatch race — two concurrent
+	// picks can both read a free slot before either registers, and
+	// the daemon's own gate (#381, wired by the shipped binary) rejects
+	// the excess with job.reject, which the relay reroutes; and a
+	// served job keeps counting until its renderer finishes delivering
+	// the tail (#270's session-end case) — overconservative while the
+	// node's slot is already free, held as long as a stalled client
+	// blocks the renderer's writes, which the job deadline cannot
+	// preempt.
+	inflight map[string]int // node id → dispatched-not-terminal jobs
+
 	// measured decode rates per node+model — the admission gate's feed (#62)
 	adm *admission
 
@@ -305,7 +330,8 @@ func New(cfg Config) *Relay {
 	}
 	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log,
 		jobs: make(map[string]*job), pins: make(map[pinKey]string),
-		adm: newAdmission(cfg.Now), rej: newRejects(cfg.Now)}
+		inflight: make(map[string]int),
+		adm:      newAdmission(cfg.Now), rej: newRejects(cfg.Now)}
 	// #214: the ledger outlives the process, the id counter does
 	// not. An unseeded counter re-mints the job ids a previous
 	// process already recorded — each refused by the row's primary
@@ -413,14 +439,43 @@ func (r *Relay) register(
 	}
 	r.mu.Lock()
 	r.jobs[id] = j
+	r.inflight[nodeID]++ // #380: the dispatch takes one of the node's slots
 	r.mu.Unlock()
 	return j
 }
 
 func (r *Relay) unregister(j *job) {
 	r.mu.Lock()
-	delete(r.jobs, j.id)
+	if _, ok := r.jobs[j.id]; ok {
+		delete(r.jobs, j.id)
+		// #380: the job's exit from r.jobs is its exit from the
+		// node's in-flight count. The presence check is what keeps
+		// this once-per-job: a terminal path and a kill path can
+		// both reach unregister for one job.
+		if r.inflight[j.nodeID] > 0 {
+			r.inflight[j.nodeID]--
+		} else {
+			// Unreachable under the invariant — every r.jobs entry
+			// was counted at register, and only this path decrements
+			// — but loud rather than silently absorbing a broken
+			// one, the ledger-seed posture.
+			r.log.Error("unregister: in-flight count already zero",
+				"node_id", j.nodeID, "job", j.id)
+		}
+		if r.inflight[j.nodeID] == 0 {
+			delete(r.inflight, j.nodeID)
+		}
+	}
 	r.mu.Unlock()
+}
+
+// inflightOf reports how many dispatched-not-terminal jobs the relay
+// holds for one node (#380) — the count the router reads beside the
+// advertisement's free slots.
+func (r *Relay) inflightOf(nodeID string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.inflight[nodeID]
 }
 
 // onFrame routes node frames to the jobs they belong to. Called on

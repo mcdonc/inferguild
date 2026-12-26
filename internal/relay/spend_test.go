@@ -487,7 +487,10 @@ func TestGateIsNotALock(t *testing.T) {
 		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertise(protocol.NodeStateActive, "m-q4", 1)
+	// Two slots for two concurrent dispatches: the test is about the
+	// billing floor running before either debit lands, and #380 keeps
+	// a burst past a node's advertised headroom off its queue.
+	n.advertise(protocol.NodeStateActive, "m-q4", 2)
 	waitActive(t, h, "n_a")
 
 	go func() {
