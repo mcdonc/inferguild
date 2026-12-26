@@ -60,6 +60,11 @@ process, the common shape, the request never reaches a full
 engine and the engine's own 429 never becomes the client's
 error.
 
+A 429 can still happen: the gate counts guild work only, and
+the member's local traffic can fill the engine. A job the engine
+answers 429 gets the same §7 reject (#379). The client sees the
+retryable 503, not a 502.
+
 The engine is the member's: its lifecycle, its weights, its
 formats, its updates. The daemon probes, benchmarks, and meters
 guild jobs against it. The member pauses serving with `guild pause`
