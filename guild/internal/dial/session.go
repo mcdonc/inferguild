@@ -31,7 +31,8 @@ type session struct {
 
 	// Job state. draining flips on Drain (§1.5): every advertisement
 	// after it says draining, every job.start is rejected. jobs maps a
-	// job id to its cancel; inflight counts running handlers, which
+	// job id to its claim — the cancel and the endpoint pool its
+	// permit was claimed from; inflight counts running handlers, which
 	// Drain waits on (bounded by Config.DrainWait). jobsMu makes the
 	// flip and the reject-check-then-Add pair atomic: a job either
 	// completes its critical section before the flip (counted before
@@ -47,23 +48,25 @@ type session struct {
 	// concurrently.
 	rejectWarned atomic.Bool
 	jobsMu       sync.Mutex
-	jobs         map[string]context.CancelFunc
+	jobs         map[string]jobClaim
 	inflight     sync.WaitGroup
 
-	// The capacity semaphore (§7's overloaded path, #381): slotCount
-	// is how many jobs this session admits at once, slotUsed how
-	// many permits are held. slotCount comes from Config.Slots and
-	// is refreshed at every advertisement — an engine restarted with
-	// a different slot count re-sizes the gate within a heartbeat. A
-	// shrink below slotUsed rejects new jobs until the running ones
-	// finish; nothing is cancelled. jobsMu guards both numbers: the
-	// claim rides the critical section that registers the job, the
-	// release the deferred cleanup that retires it. A cancelled job
-	// holds its permit until its handler returns, so the count the
-	// gate sees is engine work in flight, not tracked jobs.
-	// slotUngated (Config.Slots nil) claims nothing — the pre-#381
-	// shape.
-	slotCount, slotUsed int
+	// The capacity semaphore (§7's overloaded path, #381, pooled
+	// per endpoint #403): slotPools holds one pool per endpoint key,
+	// slotModels resolves a model to its endpoint. Both come from
+	// Config.Slots and are refreshed at every advertisement — an
+	// engine restarted with a different slot count re-sizes its pool
+	// within a heartbeat. A shrink below a pool's used count
+	// rejects new jobs until the running ones finish; nothing is
+	// cancelled. jobsMu guards the pools, the resolution, and the
+	// claims: the claim rides the critical section that registers
+	// the job, the release the deferred cleanup that retires it. A
+	// cancelled job holds its permit until its handler returns, so
+	// the count a pool sees is engine work in flight, not tracked
+	// jobs. An unwired Config.Slots (nil) claims nothing — the
+	// pre-#381 shape a config without Slots keeps.
+	slotPools  map[string]*slotPool
+	slotModels map[string]string
 }
 
 // rejectedError is a session-level error frame the guildhall sent in
@@ -101,13 +104,7 @@ func (d *Dialer) connect(ctx context.Context) (ran bool, err error) {
 	// killing the next session too. The hub reads at the same limit,
 	// so the two directions share the one budget.
 	conn.SetReadLimit(protocol.MaxFrameBytes)
-	s := &session{d: d, conn: conn, jobs: make(map[string]context.CancelFunc)}
-	if d.cfg.Slots == nil {
-		// The ungated shape: no admission source wired, so every
-		// job.start claims nothing (the pre-#381 behavior a config
-		// without Slots keeps — main always wires one).
-		s.slotCount = slotUngated
-	}
+	s := &session{d: d, conn: conn, jobs: make(map[string]jobClaim)}
 	s.ctx, s.cancel = context.WithCancel(dctx)
 	defer s.cleanup()
 	ran, err = s.run() // both are this function's named returns
@@ -320,13 +317,18 @@ func (s *session) challenge(d *protocol.ChallengeDispatch) {
 		// the flip landed between Paused() and here (issue #22's gate)
 		reason = "paused"
 	}
-	if reason == "" && !s.claimSlotLocked() {
-		// The same admission a job claims (#381): a probe set is
-		// engine work too, and a node at its advertised slots sends
-		// no request past the gate. The pause gate's claim goes
-		// back — the set never ran.
-		s.d.gate.release()
-		reason = protocol.CodeOverloaded
+	var pool string
+	if reason == "" {
+		var ok bool
+		if pool, ok = s.claimSlotLocked(d.Model); !ok {
+			// The same admission a job claims (#381, per endpoint
+			// #403): a probe set is engine work too, and an
+			// endpoint at its advertised slots sends no request past
+			// the gate. The pause gate's claim goes back — the set
+			// never ran.
+			s.d.gate.release()
+			reason = protocol.CodeOverloaded
+		}
 	}
 	if reason == "" {
 		s.inflight.Add(1) // the drain wait counts this set, as it counts a job
@@ -349,7 +351,7 @@ func (s *session) challenge(d *protocol.ChallengeDispatch) {
 		defer s.d.gate.release()
 		defer s.inflight.Done()
 		defer cancel()
-		defer s.releaseSlot()
+		defer s.releaseSlot(pool)
 		s.d.cfg.Challenges(cctx, d, func(m protocol.Message) {
 			if err := s.sendStamped(m); err != nil {
 				s.d.log.Debug("challenge result send failed",
@@ -373,9 +375,10 @@ func (s *session) challengeRefused() string {
 // a context canceled by job.cancel and by session death, and emits
 // stream.* frames the session stamps and sends. A daemon that is
 // draining — or paused (issue #22), or was never wired with a Jobs
-// handler — rejects the job instead; so does a node whose capacity
-// semaphore is spent, with §7's overloaded (#381): job-level, never
-// session-level (§7).
+// handler — rejects the job instead; so does an endpoint whose
+// admission pool is spent, with §7's overloaded (#381, per endpoint
+// #403): the claim lands on the pool the job's model resolves to,
+// job-level, never session-level (§7).
 //
 // The reject-check, the permit claim, and the WaitGroup Add ride
 // one jobsMu critical section with drainWatch's flip-and-Wait: the
@@ -388,11 +391,11 @@ func (s *session) challengeRefused() string {
 // authority's flip is rejected here, and one that claimed before
 // the hold is counted for the bounded wait. The permit claim joins
 // the same section for its own pairing — claimed at registration,
-// released at the handler's return — and a burst beyond the
-// endpoint's slots is refused here, not fired at the engine to
-// become its 429 (#379). A job rejected for capacity returns the
-// pause gate's claim: the job never ran, and the pause drain must
-// not wait on it.
+// released at the handler's return, its pool key traveling with the
+// job — and a burst beyond the endpoint's slots is refused here,
+// not fired at the engine to become its 429 (#379). A job rejected
+// for capacity returns the pause gate's claim: the job never ran,
+// and the pause drain must not wait on it.
 func (s *session) startJob(job *protocol.JobStart) {
 	s.jobsMu.Lock()
 	reason := s.rejectReason()
@@ -400,11 +403,16 @@ func (s *session) startJob(job *protocol.JobStart) {
 		// the flip landed between Paused() and here (issue #22's gate)
 		reason = "paused"
 	}
-	if reason == "" && !s.claimSlotLocked() {
-		// §7's overloaded (#381): the node is at its advertised
-		// capacity, and the gateway reroutes this job.
-		s.d.gate.release()
-		reason = protocol.CodeOverloaded
+	var pool string
+	if reason == "" {
+		var ok bool
+		if pool, ok = s.claimSlotLocked(job.Model); !ok {
+			// §7's overloaded (#381, per endpoint #403): the endpoint
+			// is at its advertised capacity, and the gateway reroutes
+			// this job.
+			s.d.gate.release()
+			reason = protocol.CodeOverloaded
+		}
 	}
 	if reason != "" {
 		s.jobsMu.Unlock()
@@ -412,7 +420,8 @@ func (s *session) startJob(job *protocol.JobStart) {
 		return
 	}
 	jctx, cancel := context.WithCancel(s.ctx)
-	s.jobs[job.Job] = cancel
+	claim := jobClaim{cancel: cancel, endpoint: pool}
+	s.jobs[job.Job] = claim
 	s.inflight.Add(1)
 	// §1.3's on-change half, generalized to the queue (#21): a
 	// node crossing idle→busy is new advertisement content — the
@@ -429,7 +438,7 @@ func (s *session) startJob(job *protocol.JobStart) {
 		defer func() {
 			s.jobsMu.Lock()
 			delete(s.jobs, job.Job)
-			s.releaseSlotLocked()
+			s.releaseSlotLocked(claim.endpoint)
 			idle := len(s.jobs) == 0
 			s.jobsMu.Unlock()
 			if idle {
@@ -458,81 +467,150 @@ func (s *session) rejectReason() string {
 	return ""
 }
 
-// slotUngated marks a session built without Config.Slots: the
-// semaphore is off, every job.start claims a permit from nowhere,
-// and no job is refused for capacity. The pre-#381 shape, kept for
-// configs that wire no admission source.
-const slotUngated = -1
-
-// claimSlotLocked claims one admission permit; jobsMu must be held.
-// False is §7's confession: slotUsed has reached slotCount, the
-// node is running all the jobs its advertisement says it can, and
-// the gateway must reroute this one. The ungated session always
-// claims — its count is nowhere.
-func (s *session) claimSlotLocked() bool {
-	if s.slotCount == slotUngated {
-		return true
-	}
-	if s.slotUsed >= s.slotCount {
-		return false
-	}
-	s.slotUsed++
-	return true
+// jobClaim is one registered job: its cancel, and the endpoint
+// pool its admission permit was claimed from. The pool key travels
+// with the job because the release must return the permit where it
+// came from — a job can outlive the mapping that admitted it (the
+// model's endpoint moved in a refresh), and re-resolving at release
+// time could hand the permit to another endpoint's pool and strand
+// the first.
+type jobClaim struct {
+	cancel   context.CancelFunc
+	endpoint string
 }
 
-// releaseSlotLocked returns one permit; jobsMu must be held. The
-// deferred cleanup of a job that claimed one — cancelled jobs ride
-// the same defer, so an aborted job cannot strand its permit. The
-// ungated session never claimed, and the guard keeps the pairing
-// honest.
-func (s *session) releaseSlotLocked() {
-	if s.slotCount == slotUngated || s.slotUsed == 0 {
+// slotPool is one endpoint's admission budget: count is the slot
+// count as last reported, used how many permits are held. jobsMu
+// guards both, the whole pool table with them.
+type slotPool struct {
+	count int
+	used  int
+}
+
+// claimSlotLocked claims one permit from the model's endpoint's
+// pool; jobsMu must be held. The first return is the pool's
+// endpoint key — the release must return the permit to the pool it
+// came from, never re-resolve. False is §7's confession: that
+// endpoint is running all the jobs its count says it can, and the
+// gateway must reroute this one. The ungated session (Config.Slots
+// nil) always claims — its pools are nowhere. A model the report
+// does not name claims from the largest pool — the old #381 ruling,
+// kept as the honest floor for a job the runner will fail on its
+// own, never a lie about capacity — and a report with no pools
+// closes the gate: nothing has claimed a capacity yet (the empty
+// map until the first healthy probe).
+func (s *session) claimSlotLocked(model string) (string, bool) {
+	if s.d.cfg.Slots == nil {
+		return "", true
+	}
+	key, ok := s.slotModels[model]
+	if !ok {
+		key = s.largestSlotLocked()
+	}
+	p := s.slotPools[key]
+	if p == nil || p.used >= p.count {
+		return key, false
+	}
+	p.used++
+	return key, true
+}
+
+// largestSlotLocked names the endpoint key with the largest slot
+// count; jobsMu must be held. It is the fallback pool for a job
+// whose model the report does not name — a tie between equal
+// counts breaks arbitrarily, which is harmless: the permit returns
+// to the same key it claimed, and the runner fails the job on its
+// own either way. Empty when the report carries no pools, which
+// claimSlotLocked reads as a closed gate.
+func (s *session) largestSlotLocked() string {
+	var best string
+	bestN := -1
+	for k, p := range s.slotPools {
+		if p.count > bestN {
+			best, bestN = k, p.count
+		}
+	}
+	return best
+}
+
+// releaseSlotLocked returns one permit to the endpoint pool it was
+// claimed from; jobsMu must be held. The deferred cleanup of a job
+// that claimed one — cancelled jobs ride the same defer, so an
+// aborted job cannot strand its permit. The ungated session never
+// claimed, and the guard keeps the pairing honest.
+func (s *session) releaseSlotLocked(key string) {
+	if s.d.cfg.Slots == nil {
 		return
 	}
-	s.slotUsed--
+	if p := s.slotPools[key]; p != nil && p.used > 0 {
+		p.used--
+	}
 }
 
 // releaseSlot returns one permit, taking jobsMu itself — the
 // challenge goroutine's deferred release (a challenge claims a
-// permit the way a job claims). The job path uses
-// releaseSlotLocked inside its own critical section.
-func (s *session) releaseSlot() {
+// permit from its dispatch's model's pool the way a job claims).
+// The job path uses releaseSlotLocked inside its own critical
+// section.
+func (s *session) releaseSlot(key string) {
 	s.jobsMu.Lock()
-	s.releaseSlotLocked()
+	s.releaseSlotLocked(key)
 	s.jobsMu.Unlock()
 }
 
-// refreshSlots re-sizes the semaphore from Config.Slots. Every
+// refreshSlots re-sizes the pools from Config.Slots. Every
 // advertisement is the refresh point: the supervisor's probe moved
-// the endpoint's slot count (an engine restarted with another
+// an endpoint's slot count (an engine restarted with another
 // --parallel), and the cadence — or a change poke, the probe's
-// slot answer being advertisement content — carries the new number
-// here within moments. A shrink below slotUsed over-commits
-// nothing: claims are refused until the running jobs hand their
-// permits back. A negative answer is clamped to zero — a broken
-// source closes the gate, never opens it.
+// slot answer being advertisement content — carries the new
+// numbers here within moments. A shrink below a pool's used count
+// over-commits nothing: claims are refused until the running jobs
+// hand their permits back. A negative count is clamped to zero — a
+// broken source closes that pool, never opens it. A pool the
+// report no longer names closes too: its key's permits still
+// return at release — pools are never deleted — and the keys are
+// stable for the process's life, so the case is a producer change,
+// not a probe event. The model→endpoint mapping is replaced whole:
+// in-flight jobs hold their own key, and new claims resolve under
+// the new mapping.
 func (s *session) refreshSlots() {
 	if s.d.cfg.Slots == nil {
 		return
 	}
-	n := s.d.cfg.Slots()
-	if n < 0 {
-		n = 0
-	}
+	pools, models := s.d.cfg.Slots()
 	s.jobsMu.Lock()
-	s.slotCount = n
+	if s.slotPools == nil {
+		s.slotPools = make(map[string]*slotPool)
+	}
+	for key, n := range pools {
+		if n < 0 {
+			n = 0
+		}
+		p := s.slotPools[key]
+		if p == nil {
+			p = &slotPool{}
+			s.slotPools[key] = p
+		}
+		p.count = n
+	}
+	for key, p := range s.slotPools {
+		if _, ok := pools[key]; !ok {
+			p.count = 0
+		}
+	}
+	s.slotModels = models
 	s.jobsMu.Unlock()
 }
 
 func (s *session) cancelJob(jobID string) {
 	s.jobsMu.Lock()
-	cancel, ok := s.jobs[jobID]
+	claim, ok := s.jobs[jobID]
 	if ok {
 		delete(s.jobs, jobID)
 	}
 	s.jobsMu.Unlock()
 	if ok {
-		cancel()
+		claim.cancel()
 	}
 }
 

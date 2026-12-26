@@ -52,10 +52,11 @@ The gate counts the `/slots` total, not the free slots the
 advertisement carries. Free already subtracts the node's own
 running jobs, and a gate sized by it would settle at half
 capacity on an engine serving only guild traffic. A node with
-several engine processes (a per-model url) gates on the largest
-process's count, and a burst aimed at a smaller process can still
-exceed that process's slots — per-process admission is #403. With
-one process, the common shape, the request never reaches a full
+several engine processes (a per-model url) gates on each
+process's own count. The pools are keyed per process. A burst
+aimed at one model can spend only that process's slots. Ids
+sharing one process share its budget (#403). With one
+process, the common shape, the request never reaches a full
 engine and the engine's own 429 never becomes the client's
 error.
 

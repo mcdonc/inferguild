@@ -49,7 +49,7 @@ type engineCapture struct {
 	// engine, and the busiest instant ever seen. The capacity gate
 	// is the thing under test — the engine must never hold more
 	// concurrent jobs than its /slots answer (one endpoint here; a
-	// multi-endpoint node gates on the largest endpoint's count).
+	// multi-endpoint node pools per endpoint, #403).
 	inflight atomic.Int64
 	maxSeen  atomic.Int64
 }

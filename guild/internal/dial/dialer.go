@@ -56,36 +56,50 @@ const maxHeartbeatS = 86400
 // queue.depth itself — the live job count lives where the session
 // can read it under one lock.
 //
-// Slots supplies the admission capacity (#381): how many jobs run
-// at once. It is the endpoint's slot count — the engine's /slots
+// Slots supplies the admission capacity (#381, per endpoint #403):
+// one report, two halves. The pools half maps an endpoint key to
+// how many jobs that endpoint runs at once — the engine's /slots
 // answer when it speaks one, the configured parallel otherwise
-// (#82) — and the session's semaphore is sized from it. Two
-// rulings inside that. The count is the /slots total, never the
-// free count the advertisement carries: free already subtracts the
-// node's own running jobs (the engine counts them busy), and a
-// free-sized gate would settle at half capacity on an engine
-// serving only guild traffic. And a multi-endpoint node (a process
-// per model) answers the largest endpoint's count, not the sum:
-// the session's semaphore is one number, and the count the gate
-// never over-drives is the largest one's — a burst for a smaller
-// endpoint can still exceed that endpoint (per-endpoint admission
-// is #403). The member's own local traffic is not
-// admitted by this gate: it counts guild work only, and the
-// engine's own queueing applies to everything else.
+// (#82). The models half maps model id to the endpoint key that
+// model's jobs resolve to. The session pools its gate by endpoint
+// key, so ids sharing an endpoint share one budget: counting per
+// model would give every id behind one port the endpoint's whole
+// count and over-admit together — the swap-on-demand shape. A
+// burst for one model can spend only its own endpoint's count; the
+// over-drive #381 exists to prevent stops at the endpoint.
 //
-// startJob claims one permit per job, and a challenge dispatch
-// claims one for its probe set; exhaustion answers §7's
+// Three rulings inside that. The count is the /slots total, never
+// the free count the advertisement carries: free already subtracts
+// the node's own running jobs (the engine counts them busy), and a
+// free-sized gate would settle at half capacity on an engine
+// serving only guild traffic. A job whose model the report does not
+// name claims from the largest pool — the old single-gate ruling,
+// kept as the conservative floor — and a report with no pools
+// closes the gate until the first healthy probe answers. The
+// member's own local traffic is not admitted by this gate: it
+// counts guild work only, and the engine's own queueing applies to
+// everything else.
+//
+// startJob claims one permit from its model's endpoint's pool, and
+// a challenge dispatch claims one from its dispatch's model's pool
+// for its probe set; exhaustion answers §7's
 // job.reject {"reason": "overloaded"} for the job (the gateway
 // reroutes, and the reject is the node's confession for #276's
 // ratio) and a silent skip for the challenge, which the scheduler
-// re-dispatches. Called once at session start (before the loops)
-// and then from the capacity loop's goroutine at every
-// advertisement, the same cadence as Capacity, so an engine
-// restarted with a different slot count re-sizes the gate within a
-// heartbeat. Daemon main wires the engine supervisor's Slots.
-// Nil = no gate: every job.start runs, the pre-#381 shape. A
-// negative answer reads as zero — a broken source closes the
-// gate, never opens it.
+// re-dispatches. A claim's pool key travels with the job — the
+// release returns the permit where it came from, never to whatever
+// the mapping says by the time the job retires. Called once at
+// session start (before the loops) and then from the capacity
+// loop's goroutine at every advertisement, the same cadence as
+// Capacity, so an engine restarted with a different slot count
+// re-sizes its pool within a heartbeat. Both maps are consumed
+// as immutable snapshots: the source builds fresh maps per call
+// and never mutates one it has returned — the session stores them
+// and reads them under its lock, on goroutines the source never
+// sees. Daemon main wires the
+// engine supervisor's Slots. Nil = no gate: every job.start runs,
+// the pre-#381 shape. A negative count reads as zero — a broken
+// source closes that pool, never opens it.
 //
 // Heartbeat overrides welcome.heartbeat_s when positive. The wire
 // value is whole seconds — right for production, useless for tests,
@@ -114,8 +128,9 @@ type Config struct {
 	Daemon      protocol.DaemonReport // hello's inventory
 	// advertisement content; required — Run errors without it
 	Capacity func() *protocol.Capacity
-	// admission capacity; nil = no gate (the pre-#381 shape)
-	Slots func() int
+	// admission capacity (#403): endpoint pools and each model's
+	// endpoint; nil = no gate (the pre-#381 shape)
+	Slots func() (pools map[string]int, models map[string]string)
 	Jobs  func(
 		ctx context.Context,
 		job *protocol.JobStart,

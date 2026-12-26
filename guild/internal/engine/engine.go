@@ -141,11 +141,16 @@ type Supervisor struct {
 	// the advertisement's engine.version (#83): probed from the engine on
 	// every probe
 	engineVersion string
-	// the node's admission capacity (#381): the largest endpoint's
-	// slot count, refreshed by every probe. The dialer's session
-	// gates job.start on this number and answers §7's overloaded
-	// when it is full. Zero until the first healthy probe.
-	slots int
+	// the node's admission capacity (#381, per endpoint #403):
+	// one slot count per resolved endpoint URL, refreshed by every
+	// probe that hears that endpoint's own answer. The dialer's
+	// session pools its job gate on this map, so a burst for one
+	// model can spend only its own endpoint's count. An endpoint
+	// that stays silent keeps its last known count: the node is
+	// unhealthy on the same probe when an endpoint is down, and a
+	// count that flopped to zero would be a second opinion nobody
+	// asked for. Empty until the first healthy probe.
+	epSlots map[string]int
 
 	// The advertisement's engine.family and engine.mode (#83) —
 	// config-derived and immutable for the process's life: the family
@@ -185,11 +190,11 @@ type endpoint struct {
 
 // slotProbe is one endpoint's /slots answer, trimmed to the two
 // counts the daemon uses. total is the slot count: the admission
-// capacity the daemon's job gate is sized by (#381). free is the
-// not-processing count: the advertisement's slots_free, the
-// KV-cache proxy §3 names. Both −1 mean the engine speaks no
-// /slots, and every consumer falls back to the configured
-// parallel (#82).
+// capacity that endpoint's job-gate pool is sized by (#381, per
+// endpoint #403). free is the not-processing count: the
+// advertisement's slots_free, the KV-cache proxy §3 names. Both −1
+// mean the engine speaks no /slots, and every consumer falls back
+// to the configured parallel (#82).
 type slotProbe struct {
 	total int
 	free  int
@@ -228,6 +233,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	s.mu.Lock()
 	s.runCtx = ctx
 	s.endpoints = s.deriveEndpoints()
+	s.epSlots = make(map[string]int, len(s.endpoints))
 	s.mu.Unlock()
 	// The verifier's watch (#89): a catalog landing (or a container
 	// hash finishing) changes the verified set, and the next probe is
@@ -297,7 +303,7 @@ func (s *Supervisor) probe(ctx context.Context) {
 	if s.probesSuppressed() {
 		return
 	}
-	models, problems, device, slots := s.scanEndpoints(ctx)
+	models, problems, device, epCounts := s.scanEndpoints(ctx)
 	version := s.effectiveEngineVersion(ctx)
 
 	s.mu.Lock()
@@ -334,15 +340,17 @@ func (s *Supervisor) probe(ctx context.Context) {
 	s.models = models
 	s.device = device
 	s.engineVersion = version
-	// Zero is the nothing-answered scan — every endpoint failed
-	// its health probe, or an engine's /slots answered an empty
-	// list. Nothing moved, and the last known capacity stands: the
-	// node is unhealthy on the same probe when the endpoints are
-	// down, and an engine that reports no slots advertises no room
-	// either way. A positive count is a real move (the fallback
+	// Per endpoint (#403), the same honesty the node-level number
+	// kept: a silent scan keeps every count at its last known value
+	// — the node is unhealthy on the same probe when the endpoints
+	// are down, and an engine that reports no positive room
+	// advertises none either way, so a zero never overwrites the
+	// last known. A positive count is a real move (the fallback
 	// never reads below one).
-	if slots > 0 {
-		s.slots = slots
+	for k, n := range epCounts {
+		if n > 0 {
+			s.epSlots[k] = n
+		}
 	}
 	s.mu.Unlock()
 	s.recompute(changed)
@@ -357,16 +365,18 @@ func (s *Supervisor) probe(ctx context.Context) {
 
 // scanEndpoints probes every endpoint once and gathers the
 // advertisement's pieces: the verified model slots, the health
-// problems, the first reported device, and the node's admission
-// capacity — the largest endpoint's slot count (see Slots).
+// problems, the first reported device, and each endpoint's own
+// admission count (see Slots). Endpoints that fail their probe
+// contribute no count — the last known stands in probe's merge.
 func (s *Supervisor) scanEndpoints(
 	ctx context.Context,
 ) (
 	models []protocol.ModelSlot,
 	problems []string,
 	device gpu.Device,
-	slots int,
+	epCounts map[string]int,
 ) {
+	epCounts = make(map[string]int, len(s.endpoints))
 	for _, ep := range s.endpoints {
 		sp, dev, err := s.probeEndpoint(ctx, ep.baseURL)
 		if err != nil {
@@ -379,20 +389,16 @@ func (s *Supervisor) scanEndpoints(
 		if device == (gpu.Device{}) && dev != (gpu.Device{}) {
 			device = dev
 		}
-		// The node's admission capacity (#381) is the largest
-		// endpoint's count, never the sum: a job resolves to one
-		// endpoint, so one dispatch stream can consume no more than
-		// one endpoint's slots, and the daemon's single semaphore
-		// takes the largest honest number — a sum would let a burst
-		// for one model over-drive its endpoint by the others'
-		// counts.
+		// The endpoint's admission capacity (#381) is its own count
+		// (#403): the gate pools per endpoint, so a burst for one
+		// model can spend only this endpoint's budget — a sum or a
+		// node-level max would let it over-drive a smaller endpoint
+		// by the others' counts.
 		n := ep.parallel // the fallback: engine speaks no /slots (#82)
 		if sp.total >= 0 {
 			n = sp.total
 		}
-		if n > slots {
-			slots = n
-		}
+		epCounts[ep.baseURL] = n
 		models = append(
 			models,
 			s.verifiedSlots(sp.free, ep.parallel, ep.models)...)
@@ -401,7 +407,7 @@ func (s *Supervisor) scanEndpoints(
 		models,
 		func(i, j int) bool { return models[i].ID < models[j].ID },
 	)
-	return models, problems, device, slots
+	return models, problems, device, epCounts
 }
 
 func (s *Supervisor) verifiedSlots(
@@ -613,22 +619,41 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 	}
 }
 
-// Slots reports the node's admission capacity (#381): how many
-// jobs the daemon runs at once — the largest endpoint's slot
-// count, the engine's /slots answer where it speaks one and the
-// configured parallel otherwise (#82). The dialer's session sizes
-// its capacity semaphore from this number and answers §7's
-// overloaded reject when the permits are spent. Multi-endpoint
-// nodes (a process per model) take the largest endpoint's count,
-// not the sum: the dialer's semaphore is one number, and the
-// largest count is the one it never over-drives. The trade is
-// honest: a burst aimed at a smaller endpoint can still exceed
-// that endpoint's own slots — per-endpoint admission is #403.
-// Zero until the first healthy probe. Safe from any goroutine.
-func (s *Supervisor) Slots() int {
+// Slots reports the node's admission capacity (#381, per endpoint
+// #403): one slot count per endpoint, and each configured model's
+// endpoint. The pools half maps a resolved endpoint URL to that
+// endpoint's slot count — the engine's /slots answer where it
+// speaks one, the configured parallel otherwise (#82) — held at
+// the last known value while the endpoint stays silent. The models
+// half maps model id to the endpoint URL that model's jobs resolve
+// to; the dialer's session keys its admission pools by that URL, so
+// ids sharing an endpoint share one budget. The mapping covers
+// every configured model, verified or not: the gate answers
+// capacity, never trust — the job runner owns the trust answer.
+// A duplicated id answers first-wins, EngineURL's own rule —
+// unreachable through Run (config validation refuses duplicates),
+// the defensive floor for a caller that bypasses it.
+// The count is the /slots total, never the free count the
+// advertisement carries: free already subtracts the node's own
+// running jobs, and a free-sized gate would settle at half capacity
+// on an engine serving only guild traffic. Safe from any goroutine;
+// both maps are copies.
+func (s *Supervisor) Slots() (pools map[string]int, models map[string]string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.slots
+	pools = make(map[string]int, len(s.epSlots))
+	for k, v := range s.epSlots {
+		pools[k] = v
+	}
+	models = make(map[string]string)
+	for _, ep := range s.endpoints {
+		for _, m := range ep.models {
+			if _, dup := models[m.ID]; !dup {
+				models[m.ID] = ep.baseURL
+			}
+		}
+	}
+	return pools, models
 }
 
 // Changes yields a token whenever the advertisement content moved —
