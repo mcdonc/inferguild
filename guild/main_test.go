@@ -537,7 +537,7 @@ func TestHallDefault(t *testing.T) {
 	}
 	if got := serveOptsFrom(t).guildhallURL; got != halladdr.Node() {
 		t.Errorf(
-			"guild serve --guildhall default = %q, want %q",
+			"guild serve --hall default = %q, want %q",
 			got, halladdr.Node(),
 		)
 	}
@@ -546,18 +546,18 @@ func TestHallDefault(t *testing.T) {
 		want string
 	}{
 		{
-			args: []string{"--guildhall", "ws://hall.example/node"},
+			args: []string{"--hall", "ws://hall.example/node"},
 			want: "ws://hall.example/node",
 		},
 		{
-			args: []string{"--guildhall", "wss://hall.example:443/node"},
+			args: []string{"--hall", "wss://hall.example:443/node"},
 			want: "wss://hall.example:443/node",
 		},
 	} {
 		opts := serveOptsFrom(t, tc.args...)
 		if opts.guildhallURL != tc.want {
 			t.Errorf(
-				"serve --guildhall %q = %q, want %q",
+				"serve --hall %q = %q, want %q",
 				tc.args, opts.guildhallURL, tc.want,
 			)
 		}

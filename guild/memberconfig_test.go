@@ -227,24 +227,24 @@ func TestStatusConfigHall(t *testing.T) {
 
 	statusHall := func(args ...string) string {
 		cmd := &cobra.Command{Use: "status"}
-		cmd.Flags().String("guildhall", "https://default.example", "")
+		cmd.Flags().String("hall", "https://default.example", "")
 		cmd.Flags().String("config", "", "")
 		if err := cmd.ParseFlags(args); err != nil {
 			t.Fatal(err)
 		}
 		_, code := overlayMemberConfig(discardLog(), cmd, explicitFlags(cmd),
-			"guildhall")
+			"hall")
 		if code != 0 {
 			t.Fatalf("overlay exit %d", code)
 		}
-		hall, _ := cmd.Flags().GetString("guildhall")
+		hall, _ := cmd.Flags().GetString("hall")
 		return hall
 	}
 
 	if got := statusHall("--config", path); got != "https://hall.example" {
 		t.Fatalf("config hall = %q, want the file's", got)
 	}
-	got := statusHall("--config", path, "--guildhall", "https://explicit.example")
+	got := statusHall("--config", path, "--hall", "https://explicit.example")
 	if got != "https://explicit.example" {
 		t.Fatalf("explicit hall = %q, want the flag's", got)
 	}

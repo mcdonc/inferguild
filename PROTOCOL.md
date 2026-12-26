@@ -19,7 +19,7 @@ Conventions:
   default. The guild CLIs connect to the same address when no flag
   sets a hall. `--addr` overrides the listen address, and the NixOS
   module's `listenAddress` overrides it for the service. A `--hall`
-  or `--guildhall` URL with no port uses the scheme's standard port:
+  URL with no port uses the scheme's standard port:
   443 for https and wss, 80 for http and ws. A hall on a nonstandard
   port needs its port in the URL.
 - **Envelope:** every message carries `v` (protocol version, integer),
@@ -140,7 +140,7 @@ attempt on the websocket.
 
 `guild serve` resolves its `--engine` and `--catalog-key`
 defaults to the state dir's own files. The bare serve line
-`guild serve --guildhall <url> --state <dir>` is a working
+`guild serve --hall <url> --state <dir>` is a working
 daemon. The NixOS module keeps the strict pin: it seeds its
 `catalogKeyFile` into the state dir at activation, seed-once.
 The unit passes no `--engine` and no `--catalog-key`.

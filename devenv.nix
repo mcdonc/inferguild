@@ -126,7 +126,7 @@
       fi
       cp dev/engine.json dev/state/engine.json
       cp dev/catalog.pub dev/state/catalog.pub
-      exec ${pkgs.go}/bin/go run ./guild serve --guildhall ws://127.0.0.1:8093/node --state dev/state
+      exec ${pkgs.go}/bin/go run ./guild serve --hall ws://127.0.0.1:8093/node --state dev/state
     '';
     mock-engine.exec = ''
       # 25ms per token ≈ 40 tok/s: honestly inside the t1 tier band the

@@ -177,7 +177,7 @@ GUILD_TOKEN="$cy_mtok" "$tmp/guild" attach \
   --state "$tmp/guild-state" \
   --hall "http://$addr" 2>"$tmp/attach.log" \
   || fail "guild attach refused: $(cat "$tmp/attach.log")"
-"$tmp/guild" serve --guildhall "ws://$addr/node" --state "$tmp/guild-state" \
+"$tmp/guild" serve --hall "ws://$addr/node" --state "$tmp/guild-state" \
   &> "$tmp/guild.log" &
 bd=$!
 ok=""

@@ -343,7 +343,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 
 	t.Run("report matches the journal replay", func(t *testing.T) {
 		code, report := runStatusCapture(t, []string{
-			"--guildhall", s.srv.URL, "--state", s.state,
+			"--hall", s.srv.URL, "--state", s.state,
 		})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
@@ -391,7 +391,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 			},
 		)
 		code, report := runStatusCapture(t, []string{
-			"--guildhall", s.srv.URL, "--state", s.state,
+			"--hall", s.srv.URL, "--state", s.state,
 		})
 		if code != 0 {
 			t.Fatalf("exit %d, want 0:\n%s", code, report)
@@ -427,7 +427,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 			t.Fatalf("set floor: %v", err)
 		}
 		code, report := runStatusCapture(t, []string{
-			"--guildhall", s.srv.URL, "--state", s.state,
+			"--hall", s.srv.URL, "--state", s.state,
 		})
 		if code != 0 {
 			t.Fatalf(
@@ -514,7 +514,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	t.Run("ledger half alone answers", func(t *testing.T) {
 
 		code, report := runStatusCapture(t, []string{
-			"--guildhall", s.srv.URL,
+			"--hall", s.srv.URL,
 			"--state", loneState,
 		})
 		if code != 0 {
@@ -528,7 +528,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 	t.Run("both halves down is a failed command", func(t *testing.T) {
 		code, _ := runStatusCapture(t, []string{
 			"--state", loneState,
-			"--guildhall", "http://127.0.0.1:1",
+			"--hall", "http://127.0.0.1:1",
 		})
 		if code != 1 {
 			t.Fatalf("exit %d, want 1", code)
@@ -550,7 +550,7 @@ func TestRunStatusExitCodes(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = fake.Close() })
 		code, report := runStatusCapture(t, []string{
-			"--guildhall", s.srv.URL,
+			"--hall", s.srv.URL,
 			"--state", dir,
 		})
 		if code != 0 {

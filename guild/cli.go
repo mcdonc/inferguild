@@ -368,8 +368,8 @@ func newServeCmd() *cobra.Command {
 		Args:    daemonOnly,
 		RunE:    wrap(runDaemon),
 	}
-	cmd.Flags().String("guildhall", halladdr.Node(),
-		"guildhall /node URL (plain ws:// in dev; TLS is a later subissue)")
+	cmd.Flags().String("hall", halladdr.Node(),
+		"hall /node URL (plain ws:// in dev; TLS is a later subissue)")
 	cmd.Flags().String("state", defaultStateDir(),
 		"state directory: node.json holds the identity that guild attach "+
 			"minted (0600); the directory is created when missing")
@@ -415,10 +415,10 @@ func newStatusCmd() *cobra.Command {
 	cmd.Flags().String("state", defaultStateDir(),
 		"state directory (its guild.sock is the control socket; its "+
 			"node.json the ledger half's identity)")
-	cmd.Flags().String("guildhall", halladdr.Base(),
+	cmd.Flags().String("hall", halladdr.Base(),
 		"the guildhall's HTTP base URL (https when it serves TLS)")
 	cmd.Flags().String("config", "",
-		"path to the member config file (#226): its hall fills --guildhall "+
+		"path to the member config file (#226): its hall fills --hall "+
 			"when the command line left it alone; default "+
 			"$XDG_CONFIG_HOME/guild/config.yaml, else "+
 			"~/.config/guild/config.yaml")
