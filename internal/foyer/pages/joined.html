@@ -63,9 +63,13 @@ weights, the quant, the context window:</p>
 <pre>{{.Attach}}</pre>
 <p>When the command returns, the machine has joined your account.
 <code>guild attach</code> minted the machine's identity with your
-member token and wrote its config. Nothing needs approval, and no
-founder is in the loop. Start the daemon with the serve line the
-command prints.</p>
+member token and wrote its config. Nothing about the machine needs
+approval. Start the daemon with the serve line the command
+prints.</p>
+<p>A model already in the Book of Rates serves right away. A new
+model needs the founder's approval. Your daemon measures the
+weights and sends the draft to the hall. The founder blesses it.
+You get a mail, and your node starts serving on its own.</p>
 <p>Or let your agent do it. Point it at the hall's agent recipe:
 {{.Origin}}/guild-recipe. The recipe walks the attach. It names the
 service that keeps the daemon serving across reboots: systemd,
