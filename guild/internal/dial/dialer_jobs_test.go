@@ -317,6 +317,10 @@ func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {
 
 	cfg := dialjobConfig(f.url())
 	cfg.DrainWait = 2 * time.Second
+	// A one-slot gate with j_3 holding the permit: j_4's reject must
+	// still say draining — the drain out-ranks the capacity refusal
+	// the same way the pause does.
+	cfg.Slots = func() int { return 1 }
 	cfg.Jobs = func(
 		ctx context.Context,
 		job *protocol.JobStart,

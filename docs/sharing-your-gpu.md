@@ -102,6 +102,21 @@ guild serve --hall https://guildhall.example --state ~/.local/state/guild
 The state directory holds the identity, the engine config, and the
 pinned key. Run the daemon under systemd so it starts at boot.
 
+## How much the daemon takes
+
+The daemon takes at most as many jobs at once as your engine can
+truly run. The rest are turned away. The hall routes them to
+another machine when one serves the same model, and otherwise the
+client is told to retry later.
+
+Your engine's running concurrency is the number. Radiance and
+vLLM call it `max-num-seqs`. llama-server calls it `--parallel`.
+The setup verbs write it into the engine config as `parallel`.
+When your engine reports its own slots, the daemon reads that
+instead. One engine process is the common shape. There the daemon
+never over-sends it. With several processes, the limit is the
+largest one's count.
+
 ## Pause and resume
 
 Your machine is yours. Take it back whenever you need it.

@@ -141,6 +141,11 @@ type Supervisor struct {
 	// the advertisement's engine.version (#83): probed from the engine on
 	// every probe
 	engineVersion string
+	// the node's admission capacity (#381): the largest endpoint's
+	// slot count, refreshed by every probe. The dialer's session
+	// gates job.start on this number and answers §7's overloaded
+	// when it is full. Zero until the first healthy probe.
+	slots int
 
 	// The advertisement's engine.family and engine.mode (#83) —
 	// config-derived and immutable for the process's life: the family
@@ -176,6 +181,18 @@ type endpoint struct {
 	baseURL  string
 	parallel int
 	models   []ModelSpec
+}
+
+// slotProbe is one endpoint's /slots answer, trimmed to the two
+// counts the daemon uses. total is the slot count: the admission
+// capacity the daemon's job gate is sized by (#381). free is the
+// not-processing count: the advertisement's slots_free, the
+// KV-cache proxy §3 names. Both −1 mean the engine speaks no
+// /slots, and every consumer falls back to the configured
+// parallel (#82).
+type slotProbe struct {
+	total int
+	free  int
 }
 
 // New builds a Supervisor. It starts nothing — Run does.
@@ -280,7 +297,7 @@ func (s *Supervisor) probe(ctx context.Context) {
 	if s.probesSuppressed() {
 		return
 	}
-	models, problems, device := s.scanEndpoints(ctx)
+	models, problems, device, slots := s.scanEndpoints(ctx)
 	version := s.effectiveEngineVersion(ctx)
 
 	s.mu.Lock()
@@ -317,6 +334,16 @@ func (s *Supervisor) probe(ctx context.Context) {
 	s.models = models
 	s.device = device
 	s.engineVersion = version
+	// Zero is the nothing-answered scan — every endpoint failed
+	// its health probe, or an engine's /slots answered an empty
+	// list. Nothing moved, and the last known capacity stands: the
+	// node is unhealthy on the same probe when the endpoints are
+	// down, and an engine that reports no slots advertises no room
+	// either way. A positive count is a real move (the fallback
+	// never reads below one).
+	if slots > 0 {
+		s.slots = slots
+	}
 	s.mu.Unlock()
 	s.recompute(changed)
 
@@ -328,11 +355,20 @@ func (s *Supervisor) probe(ctx context.Context) {
 	}
 }
 
+// scanEndpoints probes every endpoint once and gathers the
+// advertisement's pieces: the verified model slots, the health
+// problems, the first reported device, and the node's admission
+// capacity — the largest endpoint's slot count (see Slots).
 func (s *Supervisor) scanEndpoints(
 	ctx context.Context,
-) (models []protocol.ModelSlot, problems []string, device gpu.Device) {
+) (
+	models []protocol.ModelSlot,
+	problems []string,
+	device gpu.Device,
+	slots int,
+) {
 	for _, ep := range s.endpoints {
-		free, dev, err := s.probeEndpoint(ctx, ep.baseURL)
+		sp, dev, err := s.probeEndpoint(ctx, ep.baseURL)
 		if err != nil {
 			problems = append(
 				problems,
@@ -343,15 +379,29 @@ func (s *Supervisor) scanEndpoints(
 		if device == (gpu.Device{}) && dev != (gpu.Device{}) {
 			device = dev
 		}
+		// The node's admission capacity (#381) is the largest
+		// endpoint's count, never the sum: a job resolves to one
+		// endpoint, so one dispatch stream can consume no more than
+		// one endpoint's slots, and the daemon's single semaphore
+		// takes the largest honest number — a sum would let a burst
+		// for one model over-drive its endpoint by the others'
+		// counts.
+		n := ep.parallel // the fallback: engine speaks no /slots (#82)
+		if sp.total >= 0 {
+			n = sp.total
+		}
+		if n > slots {
+			slots = n
+		}
 		models = append(
 			models,
-			s.verifiedSlots(free, ep.parallel, ep.models)...)
+			s.verifiedSlots(sp.free, ep.parallel, ep.models)...)
 	}
 	sort.Slice(
 		models,
 		func(i, j int) bool { return models[i].ID < models[j].ID },
 	)
-	return models, problems, device
+	return models, problems, device, slots
 }
 
 func (s *Supervisor) verifiedSlots(
@@ -384,7 +434,7 @@ func (s *Supervisor) verifiedSlots(
 func (s *Supervisor) probeEndpoint(
 	ctx context.Context,
 	baseURL string,
-) (freeSlots int, dev gpu.Device, err error) {
+) (sp slotProbe, dev gpu.Device, err error) {
 	var health struct {
 		Status string `json:"status"`
 		Device *struct {
@@ -398,7 +448,7 @@ func (s *Supervisor) probeEndpoint(
 		baseURL+"/health",
 		&health,
 	); err != nil {
-		return 0, gpu.Device{}, fmt.Errorf("health probe: %w", err)
+		return slotProbe{}, gpu.Device{}, fmt.Errorf("health probe: %w", err)
 	}
 	if health.Device != nil {
 		dev = gpu.Device{
@@ -415,15 +465,15 @@ func (s *Supervisor) probeEndpoint(
 		baseURL+"/slots",
 		&slots,
 	); err != nil {
-		return -1, dev, nil // healthy; slots unknown
+		return slotProbe{total: -1, free: -1}, dev, nil // healthy; slots unknown
 	}
-	free := 0
+	sp.total = len(slots)
 	for _, sl := range slots {
 		if !sl.IsProcessing {
-			free++
+			sp.free++
 		}
 	}
-	return free, dev, nil
+	return sp, dev, nil
 }
 
 func (s *Supervisor) getJSON(
@@ -561,6 +611,24 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 		// method doc); the supervisor has no queue of its own.
 		Queue: protocol.QueueReport{},
 	}
+}
+
+// Slots reports the node's admission capacity (#381): how many
+// jobs the daemon runs at once — the largest endpoint's slot
+// count, the engine's /slots answer where it speaks one and the
+// configured parallel otherwise (#82). The dialer's session sizes
+// its capacity semaphore from this number and answers §7's
+// overloaded reject when the permits are spent. Multi-endpoint
+// nodes (a process per model) take the largest endpoint's count,
+// not the sum: the dialer's semaphore is one number, and the
+// largest count is the one it never over-drives. The trade is
+// honest: a burst aimed at a smaller endpoint can still exceed
+// that endpoint's own slots — per-endpoint admission is #403.
+// Zero until the first healthy probe. Safe from any goroutine.
+func (s *Supervisor) Slots() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.slots
 }
 
 // Changes yields a token whenever the advertisement content moved —

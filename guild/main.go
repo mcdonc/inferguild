@@ -17,8 +17,11 @@
 // engine URL — vLLM, Radiance, llama-server, Ollama, oMLX —
 // self-benchmarked before the node may say active), job serving: a
 // job.start runs against the engine its model resolves to and its
-// answer streams back as guild events, with draining on shutdown
-// (§1.5) — node identity: the identity `guild attach` mints and
+// answer streams back as guild events, admitted at the node's
+// slot count — a job.start beyond it is answered §7's overloaded
+// reject and the gateway reroutes it (#381) — with draining on
+// shutdown (§1.5) — node identity: the
+// identity `guild attach` mints and
 // stores under --state (#242; a rejected token is discarded and
 // named) — local-first pause (#22): a
 // pause authority with one way in (the member's `guild pause` /
@@ -272,8 +275,13 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		Credentials: ident,
 		Daemon:      daemonReport(engCfg.Identity),
 		Capacity:    sup.Capacity,
-		Jobs:        runner.Run,
-		Challenges:  challenger.Run,
+		// The admission gate (#381): the endpoint's slot count —
+		// the largest endpoint's on a multi-process node (per-endpoint
+		// admission is #403). A job.start beyond it is answered §7's
+		// overloaded reject for the gateway to reroute.
+		Slots:      sup.Slots,
+		Jobs:       runner.Run,
+		Challenges: challenger.Run,
 		// The catalog gate (#43): every catalog.update is signature-
 		// checked against the pinned guild key, then every model's
 		// shards re-verified (cached) — the store's moves drive the

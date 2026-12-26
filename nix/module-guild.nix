@@ -261,7 +261,9 @@ in
         honest default, never zero. Size it to the engine's running
         concurrency, not its request-queue acceptance (#382):
         Radiance and vLLM call the running number max-num-seqs,
-        llama-server --parallel.
+        llama-server --parallel. The daemon gates jobs on the same
+        number (#381): work beyond it is turned away, and the hall
+        routes it elsewhere when it can.
       '';
     };
 

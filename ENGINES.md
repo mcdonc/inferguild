@@ -42,6 +42,23 @@ wait inside the engine, beyond what the admission signal carries.
 Only running sessions hold KV cache, and `slots_free` is a
 KV-cache proxy (§3). The honest number is the running one.
 
+The daemon uses the same number as a job gate (#381). A
+`job.start` beyond the node's slot count is answered `job.reject
+{"reason": "overloaded"}` (§7), and the gateway reroutes it to
+another node. The gate follows the probe: an engine restarted
+with a different slot count re-sizes the gate within a heartbeat.
+
+The gate counts the `/slots` total, not the free slots the
+advertisement carries. Free already subtracts the node's own
+running jobs, and a gate sized by it would settle at half
+capacity on an engine serving only guild traffic. A node with
+several engine processes (a per-model url) gates on the largest
+process's count, and a burst aimed at a smaller process can still
+exceed that process's slots — per-process admission is #403. With
+one process, the common shape, the request never reaches a full
+engine and the engine's own 429 never becomes the client's
+error.
+
 The engine is the member's: its lifecycle, its weights, its
 formats, its updates. The daemon probes, benchmarks, and meters
 guild jobs against it. The member pauses serving with `guild pause`

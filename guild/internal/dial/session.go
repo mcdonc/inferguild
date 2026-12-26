@@ -49,6 +49,21 @@ type session struct {
 	jobsMu       sync.Mutex
 	jobs         map[string]context.CancelFunc
 	inflight     sync.WaitGroup
+
+	// The capacity semaphore (§7's overloaded path, #381): slotCount
+	// is how many jobs this session admits at once, slotUsed how
+	// many permits are held. slotCount comes from Config.Slots and
+	// is refreshed at every advertisement — an engine restarted with
+	// a different slot count re-sizes the gate within a heartbeat. A
+	// shrink below slotUsed rejects new jobs until the running ones
+	// finish; nothing is cancelled. jobsMu guards both numbers: the
+	// claim rides the critical section that registers the job, the
+	// release the deferred cleanup that retires it. A cancelled job
+	// holds its permit until its handler returns, so the count the
+	// gate sees is engine work in flight, not tracked jobs.
+	// slotUngated (Config.Slots nil) claims nothing — the pre-#381
+	// shape.
+	slotCount, slotUsed int
 }
 
 // rejectedError is a session-level error frame the guildhall sent in
@@ -87,6 +102,12 @@ func (d *Dialer) connect(ctx context.Context) (ran bool, err error) {
 	// so the two directions share the one budget.
 	conn.SetReadLimit(protocol.MaxFrameBytes)
 	s := &session{d: d, conn: conn, jobs: make(map[string]context.CancelFunc)}
+	if d.cfg.Slots == nil {
+		// The ungated shape: no admission source wired, so every
+		// job.start claims nothing (the pre-#381 behavior a config
+		// without Slots keeps — main always wires one).
+		s.slotCount = slotUngated
+	}
 	s.ctx, s.cancel = context.WithCancel(dctx)
 	defer s.cleanup()
 	ran, err = s.run() // both are this function's named returns
@@ -129,6 +150,12 @@ func (s *session) run() (handshakeOK bool, err error) {
 	s.d.log.Info("guildhall connected",
 		"node_id", s.nodeID, "url", s.d.cfg.URL,
 		"heartbeat_s", s.heartbeat)
+	// Size the gate before any frame can carry a job. The guildhall
+	// can hold a prior session's advertisement and dispatch on it
+	// the moment welcome lands, so a job.start that beats the
+	// capacity loop's first refresh would meet a closed (zero) gate
+	// and confess an overload the node does not have.
+	s.refreshSlots()
 	go s.capacityLoop()
 	go s.pingLoop()
 	go s.drainWatch()
@@ -293,6 +320,14 @@ func (s *session) challenge(d *protocol.ChallengeDispatch) {
 		// the flip landed between Paused() and here (issue #22's gate)
 		reason = "paused"
 	}
+	if reason == "" && !s.claimSlotLocked() {
+		// The same admission a job claims (#381): a probe set is
+		// engine work too, and a node at its advertised slots sends
+		// no request past the gate. The pause gate's claim goes
+		// back — the set never ran.
+		s.d.gate.release()
+		reason = protocol.CodeOverloaded
+	}
 	if reason == "" {
 		s.inflight.Add(1) // the drain wait counts this set, as it counts a job
 	}
@@ -314,6 +349,7 @@ func (s *session) challenge(d *protocol.ChallengeDispatch) {
 		defer s.d.gate.release()
 		defer s.inflight.Done()
 		defer cancel()
+		defer s.releaseSlot()
 		s.d.cfg.Challenges(cctx, d, func(m protocol.Message) {
 			if err := s.sendStamped(m); err != nil {
 				s.d.log.Debug("challenge result send failed",
@@ -337,29 +373,42 @@ func (s *session) challengeRefused() string {
 // a context canceled by job.cancel and by session death, and emits
 // stream.* frames the session stamps and sends. A daemon that is
 // draining — or paused (issue #22), or was never wired with a Jobs
-// handler — rejects the job instead; job-level, never
+// handler — rejects the job instead; so does a node whose capacity
+// semaphore is spent, with §7's overloaded (#381): job-level, never
 // session-level (§7).
 //
-// The reject-check and the WaitGroup Add ride one jobsMu critical
-// section with drainWatch's flip-and-Wait: the Add must not land
-// after a Wait already returned (Go's WaitGroup rule — violation
-// panics and kills the daemon), and a job that slips past a drain
-// in progress would be cancelled out from under §1.5's
-// "finishes in-flight jobs". One lock, both sides — hub.track's
-// done.Add pattern, replicated. The pause gate's claim is the
-// same pair against PauseJobs: a job that raced the authority's
-// flip is rejected here, and one that claimed before the hold is
-// counted for the bounded wait.
+// The reject-check, the permit claim, and the WaitGroup Add ride
+// one jobsMu critical section with drainWatch's flip-and-Wait: the
+// Add must not land after a Wait already returned (Go's WaitGroup
+// rule — violation panics and kills the daemon), and a job that
+// slips past a drain in progress would be cancelled out from under
+// §1.5's "finishes in-flight jobs". One lock, both sides —
+// hub.track's done.Add pattern, replicated. The pause gate's claim
+// is the same pair against PauseJobs: a job that raced the
+// authority's flip is rejected here, and one that claimed before
+// the hold is counted for the bounded wait. The permit claim joins
+// the same section for its own pairing — claimed at registration,
+// released at the handler's return — and a burst beyond the
+// endpoint's slots is refused here, not fired at the engine to
+// become its 429 (#379). A job rejected for capacity returns the
+// pause gate's claim: the job never ran, and the pause drain must
+// not wait on it.
 func (s *session) startJob(job *protocol.JobStart) {
 	s.jobsMu.Lock()
-	if reason := s.rejectReason(); reason != "" {
+	reason := s.rejectReason()
+	if reason == "" && !s.d.gate.claim() {
+		// the flip landed between Paused() and here (issue #22's gate)
+		reason = "paused"
+	}
+	if reason == "" && !s.claimSlotLocked() {
+		// §7's overloaded (#381): the node is at its advertised
+		// capacity, and the gateway reroutes this job.
+		s.d.gate.release()
+		reason = protocol.CodeOverloaded
+	}
+	if reason != "" {
 		s.jobsMu.Unlock()
 		s.sendStamped(&protocol.JobReject{Job: job.Job, Reason: reason})
-		return
-	}
-	if !s.d.gate.claim() {
-		s.jobsMu.Unlock()
-		s.sendStamped(&protocol.JobReject{Job: job.Job, Reason: "paused"})
 		return
 	}
 	jctx, cancel := context.WithCancel(s.ctx)
@@ -380,6 +429,7 @@ func (s *session) startJob(job *protocol.JobStart) {
 		defer func() {
 			s.jobsMu.Lock()
 			delete(s.jobs, job.Job)
+			s.releaseSlotLocked()
 			idle := len(s.jobs) == 0
 			s.jobsMu.Unlock()
 			if idle {
@@ -406,6 +456,72 @@ func (s *session) rejectReason() string {
 		return "unwired"
 	}
 	return ""
+}
+
+// slotUngated marks a session built without Config.Slots: the
+// semaphore is off, every job.start claims a permit from nowhere,
+// and no job is refused for capacity. The pre-#381 shape, kept for
+// configs that wire no admission source.
+const slotUngated = -1
+
+// claimSlotLocked claims one admission permit; jobsMu must be held.
+// False is §7's confession: slotUsed has reached slotCount, the
+// node is running all the jobs its advertisement says it can, and
+// the gateway must reroute this one. The ungated session always
+// claims — its count is nowhere.
+func (s *session) claimSlotLocked() bool {
+	if s.slotCount == slotUngated {
+		return true
+	}
+	if s.slotUsed >= s.slotCount {
+		return false
+	}
+	s.slotUsed++
+	return true
+}
+
+// releaseSlotLocked returns one permit; jobsMu must be held. The
+// deferred cleanup of a job that claimed one — cancelled jobs ride
+// the same defer, so an aborted job cannot strand its permit. The
+// ungated session never claimed, and the guard keeps the pairing
+// honest.
+func (s *session) releaseSlotLocked() {
+	if s.slotCount == slotUngated || s.slotUsed == 0 {
+		return
+	}
+	s.slotUsed--
+}
+
+// releaseSlot returns one permit, taking jobsMu itself — the
+// challenge goroutine's deferred release (a challenge claims a
+// permit the way a job claims). The job path uses
+// releaseSlotLocked inside its own critical section.
+func (s *session) releaseSlot() {
+	s.jobsMu.Lock()
+	s.releaseSlotLocked()
+	s.jobsMu.Unlock()
+}
+
+// refreshSlots re-sizes the semaphore from Config.Slots. Every
+// advertisement is the refresh point: the supervisor's probe moved
+// the endpoint's slot count (an engine restarted with another
+// --parallel), and the cadence — or a change poke, the probe's
+// slot answer being advertisement content — carries the new number
+// here within moments. A shrink below slotUsed over-commits
+// nothing: claims are refused until the running jobs hand their
+// permits back. A negative answer is clamped to zero — a broken
+// source closes the gate, never opens it.
+func (s *session) refreshSlots() {
+	if s.d.cfg.Slots == nil {
+		return
+	}
+	n := s.d.cfg.Slots()
+	if n < 0 {
+		n = 0
+	}
+	s.jobsMu.Lock()
+	s.slotCount = n
+	s.jobsMu.Unlock()
 }
 
 func (s *session) cancelJob(jobID string) {
@@ -492,6 +608,7 @@ func (s *session) capacityLoop() {
 	ticker := time.NewTicker(s.heartbeat)
 	defer ticker.Stop()
 	for {
+		s.refreshSlots()
 		s.advertise()
 		select {
 		case <-s.ctx.Done():
