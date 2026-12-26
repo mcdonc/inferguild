@@ -59,6 +59,29 @@ func startSignupPageAt(
 	return srv
 }
 
+// startSignupPageReleasing is startSignupPage with the release
+// channel mounted — the joined page's install branch needs it
+// (#342).
+func startSignupPageReleasing(
+	t *testing.T,
+	lookup func(string) (foyer.InviteView, error),
+	signup func(string, string) (foyer.SignupGrant, error),
+	prefix string,
+) *httptest.Server {
+	t.Helper()
+	s := &foyer.Surface{
+		Name: "Longhall", Origin: "http://127.0.0.1:8080",
+		InviteLookup: lookup, Signup: signup, Prefix: prefix,
+		Releases: true,
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET "+prefix+"/signup/{code}", s.SignupPageHandler())
+	mux.Handle("POST "+prefix+"/signup/{code}", s.SignupHandler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 // liveLookup answers for one live code — the attestation the page
 // renders.
 func liveLookup(code string) (foyer.InviteView, error) {
@@ -148,11 +171,19 @@ func TestSignupFormMints(t *testing.T) {
 		"token: mt_one",
 		"chmod 600",
 		"guild issue",
-		"guild attach",
+		// #342: joining and sharing a GPU are separate sections; a
+		// hall with no release channel keeps the ask-the-founder
+		// line and prints no install command.
+		"use the guild",
+		"share a GPU (optional)",
+		"Ask the founder for the install command",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)
 		}
+	}
+	if strings.Contains(body, "curl -fsSL") {
+		t.Error("no release channel, yet the joined page printed a fetch line")
 	}
 	if strings.Count(body, "mt_one") != 1 {
 		t.Errorf("the token renders %d times; once is the contract",
@@ -185,6 +216,38 @@ func TestSignupFormMints(t *testing.T) {
 	}
 	if reply.Member != "cy" || reply.Token != "mt_one" {
 		t.Fatalf("reply = %+v", reply)
+	}
+}
+
+// TestSignupJoinedInstallBranch pins #342's other half: a hall
+// that serves the release channel stamps the install line under the
+// optional "share a GPU" section — separate from the token and the
+// site's own verbs — and the ask-the-founder fallback stays away.
+func TestSignupJoinedInstallBranch(t *testing.T) {
+	srv := startSignupPageReleasing(t, liveLookup,
+		func(code, name string) (foyer.SignupGrant, error) {
+			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
+		}, "")
+	status, body := postForm(t,
+		srv.URL+"/signup/inv_GOODCODE23", "text/html",
+		map[string][]string{"name": {"cy"}, "agree": {"yes"}},
+	)
+	if status != http.StatusOK {
+		t.Fatalf("POST signup: %d %s", status, body)
+	}
+	for _, want := range []string{
+		"use the guild",
+		"share a GPU (optional)",
+		"sudo curl -fsSL http://127.0.0.1:8080/release/guild-$(uname -s",
+		"then: nothing",
+		"guild attach",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("joined page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "Ask the founder") {
+		t.Error("the install branch rendered the ask-the-founder fallback")
 	}
 }
 

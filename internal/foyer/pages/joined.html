@@ -14,20 +14,27 @@ as <code>token</code> — and <code>chmod 600</code> a config that
 carries one.</p>
 <pre>{{.Token}}</pre>
 {{end}}
+<h2>use the guild</h2>
 <p>the token is your account: it opens your tab
-(<code>guild tab</code>) and mints your machines' identities
-(<code>guild attach</code>). Apps never get it — each app gets its
-own API key (<code>guild issue --label myapp</code>).</p>
-{{if .Install}}<h2>have a computer with a graphics card?</h2>
-<p>run this on it — the member token is prompted, and your engine
-stays yours. The model facts are yours to fill: the container your
-engine loads, the folder holding the weights, the quant, the
-context window:</p>
+(<code>guild tab</code>) and mints your API keys
+(<code>guild issue --label myapp</code>). Apps never get the token —
+each app gets its own API key. Point any OpenAI-compatible app at
+the hall's <code>/v1</code> with your API key. You do not need a
+machine with a graphics card to use the guild.</p>
+<h2>share a GPU (optional)</h2>
+<p>Have a machine with a graphics card? Share it, if you like.</p>
+{{if .Install}}
+<p>Fetch the guild binary and attach the machine — the member token
+is prompted, and your engine stays yours. The model facts are yours
+to fill: the container your engine loads, the folder holding the
+weights, the quant, the context window:</p>
 <pre>{{.Install}}</pre>
-{{end}}<h2>then: nothing</h2>
-<p><code>guild attach</code> mints the machine's identity with
-your member token and writes its config — the machine joins your
-account the moment the command returns. There is nothing to
-approve and no founder in the loop; start the daemon with the
+<p>then: nothing. <code>guild attach</code> mints the machine's
+identity with your member token and writes its config — the machine
+joins your account the moment the command returns. There is nothing
+to approve and no founder in the loop; start the daemon with the
 serve line the command prints.</p>
+{{else}}
+<p>Ask the founder for the install command.</p>
+{{end}}
 {{end}}
