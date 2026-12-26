@@ -1,0 +1,136 @@
+# Running a guildhall
+
+This page is the operator's runbook. One trusted member runs the
+hall. A small VPS is enough.
+
+## What you need
+
+- A Linux server with a public address.
+- A domain name.
+- A TLS certificate.
+- An SMTP relay, if you want mail.
+
+## First boot
+
+1. Mint the catalog key. Keep it at mode 600:
+
+   ```bash
+   guildhall catalog keygen > /var/lib/guildhall/catalog.pem
+   chmod 600 /var/lib/guildhall/catalog.pem
+   ```
+
+2. Mint your own member token. It makes you the first member:
+
+   ```bash
+   guildhall token issue --member <your-name> --ledger /var/lib/guildhall/ledger.db
+   ```
+
+3. Start the hall:
+
+   ```bash
+   guildhall --addr 0.0.0.0:443 \
+     --tls-cert /etc/guildhall/fullchain.pem --tls-key /etc/guildhall/key.pem \
+     --ledger /var/lib/guildhall/ledger.db \
+     --catalog-key /var/lib/guildhall/catalog.pem \
+     --founder <your-name>
+   ```
+
+On NixOS, the `services.guildhall` module writes the unit for you.
+[The guildhall CLI](guildhall-cli.md) lists every flag.
+
+## The state directory
+
+Everything the hall owns lives under one directory. Keep it on the
+server's own disk.
+
+- `ledger.db` is the ledger. It is the club's memory.
+- `catalog.pem` is the signing key. Whoever holds it can sign the
+  catalog.
+- The backups, if you set `--backup-dir`.
+
+Back this directory up. The ledger cannot be rebuilt.
+
+## The economy
+
+Set the assembly's numbers at boot: `--floor`, `--rate`, the three
+sweep flags, and `--draw-cap-default`. Change them at an assembly
+and restart.
+
+Preview a sweep before you let it run:
+
+```bash
+guildhall sweep --dry-run --ledger /var/lib/guildhall/ledger.db
+```
+
+## Backups
+
+Set `--backup-dir` and the hall snapshots itself every
+`--backup-interval`. Each snapshot is a consistent copy, even under
+live writes. It keeps `--backup-keep` snapshots.
+
+Prove a backup before you trust it. The repo has a restore drill:
+
+```bash
+make restore-drill
+```
+
+## Mail
+
+Without `--smtp-addr`, invite codes fall back to hand delivery.
+The sponsor reads the code to the invitee.
+
+With mail on, set `--notify-email` too. The proposal queue and the
+verdict mail go there.
+
+## Inviting the first members
+
+You are the founder. Your invitations need no second signature
+while you hold `--founder`.
+
+1. Draft an invite:
+
+   ```bash
+   guild invite draft
+   ```
+
+2. The hall mints the code and mails it. Without mail, `guild invite show`
+   reads the code to you.
+
+3. The invitee joins at the front page or with `guild join`.
+
+Every member after the first needs two signatures. A member must
+have been in for a share of the guild's lifetime to sign.
+
+## Upgrades
+
+1. Stop the hall.
+2. Replace the binary.
+3. Start the hall with the same flags.
+
+The ledger migrates on boot. Read the release notes first.
+
+## Watching the club
+
+- `guildhall box --ledger <path>` shows the common box's depth.
+- `guildhall member list --ledger <path>` shows every member.
+- `guildhall flagged --ledger <path>` shows the review queue.
+- `guild catalog proposals` shows the model queue.
+
+Review flagged jobs and proposals regularly.
+
+## The catalog
+
+The catalog starts empty. It fills through the proposal loop:
+members attach models, the daemon drafts the entries, and you
+approve them.
+
+`guild catalog approve <id>` blesses one. `guild catalog deny <id>`
+refuses it with a reason.
+
+Keep the catalog key private. It is the club's trust root.
+
+## Next
+
+- [The guildhall CLI](guildhall-cli.md)
+- [Assemblies](assemblies.md)
+- HACKING.md in the repository holds the restore drill.

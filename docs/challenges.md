@@ -1,0 +1,61 @@
+# Challenges
+
+The club checks that an engine answers like the model it claims to
+serve. A challenge is that check.
+
+## Why
+
+The model id is a promise. A node that serves a small model under a
+big model's name earns credit it did not earn. The challenge catches
+that.
+
+## What a challenge is
+
+From time to time the hall sends your engine a signed question. It
+compares the answer against the real model's reference answers. The
+hall judges. Your daemon only carries the question and the answer.
+
+The challenge asks for a fixed kind of answer, at temperature zero.
+It is short. It takes little time.
+
+## What you see
+
+Nothing, most of the time. The daemon answers on its own. No
+restart, no prompt.
+
+If the answer does not match, the job is flagged. The founder
+reviews flagged jobs. A real problem is reversed by hand.
+
+## Sharpened
+
+A node caught serving a different model is **sharpened**. The word
+means a cheating node with doctored goods. The flag opens a
+conversation. Retention is `sharpened` too: a member caught
+sharpening leaves the club.
+
+## How to stay clear
+
+- Serve the model your config names.
+- Declare the container your engine loads.
+- Keep the weights whole. The daemon checks every file against the
+  signed entry before the model serves.
+
+## The assurance ladder
+
+A model's **rung** is what the club stands behind when it routes to
+it.
+
+- **hash-verified**: the daemon checked the weights byte by byte.
+  Every attach config produces this rung.
+- **challenge-verified**: the engine passes the challenge right
+  now. The hall mints this rung and takes it back when the set
+  rotates.
+
+The hall routes a model only when its rung meets the hall's floor.
+A member can ask for a higher rung per request. Nobody can ask for
+a lower one.
+
+## Next
+
+- [Sharing your GPU](sharing-your-gpu.md)
+- PROTOCOL.md in the repository holds the challenge wire.

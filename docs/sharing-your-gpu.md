@@ -1,0 +1,165 @@
+# Sharing your GPU
+
+You can offer your machine's idle hours to the club. This page is
+for the member who has a computer with a graphics card.
+
+Helping is optional. You might never do it.
+
+## What you need
+
+- A Linux machine, or an Apple Silicon Mac. An Intel Mac cannot
+  serve.
+- An AI server you already run. vLLM, Radiance, Ollama, and
+  llama-server all work.
+- The `guild` binary. [Using the API](using-the-api.md) shows the
+  download.
+- Your member token, in the config file or `$GUILD_TOKEN`.
+
+## What helping means
+
+You run one small background program on that machine. It is the
+**daemon**. The same `guild` binary carries it.
+
+The daemon connects to the hall. It answers other members'
+requests through your AI server. Your tab earns credit.
+
+Your AI server stays yours. The daemon never starts, stops, or
+updates it. It never converts your models. It meters the club's
+work and honors `guild pause`.
+
+## Attach your engine
+
+One command takes a bare machine to a serving node:
+
+```bash
+guild attach \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b \
+  --container gguf --path /srv/models/qwen3-32b \
+  --quant q4_k_m --context 32768 --hall https://guildhall.example
+```
+
+Each flag is a fact about your model:
+
+- `--engine-url` is where your AI server listens. It must be on
+  this machine.
+- `--model` is the model id.
+- `--container` is the format your engine loads. The table below
+  helps.
+- `--path` is the folder that holds the weights.
+- `--quant` is the quantization.
+- `--context` is the context window. Omit it and the daemon reads
+  it from your engine when the engine states one.
+
+The command mints this machine's identity. It writes the engine
+config. It pins the club's catalog key. Nothing here needs root.
+The daemon runs as you.
+
+Run `guild attach` once per model. A re-run keeps the models
+already in the config.
+
+### Which container is mine
+
+Declare what your engine loads.
+
+| Engine                    | Container      |
+| ------------------------- | -------------- |
+| llama-server, llama-swap  | `gguf`         |
+| vLLM, oMLX                | `safetensors`  |
+| ExLlamaV2                 | `exl2`         |
+| ExLlamaV3                 | `exl3`         |
+| vLLM, TensorFold (NVFP4)  | `nvfp4`        |
+| Radiance                  | `rad`          |
+
+Ollama cannot attach today.
+
+### Let the daemon find the facts
+
+The `guild setup` verbs find the facts for you:
+
+1. `guild setup probe --engine-url <url>` asks the engine what it
+   serves.
+2. `guild setup locate --id <id>` finds the weights on this
+   machine.
+3. `guild setup check --container <c> --path <dir>` reads the
+   folder and counts the bytes.
+
+Then attach with the four facts.
+
+## Start the daemon
+
+The attach command prints the line to run. It looks like this:
+
+```bash
+guild serve --guildhall ws://guildhall.example/node --state ~/.local/state/guild
+```
+
+The state directory holds the identity, the engine config, and the
+pinned key. Run the daemon under systemd so it starts at boot.
+
+## Pause and resume
+
+Your machine is yours. Take it back whenever you need it.
+
+```bash
+guild pause
+```
+
+The daemon stops sending your engine club work. Your engine keeps
+its memory. Your own use at localhost never touches the club.
+
+When you are done:
+
+```bash
+guild resume
+```
+
+Pause is sticky. The daemon stays paused until you resume it, even
+across a restart. Pausing is normal and never mails you.
+
+The daemon does not watch your GPU. It does not step aside on its
+own. You tell it.
+
+## What you earn
+
+Serving earns credit at the model's rate. All your machines earn
+into one tab. [Credit rules](credit-rules.md) explains.
+
+## Your model must be blessed
+
+A model the catalog already carries serves right away. A new model
+needs the founder's approval. The daemon measures your weights and
+drafts the entry itself. The founder approves, and your model
+arrives with the next catalog update. No restart.
+
+If the founder declines, the mail says why. `guild status` shows
+the state of each of your models. [Model proposals](model-proposals.md)
+explains.
+
+## The club checks your engine
+
+The daemon checks your weights in place, byte by byte, against the
+signed entry. Your weights never leave your machine.
+
+From time to time the club sends your engine a test question. It
+compares the answer against the real model. [Challenges](challenges.md)
+explains.
+
+## More than one machine
+
+Run `guild attach` on each one. Every machine mints its own
+identity. All earn into the one tab. Pause each one on its own.
+
+`guild nodes` lists your machines. `guild nodes revoke <id>` kills
+one.
+
+## Change engines
+
+Point the daemon at the new one. Run `guild attach` with the new
+`--engine-url`. The old models leave the offer. The new ones
+arrive.
+
+## Next
+
+- [Challenges](challenges.md)
+- [The guild CLI](guild-cli.md)
+- ENGINES.md in the repository holds the full contract.
