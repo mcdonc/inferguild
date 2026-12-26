@@ -88,6 +88,11 @@ than one aside, or hinging on `, so` or a semicolon between two full
 sentences, or hiding most of its content in parentheses, is a rewrite
 signal: re-read it as a reader and split it.
 
+The chapters are the voice anchor. Read one before writing, such as
+`docs/JOINING.md`, and match its register: short declarative
+sentences, plain verbs, one idea at a time. When a sentence reads
+unlike the chapters, split it or simplify it until it does.
+
 ## Pull request titles
 
 - Every PR created to address a GitHub issue must include that issue's
