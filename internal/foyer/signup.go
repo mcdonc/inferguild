@@ -259,8 +259,10 @@ func (s *Surface) fetchLine() string {
 // shape (#242), run from the binary fetchLine downloaded. The model
 // facts are the member's own — the page names the flags, the member
 // fills them from their engine; an id-only example would be a
-// command attach refuses (#147's floor applies here too). Empty
-// under the same conditions as fetchLine.
+// command attach refuses (#147's floor applies here too). No
+// --hall: the member config saved at cash-in carries it, and the
+// member token with it. Empty under the same conditions as
+// fetchLine.
 func (s *Surface) attachLine() string {
 	origin := s.stampedOrigin()
 	if origin == originPlaceholder || !s.Releases {
@@ -268,8 +270,7 @@ func (s *Surface) attachLine() string {
 	}
 	return "./guild attach --engine-url http://127.0.0.1:8000 \\\n" +
 		"  --model <model-id> --container <gguf|rad|safetensors> \\\n" +
-		"  --path <weights-dir> --quant <quant> --context <tokens> \\\n" +
-		"  --hall " + origin
+		"  --path <weights-dir> --quant <quant> --context <tokens>"
 }
 
 // signupData is the signup page's render: the attestation (who
