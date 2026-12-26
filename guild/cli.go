@@ -193,7 +193,6 @@ names another.`,
 		},
 	)
 	root.AddCommand(
-		// member verbs
 		newJoinCmd(),
 		newAttachCmd(),
 		newNodesCmd(),
@@ -204,7 +203,6 @@ names another.`,
 		newTabCmd(),
 		newLeaderboardCmd(),
 		newInviteCmd(),
-		// serving verbs
 		newServeCmd(),
 		newSetupCmd(),
 		newCatalogCmd(),

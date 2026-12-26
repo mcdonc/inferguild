@@ -51,7 +51,6 @@ func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		log.Error("guildhall: gift", "err", err)
 		return 1
 	}
-	// The books open: the entry, the gift, and both new balances.
 	fmt.Printf("guildhall: gift recorded — entry %d\n", id)
 	line := fmt.Sprintf("  %s → %s: %d groats", from, to, groats)
 	if note != "" {

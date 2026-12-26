@@ -353,10 +353,6 @@ func runServer(cfg serverCfg) int {
 		}
 	}
 
-	// The ledger store (issue #32) opened above, before the hub: the
-	// relay's writers (#33, #34, #36) and the proposal intake (#119)
-	// all write through it.
-
 	// The invitation surface (#117): mounted when a ledger and a
 	// key store are both open — the rows ride the ledger, auth
 	// rides the member tokens. The confirm page mounts with the
