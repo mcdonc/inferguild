@@ -217,6 +217,7 @@ func Validate(d Document) error {
 		for _, check := range []func(*protocol.ModelEntry) error{
 			validateFiles, validateArtifacts, validateRates,
 			validateChallenge, validateAssuranceMin, validateMaxOutput,
+			validateTokSCeiling,
 		} {
 			if err := check(m); err != nil {
 				return err
@@ -256,6 +257,22 @@ func validateMaxOutput(m *protocol.ModelEntry) error {
 			m.ID,
 			m.MaxOutputTokens,
 			m.Context,
+		)
+	}
+	return nil
+}
+
+// validateTokSCeiling pins the plausibility ceiling's shape (#390):
+// zero (absent) defers to the tier band, and a positive ceiling
+// overrides it. A negative ceiling is refused — the flag seam reads
+// a non-positive ceiling as "judges nothing", so a negative would
+// silence the check rather than tighten it.
+func validateTokSCeiling(m *protocol.ModelEntry) error {
+	if m.TokSCeiling < 0 {
+		return fmt.Errorf(
+			"catalog: model %q has a negative tok_s_ceiling — the plausibility "+
+				"ceiling is a rate, never a debt; zero (absent) defers to the tier band",
+			m.ID,
 		)
 	}
 	return nil

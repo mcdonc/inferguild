@@ -107,6 +107,43 @@ func TestPricingAnswersTheSeam(t *testing.T) {
 	}
 }
 
+// TestPricingCeilingOverride pins #390: an entry's own ceiling
+// answers the plausibility seam when positive. The tier band
+// answers when the field is absent — TestPricingAnswersTheSeam
+// pins that half.
+func TestPricingCeilingOverride(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "catalog.json")
+	d := fixtureDoc(1)
+	d.Models[0].TokSCeiling = 250
+	b, err := json.Marshal(d)
+	if err != nil {
+		t.Fatalf("marshal fixture: %v", err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatalf("write catalog: %v", err)
+	}
+	keyPath := filepath.Join(dir, "key.pem")
+	if _, err := catalog.GenerateKey(keyPath); err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	s, err := catalog.Open(catalog.Config{
+		Path:          path,
+		KeyPath:       keyPath,
+		WatchInterval: 5 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	_, ceiling, ok := s.Pricing("mock-8b-q4")
+	if !ok {
+		t.Fatal("the catalog's own model is not found")
+	}
+	if ceiling != 250 {
+		t.Fatalf("ceiling = %v, want the entry's own 250", ceiling)
+	}
+}
+
 func TestFloorAnswersTheSeam(t *testing.T) {
 	s, _, _ := openFixture(t, 1)
 	floor, ok := s.Floor("mock-8b-q4")

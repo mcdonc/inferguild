@@ -347,6 +347,11 @@ func TestValidate(t *testing.T) {
 			"performance class",
 		},
 		{
+			"negative tok_s_ceiling",
+			func(d *catalog.Document) { d.Models[0].TokSCeiling = -1 },
+			"tok_s_ceiling",
+		},
+		{
 			"no files",
 			func(d *catalog.Document) { d.Models[0].Files = nil },
 			"no files",
@@ -534,6 +539,31 @@ func TestValidateMaxOutput(t *testing.T) {
 				err,
 			)
 		}
+	}
+}
+
+// TestValidateTokSCeiling pins the plausibility ceiling's shape
+// (#390): zero (absent) defers to the tier band and a positive
+// ceiling overrides it — both valid. A negative ceiling is a
+// curation typo refused at load: the flag seam reads a non-positive
+// ceiling as "judges nothing", so a negative would silence the
+// check rather than tighten it.
+func TestValidateTokSCeiling(t *testing.T) {
+	for _, ceiling := range []float64{0, 60, 250} {
+		d := fixtureDoc(1)
+		d.Models[0].TokSCeiling = ceiling
+		if err := catalog.Validate(d); err != nil {
+			t.Fatalf("tok_s_ceiling %v refused: %v", ceiling, err)
+		}
+	}
+	d := fixtureDoc(1)
+	d.Models[0].TokSCeiling = -1
+	err := catalog.Validate(d)
+	if err == nil || !strings.Contains(err.Error(), "tok_s_ceiling") {
+		t.Fatalf(
+			"negative ceiling: err %v, want a tok_s_ceiling refusal",
+			err,
+		)
 	}
 }
 
