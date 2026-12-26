@@ -544,10 +544,11 @@ func TestValidateMaxOutput(t *testing.T) {
 
 // TestValidateTokSCeiling pins the plausibility ceiling's shape
 // (#390): zero (absent) defers to the tier band and a positive
-// ceiling overrides it — both valid. A negative ceiling is a
-// curation typo refused at load: the flag seam reads a non-positive
-// ceiling as "judges nothing", so a negative would silence the
-// check rather than tighten it.
+// ceiling replaces it — both valid. A negative ceiling is a
+// curation typo refused at load, and a ceiling below the tier's
+// floor is refused too: admission (#62) pins nodes at or above
+// the floor, so a sub-floor ceiling flags every job every
+// admitted node serves.
 func TestValidateTokSCeiling(t *testing.T) {
 	for _, ceiling := range []float64{0, 60, 250} {
 		d := fixtureDoc(1)
@@ -556,14 +557,24 @@ func TestValidateTokSCeiling(t *testing.T) {
 			t.Fatalf("tok_s_ceiling %v refused: %v", ceiling, err)
 		}
 	}
-	d := fixtureDoc(1)
-	d.Models[0].TokSCeiling = -1
-	err := catalog.Validate(d)
-	if err == nil || !strings.Contains(err.Error(), "tok_s_ceiling") {
-		t.Fatalf(
-			"negative ceiling: err %v, want a tok_s_ceiling refusal",
-			err,
-		)
+	for _, tc := range []struct {
+		name    string
+		ceiling float64
+	}{
+		{"negative", -1},
+		{"below the tier floor", 24},
+	} {
+		d := fixtureDoc(1)
+		d.Models[0].TokSCeiling = tc.ceiling
+		err := catalog.Validate(d)
+		if err == nil || !strings.Contains(err.Error(), "tok_s_ceiling") {
+			t.Fatalf(
+				"%s ceiling %v: err %v, want a tok_s_ceiling refusal",
+				tc.name,
+				tc.ceiling,
+				err,
+			)
+		}
 	}
 }
 

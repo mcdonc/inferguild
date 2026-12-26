@@ -262,17 +262,31 @@ func validateMaxOutput(m *protocol.ModelEntry) error {
 	return nil
 }
 
-// validateTokSCeiling pins the plausibility ceiling's shape (#390):
-// zero (absent) defers to the tier band, and a positive ceiling
-// overrides it. A negative ceiling is refused — the flag seam reads
-// a non-positive ceiling as "judges nothing", so a negative would
-// silence the check rather than tighten it.
+// validateTokSCeiling pins the plausibility ceiling's shape
+// (#390): zero (absent) defers to the tier band, and a positive
+// ceiling replaces it. A negative ceiling is refused — a rate is
+// never negative. A ceiling below the tier's own floor is refused
+// too: admission (#62) pins nodes at or above the floor, so a
+// sub-floor ceiling flags every job every admitted node serves —
+// the flood that the flag seam's quiet-when-unset posture guards
+// against, read from the other side.
 func validateTokSCeiling(m *protocol.ModelEntry) error {
 	if m.TokSCeiling < 0 {
 		return fmt.Errorf(
 			"catalog: model %q has a negative tok_s_ceiling — the plausibility "+
 				"ceiling is a rate, never a debt; zero (absent) defers to the tier band",
 			m.ID,
+		)
+	}
+	if t, ok := TierOf(m.TierMin); ok && m.TokSCeiling > 0 &&
+		m.TokSCeiling < t.TokSMin {
+		return fmt.Errorf(
+			"catalog: model %q sets tok_s_ceiling %v below its tier's floor "+
+				"%v — admission pins nodes at or above the floor, so a sub-floor "+
+				"ceiling flags every job every admitted node serves",
+			m.ID,
+			m.TokSCeiling,
+			t.TokSMin,
 		)
 	}
 	return nil

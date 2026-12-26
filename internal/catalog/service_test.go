@@ -108,9 +108,13 @@ func TestPricingAnswersTheSeam(t *testing.T) {
 }
 
 // TestPricingCeilingOverride pins #390: an entry's own ceiling
-// answers the plausibility seam when positive. The tier band
-// answers when the field is absent — TestPricingAnswersTheSeam
-// pins that half.
+// answers the plausibility seam when positive, replacing the tier
+// band. The band answers when the field is absent —
+// TestPricingAnswersTheSeam pins that half. Both directions of
+// the replacement are the same mechanism, so one override value
+// pins it: the founder may raise the ceiling above the band or
+// lower it to the floor's edge, and Validate holds the range
+// (never below the floor, never negative).
 func TestPricingCeilingOverride(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "catalog.json")
