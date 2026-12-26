@@ -31,24 +31,33 @@ prints an API key per app.</p>
 {{end}}
 <p>Point any OpenAI-compatible app at the hall's <code>/v1</code> with
 your API key.</p>
-<p>Using pi? The guild ships a pi extension that discovers the
-served model list live, so the picker never rots. Download
-<code>pi/extensions/inferguild.ts</code> from the guild's repo
-(<code>github.com/mcdonc/inferguild</code>) into
-<code>~/.pi/agent/extensions/</code>, mint a key for pi
-(<code>guild issue --label pi</code>), and point pi's
-<code>settings.json</code> (<code>~/.pi/agent/settings.json</code>)
-at the guild: the <code>inferguild</code> block's <code>hall</code>
-is {{if .Origin}}<code>{{.Origin}}</code>{{else}}this page's address{{end}}
-and its <code>apiKey</code> is the key you minted (or
-<code>apiKeyFile</code>, the path to a file holding it). Restart pi.</p>
+<p>Using pi? The guild ships a pi extension that adds this
+hall's models to pi's model list automatically. To set it up:</p>
+<ol>
+<li>Download <code>pi/extensions/inferguild.ts</code> from the
+guild's repo (<code>github.com/mcdonc/inferguild</code>) into
+<code>~/.pi/agent/extensions/</code>.</li>
+<li>Mint a key for pi: run <code>guild issue --label pi</code>.</li>
+<li>Open <code>~/.pi/agent/settings.json</code> and add an
+<code>inferguild</code> block:
+<pre>{
+  "inferguild": {
+    "hall": "{{if .Origin}}{{.Origin}}{{else}}this page's address{{end}}",
+    "apiKey": "sk_..."
+  }
+}</pre>
+The <code>apiKey</code> is the key you just minted. You can use
+<code>apiKeyFile</code>, a path to a file holding the key, instead
+of <code>apiKey</code>.</li>
+<li>Restart pi.</li>
+</ol>
 <h2>share a GPU (optional)</h2>
 <p>Have a machine with a graphics card? Share it, if you like.</p>
 {{if .Attach}}
-<p>Attach the machine you fetched — the member token is prompted, and
-your engine stays yours. The model facts are yours to fill: the
-container your engine loads, the folder holding the weights, the
-quant, the context window:</p>
+<p>Attach the machine you fetched — the member token comes from the
+guild config you saved, and your engine stays yours. The model facts
+are yours to fill: the container your engine loads, the folder
+holding the weights, the quant, the context window:</p>
 <pre>{{.Attach}}</pre>
 <p>then: nothing. <code>guild attach</code> mints the machine's
 identity with your member token and writes its config — the machine

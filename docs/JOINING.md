@@ -89,9 +89,9 @@ difference is that the computers answering you belong to your
 friends.
 
 Using pi? Install the guild's provider extension from this repo
-(`pi/extensions/inferguild.ts`, see `pi/README.md`). It discovers
-the served model list live from the guildhall, so the picker never
-rots. Pi's footer hard-codes a `$` glyph and has no currency
+(`pi/extensions/inferguild.ts`, see `pi/README.md`). It adds your
+hall's models to pi's model list
+automatically. Pi's footer hard-codes a `$` glyph and has no currency
 field, so the extension supplies no cost rate and shows no cost
 tab. The ledger's groats stay on the guild side. Point pi's
 `settings.json` at the guild (`hall`, and the key as `apiKey` or via
@@ -173,8 +173,8 @@ at it:
   --quant q4_k_m --context 32768 --hall https://guildhall.example
 ```
 
-The command asks for your member token (or reads it from
-`$GUILD_TOKEN`, the config's token or tokenfile, or a pipe), mints this
+The command reads your member token from
+`$GUILD_TOKEN`, the config's token or tokenfile, or a pipe, mints this
 machine's node identity, writes the engine config, and pins the
 club's catalog trust root from the hall's public release route.
 One command takes a bare machine to a serving node. Nothing here
@@ -372,8 +372,8 @@ the state dir, and nothing needs sudo.
    --hall <guildhall>`. Context is the one fact that derives: omit
    `--context` and attach reads `max_model_len` from the engine's
    model list where the engine states one.
-   The member token is prompted (or read from `$GUILD_TOKEN`, the
-   config's token or tokenfile, or a pipe); the machine's identity is minted
+   The member token is read from `$GUILD_TOKEN`, the config's
+   token or tokenfile, or a pipe; the machine's identity is minted
    and the config written through the same validators the daemon
    boots with. Idempotent; a re-run is safe, and an existing
    config's models are kept. One model per run — a machine serving
