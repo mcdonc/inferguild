@@ -37,7 +37,7 @@ func FuzzMemberConfig(f *testing.F) {
 	f.Add([]byte("hall: [unclosed\n"))
 	f.Add([]byte("hall:\t\"tab\tindented\"\n"))
 	// Truncated mid-write (issue #364): a crashed save hands the
-	// loader a prefix of a valid member config, at any byte.
+	// loader a prefix of a valid member config, at sampled offsets.
 	for _, cut := range []int{5, 13, 25, 31, 45} {
 		full := "hall: http://127.0.0.1:8093\n" +
 			"tokenfile: /home/member/.config/guild/token\n"
@@ -93,7 +93,7 @@ func FuzzEngineConfig(f *testing.F) {
 	f.Add([]byte(`[1,2]`))
 	f.Add([]byte(`{"identity":`))
 	// Truncated mid-write (issue #364): a crashed save hands the
-	// loader a prefix of a valid engine config, at any byte.
+	// loader a prefix of a valid engine config, at sampled offsets.
 	for _, cut := range []int{1, 14, 30, 47, 73, 101, 137} {
 		full := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
 			`"parallel":2,"models":[{"id":"mock-8b-q4","container":"gguf",` +

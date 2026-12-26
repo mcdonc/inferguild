@@ -28,7 +28,9 @@ func FuzzConfigFile(f *testing.F) {
 	f.Add([]byte("- a\n- b\n"))
 	f.Add([]byte("addr: [unclosed\n"))
 	// Truncated mid-write (issue #364): a crashed config write hands
-	// the loader a prefix of a valid document, at any byte.
+	// the loader a prefix of a valid document, at sampled offsets
+	// (the sweep's every-offset guarantees live in the protocol
+	// package's decoder tests; this corpus samples the same terrain).
 	for _, cut := range []int{3, 9, 14, 21, 33, 41, 57} {
 		full := "addr: hall.example:8093\nauth: false\nrate: 5\n" +
 			"backup-keep: 7\nmax-tok-s: 250\nbackup-interval: 48h\n"

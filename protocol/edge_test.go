@@ -10,6 +10,7 @@ package protocol
 import (
 	"encoding/json"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,16 +53,27 @@ func fuzzProposalFrame(t *testing.T) string {
 	return string(b)
 }
 
-// TestDecodeEveryTruncation walks every prefix of every valid frame:
-// a mid-stream disconnect hands the decoder a cut frame, and the
-// receiver's contract is the fuzz target's own — exactly one of
-// message and error, never a panic, and a decoded *Unknown re-emits
-// verbatim or Marshal refuses it by name. Mutation fuzzing reaches
-// these neighborhoods eventually; the sweep holds them on every run.
+// TestDecodeEveryTruncation walks every byte prefix of every valid
+// frame — a mid-stream disconnect hands the decoder a cut frame —
+// and every prefix closed early with a `}` (a sender that emitted a
+// structurally partial object, its trailing fields dropped). The
+// bare prefixes are never valid JSON — a single JSON object's outer
+// brace does not close until the last byte — so they pin the
+// invalid-frame refusal path. The closed-early forms do reach the
+// typed decode path with partial data: a job.start carrying an
+// envelope and nothing else decodes, and the receiver's contract is
+// the fuzz target's own — exactly one of message and error, never a
+// panic, and a decoded *Unknown re-emits verbatim or Marshal
+// refuses it by name. Mutation fuzzing reaches these neighborhoods
+// eventually; the sweep holds them on every run.
 func TestDecodeEveryTruncation(t *testing.T) {
 	for _, frame := range truncationFrames(t) {
+		forms := make([]string, 0, 2*len(frame)+2)
 		for i := 0; i <= len(frame); i++ {
-			b := []byte(frame[:i])
+			forms = append(forms, frame[:i], frame[:i]+"}")
+		}
+		for _, form := range forms {
+			b := []byte(form)
 			msg, err := Decode(b)
 			if (err != nil) != (msg == nil) {
 				t.Fatalf("Decode(%q) = (%v, %v): exactly one of message "+
@@ -115,7 +127,8 @@ func TestDecodeHugeValues(t *testing.T) {
 	}
 	for _, wire := range overflow {
 		if _, err := Decode([]byte(wire)); err == nil {
-			t.Errorf("Decode(%q) succeeded, want a refusal", wire[:64])
+			t.Errorf("Decode(%q) succeeded, want a refusal",
+				wire[:min(len(wire), 64)])
 		}
 	}
 
@@ -125,8 +138,9 @@ func TestDecodeHugeValues(t *testing.T) {
 		t.Error("Decode of 10001-deep nesting succeeded, want a refusal")
 	}
 
-	// In-range extremes are values, not refusals: MaxInt64 in every
-	// integer width on the wire, and a string a full frame wide.
+	// In-range extremes are values, not refusals: MaxInt64 in the
+	// wire's 64-bit integer fields, MaxInt32 in an int field, and a
+	// string a full frame wide.
 	m, err := Decode([]byte(
 		`{"v":1,"type":"welcome","mid":"m","ts":"2025-01-01T00:00:00Z",` +
 			`"heartbeat_s":9223372036854775807,"catalog_version":2147483647,` +
@@ -135,7 +149,10 @@ func TestDecodeHugeValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("welcome at the int extremes: %v", err)
 	}
-	w := m.(*Welcome)
+	w, ok := m.(*Welcome)
+	if !ok {
+		t.Fatalf("welcome at the int extremes decoded to %T", m)
+	}
 	if w.HeartbeatS != math.MaxInt64 || w.CatalogVersion != math.MaxInt32 {
 		t.Fatalf("welcome extremes decoded as %+v", *w)
 	}
@@ -148,7 +165,10 @@ func TestDecodeHugeValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hello with a MaxFrameBytes-scale node_id: %v", err)
 	}
-	h := m.(*Hello)
+	h, ok := m.(*Hello)
+	if !ok {
+		t.Fatalf("hello with a huge node_id decoded to %T", m)
+	}
 	if len(h.NodeID) != len(big) {
 		t.Fatalf("huge node_id decoded as %d bytes, want %d",
 			len(h.NodeID), len(big))
@@ -209,7 +229,7 @@ func TestRoundTripEdgeValues(t *testing.T) {
 		},
 		{
 			"capacity nil lists",
-			&Capacity{Envelope: edgeEnv(TypeCapacity, "m", testTime)},
+			&Capacity{Envelope: env(TypeCapacity, "m")},
 		},
 		{
 			"capacity empty lists",
@@ -319,17 +339,7 @@ func TestRoundTripEdgeValues(t *testing.T) {
 				Challenge: strings.Repeat("c", MaxChallengeIDLen),
 				Model:     strings.Repeat("m", MaxChallengeIDLen),
 				Signature: "ed25519:x",
-				Probes: repeatN(MaxChallengeProbes, func() ChallengeProbe {
-					return ChallengeProbe{
-						ID: "p", Kind: ChallengeLogprob,
-						Messages: []ChatMessage{
-							{Role: "user", Content: json.RawMessage(`"x"`)},
-						},
-						MaxTokens:   MaxChallengeTokens,
-						Temperature: ptr(2.0),
-						TopLogprobs: MaxChallengeTopLogprobs,
-					}
-				}),
+				Probes:    probesAtTheCaps(),
 			},
 		},
 		{
@@ -426,11 +436,24 @@ func TestRoundTripEdgeValues(t *testing.T) {
 	}
 }
 
-// repeatN builds n copies of a probe for the at-the-cap case.
-func repeatN(n int, mk func() ChallengeProbe) []ChallengeProbe {
-	probes := make([]ChallengeProbe, n)
+// probesAtTheCaps builds a probe set with every count and bound at
+// its cap: MaxChallengeProbes probes, MaxChallengeTokens tokens,
+// MaxChallengeTopLogprobs alternatives, and distinct ids — the set
+// both round-trips and passes ValidateChallenge, so the wire edges
+// and the validator's acceptance edge stay the same fixture.
+func probesAtTheCaps() []ChallengeProbe {
+	probes := make([]ChallengeProbe, MaxChallengeProbes)
 	for i := range probes {
-		probes[i] = mk()
+		probes[i] = ChallengeProbe{
+			ID:   "p_" + strconv.Itoa(i),
+			Kind: ChallengeLogprob,
+			Messages: []ChatMessage{
+				{Role: "user", Content: json.RawMessage(`"x"`)},
+			},
+			MaxTokens:   MaxChallengeTokens,
+			Temperature: ptr(2.0),
+			TopLogprobs: MaxChallengeTopLogprobs,
+		}
 	}
 	return probes
 }
@@ -485,7 +508,10 @@ func TestVersionSkewOldClientFrames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("old-client stream.done: %v", err)
 	}
-	sd := m.(*StreamDone)
+	sd, ok := m.(*StreamDone)
+	if !ok {
+		t.Fatalf("old-client stream.done decoded to %T", m)
+	}
 	if sd.UsageReport.CachedPromptTokens != 0 {
 		t.Fatalf("absent cached count fabricated: %+v", sd.UsageReport)
 	}
@@ -500,7 +526,10 @@ func TestVersionSkewOldClientFrames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("old-client hello: %v", err)
 	}
-	h := m.(*Hello)
+	h, ok := m.(*Hello)
+	if !ok {
+		t.Fatalf("old-client hello decoded to %T", m)
+	}
 	if family, version := ParseEngineIdentity(h.Daemon.Engine); family != "" ||
 		version != "" {
 		t.Fatalf("blank engine identity split to %q, %q", family, version)
@@ -524,7 +553,10 @@ func TestVersionSkewOldClientFrames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("old catalog: %v", err)
 	}
-	cu := m.(*CatalogUpdate)
+	cu, ok := m.(*CatalogUpdate)
+	if !ok {
+		t.Fatalf("old catalog decoded to %T", m)
+	}
 	e := cu.Catalog.Models[0]
 	if len(e.Artifacts) != 0 || e.Rates != nil || e.Challenge != nil ||
 		e.AssuranceMin != "" || e.MaxOutputTokens != 0 || e.Reasoning {
