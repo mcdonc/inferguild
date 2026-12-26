@@ -94,6 +94,127 @@ var (
 	fuzzNoType = `{"v":1,"mid":"m15","ts":"2025-01-01T00:00:00Z"}`
 )
 
+// wireSeedFrames is every well-formed seed frame, shared by the
+// truncation sweep and the fuzz corpus: the seeds the mutation
+// engine starts from, and the frames every prefix of which a
+// dead connection can hand the decoder.
+var wireSeedFrames = []string{
+	fuzzHello, fuzzWelcome, fuzzCapacity, fuzzJobStart, fuzzJobReject,
+	fuzzJobCancel, fuzzChallengeDispatch, fuzzChallengeResult,
+	fuzzModelPropose, fuzzStreamDelta, fuzzStreamDone, fuzzStreamError,
+	fuzzProtoError, fuzzUnknownType, fuzzNoType,
+}
+
+// addSkewSeeds seeds the version and field-skew shapes (issue #364):
+// frames whose v the handshake would refuse (0, negative, the
+// future) still reach Decode — version policy is the session's
+// call — and Decode must answer with the message or an error, the
+// same as any other frame. A bad-typed v and a null v are bad
+// frames; an old client's frame missing whole objects (gpu, daemon,
+// request, ts) decodes to zero values, never a crash.
+func addSkewSeeds(f *testing.F) {
+	for _, v := range []string{
+		`0`, `-1`, `2`, `999999999`, `"one"`, `null`, `1.5`,
+		`9223372036854775808`,
+	} {
+		f.Add([]byte(
+			`{"v":` + v +
+				`,"type":"hello","mid":"m","ts":"2025-01-01T00:00:00Z",` +
+				`"node_id":"n","token":"t"}`,
+		))
+	}
+	f.Add([]byte(
+		`{"v":1,"type":"capacity","mid":"m","ts":"2025-01-01T00:00:00Z",` +
+			`"gpu":null,"engine":null,"bench":null,"models":null,` +
+			`"queue":null}`,
+	))
+	f.Add([]byte(
+		`{"v":1,"type":"hello","mid":"m","ts":"2025-01-01T00:00:00Z","daemon":null}`,
+	))
+	f.Add([]byte(
+		`{"v":1,"type":"job.start","mid":"m","ts":"2025-01-01T00:00:00Z",` +
+			`"job":"j","model":"m","request":null}`,
+	))
+	f.Add([]byte(`{"v":1,"type":"error","mid":"m","ts":null,"code":"x"}`))
+	f.Add([]byte(
+		`{"v":1,"type":"hello","mid":"m","ts":"2025-01-01T00:00:00Z",` +
+			`"node_id":"n","token":"t","v":2}`,
+	))
+}
+
+// addTruncationSeeds seeds the mid-stream disconnect shapes (issue
+// #364): a connection that dies mid-frame hands the decoder a
+// prefix of a valid frame. The cut positions sample the frames'
+// neighborhoods — inside strings, at punctuation boundaries, at the
+// first byte, and one byte short of the whole frame — and the
+// deterministic sweep (TestDecodeEveryTruncation) walks every offset
+// plus the closed-early forms; these seeds point the mutation engine
+// at the prefix terrain.
+func addTruncationSeeds(f *testing.F) {
+	for _, cut := range []int{1, 17, 31, 59, 73, 87, 105, 179, 251} {
+		frames := []string{
+			fuzzHello, fuzzJobStart, fuzzChallengeDispatch,
+		}
+		for _, frame := range frames {
+			if cut < len(frame) {
+				f.Add([]byte(frame[:cut]))
+			}
+		}
+	}
+	for _, frame := range wireSeedFrames {
+		f.Add([]byte(frame[:len(frame)-1]))
+	}
+}
+
+// addHugeSeeds seeds the hostile-size shapes (issue #364): integer
+// overflow on the welcome and error numeric fields, a float past
+// float64's range on a challenge-result field, a 64 KiB string (a
+// sixteenth of MaxFrameBytes; the deterministic test pins the
+// full-scale case), a timestamp outside RFC3339's years, and nesting
+// an order of magnitude inside encoding/json's limit (the
+// deterministic sweep pins the past-the-limit refusal). Every one
+// is an error or a value, never a panic; TestDecodeHugeValues pins
+// each refusal by name.
+func addHugeSeeds(f *testing.F) {
+	f.Add([]byte(
+		`{"v":1,"type":"welcome","mid":"m","ts":"2025-01-01T00:00:00Z",` +
+			`"heartbeat_s":9223372036854775807}`,
+	))
+	f.Add([]byte(
+		`{"v":1,"type":"welcome","mid":"m","ts":"2025-01-01T00:00:00Z",` +
+			`"heartbeat_s":9223372036854775808}`,
+	))
+	f.Add([]byte(
+		`{"v":99999999999999999999,"type":"error","mid":"m",` +
+			`"ts":"2025-01-01T00:00:00Z"}`,
+	))
+	f.Add([]byte(
+		`{"v":1,"type":"challenge.result","mid":"m",` +
+			`"ts":"2025-01-01T00:00:00Z","probes":[{"probe":"p",` +
+			`"logprobs":[{"token":"t","logprob":1e999}]}]}`,
+	))
+	f.Add([]byte(
+		`{"v":1,"type":"hello","mid":"m","ts":"10000-01-01T00:00:00Z",` +
+			`"node_id":"n"}`,
+	))
+	f.Add([]byte(
+		`{"v":1,"type":"hello","mid":"m","ts":"2025-01-01T00:00:00Z",` +
+			`"node_id":"` +
+			strings.Repeat("n", 1<<16) + `","token":"t"}`,
+	))
+	f.Add([]byte(
+		`{"v":1,"type":"job.start","mid":"m","ts":"2025-01-01T00:00:00Z",` +
+			`"job":"j","model":"m","request":{"messages":[{"role":"user",` +
+			`"content":"` +
+			strings.Repeat("雪", 4096) + `"}]}}`,
+	))
+	deep := strings.Repeat("[", 1025) + strings.Repeat("]", 1025)
+	f.Add([]byte(
+		`{"v":1,"type":"hello","mid":"m","ts":"2025-01-01T00:00:00Z",` +
+			`"x":` + deep + `}`,
+	))
+}
+
 // FuzzDecode throws arbitrary bytes at the frame decoder. Every
 // WebSocket frame a hall receives passes through it, so the
 // invariant is the receiver's whole contract: an error or a
@@ -122,6 +243,9 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte(fuzzStreamError))
 	f.Add([]byte(fuzzProtoError))
 	f.Add([]byte(fuzzUnknownType))
+	addSkewSeeds(f)
+	addTruncationSeeds(f)
+	addHugeSeeds(f)
 	f.Fuzz(func(t *testing.T, b []byte) {
 		msg, err := Decode(b)
 		if (err != nil) != (msg == nil) {
@@ -177,6 +301,19 @@ func FuzzChatRequestUnmarshal(f *testing.F) {
 	f.Add([]byte(`[1,2]`))
 	f.Add([]byte(`"body"`))
 	f.Add([]byte(`{"messages":`))
+	f.Add([]byte(`{"messages":[[]]}`))
+	f.Add([]byte(`{"messages":[{"role":[]}]}`))
+	f.Add([]byte(`{"messages":[{"role":"user"},{"role":"user"}]}`))
+	f.Add([]byte(`{"max_completion_tokens":9223372036854775807}`))
+	f.Add([]byte(`{"max_completion_tokens":9223372036854775808}`))
+	f.Add([]byte(`{"max_tokens":-9223372036854775808}`))
+	f.Add([]byte(`{"temperature":1e999}`))
+	f.Add([]byte(`{"messages":[{"role":"雪花","content":"🛡"}],"custom":"\ufffd"}`))
+	f.Add([]byte(`{"stream":true,"stream":false}`))
+	f.Add([]byte(
+		`{"messages":[{"role":"user","content":"` +
+			strings.Repeat("雪", 4096) + `"}]}`,
+	))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		var r ChatRequest
 		if err := json.Unmarshal(b, &r); err != nil {
@@ -225,6 +362,11 @@ func FuzzChatMessageUnmarshal(f *testing.F) {
 	f.Add([]byte(`[1,2]`))
 	f.Add([]byte(`"msg"`))
 	f.Add([]byte(`{"role":`))
+	f.Add([]byte(`{"role":"user","role":"assistant"}`))
+	f.Add([]byte(`{"role":"雪花","content":"🛡\n\t\"\\"}`))
+	f.Add([]byte(
+		`{"role":"user","content":"` + strings.Repeat("雪", 4096) + `"}`,
+	))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		var m ChatMessage
 		if err := json.Unmarshal(b, &m); err != nil {
@@ -408,6 +550,37 @@ func FuzzValidateChallenge(f *testing.F) {
 		`"messages":[{"role":"user","content":"x"}],"max_tokens":1,` +
 		`"top_logprobs":1}]}`))
 	f.Add([]byte(`{"challenge":`))
+	f.Add([]byte(
+		`{"challenge":"` + strings.Repeat("c", 128) +
+			`","model":"m","probes":[{"id":"p1","kind":"logprob",` +
+			`"messages":[{"role":"user","content":"x"}],` +
+			`"max_tokens":64,"top_logprobs":5}]}`,
+	))
+	f.Add([]byte(
+		`{"challenge":"c","model":"m","probes":[{"id":"` +
+			strings.Repeat("p", 129) +
+			`","kind":"canary","messages":[{"role":"user",` +
+			`"content":"x"}],"max_tokens":1}]}`,
+	))
+	f.Add([]byte(
+		`{"challenge":"c","model":"m","probes":[{"id":"p1",` +
+			`"kind":"canary","messages":[{"role":"user","content":"x"}],` +
+			`"max_tokens":64,"temperature":2},{"id":"p2","kind":"canary",` +
+			`"messages":[{"role":"user","content":"x"}],` +
+			`"max_tokens":64,"temperature":-1}]}`,
+	))
+	f.Add([]byte(
+		`{"challenge":"雪花","model":"🛡","probes":[{"id":"p1",` +
+			`"kind":"canary","messages":[{"role":"user","content":"雪"}],` +
+			`"max_tokens":64}]}`,
+	))
+	f.Add([]byte(
+		`{"challenge":"c","model":"m","probes":` +
+			strings.Repeat(
+				`{"id":"p","kind":"canary","messages":[{"role":"user",`+
+					`"content":"x"}],"max_tokens":1},`, 9,
+			) + `]}`,
+	))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		var d ChallengeDispatch
 		if err := json.Unmarshal(b, &d); err != nil {
@@ -435,6 +608,18 @@ func FuzzValidateModelPropose(f *testing.F) {
 	f.Add([]byte(`{"model":"m","quant":"q","container":"nope","context":1,` +
 		`"engine":"e","files":[]}`))
 	f.Add([]byte(`{"model":`))
+	f.Add([]byte(
+		`{"model":"` + strings.Repeat("m", 129) +
+			`","quant":"q","container":"gguf","context":1,` +
+			`"engine":"e","files":[{"name":"m.gguf","sha256":"` +
+			fuzzDigest + `","bytes":9223372036854775807}]}`,
+	))
+	f.Add([]byte(
+		`{"model":"雪花","quant":"q","container":"safetensors",` +
+			`"context":9223372036854775807,"engine":"🛡",` +
+			`"files":[{"name":"m.safetensors","sha256":"` + fuzzDigest +
+			`","bytes":1}]}`,
+	))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		var p ModelPropose
 		if err := json.Unmarshal(b, &p); err != nil {
