@@ -395,8 +395,8 @@ func (h *Hub) nextMID() string {
 // the complete message, envelope included (Marshal's checks apply).
 // ErrNodeOffline means the node has no live session — the routing
 // decision was stale, or the session died before its handshake's
-// frames were out; a
-// write error means the connection died mid-send. coder/websocket
+// frames were out. A write error means the connection died
+// mid-send. coder/websocket
 // serializes writes internally, so Send is safe beside the ping loop
 // and the session's own replies.
 //

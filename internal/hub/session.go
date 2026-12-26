@@ -65,9 +65,9 @@ func (s *session) run() {
 	defer s.cleanup()
 	s.conn.SetReadLimit(s.hub.cfg.ReadLimit)
 	if err := s.handshake(); err != nil {
-		// Covers every pre-steady-state exit: a bad first frame, a
-		// refused hello, and a catch-up catalog send that failed on
-		// a connection already past its welcome.
+		// A pre-steady-state exit: a bad first frame, a refused
+		// hello, or a send that failed on a dead connection — the
+		// welcome, the catalog frames, or the catch-up after them.
 		s.hub.log.Debug("node session ended before steady state",
 			"remote", s.remote, "node_id", s.nodeID, "err", err)
 		return
