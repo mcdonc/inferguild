@@ -8,9 +8,6 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/pause"
 )
 
-// TestManualPauseLifecycle pins the member's half of #22: pause
-// moves active→manual, a second pause is a no-op, resume returns to
-// active, and resume while active is a no-op.
 func TestManualPauseLifecycle(t *testing.T) {
 	a := pause.New(slog.New(slog.DiscardHandler))
 	if a.Kind() != pause.KindActive || a.Paused() {
@@ -39,9 +36,6 @@ func TestManualPauseLifecycle(t *testing.T) {
 	}
 }
 
-// TestEffectsRunOnTransition pins the wiring shape main uses: the
-// effects see the new kind and the reason, run before the call
-// returns, and run only for accepted transitions.
 func TestEffectsRunOnTransition(t *testing.T) {
 	a := pause.New(slog.New(slog.DiscardHandler))
 	var calls []string
@@ -49,7 +43,7 @@ func TestEffectsRunOnTransition(t *testing.T) {
 		calls = append(calls, to.String()+":"+reason)
 	})
 	a.Pause("member said stop")
-	a.Pause("again") // no-op: no effect
+	a.Pause("again")
 	a.Resume()
 	want := []string{"manual:member said stop", "active:"}
 	if len(calls) != len(want) {
@@ -62,8 +56,6 @@ func TestEffectsRunOnTransition(t *testing.T) {
 	}
 }
 
-// TestChangesPoked pins the on-change poke: every accepted
-// transition lands a token; refused transitions land none.
 func TestChangesPoked(t *testing.T) {
 	a := pause.New(slog.New(slog.DiscardHandler))
 	select {
@@ -75,7 +67,7 @@ func TestChangesPoked(t *testing.T) {
 	if _, ok := <-a.Changes(); !ok {
 		t.Fatal("no poke after pause")
 	}
-	a.Pause("two") // no-op
+	a.Pause("two")
 	select {
 	case <-a.Changes():
 		t.Fatal("no-op transition poked a change")

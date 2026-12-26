@@ -16,24 +16,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
-// identifyOf builds the relay's Identify seam (#53, #133): the
-// api-key store's word on the presented Bearer token, plus the
-// ledger member it names — a first request from a fresh member
-// EnsureMembers the account before any row or entry can carry the
-// name. The prefix routes the credential: an API key (sk_) is
-// looked up and its label rides out beside the member; a member
-// token (mt_) and everything else refuse — the
-// member token is the account root, and the OpenAI surface stopped
-// taking it with #133. When the
-// ensure fails (a broken store), the member keeps full service and
-// nothing bills: the floor gate reads an absent balance, the row
-// and the entry die on the members foreign key, and the error logs
-// a request leaves behind are the loudness — the post never refuses
-// (#34's rule). The stricter road, a 503 on ensure failure, stays
-// out: it would let a ledger outage take the guild's whole surface
-// down. memberTokens or apiKeys nil (the dev loop's --auth=false) returns nil:
-// relay.New's default answers ("dev", "", true), and the seam stays
-// as #17 and #33 built it.
 func identifyOf(
 	memberTokens membertoken.Store,
 	apiKeys apikey.Store,

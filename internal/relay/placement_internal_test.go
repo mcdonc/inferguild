@@ -29,20 +29,19 @@ func TestWeightOfDefensivePaths(t *testing.T) {
 		{"good", 0.5},
 		{"zero", 0},
 		{"one", 1},
-		{"neg", 1},    // neutral, not a bench block
-		{"nan", 1},    // neutral, not a sort breaker
-		{"above", 1},  // neutral, not extra trust
-		{"inf", 1},    // neutral
-		{"neginf", 1}, // neutral
-		{"absent", 1}, // no window history: neutral
+		{"neg", 1}, // neutral, not a bench block
+		{"nan", 1},
+		{"above", 1},
+		{"inf", 1},
+		{"neginf", 1},
+		{"absent", 1},
 	}
 	for _, c := range cases {
 		if got := weightOf(weights, c.id); got != c.want {
 			t.Errorf("weightOf(%q) = %v, want %v", c.id, got, c.want)
 		}
 	}
-	// A nil map (no weigher wired) reads neutral for everyone — the
-	// pre-#269 shape.
+
 	if got := weightOf(nil, "anything"); got != 1 {
 		t.Errorf("weightOf(nil, ...) = %v, want 1", got)
 	}

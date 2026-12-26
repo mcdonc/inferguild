@@ -98,15 +98,10 @@ type admission struct {
 	samples map[admitKey][]decodeSample // oldest first, pruned on touch
 }
 
-// newAdmission builds the tracker on the relay's clock.
 func newAdmission(now func() time.Time) *admission {
 	return &admission{now: now, samples: make(map[admitKey][]decodeSample)}
 }
 
-// record files one job's decode measurement. Invalid measurements
-// (a zero window, no tokens after the first delta) never reach
-// here — meter.decode already refused them — but a defensive
-// refusal here too keeps the ring honest whatever calls.
 func (a *admission) record(nodeID, model string, toks int64, secs float64) {
 	if toks <= 0 || secs <= 0 {
 		return
@@ -123,14 +118,6 @@ func (a *admission) record(nodeID, model string, toks int64, secs float64) {
 		decodeSample{at: now, toks: toks, secs: secs}), now)
 }
 
-// gated answers the admission gate for one node+model against the
-// model's floor: the recent samples' time-weighted mean rate, and
-// whether it sits strictly below the floor with enough evidence to
-// say so. A rate exactly at the floor is inside it, the same
-// inside-ness #36's ceiling keeps. The returned rate, sample count,
-// and token count feed the refusal's log line — the operator's clue
-// lives in the guildhall's log, because the client sees only the
-// honest model_not_found.
 func (a *admission) gated(
 	nodeID, model string,
 	floor float64,
@@ -166,8 +153,6 @@ func (a *admission) gated(
 	return rate, len(s), sumToks, rate < floor
 }
 
-// pruneDecode drops a ring's stale samples (older than the recent
-// window) and caps its length at the ring bound, oldest first.
 func pruneDecode(s []decodeSample, now time.Time) []decodeSample {
 	cut := now.Add(-decodeWindow)
 	stale := 0
@@ -183,13 +168,6 @@ func pruneDecode(s []decodeSample, now time.Time) []decodeSample {
 	return s
 }
 
-// recordDecode files one finished job's decode-rate measurement
-// (#62). meterTerminal is the funnel every terminal path lands in;
-// the sample is taken before the ledger's early return, because the
-// measurement is the gateway's own and is kept whether or not a
-// store is configured. A job with no decode measurement — a
-// one-delta answer, a reply that never got past the first chunk, a
-// zero-length window — files nothing.
 func (r *Relay) recordDecode(j *job) {
 	toks, secs, ok := j.meter.decode()
 	if !ok {

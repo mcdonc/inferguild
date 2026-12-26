@@ -35,9 +35,6 @@ type notifyCfg struct {
 	from  string // the From: header; empty = the inbox itself
 }
 
-// validate refuses a From without an inbox — a header bound to no
-// recipient is a typo, not a configuration, and the same rule the
-// invite flags apply in the other direction.
 func (c *notifyCfg) validate() error {
 	if c.from != "" && c.email == "" {
 		return errors.New(
@@ -49,10 +46,6 @@ func (c *notifyCfg) validate() error {
 	return nil
 }
 
-// senderOf builds the doorbell's transport, nil when the inbox is
-// unset. The relay is the hall's --smtp-addr when it names one, the
-// loopback default when it does not; the From is the override flag
-// when set, the inbox itself when not.
 func (c *notifyCfg) senderOf(smtpAddr string) mail.Sender {
 	if c.email == "" {
 		return nil
@@ -64,10 +57,6 @@ func (c *notifyCfg) senderOf(smtpAddr string) mail.Sender {
 	return &mail.SMTP{Addr: relayOf(smtpAddr), From: from}
 }
 
-// relayOf resolves the doorbell's relay: the hall's --smtp-addr
-// when it names one, the loopback default when it does not. The
-// same resolution serves the sender and the boot block — one
-// place, not three.
 func relayOf(smtpAddr string) string {
 	if smtpAddr == "" {
 		return defaultRelay
@@ -75,10 +64,6 @@ func relayOf(smtpAddr string) string {
 	return smtpAddr
 }
 
-// addNotifyFlags declares #121's flags on the daemon's flag set
-// and returns the resolved values. The relay and its sender live
-// with the invite flags (--smtp-addr, --smtp-from); the inbox here
-// is what turns the doorbell on.
 func addNotifyFlags(fs *pflag.FlagSet) *notifyCfg {
 	c := &notifyCfg{}
 	fs.StringVar(
@@ -106,9 +91,6 @@ type founderMail struct {
 	log    *slog.Logger
 }
 
-// founderMailOf builds the doorbell from the notify flags and the
-// hall's relay, nil when the inbox is unset — the off shape that
-// logs nothing at boot beyond the usual line.
 func founderMailOf(
 	c notifyCfg,
 	smtpAddr, guild string,
@@ -121,13 +103,6 @@ func founderMailOf(
 	return &founderMail{sender: s, to: c.email, guild: guild, log: log}
 }
 
-// proposed emails one queued draft. The send rides its own
-// goroutine: the intake's goroutine must not wait out a slow
-// relay, and one mail per proposal needs no ordering. A temporary
-// refusal (the 4xx family, greylisting among them) retries inside a
-// bounded budget on a fresh conversation (#323). A failure is one
-// warning line — the draft is already queued, durable, and
-// approvable without the mail.
 func (m *founderMail) proposed(
 	member, node string,
 	p *protocol.ModelPropose,
@@ -156,10 +131,6 @@ func (m *founderMail) proposed(
 	}()
 }
 
-// blessingMail renders one doorbell: who proposed what, the
-// claimed serving facts, the measured set with its digests, and
-// the one-line approve. Plain text, one mail per draft — no HTML,
-// no digesting, no debounce (proposals are rare).
 func blessingMail(
 	guild, member, node string,
 	p *protocol.ModelPropose,
@@ -201,10 +172,6 @@ func blessingMail(
 	return subject, b.String()
 }
 
-// warnDoorbellWithoutQueue says the one line a configured doorbell
-// with no queue behind it needs heard (#121, #126): both mails are
-// wired to the proposal intake, and a hall with no ledger or no
-// catalog mounts none — the inbox would hear nothing, silently.
 func warnDoorbellWithoutQueue(
 	fm *founderMail,
 	pq *proposalQueue,
@@ -220,12 +187,6 @@ func warnDoorbellWithoutQueue(
 	)
 }
 
-// notifyNote is the boot block's founder-mail line (#121, #126):
-// the inbox and the relay actually in force. Two silences: a
-// disabled doorbell claims no line, and neither does a doorbell
-// with no queue behind it — "listening" is a fact, not a hope. The
-// queueless shape gets its own boot warning (runServer's), naming
-// the flags the queue needs.
 func notifyNote(c notifyCfg, smtpAddr string, mounted bool) string {
 	if c.email == "" || !mounted {
 		return ""

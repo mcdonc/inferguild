@@ -8,8 +8,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// mintCode drafts, cosigns, and mints one invitation so a test can
-// drive the redeem's once-gate.
 func mintCode(t *testing.T, s *ledger.Store) int64 {
 	t.Helper()
 	seedMembers(t, s, "ada", "brin")
@@ -31,8 +29,6 @@ func mintCode(t *testing.T, s *ledger.Store) int64 {
 	return minted.ID
 }
 
-// countRows reads one count out of the store's own database: the
-// test asks the same bytes the hall would.
 func countRows(t *testing.T, s *ledger.Store, q string, args ...any) int {
 	t.Helper()
 	var n int
@@ -42,9 +38,6 @@ func countRows(t *testing.T, s *ledger.Store, q string, args ...any) int {
 	return n
 }
 
-// TestGrantRedeemedMintsAtomically pins the join mint as one
-// transaction: after a successful redeem the member row, the token
-// hash, and the grant row all stand together.
 func TestGrantRedeemedMintsAtomically(t *testing.T) {
 	s := openStore(t)
 	id := mintCode(t, s)
@@ -68,10 +61,6 @@ func TestGrantRedeemedMintsAtomically(t *testing.T) {
 	}
 }
 
-// TestGrantRedeemedSpentRollsBack pins the once-gate's loser: the
-// second redeem answers ErrInvitationSpent and leaves no token row
-// behind — the pre-#232 handler undid the token by hand, and a
-// failed undo left a live token nobody owned.
 func TestGrantRedeemedSpentRollsBack(t *testing.T) {
 	s := openStore(t)
 	id := mintCode(t, s)
@@ -94,7 +83,6 @@ func TestGrantRedeemedSpentRollsBack(t *testing.T) {
 	}
 }
 
-// TestGrantRedeemedNeedsMemberAndHash pins the input gates.
 func TestGrantRedeemedNeedsMemberAndHash(t *testing.T) {
 	s := openStore(t)
 	if err := s.GrantRedeemed(1, "", "h"); err == nil {
@@ -105,9 +93,6 @@ func TestGrantRedeemedNeedsMemberAndHash(t *testing.T) {
 	}
 }
 
-// TestDisableMemberSweepsAll pins the disable as one act across
-// the three credential tables: the counts are the rows removed,
-// and a second disable answers zeros, not an error.
 func TestDisableMemberSweepsAll(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "cy")

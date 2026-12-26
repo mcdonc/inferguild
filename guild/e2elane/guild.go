@@ -23,13 +23,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// guild is the lane's minted trust fixture: a fresh ed25519 pair, a
-// signed catalog naming the smoke model's true digest, and the
-// verifier store the supervisor's gate consults. Nothing here is
-// stubbed — it is the same signature check and container hash the
-// production daemon runs, exercised end to end: the lane declares
-// the gguf container the smoke model lies in, and the hash rung
-// verifies the real weights in place.
 type guild struct {
 	identity string
 	dir      string
@@ -136,8 +129,6 @@ func mintGuild(identity, modelID, modelPath string) (*guild, error) {
 
 func (g *guild) close() { os.RemoveAll(g.dir) }
 
-// superviseStart is one live supervisor phase: the lane-run engine's
-// port, the supervisor attached to it, and the stop that reaps both.
 type superviseStart struct {
 	sup  *engine.Supervisor
 	port int
@@ -162,12 +153,6 @@ func (g *guild) supervisePhaseA(
 	return g.startSupervisor(ctx, cfg, cmd, log)
 }
 
-// supervisePhaseB starts the reasoning phase: the think-declaring
-// template and the deepseek reasoning format turn the pinned
-// server's marker extraction on. The template is a lane constant,
-// not the model's — the reasoning check pins the server's
-// extraction behavior, which needs a template that declares the
-// markers; the model's own template pins separately in phase A.
 func (g *guild) supervisePhaseB(
 	ctx context.Context,
 	cfg *laneConfig,
@@ -183,11 +168,6 @@ func (g *guild) supervisePhaseB(
 	return g.startSupervisor(ctx, cfg, cmd, log)
 }
 
-// startSupervisor runs one instance of the pinned engine itself —
-// attach-only (#110): the lane is the engine's operator now, the
-// supervisor attaches to its URL and meters it the way production
-// meters a member's engine. The engine's port is picked free so
-// concurrent lane runs cannot collide, and stop reaps the process.
 func (g *guild) startSupervisor(
 	ctx context.Context,
 	cfg *laneConfig,
@@ -264,7 +244,6 @@ func waitActive(sup *engine.Supervisor, timeout time.Duration) error {
 	return fmt.Errorf("state %q after %s", state, timeout)
 }
 
-// fileDigest is the sha256 and size the catalog entry names.
 func fileDigest(path string) ([sha256.Size]byte, int64, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {

@@ -20,9 +20,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// runMemberElevate records the founding-cohort mark and its
-// assembly rationale in one ledger write. The mark is permanent:
-// the store refuses a second elevation, and the message says so.
 func runMemberElevate(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 1 {
 		_ = cmd.Usage()
@@ -56,12 +53,6 @@ func runMemberElevate(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-// runMemberList prints the members with their sponsor/cosigner
-// provenance (#120): one line per member, the attestation chain's
-// word beside each name that came in through an invitation. The
-// founder and the key-issue'd members have no grant row — their
-// line says so, because that absence is the fact (the trust root
-// mints unilaterally; everyone else answered to two signatures).
 func runMemberList(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) > 0 {
 		_ = cmd.Usage()
@@ -107,13 +98,6 @@ func runMemberList(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-// runMemberSweepOptOut records the assembly's sweep decision (#265):
-// opt-out exempts the member from the surplus sweep, opt-in ends the
-// exemption. The decision is the record — the reason rides
-// member_events beside the state the sweep reads, the way the
-// elevation's rationale rides beside the mark. The default
-// contributes: a member with no decision recorded is swept like any
-// other.
 func runMemberSweepOptOut(
 	cmd *cobra.Command, log *slog.Logger, args []string, optOut bool,
 ) int {
@@ -159,11 +143,6 @@ func runMemberSweepOptOut(
 	return 0
 }
 
-// runMemberDrawCap records the assembly's draw decision (#266): the
-// cap a member may draw from the common box per sweep interval. A
-// cap of zero opts the member out — the draw draws nothing for them.
-// The decision is the record: the reason rides member_events beside
-// the state the draw reads, the way the sweep's exemption does.
 func runMemberDrawCap(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 2 {
 		_ = cmd.Usage()
@@ -204,9 +183,6 @@ func runMemberDrawCap(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-// drawCapRefuses reports whether the draw-cap invocation is missing
-// a piece: the member, the cap, a stray word, the ledger, or the
-// reason. A malformed decision is refused, not guessed.
 func drawCapRefuses(
 	name, capStr, store, reason string,
 ) bool {
@@ -214,27 +190,6 @@ func drawCapRefuses(
 		store == "" || reason == ""
 }
 
-// The founder holds no plaintext to revoke by — the mints print
-// once, to the member — so the sweep selects on the member name
-// the ledger records beside each hash. The cut lands at the next
-// request with no restart. The rest of the ledger stands: the
-// balance, the floor, and the history.
-//
-// The node half has a shape the message must tell: a daemon whose
-// node token vanished auth-fails its next hello, clears its
-// credentials, and refuses — the device flow that once re-entered
-// is retired (#242). Readmission is the gate that already exists:
-// the member mints a fresh identity with `guild attach`, and
-// rejoining the guild itself needs a new invitation — a swept
-// member token has no way back except one.
-//
-// A member unknown to all three stores is a refused disable, not a
-// silent success: the name is probably a typo.
-// runMemberDisable is the founder's sweep (#186, #232): one act,
-// one transaction across the ledger's three credential tables. The
-// pre-#232 verb took one file flag per store and could half-succeed
-// between them; the counts now come out of a single transaction,
-// and a member with nothing to sweep answers zeros, not an error.
 func runMemberDisable(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 1 {
 		_ = cmd.Usage()

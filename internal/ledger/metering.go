@@ -183,9 +183,6 @@ func (s *Store) MaxJobNum() (int64, error) {
 	return n, nil
 }
 
-// nullInt64 and ptrInt64 translate between the store's honest
-// nil-means-absent pointers and SQL's NULL, which sqlc models as
-// sql.NullInt64.
 func nullInt64(p *int64) sql.NullInt64 {
 	if p == nil {
 		return sql.NullInt64{}

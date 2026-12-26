@@ -79,7 +79,6 @@ type Invitation struct {
 	TokenHash  string
 }
 
-// invitationOf builds the read shape from a generated row.
 func invitationOf(r queries.Invitation) Invitation {
 	return Invitation{
 		ID:         r.ID,
@@ -293,7 +292,6 @@ func (s *Store) Invitation(id int64) (*Invitation, error) {
 	return s.invitation(id)
 }
 
-// invitation is the unlocked read the locked wrappers share.
 func (s *Store) invitation(id int64) (*Invitation, error) {
 	r, err := s.q.GetInvitation(context.Background(), id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -590,7 +588,6 @@ func (s *Store) Genesis() (time.Time, error) {
 	return g, nil
 }
 
-// parseTS reads the store's fixed-width timestamp shape.
 func parseTS(ts string) (time.Time, error) {
 	t, err := time.Parse(tsLayout, ts)
 	if err != nil {

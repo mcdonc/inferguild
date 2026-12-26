@@ -110,13 +110,6 @@ func (s *SMTP) Send(to, subject, body string) error {
 	return nil
 }
 
-// dial opens the relay conversation: TCP, the EHLO greeting, and
-// STARTTLS when the relay advertises it — plain text is the
-// fallback, not a failure. The connection carries a whole-session
-// deadline from the moment it opens: every read and write after
-// the dial, greeting and DATA included, fails once budget has
-// passed, so a relay that accepts and stalls cannot park a sender
-// forever.
 func (s *SMTP) dial(host string, budget time.Duration) (*smtp.Client, error) {
 	conn, err := net.DialTimeout("tcp", s.Addr, 10*time.Second)
 	if err != nil {
@@ -150,11 +143,6 @@ func (s *SMTP) dial(host string, budget time.Duration) (*smtp.Client, error) {
 	return c, nil
 }
 
-// isLoopbackHost says whether the relay's dial host is the box's
-// own: a literal loopback address (127.0.0.0/8, ::1) or the name
-// localhost. The relay on loopback is the guild's own postfix, and
-// its certificate — minted for the public hostname — never matches
-// the dial address (#322). Everything else is verified strictly.
 func isLoopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
@@ -163,8 +151,6 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// sendOn drives one transaction over an open client: envelope,
-// DATA with the rendered message, terminated.
 func sendOn(
 	c *smtp.Client,
 	from, to, subject, body string,
@@ -191,12 +177,10 @@ func sendOn(
 	return nil
 }
 
-// breaks says whether the header-bound string carries a CR or LF.
 func breaks(s string) bool {
 	return strings.ContainsAny(s, "\r\n")
 }
 
-// render builds the message bytes: the headers, then the body.
 func render(from, to, subject, body string) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "From: %s\r\n", from)
@@ -220,7 +204,6 @@ func render(from, to, subject, body string) []byte {
 	return []byte(b.String())
 }
 
-// domain is the sender address's domain half, for the Message-ID.
 func domain(addr string) string {
 	if _, d, ok := strings.Cut(addr, "@"); ok && d != "" {
 		return d
@@ -228,7 +211,6 @@ func domain(addr string) string {
 	return "localhost"
 }
 
-// messageID is one random hex half for the Message-ID.
 func messageID() string {
 	raw := make([]byte, 8)
 	if _, err := rand.Read(raw); err != nil {

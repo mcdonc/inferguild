@@ -7,8 +7,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// TestInvalidCapacityState pins that an advertisement with a state
-// outside §3's three is a bad message: replied, not stored.
 func TestInvalidCapacityState(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)
@@ -26,9 +24,6 @@ func TestInvalidCapacityState(t *testing.T) {
 		t.Error("session died on an invalid capacity state")
 	}
 
-	// unhealthy is §3's engine-down state (the supervisor subissue's
-	// amendment): it stores like any other — the accept branch, not
-	// just the rejects.
 	c.send(t, testCapacity(protocol.NodeStateUnhealthy))
 	waitFor(t, 2*time.Second, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
@@ -36,9 +31,6 @@ func TestInvalidCapacityState(t *testing.T) {
 	})
 }
 
-// TestInvalidCapacityMemoryModel pins that a gpu.memory_model outside
-// §3's value space is a bad message: replied, not stored, session
-// alive. The wire's absent is valid — an N−1 daemon's frame stores.
 func TestInvalidCapacityMemoryModel(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)
@@ -66,8 +58,6 @@ func TestInvalidCapacityMemoryModel(t *testing.T) {
 		return n.Capacity != nil && n.Capacity.GPU.MemoryModel == ""
 	})
 
-	// A unified (Mac) node's advertisement stores its value through
-	// the real WebSocket path — the accept branch, not just the rejects.
 	unified := testCapacity(protocol.NodeStateActive)
 	unified.GPU.Backend = "metal"
 	unified.GPU.MemoryModel = protocol.MemoryModelUnified
@@ -79,10 +69,6 @@ func TestInvalidCapacityMemoryModel(t *testing.T) {
 	})
 }
 
-// TestInvalidCapacityEngineMode pins the arrival value policy for
-// engine.mode (#83): a value outside §3's pair is a bad message —
-// replied, not stored, session alive. The wire's absent is valid (a
-// pre-#83 daemon's frame stores) and reads as guild-built downstream.
 func TestInvalidCapacityEngineMode(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)
@@ -102,7 +88,6 @@ func TestInvalidCapacityEngineMode(t *testing.T) {
 		t.Error("session died on an invalid engine.mode")
 	}
 
-	// Absent stores — the N−1 frame.
 	old := testCapacity(protocol.NodeStateActive)
 	c.send(t, old)
 	waitFor(t, 2*time.Second, func() bool {
@@ -111,16 +96,6 @@ func TestInvalidCapacityEngineMode(t *testing.T) {
 	})
 }
 
-// TestInvalidCapacityAssurance pins the arrival value policy for
-// models[].assurance (#84, attach-only #110): a value outside §3's
-// ladder is a bad message; challenge-verified is refused whole
-// until the challenge infrastructure mints it (a self-claimed rung
-// that skips the digest gate is the fraud the ladder closes); and
-// the field is REQUIRED — the absent field's old N−1 reading
-// self-claimed hash-verified by silence, and with the guild-built
-// serving nodes that reading justified gone, there is nothing left for
-// silence to be honest about. The relay floors dispatch by this
-// rung, so the wire is where a lie dies.
 func TestInvalidCapacityAssurance(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)
@@ -132,15 +107,11 @@ func TestInvalidCapacityAssurance(t *testing.T) {
 	c.send(t, bad)
 	expectError(t, c, protocol.CodeBadMessage)
 
-	// The unmintable rung: refused. No daemon can honestly send it
-	// today.
 	mintless := testCapacity(protocol.NodeStateActive)
 	mintless.Models[0].Assurance = protocol.AssuranceChallengeVerified
 	c.send(t, mintless)
 	expectError(t, c, protocol.CodeBadMessage)
 
-	// Silence is the dodge: the byte guarantee is not opt-out.
-	// Refused, whatever the engine object says or omits.
 	for _, body := range []*protocol.Capacity{
 		func() *protocol.Capacity {
 			omission := testCapacity(protocol.NodeStateActive)
@@ -166,8 +137,6 @@ func TestInvalidCapacityAssurance(t *testing.T) {
 		t.Error("session died on an invalid assurance")
 	}
 
-	// The hash rung and declared store — the ladder a member can
-	// honestly climb: the container hash (#89) or the declared word.
 	for _, rung := range []string{
 		protocol.AssuranceHashVerified,
 		protocol.AssuranceDeclared,

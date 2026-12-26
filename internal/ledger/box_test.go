@@ -6,14 +6,9 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// TestBoxIsTheClubAccount pins #264's core: the common box is a
-// member row like any other — it is in the member list from the
-// first open, holds a balance, receives gifts through the plain
-// gift path, and shows on its own journal slice. The replay still
-// sums to zero: the box is no minting sink.
 func TestBoxIsTheClubAccount(t *testing.T) {
 	s := openStore(t)
-	// The box is there from the first open, at zero.
+
 	if bal, err := s.Balance(ledger.BoxMember); err != nil || bal != 0 {
 		t.Fatalf("box balance = %d, %v; want 0 on a fresh store", bal, err)
 	}
@@ -30,8 +25,7 @@ func TestBoxIsTheClubAccount(t *testing.T) {
 	if !found {
 		t.Errorf("Members = %v; want the common box among them", names)
 	}
-	// Alice earns first, then gifts into the box: an ordinary gift,
-	// the box as any receiver.
+
 	for _, m := range []string{"alice", "dev"} {
 		if err := s.EnsureMember(m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
@@ -52,7 +46,7 @@ func TestBoxIsTheClubAccount(t *testing.T) {
 	if bal, _ := s.Balance(ledger.BoxMember); bal != 30 {
 		t.Errorf("box balance = %d, want 30", bal)
 	}
-	// The entry is a gift, and the box's journal slice carries it.
+
 	entries, err := s.Entries()
 	if err != nil {
 		t.Fatalf("entries: %v", err)
@@ -74,7 +68,7 @@ func TestBoxIsTheClubAccount(t *testing.T) {
 	if len(rows) != 1 || rows[0].ID != id {
 		t.Errorf("box journal slice = %+v; want the gift entry", rows)
 	}
-	// The total is unchanged: the box is a member, not a sink.
+
 	replay, err := s.ReplayBalances()
 	if err != nil {
 		t.Fatalf("replay: %v", err)
@@ -88,35 +82,24 @@ func TestBoxIsTheClubAccount(t *testing.T) {
 	}
 }
 
-// TestBoxNeverGives pins the box's one-sidedness: groats enter the
-// club's account by gift, but a gift may not carry them out — the
-// box gives only by draw or assembly spending (#266, #265), which
-// do not exist yet, so today nothing does. The box is fed first, so
-// the refusal is about the flag, not an empty balance.
 func TestBoxNeverGives(t *testing.T) {
 	s := openStore(t)
 	if err := s.EnsureMember("alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	// Alice gifts into the box first (mutual credit: she may gift
-	// down to her floor, so no earn is needed), so the refusal below
-	// is about the flag, not an empty balance.
+
 	if _, err := s.Gift("alice", ledger.BoxMember, 30, "", -100); err != nil {
 		t.Fatalf("gift into the box: %v", err)
 	}
 	if _, err := s.Gift(ledger.BoxMember, "alice", 10, "", -100); err == nil {
 		t.Error("gift from the box accepted, want a refusal")
 	}
-	// The refusal moved nothing: the box still holds what it was
-	// gifted, and alice's balance stands.
+
 	if bal, _ := s.Balance(ledger.BoxMember); bal != 30 {
 		t.Errorf("box balance = %d, want 30 after the refusal", bal)
 	}
 }
 
-// TestBoxHoldsNoFloor pins "no floor": the assembly's floor verb
-// refuses the club's account — it does not spend against a floor,
-// and a floor row on the box would be a number nothing reads.
 func TestBoxHoldsNoFloor(t *testing.T) {
 	s := openStore(t)
 	if err := s.SetFloor(ledger.BoxMember, -5); err == nil {

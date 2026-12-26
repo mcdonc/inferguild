@@ -1,10 +1,5 @@
 package main
 
-// The proposal surface's loop (#119): draft → queue → approve →
-// re-sign → republish. The bless path is pinned end to end against
-// a real catalog service, a real ledger, and a real key; the
-// collision, the deny, and the intake are pinned beside it.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -25,7 +20,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// hexOf is a well-formed sha256 field value, one letter repeated.
 func hexOf(c byte) string {
 	b := make([]byte, 64)
 	for i := range b {
@@ -34,9 +28,6 @@ func hexOf(c byte) string {
 	return string(b)
 }
 
-// surface is the test's wired hall: the queue, its routes, the
-// ledger, the catalog service over the founder's file, and the key
-// paths the fixtures wrote.
 type surface struct {
 	led     *ledger.Store
 	cat     *catalog.Service
@@ -48,10 +39,6 @@ type surface struct {
 	intake  func(nodeID string, p *protocol.ModelPropose)
 }
 
-// newSurface boots the fixtures: a catalog file with one
-// files-carrying entry (mock-8b-q4) and one artifact-set entry
-// (glm-4.7-flash, for the collision tests), a signing key, a
-// ledger, and the queue mounted behind httptest.
 func newSurface(t *testing.T) *surface {
 	t.Helper()
 	dir := t.TempDir()
@@ -136,8 +123,6 @@ func newSurface(t *testing.T) *surface {
 	}
 }
 
-// propose queues a draft the way the intake does, so the surface
-// tests stay focused on the decisions.
 func (s *surface) propose(
 	member, model, container string,
 	c byte, ctx, size int,
@@ -163,7 +148,6 @@ func (s *surface) propose(
 	}
 }
 
-// get calls the queue's list.
 func (s *surface) get(path string) (int, []byte) {
 	s.t.Helper()
 	resp, err := http.Get(s.srv.URL + path)
@@ -175,7 +159,6 @@ func (s *surface) get(path string) (int, []byte) {
 	return resp.StatusCode, body
 }
 
-// post calls one of the decision routes with a JSON body.
 func (s *surface) post(path string, body any) (int, []byte) {
 	s.t.Helper()
 	b, err := json.Marshal(body)
@@ -193,18 +176,10 @@ func (s *surface) post(path string, body any) (int, []byte) {
 	return resp.StatusCode, raw
 }
 
-// discardLogger is the queue's quiet log for tests.
 func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// TestApproveLoop pins the whole blessing: the queued draft's list
-// view carries every technical field; the approve call with no
-// policy flags takes the derived defaults; the founder's file
-// gains the entry at a new version; the service reloads, re-signs,
-// and the daemon-side signature check passes against the published
-// snapshot; and the blessed digest is the proposal's own — the
-// self-fulfilling half.
 func TestApproveLoop(t *testing.T) {
 	s := newSurface(t)
 	s.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
@@ -245,8 +220,6 @@ func TestApproveLoop(t *testing.T) {
 		t.Fatalf("approve result is wrong: %+v", result)
 	}
 
-	// The founder's file gained the entry at version 2, artifacts
-	// only, at the derived policy.
 	b, err := os.ReadFile(s.catPath)
 	if err != nil {
 		t.Fatalf("read catalog file: %v", err)
@@ -278,9 +251,6 @@ func TestApproveLoop(t *testing.T) {
 		t.Fatalf("the entry is not at the derived policy: %+v", blessed)
 	}
 
-	// The hall re-signs: the service's snapshot verifies under the
-	// pinned key, and the digest is the proposal's own — the node
-	// re-hashes to the same bytes and serves.
 	if _, err := s.cat.Reload(); err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -302,8 +272,6 @@ func TestApproveLoop(t *testing.T) {
 	}
 }
 
-// TestApproveExplicitPolicy pins the founder's two fields: a given
-// tier and price land in the entry verbatim.
 func TestApproveExplicitPolicy(t *testing.T) {
 	s := newSurface(t)
 	s.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
@@ -333,9 +301,6 @@ func TestApproveExplicitPolicy(t *testing.T) {
 	t.Fatal("the blessed entry is missing")
 }
 
-// TestApproveAlreadyBlessed pins the same-bytes fast path: a
-// proposal whose digest the catalog already carries resolves the
-// queue row without touching the file.
 func TestApproveAlreadyBlessed(t *testing.T) {
 	s := newSurface(t)
 	s.propose("daemon", "glm-4.7-flash", "gguf", 'b', 131072, 200)
@@ -360,9 +325,6 @@ func TestApproveAlreadyBlessed(t *testing.T) {
 	}
 }
 
-// TestCollisionRefuses pins the §11 conflict rule: a proposal
-// against a cataloged id with different bytes refuses the approval
-// with the divergence named, and --as is the resolution.
 func TestCollisionRefuses(t *testing.T) {
 	s := newSurface(t)
 	s.propose("daemon", "glm-4.7-flash", "gguf", 'f', 131072, 1000)
@@ -385,7 +347,6 @@ func TestCollisionRefuses(t *testing.T) {
 		t.Fatalf("the conflict does not name both digests: %s", body)
 	}
 
-	// The namespaced resolution blesses under the fresh id.
 	status, body = s.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "glm-4.7-flash",
 		"as": "glm-4.7-flash-bd",
@@ -408,9 +369,6 @@ func TestCollisionRefuses(t *testing.T) {
 	}
 }
 
-// TestQueueShowsCollision pins the founder-visible half: two
-// drafts of one id with divergent digests name each other in the
-// list view, and a draft against a cataloged id names the catalog.
 func TestQueueShowsCollision(t *testing.T) {
 	s := newSurface(t)
 	s.propose("daemon", "glm-4.7-flash", "gguf", 'f', 131072, 1000)
@@ -432,9 +390,6 @@ func TestQueueShowsCollision(t *testing.T) {
 	}
 }
 
-// TestDenyPins pins the honest no: no reason is a 400, a reason
-// decides the row and records the event, and a deny is never a
-// catalog edit.
 func TestDenyPins(t *testing.T) {
 	s := newSurface(t)
 	s.propose("daemon", "mistral-7b-q4", "gguf", 'd', 32768, 1000)
@@ -465,7 +420,7 @@ func TestDenyPins(t *testing.T) {
 	if events[0].Kind != ledger.EventModelDenied {
 		t.Fatalf("event kind = %q, want model_denied", events[0].Kind)
 	}
-	// The catalog file is untouched by a deny.
+
 	doc, err := catalog.Load(s.catPath)
 	if err != nil || doc.Version != 1 || len(doc.Models) != 2 {
 		t.Fatalf("a deny edited the catalog: %v %d %d",
@@ -473,9 +428,6 @@ func TestDenyPins(t *testing.T) {
 	}
 }
 
-// TestIntakeAttributes pins the intake: a bound node's draft lands
-// in the queue under its member; an unbound node's draft is
-// refused — nothing to attribute, nothing to queue.
 func TestIntakeAttributes(t *testing.T) {
 	s := newSurface(t)
 	p := &protocol.ModelPropose{
@@ -517,23 +469,14 @@ func TestIntakeAttributes(t *testing.T) {
 	}
 }
 
-// giB is a test's GiB in bytes.
 func giB(n int64) int64 { return n << 30 }
 
-// fileOf is one shard line with a well-formed hash.
 func fileOf(name string, bytes int64) protocol.ModelFile {
 	return protocol.ModelFile{Name: name, SHA256: hexOf('e'), Bytes: bytes}
 }
 
-// TestSuggestTierPrice pins the derived defaults: the tier is the
-// smallest class whose VRAM band holds the files' byte total plus
-// the context window's cache allowance; the price is the tier
-// table's column, doubled for the high-precision quants.
 func TestSuggestTierPrice(t *testing.T) {
-	// DESIGN's anchor: a 14B-q4 draft, ~9 GiB of weights at a 32k
-	// window, lands in t3's 16–24 GB band — the cache allowance is
-	// what puts it there (the weights alone stay inside t2), so this
-	// case pins the allowance's factor.
+
 	weights := giB(9)
 	tier, price := SuggestTierPrice("q4_k_m", 32768,
 		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)})
@@ -541,16 +484,11 @@ func TestSuggestTierPrice(t *testing.T) {
 		t.Fatalf("14B-q4 at 32k suggests %s %+v, want t3 3:6", tier, price)
 	}
 
-	// The same weights at an 8k window still fit t2: the window
-	// drives the allowance, and the allowance moves the band.
 	if a, _ := SuggestTierPrice("q4_k_m", 8192,
 		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)}); a != "t2" {
 		t.Fatalf("14B-q4 at 8k tier = %s, want t2", a)
 	}
 
-	// A multi-file safetensors draft sums its shards: a 32B-q4
-	// across three shards is ~18 GiB of weights and lands in t4 —
-	// not in the class one shard would pick.
 	shards := []protocol.ModelFile{
 		fileOf("m-32b-00001-of-00003.safetensors", giB(6)),
 		fileOf("m-32b-00002-of-00003.safetensors", giB(6)),
@@ -562,8 +500,6 @@ func TestSuggestTierPrice(t *testing.T) {
 			tier, price)
 	}
 
-	// High-precision quants climb one class on the same bytes, as
-	// today, and the price doubles with the climb.
 	for _, q := range []string{"q8_0", "fp16"} {
 		tier, price = SuggestTierPrice(q, 8192,
 			[]protocol.ModelFile{fileOf("m-7b.safetensors", giB(4))})
@@ -572,9 +508,6 @@ func TestSuggestTierPrice(t *testing.T) {
 		}
 	}
 
-	// The table's generous top: a 64-GiB need is t5's own, and a
-	// high-precision label past the ceiling keeps the tier but
-	// still doubles the price (today's cap, kept).
 	big := []protocol.ModelFile{fileOf("m-120b.gguf", giB(64))}
 	tier, price = SuggestTierPrice("q4_k_m", 131072, big)
 	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
@@ -585,11 +518,6 @@ func TestSuggestTierPrice(t *testing.T) {
 		t.Fatalf("120B-q8 suggests %s %+v, want t5 12:24", tier, price)
 	}
 
-	// The clamp: the wire's claims carry no ceiling of their own,
-	// and the arithmetic wraps past int64 — a wrapped need would
-	// steer the suggestion to the cheapest class, the exact cheat
-	// the catalog exists to catch. An absurd claim saturates to the
-	// table's generous top instead.
 	tier, price = SuggestTierPrice("q4_k_m", 1<<45,
 		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)})
 	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
@@ -602,12 +530,6 @@ func TestSuggestTierPrice(t *testing.T) {
 	}
 }
 
-// TestProposalRoutesFounderGated pins #191's move: the queue verbs
-// answer the founder gate when a key store stands — no key is the
-// member surface's 401, a plain member's key is the fixed 403, and
-// the founder's key reads the queue. The gate is the only change;
-// the handlers themselves are pinned above, mounted ungated as the
-// dev loop still mounts them.
 func TestProposalRoutesFounderGated(t *testing.T) {
 	s := newSurface(t)
 	dir := t.TempDir()
@@ -635,17 +557,16 @@ func TestProposalRoutesFounderGated(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	// No key: the member surface's own 401.
 	sc, _, err := proposalGateGet(srv, "")
 	if err != nil || sc != http.StatusUnauthorized {
 		t.Fatalf("keyless read: %d, %v, want 401", sc, err)
 	}
-	// A plain member's key: the fixed 403.
+
 	sc, _, err = proposalGateGet(srv, adaToken)
 	if err != nil || sc != http.StatusForbidden {
 		t.Fatalf("plain-member read: %d, %v, want 403", sc, err)
 	}
-	// The founder's key reads the queue.
+
 	sc, body, err := proposalGateGet(srv, founderKey)
 	if err != nil || sc != http.StatusOK {
 		t.Fatalf("founder read: %d, %v, want 200", sc, err)
@@ -655,7 +576,6 @@ func TestProposalRoutesFounderGated(t *testing.T) {
 	}
 }
 
-// proposalGateGet reads the queue once with an optional bearer.
 func proposalGateGet(
 	srv *httptest.Server, key string,
 ) (int, string, error) {

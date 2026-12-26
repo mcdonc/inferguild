@@ -10,12 +10,6 @@ import (
 	"time"
 )
 
-// TestRestoredJournalStaysAppendOnly pins issue #56's discipline
-// half: the append-only triggers ride the snapshot, so a restored
-// ledger refuses journal rewrites exactly as the live one does —
-// UPDATE, DELETE, and the REPLACE idiom all hit the guard. A
-// backup that restored without its triggers would be a store that
-// lets accounting history be rewritten.
 func TestRestoredJournalStaysAppendOnly(t *testing.T) {
 	s, _ := openInternal(t)
 	if err := s.EnsureMember("alice"); err != nil {
@@ -67,7 +61,7 @@ func TestRestoredJournalStaysAppendOnly(t *testing.T) {
 			)
 		}
 	}
-	// The entry survived the refused rewrites whole.
+
 	entries, err := r.Entries()
 	if err != nil || len(entries) != 1 || entries[0].Groats != 5 {
 		t.Fatalf(
@@ -79,20 +73,10 @@ func TestRestoredJournalStaysAppendOnly(t *testing.T) {
 	}
 }
 
-// TestSnapshotRefusesACollidingName pins the clock-rollback fix:
-// when the name the next snapshot would take is already taken (a
-// clock stepped backwards — NTP corrections and VM restores both do
-// it), the snapshot refuses, and the file already sitting at that
-// name — an older snapshot, most likely — is left untouched. The
-// first draft's error path removed the colliding file; this test is
-// the pin that says it never happens again.
 func TestSnapshotRefusesACollidingName(t *testing.T) {
 	s, _ := openInternal(t)
 	dir := t.TempDir()
-	// Pin the clock: the rollback story is that the next snapshot's
-	// wall-clock instant is one an earlier snapshot already used, so
-	// now() must return the same fixed instant the collision was
-	// seeded with.
+
 	fixed := now().UTC()
 	old := now
 	now = func() time.Time { return fixed }
@@ -114,12 +98,6 @@ func TestSnapshotRefusesACollidingName(t *testing.T) {
 	}
 }
 
-// TestPruneSnapshotsSkipsForeignFiles pins retention's second half:
-// a file in the backup dir that does not parse as a snapshot name is
-// neither pruned nor counted — it cannot push a real snapshot out of
-// the keep window (the sorts-before case), and it cannot stand in as
-// the newest while the only real snapshot is deleted (the
-// sorts-after case).
 func TestPruneSnapshotsSkipsForeignFiles(t *testing.T) {
 	s, _ := openInternal(t)
 	dir := t.TempDir()
@@ -131,11 +109,9 @@ func TestPruneSnapshotsSkipsForeignFiles(t *testing.T) {
 		}
 		snaps = append(snaps, snap)
 	}
-	// Sorts before every real timestamp; it would evict the oldest
-	// real snapshot if prune counted it.
+
 	early := filepath.Join(dir, "ledger-a-notes.db")
-	// Sorts after every real timestamp; it would be kept as "newest"
-	// if prune counted it.
+
 	late := filepath.Join(dir, "ledger-zzz.db")
 	for _, f := range []string{early, late} {
 		if err := os.WriteFile(f, []byte("operator's own file"), 0o600); err != nil {
@@ -154,8 +130,6 @@ func TestPruneSnapshotsSkipsForeignFiles(t *testing.T) {
 		}
 	}
 
-	// The only real snapshot plus a foreign newer file: keep=1 keeps
-	// the real snapshot — the foreign file cannot stand in for it.
 	dir2 := t.TempDir()
 	only := filepath.Join(dir2, snapshotName(now()))
 	if err := os.WriteFile(only, []byte("x"), 0o600); err != nil {

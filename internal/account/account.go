@@ -129,10 +129,6 @@ func (s *Surface) ViewOf(member string) (View, error) {
 	return v, nil
 }
 
-// memberNodes joins the identity store's bindings (every linked
-// node, persisted — the registry forgets at boot) with the hub's
-// registry (the live serving state). A node bound to another member
-// never appears; a node bound to nobody never appears.
 func (s *Surface) memberNodes(member string) []NodeView {
 	bindings, err := s.Nodes.List()
 	if err != nil {
@@ -221,15 +217,6 @@ func (s *Surface) StatusHandler() http.Handler {
 	})
 }
 
-// nodeAuth authenticates the request's node credential (#20): the
-// node id in X-Guild-Node, its token as the Authorization header's
-// GuildNode scheme — a separate scheme, so a member token pasted
-// where a node token belongs fails here, not somewhere it might be
-// mistaken for node identity. The store's value is a fingerprint of
-// the token (#244); identity.Matches compares it, constant-time,
-// and every failure is the same 401 (no oracle): unknown node,
-// empty token, and wrong token are indistinguishable from the
-// outside.
 func nodeAuth(
 	w http.ResponseWriter,
 	req *http.Request,

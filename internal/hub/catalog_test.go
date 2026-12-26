@@ -8,23 +8,16 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #42: the catalog on the wire — §1's welcome version, §4's
-// --- full snapshot on connect and on change.
-
-// fakeCatalog implements hub.Catalog: a snapshot the test can bump
-// between publishes, the way the real service reloads.
 type fakeCatalog struct {
 	version int
 	cat     protocol.Catalog
 	sig     string
 }
 
-// Snapshot implements hub.Catalog.
 func (f *fakeCatalog) Snapshot() (int, protocol.Catalog, string) {
 	return f.version, f.cat, f.sig
 }
 
-// newFakeCatalog builds a one-model catalog at version v.
 func newFakeCatalog(v int) *fakeCatalog {
 	return &fakeCatalog{
 		version: v,
@@ -55,8 +48,6 @@ func newFakeCatalog(v int) *fakeCatalog {
 // load.
 const catalogUpdateBudget = 30 * time.Second
 
-// expectCatalogUpdate reads one frame and pins it as a
-// catalog.update for the fake's current state.
 func expectCatalogUpdate(
 	t *testing.T,
 	c *testClient,
@@ -83,10 +74,6 @@ func expectCatalogUpdate(
 	return u
 }
 
-// TestCatalogOnConnect pins §4's connect half: welcome carries the
-// catalog's version (no longer the placeholder 0), and the full
-// signed snapshot follows the welcome — the same body and
-// signature the catalog holds.
 func TestCatalogOnConnect(t *testing.T) {
 	f := newFakeCatalog(14)
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
@@ -106,9 +93,6 @@ func TestCatalogOnConnect(t *testing.T) {
 	expectCatalogUpdate(t, c, f)
 }
 
-// TestNoCatalogNoUpdate pins the absence: without a catalog,
-// welcome carries 0 and nothing follows it — the first
-// steady-state frame is whatever the node sends, not a publish.
 func TestNoCatalogNoUpdate(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	_ = h
@@ -125,9 +109,6 @@ func TestNoCatalogNoUpdate(t *testing.T) {
 	c.recvNothing(t, 200*time.Millisecond)
 }
 
-// TestCatalogRepublishes pins §4's change half: PublishCatalog
-// sends the current snapshot to every connected node; a node that
-// connects after the change gets it at connect instead.
 func TestCatalogRepublishes(t *testing.T) {
 	f := newFakeCatalog(1)
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
@@ -138,15 +119,12 @@ func TestCatalogRepublishes(t *testing.T) {
 	expectWelcome(t, a)
 	expectCatalogUpdate(t, a, f)
 
-	// The founder's change: version 2, a different body.
 	f.version = 2
 	f.sig = "ed25519:test-sig-2"
 	f.cat.Models[0].Price.OutPer1k = 4
 	h.PublishCatalog()
 	expectCatalogUpdate(t, a, f)
 
-	// A late node gets the new catalog with its welcome, not a
-	// catch-up frame after the fact.
 	b := dialNode(t, srv, true)
 	b.send(t, testHello("n_other", "ntok_other_node"))
 	w := expectWelcome(t, b)

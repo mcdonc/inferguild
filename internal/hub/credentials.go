@@ -30,7 +30,6 @@ func NewNodeCredentials() (nodeID, token string, err error) {
 	return id, tok, nil
 }
 
-// randomHex draws n random bytes as hex with a prefix.
 func randomHex(n int, prefix string) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {

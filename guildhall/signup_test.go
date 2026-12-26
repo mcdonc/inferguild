@@ -1,14 +1,5 @@
 package main
 
-// The signup page's wiring (#120): the journey the issue pins,
-// end to end over real stores — the founder's self-executed
-// invitation, the form beside the rules, the key shown once, the
-// ledger's account-accepted row with the key's fingerprint, the
-// minted key opening the member API's tab and approving the
-// member's own machine, and the founder's provenance read. The store guards
-// themselves are pinned in internal/ledger and internal/membertoken;
-// the page renders and refusals in internal/foyer.
-
 import (
 	"encoding/json"
 	"io"
@@ -29,14 +20,8 @@ import (
 	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
-// memberTokenShape is the minted key's shape in a rendered page.
 var memberTokenShape = regexp.MustCompile(membertoken.Prefix + "[0-9a-f]{64}")
 
-// signupHall boots the surfaces the way runServer wires them —
-// node, invitations, the public pages with the mint, and the
-// member API — over a fresh ledger and key store.
-// Returns the server, the stores, the ledger's path (the founder
-// CLI's read), and the founder's key.
 func signupHall(t *testing.T) (
 	srv *httptest.Server,
 	led *ledger.Store,
@@ -86,8 +71,6 @@ func signupHall(t *testing.T) (
 	return srv, led, memberTokens, h, ledgerPath, fkey
 }
 
-// htmlDo is one call in the browser shape — the Accept header is
-// the seam the HTML/plain split reads.
 func htmlDo(
 	t *testing.T, srv *httptest.Server, key, method, path, body string,
 ) (int, string) {
@@ -115,8 +98,6 @@ func htmlDo(
 	return resp.StatusCode, string(b)
 }
 
-// plainDo is one call without the browser's Accept — the machine
-// shape the JSON-answering routes read.
 func plainDo(
 	t *testing.T, srv *httptest.Server, method, path, body string,
 ) (int, string) {
@@ -140,8 +121,6 @@ func plainDo(
 	return resp.StatusCode, string(b)
 }
 
-// selfInvite runs the founder's draft through the API — the
-// self-executing mint — and returns the live code.
 func selfInvite(
 	t *testing.T, srv *httptest.Server, fkey string,
 	invitee, email string,
@@ -162,16 +141,10 @@ func selfInvite(
 	return att.Code
 }
 
-// TestSignupJourney is the no-chat journey's Go-side pin (#120):
-// invite → signup page → key shown once → the ledger's accepted
-// row → the key opening the tab → the key minting the member's
-// own machine's node identity. Serving rides the signup-lane
-// script.
 func TestSignupJourney(t *testing.T) {
 	srv, led, memberTokens, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
-	// The page: the attestation, the rules, the form.
 	sc, page := htmlDo(t, srv, "", http.MethodGet,
 		"/signup/"+code, "")
 	if sc != http.StatusOK {
@@ -188,7 +161,6 @@ func TestSignupJourney(t *testing.T) {
 		}
 	}
 
-	// The form: one POST, the key on the page — once.
 	sc, page = htmlDo(t, srv, "", http.MethodPost,
 		"/signup/"+code, "name=cy&agree=yes")
 	if sc != http.StatusOK {
@@ -201,15 +173,12 @@ func TestSignupJourney(t *testing.T) {
 	if n := len(memberTokenShape.FindAllString(page, -1)); n != 1 {
 		t.Fatalf("the key renders %d times; once is the contract", n)
 	}
-	// The minted key is one credential with the CLI-minted ones:
-	// it opens the member API and names its member (#158: the tab,
-	// not a page).
+
 	_, acct := htmlDo(t, srv, cyToken, http.MethodGet, "/account/tab", "")
 	if !strings.Contains(acct, "cy") {
 		t.Errorf("the minted key does not open the tab: %s", acct)
 	}
-	// The ledger's table holds its hash — the founder and the
-	// ledger read one credential space (#232).
+
 	if _, ok := memberTokens.Lookup(cyToken); !ok {
 		t.Errorf("the minted key does not resolve in the key store")
 	}
@@ -217,9 +186,6 @@ func TestSignupJourney(t *testing.T) {
 		t.Errorf("the joined page does not say the key shows once")
 	}
 
-	// The ledger's accepted row: sponsor, reason, accepted stamp,
-	// and the fingerprint of the key it minted — the hash the
-	// member_tokens table holds.
 	grants, err := led.Grants()
 	if err != nil || len(grants) != 1 {
 		t.Fatalf("Grants = %+v, %v; want cy's row", grants, err)
@@ -232,8 +198,6 @@ func TestSignupJourney(t *testing.T) {
 			"with the key's fingerprint", g)
 	}
 
-	// A second submission is the honest refusal, and no second key
-	// lands.
 	sc, page = htmlDo(t, srv, "", http.MethodPost,
 		"/signup/"+code, "name=cy&agree=yes")
 	if sc != http.StatusNotFound ||
@@ -244,8 +208,6 @@ func TestSignupJourney(t *testing.T) {
 		t.Errorf("a refused signup leaked a key: %s", page)
 	}
 
-	// The name is the attestation's word: another person cannot
-	// mint themselves with a live code.
 	code2 := selfInvite(t, srv, fkey, "dee", "dee@example.com")
 	sc, page = htmlDo(t, srv, "", http.MethodPost,
 		"/signup/"+code2, "name=mallory&agree=yes")
@@ -254,9 +216,6 @@ func TestSignupJourney(t *testing.T) {
 		t.Fatalf("mismatch: %d %s", sc, page)
 	}
 
-	// The machine shape: the same POST without an Accept header
-	// reads the mint as JSON — the redemption route's reply shape,
-	// byte for byte (the tags, not struct-field luck).
 	sc, body := plainDo(t, srv, http.MethodPost,
 		"/signup/"+code2, "name=dee&agree=yes")
 	if sc != http.StatusCreated {
@@ -281,9 +240,6 @@ func TestSignupJourney(t *testing.T) {
 		t.Errorf("the machine door's key does not resolve in the key store")
 	}
 
-	// The mint the minted key authorizes (#242): POST /nodes binds
-	// the machine to the caller's own account — no code, no
-	// waiting phase.
 	sc, body = htmlDo(t, srv, cyToken, http.MethodPost, "/nodes", "")
 	if sc != http.StatusCreated {
 		t.Fatalf("node mint: %d %s", sc, body)
@@ -297,15 +253,10 @@ func TestSignupJourney(t *testing.T) {
 	}
 }
 
-// TestSignupDeadCodes pins the lifecycle's refusals on the wired
-// hall: spent is the one unknown answer, expired is the honest 410
-// through GET and POST alike, and a refusal mints nothing.
 func TestSignupDeadCodes(t *testing.T) {
 	srv, led, _, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
-	// Burn the code behind the surface's back — the store is the
-	// one truth about spend.
 	inv, err := led.InvitationByCode(code)
 	if err != nil || inv == nil {
 		t.Fatalf("InvitationByCode: %v", err)
@@ -324,7 +275,6 @@ func TestSignupDeadCodes(t *testing.T) {
 		t.Fatalf("spent POST: %d %s", sc, page)
 	}
 
-	// An expired code: the honest 410, and nothing minted.
 	if _, err := led.SelfExecuteInvitation(
 		"old", "old@example.com", "gone", "founder",
 		"inv_LONGPAST23", time.Now().Add(-time.Minute),
@@ -341,8 +291,7 @@ func TestSignupDeadCodes(t *testing.T) {
 	if sc != http.StatusGone || !strings.Contains(page, "expired") {
 		t.Fatalf("expired POST: %d %s", sc, page)
 	}
-	// A refusal mints nothing: the club's account (#264) and the
-	// founder were the only members, ever.
+
 	if members, err := led.Members(); err != nil || len(members) != 2 ||
 		members[0] != ledger.BoxMember || members[1] != "founder" {
 		t.Errorf("a refused signup minted a member row: %+v, %v",
@@ -350,9 +299,6 @@ func TestSignupDeadCodes(t *testing.T) {
 	}
 }
 
-// TestMemberListProvenance pins the founder's provenance read
-// (#120): granted members carry their sponsor/cosigner word, the
-// trust root's own line says why it has none.
 func TestMemberListProvenance(t *testing.T) {
 	srv, _, _, _, ledgerPath, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
@@ -377,13 +323,6 @@ func TestMemberListProvenance(t *testing.T) {
 	}
 }
 
-// TestSignupGrantsExactlyOnceUnderRace drives the property both
-// mints lean on: eight concurrent form POSTs on one live code —
-// exactly one success, one token hash left in the ledger (every
-// loser's mint rolls back with its transaction), one accepted row
-// with the winner's fingerprint. The losers' refusals are the
-// honest answers, whichever gate caught them: the pre-check's
-// unknown, or the once-gate's 409.
 func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 	srv, led, _, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
@@ -443,9 +382,6 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 			wins, racers)
 	}
 
-	// The ledger holds the winner's hash and nothing else — every
-	// loser's mint was revoked (the property the docs promise: the
-	// loser leaves with nothing).
 	var entries int
 	if err := led.DB().QueryRow(
 		"SELECT count(*) FROM member_tokens",
@@ -453,7 +389,7 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 		t.Fatalf("count member_tokens: %v", err)
 	}
 	if entries != 2 {
-		// The founder's key plus exactly one survivor.
+
 		t.Fatalf("the ledger holds %d member tokens; want the founder's "+
 			"plus one survivor", entries)
 	}

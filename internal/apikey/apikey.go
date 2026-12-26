@@ -413,10 +413,6 @@ func (s *File) RevokeMember(member string) (int, error) {
 	return n, nil
 }
 
-// generate mints one token for member under label: the plaintext
-// (returned once) and its storage hash. The member must be named —
-// a token bound to no member would serve requests to an empty
-// account — and the label must pass checkLabel.
 func generate(member, label string) (tok, hashHex string, err error) {
 	if member == "" {
 		return "", "", fmt.Errorf(
@@ -464,9 +460,6 @@ func CheckLabel(label string) error {
 	return nil
 }
 
-// hash is the storage form of a token: SHA-256, hex. No salt — the
-// tokens are 256 bits of CSPRNG output, and a salt would buy
-// nothing against a file leak that cannot guess them anyway.
 func hash(presented string) string {
 	sum := sha256.Sum256([]byte(presented))
 	return hex.EncodeToString(sum[:])
@@ -475,12 +468,6 @@ func hash(presented string) string {
 // now is the issue timestamp's clock; a var for tests.
 var now = func() string { return time.Now().UTC().Format(time.RFC3339) }
 
-// load reads and validates the file at path. Empty members or
-// labels are rejected at load, not at lookup — a memberless entry
-// would serve a valid token to an empty account, and a labelless
-// one would surface as an unattributable row (the membertoken
-// loader's rule for empty members). The label's shape rules hold
-// here too (checkLabel): a hand-edited entry never passed the mint.
 func load(path string) (map[string]entry, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {

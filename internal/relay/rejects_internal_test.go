@@ -5,10 +5,6 @@ import (
 	"time"
 )
 
-// --- #276: the reject tracker's discipline — hysteresis, the
-// --- routine share, the window's fade, the ring's bound — on a
-// --- controlled clock.
-
 func TestRejectsColdStartIsNeverRoutine(t *testing.T) {
 	clk := &admitClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)
@@ -29,8 +25,6 @@ func TestRejectsHysteresisNeedsSamples(t *testing.T) {
 	clk := &admitClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)
 
-	// Two rejects: an absurd ratio, but two concluded jobs judge
-	// nothing — the sample floor holds.
 	for i := 0; i < rejectMinSamples-1; i++ {
 		clk.advance(time.Second)
 		if _, concluded, routine := rj.reject("n_a"); routine ||
@@ -43,8 +37,6 @@ func TestRejectsHysteresisNeedsSamples(t *testing.T) {
 		}
 	}
 
-	// The third reject clears the floor at a ratio of one: the
-	// node is a routine rejecter.
 	_, concluded, routine := rj.reject("n_a")
 	if !routine || concluded != rejectMinSamples {
 		t.Fatalf(
@@ -61,15 +53,13 @@ func TestRejectsHalfIsRoutine(t *testing.T) {
 	clk := &admitClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)
 
-	// Three rejects, three serves, interleaved: history at the
-	// boundary — half the concluded jobs are rejects.
 	for i := 0; i < 3; i++ {
 		clk.advance(time.Second)
 		rj.reject("n_a")
 		clk.advance(time.Second)
 		rj.served("n_a")
 	}
-	// A fourth reject: 4 of 7 — over half, routine.
+
 	ratio, concluded, routine := rj.reject("n_a")
 	if !routine || ratio != 4.0/7.0 || concluded != 7 {
 		t.Fatalf(
@@ -77,8 +67,7 @@ func TestRejectsHalfIsRoutine(t *testing.T) {
 			ratio, concluded, routine,
 		)
 	}
-	// A serve dilutes to exactly half: still routine — half is
-	// routine.
+
 	ratio, concluded, routine = rj.served("n_a")
 	if !routine || ratio != 0.5 || concluded != 8 {
 		t.Fatalf(
@@ -86,8 +75,7 @@ func TestRejectsHalfIsRoutine(t *testing.T) {
 			ratio, concluded, routine,
 		)
 	}
-	// Serves keep diluting: two more take the node under half, and
-	// a fifth reject does not lift it back over.
+
 	clk.advance(time.Second)
 	rj.served("n_a")
 	clk.advance(time.Second)
@@ -115,9 +103,7 @@ func TestRejectsFadesWithTheWindow(t *testing.T) {
 	if _, _, routine := rj.reject("n_a"); !routine {
 		t.Fatal("the rejecting node was not routine before the window passed")
 	}
-	// The window passed with the node idle: nothing is recent, so
-	// nothing is judged — the confessions aged out, and the node
-	// may earn its place back.
+
 	clk.advance(rejectWindow + time.Minute)
 	if ratio, concluded, routine := rj.reject("n_a"); routine ||
 		ratio != 0 || concluded != 1 {
@@ -135,9 +121,7 @@ func TestRejectsFadesWithTheWindow(t *testing.T) {
 func TestRejectsRingKeepsTheMostRecent(t *testing.T) {
 	clk := &admitClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)
-	// Twenty-one rejects, one second apart — all inside the window,
-	// so only the ring bound prunes: the ring keeps the most
-	// recent rejectMaxSamples verdicts.
+
 	for i := 0; i < rejectMaxSamples+5; i++ {
 		clk.advance(time.Second)
 		rj.reject("n_a")
@@ -149,9 +133,7 @@ func TestRejectsRingKeepsTheMostRecent(t *testing.T) {
 			ratio, concluded, routine, rejectMaxSamples,
 		)
 	}
-	// Sixteen serves flush the ring: every reject ages out of the
-	// bound, and one fresh reject reads as a single verdict among
-	// the receipts.
+
 	for i := 0; i < rejectMaxSamples; i++ {
 		clk.advance(time.Second)
 		rj.served("n_a")
@@ -177,8 +159,7 @@ func TestRejectsPerNode(t *testing.T) {
 	if set := rj.routineSet(); !set["n_a"] || set["n_b"] {
 		t.Fatalf("routineSet = %v — the ratio is per node", set)
 	}
-	// n_b's receipts are its own: a serve on n_b changes nothing
-	// for n_a.
+
 	clk.advance(time.Second)
 	rj.served("n_b")
 	if set := rj.routineSet(); !set["n_a"] {
@@ -187,11 +168,7 @@ func TestRejectsPerNode(t *testing.T) {
 }
 
 func TestRejectsFreshVerdictSurvivesItsOwnFeed(t *testing.T) {
-	// Every clock reading jumps a day. file takes one reading and
-	// uses it to stamp the verdict and cut the prune: a second,
-	// later reading would sit past the fresh verdict's stamp and
-	// prune it away the instant it was filed. The verdict must
-	// survive its own feed whatever the clock does between calls.
+
 	tick := 0
 	clock := func() time.Time {
 		tick++
@@ -205,9 +182,7 @@ func TestRejectsFreshVerdictSurvivesItsOwnFeed(t *testing.T) {
 			ratio, concluded, routine,
 		)
 	}
-	// routineSet reads a day later on this clock: the single
-	// verdict has aged out of the window, and nothing is judged
-	// routine.
+
 	if set := rj.routineSet(); len(set) != 0 {
 		t.Fatalf("routineSet judged the fed node: %v", set)
 	}

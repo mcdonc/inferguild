@@ -1,10 +1,5 @@
 package main
 
-// The fleet verb's tests (#319): the flat list and the model-grouped
-// view print what the hall sent, --json renders the hall's answer
-// verbatim, a refusal or a malformed answer fails honestly, and the
-// token never goes through argv — the refusal names the rule.
-
 import (
 	"net/http"
 	"net/http/httptest"
@@ -12,8 +7,6 @@ import (
 	"testing"
 )
 
-// fleetStub answers /fleet with a canned snapshot and records the
-// last call's path and Bearer. The status defaults to 200.
 type fleetStub struct {
 	srv    *httptest.Server
 	path   string
@@ -22,7 +15,6 @@ type fleetStub struct {
 	status int
 }
 
-// newFleetStub boots the capture server and closes it with the test.
 func newFleetStub(t *testing.T, body string, status int) *fleetStub {
 	t.Helper()
 	if status == 0 {
@@ -41,8 +33,6 @@ func newFleetStub(t *testing.T, body string, status int) *fleetStub {
 	return st
 }
 
-// clearFleetEnv points the verb at a world with no config file and a
-// known token, so the test's resolution is the flags' alone.
 func clearFleetEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -50,9 +40,6 @@ func clearFleetEnv(t *testing.T) {
 	t.Setenv("GUILD_HALL", "")
 }
 
-// TestFleetPrint pins the flat view's shape: the count line, one row
-// per node with member, state, and models, and the unbound node's
-// dash.
 func TestFleetPrint(t *testing.T) {
 	st := newFleetStub(t, `{
 		"nodes": [
@@ -88,9 +75,6 @@ func TestFleetPrint(t *testing.T) {
 	}
 }
 
-// TestFleetByModel pins the grouped view: the catalog spine in
-// order, the nodes under each model with their state and slots, and
-// the cataloged model with no node called out as absent.
 func TestFleetByModel(t *testing.T) {
 	st := newFleetStub(t, `{
 		"nodes": [
@@ -122,8 +106,6 @@ func TestFleetByModel(t *testing.T) {
 	}
 }
 
-// TestFleetEmpty pins the honest empty fleet: the sentence that says
-// so, and no rows.
 func TestFleetEmpty(t *testing.T) {
 	st := newFleetStub(t, `{"nodes":[],"catalog":[]}`, 0)
 	clearFleetEnv(t)
@@ -137,8 +119,6 @@ func TestFleetEmpty(t *testing.T) {
 	}
 }
 
-// TestFleetJSON pins the script's path: --json renders the hall's
-// answer verbatim, the same contract as `guild leaderboard --json`.
 func TestFleetJSON(t *testing.T) {
 	body := `{"nodes":[{"id":"node-1","member":"alice",` +
 		`"connected":true,"state":"active",` +
@@ -158,8 +138,6 @@ func TestFleetJSON(t *testing.T) {
 	}
 }
 
-// TestFleetRefused pins the refusal: a non-200 exits 1 and the
-// sentence names the verb and the status.
 func TestFleetRefused(t *testing.T) {
 	st := newFleetStub(t, `no`, http.StatusUnauthorized)
 	clearFleetEnv(t)
@@ -174,8 +152,6 @@ func TestFleetRefused(t *testing.T) {
 	}
 }
 
-// TestFleetPositional pins the token's rule: a secret on argv is
-// refused, the refusal names the rule, and the secret never echoes.
 func TestFleetPositional(t *testing.T) {
 	st := newFleetStub(t, `{}`, 0)
 	clearFleetEnv(t)
@@ -193,8 +169,6 @@ func TestFleetPositional(t *testing.T) {
 	}
 }
 
-// TestFleetNotAFleet pins the malformed answer: a 200 that is not
-// JSON exits 1 and says the answer is not a fleet view.
 func TestFleetNotAFleet(t *testing.T) {
 	st := newFleetStub(t, `this is not json`, 0)
 	clearFleetEnv(t)

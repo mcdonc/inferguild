@@ -1,9 +1,5 @@
 package main
 
-// The founder's reversal verb end to end (#339): "guildhall reverse"
-// unwinds a flagged job's credit and refuses a second reversal; the
-// usage refusals are loud.
-
 import (
 	"path/filepath"
 	"strings"
@@ -33,11 +29,10 @@ func TestReverseCLI(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	// No ledger named is a usage refusal.
 	if exit, _, _ := execGuildhall(t, "reverse", "j_1"); exit != 2 {
 		t.Fatalf("no-ledger reverse exit = %d, want 2", exit)
 	}
-	// A missing job is a usage refusal: the verb takes one positional.
+
 	if exit, _, _ := execGuildhall(t, "reverse",
 		"--ledger", path,
 	); exit != 2 {
@@ -52,7 +47,6 @@ func TestReverseCLI(t *testing.T) {
 		t.Errorf("reverse output %q lacks the confirmation", out)
 	}
 
-	// A second reversal is refused — the once-gate, loudly.
 	code, _, errOut := execGuildhall(t, "reverse", "j_1", "--ledger", path)
 	if code != 1 {
 		t.Errorf("second reverse exit = %d, want 1", code)

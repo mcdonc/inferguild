@@ -9,9 +9,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/release"
 )
 
-// bootTestMemberStore is the minimal non-nil membertoken.Store: the
-// boot block only ever checks that the store is present, never calls
-// through it, so the methods are unreachable stubs.
 type bootTestMemberStore struct{}
 
 func (bootTestMemberStore) Issue(string) (string, error) { return "", nil }
@@ -21,16 +18,8 @@ func (bootTestMemberStore) RevokeMember(string) (int, error) {
 	return 0, nil
 }
 
-// testBootAddr is the listener's address in the boot block: a TCP
-// address renders as "127.0.0.1:8093", the shape the lane scripts
-// see.
 var testBootAddr, _ = net.ResolveTCPAddr("tcp", "127.0.0.1:8093")
 
-// TestBootBlock pins the shape the daemon prints at boot (#313): the
-// listening line first, then one "guildhall:" line per mounted
-// surface, in order, and silence for every surface that is not
-// mounted. The lane scripts grep these lines, so the exact strings
-// and the absence of the unmounted ones are the contract.
 func TestBootBlock(t *testing.T) {
 	sweep := sweepCfg{interval: 24 * time.Hour, sliceBP: 100, keepBack: 0}
 
@@ -54,10 +43,7 @@ func TestBootBlock(t *testing.T) {
 				t.Errorf("line %d =\n%q\nwant\n%q", i, got[i], want[i])
 			}
 		}
-		// The unmounted surfaces claim nothing: no release channel,
-		// member API, invitations, invite/signup pages, proposals,
-		// founder mail, or absence doorbell. The front door always
-		// mounts, so it is above, not absent.
+
 		joined := strings.Join(got, "\n")
 		for _, absent := range []string{
 			"release channel", "member API", "invitations:", "invite confirm",

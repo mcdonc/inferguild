@@ -49,8 +49,6 @@ type absenceCfg struct {
 	sweep      time.Duration // the tick
 }
 
-// addAbsenceFlags declares #122's flags on the daemon's flag set
-// and returns the resolved values.
 func addAbsenceFlags(fs *pflag.FlagSet) *absenceCfg {
 	c := &absenceCfg{}
 	fs.DurationVar(&c.ownerAfter, "absence-owner-after",
@@ -72,8 +70,6 @@ func addAbsenceFlags(fs *pflag.FlagSet) *absenceCfg {
 	return c
 }
 
-// validate refuses a negative hold — 0s is the off switch, a
-// negative duration is a typo.
 func (c *absenceCfg) validate() error {
 	if c.ownerAfter < 0 || c.modelAfter < 0 {
 		return errors.New(
@@ -105,14 +101,10 @@ type absenceSweeper struct {
 	ctx       context.Context
 }
 
-// stopped reads whether shutdown cancelled this sweep.
 func (s *absenceSweeper) stopped() bool {
 	return s.ctx != nil && s.ctx.Err() != nil
 }
 
-// absenceSweeperOf builds the sweeper from the hall's wiring, nil
-// when the notify flags name no inbox — the off shape that starts
-// no goroutine and logs nothing at boot beyond the usual line.
 func absenceSweeperOf(
 	cfg absenceCfg,
 	notify notifyCfg,
@@ -141,9 +133,6 @@ func absenceSweeperOf(
 	}
 }
 
-// catalogIDsOf adapts the catalog service to the id list the sweep
-// tracks: only cataloged models are the guild's promise, so only
-// cataloged ids are absence's business.
 func catalogIDsOf(cat *catalog.Service) func() []string {
 	return func() []string {
 		entries := cat.Entries()
@@ -155,10 +144,6 @@ func catalogIDsOf(cat *catalog.Service) func() []string {
 	}
 }
 
-// memberBindingOf adapts the identity store to the one fact the
-// owner mail needs: which member a node belongs to. ok is false for
-// an unknown (revoked) node; an empty member is a phase-0 flat
-// entry with no binding — unaddressable, so untracked.
 func memberBindingOf(
 	store identity.Store,
 ) func(nodeID string) (string, bool) {
@@ -168,11 +153,6 @@ func memberBindingOf(
 	}
 }
 
-// startAbsenceSweep runs the sweep on its tick until the context
-// cancels, and returns the cancel plus a channel that closes when
-// an in-flight sweep has returned — shutdown joins it, so the
-// ledger never closes under a live tick. Nil (hall mail off)
-// mounts nothing.
 func startAbsenceSweep(
 	s *absenceSweeper,
 ) (context.CancelFunc, <-chan struct{}) {
@@ -213,17 +193,11 @@ type absenceTick struct {
 	rows  map[string]map[string]time.Time // node → model → last seen
 }
 
-// untracked says whether the hall can neither name an owner for the
-// node nor mail one: a revoked node, or a phase-0 flat entry with
-// no member binding.
 func (s *absenceSweeper) untracked(nodeID string) bool {
 	member, ok := s.memberOf(nodeID)
 	return !ok || member == ""
 }
 
-// sweep runs one pass: forget what the hall no longer tracks,
-// record what still holds, then read the absence clock for the two
-// kinds of quiet.
 func (s *absenceSweeper) sweep() {
 	if s.stopped() {
 		return
@@ -258,7 +232,6 @@ func (s *absenceSweeper) sweep() {
 	s.sweepFounder(t)
 }
 
-// snapshot gathers the tick's fixed inputs.
 func (s *absenceSweeper) snapshot() (*absenceTick, error) {
 	t := &absenceTick{now: s.now()}
 	t.today = t.now.UTC().Format("2006-01-02")
@@ -273,13 +246,6 @@ func (s *absenceSweeper) snapshot() (*absenceTick, error) {
 	return t, nil
 }
 
-// forgetUntracked drops the rows of models that left the catalog
-// and the episodes of nodes the hall no longer tracks. A revoked
-// node's OWN rows stay: they are the founder's clock — the last
-// serving node and the day it stopped — and the founder's doorbell
-// must still ring when a revocation takes a catalog model's last
-// server with it. The owner pass skips untracked nodes, so their
-// rows can never ring an owner.
 func (s *absenceSweeper) forgetUntracked(t *absenceTick) {
 	eps, err := s.led.AbsenceEpisodes()
 	if err != nil {
@@ -321,8 +287,6 @@ func (s *absenceSweeper) forgetUntracked(t *absenceTick) {
 	}
 }
 
-// drop forgets one thing, one warning on failure — the next tick's
-// GC pass tries again.
 func (s *absenceSweeper) drop(what, a, b string) {
 	var err error
 	if b == "" {
@@ -338,10 +302,6 @@ func (s *absenceSweeper) drop(what, a, b string) {
 	}
 }
 
-// observe moves the clock forward on every presence that still
-// holds: a connected node's session, and each cataloged model it
-// advertises. Pause is presence — the advertisement keeps its model
-// list — so a paused node never drifts toward a doorbell.
 func (s *absenceSweeper) observe(t *absenceTick) {
 	for id, n := range t.nodes {
 		if s.untracked(id) || !n.Connected {
@@ -360,7 +320,6 @@ func (s *absenceSweeper) observe(t *absenceTick) {
 	}
 }
 
-// setSeen moves one observation, one warning on failure.
 func (s *absenceSweeper) setSeen(node, model string, at time.Time) {
 	if err := s.led.SetAbsenceSeen(node, model, at); err != nil {
 		s.log.Warn("absence observe failed", "node", node, "model", model,
@@ -368,8 +327,6 @@ func (s *absenceSweeper) setSeen(node, model string, at time.Time) {
 	}
 }
 
-// reload re-reads the observations after the refresh, grouped by
-// node — the absence clock the two quiet checks walk.
 func (s *absenceSweeper) reload(t *absenceTick) error {
 	rows, err := s.led.AbsenceSeen()
 	if err != nil {
@@ -399,18 +356,12 @@ type modelLast struct {
 	at   time.Time
 }
 
-// sweepOwner is state 2: the nodes gone quiet past the hold, their
-// episodes, and the owner mail — one per member per day, conditions
-// coalesced into it.
 func (s *absenceSweeper) sweepOwner(t *absenceTick) {
 	perNode := s.ownerQuiet(t)
 	nodeEps, pending := s.ownerEpisodes(t, perNode)
 	s.mailOwners(t, nodeEps, pending)
 }
 
-// ownerQuiet walks the absence clock and collects each node's quiet
-// condition set: the expired vanished slots on a connected node,
-// the offline line on a disconnected one.
 func (s *absenceSweeper) ownerQuiet(
 	t *absenceTick,
 ) map[string]*quiet {
@@ -440,11 +391,6 @@ func (s *absenceSweeper) ownerQuiet(
 	return perNode
 }
 
-// ownerEpisodes opens an episode per newly quiet node, carries the
-// unmailed ones, and closes the quiet that ended — spent or not: if
-// the node came back before any mail left, nobody needs one. It
-// answers with the episode table and the member → nodes list the
-// mail pass sends.
 func (s *absenceSweeper) ownerEpisodes(
 	t *absenceTick, perNode map[string]*quiet,
 ) (map[string]ledger.AbsenceEpisode, map[string][]string) {
@@ -496,15 +442,12 @@ func (s *absenceSweeper) ownerEpisodes(
 	return nodeEps, pending
 }
 
-// expired reads the absence clock: the presence stopped holding
-// longer ago than the hold.
 func (s *absenceSweeper) expired(
 	t *absenceTick, last time.Time, hold time.Duration,
 ) bool {
 	return hold > 0 && t.now.Sub(last) >= hold
 }
 
-// addQuiet appends one condition line to a node's quiet set.
 func (s *absenceSweeper) addQuiet(
 	perNode map[string]*quiet, node, line string, last time.Time,
 ) {
@@ -519,10 +462,6 @@ func (s *absenceSweeper) addQuiet(
 	}
 }
 
-// mailOwners sends the coalesced owner mail: one per member per UTC
-// day, only for episodes whose spell has not had its mail yet. A
-// capped or failed member's episodes stay unmailed — nothing is
-// spent on a send that did not happen.
 func (s *absenceSweeper) mailOwners(
 	t *absenceTick,
 	nodeEps map[string]ledger.AbsenceEpisode,
@@ -586,9 +525,6 @@ func (s *absenceSweeper) mailOwners(
 	}
 }
 
-// perNodeLines recomputes a node's condition lines at mail time, so
-// a spell that grew overnight mails its whole truth, not the day's
-// first word.
 func (s *absenceSweeper) perNodeLines(
 	t *absenceTick, node string,
 ) []string {
@@ -614,10 +550,6 @@ func (s *absenceSweeper) perNodeLines(
 	return lines
 }
 
-// sweepFounder is state 3: the cataloged model no connected node
-// advertises, past its own hold, rings the founder once per quiet
-// spell. Pause does not ring: a paused node still advertises, and
-// the local-first norm is silence, not a doorbell.
 func (s *absenceSweeper) sweepFounder(t *absenceTick) {
 	served, lastBy := s.founderFacts(t)
 	eps, err := s.led.AbsenceEpisodes()
@@ -645,12 +577,6 @@ func (s *absenceSweeper) sweepFounder(t *absenceTick) {
 	}
 }
 
-// founderFacts reads the two inputs the founder pass decides on:
-// the models a connected node advertises right now (the live
-// advertisement's word, never the rows': a connected node whose ad
-// dropped the model is exactly the vanished-slot shape, and its
-// stale row must not read as serving), and each model's last
-// serving node and time (the rows' word — the absence clock).
 func (s *absenceSweeper) founderFacts(
 	t *absenceTick,
 ) (map[string]bool, map[string]modelLast) {
@@ -679,9 +605,6 @@ func (s *absenceSweeper) founderFacts(
 	return served, lastBy
 }
 
-// founderRing opens, mails, and marks one unanswerable model's
-// episode — the whole quiet spell, from the hold's crossing to the
-// send that answers it.
 func (s *absenceSweeper) founderRing(
 	t *absenceTick,
 	m string,
@@ -733,9 +656,6 @@ func (s *absenceSweeper) founderRing(
 	}
 }
 
-// absenceNote is the boot block's absence line (#122): the holds
-// in force, or silence when hall mail is off — a doorbell with no
-// relay is not a doorbell.
 func absenceNote(c absenceCfg, notify notifyCfg) string {
 	if notify.email == "" {
 		return ""
@@ -745,23 +665,16 @@ func absenceNote(c absenceCfg, notify notifyCfg) string {
 		c.modelAfter.String()
 }
 
-// absenceOfflineLine is the owner mail's line for a node whose
-// session is gone.
 func absenceOfflineLine(node string, last time.Time) string {
 	return fmt.Sprintf("%s — hasn't offered capacity since %s",
 		node, last.Format("Mon, Jan 2"))
 }
 
-// absenceModelLine is the owner mail's line for a cataloged slot
-// that vanished while the node stayed up.
 func absenceModelLine(node, model string, last time.Time) string {
 	return fmt.Sprintf("%s — model %s no longer advertised since %s",
 		node, model, last.Format("Mon, Jan 2"))
 }
 
-// ownerAbsenceMail renders one coalesced owner doorbell: one line
-// per quiet node or vanished slot, the ignore-if answer, and the
-// anti-nag contract. Plain text, no HTML, no digesting.
 func ownerAbsenceMail(guild string, lines []string) (string, string) {
 	subject := guild + ": your beadle has gone quiet"
 	var b strings.Builder
@@ -784,9 +697,6 @@ nudges once, and silence answers the rest.
 	return subject, b.String()
 }
 
-// founderAbsenceMail renders one founder doorbell: the model, the
-// day it went unanswerable, the node that served it last, and the
-// two doors. Plain text, one mail per quiet spell.
 func founderAbsenceMail(
 	guild, model string, since time.Time, node, member string,
 ) (string, string) {

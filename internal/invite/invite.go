@@ -174,9 +174,6 @@ func MayCosign(g Guild, m Member) error {
 		"cosign invitations")
 }
 
-// gated is the shared refusal logic: good standing first (a member
-// past the fairness floor answers for nobody), then tenure — which
-// an elevation waives, and nothing else does.
 func gated(
 	g Guild,
 	m Member,
@@ -286,9 +283,6 @@ func MayAdmit(g Guild, members int) error {
 	return &GuildFull{Cap: cap}
 }
 
-// round renders a duration for a refusal: days when the span is
-// days, hours under a week, minutes under a day. Refusals read as
-// sentences, not as Go's 2160h0m0s.
 func round(d time.Duration) string {
 	switch {
 	case d >= 30*24*time.Hour:
@@ -304,8 +298,6 @@ func round(d time.Duration) string {
 	}
 }
 
-// capWord is the cap's word in the tenure refusal: the number when
-// one is set, "none" when the pure-percentage rule stands.
 func capWord(maxWait time.Duration) string {
 	if maxWait <= 0 {
 		return "none"

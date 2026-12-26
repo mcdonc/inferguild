@@ -7,11 +7,6 @@ import (
 	"testing"
 )
 
-// TestLimitCoreDumpsPinsTheCall observes the discipline through the
-// seams (#23): the resource must be RLIMIT_CORE with soft and hard
-// both zero, and the second belt — non-dumpability — must be armed in
-// the same call. No later edit can drop either or loosen the limits
-// without failing this.
 func TestLimitCoreDumpsPinsTheCall(t *testing.T) {
 	var gotResource int
 	var gotRlim *syscall.Rlimit

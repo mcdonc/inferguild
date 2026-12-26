@@ -31,14 +31,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// defaultStateDir is where a bare command lands its state: the
-// member's own XDG state directory (#248) — writable without
-// root, so attach and serve run as the member. The same path on
-// every platform, macOS included (#331): the docs describe one
-// state dir, and a darwin branch would split it into a second
-// location the docs never promised. The unit names its own
-// directory explicitly (the module's identityFile); this default
-// is the CLI's alone.
 func defaultStateDir() string {
 	// XDG: $XDG_STATE_HOME, else ~/.local/state. The /var fallback
 	// is root's shape, reached only when $HOME is unset — a daemon
@@ -205,8 +197,6 @@ func repointEngineURL(enginePath, url string) (string, error) {
 	return note, nil
 }
 
-// catalogEntryOf reads the id's accepted entry, empty when the
-// state dir holds no linked catalog or the catalog lacks the id.
 func catalogEntryOf(
 	pc *persistedCatalog,
 	linked bool,
@@ -219,10 +209,6 @@ func catalogEntryOf(
 	return entry
 }
 
-// applyURL sets the shared URL: the flag wins, an existing URL
-// stands, a change is announced. Neither anywhere means the config
-// cannot resolve endpoints (#81's map) — the boot-path check
-// refuses that below, as at startup.
 func applyURL(cfg *engineFile, url string, res *setupWriteResult) {
 	if url == "" {
 		return
@@ -234,9 +220,6 @@ func applyURL(cfg *engineFile, url string, res *setupWriteResult) {
 	cfg.URL = url
 }
 
-// applyFacts merges the flags onto the id's spec: a flag beats an
-// existing entry. Absent flags leave the entry's own values — a
-// re-run of write is a no-op, not a wipe.
 func applyFacts(in writeInput, spec *engine.ModelSpec) error {
 	if in.container != "" {
 		spec.Container = in.container
@@ -260,10 +243,6 @@ func applyFacts(in writeInput, spec *engine.ModelSpec) error {
 	return nil
 }
 
-// prefillFromEntry fills the facts the member left absent from the
-// accepted entry — container (when the entry names exactly one
-// format), quant, context. The path is never prefilled: it is the
-// member's local fact, and the entry cannot know it.
 func prefillFromEntry(
 	entry protocol.ModelEntry,
 	spec *engine.ModelSpec,
@@ -293,12 +272,6 @@ func prefillFromEntry(
 	}
 }
 
-// noteCatalog records why there was nothing to compare against: an
-// uncataloged container lane drafts through the proposal lane, an
-// uncataloged declared-rung model never drafts at all (the lane is
-// container-shaped by construction — the queue never carries a
-// weights-less proposal), and an unlinked node has no accepted
-// snapshot yet.
 func noteCatalog(
 	pc *persistedCatalog,
 	linked bool,
@@ -316,14 +289,6 @@ func noteCatalog(
 			" — the proposal lane will draft it")
 }
 
-// refuseLaneFacts refuses the boot refusals intake can name better.
-// Since #147 the config produces the hash lane only — byte
-// validation is the trust floor, and an id-only model is exactly
-// the trust hole the entry comparison exists for — so a model
-// without container and path refuses here, with the fix named. Half
-// a lane (one fact without the other) refuses the same way, and a
-// hash-lane model without quant and context refuses because the
-// proposal lane skips it in silence.
 func refuseLaneFacts(
 	in writeInput,
 	spec *engine.ModelSpec,
@@ -350,7 +315,6 @@ func refuseLaneFacts(
 	return nil
 }
 
-// mergeSpec replaces the id's entry in the config or appends it.
 func mergeSpec(
 	cfg *engineFile,
 	spec engine.ModelSpec,
@@ -365,10 +329,6 @@ func mergeSpec(
 	cfg.Models = append(cfg.Models, spec)
 }
 
-// validateBootPath runs the same file-layer checks
-// loadEngineConfig runs at startup, minus the parse write did
-// itself: what the daemon would refuse at its next restart, write
-// refuses now.
 func validateBootPath(cfg *engineFile, enginePath string) error {
 	if err := cfg.checkModes(enginePath); err != nil {
 		return err
@@ -379,12 +339,6 @@ func validateBootPath(cfg *engineFile, enginePath string) error {
 	return cfg.validateLocalFirst(enginePath)
 }
 
-// readOrEmptyConfig loads the existing engine config, or an empty
-// one when the file does not exist yet. A file that exists but
-// does not parse is a real error: write never overwrites a config
-// it cannot read. The parse is deliberately bare — the boot-path
-// validation runs after the merge, so a config that was broken
-// (a model without a url, say) can be repaired here, not refused.
 func readOrEmptyConfig(path string) (*engineFile, error) {
 	var cfg engineFile
 	b, err := os.ReadFile(path)
@@ -402,8 +356,6 @@ func readOrEmptyConfig(path string) (*engineFile, error) {
 	return &cfg, nil
 }
 
-// specFor finds the id's entry (and its index) in the config's
-// model list, or an empty spec at index -1.
 func specFor(cfg *engineFile, id string) (engine.ModelSpec, int) {
 	for i := range cfg.Models {
 		if cfg.Models[i].ID == id {
@@ -413,9 +365,6 @@ func specFor(cfg *engineFile, id string) (engine.ModelSpec, int) {
 	return engine.ModelSpec{}, -1
 }
 
-// soleArtifactSet returns the entry's only artifact set — the
-// prefill source for the container word when the member named
-// none. Two or more formats refuse to guess.
 func soleArtifactSet(e protocol.ModelEntry) (protocol.ArtifactSet, bool) {
 	if len(e.Artifacts) == 1 {
 		return e.Artifacts[0], true
@@ -430,14 +379,6 @@ type entryVerdict struct {
 	warnings []string
 }
 
-// compareEntry judges the resolved spec against the accepted
-// entry, mirroring verify.go's serve-time gates (#147). No set in
-// the member's container: the configuration can never serve —
-// refuse, naming what the entry does bless. A set present: the
-// layout is contractual (a named file missing or resized refuses);
-// context is exact match (both directions refuse); quant at the
-// hash rung is bytes-arbitrated, so a word divergence with matching
-// layout warns — verified weights serve against a stale word.
 func compareEntry(
 	entry protocol.ModelEntry,
 	spec engine.ModelSpec,
@@ -460,11 +401,6 @@ func compareEntry(
 	return v, compareSet(set, spec)
 }
 
-// refuseUnblessedContainer refuses the configuration that can never
-// serve: the entry blesses bytes in other formats (or none at all),
-// and the hash lane hashes the set the entry blesses — a member set
-// beside a missing one verifies nowhere, so the honest answer is
-// the formats the entry does bless and the founder's door.
 func refuseUnblessedContainer(
 	entry protocol.ModelEntry,
 	spec engine.ModelSpec,
@@ -487,22 +423,6 @@ func refuseUnblessedContainer(
 		entry.ID, spec.Container, strings.Join(formats, ", "))
 }
 
-// judgeWords judges a word divergence where the entry carries the
-// member's byte set — the hash rung, whose rules #147 fixed:
-//
-// Context is exact match at every rung. The bytes pin the weights,
-// not the window, and the entry's number is the routing contract
-// the relay's token bands derive from — a smaller window breaks the
-// requests that number routes, a larger one contradicts the bless;
-// both refuse here, exactly as verify.go's checkWords refuses at
-// the pass.
-//
-// Quant at the hash rung is bytes-arbitrated: a different quant is
-// a different artifact whose hashes refuse, so a divergence the
-// layout check passed (same files, same sizes) is a stale entry
-// word — verified weights serve against it, and the entry is the
-// founder's to correct. Intake warns, naming both words; it does
-// not refuse what serve time serves.
 func judgeWords(
 	entry protocol.ModelEntry,
 	spec engine.ModelSpec,
@@ -531,16 +451,6 @@ func judgeWords(
 	return v, nil
 }
 
-// compareSet judges the on-disk set against the entry's: every
-// file the signed entry names must sit in the directory at the
-// recorded size. This is exactly what the hash lane enforces
-// (verify.go's verifyContainer iterates the entry's names and
-// hashes exactly those) — deliberately nothing more. Detection
-// would over-refuse: a stray second gguf in the directory is a
-// proposal-lane ambiguity, never a serve-time failure, and the
-// signed entry knows precisely which file the engine loads. The
-// hashes themselves are serve-time business; intake checks layout,
-// not bytes.
 func compareSet(
 	set protocol.ArtifactSet,
 	spec engine.ModelSpec,
@@ -596,8 +506,6 @@ func writeOwned(path string, b []byte) error {
 	return nil
 }
 
-// pickWord picks between two labels by a boolean — small, but it
-// keeps a refusal's wording straight at the call site.
 func pickWord(a, b string, first bool) string {
 	if first {
 		return a

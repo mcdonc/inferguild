@@ -345,8 +345,6 @@ func (s *Store) Cataloged(model string) (protocol.ModelEntry, bool) {
 	return e, ok
 }
 
-// work is the worker: one verification pass at a time, in arrival
-// order — FIFO, so the latest snapshot always lands last.
 func (s *Store) work() {
 	for job := range s.jobs {
 		s.apply(job)
@@ -414,12 +412,6 @@ func (s *Store) apply(job catalogJob) {
 		"refused", strings.Join(refused, ","))
 }
 
-// check runs one model's full gate against the trusted manifests:
-// the entry exists (an uncataloged model is never advertised, #79's
-// intersection rule), the config's claimed serving facts agree with
-// the entry's (#147's word check), and a declared container hashes
-// clean in place (#89). An error names the leg, and the model stays
-// unverified — graceful refusal, never a crash.
 func (s *Store) check(
 	loc ModelLoc,
 	entries map[string]protocol.ModelEntry,
@@ -450,38 +442,6 @@ func (s *Store) check(
 	return verification{assurance: protocol.AssuranceDeclared}, nil
 }
 
-// checkWords compares the config's claimed serving facts against
-// the signed entry's (#147): the founder blessed an identity with
-// serving facts, and a config that contradicts it does not serve —
-// the model refuses at the pass, exactly as a hash mismatch does,
-// and the pass's refusal log names both words. Fail-closed at the
-// source: the claim is policed where it is made, not at some later
-// hop.
-//
-// Only a word both sides state is compared. The config's word
-// claims a fact and the entry's blesses one; an absent quant or a
-// zero context on either side names no contradiction, and the
-// entry's word then governs alone, as it always has.
-//
-// Context is checked at every rung, and the match is exact. The
-// bytes pin the weights, not the window the engine serves them
-// through, so the config's word is the only fact about it at any
-// rung. A smaller window is a refusal, not a stricter fact: the
-// relay's token bands derive from the entry's number, and a node
-// serving less breaks the requests that number routes. A larger one
-// contradicts the signed contract the same way. The honest paths
-// are the entry's number in the config, or a corrected entry — the
-// founder's hand edit of the catalog stays open as the deliberate
-// exception.
-//
-// Quant is checked at the declared rung only. At the hash rung the
-// bytes arbitrate: within one format, a different quant is a
-// different artifact whose hashes refuse (#89). An entry may carry
-// several sets — a gguf and a safetensors for the same id — and its
-// single quant word cannot describe every one, so the word is not
-// what the byte rung rests on; a stale entry word must not un-serve
-// weights that verify — the hash rung overrides the word check, and
-// the entry is the founder's to correct.
 func checkWords(loc ModelLoc, entry protocol.ModelEntry) error {
 	if loc.Context > 0 && entry.Context > 0 &&
 		loc.Context != entry.Context {
@@ -507,16 +467,6 @@ func checkWords(loc ModelLoc, entry protocol.ModelEntry) error {
 	return nil
 }
 
-// verifyContainer hashes an attached model's declared container set
-// in place (#89): every file the signed set names must sit under
-// the configured weights directory and hash clean — the model then
-// verifies hash-verified with the set's manifest digest, the same
-// canonical domain the guildhall recomputes at its attestation gate
-// (#44). Nothing is fetched and nothing spawns: the engine already
-// holds the weights (fetched bytes would vouch for weights it never
-// loaded), and loading them is the engine's own act. One missing or
-// mismatched file refuses the model — fail-closed, no partial
-// verdicts.
 func (s *Store) verifyContainer(
 	loc ModelLoc,
 	entry protocol.ModelEntry,
@@ -655,13 +605,6 @@ func (s *Store) hashUnchanged(
 	return after, sum, nil
 }
 
-// stamped reports whether an identical stamp is in the verified
-// set or the loaded cache — a record of a file that hashed clean,
-// from this lifetime's passes or the last one's (#308). The scan
-// ignores the model-id key, and that is safe: a hit requires the
-// file's current kernel identity and the current manifest's hash
-// (want), so a cross-model reuse only fires when the claim "these
-// bytes hash to this value" is true for the requesting model too.
 func (s *Store) stamped(st fileStamp) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -712,11 +655,6 @@ type stampEntry struct {
 	Want  string `json:"want"`
 }
 
-// readStampFile parses the persisted cache. Every failure — a
-// missing file, unreadable bytes, a broken shape, a future version
-// — returns the error and an empty map, so callers treat it as a
-// miss and never as a refusal: the stamps are a cache, and a cache
-// that does not load is a miss.
 func readStampFile(path string) (map[string]verification, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -749,9 +687,6 @@ func readStampFile(path string) (map[string]verification, error) {
 	return out, nil
 }
 
-// loadStamps reads the persisted cache into s.loaded. A file that
-// does not load logs and leaves the store empty — the first pass
-// re-hashes what the file would have saved.
 func (s *Store) loadStamps() {
 	loaded, err := readStampFile(s.cfg.StampPath)
 	if err != nil {
@@ -898,8 +833,6 @@ func (s *Store) WaitPass(ctx context.Context, n uint64) bool {
 	})
 }
 
-// await polls check after each broadcast wake; false only when ctx
-// ends.
 func (s *Store) await(ctx context.Context, check func() bool) bool {
 	for {
 		if check() {

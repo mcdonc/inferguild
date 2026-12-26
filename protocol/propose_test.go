@@ -1,8 +1,5 @@
 package protocol
 
-// The model.propose wire (§11, #119): shape validation at both
-// ends, and the decode registry's handling of the type.
-
 import (
 	"encoding/json"
 	"strings"
@@ -10,7 +7,6 @@ import (
 	"time"
 )
 
-// validProposal is a well-formed draft.
 func validProposal() *ModelPropose {
 	return &ModelPropose{
 		Envelope: Envelope{
@@ -28,13 +24,11 @@ func validProposal() *ModelPropose {
 	}
 }
 
-// TestValidateModelProposeAccepts pins the well-formed draft: every
-// field the entry needs, in the shape a blessed entry signs.
 func TestValidateModelProposeAccepts(t *testing.T) {
 	if err := ValidateModelPropose(validProposal()); err != nil {
 		t.Fatalf("valid proposal refused: %v", err)
 	}
-	// A safetensors set carries the same rules with a looser count.
+
 	p := validProposal()
 	p.Container = ContainerSafetensors
 	p.Files = []ModelFile{
@@ -52,10 +46,7 @@ func TestValidateModelProposeAccepts(t *testing.T) {
 	if err := ValidateModelPropose(p); err != nil {
 		t.Fatalf("valid safetensors proposal refused: %v", err)
 	}
-	// The quant formats whose weights travel as safetensors files
-	// (#143) follow the snapshot rule: at least one file, many fine.
-	// The marker-quant formats must carry their quant config, and the
-	// set must hold at least one safetensors shard.
+
 	for _, tc := range []struct{ container, marker string }{
 		{ContainerEXL2, ""},
 		{ContainerEXL3, MarkerEXL3},
@@ -87,9 +78,6 @@ func TestValidateModelProposeAccepts(t *testing.T) {
 		}
 	}
 
-	// The marker and shard rules are case-insensitive, matching the
-	// measuring lane's name handling: a mixed-case marker or shard is
-	// the same set, not a refusal.
 	p = validProposal()
 	p.Container = ContainerNVFP4
 	p.Files = []ModelFile{
@@ -101,9 +89,6 @@ func TestValidateModelProposeAccepts(t *testing.T) {
 	}
 }
 
-// TestValidateModelProposeRefuses pins the shape refusals: the
-// entry's own manifest discipline, read off the wire, and the
-// claimed serving facts the hall cannot draft without.
 func TestValidateModelProposeRefuses(t *testing.T) {
 	cases := map[string]func(*ModelPropose){
 		"empty model":   func(p *ModelPropose) { p.Model = "" },
@@ -154,16 +139,12 @@ func TestValidateModelProposeRefuses(t *testing.T) {
 	}
 }
 
-// TestValidateModelProposeNil pins the nil guard.
 func TestValidateModelProposeNil(t *testing.T) {
 	if err := ValidateModelPropose(nil); err == nil {
 		t.Fatal("a nil proposal validated")
 	}
 }
 
-// TestModelProposeRoundTrip pins the decode registry: the frame
-// marshals, decodes back to the same values, and a frame of this
-// type never lands as Unknown.
 func TestModelProposeRoundTrip(t *testing.T) {
 	p := validProposal()
 	b, err := Marshal(p)

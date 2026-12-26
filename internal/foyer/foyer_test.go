@@ -1,13 +1,5 @@
 package foyer_test
 
-// The foyer's own tests (issue #115): the front door renders what
-// the process holds and escapes what the operator typed; the link
-// page confirms a live code and refuses a dead one at the approve
-// route's statuses; the wrapped approve POST gives browsers the
-// HTML outcome and every other client the hub's plain-text answer.
-// The route shapes (exact root, the proxy-prefix twins) are pinned
-// in guildhall's front tests, where main's mounts live.
-
 import (
 	"context"
 	"encoding/json"
@@ -28,9 +20,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// fixtureCatalog opens a real Book of Rates over a temp file — one
-// model (mock-8b-q4), the same shape the catalog tests fixture —
-// and returns it beside the digest an ad for that model must name.
 func fixtureCatalog(t *testing.T) (*catalog.Service, string) {
 	t.Helper()
 	doc := catalog.Document{
@@ -73,9 +62,6 @@ func fixtureCatalog(t *testing.T) (*catalog.Service, string) {
 	return s, digest
 }
 
-// startFoyer mounts /node and the front door the way main does,
-// and returns the hub and the server. mutate adjusts the hub
-// config before New; build returns the surface over it.
 func startFoyer(
 	t *testing.T,
 	mutate func(*hub.Config),
@@ -99,17 +85,13 @@ func startFoyer(
 	return h, srv
 }
 
-// get fetches one URL and returns status and body.
 func get(t *testing.T, url string) (int, string) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, url, nil) //nolint:noctx // test
+	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		t.Fatalf("GET %s: %v", url, err)
 	}
-	// The pages are the browser shape: an Accept that prefers HTML.
-	// A plain http.Get would now read as the machine client and get
-	// JSON back from the routes that serve both (the invite page,
-	// issue #157).
+
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -123,8 +105,6 @@ func get(t *testing.T, url string) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-// postForm posts one form with an explicit Accept header — the
-// header is the seam the HTML/plain split reads.
 func postForm(
 	t *testing.T,
 	url string,
@@ -163,14 +143,12 @@ func postForm(
 	return resp.StatusCode, string(b)
 }
 
-// linkDial is one daemon stand-in on the linking or node dial.
 type linkDial struct {
 	t    *testing.T
 	conn *websocket.Conn
 	ctx  context.Context
 }
 
-// dialWS opens the raw websocket and wraps it.
 func dialWS(t *testing.T, srvURL string) *linkDial {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(
@@ -188,7 +166,6 @@ func dialWS(t *testing.T, srvURL string) *linkDial {
 	return &linkDial{t: t, conn: conn, ctx: ctx}
 }
 
-// send marshals and writes one frame.
 func (c *linkDial) send(msg protocol.Message) {
 	c.t.Helper()
 	b, err := protocol.Marshal(msg)
@@ -202,7 +179,6 @@ func (c *linkDial) send(msg protocol.Message) {
 	}
 }
 
-// recv reads one frame and decodes it.
 func (c *linkDial) recv() protocol.Message {
 	c.t.Helper()
 	_, b, err := c.conn.Read(c.ctx)
@@ -216,7 +192,6 @@ func (c *linkDial) recv() protocol.Message {
 	return m
 }
 
-// dialNode authenticates the node dial and waits out the welcome.
 func dialNode(t *testing.T, srvURL, nodeID, token string) *linkDial {
 	t.Helper()
 	c := dialWS(t, srvURL)
@@ -238,7 +213,6 @@ func dialNode(t *testing.T, srvURL, nodeID, token string) *linkDial {
 	return c
 }
 
-// testAd builds a capacity advertisement the hub accepts.
 func testAd(state string) *protocol.Capacity {
 	return &protocol.Capacity{
 		Envelope: protocol.Envelope{
@@ -276,9 +250,6 @@ func waitFor(t *testing.T, d time.Duration, cond func() bool) {
 	t.Fatal("the condition never held")
 }
 
-// TestFrontDoorRendersTheGuild pins the page's content and its
-// escaping: the name, the one sentence, the house rules, the
-// pointers with the stamped origin, and the pulse's honest zeros.
 func TestFrontDoorRendersTheGuild(t *testing.T) {
 	cat, _ := fixtureCatalog(t)
 	f := &foyer.Surface{
@@ -308,9 +279,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"Membership is by invite",
 		"https://hall.example/v1",
 		"curl -fsSL https://hall.example/release/guild-$(uname -s",
-		// #342: the GPU item reads as an optional share, and the
-		// /v1 item comes before it — using the guild is not
-		// continued by attaching a machine.
+
 		"Share it, if you like",
 		"mock-8b-q4",
 		"<td>mock-8b-q4</td><td>0</td><td>0</td>",
@@ -327,8 +296,6 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 	}
 }
 
-// TestFrontDoorContentType pins the page's media type: a browser
-// must render it as HTML, never sniff it into something else.
 func TestFrontDoorContentType(t *testing.T) {
 	f := &foyer.Surface{Hub: hub.New(hub.Config{}), Name: "hall"}
 	mux := http.NewServeMux()
@@ -336,7 +303,7 @@ func TestFrontDoorContentType(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	resp, err := http.Get(srv.URL + "/") //nolint:noctx // test
+	resp, err := http.Get(srv.URL + "/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,9 +314,6 @@ func TestFrontDoorContentType(t *testing.T) {
 	}
 }
 
-// TestFrontDoorDegradesHonestly pins the pointer fallbacks: no key
-// store, no advertised origin, no catalog — the page says so
-// instead of pointing at routes this guildhall does not serve.
 func TestFrontDoorDegradesHonestly(t *testing.T) {
 	f := &foyer.Surface{Hub: hub.New(hub.Config{}), Name: "hall",
 		Origin: "not a url"}
@@ -375,9 +339,6 @@ func TestFrontDoorDegradesHonestly(t *testing.T) {
 	}
 }
 
-// TestEmptyCatalogRendersTheSentence pins the honest nothing when
-// the Book of Rates is open but lists no models: a sentence, not a
-// header over an empty table.
 func TestEmptyCatalogRendersTheSentence(t *testing.T) {
 	f := &foyer.Surface{
 		Hub:     hub.New(hub.Config{}),
@@ -398,8 +359,6 @@ func TestEmptyCatalogRendersTheSentence(t *testing.T) {
 	}
 }
 
-// emptyCatalog opens a Book of Rates that holds zero models — the
-// version gate accepts it, the served list is empty.
 func emptyCatalog(t *testing.T) *catalog.Service {
 	t.Helper()
 	doc := catalog.Document{Version: 1}
@@ -423,10 +382,6 @@ func emptyCatalog(t *testing.T) *catalog.Service {
 	return s
 }
 
-// TestFrontDoorNoReleaseChannel pins the one-liner's channel gate:
-// a hall whose origin is a fine web URL but whose release channel
-// is not mounted shows the ask-the-founder line, not a curl for a
-// route that would 404.
 func TestFrontDoorNoReleaseChannel(t *testing.T) {
 	f := &foyer.Surface{
 		Hub:      hub.New(hub.Config{}),
@@ -446,15 +401,12 @@ func TestFrontDoorNoReleaseChannel(t *testing.T) {
 	if !strings.Contains(body, "Ask the founder for the install command") {
 		t.Error("the no-channel page lost the ask-the-founder line")
 	}
-	// The /v1 route is served whether or not the release channel
-	// is mounted, so the concrete URL appears here.
+
 	if !strings.Contains(body, "https://hall.example/v1") {
 		t.Error("no release channel, yet the /v1 pointer lost the concrete URL")
 	}
 }
 
-// TestFrontDoorUnstampableOrigin pins the pages' stamp guard: a
-// shell-unsafe base never reaches the page.
 func TestFrontDoorUnstampableOrigin(t *testing.T) {
 	f := &foyer.Surface{
 		Hub:    hub.New(hub.Config{}),
@@ -475,10 +427,6 @@ func TestFrontDoorUnstampableOrigin(t *testing.T) {
 	}
 }
 
-// TestFrontDoorPulseCountsHotNodes pins the live table: a connected
-// node advertising the cataloged model under its manifest digest —
-// active, with its queue depth — makes the row read one hot node
-// and the queue it reports.
 func TestFrontDoorPulseCountsHotNodes(t *testing.T) {
 	cat, digest := fixtureCatalog(t)
 	h, srv := startFoyer(t,
@@ -518,9 +466,6 @@ func TestFrontDoorPulseCountsHotNodes(t *testing.T) {
 	}
 }
 
-// TestStylesheetHrefCarriesThePrefix pins the layout's asset rule:
-// the pages carry the surface's mount prefix on the stylesheet
-// href, so a prefix-keeping proxy needs no rewrite rule for it.
 func TestStylesheetHrefCarriesThePrefix(t *testing.T) {
 	h := hub.New(hub.Config{})
 	t.Cleanup(h.Close)

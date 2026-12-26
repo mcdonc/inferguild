@@ -47,17 +47,12 @@ func (s *Supervisor) Resume() {
 	}
 }
 
-// pausedNow reports whether the supervisor is paused.
 func (s *Supervisor) pausedNow() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.paused
 }
 
-// probesSuppressed is the health probe's pause gate. The engine is
-// not ours to stop, so the probe never goes quiet — a paused
-// daemon's advertisement keeps telling the truth about the engine
-// it shares.
 func (s *Supervisor) probesSuppressed() bool {
 	return false
 }

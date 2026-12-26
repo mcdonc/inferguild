@@ -129,10 +129,6 @@ type Billing struct {
 	Catalog Catalog
 }
 
-// price is the model's manifest price: the catalog entry's in and
-// out halves when the catalog lists the model, the flag seam's
-// single rate doubled into both halves otherwise — one shape for
-// every caller, whichever source answered.
 func (b *Billing) price(model string) protocol.Price {
 	if b.Catalog != nil {
 		if p, _, ok := b.Catalog.Pricing(model); ok {
@@ -146,12 +142,6 @@ func (b *Billing) price(model string) protocol.Price {
 	return protocol.Price{InPer1k: r, OutPer1k: r}
 }
 
-// priceFor is the model's price at one assurance rung (#92): the
-// entry's per-rung override when it carries one, the base price
-// otherwise — declared's rate is the base, and a rung without an
-// override is priced like declared by construction. rung is the
-// effective rung the dispatch judged (the mint included); any
-// unknown word reads as declared here.
 func (b *Billing) priceFor(model, rung string) protocol.Price {
 	if b.Catalog != nil {
 		if p, ok := b.Catalog.Rate(model, rung); ok {
@@ -161,12 +151,6 @@ func (b *Billing) priceFor(model, rung string) protocol.Price {
 	return b.price(model)
 }
 
-// worst is the priciest the model can bill, per half (#92's floor
-// gate input): the maximum of the base price and every per-rung
-// override the entry carries, taken independently per half. The
-// pre-flight estimate prices at this — the gate's number is a
-// worst case, and a rung-rate job that dips below the floor is
-// caught here, not forgiven.
 func (b *Billing) worst(model string) protocol.Price {
 	p := b.price(model)
 	if b.Catalog == nil {
@@ -189,9 +173,6 @@ func (b *Billing) worst(model string) protocol.Price {
 	return out
 }
 
-// ceiling is the model's plausibility ceiling: the manifest
-// entry's tier band when the catalog lists the model, the flag
-// seam otherwise.
 func (b *Billing) ceiling(model string) float64 {
 	if b.Catalog != nil {
 		if _, c, ok := b.Catalog.Pricing(model); ok {
@@ -219,17 +200,6 @@ func mulClamp(a, b int64) int64 {
 	return a * b
 }
 
-// costP prices a delivered pair at an explicit price: prompt ×
-// in-per-K + output × out-per-K, rounded up once over the sum —
-// a nonzero delivery at a nonzero price always costs at least
-// one grot, and one rounding over the whole job is the node's
-// defense: per-field rounding would let fragmentation inflate the
-// count. A zero price (a free model) or zero counts prices at
-// zero. The in half prices the prompt, the out half the
-// completion — the manifest's halves, and the flag seam's single
-// rate lands in both. The caller names the price: the estimate
-// prices at worst (the per-rung overrides included, #92), the
-// post at the rung the dispatch judged.
 func costP(p protocol.Price, prompt, output int64) int64 {
 	g := mulClamp(prompt, p.InPer1k)
 	if o := mulClamp(output, p.OutPer1k); o > math.MaxInt64-g {
@@ -246,20 +216,6 @@ func costP(p protocol.Price, prompt, output int64) int64 {
 	return (g + 999) / 1000
 }
 
-// discountedPrompt splits the gateway's prompt count into the part
-// the engine reprocessed and the part it answered from its prefix
-// cache, and returns the part that bills (#257). Cached tokens were
-// a KV reuse, not work, so they bill at zero — the cache's rate is
-// zero by decision, so no catalog field carries it. The gateway keeps
-// authority over the total (#33: it prices its own count, never the
-// node's) and borrows only the split: the share of the engine's prompt
-// it served from cache, applied to the gateway's prompt. A nil report,
-// a node that reported no prompt, or zero cached tokens leave the
-// prompt whole — no split, no discount. The arithmetic is integer and
-// clamped on both sides: the cached part never exceeds the gateway's
-// prompt, and a report claiming a larger cache than its own prompt is
-// read as "all of it". Truncation errs toward billing a token or two
-// more, never fewer.
 func discountedPrompt(prompt int64, rep *protocol.UsageReport) int64 {
 	if rep == nil || prompt <= 0 || rep.PromptTokens <= 0 ||
 		rep.CachedPromptTokens <= 0 {
@@ -276,14 +232,6 @@ func discountedPrompt(prompt int64, rep *protocol.UsageReport) int64 {
 	return prompt - cachedPart
 }
 
-// estimate is the pre-flight worst case: the request's max_tokens,
-// or the config budget when the request omits it (or names a
-// non-positive one — the same dodge, the same answer), priced at
-// the model's out-per-K — max_tokens bounds the completion, and
-// the completion is the out half's to price. The prompt's own
-// tokens are not in it: phase 0's estimate errs only low, by the
-// prompt (and by the in half's margin over the out, when they
-// differ), never high — the floor's slack is for that.
 func (b *Billing) estimate(model string, req protocol.ChatRequest) int64 {
 	cap := b.MaxTokens
 	if req.MaxTokens != nil && *req.MaxTokens > 0 {
@@ -379,11 +327,6 @@ func (r *Relay) preflight(
 	return true
 }
 
-// logDrawRefusal surfaces a refused draw to the operator. A refusal
-// that recorded the member's first refusal of the cycle warns; one
-// coalesced into that record is debug, so a client retrying the gate
-// does not spam the log. A draw that could not read the ledger at
-// all — not a refusal — warns.
 func (r *Relay) logDrawRefusal(
 	derr error, member, model string, shortfall int64,
 ) {
@@ -405,10 +348,6 @@ func (r *Relay) logDrawRefusal(
 		"shortfall", shortfall, "err", derr)
 }
 
-// refuseBelowFloor writes the gate's 402: the member's balance
-// minus the worst case lands below the floor. #266 made this the
-// exceptional answer — the box draw comes first — but when the
-// draw cannot fund the gate, this is still what the client hears.
 func (r *Relay) refuseBelowFloor(
 	w http.ResponseWriter,
 	member, model string,
@@ -506,21 +445,6 @@ func (r *Relay) selfDealtOnly(member, model string) bool {
 	return true
 }
 
-// plausibility is #36's verdict and #336's flag measurement in one
-// read: was this job's measured delivery rate above the model's
-// band ceiling, and what were the rate and the ceiling. Reading
-// once keeps the metering row's verdict and the member event's
-// numbers consistent even while the meter's window is still live —
-// a delta landing between two separate reads could move the rate
-// across the ceiling and make the event contradict the row. The
-// measurement is the gateway's alone: delivered output tokens over
-// the relay's own first-to-last delta window, never the node's
-// count (its usage_report is audit data) and never its clock (the
-// envelope timestamps are never read). The ceiling is the model's
-// manifest tier band when the catalog lists it, the flag seam
-// otherwise. No band, no window (a one-delta answer), or no
-// delivered output is not judged; a rate exactly at the ceiling is
-// inside it.
 func (b *Billing) plausibility(
 	model string, m *meter,
 ) (flagged bool, rate, ceiling float64) {
@@ -540,42 +464,11 @@ func (b *Billing) plausibility(
 	return rate > ceiling, rate, ceiling
 }
 
-// sharpened is #36's verdict: was this job's measured delivery rate
-// above the model's band ceiling? The bool half of plausibility,
-// which carries the shared measurement.
 func (b *Billing) sharpened(model string, m *meter) bool {
 	flagged, _, _ := b.plausibility(model, m)
 	return flagged
 }
 
-// postSpend is the terminal posting (#34, its credit rules refined
-// by #35, its prices by #42's manifest halves): the metering row's
-// counts are priced — prompt at the in-per-K half, output at the
-// out-per-K half — and posted as one double entry — debit the
-// requesting member, credit the serving node's member from
-// identity's node→member binding (#20). The credit leg obeys
-// PROTOCOL §6. Its amount is the delivered count — the same number
-// the debit bills, from the same row: a stream abandoned mid-way
-// earns half, a connection that dies mid-stream earns what had been
-// delivered, and the node's usage_report is never an input (it stays
-// in the row, audit data for the plausibility check). The prompt
-// half rides both legs too, by the issue's definition — the number
-// the debit bills — not §6's strictest reading (output only). When
-// the binding names the requesting member itself, both legs post to
-// that one account: the usage is metered and journaled, the balance
-// is unchanged — work served to yourself earns nothing, and the
-// zero-sum invariant holds by construction. A node with no binding
-// (or no identity store) posts the same self-dealt shape: the entry
-// kept for audit, the balance unchanged. A measured rate above the
-// band no longer denies the credit (#336). The entry posts as
-// earned, and the verdict rides the metering row, where
-// flagPlausibility turns it into a member event. Money moves on
-// trust, and the flag opens a conversation the founder can close by
-// hand. A zero cost posts nothing — a free model bills no groats,
-// and the metering row is that job's record. The post never
-// refuses: the job is done and the row stands whether the entry
-// posts or not, so a failed append is loud in the log and nothing
-// else.
 func (r *Relay) postSpend(j *job, prompt, output int64) {
 	if r.led == nil || r.cfg.Billing == nil {
 		return
@@ -612,11 +505,6 @@ func (r *Relay) postSpend(j *job, prompt, output int64) {
 	}
 }
 
-// creditMember resolves the member a job's serving node pays.
-// It is identity's node→member binding (#20), or the requesting
-// member when the node has no binding. The latter is the
-// self-dealt shape, where both legs post to one account and the
-// balance is unchanged.
 func (r *Relay) creditMember(j *job) string {
 	if r.cfg.Identity != nil {
 		if _, m, ok := r.cfg.Identity.Lookup(j.nodeID); ok && m != "" {
@@ -626,15 +514,6 @@ func (r *Relay) creditMember(j *job) string {
 	return j.member
 }
 
-// flagPlausibility is what a flagged job leaves behind (#336).
-// The measured delivery rate exceeded the model's band ceiling,
-// but the credit is not denied. The spend posted as earned, and
-// the verdict becomes a member event on the node operator's tab,
-// naming the job, the model, the node, and the two rates. It is a
-// conversation, not a verdict. The founder reviews flagged jobs
-// and reverses a real problem by hand. The rate and ceiling are
-// the figures plausibility measured at verdict time, handed in so
-// the event and the row cannot disagree.
 func (r *Relay) flagPlausibility(j *job, rate, ceiling float64) {
 	if r.led == nil {
 		return

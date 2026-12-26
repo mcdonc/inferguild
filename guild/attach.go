@@ -39,11 +39,6 @@ import (
 
 // ---------------------------------------------------------------- attach
 
-// runAttach implements `guild attach`. The steps: parse the model
-// intake, write the engine config (the setup write verb's own
-// validators — what the daemon would refuse at boot, attach
-// refuses now), mint the node identity over the member API, write
-// node.json into the state dir, and print the serve line.
 func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
@@ -106,14 +101,6 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-// attachConfig is the command's local half: validate the intake,
-// write the engine config through the setup validators (what the
-// daemon would refuse at boot, attach refuses here — nothing is
-// minted for a machine that cannot serve), and demand a config
-// worth keeping when no model is given. A run without --model
-// keeps an existing config whole (the pure re-mint shape); a
-// fresh config with no --engine-identity carries the installer's
-// old default.
 func attachConfig(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, quant string,
@@ -163,10 +150,6 @@ func attachConfig(
 		path, quant, context, state, enginePath)
 }
 
-// attachNewModel is the model-bearing run's intake half: the
-// engine URL, the four facts — the context derived from the
-// engine where it states one and the member left it out (#246) —
-// and the config write through the setup validators.
 func attachNewModel(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, quant string,
@@ -204,9 +187,6 @@ func attachNewModel(
 	return 0
 }
 
-// missingIntake names the facts the member left out, in the
-// refusal's order. A fact the engine derived is not missing — the
-// refusal never asks for what is already satisfied.
 func missingIntake(container, path, quant string, context int) string {
 	var missing []string
 	if container == "" {
@@ -224,12 +204,6 @@ func missingIntake(container, path, quant string, context int) string {
 	return strings.Join(missing, ", ")
 }
 
-// noteDerivedContext fills in the context the engine states and
-// says where it came from (#246). A refusal to answer, or an
-// engine that states no window, leaves the member's --context as
-// the only source — the notes name why the derivation did not
-// fill it, and a scan that found the engine elsewhere says so
-// whichever fact the engine answered.
 func noteDerivedContext(context *int, engineURL, model string) {
 	got := deriveEngineContext(engineURL, model)
 	if got.err != nil {
@@ -261,18 +235,6 @@ func noteDerivedContext(context *int, engineURL, model string) {
 	}
 }
 
-// attachPin pins the trust root (#252): the hall already serves
-// the catalog key's public half on its release route, and the
-// route is public — no member token involved. Attach fetches it,
-// checks it parses as the guild key's public half, and writes it
-// as <state>/catalog.pub, 0644: public data. Pin-once: a standing
-// pin is never overwritten — an earlier attach's, an operator's,
-// or the NixOS module's seed owns the file from then on. The pin
-// is trust-on-first-fetch: an attacker present during attach
-// could plant their key — the same trust level as the documented
-// member flow of downloading the key from the hall over TLS, and
-// once pinned the key survives every later MITM attempt on the
-// websocket.
 func attachPin(log *slog.Logger, hall, state string) int {
 	pinPath := filepath.Join(state, "catalog.pub")
 	if _, err := os.Stat(pinPath); err == nil {
@@ -361,13 +323,6 @@ const signingKeyFile = "guild-engine-signing.pub"
 // key and is refused rather than truncated into a parse refusal.
 const maxSigningKey = 16 << 10
 
-// fetchSigningKey is one public GET: the hall's release route for
-// the trust root. No member token — the route is public (#252).
-// The default client follows redirects; within this pin's
-// trust-on-first-fetch model a redirect adds no trust — an
-// attacker who can redirect the reply already controls it — and
-// the parsed key is what the daemon verifies against from then
-// on.
 func fetchSigningKey(hall string) ([]byte, error) {
 	url := hallOf(hall) + "/release/" + signingKeyFile
 	client := &http.Client{Timeout: hallTimeout}
@@ -393,17 +348,6 @@ func fetchSigningKey(hall string) ([]byte, error) {
 	return body, nil
 }
 
-// attachIdentity is the identity half: a standing identity is
-// kept, not re-minted — every re-run on the same machine adopts
-// (the quota counts live identities, and a re-mint would leave the
-// old row live until it is revoked). --mint forces the fresh
-// secret, and the mint carries the identity it replaces (#245): the
-// hall revokes the old row in the same transaction, so a re-mint
-// leaves one live row, not two. --adopt refuses to mint at all and
-// fails when nothing stands. The mint's plaintext crosses its reply
-// alone; the state dir and the ledger's row hold the same secret
-// (the pre-#232 shape, kept — the fingerprint migration is issue
-// #244).
 func attachIdentity(
 	log *slog.Logger, cfg *memberConfig, hall, state string,
 	adopt, mint bool,
@@ -448,12 +392,6 @@ func attachIdentity(
 	return 0
 }
 
-// standingNodeID reads the state dir's standing identity so a
-// --mint re-attach can name it as the one it replaces (#245): the
-// hall revokes the named row in the mint's own transaction, and a
-// re-attach leaves one live row, not two. Best-effort — a missing
-// or unreadable file mints without a replaces (the old row, if any,
-// stays for `guild nodes` to show and `guild nodes revoke` to kill).
 func standingNodeID(identPath string) string {
 	f, err := creds.Open(identPath)
 	if err != nil {
@@ -466,14 +404,6 @@ func standingNodeID(identPath string) string {
 	return id
 }
 
-// mintIdentity is attach's one hall round-trip: POST /nodes with
-// the member token, store the reply's identity. The member token's
-// resolution order is the member verbs' own. replaces names the
-// identity the mint supersedes (#245) when one stands: the hall
-// revokes it in the mint's transaction. A state-dir write failure
-// after a successful mint leaves the row orphaned — the plaintext
-// existed only in the reply — and `guild nodes revoke` (#245)
-// removes it without the founder.
 func mintIdentity(
 	log *slog.Logger, cfg *memberConfig, hall, identPath, replaces string,
 ) (nodeID string, code int) {

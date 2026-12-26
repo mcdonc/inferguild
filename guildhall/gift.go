@@ -18,9 +18,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// runGift implements "guildhall gift": the positionals are the
-// gift's shape — from, to, amount — and cobra's parser takes the
-// flags wherever they sit.
 func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 3 {
 		_ = cmd.Usage()

@@ -16,19 +16,11 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// accountStack is the account surface's test rig: one hub, one
-// ledger with two members' entries, one identity store with one
-// node bound to each member, and the status route mounted on a
-// test server — the shape runServer boots with auth on. The member
-// page is retracted (#158); the member token's read is the member
-// API's tab, tested with the member surface.
 type accountStack struct {
 	srv *httptest.Server
 	led *ledger.Store
 }
 
-// newSurface builds the surface over the stack's pieces — the shape
-// guildhall main wires at boot.
 func newSurface(
 	nodes identity.Store,
 	led *ledger.Store,
@@ -54,10 +46,7 @@ func startAccountStack(t *testing.T) *accountStack {
 			t.Fatalf("ensure %s: %v", m, err)
 		}
 	}
-	// Alice spent 19 groats (7 to carol, 12 to bob); bob earned 12
-	// serving alice and spent 2 himself — two members whose numbers
-	// must never cross. Carol is the standing counterparty the
-	// guildhall-side entries would name.
+
 	for _, e := range []ledger.Entry{
 		{Debit: "alice", Credit: "carol", Groats: 7, Kind: "spend"},
 		{Debit: "alice", Credit: "bob", Groats: 12, Kind: "spend"},
@@ -91,8 +80,6 @@ func startAccountStack(t *testing.T) *accountStack {
 	return &accountStack{srv: srv, led: led}
 }
 
-// getAccount is one GET against the stack with a raw Authorization
-// header; the reply's status and body come back whole.
 func getAccount(t *testing.T, url, authorization string) (int, string) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -111,11 +98,6 @@ func getAccount(t *testing.T, url, authorization string) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-// TestAccountStatusRoute pins the CLI's skin: the node token
-// (#20) authenticates, the binding names the account, the JSON
-// carries the ledger numbers alone — sized to what the CLI reads —
-// and every wrong credential is the same 401. A member token is not
-// a node token (two credential kinds, no cross-use).
 func TestAccountStatusRoute(t *testing.T) {
 	s := startAccountStack(t)
 
@@ -201,8 +183,6 @@ func TestAccountStatusRoute(t *testing.T) {
 		}
 	}
 
-	// A linked-but-unbound node resolves to no account: 403, the
-	// message naming the fact the CLI prints.
 	req, _ = http.NewRequest(http.MethodGet, s.srv.URL+"/account/status", nil)
 	req.Header.Set("X-Guild-Node", "n_u")
 	req.Header.Set("Authorization", "GuildNode ntok_u")
@@ -221,11 +201,6 @@ func TestAccountStatusRoute(t *testing.T) {
 	}
 }
 
-// TestAccountStatusRouteAgainstFingerprintStore pins the account
-// surface against the ledger store (#244): nodeAuth authenticates
-// the node's token against the stored fingerprint, and the stored
-// fingerprint itself is not a credential — presenting it (what a
-// read of the database yields) is the same 401 as a wrong token.
 func TestAccountStatusRouteAgainstFingerprintStore(t *testing.T) {
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
@@ -271,12 +246,10 @@ func TestAccountStatusRouteAgainstFingerprintStore(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	// The node's token authenticates against the stored fingerprint.
 	if code := status("n_a", "ntok_a"); code != http.StatusOK {
 		t.Fatalf("node token: status %d, want 200", code)
 	}
-	// The stored fingerprint is not a credential: what a DB read
-	// yields is refused, the same as a wrong token.
+
 	fp := identity.Fingerprint("ntok_a")
 	if code := status("n_a", fp); code != http.StatusUnauthorized {
 		t.Fatalf("fingerprint as token: status %d, want 401", code)
@@ -286,10 +259,6 @@ func TestAccountStatusRouteAgainstFingerprintStore(t *testing.T) {
 	}
 }
 
-// TestViewOfJoinsOwnNodesOnly pins the projection's node join: a
-// member's view lists the nodes bound to them (linked, never
-// dialed — offline), never another member's, and carries the
-// ledger numbers with the address on file (#128).
 func TestViewOfJoinsOwnNodesOnly(t *testing.T) {
 	s := startAccountStack(t)
 	idm := identity.NewMap(
@@ -317,8 +286,6 @@ func TestViewOfJoinsOwnNodesOnly(t *testing.T) {
 		t.Errorf("alice's numbers = %+v, want her own", v)
 	}
 
-	// The address on file rides the view: absent reads absent, a
-	// recorded mailbox reads once, never another member's.
 	if v.Address != "" {
 		t.Errorf("alice's address = %q, want none on file", v.Address)
 	}
@@ -337,9 +304,6 @@ func TestViewOfJoinsOwnNodesOnly(t *testing.T) {
 	}
 }
 
-// TestAccountWithoutLedgerIsUnavailable pins the honesty rule: a
-// guildhall that keeps no ledger serves no invented numbers — the
-// status route answers 503.
 func TestAccountWithoutLedgerIsUnavailable(t *testing.T) {
 	idm := identity.NewMap(map[string]string{"n_a": "ntok_a"})
 	if err := idm.Bind("n_a", "alice"); err != nil {

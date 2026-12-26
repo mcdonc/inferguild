@@ -1,10 +1,5 @@
 package main
 
-// The setup verbs' tests (#148): schema (the contract), check
-// (detection and the HF layout), locate (the usual roots), and
-// probe (the engine's OpenAI surface). write and the accepted
-// catalog file have their own file — setup_write_test.go.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -15,9 +10,6 @@ import (
 	"testing"
 )
 
-// ggufDir makes a directory holding one gguf file and returns the
-// dir and the file's byte count — the smallest set every verb can
-// detect.
 func ggufDir(t *testing.T, name string) (string, int64) {
 	t.Helper()
 	dir := t.TempDir()
@@ -30,15 +22,12 @@ func ggufDir(t *testing.T, name string) (string, int64) {
 	return dir, int64(len(b))
 }
 
-// decodeInto parses one line of JSON into v.
 func decodeInto(t *testing.T, out string, v any) {
 	t.Helper()
 	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), v); err != nil {
 		t.Fatalf("the verb's answer is not JSON (%v): %q", err, out)
 	}
 }
-
-// ---------------------------------------------------------------- schema
 
 func TestSetupSchemaIsAConfigTheDaemonBoots(t *testing.T) {
 	// The schema example is the contract an agent writes against;
@@ -59,8 +48,7 @@ func TestSetupSchemaNamesEveryField(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("schema exit %d", code)
 	}
-	// Every field of engineFile and ModelSpec, by json tag: an
-	// agent must never guess a field name.
+
 	fields := []string{
 		"identity", "url", "parallel", "models",
 		"pause_drain_s",
@@ -75,8 +63,6 @@ func TestSetupSchemaNamesEveryField(t *testing.T) {
 		t.Error("the schema example carries no notes block")
 	}
 }
-
-// ---------------------------------------------------------------- check
 
 func TestSetupCheckGGUF(t *testing.T) {
 	dir, want := ggufDir(t, "mock-8b-q4")
@@ -118,10 +104,7 @@ func TestSetupCheckRefusesEmptyDir(t *testing.T) {
 }
 
 func TestSetupCheckResolvesHFSnapshot(t *testing.T) {
-	// The hub layout: a models--org--model top directory whose set
-	// files live under snapshots/<rev>/. The top directory carries
-	// no set itself, so check resolves to the snapshot and reports
-	// that one.
+
 	top := t.TempDir()
 	snap := filepath.Join(top, "snapshots", "abc123")
 	if err := os.MkdirAll(snap, 0o755); err != nil {
@@ -182,7 +165,7 @@ func TestSetupCheckCLIShape(t *testing.T) {
 	if res.Container != "gguf" || len(res.Files) != 1 {
 		t.Fatalf("answer: %+v", res)
 	}
-	// The refusal shape: one JSON object with the error, exit 1.
+
 	code, out, _ = execGuild(t, "setup", "check", "--container", "gguf")
 	if code != 2 {
 		t.Fatalf("missing --path exited %d, want 2", code)
@@ -191,8 +174,6 @@ func TestSetupCheckCLIShape(t *testing.T) {
 		t.Errorf("a usage refusal printed stdout %q", out)
 	}
 }
-
-// ---------------------------------------------------------------- locate
 
 func TestSetupLocateFindsHFHubWeights(t *testing.T) {
 	home := t.TempDir()
@@ -279,11 +260,8 @@ func TestIDMatchesIgnoresPunctuation(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------- probe
-
 func TestSetupProbeReadsModelsAndHint(t *testing.T) {
-	// The hint's engine view reaches translateEnginePath; pinning
-	// PATH keeps the test off the host's container runtime.
+
 	t.Setenv("PATH", t.TempDir())
 	handler := http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
@@ -367,7 +345,7 @@ func TestSetupProbeDownEngineIsExitOne(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {}))
 	url := srv.URL
-	srv.Close() // nothing listens now
+	srv.Close()
 	// The scan list is emptied so the refusal is deterministic on
 	// any machine: a live engine on a common port must not turn
 	// this down-engine test into a discovery (#246).
@@ -388,10 +366,7 @@ func TestSetupProbeDownEngineIsExitOne(t *testing.T) {
 }
 
 func TestSetupProbeRefusalNamesTriedPorts(t *testing.T) {
-	// A refused loopback URL that nothing answers: the error
-	// carries the ports tried and the listening-ports hint, not a
-	// bare connection refused (#246). The URL's own port is in the
-	// scan list here and still never retried — it just refused.
+
 	dead1 := closedLoopbackURL(t)
 	dead2 := closedLoopbackURL(t)
 	old := commonEnginePorts
@@ -416,9 +391,7 @@ func TestSetupProbeRefusalNamesTriedPorts(t *testing.T) {
 }
 
 func TestSetupProbeDiscoversEnginePort(t *testing.T) {
-	// The engine lives on a common port the URL did not name:
-	// probe scans, reports the one that answers, and names both
-	// URLs in the JSON (#246).
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/models", func(
 		w http.ResponseWriter, _ *http.Request,
@@ -449,9 +422,7 @@ func TestSetupProbeDiscoversEnginePort(t *testing.T) {
 }
 
 func TestSetupProbeCarriesContextHint(t *testing.T) {
-	// The engine's /v1/models answer carries max_model_len; probe
-	// stops dropping it and reports it as the model's context
-	// hint (#246).
+
 	handler := http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -476,12 +447,7 @@ func TestSetupProbeCarriesContextHint(t *testing.T) {
 }
 
 func TestSetupProbeLabelsPathHintView(t *testing.T) {
-	// A hint the machine holds is local. One it does not hold is
-	// the engine's own view, labeled as such (#246) — and on a
-	// machine with a running container, translated alongside.
-	// PATH is pinned: the engine-view case reaches
-	// translateEnginePath, and the label — not the host's
-	// containers — is what this test pins.
+
 	t.Setenv("PATH", t.TempDir())
 	probeWithProps := func(props string) setupProbeResult {
 		handler := http.HandlerFunc(
@@ -531,8 +497,7 @@ func TestSetupProbeLabelsPathHintView(t *testing.T) {
 }
 
 func TestSetupLocateFindsServiceDirWeights(t *testing.T) {
-	// The per-service glob root finds weights under a service's
-	// state dir — no docker, no /var/lib write needed (#246).
+
 	root := t.TempDir()
 	svc := filepath.Join(root, "lib", "radiance", "models")
 	if err := os.MkdirAll(svc, 0o755); err != nil {
@@ -561,9 +526,7 @@ func TestSetupLocateFindsServiceDirWeights(t *testing.T) {
 }
 
 func TestSetupLocateTranslatesContainerPath(t *testing.T) {
-	// The engine's path this machine does not hold translates
-	// through the running container's mount, and the host
-	// directory's set becomes the candidate (#246).
+
 	hostRoot := t.TempDir()
 	modelDir := filepath.Join(hostRoot, "models", "qwen4")
 	if err := os.MkdirAll(modelDir, 0o755); err != nil {

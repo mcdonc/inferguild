@@ -19,41 +19,27 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// The container lane's pins (#89): the catalog's signature gates
-// everything, a mismatched file refuses the model, the digest is
-// the manifest's canonical domain, and hashing is once per
-// container — the cache-hit path pinned by a counting hash.
-
-// fixture is one test's world: a guild key, a signed catalog over
-// a real small weights file, and a store whose model declares the
-// gguf container the file lies in (#89's hash lane).
 type fixture struct {
 	t       *testing.T
 	dir     string
 	pub     pemBlock
 	priv    ed25519.PrivateKey
-	file    string // the weights file on disk, inside dir
-	sha     string // its real digest
+	file    string
+	sha     string
 	store   *verify.Store
 	hashes  *hashCounter
 	entries []protocol.ModelEntry
-	// keyPath is the pinned guild key and stampPath the stamp
-	// cache's file: reborn (#308) rebuilds a store over the same
-	// world, so a test that restarts the daemon shape reads these.
+
 	keyPath   string
 	stampPath string
 }
 
 type pemBlock struct{ PEM []byte }
 
-// Weights is the shard's content: bytes that hash fast and mean
-// nothing — the models are fake, the machinery is real.
 var weights = []byte(
 	"fake gguf weights — the hash is the verdict, not the bytes",
 )
 
-// hashCounter counts real hashes: the once-per-container pin needs
-// the count, not a stub verdict.
 type hashCounter struct {
 	mu     sync.Mutex
 	n      int
@@ -143,8 +129,6 @@ func newFixtureWithLog(t *testing.T, log *slog.Logger) *fixture {
 	return f
 }
 
-// models is the fixture's configured model: the gguf container lane
-// (#89) over the weights file in dir.
 func (f *fixture) models() []verify.ModelLoc {
 	return []verify.ModelLoc{{
 		ID:        "mock-8b-q4",
@@ -153,10 +137,6 @@ func (f *fixture) models() []verify.ModelLoc {
 	}}
 }
 
-// reborn builds a second store over the fixture's world — the same
-// weights file, the same pinned key, the same stamp file (#308's
-// restart shape): the new lifetime's first pass must cache-hit the
-// stamps the old lifetime banked, unless the file moved.
 func (f *fixture) reborn(log *slog.Logger) *verify.Store {
 	f.t.Helper()
 	if log == nil {
@@ -175,22 +155,15 @@ func (f *fixture) reborn(log *slog.Logger) *verify.Store {
 	return store
 }
 
-// assuranceOf reads one model's verified rung: the #84 assertions'
-// view of Verified.
 func assuranceOf(s *verify.Store, model string) (string, bool) {
 	_, assurance, ok := s.Verified(model)
 	return assurance, ok
 }
 
-// accept signs the fixture's current entries at version and hands
-// the snapshot to the store, then waits out the worker's pass —
-// SetCatalog enqueues, the pass lands asynchronously.
 func (f *fixture) accept(version int, entries []protocol.ModelEntry) error {
 	return f.acceptOn(f.store, version, entries)
 }
 
-// acceptOn is accept against an arbitrary store — the reborn one
-// (#308) as often as the fixture's own.
 func (f *fixture) acceptOn(
 	store *verify.Store,
 	version int,
@@ -220,7 +193,6 @@ func (f *fixture) acceptOn(
 func TestCatalogSignatureGatesEverything(t *testing.T) {
 	f := newFixture(t)
 
-	// Unsigned: the signature field carries no ed25519 prefix.
 	if err := f.store.SetCatalog(
 		1,
 		protocol.Catalog{Models: f.entries},
@@ -228,8 +200,7 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	); err == nil {
 		t.Fatal("an unsigned catalog was accepted")
 	}
-	// Tampered: the body is flipped after signing — one hash byte in
-	// one entry poisons the whole snapshot.
+
 	signed := f.mustSign(1, f.entries)
 	tampered := deepCopyEntries(f.entries)
 	tampered[0].Artifacts[0].Files[0].SHA256 = flipHexByte(
@@ -242,7 +213,7 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	); err == nil {
 		t.Fatal("a tampered catalog was accepted")
 	}
-	// Wrong key: a valid signature from a stranger.
+
 	_, stranger, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -255,11 +226,9 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	); err == nil {
 		t.Fatal("a catalog from an unknown key was accepted")
 	}
-	// The later monotonicity checks sign against these.
+
 	old := f.mustSign(1, f.entries)
 
-	// Nothing verified through the refusals — no model verifies
-	// without an accepted catalog behind it.
 	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
 		t.Fatal("a model verified with no accepted catalog")
 	}
@@ -271,8 +240,6 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 		)
 	}
 
-	// The honest snapshot lands, and the model verifies hash-verified
-	// with the manifest's digest.
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
@@ -283,8 +250,7 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	if digest == "" {
 		t.Fatalf("Verified digest = %q; want the container set's digest", digest)
 	}
-	// The rung the ad claims for hashed weights: the byte guarantee
-	// (#84) — the ad's assurance field reads hash-verified.
+
 	if assurance, _ := assuranceOf(
 		f.store,
 		"mock-8b-q4",
@@ -296,11 +262,6 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 		)
 	}
 
-	// The carry-over pin (§4): a refused catalog leaves the last
-	// accepted one in force. A snapshot signed over the honest v1
-	// bytes at version 2, then sent with a tampered body and that
-	// signature: the signature no longer covers the body — refused,
-	// and v1's verification survives untouched.
 	before := f.hashes.count()
 	honest2 := f.mustSign(2, f.entries)
 	tamperedBody := deepCopyEntries(f.entries)
@@ -368,21 +329,17 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 func TestMismatchedContainerFileRefusesTheModel(t *testing.T) {
 	f := newFixture(t)
 
-	// One byte flipped in one set file: the hash refuses the model,
-	// and the ad carries nothing for it. (A copy: the fixture's own
-	// entries stay honest for the repair half below.)
 	corrupt := deepCopyEntries(f.entries)
 	corrupt[0].Artifacts[0].Files[0].SHA256 = flipHexByte(
 		corrupt[0].Artifacts[0].Files[0].SHA256,
 	)
 	if err := f.accept(1, corrupt); err != nil {
-		t.Fatalf("accept: %v", err) // the catalog itself is signed and fine
+		t.Fatalf("accept: %v", err)
 	}
 	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
 		t.Fatal("a model with a mismatched container file verified")
 	}
 
-	// The honest bytes repair it — no restart, just the catalog.
 	if err := f.accept(2, f.entries); err != nil {
 		t.Fatalf("accept honest: %v", err)
 	}
@@ -398,9 +355,6 @@ func TestDigestIsTheManifests(t *testing.T) {
 	}
 	digest, _, _ := f.store.Verified("mock-8b-q4")
 
-	// The digest's domain: name, sha256, size — canonical lines over
-	// the manifest's files, sha256'd, "sha256:" prefixed (§3's
-	// shape). Computed here from the same bytes the manifest names.
 	domain := "mock-8b-q4.gguf\x00" + f.sha + "\x00" + strconv.Itoa(
 		len(weights),
 	) + "\n"
@@ -410,8 +364,6 @@ func TestDigestIsTheManifests(t *testing.T) {
 		t.Fatalf("digest = %q, want %q", digest, want)
 	}
 
-	// The same container re-signed at another version digests the
-	// same: the version is not part of an artifact's identity.
 	if err := f.accept(2, f.entries); err != nil {
 		t.Fatalf("accept v2: %v", err)
 	}
@@ -419,10 +371,6 @@ func TestDigestIsTheManifests(t *testing.T) {
 		t.Fatalf("digest moved across versions: %q then %q", digest, d2)
 	}
 
-	// The guildhall's attestation gate (#44) recomputes the digest
-	// from the signed entry with the shared function — the two sides
-	// must name the same container or the gate refuses what the
-	// daemon honestly verified.
 	gd, ok := catalog.ManifestDigest(&f.entries[0])
 	if !ok || gd != digest {
 		t.Fatalf(
@@ -444,9 +392,6 @@ func TestVerificationIsOncePerContainer(t *testing.T) {
 		t.Fatal("the first verification never hashed the container")
 	}
 
-	// The guildhall republishes on every change (§4): a republish of
-	// the same manifest re-verifies nothing — the stamp (path, size,
-	// mtime, expected hash) is the cache key.
 	if err := f.accept(2, f.entries); err != nil {
 		t.Fatalf("republish: %v", err)
 	}
@@ -459,8 +404,6 @@ func TestVerificationIsOncePerContainer(t *testing.T) {
 		)
 	}
 
-	// A touched file re-verifies: size changed, stamp misses, hash
-	// runs, mismatch refuses. The cache never outlives the bytes.
 	if err := os.WriteFile(f.file, append(weights, 'x'), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -480,9 +423,7 @@ func TestVerifiedIsAPureCacheRead(t *testing.T) {
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	// The read path the advertisement heartbeat uses: no I/O, so the
-	// count the read path observes cannot move — never per request,
-	// never per heartbeat.
+
 	before := f.hashes.count()
 	for i := 0; i < 50; i++ {
 		f.store.Verified("mock-8b-q4")
@@ -496,12 +437,6 @@ func TestVerifiedIsAPureCacheRead(t *testing.T) {
 	}
 }
 
-// TestSupersededPassDropsResults pins the apply-time high-water
-// check: two snapshots accepted back to back — the second refusing
-// the model — must land as v3's refusal, not as the stale v2's
-// verification. FIFO alone would apply v2 last if v3's pass ran
-// first; the supersession check is what keeps the newest accepted
-// snapshot the one in force.
 func TestSupersededPassDropsResults(t *testing.T) {
 	f := newFixture(t)
 	if err := f.accept(2, f.entries); err != nil {

@@ -9,9 +9,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// seedMembers ensures the names a test uses, in creation order —
-// the members table is the invitation foreign keys' word on who
-// exists.
 func seedMembers(t *testing.T, s *ledger.Store, names ...string) {
 	t.Helper()
 	for _, n := range names {
@@ -21,9 +18,6 @@ func seedMembers(t *testing.T, s *ledger.Store, names ...string) {
 	}
 }
 
-// TestInvitationLifecycle walks the two-signature gate end to end:
-// the draft carries no code, the cosign makes it signed but still
-// codeless, and only the mint produces the code the invitee sees.
 func TestInvitationLifecycle(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "ada", "brin")
@@ -38,8 +32,6 @@ func TestInvitationLifecycle(t *testing.T) {
 		t.Fatalf("draft = %+v; want status drafted and no code", inv)
 	}
 
-	// A code mint before the signature is refused: no half-approved
-	// code can exist.
 	if _, err := s.MintInvitation(
 		inv.ID, "inv_X", time.Now().Add(time.Hour),
 	); !errors.Is(err, ledger.ErrNotSignable) {
@@ -57,8 +49,6 @@ func TestInvitationLifecycle(t *testing.T) {
 		t.Fatalf("a signed row carries code %q; want none", signed.Code)
 	}
 
-	// A second cosign is refused — the gate is one draft, one
-	// cosigner.
 	if _, err := s.CosignInvitation(inv.ID, "ada"); !errors.Is(
 		err, ledger.ErrNotDraftable,
 	) {
@@ -80,7 +70,6 @@ func TestInvitationLifecycle(t *testing.T) {
 		t.Fatalf("second mint = %v; want ErrNotSignable", err)
 	}
 
-	// The reads agree: by id and by code.
 	got, err := s.Invitation(inv.ID)
 	if err != nil || got.Code != code {
 		t.Fatalf("Invitation(%d) = %+v, %v; want the minted row", inv.ID, got, err)
@@ -90,8 +79,6 @@ func TestInvitationLifecycle(t *testing.T) {
 		t.Fatalf("InvitationByCode = %+v, %v; want row %d", byCode, err, inv.ID)
 	}
 
-	// A draft's shapeless code resolves to nothing, and an unknown
-	// code is nil, nil — the surfaces' 404.
 	if got, err := s.InvitationByCode(""); err != nil || got != nil {
 		t.Fatalf("InvitationByCode(\"\") = %+v, %v; want nil, nil", got, err)
 	}
@@ -99,7 +86,6 @@ func TestInvitationLifecycle(t *testing.T) {
 		t.Fatalf("unknown code = %+v, %v; want nil, nil", got, err)
 	}
 
-	// The grant spends the code exactly once.
 	if err := s.GrantInvitation(inv.ID, "aa64"); err != nil {
 		t.Fatalf("GrantInvitation: %v", err)
 	}
@@ -110,10 +96,6 @@ func TestInvitationLifecycle(t *testing.T) {
 	}
 }
 
-// TestSelfExecuteInvitation pins the founder's prerogative as a
-// store fact: sponsor and cosigner are both the founder and the
-// code mints in the same insert — no half-approved row exists even
-// for a moment.
 func TestSelfExecuteInvitation(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "founder")
@@ -131,7 +113,6 @@ func TestSelfExecuteInvitation(t *testing.T) {
 		t.Fatalf("self-executed = %+v; want minted, founder both sides", inv)
 	}
 
-	// The ghosts are refused: the foreign keys want members.
 	seedMembers(t, s, "real")
 	if _, err := s.SelfExecuteInvitation(
 		"cy", "cy@example.com", "why", "ghost", "inv_GHOST", expires,
@@ -140,10 +121,6 @@ func TestSelfExecuteInvitation(t *testing.T) {
 	}
 }
 
-// TestDraftValidation pins the draft's required shape: a draft
-// without its reason — the line the invitee and the founder will
-// both read — is refused, as is one missing invitee, email, or
-// sponsor.
 func TestDraftValidation(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "ada")
@@ -163,10 +140,6 @@ func TestDraftValidation(t *testing.T) {
 	}
 }
 
-// TestPendingInvitations pins the queue read (#321): drafted rows
-// only, in id order. A cosign moves a row to signed and a mint to
-// minted; both are past cosign and leave the queue. An empty queue
-// answers an empty list, not an error.
 func TestPendingInvitations(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "ada", "brin", "cy")
@@ -208,8 +181,6 @@ func TestPendingInvitations(t *testing.T) {
 		}
 	}
 
-	// A cosign moves the row out of the queue: signed is past
-	// cosign, not queue material.
 	if _, err := s.CosignInvitation(second.ID, "cy"); err != nil {
 		t.Fatalf("CosignInvitation: %v", err)
 	}
@@ -224,7 +195,6 @@ func TestPendingInvitations(t *testing.T) {
 		}
 	}
 
-	// A mint moves the row out too.
 	if _, err := s.CosignInvitation(first.ID, "cy"); err != nil {
 		t.Fatalf("CosignInvitation: %v", err)
 	}
@@ -240,10 +210,6 @@ func TestPendingInvitations(t *testing.T) {
 	}
 }
 
-// TestElevation pins the late-founder path: the mark lands with the
-// assembly decision as a visible event, a second elevate refuses
-// (the mark is permanent), a ghost is refused, and an unnamed
-// reason is refused — the decision is the record.
 func TestElevation(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "late", "ghostless")
@@ -284,26 +250,16 @@ func TestElevation(t *testing.T) {
 	}
 }
 
-// TestAddressOfResolvesTheLastWord pins #128's read rule: the
-// latest self-executed change wins, the granting invitation's
-// attested mailbox is the fallback, and a member with neither has
-// none. The change is a new row beside the attestation — the
-// attested row itself never moves. A second granted invitation to
-// one invitee is reachable (nothing refuses a re-invite); the
-// fallback reads latest grant wins, the same rule the events carry.
 func TestAddressOfResolvesTheLastWord(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "founder", "cy")
 
-	// No address stands anywhere: both members resolve to none.
 	for _, m := range []string{"founder", "cy"} {
 		if addr, ok, err := s.AddressOf(m); ok || err != nil {
 			t.Fatalf("AddressOf(%s) = %q, %v; want none", m, addr, err)
 		}
 	}
 
-	// The founder's self-executing invitation attests cy's mailbox;
-	// the grant makes it the account's first word.
 	inv, err := s.SelfExecuteInvitation(
 		"cy", "cy@example.com", "my brother", "founder",
 		"inv_ADDRWORD", time.Now().Add(7*24*time.Hour),
@@ -320,8 +276,6 @@ func TestAddressOfResolvesTheLastWord(t *testing.T) {
 			addr, ok, err)
 	}
 
-	// The re-point: the change is a new row; the attestation keeps
-	// its word, and the read answers the new one.
 	if err := s.RecordAddress("cy", "cy2@example.com"); err != nil {
 		t.Fatalf("RecordAddress: %v", err)
 	}
@@ -334,7 +288,6 @@ func TestAddressOfResolvesTheLastWord(t *testing.T) {
 		t.Fatalf("re-point = %q, %v, %v; want the new word", addr, ok, err)
 	}
 
-	// A second re-point: the latest row wins.
 	if err := s.RecordAddress("cy", "cy3@example.com"); err != nil {
 		t.Fatalf("second RecordAddress: %v", err)
 	}
@@ -342,10 +295,6 @@ func TestAddressOfResolvesTheLastWord(t *testing.T) {
 		t.Fatalf("second re-point = %q, %v; want the latest word", addr, err)
 	}
 
-	// The fallback's tie-break: a second granted invitation to one
-	// invitee is reachable (nothing refuses a re-invite), and the
-	// latest grant carries the word — the same latest-wins rule the
-	// events follow.
 	seedMembers(t, s, "dy")
 	for i, email := range []string{"dy@example.com", "dy2@example.com"} {
 		code := "inv_ADDRDYEA"
@@ -383,15 +332,11 @@ func TestAddressOfResolvesTheLastWord(t *testing.T) {
 		t.Fatalf("founder = %q, %v, %v; want the recorded word", addr, ok, err)
 	}
 
-	// An empty member name is refused, not answered.
 	if _, _, err := s.AddressOf(""); err == nil {
 		t.Fatal("AddressOf(\"\") was accepted")
 	}
 }
 
-// TestGenesis pins the tenure origin: it is migration v1's apply
-// time — the store's birth — readable on every open, and it
-// predates every row the store then takes.
 func TestGenesis(t *testing.T) {
 	s := openStore(t)
 	g, err := s.Genesis()
@@ -411,10 +356,6 @@ func TestGenesis(t *testing.T) {
 	}
 }
 
-// TestStoreRefusesSelfCosign pins the store-level half of the
-// distinctness rule: the sponsor cosigning their own draft fails
-// with ErrSelfCosign — the gate is the WHERE clause, not a
-// handler's habit, and the row stays drafted.
 func TestStoreRefusesSelfCosign(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "ada")
@@ -435,9 +376,6 @@ func TestStoreRefusesSelfCosign(t *testing.T) {
 	}
 }
 
-// TestGrantRefusesExpiredCode pins the capability's death in the
-// store: an expired code does not grant, a live one does, and the
-// spent one refuses again.
 func TestGrantRefusesExpiredCode(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "ada")
@@ -465,7 +403,6 @@ func TestGrantRefusesExpiredCode(t *testing.T) {
 		t.Fatalf("expired grant = %v; want ErrNotGrantable", err)
 	}
 
-	// The live twin still grants, exactly once.
 	live, err := s.DraftInvitation(
 		"dee", "dee@example.com", "a friend", "ada",
 	)
@@ -490,12 +427,6 @@ func TestGrantRefusesExpiredCode(t *testing.T) {
 	}
 }
 
-// TestGrantRecordsTheFingerprint pins the account-accepted row
-// (#120): the grant writes the minted key's fingerprint beside the
-// accepted stamp, every read of the row carries it, and a grant
-// without one is refused — an account without its key on the
-// record is not accepted, it is lost. Grants() lists the accepted
-// accounts and nothing else.
 func TestGrantRecordsTheFingerprint(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "ada", "brin")
@@ -538,8 +469,6 @@ func TestGrantRecordsTheFingerprint(t *testing.T) {
 		t.Fatalf("InvitationByCode = %+v, %v; want the same row", byCode, err)
 	}
 
-	// Grants() lists the accepted accounts — this one, with its
-	// provenance verbatim.
 	grants, err := s.Grants()
 	if err != nil || len(grants) != 1 {
 		t.Fatalf("Grants = %+v, %v; want the one accepted account", grants, err)

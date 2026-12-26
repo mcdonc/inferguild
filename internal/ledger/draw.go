@@ -119,8 +119,6 @@ func (s *Store) Draw(
 	return res, nil
 }
 
-// validateDraw checks the draw's inputs and returns the cycle the
-// cap resets on, a day when the interval is non-positive.
 func validateDraw(
 	member string,
 	amount int64,
@@ -151,8 +149,6 @@ func validateDraw(
 	return interval, nil
 }
 
-// drawMember fetches the member the draw funds. The system members
-// are refused: the box funds members, it does not draw.
 func drawMember(
 	q *queries.Queries,
 	ctx context.Context,
@@ -173,8 +169,6 @@ func drawMember(
 	return nil
 }
 
-// drawCap resolves the member's cap: the draw_cap row when it
-// stands, the guild's default when it does not.
 func drawCap(
 	q *queries.Queries,
 	ctx context.Context,
@@ -191,11 +185,6 @@ func drawCap(
 	return capDefault, nil
 }
 
-// drawRefusalReason reports why the draw cannot be funded, or an
-// empty reason when it can. The cap binds first — the member's own
-// bound — then the box's depth. A non-empty reason always carries
-// the matching error; the refusal branch builds a DrawRefused from
-// the pair, so the two are never split.
 func drawRefusalReason(
 	member string,
 	cap, drawn, remaining, boxBal, amount int64,
@@ -253,9 +242,6 @@ const (
 	EventDrawRefused = "draw-refused"
 )
 
-// drawRefusalEvent writes the member event a refused draw leaves
-// behind, inside the draw's own transaction so the record and the
-// refusal agree.
 func drawRefusalEvent(
 	ctx context.Context,
 	q *queries.Queries,

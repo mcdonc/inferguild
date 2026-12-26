@@ -51,15 +51,8 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// e2eIdentity is the engine identity the end-to-end wiring reports.
 const e2eIdentity = "mock-engine b0"
 
-// TestEndToEndWiring is issue #16's in-process acceptance: a real
-// hub, a real dialer, a real supervisor, a real mock engine — hello
-// carries the real engine string, the registry shows the node active
-// with models and a benchmark rate, and killing the engine flips the
-// node to unhealthy in the guildhall fast enough that only the
-// on-change poke (not the 10s heartbeat) can explain it.
 func TestEndToEndWiring(t *testing.T) {
 	e, err := mockengine.New(mockengine.Config{
 		Models:     []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}},
@@ -72,8 +65,7 @@ func TestEndToEndWiring(t *testing.T) {
 	t.Cleanup(mockSrv.Close)
 
 	hubLog := &syncBuffer{}
-	// The catalog loop (#43): the gates read the signed manifest like
-	// production's do.
+
 	cl := newCatalogLoop(t, "mock-8b-q4")
 	h := hub.New(hub.Config{
 		Tokens:  map[string]string{"n_e2e": "ntok_e2e"},
@@ -90,9 +82,9 @@ func TestEndToEndWiring(t *testing.T) {
 		Identity: e2eIdentity,
 		URL:      mockSrv.URL,
 		Models:   []engine.ModelSpec{{ID: "mock-8b-q4"}},
-		// main's wiring: the probe seam is installed, not defaulted
+
 		GPUProbe:       gpu.OS,
-		Verifier:       cl.Store, // the gates read the signed manifest (#43)
+		Verifier:       cl.Store,
 		HealthInterval: 20 * time.Millisecond,
 		BenchInterval:  10 * time.Second,
 		RequestTimeout: 2 * time.Second,
@@ -121,9 +113,7 @@ func TestEndToEndWiring(t *testing.T) {
 		n, ok := h.Get("n_e2e")
 		return ok && n.Connected && n.State == protocol.NodeStateActive
 	})
-	// hello's engine string, through the real hub: the identity the
-	// daemon report wired, not a placeholder. (slog quotes values
-	// with spaces — engine="mock-engine b0".)
+
 	if !strings.Contains(hubLog.String(), `engine="`+e2eIdentity+`"`) {
 		t.Errorf(
 			"the hub's connect log never names the engine identity %q:\n%s",
@@ -147,9 +137,6 @@ func TestEndToEndWiring(t *testing.T) {
 		t.Errorf("capacity bench = %v, want a measured rate", c.Bench)
 	}
 
-	// The engine dies. The heartbeat here is the hub's default 10s,
-	// so an unhealthy registry entry within a second can only be the
-	// supervisor's flip poking an out-of-band advertisement.
 	e.SetHealthy(false)
 	poll(
 		t,
@@ -166,7 +153,6 @@ func TestEndToEndWiring(t *testing.T) {
 		)
 	}
 
-	// Recovery: probe plus re-benchmark, advertised on change.
 	e.SetHealthy(true)
 	poll(t, "node active again after recovery", 3*time.Second, func() bool {
 		n, _ := h.Get("n_e2e")
@@ -190,8 +176,6 @@ func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
 	t.Errorf("timed out waiting for %s", what)
 }
 
-// TestLoadEngineConfig pins the file contract: the dev fixture
-// loads, and every unusable shape dies naming the file.
 func TestLoadEngineConfig(t *testing.T) {
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "engine.json")
@@ -212,14 +196,6 @@ func TestLoadEngineConfig(t *testing.T) {
 		t.Errorf("loaded %+v, want the fixture's values", cfg)
 	}
 
-	// Attach-only (#110): the URL shape is the member's own engine.
-	// Every model declares the container its engine loads and the
-	// directory it lies in (#147's floor — an id alone is refused
-	// below), and the location carries the words with it: the hash
-	// lane's declaration plus the claimed serving facts the word
-	// check compares against the signed entry. The engine-level
-	// parallel (#82) is the shape's concurrency: the slots_free
-	// fallback when the engine speaks no /slots.
 	attach := filepath.Join(dir, "attach.json")
 	if err := os.WriteFile(
 		attach,
@@ -250,9 +226,6 @@ func TestLoadEngineConfig(t *testing.T) {
 		)
 	}
 
-	// The map (#81): several ids behind the one URL (the Radiance
-	// shape) and a url per model with no shared one (the vLLM shape)
-	// both load.
 	radiance := filepath.Join(dir, "radiance.json")
 	if err := os.WriteFile(
 		radiance,
@@ -285,10 +258,6 @@ func TestLoadEngineConfig(t *testing.T) {
 		}
 	}
 
-	// The container lane (#89): an attached model that names the
-	// catalog container its engine loads and the directory it lies
-	// in loads, and the location carries both to the verifier — the
-	// hash rung's declaration, not the declared rung's silence.
 	container := filepath.Join(dir, "container.json")
 	if err := os.WriteFile(
 		container,
@@ -358,11 +327,6 @@ func TestLoadEngineConfig(t *testing.T) {
 	}
 }
 
-// TestWaitShutdown pins the exit paths: a signal cancels both Runs
-// and a clean nil comes back; a configuration error from one side
-// is fatal and cancels the peer immediately — the shape a live
-// dialer (which only returns on cancellation) must not deadlock.
-// fakeDrainer records the drain ask.
 type fakeDrainer struct {
 	drained chan struct{}
 }
@@ -371,15 +335,13 @@ func (f *fakeDrainer) Drain() { f.drained <- struct{}{} }
 
 func TestWaitShutdown(t *testing.T) {
 	t.Run("signal drains", func(t *testing.T) {
-		// A signal drains (§1.5), not drops: the dialer is asked to
-		// drain, and the engine is cancelled only once the dialer is
-		// done — in-flight jobs finish generating on it.
+
 		dialDone := make(chan error, 1)
 		engDone := make(chan error, 1)
 		d := &fakeDrainer{drained: make(chan struct{}, 1)}
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
-			<-d.drained // the drain ask happened: the dialer's clean exit follows
+			<-d.drained
 			dialDone <- nil
 		}()
 		go func() {
@@ -404,14 +366,14 @@ func TestWaitShutdown(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			go func() {
-				<-ctx.Done() // a live dialer returns only on cancellation
+				<-ctx.Done()
 				dialDone <- ctx.Err()
 			}()
 			go func() { engDone <- errors.New("engine: no identity configured") }()
 			sig := make(
 				chan os.Signal,
 				1,
-			) // no signal: the error path must not need one
+			)
 			start := time.Now()
 			if err := waitShutdown(
 				sig,
@@ -478,10 +440,6 @@ func TestVerifierConfigWiring(t *testing.T) {
 		},
 	}
 
-	// The map shape: no shared url, a per-model url; the model
-	// declares the gguf container its engine loads, hashed in place
-	// (#89). loadEngineConfig, then verifierConfig — runDaemon's
-	// exact path.
 	cfgPath := filepath.Join(dir, "engine.json")
 	body := fmt.Sprintf(
 		`{"identity":"vllm 0.8","models":[{"id":"m",`+
@@ -526,9 +484,6 @@ func TestVerifierConfigWiring(t *testing.T) {
 		}
 	}
 
-	// Hash lane through the wiring: the store's floor is gone
-	// (#110) — EngineBuildMin 9999 in the entry judges nothing — and
-	// the ad carries the container set's digest.
 	store, err := verify.New(vcfg)
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
@@ -547,8 +502,6 @@ func TestVerifierConfigWiring(t *testing.T) {
 		t.Errorf("digest = %q, want the container set's %q", digest, want)
 	}
 
-	// A missing weights file refuses the model — through the real
-	// wiring: there is no fetch to fill the hole (#89).
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
@@ -569,15 +522,6 @@ func TestVerifierConfigWiring(t *testing.T) {
 	}
 }
 
-// TestHallDefault pins the connect defaults (#194): the member
-// verbs' hall resolves to the shared default address, `guild
-// serve`'s --guildhall defaults to the shared /node URL, and a
-// portless hall URL keeps its scheme's standard port — the hall's
-// number arrives only from the flag or the environment. The
-// `guild status` default is pinned by TestStatusDefaultHall; the
-// guildhall --addr default lives in main()'s flag setup, which has
-// no test seam, and is pinned only through internal/halladdr's own
-// TestDefaults.
 func TestHallDefault(t *testing.T) {
 	for hall, want := range map[string]string{
 		"":                       halladdr.Base(),
@@ -620,10 +564,6 @@ func TestHallDefault(t *testing.T) {
 	}
 }
 
-// TestServeStateDirDefaults pins the state dir as the whole
-// configuration (#252): an unset --engine or --catalog-key resolves
-// to the state dir's own engine.json and catalog.pub, --state moves
-// both together, and an explicit flag still wins.
 func TestServeStateDirDefaults(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
@@ -661,8 +601,6 @@ func TestServeStateDirDefaults(t *testing.T) {
 			opts.enginePath, opts.catalogKeyPath)
 	}
 
-	// An explicitly empty flag resolves like an unset one — the
-	// same rule attach applies to its own --engine.
 	opts = serveOptsFrom(t,
 		"--state", "/srv/guild", "--engine", "",
 		"--catalog-key", "",
@@ -677,11 +615,6 @@ func TestServeStateDirDefaults(t *testing.T) {
 	}
 }
 
-// TestStatusDefaultHall pins the `guild status` --guildhall default
-// (#194) through the generated help: cobra's flag usage appends a
-// non-zero default to the flag's entry, so a one-sided change to
-// the default shows up here as a missing address in the help. Help
-// is a first-class request now (#290): exit 0, on stdout.
 func TestStatusDefaultHall(t *testing.T) {
 	code, out, _ := execGuild(t, "status", "-h")
 	if code != 0 {
@@ -695,20 +628,12 @@ func TestStatusDefaultHall(t *testing.T) {
 	}
 }
 
-// TestResolveIdentityStateDirOperatorOwned pins #248's posture: the
-// daemon creates nothing and forces no mode. A pre-made private dir
-// (0700, the operator's choice) resolves fine and stays 0700 — the
-// old contract re-moded it to 0755 on every start (#184, advisory
-// now). The identity file itself stays 0600: the dir's openness
-// never opens the secret.
 func TestResolveIdentityStateDirOperatorOwned(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatalf("seed a 0700 state dir: %v", err)
 	}
 
-	// An empty dir hands back an empty store — the daemon's
-	// startup posture names the fix, and no mode is touched.
 	stored, err := resolveIdentity(dir)
 	if err != nil {
 		t.Fatalf("resolveIdentity with a fresh state dir: %v", err)
@@ -728,8 +653,6 @@ func TestResolveIdentityStateDirOperatorOwned(t *testing.T) {
 			"not force a mode onto the operator's dir (#248)", perm)
 	}
 
-	// An identity saved the attach flow's way lands 0600 in the
-	// private dir, and a fresh resolve reads it.
 	if err := stored.Save("n_184", "tok_184"); err != nil {
 		t.Fatalf("save identity: %v", err)
 	}
@@ -750,12 +673,6 @@ func TestResolveIdentityStateDirOperatorOwned(t *testing.T) {
 	}
 }
 
-// TestResolveIdentityStateDirCreated pins the one creation the
-// daemon may perform (#250): a missing state dir is made, not a
-// crash loop — the unit starts before the operator's first attach
-// runs, and the empty-dir posture (warn about no identity, retry)
-// is the right first-run shape. The created mode is umask-filtered;
-// the test asserts existence, not a mode.
 func TestResolveIdentityStateDirCreated(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	stored, err := resolveIdentity(dir)
@@ -773,10 +690,6 @@ func TestResolveIdentityStateDirCreated(t *testing.T) {
 	}
 }
 
-// TestResolveIdentityStateDirUnwritable pins the boot-time probe: a
-// dir that exists but is not writable to the daemon's user refuses
-// loudly (naming the fix) instead of degrading — no guild.sock, no
-// persisted catalog, a hello retried forever.
 func TestResolveIdentityStateDirUnwritable(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through the 0500 dir — the probe's refusal " +
@@ -802,9 +715,6 @@ func TestResolveIdentityStateDirUnwritable(t *testing.T) {
 	}
 }
 
-// stubCreds is a fixed identity for tests that need a non-nil
-// dial.Credentials but no state dir. The real thing is the state
-// dir's node.json (#250).
 type stubCreds struct{ id, tok string }
 
 func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }

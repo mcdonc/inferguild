@@ -15,17 +15,10 @@ import (
 	"testing"
 )
 
-// captureLog returns a logger writing to the current os.Stderr.
-// Build it inside a capture closure — the ones captureVerbErr and
-// swapStdStreams set up — so the log lines ride the pipe and the
-// test can assert on them. Built outside a closure it writes to the
-// real stderr instead.
 func captureLog() *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stderr, nil))
 }
 
-// discardLog returns a logger that throws everything away — for
-// tests that exercise a verb's exit code or stdout, not its log.
 func discardLog() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
@@ -62,8 +55,6 @@ func captureVerb(t *testing.T, fn func() int) (got struct {
 	return got
 }
 
-// captureVerbErr runs fn with os.Stderr through a pipe and returns
-// the captured text plus fn's exit code.
 func captureVerbErr(t *testing.T, fn func() int) (got struct {
 	err  string
 	code int
@@ -92,14 +83,8 @@ func captureVerbErr(t *testing.T, fn func() int) (got struct {
 	return got
 }
 
-// TestPlainStderrWrap pins the emitter's contract (#356): the
-// "guild: " prefix on the first line of every note, the two-space
-// hanging indent on continuations, the 80-column bound, words kept
-// whole and in order, and empty input lines dropped. The short case
-// is a golden; the wrapping cases are properties, so the exact wrap
-// point can shift without breaking the contract they pin.
 func TestPlainStderrWrap(t *testing.T) {
-	// A short line passes through with the prefix and nothing else.
+
 	got := captureVerbErr(t, func() int {
 		plainStderr("if it leaks: guild revoke")
 		return 0
@@ -108,7 +93,6 @@ func TestPlainStderrWrap(t *testing.T) {
 		t.Errorf("short line = %q, want %q", got, want)
 	}
 
-	// Empty and whitespace-only input lines produce no output.
 	got = captureVerbErr(t, func() int {
 		plainStderr("", "   ", "\t")
 		return 0
@@ -117,8 +101,6 @@ func TestPlainStderrWrap(t *testing.T) {
 		t.Errorf("empty lines produced %q, want nothing", got)
 	}
 
-	// A long note wraps: the bound holds, the prefix and indent
-	// shape holds, and the words survive whole and in order.
 	long := "warning: /home/member/.config/guild/config.yaml carries " +
 		"the member token but is not owner-only (mode 0644). " +
 		strings.Repeat("tail ", 20)
@@ -153,9 +135,6 @@ func TestPlainStderrWrap(t *testing.T) {
 		t.Errorf("words changed:\n got %q\nwant %q", outWords, wantWords)
 	}
 
-	// A single word wider than the width stands whole on its own
-	// line rather than splitting: the short lead stays on the first
-	// line, the wide word takes the continuation alone.
 	wide := strings.Repeat("x", 90)
 	got = captureVerbErr(t, func() int {
 		plainStderr("fix: " + wide)
@@ -167,7 +146,6 @@ func TestPlainStderrWrap(t *testing.T) {
 		t.Errorf("the wide word did not stand on its own line: %q", got)
 	}
 
-	// Every input line gets its own prefix and wrap.
 	got = captureVerbErr(t, func() int {
 		plainStderr("first note here", "second note here")
 		return 0

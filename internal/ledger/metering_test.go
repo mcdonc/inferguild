@@ -6,11 +6,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// TestFlaggedJobsIsTheReviewQueue pins #339's review queue: the
-// store lists exactly the metered rows the plausibility check marked
-// sharpened, oldest first, each carrying the timestamp the founder
-// reviews against. An unflagged row is absent — the queue is the
-// flagged jobs, not the whole journal.
 func TestFlaggedJobsIsTheReviewQueue(t *testing.T) {
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob"} {

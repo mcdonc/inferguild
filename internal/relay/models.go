@@ -144,15 +144,6 @@ func (r *Relay) ModelsHandler() http.Handler {
 	})
 }
 
-// serveModels renders the list: one read of the Book of Rates, one
-// snapshot of the registry, and the intersection — an entry no hot
-// node advertises is left out (#179). Nodes() deep-copies the
-// registry once; hotNodes shares that snapshot, so a picker
-// polling a wide catalog pays one copy per request, not one per
-// model (the foyer's pulse reads its snapshot once for the same
-// reason). rank stays the catalog curation index: omitting entries
-// must not renumber the survivors, or every connect and disconnect
-// would churn the order pickers sort by.
 func (r *Relay) serveModels(w http.ResponseWriter) {
 	var entries []protocol.ModelEntry
 	if b := r.cfg.Billing; b != nil && b.Catalog != nil {
@@ -188,30 +179,6 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(modelsList{Object: "list", Data: data})
 }
 
-// hotNodes counts the nodes hot for model over one registry
-// snapshot — connected, active, advertising the model under the
-// router's own hot rules. Hot is deliberately not dispatchability:
-// the router also wants a free slot, assurance at the policy floor,
-// a build above the entry floor, and a measured decode rate
-// (judge in router.go), and this count serves none of those —
-// a guild whose hot nodes are all booked reads "N nodes hot" and
-// still 404s at dispatch. The label answers "who holds the model";
-// the router answers "who can take a job".
-//
-// The one gate it shares with the router is the digest proof (#44),
-// and it applies it gate for gate: a slot counts when its rung
-// claims no bytes (declared, challenge — nothing to attest, and
-// refusing it would hide a routable model from the served set,
-// #179) or when its hash-verified claim names a digest the signed
-// catalog confirms. The challenge mint is irrelevant to this gate:
-// it upgrades declared to challenge only, never to hash, so the
-// pre-mint rung decides membership exactly as the minted one does.
-// EffectiveAssurance, not the raw wire word: an absent rung reads
-// as hash-verified, the N−1 rule. A slot that fails the gate
-// counts for nothing here, exactly as it routes for nothing
-// (judge); unlike the routing path the refusal is not logged — a
-// picker poll would spam the log for a state the operator already
-// hears about at dispatch time.
 func hotNodes(
 	nodes []hub.Node,
 	b *Billing,
@@ -238,9 +205,6 @@ func hotNodes(
 	return hot, queue
 }
 
-// catalogAdvertised is attest without the log: the Book of Rates'
-// word on one digest, for callers that ask in bulk (the models
-// list) rather than at a dispatch they can name.
 func catalogAdvertised(b *Billing, model, digest string) bool {
 	if b == nil || b.Catalog == nil {
 		return true
@@ -248,13 +212,6 @@ func catalogAdvertised(b *Billing, model, digest string) bool {
 	return b.Catalog.Advertised(model, digest)
 }
 
-// modelLabel renders one entry's client-facing label: the display
-// name with the live state leaked in (DESIGN: "Labels leak live
-// state" — `Qwen3 14B Q4 · 11 nodes hot · queue 0s`). The queue
-// figure is the ads' own queue report, a job count, not seconds —
-// the wire carries no wait estimate to render. A thinking model
-// (#236) ends the label with "· thinks": the model reasons before
-// answering, the fact the entry's reasoning flag names.
 func modelLabel(id string, nodes, queue int, reasoning bool) string {
 	var b strings.Builder
 	b.WriteString(prettyModel(id))
@@ -269,12 +226,6 @@ func modelLabel(id string, nodes, queue int, reasoning bool) string {
 	return b.String()
 }
 
-// prettyModel renders a manifest id as a display name: dashes to
-// spaces, digit-led segments uppercased whole (sizes and quants —
-// 14b, 8x7b, q4), word-led segments capitalized (qwen3 → Qwen3).
-// Capitalization decodes the first rune whole, so a non-ASCII id
-// garbles no bytes — the id stays the routing contract and the
-// label stays valid JSON, whatever the founder named a model.
 func prettyModel(id string) string {
 	segs := strings.Split(id, "-")
 	for i, s := range segs {

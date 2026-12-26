@@ -106,11 +106,6 @@ func Open(cfg Config) (*Channel, error) {
 	return &Channel{artifacts: arts, manifest: man, version: ver}, nil
 }
 
-// indexArtifacts builds the served whitelist: the sums, the pinned
-// public half, every sums-covered archive, and the staged metadata
-// (the guild version stamp). checkCoverage has already ruled out
-// anything else in the dir, so a metadata name that is absent is
-// simply not staged, and anything else is an error.
 func indexArtifacts(
 	dir string,
 	sums map[string]string,
@@ -205,14 +200,10 @@ func OldRouteHandler(from, to string) http.Handler {
 	})
 }
 
-// getOrHead is the method gate both handlers share.
 func getOrHead(r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead
 }
 
-// serveBytes writes an in-memory artifact with a hard nosniff (a
-// served script must never be sniffed into something executable
-// another way).
 func serveBytes(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -224,8 +215,6 @@ func serveBytes(
 	http.ServeContent(w, r, "", time.Time{}, strings.NewReader(string(b)))
 }
 
-// dirFileNames lists the directory's plain files (one level, no
-// subdirectories — a release dir is flat by construction).
 func dirFileNames(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -245,10 +234,6 @@ func dirFileNames(dir string) ([]string, error) {
 	return names, nil
 }
 
-// readSums parses SHA256SUMS strictly: sha256sum's text format, one
-// "hex  name" line per artifact, flat unique names. Strictness is
-// the point: a malformed line is a hand-made set, and a hand-made
-// set is exactly what this channel exists to refuse.
 func readSums(dir string) (map[string]string, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
 	if err != nil {
@@ -287,11 +272,6 @@ func readSums(dir string) (map[string]string, error) {
 	return sums, nil
 }
 
-// checkCoverage enforces the two half-rules of a release dir: every
-// archive present must be pinned by SHA256SUMS, and every pinned
-// name must be present. Unlisted non-archive files are refused too,
-// unless they are known metadata — the dir is exactly CI's staged
-// set or it is nothing.
 func checkCoverage(dir string, names []string, sums map[string]string) error {
 	for _, n := range names {
 		if n == "SHA256SUMS" {
@@ -323,9 +303,6 @@ func checkCoverage(dir string, names []string, sums map[string]string) error {
 	return nil
 }
 
-// hashAll hashes every listed artifact and refuses the first
-// mismatch: what the sums pin is byte-for-byte what this dir holds,
-// or the channel does not open.
 func hashAll(dir string, sums map[string]string) error {
 	for name, want := range sums {
 		sum, err := fileSha256(filepath.Join(dir, name))
@@ -376,10 +353,6 @@ type sumsRef struct {
 	Key  string `json:"key"`
 }
 
-// buildManifest derives the advertisement from the verified set:
-// names are parsed back into bundle identities, hashes come straight
-// from the sums (already re-verified against the bytes), and the
-// version fact comes from the staged file.
 func buildManifest(dir string, sums map[string]string) ([]byte, error) {
 	platforms := parseGuildNames(sums)
 	if len(platforms) == 0 {
@@ -407,8 +380,6 @@ func buildManifest(dir string, sums map[string]string) ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-// readGuildVersion reads the one-line stamped version of the set's
-// guild binaries (what an update check compares).
 func readGuildVersion(dir string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "guild.version"))
 	if err != nil {
@@ -427,8 +398,6 @@ func readGuildVersion(dir string) (string, error) {
 	return v, nil
 }
 
-// parseGuildNames extracts bundle refs from the guild tarballs:
-// guild-<goos>-<goarch>.tar.gz, the stable URL for each platform.
 func parseGuildNames(sums map[string]string) []bundleRef {
 	var refs []bundleRef
 	for name := range sums {
@@ -451,15 +420,10 @@ func parseGuildNames(sums map[string]string) []bundleRef {
 	return refs
 }
 
-// sortRefs orders bundle refs by file name — the manifest is
-// byte-stable for a given set, so update checks diff frames rather
-// than reorderings.
 func sortRefs(refs []bundleRef) {
 	sort.Slice(refs, func(i, j int) bool { return refs[i].File < refs[j].File })
 }
 
-// statArtifact records one servable file's path and modtime for
-// ServeContent (the size comes from the reader).
 func statArtifact(dir, name string) (artifact, error) {
 	st, err := os.Stat(filepath.Join(dir, name))
 	if err != nil {
@@ -468,15 +432,10 @@ func statArtifact(dir, name string) (artifact, error) {
 	return artifact{path: filepath.Join(dir, name), modtime: st.ModTime()}, nil
 }
 
-// sumsNames is the index every channel serves beside the artifacts:
-// the sums and the pinned public half.
 func sumsNames() []string {
 	return []string{"SHA256SUMS", "guild-engine-signing.pub"}
 }
 
-// mapKeys is sums' name list (sorted by the caller's map iteration
-// happens inside statArtifact's error text only — order is
-// irrelevant to the whitelist).
 func mapKeys(sums map[string]string) []string {
 	names := make([]string, 0, len(sums))
 	for name := range sums {
@@ -486,7 +445,6 @@ func mapKeys(sums map[string]string) []string {
 	return names
 }
 
-// fileSha256 hashes one file (sha256sum text-compatible hex).
 func fileSha256(path string) (string, error) {
 	f, err := os.Open(
 		path,
@@ -502,7 +460,6 @@ func fileSha256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// fileExists is readGuildVersion's staging-debris check.
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil

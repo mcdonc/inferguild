@@ -38,15 +38,8 @@ import (
 // time.
 const tsLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
-// now is the issued stamp for a row minted this instant.
 func now() string { return time.Now().UTC().Format(tsLayout) }
 
-// refusesSystem reports whether member is the club's account (#264):
-// the box holds no credential of any kind — it authenticates nowhere,
-// spends nowhere, and serves nowhere — so every issuance door
-// refuses it. An unknown member is not the box: the ghost posture the
-// issuance paths already carry stands for rows the store does not
-// know.
 func refusesSystem(q *queries.Queries, member string) (bool, error) {
 	r, err := q.GetMember(context.Background(), member)
 	if err != nil {

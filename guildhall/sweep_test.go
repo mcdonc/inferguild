@@ -1,12 +1,5 @@
 package main
 
-// The daily sweep's hall half (#265): the timed loop over a moveable
-// clock and the real ledger store under it — the boot catch-up, the
-// day rollover, and the restart dedup the log's primary key promises
-// — plus the hand-run verb's preview, feed, and backfill, and the
-// public log route. The lane proves the wiring live; this file
-// proves the decisions.
-
 import (
 	"context"
 	"database/sql"
@@ -23,17 +16,12 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// sweepFixture is one test's world: a real ledger, a moveable clock,
-// and the sweeper over them — alice holding 50 groats of credit.
 type sweepFixture struct {
 	sw    *sweepSweeper
 	led   *ledger.Store
 	clock *time.Time
 }
 
-// newSweepFixture builds the world at Sun Jun 7 2026 12:00 UTC with
-// alice credited 50: one sweep of a ten percent slice moves 5 groats
-// into the box.
 func newSweepFixture(t *testing.T) *sweepFixture {
 	t.Helper()
 	start := time.Date(2026, 6, 7, 12, 0, 0, 0, time.UTC)
@@ -66,7 +54,6 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 	return f
 }
 
-// sweepLogsOf reads the store's log rows, failing the test on error.
 func sweepLogsOf(t *testing.T, led *ledger.Store) []ledger.SweepLogRow {
 	t.Helper()
 	logs, err := led.SweepLogs()
@@ -76,9 +63,6 @@ func sweepLogsOf(t *testing.T, led *ledger.Store) []ledger.SweepLogRow {
 	return logs
 }
 
-// TestSweepDaemonFeedsTheBox pins the loop's cadence: the sweep runs
-// at boot, the next day's bucket sweeps again, and every run feeds
-// the box and writes the log.
 func TestSweepDaemonFeedsTheBox(t *testing.T) {
 	f := newSweepFixture(t)
 	f.sw.sweepOnce()
@@ -95,7 +79,7 @@ func TestSweepDaemonFeedsTheBox(t *testing.T) {
 	if bal, _ := f.led.Balance(ledger.BoxMember); bal != 5 {
 		t.Errorf("box balance = %d, want 5", bal)
 	}
-	// The next day opens a new bucket: the sweep runs again.
+
 	*f.clock = f.clock.Add(24 * time.Hour)
 	f.sw.sweepOnce()
 	logs = sweepLogsOf(t, f.led)
@@ -105,8 +89,7 @@ func TestSweepDaemonFeedsTheBox(t *testing.T) {
 	if logs[1].Day != "2026-06-08T00:00:00Z" {
 		t.Errorf("second log row = %q, want the next day's bucket", logs[1].Day)
 	}
-	// Alice still holds 45: the second sweep takes 4 (ten percent
-	// of what remains), and the box holds 9.
+
 	if bal, _ := f.led.Balance("alice"); bal != 41 {
 		t.Errorf("alice balance = %d, want 41 after the second sweep", bal)
 	}
@@ -115,15 +98,10 @@ func TestSweepDaemonFeedsTheBox(t *testing.T) {
 	}
 }
 
-// TestSweepDaemonRestartWithinTheDayDedups pins the restart
-// contract: a sweep inside an already-swept bucket writes nothing —
-// the log's primary key is the gate, the absence records' dedup
-// applied to money.
 func TestSweepDaemonRestartWithinTheDayDedups(t *testing.T) {
 	f := newSweepFixture(t)
 	f.sw.sweepOnce()
-	// The hall restarts the same evening: a fresh sweeper over the
-	// same store, same day, later hour.
+
 	restart := &sweepSweeper{
 		led: f.led,
 		cfg: f.sw.cfg,
@@ -143,17 +121,13 @@ func TestSweepDaemonRestartWithinTheDayDedups(t *testing.T) {
 	}
 }
 
-// TestSweepDaemonSubDayInterval pins the configurable interval: a
-// twelve-hour interval splits the day into two buckets, and a call
-// inside an already-swept bucket — however it got there — sweeps
-// nothing.
 func TestSweepDaemonSubDayInterval(t *testing.T) {
 	f := newSweepFixture(t)
 	f.sw.cfg.interval = 12 * time.Hour
 	*f.clock = time.Date(2026, 6, 7, 10, 0, 0, 0, time.UTC)
-	f.sw.sweepOnce() // bucket: midnight
+	f.sw.sweepOnce()
 	*f.clock = time.Date(2026, 6, 7, 14, 0, 0, 0, time.UTC)
-	f.sw.sweepOnce() // bucket: noon — a second sweep the same day
+	f.sw.sweepOnce()
 	logs := sweepLogsOf(t, f.led)
 	if len(logs) != 2 {
 		t.Fatalf("log rows = %d, want 2 (one per half-day)", len(logs))
@@ -161,7 +135,7 @@ func TestSweepDaemonSubDayInterval(t *testing.T) {
 	if logs[1].Day != "2026-06-07T12:00:00Z" {
 		t.Errorf("second bucket = %q, want noon", logs[1].Day)
 	}
-	// The evening is still the noon bucket: nothing sweeps again.
+
 	*f.clock = time.Date(2026, 6, 7, 20, 0, 0, 0, time.UTC)
 	f.sw.sweepOnce()
 	if logs = sweepLogsOf(t, f.led); len(logs) != 2 {
@@ -169,15 +143,11 @@ func TestSweepDaemonSubDayInterval(t *testing.T) {
 	}
 }
 
-// TestSweepDaemonMultiDayCatchUp pins the catch-up policy: the hall
-// was down for three days; the sweep that runs covers the bucket
-// that opened, once — the days missed stay missed, and the log shows
-// the gap as a fact about uptime, not about surpluses.
 func TestSweepDaemonMultiDayCatchUp(t *testing.T) {
 	f := newSweepFixture(t)
-	f.sw.sweepOnce()                    // the first day swept
-	*f.clock = f.clock.AddDate(0, 0, 3) // down for three days
-	f.sw.sweepOnce()                    // the catch-up: the day that opened, once
+	f.sw.sweepOnce()
+	*f.clock = f.clock.AddDate(0, 0, 3)
+	f.sw.sweepOnce()
 	logs := sweepLogsOf(t, f.led)
 	if len(logs) != 2 {
 		t.Fatalf("log rows = %d, want 2 — the catch-up sweeps once", len(logs))
@@ -187,18 +157,6 @@ func TestSweepDaemonMultiDayCatchUp(t *testing.T) {
 	}
 }
 
-// TestSweepDaemonRetryRidesOutALock pins the retry posture: a sweep
-// that fails on a transient write lock retries the same bucket and
-// lands it once the lock clears. A second connection holds the write
-// lock — the shape of a second hall mid-write — so the first attempt
-// fails on the lock at once; the retry waits out the hold and writes.
-// Without the retry the sweep would have returned an error with no
-// log row. The first attempt's failure is structural, not timing
-// luck: the sweep writes inside a deferred transaction that has
-// already read, and under WAL that shape declines the busy-handler
-// wait, so the write fails at once while the hold is up. The
-// elapsed floor corroborates the retry: a first-attempt success
-// would return in ~0ms, the retry path in >= the delay.
 func TestSweepDaemonRetryRidesOutALock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(path)
@@ -255,9 +213,6 @@ func TestSweepDaemonRetryRidesOutALock(t *testing.T) {
 	sw.sweepOnce()
 	elapsed := time.Since(start)
 
-	// The retry ran: the first attempt failed on the lock and the
-	// second waited out the hold. A first-attempt success would be
-	// back in microseconds.
 	if elapsed < 80*time.Millisecond {
 		t.Errorf("sweep returned in %s — the retry path did not run", elapsed)
 	}
@@ -277,18 +232,13 @@ func TestSweepDaemonRetryRidesOutALock(t *testing.T) {
 	}
 }
 
-// TestSweepDaemonRetryExhaustedLogsTheLoss pins the bound: a sweep
-// that keeps failing loses its bucket after a bounded number of
-// attempts, with a loud line pointing at the backfill — and writes
-// no log row for the lost bucket.
 func TestSweepDaemonRetryExhaustedLogsTheLoss(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
-	// The closed store fails every attempt at once: the retry bound
-	// is what the test exercises, not the failure's cause.
+
 	if err := led.Close(); err != nil {
 		t.Fatalf("close ledger: %v", err)
 	}
@@ -310,8 +260,7 @@ func TestSweepDaemonRetryExhaustedLogsTheLoss(t *testing.T) {
 	if !strings.Contains(out, "attempts=3") {
 		t.Errorf("log lacks the attempt count (retries+1 = 3): %s", out)
 	}
-	// The lost bucket writes no row: the reopened store's log is
-	// empty.
+
 	led2, err := ledger.Open(path)
 	if err != nil {
 		t.Fatalf("reopen ledger: %v", err)
@@ -322,10 +271,6 @@ func TestSweepDaemonRetryExhaustedLogsTheLoss(t *testing.T) {
 	}
 }
 
-// TestSweepRetryCancelDuringWait pins the shutdown posture: the wait
-// between retries is cancellable, so a sweep stopped mid-retry
-// returns where the hall stops — silently, the shutdown winning over
-// the error line.
 func TestSweepRetryCancelDuringWait(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(path)
@@ -336,8 +281,7 @@ func TestSweepRetryCancelDuringWait(t *testing.T) {
 		t.Fatalf("close ledger: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	// The cancel lands mid-wait: the first attempt fails at once
-	// (the closed store), the wait is 300ms, the cancel at 50ms.
+
 	stop := time.AfterFunc(50*time.Millisecond, cancel)
 	t.Cleanup(func() { stop.Stop(); cancel() })
 	var buf strings.Builder
@@ -360,15 +304,9 @@ func TestSweepRetryCancelDuringWait(t *testing.T) {
 	}
 }
 
-// TestSweepDaemonNoSurplusStillLogsTheDay pins the books-open
-// promise: a day with no positive balance still writes its log row —
-// the log records the interval swept, and a quiet day is a fact the
-// assembly's review should see.
 func TestSweepDaemonNoSurplusStillLogsTheDay(t *testing.T) {
 	f := newSweepFixture(t)
-	// Gift alice's credit into the box: the box is the receiver,
-	// never the giver, so no member holds a surplus and the day is
-	// quiet.
+
 	if _, err := f.led.Gift(
 		"alice", ledger.BoxMember, 50, "donation", -100,
 	); err != nil {
@@ -385,8 +323,6 @@ func TestSweepDaemonNoSurplusStillLogsTheDay(t *testing.T) {
 	}
 }
 
-// TestSweepDaemonCancelledWritesNothing pins the shutdown join: a
-// cancelled sweep writes nothing, the way the absence sweep's does.
 func TestSweepDaemonCancelledWritesNothing(t *testing.T) {
 	f := newSweepFixture(t)
 	f.sw.sweepOnce()
@@ -403,10 +339,6 @@ func TestSweepDaemonCancelledWritesNothing(t *testing.T) {
 	}
 }
 
-// TestSweepCLI pins the hand-run verb: the usage refusals, the
-// preview that writes nothing, the feed that does, the already-swept
-// refusal, and the backfill of a day the journal holds no credit
-// for.
 func TestSweepCLI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(path)
@@ -425,9 +357,6 @@ func TestSweepCLI(t *testing.T) {
 	}
 	defer led.Close()
 
-	// No ledger named is a usage refusal, as is a stray word, a
-	// slice beyond the basis points, a non-positive interval, and a
-	// day that is not a day.
 	for _, args := range [][]string{
 		{},
 		{"extra", "--ledger", path},
@@ -442,7 +371,6 @@ func TestSweepCLI(t *testing.T) {
 		}
 	}
 
-	// The preview computes the plan and writes nothing.
 	code, out, _ := execGuildhall(t, "sweep",
 		"--ledger", path, "--dry-run", "--slice-bp", "1000")
 	if code != 0 {
@@ -458,7 +386,6 @@ func TestSweepCLI(t *testing.T) {
 		}
 	}
 
-	// The real feed moves the groats and writes the log.
 	code, out, _ = execGuildhall(t, "sweep",
 		"--ledger", path, "--slice-bp", "1000")
 	if code != 0 {
@@ -471,8 +398,6 @@ func TestSweepCLI(t *testing.T) {
 		t.Errorf("box balance = %d, want 5", bal)
 	}
 
-	// The same day again: the log stands, the exit is clean. The
-	// refusal rides stderr.
 	code, _, errOut := execGuildhall(t, "sweep",
 		"--ledger", path, "--slice-bp", "1000")
 	if code != 0 {
@@ -482,9 +407,6 @@ func TestSweepCLI(t *testing.T) {
 		t.Fatalf("repeat stderr %q lacks the refusal", errOut)
 	}
 
-	// The backfill of a day two days back: the journal holds no
-	// credit as it stood then, so the sweep finds no surplus — and
-	// still logs the day.
 	past := time.Now().UTC().AddDate(0, 0, -2).Format("2006-01-02")
 	code, out, _ = execGuildhall(t, "sweep",
 		"--ledger", path, "--day", past, "--slice-bp", "1000")
@@ -498,9 +420,7 @@ func TestSweepCLI(t *testing.T) {
 	if len(logs) != 2 {
 		t.Errorf("log rows = %d, want 2 (today's feed + the backfill)", len(logs))
 	}
-	// A rejected --day leaves no store file behind: the day is
-	// resolved before the ledger opens, so a usage refusal never
-	// creates-and-migrates a database.
+
 	fresh := filepath.Join(t.TempDir(), "fresh.db")
 	if exit, _, _ := execGuildhall(t, "sweep",
 		"--ledger", fresh, "--day", "junk",
@@ -512,9 +432,6 @@ func TestSweepCLI(t *testing.T) {
 	}
 }
 
-// TestSweepLogRoute pins the public surface: the log's rows, the
-// settings each ran under, and the exemptions, as JSON — and the
-// method refusal beside it.
 func TestSweepLogRoute(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(path)
@@ -577,9 +494,6 @@ func TestSweepLogRoute(t *testing.T) {
 	}
 }
 
-// TestSweepOptOutCLI pins the assembly's recording verbs end to end:
-// opt-out exempts the member from the next sweep, opt-in ends the
-// exemption, and the decision's reason rides the member's events.
 func TestSweepOptOutCLI(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(path)
@@ -598,8 +512,6 @@ func TestSweepOptOutCLI(t *testing.T) {
 	}
 	defer led.Close()
 
-	// The opt-out: the decision is the record, and the sweep skips
-	// the member.
 	code, _, _ := execGuildhall(t, "member", "opt-out",
 		"alice", "--reason", "the assembly's decision",
 		"--ledger", path)
@@ -620,8 +532,6 @@ func TestSweepOptOutCLI(t *testing.T) {
 		t.Errorf("alice balance = %d, want 50 — the opt-out holds", bal)
 	}
 
-	// The opt-in ends the exemption: the next day's sweep takes the
-	// slice again.
 	code, _, _ = execGuildhall(t, "member", "opt-in",
 		"alice", "--reason", "the assembly reconsiders",
 		"--ledger", path)
@@ -640,14 +550,13 @@ func TestSweepOptOutCLI(t *testing.T) {
 	if bal, _ := led.Balance("alice"); bal != 45 {
 		t.Errorf("alice balance = %d, want 45 — the opt-in restored the sweep", bal)
 	}
-	// A stray word to the opt-out verb is a refusal, not a silent
-	// ignore: the decision names one member.
+
 	if exit, _, _ := execGuildhall(t, "member", "opt-out",
 		"alice", "bob", "--reason", "x", "--ledger", path,
 	); exit != 2 {
 		t.Errorf("stray-word opt-out exit = %d, want 2", exit)
 	}
-	// A missing reason is not a decision: the verb refuses.
+
 	if exit, _, _ := execGuildhall(t, "member", "opt-out",
 		"alice", "--ledger", path,
 	); exit != 2 {

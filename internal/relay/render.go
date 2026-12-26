@@ -77,12 +77,6 @@ type errorBody struct {
 	Error errorDetail `json:"error"`
 }
 
-// writeHTTPError answers one OpenAI-shaped error before any stream
-// bytes were sent. Status mapping (client contract, not §7's codes):
-// 400 invalid_request_error (bad body), 404 model_not_found, 405
-// method, 413 too large, 502 engine_error (a node failed the job),
-// 503 overloaded (dispatch could not place the job), 503
-// model_unavailable (the serving node is restarting — #317).
 func writeHTTPError(w http.ResponseWriter, status int, typ, code, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -90,11 +84,6 @@ func writeHTTPError(w http.ResponseWriter, status int, typ, code, msg string) {
 		Encode(errorBody{Error: errorDetail{Message: msg, Type: typ, Code: code}})
 }
 
-// statusFor maps a §7 code from a stream.error to the client-facing
-// HTTP status for the pre-stream failure path. model_unavailable is
-// the retryable 503 it is at pick time (#317): the model is served,
-// its server is temporarily unavailable — not the 404 that means
-// "never."
 func statusFor(code string) int {
 	switch code {
 	case protocol.CodeOverloaded:
@@ -106,10 +95,6 @@ func statusFor(code string) int {
 	}
 }
 
-// renderStream renders one job's events to the client as SSE
-// (chat.completion.chunk frames on text/event-stream). Headers wait
-// for the first event: a failure before any output deserves a real
-// HTTP status, not an error event inside a 200.
 func (r *Relay) renderStream(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -144,11 +129,6 @@ func (r *Relay) renderStream(
 	}
 }
 
-// answerThenCancel writes the client's failure answer first, then
-// cancels the job at its node from a goroutine: the cancel's write
-// has no deadline of its own, and a node that stopped reading after
-// accepting the job (the hostile-daemon shape) must not delay the
-// answer the client already earned.
 func (r *Relay) answerThenCancel(w http.ResponseWriter, st *sseState, j *job) {
 	r.unregister(j)
 	reason := ""
@@ -184,12 +164,6 @@ func (r *Relay) jobDead(w http.ResponseWriter, st *sseState, j *job) outcome {
 	return outcomeError
 }
 
-// streamEvent renders one node event as SSE frames. The second
-// return value reports whether the job ended (a terminal event or a
-// write failure); a delta returns (outcomeNone, false) and the
-// caller keeps reading. wrote tracks whether the SSE response began
-// (headers + role chunk) — after that, failures travel as SSE error
-// events; before it, they are honest HTTP statuses.
 func (r *Relay) streamEvent(
 	w http.ResponseWriter,
 	st *sseState,
@@ -279,9 +253,6 @@ func (r *Relay) streamEvent(
 	}
 }
 
-// deltaOf maps one node delta to the client delta shape. Tool-call
-// fragments pass through raw — one fragment per delta, as the events
-// carry them.
 func deltaOf(ev *protocol.StreamDelta) sseDelta {
 	d := sseDelta{Content: ev.Text, ReasoningContent: ev.Reasoning}
 	if len(ev.ToolCall) > 0 {
@@ -290,10 +261,6 @@ func deltaOf(ev *protocol.StreamDelta) sseDelta {
 	return d
 }
 
-// renderBuffered renders one job as a single JSON completion: the
-// same events, accumulated — the client asked for no stream, and
-// one body is what it gets. A failure mid-buffer is a clean HTTP
-// error (nothing was written).
 func (r *Relay) renderBuffered(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -404,10 +371,6 @@ func (r *Relay) renderBuffered(
 	}
 }
 
-// mergeToolCalls joins streamed tool-call fragments into the
-// non-streaming message shape: one call per index, arguments
-// concatenated. Phase 0 engines do not emit tool calls; the fragments
-// still merge honestly when one does.
 func mergeToolCalls(frags []json.RawMessage) []json.RawMessage {
 	if len(frags) == 0 {
 		return nil
@@ -460,8 +423,6 @@ func mergeToolCalls(frags []json.RawMessage) []json.RawMessage {
 	return out
 }
 
-// concatFunction merges two function fragments by concatenating
-// their arguments strings.
 func concatFunction(a, b json.RawMessage) (json.RawMessage, bool) {
 	var fa, fb struct {
 		Name      string `json:"name"`
@@ -482,8 +443,6 @@ func concatFunction(a, b json.RawMessage) (json.RawMessage, bool) {
 	), true
 }
 
-// mustJSON marshals or returns a null literal — render paths, where
-// a marshal failure is impossible and unwritable anyway.
 func mustJSON(v any) json.RawMessage {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -502,12 +461,8 @@ type sseState struct {
 	opened bool
 }
 
-// streamOpen reports whether w's SSE response began, tracked in st.
 func streamOpen(st *sseState) bool { return st.opened }
 
-// openStream begins the SSE response (headers + the role chunk)
-// once. The render path calls it before every write; the
-// Content-Type header records that it happened.
 func (r *Relay) openStream(
 	w http.ResponseWriter,
 	st *sseState,
@@ -528,7 +483,6 @@ func (r *Relay) openStream(
 	})
 }
 
-// writeChunk writes one SSE data frame and flushes.
 func (r *Relay) writeChunk(w http.ResponseWriter, c sseChunk) error {
 	b, err := json.Marshal(c)
 	if err != nil {
@@ -544,7 +498,6 @@ func (r *Relay) writeChunk(w http.ResponseWriter, c sseChunk) error {
 	return nil
 }
 
-// writeRaw writes one raw SSE line and flushes.
 func writeRaw(w http.ResponseWriter, s string) error {
 	if _, err := fmt.Fprint(w, s); err != nil {
 		return err
@@ -555,8 +508,6 @@ func writeRaw(w http.ResponseWriter, s string) error {
 	return nil
 }
 
-// sseErrorLine builds the mid-stream error event: an error object
-// and no [DONE] — the stream did not complete.
 func sseErrorLine(code, msg string) string {
 	b, err := json.Marshal(
 		errorBody{

@@ -235,7 +235,6 @@ func (s *Store) SetAbsenceOwnerMailDay(member, day string) error {
 	return nil
 }
 
-// episodeOf decodes one episode row.
 func episodeOf(r queries.AbsenceEpisode) (AbsenceEpisode, error) {
 	opened, err := parseTS(r.OpenedAt)
 	if err != nil {

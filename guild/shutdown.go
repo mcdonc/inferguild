@@ -83,15 +83,6 @@ type drainer interface {
 	Drain()
 }
 
-// wirePause installs the pause authority's effects (#22): what a
-// transition does to the dialer's job path and the engine
-// supervisor. A pause pokes the advertisement first — §1.3's
-// on-change half, so `paused` reaches the guildhall within moments
-// and any job.start that raced the flip is rejected — then waits
-// (bounded by drainWait, the grace period) for in-flight jobs, then
-// stops guild serving. A resume opens the job gate and lets the
-// supervisor's startup path re-prove the node before the
-// advertisement may say active again.
 func wirePause(
 	auth *pause.Authority,
 	d *dial.Dialer,

@@ -65,9 +65,6 @@ type ModelProposal struct {
 	DecidedAt  string
 }
 
-// proposalOf builds the read shape from a generated row, decoding
-// the files JSON. A row whose files JSON does not decode is a
-// corrupted record: the error names it, loudly.
 func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
 	var files []protocol.ModelFile
 	if err := json.Unmarshal([]byte(r.Files), &files); err != nil {

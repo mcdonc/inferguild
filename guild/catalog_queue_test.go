@@ -1,12 +1,5 @@
 package main
 
-// The founder catalog verbs' client tests (#191, ported from the
-// guildhall queue CLI's): the positional pair survives the verb
-// strip in every flag order, the posted body carries the policy
-// fields, the Bearer is the founder key, and the refusals exit
-// before any request. The hall-side halves — the gate, the merge,
-// the queue — are pinned in the guildhall package.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -16,9 +9,6 @@ import (
 	"testing"
 )
 
-// captureHall boots a capture server answering the queue routes and
-// returns its base URL plus the map the last call posted. The
-// Bearer the call sent lands in got["bearer"].
 func captureHall(
 	t *testing.T, path, reply string, status int,
 ) (*httptest.Server, *map[string]any) {
@@ -42,10 +32,6 @@ func captureHall(
 	return srv, &got
 }
 
-// TestApproveParsesPositionals pins the parse: the member and model
-// are the verb's first two positionals in every flag order —
-// trailing flags, leading flags — and the posted body carries them
-// with the policy fields and the founder's Bearer.
 func TestApproveParsesPositionals(t *testing.T) {
 	srv, got := captureHall(t, "POST /catalog/proposals/approve",
 		`{"approved": true}`, http.StatusOK)
@@ -87,9 +73,6 @@ func TestApproveParsesPositionals(t *testing.T) {
 	}
 }
 
-// TestApproveRefuses pins the refusals: no positionals, a price
-// with trailing junk (strconv parses whole, not prefixes), and no
-// key anywhere — all exit 2 before any request.
 func TestApproveRefuses(t *testing.T) {
 	srv, _ := captureHall(t, "POST /catalog/proposals/approve",
 		`{}`, http.StatusOK)
@@ -107,8 +90,6 @@ func TestApproveRefuses(t *testing.T) {
 	}
 }
 
-// TestDenyRequiresReason pins the deny's own parse: the pair rides
-// the same positional rule and the reason flag is required.
 func TestDenyRequiresReason(t *testing.T) {
 	srv, _ := captureHall(t, "POST /catalog/proposals/deny",
 		`{}`, http.StatusOK)
@@ -121,9 +102,6 @@ func TestDenyRequiresReason(t *testing.T) {
 	}
 }
 
-// TestProposalsAndList pins the reads: proposals prints the hall's
-// queue JSON, and list renders the accepted snapshot's table from
-// the same catalogview the offline verb uses.
 func TestProposalsAndList(t *testing.T) {
 	srv, got := captureHall(t, "GET /catalog/proposals",
 		`[{"member":"daemon","model":"mock-8b-q4"}]`, http.StatusOK)
@@ -142,8 +120,7 @@ func TestProposalsAndList(t *testing.T) {
 	    {"id":"mock-8b-q4","quant":"q4_0","context":8192,
 	     "price":{"in_per_1k":1,"out_per_1k":2},"tier_min":"t1"}]}}`
 	srv2, _ := captureHall(t, "GET /catalog", snapshot, http.StatusOK)
-	// The table renders through catalogOut (catalogview's writer
-	// var); point it at a buffer for the capture.
+
 	oldOut, buf := catalogOut, &bytes.Buffer{}
 	catalogOut = buf
 	code, _, _ = execGuild(t, "catalog", "list", "--hall", srv2.URL)
@@ -155,8 +132,6 @@ func TestProposalsAndList(t *testing.T) {
 	}
 }
 
-// TestQueueRefusedReportsSentence pins the refusal path: a 403 from
-// the gate (a plain member's key) exits 1 with the hall's sentence.
 func TestQueueRefusedReportsSentence(t *testing.T) {
 	srv, _ := captureHall(t, "GET /catalog/proposals",
 		"the founding cohort alone may act here", http.StatusForbidden)
@@ -169,11 +144,6 @@ func TestQueueRefusedReportsSentence(t *testing.T) {
 	}
 }
 
-// TestApproveHallBeforePair pins the flag-order shape: a --hall
-// ahead of the positional pair reaches the call — the founder names
-// the hall, whichever side of the pair the flag lands on. The
-// pair-after-flags form once fell to the dev default and blessed
-// the wrong hall.
 func TestApproveHallBeforePair(t *testing.T) {
 	srv, got := captureHall(t, "POST /catalog/proposals/approve",
 		`{"approved": true}`, http.StatusOK)

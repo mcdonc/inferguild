@@ -31,7 +31,6 @@ import (
 // positionals, so `catalog approve alice model --tier t2` and
 // `catalog approve --tier t2 alice model` are one path.
 
-// newCatalogProposalsCmd: `guild catalog proposals`.
 func newCatalogProposalsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "proposals",
@@ -42,7 +41,6 @@ func newCatalogProposalsCmd() *cobra.Command {
 	return cmd
 }
 
-// newCatalogApproveCmd: `guild catalog approve <member> <model>`.
 func newCatalogApproveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "approve <member> <model>",
@@ -62,7 +60,6 @@ func newCatalogApproveCmd() *cobra.Command {
 	return cmd
 }
 
-// newCatalogDenyCmd: `guild catalog deny <member> <model>`.
 func newCatalogDenyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "deny <member> <model>",
@@ -75,7 +72,6 @@ func newCatalogDenyCmd() *cobra.Command {
 	return cmd
 }
 
-// newCatalogListCmd: `guild catalog list`.
 func newCatalogListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -87,9 +83,6 @@ func newCatalogListCmd() *cobra.Command {
 	return cmd
 }
 
-// queueToken resolves the founder's credential on the member verbs'
-// rule: GUILD_TOKEN, the config's token or tokenfile (#226, #330),
-// piped stdin, or the masked prompt — never argv.
 func queueToken(
 	log *slog.Logger, verb string, cfg *memberConfig,
 ) (string, int) {
@@ -101,9 +94,6 @@ func queueToken(
 	return key, 0
 }
 
-// runCatalogProposals lists the queue: every open draft, every
-// technical field pre-filled, the derived defaults spelled, the
-// conflicts named.
 func runCatalogProposals(
 	cmd *cobra.Command, log *slog.Logger, args []string,
 ) int {
@@ -132,9 +122,6 @@ func runCatalogProposals(
 	return 0
 }
 
-// runCatalogApprove blesses one draft: the member+model, the two
-// policy fields (absent flags take the hall's derived defaults),
-// and --as for the namespaced-id resolution of a conflict.
 func runCatalogApprove(
 	cmd *cobra.Command, log *slog.Logger, args []string,
 ) int {
@@ -182,8 +169,6 @@ func runCatalogApprove(
 	return 0
 }
 
-// parsePrice splits "IN:OUT" into its two halves; strconv parses
-// whole, not prefixes, so trailing junk refuses.
 func parsePrice(s string) (int64, int64, error) {
 	halves := strings.SplitN(s, ":", 2)
 	if len(halves) != 2 {
@@ -200,8 +185,6 @@ func parsePrice(s string) (int64, int64, error) {
 	return in, out, nil
 }
 
-// runCatalogDeny refuses one draft: the reason is required, and the
-// honest no says why.
 func runCatalogDeny(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
@@ -236,12 +219,6 @@ func runCatalogDeny(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-// runCatalogList answers `guild catalog list`: the hall's accepted
-// snapshot from GET /catalog, rendered with the same fields the
-// offline `guild catalog` prints (catalogview) — the founder
-// reading the price list the hall publishes, not the file on some
-// machine. --json hands the whole signed shape to an agent or a
-// pipe.
 func runCatalogList(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {

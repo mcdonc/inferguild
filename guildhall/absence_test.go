@@ -21,13 +21,10 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// absenceMailSent is one recorded send: whole, so the coalescing
-// and cap tests can read the bodies of every mail in order.
 type absenceMailSent struct {
 	to, subject, body string
 }
 
-// absenceRecorder records every send; fail is the dead relay.
 type absenceRecorder struct {
 	mails []absenceMailSent
 	fail  error
@@ -42,7 +39,6 @@ func (r *absenceRecorder) Send(to, subject, body string) error {
 	return nil
 }
 
-// sentTo picks one recipient's mails out of the recording.
 func sentTo(r *absenceRecorder, addr string) []absenceMailSent {
 	var out []absenceMailSent
 	for _, m := range r.mails {
@@ -53,8 +49,6 @@ func sentTo(r *absenceRecorder, addr string) []absenceMailSent {
 	return out
 }
 
-// absenceFixture is one test's world: two bindable nodes, one
-// cataloged model, a moveable clock, and the sweeper over them.
 type absenceFixture struct {
 	sw    *absenceSweeper
 	rec   *absenceRecorder
@@ -65,9 +59,6 @@ type absenceFixture struct {
 	cat   map[string]bool
 }
 
-// newAbsenceFixture builds the world at Mon Dec 9 08:00 UTC, with
-// n_a bound to chrism (address on file) and advertising the
-// cataloged m-7b.
 func newAbsenceFixture(t *testing.T) *absenceFixture {
 	t.Helper()
 	start := time.Date(2024, 12, 9, 8, 0, 0, 0, time.UTC)
@@ -129,8 +120,6 @@ func newAbsenceFixture(t *testing.T) *absenceFixture {
 	return f
 }
 
-// place puts one node in the registry: connected or gone,
-// advertising the named (cataloged) models or none.
 func (f *absenceFixture) place(
 	id string, connected bool, models ...string,
 ) hub.Node {
@@ -146,13 +135,10 @@ func (f *absenceFixture) place(
 	return n
 }
 
-// advance moves the clock.
 func (f *absenceFixture) advance(d time.Duration) {
 	*f.clock = f.clock.Add(d)
 }
 
-// bind adds one bound node (no address on file) to the identity
-// store the sweeper reads.
 func (f *absenceFixture) bind(t *testing.T, node, member string) {
 	t.Helper()
 	if err := f.store.Mint(node, "tok_"+node); err != nil {
@@ -165,8 +151,8 @@ func (f *absenceFixture) bind(t *testing.T, node, member string) {
 
 func TestAbsencePresenceSendsNothing(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.sw.sweep() // record the first presence
-	// A week of the local-first norm: pause, recover, pause again.
+	f.sw.sweep()
+
 	f.advance(4 * 24 * time.Hour)
 	n := f.nodes["n_a"]
 	n.State = protocol.NodeStatePaused
@@ -185,7 +171,7 @@ func TestAbsencePresenceSendsNothing(t *testing.T) {
 
 func TestAbsenceDisconnectMailsOnce(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.sw.sweep() // presence recorded
+	f.sw.sweep()
 	f.place("n_a", false)
 	f.advance(8 * 24 * time.Hour)
 	f.sw.sweep()
@@ -203,7 +189,7 @@ func TestAbsenceDisconnectMailsOnce(t *testing.T) {
 	if !ok || !ep.Mailed() {
 		t.Fatalf("episode: ok=%v mailed=%v", ok, ok && ep.Mailed())
 	}
-	// The spell had its mail: the next tick stays silent.
+
 	f.advance(time.Hour)
 	f.sw.sweep()
 	if got := sentTo(f.rec, "chrism@example.com"); len(got) != 1 {
@@ -213,8 +199,8 @@ func TestAbsenceDisconnectMailsOnce(t *testing.T) {
 
 func TestAbsenceVanishedSlotMailsOnce(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.sw.sweep() // presence recorded
-	// Up and healthy, but the slot is gone from the advertisement.
+	f.sw.sweep()
+
 	f.place("n_a", true)
 	f.advance(8 * 24 * time.Hour)
 	f.sw.sweep()
@@ -235,8 +221,8 @@ func TestAbsenceReappearanceResetsTheSpell(t *testing.T) {
 	f.sw.sweep()
 	f.place("n_a", false)
 	f.advance(8 * 24 * time.Hour)
-	f.sw.sweep() // first spell rings
-	// Back for a minute: the episode closes, the clock restarts.
+	f.sw.sweep()
+
 	f.place("n_a", true, "m-7b")
 	f.advance(time.Hour)
 	f.sw.sweep()
@@ -245,7 +231,7 @@ func TestAbsenceReappearanceResetsTheSpell(t *testing.T) {
 	}
 	f.place("n_a", false)
 	f.advance(8 * 24 * time.Hour)
-	f.sw.sweep() // second spell rings on its own hold
+	f.sw.sweep()
 	if got := sentTo(f.rec, "chrism@example.com"); len(got) != 2 {
 		t.Fatalf("want two owner mails across the spells, got %d",
 			len(got))
@@ -256,7 +242,7 @@ func TestAbsenceSameTickConditionsCoalesce(t *testing.T) {
 	f := newAbsenceFixture(t)
 	f.bind(t, "n_b", "chrism")
 	f.place("n_b", true, "m-7b")
-	f.sw.sweep() // both recorded
+	f.sw.sweep()
 	f.place("n_a", false)
 	f.place("n_b", false)
 	f.advance(8 * 24 * time.Hour)
@@ -275,15 +261,14 @@ func TestAbsenceDailyCapHoldsThenCarries(t *testing.T) {
 	f := newAbsenceFixture(t)
 	f.bind(t, "n_b", "chrism")
 	f.place("n_b", true, "m-7b")
-	f.sw.sweep() // both rows Dec 9 08:00
+	f.sw.sweep()
 	f.advance(2 * time.Hour)
-	f.sw.sweep()          // both rows Dec 9 10:00
-	f.place("n_a", false) // n_a's clock stops at 10:00
+	f.sw.sweep()
+	f.place("n_a", false)
 	f.advance(2 * time.Hour)
-	f.sw.sweep()          // n_b rows 12:00
-	f.place("n_b", false) // n_b's clock stops at 12:00
-	// Dec 16 11:00: n_a is 7d+1h quiet and rings; n_b is 6d23h in
-	// and does not. The day's mail is spent on n_a alone.
+	f.sw.sweep()
+	f.place("n_b", false)
+
 	f.advance(6*24*time.Hour + 23*time.Hour)
 	f.sw.sweep()
 	got := sentTo(f.rec, "chrism@example.com")
@@ -291,15 +276,13 @@ func TestAbsenceDailyCapHoldsThenCarries(t *testing.T) {
 		t.Fatalf("mail one: %d mails, body %q", len(got),
 			got[0].body)
 	}
-	// Dec 16 13:00, the same day: n_b crosses, and the cap holds the
-	// episode until tomorrow.
+
 	f.advance(2 * time.Hour)
 	f.sw.sweep()
 	if got := sentTo(f.rec, "chrism@example.com"); len(got) != 1 {
 		t.Fatalf("the cap let a second mail through: %d", len(got))
 	}
-	// Tomorrow: the held episode rides, and only it — n_a's spell
-	// already had its mail.
+
 	f.advance(24 * time.Hour)
 	f.sw.sweep()
 	got = sentTo(f.rec, "chrism@example.com")
@@ -317,10 +300,10 @@ func TestAbsenceDailyCapHoldsThenCarries(t *testing.T) {
 
 func TestAbsenceFounderMailsOncePerSpell(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.sw.cfg.ownerAfter = 0 // this test hears only the founder
+	f.sw.cfg.ownerAfter = 0
 	f.sw.sweep()
 	f.place("n_a", false)
-	f.advance(4 * 24 * time.Hour) // past the model hold, not the owner's
+	f.advance(4 * 24 * time.Hour)
 	f.sw.sweep()
 	got := sentTo(f.rec, "founder@example.com")
 	if len(got) != 1 {
@@ -342,7 +325,7 @@ func TestAbsenceFounderMailsOncePerSpell(t *testing.T) {
 
 func TestAbsenceDisabledFounderHold(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.sw.cfg.modelAfter = 0 // the founder hears nothing
+	f.sw.cfg.modelAfter = 0
 	f.sw.sweep()
 	f.place("n_a", false)
 	f.advance(8 * 24 * time.Hour)
@@ -357,7 +340,7 @@ func TestAbsenceDisabledFounderHold(t *testing.T) {
 
 func TestAbsenceNoAddressStaysOpen(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.bind(t, "n_z", "pat") // pat has no address on file
+	f.bind(t, "n_z", "pat")
 	f.place("n_z", true, "m-7b")
 	f.sw.sweep()
 	f.place("n_z", false)
@@ -370,7 +353,7 @@ func TestAbsenceNoAddressStaysOpen(t *testing.T) {
 	if !ok || ep.Mailed() {
 		t.Fatalf("episode: ok=%v mailed=%v", ok, ok && ep.Mailed())
 	}
-	// The member appears, the spell ends, nothing sends late.
+
 	if err := f.led.EnsureMember("pat"); err != nil {
 		t.Fatalf("ensure pat: %v", err)
 	}
@@ -388,11 +371,9 @@ func TestAbsenceNoAddressStaysOpen(t *testing.T) {
 	}
 }
 
-// A cancelled sweep writes nothing: shutdown cancels before the
-// ledger closes, and each pass checks between phases.
 func TestAbsenceCancelledSweepWritesNothing(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.sw.sweep() // the first presence recorded
+	f.sw.sweep()
 	before, err := f.led.AbsenceSeen()
 	if err != nil {
 		t.Fatalf("list seen: %v", err)
@@ -419,21 +400,18 @@ func TestAbsenceCancelledSweepWritesNothing(t *testing.T) {
 
 func TestAbsenceRevokedNodeForgotten(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.sw.sweep() // rows recorded
+	f.sw.sweep()
 	if err := f.store.Revoke("n_a"); err != nil {
 		t.Fatalf("revoke n_a: %v", err)
 	}
 	f.place("n_a", false)
 	f.advance(8 * 24 * time.Hour)
 	f.sw.sweep()
-	// The owner pass skips untracked nodes: no mail to cy, ever.
+
 	if got := sentTo(f.rec, "chrism@example.com"); len(got) != 0 {
 		t.Fatalf("a revoked node mailed its owner: %+v", got)
 	}
-	// The node's own episode closes; its model rows stay — they are
-	// the founder's clock, and the owner pass skips untracked nodes,
-	// so the rows can never ring an owner. The session row goes:
-	// nothing reads it.
+
 	rows, err := f.led.AbsenceSeen()
 	if err != nil {
 		t.Fatalf("list seen: %v", err)
@@ -446,13 +424,9 @@ func TestAbsenceRevokedNodeForgotten(t *testing.T) {
 	}
 }
 
-// A revocation that takes a catalog model's last server with it
-// must still ring the founder: the revoked node's rows are the
-// absence clock, so the episode opens at the hold and the mail
-// names the node even though the hall no longer tracks it.
 func TestAbsenceRevokedLastServerRingsFounder(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.sw.sweep() // the model's presence recorded
+	f.sw.sweep()
 	if err := f.store.Revoke("n_a"); err != nil {
 		t.Fatalf("revoke n_a: %v", err)
 	}
@@ -468,15 +442,12 @@ func TestAbsenceRevokedLastServerRingsFounder(t *testing.T) {
 	}
 }
 
-// A connected node advertising two cataloged models that loses one
-// mails the vanished slot's line only — the surviving slot's fresh
-// row must never read as vanished.
 func TestAbsenceMixedAdMailsOnlyTheVanished(t *testing.T) {
 	f := newAbsenceFixture(t)
 	f.cat["m-3b"] = true
 	f.place("n_a", true, "m-7b", "m-3b")
-	f.sw.sweep()                 // both slots' presence recorded
-	f.place("n_a", true, "m-7b") // m-3b drops, m-7b stays
+	f.sw.sweep()
+	f.place("n_a", true, "m-7b")
 	f.advance(8 * 24 * time.Hour)
 	f.sw.sweep()
 	got := sentTo(f.rec, "chrism@example.com")
@@ -492,15 +463,12 @@ func TestAbsenceMixedAdMailsOnlyTheVanished(t *testing.T) {
 	}
 }
 
-// modelAfter=0 gates new rings, never the resolution of an old
-// spell: an episode whose model returns to service closes even
-// with the founder's hold disabled.
 func TestAbsenceDisabledHoldStillResolves(t *testing.T) {
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
 	f.place("n_a", false)
 	f.advance(3 * 24 * time.Hour)
-	f.sw.sweep() // the founder rings; the episode is mailed
+	f.sw.sweep()
 	if sentTo(f.rec, "founder@example.com") == nil {
 		t.Fatal("the pre-disable spell never rang")
 	}
@@ -515,7 +483,7 @@ func TestAbsenceDisabledHoldStillResolves(t *testing.T) {
 
 func TestAbsenceDelistedModelForgotten(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.sw.sweep() // rows recorded
+	f.sw.sweep()
 	f.cat = map[string]bool{}
 	f.advance(8 * 24 * time.Hour)
 	f.sw.sweep()
@@ -528,13 +496,9 @@ func TestAbsenceDelistedModelForgotten(t *testing.T) {
 	}
 }
 
-// The founder's zero-servers clock reads the live advertisement,
-// not the rows: a node that stays connected while its ad drops the
-// cataloged model is a broken promise, and its stale seen-row must
-// not read as serving.
 func TestAbsenceConnectedNodeDroppingModelRingsFounder(t *testing.T) {
 	f := newAbsenceFixture(t)
-	f.sw.sweep() // the model's presence recorded
+	f.sw.sweep()
 	f.place("n_a", true)
 	f.advance(3 * 24 * time.Hour)
 	f.sw.sweep()
@@ -558,7 +522,7 @@ func TestAbsenceDeadRelayLosesNothing(t *testing.T) {
 	if capped {
 		t.Fatalf("the cap spent the day on a failed send: %s", day)
 	}
-	// The relay recovers: the next tick carries the mail.
+
 	f.rec.fail = nil
 	f.advance(time.Hour)
 	f.sw.sweep()
@@ -567,5 +531,4 @@ func TestAbsenceDeadRelayLosesNothing(t *testing.T) {
 	}
 }
 
-// errRelayDown is the dead relay's word.
 var errRelayDown = errors.New("relay down")

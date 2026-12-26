@@ -7,11 +7,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #36: the plausibility verdict's arithmetic, on constructed
-// --- meters — the integration pins live in plausibility_test.go.
-
-// clockAt builds a meter whose clock returns t0 then advances d per
-// read — the window's stamps are exactly controllable.
 func clockAt(t0 time.Time, d time.Duration) *meter {
 	m := newMeter(ApproxCounter{}, 0, func() time.Time {
 		t := t0
@@ -25,12 +20,8 @@ func delta(text string) *protocol.StreamDelta {
 	return &protocol.StreamDelta{Job: "j", Text: text}
 }
 
-// TestSharpenedArithmetic pins the verdict's exact rule: the
-// measured rate — delivered output tokens over the relay's own
-// first-to-last window — flags only strictly above the ceiling.
 func TestSharpenedArithmetic(t *testing.T) {
-	// 8 deltas of 4 bytes, 100ms apart: 32 bytes → 8 tokens over
-	// 700ms — 8/0.7 ≈ 11.43 tok/s.
+
 	m := clockAt(time.Unix(1000, 0), 100*time.Millisecond)
 	for i := 0; i < 8; i++ {
 		m.saw(delta("abcd"))
@@ -54,14 +45,11 @@ func TestSharpenedArithmetic(t *testing.T) {
 	}
 }
 
-// TestSharpenedNeedsAWindow pins the not-judged rules: one delta,
-// no delivered output, or no band posts normally.
 func TestSharpenedNeedsAWindow(t *testing.T) {
 	b := &Billing{
 		BandDefault: 1e-6,
-	} // absurdly tight: only the rules can save these
+	}
 
-	// One delta: no window, no verdict.
 	one := clockAt(time.Unix(1000, 0), 100*time.Millisecond)
 	one.saw(delta("abcd"))
 	one.deliver(delta("abcd"))
@@ -69,7 +57,6 @@ func TestSharpenedNeedsAWindow(t *testing.T) {
 		t.Error("a one-delta answer is not judged")
 	}
 
-	// Deltas but nothing delivered: no count, no verdict.
 	staged := clockAt(time.Unix(1000, 0), 100*time.Millisecond)
 	staged.saw(delta("abcd"))
 	staged.stage(delta("abcd"))
@@ -79,7 +66,6 @@ func TestSharpenedNeedsAWindow(t *testing.T) {
 		t.Error("undelivered-only deltas have no count to judge")
 	}
 
-	// No band at all: unjudged.
 	multi := clockAt(time.Unix(1000, 0), 100*time.Millisecond)
 	multi.saw(delta("abcd"))
 	multi.deliver(delta("abcd"))
@@ -91,9 +77,6 @@ func TestSharpenedNeedsAWindow(t *testing.T) {
 	}
 }
 
-// TestSharpenedBandPerModel pins the seam's precedence: an explicit
-// per-model band wins over the default, and a 0 entry judges
-// nothing.
 func TestSharpenedBandPerModel(t *testing.T) {
 	m := clockAt(time.Unix(1000, 0), 100*time.Millisecond)
 	m.saw(delta("abcd"))
@@ -101,7 +84,7 @@ func TestSharpenedBandPerModel(t *testing.T) {
 	m.saw(delta("abcd"))
 	m.deliver(delta("abcd"))
 	b := &Billing{
-		BandDefault: 1e-6, // flags everything multi-delta
+		BandDefault: 1e-6,
 		Bands:       map[string]float64{"m-loose": 1e9, "m-off": 0},
 	}
 	if !b.sharpened("m-q4", m) {
@@ -115,8 +98,6 @@ func TestSharpenedBandPerModel(t *testing.T) {
 	}
 }
 
-// TestMeterWindow pins the window's own rule: two stamps at the
-// same instant are no window; two apart are.
 func TestMeterWindow(t *testing.T) {
 	same := clockAt(time.Unix(1000, 0), 0)
 	same.saw(delta("abcd"))

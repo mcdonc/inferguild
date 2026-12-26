@@ -65,12 +65,6 @@ func (e *rejectedError) Error() string {
 	return "guildhall rejected hello: " + e.code + ": " + e.message
 }
 
-// connect dials, runs the session to its end, and reports whether
-// the handshake completed — the success signal for Run's backoff
-// reset. Dial and handshake failures return ran=false, so the
-// backoff compounds (a rejected hello is retried on the same
-// schedule, not faster); a session that welcomed and then died
-// returns ran=true with the death's error.
 func (d *Dialer) connect(ctx context.Context) (ran bool, err error) {
 	// Dial's ctx bounds the HTTP handshake; the connection itself is
 	// torn down by the session's own machinery — Read(s.ctx) aborts
@@ -141,14 +135,6 @@ func (s *session) run() (handshakeOK bool, err error) {
 	return true, s.readLoop()
 }
 
-// handshake performs PROTOCOL.md §1 from the daemon's side: send
-// hello, read welcome. The guildhall's rejection — error{
-// unsupported_version | auth_failed} then close — is returned as a
-// rejectedError so Run can log the code; a welcome at a version the
-// daemon cannot speak is the mirror of the guildhall's own N−1
-// check (a v2 welcome to a v1 daemon is a protocol violation on the
-// guildhall's side, but the daemon's remedy is the same: refuse,
-// close, retry).
 func (s *session) handshake() error {
 	nodeID, token, ok := s.d.creds.Current()
 	if !ok {
@@ -186,11 +172,6 @@ func (s *session) handshake() error {
 	return s.decodeWelcome(typ, b)
 }
 
-// decodeWelcome validates the welcome: text, decodable, type
-// welcome, at an acceptable version, with a usable heartbeat_s.
-// error frames decode to their code (a rejection, not a decode
-// failure); anything else — a well-formed frame of another type,
-// garbage — ends the handshake: there is no session to keep.
 func (s *session) decodeWelcome(typ websocket.MessageType, b []byte) error {
 	if typ != websocket.MessageText {
 		return errors.New("guildhall's reply is not a text frame")
@@ -230,13 +211,6 @@ func (s *session) decodeWelcome(typ websocket.MessageType, b []byte) error {
 	}
 }
 
-// readLoop receives every guildhall frame. coder/websocket answers
-// the guildhall's pings underneath this loop (§1.4's node side of
-// liveness, by construction: a node that reads is a node that
-// pongs). Bad frames and unknown types are logged, not fatal — the
-// ignore rule (Conventions: Forward compatibility). The loop
-// returns when the connection dies, which is Run's signal to
-// redial.
 func (s *session) readLoop() error {
 	for {
 		typ, b, err := s.conn.Read(s.ctx)
@@ -263,15 +237,6 @@ func (s *session) readLoop() error {
 	}
 }
 
-// handle dispatches one decoded guildhall frame. job.start and
-// job.cancel are the job path (§5). catalog.update is the Book of
-// Rates arriving (#43): it
-// goes to Config.Catalog — signature checked first, then every
-// configured model gated on the manifest — and a refused catalog
-// is logged, not applied: the last accepted one stays in force.
-// Everything else — unknown types per the forward-compatibility
-// rule — is logged at most: a session-level error frame precedes
-// the close that follows it, and the code is the operator's clue.
 func (s *session) handle(msg protocol.Message) {
 	switch m := msg.(type) {
 	case *protocol.Error:
@@ -288,12 +253,6 @@ func (s *session) handle(msg protocol.Message) {
 	}
 }
 
-// catalog hands one catalog.update to the verifier (#43). No
-// callback wired is the fail-closed shape: the catalog is refused
-// by absence — nothing verifies, so nothing loads, advertises, or
-// serves. A refused catalog (bad signature, wrong key) is an error
-// return, not a session error: the connection is fine, the payload
-// is not to be trusted.
 func (s *session) catalog(m *protocol.CatalogUpdate) {
 	if s.d.cfg.Catalog == nil {
 		s.d.log.Warn(
@@ -322,17 +281,6 @@ func (s *session) catalog(m *protocol.CatalogUpdate) {
 	}
 }
 
-// challenge runs one challenge.dispatch (#91, §9): the handler runs
-// on its own goroutine, claims the pause gate a job claims and
-// counts toward the same in-flight set a job counts toward — a
-// dispatch that raced a pause flip is skipped, and one that raced a
-// drain finishes within DrainWait's bound like any job — and its one
-// emitted frame, challenge.result, is stamped and sent by the
-// session. A daemon that is draining, or paused (issue #22, the
-// local-first rule: challenge load is guild load), or racing a
-// pause flip skips the set: nothing is emitted, and the guildhall's
-// scheduler re-dispatches into a window where the node can answer.
-// No runner wired reads the same way, minus the gate.
 func (s *session) challenge(d *protocol.ChallengeDispatch) {
 	if s.d.cfg.Challenges == nil {
 		s.d.log.Debug("challenge dispatch ignored; no runner wired",
@@ -375,9 +323,6 @@ func (s *session) challenge(d *protocol.ChallengeDispatch) {
 	}()
 }
 
-// challengeRefused is why a challenge.dispatch cannot run here —
-// the same reasons a job.start is refused (issue #22, §1.5).
-// Empty means run it.
 func (s *session) challengeRefused() string {
 	if s.draining.Load() {
 		return "draining"
@@ -450,11 +395,6 @@ func (s *session) startJob(job *protocol.JobStart) {
 	}()
 }
 
-// rejectReason is why a job.start cannot run here: "paused"
-// (issue #22 — the local-first authority says this node's GPU is
-// the member's right now), "draining" (§1.5, the shutdown path),
-// or "unwired" (no Jobs handler configured — the same honesty as
-// daemon.engine's "unwired"). Empty means run it.
 func (s *session) rejectReason() string {
 	if s.draining.Load() {
 		return "draining"
@@ -468,8 +408,6 @@ func (s *session) rejectReason() string {
 	return ""
 }
 
-// cancelJob aborts one job: the handler's context ends, the engine
-// request aborts, and nothing further is emitted (§5).
 func (s *session) cancelJob(jobID string) {
 	s.jobsMu.Lock()
 	cancel, ok := s.jobs[jobID]
@@ -482,11 +420,6 @@ func (s *session) cancelJob(jobID string) {
 	}
 }
 
-// sendStamped stamps one emitted frame with its envelope (mid,
-// ts — the session's, per sender) and sends it. The handler builds
-// the message and its fields; only the envelope is the session's to
-// fill (the advertise pattern). The type switch is the whole set a
-// Jobs or Challenges handler may emit.
 func (s *session) sendStamped(m protocol.Message) error {
 	env := protocol.Envelope{
 		V:   protocol.Version,
@@ -522,11 +455,6 @@ func (s *session) sendStamped(m protocol.Message) error {
 	return s.send(m)
 }
 
-// drainWatch watches for Drain (§1.5). On the signal: flip to
-// draining, advertise it once immediately (§1.3's on-change half —
-// the cadence loop alone can wait a full heartbeat to say it), wait
-// (bounded) for in-flight jobs, then end the session. Run sees the
-// drained dialer and returns instead of redialing.
 func (s *session) drainWatch() {
 	select {
 	case <-s.ctx.Done():
@@ -576,17 +504,6 @@ func (s *session) capacityLoop() {
 	}
 }
 
-// advertise builds and sends one capacity frame. MID and TS are
-// per-send facts, so the session stamps them on a copy of whatever
-// Config.Capacity returned — a caller's cached value is never
-// mutated, and two ticks never share a mid. A nil return is skipped
-// with a log line: the callback is pluggable, and a crash in the
-// capacity goroutine would kill the process — the same reason
-// decodeWelcome bounds the wire's heartbeat_s. Draining and paused
-// both override the advertised state (§1.5 and issue #22's §3
-// guarantee): a node that is shutting down says draining, a node
-// whose GPU the member took says paused, whatever the underlying
-// callback claims.
 func (s *session) advertise() {
 	c := s.d.cfg.Capacity()
 	if c == nil {
@@ -670,11 +587,6 @@ func (s *session) jobDepth() int {
 // dialer never sends one.
 const maxCapacityFrame = protocol.MaxFrameBytes
 
-// validateCapacity holds §3's shape at the wire — the same checks
-// the hub applies on arrival, so a bad frame is caught before it
-// costs the connection: the state is one of the four, the memory
-// model is one of §3's (or absent), and the frame fits the guild's
-// frame limit.
 func validateCapacity(c *protocol.Capacity) error {
 	switch c.State {
 	case protocol.NodeStateActive, protocol.NodeStatePaused,
@@ -748,9 +660,6 @@ func (s *session) pingLoop() {
 	}
 }
 
-// send marshals and writes one frame. A write error means the
-// connection is gone — coder/websocket closes it on any method
-// error, so the read loop exits and the session ends.
 func (s *session) send(msg protocol.Message) error {
 	b, err := protocol.Marshal(msg)
 	if err != nil {
@@ -759,10 +668,6 @@ func (s *session) send(msg protocol.Message) error {
 	return s.conn.Write(s.ctx, websocket.MessageText, b)
 }
 
-// cleanup is the single session exit path: cancel the loops, close
-// the connection, and clear the dialer's live-session pointer
-// unless a successor session already took the slot. Run's connect
-// defers this.
 func (s *session) cleanup() {
 	s.d.cur.CompareAndSwap(s, nil)
 	s.closeOnce.Do(func() {

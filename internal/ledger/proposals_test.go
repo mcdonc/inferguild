@@ -1,9 +1,5 @@
 package ledger_test
 
-// The proposal queue's lifecycle (#119): one open draft per
-// member+model, replaced in place by a re-proposal, decided once,
-// and immutable after the decision.
-
 import (
 	"strings"
 	"testing"
@@ -13,8 +9,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// proposeInto queues one draft for the fixture member and returns
-// the row.
 func proposeInto(
 	t *testing.T,
 	s *ledger.Store,
@@ -44,9 +38,6 @@ func proposeInto(
 
 func shaOf(c byte) string { return strings.Repeat(string(c), 64) }
 
-// TestProposalLifecycle pins the queue: the draft lands pending,
-// the founder reads it, the decision moves it once, and the
-// decided row is a record.
 func TestProposalLifecycle(t *testing.T) {
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
@@ -97,10 +88,6 @@ func TestProposalLifecycle(t *testing.T) {
 	}
 }
 
-// TestProposalReplacePinsNewestWord pins the re-proposal rule: a
-// corrected path re-measures, and the queue holds the newest draft
-// for that member+model — one row, the new bytes, the old decision
-// untouched.
 func TestProposalReplacePinsNewestWord(t *testing.T) {
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "glm-4.7-flash", "gguf", shaOf('a'), 32768)
@@ -120,7 +107,6 @@ func TestProposalReplacePinsNewestWord(t *testing.T) {
 		t.Fatalf("the replaced draft kept the old word: %+v", pending[0])
 	}
 
-	// A decided row is never touched by a later draft.
 	if _, err := s.DecideProposal(
 		"daemon", "glm-4.7-flash", ledger.ProposalApproved, "", time.Now(),
 	); err != nil {
@@ -172,7 +158,6 @@ func TestProposalDenyCarriesReason(t *testing.T) {
 		t.Fatalf("the deny left no visible event: %+v", events)
 	}
 
-	// A fresh draft after the deny is a new open row.
 	proposeInto(t, s, "daemon", "mistral-7b-q4", "gguf", shaOf('d'), 8192)
 	pending, err := s.PendingProposals()
 	if err != nil {
@@ -195,9 +180,6 @@ func TestProposalDenyCarriesReason(t *testing.T) {
 	}
 }
 
-// TestProposalCollisionRead pins the collision surfacing: two
-// members proposing one id answer the for-model read, and the
-// founder's queue names the divergence.
 func TestProposalCollisionRead(t *testing.T) {
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
@@ -219,9 +201,6 @@ func TestProposalCollisionRead(t *testing.T) {
 	}
 }
 
-// TestProposalDecidedRowIsImmutable pins the store's teeth: the
-// trigger refuses any update past a decision, whatever the SQL
-// says.
 func TestProposalDecidedRowIsImmutable(t *testing.T) {
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
@@ -236,8 +215,7 @@ func TestProposalDecidedRowIsImmutable(t *testing.T) {
 	); err != ledger.ErrNotPending {
 		t.Fatalf("second decision gave %v, want ErrNotPending", err)
 	}
-	// The decision's status cannot flip by force of SQL either: the
-	// trigger aborts the update inside the store.
+
 	if _, err := s.DecideProposal(
 		"nobody", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
 	); err != ledger.ErrNotPending {

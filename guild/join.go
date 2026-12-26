@@ -38,12 +38,6 @@ type redeemReply struct {
 	Token  string `json:"token"`
 }
 
-// runJoin implements `guild join <invite-code>`: the flags are
-// --hall and --name (the display name; without it the attested
-// invitee is offered at a prompt). Exit codes: 2 bad invocation,
-// 1 refused call, 0 joined. The three steps live in helpers —
-// read the attestation, resolve the name, run the mint — and the
-// handler is their wiring.
 func runJoin(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if _, cfgCode := applyMemberConfig(log, cmd); cfgCode != 0 {
 		return cfgCode
@@ -72,10 +66,6 @@ func runJoin(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return joinMint(log, base, code, display)
 }
 
-// joinAttestation reads the hall's word on the code — who vouched
-// for whom, until when — and prints it with the house rules: the
-// member sees whose word they are walking in on before anything is
-// minted. nil with a nonzero code means the run stops here.
 func joinAttestation(
 	log *slog.Logger, base, code string,
 ) (*inviteView, int) {
@@ -105,9 +95,6 @@ func joinAttestation(
 	return &att, 0
 }
 
-// joinName resolves the display name: the flag, else the prompt
-// prefilled with the attested invitee. The hall mints exactly the
-// attested invitee, so a mismatch is named before the call.
 func joinName(
 	log *slog.Logger, flagName string, att *inviteView,
 ) (string, int) {
@@ -124,9 +111,6 @@ func joinName(
 	return display, 0
 }
 
-// joinMint runs the redemption. No token is offered or needed: the
-// code is the capability, the mint is its answer — printed once,
-// with the store-it-now warning and the next step.
 func joinMint(log *slog.Logger, base, code, display string) int {
 	status, body, err := memberCall("POST", base, "/invite/"+code+"/redeem",
 		"", map[string]string{"name": display})
@@ -152,8 +136,6 @@ func joinMint(log *slog.Logger, base, code, display string) int {
 	return 0
 }
 
-// promptDefault asks one line on the terminal, offering a default:
-// empty input answers the default. The --name flag skips the prompt.
 func promptDefault(prompt, def string) string {
 	suffix := ""
 	if def != "" {

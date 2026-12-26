@@ -10,9 +10,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// fundBox puts groats into the common box — the test's way of giving
-// the box something to draw. The debit rides a member that carries
-// it: mutual credit, the total unchanged.
 func fundBox(t *testing.T, s *ledger.Store, groats int64) {
 	t.Helper()
 	if err := s.EnsureMember("sponsor"); err != nil {
@@ -26,8 +23,6 @@ func fundBox(t *testing.T, s *ledger.Store, groats int64) {
 	}
 }
 
-// drawSetup funds the box, ensures alice, and grants her a cap — the
-// shape most draw tests start from.
 func drawSetup(t *testing.T, s *ledger.Store, box, cap int64) {
 	t.Helper()
 	fundBox(t, s, box)
@@ -40,7 +35,6 @@ func drawSetup(t *testing.T, s *ledger.Store, box, cap int64) {
 	}
 }
 
-// refusalEvents counts the draw-refusal events a member carries.
 func refusalEvents(t *testing.T, s *ledger.Store, member string) int {
 	t.Helper()
 	events, err := s.Events(member)
@@ -81,8 +75,7 @@ func TestDrawFundsAMemberFromTheBox(t *testing.T) {
 	if bal, _ := s.Balance(ledger.BoxMember); bal != 70 {
 		t.Errorf("box balance = %d, want 70", bal)
 	}
-	// The journal carries the draw: kind "draw", the box debited,
-	// the member credited, the cycle on the note.
+
 	entries, err := s.Entries()
 	if err != nil {
 		t.Fatalf("entries: %v", err)
@@ -109,13 +102,11 @@ func TestDrawFundsAMemberFromTheBox(t *testing.T) {
 	if draws != 1 {
 		t.Errorf("draw entries = %d, want 1", draws)
 	}
-	// A funded draw writes no member event.
+
 	if n := refusalEvents(t, s, "alice"); n != 0 {
 		t.Errorf("funded draw wrote %d refusal events, want 0", n)
 	}
-	// Mutual credit holds through the draw: the books still sum to
-	// zero. The draw moves groats from the box to the member; it
-	// mints nothing and sinks nothing.
+
 	replay, err := s.ReplayBalances()
 	if err != nil {
 		t.Fatalf("replay: %v", err)
@@ -135,16 +126,16 @@ func TestDrawRespectsTheCap(t *testing.T) {
 	if _, err := s.Draw("alice", 50, 24*time.Hour, sweepNow, 0); err != nil {
 		t.Fatalf("Draw: %v", err)
 	}
-	// The next draw this cycle is refused: the cap cannot fund it.
+
 	_, err := s.Draw("alice", 1, 24*time.Hour, sweepNow, 0)
 	if !errors.Is(err, ledger.ErrDrawCapSpent) {
 		t.Fatalf("Draw after cap spent = %v, want ErrDrawCapSpent", err)
 	}
-	// The assembly hears about it: a refusal event.
+
 	if n := refusalEvents(t, s, "alice"); n != 1 {
 		t.Errorf("refusal events = %d, want 1", n)
 	}
-	// The refused draw moved nothing.
+
 	if bal, _ := s.Balance("alice"); bal != 50 {
 		t.Errorf("alice balance = %d, want 50", bal)
 	}
@@ -171,10 +162,6 @@ func TestDrawRefusesWhenTheBoxIsDry(t *testing.T) {
 	}
 }
 
-// TestDrawCapBindsBeforeTheBox pins the check order: when the cap
-// cannot fund the draw and the box is dry at the same time, the cap
-// — the member's own bound — is what refuses it, not the box. Both
-// conditions hold at once here, so the refusal names the cap.
 func TestDrawCapBindsBeforeTheBox(t *testing.T) {
 	s := openStore(t)
 	if err := s.EnsureMember("alice"); err != nil {
@@ -184,8 +171,7 @@ func TestDrawCapBindsBeforeTheBox(t *testing.T) {
 		"the assembly granted a cap"); err != nil {
 		t.Fatalf("SetDrawCap: %v", err)
 	}
-	// The box is never funded (it sits at 0) and the cap of 1
-	// cannot fund a draw of 5: both the cap and the box bind.
+
 	_, err := s.Draw("alice", 5, 24*time.Hour, sweepNow, 0)
 	if !errors.Is(err, ledger.ErrDrawCapSpent) {
 		t.Errorf("Draw with a short cap and a dry box = %v, "+
@@ -200,13 +186,12 @@ func TestDrawWithoutACapDrawsNothing(t *testing.T) {
 	if err := s.EnsureMember("alice"); err != nil {
 		t.Fatalf("EnsureMember alice: %v", err)
 	}
-	// No cap row and the guild default is zero: nothing is granted.
+
 	_, err := s.Draw("alice", 30, 24*time.Hour, sweepNow, 0)
 	if !errors.Is(err, ledger.ErrDrawNoCap) {
 		t.Fatalf("Draw with no cap = %v, want ErrDrawNoCap", err)
 	}
-	// The refusal is still a record: the assembly hears of the
-	// member it turned away, and the detail names the cause.
+
 	events, err := s.Events("alice")
 	if err != nil {
 		t.Fatalf("events: %v", err)
@@ -235,7 +220,7 @@ func TestDrawFallsBackToTheGuildDefault(t *testing.T) {
 	if err := s.EnsureMember("alice"); err != nil {
 		t.Fatalf("EnsureMember alice: %v", err)
 	}
-	// No cap row; the guild default is 20.
+
 	res, err := s.Draw("alice", 15, 24*time.Hour, sweepNow, 20)
 	if err != nil {
 		t.Fatalf("Draw at the guild default: %v", err)
@@ -243,7 +228,7 @@ func TestDrawFallsBackToTheGuildDefault(t *testing.T) {
 	if res.Drawn != 15 {
 		t.Errorf("drawn = %d, want 15", res.Drawn)
 	}
-	// The default binds: 15 of 20 drawn, a draw past it is refused.
+
 	if _, err := s.Draw("alice", 10, 24*time.Hour, sweepNow, 20); !errors.Is(
 		err, ledger.ErrDrawCapSpent,
 	) {
@@ -257,13 +242,13 @@ func TestDrawCapResetsEachCycle(t *testing.T) {
 	if _, err := s.Draw("alice", 50, 24*time.Hour, sweepNow, 0); err != nil {
 		t.Fatalf("Draw: %v", err)
 	}
-	// The same cycle is spent.
+
 	if _, err := s.Draw("alice", 1, 24*time.Hour, sweepNow, 0); !errors.Is(
 		err, ledger.ErrDrawCapSpent,
 	) {
 		t.Fatalf("same-cycle draw = %v, want ErrDrawCapSpent", err)
 	}
-	// The next cycle resets the cap.
+
 	next := sweepNow.Add(24 * time.Hour)
 	if _, err := s.Draw("alice", 50, 24*time.Hour, next, 0); err != nil {
 		t.Fatalf("next-cycle Draw: %v", err)
@@ -366,7 +351,7 @@ func TestSetDrawCapReDecides(t *testing.T) {
 		"the assembly lowered the cap"); err != nil {
 		t.Fatalf("SetDrawCap second: %v", err)
 	}
-	// The row moved to the second decision.
+
 	caps, err := s.DrawCaps()
 	if err != nil {
 		t.Fatalf("DrawCaps: %v", err)
@@ -374,7 +359,7 @@ func TestSetDrawCapReDecides(t *testing.T) {
 	if len(caps) != 1 || caps[0].Cap != 30 {
 		t.Errorf("DrawCaps = %+v, want one cap of 30 for alice", caps)
 	}
-	// The history kept both decisions, side by side.
+
 	events, err := s.Events("alice")
 	if err != nil {
 		t.Fatalf("events: %v", err)
@@ -396,7 +381,7 @@ func TestDrawRefusalCoalescesWithinACycle(t *testing.T) {
 	if err := s.EnsureMember("alice"); err != nil {
 		t.Fatalf("EnsureMember alice: %v", err)
 	}
-	// No cap: every draw is refused for want of one.
+
 	refuse := func(at time.Time) *ledger.DrawRefused {
 		t.Helper()
 		_, err := s.Draw("alice", 1, 24*time.Hour, at, 0)
@@ -407,9 +392,7 @@ func TestDrawRefusalCoalescesWithinACycle(t *testing.T) {
 		}
 		return refused
 	}
-	// The first refusal of the cycle is recorded; the rest of the
-	// cycle coalesce into it, so the events table does not grow at
-	// request rate.
+
 	if r := refuse(sweepNow); !r.Recorded {
 		t.Error("first refusal of the cycle should be recorded")
 	}
@@ -422,7 +405,7 @@ func TestDrawRefusalCoalescesWithinACycle(t *testing.T) {
 	if n := refusalEvents(t, s, "alice"); n != 1 {
 		t.Errorf("refusal events = %d, want 1", n)
 	}
-	// The next cycle records its own refusal.
+
 	next := sweepNow.Add(24 * time.Hour)
 	if r := refuse(next); !r.Recorded {
 		t.Error("first refusal of the next cycle should be recorded")
@@ -435,10 +418,7 @@ func TestDrawRefusalCoalescesWithinACycle(t *testing.T) {
 func TestDrawConcurrentCannotOverspendACap(t *testing.T) {
 	s := openStore(t)
 	drawSetup(t, s, 1000, 50)
-	// Four draws of 20 against a cap of 50: together they ask for
-	// 80, but the cap funds at most 40. The store's transaction
-	// lock serializes them, so no two can spend one cap between
-	// them.
+
 	const n, each = 4, 20
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -451,7 +431,7 @@ func TestDrawConcurrentCannotOverspendACap(t *testing.T) {
 			res, err := s.Draw(
 				"alice", each, 24*time.Hour, sweepNow, 0)
 			if err != nil {
-				return // refused: the cap is spent
+				return
 			}
 			mu.Lock()
 			drawn += res.Drawn
@@ -460,10 +440,7 @@ func TestDrawConcurrentCannotOverspendACap(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	// The four draws of 20 are serialized by the store's lock, so
-	// the outcome is exact: the first two fund (40 total) and the
-	// rest are refused. An off-by-one in the cap accounting would
-	// show up here.
+
 	if drawn != 40 {
 		t.Errorf("drawn = %d, want 40 — two draws of 20 fund "+
 			"against the cap of 50, the rest are refused", drawn)
@@ -471,8 +448,7 @@ func TestDrawConcurrentCannotOverspendACap(t *testing.T) {
 	if ok != 2 {
 		t.Errorf("draws that succeeded = %d, want 2", ok)
 	}
-	// The journal agrees with what succeeded, and the books still
-	// sum to zero.
+
 	entries, err := s.Entries()
 	if err != nil {
 		t.Fatalf("entries: %v", err)

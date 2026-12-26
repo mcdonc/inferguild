@@ -166,7 +166,6 @@ func ValidateModelPropose(p *ModelPropose) error {
 	return nil
 }
 
-// bounded refuses an empty or oversized identity field.
 func bounded(name, value string) error {
 	switch {
 	case value == "":

@@ -1,9 +1,5 @@
 package main
 
-// The founder's review queue end to end (#339): "guildhall flagged"
-// lists the sharpened jobs and leaves the unflagged out, the empty
-// queue says so, and the usage refusals are loud.
-
 import (
 	"path/filepath"
 	"strings"
@@ -39,11 +35,10 @@ func TestFlaggedCLI(t *testing.T) {
 		t.Fatalf("close: %v", err)
 	}
 
-	// No ledger named is a usage refusal.
 	if exit, _, _ := execGuildhall(t, "flagged"); exit != 2 {
 		t.Fatalf("no-ledger flagged exit = %d, want 2", exit)
 	}
-	// A stray word is a usage refusal: the verb takes no positionals.
+
 	if exit, _, _ := execGuildhall(t, "flagged",
 		"extra", "--ledger", path,
 	); exit != 2 {

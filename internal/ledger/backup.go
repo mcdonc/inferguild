@@ -36,8 +36,6 @@ const (
 // collision test steps the clock backwards on purpose.
 var now = func() time.Time { return time.Now() }
 
-// snapshotName is a snapshot's file name: prefix, fixed-width UTC
-// timestamp, suffix.
 func snapshotName(t time.Time) string {
 	return snapshotPrefix + t.UTC().Format(snapshotLayout) + snapshotSuffix
 }

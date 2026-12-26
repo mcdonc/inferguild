@@ -11,8 +11,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// testJobStart builds a dispatchable job.start — Send requires the
-// complete envelope, the relay's own job when it lands.
 func testJobStart(jobID string) *protocol.JobStart {
 	return &protocol.JobStart{
 		Envelope: protocol.Envelope{
@@ -29,7 +27,6 @@ func testJobStart(jobID string) *protocol.JobStart {
 	}
 }
 
-// connectNode dials, handshakes, and returns the ready client.
 func connectNode(
 	t *testing.T,
 	srv *httptest.Server,
@@ -42,10 +39,6 @@ func connectNode(
 	return c
 }
 
-// TestSendDeliversToLiveSession pins the dispatch half: Send writes
-// the caller's frame verbatim to node_id's session, and Marshal's
-// envelope checks are the caller's contract (mid is the relay's, not
-// the hub's — the hub stays content-blind and stamps nothing).
 func TestSendDeliversToLiveSession(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := connectNode(t, srv, testNodeID)
@@ -66,9 +59,6 @@ func TestSendDeliversToLiveSession(t *testing.T) {
 	}
 }
 
-// TestSendToNodeWithoutSession pins the stale-dispatch answer:
-// unknown node and disconnected node both get ErrNodeOffline, not a
-// protocol error — rerouting is the caller's call.
 func TestSendToNodeWithoutSession(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 
@@ -93,12 +83,9 @@ func TestSendToNodeWithoutSession(t *testing.T) {
 	}
 }
 
-// frameRecorder is OnFrame in a test: the text of every stream
-// delta, prefixed with its node id. It must tolerate any frame —
-// OnFrame is content-blind and sees more than deltas.
 type frameRecorder struct {
 	mu     sync.Mutex
-	frames []string // "nodeID:delta text"
+	frames []string
 }
 
 func (f *frameRecorder) onFrame(nodeID string, msg protocol.Message) {
@@ -111,7 +98,6 @@ func (f *frameRecorder) onFrame(nodeID string, msg protocol.Message) {
 	f.frames = append(f.frames, nodeID+":"+delta.Text)
 }
 
-// recorded returns a copy of the captured frames.
 func (f *frameRecorder) recorded() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -133,9 +119,6 @@ func (f *frameRecorder) waitForFrame(t *testing.T, want string) {
 	t.Fatalf("frame %q not recorded; have %v", want, f.recorded())
 }
 
-// TestOnFrameReceivesUnhandledFrames pins the content-blind hand-off:
-// stream frames reach OnFrame with the node id; capacity does not
-// (the hub acts on it — the registry is the consumer).
 func TestOnFrameReceivesUnhandledFrames(t *testing.T) {
 	rec := &frameRecorder{}
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
@@ -162,10 +145,6 @@ func TestOnFrameReceivesUnhandledFrames(t *testing.T) {
 	_ = h
 }
 
-// TestOnFrameSeesUnknownTypes pins the forward-compatibility half of
-// the hand-off: a frame of unregistered type still reaches OnFrame —
-// a relay may need to pass future-version frames verbatim (Unknown
-// keeps the original bytes).
 func TestOnFrameSeesUnknownTypes(t *testing.T) {
 	var mu sync.Mutex
 	unknown := 0
@@ -192,7 +171,6 @@ func TestOnFrameSeesUnknownTypes(t *testing.T) {
 	_ = h
 }
 
-// downRecorder counts OnNodeDown calls per node id.
 type downRecorder struct {
 	mu    sync.Mutex
 	downs []string
@@ -216,8 +194,6 @@ func (d *downRecorder) count(nodeID string) int {
 	return n
 }
 
-// TestOnNodeDownFiresOnDisconnect pins §1.4's notification: a session
-// that handshook and died tells the handler, once.
 func TestOnNodeDownFiresOnDisconnect(t *testing.T) {
 	down := &downRecorder{}
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
@@ -231,7 +207,6 @@ func TestOnNodeDownFiresOnDisconnect(t *testing.T) {
 		func() bool { return down.count(testNodeID) == 1 },
 	)
 
-	// A second disconnect does not double-fire: one session, one call.
 	waitFor(t, 2*time.Second, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected
@@ -241,10 +216,6 @@ func TestOnNodeDownFiresOnDisconnect(t *testing.T) {
 	}
 }
 
-// TestOnNodeDownFiresOnReplacement pins the subtle case: when a
-// reconnect replaces a live session, the node stays online in the
-// registry, but the old session's end still notifies — its in-flight
-// jobs are abandoned regardless (§1.4: no job resumption in v1).
 func TestOnNodeDownFiresOnReplacement(t *testing.T) {
 	down := &downRecorder{}
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
@@ -253,7 +224,7 @@ func TestOnNodeDownFiresOnReplacement(t *testing.T) {
 	c1 := connectNode(t, srv, testNodeID)
 	c1.send(t, testCapacity(protocol.NodeStateActive))
 
-	c2 := connectNode(t, srv, testNodeID) // duplicate dial: replaces c1
+	c2 := connectNode(t, srv, testNodeID)
 	c2.send(t, testCapacity(protocol.NodeStateActive))
 	waitFor(
 		t,
@@ -261,8 +232,6 @@ func TestOnNodeDownFiresOnReplacement(t *testing.T) {
 		func() bool { return down.count(testNodeID) == 1 },
 	)
 
-	// The node stays online through the swap — the replaced session's
-	// end is a notification, not a registry transition.
 	waitFor(t, 2*time.Second, func() bool {
 		n, ok := nodeState(t, h, testNodeID)
 		return ok && n.Connected && n.State == protocol.NodeStateActive &&
@@ -270,9 +239,6 @@ func TestOnNodeDownFiresOnReplacement(t *testing.T) {
 	})
 }
 
-// TestAttachRewiresHandlers pins the construction-order escape: the
-// relay needs the hub before it can offer the hub its callbacks, and
-// Attach swaps them in after New — visible to live sessions.
 func TestAttachRewiresHandlers(t *testing.T) {
 	rec := &frameRecorder{}
 	down := &downRecorder{}
@@ -310,9 +276,7 @@ func TestOnFrameNilIsPlainIgnore(t *testing.T) {
 		},
 		Job: "j_1", FinishReason: "stop",
 	})
-	// The session must stay alive: the next thing it answers is an
-	// error reply (bad capacity state), which proves the read loop
-	// kept running past the unhandled frame.
+
 	c.sendRaw(t, mustJSON(map[string]any{
 		"v": protocol.Version, "type": protocol.TypeCapacity, "mid": "bd_4",
 		"ts": time.Now().UTC().Format(time.RFC3339Nano), "state": "bogus",

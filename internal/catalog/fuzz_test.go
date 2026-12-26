@@ -16,7 +16,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 )
 
-// fuzzDigest is a bare 64-hex sha256, the manifest's digest shape.
 var fuzzDigest = strings.Repeat("a", 64)
 
 // FuzzParseDocument feeds the catalog document parser and the
@@ -48,7 +47,7 @@ func FuzzParseDocument(f *testing.F) {
 		if err := json.Unmarshal(b, &d); err != nil {
 			return
 		}
-		// Validation answers: nil, or a sentence naming the fault.
+
 		if err := catalog.Validate(d); err != nil && err.Error() == "" {
 			t.Fatalf("Validate(%q) refused with an empty sentence", b)
 		}

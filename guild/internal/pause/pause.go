@@ -131,10 +131,6 @@ func (a *Authority) transition(
 	return true
 }
 
-// logPause says the transition where the member reads it: journalctl
-// and the service status. The alert pattern's loud local line —
-// "the member should know why serving stopped" (#22) — is this one
-// plus the reason the caller carried in.
 func (a *Authority) logPause(from, to Kind, reason string) {
 	switch {
 	case to == KindActive:

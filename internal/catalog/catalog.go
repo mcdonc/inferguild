@@ -226,13 +226,6 @@ func Validate(d Document) error {
 	return nil
 }
 
-// validateAssuranceMin checks one manifest's minimum routing rung
-// (#118): empty names no requirement beyond the moot's policy floor,
-// and a present value must be a ladder rung word. An unknown word
-// would floor the entry below every slot forever — the defensive
-// read a hand-rolled catalog gets — but a founder's file is
-// curation, not the wire: a typo should fail at load, loudly, not
-// sit unroutable in silence.
 func validateAssuranceMin(m *protocol.ModelEntry) error {
 	switch m.AssuranceMin {
 	case "", protocol.AssuranceDeclared,
@@ -248,13 +241,6 @@ func validateAssuranceMin(m *protocol.ModelEntry) error {
 	)
 }
 
-// validateMaxOutput checks one manifest's output cap (#236): a
-// negative value is a typo — a cap is a count — and a cap at or
-// above the entry's context is nonsense: the reply is generated
-// tokens, and generation fits the window the entry declares, with
-// room left beside the prompt. Zero is absent (the omitempty
-// contract): an entry that names no cap lets clients fall back to
-// their own constant.
 func validateMaxOutput(m *protocol.ModelEntry) error {
 	if m.MaxOutputTokens < 0 {
 		return fmt.Errorf(
@@ -275,11 +261,6 @@ func validateMaxOutput(m *protocol.ModelEntry) error {
 	return nil
 }
 
-// validateRates checks one manifest's per-rung pricing (#92): an
-// override, when set, is a non-negative price like the base —
-// negative groats pay members to spend, whichever rung they sit
-// on. The struct's absent fields serve the base price; nothing
-// here demands any override exist.
 func validateRates(m *protocol.ModelEntry) error {
 	if m.Rates == nil {
 		return nil
@@ -303,12 +284,6 @@ func validateRates(m *protocol.ModelEntry) error {
 	return nil
 }
 
-// validateChallenge checks one manifest's answer key (#92): probe
-// ids well-formed and unique, exactly one evidence kind per
-// reference, and a logprob profile no longer than the wire's probe
-// token cap — a capture can never carry more than
-// MaxChallengeTokens tokens, so a longer reference is a curation
-// typo, not a tolerance question.
 func validateChallenge(m *protocol.ModelEntry) error {
 	if m.Challenge == nil {
 		return nil
@@ -370,15 +345,6 @@ func validateChallenge(m *protocol.ModelEntry) error {
 	return nil
 }
 
-// validateArtifacts checks one manifest's attached containers
-// (#89): each names a known format, no format appears twice, and
-// the file count is one the format can hold — a GGUF container is
-// one file, a .rad container is one file, and the snapshot formats
-// (safetensors, exl2, exl3, nvfp4) carry at least one file: the
-// index plus its shards, or a single bare shard. Per-file rules are
-// files[]'s, minus the URL: an attached set is hashed where it
-// lies, never fetched, so the guild records no transport promise
-// it does not keep.
 func validateArtifacts(m *protocol.ModelEntry) error {
 	formats := make(map[string]bool, len(m.Artifacts))
 	for k := range m.Artifacts {
@@ -440,13 +406,6 @@ func validateArtifacts(m *protocol.ModelEntry) error {
 	return nil
 }
 
-// validateFiles checks one manifest's files: at least one shard,
-// each named, hashed as 64 hex characters, sized, and sourced. An
-// entry content-addressed through its containers alone (#89 — a
-// proposal-blessed entry, §11) carries no top-level files: the
-// empty-files check only fires when the artifacts are empty too.
-// A files[] line that does exist keeps the source contract — the
-// guild names a source or names no file.
 func validateFiles(m *protocol.ModelEntry) error {
 	if len(m.Files) == 0 {
 		if len(m.Artifacts) > 0 {
@@ -466,12 +425,6 @@ func validateFiles(m *protocol.ModelEntry) error {
 	return nil
 }
 
-// validateFile checks one content-addressed line — files[]'s and
-// artifact sets' alike. urlRequired is files[]'s contract: the
-// daemon fetches what the guild blesses and hashes what lands. An
-// attached set is hashed where it lies, so its url stays optional.
-// The name is held to ValidShardName here, guild-side: a name the
-// whole fleet would refuse at verify time is a signature wasted.
 func validateFile(
 	id string,
 	j int,
@@ -578,7 +531,6 @@ func LoadPrivateKey(path string) (ed25519.PrivateKey, error) {
 	return parsePrivateKey(path, b)
 }
 
-// parsePrivateKey decodes the PEM and the PKCS#8 inside it.
 func parsePrivateKey(path string, b []byte) (ed25519.PrivateKey, error) {
 	blk, _ := pem.Decode(b)
 	if blk == nil || blk.Type != "PRIVATE KEY" {
@@ -727,18 +679,10 @@ type signedDoc struct {
 	Catalog        protocol.Catalog `json:"catalog"`
 }
 
-// canonical returns the signed domain's bytes for a version and
-// catalog.
 func canonical(version int, c protocol.Catalog) ([]byte, error) {
 	return json.Marshal(signedDoc{CatalogVersion: version, Catalog: c})
 }
 
-// publishable strips the answer key from the entries (#92): the
-// signed catalog — and every view a node or client sees — carries
-// no challenge references. A node holding the answers could
-// special-case the probes, and the rung's evidence dies with it.
-// The founder's file keeps them; the Service's private view
-// answers the scheduler's seam from it.
 func publishable(models []protocol.ModelEntry) []protocol.ModelEntry {
 	out := make([]protocol.ModelEntry, len(models))
 	for i, m := range models {
@@ -832,8 +776,6 @@ type signedChallengeDoc struct {
 	Probes    []protocol.ChallengeProbe `json:"probes"`
 }
 
-// challengeCanonical returns the signed domain's bytes for a
-// dispatch.
 func challengeCanonical(d *protocol.ChallengeDispatch) ([]byte, error) {
 	return json.Marshal(
 		signedChallengeDoc{

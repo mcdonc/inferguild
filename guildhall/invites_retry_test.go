@@ -22,9 +22,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/mail"
 )
 
-// greylistSender is the relay's refusal in fake form: every send
-// soft-rejects with the 4xx family — "try again later" — the shape
-// that would outlive a handler that waited on it.
 type greylistSender struct {
 	mu    sync.Mutex
 	calls int

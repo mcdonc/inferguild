@@ -1,9 +1,5 @@
 package foyer_test
 
-// The invite confirm page (#117): what the invitee's click renders,
-// and the honest refusals. The lookup is a seam here — the ledger
-// side of the resolution is pinned in the guildhall's tests.
-
 import (
 	"encoding/json"
 	"io"
@@ -15,8 +11,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/foyer"
 )
 
-// startInvitePage mounts exactly the route the guildhall mounts for
-// the invite page, over the canned lookup.
 func startInvitePage(
 	t *testing.T,
 	lookup func(string) (foyer.InviteView, error),
@@ -65,8 +59,6 @@ func TestInviteConfirmPage(t *testing.T) {
 	}
 }
 
-// TestInviteConfirmFounder pins the founder's wording: a self-
-// executed invitation never prints the founder twice as a vouch.
 func TestInviteConfirmFounder(t *testing.T) {
 	live := func(string) (foyer.InviteView, error) {
 		return foyer.InviteView{
@@ -86,10 +78,6 @@ func TestInviteConfirmFounder(t *testing.T) {
 	}
 }
 
-// TestInviteRefusals pins the confirm page's honest refusals: an
-// expired code is 410 with the fresh-invite sentence; an unknown,
-// unminted, or spent code is 404 with the one-sentence answer; a
-// code outside the minted shape is refused before the lookup runs.
 func TestInviteRefusals(t *testing.T) {
 	lookup := func(code string) (foyer.InviteView, error) {
 		if code == "inv_EXPIRED234" {
@@ -118,9 +106,6 @@ func TestInviteRefusals(t *testing.T) {
 	}
 }
 
-// TestInviteLookupShapeGate pins the syntax gate the page applies
-// before the lookup: exactly inv_ plus ten unambiguous characters.
-// A shapeless code never reaches the seam.
 func TestInviteLookupShapeGate(t *testing.T) {
 	lookups := 0
 	srv := startInvitePage(t, func(string) (foyer.InviteView, error) {
@@ -157,9 +142,6 @@ func TestUnmountedInviteLookup(t *testing.T) {
 	}
 }
 
-// TestHouseRulesCarryTheDuty pins the front door's norm line: the
-// mechanism (#117) and the house rules say the same sentence about
-// bringing someone in.
 func TestHouseRulesCarryTheDuty(t *testing.T) {
 	s := &foyer.Surface{Name: "Longhall"}
 	mux := http.NewServeMux()
@@ -176,9 +158,6 @@ func TestHouseRulesCarryTheDuty(t *testing.T) {
 	}
 }
 
-// TestInviteJSONAnswer pins the machine shape (#157): `guild join`
-// asks for the attestation without an HTML Accept and gets the same
-// facts as JSON.
 func TestInviteJSONAnswer(t *testing.T) {
 	live := func(code string) (foyer.InviteView, error) {
 		if code != "inv_GOODCODE23" {
@@ -219,9 +198,6 @@ func TestInviteJSONAnswer(t *testing.T) {
 	}
 }
 
-// TestInviteJSONRefusals pins the machine client's refusals
-// (#157): `guild join` reads plain sentences at the same statuses
-// the page answers — expired is 410, unknown or spent is 404.
 func TestInviteJSONRefusals(t *testing.T) {
 	lookup := func(code string) (foyer.InviteView, error) {
 		switch code {

@@ -132,11 +132,6 @@ func (s *Store) Close() error {
 	return nil
 }
 
-// verifyPragmas checks the four disciplines at open: journal_mode
-// is WAL, busy_timeout is what was asked, foreign keys are on, and
-// recursive_triggers is on (the append-only guards must fire on
-// REPLACE's implicit delete). A wrong setting is a boot failure,
-// not a degraded mode.
 func verifyPragmas(db *sql.DB) error {
 	var mode string
 	if err := db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {

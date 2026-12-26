@@ -457,11 +457,6 @@ func (m ChatMessage) MarshalJSON() ([]byte, error) {
 	return mergeUnknown(b, m.unknown)
 }
 
-// splitUnknown returns every field of the JSON object b that does
-// not match a known field, verbatim. Matching uses strings.EqualFold
-// — encoding/json's own case-insensitive folding rule — so a key
-// that fills a known field never survives into the unknown set and
-// cannot duplicate on re-encode.
 func splitUnknown(
 	b []byte,
 	known map[string]bool,
@@ -481,7 +476,6 @@ func splitUnknown(
 	return fields, nil
 }
 
-// matchesKnown reports whether name folds onto any known field name.
 func matchesKnown(name string, known map[string]bool) bool {
 	for k := range known {
 		if strings.EqualFold(name, k) {
@@ -533,8 +527,6 @@ func absorbMaxTokensAlias(r *ChatRequest, unknown map[string]json.RawMessage) {
 	}
 }
 
-// mergeUnknown re-emits the fields captured by splitUnknown
-// alongside the encoded known ones.
 func mergeUnknown(
 	b []byte,
 	unknown map[string]json.RawMessage,
@@ -705,9 +697,6 @@ func ValidateChallenge(d *ChallengeDispatch) error {
 	return nil
 }
 
-// validateChallengeProbe checks one probe of a set: a unique id, a
-// known kind, a prompt to send, and sampling inside the caps — the
-// per-kind rules live at the end, where the kinds differ.
 func validateChallengeProbe(
 	challenge string,
 	i int,
@@ -776,8 +765,6 @@ func validateChallengeProbe(
 	return validateProbeKind(challenge, p)
 }
 
-// validateProbeKind holds the one rule the kinds disagree on: a
-// logprob probe names its alternatives, a canary carries none.
 func validateProbeKind(challenge string, p *ChallengeProbe) error {
 	switch p.Kind {
 	case ChallengeLogprob:

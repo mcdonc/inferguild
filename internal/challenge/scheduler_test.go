@@ -13,8 +13,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// fakeHub records the frames Send carries and answers Nodes from a
-// fixed snapshot.
 type fakeHub struct {
 	nodes []hub.Node
 	sent  map[string][]*protocol.ChallengeDispatch
@@ -38,7 +36,6 @@ func (f *fakeHub) Send(nodeID string, msg protocol.Message) error {
 
 func (f *fakeHub) Nodes() []hub.Node { return f.nodes }
 
-// nodeAt builds one registry snapshot advertising the named models.
 func nodeAt(id, state string, connected bool, models ...string) hub.Node {
 	slots := make([]protocol.ModelSlot, 0, len(models))
 	for _, m := range models {
@@ -48,15 +45,11 @@ func nodeAt(id, state string, connected bool, models ...string) hub.Node {
 		Capacity: &protocol.Capacity{Models: slots}}
 }
 
-// fakeClock is the scheduler's controllable clock.
 type fakeClock struct{ t time.Time }
 
 func (c *fakeClock) Now() time.Time          { return c.t }
 func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
 
-// newTestScheduler builds a store over the fixture document, a
-// scheduler on the fake clock, and anchors lastRotate so a direct
-// tick() call does not rotate first.
 func newTestScheduler(t *testing.T) (*Store, *Scheduler, *fakeClock) {
 	t.Helper()
 	priv, _ := testKey(t)
@@ -114,15 +107,14 @@ func TestTickRepeatedUntilAnswered(t *testing.T) {
 			len(h.sent["n_a"]),
 		)
 	}
-	// The node answers; the same instant's next tick must not
-	// re-dispatch.
+
 	set, _ := sched.cfg.Store.Current("m-q4")
 	sched.OnResult("n_a", wholeResultFor(set))
 	sched.tick()
 	if got := len(h.sent["n_a"]); got != 2 {
 		t.Errorf("a fresh answer was re-dispatched (%d sends)", got)
 	}
-	// Past the interval the spot check comes around again.
+
 	clock.advance(2 * time.Hour)
 	sched.tick()
 	if got := len(h.sent["n_a"]); got != 3 {
@@ -143,7 +135,7 @@ func TestVerdictPassesOnWholeAnswer(t *testing.T) {
 	if !sched.Passing("n_a", "m-q4") {
 		t.Error("a whole honest answer did not pass")
 	}
-	// The mint is per node+model: other pairs have no standing.
+
 	if sched.Passing("n_b", "m-q4") || sched.Passing("n_a", "other-model") {
 		t.Error("a verdict leaked to another node or model")
 	}
@@ -162,7 +154,7 @@ func TestVerdictFailsOnHonestFailures(t *testing.T) {
 
 	set, _ = sched.cfg.Store.Current("m-q4")
 	res = wholeResultFor(set)
-	res.Probes = res.Probes[:1] // a set that answered half
+	res.Probes = res.Probes[:1]
 	sched.OnResult("n_a", res)
 	if sched.Passing("n_a", "m-q4") {
 		t.Error("a partial answer passed")
@@ -173,21 +165,18 @@ func TestResultForStaleSetLandsNowhere(t *testing.T) {
 	_, sched, _ := newTestScheduler(t)
 	set, _ := sched.cfg.Store.Current("m-q4")
 
-	// A replay from before any dispatch: no standing, then a real
-	// answer — the replay must not have minted one.
 	sched.OnResult("n_a", wholeResultFor(set))
-	// Rotate out from under the standing verdict: the id comparison
-	// is the lapse.
+
 	sched.cfg.Store.Rotate()
 	if sched.Passing("n_a", "m-q4") {
 		t.Error("the verdict survived its set's rotation")
 	}
-	// A straggler answer for the rotated-out set changes nothing.
+
 	sched.OnResult("n_a", wholeResultFor(set))
 	if sched.Passing("n_a", "m-q4") {
 		t.Error("a stale answer minted the rung")
 	}
-	// The fresh set, answered, restores it.
+
 	fresh, _ := sched.cfg.Store.Current("m-q4")
 	if fresh.Challenge == set.Challenge {
 		t.Fatal("rotation did not change the set id")
@@ -215,7 +204,6 @@ func TestTickRotatesOnCadence(t *testing.T) {
 	sched.tick()
 	first, _ := sched.cfg.Store.Current("m-q4")
 
-	// Before the rotation cadence: the same set stays out.
 	clock.advance(23 * time.Hour)
 	sched.tick()
 	same, _ := sched.cfg.Store.Current("m-q4")
@@ -223,7 +211,6 @@ func TestTickRotatesOnCadence(t *testing.T) {
 		t.Error("the set rotated before its cadence")
 	}
 
-	// At the cadence: a fresh id goes out, and the node hears it.
 	clock.advance(2 * time.Hour)
 	sched.tick()
 	rotated, _ := sched.cfg.Store.Current("m-q4")
@@ -240,8 +227,6 @@ func TestTickRotatesOnCadence(t *testing.T) {
 	}
 }
 
-// wholeResultFor builds the capture the daemon would send for set:
-// one honest line per probe, the ids correlated.
 func wholeResultFor(set protocol.ChallengeDispatch) *protocol.ChallengeResult {
 	res := &protocol.ChallengeResult{Challenge: set.Challenge, Model: set.Model}
 	for _, p := range set.Probes {
@@ -257,11 +242,6 @@ func wholeResultFor(set protocol.ChallengeDispatch) *protocol.ChallengeResult {
 	return res
 }
 
-// The store and the scheduler agree on what a set is: the scheduler
-// answers with the same bytes the store signed, so a verify here is
-// the round trip a real dispatch takes. (catalog.VerifyChallenge is
-// the daemon's gate; this pins that nothing between Open and Send
-// breaks the canonical form.)
 func TestDispatchedSetVerifies(t *testing.T) {
 	priv, pub := testKey(t)
 	st := openFixture(t, fixtureDoc(), priv)
@@ -284,10 +264,8 @@ func TestDispatchedSetVerifies(t *testing.T) {
 	}
 }
 
-// fakeProfiles is the catalog's behavioral seam (#92): a fixed
-// answer key and one band for every model.
 type fakeProfiles struct {
-	refs    map[string]protocol.ChallengeReference // probe id → the answer key
+	refs    map[string]protocol.ChallengeReference
 	band    catalog.Band
 	hasBand bool
 }
@@ -304,15 +282,13 @@ func (f *fakeProfiles) Band(
 	return f.band, f.hasBand
 }
 
-// banded attaches the gguf band and an answer key to a scheduler.
 func banded(sched *Scheduler, refs map[string]protocol.ChallengeReference) {
 	sched.cfg.Profiles = &fakeProfiles{refs: refs, band: gguf, hasBand: true}
 }
 
 func TestReferencelessProbesJudgeStructurally(t *testing.T) {
 	_, sched, _ := newTestScheduler(t)
-	// One reference, for the canary only: the logprob probe answers
-	// structurally, the canary behaviorally.
+
 	banded(sched, map[string]protocol.ChallengeReference{
 		"p_canary": {Probe: "p_canary", Canary: "gamma"},
 	})
@@ -338,7 +314,7 @@ func TestCanaryMismatchFailsTheSet(t *testing.T) {
 	res := wholeResultFor(set)
 	for i := range res.Probes {
 		if res.Probes[i].Probe == "p_canary" {
-			res.Probes[i].Text = "delta" // a wrong model's word
+			res.Probes[i].Text = "delta"
 		}
 	}
 	sched.OnResult("n_a", res)
@@ -375,7 +351,7 @@ func TestLogprobProfileJudgedWithinBand(t *testing.T) {
 				-0.31,
 				-0.08,
 				-3.7,
-			) // the far tail of another model
+			)
 		}
 	}
 	sched.OnResult("n_a", res)
@@ -390,7 +366,7 @@ func TestReferenceWithoutBandFailsClosed(t *testing.T) {
 		refs: map[string]protocol.ChallengeReference{
 			"p_canary": {Probe: "p_canary", Canary: "gamma"},
 		},
-		hasBand: false, // an unmapped quant
+		hasBand: false,
 	}
 	set, _ := sched.cfg.Store.Current("m-q4")
 	res := wholeResultFor(set)
@@ -409,8 +385,7 @@ func TestResultWithDuplicateProbeIDFails(t *testing.T) {
 	_, sched, _ := newTestScheduler(t)
 	set, _ := sched.cfg.Store.Current("m-q4")
 	res := wholeResultFor(set)
-	// Two answers for one probe, one probe of the set missing: the
-	// old answeredWhole passed exactly this shape.
+
 	res.Probes[1] = res.Probes[0]
 	sched.OnResult("n_a", res)
 	if sched.Passing("n_a", "m-q4") {
@@ -429,11 +404,6 @@ func TestResultWithUnknownProbeIDFails(t *testing.T) {
 	}
 }
 
-// TestOrphanReferenceWarnsAndStructuralStillPasses pins the tick's
-// curation cross-check (#92's review): a reference keyed to a probe
-// the set never dispatches warns — the one curation mistake that
-// fails open gets its loud signal every tick — and the probes that
-// did dispatch still judge structurally.
 func TestOrphanReferenceWarnsAndStructuralStillPasses(t *testing.T) {
 	var buf lockedBuffer
 	_, sched, _ := newTestScheduler(t)
@@ -458,8 +428,6 @@ func TestOrphanReferenceWarnsAndStructuralStillPasses(t *testing.T) {
 		t.Error("the warning does not name the typo'd probe id")
 	}
 
-	// The set still answers structurally: the dispatched canary has
-	// a reference (judged behaviorally), the profile probe has none.
 	set, _ := sched.cfg.Store.Current("m-q4")
 	res := wholeResultFor(set)
 	for i := range res.Probes {

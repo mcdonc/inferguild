@@ -83,11 +83,11 @@ func TestLoadOverlayExtends(t *testing.T) {
 	if !l.AllowHost("10.1.2.3") {
 		t.Error("the overlay's host exception did not join the list")
 	}
-	// An exception is an exception, not a general pass.
+
 	if l.AllowHost("api.openai.com") {
 		t.Error("an unexcepted remote host is allowed")
 	}
-	// Unknown keys refuse: the overlay shape is the host half alone.
+
 	if err := os.WriteFile(path, []byte(
 		`{"model_families": ["newvendor-*"]}`,
 	), 0o644); err != nil {

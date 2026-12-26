@@ -33,10 +33,6 @@ func main() {
 	os.Exit(execute(newRootCmd()))
 }
 
-// execute runs the tree and returns the process's exit code. A
-// runner's code travels through exitCode; an error from cobra
-// itself (an unknown command, an unknown flag) is a usage error,
-// and cobra has already printed the refusal and the usage.
 func execute(root *cobra.Command) int {
 	exitCode = 0
 	if err := root.Execute(); err != nil {
@@ -45,16 +41,6 @@ func execute(root *cobra.Command) int {
 	return exitCode
 }
 
-// wrap adapts a verb's runner — the exit-code shape the whole
-// package speaks — to cobra's RunE. The code lands in exitCode and
-// the error stays nil, so cobra prints no refusal of its own: the
-// runner printed its own.
-//
-// The runner's logger (#288) is built here, at execution time,
-// against the os.Stderr in effect then. The daemon and the CLI
-// verbs share that one text-handler logger; the test helpers swap
-// os.Stderr around the tree run, so the log lines ride the swapped
-// pipe and a test reads them back.
 func wrap(
 	run func(*cobra.Command, *slog.Logger, []string) int,
 ) func(*cobra.Command, []string) error {
@@ -65,11 +51,6 @@ func wrap(
 	}
 }
 
-// wrapPlain adapts a runner that takes no logger: the catalog
-// view writes its refusals to the injected catalogErr and the
-// setup verbs through the setup note channel, both left as they
-// were (#288 kept those two off the logger). The code lands in
-// exitCode, the same as wrap.
 func wrapPlain(
 	run func(*cobra.Command, []string) int,
 ) func(*cobra.Command, []string) error {
@@ -79,22 +60,12 @@ func wrapPlain(
 	}
 }
 
-// parentUsage is the bare-parent shape: a command that carries
-// subcommands but takes no act of its own. Run bare, it prints its
-// usage — the subcommand list with one-line purposes — and exits 2,
-// the code the hand-written usage gave. A stray word never reaches
-// it: refuseUnknown has already refused it by name.
 func parentUsage(cmd *cobra.Command, args []string) error {
 	_ = cmd.Usage()
 	exitCode = 2
 	return nil
 }
 
-// refuseUnknown is the Args validator for every command that
-// carries subcommands: a word that is no subcommand is refused by
-// name, and the valid set is named — generated from the tree, so
-// the refusal cannot drift from the commands either (#290). Cobra's
-// error path prints it with the usage; main exits 2.
 func refuseUnknown(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return nil
@@ -112,11 +83,6 @@ func refuseUnknown(cmd *cobra.Command, args []string) error {
 	)
 }
 
-// daemonOnly is the Args validator for `guild serve`: the daemon
-// takes flags only, so a stray word — a typo or an argument in the
-// wrong place (#189's shape) — is refused, not silently ignored.
-// guildhall's daemon root refuses the same class of word
-// (daemonArgs); this keeps the two trees agreeing on it.
 func daemonOnly(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return nil
@@ -137,8 +103,6 @@ const (
 	servingGroup = "serving"
 )
 
-// newRootCmd builds the whole tree: the member verbs, the serving
-// verbs, and the catalog's founder queue beneath it.
 func newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "guild",
@@ -213,8 +177,6 @@ names another.`,
 	return root
 }
 
-// newJoinCmd: `guild join <invite-code>` — the flags are --hall,
-// --config, and --name (join.go).
 func newJoinCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "join <invite-code>",
@@ -229,7 +191,6 @@ func newJoinCmd() *cobra.Command {
 	return cmd
 }
 
-// newAttachCmd: `guild attach` — the one-command intake (attach.go).
 func newAttachCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "attach",
@@ -280,9 +241,6 @@ fresh identity even when one stands.`,
 	return cmd
 }
 
-// newNodesCmd: `guild nodes` and `guild nodes revoke <node-id>`
-// (#245) — the member's read and cleanup of their node identities.
-// The list is the parent's own act; the revoke is the subcommand.
 func newNodesCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "nodes",
@@ -313,10 +271,6 @@ id — no oracle.`,
 	return cmd
 }
 
-// newFleetCmd: `guild fleet` (#319) — the fleet: the connected
-// nodes and the models they serve, the member's read of the hall's
-// registry, guild-wide. --by-model groups by the catalog model;
-// --json prints the hall's answer verbatim.
 func newFleetCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "fleet",
@@ -331,7 +285,6 @@ func newFleetCmd() *cobra.Command {
 	return cmd
 }
 
-// newAddressCmd: `guild address set <address>` (#128's act).
 func newAddressCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "address",
@@ -350,8 +303,6 @@ func newAddressCmd() *cobra.Command {
 	return cmd
 }
 
-// newIssueCmd: `guild issue --label <app>` — and, with --member,
-// the founder's mint for another member (#191).
 func newIssueCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "issue",
@@ -369,8 +320,6 @@ func newIssueCmd() *cobra.Command {
 	return cmd
 }
 
-// newRevokeCmd: `guild revoke` — the member's own (the plaintext
-// piped on stdin) or the founder's pair (revoke.go).
 func newRevokeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "revoke [member label]",
@@ -387,7 +336,6 @@ because the founder never holds the secret.`,
 	return cmd
 }
 
-// newTabCmd: `guild tab` — the pull-record view (member.go).
 func newTabCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "tab",
@@ -400,7 +348,6 @@ func newTabCmd() *cobra.Command {
 	return cmd
 }
 
-// newLeaderboardCmd: `guild leaderboard` (#285).
 func newLeaderboardCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "leaderboard",
@@ -413,7 +360,6 @@ func newLeaderboardCmd() *cobra.Command {
 	return cmd
 }
 
-// newServeCmd: `guild serve` — the daemon proper (main.go).
 func newServeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "serve",
@@ -445,8 +391,6 @@ func newServeCmd() *cobra.Command {
 	return cmd
 }
 
-// newControlCmd builds `guild pause` and `guild resume` — the
-// daemon's control-socket clients (main.go's runControl).
 func newControlCmd(verb, short string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     verb,
@@ -461,8 +405,6 @@ func newControlCmd(verb, short string) *cobra.Command {
 	return cmd
 }
 
-// newStatusCmd: `guild status` (#55) — the ledger numbers beside
-// the serving state.
 func newStatusCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "status",

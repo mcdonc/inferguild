@@ -10,9 +10,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// sampleView is the render tests' document: one full entry (price,
-// tier, entry rung, artifact containers) and one minimal entry
-// (no artifacts, no rung) — the table's "-" halves.
 func sampleView() catalogview.View {
 	return catalogview.New(3, protocol.Catalog{Models: []protocol.ModelEntry{
 		{
@@ -33,10 +30,6 @@ func sampleView() catalogview.View {
 	}}, "ed25519:deadbeef")
 }
 
-// TestRenderTable pins the row shape: one line per model in
-// document order, the price as in:out at groat face value, the
-// entry rung named, the containers joined — and "-" where an
-// entry names no rung and carries no artifacts.
 func TestRenderTable(t *testing.T) {
 	var buf bytes.Buffer
 	if err := catalogview.Render(&buf, sampleView(), false); err != nil {
@@ -70,10 +63,6 @@ func TestRenderTable(t *testing.T) {
 	}
 }
 
-// TestRenderJSONRoundTrips pins the --json half: the whole signed
-// shape decodes back into the View — version, signature, models —
-// with nothing dropped, so an agent parsing the output reads the
-// manifest the hall signed, files and artifacts included.
 func TestRenderJSONRoundTrips(t *testing.T) {
 	v := sampleView()
 	v.Catalog.Models[0].Files = []protocol.ModelFile{{
@@ -98,9 +87,6 @@ func TestRenderJSONRoundTrips(t *testing.T) {
 	}
 }
 
-// TestRenderEmptyCatalog pins the empty Book of Rates: a table with
-// the header and no rows, and a JSON object with an empty models
-// array — not nil, not an error.
 func TestRenderEmptyCatalog(t *testing.T) {
 	v := catalogview.New(1, protocol.Catalog{}, "sig")
 	var buf bytes.Buffer

@@ -15,10 +15,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #33: gateway-authoritative metering ---
-
-// openTestLedger opens a store in a temp dir with the dev member
-// seeded — the relay's metering rows land in it (#33).
 func openTestLedger(t *testing.T) *ledger.Store {
 	t.Helper()
 	s, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
@@ -52,10 +48,6 @@ func waitMetered(t *testing.T, s *ledger.Store, job string) *ledger.Metered {
 	return nil
 }
 
-// wantCounts computes the gateway's expected count for one request
-// body and its delta texts — the same ApproxCounter the relay
-// defaults to (#33). The arithmetic itself is pinned in
-// TestApproxCounterArithmetic.
 func wantCounts(
 	t *testing.T,
 	body string,
@@ -75,12 +67,8 @@ func wantCounts(
 	return prompt, output
 }
 
-// TestApproxCounterArithmetic pins the phase-0 approximation itself:
-// one token per four bytes of the re-rendered message JSON and of
-// each delta's delivered fields, rounded up.
 func TestApproxCounterArithmetic(t *testing.T) {
-	// The gateway re-renders one user message as
-	// {"role":"user","content":"hi"} — 30 bytes, 8 tokens.
+
 	counter := relay.ApproxCounter{}
 	req := protocol.ChatRequest{Messages: []protocol.ChatMessage{
 		{Role: "user", Content: json.RawMessage(`"hi"`)},
@@ -93,7 +81,7 @@ func TestApproxCounterArithmetic(t *testing.T) {
 			want,
 		)
 	}
-	// Two messages count both.
+
 	req.Messages = append(req.Messages, protocol.ChatMessage{
 		Role: "assistant", Content: json.RawMessage(`"hello"`)},
 	)
@@ -108,11 +96,11 @@ func TestApproxCounterArithmetic(t *testing.T) {
 		want                   int64
 	}{
 		{"empty", 0, 0, 0, 0},
-		// 11 bytes of text → 3.
+
 		{"text", int64(len("hello guild")), 0, 0, 3},
-		// 2 + 2 bytes summed, one rounding → 1.
+
 		{"text and reasoning", 2, 2, 0, 1},
-		// 7 tool-call bytes → 2; tool output counts too.
+
 		{"tool call", 0, 0, int64(len(`{"x":1}`)), 2},
 	}
 	for _, c := range outputs {
@@ -122,10 +110,6 @@ func TestApproxCounterArithmetic(t *testing.T) {
 	}
 }
 
-// TestLyingNodeEarnsGatewayCount pins the anti-fraud core (#33,
-// §5/§6): a node that over-reports its usage earns the gateway's
-// count. The client-facing usage carries the gateway's numbers; the
-// node's report survives only in the metering row, audit-only.
 func TestLyingNodeEarnsGatewayCount(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) { cfg.Ledger = led })
@@ -134,8 +118,7 @@ func TestLyingNodeEarnsGatewayCount(t *testing.T) {
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-q4", "hi", true)
-	// The node's report is absurd — 9999/9999 against a two-word
-	// exchange.
+
 	jobs := serveEvents(n, []string{"hello guild"},
 		protocol.UsageReport{PromptTokens: 9999, OutputTokens: 9999}, "stop")
 
@@ -176,8 +159,7 @@ func TestLyingNodeEarnsGatewayCount(t *testing.T) {
 			t.Fatalf("row counts %d/%d, want the gateway's %d/%d",
 				row.Prompt, row.Output, wantPrompt, wantOutput)
 		}
-		// The node's report is kept — beside the count, never used
-		// for credit.
+
 		if row.NodePrompt == nil || *row.NodePrompt != 9999 ||
 			row.NodeOutput == nil || *row.NodeOutput != 9999 {
 			t.Fatalf(
@@ -194,9 +176,6 @@ func TestLyingNodeEarnsGatewayCount(t *testing.T) {
 	}
 }
 
-// TestLyingNodeBufferedEarnsGatewayCount pins the buffered half of
-// the anti-fraud core: stream:false bills on the gateway's count
-// too, with the node's report beside it in the row.
 func TestLyingNodeBufferedEarnsGatewayCount(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) { cfg.Ledger = led })
@@ -250,9 +229,6 @@ func TestLyingNodeBufferedEarnsGatewayCount(t *testing.T) {
 	}
 }
 
-// TestClientGoneMetersPartialDelivery pins §5's finalization rule:
-// a client that walks away mid-stream leaves a partial, final count
-// — exactly the deltas delivered before it went, and no report.
 func TestClientGoneMetersPartialDelivery(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) { cfg.Ledger = led })
@@ -271,8 +247,7 @@ func TestClientGoneMetersPartialDelivery(t *testing.T) {
 			switch ev := m.(type) {
 			case *protocol.JobStart:
 				jobIDs <- ev.Job
-				// One delta, then nothing until the cancel lands —
-				// the delivered count must stay at one delta.
+
 				n.send(&protocol.StreamDelta{Job: ev.Job, Text: "first"})
 			case *protocol.JobCancel:
 				gotCancel <- ev.Job
@@ -334,9 +309,6 @@ func TestClientGoneMetersPartialDelivery(t *testing.T) {
 	}
 }
 
-// TestStreamErrorMetersPartialOutput pins the error terminal path:
-// a stream that fails mid-way finalizes from what reached the
-// client — the deltas before the error, and no report.
 func TestStreamErrorMetersPartialOutput(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) { cfg.Ledger = led })
@@ -393,9 +365,6 @@ func TestStreamErrorMetersPartialOutput(t *testing.T) {
 	}
 }
 
-// TestNodeDeathMetersDelivered pins §1.4's abandonment count: a
-// node whose connection dies mid-stream is metered for what it had
-// delivered at that moment.
 func TestNodeDeathMetersDelivered(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) { cfg.Ledger = led })
@@ -413,15 +382,14 @@ func TestNodeDeathMetersDelivered(t *testing.T) {
 			if job, ok := m.(*protocol.JobStart); ok {
 				jobIDs <- job.Job
 				n.send(&protocol.StreamDelta{Job: job.Job, Text: "partial"})
-				select {} // hold the stream open until the test kills us
+				select {}
 			}
 		}
 	}()
 
 	body := chatBody("m-q4", "hi", true)
 	resp := postChat(t, srv, body)
-	// Read until the delivered delta reached the client, then kill
-	// the node: the count must hold at that delta.
+
 	found := false
 	sc := bufio.NewScanner(resp.Body)
 	for sc.Scan() {
@@ -452,10 +420,6 @@ func TestNodeDeathMetersDelivered(t *testing.T) {
 	}
 }
 
-// TestMidStreamRejectMetersDelivered pins the lying-reject terminal
-// path (#33 review, F1): a node that streamed output and then
-// "rejected" fails the client outright — and the delivered output
-// is metered, because the client received it.
 func TestMidStreamRejectMetersDelivered(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) { cfg.Ledger = led })

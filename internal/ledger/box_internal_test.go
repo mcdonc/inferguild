@@ -6,9 +6,6 @@ import (
 	"time"
 )
 
-// The box's pins reach into s.db on purpose: the flag is a fact in
-// the database the store promises, and the guards read it from there.
-
 func boxSystemFlag(t *testing.T, s *Store) int64 {
 	t.Helper()
 	var sys int64
@@ -20,25 +17,19 @@ func boxSystemFlag(t *testing.T, s *Store) int64 {
 	return sys
 }
 
-// TestBoxRowIsFlaggedSystem pins the flag itself: the club's account
-// is a member row with system set, on a fresh store and across a
-// reopen. A store that holds the name unflagged — a hand edit, a
-// ledger from before #264 — comes home flagged at the next open: the
-// flag is what every guard reads, and the name is the club's.
 func TestBoxRowIsFlaggedSystem(t *testing.T) {
 	s, path := openInternal(t)
 	if got := boxSystemFlag(t, s); got != 1 {
 		t.Fatalf("box system flag = %d on a fresh store; want 1", got)
 	}
-	// The box's birth stamp is the store's own: the upsert never
-	// rewrites it, so a heal moves the flag and nothing else.
+
 	var created string
 	if err := s.db.QueryRow(
 		"SELECT created FROM members WHERE name = ?", BoxMember,
 	).Scan(&created); err != nil {
 		t.Fatalf("read box created: %v", err)
 	}
-	// Unflag it by hand, then let the next open correct it.
+
 	if _, err := s.db.Exec(
 		"UPDATE members SET system = 0 WHERE name = ?", BoxMember,
 	); err != nil {
@@ -70,11 +61,6 @@ func TestBoxRowIsFlaggedSystem(t *testing.T) {
 	}
 }
 
-// TestBoxCredentialSweep pins the credential sweep (#264): rows the
-// box's name carries — a legacy member's member token or API key, a
-// seeded file's node binding — are swept at the next open, so the
-// flag and the credential stores agree. The box holds no credential.
-// An ordinary member's rows stand.
 func TestBoxCredentialSweep(t *testing.T) {
 	s, path := openInternal(t)
 	now := formatTS(time.Now())
@@ -126,7 +112,7 @@ func TestBoxCredentialSweep(t *testing.T) {
 			t.Errorf("%s still holds %d row(s) for the box; want 0", q, n)
 		}
 	}
-	// The ordinary member's token stood the sweep.
+
 	var n int64
 	if err := s2.db.QueryRow(
 		"SELECT count(*) FROM member_tokens WHERE member = 'cy'",
@@ -138,11 +124,6 @@ func TestBoxCredentialSweep(t *testing.T) {
 	}
 }
 
-// TestRedeemRefusesTheClubAccount pins the mint gate (#264): a
-// legacy invitation to the common box — one a pre-gate store already
-// holds, since the draft verbs refuse the name now — mints no member
-// token. The flag refuses before the member row or the token hash is
-// written, and the refusal leaves no credential behind.
 func TestRedeemRefusesTheClubAccount(t *testing.T) {
 	s, _ := openInternal(t)
 	if _, err := s.db.Exec(
@@ -152,8 +133,7 @@ func TestRedeemRefusesTheClubAccount(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed ada: %v", err)
 	}
-	// A legacy minted invitation to the box, inserted the way a
-	// pre-gate store would hold it.
+
 	now := formatTS(time.Now())
 	exp := formatTS(time.Now().Add(time.Hour))
 	res, err := s.db.Exec(
@@ -187,11 +167,6 @@ func TestRedeemRefusesTheClubAccount(t *testing.T) {
 	}
 }
 
-// TestDraftRefusesTheClubAccount pins the draft gate (#264): an
-// invitation to the common box neither drafts nor self-executes — a
-// code that could never be redeemed is a dead end the attestation
-// should never reach. The refusal carries ErrSystemMember, and
-// neither call leaves a row behind.
 func TestDraftRefusesTheClubAccount(t *testing.T) {
 	s, _ := openInternal(t)
 	if _, err := s.db.Exec(
@@ -227,11 +202,6 @@ func TestDraftRefusesTheClubAccount(t *testing.T) {
 	}
 }
 
-// TestCosignRefusesALegacyBoxInvitation pins the cosign gate
-// (#264): a legacy drafted invitation that names the club's account
-// — one a pre-gate store holds, since the draft verbs refuse now —
-// is refused at cosign, so the dead-end code never reaches mint.
-// The refusal carries ErrSystemMember.
 func TestCosignRefusesALegacyBoxInvitation(t *testing.T) {
 	s, _ := openInternal(t)
 	if _, err := s.db.Exec(
@@ -241,8 +211,7 @@ func TestCosignRefusesALegacyBoxInvitation(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed ada: %v", err)
 	}
-	// A legacy drafted invitation to the box, inserted the way a
-	// pre-gate store would hold it.
+
 	now := formatTS(time.Now())
 	res, err := s.db.Exec(
 		"INSERT INTO invitations (invitee, email, reason, sponsor,"+

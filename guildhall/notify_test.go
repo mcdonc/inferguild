@@ -1,13 +1,5 @@
 package main
 
-// The doorbell's lane (#121): a queued proposal produces exactly
-// one email to --notify-email carrying the member, the model id,
-// the digests, the claimed quant/context, and the approve command
-// — proven against a scratch SMTP listener, the same proof the
-// transport itself runs in internal/mail. A dead relay is pinned
-// beside it: one warning line, the draft still queued, intact,
-// and approvable.
-
 import (
 	"bufio"
 	"bytes"
@@ -25,23 +17,17 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// scratchMsg is one transaction the scratch relay accepted.
 type scratchMsg struct {
 	from string
 	to   string
 	data string
 }
 
-// scratchRelay is the test's loopback MTA: it speaks enough RFC
-// 5321 for net/smtp to complete a transaction and records every
-// message it accepted on a channel.
 type scratchRelay struct {
 	ln    net.Listener
 	mails chan scratchMsg
 }
 
-// serveScratch listens on the loopback and relays in the
-// background until the test ends.
 func serveScratch(t *testing.T) *scratchRelay {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -67,8 +53,6 @@ func serveScratch(t *testing.T) *scratchRelay {
 	return s
 }
 
-// serveOne drives one SMTP session: greeting, EHLO, MAIL, RCPT,
-// DATA, QUIT. The accepted message lands on the channel.
 func (s *scratchRelay) serveOne(conn net.Conn) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
@@ -120,8 +104,6 @@ func (s *scratchRelay) serveOne(conn net.Conn) {
 	}
 }
 
-// wait returns the next accepted message, failing the test when
-// none arrives within 5s.
 func (s *scratchRelay) wait(t *testing.T) scratchMsg {
 	t.Helper()
 	select {
@@ -151,13 +133,10 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// bufferLogger is a slog over the locked buffer.
 func bufferLogger(b *lockedBuffer) *slog.Logger {
 	return slog.New(slog.NewTextHandler(b, nil))
 }
 
-// laneFixtures boots the doorbell's world: a bound node→member
-// pair and a ledger for the queue.
 func laneFixtures(t *testing.T) (identity.Store, *ledger.Store) {
 	t.Helper()
 	led, err := ledger.Open(
@@ -176,8 +155,6 @@ func laneFixtures(t *testing.T) (identity.Store, *ledger.Store) {
 	return nodes, led
 }
 
-// laneFrame is the draft the test's daemon proposes: the claimed
-// facts and a one-file measured set.
 func laneFrame() *protocol.ModelPropose {
 	return &protocol.ModelPropose{
 		Model:     "qwen3-14b-q4",
@@ -191,10 +168,6 @@ func laneFrame() *protocol.ModelPropose {
 	}
 }
 
-// TestFounderMailLane is the acceptance proof: one queued proposal
-// drives exactly one email to the founder's inbox, and the mail
-// carries who proposed what, the digests, the claimed facts, and
-// the approve line.
 func TestFounderMailLane(t *testing.T) {
 	s := serveScratch(t)
 	nodes, led := laneFixtures(t)
@@ -236,7 +209,7 @@ func TestFounderMailLane(t *testing.T) {
 	if !ok || !strings.Contains(msg.data, digest) {
 		t.Errorf("mail lacks the set digest %q:\n%s", digest, msg.data)
 	}
-	// The draft that rang the bell is queued behind it.
+
 	p, err := led.PendingProposal("daemon", "qwen3-14b-q4")
 	if err != nil || p == nil {
 		t.Fatalf("the mailed draft is not queued: %v, %v", p, err)
@@ -253,15 +226,12 @@ func TestFounderMailLane(t *testing.T) {
 	}
 }
 
-// TestFounderMailDeadRelay pins the failure posture: a dead relay
-// costs one warning line — the proposal stays queued, intact, and
-// approvable.
 func TestFounderMailDeadRelay(t *testing.T) {
 	nodes, led := laneFixtures(t)
 	var sink lockedBuffer
 	log := bufferLogger(&sink)
 	fm := &founderMail{
-		// Port 1 on the loopback: nothing listens there.
+
 		sender: &mail.SMTP{Addr: "127.0.0.1:1", From: "hall@g.example"},
 		to:     "founder@g.example",
 		guild:  "testguild",
@@ -280,7 +250,7 @@ func TestFounderMailDeadRelay(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	// The draft survives the dead relay, whole and decidable.
+
 	p, err := led.PendingProposal("daemon", "qwen3-14b-q4")
 	if err != nil || p == nil {
 		t.Fatalf("the proposal did not survive the dead relay: %v, %v", p, err)
@@ -318,8 +288,6 @@ func TestFounderMailOff(t *testing.T) {
 	}
 }
 
-// TestNotifyValidate pins the flag rules: a From without an inbox
-// is refused; every other shape boots.
 func TestNotifyValidate(t *testing.T) {
 	fromOnly := notifyCfg{from: "hall@g.example"}
 	if err := fromOnly.validate(); err == nil {
@@ -337,9 +305,6 @@ func TestNotifyValidate(t *testing.T) {
 	}
 }
 
-// TestNotifySenderOf pins the transport's resolution: the relay is
-// the hall's flag or the loopback default, the From is the
-// override or the inbox itself.
 func TestNotifySenderOf(t *testing.T) {
 	off := notifyCfg{}
 	if s := off.senderOf("relay:25"); s != nil {
@@ -376,10 +341,6 @@ func TestNotifySenderOf(t *testing.T) {
 	}
 }
 
-// TestNotifyNote pins the boot block's founder-mail line: the off
-// shape claims no line, the on shape names the inbox and the relay
-// in force, and a doorbell with no queue behind it claims nothing
-// either — the runServer warning names the missing flags instead.
 func TestNotifyNote(t *testing.T) {
 	if got := notifyNote(notifyCfg{}, "", true); got != "" {
 		t.Errorf("an off doorbell claimed %q", got)

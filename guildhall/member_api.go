@@ -65,11 +65,6 @@ type memberSurface struct {
 	maxMembers int
 }
 
-// memberWiringOf builds the member surface: mounted when a token
-// store is open, nil when not. led and apiKeys may each be nil — the
-// routes that need them refuse with 503, the routes that do not
-// still work. founder is --founder's name, empty when the hall
-// names none. maxMembers is the size cap (#280); 0 means no cap.
 func memberWiringOf(
 	memberTokens membertoken.Store,
 	apiKeys apikey.Store,
@@ -91,9 +86,6 @@ func memberWiringOf(
 	}
 }
 
-// invitesOfOf lifts the invitation surface's badges seam for the
-// member API's tab: nil surface (no ledger or no member-token store) means
-// the tab carries no invitation section.
 func invitesOfOf(isurf *inviteSurface) func(string) account.Invites {
 	if isurf == nil {
 		return nil
@@ -101,8 +93,6 @@ func invitesOfOf(isurf *inviteSurface) func(string) account.Invites {
 	return isurf.badgesOf
 }
 
-// mountMemberRoutes registers the member API on the guildhall's
-// mux. s nil (no member-token store) registers nothing.
 func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 	if s == nil {
 		return
@@ -121,9 +111,6 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 	mux.Handle("GET /account/tab", s.auth(s.tabHandler))
 }
 
-// auth is the member-token gate, byte-identical in shape to the
-// invitations surface's (#117) and the account surfaces' (#53): one
-// Bearer header, one fixed 401, no oracle.
 func (s *memberSurface) auth(
 	next func(http.ResponseWriter, *http.Request, string),
 ) http.Handler {
@@ -147,12 +134,6 @@ func (s *memberSurface) unauthorized(w http.ResponseWriter) {
 	http.Error(w, "invalid or missing member token", http.StatusUnauthorized)
 }
 
-// founderAuth gates a founder act (#191): the member token first —
-// the member surface's own gate — then the founder's name or the
-// founding-cohort mark in the ledger. The member --founder pins
-// holds the prerogative by boot; a member the assembly elevated
-// holds it by the ledger's permanent mark. Anyone else gets the
-// fixed 403: the token was good, the act is not theirs.
 func (s *memberSurface) founderAuth(
 	next func(http.ResponseWriter, *http.Request, string),
 ) http.Handler {
@@ -180,13 +161,6 @@ func (s *memberSurface) founderAuth(
 	})
 }
 
-// memberGateOf hands another surface the member-token gate: the
-// leaderboard mounts through it (#267) — the board is the
-// members' read, and a token opens it, not the URL. Any member's
-// token serves; the board is guild-wide, not self-scoped. A nil
-// surface (no member-token store, the dev loop's --auth=false)
-// answers nil, and the caller keeps the unauthenticated posture
-// the dev loop runs on.
 func memberGateOf(s *memberSurface) func(http.Handler) http.Handler {
 	if s == nil {
 		return nil
@@ -200,13 +174,6 @@ func memberGateOf(s *memberSurface) func(http.Handler) http.Handler {
 	}
 }
 
-// founderGateOf hands another surface the founder's gate: the
-// proposal routes mount through it (#191) instead of their own
-// phase-0 locality posture. A nil surface (no member-token store, the dev
-// loop's --auth=false) answers nil, and the caller keeps the
-// unauthenticated posture the dev loop runs on. Every authorized
-// call logs the founder who acted — locality used to imply the
-// founder's machine; the token names them now.
 func founderGateOf(s *memberSurface) func(http.Handler) http.Handler {
 	if s == nil {
 		return nil
@@ -222,10 +189,6 @@ func founderGateOf(s *memberSurface) func(http.Handler) http.Handler {
 	}
 }
 
-// needLedger gates the routes that read or write the ledger: a
-// guildhall without one refuses with 503 — numbers and records it
-// cannot derive are ones it must not invent (the account surface's
-// rule).
 func (s *memberSurface) needLedger(w http.ResponseWriter) bool {
 	if s.led != nil {
 		return true
@@ -235,8 +198,6 @@ func (s *memberSurface) needLedger(w http.ResponseWriter) bool {
 	return false
 }
 
-// needTokens gates the token routes: a guildhall without the
-// api-keys store (the dev loop's --auth=false) mints nothing.
 func (s *memberSurface) needTokens(w http.ResponseWriter) bool {
 	if s.apiKeys != nil {
 		return true
@@ -246,8 +207,6 @@ func (s *memberSurface) needTokens(w http.ResponseWriter) bool {
 	return false
 }
 
-// decodeBody reads one JSON object of at most 64 KiB into v — the
-// invitations API's cap, kept.
 func decodeBody(w http.ResponseWriter, req *http.Request, v any) bool {
 	dec := json.NewDecoder(io.LimitReader(req.Body, 1<<16))
 	if err := dec.Decode(v); err != nil {
@@ -257,13 +216,6 @@ func decodeBody(w http.ResponseWriter, req *http.Request, v any) bool {
 	return true
 }
 
-// decodeOptionalBody reads one JSON object like decodeBody, but an
-// empty body is not a refusal: the optional-field route treats "no
-// body" as "no field". A body that is not one JSON object is still a
-// 400. The gate is the bytes, not the header — a chunked or
-// length-less body (ContentLength -1) decodes like any other, so a
-// documented field is never silently dropped on the wire it happens
-// to travel on.
 func decodeOptionalBody(
 	w http.ResponseWriter, req *http.Request, v any,
 ) bool {
@@ -297,11 +249,6 @@ type redeemReply struct {
 	Token  string `json:"token"`
 }
 
-// redeemHandler serves POST /invite/{code}/redeem — the signup on
-// rails (#120), mounted when a ledger and a token store are both
-// open. The code is the capability; the name must be the attested
-// invitee. liveRedeemable judges the code, grantRedeemed runs the
-// mint; the handler is the wiring between them.
 func (s *memberSurface) redeemHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
@@ -345,11 +292,6 @@ func (s *memberSurface) redeemHandler() http.Handler {
 	})
 }
 
-// capGate refuses the redeem when the size cap holds and the mint
-// would grow the guild (#280): the rulebook's sentence goes out at
-// 409 and the code stays live for when a slot opens; a store fault
-// is the fixed sentence, the truth the log's — the public route's
-// rule, shared.
 func (s *memberSurface) capGate(
 	w http.ResponseWriter,
 	invitee string,
@@ -370,9 +312,6 @@ func (s *memberSurface) capGate(
 	return false
 }
 
-// liveRedeemable judges one invite code: the minted shape, a real
-// minted row, unspent, unexpired. Every refusal writes its own
-// response; ok false means stop.
 func (s *memberSurface) liveRedeemable(
 	w http.ResponseWriter,
 	code string,
@@ -411,14 +350,6 @@ func (s *memberSurface) liveRedeemable(
 	return inv, true
 }
 
-// grantRedeemed runs the mint: member row, token hash, and grant
-// in one transaction (#232) — the grant records the token's
-// fingerprint (#120), so the ledger's chain answers for the
-// account down to the token it minted. The token's plaintext
-// exists in this reply and nowhere else — the table holds its
-// hash, the log nothing at all. A lost grant (a concurrent
-// redemption won) rolls the whole transaction back: a code grants
-// exactly once, and the loser leaves with nothing.
 func (s *memberSurface) grantRedeemed(
 	w http.ResponseWriter,
 	inv *ledger.Invitation,
@@ -460,9 +391,6 @@ func (s *memberSurface) grantRedeemed(
 	_ = enc.Encode(redeemReply{Member: name, Token: tok})
 }
 
-// inviteCodeShapeOK mirrors foyer's shape gate without importing
-// the page package's handler world: the minted shape is inv_ plus
-// ten characters, digits and uppercase letters (no 0, 1, O, I).
 func inviteCodeShapeOK(code string) bool {
 	if len(code) != len("inv_")+10 || !strings.HasPrefix(code, "inv_") {
 		return false
@@ -501,18 +429,6 @@ type nodeMintBody struct {
 	Replaces string `json:"replaces"`
 }
 
-// nodeMintHandler serves POST /nodes (#242): the member mints a node
-// identity for their own account — the one hall-side act of
-// attaching a machine. The member token authorizes it (the trust
-// decision was the invitation's); the mint's own gate is the
-// member's quota (MaxNodeTokensPerMember — an unbounded generator
-// of live credentials is an unbounded generator of secrets).
-// Revocation is one ledger row, and the account root never reaches
-// the node's daemon. The reply carries the plaintext token once
-// and the log carries nothing; the ledger's node_tokens row holds
-// the token's fingerprint (#244) — a read of the database yields
-// no usable credential. A replaces field (#245) revokes the
-// identity the mint supersedes, in the same transaction.
 func (s *memberSurface) nodeMintHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -578,11 +494,6 @@ type nodeListReply struct {
 	Quota  int         `json:"quota"`
 }
 
-// nodeListHandler serves GET /nodes (#245): the member's live node
-// identities in one read — the inventory `guild nodes` draws. The
-// member token is the only credential that opens it, and the answer
-// is self-scoped: another member's nodes are not in the list at
-// all, never a refusal.
 func (s *memberSurface) nodeListHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -618,13 +529,6 @@ func (s *memberSurface) nodeListHandler(
 	})
 }
 
-// nodeRevokeHandler serves POST /nodes/{id}/revoke (#245): the
-// member kills one of their own node identities. The ownership
-// rule is the api-key revoke's (#157): a node bound to another
-// member is a 404 — the reply says nothing about whose it was (no
-// oracle), and the caller's own nodes stand. The revoked node's
-// next hello auth-fails, the daemon discards the identity, and
-// `guild attach` mints a fresh one.
 func (s *memberSurface) nodeRevokeHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -682,10 +586,6 @@ type addressBody struct {
 	Address string `json:"address"`
 }
 
-// addressHandler serves POST /account/address — #128's act: the
-// member re-points their address, self-executing, never verified.
-// The record is the ledger's member_events row (kind "address"),
-// visible in the tab like every other member event.
 func (s *memberSurface) addressHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -778,10 +678,6 @@ type tabReply struct {
 	Events      []tabEvent       `json:"events"`
 }
 
-// badgesFor lifts the invitation rulebook's word into the tab's
-// optional section: nil seam (no invitation surface) or an empty
-// verdict both leave the section out — an absent rulebook reads as
-// absent, not as three noes.
 func (s *memberSurface) badgesFor(member string) *account.Invites {
 	if s.invitesOf == nil {
 		return nil
@@ -792,11 +688,6 @@ func (s *memberSurface) badgesFor(member string) *account.Invites {
 	return nil
 }
 
-// tabHandler serves GET /account/tab — the member's records in one
-// pull: the ledger numbers (the account surface's projection), the
-// newest journal lines that name them, their proposal records, and
-// their member events. Everything in it is the caller's own; the
-// member token is the only credential that opens it.
 func (s *memberSurface) tabHandler(
 	w http.ResponseWriter,
 	req *http.Request,

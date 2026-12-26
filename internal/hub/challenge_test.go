@@ -8,12 +8,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- §9's answer half (#90): challenge.result arrives from the
-// daemon, the hub validates the frame's addressing, and the
-// scheduler's callback gets it. The verdict is the callback's word,
-// never this frame's.
-
-// testChallengeResult is a well-addressed result frame.
 func testChallengeResult(challenge, model string) *protocol.ChallengeResult {
 	return &protocol.ChallengeResult{
 		Envelope: protocol.Envelope{
@@ -32,10 +26,6 @@ func testChallengeResult(challenge, model string) *protocol.ChallengeResult {
 	}
 }
 
-// TestChallengeResultForwarded pins the callback wiring: a
-// well-addressed result reaches the scheduler callback with the
-// node's identity, and a guildhall with no callback wired touches
-// and drops the same frame — the session lives either way.
 func TestChallengeResultForwarded(t *testing.T) {
 	got := make(chan *protocol.ChallengeResult, 1)
 	_, srv := startTestHub(t, func(cfg *hub.Config) {
@@ -58,9 +48,6 @@ func TestChallengeResultForwarded(t *testing.T) {
 	}
 }
 
-// TestChallengeResultWithoutCallback pins the no-probe-file shape:
-// no OnChallenge wired, a well-addressed result is stored nowhere
-// and answered with nothing — the session stays.
 func TestChallengeResultWithoutCallback(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)
@@ -72,8 +59,7 @@ func TestChallengeResultWithoutCallback(t *testing.T) {
 		_, ok := nodeState(t, h, testNodeID)
 		return ok
 	})
-	// No error frame follows: read would deliver one as the next
-	// message; the absence is asserted by the session's health below.
+
 	c.send(t, testCapacity(protocol.NodeStateActive))
 	waitFor(t, 2*time.Second, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
@@ -81,9 +67,6 @@ func TestChallengeResultWithoutCallback(t *testing.T) {
 	})
 }
 
-// TestChallengeResultBadAddressing pins the wire rule: a result that
-// names neither its set nor its model is a bad message — the
-// scheduler's id check cannot judge a frame with no id.
 func TestChallengeResultBadAddressing(t *testing.T) {
 	for _, tc := range []struct{ challenge, model string }{
 		{"", "m-q4"},
@@ -115,11 +98,6 @@ func TestChallengeResultBadAddressing(t *testing.T) {
 	}
 }
 
-// TestDuplicateModelSlotRefused pins the wire rule the per-rung
-// pricing hangs on (#92's review): an advertisement naming one
-// model twice is a bad message. The relay routes to the first free
-// slot and bills the rung it judged there; a declared slot beside a
-// hash-verified twin would make that rung ambiguous.
 func TestDuplicateModelSlotRefused(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)
@@ -148,7 +126,6 @@ func TestDuplicateModelSlotRefused(t *testing.T) {
 		t.Error("the session died on a duplicate model slot")
 	}
 
-	// Two different models are the honest shape, and they store.
 	ok := testCapacity(protocol.NodeStateActive)
 	ok.Engine.Mode = protocol.EngineModeAttached
 	ok.Models = []protocol.ModelSlot{

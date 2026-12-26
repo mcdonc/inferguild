@@ -162,8 +162,6 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
-// tick runs one round: rotate if the cadence is due, then judge
-// every active node's advertised models for freshness.
 func (s *Scheduler) tick() {
 	if s.hub == nil {
 		return
@@ -312,13 +310,6 @@ func (s *Scheduler) OnResult(nodeID string, res *protocol.ChallengeResult) {
 		"probes", len(res.Probes), "probe", probe, "reason", reason)
 }
 
-// judge applies the verdict rule to one result and names the probe
-// and rule that failed it: the set answered whole (#90) — one
-// result per dispatched probe, the same ids, no error line — and
-// every reference-bearing probe matched its answer key within the
-// band (#92). A probe with no reference is judged structurally
-// alone; a reference without a band (an unmapped quant) fails
-// closed and says so.
 func (s *Scheduler) judge(
 	set protocol.ChallengeDispatch,
 	res *protocol.ChallengeResult,
@@ -391,7 +382,6 @@ func (s *Scheduler) Passing(nodeID, model string) bool {
 	return ok && v.setID == set.Challenge && v.passed
 }
 
-// nextMID returns a message id for a dispatch this scheduler sends.
 func (s *Scheduler) nextMID() string {
 	return "ghc_" + strconv.FormatInt(s.mid.Add(1), 10)
 }

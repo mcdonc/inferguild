@@ -9,8 +9,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/identity"
 )
 
-// TestMapBasics pins the in-memory store: lookup, mint (token
-// replaced, member preserved), bind, and revoke of an unknown node.
 func TestMapBasics(t *testing.T) {
 	s := identity.NewMap(map[string]string{"n_1": "ntok_a"})
 	if token, member, ok := s.Lookup("n_1"); !ok || token != "ntok_a" ||
@@ -51,9 +49,6 @@ func TestMapBasics(t *testing.T) {
 	}
 }
 
-// TestBindUnknownNodeErrors pins review finding #2's fix: binding a
-// node that was never minted is an error in both stores — a ghost
-// entry would poison the file's shape for the next startup.
 func TestBindUnknownNodeErrors(t *testing.T) {
 	if err := identity.NewMap(nil).Bind("n_ghost", "alice"); err == nil {
 		t.Error("Map.Bind on an unknown node succeeded")
@@ -73,11 +68,7 @@ func TestBindUnknownNodeErrors(t *testing.T) {
 	if err := s.Bind("n_ghost", "alice"); err == nil {
 		t.Fatal("File.Bind on an unknown node succeeded")
 	}
-	// A rejected Bind must leave the file untouched: the real node
-	// still authenticates. This is the pin that distinguishes
-	// "wrote a ghost entry" from "wrote nothing" — a ghost would
-	// break parsing (empty token) and fail this lookup (delta review:
-	// the seeded-empty variant passed under every outcome).
+
 	if token, _, ok := s.Lookup("n_1"); !ok || token != "ntok_1" {
 		t.Errorf(
 			"rejected Bind changed the store: Lookup(n_1) = %q, %v",
@@ -87,8 +78,6 @@ func TestBindUnknownNodeErrors(t *testing.T) {
 	}
 }
 
-// TestMapEmptyTokenAuthenticatesNobody pins the store-wide rule: an
-// empty token reads as absent, whatever wrote it.
 func TestMapEmptyTokenAuthenticatesNobody(t *testing.T) {
 	s := identity.NewMap(nil)
 	if err := s.Mint("n_1", "ntok_a"); err != nil {
@@ -107,17 +96,12 @@ func TestMapEmptyTokenAuthenticatesNobody(t *testing.T) {
 	}
 }
 
-// TestFingerprintIsSHA256Hex pins the storage form (#244): the
-// fingerprint is the token's SHA-256 in lowercase hex, so a read of
-// the database yields no usable credential and the digest is stable
-// across calls.
 func TestFingerprintIsSHA256Hex(t *testing.T) {
 	fp := identity.Fingerprint("ntok_a")
 	if len(fp) != 64 {
 		t.Fatalf("Fingerprint = %q; want 64 hex characters", fp)
 	}
-	// The SHA-256 of the empty string — the digest every SHA-256
-	// implementation must produce, pinning the form as a digest.
+
 	if got := identity.Fingerprint(""); got !=
 		"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
 		t.Fatalf("Fingerprint(\"\") = %q; want the SHA-256 digest", got)
@@ -130,10 +114,6 @@ func TestFingerprintIsSHA256Hex(t *testing.T) {
 	}
 }
 
-// TestMatchesAcceptsBothForms pins the compare (#244): a token
-// matches the store's fingerprint, and (in the compat view) its own
-// plaintext. A wrong token matches neither, and an empty value on
-// either side authenticates nobody.
 func TestMatchesAcceptsBothForms(t *testing.T) {
 	tok := "ntok_a"
 	fp := identity.Fingerprint(tok)
@@ -157,31 +137,22 @@ func TestMatchesAcceptsBothForms(t *testing.T) {
 	}
 }
 
-// TestMatchesRefusesTheFingerprintItself pins the security property
-// #244 exists for: a stored fingerprint is not a credential. An
-// attacker who reads the database holds the fingerprint; presenting
-// it as the token must not authenticate — only the token the
-// fingerprint pins does.
 func TestMatchesRefusesTheFingerprintItself(t *testing.T) {
 	tok := "ntok_a"
 	fp := identity.Fingerprint(tok)
 	if identity.Matches(fp, fp) {
 		t.Fatal("the stored fingerprint authenticates when presented as the token")
 	}
-	// Another token's fingerprint presented against this row fails
-	// too — no cross-node confusion.
+
 	if identity.Matches(identity.Fingerprint("ntok_b"), fp) {
 		t.Fatal("another token's fingerprint matches the row")
 	}
-	// The legitimate token still does.
+
 	if !identity.Matches(tok, fp) {
 		t.Fatal("the pinned token does not authenticate")
 	}
 }
 
-// TestIsFingerprint pins the shape predicate the migration and the
-// compare share: a Fingerprint's output is a fingerprint; a node
-// token (ntok_ + 40 hex), uppercase hex, and short strings are not.
 func TestIsFingerprint(t *testing.T) {
 	if !identity.IsFingerprint(identity.Fingerprint("ntok_a")) {
 		t.Fatal("a Fingerprint's output is not recognised as a fingerprint")
@@ -200,9 +171,6 @@ func TestIsFingerprint(t *testing.T) {
 	}
 }
 
-// TestFileFlatFixtureCompat pins the phase-0 shape: the committed
-// dev fixture (node_id → token, flat strings) opens, authenticates,
-// and reports no member binding.
 func TestFileFlatFixtureCompat(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tokens.json")
 	if err := os.WriteFile(
@@ -230,10 +198,6 @@ func TestFileFlatFixtureCompat(t *testing.T) {
 	}
 }
 
-// TestFileMintWriteShapeAndPerms pins the write half: mint and bind
-// persist in the entry-object shape, the file lands 0600, and a
-// second File handle (the same process re-reading, or the next
-// guildhall start) sees the minted node.
 func TestFileMintWriteShapeAndPerms(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tokens.json")
 	if err := os.WriteFile(
@@ -285,9 +249,6 @@ func TestFileMintWriteShapeAndPerms(t *testing.T) {
 	}
 }
 
-// TestFileRevocationByHandEdit pins the operator's revocation path:
-// deleting a line from the file takes effect at the next lookup,
-// with no restart and no store call.
 func TestFileRevocationByHandEdit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tokens.json")
 	if err := os.WriteFile(
@@ -309,8 +270,6 @@ func TestFileRevocationByHandEdit(t *testing.T) {
 	}
 }
 
-// TestFileRevoke pins the store's own revoke: the entry disappears
-// and revoking an unknown node errors.
 func TestFileRevoke(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tokens.json")
 	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
@@ -334,8 +293,6 @@ func TestFileRevoke(t *testing.T) {
 	}
 }
 
-// TestOpenFileRejectsBadShapes pins startup validation: a missing
-// file, a malformed file, and empty ids or tokens all fail OpenFile.
 func TestOpenFileRejectsBadShapes(t *testing.T) {
 	dir := t.TempDir()
 	cases := []struct {
@@ -363,9 +320,6 @@ func TestOpenFileRejectsBadShapes(t *testing.T) {
 	}
 }
 
-// TestFileMintAtomicNoTempLeftBehind pins the write path's hygiene:
-// a mint leaves exactly the store file in the directory, no temp
-// stragglers.
 func TestFileMintAtomicNoTempLeftBehind(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tokens.json")
@@ -385,8 +339,7 @@ func TestFileMintAtomicNoTempLeftBehind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The lock file stays — the write fence's residue, the same
-	// shape membertoken and apikey leave — but no temp file does.
+
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), ".lock") {
@@ -399,11 +352,8 @@ func TestFileMintAtomicNoTempLeftBehind(t *testing.T) {
 	}
 }
 
-// TestListBindings pins the account surface's inventory read (#55):
-// every stored node with its member binding, sorted by node id, no
-// token material in the rows — for both stores.
 func TestListBindings(t *testing.T) {
-	// The in-memory store.
+
 	m := identity.NewMap(map[string]string{"n_2": "ntok_b", "n_1": "ntok_a"})
 	if err := m.Bind("n_1", "alice"); err != nil {
 		t.Fatalf("Bind: %v", err)
@@ -425,7 +375,6 @@ func TestListBindings(t *testing.T) {
 		}
 	}
 
-	// The file store, over the rich shape the guildhall writes.
 	path := filepath.Join(t.TempDir(), "tokens.json")
 	body := `{"n_2": {"token": "ntok_b", "member": "bob"},` +
 		` "n_1": {"token": "ntok_a"}}`
@@ -450,7 +399,6 @@ func TestListBindings(t *testing.T) {
 		}
 	}
 
-	// An empty store lists an empty slice, not nil.
 	empty := identity.NewMap(nil)
 	got, err = empty.List()
 	if err != nil || got == nil || len(got) != 0 {
@@ -458,10 +406,6 @@ func TestListBindings(t *testing.T) {
 	}
 }
 
-// TestFileMintPreservesStoreMode pins the shared-store rule (#174):
-// a tokens file an operator made group-accessible keeps that mode
-// across the daemon's runtime mints — a rename that stamped 0600
-// would lock the operators out until the next boot.
 func TestFileMintPreservesStoreMode(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tokens.json")
 	if err := os.WriteFile(
@@ -471,8 +415,7 @@ func TestFileMintPreservesStoreMode(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	// WriteFile's mode runs under the umask; pin the shared shape
-	// the way an operator's chmod would.
+
 	if err := os.Chmod(path, 0o660); err != nil {
 		t.Fatal(err)
 	}
@@ -492,11 +435,6 @@ func TestFileMintPreservesStoreMode(t *testing.T) {
 	}
 }
 
-// TestRevokeMemberSweep pins the disable sweep's node-token half
-// (#186): every node bound to the member dies, the other members'
-// nodes stand, a member with no nodes sweeps an honest zero, and a
-// phase-0 flat entry — no member recorded — cannot be named by a
-// sweep and stays.
 func TestRevokeMemberSweep(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tokens.json")
 	body := `{
@@ -526,8 +464,6 @@ func TestRevokeMemberSweep(t *testing.T) {
 		t.Fatalf("bob node lookup = %q, %v; want bob, true", m, ok)
 	}
 
-	// A phase-0 flat entry carries no member, so a sweep cannot
-	// name it: it stays.
 	flatPath := filepath.Join(t.TempDir(), "flat.json")
 	if err := os.WriteFile(
 		flatPath, []byte(`{"n_flat": "ntok_flat"}`), 0o600,

@@ -22,11 +22,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/mail"
 )
 
-// TestInviteMailLane is the acceptance proof (#127): one mint
-// drives exactly one invite mail through a real SMTP conversation,
-// and the mail carries the signup URL, the sponsor and cosigner
-// names, the reason, and the expiry — proven against the scratch
-// relay, the same listener the founder-mail lane runs on.
 func TestInviteMailLane(t *testing.T) {
 	s := serveScratch(t)
 	srv, _, memberTokens := inviteHall(
@@ -86,10 +81,6 @@ func TestInviteMailLane(t *testing.T) {
 	}
 }
 
-// TestFounderSelfExecutes pins the prerogative: a one-member
-// guild's founder drafts and the invitation is minted at once —
-// sponsor and cosigner both the founder — while a non-founder's
-// draft waits at drafted even on the same hall.
 func TestFounderSelfExecutes(t *testing.T) {
 	sender := &fakeSender{}
 	srv, led, memberTokens := inviteHall(
@@ -116,7 +107,6 @@ func TestFounderSelfExecutes(t *testing.T) {
 		t.Fatalf("attestation = %+v, %v; founder on both legs", inv, err)
 	}
 
-	// A non-founder on the same hall drafts into the gate.
 	status, body = inviteDo(t, srv, memberTokens["ada"], http.MethodPost,
 		"/invitations",
 		`{"invitee":"dee","email":"dee@example.com","reason":"a friend"}`)
@@ -126,13 +116,8 @@ func TestFounderSelfExecutes(t *testing.T) {
 	}
 }
 
-// TestMailPosture pins the degradation paths: no relay configured —
-// the mint stands, the code is retrievable, no mail is pretended;
-// a dead relay — an error path, and the mint still stands with its
-// code.
 func TestMailPosture(t *testing.T) {
-	// Mail off: the founder's mint answers 201 with the code, and
-	// nothing was sent because nothing could be.
+
 	srv, _, memberTokens := inviteHall(t, strict(), "founder", nil, "founder")
 	status, body := inviteDo(t, srv, memberTokens["founder"], http.MethodPost,
 		"/invitations",

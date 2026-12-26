@@ -14,9 +14,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// runBox implements "guildhall box": one read, the box's balance. The
-// box is a member row like any other (#264), so its depth is the
-// plain journal projection — no special read, no stored number.
 func runBox(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) > 0 {
 		_ = cmd.Usage()

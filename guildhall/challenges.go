@@ -19,13 +19,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// openChallenges loads the probe file (#90) when the flag names one,
-// and returns nil,nil when it names nothing — a guildhall without a
-// probe file runs no scheduler, and the challenge rung stays
-// unminted. That is the valid shape for a dev deployment. The guild
-// key is loaded here: the same key that signs the catalog signs
-// every set. The caller prints and exits, like its other boot
-// failures.
 func openChallenges(cfg serverCfg, log *slog.Logger) (*challenge.Store, error) {
 	if cfg.challengesPath == "" {
 		return nil, nil
@@ -52,13 +45,6 @@ func openChallenges(cfg serverCfg, log *slog.Logger) (*challenge.Store, error) {
 	return st, nil
 }
 
-// challengeSchedulerOf builds the scheduler (#90) over an opened
-// store and the catalog's behavioral seam (#92), nil when there is
-// no store — a guildhall without a probe file wires no callback and
-// no mint, and the relay keeps the pre-#90 shape. A catalog without
-// answer keys judges structure alone: Profiles reads the private
-// view, and every reference the founder records sharpens the
-// verdict without a restart.
 func challengeSchedulerOf(
 	st *challenge.Store,
 	profiles challenge.Profiles,
@@ -109,9 +95,6 @@ func challengeVerdictsOf(s *challenge.Scheduler) relay.Verdicts {
 	return s
 }
 
-// startChallenges runs the scheduler loop (#90) until shutdown
-// cancels it: rotate on cadence, dispatch what is due, judge what
-// comes back. The hub callback carries the results in.
 func startChallenges(s *challenge.Scheduler) context.CancelFunc {
 	ctx, cancel := context.WithCancel(context.Background())
 	if s != nil {
@@ -120,10 +103,6 @@ func startChallenges(s *challenge.Scheduler) context.CancelFunc {
 	return cancel
 }
 
-// openCuratedStores opens the two founder-curated files the boot
-// needs — the catalog (#42) and the challenge probe store (#90) —
-// both validated and signed before anything trusts them. The file
-// watches start later, after the listener is up.
 func openCuratedStores(
 	cfg serverCfg,
 	log *slog.Logger,

@@ -18,8 +18,6 @@ import (
 // --- groat face value, and the x-guild-* extras additive only —
 // --- the OpenAI tolerance rule, both ways.
 
-// modelsResp is the full client view of one list response, guild
-// extensions included.
 type modelsResp struct {
 	Object string            `json:"object"`
 	Data   []modelsEntryFull `json:"data"`
@@ -42,10 +40,6 @@ type modelsEntryFull struct {
 	XGuildContext         int   `json:"x-guild-context"`
 }
 
-// openAIModel is the strict standard-client view: only the fields
-// the OpenAI contract names. The endpoint's answer must decode
-// into it whole — that is the tolerance rule from the client's
-// side, pinned.
 type openAIModel struct {
 	ID      string `json:"id"`
 	Object  string `json:"object"`
@@ -53,7 +47,6 @@ type openAIModel struct {
 	OwnedBy string `json:"owned_by"`
 }
 
-// getModels fetches and decodes one /v1/models response.
 func getModels(t *testing.T, srv *httptest.Server) modelsResp {
 	t.Helper()
 	resp, err := http.Get(srv.URL + "/v1/models")
@@ -71,8 +64,6 @@ func getModels(t *testing.T, srv *httptest.Server) modelsResp {
 	return list
 }
 
-// advertiseQueued sends one capacity frame with slots and a queue
-// depth — the shape the label's live-state reads.
 func (n *fakeNode) advertiseQueued(
 	state string,
 	depth int,
@@ -92,7 +83,6 @@ func (n *fakeNode) advertiseQueued(
 	})
 }
 
-// entryOf finds one entry by id in a decoded list.
 func entryOf(t *testing.T, list modelsResp, id string) modelsEntryFull {
 	t.Helper()
 	for _, e := range list.Data {
@@ -104,16 +94,9 @@ func entryOf(t *testing.T, list modelsResp, id string) modelsEntryFull {
 	return modelsEntryFull{}
 }
 
-// TestModelsListServesCatalog pins the list shape and field
-// contract against a seeded catalog with one honest node serving
-// both models: the OpenAI list shape, the manifest ids verbatim in
-// curation order, stable ranks, the cost at groat face value —
-// and the served set's live state (one node hot, its own queue
-// report). The no-nodes posture is TestModelsUnservedAbsent's.
 func TestModelsListServesCatalog(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		// fakeRates orders entries by id: m-alpha first, m-beta
-		// second — the ranks below follow that curation order.
+
 		"m-alpha": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
@@ -167,8 +150,7 @@ func TestModelsListServesCatalog(t *testing.T) {
 				i,
 			)
 		}
-		// Cost at groat face value: the manifest price, exactly —
-		// no conversion, no fallback to the flag seam.
+
 		want := []protocol.Price{
 			{InPer1k: 1, OutPer1k: 2}, {InPer1k: 3, OutPer1k: 30},
 		}[i]
@@ -191,8 +173,7 @@ func TestModelsListServesCatalog(t *testing.T) {
 				e.XGuildQueueDepth,
 			)
 		}
-		// The catalog's context window rides out verbatim (#188):
-		// the fake's entries all carry 32768.
+
 		if e.XGuildContext != 32768 {
 			t.Fatalf(
 				"%s: x-guild-context %d, want 32768 — the manifest's",
@@ -202,7 +183,6 @@ func TestModelsListServesCatalog(t *testing.T) {
 		}
 	}
 
-	// Rank is stable: a second read ranks the same models the same.
 	again := getModels(t, srv)
 	for _, e := range again.Data {
 		if e.Rank != entryOf(t, list, e.ID).Rank {
@@ -220,8 +200,7 @@ func TestModelsListServesCatalog(t *testing.T) {
 // renumber the survivors, or every connect would churn the order.
 func TestModelsUnservedAbsent(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		// fakeRates sorts by id: m-cold is curation index 0,
-		// m-served index 1 — the served entry's rank below.
+
 		"m-cold": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
@@ -258,10 +237,6 @@ func TestModelsUnservedAbsent(t *testing.T) {
 	}
 }
 
-// TestModelsDisconnectRemovesModels pins the served set's liveness
-// (#179): a node disconnect removes its models from the list at the
-// next request, and a reconnect restores them. The shrink is
-// honesty — clients treat an unlisted model as uncalled.
 func TestModelsDisconnectRemovesModels(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-ok": {
@@ -292,8 +267,6 @@ func TestModelsDisconnectRemovesModels(t *testing.T) {
 			len(list.Data))
 	}
 
-	// A reconnect restores the model: the new dial re-advertises,
-	// and the intersection refills.
 	n2 := dialFakeNode(t, srv, "n_a")
 	n2.advertiseQueued(protocol.NodeStateActive, 1, slot)
 	waitActive(t, h, "n_a")
@@ -302,13 +275,6 @@ func TestModelsDisconnectRemovesModels(t *testing.T) {
 	}
 }
 
-// TestModelsDeclaredRungServes pins the served set's rung scoping
-// (#179 under #44/#84): the digest proof gates only the rung that
-// claims hashed bytes. A declared slot names no bytes, so nothing
-// is attestable, and the router routes it (TestDeclaredSlotRoutes
-// WithoutDigest) — refusing the count here would hide a routable
-// model from the list, the mirror image of the lie this issue
-// kills. Only a hash-verified slot's digest is judged.
 func TestModelsDeclaredRungServes(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-decl": {
@@ -322,9 +288,7 @@ func TestModelsDeclaredRungServes(t *testing.T) {
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseQueued(protocol.NodeStateActive, 1, []protocol.ModelSlot{
-		// Declared rung, digest empty — the wire shape a declared
-		// slot carries. A foreign digest reads the same: no bytes
-		// are claimed, so none are judged.
+
 		{ID: "m-decl", SlotsFree: 1, Digest: "",
 			Assurance: protocol.AssuranceDeclared},
 	})
@@ -337,11 +301,6 @@ func TestModelsDeclaredRungServes(t *testing.T) {
 	}
 }
 
-// TestModelsCatalogNoNodesEmpty pins the steady state between
-// catalog and registry: a Book of Rates configured with nothing
-// connected is an honest empty list (#179) — the shape, not an
-// error — and a lone paused node serves nothing, so it stays
-// empty.
 func TestModelsCatalogNoNodesEmpty(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-ok": {
@@ -375,16 +334,6 @@ func TestModelsCatalogNoNodesEmpty(t *testing.T) {
 	}
 }
 
-// TestModelsLabelLeaksLiveState pins the label's live state: nodes
-// hot counts the connected, active nodes whose advertisement
-// carries the model under its manifest digest (a slot with a
-// foreign digest is as unroutable as it is uncounted, #44 — at the
-// hash rung, which is what this slot claims), the
-// queue figure sums the hot nodes' own queue reports, and the list
-// itself serves the intersection (#179): a node advertising a
-// catalog-listed model under a lying digest serves nothing, so its
-// model is absent, and a model the catalog does not list never
-// appears.
 func TestModelsLabelLeaksLiveState(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-ok": {
@@ -401,9 +350,7 @@ func TestModelsLabelLeaksLiveState(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
-	// n_a is honest; n_b carries the honest slot, a foreign-digest
-	// slot for a listed model, and a slot for a model the catalog
-	// does not list at all.
+
 	n_a := dialFakeNode(t, srv, "n_a")
 	n_a.advertiseQueued(protocol.NodeStateActive, 3, []protocol.ModelSlot{
 		{
@@ -452,9 +399,6 @@ func TestModelsLabelLeaksLiveState(t *testing.T) {
 	}
 }
 
-// TestModelsLabelSingularNode pins the singular phrasing and the
-// state filter: a paused node holds the model warm but serves
-// nothing, so it is not hot.
 func TestModelsLabelSingularNode(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-ok": {
@@ -485,8 +429,7 @@ func TestModelsLabelSingularNode(t *testing.T) {
 		},
 	})
 	waitActive(t, h, "n_a")
-	// n_b is paused, deliberately: wait for its ad to land (the
-	// state the label must refuse), not for active.
+
 	for i := 0; i < 100; i++ {
 		if n, ok := h.Get("n_b"); ok && n.Capacity != nil {
 			break
@@ -504,10 +447,6 @@ func TestModelsLabelSingularNode(t *testing.T) {
 	}
 }
 
-// TestModelsStandardClientTolerance pins the tolerance rule from
-// the client's side: the endpoint's answer decodes, whole, into
-// the strict OpenAI shape — the x-guild-* and label/rank extras
-// are additive only, ignorable by any standard client.
 func TestModelsStandardClientTolerance(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-alpha": {
@@ -544,9 +483,6 @@ func TestModelsStandardClientTolerance(t *testing.T) {
 	}
 }
 
-// TestModelsMethodNotAllowed pins the method gate: the endpoint is
-// a read, GET only, answered in the OpenAI error shape — with the
-// Allow header naming the one method that works.
 func TestModelsMethodNotAllowed(t *testing.T) {
 	_, srv := startRelay(t, nil)
 	resp, err := http.Post(
@@ -579,9 +515,6 @@ func TestModelsMethodNotAllowed(t *testing.T) {
 	}
 }
 
-// TestModelsNoCatalogEmpty pins the no-catalog posture: the list
-// endpoint still answers — an honest empty list, the pre-catalog
-// guildhall's nothing, not an error.
 func TestModelsNoCatalogEmpty(t *testing.T) {
 	_, srv := startRelay(t, nil)
 	list := getModels(t, srv)

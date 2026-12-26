@@ -132,9 +132,6 @@ func (p *Proposer) CatalogChanged() {
 	}()
 }
 
-// scan walks the lanes: skip the cataloged (reporting a collapsed
-// variant, #206), skip the lane-less, measure the rest, send what
-// measures clean.
 func (p *Proposer) scan() {
 	for i := range p.lanes {
 		lane := &p.lanes[i]
@@ -215,24 +212,6 @@ func (p *Proposer) scan() {
 	}
 }
 
-// reportCollapse logs a lane the catalog already carries at a
-// different serving config (#206). The lane is not proposed: its id
-// belongs to a blessed entry. But when a serving word both sides
-// state contradicts that entry's, the variant collapsed onto
-// someone else's id, and the approval-time digest rule cannot see
-// it: the same bytes at a different window hash identical. The
-// journal reports the collision and both sets of facts, so the
-// member can rename the lane to a fresh id carrying their context.
-// The comparison is per stated word, the way checkWords and
-// judgeWords compare (#147): quant folds case, context is exact.
-// checkWords exempts container-carrying configs from the quant
-// comparison — at the hash rung the bytes arbitrate — and the
-// guard has no such exemption: a stale or multi-set entry word
-// can draw rename advice the founder would resolve by correcting
-// the word instead. The line is advisory; the lane is skipped
-// either way.
-// A lane stating no facts claims nothing to compare, and a lane
-// matching the entry is a true duplicate: both skip quietly.
 func (p *Proposer) reportCollapse(entry protocol.ModelEntry, lane *Lane) {
 	quantDiffers := lane.Quant != "" && entry.Quant != "" &&
 		!strings.EqualFold(lane.Quant, entry.Quant)
@@ -253,10 +232,6 @@ func (p *Proposer) reportCollapse(entry protocol.ModelEntry, lane *Lane) {
 	)
 }
 
-// measureLane enumerates and hashes one lane's container set: the
-// files the declared directory holds for that format, in a stable
-// order (a marker-quant format's quant config first, then the index,
-// then shards sorted by name; single containers alone).
 func measureLane(
 	lane *Lane,
 	hash verify.HashFunc,
@@ -298,13 +273,6 @@ func ContainerFiles(
 	return containerFiles(container, dir)
 }
 
-// containerFiles names the files one container format's set is made
-// of, as found in dir. The formats are the catalog's own (#89):
-// gguf and rad are one container file; safetensors and exl2 are the
-// index plus the shards it names, or a single bare shard; exl3 and
-// nvfp4 lead with their quant config marker (#143). Ambiguity
-// refuses: two gguf files in one directory name no single artifact,
-// and the founder must never guess which.
 func containerFiles(container, dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -337,12 +305,6 @@ func containerFiles(container, dir string) ([]string, error) {
 	}
 }
 
-// quantMarkerSet names the files one marker-quant set is made of:
-// the format's quant config (the bytes that say how the shards
-// decode), then the safetensors set beside it — the index plus the
-// shards it names, or a single bare shard. A directory without the
-// marker is a plain safetensors set: declare it safetensors, not a
-// quant format.
 func quantMarkerSet(
 	marker, container string,
 	names []string,
@@ -369,8 +331,6 @@ func quantMarkerSet(
 	return append([]string{marker}, files...), nil
 }
 
-// oneOf returns the directory's single file with that extension —
-// zero or two is a refusal, not a guess.
 func oneOf(names []string, ext, container, dir string) ([]string, error) {
 	var found []string
 	for _, n := range names {
@@ -401,11 +361,6 @@ type safetensorsIndex struct {
 	WeightMap map[string]string `json:"weight_map"`
 }
 
-// safetensorsSet names the safetensors files one set is made of:
-// the index plus the distinct shards it names (index first, the
-// canonical order), or a single bare model.safetensors when no
-// index exists. The container word names the declared lane in the
-// errors — an exl2 lane's errors say exl2.
 func safetensorsSet(
 	container string,
 	names []string,

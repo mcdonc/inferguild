@@ -134,7 +134,6 @@ type Config struct {
 	OnNodeDown func(nodeID string)
 }
 
-// setDefaults completes the zero fields from the Default* constants.
 func (c *Config) setDefaults() {
 	if c.Store == nil {
 		c.Store = identity.NewMap(c.Tokens)
@@ -228,28 +227,18 @@ type handlers struct {
 	onNodeDown func(nodeID string)
 }
 
-// onChallenge forwards a validated challenge.result to the scheduler
-// callback, when one is wired (§9, #90).
 func (h *Hub) onChallenge(nodeID string, msg *protocol.ChallengeResult) {
 	if cb := h.cfg.OnChallenge; cb != nil {
 		cb(nodeID, msg)
 	}
 }
 
-// onCapacity forwards a validated capacity advertisement to the
-// registry observer's callback, when one is wired (#270) — the
-// commitment tracker's feed. The registry does not always hold the
-// ad first: a stale session's frame reaches the observer even when
-// updateCapacity no-ops, so the callback sees the validated frame,
-// not necessarily the one the registry stored.
 func (h *Hub) onCapacity(nodeID string, c *protocol.Capacity) {
 	if cb := h.cfg.OnCapacity; cb != nil {
 		cb(nodeID, c)
 	}
 }
 
-// onProposal forwards a validated model.propose to the hall's queue
-// callback, when one is wired (§11, #119).
 func (h *Hub) onProposal(nodeID string, msg *protocol.ModelPropose) {
 	if cb := h.cfg.OnProposal; cb != nil {
 		cb(nodeID, msg)
@@ -329,7 +318,6 @@ func (h *Hub) Handler() http.Handler {
 	})
 }
 
-// isClosed reports whether Close has begun.
 func (h *Hub) isClosed() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -393,8 +381,6 @@ func (h *Hub) Close() {
 	h.done.Wait()
 }
 
-// nextMID returns a message id for a frame this hub sends: opaque and
-// unique per sender is the envelope's whole requirement.
 func (h *Hub) nextMID() string {
 	return "gh_" + strconv.FormatInt(h.mid.Add(1), 10)
 }
@@ -449,9 +435,6 @@ func (h *Hub) register(s *session) (replaced *session) {
 	return replaced
 }
 
-// updateCapacity records s's advertisement: state, GPU, models, slots
-// — the whole frame, stored for later subissues, never acted on. Only
-// the owning session writes it.
 func (h *Hub) updateCapacity(s *session, c *protocol.Capacity) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -516,7 +499,6 @@ func pruneAdvertisedMemory(m map[string]time.Time) {
 	}
 }
 
-// touch records that s was heard from (a pong, or any valid frame).
 func (h *Hub) touch(s *session) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -550,8 +532,6 @@ func (n Node) snapshot() Node {
 	return out
 }
 
-// copyCapacity deep-copies a capacity advertisement. A nil
-// advertisement copies as nil.
 func copyCapacity(c *protocol.Capacity) *protocol.Capacity {
 	if c == nil {
 		return nil
@@ -562,7 +542,6 @@ func copyCapacity(c *protocol.Capacity) *protocol.Capacity {
 	return &out
 }
 
-// copyStringFloatMap copies a bench map (nil preserves as nil).
 func copyStringFloatMap(m map[string]float64) map[string]float64 {
 	if m == nil {
 		return nil
@@ -574,8 +553,6 @@ func copyStringFloatMap(m map[string]float64) map[string]float64 {
 	return out
 }
 
-// copyStringTimeMap copies the restart window's memory (#317); nil
-// preserves as nil, the same contract as the bench copy above.
 func copyStringTimeMap(m map[string]time.Time) map[string]time.Time {
 	if m == nil {
 		return nil

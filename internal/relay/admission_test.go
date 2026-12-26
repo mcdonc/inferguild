@@ -12,18 +12,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #62: the admission gate over a real hub and relay — a node
-// --- whose measured decode rate sits below the model's tier floor
-// --- loses its session pins; a cold node is never gated; a
-// --- healthy node keeps its pins indefinitely.
-
-// serveDecodeJobs answers every job.start with a first delta, then
-// decode deltas spaced a couple of milliseconds apart — a stream
-// the relay can measure. Each job carries 32 decode tokens (four
-// 32-byte deltas at one token per four bytes); the first delta's
-// byte is the excluded prefill-shaped half. Exactly one reader per
-// node connection: the fixture's reader owns n_b for the test's
-// whole life.
 func serveDecodeJobs(n *fakeNode, seen chan *protocol.JobStart) {
 	go func() {
 		for {
@@ -51,11 +39,6 @@ func serveDecodeJobs(n *fakeNode, seen chan *protocol.JobStart) {
 	}()
 }
 
-// admissionFixture brings up n_b serving m-q4 under a tier floor,
-// gives it the first request over a measurable decode stream (the
-// pin forms there, and that job leaves the first sample), then
-// brings up n_a — which sorts first — advertising the same model.
-// n_a has no reader: the test attaches exactly one.
 func admissionFixture(
 	t *testing.T,
 	floor float64,
@@ -90,19 +73,11 @@ func admissionFixture(
 	return h, srv, nA, jobsB
 }
 
-// TestAdmissionGateEvictsTheSlowPinnedHome pins the eviction: with
-// the floor far above what any honest stream measures, the pinned
-// home serves until the hysteresis is full — three measured jobs —
-// and the next request routes elsewhere. The pin does not come
-// back: a gated node stops attracting pins, and the node the
-// session moved to keeps serving while it measures honestly.
 func TestAdmissionGateEvictsTheSlowPinnedHome(t *testing.T) {
 	_, srv, nA, jobsB := admissionFixture(t, 1e9)
 	jobsA := make(chan *protocol.JobStart, 8)
 	serveDecodeJobs(nA, jobsA)
 
-	// Two follow-ups land home: one sample then two — the
-	// hysteresis floor is three, so nothing is judged yet.
 	for i := 0; i < 2; i++ {
 		followUp(t, srv)
 		select {
@@ -117,9 +92,6 @@ func TestAdmissionGateEvictsTheSlowPinnedHome(t *testing.T) {
 		)
 	}
 
-	// The third follow-up is the eviction: the hysteresis is full
-	// (the setup job left the first sample, each follow-up another),
-	// so the gate fires on this pick and the session moves.
 	followUp(t, srv)
 	select {
 	case <-jobsA:
@@ -128,9 +100,6 @@ func TestAdmissionGateEvictsTheSlowPinnedHome(t *testing.T) {
 	}
 	noJob(t, jobsB, "the gated home took a job after all")
 
-	// The new home keeps the session: it measures honestly, far
-	// under a floor only genuine slowness can meet, for as long as
-	// this test watches.
 	followUp(t, srv)
 	select {
 	case <-jobsA:
@@ -140,9 +109,6 @@ func TestAdmissionGateEvictsTheSlowPinnedHome(t *testing.T) {
 	noJob(t, jobsB, "the gated home took a job later")
 }
 
-// TestAdmissionColdNodeIsNeverGated pins the cold-start rule: a
-// node with no recent samples routes even under a floor nothing
-// could meet — the first job after idle must be allowed to measure.
 func TestAdmissionColdNodeIsNeverGated(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {digest: "sha256:ok", hasFloor: true, floor: 1e9},
@@ -170,14 +136,11 @@ func TestAdmissionColdNodeIsNeverGated(t *testing.T) {
 	}
 }
 
-// TestAdmissionHealthyHomeKeepsItsPins pins the other half of the
-// issue's acceptance: a node measuring above the floor keeps its
-// session pins indefinitely, whatever the gate is watching.
 func TestAdmissionHealthyHomeKeepsItsPins(t *testing.T) {
 	_, srv, _, jobsB := admissionFixture(
 		t,
 		1,
-	) // 1 tok/s: any real stream clears it
+	)
 
 	for i := 0; i < 5; i++ {
 		followUp(t, srv)
@@ -237,8 +200,6 @@ func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
 		}
 	}()
 
-	// The pin forms on n_b with the first timed-out request, and two
-	// more requests fill the hysteresis. Each answers 502.
 	for i := 0; i < 3; i++ {
 		resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 		if resp.StatusCode != http.StatusBadGateway {
@@ -256,8 +217,6 @@ func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
 		}
 	}
 
-	// The gate has its evidence from the timeouts. The compliant
-	// backup takes the next request; the stalled home sees nothing.
 	nA := dialFakeNode(t, srv, "n_a")
 	nA.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_a")

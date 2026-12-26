@@ -129,8 +129,6 @@ func (f *File) Clear() error {
 	return nil
 }
 
-// load reads and validates the file: a node id and a token, both
-// non-empty — half an identity would hello as nobody.
 func load(path string) (nodeFile, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {

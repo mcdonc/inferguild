@@ -54,7 +54,6 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// newLogger builds a Debug-level text logger into buf.
 func newLogger(buf *syncBuffer) *slog.Logger {
 	return slog.New(
 		slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}),
@@ -81,10 +80,6 @@ func testConfig() dial.Config {
 	}
 }
 
-// testCapacity is the library tests' own advertisement content —
-// the dialer's shipped stub is gone (#21 deleted it), so the tests
-// supply a frame the way main does: a visibly live node with an
-// honest cpu label and nothing loaded.
 func testCapacity() *protocol.Capacity {
 	return &protocol.Capacity{
 		State: protocol.NodeStateActive,
@@ -93,8 +88,6 @@ func testCapacity() *protocol.Capacity {
 	}
 }
 
-// startTestHub mounts a real hub behind a real httptest server —
-// the acceptance shape from issue #12: a real guildhall, not a fake.
 func startTestHub(
 	t *testing.T,
 	mutate func(*hub.Config),
@@ -113,8 +106,6 @@ func startTestHub(
 	return h, srv
 }
 
-// runDialer runs d until the test ends or stop is called, and
-// returns a function that cancels it and waits for Run to return.
 func runDialer(t *testing.T, d *dial.Dialer) (stop func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -146,9 +137,6 @@ func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
 	t.Errorf("timed out waiting for %s", what)
 }
 
-// TestConnectRegistersNode is the happy path: a real hub, a real
-// dialer — hello, welcome, and the node active in the guildhall's
-// registry with its advertisement (issue #12's acceptance).
 func TestConnectRegistersNode(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	cfg := testConfig()
@@ -164,8 +152,6 @@ func TestConnectRegistersNode(t *testing.T) {
 	if n.LastSeen.IsZero() {
 		t.Error("registry LastSeen is zero after the first capacity")
 	}
-	// The tests' advertisement, pinned through the wire: active, cpu
-	// (never an overclaim), nothing measured or loaded, empty queue.
 	c := n.Capacity
 	if c == nil {
 		t.Fatal("registry capacity is nil")
@@ -186,10 +172,6 @@ func TestConnectRegistersNode(t *testing.T) {
 	}
 }
 
-// TestHeartbeatCadence pins that the advertisement cadence follows
-// the heartbeat (the override in tests), not a free-running ticker:
-// a fast heartbeat advances the registry's LastSeen, a slow one
-// does not.
 func TestHeartbeatCadence(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	cfg := testConfig()
@@ -202,16 +184,13 @@ func TestHeartbeatCadence(t *testing.T) {
 		return ok && n.State == protocol.NodeStateActive
 	})
 	first, _ := h.Get(testNodeID)
-	time.Sleep(120 * time.Millisecond) // ~5 ticks at 25ms
+	time.Sleep(120 * time.Millisecond)
 	second, _ := h.Get(testNodeID)
 	if !second.LastSeen.After(first.LastSeen) {
 		t.Error("LastSeen did not advance over 120ms of 25ms heartbeats")
 	}
 	stop()
 
-	// Control: a 10s heartbeat sends exactly the one immediate
-	// advertisement; nothing else touches LastSeen within the window
-	// (the hub pings at 20s).
 	cfg.Heartbeat = 10 * time.Second
 	cfg.Capacity = func() *protocol.Capacity {
 		// A distinctive advertisement: its arrival in the registry is
@@ -240,12 +219,8 @@ func TestHeartbeatCadence(t *testing.T) {
 	stop2()
 }
 
-// TestRetryAfterDialFailure pins the reconnect loop against a dead
-// guildhall: attempts continue forever on the (compounding)
-// schedule — several within the window, and no hot loop.
 func TestRetryAfterDialFailure(t *testing.T) {
-	// A listener that accepts and immediately closes: the dial
-	// itself fails, never the handshake.
+
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -272,8 +247,7 @@ func TestRetryAfterDialFailure(t *testing.T) {
 
 	time.Sleep(500 * time.Millisecond)
 	got := conns.Load()
-	// Compounding schedule: ~12 attempts in 500ms. A hot loop gives
-	// 50+; a stalled loop gives 1.
+
 	if got < 6 {
 		t.Errorf("only %d dial attempts in 500ms — not retrying", got)
 	}
@@ -288,10 +262,6 @@ func TestRetryAfterDialFailure(t *testing.T) {
 	}
 }
 
-// TestBackoffResetsAfterCleanSession pins the reset rule: a
-// connection whose handshake completed counts as success, so a
-// guildhall that welcomes then dies is retried at the floor every
-// time, not on a compounding schedule.
 func TestBackoffResetsAfterCleanSession(t *testing.T) {
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		if hello := f.readHello(conn); hello != nil &&
@@ -310,8 +280,7 @@ func TestBackoffResetsAfterCleanSession(t *testing.T) {
 
 	time.Sleep(250 * time.Millisecond)
 	got := f.conns.Load()
-	// Floor resets each time: ~25 attempts in 250ms. Compounding
-	// (10+20+40+80...) gives at most 7.
+
 	if got < 15 {
 		t.Errorf(
 			"only %d connections in 250ms — backoff is compounding across clean "+
@@ -325,10 +294,6 @@ func TestBackoffResetsAfterCleanSession(t *testing.T) {
 	stop()
 }
 
-// TestAuthFailedRetries uses the real hub with no token for this
-// node: every hello is rejected auth_failed, the dialer retries on
-// the backoff schedule, the code reaches its log, and the token
-// reaches no log on either side.
 func TestAuthFailedRetries(t *testing.T) {
 	hubLog := &syncBuffer{}
 	_, srv := startTestHub(t, func(c *hub.Config) {
@@ -350,7 +315,7 @@ func TestAuthFailedRetries(t *testing.T) {
 			"the dialer's log never names auth_failed — the operator's clue is missing",
 		)
 	}
-	// Bearer secrecy, both sides.
+
 	if strings.Contains(dialLog.String(), testToken) {
 		t.Error("the dialer's log contains the token")
 	}
@@ -360,10 +325,6 @@ func TestAuthFailedRetries(t *testing.T) {
 	stop()
 }
 
-// TestGuildhallRestart pins the reconnect promise: the guildhall
-// goes away (its session is closed), comes back on the same
-// address, and the daemon reconnects and re-advertises — the
-// registry of the new hub shows it active again.
 func TestGuildhallRestart(t *testing.T) {
 	var current atomic.Value
 	hub1 := hub.New(
@@ -389,9 +350,7 @@ func TestGuildhallRestart(t *testing.T) {
 		n, ok := hub1.Get(testNodeID)
 		return ok && n.Connected
 	})
-	// The restart: new hub answers the endpoint, old hub tears its
-	// session down — a process dying and its successor taking the
-	// port, from the daemon's side of the socket.
+
 	hub2Handler := hub2.Handler()
 	current.Store(hub2Handler)
 	hub1.Close()
@@ -406,10 +365,6 @@ func TestGuildhallRestart(t *testing.T) {
 	stop()
 }
 
-// fakeGuildhall is a scriptable guildhall for the frames the real
-// hub cannot be made to send a v1 dialer (a future-version welcome,
-// silent bad frames) — every frame it sends is protocol.Marshal'd,
-// so no fixture drifts from the wire.
 type fakeGuildhall struct {
 	t      *testing.T
 	srv    *httptest.Server
@@ -418,7 +373,6 @@ type fakeGuildhall struct {
 	hold   chan struct{}
 }
 
-// startFake serves one script per connection.
 func startFake(
 	t *testing.T,
 	script func(*fakeGuildhall, *websocket.Conn),
@@ -443,16 +397,8 @@ func startFake(
 	return f
 }
 
-// url returns the /node WebSocket URL.
 func (f *fakeGuildhall) url() string { return f.srv.URL + "/node" }
 
-// readHello reads and decodes the first frame, failing the test on
-// anything that is not the dialer's hello. A read error returns nil
-// quietly: the dialer tears connections down during retries and at
-// shutdown, and an EOF on an abandoned connection is not a protocol
-// event — scripts no-op on nil, and the test's behavioral
-// assertions (retries happen) still catch a dialer that never says
-// hello.
 func (f *fakeGuildhall) readHello(conn *websocket.Conn) *protocol.Hello {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -480,7 +426,6 @@ func (f *fakeGuildhall) readHello(conn *websocket.Conn) *protocol.Hello {
 	return hello
 }
 
-// send marshals and writes one frame.
 func (f *fakeGuildhall) send(conn *websocket.Conn, msg protocol.Message) {
 	b, err := protocol.Marshal(msg)
 	if err != nil {
@@ -490,17 +435,12 @@ func (f *fakeGuildhall) send(conn *websocket.Conn, msg protocol.Message) {
 	f.sendRaw(conn, b)
 }
 
-// sendRaw writes bytes the fake guildhall crafted itself. Write
-// errors are quiet: the dialer abandons connections during retries
-// and shutdown, and a write to a closed socket is that, not a
-// protocol event.
 func (f *fakeGuildhall) sendRaw(conn *websocket.Conn, b []byte) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	_ = conn.Write(ctx, websocket.MessageText, b)
 }
 
-// welcomeFrame is the guildhall's side of §1.
 func welcomeFrame() *protocol.Welcome {
 	now := time.Now().UTC()
 	return &protocol.Welcome{
@@ -516,7 +456,6 @@ func welcomeFrame() *protocol.Welcome {
 	}
 }
 
-// errorFrame is §7's session-level rejection.
 func errorFrame(code string) *protocol.Error {
 	return &protocol.Error{
 		Envelope: protocol.Envelope{
@@ -530,10 +469,6 @@ func errorFrame(code string) *protocol.Error {
 	}
 }
 
-// TestRejectedHelloRetries pins the reaction to session-level
-// rejections in the handshake: close, retry on the schedule — for
-// unsupported_version (§7) and for a welcome at a version this
-// build cannot speak (the N−1 rule read from the daemon's side).
 func TestRejectedHelloRetries(t *testing.T) {
 	for name, reply := range map[string]func(
 		f *fakeGuildhall, conn *websocket.Conn,
@@ -547,9 +482,7 @@ func TestRejectedHelloRetries(t *testing.T) {
 			f.readHello(conn)
 			w := welcomeFrame()
 			w.V = protocol.Version + 1
-			// Raw json, not protocol.Marshal: a future-version guildhall
-			// writes bytes this build's Marshal refuses on purpose —
-			// that refusal is exactly what the dialer must survive.
+
 			b, err := json.Marshal(w)
 			if err != nil {
 				f.t.Fatalf("marshal future welcome: %v", err)
@@ -588,7 +521,7 @@ func TestRejectedHelloRetries(t *testing.T) {
 func TestWelcomeTimeout(t *testing.T) {
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		f.readHello(conn)
-		<-f.hold // never answer
+		<-f.hold
 	})
 	cfg := testConfig()
 	cfg.URL = f.url()
@@ -601,15 +534,12 @@ func TestWelcomeTimeout(t *testing.T) {
 	stop()
 }
 
-// TestBadFramesNotFatal pins the steady-state tolerance: a guildhall
-// that sends garbage text and a binary frame keeps its session —
-// the daemon logs, survives, and keeps advertising.
 func TestBadFramesNotFatal(t *testing.T) {
 	var capacity atomic.Int64
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		f.readHello(conn)
 		f.send(conn, welcomeFrame())
-		// Junk on the wire, both failure shapes at once.
+
 		wctx, wcancel := context.WithTimeout(
 			context.Background(),
 			2*time.Second,
@@ -629,7 +559,7 @@ func TestBadFramesNotFatal(t *testing.T) {
 		); err != nil {
 			f.t.Errorf("write binary: %v", err)
 		}
-		// Read until the session ends; count capacity frames.
+
 		rctx, rcancel := context.WithCancel(context.Background())
 		defer rcancel()
 		go func() { <-f.hold; rcancel() }()
@@ -664,14 +594,11 @@ func TestBadFramesNotFatal(t *testing.T) {
 	stop()
 }
 
-// TestHalfOpenDetection pins the outbound liveness: a guildhall
-// that stops reading answers no pings, so the daemon's own ping
-// loop detects the half-open connection and redials.
 func TestHalfOpenDetection(t *testing.T) {
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		f.readHello(conn)
 		f.send(conn, welcomeFrame())
-		<-f.hold // hold the socket open, read nothing: the deaf guildhall
+		<-f.hold
 	})
 	logBuf := &syncBuffer{}
 	cfg := testConfig()
@@ -691,13 +618,6 @@ func TestHalfOpenDetection(t *testing.T) {
 	stop()
 }
 
-// TestWireHeartbeatHonored pins the wire cadence end-to-end: with
-// no Config override, the daemon advertises on welcome.heartbeat_s —
-// the fake's welcome says 1s, so a second capacity frame arrives
-// only if the wire value (not a free-running or override-driven
-// ticker) drives the loop. This test alone would not catch a
-// dropped seconds conversion; session_internal_test.go's
-// TestDecodeWelcomeWireCadence owns that half of the pair.
 func TestWireHeartbeatHonored(t *testing.T) {
 	var capacity atomic.Int64
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
@@ -723,7 +643,7 @@ func TestWireHeartbeatHonored(t *testing.T) {
 	})
 	cfg := testConfig()
 	cfg.URL = f.url()
-	cfg.Heartbeat = 0 // honor the wire: the fake's welcome says 1s
+	cfg.Heartbeat = 0
 	d := dial.New(cfg)
 	stop := runDialer(t, d)
 	poll(
@@ -748,7 +668,7 @@ func TestNilCapacityCallbackSkipped(t *testing.T) {
 	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
 		f.readHello(conn)
 		f.send(conn, welcomeFrame())
-		<-f.hold // keep the session alive; nothing more to do
+		<-f.hold
 	})
 	logBuf := &syncBuffer{}
 	cfg := testConfig()
@@ -769,8 +689,6 @@ func TestNilCapacityCallbackSkipped(t *testing.T) {
 	stop()
 }
 
-// TestConfigErrors pins fail-fast: an empty URL or nil credentials
-// returns an error instead of retrying forever.
 func TestConfigErrors(t *testing.T) {
 	for name, mutate := range map[string]func(*dial.Config){
 		"no URL":         func(c *dial.Config) { c.URL = "" },
@@ -778,7 +696,7 @@ func TestConfigErrors(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := testConfig()
-			cfg.URL = "ws://127.0.0.1:1/node" // would fail if dialed
+			cfg.URL = "ws://127.0.0.1:1/node"
 			mutate(&cfg)
 			d := dial.New(cfg)
 			ctx, cancel := context.WithTimeout(
@@ -796,13 +714,6 @@ func TestConfigErrors(t *testing.T) {
 	}
 }
 
-// TestInvalidCapacityFrameSkipped pins §3's shape validation at the
-// wire: a frame with an unknown state, a tier phase 0 does not
-// serve, or a body over the hub's read limit is never sent — the
-// registry stores nothing from it — while the session itself stays
-// up, and the callback's next good frame lands normally. The
-// pluggable callback can return anything; the dialer is the one
-// that keeps a bad frame off the wire.
 func TestInvalidCapacityFrameSkipped(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -819,7 +730,7 @@ func TestInvalidCapacityFrameSkipped(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, srv := startTestHub(t, nil)
 			var bad atomic.Bool
-			bad.Store(true) // bad frames until the flip
+			bad.Store(true)
 			cfg := testConfig()
 			cfg.URL = srv.URL + "/node"
 			cfg.Capacity = func() *protocol.Capacity {
@@ -837,13 +748,12 @@ func TestInvalidCapacityFrameSkipped(t *testing.T) {
 				n, ok := h.Get(testNodeID)
 				return ok && n.Connected
 			})
-			// Bad frames only: past several heartbeats, nothing
-			// was stored.
+
 			time.Sleep(100 * time.Millisecond)
 			if n, _ := h.Get(testNodeID); n.Capacity != nil {
 				t.Fatalf("registry stored the invalid frame: %+v", n.Capacity)
 			}
-			// The fix lands on the next beat.
+
 			bad.Store(false)
 			poll(t, "the good frame to land", 2*time.Second, func() bool {
 				n, _ := h.Get(testNodeID)
@@ -853,11 +763,6 @@ func TestInvalidCapacityFrameSkipped(t *testing.T) {
 	}
 }
 
-// TestRejectedFrameLogsOncePerStreak pins the log discipline the
-// validation failure path owes a stuck callback: one Error when the
-// bad streak starts, silence after (Debug does not print at the
-// default level), and a fresh Error when a passing frame resets the
-// streak and a new one begins — never a line per heartbeat.
 func TestRejectedFrameLogsOncePerStreak(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	var bad atomic.Bool
@@ -887,7 +792,7 @@ func TestRejectedFrameLogsOncePerStreak(t *testing.T) {
 		2*time.Second,
 		func() bool { return count() == 1 },
 	)
-	time.Sleep(80 * time.Millisecond) // several heartbeats of bad frames
+	time.Sleep(80 * time.Millisecond)
 	if got := count(); got != 1 {
 		t.Errorf(
 			"logged %d rejections during the streak, want 1 (Debug stays quiet)",
@@ -895,12 +800,12 @@ func TestRejectedFrameLogsOncePerStreak(t *testing.T) {
 		)
 	}
 
-	bad.Store(false) // a good frame resets the streak
+	bad.Store(false)
 	poll(t, "the good frame to land", 2*time.Second, func() bool {
 		n, _ := h.Get(testNodeID)
 		return n.Capacity != nil
 	})
-	bad.Store(true) // a new streak earns one fresh Error
+	bad.Store(true)
 	poll(
 		t,
 		"the second streak's Error",
@@ -951,9 +856,6 @@ func TestServingWithoutCapacitySource(t *testing.T) {
 	}
 }
 
-// stubCreds is a fixed identity for tests that need a non-nil
-// dial.Credentials but no state dir. The real thing is the state
-// dir's node.json (#250).
 type stubCreds struct{ id, tok string }
 
 func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }

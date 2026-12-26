@@ -22,10 +22,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// tripwireLists builds the host rule's lists (#123): the built-in
-// local-address rule, extended by the founder's overlay when the
-// --allowed-hosts flag names one. A list that fails to load fails
-// the boot loudly — a silently absent rule is not a rule.
 func tripwireLists(overlayPath string) (*tripwire.Lists, error) {
 	tri := tripwire.Default()
 	if overlayPath == "" {
@@ -72,15 +68,6 @@ func (f engineFile) PauseDrain() time.Duration {
 	return time.Duration(f.PauseDrainS * float64(time.Second))
 }
 
-// loadEngineConfig reads and sanity-checks the engine config — the
-// misconfigurations an operator should hear about at startup, not
-// mid-dial: a missing identity, no engine url anywhere, a refused
-// command, no models — and the tripwire's host rule (#123): an
-// engine url whose host is not a local address refuses the load,
-// with the honest error. The hall never sees the engine url (the
-// daemon connects to it member-locally), so the check lives where
-// the url lives. allowedHosts names the founder's overlay file; an
-// empty word runs the built-in rule alone.
 func loadEngineConfig(path, allowedHosts string) (engineFile, error) {
 	var cfg engineFile
 	b, err := os.ReadFile(path)
@@ -109,16 +96,6 @@ func loadEngineConfig(path, allowedHosts string) (engineFile, error) {
 	return cfg, nil
 }
 
-// checkEngineHosts is the honest-accident refusal (#123 belt 2):
-// an engine url — the shared one or a per-model one — whose host is
-// not a local address refuses the load. The daemon meters an engine
-// on this machine; an engine on a remote host is a forwarding
-// endpoint, and its bytes are bytes nobody verified. It catches the
-// member who pasted their subscription's base url — or pointed at
-// any remote relay — at the one layer that sees the url. A local
-// shim bypasses the rule by construction; the challenge gate, the
-// id-shape flags, and the fresh-entry quarantine are the belts
-// behind it. tri nil (the tests' shape) checks nothing.
 func (f engineFile) checkEngineHosts(path string, tri *tripwire.Lists) error {
 	if tri == nil {
 		return nil
@@ -156,8 +133,6 @@ func (f engineFile) checkEngineHosts(path string, tri *tripwire.Lists) error {
 	return nil
 }
 
-// modelURLs collects the per-model urls the config carries, in
-// declaration order — the host check's input beside the shared one.
 func (f engineFile) modelURLs() []string {
 	out := make([]string, 0, len(f.Models))
 	for i := range f.Models {
@@ -166,10 +141,6 @@ func (f engineFile) modelURLs() []string {
 	return out
 }
 
-// checkModes refuses the misconfigurations a config can carry: a
-// missing identity, the refused command key (#110 — the daemon
-// meters an engine you run, it never spawns one), no url anywhere,
-// no models, and parallel's own knob rules (#82).
 func (f engineFile) checkModes(path string) error {
 	switch {
 	case f.Identity == "":
@@ -201,10 +172,6 @@ func (f engineFile) checkModes(path string) error {
 	return nil
 }
 
-// validateModels checks the file's model list: every model has a
-// unique id, a URL (its own or the shared one, #81's map — an id
-// that resolves to neither is unprovable), and a coherent
-// verification lane (checkLanes).
 func (f engineFile) validateModels(path string) error {
 	seen := map[string]bool{}
 	for i, m := range f.Models {
@@ -238,9 +205,6 @@ func (f engineFile) validateModels(path string) error {
 	return nil
 }
 
-// urlMode reports the map at file level: a shared top-level url or
-// any model naming its own (#81's map). checkModes refuses a config
-// with neither.
 func (f engineFile) urlMode() bool {
 	if f.URL != "" {
 		return true
@@ -253,22 +217,6 @@ func (f engineFile) urlMode() bool {
 	return false
 }
 
-// checkLanes checks the container lane (#89), attach mode's only
-// production lane since #147: byte validation is the trust floor, so
-// every attached model declares the container its engine loads and
-// the directory it lies in. A model with neither is refused here, at
-// startup, not at a catalog pass: id-only attach (the declared rung,
-// #84) claims an id by name alone, exactly the trust hole the entry
-// comparison exists for, and the config no longer produces it. The
-// declared rung stays in the protocol for future shapes (weights-less
-// proxies); an entry floored at hash-verified (#118) refuses them
-// there. A container without a path has nothing to hash — refused; a
-// path without a container names weights nothing reads — refused
-// with the same rule; a format the catalog does not bless is a
-// typo the catalog would refuse later, so it is refused here where
-// the operator's eye still is; and a negative context is a token
-// count that cannot exist — zero claims nothing, a stated one is
-// positive.
 func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 	if m.Container == "" {
 		return fmt.Errorf(
@@ -319,12 +267,6 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 	return nil
 }
 
-// modelLocations translates the engine config's model list into
-// the verifier's on-disk locations: every model points at the
-// directory its declared container lies in, hashed in place for the
-// hash rung (#89 — the config refuses any other shape, #147), and
-// carries the claimed serving facts (#147) the word check compares
-// against the signed entry's.
 func modelLocations(f engineFile) []verify.ModelLoc {
 	locs := make([]verify.ModelLoc, 0, len(f.Models))
 	for _, m := range f.Models {
@@ -339,9 +281,6 @@ func modelLocations(f engineFile) []verify.ModelLoc {
 	return locs
 }
 
-// validateLocalFirst refuses the nonsensical local-first knob at
-// startup, not mid-pause: a negative grace period, and a grace
-// period past the control channel's reply budget.
 func (f engineFile) validateLocalFirst(path string) error {
 	switch {
 	case f.PauseDrainS < 0:
@@ -362,18 +301,6 @@ func (f engineFile) validateLocalFirst(path string) error {
 	return nil
 }
 
-// verifierConfig translates the engine config into the verifier's
-// tuning (#43): the pinned key, the models' on-disk locations, and
-// the stamp cache's file (#308). runDaemon and the wiring test
-// build the store through this one constructor, so the wiring the
-// test pins is the wiring production runs.
-//
-// stampPath is the state dir's verify-stamps.json, named by the
-// caller rather than derived from keyPath: --catalog-key can point
-// at a key outside the state dir (a manual deployment may pin a
-// read-only key from elsewhere), and a stamp file beside a
-// read-only key could never persist. The state dir is always the
-// daemon's writable home.
 func verifierConfig(
 	f engineFile,
 	keyPath string,
@@ -425,17 +352,10 @@ func catalogGateOf(
 	}
 }
 
-// logPersist reports a failed snapshot persist. The gate runs in
-// the dialer's read loop, which owns no logger; stderr is the
-// daemon's own sink (slog's TextHandler writes there).
 func logPersist(err error) {
 	fmt.Fprintf(os.Stderr, "daemon: %v\n", err)
 }
 
-// proposalLanes translates the engine config into the proposal
-// lane's view (#119): the container-shaped models — a proposal
-// requires container + path, and the config refuses any other shape
-// (#147) — with the claimed serving facts the draft carries.
 func proposalLanes(f engineFile) []propose.Lane {
 	lanes := make([]propose.Lane, 0, len(f.Models))
 	for _, m := range f.Models {
@@ -453,9 +373,6 @@ func proposalLanes(f engineFile) []propose.Lane {
 	return lanes
 }
 
-// proposalEngineFamily is the engine family a proposal names — the
-// identity's first field (§1's ParseEngineIdentity, the same
-// family the advertisement declares).
 func proposalEngineFamily(identity string) string {
 	family, _ := protocol.ParseEngineIdentity(identity)
 	return family

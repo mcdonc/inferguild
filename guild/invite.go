@@ -24,7 +24,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newInviteCmd: `guild invite draft|cosign|show|list|pending`.
 func newInviteCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "invite",
@@ -48,7 +47,6 @@ func newInviteCmd() *cobra.Command {
 	return cmd
 }
 
-// newInviteDraftCmd: `guild invite draft`.
 func newInviteDraftCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "draft",
@@ -66,8 +64,6 @@ func newInviteDraftCmd() *cobra.Command {
 	return cmd
 }
 
-// newInviteSubCmd builds the id-taking subcommands (cosign, show):
-// the same shape, one id each.
 func newInviteSubCmd(
 	verb, short string,
 	run func(*cobra.Command, *slog.Logger, []string) int,
@@ -81,7 +77,6 @@ func newInviteSubCmd(
 	return cmd
 }
 
-// newInviteListCmd: `guild invite list`.
 func newInviteListCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -92,7 +87,6 @@ func newInviteListCmd() *cobra.Command {
 	return cmd
 }
 
-// newInvitePendingCmd: `guild invite pending`.
 func newInvitePendingCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pending",
@@ -103,9 +97,6 @@ func newInvitePendingCmd() *cobra.Command {
 	return cmd
 }
 
-// inviteToken resolves the act's credential on the member verbs'
-// rule: GUILD_TOKEN, the config's token or tokenfile (#226, #330),
-// piped stdin, or the masked prompt — never argv.
 func inviteToken(
 	log *slog.Logger, verb string, cfg *memberConfig,
 ) (string, int) {
@@ -117,8 +108,6 @@ func inviteToken(
 	return key, 0
 }
 
-// runInviteDraft posts the draft: the invitee identity, the mailbox
-// the attestation carries, the reason both audiences read.
 func runInviteDraft(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
@@ -146,9 +135,6 @@ func runInviteDraft(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return printAttestation(log, "invite draft", status, body)
 }
 
-// inviteID pulls the attestation id off the command line: the
-// leading positional, cobra's parser having taken the flags
-// wherever they sit.
 func inviteID(args []string) string {
 	if len(args) > 0 {
 		return args[0]
@@ -156,9 +142,6 @@ func inviteID(args []string) string {
 	return ""
 }
 
-// runInviteCosign posts the second signature. When this call
-// completes the attestation, the mint and the mail happen
-// server-side; the reply carries the code.
 func runInviteCosign(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
@@ -182,9 +165,6 @@ func runInviteCosign(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return printAttestation(log, "invite cosign "+id, status, body)
 }
 
-// runInviteShow reads one attestation back — the sponsor's tool
-// when the mail degraded to hand-delivery: the code is in the
-// reply.
 func runInviteShow(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
@@ -208,11 +188,6 @@ func runInviteShow(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return printAttestation(log, "invite show "+id, status, body)
 }
 
-// inviteListGet is the shape the two list reads share (list, and
-// pending #321): the member config, the argv refusal, the token,
-// and one authenticated GET whose answer prints as the attestation
-// JSON. verb is the act's name in the error story, path the route
-// the answer comes from.
 func inviteListGet(
 	cmd *cobra.Command, log *slog.Logger, args []string,
 	verb, path string,
@@ -237,26 +212,16 @@ func inviteListGet(
 	return printAttestation(log, "invite "+verb, status, body)
 }
 
-// runInviteList reads the member's (or, for the founder, the whole
-// guild's) attestation chain.
 func runInviteList(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return inviteListGet(cmd, log, args, "list", "/invitations")
 }
 
-// runInvitePending reads the queue of drafts awaiting a cosign.
-// Visibility is not eligibility: every member with a valid token
-// reads the queue, and each entry carries its attestation id, so
-// the member can run `guild invite cosign <id>` without the sponsor
-// announcing it.
 func runInvitePending(
 	cmd *cobra.Command, log *slog.Logger, args []string,
 ) int {
 	return inviteListGet(cmd, log, args, "pending", "/invitations/pending")
 }
 
-// printAttestation is the verbs' shared output: the JSON on stdout,
-// the refusal's sentence on stderr with its status. A JSON list
-// (list's answer) prints as-is beside the single objects.
 func printAttestation(
 	log *slog.Logger, verb string, status int, body []byte,
 ) int {

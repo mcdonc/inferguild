@@ -1,11 +1,5 @@
 package main
 
-// The node-identity routes' tests (#245): GET /nodes' self-scoped
-// list, POST /nodes/{id}/revoke's ownership rule, and the mint's
-// replaces field. The store guards themselves are pinned in
-// internal/credstore; these tests pin the wiring — the statuses a
-// client sees and the rows that stand after.
-
 import (
 	"encoding/json"
 	"io"
@@ -17,10 +11,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/credstore"
 )
 
-// TestNodeListIsTheMembersOwn pins GET /nodes (#245): the list is
-// self-scoped — the caller's own nodes, the quota's cap, and the
-// last-seen when the registry knows one; another member's nodes are
-// not in the list at all, and no credential material rides the read.
 func TestNodeListIsTheMembersOwn(t *testing.T) {
 	srv, led, memberTokens, _, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
@@ -34,13 +24,11 @@ func TestNodeListIsTheMembersOwn(t *testing.T) {
 			t.Fatalf("MintBound %s: %v", b.node, err)
 		}
 	}
-	// The registry knows n_ada1's last presence — the model-less
-	// row the absence sweeper writes for a node's own session.
+
 	if err := led.SetAbsenceSeen("n_ada1", "", time.Now().UTC()); err != nil {
 		t.Fatalf("SetAbsenceSeen: %v", err)
 	}
 
-	// No token answers nobody.
 	sc, _ := memberDo(t, srv, "", "GET", "/nodes", "")
 	if sc != http.StatusUnauthorized {
 		t.Fatalf("GET /nodes without a token: %d, want 401", sc)
@@ -114,7 +102,6 @@ func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
 		}
 	}
 
-	// A stranger's node is a 404, and the row stands.
 	sc, body := memberDo(t, srv, adaToken, "POST",
 		"/nodes/n_bob1/revoke", "")
 	if sc != http.StatusNotFound {
@@ -128,16 +115,12 @@ func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
 		t.Fatal("another member's node died anyway")
 	}
 
-	// An unknown id is the same sentence — the reply says nothing
-	// about whose it was.
 	sc2, body2 := memberDo(t, srv, adaToken, "POST",
 		"/nodes/n_ghost/revoke", "")
 	if sc2 != http.StatusNotFound || body2 != body {
 		t.Fatalf("the oracle leaks: %d %q vs %q", sc2, body2, body)
 	}
 
-	// The member's own revoke: 200, the row gone — the next hello
-	// auth-fails — and the other member's node stands.
 	sc, body = memberDo(t, srv, adaToken, "POST",
 		"/nodes/n_ada1/revoke", "")
 	if sc != http.StatusOK {
@@ -154,11 +137,6 @@ func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
 	}
 }
 
-// TestNodeMintReplacesTheOldRow pins the replaces field (#245): a
-// re-mint that names the identity it supersedes leaves one live
-// row, not two; a replaces that names another member's node or
-// nothing deletes nothing; and at the cap, a replaces-mint fits the
-// revoked slot's place.
 func TestNodeMintReplacesTheOldRow(t *testing.T) {
 	srv, led, memberTokens, _, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
@@ -184,7 +162,7 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 	if n2 == n1 {
 		t.Fatalf("the re-mint returned the replaced id: %s", n1)
 	}
-	// One live row, not two: the replaced row is gone.
+
 	if _, _, ok := nodes.Lookup(n1); ok {
 		t.Fatal("the replaced row is still live")
 	}
@@ -193,7 +171,6 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 			n2, member, ok)
 	}
 
-	// A replaces naming another member's node deletes nothing.
 	if err := nodes.MintBound("n_bob1", "ntok_bob1", "bob", ""); err != nil {
 		t.Fatalf("MintBound n_bob1: %v", err)
 	}
@@ -202,8 +179,6 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 		t.Fatal("a cross-member replaces deleted the stranger's row")
 	}
 
-	// At the cap, a plain mint is the 409 — and a replaces-mint
-	// fits the revoked slot's place.
 	for i := 0; i < credstore.MaxNodeTokensPerMember-2; i++ {
 		mint("")
 	}
@@ -224,12 +199,6 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 	}
 }
 
-// TestNodeMintReplacesOnChunkedBody pins the optional body's door:
-// a chunked request — ContentLength -1, the header declaring no
-// length — carrying replaces is decoded like any other. The review's
-// finding: a length-gated decode silently dropped the field on this
-// wire, leaving the old identity live while the client believed the
-// replacement happened.
 func TestNodeMintReplacesOnChunkedBody(t *testing.T) {
 	srv, led, memberTokens, _, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
@@ -246,9 +215,6 @@ func TestNodeMintReplacesOnChunkedBody(t *testing.T) {
 		t.Fatalf("the mint is not JSON: %v", err)
 	}
 
-	// The body's type is unknown to net/http and ContentLength -1
-	// forces chunked encoding — the request arrives with no declared
-	// length at all.
 	req, err := http.NewRequest("POST", srv.URL+"/nodes",
 		io.LimitReader(strings.NewReader(
 			`{"replaces":"`+first.NodeID+`"}`), 4096))
@@ -272,9 +238,6 @@ func TestNodeMintReplacesOnChunkedBody(t *testing.T) {
 	}
 }
 
-// TestNodeMintRefusesMalformedBody pins the optional body's door's
-// other face: a body that is not one JSON object is a 400, and a
-// wrong-typed field is too — the route never guesses.
 func TestNodeMintRefusesMalformedBody(t *testing.T) {
 	srv, _, memberTokens, _, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
@@ -285,7 +248,7 @@ func TestNodeMintRefusesMalformedBody(t *testing.T) {
 			t.Fatalf("mint with body %q: %d, want 400", bad, sc)
 		}
 	}
-	// An empty body is the ordinary fresh machine: 201.
+
 	sc, _ := memberDo(t, srv, adaToken, "POST", "/nodes", "")
 	if sc != http.StatusCreated {
 		t.Fatalf("empty body: %d, want 201", sc)

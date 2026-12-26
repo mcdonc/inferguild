@@ -9,22 +9,14 @@ import (
 	"time"
 )
 
-// testTime is the doc's example timestamp (welcome.server_time in
-// PROTOCOL.md §1). Fixed, UTC, monotonic-free: round-trips are
-// DeepEqual-stable.
 var testTime = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 
-// ptr is a test convenience for ChatRequest's pointer fields.
 func ptr[T any](v T) *T { return &v }
 
-// env builds a well-formed envelope for tests.
 func env(typ, mid string) Envelope {
 	return Envelope{V: Version, Type: typ, MID: mid, TS: testTime}
 }
 
-// wireCases are the PROTOCOL.md examples, one per message type, with
-// the elided envelope fields (v, mid, ts) filled in. The want strings
-// are transcribed from the doc; the msgs are the Go types.
 var wireCases = []struct {
 	name string
 	msg  Message
@@ -300,9 +292,6 @@ var wireCases = []struct {
 	},
 }
 
-// assertWire marshals msg and compares it to want as JSON values
-// (field-for-field: same key sets, same values) — number formatting
-// like 6e-05 vs 0.00006 is not a wire difference.
 func assertWire(t *testing.T, name, want string, msg Message) {
 	t.Helper()
 	b, err := Marshal(msg)
@@ -321,18 +310,12 @@ func assertWire(t *testing.T, name, want string, msg Message) {
 	}
 }
 
-// TestWireGolden pins every message type's encoding to the
-// PROTOCOL.md examples, envelope included.
 func TestWireGolden(t *testing.T) {
 	for _, tc := range wireCases {
 		assertWire(t, tc.name, tc.want, tc.msg)
 	}
 }
 
-// TestCapacityMemoryModel pins both values of gpu.memory_model and
-// the omitempty contract: the unified value a Mac node sends decodes
-// and reads back, and an unset model omits the field (the wire's
-// absent) — "" must never appear on the wire.
 func TestCapacityMemoryModel(t *testing.T) {
 	m, err := Decode(
 		[]byte(
@@ -394,12 +377,6 @@ func TestCapacityMemoryModel(t *testing.T) {
 	}
 }
 
-// roundTrip marshals msg, decodes the frame, and checks the result
-// equals the original — no field lost, none invented. DeepEqual is
-// stable here because the test payloads are compact, escape-free
-// JSON: encoding/json re-compacts RawMessage payloads (and HTML-
-// escapes <, >, & in them), so whitespace- or escape-bearing raw
-// payloads round-trip semantically equal, not byte-equal.
 func roundTrip(t *testing.T, name string, msg Message) Message {
 	t.Helper()
 	b, err := Marshal(msg)
@@ -421,17 +398,12 @@ func roundTrip(t *testing.T, name string, msg Message) Message {
 	return got
 }
 
-// TestRoundTrip runs every wire case through Marshal → Decode.
 func TestRoundTrip(t *testing.T) {
 	for _, tc := range wireCases {
 		roundTrip(t, tc.name, tc.msg)
 	}
 }
 
-// TestRoundTripUnknown: an unknown frame survives Decode → Marshal →
-// Decode with its payload verbatim — a relay can forward what it does
-// not understand, including frames of a protocol version this build
-// does not speak.
 func TestRoundTripUnknown(t *testing.T) {
 	frame := []byte(
 		`{"v":1,"type":"model.load","mid":"m_18H","ts":"2026-12-20T12:00:00Z",` +
@@ -471,8 +443,6 @@ func TestRoundTripUnknown(t *testing.T) {
 		t.Fatalf("round trip mismatch:\n got: %#v\nwant: %#v", got, m)
 	}
 
-	// A future-version frame forwards verbatim too — version policy
-	// is the session layer's call, not a relay's.
 	future := []byte(
 		`{"v":2,"type":"peer","mid":"m_19H","ts":"2026-12-20T12:00:00Z"}`,
 	)
@@ -492,10 +462,6 @@ func TestRoundTripUnknown(t *testing.T) {
 		)
 	}
 
-	// A case-variant of a registered type ("Job.Start") is not the
-	// registered name — the registry is exact-match — so it decodes to
-	// *Unknown and must forward verbatim, not be rejected as a
-	// registered type.
 	cased := []byte(
 		`{"v":1,"type":"Job.Start","mid":"m_20H","ts":"2026-12-20T12:00:00Z"}`,
 	)
@@ -519,11 +485,6 @@ func TestRoundTripUnknown(t *testing.T) {
 	}
 }
 
-// TestParseEngineBuild pins the daemon.engine build grammar: "b" +
-// digits as a whole field, first match wins, and an identity with no
-// build token reads as 0 — the fail-closed floor (§4: the guildhall
-// MUST NOT dispatch below engine_build_min; build 0 floors out every
-// positive floor).
 func TestParseEngineBuild(t *testing.T) {
 	cases := map[string]int{
 		"llama.cpp b1234":        1234,
@@ -532,8 +493,8 @@ func TestParseEngineBuild(t *testing.T) {
 		"engine":                 0,
 		"engine b":               0,
 		"engine bx4":             0,
-		"engine b+12":            12, // a sign survives Atoi — pinned, not blessed
-		"engine B1234":           0,  // a capital B is not the build token
+		"engine b+12":            12,
+		"engine B1234":           0,
 		"":                       0,
 	}
 	for identity, want := range cases {
@@ -543,11 +504,6 @@ func TestParseEngineBuild(t *testing.T) {
 	}
 }
 
-// TestParseEngineIdentity pins the identity split the advertisement's
-// engine object carries (#83): the family is the first whitespace
-// field, the version everything after it. Attach labels ("vllm 0.8")
-// and bundle identities ("llama.cpp b1234") split the same way; a
-// one-word identity has a family and no version.
 func TestParseEngineIdentity(t *testing.T) {
 	cases := map[string][2]string{
 		"llama.cpp b1234": {"llama.cpp", "b1234"},
@@ -570,10 +526,6 @@ func TestParseEngineIdentity(t *testing.T) {
 	}
 }
 
-// TestEngineReportEffectiveMode pins the N−1 reading of the
-// advertisement's engine object: an absent mode — a node that
-// predates the field — reads attached, the only mode there is
-// (#110); the explicit mode survives decode.
 func TestEngineReportEffectiveMode(t *testing.T) {
 	if got := (EngineReport{}).EffectiveMode(); got != EngineModeAttached {
 		t.Errorf(
@@ -599,11 +551,6 @@ func TestEngineReportEffectiveMode(t *testing.T) {
 	}
 }
 
-// TestCapacityEngineWire pins the advertisement's engine object on
-// the wire (#83): the fields carry omitempty, so an attached engine
-// that says nothing about itself sends only the family and mode —
-// and a frame without the object at all (a pre-#83 daemon) decodes
-// to the zero report whose mode reads attached (#110).
 func TestCapacityEngineWire(t *testing.T) {
 	b, err := json.Marshal(&Capacity{
 		Envelope: env(TypeCapacity, "m_1H"),
@@ -667,8 +614,7 @@ func TestModelSlotEffectiveAssurance(t *testing.T) {
 			t.Errorf("decoded assurance = %q, want %q", got, rung)
 		}
 	}
-	// omitempty: a rung-less slot sends no assurance field — the
-	// N−1 shape, not an empty string on the wire.
+
 	b, err := json.Marshal(ModelSlot{ID: "m", SlotsFree: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -678,10 +624,6 @@ func TestModelSlotEffectiveAssurance(t *testing.T) {
 	}
 }
 
-// TestAssuranceRank pins the ladder's order (#79, §3): hash-verified
-// above challenge-verified above declared, and anything unknown
-// below every floor — the hub refuses an unknown rung at the wire,
-// so a rank that floors out everything is the defensive reading.
 func TestAssuranceRank(t *testing.T) {
 	declared := AssuranceRank(AssuranceDeclared)
 	challenge := AssuranceRank(AssuranceChallengeVerified)
@@ -710,8 +652,6 @@ func TestAssuranceRank(t *testing.T) {
 	}
 }
 
-// challengeSet builds a well-formed two-probe set for the validate
-// tests: one logprob probe, one canary.
 func challengeSet() *ChallengeDispatch {
 	zero := 0.0
 	return &ChallengeDispatch{
@@ -736,9 +676,6 @@ func challengeSet() *ChallengeDispatch {
 	}
 }
 
-// TestValidateChallenge pins the shape both ends hold a set to: the
-// caps, the kinds, the per-kind fields, and the uniqueness the
-// result correlation reads.
 func TestValidateChallenge(t *testing.T) {
 	if err := ValidateChallenge(challengeSet()); err != nil {
 		t.Fatalf("well-formed set refused: %v", err)
@@ -838,13 +775,8 @@ func TestValidateChallenge(t *testing.T) {
 	}
 }
 
-// TestChallengeResultFitsOneFrame pins the caps' real promise: the
-// worst set the wire allows — every probe a max-length logprob
-// capture with the max alternatives, every token at a fat width —
-// answers in one frame the default-configured hub will read. A cap
-// loosened past this test is a result the hub drops unread.
 func TestChallengeResultFitsOneFrame(t *testing.T) {
-	fat := strings.Repeat("tok", 12) // 36 bytes of token text per entry
+	fat := strings.Repeat("tok", 12)
 	res := &ChallengeResult{Challenge: "ch_fat", Model: fat}
 	for i := 0; i < MaxChallengeProbes; i++ {
 		pr := ProbeResult{Probe: fat, FinishReason: "stop"}

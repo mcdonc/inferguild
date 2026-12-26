@@ -38,10 +38,6 @@ func main() {
 	os.Exit(execute(newRootCmd()))
 }
 
-// execute runs the tree and returns the process's exit code. A
-// runner's code travels through exitCode; an error from cobra
-// itself (an unknown command, an unknown flag) is a usage error,
-// and cobra has already printed the refusal and the usage.
 func execute(root *cobra.Command) int {
 	exitCode = 0
 	if err := root.Execute(); err != nil {
@@ -50,16 +46,6 @@ func execute(root *cobra.Command) int {
 	return exitCode
 }
 
-// wrap adapts a verb's runner — the exit-code shape the whole
-// package speaks — to cobra's RunE. The code lands in exitCode and
-// the error stays nil, so cobra prints no refusal of its own: the
-// runner printed its own.
-//
-// The runner's logger (#288) is built here, at execution time,
-// against the os.Stderr in effect then. The one-shot operators
-// share that text-handler logger; the test helpers swap os.Stderr
-// around the tree run, so the log lines ride the swapped pipe and a
-// test reads them back.
 func wrap(
 	run func(*cobra.Command, *slog.Logger, []string) int,
 ) func(*cobra.Command, []string) error {
@@ -70,9 +56,6 @@ func wrap(
 	}
 }
 
-// wrapPlain adapts a runner that takes no logger: the daemon builds
-// its own inside runServer (#295 kept the daemon's logger its own).
-// The code lands in exitCode, the same as wrap.
 func wrapPlain(
 	run func(*cobra.Command, []string) int,
 ) func(*cobra.Command, []string) error {
@@ -82,21 +65,12 @@ func wrapPlain(
 	}
 }
 
-// parentUsage is the bare-parent shape: a command that carries
-// subcommands but takes no act of its own. Run bare, it prints its
-// usage — the subcommand list with one-line purposes — and exits 2,
-// the code the hand-written usage gave. A stray word never reaches
-// it: refuseUnknown has already refused it by name.
 func parentUsage(cmd *cobra.Command, args []string) error {
 	_ = cmd.Usage()
 	exitCode = 2
 	return nil
 }
 
-// visibleSubcommands are the command's non-hidden subcommand names,
-// in the order cobra lists them. Both Args validators name this set
-// in their refusals, generated from the tree so neither can drift
-// from the commands it describes (#290).
 func visibleSubcommands(cmd *cobra.Command) []string {
 	var names []string
 	for _, c := range cmd.Commands() {
@@ -108,11 +82,6 @@ func visibleSubcommands(cmd *cobra.Command) []string {
 	return names
 }
 
-// refuseUnknown is the Args validator for every command that
-// carries subcommands: a word that is no subcommand is refused by
-// name, and the valid set is named — generated from the tree, so
-// the refusal cannot drift from the commands either (#290). Cobra's
-// error path prints it with the usage; main exits 2.
 func refuseUnknown(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return nil
@@ -124,12 +93,6 @@ func refuseUnknown(cmd *cobra.Command, args []string) error {
 	)
 }
 
-// daemonArgs is the root's Args validator: the daemon takes flags
-// only, so a word that is neither flag nor subcommand — the first
-// word or one left after the flags (#189's two shapes) — is
-// refused by name, and the subcommand set is named. The old
-// subcommandExit and strayPositional were the same refusal in two
-// places; one validator covers both.
 func daemonArgs(cmd *cobra.Command, args []string) error {
 	if len(args) == 0 {
 		return nil
@@ -141,9 +104,6 @@ func daemonArgs(cmd *cobra.Command, args []string) error {
 	)
 }
 
-// newRootCmd builds the whole tree: the daemon at the root and the
-// one-shot operators beneath it. The daemon's flags live on the
-// root command; each operator declares its own.
 func newRootCmd() *cobra.Command {
 	var opts *daemonOpts
 	root := &cobra.Command{
@@ -180,8 +140,6 @@ token mint and revoke, invitations — live in the "guild" command
 	return root
 }
 
-// newCatalogCmd: `guildhall catalog keygen` — the catalog's trust
-// root (cli.go's runCatalogKeygen).
 func newCatalogCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "catalog",
@@ -202,8 +160,6 @@ func newCatalogCmd() *cobra.Command {
 	return cmd
 }
 
-// newTokenCmd: `guildhall token issue` — the bootstrap and repair
-// mint (cli.go's runTokenIssue).
 func newTokenCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "token",
@@ -228,8 +184,6 @@ func newTokenCmd() *cobra.Command {
 	return cmd
 }
 
-// newMemberCmd: `guildhall member ...` — the ledger acts that
-// define the privilege set from outside it (member_cli.go).
 func newMemberCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "member",
@@ -293,8 +247,6 @@ func newMemberCmd() *cobra.Command {
 	return cmd
 }
 
-// newGiftCmd: `guildhall gift <from> <to> <amount>` — the founder's
-// gift (gift.go).
 func newGiftCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gift <from> <to> <amount>",
@@ -315,7 +267,6 @@ func newGiftCmd() *cobra.Command {
 	return cmd
 }
 
-// newBoxCmd: `guildhall box` — the common box's depth (box.go).
 func newBoxCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "box",
@@ -328,8 +279,6 @@ func newBoxCmd() *cobra.Command {
 	return cmd
 }
 
-// newFlaggedCmd: `guildhall flagged` — the plausibility review queue
-// (flagged.go).
 func newFlaggedCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "flagged",
@@ -342,8 +291,6 @@ func newFlaggedCmd() *cobra.Command {
 	return cmd
 }
 
-// newReverseCmd: `guildhall reverse` — the manual reversal of a
-// flagged job (reverse.go).
 func newReverseCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "reverse <job>",
@@ -356,7 +303,6 @@ func newReverseCmd() *cobra.Command {
 	return cmd
 }
 
-// newSweepCmd: `guildhall sweep` — the hand-run sweep (sweep.go).
 func newSweepCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sweep",
@@ -393,8 +339,6 @@ func newSweepCmd() *cobra.Command {
 	return cmd
 }
 
-// newLeaderboardCmd: `guildhall leaderboard` — the operator's
-// offline board (leaderboard.go).
 func newLeaderboardCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "leaderboard",
@@ -446,10 +390,6 @@ type daemonOpts struct {
 	sweep             *sweepCfg
 }
 
-// addDaemonFlags declares the daemon's whole flag line on the root
-// command — the boot flags plus the four flag groups — and returns
-// the resolved-value carrier. The descriptions are the ones the
-// hand-written flag set carried; the help is generated from them.
 func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 	o := &daemonOpts{}
 	fs := cmd.Flags()

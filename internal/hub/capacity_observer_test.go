@@ -8,10 +8,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// TestOnCapacityObservesValidatedAds pins the commitment tracker's
-// feed (#270): every validated capacity advertisement reaches the
-// registry observer, and an ad the hub refuses never does — the
-// callback sees fact, never garbage.
 func TestOnCapacityObservesValidatedAds(t *testing.T) {
 	got := make(chan string, 8)
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
@@ -33,8 +29,6 @@ func TestOnCapacityObservesValidatedAds(t *testing.T) {
 		t.Fatal("OnCapacity never fired for a valid ad")
 	}
 
-	// The ad's state rides through: a paused ad is observed as
-	// paused — the tracker's era flip hangs on it.
 	c.send(t, testCapacity(protocol.NodeStatePaused))
 	select {
 	case s := <-got:
@@ -45,8 +39,6 @@ func TestOnCapacityObservesValidatedAds(t *testing.T) {
 		t.Fatal("OnCapacity never fired for the paused ad")
 	}
 
-	// An invalid ad is refused before storage: the observer never
-	// sees it.
 	c.send(t, testCapacity("flying"))
 	expectError(t, c, protocol.CodeBadMessage)
 	select {
@@ -55,16 +47,12 @@ func TestOnCapacityObservesValidatedAds(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 
-	// The session stays alive through the refusal — the feed's death
-	// would end the node's era for nothing.
 	n, ok := nodeState(t, h, testNodeID)
 	if !ok || !n.Connected {
 		t.Error("the session died on an invalid ad")
 	}
 }
 
-// TestOnCapacityAbsentIsSilent pins the nil shape: a guildhall with
-// no tracker wired stores the ad and calls nothing.
 func TestOnCapacityAbsentIsSilent(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)

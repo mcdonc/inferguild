@@ -47,30 +47,18 @@ type memberConfig struct {
 	tokenfile string
 }
 
-// applyMemberConfig is the member verbs' whole overlay: it reads the
-// config file and writes its hall into the flag the command line
-// left alone. The returned config carries the key's fields (token,
-// tokenfile) for the key resolution. Exit 2 with a printed error when
-// the file refuses.
 func applyMemberConfig(
 	log *slog.Logger, cmd *cobra.Command,
 ) (*memberConfig, int) {
 	return overlayMemberConfig(log, cmd, explicitFlags(cmd), "hall")
 }
 
-// explicitFlags records which flags the command line set, the
-// overlay's "an explicitly set flag wins" rule.
 func explicitFlags(cmd *cobra.Command) map[string]bool {
 	explicit := map[string]bool{}
 	cmd.Flags().Visit(func(f *pflag.Flag) { explicit[f.Name] = true })
 	return explicit
 }
 
-// overlayMemberConfig writes the file's hall into hallFlag (the
-// member verbs' --hall; `guild status` names it --guildhall),
-// skipped when the command line set the flag. explicit carries the
-// set flags. A load note reaches stderr as plain wrapped lines,
-// never as a log record (#356).
 func overlayMemberConfig(
 	log *slog.Logger, cmd *cobra.Command,
 	explicit map[string]bool, hallFlag string,
@@ -90,17 +78,6 @@ func overlayMemberConfig(
 	return cfg, 0
 }
 
-// loadMemberConfig reads the file the --config flag names, else the
-// XDG default. A missing default file is the empty config, the
-// no-change path; a missing explicit file refuses, the operator
-// asked for that file. An explicitly set but empty path refuses too:
-// `--config "$UNSET_VAR"` is a shell bug, not a request for the
-// default file. The middle return is a warning note, empty unless the
-// default file is missing while a config sits at the documented path,
-// or the read file carries the token inline while it is not
-// owner-only (#330); the caller surfaces it and keeps loading. It is
-// never a refusal, an explicit $XDG_CONFIG_HOME is the member's
-// choice (#324).
 func loadMemberConfig(
 	cmd *cobra.Command, explicit map[string]bool,
 ) (*memberConfig, string, error) {
@@ -134,13 +111,6 @@ func loadMemberConfig(
 	return cfg, looseTokenNote(cfg, path), nil
 }
 
-// looseTokenNote reports the leak the inline key can make (#330): the
-// config carries the member token, and the file is not owner-only.
-// The note carries the problem and the fix as two lines, each wrapped
-// to 80 columns by the emitter (#356), and it names the file and the
-// fix, never the key. A config without the inline token is fine
-// world-readable — the #226 shape — so the note is empty without a
-// secret to expose.
 func looseTokenNote(cfg *memberConfig, path string) string {
 	if cfg == nil || cfg.token == "" {
 		return ""
@@ -160,12 +130,6 @@ func looseTokenNote(cfg *memberConfig, path string) string {
 	)
 }
 
-// parseMemberConfig parses the file's bytes into the config. A key
-// the member config does not carry is refused by name, and a value
-// that is a list or a block refuses as one; the token's value is
-// trimmed, and a blank one is unset (#330's edge: never an empty key
-// on the wire); the keys visit in sorted order, so a file with two
-// faults reports the same one every run.
 func parseMemberConfig(data []byte, path string) (*memberConfig, error) {
 	var nodes map[string]yaml.Node
 	if err := yaml.Unmarshal(data, &nodes); err != nil {
@@ -201,7 +165,6 @@ func parseMemberConfig(data []byte, path string) (*memberConfig, error) {
 	return cfg, nil
 }
 
-// knownMemberConfigKey reports whether the file carries the key.
 func knownMemberConfigKey(key string) bool {
 	switch key {
 	case "hall", "token", "tokenfile":
@@ -210,9 +173,6 @@ func knownMemberConfigKey(key string) bool {
 	return false
 }
 
-// unknownMemberConfigKey refuses a key the member config does not
-// carry by name — the daemon's rule (#193) — and hints the lowercase
-// shape when the spelling went camelCase.
 func unknownMemberConfigKey(key, path string) error {
 	if strings.ContainsAny(key, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") {
 		return fmt.Errorf("config %s: key %q: the member config's keys "+
@@ -238,8 +198,6 @@ func defaultMemberConfigPath() string {
 	return documentedMemberConfigPath()
 }
 
-// documentedMemberConfigPath is the location JOINING.md promises when
-// $XDG_CONFIG_HOME is not set: ~/.config/guild/config.yaml.
 func documentedMemberConfigPath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -248,15 +206,6 @@ func documentedMemberConfigPath() string {
 	return filepath.Join(home, ".config", "guild", "config.yaml")
 }
 
-// misplacedConfigNote reports the miss the docs never allowed: the
-// resolved default holds no file, yet a config sits at the location
-// JOINING.md documents and the resolved path is not that one. The
-// member's file is there and was not read, so the load says so. The
-// note carries the problem and the fix as plain lines (#356). It is
-// a warning, never a refusal: an explicit $XDG_CONFIG_HOME is the
-// member's choice to make, and the empty config is what the spec
-// promises when that directory holds no file (#324). Empty string when
-// there is nothing to report.
 func misplacedConfigNote(resolved string) string {
 	doc := documentedMemberConfigPath()
 	if doc == "" || doc == resolved {

@@ -51,9 +51,6 @@ import (
 	"time"
 )
 
-// Defaults for the pinned run. Threads are pinned because greedy
-// decoding must not depend on the host's core count; two is also
-// what CI's runner can sustain alongside the rest of the job.
 const (
 	defaultThreads  = 2
 	defaultParallel = 2
@@ -68,7 +65,6 @@ const (
 	waitActiveTimeout = 2 * time.Minute
 )
 
-// laneConfig is the parsed command line.
 type laneConfig struct {
 	selftest    bool
 	writeGolden bool
@@ -165,7 +161,6 @@ func run(args []string, log *slog.Logger) error {
 	return runReal(cfg, log)
 }
 
-// runReal drives the pinned engine through the behavior suite.
 func runReal(cfg *laneConfig, log *slog.Logger) error {
 	if cfg.llamaBin == "" || cfg.model == "" {
 		return fmt.Errorf("real mode needs --llama-server and --model")
@@ -227,17 +222,11 @@ func runReal(cfg *laneConfig, log *slog.Logger) error {
 	return finish(report, cfg.outDir, gold, log)
 }
 
-// check is one behavior the suite pins. name is the report key and
-// the log prefix; run does the work and returns the reason it failed.
 type check struct {
 	name string
 	run  func() error
 }
 
-// phaseAChecks runs phase A's suite against the spawned child and
-// records every result. A check failure is recorded, not fatal — the
-// lane wants the whole suite's verdict in one report — but finish
-// fails the lane if any check failed.
 func phaseAChecks(
 	ctx context.Context,
 	base string,
@@ -271,7 +260,6 @@ func phaseAChecks(
 	}
 }
 
-// phaseBChecks runs the reasoning-marker extraction suite.
 func phaseBChecks(
 	ctx context.Context,
 	base string,
@@ -288,7 +276,6 @@ func phaseBChecks(
 	runChecks(report, log, runs)
 }
 
-// runChecks executes the suite, logging and recording each verdict.
 func runChecks(report *report, log *slog.Logger, runs []check) {
 	for _, c := range runs {
 		err := c.run()
@@ -301,8 +288,6 @@ func runChecks(report *report, log *slog.Logger, runs []check) {
 	}
 }
 
-// finish writes the report artifact and fails the lane on any failed
-// check or missing golden.
 func finish(
 	report *report,
 	outDir string,
@@ -349,7 +334,6 @@ type report struct {
 	total    int
 }
 
-// checkResult is one check's row.
 type checkResult struct {
 	Name string `json:"name"`
 	OK   bool   `json:"ok"`
@@ -360,7 +344,6 @@ func newReport(identity, model string) *report {
 	return &report{Identity: identity, Model: model}
 }
 
-// add records one verdict.
 func (r *report) add(name string, err error) {
 	r.Checks = append(
 		r.Checks,
@@ -369,7 +352,6 @@ func (r *report) add(name string, err error) {
 	r.total++
 }
 
-// failed names the checks that did not pass, in run order.
 func (r *report) failed() []string {
 	var out []string
 	for _, c := range r.Checks {
@@ -380,7 +362,6 @@ func (r *report) failed() []string {
 	return out
 }
 
-// errorText flattens a nil-safe error message.
 func errorText(err error) string {
 	if err == nil {
 		return ""

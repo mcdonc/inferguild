@@ -28,19 +28,8 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// deny is the Identify that answers for every request: no member.
-// Its exact opposite shape — the real store's lookup — is wired in
-// the valid-token tests below.
 func deny(*http.Request) (string, string, bool) { return "", "", false }
 
-// lookupFrom builds the Identify main wires (#53, #133): the Bearer
-// token the request presents, through the api-key store, to
-// its member and label — and the member it names ensured in the
-// ledger before the request proceeds, because the metering row and
-// the debit leg both carry a foreign key on the members table. led
-// may be nil (the guildhall without --ledger). The path is
-// per-request with no cache — the same wiring the server runs,
-// member tokens included in the refusal (the prefix test below).
 func lookupFrom(
 	toks *apikey.Map,
 	led *ledger.Store,
@@ -58,18 +47,13 @@ func lookupFrom(
 			return "", "", false
 		}
 		if led != nil {
-			// The error is ignored the way a hot path must be: the
-			// insert surfaces a broken store at its own seam (the
-			// server's wiring logs it; this helper is the shape,
-			// not the logging).
+
 			_ = led.EnsureMember(member)
 		}
 		return member, label, true
 	}
 }
 
-// postChatAuth sends one client request with an explicit
-// Authorization header ("" sends none).
 func postChatAuth(
 	t *testing.T,
 	srv *httptest.Server,
@@ -93,7 +77,6 @@ func postChatAuth(
 	return resp
 }
 
-// bodyOf drains one response into its bytes.
 func bodyOf(t *testing.T, resp *http.Response) []byte {
 	t.Helper()
 	b, err := io.ReadAll(resp.Body)
@@ -103,17 +86,11 @@ func bodyOf(t *testing.T, resp *http.Response) []byte {
 	return b
 }
 
-// TestAuthRequiredBeforeRouter pins the gate's placement: a request
-// without a valid member token gets 401 — not the router's 404 for an
-// unserved model, not the parse errors of a bad body. The body's
-// size and shape are no business of a caller without a key.
 func TestAuthRequiredBeforeRouter(t *testing.T) {
 	_, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Identify = deny
 	})
-	// The model is served by nobody, so an unauthenticated-but-let-
-	// through request would 404 at the router; a rejected one must
-	// never reach that far.
+
 	for _, auth := range []string{"", "Basic dXNlcjpwYXNz", "Bearer mt_garbage"} {
 		resp := postChatAuth(t, srv, chatBody("m-q4", "hi", false), auth)
 		if resp.StatusCode != http.StatusUnauthorized {
@@ -122,12 +99,6 @@ func TestAuthRequiredBeforeRouter(t *testing.T) {
 	}
 }
 
-// TestAuth401HasNoOracle pins the fixed answer: a missing header, a
-// wrong scheme, and an unknown key produce byte-identical bodies —
-// nothing in the reply distinguishes one failure from another. The
-// unknown-key case runs through a real store's lookup, so a revoked
-// key and a never-issued one are the same test subject, not a
-// constant stub.
 func TestAuth401HasNoOracle(t *testing.T) {
 	toks := apikey.NewMap(nil)
 	if _, err := toks.Issue("ghost", "ghost-app"); err != nil {
@@ -180,19 +151,12 @@ func TestAuth401HasNoOracle(t *testing.T) {
 	}
 }
 
-// respWwwAuth reads the WWW-Authenticate header off a fresh 401.
 func respWwwAuth(t *testing.T, srv *httptest.Server) string {
 	t.Helper()
 	resp := postChatAuth(t, srv, chatBody("m-q4", "hi", false), "")
 	return resp.Header.Get("WWW-Authenticate")
 }
 
-// TestValidTokenMeteredAndDebited pins attribution end to end: a
-// valid token's request is metered under the member the token names
-// — the metering row carries it and the token's label, the spend
-// entry debits the member, the serving node's member earns the
-// credit leg — and revoking the token stops the service at the next
-// request, through the same wiring, with no cached allow.
 func TestValidTokenMeteredAndDebited(t *testing.T) {
 	led := openTestLedger(t)
 	toks := apikey.NewMap(nil)
@@ -280,7 +244,6 @@ func TestValidTokenMeteredAndDebited(t *testing.T) {
 		)
 	}
 
-	// The revocation: same store the Identify reads, per request.
 	if err := toks.Revoke(tok); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
@@ -293,10 +256,6 @@ func TestValidTokenMeteredAndDebited(t *testing.T) {
 	}
 }
 
-// TestModelsHandlerAuth pins the second client-facing route: the
-// Book of Rates is no more public than the chat surface — 401
-// without a valid token (a member token counts as without), the list
-// with one.
 func TestModelsHandlerAuth(t *testing.T) {
 	toks := apikey.NewMap(nil)
 	tok, err := toks.Issue("alice", "laptop-openai")
@@ -328,8 +287,7 @@ func TestModelsHandlerAuth(t *testing.T) {
 	if resp := get("Bearer mt_bogus"); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("bogus token: status %d, want 401", resp.StatusCode)
 	}
-	// A member token is not an API key: the account root has no
-	// /v1 job anymore (#133).
+
 	resp := get("Bearer mt_real_member_token")
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf(

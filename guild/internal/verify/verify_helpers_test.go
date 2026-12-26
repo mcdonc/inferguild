@@ -62,9 +62,6 @@ func flipHexByte(s string) string {
 
 func publicPEM(t *testing.T, pub ed25519.PublicKey) []byte {
 	t.Helper()
-	// The guildhall's keygen prints the PKIX PEM; the fixture writes
-	// the same shape the catalog loader expects (PUBLIC KEY block,
-	// PKIX bytes).
 	der, err := x509.MarshalPKIXPublicKey(pub)
 	if err != nil {
 		t.Fatal(err)

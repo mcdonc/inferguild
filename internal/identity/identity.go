@@ -435,11 +435,6 @@ func (s *File) List() ([]Binding, error) {
 	return out, nil
 }
 
-// load reads and validates the file at path, accepting both shapes:
-// {"n_1": "ntok_..."} (the phase-0 fixture) and
-// {"n_1": {"token": "ntok_...", "member": "alice"}}. Empty node ids
-// and empty tokens are rejected — an empty secret would authenticate
-// a node that sends nothing, which is a silent hole, not a shortcut.
 func load(path string) (map[string]entry, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -465,7 +460,6 @@ func load(path string) (map[string]entry, error) {
 	return rich, nil
 }
 
-// validateFlat checks the flat shape (the loader's original rules).
 func validateFlat(flat map[string]string) (map[string]entry, error) {
 	out := make(map[string]entry, len(flat))
 	for id, token := range flat {

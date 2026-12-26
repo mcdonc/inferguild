@@ -48,7 +48,6 @@ func TestEngineHostRefusal(t *testing.T) {
 		}
 	}
 
-	// The per-model url is checked beside the shared one.
 	path := writeHostConfig(t, dir, "permodel.json",
 		`{"identity":"mock-engine b0","url":"http://127.0.0.1:8098",`+
 			`"models":[{"id":"m","container":"gguf","path":"/srv/m",`+
@@ -58,7 +57,6 @@ func TestEngineHostRefusal(t *testing.T) {
 		t.Fatal("a remote per-model host loaded clean")
 	}
 
-	// The member's own engine — loopback or LAN — is untouched.
 	for _, u := range []string{
 		"http://127.0.0.1:8098",
 		"http://192.168.1.10:8000",
@@ -81,15 +79,12 @@ func TestEngineHostOverlayExceptions(t *testing.T) {
 	}
 	dir := t.TempDir()
 
-	// The excepted host loads.
 	path := writeHostConfig(t, dir, "excepted.json",
 		hostConfig("http://10.1.2.3:8000/v1"))
 	if _, err := loadEngineConfig(path, overlay); err != nil {
 		t.Fatalf("the founder's exception did not allow: %v", err)
 	}
 
-	// Every other remote host still refuses — an exception is one
-	// host's word, not a pass for its neighbors.
 	path = writeHostConfig(t, dir, "remote.json",
 		hostConfig("http://92.252.100.5:8000/v1"))
 	if _, err := loadEngineConfig(path, overlay); err == nil {

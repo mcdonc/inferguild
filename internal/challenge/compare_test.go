@@ -8,8 +8,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// gguf is the loosest honest class — the tests judge against it so
-// the numbers mean quantization noise, not round-trip identity.
 var gguf, _ = catalog.BandOf("q4_0")
 
 func lp(vals ...float64) []protocol.TokenLogprob {
@@ -29,10 +27,7 @@ func refLogprobs(vals ...float64) *protocol.ChallengeReference {
 }
 
 func TestCanaryComparesNormalized(t *testing.T) {
-	// The words are the evidence; the detokenizer's spacing is
-	// engine noise on every class — a byte-for-byte compare would
-	// refuse honest hardware over a leading space. Different words
-	// still refuse.
+
 	res := &protocol.ProbeResult{Probe: "p", Text: "  Gamma.\t"}
 	if ok, _ := judgeCanary("gamma.", res); !ok {
 		t.Error("case and spacing noise refused a matching canary")
@@ -47,8 +42,7 @@ func TestCanaryComparesNormalized(t *testing.T) {
 }
 
 func TestLogprobJudgesNonFiniteDriftClosed(t *testing.T) {
-	// NaN compares false against every bound; an Inf delta would
-	// poison the mean. The capture's floats are engine bytes.
+
 	if ok, _ := judgeLogprobs([]float64{-0.1, -0.1}, gguf,
 		resultWithLogprobs(logNaN(), -0.1)); ok {
 		t.Error("a NaN logprob passed the band")
@@ -71,13 +65,12 @@ func TestLogprobProfileWithinBand(t *testing.T) {
 }
 
 func TestLogprobProfilePastBand(t *testing.T) {
-	// One position past the per-token delta refuses the capture,
-	// whatever the rest looks like.
+
 	if ok, _ := judgeLogprobs([]float64{-0.1, -0.1, -0.1}, gguf,
 		resultWithLogprobs(-0.1, -0.1, -2.5)); ok {
 		t.Error("a per-token breach passed")
 	}
-	// Small drift everywhere: each token inside, the mean past it.
+
 	if ok, _ := judgeLogprobs([]float64{-0.1, -0.1}, gguf,
 		resultWithLogprobs(-0.6, -0.6)); ok {
 		t.Error("a mean-drift breach passed")
@@ -86,8 +79,7 @@ func TestLogprobProfilePastBand(t *testing.T) {
 
 func TestLogprobProfileCountRatio(t *testing.T) {
 	ref := []float64{-0.1, -0.1, -0.1, -0.1}
-	// Half the reference's tokens is below the gguf floor (0.5 is
-	// inside; 0.25 is out).
+
 	if ok, _ := judgeLogprobs(ref, gguf, resultWithLogprobs(-0.1)); ok {
 		t.Error("a quarter-length capture passed the ratio floor")
 	}
@@ -95,7 +87,7 @@ func TestLogprobProfileCountRatio(t *testing.T) {
 		-0.1, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1)); ok {
 		t.Error("a 2.25x capture passed the ratio ceiling")
 	}
-	// Within the ratio, the window is the shorter sequence.
+
 	if ok, _ := judgeLogprobs(
 		ref,
 		gguf,

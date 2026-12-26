@@ -28,17 +28,10 @@ type jobGate struct {
 	idle    chan struct{} // non-nil exactly while running > 0; closed at zero
 }
 
-// newJobGate builds an open gate: claims pass, nothing runs.
 func newJobGate() *jobGate {
 	return &jobGate{}
 }
 
-// claim counts one job in, reporting whether it may run. A held
-// gate refuses — the pause flipped between the authority's honest
-// check (Config.Paused, consulted first in rejectReason) and here —
-// and the caller rejects the job. The check-and-count is one
-// critical section with hold, so a wait that already began cannot
-// miss a claim that lands after it.
 func (g *jobGate) claim() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -52,8 +45,6 @@ func (g *jobGate) claim() bool {
 	return true
 }
 
-// release counts one job out. The last release closes the idle
-// channel, waking every waiter.
 func (g *jobGate) release() {
 	g.mu.Lock()
 	defer g.mu.Unlock()

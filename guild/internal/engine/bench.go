@@ -83,14 +83,6 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 	s.recompute(changed)
 }
 
-// benchmarkModel measures one model's generation rate: a
-// non-streaming completion of benchTokens tokens, timed
-// wall-clock. Non-streaming on purpose — the response arrives whole
-// with an exact usage.completion_tokens, so the rate is a division,
-// not an SSE chunk-counting approximation. The clock is time.Now,
-// not an injectable one: a benchmark measures real time or it
-// measures nothing. A /health-200 engine that cannot generate
-// fails here — the deep check the shallow probe cannot make.
 func (s *Supervisor) benchmarkModel(
 	ctx context.Context,
 	baseURL string,
@@ -147,15 +139,12 @@ func (s *Supervisor) benchmarkModel(
 	return float64(out.Usage.CompletionTokens) / elapsed, nil
 }
 
-// benchPassed reports whether a successful self-benchmark is
-// currently valid.
 func (s *Supervisor) benchPassed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.benchOK
 }
 
-// equalRates compares two benchmark rate maps for content equality.
 func equalRates(a, b map[string]float64) bool {
 	if len(a) != len(b) {
 		return false

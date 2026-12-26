@@ -405,12 +405,6 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// changed reports whether the file's stat moved since the load.
-// mtime plus size is the trigger: a replacement that preserves
-// both — a mtime-preserving rename, or an equal-length edit inside
-// one mtime tick — stays invisible until one of them moves. Good
-// enough for hand edits; a content hash per tick is the heavier
-// answer if a founder ever hits the blind spot.
 func (s *Service) changed() bool {
 	st, err := os.Stat(s.path)
 	if err != nil {
@@ -503,11 +497,6 @@ func (s *Service) Reload() (bool, error) {
 	return true, nil
 }
 
-// sameBytes reports whether d's canonical form is the same bytes
-// the current snapshot signed — the honest "no change" check,
-// measured in the signature's own domain: the publishable view, so
-// a references-only edit (#92) compares equal and refreshes the
-// private view without a version bump.
 func (s *Service) sameBytes(d Document) bool {
 	b, err := canonical(
 		d.Version,
@@ -536,9 +525,6 @@ func (s *Service) fire() {
 	}
 }
 
-// copyCatalog deep-copies a catalog body: the entries and their
-// file lists, so a Snapshot caller's writes cannot reach the
-// published snapshot.
 func copyCatalog(c protocol.Catalog) protocol.Catalog {
 	if c.Models == nil {
 		return protocol.Catalog{}

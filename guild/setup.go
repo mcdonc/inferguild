@@ -29,11 +29,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newSetupCmd: `guild setup probe|locate|check|write|schema` — the
-// guided intake's local verbs (#148). The parent takes no act of
-// its own: bare, it prints its usage and exits 2, as the
-// hand-written dispatch did; an unknown verb is cobra's refusal,
-// naming the set.
 func newSetupCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "setup",
@@ -53,7 +48,6 @@ func newSetupCmd() *cobra.Command {
 	return cmd
 }
 
-// newSetupProbeCmd: `guild setup probe`.
 func newSetupProbeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "probe",
@@ -64,7 +58,6 @@ func newSetupProbeCmd() *cobra.Command {
 	return cmd
 }
 
-// newSetupLocateCmd: `guild setup locate`.
 func newSetupLocateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "locate",
@@ -76,7 +69,6 @@ func newSetupLocateCmd() *cobra.Command {
 	return cmd
 }
 
-// newSetupCheckCmd: `guild setup check`.
 func newSetupCheckCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check",
@@ -89,7 +81,6 @@ func newSetupCheckCmd() *cobra.Command {
 	return cmd
 }
 
-// newSetupWriteCmd: `guild setup write`.
 func newSetupWriteCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "write",
@@ -111,7 +102,6 @@ func newSetupWriteCmd() *cobra.Command {
 	return cmd
 }
 
-// newSetupSchemaCmd: `guild setup schema`.
 func newSetupSchemaCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "schema",
@@ -120,10 +110,6 @@ func newSetupSchemaCmd() *cobra.Command {
 	}
 }
 
-// setupPrint writes one verb's JSON answer — one line, so a caller
-// can `wc -l` or read the stream without framing doubts. The one
-// exception is schema, whose answer is the pretty-printed document
-// itself; usage refusals print nothing on stdout at all.
 func setupPrint(v any) {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -133,8 +119,6 @@ func setupPrint(v any) {
 	fmt.Println(string(b))
 }
 
-// setupNote writes a human-readable line to stderr: context the
-// agent may surface to the member, never part of the JSON contract.
 func setupNote(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, "setup: "+format+"\n", a...)
 }
@@ -164,15 +148,6 @@ type setupProbeResult struct {
 	Models             []setupProbeModel `json:"models"`
 }
 
-// runSetupProbe answers `setup probe --engine-url URL`: the ids the
-// engine's OpenAI surface serves, the context it states for each,
-// and a best-effort weights path per id. The /v1/models list is the
-// contract; the hint comes from llama.cpp's /props (its model_path)
-// when the engine speaks it, and from any id that already looks
-// like a path — engines name aliases freely, so hints stay
-// candidates. A hint this machine does not hold is labeled the
-// engine's own view, and translated through a running container's
-// mounts when one covers it (#246).
 func runSetupProbe(cmd *cobra.Command, args []string) int {
 	url, _ := cmd.Flags().GetString("engine-url")
 	if url == "" {
@@ -215,10 +190,6 @@ func runSetupProbe(cmd *cobra.Command, args []string) int {
 	return 0
 }
 
-// setupPrintRefusal is probe's failure shape: the error, the ports
-// a refused scan tried, and the hint that follows them (#246). A
-// bare connection refused helps nothing; the tried list and the
-// listening-ports line are the member's next move.
 func setupPrintRefusal(err error, tried []int) {
 	res := struct {
 		Error string `json:"error"`
@@ -233,12 +204,6 @@ func setupPrintRefusal(err error, tried []int) {
 	setupPrint(res)
 }
 
-// labelPathHint marks a path hint's point of view. A hint this
-// machine holds is the member's path. One it does not hold is the
-// engine's own view — a containerized engine's /models is a volume
-// mount, and the host path may differ — and the label says so, in
-// the JSON and in a note. A running container's mounts translate
-// the view into the host's when one covers it (#246).
 func labelPathHint(m *setupProbeModel, pathHint string) {
 	local := true
 	if _, err := os.Stat(pathHint); err != nil {
@@ -262,9 +227,6 @@ func labelPathHint(m *setupProbeModel, pathHint string) {
 		"it loaded from")
 }
 
-// looksLikePath reports whether an id is already a filesystem path —
-// some engines (llama.cpp without an alias) serve the weights file
-// path as the model id.
 func looksLikePath(id string) bool {
 	return strings.ContainsRune(id, filepath.Separator) ||
 		strings.ContainsRune(id, '/')
@@ -308,10 +270,6 @@ var setupSchemaExample = `{
   }
 }`
 
-// runSetupSchema answers `setup schema`: the engine.json document
-// shape on stdout. The example is loadEngineConfig-clean by
-// construction (setupSchemaExampleValid pins it), so the shape an
-// agent copies is the shape the daemon boots.
 func runSetupSchema(cmd *cobra.Command, args []string) int {
 	if len(args) > 0 {
 		setupNote("schema takes no flags")

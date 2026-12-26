@@ -18,11 +18,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// runFlagged implements "guildhall flagged": one read, the flagged
-// jobs, oldest first. The credit posted as earned for each — the
-// queue is a conversation to open, not a loss already taken. The
-// pre-#336 ledger is the exception: its flagged rows are voided
-// burns, and the reversal refuses them.
 func runFlagged(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) > 0 {
 		_ = cmd.Usage()

@@ -11,8 +11,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// welcomeBytes builds the wire form of a welcome with the given
-// heartbeat_s — the exact bytes a guildhall sends.
 func welcomeBytes(t *testing.T, heartbeatS int) []byte {
 	t.Helper()
 	w := &protocol.Welcome{
@@ -32,19 +30,12 @@ func welcomeBytes(t *testing.T, heartbeatS int) []byte {
 	return b
 }
 
-// decode runs decodeWelcome on wire bytes with a fresh session.
 func decode(t *testing.T, cfg Config, b []byte) (time.Duration, error) {
 	t.Helper()
 	s := &session{d: New(cfg)}
 	return s.heartbeat, s.decodeWelcome(websocket.MessageText, b)
 }
 
-// TestDecodeWelcomeWireCadence pins the contract the Config override
-// hides from every behavioral test: with no override, the wire's
-// heartbeat_s — in seconds — is the capacity cadence. This is the
-// test that catches a dropped seconds conversion; the e2e
-// TestWireHeartbeatHonored would not (a 1ns storm still delivers
-// frames) — the pair covers it, and this file owns the math.
 func TestDecodeWelcomeWireCadence(t *testing.T) {
 	for _, tc := range []struct {
 		heartbeatS int
@@ -74,17 +65,13 @@ func TestDecodeWelcomeWireCadence(t *testing.T) {
 // rejection happens before the time.Duration arithmetic — the value
 // that used to wrap negative and panic NewTicker.
 func TestDecodeWelcomeRejectsBadHeartbeats(t *testing.T) {
-	// math.MaxInt is an untyped constant with a platform-dependent
-	// value, so the literal compiles on 32- and 64-bit alike; on
-	// 64-bit it is the exact value that wraps the Duration
-	// arithmetic negative, and on 32-bit the maxHeartbeatS bound
-	// catches it first — the rejection is what must hold on both.
+
 	for _, heartbeatS := range []int{0, -1, maxHeartbeatS + 1, math.MaxInt} {
 		if _, err := decode(t, Config{}, welcomeBytes(t, heartbeatS)); err == nil {
 			t.Errorf("heartbeat_s=%d: want rejection, got nil", heartbeatS)
 		}
 	}
-	// The boundary itself is accepted.
+
 	if got, err := decode(
 		t,
 		Config{},
@@ -96,8 +83,6 @@ func TestDecodeWelcomeRejectsBadHeartbeats(t *testing.T) {
 	}
 }
 
-// TestDecodeWelcomeOverride pins the override's precedence: a
-// positive Config.Heartbeat replaces the wire value.
 func TestDecodeWelcomeOverride(t *testing.T) {
 	got, err := decode(
 		t,

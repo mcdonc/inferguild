@@ -19,12 +19,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/web"
 )
 
-// foyerSurfaceOf builds the public front's dependencies (#115)
-// from the boot state: the hub (the live pulse), the catalog (the
-// served ids), the link base (the stamped origin), and the
-// release channel — the pages must not point at a route that
-// answers 404 (#242's one-liner fetches /release/<file>; a hall
-// with no channel shows the ask-the-founder line instead).
 func foyerSurfaceOf(
 	h *hub.Hub,
 	cat *catalog.Service,
@@ -44,13 +38,6 @@ func foyerSurfaceOf(
 	}
 }
 
-// mountFoyerSurface registers #115's public routes on the
-// guildhall's mux: the front door at GET /{$} (exact root only —
-// wrong API paths keep their own answers). The link-confirm page
-// and its approve POST are retracted (#158): the journey is typed,
-// not clicked. When the link base carries a reverse-proxy path
-// prefix, the same routes mount under it too, so a prefix-keeping
-// proxy needs no rewrite rules.
 func mountFoyerSurface(
 	mux *http.ServeMux,
 	f *foyer.Surface,
@@ -137,13 +124,6 @@ func linkMountPrefix(base string, log *slog.Logger) string {
 	return prefix
 }
 
-// foyerNote is the boot block's public-front line (#115): the
-// pages and their mount shape. A prefix (the link base carried
-// a reverse-proxy path) is named with its forwarding requirement:
-// the hall's own routes stay mounted at the root, so a
-// prefix-keeping proxy must forward them too. The list is built
-// from what is actually mounted — no ledger, no invite page; no
-// key store, no signup page; no release dir, no installer paths.
 func foyerNote(prefix string, keys, rel, invites bool) string {
 	// The invite and signup pages mount at the root and under the
 	// prefix — the note says whichever shape the boot actually

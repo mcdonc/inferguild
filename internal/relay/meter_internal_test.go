@@ -14,8 +14,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// failingWriter is an http.ResponseWriter whose body writes fail —
-// the client-gone shape, without a socket.
 type failingWriter struct{ header http.Header }
 
 func (f *failingWriter) Header() http.Header { return f.header }
@@ -27,11 +25,6 @@ func (f *failingWriter) Write(
 }
 func (f *failingWriter) WriteHeader(int) {}
 
-// TestMeterFragmentationDoesNotInflate pins the count's structural
-// defense (#33 review, F3): the meter accumulates delivered bytes and
-// rounds once, so a node cannot inflate its measured output by
-// fragmenting one-byte deltas — each would round up on its own, a
-// 4× lever on what the client is billed and the node paid.
 func TestMeterFragmentationDoesNotInflate(t *testing.T) {
 	whole := newMeter(ApproxCounter{}, 0, time.Now)
 	whole.deliver(&protocol.StreamDelta{Text: strings.Repeat("x", 1<<20)})
@@ -49,11 +42,6 @@ func TestMeterFragmentationDoesNotInflate(t *testing.T) {
 	}
 }
 
-// TestBufferedDoneWriteFailureMetersNothing pins the buffered done
-// path's commit rule (#33 review, F2): the staged bytes commit only
-// when the body write succeeds. A failed write delivered nothing,
-// so the row keeps the prompt, zero output — and the report that
-// did arrive (F4: reports are audit data, even on an abandoned job).
 func TestBufferedDoneWriteFailureMetersNothing(t *testing.T) {
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
@@ -110,8 +98,6 @@ func TestBufferedDoneWriteFailureMetersNothing(t *testing.T) {
 	}
 }
 
-// failAfterWriter succeeds the first n body writes, then fails —
-// the client that walks away at a chosen chunk, without a socket.
 type failAfterWriter struct {
 	header http.Header
 	ok     int
@@ -127,11 +113,6 @@ func (f *failAfterWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// TestStreamingDoneWriteFailureKeepsReport pins the streaming half
-// of the report-retention rule (delta review, F4's uncovered side):
-// a done whose usage chunk cannot be written still records the
-// delivered output and the report that arrived — the client is
-// gone, the audit pairing is not.
 func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
@@ -156,8 +137,6 @@ func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 	j.ch <- &protocol.StreamDone{Job: "j_sf", FinishReason: "stop",
 		UsageReport: protocol.UsageReport{PromptTokens: 91, OutputTokens: 40}}
 
-	// Writes: role chunk, delta chunk, finish chunk succeed; the
-	// usage chunk fails — the client walked away at the usage.
 	w := &failAfterWriter{header: make(http.Header), ok: 3}
 	out := r.renderStream(context.Background(), w, j, "chatcmpl-1", 1, "m-q4")
 	if out != outcomeClientGone {
@@ -190,15 +169,6 @@ func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 	}
 }
 
-// TestMeterTerminalWritesOnce pins the store-facing half of #214's
-// exactly-once guarantee: the metering funnel posts its row and
-// spend entry once per job, and a further call to the funnel —
-// however it arrives — is a no-op, so the store's UNIQUE keys never
-// fire and the log stays clean for a double that changed nothing.
-// (That the render loop only ever calls the funnel once per job is
-// a code-trace property, not one this test exercises; this pins what
-// the store sees.) The job delivers output so the test pins both
-// writes: the row and the entry.
 func TestMeterTerminalWritesOnce(t *testing.T) {
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
@@ -216,13 +186,12 @@ func TestMeterTerminalWritesOnce(t *testing.T) {
 		"j_once", "n_x", "dev", "", "m-q4", "",
 		newMeter(r.cfg.Count, 100, r.cfg.Now),
 	)
-	// Delivered output, so the job bills — the guard test pins the
-	// row and the entry, not one without the other.
+
 	j.meter.deliver(&protocol.StreamDelta{Job: "j_once", Text: "delivered"})
 
-	r.meterTerminal(j, nil) // the first terminal path
-	r.meterTerminal(j, nil) // a duplicate — must be a no-op
-	r.meterTerminal(j, nil) // and a third, for good measure
+	r.meterTerminal(j, nil)
+	r.meterTerminal(j, nil)
+	r.meterTerminal(j, nil)
 
 	row, err := led.Metered("j_once")
 	if err != nil || row == nil {
@@ -250,13 +219,6 @@ func TestMeterTerminalWritesOnce(t *testing.T) {
 	}
 }
 
-// TestNewSeedsSeqFromLedger pins #214's root cause: the ledger
-// outlives the process, the relay's id counter does not. A relay
-// built over a ledger that already carries job rows seeds its
-// counter above the largest persisted job number, so a restarted
-// process never re-mints a job id a previous process recorded —
-// those re-mints are refused by the row's primary key and the
-// journal's per-job index, the UNIQUE errors #214 reports.
 func TestNewSeedsSeqFromLedger(t *testing.T) {
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
@@ -266,7 +228,7 @@ func TestNewSeedsSeqFromLedger(t *testing.T) {
 	if err := led.EnsureMember("dev"); err != nil {
 		t.Fatalf("ensure dev: %v", err)
 	}
-	// A previous process recorded j_42 — a row and its entry.
+
 	if err := led.InsertMetered(ledger.Metered{
 		Job: "j_42", Member: "dev", Node: "n_x", Model: "m-q4",
 		Prompt: 10, Output: 2,
@@ -284,8 +246,7 @@ func TestNewSeedsSeqFromLedger(t *testing.T) {
 		t.Fatalf("seq = %d, want 42 — the counter must be seeded from the "+
 			"ledger's max persisted job number", got)
 	}
-	// An empty ledger leaves the counter at zero — the fresh-guild
-	// shape, unchanged.
+
 	empty, err := ledger.Open(filepath.Join(t.TempDir(), "fresh.db"))
 	if err != nil {
 		t.Fatalf("fresh open: %v", err)

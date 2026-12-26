@@ -7,19 +7,10 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
-// TestLeaderboardRanksGroatsReleased pins #267's core: the board
-// ranks members by groats released over the window — sweeps and
-// gifts out count, gifts in subtract, spends and earns do not, and
-// voided entries never count. The common box is a member row but
-// not a member: it is never ranked.
 func TestLeaderboardRanksGroatsReleased(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "alice", "bob", "carol", "dave", "dev")
-	// Only alice holds a surplus at sweep time, so the sweep
-	// releases hers alone: SliceBP 10000 is the full slice,
-	// KeepBack 0, and dry members write no entries. The sweep and
-	// the gifts stamp the real clock, and the board reads the real
-	// clock, so every act sits inside the window.
+
 	now := time.Now().UTC()
 	earn(t, s, "alice", 400)
 	day := ledger.SweepDay(now, 24*time.Hour)
@@ -29,16 +20,11 @@ func TestLeaderboardRanksGroatsReleased(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
-	// The others earn after the sweep, so their funds are gifts
-	// and spends, not swept surplus.
+
 	earn(t, s, "bob", 300)
 	earn(t, s, "carol", 200)
 	earn(t, s, "dave", 100)
 
-	// Bob gifts carol 100 and the box 50, and receives carol's 40
-	// back: 100 + 50 − 40 = 110 released. Carol nets 40 given −
-	// 100 received = −60. A spend is not a release: dave buys
-	// inference and stays at 0.
 	if _, err := s.Gift("bob", "carol", 100, "thanks", -100); err != nil {
 		t.Fatalf("gift bob→carol: %v", err)
 	}
@@ -75,11 +61,6 @@ func TestLeaderboardRanksGroatsReleased(t *testing.T) {
 	}
 }
 
-// TestLeaderboardWindowFadesOldCirculation pins the rolling window:
-// releases older than the window stop counting, so standing is
-// re-earned. The sweep's Now is fixed at sweepNow; the board is
-// read a window after that moment, so the sweep falls out and a
-// member whose only release was the sweep falls to zero.
 func TestLeaderboardWindowFadesOldCirculation(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "alice", "bob", "dev")
@@ -91,11 +72,7 @@ func TestLeaderboardWindowFadesOldCirculation(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
-	// The sweep entry is stamped sweepNow, so the read clocks
-	// below pin the window's three edges: before the sweep (an
-	// entry in the read clock's future counts nowhere), exactly
-	// window later (the start is inclusive, so it still counts),
-	// and past that (it fades).
+
 	before, err := s.Leaderboard(
 		ledger.LeaderboardWindow, sweepNow.Add(-time.Hour))
 	if err != nil {
@@ -131,16 +108,11 @@ func TestLeaderboardWindowFadesOldCirculation(t *testing.T) {
 	}
 }
 
-// TestLeaderboardExcludesVoidedReleases pins the void discipline: a
-// voided sweep entry never counts as released, because a voided
-// credit leg earned nobody anything (#36).
 func TestLeaderboardExcludesVoidedReleases(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "alice", "bob", "dev")
 	earn(t, s, "alice", 100)
-	// A sweep-shaped entry the assembly voided: the debit stands,
-	// the credit leg (the box's) earned nothing, and the release
-	// counts nowhere.
+
 	if _, err := s.Append(ledger.Entry{
 		Debit: "alice", Credit: ledger.BoxMember, Groats: 100,
 		Kind: "sweep", Voided: true,
@@ -171,10 +143,6 @@ func TestLeaderboardExcludesVoidedReleases(t *testing.T) {
 	}
 }
 
-// TestLeaderboardZeroSum pins the double-entry invariant the board
-// rides on: the board's acts — earns, a sweep, gifts — leave every
-// balance summing to zero. The board itself moves nothing; this
-// holds the store honest for the projection the board reads.
 func TestLeaderboardZeroSum(t *testing.T) {
 	s := openStore(t)
 	seedMembers(t, s, "alice", "bob", "carol", "dev")
@@ -186,8 +154,7 @@ func TestLeaderboardZeroSum(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
-	// Bob and carol earn after the sweep, so the sweep takes only
-	// alice's surplus and the gifts below are funded.
+
 	earn(t, s, "bob", 300)
 	earn(t, s, "carol", 200)
 	if _, err := s.Gift("bob", "carol", 100, "thanks", -100); err != nil {

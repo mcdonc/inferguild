@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// TestDecodeRegistry pins the wire-type → Go-type registry: every v1
-// message type decodes to its concrete struct.
 func TestDecodeRegistry(t *testing.T) {
 	cases := []struct {
 		wire string
@@ -41,9 +39,6 @@ func TestDecodeRegistry(t *testing.T) {
 	}
 }
 
-// TestDecodeDocExamplesBare decodes PROTOCOL.md examples exactly as
-// printed — without the elided v/mid/ts envelope fields — proving the
-// doc's literal frames parse.
 func TestDecodeDocExamplesBare(t *testing.T) {
 	m, err := Decode(
 		[]byte(`{"type": "stream.delta", "job": "j_01H", "text": "Hello"}`),
@@ -60,8 +55,6 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 		t.Fatalf("stream.delta: got %+v", *d)
 	}
 
-	// welcome and hello are printed with their envelopes in the doc —
-	// decode those exactly as printed too.
 	m, err = Decode([]byte(`{"v": 1, "type": "welcome", "mid": "m_02H",
 	 "ts": "2026-12-20T12:00:00Z", "heartbeat_s": 10, "catalog_version": 14,
 	 "server_time": "2026-12-20T12:00:00Z"}`))
@@ -76,8 +69,6 @@ func TestDecodeDocExamplesBare(t *testing.T) {
 		t.Fatalf("welcome: got %+v", *w)
 	}
 
-	// capacity, stream.done, stream.error as printed —
-	// envelope fields elided by the doc.
 	m, err = Decode(
 		[]byte(`{"type": "capacity", "mid": "m_03H", "state": "active",
 	 "gpu": {"name": "AMD Radeon 7900 XTX", "backend": "vulkan",
@@ -149,12 +140,6 @@ func TestDecodeUnknownMessageType(t *testing.T) {
 	}
 }
 
-// TestDecodeIgnoresUnknownFields: a capacity advertisement carrying
-// unknown fields — including every reserved §8 field name — decodes
-// with all known fields intact. The ignore-unknown-fields rule is
-// pinned here, not assumed from encoding/json. The gpu object also
-// predates gpu.memory_model: absence decodes as the zero value, and
-// EffectiveMemoryModel reads that as discrete.
 func TestDecodeIgnoresUnknownFields(t *testing.T) {
 	m, err := Decode([]byte(`{
 		"v":1,"type":"capacity","mid":"m_1","ts":"2026-12-20T12:00:00Z",
@@ -184,9 +169,6 @@ func TestDecodeIgnoresUnknownFields(t *testing.T) {
 	}
 }
 
-// TestDecodeBadFrames: malformed JSON, and a known type with a
-// wrongly-typed field, are errors — the caller maps those to
-// error{code: "bad_message"}.
 func TestDecodeBadFrames(t *testing.T) {
 	cases := []string{
 		`not json at all`,
@@ -207,10 +189,6 @@ func TestDecodeBadFrames(t *testing.T) {
 	}
 }
 
-// TestAcceptsVersion pins the N−1 rule: a receiver accepts the current
-// version and the one before it; version 0 never existed, so while
-// Version is 1 only 1 is accepted. The accepts() table covers the
-// rule at every cur a future bump passes through.
 func TestAcceptsVersion(t *testing.T) {
 	if !AcceptsVersion(Version) {
 		t.Fatalf("current version %d not accepted", Version)
@@ -242,9 +220,6 @@ func TestAcceptsVersion(t *testing.T) {
 	}
 }
 
-// TestMarshalValidatesEnvelope: the fields a receiver relies on are
-// checked at the sender — a mislabeled or ill-formed frame is silently
-// ignored downstream, so Marshal is where it must fail.
 func TestMarshalValidatesEnvelope(t *testing.T) {
 	good := env(TypeHello, "m_1")
 	hello := &Hello{
@@ -302,16 +277,12 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 		}
 	}
 
-	// A deliberately constructed Unknown is allowed through — a relay
-	// may forward frames it does not understand.
 	if _, err := Marshal(
 		&Unknown{Envelope: env("model.load", "m_2")},
 	); err != nil {
 		t.Fatalf("Unknown rejected: %v", err)
 	}
 
-	// Frame-carrying Unknowns are validated against the frame's own
-	// envelope, not the struct's claim about it.
 	e := env("model.load", "m_2")
 	frameMisuse := []struct {
 		name string
@@ -360,10 +331,6 @@ func TestMarshalValidatesEnvelope(t *testing.T) {
 		}
 	}
 
-	// The one legitimate Frame-carrying form — envelope matching the
-	// frame, type unregistered — forwards verbatim. The frame's ts is
-	// the same instant in a +01:00 offset: sameEnvelope compares by
-	// instant, so zone-represented envelopes forward too.
 	fwdFrame := []byte(
 		`{"v":2,"type":"peer","mid":"m_2","ts":"2026-12-20T13:00:00+01:00"}`,
 	)
@@ -442,11 +409,6 @@ func TestRegistryComplete(t *testing.T) {
 	}
 }
 
-// TestChatRequestPassthrough: request is the client's OpenAI body
-// relayed verbatim (§5) — unknown sampling parameters survive decode
-// and re-encode, absent known parameters stay absent (no fabricated
-// temperature=0 or messages:null), and multimodal content arrays and
-// uninterpreted message fields (tool_calls, name) pass through.
 func TestChatRequestPassthrough(t *testing.T) {
 	in := `{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
 		 "job":"j_1","model":"q",
@@ -507,7 +469,6 @@ func TestChatRequestPassthrough(t *testing.T) {
 		t.Fatalf("message fields dropped on relay: %s", b)
 	}
 
-	// And the relayed frame decodes back to the same message.
 	got, err := Decode(b)
 	if err != nil {
 		t.Fatalf("re-Decode: %v", err)
@@ -517,10 +478,6 @@ func TestChatRequestPassthrough(t *testing.T) {
 	}
 }
 
-// TestChatRequestCaseVariantKeys: a body with a case-variant known key
-// ("Temperature") decodes into the known field — encoding/json's own
-// case-insensitive rule — and re-emits as one canonical lowercase key,
-// never as a duplicate. An absent messages list stays absent.
 func TestChatRequestCaseVariantKeys(t *testing.T) {
 	m, err := Decode(
 		[]byte(
@@ -565,10 +522,6 @@ func TestChatRequestCaseVariantKeys(t *testing.T) {
 	}
 }
 
-// TestChatRequestFoldVariantKeys: a key that Unicode-folds onto a
-// known field (U+017F long s → "stream") belongs to the known side —
-// encoding/json folds it into the struct field — and must not survive
-// into unknown, or the relay would emit two keys.
 func TestChatRequestFoldVariantKeys(t *testing.T) {
 	m, err := Decode(
 		[]byte(
@@ -613,10 +566,6 @@ func TestChatRequestFoldVariantKeys(t *testing.T) {
 	}
 }
 
-// TestChatMessageNormalizations pins the documented edge behavior:
-// content:null is preserved verbatim (the canonical value on
-// assistant tool_calls messages), message-level case-variant keys
-// re-emit canonically, and an empty messages list relays as absent.
 func TestChatMessageNormalizations(t *testing.T) {
 	m, err := Decode(
 		[]byte(
@@ -660,8 +609,6 @@ func TestChatMessageNormalizations(t *testing.T) {
 		t.Fatalf("message mangled on relay: %s", b)
 	}
 
-	// An empty messages list relays as absent (documented in
-	// ChatRequest): not a valid request, not fabricated either.
 	m, err = Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
@@ -684,9 +631,6 @@ func TestChatMessageNormalizations(t *testing.T) {
 		t.Fatalf("empty messages fabricated on relay: %s", b)
 	}
 
-	// The remaining documented normalizations: messages:[null] relays
-	// as [{}], a message with role:"" relays without the key, and
-	// request:null relays as {}.
 	m, err = Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
@@ -739,15 +683,8 @@ func TestChatMessageNormalizations(t *testing.T) {
 	}
 }
 
-// TestChatRequestMaxCompletionTokensAlias pins the alias rule (#212):
-// max_completion_tokens is OpenAI's current name for max_tokens, and
-// the engine answers a body carrying both words for the one field
-// with a 400. The alias decodes into MaxTokens and is never
-// re-emitted; with both words present the declared max_tokens stands;
-// a value that is not a number relays verbatim, fabricating nothing.
 func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
-	// The alias alone: it becomes the ceiling, one canonical word on
-	// the wire, and re-decodes to the same message.
+
 	m, err := Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
@@ -792,8 +729,6 @@ func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
 		t.Fatalf("round trip mismatch:\n got: %#v\nwant: %#v", got, js)
 	}
 
-	// Both words present: the declared max_tokens stands, and the
-	// alias is dropped — never two words for one field on the wire.
 	m, err = Decode(
 		[]byte(
 			`{"v":1,"type":"job.start","mid":"m_1","ts":"2026-12-20T12:00:00Z",
@@ -841,10 +776,6 @@ func TestChatRequestMaxCompletionTokensAlias(t *testing.T) {
 		t.Fatalf("case-variant alias not decoded: %v", js.Request.MaxTokens)
 	}
 
-	// Malformed aliases are dropped and fabricate no ceiling: a
-	// string, a null, and a fractional float each vanish, and
-	// MaxTokens stays absent — the file's own rule for invalid
-	// shapes of known fields.
 	for name, val := range map[string]string{
 		"string": `"8192"`,
 		"null":   `null`,

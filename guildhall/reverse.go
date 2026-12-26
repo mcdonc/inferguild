@@ -17,9 +17,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// runReverse implements "guildhall reverse": the one positional is
-// the job id to unwind. The journal's per-job index is the once-gate
-// — reversing the same job twice is refused, not double-counted.
 func runReverse(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 1 {
 		_ = cmd.Usage()

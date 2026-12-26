@@ -17,10 +17,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// --- #34: spend-into-debt — the floor gate and the double entry ---
-
-// groatsFor restates the posting rule where it is pinned: count ×
-// groats-per-K, rounded up.
 func groatsFor(tokens, rate int64) int64 {
 	if tokens <= 0 || rate <= 0 {
 		return 0
@@ -48,7 +44,6 @@ func waitEntries(t *testing.T, s *ledger.Store, n int) []ledger.Entry {
 	return nil
 }
 
-// wantSpendEntry pins one spend entry's whole shape.
 func wantSpendEntry(
 	t *testing.T,
 	e ledger.Entry,
@@ -71,7 +66,6 @@ func wantSpendEntry(
 	}
 }
 
-// errorEnvelope decodes one OpenAI error body.
 func errorEnvelope(
 	t *testing.T,
 	resp *http.Response,
@@ -90,10 +84,6 @@ func errorEnvelope(
 	return e.Error.Message, e.Error.Type, e.Error.Code
 }
 
-// TestFloorRejectsBeforeDispatch pins the gate: a member whose
-// balance cannot pay the worst case above the floor is answered
-// before dispatch — the OpenAI error envelope at 402 with code
-// below_floor — and the node never sees a job.start.
 func TestFloorRejectsBeforeDispatch(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -108,9 +98,6 @@ func TestFloorRejectsBeforeDispatch(t *testing.T) {
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
-	// No max_tokens: the estimate is the config budget — 500 tokens
-	// at 1 grot per K prices at 1 grot, and a balance of 0 at floor
-	// 0 cannot pay it.
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusPaymentRequired {
 		t.Fatalf("status %d, want 402", resp.StatusCode)
@@ -133,7 +120,6 @@ func TestFloorRejectsBeforeDispatch(t *testing.T) {
 		}
 	}
 
-	// Nothing was dispatched, metered, or posted.
 	if m := n.recvMaybe(200 * time.Millisecond); m != nil {
 		t.Fatalf("node saw %T after a 402 — no dispatch below the floor", m)
 	}
@@ -145,17 +131,11 @@ func TestFloorRejectsBeforeDispatch(t *testing.T) {
 	}
 }
 
-// TestAbsentMaxTokensPricedAtDefault pins the estimate's honesty: a
-// request without max_tokens is priced at the config budget, never
-// at zero — the uncapped request below is rejected where a
-// zero-priced one would pass.
 func TestAbsentMaxTokensPricedAtDefault(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
-		// 4,000-token budget at 1 grot per K: an absent cap prices
-		// at 4 groats; a member at floor −3 passes only with a cap
-		// small enough to price at 1.
+
 		cfg.Billing = &relay.Billing{
 			RateDefault:  1,
 			FloorDefault: -3,
@@ -193,15 +173,11 @@ func TestAbsentMaxTokensPricedAtDefault(t *testing.T) {
 	}
 }
 
-// TestFloorRowOverridesConfigDefault pins the floor's source: a
-// floors row in the members table beats the config default — the
-// assembly's per-member number over the founder's blanket one.
 func TestFloorRowOverridesConfigDefault(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
-		// Estimate 3 groats (3,000-token budget at 1 per K): above
-		// a default floor of −10, below a floors row of −2.
+
 		cfg.Billing = &relay.Billing{
 			RateDefault:  1,
 			FloorDefault: -10,
@@ -243,10 +219,6 @@ func TestFloorRowOverridesConfigDefault(t *testing.T) {
 	}
 }
 
-// TestSpendPostsDoubleEntry pins the posting on the happy path: one
-// metered job, one journal entry — debit the requesting member,
-// credit the serving node's member, both legs at the metered
-// amount, and the balances sum to zero.
 func TestSpendPostsDoubleEntry(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -328,12 +300,9 @@ func TestSpendPostsDoubleEntry(t *testing.T) {
 	}
 }
 
-// TestUnboundNodeSelfDeals pins the unbound fallback: a node with
-// no member binding posts both legs as the requesting member — the
-// entry exists for audit, the balance is unchanged.
 func TestUnboundNodeSelfDeals(t *testing.T) {
 	led := openTestLedger(t)
-	// No Identity on the config: n_a has no binding.
+
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Billing = &relay.Billing{
@@ -379,9 +348,6 @@ func TestUnboundNodeSelfDeals(t *testing.T) {
 	}
 }
 
-// TestStreamErrorPostsSpend pins the error terminal path: a stream
-// that fails mid-way still bills what the metering row says was
-// delivered.
 func TestStreamErrorPostsSpend(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -432,9 +398,6 @@ func TestStreamErrorPostsSpend(t *testing.T) {
 		groatsFor(wantPrompt+wantOutput, 250))
 }
 
-// TestClientGonePostsSpend pins the client-gone terminal path: a
-// client that walks away mid-stream still pays for exactly the
-// deltas it received.
 func TestClientGonePostsSpend(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -507,10 +470,6 @@ func TestClientGonePostsSpend(t *testing.T) {
 		groatsFor(wantPrompt+wantOutput, 250))
 }
 
-// TestGateIsNotALock pins the concurrency honesty: two requests
-// checked simultaneously at balance 0 both pass, both are served,
-// and the second debit lands below the floor — the post never
-// refuses; the *next* request is the one rejected.
 func TestGateIsNotALock(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -520,9 +479,7 @@ func TestGateIsNotALock(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		// Estimate 3 groats (12-token budget at 250 per K), floor
-		// −3: each request alone passes at balance 0; two served
-		// jobs bill 3 each and land the balance at −6.
+
 		cfg.Billing = &relay.Billing{
 			RateDefault:  250,
 			FloorDefault: -3,
@@ -533,9 +490,6 @@ func TestGateIsNotALock(t *testing.T) {
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 
-	// The node holds both streams open until both job.starts have
-	// arrived — both pre-flight checks ran at balance 0 — then
-	// answers both, so both debits land.
 	go func() {
 		var jobs []string
 		answered := false
@@ -610,7 +564,6 @@ func TestGateIsNotALock(t *testing.T) {
 		)
 	}
 
-	// The gate holds for whoever comes next: −6 − 3 < −3.
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusPaymentRequired {
 		t.Fatalf(
@@ -621,10 +574,6 @@ func TestGateIsNotALock(t *testing.T) {
 	}
 }
 
-// TestEstimateOverflowClampsToCeiling pins the overflow guard: a
-// max_tokens whose priced product cannot be held in an integer is
-// priced at the ceiling and rejected — never at a wrapped negative
-// that waves an unpriceable worst case through the gate.
 func TestEstimateOverflowClampsToCeiling(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -656,15 +605,11 @@ func TestEstimateOverflowClampsToCeiling(t *testing.T) {
 	}
 }
 
-// TestFloorBoundaryEqualityPasses pins the boundary: balance −
-// estimate exactly at the floor is admitted — the floor is the
-// limit, not a margin.
 func TestFloorBoundaryEqualityPasses(t *testing.T) {
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
-		// Estimate 3 groats (3,000-token budget at 1 per K); the
-		// floor is −3: 0 − 3 = −3 exactly, admitted.
+
 		cfg.Billing = &relay.Billing{
 			RateDefault:  1,
 			FloorDefault: -3,
@@ -695,11 +640,6 @@ func TestFloorBoundaryEqualityPasses(t *testing.T) {
 	}
 }
 
-// TestSpendPricesAtTheServedRung pins #92's per-rung pricing end to
-// end: a slot routed through the challenge mint bills at the
-// challenge override, the same request on an override-less rung
-// bills at the base price, and both entries post as one double
-// entry each.
 func TestSpendPricesAtTheServedRung(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -743,8 +683,6 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 		"stop",
 	)
 
-	// The mint routes the declared slot at the challenge rung; the
-	// spend bills the override.
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("minted dispatch: status %d, want 200", resp.StatusCode)
@@ -764,8 +702,6 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 		)
 	}
 
-	// The override drops off the Book of Rates; the same request
-	// bills the base price.
 	cat.set("m-q4", fakeEntry{price: protocol.Price{InPer1k: 1, OutPer1k: 2}})
 	resp = postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusOK {
@@ -783,14 +719,6 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 	}
 }
 
-// --- #253: the floor gate stands aside for self-dealt jobs ---
-
-// TestSelfDealtJobBypassesFloorGate pins the escape: when the only
-// node serving the model is bound to the requester, the job posts
-// both legs to one account and the balance never moves, so the floor
-// gate stands aside even though the worst case exceeds the floor's
-// slack. This is the solo-guild shape: a founder serving their own
-// model at balance 0 would otherwise be locked out forever.
 func TestSelfDealtJobBypassesFloorGate(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -800,9 +728,7 @@ func TestSelfDealtJobBypassesFloorGate(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
 		cfg.Identity = idm
-		// Worst case 200 groats (200,000-token budget at 1 grot per
-		// K) against a −100 floor: the gate would reject a balance-0
-		// member, but the only server is the requester.
+
 		cfg.Billing = &relay.Billing{
 			RateDefault:  1,
 			FloorDefault: -100,
@@ -848,9 +774,6 @@ func TestSelfDealtJobBypassesFloorGate(t *testing.T) {
 	}
 }
 
-// TestFloorGateStillAppliesWhenAStrangerServes pins the escape's
-// boundary: a node bound to a member other than the requester could
-// take the job as real debt, so the floor gate applies as before.
 func TestFloorGateStillAppliesWhenAStrangerServes(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -889,13 +812,6 @@ func TestFloorGateStillAppliesWhenAStrangerServes(t *testing.T) {
 	}
 }
 
-// TestFloorGateAppliesInMixedGuild pins the escape's conservative
-// scope (#253): a stranger node serving the model disproves the
-// escape even when the requester's own node serves it too. The gate
-// reads bindings, not routability, so a stranger whose slots are
-// full — or whose rung this requester's floor excludes — still keeps
-// the gate on. This is the residual the solo-guild fix leaves: a
-// guild with any stranger advertising the model still gates.
 func TestFloorGateAppliesInMixedGuild(t *testing.T) {
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
@@ -940,13 +856,9 @@ func TestFloorGateAppliesInMixedGuild(t *testing.T) {
 	}
 }
 
-// TestUnboundNodeBypassesFloorGate pins the unbound half of the
-// escape: a serving node with no member binding posts its entry to
-// the requester anyway, so it cannot move the balance and the gate
-// stands aside.
 func TestUnboundNodeBypassesFloorGate(t *testing.T) {
 	led := openTestLedger(t)
-	// The identity store is configured, but n_a is left unbound.
+
 	idm := identity.NewMap(testTokens)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led

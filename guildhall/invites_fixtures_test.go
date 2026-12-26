@@ -1,12 +1,5 @@
 package main
 
-// The invitation surfaces' shared test fixtures: fakeSender and
-// its waiting helpers, the hall builders (inviteHall, inviteHallLog,
-// inviteMux), the rulebook's two limit shapes, and inviteDo — the
-// authenticated call the invitation tests drive. They serve
-// invites_test.go, invites_mail_test.go, and invites_retry_test.go
-// (one package, three files).
-
 import (
 	"io"
 	"log/slog"
@@ -54,14 +47,12 @@ func (f *fakeSender) Send(to, subject, body string) error {
 	return nil
 }
 
-// callCount reports how many sends the sender has taken.
 func (f *fakeSender) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.calls
 }
 
-// snapshot reads the recorded recipients and body.
 func (f *fakeSender) snapshot() (to []string, subject, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -86,10 +77,6 @@ func (f *fakeSender) waitCalls(t *testing.T, n int) {
 	}
 }
 
-// inviteHall boots the surfaces the way runServer wires them: a
-// fresh ledger, a key store with one key per member, the foyer
-// pages with the real lookup, and the invitation routes. Returns
-// the server, the store, and a member → key map.
 func inviteHall(
 	t *testing.T,
 	limits invite.Limits,
@@ -102,8 +89,6 @@ func inviteHall(
 		slog.New(slog.NewTextHandler(io.Discard, nil)), members...)
 }
 
-// inviteHallLog is inviteHall with the hall's logger under the
-// test's hand — the mail lanes read the log to pin its lines.
 func inviteHallLog(
 	t *testing.T,
 	limits invite.Limits,
@@ -237,8 +222,6 @@ func inviteMux(
 	return mux, led, keyBy
 }
 
-// generous admits everyone: the guild is seconds old, so 10% of
-// its lifetime is nothing.
 func generous() invite.Limits {
 	return invite.Limits{
 		SponsorPct: 10, CosignerPct: 10,
@@ -247,8 +230,6 @@ func generous() invite.Limits {
 	}
 }
 
-// strict admits nobody but the founder: the pure 100% rule with no
-// cap outruns every tenure a fresh member can hold.
 func strict() invite.Limits {
 	return invite.Limits{
 		SponsorPct: 100, CosignerPct: 100,
@@ -256,7 +237,6 @@ func strict() invite.Limits {
 	}
 }
 
-// inviteDo is one authenticated call of the invitation API.
 func inviteDo(
 	t *testing.T, srv *httptest.Server, key, method, path, body string,
 ) (int, string) {
@@ -265,9 +245,7 @@ func inviteDo(
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The page assertions are the browser shape; the API routes are
-	// indifferent. A machine client's invite GET now answers JSON
-	// (#157), so the header decides which render the test reads.
+
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")

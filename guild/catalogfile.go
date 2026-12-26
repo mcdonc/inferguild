@@ -79,10 +79,6 @@ func persistCatalog(
 	return nil
 }
 
-// readPersistedCatalog loads the state dir's accepted snapshot.
-// A missing file is "not linked yet": ok is false, err is nil.
-// A file that exists but does not parse is a real error — a hand
-// edit or a truncated write must not pass as an absent catalog.
 func readPersistedCatalog(stateDir string) (*persistedCatalog, bool, error) {
 	if stateDir == "" {
 		return nil, false, nil
@@ -104,8 +100,6 @@ func readPersistedCatalog(stateDir string) (*persistedCatalog, bool, error) {
 	return &pc, true, nil
 }
 
-// entryByID returns the persisted catalog's entry for model, if
-// it carries one.
 func (pc *persistedCatalog) entryByID(
 	model string,
 ) (protocol.ModelEntry, bool) {
@@ -117,8 +111,6 @@ func (pc *persistedCatalog) entryByID(
 	return protocol.ModelEntry{}, false
 }
 
-// artifactSet returns the entry's set in the named container format,
-// if the entry carries one.
 func artifactSet(
 	e protocol.ModelEntry,
 	container string,

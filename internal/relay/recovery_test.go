@@ -29,7 +29,6 @@ import (
 func TestModelUnavailableIsTransientAcrossNodeOutage(t *testing.T) {
 	h, srv := startRelay(t, nil)
 
-	// Up and serving: the request routes to the node and completes.
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 2)
 	waitActive(t, h, "n_a")
@@ -46,10 +45,6 @@ func TestModelUnavailableIsTransientAcrossNodeOutage(t *testing.T) {
 		t.Fatal("the first request never reached the node")
 	}
 
-	// Outage: the node's connection is torn down. It served the model
-	// moments ago, so the honest answer is the restart window's 503
-	// model_unavailable (#317) — "retry shortly," not the 404 that
-	// means "never."
 	n.close()
 	waitOffline(t, h, "n_a")
 

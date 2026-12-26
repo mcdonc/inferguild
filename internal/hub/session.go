@@ -33,7 +33,6 @@ type session struct {
 	closeOnce sync.Once
 }
 
-// newSession builds a session with its lifecycle context.
 func newSession(h *Hub, conn *websocket.Conn, remote string) *session {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &session{
@@ -46,13 +45,6 @@ func newSession(h *Hub, conn *websocket.Conn, remote string) *session {
 	}
 }
 
-// ready reports whether the handshake's frames are out — welcome
-// sent, the on-connect catalog.update after it. A publish that
-// targets a mid-handshake session could interleave ahead of those
-// frames: catalog.update before the welcome that names its
-// version, or a new version ahead of the session's own older
-// snapshot. Ready is the gate that keeps a node's first catalog
-// experience in order.
 func (s *session) ready() bool {
 	select {
 	case <-s.readyCh:
@@ -62,9 +54,6 @@ func (s *session) ready() bool {
 	}
 }
 
-// run drives a session to its end: handshake, then the steady-state
-// loops. When the read loop returns — peer closed, write failed, or
-// the ping loop gave up and closed the connection — cleanup runs once.
 func (s *session) run() {
 	defer s.cleanup()
 	s.conn.SetReadLimit(s.hub.cfg.ReadLimit)
@@ -77,13 +66,6 @@ func (s *session) run() {
 	s.readLoop()
 }
 
-// handshake performs PROTOCOL.md §1 setup: hello within the
-// timeout, then the version rule (AcceptsVersion — N and N−1) and
-// token auth. Failure is a session-level error: reply the error
-// frame and close. A first frame that is not a valid hello ends
-// the dial — there is no session to keep alive yet. A node with no
-// identity never reaches here: its dialer refuses before dialing
-// (the attach command mints the identity, #242).
 func (s *session) handshake() error {
 	ctx, cancel := context.WithTimeout(s.ctx, s.hub.cfg.HandshakeTimeout)
 	defer cancel()
@@ -100,8 +82,6 @@ func (s *session) handshake() error {
 	return s.helloHandshake(msg.(*protocol.Hello))
 }
 
-// helloHandshake is the §1 path: version rule, token auth,
-// registration, welcome.
 func (s *session) helloHandshake(hello *protocol.Hello) error {
 	s.nodeID = hello.NodeID
 	s.engineBuild = protocol.ParseEngineBuild(hello.Daemon.Engine)
@@ -182,9 +162,6 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 	return nil
 }
 
-// decodeHandshake validates the first frame as a hello. All
-// failure paths are bad_message: a non-text frame, malformed
-// JSON, or a well-formed frame of another type.
 func (s *session) decodeHandshake(
 	typ websocket.MessageType,
 	b []byte,
@@ -204,10 +181,6 @@ func (s *session) decodeHandshake(
 	}
 }
 
-// unsupportedVersionMessage names the version pair without echoing
-// anything secret — versions are wire metadata, safe to state. At v1
-// the accepted set is "1" alone (v0 never existed); the message
-// shape is version-agnostic so it stays correct at v2.
 func unsupportedVersionMessage(v int) string {
 	return "protocol v" + strconv.Itoa(
 		v,
@@ -217,10 +190,6 @@ func unsupportedVersionMessage(v int) string {
 		) + ")"
 }
 
-// readLoop receives every steady-state frame. Pings, pongs, and close
-// frames are handled underneath by the read path — this loop only
-// sees data messages. It returns when the connection dies or the
-// session is cancelled.
 func (s *session) readLoop() {
 	for {
 		typ, b, err := s.conn.Read(s.ctx)
@@ -244,16 +213,6 @@ func (s *session) readLoop() {
 	}
 }
 
-// handle dispatches one decoded frame. Capacity is the hub's own
-// (the registry stores it); challenge.result is validated for
-// addressing and forwarded to the challenge scheduler's callback
-// (§9, #90); model.propose is member-authenticated, wire-validated,
-// and forwarded to the hall's proposal queue (§11, #119). Everything
-// else — unknown types by the
-// forward-compatibility rule, and known-but-unhandled types
-// job.*, stream.*) until their subissues — is ignored without reply.
-// A repeat hello is ignored like the rest: the negotiation already
-// happened, and re-running it mid-session would re-kick sessions.
 func (s *session) handle(msg protocol.Message) {
 	switch m := msg.(type) {
 	case *protocol.Capacity:
@@ -340,14 +299,6 @@ func (s *session) handle(msg protocol.Message) {
 	}
 }
 
-// duplicateModelSlots refuses an advertisement naming one model
-// twice (#92): the relay routes to the first free slot and bills
-// the rung it judged there, while the guild serves on whatever
-// slot frees — a declared slot beside a hash-verified twin would
-// make the billed rung ambiguous, and the money path does not run
-// on an ad shape nobody validates. One slot per model is the
-// honest shape: the daemon resolves a model to one engine
-// endpoint.
 func duplicateModelSlots(c *protocol.Capacity) error {
 	seen := make(map[string]bool, len(c.Models))
 	for _, ms := range c.Models {
@@ -366,21 +317,6 @@ func duplicateModelSlots(c *protocol.Capacity) error {
 	return nil
 }
 
-// capacityRungsValid validates §3's per-slot rung rules (#84, #90),
-// the cross-checks that need the whole frame in scope. An unknown
-// word refuses per slot; challenge-verified refuses whole — the
-// rung is the guildhall's mint, earned through §9's verdicts (#90's
-// scheduler), never a node's claim (a self-claimed rung that
-// skips the digest gate is the exact fraud the ladder exists to
-// close); and every engine MUST state its rung explicitly — the
-// absent field reads hash-verified for the pre-field serving nodes, so
-// silence would claim the byte guarantee by omission (the same
-// shape as gpu.memory_model's MUST on unified nodes). Attach-only
-// (#110): there is no guild-built special case left — every frame
-// is attached, and the ladder is the container hash (#89), the
-// guildhall's challenge (#9), or the declared word. Each refusal
-// replies bad_message and returns false; a clean frame returns
-// true.
 func (s *session) capacityRungsValid(m *protocol.Capacity) bool {
 	for _, ms := range m.Models {
 		if !validAssurance(ms.Assurance) {
@@ -412,15 +348,6 @@ func (s *session) capacityRungsValid(m *protocol.Capacity) bool {
 	return true
 }
 
-// validState reports whether s is one of PROTOCOL.md §3's states.
-// This is a deliberate value policy, not a forward-compatibility
-// break: the ignore-unknown rule covers unknown *fields* and
-// *types*, and a state the doc never defined is not something later
-// subissues should find stored in the registry. A future protocol
-// version that adds a state ships with the version bump, not as an
-// ignored value here. (unhealthy, the engine-down state, arrived
-// with the engine supervisor subissue — the doc amendment and this
-// list moved together.)
 func validState(s string) bool {
 	return s == protocol.NodeStateActive ||
 		s == protocol.NodeStatePaused ||
@@ -428,51 +355,20 @@ func validState(s string) bool {
 		s == protocol.NodeStateUnhealthy
 }
 
-// validMemoryModel reports whether m is one of §3's gpu.memory_model
-// values, with the wire's absent (a node that predates the field,
-// per the N−1 rule) accepted as discrete. Same value policy as
-// validState: a value the doc never defined is not something later
-// subissues should find stored in the registry. A future protocol
-// version that adds a model ships with the version bump, not as an
-// ignored value here.
 func validMemoryModel(m string) bool {
 	return m == "" ||
 		m == protocol.MemoryModelDiscrete ||
 		m == protocol.MemoryModelUnified
 }
 
-// validEngineMode reports whether m is one of §3's engine.mode
-// values, with the wire's absent (a node that predates the field,
-// per the N−1 rule) accepted as attached — attach-only (#110), the
-// only mode there is. Same value policy as validState: a value the
-// doc never defined is not something later subissues should find
-// stored in the registry. The retired guild-built value is refused:
-// the frames that carried it are the distribution this issue
-// retires, and a stored guild-built mode would read as a node the
-// guildhall can floor by build number.
 func validEngineMode(m string) bool {
 	return m == "" || m == protocol.EngineModeAttached
 }
 
-// validAssurance reports whether a is one of §3's models[].assurance
-// rungs (#84), with the wire's absent (a node that predates the
-// field, per the N−1 rule) accepted as hash-verified. Same value
-// policy as validEngineMode: a value the doc never defined is not
-// something later subissues should find stored in the registry — and
-// a rung the relay floors its dispatch by is a rung the wire
-// validates. (The mintable-rung check — challenge-verified has no
-// minter yet — and the guild-built cross-check live in handle, where
-// the engine mode is in scope.)
 func validAssurance(a string) bool {
 	return a == "" || protocol.AssuranceRank(a) >= 0
 }
 
-// pingLoop is §1.4 liveness: a native WebSocket ping every interval;
-// MaxMisses consecutive pings without a pong mark the node offline.
-// Ping waits for a pong the read loop delivers (coder/websocket
-// processes control frames during Read), so a node that is reading —
-// every live daemon is — answers. Timing comes from Config so tests
-// run in milliseconds.
 func (s *session) pingLoop() {
 	ticker := time.NewTicker(s.hub.cfg.PingInterval)
 	defer ticker.Stop()
@@ -511,9 +407,6 @@ func (s *session) pingLoop() {
 	}
 }
 
-// send marshals and writes one frame. A write error means the
-// connection is gone — coder/websocket closes it on any method
-// error, so the read loop exits and cleanup runs.
 func (s *session) send(msg protocol.Message) error {
 	b, err := protocol.Marshal(msg)
 	if err != nil {
@@ -522,8 +415,6 @@ func (s *session) send(msg protocol.Message) error {
 	return s.conn.Write(s.ctx, websocket.MessageText, b)
 }
 
-// sendError replies error{code}. Best effort: if the write fails the
-// session is ending anyway.
 func (s *session) sendError(code, message string) {
 	err := s.send(&protocol.Error{
 		Envelope: protocol.Envelope{
@@ -546,9 +437,6 @@ func (s *session) sendError(code, message string) {
 	}
 }
 
-// replyClose sends a session-level error frame and closes the
-// connection (PROTOCOL.md §7: session-level errors close). The close
-// status is policy violation — the peer broke a protocol rule.
 func (s *session) replyClose(code, message string) {
 	s.sendError(code, message)
 	err := s.conn.Close(websocket.StatusPolicyViolation, code)
@@ -565,8 +453,6 @@ func (s *session) replyClose(code, message string) {
 	}
 }
 
-// halt cancels and closes the session exactly once — used by hub
-// shutdown and replacement.
 func (s *session) halt() {
 	s.closeOnce.Do(func() {
 		s.cancel()
@@ -574,11 +460,6 @@ func (s *session) halt() {
 	})
 }
 
-// cleanup is the single session exit path: stop the loops, close the
-// connection, and leave the registry consistent (node offline
-// unless a successor session took the entry over). OnNodeDown fires
-// for every ended session that reached hello — replacement included:
-// the old session's in-flight jobs are abandoned either way (§1.4).
 func (s *session) cleanup() {
 	s.halt()
 	s.hub.dropSession(s)
@@ -596,14 +477,6 @@ func (s *session) cleanup() {
 	}
 }
 
-// authOK checks hello's token against the credential store (the
-// compat view of the phase-0 tokens map when Config.Store is nil).
-// The ledger store holds a fingerprint of the token (#244); the
-// compat view holds the plaintext. identity.Matches compares the
-// presented token against the store's value, constant-time and
-// keyed on the stored value's shape — a stored fingerprint is beaten
-// only by the token it pins, so a leaked digest is not a credential.
-// Callers never include the token in replies or logs.
 func (s *session) authOK(hello *protocol.Hello) bool {
 	want, _, ok := s.hub.cfg.Store.Lookup(hello.NodeID)
 	if !ok {

@@ -54,9 +54,6 @@ func runSelftest(log *slog.Logger) error {
 
 	report := newReport("stub-engine", "stub")
 
-	// Every behavioral check runs against the green-health broken
-	// stub, where each must fail. A pass would mean the lane cannot
-	// detect the breakage — the one verdict the selftest refuses.
 	behaviorChecks := []check{
 		{"slots", func() error { return checkSlots(ctx, broken.url, 2) }},
 		{
@@ -107,10 +104,6 @@ func runSelftest(log *slog.Logger) error {
 		)
 	}
 
-	// Health, against the dead stub: a pass here means the shallow
-	// check cannot detect a dead engine. (The broken stub's health is
-	// green on purpose — that is the case the behavior checks, not
-	// the probe, must catch.)
 	healthErr := checkHealth(ctx, dead.url)
 	report.add("health", healthErr)
 	if healthErr == nil {
@@ -231,10 +224,6 @@ func supervisorRefusesActive(
 	return nil
 }
 
-// logCapture is the slog handler the selftest points the supervisor
-// at: it records the member-facing alert lines so the negative
-// control can assert WHY the node went unhealthy, not just that it
-// did.
 type logCapture struct {
 	mu     sync.Mutex
 	alerts []string
@@ -286,9 +275,6 @@ func (c *logCapture) summary() string {
 	return strings.Join(c.alerts, " | ")
 }
 
-// acceptAllVerifier is the selftest's trust-gate stand-in: the
-// broken-engine verdict is the supervisor's health/benchmark
-// machinery, not the catalog gate, so the gate here simply opens.
 type acceptAllVerifier struct{}
 
 func (acceptAllVerifier) Verified(
@@ -306,8 +292,6 @@ func (acceptAllVerifier) Wait(
 	return true
 }
 
-// stub is the deliberately broken engine stand-in: real HTTP, wrong
-// behavior, every route shape-shaped.
 type stub struct {
 	server *http.Server
 	url    string
@@ -326,10 +310,7 @@ func brokenStubRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("/slots", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		// A well-formed array whose every assertion-relevant field is
-		// wrong: ids out of order, no context — the check must decode
-		// this and fail on its own assertions, not on transport or
-		// decode errors.
+
 		fmt.Fprint(w, `[{"id":1,"n_ctx":0},{"id":0,"n_ctx":0}]`)
 	})
 	mux.HandleFunc(
@@ -344,7 +325,7 @@ func brokenStubRoutes(mux *http.ServeMux) {
 		func(w http.ResponseWriter, req *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			if strings.Contains(requestBody(req), `"stream":true`) {
-				// Stream: shaped SSE whose text lies, [DONE] included.
+
 				fmt.Fprint(
 					w,
 					"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n"+
@@ -353,8 +334,7 @@ func brokenStubRoutes(mux *http.ServeMux) {
 				)
 				return
 			}
-			// Non-stream: a shaped body whose every field lies — wrong
-			// content, wrong usage, no timings.
+
 			fmt.Fprint(
 				w,
 				`{"choices":[{"message":{"content":"stub says no"},`+
@@ -365,14 +345,11 @@ func brokenStubRoutes(mux *http.ServeMux) {
 	)
 }
 
-// requestBody re-reads a small request body (the stub's callers
-// send tiny JSON; the chat handlers need the stream flag from it).
 func requestBody(req *http.Request) string {
 	b, _ := io.ReadAll(io.LimitReader(req.Body, 4096))
 	return string(b)
 }
 
-// deadStubRoutes: the obvious broken build — health fails.
 func deadStubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, `{"error":"stub: dead"}`, http.StatusInternalServerError)
@@ -384,7 +361,7 @@ func newStub(routes func(*http.ServeMux)) *stub {
 	routes(mux)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		// A lane that cannot even listen is a hard error.
+
 		panic(fmt.Sprintf("engine-lane: selftest stub: %v", err))
 	}
 	s := &stub{

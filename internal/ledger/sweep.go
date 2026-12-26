@@ -70,12 +70,6 @@ func SweepWindow(at time.Time, interval time.Duration) (
 	return day, close
 }
 
-// cycleBucket returns the interval bucket a moment falls in as its
-// open, its close, and its label. The sweep's dedup window and the
-// draw's cap-reset window both derive from it, so a cap resets when
-// the sweep's bucket rolls and the two never disagree about where
-// the boundary is. A non-positive interval falls back to the daily
-// default.
 func cycleBucket(at time.Time, interval time.Duration) (
 	start, end time.Time,
 	day string,
@@ -233,12 +227,6 @@ func (s *Store) Sweep(opts SweepOpts) (SweepResult, error) {
 	return res, nil
 }
 
-// sweepPlan walks the members and builds the sweep's plan: the
-// balances, the exemptions, and the slice of each surplus above the
-// keep-back, floored to whole groats — the sweep never takes more
-// than the slice says. A member whose slice floors to zero gets no
-// line: the log's totals count what moved. It answers with the
-// lines, the total, and the box's balance the sweep starts from.
 func sweepPlan(
 	ctx context.Context,
 	q *queries.Queries,
@@ -297,11 +285,6 @@ func sweepPlan(
 	return lines, total, bals[BoxMember], nil
 }
 
-// sweepWrite writes the sweep: one journal entry per member into the
-// box — debit the member, credit the box, kind "sweep", the day on
-// the note — and the log row that proves the interval swept. It
-// rides the sweep's transaction: the entries and the log are one act
-// or none, and the log's primary key is the dedup's teeth.
 func sweepWrite(
 	ctx context.Context,
 	q *queries.Queries,
@@ -336,14 +319,6 @@ func sweepWrite(
 	return nil
 }
 
-// sweepBalances replays the journal — wholly, or as it stood before
-// the cutoff — into one map of every member's balance. The math is
-// ReplayBalances': debits down, non-voided credits up. A member
-// absent from the map holds no entries and balances zero. The
-// cutoff is the backfill's as-of word: the journal's timestamps are
-// fixed-width, so the string comparison is the time comparison, and
-// entries written after the cutoff — including a later sweep's own
-// entries — stay out of the replay.
 func sweepBalances(
 	ctx context.Context,
 	q *queries.Queries,
@@ -370,9 +345,6 @@ func sweepBalances(
 	return out, nil
 }
 
-// sweepExempt reads the opt-out state: the members the assembly has
-// exempted from the sweep. The default contributes — a member with
-// no row is not here.
 func sweepExempt(
 	ctx context.Context, q *queries.Queries,
 ) (map[string]bool, error) {

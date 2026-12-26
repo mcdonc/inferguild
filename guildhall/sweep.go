@@ -53,8 +53,6 @@ type sweepCfg struct {
 	keepBack int64         // groats of balance exempt from sweeping
 }
 
-// addSweepFlags declares #265's flags on the daemon's flag set and
-// returns the resolved values.
 func addSweepFlags(fs *pflag.FlagSet) *sweepCfg {
 	c := &sweepCfg{}
 	fs.DurationVar(&c.interval, "sweep-interval", defaultSweepInterval,
@@ -76,10 +74,6 @@ func addSweepFlags(fs *pflag.FlagSet) *sweepCfg {
 	return c
 }
 
-// validate refuses the misconfigurations an interval, a slice, or a
-// keep-back cannot mean: a non-positive interval sweeps every
-// instant, a slice outside 0..10000 basis points is not a slice of
-// the surplus, and a negative keep-back is a typo.
 func (c *sweepCfg) validate() error {
 	if c.interval <= 0 {
 		return fmt.Errorf(
@@ -120,7 +114,6 @@ type sweepSweeper struct {
 	ctx        context.Context
 }
 
-// stopped reads whether shutdown cancelled this sweep.
 func (s *sweepSweeper) stopped() bool {
 	return s.ctx != nil && s.ctx.Err() != nil
 }
@@ -136,9 +129,6 @@ const (
 	sweepRetryDelay = time.Minute
 )
 
-// sweepSweeperOf builds the sweeper from the hall's wiring. The
-// sweep needs nothing but the ledger — no registry, no catalog, no
-// mail — so it is the simplest of the hall's timed loops.
 func sweepSweeperOf(
 	led *ledger.Store,
 	cfg sweepCfg,
@@ -157,9 +147,6 @@ func sweepSweeperOf(
 	}
 }
 
-// every is the interval the loop actually runs on: the flag's value,
-// or the daily default when the harness builds a zero cfg (the
-// absence sweep's clamp, applied to money).
 func (c sweepCfg) every() time.Duration {
 	if c.interval <= 0 {
 		return defaultSweepInterval
@@ -167,14 +154,6 @@ func (c sweepCfg) every() time.Duration {
 	return c.interval
 }
 
-// startSweepLoop runs the sweep on its interval until the context
-// cancels, and returns the cancel plus a channel that closes when
-// the in-flight sweep has returned — shutdown joins it, so the
-// ledger never closes under a live sweep. The first sweep runs at
-// boot: a restart across a day boundary catches up with the day
-// that opened while the hall was down, and the log's primary key
-// makes the catch-up a no-op inside an interval already swept. Nil
-// (no ledger) mounts nothing.
 func startSweepLoop(
 	s *sweepSweeper,
 ) (context.CancelFunc, <-chan struct{}) {
@@ -230,9 +209,6 @@ func (s *sweepSweeper) sweepOnce() {
 	}
 }
 
-// sweepBucket sweeps one bucket: the plan over the journal, the
-// entries, and the log row. An already-swept bucket is a success —
-// the log stands, and there is nothing to retry.
 func (s *sweepSweeper) sweepBucket(day string) error {
 	res, err := s.led.Sweep(ledger.SweepOpts{
 		Day:      day,
@@ -255,9 +231,6 @@ func (s *sweepSweeper) sweepBucket(day string) error {
 	return nil
 }
 
-// sleepBeforeRetry waits out the delay between attempts on the same
-// bucket, and reads false when shutdown cancelled the wait — the
-// sweep stops where the hall stops.
 func (s *sweepSweeper) sleepBeforeRetry() bool {
 	if s.ctx == nil {
 		return true
@@ -270,9 +243,6 @@ func (s *sweepSweeper) sleepBeforeRetry() bool {
 	}
 }
 
-// sweepNote is the boot block's sweep line (#265): the interval,
-// the slice, and the keep-back in force — the interval the loop
-// actually runs on, clamped like the loop's own.
 func sweepNote(cfg sweepCfg) string {
 	return "sweep every " + cfg.every().String() + ": " +
 		strconv.FormatInt(cfg.sliceBP, 10) + "bp of the surplus above " +
@@ -336,9 +306,6 @@ func runSweep(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-// validateSweepFlags refuses the misconfigurations the verb's flags
-// cannot mean: a stray word, no ledger, a non-positive interval, a
-// slice outside the basis points, a negative keep-back.
 func validateSweepFlags(
 	args []string,
 	ledgerPath string,
@@ -352,14 +319,6 @@ func validateSweepFlags(
 	return true
 }
 
-// sweepWindow resolves the bucket the sweep covers: the day the
-// clock falls in, or the --day backfill's day with the journal's
-// as-of cutoff at the bucket's own close (SweepWindow derives the
-// pair together, so the replay window and the bucket agree whatever
-// the interval). A day that is not a day is a usage refusal; a day
-// in the future is the operator's call — it sweeps the present
-// state early, and the log's dedup keeps the daemon from sweeping
-// the bucket twice.
 func sweepWindow(
 	log *slog.Logger,
 	dayFlag string, interval time.Duration, now time.Time,
@@ -377,8 +336,6 @@ func sweepWindow(
 	return day, cutoff, 0
 }
 
-// printSweep reports the sweep's outcome: the plan in preview, the
-// feed in the books, and the box's depth either way.
 func printSweep(res ledger.SweepResult, dry bool) {
 	if dry {
 		fmt.Printf("guildhall: sweep preview for %s — nothing written\n",
@@ -403,11 +360,6 @@ func printSweep(res ledger.SweepResult, dry bool) {
 	}
 }
 
-// sweepLogHandler serves GET /sweeps (#265) — the public sweep log:
-// the intervals swept, the settings each ran under, the totals, and
-// the members the assembly has exempted. The books stay open, every
-// day; the assembly's monthly review reads this and the journal's
-// "sweep" entries beside it.
 func sweepLogHandler(led *ledger.Store) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {

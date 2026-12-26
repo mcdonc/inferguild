@@ -1,8 +1,5 @@
 package propose
 
-// The proposal lane's measurement rules (#119): what gets drafted,
-// what gets skipped, and what never sends twice.
-
 import (
 	"bytes"
 	"fmt"
@@ -16,7 +13,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// lane is a container-shaped lane for the fixtures.
 func lane(id, container, dir string) Lane {
 	return Lane{
 		ID:        id,
@@ -27,7 +23,6 @@ func lane(id, container, dir string) Lane {
 	}
 }
 
-// writeFile puts one file with known bytes into dir.
 func writeFile(t *testing.T, dir, name, body string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -40,14 +35,11 @@ func writeFile(t *testing.T, dir, name, body string) {
 	}
 }
 
-// sent collects the frames the fake sender saw. fail makes every
-// send fail until cleared — the "hall offline" shape.
 type sent struct {
 	frames []*protocol.ModelPropose
 	fail   error
 }
 
-// sender returns a fake Sender wired to s.
 func sender(s *sent) Sender {
 	return func(p *protocol.ModelPropose) error {
 		if s.fail != nil {
@@ -79,9 +71,6 @@ func newProposer(
 	})
 }
 
-// TestProposesMeasuredContainer pins the happy path: a gguf lane
-// whose id the catalog lacks is drafted with the file's measured
-// hash and size, and the claimed facts ride verbatim.
 func TestProposesMeasuredContainer(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "qwen3-14b-q4.gguf", "weights-bytes")
@@ -111,10 +100,6 @@ func TestProposesMeasuredContainer(t *testing.T) {
 	}
 }
 
-// TestSkips pins the skip rules: cataloged ids are never proposed,
-// lane-less models never are (no declared-only, weights-less
-// proposals), and a lane without the claimed quant or context is
-// skipped — not sent half-empty.
 func TestSkips(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "m.gguf", "weights")
@@ -152,9 +137,6 @@ func TestSkips(t *testing.T) {
 	}
 }
 
-// TestGGUFAmbiguityRefuses pins the one-container rule at
-// measurement: zero or two gguf files name no single artifact, and
-// the lane sends nothing rather than making the founder guess.
 func TestGGUFAmbiguityRefuses(t *testing.T) {
 	empty := t.TempDir()
 	s := &sent{}
@@ -177,10 +159,6 @@ func TestGGUFAmbiguityRefuses(t *testing.T) {
 	}
 }
 
-// TestSafetensorsSet pins the index-plus-shards enumeration: the
-// index first, the distinct shards it names after, a missing shard
-// refusing the whole set, and a bare model.safetensors standing as
-// its own set.
 func TestSafetensorsSet(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "model.safetensors.index.json",
@@ -211,8 +189,6 @@ func TestSafetensorsSet(t *testing.T) {
 		t.Fatalf("shards are not in stable order: %+v", files)
 	}
 
-	// A shard the index names but the directory lacks refuses the
-	// set — a proposal is measured whole.
 	broken := t.TempDir()
 	writeFile(t, broken, "model.safetensors.index.json",
 		`{"weight_map": {"blk.0": "missing.safetensors"}}`)
@@ -224,7 +200,6 @@ func TestSafetensorsSet(t *testing.T) {
 		t.Fatal("an incomplete set proposed")
 	}
 
-	// A bare model.safetensors is its own set.
 	bare := t.TempDir()
 	writeFile(t, bare, "model.safetensors", "whole-model")
 	s = &sent{}
@@ -237,13 +212,8 @@ func TestSafetensorsSet(t *testing.T) {
 	}
 }
 
-// TestQuantFormatSets pins the snapshot lanes' measurement (#143):
-// an exl2 set is the index plus its shards (or one bare shard); an
-// exl3 or nvfp4 set leads with its quant config marker, and a
-// declaration over a directory without the marker refuses — that
-// directory is a safetensors set.
 func TestQuantFormatSets(t *testing.T) {
-	// An exl2 quant dir: the index plus its output.safetensors.
+
 	exl2 := t.TempDir()
 	writeFile(t, exl2, "model.safetensors.index.json",
 		`{"weight_map": {"blk.0": "output.safetensors"}}`)
@@ -257,7 +227,6 @@ func TestQuantFormatSets(t *testing.T) {
 		t.Fatalf("the exl2 set is not index-first: %+v", s.frames)
 	}
 
-	// An exl3 quant dir: the quant config leads, then the set.
 	exl3 := t.TempDir()
 	writeFile(t, exl3, "quantization_config.json", "{\"quant_method\":\"exl3\"}")
 	writeFile(t, exl3, "model.safetensors.index.json",
@@ -276,7 +245,6 @@ func TestQuantFormatSets(t *testing.T) {
 		t.Fatalf("the exl3 set does not lead with its quant config: %+v", s.frames)
 	}
 
-	// An nvfp4 checkpoint: the quant config leads, then the set.
 	nvfp4 := t.TempDir()
 	writeFile(t, nvfp4, "hf_quant_config.json", "{\"quantization\":\"nvfp4\"}")
 	writeFile(t, nvfp4, "model.safetensors.index.json",
@@ -291,8 +259,6 @@ func TestQuantFormatSets(t *testing.T) {
 		t.Fatalf("the nvfp4 set does not lead with its quant config: %+v", s.frames)
 	}
 
-	// A directory without the marker is a safetensors set — a quant
-	// declaration over it refuses rather than mislabels the bytes.
 	for _, container := range []string{"exl3", "nvfp4"} {
 		plain := t.TempDir()
 		writeFile(t, plain, "model.safetensors", "plain-weights")
@@ -306,10 +272,6 @@ func TestQuantFormatSets(t *testing.T) {
 	}
 }
 
-// TestNoResendOfSameBytes pins the digest guard: the second
-// catalog update re-proposes nothing for a draft already sent, but
-// changed bytes (a corrected path, a re-quant) go out again. One
-// proposer, two scans — the guard is the proposer's memory.
 func TestNoResendOfSameBytes(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "m.gguf", "weights-v1")
@@ -330,9 +292,6 @@ func TestNoResendOfSameBytes(t *testing.T) {
 	}
 }
 
-// TestFailedSendNotRemembered pins the guard's honest edge: a send
-// that fails (the hall offline) is not remembered, so the next
-// catalog update retries the draft.
 func TestFailedSendNotRemembered(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "m.gguf", "weights")
@@ -352,18 +311,11 @@ func TestFailedSendNotRemembered(t *testing.T) {
 	}
 }
 
-// TestCollapseGuard pins #206's member-side guard: a lane whose id
-// the catalog already carries at a different serving config is not
-// proposed, and the journal says so with both sets of facts. The
-// comparison is per stated word, the way checkWords and judgeWords
-// compare (#147): quant folds case, context is exact. The same id
-// at the same facts is a true duplicate and skips quietly — the
-// guard must not cry wolf on the normal case.
 func TestCollapseGuard(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "m.gguf", "weights")
 
-	base := lane("m", "gguf", dir) // q4_k_m at 32768
+	base := lane("m", "gguf", dir)
 	cases := map[string]struct {
 		entry     protocol.ModelEntry
 		lane      Lane

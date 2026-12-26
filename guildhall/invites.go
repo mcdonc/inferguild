@@ -44,13 +44,6 @@ type inviteCfg struct {
 	smtpFrom     string
 }
 
-// validate refuses the limits no guild can mean and a sender
-// named without its relay. A relay named without its sender is no
-// refusal: the relay is the hall's shared transport, so it may
-// stand for the founder's notices alone (#121) — invite mail then
-// degrades to hand-delivery, loudly (inviteWiringOf's boot
-// warning, deliver's per-mint line). The rulebook owns the limits'
-// arithmetic; the flags must only be in its vocabulary.
 func (c *inviteCfg) validate() error {
 	l := invite.Limits{
 		SponsorPct:      c.sponsorPct,
@@ -71,7 +64,6 @@ func (c *inviteCfg) validate() error {
 	return nil
 }
 
-// limits is the rulebook's view of the flags.
 func (c *inviteCfg) limits() invite.Limits {
 	return invite.Limits{
 		SponsorPct:      c.sponsorPct,
@@ -82,13 +74,6 @@ func (c *inviteCfg) limits() invite.Limits {
 	}
 }
 
-// senderOf builds the mint's transport: an SMTP sender when the
-// flags name both relay and sender, nil when not — a hall with no
-// relay, or a relay with no From, degrades to hand-delivery by
-// design, and the mint logs the fact instead of pretending a mail
-// went out. A relay with no sender is the valid shape since #121:
-// the transport is shared, and the founder's notices supply their
-// own From.
 func senderOf(c *inviteCfg) mail.Sender {
 	if c.smtpAddr == "" || c.smtpFrom == "" {
 		return nil
@@ -96,11 +81,6 @@ func senderOf(c *inviteCfg) mail.Sender {
 	return &mail.SMTP{Addr: c.smtpAddr, From: c.smtpFrom}
 }
 
-// addInviteFlags declares #117's flags on the daemon's flag set
-// and returns the resolved values: the four limits, the member cap
-// (#280), the founder's name, and the mail relay. Defaults are the
-// issue's sane ones — 10% and 50% of guild lifetime, capped at 90d
-// and 180d, and no member cap.
 func addInviteFlags(fs *pflag.FlagSet) *inviteCfg {
 	c := &inviteCfg{}
 	fs.Float64Var(
@@ -149,9 +129,6 @@ func addInviteFlags(fs *pflag.FlagSet) *inviteCfg {
 	return c
 }
 
-// memberFacts is the handlers' shared fact read: the member must
-// exist in the ledger (EnsureMember first — a ghost is a 500, not
-// a zero-tenure pass), then the rulebook's facts about them.
 func (s *inviteSurface) memberFacts(
 	w http.ResponseWriter,
 	name string,
@@ -168,8 +145,6 @@ func (s *inviteSurface) memberFacts(
 	return facts, true
 }
 
-// ruleFrame is the handlers' shared frame read: the ledger's
-// genesis is the tenure origin, and a store without one is a 500.
 func (s *inviteSurface) ruleFrame(w http.ResponseWriter) (invite.Guild, bool) {
 	frame, err := s.frame()
 	if err != nil {
@@ -179,10 +154,6 @@ func (s *inviteSurface) ruleFrame(w http.ResponseWriter) (invite.Guild, bool) {
 	return frame, true
 }
 
-// inviteWiringOf builds the invitation surface (#117) from the
-// boot state: mounted when a ledger and a member-token store are both open
-// — the rows ride the ledger, auth rides the member tokens — nil
-// when either is missing (the shapes that mint no invitations).
 func inviteWiringOf(
 	cfg serverCfg,
 	memberTokens membertoken.Store,
@@ -221,11 +192,6 @@ func inviteWiringOf(
 	}
 }
 
-// inviteLookupOf is the confirm page's seam (#117): a minted,
-// unspent, unexpired code resolves to its attestation; everything
-// else is the one unknown answer, and a dead expiry is the honest
-// expired one. led nil (no ledger) yields nil — the route is not
-// mounted at all.
 func inviteLookupOf(
 	led *ledger.Store,
 ) func(string) (foyer.InviteView, error) {
@@ -257,11 +223,6 @@ func inviteLookupOf(
 	}
 }
 
-// inviteNote is the boot block's invitation line (#117): the
-// limits in force, the member cap (#280), the founder, and the
-// mail posture — reported at boot, as the issue asks, so the
-// operator reads the guild's vetting rule without opening the
-// ledger.
 func inviteNote(c inviteCfg, mounted bool) string {
 	if !mounted {
 		return ""
@@ -286,8 +247,6 @@ func inviteNote(c inviteCfg, mounted bool) string {
 		", founder " + founder + ", mail " + mailWord
 }
 
-// humanWait renders a cap for the boot block: whole days when the
-// span is days, Go's shape otherwise.
 func humanWait(d time.Duration) string {
 	if d > 0 && d%(24*time.Hour) == 0 {
 		return strconv.Itoa(int(d/(24*time.Hour))) + "d"
@@ -319,9 +278,6 @@ type inviteSurface struct {
 	floorDefault int64
 }
 
-// frame builds the rulebook's fixed frame for one decision: the
-// founder, the ledger's genesis (the tenure origin), now, and the
-// limits.
 func (s *inviteSurface) frame() (invite.Guild, error) {
 	g, err := s.led.Genesis()
 	if err != nil {
@@ -335,10 +291,6 @@ func (s *inviteSurface) frame() (invite.Guild, error) {
 	}, nil
 }
 
-// factsOf reads one member's rulebook facts from the ledger: the
-// join time, the elevation mark, and standing — balance not past
-// the floor in force (the member's row, else the guildhall
-// default), the same resolution the relay's floor gate applies.
 func (s *inviteSurface) factsOf(name string) (invite.Member, error) {
 	m := invite.Member{Name: name, GoodStanding: true}
 	joined, elevated, ok, err := s.led.MemberFacts(name)
@@ -366,9 +318,6 @@ func (s *inviteSurface) factsOf(name string) (invite.Member, error) {
 	return m, nil
 }
 
-// mountInvitationRoutes registers the members' invitation API on
-// the guildhall's mux. Called only when a ledger and a member-token store
-// are both open — the auth and the rows must both exist.
 func mountInvitationRoutes(mux *http.ServeMux, s *inviteSurface) {
 	mux.Handle("POST /invitations", s.auth(s.draftHandler))
 	mux.Handle("POST /invitations/{id}/cosign", s.auth(s.cosignHandler))
@@ -377,9 +326,6 @@ func mountInvitationRoutes(mux *http.ServeMux, s *inviteSurface) {
 	mux.Handle("GET /invitations/{id}", s.auth(s.getHandler))
 }
 
-// auth is the member-token gate, byte-identical in shape to the
-// member surfaces' (#53, #157): one Bearer header, one fixed 401,
-// no oracle.
 func (s *inviteSurface) auth(
 	next func(http.ResponseWriter, *http.Request, string),
 ) http.Handler {
@@ -411,11 +357,6 @@ type draftBody struct {
 	Reason  string `json:"reason"`
 }
 
-// draftHandler serves POST /invitations. A member in standing with
-// the tenure writes the attestation; the founder's draft
-// self-executes — the code mints at once and the mail goes out.
-// Everyone else's draft sits at drafted until a distinct member
-// cosigns.
 func (s *inviteSurface) draftHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -486,9 +427,6 @@ func (s *inviteSurface) draftHandler(
 	s.serveAttestation(w, http.StatusCreated, inv)
 }
 
-// serveDraftError writes a draft or self-execute refusal: the club's
-// account is not an invitee (#264), a 400 with the store's own
-// sentence; anything else reads as a fault and is a 500.
 func serveDraftError(w http.ResponseWriter, err error) {
 	if errors.Is(err, ledger.ErrSystemMember) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -497,11 +435,6 @@ func serveDraftError(w http.ResponseWriter, err error) {
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
-// cosignHandler serves POST /invitations/{id}/cosign: the second
-// signature, then the mint. The gates run in the rulebook's order —
-// the invitation must be a draft, the cosigner must not be the
-// sponsor, the cosigner must hold tenure and standing — and only
-// then does the code exist and the mail go out.
 func (s *inviteSurface) cosignHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -528,7 +461,6 @@ func (s *inviteSurface) cosignHandler(
 	s.serveAttestation(w, http.StatusOK, minted)
 }
 
-// invitationID parses the path's {id}; a shapeless id is a 400.
 func invitationID(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -541,10 +473,6 @@ func invitationID(
 	return id, true
 }
 
-// authorizeCosigner runs the cosign gate: the invitation must be
-// an open draft, the cosigner must not be the sponsor, and the
-// rulebook's answer for this member must grant. Every refusal
-// writes its own response; ok false means stop.
 func (s *inviteSurface) authorizeCosigner(
 	w http.ResponseWriter,
 	member string,
@@ -592,9 +520,6 @@ func (s *inviteSurface) authorizeCosigner(
 	return signed, true
 }
 
-// mintSigned mints the freshly signed row: the code is minted, the
-// expiry stamped, and the gate in the store refuses anything but a
-// signed, code-less row.
 func (s *inviteSurface) mintSigned(
 	w http.ResponseWriter,
 	signed *ledger.Invitation,
@@ -664,20 +589,10 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 	}()
 }
 
-// signupURL is the mail's link: the hall's advertised origin plus
-// the signup page (#120) — rules, form, the token shown once. The
-// attestation read stays one link away (the signup page's
-// /invite/ twin), but the mail sends the invitee to the page that
-// can mint.
 func (s *inviteSurface) signupURL(code string) string {
 	return strings.TrimRight(s.base, "/") + "/signup/" + code
 }
 
-// badgesOf is the tab's eligibility seam (#158 moved it off the
-// page): the rulebook
-// two answers for one member, each no carrying its reason. A
-// member missing from the ledger (the ledgerless dev shapes seed
-// memberTokens before rows) gets honest nos with that as the reason.
 func (s *inviteSurface) badgesOf(member string) account.Invites {
 	frame, err := s.frame()
 	if err != nil {
@@ -712,19 +627,10 @@ func (s *inviteSurface) badgesOf(member string) account.Invites {
 	return b
 }
 
-// refuseAll is the badges' failure shape: both nos, one reason.
 func refuseAll(why string) account.Invites {
 	return account.Invites{NotInvite: why, NotCosign: why}
 }
 
-// signupOf is the signup page's mint seam (#120): the redemption
-// route's mechanics answering the foyer's error kinds, so the
-// browser form and the JSON redeem run one gate, one grant, and one
-// token mint. The name must be the attested invitee. The mint is
-// one transaction (#232): the member row, the token's hash, and
-// the grant row ride together, so a lost once-gate leaves nothing
-// to undo and the loser answers ErrInviteSpent with nothing in
-// hand. nil (no ledger or no member-token store) mounts no signup route.
 func signupOf(
 	s *inviteSurface,
 ) func(string, string) (foyer.SignupGrant, error) {
@@ -785,10 +691,6 @@ func signupOf(
 	}
 }
 
-// broken is the seam's store-failure answer: the truth goes to the
-// log, the client gets the fixed sentence — a wrapped error's text
-// carries absolute paths, and the signup page's whole audience is
-// unauthenticated.
 func (s *inviteSurface) broken(err error, what, subject string) error {
 	s.log.Error(
 		"signup failed on the hall's side — the client got the fixed refusal",

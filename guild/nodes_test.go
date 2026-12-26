@@ -1,12 +1,5 @@
 package main
 
-// The node-identity verbs' tests (#245): `guild nodes` renders the
-// hall's list — the count against the quota, one line per machine,
-// the never-seen marker — and `guild nodes revoke <node-id>` posts
-// the owner-scoped revoke with the member's Bearer. The hall-side
-// halves — the routes, the store — are pinned in the guildhall and
-// credstore packages.
-
 import (
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +7,6 @@ import (
 	"testing"
 )
 
-// nodesStub boots a capture server over the node routes and records
-// the last call's method, path, and Bearer.
 type nodesStub struct {
 	srv    *httptest.Server
 	method string
@@ -24,7 +15,6 @@ type nodesStub struct {
 	body   string
 }
 
-// newNodesStub answers the node routes with reply at status.
 func newNodesStub(t *testing.T, reply string, status int) *nodesStub {
 	t.Helper()
 	st := &nodesStub{}
@@ -46,9 +36,6 @@ func newNodesStub(t *testing.T, reply string, status int) *nodesStub {
 	return st
 }
 
-// TestNodesListRenders pins the list: the count against the quota,
-// one line per machine with the id whole, and the never-seen
-// marker on a node the registry has not observed.
 func TestNodesListRenders(t *testing.T) {
 	st := newNodesStub(t, `{
 	  "member": "ada",
@@ -83,8 +70,6 @@ func TestNodesListRenders(t *testing.T) {
 	}
 }
 
-// TestNodesListEmpty pins the empty account: none of the quota,
-// and the line that names the fix.
 func TestNodesListEmpty(t *testing.T) {
 	st := newNodesStub(t,
 		`{"member": "ada", "nodes": [], "quota": 5}`, http.StatusOK)
@@ -100,8 +85,6 @@ func TestNodesListEmpty(t *testing.T) {
 	}
 }
 
-// TestNodesListJSON pins the --json contract: the hall's answer
-// verbatim for scripts.
 func TestNodesListJSON(t *testing.T) {
 	reply := `{"member":"ada","nodes":[],"quota":5}`
 	st := newNodesStub(t, reply, http.StatusOK)
@@ -113,9 +96,6 @@ func TestNodesListJSON(t *testing.T) {
 	}
 }
 
-// TestNodesRevokeVerb pins the revoke: the id rides the path, the
-// member's Bearer the header, and the success line names what
-// happens next.
 func TestNodesRevokeVerb(t *testing.T) {
 	st := newNodesStub(t,
 		`{"status": "revoked", "node_id": "n_aaaa"}`, http.StatusOK)
@@ -138,9 +118,6 @@ func TestNodesRevokeVerb(t *testing.T) {
 	}
 }
 
-// TestNodesRevokeRefusal pins the refused revoke: the hall's 404
-// (no such node on your account) renders as the house refusal,
-// exit 1.
 func TestNodesRevokeRefusal(t *testing.T) {
 	st := newNodesStub(t, "no such node on your account\n",
 		http.StatusNotFound)
@@ -156,8 +133,6 @@ func TestNodesRevokeRefusal(t *testing.T) {
 	}
 }
 
-// TestNodesRevokeArgCount pins the usage refusal: revoke takes
-// exactly one node id.
 func TestNodesRevokeArgCount(t *testing.T) {
 	st := newNodesStub(t, `{}`, http.StatusOK)
 	t.Setenv("GUILD_TOKEN", "mt_nodes_test")
@@ -172,8 +147,6 @@ func TestNodesRevokeArgCount(t *testing.T) {
 	}
 }
 
-// TestNodesUnknownWord pins the group's refusal: a word that is no
-// subcommand is refused by name, and the valid set is named.
 func TestNodesUnknownWord(t *testing.T) {
 	st := newNodesStub(t, `{}`, http.StatusOK)
 	t.Setenv("GUILD_TOKEN", "mt_nodes_test")

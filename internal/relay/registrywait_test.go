@@ -8,12 +8,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// Registry-wait helpers: the relay routes on the hub's registry
-// snapshot, and a capacity frame crosses two goroutines (the node's
-// write, the hub's read loop) before it lands there — so a request
-// a test makes after an advertisement must wait for the registry to
-// hold it, or it routes on the previous frame.
-
 // waitActive polls the registry until the node is registered and
 // advertising — the relay routes from that snapshot.
 func waitActive(t *testing.T, h *hub.Hub, nodeID string) {
@@ -54,9 +48,6 @@ func waitSlots(
 	t.Fatalf("node %s's advertised slots never reached %v", nodeID, want)
 }
 
-// slotsMatch reports whether c advertises exactly want, slot for
-// slot. ModelSlot is comparable, so the fields that gate routing —
-// id, digest, rung, headroom — compare whole.
 func slotsMatch(c *protocol.Capacity, want []protocol.ModelSlot) bool {
 	if c == nil || len(c.Models) != len(want) {
 		return false

@@ -37,11 +37,6 @@ type servedModel struct {
 	Context int
 }
 
-// probeServed reads the engine's /v1/models and returns what it
-// serves, in served order. The context hint is max_model_len, the
-// field engines that state one carry (#246's dropped fact). An
-// engine that serves no models is not fully started, and the
-// refusal says so.
 func probeServed(base string) ([]servedModel, error) {
 	var doc struct {
 		Data []struct {
@@ -71,9 +66,6 @@ func probeServed(base string) ([]servedModel, error) {
 	return models, nil
 }
 
-// contextHintOf reads a max_model_len value the engine may type
-// freely: a JSON number, or a number quoted as a string. Anything
-// else is no hint — zero, never a failure.
 func contextHintOf(v any) int {
 	switch n := v.(type) {
 	case float64:
@@ -95,10 +87,6 @@ func contextHintOf(v any) int {
 // the URL is the friction (#246).
 var commonEnginePorts = []int{8000, 8080, 8081, 11434, 1234}
 
-// enginePortHint is the actionable line a refused probe prints:
-// what to run to see what listens, and the defaults to look for —
-// built from the scan's own list, so the hint and the scan cannot
-// drift.
 func enginePortHint() string {
 	ports := make([]string, 0, len(commonEnginePorts))
 	for _, p := range commonEnginePorts {
@@ -110,10 +98,6 @@ func enginePortHint() string {
 		strings.Join(ports, ", ") + ")"
 }
 
-// isLoopbackHost reports whether u's host is this machine. The
-// port scan searches ports; scanning a remote host's ports is not
-// this machine's business, so only a loopback URL scans. The host
-// is compared case-insensitively: the HTTP request itself is.
 func isLoopbackHost(u *url.URL) bool {
 	host := u.Hostname()
 	if strings.EqualFold(host, "localhost") {
@@ -138,11 +122,6 @@ func isDialFailure(err error) bool {
 	return opErr.Op == "dial"
 }
 
-// scanEnginePorts tries ports on u's host in order and returns the
-// first that answers /v1/models with a model list, with the models
-// it serves. A port that refuses, or answers as no engine, is
-// passed over; tried collects every port tried, for the refusal to
-// name. The URL's own port is never retried — it just refused.
 func scanEnginePorts(
 	u *url.URL, ports []int,
 ) (models []servedModel, found string, tried []int, err error) {
@@ -172,12 +151,6 @@ func scanEnginePorts(
 		"no engine answered on %s (tried %v)", u.Hostname(), tried)
 }
 
-// probeWithDiscovery reads the engine's model list. When the given
-// URL refuses the connection on a loopback host, the common engine
-// ports are scanned and the first that answers wins; discovered
-// reports it. A badly-answering URL is not scanned — it named an
-// endpoint that answered, and the endpoint's own error is the
-// member's to fix.
 func probeWithDiscovery(base string) (
 	models []servedModel, discovered string, tried []int, err error,
 ) {
@@ -196,12 +169,6 @@ func probeWithDiscovery(base string) (
 	return served, found, ports, nil
 }
 
-// probeProps fetches llama.cpp's /props once and returns its
-// model_path hint — the loaded weights' location. The endpoint is
-// best effort in every direction: an engine that refuses it, names
-// no path, or answers non-JSON yields an empty string, and the
-// verb carries on with the ids alone. Hints are candidates, not
-// facts — `setup check` arbitrates against the bytes on disk.
 func probeProps(base string) string {
 	var doc struct {
 		ModelPath string `json:"model_path"`
@@ -212,8 +179,6 @@ func probeProps(base string) string {
 	return doc.ModelPath
 }
 
-// setupGetJSON GETs url and decodes the body as JSON, with the
-// probe timeout.
 func setupGetJSON(url string, v any) error {
 	client := &http.Client{Timeout: setupProbeTimeout}
 	resp, err := client.Get(url)
@@ -245,14 +210,6 @@ type containerMount struct {
 	Destination string
 }
 
-// runningContainerMounts reads the running containers' volume
-// mounts — docker inspect's shape, and podman's, whose CLI speaks
-// the same JSON. Both runtimes are tried in turn: docker whose
-// daemon is down, podman holding the containers, still
-// translates. Neither runtime answering, or nothing running: an
-// empty list, and the reason when there is one. Translation is
-// best-effort by construction — a member whose engine runs some
-// other way loses nothing.
 func runningContainerMounts() ([]containerMount, error) {
 	ctx, cancel := context.WithTimeout(
 		context.Background(), setupProbeTimeout)
@@ -314,12 +271,6 @@ func runningContainerMounts() ([]containerMount, error) {
 	return mounts, nil
 }
 
-// translateEnginePath turns a path the engine serves — a
-// containerized engine's own view, /models/qwen4 among them — into
-// the path on this host. A running container's bind mount whose
-// destination covers the path translates it: the mount's host
-// source plus the remainder. No mount covers the path, or no
-// runtime answers: ok is false, and the engine's word stands.
 func translateEnginePath(
 	enginePath string,
 ) (hostPath, container string, ok bool) {
@@ -330,10 +281,6 @@ func translateEnginePath(
 	return pickMount(enginePath, mounts)
 }
 
-// pickMount is translateEnginePath's matching half, pure. The bind
-// mount whose destination is the longest path-prefix of enginePath
-// wins — the most specific mount is the engine's own. A tie keeps
-// the first container read.
 func pickMount(
 	enginePath string, mounts []containerMount,
 ) (hostPath, container string, ok bool) {
@@ -373,13 +320,6 @@ type engineContext struct {
 	err      error
 }
 
-// deriveEngineContext asks the engine what context window it
-// serves for model: /v1/models carries max_model_len where the
-// engine states one. A refused URL on loopback scans the common
-// engine ports, and the context comes from whichever engine
-// answered — the caller names any mismatch with the URL the
-// member typed, because the config keeps the member's word and
-// only the daemon's health probe would refuse it.
 func deriveEngineContext(engineURL, model string) engineContext {
 	models, discovered, tried, err := probeWithDiscovery(engineURL)
 	if err != nil {

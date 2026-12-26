@@ -1,10 +1,5 @@
 package main
 
-// The write verb's tests and the accepted catalog file's (#148):
-// fresh config, prefill from the accepted entry, the comparison's
-// three verdicts (matched, warned, refused), the boot-path
-// validation, and the persistence the verbs read back.
-
 import (
 	"encoding/json"
 	"os"
@@ -16,8 +11,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// ggufEntry builds a catalog entry with a gguf artifact set whose
-// single file matches the weights ggufDir makes.
 func ggufEntry(id, dir, file string, n int64) protocol.ModelEntry {
 	return protocol.ModelEntry{
 		ID:      id,
@@ -33,8 +26,6 @@ func ggufEntry(id, dir, file string, n int64) protocol.ModelEntry {
 	}
 }
 
-// persistEntry writes a persisted catalog holding entries into the
-// state dir — the "once linked" fixture.
 func persistEntry(t *testing.T, dir string, entries ...protocol.ModelEntry) {
 	t.Helper()
 	pc := &persistedCatalog{
@@ -53,7 +44,6 @@ func writeInto(t *testing.T, in writeInput) (*setupWriteResult, error) {
 	return writeConfig(in)
 }
 
-// mustWrite runs writeConfig and refuses a failure.
 func mustWrite(t *testing.T, in writeInput) *setupWriteResult {
 	t.Helper()
 	res, err := writeConfig(in)
@@ -84,8 +74,6 @@ func writeInputFor(
 	return in
 }
 
-// bootCheck loads the written config the way the daemon's boot
-// would — the proof "exit 0 means the daemon will boot this".
 func bootCheck(t *testing.T, path string) engineFile {
 	t.Helper()
 	cfg, err := loadEngineConfig(path, "")
@@ -111,9 +99,7 @@ func TestSetupWriteFreshConfigBoots(t *testing.T) {
 	if cfg.Identity != "llama.cpp b6322" || cfg.URL == "" {
 		t.Fatalf("identity/url: %+v", cfg)
 	}
-	// The write is atomic and complete: a second run is a no-op
-	// shape-wise (the same facts, re-merged). The only note is the
-	// standing "not linked" one — no divergence appeared.
+
 	res2 := mustWrite(t, writeInputFor(state, cfgPath,
 		func(in *writeInput) { in.path = dir }))
 	for _, w := range res2.Warnings {
@@ -127,8 +113,7 @@ func TestSetupWriteRefusesMissingServingFacts(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, _ := ggufDir(t, "mock-8b-q4")
-	// The silent-skip failure mode: a lane without quant/context is
-	// skipped by the proposal lane in silence — write refuses.
+
 	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.path = dir
 		in.quant = ""
@@ -151,9 +136,7 @@ func TestSetupWriteRefusesHalfHashLane(t *testing.T) {
 }
 
 func TestSetupWriteRefusesDeclaredRung(t *testing.T) {
-	// #147's byte floor: the config produces the hash lane only, so
-	// an id-only write refuses at intake with the fix named — the
-	// weights must live on this machine.
+
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
@@ -208,8 +191,7 @@ func TestSetupWritePrefillsFromAcceptedEntry(t *testing.T) {
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
 	persistEntry(t, state, ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n))
-	// The member names the path only; quant and context arrive
-	// from the entry.
+
 	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.path = dir
 		in.quant = ""
@@ -233,8 +215,7 @@ func TestSetupWriteRefusesBytesDivergence(t *testing.T) {
 	dir, n := ggufDir(t, "mock-8b-q4")
 	entry := ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n+1)
 	persistEntry(t, state, entry)
-	// A different size on disk: the hash lane would refuse at serve
-	// time, so write refuses now, naming the divergence.
+
 	_, err := writeInto(t, writeInputFor(state, cfgPath,
 		func(in *writeInput) { in.path = dir }))
 	if err == nil || !strings.Contains(err.Error(), "hash lane") {
@@ -243,9 +224,7 @@ func TestSetupWriteRefusesBytesDivergence(t *testing.T) {
 }
 
 func TestSetupWriteRefusesUnblessedContainer(t *testing.T) {
-	// Post-#147 the hash lane hashes the set the entry blesses; a
-	// container the entry carries no set for never serves, and the
-	// refusal names the formats the entry does bless.
+
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, _ := ggufDir(t, "mock-8b-q4")
@@ -257,8 +236,7 @@ func TestSetupWriteRefusesUnblessedContainer(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "blesses: rad") {
 		t.Fatalf("err: %v", err)
 	}
-	// An entry with no sets at all is unservable under the byte
-	// floor — the same refusal, differently worded.
+
 	entry.Artifacts = nil
 	persistEntry(t, state, entry)
 	_, err = writeInto(t, writeInputFor(state, cfgPath,
@@ -280,9 +258,7 @@ func TestSetupWriteRefusesMultiFormatEntryWithoutContainer(t *testing.T) {
 		}},
 	})
 	persistEntry(t, state, entry)
-	// The member names a container the entry does not bless (the
-	// entry carries gguf and rad; the write claims safetensors):
-	// the refusal names every format the entry does bless.
+
 	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.path = dir
 		in.container = "safetensors"
@@ -320,8 +296,7 @@ func TestSetupWriteUncatalogedIdNotesTheProposalLane(t *testing.T) {
 }
 
 func TestSetupWriteUnlinkedSkipsComparison(t *testing.T) {
-	// No catalog.json in the state dir: never linked, the verbs say
-	// so instead of pretending the entry matched.
+
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, _ := ggufDir(t, "mock-8b-q4")
@@ -366,8 +341,6 @@ func TestSetupWriteCLIShape(t *testing.T) {
 	bootCheck(t, cfgPath)
 }
 
-// ------------------------------------------------------- catalog file
-
 func TestPersistedCatalogRoundTrip(t *testing.T) {
 	state := t.TempDir()
 	dir, n := ggufDir(t, "m")
@@ -394,7 +367,7 @@ func TestPersistedCatalogMissingIsNotLinked(t *testing.T) {
 	if err != nil || ok {
 		t.Fatalf("ok=%v err=%v — a missing file is 'not linked'", ok, err)
 	}
-	// Manual dev mode: no state dir at all behaves the same.
+
 	_, ok, err = readPersistedCatalog("")
 	if err != nil || ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
@@ -415,19 +388,14 @@ func TestPersistedCatalogCorruptIsAnError(t *testing.T) {
 }
 
 func TestPersistCatalogSkipsEmptyStateDir(t *testing.T) {
-	// Manual dev mode persists nothing and refuses nothing.
+
 	if err := persistCatalog("", 1, protocol.Catalog{}, "sig"); err != nil {
 		t.Fatalf("err: %v", err)
 	}
 }
 
-// ------------------------------------------------- daemon persistence
-
 func TestCatalogGatePersistsAcceptedSnapshot(t *testing.T) {
-	// The wiring test: the same gate the dialer calls writes the
-	// file the setup verbs read. The fixture's store is the real
-	// verifier with a pinned key, so what lands in the file is what
-	// SetCatalog accepted.
+
 	cl := newCatalogLoop(t, "mock-8b-q4")
 	state := t.TempDir()
 	var proposer *propose.Proposer
@@ -462,10 +430,7 @@ func TestCatalogGateWithoutStateDirPersistsNothing(t *testing.T) {
 }
 
 func TestSetupWriteContextIsExactMatchBothDirections(t *testing.T) {
-	// #147 decided: context is exact match at every rung — the
-	// entry's number is the routing contract the relay's token
-	// bands derive from. Intake refuses both directions, citing the
-	// entry's number or the founder's door.
+
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
@@ -486,7 +451,7 @@ func TestSetupWriteContextIsExactMatchBothDirections(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "exact at every rung") {
 		t.Fatalf("wider window: %v", err)
 	}
-	// The entry's own number writes clean.
+
 	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.path = dir
 		in.context = 32768
@@ -494,10 +459,7 @@ func TestSetupWriteContextIsExactMatchBothDirections(t *testing.T) {
 }
 
 func TestSetupWriteQuantWordDivergenceWarnsAtHashRung(t *testing.T) {
-	// #147: at the hash rung the bytes arbitrate; a stale entry
-	// word does not un-serve verified weights. Layout matching
-	// (names + sizes), a quant divergence warns — it does not
-	// refuse what serve time serves.
+
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
@@ -521,10 +483,7 @@ func TestSetupWriteQuantWordDivergenceWarnsAtHashRung(t *testing.T) {
 }
 
 func TestSetupWriteIgnoresStrayFilesBesideTheSet(t *testing.T) {
-	// The hash lane hashes the signed entry's files, nothing else
-	// (verify.go's verifyContainer). Intake mirrors that: a stray
-	// second gguf in the directory is a proposal-lane ambiguity,
-	// never a serve-time failure, so it must not refuse the write.
+
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
@@ -538,8 +497,7 @@ func TestSetupWriteIgnoresStrayFilesBesideTheSet(t *testing.T) {
 	if res.CatalogCheck != checkMatched {
 		t.Fatalf("a stray file refused the write: %+v", res)
 	}
-	// The failure the lane would actually raise — a named file
-	// missing or resized — still refuses.
+
 	if err := os.Remove(stray); err != nil {
 		t.Fatal(err)
 	}
@@ -556,9 +514,7 @@ func TestSetupWriteIgnoresStrayFilesBesideTheSet(t *testing.T) {
 }
 
 func TestSetupWriteRefusesNegativeContextFlag(t *testing.T) {
-	// A negative context cannot exist; the flag is refused, not
-	// silently dropped (the same rule checkLanes applies to the
-	// config at boot).
+
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, _ := ggufDir(t, "mock-8b-q4")
@@ -571,10 +527,6 @@ func TestSetupWriteRefusesNegativeContextFlag(t *testing.T) {
 	}
 }
 
-// TestRepointEngineURL pins the no-model re-point (#242): a new
-// --engine-url over a kept config changes the URL, keeps the
-// models, and passes the boot validators — the changed-engines
-// advice JOINING.md gives.
 func TestRepointNoModel(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "engine.json")

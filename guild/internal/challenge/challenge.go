@@ -164,9 +164,6 @@ func (r *Runner) Run(
 		"challenge", d.Challenge, "model", d.Model, "probes", len(results))
 }
 
-// runProbe executes one probe against the engine and returns its
-// outcome. An engine failure is recorded on the probe, never raised:
-// the set still answers, and the guildhall judges the holes.
 func (r *Runner) runProbe(
 	ctx context.Context,
 	baseURL, model string,
@@ -223,14 +220,6 @@ func (r *Runner) runProbe(
 	return res
 }
 
-// budgeted applies the outbound budget to any probe outcome — a
-// capture, a text, or an engine error message are all engine-
-// controlled bytes, and a frame past the hub's read limit fails the
-// connection (review #97: the error path is as exposed as the
-// capture path). An oversized outcome becomes one honest error
-// line; the usage rides along, and the set still answers. A marshal
-// error ships nothing unchecked — the same honesty at a branch no
-// current field type can reach.
 func (r *Runner) budgeted(res protocol.ProbeResult) protocol.ProbeResult {
 	b, err := json.Marshal(res)
 	if err != nil {
@@ -266,7 +255,6 @@ type capture struct {
 	errMessage string
 }
 
-// readCapture reads and decodes one whole completion body.
 func readCapture(resp *http.Response) (capture, error) {
 	var cap capture
 	var body struct {
@@ -329,9 +317,6 @@ type altToken struct {
 	Logprob float64 `json:"logprob"`
 }
 
-// content translates the engine's entries into the protocol's
-// capture shape — a rename, not a reinterpretation: the values go
-// over in generation order, alternatives included.
 func (c *choiceLogprobs) content() []protocol.TokenLogprob {
 	out := make([]protocol.TokenLogprob, 0, len(c.Content))
 	for _, t := range c.Content {
@@ -347,12 +332,6 @@ func (c *choiceLogprobs) content() []protocol.TokenLogprob {
 	return out
 }
 
-// probeBody builds the engine request for one probe: the OpenAI
-// chat-completions body the probe describes — the model resolved
-// before dispatch, stream forced false (a capture is one whole
-// body), and logprobs on for a logprob probe only. A canary probe
-// asks a plain question: its answer is text, and engines that do
-// not serve logprobs still answer it.
 func probeBody(model string, p *protocol.ChallengeProbe) ([]byte, error) {
 	body := map[string]any{
 		"model":      model,

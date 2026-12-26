@@ -72,7 +72,6 @@ type Config struct {
 	Log *slog.Logger // default: discard (main installs one)
 }
 
-// setDefaults completes the zero fields.
 func (c *Config) setDefaults() {
 	if c.HealthInterval <= 0 {
 		c.HealthInterval = DefaultHealthInterval
@@ -91,8 +90,6 @@ func (c *Config) setDefaults() {
 	}
 }
 
-// validate fails fast on a config that can never succeed — the
-// dial's policy: retrying a misconfiguration only hides it.
 func (c *Config) validate() error {
 	if c.Identity == "" {
 		return errors.New(
@@ -118,10 +115,6 @@ func (c *Config) validate() error {
 	return c.validateModels()
 }
 
-// validateModels checks the model list itself: unique non-empty ids
-// and a URL for every model — its own or the shared one (#81's map:
-// an id that resolves to neither is unprovable, and unprovable ids
-// must die at startup).
 func (c *Config) validateModels() error {
 	seenIDs := map[string]bool{}
 	for i, m := range c.Models {

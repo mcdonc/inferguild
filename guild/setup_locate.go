@@ -88,13 +88,6 @@ type setupLocateResult struct {
 	TranslatedFrom string                 `json:"translated_from,omitempty"`
 }
 
-// runSetupLocate answers `setup locate --id ID [--path DIR]`: the
-// usual roots scanned for directories whose names or files match
-// the id, each with the containers its contents detect as. With
-// --path, no walk runs — the named directory is the only candidate
-// (the escape hatch for weights outside the usual roots, and the
-// agent recipe's fallback when the launcher says where the engine
-// loaded from).
 func runSetupLocate(cmd *cobra.Command, args []string) int {
 	id, _ := cmd.Flags().GetString("id")
 	path, _ := cmd.Flags().GetString("path")
@@ -150,9 +143,6 @@ func runSetupLocate(cmd *cobra.Command, args []string) int {
 	return 0
 }
 
-// locateOne detects one directory and returns its candidate shape
-// (empty when nothing detects — a directory with no recognizable
-// set is a fact, not an error).
 func locateOne(dir string) []setupLocateCandidate {
 	sets := detectAll(dir)
 	if len(sets) == 0 {
@@ -169,9 +159,6 @@ func locateOne(dir string) []setupLocateCandidate {
 	}}
 }
 
-// detectAll runs every container's detection against dir and
-// returns the sets that detect, in setupContainers' order (the
-// first entry is the best guess).
 func detectAll(dir string) []detectedSet {
 	var sets []detectedSet
 	for _, c := range setupContainers {
@@ -201,11 +188,6 @@ func detectAll(dir string) []detectedSet {
 	return sets
 }
 
-// idMatches reports whether the id's normalized form appears in the
-// directory's path or in any file name it holds — "qwen4-35b"
-// against models--Qwen--Qwen4-35B or
-// Qwen4-35B-Q4_K_M.gguf. Punctuation-insensitive on both sides:
-// engines, quant suffixes, and org prefixes spell freely.
 func idMatches(dir, id string) bool {
 	normID := normToken(id)
 	if normID == "" {
@@ -226,8 +208,6 @@ func idMatches(dir, id string) bool {
 	return false
 }
 
-// normToken lowercases and keeps only letters and digits — the one
-// normalization every naming scheme in the wild survives.
 func normToken(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
@@ -239,9 +219,6 @@ func normToken(s string) string {
 	return b.String()
 }
 
-// scanRoots walks the usual roots and returns the directories to
-// consider, the count of roots that existed, and whether the scan
-// hit the directory bound.
 func scanRoots() (dirs []string, roots int, truncated bool) {
 	seenRoots := map[string]bool{}
 	for _, r := range locateRoots() {
@@ -266,13 +243,6 @@ func scanRoots() (dirs []string, roots int, truncated bool) {
 	return dirs, roots, truncated
 }
 
-// locateRoots names the places weights live on a member's machine:
-// the HF hub cache, LM Studio's two homes, the plain directories
-// the guild's own docs name, and the per-service model directories
-// under /var/lib — an engine's own state dir often holds the
-// weights it serves (/var/lib/radiance/models among them, #246).
-// Missing roots are skipped by scanRoots; the list is deduplicated
-// there too (HF_HOME can point at the default).
 func locateRoots() []string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -306,13 +276,6 @@ func locateRoots() []string {
 // glob is a variable so a test can point it at a sandbox.
 var libModelsGlob = "/var/lib/*/models"
 
-// walkDirs collects subdirectories of root, bounded by limit
-// directories total and by depth: a directory six separators below
-// the root (seven levels) is the deepest candidate, which covers
-// every layout the scan knows. The root itself is a candidate (a
-// member may point a model dir straight at a root). Symlinked
-// directories are not followed — the HF cache's snapshots are real
-// directories, and a symlink tree is an engine's business.
 func walkDirs(
 	root string,
 	depth, limit int,
@@ -359,11 +322,6 @@ type setupCheckResult struct {
 	ResolvedFrom string `json:"resolved_from,omitempty"`
 }
 
-// runSetupCheck answers `setup check --container C --path DIR`:
-// the set's file names and byte total, or a structured refusal.
-// A path naming an HF model's top directory resolves to the one
-// snapshot that holds a set; zero or several refuse — the member's
-// engine loads exactly one, and which one is not guessable.
 func runSetupCheck(cmd *cobra.Command, args []string) int {
 	container, _ := cmd.Flags().GetString("container")
 	path, _ := cmd.Flags().GetString("path")
@@ -387,10 +345,6 @@ func runSetupCheck(cmd *cobra.Command, args []string) int {
 	return 0
 }
 
-// checkSet runs one container's detection against path, resolving
-// the HF layout when the direct detection finds no set. The error
-// strings are the agent's diagnosis: they name what was missing and
-// where, so a wrong path fails at intake with a reason.
 func checkSet(container, path string) (*setupCheckResult, error) {
 	names, err := propose.ContainerFiles(container, path)
 	if err == nil && len(names) > 0 {
@@ -421,9 +375,6 @@ func checkSet(container, path string) (*setupCheckResult, error) {
 	)
 }
 
-// factResult stats the named files and builds check's answer. A
-// file the detection named but the directory does not hold is a
-// refusal — the set must measure whole (the lane's own rule).
 func factResult(
 	dir, container string,
 	names []string,
@@ -443,12 +394,6 @@ func factResult(
 	return res, nil
 }
 
-// resolveHFSnapshot resolves an HF hub layout: when path is a
-// models--org--model top directory (or names a snapshots dir), the
-// set files live under snapshots/<rev>/. Exactly one snapshot
-// holding a set resolves; zero or several refuse — ambiguity is a
-// refusal, not a guess. ok is false when the path is not an HF
-// layout at all (plain directories skip this entirely).
 func resolveHFSnapshot(
 	container, path string,
 ) (string, bool, error) {

@@ -14,12 +14,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// TestAttachedModelVerifiesDeclared pins the declared rung (#84,
-// #79's ladder): a path-less URL-mode model has no local artifact,
-// so the catalog pass never fetches or hashes — and it still
-// verifies, at the catalog's word alone: ok with an empty digest and
-// artifact, the ad's assurance field declared. Routing is the
-// guildhall's policy floor's call, not this gate's.
 func TestAttachedModelVerifiesDeclared(t *testing.T) {
 	f := newFixture(t)
 	store, err := verify.New(verify.Config{
@@ -61,9 +55,6 @@ func TestAttachedModelVerifiesDeclared(t *testing.T) {
 		t.Errorf("assurance = %q, want declared", assurance)
 	}
 
-	// The intersection rule (#79): the catalog's word is the whole
-	// claim, so an uncataloged attached model still refuses — never
-	// advertised, whatever the engine's health says.
 	store2, err := verify.New(verify.Config{
 		KeyPath: filepath.Join(f.dir, "guild.pub"),
 		Models:  []verify.ModelLoc{{ID: "not-in-catalog"}},
@@ -182,8 +173,6 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 		}
 	}
 
-	// The happy lane: every set file hashed in place, the ad carries
-	// the set's digest at the byte rung.
 	entries := deepCopyEntries(f.entries)
 	entries[0].Artifacts = []protocol.ArtifactSet{set}
 	store := newStore("safetensors")
@@ -203,8 +192,6 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 		)
 	}
 
-	// The guildhall's half of the gate: the digest the ad carries is
-	// the signed set's, so #44's recomputation answers yes.
 	attested, _ := catalog.FilesDigest(entries[0].Artifacts[0].Files)
 	if attested != digest {
 		t.Errorf(
@@ -214,8 +201,6 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 		)
 	}
 
-	// A missing set file refuses the model — the container must be
-	// on disk, and the fetch that would fill the hole never runs.
 	if err := os.Remove(
 		filepath.Join(snap, "model-00002-of-00002.safetensors"),
 	); err != nil {
@@ -227,7 +212,6 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 		t.Fatal("a container with a missing shard verified")
 	}
 
-	// A tampered shard refuses the model.
 	if err := os.WriteFile(
 		filepath.Join(snap, "model-00002-of-00002.safetensors"),
 		[]byte("substituted bytes"),
@@ -241,9 +225,6 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 		t.Fatal("a tampered container shard verified")
 	}
 
-	// Naming a container the entry does not carry refuses the model:
-	// the declaration is the whole lane, and the wrong format is no
-	// format at all.
 	store = newStore("rad")
 	accept(store, entries)
 	if _, _, ok := store.Verified("mock-8b-q4"); ok {
@@ -252,8 +233,6 @@ func TestAttachedContainerVerifiesHashed(t *testing.T) {
 		)
 	}
 
-	// One-file containers verify the same lane: a .rad container and
-	// a second GGUF are hashed in place like the safetensors set.
 	rad := []byte("the radiance container's bytes")
 	if err := os.WriteFile(
 		filepath.Join(snap, "mock-8b-q4.rad"),
