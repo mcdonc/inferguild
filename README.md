@@ -12,11 +12,11 @@ whom. No money changes hands.
 > **Status:** phase 0 — building the spike. The plan is a
 > checklist in
 > [issue #1](https://github.com/mcdonc/inferguild/issues/1).
-> Building and the dev loop: [docs/HACKING.md](docs/HACKING.md).
-> The member's joining story: [docs/JOINING.md](docs/JOINING.md).
-> Full design notes: [docs/DESIGN.md](docs/DESIGN.md).
-> The wire protocol: [docs/PROTOCOL.md](docs/PROTOCOL.md).
-> Engines (bring your own — the attach contract): [docs/ENGINES.md](docs/ENGINES.md).
+> Building and the dev loop: [HACKING.md](HACKING.md).
+> The member's joining story: [JOINING.md](JOINING.md).
+> Full design notes: [DESIGN.md](DESIGN.md).
+> The wire protocol: [PROTOCOL.md](PROTOCOL.md).
+> Engines (bring your own — the attach contract): [ENGINES.md](ENGINES.md).
 
 ## Status
 
@@ -182,8 +182,8 @@ The guild runs on the rules of a gift economy, not a market.
   refuses and reports categorically illegal content (CSAM above all).
 
 The full threat table, the disclosure ladder, and the deferred pieces:
-[DESIGN.md — privacy](docs/DESIGN.md#privacy-model) and
-[DESIGN.md — lawfulness](docs/DESIGN.md#lawfulness).
+[DESIGN.md — privacy](DESIGN.md#privacy-model) and
+[DESIGN.md — lawfulness](DESIGN.md#lawfulness).
 
 ## Plan
 
@@ -217,7 +217,7 @@ three months, archive the project with pride.
   That's this project.
 
 Full comparison and the empty-lane note:
-[DESIGN.md — prior art](docs/DESIGN.md#prior-art-to-study).
+[DESIGN.md — prior art](DESIGN.md#prior-art-to-study).
 
 ## Glossary
 

@@ -145,7 +145,7 @@ echo "release-lane: JOINING.md's own fetch block runs as written (pass and tampe
 # good set extracts the binary; a tampered one extracts nothing
 # and never reaches the then-branch's commands.
 awk '/^```/{if(f&&buf~/SHA256SUMS/)printf "%s",buf; f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
-  docs/JOINING.md > "$tmp/joining-block.sh"
+  JOINING.md > "$tmp/joining-block.sh"
 grep -q "sha256sum" "$tmp/joining-block.sh" \
   || fail "JOINING's block lost its checksum step"
 sed -i -e "s|https://guildhall.example|http://$addr|g" \

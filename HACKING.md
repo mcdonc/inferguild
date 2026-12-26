@@ -113,7 +113,7 @@ git-hooks.nix. They run on every commit:
 - `sqlc` regenerates `internal/ledger/queries/` and fails when the
   committed code drifted. The regenerated files are already in your
   working tree. Stage them and commit.
-- `prose-lint` checks the banned-verb tells in docs/ and the READMEs.
+- `prose-lint` checks the banned-verb tells in the root chapters, docs/, and the READMEs.
   The docs section of AGENTS.md carries the full prose rules.
 
 ## Dev lanes
@@ -153,7 +153,7 @@ This document is the map. The territory carries the detail:
 - [PROTOCOL.md](PROTOCOL.md), [ENGINES.md](ENGINES.md),
   [JOINING.md](JOINING.md), and [CONCEPT.md](CONCEPT.md): the wire
   protocol, the attach contract, the member journey, and the concept.
-- [AGENTS.md](../AGENTS.md): the command patterns and the docs prose
+- [AGENTS.md](AGENTS.md): the command patterns and the docs prose
   rules. Written for coding agents, but accurate for humans too.
 - [issue #1](https://github.com/mcdonc/inferguild/issues/1): the
   phase-0 checklist.

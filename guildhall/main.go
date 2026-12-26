@@ -1,6 +1,6 @@
 // Command guildhall is the guild's server: sign-in, the model
 // catalog, request routing, and the ledger (see README and
-// docs/DESIGN.md).
+// DESIGN.md).
 //
 // What exists today (issues #8, #17, #20): the /node WebSocket
 // endpoint — hello/welcome session setup, the node registry, and

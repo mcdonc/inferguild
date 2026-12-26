@@ -1114,7 +1114,7 @@ ignore them, exactly as designed.
 - **Phase 0 — the spike (weeks):** a fresh **Go** build — decided:
   the guild's single-static-binary distribution, the aisathome
   reference stack, and the attach-only engine story (#110) all point
-  one way; `docs/PROTOCOL.md` remains the portability guarantee for any
+  one way; `PROTOCOL.md` remains the portability guarantee for any
   future port — **guildhall and
   guild from the first commit, in our own
   vocabulary** — nodes run
