@@ -74,6 +74,7 @@ func TestSignupPageRenders(t *testing.T) {
 		"climbing partner",
 		"the house rules",
 		"be fair",
+		"not yours to listen to",
 		"you answer for who you bring",
 		`value="cy@example.com" readonly`,
 		`name="name" value="cy"`,
