@@ -132,6 +132,7 @@ func TestSignupFormMints(t *testing.T) {
 		"credential store",
 		"hall's address",
 		"/login inferguild",
+		"asks for nothing",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)

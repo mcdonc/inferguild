@@ -38,11 +38,13 @@ hall's models to pi's model list automatically. To set it up:</p>
 <li>Download <code>pi/extensions/inferguild.ts</code> from the
 guild's repo (<code>github.com/mcdonc/inferguild</code>) into
 <code>~/.pi/agent/extensions/</code>, and restart pi.</li>
-<li>In pi, run <code>/login inferguild</code>. Pi asks for this
-hall's address and your member token from above, mints a key for
-pi itself, and stores it in its own credential store. Pi remembers
-the address, so you log in once. The member token is never
-stored.</li>
+<li>In pi, run <code>/login inferguild</code>. It mints a key
+for pi itself and stores the key in its own credential store.
+The member token is never stored. Pi asks only for what it
+cannot find. With the config you saved above, it reads the
+hall and the token from it and asks for nothing. Otherwise it
+asks for this hall's address and your member token from
+above. The address is remembered, so you log in once.</li>
 </ol>
 <h2>share a GPU (optional)</h2>
 <p>Have a machine with a graphics card? Share it, if you like.</p>
