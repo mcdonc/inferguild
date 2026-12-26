@@ -5,7 +5,9 @@ package main
 // compensating entry returns the credit to the requester and takes
 // it from the operator; both balances go back to where they stood
 // before the job, and the total is unchanged. It is a refund, not a
-// burn.
+// burn. Two classes are refused: a voided original (a pre-#336
+// burn — there is nothing to refund) and a non-spend entry (not
+// metered work). The ledger's docstring names both.
 
 import (
 	"fmt"

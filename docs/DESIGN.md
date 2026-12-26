@@ -338,7 +338,9 @@ holds them. What the signature buys is verification **in place**:
   substitution diverges systematically). Caught = `sharpened`. The
   credit still posts as earned. The flag opens a conversation. The
   founder reviews flagged jobs and reverses a real problem by hand
-  (#339).
+  (#339). A ledger written before #336 is the exception: its flagged
+  rows carry voided credit. Those are burns already taken, and the
+  reversal refuses them.
 - **Why it's load-bearing:** the model ID is the routing contract, the
   pricing contract, and part of the legal posture. Substituting an 8B
   under a 32B's name is 4× credit inflation — the cheapest cheat in
