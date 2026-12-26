@@ -21,6 +21,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/mcdonc/inferguild/internal/invite"
 )
 
 // ErrInviteSpent is the once-gate's answer at write time: the code
@@ -83,7 +85,7 @@ func (s *Surface) SignupPageHandler() http.Handler {
 			return
 		}
 		code := req.PathValue("code")
-		if !inviteCodeShape(code) {
+		if !invite.ValidCode(code) {
 			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 			return
 		}
@@ -131,7 +133,7 @@ func (s *Surface) SignupHandler() http.Handler {
 			return
 		}
 		code := req.PathValue("code")
-		if !inviteCodeShape(code) {
+		if !invite.ValidCode(code) {
 			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 			return
 		}

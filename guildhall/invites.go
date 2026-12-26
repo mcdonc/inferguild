@@ -638,7 +638,7 @@ func signupOf(
 		return nil
 	}
 	return func(code, name string) (foyer.SignupGrant, error) {
-		if !inviteCodeShapeOK(code) {
+		if !invite.ValidCode(code) {
 			return foyer.SignupGrant{}, foyer.ErrInviteUnknown
 		}
 		inv, err := s.led.InvitationByCode(code)
