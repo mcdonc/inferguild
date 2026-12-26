@@ -308,16 +308,57 @@ func TestGrantRefusalMapping(t *testing.T) {
 		t.Errorf("store-fault grant = %v, want the broken-refusal wrap",
 			other)
 	}
+}
 
-	// The redeem door answers the backstop with the rulebook's own
-	// sentence, the same word the pre-check's 409 carries: a client
-	// cannot tell the race's refusal from the gate's.
-	cap := 3
-	want := invite.MayAdmit(
-		invite.Guild{Limits: invite.Limits{MaxMembers: cap}}, cap,
-	).Error()
-	if got := (&invite.GuildFull{Cap: cap}).Error(); got != want {
-		t.Errorf("the backstop's sentence = %q, want the gate's %q",
-			got, want)
+// TestRedeemDoorAnswersTheBackstop drives the redeem door's own
+// branch (#362): the grant's ErrGuildFull — a race lost between the
+// door's pre-check and the grant's transaction — must answer as the
+// pre-check would, a 409 carrying the rulebook's GuildFull sentence.
+// The branch sits behind a race no test can schedule, but the door
+// is same-package and directly callable: the pre-check is skipped
+// by hand, and the grant's backstop does the refusing.
+func TestRedeemDoorAnswersTheBackstop(t *testing.T) {
+	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("ledger open: %v", err)
+	}
+	t.Cleanup(func() { _ = led.Close() })
+	for _, m := range []string{"ada", "brin", "cy"} {
+		if err := led.EnsureMember(m); err != nil {
+			t.Fatalf("EnsureMember(%s): %v", m, err)
+		}
+	}
+	inv, err := led.DraftInvitation(
+		"dee", "dee@example.com", "climbing partner", "ada",
+	)
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	if _, err := led.CosignInvitation(inv.ID, "brin"); err != nil {
+		t.Fatalf("CosignInvitation: %v", err)
+	}
+	minted, err := led.MintInvitation(
+		inv.ID, "inv_BACKSTOP", time.Now().Add(time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("MintInvitation: %v", err)
+	}
+	// Three members enabled, the cap three: the mint for dee grows
+	// the guild past it, and the grant's backstop must refuse.
+	s := &memberSurface{
+		led: led, maxMembers: 3, log: slog.New(slog.DiscardHandler),
+	}
+	w := httptest.NewRecorder()
+	s.grantRedeemed(w, minted, "dee")
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("redeem at the cap answered %d %q, want 409 — the "+
+			"backstop's refusal is the gate's own shape", w.Code,
+			w.Body.String())
+	}
+	want := (&invite.GuildFull{Cap: 3}).Error()
+	if got := w.Body.String(); !strings.Contains(got, want) {
+		t.Errorf("redeem's 409 body = %q, want it to carry the gate's "+
+			"sentence %q", got, want)
 	}
 }
